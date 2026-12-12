@@ -41,6 +41,7 @@ export class PlaytestClient {
 
   private keys = new Set<string>();
   private dashLatch = false;
+  private slashLatch = false;
 
   private currentArenaId = 'rooms';
   private currentBotMode: BotMode = 'solo';
@@ -361,11 +362,14 @@ export class PlaytestClient {
       'Space',
       'ShiftLeft',
       'ShiftRight',
+      'KeyE',
+      'KeyJ',
     ];
     if (!relevant.includes(code)) return false;
 
     this.keys.add(code);
     if (code === 'ShiftLeft' || code === 'ShiftRight') this.dashLatch = true;
+    if (code === 'KeyE' || code === 'KeyJ') this.slashLatch = true;
     return true;
   }
 
@@ -488,12 +492,15 @@ export class PlaytestClient {
         }
       }
 
+      // Separate slash button (env runs merged_dash_slash=False, like the real game).
+      const slash = this.keys.has('KeyE') || this.keys.has('KeyJ') || this.slashLatch ? 1.0 : 0.0;
       this.dashLatch = false;
+      this.slashLatch = false;
 
       this.ws.send(
         JSON.stringify({
           type: 'input',
-          action: [mx, my, throwHold, dash, 0.0],
+          action: [mx, my, throwHold, dash, slash],
         }),
       );
     }, 1000 / 60);
