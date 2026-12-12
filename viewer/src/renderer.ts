@@ -1255,11 +1255,10 @@ export class ArenaRenderer {
     zoneRadius: number,
     tf: Transform,
   ): void {
-    const arenaDiag = Math.hypot(
-      arena.bounds.max_x - arena.bounds.min_x,
-      arena.bounds.max_y - arena.bounds.min_y,
-    ) * 0.55;
-    if (zoneRadius >= arenaDiag) return;
+    const halfDiag =
+      Math.hypot(arena.bounds.max_x - arena.bounds.min_x, arena.bounds.max_y - arena.bounds.min_y) *
+      0.5;
+    if (zoneRadius >= halfDiag + 0.5) return;
 
     const center = this.worldToScreen(0, 0, tf);
     const rPx = Math.max(0, zoneRadius * tf.scale);

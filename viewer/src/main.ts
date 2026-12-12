@@ -502,11 +502,10 @@ class SpectatorApp {
     const rem = (sec % 60).toFixed(1).padStart(4, '0');
     this.clockBadge.textContent = `${String(mins).padStart(2, '0')}:${rem}`;
 
-    const arenaDiag = Math.hypot(
-      arena.bounds.max_x - arena.bounds.min_x,
-      arena.bounds.max_y - arena.bounds.min_y,
-    ) * 0.55;
-    this.zoneBadge.classList.toggle('hidden', frame.zone_radius >= arenaDiag);
+    const halfDiag =
+      Math.hypot(arena.bounds.max_x - arena.bounds.min_x, arena.bounds.max_y - arena.bounds.min_y) *
+      0.5;
+    this.zoneBadge.classList.toggle('hidden', frame.zone_radius >= halfDiag + 0.5);
 
     if (this.mode === 'replay' && this.replay) {
       this.scrubber.value = String(this.frameIdx);

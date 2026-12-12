@@ -872,8 +872,9 @@ class HeadlessRenderer:
         # Sudden-death shrinking zone ring
         zr = float(frame.get("zone_radius", 99.0))
         b = self.arena["bounds"]
-        arena_diag = math.hypot(b["max_x"] - b["min_x"], b["max_y"] - b["min_y"]) * 0.55
-        if zr < arena_diag:
+        half_diag = math.hypot(b["max_x"] - b["min_x"], b["max_y"] - b["min_y"]) * 0.5
+        sudden_death_active = zr < half_diag + 0.5
+        if sudden_death_active:
             zx, zy = self.cam.w2s(0.0, 0.0)
             rz = max(1.0, zr * self.cam.scale)
             zone_mask = Image.new("RGBA", (self.width, self.height), (220, 38, 38, 62))
@@ -889,7 +890,7 @@ class HeadlessRenderer:
         sec = tick / 60.0
         hud_left = f"BOOMERANG FU  |  {self.arena['name']}  |  {sec:05.2f}s  |  Alive: {alive_count}/6"
         draw.text((16, 20), hud_left, fill=(241, 245, 249, 255), font=self.font_md, anchor="lm")
-        if zr < arena_diag:
+        if sudden_death_active:
             draw.rounded_rectangle((self.width - 170, 8, self.width - 14, 32), radius=8, fill=(220, 38, 38, 235))
             draw.text((self.width - 92, 20), "SUDDEN DEATH", fill=(255, 255, 255, 255), font=self.font_sm, anchor="mm")
 
