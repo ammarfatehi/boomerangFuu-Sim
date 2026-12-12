@@ -1,0 +1,1070 @@
+import * as THREE from 'three';
+import { computeLidar16, type LidarRayResult } from './lidar';
+import {
+  buildArena3D,
+  createCurvedBoomerangMesh,
+  createFighterRig,
+  createPowerupBookMesh,
+  createSlicedHalfMesh,
+  type FighterRig,
+} from './meshes3d';
+import type { RenderOptions } from './renderer';
+import {
+  getCharacter,
+  type ArenaData,
+  type ArenaShape,
+  type BoomerangSnapshot,
+  type FrameSnapshot,
+  type SimEvent,
+} from './types';
+
+interface Particle3D {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  vrotX: number;
+  vrotY: number;
+  vrotZ: number;
+  life: number;
+  maxLife: number;
+  gravity: number;
+}
+
+interface SlicedHalfVfx {
+  group: THREE.Group;
+  vx: number;
+  vy: number;
+  vz: number;
+  vrotX: number;
+  vrotZ: number;
+  life: number;
+  maxLife: number;
+}
+
+interface Shockwave3D {
+  mesh: THREE.Mesh;
+  maxScale: number;
+  life: number;
+  maxLife: number;
+}
+
+interface Ghost3D {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+}
+
+interface BoomerangVisual {
+  root: THREE.Group;
+  blade: THREE.Group;
+  returningRing: THREE.Mesh;
+  explosiveRing: THREE.Mesh;
+  droppedRing: THREE.Mesh;
+  trailLine: THREE.Line;
+  trailPts: THREE.Vector3[];
+}
+
+export class ArenaRenderer3D {
+  private canvas: HTMLCanvasElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private dirLight: THREE.DirectionalLight;
+
+  private arenaGroup: THREE.Group | null = null;
+  private arenaDispose: (() => void) | null = null;
+  private propMeshes: Map<string, THREE.Object3D> = new Map();
+  private waterMeshes: THREE.Mesh[] = [];
+  private loadedArenaKey = '';
+
+  private fighters: Map<number, FighterRig> = new Map();
+  private boomerangs: Map<number, BoomerangVisual> = new Map();
+  private powerupBooks: Map<number, { mesh: THREE.Group; kind: string }> = new Map();
+  private vfxGroup = new THREE.Group();
+  private debugGroup = new THREE.Group();
+
+  private suddenDeathGroup = new THREE.Group();
+  private suddenDeathWall: THREE.Mesh;
+  private suddenDeathFloorRing: THREE.Mesh;
+
+  private playtestAimGroup = new THREE.Group();
+  private playtestAimLine: THREE.Line;
+  private playtestReticle: THREE.Mesh;
+
+  private particles: Particle3D[] = [];
+  private slicedHalves: SlicedHalfVfx[] = [];
+  private shockwaves: Shockwave3D[] = [];
+  private ghosts: Ghost3D[] = [];
+
+  private oceanMesh: THREE.Mesh;
+  private raycaster = new THREE.Raycaster();
+  private floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+  private shakeMagnitude = 0;
+  private hitstopFrames = 0;
+  private animTime = 0;
+  private lastTick = -1;
+  private baseCamPos = new THREE.Vector3(0, 28, 22);
+  private baseCamLook = new THREE.Vector3(0, 0, 0);
+
+  public lastLidar: LidarRayResult[] = [];
+
+  // Shared particle geometries
+  private sphereGeo = new THREE.SphereGeometry(0.14, 7, 7);
+  private boxGeo = new THREE.BoxGeometry(0.22, 0.14, 0.28);
+  private ghostGeo = new THREE.SphereGeometry(0.46, 10, 10);
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0c344f);
+    this.scene.fog = new THREE.Fog(0x0c344f, 65, 135);
+
+    this.camera = new THREE.PerspectiveCamera(38, 16 / 10, 0.5, 220);
+    this.camera.position.copy(this.baseCamPos);
+    this.camera.lookAt(this.baseCamLook);
+
+    // Warm playful daylight lighting
+    const hemi = new THREE.HemisphereLight(0xfffbeb, 0x1e3a5f, 0.92);
+    this.scene.add(hemi);
+
+    this.dirLight = new THREE.DirectionalLight(0xfff6e5, 1.35);
+    this.dirLight.position.set(16, 36, 18);
+    this.dirLight.castShadow = true;
+    this.dirLight.shadow.mapSize.set(2048, 2048);
+    this.dirLight.shadow.camera.near = 4;
+    this.dirLight.shadow.camera.far = 95;
+    this.dirLight.shadow.bias = -0.0005;
+    this.scene.add(this.dirLight);
+    this.scene.add(this.dirLight.target);
+
+    // Soft cool rim fill from opposite side so shadows stay readable and joyful
+    const fill = new THREE.DirectionalLight(0x7dd3fc, 0.35);
+    fill.position.set(-20, 16, -18);
+    this.scene.add(fill);
+
+    // Rich ocean water plane far below the raised arena deck
+    this.oceanMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(240, 240),
+      new THREE.MeshStandardMaterial({
+        color: 0x0b4266,
+        emissive: 0x082f49,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+        metalness: 0.15,
+      }),
+    );
+    this.oceanMesh.rotation.x = -Math.PI / 2;
+    this.oceanMesh.position.y = -2.2;
+    this.scene.add(this.oceanMesh);
+
+    // Rising translucent glowing red sudden-death ring + wall
+    this.suddenDeathWall = new THREE.Mesh(
+      new THREE.CylinderGeometry(1, 1, 3.2, 64, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.28,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.suddenDeathWall.position.y = 1.6;
+    this.suddenDeathGroup.add(this.suddenDeathWall);
+
+    this.suddenDeathFloorRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.97, 1.03, 64),
+      new THREE.MeshBasicMaterial({
+        color: 0xf87171,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.suddenDeathFloorRing.rotation.x = -Math.PI / 2;
+    this.suddenDeathFloorRing.position.y = 0.08;
+    this.suddenDeathGroup.add(this.suddenDeathFloorRing);
+    this.suddenDeathGroup.visible = false;
+    this.scene.add(this.suddenDeathGroup);
+
+    // Playtest aim line + reticle on floor
+    const aimGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(),
+      new THREE.Vector3(),
+    ]);
+    this.playtestAimLine = new THREE.Line(
+      aimGeo,
+      new THREE.LineBasicMaterial({ color: 0xff7a3d, transparent: true, opacity: 0.55 }),
+    );
+    this.playtestAimGroup.add(this.playtestAimLine);
+
+    this.playtestReticle = new THREE.Mesh(
+      new THREE.RingGeometry(0.32, 0.46, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0xff7a3d,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      }),
+    );
+    this.playtestReticle.rotation.x = -Math.PI / 2;
+    this.playtestReticle.position.y = 0.08;
+    this.playtestAimGroup.add(this.playtestReticle);
+    this.playtestAimGroup.visible = false;
+    this.scene.add(this.playtestAimGroup);
+
+    // Pre-build the 6 sculpted food fighters
+    for (let id = 0; id < 6; id++) {
+      const rig = createFighterRig(id);
+      rig.root.visible = false;
+      this.scene.add(rig.root);
+      this.fighters.set(id, rig);
+    }
+
+    this.scene.add(this.vfxGroup);
+    this.scene.add(this.debugGroup);
+  }
+
+  public static isWebGLAvailable(): boolean {
+    try {
+      const test = document.createElement('canvas');
+      return Boolean(window.WebGLRenderingContext && (test.getContext('webgl2') || test.getContext('webgl')));
+    } catch {
+      return false;
+    }
+  }
+
+  public resetEffects(): void {
+    for (const p of this.particles) this.vfxGroup.remove(p.mesh);
+    for (const h of this.slicedHalves) this.vfxGroup.remove(h.group);
+    for (const s of this.shockwaves) this.vfxGroup.remove(s.mesh);
+    for (const g of this.ghosts) this.vfxGroup.remove(g.mesh);
+    this.particles = [];
+    this.slicedHalves = [];
+    this.shockwaves = [];
+    this.ghosts = [];
+
+    for (const b of this.boomerangs.values()) {
+      this.scene.remove(b.root);
+      this.scene.remove(b.trailLine);
+    }
+    this.boomerangs.clear();
+
+    for (const bk of this.powerupBooks.values()) {
+      this.scene.remove(bk.mesh);
+    }
+    this.powerupBooks.clear();
+
+    this.shakeMagnitude = 0;
+    this.hitstopFrames = 0;
+    this.lastTick = -1;
+  }
+
+  public isHitstopped(): boolean {
+    if (this.hitstopFrames > 0) {
+      this.hitstopFrames--;
+      return true;
+    }
+    return false;
+  }
+
+  public screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    const ndcX = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    const ndcY = -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const hit = new THREE.Vector3();
+    if (this.raycaster.ray.intersectPlane(this.floorPlane, hit)) {
+      return { x: hit.x, y: -hit.z };
+    }
+    return { x: 0, y: 0 };
+  }
+
+  public ingestFrame(frame: FrameSnapshot): void {
+    if (this.lastTick !== -1 && (frame.tick < this.lastTick || frame.tick - this.lastTick > 10)) {
+      this.resetEffects();
+    }
+    const isNewTick = frame.tick !== this.lastTick;
+    this.lastTick = frame.tick;
+    if (!isNewTick) return;
+
+    // Spawn dash ghost afterimages
+    for (const p of frame.players) {
+      if (p.alive && p.dashing && frame.tick % 2 === 0) {
+        const theme = getCharacter(p.id);
+        const mat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(theme.accent),
+          transparent: true,
+          opacity: 0.45,
+          depthWrite: false,
+        });
+        const ghost = new THREE.Mesh(this.ghostGeo, mat);
+        ghost.position.set(p.x, 0.55, -p.y);
+        ghost.scale.set(1.15, 0.9, 0.9);
+        ghost.rotation.y = p.facing;
+        this.vfxGroup.add(ghost);
+        this.ghosts.push({ mesh: ghost, life: 0.28, maxLife: 0.28 });
+      }
+    }
+
+    for (const ev of frame.events) {
+      this.spawnEventVfx(ev);
+    }
+  }
+
+  private spawnEventVfx(ev: SimEvent): void {
+    const wx = ev.x;
+    const wz = -ev.y;
+
+    switch (ev.type) {
+      case 'kill': {
+        const vid = ev.victim_id ?? 0;
+        const theme = getCharacter(vid);
+        // 3D slice-in-half animation!
+        for (const side of [-1, 1] as const) {
+          const half = createSlicedHalfMesh(vid, side);
+          half.position.set(wx, 0.55 + side * 0.12, wz);
+          const angle = Math.random() * Math.PI * 2;
+          const pop = 3.2 + Math.random() * 2.2;
+          this.vfxGroup.add(half);
+          this.slicedHalves.push({
+            group: half,
+            vx: Math.cos(angle) * pop * side,
+            vy: 4.5 + Math.random() * 2.5,
+            vz: Math.sin(angle) * pop * side,
+            vrotX: (Math.random() - 0.5) * 14,
+            vrotZ: (Math.random() - 0.5) * 14,
+            life: 1.8,
+            maxLife: 1.8,
+          });
+        }
+        this.spawnBurst(wx, 0.6, wz, theme.body, 22, 7.5, false);
+        this.spawnBurst(wx, 0.6, wz, theme.accent, 12, 5.5, false);
+        this.spawnShockwave(wx, 0.15, wz, theme.body, 2.8, 0.36);
+        this.shakeMagnitude = Math.max(this.shakeMagnitude, 0.65);
+        this.hitstopFrames = Math.max(this.hitstopFrames, 4);
+        break;
+      }
+      case 'explosion': {
+        this.spawnBurst(wx, 0.55, wz, '#f97316', 28, 10.5, false);
+        this.spawnBurst(wx, 0.55, wz, '#fef08a', 16, 7.5, false);
+        // Expanding 3D blast sphere
+        const sphere = new THREE.Mesh(
+          new THREE.SphereGeometry(1, 20, 14),
+          new THREE.MeshBasicMaterial({
+            color: 0xf97316,
+            transparent: true,
+            opacity: 0.45,
+            depthWrite: false,
+          }),
+        );
+        sphere.position.set(wx, 0.5, wz);
+        sphere.scale.setScalar(0.4);
+        this.vfxGroup.add(sphere);
+        this.shockwaves.push({ mesh: sphere, maxScale: 5.5, life: 0.42, maxLife: 0.42 });
+        this.shakeMagnitude = Math.max(this.shakeMagnitude, 0.95);
+        this.hitstopFrames = Math.max(this.hitstopFrames, 4);
+        break;
+      }
+      case 'shield_break': {
+        this.spawnBurst(wx, 0.6, wz, '#38bdf8', 18, 6.5, true);
+        this.spawnShockwave(wx, 0.5, wz, '#7dd3fc', 2.2, 0.32);
+        this.shakeMagnitude = Math.max(this.shakeMagnitude, 0.35);
+        break;
+      }
+      case 'parry': {
+        this.spawnBurst(wx, 0.6, wz, '#fef08a', 16, 7.5, true);
+        this.spawnShockwave(wx, 0.5, wz, '#38bdf8', 2.0, 0.26);
+        this.shakeMagnitude = Math.max(this.shakeMagnitude, 0.28);
+        break;
+      }
+      case 'prop_break': {
+        this.spawnBurst(wx, 0.5, wz, '#b45309', 14, 5.5, true);
+        this.spawnBurst(wx, 0.5, wz, '#d97706', 8, 4.2, true);
+        break;
+      }
+      case 'powerup_pickup': {
+        this.spawnBurst(wx, 0.6, wz, '#fde047', 12, 4.8, false);
+        this.spawnShockwave(wx, 0.15, wz, '#fde047', 1.7, 0.28);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  private spawnBurst(
+    x: number,
+    y: number,
+    z: number,
+    colorHex: string,
+    count: number,
+    maxSpeed: number,
+    splinter: boolean,
+  ): void {
+    const col = new THREE.Color(colorHex);
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: col,
+        roughness: 0.4,
+        transparent: true,
+        opacity: 1,
+      });
+      const mesh = new THREE.Mesh(splinter ? this.boxGeo : this.sphereGeo, mat);
+      mesh.position.set(x, y, z);
+      const scale = 0.6 + Math.random() * 0.85;
+      mesh.scale.setScalar(scale);
+      mesh.castShadow = true;
+      this.vfxGroup.add(mesh);
+
+      const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const spd = (0.35 + Math.random() * 0.65) * maxSpeed;
+      const maxLife = 0.35 + Math.random() * 0.42;
+      this.particles.push({
+        mesh,
+        vx: Math.cos(a) * spd,
+        vy: 2.5 + Math.random() * 4.5,
+        vz: Math.sin(a) * spd,
+        vrotX: (Math.random() - 0.5) * 16,
+        vrotY: (Math.random() - 0.5) * 16,
+        vrotZ: (Math.random() - 0.5) * 16,
+        life: maxLife,
+        maxLife,
+        gravity: 16,
+      });
+    }
+  }
+
+  private spawnShockwave(
+    x: number,
+    y: number,
+    z: number,
+    colorHex: string,
+    maxScale: number,
+    maxLife: number,
+  ): void {
+    const mesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.75, 1.0, 28),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(colorHex),
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, y, z);
+    mesh.scale.setScalar(0.25);
+    this.vfxGroup.add(mesh);
+    this.shockwaves.push({ mesh, maxScale, life: maxLife, maxLife });
+  }
+
+  public stepVfx(dt: number): void {
+    this.animTime += dt;
+    this.shakeMagnitude = Math.max(0, this.shakeMagnitude - dt * 2.8);
+
+    // Step 3D particles with gravity & floor bounce
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.vfxGroup.remove(p.mesh);
+        (p.mesh.material as THREE.Material).dispose();
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.vy -= p.gravity * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      if (p.mesh.position.y < 0.1) {
+        p.mesh.position.y = 0.1;
+        p.vy = -p.vy * 0.35;
+        p.vx *= 0.72;
+        p.vz *= 0.72;
+      }
+      p.mesh.rotation.x += p.vrotX * dt;
+      p.mesh.rotation.y += p.vrotY * dt;
+      p.mesh.rotation.z += p.vrotZ * dt;
+      (p.mesh.material as THREE.MeshStandardMaterial).opacity = Math.min(1, (p.life / p.maxLife) * 1.4);
+    }
+
+    // Step sliced-in-half fighter chunks
+    for (let i = this.slicedHalves.length - 1; i >= 0; i--) {
+      const h = this.slicedHalves[i];
+      h.life -= dt;
+      if (h.life <= 0) {
+        this.vfxGroup.remove(h.group);
+        this.slicedHalves.splice(i, 1);
+        continue;
+      }
+      h.vy -= 18 * dt;
+      h.group.position.x += h.vx * dt;
+      h.group.position.y += h.vy * dt;
+      h.group.position.z += h.vz * dt;
+      if (h.group.position.y < 0.25) {
+        h.group.position.y = 0.25;
+        h.vy = -h.vy * 0.3;
+        h.vx *= 0.78;
+        h.vz *= 0.78;
+        h.vrotX *= 0.8;
+        h.vrotZ *= 0.8;
+      }
+      h.group.rotation.x += h.vrotX * dt;
+      h.group.rotation.z += h.vrotZ * dt;
+      if (h.life < 0.4) {
+        h.group.scale.setScalar(Math.max(0.01, h.life / 0.4));
+      }
+    }
+
+    // Step shockwaves
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const s = this.shockwaves[i];
+      s.life -= dt;
+      if (s.life <= 0) {
+        this.vfxGroup.remove(s.mesh);
+        s.mesh.geometry.dispose();
+        (s.mesh.material as THREE.Material).dispose();
+        this.shockwaves.splice(i, 1);
+        continue;
+      }
+      const prog = 1 - s.life / s.maxLife;
+      const eased = 1 - Math.pow(1 - prog, 3);
+      s.mesh.scale.setScalar(0.25 + s.maxScale * eased);
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = (s.life / s.maxLife) * 0.75;
+    }
+
+    // Step dash ghosts
+    for (let i = this.ghosts.length - 1; i >= 0; i--) {
+      const g = this.ghosts[i];
+      g.life -= dt;
+      if (g.life <= 0) {
+        this.vfxGroup.remove(g.mesh);
+        (g.mesh.material as THREE.Material).dispose();
+        this.ghosts.splice(i, 1);
+        continue;
+      }
+      const frac = g.life / g.maxLife;
+      (g.mesh.material as THREE.MeshBasicMaterial).opacity = frac * 0.42;
+      g.mesh.scale.setScalar(0.7 + 0.35 * frac);
+    }
+
+    // Subtle shimmer on recessed water ponds
+    const shimmer = 0.3 + Math.sin(this.animTime * 2.8) * 0.08;
+    for (const wm of this.waterMeshes) {
+      (wm.material as THREE.MeshStandardMaterial).emissiveIntensity = shimmer;
+    }
+  }
+
+  private ensureArenaLoaded(arena: ArenaData): void {
+    const key = `${arena.id}:${arena.solid_walls.length}:${arena.breakable_props.length}:${arena.lethal_hazards.length}`;
+    if (key === this.loadedArenaKey) return;
+    this.loadedArenaKey = key;
+
+    if (this.arenaGroup) {
+      this.scene.remove(this.arenaGroup);
+      this.arenaDispose?.();
+    }
+    const built = buildArena3D(arena);
+    this.arenaGroup = built.group;
+    this.arenaDispose = built.dispose;
+    this.propMeshes = built.propMeshes;
+    this.waterMeshes = built.waterMeshes;
+    this.scene.add(this.arenaGroup);
+
+    // Adjust directional shadow camera to tightly wrap this arena
+    const w = arena.bounds.max_x - arena.bounds.min_x;
+    const h = arena.bounds.max_y - arena.bounds.min_y;
+    const halfExt = Math.max(w, h) * 0.62 + 4;
+    this.dirLight.shadow.camera.left = -halfExt;
+    this.dirLight.shadow.camera.right = halfExt;
+    this.dirLight.shadow.camera.top = halfExt;
+    this.dirLight.shadow.camera.bottom = -halfExt;
+    this.dirLight.shadow.camera.updateProjectionMatrix();
+  }
+
+  private fitCamera(arena: ArenaData, width: number, height: number): void {
+    const aspect = Math.max(0.5, width / Math.max(1, height));
+    if (Math.abs(this.camera.aspect - aspect) > 1e-4) {
+      this.camera.aspect = aspect;
+      this.camera.updateProjectionMatrix();
+    }
+
+    const arenaW = Math.max(10, arena.bounds.max_x - arena.bounds.min_x) + 3.0;
+    const arenaH = Math.max(10, arena.bounds.max_y - arena.bounds.min_y) + 3.0;
+    const midX = (arena.bounds.min_x + arena.bounds.max_x) * 0.5;
+    const midZ = -((arena.bounds.min_y + arena.bounds.max_y) * 0.5);
+
+    // ~52 degree isometric pitch down toward the arena deck
+    const pitchRad = (52 * Math.PI) / 180;
+    const vFovRad = (this.camera.fov * Math.PI) / 180;
+    const hFovRad = 2 * Math.atan(Math.tan(vFovRad * 0.5) * aspect);
+
+    // Distance needed to frame both arena width and foreshortened arena depth cleanly
+    const distForH = (arenaH * Math.sin(pitchRad) * 0.56) / Math.tan(vFovRad * 0.5) + arenaH * 0.25;
+    const distForW = (arenaW * 0.54) / Math.tan(hFovRad * 0.5);
+    const dist = Math.max(distForH, distForW);
+
+    this.baseCamLook.set(midX, 0, midZ + 0.6);
+    this.baseCamPos.set(
+      midX,
+      Math.sin(pitchRad) * dist,
+      midZ + Math.cos(pitchRad) * dist + 1.0,
+    );
+
+    const sx = this.shakeMagnitude > 0.01 ? (Math.random() - 0.5) * this.shakeMagnitude : 0;
+    const sz = this.shakeMagnitude > 0.01 ? (Math.random() - 0.5) * this.shakeMagnitude : 0;
+    this.camera.position.set(this.baseCamPos.x + sx, this.baseCamPos.y, this.baseCamPos.z + sz);
+    this.camera.lookAt(this.baseCamLook.x + sx * 0.4, 0, this.baseCamLook.z + sz * 0.4);
+  }
+
+  public render(arena: ArenaData, frame: FrameSnapshot, opts: RenderOptions): void {
+    const width = this.canvas.clientWidth || 960;
+    const height = this.canvas.clientHeight || 600;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (
+      this.canvas.width !== Math.round(width * dpr) ||
+      this.canvas.height !== Math.round(height * dpr)
+    ) {
+      this.renderer.setSize(width, height, false);
+    }
+
+    this.ensureArenaLoaded(arena);
+    this.fitCamera(arena, width, height);
+
+    const brokenSet = new Set(frame.broken_prop_ids);
+
+    // 1. Update breakable prop visibility
+    for (const [id, mesh] of this.propMeshes.entries()) {
+      mesh.visible = !brokenSet.has(id);
+    }
+
+    // 2. Update fighters
+    const activeCount = opts.activePlayers ?? frame.players.length;
+    const seenPlayers = new Set<number>();
+    for (const p of frame.players) {
+      seenPlayers.add(p.id);
+      let rig = this.fighters.get(p.id);
+      if (!rig) {
+        rig = createFighterRig(p.id);
+        this.scene.add(rig.root);
+        this.fighters.set(p.id, rig);
+      }
+
+      if (p.id >= activeCount || !p.alive) {
+        rig.root.visible = false;
+        continue;
+      }
+
+      rig.root.visible = true;
+      rig.root.position.set(p.x, 0, -p.y);
+      rig.root.rotation.y = p.facing;
+
+      // Expressive walk bounce, lean, crouch on charge, squash/stretch on dash
+      const speed = Math.hypot(p.vx, p.vy);
+      const bob = speed > 0.4 && !p.dashing ? Math.abs(Math.sin(this.animTime * 15 + p.id)) * 0.12 : 0;
+      rig.bodyGroup.position.y = bob;
+
+      if (p.dashing) {
+        rig.bodyGroup.scale.set(1.22, 0.84, 0.88);
+        rig.bodyGroup.rotation.z = -0.22;
+      } else if (p.charging) {
+        const crouch = 1 - Math.min(0.2, p.charge_level * 0.2);
+        rig.bodyGroup.scale.set(1.06, crouch, 1.06);
+        rig.bodyGroup.rotation.z = 0.08;
+      } else {
+        rig.bodyGroup.scale.set(1, 1, 1);
+        rig.bodyGroup.rotation.z = -Math.min(0.18, speed * 0.015);
+      }
+
+      // Held boomerangs
+      rig.heldRangs[0].visible = p.boomerangs_held >= 1;
+      rig.heldRangs[1].visible = p.boomerangs_held >= 2;
+
+      // Melee slash sweep
+      rig.slashMesh.visible = p.slashing;
+      if (p.slashing) {
+        rig.slashMesh.rotation.y = Math.sin(this.animTime * 42) * 0.28;
+      }
+
+      // Glossy 3D Shield bubble
+      rig.shieldMesh.visible = p.shield;
+      if (p.shield) {
+        const pulse = 1 + Math.sin(this.animTime * 7 + p.id) * 0.04;
+        rig.shieldMesh.scale.setScalar(pulse);
+      }
+
+      // Charge indicator & aim guide cone
+      rig.chargeGroup.visible = p.charging;
+      if (p.charging) {
+        const lvl = Math.max(0.08, Math.min(1, p.charge_level));
+        rig.chargeFill.scale.setScalar(0.85 + lvl * 0.25);
+        (rig.chargeFill.material as THREE.MeshBasicMaterial).color.setHex(
+          lvl > 0.8 ? 0xf97316 : 0xfde047,
+        );
+        rig.chargeCone.scale.set(0.55 + lvl * 0.85, 1, 1);
+      }
+
+      // Floating overhead power-up gems
+      const activePus = p.powerups;
+      rig.powerupGroup.rotation.y = this.animTime * 2.4;
+      rig.powerupRings.forEach((gem, kind) => {
+        const idx = activePus.indexOf(kind);
+        gem.visible = idx !== -1;
+        if (idx !== -1) {
+          const ang = (idx / Math.max(1, activePus.length)) * Math.PI * 2;
+          const rad = activePus.length > 1 ? 0.32 : 0;
+          gem.position.set(Math.cos(ang) * rad, Math.sin(this.animTime * 4 + idx) * 0.06, Math.sin(ang) * rad);
+          gem.rotation.y = this.animTime * 3.5;
+        }
+      });
+    }
+    for (const [id, rig] of this.fighters.entries()) {
+      if (!seenPlayers.has(id)) rig.root.visible = false;
+    }
+
+    // 3. Update boomerangs & velocity arc trails
+    this.syncBoomerangs(frame.boomerangs);
+
+    // 4. Update floating power-up books
+    const seenBooks = new Set<number>();
+    for (const bk of frame.powerups) {
+      seenBooks.add(bk.id);
+      let entry = this.powerupBooks.get(bk.id);
+      if (!entry || entry.kind !== bk.kind) {
+        if (entry) this.scene.remove(entry.mesh);
+        const mesh = createPowerupBookMesh(bk.kind);
+        this.scene.add(mesh);
+        entry = { mesh, kind: bk.kind };
+        this.powerupBooks.set(bk.id, entry);
+      }
+      entry.mesh.position.set(bk.x, 0, -bk.y);
+      const bookObj = entry.mesh.userData.book as THREE.Object3D | undefined;
+      if (bookObj) {
+        bookObj.position.y = 0.62 + Math.sin(this.animTime * 4 + bk.id) * 0.14;
+        bookObj.rotation.y = this.animTime * 1.8;
+      }
+    }
+    for (const [id, entry] of [...this.powerupBooks.entries()]) {
+      if (!seenBooks.has(id)) {
+        this.scene.remove(entry.mesh);
+        this.powerupBooks.delete(id);
+      }
+    }
+
+    // 5. Sudden-death shrinking crimson wall
+    const halfDiag =
+      Math.hypot(arena.bounds.max_x - arena.bounds.min_x, arena.bounds.max_y - arena.bounds.min_y) *
+      0.5;
+    if (frame.zone_radius < halfDiag + 0.5) {
+      this.suddenDeathGroup.visible = true;
+      const r = Math.max(0.5, frame.zone_radius);
+      this.suddenDeathWall.scale.set(r, 1, r);
+      this.suddenDeathFloorRing.scale.set(r, r, 1);
+      (this.suddenDeathWall.material as THREE.MeshBasicMaterial).opacity =
+        0.22 + Math.sin(this.animTime * 7) * 0.07;
+    } else {
+      this.suddenDeathGroup.visible = false;
+    }
+
+    // 6. Playtest floor aim reticle
+    const p0 = frame.players.find((p) => p.id === 0 && p.alive);
+    if (opts.playtestMode && opts.mouseWorld && p0) {
+      this.playtestAimGroup.visible = true;
+      const posAttr = this.playtestAimLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+      posAttr.setXYZ(0, p0.x, 0.12, -p0.y);
+      posAttr.setXYZ(1, opts.mouseWorld.x, 0.12, -opts.mouseWorld.y);
+      posAttr.needsUpdate = true;
+      this.playtestReticle.position.set(opts.mouseWorld.x, 0.08, -opts.mouseWorld.y);
+    } else {
+      this.playtestAimGroup.visible = false;
+    }
+
+    // 7. 3D Debug Overlay (wireframe colliders, hitboxes, aim vectors, 16-ray lidar beams)
+    this.syncDebugOverlay(arena, frame, brokenSet, opts);
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private syncBoomerangs(list: BoomerangSnapshot[]): void {
+    const activeIds = new Set<number>();
+    for (const b of list) {
+      activeIds.add(b.id);
+      let vis = this.boomerangs.get(b.id);
+      const theme = getCharacter(b.owner_id);
+      if (!vis) {
+        const root = new THREE.Group();
+        const blade = createCurvedBoomerangMesh(b.explosive ? '#f97316' : theme.blade, 1.15);
+        root.add(blade);
+
+        const returningRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.45, 0.56, 20),
+          new THREE.MeshBasicMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.85,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        returningRing.rotation.x = -Math.PI / 2;
+        root.add(returningRing);
+
+        const explosiveRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.42, 0.66, 24),
+          new THREE.MeshBasicMaterial({
+            color: 0xef4444,
+            transparent: true,
+            opacity: 0.9,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        explosiveRing.rotation.x = -Math.PI / 2;
+        root.add(explosiveRing);
+
+        const droppedRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.44, 0.54, 20),
+          new THREE.MeshBasicMaterial({
+            color: new THREE.Color(theme.accent),
+            transparent: true,
+            opacity: 0.72,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        droppedRing.rotation.x = -Math.PI / 2;
+        droppedRing.position.y = -0.05;
+        root.add(droppedRing);
+
+        const trailLine = new THREE.Line(
+          new THREE.BufferGeometry(),
+          new THREE.LineBasicMaterial({
+            color: new THREE.Color(b.explosive ? '#fb923c' : b.returning ? '#38bdf8' : theme.blade),
+            transparent: true,
+            opacity: 0.78,
+          }),
+        );
+
+        this.scene.add(root);
+        this.scene.add(trailLine);
+        vis = { root, blade, returningRing, explosiveRing, droppedRing, trailLine, trailPts: [] };
+        this.boomerangs.set(b.id, vis);
+      }
+
+      const speed = Math.hypot(b.vx, b.vy);
+      const st = (b.state || '').toLowerCase();
+      const isDropped = st === 'dropped' || st === 'grounded' || (st !== 'returning' && st !== 'retrieving' && speed < 0.8);
+      const isReturning = b.returning || st === 'returning' || st === 'retrieving';
+
+      const yPos = isDropped ? 0.14 : 0.58;
+      vis.root.position.set(b.x, yPos, -b.y);
+      vis.blade.rotation.y = b.spin_angle;
+      vis.blade.scale.setScalar(isDropped ? 0.92 : 1.15);
+
+      vis.returningRing.visible = isReturning;
+      vis.explosiveRing.visible = b.explosive;
+      vis.droppedRing.visible = isDropped && !b.explosive;
+
+      if (b.explosive) {
+        const pulse = 0.9 + Math.sin(this.animTime * 20 + b.id) * 0.28;
+        vis.explosiveRing.scale.setScalar(pulse);
+      }
+      if (vis.droppedRing.visible) {
+        const pulse = 0.95 + Math.sin(this.animTime * 6 + b.id) * 0.14;
+        vis.droppedRing.scale.setScalar(pulse);
+      }
+
+      // Update velocity ribbon trail
+      if (!isDropped && speed > 1.2) {
+        const last = vis.trailPts[vis.trailPts.length - 1];
+        if (!last || last.distanceToSquared(vis.root.position) > 0.04) {
+          vis.trailPts.push(vis.root.position.clone());
+          if (vis.trailPts.length > 16) vis.trailPts.shift();
+        }
+        vis.trailLine.visible = vis.trailPts.length >= 2;
+        if (vis.trailLine.visible) {
+          vis.trailLine.geometry.dispose();
+          vis.trailLine.geometry = new THREE.BufferGeometry().setFromPoints(vis.trailPts);
+          (vis.trailLine.material as THREE.LineBasicMaterial).color.set(
+            b.explosive ? '#fb923c' : isReturning ? '#38bdf8' : theme.blade,
+          );
+        }
+      } else {
+        vis.trailPts.length = 0;
+        vis.trailLine.visible = false;
+      }
+    }
+
+    for (const [id, vis] of [...this.boomerangs.entries()]) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(vis.root);
+        this.scene.remove(vis.trailLine);
+        vis.trailLine.geometry.dispose();
+        (vis.trailLine.material as THREE.Material).dispose();
+        this.boomerangs.delete(id);
+      }
+    }
+  }
+
+  private clearDebugGroup(): void {
+    while (this.debugGroup.children.length > 0) {
+      const child = this.debugGroup.children[0];
+      this.debugGroup.remove(child);
+      if (child instanceof THREE.Line || child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      }
+    }
+  }
+
+  private addDebugShapeLoop(shape: ArenaShape, y: number, color: number): void {
+    const pts: THREE.Vector3[] = [];
+    if (shape.type === 'circle') {
+      const segs = 20;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        pts.push(new THREE.Vector3(shape.cx + Math.cos(a) * shape.radius, y, -(shape.cy + Math.sin(a) * shape.radius)));
+      }
+    } else if (shape.type === 'obb') {
+      const cos = Math.cos(shape.angle_rad);
+      const sin = Math.sin(shape.angle_rad);
+      const corners = [
+        [-shape.half_w, -shape.half_h],
+        [shape.half_w, -shape.half_h],
+        [shape.half_w, shape.half_h],
+        [-shape.half_w, shape.half_h],
+        [-shape.half_w, -shape.half_h],
+      ];
+      for (const [lx, ly] of corners) {
+        const wx = shape.cx + lx * cos - ly * sin;
+        const wy = shape.cy + lx * sin + ly * cos;
+        pts.push(new THREE.Vector3(wx, y, -wy));
+      }
+    } else {
+      for (const v of shape.vertices) pts.push(new THREE.Vector3(v.x, y, -v.y));
+      if (shape.vertices.length > 0) {
+        pts.push(new THREE.Vector3(shape.vertices[0].x, y, -shape.vertices[0].y));
+      }
+    }
+    if (pts.length >= 2) {
+      const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(pts),
+        new THREE.LineBasicMaterial({ color }),
+      );
+      this.debugGroup.add(line);
+    }
+  }
+
+  private syncDebugOverlay(
+    arena: ArenaData,
+    frame: FrameSnapshot,
+    brokenSet: Set<string>,
+    opts: RenderOptions,
+  ): void {
+    this.clearDebugGroup();
+    if (!opts.debug) {
+      this.lastLidar = [];
+      return;
+    }
+
+    // Wireframe collider loops on floor
+    for (const w of arena.solid_walls) this.addDebugShapeLoop(w, 1.52, 0xfbbf24);
+    for (const pr of arena.breakable_props) {
+      if (!brokenSet.has(pr.id)) this.addDebugShapeLoop(pr.shape, 1.12, 0xa3e635);
+    }
+    for (const h of arena.lethal_hazards) this.addDebugShapeLoop(h.shape, 0.14, 0xf43f5e);
+
+    const activeCount = opts.activePlayers ?? frame.players.length;
+    for (const p of frame.players) {
+      if (p.id >= activeCount || !p.alive) continue;
+      this.addDebugShapeLoop({ type: 'circle', cx: p.x, cy: p.y, radius: 0.5 }, 0.12, 0x22c55e);
+
+      // Aim vector arrow
+      const aimLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(p.x, 0.25, -p.y),
+          new THREE.Vector3(p.x + Math.cos(p.facing) * 1.4, 0.25, -(p.y + Math.sin(p.facing) * 1.4)),
+        ]),
+        new THREE.LineBasicMaterial({ color: 0x38bdf8 }),
+      );
+      this.debugGroup.add(aimLine);
+    }
+
+    for (const b of frame.boomerangs) {
+      this.addDebugShapeLoop({ type: 'circle', cx: b.x, cy: b.y, radius: 0.406 }, 0.58, 0xf97316);
+    }
+
+    // Floor-plane 16-ray lidar beams for selected fighter
+    const target =
+      frame.players.find((p) => p.id === opts.selectedPlayerId && p.alive && p.id < activeCount) ??
+      frame.players.find((p) => p.alive && p.id < activeCount);
+    if (target) {
+      const rays = computeLidar16(arena, brokenSet, target.x, target.y);
+      this.lastLidar = rays;
+      const wallPositions: number[] = [];
+      const hazPositions: number[] = [];
+      for (const r of rays) {
+        const wx = target.x + r.dx * r.wallDist;
+        const wy = target.y + r.dy * r.wallDist;
+        wallPositions.push(target.x, 0.22, -target.y, wx, 0.22, -wy);
+
+        const dot = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 6, 6),
+          new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+        );
+        dot.position.set(wx, 0.22, -wy);
+        this.debugGroup.add(dot);
+
+        if (r.hazardDist < r.maxRange - 1e-3) {
+          const hx = target.x + r.dx * r.hazardDist;
+          const hy = target.y + r.dy * r.hazardDist;
+          hazPositions.push(target.x, 0.26, -target.y, hx, 0.26, -hy);
+        }
+      }
+      const wallGeo = new THREE.BufferGeometry();
+      wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallPositions, 3));
+      this.debugGroup.add(
+        new THREE.LineSegments(
+          wallGeo,
+          new THREE.LineBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.55 }),
+        ),
+      );
+      if (hazPositions.length > 0) {
+        const hazGeo = new THREE.BufferGeometry();
+        hazGeo.setAttribute('position', new THREE.Float32BufferAttribute(hazPositions, 3));
+        this.debugGroup.add(
+          new THREE.LineSegments(
+            hazGeo,
+            new THREE.LineBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.78 }),
+          ),
+        );
+      }
+    } else {
+      this.lastLidar = [];
+    }
+  }
+
+  public dispose(): void {
+    this.resetEffects();
+    this.clearDebugGroup();
+    this.arenaDispose?.();
+    this.renderer.dispose();
+  }
+}

@@ -34,6 +34,9 @@
             📂 Open Replay
             <input id="file-input" type="file" accept=".json,application/json" hidden />
           </label>
+          <button id="btn-view-mode" class="btn btn-toggle active" title="Toggle 3D Isometric / 2D Top-Down View (3)">
+            🧊 3D [3]
+          </button>
           <button id="btn-debug" class="btn btn-toggle" title="Toggle Debug Overlay (D)">
             🧭 Debug [D]
           </button>
@@ -43,7 +46,8 @@
       <main class="workspace">
         <section class="stage-column">
           <div id="canvas-wrap" class="canvas-wrap">
-            <canvas id="arena-canvas"></canvas>
+            <canvas id="arena-canvas-3d" class="stage-canvas"></canvas>
+            <canvas id="arena-canvas-2d" class="stage-canvas hidden"></canvas>
 
             <div id="drop-overlay" class="drop-overlay hidden">
               <div class="drop-box">
@@ -142,6 +146,7 @@
               <span><kbd>Shift</kbd> Dash</span>
               <span><kbd>E</kbd>/<kbd>J</kbd>/<kbd>RMB</kbd> Slash</span>
               <span><kbd>R</kbd> Instant Restart</span>
+              <span><kbd>3</kbd> Toggle 3D/2D</span>
               <span><kbd>B</kbd> Debug Lidar</span>
             </div>
           </div>

@@ -9,7 +9,11 @@
     "preview": "vite preview --port 4173"
   },
   "devDependencies": {
+    "@types/three": "^0.187.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.3"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
   }
 }

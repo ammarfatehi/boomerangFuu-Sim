@@ -1,6 +1,8 @@
 import { generateDemoReplay } from './demoReplay';
 import { BOT_MODE_LABELS, PlaytestClient, type BotMode } from './playtest';
-import { ArenaRenderer } from './renderer';
+import { ArenaRenderer, type RenderOptions } from './renderer';
+import { ArenaRenderer3D } from './renderer3d';
+import type { LidarRayResult } from './lidar';
 import {
   getCharacter,
   POWERUP_META,
@@ -17,9 +19,23 @@ interface FeedItem {
   expiresAt: number;
 }
 
+interface StageRenderer {
+  lastLidar: LidarRayResult[];
+  resetEffects(): void;
+  isHitstopped(): boolean;
+  screenToWorld(clientX: number, clientY: number): { x: number; y: number };
+  ingestFrame(frame: FrameSnapshot): void;
+  stepVfx(dt: number): void;
+  render(arena: ArenaData, frame: FrameSnapshot, opts: RenderOptions): void;
+}
+
 class SpectatorApp {
-  private canvas = document.getElementById('arena-canvas') as HTMLCanvasElement;
-  private renderer = new ArenaRenderer(this.canvas);
+  private canvas3d = document.getElementById('arena-canvas-3d') as HTMLCanvasElement;
+  private canvas2d = document.getElementById('arena-canvas-2d') as HTMLCanvasElement;
+  private renderer2d = new ArenaRenderer(this.canvas2d);
+  private renderer3d: ArenaRenderer3D | null = null;
+  private viewMode: '3d' | '2d' = '3d';
+  private webglAvailable = false;
 
   private mode: 'replay' | 'playtest' = 'replay';
   private replay: ReplayData | null = null;
@@ -53,6 +69,7 @@ class SpectatorApp {
   private btnStepBack = document.getElementById('btn-step-back') as HTMLButtonElement;
   private btnStepFwd = document.getElementById('btn-step-fwd') as HTMLButtonElement;
   private btnDemo = document.getElementById('btn-demo') as HTMLButtonElement;
+  private btnViewMode = document.getElementById('btn-view-mode') as HTMLButtonElement;
   private btnDebug = document.getElementById('btn-debug') as HTMLButtonElement;
   private btnReplayAgain = document.getElementById('btn-replay-again') as HTMLButtonElement;
   private fileInput = document.getElementById('file-input') as HTMLInputElement;
@@ -82,6 +99,7 @@ class SpectatorApp {
   private wsStatusEl = document.getElementById('ws-status') as HTMLDivElement;
 
   constructor() {
+    this.init3D();
     this.playtest = new PlaytestClient({
       onStatus: (state, text) => {
         this.wsStatusEl.textContent = text;
@@ -127,6 +145,51 @@ class SpectatorApp {
     requestAnimationFrame(this.loop);
   }
 
+  private init3D(): void {
+    if (ArenaRenderer3D.isWebGLAvailable()) {
+      try {
+        this.renderer3d = new ArenaRenderer3D(this.canvas3d);
+        this.webglAvailable = true;
+        this.setViewMode('3d', false);
+        return;
+      } catch {
+        this.renderer3d = null;
+      }
+    }
+    this.webglAvailable = false;
+    this.btnViewMode.disabled = true;
+    this.btnViewMode.title = 'WebGL unavailable — running 2D Canvas fallback';
+    this.setViewMode('2d', false);
+  }
+
+  private get renderer(): StageRenderer {
+    return this.viewMode === '3d' && this.renderer3d ? this.renderer3d : this.renderer2d;
+  }
+
+  private setViewMode(next: '3d' | '2d', notify = true): void {
+    if (next === '3d' && !this.renderer3d) {
+      next = '2d';
+    }
+    this.viewMode = next;
+    const is3d = next === '3d';
+    this.canvas3d.classList.toggle('hidden', !is3d);
+    this.canvas2d.classList.toggle('hidden', is3d);
+    this.btnViewMode.classList.toggle('active', is3d);
+    this.btnViewMode.textContent = is3d ? '🧊 3D [3]' : '🗺️ 2D [3]';
+    this.renderer.resetEffects();
+    if (notify) {
+      this.showToast(is3d ? 'Switched to 3D Isometric WebGL view' : 'Switched to 2D Top-Down Canvas view', 1800);
+    }
+  }
+
+  private toggleViewMode(): void {
+    if (!this.webglAvailable) {
+      this.showToast('WebGL unavailable — using 2D Canvas fallback', 2500);
+      return;
+    }
+    this.setViewMode(this.viewMode === '3d' ? '2d' : '3d');
+  }
+
   private async bootstrap(): Promise<void> {
     const params = new URLSearchParams(window.location.search);
     const replayUrl = params.get('replay');
@@ -147,6 +210,7 @@ class SpectatorApp {
       this.loadDemo();
     });
 
+    this.btnViewMode.addEventListener('click', () => this.toggleViewMode());
     this.btnDebug.addEventListener('click', () => this.toggleDebug());
 
     this.rosterListEl.addEventListener('click', (e) => {
@@ -243,31 +307,39 @@ class SpectatorApp {
       }
     });
 
-    // Canvas mouse events (aiming & throwing/slashing in playtest)
-    this.canvas.addEventListener('mousemove', (e) => {
-      if (this.mode === 'playtest') {
-        this.playtest.mouseWorld = this.renderer.screenToWorld(e.clientX, e.clientY);
-      }
-    });
-    this.canvas.addEventListener('mousedown', (e) => {
-      if (this.mode === 'playtest') {
-        e.preventDefault();
-        this.playtest.handleMouseDown(e.button);
-      }
-    });
+    // Canvas mouse events (aiming & throwing/slashing in playtest — works in both 3D & 2D)
+    for (const c of [this.canvas3d, this.canvas2d]) {
+      c.addEventListener('mousemove', (e) => {
+        if (this.mode === 'playtest') {
+          this.playtest.mouseWorld = this.renderer.screenToWorld(e.clientX, e.clientY);
+        }
+      });
+      c.addEventListener('mousedown', (e) => {
+        if (this.mode === 'playtest') {
+          e.preventDefault();
+          this.playtest.handleMouseDown(e.button);
+        }
+      });
+      c.addEventListener('contextmenu', (e) => {
+        if (this.mode === 'playtest') e.preventDefault();
+      });
+    }
     window.addEventListener('mouseup', (e) => {
       if (this.mode === 'playtest') {
         this.playtest.handleMouseUp(e.button);
       }
-    });
-    this.canvas.addEventListener('contextmenu', (e) => {
-      if (this.mode === 'playtest') e.preventDefault();
     });
 
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) return;
+
+      if (e.code === 'Digit3') {
+        e.preventDefault();
+        this.toggleViewMode();
+        return;
+      }
 
       if (e.code === 'KeyD' && this.mode === 'replay') {
         e.preventDefault();
