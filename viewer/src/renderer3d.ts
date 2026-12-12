@@ -88,10 +88,6 @@ export class ArenaRenderer3D {
   private suddenDeathWall: THREE.Mesh;
   private suddenDeathFloorRing: THREE.Mesh;
 
-  private playtestAimGroup = new THREE.Group();
-  private playtestAimLine: THREE.Line;
-  private playtestReticle: THREE.Mesh;
-
   private particles: Particle3D[] = [];
   private slicedHalves: SlicedHalfVfx[] = [];
   private shockwaves: Shockwave3D[] = [];
@@ -200,33 +196,6 @@ export class ArenaRenderer3D {
     this.suddenDeathGroup.add(this.suddenDeathFloorRing);
     this.suddenDeathGroup.visible = false;
     this.scene.add(this.suddenDeathGroup);
-
-    // Playtest aim line + reticle on floor
-    const aimGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(),
-      new THREE.Vector3(),
-    ]);
-    this.playtestAimLine = new THREE.Line(
-      aimGeo,
-      new THREE.LineBasicMaterial({ color: 0xff7a3d, transparent: true, opacity: 0.55 }),
-    );
-    this.playtestAimGroup.add(this.playtestAimLine);
-
-    this.playtestReticle = new THREE.Mesh(
-      new THREE.RingGeometry(0.32, 0.46, 20),
-      new THREE.MeshBasicMaterial({
-        color: 0xff7a3d,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.9,
-        depthWrite: false,
-      }),
-    );
-    this.playtestReticle.rotation.x = -Math.PI / 2;
-    this.playtestReticle.position.y = 0.08;
-    this.playtestAimGroup.add(this.playtestReticle);
-    this.playtestAimGroup.visible = false;
-    this.scene.add(this.playtestAimGroup);
 
     // Pre-build the 6 sculpted food fighters
     for (let id = 0; id < 6; id++) {
@@ -783,20 +752,7 @@ export class ArenaRenderer3D {
       this.suddenDeathGroup.visible = false;
     }
 
-    // 6. Playtest floor aim reticle
-    const p0 = frame.players.find((p) => p.id === 0 && p.alive);
-    if (opts.playtestMode && opts.mouseWorld && p0) {
-      this.playtestAimGroup.visible = true;
-      const posAttr = this.playtestAimLine.geometry.getAttribute('position') as THREE.BufferAttribute;
-      posAttr.setXYZ(0, p0.x, 0.12, -p0.y);
-      posAttr.setXYZ(1, opts.mouseWorld.x, 0.12, -opts.mouseWorld.y);
-      posAttr.needsUpdate = true;
-      this.playtestReticle.position.set(opts.mouseWorld.x, 0.08, -opts.mouseWorld.y);
-    } else {
-      this.playtestAimGroup.visible = false;
-    }
-
-    // 7. 3D Debug Overlay (wireframe colliders, hitboxes, aim vectors, 16-ray lidar beams)
+    // 6. 3D Debug Overlay (wireframe colliders, hitboxes, aim vectors, 16-ray lidar beams)
     this.syncDebugOverlay(arena, frame, brokenSet, opts);
 
     this.renderer.render(this.scene, this.camera);

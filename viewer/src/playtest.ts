@@ -23,13 +23,9 @@ export class PlaytestClient {
   private sendTimer: number | null = null;
 
   private keys = new Set<string>();
-  private mouseLeft = false;
-  private mouseRight = false;
   private dashLatch = false;
   private slashLatch = false;
 
-  public mouseWorld: { x: number; y: number } | null = null;
-  public currentPlayerPos: { x: number; y: number } | null = null;
   public connected = false;
 
   constructor(callbacks: PlaytestCallbacks) {
@@ -82,7 +78,6 @@ export class PlaytestClient {
           return;
         }
         if (msg.type === 'init' && msg.arena && msg.frame) {
-          this.updateP0Pos(msg.frame);
           const resolvedMode = msg.bot_mode ?? botMode;
           const activePlayers =
             typeof msg.active_players === 'number'
@@ -102,7 +97,6 @@ export class PlaytestClient {
           return;
         }
         if (msg.type === 'frame' && msg.frame) {
-          this.updateP0Pos(msg.frame);
           this.cb.onFrame(msg.frame, msg.winner_id ?? null, Boolean(msg.done));
         }
       } catch (err) {
@@ -136,8 +130,6 @@ export class PlaytestClient {
   public disconnect(): void {
     this.stopInputLoop();
     this.keys.clear();
-    this.mouseLeft = false;
-    this.mouseRight = false;
     this.dashLatch = false;
     this.slashLatch = false;
     if (this.ws) {
@@ -180,27 +172,6 @@ export class PlaytestClient {
     this.keys.delete(code);
   }
 
-  public handleMouseDown(button: number): void {
-    if (!this.connected) return;
-    if (button === 0) this.mouseLeft = true;
-    if (button === 2) {
-      this.mouseRight = true;
-      this.slashLatch = true;
-    }
-  }
-
-  public handleMouseUp(button: number): void {
-    if (button === 0) this.mouseLeft = false;
-    if (button === 2) this.mouseRight = false;
-  }
-
-  private updateP0Pos(frame: FrameSnapshot): void {
-    const p0 = frame.players.find((p) => p.id === 0);
-    if (p0) {
-      this.currentPlayerPos = { x: p0.x, y: p0.y };
-    }
-  }
-
   private startInputLoop(): void {
     this.stopInputLoop();
     this.sendTimer = window.setInterval(() => {
@@ -213,31 +184,17 @@ export class PlaytestClient {
       if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) my += 1;
       if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) my -= 1;
 
-      const throwHold = this.keys.has('Space') || this.mouseLeft ? 1.0 : 0.0;
+      const len = Math.hypot(mx, my);
+      if (len > 1) {
+        mx /= len;
+        my /= len;
+      }
+
+      const throwHold = this.keys.has('Space') ? 1.0 : 0.0;
       const dash =
         this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.dashLatch ? 1.0 : 0.0;
       const slash =
-        this.keys.has('KeyE') || this.keys.has('KeyJ') || this.mouseRight || this.slashLatch
-          ? 1.0
-          : 0.0;
-
-      // If no movement key is pressed while aiming with mouse and throwing/slashing,
-      // gently bias aim vector toward mouse pointer.
-      if (mx === 0 && my === 0 && (throwHold > 0 || slash > 0) && this.mouseWorld && this.currentPlayerPos) {
-        const dx = this.mouseWorld.x - this.currentPlayerPos.x;
-        const dy = this.mouseWorld.y - this.currentPlayerPos.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist > 0.25) {
-          mx = (dx / dist) * 0.25;
-          my = (dy / dist) * 0.25;
-        }
-      } else {
-        const len = Math.hypot(mx, my);
-        if (len > 1) {
-          mx /= len;
-          my /= len;
-        }
-      }
+        this.keys.has('KeyE') || this.keys.has('KeyJ') || this.slashLatch ? 1.0 : 0.0;
 
       this.dashLatch = false;
       this.slashLatch = false;

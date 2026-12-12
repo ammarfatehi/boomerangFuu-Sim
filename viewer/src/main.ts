@@ -23,7 +23,6 @@ interface StageRenderer {
   lastLidar: LidarRayResult[];
   resetEffects(): void;
   isHitstopped(): boolean;
-  screenToWorld(clientX: number, clientY: number): { x: number; y: number };
   ingestFrame(frame: FrameSnapshot): void;
   stepVfx(dt: number): void;
   render(arena: ArenaData, frame: FrameSnapshot, opts: RenderOptions): void;
@@ -286,51 +285,33 @@ class SpectatorApp {
       }
     });
 
-    // Playtest UI buttons & dropdowns
+    // Playtest UI buttons & dropdowns (blur after interaction so Space/Arrows control the fighter cleanly)
     this.btnWsConnect.addEventListener('click', () => {
+      this.btnWsConnect.blur();
       this.playtest.connect(this.arenaSelect.value, this.getSelectedBotMode());
     });
     this.btnWsRestart.addEventListener('click', () => {
+      this.btnWsRestart.blur();
       this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
     });
     this.btnWsDisconnect.addEventListener('click', () => {
+      this.btnWsDisconnect.blur();
       this.playtest.disconnect();
     });
     this.arenaSelect.addEventListener('change', () => {
+      this.arenaSelect.blur();
       if (this.playtest.connected) {
         this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
       }
     });
     this.botModeSelect.addEventListener('change', () => {
+      this.botModeSelect.blur();
       if (this.playtest.connected) {
         this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
       }
     });
 
-    // Canvas mouse events (aiming & throwing/slashing in playtest — works in both 3D & 2D)
-    for (const c of [this.canvas3d, this.canvas2d]) {
-      c.addEventListener('mousemove', (e) => {
-        if (this.mode === 'playtest') {
-          this.playtest.mouseWorld = this.renderer.screenToWorld(e.clientX, e.clientY);
-        }
-      });
-      c.addEventListener('mousedown', (e) => {
-        if (this.mode === 'playtest') {
-          e.preventDefault();
-          this.playtest.handleMouseDown(e.button);
-        }
-      });
-      c.addEventListener('contextmenu', (e) => {
-        if (this.mode === 'playtest') e.preventDefault();
-      });
-    }
-    window.addEventListener('mouseup', (e) => {
-      if (this.mode === 'playtest') {
-        this.playtest.handleMouseUp(e.button);
-      }
-    });
-
-    // Keyboard shortcuts
+    // Keyboard shortcuts (Live Playtest is pure keyboard WASD/Arrows + Space/Shift/E/J)
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) return;
@@ -726,7 +707,6 @@ class SpectatorApp {
         debug: this.debug,
         selectedPlayerId: 0,
         activePlayers: this.liveActivePlayers,
-        mouseWorld: this.playtest.mouseWorld,
         playtestMode: true,
       });
       this.updateHud(this.liveArena, this.liveFrame, 60, this.liveActivePlayers);

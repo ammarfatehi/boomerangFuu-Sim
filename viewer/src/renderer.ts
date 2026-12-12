@@ -72,7 +72,6 @@ export interface RenderOptions {
   debug: boolean;
   selectedPlayerId: number;
   activePlayers?: number;
-  mouseWorld?: { x: number; y: number } | null;
   playtestMode?: boolean;
 }
 
@@ -501,18 +500,10 @@ export class ArenaRenderer {
     // 11. Shrinking Sudden Death Ring
     this.drawSuddenDeathRing(ctx, arena, frame.zone_radius, tf);
 
-    // 12. Playtest aim reticle
-    if (opts.playtestMode && opts.mouseWorld) {
-      const p0 = frame.players.find((p) => p.id === 0 && p.alive);
-      if (p0) {
-        this.drawPlaytestAim(ctx, p0, opts.mouseWorld, tf);
-      }
-    }
-
-    // 13. Floating Callouts
+    // 12. Floating Callouts
     this.drawCallouts(ctx, tf);
 
-    // 14. Debug overlay (colliders, hitboxes, aim vectors, 16-ray lidar)
+    // 13. Debug overlay (colliders, hitboxes, aim vectors, 16-ray lidar)
     if (opts.debug) {
       this.drawDebugOverlay(ctx, arena, frame, brokenSet, opts.selectedPlayerId, tf);
     }
@@ -1349,32 +1340,6 @@ export class ArenaRenderer {
     ctx.lineDashOffset = -this.animTime * 40;
     ctx.beginPath();
     ctx.arc(center.x, center.y, rPx, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  private drawPlaytestAim(
-    ctx: CanvasRenderingContext2D,
-    p0: PlayerSnapshot,
-    mouseWorld: { x: number; y: number },
-    tf: Transform,
-  ): void {
-    const p = this.worldToScreen(p0.x, p0.y, tf);
-    const m = this.worldToScreen(mouseWorld.x, mouseWorld.y, tf);
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-    ctx.lineTo(m.x, m.y);
-    ctx.stroke();
-
-    ctx.setLineDash([]);
-    ctx.strokeStyle = '#ff7a3d';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(m.x, m.y, 8, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
