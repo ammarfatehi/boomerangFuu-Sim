@@ -875,9 +875,24 @@ export class ArenaRenderer3D {
       rig.heldRangs[1].visible = p.boomerangs_held >= 2;
 
       // Melee slash sweep
+      // slash_timer = time left in the slash (active 0.2 s + recovery 0.3 s, data/game_constants.json)
       rig.slashMesh.visible = p.slashing;
       if (p.slashing) {
-        rig.slashMesh.rotation.y = Math.sin(this.animTime * 42) * 0.28;
+        const ACTIVE = 0.2;
+        const TOTAL = 0.5;
+        const elapsed = Math.max(0, TOTAL - p.slash_timer);
+        const sweep = Math.min(1, elapsed / ACTIVE); // 0..1 across the arc
+        const eased = 1 - Math.pow(1 - sweep, 3); // fast start, settles at the end
+        const fade = elapsed <= ACTIVE ? 1 : Math.max(0, 1 - (elapsed - ACTIVE) / (TOTAL - ACTIVE));
+        const n = rig.slashSegments.length;
+        const head = eased * n;
+        for (let i = 0; i < n; i++) {
+          const mat = rig.slashSegments[i].material as THREE.MeshBasicMaterial;
+          const behind = head - (i + 0.5); // how far the blade has moved past this wedge
+          mat.opacity = behind < 0 ? 0 : 0.6 * fade * Math.max(0.25, 1 - behind / n);
+        }
+        rig.slashBlade.visible = sweep < 1;
+        rig.slashBlade.rotation.y = rig.slashArc * 0.5 - eased * rig.slashArc;
       }
 
       // Glossy 3D Shield bubble

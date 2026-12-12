@@ -60,6 +60,9 @@ export interface FighterRig {
   contactShadow: THREE.Mesh;
   heldRangs: THREE.Group[];
   slashMesh: THREE.Group;
+  slashSegments: THREE.Mesh[];
+  slashBlade: THREE.Group;
+  slashArc: number;
   shieldMesh: THREE.Mesh;
   chargeGroup: THREE.Group;
   chargeFill: THREE.Mesh;
@@ -105,36 +108,41 @@ export function createFighterRig(
     heldRangs.push(rang);
   }
 
-  // Sweeping 3D crescent melee slash mesh
+  // Melee slash: a blade that sweeps across the real 174.6 deg arc (slash.arc_angle_deg) during
+  // the 0.2 s active window, leaving a trail of wedges that fade out over recovery.
+  // Angles follow RingGeometry after rotation.x = -PI/2: theta maps to (cos, 0, -sin) in the rig,
+  // which matches rotation.y = theta for the blade pivot.
   const slashMesh = new THREE.Group();
-  const slashArc = Math.PI * 0.96;
-  const bladeSector = new THREE.Mesh(
-    new THREE.RingGeometry(0.55, 1.9, 24, 1, -slashArc * 0.5, slashArc),
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color(theme.blade),
-      transparent: true,
-      opacity: 0.55,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
+  const slashArc = (174.6 * Math.PI) / 180;
+  const SLASH_SEGMENTS = 12;
+  const slashSegments: THREE.Mesh[] = [];
+  for (let i = 0; i < SLASH_SEGMENTS; i++) {
+    const segLen = slashArc / SLASH_SEGMENTS;
+    // segment 0 is where the swing starts (+arc/2), last is where it ends (-arc/2)
+    const start = slashArc * 0.5 - (i + 1) * segLen;
+    const seg = new THREE.Mesh(
+      new THREE.RingGeometry(0.55, 1.9, 3, 1, start, segLen * 1.02),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(theme.blade),
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    seg.rotation.x = -Math.PI / 2;
+    seg.position.y = 0.52;
+    slashSegments.push(seg);
+    slashMesh.add(seg);
+  }
+  const slashBlade = new THREE.Group();
+  const bladeMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(1.4, 0.06, 0.12),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }),
   );
-  bladeSector.rotation.x = -Math.PI / 2;
-  bladeSector.position.y = 0.52;
-  slashMesh.add(bladeSector);
-
-  const bladeRim = new THREE.Mesh(
-    new THREE.RingGeometry(1.74, 1.94, 24, 1, -slashArc * 0.5, slashArc),
-    new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.95,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  bladeRim.rotation.x = -Math.PI / 2;
-  bladeRim.position.y = 0.55;
-  slashMesh.add(bladeRim);
+  bladeMesh.position.set(1.25, 0.56, 0);
+  slashBlade.add(bladeMesh);
+  slashMesh.add(slashBlade);
   slashMesh.visible = false;
   root.add(slashMesh);
 
@@ -240,6 +248,9 @@ export function createFighterRig(
     contactShadow,
     heldRangs,
     slashMesh,
+    slashSegments,
+    slashBlade,
+    slashArc,
     shieldMesh,
     chargeGroup,
     chargeFill,
