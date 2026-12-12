@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 
 import numpy as np
 import pytest
+from bfu_sim._sim_core import SimCore
 from pettingzoo.test import parallel_api_test
 
 from bfu_sim.bots import BoomerangSpammerBot, ChaserBot, RandomBot
@@ -84,20 +86,94 @@ def test_dash_never_tunnels_through_solid_wall() -> None:
     env.reset(seed=1)
     sim = env.sim
 
-    # cracked_stonewall_02_1 in rooms: cx=-5.6961, cy=4.8416, angle=pi/2 -> spans x in [-7.83,-3.56], y in [4.56, 5.13]
-    sim.debug_set_player_pose(0, -5.7, 3.6, math.pi / 2.0)
+    # Test thinnest solid walls in `rooms` (0.57 pd thick stone walls & seams) at normal AND Caffeinated speeds
+    # without dash_through_walls, with running momentum + dash + optional dash-slash cancel.
+    rooms_wall_cases = [
+        # (start_x, start_y, dir_x, dir_y, wall_center_proj, axis)
+        (-5.7, 3.3, 0.0, 1.0, 4.8416, "y"),  # cracked_stonewall_02_1 (0.57 pd thick)
+        (-9.6, 3.3, 0.0, 1.0, 4.8416, "y"),  # cracked_stonewall_03_2
+        (-7.6, 3.3, 0.0, 1.0, 4.8416, "y"),  # seam between wall 15 & wall 12
+        (-1.4, 9.6, 0.0, 1.0, 11.1073, "y"),  # cracked_stonewall_03_4
+        (-1.5, -6.27, 1.0, 0.0, 0.0, "x"),  # cracked_stonewall_01 (vertical 0.57 pd thick)
+    ]
+    for sx, sy, dx, dy, wall_coord, axis in rooms_wall_cases:
+        for caffeinated in (False, True):
+            for slash_cancel in (False, True):
+                env.reset(seed=1)
+                sim.debug_set_player_pose(0, sx, sy, math.atan2(dy, dx))
+                if caffeinated:
+                    assert sim.debug_grant_powerup(0, "caffeinated")
+                act = _zero_actions()
+                # Build full running speed into wall, then dash (and optionally dash-slash cancel)
+                act[0] = [dx, dy, 0.0, 0.0, 0.0]
+                for _ in range(10):
+                    sim.step(act)
+                act[0] = [dx, dy, 0.0, 1.0, 0.0]
+                sim.step(act)
+                for step_i in range(30):
+                    act[0] = [dx, dy, 0.0, 0.0, 1.0 if (slash_cancel and step_i == 1) else 0.0]
+                    sim.step(act)
+                    sim.check_invariants()
+                    p0 = sim.get_snapshot()["players"][0]
+                    assert "dash_through_walls" not in p0["powerups"]
+                    coord = p0["y"] if axis == "y" else p0["x"]
+                    assert coord < wall_coord - 0.70, (
+                        f"Player tunneled into/past rooms wall ({axis}={wall_coord}): "
+                        f"pos=({p0['x']:.3f},{p0['y']:.3f}) caff={caffeinated} slash={slash_cancel}"
+                    )
+                    assert not sim.player_overlaps_solid_wall(0)
 
-    act = _zero_actions()
-    act[0] = [0.0, 1.0, 0.0, 1.0, 0.0]  # dash north straight into stone wall
-    sim.step(act)
 
-    act[0] = [0.0, 1.0, 0.0, 0.0, 0.0]
-    for _ in range(30):
-        sim.step(act)
-        sim.check_invariants()
-        p0 = sim.get_snapshot()["players"][0]
-        assert p0["y"] <= 4.15, f"Player tunneled into/past solid wall: y={p0['y']}"
-        assert not sim.player_overlaps_solid_wall(0)
+def test_dash_never_tunnels_through_thin_test_wall() -> None:
+    constants_json = (Path(__file__).resolve().parents[1] / "data" / "game_constants.json").read_text(
+        encoding="utf-8"
+    )
+    for wall_thickness in (0.20, 0.05):
+        half_h = wall_thickness * 0.5
+        thin_arena = {
+            "id": "thin_wall_regression",
+            "name": "Thin Wall Regression",
+            "source_scene": "test",
+            "bounds": {"min_x": -12.0, "max_x": 12.0, "min_y": -12.0, "max_y": 12.0},
+            "solid_walls": [
+                {
+                    "type": "obb",
+                    "cx": 0.0,
+                    "cy": 0.0,
+                    "half_w": 8.0,
+                    "half_h": half_h,
+                    "angle_rad": 0.0,
+                    "tag": "thin_test_wall",
+                }
+            ],
+            "breakable_props": [],
+            "lethal_hazards": [],
+            "player_spawns": [{"x": -5.0 + i * 2.0, "y": -6.0} for i in range(6)],
+            "powerup_spawns": [{"x": 0.0, "y": 6.0}],
+        }
+        sim = SimCore(constants_json, json.dumps(thin_arena), 1, 1)
+
+        for caffeinated in (False, True):
+            for start_y in (-0.52 - half_h, -1.0, -2.0):
+                sim.reset(1, 1)
+                sim.debug_set_player_pose(0, 0.0, start_y, math.pi / 2.0)
+                if caffeinated:
+                    assert sim.debug_grant_powerup(0, "caffeinated")
+                act = _zero_actions()
+                act[0] = [0.0, 1.0, 0.0, 0.0, 0.0]
+                for _ in range(10):
+                    sim.step(act)
+                act[0] = [0.0, 1.0, 0.0, 1.0, 0.0]
+                sim.step(act)
+                act[0] = [0.0, 1.0, 0.0, 0.0, 0.0]
+                for _ in range(25):
+                    sim.step(act)
+                    p0 = sim.get_snapshot()["players"][0]
+                    assert p0["y"] <= -(0.5 + half_h) + 0.02, (
+                        f"Tunneled across {wall_thickness}pd thin wall (caff={caffeinated}, "
+                        f"start_y={start_y}): y={p0['y']:.4f}"
+                    )
+                    assert not sim.player_overlaps_solid_wall(0)
 
 
 def test_dash_through_walls_phases_cleanly_without_getting_stuck() -> None:
@@ -266,8 +342,8 @@ def test_all_five_powerups_and_max_three_stacking() -> None:
     env = BoomerangFuEnv(arena_id="crate_yard", active_players=2)
     env.reset(seed=5)
     sim = env.sim
-    sim.debug_set_player_pose(0, -2.0, -8.54, 0.0)
-    sim.debug_set_player_pose(1, -0.7, -8.54, math.pi)
+    sim.debug_set_player_pose(0, -2.0, -11.5, 0.0)
+    sim.debug_set_player_pose(1, -0.7, -11.5, math.pi)
     assert sim.debug_grant_powerup(1, "shield")
     assert sim.get_observations()[1, 10] == 1.0  # shield index 0
 
@@ -290,8 +366,8 @@ def test_all_five_powerups_and_max_three_stacking() -> None:
     act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
     for _ in range(60):
         sim.step(act)
-    sim.debug_set_player_pose(0, -2.0, -8.54, 0.0)
-    sim.debug_set_player_pose(1, -0.7, -8.54, math.pi)
+    sim.debug_set_player_pose(0, -2.0, -11.5, 0.0)
+    sim.debug_set_player_pose(1, -0.7, -11.5, math.pi)
     act[0] = [0.0, 0.0, 0.0, 0.0, 1.0]
     killed = False
     for step_i in range(15):
@@ -589,8 +665,8 @@ def test_active_players_solo_and_duel() -> None:
         assert snap2["players"][pid]["alive"] is False
         assert snap2["players"][pid]["boomerangs_held"] == 0
 
-    env.sim.debug_set_player_pose(0, -2.0, -8.54, 0.0)
-    env.sim.debug_set_player_pose(1, -0.7, -8.54, math.pi)
+    env.sim.debug_set_player_pose(0, -2.0, -11.5, 0.0)
+    env.sim.debug_set_player_pose(1, -0.7, -11.5, math.pi)
     for step_i in range(20):
         if not env.agents:
             break

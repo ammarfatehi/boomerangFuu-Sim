@@ -24,6 +24,7 @@ const DISC_WALL_CAST_WU: f32 = 0.5; // Projectile.projectileColliderRadius = 0.5
 const MIN_DIST_FROM_OWNER_WU: f32 = 4.5; // Projectile.minDistanceFromOwner = 4.5f wu
 const RELIFT_SPEED_WU: f32 = 22.5; // Disc.cs:638 relift threshold wu/s
 const PROP_BREAK_BOOM_SPEED_WU: f32 = 15.0; // DestructableObstacle break speed wu/s
+#[allow(dead_code)]
 const PUSH_SPEED: f32 = 500.0; // Actor.pushSpeed
 const OOB_DURATION_S: f32 = 3.0; // Player.outOfBoundsDuration (3.75 while boundary shrinks)
 const FALL_AFFORDANCE_S: f32 = 0.33; // Actor.fallAffordance = 0.33f
@@ -266,6 +267,7 @@ impl SimWorld {
 
     /// Actor.StartPushback. `direction` is in game units (its magnitude scales strength:
     /// pushStrength = pushSpeed * |direction|), converted to player-diameter units here.
+    #[allow(dead_code)]
     pub fn start_pushback(&mut self, idx: usize, dir_x: f32, dir_y: f32, duration: f32, stun: f32) {
         let d = self.world_scale();
         let dt = 1.0 / 60.0;
@@ -584,21 +586,39 @@ impl SimWorld {
         };
         clamp_magnitude(&mut self.players[idx].vx, &mut self.players[idx].vy, cap);
 
-        // Swept / substepped integration to guarantee ZERO wall tunneling
+        // Strict invariant: phasing_wall may ONLY be active while holding DashThroughWalls
+        if !dash_through {
+            self.players[idx].phasing_wall = false;
+        }
+
+        // Swept / adaptive fine substepped integration using live post-collision velocity
+        // so hitting a wall cancels inward velocity immediately and prevents tunneling/corner-hammering.
+        let prev_x = self.players[idx].x;
+        let prev_y = self.players[idx].y;
         let disp_x = self.players[idx].vx * dt;
         let disp_y = self.players[idx].vy * dt;
         let disp_len = (disp_x * disp_x + disp_y * disp_y).sqrt();
-        let max_substep = (player_r * 0.22).max(0.05);
-        let substeps = ((disp_len / max_substep).ceil() as usize).clamp(1, 20);
-        let sub_dx = disp_x / substeps as f32;
-        let sub_dy = disp_y / substeps as f32;
+        let max_substep = (player_r * 0.14).max(0.04); // <= 0.07 pd per substep
+        let substeps = ((disp_len / max_substep).ceil() as usize).clamp(1, 64);
+        let sub_dt = dt / substeps as f32;
         let is_dashing_now = self.players[idx].dashing || dash_just_finished;
-        let is_phasing = self.players[idx].phasing_wall;
+        let is_phasing = self.players[idx].phasing_wall && dash_through;
 
         for _ in 0..substeps {
-            self.players[idx].x += sub_dx;
-            self.players[idx].y += sub_dy;
+            let step_dx = self.players[idx].vx * sub_dt;
+            let step_dy = self.players[idx].vy * sub_dt;
+            if step_dx.abs() < 1e-7 && step_dy.abs() < 1e-7 {
+                break;
+            }
+            self.players[idx].x += step_dx;
+            self.players[idx].y += step_dy;
             self.resolve_player_world_collisions(idx, is_dashing_now, is_phasing);
+        }
+
+        // Swept center-segment anti-tunneling guard when not phasing through walls:
+        // guarantees zero tunneling even against razor-thin walls at maximum Caffeinated dash speed.
+        if !is_phasing {
+            self.guard_player_segment_no_tunnel(idx, prev_x, prev_y, is_dashing_now);
         }
 
         if dash_just_finished {
@@ -609,45 +629,103 @@ impl SimWorld {
         }
     }
 
-    fn resolve_player_world_collisions(&mut self, idx: usize, is_dashing: bool, is_phasing: bool) {
+    fn guard_player_segment_no_tunnel(
+        &mut self,
+        idx: usize,
+        prev_x: f32,
+        prev_y: f32,
+        is_dashing: bool,
+    ) {
+        let cur_x = self.players[idx].x;
+        let cur_y = self.players[idx].y;
+        let seg_x = cur_x - prev_x;
+        let seg_y = cur_y - prev_y;
+        let seg_len = (seg_x * seg_x + seg_y * seg_y).sqrt();
+        if seg_len <= 1e-5 {
+            return;
+        }
+        let ux = seg_x / seg_len;
+        let uy = seg_y / seg_len;
         let player_r = self.constants.movement.player_radius;
-        let bounds = self.arena.bounds.clone();
 
-        let num_props = self.arena.breakable_props.len();
-        for prop_idx in 0..num_props {
-            if self.prop_broken[prop_idx] {
+        let mut earliest_t: Option<f32> = None;
+        for wall in &self.arena.solid_walls {
+            if let Some(t) = ray_shape_dist(prev_x, prev_y, ux, uy, seg_len, wall) {
+                if t > 1e-4 && earliest_t.map_or(true, |best| t < best) {
+                    earliest_t = Some(t);
+                }
+            }
+        }
+        for (prop_idx, prop) in self.arena.breakable_props.iter().enumerate() {
+            if self.prop_broken[prop_idx]
+                || !prop.blocks_movement
+                || (is_dashing && prop.breaks_on_dash)
+            {
                 continue;
             }
-            let px = self.players[idx].x;
-            let py = self.players[idx].y;
-            let prop = &self.arena.breakable_props[prop_idx];
-            if let Some(mtv) = circle_shape_mtv(px, py, player_r, &prop.shape) {
-                if is_dashing && prop.breaks_on_dash {
-                    let (cx, cy, _) = prop.shape.center_and_radius();
-                    self.prop_broken[prop_idx] = true;
-                    self.events.push(SimEvent {
-                        event_type: "prop_break",
-                        tick: self.tick,
-                        killer_id: Some(idx as u8),
-                        victim_id: None,
-                        cause: Some("dash".to_string()),
-                        x: cx,
-                        y: cy,
-                    });
-                } else if prop.blocks_movement && !is_phasing {
-                    self.players[idx].x += mtv.push_x;
-                    self.players[idx].y += mtv.push_y;
-                    let vn =
-                        self.players[idx].vx * mtv.normal_x + self.players[idx].vy * mtv.normal_y;
-                    if vn < 0.0 {
-                        self.players[idx].vx -= vn * mtv.normal_x;
-                        self.players[idx].vy -= vn * mtv.normal_y;
-                    }
+            if let Some(t) = ray_shape_dist(prev_x, prev_y, ux, uy, seg_len, &prop.shape) {
+                if t > 1e-4 && earliest_t.map_or(true, |best| t < best) {
+                    earliest_t = Some(t);
                 }
             }
         }
 
-        for _ in 0..2 {
+        if let Some(t_hit) = earliest_t {
+            let safe_t = (t_hit - player_r - 1e-3).max(0.0);
+            self.players[idx].x = prev_x + ux * safe_t;
+            self.players[idx].y = prev_y + uy * safe_t;
+            let vn = self.players[idx].vx * ux + self.players[idx].vy * uy;
+            if vn > 0.0 {
+                self.players[idx].vx -= vn * ux;
+                self.players[idx].vy -= vn * uy;
+            }
+            self.resolve_player_world_collisions(idx, is_dashing, false);
+        }
+    }
+
+    fn resolve_player_world_collisions(&mut self, idx: usize, is_dashing: bool, is_phasing: bool) {
+        let player_r = self.constants.movement.player_radius;
+        let num_props = self.arena.breakable_props.len();
+
+        // Unified multi-iteration solver for solid walls + blocking breakable props
+        // (early-exits on first clean pass so open-space movement stays fast).
+        for _ in 0..4 {
+            let mut hit_any = false;
+
+            for prop_idx in 0..num_props {
+                if self.prop_broken[prop_idx] {
+                    continue;
+                }
+                let px = self.players[idx].x;
+                let py = self.players[idx].y;
+                let prop = &self.arena.breakable_props[prop_idx];
+                if let Some(mtv) = circle_shape_mtv(px, py, player_r, &prop.shape) {
+                    if is_dashing && prop.breaks_on_dash {
+                        let (cx, cy, _) = prop.shape.center_and_radius();
+                        self.prop_broken[prop_idx] = true;
+                        self.events.push(SimEvent {
+                            event_type: "prop_break",
+                            tick: self.tick,
+                            killer_id: Some(idx as u8),
+                            victim_id: None,
+                            cause: Some("dash".to_string()),
+                            x: cx,
+                            y: cy,
+                        });
+                    } else if prop.blocks_movement && !is_phasing {
+                        self.players[idx].x += mtv.push_x + mtv.normal_x * 1e-4;
+                        self.players[idx].y += mtv.push_y + mtv.normal_y * 1e-4;
+                        let vn = self.players[idx].vx * mtv.normal_x
+                            + self.players[idx].vy * mtv.normal_y;
+                        if vn < 0.0 {
+                            self.players[idx].vx -= vn * mtv.normal_x;
+                            self.players[idx].vy -= vn * mtv.normal_y;
+                        }
+                        hit_any = true;
+                    }
+                }
+            }
+
             for wall in &self.arena.solid_walls {
                 if is_phasing && !wall.is_perimeter() {
                     continue;
@@ -655,20 +733,21 @@ impl SimWorld {
                 let px = self.players[idx].x;
                 let py = self.players[idx].y;
                 if let Some(mtv) = circle_shape_mtv(px, py, player_r, wall) {
-                    self.players[idx].x += mtv.push_x;
-                    self.players[idx].y += mtv.push_y;
+                    self.players[idx].x += mtv.push_x + mtv.normal_x * 1e-4;
+                    self.players[idx].y += mtv.push_y + mtv.normal_y * 1e-4;
                     let vn =
                         self.players[idx].vx * mtv.normal_x + self.players[idx].vy * mtv.normal_y;
                     if vn < 0.0 {
                         self.players[idx].vx -= vn * mtv.normal_x;
                         self.players[idx].vy -= vn * mtv.normal_y;
                     }
+                    hit_any = true;
                 }
             }
 
-            // Real game: bounds are NOT a wall. Leaving them starts an out-of-bounds
-            // death timer instead (see step_out_of_bounds). Only solid walls block.
-            let _ = (&bounds, player_r);
+            if !hit_any {
+                break;
+            }
         }
     }
 
@@ -774,6 +853,10 @@ impl SimWorld {
                         (1.0, 0.0)
                     };
                     let push = 0.5 * (min_dist - dist);
+                    let prev_ix = self.players[i].x;
+                    let prev_iy = self.players[i].y;
+                    let prev_jx = self.players[j].x;
+                    let prev_jy = self.players[j].y;
                     self.players[i].x -= nx * push;
                     self.players[i].y -= ny * push;
                     self.players[j].x += nx * push;
@@ -803,10 +886,18 @@ impl SimWorld {
                         self.players[j].stun_timer = self.players[j].stun_timer.max(0.4);
                     }
 
-                    let phase_i = self.players[i].phasing_wall;
-                    let phase_j = self.players[j].phasing_wall;
+                    let phase_i = self.players[i].phasing_wall
+                        && self.players[i].has_powerup(PowerUpKind::DashThroughWalls);
+                    let phase_j = self.players[j].phasing_wall
+                        && self.players[j].has_powerup(PowerUpKind::DashThroughWalls);
                     self.resolve_player_world_collisions(i, dash_i, phase_i);
                     self.resolve_player_world_collisions(j, dash_j, phase_j);
+                    if !phase_i {
+                        self.guard_player_segment_no_tunnel(i, prev_ix, prev_iy, dash_i);
+                    }
+                    if !phase_j {
+                        self.guard_player_segment_no_tunnel(j, prev_jx, prev_jy, dash_j);
+                    }
                 }
             }
         }
