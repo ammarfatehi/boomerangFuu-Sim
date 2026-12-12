@@ -20,6 +20,7 @@ const AIM_MOVE_LAG_DUR: f32 = 0.5; // Actor.aimMoveLagDuration = 0.5f
 const LUNGE_DURATION: f32 = 0.1125; // Actor.lungeDuration = 0.1125f
 const DISC_MASS: f32 = 0.6; // Disc.prefab Rigidbody2D mass
 const DISC_DRAG: f32 = 2.8; // Disc.prefab drag
+const DISC_BOUNCINESS: f32 = 0.8; // Disc.cs: bounciness = 0.8f
 const DISC_WALL_CAST_WU: f32 = 0.5; // Projectile.projectileColliderRadius = 0.5f wu
 const MIN_DIST_FROM_OWNER_WU: f32 = 4.5; // Projectile.minDistanceFromOwner = 4.5f wu
 const RELIFT_SPEED_WU: f32 = 22.5; // Disc.cs:638 relift threshold wu/s
@@ -1296,9 +1297,12 @@ impl SimWorld {
         let is_own = self.boomerangs[boom_idx].owner_id == player_idx as u8
             && self.boomerangs[boom_idx].deflected_by.is_none();
 
-        let b = &mut self.boomerangs[boom_idx];
-        let cur_spd = (b.vx * b.vx + b.vy * b.vy).sqrt();
+        let cur_spd = {
+            let b = &self.boomerangs[boom_idx];
+            (b.vx * b.vx + b.vy * b.vy).sqrt()
+        };
         if is_own {
+            let b = &mut self.boomerangs[boom_idx];
             // Slashing own boomerang launches a full-power throw (Disc.cs:1195)
             b.aim_power = 1.0;
             b.speed_limit = max_limit;
@@ -1312,15 +1316,70 @@ impl SimWorld {
             b.state = BoomerangState::Throwing;
             b.is_spinning = false;
         } else {
-            // Enemy boomerang deflects cleanly away at boosted speed (Projectile.cs:607)
-            let new_spd = (cur_spd.max(tap_limit) * parry_mult).min(max_limit);
-            b.speed_limit = new_spd.max(b.speed_limit);
-            b.vx = facing.cos() * new_spd;
-            b.vy = facing.sin() * new_spd;
+            // Projectile.CollisionEnter2D(MeleeCollider) for an enemy disc (Projectile.cs:560-610):
+            // reflect off the deflector->disc normal, Bounce (x0.8), then StartFreeform(2000) impulse.
+            let d = self.world_scale();
+            let (px, py) = (self.players[player_idx].x, self.players[player_idx].y);
+            let owner = self.boomerangs[boom_idx].owner_id as usize;
+            let (ox, oy) = (self.players[owner].x, self.players[owner].y);
+            let b = &mut self.boomerangs[boom_idx];
+            let norm = |x: f32, y: f32| {
+                let l = (x * x + y * y).sqrt();
+                if l > 1e-6 { (x / l, y / l) } else { (0.0, 0.0) }
+            };
+            let reflect = |vx: f32, vy: f32, nx: f32, ny: f32| {
+                let k = 2.0 * (vx * nx + vy * ny);
+                (vx - k * nx, vy - k * ny)
+            };
+            let (mut nx, mut ny) = norm(b.x - px, b.y - py);
+            let (vx, vy) = (b.vx, b.vy);
+            let (v4x, v4y) = (-cur_spd * nx, -cur_spd * ny);
+            let (vnx, vny) = norm(vx, vy);
+            let dt = vnx * nx + vny * ny;
+            let (mut v3x, mut v3y) = if dt > 0.0 {
+                (v4x, v4y)
+            } else if dt > -0.5 {
+                (vx * 0.25 + v4x * 0.75, vy * 0.25 + v4y * 0.75)
+            } else {
+                (vx, vy)
+            };
+            if cur_spd < 0.1 / d {
+                v3x = -nx;
+                v3y = -ny;
+            }
+            let (rx, ry) = norm(reflect(v3x, v3y, nx, ny).0, reflect(v3x, v3y, nx, ny).1);
+            let (tox, toy) = norm(ox - b.x, oy - b.y);
+            if rx * tox + ry * toy > 0.9 {
+                let (c, sn) = ((-45f32).to_radians().cos(), (-45f32).to_radians().sin());
+                (v3x, v3y) = (v3x * c - v3y * sn, v3x * sn + v3y * c);
+            }
+            let (rx, ry) = norm(reflect(v3x, v3y, nx, ny).0, reflect(v3x, v3y, nx, ny).1);
+            let (tdx, tdy) = norm(px - b.x, py - b.y);
+            if rx * tdx + ry * tdy > 0.9 {
+                nx = -nx;
+                ny = -ny;
+            }
+            // Projectile.Bounce
+            let min_v = b.speed_limit * 0.05;
+            if (v3x * v3x + v3y * v3y).sqrt() < min_v {
+                let (ux, uy) = norm(v3x, v3y);
+                v3x = ux * min_v;
+                v3y = uy * min_v;
+            }
+            let (bx2, by2) = reflect(v3x, v3y, nx, ny);
+            b.vx = bx2 * DISC_BOUNCINESS;
+            b.vy = by2 * DISC_BOUNCINESS;
+            // StartFreeform(2000): impulse along the new direction (ForceMode2D.Impulse / mass)
+            let (fx, fy) = norm(b.vx, b.vy);
+            let imp = 2000.0 / DISC_MASS / d;
+            b.vx += fx * imp;
+            b.vy += fy * imp;
             b.state = BoomerangState::Free;
             b.deflected_by = Some(player_idx as u8);
             b.is_spinning = false;
+            let _ = (tap_limit, parry_mult);
         }
+        let b = &mut self.boomerangs[boom_idx];
         b.parry_grace_timer = 0.16;
         b.can_collide_with_owner = true;
 
