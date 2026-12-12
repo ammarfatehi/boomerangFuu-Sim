@@ -1,0 +1,490 @@
+#!/usr/bin/env python3
+"""Pure-stdlib asyncio HTTP + RFC6455 WebSocket server for Boomerang Fu spectator & playtest.
+
+Serves:
+  - viewer/dist/         (built spectator client)
+  - /replays/*           (Replay JSON v1 files)
+  - /api/arenas          (list of available arena IDs in data/arenas/*.json)
+  - /api/replays         (list of available replay JSON files in replays/)
+  - /ws/playtest         (60 Hz live match via bfu_sim where human controls player_0 vs 5 bots)
+
+Zero extra pip dependencies beyond the standard library (and bfu_sim/numpy when running live matches).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import contextlib
+import hashlib
+import json
+import mimetypes
+import random
+import struct
+import time
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+VIEWER_DIST = REPO_ROOT / "viewer" / "dist"
+REPLAYS_DIR = REPO_ROOT / "replays"
+ARENAS_DIR = REPO_ROOT / "data" / "arenas"
+
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+CORS_HEADERS = (
+    "Access-Control-Allow-Origin: *\r\n"
+    "Access-Control-Allow-Methods: GET, OPTIONS\r\n"
+    "Access-Control-Allow-Headers: Content-Type\r\n"
+)
+
+
+# ---------------------------------------------------------------------------
+# RFC6455 WebSocket framing helpers (pure stdlib)
+# ---------------------------------------------------------------------------
+
+
+def _ws_accept_key(client_key: str) -> str:
+    digest = hashlib.sha1((client_key.strip() + WS_GUID).encode("ascii")).digest()
+    return base64.b64encode(digest).decode("ascii")
+
+
+def encode_ws_frame(payload: bytes, opcode: int = 0x1) -> bytes:
+    """Encode a server-to-client (unmasked) RFC6455 WebSocket frame."""
+    header = bytearray()
+    header.append(0x80 | (opcode & 0x0F))
+    length = len(payload)
+    if length < 126:
+        header.append(length)
+    elif length < 65536:
+        header.append(126)
+        header.extend(struct.pack("!H", length))
+    else:
+        header.append(127)
+        header.extend(struct.pack("!Q", length))
+    return bytes(header) + payload
+
+
+async def send_ws_json(writer: asyncio.StreamWriter, obj: dict[str, Any]) -> None:
+    data = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+    writer.write(encode_ws_frame(data, opcode=0x1))
+    await writer.drain()
+
+
+async def read_ws_message(reader: asyncio.StreamReader) -> tuple[int, bytes] | None:
+    """Read a single (possibly fragmented) RFC6455 message. Returns (opcode, payload) or None on EOF."""
+    chunks: list[bytes] = []
+    first_opcode: int | None = None
+
+    while True:
+        try:
+            head = await reader.readexactly(2)
+        except (asyncio.IncompleteReadError, ConnectionResetError, BrokenPipeError):
+            return None
+
+        b1, b2 = head[0], head[1]
+        fin = (b1 & 0x80) != 0
+        opcode = b1 & 0x0F
+        masked = (b2 & 0x80) != 0
+        length = b2 & 0x7F
+
+        if length == 126:
+            length = struct.unpack("!H", await reader.readexactly(2))[0]
+        elif length == 127:
+            length = struct.unpack("!Q", await reader.readexactly(8))[0]
+
+        if length > 4 * 1024 * 1024:
+            # Guard against oversized frames
+            return (0x8, b"")
+
+        mask_key = await reader.readexactly(4) if masked else b""
+        raw = await reader.readexactly(length) if length > 0 else b""
+
+        if masked and length > 0:
+            payload = bytes(b ^ mask_key[i & 3] for i, b in enumerate(raw))
+        else:
+            payload = raw
+
+        # Control frames (close=8, ping=9, pong=10) are never fragmented
+        if opcode >= 0x8:
+            return (opcode, payload)
+
+        if first_opcode is None:
+            first_opcode = opcode
+        chunks.append(payload)
+
+        if fin:
+            return (first_opcode, b"".join(chunks))
+
+
+# ---------------------------------------------------------------------------
+# HTTP helpers
+# ---------------------------------------------------------------------------
+
+
+def discover_arenas() -> list[str]:
+    if ARENAS_DIR.is_dir():
+        found = sorted(p.stem for p in ARENAS_DIR.glob("*.json"))
+        if found:
+            return found
+    return ["bamboo_courtyard", "stone_temple", "island_bridge"]
+
+
+def discover_replays() -> list[str]:
+    if not REPLAYS_DIR.is_dir():
+        return []
+    return sorted(
+        f"/replays/{p.name}"
+        for p in REPLAYS_DIR.glob("*.json")
+        if p.is_file()
+    )
+
+
+def _build_http_response(
+    status: str,
+    body: bytes,
+    content_type: str = "text/plain; charset=utf-8",
+) -> bytes:
+    headers = (
+        f"HTTP/1.1 {status}\r\n"
+        f"Content-Type: {content_type}\r\n"
+        f"Content-Length: {len(body)}\r\n"
+        f"Cache-Control: no-cache\r\n"
+        f"{CORS_HEADERS}"
+        f"Connection: close\r\n\r\n"
+    ).encode("ascii")
+    return headers + body
+
+
+def _safe_join(base_dir: Path, rel_path: str) -> Path | None:
+    cleaned = unquote(rel_path).lstrip("/")
+    candidate = (base_dir / cleaned).resolve()
+    try:
+        candidate.relative_to(base_dir.resolve())
+    except ValueError:
+        return None
+    return candidate
+
+
+async def serve_http(
+    method: str,
+    target: str,
+    writer: asyncio.StreamWriter,
+) -> None:
+    if method == "OPTIONS":
+        writer.write(_build_http_response("204 No Content", b""))
+        await writer.drain()
+        return
+
+    parsed = urlparse(target)
+    path = parsed.path
+
+    if path == "/api/arenas":
+        body = json.dumps({"arenas": discover_arenas()}).encode("utf-8")
+        writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
+        await writer.drain()
+        return
+
+    if path == "/api/replays":
+        body = json.dumps({"replays": discover_replays()}).encode("utf-8")
+        writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
+        await writer.drain()
+        return
+
+    if path.startswith("/replays/"):
+        file_path = _safe_join(REPLAYS_DIR, path[len("/replays/"):])
+        if file_path and file_path.is_file():
+            ctype = mimetypes.guess_type(str(file_path))[0] or "application/json"
+            writer.write(_build_http_response("200 OK", file_path.read_bytes(), ctype))
+        else:
+            writer.write(_build_http_response("404 Not Found", b"Replay not found"))
+        await writer.drain()
+        return
+
+    # Serve viewer/dist static files
+    if not VIEWER_DIST.is_dir():
+        msg = (
+            b"viewer/dist not found. Run `cd viewer && npm install && npm run build` "
+            b"or connect via `npm run dev` on port 5173."
+        )
+        writer.write(_build_http_response("503 Service Unavailable", msg))
+        await writer.drain()
+        return
+
+    rel = "index.html" if path in ("", "/") else path.lstrip("/")
+    file_path = _safe_join(VIEWER_DIST, rel)
+    if file_path is None or not file_path.is_file():
+        # SPA fallback
+        file_path = VIEWER_DIST / "index.html"
+    if file_path.is_file():
+        ctype = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+        writer.write(_build_http_response("200 OK", file_path.read_bytes(), ctype))
+    else:
+        writer.write(_build_http_response("404 Not Found", b"Not Found"))
+    await writer.drain()
+
+
+# ---------------------------------------------------------------------------
+# Live 60 Hz playtest match loop
+# ---------------------------------------------------------------------------
+
+
+def _import_sim() -> tuple[Any, Any, list[Any]] | tuple[None, None, str]:
+    try:
+        import numpy as np
+        from bfu_sim.bots import BoomerangSpammerBot, ChaserBot, RandomBot
+        from bfu_sim.env import BoomerangFuEnv
+    except (ImportError, OSError, RuntimeError) as exc:
+        hint = (
+            f"bfu_sim is not built/installed yet ({exc}). "
+            "Build the Rust core first with: "
+            "DEVELOPER_DIR=/Library/Developer/CommandLineTools "
+            'PATH="$HOME/.cargo/bin:$PATH" .venv/bin/maturin develop --release'
+        )
+        return None, None, hint
+    return np, BoomerangFuEnv, [ChaserBot, BoomerangSpammerBot, RandomBot]
+
+
+def _compute_winner(frame: dict[str, Any]) -> int | None:
+    alive = [p["id"] for p in frame.get("players", []) if p.get("alive")]
+    return alive[0] if len(alive) == 1 else None
+
+
+async def handle_ws_playtest(
+    target: str,
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+) -> None:
+    parsed = urlparse(target)
+    qs = parse_qs(parsed.query)
+    available = discover_arenas()
+    arena_id = qs.get("arena", [available[0]])[0]
+    if arena_id not in available and available:
+        arena_id = available[0]
+
+    np, env_cls, bots_or_err = _import_sim()
+    if env_cls is None or np is None:
+        await send_ws_json(writer, {"type": "error", "message": str(bots_or_err)})
+        writer.write(encode_ws_frame(b"", opcode=0x8))
+        await writer.drain()
+        return
+
+    bot_classes = bots_or_err
+    latest_action = [0.0, 0.0, 0.0, 0.0, 0.0]
+    restart_req: dict[str, Any] = {"pending": False, "arena": arena_id}
+    closed = False
+
+    def create_match(selected_arena: str) -> tuple[Any, dict[str, Any], dict[str, Any]]:
+        seed = random.randint(1, 2**31 - 1)
+        env = env_cls(arena_id=selected_arena, record_replay=False)
+        obs, _infos = env.reset(seed=seed)
+        bots: dict[str, Any] = {}
+        for idx in range(1, 6):
+            agent_name = f"player_{idx}"
+            cls = bot_classes[(idx - 1) % len(bot_classes)]
+            bot = cls()
+            if hasattr(bot, "reset"):
+                bot.reset()
+            bots[agent_name] = bot
+        return env, obs, bots
+
+    async def recv_loop() -> None:
+        nonlocal closed, latest_action
+        while not closed:
+            msg = await read_ws_message(reader)
+            if msg is None:
+                closed = True
+                break
+            opcode, payload = msg
+            if opcode == 0x8:  # Close
+                closed = True
+                writer.write(encode_ws_frame(b"", opcode=0x8))
+                await writer.drain()
+                break
+            if opcode == 0x9:  # Ping -> Pong
+                writer.write(encode_ws_frame(payload, opcode=0xA))
+                await writer.drain()
+                continue
+            if opcode == 0x1:  # Text JSON
+                try:
+                    data = json.loads(payload.decode("utf-8"))
+                except json.JSONDecodeError:
+                    continue
+                mtype = data.get("type")
+                if mtype == "input":
+                    raw = data.get("action")
+                    if isinstance(raw, list) and len(raw) == 5:
+                        latest_action = [
+                            max(-1.0, min(1.0, float(raw[0]))),
+                            max(-1.0, min(1.0, float(raw[1]))),
+                            1.0 if float(raw[2]) >= 0.5 else 0.0,
+                            1.0 if float(raw[3]) >= 0.5 else 0.0,
+                            1.0 if float(raw[4]) >= 0.5 else 0.0,
+                        ]
+                elif mtype == "restart":
+                    req_arena = data.get("arena")
+                    if isinstance(req_arena, str) and req_arena:
+                        restart_req["arena"] = req_arena
+                    restart_req["pending"] = True
+
+    recv_task = asyncio.create_task(recv_loop())
+
+    try:
+        env, obs, bots = create_match(arena_id)
+        arena_dict = env.get_arena_dict()
+        snapshot = env.get_snapshot()
+        await send_ws_json(writer, {"type": "init", "arena": arena_dict, "frame": snapshot})
+        match_done = False
+
+        tick_interval = 1.0 / 60.0
+        next_tick_time = time.perf_counter()
+
+        while not closed:
+            if restart_req["pending"]:
+                restart_req["pending"] = False
+                arena_id = restart_req["arena"]
+                env, obs, bots = create_match(arena_id)
+                arena_dict = env.get_arena_dict()
+                snapshot = env.get_snapshot()
+                match_done = False
+                await send_ws_json(
+                    writer,
+                    {"type": "init", "arena": arena_dict, "frame": snapshot},
+                )
+                next_tick_time = time.perf_counter()
+
+            if not match_done:
+                actions: dict[str, Any] = {}
+                active_agents = list(env.agents)
+                for agent_name in active_agents:
+                    if agent_name == "player_0":
+                        actions[agent_name] = np.array(latest_action, dtype=np.float32)
+                    else:
+                        bot = bots.get(agent_name)
+                        agent_obs = obs.get(agent_name)
+                        if bot is not None and agent_obs is not None:
+                            act = np.asarray(bot.act(agent_obs), dtype=np.float32).reshape(5)
+                            actions[agent_name] = np.clip(
+                                act,
+                                np.array([-1.0, -1.0, 0.0, 0.0, 0.0], dtype=np.float32),
+                                np.array([1.0, 1.0, 1.0, 1.0, 1.0], dtype=np.float32),
+                            )
+                        else:
+                            actions[agent_name] = np.zeros(5, dtype=np.float32)
+
+                obs, _rewards, terms, truncs, _infos = env.step(actions)
+                snapshot = env.get_snapshot()
+                done = (
+                    len(env.agents) == 0
+                    or (bool(terms) and all(terms.values()))
+                    or (bool(truncs) and all(truncs.values()))
+                )
+                winner_id = _compute_winner(snapshot) if done else None
+                if done:
+                    match_done = True
+
+                await send_ws_json(
+                    writer,
+                    {
+                        "type": "frame",
+                        "frame": snapshot,
+                        "done": done,
+                        "winner_id": winner_id,
+                    },
+                )
+
+            next_tick_time += tick_interval
+            sleep_for = next_tick_time - time.perf_counter()
+            if sleep_for > 0:
+                await asyncio.sleep(sleep_for)
+            else:
+                next_tick_time = time.perf_counter()
+                await asyncio.sleep(0)
+    except (ConnectionResetError, BrokenPipeError):
+        pass
+    except (RuntimeError, ValueError, KeyError, TypeError, OSError) as exc:
+        with contextlib.suppress(OSError, RuntimeError):
+            await send_ws_json(writer, {"type": "error", "message": f"Playtest error: {exc}"})
+    finally:
+        closed = True
+        recv_task.cancel()
+
+
+# ---------------------------------------------------------------------------
+# Connection dispatcher
+# ---------------------------------------------------------------------------
+
+
+async def handle_client(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+) -> None:
+    try:
+        request_line = await asyncio.wait_for(reader.readline(), timeout=10.0)
+        if not request_line:
+            return
+        parts = request_line.decode("iso-8859-1").strip().split(" ")
+        if len(parts) < 2:
+            return
+        method, target = parts[0], parts[1]
+
+        headers: dict[str, str] = {}
+        while True:
+            line = await asyncio.wait_for(reader.readline(), timeout=10.0)
+            if not line or line in (b"\r\n", b"\n"):
+                break
+            decoded = line.decode("iso-8859-1").strip()
+            if ":" in decoded:
+                k, v = decoded.split(":", 1)
+                headers[k.strip().lower()] = v.strip()
+
+        upgrade = headers.get("upgrade", "").lower()
+        ws_key = headers.get("sec-websocket-key")
+        parsed_path = urlparse(target).path
+
+        if upgrade == "websocket" and ws_key and parsed_path == "/ws/playtest":
+            accept = _ws_accept_key(ws_key)
+            handshake = (
+                "HTTP/1.1 101 Switching Protocols\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+            ).encode("ascii")
+            writer.write(handshake)
+            await writer.drain()
+            await handle_ws_playtest(target, reader, writer)
+        else:
+            await serve_http(method, target, writer)
+    except (TimeoutError, ConnectionResetError, BrokenPipeError):
+        pass
+    finally:
+        with contextlib.suppress(OSError, RuntimeError):
+            writer.close()
+            await writer.wait_closed()
+
+
+async def run_server(host: str, port: int) -> None:
+    server = await asyncio.start_server(handle_client, host, port)
+    addrs = ", ".join(str(sock.getsockname()) for sock in (server.sockets or []))
+    print(f"[playtest_server] Serving Boomerang Fu Spectator & Playtest on http://{host}:{port} ({addrs})")
+    print(f"[playtest_server] viewer/dist: {'found' if VIEWER_DIST.is_dir() else 'missing (run npm run build)'}")
+    print(f"[playtest_server] arenas: {', '.join(discover_arenas())}")
+    async with server:
+        await server.serve_forever()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Boomerang Fu HTTP + WebSocket playtest server")
+    parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    args = parser.parse_args()
+    try:
+        asyncio.run(run_server(args.host, args.port))
+    except KeyboardInterrupt:
+        print("\n[playtest_server] Shutting down.")
+
+
+if __name__ == "__main__":
+    main()
