@@ -490,6 +490,16 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             slashers = [p for t_ in (a, b) for p in t_["players"]
                         if p.get("is_attacking") and float(p.get("melee_timer", 0)) > 0]
             real_parries = sum(1 for d in newly if any(math.dist(p["pos"], d["pos"]) < 5.0 for p in slashers))
+            # A parried disc can be caught by its owner within the same tick, so it never shows as
+            # deflected. Signature: the slasher's meleeTimer is cut to 0 (Actor parry branch) while a
+            # disc that was within reach at tick a is gone at tick b.
+            b_ids = {int(d["id"]) for d in b.get("discs", [])}
+            for pa_, pb_ in zip(a["players"], b["players"]):
+                if (pa_.get("is_attacking") and float(pa_.get("melee_timer", 0)) > 1.5 * DT
+                        and float(pb_.get("melee_timer", 0)) == 0.0
+                        and any(int(d["id"]) not in b_ids and math.dist(pa_["pos"], d["pos"]) < 5.0
+                                for d in a.get("discs", []))):
+                    real_parries += 1
             real_clash = len(newly) - real_parries >= 2
             loaded_defl = {slot_: prev_defl.get(did_, False) for slot_, did_ in enumerate(disc_slots)}
             sim_clash = sum(

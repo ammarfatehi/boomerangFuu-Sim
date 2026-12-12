@@ -3455,6 +3455,56 @@ impl SimWorld {
                 }
             }
 
+            // 5b2. Trigger sweep vs active MeleeColliders (Projectile.CheckForCollisions, Projectile.cs:250-275):
+            // the disc casts along this tick's moveAmount; touching an active slash (with line of
+            // sight) runs the parry now, and the disc moves along its velocity reflected off the
+            // slasher. velocity keeps the unclamped StartFreeform(2000) kick until next tick's
+            // clamp, matching the recordings (b.vel ~3300 wu/s on these ticks). Discs already
+            // inside a slash at tick start are parried earlier, in step_player_slash_active.
+            let b_state = self.boomerangs[b_idx].state;
+            if b_state != BoomerangState::Dropped && b_state != BoomerangState::Inactive && (mv_x != 0.0 || mv_y != 0.0) {
+                let cast_r = DISC_WALL_CAST_WU / d;
+                let (bx0, by0) = (self.boomerangs[b_idx].x, self.boomerangs[b_idx].y);
+                let owner = self.boomerangs[b_idx].owner_id as usize;
+                let cco = self.boomerangs[b_idx].can_collide_with_owner;
+                let mut hit: Option<(usize, f32, f32)> = None;
+                'sweep: for k in 1..=4 {
+                    let f = k as f32 / 4.0;
+                    let (qx, qy) = (bx0 + mv_x * dt * f, by0 + mv_y * dt * f);
+                    for p_idx in 0..NUM_PLAYERS {
+                        if !self.players[p_idx].alive
+                            || !self.is_player_slash_active(p_idx)
+                            || self.players[p_idx].deflected_disc_timers[b_idx] > 0
+                            || (p_idx == owner && !cco)
+                        {
+                            continue;
+                        }
+                        if self.is_in_melee_polygon(p_idx, qx, qy, cast_r)
+                            && !self.segment_blocked_by_wall(self.players[p_idx].x, self.players[p_idx].y, qx, qy)
+                        {
+                            hit = Some((p_idx, qx, qy));
+                            break 'sweep;
+                        }
+                    }
+                }
+                if let Some((p_idx, qx, qy)) = hit {
+                    let (sx, sy) = (self.players[p_idx].x, self.players[p_idx].y);
+                    let (vx0, vy0) = (mv_x, mv_y);
+                    self.parry_boomerang(p_idx, b_idx);
+                    if self.boomerangs[b_idx].active {
+                        let (nx, ny) = {
+                            let (dx, dy) = (bx0 - sx, by0 - sy);
+                            let l = (dx * dx + dy * dy).sqrt().max(1e-6);
+                            (dx / l, dy / l)
+                        };
+                        let k = 2.0 * (vx0 * nx + vy0 * ny);
+                        // moveAmount = centroid - pos + Reflect(vel, n)  (then * dt, as in the game)
+                        mv_x = (qx - bx0) + (vx0 - k * nx);
+                        mv_y = (qy - by0) + (vy0 - k * ny);
+                    }
+                }
+            }
+
             // 5c. Integrate position & store velocityStored (Projectile.cs:216-217)
             {
                 let b = &mut self.boomerangs[b_idx];
@@ -3583,12 +3633,15 @@ impl SimWorld {
                     continue;
                 }
 
-                // Active melee parry takes priority (Projectile.cs:266)
+                // Active melee parry takes priority (Projectile.cs:266). A disc entering the
+                // MeleeCollider during this physics step is parried by the trigger callback, which
+                // lands before the NEXT tick's movement (step_player_slash_active runs first there).
+                // Recordings confirm: parrying here, mid-step, was one tick early. So here the
+                // slasher is only protected from this disc's damage; the parry happens next tick.
                 if self.is_player_slash_active(p_idx)
                     && self.is_in_melee_polygon(p_idx, bx, by, disc_trig_r)
                     && !self.segment_blocked_by_wall(self.players[p_idx].x, self.players[p_idx].y, bx, by)
                 {
-                    self.parry_boomerang(p_idx, b_idx);
                     continue;
                 }
 
