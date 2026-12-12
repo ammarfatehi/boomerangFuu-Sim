@@ -5,8 +5,9 @@ Handles:
 - SessionStart: fetches origin, reports live git sync/conflict/hooks status.
 - PreInvocation: on invocationNum == 0, snapshots turn baseline, periodically
   fetches origin (every 3 minutes), and alerts when behind/diverged/conflicted.
-- PreToolUse (run_command): enforces descriptive commit messages and blocks
-  force-pushing to main/master.
+- PreToolUse (run_command): enforces descriptive commit messages, blocks
+  force-pushing to main/master, and blocks `git push` when the remote branch
+  has commits not yet pulled into local HEAD.
 - Stop: if changes or commits were made during the turn and remain uncommitted
   or unpushed, blocks stopping once and prompts the agent to pull, commit, and push.
 """
@@ -531,22 +532,27 @@ def handle_pre_tool_use(payload: dict[str, Any], repo: Path) -> None:
         return
 
     segments = split_shell_commands(cmd)
+    pulled_earlier_in_cmd = False
     for seg in segments:
         parsed = extract_git_subcommand(seg)
         if not parsed:
             continue
         subcmd, subargs = parsed
 
+        if subcmd == "pull":
+            pulled_earlier_in_cmd = True
+            continue
+
         if subcmd == "push":
+            positional = [a for a in subargs if not a.startswith("-")]
+            branch_res = run_git(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+            cur_branch = branch_res.stdout.strip() if branch_res.returncode == 0 else ""
+
             has_hard_force = any(
                 a == "--force" or (a.startswith("-") and not a.startswith("--") and "f" in a[1:])
                 for a in subargs
             )
             if has_hard_force:
-                positional = [a for a in subargs if not a.startswith("-")]
-                branch_res = run_git(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"])
-                cur_branch = branch_res.stdout.strip() if branch_res.returncode == 0 else ""
-
                 targets_protected = False
                 if len(positional) <= 1:
                     targets_protected = cur_branch in ("main", "master")
@@ -569,6 +575,50 @@ def handle_pre_tool_use(payload: dict[str, Any], repo: Path) -> None:
                         }
                     )
                     return
+
+            # Mandatory Pull-Before-Push Rule: fetch remote and block push if remote has commits not in HEAD.
+            if not pulled_earlier_in_cmd:
+                remote_name = positional[0] if positional else "origin"
+                target_branch = cur_branch
+                if len(positional) >= 2:
+                    dest = positional[1].split(":", 1)[-1].lstrip("+")
+                    if dest.startswith("refs/heads/"):
+                        target_branch = dest[len("refs/heads/") :]
+                    elif dest and dest != "HEAD":
+                        target_branch = dest
+                if target_branch:
+                    try:
+                        fetch_res = run_git(
+                            repo,
+                            ["fetch", "--quiet", remote_name, target_branch],
+                            timeout=FETCH_TIMEOUT_SECONDS,
+                        )
+                        if fetch_res.returncode == 0:
+                            rem_sha_res = run_git(repo, ["rev-parse", "--verify", "FETCH_HEAD"])
+                            head_sha_res = run_git(repo, ["rev-parse", "--verify", "HEAD"])
+                            if rem_sha_res.returncode == 0 and head_sha_res.returncode == 0:
+                                rem_sha = rem_sha_res.stdout.strip()
+                                head_sha = head_sha_res.stdout.strip()
+                                anc = run_git(
+                                    repo,
+                                    ["merge-base", "--is-ancestor", rem_sha, head_sha],
+                                )
+                                if anc.returncode != 0:
+                                    emit(
+                                        {
+                                            "decision": "deny",
+                                            "reason": (
+                                                f"Mandatory Pull-Before-Push Rule: '{remote_name}/{target_branch}' "
+                                                f"has newer commits ({rem_sha[:8]}) not yet integrated into HEAD "
+                                                f"({head_sha[:8]}). Run `git pull --no-rebase {remote_name} "
+                                                f"{target_branch}` (resolve any conflicts and verify tests/builds) "
+                                                "before pushing."
+                                            ),
+                                        }
+                                    )
+                                    return
+                    except Exception:
+                        pass
 
         elif subcmd == "commit":
             if "--no-edit" in subargs:
