@@ -1,0 +1,89 @@
+name: Build and Test Wheels
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wheels-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.platform.name }} / py${{ matrix.python-version }}
+    runs-on: ${{ matrix.platform.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+        platform:
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64
+            manylinux: ""
+          - name: windows-x64
+            os: windows-latest
+            target: x64
+            manylinux: ""
+          - name: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64
+            manylinux: auto
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Build wheel with maturin (Linux manylinux)
+        if: matrix.platform.os == 'ubuntu-latest'
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.platform.target }}
+          manylinux: ${{ matrix.platform.manylinux }}
+          args: --release --out dist -i python${{ matrix.python-version }}
+
+      - name: Build wheel with maturin (macOS / Windows)
+        if: matrix.platform.os != 'ubuntu-latest'
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.platform.target }}
+          args: --release --out dist -i python
+
+      - name: Install built wheel and test dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -c "
+          import glob, subprocess, sys
+          wheels = sorted(glob.glob('dist/*.whl'))
+          assert wheels, 'No wheel produced in dist/'
+          subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--force-reinstall', *wheels, 'pytest'])
+          "
+
+      - name: Run physics unit test suite
+        shell: bash
+        run: pytest tests/test_physics.py
+
+      - name: Validate baseline NumPy agent submission (<5ms CPU)
+        shell: bash
+        run: python scripts/validate_agent.py --agent training.agents:NumpyMLPSubmission --with-env
+
+      - name: Upload built wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.platform.name }}-py${{ matrix.python-version }}
+          path: dist/*.whl
+          if-no-files-found: error
