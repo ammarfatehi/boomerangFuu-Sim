@@ -174,10 +174,12 @@ def _safe_reset(agent: Any) -> None:
 def _discover_default_arena() -> str:
     arenas_dir = REPO_ROOT / "data" / "arenas"
     if arenas_dir.is_dir():
-        json_files = sorted(arenas_dir.glob("*.json"))
-        if json_files:
-            return json_files[0].stem
-    return "bamboo_courtyard"
+        stems = sorted(p.stem for p in arenas_dir.glob("*.json"))
+        if "rooms" in stems:
+            return "rooms"
+        if stems:
+            return stems[0]
+    return "rooms"
 
 
 def run_live_env_check(
@@ -472,7 +474,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--arena",
         type=str,
         default=None,
-        help="Arena ID to use with `--with-env` (defaults to first arena in data/arenas/).",
+        help="Arena ID to use with `--with-env` (defaults to `rooms` if present in data/arenas/).",
     )
     parser.add_argument(
         "--env-max-steps",

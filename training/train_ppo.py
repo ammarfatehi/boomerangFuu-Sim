@@ -118,11 +118,11 @@ def discover_arenas(arenas_arg: str) -> list[str]:
     available = sorted(p.stem for p in arenas_dir.glob("*.json")) if arenas_dir.is_dir() else []
 
     if arenas_arg.strip().lower() == "all":
-        return available if available else ["bamboo_courtyard"]
+        return available if available else ["rooms"]
 
     requested = [a.strip() for a in arenas_arg.split(",") if a.strip()]
     if not requested:
-        return available if available else ["bamboo_courtyard"]
+        return available if available else ["rooms"]
     if available:
         missing = [a for a in requested if a not in available]
         if missing:
