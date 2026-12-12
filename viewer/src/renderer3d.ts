@@ -106,7 +106,7 @@ export class ArenaRenderer3D {
   private showcasePedestal: THREE.Group;
   private showcaseFloorDisc: THREE.Mesh;
   private showcaseSubjectRoot: THREE.Group;
-  private showcaseYaw = 0.55;
+  private showcaseYaw = -0.35;
   private showcasePitch = 0.34;
   private showcaseDist = 4.2;
   private showcaseTargetY = 0.65;
@@ -779,7 +779,7 @@ export class ArenaRenderer3D {
 
     this.animTime += dt;
     if (autoSpin) {
-      this.showcaseYaw += dt * (this.showcaseIsLineup ? 0.22 : 0.62);
+      this.showcaseYaw += dt * (this.showcaseIsLineup ? 0.18 : 0.35);
     }
 
     // Subtle idle life for showcased subjects (books bobbing, characters gentle bounce)

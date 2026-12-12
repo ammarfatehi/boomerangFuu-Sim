@@ -1,19 +1,27 @@
+mod bots;
 mod config;
 mod geom;
 mod sim;
 mod state;
 
+use std::sync::Arc;
+
 use numpy::{
-    IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray2, PyUntypedArrayMethods,
+    PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray2, PyReadonlyArray3,
+    PyUntypedArrayMethods,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyDict, PyList, PyTuple};
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha8Rng;
+use rayon::prelude::*;
 
+use crate::bots::{RustBotState, BOT_CHASER, BOT_NONE, BOT_RANDOM, BOT_SPAMMER};
 use crate::config::{Arena, ArenaDef, GameConstants};
 use crate::state::{
     Boomerang, BoomerangState, PowerUpKind, SimWorld, ACTION_DIM, MAX_BOOKS, MAX_BOOMERANGS,
-    NUM_PLAYERS, OBS_DIM,
+    NUM_PLAYERS, OBS_DIM, TICK_STATS_DIM, TICK_STAT_NAMES,
 };
 
 #[pyclass]
@@ -25,7 +33,7 @@ pub struct SimCore {
 #[pymethods]
 impl SimCore {
     #[new]
-    #[pyo3(signature = (constants_json, arena_json, seed=0, active_players=6, powerups_enabled=true, merged_dash_slash=true))]
+    #[pyo3(signature = (constants_json, arena_json, seed=0, active_players=6, powerups_enabled=true, merged_dash_slash=false))]
     fn new(
         constants_json: &str,
         arena_json: &str,
@@ -137,8 +145,8 @@ impl SimCore {
         }
 
         let obs_py = PyArray1::from_slice(py, &self.obs_buf).reshape([NUM_PLAYERS, OBS_DIM])?;
-        let rew_py = rewards.to_vec().into_pyarray(py);
-        let alive_py = alive.to_vec().into_pyarray(py);
+        let rew_py = PyArray1::from_slice(py, &rewards);
+        let alive_py = PyArray1::from_slice(py, &alive);
 
         Ok((
             obs_py,
@@ -150,7 +158,18 @@ impl SimCore {
         ))
     }
 
-    /// Ultra-fast pure headless step (no Python numpy allocation) for tight soak/bench loops if needed.
+    /// Return the compact (6, 15) int32 per-tick event counter table for the most recent step.
+    fn get_tick_stats<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<i32>>> {
+        let mut flat = [0i32; NUM_PLAYERS * TICK_STATS_DIM];
+        for i in 0..NUM_PLAYERS {
+            let off = i * TICK_STATS_DIM;
+            flat[off..off + TICK_STATS_DIM].copy_from_slice(&self.world.tick_stats[i]);
+        }
+        let arr = PyArray1::from_slice(py, &flat).reshape([NUM_PLAYERS, TICK_STATS_DIM])?;
+        Ok(arr)
+    }
+
+    /// Ultra-fast pure headless step (no Python numpy allocation and no obs computation) for tight soak/bench loops.
     fn step_fast(&mut self, actions: PyReadonlyArray2<'_, f32>) -> PyResult<(bool, bool, Option<u8>)> {
         let shape = actions.shape();
         if shape != [NUM_PLAYERS, ACTION_DIM] {
@@ -174,7 +193,6 @@ impl SimCore {
             }
         }
         self.world.step(&act_arr);
-        self.world.write_observations(&mut self.obs_buf);
         Ok((self.world.done, self.world.truncated, self.world.winner_id))
     }
 
@@ -189,6 +207,7 @@ impl SimCore {
         let frame = PyDict::new(py);
         frame.set_item("tick", self.world.tick)?;
         frame.set_item("zone_radius", self.world.zone_radius)?;
+        frame.set_item("is_shrinking", self.world.is_shrinking())?;
 
         let charge_max = self.world.constants.boomerang.max_charge_time_s.max(1e-4);
         let players_list = PyList::empty(py);
@@ -202,7 +221,9 @@ impl SimCore {
             pd.set_item("facing", p.facing)?;
             pd.set_item("alive", p.alive)?;
             pd.set_item("dashing", p.dashing)?;
+            pd.set_item("dash_cd", p.dash_cd)?;
             pd.set_item("slashing", p.slashing)?;
+            pd.set_item("slash_cd", p.slash_cd)?;
             let slash_rem = if p.slashing {
                 (p.slash_total_duration - p.slash_phase_timer).max(0.0)
             } else {
@@ -210,6 +231,7 @@ impl SimCore {
             };
             pd.set_item("slash_timer", slash_rem)?;
             pd.set_item("charging", p.charging)?;
+            pd.set_item("aim_timer", p.charge_timer)?;
             pd.set_item("charge_level", (p.charge_timer / charge_max).clamp(0.0, 1.0))?;
             pd.set_item("boomerangs_held", p.boomerangs_held)?;
             pd.set_item("shield", p.has_powerup(PowerUpKind::Shield))?;
@@ -269,7 +291,7 @@ impl SimCore {
             ed.set_item("tick", ev.tick)?;
             ed.set_item("killer_id", ev.killer_id)?;
             ed.set_item("victim_id", ev.victim_id)?;
-            ed.set_item("cause", ev.cause.as_deref())?;
+            ed.set_item("cause", ev.cause)?;
             ed.set_item("x", ev.x)?;
             ed.set_item("y", ev.y)?;
             events_list.append(ed)?;
@@ -1025,13 +1047,700 @@ impl SimCore {
     }
 }
 
+#[inline]
+fn splitmix64(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
+}
+
+#[inline]
+fn compute_default_rewards(world: &SimWorld, out: &mut [f32; NUM_PLAYERS]) {
+    let winner = world.winner_id;
+    for i in 0..NUM_PLAYERS {
+        let p = &world.players[i];
+        let mut r = 0.0f32;
+        r += p.tick_kills as f32 * 1.0;
+        r += p.tick_shield_breaks_dealt as f32 * 0.35;
+        r += p.tick_parries as f32 * 0.25;
+        r += p.tick_pickups as f32 * 0.15;
+        if p.tick_died {
+            r -= 1.0;
+        } else if p.alive {
+            r += 0.001;
+        }
+        if world.done && winner == Some(i as u8) {
+            r += 2.0;
+        }
+        out[i] = r;
+    }
+}
+
+struct EnvSlot {
+    world: SimWorld,
+    arena_idx: usize,
+    bot_types: [i32; NUM_PLAYERS],
+    bots: [RustBotState; NUM_PLAYERS],
+    last_obs: [f32; NUM_PLAYERS * OBS_DIM],
+    meta_rng: ChaCha8Rng,
+    ep_counter: u64,
+    base_seed: u64,
+    env_idx: usize,
+    last_episode_ticks: i32,
+}
+
+impl EnvSlot {
+    fn reset_bots(&mut self, seed: u64) {
+        for s in 0..NUM_PLAYERS {
+            let bseed = splitmix64(seed ^ ((s as u64 + 1) * 0x517C_C1B7_2722_0A95));
+            self.bots[s].reset(bseed);
+        }
+    }
+
+    fn reset_with(
+        &mut self,
+        arenas: &[Arc<Arena>],
+        arena_idx: usize,
+        seed: u64,
+        active_players: Option<usize>,
+        powerups_enabled: Option<bool>,
+        merged_dash_slash: Option<bool>,
+    ) {
+        if let Some(n) = active_players {
+            self.world.active_players = n.clamp(1, NUM_PLAYERS);
+        }
+        if let Some(enabled) = powerups_enabled {
+            self.world.set_powerups_enabled(enabled);
+        }
+        if let Some(merged) = merged_dash_slash {
+            self.world.merged_dash_slash = merged;
+        }
+        if arena_idx != self.arena_idx {
+            self.arena_idx = arena_idx;
+            self.world.set_arena(Arc::clone(&arenas[arena_idx]));
+        }
+        self.world.reset(seed);
+        self.reset_bots(seed);
+        self.world.write_observations(&mut self.last_obs);
+    }
+}
+
+/// Rust-native Rayon-parallel batched simulator with shared `Arc<Arena>` pool,
+/// zero-GIL stepping, pre-allocated flat buffers, auto-reset with `final_obs` capture,
+/// and built-in Rust bot seats.
+#[pyclass]
+pub struct VecSimCore {
+    arenas: Vec<Arc<Arena>>,
+    arena_ids: Vec<String>,
+    arena_pool: Vec<usize>,
+    slots: Vec<EnvSlot>,
+    auto_reset: bool,
+
+    // Pre-allocated staging buffers for zero-alloc per-step writes
+    act_staging: Vec<f32>,
+    obs_buf: Vec<f32>,
+    final_obs_buf: Vec<f32>,
+    rew_buf: Vec<f32>,
+    alive_buf: Vec<bool>,
+    term_buf: Vec<bool>,
+    trunc_buf: Vec<bool>,
+    winner_buf: Vec<i32>,
+    tick_stats_buf: Vec<i32>,
+}
+
+#[pymethods]
+impl VecSimCore {
+    #[new]
+    #[pyo3(signature = (constants_json, arena_jsons, num_envs, seed=0, active_players=6, powerups_enabled=true, merged_dash_slash=false, auto_reset=true))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        constants_json: &str,
+        arena_jsons: Vec<String>,
+        num_envs: usize,
+        seed: u64,
+        active_players: usize,
+        powerups_enabled: bool,
+        merged_dash_slash: bool,
+        auto_reset: bool,
+    ) -> PyResult<Self> {
+        if num_envs == 0 {
+            return Err(PyValueError::new_err("num_envs must be >= 1"));
+        }
+        if arena_jsons.is_empty() {
+            return Err(PyValueError::new_err("arena_jsons must be non-empty"));
+        }
+        let constants = Arc::new(
+            serde_json::from_str::<GameConstants>(constants_json)
+                .map_err(|e| PyValueError::new_err(format!("Invalid constants JSON: {e}")))?,
+        );
+        let mut arenas = Vec::with_capacity(arena_jsons.len());
+        let mut arena_ids = Vec::with_capacity(arena_jsons.len());
+        for (i, raw) in arena_jsons.iter().enumerate() {
+            let def: ArenaDef = serde_json::from_str(raw)
+                .map_err(|e| PyValueError::new_err(format!("Invalid arena JSON #{i}: {e}")))?;
+            arena_ids.push(def.id.clone());
+            arenas.push(Arc::new(Arena::from_def(def)));
+        }
+
+        let arena_pool: Vec<usize> = (0..arenas.len()).collect();
+        let mut slots = Vec::with_capacity(num_envs);
+        for env_idx in 0..num_envs {
+            let arena_idx = env_idx % arenas.len();
+            let env_seed = splitmix64(seed.wrapping_add((env_idx as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)));
+            let mut world = SimWorld::new_shared(
+                Arc::clone(&constants),
+                Arc::clone(&arenas[arena_idx]),
+                env_seed,
+                active_players,
+            );
+            world.set_powerups_enabled(powerups_enabled);
+            world.merged_dash_slash = merged_dash_slash;
+
+            let bots = std::array::from_fn(|s| {
+                RustBotState::new(splitmix64(
+                    env_seed ^ ((s as u64 + 1) * 0x517C_C1B7_2722_0A95),
+                ))
+            });
+            let mut last_obs = [0.0f32; NUM_PLAYERS * OBS_DIM];
+            world.write_observations(&mut last_obs);
+
+            slots.push(EnvSlot {
+                world,
+                arena_idx,
+                bot_types: [BOT_NONE; NUM_PLAYERS],
+                bots,
+                last_obs,
+                meta_rng: ChaCha8Rng::seed_from_u64(splitmix64(env_seed ^ 0xA076_1D64_78BD_642F)),
+                ep_counter: 0,
+                base_seed: seed,
+                env_idx,
+                last_episode_ticks: 0,
+            });
+        }
+
+        Ok(Self {
+            arenas,
+            arena_ids,
+            arena_pool,
+            slots,
+            auto_reset,
+            act_staging: vec![0.0f32; num_envs * NUM_PLAYERS * ACTION_DIM],
+            obs_buf: vec![0.0f32; num_envs * NUM_PLAYERS * OBS_DIM],
+            final_obs_buf: vec![0.0f32; num_envs * NUM_PLAYERS * OBS_DIM],
+            rew_buf: vec![0.0f32; num_envs * NUM_PLAYERS],
+            alive_buf: vec![false; num_envs * NUM_PLAYERS],
+            term_buf: vec![false; num_envs],
+            trunc_buf: vec![false; num_envs],
+            winner_buf: vec![-1; num_envs],
+            tick_stats_buf: vec![0; num_envs * NUM_PLAYERS * TICK_STATS_DIM],
+        })
+    }
+
+    /// Parallel step across all `N` environments with GIL released via Rayon.
+    ///
+    /// Returns `(obs, rewards, alive, terminated, truncated, winner_ids, tick_stats, final_obs)`:
+    /// - `obs`: `(N, 6, 179)` float32 (post-auto-reset for finished envs when `auto_reset=True`)
+    /// - `rewards`: `(N, 6)` float32
+    /// - `alive`: `(N, 6)` bool (pre-reset alive status for the step just executed)
+    /// - `terminated`: `(N,)` bool
+    /// - `truncated`: `(N,)` bool
+    /// - `winner_ids`: `(N,)` int32 (`-1` if none, else `0..5`)
+    /// - `tick_stats`: `(N, 6, 15)` int32 (pre-reset per-tick event counters)
+    /// - `final_obs`: `(N, 6, 179)` float32 (pre-reset obs on finished/truncated envs, zeros elsewhere)
+    #[pyo3(signature = (actions, bot_types=None))]
+    #[allow(clippy::type_complexity)]
+    fn step<'py>(
+        &mut self,
+        py: Python<'py>,
+        actions: PyReadonlyArray3<'py, f32>,
+        bot_types: Option<PyReadonlyArray2<'py, i32>>,
+    ) -> PyResult<(
+        Bound<'py, PyArray3<f32>>,
+        Bound<'py, PyArray2<f32>>,
+        Bound<'py, PyArray2<bool>>,
+        Bound<'py, PyArray1<bool>>,
+        Bound<'py, PyArray1<bool>>,
+        Bound<'py, PyArray1<i32>>,
+        Bound<'py, PyArray3<i32>>,
+        Bound<'py, PyArray3<f32>>,
+    )> {
+        let n = self.slots.len();
+        let ashape = actions.shape();
+        if ashape != [n, NUM_PLAYERS, ACTION_DIM] {
+            return Err(PyValueError::new_err(format!(
+                "Expected actions shape ({n}, {NUM_PLAYERS}, {ACTION_DIM}), got {:?}",
+                ashape
+            )));
+        }
+
+        if let Some(bt) = bot_types {
+            let bshape = bt.shape();
+            if bshape != [n, NUM_PLAYERS] {
+                return Err(PyValueError::new_err(format!(
+                    "Expected bot_types shape ({n}, {NUM_PLAYERS}), got {:?}",
+                    bshape
+                )));
+            }
+            if let Ok(slice) = bt.as_slice() {
+                for (e, slot) in self.slots.iter_mut().enumerate() {
+                    let off = e * NUM_PLAYERS;
+                    slot.bot_types.copy_from_slice(&slice[off..off + NUM_PLAYERS]);
+                }
+            } else {
+                let view = bt.as_array();
+                for (e, slot) in self.slots.iter_mut().enumerate() {
+                    for s in 0..NUM_PLAYERS {
+                        slot.bot_types[s] = view[[e, s]];
+                    }
+                }
+            }
+        }
+
+        if let Ok(slice) = actions.as_slice() {
+            self.act_staging.copy_from_slice(slice);
+        } else {
+            let view = actions.as_array();
+            for e in 0..n {
+                for s in 0..NUM_PLAYERS {
+                    let off = (e * NUM_PLAYERS + s) * ACTION_DIM;
+                    for j in 0..ACTION_DIM {
+                        self.act_staging[off + j] = view[[e, s, j]];
+                    }
+                }
+            }
+        }
+
+        let arenas = &self.arenas;
+        let arena_pool = &self.arena_pool;
+        let auto_reset = self.auto_reset;
+        let act_staging = &self.act_staging;
+        let obs_stride = NUM_PLAYERS * OBS_DIM;
+        let act_stride = NUM_PLAYERS * ACTION_DIM;
+        let stats_stride = NUM_PLAYERS * TICK_STATS_DIM;
+
+        let slots = &mut self.slots;
+        let obs_buf = &mut self.obs_buf;
+        let final_obs_buf = &mut self.final_obs_buf;
+        let rew_buf = &mut self.rew_buf;
+        let alive_buf = &mut self.alive_buf;
+        let term_buf = &mut self.term_buf;
+        let trunc_buf = &mut self.trunc_buf;
+        let winner_buf = &mut self.winner_buf;
+        let tick_stats_buf = &mut self.tick_stats_buf;
+
+        py.allow_threads(|| {
+            let step_one = |(
+                slot,
+                act_slice,
+                obs_out,
+                final_obs_out,
+                rew_out,
+                alive_out,
+                term_out,
+                trunc_out,
+                winner_out,
+                stats_out,
+            ): (
+                &mut EnvSlot,
+                &[f32],
+                &mut [f32],
+                &mut [f32],
+                &mut [f32],
+                &mut [bool],
+                &mut bool,
+                &mut bool,
+                &mut i32,
+                &mut [i32],
+            )| {
+                let mut act_arr = [[0.0f32; ACTION_DIM]; NUM_PLAYERS];
+                let merged = slot.world.merged_dash_slash;
+                for s in 0..NUM_PLAYERS {
+                    let bt = slot.bot_types[s];
+                    if bt == BOT_NONE {
+                        let off = s * ACTION_DIM;
+                        act_arr[s].copy_from_slice(&act_slice[off..off + ACTION_DIM]);
+                    } else if slot.world.players[s].alive {
+                        let obs_s = &slot.last_obs[s * OBS_DIM..(s + 1) * OBS_DIM];
+                        act_arr[s] = slot.bots[s].act(bt, obs_s, merged);
+                    }
+                }
+
+                slot.world.step(&act_arr);
+
+                let mut rew_arr = [0.0f32; NUM_PLAYERS];
+                compute_default_rewards(&slot.world, &mut rew_arr);
+                rew_out.copy_from_slice(&rew_arr);
+
+                for s in 0..NUM_PLAYERS {
+                    alive_out[s] = slot.world.players[s].alive;
+                    let off = s * TICK_STATS_DIM;
+                    stats_out[off..off + TICK_STATS_DIM]
+                        .copy_from_slice(&slot.world.tick_stats[s]);
+                }
+
+                let is_done = slot.world.done;
+                let is_trunc = slot.world.truncated;
+                *term_out = is_done && !is_trunc;
+                *trunc_out = is_trunc;
+                *winner_out = slot.world.winner_id.map(|w| w as i32).unwrap_or(-1);
+                slot.last_episode_ticks = slot.world.tick as i32;
+
+                slot.world.write_observations(&mut slot.last_obs);
+
+                if is_done {
+                    final_obs_out.copy_from_slice(&slot.last_obs);
+                    if auto_reset {
+                        slot.ep_counter = slot.ep_counter.wrapping_add(1);
+                        let next_arena = if arena_pool.is_empty() {
+                            slot.arena_idx
+                        } else {
+                            arena_pool[slot.meta_rng.gen_range(0..arena_pool.len())]
+                        };
+                        let new_seed = splitmix64(
+                            slot.base_seed
+                                ^ ((slot.env_idx as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+                                ^ slot.ep_counter.wrapping_mul(0xBF58_476D_1CE4_E5B9),
+                        );
+                        slot.reset_with(arenas, next_arena, new_seed, None, None, None);
+                    }
+                } else {
+                    final_obs_out.fill(0.0);
+                }
+
+                obs_out.copy_from_slice(&slot.last_obs);
+            };
+
+            if n >= 2 {
+                slots
+                    .par_iter_mut()
+                    .zip(act_staging.par_chunks_exact(act_stride))
+                    .zip(obs_buf.par_chunks_exact_mut(obs_stride))
+                    .zip(final_obs_buf.par_chunks_exact_mut(obs_stride))
+                    .zip(rew_buf.par_chunks_exact_mut(NUM_PLAYERS))
+                    .zip(alive_buf.par_chunks_exact_mut(NUM_PLAYERS))
+                    .zip(term_buf.par_iter_mut())
+                    .zip(trunc_buf.par_iter_mut())
+                    .zip(winner_buf.par_iter_mut())
+                    .zip(tick_stats_buf.par_chunks_exact_mut(stats_stride))
+                    .for_each(
+                        |(
+                            ((((((((slot, act_s), obs_o), fobs_o), rew_o), alive_o), term_o), trunc_o), win_o),
+                            stats_o,
+                        )| {
+                            step_one((
+                                slot, act_s, obs_o, fobs_o, rew_o, alive_o, term_o, trunc_o, win_o,
+                                stats_o,
+                            ));
+                        },
+                    );
+            } else {
+                step_one((
+                    &mut slots[0],
+                    &act_staging[..act_stride],
+                    &mut obs_buf[..obs_stride],
+                    &mut final_obs_buf[..obs_stride],
+                    &mut rew_buf[..NUM_PLAYERS],
+                    &mut alive_buf[..NUM_PLAYERS],
+                    &mut term_buf[0],
+                    &mut trunc_buf[0],
+                    &mut winner_buf[0],
+                    &mut tick_stats_buf[..stats_stride],
+                ));
+            }
+        });
+
+        let obs_py = PyArray1::from_slice(py, &self.obs_buf).reshape([n, NUM_PLAYERS, OBS_DIM])?;
+        let rew_py = PyArray1::from_slice(py, &self.rew_buf).reshape([n, NUM_PLAYERS])?;
+        let alive_py = PyArray1::from_slice(py, &self.alive_buf).reshape([n, NUM_PLAYERS])?;
+        let term_py = PyArray1::from_slice(py, &self.term_buf);
+        let trunc_py = PyArray1::from_slice(py, &self.trunc_buf);
+        let win_py = PyArray1::from_slice(py, &self.winner_buf);
+        let stats_py = PyArray1::from_slice(py, &self.tick_stats_buf)
+            .reshape([n, NUM_PLAYERS, TICK_STATS_DIM])?;
+        let final_obs_py =
+            PyArray1::from_slice(py, &self.final_obs_buf).reshape([n, NUM_PLAYERS, OBS_DIM])?;
+
+        Ok((
+            obs_py,
+            rew_py,
+            alive_py,
+            term_py,
+            trunc_py,
+            win_py,
+            stats_py,
+            final_obs_py,
+        ))
+    }
+
+    #[pyo3(signature = (seeds=None, arena_indices=None, active_players=None, powerups_enabled=None, merged_dash_slash=None))]
+    fn reset_all<'py>(
+        &mut self,
+        py: Python<'py>,
+        seeds: Option<Vec<u64>>,
+        arena_indices: Option<Vec<usize>>,
+        active_players: Option<usize>,
+        powerups_enabled: Option<bool>,
+        merged_dash_slash: Option<bool>,
+    ) -> PyResult<Bound<'py, PyArray3<f32>>> {
+        let n = self.slots.len();
+        if let Some(ref s) = seeds {
+            if s.len() != n {
+                return Err(PyValueError::new_err(format!(
+                    "Expected seeds len {n}, got {}",
+                    s.len()
+                )));
+            }
+        }
+        if let Some(ref a) = arena_indices {
+            if a.len() != n {
+                return Err(PyValueError::new_err(format!(
+                    "Expected arena_indices len {n}, got {}",
+                    a.len()
+                )));
+            }
+            for &idx in a {
+                if idx >= self.arenas.len() {
+                    return Err(PyValueError::new_err(format!(
+                        "arena_idx {idx} out of range 0..{}",
+                        self.arenas.len()
+                    )));
+                }
+            }
+        }
+
+        let obs_stride = NUM_PLAYERS * OBS_DIM;
+        for (e, slot) in self.slots.iter_mut().enumerate() {
+            let aid = if let Some(ref a) = arena_indices {
+                a[e]
+            } else if !self.arena_pool.is_empty() {
+                self.arena_pool[slot.meta_rng.gen_range(0..self.arena_pool.len())]
+            } else {
+                slot.arena_idx
+            };
+            let sd = if let Some(ref s) = seeds {
+                s[e]
+            } else {
+                slot.ep_counter = slot.ep_counter.wrapping_add(1);
+                splitmix64(
+                    slot.base_seed
+                        ^ ((e as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+                        ^ slot.ep_counter.wrapping_mul(0xBF58_476D_1CE4_E5B9),
+                )
+            };
+            slot.reset_with(
+                &self.arenas,
+                aid,
+                sd,
+                active_players,
+                powerups_enabled,
+                merged_dash_slash,
+            );
+            self.obs_buf[e * obs_stride..(e + 1) * obs_stride].copy_from_slice(&slot.last_obs);
+        }
+
+        let obs_py = PyArray1::from_slice(py, &self.obs_buf).reshape([n, NUM_PLAYERS, OBS_DIM])?;
+        Ok(obs_py)
+    }
+
+    #[pyo3(signature = (env_idx, arena_idx=None, seed=None, active_players=None, powerups_enabled=None, merged_dash_slash=None))]
+    fn reset_env<'py>(
+        &mut self,
+        py: Python<'py>,
+        env_idx: usize,
+        arena_idx: Option<usize>,
+        seed: Option<u64>,
+        active_players: Option<usize>,
+        powerups_enabled: Option<bool>,
+        merged_dash_slash: Option<bool>,
+    ) -> PyResult<Bound<'py, PyArray2<f32>>> {
+        if env_idx >= self.slots.len() {
+            return Err(PyValueError::new_err(format!(
+                "env_idx {env_idx} out of range 0..{}",
+                self.slots.len()
+            )));
+        }
+        if let Some(aid) = arena_idx {
+            if aid >= self.arenas.len() {
+                return Err(PyValueError::new_err(format!(
+                    "arena_idx {aid} out of range 0..{}",
+                    self.arenas.len()
+                )));
+            }
+        }
+        let slot = &mut self.slots[env_idx];
+        let aid = arena_idx.unwrap_or_else(|| {
+            if !self.arena_pool.is_empty() {
+                self.arena_pool[slot.meta_rng.gen_range(0..self.arena_pool.len())]
+            } else {
+                slot.arena_idx
+            }
+        });
+        let sd = seed.unwrap_or_else(|| {
+            slot.ep_counter = slot.ep_counter.wrapping_add(1);
+            splitmix64(
+                slot.base_seed
+                    ^ ((env_idx as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+                    ^ slot.ep_counter.wrapping_mul(0xBF58_476D_1CE4_E5B9),
+            )
+        });
+        slot.reset_with(
+            &self.arenas,
+            aid,
+            sd,
+            active_players,
+            powerups_enabled,
+            merged_dash_slash,
+        );
+        let obs_stride = NUM_PLAYERS * OBS_DIM;
+        self.obs_buf[env_idx * obs_stride..(env_idx + 1) * obs_stride]
+            .copy_from_slice(&slot.last_obs);
+        let arr = PyArray1::from_slice(py, &slot.last_obs).reshape([NUM_PLAYERS, OBS_DIM])?;
+        Ok(arr)
+    }
+
+    fn set_bot_types(&mut self, bot_types: PyReadonlyArray2<'_, i32>) -> PyResult<()> {
+        let n = self.slots.len();
+        let shape = bot_types.shape();
+        if shape != [n, NUM_PLAYERS] {
+            return Err(PyValueError::new_err(format!(
+                "Expected bot_types shape ({n}, {NUM_PLAYERS}), got {:?}",
+                shape
+            )));
+        }
+        if let Ok(slice) = bot_types.as_slice() {
+            for (e, slot) in self.slots.iter_mut().enumerate() {
+                let off = e * NUM_PLAYERS;
+                slot.bot_types.copy_from_slice(&slice[off..off + NUM_PLAYERS]);
+            }
+        } else {
+            let view = bot_types.as_array();
+            for (e, slot) in self.slots.iter_mut().enumerate() {
+                for s in 0..NUM_PLAYERS {
+                    slot.bot_types[s] = view[[e, s]];
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn set_arena_pool(&mut self, arena_indices: Vec<usize>) -> PyResult<()> {
+        if arena_indices.is_empty() {
+            return Err(PyValueError::new_err("arena_indices must be non-empty"));
+        }
+        for &idx in &arena_indices {
+            if idx >= self.arenas.len() {
+                return Err(PyValueError::new_err(format!(
+                    "arena_idx {idx} out of range 0..{}",
+                    self.arenas.len()
+                )));
+            }
+        }
+        self.arena_pool = arena_indices;
+        Ok(())
+    }
+
+    #[pyo3(signature = (active_players=None, powerups_enabled=None, merged_dash_slash=None))]
+    fn set_env_config(
+        &mut self,
+        active_players: Option<usize>,
+        powerups_enabled: Option<bool>,
+        merged_dash_slash: Option<bool>,
+    ) {
+        for slot in &mut self.slots {
+            if let Some(ap) = active_players {
+                slot.world.active_players = ap.clamp(1, NUM_PLAYERS);
+            }
+            if let Some(pu) = powerups_enabled {
+                slot.world.set_powerups_enabled(pu);
+            }
+            if let Some(m) = merged_dash_slash {
+                slot.world.merged_dash_slash = m;
+            }
+        }
+    }
+
+    fn get_observations<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f32>>> {
+        let n = self.slots.len();
+        let obs_stride = NUM_PLAYERS * OBS_DIM;
+        for (e, slot) in self.slots.iter().enumerate() {
+            self.obs_buf[e * obs_stride..(e + 1) * obs_stride].copy_from_slice(&slot.last_obs);
+        }
+        let arr = PyArray1::from_slice(py, &self.obs_buf).reshape([n, NUM_PLAYERS, OBS_DIM])?;
+        Ok(arr)
+    }
+
+    fn get_alive<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<bool>>> {
+        let n = self.slots.len();
+        let mut out = vec![false; n * NUM_PLAYERS];
+        for (e, slot) in self.slots.iter().enumerate() {
+            for s in 0..NUM_PLAYERS {
+                out[e * NUM_PLAYERS + s] = slot.world.players[s].alive;
+            }
+        }
+        let arr = PyArray1::from_slice(py, &out).reshape([n, NUM_PLAYERS])?;
+        Ok(arr)
+    }
+
+    fn get_arena_indices<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<i32>> {
+        let out: Vec<i32> = self.slots.iter().map(|s| s.arena_idx as i32).collect();
+        PyArray1::from_slice(py, &out)
+    }
+
+    fn get_episode_ticks<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<i32>> {
+        let out: Vec<i32> = self.slots.iter().map(|s| s.last_episode_ticks).collect();
+        PyArray1::from_slice(py, &out)
+    }
+
+    fn get_active_players<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<i32>> {
+        let out: Vec<i32> = self
+            .slots
+            .iter()
+            .map(|s| s.world.active_players as i32)
+            .collect();
+        PyArray1::from_slice(py, &out)
+    }
+
+    #[getter]
+    fn num_envs(&self) -> usize {
+        self.slots.len()
+    }
+
+    #[getter]
+    fn num_arenas(&self) -> usize {
+        self.arenas.len()
+    }
+
+    #[getter]
+    fn arena_ids(&self) -> Vec<String> {
+        self.arena_ids.clone()
+    }
+
+    #[getter]
+    fn auto_reset(&self) -> bool {
+        self.auto_reset
+    }
+
+    #[setter(auto_reset)]
+    fn set_auto_reset(&mut self, enabled: bool) {
+        self.auto_reset = enabled;
+    }
+}
+
 #[pymodule]
 fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<SimCore>()?;
+    m.add_class::<VecSimCore>()?;
     m.add("NUM_PLAYERS", NUM_PLAYERS)?;
     m.add("MAX_BOOMERANGS", MAX_BOOMERANGS)?;
     m.add("MAX_BOOKS", MAX_BOOKS)?;
     m.add("OBS_DIM", OBS_DIM)?;
     m.add("ACTION_DIM", ACTION_DIM)?;
+    m.add("TICK_STATS_DIM", TICK_STATS_DIM)?;
+    m.add("TICK_STAT_NAMES", PyTuple::new(m.py(), TICK_STAT_NAMES)?)?;
+    m.add("BOT_NONE", BOT_NONE)?;
+    m.add("BOT_RANDOM", BOT_RANDOM)?;
+    m.add("BOT_CHASER", BOT_CHASER)?;
+    m.add("BOT_SPAMMER", BOT_SPAMMER)?;
     Ok(())
 }

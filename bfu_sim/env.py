@@ -12,9 +12,52 @@ import numpy as np
 from gymnasium import spaces
 from pettingzoo import ParallelEnv
 
-from bfu_sim._sim_core import ACTION_DIM, NUM_PLAYERS, OBS_DIM, SimCore
+from bfu_sim._sim_core import (
+    ACTION_DIM,
+    NUM_PLAYERS,
+    OBS_DIM,
+    TICK_STATS_DIM,
+    SimCore,
+)
 from bfu_sim.replay import build_replay_dict
 from bfu_sim.replay import save_replay as _save_replay
+
+# Module-level caches to avoid re-reading and JSON-parsing 79 arena files per env instantiation
+_CONSTANTS_CACHE: dict[Path, tuple[str, dict[str, Any]]] = {}
+_ARENAS_CACHE: dict[Path, tuple[dict[str, str], dict[str, dict[str, Any]]]] = {}
+
+
+def _load_constants_cached(const_file: Path) -> tuple[str, dict[str, Any]]:
+    key = const_file.resolve()
+    cached = _CONSTANTS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    if not const_file.exists():
+        raise FileNotFoundError(f"Game constants not found: {const_file}")
+    raw = const_file.read_text(encoding="utf-8")
+    parsed = json.loads(raw)
+    _CONSTANTS_CACHE[key] = (raw, parsed)
+    return raw, parsed
+
+
+def _load_arenas_cached(arenas_dir: Path) -> tuple[dict[str, str], dict[str, dict[str, Any]]]:
+    key = arenas_dir.resolve()
+    cached = _ARENAS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    arena_paths = sorted(arenas_dir.glob("*.json"))
+    if not arena_paths:
+        raise FileNotFoundError(f"No arena JSON files found in: {arenas_dir}")
+    arenas_json: dict[str, str] = {}
+    arenas_dict: dict[str, dict[str, Any]] = {}
+    for p in arena_paths:
+        raw = p.read_text(encoding="utf-8")
+        parsed = json.loads(raw)
+        aid = parsed["id"]
+        arenas_json[aid] = raw
+        arenas_dict[aid] = parsed
+    _ARENAS_CACHE[key] = (arenas_json, arenas_dict)
+    return arenas_json, arenas_dict
 
 
 def _resolve_default_data_dir() -> Path:
@@ -65,7 +108,7 @@ class BoomerangFuEnv(ParallelEnv):
         constants_path: str | Path | None = None,
         active_players: int = NUM_PLAYERS,
         powerups_enabled: bool = True,
-        merged_dash_slash: bool = True,
+        merged_dash_slash: bool = False,
     ) -> None:
         super().__init__()
         self.data_dir = Path(data_dir) if data_dir is not None else _resolve_default_data_dir()
@@ -76,24 +119,10 @@ class BoomerangFuEnv(ParallelEnv):
         self._merged_dash_slash: bool = bool(merged_dash_slash)
 
         const_file = Path(constants_path) if constants_path is not None else self.data_dir / "game_constants.json"
-        if not const_file.exists():
-            raise FileNotFoundError(f"Game constants not found: {const_file}")
-        self._constants_json = const_file.read_text(encoding="utf-8")
-        self._constants_dict: dict[str, Any] = json.loads(self._constants_json)
+        self._constants_json, self._constants_dict = _load_constants_cached(const_file)
 
         arenas_dir = self.data_dir / "arenas"
-        arena_paths = sorted(arenas_dir.glob("*.json"))
-        if not arena_paths:
-            raise FileNotFoundError(f"No arena JSON files found in: {arenas_dir}")
-
-        self._arenas_json: dict[str, str] = {}
-        self._arenas_dict: dict[str, dict[str, Any]] = {}
-        for p in arena_paths:
-            raw = p.read_text(encoding="utf-8")
-            parsed = json.loads(raw)
-            aid = parsed["id"]
-            self._arenas_json[aid] = raw
-            self._arenas_dict[aid] = parsed
+        self._arenas_json, self._arenas_dict = _load_arenas_cached(arenas_dir)
 
         if arena_id is None:
             arena_id = "rooms" if "rooms" in self._arenas_json else next(iter(self._arenas_json))
@@ -223,10 +252,17 @@ class BoomerangFuEnv(ParallelEnv):
         else:
             self._replay_frames = []
 
-        observations = {agent: obs_2d[i].copy() for i, agent in enumerate(self.agents)}
+        zero_stats = np.zeros((NUM_PLAYERS, TICK_STATS_DIM), dtype=np.int32)
+        observations = {agent: obs_2d[i] for i, agent in enumerate(self.agents)}
         infos = {
-            agent: {"alive": True, "tick": 0, "arena_id": self.arena_id, "winner_id": None}
-            for agent in self.agents
+            agent: {
+                "alive": True,
+                "tick": 0,
+                "arena_id": self.arena_id,
+                "winner_id": None,
+                "tick_stats": zero_stats[i],
+            }
+            for i, agent in enumerate(self.agents)
         }
         return observations, infos
 
@@ -251,6 +287,7 @@ class BoomerangFuEnv(ParallelEnv):
                 self._act_buf[idx] = np.asarray(act, dtype=np.float32).reshape(ACTION_DIM)
 
         obs_2d, rew_1d, alive_1d, done, truncated, winner_id = self._sim.step(self._act_buf)
+        tick_stats_2d = self._sim.get_tick_stats()
 
         if self.record_replay:
             self._replay_frames.append(self._sim.get_snapshot())
@@ -269,7 +306,7 @@ class BoomerangFuEnv(ParallelEnv):
             term = (not is_alive) or (done and not truncated)
             trunc = bool(truncated and not term)
 
-            observations[agent] = obs_2d[idx].copy()
+            observations[agent] = obs_2d[idx]
             rewards[agent] = float(rew_1d[idx])
             terminations[agent] = term
             truncations[agent] = trunc
@@ -278,6 +315,7 @@ class BoomerangFuEnv(ParallelEnv):
                 "tick": tick,
                 "arena_id": self.arena_id,
                 "winner_id": winner_id,
+                "tick_stats": tick_stats_2d[idx],
             }
             if not (term or trunc):
                 next_agents.append(agent)

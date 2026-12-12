@@ -5,12 +5,15 @@ use rand::Rng;
 use crate::config::Shape;
 use crate::geom::{
     circle_cast_circle, circle_cast_shape, circle_intersects_polygon, circle_shape_mtv,
-    clamp_magnitude, overlap_circle_shape, point_in_shape, ray_bounds_dist, ray_shape_dist,
+    clamp_magnitude, overlap_circle_shape, point_in_shape, ray_bounds_dist_inv, ray_shape_dist,
     signed_distance_shape, wrap_angle, CircleCastHit,
 };
 use crate::state::{
     Boomerang, BoomerangState, Explosion, PowerUpBook, PowerUpKind, SimEvent, SimWorld, MAX_BOOKS,
-    MAX_BOOMERANGS, MAX_EXPLOSIONS, NUM_PLAYERS, OBS_DIM,
+    MAX_BOOMERANGS, MAX_EXPLOSIONS, NUM_PLAYERS, OBS_DIM, STAT_BOOM_DEATHS, STAT_DASHES,
+    STAT_DEATHS, STAT_EXPLOSION_DEATHS, STAT_FALLS_SAVED, STAT_HAZARD_DEATHS, STAT_KILLS,
+    STAT_PARRIES, STAT_PICKUPS, STAT_SD_DEATHS, STAT_SELF_KILLS, STAT_SHIELD_BREAKS,
+    STAT_SLASHES, STAT_SLASH_DEATHS, STAT_THROWS, TICK_STATS_DIM,
 };
 
 const RAY_COUNT: usize = 16;
@@ -82,7 +85,21 @@ const fn build_ray_dirs() -> [(f32, f32); RAY_COUNT] {
     ]
 }
 
-const RAY_DIRS: [(f32, f32); RAY_COUNT] = build_ray_dirs();
+const fn build_ray_dirs_inv() -> [(f32, f32, f32, f32); RAY_COUNT] {
+    let dirs = build_ray_dirs();
+    let mut out = [(0.0f32, 0.0f32, 0.0f32, 0.0f32); RAY_COUNT];
+    let mut i = 0;
+    while i < RAY_COUNT {
+        let (dx, dy) = dirs[i];
+        let inv_dx = if dx > 1e-8 || dx < -1e-8 { 1.0 / dx } else { 0.0 };
+        let inv_dy = if dy > 1e-8 || dy < -1e-8 { 1.0 / dy } else { 0.0 };
+        out[i] = (dx, dy, inv_dx, inv_dy);
+        i += 1;
+    }
+    out
+}
+
+const RAY_DIRS_INV: [(f32, f32, f32, f32); RAY_COUNT] = build_ray_dirs_inv();
 
 #[inline]
 fn rotate_deg(x: f32, y: f32, deg: f32) -> (f32, f32) {
@@ -172,6 +189,7 @@ impl SimWorld {
     /// Advance simulation by exactly one Unity fixed tick (`dt = 0.016666s`).
     pub fn step(&mut self, raw_actions: &[[f32; 5]; NUM_PLAYERS]) {
         self.events.clear();
+        self.tick_stats = [[0; TICK_STATS_DIM]; NUM_PLAYERS];
         for p in &mut self.players {
             p.clear_tick_counters();
         }
@@ -577,6 +595,7 @@ impl SimWorld {
                     p.disarms_left = 0;
                     let px = p.x;
                     let py = p.y;
+                    self.tick_stats[idx][STAT_SLASHES] += 1;
                     self.events.push(SimEvent {
                         event_type: "slash",
                         tick: self.tick,
@@ -612,6 +631,7 @@ impl SimWorld {
                 if self.players[idx].is_falling {
                     self.players[idx].is_falling = false;
                     self.players[idx].falls_saved = self.players[idx].falls_saved.saturating_add(1);
+                    self.tick_stats[idx][STAT_FALLS_SAVED] += 1;
                 }
 
                 // Actor.cs:2143-2150: inputMove.magnitude > 0 ? inputMove.norm : lastRotation.norm
@@ -697,6 +717,7 @@ impl SimWorld {
 
                 let px = self.players[idx].x;
                 let py = self.players[idx].y;
+                self.tick_stats[idx][STAT_DASHES] += 1;
                 self.events.push(SimEvent {
                     event_type: "dash",
                     tick: self.tick,
@@ -707,6 +728,7 @@ impl SimWorld {
                     y: py,
                 });
                 if self.merged_dash_slash && self.players[idx].slashing {
+                    self.tick_stats[idx][STAT_SLASHES] += 1;
                     self.events.push(SimEvent {
                         event_type: "slash",
                         tick: self.tick,
@@ -1318,7 +1340,7 @@ impl SimWorld {
                         tick: self.tick,
                         killer_id: Some(idx as u8),
                         victim_id: None,
-                        cause: Some("dash".to_string()),
+                        cause: Some("dash"),
                         x: cx,
                         y: cy,
                     });
@@ -1923,7 +1945,7 @@ impl SimWorld {
                         tick: self.tick,
                         killer_id: Some(idx as u8),
                         victim_id: None,
-                        cause: Some("slash".to_string()),
+                        cause: Some("slash"),
                         x: cx,
                         y: cy,
                     });
@@ -2142,7 +2164,7 @@ impl SimWorld {
                         tick: self.tick,
                         killer_id: Some(idx as u8),
                         victim_id: Some(target_idx as u8),
-                        cause: Some("slash".to_string()),
+                        cause: Some("slash"),
                         x: tx,
                         y: ty,
                     });
@@ -2418,12 +2440,13 @@ impl SimWorld {
             self.start_pushback(player_idx, kb_x, kb_y, 0.3, 0.8);
         }
 
+        self.tick_stats[player_idx][STAT_PARRIES] += 1;
         self.events.push(SimEvent {
             event_type: "parry",
             tick: self.tick,
             killer_id: Some(player_idx as u8),
             victim_id: None,
-            cause: Some("slash_parry".to_string()),
+            cause: Some("slash_parry"),
             x: bx,
             y: by,
         });
@@ -2620,6 +2643,7 @@ impl SimWorld {
         p.attacks_left = p.attacks_left.saturating_sub(1);
         p.boomerangs_held = p.boomerangs_held.saturating_sub(1);
 
+        self.tick_stats[idx][STAT_THROWS] += 1;
         self.events.push(SimEvent {
             event_type: "throw",
             tick: self.tick,
@@ -2670,7 +2694,7 @@ impl SimWorld {
             tick: self.tick,
             killer_id: killer,
             victim_id: None,
-            cause: Some("explosive".to_string()),
+            cause: Some("explosive"),
             x: bx,
             y: by,
         });
@@ -2694,7 +2718,7 @@ impl SimWorld {
                     tick: self.tick,
                     killer_id: killer,
                     victim_id: None,
-                    cause: Some("explosion".to_string()),
+                    cause: Some("explosion"),
                     x: cx,
                     y: cy,
                 });
@@ -3305,7 +3329,7 @@ impl SimWorld {
                                     tick: self.tick,
                                     killer_id: killer,
                                     victim_id: None,
-                                    cause: Some("boomerang".to_string()),
+                                    cause: Some("boomerang"),
                                     x: cx,
                                     y: cy,
                                 });
@@ -3684,7 +3708,7 @@ impl SimWorld {
         &mut self,
         victim_idx: usize,
         killer_id: Option<u8>,
-        cause: &str,
+        cause: &'static str,
         push_dir_wu_x: f32,
         push_dir_wu_y: f32,
         push_dur: f32,
@@ -3705,6 +3729,7 @@ impl SimWorld {
             if kid as usize != victim_idx && (kid as usize) < NUM_PLAYERS {
                 self.players[kid as usize].shield_breaks_dealt += 1;
                 self.players[kid as usize].tick_shield_breaks_dealt += 1;
+                self.tick_stats[kid as usize][STAT_SHIELD_BREAKS] += 1;
             }
         }
         self.events.push(SimEvent {
@@ -3712,7 +3737,7 @@ impl SimWorld {
             tick: self.tick,
             killer_id,
             victim_id: Some(victim_idx as u8),
-            cause: Some(cause.to_string()),
+            cause: Some(cause),
             x: vx,
             y: vy,
         });
@@ -3722,7 +3747,7 @@ impl SimWorld {
         &mut self,
         victim_idx: usize,
         killer_id: Option<u8>,
-        cause: &str,
+        cause: &'static str,
         bypass_shield_and_invuln: bool,
     ) {
         if !self.players[victim_idx].alive {
@@ -3765,10 +3790,33 @@ impl SimWorld {
         p.retrieve_charge = 0.0;
         p.tick_died = true;
 
+        self.tick_stats[victim_idx][STAT_DEATHS] += 1;
+        match cause {
+            "water" | "cliff" | "out_of_bounds" => {
+                self.tick_stats[victim_idx][STAT_HAZARD_DEATHS] += 1;
+            }
+            "sudden_death" => {
+                self.tick_stats[victim_idx][STAT_SD_DEATHS] += 1;
+            }
+            "boomerang" => {
+                self.tick_stats[victim_idx][STAT_BOOM_DEATHS] += 1;
+            }
+            "slash" => {
+                self.tick_stats[victim_idx][STAT_SLASH_DEATHS] += 1;
+            }
+            "explosion" => {
+                self.tick_stats[victim_idx][STAT_EXPLOSION_DEATHS] += 1;
+            }
+            _ => {}
+        }
+
         if let Some(kid) = killer_id {
-            if kid as usize != victim_idx {
+            if kid as usize == victim_idx {
+                self.tick_stats[victim_idx][STAT_SELF_KILLS] += 1;
+            } else if (kid as usize) < NUM_PLAYERS {
                 self.players[kid as usize].kills += 1;
                 self.players[kid as usize].tick_kills += 1;
+                self.tick_stats[kid as usize][STAT_KILLS] += 1;
             }
         }
 
@@ -3777,7 +3825,7 @@ impl SimWorld {
             tick: self.tick,
             killer_id,
             victim_id: Some(victim_idx as u8),
-            cause: Some(cause.to_string()),
+            cause: Some(cause),
             x: vx,
             y: vy,
         });
@@ -3843,13 +3891,14 @@ impl SimWorld {
                     if self.players[p_idx].grant_powerup(kind, max_stacked, extra_max) {
                         self.players[p_idx].powerups_picked += 1;
                         self.players[p_idx].tick_pickups += 1;
+                        self.tick_stats[p_idx][STAT_PICKUPS] += 1;
                         self.books[b_idx].active = false;
                         self.events.push(SimEvent {
                             event_type: "powerup_pickup",
                             tick: self.tick,
                             killer_id: Some(p_idx as u8),
                             victim_id: None,
-                            cause: Some(kind.as_str().to_string()),
+                            cause: Some(kind.as_str()),
                             x: bx,
                             y: by,
                         });
@@ -3880,6 +3929,7 @@ impl SimWorld {
                     self.players[p_idx].is_falling = false;
                     self.players[p_idx].falls_saved =
                         self.players[p_idx].falls_saved.saturating_add(1);
+                    self.tick_stats[p_idx][STAT_FALLS_SAVED] += 1;
                     continue;
                 }
                 self.players[p_idx].fall_timer += dt * ts;
@@ -3955,50 +4005,80 @@ impl SimWorld {
         let charge_max = self.constants.boomerang.max_charge_time_s.max(1e-4);
         let zone_norm = (self.zone_radius / self.zone_initial_radius.max(1e-4)).clamp(0.0, 1.0);
 
+        let inv_arena_w = 1.0 / arena_w;
+        let inv_arena_h = 1.0 / arena_h;
+        let inv_half_w = 1.0 / half_w;
+        let inv_half_h = 1.0 / half_h;
+        let inv_diag = 1.0 / diag;
+        let inv_p_vel = 1.0 / p_vel_scale;
+        let inv_b_vel = 1.0 / b_vel_scale;
+        let inv_dash_cd = 1.0 / dash_cd_max;
+        let inv_slash_cd = 1.0 / slash_cd_max;
+        let inv_charge_max = 1.0 / charge_max;
+        let grid = &self.arena.grid;
+
         for agent_idx in 0..NUM_PLAYERS {
             let base = agent_idx * OBS_DIM;
             let obs = &mut out[base..base + OBS_DIM];
             obs.fill(0.0);
 
             let me = &self.players[agent_idx];
+            // Skip obs extraction & raycasting for inactive seats and already-dead players.
+            // Live seats (including on truncated timeout) and players on their death tick still receive full obs.
+            if agent_idx >= self.active_players || (!me.alive && !me.tick_died) {
+                continue;
+            }
 
             // 1. Self state (15 floats: indices 0..15)
-            obs[0] = ((me.x - cx) / half_w).clamp(-1.5, 1.5);
-            obs[1] = ((me.y - cy) / half_h).clamp(-1.5, 1.5);
-            obs[2] = (me.vx / p_vel_scale).clamp(-2.0, 2.0);
-            obs[3] = (me.vy / p_vel_scale).clamp(-2.0, 2.0);
+            obs[0] = ((me.x - cx) * inv_half_w).clamp(-1.5, 1.5);
+            obs[1] = ((me.y - cy) * inv_half_h).clamp(-1.5, 1.5);
+            obs[2] = (me.vx * inv_p_vel).clamp(-2.0, 2.0);
+            obs[3] = (me.vy * inv_p_vel).clamp(-2.0, 2.0);
             obs[4] = me.facing.cos();
             obs[5] = me.facing.sin();
             obs[6] = if me.boomerangs_held > 0 { 1.0 } else { 0.0 };
-            obs[7] = (me.dash_cd / dash_cd_max).clamp(0.0, 1.0);
-            obs[8] = (me.slash_cd / slash_cd_max).clamp(0.0, 1.0);
-            obs[9] = (me.charge_timer / charge_max).clamp(0.0, 1.0);
+            obs[7] = (me.dash_cd * inv_dash_cd).clamp(0.0, 1.0);
+            obs[8] = (me.slash_cd * inv_slash_cd).clamp(0.0, 1.0);
+            obs[9] = (me.charge_timer * inv_charge_max).clamp(0.0, 1.0);
             for k in 0..5 {
                 obs[10 + k] = if me.powerups[k] { 1.0 } else { 0.0 };
             }
 
-            // 2. Other 5 players sorted by distance (5 x 7 = 35 floats: indices 15..50)
-            let mut others: [(f32, usize); NUM_PLAYERS - 1] = [(0.0, 0); NUM_PLAYERS - 1];
+            // 2. Other 5 players: living opponents sorted first by dist^2, then dead/inactive zero-padded (indices 15..50)
+            let mut others: [(u8, f32, usize); NUM_PLAYERS - 1] = [(1, 0.0, 0); NUM_PLAYERS - 1];
             let mut oi = 0;
             for j in 0..NUM_PLAYERS {
                 if j == agent_idx {
                     continue;
                 }
-                let dx = self.players[j].x - me.x;
-                let dy = self.players[j].y - me.y;
-                others[oi] = (dx * dx + dy * dy, j);
+                let o = &self.players[j];
+                if o.alive {
+                    let dx = o.x - me.x;
+                    let dy = o.y - me.y;
+                    others[oi] = (0, dx * dx + dy * dy, j);
+                } else {
+                    others[oi] = (1, 0.0, j);
+                }
                 oi += 1;
             }
-            others.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            others.sort_by(|a, b| {
+                a.0.cmp(&b.0)
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| a.2.cmp(&b.2))
+            });
 
-            for (slot, &(_, other_idx)) in others.iter().enumerate() {
+            for (slot, &(dead_rank, _, other_idx)) in others.iter().enumerate() {
+                if dead_rank != 0 {
+                    // Dead/inactive slots stay zeroed
+                    continue;
+                }
                 let o = &self.players[other_idx];
                 let off = 15 + slot * 7;
-                obs[off] = ((o.x - me.x) / arena_w).clamp(-2.0, 2.0);
-                obs[off + 1] = ((o.y - me.y) / arena_h).clamp(-2.0, 2.0);
-                obs[off + 2] = (o.vx / p_vel_scale).clamp(-2.0, 2.0);
-                obs[off + 3] = (o.vy / p_vel_scale).clamp(-2.0, 2.0);
-                obs[off + 4] = if o.alive { 1.0 } else { 0.0 };
+                obs[off] = ((o.x - me.x) * inv_arena_w).clamp(-2.0, 2.0);
+                obs[off + 1] = ((o.y - me.y) * inv_arena_h).clamp(-2.0, 2.0);
+                obs[off + 2] = (o.vx * inv_p_vel).clamp(-2.0, 2.0);
+                obs[off + 3] = (o.vy * inv_p_vel).clamp(-2.0, 2.0);
+                obs[off + 4] = 1.0;
                 obs[off + 5] = if o.boomerangs_held > 0 { 1.0 } else { 0.0 };
                 obs[off + 6] = if o.powerups[PowerUpKind::Shield as usize] {
                     1.0
@@ -4027,10 +4107,10 @@ impl SimWorld {
             for slot in 0..n_booms {
                 let b = &self.boomerangs[active_booms[slot].2];
                 let off = 50 + slot * 7;
-                obs[off] = ((b.x - me.x) / arena_w).clamp(-2.0, 2.0);
-                obs[off + 1] = ((b.y - me.y) / arena_h).clamp(-2.0, 2.0);
-                obs[off + 2] = (b.vx / b_vel_scale).clamp(-2.0, 2.0);
-                obs[off + 3] = (b.vy / b_vel_scale).clamp(-2.0, 2.0);
+                obs[off] = ((b.x - me.x) * inv_arena_w).clamp(-2.0, 2.0);
+                obs[off + 1] = ((b.y - me.y) * inv_arena_h).clamp(-2.0, 2.0);
+                obs[off + 2] = (b.vx * inv_b_vel).clamp(-2.0, 2.0);
+                obs[off + 3] = (b.vy * inv_b_vel).clamp(-2.0, 2.0);
                 obs[off + 4] = if b.owner_id == me.id { 1.0 } else { 0.0 };
                 obs[off + 5] = if b.state == BoomerangState::Returning {
                     1.0
@@ -4059,50 +4139,36 @@ impl SimWorld {
             for slot in 0..n_books {
                 let bk = &self.books[active_books[slot].2];
                 let off = 134 + slot * 3;
-                obs[off] = ((bk.x - me.x) / arena_w).clamp(-2.0, 2.0);
-                obs[off + 1] = ((bk.y - me.y) / arena_h).clamp(-2.0, 2.0);
+                obs[off] = ((bk.x - me.x) * inv_arena_w).clamp(-2.0, 2.0);
+                obs[off + 1] = ((bk.y - me.y) * inv_arena_h).clamp(-2.0, 2.0);
                 obs[off + 2] = bk.kind.obs_norm();
             }
 
             // 5. Environment: 16 rays x (wall_dist_norm, hazard_dist_norm) + zone_radius_norm (33 floats: 146..179)
+            // Accelerated via 2D uniform spatial grid DDA + precomputed ray reciprocals.
             let ox = me.x;
             let oy = me.y;
             for k in 0..RAY_COUNT {
-                let (rdx, rdy) = RAY_DIRS[k];
-                let mut wall_d = ray_bounds_dist(ox, oy, rdx, rdy, diag, bounds);
-                for wall in &self.arena.solid_walls {
-                    if let Some(t) = ray_shape_dist(ox, oy, rdx, rdy, wall_d, wall) {
-                        if t < wall_d {
-                            wall_d = t;
-                        }
-                    }
-                }
-                for (prop_idx, prop) in self.arena.breakable_props.iter().enumerate() {
-                    if self.prop_broken[prop_idx] || !prop.blocks_movement {
-                        continue;
-                    }
-                    if let Some(t) = ray_shape_dist(ox, oy, rdx, rdy, wall_d, &prop.shape) {
-                        if t < wall_d {
-                            wall_d = t;
-                        }
-                    }
-                }
-
-                let mut haz_d = diag;
-                for haz in &self.arena.lethal_hazards {
-                    if !haz.kills_player {
-                        continue;
-                    }
-                    if let Some(t) = ray_shape_dist(ox, oy, rdx, rdy, haz_d, &haz.shape) {
-                        if t < haz_d {
-                            haz_d = t;
-                        }
-                    }
-                }
+                let (rdx, rdy, inv_dx, inv_dy) = RAY_DIRS_INV[k];
+                let init_wall_d =
+                    ray_bounds_dist_inv(ox, oy, rdx, rdy, inv_dx, inv_dy, diag, bounds);
+                let wall_d = grid.raycast_wall_and_props(
+                    ox,
+                    oy,
+                    rdx,
+                    rdy,
+                    inv_dx,
+                    inv_dy,
+                    init_wall_d,
+                    &self.arena.solid_walls,
+                    &self.arena.breakable_props,
+                    &self.prop_broken,
+                );
+                let haz_d = grid.raycast_hazard(ox, oy, rdx, rdy, inv_dx, inv_dy, diag);
 
                 let off = 146 + k * 2;
-                obs[off] = (wall_d / diag).clamp(0.0, 1.0);
-                obs[off + 1] = (haz_d / diag).clamp(0.0, 1.0);
+                obs[off] = (wall_d * inv_diag).clamp(0.0, 1.0);
+                obs[off + 1] = (haz_d * inv_diag).clamp(0.0, 1.0);
             }
             obs[178] = zone_norm;
         }
@@ -5216,5 +5282,79 @@ mod tests {
             w.books.iter().any(|b| b.active),
             "re-enabling powerups must resume book spawning"
         );
+    }
+
+    #[test]
+    fn test_spatial_grid_dda_matches_bruteforce_all_79_arenas() {
+        let arenas_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/arenas");
+        let mut count = 0usize;
+        for entry in std::fs::read_dir(&arenas_dir).expect("read data/arenas") {
+            let path = entry.expect("dir entry").path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let raw = std::fs::read_to_string(&path).expect("read arena json");
+            let def: ArenaDef = serde_json::from_str(&raw).expect("parse arena json");
+            let arena = Arena::from_def(def);
+            let diag = arena.bounds.diag();
+            let prop_broken = vec![false; arena.breakable_props.len()];
+
+            // Test every player spawn + arena center across all 16 rays
+            let mut origins = arena.player_spawns.clone();
+            origins.push((arena.bounds.center_x(), arena.bounds.center_y()));
+
+            for (ox, oy) in origins {
+                for &(rdx, rdy, inv_dx, inv_dy) in &RAY_DIRS_INV {
+                    let init_d = ray_bounds_dist_inv(
+                        ox,
+                        oy,
+                        rdx,
+                        rdy,
+                        inv_dx,
+                        inv_dy,
+                        diag,
+                        &arena.bounds,
+                    );
+                    let mut brute_d = init_d;
+                    for wall in &arena.solid_walls {
+                        if let Some(t) = ray_shape_dist(ox, oy, rdx, rdy, brute_d, wall) {
+                            if t < brute_d {
+                                brute_d = t;
+                            }
+                        }
+                    }
+                    for (pi, prop) in arena.breakable_props.iter().enumerate() {
+                        if prop_broken[pi] || !prop.blocks_movement {
+                            continue;
+                        }
+                        if let Some(t) = ray_shape_dist(ox, oy, rdx, rdy, brute_d, &prop.shape) {
+                            if t < brute_d {
+                                brute_d = t;
+                            }
+                        }
+                    }
+
+                    let dda_d = arena.grid.raycast_wall_and_props(
+                        ox,
+                        oy,
+                        rdx,
+                        rdy,
+                        inv_dx,
+                        inv_dy,
+                        init_d,
+                        &arena.solid_walls,
+                        &arena.breakable_props,
+                        &prop_broken,
+                    );
+                    assert!(
+                        (dda_d - brute_d).abs() < 1e-4,
+                        "DDA mismatch on arena {} at ({ox},{oy}) dir ({rdx},{rdy}): dda={dda_d} vs brute={brute_d}",
+                        arena.id
+                    );
+                }
+            }
+            count += 1;
+        }
+        assert!(count >= 79, "Expected >= 79 arenas checked, got {count}");
     }
 }

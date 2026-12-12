@@ -237,9 +237,18 @@ pub fn circle_shape_mtv(px: f32, py: f32, r: f32, shape: &Shape) -> Option<Colli
     }
 }
 
-/// Fast ray-vs-AABB slab rejection test.
+/// Fast ray-vs-AABB slab rejection test with precomputed reciprocals.
 #[inline]
-fn ray_hits_aabb(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, a: Aabb) -> bool {
+pub fn ray_hits_aabb_inv(
+    ox: f32,
+    oy: f32,
+    dx: f32,
+    dy: f32,
+    inv_dx: f32,
+    inv_dy: f32,
+    max_dist: f32,
+    a: Aabb,
+) -> bool {
     let mut t_min = 0.0f32;
     let mut t_max = max_dist;
     if dx.abs() < 1e-8 {
@@ -247,9 +256,8 @@ fn ray_hits_aabb(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, a: Aabb) -> 
             return false;
         }
     } else {
-        let inv = 1.0 / dx;
-        let mut t1 = (a.min_x - ox) * inv;
-        let mut t2 = (a.max_x - ox) * inv;
+        let mut t1 = (a.min_x - ox) * inv_dx;
+        let mut t2 = (a.max_x - ox) * inv_dx;
         if t1 > t2 {
             std::mem::swap(&mut t1, &mut t2);
         }
@@ -264,9 +272,8 @@ fn ray_hits_aabb(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, a: Aabb) -> 
             return false;
         }
     } else {
-        let inv = 1.0 / dy;
-        let mut t1 = (a.min_y - oy) * inv;
-        let mut t2 = (a.max_y - oy) * inv;
+        let mut t1 = (a.min_y - oy) * inv_dy;
+        let mut t2 = (a.max_y - oy) * inv_dy;
         if t1 > t2 {
             std::mem::swap(&mut t1, &mut t2);
         }
@@ -279,11 +286,21 @@ fn ray_hits_aabb(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, a: Aabb) -> 
     t_max >= 0.0 && t_min <= max_dist
 }
 
-/// Raycast from origin (ox, oy) in unit direction (dx, dy) against a shape.
+/// Raycast from origin (ox, oy) in unit direction (dx, dy) against a shape using precomputed reciprocals.
 /// Returns distance t in [0, max_dist] if hit.
 #[inline]
-pub fn ray_shape_dist(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, shape: &Shape) -> Option<f32> {
-    if !ray_hits_aabb(ox, oy, dx, dy, max_dist, shape.aabb) {
+pub fn ray_shape_dist_inv(
+    ox: f32,
+    oy: f32,
+    dx: f32,
+    dy: f32,
+    inv_dx: f32,
+    inv_dy: f32,
+    max_dist: f32,
+    shape: &Shape,
+) -> Option<f32> {
+    let a = shape.aabb;
+    if !ray_hits_aabb_inv(ox, oy, dx, dy, inv_dx, inv_dy, max_dist, a) {
         return None;
     }
     match &shape.kind {
@@ -370,7 +387,12 @@ pub fn ray_shape_dist(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, shape: 
             }
         }
         ShapeKind::Polygon { vertices, .. } => {
-            if point_in_polygon(ox, oy, vertices) {
+            if ox >= a.min_x
+                && ox <= a.max_x
+                && oy >= a.min_y
+                && oy <= a.max_y
+                && point_in_polygon(ox, oy, vertices)
+            {
                 return Some(0.0);
             }
             let n = vertices.len();
@@ -390,9 +412,13 @@ pub fn ray_shape_dist(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, shape: 
                 }
                 let qpx = ax - ox;
                 let qpy = ay - oy;
-                let t = (qpx * ey - qpy * ex) / denom;
-                let u = (qpx * dy - qpy * dx) / denom;
-                if t >= 0.0 && t <= best && (0.0..=1.0).contains(&u) {
+                let inv_denom = 1.0 / denom;
+                let t = (qpx * ey - qpy * ex) * inv_denom;
+                if t < 0.0 || t > best {
+                    continue;
+                }
+                let u = (qpx * dy - qpy * dx) * inv_denom;
+                if (0.0..=1.0).contains(&u) {
                     best = t;
                     hit = true;
                 }
@@ -406,33 +432,60 @@ pub fn ray_shape_dist(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, shape: 
     }
 }
 
-/// Raycast from inside bounds to the boundary box.
+/// Raycast from origin (ox, oy) in unit direction (dx, dy) against a shape.
+/// Returns distance t in [0, max_dist] if hit.
 #[inline]
-pub fn ray_bounds_dist(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, bounds: &Bounds) -> f32 {
+pub fn ray_shape_dist(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, shape: &Shape) -> Option<f32> {
+    let inv_dx = if dx.abs() < 1e-8 { 0.0 } else { 1.0 / dx };
+    let inv_dy = if dy.abs() < 1e-8 { 0.0 } else { 1.0 / dy };
+    ray_shape_dist_inv(ox, oy, dx, dy, inv_dx, inv_dy, max_dist, shape)
+}
+
+/// Raycast from inside bounds to the boundary box using precomputed reciprocals.
+#[inline]
+pub fn ray_bounds_dist_inv(
+    ox: f32,
+    oy: f32,
+    dx: f32,
+    dy: f32,
+    inv_dx: f32,
+    inv_dy: f32,
+    max_dist: f32,
+    bounds: &Bounds,
+) -> f32 {
     let mut best = max_dist;
     if dx > 1e-8 {
-        let t = (bounds.max_x - ox) / dx;
+        let t = (bounds.max_x - ox) * inv_dx;
         if t >= 0.0 && t < best {
             best = t;
         }
     } else if dx < -1e-8 {
-        let t = (bounds.min_x - ox) / dx;
+        let t = (bounds.min_x - ox) * inv_dx;
         if t >= 0.0 && t < best {
             best = t;
         }
     }
     if dy > 1e-8 {
-        let t = (bounds.max_y - oy) / dy;
+        let t = (bounds.max_y - oy) * inv_dy;
         if t >= 0.0 && t < best {
             best = t;
         }
     } else if dy < -1e-8 {
-        let t = (bounds.min_y - oy) / dy;
+        let t = (bounds.min_y - oy) * inv_dy;
         if t >= 0.0 && t < best {
             best = t;
         }
     }
     best.max(0.0)
+}
+
+/// Raycast from inside bounds to the boundary box.
+#[allow(dead_code)]
+#[inline]
+pub fn ray_bounds_dist(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, bounds: &Bounds) -> f32 {
+    let inv_dx = if dx.abs() < 1e-8 { 0.0 } else { 1.0 / dx };
+    let inv_dy = if dy.abs() < 1e-8 { 0.0 } else { 1.0 / dy };
+    ray_bounds_dist_inv(ox, oy, dx, dy, inv_dx, inv_dy, max_dist, bounds)
 }
 
 #[inline]

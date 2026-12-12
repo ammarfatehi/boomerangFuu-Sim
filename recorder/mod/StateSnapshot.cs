@@ -155,6 +155,7 @@ namespace BfuBridge
                     up = new[] { F(p.transform.up.x), F(p.transform.up.y) },
                     last_input_move = new[] { F(lastMove.x), F(lastMove.y) },
                     has_discs = p.HasDiscs,
+                    boomerangs_held = p.HasDiscs,
                     attacks_left = p.attacksLeft,
                     disarms_left = p.disarmsLeft,
                     is_dashing = p.IsDashing,
@@ -244,7 +245,8 @@ namespace BfuBridge
                     can_collide_owner = d.canCollideWithOwner,
                     just_deflected = d.wasJustDeflected,
                     is_mini = d.isMiniDisc,
-                    is_golden = d.IsGoldenDisc
+                    is_golden = d.IsGoldenDisc,
+                    explosive = d.IsAnExplosive()
                 });
             }
 

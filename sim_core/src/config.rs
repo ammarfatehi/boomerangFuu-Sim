@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 use serde::Deserialize;
 
+use crate::geom::{point_in_shape, ray_shape_dist_inv};
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct GameConstants {
     pub meta: MetaConstants,
@@ -583,6 +585,433 @@ pub struct LethalHazard {
 }
 
 #[derive(Debug, Clone)]
+pub struct SpatialGrid {
+    pub min_x: f32,
+    pub min_y: f32,
+    pub max_x: f32,
+    pub max_y: f32,
+
+    // Coarse 2.0 pd uniform grid indexing solid_walls and movement-blocking breakable_props (CSR)
+    pub cell_size: f32,
+    pub inv_cell_size: f32,
+    pub nx: usize,
+    pub ny: usize,
+    pub wall_offsets: Vec<u32>,
+    pub wall_indices: Vec<u16>,
+    pub prop_offsets: Vec<u32>,
+    pub prop_indices: Vec<u16>,
+
+    // Fine 0.5 pd uniform grid marking `!is_point_on_floor` hazard cells (matching falling physics)
+    pub haz_cell_size: f32,
+    pub haz_inv_cell_size: f32,
+    pub haz_nx: usize,
+    pub haz_ny: usize,
+    pub haz_cells: Vec<u8>,
+    pub has_any_hazard: bool,
+}
+
+impl SpatialGrid {
+    pub const WALL_CELL_SIZE: f32 = 2.0;
+    pub const HAZ_CELL_SIZE: f32 = 0.5;
+
+    pub fn build(
+        bounds: &Bounds,
+        solid_walls: &[Shape],
+        breakable_props: &[BreakableProp],
+        floor_shapes: &[Shape],
+        lethal_hazards: &[LethalHazard],
+    ) -> Self {
+        let min_x = bounds.min_x;
+        let min_y = bounds.min_y;
+        let max_x = bounds.max_x;
+        let max_y = bounds.max_y;
+
+        let cell_size = Self::WALL_CELL_SIZE;
+        let inv_cell_size = 1.0 / cell_size;
+        let nx = ((max_x - min_x) * inv_cell_size).ceil().max(1.0) as usize;
+        let ny = ((max_y - min_y) * inv_cell_size).ceil().max(1.0) as usize;
+        let n_cells = nx * ny;
+        let eps = 1e-3f32;
+
+        // Build CSR index for solid walls
+        let mut wall_buckets: Vec<Vec<u16>> = vec![Vec::new(); n_cells];
+        for (wi, wall) in solid_walls.iter().enumerate() {
+            let a = wall.aabb;
+            if a.max_x + eps < min_x
+                || a.min_x - eps > max_x
+                || a.max_y + eps < min_y
+                || a.min_y - eps > max_y
+            {
+                continue;
+            }
+            let cx0 = (((a.min_x - eps - min_x) * inv_cell_size).floor() as isize)
+                .clamp(0, nx as isize - 1) as usize;
+            let cx1 = (((a.max_x + eps - min_x) * inv_cell_size).floor() as isize)
+                .clamp(0, nx as isize - 1) as usize;
+            let cy0 = (((a.min_y - eps - min_y) * inv_cell_size).floor() as isize)
+                .clamp(0, ny as isize - 1) as usize;
+            let cy1 = (((a.max_y + eps - min_y) * inv_cell_size).floor() as isize)
+                .clamp(0, ny as isize - 1) as usize;
+            for cy in cy0..=cy1 {
+                let row = cy * nx;
+                for cx in cx0..=cx1 {
+                    wall_buckets[row + cx].push(wi as u16);
+                }
+            }
+        }
+        let mut wall_offsets = Vec::with_capacity(n_cells + 1);
+        let total_w: usize = wall_buckets.iter().map(|b| b.len()).sum();
+        let mut wall_indices = Vec::with_capacity(total_w);
+        wall_offsets.push(0);
+        for b in &wall_buckets {
+            wall_indices.extend_from_slice(b);
+            wall_offsets.push(wall_indices.len() as u32);
+        }
+
+        // Build CSR index for movement-blocking breakable props
+        let mut prop_buckets: Vec<Vec<u16>> = vec![Vec::new(); n_cells];
+        for (pi, prop) in breakable_props.iter().enumerate() {
+            if !prop.blocks_movement {
+                continue;
+            }
+            let a = prop.shape.aabb;
+            if a.max_x + eps < min_x
+                || a.min_x - eps > max_x
+                || a.max_y + eps < min_y
+                || a.min_y - eps > max_y
+            {
+                continue;
+            }
+            let cx0 = (((a.min_x - eps - min_x) * inv_cell_size).floor() as isize)
+                .clamp(0, nx as isize - 1) as usize;
+            let cx1 = (((a.max_x + eps - min_x) * inv_cell_size).floor() as isize)
+                .clamp(0, nx as isize - 1) as usize;
+            let cy0 = (((a.min_y - eps - min_y) * inv_cell_size).floor() as isize)
+                .clamp(0, ny as isize - 1) as usize;
+            let cy1 = (((a.max_y + eps - min_y) * inv_cell_size).floor() as isize)
+                .clamp(0, ny as isize - 1) as usize;
+            for cy in cy0..=cy1 {
+                let row = cy * nx;
+                for cx in cx0..=cx1 {
+                    prop_buckets[row + cx].push(pi as u16);
+                }
+            }
+        }
+        let mut prop_offsets = Vec::with_capacity(n_cells + 1);
+        let total_p: usize = prop_buckets.iter().map(|b| b.len()).sum();
+        let mut prop_indices = Vec::with_capacity(total_p);
+        prop_offsets.push(0);
+        for b in &prop_buckets {
+            prop_indices.extend_from_slice(b);
+            prop_offsets.push(prop_indices.len() as u32);
+        }
+
+        // Build fine 0.5 pd hazard grid matching `is_point_on_floor` falling physics
+        let haz_cell_size = Self::HAZ_CELL_SIZE;
+        let haz_inv_cell_size = 1.0 / haz_cell_size;
+        let haz_nx = ((max_x - min_x) * haz_inv_cell_size).ceil().max(1.0) as usize;
+        let haz_ny = ((max_y - min_y) * haz_inv_cell_size).ceil().max(1.0) as usize;
+        let haz_n_cells = haz_nx * haz_ny;
+        let mut haz_cells: Vec<u8>;
+
+        if !floor_shapes.is_empty() {
+            haz_cells = vec![1u8; haz_n_cells];
+            for floor in floor_shapes {
+                let a = floor.aabb;
+                if a.max_x < min_x || a.min_x > max_x || a.max_y < min_y || a.min_y > max_y {
+                    continue;
+                }
+                let cx0 = (((a.min_x - min_x) * haz_inv_cell_size).floor() as isize)
+                    .clamp(0, haz_nx as isize - 1) as usize;
+                let cx1 = (((a.max_x - min_x) * haz_inv_cell_size).floor() as isize)
+                    .clamp(0, haz_nx as isize - 1) as usize;
+                let cy0 = (((a.min_y - min_y) * haz_inv_cell_size).floor() as isize)
+                    .clamp(0, haz_ny as isize - 1) as usize;
+                let cy1 = (((a.max_y - min_y) * haz_inv_cell_size).floor() as isize)
+                    .clamp(0, haz_ny as isize - 1) as usize;
+                for cy in cy0..=cy1 {
+                    let py = min_y + (cy as f32 + 0.5) * haz_cell_size;
+                    let row = cy * haz_nx;
+                    for cx in cx0..=cx1 {
+                        if haz_cells[row + cx] == 0 {
+                            continue;
+                        }
+                        let px = min_x + (cx as f32 + 0.5) * haz_cell_size;
+                        if point_in_shape(px, py, floor) {
+                            haz_cells[row + cx] = 0;
+                        }
+                    }
+                }
+            }
+        } else {
+            haz_cells = vec![0u8; haz_n_cells];
+            for haz in lethal_hazards {
+                if !haz.kills_player {
+                    continue;
+                }
+                let a = haz.shape.aabb;
+                if a.max_x < min_x || a.min_x > max_x || a.max_y < min_y || a.min_y > max_y {
+                    continue;
+                }
+                let cx0 = (((a.min_x - min_x) * haz_inv_cell_size).floor() as isize)
+                    .clamp(0, haz_nx as isize - 1) as usize;
+                let cx1 = (((a.max_x - min_x) * haz_inv_cell_size).floor() as isize)
+                    .clamp(0, haz_nx as isize - 1) as usize;
+                let cy0 = (((a.min_y - min_y) * haz_inv_cell_size).floor() as isize)
+                    .clamp(0, haz_ny as isize - 1) as usize;
+                let cy1 = (((a.max_y - min_y) * haz_inv_cell_size).floor() as isize)
+                    .clamp(0, haz_ny as isize - 1) as usize;
+                for cy in cy0..=cy1 {
+                    let py = min_y + (cy as f32 + 0.5) * haz_cell_size;
+                    let row = cy * haz_nx;
+                    for cx in cx0..=cx1 {
+                        if haz_cells[row + cx] != 0 {
+                            continue;
+                        }
+                        let px = min_x + (cx as f32 + 0.5) * haz_cell_size;
+                        if point_in_shape(px, py, &haz.shape) {
+                            haz_cells[row + cx] = 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        let has_any_hazard = haz_cells.iter().any(|&v| v != 0);
+
+        Self {
+            min_x,
+            min_y,
+            max_x,
+            max_y,
+            cell_size,
+            inv_cell_size,
+            nx,
+            ny,
+            wall_offsets,
+            wall_indices,
+            prop_offsets,
+            prop_indices,
+            haz_cell_size,
+            haz_inv_cell_size,
+            haz_nx,
+            haz_ny,
+            haz_cells,
+            has_any_hazard,
+        }
+    }
+
+    /// Exact wall + unbroken-prop raycast accelerated by 2D DDA over the coarse uniform grid.
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    pub fn raycast_wall_and_props(
+        &self,
+        ox: f32,
+        oy: f32,
+        dx: f32,
+        dy: f32,
+        inv_dx: f32,
+        inv_dy: f32,
+        mut wall_d: f32,
+        solid_walls: &[Shape],
+        breakable_props: &[BreakableProp],
+        prop_broken: &[bool],
+    ) -> f32 {
+        // Fallback to direct scan if origin is momentarily outside arena bounds (OOB window)
+        if ox < self.min_x || ox > self.max_x || oy < self.min_y || oy > self.max_y {
+            for wall in solid_walls {
+                if let Some(t) = ray_shape_dist_inv(ox, oy, dx, dy, inv_dx, inv_dy, wall_d, wall) {
+                    if t < wall_d {
+                        wall_d = t;
+                    }
+                }
+            }
+            for (pi, prop) in breakable_props.iter().enumerate() {
+                if prop_broken[pi] || !prop.blocks_movement {
+                    continue;
+                }
+                if let Some(t) =
+                    ray_shape_dist_inv(ox, oy, dx, dy, inv_dx, inv_dy, wall_d, &prop.shape)
+                {
+                    if t < wall_d {
+                        wall_d = t;
+                    }
+                }
+            }
+            return wall_d;
+        }
+
+        let mut cx = (((ox - self.min_x) * self.inv_cell_size).floor() as isize)
+            .clamp(0, self.nx as isize - 1);
+        let mut cy = (((oy - self.min_y) * self.inv_cell_size).floor() as isize)
+            .clamp(0, self.ny as isize - 1);
+
+        let (step_x, mut t_max_x, t_delta_x) = if dx > 1e-8 {
+            let next_x = self.min_x + (cx + 1) as f32 * self.cell_size;
+            (1isize, ((next_x - ox) * inv_dx).max(0.0), self.cell_size * inv_dx)
+        } else if dx < -1e-8 {
+            let next_x = self.min_x + cx as f32 * self.cell_size;
+            (-1isize, ((next_x - ox) * inv_dx).max(0.0), -self.cell_size * inv_dx)
+        } else {
+            (0isize, f32::INFINITY, f32::INFINITY)
+        };
+
+        let (step_y, mut t_max_y, t_delta_y) = if dy > 1e-8 {
+            let next_y = self.min_y + (cy + 1) as f32 * self.cell_size;
+            (1isize, ((next_y - oy) * inv_dy).max(0.0), self.cell_size * inv_dy)
+        } else if dy < -1e-8 {
+            let next_y = self.min_y + cy as f32 * self.cell_size;
+            (-1isize, ((next_y - oy) * inv_dy).max(0.0), -self.cell_size * inv_dy)
+        } else {
+            (0isize, f32::INFINITY, f32::INFINITY)
+        };
+
+        let mut t_cur = 0.0f32;
+        let nx_i = self.nx as isize;
+        let ny_i = self.ny as isize;
+
+        loop {
+            if t_cur >= wall_d {
+                break;
+            }
+            let cell = (cy as usize) * self.nx + (cx as usize);
+            let w0 = self.wall_offsets[cell] as usize;
+            let w1 = self.wall_offsets[cell + 1] as usize;
+            for &wi in &self.wall_indices[w0..w1] {
+                if let Some(t) = ray_shape_dist_inv(
+                    ox,
+                    oy,
+                    dx,
+                    dy,
+                    inv_dx,
+                    inv_dy,
+                    wall_d,
+                    &solid_walls[wi as usize],
+                ) {
+                    if t < wall_d {
+                        wall_d = t;
+                    }
+                }
+            }
+            let p0 = self.prop_offsets[cell] as usize;
+            let p1 = self.prop_offsets[cell + 1] as usize;
+            for &pi in &self.prop_indices[p0..p1] {
+                let pi = pi as usize;
+                if prop_broken[pi] {
+                    continue;
+                }
+                if let Some(t) = ray_shape_dist_inv(
+                    ox,
+                    oy,
+                    dx,
+                    dy,
+                    inv_dx,
+                    inv_dy,
+                    wall_d,
+                    &breakable_props[pi].shape,
+                ) {
+                    if t < wall_d {
+                        wall_d = t;
+                    }
+                }
+            }
+
+            if t_max_x < t_max_y {
+                t_cur = t_max_x;
+                t_max_x += t_delta_x;
+                cx += step_x;
+                if cx < 0 || cx >= nx_i {
+                    break;
+                }
+            } else {
+                t_cur = t_max_y;
+                t_max_y += t_delta_y;
+                cy += step_y;
+                if cy < 0 || cy >= ny_i {
+                    break;
+                }
+            }
+        }
+        wall_d
+    }
+
+    /// Fast 2D DDA hazard raycast over the precomputed 0.5 pd `!on_floor` grid.
+    /// Returns entry distance to first hazard cell, or `max_dist` if none hit within bounds.
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    pub fn raycast_hazard(
+        &self,
+        ox: f32,
+        oy: f32,
+        dx: f32,
+        dy: f32,
+        inv_dx: f32,
+        inv_dy: f32,
+        max_dist: f32,
+    ) -> f32 {
+        if !self.has_any_hazard {
+            return max_dist;
+        }
+        if ox < self.min_x || ox > self.max_x || oy < self.min_y || oy > self.max_y {
+            return 0.0;
+        }
+
+        let mut cx = (((ox - self.min_x) * self.haz_inv_cell_size).floor() as isize)
+            .clamp(0, self.haz_nx as isize - 1);
+        let mut cy = (((oy - self.min_y) * self.haz_inv_cell_size).floor() as isize)
+            .clamp(0, self.haz_ny as isize - 1);
+
+        let (step_x, mut t_max_x, t_delta_x) = if dx > 1e-8 {
+            let next_x = self.min_x + (cx + 1) as f32 * self.haz_cell_size;
+            (1isize, ((next_x - ox) * inv_dx).max(0.0), self.haz_cell_size * inv_dx)
+        } else if dx < -1e-8 {
+            let next_x = self.min_x + cx as f32 * self.haz_cell_size;
+            (-1isize, ((next_x - ox) * inv_dx).max(0.0), -self.haz_cell_size * inv_dx)
+        } else {
+            (0isize, f32::INFINITY, f32::INFINITY)
+        };
+
+        let (step_y, mut t_max_y, t_delta_y) = if dy > 1e-8 {
+            let next_y = self.min_y + (cy + 1) as f32 * self.haz_cell_size;
+            (1isize, ((next_y - oy) * inv_dy).max(0.0), self.haz_cell_size * inv_dy)
+        } else if dy < -1e-8 {
+            let next_y = self.min_y + cy as f32 * self.haz_cell_size;
+            (-1isize, ((next_y - oy) * inv_dy).max(0.0), -self.haz_cell_size * inv_dy)
+        } else {
+            (0isize, f32::INFINITY, f32::INFINITY)
+        };
+
+        let mut t_cur = 0.0f32;
+        let nx_i = self.haz_nx as isize;
+        let ny_i = self.haz_ny as isize;
+
+        loop {
+            if t_cur >= max_dist {
+                return max_dist;
+            }
+            if self.haz_cells[(cy as usize) * self.haz_nx + (cx as usize)] != 0 {
+                return t_cur;
+            }
+            if t_max_x < t_max_y {
+                t_cur = t_max_x;
+                t_max_x += t_delta_x;
+                cx += step_x;
+                if cx < 0 || cx >= nx_i {
+                    return max_dist;
+                }
+            } else {
+                t_cur = t_max_y;
+                t_max_y += t_delta_y;
+                cy += step_y;
+                if cy < 0 || cy >= ny_i {
+                    return max_dist;
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct Arena {
     pub id: String,
     pub bounds: Bounds,
@@ -595,17 +1024,18 @@ pub struct Arena {
     pub wet_floor_shapes: Vec<Shape>,
     pub player_spawns: Vec<(f32, f32)>,
     pub powerup_spawns: Vec<(f32, f32)>,
+    pub grid: SpatialGrid,
 }
 
 impl Arena {
     pub fn from_def(def: ArenaDef) -> Self {
         let bounds = def.bounds;
-        let solid_walls = def
+        let solid_walls: Vec<Shape> = def
             .solid_walls
             .iter()
             .map(|s| Shape::from_def_with_defaults(s, &bounds, false, None))
             .collect();
-        let breakable_props = def
+        let breakable_props: Vec<BreakableProp> = def
             .breakable_props
             .into_iter()
             .map(|p| {
@@ -629,7 +1059,7 @@ impl Arena {
                 }
             })
             .collect();
-        let lethal_hazards = def
+        let lethal_hazards: Vec<LethalHazard> = def
             .lethal_hazards
             .into_iter()
             .map(|h| LethalHazard {
@@ -639,7 +1069,7 @@ impl Arena {
                 blocks_boomerang: h.blocks_boomerang,
             })
             .collect();
-        let floor_shapes = def
+        let floor_shapes: Vec<Shape> = def
             .floor_shapes
             .iter()
             .map(|s| Shape::from_def(s, &bounds))
@@ -651,6 +1081,13 @@ impl Arena {
             .collect();
         let player_spawns = def.player_spawns.into_iter().map(|p| (p.x, p.y)).collect();
         let powerup_spawns = def.powerup_spawns.into_iter().map(|p| (p.x, p.y)).collect();
+        let grid = SpatialGrid::build(
+            &bounds,
+            &solid_walls,
+            &breakable_props,
+            &floor_shapes,
+            &lethal_hazards,
+        );
 
         Arena {
             id: def.id,
@@ -664,6 +1101,7 @@ impl Arena {
             wet_floor_shapes,
             player_spawns,
             powerup_spawns,
+            grid,
         }
     }
 }

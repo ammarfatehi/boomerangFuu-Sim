@@ -223,7 +223,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
         if arena not in sims:
             arena_dict = load_arena_dict(arena)
             arenas[arena] = arena_dict
-            sims[arena] = SimCore(consts_text, json.dumps(arena_dict), 0, 6)
+            sims[arena] = SimCore(consts_text, json.dumps(arena_dict), 0, 6, merged_dash_slash=False)
         sim = sims[arena]
         arena_dict = arenas[arena]
         mw_zones = moving_wall_zones(arena_dict)

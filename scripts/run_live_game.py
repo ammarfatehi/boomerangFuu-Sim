@@ -37,12 +37,16 @@ from training.agents import ACTION_HIGH, ACTION_LOW, load_agent
 from training.bridge_obs import (
     PLAYER_DIAMETER_WU,
     BridgeObsConverter,
+    arena_pos_to_unity_wu,
+    arena_vec_to_unity,
     bridge_tick_to_replay_frame,
+    get_arena_unity_transform,
     load_arena_dict,
     load_game_constants,
     resolve_arena_id,
     resolve_scene_name,
     sim_action_to_bridge_cmd,
+    unity_vec_to_arena,
 )
 
 
@@ -91,6 +95,45 @@ class SlotTelemetry:
     infer_ms: list[float] = field(default_factory=list)
     actions_sent: int = 0
     over_budget_ticks: int = 0
+    late_actions: int = 0
+    stale_actions: int = 0
+    move_mag_sum: float = 0.0
+    move_active_count: int = 0
+    throw_hold_count: int = 0
+    dash_sent_count: int = 0
+    attack_sent_count: int = 0
+    raw_dash_count: int = 0
+    raw_attack_count: int = 0
+
+    def record_action(
+        self,
+        action: np.ndarray,
+        cmd: dict[str, Any],
+        *,
+        is_late: bool = False,
+        is_stale: bool = False,
+    ) -> None:
+        arr = np.asarray(action, dtype=np.float32).reshape(-1)
+        mx = float(arr[0]) if arr.size > 0 and math.isfinite(float(arr[0])) else 0.0
+        my = float(arr[1]) if arr.size > 1 and math.isfinite(float(arr[1])) else 0.0
+        mag = math.hypot(mx, my)
+        self.move_mag_sum += min(mag, 1.0)
+        if mag > 0.05:
+            self.move_active_count += 1
+        if cmd.get("throw_held", False):
+            self.throw_hold_count += 1
+        if cmd.get("dash", False):
+            self.dash_sent_count += 1
+        if cmd.get("attack", False):
+            self.attack_sent_count += 1
+        if arr.size > 3 and float(arr[3]) >= 0.5:
+            self.raw_dash_count += 1
+        if arr.size > 4 and float(arr[4]) >= 0.5:
+            self.raw_attack_count += 1
+        if is_late:
+            self.late_actions += 1
+        if is_stale:
+            self.stale_actions += 1
 
     def summary(self, budget_ms: float) -> dict[str, Any]:
         if self.infer_ms:
@@ -104,6 +147,7 @@ class SlotTelemetry:
             p95_obs = float(np.percentile(obs, 95))
         else:
             mean_inf = p50_inf = p95_inf = max_inf = mean_obs = p95_obs = 0.0
+        n = max(1, self.actions_sent)
         return {
             "slot": self.slot,
             "agent": self.label,
@@ -115,6 +159,17 @@ class SlotTelemetry:
             "infer_p95_ms": round(p95_inf, 4),
             "infer_max_ms": round(max_inf, 4),
             "over_budget_ticks": self.over_budget_ticks,
+            "late_actions": self.late_actions,
+            "stale_actions": self.stale_actions,
+            "action_rates": {
+                "move_mag_mean": round(self.move_mag_sum / n, 4),
+                "move_active_rate": round(self.move_active_count / n, 4),
+                "throw_hold_rate": round(self.throw_hold_count / n, 4),
+                "dash_rate": round(self.dash_sent_count / n, 4),
+                "attack_rate": round(self.attack_sent_count / n, 4),
+                "raw_dash_rate": round(self.raw_dash_count / n, 4),
+                "raw_attack_rate": round(self.raw_attack_count / n, 4),
+            },
             "within_budget": (mean_inf < budget_ms and p95_inf < budget_ms),
         }
 
@@ -176,43 +231,75 @@ class MockBfuBridgeServer:
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self._handle_client(conn)
 
-    def _snapshot_to_bridge_tick(
-        self,
+    @staticmethod
+    def _prop_center_pd(shape: dict[str, Any]) -> tuple[float, float]:
+        st = str(shape.get("type", "")).lower()
+        if st in ("obb", "circle"):
+            return float(shape["cx"]), float(shape["cy"])
+        verts = shape.get("vertices", [])
+        if not verts:
+            return 0.0, 0.0
+        n = len(verts)
+        return sum(float(v["x"]) for v in verts) / n, sum(float(v["y"]) for v in verts) / n
+
+    @classmethod
+    def snapshot_to_bridge_tick(
+        cls,
         snap: dict[str, Any],
+        arena_dict: dict[str, Any],
         *,
         tick: int,
         round_num: int,
         scene_name: str,
         active_players: int,
         controlled_slots: set[int],
+        wu_per_pd: float = PLAYER_DIAMETER_WU,
     ) -> dict[str, Any]:
-        wu = PLAYER_DIAMETER_WU
+        """Convert a `SimCore.get_snapshot()` dict into a Unity-frame BfuBridge `tick` message.
+
+        Applies `+box_rot_deg` and `+box_center_wu` transforms so mock-bridge tests exercise
+        rotated and offset arenas identically to live Unity `StateSnapshot.cs`.
+        """
+        wu = float(wu_per_pd)
+        _, _, box_rot_deg, _, _ = get_arena_unity_transform(arena_dict)
+
         players_payload: list[dict[str, Any]] = []
         for p in snap.get("players", [])[:active_players]:
             pid = int(p["id"])
             facing = float(p.get("facing", 0.0))
+            px_u, py_u = arena_pos_to_unity_wu(float(p["x"]), float(p["y"]), arena_dict, wu_per_pd=wu)
+            vx_u, vy_u = arena_vec_to_unity(float(p["vx"]) * wu, float(p["vy"]) * wu, box_rot_deg)
+            up_x, up_y = arena_vec_to_unity(math.cos(facing), math.sin(facing), box_rot_deg)
+            rot_z_deg = math.degrees(math.atan2(up_y, up_x)) - 90.0
+
+            held = int(p.get("boomerangs_held", 0))
+            dash_cd = float(p.get("dash_cd", 0.0))
+            attack_cd = float(p.get("slash_cd", p.get("attack_cd", 0.0)))
+            aim_timer = float(p.get("aim_timer", p.get("charge_timer", 0.0)))
+
             players_payload.append(
                 {
                     "slot": pid,
                     "id": pid,
                     "is_bot": pid not in controlled_slots,
                     "state": "Alive" if p.get("alive", False) else "Dead",
-                    "pos": [round(float(p["x"]) * wu, 5), round(float(p["y"]) * wu, 5)],
-                    "vel": [round(float(p["vx"]) * wu, 5), round(float(p["vy"]) * wu, 5)],
-                    "rot_z": round(math.degrees(facing) - 90.0, 3),
-                    "up": [round(math.cos(facing), 5), round(math.sin(facing), 5)],
-                    "has_discs": int(p.get("boomerangs_held", 0)) > 0,
-                    "boomerangs_held": int(p.get("boomerangs_held", 0)),
+                    "pos": [round(px_u, 5), round(py_u, 5)],
+                    "vel": [round(vx_u, 5), round(vy_u, 5)],
+                    "rot_z": round(rot_z_deg, 3),
+                    "up": [round(up_x, 5), round(up_y, 5)],
+                    "has_discs": held,
+                    "boomerangs_held": held,
                     "is_dashing": bool(p.get("dashing", False)),
                     "is_attacking": bool(p.get("slashing", False)),
                     "melee_timer": round(float(p.get("slash_timer", 0.0)), 5),
                     "is_aiming": bool(p.get("charging", False)),
+                    "aim_timer": round(aim_timer, 5),
                     "aim_power": round(float(p.get("charge_level", 0.0)), 5),
                     "is_shielded": bool(p.get("shield", False)),
-                    "powerups": list(p.get("powerups", [])),
+                    "active_powerups": list(p.get("powerups", [])),
                     "kills": int(p.get("kills", 0)),
-                    "dash_cd": 0.0,
-                    "attack_cd": 0.0,
+                    "dash_cd": round(dash_cd, 5),
+                    "attack_cd": round(attack_cd, 5),
                 }
             )
 
@@ -225,26 +312,49 @@ class MockBfuBridgeServer:
                 movement = "Dropped"
             else:
                 movement = "Throwing"
+            bx_u, by_u = arena_pos_to_unity_wu(float(b["x"]), float(b["y"]), arena_dict, wu_per_pd=wu)
+            bvx_u, bvy_u = arena_vec_to_unity(float(b["vx"]) * wu, float(b["vy"]) * wu, box_rot_deg)
             discs_payload.append(
                 {
                     "id": int(b["id"]),
                     "owner_id": int(b["owner_id"]),
                     "movement": movement,
-                    "pos": [round(float(b["x"]) * wu, 5), round(float(b["y"]) * wu, 5)],
-                    "vel": [round(float(b["vx"]) * wu, 5), round(float(b["vy"]) * wu, 5)],
+                    "pos": [round(bx_u, 5), round(by_u, 5)],
+                    "vel": [round(bvx_u, 5), round(bvy_u, 5)],
                     "spin_angle": round(float(b.get("spin_angle", 0.0)), 5),
                     "explosive": bool(b.get("explosive", False)),
                 }
             )
 
-        powerups_payload = [
-            {
-                "id": int(bk["id"]),
-                "pos": [round(float(bk["x"]) * wu, 5), round(float(bk["y"]) * wu, 5)],
-                "kind": str(bk["kind"]),
-            }
-            for bk in snap.get("powerups", [])
-        ]
+        books_payload: list[dict[str, Any]] = []
+        for bk in snap.get("powerups", []):
+            kx_u, ky_u = arena_pos_to_unity_wu(float(bk["x"]), float(bk["y"]), arena_dict, wu_per_pd=wu)
+            books_payload.append(
+                {
+                    "id": int(bk["id"]),
+                    "pos": [round(kx_u, 5), round(ky_u, 5)],
+                    "kind": str(bk["kind"]),
+                    "state": "Active",
+                }
+            )
+
+        prop_lookup: dict[str, tuple[float, float]] = {}
+        for prop in arena_dict.get("breakable_props", []):
+            pid_s = str(prop.get("id", ""))
+            if pid_s and "shape" in prop:
+                pcx, pcy = cls._prop_center_pd(prop["shape"])
+                prop_lookup[pid_s] = arena_pos_to_unity_wu(pcx, pcy, arena_dict, wu_per_pd=wu)
+
+        broken_props_payload: list[dict[str, Any]] = []
+        for bpid in snap.get("broken_prop_ids", []):
+            pid_s = str(bpid)
+            if pid_s in prop_lookup:
+                pwx, pwy = prop_lookup[pid_s]
+                broken_props_payload.append(
+                    {"name": pid_s, "pos": [round(pwx, 5), round(pwy, 5)]}
+                )
+            else:
+                broken_props_payload.append({"id": pid_s})
 
         return {
             "type": "tick",
@@ -256,12 +366,34 @@ class MockBfuBridgeServer:
             "time_scale": 1.0,
             "fixed_dt": 0.01667,
             "zone_radius": round(float(snap.get("zone_radius", 25.0)) * wu, 5),
+            "is_shrinking": bool(snap.get("is_shrinking", False)),
             "players": players_payload,
             "discs": discs_payload,
-            "powerups": powerups_payload,
-            "broken_prop_ids": list(snap.get("broken_prop_ids", [])),
+            "books": books_payload,
+            "broken_props": broken_props_payload,
             "events": list(snap.get("events", [])),
         }
+
+    def _snapshot_to_bridge_tick(
+        self,
+        snap: dict[str, Any],
+        *,
+        arena_dict: dict[str, Any],
+        tick: int,
+        round_num: int,
+        scene_name: str,
+        active_players: int,
+        controlled_slots: set[int],
+    ) -> dict[str, Any]:
+        return self.snapshot_to_bridge_tick(
+            snap,
+            arena_dict,
+            tick=tick,
+            round_num=round_num,
+            scene_name=scene_name,
+            active_players=active_players,
+            controlled_slots=controlled_slots,
+        )
 
     def _handle_client(self, conn: socket.socket) -> None:
         conn.setblocking(False)
@@ -295,7 +427,9 @@ class MockBfuBridgeServer:
 
         arena_id = self._default_arena
         scene_name = resolve_scene_name(arena_id)
+        arena_dict = load_arena_dict(arena_id)
         active_players = 6
+        powerups_enabled = False
         subscribed = False
         match_started = False
         controlled_slots: set[int] = set()
@@ -308,18 +442,28 @@ class MockBfuBridgeServer:
         current_tick = 0
         round_num = 1
 
-        def start_env(req_arena: str, req_bots: int) -> None:
-            nonlocal env, observations, filler_bots, arena_id, scene_name, active_players
-            nonlocal current_tick, match_started
+        def start_env(req_arena: str, req_bots: int, req_powerups: bool = False) -> None:
+            nonlocal env, observations, filler_bots, arena_id, scene_name, arena_dict
+            nonlocal active_players, powerups_enabled, current_tick, match_started
             arena_id = resolve_arena_id(req_arena)
             scene_name = resolve_scene_name(arena_id)
+            arena_dict = load_arena_dict(arena_id)
             active_players = max(2, min(6, int(req_bots)))
+            powerups_enabled = bool(req_powerups)
             if env is not None and hasattr(env, "close"):
                 env.close()
-            env = self._env_cls(arena_id=arena_id, active_players=active_players)
+            env = self._env_cls(
+                arena_id=arena_id,
+                active_players=active_players,
+                powerups_enabled=powerups_enabled,
+                merged_dash_slash=False,
+            )
             observations, _ = env.reset(seed=self._seed + round_num * 37)
+            bot_rng = np.random.default_rng(self._seed + round_num * 997)
             filler_bots = {
-                f"player_{i}": self._bot_factories[i % len(self._bot_factories)]()
+                f"player_{i}": self._bot_factories[i % len(self._bot_factories)](
+                    seed=int(bot_rng.integers(0, 2**31 - 1))
+                )
                 for i in range(6)
             }
             for b in filler_bots.values():
@@ -350,13 +494,15 @@ class MockBfuBridgeServer:
             elif cmd == "start_match":
                 req_map = str(msg.get("map") or arena_id)
                 req_bots = int(msg.get("bots") or 6)
-                start_env(req_map, req_bots)
+                req_powerups = bool(msg.get("powerups", False))
+                start_env(req_map, req_bots, req_powerups)
                 send(
                     {
                         "type": "ok",
                         "cmd": "start_match",
                         "bots": active_players,
                         "map": scene_name,
+                        "powerups": powerups_enabled,
                     }
                 )
             elif cmd == "stop_match":
@@ -403,10 +549,12 @@ class MockBfuBridgeServer:
                 base_t = int(msg.get("tick", current_tick))
                 dly = int(msg.get("delay_ticks", delay_ticks))
                 mv = msg.get("move", [0.0, 0.0])
+                # Rotate Unity-frame move vector back into canonical arena frame (`-box_rot_deg`)
+                amx, amy = unity_vec_to_arena(float(mv[0]), float(mv[1]), arena_dict, scale=1.0)
                 act_vec = np.array(
                     [
-                        float(mv[0]),
-                        float(mv[1]),
+                        float(amx),
+                        float(amy),
                         1.0 if msg.get("throw_held", False) else 0.0,
                         1.0 if msg.get("dash", False) else 0.0,
                         1.0 if msg.get("attack", False) else 0.0,
@@ -432,6 +580,7 @@ class MockBfuBridgeServer:
                     snap = env.get_snapshot()
                     tick_payload = self._snapshot_to_bridge_tick(
                         snap,
+                        arena_dict=arena_dict,
                         tick=current_tick,
                         round_num=round_num,
                         scene_name=scene_name,
@@ -559,6 +708,11 @@ def run_live_session(
     replay_frames: list[dict[str, Any]] = []
     ticks_processed = 0
     current_scene = scene_name
+    tick_rtt_ms: list[float] = []
+    tick_gaps = 0
+    missed_ticks = 0
+    stale_ticks = 0
+    frame_budget_ms = max(1, int(delay_ticks)) * (1000.0 / 60.0)
 
     try:
         pong = client.call({"cmd": "ping"})
@@ -596,6 +750,7 @@ def run_live_session(
         last_tick_num = -1
         while max_ticks <= 0 or ticks_processed < max_ticks:
             msg = client.recv()
+            t_tick_start = time.perf_counter_ns()
             if msg is None:
                 print("Bridge stream closed by server.")
                 break
@@ -603,6 +758,16 @@ def run_live_session(
                 continue
 
             tick = int(msg.get("tick", 0))
+            is_round_reset = tick == 0 and last_tick_num > 0
+            is_stale_tick = False
+            if last_tick_num >= 0 and not is_round_reset:
+                if tick > last_tick_num + 1:
+                    tick_gaps += 1
+                    missed_ticks += tick - last_tick_num - 1
+                elif tick <= last_tick_num:
+                    stale_ticks += 1
+                    is_stale_tick = True
+
             msg_scene = str(msg.get("scene") or "")
             if msg_scene and msg_scene != current_scene:
                 try:
@@ -614,7 +779,7 @@ def run_live_session(
                 except ValueError:
                     current_scene = msg_scene
 
-            if tick == 0 and last_tick_num > 0:
+            if is_round_reset:
                 for slot, agent in agents_by_slot.items():
                     if hasattr(agent, "reset") and callable(agent.reset):
                         agent.reset()
@@ -631,24 +796,34 @@ def run_live_session(
                 action = agent.act(obs)
                 t2 = time.perf_counter_ns()
 
-                obs_ms = (t1 - t0) / 1e6
-                inf_ms = (t2 - t1) / 1e6
-                tel = telemetry[slot]
-                tel.obs_ms.append(obs_ms)
-                tel.infer_ms.append(inf_ms)
-                tel.actions_sent += 1
-                if inf_ms >= latency_budget_ms:
-                    tel.over_budget_ticks += 1
-
                 cmd = sim_action_to_bridge_cmd(
                     action,
                     slot=slot,
                     tick=tick,
                     prev_state=prev_states[slot],
                     delay_ticks=delay_ticks,
+                    box_rot_deg=converter.box_rot_deg,
                 )
                 client.send(cmd)
+                t3 = time.perf_counter_ns()
 
+                obs_ms = (t1 - t0) / 1e6
+                inf_ms = (t2 - t1) / 1e6
+                slot_elapsed_ms = (t3 - t_tick_start) / 1e6
+                tel = telemetry[slot]
+                tel.obs_ms.append(obs_ms)
+                tel.infer_ms.append(inf_ms)
+                tel.actions_sent += 1
+                if inf_ms >= latency_budget_ms:
+                    tel.over_budget_ticks += 1
+                tel.record_action(
+                    action,
+                    cmd,
+                    is_late=(slot_elapsed_ms >= frame_budget_ms),
+                    is_stale=is_stale_tick,
+                )
+
+            tick_rtt_ms.append((time.perf_counter_ns() - t_tick_start) / 1e6)
             ticks_processed += 1
 
     except KeyboardInterrupt:
@@ -677,12 +852,32 @@ def run_live_session(
             print(f"Saved Replay JSON v1 ({len(replay_frames)} frames) to {save_replay_path}")
 
     slot_summaries = [telemetry[s].summary(latency_budget_ms) for s in assigned_slots]
+    if tick_rtt_ms:
+        rtt_arr = np.asarray(tick_rtt_ms, dtype=np.float64)
+        rtt_mean = round(float(np.mean(rtt_arr)), 4)
+        rtt_p95 = round(float(np.percentile(rtt_arr, 95)), 4)
+        rtt_max = round(float(np.max(rtt_arr)), 4)
+    else:
+        rtt_mean = rtt_p95 = rtt_max = 0.0
+    late_actions_total = sum(telemetry[s].late_actions for s in assigned_slots)
+    stale_actions_total = sum(telemetry[s].stale_actions for s in assigned_slots)
+
     return {
         "mode": "mock-bridge" if mock_bridge else "live-bridge",
         "arena_id": arena_id,
         "scene": current_scene,
         "ticks_processed": ticks_processed,
         "latency_budget_ms": latency_budget_ms,
+        "telemetry": {
+            "tick_rtt_mean_ms": rtt_mean,
+            "tick_rtt_p95_ms": rtt_p95,
+            "tick_rtt_max_ms": rtt_max,
+            "tick_gaps": tick_gaps,
+            "missed_ticks": missed_ticks,
+            "stale_ticks": stale_ticks,
+            "late_actions": late_actions_total,
+            "stale_actions": stale_actions_total,
+        },
         "slots": slot_summaries,
         "replay_saved": str(save_replay_path) if (save_replay_path and replay_frames) else None,
     }
@@ -802,17 +997,27 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(summary, indent=2))
     else:
+        tel_sum = summary.get("telemetry", {})
         print(
             f"\n=== BfuBridge Session Summary ({summary['mode']}, scene={summary['scene']}, "
             f"ticks={summary['ticks_processed']}) ==="
         )
+        print(
+            f"  tick_rtt: mean={tel_sum.get('tick_rtt_mean_ms', 0.0):.3f}ms "
+            f"(p95={tel_sum.get('tick_rtt_p95_ms', 0.0):.3f}ms, max={tel_sum.get('tick_rtt_max_ms', 0.0):.3f}ms) | "
+            f"gaps={tel_sum.get('tick_gaps', 0)} (missed={tel_sum.get('missed_ticks', 0)}) | "
+            f"late_act={tel_sum.get('late_actions', 0)} | stale_act={tel_sum.get('stale_actions', 0)}"
+        )
         for row in summary["slots"]:
             status = "PASS" if row["within_budget"] else "OVER-BUDGET"
+            rates = row.get("action_rates", {})
             print(
                 f"  slot {row['slot']} ({row['agent']}): actions={row['actions_sent']} | "
                 f"obs={row['obs_mean_ms']:.3f}ms (p95={row['obs_p95_ms']:.3f}ms) | "
                 f"infer={row['infer_mean_ms']:.3f}ms (p95={row['infer_p95_ms']:.3f}ms, "
-                f"max={row['infer_max_ms']:.3f}ms) [{status}]"
+                f"max={row['infer_max_ms']:.3f}ms) | "
+                f"rates(mv={rates.get('move_active_rate', 0.0):.2f}, th={rates.get('throw_hold_rate', 0.0):.2f}, "
+                f"d={rates.get('dash_rate', 0.0):.2f}, a={rates.get('attack_rate', 0.0):.2f}) [{status}]"
             )
     all_ok = all(row["within_budget"] for row in summary["slots"])
     return 0 if all_ok else 1

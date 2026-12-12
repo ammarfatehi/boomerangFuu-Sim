@@ -223,8 +223,14 @@ class TorchAgent(BaseAgent):
             model.load_state_dict(payload["actor_state_dict"])
 
             if "obs_mean" in payload and "obs_var" in payload:
-                mean = np.asarray(payload["obs_mean"], dtype=np.float32).reshape(OBS_DIM)
-                var = np.asarray(payload["obs_var"], dtype=np.float32).reshape(OBS_DIM)
+                mean_raw = payload["obs_mean"]
+                var_raw = payload["obs_var"]
+                if hasattr(mean_raw, "detach"):
+                    mean_raw = mean_raw.detach().cpu().numpy()
+                if hasattr(var_raw, "detach"):
+                    var_raw = var_raw.detach().cpu().numpy()
+                mean = np.asarray(mean_raw, dtype=np.float32).reshape(OBS_DIM)
+                var = np.asarray(var_raw, dtype=np.float32).reshape(OBS_DIM)
                 self._obs_mean = mean
                 self._obs_inv_std = 1.0 / np.sqrt(np.maximum(var, 1e-8)).astype(np.float32)
 

@@ -376,7 +376,18 @@ class SpectatorApp {
         this.galLineupMode = true;
       }
       const hat = params.get('hat');
-      if (hat) this.galSelectedHatId = hat;
+      if (hat && this.galleryHats.some((h) => h.id === hat)) {
+        this.galSelectedHatId = hat;
+      }
+      this.galHatSelect.value = this.galSelectedHatId;
+      const spinParam = params.get('spin');
+      if (spinParam === '0' || spinParam === 'false') {
+        this.galAutoSpin = false;
+        this.btnGalSpin.classList.remove('active');
+      } else if (spinParam === '1' || spinParam === 'true') {
+        this.galAutoSpin = true;
+        this.btnGalSpin.classList.add('active');
+      }
       const item = params.get('item') ?? params.get('arena');
       if (item) {
         if (this.galleryTab === 'characters') this.galSelectedCharId = item;
@@ -882,6 +893,7 @@ class SpectatorApp {
 
     if (tab === 'characters') {
       this.galListHeading.textContent = 'Replica Characters';
+      this.galHatSelect.value = this.galSelectedHatId;
       if (this.webglAvailable) this.setViewMode('3d', false);
       this.renderGalleryList();
       this.refreshGalleryStage();
@@ -1062,6 +1074,7 @@ class SpectatorApp {
           targetY: 0.66,
           defaultDist: 3.7,
           defaultPitch: 0.28,
+          defaultYaw: -0.35,
         });
         this.galleryStageTitle.textContent = `${selected.emoji} ${selected.name}`;
         this.galleryStageSub.textContent = `${selected.dlc} · Drag to orbit · Scroll to zoom`;
@@ -1117,6 +1130,7 @@ class SpectatorApp {
           targetY: isBiome ? 0.65 : 0.72,
           defaultDist: isBiome ? 5.2 : 4.0,
           defaultPitch: isBiome ? 0.46 : 0.3,
+          defaultYaw: -0.35,
         });
         this.galleryStageTitle.textContent = `${selected.emoji} ${selected.name}`;
         this.galleryStageSub.textContent = `${selected.category.toUpperCase()} · Drag to orbit · Scroll to zoom`;
@@ -1247,11 +1261,18 @@ class SpectatorApp {
     if (this.galleryTab === 'assets') {
       const a = this.galleryAssets.find((x) => x.id === this.galSelectedAssetId) ?? this.galleryAssets[0];
       if (!a) return;
-      this.galDetailHeading.textContent = `Replica ${a.category}`;
-      this.galDetailTag.textContent = a.gameplayRole ?? a.category;
+      const catLabels: Record<ReplicaAssetCategory, string> = {
+        powerup: 'Power-Up',
+        hazard: 'Hazard',
+        prop: 'Prop',
+        biome: 'Biome',
+      };
+      this.galDetailHeading.textContent = `Replica ${catLabels[a.category] ?? a.category}`;
+      this.galDetailTag.textContent = catLabels[a.category] ?? a.category;
       this.galDetailBody.innerHTML = `
         <div class="gal-detail-title"><span>${a.emoji}</span><span>${a.name}</span></div>
         <p class="gal-detail-desc">${a.description}</p>
+        ${a.gameplayRole ? `<div class="gal-role-box"><strong>Role:</strong> ${a.gameplayRole}</div>` : ''}
         <div class="gal-swatches">
           <span class="gal-swatch"><span class="gal-swatch-dot" style="background:${a.color}"></span>${a.color}</span>
           ${a.accent ? `<span class="gal-swatch"><span class="gal-swatch-dot" style="background:${a.accent}"></span>${a.accent}</span>` : ''}

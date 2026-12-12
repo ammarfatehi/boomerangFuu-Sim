@@ -54,33 +54,59 @@ Every agent controls one seat (`player_0` .. `player_5`) in `bfu_sim.env.Boomera
 
 ---
 
-## 3. Train the PPO + Self-Play Baseline
+## 3. Train with Vectorized Multi-Seat PPO + PFSP Self-Play
 
-### Quick Smoke Test (~5 seconds)
-Verify your training loop, opponent pool, and checkpoint exports end-to-end:
+`training/train_ppo.py` runs CleanRL-style PPO with `TanhNormal` squashed-Gaussian movement, 3-button Steam action parity (`merged_dash_slash=False` default), single-source Rust event rewards (zero survival camping, ~3:1 Win:Kill alignment), truncated-episode GAE bootstrapping, Rust `VecSimCore` multi-seat rollouts with built-in Rust bots, a 50-snapshot PFSP league, staged 3-phase curriculum, and periodic fixed-seed deterministic held-out evaluation for `policy_best`.
+
+### Quick Smoke Test (~2 seconds)
+Verify the vectorized training loop, PFSP league, held-out eval, `metrics.jsonl`, and checkpoint exports end-to-end:
 
 ```bash
 uv run python training/train_ppo.py --smoke-test --out-dir runs/smoke
 ```
 
 ### Full Training Run
-Trains against a mixed pool of built-in heuristic bots (`RandomBot`, `ChaserBot`, `BoomerangSpammerBot`) and frozen snapshots of your own policy across all arenas in `data/arenas/`:
-
 ```bash
-# Auto-selects CUDA on Windows/Linux RTX GPUs, MPS on Apple Silicon, or CPU
+# Default: 32 parallel Rust VecSimCore envs, multi-seat collection, CPU rollout + auto update device,
+# 3-stage curriculum (2p clean -> 4p powerups -> 6p FFA), PFSP league (pool=50)
 uv run python training/train_ppo.py \
-  --total-timesteps 1000000 \
+  --total-timesteps 2000000 \
+  --num-envs 64 \
+  --num-steps 128 \
   --arenas all \
   --seed 42 \
   --out-dir runs/my_agent \
   --export-onnx
 ```
 
+Key CLI options:
+- `--num-envs 32` / `--num-steps 128` / `--learner-seats-per-env 4`: vectorized multi-seat collection (`--no-vec` forces single-env fallback)
+- `--rollout-device cpu` / `--update-device auto` / `--cpu-threads 4`: CPU rollouts + auto CPU/MPS/CUDA update split (`< 8192` batch on CPU, `>= 8192` on MPS/CUDA)
+- `--curriculum` / `--no-curriculum`: 3-stage progression (`2p` no-powerups clean static arenas → `4p` + powerups → `6p` FFA all arenas; excludes dynamic-gimmick static extracts in Stage 1–2)
+- `--max-pool-size 50` / `--pfsp-p 2.0` / `--self-play-prob 0.7`: Prioritized Fictitious Self-Play league with permanent milestone anchors
+- `--eval-interval 10` / `--eval-episodes 12`: fixed-seed deterministic held-out tournament evaluation (`3*Wins + 1*Kills`) used strictly to select `policy_best`
+- `--gamma 0.995` / `--target-kl 0.03` / `--lr-schedule cosine` / `--ent-coef-start 0.015 --ent-coef-end 0.002`
+- `--normalize-obs` (opt-in; disabled by default) / `--merged-dash-slash` (opt-in legacy 2-button mode; masks `action[4]` out of PPO) / `--tensorboard`
+
+### Artifacts & Structured Telemetry (`metrics.jsonl`)
 Artifacts written to `--out-dir`:
 - `policy_best.pt` / `policy_latest.pt` — CPU-safe PyTorch checkpoints (`bfu_ppo_v1`, loaded with `weights_only=True`)
 - `policy_best.npz` / `policy_latest.npz` — Zero-dependency pure-NumPy MLP weights (usable by `NumpyMLPSubmission`)
 - `policy_best.onnx` / `policy_latest.onnx` — Cross-platform ONNX models (when `--export-onnx` is passed)
-- `train_summary.json` — Run metrics and artifact paths
+- `metrics.jsonl` — Append-only per-update JSONL log containing:
+  - **PPO diagnostics**: `pg_loss`, `v_loss`, `ent_loss`, `move_ent`, `btn_ent`, `approx_kl`, `clipfrac`, `explained_variance`, `grad_norm`, `lr`, `ent_coef`, `move_std_x`, `move_std_y`, `adv_std`, `val_mean`, `ret_mean`
+  - **Reward decomposition**: `rew_kill`, `rew_win`, `rew_death`, `rew_self_kill`, `rew_hazard`, `rew_sd`, `rew_parry`, `rew_shield_break`, `rew_pickup`, `rew_fall_save`, `rew_placement`, `rew_total`
+  - **Gameplay & actions**: `ep_len_mean`, `ep_return_mean`, `kills_per_ep`, `win_rate`, `kills`, `death_{boom,slash,explosion,hazard,sd,self}`, `parries`, `shield_breaks`, `pickups`, `falls_saved`, `move_mag`, `throw_rate`, `dash_rate`, `slash_rate`
+  - **Profiling & eval**: `sps`, `env_sps`, `collect_s`, `sim_s`, `infer_s`, `update_s`, `eval_s`, `eval_win_rate`, `eval_kills`, `eval_tournament_pts`, `eval_best`
+- `train_summary.json` — Run summary, throughput, and artifact paths
+
+### Measured Throughput Benchmarks (Apple Silicon macOS arm64, 79 arenas)
+| Configuration | Peak Agent-SPS | Mean Agent-SPS (incl. eval) | Speedup vs v1 MPS (187 SPS) |
+|---|---:|---:|---:|
+| v1 baseline (`--device auto` MPS, 1 env) | 187 | 187 | 1× |
+| v1 baseline (`--device cpu`, 1 env) | 1,620 | 1,620 | 8.7× |
+| v2 `VecSimCore` (`num_envs=64`, CPU rollout + MPS update) | **48,422** | **34,752** | **186×–259×** |
+| v2 `VecSimCore` (`num_envs=64`, CPU rollout + CPU update) | **50,067** | **35,440** | **190×–268×** |
 
 ---
 

@@ -333,7 +333,7 @@ def test_mid_air_parry_deflects_without_killing() -> None:
     parried = False
     deflected_vx = 0.0
     act = _zero_actions()
-    act[1] = [0.0, 0.0, 0.0, 1.0, 0.0]  # armed dash-slash parries incoming boomerang
+    act[1] = [0.0, 0.0, 0.0, 0.0, 1.0]  # 3-button slash parries incoming boomerang
     for tick_i in range(20):
         if tick_i > 0:
             act[1] = [0.0, 0.0, 0.0, 0.0, 0.0]
@@ -353,8 +353,22 @@ def test_mid_air_parry_deflects_without_killing() -> None:
 
 
 def test_merged_dash_slash_armed_vs_unarmed_and_slash_key_ignored() -> None:
-    # 1. Default merged_dash_slash=True: action[4] alone does NOT slash
-    env = BoomerangFuEnv(arena_id="crate_yard", active_players=2)
+    # 0. Default merged_dash_slash=False (true 3-button Unity parity): action[4] slashes!
+    env_default = BoomerangFuEnv(arena_id="crate_yard", active_players=2)
+    env_default.reset(seed=39)
+    assert env_default.merged_dash_slash is False
+    assert env_default.sim.merged_dash_slash is False
+    env_default.sim.debug_set_player_pose(0, -2.0, -11.5, 0.0)
+    env_default.sim.debug_set_player_pose(1, -0.7, -11.5, math.pi)
+    act_slash = _zero_actions()
+    act_slash[0] = [0.0, 0.0, 0.0, 0.0, 1.0]
+    env_default.sim.step(act_slash)
+    snap_def = env_default.sim.get_snapshot()
+    assert snap_def["players"][0]["slashing"] is True
+    assert any(e["type"] == "slash" for e in snap_def["events"])
+
+    # 1. Explicit merged_dash_slash=True: action[4] alone does NOT slash
+    env = BoomerangFuEnv(arena_id="crate_yard", active_players=2, merged_dash_slash=True)
     env.reset(seed=40)
     sim = env.sim
     assert env.merged_dash_slash is True
@@ -431,7 +445,7 @@ def test_all_five_powerups_and_max_three_stacking() -> None:
     assert sim.get_observations()[1, 10] == 1.0  # shield index 0
 
     act = _zero_actions()
-    act[0] = [0.0, 0.0, 0.0, 1.0, 0.0]  # armed dash-slash breaks shield
+    act[0] = [0.0, 0.0, 0.0, 0.0, 1.0]  # melee slash breaks shield
     shield_broke = False
     for step_i in range(15):
         if step_i > 0:
@@ -445,13 +459,13 @@ def test_all_five_powerups_and_max_three_stacking() -> None:
     assert sim.get_snapshot()["players"][1]["alive"] is True
     assert sim.get_snapshot()["players"][1]["shield"] is False
 
-    # Wait out 0.85s i-frames + dash cooldown (~60 ticks), then armed dash-slash again -> kill!
+    # Wait out 0.85s i-frames + slash cooldown (~60 ticks), then slash again -> kill!
     act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
     for _ in range(60):
         sim.step(act)
     sim.debug_set_player_pose(0, -2.0, -11.5, 0.0)
     sim.debug_set_player_pose(1, -0.7, -11.5, math.pi)
-    act[0] = [0.0, 0.0, 0.0, 1.0, 0.0]
+    act[0] = [0.0, 0.0, 0.0, 0.0, 1.0]
     killed = False
     for step_i in range(15):
         if step_i > 0:
@@ -553,7 +567,7 @@ def test_breakable_props() -> None:
     # crate_yard_prop_01 is wood_crate at (-7.7855, -1.4378)
     sim.debug_set_player_pose(0, -9.2, -1.44, 0.0)
     act = _zero_actions()
-    act[0] = [0.0, 0.0, 0.0, 1.0, 0.0]  # armed dash-slash east at crate
+    act[0] = [0.0, 0.0, 0.0, 0.0, 1.0]  # slash east at crate
     broke = False
     for step_i in range(15):
         if step_i > 0:
@@ -762,7 +776,7 @@ def test_active_players_solo_and_duel() -> None:
         if not env.agents:
             break
         acts = {
-            "player_0": np.array([0.0, 0.0, 0.0, 1.0 if step_i == 0 else 0.0, 0.0], dtype=np.float32),
+            "player_0": np.array([0.0, 0.0, 0.0, 0.0, 1.0 if step_i == 0 else 0.0], dtype=np.float32),
             "player_1": np.zeros(5, dtype=np.float32),
         }
         env.step(acts)

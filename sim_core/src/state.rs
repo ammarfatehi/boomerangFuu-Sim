@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
@@ -10,6 +12,41 @@ pub const MAX_EXPLOSIONS: usize = 8;
 pub const OBS_DIM: usize = 179;
 pub const ACTION_DIM: usize = 5;
 pub const AIM_ROT_QUEUE_LEN: usize = 10;
+
+pub const TICK_STATS_DIM: usize = 15;
+pub const STAT_KILLS: usize = 0;
+pub const STAT_SELF_KILLS: usize = 1;
+pub const STAT_DEATHS: usize = 2;
+pub const STAT_HAZARD_DEATHS: usize = 3;
+pub const STAT_SD_DEATHS: usize = 4;
+pub const STAT_BOOM_DEATHS: usize = 5;
+pub const STAT_SLASH_DEATHS: usize = 6;
+pub const STAT_EXPLOSION_DEATHS: usize = 7;
+pub const STAT_PARRIES: usize = 8;
+pub const STAT_SHIELD_BREAKS: usize = 9;
+pub const STAT_PICKUPS: usize = 10;
+pub const STAT_FALLS_SAVED: usize = 11;
+pub const STAT_THROWS: usize = 12;
+pub const STAT_DASHES: usize = 13;
+pub const STAT_SLASHES: usize = 14;
+
+pub const TICK_STAT_NAMES: [&str; TICK_STATS_DIM] = [
+    "kills",
+    "self_kills",
+    "deaths",
+    "hazard_deaths",
+    "sd_deaths",
+    "boom_deaths",
+    "slash_deaths",
+    "explosion_deaths",
+    "parries",
+    "shield_breaks",
+    "pickups",
+    "falls_saved",
+    "throws",
+    "dashes",
+    "slashes",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -663,14 +700,14 @@ pub struct SimEvent {
     pub tick: u32,
     pub killer_id: Option<u8>,
     pub victim_id: Option<u8>,
-    pub cause: Option<String>,
+    pub cause: Option<&'static str>,
     pub x: f32,
     pub y: f32,
 }
 
 pub struct SimWorld {
-    pub constants: GameConstants,
-    pub arena: Arena,
+    pub constants: Arc<GameConstants>,
+    pub arena: Arc<Arena>,
     pub rng: ChaCha8Rng,
     pub seed: u64,
     pub active_players: usize,
@@ -697,6 +734,7 @@ pub struct SimWorld {
     pub next_book_id: u32,
 
     pub events: Vec<SimEvent>,
+    pub tick_stats: [[i32; TICK_STATS_DIM]; NUM_PLAYERS],
     pub done: bool,
     pub truncated: bool,
     pub winner_id: Option<u8>,
@@ -704,6 +742,15 @@ pub struct SimWorld {
 
 impl SimWorld {
     pub fn new(constants: GameConstants, arena: Arena, seed: u64, active_players: usize) -> Self {
+        Self::new_shared(Arc::new(constants), Arc::new(arena), seed, active_players)
+    }
+
+    pub fn new_shared(
+        constants: Arc<GameConstants>,
+        arena: Arc<Arena>,
+        seed: u64,
+        active_players: usize,
+    ) -> Self {
         let dt = if constants.meta.source_fixed_delta_time > 0.0 {
             constants.meta.source_fixed_delta_time
         } else {
@@ -732,7 +779,7 @@ impl SimWorld {
             dt,
             homing_enabled: true,
             powerups_enabled: true,
-            merged_dash_slash: true,
+            merged_dash_slash: false,
             zone_center_x: cx,
             zone_center_y: cy,
             zone_initial_radius,
@@ -746,12 +793,33 @@ impl SimWorld {
             next_boomerang_id: 1,
             next_book_id: 1,
             events: Vec::with_capacity(32),
+            tick_stats: [[0; TICK_STATS_DIM]; NUM_PLAYERS],
             done: false,
             truncated: false,
             winner_id: None,
         };
         world.reset(seed);
         world
+    }
+
+    /// Swap the arena shared reference without reallocating constants or rebuilding spatial grids.
+    /// Caller should call `reset(seed)` immediately after swapping.
+    pub fn set_arena(&mut self, arena: Arc<Arena>) {
+        let cx = arena.bounds.center_x();
+        let cy = arena.bounds.center_y();
+        let hw = arena.bounds.width() * 0.5;
+        let hh = arena.bounds.height() * 0.5;
+        self.zone_center_x = cx;
+        self.zone_center_y = cy;
+        self.zone_initial_radius = (hw * hw + hh * hh).sqrt() + 1.0;
+        self.prop_broken.clear();
+        self.prop_broken.resize(arena.breakable_props.len(), false);
+        self.arena = arena;
+    }
+
+    pub fn is_shrinking(&self) -> bool {
+        self.active_players > 1
+            && (self.tick as f32 * self.dt) >= self.constants.competition_rules.sudden_death_start_s
     }
 
     pub fn set_powerups_enabled(&mut self, enabled: bool) {
@@ -772,6 +840,7 @@ impl SimWorld {
         self.truncated = false;
         self.winner_id = None;
         self.events.clear();
+        self.tick_stats = [[0; TICK_STATS_DIM]; NUM_PLAYERS];
         self.next_boomerang_id = 1;
         self.next_book_id = 1;
         self.book_spawn_timer = self.constants.powerups.book_initial_spawn_delay_s;

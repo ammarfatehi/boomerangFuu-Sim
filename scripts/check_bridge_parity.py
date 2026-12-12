@@ -380,7 +380,7 @@ def _build_aligned_sim_core(
     # Probe exact spawn permutation for seed=0 using 6 distinct sentinel x-coordinates.
     probe_arena = copy.deepcopy(arena_dict)
     probe_arena["player_spawns"] = [{"x": float(i), "y": 0.0} for i in range(6)]
-    probe_sim = SimCore(constants_json, json.dumps(probe_arena), 0, 6)
+    probe_sim = SimCore(constants_json, json.dumps(probe_arena), 0, 6, merged_dash_slash=False)
     probe_snap = probe_sim.get_snapshot()
     perm = [round(float(p["x"])) for p in probe_snap["players"]]
 
@@ -393,7 +393,7 @@ def _build_aligned_sim_core(
 
     custom_arena = copy.deepcopy(arena_dict)
     custom_arena["player_spawns"] = aligned_spawns
-    return SimCore(constants_json, json.dumps(custom_arena), 0, active_players)
+    return SimCore(constants_json, json.dumps(custom_arena), 0, active_players, merged_dash_slash=False)
 
 
 def _classify_mechanic(pa: dict[str, Any], pb: dict[str, Any]) -> str:

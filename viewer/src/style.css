@@ -941,6 +941,25 @@ kbd {
   margin: 0;
 }
 
+.gal-role-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #cbd5e1;
+}
+
+.gal-role-box strong {
+  color: var(--accent);
+}
+
+#gal-detail-tag {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .gal-swatches {
   display: flex;
   align-items: center;

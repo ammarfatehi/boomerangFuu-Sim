@@ -28,9 +28,13 @@ MAX_BOOMERANGS: int = 12
 MAX_BOOKS: int = 4
 RAY_COUNT: int = 16
 
-_RAY_ANGLES = np.arange(RAY_COUNT, dtype=np.float32) * np.float32(2.0 * math.pi / RAY_COUNT)
-RAY_DX: np.ndarray = np.cos(_RAY_ANGLES).astype(np.float32)
-RAY_DY: np.ndarray = np.sin(_RAY_ANGLES).astype(np.float32)
+_RAY_ANGLES_64 = np.arange(RAY_COUNT, dtype=np.float64) * (2.0 * math.pi / RAY_COUNT)
+_RAY_DX_64 = np.cos(_RAY_ANGLES_64)
+_RAY_DY_64 = np.sin(_RAY_ANGLES_64)
+_RAY_DX_64[np.abs(_RAY_DX_64) < 1e-12] = 0.0
+_RAY_DY_64[np.abs(_RAY_DY_64) < 1e-12] = 0.0
+RAY_DX: np.ndarray = _RAY_DX_64.astype(np.float32)
+RAY_DY: np.ndarray = _RAY_DY_64.astype(np.float32)
 
 _POWERUP_INDEX: dict[str, int] = {
     "shield": 0,
@@ -50,6 +54,10 @@ _POWERUP_NORM: dict[str, float] = {
 
 _DEAD_STATES: frozenset[str] = frozenset(
     {"dead", "dying", "sliced", "eliminated", "inactive", "destroyed", "none"}
+)
+
+_INACTIVE_BOOK_STATES: frozenset[str] = frozenset(
+    {"spawning", "collected", "inactive", "destroyed", "despawning"}
 )
 
 
@@ -356,6 +364,21 @@ def arena_vec_to_unity(vx: float, vy: float, box_rot_deg: float = 0.0) -> tuple[
     return float(vx) * c - float(vy) * s, float(vx) * s + float(vy) * c
 
 
+def arena_pos_to_unity_wu(
+    ax: float,
+    ay: float,
+    arena_dict: dict[str, Any],
+    *,
+    wu_per_pd: float = PLAYER_DIAMETER_WU,
+) -> tuple[float, float]:
+    """Convert canonical arena `pd` coords to Unity world XY (`wu`): scale, rotate `+box_rot_deg`, add `box_center_wu`."""
+    bcx, bcy, rot_deg, _, _ = get_arena_unity_transform(arena_dict)
+    sx = float(ax) * wu_per_pd
+    sy = float(ay) * wu_per_pd
+    rx, ry = arena_vec_to_unity(sx, sy, rot_deg)
+    return rx + bcx, ry + bcy
+
+
 def _shape_center(shape: dict[str, Any]) -> tuple[float, float]:
     st = str(shape.get("type", "")).lower()
     if st in ("obb", "circle"):
@@ -365,6 +388,68 @@ def _shape_center(shape: dict[str, Any]) -> tuple[float, float]:
         return 0.0, 0.0
     n = len(verts)
     return sum(float(v["x"]) for v in verts) / n, sum(float(v["y"]) for v in verts) / n
+
+
+def _rasterize_shapes_f32(
+    gx: np.ndarray,
+    gy: np.ndarray,
+    shapes: list[dict[str, Any]],
+) -> np.ndarray:
+    """Vectorized float32 point-in-shape rasterization matching `sim_core/src/geom.rs::point_in_shape`."""
+    mask = np.zeros(gx.shape, dtype=bool)
+    for shape in shapes:
+        st = str(shape.get("type", "")).lower()
+        if st == "obb":
+            cx = np.float32(shape["cx"])
+            cy = np.float32(shape["cy"])
+            hw = np.float32(shape["half_w"])
+            hh = np.float32(shape["half_h"])
+            ang = float(shape.get("angle_rad", 0.0))
+            cos_a = np.float32(math.cos(ang))
+            sin_a = np.float32(math.sin(ang))
+            dx = gx - cx
+            dy = gy - cy
+            lx = dx * cos_a + dy * sin_a
+            ly = -dx * sin_a + dy * cos_a
+            mask |= (np.abs(lx) <= hw) & (np.abs(ly) <= hh)
+        elif st == "circle":
+            cx = np.float32(shape["cx"])
+            cy = np.float32(shape["cy"])
+            r2 = np.float32(float(shape["radius"]) ** 2)
+            dx = gx - cx
+            dy = gy - cy
+            mask |= (dx * dx + dy * dy) <= r2
+        elif st == "polygon":
+            raw_verts = shape.get("vertices", [])
+            n = len(raw_verts)
+            if n < 3:
+                continue
+            verts = [(np.float32(v["x"]), np.float32(v["y"])) for v in raw_verts]
+            min_x = min(v[0] for v in verts)
+            max_x = max(v[0] for v in verts)
+            min_y = min(v[1] for v in verts)
+            max_y = max(v[1] for v in verts)
+            bb = (gx >= min_x) & (gx <= max_x) & (gy >= min_y) & (gy <= max_y)
+            if not np.any(bb):
+                continue
+            px = gx[bb]
+            py = gy[bb]
+            inside = np.zeros(px.shape, dtype=bool)
+            j = n - 1
+            eps = np.float32(1e-12)
+            for i in range(n):
+                xi, yi = verts[i]
+                xj, yj = verts[j]
+                cond = (yi > py) != (yj > py)
+                if np.any(cond):
+                    x_int = (xj - xi) * (py - yi) / ((yj - yi) + eps) + xi
+                    inside ^= cond & (px < x_int)
+                j = i
+            mask[bb] |= inside
+    return mask
+
+
+HAZARD_GRID_CELL_PD: float = 0.5
 
 
 class ArenaRaycaster:
@@ -388,10 +473,15 @@ class ArenaRaycaster:
 
         self._solid_wall_shapes: list[dict[str, Any]] = list(arena_dict.get("solid_walls", []))
         self._prop_entries: list[tuple[str, float, float, dict[str, Any]]] = []
+        self._all_prop_entries: list[tuple[str, float, float]] = []
         for prop in arena_dict.get("breakable_props", []):
-            if prop.get("blocks_movement", True) and "shape" in prop:
-                pcx, pcy = _shape_center(prop["shape"])
-                self._prop_entries.append((str(prop.get("id", "")), pcx, pcy, prop["shape"]))
+            if "shape" not in prop:
+                continue
+            pid = str(prop.get("id", ""))
+            pcx, pcy = _shape_center(prop["shape"])
+            self._all_prop_entries.append((pid, pcx, pcy))
+            if prop.get("blocks_movement", True):
+                self._prop_entries.append((pid, pcx, pcy, prop["shape"]))
 
         wall_shapes: list[dict[str, Any]] = list(self._solid_wall_shapes) + [
             entry[3] for entry in self._prop_entries
@@ -405,6 +495,24 @@ class ArenaRaycaster:
         self._walls = _ShapeBatch(wall_shapes)
         self._walls_cache: dict[frozenset[int], _ShapeBatch] = {frozenset(): self._walls}
         self._hazards = _ShapeBatch(hazard_shapes)
+
+        # Precompute 0.5 pd uniform `!is_point_on_floor` hazard grid matching `sim_core`
+        # (uses `floor_shapes` complement when present, else `lethal_hazards`).
+        self._haz_cell = HAZARD_GRID_CELL_PD
+        self._haz_nx = max(1, int(math.ceil(self.width / self._haz_cell)))
+        self._haz_ny = max(1, int(math.ceil(self.height / self._haz_cell)))
+        cxs = (self.min_x + (np.arange(self._haz_nx, dtype=np.float32) + np.float32(0.5)) * np.float32(self._haz_cell))
+        cys = (self.min_y + (np.arange(self._haz_ny, dtype=np.float32) + np.float32(0.5)) * np.float32(self._haz_cell))
+        gx, gy = np.meshgrid(cxs, cys)  # shape (ny, nx)
+        floor_shapes = list(arena_dict.get("floor_shapes", []))
+        if floor_shapes:
+            on_floor = _rasterize_shapes_f32(gx, gy, floor_shapes)
+            self._hazard_grid: np.ndarray = ~on_floor
+        elif hazard_shapes:
+            self._hazard_grid = _rasterize_shapes_f32(gx, gy, hazard_shapes)
+        else:
+            self._hazard_grid = np.zeros((self._haz_ny, self._haz_nx), dtype=bool)
+        self._has_any_hazard: bool = bool(np.any(self._hazard_grid))
 
     def resolve_broken_indices(
         self,
@@ -453,6 +561,62 @@ class ArenaRaycaster:
                         broken.add(best_i)
         return frozenset(broken)
 
+    def resolve_broken_prop_ids(
+        self,
+        broken_props: list[Any] | None,
+        *,
+        wu_per_pd: float = PLAYER_DIAMETER_WU,
+        coords_in_pd: bool = False,
+    ) -> list[str]:
+        """Resolve `broken_props` (IDs or `{\"id\"|\"name\", \"pos\": [x, y]}` dicts) to canonical arena prop IDs."""
+        if not broken_props:
+            return []
+        resolved: list[str] = []
+        seen: set[str] = set()
+        used_indices: set[int] = set()
+        for item in broken_props:
+            if isinstance(item, str):
+                if item not in seen:
+                    seen.add(item)
+                    resolved.append(item)
+            elif isinstance(item, dict):
+                pid_q = item.get("id")
+                if pid_q is not None:
+                    pid_s = str(pid_q)
+                    if pid_s not in seen:
+                        seen.add(pid_s)
+                        resolved.append(pid_s)
+                    for idx, (pid, _, _) in enumerate(self._all_prop_entries):
+                        if pid == pid_s:
+                            used_indices.add(idx)
+                            break
+                    continue
+                pos = item.get("pos")
+                if isinstance(pos, (list, tuple)) and len(pos) >= 2 and self._all_prop_entries:
+                    px, py = unity_pos_to_arena_pd(
+                        float(pos[0]),
+                        float(pos[1]),
+                        self.arena_dict,
+                        wu_per_pd=wu_per_pd,
+                        coords_in_pd=coords_in_pd,
+                    )
+                    best_i = -1
+                    best_d2 = 0.25  # within 0.5 pd tolerance
+                    for idx, (_, pcx, pcy) in enumerate(self._all_prop_entries):
+                        if idx in used_indices:
+                            continue
+                        d2 = (pcx - px) ** 2 + (pcy - py) ** 2
+                        if d2 <= best_d2:
+                            best_d2 = d2
+                            best_i = idx
+                    if best_i >= 0:
+                        used_indices.add(best_i)
+                        pid_s = self._all_prop_entries[best_i][0]
+                        if pid_s and pid_s not in seen:
+                            seen.add(pid_s)
+                            resolved.append(pid_s)
+        return resolved
+
     def _get_wall_batch(self, broken_indices: frozenset[int]) -> _ShapeBatch:
         batch = self._walls_cache.get(broken_indices)
         if batch is None:
@@ -491,6 +655,96 @@ class ArenaRaycaster:
         np.maximum(best, 0.0, out=best)
         return best
 
+    def _cast_16_hazard_rays_dda(self, ox: float, oy: float) -> np.ndarray:
+        """2D DDA over the 0.5 pd uniform `!is_point_on_floor` hazard grid matching `sim_core`."""
+        haz_d = np.full(RAY_COUNT, self.diag, dtype=np.float32)
+        if not self._has_any_hazard:
+            return haz_d
+        if ox < self.min_x or ox > self.max_x or oy < self.min_y or oy > self.max_y:
+            haz_d.fill(0.0)
+            return haz_d
+
+        cell = self._haz_cell
+        inv_cell = 1.0 / cell
+        nx = self._haz_nx
+        ny = self._haz_ny
+        min_x = self.min_x
+        min_y = self.min_y
+        diag = self.diag
+        grid = self._hazard_grid
+
+        ix0 = int(math.floor((ox - min_x) * inv_cell))
+        iy0 = int(math.floor((oy - min_y) * inv_cell))
+        if ix0 < 0:
+            ix0 = 0
+        elif ix0 >= nx:
+            ix0 = nx - 1
+        if iy0 < 0:
+            iy0 = 0
+        elif iy0 >= ny:
+            iy0 = ny - 1
+
+        if grid[iy0, ix0]:
+            haz_d.fill(0.0)
+            return haz_d
+
+        for k in range(RAY_COUNT):
+            rdx = float(RAY_DX[k])
+            rdy = float(RAY_DY[k])
+            ix = ix0
+            iy = iy0
+
+            if rdx > 1e-8:
+                step_x = 1
+                inv_dx = 1.0 / rdx
+                t_delta_x = cell * inv_dx
+                t_max_x = max(0.0, (min_x + (ix + 1) * cell - ox) * inv_dx)
+            elif rdx < -1e-8:
+                step_x = -1
+                inv_dx = 1.0 / rdx
+                t_delta_x = -cell * inv_dx
+                t_max_x = max(0.0, (min_x + ix * cell - ox) * inv_dx)
+            else:
+                step_x = 0
+                t_delta_x = 1e30
+                t_max_x = 1e30
+
+            if rdy > 1e-8:
+                step_y = 1
+                inv_dy = 1.0 / rdy
+                t_delta_y = cell * inv_dy
+                t_max_y = max(0.0, (min_y + (iy + 1) * cell - oy) * inv_dy)
+            elif rdy < -1e-8:
+                step_y = -1
+                inv_dy = 1.0 / rdy
+                t_delta_y = -cell * inv_dy
+                t_max_y = max(0.0, (min_y + iy * cell - oy) * inv_dy)
+            else:
+                step_y = 0
+                t_delta_y = 1e30
+                t_max_y = 1e30
+
+            while True:
+                if t_max_x < t_max_y:
+                    t_cur = t_max_x
+                    t_max_x += t_delta_x
+                    ix += step_x
+                    if ix < 0 or ix >= nx:
+                        break
+                else:
+                    t_cur = t_max_y
+                    t_max_y += t_delta_y
+                    iy += step_y
+                    if iy < 0 or iy >= ny:
+                        break
+                if t_cur >= diag:
+                    break
+                if grid[iy, ix]:
+                    haz_d[k] = np.float32(t_cur)
+                    break
+
+        return haz_d
+
     def cast_16_rays(
         self,
         ox: float,
@@ -502,8 +756,7 @@ class ArenaRaycaster:
         wall_d = self._ray_bounds_dists(ox, oy)
         self._get_wall_batch(broken_indices).intersect_16_rays(ox, oy, wall_d)
 
-        haz_d = np.full(RAY_COUNT, self.diag, dtype=np.float32)
-        self._hazards.intersect_16_rays(ox, oy, haz_d)
+        haz_d = self._cast_16_hazard_rays_dda(ox, oy)
 
         inv_diag = np.float32(1.0 / max(self.diag, 1e-6))
         wall_norm = np.clip(wall_d * inv_diag, 0.0, 1.0)
@@ -516,6 +769,12 @@ def _is_player_alive(player: dict[str, Any]) -> bool:
         return bool(player["alive"])
     state = str(player.get("state", "Alive")).strip().lower()
     return state not in _DEAD_STATES
+
+
+def _is_book_collectable(book: dict[str, Any]) -> bool:
+    """Return True if a power-up book is collectable (filters `Spawning`/`Collected` Unity states)."""
+    state = str(book.get("state", "Active")).strip().lower()
+    return state not in _INACTIVE_BOOK_STATES
 
 
 def _extract_facing_vec(player: dict[str, Any]) -> tuple[float, float]:
@@ -566,6 +825,8 @@ class BridgeObsConverter:
         self.dash_cd_max = max(float(self.constants["dash"]["cooldown_s"]), 1e-4)
         self.slash_cd_max = max(float(self.constants["slash"]["cooldown_s"]), 1e-4)
         self.charge_max = max(float(self.constants["boomerang"]["max_charge_time_s"]), 1e-4)
+        self._half_diag_pd = math.hypot(self.raycaster.half_w, self.raycaster.half_h)
+        self._zone_ref_pd: float | None = None
 
     def _to_arena_pos(self, x: float, y: float, coords_in_pd: bool) -> tuple[float, float]:
         if coords_in_pd:
@@ -606,7 +867,6 @@ class BridgeObsConverter:
 
         raw_players: list[dict[str, Any]] = list(tick_msg.get("players", []))
         if not raw_players:
-            obs[178] = 1.0
             return obs
 
         me: dict[str, Any] | None = None
@@ -616,7 +876,6 @@ class BridgeObsConverter:
                 me = p
                 break
         if me is None:
-            obs[178] = 1.0
             return obs
 
         me_pos = me.get("pos", (0.0, 0.0))
@@ -657,40 +916,41 @@ class BridgeObsConverter:
             if p_idx is not None:
                 obs[10 + p_idx] = 1.0
 
-        # 2. Other 5 players sorted by squared distance (indices 15..50)
-        # Pad missing slots (< NUM_PLAYERS) with inactive dead players at arena origin (0, 0)
-        # so relative position `(-me_x/arena_w, -me_y/arena_h)` matches `sim_core` 1:1.
-        others: list[tuple[float, int, float, float, dict[str, Any] | None]] = []
+        # 2. Other 5 players: alive opponents first (sorted by squared distance), then dead/inactive
+        #    zero-padded slots (matching sim_core/src/sim.rs::write_observations).
+        others: list[tuple[int, float, int, float, float, dict[str, Any] | None]] = []
         present_slots: set[int] = set()
         for idx, p in enumerate(raw_players):
             p_slot = int(p.get("slot", idx))
             present_slots.add(p_slot)
             if p_slot == slot:
                 continue
-            pos = p.get("pos", (0.0, 0.0))
-            ox, oy = self._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd)
-            dx = ox - me_x
-            dy = oy - me_y
-            others.append((dx * dx + dy * dy, p_slot, ox, oy, p))
+            alive = _is_player_alive(p)
+            if alive:
+                pos = p.get("pos", (0.0, 0.0))
+                ox, oy = self._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd)
+                dx = ox - me_x
+                dy = oy - me_y
+                others.append((0, dx * dx + dy * dy, p_slot, ox, oy, p))
+            else:
+                others.append((1, float("inf"), p_slot, 0.0, 0.0, None))
         for pad_slot in range(NUM_PLAYERS):
             if pad_slot == slot or pad_slot in present_slots:
                 continue
-            dx = 0.0 - me_x
-            dy = 0.0 - me_y
-            others.append((dx * dx + dy * dy, pad_slot, 0.0, 0.0, None))
-        others.sort(key=lambda item: (item[0], item[1]))
+            others.append((1, float("inf"), pad_slot, 0.0, 0.0, None))
+        others.sort(key=lambda item: (item[0], item[1], item[2]))
 
-        for i, (_, _, ox, oy, o) in enumerate(others[: NUM_PLAYERS - 1]):
+        for i, (dead_flag, _, _, ox, oy, o) in enumerate(others[: NUM_PLAYERS - 1]):
+            if dead_flag != 0 or o is None:
+                continue
             off = 15 + i * 7
             obs[off] = _clamp((ox - me_x) / arena_w, -2.0, 2.0)
             obs[off + 1] = _clamp((oy - me_y) / arena_h, -2.0, 2.0)
-            if o is None:
-                continue
             ovel = o.get("vel", (0.0, 0.0))
             ovx, ovy = self._to_arena_vec(float(ovel[0]), float(ovel[1]), scale, coords_in_pd)
             obs[off + 2] = _clamp(ovx / self.p_vel_scale, -2.0, 2.0)
             obs[off + 3] = _clamp(ovy / self.p_vel_scale, -2.0, 2.0)
-            obs[off + 4] = 1.0 if _is_player_alive(o) else 0.0
+            obs[off + 4] = 1.0
             obs[off + 5] = 1.0 if bool(o.get("has_discs", o.get("boomerangs_held", 0))) else 0.0
             o_powerups = o.get("active_powerups", o.get("powerups", [])) or []
             has_shield = bool(o.get("is_shielded", o.get("shield", False))) or (
@@ -738,6 +998,8 @@ class BridgeObsConverter:
         raw_books = raw_books or []
         active_books: list[tuple[float, int, float, float, dict[str, Any]]] = []
         for idx, bk in enumerate(raw_books):
+            if not _is_book_collectable(bk):
+                continue
             bpos = bk.get("pos")
             if bpos is not None:
                 kx, ky = self._to_arena_pos(float(bpos[0]), float(bpos[1]), coords_in_pd)
@@ -771,10 +1033,24 @@ class BridgeObsConverter:
         zr_raw = tick_msg.get("zone_radius")
         if zr_raw is not None:
             zr = float(zr_raw) * scale
-            if not tick_msg.get("is_shrinking", False) and zr >= math.hypot(half_w, half_h) - 0.1:
-                obs[178] = 1.0
+            is_shrinking = bool(tick_msg.get("is_shrinking", False))
+            tick_num = tick_msg.get("tick")
+            if tick_num == 0 or (self._zone_ref_pd is not None and zr > self._zone_ref_pd + 1e-4):
+                self._zone_ref_pd = None
+            if tick_msg.get("boundary_size") is not None:
+                # Unity StateSnapshot reports rectangular BoxCollider2D half-diagonal without +1.0 margin.
+                # Normalize against the pre-shrink boundary radius so `is_shrinking` transitions smoothly.
+                if not is_shrinking and zr > 0.5 * self._half_diag_pd:
+                    self._zone_ref_pd = zr
+                denom = max(self._zone_ref_pd if self._zone_ref_pd is not None else self._half_diag_pd, 1e-4)
             else:
-                obs[178] = _clamp(zr / max(rc.zone_initial_radius, 1e-4), 0.0, 1.0)
+                if not is_shrinking and 0.5 * self._half_diag_pd < zr < rc.zone_initial_radius - 0.05:
+                    self._zone_ref_pd = zr
+                denom = max(
+                    self._zone_ref_pd if self._zone_ref_pd is not None else rc.zone_initial_radius,
+                    1e-4,
+                )
+            obs[178] = _clamp(zr / denom, 0.0, 1.0)
         else:
             obs[178] = 1.0
 
@@ -806,14 +1082,21 @@ def sim_action_to_bridge_cmd(
     *,
     delay_ticks: int | None = None,
     box_rot_deg: float = 0.0,
+    edge_trigger: bool = True,
 ) -> dict[str, Any]:
     """Map canonical `float32(5,)` sim action to a `BfuBridge` JSON `action` command.
 
-    `BfuBridge/Plugin.cs` resets `_dashConsumed` and `_attackConsumed` whenever a new
-    `action` packet is dequeued, while computing `throwRelease = prevHeld && !act.throwHeld`.
-    Therefore we apply clean rising-edge detection for `dash` and `attack` via `prev_state`,
-    and pass `throw_held` directly as a level signal.
-    When `box_rot_deg != 0` (e.g. `LevelPinball` 180 deg), rotates `[mx, my]` back into Unity world XY.
+    Input edge semantics:
+    - Live Unity (`BfuBridge/Plugin.cs`) resets `_dashConsumed` and `_attackConsumed` whenever a
+      new `action` packet is dequeued, while computing `throwRelease = prevHeld && !act.throwHeld`.
+    - Rust `sim_core` treats `dash >= 0.5` and `slash >= 0.5` as level triggers (firing as soon as
+      cooldown expires if held).
+    - With `edge_trigger=True` (default, for live Unity play), rising-edge detection via
+      `prev_state` sends a single pulse per press so holding a button does not immediately re-fire
+      on cooldown expiry. Set `edge_trigger=False` for level-triggered parity with `sim_core`.
+    - `throw_held` is always passed directly as a level signal.
+    - When `box_rot_deg != 0` (e.g. `LevelPinball` 180 deg), rotates `[mx, my]` back into Unity
+      world XY (`+box_rot_deg`).
     """
     arr = np.asarray(action, dtype=np.float32).reshape(-1)
     if arr.shape[0] != ACTION_DIM:
@@ -835,22 +1118,22 @@ def sim_action_to_bridge_cmd(
     if prev_state is not None:
         prev_dash = bool(prev_state.get("dash", False))
         prev_attack = bool(prev_state.get("attack", False))
-        dash_edge = raw_dash and not prev_dash
-        attack_edge = raw_attack and not prev_attack
+        dash_out = (raw_dash and not prev_dash) if edge_trigger else raw_dash
+        attack_out = (raw_attack and not prev_attack) if edge_trigger else raw_attack
         prev_state["dash"] = raw_dash
         prev_state["attack"] = raw_attack
         prev_state["throw_held"] = throw_held
     else:
-        dash_edge = raw_dash
-        attack_edge = raw_attack
+        dash_out = raw_dash
+        attack_out = raw_attack
 
     cmd: dict[str, Any] = {
         "cmd": "action",
         "slot": int(slot),
         "tick": int(tick),
         "move": [round(mx, 4), round(my, 4)],
-        "dash": bool(dash_edge),
-        "attack": bool(attack_edge),
+        "dash": bool(dash_out),
+        "attack": bool(attack_out),
         "throw_held": bool(throw_held),
     }
     if delay_ticks is not None:
@@ -867,17 +1150,21 @@ def bridge_tick_to_replay_frame(
     """Convert a `BfuBridge` `tick` JSON message into a Replay JSON v1 frame dict."""
     if isinstance(arena_or_converter, BridgeObsConverter):
         arena_dict = arena_or_converter.arena_dict
+        raycaster: ArenaRaycaster | None = arena_or_converter.raycaster
         wu_per_pd = arena_or_converter.wu_per_pd
         scale = 1.0 if coords_in_pd else arena_or_converter.inv_wu_per_pd
         zone_default = arena_or_converter.raycaster.zone_initial_radius
+        charge_max = arena_or_converter.charge_max
     else:
         arena_dict = arena_or_converter
+        raycaster = None
         wu_per_pd = PLAYER_DIAMETER_WU
         scale = 1.0 if coords_in_pd else (1.0 / PLAYER_DIAMETER_WU)
         b = arena_or_converter["bounds"]
         hw = (float(b["max_x"]) - float(b["min_x"])) * 0.5
         hh = (float(b["max_y"]) - float(b["min_y"])) * 0.5
         zone_default = math.hypot(hw, hh) + 1.0
+        charge_max = 0.0
 
     tick = int(tick_msg.get("tick", 0))
     zr_raw = tick_msg.get("zone_radius")
@@ -936,6 +1223,11 @@ def bridge_tick_to_replay_frame(
         else:
             held = int(held_raw)
 
+        if "aim_timer" in p and charge_max > 0.0:
+            charge_level = _clamp(float(p["aim_timer"]) / charge_max, 0.0, 1.0)
+        else:
+            charge_level = _clamp(float(p.get("aim_power", p.get("charge_level", 0.0))), 0.0, 1.0)
+
         players_out.append(
             {
                 "id": s,
@@ -949,9 +1241,7 @@ def bridge_tick_to_replay_frame(
                 "slashing": bool(p.get("is_attacking", p.get("slashing", False))),
                 "slash_timer": round(float(p.get("melee_timer", p.get("slash_timer", 0.0))), 5),
                 "charging": bool(p.get("is_aiming", p.get("charging", False))),
-                "charge_level": round(
-                    _clamp(float(p.get("aim_power", p.get("charge_level", 0.0))), 0.0, 1.0), 5
-                ),
+                "charge_level": round(charge_level, 5),
                 "boomerangs_held": held,
                 "shield": shield,
                 "powerups": powerups,
@@ -984,7 +1274,10 @@ def bridge_tick_to_replay_frame(
             returning = False
 
         raw_owner = int(d.get("owner_id", -1))
-        owner_slot = pid_to_slot.get(raw_owner, raw_owner if 0 <= raw_owner < NUM_PLAYERS else 0)
+        if raw_owner < 0:
+            owner_slot = -1
+        else:
+            owner_slot = pid_to_slot.get(raw_owner, raw_owner if 0 <= raw_owner < NUM_PLAYERS else -1)
         boomerangs_out.append(
             {
                 "id": int(d.get("id", idx)),
@@ -1005,6 +1298,8 @@ def bridge_tick_to_replay_frame(
     if raw_books is None:
         raw_books = tick_msg.get("powerups", [])
     for idx, bk in enumerate(raw_books or []):
+        if not _is_book_collectable(bk):
+            continue
         bpos = bk.get("pos")
         raw_kx = float(bpos[0]) if bpos is not None else float(bk.get("x", 0.0))
         raw_ky = float(bpos[1]) if bpos is not None else float(bk.get("y", 0.0))
@@ -1018,12 +1313,25 @@ def bridge_tick_to_replay_frame(
             }
         )
 
+    broken_raw = tick_msg.get("broken_props")
+    if broken_raw is None:
+        broken_raw = tick_msg.get("broken_prop_ids")
+    if broken_raw:
+        rc_for_props = raycaster if raycaster is not None else ArenaRaycaster(arena_dict)
+        broken_prop_ids = rc_for_props.resolve_broken_prop_ids(
+            broken_raw,
+            wu_per_pd=wu_per_pd,
+            coords_in_pd=coords_in_pd,
+        )
+    else:
+        broken_prop_ids = []
+
     return {
         "tick": tick,
         "zone_radius": round(zone_radius, 5),
         "players": players_out,
         "boomerangs": boomerangs_out,
         "powerups": powerups_out,
-        "broken_prop_ids": list(tick_msg.get("broken_prop_ids", [])),
+        "broken_prop_ids": broken_prop_ids,
         "events": list(tick_msg.get("events", [])),
     }

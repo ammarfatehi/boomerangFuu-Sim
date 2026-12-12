@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import inspect
 import json
 import sys
 import time
@@ -148,13 +149,57 @@ def discover_arenas(arenas_arg: str | None) -> list[str]:
     return requested
 
 
+def _instantiate_builtin_bot(spec: str, *, seed: int | None) -> Any | None:
+    """If `spec` refers to a built-in bot, instantiate it with an explicit deterministic seed."""
+    lower = spec.strip().lower()
+    if not (lower.startswith("bot:") or lower in {"random", "chaser", "spammer"}):
+        return None
+    key = lower.removeprefix("bot:")
+    from bfu_sim import bots as bfu_bots
+
+    mapping = {
+        "random": "RandomBot",
+        "randombot": "RandomBot",
+        "chaser": "ChaserBot",
+        "chaserbot": "ChaserBot",
+        "spammer": "BoomerangSpammerBot",
+        "boomerangspammer": "BoomerangSpammerBot",
+        "boomerangspammerbot": "BoomerangSpammerBot",
+    }
+    cls_name = mapping.get(key)
+    if cls_name is None:
+        raise ValueError(
+            f"Unknown built-in bot '{spec}'. Choose from: random, chaser, spammer."
+        )
+    return getattr(bfu_bots, cls_name)(seed=seed)
+
+
+def _reset_agent_with_optional_seed(agent: Any, seed: int) -> None:
+    """Call `agent.reset(seed=...)` when supported, otherwise `agent.reset()`."""
+    reset_fn = getattr(agent, "reset", None)
+    if not callable(reset_fn):
+        return
+    try:
+        sig = inspect.signature(reset_fn)
+        accepts_seed = "seed" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
+    except (TypeError, ValueError):
+        accepts_seed = False
+    if accepts_seed:
+        reset_fn(seed=seed)
+    else:
+        reset_fn()
+
+
 def load_entrants(
     raw_specs: list[str],
     *,
     validate_first: bool = False,
     max_latency_ms: float = 5.0,
+    seed: int = 1000,
 ) -> list[Entrant]:
-    """Load submitted agents and pad up to 6 entrants with built-in bots."""
+    """Load submitted agents and pad up to 6 entrants with deterministically seeded built-in bots."""
     expanded: list[str] = []
     for item in raw_specs:
         for part in item.split(","):
@@ -164,15 +209,20 @@ def load_entrants(
 
     entrants: list[Entrant] = []
     used_names: set[str] = set()
+    bot_rng = np.random.default_rng(int(seed) + 5153)
 
     for idx, raw_spec in enumerate(expanded):
         name, spec = _derive_display_name(raw_spec, used_names)
-        agent = load_agent(spec)
+        bot_seed = int(bot_rng.integers(0, 2**31 - 1))
+        agent = _instantiate_builtin_bot(spec, seed=bot_seed)
+        if agent is None:
+            agent = load_agent(spec)
         if validate_first:
             rep = validate_agent_instance(
                 agent,
                 agent_label=f"{name} ({spec})",
                 max_latency_ms=max_latency_ms,
+                seed=int(seed),
             )
             if not rep.passed:
                 err_text = "; ".join(rep.errors)
@@ -191,7 +241,10 @@ def load_entrants(
     while len(entrants) < SEATS_PER_MATCH:
         bot_spec = DEFAULT_PAD_BOTS[pad_idx % len(DEFAULT_PAD_BOTS)]
         name, spec = _derive_display_name(bot_spec, used_names)
-        agent = load_agent(spec)
+        bot_seed = int(bot_rng.integers(0, 2**31 - 1))
+        agent = _instantiate_builtin_bot(spec, seed=bot_seed)
+        if agent is None:
+            agent = load_agent(spec)
         entrants.append(
             Entrant(
                 entrant_id=f"entrant_{len(entrants)}",
@@ -206,13 +259,49 @@ def load_entrants(
     return entrants
 
 
-def _select_pod(entrants: list[Entrant], rng: np.random.Generator) -> list[Entrant]:
-    """Select 6 entrants for a match in randomized seat order."""
+def _select_pod(
+    entrants: list[Entrant],
+    rng: np.random.Generator,
+    *,
+    rounds_played: dict[str, int] | None = None,
+    seat_counts: dict[str, list[int]] | None = None,
+) -> list[Entrant]:
+    """Select 6 entrants for a match using balanced/stratified round & seat sampling."""
     if len(entrants) == SEATS_PER_MATCH:
+        chosen = list(entrants)
+    elif rounds_played is not None:
+        # Stratified selection: prioritize entrants with the fewest rounds played so far
+        # (guarantees max(rounds) - min(rounds) <= 1 across all entrants).
+        tie_breakers = rng.random(len(entrants))
+        ranked = sorted(
+            range(len(entrants)),
+            key=lambda i: (rounds_played.get(entrants[i].entrant_id, 0), float(tie_breakers[i])),
+        )
+        chosen = [entrants[i] for i in ranked[:SEATS_PER_MATCH]]
+    else:
+        indices = rng.choice(len(entrants), size=SEATS_PER_MATCH, replace=False)
+        chosen = [entrants[int(i)] for i in indices]
+
+    if seat_counts is None:
         order = rng.permutation(SEATS_PER_MATCH)
-        return [entrants[int(i)] for i in order]
-    chosen = rng.choice(len(entrants), size=SEATS_PER_MATCH, replace=False)
-    return [entrants[int(i)] for i in chosen]
+        return [chosen[int(i)] for i in order]
+
+    # Assign chosen entrants to seats 0..5 minimizing repeated seat placements.
+    pod: list[Entrant | None] = [None] * SEATS_PER_MATCH
+    remaining = list(chosen)
+    seat_order = rng.permutation(SEATS_PER_MATCH)
+    for seat_raw in seat_order:
+        seat = int(seat_raw)
+        ties = rng.random(len(remaining))
+        best_idx = min(
+            range(len(remaining)),
+            key=lambda k: (
+                seat_counts.get(remaining[k].entrant_id, [0] * SEATS_PER_MATCH)[seat],
+                float(ties[k]),
+            ),
+        )
+        pod[seat] = remaining.pop(best_idx)
+    return [e for e in pod if e is not None]
 
 
 def _extract_winner_seat(
@@ -232,7 +321,8 @@ def _extract_winner_seat(
 
 def _run_single_match(
     *,
-    env_cls: Any,
+    env_cls: Any = None,
+    env: Any = None,
     arena_id: str,
     pod: list[Entrant],
     stats_map: dict[str, EntrantStats],
@@ -245,13 +335,20 @@ def _run_single_match(
     replay_path: Path | None,
 ) -> MatchRecord:
     record_replay = replay_path is not None
-    env = env_cls(arena_id=arena_id, record_replay=record_replay)
+    owns_env = env is None
+    if owns_env:
+        if env_cls is None:
+            raise ValueError("Either `env` or `env_cls` must be provided.")
+        env = env_cls(arena_id=arena_id, record_replay=record_replay)
     try:
-        observations, infos = env.reset(seed=seed)
+        observations, infos = env.reset(
+            seed=seed,
+            options={"arena_id": arena_id, "record_replay": record_replay},
+        )
+        match_bot_rng = np.random.default_rng(int(seed) + 17)
         for entrant in pod:
-            reset_fn = getattr(entrant.agent, "reset", None)
-            if callable(reset_fn):
-                reset_fn()
+            agent_seed = int(match_bot_rng.integers(0, 2**31 - 1))
+            _reset_agent_with_optional_seed(entrant.agent, agent_seed)
             stats_map[entrant.entrant_id].rounds_played += 1
 
         seat_alive = [True] * SEATS_PER_MATCH
@@ -357,9 +454,10 @@ def _run_single_match(
             replay_path=saved_replay_str,
         )
     finally:
-        close_fn = getattr(env, "close", None)
-        if callable(close_fn):
-            close_fn()
+        if owns_env:
+            close_fn = getattr(env, "close", None)
+            if callable(close_fn):
+                close_fn()
 
 
 def format_ascii_leaderboard(
@@ -424,7 +522,7 @@ def run_tournament(
         ) from exc
 
     arenas = discover_arenas(arenas_arg)
-    entrants = load_entrants(raw_agents, validate_first=validate_first)
+    entrants = load_entrants(raw_agents, validate_first=validate_first, seed=seed)
 
     timestamp = dt.datetime.now(dt.UTC).strftime("%Y%m%d_%H%M%S")
     tournament_dir = out_dir or (REPO_ROOT / "replays" / f"tournament_{timestamp}")
@@ -439,35 +537,54 @@ def run_tournament(
         )
         for e in entrants
     }
+    rounds_played_map: dict[str, int] = {e.entrant_id: 0 for e in entrants}
+    seat_counts_map: dict[str, list[int]] = {
+        e.entrant_id: [0] * SEATS_PER_MATCH for e in entrants
+    }
 
     rng = np.random.default_rng(seed)
     matches: list[MatchRecord] = []
     match_idx = 0
 
-    for arena_id in arenas:
-        for round_num in range(1, rounds_per_arena + 1):
-            pod = _select_pod(entrants, rng)
-            match_seed = seed + match_idx * 101
-            replay_file = (
-                tournament_dir / f"match_{match_idx:03d}_{arena_id}_r{round_num}.json"
-                if save_replays
-                else None
-            )
-            record = _run_single_match(
-                env_cls=BoomerangFuEnv,
-                arena_id=arena_id,
-                pod=pod,
-                stats_map=stats_map,
-                match_index=match_idx,
-                round_num=round_num,
-                seed=match_seed,
-                max_ticks=max_ticks,
-                win_points=win_points,
-                kill_points=kill_points,
-                replay_path=replay_file,
-            )
-            matches.append(record)
-            match_idx += 1
+    # Reuse a single BoomerangFuEnv across all arenas and rounds via env.reset(options=...).
+    env = BoomerangFuEnv(arena_id=arenas[0], record_replay=save_replays)
+    try:
+        for arena_id in arenas:
+            for round_num in range(1, rounds_per_arena + 1):
+                pod = _select_pod(
+                    entrants,
+                    rng,
+                    rounds_played=rounds_played_map,
+                    seat_counts=seat_counts_map,
+                )
+                for seat_idx, entrant in enumerate(pod):
+                    rounds_played_map[entrant.entrant_id] += 1
+                    seat_counts_map[entrant.entrant_id][seat_idx] += 1
+                match_seed = seed + match_idx * 101
+                replay_file = (
+                    tournament_dir / f"match_{match_idx:03d}_{arena_id}_r{round_num}.json"
+                    if save_replays
+                    else None
+                )
+                record = _run_single_match(
+                    env=env,
+                    arena_id=arena_id,
+                    pod=pod,
+                    stats_map=stats_map,
+                    match_index=match_idx,
+                    round_num=round_num,
+                    seed=match_seed,
+                    max_ticks=max_ticks,
+                    win_points=win_points,
+                    kill_points=kill_points,
+                    replay_path=replay_file,
+                )
+                matches.append(record)
+                match_idx += 1
+    finally:
+        close_fn = getattr(env, "close", None)
+        if callable(close_fn):
+            close_fn()
 
     standings = sorted(
         (s.to_summary_dict() for s in stats_map.values()),

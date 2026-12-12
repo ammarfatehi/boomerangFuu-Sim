@@ -206,8 +206,12 @@ def run_live_env_check(
         observations, _ = env.reset(seed=seed)
         _safe_reset(agent)
         bot_classes = [bfu_bots.ChaserBot, bfu_bots.BoomerangSpammerBot, bfu_bots.RandomBot]
+        bot_rng = np.random.default_rng(seed + 7919)
         opponents = {
-            f"player_{i}": bot_classes[(i - 1) % len(bot_classes)]() for i in range(1, 6)
+            f"player_{i}": bot_classes[(i - 1) % len(bot_classes)](
+                seed=int(bot_rng.integers(0, 2**31 - 1))
+            )
+            for i in range(1, 6)
         }
         for bot in opponents.values():
             _safe_reset(bot)
