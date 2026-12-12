@@ -54,11 +54,17 @@ namespace BfuBridge
         }
 
         private static readonly List<TrackedProp> _trackedProps = new List<TrackedProp>();
+        private static MovingObstacle[] _movingObstacles = new MovingObstacle[0];
+        private static Switch[] _switches = new Switch[0];
+        private static readonly FieldInfo F_ObstacleTransform = AccessTools.Field(typeof(MovingObstacle), "obstacleTransform");
+        private static readonly FieldInfo F_MovePercent = AccessTools.Field(typeof(MovingObstacle), "movePercent");
 
         public static void ResetTickState(Level level)
         {
             LastConsumedInputs.Clear();
             CacheLevelDestructables(level);
+            _movingObstacles = level != null ? (level.allMovingObstacles ?? new MovingObstacle[0]) : new MovingObstacle[0];
+            _switches = level != null ? (level.allSwitches ?? new Switch[0]) : new Switch[0];
         }
 
         public static void CacheLevelDestructables(Level level)
@@ -312,10 +318,43 @@ namespace BfuBridge
                 players = playersList,
                 discs = discsList,
                 books = booksList,
-                broken_props = brokenProps
+                broken_props = brokenProps,
+                moving_obstacles = CaptureMovingObstacles(),
+                switches = CaptureSwitches()
             };
 
             return JsonConvert.SerializeObject(payload);
+        }
+
+        /// <summary>Live state of each MovingObstacle (sim can't move these walls without it).</summary>
+        private static List<object> CaptureMovingObstacles()
+        {
+            var list = new List<object>(_movingObstacles.Length);
+            foreach (var m in _movingObstacles)
+            {
+                if (m == null) continue;
+                var ot = (F_ObstacleTransform?.GetValue(m) as Transform) ?? m.transform;
+                list.Add(new {
+                    name = m.gameObject.name,
+                    pos = new[] { F(ot.position.x), F(ot.position.y) },
+                    rot_z = F(ot.eulerAngles.z),
+                    vel = new[] { F(m.velocity.x), F(m.velocity.y) },
+                    state = m.movementState.ToString(),
+                    move_percent = F(F_MovePercent != null ? (float)F_MovePercent.GetValue(m) : 0f)
+                });
+            }
+            return list;
+        }
+
+        private static List<object> CaptureSwitches()
+        {
+            var list = new List<object>(_switches.Length);
+            foreach (var sw in _switches)
+            {
+                if (sw == null) continue;
+                list.Add(new { name = sw.gameObject.name, cooldown = F(sw.cooldownTimer), active = sw.isActive });
+            }
+            return list;
         }
 
         /// <summary>Preserve full IEEE-754 float32 precision (7 sig figs) while sanitizing NaN/Inf.</summary>
