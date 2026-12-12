@@ -1264,23 +1264,21 @@ def _assign_env_seats(
                 bot_types[env_idx, si] = BOT_RANDOM
 
 
-def _compute_lr(cfg: PPOConfig, update: int, num_updates: int) -> float:
+def _compute_lr(cfg: PPOConfig, progress: float) -> float:
     sched = cfg.lr_schedule.lower()
-    if sched == "none" or num_updates <= 1:
+    if sched == "none":
         return cfg.learning_rate
-    progress = float(update - 1) / float(max(1, num_updates - 1))
+    p = min(1.0, max(0.0, float(progress)))
     min_lr = cfg.learning_rate * cfg.min_lr_ratio
     if sched == "linear":
-        return min_lr + (cfg.learning_rate - min_lr) * (1.0 - progress)
+        return min_lr + (cfg.learning_rate - min_lr) * (1.0 - p)
     # Default: cosine decay
-    return min_lr + 0.5 * (cfg.learning_rate - min_lr) * (1.0 + math.cos(math.pi * progress))
+    return min_lr + 0.5 * (cfg.learning_rate - min_lr) * (1.0 + math.cos(math.pi * p))
 
 
-def _compute_ent_coef(cfg: PPOConfig, update: int, num_updates: int) -> float:
-    if num_updates <= 1:
-        return cfg.ent_coef_start
-    progress = float(update - 1) / float(max(1, num_updates - 1))
-    return cfg.ent_coef_start + (cfg.ent_coef_end - cfg.ent_coef_start) * progress
+def _compute_ent_coef(cfg: PPOConfig, progress: float) -> float:
+    p = min(1.0, max(0.0, float(progress)))
+    return cfg.ent_coef_start + (cfg.ent_coef_end - cfg.ent_coef_start) * p
 
 
 def _train_single_env_fallback(
@@ -1393,10 +1391,10 @@ def _train_single_env_fallback(
     start_time = time.perf_counter()
 
     for update in range(1, num_updates + 1):
-        progress = float(update - 1) / float(max(1, num_updates))
+        progress = min(1.0, float(global_step) / float(max(1, cfg.total_timesteps)))
         stage = curriculum.stage_for_progress(progress)
-        lr = _compute_lr(cfg, update, num_updates)
-        ent_coef = _compute_ent_coef(cfg, update, num_updates)
+        lr = _compute_lr(cfg, progress)
+        ent_coef = _compute_ent_coef(cfg, progress)
         optimizer.param_groups[0]["lr"] = lr
 
         if rollout_model is not model:
@@ -1950,10 +1948,6 @@ def train(cfg: PPOConfig, reward_cfg: RewardConfig | None = None) -> dict[str, A
     metrics_path = out_dir / "metrics.jsonl"
     start_time = time.perf_counter()
 
-    # Estimate total updates from agent-steps budget
-    avg_learners_est = max(1.0, min(float(cfg.learner_seats_per_env), float(target_players)) * 0.75)
-    est_steps_per_update = max(1, int(num_envs * num_steps * avg_learners_est))
-    est_num_updates = max(1, int(math.ceil(cfg.total_timesteps / est_steps_per_update)))
     update = 0
 
     print(
@@ -2005,8 +1999,8 @@ def train(cfg: PPOConfig, reward_cfg: RewardConfig | None = None) -> dict[str, A
             if ret_norm is not None:
                 ret_norm.returns.fill(0.0)
 
-        lr = _compute_lr(cfg, update, max(est_num_updates, update))
-        ent_coef = _compute_ent_coef(cfg, update, max(est_num_updates, update))
+        lr = _compute_lr(cfg, progress)
+        ent_coef = _compute_ent_coef(cfg, progress)
         optimizer.param_groups[0]["lr"] = lr
 
         if rollout_model is not model:

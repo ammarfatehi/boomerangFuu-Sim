@@ -35,6 +35,8 @@ from training.train_ppo import (
     RewardConfig,
     SnapshotPolicy,
     _build_ppo_modules,
+    _compute_ent_coef,
+    _compute_lr,
     compute_gae_vectorized,
     compute_rewards_from_stats,
     train,
@@ -259,6 +261,31 @@ def test_pfsp_league_and_curriculum() -> None:
     assert len(s3.arena_indices) == len(arena_ids)
 
 
+def test_lr_and_entropy_schedules_follow_step_progress() -> None:
+    for sched in ("cosine", "linear"):
+        cfg = PPOConfig(
+            learning_rate=3e-4,
+            lr_schedule=sched,
+            min_lr_ratio=0.05,
+            ent_coef_start=0.015,
+            ent_coef_end=0.002,
+        )
+        min_lr = cfg.learning_rate * cfg.min_lr_ratio
+        prev_lr = float("inf")
+        prev_ent = float("inf")
+        for p in (0.0, 0.25, 0.5, 0.75, 0.9):
+            lr = _compute_lr(cfg, p)
+            ent = _compute_ent_coef(cfg, p)
+            assert lr > min_lr, f"{sched} LR hit floor early at progress={p}: {lr}"
+            assert ent > cfg.ent_coef_end, f"ent_coef hit floor early at progress={p}: {ent}"
+            assert lr < prev_lr
+            assert ent < prev_ent
+            prev_lr = lr
+            prev_ent = ent
+        assert math.isclose(_compute_lr(cfg, 1.0), min_lr, rel_tol=1e-6)
+        assert math.isclose(_compute_ent_coef(cfg, 1.0), cfg.ent_coef_end, rel_tol=1e-6)
+
+
 def test_end_to_end_vec_smoke_run_and_checkpoint_reload(tmp_path: Path) -> None:
     pytest.importorskip("torch")
     bfu_sim = pytest.importorskip("bfu_sim")
@@ -348,6 +375,18 @@ def test_end_to_end_vec_smoke_run_and_checkpoint_reload(tmp_path: Path) -> None:
     for k, v in last_rec.items():
         if isinstance(v, float):
             assert math.isfinite(v), f"Non-finite telemetry value for {k}: {v}"
+
+    # Verify LR stays strictly above floor for all updates whose pre-update progress < 0.9
+    min_lr = cfg.learning_rate * cfg.min_lr_ratio
+    prev_step = 0
+    for rec in lines:
+        pre_progress = prev_step / float(cfg.total_timesteps)
+        if pre_progress < 0.9:
+            assert rec["lr"] > min_lr, (
+                f"LR hit floor prematurely at update {rec['update']} "
+                f"(pre_progress={pre_progress:.2f}): {rec['lr']}"
+            )
+        prev_step = int(rec["step"])
 
     # Verify TorchAgent and NumpyMLPSubmission reload and match identically
     torch_agent = TorchAgent(best_pt)
