@@ -1,3 +1,7 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
 [project]
 name = "boomerang-fu-sim"
 version = "0.1.0"
@@ -25,9 +29,12 @@ train = [
     "onnxruntime>=1.18",
 ]
 
-[tool.uv]
-# Flipped to maturin build-backend in Phase 2 once sim_core/ Rust crate is added.
-package = false
+[tool.maturin]
+manifest-path = "sim_core/Cargo.toml"
+module-name = "bfu_sim._sim_core"
+python-source = "."
+python-packages = ["bfu_sim"]
+features = ["pyo3/extension-module"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

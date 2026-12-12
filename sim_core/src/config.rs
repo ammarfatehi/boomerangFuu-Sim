@@ -1,0 +1,494 @@
+#![allow(dead_code)]
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct GameConstants {
+    pub meta: MetaConstants,
+    pub movement: MovementConstants,
+    pub dash: DashConstants,
+    pub slash: SlashConstants,
+    pub boomerang: BoomerangConstants,
+    pub combat: CombatConstants,
+    pub powerups: PowerupsConstants,
+    pub competition_rules: CompetitionRules,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MetaConstants {
+    pub source_app_id: u32,
+    pub unity_version: String,
+    pub scripting_backend: String,
+    pub source_fixed_delta_time: f32,
+    pub sim_hz: u32,
+    pub player_diameter_world_units: f32,
+    pub coordinate_plane: String,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MovementConstants {
+    pub player_radius: f32,
+    pub max_speed: f32,
+    pub acceleration: f32,
+    pub deceleration: f32,
+    pub turn_rate_rad_s: f32,
+    pub charge_move_speed_multiplier: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CurvePoint {
+    pub t: f32,
+    pub value: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DashConstants {
+    pub speed: f32,
+    pub duration_s: f32,
+    pub cooldown_s: f32,
+    pub invulnerable_duration_s: f32,
+    pub crosses_water: bool,
+    pub velocity_curve: Vec<CurvePoint>,
+}
+
+impl DashConstants {
+    pub fn sample_velocity_curve(&self, t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        if self.velocity_curve.is_empty() {
+            return 1.0;
+        }
+        if t <= self.velocity_curve[0].t {
+            return self.velocity_curve[0].value;
+        }
+        for w in self.velocity_curve.windows(2) {
+            if t <= w[1].t {
+                let span = (w[1].t - w[0].t).max(1e-6);
+                let u = ((t - w[0].t) / span).clamp(0.0, 1.0);
+                return w[0].value + (w[1].value - w[0].value) * u;
+            }
+        }
+        self.velocity_curve.last().map(|p| p.value).unwrap_or(1.0)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SlashConstants {
+    pub range: f32,
+    pub arc_angle_deg: f32,
+    pub windup_s: f32,
+    pub active_s: f32,
+    pub recovery_s: f32,
+    pub cooldown_s: f32,
+    pub lunge_speed: f32,
+    pub parry_deflect_speed_multiplier: f32,
+    pub parry_stun_or_hitstop_s: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BoomerangConstants {
+    pub radius: f32,
+    pub pickup_radius: f32,
+    pub tap_throw_speed: f32,
+    pub max_charge_throw_speed: f32,
+    pub min_charge_time_s: f32,
+    pub max_charge_time_s: f32,
+    pub flight_deceleration: f32,
+    pub min_lethal_speed: f32,
+    pub drop_speed_threshold: f32,
+    pub max_wall_bounces: u32,
+    pub wall_bounce_restitution: f32,
+    pub curve_steering_rate_rad_s: f32,
+    pub recall_acceleration: f32,
+    pub recall_max_speed: f32,
+    pub recall_homing_turn_rate_rad_s: f32,
+    pub friendly_fire_self_delay_s: f32,
+    pub flies_over_water: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CombatConstants {
+    pub kill_hitstop_s: f32,
+    pub water_kills_player: bool,
+    pub self_boomerang_can_kill: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ShieldPowerupConstants {
+    pub hits_absorbed: u32,
+    pub break_invulnerable_s: f32,
+    pub blocks_water: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CaffeinatedPowerupConstants {
+    pub move_speed_multiplier: f32,
+    pub dash_cooldown_multiplier: f32,
+    pub slash_cooldown_multiplier: f32,
+    pub charge_speed_multiplier: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExtraBoomerangPowerupConstants {
+    pub max_boomerangs: u8,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExplosivePowerupConstants {
+    pub blast_radius: f32,
+    pub fuse_after_impact_s: f32,
+    pub detonates_on_recall: bool,
+    pub kills_owner: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DashThroughWallsPowerupConstants {
+    pub speed_multiplier: f32,
+    pub duration_multiplier: f32,
+    pub max_wall_thickness_clearance: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PowerupsConstants {
+    pub max_stacked: u8,
+    pub max_books_on_map: usize,
+    pub book_pickup_radius: f32,
+    pub book_spawn_interval_s: f32,
+    pub book_initial_spawn_delay_s: f32,
+    pub shield: ShieldPowerupConstants,
+    pub caffeinated: CaffeinatedPowerupConstants,
+    pub extra_boomerang: ExtraBoomerangPowerupConstants,
+    pub explosive: ExplosivePowerupConstants,
+    pub dash_through_walls: DashThroughWallsPowerupConstants,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CompetitionRules {
+    pub num_players: usize,
+    pub max_active_boomerangs: usize,
+    pub sudden_death_start_s: f32,
+    pub sudden_death_shrink_rate_per_s: f32,
+    pub sudden_death_min_radius: f32,
+    pub max_round_duration_s: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Bounds {
+    pub min_x: f32,
+    pub max_x: f32,
+    pub min_y: f32,
+    pub max_y: f32,
+}
+
+impl Bounds {
+    pub fn width(&self) -> f32 {
+        (self.max_x - self.min_x).max(1e-3)
+    }
+
+    pub fn height(&self) -> f32 {
+        (self.max_y - self.min_y).max(1e-3)
+    }
+
+    pub fn center_x(&self) -> f32 {
+        0.5 * (self.min_x + self.max_x)
+    }
+
+    pub fn center_y(&self) -> f32 {
+        0.5 * (self.min_y + self.max_y)
+    }
+
+    pub fn diag(&self) -> f32 {
+        let w = self.width();
+        let h = self.height();
+        (w * w + h * h).sqrt().max(1e-3)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Point2D {
+    pub x: f32,
+    pub y: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum ShapeDef {
+    Obb {
+        cx: f32,
+        cy: f32,
+        half_w: f32,
+        half_h: f32,
+        angle_rad: f32,
+        #[serde(default)]
+        tag: Option<String>,
+    },
+    Circle {
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        #[serde(default)]
+        tag: Option<String>,
+    },
+    Polygon {
+        vertices: Vec<Point2D>,
+        #[serde(default)]
+        tag: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BreakablePropDef {
+    pub id: String,
+    pub kind: String,
+    pub shape: ShapeDef,
+    pub blocks_movement: bool,
+    pub blocks_boomerang: bool,
+    pub breaks_on: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LethalHazardDef {
+    pub kind: String,
+    pub shape: ShapeDef,
+    pub kills_player: bool,
+    pub blocks_boomerang: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ArenaDef {
+    pub id: String,
+    pub name: String,
+    pub source_scene: String,
+    pub bounds: Bounds,
+    pub solid_walls: Vec<ShapeDef>,
+    pub breakable_props: Vec<BreakablePropDef>,
+    pub lethal_hazards: Vec<LethalHazardDef>,
+    pub player_spawns: Vec<Point2D>,
+    pub powerup_spawns: Vec<Point2D>,
+}
+
+/// Preprocessed shape for fast runtime physics & raycasting.
+#[derive(Debug, Clone)]
+pub enum Shape {
+    Obb {
+        cx: f32,
+        cy: f32,
+        half_w: f32,
+        half_h: f32,
+        cos_a: f32,
+        sin_a: f32,
+        is_perimeter: bool,
+    },
+    Circle {
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        is_perimeter: bool,
+    },
+    Polygon {
+        vertices: Vec<(f32, f32)>,
+        cx: f32,
+        cy: f32,
+        bounding_radius: f32,
+        is_perimeter: bool,
+    },
+}
+
+impl Shape {
+    pub fn from_def(def: &ShapeDef, bounds: &Bounds) -> Self {
+        let eps = 0.05;
+        match def {
+            ShapeDef::Obb {
+                cx,
+                cy,
+                half_w,
+                half_h,
+                angle_rad,
+                tag,
+            } => {
+                let cos_a = angle_rad.cos();
+                let sin_a = angle_rad.sin();
+                let ext_x = half_w * cos_a.abs() + half_h * sin_a.abs();
+                let ext_y = half_w * sin_a.abs() + half_h * cos_a.abs();
+                let touches_edge = (cx - ext_x) <= bounds.min_x + eps
+                    || (cx + ext_x) >= bounds.max_x - eps
+                    || (cy - ext_y) <= bounds.min_y + eps
+                    || (cy + ext_y) >= bounds.max_y - eps;
+                let tag_is_perimeter = tag
+                    .as_deref()
+                    .map(|t| t.starts_with("perimeter_") || t.starts_with("cliff_rail_"))
+                    .unwrap_or(false);
+                Shape::Obb {
+                    cx: *cx,
+                    cy: *cy,
+                    half_w: *half_w,
+                    half_h: *half_h,
+                    cos_a,
+                    sin_a,
+                    is_perimeter: touches_edge || tag_is_perimeter,
+                }
+            }
+            ShapeDef::Circle {
+                cx,
+                cy,
+                radius,
+                tag,
+            } => {
+                let touches_edge = (cx - radius) <= bounds.min_x + eps
+                    || (cx + radius) >= bounds.max_x - eps
+                    || (cy - radius) <= bounds.min_y + eps
+                    || (cy + radius) >= bounds.max_y - eps;
+                let tag_is_perimeter = tag
+                    .as_deref()
+                    .map(|t| t.starts_with("perimeter_"))
+                    .unwrap_or(false);
+                Shape::Circle {
+                    cx: *cx,
+                    cy: *cy,
+                    radius: *radius,
+                    is_perimeter: touches_edge || tag_is_perimeter,
+                }
+            }
+            ShapeDef::Polygon { vertices, tag } => {
+                let verts: Vec<(f32, f32)> = vertices.iter().map(|p| (p.x, p.y)).collect();
+                let n = verts.len().max(1) as f32;
+                let cx = verts.iter().map(|v| v.0).sum::<f32>() / n;
+                let cy = verts.iter().map(|v| v.1).sum::<f32>() / n;
+                let mut bounding_radius = 0.0f32;
+                let mut touches_edge = false;
+                for &(vx, vy) in &verts {
+                    let r = ((vx - cx).powi(2) + (vy - cy).powi(2)).sqrt();
+                    if r > bounding_radius {
+                        bounding_radius = r;
+                    }
+                    if vx <= bounds.min_x + eps
+                        || vx >= bounds.max_x - eps
+                        || vy <= bounds.min_y + eps
+                        || vy >= bounds.max_y - eps
+                    {
+                        touches_edge = true;
+                    }
+                }
+                let tag_is_perimeter = tag
+                    .as_deref()
+                    .map(|t| t.starts_with("perimeter_"))
+                    .unwrap_or(false);
+                Shape::Polygon {
+                    vertices: verts,
+                    cx,
+                    cy,
+                    bounding_radius,
+                    is_perimeter: touches_edge || tag_is_perimeter,
+                }
+            }
+        }
+    }
+
+    pub fn is_perimeter(&self) -> bool {
+        match self {
+            Shape::Obb { is_perimeter, .. }
+            | Shape::Circle { is_perimeter, .. }
+            | Shape::Polygon { is_perimeter, .. } => *is_perimeter,
+        }
+    }
+
+    pub fn center_and_radius(&self) -> (f32, f32, f32) {
+        match self {
+            Shape::Obb {
+                cx,
+                cy,
+                half_w,
+                half_h,
+                ..
+            } => (*cx, *cy, (half_w * half_w + half_h * half_h).sqrt()),
+            Shape::Circle { cx, cy, radius, .. } => (*cx, *cy, *radius),
+            Shape::Polygon {
+                cx,
+                cy,
+                bounding_radius,
+                ..
+            } => (*cx, *cy, *bounding_radius),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BreakableProp {
+    pub id: String,
+    pub shape: Shape,
+    pub blocks_movement: bool,
+    pub blocks_boomerang: bool,
+    pub breaks_on_slash: bool,
+    pub breaks_on_boomerang: bool,
+    pub breaks_on_dash: bool,
+    pub breaks_on_explosion: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct LethalHazard {
+    pub kind: String,
+    pub shape: Shape,
+    pub kills_player: bool,
+    pub blocks_boomerang: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Arena {
+    pub id: String,
+    pub bounds: Bounds,
+    pub solid_walls: Vec<Shape>,
+    pub breakable_props: Vec<BreakableProp>,
+    pub lethal_hazards: Vec<LethalHazard>,
+    pub player_spawns: Vec<(f32, f32)>,
+    pub powerup_spawns: Vec<(f32, f32)>,
+}
+
+impl Arena {
+    pub fn from_def(def: ArenaDef) -> Self {
+        let bounds = def.bounds;
+        let solid_walls = def
+            .solid_walls
+            .iter()
+            .map(|s| Shape::from_def(s, &bounds))
+            .collect();
+        let breakable_props = def
+            .breakable_props
+            .into_iter()
+            .map(|p| {
+                let shape = Shape::from_def(&p.shape, &bounds);
+                BreakableProp {
+                    id: p.id,
+                    shape,
+                    blocks_movement: p.blocks_movement,
+                    blocks_boomerang: p.blocks_boomerang,
+                    breaks_on_slash: p.breaks_on.iter().any(|b| b == "slash"),
+                    breaks_on_boomerang: p.breaks_on.iter().any(|b| b == "boomerang"),
+                    breaks_on_dash: p.breaks_on.iter().any(|b| b == "dash"),
+                    breaks_on_explosion: p.breaks_on.iter().any(|b| b == "explosion"),
+                }
+            })
+            .collect();
+        let lethal_hazards = def
+            .lethal_hazards
+            .into_iter()
+            .map(|h| LethalHazard {
+                kind: h.kind,
+                shape: Shape::from_def(&h.shape, &bounds),
+                kills_player: h.kills_player,
+                blocks_boomerang: h.blocks_boomerang,
+            })
+            .collect();
+        let player_spawns = def.player_spawns.into_iter().map(|p| (p.x, p.y)).collect();
+        let powerup_spawns = def.powerup_spawns.into_iter().map(|p| (p.x, p.y)).collect();
+
+        Arena {
+            id: def.id,
+            bounds,
+            solid_walls,
+            breakable_props,
+            lethal_hazards,
+            player_spawns,
+            powerup_spawns,
+        }
+    }
+}

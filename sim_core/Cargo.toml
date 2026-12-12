@@ -1,0 +1,22 @@
+[package]
+name = "sim_core"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic 60 Hz 2D physics simulation core for Boomerang Fu AI Competition"
+
+[lib]
+name = "sim_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.23", features = ["extension-module"] }
+numpy = "0.23"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rand = "0.8"
+rand_chacha = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
