@@ -574,6 +574,11 @@ impl SimCore {
                 "charge_timer" => p.charge_timer = v.extract()?,
                 "retrieve_charge" => p.retrieve_charge = v.extract()?,
                 "slashing" => p.slashing = v.extract()?,
+                // Shield powerup active (recordings: is_shielded)
+                "shield" => {
+                    let on: bool = v.extract()?;
+                    p.powerups[crate::state::PowerUpKind::Shield as usize] = on;
+                }
                 // [(boomerang slot, physics frames left)]: Actor.deflectedColliders for this player
                 "deflected_disc_frames" => {
                     let lst: Vec<(usize, u8)> = v.extract()?;
