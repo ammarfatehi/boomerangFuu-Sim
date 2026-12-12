@@ -123,6 +123,12 @@ pub struct Player {
     pub disarmed: bool,
     /// Seconds spent outside arena bounds (Player.CheckIfPlayerIsInBounds); dies at OOB_DURATION_S.
     pub oob_timer: f32,
+    /// Actor pushback (StartPushback/CalculatePushback). push_strength in pd/s^2, dir unit.
+    pub push_timer: f32,
+    pub push_duration: f32,
+    pub push_dir_x: f32,
+    pub push_dir_y: f32,
+    pub push_strength: f32,
     pub max_boomerangs: u8,
     pub disc_respawn_timers: [f32; 2],
 
@@ -189,6 +195,11 @@ impl Player {
             boomerangs_held: 1,
             disarmed: false,
             oob_timer: 0.0,
+            push_timer: 0.0,
+            push_duration: 0.0,
+            push_dir_x: 0.0,
+            push_dir_y: 0.0,
+            push_strength: 0.0,
             max_boomerangs: 1,
             disc_respawn_timers: [0.0; 2],
             powerups: [false; 5],

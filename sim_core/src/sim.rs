@@ -24,6 +24,7 @@ const DISC_WALL_CAST_WU: f32 = 0.5; // Projectile.projectileColliderRadius = 0.5
 const MIN_DIST_FROM_OWNER_WU: f32 = 4.5; // Projectile.minDistanceFromOwner = 4.5f wu
 const RELIFT_SPEED_WU: f32 = 22.5; // Disc.cs:638 relift threshold wu/s
 const PROP_BREAK_BOOM_SPEED_WU: f32 = 15.0; // DestructableObstacle break speed wu/s
+const PUSH_SPEED: f32 = 500.0; // Actor.pushSpeed
 const OOB_DURATION_S: f32 = 3.0; // Player.outOfBoundsDuration (3.75 while boundary shrinks)
 const FALL_AFFORDANCE_S: f32 = 0.33; // Actor.fallAffordance = 0.33f
 const EXPLOSIVE_RESPAWN_S: f32 = 1.75; // Explosive disc respawn delay
@@ -263,7 +264,52 @@ impl SimWorld {
         }
     }
 
+    /// Actor.StartPushback. `direction` is in game units (its magnitude scales strength:
+    /// pushStrength = pushSpeed * |direction|), converted to player-diameter units here.
+    pub fn start_pushback(&mut self, idx: usize, dir_x: f32, dir_y: f32, duration: f32, stun: f32) {
+        let d = self.world_scale();
+        let dt = 1.0 / 60.0;
+        let p = &mut self.players[idx];
+        if !p.alive {
+            return;
+        }
+        // velocity += AddForce(direction * 2.5) (AddForce multiplies by dt)
+        p.vx += dir_x * 2.5 * dt / d;
+        p.vy += dir_y * 2.5 * dt / d;
+        let mag = (dir_x * dir_x + dir_y * dir_y).sqrt();
+        p.push_duration = duration;
+        p.push_timer = duration;
+        if mag > 1e-6 {
+            p.push_dir_x = dir_x / mag;
+            p.push_dir_y = dir_y / mag;
+        } else {
+            p.push_dir_x = 0.0;
+            p.push_dir_y = 0.0;
+        }
+        p.push_strength = PUSH_SPEED * mag / d;
+        if stun > 0.0 {
+            p.stun_timer = stun;
+        }
+    }
+
+    /// Actor.CalculatePushback, applied as velocity += AddForce(pushback) (dt twice in-game).
+    fn apply_pushback(&mut self, idx: usize, dt: f32) {
+        let p = &mut self.players[idx];
+        if p.push_timer > 0.0 && p.push_duration > 0.0 {
+            let t = p.push_timer / p.push_duration;
+            let f = p.push_strength * t * dt * dt;
+            p.vx += p.push_dir_x * f;
+            p.vy += p.push_dir_y * f;
+            p.push_timer -= dt;
+        } else {
+            p.push_timer = 0.0;
+            p.push_strength = 0.0;
+        }
+    }
+
     fn step_player_movement_and_dash(&mut self, idx: usize, act: ParsedAction, dt: f32) {
+        // Actor.FixedUpdate adds pushback before ApplyForces (walk/dash/lunge) and drag.
+        self.apply_pushback(idx, dt);
         let d = self.world_scale();
         let speed_limit = self.actor_speed_limit();
         let player_r = self.constants.movement.player_radius;
@@ -346,6 +392,7 @@ impl SimWorld {
             && !self.players[idx].dashing
             && self.players[idx].dash_cd <= 0.0
             && self.players[idx].stun_timer <= 0.0
+            && self.players[idx].lunge_lock_timer <= 0.0 // Actor.Dash: `|| isLunging` -> refuse
         {
             let (dx, dy) = if move_mag > 0.05 {
                 (act.move_x / move_mag, act.move_y / move_mag)

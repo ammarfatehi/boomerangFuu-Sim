@@ -409,6 +409,12 @@ impl SimCore {
                 "slash_cd" => p.slash_cd = v.extract()?,
                 "invuln_timer" => p.invuln_timer = v.extract()?,
                 "prev_throw_hold" => p.prev_throw_hold = v.extract()?,
+                "disarmed" => p.disarmed = v.extract()?,
+                "push_timer" => p.push_timer = v.extract()?,
+                "push_duration" => p.push_duration = v.extract()?,
+                "push_dir_x" => p.push_dir_x = v.extract()?,
+                "push_dir_y" => p.push_dir_y = v.extract()?,
+                "push_strength" => p.push_strength = v.extract()?,
                 other => return Err(PyValueError::new_err(format!("unknown field {other}"))),
             }
         }
