@@ -35,7 +35,7 @@ def bucket(pa: dict, pb: dict) -> str:
     if any_("is_dashing"):
         return "dash"
     if pb["push_timer"] > pa["push_timer"] + 1e-4:
-        return "push_start"  # trigger (collision/parry/disarm) - not modeled yet
+        return f"push_start_{pb['push_timer']:.2f}"  # by duration = trigger source
     if pa["push_timer"] > 0 or pb["push_timer"] > 0 or any_("is_stunned"):
         return "pushback"
     if pb["is_lunging"] and not pa["is_lunging"]:
@@ -181,6 +181,8 @@ def run(files: list[str], dump: str | None = None) -> dict:
                     "lunge_dir_y": pa["lunge_dir"][1],
                     "lunge_lock_timer": lunge_left[ti][i],
                     "slash_cd": pa["attack_cd"],
+                    "vs_x": pa["vel_stored"][0] / D,
+                    "vs_y": pa["vel_stored"][1] / D,
                     **push_fields(push_state.get((ti, i)), pa["push_timer"]),
                 })
                 inp = pb["inp"]

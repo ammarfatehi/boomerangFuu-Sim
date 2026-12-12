@@ -292,6 +292,93 @@ impl SimWorld {
         }
     }
 
+    /// Swept circle (radius r) vs other alive players (radius r). Returns distance along
+    /// the displacement to contact, the other player, and the contact normal (other -> me).
+    fn cast_against_players(&self, idx: usize, dx: f32, dy: f32) -> Option<(f32, usize, f32, f32)> {
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1e-7 {
+            return None;
+        }
+        let (ux, uy) = (dx / len, dy / len);
+        let rs = self.constants.movement.player_radius * 2.0;
+        let (px, py) = (self.players[idx].x, self.players[idx].y);
+        let mut best: Option<(f32, usize, f32, f32)> = None;
+        for j in 0..NUM_PLAYERS {
+            if j == idx || !self.players[j].alive {
+                continue;
+            }
+            let (ox, oy) = (px - self.players[j].x, py - self.players[j].y);
+            let c = ox * ox + oy * oy - rs * rs;
+            let b = ox * ux + oy * uy;
+            if c <= 0.0 || b >= 0.0 {
+                continue; // overlapping already (handled by separation) or moving away
+            }
+            let disc = b * b - c;
+            if disc < 0.0 {
+                continue;
+            }
+            let t = -b - disc.sqrt();
+            if t < 0.0 || t > len {
+                continue;
+            }
+            if best.map_or(true, |bb| t < bb.0) {
+                let (cx, cy) = (px + ux * t - self.players[j].x, py + uy * t - self.players[j].y);
+                let cl = (cx * cx + cy * cy).sqrt().max(1e-6);
+                best = Some((t, j, cx / cl, cy / cl));
+            }
+        }
+        best
+    }
+
+    /// Actor.CollisionEnter2D for a Player collider (Actor.cs ~1165-1218), mover = idx.
+    fn player_collision_enter(&mut self, idx: usize, other: usize, nx: f32, ny: f32) {
+        let d = self.world_scale();
+        let reflect = |vx: f32, vy: f32| {
+            let dn = vx * nx + vy * ny;
+            (vx - 2.0 * dn * nx, vy - 2.0 * dn * ny)
+        };
+        let me_lunging = self.players[idx].lunge_lock_timer > 0.0;
+        let me_dash = self.players[idx].dashing;
+        let (mvs_x, mvs_y) = (self.players[idx].vs_x, self.players[idx].vs_y);
+        let (ovs_x, ovs_y) = (self.players[other].vs_x, self.players[other].vs_y);
+        let other_dash = self.players[other].dashing;
+        if !me_lunging {
+            let (rx, ry) = reflect(mvs_x, mvs_y);
+            self.players[idx].vx = rx;
+            self.players[idx].vy = ry;
+        }
+        // Pushback directions are in game units (start_pushback converts).
+        let (rvx, rvy) = reflect((mvs_x - ovs_x) * d, (mvs_y - ovs_y) * d);
+        if !me_dash {
+            if other_dash {
+                // StopLunge + dash-slam: push along dasher's velocity * dashSpeed * 0.5
+                if self.players[idx].lunge_timer > 0.0 {
+                    self.players[idx].lunge_timer = 0.0;
+                    let lim = self.actor_speed_limit();
+                    let p = &mut self.players[idx];
+                    clamp_magnitude(&mut p.vx, &mut p.vy, lim);
+                    p.vx *= 0.15;
+                    p.vy *= 0.15;
+                }
+                let l = (ovs_x * ovs_x + ovs_y * ovs_y).sqrt().max(1e-6);
+                self.start_pushback(idx, ovs_x / l * 660.0 * 0.5, ovs_y / l * 660.0 * 0.5, 0.19, 0.4);
+            } else {
+                self.players[idx].vx += ovs_x;
+                self.players[idx].vy += ovs_y;
+                self.start_pushback(idx, rvx, rvy, 0.2, 0.0);
+            }
+        } else if other_dash {
+            self.start_pushback(idx, rvx * 0.75, rvy * 0.75, 0.2, 0.66);
+        } else {
+            let p = &mut self.players[idx];
+            if p.dash_timer < p.dash_total_duration * 0.66 {
+                p.dash_timer = p.dash_total_duration * 0.66;
+            }
+            p.vx = 0.0;
+            p.vy = 0.0;
+        }
+    }
+
     /// Actor.CalculatePushback, applied as velocity += AddForce(pushback) (dt twice in-game).
     fn apply_pushback(&mut self, idx: usize, dt: f32) {
         let p = &mut self.players[idx];
@@ -584,9 +671,17 @@ impl SimWorld {
         };
         clamp_magnitude(&mut self.players[idx].vx, &mut self.players[idx].vy, cap);
 
-        // Swept / substepped integration to guarantee ZERO wall tunneling
-        let disp_x = self.players[idx].vx * dt;
-        let disp_y = self.players[idx].vy * dt;
+        // Actor.CollideWithObstacles vs other players: circle-cast; on hit, stop at contact
+        // (centroid - 0.01 along dir) and run CollisionEnter2D on the mover.
+        let mut disp_x = self.players[idx].vx * dt;
+        let mut disp_y = self.players[idx].vy * dt;
+        if let Some((t_hit, other, nx, ny)) = self.cast_against_players(idx, disp_x, disp_y) {
+            let len = (disp_x * disp_x + disp_y * disp_y).sqrt();
+            let keep = ((t_hit - 0.01 / self.world_scale()) / len.max(1e-6)).max(0.0);
+            disp_x *= keep;
+            disp_y *= keep;
+            self.player_collision_enter(idx, other, nx, ny);
+        }
         let disp_len = (disp_x * disp_x + disp_y * disp_y).sqrt();
         let max_substep = (player_r * 0.22).max(0.05);
         let substeps = ((disp_len / max_substep).ceil() as usize).clamp(1, 20);
@@ -600,6 +695,10 @@ impl SimWorld {
             self.players[idx].y += sub_dy;
             self.resolve_player_world_collisions(idx, is_dashing_now, is_phasing);
         }
+
+        // MoveActor: velocityStored = velocity (after collisions)
+        self.players[idx].vs_x = self.players[idx].vx;
+        self.players[idx].vs_y = self.players[idx].vy;
 
         if dash_just_finished {
             if self.players[idx].phasing_wall {
@@ -753,7 +852,6 @@ impl SimWorld {
     fn resolve_player_player_collisions(&mut self) {
         let min_dist = self.constants.movement.player_radius * 2.0;
         let min_dist_sq = min_dist * min_dist;
-        let slam_impulse = self.actor_speed_limit() * 0.65;
 
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
@@ -779,30 +877,8 @@ impl SimWorld {
                     self.players[j].x += nx * push;
                     self.players[j].y += ny * push;
 
-                    // Dash-Slam Collision (Actor.cs:1191-1218)
                     let dash_i = self.players[i].dashing;
                     let dash_j = self.players[j].dashing;
-                    if dash_i && !dash_j {
-                        self.players[j].vx += nx * slam_impulse;
-                        self.players[j].vy += ny * slam_impulse;
-                        self.players[j].stun_timer = self.players[j].stun_timer.max(0.35);
-                        self.players[i].vx = 0.0;
-                        self.players[i].vy = 0.0;
-                    } else if dash_j && !dash_i {
-                        self.players[i].vx -= nx * slam_impulse;
-                        self.players[i].vy -= ny * slam_impulse;
-                        self.players[i].stun_timer = self.players[i].stun_timer.max(0.35);
-                        self.players[j].vx = 0.0;
-                        self.players[j].vy = 0.0;
-                    } else if dash_i && dash_j {
-                        self.players[i].vx = -nx * slam_impulse;
-                        self.players[i].vy = -ny * slam_impulse;
-                        self.players[j].vx = nx * slam_impulse;
-                        self.players[j].vy = ny * slam_impulse;
-                        self.players[i].stun_timer = self.players[i].stun_timer.max(0.4);
-                        self.players[j].stun_timer = self.players[j].stun_timer.max(0.4);
-                    }
-
                     let phase_i = self.players[i].phasing_wall;
                     let phase_j = self.players[j].phasing_wall;
                     self.resolve_player_world_collisions(i, dash_i, phase_i);
