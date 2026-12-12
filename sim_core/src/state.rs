@@ -130,6 +130,8 @@ pub struct Player {
     pub push_dir_y: f32,
     pub push_strength: f32,
     /// Actor.velocityStored: final velocity of the previous physics tick.
+    /// Actor.stopDashOnHazards: set at dash start when the projected dash end is over a hazard.
+    pub stop_dash_on_hazards: bool,
     pub vs_x: f32,
     pub vs_y: f32,
     pub max_boomerangs: u8,
@@ -203,6 +205,7 @@ impl Player {
             push_dir_x: 0.0,
             push_dir_y: 0.0,
             push_strength: 0.0,
+            stop_dash_on_hazards: false,
             vs_x: 0.0,
             vs_y: 0.0,
             max_boomerangs: 1,

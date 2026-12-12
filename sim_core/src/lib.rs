@@ -208,11 +208,12 @@ impl SimCore {
         frame.set_item("players", players_list)?;
 
         let booms_list = PyList::empty(py);
-        for b in &self.world.boomerangs {
+        for (slot, b) in self.world.boomerangs.iter().enumerate() {
             if !b.active {
                 continue;
             }
             let bd = PyDict::new(py);
+            bd.set_item("slot", slot)?;
             bd.set_item("id", b.id)?;
             bd.set_item("owner_id", b.owner_id)?;
             bd.set_item("x", b.x)?;
@@ -383,6 +384,13 @@ impl SimCore {
         if player_id >= NUM_PLAYERS {
             return Err(PyValueError::new_err("Invalid player_id"));
         }
+        let mut hazard_from: Option<(f32, f32, f32, f32)> = None;
+        for (k, v) in fields.iter() {
+            let key: String = k.extract()?;
+            if key == "dash_hazard_from" {
+                hazard_from = Some(v.extract()?);
+            }
+        }
         let p = &mut self.world.players[player_id];
         for (k, v) in fields.iter() {
             let key: String = k.extract()?;
@@ -413,6 +421,7 @@ impl SimCore {
                 "invuln_timer" => p.invuln_timer = v.extract()?,
                 "prev_throw_hold" => p.prev_throw_hold = v.extract()?,
                 "disarmed" => p.disarmed = v.extract()?,
+                "dash_hazard_from" => {}
                 "vs_x" => p.vs_x = v.extract()?,
                 "vs_y" => p.vs_y = v.extract()?,
                 "push_timer" => p.push_timer = v.extract()?,
@@ -422,6 +431,11 @@ impl SimCore {
                 "push_strength" => p.push_strength = v.extract()?,
                 other => return Err(PyValueError::new_err(format!("unknown field {other}"))),
             }
+        }
+        if let Some((x, y, vx, vy)) = hazard_from {
+            let (dx, dy) = (self.world.players[player_id].dash_dir_x, self.world.players[player_id].dash_dir_y);
+            let flag = self.world.dash_is_unsafe(x, y, vx, vy, dx, dy);
+            self.world.players[player_id].stop_dash_on_hazards = flag;
         }
         Ok(())
     }
@@ -435,6 +449,54 @@ impl SimCore {
         let max_stacked = self.world.constants.powerups.max_stacked;
         let extra_max = self.world.constants.powerups.extra_boomerang.max_boomerangs;
         Ok(self.world.players[player_id].grant_powerup(k, max_stacked, extra_max))
+    }
+
+    /// Parity harness: overwrite boomerang slot `slot` with a recorded disc state
+    /// (player-diameter units). `state` is the game's Projectile.Movement name.
+    #[pyo3(signature = (slot, owner_id, state, fields))]
+    fn debug_set_boomerang(&mut self, slot: usize, owner_id: usize, state: &str, fields: &Bound<'_, PyDict>) -> PyResult<()> {
+        if slot >= self.world.boomerangs.len() || owner_id >= NUM_PLAYERS {
+            return Err(PyValueError::new_err("bad slot/owner"));
+        }
+        let st = match state {
+            "Throwing" => BoomerangState::Throwing,
+            "Returning" => BoomerangState::Returning,
+            "Free" => BoomerangState::Free,
+            "Dropped" => BoomerangState::Dropped,
+            other => return Err(PyValueError::new_err(format!("unknown state {other}"))),
+        };
+        let id = self.world.next_boomerang_id;
+        self.world.next_boomerang_id += 1;
+        let mut b = Boomerang::empty();
+        b.active = true;
+        b.id = id;
+        b.owner_id = owner_id as u8;
+        b.state = st;
+        b.throw_strength = self.world.constants.boomerang.recall_acceleration * 0.6;
+        for (k, v) in fields.iter() {
+            let key: String = k.extract()?;
+            match key.as_str() {
+                "x" => b.x = v.extract()?,
+                "y" => b.y = v.extract()?,
+                "vx" => b.vx = v.extract()?,
+                "vy" => b.vy = v.extract()?,
+                "throw_dir_x" => b.throw_dir_x = v.extract()?,
+                "throw_dir_y" => b.throw_dir_y = v.extract()?,
+                "throw_timer" => b.throw_timer = v.extract()?,
+                "throw_duration" => b.throw_duration = v.extract()?,
+                "throw_strength" => b.throw_strength = v.extract()?,
+                "return_timer" => b.return_timer = v.extract()?,
+                "speed_limit" => b.speed_limit = v.extract()?,
+                "aim_power" => b.aim_power = v.extract()?,
+                "is_spinning" => b.is_spinning = v.extract()?,
+                "spin_angle_deg" => b.spin_angle_deg = v.extract()?,
+                "spin_timer" => b.spin_timer = v.extract()?,
+                "can_collide_with_owner" => b.can_collide_with_owner = v.extract()?,
+                other => return Err(PyValueError::new_err(format!("unknown field {other}"))),
+            }
+        }
+        self.world.boomerangs[slot] = b;
+        Ok(())
     }
 
     fn debug_spawn_boomerang(

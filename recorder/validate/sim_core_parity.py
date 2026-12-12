@@ -65,6 +65,8 @@ def remaining_flag_time(ticks: list[dict], flag: str) -> list[list[float]]:
     return out
 
 
+DISC_STATES = ("Throwing", "Returning", "Free", "Dropped")
+DISC_THROW_FORCE = 190.0 / 1.7556 * 0.6 * 0.0 + 0.0  # set from constants in run()
 WALK, UNARMED, DRAG_K = 200.0, 230.0, 1.0 - 11.0 / 60.0
 
 
@@ -113,7 +115,9 @@ def infer_push_state(ticks: list[dict], disarmed_by_tick: list[list[bool]]) -> t
 
 
 def run(files: list[str], dump: str | None = None) -> dict:
+    global DISC_THROW_FORCE
     consts = (REPO / "data/game_constants.json").read_text()
+    DISC_THROW_FORCE = json.loads(consts)["boomerang"]["recall_acceleration"] * 0.6  # sim disc_throw_force()
     sims: dict[str, SimCore] = {}
     errs: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     skipped = defaultdict(int)
@@ -133,6 +137,19 @@ def run(files: list[str], dump: str | None = None) -> dict:
         stun_left = remaining_flag_time(ticks, "is_stunned")
         lunge_left = remaining_flag_time(ticks, "is_lunging")
         invuln_left = remaining_flag_time(ticks, "is_invulnerable")
+        # Dash start (pos, pre-dash velocity) for each dashing tick: the game decides
+        # stopDashOnHazards from these in Dash().
+        dash_from = [[None] * 6 for _ in ticks]
+        for i in range(6):
+            cur = None
+            for t in range(1, len(ticks)):
+                p0, p1 = ticks[t - 1]["players"][i], ticks[t]["players"][i]
+                if p1["is_dashing"] and not p0["is_dashing"]:
+                    cur = (p0["pos"][0] / D, p0["pos"][1] / D, p0["vel"][0] / D, p0["vel"][1] / D)
+                if p1["is_dashing"] or not p1["can_walk"]:
+                    dash_from[t][i] = cur
+                else:
+                    cur = None
         disarmed = [False] * 6  # replays Player.IsDisarmed (older recordings don't log it)
         disarmed_by_tick = []
         for a in ticks:
@@ -185,6 +202,7 @@ def run(files: list[str], dump: str | None = None) -> dict:
                     # re-armed in Update after the cooldown, so they can lag attack_cd by a frame.
                     "slash_cd": max(pa["attack_cd"], 0.025 if (pa["attacks_left"] if pa["has_discs"] > 0 else pa["disarms_left"]) == 0 else 0.0),
                     "invuln_timer": invuln_left[ti][i],
+                    **({"dash_hazard_from": dash_from[ti][i]} if dash_from[ti][i] else {}),
                     # Attack in progress: IsAttacking (armed) / IsDisarming (unarmed) while
                     # meleeTimer (attackDuration 0.2s) runs. Targets already being pushed were
                     # hit earlier in this attack (OnTriggerEnter fires once) - pre-mask them.
@@ -211,8 +229,37 @@ def run(files: list[str], dump: str | None = None) -> dict:
                     # Attack() also runs in Update; feed the realized lunge direction.
                     mx, my, atk = pb["lunge_dir"][0], pb["lunge_dir"][1], 1
                 act[i] = [mx, my, inp["th"], dash, atk]
+            disc_slots = []
+            for slot, dd in enumerate(d for d in a.get("discs", []) if d["movement"] in DISC_STATES and 0 <= d["owner_id"] < 6):
+                sim.debug_set_boomerang(slot, dd["owner_id"], dd["movement"], {
+                    "x": dd["pos"][0] / D, "y": dd["pos"][1] / D,
+                    "vx": dd["vel"][0] / D, "vy": dd["vel"][1] / D,
+                    "throw_dir_x": dd["throw_dir"][0], "throw_dir_y": dd["throw_dir"][1],
+                    "throw_timer": dd["throw_timer"], "throw_duration": dd["throw_dur"],
+                    "throw_strength": DISC_THROW_FORCE * (1.0 + dd["aim_power"]),
+                    "return_timer": dd["return_timer"], "speed_limit": dd["speed_limit"] / D,
+                    "aim_power": dd["aim_power"], "is_spinning": dd["is_spinning"],
+                    "spin_angle_deg": dd["spin_angle"], "spin_timer": dd["spin_timer"],
+                    "can_collide_with_owner": dd["can_collide_owner"],
+                })
+                disc_slots.append(dd["id"])
             sim.step(act)
-            snap = sim.get_snapshot()["players"]
+            full = sim.get_snapshot()
+            snap = full["players"]
+            real_b = {d["id"]: d for d in b.get("discs", [])}
+            sim_b = {bb["slot"]: bb for bb in full["boomerangs"]}
+            for slot, did in enumerate(disc_slots):
+                rd, sd = real_b.get(did), sim_b.get(slot)
+                if rd is None or sd is None or rd["movement"] not in DISC_STATES:
+                    continue  # caught / destroyed - outcome checked separately
+                da = next(d for d in a["discs"] if d["id"] == did)
+                k = "disc_" + da["movement"].lower() + ("" if da["movement"] == rd["movement"] else "_to_" + rd["movement"].lower())
+                pe = math.hypot(sd["x"] * D - rd["pos"][0], sd["y"] * D - rd["pos"][1])
+                ve = math.hypot(sd["vx"] * D - rd["vel"][0], sd["vy"] * D - rd["vel"][1])
+                errs[k]["pos"].append(pe)
+                errs[k]["vel"].append(ve)
+                if k == dump:
+                    worst.append((pe + ve * 0.01, f"{Path(f).name} t{b['tick']} disc {did} pos_err={pe:.2f} vel_err={ve:.2f} | real {da['movement']}->{rd['movement']} a.pos={da['pos']} a.vel={da['vel']} -> b.pos={rd['pos']} b.vel={rd['vel']} | sim {sd['state']} pos=[{sd['x']*D:.3f}, {sd['y']*D:.3f}] vel=[{sd['vx']*D:.3f}, {sd['vy']*D:.3f}] | tt {da['throw_timer']} rt {da['return_timer']} ap {da['aim_power']} spin {da['is_spinning']} {da['spin_angle']}"))
             for i, (pa, pb) in enumerate(zip(pa_list, pb_list)):
                 if pa["state"] != "Alive" or pb["state"] != "Alive" or pb["is_spawning"]:
                     continue

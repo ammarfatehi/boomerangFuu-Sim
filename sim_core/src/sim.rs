@@ -25,6 +25,7 @@ const MIN_DIST_FROM_OWNER_WU: f32 = 4.5; // Projectile.minDistanceFromOwner = 4.
 const RELIFT_SPEED_WU: f32 = 22.5; // Disc.cs:638 relift threshold wu/s
 const PROP_BREAK_BOOM_SPEED_WU: f32 = 15.0; // DestructableObstacle break speed wu/s
 #[allow(dead_code)]
+const DISC_OOB_MARGIN: f32 = 20.0; // pd beyond arena bounds before a disc is walled in
 const PUSH_SPEED: f32 = 500.0; // Actor.pushSpeed
 const OOB_DURATION_S: f32 = 3.0; // Player.outOfBoundsDuration (3.75 while boundary shrinks)
 const FALL_AFFORDANCE_S: f32 = 0.33; // Actor.fallAffordance = 0.33f
@@ -384,6 +385,77 @@ impl SimWorld {
         }
     }
 
+    fn point_over_hazard(&self, x: f32, y: f32) -> bool {
+        self.arena.lethal_hazards.iter().any(|h| h.kills_player && point_in_shape(x, y, &h.shape))
+    }
+
+    fn circle_touches_hazard(&self, x: f32, y: f32, r: f32) -> bool {
+        self.arena.lethal_hazards.iter().any(|h| {
+            h.kills_player && (point_in_shape(x, y, &h.shape) || circle_shape_mtv(x, y, r, &h.shape).is_some())
+        })
+    }
+
+    /// !Actor.IsDashSafeFromPosition (simplified: no moving floors / dash-through-walls branch).
+    /// Uses the pre-dash velocity, as Dash() evaluates it before adding the dash impulse.
+    pub fn dash_is_unsafe(&self, x: f32, y: f32, vx: f32, vy: f32, dx: f32, dy: f32) -> bool {
+        let d = self.world_scale();
+        let dt = self.dt;
+        let r = self.constants.movement.player_radius;
+        let carry = (1.0 - ACTOR_DRAG * dt).clamp(0.0, 1.0).powf(0.2 / dt) * 0.8;
+        let (cx, cy) = (vx * carry, vy * carry);
+        let mut p2 = (x + dx * 9.45 / d + cx, y + dy * 9.45 / d + cy);
+        let mut p3 = (x + dx * 11.06 / d + cx, y + dy * 11.06 / d + cy);
+        // Stop the projection at the first solid wall along the dash (coarse march).
+        let len = ((p3.0 - x).powi(2) + (p3.1 - y).powi(2)).sqrt();
+        let steps = (len / 0.1).ceil().max(1.0) as usize;
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            let (px, py) = (x + (p3.0 - x) * t, y + (p3.1 - y) * t);
+            if self.overlaps_any_solid_wall(px, py, r) {
+                let tb = (i - 1) as f32 / steps as f32;
+                let stop = (x + (p3.0 - x) * tb, y + (p3.1 - y) * tb);
+                p3 = stop;
+                if ((p2.0 - x).powi(2) + (p2.1 - y).powi(2)).sqrt() > len * tb {
+                    p2 = stop;
+                }
+                break;
+            }
+        }
+        let mid = ((p2.0 + p3.0) * 0.5, (p2.1 + p3.1) * 0.5);
+        self.point_over_hazard(p2.0, p2.1) || self.point_over_hazard(mid.0, mid.1) || self.point_over_hazard(p3.0, p3.1)
+    }
+
+    /// Actor.StopDashOnHazards + ActorWillMoveIntoHazard + StopDash(reduceVelocity).
+    fn stop_dash_on_hazards(&mut self, idx: usize) {
+        let dt = self.dt;
+        let r = self.constants.movement.player_radius;
+        let p = &self.players[idx];
+        if !(p.stop_dash_on_hazards && !p.can_walk && p.stun_timer <= 0.0 && p.dash_timer > p.dash_total_duration * 0.5) {
+            return;
+        }
+        let (px, py, pvx, pvy) = (p.x, p.y, p.vx, p.vy);
+        let spd = (pvx * pvx + pvy * pvy).sqrt();
+        if spd < 1e-5 {
+            return;
+        }
+        let (nx, ny) = (px + pvx * dt, py + pvy * dt);
+        let ahead = (px + pvx / spd * r * 2.0, py + pvy / spd * r * 2.0);
+        let will = self.circle_touches_hazard(nx, ny, r * 0.95)
+            && !self.point_over_hazard(px, py)
+            && self.point_over_hazard(ahead.0, ahead.1);
+        if will {
+            let lim = self.actor_speed_limit() * 0.5;
+            let p = &mut self.players[idx];
+            if p.dash_timer < p.dash_total_duration {
+                p.dash_cd -= p.dash_total_duration - p.dash_timer;
+                p.dash_timer = p.dash_total_duration;
+            }
+            clamp_magnitude(&mut p.vx, &mut p.vy, lim);
+            p.vx *= -0.5;
+            p.vy *= -0.5;
+        }
+    }
+
     /// Actor.CalculatePushback, applied as velocity += AddForce(pushback) (dt twice in-game).
     fn apply_pushback(&mut self, idx: usize, dt: f32) {
         let p = &mut self.players[idx];
@@ -535,6 +607,10 @@ impl SimWorld {
             p.slashing = false;
             p.lunge_timer = 0.0;
             p.lunge_lock_timer = 0.0;
+            let (sx, sy, svx, svy) = (p.x, p.y, p.vx, p.vy);
+            let unsafe_dash = self.dash_is_unsafe(sx, sy, svx, svy, dx, dy);
+            let p = &mut self.players[idx];
+            p.stop_dash_on_hazards = unsafe_dash;
             // Instant dash velocity impulse (+speedLimit * 1.5, Actor.cs:2164)
             p.vx += speed_limit * 1.5 * dx;
             p.vy += speed_limit * 1.5 * dy;
@@ -551,6 +627,9 @@ impl SimWorld {
                 y: py,
             });
         }
+
+        // Actor.FixedUpdate: StopDashOnHazards() runs before CalculateDash().
+        self.stop_dash_on_hazards(idx);
 
         // C. CalculateDash() & CooldownDash() (Actor.cs:2171-2223, Player.cs:1427-1447)
         let mut dash_just_finished = false;
@@ -1671,8 +1750,10 @@ impl SimWorld {
                             }
                         }
                     } else {
-                        self.boomerangs[b_idx].vx = 0.0;
-                        self.boomerangs[b_idx].vy = 0.0;
+                        // Dropped discs keep sliding under Rigidbody2D drag (Disc.prefab drag 2.8):
+                        // recordings show exactly v *= (1 - 2.8 dt) per tick.
+                        self.boomerangs[b_idx].vx *= disc_drag_mult;
+                        self.boomerangs[b_idx].vy *= disc_drag_mult;
                     }
 
                     // Ground pickup check (owner, or public after 1.0s if owner dead)
@@ -1858,8 +1939,7 @@ impl SimWorld {
                         + self.boomerangs[b_idx].vy.powi(2))
                     .sqrt();
                     if spd < self.constants.boomerang.drop_speed_threshold {
-                        self.boomerangs[b_idx].vx = 0.0;
-                        self.boomerangs[b_idx].vy = 0.0;
+                        // Projectile.FixedUpdate: movement = Dropped, velocity untouched (keeps sliding)
                         self.boomerangs[b_idx].state = BoomerangState::Dropped;
                         continue;
                     }
@@ -1945,6 +2025,16 @@ impl SimWorld {
                         break;
                     }
                 }
+                // Arena bounds are not a wall for discs either (recordings: discs fly ~8 pd past
+                // them and return). Only a far safety margin keeps a stray disc in the world.
+                let bounds = {
+                    let mut bb = bounds.clone();
+                    bb.min_x -= DISC_OOB_MARGIN;
+                    bb.max_x += DISC_OOB_MARGIN;
+                    bb.min_y -= DISC_OOB_MARGIN;
+                    bb.max_y += DISC_OOB_MARGIN;
+                    bb
+                };
                 if hit_wall_normal.is_none() {
                     if self.boomerangs[b_idx].x < bounds.min_x + boom_wall_r {
                         self.boomerangs[b_idx].x = bounds.min_x + boom_wall_r;
