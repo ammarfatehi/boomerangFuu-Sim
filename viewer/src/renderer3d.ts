@@ -99,6 +99,20 @@ export class ArenaRenderer3D {
   private outerGroundMesh: THREE.Mesh;
   private hemiLight: THREE.HemisphereLight;
 
+  // Dedicated 3D Showcase / Turntable scene (shares the single WebGLRenderer!)
+  private showcaseScene: THREE.Scene;
+  private showcaseCamera: THREE.PerspectiveCamera;
+  private showcasePedestal: THREE.Group;
+  private showcaseFloorDisc: THREE.Mesh;
+  private showcaseSubjectRoot: THREE.Group;
+  private showcaseYaw = 0.55;
+  private showcasePitch = 0.34;
+  private showcaseDist = 4.2;
+  private showcaseTargetY = 0.65;
+  private showcaseFloatAnim = false;
+  private showcaseIsLineup = false;
+  private arenaOrbitYaw = 0;
+
   private shakeMagnitude = 0;
   private hitstopFrames = 0;
   private animTime = 0;
@@ -209,6 +223,88 @@ export class ArenaRenderer3D {
 
     this.scene.add(this.vfxGroup);
     this.scene.add(this.debugGroup);
+
+    // Initialize 3D Showcase / Turntable studio scene
+    this.showcaseScene = new THREE.Scene();
+    this.showcaseScene.background = new THREE.Color(0x9be0a8);
+    this.showcaseScene.fog = new THREE.Fog(0x9be0a8, 22, 65);
+
+    this.showcaseCamera = new THREE.PerspectiveCamera(36, 16 / 10, 0.1, 140);
+
+    const sHemi = new THREE.HemisphereLight(0xffffff, 0xb8e878, 1.45);
+    this.showcaseScene.add(sHemi);
+
+    const sKey = new THREE.DirectionalLight(0xfffef4, 0.95);
+    sKey.position.set(6, 14, 9);
+    sKey.castShadow = true;
+    sKey.shadow.mapSize.set(1024, 1024);
+    sKey.shadow.camera.near = 1;
+    sKey.shadow.camera.far = 42;
+    sKey.shadow.camera.left = -12;
+    sKey.shadow.camera.right = 12;
+    sKey.shadow.camera.top = 12;
+    sKey.shadow.camera.bottom = -12;
+    sKey.shadow.bias = -0.0004;
+    this.showcaseScene.add(sKey);
+
+    const sRim = new THREE.DirectionalLight(0xd8f0ff, 0.5);
+    sRim.position.set(-8, 7, -8);
+    this.showcaseScene.add(sRim);
+
+    // Outer pastel backdrop floor for studio continuity
+    this.showcaseFloorDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(42, 48),
+      new THREE.MeshStandardMaterial({ color: 0x8ad08e, roughness: 0.92 }),
+    );
+    this.showcaseFloorDisc.rotation.x = -Math.PI / 2;
+    this.showcaseFloorDisc.position.y = -0.42;
+    this.showcaseFloorDisc.receiveShadow = true;
+    this.showcaseScene.add(this.showcaseFloorDisc);
+
+    // Iconic Boomerang Fu grass-capped periwinkle stone pedestal
+    this.showcasePedestal = new THREE.Group();
+    const stoneBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.42, 1.56, 0.36, 36),
+      new THREE.MeshStandardMaterial({ color: 0x6f79c4, roughness: 0.58 }),
+    );
+    stoneBase.position.y = -0.22;
+    stoneBase.receiveShadow = true;
+    stoneBase.castShadow = true;
+    this.showcasePedestal.add(stoneBase);
+
+    const stoneRim = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.45, 1.45, 0.08, 36),
+      new THREE.MeshStandardMaterial({ color: 0x9aa3e8, roughness: 0.45 }),
+    );
+    stoneRim.position.y = -0.04;
+    stoneRim.receiveShadow = true;
+    this.showcasePedestal.add(stoneRim);
+
+    const grassTop = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.26, 1.3, 0.06, 36),
+      new THREE.MeshStandardMaterial({ color: 0xbce97c, roughness: 0.78 }),
+    );
+    grassTop.position.y = -0.01;
+    grassTop.receiveShadow = true;
+    this.showcasePedestal.add(grassTop);
+
+    const accentRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.58, 1.66, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+      }),
+    );
+    accentRing.rotation.x = -Math.PI / 2;
+    accentRing.position.y = -0.39;
+    this.showcasePedestal.add(accentRing);
+
+    this.showcaseScene.add(this.showcasePedestal);
+
+    this.showcaseSubjectRoot = new THREE.Group();
+    this.showcaseScene.add(this.showcaseSubjectRoot);
   }
 
   public static isWebGLAvailable(): boolean {
@@ -595,16 +691,118 @@ export class ArenaRenderer3D {
     const dist = Math.max(distForH, distForW);
 
     this.baseCamLook.set(midX, 0, midZ + 0.6);
+    const horizDist = Math.cos(pitchRad) * dist + 1.0;
     this.baseCamPos.set(
-      midX,
+      midX + Math.sin(this.arenaOrbitYaw) * horizDist,
       Math.sin(pitchRad) * dist,
-      midZ + Math.cos(pitchRad) * dist + 1.0,
+      midZ + Math.cos(this.arenaOrbitYaw) * horizDist,
     );
 
     const sx = this.shakeMagnitude > 0.01 ? (Math.random() - 0.5) * this.shakeMagnitude : 0;
     const sz = this.shakeMagnitude > 0.01 ? (Math.random() - 0.5) * this.shakeMagnitude : 0;
     this.camera.position.set(this.baseCamPos.x + sx, this.baseCamPos.y, this.baseCamPos.z + sz);
     this.camera.lookAt(this.baseCamLook.x + sx * 0.4, 0, this.baseCamLook.z + sz * 0.4);
+  }
+
+  public setArenaOrbit(yawRad: number): void {
+    this.arenaOrbitYaw = yawRad;
+  }
+
+  public setShowcaseContent(
+    content: THREE.Object3D,
+    opts?: {
+      isLineup?: boolean;
+      bgHex?: string;
+      pedestalScale?: number;
+      floatAnim?: boolean;
+      targetY?: number;
+      defaultDist?: number;
+      defaultPitch?: number;
+      defaultYaw?: number;
+    },
+  ): void {
+    while (this.showcaseSubjectRoot.children.length > 0) {
+      const child = this.showcaseSubjectRoot.children[0];
+      this.showcaseSubjectRoot.remove(child);
+    }
+    this.showcaseSubjectRoot.add(content);
+
+    this.showcaseIsLineup = Boolean(opts?.isLineup);
+    this.showcaseFloatAnim = Boolean(opts?.floatAnim);
+    this.showcaseTargetY = opts?.targetY ?? (this.showcaseIsLineup ? 0.55 : 0.68);
+    this.showcaseDist = opts?.defaultDist ?? (this.showcaseIsLineup ? 13.5 : 3.9);
+    this.showcasePitch = opts?.defaultPitch ?? (this.showcaseIsLineup ? 0.48 : 0.3);
+    if (opts?.defaultYaw !== undefined) {
+      this.showcaseYaw = opts.defaultYaw;
+    }
+
+    const pScale = opts?.pedestalScale ?? (this.showcaseIsLineup ? 5.2 : 1.0);
+    this.showcasePedestal.scale.set(pScale, 1, pScale);
+    this.showcasePedestal.visible = pScale > 0;
+
+    const bg = new THREE.Color(opts?.bgHex ?? '#8dd79f');
+    this.showcaseScene.background = bg;
+    this.showcaseScene.fog = new THREE.Fog(bg, this.showcaseIsLineup ? 28 : 16, this.showcaseIsLineup ? 78 : 52);
+    const floorMat = this.showcaseFloorDisc.material as THREE.MeshStandardMaterial;
+    floorMat.color.copy(bg).multiplyScalar(0.92);
+  }
+
+  public adjustShowcaseOrbit(dYaw: number, dPitch: number): void {
+    this.showcaseYaw += dYaw;
+    this.showcasePitch = Math.max(0.08, Math.min(1.25, this.showcasePitch + dPitch));
+  }
+
+  public adjustShowcaseZoom(factor: number): void {
+    const minD = this.showcaseIsLineup ? 5.0 : 2.1;
+    const maxD = this.showcaseIsLineup ? 32.0 : 12.0;
+    this.showcaseDist = Math.max(minD, Math.min(maxD, this.showcaseDist * factor));
+  }
+
+  public renderShowcase(dt: number, autoSpin: boolean): void {
+    const width = this.canvas.clientWidth || 960;
+    const height = this.canvas.clientHeight || 600;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (
+      this.canvas.width !== Math.round(width * dpr) ||
+      this.canvas.height !== Math.round(height * dpr)
+    ) {
+      this.renderer.setSize(width, height, false);
+    }
+
+    const aspect = Math.max(0.5, width / Math.max(1, height));
+    if (Math.abs(this.showcaseCamera.aspect - aspect) > 1e-4) {
+      this.showcaseCamera.aspect = aspect;
+      this.showcaseCamera.updateProjectionMatrix();
+    }
+
+    this.animTime += dt;
+    if (autoSpin) {
+      this.showcaseYaw += dt * (this.showcaseIsLineup ? 0.22 : 0.62);
+    }
+
+    // Subtle idle life for showcased subjects (books bobbing, characters gentle bounce)
+    if (this.showcaseFloatAnim) {
+      this.showcaseSubjectRoot.traverse((obj) => {
+        if (obj.userData?.book) {
+          const b = obj.userData.book as THREE.Object3D;
+          b.position.y = 0.78 + Math.sin(this.animTime * 3.4) * 0.12;
+          b.rotation.y = this.animTime * 1.4;
+        } else if (obj.userData?.bobPhase !== undefined) {
+          obj.position.y = Math.abs(Math.sin(this.animTime * 3.2 + Number(obj.userData.bobPhase))) * 0.055;
+        }
+      });
+    }
+
+    const cosP = Math.cos(this.showcasePitch);
+    const sinP = Math.sin(this.showcasePitch);
+    this.showcaseCamera.position.set(
+      Math.sin(this.showcaseYaw) * cosP * this.showcaseDist,
+      this.showcaseTargetY + sinP * this.showcaseDist,
+      Math.cos(this.showcaseYaw) * cosP * this.showcaseDist,
+    );
+    this.showcaseCamera.lookAt(0, this.showcaseTargetY, 0);
+
+    this.renderer.render(this.showcaseScene, this.showcaseCamera);
   }
 
   public render(arena: ArenaData, frame: FrameSnapshot, opts: RenderOptions): void {

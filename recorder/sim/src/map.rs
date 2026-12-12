@@ -15,6 +15,8 @@ struct RawMap {
     obstacles: Vec<RawCollider>,
     #[serde(default)]
     floors: Vec<RawCollider>,
+    #[serde(default)]
+    wet_floors: Vec<RawCollider>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -39,6 +41,8 @@ struct RawCollider {
     #[serde(default)]
     name: String,
     #[serde(default)]
+    layer: String,
+    #[serde(default)]
     tag: String,
     #[serde(default)]
     is_trigger: bool,
@@ -46,6 +50,8 @@ struct RawCollider {
     is_moving: bool,
     #[serde(default)]
     is_interactive: bool,
+    #[serde(default)]
+    is_oob: bool,
     #[serde(default)]
     cx: f32,
     #[serde(default)]
@@ -58,6 +64,8 @@ struct RawCollider {
     rot_z: f32,
     #[serde(default)]
     r: f32,
+    #[serde(default)]
+    corners: Vec<[f32; 2]>,
     #[serde(default)]
     paths: Vec<Vec<[f32; 2]>>,
 }
@@ -123,7 +131,10 @@ pub enum Shape {
 #[derive(Debug, Clone)]
 pub struct Obstacle {
     pub name: String,
+    pub layer: String,
+    pub is_trigger: bool,
     pub is_interactive: bool,
+    pub is_oob: bool,
     pub is_moving: bool,
     pub shape: Shape,
     pub aabb: Aabb,
@@ -140,6 +151,7 @@ pub struct MapBounds {
     pub center: Vec2,
     pub half_w: f32,
     pub half_h: f32,
+    pub rot_z: f32,
 }
 
 impl MapBounds {
@@ -159,6 +171,8 @@ pub struct ArenaMap {
     pub bounds: MapBounds,
     pub player_spawns: Vec<SpawnPoint>,
     pub obstacles: Vec<Obstacle>,
+    pub floors: Vec<Obstacle>,
+    pub wet_floors: Vec<Obstacle>,
 }
 
 impl ArenaMap {
@@ -175,12 +189,14 @@ impl ArenaMap {
                 center: Vec2::new(b.cx, b.cy),
                 half_w: b.w * 0.5,
                 half_h: b.h * 0.5,
+                rot_z: b.rot_z,
             }
         } else {
             MapBounds {
                 center: Vec2::ZERO,
                 half_w: 30.0,
                 half_h: 30.0,
+                rot_z: 0.0,
             }
         };
 
@@ -193,28 +209,55 @@ impl ArenaMap {
             })
             .collect();
 
+        // Unity Physics2DSettings.asset has m_QueriesHitTriggers = 1, so Physics2D.CircleCast
+        // DOES hit is_trigger colliders on L08:Obstacle / L15:Destructables. Do NOT skip them.
         let mut obstacles = Vec::new();
         for c in raw.obstacles {
-            if c.is_trigger {
-                continue;
-            }
             if let Some(obs) = build_obstacle(c) {
                 obstacles.push(obs);
             }
         }
 
-        let _ = raw.floors;
+        let mut floors = Vec::new();
+        for c in raw.floors {
+            if let Some(fl) = build_obstacle(c) {
+                floors.push(fl);
+            }
+        }
+
+        let mut wet_floors = Vec::new();
+        for c in raw.wet_floors {
+            if let Some(wf) = build_obstacle(c) {
+                wet_floors.push(wf);
+            }
+        }
 
         Ok(Self {
             scene: raw.scene,
-            fixed_dt: if raw.fixed_dt > 0.0 { raw.fixed_dt } else { 1.0 / 60.0 },
+            fixed_dt: if raw.fixed_dt > 0.0 { raw.fixed_dt } else { crate::math::FIXED_DT },
             allow_oob: raw.allow_oob,
             destroy_discs_oob: raw.destroy_discs_oob,
             player_starting_discs: raw.player_starting_discs.max(1),
             bounds,
             player_spawns,
             obstacles,
+            floors,
+            wet_floors,
         })
+    }
+
+    pub fn is_point_on_floor(&self, p: Vec2) -> bool {
+        if self.floors.is_empty() {
+            return true;
+        }
+        crate::geom::point_in_obstacles(p, &self.floors)
+    }
+
+    pub fn is_point_on_wet_floor(&self, p: Vec2) -> bool {
+        if self.wet_floors.is_empty() {
+            return false;
+        }
+        crate::geom::point_in_obstacles(p, &self.wet_floors)
     }
 
     pub fn empty_box(half_size: f32) -> Self {
@@ -230,11 +273,13 @@ impl ArenaMap {
             let raw = RawCollider {
                 shape: "box".to_string(),
                 name: format!("wall_{i}"),
+                layer: "Obstacle".to_string(),
                 tag: "Untagged".to_string(),
                 is_trigger: false,
                 is_moving: false,
                 is_interactive: false,
-                cx, cy, w, h, rot_z: 0.0, r: 0.0, paths: vec![],
+                is_oob: false,
+                cx, cy, w, h, rot_z: 0.0, r: 0.0, corners: vec![], paths: vec![],
             };
             if let Some(o) = build_obstacle(raw) {
                 obs.push(o);
@@ -242,7 +287,7 @@ impl ArenaMap {
         }
         Self {
             scene: "EmptyBox".to_string(),
-            fixed_dt: 1.0 / 60.0,
+            fixed_dt: crate::math::FIXED_DT,
             allow_oob: false,
             destroy_discs_oob: false,
             player_starting_discs: 1,
@@ -250,6 +295,7 @@ impl ArenaMap {
                 center: Vec2::ZERO,
                 half_w: half_size,
                 half_h: half_size,
+                rot_z: 0.0,
             },
             player_spawns: vec![
                 SpawnPoint { pos: Vec2::new(-8.0, -8.0), rot_z: 0.0 },
@@ -260,11 +306,14 @@ impl ArenaMap {
                 SpawnPoint { pos: Vec2::new(0.0, -10.0), rot_z: 0.0 },
             ],
             obstacles: obs,
+            floors: vec![],
+            wet_floors: vec![],
         }
     }
 }
 
 fn build_obstacle(c: RawCollider) -> Option<Obstacle> {
+    let is_oob = c.is_oob || c.tag == "OOB";
     match c.shape.as_str() {
         "box" => {
             let hw = c.w * 0.5;
@@ -272,29 +321,43 @@ fn build_obstacle(c: RawCollider) -> Option<Obstacle> {
             let rad = c.rot_z * DEG2RAD;
             let (sin, cos) = rad.sin_cos();
             let center = Vec2::new(c.cx, c.cy);
-            let local = [
-                Vec2::new(-hw, -hh),
-                Vec2::new(hw, -hh),
-                Vec2::new(hw, hh),
-                Vec2::new(-hw, hh),
-            ];
             let mut verts = [Vec2::ZERO; 4];
             let (mut min_x, mut min_y, mut max_x, mut max_y) =
                 (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
-            for (i, lp) in local.iter().enumerate() {
-                let wp = Vec2::new(
-                    center.x + lp.x * cos - lp.y * sin,
-                    center.y + lp.x * sin + lp.y * cos,
-                );
-                verts[i] = wp;
-                min_x = min_x.min(wp.x);
-                min_y = min_y.min(wp.y);
-                max_x = max_x.max(wp.x);
-                max_y = max_y.max(wp.y);
+            if c.corners.len() == 4 {
+                for (i, cp) in c.corners.iter().enumerate() {
+                    let wp = Vec2::new(cp[0], cp[1]);
+                    verts[i] = wp;
+                    min_x = min_x.min(wp.x);
+                    min_y = min_y.min(wp.y);
+                    max_x = max_x.max(wp.x);
+                    max_y = max_y.max(wp.y);
+                }
+            } else {
+                let local = [
+                    Vec2::new(-hw, -hh),
+                    Vec2::new(hw, -hh),
+                    Vec2::new(hw, hh),
+                    Vec2::new(-hw, hh),
+                ];
+                for (i, lp) in local.iter().enumerate() {
+                    let wp = Vec2::new(
+                        center.x + lp.x * cos - lp.y * sin,
+                        center.y + lp.x * sin + lp.y * cos,
+                    );
+                    verts[i] = wp;
+                    min_x = min_x.min(wp.x);
+                    min_y = min_y.min(wp.y);
+                    max_x = max_x.max(wp.x);
+                    max_y = max_y.max(wp.y);
+                }
             }
             Some(Obstacle {
                 name: c.name,
+                layer: c.layer,
+                is_trigger: c.is_trigger,
                 is_interactive: c.is_interactive,
+                is_oob,
                 is_moving: c.is_moving,
                 shape: Shape::Box { center, half_w: hw, half_h: hh, cos, sin, verts },
                 aabb: Aabb { min_x, min_y, max_x, max_y },
@@ -305,7 +368,10 @@ fn build_obstacle(c: RawCollider) -> Option<Obstacle> {
             let r = c.r.max(0.001);
             Some(Obstacle {
                 name: c.name,
+                layer: c.layer,
+                is_trigger: c.is_trigger,
                 is_interactive: c.is_interactive,
+                is_oob,
                 is_moving: c.is_moving,
                 shape: Shape::Circle { center, radius: r },
                 aabb: Aabb {
@@ -340,12 +406,62 @@ fn build_obstacle(c: RawCollider) -> Option<Obstacle> {
             }
             Some(Obstacle {
                 name: c.name,
+                layer: c.layer,
+                is_trigger: c.is_trigger,
                 is_interactive: c.is_interactive,
+                is_oob,
                 is_moving: c.is_moving,
                 shape: Shape::Polygon { loops },
                 aabb: Aabb { min_x, min_y, max_x, max_y },
             })
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loads_trigger_obstacles_floors_and_wet_floors() {
+        let js = r#"{
+            "scene": "TestMap",
+            "fixed_dt": 0.016666,
+            "allow_oob": false,
+            "destroy_discs_oob": false,
+            "player_starting_discs": 1,
+            "bounds": {"cx": 0.0, "cy": 0.0, "w": 40.0, "h": 40.0, "rot_z": 0.0},
+            "player_spawns": [],
+            "obstacles": [
+                {"shape": "box", "name": "TrigWall", "layer": "Obstacle", "tag": "Untagged", "is_trigger": true, "cx": 5.0, "cy": 0.0, "w": 2.0, "h": 2.0, "rot_z": 0.0}
+            ],
+            "floors": [
+                {"shape": "box", "name": "MainFloor", "layer": "Floor", "is_trigger": true, "cx": 0.0, "cy": 0.0, "w": 20.0, "h": 20.0, "rot_z": 0.0}
+            ],
+            "wet_floors": [
+                {"shape": "box", "name": "IcePatch", "layer": "WetFloor", "is_trigger": true, "cx": 2.0, "cy": 2.0, "w": 4.0, "h": 4.0, "rot_z": 0.0}
+            ]
+        }"#;
+        let m = ArenaMap::from_json_str(js).unwrap();
+        assert_eq!(m.obstacles.len(), 1);
+        assert!(m.obstacles[0].is_trigger);
+        assert_eq!(m.floors.len(), 1);
+        assert_eq!(m.wet_floors.len(), 1);
+        assert!(m.is_point_on_floor(Vec2::new(0.0, 0.0)));
+        assert!(!m.is_point_on_floor(Vec2::new(15.0, 0.0)));
+        assert!(m.is_point_on_wet_floor(Vec2::new(2.0, 2.0)));
+        assert!(!m.is_point_on_wet_floor(Vec2::new(-5.0, 0.0)));
+    }
+
+    #[test]
+    fn loads_recorded_level_maps() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../maps");
+        for name in ["LevelRooms.json", "LevelEnclosed.json", "LevelMaze.json"] {
+            let p = base.join(name);
+            let m = ArenaMap::from_file(&p).expect(name);
+            assert!(!m.obstacles.is_empty(), "{name} obstacles empty");
+            assert!(!m.floors.is_empty(), "{name} floors empty");
+        }
     }
 }

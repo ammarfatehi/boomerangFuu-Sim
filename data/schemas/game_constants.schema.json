@@ -56,7 +56,22 @@
         "acceleration": { "type": "number", "exclusiveMinimum": 0, "description": "Player-diameters per second^2." },
         "deceleration": { "type": "number", "exclusiveMinimum": 0, "description": "Player-diameters per second^2." },
         "turn_rate_rad_s": { "type": "number", "exclusiveMinimum": 0 },
-        "charge_move_speed_multiplier": { "type": "number", "minimum": 0, "maximum": 1.5 }
+        "charge_move_speed_multiplier": { "type": "number", "minimum": 0, "maximum": 1.5 },
+        "walk_force_armed_wu": { "type": "number", "exclusiveMinimum": 0 },
+        "walk_force_unarmed_wu": { "type": "number", "exclusiveMinimum": 0 },
+        "drag": { "type": "number", "exclusiveMinimum": 0 },
+        "speed_limit_wu": { "type": "number", "exclusiveMinimum": 0 },
+        "edge_assist": { "type": "number", "minimum": 0, "maximum": 1.0 },
+        "wet_floor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["slide_factor", "drag", "recovery_rate"],
+          "properties": {
+            "slide_factor": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.0 },
+            "drag": { "type": "number", "minimum": 0 },
+            "recovery_rate": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        }
       }
     },
     "dash": {
@@ -114,7 +129,8 @@
         "cooldown_s": { "type": "number", "minimum": 0 },
         "lunge_speed": { "type": "number", "minimum": 0 },
         "parry_deflect_speed_multiplier": { "type": "number", "exclusiveMinimum": 0 },
-        "parry_stun_or_hitstop_s": { "type": "number", "minimum": 0 }
+        "parry_stun_or_hitstop_s": { "type": "number", "minimum": 0 },
+        "disarm_lunge_cooldown_s": { "type": "number", "minimum": 0 }
       }
     },
     "boomerang": {
@@ -156,7 +172,8 @@
         "recall_max_speed": { "type": "number", "exclusiveMinimum": 0 },
         "recall_homing_turn_rate_rad_s": { "type": "number", "exclusiveMinimum": 0 },
         "friendly_fire_self_delay_s": { "type": "number", "minimum": 0 },
-        "flies_over_water": { "type": "boolean" }
+        "flies_over_water": { "type": "boolean" },
+        "retrieve_charge_duration_s": { "type": "number", "exclusiveMinimum": 0 }
       }
     },
     "combat": {
@@ -217,7 +234,9 @@
             "move_speed_multiplier": { "type": "number", "exclusiveMinimum": 1.0 },
             "dash_cooldown_multiplier": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.0 },
             "slash_cooldown_multiplier": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.0 },
-            "charge_speed_multiplier": { "type": "number", "minimum": 1.0 }
+            "charge_speed_multiplier": { "type": "number", "minimum": 1.0 },
+            "dash_force_multiplier": { "type": "number", "exclusiveMinimum": 0 },
+            "dash_timer_start_fraction": { "type": "number", "minimum": 0, "maximum": 1.0 }
           }
         },
         "extra_boomerang": {

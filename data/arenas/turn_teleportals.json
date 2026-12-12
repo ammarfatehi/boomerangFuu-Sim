@@ -1,0 +1,644 @@
+{
+  "id": "turn_teleportals",
+  "name": "Turn Teleportals",
+  "source_scene": "Assets/Scenes/LevelTurnTeleportals.unity",
+  "box_center_wu": [
+    0.0,
+    0.0
+  ],
+  "box_rot_deg": 22.5,
+  "bounds": {
+    "min_x": -18.797,
+    "max_x": 18.797,
+    "min_y": -14.8098,
+    "max_y": 14.8098
+  },
+  "solid_walls": [
+    {
+      "type": "circle",
+      "cx": -7.9745,
+      "cy": -2.848,
+      "radius": 4.272,
+      "tag": "teleportal_pillar",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 7.9745,
+      "cy": 2.848,
+      "radius": 4.272,
+      "tag": "teleportal_pillar",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -14.6674,
+      "cy": 14.8098,
+      "radius": 0.7092,
+      "tag": "perimeter_stone_pillar",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 8.1852,
+      "cy": -14.8098,
+      "radius": 0.7092,
+      "tag": "perimeter_stone_pillar",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 18.6888,
+      "cy": -10.9649,
+      "radius": 0.7092,
+      "tag": "perimeter_stone_pillar",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 5.2973,
+      "cy": 12.6452,
+      "radius": 0.4557,
+      "tag": "bush",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -18.4552,
+      "cy": 4.4087,
+      "radius": 0.4557,
+      "tag": "perimeter_bush",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 18.1704,
+      "cy": -1.5949,
+      "radius": 0.4557,
+      "tag": "bush",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 15.6072,
+      "cy": 13.6136,
+      "radius": 0.5924,
+      "tag": "bush",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 14.6,
+          "y": -15.2938
+        },
+        {
+          "x": 14.9091,
+          "y": -15.3946
+        },
+        {
+          "x": 15.1743,
+          "y": -15.2934
+        },
+        {
+          "x": 15.3604,
+          "y": -15.0698
+        },
+        {
+          "x": 15.3545,
+          "y": -14.6118
+        },
+        {
+          "x": 15.0105,
+          "y": -14.3363
+        },
+        {
+          "x": 14.4916,
+          "y": -14.4851
+        },
+        {
+          "x": 14.386,
+          "y": -15.0981
+        }
+      ],
+      "tag": "perimeter_pot",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -1.2864,
+          "y": 9.0098
+        },
+        {
+          "x": -1.8278,
+          "y": 7.6463
+        },
+        {
+          "x": -1.0722,
+          "y": 6.8809
+        },
+        {
+          "x": 0.3676,
+          "y": 6.8828
+        },
+        {
+          "x": 0.9661,
+          "y": 8.3176
+        },
+        {
+          "x": -0.4504,
+          "y": 9.2749
+        }
+      ],
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -1.3872,
+          "y": 14.3272
+        },
+        {
+          "x": -0.6319,
+          "y": 15.2675
+        },
+        {
+          "x": -1.3854,
+          "y": 15.926
+        },
+        {
+          "x": -2.6582,
+          "y": 14.6532
+        },
+        {
+          "x": -2.2605,
+          "y": 14.071
+        }
+      ],
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -3.0944,
+          "y": -12.1851
+        },
+        {
+          "x": -1.3879,
+          "y": -12.3716
+        },
+        {
+          "x": -0.4902,
+          "y": -11.0905
+        },
+        {
+          "x": -2.8585,
+          "y": -9.6596
+        },
+        {
+          "x": -3.8609,
+          "y": -10.8548
+        }
+      ],
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -4.7605,
+      "cy": -0.9826,
+      "half_w": 1.4952,
+      "half_h": 0.5853,
+      "angle_rad": 2.0944,
+      "tag": "teleportal_pillar",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -11.2312,
+      "cy": -0.9683,
+      "half_w": 1.4952,
+      "half_h": 0.5853,
+      "angle_rad": 1.0472,
+      "tag": "teleportal_pillar",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 11.2312,
+      "cy": 0.9683,
+      "half_w": 1.4952,
+      "half_h": 0.5853,
+      "angle_rad": -2.0944,
+      "tag": "teleportal_pillar",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 4.7605,
+      "cy": 0.9826,
+      "half_w": 1.4952,
+      "half_h": 0.5853,
+      "angle_rad": -1.0472,
+      "tag": "teleportal_pillar",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -7.9745,
+      "cy": -6.5989,
+      "half_w": 1.4952,
+      "half_h": 0.5853,
+      "angle_rad": 0.0,
+      "tag": "teleportal_pillar",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 7.9745,
+      "cy": 6.5989,
+      "half_w": 1.4952,
+      "half_h": 0.5853,
+      "angle_rad": 3.1416,
+      "tag": "teleportal_pillar",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -2.4265,
+      "cy": 13.8528,
+      "half_w": 2.1844,
+      "half_h": 0.769,
+      "angle_rad": 0.7854,
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -17.7147,
+      "cy": -9.0396,
+      "half_w": 2.5205,
+      "half_h": 0.5924,
+      "angle_rad": -0.2618,
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 2.4493,
+      "cy": -7.1201,
+      "half_w": 2.6885,
+      "half_h": 0.769,
+      "angle_rad": -1.309,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -17.3221,
+      "cy": 13.8239,
+      "half_w": 0.4272,
+      "half_h": 1.481,
+      "angle_rad": -0.7854,
+      "tag": "perimeter_stone_pillar",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -18.797,
+      "cy": 7.5587,
+      "half_w": 0.4272,
+      "half_h": 2.2215,
+      "angle_rad": 0.0,
+      "tag": "perimeter_stone_pillar",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 18.797,
+      "cy": -7.8634,
+      "half_w": 0.4272,
+      "half_h": 1.8512,
+      "angle_rad": 0.0,
+      "tag": "perimeter_stone_pillar",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 11.4605,
+      "cy": -14.8098,
+      "half_w": 0.4272,
+      "half_h": 2.2215,
+      "angle_rad": -1.5708,
+      "tag": "perimeter_stone_pillar",
+      "is_interactive": true,
+      "is_oob": false
+    }
+  ],
+  "breakable_props": [
+    {
+      "id": "turn_teleportals_prop_01",
+      "kind": "crate",
+      "shape": {
+        "type": "circle",
+        "cx": 11.0276,
+        "cy": -8.4017,
+        "radius": 0.4956,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "turn_teleportals_prop_02",
+      "kind": "crate",
+      "shape": {
+        "type": "circle",
+        "cx": -3.4119,
+        "cy": -9.108,
+        "radius": 0.3987,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "turn_teleportals_prop_03",
+      "kind": "crate",
+      "shape": {
+        "type": "circle",
+        "cx": -4.8986,
+        "cy": 12.2123,
+        "radius": 0.3845,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "turn_teleportals_prop_04",
+      "kind": "crate",
+      "shape": {
+        "type": "circle",
+        "cx": 17.316,
+        "cy": 7.7125,
+        "radius": 0.3845,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "turn_teleportals_prop_05",
+      "kind": "crate",
+      "shape": {
+        "type": "circle",
+        "cx": 10.4081,
+        "cy": -6.8711,
+        "radius": 0.3418,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "turn_teleportals_prop_06",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": -12.8476,
+        "cy": 7.5494,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.5236,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "turn_teleportals_prop_07",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": -13.4199,
+        "cy": 7.1542,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "turn_teleportals_prop_08",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": -12.0529,
+        "cy": 7.1486,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "turn_teleportals_prop_09",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": -12.7421,
+        "cy": 8.3903,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.7854,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "turn_teleportals_prop_10",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": 0.319,
+        "cy": -6.3283,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    }
+  ],
+  "lethal_hazards": [],
+  "floor_shapes": [
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 0.0,
+      "half_w": 85.4409,
+      "half_h": 85.4409,
+      "angle_rad": 0.0
+    }
+  ],
+  "wet_floor_shapes": [],
+  "player_spawns": [
+    {
+      "x": -14.8098,
+      "y": 11.3921
+    },
+    {
+      "x": -14.8098,
+      "y": -11.3921
+    },
+    {
+      "x": 14.8098,
+      "y": -11.3921
+    },
+    {
+      "x": 14.8098,
+      "y": 11.3921
+    },
+    {
+      "x": 0.0,
+      "y": -9.1137
+    },
+    {
+      "x": 0.0,
+      "y": 11.3921
+    }
+  ],
+  "powerup_spawns": [
+    {
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "x": -17.0882,
+      "y": 0.0
+    },
+    {
+      "x": 15.6642,
+      "y": 0.0
+    },
+    {
+      "x": -8.5441,
+      "y": 5.2404
+    },
+    {
+      "x": -7.1201,
+      "y": -13.101
+    },
+    {
+      "x": 8.5441,
+      "y": -6.5505
+    },
+    {
+      "x": 7.1201,
+      "y": 9.1707
+    },
+    {
+      "x": -7.1201,
+      "y": 13.101
+    }
+  ]
+}

@@ -1,0 +1,414 @@
+{
+  "id": "moving",
+  "name": "Moving",
+  "source_scene": "Assets/Scenes/LevelMoving.unity",
+  "box_center_wu": [
+    0.0,
+    0.0
+  ],
+  "box_rot_deg": 45.0,
+  "bounds": {
+    "min_x": -15.0946,
+    "max_x": 15.0946,
+    "min_y": -11.6769,
+    "max_y": 11.6769
+  },
+  "solid_walls": [
+    {
+      "type": "circle",
+      "cx": 7.234,
+      "cy": -2.6202,
+      "radius": 0.4272,
+      "tag": "tree_green",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -4.5796,
+      "cy": 3.8619,
+      "radius": 0.2734,
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -3.7822,
+      "cy": 4.7961,
+      "radius": 0.2734,
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -4.6708,
+      "cy": 4.9954,
+      "radius": 0.2734,
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 14.2322,
+          "y": -3.0105
+        },
+        {
+          "x": 12.8834,
+          "y": -3.1958
+        },
+        {
+          "x": 12.959,
+          "y": -4.6103
+        },
+        {
+          "x": 14.984,
+          "y": -4.6103
+        },
+        {
+          "x": 15.1307,
+          "y": -3.6287
+        }
+      ],
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 14.2112,
+          "y": 4.9341
+        },
+        {
+          "x": 13.3853,
+          "y": 4.4652
+        },
+        {
+          "x": 13.3133,
+          "y": 3.409
+        },
+        {
+          "x": 14.7676,
+          "y": 3.3717
+        },
+        {
+          "x": 14.9098,
+          "y": 4.413
+        }
+      ],
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -11.3921,
+      "cy": 8.5441,
+      "half_w": 2.2784,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "moving_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 11.3921,
+      "cy": -8.5441,
+      "half_w": 2.2784,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "moving_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 11.3921,
+      "cy": 8.5441,
+      "half_w": 2.2784,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "moving_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -11.3921,
+      "cy": -8.5441,
+      "half_w": 2.2784,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "moving_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -14.2401,
+      "cy": -3.9872,
+      "half_w": 0.7177,
+      "half_h": 0.6633,
+      "angle_rad": 0.0,
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 14.2401,
+      "cy": 7.1201,
+      "half_w": 0.5696,
+      "half_h": 3.4176,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 12.5313,
+      "cy": -10.8225,
+      "half_w": 0.5696,
+      "half_h": 2.2215,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 0.0,
+      "half_w": 0.5696,
+      "half_h": 1.2816,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -2.848,
+      "cy": -6.2657,
+      "half_w": 0.5696,
+      "half_h": 2.905,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 14.2401,
+      "cy": -6.9777,
+      "half_w": 0.5696,
+      "half_h": 3.5031,
+      "angle_rad": 3.1416,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -8.5441,
+      "cy": 0.0,
+      "half_w": 0.5696,
+      "half_h": 3.4176,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -9.1137,
+      "cy": -10.8225,
+      "half_w": 0.5696,
+      "half_h": 5.6391,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -2.848,
+      "cy": 6.2657,
+      "half_w": 0.5696,
+      "half_h": 2.905,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 9.1137,
+      "cy": 10.8225,
+      "half_w": 0.5696,
+      "half_h": 5.6955,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 2.848,
+      "cy": 6.2657,
+      "half_w": 0.5696,
+      "half_h": 2.905,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -12.5313,
+      "cy": 10.8225,
+      "half_w": 0.5696,
+      "half_h": 2.2727,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -14.2401,
+      "cy": 6.8353,
+      "half_w": 0.5696,
+      "half_h": 3.4176,
+      "angle_rad": 3.1416,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 8.5441,
+      "cy": 0.0,
+      "half_w": 0.5696,
+      "half_h": 3.4176,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 2.848,
+      "cy": -6.2657,
+      "half_w": 0.5696,
+      "half_h": 2.905,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -14.2401,
+      "cy": -5.9809,
+      "half_w": 0.5696,
+      "half_h": 2.5632,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -14.2401,
+      "cy": 3.9872,
+      "half_w": 0.6946,
+      "half_h": 0.627,
+      "angle_rad": 0.0,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    }
+  ],
+  "breakable_props": [],
+  "lethal_hazards": [],
+  "floor_shapes": [
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 0.0,
+      "half_w": 42.7204,
+      "half_h": 42.7204,
+      "angle_rad": 0.0
+    }
+  ],
+  "wet_floor_shapes": [],
+  "player_spawns": [
+    {
+      "x": 0.0,
+      "y": 10.8225
+    },
+    {
+      "x": -14.2401,
+      "y": 0.0
+    },
+    {
+      "x": 0.0,
+      "y": -10.8225
+    },
+    {
+      "x": 14.2401,
+      "y": 0.0
+    },
+    {
+      "x": -5.1265,
+      "y": 0.0
+    },
+    {
+      "x": 5.1265,
+      "y": 0.0
+    }
+  ],
+  "powerup_spawns": [
+    {
+      "x": 0.0,
+      "y": 2.9904
+    },
+    {
+      "x": 6.6929,
+      "y": -8.9713
+    },
+    {
+      "x": -6.6929,
+      "y": 8.9713
+    },
+    {
+      "x": -10.0393,
+      "y": -4.984
+    },
+    {
+      "x": 10.0393,
+      "y": 4.984
+    },
+    {
+      "x": -1.1155,
+      "y": -3.9872
+    },
+    {
+      "x": 11.1548,
+      "y": -3.9872
+    },
+    {
+      "x": -11.1548,
+      "y": 3.9872
+    }
+  ]
+}

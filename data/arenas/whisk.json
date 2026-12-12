@@ -1,0 +1,298 @@
+{
+  "id": "whisk",
+  "name": "Whisk",
+  "source_scene": "Assets/Scenes/LevelWhisk.unity",
+  "box_center_wu": [
+    0.0,
+    0.0
+  ],
+  "box_rot_deg": 0.0,
+  "bounds": {
+    "min_x": -19.9362,
+    "max_x": 19.9362,
+    "min_y": -15.6642,
+    "max_y": 15.6642
+  },
+  "solid_walls": [
+    {
+      "type": "circle",
+      "cx": 20.1754,
+      "cy": 11.6427,
+      "radius": 0.5517,
+      "tag": "perimeter_tree_green",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 19.2128,
+      "cy": -13.6193,
+      "radius": 0.4545,
+      "tag": "tree_yellow",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -8.601,
+      "cy": 11.2212,
+      "half_w": 1.251,
+      "half_h": 2.502,
+      "angle_rad": -1.257,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -1.7658,
+      "cy": -12.4174,
+      "half_w": 1.251,
+      "half_h": 2.502,
+      "angle_rad": -1.257,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 5.8669,
+      "cy": 11.563,
+      "half_w": 1.251,
+      "half_h": 2.502,
+      "angle_rad": 1.5708,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 5.9809,
+      "cy": 3.4101,
+      "half_w": 4.8935,
+      "half_h": 1.2674,
+      "angle_rad": 1.5708,
+      "tag": "whisk",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -5.9809,
+      "cy": -3.4175,
+      "half_w": 4.9088,
+      "half_h": 1.2674,
+      "angle_rad": -1.5708,
+      "tag": "whisk",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -16.6895,
+      "cy": 5.0125,
+      "half_w": 3.1691,
+      "half_h": 1.251,
+      "angle_rad": 1.2001,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 17.316,
+      "cy": 3.6455,
+      "half_w": 3.1691,
+      "half_h": 1.251,
+      "angle_rad": 1.8573,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -13.8984,
+      "cy": -8.8289,
+      "half_w": 3.1691,
+      "half_h": 1.251,
+      "angle_rad": 2.4122,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 14.411,
+      "cy": -10.139,
+      "half_w": 3.1691,
+      "half_h": 1.251,
+      "angle_rad": 0.6865,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    }
+  ],
+  "breakable_props": [
+    {
+      "id": "whisk_prop_01",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": 14.9863,
+        "cy": 4.4429,
+        "radius": 0.4956,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "whisk_prop_02",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": 8.8859,
+        "cy": 10.7656,
+        "radius": 0.4956,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "whisk_prop_03",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": 9.4555,
+        "cy": 12.2693,
+        "radius": 0.3845,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "whisk_prop_04",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": -4.4828,
+        "cy": -11.0219,
+        "radius": 0.3418,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    }
+  ],
+  "lethal_hazards": [],
+  "floor_shapes": [
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 0.0,
+      "half_w": 56.9606,
+      "half_h": 34.1763,
+      "angle_rad": 0.0
+    }
+  ],
+  "wet_floor_shapes": [
+    {
+      "type": "circle",
+      "cx": -5.9809,
+      "cy": 0.0,
+      "radius": 8.6087
+    },
+    {
+      "type": "circle",
+      "cx": 5.9809,
+      "cy": 0.0,
+      "radius": 8.6087
+    }
+  ],
+  "player_spawns": [
+    {
+      "x": -16.1597,
+      "y": 10.9421
+    },
+    {
+      "x": -16.1369,
+      "y": -12.6908
+    },
+    {
+      "x": 5.6391,
+      "y": -13.4541
+    },
+    {
+      "x": 15.5218,
+      "y": 10.6175
+    },
+    {
+      "x": 17.6236,
+      "y": -3.8562
+    },
+    {
+      "x": -2.455,
+      "y": 11.506
+    }
+  ],
+  "powerup_spawns": [
+    {
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "x": -18.2274,
+      "y": -1.3955
+    },
+    {
+      "x": -6.0758,
+      "y": -11.1643
+    },
+    {
+      "x": 16.7084,
+      "y": -13.9554
+    },
+    {
+      "x": 10.6326,
+      "y": 2.7911
+    },
+    {
+      "x": -9.1137,
+      "y": 5.5822
+    },
+    {
+      "x": 10.6326,
+      "y": -6.9777
+    },
+    {
+      "x": -9.1137,
+      "y": -2.7911
+    }
+  ]
+}

@@ -20,6 +20,13 @@
     "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
     "name": { "type": "string", "minLength": 1 },
     "source_scene": { "type": "string", "minLength": 1 },
+    "box_center_wu": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "number" }
+    },
+    "box_rot_deg": { "type": "number" },
     "bounds": {
       "type": "object",
       "additionalProperties": false,
@@ -69,6 +76,14 @@
         }
       }
     },
+    "floor_shapes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/shape" }
+    },
+    "wet_floor_shapes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/shape" }
+    },
     "player_spawns": {
       "type": "array",
       "minItems": 6,
@@ -103,7 +118,9 @@
             "half_w": { "type": "number", "exclusiveMinimum": 0 },
             "half_h": { "type": "number", "exclusiveMinimum": 0 },
             "angle_rad": { "type": "number" },
-            "tag": { "type": "string" }
+            "tag": { "type": "string" },
+            "is_interactive": { "type": "boolean" },
+            "is_oob": { "type": "boolean" }
           }
         },
         {
@@ -115,7 +132,9 @@
             "cx": { "type": "number" },
             "cy": { "type": "number" },
             "radius": { "type": "number", "exclusiveMinimum": 0 },
-            "tag": { "type": "string" }
+            "tag": { "type": "string" },
+            "is_interactive": { "type": "boolean" },
+            "is_oob": { "type": "boolean" }
           }
         },
         {
@@ -129,7 +148,9 @@
               "minItems": 3,
               "items": { "$ref": "#/$defs/point2d" }
             },
-            "tag": { "type": "string" }
+            "tag": { "type": "string" },
+            "is_interactive": { "type": "boolean" },
+            "is_oob": { "type": "boolean" }
           }
         }
       ]

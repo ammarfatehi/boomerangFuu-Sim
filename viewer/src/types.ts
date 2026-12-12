@@ -11,6 +11,8 @@ export interface ObbShape {
   half_h: number;
   angle_rad: number;
   tag?: string;
+  is_interactive?: boolean;
+  is_oob?: boolean;
 }
 
 export interface CircleShape {
@@ -19,12 +21,16 @@ export interface CircleShape {
   cy: number;
   radius: number;
   tag?: string;
+  is_interactive?: boolean;
+  is_oob?: boolean;
 }
 
 export interface PolygonShape {
   type: 'polygon';
   vertices: Point2D[];
   tag?: string;
+  is_interactive?: boolean;
+  is_oob?: boolean;
 }
 
 export type ArenaShape = ObbShape | CircleShape | PolygonShape;
@@ -52,6 +58,19 @@ export interface ArenaBounds {
   max_y: number;
 }
 
+export type BiomeId =
+  | 'meadow'
+  | 'temple'
+  | 'island'
+  | 'jungle'
+  | 'dojo'
+  | 'kitchen'
+  | 'winter'
+  | 'ruins'
+  | 'desert'
+  | 'volcano'
+  | (string & {});
+
 export interface ArenaData {
   id: string;
   name: string;
@@ -60,8 +79,71 @@ export interface ArenaData {
   solid_walls: ArenaShape[];
   breakable_props: BreakableProp[];
   lethal_hazards: LethalHazard[];
+  floor_shapes?: ArenaShape[];
+  wet_floor_shapes?: ArenaShape[];
   player_spawns: Point2D[];
   powerup_spawns: Point2D[];
+  /** Optional runtime-attached biome hint from data/arenas/manifest.json */
+  biome?: BiomeId;
+}
+
+export interface ArenaManifestEntry {
+  id: string;
+  name: string;
+  file: string;
+  biome: BiomeId;
+  wikiName?: string;
+  source: 'extracted' | 'replica';
+  description?: string;
+  tags?: string[];
+}
+
+export interface ArenaManifest {
+  version?: number;
+  arenas: ArenaManifestEntry[];
+}
+
+export interface ReplicaHatDef {
+  id: string;
+  name: string;
+  emoji: string;
+  color: string;
+  accent?: string;
+  description?: string;
+}
+
+export interface ReplicaCharacterDef {
+  id: string;
+  index: number;
+  name: string;
+  emoji: string;
+  dlc: string;
+  body: string;
+  accent: string;
+  outline: string;
+  blade: string;
+  defaultHat?: string;
+  description?: string;
+  wikiUrl?: string;
+}
+
+export interface CharacterMeshOptions {
+  hatId?: string | null;
+  scale?: number;
+}
+
+export type ReplicaAssetCategory = 'powerup' | 'hazard' | 'prop' | 'biome';
+
+export interface ReplicaAssetDef {
+  id: string;
+  name: string;
+  category: ReplicaAssetCategory;
+  emoji: string;
+  color: string;
+  accent?: string;
+  description: string;
+  gameplayRole?: string;
+  wikiUrl?: string;
 }
 
 export type PowerupKind =

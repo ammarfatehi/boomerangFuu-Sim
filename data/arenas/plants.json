@@ -1,0 +1,255 @@
+{
+  "id": "plants",
+  "name": "Plants",
+  "source_scene": "Assets/Scenes/LevelPlants.unity",
+  "box_center_wu": [
+    0.0,
+    0.0
+  ],
+  "box_rot_deg": 0.0,
+  "bounds": {
+    "min_x": -15.6642,
+    "max_x": 15.6642,
+    "min_y": -12.2465,
+    "max_y": 12.2465
+  },
+  "solid_walls": [
+    {
+      "type": "circle",
+      "cx": -15.9337,
+      "cy": -12.0509,
+      "radius": 0.3554,
+      "tag": "perimeter_bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -15.9176,
+      "cy": -12.6229,
+      "radius": 0.3554,
+      "tag": "perimeter_bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 0.0,
+      "cy": 0.0,
+      "radius": 0.5696,
+      "tag": "tree_birch",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 5.5366,
+      "cy": -5.548,
+      "half_w": 0.5696,
+      "half_h": 1.2816,
+      "angle_rad": 2.3562,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 5.5878,
+      "cy": 5.6163,
+      "half_w": 0.5696,
+      "half_h": 1.2816,
+      "angle_rad": -2.3562,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -5.7359,
+      "cy": -5.548,
+      "half_w": 0.5696,
+      "half_h": 1.2816,
+      "angle_rad": 0.7854,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    }
+  ],
+  "breakable_props": [],
+  "lethal_hazards": [],
+  "floor_shapes": [
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": -8.5441,
+      "half_w": 10.2529,
+      "half_h": 1.7088,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": -3.4176,
+      "half_w": 3.4176,
+      "half_h": 3.4176,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": -6.8353,
+      "cy": 3.4176,
+      "half_w": 3.4176,
+      "half_h": 3.4176,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 8.5441,
+      "half_w": 10.2529,
+      "half_h": 1.7088,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 27.9107,
+      "cy": 0.0,
+      "half_w": 14.2401,
+      "half_h": 28.4803,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": -11.9617,
+      "cy": 0.0,
+      "half_w": 1.7088,
+      "half_h": 9.6833,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": -27.9107,
+      "cy": 0.0,
+      "half_w": 14.2401,
+      "half_h": 28.4803,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 6.8353,
+      "cy": 3.4176,
+      "half_w": 3.4176,
+      "half_h": 3.4176,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 6.8353,
+      "cy": -3.4176,
+      "half_w": 3.4176,
+      "half_h": 3.4176,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": -19.6514,
+      "half_w": 13.6705,
+      "half_h": 9.9681,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 11.9617,
+      "cy": 0.0,
+      "half_w": 1.7088,
+      "half_h": 9.6833,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 19.6514,
+      "half_w": 13.6705,
+      "half_h": 9.9681,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": -6.8353,
+      "cy": -3.4176,
+      "half_w": 3.4176,
+      "half_h": 3.4176,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 3.4176,
+      "half_w": 3.4176,
+      "half_h": 3.4176,
+      "angle_rad": 0.0
+    }
+  ],
+  "wet_floor_shapes": [],
+  "player_spawns": [
+    {
+      "x": -11.3352,
+      "y": 8.846
+    },
+    {
+      "x": -10.9421,
+      "y": -9.4213
+    },
+    {
+      "x": 10.6231,
+      "y": -9.7573
+    },
+    {
+      "x": 10.9535,
+      "y": 8.0087
+    },
+    {
+      "x": -2.8139,
+      "y": 2.8423
+    },
+    {
+      "x": 3.6683,
+      "y": -2.1588
+    }
+  ],
+  "powerup_spawns": [
+    {
+      "x": -2.3259,
+      "y": 0.0
+    },
+    {
+      "x": 13.9554,
+      "y": -1.0538
+    },
+    {
+      "x": -13.9554,
+      "y": 0.0
+    },
+    {
+      "x": 2.3259,
+      "y": 10.5377
+    },
+    {
+      "x": 1.1629,
+      "y": -10.5377
+    },
+    {
+      "x": -4.6518,
+      "y": 8.4301
+    },
+    {
+      "x": 8.1406,
+      "y": 3.1613
+    },
+    {
+      "x": -8.1406,
+      "y": -3.1613
+    }
+  ]
+}

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 use std::ops::{Add, AddAssign, Div, Mul, MulAssign, Neg, Sub, SubAssign};
 
-pub const FIXED_DT: f32 = 1.0 / 60.0; // matches globalgamemanagers 0.016666s
+pub const FIXED_DT: f32 = 0.016666; // exact TimeManager.asset Fixed Timestep (0.0166660007s)
 pub const RAD2DEG: f32 = 180.0 / PI;
 pub const DEG2RAD: f32 = PI / 180.0;
 

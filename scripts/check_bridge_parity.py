@@ -30,9 +30,12 @@ if str(REPO_ROOT) not in sys.path:
 
 from training.bridge_obs import (
     PLAYER_DIAMETER_WU,
+    get_arena_unity_transform,
     load_arena_dict,
     load_game_constants,
     resolve_arena_id,
+    unity_pos_to_arena_pd,
+    unity_vec_to_arena,
 )
 
 
@@ -139,25 +142,41 @@ def _rasterize_recorder_colliders(
     gy: np.ndarray,
     colliders: list[dict[str, Any]],
     inv_wu: float,
+    arena_dict: dict[str, Any] | None = None,
 ) -> np.ndarray:
+    wu_per_pd = 1.0 / max(inv_wu, 1e-9)
+    if arena_dict is not None:
+        _, _, box_rot_deg, _, _ = get_arena_unity_transform(arena_dict)
+    else:
+        box_rot_deg = 0.0
+    box_rot_rad = math.radians(box_rot_deg)
+
+    def _pt(wx: float, wy: float) -> tuple[float, float]:
+        if arena_dict is not None:
+            return unity_pos_to_arena_pd(wx, wy, arena_dict, wu_per_pd=wu_per_pd)
+        return wx * inv_wu, wy * inv_wu
+
     mask = np.zeros(gx.shape, dtype=bool)
     for obj in colliders:
         shape = str(obj.get("shape", "")).lower()
         if shape == "box":
-            cx = float(obj["cx"]) * inv_wu
-            cy = float(obj["cy"]) * inv_wu
-            hw = float(obj["w"]) * 0.5 * inv_wu
-            hh = float(obj["h"]) * 0.5 * inv_wu
-            ang = math.radians(float(obj.get("rot_z", 0.0)))
-            mask |= _rasterize_obb(gx, gy, cx, cy, hw, hh, ang)
+            corners = obj.get("corners")
+            if isinstance(corners, list) and len(corners) >= 3:
+                verts = [_pt(float(pt[0]), float(pt[1])) for pt in corners]
+                mask |= _point_in_polygon_grid(gx, gy, verts)
+            else:
+                cx, cy = _pt(float(obj["cx"]), float(obj["cy"]))
+                hw = float(obj["w"]) * 0.5 * inv_wu
+                hh = float(obj["h"]) * 0.5 * inv_wu
+                ang = math.radians(float(obj.get("rot_z", 0.0))) - box_rot_rad
+                mask |= _rasterize_obb(gx, gy, cx, cy, hw, hh, ang)
         elif shape == "circle":
-            cx = float(obj["cx"]) * inv_wu
-            cy = float(obj["cy"]) * inv_wu
+            cx, cy = _pt(float(obj["cx"]), float(obj["cy"]))
             rad = float(obj.get("r", obj.get("radius", 0.0))) * inv_wu
             mask |= _rasterize_circle(gx, gy, cx, cy, rad)
         elif shape == "polygon":
             for path in obj.get("paths", []):
-                verts = [(float(pt[0]) * inv_wu, float(pt[1]) * inv_wu) for pt in path]
+                verts = [_pt(float(pt[0]), float(pt[1])) for pt in path]
                 mask |= _point_in_polygon_grid(gx, gy, verts)
     return mask
 
@@ -235,10 +254,18 @@ def compare_maps(
     rec = json.loads(recorder_map_path.read_text(encoding="utf-8"))
     sim = json.loads(sim_arena_path.read_text(encoding="utf-8"))
 
-    # 1. Bounds & coordinate alignment
+    # 1. Bounds & coordinate alignment (applying arena's box_center_wu / -box_rot_deg transform)
     rb = rec["bounds"]
-    rec_cx = float(rb["cx"]) * inv_wu
-    rec_cy = float(rb["cy"]) * inv_wu
+    # If arena_dict lacks box_center_wu/box_rot_deg, fall back to recorder map bounds transform
+    if "box_center_wu" not in sim and "box_rot_deg" not in sim:
+        sim_tf = {
+            "box_center_wu": [float(rb["cx"]), float(rb["cy"])],
+            "box_rot_deg": float(rb.get("rot_z", 0.0)),
+        }
+    else:
+        sim_tf = sim
+
+    rec_cx, rec_cy = unity_pos_to_arena_pd(float(rb["cx"]), float(rb["cy"]), sim_tf, wu_per_pd=wu_per_pd)
     rec_w = float(rb["w"]) * inv_wu
     rec_h = float(rb["h"]) * inv_wu
     rec_min_x, rec_max_x = rec_cx - rec_w * 0.5, rec_cx + rec_w * 0.5
@@ -271,7 +298,10 @@ def compare_maps(
     }
 
     # 2. Player spawns
-    rec_spawns = [(float(s["x"]) * inv_wu, float(s["y"]) * inv_wu) for s in rec.get("player_spawns", [])]
+    rec_spawns = [
+        unity_pos_to_arena_pd(float(s["x"]), float(s["y"]), sim_tf, wu_per_pd=wu_per_pd)
+        for s in rec.get("player_spawns", [])
+    ]
     sim_spawns = [(float(s["x"]), float(s["y"])) for s in sim.get("player_spawns", [])]
     spawns_report = _match_spawns(rec_spawns, sim_spawns)
 
@@ -282,7 +312,7 @@ def compare_maps(
     cell_area = grid_step_pd * grid_step_pd
 
     rec_obstacles = list(rec.get("obstacles", []))
-    rec_wall_mask = _rasterize_recorder_colliders(gx, gy, rec_obstacles, inv_wu)
+    rec_wall_mask = _rasterize_recorder_colliders(gx, gy, rec_obstacles, inv_wu, sim_tf)
     sim_wall_shapes = list(sim.get("solid_walls", [])) + [
         p["shape"] for p in sim.get("breakable_props", []) if "shape" in p
     ]
@@ -291,7 +321,7 @@ def compare_maps(
     # Count recorder obstacles overlapping playable bounds
     in_bounds_rec_obs = 0
     for obj in rec_obstacles:
-        m = _rasterize_recorder_colliders(gx, gy, [obj], inv_wu)
+        m = _rasterize_recorder_colliders(gx, gy, [obj], inv_wu, sim_tf)
         if np.any(m):
             in_bounds_rec_obs += 1
 
@@ -301,20 +331,26 @@ def compare_maps(
     wall_metrics["sim_solid_walls"] = len(sim.get("solid_walls", []))
     wall_metrics["sim_breakable_props"] = len(sim.get("breakable_props", []))
 
-    # 4. Water hazards: recorder walkable `floors` complement vs sim `lethal_hazards`
+    # 4. Water hazards: recorder walkable `floors` complement vs sim exact `floor_shapes` complement
+    #    (falling back to `lethal_hazards` when `floor_shapes` is absent).
     rec_floors = list(rec.get("floors", []))
     if rec_floors:
-        rec_floor_mask = _rasterize_recorder_colliders(gx, gy, rec_floors, inv_wu)
+        rec_floor_mask = _rasterize_recorder_colliders(gx, gy, rec_floors, inv_wu, sim_tf)
         rec_water_mask = ~rec_floor_mask
     else:
         rec_water_mask = np.zeros(gx.shape, dtype=bool)
 
+    sim_floor_shapes = list(sim.get("floor_shapes", []))
     sim_hazard_shapes = [
         h["shape"] for h in sim.get("lethal_hazards", []) if h.get("kills_player", True) and "shape" in h
     ]
-    sim_water_mask = _rasterize_sim_shapes(gx, gy, sim_hazard_shapes)
+    if sim_floor_shapes:
+        sim_water_mask = ~_rasterize_sim_shapes(gx, gy, sim_floor_shapes)
+    else:
+        sim_water_mask = _rasterize_sim_shapes(gx, gy, sim_hazard_shapes)
     water_metrics = _mask_metrics(rec_water_mask, sim_water_mask, cell_area)
     water_metrics["recorder_floor_polygons"] = len(rec_floors)
+    water_metrics["sim_floor_shapes"] = len(sim_floor_shapes)
     water_metrics["sim_lethal_hazards"] = len(sim_hazard_shapes)
 
     return {
@@ -360,14 +396,202 @@ def _build_aligned_sim_core(
     return SimCore(constants_json, json.dumps(custom_arena), 0, active_players)
 
 
+def _classify_mechanic(pa: dict[str, Any], pb: dict[str, Any]) -> str:
+    """Bucket a player tick transition `(pa -> pb)` by active mechanic."""
+    if pb.get("is_dashing") and not pa.get("is_dashing"):
+        return "dash_start"
+    if pa.get("is_dashing") or pb.get("is_dashing"):
+        return "dash"
+    if float(pb.get("push_timer", 0.0)) > float(pa.get("push_timer", 0.0)) + 1e-4:
+        return "push_start"
+    if float(pa.get("push_timer", 0.0)) > 0.0 or float(pb.get("push_timer", 0.0)) > 0.0 or pa.get("is_stunned") or pb.get("is_stunned"):
+        return "pushback"
+    if pb.get("is_lunging") and not pa.get("is_lunging"):
+        return "slash_start"
+    if float(pa.get("lunge_timer", 0.0)) > 0.0:
+        return "slash_lunge"
+    if pa.get("is_lunging") or pb.get("is_lunging") or pa.get("is_attacking") or pb.get("is_attacking"):
+        return "slash_coast"
+    if pa.get("is_aiming") or pb.get("is_aiming") or float(pb.get("retrieve_charge", 0.0)) > 0.0:
+        return "aim"
+    if float(pb.get("slide_factor", 1.0)) < 1.0 or float(pa.get("slide_factor", 1.0)) < 1.0:
+        return "slide"
+    return "walk"
+
+
+def _facing_rad_from_player(
+    p: dict[str, Any],
+    arena_dict: dict[str, Any],
+    coords_in_pd: bool,
+) -> float:
+    up = p.get("up")
+    if isinstance(up, (list, tuple)) and len(up) >= 2:
+        ux, uy = unity_vec_to_arena(float(up[0]), float(up[1]), arena_dict, scale=1.0, coords_in_pd=coords_in_pd)
+        if math.hypot(ux, uy) > 1e-6:
+            return math.atan2(uy, ux)
+    rot_z = float(p.get("rot_z", 0.0))
+    r = math.radians(rot_z)
+    ux, uy = unity_vec_to_arena(-math.sin(r), math.cos(r), arena_dict, scale=1.0, coords_in_pd=coords_in_pd)
+    return math.atan2(uy, ux)
+
+
+def _load_player_state_into_sim(
+    sim: Any,
+    slot: int,
+    p: dict[str, Any],
+    next_p: dict[str, Any] | None,
+    arena_dict: dict[str, Any],
+    *,
+    wu_per_pd: float,
+    coords_in_pd: bool,
+) -> None:
+    """Initialize full player kinematics & state into `SimCore` (gracefully handles optional fields)."""
+    if not hasattr(sim, "debug_set_player_kinematics"):
+        return
+    scale = 1.0 if coords_in_pd else (1.0 / wu_per_pd)
+    alive = str(p.get("state", "Alive")).lower() not in {"dead", "dying", "sliced", "inactive"}
+    pos = p.get("pos", (0.0, 0.0))
+    vel = p.get("vel", (0.0, 0.0))
+    px, py = unity_pos_to_arena_pd(float(pos[0]), float(pos[1]), arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)
+    vx, vy = unity_vec_to_arena(float(vel[0]), float(vel[1]), arena_dict, scale=scale, coords_in_pd=coords_in_pd)
+    facing = _facing_rad_from_player(p, arena_dict, coords_in_pd)
+    has_discs = int(p.get("has_discs", p.get("boomerangs_held", 1)))
+    is_disarmed = bool(p.get("is_disarmed", False))
+    try:
+        sim.debug_set_player_kinematics(slot, px, py, vx, vy, facing, has_discs, alive, is_disarmed)
+    except TypeError:
+        sim.debug_set_player_kinematics(slot, px, py, vx, vy, facing, has_discs, alive)
+
+    if not hasattr(sim, "debug_set_player_fields"):
+        return
+
+    dash_dir = p.get("dash_dir", (0.0, 0.0))
+    ddx, ddy = unity_vec_to_arena(float(dash_dir[0]), float(dash_dir[1]), arena_dict, scale=1.0, coords_in_pd=coords_in_pd)
+    lunge_dir = p.get("lunge_dir", (0.0, 0.0))
+    ldx, ldy = unity_vec_to_arena(float(lunge_dir[0]), float(lunge_dir[1]), arena_dict, scale=1.0, coords_in_pd=coords_in_pd)
+    push_dir = p.get("push_dir", (0.0, 0.0))
+    pdx, pdy = unity_vec_to_arena(float(push_dir[0]), float(push_dir[1]), arena_dict, scale=1.0, coords_in_pd=coords_in_pd)
+
+    ref_can = next_p if next_p is not None else p
+    prev_inp = p.get("inp", {})
+    next_inp = (next_p or {}).get("inp", {})
+    # Tap-throw `tr=1` when `th=0`: mark prev_throw_hold so release triggers in SimCore
+    prev_throw_hold = bool(prev_inp.get("th", 0)) or (bool(next_inp.get("tr", 0)) and not bool(next_inp.get("th", 0)))
+
+    fields: dict[str, Any] = {
+        "dashing": bool(p.get("is_dashing", False)),
+        "dash_timer": float(p.get("dash_timer", 0.0)),
+        "dash_total_duration": 0.2,
+        "dash_force": 660.0 / wu_per_pd,
+        "dash_dir_x": ddx,
+        "dash_dir_y": ddy,
+        "dash_cd": float(p.get("dash_cd", 0.0)),
+        "can_walk": bool(ref_can.get("can_walk", True)),
+        "can_rotate": bool(ref_can.get("can_rotate", True)),
+        "retrieve_charge": float(p.get("retrieve_charge", 0.0)),
+        "prev_throw_hold": prev_throw_hold,
+        "lunge_timer": float(p.get("lunge_timer", 0.0)),
+        "lunge_dir_x": ldx,
+        "lunge_dir_y": ldy,
+        "slash_cd": float(p.get("attack_cd", 0.0)),
+        "push_timer": float(p.get("push_timer", 0.0)),
+        "push_duration": float(p.get("push_duration", 0.0)),
+        "push_strength": float(p.get("push_strength", 0.0)) * scale,
+        "push_dir_x": pdx,
+        "push_dir_y": pdy,
+    }
+    if "lunge_lock_timer" in p:
+        fields["lunge_lock_timer"] = float(p["lunge_lock_timer"])
+    elif "lunge_cd" in p:
+        fields["lunge_lock_timer"] = float(p["lunge_cd"])
+    if "stun_timer" in p and "push_stun_duration" in p and p.get("is_stunned", False):
+        fields["stun_timer"] = max(0.0, float(p["push_stun_duration"]) - float(p["stun_timer"]))
+    elif p.get("is_stunned", False):
+        fields["stun_timer"] = max(0.05, float(p.get("push_timer", 0.05)))
+    if "aim_move_lag" in p:
+        fields["aim_move_lag"] = float(p["aim_move_lag"])
+    if "aim_timer" in p:
+        fields["charge_timer"] = float(p["aim_timer"])
+    if "slide_factor" in p:
+        fields["slide_factor"] = float(p["slide_factor"])
+    if "drag" in p:
+        fields["drag"] = float(p["drag"])
+    try:
+        sim.debug_set_player_fields(slot, fields)
+    except Exception:
+        # Older SimCore builds may reject newer optional keys; fall back to core keys.
+        core_keys = {
+            "dashing", "dash_timer", "dash_total_duration", "dash_force", "dash_dir_x", "dash_dir_y",
+            "dash_cd", "can_walk", "can_rotate", "retrieve_charge", "prev_throw_hold",
+            "lunge_timer", "lunge_dir_x", "lunge_dir_y", "lunge_lock_timer", "slash_cd",
+            "push_timer", "push_duration", "push_strength", "push_dir_x", "push_dir_y", "stun_timer",
+        }
+        sim.debug_set_player_fields(slot, {k: v for k, v in fields.items() if k in core_keys})
+
+
+def _extract_action_row(
+    cur_p: dict[str, Any] | None,
+    nxt_p: dict[str, Any],
+    arena_dict: dict[str, Any],
+    *,
+    coords_in_pd: bool,
+) -> tuple[float, float, float, float, float]:
+    """Extract canonical 5-float SimCore action for transition `cur_p -> nxt_p`.
+
+    IMPORTANT: BfuBridge logs the input that drove FixedUpdate `t -> t+1` on `nxt_p["inp"]`
+    (captured in Frame `k-1`'s `Update()` and emitted on Frame `k`'s `FixedUpdate()`).
+    """
+    inp = nxt_p.get("inp", {})
+    mx_raw = float(inp.get("mx", 0.0))
+    my_raw = float(inp.get("my", 0.0))
+    mx, my = unity_vec_to_arena(mx_raw, my_raw, arena_dict, scale=1.0, coords_in_pd=coords_in_pd)
+    dash = 1.0 if (inp.get("d", 0) or inp.get("df", 0)) else 0.0
+    atk = 1.0 if (inp.get("a", 0) or inp.get("af", 0)) else 0.0
+    th_held = bool(inp.get("th", 0))
+    tr_rel = bool(inp.get("tr", 0) or inp.get("tf", 0))
+    # On explicit release tick (`tr=1`), drive throw_hold = 0.0 so SimCore releases cleanly
+    throw_val = 0.0 if (tr_rel and not th_held) else (1.0 if th_held else 0.0)
+    return mx, my, throw_val, dash, atk
+
+
+def _stats(vals: list[float]) -> dict[str, Any]:
+    if not vals:
+        return {"count": 0, "mean": 0.0, "p50": 0.0, "p90": 0.0, "p95": 0.0, "p99": 0.0, "max": 0.0}
+    arr = np.asarray(vals, dtype=np.float64)
+    return {
+        "count": int(arr.size),
+        "mean": round(float(np.mean(arr)), 4),
+        "p50": round(float(np.percentile(arr, 50)), 4),
+        "p90": round(float(np.percentile(arr, 90)), 4),
+        "p95": round(float(np.percentile(arr, 95)), 4),
+        "p99": round(float(np.percentile(arr, 99)), 4),
+        "max": round(float(np.max(arr)), 4),
+    }
+
+
+def _summarize_buckets(bucket_errs: dict[str, dict[str, list[float]]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for mech in sorted(bucket_errs):
+        out[mech] = {
+            "pos_pd": _stats(bucket_errs[mech]["pos"]),
+            "vel_pd_s": _stats(bucket_errs[mech]["vel"]),
+        }
+    return out
+
+
 def replay_trace_parity(
     trace_path: Path,
     *,
     arena_override: str | None = None,
     max_ticks: int = 0,
     coords_in_pd: bool = False,
+    mode: str = "both",
 ) -> dict[str, Any]:
-    """Replay a 60 Hz BfuBridge JSONL trace through Rust `SimCore` and report trajectory parity."""
+    """Replay a 60 Hz BfuBridge JSONL trace through Rust `SimCore` and report trajectory parity.
+
+    `mode`: `"open_loop"` (multi-step rollout from tick 0), `"one_step"` (teacher-forced 1-step
+    per tick pair), or `"both"` (default; runs open-loop + teacher-forced 1-step per-mechanic).
+    """
     lines = [
         ln.strip()
         for ln in trace_path.read_text(encoding="utf-8").splitlines()
@@ -393,11 +617,13 @@ def replay_trace_parity(
     arena_dict = load_arena_dict(arena_id)
     constants_json = json.dumps(constants)
 
-    # Extract tick-0 positions in pd ordered by slot
+    # Extract tick-0 positions in canonical arena pd ordered by slot
     first_players = sorted(ticks[0]["players"], key=lambda p: int(p.get("slot", 0)))
     n_players = max(1, min(6, len(first_players)))
     init_positions = [
-        (float(p["pos"][0]) * scale, float(p["pos"][1]) * scale)
+        unity_pos_to_arena_pd(
+            float(p["pos"][0]), float(p["pos"][1]), arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd
+        )
         for p in first_players[:n_players]
     ]
     sim = _build_aligned_sim_core(
@@ -406,6 +632,13 @@ def replay_trace_parity(
         init_positions_pd=init_positions,
         active_players=n_players,
     )
+    # Full tick-0 state initialization (velocity, facing, timers, held discs, etc.)
+    t1_by_slot = {int(p.get("slot", i)): p for i, p in enumerate(ticks[1].get("players", []))}
+    for i, p0 in enumerate(first_players[:n_players]):
+        slot = int(p0.get("slot", i))
+        _load_player_state_into_sim(
+            sim, slot, p0, t1_by_slot.get(slot), arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd
+        )
 
     pos_errors: list[float] = []
     short_horizon_pos_errors: list[float] = []
@@ -415,90 +648,157 @@ def replay_trace_parity(
     dash_total = 0
     boom_pos_errors: list[float] = []
     boom_vel_errors: list[float] = []
+    open_loop_buckets: dict[str, dict[str, list[float]]] = {}
+    one_step_buckets: dict[str, dict[str, list[float]]] = {}
 
     act_arr = np.zeros((6, 5), dtype=np.float32)
 
-    for step_idx in range(len(ticks) - 1):
-        cur_tick = ticks[step_idx]
-        nxt_tick = ticks[step_idx + 1]
+    if mode in ("open_loop", "both"):
+        for step_idx in range(len(ticks) - 1):
+            cur_tick = ticks[step_idx]
+            nxt_tick = ticks[step_idx + 1]
+            cur_by_slot = {int(p.get("slot", i)): p for i, p in enumerate(cur_tick.get("players", []))}
 
-        act_arr.fill(0.0)
-        for p in cur_tick.get("players", []):
-            slot = int(p.get("slot", -1))
-            if not (0 <= slot < n_players):
+            act_arr.fill(0.0)
+            for i, p in enumerate(nxt_tick.get("players", [])):
+                slot = int(p.get("slot", i))
+                if not (0 <= slot < n_players):
+                    continue
+                cur_p = cur_by_slot.get(slot)
+                # Tap-throw release edge when th was 0 on previous tick
+                inp = p.get("inp", {})
+                if (inp.get("tr", 0) or inp.get("tf", 0)) and not inp.get("th", 0):
+                    if cur_p is not None and not cur_p.get("inp", {}).get("th", 0) and hasattr(sim, "debug_set_player_fields"):
+                        try:
+                            sim.debug_set_player_fields(slot, {"prev_throw_hold": True})
+                        except Exception:
+                            pass
+                act_arr[slot] = _extract_action_row(cur_p, p, arena_dict, coords_in_pd=coords_in_pd)
+
+            sim.step(act_arr)
+            snap = sim.get_snapshot()
+            sim_players = {int(p["id"]): p for p in snap["players"]}
+
+            pid_to_slot = {
+                int(p.get("id", p.get("slot", i))): int(p.get("slot", i))
+                for i, p in enumerate(nxt_tick.get("players", []))
+            }
+
+            for i, p in enumerate(nxt_tick.get("players", [])):
+                slot = int(p.get("slot", i))
+                if slot not in sim_players:
+                    continue
+                sp = sim_players[slot]
+                tr_alive = str(p.get("state", "Alive")).lower() not in {"dead", "dying", "sliced", "inactive"}
+                if not (tr_alive and sp["alive"]):
+                    continue
+
+                tx, ty = unity_pos_to_arena_pd(
+                    float(p["pos"][0]), float(p["pos"][1]), arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd
+                )
+                tvx, tvy = unity_vec_to_arena(
+                    float(p["vel"][0]), float(p["vel"][1]), arena_dict, scale=scale, coords_in_pd=coords_in_pd
+                )
+
+                p_err = math.hypot(float(sp["x"]) - tx, float(sp["y"]) - ty)
+                v_err = math.hypot(float(sp["vx"]) - tvx, float(sp["vy"]) - tvy)
+                pos_errors.append(p_err)
+                vel_errors.append(v_err)
+                if step_idx < 30:
+                    short_horizon_pos_errors.append(p_err)
+
+                cur_p = cur_by_slot.get(slot, p)
+                mech = _classify_mechanic(cur_p, p)
+                bkt = open_loop_buckets.setdefault(mech, {"pos": [], "vel": []})
+                bkt["pos"].append(p_err)
+                bkt["vel"].append(v_err)
+
+                tr_dash = bool(p.get("is_dashing", False))
+                sim_dash = bool(sp["dashing"])
+                dash_total += 1
+                if tr_dash == sim_dash:
+                    dash_matches += 1
+                if tr_dash or sim_dash:
+                    dash_pos_errors.append(p_err)
+
+            # Match boomerangs by owner slot (nearest disc per owner)
+            sim_booms = list(snap.get("boomerangs", []))
+            for d in nxt_tick.get("discs", []):
+                raw_owner = int(d.get("owner_id", -1))
+                owner_slot = pid_to_slot.get(raw_owner, raw_owner)
+                cands = [b for b in sim_booms if int(b["owner_id"]) == owner_slot]
+                if not cands:
+                    continue
+                dx_t, dy_t = unity_pos_to_arena_pd(
+                    float(d["pos"][0]), float(d["pos"][1]), arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd
+                )
+                dvx_t, dvy_t = unity_vec_to_arena(
+                    float(d["vel"][0]), float(d["vel"][1]), arena_dict, scale=scale, coords_in_pd=coords_in_pd
+                )
+                best_b = min(cands, key=lambda b: math.hypot(float(b["x"]) - dx_t, float(b["y"]) - dy_t))
+                boom_pos_errors.append(math.hypot(float(best_b["x"]) - dx_t, float(best_b["y"]) - dy_t))
+                boom_vel_errors.append(math.hypot(float(best_b["vx"]) - dvx_t, float(best_b["vy"]) - dvy_t))
+
+    if mode in ("one_step", "both") and hasattr(sim, "debug_set_player_kinematics"):
+        sim_1s = _build_aligned_sim_core(
+            constants_json=constants_json,
+            arena_dict=arena_dict,
+            init_positions_pd=init_positions,
+            active_players=n_players,
+        )
+        for step_idx in range(len(ticks) - 1):
+            cur_tick = ticks[step_idx]
+            nxt_tick = ticks[step_idx + 1]
+            if str(cur_tick.get("game_state", "Playing")) != "Playing":
                 continue
-            inp = p.get("inp", {})
-            act_arr[slot, 0] = float(inp.get("mx", 0.0))
-            act_arr[slot, 1] = float(inp.get("my", 0.0))
-            act_arr[slot, 2] = 1.0 if inp.get("th", 0) else 0.0
-            act_arr[slot, 3] = 1.0 if inp.get("d", 0) else 0.0
-            act_arr[slot, 4] = 1.0 if inp.get("a", 0) else 0.0
-
-        sim.step(act_arr)
-        snap = sim.get_snapshot()
-        sim_players = {int(p["id"]): p for p in snap["players"]}
-
-        pid_to_slot = {int(p.get("id", p.get("slot", i))): int(p.get("slot", i)) for i, p in enumerate(nxt_tick.get("players", []))}
-
-        for p in nxt_tick.get("players", []):
-            slot = int(p.get("slot", -1))
-            if slot not in sim_players:
-                continue
-            sp = sim_players[slot]
-            tr_alive = str(p.get("state", "Alive")).lower() not in {"dead", "dying", "sliced", "inactive"}
-            if not (tr_alive and sp["alive"]):
-                continue
-
-            tx = float(p["pos"][0]) * scale
-            ty = float(p["pos"][1]) * scale
-            tvx = float(p["vel"][0]) * scale
-            tvy = float(p["vel"][1]) * scale
-
-            p_err = math.hypot(float(sp["x"]) - tx, float(sp["y"]) - ty)
-            v_err = math.hypot(float(sp["vx"]) - tvx, float(sp["vy"]) - tvy)
-            pos_errors.append(p_err)
-            vel_errors.append(v_err)
-            if step_idx < 30:
-                short_horizon_pos_errors.append(p_err)
-
-            tr_dash = bool(p.get("is_dashing", False))
-            sim_dash = bool(sp["dashing"])
-            dash_total += 1
-            if tr_dash == sim_dash:
-                dash_matches += 1
-            if tr_dash or sim_dash:
-                dash_pos_errors.append(p_err)
-
-        # Match boomerangs by owner slot (nearest disc per owner)
-        sim_booms = list(snap.get("boomerangs", []))
-        for d in nxt_tick.get("discs", []):
-            raw_owner = int(d.get("owner_id", -1))
-            owner_slot = pid_to_slot.get(raw_owner, raw_owner)
-            cands = [b for b in sim_booms if int(b["owner_id"]) == owner_slot]
-            if not cands:
-                continue
-            dx_t = float(d["pos"][0]) * scale
-            dy_t = float(d["pos"][1]) * scale
-            dvx_t = float(d["vel"][0]) * scale
-            dvy_t = float(d["vel"][1]) * scale
-            best_b = min(cands, key=lambda b: math.hypot(float(b["x"]) - dx_t, float(b["y"]) - dy_t))
-            boom_pos_errors.append(math.hypot(float(best_b["x"]) - dx_t, float(best_b["y"]) - dy_t))
-            boom_vel_errors.append(math.hypot(float(best_b["vx"]) - dvx_t, float(best_b["vy"]) - dvy_t))
-
-    def _stats(vals: list[float]) -> dict[str, Any]:
-        if not vals:
-            return {"count": 0, "mean": 0.0, "p95": 0.0, "max": 0.0}
-        arr = np.asarray(vals, dtype=np.float64)
-        return {
-            "count": int(arr.size),
-            "mean": round(float(np.mean(arr)), 4),
-            "p95": round(float(np.percentile(arr, 95)), 4),
-            "max": round(float(np.max(arr)), 4),
-        }
+            sim_1s.reset(0)
+            if hasattr(sim_1s, "debug_clear_boomerangs"):
+                sim_1s.debug_clear_boomerangs()
+            cur_by_slot = {int(p.get("slot", i)): p for i, p in enumerate(cur_tick.get("players", []))}
+            nxt_by_slot = {int(p.get("slot", i)): p for i, p in enumerate(nxt_tick.get("players", []))}
+            act_arr.fill(0.0)
+            for slot in range(6):
+                pa = cur_by_slot.get(slot)
+                pb = nxt_by_slot.get(slot)
+                if pa is None or pb is None or str(pa.get("state", "Alive")).lower() != "alive":
+                    try:
+                        sim_1s.debug_set_player_kinematics(slot, 1000.0 + 10.0 * slot, 1000.0, 0.0, 0.0, 0.0, 0, False, False)
+                    except TypeError:
+                        sim_1s.debug_set_player_kinematics(slot, 1000.0 + 10.0 * slot, 1000.0, 0.0, 0.0, 0.0, 0, False)
+                    continue
+                _load_player_state_into_sim(
+                    sim_1s, slot, pa, pb, arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd
+                )
+                act_arr[slot] = _extract_action_row(pa, pb, arena_dict, coords_in_pd=coords_in_pd)
+            sim_1s.step(act_arr)
+            snap_1s = sim_1s.get_snapshot()
+            sim_players = {int(p["id"]): p for p in snap_1s["players"]}
+            for slot, pb in nxt_by_slot.items():
+                pa = cur_by_slot.get(slot)
+                if pa is None or slot not in sim_players:
+                    continue
+                if str(pa.get("state", "Alive")).lower() != "alive" or str(pb.get("state", "Alive")).lower() != "alive":
+                    continue
+                if pb.get("is_spawning", False):
+                    continue
+                sp = sim_players[slot]
+                tx, ty = unity_pos_to_arena_pd(
+                    float(pb["pos"][0]), float(pb["pos"][1]), arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd
+                )
+                tvx, tvy = unity_vec_to_arena(
+                    float(pb["vel"][0]), float(pb["vel"][1]), arena_dict, scale=scale, coords_in_pd=coords_in_pd
+                )
+                p_err = math.hypot(float(sp["x"]) - tx, float(sp["y"]) - ty)
+                v_err = math.hypot(float(sp["vx"]) - tvx, float(sp["vy"]) - tvy)
+                mech = _classify_mechanic(pa, pb)
+                bkt = one_step_buckets.setdefault(mech, {"pos": [], "vel": []})
+                bkt["pos"].append(p_err)
+                bkt["vel"].append(v_err)
 
     return {
         "trace": str(trace_path),
         "arena_id": arena_id,
+        "mode": mode,
         "ticks_replayed": len(ticks) - 1,
         "active_players": n_players,
         "player_pos_error_pd": _stats(pos_errors),
@@ -508,6 +808,8 @@ def replay_trace_parity(
         "dash_pos_error_pd": _stats(dash_pos_errors),
         "boomerang_pos_error_pd": _stats(boom_pos_errors),
         "boomerang_vel_error_pd_s": _stats(boom_vel_errors),
+        "open_loop_per_mechanic": _summarize_buckets(open_loop_buckets),
+        "one_step_per_mechanic": _summarize_buckets(one_step_buckets),
     }
 
 
@@ -552,9 +854,9 @@ def _print_trace_report(report: dict[str, Any]) -> None:
         f"=== Trace Replay Parity Report: {report['trace']} "
         f"(arena={report['arena_id']}, ticks={report['ticks_replayed']}, players={report['active_players']}) ==="
     )
-    print(f"Player Pos (all ticks):    mean={pp['mean']:.4f} pd | p95={pp['p95']:.4f} pd | max={pp['max']:.4f} pd (n={pp['count']})")
-    print(f"Player Pos (first 30t):    mean={p30['mean']:.4f} pd | p95={p30['p95']:.4f} pd | max={p30['max']:.4f} pd (n={p30['count']})")
-    print(f"Player Vel (all ticks):    mean={pv['mean']:.4f} pd/s | p95={pv['p95']:.4f} pd/s | max={pv['max']:.4f} pd/s")
+    print(f"Player Pos (all ticks):    mean={pp['mean']:.4f} | p50={pp['p50']:.4f} | p90={pp['p90']:.4f} | p99={pp['p99']:.4f} | max={pp['max']:.4f} pd (n={pp['count']})")
+    print(f"Player Pos (first 30t):    mean={p30['mean']:.4f} | p50={p30['p50']:.4f} | p90={p30['p90']:.4f} | p99={p30['p99']:.4f} | max={p30['max']:.4f} pd (n={p30['count']})")
+    print(f"Player Vel (all ticks):    mean={pv['mean']:.4f} | p50={pv['p50']:.4f} | p90={pv['p90']:.4f} | p99={pv['p99']:.4f} | max={pv['max']:.4f} pd/s")
     print(
         f"Dash Parity:               state_agree={report['dash_state_agreement']*100:.2f}% | "
         f"dash_pos mean={dp['mean']:.4f} pd, max={dp['max']:.4f} pd (n={dp['count']})"
@@ -563,6 +865,19 @@ def _print_trace_report(report: dict[str, Any]) -> None:
         f"Boomerang Trajectory:      pos mean={bp['mean']:.4f} pd, max={bp['max']:.4f} pd (n={bp['count']}) | "
         f"vel mean={bv['mean']:.4f} pd/s, max={bv['max']:.4f} pd/s"
     )
+    for label, key in [("Open-Loop Per-Mechanic", "open_loop_per_mechanic"), ("1-Step Teacher-Forced Per-Mechanic", "one_step_per_mechanic")]:
+        buckets = report.get(key) or {}
+        if not buckets:
+            continue
+        print(f"--- {label} ---")
+        print(f"  {'mechanic':12s} {'n':>6s} | {'pos p50':>8s} {'p90':>8s} {'p99':>8s} {'max':>8s} | {'vel p50':>8s} {'p90':>8s} {'p99':>8s} {'max':>8s}")
+        for mech, stats in buckets.items():
+            ps, vs = stats["pos_pd"], stats["vel_pd_s"]
+            print(
+                f"  {mech:12s} {ps['count']:>6d} | "
+                f"{ps['p50']:>8.4f} {ps['p90']:>8.4f} {ps['p99']:>8.4f} {ps['max']:>8.4f} | "
+                f"{vs['p50']:>8.4f} {vs['p90']:>8.4f} {vs['p99']:>8.4f} {vs['max']:>8.4f}"
+            )
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -611,6 +926,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Maximum ticks to replay in `--trace` mode (0 = full trace).",
     )
     parser.add_argument(
+        "--mode",
+        type=str,
+        choices=["open_loop", "one_step", "both"],
+        default="both",
+        help="Replay parity mode: open_loop, one_step, or both (default both).",
+    )
+    parser.add_argument(
         "--coords-in-pd",
         action="store_true",
         help="Treat trace coordinates as already in pd units instead of Unity world units.",
@@ -643,6 +965,7 @@ def main(argv: list[str] | None = None) -> int:
                 arena_override=args.arena,
                 max_ticks=args.max_ticks,
                 coords_in_pd=args.coords_in_pd,
+                mode=args.mode,
             )
             results["trace_parity"] = trace_rep
             if not args.json:

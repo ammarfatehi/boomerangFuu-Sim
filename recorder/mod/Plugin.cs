@@ -469,15 +469,37 @@ namespace BfuBridge
                 ApplyControlledInput(slot, pi);
             }
 
-            // Record exact inputs about to be consumed by PlayerInput.Update()
+            // Record post-gate effective inputs matching PlayerInput.Update() gating:
+            //   - !inputIsEnabled || Dead -> move=(0,0), no actions
+            //   - Alive && inputIsEnabled -> full actions
+            //   - !Dead && inputIsEnabled -> dash allowed (e.g. Falling save), move preserved
+            // Latch/OR edge-triggered presses (dash, attack, throw_rel) across multiple Update()
+            // frames until consumed by BridgeTickRunner.FixedUpdate().
+            bool playing = gm.gameState == GameManager.GameState.Playing;
+            bool enabled = playing && pi.inputIsEnabled;
+            bool alive = pi.player.actorState == Actor.ActorState.Alive;
+            bool notDead = pi.player.actorState != Actor.ActorState.Dead;
+
+            StateSnapshot.LastConsumedInputs.TryGetValue(pi.player.playerID, out var prev);
+
+            float effMx = (enabled && notDead) ? pi.inputMove.x : 0f;
+            float effMy = (enabled && notDead) ? pi.inputMove.y : 0f;
+            bool effDash = enabled && notDead && pi.inputDash;
+            bool effAttack = enabled && alive && pi.inputAttack;
+            bool effThrowRel = enabled && alive && pi.inputThrow && !pi.inputThrowIsBlocked;
+            bool effThrowHeld = enabled && alive && pi.inputThrowHeld && !pi.inputThrowIsBlocked;
+
             StateSnapshot.LastConsumedInputs[pi.player.playerID] = new CapturedInput
             {
-                move_x = pi.inputMove.x,
-                move_y = pi.inputMove.y,
-                dash = pi.inputDash,
-                attack = pi.inputAttack,
-                throw_rel = pi.inputThrow,
-                throw_held = pi.inputThrowHeld
+                move_x = effMx,
+                move_y = effMy,
+                dash = prev.dash || effDash,
+                attack = prev.attack || effAttack,
+                throw_rel = prev.throw_rel || effThrowRel,
+                throw_held = effThrowHeld,
+                dash_fired = prev.dash_fired,
+                attack_fired = prev.attack_fired,
+                throw_fired = prev.throw_fired
             };
         }
 
@@ -535,6 +557,7 @@ namespace BfuBridge
                 _currentSceneName = GetActiveLevelName();
                 SyncControlledComponents();
                 foreach (int slot in ControlledSlots) ResetSlotQueues(slot);
+                StateSnapshot.ResetTickState(Singleton<LevelManager>.Instance?.level);
 
                 string dumped = MapDumper.DumpCurrentLevel(MapsDir);
                 if (dumped != null) Log.LogInfo($"Auto-dumped map: {dumped}");
@@ -603,6 +626,30 @@ namespace BfuBridge
         private static void PlayerInput_Update_Prefix(PlayerInput __instance)
         {
             Plugin.Instance?.OnBeforePlayerInputUpdate(__instance);
+        }
+
+        [HarmonyPatch(typeof(Player), "Dash")]
+        [HarmonyPostfix]
+        private static void Player_Dash_Postfix(Player __instance, bool __result)
+        {
+            if (__result && __instance != null)
+                StateSnapshot.LatchActionFired(__instance.playerID, dash: true);
+        }
+
+        [HarmonyPatch(typeof(Player), "Attack")]
+        [HarmonyPostfix]
+        private static void Player_Attack_Postfix(Player __instance, bool __result)
+        {
+            if (__result && __instance != null)
+                StateSnapshot.LatchActionFired(__instance.playerID, attack: true);
+        }
+
+        [HarmonyPatch(typeof(Player), "ThrowDisc")]
+        [HarmonyPostfix]
+        private static void Player_ThrowDisc_Postfix(Player __instance, bool __result)
+        {
+            if (__result && __instance != null)
+                StateSnapshot.LatchActionFired(__instance.playerID, throwRel: true);
         }
 
         [HarmonyPatch(typeof(TimeKeeper), "SlowMoEffect")]

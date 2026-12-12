@@ -62,9 +62,9 @@ namespace BfuBridge
                     continue;
 
                 if (isObstacle) obstacles.Add(entry);
-                else if (isFloor) floors.Add(entry);
-                else if (isWet) wetFloors.Add(entry);
-                else if (isPlant) plants.Add(entry);
+                if (isFloor) floors.Add(entry);
+                if (isWet) wetFloors.Add(entry);
+                if (isPlant) plants.Add(entry);
             }
 
             var playerSpawns = level.playerSpawnPoints
@@ -138,14 +138,58 @@ namespace BfuBridge
             string tag = col.tag;
             string layerName = LayerMask.LayerToName(col.gameObject.layer);
             bool isMoving = col.CompareTag("MovingObstacle") || col.CompareTag("MovingFloor");
-            bool isInteractive = col.CompareTag("InteractiveObstacle");
+            bool isInteractive = col.CompareTag("InteractiveObstacle") || col.GetComponent<InteractiveObstacle>() != null;
+            bool isOob = col.CompareTag("OOB");
             bool isTrigger = col.isTrigger;
 
             if (col is BoxCollider2D box)
             {
-                Vector3 center = t.TransformPoint(box.offset);
-                float w = Mathf.Abs(box.size.x * t.lossyScale.x);
-                float h = Mathf.Abs(box.size.y * t.lossyScale.y);
+                // Transform all 4 local corners through full 3D TransformPoint so 3D X/Y rotations,
+                // negative scales, and parent scale+rotation compositions are exact in world XY.
+                float hw = box.size.x * 0.5f;
+                float hh = box.size.y * 0.5f;
+                Vector2 off = box.offset;
+                Vector3 c0 = t.TransformPoint(new Vector3(off.x - hw, off.y - hh, 0f));
+                Vector3 c1 = t.TransformPoint(new Vector3(off.x + hw, off.y - hh, 0f));
+                Vector3 c2 = t.TransformPoint(new Vector3(off.x + hw, off.y + hh, 0f));
+                Vector3 c3 = t.TransformPoint(new Vector3(off.x - hw, off.y + hh, 0f));
+
+                Vector2 e1 = new Vector2(c1.x - c0.x, c1.y - c0.y);
+                Vector2 e2 = new Vector2(c3.x - c0.x, c3.y - c0.y);
+                float w = e1.magnitude;
+                float h = e2.magnitude;
+                float area = Mathf.Abs(e1.x * e2.y - e1.y * e2.x);
+                if (area < 1e-6f || w < 1e-4f || h < 1e-4f)
+                    return null; // Degenerate/collapsed in XY plane (e.g. 90-deg out-of-plane rotation)
+
+                float orthoErr = Mathf.Abs(Vector2.Dot(e1, e2)) / (w * h);
+                var corners = new List<float[]>(4)
+                {
+                    new[] { Round4(c0.x), Round4(c0.y) },
+                    new[] { Round4(c1.x), Round4(c1.y) },
+                    new[] { Round4(c2.x), Round4(c2.y) },
+                    new[] { Round4(c3.x), Round4(c3.y) }
+                };
+
+                if (orthoErr > 1e-3f)
+                {
+                    // Sheared quad: preserve exact world corners as polygon
+                    return new {
+                        shape = "polygon",
+                        name = col.gameObject.name,
+                        layer = layerName,
+                        tag = tag,
+                        is_trigger = isTrigger,
+                        is_moving = isMoving,
+                        is_interactive = isInteractive,
+                        is_oob = isOob,
+                        paths = new List<List<float[]>> { corners }
+                    };
+                }
+
+                float cx = 0.25f * (c0.x + c1.x + c2.x + c3.x);
+                float cy = 0.25f * (c0.y + c1.y + c2.y + c3.y);
+                float rotZ = Mathf.Atan2(e1.y, e1.x) * Mathf.Rad2Deg;
                 return new {
                     shape = "box",
                     name = col.gameObject.name,
@@ -154,17 +198,24 @@ namespace BfuBridge
                     is_trigger = isTrigger,
                     is_moving = isMoving,
                     is_interactive = isInteractive,
-                    cx = Round4(center.x),
-                    cy = Round4(center.y),
+                    is_oob = isOob,
+                    cx = Round4(cx),
+                    cy = Round4(cy),
                     w = Round4(w),
                     h = Round4(h),
-                    rot_z = Round4(t.eulerAngles.z)
+                    rot_z = Round4(rotZ),
+                    corners = corners
                 };
             }
             if (col is CircleCollider2D circle)
             {
                 Vector3 center = t.TransformPoint(circle.offset);
-                float r = circle.radius * Mathf.Max(Mathf.Abs(t.lossyScale.x), Mathf.Abs(t.lossyScale.y));
+                Vector3 ax = t.TransformVector(Vector3.right);
+                Vector3 ay = t.TransformVector(Vector3.up);
+                float sx = new Vector2(ax.x, ax.y).magnitude;
+                float sy = new Vector2(ay.x, ay.y).magnitude;
+                float r = circle.radius * Mathf.Max(sx, sy);
+                if (r < 1e-4f) return null;
                 return new {
                     shape = "circle",
                     name = col.gameObject.name,
@@ -173,6 +224,7 @@ namespace BfuBridge
                     is_trigger = isTrigger,
                     is_moving = isMoving,
                     is_interactive = isInteractive,
+                    is_oob = isOob,
                     cx = Round4(center.x),
                     cy = Round4(center.y),
                     r = Round4(r)
@@ -200,6 +252,7 @@ namespace BfuBridge
                     is_trigger = isTrigger,
                     is_moving = isMoving,
                     is_interactive = isInteractive,
+                    is_oob = isOob,
                     paths = paths
                 };
             }

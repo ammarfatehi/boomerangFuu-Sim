@@ -1,0 +1,282 @@
+{
+  "id": "henge",
+  "name": "Henge",
+  "source_scene": "Assets/Scenes/LevelHenge.unity",
+  "box_center_wu": [
+    0.0,
+    0.0
+  ],
+  "box_rot_deg": 0.0,
+  "bounds": {
+    "min_x": -18.5122,
+    "max_x": 18.5122,
+    "min_y": -14.2401,
+    "max_y": 14.2401
+  },
+  "solid_walls": [
+    {
+      "type": "circle",
+      "cx": -0.5297,
+      "cy": 14.5591,
+      "radius": 0.2848,
+      "tag": "perimeter_bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 16.1198,
+      "cy": -5.81,
+      "radius": 0.4545,
+      "tag": "tree_yellow",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 14.4965,
+      "cy": 7.3337,
+      "radius": 0.4272,
+      "tag": "tree_green",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -6.9492,
+      "cy": 12.8788,
+      "radius": 0.4614,
+      "tag": "tree_green",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 5.1834,
+      "cy": -14.6958,
+      "radius": 0.4545,
+      "tag": "perimeter_tree_green",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -15.3794,
+      "cy": -6.7783,
+      "radius": 0.4272,
+      "tag": "tree_green",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -12.1326,
+      "cy": 3.4518,
+      "radius": 0.2734,
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -11.3352,
+      "cy": 4.386,
+      "radius": 0.2734,
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -12.2237,
+      "cy": 4.5853,
+      "radius": 0.2734,
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 3.2395,
+      "cy": 0.0,
+      "half_w": 4.6488,
+      "half_h": 1.204,
+      "angle_rad": 0.0,
+      "tag": "whisk",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": -9.8997,
+      "half_w": 0.712,
+      "half_h": 2.9904,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -6.26,
+      "cy": 7.9859,
+      "half_w": 0.712,
+      "half_h": 2.9904,
+      "angle_rad": 2.0944,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 14.5249,
+      "cy": 10.4807,
+      "half_w": 0.712,
+      "half_h": 3.9303,
+      "angle_rad": -2.3562,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 9.5124,
+      "cy": -3.3607,
+      "half_w": 0.712,
+      "half_h": 2.9904,
+      "angle_rad": 2.618,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 14.5249,
+      "cy": -9.9111,
+      "half_w": 0.712,
+      "half_h": 3.9303,
+      "angle_rad": 2.3562,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 6.4365,
+      "cy": 8.0144,
+      "half_w": 0.712,
+      "half_h": 2.9904,
+      "angle_rad": -2.0944,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -14.5249,
+      "cy": -9.9681,
+      "half_w": 0.712,
+      "half_h": 3.9303,
+      "angle_rad": -2.3562,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -9.4555,
+      "cy": -3.2752,
+      "half_w": 0.712,
+      "half_h": 2.9904,
+      "angle_rad": -2.618,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -14.5249,
+      "cy": 10.4238,
+      "half_w": 0.712,
+      "half_h": 3.9303,
+      "angle_rad": 2.3562,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    }
+  ],
+  "breakable_props": [],
+  "lethal_hazards": [],
+  "floor_shapes": [
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 0.0,
+      "half_w": 42.7204,
+      "half_h": 42.7204,
+      "angle_rad": 0.0
+    }
+  ],
+  "wet_floor_shapes": [],
+  "player_spawns": [
+    {
+      "x": -11.9617,
+      "y": 8.5441
+    },
+    {
+      "x": -11.9617,
+      "y": -8.5441
+    },
+    {
+      "x": 8.5441,
+      "y": -11.9617
+    },
+    {
+      "x": 8.5441,
+      "y": 11.9617
+    },
+    {
+      "x": 0.0,
+      "y": -12.2465
+    },
+    {
+      "x": 0.0,
+      "y": 10.2529
+    }
+  ],
+  "powerup_spawns": [
+    {
+      "x": -2.8006,
+      "y": -2.5063
+    },
+    {
+      "x": 16.8034,
+      "y": 0.0
+    },
+    {
+      "x": -16.8034,
+      "y": 0.0
+    },
+    {
+      "x": 5.6011,
+      "y": 3.7594
+    },
+    {
+      "x": 16.8034,
+      "y": -11.2782
+    },
+    {
+      "x": 16.8034,
+      "y": 12.5313
+    },
+    {
+      "x": 5.6011,
+      "y": -5.0125
+    },
+    {
+      "x": -5.6011,
+      "y": 5.0125
+    }
+  ]
+}

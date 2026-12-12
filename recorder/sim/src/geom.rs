@@ -1,6 +1,13 @@
 use crate::map::{ArenaMap, Obstacle, Shape};
 use crate::math::Vec2;
 
+/// Unity 2022.3 Box2D polygon skin knob for CircleCast (exact `r` per parity verdict #15).
+pub const POLYGON_SKIN_WU: f32 = 0.0;
+
+/// Tolerance below `radius` at which a collider is considered strictly overlapping at cast start
+/// (`Physics2DSettings.m_QueriesStartInColliders = 0`), preserving flush wall-slide hits.
+const START_OVERLAP_EPS: f32 = 1e-4;
+
 #[derive(Debug, Clone, Copy)]
 pub struct CastHit {
     /// Distance along `dir` from `origin` to hit centroid [0, max_dist].
@@ -12,6 +19,8 @@ pub struct CastHit {
 }
 
 /// Swept circle cast against a single static circle of radius `target_r` at `target_c`.
+/// Honors `Physics2DSettings.m_QueriesStartInColliders = 0`: strictly overlapping starts return `None`,
+/// while flush contacts moving inward return `t = 0`.
 #[inline]
 pub fn circle_cast_circle(
     origin: Vec2,
@@ -23,20 +32,22 @@ pub fn circle_cast_circle(
 ) -> Option<(f32, Vec2, Vec2)> {
     let r_sum = radius + target_r;
     let oc = origin - target_c;
-    let c = oc.sqr_mag() - r_sum * r_sum;
-    if c <= 0.0 {
-        // Already overlapping
-        let n = if oc.sqr_mag() > 1e-10 {
-            oc.normalized()
-        } else {
-            -dir
-        };
-        let pt = target_c + n * target_r;
-        return Some((0.0, pt, n));
+    let dist_sq = oc.sqr_mag();
+    let dist = dist_sq.sqrt();
+    if dist < r_sum - START_OVERLAP_EPS {
+        // Strictly starting inside collider -> ignored under queriesStartInColliders = false
+        return None;
     }
+    let c = dist_sq - r_sum * r_sum;
     let b = oc.dot(dir);
     if b >= 0.0 {
-        return None; // Moving away
+        return None; // Moving away or tangent
+    }
+    if c <= 0.0 {
+        // Flush contact moving inward
+        let n = if dist > 1e-6 { oc / dist } else { -dir };
+        let pt = target_c + n * target_r;
+        return Some((0.0, pt, n));
     }
     let disc = b * b - c;
     if disc < 0.0 {
@@ -50,6 +61,33 @@ pub fn circle_cast_circle(
     let n = (centroid - target_c).normalized();
     let pt = target_c + n * target_r;
     Some((t, pt, n))
+}
+
+/// Swept circle cast against a single static circle allowing immediate overlap at `t = 0`
+/// (used internally by raycast_obstacles where `radius == 0`).
+#[inline]
+fn ray_cast_circle(
+    origin: Vec2,
+    dir: Vec2,
+    max_dist: f32,
+    target_c: Vec2,
+    target_r: f32,
+) -> bool {
+    let oc = origin - target_c;
+    let c = oc.sqr_mag() - target_r * target_r;
+    if c <= 0.0 {
+        return true;
+    }
+    let b = oc.dot(dir);
+    if b >= 0.0 {
+        return false;
+    }
+    let disc = b * b - c;
+    if disc < 0.0 {
+        return false;
+    }
+    let t = -b - disc.sqrt();
+    t >= 0.0 && t <= max_dist
 }
 
 /// Swept circle cast against a 2D line segment (a -> b), treating it as a capsule of radius `radius`.
@@ -174,7 +212,7 @@ fn closest_point_on_segment(p: Vec2, a: Vec2, b: Vec2) -> Vec2 {
 }
 
 /// Check if point `p` is inside an obstacle shape.
-fn point_in_shape(p: Vec2, shape: &Shape) -> bool {
+pub fn point_in_shape(p: Vec2, shape: &Shape) -> bool {
     match shape {
         Shape::Circle { center, radius } => (p - *center).sqr_mag() <= radius * radius,
         Shape::Box { center, half_w, half_h, cos, sin, .. } => {
@@ -185,6 +223,19 @@ fn point_in_shape(p: Vec2, shape: &Shape) -> bool {
         }
         Shape::Polygon { loops } => loops.iter().any(|l| point_in_loop(p, l)),
     }
+}
+
+/// Point-in-any-obstacle check (matches `Physics2D.OverlapPoint` for `floors` / `wet_floors`).
+pub fn point_in_obstacles(p: Vec2, list: &[Obstacle]) -> bool {
+    for obs in list {
+        if !obs.aabb.contains_point_pad(p, 0.0) {
+            continue;
+        }
+        if point_in_shape(p, &obs.shape) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Closest point on obstacle boundary & outward normal (when `p` is outside or inside).
@@ -269,6 +320,8 @@ pub fn signed_distance_obstacle(p: Vec2, obs: &Obstacle) -> (f32, Vec2, Vec2) {
 }
 
 /// CircleCast against all static obstacles in `map`.
+/// Honors Unity `Physics2DSettings.m_QueriesStartInColliders = 0`: any obstacle the cast circle
+/// strictly overlaps at `origin` (`signed_dist < eff_r - 1e-4`) is ignored.
 pub fn circle_cast_obstacles(
     map: &ArenaMap,
     origin: Vec2,
@@ -284,51 +337,66 @@ pub fn circle_cast_obstacles(
     let mut best: Option<CastHit> = None;
 
     for (idx, obs) in map.obstacles.iter().enumerate() {
-        if !obs.aabb.overlaps_segment(origin, end, radius + 0.01) {
+        let skin = match &obs.shape {
+            Shape::Circle { .. } => 0.0,
+            Shape::Box { .. } | Shape::Polygon { .. } => POLYGON_SKIN_WU,
+        };
+        let eff_r = radius + skin;
+        if !obs.aabb.overlaps_segment(origin, end, eff_r + 0.01) {
             continue;
         }
+
+        // Unity queriesStartInColliders = false: skip colliders already strictly overlapping origin
+        let (sdist, spt, sn) = signed_distance_obstacle(origin, obs);
+        if sdist < eff_r - START_OVERLAP_EPS {
+            continue;
+        }
+        // Flush contact moving into collider -> immediate t = 0 hit
+        if sdist <= eff_r + START_OVERLAP_EPS && dir.dot(sn) < -1e-6 {
+            if best.map_or(true, |b| 0.0 < b.dist) {
+                best = Some(CastHit {
+                    dist: 0.0,
+                    centroid: origin,
+                    point: spt,
+                    normal: sn,
+                    obstacle_idx: idx,
+                });
+            }
+            continue;
+        }
+
         let hit = match &obs.shape {
             Shape::Circle { center, radius: cr } => {
-                circle_cast_circle(origin, radius, dir, max_dist, *center, *cr)
+                circle_cast_circle(origin, eff_r, dir, max_dist, *center, *cr)
             }
             Shape::Box { verts, .. } => {
-                if point_in_shape(origin, &obs.shape) {
-                    let (_, pt, n) = signed_distance_obstacle(origin, obs);
-                    Some((0.0, pt, n))
-                } else {
-                    let mut bh: Option<(f32, Vec2, Vec2)> = None;
-                    for i in 0..4 {
-                        let a = verts[i];
-                        let b = verts[(i + 1) % 4];
-                        if let Some(h) = circle_cast_segment(origin, radius, dir, max_dist, a, b) {
+                let mut bh: Option<(f32, Vec2, Vec2)> = None;
+                for i in 0..4 {
+                    let a = verts[i];
+                    let b = verts[(i + 1) % 4];
+                    if let Some(h) = circle_cast_segment(origin, eff_r, dir, max_dist, a, b) {
+                        if bh.map_or(true, |cur| h.0 < cur.0) {
+                            bh = Some(h);
+                        }
+                    }
+                }
+                bh
+            }
+            Shape::Polygon { loops } => {
+                let mut bh: Option<(f32, Vec2, Vec2)> = None;
+                for poly in loops {
+                    let n = poly.len();
+                    for i in 0..n {
+                        let a = poly[i];
+                        let b = poly[(i + 1) % n];
+                        if let Some(h) = circle_cast_segment(origin, eff_r, dir, max_dist, a, b) {
                             if bh.map_or(true, |cur| h.0 < cur.0) {
                                 bh = Some(h);
                             }
                         }
                     }
-                    bh
                 }
-            }
-            Shape::Polygon { loops } => {
-                if point_in_shape(origin, &obs.shape) {
-                    let (_, pt, n) = signed_distance_obstacle(origin, obs);
-                    Some((0.0, pt, n))
-                } else {
-                    let mut bh: Option<(f32, Vec2, Vec2)> = None;
-                    for poly in loops {
-                        let n = poly.len();
-                        for i in 0..n {
-                            let a = poly[i];
-                            let b = poly[(i + 1) % n];
-                            if let Some(h) = circle_cast_segment(origin, radius, dir, max_dist, a, b) {
-                                if bh.map_or(true, |cur| h.0 < cur.0) {
-                                    bh = Some(h);
-                                }
-                            }
-                        }
-                    }
-                    bh
-                }
+                bh
             }
         };
 
@@ -362,7 +430,7 @@ pub fn raycast_obstacles(map: &ArenaMap, origin: Vec2, dir: Vec2, max_dist: f32)
         }
         let blocked = match &obs.shape {
             Shape::Circle { center, radius } => {
-                circle_cast_circle(origin, 0.0, dir, max_dist, *center, *radius).is_some()
+                ray_cast_circle(origin, dir, max_dist, *center, *radius)
             }
             Shape::Box { verts, .. } => {
                 point_in_shape(origin, &obs.shape)
@@ -383,24 +451,77 @@ pub fn raycast_obstacles(map: &ArenaMap, origin: Vec2, dir: Vec2, max_dist: f32)
     false
 }
 
-/// OverlapCircle against static obstacles, returning push-out vector if overlapping.
+/// `Actor.CheckForSquishing` (`Actor.cs:1044-1136`): recursive overlap depenetration up to depth 5.
+/// Triggers when `signed_dist < radius - 0.01`, pushes out to `radius`, and projects the push
+/// against any blocking wall via `circle_cast_obstacles(..., radius - 0.01, ...)`.
 pub fn resolve_obstacle_overlap(map: &ArenaMap, mut pos: Vec2, radius: f32) -> Vec2 {
-    for _ in 0..4 {
-        let mut moved = false;
+    let overlap_r = (radius - 0.01).max(0.0);
+    for _depth in 0..=5 {
+        let mut pushed = false;
         for obs in &map.obstacles {
-            if !obs.aabb.contains_point_pad(pos, radius) {
+            if !obs.aabb.contains_point_pad(pos, overlap_r) {
                 continue;
             }
             let (sdist, _pt, normal) = signed_distance_obstacle(pos, obs);
-            if sdist < radius - 0.01 {
-                let pen = radius - 0.01 - sdist;
-                pos += normal * pen;
-                moved = true;
+            if sdist < overlap_r {
+                let pen = radius - sdist;
+                if pen <= 1e-6 {
+                    continue;
+                }
+                let v4 = normal * pen;
+                let v5 = if let Some(h) = circle_cast_obstacles(map, pos, overlap_r, v4.normalized(), pen) {
+                    v4 - h.normal * v4.dot(h.normal)
+                } else {
+                    v4
+                };
+                pos += v5;
+                pushed = true;
+                break; // Actor.cs:1133 breaks after first overlapping collider and recurses
             }
         }
-        if !moved {
+        if !pushed {
             break;
         }
     }
     pos
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn circle_cast_ignores_starting_overlap_but_hits_flush_wall() {
+        let map = ArenaMap::empty_box(10.0);
+        // Right wall inner face is at x = 10.0. Circle r = 0.8778.
+        let r = 0.8778;
+        // 1. Strictly overlapping right wall (x = 9.5 -> sdist = 0.5 < r): must ignore under queriesStartInColliders=false
+        let hit_overlap = circle_cast_obstacles(&map, Vec2::new(9.5, 0.0), r, Vec2::new(1.0, 0.0), 1.0);
+        assert!(hit_overlap.is_none(), "expected starting overlap to be ignored, got {hit_overlap:?}");
+
+        // 2. Flush against right wall (x = 10.0 - r): moving right should hit at dist ~ 0 with normal (-1, 0)
+        let hit_flush = circle_cast_obstacles(&map, Vec2::new(10.0 - r, 0.0), r, Vec2::new(1.0, 0.0), 0.5);
+        assert!(hit_flush.is_some(), "expected flush contact hit");
+        let h = hit_flush.unwrap();
+        assert!(h.dist < 1e-3);
+        assert!((h.normal.x + 1.0).abs() < 1e-3);
+
+        // 3. Approaching from 0.2 wu away
+        let hit_approach = circle_cast_obstacles(&map, Vec2::new(10.0 - r - 0.2, 0.0), r, Vec2::new(1.0, 0.0), 0.5);
+        let ha = hit_approach.expect("expected approach hit");
+        assert!((ha.dist - 0.2).abs() < 1e-3);
+    }
+
+    #[test]
+    fn resolve_obstacle_overlap_matches_check_for_squishing() {
+        let map = ArenaMap::empty_box(10.0);
+        let r = 0.8778;
+        // Overlapping by 0.25 wu into right wall -> pushed out to x = 10.0 - r
+        let out = resolve_obstacle_overlap(&map, Vec2::new(10.0 - r + 0.25, 0.0), r);
+        assert!((out.x - (10.0 - r)).abs() < 1e-3, "got x={}", out.x);
+        // Within 0.005 wu of flush (sdist = r - 0.005 >= r - 0.01) -> untouched!
+        let flush = Vec2::new(10.0 - r + 0.005, 0.0);
+        let out2 = resolve_obstacle_overlap(&map, flush, r);
+        assert!((out2.x - flush.x).abs() < 1e-6);
+    }
 }

@@ -302,10 +302,76 @@ class _ShapeBatch:
         return best_dist
 
 
+def get_arena_unity_transform(arena_dict: dict[str, Any]) -> tuple[float, float, float, float, float]:
+    """Return `(box_cx_wu, box_cy_wu, box_rot_deg, cos_neg, sin_neg)` for Unity -> canonical arena."""
+    bc = arena_dict.get("box_center_wu")
+    if isinstance(bc, (list, tuple)) and len(bc) >= 2:
+        bcx, bcy = float(bc[0]), float(bc[1])
+    else:
+        bcx, bcy = 0.0, 0.0
+    rot_deg = float(arena_dict.get("box_rot_deg", 0.0))
+    rad = math.radians(-rot_deg)
+    return bcx, bcy, rot_deg, math.cos(rad), math.sin(rad)
+
+
+def unity_pos_to_arena_pd(
+    wx: float,
+    wy: float,
+    arena_dict: dict[str, Any],
+    *,
+    wu_per_pd: float = PLAYER_DIAMETER_WU,
+    coords_in_pd: bool = False,
+) -> tuple[float, float]:
+    """Convert Unity world XY (`wu`) to canonical arena `pd` coords (subtract `box_center_wu`, rotate `-box_rot_deg`, divide by `wu_per_pd`)."""
+    if coords_in_pd:
+        return float(wx), float(wy)
+    bcx, bcy, _, cos_n, sin_n = get_arena_unity_transform(arena_dict)
+    dx = float(wx) - bcx
+    dy = float(wy) - bcy
+    inv = 1.0 / max(wu_per_pd, 1e-6)
+    return (dx * cos_n - dy * sin_n) * inv, (dx * sin_n + dy * cos_n) * inv
+
+
+def unity_vec_to_arena(
+    vx: float,
+    vy: float,
+    arena_dict: dict[str, Any],
+    *,
+    scale: float = 1.0,
+    coords_in_pd: bool = False,
+) -> tuple[float, float]:
+    """Rotate a Unity world vector (velocity/direction) into canonical arena frame and apply `scale`."""
+    if coords_in_pd:
+        return float(vx), float(vy)
+    _, _, _, cos_n, sin_n = get_arena_unity_transform(arena_dict)
+    return (float(vx) * cos_n - float(vy) * sin_n) * scale, (float(vx) * sin_n + float(vy) * cos_n) * scale
+
+
+def arena_vec_to_unity(vx: float, vy: float, box_rot_deg: float = 0.0) -> tuple[float, float]:
+    """Rotate a canonical arena direction vector back into Unity world XY frame (`+box_rot_deg`)."""
+    if abs(box_rot_deg) < 1e-6:
+        return float(vx), float(vy)
+    rad = math.radians(box_rot_deg)
+    c, s = math.cos(rad), math.sin(rad)
+    return float(vx) * c - float(vy) * s, float(vx) * s + float(vy) * c
+
+
+def _shape_center(shape: dict[str, Any]) -> tuple[float, float]:
+    st = str(shape.get("type", "")).lower()
+    if st in ("obb", "circle"):
+        return float(shape["cx"]), float(shape["cy"])
+    verts = shape.get("vertices", [])
+    if not verts:
+        return 0.0, 0.0
+    n = len(verts)
+    return sum(float(v["x"]) for v in verts) / n, sum(float(v["y"]) for v in verts) / n
+
+
 class ArenaRaycaster:
     """Precomputed 16-ray analytical raycaster matching `sim_core/src/sim.rs` 1:1."""
 
     def __init__(self, arena_dict: dict[str, Any]) -> None:
+        self.arena_dict = arena_dict
         bounds = arena_dict["bounds"]
         self.min_x = float(bounds["min_x"])
         self.max_x = float(bounds["max_x"])
@@ -320,10 +386,16 @@ class ArenaRaycaster:
         self.diag = math.hypot(self.width, self.height)
         self.zone_initial_radius = math.hypot(self.half_w, self.half_h) + 1.0
 
-        wall_shapes: list[dict[str, Any]] = list(arena_dict.get("solid_walls", []))
+        self._solid_wall_shapes: list[dict[str, Any]] = list(arena_dict.get("solid_walls", []))
+        self._prop_entries: list[tuple[str, float, float, dict[str, Any]]] = []
         for prop in arena_dict.get("breakable_props", []):
             if prop.get("blocks_movement", True) and "shape" in prop:
-                wall_shapes.append(prop["shape"])
+                pcx, pcy = _shape_center(prop["shape"])
+                self._prop_entries.append((str(prop.get("id", "")), pcx, pcy, prop["shape"]))
+
+        wall_shapes: list[dict[str, Any]] = list(self._solid_wall_shapes) + [
+            entry[3] for entry in self._prop_entries
+        ]
 
         hazard_shapes: list[dict[str, Any]] = []
         for haz in arena_dict.get("lethal_hazards", []):
@@ -331,7 +403,70 @@ class ArenaRaycaster:
                 hazard_shapes.append(haz["shape"])
 
         self._walls = _ShapeBatch(wall_shapes)
+        self._walls_cache: dict[frozenset[int], _ShapeBatch] = {frozenset(): self._walls}
         self._hazards = _ShapeBatch(hazard_shapes)
+
+    def resolve_broken_indices(
+        self,
+        broken_props: list[Any] | None,
+        *,
+        wu_per_pd: float = PLAYER_DIAMETER_WU,
+        coords_in_pd: bool = False,
+    ) -> frozenset[int]:
+        """Map `broken_props` (prop IDs or `{\"pos\": [x, y]}` dicts) to `_prop_entries` indices."""
+        if not broken_props or not self._prop_entries:
+            return frozenset()
+        broken: set[int] = set()
+        for item in broken_props:
+            if isinstance(item, str):
+                for idx, (pid, _, _, _) in enumerate(self._prop_entries):
+                    if pid == item:
+                        broken.add(idx)
+            elif isinstance(item, dict):
+                pid_q = item.get("id")
+                if pid_q is not None:
+                    pid_s = str(pid_q)
+                    for idx, (pid, _, _, _) in enumerate(self._prop_entries):
+                        if pid == pid_s:
+                            broken.add(idx)
+                            break
+                    continue
+                pos = item.get("pos")
+                if isinstance(pos, (list, tuple)) and len(pos) >= 2:
+                    px, py = unity_pos_to_arena_pd(
+                        float(pos[0]),
+                        float(pos[1]),
+                        self.arena_dict,
+                        wu_per_pd=wu_per_pd,
+                        coords_in_pd=coords_in_pd,
+                    )
+                    best_i = -1
+                    best_d2 = 0.25  # within 0.5 pd tolerance
+                    for idx, (_, pcx, pcy, _) in enumerate(self._prop_entries):
+                        if idx in broken:
+                            continue
+                        d2 = (pcx - px) ** 2 + (pcy - py) ** 2
+                        if d2 <= best_d2:
+                            best_d2 = d2
+                            best_i = idx
+                    if best_i >= 0:
+                        broken.add(best_i)
+        return frozenset(broken)
+
+    def _get_wall_batch(self, broken_indices: frozenset[int]) -> _ShapeBatch:
+        batch = self._walls_cache.get(broken_indices)
+        if batch is None:
+            shapes = list(self._solid_wall_shapes) + [
+                entry[3]
+                for idx, entry in enumerate(self._prop_entries)
+                if idx not in broken_indices
+            ]
+            batch = _ShapeBatch(shapes)
+            if len(self._walls_cache) > 64:
+                self._walls_cache.clear()
+                self._walls_cache[frozenset()] = self._walls
+            self._walls_cache[broken_indices] = batch
+        return batch
 
     def _ray_bounds_dists(self, ox: float, oy: float) -> np.ndarray:
         best = np.full(RAY_COUNT, self.diag, dtype=np.float32)
@@ -356,10 +491,16 @@ class ArenaRaycaster:
         np.maximum(best, 0.0, out=best)
         return best
 
-    def cast_16_rays(self, ox: float, oy: float) -> tuple[np.ndarray, np.ndarray]:
+    def cast_16_rays(
+        self,
+        ox: float,
+        oy: float,
+        *,
+        broken_indices: frozenset[int] = frozenset(),
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Cast 16 rays from `(ox, oy)` in pd and return `(wall_norm, hazard_norm)` float32(16,)."""
         wall_d = self._ray_bounds_dists(ox, oy)
-        self._walls.intersect_16_rays(ox, oy, wall_d)
+        self._get_wall_batch(broken_indices).intersect_16_rays(ox, oy, wall_d)
 
         haz_d = np.full(RAY_COUNT, self.diag, dtype=np.float32)
         self._hazards.intersect_16_rays(ox, oy, haz_d)
@@ -416,12 +557,33 @@ class BridgeObsConverter:
         meta = self.constants.get("meta", {})
         self.wu_per_pd = float(meta.get("player_diameter_world_units", PLAYER_DIAMETER_WU))
         self.inv_wu_per_pd = 1.0 / max(self.wu_per_pd, 1e-6)
+        self.box_cx_wu, self.box_cy_wu, self.box_rot_deg, self._cos_neg, self._sin_neg = (
+            get_arena_unity_transform(arena_dict)
+        )
 
         self.p_vel_scale = max(float(self.constants["dash"]["speed"]), 1.0)
         self.b_vel_scale = max(float(self.constants["boomerang"]["max_charge_throw_speed"]), 1.0)
         self.dash_cd_max = max(float(self.constants["dash"]["cooldown_s"]), 1e-4)
         self.slash_cd_max = max(float(self.constants["slash"]["cooldown_s"]), 1e-4)
         self.charge_max = max(float(self.constants["boomerang"]["max_charge_time_s"]), 1e-4)
+
+    def _to_arena_pos(self, x: float, y: float, coords_in_pd: bool) -> tuple[float, float]:
+        if coords_in_pd:
+            return float(x), float(y)
+        dx = float(x) - self.box_cx_wu
+        dy = float(y) - self.box_cy_wu
+        return (
+            (dx * self._cos_neg - dy * self._sin_neg) * self.inv_wu_per_pd,
+            (dx * self._sin_neg + dy * self._cos_neg) * self.inv_wu_per_pd,
+        )
+
+    def _to_arena_vec(self, vx: float, vy: float, scale: float, coords_in_pd: bool) -> tuple[float, float]:
+        if coords_in_pd:
+            return float(vx), float(vy)
+        return (
+            (float(vx) * self._cos_neg - float(vy) * self._sin_neg) * scale,
+            (float(vx) * self._sin_neg + float(vy) * self._cos_neg) * scale,
+        )
 
     def build_obs(
         self,
@@ -459,11 +621,10 @@ class BridgeObsConverter:
 
         me_pos = me.get("pos", (0.0, 0.0))
         me_vel = me.get("vel", (0.0, 0.0))
-        me_x = float(me_pos[0]) * scale
-        me_y = float(me_pos[1]) * scale
-        me_vx = float(me_vel[0]) * scale
-        me_vy = float(me_vel[1]) * scale
-        fc, fs = _extract_facing_vec(me)
+        me_x, me_y = self._to_arena_pos(float(me_pos[0]), float(me_pos[1]), coords_in_pd)
+        me_vx, me_vy = self._to_arena_vec(float(me_vel[0]), float(me_vel[1]), scale, coords_in_pd)
+        fc_raw, fs_raw = _extract_facing_vec(me)
+        fc, fs = self._to_arena_vec(fc_raw, fs_raw, 1.0, coords_in_pd)
 
         # 1. Self state (indices 0..15)
         obs[0] = _clamp((me_x - cx) / half_w, -1.5, 1.5)
@@ -477,79 +638,87 @@ class BridgeObsConverter:
         obs[7] = _clamp(float(me.get("dash_cd", 0.0)) / self.dash_cd_max, 0.0, 1.0)
         obs[8] = _clamp(float(me.get("attack_cd", me.get("slash_cd", 0.0))) / self.slash_cd_max, 0.0, 1.0)
 
-        if "aim_power" in me and me.get("is_aiming", False):
-            charge_val = float(me["aim_power"])
+        # Match sim_core/src/sim.rs::write_observations (`me.charge_timer / charge_max`) linearly.
+        if "aim_timer" in me:
+            charge_val = float(me["aim_timer"]) / self.charge_max
         elif "charge_level" in me:
             charge_val = float(me["charge_level"])
+        elif "aim_power" in me and me.get("is_aiming", False):
+            charge_val = float(me["aim_power"])
         else:
-            charge_val = float(me.get("aim_timer", 0.0)) / self.charge_max
+            charge_val = 0.0
         obs[9] = _clamp(charge_val, 0.0, 1.0)
 
         if me.get("is_shielded", me.get("shield", False)):
             obs[10] = 1.0
-        for pname in me.get("powerups", []):
+        me_powerups = me.get("active_powerups", me.get("powerups", [])) or []
+        for pname in me_powerups:
             p_idx = _POWERUP_INDEX.get(str(pname).lower())
             if p_idx is not None:
                 obs[10 + p_idx] = 1.0
 
         # 2. Other 5 players sorted by squared distance (indices 15..50)
-        others: list[tuple[float, int, dict[str, Any]]] = []
+        # Pad missing slots (< NUM_PLAYERS) with inactive dead players at arena origin (0, 0)
+        # so relative position `(-me_x/arena_w, -me_y/arena_h)` matches `sim_core` 1:1.
+        others: list[tuple[float, int, float, float, dict[str, Any] | None]] = []
+        present_slots: set[int] = set()
         for idx, p in enumerate(raw_players):
             p_slot = int(p.get("slot", idx))
+            present_slots.add(p_slot)
             if p_slot == slot:
                 continue
             pos = p.get("pos", (0.0, 0.0))
-            ox = float(pos[0]) * scale
-            oy = float(pos[1]) * scale
+            ox, oy = self._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd)
             dx = ox - me_x
             dy = oy - me_y
-            others.append((dx * dx + dy * dy, p_slot, p))
+            others.append((dx * dx + dy * dy, p_slot, ox, oy, p))
+        for pad_slot in range(NUM_PLAYERS):
+            if pad_slot == slot or pad_slot in present_slots:
+                continue
+            dx = 0.0 - me_x
+            dy = 0.0 - me_y
+            others.append((dx * dx + dy * dy, pad_slot, 0.0, 0.0, None))
         others.sort(key=lambda item: (item[0], item[1]))
 
-        for i, (_, _, o) in enumerate(others[: NUM_PLAYERS - 1]):
+        for i, (_, _, ox, oy, o) in enumerate(others[: NUM_PLAYERS - 1]):
             off = 15 + i * 7
-            opos = o.get("pos", (0.0, 0.0))
-            ovel = o.get("vel", (0.0, 0.0))
-            ox = float(opos[0]) * scale
-            oy = float(opos[1]) * scale
-            ovx = float(ovel[0]) * scale
-            ovy = float(ovel[1]) * scale
             obs[off] = _clamp((ox - me_x) / arena_w, -2.0, 2.0)
             obs[off + 1] = _clamp((oy - me_y) / arena_h, -2.0, 2.0)
+            if o is None:
+                continue
+            ovel = o.get("vel", (0.0, 0.0))
+            ovx, ovy = self._to_arena_vec(float(ovel[0]), float(ovel[1]), scale, coords_in_pd)
             obs[off + 2] = _clamp(ovx / self.p_vel_scale, -2.0, 2.0)
             obs[off + 3] = _clamp(ovy / self.p_vel_scale, -2.0, 2.0)
             obs[off + 4] = 1.0 if _is_player_alive(o) else 0.0
             obs[off + 5] = 1.0 if bool(o.get("has_discs", o.get("boomerangs_held", 0))) else 0.0
+            o_powerups = o.get("active_powerups", o.get("powerups", [])) or []
             has_shield = bool(o.get("is_shielded", o.get("shield", False))) or (
-                "shield" in [str(x).lower() for x in o.get("powerups", [])]
+                "shield" in [str(x).lower() for x in o_powerups]
             )
             obs[off + 6] = 1.0 if has_shield else 0.0
 
         # 3. Active boomerangs up to 12 slots sorted by distance (indices 50..134)
         me_player_id = me.get("id", slot)
-        raw_discs = tick_msg.get("discs", tick_msg.get("boomerangs", []))
-        active_discs: list[tuple[float, int, dict[str, Any]]] = []
+        raw_discs = tick_msg.get("discs", tick_msg.get("boomerangs", [])) or []
+        active_discs: list[tuple[float, int, float, float, dict[str, Any]]] = []
         for idx, d in enumerate(raw_discs):
             dpos = d.get("pos")
             if dpos is not None:
-                bx = float(dpos[0]) * scale
-                by = float(dpos[1]) * scale
+                bx, by = self._to_arena_pos(float(dpos[0]), float(dpos[1]), coords_in_pd)
             else:
-                bx = float(d.get("x", 0.0)) * scale
-                by = float(d.get("y", 0.0)) * scale
+                bx, by = self._to_arena_pos(float(d.get("x", 0.0)), float(d.get("y", 0.0)), coords_in_pd)
             dx = bx - me_x
             dy = by - me_y
-            active_discs.append((dx * dx + dy * dy, int(d.get("id", idx)), d))
+            active_discs.append((dx * dx + dy * dy, int(d.get("id", idx)), bx, by, d))
         active_discs.sort(key=lambda item: (item[0], item[1]))
 
-        for i, (_, _, d) in enumerate(active_discs[:MAX_BOOMERANGS]):
+        for i, (_, _, bx, by, d) in enumerate(active_discs[:MAX_BOOMERANGS]):
             off = 50 + i * 7
-            dpos = d.get("pos")
             dvel = d.get("vel")
-            bx = (float(dpos[0]) if dpos is not None else float(d.get("x", 0.0))) * scale
-            by = (float(dpos[1]) if dpos is not None else float(d.get("y", 0.0))) * scale
-            bvx = (float(dvel[0]) if dvel is not None else float(d.get("vx", 0.0))) * scale
-            bvy = (float(dvel[1]) if dvel is not None else float(d.get("vy", 0.0))) * scale
+            raw_bvx = float(dvel[0]) if dvel is not None else float(d.get("vx", 0.0))
+            raw_bvy = float(dvel[1]) if dvel is not None else float(d.get("vy", 0.0))
+            bvx, bvy = self._to_arena_vec(raw_bvx, raw_bvy, scale, coords_in_pd)
             movement = str(d.get("movement", d.get("state", ""))).strip().lower()
             is_ret = bool(d.get("returning", False)) or movement in {"returning", "retrieve", "retrieving"}
             is_exp = bool(d.get("explosive", d.get("is_explosive", False)))
@@ -563,35 +732,49 @@ class BridgeObsConverter:
             obs[off + 6] = 1.0 if is_exp else 0.0
 
         # 4. Power-up books up to 4 slots sorted by distance (indices 134..146)
-        raw_books = tick_msg.get("powerups", tick_msg.get("books", []))
-        active_books: list[tuple[float, int, dict[str, Any]]] = []
+        raw_books = tick_msg.get("books")
+        if raw_books is None:
+            raw_books = tick_msg.get("powerups", [])
+        raw_books = raw_books or []
+        active_books: list[tuple[float, int, float, float, dict[str, Any]]] = []
         for idx, bk in enumerate(raw_books):
             bpos = bk.get("pos")
-            kx = (float(bpos[0]) if bpos is not None else float(bk.get("x", 0.0))) * scale
-            ky = (float(bpos[1]) if bpos is not None else float(bk.get("y", 0.0))) * scale
+            if bpos is not None:
+                kx, ky = self._to_arena_pos(float(bpos[0]), float(bpos[1]), coords_in_pd)
+            else:
+                kx, ky = self._to_arena_pos(float(bk.get("x", 0.0)), float(bk.get("y", 0.0)), coords_in_pd)
             dx = kx - me_x
             dy = ky - me_y
-            active_books.append((dx * dx + dy * dy, int(bk.get("id", idx)), bk))
+            active_books.append((dx * dx + dy * dy, int(bk.get("id", idx)), kx, ky, bk))
         active_books.sort(key=lambda item: (item[0], item[1]))
 
-        for i, (_, _, bk) in enumerate(active_books[:MAX_BOOKS]):
+        for i, (_, _, kx, ky, bk) in enumerate(active_books[:MAX_BOOKS]):
             off = 134 + i * 3
-            bpos = bk.get("pos")
-            kx = (float(bpos[0]) if bpos is not None else float(bk.get("x", 0.0))) * scale
-            ky = (float(bpos[1]) if bpos is not None else float(bk.get("y", 0.0))) * scale
             kind = str(bk.get("kind", "")).strip().lower()
             obs[off] = _clamp((kx - me_x) / arena_w, -2.0, 2.0)
             obs[off + 1] = _clamp((ky - me_y) / arena_h, -2.0, 2.0)
             obs[off + 2] = _POWERUP_NORM.get(kind, 0.0)
 
         # 5. Environment: 16 rays * (wall_dist_norm, hazard_dist_norm) + zone_radius_norm (146..179)
-        wall_norm, haz_norm = rc.cast_16_rays(me_x, me_y)
+        broken_raw = tick_msg.get("broken_props")
+        if broken_raw is None:
+            broken_raw = tick_msg.get("broken_prop_ids")
+        broken_indices = rc.resolve_broken_indices(
+            broken_raw,
+            wu_per_pd=self.wu_per_pd,
+            coords_in_pd=coords_in_pd,
+        )
+        wall_norm, haz_norm = rc.cast_16_rays(me_x, me_y, broken_indices=broken_indices)
         obs[146:178:2] = wall_norm
         obs[147:178:2] = haz_norm
 
-        if "zone_radius" in tick_msg:
-            zr = float(tick_msg["zone_radius"]) * scale
-            obs[178] = _clamp(zr / max(rc.zone_initial_radius, 1e-4), 0.0, 1.0)
+        zr_raw = tick_msg.get("zone_radius")
+        if zr_raw is not None:
+            zr = float(zr_raw) * scale
+            if not tick_msg.get("is_shrinking", False) and zr >= math.hypot(half_w, half_h) - 0.1:
+                obs[178] = 1.0
+            else:
+                obs[178] = _clamp(zr / max(rc.zone_initial_radius, 1e-4), 0.0, 1.0)
         else:
             obs[178] = 1.0
 
@@ -622,6 +805,7 @@ def sim_action_to_bridge_cmd(
     prev_state: dict[str, Any] | None = None,
     *,
     delay_ticks: int | None = None,
+    box_rot_deg: float = 0.0,
 ) -> dict[str, Any]:
     """Map canonical `float32(5,)` sim action to a `BfuBridge` JSON `action` command.
 
@@ -629,6 +813,7 @@ def sim_action_to_bridge_cmd(
     `action` packet is dequeued, while computing `throwRelease = prevHeld && !act.throwHeld`.
     Therefore we apply clean rising-edge detection for `dash` and `attack` via `prev_state`,
     and pass `throw_held` directly as a level signal.
+    When `box_rot_deg != 0` (e.g. `LevelPinball` 180 deg), rotates `[mx, my]` back into Unity world XY.
     """
     arr = np.asarray(action, dtype=np.float32).reshape(-1)
     if arr.shape[0] != ACTION_DIM:
@@ -640,6 +825,8 @@ def sim_action_to_bridge_cmd(
     if mag > 1.0:
         mx /= mag
         my /= mag
+    if abs(box_rot_deg) > 1e-6:
+        mx, my = arena_vec_to_unity(mx, my, box_rot_deg)
 
     throw_held = bool(arr[2] >= 0.5)
     raw_dash = bool(arr[3] >= 0.5)
@@ -679,9 +866,13 @@ def bridge_tick_to_replay_frame(
 ) -> dict[str, Any]:
     """Convert a `BfuBridge` `tick` JSON message into a Replay JSON v1 frame dict."""
     if isinstance(arena_or_converter, BridgeObsConverter):
+        arena_dict = arena_or_converter.arena_dict
+        wu_per_pd = arena_or_converter.wu_per_pd
         scale = 1.0 if coords_in_pd else arena_or_converter.inv_wu_per_pd
         zone_default = arena_or_converter.raycaster.zone_initial_radius
     else:
+        arena_dict = arena_or_converter
+        wu_per_pd = PLAYER_DIAMETER_WU
         scale = 1.0 if coords_in_pd else (1.0 / PLAYER_DIAMETER_WU)
         b = arena_or_converter["bounds"]
         hw = (float(b["max_x"]) - float(b["min_x"])) * 0.5
@@ -689,9 +880,8 @@ def bridge_tick_to_replay_frame(
         zone_default = math.hypot(hw, hh) + 1.0
 
     tick = int(tick_msg.get("tick", 0))
-    zone_radius = (
-        float(tick_msg["zone_radius"]) * scale if "zone_radius" in tick_msg else zone_default
-    )
+    zr_raw = tick_msg.get("zone_radius")
+    zone_radius = float(zr_raw) * scale if zr_raw is not None else zone_default
 
     players_by_slot: dict[int, dict[str, Any]] = {}
     for idx, p in enumerate(tick_msg.get("players", [])):
@@ -727,25 +917,32 @@ def bridge_tick_to_replay_frame(
 
         pos = p.get("pos", (0.0, 0.0))
         vel = p.get("vel", (0.0, 0.0))
-        fc, fs = _extract_facing_vec(p)
+        px, py = unity_pos_to_arena_pd(
+            float(pos[0]), float(pos[1]), arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd
+        )
+        pvx, pvy = unity_vec_to_arena(
+            float(vel[0]), float(vel[1]), arena_dict, scale=scale, coords_in_pd=coords_in_pd
+        )
+        fc_raw, fs_raw = _extract_facing_vec(p)
+        fc, fs = unity_vec_to_arena(fc_raw, fs_raw, arena_dict, scale=1.0, coords_in_pd=coords_in_pd)
         facing = math.atan2(fs, fc)
         shield = bool(p.get("is_shielded", p.get("shield", False)))
-        powerups = [str(x) for x in p.get("powerups", [])]
+        powerups = [str(x) for x in (p.get("active_powerups", p.get("powerups", [])) or [])]
         if shield and "shield" not in powerups:
             powerups.append("shield")
         held_raw = p.get("boomerangs_held")
         if held_raw is None:
-            held = 1 if p.get("has_discs", False) else 0
+            held = int(p.get("has_discs", 0))
         else:
             held = int(held_raw)
 
         players_out.append(
             {
                 "id": s,
-                "x": round(float(pos[0]) * scale, 5),
-                "y": round(float(pos[1]) * scale, 5),
-                "vx": round(float(vel[0]) * scale, 5),
-                "vy": round(float(vel[1]) * scale, 5),
+                "x": round(px, 5),
+                "y": round(py, 5),
+                "vx": round(pvx, 5),
+                "vy": round(pvy, 5),
                 "facing": round(facing, 5),
                 "alive": _is_player_alive(p),
                 "dashing": bool(p.get("is_dashing", p.get("dashing", False))),
@@ -765,13 +962,15 @@ def bridge_tick_to_replay_frame(
     # Map Unity playerID -> slot index (0..5) for replay boomerang owner_id
     pid_to_slot = {int(p.get("id", s)): s for s, p in players_by_slot.items()}
     boomerangs_out: list[dict[str, Any]] = []
-    for idx, d in enumerate(tick_msg.get("discs", tick_msg.get("boomerangs", []))):
+    for idx, d in enumerate(tick_msg.get("discs", tick_msg.get("boomerangs", [])) or []):
         dpos = d.get("pos")
         dvel = d.get("vel")
-        bx = (float(dpos[0]) if dpos is not None else float(d.get("x", 0.0))) * scale
-        by = (float(dpos[1]) if dpos is not None else float(d.get("y", 0.0))) * scale
-        bvx = (float(dvel[0]) if dvel is not None else float(d.get("vx", 0.0))) * scale
-        bvy = (float(dvel[1]) if dvel is not None else float(d.get("vy", 0.0))) * scale
+        raw_bx = float(dpos[0]) if dpos is not None else float(d.get("x", 0.0))
+        raw_by = float(dpos[1]) if dpos is not None else float(d.get("y", 0.0))
+        raw_bvx = float(dvel[0]) if dvel is not None else float(d.get("vx", 0.0))
+        raw_bvy = float(dvel[1]) if dvel is not None else float(d.get("vy", 0.0))
+        bx, by = unity_pos_to_arena_pd(raw_bx, raw_by, arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)
+        bvx, bvy = unity_vec_to_arena(raw_bvx, raw_bvy, arena_dict, scale=scale, coords_in_pd=coords_in_pd)
 
         mov = str(d.get("movement", d.get("state", "flying"))).strip().lower()
         if mov in {"returning", "retrieve", "retrieving"} or d.get("returning", False):
@@ -802,10 +1001,14 @@ def bridge_tick_to_replay_frame(
         )
 
     powerups_out: list[dict[str, Any]] = []
-    for idx, bk in enumerate(tick_msg.get("powerups", tick_msg.get("books", []))):
+    raw_books = tick_msg.get("books")
+    if raw_books is None:
+        raw_books = tick_msg.get("powerups", [])
+    for idx, bk in enumerate(raw_books or []):
         bpos = bk.get("pos")
-        kx = (float(bpos[0]) if bpos is not None else float(bk.get("x", 0.0))) * scale
-        ky = (float(bpos[1]) if bpos is not None else float(bk.get("y", 0.0))) * scale
+        raw_kx = float(bpos[0]) if bpos is not None else float(bk.get("x", 0.0))
+        raw_ky = float(bpos[1]) if bpos is not None else float(bk.get("y", 0.0))
+        kx, ky = unity_pos_to_arena_pd(raw_kx, raw_ky, arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)
         powerups_out.append(
             {
                 "id": int(bk.get("id", idx)),

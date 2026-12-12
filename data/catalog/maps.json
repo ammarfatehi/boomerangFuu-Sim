@@ -1,0 +1,2543 @@
+{
+  "version": 1,
+  "source": "Boomerang Fu Fandom Wiki + all 79 raw_extracted Unity Level scenes (37 Base + 21 Just Desserts Jungle + 21 Street Food City)",
+  "count": 79,
+  "maps": [
+    {
+      "id": "bamboo_grove",
+      "name": "Bamboo Grove",
+      "wikiName": "Bamboo Grove",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Bamboo_Grove",
+      "dlc": "base",
+      "biome": "forest",
+      "viewerBiome": "meadow",
+      "wikiBiome": "Forest",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 65.0,
+        "height": 50.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Lush symmetrical forest clearing packed with 49 tall bamboo stalks forming tight bouncing corridors, perimeter foliage, and open central skirmish lanes.",
+      "hazardsAndMechanics": [
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "gong"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelBambooGrove.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 49,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "bridges",
+      "name": "Bridges",
+      "wikiName": "Bridges",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "island",
+      "viewerBiome": "island",
+      "wikiBiome": "Island",
+      "orientation": "diagonal",
+      "sizeClass": "huge",
+      "dimensionsWu": {
+        "width": 65.0,
+        "height": 75.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Diagonal island archipelago connected by narrow wooden plank bridges over bright water, featuring 6 switches driving 7 sliding bridge/wall barriers and lily-pad coves.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "gong"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelBridges.unity",
+      "wikiObjectCounts": {
+        "crates": 2,
+        "pots": 4,
+        "buckets": 0,
+        "bamboo": 18,
+        "plants": 2,
+        "banners": 0,
+        "lily_pads": 10,
+        "gong": 0
+      }
+    },
+    {
+      "id": "cloud_sweep",
+      "name": "Cloud Sweep",
+      "wikiName": "Cloud Sweep",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "mountain",
+      "viewerBiome": "mountain",
+      "wikiBiome": "Mountain",
+      "orientation": "lateral",
+      "sizeClass": "huge",
+      "dimensionsWu": {
+        "width": 75.0,
+        "height": 65.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "High-altitude mountain cloud deck crossed by 5 switch-controlled sweeping walls and 26 breakable crates suspended above an open sky chasm.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "gong"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCloudSweep.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 0,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "clouds",
+      "name": "Clouds",
+      "wikiName": "Clouds",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "mountain",
+      "viewerBiome": "mountain",
+      "wikiBiome": "Mountain",
+      "orientation": "lateral",
+      "sizeClass": "huge",
+      "dimensionsWu": {
+        "width": 87.0,
+        "height": 76.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Expansive multi-island sky sanctuary floating in mountain clouds, linked exclusively by 8 teleportals with 28 crates and an interactive temple gong.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "gong"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelClouds.unity",
+      "wikiObjectCounts": {
+        "crates": 2,
+        "pots": 10,
+        "buckets": 0,
+        "bamboo": 7,
+        "plants": 1,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 1
+      }
+    },
+    {
+      "id": "drift",
+      "name": "Drift",
+      "wikiName": "Drift",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "water",
+      "viewerBiome": "water",
+      "wikiBiome": "Water",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 62.0,
+        "height": 50.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Open water pond with 2 drifting raft platforms ferrying fighters across water gaps alongside a pair of teleportals and 8 crates.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelDrift.unity",
+      "wikiObjectCounts": {
+        "crates": 8,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 0,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 5,
+        "gong": 0
+      }
+    },
+    {
+      "id": "enclosed",
+      "name": "Enclosed",
+      "wikiName": "Enclosed",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "forest",
+      "viewerBiome": "meadow",
+      "wikiBiome": "Forest",
+      "orientation": "lateral",
+      "sizeClass": "compact",
+      "dimensionsWu": {
+        "width": 43.0,
+        "height": 43.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Compact symmetrical stone-walled forest courtyard with 17 bamboo stalks, pottery clusters, tight ricochet corners, and a decorative outer wall gong.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "gong"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelEnclosed.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 7,
+        "buckets": 0,
+        "bamboo": 17,
+        "plants": 2,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 1
+      }
+    },
+    {
+      "id": "falling",
+      "name": "Falling",
+      "wikiName": "Falling",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "water",
+      "viewerBiome": "water",
+      "wikiBiome": "Water",
+      "orientation": "diagonal",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 60.0,
+        "height": 54.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Diagonal fragile tile arena suspended over deep water where 31 crumbling floor panels drop away beneath players as the match progresses.",
+      "hazardsAndMechanics": [
+        "falling_floor_tiles",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelFalling.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 0,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 4,
+        "gong": 0
+      }
+    },
+    {
+      "id": "falling_2",
+      "name": "Falling 2",
+      "wikiName": "Falling 2",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "water",
+      "viewerBiome": "water",
+      "wikiBiome": "Water",
+      "orientation": "lateral",
+      "sizeClass": "compact",
+      "dimensionsWu": {
+        "width": 56.0,
+        "height": 44.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Lateral multi-tile collapse grid with 98 falling floor slabs over water, bamboo pillars, hex-plants, and a pair of emergency teleportals.",
+      "hazardsAndMechanics": [
+        "falling_floor_tiles",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelFalling2.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 10,
+        "plants": 3,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "forest",
+      "name": "Forest",
+      "wikiName": "Forest",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "red_forest",
+      "viewerBiome": "red_forest",
+      "wikiBiome": "Red Forest",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 70.0,
+        "height": 50.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Autumn red-forest grove dotted with fiery coral birch trees, dense foliage cover, and a pair of teleportals bridging opposing clearings.",
+      "hazardsAndMechanics": [
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelForest.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 0,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "henge",
+      "name": "Henge",
+      "wikiName": "Henge",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "cliffs",
+      "viewerBiome": "cliffs",
+      "wikiBiome": "Cliffs",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 65.0,
+        "height": 50.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Ancient cliffside stone ring with 4 switch-driven sliding megalith barriers and a rolling-pin crusher sweeping the central monument.",
+      "hazardsAndMechanics": [
+        "moving_walls",
+        "rolling_pin_crusher",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "gong"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelHenge.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 24,
+        "plants": 2,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "island",
+      "name": "Island",
+      "wikiName": "Island",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "island",
+      "viewerBiome": "island",
+      "wikiBiome": "Island",
+      "orientation": "diagonal",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 65.0,
+        "height": 65.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Diagonal tropical-style pond island ringed by water with 6 floor switches activating 7 shifting stone walls around central crates.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "gong"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelIsland.unity",
+      "wikiObjectCounts": {
+        "crates": 2,
+        "pots": 6,
+        "buckets": 0,
+        "bamboo": 9,
+        "plants": 2,
+        "banners": 0,
+        "lily_pads": 6,
+        "gong": 1
+      }
+    },
+    {
+      "id": "marketplace",
+      "name": "Marketplace",
+      "wikiName": "Marketplace",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "red_forest",
+      "viewerBiome": "red_forest",
+      "wikiBiome": "Red Forest",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 70.0,
+        "height": 48.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Bustling red-forest market square packed with 41 breakable crates/pots, wooden stalls, and 40 interactive props ideal for Disguise ambushes.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "giant_statue"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelMarketplace.unity",
+      "wikiObjectCounts": {
+        "crates": 10,
+        "pots": 9,
+        "buckets": 0,
+        "bamboo": 0,
+        "plants": 0,
+        "banners": 3,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "maze",
+      "name": "Maze",
+      "wikiName": "Maze",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "forest",
+      "viewerBiome": "meadow",
+      "wikiBiome": "Forest",
+      "orientation": "lateral",
+      "sizeClass": "compact",
+      "dimensionsWu": {
+        "width": 56.0,
+        "height": 44.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Compact forest labyrinth with switch-operated sliding gates (3 moving walls, 4 switches) and a pair of teleportals linking opposite corridors.",
+      "hazardsAndMechanics": [
+        "moving_walls",
+        "floor_switches",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelMaze.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 0,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "mini_island",
+      "name": "Mini Island",
+      "wikiName": "Mini Island",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "island",
+      "viewerBiome": "island",
+      "wikiBiome": "Island",
+      "orientation": "diagonal",
+      "sizeClass": "compact",
+      "dimensionsWu": {
+        "width": 56.0,
+        "height": 40.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Tight, high-intensity miniature diagonal island surrounded by water with a single central switch-operated moving barrier and quick knock-off edges.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelMiniIsland.unity",
+      "wikiObjectCounts": {
+        "crates": 4,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 9,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 7,
+        "gong": 0
+      }
+    },
+    {
+      "id": "mist",
+      "name": "Mist",
+      "wikiName": "Mist",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "mountain",
+      "viewerBiome": "mountain",
+      "wikiBiome": "Mountain",
+      "orientation": "diagonal",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 73.5,
+        "height": 44.5
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Diagonal mountain-cloud ridge shrouded in mist with interactive bush clusters, switch-activated shifting divider wall, and narrow cliff ledges.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelMist.unity",
+      "wikiObjectCounts": {
+        "crates": 4,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 18,
+        "plants": 3,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "moving",
+      "name": "Moving",
+      "wikiName": "Moving",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "cliffs",
+      "viewerBiome": "cliffs",
+      "wikiBiome": "Cliffs",
+      "orientation": "diagonal",
+      "sizeClass": "compact",
+      "dimensionsWu": {
+        "width": 53.0,
+        "height": 41.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Diagonal cliff plateau partitioned by 4 large switch-driven sliding stone walls that reshape cover and sightlines dynamically.",
+      "hazardsAndMechanics": [
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelMoving.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 21,
+        "plants": 5,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "onsen",
+      "name": "Onsen",
+      "wikiName": "Onsen",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "red_cliffs",
+      "viewerBiome": "temple",
+      "wikiBiome": "Red Cliffs",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 88.0,
+        "height": 52.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Sprawling red-cliff Japanese bathhouse featuring steaming hot-spring pools, low wooden lattice walls, onsen buckets, stools, and flanking walkways.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelOnsen.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 10,
+        "buckets": 6,
+        "bamboo": 0,
+        "plants": 4,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "pier",
+      "name": "Pier",
+      "wikiName": "Pier",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "red_forest",
+      "viewerBiome": "red_forest",
+      "wikiBiome": "Red Forest",
+      "orientation": "lateral",
+      "sizeClass": "huge",
+      "dimensionsWu": {
+        "width": 89.2,
+        "height": 60.3
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Wide red-forest lakeside boardwalk pier jutting over water, cluttered with 30 breakable crates/barrels and narrow dock lanes.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelPier.unity",
+      "wikiObjectCounts": {
+        "crates": 8,
+        "pots": 6,
+        "buckets": 0,
+        "bamboo": 0,
+        "plants": 2,
+        "banners": 0,
+        "lily_pads": 6,
+        "gong": 0
+      }
+    },
+    {
+      "id": "pinball",
+      "name": "Pinball",
+      "wikiName": "Pinball",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "forest",
+      "viewerBiome": "meadow",
+      "wikiBiome": "Forest",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 62.0,
+        "height": 51.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Forest arena inspired by a pinball table with rounded corner rock bumpers, central angled rebound islands, 38 breakable crates, and festive bunting poles.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": "data/arenas/pinball.json",
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelPinball.unity",
+      "wikiObjectCounts": {
+        "crates": 6,
+        "pots": 11,
+        "buckets": 0,
+        "bamboo": 18,
+        "plants": 3,
+        "banners": 2,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "plants",
+      "name": "Plants",
+      "wikiName": "Plants",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "cliffs",
+      "viewerBiome": "cliffs",
+      "wikiBiome": "Cliffs",
+      "orientation": "lateral",
+      "sizeClass": "compact",
+      "dimensionsWu": {
+        "width": 55.0,
+        "height": 43.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Compact cliffside sanctuary overrun with dense combustible hex-plant foliage beds where Fire Boomerang triggers dramatic chain-reaction blazes.",
+      "hazardsAndMechanics": [
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelPlants.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 11,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "pools",
+      "name": "Pools",
+      "wikiName": "Pools",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "red_cliffs",
+      "viewerBiome": "temple",
+      "wikiBiome": "Red Cliffs",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 70.0,
+        "height": 44.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Red-cliff tiered water garden carved by shallow reflective pools, stone stepping bridges, lanterns, and bamboo dividers.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelPools.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 2,
+        "buckets": 4,
+        "bamboo": 0,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "ring",
+      "name": "Ring",
+      "wikiName": "Ring",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "cliffs",
+      "viewerBiome": "cliffs",
+      "wikiBiome": "Cliffs",
+      "orientation": "diagonal",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 50.0,
+        "height": 50.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Diagonal circular cliffside coliseum with a lethal central drop/void, ring-shaped fighting track, 2 teleportals, and 20 breakable crates.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelRing.unity",
+      "wikiObjectCounts": {
+        "crates": 5,
+        "pots": 5,
+        "buckets": 0,
+        "bamboo": 24,
+        "plants": 1,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "rooms",
+      "name": "Rooms",
+      "wikiName": "Rooms",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "cliffs",
+      "viewerBiome": "cliffs",
+      "wikiBiome": "Cliffs",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 53.0,
+        "height": 49.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Symmetrical cliffside dojo divided into interconnected rectangular stone rooms with doorways, water troughs, lanterns, and high-ricochet walls.",
+      "hazardsAndMechanics": [
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": "data/arenas/rooms.json",
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelRooms.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 0,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "slide_traps",
+      "name": "Slide Traps",
+      "wikiName": "Slide Traps",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "red_cliffs",
+      "viewerBiome": "temple",
+      "wikiBiome": "Red Cliffs",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 70.0,
+        "height": 48.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Red-cliff bathhouse corridor armed with 4 floor switches that trigger 2 rapid sliding wall crushers across narrow lattice-walled lanes.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelSlideTraps.unity",
+      "wikiObjectCounts": {
+        "crates": 2,
+        "pots": 2,
+        "buckets": 0,
+        "bamboo": 12,
+        "plants": 0,
+        "banners": 2,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "spin",
+      "name": "Spin",
+      "wikiName": "Spin",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "water",
+      "viewerBiome": "water",
+      "wikiBiome": "Water",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 62.0,
+        "height": 54.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Water pond arena centered on a giant continuously rotating turntable platform surrounded by outer docks, bamboo mats, and breakable cover.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelSpin.unity",
+      "wikiObjectCounts": {
+        "crates": 4,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 10,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 5,
+        "gong": 0
+      }
+    },
+    {
+      "id": "split",
+      "name": "Split",
+      "wikiName": "Split",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "water",
+      "viewerBiome": "water",
+      "wikiBiome": "Water",
+      "orientation": "diagonal",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 65.0,
+        "height": 55.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Diagonal divided water arena with 4 shifting floating platform sections, lily pads, and teleportals spanning the widening central channel.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelSplit.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 9,
+        "plants": 2,
+        "banners": 0,
+        "lily_pads": 6,
+        "gong": 0
+      }
+    },
+    {
+      "id": "square",
+      "name": "Square",
+      "wikiName": "Square",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "mountain",
+      "viewerBiome": "mountain",
+      "wikiBiome": "Mountain",
+      "orientation": "diagonal",
+      "sizeClass": "compact",
+      "dimensionsWu": {
+        "width": 53.0,
+        "height": 41.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Compact diagonal mountain-cloud square with 4 switch-driven perimeter shifting walls and 7 fragile falling floor panels.",
+      "hazardsAndMechanics": [
+        "falling_floor_tiles",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelSquare.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 7,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "teleportals",
+      "name": "Teleportals",
+      "wikiName": "Teleportals",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "cliffs",
+      "viewerBiome": "cliffs",
+      "wikiBiome": "Cliffs",
+      "orientation": "diagonal",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 57.0,
+        "height": 45.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Diagonal cliffside sanctuary broken into disconnected stone chambers linked entirely by 8 paired teleportals for frantic warp ambushes.",
+      "hazardsAndMechanics": [
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelTeleportals.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 0,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "temple",
+      "name": "Temple",
+      "wikiName": "Temple",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "red_cliffs",
+      "viewerBiome": "temple",
+      "wikiBiome": "Red Cliffs",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 80.0,
+        "height": 52.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Iconic symmetrical red-cliff stone temple courtyard with raised central shrine geometry, flanking stone walls, water moat edges, and autumn sakura trees.",
+      "hazardsAndMechanics": [
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "giant_statue"
+      ],
+      "existingLocalArena": "data/arenas/temple.json",
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelTemple.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 0,
+        "plants": 0,
+        "banners": 4,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "temple_garden",
+      "name": "Temple Garden",
+      "wikiName": "Temple Garden",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "red_cliffs",
+      "viewerBiome": "temple",
+      "wikiBiome": "Red Cliffs",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 70.0,
+        "height": 44.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Symmetrical red-cliff zen courtyard with terraced garden beds, stone lanterns, water channels, and narrow bamboo-lined side gardens.",
+      "hazardsAndMechanics": [
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelTempleGarden.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 7,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "toaster",
+      "name": "Toaster",
+      "wikiName": "Toaster",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "red_cliffs",
+      "viewerBiome": "temple",
+      "wikiBiome": "Red Cliffs",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 76.0,
+        "height": 52.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Red-cliff arena shaped like a dual-slot toaster bridge spanning open chasms, packed with 45 breakable crates across three parallel lanes.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "giant_statue"
+      ],
+      "existingLocalArena": "data/arenas/toaster.json",
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelToaster.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 7,
+        "buckets": 0,
+        "bamboo": 0,
+        "plants": 0,
+        "banners": 2,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "tracks",
+      "name": "Tracks",
+      "wikiName": "Tracks",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "cliffs",
+      "viewerBiome": "cliffs",
+      "wikiBiome": "Cliffs",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 65.0,
+        "height": 55.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Cliffside rail-yard deck with 2 moving track platforms sliding across water/chasm trenches, linked by a pair of teleportals and 18 crates.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelTracks.unity",
+      "wikiObjectCounts": {
+        "crates": 7,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 4,
+        "plants": 2,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "turnstile",
+      "name": "Turnstile",
+      "wikiName": "Turnstile",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "mountain",
+      "viewerBiome": "mountain",
+      "wikiBiome": "Mountain",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 73.5,
+        "height": 44.5
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Mountain-cloud arena dominated by a giant central rotating 5-blade turnstile barrier controlled by a single central floor switch.",
+      "hazardsAndMechanics": [
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelTurnstile.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 8,
+        "plants": 2,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "tutorial",
+      "name": "Tutorial",
+      "wikiName": "Tutorial",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "cliffs",
+      "viewerBiome": "cliffs",
+      "wikiBiome": "Cliffs",
+      "orientation": "diagonal",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 56.0,
+        "height": 47.0
+      },
+      "spawnCount": 0,
+      "layoutDescription": "Warm-up training dojo on sunny cliffs with gated tutorial chambers, target switches, and zero hazards/powerups.",
+      "hazardsAndMechanics": [
+        "tutorial_gates",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelTutorial.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 9,
+        "plants": 4,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "washer",
+      "name": "Washer",
+      "wikiName": "Washer",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "red_cliffs",
+      "viewerBiome": "temple",
+      "wikiBiome": "Red Cliffs",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 76.0,
+        "height": 60.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Red-cliff water basin with 4 rotating agitator arms sweeping around a central hub amidst 15 breakable crates and 43 interactive props.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelWasher.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 5,
+        "bamboo": 10,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "wheel",
+      "name": "Wheel",
+      "wikiName": "Wheel",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "mountain",
+      "viewerBiome": "mountain",
+      "wikiBiome": "Mountain",
+      "orientation": "diagonal",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 55.6,
+        "height": 54.1
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Diagonal mountain-cloud wheel-shaped platform ringed by 10 teleportals around the rim for nonstop cross-arena boomerang angles.",
+      "hazardsAndMechanics": [
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelWheel.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 0,
+        "buckets": 0,
+        "bamboo": 12,
+        "plants": 0,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "whisk",
+      "name": "Whisk",
+      "wikiName": "Whisk",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "dlc": "base",
+      "biome": "red_cliffs",
+      "viewerBiome": "temple",
+      "wikiBiome": "Red Cliffs",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 70.0,
+        "height": 55.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Red-cliff arena featuring a giant central rotating whisk/rolling-pin sweeper toggled by floor switches across a compact courtyard.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "rolling_pin_crusher",
+        "rotating_whisk_arms",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelWhisk.unity",
+      "wikiObjectCounts": {
+        "crates": 0,
+        "pots": 5,
+        "buckets": 0,
+        "bamboo": 0,
+        "plants": 3,
+        "banners": 0,
+        "lily_pads": 0,
+        "gong": 0
+      }
+    },
+    {
+      "id": "big_raft",
+      "name": "Big Raft",
+      "wikiName": "Big Raft",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 60.0,
+        "height": 68.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Jungle river expanse centered on a massive switch-reactive bamboo raft crossing 58 spike/trap floor cells with 2 rolling-pin crushers.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "switch_controlled_rafts",
+        "rolling_platform_crusher",
+        "floor_switches",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelBigRaft.unity"
+    },
+    {
+      "id": "circle_maze",
+      "name": "Circle Maze",
+      "wikiName": "Circle Maze",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 64.0,
+        "height": 64.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Concentric circular jungle labyrinth on a reactive rotating floor ring with 4 switches, 21 crates, and an interactive gong.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "switch_controlled_rafts",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "gong"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCircleMaze.unity"
+    },
+    {
+      "id": "courtyard",
+      "name": "Courtyard",
+      "wikiName": "Courtyard",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 64.0,
+        "height": 68.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Overgrown sunken jungle stone courtyard peppered with 11 hidden floor traps and ancient temple pillars.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "floor_spike_traps",
+        "water",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCourtyard.unity"
+    },
+    {
+      "id": "crate_yard",
+      "name": "Crate Yard",
+      "wikiName": "Crate Yard",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "compact",
+      "dimensionsWu": {
+        "width": 48.0,
+        "height": 48.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Compact square jungle crate yard stuffed with 57 breakable wooden crates creating an ever-opening destructible maze.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": "data/arenas/crate_yard.json",
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCrate.unity"
+    },
+    {
+      "id": "donut",
+      "name": "Donut",
+      "wikiName": "Donut",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 58.0,
+        "height": 58.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Ring-shaped jungle island surrounding a central void/pond with a rotating moving floor track and dense tropical shrubs.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "water",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelDonut.unity"
+    },
+    {
+      "id": "four_cogs",
+      "name": "Four Cogs",
+      "wikiName": "Four Cogs",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 64.0,
+        "height": 56.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Jungle ruins built atop 4 interlocking rotating stone cog platforms surrounded by lethal chasm gaps.",
+      "hazardsAndMechanics": [
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelFourCogs.unity"
+    },
+    {
+      "id": "island_pair",
+      "name": "Island Pair",
+      "wikiName": "Island Pair",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 66.0,
+        "height": 52.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Twin jungle islands separated by water and connected by 2 reactive switch-controlled ferry rafts over 10 trap tiles.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "switch_controlled_rafts",
+        "floor_switches",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelIslandPair.unity"
+    },
+    {
+      "id": "jungle_ruins",
+      "name": "Jungle Ruins",
+      "wikiName": "Jungle Ruins",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "compact",
+      "dimensionsWu": {
+        "width": 56.0,
+        "height": 44.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Compact ruined jungle temple floor framed by mossy carved stone walls, broken pillars, and tropical undergrowth.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "water",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelJungleRuins.unity"
+    },
+    {
+      "id": "maze_2",
+      "name": "Maze 2",
+      "wikiName": "Maze 2",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "compact",
+      "dimensionsWu": {
+        "width": 48.0,
+        "height": 48.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Tight square jungle hedge-and-stone maze enhanced with 4 switch-driven sliding walls and 4 corner teleportals.",
+      "hazardsAndMechanics": [
+        "moving_walls",
+        "floor_switches",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelMaze2.unity"
+    },
+    {
+      "id": "pincer",
+      "name": "Pincer",
+      "wikiName": "Pincer",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "huge",
+      "dimensionsWu": {
+        "width": 70.0,
+        "height": 80.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Tall jungle canyon with 2 giant switch-activated pincer walls clamping across a 68-tile trap-floor gauntlet.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelPincer.unity"
+    },
+    {
+      "id": "raft_crusher",
+      "name": "Raft Crusher",
+      "wikiName": "Raft Crusher",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 54.0,
+        "height": 62.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Jungle water crossing where 2 moving rafts pass beneath a switch-triggered sliding butter/stone crusher block.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "sliding_crusher",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelRaftCrusher.unity"
+    },
+    {
+      "id": "raft_pair",
+      "name": "Raft Pair",
+      "wikiName": "Raft Pair",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 64.0,
+        "height": 60.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Paired jungle switch-activated rafts navigating past 17 floor-trap hazards and narrow riverside ledges.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "switch_controlled_rafts",
+        "floor_switches",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelRaftPair.unity"
+    },
+    {
+      "id": "raft_switches",
+      "name": "Raft Switches",
+      "wikiName": "Raft Switches",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 74.0,
+        "height": 52.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Wide jungle lagoon navigated by 4 independent switch-controlled rafts connecting scattered rocky islets.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "switch_controlled_rafts",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelRaftSwitches.unity"
+    },
+    {
+      "id": "raft_switches_2",
+      "name": "Raft Switches 2",
+      "wikiName": "Raft Switches 2",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "huge",
+      "dimensionsWu": {
+        "width": 84.0,
+        "height": 76.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Large expanded jungle archipelago with 4 multi-stop switch-controlled rafts and wide water channels.",
+      "hazardsAndMechanics": [
+        "switch_controlled_rafts",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "giant_statue"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelRaftSwitches2.unity"
+    },
+    {
+      "id": "river_crossing",
+      "name": "River Crossing",
+      "wikiName": "River Crossing",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 58.0,
+        "height": 54.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Jungle river split by stepping stones laden with 24 floor traps, 18 breakable crates, and a pair of bank-to-bank teleportals.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "teleportals",
+        "floor_spike_traps",
+        "water",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelRivercrossing.unity"
+    },
+    {
+      "id": "roller_sweep",
+      "name": "Roller Sweep",
+      "wikiName": "Roller Sweep",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 60.0,
+        "height": 68.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Jungle ruins swept by 4 rotating stone roller crushers that flatten crates and unwary fighters down long corridors.",
+      "hazardsAndMechanics": [
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelRollerSweep.unity"
+    },
+    {
+      "id": "shrine",
+      "name": "Shrine",
+      "wikiName": "Shrine",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 53.0,
+        "height": 53.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Square sunken jungle shrine anchored by a Giant Teapot Statue, mossy cliffs, 4 teleportals, and 17 crates.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "giant_statue"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelShrine.unity"
+    },
+    {
+      "id": "trap",
+      "name": "Trap",
+      "wikiName": "Trap",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 80.0,
+        "height": 48.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Wide rectangular jungle gauntlet lined with 67 synchronized floor traps creating rhythmic safe corridors.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelTrap.unity"
+    },
+    {
+      "id": "trap_islands",
+      "name": "Trap Islands",
+      "wikiName": "Trap Islands",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 68.0,
+        "height": 66.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Archipelago of small jungle islets separated by water and booby-trapped with 32 floor traps and dense grass cover.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "giant_statue"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelTrapIslands.unity"
+    },
+    {
+      "id": "trap_maze_2",
+      "name": "Trap Maze 2",
+      "wikiName": "Trap Maze 2",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 66.0,
+        "height": 66.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "High-stakes jungle trap labyrinth with 120 pressure/timed floor traps winding between mossy jungle rock slabs.",
+      "hazardsAndMechanics": [
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelTrapMaze2.unity"
+    },
+    {
+      "id": "turn_teleportals",
+      "name": "Turn Teleportals",
+      "wikiName": "Turn Teleportals",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "dlc": "Just Desserts DLC",
+      "biome": "jungle",
+      "viewerBiome": "jungle",
+      "wikiBiome": "Jungle",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 66.0,
+        "height": 52.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Jungle courtyard with 3 rotating wall spinners and 6 teleportals constantly shifting line-of-sight and escape routes.",
+      "hazardsAndMechanics": [
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelTurnTeleportals.unity"
+    },
+    {
+      "id": "city_aqueduct",
+      "name": "City Aqueduct",
+      "wikiName": "City Aqueduct",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 68.5,
+        "height": 68.5
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Mediterranean stone aqueduct viaduct traversed by 4 curved-track streetcar trams ringing warning bells across bridge spans.",
+      "hazardsAndMechanics": [
+        "curved_track_trams",
+        "tram_warning_bells",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityAquaduct.unity"
+    },
+    {
+      "id": "city_bullring",
+      "name": "City Bullring",
+      "wikiName": "City Bullring",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 65.5,
+        "height": 65.7
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Sun-drenched Mediterranean city amphitheatre where a charging Giant Bullbread rampages across 46 breakable crates and market stalls.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "charging_bullbread",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityBullring.unity"
+    },
+    {
+      "id": "city_canals",
+      "name": "City Canals",
+      "wikiName": "City Canals",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 60.0,
+        "height": 60.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Coastal Venetian canal crossing with 2 cycling streetcars, a bobbing canal gondola platform, brick bridges, and café bollards.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "drifting_gondola",
+        "cycling_trams",
+        "tram_warning_bells",
+        "water",
+        "chasm_or_cliff",
+        "bridges"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityCanals.unity"
+    },
+    {
+      "id": "city_castle",
+      "name": "City Castle",
+      "wikiName": "City Castle",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 66.0,
+        "height": 56.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Elevated cobblestone castle rampart rooftop packed with 29 breakable fruit carts, potted plants, and crenellated stone cover.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "water"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityCastle.unity"
+    },
+    {
+      "id": "city_chateau",
+      "name": "City Chateau",
+      "wikiName": "City Chateau",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 66.0,
+        "height": 52.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Elegant European chateau terrace lined with striped café awnings, green and red parasols, park benches, and parked bicycles.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityChateau.unity"
+    },
+    {
+      "id": "city_crossroads",
+      "name": "City Crossroads",
+      "wikiName": "City Crossroads",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 76.0,
+        "height": 54.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "High-altitude rooftop intersection spanned by 6 moving streetcar/bridge lanes, spinning aircon whirlybirds, and ductwork.",
+      "hazardsAndMechanics": [
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "aircon_vents"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityCrossroads.unity"
+    },
+    {
+      "id": "city_docks",
+      "name": "City Docks",
+      "wikiName": "City Docks",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 69.0,
+        "height": 56.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Bustling Mediterranean harbor boardwalk with a bobbing dock ferry, 55 breakable crates/carts, gondolas, lampposts, and parasols.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityDocks.unity"
+    },
+    {
+      "id": "city_frogger",
+      "name": "City Frogger",
+      "wikiName": "City Frogger",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 65.0,
+        "height": 60.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Multi-lane rooftop traffic crossing inspired by Frogger with 6 moving platform lanes weaving past aircon vents and skylights.",
+      "hazardsAndMechanics": [
+        "spinning_hazards_or_vents",
+        "moving_platforms",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "aircon_vents"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityFrogger.unity"
+    },
+    {
+      "id": "city_marketplace",
+      "name": "City Marketplace",
+      "wikiName": "City Marketplace",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "huge",
+      "dimensionsWu": {
+        "width": 80.0,
+        "height": 60.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Sprawling Mediterranean open-air market filled with apple, orange, and watermelon carts, archways, and brick walkways.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityMarketplace.unity"
+    },
+    {
+      "id": "city_parapet",
+      "name": "City Parapet",
+      "wikiName": "City Parapet",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 72.0,
+        "height": 64.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "High coastal castle parapet bridged by 4 teleportals and swept by 2 cycling streetcar trams along narrow stone ramparts.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "cycling_trams",
+        "teleportals",
+        "tram_warning_bells",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityParapet.unity"
+    },
+    {
+      "id": "city_park",
+      "name": "City Park",
+      "wikiName": "City Park",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "huge",
+      "dimensionsWu": {
+        "width": 74.5,
+        "height": 66.5
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Lush sunlit European city park brimming with 126 interactive props—benches, café awnings, bushes, bicycles, and 21 breakable props.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityPark.unity"
+    },
+    {
+      "id": "city_ruins",
+      "name": "City Ruins",
+      "wikiName": "City Ruins",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 72.0,
+        "height": 66.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Crumbling old-town cobblestone ruins combining broken archway cover, 24 breakable crates, and 2 shortcut manholes.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "tunnel_manholes",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityRuins.unity"
+    },
+    {
+      "id": "city_streetcar",
+      "name": "City Streetcar",
+      "wikiName": "City Streetcar",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 70.0,
+        "height": 54.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Vibrant coastal avenue cut by 3 curved Bezier streetcar tram tracks with warning bells, 44 café props, and fruit stalls.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "curved_track_trams",
+        "tram_warning_bells",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityStreetcar.unity"
+    },
+    {
+      "id": "city_tramlines",
+      "name": "City Tramlines",
+      "wikiName": "City Tramlines",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "huge",
+      "dimensionsWu": {
+        "width": 72.0,
+        "height": 72.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Elevated rooftop tram depot featuring 4 moving tram platforms, 2 manholes, and obstacle-smashing rail corridors.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "tunnel_manholes",
+        "moving_platforms",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityTramlines.unity"
+    },
+    {
+      "id": "city_venice",
+      "name": "City Venice",
+      "wikiName": "City Venice",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "medium",
+      "dimensionsWu": {
+        "width": 64.0,
+        "height": 52.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Iconic Venetian canal town criss-crossed by narrow arched bridges, moored gondolas, water canals, and 4 tunneling manholes.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "tunnel_manholes",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityVenice.unity"
+    },
+    {
+      "id": "city_waterworks",
+      "name": "City Waterworks",
+      "wikiName": "City Waterworks",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 76.0,
+        "height": 60.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Mediterranean municipal waterworks courtyard featuring canal sluices, 3 shortcut manholes, 14 crates, and stone basins.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "tunnel_manholes",
+        "water",
+        "chasm_or_cliff"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityWaterworks.unity"
+    },
+    {
+      "id": "manhole_circle",
+      "name": "Manhole Circle",
+      "wikiName": "Manhole Circle",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 65.0,
+        "height": 65.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Circular cobblestone town plaza ringed by 6 interconnected underground manholes, colorful café awnings, and bicycles.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "tunnel_manholes",
+        "water",
+        "chasm_or_cliff"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityManholeCircle.unity"
+    },
+    {
+      "id": "rooftop_aircon",
+      "name": "Rooftop Aircon",
+      "wikiName": "Rooftop Aircon",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 72.0,
+        "height": 56.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Industrial Mediterranean apartment rooftop crowded with 21 spinning whirlybird vents, chunky aircon ducts, and tight cover alleys.",
+      "hazardsAndMechanics": [
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "water",
+        "foliage_bushes",
+        "aircon_vents"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityRoofAircon.unity"
+    },
+    {
+      "id": "rooftop_manholes",
+      "name": "Rooftop Manholes",
+      "wikiName": "Rooftop Manholes",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "huge",
+      "dimensionsWu": {
+        "width": 74.0,
+        "height": 66.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Elevated tiled rooftop battleground linking disconnected building roofs via 4 tunneling manholes and 11 spinning aircon fans.",
+      "hazardsAndMechanics": [
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "tunnel_manholes",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "aircon_vents"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityRooftopManholes.unity"
+    },
+    {
+      "id": "rooftop_water",
+      "name": "Rooftop Water",
+      "wikiName": "Rooftop Water",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 68.0,
+        "height": 58.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Sunlit rooftop courtyard surrounding elevated rooftop water tanks/pools, aircon units, and tight terrace jumps.",
+      "hazardsAndMechanics": [
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "aircon_vents"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityRooftopWater.unity"
+    },
+    {
+      "id": "wide_canal",
+      "name": "Wide Canal",
+      "wikiName": "Wide Canal",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "dlc": "Street Food DLC",
+      "biome": "city",
+      "viewerBiome": "city",
+      "wikiBiome": "City",
+      "orientation": "lateral",
+      "sizeClass": "large",
+      "dimensionsWu": {
+        "width": 68.0,
+        "height": 62.0
+      },
+      "spawnCount": 6,
+      "layoutDescription": "Two bustling coastal promenades divided by a wide glittering canal spanned solely by 4 paired teleportals.",
+      "hazardsAndMechanics": [
+        "breakable_crates_and_pots",
+        "teleportals",
+        "water",
+        "chasm_or_cliff"
+      ],
+      "existingLocalArena": null,
+      "rawExtractedScene": "raw_extracted/rip/ExportedProject/Assets/Scenes/LevelCityWideCanal.unity"
+    }
+  ]
+}

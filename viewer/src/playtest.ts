@@ -1,4 +1,4 @@
-import type { ArenaData, FrameSnapshot } from './types';
+import type { ArenaData, ArenaManifest, ArenaManifestEntry, FrameSnapshot } from './types';
 
 export type BotMode = 'solo' | 'dummies' | '1bot' | '3bots' | '5bots';
 
@@ -42,6 +42,67 @@ export class PlaytestClient {
     } catch {
       return fallback;
     }
+  }
+
+  public async fetchArenaManifest(): Promise<ArenaManifestEntry[]> {
+    const fallback: ArenaManifestEntry[] = [
+      { id: 'rooms', name: 'Rooms', file: 'rooms.json', biome: 'meadow', source: 'extracted' },
+      { id: 'crate_yard', name: 'Crate Yard', file: 'crate_yard.json', biome: 'meadow', source: 'extracted' },
+      { id: 'temple', name: 'Temple', file: 'temple.json', biome: 'temple', source: 'extracted' },
+      { id: 'pinball', name: 'Pinball', file: 'pinball.json', biome: 'island', source: 'extracted' },
+      { id: 'toaster', name: 'Toaster', file: 'toaster.json', biome: 'kitchen', source: 'extracted' },
+    ];
+    try {
+      const resp = await fetch('/api/arenas/manifest');
+      if (resp.ok) {
+        const data = (await resp.json()) as ArenaManifest | ArenaManifestEntry[];
+        const list = Array.isArray(data) ? data : data.arenas;
+        if (Array.isArray(list) && list.length > 0) return list;
+      }
+    } catch {
+      // fall through
+    }
+    try {
+      const resp = await fetch('/api/arenas');
+      if (resp.ok) {
+        const data = (await resp.json()) as { arenas?: string[]; manifest?: ArenaManifestEntry[] };
+        if (Array.isArray(data.manifest) && data.manifest.length > 0) return data.manifest;
+        if (Array.isArray(data.arenas) && data.arenas.length > 0) {
+          return data.arenas.map((id) => ({
+            id,
+            name: id.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+            file: `${id}.json`,
+            biome: id.includes('temple') ? 'temple' : id.includes('toaster') ? 'kitchen' : id.includes('pinball') ? 'island' : 'meadow',
+            source: 'extracted',
+          }));
+        }
+      }
+    } catch {
+      // fall through
+    }
+    return fallback;
+  }
+
+  public async fetchArenaData(entry: ArenaManifestEntry | string): Promise<ArenaData | null> {
+    const id = typeof entry === 'string' ? entry : entry.id;
+    const file = typeof entry === 'string' ? `${entry}.json` : entry.file || `${entry.id}.json`;
+    const urls = [`/api/arenas/${encodeURIComponent(id)}`, `/arenas/${encodeURIComponent(file)}`];
+    for (const url of urls) {
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) continue;
+        const data = (await resp.json()) as ArenaData;
+        if (data && data.bounds && Array.isArray(data.solid_walls)) {
+          if (typeof entry !== 'string' && entry.biome) {
+            data.biome = entry.biome;
+          }
+          return data;
+        }
+      } catch {
+        // try next url
+      }
+    }
+    return null;
   }
 
   public connect(arenaId: string, botMode: BotMode = 'solo'): void {

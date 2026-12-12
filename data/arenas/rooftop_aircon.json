@@ -1,0 +1,2596 @@
+{
+  "id": "rooftop_aircon",
+  "name": "Rooftop Aircon",
+  "source_scene": "Assets/Scenes/LevelCityRoofAircon.unity",
+  "box_center_wu": [
+    0.0,
+    0.0
+  ],
+  "box_rot_deg": 0.0,
+  "bounds": {
+    "min_x": -20.5058,
+    "max_x": 20.5058,
+    "min_y": -15.949,
+    "max_y": 15.949
+  },
+  "solid_walls": [
+    {
+      "type": "circle",
+      "cx": 2.7911,
+      "cy": 10.8282,
+      "radius": 0.5126,
+      "tag": "pot",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 3.8795,
+      "cy": 13.4813,
+      "radius": 0.3987,
+      "tag": "pot",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 3.1157,
+      "cy": 4.4144,
+      "radius": 0.4779,
+      "tag": "pot",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -3.0189,
+      "cy": 10.8909,
+      "radius": 0.4092,
+      "tag": "pot",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -13.6705,
+      "cy": 10.5377,
+      "radius": 0.7974,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 0.8544,
+      "cy": -1.1392,
+      "radius": 0.7974,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -8.8289,
+      "cy": -8.5441,
+      "radius": 0.7974,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -1.2076,
+      "cy": 4.2208,
+      "radius": 0.4272,
+      "tag": "pot",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -3.9417,
+      "cy": 13.4199,
+      "radius": 0.4625,
+      "tag": "pot",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -18.2065,
+          "y": -11.392
+        },
+        {
+          "x": -18.2072,
+          "y": -12.4081
+        },
+        {
+          "x": -17.7645,
+          "y": -13.1941
+        },
+        {
+          "x": -17.0045,
+          "y": -13.637
+        },
+        {
+          "x": -15.936,
+          "y": -13.65
+        },
+        {
+          "x": -15.9588,
+          "y": -12.5567
+        },
+        {
+          "x": -16.6911,
+          "y": -12.5462
+        },
+        {
+          "x": -16.9786,
+          "y": -12.4051
+        },
+        {
+          "x": -17.1104,
+          "y": -12.0786
+        },
+        {
+          "x": -17.1061,
+          "y": -11.3953
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 12.3281,
+          "y": 7.1201
+        },
+        {
+          "x": 12.3288,
+          "y": 8.1362
+        },
+        {
+          "x": 11.8861,
+          "y": 8.9222
+        },
+        {
+          "x": 11.1261,
+          "y": 9.365
+        },
+        {
+          "x": 10.0576,
+          "y": 9.3781
+        },
+        {
+          "x": 10.0804,
+          "y": 8.2848
+        },
+        {
+          "x": 10.8127,
+          "y": 8.2743
+        },
+        {
+          "x": 11.1002,
+          "y": 8.1332
+        },
+        {
+          "x": 11.232,
+          "y": 7.8066
+        },
+        {
+          "x": 11.2277,
+          "y": 7.1234
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 6.9673,
+          "y": 10.5212
+        },
+        {
+          "x": 6.9666,
+          "y": 9.5051
+        },
+        {
+          "x": 7.4093,
+          "y": 8.7191
+        },
+        {
+          "x": 8.1693,
+          "y": 8.2763
+        },
+        {
+          "x": 9.2378,
+          "y": 8.2632
+        },
+        {
+          "x": 9.215,
+          "y": 9.3565
+        },
+        {
+          "x": 8.4827,
+          "y": 9.367
+        },
+        {
+          "x": 8.1952,
+          "y": 9.5081
+        },
+        {
+          "x": 8.0634,
+          "y": 9.8346
+        },
+        {
+          "x": 8.0677,
+          "y": 10.5179
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -11.9617,
+          "y": -4.5359
+        },
+        {
+          "x": -10.9456,
+          "y": -4.5366
+        },
+        {
+          "x": -10.1597,
+          "y": -4.0939
+        },
+        {
+          "x": -9.7168,
+          "y": -3.3339
+        },
+        {
+          "x": -9.7037,
+          "y": -2.2653
+        },
+        {
+          "x": -10.797,
+          "y": -2.2882
+        },
+        {
+          "x": -10.8075,
+          "y": -3.0205
+        },
+        {
+          "x": -10.9486,
+          "y": -3.308
+        },
+        {
+          "x": -11.2752,
+          "y": -3.4398
+        },
+        {
+          "x": -11.9584,
+          "y": -3.4355
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 18.2064,
+          "y": 11.3921
+        },
+        {
+          "x": 18.2072,
+          "y": 12.4082
+        },
+        {
+          "x": 17.7644,
+          "y": 13.1942
+        },
+        {
+          "x": 17.0045,
+          "y": 13.6371
+        },
+        {
+          "x": 15.9359,
+          "y": 13.6501
+        },
+        {
+          "x": 15.9588,
+          "y": 12.5568
+        },
+        {
+          "x": 16.691,
+          "y": 12.5463
+        },
+        {
+          "x": 16.9785,
+          "y": 12.4052
+        },
+        {
+          "x": 17.1104,
+          "y": 12.0787
+        },
+        {
+          "x": 17.106,
+          "y": 11.3954
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -3.9839,
+          "y": 6.5683
+        },
+        {
+          "x": -3.3007,
+          "y": 6.5726
+        },
+        {
+          "x": -2.9741,
+          "y": 6.4408
+        },
+        {
+          "x": -2.833,
+          "y": 6.1533
+        },
+        {
+          "x": -2.8226,
+          "y": 5.4211
+        },
+        {
+          "x": -1.7292,
+          "y": 5.3982
+        },
+        {
+          "x": -1.7423,
+          "y": 6.4668
+        },
+        {
+          "x": -2.1852,
+          "y": 7.2267
+        },
+        {
+          "x": -2.9711,
+          "y": 7.6694
+        },
+        {
+          "x": -3.9872,
+          "y": 7.6687
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -15.9523,
+          "y": 5.3934
+        },
+        {
+          "x": -16.6355,
+          "y": 5.3891
+        },
+        {
+          "x": -16.9621,
+          "y": 5.5209
+        },
+        {
+          "x": -17.1032,
+          "y": 5.8084
+        },
+        {
+          "x": -17.1137,
+          "y": 6.5407
+        },
+        {
+          "x": -18.207,
+          "y": 6.5635
+        },
+        {
+          "x": -18.1939,
+          "y": 5.495
+        },
+        {
+          "x": -17.751,
+          "y": 4.735
+        },
+        {
+          "x": -16.9651,
+          "y": 4.2923
+        },
+        {
+          "x": -15.949,
+          "y": 4.293
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 18.2105,
+          "y": 9.679
+        },
+        {
+          "x": 17.1109,
+          "y": 9.6788
+        },
+        {
+          "x": 17.1087,
+          "y": 9.0667
+        },
+        {
+          "x": 16.9297,
+          "y": 8.7051
+        },
+        {
+          "x": 17.7131,
+          "y": 7.9309
+        },
+        {
+          "x": 18.2083,
+          "y": 8.7619
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -5.7004,
+          "y": 6.5674
+        },
+        {
+          "x": -5.7006,
+          "y": 7.667
+        },
+        {
+          "x": -6.3126,
+          "y": 7.6692
+        },
+        {
+          "x": -6.6743,
+          "y": 7.8482
+        },
+        {
+          "x": -7.4485,
+          "y": 7.0647
+        },
+        {
+          "x": -6.6174,
+          "y": 6.5696
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 9.1817,
+          "y": -0.5732
+        },
+        {
+          "x": 9.1815,
+          "y": 0.5264
+        },
+        {
+          "x": 8.5695,
+          "y": 0.5286
+        },
+        {
+          "x": 8.2078,
+          "y": 0.7076
+        },
+        {
+          "x": 7.4336,
+          "y": -0.0758
+        },
+        {
+          "x": 8.2646,
+          "y": -0.571
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -12.4959,
+          "y": -7.2059
+        },
+        {
+          "x": -12.2584,
+          "y": -6.2681
+        },
+        {
+          "x": -13.3598,
+          "y": -6.2616
+        },
+        {
+          "x": -13.489,
+          "y": -6.6439
+        },
+        {
+          "x": -13.9202,
+          "y": -7.0782
+        },
+        {
+          "x": -13.1428,
+          "y": -7.8559
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 3.9916,
+          "y": 3.6855
+        },
+        {
+          "x": 3.9918,
+          "y": 2.5859
+        },
+        {
+          "x": 4.6038,
+          "y": 2.5837
+        },
+        {
+          "x": 4.9655,
+          "y": 2.4047
+        },
+        {
+          "x": 5.7396,
+          "y": 3.1882
+        },
+        {
+          "x": 4.9086,
+          "y": 3.6833
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -14.1531,
+          "y": 5.1545
+        },
+        {
+          "x": -15.0909,
+          "y": 5.392
+        },
+        {
+          "x": -15.0974,
+          "y": 4.2906
+        },
+        {
+          "x": -14.7151,
+          "y": 4.1614
+        },
+        {
+          "x": -14.2808,
+          "y": 3.7302
+        },
+        {
+          "x": -13.5031,
+          "y": 4.5076
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -10.8056,
+          "y": -0.5653
+        },
+        {
+          "x": -9.706,
+          "y": -0.5651
+        },
+        {
+          "x": -9.7038,
+          "y": 0.047
+        },
+        {
+          "x": -9.5248,
+          "y": 0.4086
+        },
+        {
+          "x": -10.3082,
+          "y": 1.1828
+        },
+        {
+          "x": -10.8034,
+          "y": 0.3518
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 15.1916,
+          "y": -5.7004
+        },
+        {
+          "x": 14.092,
+          "y": -5.7006
+        },
+        {
+          "x": 14.0898,
+          "y": -6.3126
+        },
+        {
+          "x": 13.9108,
+          "y": -6.6743
+        },
+        {
+          "x": 14.6942,
+          "y": -7.4485
+        },
+        {
+          "x": 15.1894,
+          "y": -6.6175
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -13.3188,
+          "y": -13.6514
+        },
+        {
+          "x": -12.4877,
+          "y": -13.1563
+        },
+        {
+          "x": -13.2619,
+          "y": -12.3729
+        },
+        {
+          "x": -13.6236,
+          "y": -12.5518
+        },
+        {
+          "x": -14.2356,
+          "y": -12.554
+        },
+        {
+          "x": -14.2358,
+          "y": -13.6536
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 12.1426,
+          "y": -9.6642
+        },
+        {
+          "x": 12.9736,
+          "y": -9.169
+        },
+        {
+          "x": 12.1995,
+          "y": -8.3856
+        },
+        {
+          "x": 11.8378,
+          "y": -8.5646
+        },
+        {
+          "x": 11.2258,
+          "y": -8.5668
+        },
+        {
+          "x": 11.2256,
+          "y": -9.6664
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 18.1635,
+          "y": -11.2588
+        },
+        {
+          "x": 16.7346,
+          "y": -11.2525
+        },
+        {
+          "x": 16.6105,
+          "y": -11.5006
+        },
+        {
+          "x": 15.5036,
+          "y": -11.4971
+        },
+        {
+          "x": 15.5002,
+          "y": -12.3662
+        },
+        {
+          "x": 16.6118,
+          "y": -12.3753
+        },
+        {
+          "x": 16.6072,
+          "y": -12.6947
+        },
+        {
+          "x": 15.4948,
+          "y": -12.7019
+        },
+        {
+          "x": 15.4996,
+          "y": -13.5636
+        },
+        {
+          "x": 16.6048,
+          "y": -13.5662
+        },
+        {
+          "x": 16.7119,
+          "y": -13.8123
+        },
+        {
+          "x": 18.1704,
+          "y": -13.8149
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 14.084,
+          "y": -3.9888
+        },
+        {
+          "x": 14.0855,
+          "y": -4.8902
+        },
+        {
+          "x": 15.1905,
+          "y": -4.8997
+        },
+        {
+          "x": 15.193,
+          "y": -3.9841
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 15.8318,
+          "y": 6.0563
+        },
+        {
+          "x": 16.4774,
+          "y": 6.7055
+        },
+        {
+          "x": 15.6894,
+          "y": 7.4802
+        },
+        {
+          "x": 15.0509,
+          "y": 6.8438
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -9.942,
+          "y": 9.5661
+        },
+        {
+          "x": -9.2928,
+          "y": 8.9205
+        },
+        {
+          "x": -8.5181,
+          "y": 9.7086
+        },
+        {
+          "x": -9.1545,
+          "y": 10.347
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 12.337,
+          "y": 5.3893
+        },
+        {
+          "x": 12.3345,
+          "y": 6.3049
+        },
+        {
+          "x": 11.2295,
+          "y": 6.2954
+        },
+        {
+          "x": 11.228,
+          "y": 5.394
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -18.2127,
+          "y": -10.5391
+        },
+        {
+          "x": -18.2113,
+          "y": -11.4406
+        },
+        {
+          "x": -17.1062,
+          "y": -11.45
+        },
+        {
+          "x": -17.1037,
+          "y": -10.5345
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 9.2351,
+          "y": -6.5661
+        },
+        {
+          "x": 9.2376,
+          "y": -7.4817
+        },
+        {
+          "x": 10.3426,
+          "y": -7.4722
+        },
+        {
+          "x": 10.3441,
+          "y": -6.5708
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 6.9567,
+          "y": 11.3765
+        },
+        {
+          "x": 6.9592,
+          "y": 10.4609
+        },
+        {
+          "x": 8.0642,
+          "y": 10.4704
+        },
+        {
+          "x": 8.0657,
+          "y": 11.3718
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -10.1653,
+          "y": 6.1381
+        },
+        {
+          "x": -9.5196,
+          "y": 6.7873
+        },
+        {
+          "x": -10.3077,
+          "y": 7.5619
+        },
+        {
+          "x": -10.9461,
+          "y": 6.9256
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -12.9394,
+          "y": 3.903
+        },
+        {
+          "x": -13.5778,
+          "y": 4.5393
+        },
+        {
+          "x": -14.3659,
+          "y": 3.7646
+        },
+        {
+          "x": -13.7203,
+          "y": 3.1154
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -15.3779,
+          "y": -4.5421
+        },
+        {
+          "x": -14.4764,
+          "y": -4.5406
+        },
+        {
+          "x": -14.467,
+          "y": -3.4356
+        },
+        {
+          "x": -15.3825,
+          "y": -3.4331
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 10.3434,
+          "y": -4.0092
+        },
+        {
+          "x": 10.3409,
+          "y": -3.0936
+        },
+        {
+          "x": 9.2358,
+          "y": -3.1031
+        },
+        {
+          "x": 9.2344,
+          "y": -4.0045
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -11.9943,
+          "y": -11.0579
+        },
+        {
+          "x": -12.6306,
+          "y": -11.6964
+        },
+        {
+          "x": -11.856,
+          "y": -12.4844
+        },
+        {
+          "x": -11.2068,
+          "y": -11.8388
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 2.2752,
+          "y": 2.5787
+        },
+        {
+          "x": 3.1908,
+          "y": 2.5812
+        },
+        {
+          "x": 3.1814,
+          "y": 3.6862
+        },
+        {
+          "x": 2.2799,
+          "y": 3.6877
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -0.5664,
+          "y": 3.687
+        },
+        {
+          "x": -1.482,
+          "y": 3.6845
+        },
+        {
+          "x": -1.4726,
+          "y": 2.5794
+        },
+        {
+          "x": -0.5711,
+          "y": 2.5779
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -4.8448,
+          "y": 2.5787
+        },
+        {
+          "x": -3.9293,
+          "y": 2.5812
+        },
+        {
+          "x": -3.9387,
+          "y": 3.6862
+        },
+        {
+          "x": -4.8401,
+          "y": 3.6877
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -13.7598,
+          "y": -8.488
+        },
+        {
+          "x": -13.1142,
+          "y": -7.8388
+        },
+        {
+          "x": -13.9022,
+          "y": -7.0641
+        },
+        {
+          "x": -14.5407,
+          "y": -7.7005
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 11.6784,
+          "y": 12.5461
+        },
+        {
+          "x": 12.5799,
+          "y": 12.5475
+        },
+        {
+          "x": 12.5893,
+          "y": 13.6526
+        },
+        {
+          "x": 11.6737,
+          "y": 13.6551
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 13.4949,
+          "y": 0.5354
+        },
+        {
+          "x": 12.5793,
+          "y": 0.5328
+        },
+        {
+          "x": 12.5887,
+          "y": -0.5722
+        },
+        {
+          "x": 13.4902,
+          "y": -0.5737
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -8.4269,
+          "y": 3.0574
+        },
+        {
+          "x": -9.0725,
+          "y": 2.4082
+        },
+        {
+          "x": -8.2845,
+          "y": 1.6335
+        },
+        {
+          "x": -7.646,
+          "y": 2.2699
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 11.2287,
+          "y": 3.1172
+        },
+        {
+          "x": 11.2312,
+          "y": 2.2016
+        },
+        {
+          "x": 12.3363,
+          "y": 2.2111
+        },
+        {
+          "x": 12.3377,
+          "y": 3.1125
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -18.1922,
+          "y": 9.2386
+        },
+        {
+          "x": -18.1907,
+          "y": 8.3372
+        },
+        {
+          "x": -17.0857,
+          "y": 8.3277
+        },
+        {
+          "x": -17.0831,
+          "y": 9.2433
+        }
+      ],
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 13.1009,
+      "half_w": 1.7088,
+      "half_h": 3.4176,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 0.8259,
+      "cy": 10.9002,
+      "half_w": 1.4485,
+      "half_h": 0.5588,
+      "angle_rad": 0.0,
+      "tag": "bench",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 9.7892,
+      "cy": -10.4568,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": 1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 9.7892,
+      "cy": -7.8936,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": 1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 9.6896,
+      "cy": 8.8101,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": -3.1416,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -12.5612,
+      "cy": -12.4489,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": 0.7854,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 10.7513,
+      "cy": -9.1137,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": 0.0,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -2.2784,
+      "cy": 4.0869,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": 1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 7.5249,
+      "cy": 0.6159,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": 2.3562,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 9.7892,
+      "cy": -2.6817,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": -1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 14.6309,
+      "cy": -5.3304,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": 1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -14.055,
+      "cy": -3.9872,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": 3.1416,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -7.369,
+      "cy": 7.7773,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": 2.3562,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 3.6028,
+      "cy": 3.1328,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": 3.1416,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -15.479,
+      "cy": 4.8416,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": 3.1416,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -3.5173,
+      "cy": 3.1328,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": 3.1416,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 14.111,
+      "cy": -7.2207,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": -2.3562,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 5.652,
+      "cy": 2.4888,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": -0.7854,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 11.7829,
+      "cy": 6.7168,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": -1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -2.2784,
+      "cy": 5.0268,
+      "half_w": 0.4486,
+      "half_h": 0.5468,
+      "angle_rad": -1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 16.6965,
+      "cy": 7.7025,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": -2.3562,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 17.6578,
+      "cy": 10.5719,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": -1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -9.2917,
+      "cy": 1.4113,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 0.7854,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 11.7487,
+      "cy": -0.0188,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 0.0,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -2.2442,
+      "cy": 3.1328,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 3.1416,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 6.5643,
+      "cy": 1.5765,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": -0.7854,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -17.6578,
+      "cy": 7.3707,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 13.1504,
+      "cy": -8.1813,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 0.7854,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -9.2882,
+      "cy": 7.731,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": -2.3562,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 9.7892,
+      "cy": -1.4086,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": -1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -15.0605,
+      "cy": -13.1009,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 3.1416,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 13.4199,
+      "cy": 13.1009,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": -3.1416,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -8.2813,
+      "cy": 8.6896,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 2.3562,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 15.1287,
+      "cy": 13.1009,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": -3.1416,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 9.7892,
+      "cy": -9.1667,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 10.0399,
+      "cy": -0.0188,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 0.0,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 11.7829,
+      "cy": 1.371,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -4.8075,
+      "cy": 7.1201,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 3.1416,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -10.2529,
+      "cy": -1.4582,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -12.782,
+      "cy": -3.9872,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": 3.1416,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -12.8161,
+      "cy": -5.3771,
+      "half_w": 0.8758,
+      "half_h": 0.5468,
+      "angle_rad": -1.5708,
+      "tag": "aircon",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 3.9872,
+      "cy": -4.8416,
+      "half_w": 1.1392,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 19.0818,
+      "cy": -5.5536,
+      "half_w": 1.5664,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 7.6897,
+      "cy": 14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -3.1416,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -1.424,
+      "cy": -4.8416,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 16.2338,
+      "cy": 14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -3.1416,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -4.8417,
+      "cy": -11.6769,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -19.0818,
+      "cy": -0.1424,
+      "half_w": 1.5664,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 4.8416,
+      "cy": -5.8385,
+      "half_w": 1.5379,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -7.6897,
+      "cy": -14.5249,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -10.5377,
+      "cy": 14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -3.1416,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 19.0818,
+      "cy": 3.1329,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 13.3857,
+      "cy": -14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -19.0818,
+      "cy": 11.5345,
+      "half_w": 1.5664,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 1.424,
+      "cy": -4.8416,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 19.0818,
+      "cy": -2.5632,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 19.0818,
+      "cy": 0.2848,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 10.5377,
+      "cy": 14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -3.1416,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -19.0818,
+      "cy": -3.1328,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -19.0818,
+      "cy": 2.848,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -16.2338,
+      "cy": 14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -3.1416,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -7.6897,
+      "cy": 14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -3.1416,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -19.0818,
+      "cy": -5.9809,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -4.1405,
+      "cy": -4.8416,
+      "half_w": 1.2531,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 7.6897,
+      "cy": -14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -4.8417,
+      "cy": -5.9809,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -4.8417,
+      "cy": -8.8289,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 16.2338,
+      "cy": -14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -4.8416,
+      "cy": 14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -3.1416,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 4.8416,
+      "cy": -11.6769,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 19.0818,
+      "cy": -11.6769,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -19.0818,
+      "cy": 5.6961,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -16.2338,
+      "cy": -14.5249,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -10.5377,
+      "cy": -14.5249,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -13.3857,
+      "cy": 14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -3.1416,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 19.0818,
+      "cy": 11.6769,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -13.3858,
+      "cy": -14.5249,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -19.0818,
+      "cy": 8.5441,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -19.0818,
+      "cy": -8.8289,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 4.8417,
+      "cy": 14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -3.1416,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 19.0818,
+      "cy": 5.9809,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 13.3857,
+      "cy": 14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -3.1416,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 4.8416,
+      "cy": -8.8289,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -19.0818,
+      "cy": -11.6769,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 19.0818,
+      "cy": 8.8289,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 10.5377,
+      "cy": -14.525,
+      "half_w": 1.424,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 19.0818,
+      "cy": -8.6865,
+      "half_w": 1.5664,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -4.8416,
+      "cy": -14.0123,
+      "half_w": 0.4272,
+      "half_h": 0.9398,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 18.5691,
+      "cy": 14.5249,
+      "half_w": 0.4272,
+      "half_h": 0.9398,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -18.5691,
+      "cy": -14.525,
+      "half_w": 0.4272,
+      "half_h": 0.9398,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 5.3543,
+      "cy": -14.5249,
+      "half_w": 0.4272,
+      "half_h": 0.9398,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -19.0818,
+      "cy": 14.0123,
+      "half_w": 0.4272,
+      "half_h": 0.9398,
+      "angle_rad": -3.1416,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 19.0818,
+      "cy": -14.0123,
+      "half_w": 0.4272,
+      "half_h": 0.9398,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -19.0818,
+      "cy": -13.9554,
+      "half_w": 0.8259,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 19.0818,
+      "cy": 13.9553,
+      "half_w": 0.8259,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -5.4112,
+      "cy": -14.525,
+      "half_w": 0.8259,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 18.5122,
+      "cy": -14.525,
+      "half_w": 0.8259,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 4.8417,
+      "cy": -13.9553,
+      "half_w": 0.8259,
+      "half_h": 0.4272,
+      "angle_rad": -1.5708,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -18.5122,
+      "cy": 14.5249,
+      "half_w": 0.8259,
+      "half_h": 0.4272,
+      "angle_rad": -3.1416,
+      "tag": "city_wall",
+      "is_interactive": false,
+      "is_oob": false
+    }
+  ],
+  "breakable_props": [],
+  "lethal_hazards": [
+    {
+      "kind": "cliff",
+      "shape": {
+        "type": "polygon",
+        "vertices": [
+          {
+            "x": -20.5058,
+            "y": -15.949
+          },
+          {
+            "x": -0.1058,
+            "y": -15.949
+          },
+          {
+            "x": -0.1058,
+            "y": -4.549
+          },
+          {
+            "x": -4.5458,
+            "y": -4.549
+          },
+          {
+            "x": -4.5458,
+            "y": -14.869
+          },
+          {
+            "x": -19.4258,
+            "y": -14.869
+          },
+          {
+            "x": -19.4258,
+            "y": 14.771
+          },
+          {
+            "x": -0.1058,
+            "y": 14.771
+          },
+          {
+            "x": -0.1058,
+            "y": 15.949
+          },
+          {
+            "x": -20.5058,
+            "y": 15.949
+          }
+        ],
+        "tag": "cliff_1"
+      },
+      "kills_player": true,
+      "blocks_boomerang": false
+    },
+    {
+      "kind": "cliff",
+      "shape": {
+        "type": "polygon",
+        "vertices": [
+          {
+            "x": 20.5058,
+            "y": -15.949
+          },
+          {
+            "x": 20.5058,
+            "y": 15.949
+          },
+          {
+            "x": -0.1058,
+            "y": 15.949
+          },
+          {
+            "x": -0.1058,
+            "y": 14.771
+          },
+          {
+            "x": 19.3342,
+            "y": 14.771
+          },
+          {
+            "x": 19.3342,
+            "y": -14.869
+          },
+          {
+            "x": 4.5742,
+            "y": -14.869
+          },
+          {
+            "x": 4.5742,
+            "y": -4.549
+          },
+          {
+            "x": -0.1058,
+            "y": -4.549
+          },
+          {
+            "x": -0.1058,
+            "y": -15.949
+          }
+        ],
+        "tag": "cliff_2"
+      },
+      "kills_player": true,
+      "blocks_boomerang": false
+    }
+  ],
+  "floor_shapes": [
+    {
+      "type": "obb",
+      "cx": -11.9617,
+      "cy": 0.0,
+      "half_w": 7.4049,
+      "half_h": 14.8098,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 11.9617,
+      "cy": 0.0,
+      "half_w": 7.4049,
+      "half_h": 14.8098,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 5.1265,
+      "half_w": 4.5853,
+      "half_h": 9.6833,
+      "angle_rad": 0.0
+    }
+  ],
+  "wet_floor_shapes": [],
+  "player_spawns": [
+    {
+      "x": 9.7744,
+      "y": 11.8136
+    },
+    {
+      "x": 7.4049,
+      "y": -9.1137
+    },
+    {
+      "x": -11.3522,
+      "y": -9.4042
+    },
+    {
+      "x": -11.0105,
+      "y": 11.8535
+    },
+    {
+      "x": 15.9547,
+      "y": 0.0
+    },
+    {
+      "x": -14.8553,
+      "y": 0.0
+    }
+  ],
+  "powerup_spawns": [
+    {
+      "x": -1.5664,
+      "y": 0.0
+    },
+    {
+      "x": 7.8321,
+      "y": 4.2721
+    },
+    {
+      "x": 0.0,
+      "y": 8.5441
+    },
+    {
+      "x": -7.8321,
+      "y": -4.2721
+    },
+    {
+      "x": 6.2657,
+      "y": -2.848
+    },
+    {
+      "x": -10.9649,
+      "y": 4.2721
+    },
+    {
+      "x": 12.5313,
+      "y": -11.3921
+    },
+    {
+      "x": 14.0977,
+      "y": 8.5441
+    }
+  ]
+}

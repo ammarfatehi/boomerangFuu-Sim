@@ -24,6 +24,9 @@
           <button id="tab-playtest" class="tab-btn" role="tab" aria-selected="false">
             🎮 Live Playtest
           </button>
+          <button id="tab-gallery" class="tab-btn" role="tab" aria-selected="false">
+            ✨ Replica Gallery
+          </button>
         </nav>
 
         <div class="topbar-actions">
@@ -72,6 +75,11 @@
               <div id="arena-badge" class="pill pill-dark">Arena: —</div>
               <div id="clock-badge" class="pill pill-dark">00:00.0</div>
               <div id="zone-badge" class="pill pill-warn hidden">⚡ SUDDEN DEATH</div>
+            </div>
+
+            <div id="gallery-stage-badge" class="gallery-stage-badge hidden">
+              <div id="gallery-stage-title" class="gallery-stage-title">Avocado</div>
+              <div id="gallery-stage-sub" class="gallery-stage-sub">Drag to orbit · Scroll to zoom</div>
             </div>
 
             <div id="status-toast" class="status-toast hidden"></div>
@@ -150,36 +158,128 @@
               <span><kbd>B</kbd> Debug Lidar</span>
             </div>
           </div>
+          <!-- Replica Gallery Controls Bar -->
+          <div id="gallery-controls" class="controls-bar hidden">
+            <div class="gallery-controls-row">
+              <div class="gallery-subtabs" role="tablist" aria-label="Gallery Section">
+                <button id="gtab-characters" class="subtab-btn active" data-gtab="characters">
+                  🥑 Characters
+                </button>
+                <button id="gtab-assets" class="subtab-btn" data-gtab="assets">
+                  ✨ Power-Ups &amp; Props
+                </button>
+                <button id="gtab-maps" class="subtab-btn" data-gtab="maps">
+                  🗺️ Maps &amp; Arenas
+                </button>
+              </div>
+
+              <div class="gallery-nav-group">
+                <button id="btn-gal-prev" class="btn btn-secondary" title="Previous item (Left Arrow)">◀ Prev</button>
+                <button id="btn-gal-next" class="btn btn-secondary" title="Next item (Right Arrow)">Next ▶</button>
+                <button id="btn-gal-spin" class="btn btn-toggle active" title="Toggle Auto-Rotate">🔄 Spin</button>
+                <button id="btn-gal-layout" class="btn btn-secondary" title="Toggle Single Turntable vs All Lineup">👥 Lineup</button>
+              </div>
+            </div>
+
+            <div class="gallery-controls-row">
+              <!-- Character-specific controls -->
+              <div id="gal-char-tools" class="gallery-tool-group">
+                <label class="field-label" for="gal-hat-select">Hat / Costume</label>
+                <select id="gal-hat-select" class="select-input">
+                  <option value="none">No Hat (Default)</option>
+                </select>
+                <button id="btn-gal-hat-cycle" class="btn btn-xs btn-secondary">🎩 Next Hat</button>
+                <button id="btn-gal-rang" class="btn btn-xs btn-toggle active">🪃 Boomerang</button>
+              </div>
+
+              <!-- Asset-specific controls -->
+              <div id="gal-asset-tools" class="gallery-tool-group hidden">
+                <div class="chip-group" id="gal-asset-filters">
+                  <button class="filter-chip active" data-cat="all">All</button>
+                  <button class="filter-chip" data-cat="powerup">⚡ Power-Ups</button>
+                  <button class="filter-chip" data-cat="hazard">⚠️ Hazards</button>
+                  <button class="filter-chip" data-cat="prop">📦 Props</button>
+                  <button class="filter-chip" data-cat="biome">🌿 Biomes</button>
+                </div>
+              </div>
+
+              <!-- Map-specific controls -->
+              <div id="gal-map-tools" class="gallery-tool-group hidden">
+                <label class="field-label" for="gal-biome-filter">Biome</label>
+                <select id="gal-biome-filter" class="select-input">
+                  <option value="all">All Biomes</option>
+                </select>
+                <label class="field-label" for="gal-source-filter">Source</label>
+                <select id="gal-source-filter" class="select-input">
+                  <option value="all">All</option>
+                  <option value="extracted">Extracted</option>
+                  <option value="replica">Replica</option>
+                </select>
+                <button id="btn-gal-play-map" class="btn btn-accent">🎮 Playtest This Map</button>
+              </div>
+
+              <div id="gal-counter" class="pill pill-xs">1 / 6</div>
+            </div>
+          </div>
         </section>
 
         <aside class="sidebar">
-          <div class="panel">
-            <div class="panel-header">
-              <h2>Fighters</h2>
-              <span class="hint">Click to inspect lidar</span>
+          <!-- Replay / Playtest Sidebar Panels -->
+          <div id="match-sidebar" class="sidebar-group">
+            <div class="panel">
+              <div class="panel-header">
+                <h2>Fighters</h2>
+                <span class="hint">Click to inspect lidar</span>
+              </div>
+              <div id="roster-list" class="roster-list"></div>
             </div>
-            <div id="roster-list" class="roster-list"></div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h2>Power-Up Legend</h2>
+              </div>
+              <div class="legend-grid">
+                <div class="legend-item"><span class="pu-chip pu-shield">🛡️</span> Shield</div>
+                <div class="legend-item"><span class="pu-chip pu-caffeinated">☕</span> Caffeinated</div>
+                <div class="legend-item"><span class="pu-chip pu-extra_boomerang">🪃</span> Extra Rang</div>
+                <div class="legend-item"><span class="pu-chip pu-explosive">💥</span> Explosive</div>
+                <div class="legend-item"><span class="pu-chip pu-dash_through_walls">👻</span> Wall Dash</div>
+              </div>
+            </div>
+
+            <div id="debug-panel" class="panel hidden">
+              <div class="panel-header">
+                <h2>Debug Inspector</h2>
+                <span id="debug-target-label" class="pill pill-xs">P0</span>
+              </div>
+              <div id="debug-stats" class="debug-stats"></div>
+            </div>
           </div>
 
-          <div class="panel">
-            <div class="panel-header">
-              <h2>Power-Up Legend</h2>
+          <!-- Replica Gallery Sidebar Panels -->
+          <div id="gallery-sidebar" class="sidebar-group hidden">
+            <div class="panel gallery-detail-panel">
+              <div class="panel-header">
+                <h2 id="gal-detail-heading">Selected Replica</h2>
+                <span id="gal-detail-tag" class="pill pill-xs">Base Game</span>
+              </div>
+              <div id="gal-detail-body" class="gal-detail-body"></div>
             </div>
-            <div class="legend-grid">
-              <div class="legend-item"><span class="pu-chip pu-shield">🛡️</span> Shield</div>
-              <div class="legend-item"><span class="pu-chip pu-caffeinated">☕</span> Caffeinated</div>
-              <div class="legend-item"><span class="pu-chip pu-extra_boomerang">🪃</span> Extra Rang</div>
-              <div class="legend-item"><span class="pu-chip pu-explosive">💥</span> Explosive</div>
-              <div class="legend-item"><span class="pu-chip pu-dash_through_walls">👻</span> Wall Dash</div>
-            </div>
-          </div>
 
-          <div id="debug-panel" class="panel hidden">
-            <div class="panel-header">
-              <h2>Debug Inspector</h2>
-              <span id="debug-target-label" class="pill pill-xs">P0</span>
+            <div class="panel gallery-list-panel">
+              <div class="panel-header">
+                <h2 id="gal-list-heading">Catalog</h2>
+                <span id="gal-list-count" class="hint">0 items</span>
+              </div>
+              <input
+                id="gal-search"
+                type="search"
+                class="gal-search-input"
+                placeholder="Filter by name, biome, tag..."
+                aria-label="Filter gallery items"
+              />
+              <div id="gal-item-list" class="gal-item-list"></div>
             </div>
-            <div id="debug-stats" class="debug-stats"></div>
           </div>
         </aside>
       </main>

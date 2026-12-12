@@ -75,28 +75,50 @@ pub struct Player {
     pub vx: f32,
     pub vy: f32,
     pub facing: f32,
+    pub last_input_x: f32,
+    pub last_input_y: f32,
+    pub last_rot_x: f32,
+    pub last_rot_y: f32,
     pub alive: bool,
 
     // Real Boomerang Fu movement/dash state
     pub can_walk: bool,
     pub can_rotate: bool,
+    pub can_dash: bool,
     pub stun_timer: f32,
+    pub stunned_dir_x: f32,
+    pub stunned_dir_y: f32,
     pub aim_move_lag: f32,
+    pub is_falling: bool,
     pub fall_timer: f32,
+    pub fall_duration: f32,
+    pub falls_saved: u8,
+    pub slide_factor: f32,
+    pub drag: f32,
+    pub is_on_wet_floor: bool,
+    pub time_scaler: f32,
+    pub edge_assist: f32,
 
     pub dashing: bool,
     pub dash_timer: f32,
     pub dash_total_duration: f32,
     pub dash_force: f32,
+    pub current_dash_amt: f32,
     pub dash_dir_x: f32,
     pub dash_dir_y: f32,
     pub dash_cd: f32,
+    pub stop_dash_on_hazards: bool,
     pub invuln_timer: f32,
     pub phasing_wall: bool,
     pub phasing_extensions: u8,
 
-    // Real Boomerang Fu slash/lunge state
+    // Real Boomerang Fu slash/lunge/disarm state
     pub slashing: bool,
+    pub is_disarming: bool,
+    pub is_cooling_attack: bool,
+    pub is_lunging: bool,
+    pub attacks_left: u8,
+    pub disarms_left: u8,
     pub slash_phase_timer: f32,
     pub slash_total_duration: f32,
     pub slash_cd: f32,
@@ -104,20 +126,30 @@ pub struct Player {
     pub lunge_lock_timer: f32,
     pub lunge_dir_x: f32,
     pub lunge_dir_y: f32,
+    pub stop_lunge_on_hazards: bool,
     pub slash_hit_players_mask: u8,
     pub slash_parried_boomerangs_mask: u16,
+    #[allow(dead_code)]
     pub dual_slash_used: bool,
 
     // Real Boomerang Fu aim/charge/flick + telekinetic retrieve state
     pub charging: bool,
+    /// Unity Actor.IsAiming: only true once charge_timer >= aimStartTime (0.10s).
+    pub is_aiming: bool,
     pub charge_timer: f32,
     pub prev_throw_hold: bool,
+    pub input_throw_blocked: bool,
     pub retrieve_charge: f32,
     pub aim_rot_queue: [(f32, f32); AIM_ROT_QUEUE_LEN],
     pub aim_rot_head: usize,
     pub aim_rot_len: usize,
 
     pub boomerangs_held: u8,
+    pub pending_discs: u8,
+    /// Per-boomerang 10 physics-frame deflect immunity (`Actor.deflectedColliders`, Actor.cs:1927-1953).
+    pub deflected_disc_timers: [u8; MAX_BOOMERANGS],
+    /// Per-player 10 physics-frame melee/shield deflect immunity (`Actor.deflectedColliders`).
+    pub deflected_player_timers: [u8; NUM_PLAYERS],
     /// Player.IsDisarmed: set when own disc goes freeform while holding none (Disc.StartFreeform);
     /// cleared when holding a disc (Player.Update) or on spawn. Gates walkSpeedUnarmed (230).
     pub disarmed: bool,
@@ -154,6 +186,8 @@ pub struct Player {
 
 impl Player {
     pub fn new(id: u8, x: f32, y: f32, facing: f32) -> Self {
+        let fx = facing.cos();
+        let fy = facing.sin();
         Self {
             id,
             x,
@@ -161,23 +195,45 @@ impl Player {
             vx: 0.0,
             vy: 0.0,
             facing,
+            last_input_x: fx,
+            last_input_y: fy,
+            last_rot_x: fx,
+            last_rot_y: fy,
             alive: true,
             can_walk: true,
             can_rotate: true,
+            can_dash: true,
             stun_timer: 0.0,
+            stunned_dir_x: fx,
+            stunned_dir_y: fy,
             aim_move_lag: 0.0,
+            is_falling: false,
             fall_timer: 0.0,
+            fall_duration: 0.66,
+            falls_saved: 0,
+            slide_factor: 1.0,
+            drag: 11.0,
+            is_on_wet_floor: false,
+            time_scaler: 1.0,
+            edge_assist: 0.0,
             dashing: false,
-            dash_timer: 0.0,
-            dash_total_duration: 0.0,
+            dash_timer: 0.2,
+            dash_total_duration: 0.2,
             dash_force: 0.0,
+            current_dash_amt: 0.0,
             dash_dir_x: 1.0,
             dash_dir_y: 0.0,
             dash_cd: 0.0,
+            stop_dash_on_hazards: false,
             invuln_timer: 0.0,
             phasing_wall: false,
             phasing_extensions: 0,
             slashing: false,
+            is_disarming: false,
+            is_cooling_attack: false,
+            is_lunging: false,
+            attacks_left: 1,
+            disarms_left: 1,
             slash_phase_timer: 0.0,
             slash_total_duration: 0.0,
             slash_cd: 0.0,
@@ -185,17 +241,23 @@ impl Player {
             lunge_lock_timer: 0.0,
             lunge_dir_x: 1.0,
             lunge_dir_y: 0.0,
+            stop_lunge_on_hazards: false,
             slash_hit_players_mask: 0,
             slash_parried_boomerangs_mask: 0,
             dual_slash_used: false,
             charging: false,
+            is_aiming: false,
             charge_timer: 0.0,
             prev_throw_hold: false,
+            input_throw_blocked: false,
             retrieve_charge: 0.0,
             aim_rot_queue: [(1.0, 0.0); AIM_ROT_QUEUE_LEN],
             aim_rot_head: 0,
             aim_rot_len: 0,
             boomerangs_held: 1,
+            pending_discs: 0,
+            deflected_disc_timers: [0; MAX_BOOMERANGS],
+            deflected_player_timers: [0; NUM_PLAYERS],
             disarmed: false,
             oob_timer: 0.0,
             push_timer: 0.0,
@@ -241,29 +303,39 @@ impl Player {
     }
 
     /// Compute pre-release flick spin angle in degrees clamped to [-90, 90] (Player.cs:1679-1688).
+    /// Unity computes `Vector2.Angle(lastInputMove.normalized, rotationQueue.Peek())` with sign
+    /// from `Vector3.Cross(lastInputMove.normalized, rotationQueue.Peek()).z` (`nx*oy - ny*ox`),
+    /// and NO deadzone.
     pub fn compute_flick_spin_deg(&self) -> f32 {
-        if self.aim_rot_len < 2 {
+        if self.aim_rot_len == 0 {
             return 0.0;
         }
-        let newest_idx = (self.aim_rot_head + AIM_ROT_QUEUE_LEN - 1) % AIM_ROT_QUEUE_LEN;
         let oldest_idx = if self.aim_rot_len == AIM_ROT_QUEUE_LEN {
             self.aim_rot_head
         } else {
             0
         };
-        let (nx, ny) = self.aim_rot_queue[newest_idx];
         let (ox, oy) = self.aim_rot_queue[oldest_idx];
-        let cross = ox * ny - oy * nx;
-        let dot = (ox * nx + oy * ny).clamp(-1.0, 1.0);
-        let deg = cross.atan2(dot).to_degrees().clamp(-90.0, 90.0);
-        if deg.abs() < 5.0 {
-            0.0
-        } else {
-            deg
+        let llen = (self.last_input_x * self.last_input_x + self.last_input_y * self.last_input_y).sqrt();
+        if llen <= 1e-6 {
+            return 0.0;
         }
+        let nx = self.last_input_x / llen;
+        let ny = self.last_input_y / llen;
+        let dot = (nx * ox + ny * oy).clamp(-1.0, 1.0);
+        let mut deg = dot.acos().to_degrees();
+        let cross_z = nx * oy - ny * ox;
+        if cross_z < 0.0 {
+            deg = -deg;
+        }
+        deg.clamp(-90.0, 90.0)
     }
 
     pub fn schedule_disc_respawn(&mut self, delay_s: f32) {
+        if self.boomerangs_held + self.pending_discs >= 2 {
+            return;
+        }
+        self.pending_discs = self.pending_discs.saturating_add(1);
         for slot in &mut self.disc_respawn_timers {
             if *slot <= 0.0 {
                 *slot = delay_s;
@@ -273,10 +345,23 @@ impl Player {
         self.disc_respawn_timers[0] = delay_s;
     }
 
+    /// Exact `Player.StartPowerup` FIFO eviction (Player.cs:2894-2986):
+    /// Picking up a 4th powerup evicts the oldest powerup (`powerup_stack[0]`).
     pub fn grant_powerup(&mut self, kind: PowerUpKind, max_stacked: u8, extra_max_booms: u8) -> bool {
         let idx = kind as usize;
-        if self.powerups[idx] || self.powerup_count >= max_stacked {
+        if self.powerups[idx] {
             return false;
+        }
+        let cap = (max_stacked as usize).clamp(1, 3);
+        if (self.powerup_count as usize) >= cap {
+            let evicted = self.powerup_stack[0] as usize;
+            if evicted < self.powerups.len() {
+                self.powerups[evicted] = false;
+            }
+            for i in 1..(self.powerup_count as usize) {
+                self.powerup_stack[i - 1] = self.powerup_stack[i];
+            }
+            self.powerup_count = self.powerup_count.saturating_sub(1);
         }
         self.powerups[idx] = true;
         self.powerup_stack[self.powerup_count as usize] = idx as u8;
@@ -284,9 +369,11 @@ impl Player {
         if kind == PowerUpKind::ExtraBoomerang {
             let old_max = self.max_boomerangs;
             self.max_boomerangs = extra_max_booms;
-            if self.max_boomerangs > old_max {
+            if self.boomerangs_held + self.pending_discs < self.max_boomerangs && self.max_boomerangs > old_max {
                 self.boomerangs_held =
                     (self.boomerangs_held + (self.max_boomerangs - old_max)).min(self.max_boomerangs);
+            } else if self.boomerangs_held + self.pending_discs < self.max_boomerangs {
+                self.boomerangs_held = (self.boomerangs_held + 1).min(self.max_boomerangs);
             }
         }
         true
@@ -362,6 +449,9 @@ pub struct Boomerang {
     pub y: f32,
     pub vx: f32,
     pub vy: f32,
+    /// `Projectile.velocityStored` (velocity at end of previous physics tick).
+    pub vs_x: f32,
+    pub vs_y: f32,
     pub spin_angle: f32,
     pub state: BoomerangState,
 
@@ -372,12 +462,24 @@ pub struct Boomerang {
     pub throw_duration: f32,
     pub throw_strength: f32,
     pub return_timer: f32,
+    pub return_dir_x: f32,
+    pub return_dir_y: f32,
+    /// `Projectile.freeStrength` (decayed twice per tick in `Movement.Free`).
+    pub free_strength: f32,
     pub speed_limit: f32,
     pub aim_power: f32,
     pub is_spinning: bool,
     pub spin_angle_deg: f32,
     pub spin_timer: f32,
+    pub can_home: bool,
+    pub homing_radius: f32,
     pub can_collide_with_owner: bool,
+    pub can_be_picked_up: bool,
+    pub projectile_started_dropped: bool,
+    pub was_just_deflected: bool,
+    pub was_just_deflected_timer: f32,
+    pub spawned_this_tick: bool,
+    pub time_scaler: f32,
     pub public_timer: f32,
 
     pub bounces: u32,
@@ -398,20 +500,33 @@ impl Boomerang {
             y: 0.0,
             vx: 0.0,
             vy: 0.0,
+            vs_x: 0.0,
+            vs_y: 0.0,
             spin_angle: 0.0,
             state: BoomerangState::Inactive,
             throw_dir_x: 1.0,
             throw_dir_y: 0.0,
             throw_timer: 0.0,
             throw_duration: 0.45,
-            throw_strength: 108.2251,
+            throw_strength: 190.0 / 1.7556,
             return_timer: 0.0,
-            speed_limit: 25.6323,
+            return_dir_x: 0.0,
+            return_dir_y: 0.0,
+            free_strength: 0.0,
+            speed_limit: 45.0 / 1.7556,
             aim_power: 0.0,
             is_spinning: false,
             spin_angle_deg: 0.0,
             spin_timer: 0.0,
+            can_home: false,
+            homing_radius: 7.0 / 1.7556,
             can_collide_with_owner: false,
+            can_be_picked_up: true,
+            projectile_started_dropped: false,
+            was_just_deflected: false,
+            was_just_deflected_timer: 0.0,
+            spawned_this_tick: false,
+            time_scaler: 1.0,
             public_timer: 0.0,
             bounces: 0,
             age: 0.0,
@@ -434,7 +549,6 @@ pub struct Explosion {
     pub duration: f32,
     pub lethal_duration: f32,
     pub radius_final: f32,
-    pub hit_players_mask: u8,
 }
 
 impl Explosion {
@@ -449,20 +563,74 @@ impl Explosion {
             duration: 0.8,
             lethal_duration: 0.7,
             radius_final: 6.8353,
-            hit_players_mask: 0,
         }
     }
 
-    /// Explosion.prefab radiusCurve: (0.0, 0.0) -> (0.257, 0.699) -> (1.0, 1.0).
+    /// Exact Unity `Explosion.prefab` weighted cubic Bezier `radiusCurve`:
+    ///   k0: t=0.0,        v=0.0,        outSlope=2.7154362, weightedMode=0 (w=1/3)
+    ///   k1: t=0.25736424, v=0.6988562,  inSlope=2.7154362, outSlope=2.4896462, weightedMode=2 (outWeight=0.10501908)
+    ///   k2: t=0.9977722,  v=1.0,        inSlope=0.02862097, weightedMode=0 (w=1/3)
+    #[inline]
+    pub fn evaluate_radius_curve(t_norm: f32) -> f32 {
+        fn eval_weighted_bezier(
+            t: f64,
+            t0: f64,
+            v0: f64,
+            out_slope: f64,
+            w0: f64,
+            t1: f64,
+            v1: f64,
+            in_slope: f64,
+            w1: f64,
+        ) -> f32 {
+            let dt_seg = t1 - t0;
+            if dt_seg <= 1e-12 {
+                return v1 as f32;
+            }
+            let tau = ((t - t0) / dt_seg).clamp(0.0, 1.0);
+            let mut lo = 0.0_f64;
+            let mut hi = 1.0_f64;
+            let mut u = tau;
+            for _ in 0..32 {
+                let om = 1.0 - u;
+                let bx = 3.0 * om * om * u * w0 + 3.0 * om * u * u * (1.0 - w1) + u * u * u;
+                let err = bx - tau;
+                if err.abs() < 1e-9 {
+                    break;
+                }
+                if err < 0.0 {
+                    lo = u;
+                } else {
+                    hi = u;
+                }
+                u = 0.5 * (lo + hi);
+            }
+            let om = 1.0 - u;
+            let p1 = v0 + w0 * dt_seg * out_slope;
+            let p2 = v1 - w1 * dt_seg * in_slope;
+            let val =
+                om * om * om * v0 + 3.0 * om * om * u * p1 + 3.0 * om * u * u * p2 + u * u * u * v1;
+            val as f32
+        }
+
+        let t = (t_norm as f64).clamp(0.0, 1.0);
+        const T1: f64 = 0.25736424;
+        const V1: f64 = 0.6988562;
+        const T2: f64 = 0.9977722;
+        const ONE_THIRD: f64 = 1.0 / 3.0;
+        if t <= T1 {
+            eval_weighted_bezier(t, 0.0, 0.0, 2.7154362, ONE_THIRD, T1, V1, 2.7154362, ONE_THIRD)
+        } else if t <= T2 {
+            eval_weighted_bezier(t, T1, V1, 2.4896462, 0.10501908, T2, 1.0, 0.02862097, ONE_THIRD)
+        } else {
+            1.0
+        }
+    }
+
     #[inline]
     pub fn current_radius(&self) -> f32 {
         let t = (self.timer / self.duration.max(1e-4)).clamp(0.0, 1.0);
-        let frac = if t <= 0.257 {
-            (t / 0.257) * 0.699
-        } else {
-            0.699 + ((t - 0.257) / (1.0 - 0.257)) * (1.0 - 0.699)
-        };
-        self.radius_final * frac
+        self.radius_final * Self::evaluate_radius_curve(t)
     }
 }
 
@@ -509,6 +677,7 @@ pub struct SimWorld {
     pub tick: u32,
     pub max_ticks: u32,
     pub dt: f32,
+    pub homing_enabled: bool,
 
     pub zone_center_x: f32,
     pub zone_center_y: f32,
@@ -533,7 +702,11 @@ pub struct SimWorld {
 
 impl SimWorld {
     pub fn new(constants: GameConstants, arena: Arena, seed: u64, active_players: usize) -> Self {
-        let dt = 1.0 / (constants.meta.sim_hz.max(1) as f32);
+        let dt = if constants.meta.source_fixed_delta_time > 0.0 {
+            constants.meta.source_fixed_delta_time
+        } else {
+            1.0 / (constants.meta.sim_hz.max(1) as f32)
+        };
         let max_ticks =
             (constants.competition_rules.max_round_duration_s * constants.meta.sim_hz as f32)
                 .round() as u32;
@@ -555,6 +728,7 @@ impl SimWorld {
             tick: 0,
             max_ticks,
             dt,
+            homing_enabled: true,
             zone_center_x: cx,
             zone_center_y: cy,
             zone_initial_radius,

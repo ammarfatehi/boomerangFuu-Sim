@@ -1,129 +1,25 @@
 import * as THREE from 'three';
 import { classifyWallShape, getArenaBiome, type BiomePalette } from './biomes';
+import { getCharacterDef } from './characterCatalog';
+import { createReplicaCharacterMesh, createReplicaSlicedHalfMesh } from './characters3d';
 import {
-  getCharacter,
+  createReplicaHazardMesh,
+  createReplicaPowerupMesh,
+  createReplicaPropMesh,
+  POWERUP_CATALOG,
+} from './props3d';
+import {
   POWERUP_META,
   type ArenaData,
   type ArenaShape,
   type BreakableProp,
+  type CharacterMeshOptions,
   type LethalHazard,
 } from './types';
 
 function hash2d(x: number, y: number): number {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
   return s - Math.floor(s);
-}
-
-function addCuteFace(
-  parent: THREE.Object3D,
-  x: number,
-  y: number,
-  spreadZ: number,
-  style: 'smile' | 'wide_coffee' | 'grin' | 'squiggle' | 'frown',
-  scale = 1,
-): void {
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.12, metalness: 0.08 });
-  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const whiteRingMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
-
-  if (style === 'wide_coffee') {
-    // Goofy wide-eyed white sclera rings + crisp dark pupils + clenched grin (Image 3 Coffee!)
-    const ringGeo = new THREE.SphereGeometry(0.145 * scale, 12, 10);
-    ringGeo.scale(0.55, 1, 1);
-    const pupilGeo = new THREE.SphereGeometry(0.068 * scale, 10, 8);
-    for (const side of [-1, 1]) {
-      const ring = new THREE.Mesh(ringGeo, whiteRingMat);
-      ring.position.set(x, y, side * spreadZ);
-      parent.add(ring);
-
-      const pupil = new THREE.Mesh(pupilGeo, eyeMat);
-      pupil.position.set(x + 0.065 * scale, y + (side > 0 ? 0.01 : -0.01) * scale, side * spreadZ);
-      parent.add(pupil);
-    }
-    const mouth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06 * scale, 0.09 * scale, 0.26 * scale),
-      whiteRingMat,
-    );
-    mouth.position.set(x + 0.02 * scale, y - 0.16 * scale, 0);
-    parent.add(mouth);
-    const mouthLine = new THREE.Mesh(
-      new THREE.BoxGeometry(0.07 * scale, 0.022 * scale, 0.24 * scale),
-      eyeMat,
-    );
-    mouthLine.position.set(x + 0.03 * scale, y - 0.16 * scale, 0);
-    parent.add(mouthLine);
-    return;
-  }
-
-  // Big glossy black eyes with crisp white sparkle dots (Boomerang Fu Crew signature!)
-  const eyeGeo = new THREE.SphereGeometry(0.115 * scale, 12, 10);
-  const glintGeo = new THREE.SphereGeometry(0.038 * scale, 8, 8);
-  for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(eyeGeo, eyeMat);
-    eye.position.set(x, y, side * spreadZ);
-    parent.add(eye);
-
-    const g1 = new THREE.Mesh(glintGeo, glintMat);
-    g1.position.set(x + 0.088 * scale, y + 0.048 * scale, side * (spreadZ - 0.025 * scale));
-    parent.add(g1);
-  }
-
-  if (style === 'smile') {
-    const mouth = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.038 * scale, 0.08 * scale, 4, 8),
-      eyeMat,
-    );
-    mouth.rotation.x = Math.PI / 2;
-    mouth.position.set(x + 0.03 * scale, y - 0.11 * scale, 0);
-    parent.add(mouth);
-    const tongue = new THREE.Mesh(
-      new THREE.SphereGeometry(0.032 * scale, 6, 6),
-      new THREE.MeshBasicMaterial({ color: 0xfb7185 }),
-    );
-    tongue.position.set(x + 0.06 * scale, y - 0.125 * scale, 0);
-    parent.add(tongue);
-  } else if (style === 'grin') {
-    const mouth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.05 * scale, 0.08 * scale, 0.22 * scale),
-      whiteRingMat,
-    );
-    mouth.position.set(x + 0.035 * scale, y - 0.12 * scale, 0);
-    parent.add(mouth);
-  } else if (style === 'squiggle') {
-    const mouth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.05 * scale, 0.045 * scale, 0.22 * scale),
-      eyeMat,
-    );
-    mouth.position.set(x + 0.035 * scale, y - 0.09 * scale, 0);
-    parent.add(mouth);
-  } else if (style === 'frown') {
-    const mouth = new THREE.Mesh(
-      new THREE.TorusGeometry(0.065 * scale, 0.022 * scale, 6, 10, Math.PI),
-      eyeMat,
-    );
-    mouth.rotation.y = Math.PI / 2;
-    mouth.position.set(x + 0.045 * scale, y - 0.14 * scale, 0);
-    parent.add(mouth);
-  }
-}
-
-function addStubbyLimbs(parent: THREE.Object3D, color: number, armY = 0.5, armZ = 0.48): void {
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.55 });
-  const footGeo = new THREE.CapsuleGeometry(0.085, 0.08, 6, 8);
-  const armGeo = new THREE.CapsuleGeometry(0.068, 0.1, 6, 8);
-  for (const side of [-1, 1]) {
-    const foot = new THREE.Mesh(footGeo, mat);
-    foot.rotation.z = Math.PI / 2;
-    foot.position.set(0.04, 0.09, side * 0.21);
-    foot.castShadow = true;
-    parent.add(foot);
-
-    const arm = new THREE.Mesh(armGeo, mat);
-    arm.rotation.x = side * 0.65;
-    arm.position.set(0.06, armY, side * armZ);
-    arm.castShadow = true;
-    parent.add(arm);
-  }
 }
 
 export function createCurvedBoomerangMesh(bladeHex: string, scale = 1.0): THREE.Group {
@@ -172,8 +68,11 @@ export interface FighterRig {
   powerupRings: Map<string, THREE.Mesh>;
 }
 
-export function createFighterRig(playerId: number): FighterRig {
-  const theme = getCharacter(playerId);
+export function createFighterRig(
+  playerIdOrCharId: number | string,
+  options?: CharacterMeshOptions,
+): FighterRig {
+  const theme = getCharacterDef(playerIdOrCharId);
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
@@ -192,200 +91,8 @@ export function createFighterRig(playerId: number): FighterRig {
   contactShadow.position.y = 0.02;
   root.add(contactShadow);
 
-  const idx = ((playerId % 6) + 6) % 6;
-
-  if (idx === 0) {
-    // 0: Avocado (Image 3) — pear-shaped lush green shell, lime flesh, brown pit, happy smile
-    addStubbyLimbs(bodyGroup, 0x365314, 0.56, 0.45);
-    const shellGeo = new THREE.SphereGeometry(0.5, 18, 14);
-    shellGeo.scale(0.84, 1.24, 0.96);
-    const shell = new THREE.Mesh(
-      shellGeo,
-      new THREE.MeshStandardMaterial({ color: 0x58a832, roughness: 0.5 }),
-    );
-    shell.position.y = 0.62;
-    shell.castShadow = true;
-    bodyGroup.add(shell);
-
-    const fleshGeo = new THREE.SphereGeometry(0.43, 14, 12);
-    fleshGeo.scale(0.38, 1.08, 0.84);
-    const flesh = new THREE.Mesh(
-      fleshGeo,
-      new THREE.MeshStandardMaterial({ color: 0xc2ec66, roughness: 0.45 }),
-    );
-    flesh.position.set(0.28, 0.6, 0);
-    bodyGroup.add(flesh);
-
-    const pitGeo = new THREE.SphereGeometry(0.22, 12, 10);
-    pitGeo.scale(0.65, 1.0, 0.96);
-    const pit = new THREE.Mesh(
-      pitGeo,
-      new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.25 }),
-    );
-    pit.position.set(0.38, 0.44, 0);
-    bodyGroup.add(pit);
-
-    addCuteFace(bodyGroup, 0.36, 0.78, 0.17, 'smile', 1.05);
-  } else if (idx === 1) {
-    // 1: Coffee (Image 3) — cream-white ceramic mug, espresso drip rim, mug handle, goofy wide eyes!
-    addStubbyLimbs(bodyGroup, 0x7c6f64, 0.46, 0.46);
-    const cup = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.46, 0.42, 0.88, 18),
-      new THREE.MeshStandardMaterial({ color: 0xf4eee1, roughness: 0.32 }),
-    );
-    cup.position.y = 0.54;
-    cup.castShadow = true;
-    bodyGroup.add(cup);
-
-    const handle = new THREE.Mesh(
-      new THREE.TorusGeometry(0.24, 0.075, 10, 16, Math.PI * 1.15),
-      new THREE.MeshStandardMaterial({ color: 0xe7dfd0, roughness: 0.35 }),
-    );
-    handle.position.set(-0.42, 0.56, 0);
-    handle.rotation.z = Math.PI * 0.45;
-    handle.castShadow = true;
-    bodyGroup.add(handle);
-
-    const coffeeTop = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.41, 0.41, 0.08, 18),
-      new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.2 }),
-    );
-    coffeeTop.position.y = 0.96;
-    bodyGroup.add(coffeeTop);
-
-    // Cute tiny coffee drip on front lip
-    const drip = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.04, 0.14, 4, 6),
-      new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.22 }),
-    );
-    drip.position.set(0.45, 0.88, 0.04);
-    bodyGroup.add(drip);
-
-    addCuteFace(bodyGroup, 0.43, 0.62, 0.18, 'wide_coffee', 1.05);
-  } else if (idx === 2) {
-    // 2: Bacon (Image 3) — chunky wavy brick-red & peach-cream striped slab + big toothy grin!
-    addStubbyLimbs(bodyGroup, 0x6b2c23, 0.46, 0.44);
-    const meatMat = new THREE.MeshStandardMaterial({ color: 0xb84a39, roughness: 0.38 });
-    const fatMat = new THREE.MeshStandardMaterial({ color: 0xf2c6a0, roughness: 0.42 });
-    const segs = [
-      { y: 0.28, x: 0.04 },
-      { y: 0.48, x: -0.04 },
-      { y: 0.68, x: 0.04 },
-      { y: 0.88, x: -0.03 },
-    ];
-    segs.forEach((seg, sIdx) => {
-      const strip = new THREE.Mesh(
-        new THREE.BoxGeometry(0.38, 0.22, 0.84),
-        sIdx % 2 === 0 ? meatMat : fatMat,
-      );
-      strip.position.set(seg.x, seg.y, 0);
-      strip.rotation.z = (sIdx % 2 === 0 ? 1 : -1) * 0.14;
-      strip.castShadow = true;
-      bodyGroup.add(strip);
-    });
-    for (const zSide of [-0.34, 0.34]) {
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.86, 0.18), meatMat);
-      edge.position.set(0, 0.58, zSide);
-      edge.castShadow = true;
-      bodyGroup.add(edge);
-    }
-    addCuteFace(bodyGroup, 0.22, 0.56, 0.18, 'grin', 1.05);
-  } else if (idx === 3) {
-    // 3: Donut (Image 3) — plush golden dough torus, glossy hot-pink icing, sprinkles, squiggly mouth!
-    addStubbyLimbs(bodyGroup, 0x9c6e3b, 0.46, 0.52);
-    const dough = new THREE.Mesh(
-      new THREE.TorusGeometry(0.36, 0.2, 14, 22),
-      new THREE.MeshStandardMaterial({ color: 0xe6b86a, roughness: 0.55 }),
-    );
-    dough.position.y = 0.6;
-    dough.rotation.y = Math.PI / 2;
-    dough.castShadow = true;
-    bodyGroup.add(dough);
-
-    const icing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.365, 0.175, 12, 22, Math.PI * 1.15),
-      new THREE.MeshStandardMaterial({ color: 0xf05ca8, roughness: 0.2 }),
-    );
-    icing.position.set(0.05, 0.64, 0);
-    icing.rotation.y = Math.PI / 2;
-    icing.rotation.z = -0.15;
-    icing.castShadow = true;
-    bodyGroup.add(icing);
-
-    const spCols = [0xfef08a, 0x38bdf8, 0x4ade80, 0xffffff, 0xfb923c];
-    const spGeo = new THREE.CapsuleGeometry(0.028, 0.085, 4, 6);
-    for (let s = 0; s < 10; s++) {
-      const a = 0.2 + (s / 10) * Math.PI * 0.9;
-      const sp = new THREE.Mesh(
-        spGeo,
-        new THREE.MeshStandardMaterial({ color: spCols[s % spCols.length], roughness: 0.3 }),
-      );
-      sp.position.set(0.2, 0.64 + Math.sin(a) * 0.36, Math.cos(a) * 0.36);
-      sp.rotation.set(a, 0.4, 0.8);
-      bodyGroup.add(sp);
-    }
-    addCuteFace(bodyGroup, 0.22, 0.5, 0.22, 'squiggle', 0.95);
-  } else if (idx === 4) {
-    // 4: Sushi (Image 3) — dark charcoal nori roll, white rice top, salmon + green veggie crown, happy face!
-    addStubbyLimbs(bodyGroup, 0x1e242b, 0.46, 0.48);
-    const nori = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.47, 0.47, 0.76, 18),
-      new THREE.MeshStandardMaterial({ color: 0x2b333a, roughness: 0.65 }),
-    );
-    nori.position.y = 0.52;
-    nori.castShadow = true;
-    bodyGroup.add(nori);
-
-    const riceTop = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.43, 0.44, 0.14, 18),
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }),
-    );
-    riceTop.position.y = 0.9;
-    bodyGroup.add(riceTop);
-
-    const salmon = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.2, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0xf05246, roughness: 0.3 }),
-    );
-    salmon.position.set(0.04, 1.0, -0.06);
-    salmon.rotation.y = 0.4;
-    bodyGroup.add(salmon);
-
-    const leaf = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.28, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0x62cf55, roughness: 0.4 }),
-    );
-    leaf.position.set(-0.08, 1.06, 0.1);
-    leaf.rotation.z = 0.25;
-    bodyGroup.add(leaf);
-
-    addCuteFace(bodyGroup, 0.45, 0.58, 0.18, 'smile', 1.05);
-  } else {
-    // 5: Eggplant (Image 3) — chubby glossy purple teardrop, bright lime calyx cap & stem, cute determined frown!
-    addStubbyLimbs(bodyGroup, 0x3f2373, 0.46, 0.45);
-    const bulbGeo = new THREE.SphereGeometry(0.47, 18, 14);
-    bulbGeo.scale(0.95, 1.24, 0.95);
-    const bulb = new THREE.Mesh(
-      bulbGeo,
-      new THREE.MeshStandardMaterial({ color: 0x6b45a8, roughness: 0.22, metalness: 0.05 }),
-    );
-    bulb.position.y = 0.58;
-    bulb.castShadow = true;
-    bodyGroup.add(bulb);
-
-    const capMat = new THREE.MeshStandardMaterial({ color: 0x7bd44c, roughness: 0.45 });
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.28, 6), capMat);
-    cap.position.y = 1.1;
-    cap.castShadow = true;
-    bodyGroup.add(cap);
-
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 0.26, 8), capMat);
-    stem.position.set(-0.04, 1.28, 0);
-    stem.rotation.z = 0.3;
-    bodyGroup.add(stem);
-
-    addCuteFace(bodyGroup, 0.42, 0.62, 0.17, 'frown', 1.05);
-  }
+  const replicaMesh = createReplicaCharacterMesh(theme.id, options);
+  bodyGroup.add(replicaMesh);
 
   // Held boomerangs tucked at sides (up to 2)
   const heldRangs: THREE.Group[] = [];
@@ -507,12 +214,17 @@ export function createFighterRig(playerId: number): FighterRig {
   root.add(powerupGroup);
 
   const powerupRings = new Map<string, THREE.Mesh>();
-  Object.entries(POWERUP_META).forEach(([kind, meta]) => {
+  const puColors = new Map<string, string>();
+  Object.entries(POWERUP_META).forEach(([kind, meta]) => puColors.set(kind, meta.color));
+  for (const pu of POWERUP_CATALOG) {
+    if (!puColors.has(pu.id)) puColors.set(pu.id, pu.color);
+  }
+  puColors.forEach((hex, kind) => {
     const gem = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.15, 0),
       new THREE.MeshStandardMaterial({
-        color: new THREE.Color(meta.color),
-        emissive: new THREE.Color(meta.color),
+        color: new THREE.Color(hex),
+        emissive: new THREE.Color(hex),
         emissiveIntensity: 0.5,
         roughness: 0.2,
       }),
@@ -537,110 +249,12 @@ export function createFighterRig(playerId: number): FighterRig {
   };
 }
 
-export function createSlicedHalfMesh(playerId: number, side: -1 | 1): THREE.Group {
-  const theme = getCharacter(playerId);
-  const g = new THREE.Group();
-  const hemi = new THREE.Mesh(
-    new THREE.SphereGeometry(0.43, 12, 10, 0, Math.PI * 2, side > 0 ? 0 : Math.PI * 0.5, Math.PI * 0.5),
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(theme.body), roughness: 0.38 }),
-  );
-  hemi.castShadow = true;
-  g.add(hemi);
-
-  const cap = new THREE.Mesh(
-    new THREE.CircleGeometry(0.43, 14),
-    new THREE.MeshStandardMaterial({
-      color: new THREE.Color(theme.accent),
-      roughness: 0.28,
-      side: THREE.DoubleSide,
-    }),
-  );
-  cap.rotation.x = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-  g.add(cap);
-  return g;
+export function createSlicedHalfMesh(playerId: number | string, side: -1 | 1): THREE.Group {
+  return createReplicaSlicedHalfMesh(playerId, side);
 }
 
 export function createPowerupBookMesh(kind: string): THREE.Group {
-  // Radiant upright floating power-up book with bright cyan-white aura (Image 1!)
-  const meta = POWERUP_META[kind] ?? { label: kind, emoji: '★', color: '#38bdf8', short: '?' };
-  const accentCol = new THREE.Color(meta.color);
-  const g = new THREE.Group();
-
-  // Soft glowing cyan-white vertical aura halo
-  const glowSphere = new THREE.Mesh(
-    new THREE.SphereGeometry(0.72, 16, 12),
-    new THREE.MeshBasicMaterial({
-      color: 0x67e8f9,
-      transparent: true,
-      opacity: 0.34,
-      depthWrite: false,
-    }),
-  );
-  glowSphere.scale.set(0.9, 1.25, 0.9);
-  glowSphere.position.y = 0.82;
-  g.add(glowSphere);
-
-  const floorRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.38, 0.62, 24),
-    new THREE.MeshBasicMaterial({
-      color: 0xe0f2fe,
-      transparent: true,
-      opacity: 0.72,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  floorRing.rotation.x = -Math.PI / 2;
-  floorRing.position.y = 0.04;
-  g.add(floorRing);
-
-  // Upright cute floating book!
-  const book = new THREE.Group();
-  book.position.y = 0.82;
-
-  const cover = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.86, 0.64),
-    new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x22d3ee,
-      emissiveIntensity: 0.35,
-      roughness: 0.25,
-    }),
-  );
-  cover.castShadow = true;
-  book.add(cover);
-
-  const pages = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.78, 0.58),
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xffffff,
-      emissiveIntensity: 0.3,
-      roughness: 0.4,
-    }),
-  );
-  pages.position.x = 0.06;
-  book.add(pages);
-
-  // Colored bookmark ribbon + floating top gem matching the specific power-up
-  const bookmark = new THREE.Mesh(
-    new THREE.BoxGeometry(0.08, 0.22, 0.12),
-    new THREE.MeshStandardMaterial({
-      color: accentCol,
-      emissive: accentCol,
-      emissiveIntensity: 0.45,
-    }),
-  );
-  bookmark.position.set(0.04, 0.46, 0);
-  book.add(bookmark);
-
-  // Cute tiny eyes on book spine (just like Image 1!)
-  addCuteFace(book, 0.14, -0.04, 0.14, 'smile', 0.58);
-
-  g.add(book);
-  g.userData.book = book;
-  g.userData.glow = glowSphere;
-  return g;
+  return createReplicaPowerupMesh(kind);
 }
 
 function createFloorTexture(arena: ArenaData, biome: BiomePalette): THREE.CanvasTexture {
@@ -651,9 +265,48 @@ function createFloorTexture(arena: ArenaData, biome: BiomePalette): THREE.Canvas
   if (ctx) {
     const w = arena.bounds.max_x - arena.bounds.min_x;
     const h = arena.bounds.max_y - arena.bounds.min_y;
+    const style = biome.floorStyle ?? (biome.isStoneTiled ? 'stone' : 'meadow');
 
-    if (biome.isStoneTiled) {
-      // Temple: lavender-periwinkle beveled stone courtyard tiles (Image 5 row 3 left!)
+    if (style === 'wood') {
+      ctx.fillStyle = biome.floorHex;
+      ctx.fillRect(0, 0, 1024, 1024);
+      const planks = 18;
+      const ph = 1024 / planks;
+      for (let r = 0; r < planks; r++) {
+        const n = hash2d(r * 1.9, 3.1);
+        ctx.fillStyle = n > 0.65 ? biome.floorAltHex : n < 0.35 ? biome.floorPatchHex : biome.floorHex;
+        ctx.fillRect(0, r * ph + 2, 1024, ph - 4);
+        ctx.strokeStyle = biome.gridLineRgba;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, r * ph);
+        ctx.lineTo(1024, r * ph);
+        ctx.stroke();
+        const jointX = ((r * 277 + 140) % 860) + 80;
+        ctx.beginPath();
+        ctx.moveTo(jointX, r * ph);
+        ctx.lineTo(jointX, (r + 1) * ph);
+        ctx.stroke();
+      }
+    } else if (style === 'cobble') {
+      ctx.fillStyle = biome.floorHex;
+      ctx.fillRect(0, 0, 1024, 1024);
+      const rows = Math.max(12, Math.round(h / 1.4));
+      const cols = Math.max(10, Math.round(w / 1.8));
+      const cw = 1024 / cols;
+      const ch = 1024 / rows;
+      for (let r = 0; r < rows; r++) {
+        const offset = (r % 2) * (cw * 0.5);
+        for (let c = -1; c <= cols; c++) {
+          const n = hash2d(c * 2.1, r * 3.7);
+          ctx.fillStyle = n > 0.68 ? biome.floorAltHex : n < 0.32 ? biome.floorPatchHex : biome.floorHex;
+          ctx.fillRect(c * cw + offset + 3, r * ch + 3, cw - 6, ch - 6);
+          ctx.strokeStyle = biome.gridLineRgba;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(c * cw + offset + 3, r * ch + 3, cw - 6, ch - 6);
+        }
+      }
+    } else if (style === 'stone' || style === 'jungle' || style === 'cloud' || biome.isStoneTiled) {
       ctx.fillStyle = biome.floorHex;
       ctx.fillRect(0, 0, 1024, 1024);
       const cols = Math.max(8, Math.round(w / 2.2));
@@ -684,16 +337,29 @@ function createFloorTexture(arena: ArenaData, biome: BiomePalette): THREE.Canvas
         ctx.lineTo(1024, r * ch);
         ctx.stroke();
       }
+      if (style === 'jungle') {
+        // Subtle moss flecks in ancient stone crevices
+        ctx.fillStyle = biome.tuftHex;
+        for (let i = 0; i < 24; i++) {
+          const mx = 60 + hash2d(i * 4.1, 2.7) * 904;
+          const my = 60 + hash2d(i * 2.9, 6.3) * 904;
+          ctx.save();
+          ctx.globalAlpha = 0.32;
+          ctx.beginPath();
+          ctx.ellipse(mx, my, 18, 9, hash2d(i, 1.1) * Math.PI, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
     } else {
-      // Sunny pastel lime-green meadow (Images 1, 2, 4!)
+      // Sunny pastel lime-green / autumn / snow / sand meadow
       const radGrad = ctx.createRadialGradient(512, 512, 60, 512, 512, 680);
       radGrad.addColorStop(0, biome.floorAltHex);
       radGrad.addColorStop(0.75, biome.floorHex);
-      radGrad.addColorStop(1, '#b1e173');
+      radGrad.addColorStop(1, biome.bgHex);
       ctx.fillStyle = radGrad;
       ctx.fillRect(0, 0, 1024, 1024);
 
-      // Soft warm-yellow sunlit meadow patches (#e0ee9c) like Image 2 & Image 4
       ctx.fillStyle = biome.floorPatchHex;
       for (let i = 0; i < 18; i++) {
         const px = 90 + hash2d(i, 1.3) * 844;
@@ -709,28 +375,28 @@ function createFloorTexture(arena: ArenaData, biome: BiomePalette): THREE.Canvas
         ctx.restore();
       }
 
-      // Subtle flat dark-sage grass tufts (#5b9156) scattered organically across the meadow
-      ctx.fillStyle = biome.tuftHex;
-      for (let i = 0; i < 36; i++) {
-        const tx = 60 + hash2d(i * 2.1, 4.4) * 904;
-        const ty = 60 + hash2d(i * 3.3, 8.1) * 904;
-        ctx.save();
-        ctx.globalAlpha = 0.55;
-        ctx.translate(tx, ty);
-        ctx.beginPath();
-        ctx.moveTo(-10, 4);
-        ctx.lineTo(-14, -6);
-        ctx.lineTo(-4, 0);
-        ctx.lineTo(0, -10);
-        ctx.lineTo(4, 0);
-        ctx.lineTo(13, -7);
-        ctx.lineTo(9, 4);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
+      if (style === 'meadow') {
+        ctx.fillStyle = biome.tuftHex;
+        for (let i = 0; i < 36; i++) {
+          const tx = 60 + hash2d(i * 2.1, 4.4) * 904;
+          const ty = 60 + hash2d(i * 3.3, 8.1) * 904;
+          ctx.save();
+          ctx.globalAlpha = 0.52;
+          ctx.translate(tx, ty);
+          ctx.beginPath();
+          ctx.moveTo(-10, 4);
+          ctx.lineTo(-14, -6);
+          ctx.lineTo(-4, 0);
+          ctx.lineTo(0, -10);
+          ctx.lineTo(4, 0);
+          ctx.lineTo(13, -7);
+          ctx.lineTo(9, 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
       }
 
-      // Faint dashed meadow boundary on open edges (Image 4!)
       if (biome.hasOuterMeadowBorder) {
         ctx.strokeStyle = 'rgba(91, 145, 86, 0.34)';
         ctx.lineWidth = 4;
@@ -938,6 +604,37 @@ function createBlossomTree3D(canopyHex: string, scale = 1.0): THREE.Group {
   return tree;
 }
 
+function getShapeCenterAndSize(shape: ArenaShape): { cx: number; cy: number; w: number; d: number; r: number; angle: number } {
+  if (shape.type === 'obb') {
+    const w = shape.half_w * 2;
+    const d = shape.half_h * 2;
+    return { cx: shape.cx, cy: shape.cy, w, d, r: Math.min(shape.half_w, shape.half_h), angle: shape.angle_rad };
+  }
+  if (shape.type === 'circle') {
+    return { cx: shape.cx, cy: shape.cy, w: shape.radius * 2, d: shape.radius * 2, r: shape.radius, angle: 0 };
+  }
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const v of shape.vertices) {
+    minX = Math.min(minX, v.x);
+    maxX = Math.max(maxX, v.x);
+    minY = Math.min(minY, v.y);
+    maxY = Math.max(maxY, v.y);
+  }
+  const w = Math.max(0.4, maxX - minX);
+  const d = Math.max(0.4, maxY - minY);
+  return {
+    cx: (minX + maxX) * 0.5,
+    cy: (minY + maxY) * 0.5,
+    w,
+    d,
+    r: Math.min(w, d) * 0.5,
+    angle: 0,
+  };
+}
+
 export function buildArena3D(arena: ArenaData): {
   group: THREE.Group;
   biome: BiomePalette;
@@ -945,7 +642,7 @@ export function buildArena3D(arena: ArenaData): {
   waterMeshes: THREE.Mesh[];
   dispose: () => void;
 } {
-  const biome = getArenaBiome(arena);
+  const biome = getArenaBiome(arena, arena.biome);
   const group = new THREE.Group();
   const propMeshes = new Map<string, THREE.Object3D>();
   const waterMeshes: THREE.Mesh[] = [];
@@ -960,8 +657,9 @@ export function buildArena3D(arena: ArenaData): {
   const floorTex = createFloorTexture(arena, biome);
   disposableTex.push(floorTex);
 
-  if (biome.kind === 'meadow') {
-    // Seamless sunlit meadow flush with the outer meadow (Images 1, 2, 4!)
+  const isElevated = biome.isElevatedPlatform ?? (biome.kind !== 'meadow' && biome.kind !== 'red_forest');
+  if (!isElevated) {
+    // Seamless sunlit meadow / autumn forest flush with outer ground
     const deck = new THREE.Mesh(
       new THREE.PlaneGeometry(w, h),
       new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.92 }),
@@ -994,7 +692,7 @@ export function buildArena3D(arena: ArenaData): {
       group.add(obj);
     }
   } else {
-    // Raised island / stone temple platform over misty pastel teal water (Image 5!)
+    // Raised island / temple / jungle / mountain / city platform over water or clouds
     const deck = new THREE.Mesh(
       new THREE.BoxGeometry(w, 0.4, h),
       new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.85 }),
@@ -1018,21 +716,16 @@ export function buildArena3D(arena: ArenaData): {
     cliffUnder.position.set(midX, -2.55, -midY);
     group.add(cliffUnder);
 
-    // Crisp white shoreline foam outline around island cliff!
-    const foam = new THREE.Mesh(
-      new THREE.RingGeometry(0.5, 0.52, 4),
-      new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.7, side: THREE.DoubleSide }),
-    );
-    foam.visible = false;
+    const foamColor = biome.hazardStyle === 'lava' ? 0xfbbf24 : biome.hazardStyle === 'cloud' ? 0xffffff : 0xe0f2fe;
     const foamBorder = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 1.9, 0.04, h + 1.9)),
-      new THREE.LineBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.78 }),
+      new THREE.LineBasicMaterial({ color: foamColor, transparent: true, opacity: 0.78 }),
     );
     foamBorder.position.set(midX, -1.55, -midY);
     group.add(foamBorder);
   }
 
-  // 2. Solid walls (iconic periwinkle stone walls, grass-capped rock mesas, bamboo, trees, bushes)
+  // 2. Solid walls (periwinkle/biome stone walls, grass-capped rock mesas, bamboo, trees, bushes, themed props/hazards)
   const wallSideMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(biome.wallSideHex),
     roughness: 0.65,
@@ -1046,7 +739,7 @@ export function buildArena3D(arena: ArenaData): {
     roughness: 0.72,
   });
   const bushMat = new THREE.MeshStandardMaterial({
-    color: 0x5da84e,
+    color: new THREE.Color(biome.bushHex ?? '#5da84e'),
     roughness: 0.62,
     flatShading: true,
   });
@@ -1055,21 +748,59 @@ export function buildArena3D(arena: ArenaData): {
 
   for (const wall of arena.solid_walls) {
     const kind = classifyWallShape(wall, biome.kind);
+    const cs = getShapeCenterAndSize(wall);
+
+    // Rich themed replica prop/hazard walls from props3d.ts
+    if (
+      kind === 'stone_lantern' ||
+      kind === 'gong' ||
+      kind === 'tiki_torch' ||
+      kind === 'teapot_statue' ||
+      kind === 'cafe_parasol' ||
+      kind === 'park_bench' ||
+      kind === 'rooftop_aircon' ||
+      kind === 'onsen_stool'
+    ) {
+      const propId = kind === 'teapot_statue' ? 'giant_teapot_statue' : kind;
+      const obj = createReplicaPropMesh(propId, {
+        width: cs.w,
+        depth: cs.d,
+        radius: cs.r,
+      });
+      obj.position.set(cs.cx, 0, -cs.cy);
+      obj.rotation.y = cs.angle;
+      group.add(obj);
+      continue;
+    }
+
+    if (
+      kind === 'bumper' ||
+      kind === 'moving_wall' ||
+      kind === 'rotating_sweeper' ||
+      kind === 'roller_crusher' ||
+      kind === 'streetcar'
+    ) {
+      const hazId = kind === 'bumper' ? 'pinball_bumper' : kind === 'streetcar' ? 'streetcar_tram' : kind;
+      const obj = createReplicaHazardMesh(hazId, {
+        width: cs.w,
+        depth: cs.d,
+        radius: cs.r,
+      });
+      obj.position.set(cs.cx, 0, -cs.cy);
+      obj.rotation.y = cs.angle;
+      group.add(obj);
+      continue;
+    }
 
     if (kind === 'bamboo') {
-      const cx = wall.type === 'polygon' ? wall.vertices[0].x : wall.cx;
-      const cy = wall.type === 'polygon' ? wall.vertices[0].y : wall.cy;
-      const r = wall.type === 'circle' ? wall.radius : 0.6;
-      const b = createBambooCluster3D(r);
-      b.position.set(cx, 0, -cy);
+      const b = createBambooCluster3D(Math.max(0.5, cs.r));
+      b.position.set(cs.cx, 0, -cs.cy);
       group.add(b);
       continue;
     }
 
     if (kind === 'tree_autumn' || kind === 'tree_sakura' || kind === 'tree_yellow' || kind === 'tree_green') {
-      const cx = wall.type === 'polygon' ? wall.vertices[0].x : wall.cx;
-      const cy = wall.type === 'polygon' ? wall.vertices[0].y : wall.cy;
-      const r = wall.type === 'circle' ? Math.max(0.75, Math.min(1.4, wall.radius)) : 0.95;
+      const r = Math.max(0.75, Math.min(1.4, cs.r));
       const col =
         kind === 'tree_yellow'
           ? '#e5a938'
@@ -1079,17 +810,15 @@ export function buildArena3D(arena: ArenaData): {
               ? '#64b84e'
               : '#de604c';
       const t = createBlossomTree3D(col, r);
-      t.position.set(cx, 0, -cy);
+      t.position.set(cs.cx, 0, -cs.cy);
       group.add(t);
       continue;
     }
 
     if (kind === 'bush') {
-      const cx = wall.type === 'polygon' ? wall.vertices[0].x : wall.cx;
-      const cy = wall.type === 'polygon' ? wall.vertices[0].y : wall.cy;
-      const r = wall.type === 'circle' ? Math.max(0.45, wall.radius) : wall.type === 'obb' ? Math.min(wall.half_w, wall.half_h) : 0.65;
+      const r = Math.max(0.45, Math.min(1.3, cs.r));
       const bg = new THREE.Group();
-      bg.position.set(cx, 0, -cy);
+      bg.position.set(cs.cx, 0, -cs.cy);
       const b1 = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.92, 1), bushMat);
       b1.position.y = r * 0.6;
       b1.castShadow = true;
@@ -1102,19 +831,17 @@ export function buildArena3D(arena: ArenaData): {
     }
 
     if (kind === 'pole') {
-      const cx = wall.type === 'polygon' ? wall.vertices[0].x : wall.cx;
-      const cy = wall.type === 'polygon' ? wall.vertices[0].y : wall.cy;
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 2.2, 8), poleMat);
-      pole.position.set(cx, 1.1, -cy);
+      pole.position.set(cs.cx, 1.1, -cs.cy);
       pole.castShadow = true;
       group.add(pole);
       continue;
     }
 
-    // Periwinkle stone wall, tall pillar/statue, raised garden bed, OR grass-capped rock mesa!
+    // Periwinkle/biome stone wall, tall pillar/statue, raised garden bed, OR grass-capped rock mesa!
     const isMesa = kind === 'rock_mesa' || kind === 'garden_bed';
     const wallHeight =
-      kind === 'stone_pillar'
+      kind === 'stone_pillar' || kind === 'statue'
         ? 2.2
         : kind === 'garden_bed'
           ? 0.65
@@ -1133,8 +860,7 @@ export function buildArena3D(arena: ArenaData): {
         const cap = createInsetGrassCap(wall, wallHeight, grassCapMat);
         if (cap) mesh.add(cap);
       } else {
-        // Tiny sage grass tuft tucked along base of meadow walls (Image 4!)
-        if (biome.kind !== 'temple' && wall.half_w > 1.2) {
+        if (!biome.isStoneTiled && wall.half_w > 1.2) {
           const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.34, 5), tuftMat);
           tuft.position.set(wall.half_w * 0.45, 0.16, wall.half_h + 0.1);
           mesh.add(tuft);
@@ -1154,9 +880,15 @@ export function buildArena3D(arena: ArenaData): {
     group.add(mesh);
   }
 
-  // 3. Breakable props (muted plum-brown wooden crates & warm terracotta pots matching Image 2!)
-  const crateFrameMat = new THREE.MeshStandardMaterial({ color: 0x7a546d, roughness: 0.68 });
-  const cratePanelMat = new THREE.MeshStandardMaterial({ color: 0x9c7182, roughness: 0.72 });
+  // 3. Breakable props (biome-tinted crates, terracotta pots, bushes, carts, buckets, planters)
+  const crateFrameMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(biome.crateFrameHex ?? '#7a546d'),
+    roughness: 0.68,
+  });
+  const cratePanelMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(biome.cratePanelHex ?? '#9c7182'),
+    roughness: 0.72,
+  });
   const potMat = new THREE.MeshStandardMaterial({ color: 0x8c584c, roughness: 0.5 });
   const potRimMat = new THREE.MeshStandardMaterial({ color: 0xa66d5e, roughness: 0.45 });
 
@@ -1166,7 +898,7 @@ export function buildArena3D(arena: ArenaData): {
     propMeshes.set(prop.id, obj);
   }
 
-  // 4. Lethal hazards (recessed bright turquoise water ponds/trenches with crisp white foam edges)
+  // 4. Lethal hazards (turquoise water, mountain clouds, canals, lava, ice, or chasm)
   for (const haz of arena.lethal_hazards) {
     const obj = buildHazard3D(haz, biome);
     group.add(obj.root);
@@ -1194,16 +926,35 @@ function buildProp3D(
 ): THREE.Object3D {
   const k = prop.kind.toLowerCase();
   const isPot = k.includes('pot') || k.includes('vase') || k.includes('urn');
-  const isBush = k.includes('bush') || k.includes('bamboo') || k.includes('hedge');
-  const g = new THREE.Group();
+  const isBush = k.includes('bush') || k.includes('bamboo') || k.includes('hedge') || k.includes('plant');
+  const isSpecialProp =
+    k.includes('bucket') ||
+    k.includes('stool') ||
+    k.includes('cart') ||
+    k.includes('bicycle') ||
+    k.includes('bike') ||
+    k.includes('lantern') ||
+    k.includes('banner') ||
+    k.includes('flag') ||
+    k.includes('planter') ||
+    k.includes('parasol');
 
+  const cs = getShapeCenterAndSize(prop.shape);
+  if (isSpecialProp) {
+    const obj = createReplicaPropMesh(prop.kind, { width: cs.w, depth: cs.d, radius: cs.r });
+    obj.position.set(cs.cx, 0, -cs.cy);
+    obj.rotation.y = cs.angle;
+    return obj;
+  }
+
+  const g = new THREE.Group();
   const shape = prop.shape;
-  const cx = shape.type === 'polygon' ? 0 : shape.cx;
-  const cy = shape.type === 'polygon' ? 0 : shape.cy;
+  const cx = shape.type === 'polygon' ? cs.cx : shape.cx;
+  const cy = shape.type === 'polygon' ? cs.cy : shape.cy;
   g.position.set(cx, 0, -cy);
 
   if (isPot) {
-    const r = shape.type === 'circle' ? shape.radius : shape.type === 'obb' ? Math.min(shape.half_w, shape.half_h) : 0.46;
+    const r = Math.max(0.32, Math.min(0.75, cs.r));
     const pts = [
       new THREE.Vector2(0.01, 0),
       new THREE.Vector2(r * 0.68, 0.05),
@@ -1222,13 +973,12 @@ function buildProp3D(
     rim.position.y = 1.02;
     g.add(rim);
   } else if (isBush) {
-    const r = shape.type === 'circle' ? shape.radius : 0.65;
+    const r = Math.max(0.4, Math.min(1.1, cs.r));
     const b1 = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.9, 1), bushMat);
     b1.position.y = r * 0.62;
     b1.castShadow = true;
     g.add(b1);
   } else if (shape.type === 'obb') {
-    // Muted plum-brown wooden crate (Image 2!)
     g.rotation.y = shape.angle_rad;
     const w = shape.half_w * 2;
     const d = shape.half_h * 2;
@@ -1239,7 +989,6 @@ function buildProp3D(
     core.receiveShadow = true;
     g.add(core);
 
-    // Outer plum-brown wooden border beams + diagonal brace on top
     const topFrame = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, d), frameMat);
     topFrame.position.y = h - 0.06;
     topFrame.castShadow = true;
@@ -1267,18 +1016,34 @@ function buildProp3D(
 
 function buildHazard3D(haz: LethalHazard, biome: BiomePalette): { root: THREE.Group; waterMesh: THREE.Mesh | null } {
   const root = new THREE.Group();
-  const isWater = haz.kind === 'water';
+  const isWater = haz.kind === 'water' || biome.hazardStyle === 'water' || biome.hazardStyle === 'canal';
+  const isCloud = biome.hazardStyle === 'cloud' && haz.kind !== 'water';
+  const isLava = biome.hazardStyle === 'lava';
 
   const geo = buildExtrudedShapeGeometry(haz.shape, 0.12, 0);
-  const mat = isWater
+  const mat = isLava
     ? new THREE.MeshStandardMaterial({
-        color: new THREE.Color(biome.waterHex),
-        emissive: new THREE.Color(biome.waterDeepHex),
-        emissiveIntensity: 0.25,
-        roughness: 0.16,
-        metalness: 0.12,
+        color: 0xf97316,
+        emissive: 0xdc2626,
+        emissiveIntensity: 0.65,
+        roughness: 0.25,
       })
-    : new THREE.MeshStandardMaterial({ color: 0x3b486b, roughness: 0.85 });
+    : isCloud
+      ? new THREE.MeshStandardMaterial({
+          color: 0xdcf2e4,
+          emissive: 0x99d6e8,
+          emissiveIntensity: 0.2,
+          roughness: 0.8,
+        })
+      : isWater
+        ? new THREE.MeshStandardMaterial({
+            color: new THREE.Color(biome.waterHex),
+            emissive: new THREE.Color(biome.waterDeepHex),
+            emissiveIntensity: 0.25,
+            roughness: 0.16,
+            metalness: 0.12,
+          })
+        : new THREE.MeshStandardMaterial({ color: new THREE.Color(biome.cliffUnderHex), roughness: 0.85 });
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = -0.04;
@@ -1290,15 +1055,84 @@ function buildHazard3D(haz: LethalHazard, biome: BiomePalette): { root: THREE.Gr
   }
   root.add(mesh);
 
-  // Crisp bright white shoreline foam outline
+  const edgeColor = isLava ? 0xfef08a : isCloud ? 0xffffff : isWater ? 0xf0fdfa : 0x7c85c4;
   const edgeLine = new THREE.LineSegments(
     new THREE.EdgesGeometry(geo),
-    new THREE.LineBasicMaterial({ color: isWater ? 0xf0fdfa : 0x7c85c4 }),
+    new THREE.LineBasicMaterial({ color: edgeColor }),
   );
   edgeLine.position.copy(mesh.position);
   edgeLine.rotation.copy(mesh.rotation);
   edgeLine.position.y = 0.07;
   root.add(edgeLine);
 
-  return { root, waterMesh: isWater ? mesh : null };
+  return { root, waterMesh: isWater || isLava ? mesh : null };
+}
+
+export function createShowcaseBiomeDiorama(biome: BiomePalette): THREE.Group {
+  const g = new THREE.Group();
+
+  // Mini island slab showing biome rim, cliff, and top surface
+  const slab = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.75, 1.92, 0.38, 28),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(biome.rimHex), roughness: 0.65 }),
+  );
+  slab.position.y = 0.19;
+  slab.receiveShadow = true;
+  slab.castShadow = true;
+  g.add(slab);
+
+  const floorTop = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.62, 1.66, 0.08, 28),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(biome.floorHex), roughness: 0.78 }),
+  );
+  floorTop.position.y = 0.4;
+  floorTop.receiveShadow = true;
+  g.add(floorTop);
+
+  // Mini water pond arc
+  const pond = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.55, 0.06, 18),
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(biome.waterHex),
+      emissive: new THREE.Color(biome.waterDeepHex),
+      emissiveIntensity: 0.25,
+      roughness: 0.18,
+    }),
+  );
+  pond.position.set(0.68, 0.43, 0.56);
+  g.add(pond);
+
+  // Mini beveled stone wall + grass cap
+  const wall = new THREE.Mesh(
+    new THREE.BoxGeometry(0.95, 0.72, 0.45),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(biome.wallSideHex), roughness: 0.6 }),
+  );
+  wall.position.set(-0.55, 0.78, -0.52);
+  wall.rotation.y = 0.28;
+  wall.castShadow = true;
+  wall.receiveShadow = true;
+  g.add(wall);
+
+  const wallCap = new THREE.Mesh(
+    new THREE.BoxGeometry(0.84, 0.1, 0.36),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(biome.grassCapHex), roughness: 0.72 }),
+  );
+  wallCap.position.set(0, 0.39, 0);
+  wall.add(wallCap);
+
+  // Mini trees in the biome's primary and secondary colors
+  const t1 = createBlossomTree3D(biome.treePrimaryHex, 0.44);
+  t1.position.set(0.72, 0.44, -0.58);
+  g.add(t1);
+
+  const t2 = createBlossomTree3D(biome.treeSecondaryHex, 0.34);
+  t2.position.set(-0.85, 0.44, 0.42);
+  g.add(t2);
+
+  const bamboo = createBambooCluster3D(0.5);
+  bamboo.scale.setScalar(0.5);
+  bamboo.position.set(-0.15, 0.44, 0.78);
+  g.add(bamboo);
+
+  return g;
 }

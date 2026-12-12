@@ -1,13 +1,27 @@
-import { generateDemoReplay } from './demoReplay';
+import * as THREE from 'three';
+import { getArenaBiome } from './biomes';
+import { createDemoArena, generateDemoReplay } from './demoReplay';
+import {
+  createCurvedBoomerangMesh,
+  createFighterRig,
+  createPowerupBookMesh,
+  createShowcaseBiomeDiorama,
+} from './meshes3d';
 import { BOT_MODE_LABELS, PlaytestClient, type BotMode } from './playtest';
 import { ArenaRenderer, type RenderOptions } from './renderer';
 import { ArenaRenderer3D } from './renderer3d';
 import type { LidarRayResult } from './lidar';
 import {
+  CHARACTERS,
   getCharacter,
   POWERUP_META,
   type ArenaData,
+  type ArenaManifestEntry,
   type FrameSnapshot,
+  type ReplicaAssetCategory,
+  type ReplicaAssetDef,
+  type ReplicaCharacterDef,
+  type ReplicaHatDef,
   type ReplayData,
   type SimEvent,
 } from './types';
@@ -28,6 +42,96 @@ interface StageRenderer {
   render(arena: ArenaData, frame: FrameSnapshot, opts: RenderOptions): void;
 }
 
+type AppMode = 'replay' | 'playtest' | 'gallery';
+type GalleryTab = 'characters' | 'assets' | 'maps';
+
+// Fallback adapters (swapped cleanly to characterCatalog/characters3d/props3d/biomes once ready)
+function getFallbackCharacters(): ReplicaCharacterDef[] {
+  return CHARACTERS.map((c) => ({
+    id: c.name.toLowerCase(),
+    index: c.id,
+    name: c.name,
+    emoji: c.emoji,
+    dlc: 'Base Game',
+    body: c.body,
+    accent: c.accent,
+    outline: c.outline,
+    blade: c.blade,
+    description: `Playable Boomerang Fu food fighter (${c.name}).`,
+  }));
+}
+
+function getFallbackHats(): ReplicaHatDef[] {
+  return [
+    { id: 'none', name: 'No Hat', emoji: '✨', color: '#94a3b8' },
+  ];
+}
+
+function getFallbackAssets(): ReplicaAssetDef[] {
+  const pus: ReplicaAssetDef[] = Object.entries(POWERUP_META).map(([id, m]) => ({
+    id,
+    name: m.label,
+    category: 'powerup',
+    emoji: m.emoji,
+    color: m.color,
+    description: `Power-up book granting ${m.label}.`,
+    gameplayRole: 'Power-Up',
+  }));
+  const biomes: ReplicaAssetDef[] = [
+    { id: 'meadow', name: 'Sunny Meadow', category: 'biome', emoji: '🌿', color: '#bce97c', description: 'Lush sunlit grass courtyard with sakura and autumn trees.' },
+    { id: 'temple', name: 'Stone Temple', category: 'biome', emoji: '🏛️', color: '#959ac9', description: 'Periwinkle beveled stone tiles surrounded by misty teal water.' },
+    { id: 'island', name: 'Floating Island', category: 'biome', emoji: '🏝️', color: '#5bc6d8', description: 'Raised grass plateau floating above bright turquoise water.' },
+  ];
+  return [...pus, ...biomes];
+}
+
+function buildPreviewFrameForArena(arena: ArenaData): FrameSnapshot {
+  const midX = (arena.bounds.min_x + arena.bounds.max_x) * 0.5;
+  const midY = (arena.bounds.min_y + arena.bounds.max_y) * 0.5;
+  const spawns = arena.player_spawns.length > 0 ? arena.player_spawns : [{ x: midX, y: midY }];
+  const players = spawns.slice(0, 6).map((sp, idx) => ({
+    id: idx,
+    x: sp.x,
+    y: sp.y,
+    vx: 0,
+    vy: 0,
+    facing: Math.atan2(midY - sp.y, midX - sp.x),
+    alive: true,
+    dashing: false,
+    slashing: false,
+    slash_timer: 0,
+    charging: false,
+    charge_level: 0,
+    boomerangs_held: 1,
+    shield: idx === 0,
+    powerups: idx === 0 ? ['shield'] : [],
+    kills: 0,
+  }));
+
+  const puKinds = Object.keys(POWERUP_META);
+  const powerups = (arena.powerup_spawns ?? []).slice(0, 8).map((sp, idx) => ({
+    id: idx + 1,
+    x: sp.x,
+    y: sp.y,
+    kind: puKinds[idx % puKinds.length] ?? 'shield',
+  }));
+
+  const halfDiag = Math.hypot(
+    arena.bounds.max_x - arena.bounds.min_x,
+    arena.bounds.max_y - arena.bounds.min_y,
+  );
+
+  return {
+    tick: 0,
+    zone_radius: halfDiag + 10,
+    players,
+    boomerangs: [],
+    powerups,
+    broken_prop_ids: [],
+    events: [],
+  };
+}
+
 class SpectatorApp {
   private canvas3d = document.getElementById('arena-canvas-3d') as HTMLCanvasElement;
   private canvas2d = document.getElementById('arena-canvas-2d') as HTMLCanvasElement;
@@ -36,7 +140,7 @@ class SpectatorApp {
   private viewMode: '3d' | '2d' = '3d';
   private webglAvailable = false;
 
-  private mode: 'replay' | 'playtest' = 'replay';
+  private mode: AppMode = 'replay';
   private replay: ReplayData | null = null;
   private liveArena: ArenaData | null = null;
   private liveFrame: FrameSnapshot | null = null;
@@ -57,13 +161,48 @@ class SpectatorApp {
   private lastRosterKey = '';
   private toastTimer: number | null = null;
 
+  // Replica Gallery state
+  private galleryTab: GalleryTab = 'characters';
+  private galleryCharacters: ReplicaCharacterDef[] = getFallbackCharacters();
+  private galleryHats: ReplicaHatDef[] = getFallbackHats();
+  private galleryAssets: ReplicaAssetDef[] = getFallbackAssets();
+  private galleryManifest: ArenaManifestEntry[] = [];
+  private galleryArenaCache = new Map<string, ArenaData>();
+  private galleryLoadedArena: ArenaData | null = null;
+  private galleryLoadedFrame: FrameSnapshot | null = null;
+
+  private galSelectedCharId = 'avocado';
+  private galSelectedHatId = 'none';
+  private galShowRang = true;
+  private galSelectedAssetId = 'shield';
+  private galAssetCat: 'all' | ReplicaAssetCategory = 'all';
+  private galSelectedMapId = 'rooms';
+  private galMapBiomeFilter = 'all';
+  private galMapSourceFilter = 'all';
+  private galSearchQuery = '';
+  private galAutoSpin = true;
+  private galLineupMode = false;
+  private galArenaOrbitYaw = 0;
+  private isDraggingStage = false;
+  private dragLastX = 0;
+  private dragLastY = 0;
+
   private playtest: PlaytestClient;
 
   // DOM refs
   private tabReplay = document.getElementById('tab-replay') as HTMLButtonElement;
   private tabPlaytest = document.getElementById('tab-playtest') as HTMLButtonElement;
+  private tabGallery = document.getElementById('tab-gallery') as HTMLButtonElement;
   private replayControls = document.getElementById('replay-controls') as HTMLDivElement;
   private playtestControls = document.getElementById('playtest-controls') as HTMLDivElement;
+  private galleryControls = document.getElementById('gallery-controls') as HTMLDivElement;
+  private matchSidebar = document.getElementById('match-sidebar') as HTMLDivElement;
+  private gallerySidebar = document.getElementById('gallery-sidebar') as HTMLDivElement;
+  private hudOverlayTop = document.getElementById('hud-overlay-top') as HTMLDivElement;
+  private galleryStageBadge = document.getElementById('gallery-stage-badge') as HTMLDivElement;
+  private galleryStageTitle = document.getElementById('gallery-stage-title') as HTMLDivElement;
+  private galleryStageSub = document.getElementById('gallery-stage-sub') as HTMLDivElement;
+
   private btnPlay = document.getElementById('btn-play') as HTMLButtonElement;
   private btnStepBack = document.getElementById('btn-step-back') as HTMLButtonElement;
   private btnStepFwd = document.getElementById('btn-step-fwd') as HTMLButtonElement;
@@ -96,6 +235,33 @@ class SpectatorApp {
   private btnWsRestart = document.getElementById('btn-ws-restart') as HTMLButtonElement;
   private btnWsDisconnect = document.getElementById('btn-ws-disconnect') as HTMLButtonElement;
   private wsStatusEl = document.getElementById('ws-status') as HTMLDivElement;
+
+  // Gallery DOM refs
+  private gtabCharacters = document.getElementById('gtab-characters') as HTMLButtonElement;
+  private gtabAssets = document.getElementById('gtab-assets') as HTMLButtonElement;
+  private gtabMaps = document.getElementById('gtab-maps') as HTMLButtonElement;
+  private btnGalPrev = document.getElementById('btn-gal-prev') as HTMLButtonElement;
+  private btnGalNext = document.getElementById('btn-gal-next') as HTMLButtonElement;
+  private btnGalSpin = document.getElementById('btn-gal-spin') as HTMLButtonElement;
+  private btnGalLayout = document.getElementById('btn-gal-layout') as HTMLButtonElement;
+  private galCharTools = document.getElementById('gal-char-tools') as HTMLDivElement;
+  private galAssetTools = document.getElementById('gal-asset-tools') as HTMLDivElement;
+  private galMapTools = document.getElementById('gal-map-tools') as HTMLDivElement;
+  private galHatSelect = document.getElementById('gal-hat-select') as HTMLSelectElement;
+  private btnGalHatCycle = document.getElementById('btn-gal-hat-cycle') as HTMLButtonElement;
+  private btnGalRang = document.getElementById('btn-gal-rang') as HTMLButtonElement;
+  private galAssetFilters = document.getElementById('gal-asset-filters') as HTMLDivElement;
+  private galBiomeFilter = document.getElementById('gal-biome-filter') as HTMLSelectElement;
+  private galSourceFilter = document.getElementById('gal-source-filter') as HTMLSelectElement;
+  private btnGalPlayMap = document.getElementById('btn-gal-play-map') as HTMLButtonElement;
+  private galCounter = document.getElementById('gal-counter') as HTMLDivElement;
+  private galDetailHeading = document.getElementById('gal-detail-heading') as HTMLHeadingElement;
+  private galDetailTag = document.getElementById('gal-detail-tag') as HTMLSpanElement;
+  private galDetailBody = document.getElementById('gal-detail-body') as HTMLDivElement;
+  private galListHeading = document.getElementById('gal-list-heading') as HTMLHeadingElement;
+  private galListCount = document.getElementById('gal-list-count') as HTMLSpanElement;
+  private galSearch = document.getElementById('gal-search') as HTMLInputElement;
+  private galItemList = document.getElementById('gal-item-list') as HTMLDivElement;
 
   constructor() {
     this.init3D();
@@ -139,8 +305,9 @@ class SpectatorApp {
       },
     });
 
+    this.populateHatSelect();
     this.bindEvents();
-    this.bootstrap();
+    void this.bootstrap();
     requestAnimationFrame(this.loop);
   }
 
@@ -192,6 +359,41 @@ class SpectatorApp {
   private async bootstrap(): Promise<void> {
     const params = new URLSearchParams(window.location.search);
     const replayUrl = params.get('replay');
+    const urlMode = params.get('mode');
+
+    if (urlMode === 'gallery') {
+      const tab = params.get('tab');
+      if (tab === 'characters' || tab === 'assets' || tab === 'maps') {
+        this.galleryTab = tab;
+      }
+      const cat = params.get('cat');
+      if (cat === 'all' || cat === 'powerup' || cat === 'hazard' || cat === 'prop' || cat === 'biome') {
+        this.galAssetCat = cat;
+      }
+      if (params.get('lineup') === '1') {
+        this.galLineupMode = true;
+      }
+      const hat = params.get('hat');
+      if (hat) this.galSelectedHatId = hat;
+      const item = params.get('item') ?? params.get('arena');
+      if (item) {
+        if (this.galleryTab === 'characters') this.galSelectedCharId = item;
+        else if (this.galleryTab === 'assets') this.galSelectedAssetId = item;
+        else if (this.galleryTab === 'maps') this.galSelectedMapId = item;
+      }
+      await this.setMode('gallery');
+      return;
+    }
+
+    if (urlMode === 'playtest') {
+      await this.setMode('playtest');
+      const arenaParam = params.get('arena');
+      if (arenaParam && [...this.arenaSelect.options].some((o) => o.value === arenaParam)) {
+        this.arenaSelect.value = arenaParam;
+      }
+      return;
+    }
+
     if (replayUrl) {
       this.urlInput.value = replayUrl;
       const ok = await this.loadReplayFromUrl(replayUrl);
@@ -201,11 +403,12 @@ class SpectatorApp {
   }
 
   private bindEvents(): void {
-    this.tabReplay.addEventListener('click', () => this.setMode('replay'));
-    this.tabPlaytest.addEventListener('click', () => this.setMode('playtest'));
+    this.tabReplay.addEventListener('click', () => void this.setMode('replay'));
+    this.tabPlaytest.addEventListener('click', () => void this.setMode('playtest'));
+    this.tabGallery.addEventListener('click', () => void this.setMode('gallery'));
 
     this.btnDemo.addEventListener('click', () => {
-      this.setMode('replay');
+      void this.setMode('replay');
       this.loadDemo();
     });
 
@@ -248,6 +451,7 @@ class SpectatorApp {
     this.fileInput.addEventListener('change', async () => {
       const file = this.fileInput.files?.[0];
       if (!file) return;
+      await this.setMode('replay');
       await this.loadReplayFile(file);
       this.fileInput.value = '';
     });
@@ -255,7 +459,7 @@ class SpectatorApp {
     this.btnLoadUrl.addEventListener('click', () => {
       const url = this.urlInput.value.trim();
       if (url) {
-        this.setMode('replay');
+        void this.setMode('replay');
         void this.loadReplayFromUrl(url);
       }
     });
@@ -264,7 +468,7 @@ class SpectatorApp {
       if (e.key === 'Enter') this.btnLoadUrl.click();
     });
 
-    // Drag & drop replay JSON
+    // Drag & drop replay JSON + 3D Showcase Orbit controls
     const wrap = document.getElementById('canvas-wrap') as HTMLDivElement;
     wrap.addEventListener('dragover', (e) => {
       e.preventDefault();
@@ -280,8 +484,147 @@ class SpectatorApp {
       this.dropOverlayEl.classList.add('hidden');
       const file = e.dataTransfer?.files?.[0];
       if (file) {
-        this.setMode('replay');
+        await this.setMode('replay');
         await this.loadReplayFile(file);
+      }
+    });
+
+    this.canvas3d.addEventListener('pointerdown', (e) => {
+      if (this.mode !== 'gallery') return;
+      this.isDraggingStage = true;
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+      this.canvas3d.setPointerCapture(e.pointerId);
+    });
+    this.canvas3d.addEventListener('pointermove', (e) => {
+      if (!this.isDraggingStage || this.mode !== 'gallery' || !this.renderer3d) return;
+      const dx = e.clientX - this.dragLastX;
+      const dy = e.clientY - this.dragLastY;
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+      if (this.galleryTab === 'maps') {
+        this.galArenaOrbitYaw -= dx * 0.008;
+        this.renderer3d.setArenaOrbit(this.galArenaOrbitYaw);
+      } else {
+        this.renderer3d.adjustShowcaseOrbit(-dx * 0.01, dy * 0.008);
+      }
+    });
+    const endDrag = () => {
+      this.isDraggingStage = false;
+    };
+    this.canvas3d.addEventListener('pointerup', endDrag);
+    this.canvas3d.addEventListener('pointercancel', endDrag);
+    this.canvas3d.addEventListener(
+      'wheel',
+      (e) => {
+        if (this.mode !== 'gallery' || this.galleryTab === 'maps' || !this.renderer3d) return;
+        e.preventDefault();
+        const factor = e.deltaY > 0 ? 1.09 : 0.92;
+        this.renderer3d.adjustShowcaseZoom(factor);
+      },
+      { passive: false },
+    );
+
+    // Gallery controls
+    this.gtabCharacters.addEventListener('click', () => this.setGalleryTab('characters'));
+    this.gtabAssets.addEventListener('click', () => this.setGalleryTab('assets'));
+    this.gtabMaps.addEventListener('click', () => this.setGalleryTab('maps'));
+
+    this.btnGalPrev.addEventListener('click', () => this.stepGalleryItem(-1));
+    this.btnGalNext.addEventListener('click', () => this.stepGalleryItem(1));
+    this.btnGalSpin.addEventListener('click', () => {
+      this.galAutoSpin = !this.galAutoSpin;
+      this.btnGalSpin.classList.toggle('active', this.galAutoSpin);
+    });
+    this.btnGalLayout.addEventListener('click', () => {
+      this.galLineupMode = !this.galLineupMode;
+      this.btnGalLayout.classList.toggle('active', this.galLineupMode);
+      this.btnGalLayout.textContent = this.galLineupMode ? '🔄 Close-Up' : '👥 Lineup';
+      this.refreshGalleryStage();
+    });
+
+    this.galHatSelect.addEventListener('change', () => {
+      this.galSelectedHatId = this.galHatSelect.value;
+      this.refreshGalleryStage();
+      this.renderGalleryDetail();
+    });
+    this.btnGalHatCycle.addEventListener('click', () => {
+      if (this.galleryHats.length === 0) return;
+      const idx = this.galleryHats.findIndex((h) => h.id === this.galSelectedHatId);
+      const next = this.galleryHats[(idx + 1) % this.galleryHats.length];
+      this.galSelectedHatId = next.id;
+      this.galHatSelect.value = next.id;
+      this.refreshGalleryStage();
+      this.renderGalleryDetail();
+    });
+    this.btnGalRang.addEventListener('click', () => {
+      this.galShowRang = !this.galShowRang;
+      this.btnGalRang.classList.toggle('active', this.galShowRang);
+      this.refreshGalleryStage();
+    });
+
+    this.galAssetFilters.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('.filter-chip');
+      if (!btn) return;
+      const cat = btn.dataset.cat as 'all' | ReplicaAssetCategory;
+      this.galAssetCat = cat;
+      this.syncAssetFilterChips();
+      this.renderGalleryList();
+      const visible = this.getFilteredAssets();
+      if (visible.length > 0 && !visible.some((a) => a.id === this.galSelectedAssetId)) {
+        this.galSelectedAssetId = visible[0].id;
+      }
+      this.refreshGalleryStage();
+      this.renderGalleryDetail();
+    });
+
+    this.galBiomeFilter.addEventListener('change', () => {
+      this.galMapBiomeFilter = this.galBiomeFilter.value;
+      this.renderGalleryList();
+      const visible = this.getFilteredMaps();
+      if (visible.length > 0 && !visible.some((m) => m.id === this.galSelectedMapId)) {
+        void this.selectGalleryMap(visible[0].id);
+      }
+    });
+    this.galSourceFilter.addEventListener('change', () => {
+      this.galMapSourceFilter = this.galSourceFilter.value;
+      this.renderGalleryList();
+      const visible = this.getFilteredMaps();
+      if (visible.length > 0 && !visible.some((m) => m.id === this.galSelectedMapId)) {
+        void this.selectGalleryMap(visible[0].id);
+      }
+    });
+    this.btnGalPlayMap.addEventListener('click', async () => {
+      const targetId = this.galSelectedMapId;
+      await this.setMode('playtest');
+      if ([...this.arenaSelect.options].some((o) => o.value === targetId)) {
+        this.arenaSelect.value = targetId;
+      }
+      this.playtest.connect(this.arenaSelect.value, this.getSelectedBotMode());
+    });
+
+    this.galSearch.addEventListener('input', () => {
+      this.galSearchQuery = this.galSearch.value.trim().toLowerCase();
+      this.renderGalleryList();
+    });
+
+    this.galItemList.addEventListener('click', (e) => {
+      const card = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('.gal-card');
+      if (!card) return;
+      const id = card.dataset.id;
+      if (!id) return;
+      if (this.galleryTab === 'characters') {
+        this.galSelectedCharId = id;
+        this.refreshGalleryStage();
+        this.renderGalleryDetail();
+        this.renderGalleryList();
+      } else if (this.galleryTab === 'assets') {
+        this.galSelectedAssetId = id;
+        this.refreshGalleryStage();
+        this.renderGalleryDetail();
+        this.renderGalleryList();
+      } else {
+        void this.selectGalleryMap(id);
       }
     });
 
@@ -311,7 +654,7 @@ class SpectatorApp {
       }
     });
 
-    // Keyboard shortcuts (Live Playtest is pure keyboard WASD/Arrows + Space/Shift/E/J)
+    // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) return;
@@ -322,9 +665,23 @@ class SpectatorApp {
         return;
       }
 
-      if (e.code === 'KeyD' && this.mode === 'replay') {
+      if (e.code === 'KeyD' && this.mode !== 'playtest') {
         e.preventDefault();
         this.toggleDebug();
+        return;
+      }
+
+      if (this.mode === 'gallery') {
+        if (e.code === 'ArrowLeft' || e.code === 'BracketLeft') {
+          e.preventDefault();
+          this.stepGalleryItem(-1);
+        } else if (e.code === 'ArrowRight' || e.code === 'BracketRight') {
+          e.preventDefault();
+          this.stepGalleryItem(1);
+        } else if (e.code === 'Space') {
+          e.preventDefault();
+          this.btnGalSpin.click();
+        }
         return;
       }
 
@@ -365,20 +722,51 @@ class SpectatorApp {
     });
   }
 
+  private populateHatSelect(): void {
+    this.galHatSelect.innerHTML = this.galleryHats
+      .map(
+        (h) =>
+          `<option value="${h.id}"${h.id === this.galSelectedHatId ? ' selected' : ''}>${h.emoji} ${h.name}</option>`,
+      )
+      .join('');
+    this.galHatSelect.value = this.galSelectedHatId;
+  }
+
+  private syncAssetFilterChips(): void {
+    this.galAssetFilters.querySelectorAll<HTMLButtonElement>('.filter-chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.cat === this.galAssetCat);
+    });
+  }
+
   private getSelectedBotMode(): BotMode {
     const val = this.botModeSelect.value as BotMode;
     return val in BOT_MODE_LABELS ? val : 'solo';
   }
 
-  private async setMode(next: 'replay' | 'playtest'): Promise<void> {
+  private async setMode(next: AppMode): Promise<void> {
     this.mode = next;
     this.tabReplay.classList.toggle('active', next === 'replay');
     this.tabPlaytest.classList.toggle('active', next === 'playtest');
+    this.tabGallery.classList.toggle('active', next === 'gallery');
     this.tabReplay.setAttribute('aria-selected', String(next === 'replay'));
     this.tabPlaytest.setAttribute('aria-selected', String(next === 'playtest'));
+    this.tabGallery.setAttribute('aria-selected', String(next === 'gallery'));
+
     this.replayControls.classList.toggle('hidden', next !== 'replay');
     this.playtestControls.classList.toggle('hidden', next !== 'playtest');
+    this.galleryControls.classList.toggle('hidden', next !== 'gallery');
+    this.matchSidebar.classList.toggle('hidden', next === 'gallery');
+    this.gallerySidebar.classList.toggle('hidden', next !== 'gallery');
+    this.hudOverlayTop.classList.toggle('hidden', next === 'gallery' && this.galleryTab !== 'maps');
+    this.galleryStageBadge.classList.toggle('hidden', next !== 'gallery');
     this.winnerBannerEl.classList.add('hidden');
+
+    if (next !== 'playtest') {
+      this.playtest.disconnect();
+    }
+    if (next !== 'gallery') {
+      this.renderer3d?.setArenaOrbit(0);
+    }
 
     if (next === 'playtest') {
       const prev = this.arenaSelect.value;
@@ -388,9 +776,424 @@ class SpectatorApp {
         .map((a) => `<option value="${a}"${a === selected ? ' selected' : ''}>${a}</option>`)
         .join('');
       this.arenaSelect.value = selected;
-    } else {
-      this.playtest.disconnect();
+    } else if (next === 'gallery') {
+      if (this.webglAvailable && this.galleryTab !== 'maps') {
+        this.setViewMode('3d', false);
+      }
+      await this.ensureGalleryManifestLoaded();
+      this.setGalleryTab(this.galleryTab);
     }
+  }
+
+  private async ensureGalleryManifestLoaded(): Promise<void> {
+    if (this.galleryManifest.length > 0) return;
+    this.galleryManifest = await this.playtest.fetchArenaManifest();
+    const biomes = [...new Set(this.galleryManifest.map((m) => m.biome).filter(Boolean))].sort();
+    this.galBiomeFilter.innerHTML =
+      `<option value="all">All Biomes (${this.galleryManifest.length})</option>` +
+      biomes
+        .map((b) => `<option value="${b}">${b.charAt(0).toUpperCase() + b.slice(1)}</option>`)
+        .join('');
+  }
+
+  private setGalleryTab(tab: GalleryTab): void {
+    this.galleryTab = tab;
+    this.gtabCharacters.classList.toggle('active', tab === 'characters');
+    this.gtabAssets.classList.toggle('active', tab === 'assets');
+    this.gtabMaps.classList.toggle('active', tab === 'maps');
+
+    this.galCharTools.classList.toggle('hidden', tab !== 'characters');
+    this.galAssetTools.classList.toggle('hidden', tab !== 'assets');
+    this.galMapTools.classList.toggle('hidden', tab !== 'maps');
+    this.btnGalLayout.classList.toggle('hidden', tab === 'maps');
+    this.btnGalLayout.classList.toggle('active', this.galLineupMode);
+    this.btnGalLayout.textContent = this.galLineupMode ? '🔄 Close-Up' : '👥 Lineup';
+    this.hudOverlayTop.classList.toggle('hidden', tab !== 'maps');
+
+    this.galSearchQuery = '';
+    this.galSearch.value = '';
+    this.syncAssetFilterChips();
+
+    if (tab === 'characters') {
+      this.galListHeading.textContent = 'Replica Characters';
+      if (this.webglAvailable) this.setViewMode('3d', false);
+      this.renderGalleryList();
+      this.refreshGalleryStage();
+      this.renderGalleryDetail();
+    } else if (tab === 'assets') {
+      this.galListHeading.textContent = 'Power-Ups, Hazards & Props';
+      if (this.webglAvailable) this.setViewMode('3d', false);
+      this.renderGalleryList();
+      this.refreshGalleryStage();
+      this.renderGalleryDetail();
+    } else {
+      this.galListHeading.textContent = 'Maps & Arenas';
+      this.galArenaOrbitYaw = 0;
+      this.renderer3d?.setArenaOrbit(0);
+      this.renderGalleryList();
+      const maps = this.getFilteredMaps();
+      const targetId = maps.some((m) => m.id === this.galSelectedMapId)
+        ? this.galSelectedMapId
+        : maps[0]?.id ?? 'rooms';
+      void this.selectGalleryMap(targetId);
+    }
+  }
+
+  private getFilteredCharacters(): ReplicaCharacterDef[] {
+    if (!this.galSearchQuery) return this.galleryCharacters;
+    return this.galleryCharacters.filter(
+      (c) =>
+        c.name.toLowerCase().includes(this.galSearchQuery) ||
+        c.id.toLowerCase().includes(this.galSearchQuery) ||
+        c.dlc.toLowerCase().includes(this.galSearchQuery),
+    );
+  }
+
+  private getFilteredAssets(): ReplicaAssetDef[] {
+    return this.galleryAssets.filter((a) => {
+      if (this.galAssetCat !== 'all' && a.category !== this.galAssetCat) return false;
+      if (!this.galSearchQuery) return true;
+      return (
+        a.name.toLowerCase().includes(this.galSearchQuery) ||
+        a.id.toLowerCase().includes(this.galSearchQuery) ||
+        a.category.toLowerCase().includes(this.galSearchQuery) ||
+        a.description.toLowerCase().includes(this.galSearchQuery)
+      );
+    });
+  }
+
+  private getFilteredMaps(): ArenaManifestEntry[] {
+    return this.galleryManifest.filter((m) => {
+      if (this.galMapBiomeFilter !== 'all' && m.biome !== this.galMapBiomeFilter) return false;
+      if (this.galMapSourceFilter !== 'all' && m.source !== this.galMapSourceFilter) return false;
+      if (!this.galSearchQuery) return true;
+      const hay = `${m.id} ${m.name} ${m.wikiName ?? ''} ${m.biome} ${(m.tags ?? []).join(' ')}`.toLowerCase();
+      return hay.includes(this.galSearchQuery);
+    });
+  }
+
+  private stepGalleryItem(delta: number): void {
+    if (this.galleryTab === 'characters') {
+      const list = this.getFilteredCharacters();
+      if (list.length === 0) return;
+      const idx = Math.max(0, list.findIndex((c) => c.id === this.galSelectedCharId));
+      const next = list[(idx + delta + list.length) % list.length];
+      this.galSelectedCharId = next.id;
+      this.refreshGalleryStage();
+      this.renderGalleryDetail();
+      this.renderGalleryList();
+    } else if (this.galleryTab === 'assets') {
+      const list = this.getFilteredAssets();
+      if (list.length === 0) return;
+      const idx = Math.max(0, list.findIndex((a) => a.id === this.galSelectedAssetId));
+      const next = list[(idx + delta + list.length) % list.length];
+      this.galSelectedAssetId = next.id;
+      this.refreshGalleryStage();
+      this.renderGalleryDetail();
+      this.renderGalleryList();
+    } else {
+      const list = this.getFilteredMaps();
+      if (list.length === 0) return;
+      const idx = Math.max(0, list.findIndex((m) => m.id === this.galSelectedMapId));
+      const next = list[(idx + delta + list.length) % list.length];
+      void this.selectGalleryMap(next.id);
+    }
+  }
+
+  private buildCharacterShowcaseObject(charDef: ReplicaCharacterDef, _hatId: string, showRang: boolean): THREE.Group {
+    const group = new THREE.Group();
+    const rig = createFighterRig(charDef.index);
+    rig.contactShadow.visible = false;
+    rig.heldRangs[0].visible = showRang;
+    rig.heldRangs[1].visible = false;
+    // Rotate so character faces front (+Z) on turntable
+    rig.root.rotation.y = -Math.PI / 2;
+    rig.bodyGroup.userData.bobPhase = charDef.index * 0.7;
+    group.add(rig.root);
+    return group;
+  }
+
+  private buildAssetShowcaseObject(asset: ReplicaAssetDef): THREE.Group {
+    if (asset.category === 'powerup') {
+      return createPowerupBookMesh(asset.id);
+    }
+    if (asset.category === 'biome') {
+      const fakeArena = createDemoArena();
+      fakeArena.id = asset.id;
+      fakeArena.biome = asset.id;
+      return createShowcaseBiomeDiorama(getArenaBiome(fakeArena));
+    }
+    return createCurvedBoomerangMesh(asset.color, 1.4);
+  }
+
+  private refreshGalleryStage(): void {
+    if (!this.renderer3d || this.galleryTab === 'maps') return;
+
+    if (this.galleryTab === 'characters') {
+      const list = this.galleryCharacters;
+      const selected = list.find((c) => c.id === this.galSelectedCharId) ?? list[0];
+      if (!selected) return;
+      this.galSelectedCharId = selected.id;
+      const idx = list.findIndex((c) => c.id === selected.id);
+      this.galCounter.textContent = `${idx + 1} / ${list.length}`;
+
+      if (this.galLineupMode) {
+        const group = new THREE.Group();
+        const cols = Math.min(6, Math.max(3, Math.ceil(Math.sqrt(list.length * 1.4))));
+        const rows = Math.ceil(list.length / cols);
+        const spacingX = 1.9;
+        const spacingZ = 2.0;
+        list.forEach((ch, i) => {
+          const r = Math.floor(i / cols);
+          const c = i % cols;
+          const rowCount = Math.min(cols, list.length - r * cols);
+          const x = (c - (rowCount - 1) * 0.5) * spacingX;
+          const z = (r - (rows - 1) * 0.5) * spacingZ;
+          const obj = this.buildCharacterShowcaseObject(ch, this.galSelectedHatId, this.galShowRang);
+          obj.position.set(x, 0, z);
+          group.add(obj);
+        });
+        const span = Math.max(cols * spacingX, rows * spacingZ);
+        this.renderer3d.setShowcaseContent(group, {
+          isLineup: true,
+          bgHex: '#93db9d',
+          pedestalScale: Math.max(3.6, span * 0.48),
+          floatAnim: true,
+          targetY: 0.65,
+          defaultDist: Math.max(10, span * 1.15),
+          defaultPitch: 0.46,
+          defaultYaw: 0.0,
+        });
+        this.galleryStageTitle.textContent = `All ${list.length} Replica Characters`;
+        this.galleryStageSub.textContent = `Drag to orbit · Scroll to zoom · Hat: ${this.galSelectedHatId}`;
+      } else {
+        const obj = this.buildCharacterShowcaseObject(selected, this.galSelectedHatId, this.galShowRang);
+        this.renderer3d.setShowcaseContent(obj, {
+          isLineup: false,
+          bgHex: '#93db9d',
+          pedestalScale: 1.0,
+          floatAnim: true,
+          targetY: 0.66,
+          defaultDist: 3.7,
+          defaultPitch: 0.28,
+        });
+        this.galleryStageTitle.textContent = `${selected.emoji} ${selected.name}`;
+        this.galleryStageSub.textContent = `${selected.dlc} · Drag to orbit · Scroll to zoom`;
+      }
+      return;
+    }
+
+    if (this.galleryTab === 'assets') {
+      const list = this.getFilteredAssets();
+      const selected = list.find((a) => a.id === this.galSelectedAssetId) ?? list[0];
+      if (!selected) return;
+      this.galSelectedAssetId = selected.id;
+      const idx = list.findIndex((a) => a.id === selected.id);
+      this.galCounter.textContent = `${idx + 1} / ${list.length}`;
+
+      if (this.galLineupMode) {
+        const group = new THREE.Group();
+        const shown = list.slice(0, 24);
+        const cols = Math.min(6, Math.max(3, Math.ceil(Math.sqrt(shown.length * 1.4))));
+        const rows = Math.ceil(shown.length / cols);
+        const spacing = selected.category === 'biome' ? 4.4 : 2.3;
+        shown.forEach((asset, i) => {
+          const r = Math.floor(i / cols);
+          const c = i % cols;
+          const rowCount = Math.min(cols, shown.length - r * cols);
+          const x = (c - (rowCount - 1) * 0.5) * spacing;
+          const z = (r - (rows - 1) * 0.5) * spacing;
+          const obj = this.buildAssetShowcaseObject(asset);
+          obj.position.set(x, 0, z);
+          group.add(obj);
+        });
+        const span = Math.max(cols * spacing, rows * spacing);
+        this.renderer3d.setShowcaseContent(group, {
+          isLineup: true,
+          bgHex: '#8bcbe0',
+          pedestalScale: Math.max(4.0, span * 0.48),
+          floatAnim: true,
+          targetY: 0.7,
+          defaultDist: Math.max(11, span * 1.15),
+          defaultPitch: 0.5,
+          defaultYaw: 0.0,
+        });
+        this.galleryStageTitle.textContent = `Replica Assets Showcase (${shown.length} shown)`;
+        this.galleryStageSub.textContent = 'Drag to orbit · Scroll to zoom';
+      } else {
+        const obj = this.buildAssetShowcaseObject(selected);
+        const isBiome = selected.category === 'biome';
+        this.renderer3d.setShowcaseContent(obj, {
+          isLineup: false,
+          bgHex: isBiome ? '#7dc6d6' : '#8bcbe0',
+          pedestalScale: isBiome ? 0 : 1.15,
+          floatAnim: selected.category === 'powerup',
+          targetY: isBiome ? 0.65 : 0.72,
+          defaultDist: isBiome ? 5.2 : 4.0,
+          defaultPitch: isBiome ? 0.46 : 0.3,
+        });
+        this.galleryStageTitle.textContent = `${selected.emoji} ${selected.name}`;
+        this.galleryStageSub.textContent = `${selected.category.toUpperCase()} · Drag to orbit · Scroll to zoom`;
+      }
+    }
+  }
+
+  private async selectGalleryMap(arenaId: string): Promise<void> {
+    this.galSelectedMapId = arenaId;
+    const entry = this.galleryManifest.find((m) => m.id === arenaId);
+    this.renderGalleryList();
+    this.renderGalleryDetail();
+
+    let arena = this.galleryArenaCache.get(arenaId) ?? null;
+    if (!arena) {
+      arena = await this.playtest.fetchArenaData(entry ?? arenaId);
+      if (arena) {
+        if (entry?.biome) arena.biome = entry.biome;
+        this.galleryArenaCache.set(arenaId, arena);
+      }
+    }
+
+    if (!arena) {
+      this.showToast(`Could not load arena ${arenaId} (start playtest_server.py)`, 3200);
+      arena = createDemoArena();
+    }
+
+    this.galleryLoadedArena = arena;
+    this.galleryLoadedFrame = buildPreviewFrameForArena(arena);
+    this.renderer.resetEffects();
+
+    const list = this.getFilteredMaps();
+    const idx = Math.max(0, list.findIndex((m) => m.id === arenaId));
+    this.galCounter.textContent = `${idx + 1} / ${Math.max(1, list.length)}`;
+    this.arenaBadge.textContent = `Arena: ${arena.name}`;
+    this.clockBadge.textContent = `Biome: ${entry?.biome ?? arena.biome ?? 'meadow'}`;
+    this.zoneBadge.classList.add('hidden');
+    this.galleryStageTitle.textContent = `🗺️ ${entry?.name ?? arena.name}`;
+    this.galleryStageSub.textContent = `${entry?.biome ?? 'meadow'} · ${entry?.source ?? 'extracted'} · Drag to orbit · [3] 3D/2D`;
+    this.renderGalleryDetail();
+  }
+
+  private renderGalleryList(): void {
+    if (this.galleryTab === 'characters') {
+      const list = this.getFilteredCharacters();
+      this.galListCount.textContent = `${list.length} characters`;
+      this.galItemList.innerHTML = list
+        .map(
+          (c) => `
+          <button class="gal-card ${c.id === this.galSelectedCharId ? 'selected' : ''}" data-id="${c.id}">
+            <div class="gal-card-left">
+              <div class="avatar-dot" style="background:${c.body}">${c.emoji}</div>
+              <div style="min-width:0">
+                <div class="gal-card-name">${c.name}</div>
+                <div class="gal-card-sub">${c.dlc}</div>
+              </div>
+            </div>
+            <span class="gal-badge">#${c.index + 1}</span>
+          </button>`,
+        )
+        .join('');
+      return;
+    }
+
+    if (this.galleryTab === 'assets') {
+      const list = this.getFilteredAssets();
+      this.galListCount.textContent = `${list.length} items`;
+      this.galItemList.innerHTML = list
+        .map(
+          (a) => `
+          <button class="gal-card ${a.id === this.galSelectedAssetId ? 'selected' : ''}" data-id="${a.id}">
+            <div class="gal-card-left">
+              <div class="avatar-dot" style="background:${a.color}">${a.emoji}</div>
+              <div style="min-width:0">
+                <div class="gal-card-name">${a.name}</div>
+                <div class="gal-card-sub">${a.gameplayRole ?? a.category}</div>
+              </div>
+            </div>
+            <span class="gal-badge">${a.category}</span>
+          </button>`,
+        )
+        .join('');
+      return;
+    }
+
+    const list = this.getFilteredMaps();
+    this.galListCount.textContent = `${list.length} maps`;
+    this.galItemList.innerHTML = list
+      .map(
+        (m) => `
+        <button class="gal-card ${m.id === this.galSelectedMapId ? 'selected' : ''}" data-id="${m.id}">
+          <div class="gal-card-left">
+            <div class="avatar-dot" style="background:#334155">🗺️</div>
+            <div style="min-width:0">
+              <div class="gal-card-name">${m.name}</div>
+              <div class="gal-card-sub">${m.biome}${m.wikiName && m.wikiName !== m.name ? ` · ${m.wikiName}` : ''}</div>
+            </div>
+          </div>
+          <span class="gal-badge src-${m.source}">${m.source}</span>
+        </button>`,
+      )
+      .join('');
+  }
+
+  private renderGalleryDetail(): void {
+    if (this.galleryTab === 'characters') {
+      const c = this.galleryCharacters.find((x) => x.id === this.galSelectedCharId) ?? this.galleryCharacters[0];
+      if (!c) return;
+      this.galDetailHeading.textContent = 'Replica Fighter';
+      this.galDetailTag.textContent = c.dlc;
+      const hat = this.galleryHats.find((h) => h.id === this.galSelectedHatId);
+      this.galDetailBody.innerHTML = `
+        <div class="gal-detail-title"><span>${c.emoji}</span><span>${c.name}</span></div>
+        <p class="gal-detail-desc">${c.description ?? 'Procedural 3D replica fighter.'}</p>
+        <div class="gal-swatches">
+          <span class="gal-swatch"><span class="gal-swatch-dot" style="background:${c.body}"></span>Body</span>
+          <span class="gal-swatch"><span class="gal-swatch-dot" style="background:${c.accent}"></span>Accent</span>
+          <span class="gal-swatch"><span class="gal-swatch-dot" style="background:${c.blade}"></span>Blade</span>
+        </div>
+        <div class="gal-tags">
+          <span class="gal-tag">Hat: ${hat ? `${hat.emoji} ${hat.name}` : 'None'}</span>
+          <span class="gal-tag">ID: ${c.id}</span>
+        </div>
+      `;
+      return;
+    }
+
+    if (this.galleryTab === 'assets') {
+      const a = this.galleryAssets.find((x) => x.id === this.galSelectedAssetId) ?? this.galleryAssets[0];
+      if (!a) return;
+      this.galDetailHeading.textContent = `Replica ${a.category}`;
+      this.galDetailTag.textContent = a.gameplayRole ?? a.category;
+      this.galDetailBody.innerHTML = `
+        <div class="gal-detail-title"><span>${a.emoji}</span><span>${a.name}</span></div>
+        <p class="gal-detail-desc">${a.description}</p>
+        <div class="gal-swatches">
+          <span class="gal-swatch"><span class="gal-swatch-dot" style="background:${a.color}"></span>${a.color}</span>
+          ${a.accent ? `<span class="gal-swatch"><span class="gal-swatch-dot" style="background:${a.accent}"></span>${a.accent}</span>` : ''}
+        </div>
+      `;
+      return;
+    }
+
+    const m = this.galleryManifest.find((x) => x.id === this.galSelectedMapId);
+    const arena = this.galleryLoadedArena;
+    this.galDetailHeading.textContent = 'Replica Arena';
+    this.galDetailTag.textContent = m?.biome ?? arena?.biome ?? 'meadow';
+    const walls = arena?.solid_walls.length ?? 0;
+    const props = arena?.breakable_props.length ?? 0;
+    const haz = arena?.lethal_hazards.length ?? 0;
+    const spawns = arena?.player_spawns.length ?? 0;
+    const tags = (m?.tags ?? []).map((t) => `<span class="gal-tag">${t}</span>`).join('');
+    this.galDetailBody.innerHTML = `
+      <div class="gal-detail-title"><span>🗺️</span><span>${m?.name ?? arena?.name ?? this.galSelectedMapId}</span></div>
+      <p class="gal-detail-desc">${m?.description ?? `Source: ${arena?.source_scene ?? 'arena'}`}</p>
+      <div class="gal-meta-grid">
+        <div class="gal-meta-cell">Walls<strong>${walls}</strong></div>
+        <div class="gal-meta-cell">Props<strong>${props}</strong></div>
+        <div class="gal-meta-cell">Hazards<strong>${haz}</strong></div>
+        <div class="gal-meta-cell">Spawns<strong>${spawns}</strong></div>
+      </div>
+      ${tags ? `<div class="gal-tags">${tags}</div>` : ''}
+    `;
   }
 
   private toggleDebug(): void {
@@ -668,6 +1471,28 @@ class SpectatorApp {
   private loop = (now: number): void => {
     const dt = Math.min(0.05, (now - this.lastRafTime) / 1000);
     this.lastRafTime = now;
+
+    if (this.mode === 'gallery') {
+      if (this.galleryTab === 'maps') {
+        if (this.galleryLoadedArena && this.galleryLoadedFrame) {
+          this.renderer.stepVfx(dt);
+          if (this.galAutoSpin && !this.isDraggingStage && this.renderer3d) {
+            this.galArenaOrbitYaw += dt * 0.16;
+            this.renderer3d.setArenaOrbit(this.galArenaOrbitYaw);
+          }
+          this.renderer.render(this.galleryLoadedArena, this.galleryLoadedFrame, {
+            debug: this.debug,
+            selectedPlayerId: 0,
+            activePlayers: this.galleryLoadedFrame.players.length,
+            playtestMode: false,
+          });
+        }
+      } else if (this.renderer3d) {
+        this.renderer3d.renderShowcase(dt, this.galAutoSpin && !this.isDraggingStage);
+      }
+      requestAnimationFrame(this.loop);
+      return;
+    }
 
     this.renderer.stepVfx(dt);
 

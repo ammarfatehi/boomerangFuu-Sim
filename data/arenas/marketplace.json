@@ -1,0 +1,606 @@
+{
+  "id": "marketplace",
+  "name": "Marketplace",
+  "source_scene": "Assets/Scenes/LevelMarketplace.unity",
+  "box_center_wu": [
+    0.0,
+    0.0
+  ],
+  "box_rot_deg": 0.0,
+  "bounds": {
+    "min_x": -19.9362,
+    "max_x": 19.9362,
+    "min_y": -13.6705,
+    "max_y": 13.6705
+  },
+  "solid_walls": [
+    {
+      "type": "circle",
+      "cx": 17.316,
+      "cy": -12.987,
+      "radius": 0.4545,
+      "tag": "tree_yellow",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 0.0,
+      "cy": -1.9936,
+      "radius": 3.8733,
+      "tag": "statue",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 4.0311,
+      "cy": -11.1967,
+      "radius": 0.2848,
+      "tag": "flag_pole",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -4.0021,
+      "cy": -11.2133,
+      "radius": 0.2848,
+      "tag": "flag_pole",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -9.6833,
+      "cy": 13.1009,
+      "radius": 0.188,
+      "tag": "flag_pole",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 9.6833,
+      "cy": 13.1009,
+      "radius": 0.188,
+      "tag": "flag_pole",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -2.7517,
+          "y": 11.963
+        },
+        {
+          "x": -2.7204,
+          "y": 10.0238
+        },
+        {
+          "x": 2.7974,
+          "y": 10.0171
+        },
+        {
+          "x": 2.7672,
+          "y": 11.9759
+        },
+        {
+          "x": 7.2376,
+          "y": 11.9897
+        },
+        {
+          "x": 7.1835,
+          "y": 22.1352
+        },
+        {
+          "x": -7.2141,
+          "y": 22.2575
+        },
+        {
+          "x": -7.2681,
+          "y": 11.9591
+        }
+      ],
+      "tag": "perimeter_market_cart",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -8.5964,
+      "cy": 5.3696,
+      "half_w": 1.8894,
+      "half_h": 1.5487,
+      "angle_rad": -2.3038,
+      "tag": "market_cart",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 8.5081,
+      "cy": 5.4676,
+      "half_w": 1.8894,
+      "half_h": 1.5487,
+      "angle_rad": 2.3038,
+      "tag": "market_cart",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 13.3967,
+      "cy": -2.127,
+      "half_w": 1.8894,
+      "half_h": 1.5487,
+      "angle_rad": 1.5708,
+      "tag": "market_cart",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -5.0599,
+      "cy": 10.4682,
+      "half_w": 0.712,
+      "half_h": 0.2136,
+      "angle_rad": -2.9252,
+      "tag": "flag_pole",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -13.3967,
+      "cy": -2.2589,
+      "half_w": 1.8894,
+      "half_h": 1.5487,
+      "angle_rad": -1.5708,
+      "tag": "market_cart",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -17.4389,
+      "cy": 11.9727,
+      "half_w": 1.8894,
+      "half_h": 1.5487,
+      "angle_rad": 3.1416,
+      "tag": "perimeter_market_cart",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 17.307,
+      "cy": 11.9727,
+      "half_w": 1.8894,
+      "half_h": 1.5487,
+      "angle_rad": 3.1416,
+      "tag": "perimeter_market_cart",
+      "is_interactive": true,
+      "is_oob": false
+    }
+  ],
+  "breakable_props": [
+    {
+      "id": "marketplace_prop_01",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": 14.7186,
+        "cy": 12.7478,
+        "radius": 0.4956,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_02",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": -5.8612,
+        "cy": 6.2372,
+        "radius": 0.3987,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_03",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": -13.3857,
+        "cy": -9.6548,
+        "radius": 0.3987,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_04",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": 13.6193,
+        "cy": -4.3917,
+        "radius": 0.3987,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_05",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": 13.5648,
+        "cy": 12.8959,
+        "radius": 0.3845,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_06",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": 14.9806,
+        "cy": 11.3295,
+        "radius": 0.3418,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_07",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": -14.4851,
+        "cy": -10.1162,
+        "radius": 0.3418,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_08",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": -7.8776,
+        "cy": 12.8611,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.0,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_09",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": -14.9806,
+        "cy": 11.1244,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.0,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_10",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": -14.6674,
+        "cy": -8.5156,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -1.0705,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_11",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": 7.9118,
+        "cy": 13.118,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.0,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_12",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": -12.5313,
+        "cy": -7.8321,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_13",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": -8.2308,
+        "cy": 12.0699,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.2911,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_14",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": 5.0695,
+        "cy": -11.9446,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_15",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": -9.0966,
+        "cy": 12.3092,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.0,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_16",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": -7.8947,
+        "cy": 11.6644,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.0,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "marketplace_prop_17",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": 3.5885,
+        "cy": 11.0162,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    }
+  ],
+  "lethal_hazards": [],
+  "floor_shapes": [
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 0.0,
+      "half_w": 56.9606,
+      "half_h": 34.1763,
+      "angle_rad": 0.0
+    }
+  ],
+  "wet_floor_shapes": [],
+  "player_spawns": [
+    {
+      "x": -12.1725,
+      "y": 8.3675
+    },
+    {
+      "x": -17.5097,
+      "y": -11.3465
+    },
+    {
+      "x": 12.1383,
+      "y": -6.9321
+    },
+    {
+      "x": 12.3604,
+      "y": 8.7378
+    },
+    {
+      "x": -6.7612,
+      "y": -3.0531
+    },
+    {
+      "x": 4.648,
+      "y": 2.4436
+    }
+  ],
+  "powerup_spawns": [
+    {
+      "x": 1.5189,
+      "y": 3.5885
+    },
+    {
+      "x": 1.5189,
+      "y": -11.9617
+    },
+    {
+      "x": -18.2274,
+      "y": 0.0
+    },
+    {
+      "x": 18.2274,
+      "y": 1.1962
+    },
+    {
+      "x": -9.1137,
+      "y": -11.9617
+    },
+    {
+      "x": 18.2274,
+      "y": -10.7655
+    },
+    {
+      "x": 6.0758,
+      "y": -4.7847
+    },
+    {
+      "x": -4.5568,
+      "y": 8.3732
+    }
+  ]
+}

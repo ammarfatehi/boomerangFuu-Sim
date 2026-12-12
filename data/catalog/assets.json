@@ -1,0 +1,1529 @@
+{
+  "version": 1,
+  "source": "Boomerang Fu Fandom Wiki + local raw_extracted Unity PowerupType, HatType, DisguiseType, and Level metadata",
+  "counts": {
+    "powerup": 15,
+    "hat": 37,
+    "hazard": 16,
+    "prop": 24,
+    "biome": 9,
+    "total": 101
+  },
+  "assets": [
+    {
+      "id": "caffeinated",
+      "name": "Caffeinated",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "☕",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Caffeinated",
+      "visualDescription": "Floating golden-amber spellbook/scroll badge bearing a steaming white coffee cup icon radiating electric energy sparks.",
+      "palette": {
+        "primary": "#f59e0b",
+        "secondary": "#fef3c7",
+        "accent": "#78350f"
+      },
+      "gameplayRole": "Increases movement speed by 1.4x, speeds up dash velocity, and eliminates dash cooldown."
+    },
+    {
+      "id": "dash_through_walls",
+      "name": "Dash Through Walls",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "🧱",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Dash_Through_Walls",
+      "visualDescription": "Warm earthy-brown powerup book emblem depicting a figure phasing cleanly through a brick/stone wall with motion lines.",
+      "palette": {
+        "primary": "#92400e",
+        "secondary": "#d97706",
+        "accent": "#fde68a"
+      },
+      "gameplayRole": "Allows the player to dash straight through any solid wall or obstacle (and cross gaps while dashing)."
+    },
+    {
+      "id": "teleport_boomerang",
+      "name": "Teleport Boomerang",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "🌀",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Teleport_Boomerang",
+      "visualDescription": "Vibrant violet-purple mystical book adorned with a swirling portal-warp boomerang glyph and magenta sparks.",
+      "palette": {
+        "primary": "#9333ea",
+        "secondary": "#d8b4fe",
+        "accent": "#e879f9"
+      },
+      "gameplayRole": "Pressing dash after throwing teleports you instantaneously to your first thrown boomerang's location (can squash nearby foes)."
+    },
+    {
+      "id": "explosive_boomerang",
+      "name": "Explosive Boomerang",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "💥",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Explosive_Boomerang",
+      "visualDescription": "Fiery red-orange powerup tome marked with a jagged cartoon bomb/starburst explosion crest.",
+      "palette": {
+        "primary": "#ef4444",
+        "secondary": "#f97316",
+        "accent": "#fef08a"
+      },
+      "gameplayRole": "Thrown boomerangs flash at the apex of flight and detonate in a lethal blast radius that shatters props and kills enemies."
+    },
+    {
+      "id": "multi_boomerang",
+      "name": "Multi Boomerang",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "✨",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Multi_Boomerang",
+      "visualDescription": "Bright sunlit-yellow powerup book displaying a radial fan of five miniature splitting boomerangs.",
+      "palette": {
+        "primary": "#eab308",
+        "secondary": "#fef08a",
+        "accent": "#ca8a04"
+      },
+      "gameplayRole": "Splits your thrown boomerang into a 4-to-5 boomerang fan volley upon reaching apex or bouncing off a wall."
+    },
+    {
+      "id": "fire_boomerang",
+      "name": "Fire Boomerang",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "🔥",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Fire_Boomerang",
+      "visualDescription": "Blazing tangerine-orange powerup book topped with a curling flame emblem and glowing ember aura.",
+      "palette": {
+        "primary": "#f97316",
+        "secondary": "#ef4444",
+        "accent": "#fde047"
+      },
+      "gameplayRole": "Thrown boomerangs leave a burning trail of fire cells that ignite bushes/hex-plants and incinerate players (replaces Ice)."
+    },
+    {
+      "id": "ice_boomerang",
+      "name": "Ice Boomerang",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "❄️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Ice_Boomerang",
+      "visualDescription": "Frosty crystalline cyan-blue powerup book engraved with a six-pointed snowflake and icy frost rim.",
+      "palette": {
+        "primary": "#38bdf8",
+        "secondary": "#bae6fd",
+        "accent": "#0284c7"
+      },
+      "gameplayRole": "Leaves a slick trail of pale ice that chills and freezes foes solid into sliding ice cubes and shatters bushes (replaces Fire)."
+    },
+    {
+      "id": "disguise",
+      "name": "Disguise",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "🎭",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Disguise",
+      "visualDescription": "Leafy emerald-green powerup book featuring a playful camouflage prop/eyeglasses stealth mask icon.",
+      "palette": {
+        "primary": "#22c55e",
+        "secondary": "#bbf7d0",
+        "accent": "#15803d"
+      },
+      "gameplayRole": "Standing still or creeping slowly transforms the player into the nearest arena prop (crate, pot, lantern, bamboo, etc.) for ambushes."
+    },
+    {
+      "id": "shield",
+      "name": "Shield",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "🛡️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Shield",
+      "visualDescription": "Radiant sky-blue powerup book displaying a glossy heraldic protective shield crest and shimmering bubble aura.",
+      "palette": {
+        "primary": "#38bdf8",
+        "secondary": "#e0f2fe",
+        "accent": "#0369a1"
+      },
+      "gameplayRole": "Surrounds the player with a protective bubble absorbing one lethal boomerang hit with recoil knockback and brief invulnerability."
+    },
+    {
+      "id": "battle_royale",
+      "name": "Battle Royale",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "🎯",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Battle_Royale",
+      "visualDescription": "Crimson-magenta powerup book stamped with four inward-pointing shrinking arena border arrows.",
+      "palette": {
+        "primary": "#e11d48",
+        "secondary": "#fda4af",
+        "accent": "#881337"
+      },
+      "gameplayRole": "Immediately activates shrinking sudden-death bounds centered on the picker's spot; out-of-bounds eliminations award kills to the triggerer."
+    },
+    {
+      "id": "telekinesis",
+      "name": "Telekinesis Boomerang",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "🔮",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Telekinesis_Boomerang",
+      "visualDescription": "Psychic fuchsia-pink powerup book showing concentric mind-wave rings curving around a levitating boomerang.",
+      "palette": {
+        "primary": "#ec4899",
+        "secondary": "#fbcfe8",
+        "accent": "#9d174d"
+      },
+      "gameplayRole": "Holding recall lets you steer your thrown boomerang mid-flight with the movement stick within a psychic control radius."
+    },
+    {
+      "id": "bamboozled",
+      "name": "Bamboozled",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "😵",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Bamboozled",
+      "visualDescription": "Chaotic dizzying lime-purple swirl anti-powerup book covered in hypnotic spirals and crossed directional arrows.",
+      "palette": {
+        "primary": "#a855f7",
+        "secondary": "#bef264",
+        "accent": "#581c87"
+      },
+      "gameplayRole": "Debuff/anti-powerup that temporarily inverts all of the collector's movement and aiming controls without replacing other slots."
+    },
+    {
+      "id": "extra_boomerang",
+      "name": "Extra Boomerang",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "🪃",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Extra_Boomerang",
+      "visualDescription": "Fresh spring-lime powerup book featuring twin crossed golden-edged boomerangs for dual wielding.",
+      "palette": {
+        "primary": "#84cc16",
+        "secondary": "#ecfccb",
+        "accent": "#4d7c0f"
+      },
+      "gameplayRole": "Grants a second boomerang at round start and on pickup, enabling faster rapid-fire slashes and dual throws."
+    },
+    {
+      "id": "decoy",
+      "name": "Decoy",
+      "category": "powerup",
+      "dlc": "base",
+      "emoji": "🤖",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Decoy",
+      "visualDescription": "Teal-turquoise powerup book illustrating twin silhouette clones stepping apart on dash.",
+      "palette": {
+        "primary": "#14b8a6",
+        "secondary": "#99f6e4",
+        "accent": "#0f766e"
+      },
+      "gameplayRole": "Once per round on dash, spawns an autonomous clone decoy that wanders to bait enemies and vanishes in a puff when hit."
+    },
+    {
+      "id": "drill_boomerang",
+      "name": "Drill Boomerang",
+      "category": "powerup",
+      "dlc": "Street Food DLC",
+      "emoji": "🔩",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Drill_Boomerang",
+      "visualDescription": "Earthy bronze-brown powerup book (matching Dash Through Walls' brown palette) emblazoned with a spiraling steel drill-bit boomerang.",
+      "palette": {
+        "primary": "#854d0e",
+        "secondary": "#ca8a04",
+        "accent": "#cbd5e1"
+      },
+      "gameplayRole": "Allows thrown boomerangs to drill straight through solid walls, pillars, and crates without bouncing or dropping."
+    },
+    {
+      "id": "crown",
+      "name": "Crown",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "👑",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Gleaming golden five-point royal crown studded with ruby and turquoise jewels.",
+      "palette": {
+        "primary": "#facc15",
+        "secondary": "#ef4444",
+        "accent": "#eab308"
+      },
+      "gameplayRole": "Awarded to match leader / wearable royal headgear."
+    },
+    {
+      "id": "chef",
+      "name": "Chef's Hat",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "👨‍🍳",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Tall pleated snowy-white puffed chef toque with crisp headband cuff.",
+      "palette": {
+        "primary": "#f8fafc",
+        "secondary": "#e2e8f0",
+        "accent": "#cbd5e1"
+      },
+      "gameplayRole": "Classic culinary hat unlocked via leveling."
+    },
+    {
+      "id": "bow",
+      "name": "Bow",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🎀",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Oversized glossy cherry-red ribbon hair bow with center knot and twin puffed loops.",
+      "palette": {
+        "primary": "#f43f5e",
+        "secondary": "#fda4af",
+        "accent": "#be123c"
+      },
+      "gameplayRole": "Cute ribbon costume accessory."
+    },
+    {
+      "id": "bamboo",
+      "name": "Bamboo Hat",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "👒",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Wide conical woven-straw Asian kasa bamboo hat with subtle concentric weave rings.",
+      "palette": {
+        "primary": "#d6a45c",
+        "secondary": "#f3d59b",
+        "accent": "#8c6230"
+      },
+      "gameplayRole": "Traditional samurai/farmer conical hat."
+    },
+    {
+      "id": "glasses",
+      "name": "Glasses",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "👓",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Chunky black-rimmed scholar spectacles resting across the character's faceplate.",
+      "palette": {
+        "primary": "#1e293b",
+        "secondary": "#bae6fd",
+        "accent": "#475569"
+      },
+      "gameplayRole": "Faceplate eyewear costume."
+    },
+    {
+      "id": "antlers",
+      "name": "Antlers",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🦌",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Twin branching warm-brown woodland deer antlers sprouting symmetrically from the crown.",
+      "palette": {
+        "primary": "#92400e",
+        "secondary": "#d97706",
+        "accent": "#451a03"
+      },
+      "gameplayRole": "Woodland antler headgear."
+    },
+    {
+      "id": "aviators",
+      "name": "Aviators",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🕶️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Cool reflective teardrop gold-rimmed aviator sunglasses over the eyes.",
+      "palette": {
+        "primary": "#0f172a",
+        "secondary": "#facc15",
+        "accent": "#38bdf8"
+      },
+      "gameplayRole": "Cool faceplate sunglasses accessory."
+    },
+    {
+      "id": "cat_ears",
+      "name": "Cat Ears",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🐱",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Pair of perky pointed charcoal-black kitty ears with soft pastel-pink inner triangles.",
+      "palette": {
+        "primary": "#1e293b",
+        "secondary": "#f9a8d4",
+        "accent": "#475569"
+      },
+      "gameplayRole": "Cute feline ear headband."
+    },
+    {
+      "id": "halo",
+      "name": "Halo",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "😇",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Floating glowing golden ring hovering serenely just above the character's head.",
+      "palette": {
+        "primary": "#fde047",
+        "secondary": "#fef9c3",
+        "accent": "#eab308"
+      },
+      "gameplayRole": "Angelic floating halo accessory."
+    },
+    {
+      "id": "hard_hat",
+      "name": "Hard Hat",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "⛑️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Glossy bright-yellow construction safety helmet with top reinforcing ridge and front visor brim.",
+      "palette": {
+        "primary": "#facc15",
+        "secondary": "#fef08a",
+        "accent": "#ca8a04"
+      },
+      "gameplayRole": "Industrial construction hard hat."
+    },
+    {
+      "id": "snorkel",
+      "name": "Snorkel",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🤿",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Bright teal diving goggles mask across the eyes with a curved yellow-tipped breathing snorkel tube.",
+      "palette": {
+        "primary": "#06b6d4",
+        "secondary": "#facc15",
+        "accent": "#0e7490"
+      },
+      "gameplayRole": "Faceplate diving mask and snorkel."
+    },
+    {
+      "id": "straw_boater",
+      "name": "Straw Boater Hat",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🎩",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Flat-topped woven straw summer boater hat banded with a bold crimson-red ribbon.",
+      "palette": {
+        "primary": "#eab364",
+        "secondary": "#dc2626",
+        "accent": "#a16207"
+      },
+      "gameplayRole": "Dapper vintage summer straw hat."
+    },
+    {
+      "id": "top_hat",
+      "name": "Top Hat",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🎩",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Tall sleek charcoal-black stovepipe magician's top hat with a satin crimson hatband.",
+      "palette": {
+        "primary": "#1e293b",
+        "secondary": "#dc2626",
+        "accent": "#475569"
+      },
+      "gameplayRole": "Formal Victorian top hat."
+    },
+    {
+      "id": "witch",
+      "name": "Witch Hat",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🧙",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Wide-brimmed crooked-tip midnight-purple witch hat cinched with a gold-buckled orange band.",
+      "palette": {
+        "primary": "#581c87",
+        "secondary": "#f59e0b",
+        "accent": "#3b0764"
+      },
+      "gameplayRole": "Spooky pointed witch hat."
+    },
+    {
+      "id": "wizard",
+      "name": "Wizard Hat",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🧙‍♂️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Tall pointed royal-blue sorcerer hat speckled with glowing golden stars and crescent moons.",
+      "palette": {
+        "primary": "#2563eb",
+        "secondary": "#facc15",
+        "accent": "#1e3a8a"
+      },
+      "gameplayRole": "Magical starry wizard hat."
+    },
+    {
+      "id": "party",
+      "name": "Party Hat",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🎉",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Tall striped festive paper cone party hat crowned with a fluffy pom-pom ball.",
+      "palette": {
+        "primary": "#ec4899",
+        "secondary": "#facc15",
+        "accent": "#38bdf8"
+      },
+      "gameplayRole": "Celebratory cone party hat."
+    },
+    {
+      "id": "birds_nest",
+      "name": "Bird's Nest",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🪺",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Woven twig bird's nest cradling three tiny speckled robin-blue eggs on the character's head.",
+      "palette": {
+        "primary": "#92400e",
+        "secondary": "#7dd3fc",
+        "accent": "#573215"
+      },
+      "gameplayRole": "Whimsical forest twig nest hat."
+    },
+    {
+      "id": "fez",
+      "name": "Fez",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🧢",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Short cylindrical flat-topped crimson velvet fez cap with a dangling golden-black tassel.",
+      "palette": {
+        "primary": "#b91c1c",
+        "secondary": "#facc15",
+        "accent": "#1e293b"
+      },
+      "gameplayRole": "Classic crimson tasseled fez."
+    },
+    {
+      "id": "flower",
+      "name": "Flower",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🌸",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Cheerful five-petal pastel-pink blossom with a sunny yellow pollen center perched on top.",
+      "palette": {
+        "primary": "#f472b6",
+        "secondary": "#facc15",
+        "accent": "#4ade80"
+      },
+      "gameplayRole": "Springtime floral crown accent."
+    },
+    {
+      "id": "fork",
+      "name": "Fork",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🍴",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Polished silver dinner fork comically jabbed prongs-first into the top of the character's head.",
+      "palette": {
+        "primary": "#cbd5e1",
+        "secondary": "#f8fafc",
+        "accent": "#64748b"
+      },
+      "gameplayRole": "Slapstick dining utensil costume."
+    },
+    {
+      "id": "graduation",
+      "name": "Graduation Hat",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🎓",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Flat square black academic mortarboard cap with a draping golden tassel cord.",
+      "palette": {
+        "primary": "#1e293b",
+        "secondary": "#facc15",
+        "accent": "#334155"
+      },
+      "gameplayRole": "Scholarly graduation mortarboard."
+    },
+    {
+      "id": "korean_gat",
+      "name": "Korean Gat",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🎩",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Traditional wide-brimmed translucent charcoal-black Joseon cylindrical hat with woven brim.",
+      "palette": {
+        "primary": "#1f2937",
+        "secondary": "#4b5563",
+        "accent": "#111827"
+      },
+      "gameplayRole": "Traditional Korean cylindrical wide-brim hat."
+    },
+    {
+      "id": "sombrero",
+      "name": "Sombrero",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "👒",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Generous wide upturned-brim golden woven sombrero trimmed with colorful zig-zag embroidery.",
+      "palette": {
+        "primary": "#eab364",
+        "secondary": "#ef4444",
+        "accent": "#22c55e"
+      },
+      "gameplayRole": "Festive wide-brim sombrero."
+    },
+    {
+      "id": "baseball_cap_green",
+      "name": "Baseball Cap Green",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🧢",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Sporty emerald-green curved-brim baseball cap with crisp white front panel button.",
+      "palette": {
+        "primary": "#22c55e",
+        "secondary": "#f8fafc",
+        "accent": "#15803d"
+      },
+      "gameplayRole": "Casual green sporty cap."
+    },
+    {
+      "id": "baseball_cap_blue",
+      "name": "Baseball Cap Blue",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🧢",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Sporty cobalt-blue curved-brim baseball cap with crisp white front accent.",
+      "palette": {
+        "primary": "#3b82f6",
+        "secondary": "#f8fafc",
+        "accent": "#1d4ed8"
+      },
+      "gameplayRole": "Casual blue sporty cap."
+    },
+    {
+      "id": "captain",
+      "name": "Captain Hat",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "⚓",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Crisp white naval captain's peaked cap with black glossy visor and golden anchor crest.",
+      "palette": {
+        "primary": "#f8fafc",
+        "secondary": "#1e293b",
+        "accent": "#facc15"
+      },
+      "gameplayRole": "Nautical skipper hat."
+    },
+    {
+      "id": "bat_wings",
+      "name": "Bat Wings",
+      "category": "hat",
+      "dlc": "base",
+      "emoji": "🦇",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Pair of scalloped dark-plum spooky bat wings fluttering from the sides of the crown.",
+      "palette": {
+        "primary": "#3b0764",
+        "secondary": "#7e22ce",
+        "accent": "#1e1b4b"
+      },
+      "gameplayRole": "Spooky nocturnal wing headgear."
+    },
+    {
+      "id": "viking",
+      "name": "Viking Helmet",
+      "category": "hat",
+      "dlc": "Fresh Flavors Pack",
+      "emoji": "⚔️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Dome-shaped brushed-iron Norse helmet flanked by two sweeping ivory curved horns.",
+      "palette": {
+        "primary": "#94a3b8",
+        "secondary": "#fef3c7",
+        "accent": "#475569"
+      },
+      "gameplayRole": "Fresh Flavors DLC warrior helmet."
+    },
+    {
+      "id": "roman_helmet",
+      "name": "Roman Helmet",
+      "category": "hat",
+      "dlc": "Fresh Flavors Pack",
+      "emoji": "🪖",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Gleaming bronze-gold centurion helmet topped with a dramatic sweeping crimson horsehair plume.",
+      "palette": {
+        "primary": "#eab308",
+        "secondary": "#dc2626",
+        "accent": "#92400e"
+      },
+      "gameplayRole": "Fresh Flavors DLC legionary helmet."
+    },
+    {
+      "id": "saucepan",
+      "name": "Saucepan",
+      "category": "hat",
+      "dlc": "Fresh Flavors Pack",
+      "emoji": "🍳",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Upside-down brushed stainless-steel cooking saucepan worn as a makeshift helmet with protruding handle.",
+      "palette": {
+        "primary": "#94a3b8",
+        "secondary": "#cbd5e1",
+        "accent": "#334155"
+      },
+      "gameplayRole": "Fresh Flavors DLC kitchen armor hat."
+    },
+    {
+      "id": "pirate",
+      "name": "Pirate Hat",
+      "category": "hat",
+      "dlc": "Fresh Flavors Pack",
+      "emoji": "🏴‍☠️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Bold upturned charcoal buccaneer bicorne hat trimmed in gold and stamped with a white skull-and-crossbones.",
+      "palette": {
+        "primary": "#1e293b",
+        "secondary": "#f8fafc",
+        "accent": "#facc15"
+      },
+      "gameplayRole": "Fresh Flavors DLC swashbuckler hat."
+    },
+    {
+      "id": "beanie",
+      "name": "Beanie",
+      "category": "hat",
+      "dlc": "Fresh Flavors Pack",
+      "emoji": "🧶",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Cozy ribbed knit crimson-red winter toque beanie with folded cuff and yarn pom-pom.",
+      "palette": {
+        "primary": "#ef4444",
+        "secondary": "#fca5a5",
+        "accent": "#991b1b"
+      },
+      "gameplayRole": "Fresh Flavors DLC cozy knit beanie."
+    },
+    {
+      "id": "lemon",
+      "name": "Lemon",
+      "category": "hat",
+      "dlc": "Fresh Flavors Pack",
+      "emoji": "🍋",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Bright juicy yellow citrus half-wheel lemon slice perched jauntily on the rim of the head.",
+      "palette": {
+        "primary": "#fde047",
+        "secondary": "#fef9c3",
+        "accent": "#ca8a04"
+      },
+      "gameplayRole": "Fresh Flavors DLC citrus garnish hat."
+    },
+    {
+      "id": "cherry",
+      "name": "Cherry",
+      "category": "hat",
+      "dlc": "Fresh Flavors Pack",
+      "emoji": "🍒",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Glossy ruby-red maraschino cherry with a curved bright-green stem crowning the character like a sundae.",
+      "palette": {
+        "primary": "#dc2626",
+        "secondary": "#4ade80",
+        "accent": "#991b1b"
+      },
+      "gameplayRole": "Fresh Flavors DLC dessert cherry topper."
+    },
+    {
+      "id": "horns",
+      "name": "Horns",
+      "category": "hat",
+      "dlc": "Fresh Flavors Pack",
+      "emoji": "😈",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Pair of glossy curved crimson-red imp/devil horns jutting mischievously from the brow.",
+      "palette": {
+        "primary": "#dc2626",
+        "secondary": "#991b1b",
+        "accent": "#450a0a"
+      },
+      "gameplayRole": "Fresh Flavors DLC mischievous devil horns."
+    },
+    {
+      "id": "bike_helmet_blue",
+      "name": "Bike Helmet Blue",
+      "category": "hat",
+      "dlc": "Fresh Flavors Pack",
+      "emoji": "🚲",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Aerodynamic ventilated sky-blue cycling helmet with white speed stripes and vents.",
+      "palette": {
+        "primary": "#38bdf8",
+        "secondary": "#f8fafc",
+        "accent": "#0284c7"
+      },
+      "gameplayRole": "Fresh Flavors DLC sporty blue helmet."
+    },
+    {
+      "id": "bike_helmet_pink",
+      "name": "Bike Helmet Pink",
+      "category": "hat",
+      "dlc": "Fresh Flavors Pack",
+      "emoji": "🚲",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Costume",
+      "visualDescription": "Aerodynamic ventilated bubblegum-pink cycling helmet with white speed stripes and vents.",
+      "palette": {
+        "primary": "#f472b6",
+        "secondary": "#f8fafc",
+        "accent": "#be185d"
+      },
+      "gameplayRole": "Fresh Flavors DLC sporty pink helmet."
+    },
+    {
+      "id": "water_pond",
+      "name": "Deep Water / Pond",
+      "category": "hazard",
+      "dlc": "base",
+      "emoji": "🌊",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Crystal-clear pastel turquoise water basin with white animated shoreline foam ripples and visible sandy-teal floor beneath.",
+      "palette": {
+        "primary": "#5bc6d8",
+        "secondary": "#45acc2",
+        "accent": "#e0f7fa"
+      },
+      "gameplayRole": "Lethal liquid hazard that drowns players who fall in while allowing boomerangs to fly freely overhead."
+    },
+    {
+      "id": "cliff_chasm",
+      "name": "Cliff Void / Sky Drop",
+      "category": "hazard",
+      "dlc": "base",
+      "emoji": "⛰️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Sheer stepped periwinkle-lavender or misty mountain cliff drop plunging into airy clouds or deep canyon fog.",
+      "palette": {
+        "primary": "#6b72b4",
+        "secondary": "#505796",
+        "accent": "#dbeafe"
+      },
+      "gameplayRole": "Lethal drop-off around island, mountain, and rooftop edges; dashing or recoil knocks players off to their doom."
+    },
+    {
+      "id": "floor_switch",
+      "name": "Floor Switch",
+      "category": "hazard",
+      "dlc": "base",
+      "emoji": "🔘",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Circular recessed stone socket housing a raised glowing coral-orange or gold pressure button rimmed with directional indicator arrows.",
+      "palette": {
+        "primary": "#f59e0b",
+        "secondary": "#94a3b8",
+        "accent": "#fef08a"
+      },
+      "gameplayRole": "Stepping on or hitting the switch triggers linked moving walls, crushers, rafts, or turnstiles."
+    },
+    {
+      "id": "moving_wall",
+      "name": "Sliding Wall / Crusher",
+      "category": "hazard",
+      "dlc": "base",
+      "emoji": "🧱",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Heavy beveled stone-and-brass block mounted on sunken metallic rail grooves with chevron stripes indicating slide direction.",
+      "palette": {
+        "primary": "#8c96df",
+        "secondary": "#f59e0b",
+        "accent": "#475569"
+      },
+      "gameplayRole": "Slides rapidly along rails when switched or timed, blocking boomerangs, reshaping lanes, and crushing pinned players."
+    },
+    {
+      "id": "teleportal",
+      "name": "Teleportal",
+      "category": "hazard",
+      "dlc": "base",
+      "emoji": "🌀",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Ornate circular stone portal ring framing a luminous swirling violet-cyan vortex that pulses when players or boomerangs cross it.",
+      "palette": {
+        "primary": "#8b5cf6",
+        "secondary": "#38bdf8",
+        "accent": "#f5d0fe"
+      },
+      "gameplayRole": "Instantly warps players and thrown boomerangs to its paired linked teleportal while conserving velocity."
+    },
+    {
+      "id": "falling_floor",
+      "name": "Falling Floor Tile",
+      "category": "hazard",
+      "dlc": "base",
+      "emoji": "🟨",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Cracked hexagonal or square weathered stone slab inlaid with warning seams that trembles before plummeting into the water below.",
+      "palette": {
+        "primary": "#cbd5e1",
+        "secondary": "#94a3b8",
+        "accent": "#f97316"
+      },
+      "gameplayRole": "Progressively shakes and collapses away during the round on Falling / Falling 2 / Square, shrinking safe ground."
+    },
+    {
+      "id": "moving_raft",
+      "name": "Moving Raft / Platform",
+      "category": "hazard",
+      "dlc": "base",
+      "emoji": "🛶",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Bound bamboo-and-timber floating raft (or wooden canal gondola) lashed with hemp ropes gliding over bright turquoise water.",
+      "palette": {
+        "primary": "#c69c6d",
+        "secondary": "#8c6239",
+        "accent": "#5bc6d8"
+      },
+      "gameplayRole": "Ferries players across water chasms automatically or on switch activation; stepping off mid-transit drops players into water."
+    },
+    {
+      "id": "rotating_sweeper",
+      "name": "Rotating Whisk / Turnstile",
+      "category": "hazard",
+      "dlc": "base",
+      "emoji": "⚙️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Central circular stone-and-iron axle hub extending long wooden/stone sweeping arms or interlocking gear cogs across the arena.",
+      "palette": {
+        "primary": "#78716c",
+        "secondary": "#d97706",
+        "accent": "#fef3c7"
+      },
+      "gameplayRole": "Rotates continuously or when switched (Turnstile, Whisk, Washer, Four Cogs), sweeping players and deflecting boomerangs."
+    },
+    {
+      "id": "pinball_bumper",
+      "name": "Pinball Bumper",
+      "category": "hazard",
+      "dlc": "base",
+      "emoji": "🔴",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Rounded beveled stone-and-coral rebound pillar capped with bright painted bumper bands and grass/moss crown.",
+      "palette": {
+        "primary": "#f43f5e",
+        "secondary": "#8c96df",
+        "accent": "#fde047"
+      },
+      "gameplayRole": "High-angle ricochet island geometry featured on Pinball that bounces boomerangs into unpredictable trick-shot angles."
+    },
+    {
+      "id": "floor_trap",
+      "name": "Jungle Floor Trap",
+      "category": "hazard",
+      "dlc": "Just Desserts DLC",
+      "emoji": "⚠️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "visualDescription": "Mossy carved stone grate inset into the jungle floor hiding spring-loaded metallic spikes or collapsing pit jaws.",
+      "palette": {
+        "primary": "#64748b",
+        "secondary": "#ef4444",
+        "accent": "#65a30d"
+      },
+      "gameplayRole": "Triggered by proximity or timing on Just Desserts jungle maps (Trap, Pincer, Trap Maze 2), eliminating players caught on top."
+    },
+    {
+      "id": "roller_crusher",
+      "name": "Jungle Stone Roller",
+      "category": "hazard",
+      "dlc": "Just Desserts DLC",
+      "emoji": "🪵",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "visualDescription": "Massive carved cylindrical mossy temple stone log rolling relentlessly down recessed stone channels.",
+      "palette": {
+        "primary": "#78716c",
+        "secondary": "#65a30d",
+        "accent": "#d6d3d1"
+      },
+      "gameplayRole": "Sweeps across Roller Sweep and Big Raft lanes, shattering wooden crates and flattening players in its path."
+    },
+    {
+      "id": "manhole",
+      "name": "City Tunnel Manhole",
+      "category": "hazard",
+      "dlc": "Street Food DLC",
+      "emoji": "🕳️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "visualDescription": "Round cast-iron European street manhole cover ringed with cobblestone curb and subtle glowing directional rim when active.",
+      "palette": {
+        "primary": "#475569",
+        "secondary": "#94a3b8",
+        "accent": "#38bdf8"
+      },
+      "gameplayRole": "Street Food DLC mechanic: dive into a manhole to tunnel underground and pop out unpredictably from another linked manhole."
+    },
+    {
+      "id": "streetcar_tram",
+      "name": "City Streetcar / Tram",
+      "category": "hazard",
+      "dlc": "Street Food DLC",
+      "emoji": "🚋",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "visualDescription": "Charming pastel-yellow and crimson vintage European streetcar gliding along embedded curved steel tram rails with warning bell.",
+      "palette": {
+        "primary": "#facc15",
+        "secondary": "#dc2626",
+        "accent": "#bae6fd"
+      },
+      "gameplayRole": "Cruises along city tracks (Aqueduct, Streetcar, Canals, Parapet), serving as moving cover or squashing players on the rails."
+    },
+    {
+      "id": "charging_bullbread",
+      "name": "Charging Bullbread",
+      "category": "hazard",
+      "dlc": "Street Food DLC",
+      "emoji": "🐂",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "visualDescription": "Comical oversized golden-crusted loaf-of-bread bull statue with curved croissant horns charging around the City Bullring.",
+      "palette": {
+        "primary": "#d97706",
+        "secondary": "#fef3c7",
+        "accent": "#991b1b"
+      },
+      "gameplayRole": "Signature hazard of City Bullring that charges across the arena smashing crates and knocking out players in its path."
+    },
+    {
+      "id": "fire_trail",
+      "name": "Fire Patch",
+      "category": "hazard",
+      "dlc": "base",
+      "emoji": "🔥",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Fire_Boomerang",
+      "visualDescription": "Crackling stylized low-poly orange-and-yellow flame cluster dancing above scorched embers.",
+      "palette": {
+        "primary": "#f97316",
+        "secondary": "#ef4444",
+        "accent": "#fde047"
+      },
+      "gameplayRole": "Temporary burning ground hazard created by Fire Boomerang or burning bushes that ignites and kills players."
+    },
+    {
+      "id": "ice_patch",
+      "name": "Ice Patch",
+      "category": "hazard",
+      "dlc": "base",
+      "emoji": "🧊",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Ice_Boomerang",
+      "visualDescription": "Translucent pale-cyan crystalline ice puddle with glossy white frost facets.",
+      "palette": {
+        "primary": "#7dd3fc",
+        "secondary": "#e0f2fe",
+        "accent": "#0284c7"
+      },
+      "gameplayRole": "Temporary slippery frost hazard from Ice Boomerang that slows and freezes players into sliding ice blocks."
+    },
+    {
+      "id": "wooden_crate",
+      "name": "Wooden Crate",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "📦",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Sturdy slatted warm-oak wooden cargo box with diagonal corner cross-braces.",
+      "palette": {
+        "primary": "#c68b4b",
+        "secondary": "#9a632c",
+        "accent": "#e4b87e"
+      },
+      "gameplayRole": "Breakable cover (blocks boomerangs & blasts; shatters on slash/throw; Disguise target)."
+    },
+    {
+      "id": "pottery_vase",
+      "name": "Ceramic Pottery",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🏺",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Rounded terracotta/glazed ceramic urn with narrow flared lip and subtle painted rim stripe.",
+      "palette": {
+        "primary": "#d97757",
+        "secondary": "#f3d5b5",
+        "accent": "#8c3b24"
+      },
+      "gameplayRole": "Breakable prop that shatters into curved ceramic shards; Disguise target."
+    },
+    {
+      "id": "onsen_bucket",
+      "name": "Onsen Bucket",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🪣",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Small slatted cedarwood Japanese bathhouse bucket bound with two dark brass hoops.",
+      "palette": {
+        "primary": "#d6a46c",
+        "secondary": "#92400e",
+        "accent": "#fef3c7"
+      },
+      "gameplayRole": "Breakable small bucket (or solid large tub) found on Onsen and Pools; Disguise target."
+    },
+    {
+      "id": "onsen_stool",
+      "name": "Onsen Stool",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🪑",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Low four-legged slatted hinoki-wood bathhouse bench/stool.",
+      "palette": {
+        "primary": "#deb887",
+        "secondary": "#a67c52",
+        "accent": "#78350f"
+      },
+      "gameplayRole": "Solid cover prop on Onsen and bathhouse arenas; Disguise target."
+    },
+    {
+      "id": "bamboo_stalk",
+      "name": "Bamboo Stalk",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🎋",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Tall slender segmented lime-green bamboo culm with dark node rings and airy side leaf clusters.",
+      "palette": {
+        "primary": "#65a30d",
+        "secondary": "#bef264",
+        "accent": "#365314"
+      },
+      "gameplayRole": "Indestructible solid cover that deflects boomerangs (49 stalks on Bamboo Grove); Disguise target."
+    },
+    {
+      "id": "stone_lantern",
+      "name": "Stone Lantern (Toro)",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🏮",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Carved moss-dusted Japanese stone pagoda lantern with warm glowing amber firebox window and curved roof cap.",
+      "palette": {
+        "primary": "#94a3b8",
+        "secondary": "#fbbf24",
+        "accent": "#64748b"
+      },
+      "gameplayRole": "Solid indestructible decorative cover on Temple, Rooms, and Onsen; Disguise target."
+    },
+    {
+      "id": "hex_plant",
+      "name": "Hex-Plant Bush",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🌿",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Clustered low-poly faceted emerald-green foliage bush (also orange/red variants in Jungle) that hides players.",
+      "palette": {
+        "primary": "#4ade80",
+        "secondary": "#16a34a",
+        "accent": "#bbf7d0"
+      },
+      "gameplayRole": "Terrain cover that conceals crouched/hiding players; ignites with Fire Boomerang and shatters with Ice."
+    },
+    {
+      "id": "banner_flag",
+      "name": "Festival Banner / Bunting",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🎏",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Tall wooden pole flying colorful triangular/vertical cloth festival banners in coral, gold, and teal.",
+      "palette": {
+        "primary": "#f43f5e",
+        "secondary": "#facc15",
+        "accent": "#78350f"
+      },
+      "gameplayRole": "Permeable decorative prop (does not block boomerangs on Pinball) or solid flag mast Disguise target."
+    },
+    {
+      "id": "gong",
+      "name": "Temple Gong",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🔔",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Ornate circular hammered-bronze gong suspended by crimson cords inside a lacquered wooden frame.",
+      "palette": {
+        "primary": "#eab308",
+        "secondary": "#991b1b",
+        "accent": "#78350f"
+      },
+      "gameplayRole": "Rare interactable prop (Clouds, Enclosed, Bamboo Grove) that chimes and swings dramatically when struck!"
+    },
+    {
+      "id": "sakura_tree",
+      "name": "Sakura Cherry Blossom Tree",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🌸",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Twisted dark-bark tree crowned with fluffy layered pastel-pink polyhedron blossom puffs.",
+      "palette": {
+        "primary": "#f27999",
+        "secondary": "#fbcfe8",
+        "accent": "#6b4423"
+      },
+      "gameplayRole": "Perimeter and island visual landmark defining Temple, Cliffs, and Meadow aesthetics."
+    },
+    {
+      "id": "autumn_birch",
+      "name": "Autumn Coral Birch Tree",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🍁",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Slender pale-bark birch tree topped with fiery coral-red and tangerine autumn leaf clusters.",
+      "palette": {
+        "primary": "#de604c",
+        "secondary": "#f59e0b",
+        "accent": "#e7e5e4"
+      },
+      "gameplayRole": "Signature tree of Red Forest, Red Cliffs, Forest, and Marketplace biomes."
+    },
+    {
+      "id": "golden_tree",
+      "name": "Golden Island Tree",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🌳",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Sunny pastel-gold and warm-amber low-poly canopy tree casting soft dappled shadows.",
+      "palette": {
+        "primary": "#e5a938",
+        "secondary": "#fde047",
+        "accent": "#7c502b"
+      },
+      "gameplayRole": "Signature foliage landmark for Island and sunny meadow maps."
+    },
+    {
+      "id": "lily_pad",
+      "name": "Water Lily Pad",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🪷",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Circular notched bright-green floating water lily pad occasionally topped with a tiny pink lotus bloom.",
+      "palette": {
+        "primary": "#4ade80",
+        "secondary": "#f472b6",
+        "accent": "#15803d"
+      },
+      "gameplayRole": "Decorative terrain accent floating on ponds, bridges, and canal edges."
+    },
+    {
+      "id": "wooden_bridge",
+      "name": "Wooden Plank Bridge",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🌉",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Warm timber deck planks lashed to side beams spanning turquoise ponds and deep cliff gaps.",
+      "palette": {
+        "primary": "#c69c6d",
+        "secondary": "#8c6239",
+        "accent": "#5c3d1e"
+      },
+      "gameplayRole": "Walkable choke-point connector linking islands and rooftops."
+    },
+    {
+      "id": "stone_pillar",
+      "name": "Carved Temple Pillar",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🏛️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Square fluted periwinkle-grey stone shrine column with stepped base and beveled capital.",
+      "palette": {
+        "primary": "#9aa3e8",
+        "secondary": "#656eb8",
+        "accent": "#cbd5e1"
+      },
+      "gameplayRole": "Solid ricochet obstacle and Disguise target in Temple and Jungle Ruins."
+    },
+    {
+      "id": "rock_mesa",
+      "name": "Beveled Rock Mesa",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🪨",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Stepped periwinkle-slate rock outcrop topped with a lush rounded mint-green grass cap.",
+      "palette": {
+        "primary": "#8c96df",
+        "secondary": "#97e676",
+        "accent": "#5f68b2"
+      },
+      "gameplayRole": "Signature Boomerang Fu solid terrain wall and bumper block."
+    },
+    {
+      "id": "planter_box",
+      "name": "Garden Planter Bed",
+      "category": "prop",
+      "dlc": "base",
+      "emoji": "🪴",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Objects",
+      "visualDescription": "Low stone-bordered rectangular planter filled with manicured soil, shrubs, and blooming flowers.",
+      "palette": {
+        "primary": "#94a3b8",
+        "secondary": "#4ade80",
+        "accent": "#f472b6"
+      },
+      "gameplayRole": "Solid waist-high courtyard cover on Temple Garden and City Park; Disguise target."
+    },
+    {
+      "id": "tiki_torch",
+      "name": "Jungle Tiki Torch",
+      "category": "prop",
+      "dlc": "Just Desserts DLC",
+      "emoji": "🔥",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "visualDescription": "Carved bamboo-and-stone jungle torch topped with a flickering warm flame basket.",
+      "palette": {
+        "primary": "#92400e",
+        "secondary": "#f97316",
+        "accent": "#fde047"
+      },
+      "gameplayRole": "Atmosphere prop and Disguise target across Just Desserts jungle ruins."
+    },
+    {
+      "id": "giant_teapot_statue",
+      "name": "Giant Teapot Statue",
+      "category": "prop",
+      "dlc": "Just Desserts DLC",
+      "emoji": "🫖",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "visualDescription": "Monumental moss-covered carved stone teapot shrine towering over the center of Jungle Shrine.",
+      "palette": {
+        "primary": "#78716c",
+        "secondary": "#65a30d",
+        "accent": "#a8a29e"
+      },
+      "gameplayRole": "Iconic indestructible centerpiece obstacle in Jungle Shrine."
+    },
+    {
+      "id": "cafe_parasol",
+      "name": "Mediterranean Café Parasol",
+      "category": "prop",
+      "dlc": "Street Food DLC",
+      "emoji": "⛱️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "visualDescription": "Striped red-and-white (or blue/green) octagonal café umbrella mounted on a wrought-iron stand.",
+      "palette": {
+        "primary": "#ef4444",
+        "secondary": "#f8fafc",
+        "accent": "#334155"
+      },
+      "gameplayRole": "Iconic Street Food DLC prop providing visual cover and Disguise option on cafes & docks."
+    },
+    {
+      "id": "fruit_cart",
+      "name": "Street Market Fruit Cart",
+      "category": "prop",
+      "dlc": "Street Food DLC",
+      "emoji": "🛒",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "visualDescription": "Two-wheeled rustic wooden street vendor cart piled high with bright apples, oranges, or watermelons.",
+      "palette": {
+        "primary": "#b45309",
+        "secondary": "#ef4444",
+        "accent": "#4ade80"
+      },
+      "gameplayRole": "Breakable street-market cover in City Marketplace, Castle, Bullring, and Parapet."
+    },
+    {
+      "id": "park_bench",
+      "name": "European Park Bench",
+      "category": "prop",
+      "dlc": "Street Food DLC",
+      "emoji": "🪑",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "visualDescription": "Classic wooden-slat city bench with curved dark wrought-iron armrests.",
+      "palette": {
+        "primary": "#a16207",
+        "secondary": "#1e293b",
+        "accent": "#d97706"
+      },
+      "gameplayRole": "Solid low cover and Disguise target across City Park, Chateau, and Manhole Circle."
+    },
+    {
+      "id": "city_bicycle",
+      "name": "Parked City Bicycle",
+      "category": "prop",
+      "dlc": "Street Food DLC",
+      "emoji": "🚲",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "visualDescription": "Charming pastel-blue or sunny-yellow vintage European city bike with wire basket.",
+      "palette": {
+        "primary": "#38bdf8",
+        "secondary": "#facc15",
+        "accent": "#334155"
+      },
+      "gameplayRole": "Interactive street clutter and Disguise prop on City Docks, Park, and Chateau."
+    },
+    {
+      "id": "rooftop_aircon",
+      "name": "Rooftop Aircon & Whirlybird",
+      "category": "prop",
+      "dlc": "Street Food DLC",
+      "emoji": "🌀",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "visualDescription": "Boxy sheet-metal rooftop HVAC duct box paired with a spinning metallic turbine whirlybird vent.",
+      "palette": {
+        "primary": "#94a3b8",
+        "secondary": "#cbd5e1",
+        "accent": "#475569"
+      },
+      "gameplayRole": "Solid rooftop obstacle and Disguise prop across City Rooftop maps."
+    },
+    {
+      "id": "forest",
+      "name": "Forest (Meadow)",
+      "category": "biome",
+      "dlc": "base",
+      "emoji": "🎋",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Sunlit pastel lime-green meadow clearings bordered by bamboo groves, periwinkle-slate rock mesas with grass caps, and lush forest canopy.",
+      "palette": {
+        "primary": "#bce97c",
+        "secondary": "#8c96df",
+        "accent": "#65a30d"
+      },
+      "gameplayRole": "Base-game biome for Bamboo Grove, Enclosed, Maze, and Pinball (supports Rain weather)."
+    },
+    {
+      "id": "red_forest",
+      "name": "Red Forest (Autumn)",
+      "category": "biome",
+      "dlc": "base",
+      "emoji": "🍁",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Warm autumn woodland carpeted in golden-olive grass and crimson-coral birch trees dropping red leaf litter around wooden stalls and piers.",
+      "palette": {
+        "primary": "#d4e178",
+        "secondary": "#de604c",
+        "accent": "#e5a938"
+      },
+      "gameplayRole": "Base-game autumn biome for Forest, Marketplace, and Pier."
+    },
+    {
+      "id": "cliffs",
+      "name": "Cliffs (Dojo Plateau)",
+      "category": "biome",
+      "dlc": "base",
+      "emoji": "⛰️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Elevated pastel-lime cliffside stone courtyards framed by layered lavender-indigo cliff rims, sakura trees, and sunlit chasm drop-offs.",
+      "palette": {
+        "primary": "#bce97c",
+        "secondary": "#6b72b4",
+        "accent": "#f27999"
+      },
+      "gameplayRole": "Base-game biome for Henge, Moving, Plants, Ring, Rooms, Teleportals, Tracks, and Tutorial."
+    },
+    {
+      "id": "red_cliffs",
+      "name": "Red Cliffs (Temple)",
+      "category": "biome",
+      "dlc": "base",
+      "emoji": "⛩️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Elevated autumn-tinted temple stone plazas tiled in muted periwinkle-indigo pavers, framed by coral trees, stone lanterns, and turquoise water basins.",
+      "palette": {
+        "primary": "#959ac9",
+        "secondary": "#de604c",
+        "accent": "#5bc6d8"
+      },
+      "gameplayRole": "Base-game temple/bathhouse biome for Temple, Temple Garden, Toaster, Onsen, Pools, Slide Traps, Washer, and Whisk."
+    },
+    {
+      "id": "island",
+      "name": "Island",
+      "category": "biome",
+      "dlc": "base",
+      "emoji": "🏝️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Bright green grassy islands surrounded by sparkling turquoise water, wooden plank bridges, lily pads, and sunny golden-canopy trees.",
+      "palette": {
+        "primary": "#bce97c",
+        "secondary": "#5bc6d8",
+        "accent": "#e5a938"
+      },
+      "gameplayRole": "Base-game coastal island biome for Bridges, Island, and Mini Island."
+    },
+    {
+      "id": "water",
+      "name": "Water (Pond & Rafts)",
+      "category": "biome",
+      "dlc": "base",
+      "emoji": "🌊",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "Expansive crystal-teal lagoon dominated by floating bamboo rafts, spinning turntables, and fragile stepping tiles ringed by lotus pads.",
+      "palette": {
+        "primary": "#5bc6d8",
+        "secondary": "#45acc2",
+        "accent": "#c69c6d"
+      },
+      "gameplayRole": "Base-game aquatic biome for Drift, Falling, Falling 2, Spin, and Split."
+    },
+    {
+      "id": "mountain",
+      "name": "Mountain (Clouds)",
+      "category": "biome",
+      "dlc": "base",
+      "emoji": "☁️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Arenas",
+      "visualDescription": "High-altitude sky sanctuaries floating above soft mint-white clouds and alpine mist with pale stone platforms and dramatic sky drop-offs.",
+      "palette": {
+        "primary": "#dcf2d0",
+        "secondary": "#93c5fd",
+        "accent": "#9aa3e8"
+      },
+      "gameplayRole": "Base-game cloud-peak biome for Clouds, Cloud Sweep, Mist, Square, Turnstile, and Wheel."
+    },
+    {
+      "id": "jungle",
+      "name": "Forgotten Jungle",
+      "category": "biome",
+      "dlc": "Just Desserts DLC",
+      "emoji": "🌴",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Just_Desserts_DLC",
+      "visualDescription": "Lush emerald-and-moss ruined jungle temples shrouded in warm mist (#dcf2d0), carved Mayan/Southeast-Asian rock slabs, vibrant orange/green shrubs, and trap-laden rivers.",
+      "palette": {
+        "primary": "#65a30d",
+        "secondary": "#4d7c0f",
+        "accent": "#f97316"
+      },
+      "gameplayRole": "Just Desserts DLC biome hosting 21 jungle trap, cog, raft, and shrine arenas."
+    },
+    {
+      "id": "city",
+      "name": "Coastal City (Street Food)",
+      "category": "biome",
+      "dlc": "Street Food DLC",
+      "emoji": "🏙️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Maps",
+      "visualDescription": "Sun-drenched Mediterranean coastal town under bright azure skies (#45b6e6) with terracotta roofs, cobblestone squares, sparkling canals, cafés, streetcars, and rooftops.",
+      "palette": {
+        "primary": "#e2ccb0",
+        "secondary": "#45b6e6",
+        "accent": "#dc2626"
+      },
+      "gameplayRole": "Street Food DLC biome hosting 21 metropolitan canal, rooftop, tram, and manhole arenas."
+    }
+  ]
+}

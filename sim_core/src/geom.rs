@@ -1,10 +1,28 @@
 use crate::config::{Aabb, Bounds, Shape, ShapeKind};
 
+/// Box2D polygon skin knob (wu). Set to 0.0 per Unity 2022.3 TOI + CheckForSquishing analysis;
+/// kept as a named constant for easy 1-line tuning if live traces ever show a standoff bias.
+#[allow(dead_code)]
+pub const POLYGON_SKIN_WU: f32 = 0.0;
+
 /// Minimum translation vector (dx, dy) and unit normal (nx, ny) to push a circle out of a shape.
 #[derive(Debug, Clone, Copy)]
+#[allow(dead_code)]
 pub struct CollisionMtv {
     pub push_x: f32,
     pub push_y: f32,
+    pub normal_x: f32,
+    pub normal_y: f32,
+}
+
+/// Result of a swept 2D circle cast (mirrors Unity Physics2D.CircleCast / RaycastHit2D).
+#[derive(Debug, Clone, Copy)]
+pub struct CircleCastHit {
+    pub dist: f32,
+    pub centroid_x: f32,
+    pub centroid_y: f32,
+    pub point_x: f32,
+    pub point_y: f32,
     pub normal_x: f32,
     pub normal_y: f32,
 }
@@ -438,4 +456,483 @@ pub fn clamp_magnitude(vx: &mut f32, vy: &mut f32, max_len: f32) {
         *vx *= scale;
         *vy *= scale;
     }
+}
+
+/// Fast AABB overlap test against a swept circle segment from `(ox, oy)` to `(ex, ey)` padded by `pad`.
+#[inline]
+fn aabb_overlaps_swept_segment(a: Aabb, ox: f32, oy: f32, ex: f32, ey: f32, pad: f32) -> bool {
+    let min_x = ox.min(ex) - pad;
+    let max_x = ox.max(ex) + pad;
+    let min_y = oy.min(ey) - pad;
+    let max_y = oy.max(ey) + pad;
+    !(max_x < a.min_x || min_x > a.max_x || max_y < a.min_y || min_y > a.max_y)
+}
+
+/// Signed distance from point `(px, py)` to a `Shape`.
+/// Returns `(signed_dist, closest_x, closest_y, outward_nx, outward_ny)`.
+/// `signed_dist < 0` when `(px, py)` is strictly inside the shape.
+#[inline]
+pub fn signed_distance_shape(px: f32, py: f32, shape: &Shape) -> (f32, f32, f32, f32, f32) {
+    match &shape.kind {
+        ShapeKind::Circle { cx, cy, radius } => {
+            let dx = px - cx;
+            let dy = py - cy;
+            let dist = (dx * dx + dy * dy).sqrt();
+            let (nx, ny) = if dist > 1e-6 {
+                (dx / dist, dy / dist)
+            } else {
+                (0.0, 1.0)
+            };
+            (dist - *radius, cx + nx * *radius, cy + ny * *radius, nx, ny)
+        }
+        ShapeKind::Obb {
+            cx,
+            cy,
+            half_w,
+            half_h,
+            cos_a,
+            sin_a,
+        } => {
+            let dx = px - cx;
+            let dy = py - cy;
+            let lx = dx * cos_a + dy * sin_a;
+            let ly = -dx * sin_a + dy * cos_a;
+            let clx = lx.clamp(-*half_w, *half_w);
+            let cly = ly.clamp(-*half_h, *half_h);
+            let inside = lx.abs() < *half_w && ly.abs() < *half_h;
+            if !inside {
+                let ddx = lx - clx;
+                let ddy = ly - cly;
+                let dist = (ddx * ddx + ddy * ddy).sqrt();
+                let (lnx, lny) = if dist > 1e-6 {
+                    (ddx / dist, ddy / dist)
+                } else {
+                    // On boundary: pick nearest face normal
+                    let dx_e = (*half_w - lx.abs()).abs();
+                    let dy_e = (*half_h - ly.abs()).abs();
+                    if dx_e <= dy_e {
+                        (if lx >= 0.0 { 1.0 } else { -1.0 }, 0.0)
+                    } else {
+                        (0.0, if ly >= 0.0 { 1.0 } else { -1.0 })
+                    }
+                };
+                let wx = cx + clx * cos_a - cly * sin_a;
+                let wy = cy + clx * sin_a + cly * cos_a;
+                let nx = lnx * cos_a - lny * sin_a;
+                let ny = lnx * sin_a + lny * cos_a;
+                (dist, wx, wy, nx, ny)
+            } else {
+                let dx_pos = *half_w - lx;
+                let dx_neg = *half_w + lx;
+                let dy_pos = *half_h - ly;
+                let dy_neg = *half_h + ly;
+                let min_d = dx_pos.min(dx_neg).min(dy_pos).min(dy_neg);
+                let (lnx, lny, blx, bly) = if min_d == dx_pos {
+                    (1.0, 0.0, *half_w, ly)
+                } else if min_d == dx_neg {
+                    (-1.0, 0.0, -*half_w, ly)
+                } else if min_d == dy_pos {
+                    (0.0, 1.0, lx, *half_h)
+                } else {
+                    (0.0, -1.0, lx, -*half_h)
+                };
+                let wx = cx + blx * cos_a - bly * sin_a;
+                let wy = cy + blx * sin_a + bly * cos_a;
+                let nx = lnx * cos_a - lny * sin_a;
+                let ny = lnx * sin_a + lny * cos_a;
+                (-min_d, wx, wy, nx, ny)
+            }
+        }
+        ShapeKind::Polygon { vertices, cx, cy, .. } => {
+            let n = vertices.len();
+            if n < 3 {
+                return (f32::INFINITY, px, py, 0.0, 1.0);
+            }
+            let mut best_sq = f32::INFINITY;
+            let mut best_qx = px;
+            let mut best_qy = py;
+            for i in 0..n {
+                let (ax, ay) = vertices[i];
+                let (bx, by) = vertices[(i + 1) % n];
+                let (qx, qy) = closest_point_on_segment(px, py, ax, ay, bx, by);
+                let dx = px - qx;
+                let dy = py - qy;
+                let sq = dx * dx + dy * dy;
+                if sq < best_sq {
+                    best_sq = sq;
+                    best_qx = qx;
+                    best_qy = qy;
+                }
+            }
+            let dist = best_sq.sqrt();
+            let inside = point_in_polygon(px, py, vertices);
+            let (nx, ny) = if dist > 1e-6 {
+                if inside {
+                    ((best_qx - px) / dist, (best_qy - py) / dist)
+                } else {
+                    ((px - best_qx) / dist, (py - best_qy) / dist)
+                }
+            } else {
+                let ddx = px - cx;
+                let ddy = py - cy;
+                let dl = (ddx * ddx + ddy * ddy).sqrt();
+                if dl > 1e-6 {
+                    (ddx / dl, ddy / dl)
+                } else {
+                    (0.0, 1.0)
+                }
+            };
+            let sdist = if inside { -dist } else { dist };
+            (sdist, best_qx, best_qy, nx, ny)
+        }
+    }
+}
+
+/// Fast circle-vs-shape overlap check (Unity `Physics2D.OverlapCircle`).
+#[inline]
+pub fn overlap_circle_shape(px: f32, py: f32, r: f32, shape: &Shape) -> bool {
+    let a = shape.aabb;
+    if px + r < a.min_x || px - r > a.max_x || py + r < a.min_y || py - r > a.max_y {
+        return false;
+    }
+    let (sdist, _, _, _, _) = signed_distance_shape(px, py, shape);
+    sdist < r
+}
+
+/// Swept circle cast against a target circle `(cx, cy, cr)`.
+/// `dx, dy` MUST be unit length.
+#[inline]
+pub fn circle_cast_circle(
+    ox: f32,
+    oy: f32,
+    r: f32,
+    dx: f32,
+    dy: f32,
+    max_dist: f32,
+    cx: f32,
+    cy: f32,
+    cr: f32,
+    start_in_colliders: bool,
+) -> Option<CircleCastHit> {
+    let r_sum = r + cr;
+    let ocx = ox - cx;
+    let ocy = oy - cy;
+    let oc_sq = ocx * ocx + ocy * ocy;
+    let r_sum_sq = r_sum * r_sum;
+    let b = ocx * dx + ocy * dy;
+    let eps = 1e-4;
+
+    if oc_sq < (r_sum - eps).max(0.0).powi(2) {
+        if !start_in_colliders {
+            return None;
+        }
+        let dist_c = oc_sq.sqrt();
+        let (nx, ny) = if dist_c > 1e-6 {
+            (ocx / dist_c, ocy / dist_c)
+        } else {
+            (-dx, -dy)
+        };
+        return Some(CircleCastHit {
+            dist: 0.0,
+            centroid_x: ox,
+            centroid_y: oy,
+            point_x: cx + nx * cr,
+            point_y: cy + ny * cr,
+            normal_x: nx,
+            normal_y: ny,
+        });
+    }
+
+    if b >= 0.0 {
+        return None; // Moving away or parallel
+    }
+
+    if oc_sq <= r_sum_sq {
+        // Flush contact moving inward
+        let dist_c = oc_sq.sqrt();
+        let (nx, ny) = if dist_c > 1e-6 {
+            (ocx / dist_c, ocy / dist_c)
+        } else {
+            (-dx, -dy)
+        };
+        return Some(CircleCastHit {
+            dist: 0.0,
+            centroid_x: ox,
+            centroid_y: oy,
+            point_x: cx + nx * cr,
+            point_y: cy + ny * cr,
+            normal_x: nx,
+            normal_y: ny,
+        });
+    }
+
+    let c = oc_sq - r_sum_sq;
+    let disc = b * b - c;
+    if disc < 0.0 {
+        return None;
+    }
+    let t = -b - disc.sqrt();
+    if t < 0.0 || t > max_dist {
+        return None;
+    }
+    let cent_x = ox + dx * t;
+    let cent_y = oy + dy * t;
+    let n_dx = cent_x - cx;
+    let n_dy = cent_y - cy;
+    let n_len = (n_dx * n_dx + n_dy * n_dy).sqrt().max(1e-6);
+    let nx = n_dx / n_len;
+    let ny = n_dy / n_len;
+    Some(CircleCastHit {
+        dist: t,
+        centroid_x: cent_x,
+        centroid_y: cent_y,
+        point_x: cx + nx * cr,
+        point_y: cy + ny * cr,
+        normal_x: nx,
+        normal_y: ny,
+    })
+}
+
+/// Swept circle cast against a 2D line segment `(ax, ay) -> (bx, by)`.
+/// `dx, dy` MUST be unit length.
+#[inline]
+fn circle_cast_segment(
+    ox: f32,
+    oy: f32,
+    r: f32,
+    dx: f32,
+    dy: f32,
+    max_dist: f32,
+    ax: f32,
+    ay: f32,
+    bx: f32,
+    by: f32,
+    start_in_colliders: bool,
+) -> Option<CircleCastHit> {
+    let abx = bx - ax;
+    let aby = by - ay;
+    let ab_len = (abx * abx + aby * aby).sqrt();
+    if ab_len < 1e-6 {
+        return circle_cast_circle(ox, oy, r, dx, dy, max_dist, ax, ay, 0.0, start_in_colliders);
+    }
+    let ab_dx = abx / ab_len;
+    let ab_dy = aby / ab_len;
+    let mut best: Option<CircleCastHit> = None;
+
+    let n_base_x = -ab_dy;
+    let n_base_y = ab_dx;
+    let eps = 1e-4;
+
+    for sign in [1.0f32, -1.0f32] {
+        let nx = n_base_x * sign;
+        let ny = n_base_y * sign;
+        let denom = dx * nx + dy * ny;
+        let signed_d = (ox - ax) * nx + (oy - ay) * ny;
+        if signed_d >= r - eps {
+            if denom < -1e-6 {
+                let t = ((r - signed_d) / denom).max(0.0);
+                if t <= max_dist {
+                    let cent_x = ox + dx * t;
+                    let cent_y = oy + dy * t;
+                    let proj = (cent_x - ax) * ab_dx + (cent_y - ay) * ab_dy;
+                    if proj >= 0.0 && proj <= ab_len {
+                        let pt_x = ax + ab_dx * proj;
+                        let pt_y = ay + ab_dy * proj;
+                        if best.map_or(true, |b| t < b.dist) {
+                            best = Some(CircleCastHit {
+                                dist: t,
+                                centroid_x: cent_x,
+                                centroid_y: cent_y,
+                                point_x: pt_x,
+                                point_y: pt_y,
+                                normal_x: nx,
+                                normal_y: ny,
+                            });
+                        }
+                    }
+                }
+            }
+        } else if start_in_colliders && signed_d > -r {
+            let proj = (ox - ax) * ab_dx + (oy - ay) * ab_dy;
+            if proj >= 0.0 && proj <= ab_len {
+                let pt_x = ax + ab_dx * proj;
+                let pt_y = ay + ab_dy * proj;
+                let diff_x = ox - pt_x;
+                let diff_y = oy - pt_y;
+                let d2 = diff_x * diff_x + diff_y * diff_y;
+                if d2 <= r * r {
+                    let dl = d2.sqrt();
+                    let (hnx, hny) = if dl > 1e-6 {
+                        (diff_x / dl, diff_y / dl)
+                    } else {
+                        (nx, ny)
+                    };
+                    return Some(CircleCastHit {
+                        dist: 0.0,
+                        centroid_x: ox,
+                        centroid_y: oy,
+                        point_x: pt_x,
+                        point_y: pt_y,
+                        normal_x: hnx,
+                        normal_y: hny,
+                    });
+                }
+            }
+        }
+    }
+
+    for (epx, epy) in [(ax, ay), (bx, by)] {
+        if let Some(h) =
+            circle_cast_circle(ox, oy, r, dx, dy, max_dist, epx, epy, 0.0, start_in_colliders)
+        {
+            if best.map_or(true, |b| h.dist < b.dist) {
+                best = Some(h);
+            }
+        }
+    }
+
+    best
+}
+
+/// Swept 2D circle cast against a `Shape` (mirrors Unity `Physics2D.CircleCast` with
+/// `queriesStartInColliders = start_in_colliders`, which is `false` in Boomerang Fu).
+/// `dx, dy` MUST be unit length.
+#[inline]
+pub fn circle_cast_shape(
+    ox: f32,
+    oy: f32,
+    r: f32,
+    dx: f32,
+    dy: f32,
+    max_dist: f32,
+    shape: &Shape,
+    start_in_colliders: bool,
+) -> Option<CircleCastHit> {
+    if max_dist <= 1e-7 {
+        return None;
+    }
+    let ex = ox + dx * max_dist;
+    let ey = oy + dy * max_dist;
+    if !aabb_overlaps_swept_segment(shape.aabb, ox, oy, ex, ey, r + 1e-3) {
+        return None;
+    }
+
+    // Check starting overlap (`queriesStartInColliders = false` ignores colliders already
+    // deeply penetrated by > 1e-4, while preserving flush-wall hits at `sdist ≈ r`).
+    let (sdist, pt_x, pt_y, nx, ny) = signed_distance_shape(ox, oy, shape);
+    if sdist < r - 1e-4 {
+        if !start_in_colliders {
+            return None;
+        }
+        return Some(CircleCastHit {
+            dist: 0.0,
+            centroid_x: ox,
+            centroid_y: oy,
+            point_x: pt_x,
+            point_y: pt_y,
+            normal_x: nx,
+            normal_y: ny,
+        });
+    }
+
+    match &shape.kind {
+        ShapeKind::Circle { cx, cy, radius } => {
+            circle_cast_circle(ox, oy, r, dx, dy, max_dist, *cx, *cy, *radius, start_in_colliders)
+        }
+        ShapeKind::Obb {
+            cx,
+            cy,
+            half_w,
+            half_h,
+            cos_a,
+            sin_a,
+        } => {
+            let ux = half_w * cos_a;
+            let uy = half_w * sin_a;
+            let vx = -half_h * sin_a;
+            let vy = half_h * cos_a;
+            let verts = [
+                (cx - ux - vx, cy - uy - vy),
+                (cx + ux - vx, cy + uy - vy),
+                (cx + ux + vx, cy + uy + vy),
+                (cx - ux + vx, cy - uy + vy),
+            ];
+            let mut best: Option<CircleCastHit> = None;
+            for i in 0..4 {
+                let (ax, ay) = verts[i];
+                let (bx, by) = verts[(i + 1) % 4];
+                if let Some(h) = circle_cast_segment(
+                    ox,
+                    oy,
+                    r,
+                    dx,
+                    dy,
+                    max_dist,
+                    ax,
+                    ay,
+                    bx,
+                    by,
+                    start_in_colliders,
+                ) {
+                    if best.map_or(true, |b| h.dist < b.dist) {
+                        best = Some(h);
+                    }
+                }
+            }
+            best
+        }
+        ShapeKind::Polygon { vertices, .. } => {
+            let n = vertices.len();
+            if n < 3 {
+                return None;
+            }
+            let mut best: Option<CircleCastHit> = None;
+            for i in 0..n {
+                let (ax, ay) = vertices[i];
+                let (bx, by) = vertices[(i + 1) % n];
+                if let Some(h) = circle_cast_segment(
+                    ox,
+                    oy,
+                    r,
+                    dx,
+                    dy,
+                    max_dist,
+                    ax,
+                    ay,
+                    bx,
+                    by,
+                    start_in_colliders,
+                ) {
+                    if best.map_or(true, |b| h.dist < b.dist) {
+                        best = Some(h);
+                    }
+                }
+            }
+            best
+        }
+    }
+}
+
+/// Exact circle vs arbitrary polygon overlap check (for MeleeCollider & DisarmCollider PolygonCollider2D).
+#[inline]
+pub fn circle_intersects_polygon(cx: f32, cy: f32, r: f32, vertices: &[(f32, f32)]) -> bool {
+    let n = vertices.len();
+    if n < 3 {
+        return false;
+    }
+    if point_in_polygon(cx, cy, vertices) {
+        return true;
+    }
+    let r2 = r * r;
+    for i in 0..n {
+        let (ax, ay) = vertices[i];
+        let (bx, by) = vertices[(i + 1) % n];
+        let (qx, qy) = closest_point_on_segment(cx, cy, ax, ay, bx, by);
+        let dx = cx - qx;
+        let dy = cy - qy;
+        if dx * dx + dy * dy <= r2 {
+            return true;
+        }
+    }
+    false
 }

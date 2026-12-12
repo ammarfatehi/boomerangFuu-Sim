@@ -1,0 +1,847 @@
+{
+  "version": 1,
+  "source": "Boomerang Fu Fandom Wiki + local raw_extracted Unity metadata (Base + Grilling Spree + Fresh Flavors + Just Desserts + Street Food)",
+  "count": 24,
+  "characters": [
+    {
+      "id": "avocado",
+      "index": 0,
+      "name": "Avocado",
+      "sourceName": "Avocado",
+      "emoji": "🥑",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Avocado",
+      "dlc": "base",
+      "sharesSlotWith": null,
+      "silhouette": "Pear-shaped halved avocado standing upright, flat front face with a protruding glossy round brown pit centered in the lower belly, rounded forest-green outer skin back and tapered crown.",
+      "palette": {
+        "primary": "#9bef5b",
+        "secondary": "#3e7028",
+        "accent": "#d9f99d",
+        "detail": "#7c4a21",
+        "outline": "#2e541c",
+        "blade": "#9bef5b"
+      },
+      "faceStyle": "Cheerful wide-eyed upbeat expression above the pit: two glossy black oval eyes with crisp white specular glints and a happy wide curved smile.",
+      "signatureDetails": [
+        "Protruding spherical glossy dark-brown avocado pit in lower torso",
+        "Dark forest-green pebbled outer skin shell hugging the back and rim",
+        "Bright lime-yellow inner flesh gradient on the front face",
+        "Stubby dark-green arms and feet"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "chef",
+        "bow",
+        "straw_boater",
+        "flower",
+        "sombrero"
+      ],
+      "boomerangStyle": "Curved lime-green boomerang matching avocado flesh (#9bef5b)."
+    },
+    {
+      "id": "coffee",
+      "index": 1,
+      "name": "Coffee",
+      "sourceName": "Coffee",
+      "emoji": "☕",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Coffee",
+      "dlc": "base",
+      "sharesSlotWith": null,
+      "silhouette": "Stout cylindrical ceramic coffee mug standing upright with a curved C-shaped side handle, glossy dark-espresso liquid surface brimming near the open top rim, and stubby dark limbs.",
+      "palette": {
+        "primary": "#e8e4dc",
+        "secondary": "#6b3e1e",
+        "accent": "#d8d7d1",
+        "detail": "#3b200f",
+        "outline": "#451a03",
+        "blade": "#d8d7d1"
+      },
+      "faceStyle": "Hyperactive caffeinated expression: wide round jittery eyes with bright specular glints, dilated pupils, and a buzzing energetic open-grin mouth.",
+      "signatureDetails": [
+        "Curved ceramic C-handle on the side",
+        "Brimming glossy dark roasted coffee liquid surface at top with subtle crema ring",
+        "Shatters into ceramic shards and splashes hot coffee liquid when sliced",
+        "Stubby espresso-brown arms and feet"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "party",
+        "hard_hat",
+        "top_hat",
+        "wizard",
+        "glasses"
+      ],
+      "boomerangStyle": "Creamy porcelain-white boomerang with warm roast edge (#d8d7d1)."
+    },
+    {
+      "id": "bacon",
+      "index": 2,
+      "name": "Bacon",
+      "sourceName": "Bacon",
+      "emoji": "🥓",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Bacon",
+      "dlc": "base",
+      "sharesSlotWith": null,
+      "silhouette": "Tall wavy S-curved crispy strip of streaky bacon standing vertically with rippled organic edges, alternating bands of rosy-red cured meat and creamy-pink fat stripes.",
+      "palette": {
+        "primary": "#cc7b64",
+        "secondary": "#b84038",
+        "accent": "#f6c9b8",
+        "detail": "#7f2620",
+        "outline": "#6e211b",
+        "blade": "#cc7b64"
+      },
+      "faceStyle": "Super upbeat cheerful expression with bright glossy eyes and a wide toothy grin; waves enthusiastically when emoting.",
+      "signatureDetails": [
+        "Wavy vertical ribbon silhouette with ruffled sizzling edges",
+        "Distinct longitudinal streaks of lean dark red meat and cream-pink fat",
+        "Crispy darker browned top and bottom edges",
+        "Stubby reddish-brown arms and feet"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "chef",
+        "sombrero",
+        "top_hat",
+        "aviators",
+        "party"
+      ],
+      "boomerangStyle": "Warm rosy-terracotta boomerang matching sizzling bacon (#cc7b64)."
+    },
+    {
+      "id": "donut",
+      "index": 3,
+      "name": "Donut",
+      "sourceName": "Donut",
+      "emoji": "🍩",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Donut",
+      "dlc": "base",
+      "sharesSlotWith": null,
+      "silhouette": "Plump standing vertical torus ring of golden fried dough with a clean round center hole, draped across the top half with glossy dripping strawberry-pink frosting and colorful sprinkles.",
+      "palette": {
+        "primary": "#f46a9e",
+        "secondary": "#e4aa60",
+        "accent": "#fbcfe8",
+        "detail": "#fde047",
+        "outline": "#831843",
+        "blade": "#f46a9e"
+      },
+      "faceStyle": "Quirky slightly nervous cute expression set on the upper frosted arch above the donut hole: wide eyes with glints and a small slightly crooked smile.",
+      "signatureDetails": [
+        "True open torus ring hole right through the middle",
+        "Wavy glossy pink icing cap draped asymmetrically over the top ('iced on top')",
+        "Multi-colored pill sprinkles (yellow, cyan, white, mint) scattered on the icing",
+        "Warm golden-tan baked dough underside and cute tan limbs"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "bow",
+        "cat_ears",
+        "party",
+        "flower",
+        "halo"
+      ],
+      "boomerangStyle": "Glossy strawberry-pink iced boomerang (#f46a9e)."
+    },
+    {
+      "id": "sushi",
+      "index": 4,
+      "name": "Sushi",
+      "sourceName": "Sushi",
+      "emoji": "🍣",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Sushi",
+      "dlc": "base",
+      "sharesSlotWith": null,
+      "silhouette": "Plump rounded rectangular nigiri/maki sushi cushion: snowy-white textured rice pillow crowned with a glossy orange salmon slice (with pale white marbling stripes) belted tightly around the middle by a dark green-black nori seaweed band.",
+      "palette": {
+        "primary": "#f8fafc",
+        "secondary": "#ff7a45",
+        "accent": "#2d4039",
+        "detail": "#ffd1ba",
+        "outline": "#26332e",
+        "blade": "#667571"
+      },
+      "faceStyle": "Blissful upbeat dreamy expression ('in lalaland'): cheerful sparkling eyes and a happy open smile centered on the white rice front.",
+      "signatureDetails": [
+        "Plump rounded white sushi rice body",
+        "Vibrant coral-orange salmon nigiri topping with diagonal pale fat-marbling lines",
+        "Crisp dark nori seaweed waist belt wrapping vertically/horizontally",
+        "Stubby dark seaweed-green arms and feet"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "bamboo",
+        "korean_gat",
+        "chef",
+        "flower",
+        "halo"
+      ],
+      "boomerangStyle": "Slate-nori sea-green boomerang (#667571)."
+    },
+    {
+      "id": "eggplant",
+      "index": 5,
+      "name": "Eggplant",
+      "sourceName": "Eggplant",
+      "emoji": "🍆",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Eggplant",
+      "dlc": "base",
+      "sharesSlotWith": null,
+      "silhouette": "Bulbous bottom-heavy pear/trapezoidal glossy royal-purple aubergine tapering upward into a leafy green five-point calyx cap and curved stubby green stem.",
+      "palette": {
+        "primary": "#9670ff",
+        "secondary": "#6d28d9",
+        "accent": "#4ade80",
+        "detail": "#ddd6fe",
+        "outline": "#3b0764",
+        "blade": "#9670ff"
+      },
+      "faceStyle": "Calm, slightly melancholy sad expression: droopy quiet eyes with soft glints and a small downturned frown.",
+      "signatureDetails": [
+        "Smooth glossy violet-purple teardrop/trapezoidal body",
+        "Star-shaped leafy green calyx hat gripping the narrow top",
+        "Curved bright green stem nub curving off the crown",
+        "Stubby deep-purple arms and feet"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "top_hat",
+        "wizard",
+        "witch",
+        "glasses",
+        "beanie"
+      ],
+      "boomerangStyle": "Vibrant lavender-purple boomerang (#9670ff)."
+    },
+    {
+      "id": "banana",
+      "index": 6,
+      "name": "Banana",
+      "sourceName": "Banana",
+      "emoji": "🍌",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Banana",
+      "dlc": "base",
+      "sharesSlotWith": null,
+      "silhouette": "Tall gently curved crescent yellow banana standing upright, top half partially peeled back into three gracefully drooping golden peel petals exposing the creamy pale-yellow banana fruit inside.",
+      "palette": {
+        "primary": "#e5d138",
+        "secondary": "#fef3b3",
+        "accent": "#c9a818",
+        "detail": "#5c3d1e",
+        "outline": "#7a5c0c",
+        "blade": "#e5d138"
+      },
+      "faceStyle": "Calm, chill, unflappable expression placed on the pale exposed inner banana flesh: relaxed round eyes and a mellow subtle smile.",
+      "signatureDetails": [
+        "Three curled-back banana peel flaps flaring around the waist",
+        "Pale creamy-white exposed upper fruit shaft",
+        "Dark brown woody stem tip at the top and small brown bottom nub",
+        "Stubby warm-gold limbs"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "aviators",
+        "sombrero",
+        "straw_boater",
+        "pirate",
+        "fez"
+      ],
+      "boomerangStyle": "Bright sunny-yellow banana boomerang (#e5d138)."
+    },
+    {
+      "id": "milk",
+      "index": 7,
+      "name": "Milk",
+      "sourceName": "Milk",
+      "emoji": "🥛",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Milk",
+      "dlc": "base",
+      "sharesSlotWith": null,
+      "silhouette": "Classic gabled rectangular paper milk carton with a crisp white lower body, pitched triangular roof ridge sealed along the top fin, and bold sky-blue roof/label stripes.",
+      "palette": {
+        "primary": "#f8fafc",
+        "secondary": "#5babfa",
+        "accent": "#bfdbfe",
+        "detail": "#2563eb",
+        "outline": "#1e40af",
+        "blade": "#5babfa"
+      },
+      "faceStyle": "Calm, composed, collected expression on the flat white front panel: steady glossy eyes and a neat small contented smile.",
+      "signatureDetails": [
+        "Pitched triangular gable-top roof with flat crimped paper seal fin",
+        "Sky-blue painted roof facets and lower horizontal carton band",
+        "Spills white milk puddle decals when sliced",
+        "Stubby sky-blue arms and feet"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "hard_hat",
+        "baseball_cap_blue",
+        "graduation",
+        "captain",
+        "glasses"
+      ],
+      "boomerangStyle": "Fresh sky-blue dairy boomerang (#5babfa)."
+    },
+    {
+      "id": "watermelon",
+      "index": 8,
+      "name": "Watermelon",
+      "sourceName": "Watermelon",
+      "emoji": "🍉",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Watermelon",
+      "dlc": "base",
+      "sharesSlotWith": null,
+      "silhouette": "Thick triangular wedge slice of juicy crimson watermelon standing on its curved dark-green striped rind base, with a pale-green inner rind rim and glossy black teardrop seeds embedded in the red flesh.",
+      "palette": {
+        "primary": "#e52240",
+        "secondary": "#2f8f46",
+        "accent": "#d9f99d",
+        "detail": "#1e1b18",
+        "outline": "#881337",
+        "blade": "#e52240"
+      },
+      "faceStyle": "Determined, slightly cranky fighter expression — uniquely the ONLY character with angled expressive eyebrows (Cranky Watermelon studio mascot!) over intense eyes and a firm grit/smirk.",
+      "signatureDetails": [
+        "Crisp triangular wedge slice with curved dark-green rind bottom",
+        "Thin pale mint-white inner rind stripe separating green rind from red flesh",
+        "Scattered glossy black watermelon seeds across front and back",
+        "Signature furrowed eyebrows above eyes"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "viking",
+        "roman_helmet",
+        "bamboo",
+        "pirate",
+        "horns"
+      ],
+      "boomerangStyle": "Juicy crimson-red boomerang (#e52240)."
+    },
+    {
+      "id": "ice_cream",
+      "index": 9,
+      "name": "Ice Cream",
+      "sourceName": "PaddlePop",
+      "emoji": "🍦",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Ice_Cream",
+      "dlc": "base",
+      "sharesSlotWith": null,
+      "silhouette": "Rounded rectangular flat-faced mint-teal/rainbow popsicle bar ('PaddlePop' in source code) perched atop a central wooden popsicle stick, featuring two vertical pressed flutes and melting drip beads.",
+      "palette": {
+        "primary": "#4fd9be",
+        "secondary": "#a7f3d0",
+        "accent": "#f472b6",
+        "detail": "#d6a46c",
+        "outline": "#0f766e",
+        "blade": "#4fd9be"
+      },
+      "faceStyle": "Ecstatic, thrilled expression: super wide sparkling eyes and an overjoyed open mouth smile.",
+      "signatureDetails": [
+        "Rounded-top rectangular popsicle bar with gentle curved vertical grooves",
+        "Warm birch wooden popsicle stick protruding from the bottom center",
+        "Soft pastel mint-teal ice cream body with subtle frosty swirl tint",
+        "Stubby mint arms and hops on its wooden stick/stubby feet"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "cherry",
+        "party",
+        "bow",
+        "straw_boater",
+        "snorkel"
+      ],
+      "boomerangStyle": "Frosty mint-turquoise boomerang (#4fd9be)."
+    },
+    {
+      "id": "bread",
+      "index": 10,
+      "name": "Bread",
+      "sourceName": "Bread",
+      "emoji": "🍞",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Bread",
+      "dlc": "base",
+      "sharesSlotWith": null,
+      "silhouette": "Thick square-bottomed sandwich bread slice with a softly domed rounded top loaf silhouette, golden-brown baked outer crust framing a pillowy warm-cream crumb interior.",
+      "palette": {
+        "primary": "#f5e3be",
+        "secondary": "#ab8c4a",
+        "accent": "#d4a459",
+        "detail": "#855e24",
+        "outline": "#6b4717",
+        "blade": "#ab8c4a"
+      },
+      "faceStyle": "Satisfied, wholesome happy expression centered on the soft cream crumb face: gentle shining eyes and a warm content smile.",
+      "signatureDetails": [
+        "Classic domed-top sandwich toast silhouette (slightly pinched waist, puffed dome crown)",
+        "Rich golden-brown toasted crust wrapping the full outer perimeter",
+        "Soft warm-cream spongy crumb front and back",
+        "Stubby crust-brown arms and feet"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "chef",
+        "top_hat",
+        "glasses",
+        "bow",
+        "straw_boater"
+      ],
+      "boomerangStyle": "Toasted golden-crust boomerang (#ab8c4a)."
+    },
+    {
+      "id": "carrot",
+      "index": 11,
+      "name": "Carrot",
+      "sourceName": "Carrot",
+      "emoji": "🥕",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Carrot",
+      "dlc": "base",
+      "sharesSlotWith": null,
+      "silhouette": "Plump inverted tapered bright-orange root cone widest at the rounded shoulders and tapering toward the bottom, topped with a jaunty bouquet of three leafy green fern fronds.",
+      "palette": {
+        "primary": "#e8874d",
+        "secondary": "#f97316",
+        "accent": "#4ade80",
+        "detail": "#c2571a",
+        "outline": "#9a3412",
+        "blade": "#e8874d"
+      },
+      "faceStyle": "Nervous yet excited wide-eyed expression: bright eager eyes with big glints and a slightly anxious excited grin.",
+      "signatureDetails": [
+        "Tapered conical orange root body with subtle horizontal root-ridge lines",
+        "Three lively arched leafy green carrot-top stems sprouting from the crown",
+        "Warm tangerine-orange shading",
+        "Stubby dark-orange arms and feet"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "hard_hat",
+        "bamboo",
+        "party",
+        "glasses",
+        "beanie"
+      ],
+      "boomerangStyle": "Bright carrot-orange boomerang (#e8874d)."
+    },
+    {
+      "id": "burger",
+      "index": 12,
+      "name": "Burger",
+      "sourceName": "Burger",
+      "emoji": "🍔",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Burger",
+      "dlc": "Grilling Spree",
+      "sharesSlotWith": "bread",
+      "silhouette": "Chunky stacked cheeseburger tower: golden sesame-seeded domed top bun, ruffled bright-green lettuce leaf, melting square cheddar cheese corners, thick seared brown beef patty, and flat golden bottom bun.",
+      "palette": {
+        "primary": "#f0c273",
+        "secondary": "#7c3f1d",
+        "accent": "#4ade80",
+        "detail": "#facc15",
+        "outline": "#5c2e14",
+        "blade": "#f0c273"
+      },
+      "faceStyle": "Chill laid-back expression perched on the domed top bun (gets hyped on kills): relaxed cool eyes and an easygoing grin.",
+      "signatureDetails": [
+        "Domed golden brioche top bun speckled with pale sesame seeds",
+        "Crisp wavy green lettuce ruffle peeking around the waist",
+        "Pointed triangular melted yellow cheddar cheese corners drooping over the patty",
+        "Char-grilled brown beef patty sandwiched over a sturdy bottom bun"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "chef",
+        "baseball_cap_green",
+        "aviators",
+        "pirate",
+        "beanie"
+      ],
+      "boomerangStyle": "Golden sesame-bun boomerang (#f0c273)."
+    },
+    {
+      "id": "hot_sauce",
+      "index": 13,
+      "name": "Hot Sauce",
+      "sourceName": "HotSauce",
+      "emoji": "🌶️",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Hot_Sauce",
+      "dlc": "Grilling Spree",
+      "sharesSlotWith": "watermelon",
+      "silhouette": "Sleek cylindrical glass hot-sauce bottle filled with fiery red sauce, tapering through a narrow shoulder and tall neck capped with a bright red/black screw cap and a bold cream-and-yellow front chili label.",
+      "palette": {
+        "primary": "#f43530",
+        "secondary": "#b91c1c",
+        "accent": "#fef08a",
+        "detail": "#1f2937",
+        "outline": "#7f1d1d",
+        "blade": "#f43530"
+      },
+      "faceStyle": "Deadpan, stoic, completely unbothered expression devoid of emotion: half-lidded flat eyes and a straight neutral mouth.",
+      "signatureDetails": [
+        "Tall tapered glass bottle silhouette with narrow neck and ribbed cap",
+        "Wraparound vintage cream/yellow spice label band with chili motif",
+        "Shatters glass and spills fiery red hot sauce puddles on death",
+        "Stubby crimson-red limbs"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "witch",
+        "wizard",
+        "top_hat",
+        "sombrero",
+        "halo"
+      ],
+      "boomerangStyle": "Fiery chili-red boomerang (#f43530)."
+    },
+    {
+      "id": "boba_tea",
+      "index": 14,
+      "name": "Boba Tea",
+      "sourceName": "BubbleTea",
+      "emoji": "🧋",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Boba_Tea",
+      "dlc": "Fresh Flavors Pack",
+      "sharesSlotWith": "eggplant",
+      "silhouette": "Tapered translucent plastic boba cup filled with creamy taro-lavender milk tea, layered with glossy dark-brown tapioca pearls clustered at the base, topped with a sealed dome lid and a wide angled pastel straw.",
+      "palette": {
+        "primary": "#d399ff",
+        "secondary": "#f3e8ff",
+        "accent": "#3b1f14",
+        "detail": "#ff79b0",
+        "outline": "#581c87",
+        "blade": "#d399ff"
+      },
+      "faceStyle": "Very happy bubbly expression on the smooth cup front: bright cheerful eyes with big glints and a sweet joyful smile.",
+      "signatureDetails": [
+        "Tapered cup body filled with pastel taro-purple milk tea",
+        "Cluster of round dark-brown glossy tapioca boba pearls visible along the bottom rim",
+        "Clear domed snap-on lid with wide angled striped drinking straw poking out",
+        "Spills taro tea and scattering pearls on death"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "cat_ears",
+        "flower",
+        "glasses",
+        "cherry",
+        "halo"
+      ],
+      "boomerangStyle": "Pastel taro-lavender boomerang (#d399ff)."
+    },
+    {
+      "id": "fries",
+      "index": 15,
+      "name": "Fries",
+      "sourceName": "Chips",
+      "emoji": "🍟",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Fries",
+      "dlc": "Fresh Flavors Pack",
+      "sharesSlotWith": "banana",
+      "silhouette": "Classic scooped red-and-white fast-food fry carton overflowing with a jagged fan-crown of crispy golden-yellow French fry sticks sticking upright at varied heights.",
+      "palette": {
+        "primary": "#f2d131",
+        "secondary": "#dc2626",
+        "accent": "#fef08a",
+        "detail": "#f8fafc",
+        "outline": "#991b1b",
+        "blade": "#f2d131"
+      },
+      "faceStyle": "Quirky deadpan/mischievous neutral expression on the red carton front with two tiny cute vampiric buck teeth ('vamp-fry-re') peeking down from the mouth.",
+      "signatureDetails": [
+        "Tapered red cardboard fry scoop with curved front cutout rim",
+        "Bundle of 7-9 crisp rectangular golden French fries fanning out of the top",
+        "Signature two tiny fang/buck teeth peeking out of the smile",
+        "Canonical best friends with Burger; scatters fries when sliced"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "baseball_cap_blue",
+        "aviators",
+        "party",
+        "beanie",
+        "fork"
+      ],
+      "boomerangStyle": "Crispy golden-fry yellow boomerang (#f2d131)."
+    },
+    {
+      "id": "pineapple",
+      "index": 16,
+      "name": "Pineapple",
+      "sourceName": "Pineapple",
+      "emoji": "🍍",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Pineapple",
+      "dlc": "Fresh Flavors Pack",
+      "sharesSlotWith": "carrot",
+      "silhouette": "Plump barrel-shaped golden-amber tropical pineapple with a diamond cross-hatched textured skin pattern, crowned by a spiky rosette tuft of sharp emerald-green sword leaves.",
+      "palette": {
+        "primary": "#fd9511",
+        "secondary": "#facc15",
+        "accent": "#22c55e",
+        "detail": "#b45309",
+        "outline": "#92400e",
+        "blade": "#fd9511"
+      },
+      "faceStyle": "Fun, quirky, cheeky expression ('bleh :p'): playful shining eyes and a silly tongue-out sideways smirk.",
+      "signatureDetails": [
+        "Rounded golden-orange oval fruit body with diamond lattice scale ridges",
+        "Layered spiky crown of arched green tropical pineapple leaves",
+        "Cheeky playful tongue-out face detail",
+        "Stubby golden-amber arms and feet"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "aviators",
+        "snorkel",
+        "straw_boater",
+        "sombrero",
+        "pirate"
+      ],
+      "boomerangStyle": "Vibrant tropical-tangerine boomerang (#fd9511)."
+    },
+    {
+      "id": "ramen",
+      "index": 17,
+      "name": "Ramen",
+      "sourceName": "Ramen",
+      "emoji": "🍜",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Ramen",
+      "dlc": "Fresh Flavors Pack",
+      "sharesSlotWith": "coffee",
+      "silhouette": "Deep rounded ceramic Japanese ramen bowl (warm ivory/cream exterior with crimson rim pattern) brimming with curly golden ramen noodles, pink-swirl narutomaki fishcake, halved soft-boiled egg, green scallions, and two wooden chopsticks resting diagonally on top.",
+      "palette": {
+        "primary": "#e4dac9",
+        "secondary": "#dc2626",
+        "accent": "#fbbf24",
+        "detail": "#f472b6",
+        "outline": "#78350f",
+        "blade": "#e4dac9"
+      },
+      "faceStyle": "Blissful noodle-slurping expression on the bowl front: happy squinting/bright eyes and a cute slurping O-mouth.",
+      "signatureDetails": [
+        "Wide curved porcelain ramen bowl with red decorative rim stripe",
+        "Mounded wavy yellow noodles crowned with pink-swirl narutomaki and nori sheet",
+        "Pair of angled wooden chopsticks perched like hairpins on top",
+        "Spills savory golden broth when sliced"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "chef",
+        "korean_gat",
+        "flower",
+        "glasses",
+        "halo"
+      ],
+      "boomerangStyle": "Warm ceramic-cream boomerang (#e4dac9)."
+    },
+    {
+      "id": "chocolate",
+      "index": 18,
+      "name": "Chocolate",
+      "sourceName": "Chocolate",
+      "emoji": "🍫",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Chocolate",
+      "dlc": "Just Desserts DLC",
+      "sharesSlotWith": "ice_cream",
+      "silhouette": "Chunky rectangular segmented milk-chocolate bar with a neat corner bite missing from the upper-right square, lower half snugly wrapped in a shiny mint-teal foil/paper sleeve with jagged torn top edge.",
+      "palette": {
+        "primary": "#5ed7b0",
+        "secondary": "#6b3a24",
+        "accent": "#a7f3d0",
+        "detail": "#3f1f12",
+        "outline": "#14532d",
+        "blade": "#5ed7b0"
+      },
+      "faceStyle": "Very happy upbeat sweet expression centered on the upper chocolate squares (or wrapper front): joyful sparkling eyes and a bright grin.",
+      "signatureDetails": [
+        "Beveled grid of molded rectangular milk-chocolate squares",
+        "Distinct curved bite-mark cutout missing from one top corner",
+        "Glossy mint-aqua / light blue-green paper wrapper hugging the lower half",
+        "Dark forest-green stubby hands and legs"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "bow",
+        "top_hat",
+        "party",
+        "glasses",
+        "chef"
+      ],
+      "boomerangStyle": "Mint-wrapper aqua boomerang (#5ed7b0)."
+    },
+    {
+      "id": "jello",
+      "index": 19,
+      "name": "Jello",
+      "sourceName": "Jelly",
+      "emoji": "🍮",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Jello",
+      "dlc": "Just Desserts DLC",
+      "sharesSlotWith": "donut",
+      "silhouette": "Translucent wobbly fluted dome/frustum of glossy raspberry-pink gelatin dessert with scalloped vertical ribs around its skirt and a neat tuft of fluffy white whipped cream on top.",
+      "palette": {
+        "primary": "#e5539a",
+        "secondary": "#f472b6",
+        "accent": "#fff7ed",
+        "detail": "#be185d",
+        "outline": "#831843",
+        "blade": "#e5539a"
+      },
+      "faceStyle": "Super bouncy cheerful expression: big glossy excited eyes with bright specular glints and a wide wobbly smile.",
+      "signatureDetails": [
+        "Scalloped fluted-mold translucent berry-pink gelatin body",
+        "Glossy translucent sheen with bright rim highlights",
+        "Optional dollop of swirled white whipped cream crowning the flat top",
+        "Stubby magenta-pink arms and feet"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "cherry",
+        "bow",
+        "party",
+        "flower",
+        "halo"
+      ],
+      "boomerangStyle": "Glossy raspberry-jello pink boomerang (#e5539a)."
+    },
+    {
+      "id": "grapes",
+      "index": 20,
+      "name": "Grapes",
+      "sourceName": "Grapes",
+      "emoji": "🍇",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Grapes",
+      "dlc": "Just Desserts DLC",
+      "sharesSlotWith": "avocado",
+      "silhouette": "Plump triangular cluster of shiny round green grapes packed tightly into a bunch tapering toward the bottom, topped with a curly woody brown vine stem and a single broad green grape leaf.",
+      "palette": {
+        "primary": "#92db5e",
+        "secondary": "#65a30d",
+        "accent": "#d9f99d",
+        "detail": "#78350f",
+        "outline": "#365314",
+        "blade": "#92db5e"
+      },
+      "faceStyle": "Feisty angry grumpy expression (sour grapes!): angled determined scowl eyes and a fierce little frown.",
+      "signatureDetails": [
+        "Cluster of overlapping glossy spherical lime-green grapes forming a V-shaped bunch",
+        "Twisted brown woody grapevine stem at the crown with a curling tendril",
+        "Single broad veined green grape leaf perched by the stem",
+        "Splits into scattering individual grape spheres when sliced"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "horns",
+        "viking",
+        "beanie",
+        "glasses",
+        "wizard"
+      ],
+      "boomerangStyle": "Crisp vineyard-green boomerang (#92db5e)."
+    },
+    {
+      "id": "salt_and_pepper",
+      "index": 21,
+      "name": "Salt and Pepper",
+      "sourceName": "SaltAndPepper",
+      "emoji": "🧂",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Salt_and_Pepper",
+      "dlc": "Just Desserts DLC",
+      "sharesSlotWith": "sushi",
+      "silhouette": "Conjoined twin glass spice shakers standing side by side — white salt shaker on one side and speckled charcoal pepper shaker on the other — each with fluted octagonal glass walls and a perforated silver dome cap.",
+      "palette": {
+        "primary": "#829ea6",
+        "secondary": "#f8fafc",
+        "accent": "#334155",
+        "detail": "#cbd5e1",
+        "outline": "#1e293b",
+        "blade": "#829ea6"
+      },
+      "faceStyle": "Unique DUAL-FACE Yin-and-Yang design: the white Salt twin wears a sunny cheerful smile while the dark Pepper twin wears a grumpy/cheeky scowl!",
+      "signatureDetails": [
+        "Two side-by-side miniature glass shakers moving as one conjoined duo",
+        "White crystalline salt interior on one half, dark speckled black pepper on the other",
+        "Twin shiny metallic silver perforated dome shaker lids on top",
+        "Spills salt and pepper grains when sliced apart"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "chef",
+        "top_hat",
+        "glasses",
+        "graduation",
+        "halo"
+      ],
+      "boomerangStyle": "Cool metallic slate-silver boomerang (#829ea6)."
+    },
+    {
+      "id": "fish",
+      "index": 22,
+      "name": "Fish",
+      "sourceName": "Fish",
+      "emoji": "🐟",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Characters",
+      "dlc": "Street Food DLC",
+      "sharesSlotWith": null,
+      "silhouette": "Plump upright turquoise-blue coastal fish standing on stubby legs with a rounded tapered torpedo body, flared forked tailfin behind/below, ridged dorsal crest fin on top, cute side pectoral fins, and pale silver-aqua belly.",
+      "palette": {
+        "primary": "#00aef3",
+        "secondary": "#7dd3fc",
+        "accent": "#e0f2fe",
+        "detail": "#0284c7",
+        "outline": "#0c4a6e",
+        "blade": "#00aef3"
+      },
+      "faceStyle": "Goofy slippery fish expression: wide glossy side-set fish eyes and a cute plump animated O-shaped fish-lip mouthplate.",
+      "signatureDetails": [
+        "Glossy vibrant azure-blue scales with pale silvery-cyan belly gradient",
+        "Scalloped dorsal fin crest running along the crown and fanned caudal tailfin",
+        "Distinct animated fish-lip mouthplate and expressive round eyes",
+        "Reveals classic cartoon fishbone skeleton when sliced"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "snorkel",
+        "captain",
+        "pirate",
+        "straw_boater",
+        "aviators"
+      ],
+      "boomerangStyle": "Oceanic sky-cyan boomerang (#00aef3)."
+    },
+    {
+      "id": "coconut",
+      "index": 23,
+      "name": "Coconut",
+      "sourceName": "Coconut",
+      "emoji": "🥥",
+      "wikiUrl": "https://boomerangfu.fandom.com/wiki/Characters",
+      "dlc": "Street Food DLC",
+      "sharesSlotWith": null,
+      "silhouette": "Sturdy rounded-oval rough-fibrous tropical brown coconut ('a tough nut to crack') with subtle fibrous hair ridges, dark espresso bowling-ball dimples on the crown/back, and crisp snowy-white inner flesh seam.",
+      "palette": {
+        "primary": "#945d3e",
+        "secondary": "#6b3e26",
+        "accent": "#f8fafc",
+        "detail": "#4a2816",
+        "outline": "#3b1d0e",
+        "blade": "#945d3e"
+      },
+      "faceStyle": "Tough-yet-chill island fighter expression: confident dark glossy eyes and a sturdy determined smirk.",
+      "signatureDetails": [
+        "Oval textured cocoa-brown fibrous outer shell with subtle vertical grain lines",
+        "Characteristic trio of dark coconut dimple pores near the top",
+        "Crisp white inner coconut meat revealed when cracked/sliced",
+        "Stubby rich-brown arms and feet"
+      ],
+      "costumesOrHats": [
+        "crown",
+        "straw_boater",
+        "snorkel",
+        "pirate",
+        "flower",
+        "aviators"
+      ],
+      "boomerangStyle": "Warm toasted-coconut brown boomerang (#945d3e)."
+    }
+  ]
+}

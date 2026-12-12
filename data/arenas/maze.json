@@ -1,0 +1,908 @@
+{
+  "id": "maze",
+  "name": "Maze",
+  "source_scene": "Assets/Scenes/LevelMaze.unity",
+  "box_center_wu": [
+    0.0,
+    0.0
+  ],
+  "box_rot_deg": 0.0,
+  "bounds": {
+    "min_x": -15.949,
+    "max_x": 15.949,
+    "min_y": -12.5313,
+    "max_y": 12.5313
+  },
+  "solid_walls": [
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -11.5417,
+          "y": -4.7848
+        },
+        {
+          "x": -11.3103,
+          "y": -3.336
+        },
+        {
+          "x": -12.2146,
+          "y": -2.7537
+        },
+        {
+          "x": -13.6194,
+          "y": -3.0692
+        },
+        {
+          "x": -13.8909,
+          "y": -4.5998
+        },
+        {
+          "x": -12.2999,
+          "y": -5.2257
+        }
+      ],
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 14.9913,
+          "y": 1.48
+        },
+        {
+          "x": 15.9591,
+          "y": 2.5826
+        },
+        {
+          "x": 15.5043,
+          "y": 3.5573
+        },
+        {
+          "x": 14.1474,
+          "y": 4.0389
+        },
+        {
+          "x": 13.102,
+          "y": 2.8883
+        },
+        {
+          "x": 14.1148,
+          "y": 1.5109
+        }
+      ],
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 13.872,
+          "y": -0.63
+        },
+        {
+          "x": 13.9877,
+          "y": 0.3841
+        },
+        {
+          "x": 13.5356,
+          "y": 0.7917
+        },
+        {
+          "x": 12.8332,
+          "y": 0.5709
+        },
+        {
+          "x": 12.6974,
+          "y": -0.5006
+        },
+        {
+          "x": 13.4929,
+          "y": -0.9387
+        }
+      ],
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -10.8028,
+          "y": 6.8301
+        },
+        {
+          "x": -10.3562,
+          "y": 5.4326
+        },
+        {
+          "x": -9.2864,
+          "y": 5.3205
+        },
+        {
+          "x": -8.1748,
+          "y": 6.2355
+        },
+        {
+          "x": -8.6226,
+          "y": 7.7242
+        },
+        {
+          "x": -10.3249,
+          "y": 7.5655
+        }
+      ],
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -12.1016,
+          "y": -4.202
+        },
+        {
+          "x": -11.55,
+          "y": -5.4549
+        },
+        {
+          "x": -10.3074,
+          "y": -5.5641
+        },
+        {
+          "x": -10.2635,
+          "y": -3.358
+        },
+        {
+          "x": -11.4886,
+          "y": -3.1423
+        }
+      ],
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 8.0114,
+          "y": -11.737
+        },
+        {
+          "x": 9.1038,
+          "y": -10.9119
+        },
+        {
+          "x": 8.9242,
+          "y": -9.6775
+        },
+        {
+          "x": 6.7672,
+          "y": -10.1423
+        },
+        {
+          "x": 6.8391,
+          "y": -11.3841
+        }
+      ],
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 15.9883,
+          "y": 0.4951
+        },
+        {
+          "x": 15.927,
+          "y": 1.6988
+        },
+        {
+          "x": 15.3243,
+          "y": 2.6955
+        },
+        {
+          "x": 14.3599,
+          "y": 2.9623
+        },
+        {
+          "x": 13.3735,
+          "y": 2.3671
+        },
+        {
+          "x": 13.4777,
+          "y": 0.258
+        },
+        {
+          "x": 15.1602,
+          "y": -0.2192
+        }
+      ],
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -0.2848,
+      "cy": -8.5441,
+      "half_w": 0.2848,
+      "half_h": 1.8512,
+      "angle_rad": 0.0,
+      "tag": "moving_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 1.424,
+      "cy": 0.2848,
+      "half_w": 1.9936,
+      "half_h": 0.2848,
+      "angle_rad": 0.0,
+      "tag": "moving_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 8.8289,
+      "cy": 10.5377,
+      "half_w": 1.9936,
+      "half_h": 0.2848,
+      "angle_rad": 0.0,
+      "tag": "moving_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -11.5117,
+      "cy": -5.6277,
+      "half_w": 1.1392,
+      "half_h": 1.1392,
+      "angle_rad": 3.1416,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 12.1326,
+      "cy": 3.7024,
+      "half_w": 0.2848,
+      "half_h": 1.5133,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -8.5441,
+      "cy": 10.5377,
+      "half_w": 0.2848,
+      "half_h": 1.9143,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 14.6389,
+      "cy": 7.1201,
+      "half_w": 0.2848,
+      "half_h": 1.1807,
+      "angle_rad": 1.5708,
+      "tag": "perimeter_stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -7.1201,
+      "cy": -1.6291,
+      "half_w": 0.2848,
+      "half_h": 1.8459,
+      "angle_rad": 3.1416,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -14.2401,
+      "cy": 0.2848,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": -1.5708,
+      "tag": "perimeter_stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -1.7088,
+      "cy": -10.5377,
+      "half_w": 0.2848,
+      "half_h": 1.8584,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -8.5441,
+      "cy": 0.2848,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 5.2119,
+      "cy": -3.1328,
+      "half_w": 0.2848,
+      "half_h": 1.8175,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 11.9617,
+      "cy": 0.2848,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 7.1201,
+      "cy": -1.6576,
+      "half_w": 0.2848,
+      "half_h": 1.4897,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -11.506,
+      "cy": -10.5377,
+      "half_w": 0.2848,
+      "half_h": 1.9289,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 8.7264,
+      "cy": 3.7024,
+      "half_w": 0.2848,
+      "half_h": 1.7928,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 6.5505,
+      "cy": -11.3921,
+      "half_w": 0.2848,
+      "half_h": 1.1107,
+      "angle_rad": 3.1416,
+      "tag": "perimeter_stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -5.2233,
+      "cy": 3.7024,
+      "half_w": 0.2848,
+      "half_h": 1.5625,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -13.3857,
+      "cy": -5.6961,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 3.7024,
+      "cy": 1.7088,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -9.9681,
+      "cy": 2.2784,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -0.2848,
+      "cy": 8.9029,
+      "half_w": 0.2848,
+      "half_h": 1.9462,
+      "angle_rad": 3.1416,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -13.3857,
+      "cy": -9.0112,
+      "half_w": 0.2848,
+      "half_h": 1.8146,
+      "angle_rad": 3.1416,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -10.5377,
+      "cy": -5.6961,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -13.3857,
+      "cy": 8.5441,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -5.1265,
+      "cy": 10.5377,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -3.7024,
+      "cy": 5.1265,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -13.3857,
+      "cy": 5.1265,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -1.9708,
+      "cy": 3.7024,
+      "half_w": 0.2848,
+      "half_h": 1.8165,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -8.2593,
+      "cy": -10.5377,
+      "half_w": 0.2848,
+      "half_h": 1.6155,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 13.3857,
+      "cy": -5.1265,
+      "half_w": 0.2848,
+      "half_h": 1.8565,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -3.7024,
+      "cy": -1.481,
+      "half_w": 0.2848,
+      "half_h": 1.4819,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 3.7024,
+      "cy": 4.9157,
+      "half_w": 0.2848,
+      "half_h": 1.8791,
+      "angle_rad": 3.1416,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 5.1265,
+      "cy": -7.1201,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -8.1169,
+      "cy": 6.8353,
+      "half_w": 0.2848,
+      "half_h": 1.2816,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -8.6865,
+      "cy": -7.1201,
+      "half_w": 0.2848,
+      "half_h": 1.7735,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 13.3857,
+      "cy": -8.4302,
+      "half_w": 0.2848,
+      "half_h": 1.8129,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -11.9617,
+      "cy": 10.5377,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 12.3206,
+      "cy": 10.5377,
+      "half_w": 0.2848,
+      "half_h": 1.5172,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -5.2062,
+      "cy": -3.1328,
+      "half_w": 0.2848,
+      "half_h": 1.8445,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -5.1265,
+      "cy": -10.5377,
+      "half_w": 0.2848,
+      "half_h": 1.9223,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 13.3857,
+      "cy": 8.5441,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -9.9681,
+      "cy": 5.4113,
+      "half_w": 0.2848,
+      "half_h": 1.5379,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 8.5441,
+      "cy": -3.1328,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 11.6769,
+      "cy": -7.1201,
+      "half_w": 0.2848,
+      "half_h": 1.4451,
+      "angle_rad": 1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 8.4074,
+      "cy": -10.5377,
+      "half_w": 0.2848,
+      "half_h": 1.7943,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 7.1201,
+      "cy": 8.5441,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 3.1416,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 1.7088,
+      "cy": -10.5377,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 13.3857,
+      "cy": -1.7088,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 3.1416,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -11.3921,
+      "cy": 0.2848,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -0.2848,
+      "cy": -1.8455,
+      "half_w": 0.2848,
+      "half_h": 1.8797,
+      "angle_rad": 0.0,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -0.2848,
+      "cy": 2.1645,
+      "half_w": 0.2848,
+      "half_h": 1.7996,
+      "angle_rad": 3.1416,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 1.7088,
+      "cy": -7.1201,
+      "half_w": 0.2848,
+      "half_h": 1.8996,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 10.5377,
+      "cy": 5.1265,
+      "half_w": 0.2848,
+      "half_h": 1.7088,
+      "angle_rad": 3.1416,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 1.4411,
+      "cy": 10.5377,
+      "half_w": 0.2848,
+      "half_h": 2.0506,
+      "angle_rad": -1.5708,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false
+    }
+  ],
+  "breakable_props": [],
+  "lethal_hazards": [],
+  "floor_shapes": [
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 0.0,
+      "half_w": 36.4548,
+      "half_h": 34.1763,
+      "angle_rad": 0.0
+    }
+  ],
+  "wet_floor_shapes": [],
+  "player_spawns": [
+    {
+      "x": -8.8289,
+      "y": 8.5441
+    },
+    {
+      "x": -11.6769,
+      "y": -8.5783
+    },
+    {
+      "x": 11.7339,
+      "y": -1.7088
+    },
+    {
+      "x": 5.1265,
+      "y": 8.5441
+    },
+    {
+      "x": -5.6961,
+      "y": 0.5696
+    },
+    {
+      "x": 12.5313,
+      "y": 5.6961
+    }
+  ],
+  "powerup_spawns": [
+    {
+      "x": 1.1867,
+      "y": 5.4112
+    },
+    {
+      "x": -2.3734,
+      "y": -7.5757
+    },
+    {
+      "x": 8.3068,
+      "y": -5.4112
+    },
+    {
+      "x": -2.3734,
+      "y": 8.658
+    },
+    {
+      "x": -5.9334,
+      "y": -5.4112
+    },
+    {
+      "x": 4.7467,
+      "y": 8.658
+    }
+  ]
+}

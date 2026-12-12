@@ -30,6 +30,33 @@ def validate_against_schema(doc: dict, schema_path: Path, label: str) -> list[st
     return errors
 
 
+def _point_in_shape(px: float, py: float, sh: dict) -> bool:
+    t = sh["type"]
+    if t == "obb":
+        dx = px - sh["cx"]
+        dy = py - sh["cy"]
+        ca = math.cos(-sh["angle_rad"])
+        sa = math.sin(-sh["angle_rad"])
+        lx = dx * ca - dy * sa
+        ly = dx * sa + dy * ca
+        return abs(lx) <= sh["half_w"] and abs(ly) <= sh["half_h"]
+    if t == "circle":
+        return (px - sh["cx"]) ** 2 + (py - sh["cy"]) ** 2 <= sh["radius"] ** 2
+    if t == "polygon":
+        pts = [(v["x"], v["y"]) for v in sh["vertices"]]
+        inside = False
+        n = len(pts)
+        j = n - 1
+        for i in range(n):
+            xi, yi = pts[i]
+            xj, yj = pts[j]
+            if ((yi > py) != (yj > py)) and (px < (xj - xi) * (py - yi) / ((yj - yi) + 1e-12) + xi):
+                inside = not inside
+            j = i
+        return inside
+    return False
+
+
 def check_arena_semantics(arena: dict, constants: dict | None, label: str) -> list[str]:
     errors: list[str] = []
     b = arena["bounds"]
@@ -38,10 +65,13 @@ def check_arena_semantics(arena: dict, constants: dict | None, label: str) -> li
 
     player_r = constants["movement"]["player_radius"] if constants else 0.5
     spawns = arena["player_spawns"]
+    floor_shapes = arena.get("floor_shapes") or []
     for i, sp in enumerate(spawns):
         x, y = sp["x"], sp["y"]
         if not (b["min_x"] + player_r <= x <= b["max_x"] - player_r and b["min_y"] + player_r <= y <= b["max_y"] - player_r):
             errors.append(f"[{label}] player_spawns[{i}] ({x}, {y}) is outside safe arena bounds.")
+        if floor_shapes and not any(_point_in_shape(x, y, fsh) for fsh in floor_shapes):
+            errors.append(f"[{label}] player_spawns[{i}] ({x}, {y}) is not on any floor_shapes polygon.")
         for j in range(i + 1, len(spawns)):
             dx = x - spawns[j]["x"]
             dy = y - spawns[j]["y"]

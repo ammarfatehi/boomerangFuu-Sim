@@ -1,0 +1,694 @@
+{
+  "id": "slide_traps",
+  "name": "Slide Traps",
+  "source_scene": "Assets/Scenes/LevelSlideTraps.unity",
+  "box_center_wu": [
+    0.0,
+    0.0
+  ],
+  "box_rot_deg": 0.0,
+  "bounds": {
+    "min_x": -19.9362,
+    "max_x": 19.9362,
+    "min_y": -13.6705,
+    "max_y": 13.6705
+  },
+  "solid_walls": [
+    {
+      "type": "circle",
+      "cx": -18.1382,
+      "cy": -3.4038,
+      "radius": 0.2278,
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 20.1754,
+      "cy": 11.6427,
+      "radius": 0.5517,
+      "tag": "perimeter_tree_green",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 13.7218,
+      "cy": -10.3896,
+      "radius": 0.2506,
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -17.2078,
+      "cy": -2.3057,
+      "radius": 0.2584,
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -18.5748,
+      "cy": -3.4803,
+      "radius": 0.2584,
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": -17.6521,
+      "cy": -2.8036,
+      "radius": 0.2584,
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "circle",
+      "cx": 14.4281,
+      "cy": -11.4946,
+      "radius": 0.1994,
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 13.2588,
+          "y": 17.8931
+        },
+        {
+          "x": 11.1736,
+          "y": 17.8525
+        },
+        {
+          "x": 11.147,
+          "y": 15.8511
+        },
+        {
+          "x": 9.3226,
+          "y": 15.7901
+        },
+        {
+          "x": 9.3721,
+          "y": 13.7607
+        },
+        {
+          "x": 13.2159,
+          "y": 13.7991
+        }
+      ],
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 30.539,
+          "y": 20.6541
+        },
+        {
+          "x": 33.604,
+          "y": 13.7857
+        },
+        {
+          "x": 49.9501,
+          "y": 21.1327
+        },
+        {
+          "x": 48.6334,
+          "y": 29.665
+        },
+        {
+          "x": 51.2851,
+          "y": 33.4406
+        },
+        {
+          "x": 50.4063,
+          "y": 35.8136
+        },
+        {
+          "x": 54.0174,
+          "y": 39.0061
+        },
+        {
+          "x": 48.5493,
+          "y": 50.9542
+        },
+        {
+          "x": 43.8582,
+          "y": 50.5422
+        },
+        {
+          "x": 42.3624,
+          "y": 53.2073
+        },
+        {
+          "x": 31.0368,
+          "y": 51.071
+        },
+        {
+          "x": 28.8954,
+          "y": 53.6309
+        },
+        {
+          "x": 15.2553,
+          "y": 49.284
+        },
+        {
+          "x": 13.7308,
+          "y": 45.2348
+        },
+        {
+          "x": 17.7988,
+          "y": 32.3197
+        },
+        {
+          "x": 22.3051,
+          "y": 31.2617
+        },
+        {
+          "x": 27.6128,
+          "y": 19.4816
+        }
+      ],
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 19.9476,
+      "cy": -12.7478,
+      "half_w": 0.8544,
+      "half_h": 0.4272,
+      "angle_rad": -2.3544,
+      "tag": "perimeter_onsenstool_4",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -12.8104,
+      "cy": 13.7845,
+      "half_w": 0.8544,
+      "half_h": 0.4272,
+      "angle_rad": 0.7854,
+      "tag": "perimeter_onsenstool_2",
+      "is_interactive": true,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -15.1629,
+      "cy": -7.9745,
+      "half_w": 1.2588,
+      "half_h": 0.8544,
+      "angle_rad": 0.0,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 15.0946,
+      "cy": 8.601,
+      "half_w": 1.2588,
+      "half_h": 0.8544,
+      "angle_rad": 3.1416,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -8.2593,
+      "cy": 0.0,
+      "half_w": 5.6961,
+      "half_h": 1.1392,
+      "angle_rad": 0.0,
+      "tag": "bathbrush_mover",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 8.2593,
+      "cy": 0.0,
+      "half_w": 5.6961,
+      "half_h": 1.1392,
+      "angle_rad": 0.0,
+      "tag": "bathbrush_mover",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -19.2128,
+      "cy": 14.468,
+      "half_w": 4.8416,
+      "half_h": 1.1392,
+      "angle_rad": 0.0,
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -2.7398,
+      "cy": 6.6359,
+      "half_w": 2.5632,
+      "half_h": 0.8544,
+      "angle_rad": -0.7854,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 2.6828,
+      "cy": -6.4195,
+      "half_w": 2.5632,
+      "half_h": 0.8544,
+      "angle_rad": 2.3562,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": 6.0321,
+      "cy": -8.0884,
+      "half_w": 1.9936,
+      "half_h": 0.8544,
+      "angle_rad": 3.1416,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -16.6724,
+      "cy": -14.8439,
+      "half_w": 4.8416,
+      "half_h": 1.1392,
+      "angle_rad": 0.0,
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    },
+    {
+      "type": "obb",
+      "cx": -6.7213,
+      "cy": 8.2821,
+      "half_w": 2.5632,
+      "half_h": 0.8544,
+      "angle_rad": 0.0,
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
+    }
+  ],
+  "breakable_props": [
+    {
+      "id": "slide_traps_prop_01",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": 18.4723,
+        "cy": -6.915,
+        "radius": 0.3987,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "slide_traps_prop_02",
+      "kind": "pot",
+      "shape": {
+        "type": "circle",
+        "cx": -19.1615,
+        "cy": 6.7441,
+        "radius": 0.3418,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "slide_traps_prop_03",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": 19.6172,
+        "cy": -7.6612,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 2.2089,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "slide_traps_prop_04",
+      "kind": "crate",
+      "shape": {
+        "type": "obb",
+        "cx": -20.3349,
+        "cy": 7.8264,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 1.2815,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    }
+  ],
+  "lethal_hazards": [],
+  "floor_shapes": [
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 0.0,
+      "half_w": 56.9606,
+      "half_h": 34.1763,
+      "angle_rad": 0.0
+    }
+  ],
+  "wet_floor_shapes": [
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -18.8459,
+          "y": 6.0606
+        },
+        {
+          "x": -37.0073,
+          "y": 6.0606
+        },
+        {
+          "x": -37.0073,
+          "y": -10.7086
+        },
+        {
+          "x": -5.2893,
+          "y": -10.7387
+        },
+        {
+          "x": -3.9243,
+          "y": -10.9345
+        },
+        {
+          "x": -2.9317,
+          "y": -11.5513
+        },
+        {
+          "x": -2.5555,
+          "y": -12.7418
+        },
+        {
+          "x": -2.5404,
+          "y": -17.0996
+        },
+        {
+          "x": 6.5448,
+          "y": -17.1144
+        },
+        {
+          "x": 8.1186,
+          "y": -16.6392
+        },
+        {
+          "x": 8.5378,
+          "y": -14.9893
+        },
+        {
+          "x": 8.5456,
+          "y": -9.2495
+        },
+        {
+          "x": 8.0709,
+          "y": -8.3174
+        },
+        {
+          "x": 6.8021,
+          "y": -7.9823
+        },
+        {
+          "x": 3.9708,
+          "y": -7.9916
+        },
+        {
+          "x": -5.139,
+          "y": 1.1164
+        },
+        {
+          "x": -10.626,
+          "y": 1.131
+        },
+        {
+          "x": -11.2126,
+          "y": 0.6997
+        },
+        {
+          "x": -11.3416,
+          "y": -0.4409
+        },
+        {
+          "x": -11.8038,
+          "y": -2.232
+        },
+        {
+          "x": -13.0661,
+          "y": -2.5038
+        },
+        {
+          "x": -13.461,
+          "y": -0.9375
+        },
+        {
+          "x": -14.235,
+          "y": 1.4522
+        }
+      ]
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 18.2273,
+          "y": -5.4659
+        },
+        {
+          "x": 18.8324,
+          "y": -5.8852
+        },
+        {
+          "x": 19.6445,
+          "y": -6.0741
+        },
+        {
+          "x": 37.0073,
+          "y": -6.0606
+        },
+        {
+          "x": 37.0073,
+          "y": 10.7086
+        },
+        {
+          "x": 5.3547,
+          "y": 10.7198
+        },
+        {
+          "x": 3.8387,
+          "y": 10.9235
+        },
+        {
+          "x": 2.8648,
+          "y": 11.6146
+        },
+        {
+          "x": 2.5516,
+          "y": 12.7429
+        },
+        {
+          "x": 2.5404,
+          "y": 17.0996
+        },
+        {
+          "x": -6.4769,
+          "y": 17.1082
+        },
+        {
+          "x": -7.5675,
+          "y": 16.9188
+        },
+        {
+          "x": -8.2844,
+          "y": 16.3199
+        },
+        {
+          "x": -8.5374,
+          "y": 15.0409
+        },
+        {
+          "x": -8.5357,
+          "y": 9.583
+        },
+        {
+          "x": -8.3884,
+          "y": 8.7366
+        },
+        {
+          "x": -7.8031,
+          "y": 8.2291
+        },
+        {
+          "x": -6.8144,
+          "y": 7.9829
+        },
+        {
+          "x": -3.9708,
+          "y": 7.9916
+        },
+        {
+          "x": 5.139,
+          "y": -1.1164
+        },
+        {
+          "x": 10.7249,
+          "y": -1.1299
+        },
+        {
+          "x": 11.1774,
+          "y": -0.86
+        },
+        {
+          "x": 11.3131,
+          "y": -0.4302
+        },
+        {
+          "x": 11.3933,
+          "y": 3.0143
+        },
+        {
+          "x": 12.1418,
+          "y": 4.5527
+        },
+        {
+          "x": 12.7769,
+          "y": 4.3233
+        },
+        {
+          "x": 13.8162,
+          "y": 2.9018
+        },
+        {
+          "x": 13.8947,
+          "y": -0.7554
+        },
+        {
+          "x": 14.1938,
+          "y": -1.4806
+        }
+      ]
+    }
+  ],
+  "player_spawns": [
+    {
+      "x": -17.8913,
+      "y": 9.0795
+    },
+    {
+      "x": -17.9882,
+      "y": -12.201
+    },
+    {
+      "x": 17.0255,
+      "y": -10.3611
+    },
+    {
+      "x": 15.0091,
+      "y": 11.9275
+    },
+    {
+      "x": 1.5152,
+      "y": -3.4518
+    },
+    {
+      "x": -8.601,
+      "y": 3.8733
+    }
+  ],
+  "powerup_spawns": [
+    {
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "x": 18.2274,
+      "y": 1.1962
+    },
+    {
+      "x": -6.0758,
+      "y": -11.9617
+    },
+    {
+      "x": 4.5568,
+      "y": 11.9617
+    },
+    {
+      "x": 6.0758,
+      "y": -11.9617
+    },
+    {
+      "x": -15.1895,
+      "y": -2.3923
+    },
+    {
+      "x": -6.0758,
+      "y": 11.9617
+    },
+    {
+      "x": 9.1137,
+      "y": 3.5885
+    }
+  ]
+}

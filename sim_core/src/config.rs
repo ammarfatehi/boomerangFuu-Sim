@@ -26,6 +26,63 @@ pub struct MetaConstants {
     pub notes: Option<String>,
 }
 
+fn default_walk_force_armed_wu() -> f32 {
+    200.0
+}
+fn default_walk_force_unarmed_wu() -> f32 {
+    230.0
+}
+fn default_drag() -> f32 {
+    11.0
+}
+fn default_speed_limit_wu() -> f32 {
+    40.0
+}
+fn default_edge_assist() -> f32 {
+    0.5
+}
+fn default_wet_slide_factor() -> f32 {
+    0.25
+}
+fn default_wet_drag() -> f32 {
+    1.0
+}
+fn default_wet_recovery_rate() -> f32 {
+    7.0
+}
+fn default_dash_force_mult() -> f32 {
+    1.25
+}
+fn default_dash_timer_start_frac() -> f32 {
+    0.2
+}
+fn default_disarm_lunge_cd() -> f32 {
+    0.425
+}
+fn default_retrieve_charge_dur() -> f32 {
+    4.0
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WetFloorConstants {
+    #[serde(default = "default_wet_slide_factor")]
+    pub slide_factor: f32,
+    #[serde(default = "default_wet_drag")]
+    pub drag: f32,
+    #[serde(default = "default_wet_recovery_rate")]
+    pub recovery_rate: f32,
+}
+
+impl Default for WetFloorConstants {
+    fn default() -> Self {
+        Self {
+            slide_factor: default_wet_slide_factor(),
+            drag: default_wet_drag(),
+            recovery_rate: default_wet_recovery_rate(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct MovementConstants {
     pub player_radius: f32,
@@ -34,6 +91,18 @@ pub struct MovementConstants {
     pub deceleration: f32,
     pub turn_rate_rad_s: f32,
     pub charge_move_speed_multiplier: f32,
+    #[serde(default = "default_walk_force_armed_wu")]
+    pub walk_force_armed_wu: f32,
+    #[serde(default = "default_walk_force_unarmed_wu")]
+    pub walk_force_unarmed_wu: f32,
+    #[serde(default = "default_drag")]
+    pub drag: f32,
+    #[serde(default = "default_speed_limit_wu")]
+    pub speed_limit_wu: f32,
+    #[serde(default = "default_edge_assist")]
+    pub edge_assist: f32,
+    #[serde(default)]
+    pub wet_floor: WetFloorConstants,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -63,6 +132,8 @@ pub struct SlashConstants {
     pub lunge_speed: f32,
     pub parry_deflect_speed_multiplier: f32,
     pub parry_stun_or_hitstop_s: f32,
+    #[serde(default = "default_disarm_lunge_cd")]
+    pub disarm_lunge_cooldown_s: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -84,6 +155,8 @@ pub struct BoomerangConstants {
     pub recall_homing_turn_rate_rad_s: f32,
     pub friendly_fire_self_delay_s: f32,
     pub flies_over_water: bool,
+    #[serde(default = "default_retrieve_charge_dur")]
+    pub retrieve_charge_duration_s: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -106,6 +179,10 @@ pub struct CaffeinatedPowerupConstants {
     pub dash_cooldown_multiplier: f32,
     pub slash_cooldown_multiplier: f32,
     pub charge_speed_multiplier: f32,
+    #[serde(default = "default_dash_force_mult")]
+    pub dash_force_multiplier: f32,
+    #[serde(default = "default_dash_timer_start_frac")]
+    pub dash_timer_start_fraction: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -201,6 +278,10 @@ pub enum ShapeDef {
         angle_rad: f32,
         #[serde(default)]
         tag: Option<String>,
+        #[serde(default)]
+        is_interactive: Option<bool>,
+        #[serde(default)]
+        is_oob: Option<bool>,
     },
     Circle {
         cx: f32,
@@ -208,11 +289,19 @@ pub enum ShapeDef {
         radius: f32,
         #[serde(default)]
         tag: Option<String>,
+        #[serde(default)]
+        is_interactive: Option<bool>,
+        #[serde(default)]
+        is_oob: Option<bool>,
     },
     Polygon {
         vertices: Vec<Point2D>,
         #[serde(default)]
         tag: Option<String>,
+        #[serde(default)]
+        is_interactive: Option<bool>,
+        #[serde(default)]
+        is_oob: Option<bool>,
     },
 }
 
@@ -224,6 +313,10 @@ pub struct BreakablePropDef {
     pub blocks_movement: bool,
     pub blocks_boomerang: bool,
     pub breaks_on: Vec<String>,
+    #[serde(default)]
+    pub is_interactive: Option<bool>,
+    #[serde(default)]
+    pub is_oob: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -240,9 +333,17 @@ pub struct ArenaDef {
     pub name: String,
     pub source_scene: String,
     pub bounds: Bounds,
+    #[serde(default)]
+    pub box_center_wu: [f32; 2],
+    #[serde(default)]
+    pub box_rot_deg: f32,
     pub solid_walls: Vec<ShapeDef>,
     pub breakable_props: Vec<BreakablePropDef>,
     pub lethal_hazards: Vec<LethalHazardDef>,
+    #[serde(default)]
+    pub floor_shapes: Vec<ShapeDef>,
+    #[serde(default)]
+    pub wet_floor_shapes: Vec<ShapeDef>,
     pub player_spawns: Vec<Point2D>,
     pub powerup_spawns: Vec<Point2D>,
 }
@@ -284,10 +385,21 @@ pub struct Shape {
     pub kind: ShapeKind,
     pub aabb: Aabb,
     pub is_perimeter: bool,
+    pub is_interactive: bool,
+    pub is_oob: bool,
 }
 
 impl Shape {
     pub fn from_def(def: &ShapeDef, bounds: &Bounds) -> Self {
+        Self::from_def_with_defaults(def, bounds, false, None)
+    }
+
+    pub fn from_def_with_defaults(
+        def: &ShapeDef,
+        bounds: &Bounds,
+        default_interactive: bool,
+        default_oob_override: Option<bool>,
+    ) -> Self {
         let eps = 0.25;
         match def {
             ShapeDef::Obb {
@@ -297,6 +409,8 @@ impl Shape {
                 half_h,
                 angle_rad,
                 tag,
+                is_interactive,
+                is_oob,
             } => {
                 let cos_a = angle_rad.cos();
                 let sin_a = angle_rad.sin();
@@ -316,6 +430,7 @@ impl Shape {
                     .as_deref()
                     .map(|t| t.starts_with("perimeter_") || t.starts_with("cliff_rail_"))
                     .unwrap_or(false);
+                let is_perim = touches_edge || tag_is_perimeter;
                 Shape {
                     kind: ShapeKind::Obb {
                         cx: *cx,
@@ -326,7 +441,9 @@ impl Shape {
                         sin_a,
                     },
                     aabb,
-                    is_perimeter: touches_edge || tag_is_perimeter,
+                    is_perimeter: is_perim,
+                    is_interactive: is_interactive.unwrap_or(default_interactive),
+                    is_oob: is_oob.unwrap_or_else(|| default_oob_override.unwrap_or(is_perim)),
                 }
             }
             ShapeDef::Circle {
@@ -334,6 +451,8 @@ impl Shape {
                 cy,
                 radius,
                 tag,
+                is_interactive,
+                is_oob,
             } => {
                 let aabb = Aabb {
                     min_x: cx - radius,
@@ -349,6 +468,7 @@ impl Shape {
                     .as_deref()
                     .map(|t| t.starts_with("perimeter_"))
                     .unwrap_or(false);
+                let is_perim = touches_edge || tag_is_perimeter;
                 Shape {
                     kind: ShapeKind::Circle {
                         cx: *cx,
@@ -356,10 +476,17 @@ impl Shape {
                         radius: *radius,
                     },
                     aabb,
-                    is_perimeter: touches_edge || tag_is_perimeter,
+                    is_perimeter: is_perim,
+                    is_interactive: is_interactive.unwrap_or(default_interactive),
+                    is_oob: is_oob.unwrap_or_else(|| default_oob_override.unwrap_or(is_perim)),
                 }
             }
-            ShapeDef::Polygon { vertices, tag } => {
+            ShapeDef::Polygon {
+                vertices,
+                tag,
+                is_interactive,
+                is_oob,
+            } => {
                 let verts: Vec<(f32, f32)> = vertices.iter().map(|p| (p.x, p.y)).collect();
                 let n = verts.len().max(1) as f32;
                 let cx = verts.iter().map(|v| v.0).sum::<f32>() / n;
@@ -393,6 +520,7 @@ impl Shape {
                     .as_deref()
                     .map(|t| t.starts_with("perimeter_"))
                     .unwrap_or(false);
+                let is_perim = touches_edge || tag_is_perimeter;
                 Shape {
                     kind: ShapeKind::Polygon {
                         vertices: verts,
@@ -401,7 +529,9 @@ impl Shape {
                         bounding_radius,
                     },
                     aabb,
-                    is_perimeter: touches_edge || tag_is_perimeter,
+                    is_perimeter: is_perim,
+                    is_interactive: is_interactive.unwrap_or(default_interactive),
+                    is_oob: is_oob.unwrap_or_else(|| default_oob_override.unwrap_or(is_perim)),
                 }
             }
         }
@@ -456,9 +586,13 @@ pub struct LethalHazard {
 pub struct Arena {
     pub id: String,
     pub bounds: Bounds,
+    pub box_center_wu: [f32; 2],
+    pub box_rot_deg: f32,
     pub solid_walls: Vec<Shape>,
     pub breakable_props: Vec<BreakableProp>,
     pub lethal_hazards: Vec<LethalHazard>,
+    pub floor_shapes: Vec<Shape>,
+    pub wet_floor_shapes: Vec<Shape>,
     pub player_spawns: Vec<(f32, f32)>,
     pub powerup_spawns: Vec<(f32, f32)>,
 }
@@ -469,13 +603,20 @@ impl Arena {
         let solid_walls = def
             .solid_walls
             .iter()
-            .map(|s| Shape::from_def(s, &bounds))
+            .map(|s| Shape::from_def_with_defaults(s, &bounds, false, None))
             .collect();
         let breakable_props = def
             .breakable_props
             .into_iter()
             .map(|p| {
-                let shape = Shape::from_def(&p.shape, &bounds);
+                let mut shape =
+                    Shape::from_def_with_defaults(&p.shape, &bounds, true, Some(false));
+                if let Some(inter) = p.is_interactive {
+                    shape.is_interactive = inter;
+                }
+                if let Some(oob) = p.is_oob {
+                    shape.is_oob = oob;
+                }
                 BreakableProp {
                     id: p.id,
                     shape,
@@ -498,15 +639,29 @@ impl Arena {
                 blocks_boomerang: h.blocks_boomerang,
             })
             .collect();
+        let floor_shapes = def
+            .floor_shapes
+            .iter()
+            .map(|s| Shape::from_def(s, &bounds))
+            .collect();
+        let wet_floor_shapes = def
+            .wet_floor_shapes
+            .iter()
+            .map(|s| Shape::from_def(s, &bounds))
+            .collect();
         let player_spawns = def.player_spawns.into_iter().map(|p| (p.x, p.y)).collect();
         let powerup_spawns = def.powerup_spawns.into_iter().map(|p| (p.x, p.y)).collect();
 
         Arena {
             id: def.id,
             bounds,
+            box_center_wu: def.box_center_wu,
+            box_rot_deg: def.box_rot_deg,
             solid_walls,
             breakable_props,
             lethal_hazards,
+            floor_shapes,
+            wet_floor_shapes,
             player_spawns,
             powerup_spawns,
         }

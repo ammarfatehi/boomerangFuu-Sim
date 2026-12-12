@@ -1,0 +1,1534 @@
+{
+  "version": 1,
+  "arenas": [
+    {
+      "id": "rooms",
+      "name": "Rooms",
+      "file": "rooms.json",
+      "biome": "cliffs",
+      "wikiName": "Rooms",
+      "source": "extracted",
+      "description": "Symmetrical cliffside dojo divided into interconnected rectangular stone rooms with doorways, water troughs, lanterns, and high-ricochet walls.",
+      "tags": [
+        "base",
+        "cliffs",
+        "medium",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "temple",
+      "name": "Temple",
+      "file": "temple.json",
+      "biome": "temple",
+      "wikiName": "Temple",
+      "source": "extracted",
+      "description": "Iconic symmetrical red-cliff stone temple courtyard with raised central shrine geometry, flanking stone walls, water moat edges, and autumn sakura trees.",
+      "tags": [
+        "base",
+        "red_cliffs",
+        "large",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "giant_statue"
+      ]
+    },
+    {
+      "id": "crate_yard",
+      "name": "Crate Yard",
+      "file": "crate_yard.json",
+      "biome": "jungle",
+      "wikiName": "Crate Yard",
+      "source": "extracted",
+      "description": "Compact square jungle crate yard stuffed with 57 breakable wooden crates creating an ever-opening destructible maze.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "compact",
+        "breakable_crates_and_pots",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "pinball",
+      "name": "Pinball",
+      "file": "pinball.json",
+      "biome": "meadow",
+      "wikiName": "Pinball",
+      "source": "extracted",
+      "description": "Forest arena inspired by a pinball table with rounded corner rock bumpers, central angled rebound islands, 38 breakable crates, and festive bunting poles.",
+      "tags": [
+        "base",
+        "forest",
+        "medium",
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "toaster",
+      "name": "Toaster",
+      "file": "toaster.json",
+      "biome": "temple",
+      "wikiName": "Toaster",
+      "source": "extracted",
+      "description": "Red-cliff arena shaped like a dual-slot toaster bridge spanning open chasms, packed with 45 breakable crates across three parallel lanes.",
+      "tags": [
+        "base",
+        "red_cliffs",
+        "large",
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "giant_statue"
+      ]
+    },
+    {
+      "id": "bamboo_grove",
+      "name": "Bamboo Grove",
+      "file": "bamboo_grove.json",
+      "biome": "meadow",
+      "wikiName": "Bamboo Grove",
+      "source": "extracted",
+      "description": "Lush symmetrical forest clearing packed with 49 tall bamboo stalks forming tight bouncing corridors, perimeter foliage, and open central skirmish lanes.",
+      "tags": [
+        "base",
+        "forest",
+        "medium",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "gong"
+      ]
+    },
+    {
+      "id": "bridges",
+      "name": "Bridges",
+      "file": "bridges.json",
+      "biome": "island",
+      "wikiName": "Bridges",
+      "source": "extracted",
+      "description": "Diagonal island archipelago connected by narrow wooden plank bridges over bright water, featuring 6 switches driving 7 sliding bridge/wall barriers and lily-pad coves.",
+      "tags": [
+        "base",
+        "island",
+        "huge",
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "gong"
+      ]
+    },
+    {
+      "id": "cloud_sweep",
+      "name": "Cloud Sweep",
+      "file": "cloud_sweep.json",
+      "biome": "mountain",
+      "wikiName": "Cloud Sweep",
+      "source": "extracted",
+      "description": "High-altitude mountain cloud deck crossed by 5 switch-controlled sweeping walls and 26 breakable crates suspended above an open sky chasm.",
+      "tags": [
+        "base",
+        "mountain",
+        "huge",
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "gong"
+      ]
+    },
+    {
+      "id": "clouds",
+      "name": "Clouds",
+      "file": "clouds.json",
+      "biome": "mountain",
+      "wikiName": "Clouds",
+      "source": "extracted",
+      "description": "Expansive multi-island sky sanctuary floating in mountain clouds, linked exclusively by 8 teleportals with 28 crates and an interactive temple gong.",
+      "tags": [
+        "base",
+        "mountain",
+        "huge",
+        "breakable_crates_and_pots",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "gong"
+      ]
+    },
+    {
+      "id": "drift",
+      "name": "Drift",
+      "file": "drift.json",
+      "biome": "water",
+      "wikiName": "Drift",
+      "source": "extracted",
+      "description": "Open water pond with 2 drifting raft platforms ferrying fighters across water gaps alongside a pair of teleportals and 8 crates.",
+      "tags": [
+        "base",
+        "water",
+        "medium",
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "teleportals",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "enclosed",
+      "name": "Enclosed",
+      "file": "enclosed.json",
+      "biome": "meadow",
+      "wikiName": "Enclosed",
+      "source": "extracted",
+      "description": "Compact symmetrical stone-walled forest courtyard with 17 bamboo stalks, pottery clusters, tight ricochet corners, and a decorative outer wall gong.",
+      "tags": [
+        "base",
+        "forest",
+        "compact",
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "gong"
+      ]
+    },
+    {
+      "id": "falling",
+      "name": "Falling",
+      "file": "falling.json",
+      "biome": "water",
+      "wikiName": "Falling",
+      "source": "extracted",
+      "description": "Diagonal fragile tile arena suspended over deep water where 31 crumbling floor panels drop away beneath players as the match progresses.",
+      "tags": [
+        "base",
+        "water",
+        "medium",
+        "falling_floor_tiles",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "falling_2",
+      "name": "Falling 2",
+      "file": "falling_2.json",
+      "biome": "water",
+      "wikiName": "Falling 2",
+      "source": "extracted",
+      "description": "Lateral multi-tile collapse grid with 98 falling floor slabs over water, bamboo pillars, hex-plants, and a pair of emergency teleportals.",
+      "tags": [
+        "base",
+        "water",
+        "compact",
+        "falling_floor_tiles",
+        "teleportals",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "forest",
+      "name": "Forest",
+      "file": "forest.json",
+      "biome": "red_forest",
+      "wikiName": "Forest",
+      "source": "extracted",
+      "description": "Autumn red-forest grove dotted with fiery coral birch trees, dense foliage cover, and a pair of teleportals bridging opposing clearings.",
+      "tags": [
+        "base",
+        "red_forest",
+        "medium",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "henge",
+      "name": "Henge",
+      "file": "henge.json",
+      "biome": "cliffs",
+      "wikiName": "Henge",
+      "source": "extracted",
+      "description": "Ancient cliffside stone ring with 4 switch-driven sliding megalith barriers and a rolling-pin crusher sweeping the central monument.",
+      "tags": [
+        "base",
+        "cliffs",
+        "medium",
+        "moving_walls",
+        "rolling_pin_crusher",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "gong"
+      ]
+    },
+    {
+      "id": "island",
+      "name": "Island",
+      "file": "island.json",
+      "biome": "island",
+      "wikiName": "Island",
+      "source": "extracted",
+      "description": "Diagonal tropical-style pond island ringed by water with 6 floor switches activating 7 shifting stone walls around central crates.",
+      "tags": [
+        "base",
+        "island",
+        "large",
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "gong"
+      ]
+    },
+    {
+      "id": "marketplace",
+      "name": "Marketplace",
+      "file": "marketplace.json",
+      "biome": "red_forest",
+      "wikiName": "Marketplace",
+      "source": "extracted",
+      "description": "Bustling red-forest market square packed with 41 breakable crates/pots, wooden stalls, and 40 interactive props ideal for Disguise ambushes.",
+      "tags": [
+        "base",
+        "red_forest",
+        "medium",
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "giant_statue"
+      ]
+    },
+    {
+      "id": "maze",
+      "name": "Maze",
+      "file": "maze.json",
+      "biome": "meadow",
+      "wikiName": "Maze",
+      "source": "extracted",
+      "description": "Compact forest labyrinth with switch-operated sliding gates (3 moving walls, 4 switches) and a pair of teleportals linking opposite corridors.",
+      "tags": [
+        "base",
+        "forest",
+        "compact",
+        "moving_walls",
+        "floor_switches",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "mini_island",
+      "name": "Mini Island",
+      "file": "mini_island.json",
+      "biome": "island",
+      "wikiName": "Mini Island",
+      "source": "extracted",
+      "description": "Tight, high-intensity miniature diagonal island surrounded by water with a single central switch-operated moving barrier and quick knock-off edges.",
+      "tags": [
+        "base",
+        "island",
+        "compact",
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "mist",
+      "name": "Mist",
+      "file": "mist.json",
+      "biome": "mountain",
+      "wikiName": "Mist",
+      "source": "extracted",
+      "description": "Diagonal mountain-cloud ridge shrouded in mist with interactive bush clusters, switch-activated shifting divider wall, and narrow cliff ledges.",
+      "tags": [
+        "base",
+        "mountain",
+        "medium",
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "moving",
+      "name": "Moving",
+      "file": "moving.json",
+      "biome": "cliffs",
+      "wikiName": "Moving",
+      "source": "extracted",
+      "description": "Diagonal cliff plateau partitioned by 4 large switch-driven sliding stone walls that reshape cover and sightlines dynamically.",
+      "tags": [
+        "base",
+        "cliffs",
+        "compact",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "onsen",
+      "name": "Onsen",
+      "file": "onsen.json",
+      "biome": "temple",
+      "wikiName": "Onsen",
+      "source": "extracted",
+      "description": "Sprawling red-cliff Japanese bathhouse featuring steaming hot-spring pools, low wooden lattice walls, onsen buckets, stools, and flanking walkways.",
+      "tags": [
+        "base",
+        "red_cliffs",
+        "large",
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "pier",
+      "name": "Pier",
+      "file": "pier.json",
+      "biome": "red_forest",
+      "wikiName": "Pier",
+      "source": "extracted",
+      "description": "Wide red-forest lakeside boardwalk pier jutting over water, cluttered with 30 breakable crates/barrels and narrow dock lanes.",
+      "tags": [
+        "base",
+        "red_forest",
+        "huge",
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "plants",
+      "name": "Plants",
+      "file": "plants.json",
+      "biome": "cliffs",
+      "wikiName": "Plants",
+      "source": "extracted",
+      "description": "Compact cliffside sanctuary overrun with dense combustible hex-plant foliage beds where Fire Boomerang triggers dramatic chain-reaction blazes.",
+      "tags": [
+        "base",
+        "cliffs",
+        "compact",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "pools",
+      "name": "Pools",
+      "file": "pools.json",
+      "biome": "temple",
+      "wikiName": "Pools",
+      "source": "extracted",
+      "description": "Red-cliff tiered water garden carved by shallow reflective pools, stone stepping bridges, lanterns, and bamboo dividers.",
+      "tags": [
+        "base",
+        "red_cliffs",
+        "medium",
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "ring",
+      "name": "Ring",
+      "file": "ring.json",
+      "biome": "cliffs",
+      "wikiName": "Ring",
+      "source": "extracted",
+      "description": "Diagonal circular cliffside coliseum with a lethal central drop/void, ring-shaped fighting track, 2 teleportals, and 20 breakable crates.",
+      "tags": [
+        "base",
+        "cliffs",
+        "medium",
+        "breakable_crates_and_pots",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "slide_traps",
+      "name": "Slide Traps",
+      "file": "slide_traps.json",
+      "biome": "temple",
+      "wikiName": "Slide Traps",
+      "source": "extracted",
+      "description": "Red-cliff bathhouse corridor armed with 4 floor switches that trigger 2 rapid sliding wall crushers across narrow lattice-walled lanes.",
+      "tags": [
+        "base",
+        "red_cliffs",
+        "medium",
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "spin",
+      "name": "Spin",
+      "file": "spin.json",
+      "biome": "water",
+      "wikiName": "Spin",
+      "source": "extracted",
+      "description": "Water pond arena centered on a giant continuously rotating turntable platform surrounded by outer docks, bamboo mats, and breakable cover.",
+      "tags": [
+        "base",
+        "water",
+        "medium",
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "split",
+      "name": "Split",
+      "file": "split.json",
+      "biome": "water",
+      "wikiName": "Split",
+      "source": "extracted",
+      "description": "Diagonal divided water arena with 4 shifting floating platform sections, lily pads, and teleportals spanning the widening central channel.",
+      "tags": [
+        "base",
+        "water",
+        "medium",
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "teleportals",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "square",
+      "name": "Square",
+      "file": "square.json",
+      "biome": "mountain",
+      "wikiName": "Square",
+      "source": "extracted",
+      "description": "Compact diagonal mountain-cloud square with 4 switch-driven perimeter shifting walls and 7 fragile falling floor panels.",
+      "tags": [
+        "base",
+        "mountain",
+        "compact",
+        "falling_floor_tiles",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "teleportals",
+      "name": "Teleportals",
+      "file": "teleportals.json",
+      "biome": "cliffs",
+      "wikiName": "Teleportals",
+      "source": "extracted",
+      "description": "Diagonal cliffside sanctuary broken into disconnected stone chambers linked entirely by 8 paired teleportals for frantic warp ambushes.",
+      "tags": [
+        "base",
+        "cliffs",
+        "medium",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "temple_garden",
+      "name": "Temple Garden",
+      "file": "temple_garden.json",
+      "biome": "temple",
+      "wikiName": "Temple Garden",
+      "source": "extracted",
+      "description": "Symmetrical red-cliff zen courtyard with terraced garden beds, stone lanterns, water channels, and narrow bamboo-lined side gardens.",
+      "tags": [
+        "base",
+        "red_cliffs",
+        "medium",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "tracks",
+      "name": "Tracks",
+      "file": "tracks.json",
+      "biome": "cliffs",
+      "wikiName": "Tracks",
+      "source": "extracted",
+      "description": "Cliffside rail-yard deck with 2 moving track platforms sliding across water/chasm trenches, linked by a pair of teleportals and 18 crates.",
+      "tags": [
+        "base",
+        "cliffs",
+        "medium",
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "turnstile",
+      "name": "Turnstile",
+      "file": "turnstile.json",
+      "biome": "mountain",
+      "wikiName": "Turnstile",
+      "source": "extracted",
+      "description": "Mountain-cloud arena dominated by a giant central rotating 5-blade turnstile barrier controlled by a single central floor switch.",
+      "tags": [
+        "base",
+        "mountain",
+        "medium",
+        "moving_walls",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "tutorial",
+      "name": "Tutorial",
+      "file": "tutorial.json",
+      "biome": "cliffs",
+      "wikiName": "Tutorial",
+      "source": "replica",
+      "description": "Warm-up training dojo on sunny cliffs with gated tutorial chambers, target switches, and zero hazards/powerups.",
+      "tags": [
+        "base",
+        "cliffs",
+        "medium",
+        "tutorial_gates",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "washer",
+      "name": "Washer",
+      "file": "washer.json",
+      "biome": "temple",
+      "wikiName": "Washer",
+      "source": "extracted",
+      "description": "Red-cliff water basin with 4 rotating agitator arms sweeping around a central hub amidst 15 breakable crates and 43 interactive props.",
+      "tags": [
+        "base",
+        "red_cliffs",
+        "large",
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "wheel",
+      "name": "Wheel",
+      "file": "wheel.json",
+      "biome": "mountain",
+      "wikiName": "Wheel",
+      "source": "extracted",
+      "description": "Diagonal mountain-cloud wheel-shaped platform ringed by 10 teleportals around the rim for nonstop cross-arena boomerang angles.",
+      "tags": [
+        "base",
+        "mountain",
+        "medium",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "whisk",
+      "name": "Whisk",
+      "file": "whisk.json",
+      "biome": "temple",
+      "wikiName": "Whisk",
+      "source": "extracted",
+      "description": "Red-cliff arena featuring a giant central rotating whisk/rolling-pin sweeper toggled by floor switches across a compact courtyard.",
+      "tags": [
+        "base",
+        "red_cliffs",
+        "large",
+        "breakable_crates_and_pots",
+        "rolling_pin_crusher",
+        "rotating_whisk_arms",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "big_raft",
+      "name": "Big Raft",
+      "file": "big_raft.json",
+      "biome": "jungle",
+      "wikiName": "Big Raft",
+      "source": "extracted",
+      "description": "Jungle river expanse centered on a massive switch-reactive bamboo raft crossing 58 spike/trap floor cells with 2 rolling-pin crushers.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "large",
+        "breakable_crates_and_pots",
+        "switch_controlled_rafts",
+        "rolling_platform_crusher",
+        "floor_switches",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "circle_maze",
+      "name": "Circle Maze",
+      "file": "circle_maze.json",
+      "biome": "jungle",
+      "wikiName": "Circle Maze",
+      "source": "extracted",
+      "description": "Concentric circular jungle labyrinth on a reactive rotating floor ring with 4 switches, 21 crates, and an interactive gong.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "large",
+        "breakable_crates_and_pots",
+        "switch_controlled_rafts",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "gong"
+      ]
+    },
+    {
+      "id": "courtyard",
+      "name": "Courtyard",
+      "file": "courtyard.json",
+      "biome": "jungle",
+      "wikiName": "Courtyard",
+      "source": "extracted",
+      "description": "Overgrown sunken jungle stone courtyard peppered with 11 hidden floor traps and ancient temple pillars.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "large",
+        "breakable_crates_and_pots",
+        "floor_spike_traps",
+        "water",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "donut",
+      "name": "Donut",
+      "file": "donut.json",
+      "biome": "jungle",
+      "wikiName": "Donut",
+      "source": "extracted",
+      "description": "Ring-shaped jungle island surrounding a central void/pond with a rotating moving floor track and dense tropical shrubs.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "medium",
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "water",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "four_cogs",
+      "name": "Four Cogs",
+      "file": "four_cogs.json",
+      "biome": "jungle",
+      "wikiName": "Four Cogs",
+      "source": "extracted",
+      "description": "Jungle ruins built atop 4 interlocking rotating stone cog platforms surrounded by lethal chasm gaps.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "medium",
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "island_pair",
+      "name": "Island Pair",
+      "file": "island_pair.json",
+      "biome": "jungle",
+      "wikiName": "Island Pair",
+      "source": "extracted",
+      "description": "Twin jungle islands separated by water and connected by 2 reactive switch-controlled ferry rafts over 10 trap tiles.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "medium",
+        "breakable_crates_and_pots",
+        "switch_controlled_rafts",
+        "floor_switches",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "jungle_ruins",
+      "name": "Jungle Ruins",
+      "file": "jungle_ruins.json",
+      "biome": "jungle",
+      "wikiName": "Jungle Ruins",
+      "source": "extracted",
+      "description": "Compact ruined jungle temple floor framed by mossy carved stone walls, broken pillars, and tropical undergrowth.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "compact",
+        "breakable_crates_and_pots",
+        "water",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "maze_2",
+      "name": "Maze 2",
+      "file": "maze_2.json",
+      "biome": "jungle",
+      "wikiName": "Maze 2",
+      "source": "extracted",
+      "description": "Tight square jungle hedge-and-stone maze enhanced with 4 switch-driven sliding walls and 4 corner teleportals.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "compact",
+        "moving_walls",
+        "floor_switches",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "pincer",
+      "name": "Pincer",
+      "file": "pincer.json",
+      "biome": "jungle",
+      "wikiName": "Pincer",
+      "source": "extracted",
+      "description": "Tall jungle canyon with 2 giant switch-activated pincer walls clamping across a 68-tile trap-floor gauntlet.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "huge",
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "floor_switches",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "raft_crusher",
+      "name": "Raft Crusher",
+      "file": "raft_crusher.json",
+      "biome": "jungle",
+      "wikiName": "Raft Crusher",
+      "source": "extracted",
+      "description": "Jungle water crossing where 2 moving rafts pass beneath a switch-triggered sliding butter/stone crusher block.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "medium",
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "sliding_crusher",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "raft_pair",
+      "name": "Raft Pair",
+      "file": "raft_pair.json",
+      "biome": "jungle",
+      "wikiName": "Raft Pair",
+      "source": "extracted",
+      "description": "Paired jungle switch-activated rafts navigating past 17 floor-trap hazards and narrow riverside ledges.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "large",
+        "breakable_crates_and_pots",
+        "switch_controlled_rafts",
+        "floor_switches",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "raft_switches",
+      "name": "Raft Switches",
+      "file": "raft_switches.json",
+      "biome": "jungle",
+      "wikiName": "Raft Switches",
+      "source": "extracted",
+      "description": "Wide jungle lagoon navigated by 4 independent switch-controlled rafts connecting scattered rocky islets.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "large",
+        "breakable_crates_and_pots",
+        "switch_controlled_rafts",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "raft_switches_2",
+      "name": "Raft Switches 2",
+      "file": "raft_switches_2.json",
+      "biome": "jungle",
+      "wikiName": "Raft Switches 2",
+      "source": "extracted",
+      "description": "Large expanded jungle archipelago with 4 multi-stop switch-controlled rafts and wide water channels.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "huge",
+        "switch_controlled_rafts",
+        "floor_switches",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "giant_statue"
+      ]
+    },
+    {
+      "id": "river_crossing",
+      "name": "River Crossing",
+      "file": "river_crossing.json",
+      "biome": "jungle",
+      "wikiName": "River Crossing",
+      "source": "extracted",
+      "description": "Jungle river split by stepping stones laden with 24 floor traps, 18 breakable crates, and a pair of bank-to-bank teleportals.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "medium",
+        "breakable_crates_and_pots",
+        "teleportals",
+        "floor_spike_traps",
+        "water",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "roller_sweep",
+      "name": "Roller Sweep",
+      "file": "roller_sweep.json",
+      "biome": "jungle",
+      "wikiName": "Roller Sweep",
+      "source": "extracted",
+      "description": "Jungle ruins swept by 4 rotating stone roller crushers that flatten crates and unwary fighters down long corridors.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "large",
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "moving_walls",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "shrine",
+      "name": "Shrine",
+      "file": "shrine.json",
+      "biome": "jungle",
+      "wikiName": "Shrine",
+      "source": "extracted",
+      "description": "Square sunken jungle shrine anchored by a Giant Teapot Statue, mossy cliffs, 4 teleportals, and 17 crates.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "medium",
+        "breakable_crates_and_pots",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "giant_statue"
+      ]
+    },
+    {
+      "id": "trap",
+      "name": "Trap",
+      "file": "trap.json",
+      "biome": "jungle",
+      "wikiName": "Trap",
+      "source": "extracted",
+      "description": "Wide rectangular jungle gauntlet lined with 67 synchronized floor traps creating rhythmic safe corridors.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "large",
+        "breakable_crates_and_pots",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "trap_islands",
+      "name": "Trap Islands",
+      "file": "trap_islands.json",
+      "biome": "jungle",
+      "wikiName": "Trap Islands",
+      "source": "extracted",
+      "description": "Archipelago of small jungle islets separated by water and booby-trapped with 32 floor traps and dense grass cover.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "large",
+        "breakable_crates_and_pots",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes",
+        "giant_statue"
+      ]
+    },
+    {
+      "id": "trap_maze_2",
+      "name": "Trap Maze 2",
+      "file": "trap_maze_2.json",
+      "biome": "jungle",
+      "wikiName": "Trap Maze 2",
+      "source": "extracted",
+      "description": "High-stakes jungle trap labyrinth with 120 pressure/timed floor traps winding between mossy jungle rock slabs.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "large",
+        "floor_spike_traps",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "turn_teleportals",
+      "name": "Turn Teleportals",
+      "file": "turn_teleportals.json",
+      "biome": "jungle",
+      "wikiName": "Turn Teleportals",
+      "source": "extracted",
+      "description": "Jungle courtyard with 3 rotating wall spinners and 6 teleportals constantly shifting line-of-sight and escape routes.",
+      "tags": [
+        "just_desserts_dlc",
+        "jungle",
+        "medium",
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "teleportals",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "city_aqueduct",
+      "name": "City Aqueduct",
+      "file": "city_aqueduct.json",
+      "biome": "city",
+      "wikiName": "City Aqueduct",
+      "source": "extracted",
+      "description": "Mediterranean stone aqueduct viaduct traversed by 4 curved-track streetcar trams ringing warning bells across bridge spans.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "curved_track_trams",
+        "tram_warning_bells",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "city_bullring",
+      "name": "City Bullring",
+      "file": "city_bullring.json",
+      "biome": "city",
+      "wikiName": "City Bullring",
+      "source": "extracted",
+      "description": "Sun-drenched Mediterranean city amphitheatre where a charging Giant Bullbread rampages across 46 breakable crates and market stalls.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "breakable_crates_and_pots",
+        "charging_bullbread",
+        "water",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "city_canals",
+      "name": "City Canals",
+      "file": "city_canals.json",
+      "biome": "city",
+      "wikiName": "City Canals",
+      "source": "extracted",
+      "description": "Coastal Venetian canal crossing with 2 cycling streetcars, a bobbing canal gondola platform, brick bridges, and caf\u00e9 bollards.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "medium",
+        "breakable_crates_and_pots",
+        "drifting_gondola",
+        "cycling_trams",
+        "tram_warning_bells",
+        "water",
+        "chasm_or_cliff",
+        "bridges"
+      ]
+    },
+    {
+      "id": "city_castle",
+      "name": "City Castle",
+      "file": "city_castle.json",
+      "biome": "city",
+      "wikiName": "City Castle",
+      "source": "extracted",
+      "description": "Elevated cobblestone castle rampart rooftop packed with 29 breakable fruit carts, potted plants, and crenellated stone cover.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "medium",
+        "breakable_crates_and_pots",
+        "water"
+      ]
+    },
+    {
+      "id": "city_chateau",
+      "name": "City Chateau",
+      "file": "city_chateau.json",
+      "biome": "city",
+      "wikiName": "City Chateau",
+      "source": "extracted",
+      "description": "Elegant European chateau terrace lined with striped caf\u00e9 awnings, green and red parasols, park benches, and parked bicycles.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "medium",
+        "breakable_crates_and_pots",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "city_crossroads",
+      "name": "City Crossroads",
+      "file": "city_crossroads.json",
+      "biome": "city",
+      "wikiName": "City Crossroads",
+      "source": "extracted",
+      "description": "High-altitude rooftop intersection spanned by 6 moving streetcar/bridge lanes, spinning aircon whirlybirds, and ductwork.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "aircon_vents"
+      ]
+    },
+    {
+      "id": "city_docks",
+      "name": "City Docks",
+      "file": "city_docks.json",
+      "biome": "city",
+      "wikiName": "City Docks",
+      "source": "extracted",
+      "description": "Bustling Mediterranean harbor boardwalk with a bobbing dock ferry, 55 breakable crates/carts, gondolas, lampposts, and parasols.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "breakable_crates_and_pots",
+        "moving_platforms",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "city_frogger",
+      "name": "City Frogger",
+      "file": "city_frogger.json",
+      "biome": "city",
+      "wikiName": "City Frogger",
+      "source": "extracted",
+      "description": "Multi-lane rooftop traffic crossing inspired by Frogger with 6 moving platform lanes weaving past aircon vents and skylights.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "spinning_hazards_or_vents",
+        "moving_platforms",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "aircon_vents"
+      ]
+    },
+    {
+      "id": "city_marketplace",
+      "name": "City Marketplace",
+      "file": "city_marketplace.json",
+      "biome": "city",
+      "wikiName": "City Marketplace",
+      "source": "extracted",
+      "description": "Sprawling Mediterranean open-air market filled with apple, orange, and watermelon carts, archways, and brick walkways.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "huge",
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "city_parapet",
+      "name": "City Parapet",
+      "file": "city_parapet.json",
+      "biome": "city",
+      "wikiName": "City Parapet",
+      "source": "extracted",
+      "description": "High coastal castle parapet bridged by 4 teleportals and swept by 2 cycling streetcar trams along narrow stone ramparts.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "breakable_crates_and_pots",
+        "cycling_trams",
+        "teleportals",
+        "tram_warning_bells",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "city_park",
+      "name": "City Park",
+      "file": "city_park.json",
+      "biome": "city",
+      "wikiName": "City Park",
+      "source": "extracted",
+      "description": "Lush sunlit European city park brimming with 126 interactive props\u2014benches, caf\u00e9 awnings, bushes, bicycles, and 21 breakable props.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "huge",
+        "breakable_crates_and_pots",
+        "chasm_or_cliff",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "city_ruins",
+      "name": "City Ruins",
+      "file": "city_ruins.json",
+      "biome": "city",
+      "wikiName": "City Ruins",
+      "source": "extracted",
+      "description": "Crumbling old-town cobblestone ruins combining broken archway cover, 24 breakable crates, and 2 shortcut manholes.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "breakable_crates_and_pots",
+        "tunnel_manholes",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "city_streetcar",
+      "name": "City Streetcar",
+      "file": "city_streetcar.json",
+      "biome": "city",
+      "wikiName": "City Streetcar",
+      "source": "extracted",
+      "description": "Vibrant coastal avenue cut by 3 curved Bezier streetcar tram tracks with warning bells, 44 caf\u00e9 props, and fruit stalls.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "breakable_crates_and_pots",
+        "curved_track_trams",
+        "tram_warning_bells",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "city_tramlines",
+      "name": "City Tramlines",
+      "file": "city_tramlines.json",
+      "biome": "city",
+      "wikiName": "City Tramlines",
+      "source": "extracted",
+      "description": "Elevated rooftop tram depot featuring 4 moving tram platforms, 2 manholes, and obstacle-smashing rail corridors.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "huge",
+        "breakable_crates_and_pots",
+        "tunnel_manholes",
+        "moving_platforms",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "city_venice",
+      "name": "City Venice",
+      "file": "city_venice.json",
+      "biome": "city",
+      "wikiName": "City Venice",
+      "source": "extracted",
+      "description": "Iconic Venetian canal town criss-crossed by narrow arched bridges, moored gondolas, water canals, and 4 tunneling manholes.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "medium",
+        "breakable_crates_and_pots",
+        "tunnel_manholes",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes"
+      ]
+    },
+    {
+      "id": "city_waterworks",
+      "name": "City Waterworks",
+      "file": "city_waterworks.json",
+      "biome": "city",
+      "wikiName": "City Waterworks",
+      "source": "extracted",
+      "description": "Mediterranean municipal waterworks courtyard featuring canal sluices, 3 shortcut manholes, 14 crates, and stone basins.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "breakable_crates_and_pots",
+        "tunnel_manholes",
+        "water",
+        "chasm_or_cliff"
+      ]
+    },
+    {
+      "id": "manhole_circle",
+      "name": "Manhole Circle",
+      "file": "manhole_circle.json",
+      "biome": "city",
+      "wikiName": "Manhole Circle",
+      "source": "extracted",
+      "description": "Circular cobblestone town plaza ringed by 6 interconnected underground manholes, colorful caf\u00e9 awnings, and bicycles.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "breakable_crates_and_pots",
+        "tunnel_manholes",
+        "water",
+        "chasm_or_cliff"
+      ]
+    },
+    {
+      "id": "rooftop_aircon",
+      "name": "Rooftop Aircon",
+      "file": "rooftop_aircon.json",
+      "biome": "city",
+      "wikiName": "Rooftop Aircon",
+      "source": "extracted",
+      "description": "Industrial Mediterranean apartment rooftop crowded with 21 spinning whirlybird vents, chunky aircon ducts, and tight cover alleys.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "water",
+        "foliage_bushes",
+        "aircon_vents"
+      ]
+    },
+    {
+      "id": "rooftop_manholes",
+      "name": "Rooftop Manholes",
+      "file": "rooftop_manholes.json",
+      "biome": "city",
+      "wikiName": "Rooftop Manholes",
+      "source": "extracted",
+      "description": "Elevated tiled rooftop battleground linking disconnected building roofs via 4 tunneling manholes and 11 spinning aircon fans.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "huge",
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "tunnel_manholes",
+        "water",
+        "chasm_or_cliff",
+        "bridges",
+        "foliage_bushes",
+        "aircon_vents"
+      ]
+    },
+    {
+      "id": "rooftop_water",
+      "name": "Rooftop Water",
+      "file": "rooftop_water.json",
+      "biome": "city",
+      "wikiName": "Rooftop Water",
+      "source": "extracted",
+      "description": "Sunlit rooftop courtyard surrounding elevated rooftop water tanks/pools, aircon units, and tight terrace jumps.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "spinning_hazards_or_vents",
+        "breakable_crates_and_pots",
+        "water",
+        "chasm_or_cliff",
+        "aircon_vents"
+      ]
+    },
+    {
+      "id": "wide_canal",
+      "name": "Wide Canal",
+      "file": "wide_canal.json",
+      "biome": "city",
+      "wikiName": "Wide Canal",
+      "source": "extracted",
+      "description": "Two bustling coastal promenades divided by a wide glittering canal spanned solely by 4 paired teleportals.",
+      "tags": [
+        "street_food_dlc",
+        "city",
+        "large",
+        "breakable_crates_and_pots",
+        "teleportals",
+        "water",
+        "chasm_or_cliff"
+      ]
+    }
+  ]
+}
