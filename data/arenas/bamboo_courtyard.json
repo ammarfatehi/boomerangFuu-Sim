@@ -1,0 +1,100 @@
+{
+  "id": "bamboo_courtyard",
+  "name": "Bamboo Courtyard",
+  "source_scene": "dev_placeholder:BambooCourtyard",
+  "bounds": {
+    "min_x": -12.0,
+    "max_x": 12.0,
+    "min_y": -9.0,
+    "max_y": 9.0
+  },
+  "solid_walls": [
+    { "type": "obb", "cx": 0.0, "cy": 8.6, "half_w": 12.0, "half_h": 0.4, "angle_rad": 0.0, "tag": "perimeter_north" },
+    { "type": "obb", "cx": 0.0, "cy": -8.6, "half_w": 12.0, "half_h": 0.4, "angle_rad": 0.0, "tag": "perimeter_south" },
+    { "type": "obb", "cx": -11.6, "cy": 0.0, "half_w": 0.4, "half_h": 8.2, "angle_rad": 0.0, "tag": "perimeter_west" },
+    { "type": "obb", "cx": 11.6, "cy": 0.0, "half_w": 0.4, "half_h": 8.2, "angle_rad": 0.0, "tag": "perimeter_east" },
+    { "type": "obb", "cx": -4.8, "cy": 3.2, "half_w": 1.6, "half_h": 0.6, "angle_rad": 0.0, "tag": "bamboo_wall_nw" },
+    { "type": "obb", "cx": 4.8, "cy": 3.2, "half_w": 1.6, "half_h": 0.6, "angle_rad": 0.0, "tag": "bamboo_wall_ne" },
+    { "type": "obb", "cx": -4.8, "cy": -3.2, "half_w": 1.6, "half_h": 0.6, "angle_rad": 0.0, "tag": "bamboo_wall_sw" },
+    { "type": "obb", "cx": 4.8, "cy": -3.2, "half_w": 1.6, "half_h": 0.6, "angle_rad": 0.0, "tag": "bamboo_wall_se" },
+    { "type": "circle", "cx": 0.0, "cy": 0.0, "radius": 0.9, "tag": "center_lantern_pillar" }
+  ],
+  "breakable_props": [
+    {
+      "id": "bc_crate_nw",
+      "kind": "bamboo_crate",
+      "shape": { "type": "obb", "cx": -2.5, "cy": 1.8, "half_w": 0.55, "half_h": 0.55, "angle_rad": 0.0 },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": ["slash", "boomerang", "dash", "explosion"]
+    },
+    {
+      "id": "bc_crate_ne",
+      "kind": "bamboo_crate",
+      "shape": { "type": "obb", "cx": 2.5, "cy": 1.8, "half_w": 0.55, "half_h": 0.55, "angle_rad": 0.0 },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": ["slash", "boomerang", "dash", "explosion"]
+    },
+    {
+      "id": "bc_crate_sw",
+      "kind": "bamboo_crate",
+      "shape": { "type": "obb", "cx": -2.5, "cy": -1.8, "half_w": 0.55, "half_h": 0.55, "angle_rad": 0.0 },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": ["slash", "boomerang", "dash", "explosion"]
+    },
+    {
+      "id": "bc_crate_se",
+      "kind": "bamboo_crate",
+      "shape": { "type": "obb", "cx": 2.5, "cy": -1.8, "half_w": 0.55, "half_h": 0.55, "angle_rad": 0.0 },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": ["slash", "boomerang", "dash", "explosion"]
+    },
+    {
+      "id": "bc_bush_w",
+      "kind": "bush",
+      "shape": { "type": "circle", "cx": -8.2, "cy": 0.0, "radius": 0.65 },
+      "blocks_movement": false,
+      "blocks_boomerang": false,
+      "breaks_on": ["slash", "boomerang", "explosion"]
+    },
+    {
+      "id": "bc_bush_e",
+      "kind": "bush",
+      "shape": { "type": "circle", "cx": 8.2, "cy": 0.0, "radius": 0.65 },
+      "blocks_movement": false,
+      "blocks_boomerang": false,
+      "breaks_on": ["slash", "boomerang", "explosion"]
+    }
+  ],
+  "lethal_hazards": [
+    {
+      "kind": "water",
+      "shape": { "type": "obb", "cx": 0.0, "cy": 6.2, "half_w": 2.4, "half_h": 1.0, "angle_rad": 0.0, "tag": "koi_pond_north" },
+      "kills_player": true,
+      "blocks_boomerang": false
+    },
+    {
+      "kind": "water",
+      "shape": { "type": "obb", "cx": 0.0, "cy": -6.2, "half_w": 2.4, "half_h": 1.0, "angle_rad": 0.0, "tag": "koi_pond_south" },
+      "kills_player": true,
+      "blocks_boomerang": false
+    }
+  ],
+  "player_spawns": [
+    { "x": -9.0, "y": 5.5 },
+    { "x": 9.0, "y": 5.5 },
+    { "x": 9.5, "y": 0.0 },
+    { "x": 9.0, "y": -5.5 },
+    { "x": -9.0, "y": -5.5 },
+    { "x": -9.5, "y": 0.0 }
+  ],
+  "powerup_spawns": [
+    { "x": 0.0, "y": 3.4 },
+    { "x": 0.0, "y": -3.4 },
+    { "x": -5.5, "y": 0.0 },
+    { "x": 5.5, "y": 0.0 }
+  ]
+}

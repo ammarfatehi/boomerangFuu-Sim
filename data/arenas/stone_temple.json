@@ -1,0 +1,114 @@
+{
+  "id": "stone_temple",
+  "name": "Stone Temple",
+  "source_scene": "dev_placeholder:StoneTemple",
+  "bounds": {
+    "min_x": -13.0,
+    "max_x": 13.0,
+    "min_y": -9.5,
+    "max_y": 9.5
+  },
+  "solid_walls": [
+    { "type": "obb", "cx": 0.0, "cy": 9.1, "half_w": 13.0, "half_h": 0.4, "angle_rad": 0.0, "tag": "perimeter_north" },
+    { "type": "obb", "cx": 0.0, "cy": -9.1, "half_w": 13.0, "half_h": 0.4, "angle_rad": 0.0, "tag": "perimeter_south" },
+    { "type": "obb", "cx": -12.6, "cy": 0.0, "half_w": 0.4, "half_h": 8.7, "angle_rad": 0.0, "tag": "perimeter_west" },
+    { "type": "obb", "cx": 12.6, "cy": 0.0, "half_w": 0.4, "half_h": 8.7, "angle_rad": 0.0, "tag": "perimeter_east" },
+    { "type": "obb", "cx": 0.0, "cy": 4.2, "half_w": 2.6, "half_h": 0.55, "angle_rad": 0.0, "tag": "temple_wall_n" },
+    { "type": "obb", "cx": 0.0, "cy": -4.2, "half_w": 2.6, "half_h": 0.55, "angle_rad": 0.0, "tag": "temple_wall_s" },
+    { "type": "obb", "cx": -6.2, "cy": 0.0, "half_w": 0.6, "half_h": 2.2, "angle_rad": 0.0, "tag": "temple_wall_w" },
+    { "type": "obb", "cx": 6.2, "cy": 0.0, "half_w": 0.6, "half_h": 2.2, "angle_rad": 0.0, "tag": "temple_wall_e" },
+    { "type": "circle", "cx": -3.0, "cy": 0.0, "radius": 0.75, "tag": "pillar_w" },
+    { "type": "circle", "cx": 3.0, "cy": 0.0, "radius": 0.75, "tag": "pillar_e" }
+  ],
+  "breakable_props": [
+    {
+      "id": "st_urn_nw",
+      "kind": "stone_urn",
+      "shape": { "type": "circle", "cx": -4.4, "cy": 3.8, "radius": 0.5 },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": ["slash", "boomerang", "dash", "explosion"]
+    },
+    {
+      "id": "st_urn_ne",
+      "kind": "stone_urn",
+      "shape": { "type": "circle", "cx": 4.4, "cy": 3.8, "radius": 0.5 },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": ["slash", "boomerang", "dash", "explosion"]
+    },
+    {
+      "id": "st_urn_sw",
+      "kind": "stone_urn",
+      "shape": { "type": "circle", "cx": -4.4, "cy": -3.8, "radius": 0.5 },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": ["slash", "boomerang", "dash", "explosion"]
+    },
+    {
+      "id": "st_urn_se",
+      "kind": "stone_urn",
+      "shape": { "type": "circle", "cx": 4.4, "cy": -3.8, "radius": 0.5 },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": ["slash", "boomerang", "dash", "explosion"]
+    },
+    {
+      "id": "st_crate_n",
+      "kind": "wood_crate",
+      "shape": { "type": "obb", "cx": 0.0, "cy": 6.6, "half_w": 0.6, "half_h": 0.6, "angle_rad": 0.0 },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": ["slash", "boomerang", "dash", "explosion"]
+    },
+    {
+      "id": "st_crate_s",
+      "kind": "wood_crate",
+      "shape": { "type": "obb", "cx": 0.0, "cy": -6.6, "half_w": 0.6, "half_h": 0.6, "angle_rad": 0.0 },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": ["slash", "boomerang", "dash", "explosion"]
+    }
+  ],
+  "lethal_hazards": [
+    {
+      "kind": "pit",
+      "shape": { "type": "obb", "cx": -9.5, "cy": 5.8, "half_w": 1.3, "half_h": 1.2, "angle_rad": 0.0, "tag": "temple_pit_nw" },
+      "kills_player": true,
+      "blocks_boomerang": false
+    },
+    {
+      "kind": "pit",
+      "shape": { "type": "obb", "cx": 9.5, "cy": 5.8, "half_w": 1.3, "half_h": 1.2, "angle_rad": 0.0, "tag": "temple_pit_ne" },
+      "kills_player": true,
+      "blocks_boomerang": false
+    },
+    {
+      "kind": "pit",
+      "shape": { "type": "obb", "cx": -9.5, "cy": -5.8, "half_w": 1.3, "half_h": 1.2, "angle_rad": 0.0, "tag": "temple_pit_sw" },
+      "kills_player": true,
+      "blocks_boomerang": false
+    },
+    {
+      "kind": "pit",
+      "shape": { "type": "obb", "cx": 9.5, "cy": -5.8, "half_w": 1.3, "half_h": 1.2, "angle_rad": 0.0, "tag": "temple_pit_se" },
+      "kills_player": true,
+      "blocks_boomerang": false
+    }
+  ],
+  "player_spawns": [
+    { "x": -9.8, "y": 0.0 },
+    { "x": 9.8, "y": 0.0 },
+    { "x": -5.0, "y": 6.8 },
+    { "x": 5.0, "y": 6.8 },
+    { "x": -5.0, "y": -6.8 },
+    { "x": 5.0, "y": -6.8 }
+  ],
+  "powerup_spawns": [
+    { "x": 0.0, "y": 0.0 },
+    { "x": 0.0, "y": 2.3 },
+    { "x": 0.0, "y": -2.3 },
+    { "x": -8.2, "y": 2.2 },
+    { "x": 8.2, "y": -2.2 }
+  ]
+}

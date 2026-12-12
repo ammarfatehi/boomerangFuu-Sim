@@ -1,0 +1,107 @@
+{
+  "meta": {
+    "source_app_id": 965680,
+    "unity_version": "2019.4.x-dev-placeholder",
+    "scripting_backend": "Mono",
+    "source_fixed_delta_time": 0.0166666667,
+    "sim_hz": 60,
+    "player_diameter_world_units": 1.0,
+    "coordinate_plane": "XZ",
+    "notes": "Pre-extraction dev placeholder constants tuned to Boomerang Fu feel in player-diameter units. Overwrite once raw_game_files/Boomerang Fu_Data/ is extracted."
+  },
+  "movement": {
+    "player_radius": 0.5,
+    "max_speed": 7.5,
+    "acceleration": 75.0,
+    "deceleration": 65.0,
+    "turn_rate_rad_s": 18.0,
+    "charge_move_speed_multiplier": 0.45
+  },
+  "dash": {
+    "speed": 20.0,
+    "duration_s": 0.16,
+    "cooldown_s": 0.85,
+    "invulnerable_duration_s": 0.12,
+    "crosses_water": true,
+    "velocity_curve": [
+      { "t": 0.0, "value": 1.2 },
+      { "t": 0.6, "value": 1.0 },
+      { "t": 1.0, "value": 0.35 }
+    ]
+  },
+  "slash": {
+    "range": 1.85,
+    "arc_angle_deg": 135.0,
+    "windup_s": 0.033,
+    "active_s": 0.117,
+    "recovery_s": 0.1,
+    "cooldown_s": 0.42,
+    "lunge_speed": 6.0,
+    "parry_deflect_speed_multiplier": 1.15,
+    "parry_stun_or_hitstop_s": 0.05
+  },
+  "boomerang": {
+    "radius": 0.36,
+    "pickup_radius": 0.85,
+    "tap_throw_speed": 15.5,
+    "max_charge_throw_speed": 26.0,
+    "min_charge_time_s": 0.08,
+    "max_charge_time_s": 0.75,
+    "flight_deceleration": 13.0,
+    "min_lethal_speed": 4.0,
+    "drop_speed_threshold": 2.2,
+    "max_wall_bounces": 3,
+    "wall_bounce_restitution": 0.85,
+    "curve_steering_rate_rad_s": 2.4,
+    "recall_acceleration": 48.0,
+    "recall_max_speed": 24.0,
+    "recall_homing_turn_rate_rad_s": 9.5,
+    "friendly_fire_self_delay_s": 0.3,
+    "flies_over_water": true
+  },
+  "combat": {
+    "kill_hitstop_s": 0.05,
+    "water_kills_player": true,
+    "self_boomerang_can_kill": false
+  },
+  "powerups": {
+    "max_stacked": 3,
+    "max_books_on_map": 4,
+    "book_pickup_radius": 0.9,
+    "book_spawn_interval_s": 7.0,
+    "book_initial_spawn_delay_s": 3.0,
+    "shield": {
+      "hits_absorbed": 1,
+      "break_invulnerable_s": 0.45,
+      "blocks_water": false
+    },
+    "caffeinated": {
+      "move_speed_multiplier": 1.35,
+      "dash_cooldown_multiplier": 0.65,
+      "slash_cooldown_multiplier": 0.7,
+      "charge_speed_multiplier": 1.4
+    },
+    "extra_boomerang": {
+      "max_boomerangs": 2
+    },
+    "explosive": {
+      "blast_radius": 2.8,
+      "fuse_after_impact_s": 0.0,
+      "detonates_on_recall": true,
+      "kills_owner": false
+    },
+    "dash_through_walls": {
+      "speed_multiplier": 1.15,
+      "duration_multiplier": 1.25,
+      "max_wall_thickness_clearance": 3.5
+    }
+  },
+  "competition_rules": {
+    "num_players": 6,
+    "max_active_boomerangs": 12,
+    "sudden_death_start_s": 45.0,
+    "sudden_death_shrink_rate_per_s": 1.1,
+    "sudden_death_min_radius": 1.5,
+    "max_round_duration_s": 75.0
+  }
+}
