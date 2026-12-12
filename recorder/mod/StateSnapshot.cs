@@ -26,6 +26,11 @@ namespace BfuBridge
         private static readonly FieldInfo F_LungeDirection = AccessTools.Field(typeof(Actor), "lungeDirection");
         private static readonly FieldInfo F_PushTimer = AccessTools.Field(typeof(Actor), "pushTimer");
         private static readonly FieldInfo F_StunTimer = AccessTools.Field(typeof(Actor), "stunTimer");
+        private static readonly FieldInfo F_PushDuration = AccessTools.Field(typeof(Actor), "pushDuration");
+        private static readonly FieldInfo F_PushDirection = AccessTools.Field(typeof(Actor), "pushDirection");
+        private static readonly FieldInfo F_PushStrength = AccessTools.Field(typeof(Actor), "pushStrength");
+        private static readonly FieldInfo F_PushStunDuration = AccessTools.Field(typeof(Actor), "pushStunDuration");
+        private static readonly FieldInfo F_LungeCooldownTimer = AccessTools.Field(typeof(Actor), "lungeCooldownTimer");
         private static readonly FieldInfo F_LastInputMove = AccessTools.Field(typeof(Actor), "lastInputMove");
         private static readonly FieldInfo F_DamageRadius = AccessTools.Field(typeof(Actor), "damageColliderRadius");
         private static readonly FieldInfo F_ThrowTimer = AccessTools.Field(typeof(Projectile), "throwTimer");
@@ -91,6 +96,13 @@ namespace BfuBridge
                     retrieve_charge = R(p.retrieveCharge),
                     push_timer = R((float)(F_PushTimer?.GetValue(p) ?? 0f)),
                     stun_timer = R((float)(F_StunTimer?.GetValue(p) ?? 0f)),
+                    // Added for sim_core parity (pushback dynamics, lunge lock, unarmed walk speed)
+                    push_duration = R((float)(F_PushDuration?.GetValue(p) ?? 0f)),
+                    push_dir = new[] { R(((Vector2)(F_PushDirection?.GetValue(p) ?? Vector2.zero)).x), R(((Vector2)(F_PushDirection?.GetValue(p) ?? Vector2.zero)).y) },
+                    push_strength = R((float)(F_PushStrength?.GetValue(p) ?? 0f)),
+                    push_stun_duration = R((float)(F_PushStunDuration?.GetValue(p) ?? 0f)),
+                    lunge_lock_timer = R((float)(F_LungeCooldownTimer?.GetValue(p) ?? 0f)),
+                    is_disarmed = p.IsDisarmed,
                     physics_r = R(p.physicsColliderRadius),
                     damage_r = R((float)(F_DamageRadius?.GetValue(p) ?? 0f)),
                     input_enabled = p.playerInput != null && p.playerInput.inputIsEnabled,

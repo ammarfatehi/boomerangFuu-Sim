@@ -130,8 +130,14 @@ def test_dash_through_walls_phases_cleanly_without_getting_stuck() -> None:
     for _ in range(35):
         sim.step(act)
         sim.check_invariants()
+    # Real game: bounds are not a wall. Leaving them starts a 3s out-of-bounds timer
+    # (Player.CheckIfPlayerIsInBounds) after which the player dies.
     p0_after = sim.get_snapshot()["players"][0]
-    assert p0_after["y"] <= 13.5, f"Escaped perimeter bounds: y={p0_after['y']}"
+    if p0_after["y"] > 13.9553:
+        for _ in range(int(3.1 * 60)):
+            sim.step(_zero_actions())
+            sim.check_invariants()
+        assert not sim.get_snapshot()["players"][0]["alive"], "Out-of-bounds player must die within 3s"
 
 
 def test_boomerang_auto_return_apex_and_telekinetic_retrieve() -> None:

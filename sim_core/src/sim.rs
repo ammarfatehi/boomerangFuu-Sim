@@ -24,6 +24,8 @@ const DISC_WALL_CAST_WU: f32 = 0.5; // Projectile.projectileColliderRadius = 0.5
 const MIN_DIST_FROM_OWNER_WU: f32 = 4.5; // Projectile.minDistanceFromOwner = 4.5f wu
 const RELIFT_SPEED_WU: f32 = 22.5; // Disc.cs:638 relift threshold wu/s
 const PROP_BREAK_BOOM_SPEED_WU: f32 = 15.0; // DestructableObstacle break speed wu/s
+const PUSH_SPEED: f32 = 500.0; // Actor.pushSpeed
+const OOB_DURATION_S: f32 = 3.0; // Player.outOfBoundsDuration (3.75 while boundary shrinks)
 const FALL_AFFORDANCE_S: f32 = 0.33; // Actor.fallAffordance = 0.33f
 const EXPLOSIVE_RESPAWN_S: f32 = 1.75; // Explosive disc respawn delay
 const EXPLOSION_DURATION_S: f32 = 0.8; // Explosion.prefab explosionDuration
@@ -148,6 +150,21 @@ impl SimWorld {
             self.step_player_timers_and_respawns(i, dt);
         }
 
+        // 1b. Player.IsDisarmed bookkeeping (sticky; see Player::disarmed)
+        for i in 0..NUM_PLAYERS {
+            if self.players[i].boomerangs_held > 0 {
+                self.players[i].disarmed = false;
+            }
+        }
+        for b in self.boomerangs.iter() {
+            if b.active && b.state == BoomerangState::Free {
+                let o = b.owner_id as usize;
+                if o < NUM_PLAYERS && self.players[o].boomerangs_held == 0 {
+                    self.players[o].disarmed = true;
+                }
+            }
+        }
+
         // 2. Character movement, Dash, Lunge forces + Multiplicative Drag + Swept Collisions
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
@@ -186,6 +203,9 @@ impl SimWorld {
 
         // 9. Lethal hazards (water / cliff / pit with 0.33s fall affordance)
         self.step_lethal_hazards(dt);
+
+        // 9b. Out-of-bounds death timer
+        self.step_out_of_bounds(dt);
 
         // 10. Sudden-death shrinking zone
         self.step_sudden_death(dt);
@@ -244,7 +264,52 @@ impl SimWorld {
         }
     }
 
+    /// Actor.StartPushback. `direction` is in game units (its magnitude scales strength:
+    /// pushStrength = pushSpeed * |direction|), converted to player-diameter units here.
+    pub fn start_pushback(&mut self, idx: usize, dir_x: f32, dir_y: f32, duration: f32, stun: f32) {
+        let d = self.world_scale();
+        let dt = 1.0 / 60.0;
+        let p = &mut self.players[idx];
+        if !p.alive {
+            return;
+        }
+        // velocity += AddForce(direction * 2.5) (AddForce multiplies by dt)
+        p.vx += dir_x * 2.5 * dt / d;
+        p.vy += dir_y * 2.5 * dt / d;
+        let mag = (dir_x * dir_x + dir_y * dir_y).sqrt();
+        p.push_duration = duration;
+        p.push_timer = duration;
+        if mag > 1e-6 {
+            p.push_dir_x = dir_x / mag;
+            p.push_dir_y = dir_y / mag;
+        } else {
+            p.push_dir_x = 0.0;
+            p.push_dir_y = 0.0;
+        }
+        p.push_strength = PUSH_SPEED * mag / d;
+        if stun > 0.0 {
+            p.stun_timer = stun;
+        }
+    }
+
+    /// Actor.CalculatePushback, applied as velocity += AddForce(pushback) (dt twice in-game).
+    fn apply_pushback(&mut self, idx: usize, dt: f32) {
+        let p = &mut self.players[idx];
+        if p.push_timer > 0.0 && p.push_duration > 0.0 {
+            let t = p.push_timer / p.push_duration;
+            let f = p.push_strength * t * dt * dt;
+            p.vx += p.push_dir_x * f;
+            p.vy += p.push_dir_y * f;
+            p.push_timer -= dt;
+        } else {
+            p.push_timer = 0.0;
+            p.push_strength = 0.0;
+        }
+    }
+
     fn step_player_movement_and_dash(&mut self, idx: usize, act: ParsedAction, dt: f32) {
+        // Actor.FixedUpdate adds pushback before ApplyForces (walk/dash/lunge) and drag.
+        self.apply_pushback(idx, dt);
         let d = self.world_scale();
         let speed_limit = self.actor_speed_limit();
         let player_r = self.constants.movement.player_radius;
@@ -327,6 +392,7 @@ impl SimWorld {
             && !self.players[idx].dashing
             && self.players[idx].dash_cd <= 0.0
             && self.players[idx].stun_timer <= 0.0
+            && self.players[idx].lunge_lock_timer <= 0.0 // Actor.Dash: `|| isLunging` -> refuse
         {
             let (dx, dy) = if move_mag > 0.05 {
                 (act.move_x / move_mag, act.move_y / move_mag)
@@ -457,7 +523,7 @@ impl SimWorld {
         // E. Walk Force + Multiplicative Drag (Actor.cs:844-897, Player.cs:1335-1373)
         let drag_mult = (1.0 - ACTOR_DRAG * dt).clamp(0.0, 1.0);
         let walk_force_armed = self.constants.movement.max_speed * ACTOR_DRAG / drag_mult.max(1e-4);
-        let mut move_force = if self.players[idx].boomerangs_held == 0 {
+        let mut move_force = if self.players[idx].disarmed {
             walk_force_armed * UNARMED_WALK_RATIO
         } else {
             walk_force_armed
@@ -600,12 +666,9 @@ impl SimWorld {
                 }
             }
 
-            self.players[idx].x = self.players[idx]
-                .x
-                .clamp(bounds.min_x + player_r, bounds.max_x - player_r);
-            self.players[idx].y = self.players[idx]
-                .y
-                .clamp(bounds.min_y + player_r, bounds.max_y - player_r);
+            // Real game: bounds are NOT a wall. Leaving them starts an out-of-bounds
+            // death timer instead (see step_out_of_bounds). Only solid walls block.
+            let _ = (&bounds, player_r);
         }
     }
 
@@ -1929,6 +1992,25 @@ impl SimWorld {
         }
     }
 
+    /// Player.CheckIfPlayerIsInBounds: outside bounds for OOB_DURATION_S -> Die(outofbounds).
+    fn step_out_of_bounds(&mut self, dt: f32) {
+        let b = self.arena.bounds.clone();
+        for i in 0..NUM_PLAYERS {
+            if !self.players[i].alive {
+                continue;
+            }
+            let (x, y) = (self.players[i].x, self.players[i].y);
+            if x < b.min_x || x > b.max_x || y < b.min_y || y > b.max_y {
+                self.players[i].oob_timer += dt;
+                if self.players[i].oob_timer >= OOB_DURATION_S {
+                    self.apply_lethal_hit(i, None, "out_of_bounds", true);
+                }
+            } else {
+                self.players[i].oob_timer = 0.0;
+            }
+        }
+    }
+
     fn step_sudden_death(&mut self, dt: f32) {
         if self.active_players <= 1 {
             return;
@@ -2148,14 +2230,16 @@ impl SimWorld {
             {
                 return Err(format!("Non-finite state on player {}", p.id));
             }
-            if p.x < b.min_x + r - eps
+            // Bounds are not a wall in the real game (verified vs recordings): an alive
+            // player may be outside, but only until the out-of-bounds timer kills them.
+            let outside = p.x < b.min_x + r - eps
                 || p.x > b.max_x - r + eps
                 || p.y < b.min_y + r - eps
-                || p.y > b.max_y - r + eps
-            {
+                || p.y > b.max_y - r + eps;
+            if p.alive && outside && p.oob_timer >= OOB_DURATION_S {
                 return Err(format!(
-                    "Player {} out of bounds at ({}, {})",
-                    p.id, p.x, p.y
+                    "Player {} alive out of bounds for {}s at ({}, {})",
+                    p.id, p.oob_timer, p.x, p.y
                 ));
             }
         }

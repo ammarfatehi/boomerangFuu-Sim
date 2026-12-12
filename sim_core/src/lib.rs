@@ -353,6 +353,74 @@ impl SimCore {
         Ok(())
     }
 
+    /// Parity harness: load a recorded real-game player state (player-diameter units).
+    #[pyo3(signature = (player_id, x, y, vx, vy, facing, boomerangs_held, alive=true, disarmed=false))]
+    fn debug_set_player_kinematics(
+        &mut self,
+        player_id: usize,
+        x: f32,
+        y: f32,
+        vx: f32,
+        vy: f32,
+        facing: f32,
+        boomerangs_held: u8,
+        alive: bool,
+        disarmed: bool,
+    ) -> PyResult<()> {
+        self.debug_set_player_pose(player_id, x, y, facing)?;
+        let p = &mut self.world.players[player_id];
+        p.vx = vx;
+        p.vy = vy;
+        p.boomerangs_held = boomerangs_held.min(p.max_boomerangs);
+        p.alive = alive;
+        p.disarmed = disarmed;
+        Ok(())
+    }
+
+    /// Parity harness: set extra per-player state by field name (player-diameter units).
+    /// Unknown keys raise, so the harness can't silently load nothing.
+    fn debug_set_player_fields(&mut self, player_id: usize, fields: &Bound<'_, PyDict>) -> PyResult<()> {
+        if player_id >= NUM_PLAYERS {
+            return Err(PyValueError::new_err("Invalid player_id"));
+        }
+        let p = &mut self.world.players[player_id];
+        for (k, v) in fields.iter() {
+            let key: String = k.extract()?;
+            match key.as_str() {
+                "dashing" => p.dashing = v.extract()?,
+                "dash_timer" => p.dash_timer = v.extract()?,
+                "dash_total_duration" => p.dash_total_duration = v.extract()?,
+                "dash_force" => p.dash_force = v.extract()?,
+                "dash_dir_x" => p.dash_dir_x = v.extract()?,
+                "dash_dir_y" => p.dash_dir_y = v.extract()?,
+                "dash_cd" => p.dash_cd = v.extract()?,
+                "can_walk" => p.can_walk = v.extract()?,
+                "can_rotate" => p.can_rotate = v.extract()?,
+                "lunge_timer" => p.lunge_timer = v.extract()?,
+                "lunge_lock_timer" => p.lunge_lock_timer = v.extract()?,
+                "lunge_dir_x" => p.lunge_dir_x = v.extract()?,
+                "lunge_dir_y" => p.lunge_dir_y = v.extract()?,
+                "stun_timer" => p.stun_timer = v.extract()?,
+                "aim_move_lag" => p.aim_move_lag = v.extract()?,
+                "charging" => p.charging = v.extract()?,
+                "charge_timer" => p.charge_timer = v.extract()?,
+                "retrieve_charge" => p.retrieve_charge = v.extract()?,
+                "slashing" => p.slashing = v.extract()?,
+                "slash_cd" => p.slash_cd = v.extract()?,
+                "invuln_timer" => p.invuln_timer = v.extract()?,
+                "prev_throw_hold" => p.prev_throw_hold = v.extract()?,
+                "disarmed" => p.disarmed = v.extract()?,
+                "push_timer" => p.push_timer = v.extract()?,
+                "push_duration" => p.push_duration = v.extract()?,
+                "push_dir_x" => p.push_dir_x = v.extract()?,
+                "push_dir_y" => p.push_dir_y = v.extract()?,
+                "push_strength" => p.push_strength = v.extract()?,
+                other => return Err(PyValueError::new_err(format!("unknown field {other}"))),
+            }
+        }
+        Ok(())
+    }
+
     fn debug_grant_powerup(&mut self, player_id: usize, kind: &str) -> PyResult<bool> {
         if player_id >= NUM_PLAYERS {
             return Err(PyValueError::new_err("Invalid player_id"));
