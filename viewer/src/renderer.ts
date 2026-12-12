@@ -1,3 +1,4 @@
+import { classifyWallShape, getArenaBiome, type BiomePalette } from './biomes';
 import { computeLidar16, type LidarRayResult } from './lidar';
 import {
   getCharacter,
@@ -396,28 +397,31 @@ export class ArenaRenderer {
     }
 
     const ctx = this.ctx;
+    const biome = getArenaBiome(arena);
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Outer water backdrop
-    const waterGrad = ctx.createLinearGradient(0, 0, width, height);
-    waterGrad.addColorStop(0, '#0f3b57');
-    waterGrad.addColorStop(1, '#09273b');
-    ctx.fillStyle = waterGrad;
+    // Seamless outer meadow or misty teal water backdrop matching Boomerang Fu biome!
+    const bgGrad = ctx.createLinearGradient(0, 0, width, height);
+    bgGrad.addColorStop(0, biome.bgHex);
+    bgGrad.addColorStop(1, biome.outerGroundHex);
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle animated outer water ripples
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.08)';
-    ctx.lineWidth = 2;
-    const waveOff = (this.animTime * 18) % 48;
-    for (let y = -48; y < height + 48; y += 48) {
-      ctx.beginPath();
-      for (let x = 0; x <= width; x += 40) {
-        const wy = y + waveOff + Math.sin(x * 0.025 + this.animTime * 2) * 5;
-        if (x === 0) ctx.moveTo(x, wy);
-        else ctx.lineTo(x, wy);
+    if (biome.kind !== 'meadow') {
+      // Soft misty water ripples for Temple / Island biomes
+      ctx.strokeStyle = 'rgba(240, 253, 250, 0.14)';
+      ctx.lineWidth = 2;
+      const waveOff = (this.animTime * 16) % 48;
+      for (let y = -48; y < height + 48; y += 48) {
+        ctx.beginPath();
+        for (let x = 0; x <= width; x += 40) {
+          const wy = y + waveOff + Math.sin(x * 0.025 + this.animTime * 2) * 4;
+          if (x === 0) ctx.moveTo(x, wy);
+          else ctx.lineTo(x, wy);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
     }
 
     // Compute camera transform (auto-fit large 27-46 pd arenas cleanly with crisp margins)
@@ -443,16 +447,16 @@ export class ArenaRenderer {
     const brokenSet = new Set(frame.broken_prop_ids);
 
     // 1. Arena deck / floor
-    this.drawArenaFloor(ctx, arena, tf);
+    this.drawArenaFloor(ctx, arena, biome, tf);
 
     // 2. Lethal hazards (water pools, cliffs, pits)
     for (const haz of arena.lethal_hazards) {
-      this.drawHazard(ctx, haz.kind, haz.shape, tf);
+      this.drawHazard(ctx, haz.kind, haz.shape, biome, tf);
     }
 
     // 3. Solid walls
     for (const wall of arena.solid_walls) {
-      this.drawSolidWall(ctx, wall, tf);
+      this.drawSolidWall(ctx, wall, biome, tf);
     }
 
     // 4. Intact breakable props
@@ -511,37 +515,42 @@ export class ArenaRenderer {
     ctx.restore();
   }
 
-  private drawArenaFloor(ctx: CanvasRenderingContext2D, arena: ArenaData, tf: Transform): void {
+  private drawArenaFloor(
+    ctx: CanvasRenderingContext2D,
+    arena: ArenaData,
+    biome: BiomePalette,
+    tf: Transform,
+  ): void {
     const tl = this.worldToScreen(arena.bounds.min_x, arena.bounds.max_y, tf);
     const br = this.worldToScreen(arena.bounds.max_x, arena.bounds.min_y, tf);
     const w = br.x - tl.x;
     const h = br.y - tl.y;
 
-    // Platform drop shadow & stone rim
     ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
-    this.roundRect(ctx, tl.x - 6, tl.y + 10, w + 12, h + 12, 16);
-    ctx.fill();
+    if (biome.kind !== 'meadow') {
+      // Raised island / temple stone cliff drop shadow & periwinkle stone rim
+      ctx.fillStyle = 'rgba(56, 70, 96, 0.25)';
+      this.roundRect(ctx, tl.x - 5, tl.y + 8, w + 10, h + 10, 14);
+      ctx.fill();
 
-    // Wooden/stone deck border
-    ctx.fillStyle = '#5c4033';
-    this.roundRect(ctx, tl.x - 7, tl.y - 7, w + 14, h + 14, 15);
-    ctx.fill();
+      ctx.fillStyle = biome.rimHex;
+      this.roundRect(ctx, tl.x - 6, tl.y - 6, w + 12, h + 12, 13);
+      ctx.fill();
+    }
 
-    // Warm sunlit bamboo courtyard floor
+    // Sunny lime meadow OR lavender-periwinkle stone courtyard floor
     const floorGrad = ctx.createLinearGradient(tl.x, tl.y, br.x, br.y);
-    floorGrad.addColorStop(0, '#ebd7a7');
-    floorGrad.addColorStop(0.5, '#e2ca91');
-    floorGrad.addColorStop(1, '#d4b87a');
+    floorGrad.addColorStop(0, biome.floorAltHex);
+    floorGrad.addColorStop(1, biome.floorHex);
     ctx.fillStyle = floorGrad;
     this.roundRect(ctx, tl.x, tl.y, w, h, 10);
     ctx.fill();
 
-    // Subtle tile grid (adaptive step for 27-46 pd arenas)
+    // Subtle tile grid (adaptive step) or dashed meadow boundary
     ctx.save();
     this.roundRect(ctx, tl.x, tl.y, w, h, 10);
     ctx.clip();
-    ctx.strokeStyle = 'rgba(120, 86, 40, 0.13)';
+    ctx.strokeStyle = biome.gridLineRgba;
     ctx.lineWidth = 1;
     const arenaSpan = Math.max(
       arena.bounds.max_x - arena.bounds.min_x,
@@ -562,18 +571,16 @@ export class ArenaRenderer {
       ctx.lineTo(br.x, p.y);
       ctx.stroke();
     }
-
-    // Center dojo emblem
-    const center = this.worldToScreen(tf.midX, tf.midY, tf);
-    ctx.strokeStyle = 'rgba(133, 92, 42, 0.18)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(center.x, center.y, tf.scale * 2.2, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(center.x, center.y, tf.scale * 0.45, 0, Math.PI * 2);
-    ctx.stroke();
     ctx.restore();
+
+    if (biome.hasOuterMeadowBorder) {
+      ctx.strokeStyle = 'rgba(91, 145, 86, 0.42)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 7]);
+      this.roundRect(ctx, tl.x, tl.y, w, h, 8);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
     ctx.restore();
   }
@@ -616,45 +623,40 @@ export class ArenaRenderer {
     ctx: CanvasRenderingContext2D,
     kind: 'water' | 'cliff' | 'pit',
     shape: ArenaShape,
+    biome: BiomePalette,
     tf: Transform,
   ): void {
     ctx.save();
     this.traceShapePath(ctx, shape, tf);
     if (kind === 'water') {
-      ctx.fillStyle = '#0ea5e9';
+      ctx.fillStyle = biome.waterHex;
       ctx.fill();
       ctx.save();
       ctx.clip();
-      // Deep inner tint
-      ctx.fillStyle = 'rgba(3, 105, 161, 0.55)';
-      ctx.fillRect(0, 0, this.canvas.clientWidth, this.canvas.clientHeight);
-      // Animated shimmer waves
-      ctx.strokeStyle = 'rgba(224, 242, 254, 0.35)';
+      ctx.strokeStyle = 'rgba(240, 253, 250, 0.42)';
       ctx.lineWidth = 2;
       const phase = this.animTime * 2.6;
       const bounds = this.getShapeScreenBounds(shape, tf);
       for (let y = bounds.minY; y <= bounds.maxY; y += 14) {
         ctx.beginPath();
         for (let x = bounds.minX; x <= bounds.maxX; x += 12) {
-          const wy = y + Math.sin(x * 0.08 + phase + y * 0.1) * 2.5;
+          const wy = y + Math.sin(x * 0.08 + phase + y * 0.1) * 2.2;
           if (x === bounds.minX) ctx.moveTo(x, wy);
           else ctx.lineTo(x, wy);
         }
         ctx.stroke();
       }
       ctx.restore();
-      // Foam border
       this.traceShapePath(ctx, shape, tf);
-      ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+      ctx.strokeStyle = '#f0fdfa';
       ctx.lineWidth = 3;
       ctx.stroke();
     } else {
-      // Cliff / pit abyss
-      ctx.fillStyle = '#111827';
+      ctx.fillStyle = '#3b486b';
       ctx.fill();
       this.traceShapePath(ctx, shape, tf);
-      ctx.strokeStyle = '#4b5563';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#7c85c4';
+      ctx.lineWidth = 2.5;
       ctx.stroke();
     }
     ctx.restore();
@@ -685,65 +687,65 @@ export class ArenaRenderer {
     return { minX, maxX, minY, maxY };
   }
 
-  private drawSolidWall(ctx: CanvasRenderingContext2D, shape: ArenaShape, tf: Transform): void {
-    const tag = (shape.tag ?? '').toLowerCase();
-    const isYellowTree = tag.includes('yellow') || tag.includes('orange');
-    const isFoliage =
-      tag.includes('tree') ||
-      tag.includes('bamboo') ||
-      tag.includes('shrub') ||
-      tag.includes('grass') ||
-      tag.includes('bush');
-    const isStone =
-      tag.includes('stone') ||
-      tag.includes('rock') ||
-      tag.includes('pillar') ||
-      tag.includes('cliff') ||
-      tag.includes('collider') ||
-      tag.includes('bumper');
+  private drawSolidWall(
+    ctx: CanvasRenderingContext2D,
+    shape: ArenaShape,
+    biome: BiomePalette,
+    tf: Transform,
+  ): void {
+    const kind = classifyWallShape(shape, biome.kind);
 
-    let baseFill = '#854d27';
-    let bevelStroke = '#b46934';
-    let edgeStroke = '#4a2811';
-    if (isYellowTree) {
-      baseFill = '#d97706';
-      bevelStroke = '#fbbf24';
-      edgeStroke = '#78350f';
-    } else if (isFoliage) {
-      baseFill = '#3f6212';
-      bevelStroke = '#84cc16';
-      edgeStroke = '#1a2e05';
-    } else if (isStone) {
-      baseFill = '#64748b';
-      bevelStroke = '#94a3b8';
-      edgeStroke = '#334155';
+    let baseFill = biome.wallTopHex;
+    let edgeStroke = biome.wallSideHex;
+    if (kind === 'tree_autumn') {
+      baseFill = '#de604c';
+      edgeStroke = '#8b81a6';
+    } else if (kind === 'tree_sakura') {
+      baseFill = '#f27999';
+      edgeStroke = '#8b81a6';
+    } else if (kind === 'tree_yellow') {
+      baseFill = '#e5a938';
+      edgeStroke = '#8b81a6';
+    } else if (kind === 'tree_green' || kind === 'bamboo' || kind === 'bush') {
+      baseFill = '#59ab4d';
+      edgeStroke = '#3f7d3a';
+    } else if (kind === 'pole') {
+      baseFill = '#8b6f5c';
+      edgeStroke = '#5c4638';
     }
 
     const shadowOff = Math.max(2, Math.min(4, tf.scale * 0.14));
     ctx.save();
 
-    // Soft drop shadow
+    // Soft pastel sage shadow (not harsh black!)
     ctx.save();
     ctx.translate(shadowOff, shadowOff * 1.4);
     this.traceShapePath(ctx, shape, tf);
-    ctx.fillStyle = 'rgba(20, 14, 8, 0.30)';
+    ctx.fillStyle = 'rgba(59, 99, 64, 0.24)';
     ctx.fill();
     ctx.restore();
 
-    // Base fill
+    // Base shape
     this.traceShapePath(ctx, shape, tf);
     ctx.fillStyle = baseFill;
     ctx.fill();
 
-    // Top highlight bevel
-    ctx.lineWidth = Math.max(1.5, Math.min(3, tf.scale * 0.1));
-    ctx.strokeStyle = bevelStroke;
-    ctx.stroke();
-
-    // Dark crisp edge
-    ctx.lineWidth = Math.max(1, Math.min(1.6, tf.scale * 0.06));
+    ctx.lineWidth = Math.max(1.8, Math.min(3.5, tf.scale * 0.12));
     ctx.strokeStyle = edgeStroke;
     ctx.stroke();
+
+    // Grass-capped periwinkle rock mesa & garden beds: draw bright mint-lime inset top!
+    if (kind === 'rock_mesa' || kind === 'garden_bed') {
+      ctx.save();
+      this.traceShapePath(ctx, shape, tf);
+      ctx.clip();
+      ctx.lineWidth = Math.max(4, tf.scale * 0.36);
+      ctx.fillStyle = biome.grassCapHex;
+      ctx.fill();
+      ctx.strokeStyle = biome.wallTopHex;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.restore();
   }
@@ -762,45 +764,36 @@ export class ArenaRenderer {
     ctx.save();
     ctx.translate(2, 3);
     this.traceShapePath(ctx, shape, tf);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+    ctx.fillStyle = 'rgba(59, 99, 64, 0.22)';
     ctx.fill();
     ctx.restore();
 
     this.traceShapePath(ctx, shape, tf);
-    ctx.fillStyle = isBush ? '#4d7c0f' : isPottery ? '#c2410c' : '#c2813b';
+    ctx.fillStyle = isBush ? '#5da84e' : isPottery ? '#8c584c' : '#9c7182';
     ctx.fill();
-    ctx.lineWidth = Math.max(1.2, Math.min(2.2, tf.scale * 0.08));
-    ctx.strokeStyle = isBush ? '#a3e635' : isPottery ? '#fed7aa' : '#78350f';
+    ctx.lineWidth = Math.max(1.5, Math.min(2.5, tf.scale * 0.1));
+    ctx.strokeStyle = isBush ? '#3f7d3a' : isPottery ? '#a66d5e' : '#7a546d';
     ctx.stroke();
 
-    // Crate X-brace, pottery rim, or bush leaf detail
     if (shape.type === 'obb' && !isBush && !isPottery) {
       const c = this.worldToScreen(shape.cx, shape.cy, tf);
       ctx.save();
       ctx.translate(c.x, c.y);
       ctx.rotate(-shape.angle_rad);
-      const hw = shape.half_w * tf.scale * 0.72;
-      const hh = shape.half_h * tf.scale * 0.72;
-      ctx.strokeStyle = 'rgba(120, 53, 15, 0.65)';
-      ctx.lineWidth = Math.max(1.2, Math.min(2, tf.scale * 0.08));
+      const hw = shape.half_w * tf.scale * 0.68;
+      const hh = shape.half_h * tf.scale * 0.68;
+      ctx.strokeStyle = '#7a546d';
+      ctx.lineWidth = Math.max(1.5, Math.min(2.4, tf.scale * 0.09));
       ctx.beginPath();
       ctx.moveTo(-hw, -hh);
       ctx.lineTo(hw, hh);
-      ctx.moveTo(hw, -hh);
-      ctx.lineTo(-hw, hh);
       ctx.stroke();
       ctx.restore();
     } else if (shape.type === 'circle' && isPottery) {
       const c = this.worldToScreen(shape.cx, shape.cy, tf);
-      ctx.fillStyle = '#431407';
+      ctx.fillStyle = '#4a2c24';
       ctx.beginPath();
       ctx.arc(c.x, c.y, shape.radius * tf.scale * 0.42, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (shape.type === 'circle' && isBush) {
-      const c = this.worldToScreen(shape.cx, shape.cy, tf);
-      ctx.fillStyle = '#84cc16';
-      ctx.beginPath();
-      ctx.arc(c.x - 2, c.y - 2, shape.radius * tf.scale * 0.48, 0, Math.PI * 2);
       ctx.fill();
     }
 

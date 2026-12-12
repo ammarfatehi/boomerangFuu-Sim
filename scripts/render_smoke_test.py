@@ -656,21 +656,41 @@ class HeadlessRenderer:
                     draw.line([*pts, pts[0]], fill=outline, width=width, joint="curve")
 
     def _render_static_backdrop(self) -> Image.Image:
-        img = Image.new("RGBA", (self.width, self.height), (12, 46, 68, 255))
+        aid = str(self.arena.get("id", "")).lower()
+        if "temple" in aid:
+            outer_bg = (101, 139, 151, 255)
+            deck_fill = (149, 154, 201, 255)
+            rim_fill = (107, 114, 180, 255)
+            grid_col = (65, 70, 118, 70)
+            is_meadow = False
+        elif "toaster" in aid or "pinball" in aid:
+            outer_bg = (98, 146, 161, 255)
+            deck_fill = (188, 233, 124, 255)
+            rim_fill = (125, 135, 207, 255)
+            grid_col = (91, 145, 86, 36)
+            is_meadow = False
+        else:
+            outer_bg = (153, 214, 104, 255)
+            deck_fill = (188, 233, 124, 255)
+            rim_fill = (140, 150, 223, 255)
+            grid_col = (91, 145, 86, 32)
+            is_meadow = True
+
+        img = Image.new("RGBA", (self.width, self.height), outer_bg)
         draw = ImageDraw.Draw(img, "RGBA")
 
-        # Subtle outer water bands
-        for y in range(0, self.height, 40):
-            draw.line([(0, y), (self.width, y)], fill=(125, 211, 252, 18), width=2)
+        if not is_meadow:
+            for y in range(0, self.height, 40):
+                draw.line([(0, y), (self.width, y)], fill=(240, 253, 250, 24), width=2)
 
         b = self.arena["bounds"]
         x0, y0 = self.cam.w2s(b["min_x"], b["max_y"])
         x1, y1 = self.cam.w2s(b["max_x"], b["min_y"])
 
-        # Drop shadow & deck border
-        draw.rounded_rectangle((x0 - 6, y0 + 10, x1 + 6, y1 + 12), radius=14, fill=(0, 0, 0, 110))
-        draw.rounded_rectangle((x0 - 7, y0 - 7, x1 + 7, y1 + 7), radius=14, fill=(92, 64, 51, 255))
-        draw.rounded_rectangle((x0, y0, x1, y1), radius=10, fill=(228, 204, 148, 255))
+        if not is_meadow:
+            draw.rounded_rectangle((x0 - 6, y0 + 8, x1 + 6, y1 + 10), radius=14, fill=(56, 70, 96, 75))
+            draw.rounded_rectangle((x0 - 6, y0 - 6, x1 + 6, y1 + 6), radius=13, fill=rim_fill)
+        draw.rounded_rectangle((x0, y0, x1, y1), radius=10, fill=deck_fill)
 
         # Tile grid (adaptive step for large 27-46 pd arenas)
         arena_span = max(b["max_x"] - b["min_x"], b["max_y"] - b["min_y"])
@@ -678,39 +698,39 @@ class HeadlessRenderer:
         for gx in range(math.ceil(b["min_x"]), int(b["max_x"])):
             if gx % grid_step == 0:
                 sx, _ = self.cam.w2s(gx, 0)
-                draw.line([(sx, y0 + 2), (sx, y1 - 2)], fill=(120, 86, 40, 32), width=1)
+                draw.line([(sx, y0 + 2), (sx, y1 - 2)], fill=grid_col, width=1)
         for gy in range(math.ceil(b["min_y"]), int(b["max_y"])):
             if gy % grid_step == 0:
                 _, sy = self.cam.w2s(0, gy)
-                draw.line([(x0 + 2, sy), (x1 - 2, sy)], fill=(120, 86, 40, 32), width=1)
+                draw.line([(x0 + 2, sy), (x1 - 2, sy)], fill=grid_col, width=1)
 
-        # Center dojo rings
-        ccx, ccy = self.cam.w2s(self.cam.mid_x, self.cam.mid_y)
-        r_outer = self.cam.scale * 2.2
-        r_inner = self.cam.scale * 0.45
-        draw.ellipse((ccx - r_outer, ccy - r_outer, ccx + r_outer, ccy + r_outer), outline=(133, 92, 42, 48), width=3)
-        draw.ellipse((ccx - r_inner, ccy - r_inner, ccx + r_inner, ccy + r_inner), outline=(133, 92, 42, 48), width=2)
-
-        # Lethal hazards
+        # Lethal hazards (bright stylized turquoise water with white foam edges)
         for haz in self.arena.get("lethal_hazards", []):
             if haz["kind"] == "water":
-                self._draw_shape(draw, haz["shape"], fill=(14, 138, 201, 255), outline=(224, 242, 254, 190), width=3)
+                self._draw_shape(draw, haz["shape"], fill=(91, 198, 216, 255), outline=(240, 253, 250, 240), width=3)
             else:
-                self._draw_shape(draw, haz["shape"], fill=(17, 24, 39, 255), outline=(75, 85, 99, 255), width=3)
+                self._draw_shape(draw, haz["shape"], fill=(59, 72, 107, 255), outline=(124, 133, 196, 255), width=3)
 
-        # Solid walls (styled by tag: stone/rock, foliage/trees, yellow trees, wood)
+        # Solid walls (periwinkle stone walls, grass-capped rock mesas, bamboo, blossom trees)
         for wall in self.arena.get("solid_walls", []):
             tag = str(wall.get("tag", "")).lower()
-            if "yellow" in tag or "orange" in tag:
-                fill, edge = (217, 119, 6, 255), (120, 53, 15, 255)
-            elif any(k in tag for k in ("tree", "bamboo", "shrub", "grass", "bush")):
-                fill, edge = (63, 98, 18, 255), (26, 46, 5, 255)
-            elif any(k in tag for k in ("stone", "rock", "pillar", "cliff", "collider", "bumper")):
-                fill, edge = (100, 116, 139, 255), (51, 65, 85, 255)
+            is_mesa = any(k in tag for k in ("rock_mesa", "bumper", "cliff_rim", "garden_bed"))
+            if "tree_yellow" in tag or "yellow" in tag:
+                fill, edge = (229, 169, 56, 255), (139, 129, 166, 255)
+            elif "tree_sakura" in tag or "sakura" in tag:
+                fill, edge = (242, 121, 153, 255), (139, 129, 166, 255)
+            elif "tree_birch" in tag or "tree_autumn" in tag or "birch" in tag:
+                fill, edge = (222, 96, 76, 255), (139, 129, 166, 255)
+            elif any(k in tag for k in ("tree_green", "bamboo", "bush", "shrub")):
+                fill, edge = (89, 171, 77, 255), (63, 125, 58, 255)
+            elif "pole" in tag:
+                fill, edge = (139, 111, 92, 255), (92, 70, 56, 255)
             else:
-                fill, edge = (133, 77, 39, 255), (74, 40, 17, 255)
-            self._draw_shape(draw, wall, fill=(20, 14, 8, 82), offset=(3, 5))
+                fill, edge = (140, 150, 223, 255), (95, 104, 178, 255)
+            self._draw_shape(draw, wall, fill=(59, 99, 64, 58), offset=(3, 4))
             self._draw_shape(draw, wall, fill=fill, outline=edge, width=2)
+            if is_mesa:
+                self._draw_shape(draw, wall, fill=(151, 230, 118, 255), outline=(140, 150, 223, 255), width=4)
 
         return img
 
@@ -751,18 +771,18 @@ class HeadlessRenderer:
                 self.feed.appendleft((f"{vname}'s shield shattered!", tick + 180))
                 self.shockwaves.append({"x": ev["x"], "y": ev["y"], "r": 0.4, "max_r": 2.0, "color": (125, 211, 252), "life": 16, "max_life": 16})
 
-        # Intact breakable props
+        # Intact breakable props (plum-brown crates, terracotta pots, green bushes)
         for prop in self.arena.get("breakable_props", []):
             if prop["id"] in broken:
                 continue
             pkind = str(prop["kind"]).lower()
             if "bush" in pkind or "bamboo" in pkind:
-                fill, edge = (77, 124, 15, 255), (163, 230, 53, 255)
+                fill, edge = (93, 168, 78, 255), (63, 125, 58, 255)
             elif "pot" in pkind or "vase" in pkind:
-                fill, edge = (194, 65, 12, 255), (254, 215, 170, 255)
+                fill, edge = (140, 88, 76, 255), (166, 109, 94, 255)
             else:
-                fill, edge = (194, 129, 59, 255), (120, 53, 15, 255)
-            self._draw_shape(draw, prop["shape"], fill=(0, 0, 0, 65), offset=(2, 3))
+                fill, edge = (156, 113, 130, 255), (122, 84, 109, 255)
+            self._draw_shape(draw, prop["shape"], fill=(59, 99, 64, 55), offset=(2, 3))
             self._draw_shape(draw, prop["shape"], fill=fill, outline=edge, width=2)
 
         # Power-up books

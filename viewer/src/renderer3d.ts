@@ -58,11 +58,14 @@ interface Ghost3D {
 interface BoomerangVisual {
   root: THREE.Group;
   blade: THREE.Group;
+  spinHalo: THREE.Group;
   returningRing: THREE.Mesh;
   explosiveRing: THREE.Mesh;
   droppedRing: THREE.Mesh;
-  trailLine: THREE.Line;
+  trailMesh: THREE.Mesh;
   trailPts: THREE.Vector3[];
+  prevVx: number;
+  prevVy: number;
 }
 
 export class ArenaRenderer3D {
@@ -93,9 +96,8 @@ export class ArenaRenderer3D {
   private shockwaves: Shockwave3D[] = [];
   private ghosts: Ghost3D[] = [];
 
-  private oceanMesh: THREE.Mesh;
-  private raycaster = new THREE.Raycaster();
-  private floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private outerGroundMesh: THREE.Mesh;
+  private hemiLight: THREE.HemisphereLight;
 
   private shakeMagnitude = 0;
   private hitstopFrames = 0;
@@ -126,46 +128,46 @@ export class ArenaRenderer3D {
     this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0c344f);
-    this.scene.fog = new THREE.Fog(0x0c344f, 65, 135);
+    this.scene.background = new THREE.Color(0x99d668);
+    this.scene.fog = new THREE.Fog(0x99d668, 75, 165);
 
-    this.camera = new THREE.PerspectiveCamera(38, 16 / 10, 0.5, 220);
+    this.camera = new THREE.PerspectiveCamera(38, 16 / 10, 0.5, 240);
     this.camera.position.copy(this.baseCamPos);
     this.camera.lookAt(this.baseCamLook);
 
-    // Warm playful daylight lighting
-    const hemi = new THREE.HemisphereLight(0xfffbeb, 0x1e3a5f, 0.92);
-    this.scene.add(hemi);
+    // Bright, cheerful pastel daylight lighting (soft sage shadows, zero harsh black!)
+    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0xb8e878, 1.38);
+    this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xfff6e5, 1.35);
-    this.dirLight.position.set(16, 36, 18);
+    this.dirLight = new THREE.DirectionalLight(0xfffef4, 0.86);
+    this.dirLight.position.set(16, 38, 18);
     this.dirLight.castShadow = true;
     this.dirLight.shadow.mapSize.set(2048, 2048);
     this.dirLight.shadow.camera.near = 4;
-    this.dirLight.shadow.camera.far = 95;
+    this.dirLight.shadow.camera.far = 105;
     this.dirLight.shadow.bias = -0.0005;
+    this.dirLight.shadow.radius = 2.5;
     this.scene.add(this.dirLight);
     this.scene.add(this.dirLight.target);
 
-    // Soft cool rim fill from opposite side so shadows stay readable and joyful
-    const fill = new THREE.DirectionalLight(0x7dd3fc, 0.35);
-    fill.position.set(-20, 16, -18);
+    // Gentle cool pastel fill so walls & characters glow like Boomerang Fu
+    const fill = new THREE.DirectionalLight(0xe0f2fe, 0.35);
+    fill.position.set(-18, 20, -18);
     this.scene.add(fill);
 
-    // Rich ocean water plane far below the raised arena deck
-    this.oceanMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(240, 240),
+    // Seamless outer meadow / misty water plane (dynamically styled per arena biome)
+    this.outerGroundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(260, 260),
       new THREE.MeshStandardMaterial({
-        color: 0x0b4266,
-        emissive: 0x082f49,
-        emissiveIntensity: 0.45,
-        roughness: 0.25,
-        metalness: 0.15,
+        color: 0x99d668,
+        roughness: 0.92,
+        metalness: 0.0,
       }),
     );
-    this.oceanMesh.rotation.x = -Math.PI / 2;
-    this.oceanMesh.position.y = -2.2;
-    this.scene.add(this.oceanMesh);
+    this.outerGroundMesh.rotation.x = -Math.PI / 2;
+    this.outerGroundMesh.position.y = -0.02;
+    this.outerGroundMesh.receiveShadow = true;
+    this.scene.add(this.outerGroundMesh);
 
     // Rising translucent glowing red sudden-death ring + wall
     this.suddenDeathWall = new THREE.Mesh(
@@ -230,7 +232,9 @@ export class ArenaRenderer3D {
 
     for (const b of this.boomerangs.values()) {
       this.scene.remove(b.root);
-      this.scene.remove(b.trailLine);
+      this.scene.remove(b.trailMesh);
+      b.trailMesh.geometry.dispose();
+      (b.trailMesh.material as THREE.Material).dispose();
     }
     this.boomerangs.clear();
 
@@ -250,18 +254,6 @@ export class ArenaRenderer3D {
       return true;
     }
     return false;
-  }
-
-  public screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
-    const rect = this.canvas.getBoundingClientRect();
-    const ndcX = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-    const ndcY = -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
-    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
-    const hit = new THREE.Vector3();
-    if (this.raycaster.ray.intersectPlane(this.floorPlane, hit)) {
-      return { x: hit.x, y: -hit.z };
-    }
-    return { x: 0, y: 0 };
   }
 
   public ingestFrame(frame: FrameSnapshot): void {
@@ -557,6 +549,18 @@ export class ArenaRenderer3D {
     this.waterMeshes = built.waterMeshes;
     this.scene.add(this.arenaGroup);
 
+    // Apply biome-specific sky, fog, lighting, and seamless outer meadow / misty water
+    const biome = built.biome;
+    const bgCol = new THREE.Color(biome.bgHex);
+    this.scene.background = bgCol;
+    this.scene.fog = new THREE.Fog(bgCol, 72, 165);
+    const outerMat = this.outerGroundMesh.material as THREE.MeshStandardMaterial;
+    outerMat.color.set(biome.outerGroundHex);
+    outerMat.roughness = biome.kind === 'meadow' ? 0.94 : 0.28;
+    outerMat.metalness = biome.kind === 'meadow' ? 0.0 : 0.12;
+    this.outerGroundMesh.position.y = biome.kind === 'meadow' ? -0.02 : -1.6;
+    this.hemiLight.groundColor.set(biome.kind === 'temple' ? 0x8b90c4 : 0xb8e878);
+
     // Adjust directional shadow camera to tightly wrap this arena
     const w = arena.bounds.max_x - arena.bounds.min_x;
     const h = arena.bounds.max_y - arena.bounds.min_y;
@@ -758,6 +762,45 @@ export class ArenaRenderer3D {
     this.renderer.render(this.scene, this.camera);
   }
 
+  private updateRibbonGeometry(mesh: THREE.Mesh, pts: THREE.Vector3[], maxHalfW: number): void {
+    const n = pts.length;
+    if (n < 2) {
+      mesh.visible = false;
+      return;
+    }
+    const positions = new Float32Array(n * 2 * 3);
+    const indices: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const curr = pts[i];
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(n - 1, i + 1)];
+      const tx = next.x - prev.x;
+      const tz = next.z - prev.z;
+      const tlen = Math.hypot(tx, tz) || 1;
+      const nx = -tz / tlen;
+      const nz = tx / tlen;
+      const frac = i / (n - 1);
+      const hw = maxHalfW * frac * frac;
+      const base = i * 6;
+      positions[base] = curr.x - nx * hw;
+      positions[base + 1] = curr.y;
+      positions[base + 2] = curr.z - nz * hw;
+      positions[base + 3] = curr.x + nx * hw;
+      positions[base + 4] = curr.y;
+      positions[base + 5] = curr.z + nz * hw;
+      if (i < n - 1) {
+        const a = i * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    mesh.geometry.dispose();
+    mesh.geometry = geo;
+    mesh.visible = true;
+  }
+
   private syncBoomerangs(list: BoomerangSnapshot[]): void {
     const activeIds = new Set<number>();
     for (const b of list) {
@@ -766,15 +809,44 @@ export class ArenaRenderer3D {
       const theme = getCharacter(b.owner_id);
       if (!vis) {
         const root = new THREE.Group();
-        const blade = createCurvedBoomerangMesh(b.explosive ? '#f97316' : theme.blade, 1.15);
+        const blade = createCurvedBoomerangMesh(b.explosive ? '#f97316' : theme.blade, 1.18);
         root.add(blade);
 
+        // Iconic translucent white circular spin-blur halo (Image 1!)
+        const spinHalo = new THREE.Group();
+        const haloDisc = new THREE.Mesh(
+          new THREE.CircleGeometry(0.58, 24),
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.22,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        haloDisc.rotation.x = -Math.PI / 2;
+        spinHalo.add(haloDisc);
+
+        const haloRim = new THREE.Mesh(
+          new THREE.RingGeometry(0.52, 0.6, 28),
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.82,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        haloRim.rotation.x = -Math.PI / 2;
+        spinHalo.add(haloRim);
+        root.add(spinHalo);
+
         const returningRing = new THREE.Mesh(
-          new THREE.RingGeometry(0.45, 0.56, 20),
+          new THREE.RingGeometry(0.58, 0.68, 24),
           new THREE.MeshBasicMaterial({
             color: 0x38bdf8,
             transparent: true,
-            opacity: 0.85,
+            opacity: 0.88,
             side: THREE.DoubleSide,
             depthWrite: false,
           }),
@@ -783,7 +855,7 @@ export class ArenaRenderer3D {
         root.add(returningRing);
 
         const explosiveRing = new THREE.Mesh(
-          new THREE.RingGeometry(0.42, 0.66, 24),
+          new THREE.RingGeometry(0.46, 0.72, 24),
           new THREE.MeshBasicMaterial({
             color: 0xef4444,
             transparent: true,
@@ -796,35 +868,60 @@ export class ArenaRenderer3D {
         root.add(explosiveRing);
 
         const droppedRing = new THREE.Mesh(
-          new THREE.RingGeometry(0.44, 0.54, 20),
+          new THREE.RingGeometry(0.46, 0.56, 20),
           new THREE.MeshBasicMaterial({
             color: new THREE.Color(theme.accent),
             transparent: true,
-            opacity: 0.72,
+            opacity: 0.78,
             side: THREE.DoubleSide,
             depthWrite: false,
           }),
         );
         droppedRing.rotation.x = -Math.PI / 2;
-        droppedRing.position.y = -0.05;
+        droppedRing.position.y = -0.04;
         root.add(droppedRing);
 
-        const trailLine = new THREE.Line(
+        const trailMesh = new THREE.Mesh(
           new THREE.BufferGeometry(),
-          new THREE.LineBasicMaterial({
-            color: new THREE.Color(b.explosive ? '#fb923c' : b.returning ? '#38bdf8' : theme.blade),
+          new THREE.MeshBasicMaterial({
+            color: new THREE.Color(b.explosive ? '#fb923c' : theme.body),
             transparent: true,
-            opacity: 0.78,
+            opacity: 0.45,
+            side: THREE.DoubleSide,
+            depthWrite: false,
           }),
         );
+        trailMesh.visible = false;
 
         this.scene.add(root);
-        this.scene.add(trailLine);
-        vis = { root, blade, returningRing, explosiveRing, droppedRing, trailLine, trailPts: [] };
+        this.scene.add(trailMesh);
+        vis = {
+          root,
+          blade,
+          spinHalo,
+          returningRing,
+          explosiveRing,
+          droppedRing,
+          trailMesh,
+          trailPts: [],
+          prevVx: b.vx,
+          prevVy: b.vy,
+        };
         this.boomerangs.set(b.id, vis);
       }
 
       const speed = Math.hypot(b.vx, b.vy);
+      const prevSpeed = Math.hypot(vis.prevVx, vis.prevVy);
+      if (speed > 4 && prevSpeed > 4) {
+        const dot = (b.vx * vis.prevVx + b.vy * vis.prevVy) / (speed * prevSpeed);
+        if (dot < 0.25) {
+          // Wall ricochet spark ticks (Image 2!)
+          this.spawnBurst(b.x, 0.56, -b.y, b.explosive ? '#fb923c' : '#fef08a', 6, 5.5, true);
+        }
+      }
+      vis.prevVx = b.vx;
+      vis.prevVy = b.vy;
+
       const st = (b.state || '').toLowerCase();
       const isDropped = st === 'dropped' || st === 'grounded' || (st !== 'returning' && st !== 'retrieving' && speed < 0.8);
       const isReturning = b.returning || st === 'returning' || st === 'retrieving';
@@ -832,8 +929,9 @@ export class ArenaRenderer3D {
       const yPos = isDropped ? 0.14 : 0.58;
       vis.root.position.set(b.x, yPos, -b.y);
       vis.blade.rotation.y = b.spin_angle;
-      vis.blade.scale.setScalar(isDropped ? 0.92 : 1.15);
+      vis.blade.scale.setScalar(isDropped ? 0.92 : 1.18);
 
+      vis.spinHalo.visible = !isDropped;
       vis.returningRing.visible = isReturning;
       vis.explosiveRing.visible = b.explosive;
       vis.droppedRing.visible = isDropped && !b.explosive;
@@ -847,33 +945,29 @@ export class ArenaRenderer3D {
         vis.droppedRing.scale.setScalar(pulse);
       }
 
-      // Update velocity ribbon trail
+      // Update tapering 3D ribbon trail (Image 2!)
       if (!isDropped && speed > 1.2) {
         const last = vis.trailPts[vis.trailPts.length - 1];
         if (!last || last.distanceToSquared(vis.root.position) > 0.04) {
           vis.trailPts.push(vis.root.position.clone());
-          if (vis.trailPts.length > 16) vis.trailPts.shift();
+          if (vis.trailPts.length > 20) vis.trailPts.shift();
         }
-        vis.trailLine.visible = vis.trailPts.length >= 2;
-        if (vis.trailLine.visible) {
-          vis.trailLine.geometry.dispose();
-          vis.trailLine.geometry = new THREE.BufferGeometry().setFromPoints(vis.trailPts);
-          (vis.trailLine.material as THREE.LineBasicMaterial).color.set(
-            b.explosive ? '#fb923c' : isReturning ? '#38bdf8' : theme.blade,
-          );
-        }
+        (vis.trailMesh.material as THREE.MeshBasicMaterial).color.set(
+          b.explosive ? '#f97316' : isReturning ? '#38bdf8' : theme.body,
+        );
+        this.updateRibbonGeometry(vis.trailMesh, vis.trailPts, 0.34);
       } else {
         vis.trailPts.length = 0;
-        vis.trailLine.visible = false;
+        vis.trailMesh.visible = false;
       }
     }
 
     for (const [id, vis] of [...this.boomerangs.entries()]) {
       if (!activeIds.has(id)) {
         this.scene.remove(vis.root);
-        this.scene.remove(vis.trailLine);
-        vis.trailLine.geometry.dispose();
-        (vis.trailLine.material as THREE.Material).dispose();
+        this.scene.remove(vis.trailMesh);
+        vis.trailMesh.geometry.dispose();
+        (vis.trailMesh.material as THREE.Material).dispose();
         this.boomerangs.delete(id);
       }
     }
