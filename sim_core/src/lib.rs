@@ -236,6 +236,7 @@ impl SimCore {
             bd.set_item("state", b.state.as_str())?;
             bd.set_item("explosive", b.explosive)?;
             bd.set_item("returning", b.state == BoomerangState::Returning)?;
+            bd.set_item("just_deflected", b.was_just_deflected)?;
             booms_list.append(bd)?;
         }
         frame.set_item("boomerangs", booms_list)?;
@@ -551,6 +552,16 @@ impl SimCore {
                 "charge_timer" => p.charge_timer = v.extract()?,
                 "retrieve_charge" => p.retrieve_charge = v.extract()?,
                 "slashing" => p.slashing = v.extract()?,
+                // [(boomerang slot, physics frames left)]: Actor.deflectedColliders for this player
+                "deflected_disc_frames" => {
+                    let lst: Vec<(usize, u8)> = v.extract()?;
+                    p.deflected_disc_timers = [0; MAX_BOOMERANGS];
+                    for (slot, frames) in lst {
+                        if slot < MAX_BOOMERANGS {
+                            p.deflected_disc_timers[slot] = frames;
+                        }
+                    }
+                }
                 "is_disarming" => {
                     p.is_disarming = v.extract()?;
                     saw_is_disarming = true;

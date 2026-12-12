@@ -210,6 +210,8 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
     errs: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     skipped: dict[str, int] = defaultdict(int)
     worst: list[tuple[float, str]] = []
+    parry_audit: dict[str, int] = defaultdict(int)
+    parry_cases: dict[str, list[str]] = defaultdict(list)
 
     for f in files:
         ticks = [json.loads(ln) for ln in open(f, encoding="utf-8") if ln.strip()]
@@ -233,6 +235,31 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
         stun_left = remaining_flag_time(ticks, "is_stunned")
         lunge_left = remaining_flag_time(ticks, "is_lunging")
         invuln_left = remaining_flag_time(ticks, "is_invulnerable")
+        # Disc deflect start tick (first tick of a just_deflected run) and who deflected it:
+        # armed slashers within 5 wu then. The game keeps the disc in their
+        # Actor.deflectedColliders for 10 physics frames, blocking a second parry.
+        defl_start: dict[tuple[int, int], tuple[int, list[int]]] = {}
+        for ti_ in range(len(ticks)):
+            for d in ticks[ti_].get("discs", []):
+                if not d.get("just_deflected"):
+                    continue
+                prev = defl_start.get((ti_ - 1, int(d["id"])))
+                if prev is not None:
+                    defl_start[(ti_, int(d["id"]))] = prev
+                    continue
+                who = sorted({
+                    q["slot"] for t_ in ticks[max(ti_ - 1, 0) : ti_ + 1] for q in t_["players"]
+                    if q.get("is_attacking") and float(q.get("melee_timer", 0)) > 0
+                    and math.dist(q["pos"], d["pos"]) < 5.0
+                })
+                defl_start[(ti_, int(d["id"]))] = (ti_, who)
+        # Disc wasJustDeflected: remaining time = how long the recorded flag stays on (look-ahead).
+        defl_left: dict[tuple[int, int], float] = {}
+        for ti_ in range(len(ticks) - 1, -1, -1):
+            for d in ticks[ti_].get("discs", []):
+                if d.get("just_deflected"):
+                    nxt = defl_left.get((ti_ + 1, int(d["id"])), 0.0)
+                    defl_left[(ti_, int(d["id"]))] = nxt + DT
 
         # Dash start (pos, pre-dash velocity) for each dashing tick: the game decides
         # stopDashOnHazards from these in Dash().
@@ -344,7 +371,9 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         0.025 if (atk_left if has_discs > 0 else dis_left) == 0 else 0.0,
                     ),
                     "invuln_timer": invuln_left[ti][i],
-                    "slashing": bool(pa.get("is_attacking") or pa.get("is_disarming")) and float(pa.get("melee_timer", 0.0)) > 0.0,
+                    # armed slash only: an unarmed disarm lunge sets is_disarming with slashing=false
+                    # (sim Attack()), so the DisarmCollider can't parry discs.
+                    "slashing": bool(pa.get("is_attacking")) and float(pa.get("melee_timer", 0.0)) > 0.0,
                     "is_disarming": bool(pa.get("is_disarming", False)),
                     "attacks_left": atk_left,
                     "disarms_left": dis_left,
@@ -431,14 +460,49 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         "spin_angle_deg": float(dd["spin_angle"]),
                         "spin_timer": float(dd["spin_timer"]),
                         "can_collide_with_owner": bool(dd["can_collide_owner"]),
+                        "was_just_deflected": bool(dd.get("just_deflected", False)),
+                        "was_just_deflected_timer": max(defl_left.get((ti, int(dd["id"])), 0.0) - 0.5 * DT, 0.0),
                     },
                 )
                 disc_slots.append(int(dd["id"]))
 
             if only_tick is not None:
                 pre = sim.get_snapshot()
+            blocked: dict[int, list[tuple[int, int]]] = defaultdict(list)
+            for slot_, did_ in enumerate(disc_slots):
+                st_ = defl_start.get((ti, did_))
+                if st_ is not None:
+                    frames = 10 - (ti - st_[0])
+                    if frames > 0:
+                        for who_ in st_[1]:
+                            blocked[who_].append((slot_, frames))
+            for who_, lst_ in blocked.items():
+                sim.debug_set_player_fields(who_, {"deflected_disc_frames": lst_})
             sim.step(act)
             full = sim.get_snapshot()
+            # Deflect audit, split by cause, ticks where a disc was newly deflected:
+            #  parry: an armed slasher had the disc within reach at tick a (sim: "parry" event)
+            #  disc_clash: two discs collided (real: both flip just_deflected; sim: same flag)
+            sim_parries = sum(1 for ev in full.get("events", []) if ev.get("type") == "parry")
+            prev_defl = {int(d["id"]): bool(d.get("just_deflected")) for d in a.get("discs", [])}
+            newly = [d for d in b.get("discs", [])
+                     if d.get("just_deflected") and not prev_defl.get(int(d["id"]), True)]
+            slashers = [p for t_ in (a, b) for p in t_["players"]
+                        if p.get("is_attacking") and float(p.get("melee_timer", 0)) > 0]
+            real_parries = sum(1 for d in newly if any(math.dist(p["pos"], d["pos"]) < 5.0 for p in slashers))
+            real_clash = len(newly) - real_parries >= 2
+            loaded_defl = {slot_: prev_defl.get(did_, False) for slot_, did_ in enumerate(disc_slots)}
+            sim_clash = sum(
+                1 for bb in full["boomerangs"]
+                if bb.get("just_deflected") and not loaded_defl.get(int(bb["slot"]), False)
+            ) >= 2 and not sim_parries
+            for kind, sv, rv in (("parry", sim_parries, real_parries), ("disc_clash", sim_clash, real_clash)):
+                if not (sv or rv):
+                    continue
+                key = kind + ":" + ("both" if sv and rv else "sim_only" if sv else "real_only")
+                parry_audit[key] += 1
+                if not key.endswith("both") and len(parry_cases[key]) < 12:
+                    parry_cases[key].append(f"{Path(f).name} t{b.get('tick')}")
             if only_tick is not None:
                 # Debug view of one recorded tick (--tick): sim before/after vs real, in game units.
                 print(f"== {Path(f).name} tick {a.get('tick')} -> {b.get('tick')}")
@@ -507,7 +571,8 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         f"push {pb['push_timer']} stun {pb['is_stunned']} inp {pb['inp']}",
                     ))
 
-    report: dict[str, Any] = {"skipped_ticks_no_arena": dict(skipped), "buckets": {}}
+    report: dict[str, Any] = {"skipped_ticks_no_arena": dict(skipped), "buckets": {},
+                              "parry_audit": dict(parry_audit), "parry_cases": dict(parry_cases)}
     for k, d in sorted(errs.items()):
         report["buckets"][k] = {
             "n": len(d["pos"]),
@@ -536,6 +601,9 @@ def main() -> None:
             f"{r['vel_p50']:>9.4f} {r['vel_p90']:>8.4f} {r['vel_p99']:>8.4f} {r['vel_max']:>8.4f}"
         )
     print("skipped (no arena):", rep["skipped_ticks_no_arena"])
+    print("parry audit (ticks):", rep["parry_audit"])
+    for k, cases in rep["parry_cases"].items():
+        print(f"  {k}: " + ", ".join(cases[:6]))
     for w in rep["worst"][: 10 if args.dump else 3]:
         print("  worst:", w)
     if args.json:
