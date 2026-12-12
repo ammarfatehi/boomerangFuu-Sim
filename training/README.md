@@ -1,0 +1,148 @@
+# Boomerang Fu AI Competition — Training & Submission Guide
+
+Train an RL agent (or write a custom policy), validate it under the strict `< 5.0 ms` CPU latency budget, and enter it into the 6-player tournament on macOS, Windows, or Linux.
+
+---
+
+## 1. Environment Setup
+
+Install dependencies with [`uv`](https://docs.astral.sh/uv/):
+
+```bash
+# Base simulator + validation tools
+uv sync
+
+# Add PyTorch + ONNX Runtime for PPO training and ONNX export
+uv sync --extra train
+```
+
+If you are building the Rust simulator locally from source:
+
+```bash
+# macOS / Linux
+uv run maturin develop --release
+
+# Windows (PowerShell)
+uv run maturin develop --release
+```
+
+---
+
+## 2. Environment Contract
+
+Every agent controls one seat (`player_0` .. `player_5`) in `bfu_sim.env.BoomerangFuEnv` (PettingZoo `ParallelEnv`, 60 Hz deterministic physics).
+
+### Observation Vector (`np.ndarray`, shape `(179,)`, `float32`)
+
+| Slice | Size | Contents |
+|---|---:|---|
+| `[0:15]` | 15 | **Self:** `(x, y, vx, vy, facing_cos, facing_sin, has_boomerang, dash_cd, slash_cd, charge_level, powerups_onehot[5])` — powerups: `[shield, caffeinated, extra_boomerang, explosive, dash_through_walls]` |
+| `[15:50]` | 35 | **Other 5 Players** (sorted nearest-first, `5 × 7`): `(dx, dy, vx, vy, alive, has_boomerang, has_shield)` |
+| `[50:134]` | 84 | **Active Boomerangs** (up to 12 slots, zero-padded, `12 × 7`): `(dx, dy, vx, vy, is_mine, is_returning, is_explosive)` |
+| `[134:146]` | 12 | **Power-Up Books** (up to 4 slots, zero-padded, `4 × 3`): `(dx, dy, powerup_type_norm)` (`1..5 / 5.0`, `0.0` if empty) |
+| `[146:179]` | 33 | **Environment:** 16 uniformly spaced rays `× (wall_dist_norm, hazard_dist_norm)` (`32`) + `zone_radius_norm` (`1`) |
+
+### Action Vector (`np.ndarray`, shape `(5,)`, `float32`)
+
+| Index | Name | Bounds | Meaning |
+|---:|---|---|---|
+| `0` | `move_x` | `[-1.0, 1.0]` | Horizontal movement / aim direction |
+| `1` | `move_y` | `[-1.0, 1.0]` | Vertical movement / aim direction |
+| `2` | `throw_hold` | `[0.0, 1.0]` | `>= 0.5` holds charge; release throws; tap while unarmed recalls |
+| `3` | `dash` | `[0.0, 1.0]` | `>= 0.5` triggers dash burst |
+| `4` | `slash` | `[0.0, 1.0]` | `>= 0.5` triggers melee slash / mid-air boomerang parry |
+
+---
+
+## 3. Train the PPO + Self-Play Baseline
+
+### Quick Smoke Test (~5 seconds)
+Verify your training loop, opponent pool, and checkpoint exports end-to-end:
+
+```bash
+uv run python training/train_ppo.py --smoke-test --out-dir runs/smoke
+```
+
+### Full Training Run
+Trains against a mixed pool of built-in heuristic bots (`RandomBot`, `ChaserBot`, `BoomerangSpammerBot`) and frozen snapshots of your own policy across all arenas in `data/arenas/`:
+
+```bash
+# Auto-selects CUDA on Windows/Linux RTX GPUs, MPS on Apple Silicon, or CPU
+uv run python training/train_ppo.py \
+  --total-timesteps 1000000 \
+  --arenas all \
+  --seed 42 \
+  --out-dir runs/my_agent \
+  --export-onnx
+```
+
+Artifacts written to `--out-dir`:
+- `policy_best.pt` / `policy_latest.pt` — CPU-safe PyTorch checkpoints (`bfu_ppo_v1`, loaded with `weights_only=True`)
+- `policy_best.npz` / `policy_latest.npz` — Zero-dependency pure-NumPy MLP weights (usable by `NumpyMLPSubmission`)
+- `policy_best.onnx` / `policy_latest.onnx` — Cross-platform ONNX models (when `--export-onnx` is passed)
+- `train_summary.json` — Run metrics and artifact paths
+
+---
+
+## 4. Packaging Your Submission
+
+You can submit any of the following formats:
+
+1. **ONNX model (recommended for cross-platform speed):**
+   Submit `my_agent.onnx` — loaded via `training.agents.OnnxAgent` (`CPUExecutionProvider`).
+2. **CPU-safe PyTorch checkpoint:**
+   Submit `my_agent.pt` — loaded via `training.agents.TorchAgent` (`map_location="cpu"`, `eval()`, `torch.inference_mode()`).
+3. **Pure-NumPy weights (zero ML dependencies):**
+   Submit `my_agent.npz` — loaded via `training.agents.NumpyMLPSubmission(weights_path=...)`.
+4. **Custom Python module:**
+   Write a `.py` file exporting a class with `act(self, obs: np.ndarray) -> np.ndarray` (and optional `reset(self) -> None`):
+
+```python
+import numpy as np
+from training.agents import BaseAgent, ACTION_LOW, ACTION_HIGH
+
+class MySubmission(BaseAgent):
+    def reset(self) -> None:
+        pass
+
+    def act(self, obs: np.ndarray) -> np.ndarray:
+        # Read nearest opponent relative vector (dx, dy) from obs[15:17]
+        dx, dy = float(obs[15]), float(obs[16])
+        norm = max(1e-6, (dx * dx + dy * dy) ** 0.5)
+        action = np.array([dx / norm, dy / norm, 0.0, 0.0, 1.0 if norm < 0.15 else 0.0], dtype=np.float32)
+        return np.clip(action, ACTION_LOW, ACTION_HIGH)
+```
+
+---
+
+## 5. Validate Before Submitting
+
+Every submission MUST pass `scripts/validate_agent.py` on CPU (`mean < 5.0 ms` and `p95 < 5.0 ms` across 1,000 forward passes, plus 200+ boundary/extreme/random observation checks and determinism verification):
+
+```bash
+# Built-in pure-NumPy MLP baseline (no PyTorch required)
+uv run python scripts/validate_agent.py --agent training.agents:NumpyMLPSubmission
+
+# Validate an ONNX model
+uv run python scripts/validate_agent.py --onnx runs/my_agent/policy_best.onnx
+
+# Validate a CPU-safe PyTorch checkpoint
+uv run python scripts/validate_agent.py --torch runs/my_agent/policy_best.pt
+
+# Validate a custom Python file + run a live match in BoomerangFuEnv
+uv run python scripts/validate_agent.py --agent path/to/my_agent.py:MySubmission --with-env
+```
+
+---
+
+## 6. Run a Local 6-Player Tournament & Watch Replays
+
+Pit up to 6 submitted agents against each other across all arenas (missing seats are automatically filled with built-in bots):
+
+```bash
+uv run python scripts/run_tournament.py \
+  --agents runs/my_agent/policy_best.onnx path/to/friend_agent.py:FriendBot training.agents:NumpyMLPSubmission \
+  --rounds-per-arena 5
+```
+
+Replays and `leaderboard.json` are saved to `replays/tournament_<timestamp>/` and can be opened directly in the browser spectator client (`viewer/`).
