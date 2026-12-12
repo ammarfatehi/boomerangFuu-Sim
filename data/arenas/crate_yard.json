@@ -1,0 +1,1188 @@
+{
+  "id": "crate_yard",
+  "name": "Crate Yard",
+  "source_scene": "Assets/Scenes/LevelCrate.unity",
+  "bounds": {
+    "min_x": -13.6705,
+    "max_x": 13.6705,
+    "min_y": -13.6705,
+    "max_y": 13.6705
+  },
+  "solid_walls": [
+    {
+      "type": "circle",
+      "cx": 3.5885,
+      "cy": 9.1707,
+      "radius": 0.2278,
+      "tag": "jungle_shrub_orange_02"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -1.424,
+          "y": 4.272
+        },
+        {
+          "x": -2.9904,
+          "y": 4.272
+        },
+        {
+          "x": -2.9904,
+          "y": 3.5316
+        },
+        {
+          "x": -3.5316,
+          "y": 2.848
+        },
+        {
+          "x": -4.272,
+          "y": 2.848
+        },
+        {
+          "x": -4.272,
+          "y": 1.424
+        },
+        {
+          "x": -1.424,
+          "y": 1.424
+        }
+      ],
+      "tag": "jungle_village_rock_corner_diagonal_1"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 16.1369,
+          "y": -10.3384
+        },
+        {
+          "x": 13.0041,
+          "y": -10.3383
+        },
+        {
+          "x": 13.0041,
+          "y": -11.8193
+        },
+        {
+          "x": 11.9219,
+          "y": -13.1864
+        },
+        {
+          "x": 10.4409,
+          "y": -13.1864
+        },
+        {
+          "x": 10.4409,
+          "y": -16.0344
+        },
+        {
+          "x": 16.1369,
+          "y": -16.0344
+        }
+      ],
+      "tag": "perimeter_jungle_village_rock_corner_diagonal_2"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -9.9681,
+          "y": 4.272
+        },
+        {
+          "x": -9.9681,
+          "y": 2.7056
+        },
+        {
+          "x": -9.2276,
+          "y": 2.7056
+        },
+        {
+          "x": -8.5441,
+          "y": 2.1645
+        },
+        {
+          "x": -8.5441,
+          "y": 1.424
+        },
+        {
+          "x": -7.1201,
+          "y": 1.424
+        },
+        {
+          "x": -7.1201,
+          "y": 4.272
+        }
+      ],
+      "tag": "jungle_village_rock_corner_diagonal"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -10.3611,
+          "y": -16.154
+        },
+        {
+          "x": -10.3611,
+          "y": -13.0212
+        },
+        {
+          "x": -11.8421,
+          "y": -13.0212
+        },
+        {
+          "x": -13.2092,
+          "y": -11.9389
+        },
+        {
+          "x": -13.2092,
+          "y": -10.458
+        },
+        {
+          "x": -16.0572,
+          "y": -10.458
+        },
+        {
+          "x": -16.0572,
+          "y": -16.154
+        }
+      ],
+      "tag": "perimeter_jungle_village_rock_corner_diagonal_3"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 1.424,
+          "y": 7.1201
+        },
+        {
+          "x": 2.9904,
+          "y": 7.1201
+        },
+        {
+          "x": 2.9904,
+          "y": 7.8606
+        },
+        {
+          "x": 3.5316,
+          "y": 8.5441
+        },
+        {
+          "x": 4.272,
+          "y": 8.5441
+        },
+        {
+          "x": 4.272,
+          "y": 9.9681
+        },
+        {
+          "x": 1.424,
+          "y": 9.9681
+        }
+      ],
+      "tag": "jungle_village_rock_corner_diagonal"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 4.272,
+          "y": -9.9681
+        },
+        {
+          "x": 4.272,
+          "y": -8.4017
+        },
+        {
+          "x": 3.5316,
+          "y": -8.4017
+        },
+        {
+          "x": 2.848,
+          "y": -7.8606
+        },
+        {
+          "x": 2.848,
+          "y": -7.1201
+        },
+        {
+          "x": 1.424,
+          "y": -7.1201
+        },
+        {
+          "x": 1.424,
+          "y": -9.9681
+        }
+      ],
+      "tag": "jungle_village_rock_corner_diagonal"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 9.9681,
+          "y": 1.424
+        },
+        {
+          "x": 9.9681,
+          "y": 2.9904
+        },
+        {
+          "x": 9.2276,
+          "y": 2.9904
+        },
+        {
+          "x": 8.5441,
+          "y": 3.5316
+        },
+        {
+          "x": 8.5441,
+          "y": 4.272
+        },
+        {
+          "x": 7.1201,
+          "y": 4.272
+        },
+        {
+          "x": 7.1201,
+          "y": 1.424
+        }
+      ],
+      "tag": "jungle_village_rock_corner_diagonal"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -9.9681,
+          "y": -1.424
+        },
+        {
+          "x": -9.9681,
+          "y": -2.9904
+        },
+        {
+          "x": -9.2276,
+          "y": -2.9904
+        },
+        {
+          "x": -8.5441,
+          "y": -3.5316
+        },
+        {
+          "x": -8.5441,
+          "y": -4.272
+        },
+        {
+          "x": -7.1201,
+          "y": -4.272
+        },
+        {
+          "x": -7.1201,
+          "y": -1.424
+        }
+      ],
+      "tag": "jungle_village_rock_corner_diagonal"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -4.272,
+          "y": -4.272
+        },
+        {
+          "x": -2.7056,
+          "y": -4.272
+        },
+        {
+          "x": -2.7056,
+          "y": -3.5316
+        },
+        {
+          "x": -2.1645,
+          "y": -2.848
+        },
+        {
+          "x": -1.424,
+          "y": -2.848
+        },
+        {
+          "x": -1.424,
+          "y": -1.424
+        },
+        {
+          "x": -4.272,
+          "y": -1.424
+        }
+      ],
+      "tag": "jungle_village_rock_corner_diagonal"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -16.1597,
+          "y": 10.3099
+        },
+        {
+          "x": -13.0269,
+          "y": 10.3099
+        },
+        {
+          "x": -13.0269,
+          "y": 11.7908
+        },
+        {
+          "x": -11.9446,
+          "y": 13.1579
+        },
+        {
+          "x": -10.4637,
+          "y": 13.1579
+        },
+        {
+          "x": -10.4637,
+          "y": 16.0059
+        },
+        {
+          "x": -16.1597,
+          "y": 16.0059
+        }
+      ],
+      "tag": "perimeter_jungle_village_rock_corner_diagonal_4"
+    },
+    {
+      "type": "obb",
+      "cx": -2.848,
+      "cy": 8.5441,
+      "half_w": 1.424,
+      "half_h": 1.424,
+      "angle_rad": 1.5708,
+      "tag": "jungle_village_rock_short"
+    },
+    {
+      "type": "obb",
+      "cx": 2.848,
+      "cy": -2.848,
+      "half_w": 1.424,
+      "half_h": 1.424,
+      "angle_rad": 1.5708,
+      "tag": "jungle_village_rock_short"
+    },
+    {
+      "type": "obb",
+      "cx": 9.3415,
+      "cy": 3.4974,
+      "half_w": 0.8544,
+      "half_h": 0.8544,
+      "angle_rad": -1.5708,
+      "tag": "jungle_village_rock_short"
+    },
+    {
+      "type": "obb",
+      "cx": -9.2846,
+      "cy": 1.9894,
+      "half_w": 0.8544,
+      "half_h": 0.8544,
+      "angle_rad": 1.5708,
+      "tag": "jungle_village_rock_short"
+    },
+    {
+      "type": "obb",
+      "cx": -2.848,
+      "cy": -8.5441,
+      "half_w": 1.424,
+      "half_h": 1.424,
+      "angle_rad": 1.5708,
+      "tag": "jungle_village_rock_short"
+    },
+    {
+      "type": "obb",
+      "cx": 8.5441,
+      "cy": -2.848,
+      "half_w": 1.424,
+      "half_h": 1.424,
+      "angle_rad": 1.5708,
+      "tag": "jungle_village_rock_short"
+    },
+    {
+      "type": "obb",
+      "cx": 2.848,
+      "cy": 2.848,
+      "half_w": 1.424,
+      "half_h": 1.424,
+      "angle_rad": 1.5708,
+      "tag": "jungle_village_rock_short"
+    },
+    {
+      "type": "obb",
+      "cx": -6.465,
+      "cy": 14.8098,
+      "half_w": 4.9784,
+      "half_h": 1.7515,
+      "angle_rad": 3.1416,
+      "tag": "perimeter_jungle_village_rock_clean_short"
+    },
+    {
+      "type": "obb",
+      "cx": 14.787,
+      "cy": 14.5136,
+      "half_w": 1.6234,
+      "half_h": 1.7515,
+      "angle_rad": 1.5708,
+      "tag": "perimeter_jungle_village_rock_clean_short_1"
+    },
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 14.8098,
+      "half_w": 2.1645,
+      "half_h": 1.7515,
+      "angle_rad": 3.1416,
+      "tag": "perimeter_jungle_village_rock_clean_short_2"
+    },
+    {
+      "type": "obb",
+      "cx": 7.9175,
+      "cy": -14.8098,
+      "half_w": 3.6797,
+      "half_h": 1.7515,
+      "angle_rad": 0.0,
+      "tag": "perimeter_jungle_village_rock_clean_short"
+    },
+    {
+      "type": "obb",
+      "cx": 14.902,
+      "cy": 0.5456,
+      "half_w": 12.5883,
+      "half_h": 1.7515,
+      "angle_rad": -1.5708,
+      "tag": "perimeter_jungle_village_rock_clean_long"
+    },
+    {
+      "type": "obb",
+      "cx": -14.8098,
+      "cy": 0.1823,
+      "half_w": 11.3779,
+      "half_h": 1.7515,
+      "angle_rad": -1.5708,
+      "tag": "perimeter_jungle_village_rock_clean_long"
+    },
+    {
+      "type": "obb",
+      "cx": -3.1784,
+      "cy": -14.8098,
+      "half_w": 7.7708,
+      "half_h": 1.7515,
+      "angle_rad": 3.1416,
+      "tag": "perimeter_jungle_village_rock_clean_long_1"
+    },
+    {
+      "type": "obb",
+      "cx": 7.8207,
+      "cy": 14.8098,
+      "half_w": 6.2941,
+      "half_h": 1.7515,
+      "angle_rad": 3.1416,
+      "tag": "perimeter_jungle_village_rock_clean_long_2"
+    }
+  ],
+  "breakable_props": [
+    {
+      "id": "crate_yard_prop_01",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -7.7855,
+        "cy": -1.4378,
+        "half_w": 0.4272,
+        "half_h": 0.4272,
+        "angle_rad": 1.5708
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_02",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 0.6494,
+        "cy": -2.6088,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 1.0472
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_03",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 3.6797,
+        "cy": -7.2853,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.2618
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_04",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -7.9118,
+        "cy": 0.6323,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.2618
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_05",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 3.8426,
+        "cy": 7.6458,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.5236
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_06",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -3.8107,
+        "cy": -10.9763,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 1.0472
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_07",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -7.2055,
+        "cy": -0.6323,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.7854
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_08",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 6.2941,
+        "cy": 2.3468,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 1.309
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_09",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -6.0378,
+        "cy": -2.905,
+        "half_w": 0.4272,
+        "half_h": 0.4272,
+        "angle_rad": 0.7854
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_10",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -0.5069,
+        "cy": -1.7031,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.2618
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_11",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 0.3873,
+        "cy": 2.7854,
+        "half_w": 0.4272,
+        "half_h": 0.4272,
+        "angle_rad": 0.5236
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_12",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -0.6721,
+        "cy": 2.7797,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.2618
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_13",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -10.6858,
+        "cy": 4.7733,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 1.0472
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_14",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 12.2055,
+        "cy": 6.4126,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 1.8326
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_15",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 5.2859,
+        "cy": -9.7289,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 1.5708
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_16",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 8.2479,
+        "cy": -0.6038,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.2618
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_17",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 4.648,
+        "cy": 10.982,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.7854
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_18",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -2.6373,
+        "cy": 5.0524,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.2618
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_19",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 3.0189,
+        "cy": -4.9555,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.0
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_20",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -2.529,
+        "cy": -11.8079,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.5236
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_21",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 9.2504,
+        "cy": 0.4272,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.5236
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_22",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 0.8316,
+        "cy": 3.0702,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.0
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_23",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 2.6161,
+        "cy": -6.0627,
+        "half_w": 0.4272,
+        "half_h": 0.4272,
+        "angle_rad": 0.2618
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_24",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -2.0335,
+        "cy": 6.3112,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.7854
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_25",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 3.4119,
+        "cy": 11.7738,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 1.8326
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_26",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 5.1606,
+        "cy": 3.4575,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 2.0944
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_27",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -4.7505,
+        "cy": 6.71,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.5236
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_28",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -5.0181,
+        "cy": -2.6145,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -2.8798
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_29",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 10.5497,
+        "cy": -4.6018,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.2618
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_30",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -6.3511,
+        "cy": -3.2866,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 1.5708
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_31",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 8.552,
+        "cy": -1.1886,
+        "half_w": 0.4272,
+        "half_h": 0.4272,
+        "angle_rad": 1.309
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_32",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 9.3586,
+        "cy": 3.4347,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.0
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_33",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -12.087,
+        "cy": -3.8334,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 1.5124
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_34",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": -1.817,
+        "cy": -3.9246,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.7854
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    },
+    {
+      "id": "crate_yard_prop_35",
+      "kind": "wood_crate",
+      "shape": {
+        "type": "obb",
+        "cx": 2.2158,
+        "cy": -6.3682,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": -0.2618
+      },
+      "blocks_movement": true,
+      "blocks_boomerang": true,
+      "breaks_on": [
+        "slash",
+        "boomerang"
+      ]
+    }
+  ],
+  "lethal_hazards": [],
+  "player_spawns": [
+    {
+      "x": -8.5441,
+      "y": 8.5441
+    },
+    {
+      "x": -8.5441,
+      "y": -8.5441
+    },
+    {
+      "x": 8.5441,
+      "y": -8.5441
+    },
+    {
+      "x": 8.5441,
+      "y": 8.5441
+    },
+    {
+      "x": 0.0,
+      "y": -8.5441
+    },
+    {
+      "x": 0.0,
+      "y": 8.5441
+    }
+  ],
+  "powerup_spawns": [
+    {
+      "x": 5.9808,
+      "y": 0.0
+    },
+    {
+      "x": -4.984,
+      "y": 4.7847
+    },
+    {
+      "x": 4.984,
+      "y": 5.9808
+    },
+    {
+      "x": 5.9808,
+      "y": -5.9808
+    },
+    {
+      "x": -5.9808,
+      "y": -5.9808
+    },
+    {
+      "x": -10.9649,
+      "y": -5.9808
+    },
+    {
+      "x": -5.9808,
+      "y": -10.7655
+    },
+    {
+      "x": -5.9808,
+      "y": 10.7655
+    }
+  ]
+}

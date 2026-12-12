@@ -1,0 +1,1295 @@
+{
+  "id": "temple",
+  "name": "Temple",
+  "source_scene": "Assets/Scenes/LevelTemple.unity",
+  "bounds": {
+    "min_x": -22.7842,
+    "max_x": 22.7842,
+    "min_y": -14.8098,
+    "max_y": 14.8098
+  },
+  "solid_walls": [
+    {
+      "type": "circle",
+      "cx": -13.0611,
+      "cy": 7.4049,
+      "radius": 0.3845,
+      "tag": "tree_fluffy_green_a"
+    },
+    {
+      "type": "circle",
+      "cx": -12.5883,
+      "cy": 0.3987,
+      "radius": 0.5126,
+      "tag": "tree_fluffy_green_b"
+    },
+    {
+      "type": "circle",
+      "cx": -13.0611,
+      "cy": -7.3821,
+      "radius": 0.3418,
+      "tag": "tree_fluffy_green_a"
+    },
+    {
+      "type": "circle",
+      "cx": -21.645,
+      "cy": 5.9809,
+      "radius": 0.188,
+      "tag": "flag_pole_2"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 18.7607,
+          "y": 23.9678
+        },
+        {
+          "x": 19.7569,
+          "y": 23.0481
+        },
+        {
+          "x": 21.0536,
+          "y": 19.5935
+        },
+        {
+          "x": 22.2507,
+          "y": 19.3479
+        },
+        {
+          "x": 23.9107,
+          "y": 15.3409
+        },
+        {
+          "x": 25.9761,
+          "y": 14.1663
+        },
+        {
+          "x": 32.4354,
+          "y": 16.7245
+        },
+        {
+          "x": 32.5891,
+          "y": 18.8449
+        },
+        {
+          "x": 34.6223,
+          "y": 20.1282
+        },
+        {
+          "x": 34.4205,
+          "y": 21.4206
+        },
+        {
+          "x": 35.8941,
+          "y": 22.2303
+        },
+        {
+          "x": 29.3607,
+          "y": 37.0347
+        },
+        {
+          "x": 24.5956,
+          "y": 35.8264
+        },
+        {
+          "x": 23.7041,
+          "y": 36.7036
+        },
+        {
+          "x": 16.4267,
+          "y": 32.3419
+        }
+      ],
+      "tag": "perimeter_cliff_autumn_02"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 19.3855,
+          "y": 14.4827
+        },
+        {
+          "x": 19.4014,
+          "y": 12.818
+        },
+        {
+          "x": 20.9327,
+          "y": 12.8162
+        },
+        {
+          "x": 20.8949,
+          "y": 11.4123
+        },
+        {
+          "x": 22.4294,
+          "y": 11.4123
+        },
+        {
+          "x": 22.4405,
+          "y": 14.4645
+        }
+      ],
+      "tag": "village_rock_corner_1"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 22.5426,
+          "y": -11.411
+        },
+        {
+          "x": 20.8779,
+          "y": -11.4269
+        },
+        {
+          "x": 20.8761,
+          "y": -12.9582
+        },
+        {
+          "x": 19.4722,
+          "y": -12.9204
+        },
+        {
+          "x": 19.4722,
+          "y": -14.4549
+        },
+        {
+          "x": 22.5244,
+          "y": -14.466
+        }
+      ],
+      "tag": "village_rock_corner"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -46.5369,
+          "y": -29.4469
+        },
+        {
+          "x": -50.45,
+          "y": -32.8809
+        },
+        {
+          "x": -40.3971,
+          "y": -44.5341
+        },
+        {
+          "x": -34.7914,
+          "y": -42.2135
+        },
+        {
+          "x": -31.3439,
+          "y": -43.7126
+        },
+        {
+          "x": -29.9381,
+          "y": -42.6668
+        },
+        {
+          "x": -26.6137,
+          "y": -45.0035
+        },
+        {
+          "x": -19.8475,
+          "y": -38.9233
+        },
+        {
+          "x": -21.5397,
+          "y": -35.322
+        },
+        {
+          "x": -20.113,
+          "y": -33.7501
+        },
+        {
+          "x": -25.0011,
+          "y": -25.2286
+        },
+        {
+          "x": -23.8413,
+          "y": -23.1685
+        },
+        {
+          "x": -30.9758,
+          "y": -13.1741
+        },
+        {
+          "x": -34.2786,
+          "y": -12.5968
+        },
+        {
+          "x": -42.1434,
+          "y": -17.73
+        },
+        {
+          "x": -41.5401,
+          "y": -21.4097
+        },
+        {
+          "x": -48.2362,
+          "y": -27.3391
+        }
+      ],
+      "tag": "perimeter_cliff_autumn_01_3"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 30.539,
+          "y": 20.6541
+        },
+        {
+          "x": 33.604,
+          "y": 13.7857
+        },
+        {
+          "x": 49.9501,
+          "y": 21.1327
+        },
+        {
+          "x": 48.6334,
+          "y": 29.665
+        },
+        {
+          "x": 51.2851,
+          "y": 33.4406
+        },
+        {
+          "x": 50.4062,
+          "y": 35.8136
+        },
+        {
+          "x": 54.0174,
+          "y": 39.0061
+        },
+        {
+          "x": 48.5493,
+          "y": 50.9541
+        },
+        {
+          "x": 43.8582,
+          "y": 50.5422
+        },
+        {
+          "x": 42.3623,
+          "y": 53.2073
+        },
+        {
+          "x": 31.0368,
+          "y": 51.071
+        },
+        {
+          "x": 28.8954,
+          "y": 53.6309
+        },
+        {
+          "x": 15.2553,
+          "y": 49.2839
+        },
+        {
+          "x": 13.7308,
+          "y": 45.2348
+        },
+        {
+          "x": 17.7988,
+          "y": 32.3197
+        },
+        {
+          "x": 22.3051,
+          "y": 31.2617
+        },
+        {
+          "x": 27.6128,
+          "y": 19.4816
+        }
+      ],
+      "tag": "perimeter_cliff_autumn_01_8"
+    },
+    {
+      "type": "obb",
+      "cx": -13.3857,
+      "cy": -7.4049,
+      "half_w": 2.5632,
+      "half_h": 1.1392,
+      "angle_rad": 0.0,
+      "tag": "gardenbedgrass_3"
+    },
+    {
+      "type": "obb",
+      "cx": 3.4176,
+      "cy": 8.2593,
+      "half_w": 1.424,
+      "half_h": 1.1392,
+      "angle_rad": 0.0,
+      "tag": "gardenbedgrass_2"
+    },
+    {
+      "type": "obb",
+      "cx": 3.4176,
+      "cy": -8.2593,
+      "half_w": 1.424,
+      "half_h": 1.1392,
+      "angle_rad": 3.1416,
+      "tag": "gardenbedgrass_1"
+    },
+    {
+      "type": "obb",
+      "cx": -12.4516,
+      "cy": 0.1424,
+      "half_w": 2.2784,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "gardenbedgrass_1"
+    },
+    {
+      "type": "obb",
+      "cx": -13.3857,
+      "cy": 7.4049,
+      "half_w": 2.5632,
+      "half_h": 1.1392,
+      "angle_rad": 0.0,
+      "tag": "gardenbedgrass_4"
+    },
+    {
+      "type": "obb",
+      "cx": -12.4516,
+      "cy": 2.136,
+      "half_w": 1.7088,
+      "half_h": 0.2848,
+      "angle_rad": 0.0,
+      "tag": "gardenbedgrass_3"
+    },
+    {
+      "type": "obb",
+      "cx": -3.9872,
+      "cy": -4.272,
+      "half_w": 1.424,
+      "half_h": 1.1392,
+      "angle_rad": 0.0,
+      "tag": "gardenbedgrass_2"
+    },
+    {
+      "type": "obb",
+      "cx": -12.4516,
+      "cy": -1.8512,
+      "half_w": 1.7088,
+      "half_h": 0.2848,
+      "angle_rad": 0.0,
+      "tag": "gardenbedgrass_2"
+    },
+    {
+      "type": "obb",
+      "cx": -3.9872,
+      "cy": 4.272,
+      "half_w": 1.424,
+      "half_h": 1.1392,
+      "angle_rad": 3.1416,
+      "tag": "gardenbedgrass"
+    },
+    {
+      "type": "obb",
+      "cx": 4.9556,
+      "cy": -13.9383,
+      "half_w": 0.2136,
+      "half_h": 0.2136,
+      "angle_rad": 0.0,
+      "tag": "collider_1"
+    },
+    {
+      "type": "obb",
+      "cx": -13.8414,
+      "cy": -13.9383,
+      "half_w": 0.2136,
+      "half_h": 0.2136,
+      "angle_rad": 0.0,
+      "tag": "collider_1"
+    },
+    {
+      "type": "obb",
+      "cx": 20.221,
+      "cy": 2.4778,
+      "half_w": 0.8544,
+      "half_h": 0.8544,
+      "angle_rad": 0.0,
+      "tag": "village_rock_short_2"
+    },
+    {
+      "type": "obb",
+      "cx": 20.221,
+      "cy": -2.4778,
+      "half_w": 0.8544,
+      "half_h": 0.8544,
+      "angle_rad": 0.0,
+      "tag": "village_rock_short_3"
+    },
+    {
+      "type": "obb",
+      "cx": -21.645,
+      "cy": 11.1073,
+      "half_w": 0.8544,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "village_rock_short_1"
+    },
+    {
+      "type": "obb",
+      "cx": -21.645,
+      "cy": -11.1073,
+      "half_w": 0.8544,
+      "half_h": 1.7088,
+      "angle_rad": 0.0,
+      "tag": "village_rock_short"
+    },
+    {
+      "type": "obb",
+      "cx": 21.6222,
+      "cy": -2.2784,
+      "half_w": 0.2848,
+      "half_h": 0.4842,
+      "angle_rad": 1.5708,
+      "tag": "collider_1"
+    },
+    {
+      "type": "obb",
+      "cx": 20.221,
+      "cy": 2.4493,
+      "half_w": 0.4229,
+      "half_h": 0.4229,
+      "angle_rad": 1.5708,
+      "tag": "plinth_boomerang"
+    },
+    {
+      "type": "obb",
+      "cx": 20.221,
+      "cy": -2.4493,
+      "half_w": 0.4229,
+      "half_h": 0.4229,
+      "angle_rad": 1.5708,
+      "tag": "plinth_boomerang_1"
+    },
+    {
+      "type": "obb",
+      "cx": -21.645,
+      "cy": -10.2529,
+      "half_w": 2.6344,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "royaltemplewall_short_6"
+    },
+    {
+      "type": "obb",
+      "cx": -18.2274,
+      "cy": 13.6705,
+      "half_w": 2.6344,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "royaltemplewall_short_5"
+    },
+    {
+      "type": "obb",
+      "cx": -18.2274,
+      "cy": -13.6705,
+      "half_w": 2.6344,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "royaltemplewall_short_4"
+    },
+    {
+      "type": "obb",
+      "cx": -21.645,
+      "cy": 10.2529,
+      "half_w": 2.6344,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "royaltemplewall_short_7"
+    },
+    {
+      "type": "obb",
+      "cx": 18.2274,
+      "cy": -13.6705,
+      "half_w": 2.6344,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "royaltemplewall_short"
+    },
+    {
+      "type": "obb",
+      "cx": 18.2274,
+      "cy": 13.6705,
+      "half_w": 2.6344,
+      "half_h": 0.4272,
+      "angle_rad": 0.0,
+      "tag": "royaltemplewall_short_1"
+    },
+    {
+      "type": "obb",
+      "cx": -15.7496,
+      "cy": 8.2365,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 2.3562,
+      "tag": "royaltemplegardenbedpiece_c_2"
+    },
+    {
+      "type": "obb",
+      "cx": -2.7569,
+      "cy": 5.1549,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 0.7854,
+      "tag": "royaltemplegardenbedpiece_c_3"
+    },
+    {
+      "type": "obb",
+      "cx": -15.7439,
+      "cy": 6.522,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": -2.3562,
+      "tag": "royaltemplegardenbedpiece_c_3"
+    },
+    {
+      "type": "obb",
+      "cx": -2.7512,
+      "cy": 3.4404,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": -0.7854,
+      "tag": "royaltemplegardenbedpiece_c_2"
+    },
+    {
+      "type": "obb",
+      "cx": -2.7512,
+      "cy": -3.429,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 0.7854,
+      "tag": "royaltemplegardenbedpiece_c_1"
+    },
+    {
+      "type": "obb",
+      "cx": -11.0504,
+      "cy": 6.522,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": -0.7854,
+      "tag": "royaltemplegardenbedpiece_c"
+    },
+    {
+      "type": "obb",
+      "cx": 4.6537,
+      "cy": -9.0909,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": -0.7854,
+      "tag": "royaltemplegardenbedpiece_c_2"
+    },
+    {
+      "type": "obb",
+      "cx": -11.0105,
+      "cy": 8.2479,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 0.7854,
+      "tag": "royaltemplegardenbedpiece_c_1"
+    },
+    {
+      "type": "obb",
+      "cx": -11.0504,
+      "cy": -8.2878,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": -0.7854,
+      "tag": "royaltemplegardenbedpiece_c"
+    },
+    {
+      "type": "obb",
+      "cx": -10.6687,
+      "cy": 2.2158,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 0.7854,
+      "tag": "royaltemplegardenbedpiece_c"
+    },
+    {
+      "type": "obb",
+      "cx": -15.7724,
+      "cy": -8.3333,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": -2.3562,
+      "tag": "royaltemplegardenbedpiece_c_3"
+    },
+    {
+      "type": "obb",
+      "cx": 2.1816,
+      "cy": 9.0909,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 2.3562,
+      "tag": "royaltemplegardenbedpiece_c_2"
+    },
+    {
+      "type": "obb",
+      "cx": -14.0579,
+      "cy": 2.2101,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 2.3562,
+      "tag": "royaltemplegardenbedpiece_c_1"
+    },
+    {
+      "type": "obb",
+      "cx": -2.7911,
+      "cy": -5.1549,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": -0.7854,
+      "tag": "royaltemplegardenbedpiece_c"
+    },
+    {
+      "type": "obb",
+      "cx": 2.1873,
+      "cy": 7.3764,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": -2.3562,
+      "tag": "royaltemplegardenbedpiece_c_3"
+    },
+    {
+      "type": "obb",
+      "cx": -15.7496,
+      "cy": -6.5733,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 2.3562,
+      "tag": "royaltemplegardenbedpiece_c_2"
+    },
+    {
+      "type": "obb",
+      "cx": -5.2632,
+      "cy": -5.1549,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": -2.3562,
+      "tag": "royaltemplegardenbedpiece_c_3"
+    },
+    {
+      "type": "obb",
+      "cx": 4.6537,
+      "cy": 9.1023,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 0.7854,
+      "tag": "royaltemplegardenbedpiece_c_1"
+    },
+    {
+      "type": "obb",
+      "cx": 2.2215,
+      "cy": -7.3764,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 2.3562,
+      "tag": "royaltemplegardenbedpiece_c"
+    },
+    {
+      "type": "obb",
+      "cx": -11.1016,
+      "cy": -6.4878,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 0.7854,
+      "tag": "royaltemplegardenbedpiece_c_1"
+    },
+    {
+      "type": "obb",
+      "cx": 4.6138,
+      "cy": 7.3764,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": -0.7854,
+      "tag": "royaltemplegardenbedpiece_c"
+    },
+    {
+      "type": "obb",
+      "cx": 4.648,
+      "cy": -7.3764,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 0.7854,
+      "tag": "royaltemplegardenbedpiece_c_3"
+    },
+    {
+      "type": "obb",
+      "cx": -5.2233,
+      "cy": 3.429,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": -2.3562,
+      "tag": "royaltemplegardenbedpiece_c_1"
+    },
+    {
+      "type": "obb",
+      "cx": -5.2233,
+      "cy": -3.4404,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 2.3562,
+      "tag": "royaltemplegardenbedpiece_c_2"
+    },
+    {
+      "type": "obb",
+      "cx": 2.1816,
+      "cy": -9.1023,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": -2.3562,
+      "tag": "royaltemplegardenbedpiece_c_1"
+    },
+    {
+      "type": "obb",
+      "cx": -5.1834,
+      "cy": 5.1549,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 2.3562,
+      "tag": "royaltemplegardenbedpiece_c"
+    },
+    {
+      "type": "obb",
+      "cx": 5.1265,
+      "cy": -13.6705,
+      "half_w": 1.3671,
+      "half_h": 0.8544,
+      "angle_rad": 3.1416,
+      "tag": "village_rock_both_1"
+    },
+    {
+      "type": "obb",
+      "cx": -5.1265,
+      "cy": -13.6705,
+      "half_w": 1.3671,
+      "half_h": 0.8544,
+      "angle_rad": 0.0,
+      "tag": "village_rock_both_3"
+    },
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 13.6705,
+      "half_w": 3.6455,
+      "half_h": 0.8544,
+      "angle_rad": 3.1416,
+      "tag": "village_rock_both_2"
+    },
+    {
+      "type": "obb",
+      "cx": 1.1392,
+      "cy": 13.6705,
+      "half_w": 0.5696,
+      "half_h": 0.2848,
+      "angle_rad": 3.1416,
+      "tag": "giantstatue_knife"
+    },
+    {
+      "type": "obb",
+      "cx": -4.9556,
+      "cy": -13.9383,
+      "half_w": 0.2136,
+      "half_h": 0.2136,
+      "angle_rad": 0.0,
+      "tag": "collider"
+    },
+    {
+      "type": "obb",
+      "cx": 13.8414,
+      "cy": -13.9383,
+      "half_w": 0.2136,
+      "half_h": 0.2136,
+      "angle_rad": 0.0,
+      "tag": "collider"
+    },
+    {
+      "type": "obb",
+      "cx": 17.373,
+      "cy": -13.6705,
+      "half_w": 4.8416,
+      "half_h": 0.8544,
+      "angle_rad": 0.0,
+      "tag": "village_rock_long_1"
+    },
+    {
+      "type": "obb",
+      "cx": -1.1392,
+      "cy": 13.6705,
+      "half_w": 0.4272,
+      "half_h": 0.2848,
+      "angle_rad": 3.1416,
+      "tag": "giantstatue_fork"
+    },
+    {
+      "type": "obb",
+      "cx": -14.1775,
+      "cy": -1.9082,
+      "half_w": 0.3418,
+      "half_h": 0.5981,
+      "angle_rad": 0.7854,
+      "tag": "royaltemplegardenbedpiece_a_1"
+    },
+    {
+      "type": "obb",
+      "cx": -10.7086,
+      "cy": -2.0335,
+      "half_w": 0.3418,
+      "half_h": 0.6579,
+      "angle_rad": 2.3562,
+      "tag": "royaltemplegardenbedpiece_a"
+    },
+    {
+      "type": "obb",
+      "cx": 21.645,
+      "cy": -7.9745,
+      "half_w": 5.1265,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "royaltemplewall_long"
+    },
+    {
+      "type": "obb",
+      "cx": 21.645,
+      "cy": 7.9745,
+      "half_w": 5.1265,
+      "half_h": 0.4272,
+      "angle_rad": 1.5708,
+      "tag": "royaltemplewall_long_1"
+    },
+    {
+      "type": "obb",
+      "cx": 3.4176,
+      "cy": 7.0062,
+      "half_w": 1.0253,
+      "half_h": 0.3418,
+      "angle_rad": 0.0,
+      "tag": "royaltemplegardenbedpiece_d"
+    },
+    {
+      "type": "obb",
+      "cx": -3.9872,
+      "cy": -5.5252,
+      "half_w": 1.0253,
+      "half_h": 0.3418,
+      "angle_rad": 0.0,
+      "tag": "royaltemplegardenbedpiece_d"
+    },
+    {
+      "type": "obb",
+      "cx": -12.3889,
+      "cy": 2.6715,
+      "half_w": 1.5038,
+      "half_h": 0.3418,
+      "angle_rad": -3.1416,
+      "tag": "royaltemplegardenbedpiece_d_1"
+    },
+    {
+      "type": "obb",
+      "cx": -10.6402,
+      "cy": 7.4049,
+      "half_w": 0.5981,
+      "half_h": 0.3418,
+      "angle_rad": 1.5708,
+      "tag": "royaltemplegardenbedpiece_d_1"
+    },
+    {
+      "type": "obb",
+      "cx": -10.6402,
+      "cy": -7.4049,
+      "half_w": 0.5981,
+      "half_h": 0.3418,
+      "angle_rad": 1.5708,
+      "tag": "royaltemplegardenbedpiece_d_1"
+    },
+    {
+      "type": "obb",
+      "cx": -16.1198,
+      "cy": 7.4049,
+      "half_w": 0.5981,
+      "half_h": 0.3418,
+      "angle_rad": -1.5708,
+      "tag": "royaltemplegardenbedpiece_d_2"
+    },
+    {
+      "type": "obb",
+      "cx": -12.4687,
+      "cy": -2.3639,
+      "half_w": 1.5038,
+      "half_h": 0.3418,
+      "angle_rad": 0.0,
+      "tag": "royaltemplegardenbedpiece_d_2"
+    },
+    {
+      "type": "obb",
+      "cx": 1.8113,
+      "cy": 8.2593,
+      "half_w": 0.5981,
+      "half_h": 0.3418,
+      "angle_rad": -1.5708,
+      "tag": "royaltemplegardenbedpiece_d_2"
+    },
+    {
+      "type": "obb",
+      "cx": 1.8113,
+      "cy": -8.2593,
+      "half_w": 0.5981,
+      "half_h": 0.3418,
+      "angle_rad": -1.5708,
+      "tag": "royaltemplegardenbedpiece_d_1"
+    },
+    {
+      "type": "obb",
+      "cx": 5.0239,
+      "cy": 8.2593,
+      "half_w": 0.5981,
+      "half_h": 0.3418,
+      "angle_rad": 1.5708,
+      "tag": "royaltemplegardenbedpiece_d_1"
+    },
+    {
+      "type": "obb",
+      "cx": -3.9872,
+      "cy": 5.5252,
+      "half_w": 1.0253,
+      "half_h": 0.3418,
+      "angle_rad": 3.1416,
+      "tag": "royaltemplegardenbedpiece_d"
+    },
+    {
+      "type": "obb",
+      "cx": 5.0239,
+      "cy": -8.2593,
+      "half_w": 0.5981,
+      "half_h": 0.3418,
+      "angle_rad": 1.5708,
+      "tag": "royaltemplegardenbedpiece_d_2"
+    },
+    {
+      "type": "obb",
+      "cx": -2.381,
+      "cy": 4.272,
+      "half_w": 0.5981,
+      "half_h": 0.3418,
+      "angle_rad": 1.5708,
+      "tag": "royaltemplegardenbedpiece_d_2"
+    },
+    {
+      "type": "obb",
+      "cx": -5.5935,
+      "cy": -4.272,
+      "half_w": 0.5981,
+      "half_h": 0.3418,
+      "angle_rad": -1.5708,
+      "tag": "royaltemplegardenbedpiece_d_2"
+    },
+    {
+      "type": "obb",
+      "cx": 3.4176,
+      "cy": -7.0062,
+      "half_w": 1.0253,
+      "half_h": 0.3418,
+      "angle_rad": 3.1416,
+      "tag": "royaltemplegardenbedpiece_d"
+    },
+    {
+      "type": "obb",
+      "cx": -10.2757,
+      "cy": 0.1424,
+      "half_w": 1.8797,
+      "half_h": 0.3418,
+      "angle_rad": 1.5708,
+      "tag": "royaltemplegardenbedpiece_d"
+    },
+    {
+      "type": "obb",
+      "cx": -13.3857,
+      "cy": 6.1517,
+      "half_w": 2.136,
+      "half_h": 0.3418,
+      "angle_rad": 0.0,
+      "tag": "royaltemplegardenbedpiece_d"
+    },
+    {
+      "type": "obb",
+      "cx": -2.381,
+      "cy": -4.272,
+      "half_w": 0.5981,
+      "half_h": 0.3418,
+      "angle_rad": 1.5708,
+      "tag": "royaltemplegardenbedpiece_d_1"
+    },
+    {
+      "type": "obb",
+      "cx": -5.5935,
+      "cy": 4.272,
+      "half_w": 0.5981,
+      "half_h": 0.3418,
+      "angle_rad": -1.5708,
+      "tag": "royaltemplegardenbedpiece_d_1"
+    },
+    {
+      "type": "obb",
+      "cx": -16.1198,
+      "cy": -7.4049,
+      "half_w": 0.5981,
+      "half_h": 0.3418,
+      "angle_rad": -1.5708,
+      "tag": "royaltemplegardenbedpiece_d_2"
+    },
+    {
+      "type": "obb",
+      "cx": -13.3857,
+      "cy": -8.658,
+      "half_w": 2.136,
+      "half_h": 0.3418,
+      "angle_rad": 0.0,
+      "tag": "royaltemplegardenbedpiece_d"
+    },
+    {
+      "type": "obb",
+      "cx": -13.3857,
+      "cy": 8.658,
+      "half_w": 2.136,
+      "half_h": 0.3418,
+      "angle_rad": 0.0,
+      "tag": "royaltemplegardenbedpiece_b"
+    },
+    {
+      "type": "obb",
+      "cx": 3.4176,
+      "cy": -9.5124,
+      "half_w": 1.0253,
+      "half_h": 0.3418,
+      "angle_rad": 3.1416,
+      "tag": "royaltemplegardenbedpiece_b"
+    },
+    {
+      "type": "obb",
+      "cx": -14.5819,
+      "cy": 0.1424,
+      "half_w": 1.8797,
+      "half_h": 0.3418,
+      "angle_rad": 1.5708,
+      "tag": "royaltemplegardenbedpiece_b"
+    },
+    {
+      "type": "obb",
+      "cx": -13.3857,
+      "cy": -6.1517,
+      "half_w": 2.136,
+      "half_h": 0.3418,
+      "angle_rad": 0.0,
+      "tag": "royaltemplegardenbedpiece_b"
+    },
+    {
+      "type": "obb",
+      "cx": -3.9872,
+      "cy": -3.0189,
+      "half_w": 1.0253,
+      "half_h": 0.3418,
+      "angle_rad": 0.0,
+      "tag": "royaltemplegardenbedpiece_b"
+    },
+    {
+      "type": "obb",
+      "cx": 3.4176,
+      "cy": 9.5124,
+      "half_w": 1.0253,
+      "half_h": 0.3418,
+      "angle_rad": 0.0,
+      "tag": "royaltemplegardenbedpiece_b"
+    },
+    {
+      "type": "obb",
+      "cx": -3.9872,
+      "cy": 3.0189,
+      "half_w": 1.0253,
+      "half_h": 0.3418,
+      "angle_rad": 3.1416,
+      "tag": "royaltemplegardenbedpiece_b"
+    },
+    {
+      "type": "obb",
+      "cx": -21.645,
+      "cy": -13.6705,
+      "half_w": 0.5696,
+      "half_h": 0.5696,
+      "angle_rad": 3.1416,
+      "tag": "royaltempletower_2"
+    },
+    {
+      "type": "obb",
+      "cx": 21.645,
+      "cy": 13.6705,
+      "half_w": 0.5696,
+      "half_h": 0.5696,
+      "angle_rad": 0.0,
+      "tag": "royaltempletower_1"
+    },
+    {
+      "type": "obb",
+      "cx": -21.645,
+      "cy": 13.6705,
+      "half_w": 0.5696,
+      "half_h": 0.5696,
+      "angle_rad": 0.0,
+      "tag": "royaltempletower_3"
+    },
+    {
+      "type": "obb",
+      "cx": 21.645,
+      "cy": -13.6705,
+      "half_w": 0.5696,
+      "half_h": 0.5696,
+      "angle_rad": 3.1416,
+      "tag": "royaltempletower"
+    },
+    {
+      "type": "obb",
+      "cx": -21.645,
+      "cy": 7.4049,
+      "half_w": 2.1645,
+      "half_h": 0.8544,
+      "angle_rad": 1.5708,
+      "tag": "village_rock_clean_short_3"
+    },
+    {
+      "type": "obb",
+      "cx": -21.645,
+      "cy": -7.4049,
+      "half_w": 2.1645,
+      "half_h": 0.8544,
+      "angle_rad": 1.5708,
+      "tag": "village_rock_clean_short_2"
+    },
+    {
+      "type": "obb",
+      "cx": 21.6222,
+      "cy": 2.2784,
+      "half_w": 0.2848,
+      "half_h": 0.4842,
+      "angle_rad": 1.5708,
+      "tag": "collider"
+    },
+    {
+      "type": "obb",
+      "cx": 17.6578,
+      "cy": 13.6705,
+      "half_w": 4.8416,
+      "half_h": 0.8544,
+      "angle_rad": 0.0,
+      "tag": "village_rock_clean_long_4"
+    },
+    {
+      "type": "obb",
+      "cx": -17.6578,
+      "cy": -13.6705,
+      "half_w": 4.8416,
+      "half_h": 0.8544,
+      "angle_rad": 0.0,
+      "tag": "village_rock_clean_long_3"
+    },
+    {
+      "type": "obb",
+      "cx": 21.645,
+      "cy": 6.5505,
+      "half_w": 4.8417,
+      "half_h": 0.8544,
+      "angle_rad": 1.5708,
+      "tag": "village_rock_clean_long_2"
+    },
+    {
+      "type": "obb",
+      "cx": -17.6578,
+      "cy": 13.6705,
+      "half_w": 4.8416,
+      "half_h": 0.8544,
+      "angle_rad": 0.0,
+      "tag": "village_rock_clean_long_5"
+    },
+    {
+      "type": "obb",
+      "cx": 21.645,
+      "cy": -6.5505,
+      "half_w": 4.8416,
+      "half_h": 0.8544,
+      "angle_rad": 1.5708,
+      "tag": "village_rock_clean_long_1"
+    }
+  ],
+  "breakable_props": [],
+  "lethal_hazards": [],
+  "player_spawns": [
+    {
+      "x": -17.8742,
+      "y": 10.327
+    },
+    {
+      "x": -14.8553,
+      "y": -10.2415
+    },
+    {
+      "x": 15.2313,
+      "y": -9.6263
+    },
+    {
+      "x": 17.6863,
+      "y": 7.7125
+    },
+    {
+      "x": -8.658,
+      "y": -4.8758
+    },
+    {
+      "x": 1.4924,
+      "y": 0.1652
+    }
+  ],
+  "powerup_spawns": [
+    {
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "x": 7.0251,
+      "y": 13.101
+    },
+    {
+      "x": -7.0251,
+      "y": 13.101
+    },
+    {
+      "x": -21.0754,
+      "y": -1.3101
+    },
+    {
+      "x": -1.7563,
+      "y": -13.101
+    },
+    {
+      "x": 12.294,
+      "y": 0.0
+    },
+    {
+      "x": -8.7814,
+      "y": 3.9303
+    },
+    {
+      "x": 7.0251,
+      "y": -10.4808
+    }
+  ]
+}
