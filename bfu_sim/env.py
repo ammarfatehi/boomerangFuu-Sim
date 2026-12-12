@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -15,7 +16,21 @@ from bfu_sim._sim_core import ACTION_DIM, NUM_PLAYERS, OBS_DIM, SimCore
 from bfu_sim.replay import build_replay_dict
 from bfu_sim.replay import save_replay as _save_replay
 
-DEFAULT_DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+def _resolve_default_data_dir() -> Path:
+    """Locate data/: $BFU_SIM_DATA_DIR, then the source checkout, then ./data.
+
+    An installed wheel lives in site-packages, so parents[1]/data does not exist there.
+    """
+    env = os.environ.get("BFU_SIM_DATA_DIR")
+    candidates = [Path(env)] if env else []
+    candidates += [Path(__file__).resolve().parents[1] / "data", Path.cwd() / "data"]
+    for c in candidates:
+        if (c / "game_constants.json").exists():
+            return c
+    return candidates[0]
+
+
+DEFAULT_DATA_DIR = _resolve_default_data_dir()
 
 
 class BoomerangFuEnv(ParallelEnv):
