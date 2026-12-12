@@ -493,7 +493,7 @@ export class PlaytestClient {
       }
 
       // Separate slash button (env runs merged_dash_slash=False, like the real game).
-      const slash = this.keys.has('KeyE') || this.keys.has('KeyJ') || this.slashLatch ? 1.0 : 0.0;
+      const slash = this.keys.has('KeyE') || this.keys.has('KeyJ') || this.slashLatch || gp.slashHeld || gp.slashPressed ? 1.0 : 0.0;
       this.dashLatch = false;
       this.slashLatch = false;
 

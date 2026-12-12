@@ -10,6 +10,8 @@ export interface GamepadSample {
   throwHold: boolean;
   dashHeld: boolean;
   dashPressed: boolean;
+  slashHeld: boolean;
+  slashPressed: boolean;
   restartPressed: boolean;
 }
 
@@ -92,6 +94,7 @@ function decodeRawHatDpad(hat: number): { x: number; y: number } {
 
 export class GamepadController {
   private prevDash = false;
+  private prevSlash = false;
   private prevRestart = false;
   private lastConnected = false;
   private lastLabel = '';
@@ -132,6 +135,7 @@ export class GamepadController {
       this.lastLabel = label;
       if (!connected) {
         this.prevDash = false;
+        this.prevSlash = false;
         this.prevRestart = false;
       }
       this.onConnectionChange?.(connected, label, fullId);
@@ -144,6 +148,7 @@ export class GamepadController {
     if (!gp) {
       if (this.lastConnected) this.refreshConnectionState();
       this.prevDash = false;
+      this.prevSlash = false;
       this.prevRestart = false;
       return {
         connected: false,
@@ -157,6 +162,8 @@ export class GamepadController {
         throwHold: false,
         dashHeld: false,
         dashPressed: false,
+        slashHeld: false,
+        slashPressed: false,
         restartPressed: false,
       };
     }
@@ -200,7 +207,8 @@ export class GamepadController {
 
     // Authentic Boomerang Fu Switch Pro Controller button layout (W3C standard mapping):
     //   Throw / Charge / Recall: A (1), X (3), R (5), ZR (7)
-    //   Dash / Armed Slash:      B (0), Y (2), L (4), ZL (6)
+    //   Dash:                    B (0), ZL (6)
+    //   Slash (separate button, like the real game): Y (2), L (4)
     //   Restart Round:           Plus / Start (9)
     const throwHold =
       isButtonActive(gp, 1) ||
@@ -208,17 +216,16 @@ export class GamepadController {
       isButtonActive(gp, 5) ||
       isButtonActive(gp, 7);
 
-    const dashHeld =
-      isButtonActive(gp, 0) ||
-      isButtonActive(gp, 2) ||
-      isButtonActive(gp, 4) ||
-      isButtonActive(gp, 6);
+    const dashHeld = isButtonActive(gp, 0) || isButtonActive(gp, 6);
+    const slashHeld = isButtonActive(gp, 2) || isButtonActive(gp, 4);
 
     const restartHeld = isButtonActive(gp, 9);
 
     const dashPressed = dashHeld && !this.prevDash;
     const restartPressed = restartHeld && !this.prevRestart;
+    const slashPressed = slashHeld && !this.prevSlash;
     this.prevDash = dashHeld;
+    this.prevSlash = slashHeld;
     this.prevRestart = restartHeld;
 
     return {
@@ -233,6 +240,8 @@ export class GamepadController {
       throwHold,
       dashHeld,
       dashPressed,
+      slashHeld,
+      slashPressed,
       restartPressed,
     };
   }
