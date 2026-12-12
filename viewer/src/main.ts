@@ -1,18 +1,24 @@
 import * as THREE from 'three';
-import { getArenaBiome } from './biomes';
+import { BIOME_LIST, getBiomeById } from './biomes';
+import { CHARACTER_CATALOG, HAT_CATALOG } from './characterCatalog';
 import { createDemoArena, generateDemoReplay } from './demoReplay';
 import {
-  createCurvedBoomerangMesh,
   createFighterRig,
-  createPowerupBookMesh,
   createShowcaseBiomeDiorama,
 } from './meshes3d';
 import { BOT_MODE_LABELS, PlaytestClient, type BotMode } from './playtest';
+import {
+  createReplicaHazardMesh,
+  createReplicaPowerupMesh,
+  createReplicaPropMesh,
+  HAZARD_CATALOG,
+  POWERUP_CATALOG,
+  PROP_CATALOG,
+} from './props3d';
 import { ArenaRenderer, type RenderOptions } from './renderer';
 import { ArenaRenderer3D } from './renderer3d';
 import type { LidarRayResult } from './lidar';
 import {
-  CHARACTERS,
   getCharacter,
   POWERUP_META,
   type ArenaData,
@@ -45,44 +51,29 @@ interface StageRenderer {
 type AppMode = 'replay' | 'playtest' | 'gallery';
 type GalleryTab = 'characters' | 'assets' | 'maps';
 
-// Fallback adapters (swapped cleanly to characterCatalog/characters3d/props3d/biomes once ready)
-function getFallbackCharacters(): ReplicaCharacterDef[] {
-  return CHARACTERS.map((c) => ({
-    id: c.name.toLowerCase(),
-    index: c.id,
-    name: c.name,
-    emoji: c.emoji,
-    dlc: 'Base Game',
-    body: c.body,
-    accent: c.accent,
-    outline: c.outline,
-    blade: c.blade,
-    description: `Playable Boomerang Fu food fighter (${c.name}).`,
-  }));
+function getAllCharacters(): ReplicaCharacterDef[] {
+  return CHARACTER_CATALOG;
 }
 
-function getFallbackHats(): ReplicaHatDef[] {
+function getAllHats(): ReplicaHatDef[] {
   return [
-    { id: 'none', name: 'No Hat', emoji: '✨', color: '#94a3b8' },
+    { id: 'none', name: 'No Hat (Default)', emoji: '✨', color: '#94a3b8' },
+    ...HAT_CATALOG,
   ];
 }
 
-function getFallbackAssets(): ReplicaAssetDef[] {
-  const pus: ReplicaAssetDef[] = Object.entries(POWERUP_META).map(([id, m]) => ({
-    id,
-    name: m.label,
-    category: 'powerup',
-    emoji: m.emoji,
-    color: m.color,
-    description: `Power-up book granting ${m.label}.`,
-    gameplayRole: 'Power-Up',
+function getAllAssets(): ReplicaAssetDef[] {
+  const biomes: ReplicaAssetDef[] = BIOME_LIST.map((b) => ({
+    id: b.id,
+    name: b.name,
+    category: 'biome' as const,
+    emoji: b.emoji,
+    color: b.palette.floorHex,
+    accent: b.palette.wallTopHex,
+    description: b.description,
+    gameplayRole: b.dlc ? `Biome (${b.dlc})` : 'Arena Biome',
   }));
-  const biomes: ReplicaAssetDef[] = [
-    { id: 'meadow', name: 'Sunny Meadow', category: 'biome', emoji: '🌿', color: '#bce97c', description: 'Lush sunlit grass courtyard with sakura and autumn trees.' },
-    { id: 'temple', name: 'Stone Temple', category: 'biome', emoji: '🏛️', color: '#959ac9', description: 'Periwinkle beveled stone tiles surrounded by misty teal water.' },
-    { id: 'island', name: 'Floating Island', category: 'biome', emoji: '🏝️', color: '#5bc6d8', description: 'Raised grass plateau floating above bright turquoise water.' },
-  ];
-  return [...pus, ...biomes];
+  return [...POWERUP_CATALOG, ...HAZARD_CATALOG, ...PROP_CATALOG, ...biomes];
 }
 
 function buildPreviewFrameForArena(arena: ArenaData): FrameSnapshot {
@@ -108,7 +99,7 @@ function buildPreviewFrameForArena(arena: ArenaData): FrameSnapshot {
     kills: 0,
   }));
 
-  const puKinds = Object.keys(POWERUP_META);
+  const puKinds = POWERUP_CATALOG.map((p) => p.id);
   const powerups = (arena.powerup_spawns ?? []).slice(0, 8).map((sp, idx) => ({
     id: idx + 1,
     x: sp.x,
@@ -163,9 +154,9 @@ class SpectatorApp {
 
   // Replica Gallery state
   private galleryTab: GalleryTab = 'characters';
-  private galleryCharacters: ReplicaCharacterDef[] = getFallbackCharacters();
-  private galleryHats: ReplicaHatDef[] = getFallbackHats();
-  private galleryAssets: ReplicaAssetDef[] = getFallbackAssets();
+  private galleryCharacters: ReplicaCharacterDef[] = getAllCharacters();
+  private galleryHats: ReplicaHatDef[] = getAllHats();
+  private galleryAssets: ReplicaAssetDef[] = getAllAssets();
   private galleryManifest: ArenaManifestEntry[] = [];
   private galleryArenaCache = new Map<string, ArenaData>();
   private galleryLoadedArena: ArenaData | null = null;
@@ -900,30 +891,50 @@ class SpectatorApp {
     }
   }
 
-  private buildCharacterShowcaseObject(charDef: ReplicaCharacterDef, _hatId: string, showRang: boolean): THREE.Group {
+  private buildCharacterShowcaseObject(charDef: ReplicaCharacterDef, hatId: string, showRang: boolean): THREE.Group {
     const group = new THREE.Group();
-    const rig = createFighterRig(charDef.index);
+    const rig = createFighterRig(charDef.id, {
+      hatId: hatId && hatId !== 'none' ? hatId : null,
+    });
     rig.contactShadow.visible = false;
     rig.heldRangs[0].visible = showRang;
     rig.heldRangs[1].visible = false;
-    // Rotate so character faces front (+Z) on turntable
+    // Rotate so character (+X front) faces +Z turntable camera
     rig.root.rotation.y = -Math.PI / 2;
     rig.bodyGroup.userData.bobPhase = charDef.index * 0.7;
     group.add(rig.root);
     return group;
   }
 
-  private buildAssetShowcaseObject(asset: ReplicaAssetDef): THREE.Group {
+  private buildAssetShowcaseObject(asset: ReplicaAssetDef, maxExtent?: number): THREE.Group {
+    let raw: THREE.Group;
     if (asset.category === 'powerup') {
-      return createPowerupBookMesh(asset.id);
+      raw = createReplicaPowerupMesh(asset.id);
+    } else if (asset.category === 'hazard') {
+      raw = createReplicaHazardMesh(asset.id, { scale: 1.0 });
+    } else if (asset.category === 'prop') {
+      raw = createReplicaPropMesh(asset.id, { scale: 1.0 });
+    } else {
+      const palette = getBiomeById(asset.id);
+      raw = createShowcaseBiomeDiorama(palette);
     }
-    if (asset.category === 'biome') {
-      const fakeArena = createDemoArena();
-      fakeArena.id = asset.id;
-      fakeArena.biome = asset.id;
-      return createShowcaseBiomeDiorama(getArenaBiome(fakeArena));
+
+    if (maxExtent && asset.category !== 'powerup') {
+      const box = new THREE.Box3().setFromObject(raw);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const maxDim = Math.max(size.x, size.y, size.z);
+      if (maxDim > maxExtent && maxDim > 0.01) {
+        const s = maxExtent / maxDim;
+        raw.scale.multiplyScalar(s);
+      }
+      // Keep resting cleanly on y = 0
+      const box2 = new THREE.Box3().setFromObject(raw);
+      if (Number.isFinite(box2.min.y) && box2.min.y < -0.02) {
+        raw.position.y -= box2.min.y;
+      }
     }
-    return createCurvedBoomerangMesh(asset.color, 1.4);
+    return raw;
   }
 
   private refreshGalleryStage(): void {
@@ -1003,7 +1014,7 @@ class SpectatorApp {
           const rowCount = Math.min(cols, shown.length - r * cols);
           const x = (c - (rowCount - 1) * 0.5) * spacing;
           const z = (r - (rows - 1) * 0.5) * spacing;
-          const obj = this.buildAssetShowcaseObject(asset);
+          const obj = this.buildAssetShowcaseObject(asset, asset.category === 'biome' ? 3.4 : 1.75);
           obj.position.set(x, 0, z);
           group.add(obj);
         });
@@ -1021,8 +1032,8 @@ class SpectatorApp {
         this.galleryStageTitle.textContent = `Replica Assets Showcase (${shown.length} shown)`;
         this.galleryStageSub.textContent = 'Drag to orbit · Scroll to zoom';
       } else {
-        const obj = this.buildAssetShowcaseObject(selected);
         const isBiome = selected.category === 'biome';
+        const obj = this.buildAssetShowcaseObject(selected, isBiome ? undefined : 2.6);
         this.renderer3d.setShowcaseContent(obj, {
           isLineup: false,
           bgHex: isBiome ? '#7dc6d6' : '#8bcbe0',

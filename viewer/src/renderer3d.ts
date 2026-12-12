@@ -630,7 +630,7 @@ export class ArenaRenderer3D {
   }
 
   private ensureArenaLoaded(arena: ArenaData): void {
-    const key = `${arena.id}:${arena.solid_walls.length}:${arena.breakable_props.length}:${arena.lethal_hazards.length}`;
+    const key = `${arena.id}:${arena.biome ?? ''}:${arena.solid_walls.length}:${arena.breakable_props.length}:${arena.lethal_hazards.length}`;
     if (key === this.loadedArenaKey) return;
     this.loadedArenaKey = key;
 
@@ -645,17 +645,18 @@ export class ArenaRenderer3D {
     this.waterMeshes = built.waterMeshes;
     this.scene.add(this.arenaGroup);
 
-    // Apply biome-specific sky, fog, lighting, and seamless outer meadow / misty water
+    // Apply biome-specific sky, fog, lighting, and seamless outer meadow / misty water / clouds
     const biome = built.biome;
     const bgCol = new THREE.Color(biome.bgHex);
     this.scene.background = bgCol;
     this.scene.fog = new THREE.Fog(bgCol, 72, 165);
+    const isElevated = biome.isElevatedPlatform ?? (biome.kind !== 'meadow' && biome.kind !== 'red_forest');
     const outerMat = this.outerGroundMesh.material as THREE.MeshStandardMaterial;
     outerMat.color.set(biome.outerGroundHex);
-    outerMat.roughness = biome.kind === 'meadow' ? 0.94 : 0.28;
-    outerMat.metalness = biome.kind === 'meadow' ? 0.0 : 0.12;
-    this.outerGroundMesh.position.y = biome.kind === 'meadow' ? -0.02 : -1.6;
-    this.hemiLight.groundColor.set(biome.kind === 'temple' ? 0x8b90c4 : 0xb8e878);
+    outerMat.roughness = biome.outerGroundRoughness ?? (isElevated ? 0.28 : 0.94);
+    outerMat.metalness = isElevated && biome.hazardStyle !== 'cloud' ? 0.12 : 0.0;
+    this.outerGroundMesh.position.y = biome.outerGroundY ?? (isElevated ? -1.6 : -0.02);
+    this.hemiLight.groundColor.set(biome.hemiGroundHex ?? (biome.kind === 'temple' ? '#8b90c4' : '#b8e878'));
 
     // Adjust directional shadow camera to tightly wrap this arena
     const w = arena.bounds.max_x - arena.bounds.min_x;
@@ -787,7 +788,12 @@ export class ArenaRenderer3D {
           const b = obj.userData.book as THREE.Object3D;
           b.position.y = 0.78 + Math.sin(this.animTime * 3.4) * 0.12;
           b.rotation.y = this.animTime * 1.4;
-        } else if (obj.userData?.bobPhase !== undefined) {
+        }
+        if (obj.userData?.emblem) {
+          const emb = obj.userData.emblem as THREE.Object3D;
+          emb.rotation.y = -this.animTime * 2.2;
+        }
+        if (obj.userData?.bobPhase !== undefined) {
           obj.position.y = Math.abs(Math.sin(this.animTime * 3.2 + Number(obj.userData.bobPhase))) * 0.055;
         }
       });

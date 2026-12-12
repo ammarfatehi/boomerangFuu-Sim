@@ -1,4 +1,5 @@
 import { classifyWallShape, getArenaBiome, type BiomePalette } from './biomes';
+import { drawReplicaCharacter2D } from './characters2d';
 import { computeLidar16, type LidarRayResult } from './lidar';
 import {
   getCharacter,
@@ -397,18 +398,19 @@ export class ArenaRenderer {
     }
 
     const ctx = this.ctx;
-    const biome = getArenaBiome(arena);
+    const biome = getArenaBiome(arena, arena.biome);
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Seamless outer meadow or misty teal water backdrop matching Boomerang Fu biome!
+    // Seamless outer meadow or misty teal water / cloud backdrop matching Boomerang Fu biome!
     const bgGrad = ctx.createLinearGradient(0, 0, width, height);
     bgGrad.addColorStop(0, biome.bgHex);
     bgGrad.addColorStop(1, biome.outerGroundHex);
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
-    if (biome.kind !== 'meadow') {
+    const isElevated = biome.isElevatedPlatform ?? (biome.kind !== 'meadow' && biome.kind !== 'red_forest');
+    if (isElevated) {
       // Soft misty water ripples for Temple / Island biomes
       ctx.strokeStyle = 'rgba(240, 253, 250, 0.14)';
       ctx.lineWidth = 2;
@@ -527,7 +529,8 @@ export class ArenaRenderer {
     const h = br.y - tl.y;
 
     ctx.save();
-    if (biome.kind !== 'meadow') {
+    const isElevated = biome.isElevatedPlatform ?? (biome.kind !== 'meadow' && biome.kind !== 'red_forest');
+    if (isElevated) {
       // Raised island / temple stone cliff drop shadow & periwinkle stone rim
       ctx.fillStyle = 'rgba(56, 70, 96, 0.25)';
       this.roundRect(ctx, tl.x - 5, tl.y + 8, w + 10, h + 10, 14);
@@ -963,14 +966,8 @@ export class ArenaRenderer {
       ctx.rotate(-screenAngle);
     }
 
-    // Main circular plush silhouette
-    ctx.fillStyle = theme.body;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Inner food pattern detail per character
-    this.drawFoodDetail(ctx, p.id, r, theme.accent);
+    // Replica food character 2D art
+    drawReplicaCharacter2D(ctx, p.id, r);
 
     // Outline
     ctx.lineWidth = isDebugSelected ? 3.5 : 2.5;
@@ -1069,68 +1066,6 @@ export class ArenaRenderer {
     ctx.fillText(`P${p.id}`, pos.x, pos.y + r + 4);
 
     ctx.restore();
-  }
-
-  private drawFoodDetail(ctx: CanvasRenderingContext2D, id: number, r: number, accent: string): void {
-    const idx = ((id % 6) + 6) % 6;
-    if (idx === 0) {
-      // Avocado: bright flesh + brown pit
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#713f12';
-      ctx.beginPath();
-      ctx.arc(0, r * 0.08, r * 0.34, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (idx === 1) {
-      // Coffee: latte foam ring
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#78350f';
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (idx === 2) {
-      // Bacon: light fat ribbons
-      ctx.fillStyle = accent;
-      ctx.fillRect(-r * 0.65, -r * 0.34, r * 1.3, r * 0.18);
-      ctx.fillRect(-r * 0.65, r * 0.16, r * 1.3, r * 0.18);
-    } else if (idx === 3) {
-      // Donut: hole + colorful sprinkles
-      ctx.fillStyle = '#e2ca91';
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fef08a';
-      ctx.fillRect(-r * 0.55, -r * 0.4, r * 0.22, r * 0.1);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(r * 0.3, -r * 0.48, r * 0.22, r * 0.1);
-      ctx.fillStyle = '#4ade80';
-      ctx.fillRect(r * 0.25, r * 0.35, r * 0.22, r * 0.1);
-    } else if (idx === 4) {
-      // Sushi: white rice ring + salmon center
-      ctx.fillStyle = '#fff7ed';
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#f97316';
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.46, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      // Eggplant: glossy highlight + green calyx leaf
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
-      ctx.beginPath();
-      ctx.ellipse(-r * 0.28, -r * 0.28, r * 0.22, r * 0.36, -0.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#22c55e';
-      ctx.beginPath();
-      ctx.arc(0, -r * 0.72, r * 0.26, 0, Math.PI * 2);
-      ctx.fill();
-    }
   }
 
   private drawBoomerangTrail(ctx: CanvasRenderingContext2D, b: BoomerangSnapshot, tf: Transform): void {
