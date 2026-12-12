@@ -164,6 +164,9 @@ export interface PlayerSnapshot {
   dashing: boolean;
   slashing: boolean;
   slash_timer: number;
+  falling?: boolean;
+  fall_timer?: number;
+  fall_duration?: number;
   charging: boolean;
   charge_level: number;
   boomerangs_held: number;

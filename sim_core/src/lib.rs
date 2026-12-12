@@ -230,6 +230,10 @@ impl SimCore {
                 0.0
             };
             pd.set_item("slash_timer", slash_rem)?;
+            // Actor.StartFall: IsFalling anim for fall_duration (0.74 s off a cliff, else 0.66 s)
+            pd.set_item("falling", p.is_falling)?;
+            pd.set_item("fall_timer", p.fall_timer)?;
+            pd.set_item("fall_duration", p.fall_duration)?;
             pd.set_item("charging", p.charging)?;
             pd.set_item("aim_timer", p.charge_timer)?;
             pd.set_item("charge_level", (p.charge_timer / charge_max).clamp(0.0, 1.0))?;

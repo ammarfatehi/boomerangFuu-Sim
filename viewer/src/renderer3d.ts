@@ -74,6 +74,9 @@ export class ArenaRenderer3D {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private dashStartTime = new Map<number, number>();
+  private fallStartY = new Map<number, number>();
+  private prevBodyY = new Map<number, number>();
+  private fallStartTime = new Map<number, number>();
   private dirLight: THREE.DirectionalLight;
 
   private arenaGroup: THREE.Group | null = null;
@@ -845,7 +848,12 @@ export class ArenaRenderer3D {
         this.fighters.set(p.id, rig);
       }
 
-      if (p.id >= activeCount || !p.alive) {
+      // The sim kills a falling player partway through the fall (fall_timer freezes), but the
+      // game keeps playing the drop, so keep falling players visible until it finishes.
+      const fallT0 = this.fallStartTime.get(p.id);
+      const fallDur = p.fall_duration && p.fall_duration > 0 ? p.fall_duration : 0.7;
+      const stillDropping = !!p.falling && (fallT0 === undefined || this.animTime - fallT0 < fallDur);
+      if (p.id >= activeCount || (!p.alive && !stillDropping)) {
         rig.root.visible = false;
         continue;
       }
@@ -865,9 +873,31 @@ export class ArenaRenderer3D {
       const dashStart = this.dashStartTime.get(p.id);
       if (p.dashing && dashStart === undefined) this.dashStartTime.set(p.id, this.animTime);
       if (!p.dashing) this.dashStartTime.delete(p.id);
+      if (!p.falling) {
+        this.fallStartY.delete(p.id);
+        this.fallStartTime.delete(p.id);
+        rig.bodyGroup.rotation.x = 0;
+      }
       const hopT = p.dashing ? Math.min(1, (this.animTime - (dashStart ?? this.animTime)) / 0.2) : 1;
-      if (p.dashing) rig.bodyGroup.position.y = Math.sin(Math.PI * hopT) * 0.55;
-      if (p.dashing) {
+      if (p.dashing && !p.falling) rig.bodyGroup.position.y = Math.sin(Math.PI * hopT) * 0.55;
+      if (p.falling) {
+        // Off the edge (Actor.StartFall): the game snaps the player to face the camera
+        // (RotateSnapTo(0,-1)) and plays IsFalling for fall_duration (0.74 s off a cliff,
+        // 0.66 s otherwise), then they're gone. Carry on from wherever the dash hop left the
+        // body, then drop under the floor with arms-up flail and shrink.
+        if (!this.fallStartTime.has(p.id)) this.fallStartTime.set(p.id, this.animTime);
+        const ft = Math.min(1, (this.animTime - (this.fallStartTime.get(p.id) ?? this.animTime)) / fallDur);
+        const start = this.fallStartY.get(p.id) ?? this.prevBodyY.get(p.id) ?? 0;
+        this.fallStartY.set(p.id, start);
+        // short rise (the jump's momentum) then gravity
+        rig.bodyGroup.position.y = start + 0.35 * Math.sin(Math.PI * Math.min(1, ft / 0.3)) * (ft < 0.3 ? 1 : 0) - 4.2 * Math.max(0, ft - 0.15) ** 2;
+        rig.root.rotation.y = -Math.PI / 2; // face the camera like the game
+        const wobble = Math.sin(this.animTime * 22 + p.id) * 0.25 * ft;
+        rig.bodyGroup.rotation.z = wobble;
+        rig.bodyGroup.rotation.x = -0.5 * ft;
+        const sc = Math.max(0.05, 1 - 0.65 * ft * ft);
+        rig.bodyGroup.scale.set(sc * 0.95, sc * 1.1, sc * 0.95);
+      } else if (p.dashing) {
         // stretch on take-off/landing, tuck at the apex
         const tuck = Math.sin(Math.PI * hopT);
         rig.bodyGroup.scale.set(1.12 - 0.1 * tuck, 0.9 + 0.12 * tuck, 0.92);
@@ -880,6 +910,8 @@ export class ArenaRenderer3D {
         rig.bodyGroup.scale.set(1, 1, 1);
         rig.bodyGroup.rotation.z = -Math.min(0.18, speed * 0.015);
       }
+
+      this.prevBodyY.set(p.id, rig.bodyGroup.position.y);
 
       // Held boomerangs
       rig.heldRangs[0].visible = p.boomerangs_held >= 1;
