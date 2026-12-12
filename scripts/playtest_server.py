@@ -20,6 +20,7 @@ import contextlib
 import hashlib
 import json
 import mimetypes
+import os
 import random
 import struct
 import time
@@ -237,6 +238,8 @@ def _build_http_response(
     status: str,
     body: bytes,
     content_type: str = "text/plain; charset=utf-8",
+    *,
+    head_only: bool = False,
 ) -> bytes:
     headers = (
         f"HTTP/1.1 {status}\r\n"
@@ -246,7 +249,7 @@ def _build_http_response(
         f"{CORS_HEADERS}"
         f"Connection: close\r\n\r\n"
     ).encode("ascii")
-    return headers + body
+    return headers if head_only else headers + body
 
 
 def _safe_join(base_dir: Path, rel_path: str) -> Path | None:
@@ -269,8 +272,15 @@ async def serve_http(
         await writer.drain()
         return
 
+    head_only = method == "HEAD"
     parsed = urlparse(target)
     path = parsed.path
+
+    if path == "/health":
+        body = b'{"status":"ok"}'
+        writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8", head_only=head_only))
+        await writer.drain()
+        return
 
     if path == "/api/arenas":
         manifest = load_arena_manifest()
@@ -355,9 +365,9 @@ async def serve_http(
         file_path = VIEWER_DIST / "index.html"
     if file_path.is_file():
         ctype = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
-        writer.write(_build_http_response("200 OK", file_path.read_bytes(), ctype))
+        writer.write(_build_http_response("200 OK", file_path.read_bytes(), ctype, head_only=head_only))
     else:
-        writer.write(_build_http_response("404 Not Found", b"Not Found"))
+        writer.write(_build_http_response("404 Not Found", b"Not Found", head_only=head_only))
     await writer.drain()
 
 
@@ -749,8 +759,17 @@ async def run_server(host: str, port: int) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Boomerang Fu HTTP + WebSocket playtest server")
-    parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    parser.add_argument(
+        "--host",
+        default=os.environ.get("HOST", "127.0.0.1"),
+        help="Bind host (default: HOST env var or 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=int(os.environ.get("PORT", "8765")),
+        help="Bind port (default: PORT env var or 8765)",
+    )
     args = parser.parse_args()
     try:
         asyncio.run(run_server(args.host, args.port))
