@@ -234,6 +234,7 @@ async def serve_http(
 def _import_sim() -> tuple[Any, Any, list[Any]] | tuple[None, None, str]:
     try:
         import numpy as np
+
         from bfu_sim.bots import BoomerangSpammerBot, ChaserBot, RandomBot
         from bfu_sim.env import BoomerangFuEnv
     except (ImportError, OSError, RuntimeError) as exc:
@@ -247,8 +248,29 @@ def _import_sim() -> tuple[Any, Any, list[Any]] | tuple[None, None, str]:
     return np, BoomerangFuEnv, [ChaserBot, BoomerangSpammerBot, RandomBot]
 
 
-def _compute_winner(frame: dict[str, Any]) -> int | None:
-    alive = [p["id"] for p in frame.get("players", []) if p.get("alive")]
+BOT_MODES: dict[str, tuple[int, bool]] = {
+    "solo": (1, False),
+    "dummies": (6, True),
+    "1bot": (2, False),
+    "3bots": (4, False),
+    "5bots": (6, False),
+}
+
+
+def _resolve_bot_mode(raw: str | None) -> tuple[str, int, bool]:
+    key = (raw or "solo").strip().lower()
+    if key not in BOT_MODES:
+        key = "solo"
+    active_players, passive_dummies = BOT_MODES[key]
+    return key, active_players, passive_dummies
+
+
+def _compute_winner(frame: dict[str, Any], active_players: int = 6) -> int | None:
+    alive = [
+        p["id"]
+        for p in frame.get("players", [])
+        if p.get("alive") and int(p.get("id", 0)) < active_players
+    ]
     return alive[0] if len(alive) == 1 else None
 
 
@@ -260,9 +282,10 @@ async def handle_ws_playtest(
     parsed = urlparse(target)
     qs = parse_qs(parsed.query)
     available = discover_arenas()
-    arena_id = qs.get("arena", [available[0]])[0]
+    arena_id = qs.get("arena_id", qs.get("arena", [available[0]]))[0]
     if arena_id not in available and available:
         arena_id = available[0]
+    bot_mode, active_players, passive_dummies = _resolve_bot_mode(qs.get("bot_mode", ["solo"])[0])
 
     np, env_cls, bots_or_err = _import_sim()
     if env_cls is None or np is None:
@@ -273,22 +296,35 @@ async def handle_ws_playtest(
 
     bot_classes = bots_or_err
     latest_action = [0.0, 0.0, 0.0, 0.0, 0.0]
-    restart_req: dict[str, Any] = {"pending": False, "arena": arena_id}
+    restart_req: dict[str, Any] = {
+        "pending": False,
+        "arena": arena_id,
+        "bot_mode": bot_mode,
+    }
     closed = False
 
-    def create_match(selected_arena: str) -> tuple[Any, dict[str, Any], dict[str, Any]]:
+    def create_match(
+        selected_arena: str,
+        selected_mode: str,
+    ) -> tuple[Any, dict[str, Any], dict[str, Any], str, int, bool]:
+        mode_key, n_active, is_dummies = _resolve_bot_mode(selected_mode)
         seed = random.randint(1, 2**31 - 1)
-        env = env_cls(arena_id=selected_arena, record_replay=False)
+        env = env_cls(
+            arena_id=selected_arena,
+            record_replay=False,
+            active_players=n_active,
+        )
         obs, _infos = env.reset(seed=seed)
         bots: dict[str, Any] = {}
-        for idx in range(1, 6):
-            agent_name = f"player_{idx}"
-            cls = bot_classes[(idx - 1) % len(bot_classes)]
-            bot = cls()
-            if hasattr(bot, "reset"):
-                bot.reset()
-            bots[agent_name] = bot
-        return env, obs, bots
+        if not is_dummies:
+            for idx in range(1, n_active):
+                agent_name = f"player_{idx}"
+                cls = bot_classes[(idx - 1) % len(bot_classes)]
+                bot = cls()
+                if hasattr(bot, "reset"):
+                    bot.reset()
+                bots[agent_name] = bot
+        return env, obs, bots, mode_key, n_active, is_dummies
 
     async def recv_loop() -> None:
         nonlocal closed, latest_action
@@ -324,18 +360,30 @@ async def handle_ws_playtest(
                             1.0 if float(raw[4]) >= 0.5 else 0.0,
                         ]
                 elif mtype == "restart":
-                    req_arena = data.get("arena")
+                    req_arena = data.get("arena_id") or data.get("arena")
                     if isinstance(req_arena, str) and req_arena:
                         restart_req["arena"] = req_arena
+                    req_mode = data.get("bot_mode")
+                    if isinstance(req_mode, str) and req_mode:
+                        restart_req["bot_mode"] = req_mode
                     restart_req["pending"] = True
 
     recv_task = asyncio.create_task(recv_loop())
 
     try:
-        env, obs, bots = create_match(arena_id)
+        env, obs, bots, bot_mode, active_players, passive_dummies = create_match(arena_id, bot_mode)
         arena_dict = env.get_arena_dict()
         snapshot = env.get_snapshot()
-        await send_ws_json(writer, {"type": "init", "arena": arena_dict, "frame": snapshot})
+        await send_ws_json(
+            writer,
+            {
+                "type": "init",
+                "arena": arena_dict,
+                "frame": snapshot,
+                "bot_mode": bot_mode,
+                "active_players": active_players,
+            },
+        )
         match_done = False
 
         tick_interval = 1.0 / 60.0
@@ -345,13 +393,23 @@ async def handle_ws_playtest(
             if restart_req["pending"]:
                 restart_req["pending"] = False
                 arena_id = restart_req["arena"]
-                env, obs, bots = create_match(arena_id)
+                req_mode = restart_req["bot_mode"]
+                env, obs, bots, bot_mode, active_players, passive_dummies = create_match(
+                    arena_id,
+                    req_mode,
+                )
                 arena_dict = env.get_arena_dict()
                 snapshot = env.get_snapshot()
                 match_done = False
                 await send_ws_json(
                     writer,
-                    {"type": "init", "arena": arena_dict, "frame": snapshot},
+                    {
+                        "type": "init",
+                        "arena": arena_dict,
+                        "frame": snapshot,
+                        "bot_mode": bot_mode,
+                        "active_players": active_players,
+                    },
                 )
                 next_tick_time = time.perf_counter()
 
@@ -361,6 +419,8 @@ async def handle_ws_playtest(
                 for agent_name in active_agents:
                     if agent_name == "player_0":
                         actions[agent_name] = np.array(latest_action, dtype=np.float32)
+                    elif passive_dummies:
+                        actions[agent_name] = np.zeros(5, dtype=np.float32)
                     else:
                         bot = bots.get(agent_name)
                         agent_obs = obs.get(agent_name)
@@ -381,7 +441,7 @@ async def handle_ws_playtest(
                     or (bool(terms) and all(terms.values()))
                     or (bool(truncs) and all(truncs.values()))
                 )
-                winner_id = _compute_winner(snapshot) if done else None
+                winner_id = _compute_winner(snapshot, active_players) if done else None
                 if done:
                     match_done = True
 

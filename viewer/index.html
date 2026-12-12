@@ -120,6 +120,14 @@
                   <option value="stone_temple">stone_temple</option>
                   <option value="island_bridge">island_bridge</option>
                 </select>
+                <label class="field-label" for="bot-mode-select">Bot Mode</label>
+                <select id="bot-mode-select" class="select-input">
+                  <option value="solo" selected>Solo (No Bots)</option>
+                  <option value="dummies">Passive Dummies (5)</option>
+                  <option value="1bot">1 Bot (1v1)</option>
+                  <option value="3bots">3 Bots</option>
+                  <option value="5bots">5 Bots (Full Match)</option>
+                </select>
                 <button id="btn-ws-connect" class="btn btn-accent">⚡ Connect &amp; Play</button>
                 <button id="btn-ws-restart" class="btn btn-secondary" disabled>↻ Restart [R]</button>
                 <button id="btn-ws-disconnect" class="btn btn-secondary hidden">Disconnect</button>

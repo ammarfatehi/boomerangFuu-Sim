@@ -1,5 +1,5 @@
 import { generateDemoReplay } from './demoReplay';
-import { PlaytestClient } from './playtest';
+import { BOT_MODE_LABELS, PlaytestClient, type BotMode } from './playtest';
 import { ArenaRenderer } from './renderer';
 import {
   getCharacter,
@@ -26,6 +26,8 @@ class SpectatorApp {
   private liveArena: ArenaData | null = null;
   private liveFrame: FrameSnapshot | null = null;
   private liveWinner: number | null = null;
+  private liveActivePlayers = 1;
+  private liveBotMode: BotMode = 'solo';
 
   private frameIdx = 0;
   private frameAccumulator = 0;
@@ -73,6 +75,7 @@ class SpectatorApp {
   private statusToastEl = document.getElementById('status-toast') as HTMLDivElement;
 
   private arenaSelect = document.getElementById('arena-select') as HTMLSelectElement;
+  private botModeSelect = document.getElementById('bot-mode-select') as HTMLSelectElement;
   private btnWsConnect = document.getElementById('btn-ws-connect') as HTMLButtonElement;
   private btnWsRestart = document.getElementById('btn-ws-restart') as HTMLButtonElement;
   private btnWsDisconnect = document.getElementById('btn-ws-disconnect') as HTMLButtonElement;
@@ -87,14 +90,17 @@ class SpectatorApp {
         this.btnWsRestart.disabled = state !== 'connected';
         this.btnWsDisconnect.classList.toggle('hidden', state !== 'connected');
       },
-      onInit: (arena, frame) => {
+      onInit: (arena, frame, activePlayers, botMode) => {
         this.liveArena = arena;
         this.liveFrame = frame;
         this.liveWinner = null;
+        this.liveActivePlayers = activePlayers;
+        this.liveBotMode = botMode;
+        this.lastRosterKey = '';
         this.renderer.resetEffects();
         this.clearFeed();
         this.winnerBannerEl.classList.add('hidden');
-        this.showToast(`Live match started on ${arena.name}`);
+        this.showToast(`Live match (${BOT_MODE_LABELS[botMode] ?? botMode}) on ${arena.name}`);
       },
       onFrame: (frame, winnerId, done) => {
         this.liveFrame = frame;
@@ -102,7 +108,11 @@ class SpectatorApp {
         this.ingestFeedEvents(frame);
         if (done) {
           this.liveWinner = winnerId;
-          this.showWinner(winnerId, 'Press R for instant rematch!');
+          const subtitle =
+            this.liveBotMode === 'solo'
+              ? 'Solo run ended — press R to respawn!'
+              : 'Press R for instant rematch!';
+          this.showWinner(winnerId, subtitle);
         } else {
           this.winnerBannerEl.classList.add('hidden');
         }
@@ -152,7 +162,7 @@ class SpectatorApp {
     this.btnStepFwd.addEventListener('click', () => this.stepFrame(1));
     this.btnReplayAgain.addEventListener('click', () => {
       if (this.mode === 'playtest') {
-        this.playtest.restart(this.arenaSelect.value);
+        this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
       } else {
         this.seekTo(0);
         this.setPlaying(true);
@@ -212,15 +222,25 @@ class SpectatorApp {
       }
     });
 
-    // Playtest UI buttons
+    // Playtest UI buttons & dropdowns
     this.btnWsConnect.addEventListener('click', () => {
-      this.playtest.connect(this.arenaSelect.value);
+      this.playtest.connect(this.arenaSelect.value, this.getSelectedBotMode());
     });
     this.btnWsRestart.addEventListener('click', () => {
-      this.playtest.restart(this.arenaSelect.value);
+      this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
     });
     this.btnWsDisconnect.addEventListener('click', () => {
       this.playtest.disconnect();
+    });
+    this.arenaSelect.addEventListener('change', () => {
+      if (this.playtest.connected) {
+        this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
+      }
+    });
+    this.botModeSelect.addEventListener('change', () => {
+      if (this.playtest.connected) {
+        this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
+      }
     });
 
     // Canvas mouse events (aiming & throwing/slashing in playtest)
@@ -258,7 +278,7 @@ class SpectatorApp {
       if (this.mode === 'playtest') {
         if (e.code === 'KeyR') {
           e.preventDefault();
-          this.playtest.restart(this.arenaSelect.value);
+          this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
           return;
         }
         if (e.code === 'KeyB' || (e.code === 'KeyD' && e.ctrlKey)) {
@@ -290,6 +310,11 @@ class SpectatorApp {
         this.playtest.handleKeyUp(e.code);
       }
     });
+  }
+
+  private getSelectedBotMode(): BotMode {
+    const val = this.botModeSelect.value as BotMode;
+    return val in BOT_MODE_LABELS ? val : 'solo';
   }
 
   private async setMode(next: 'replay' | 'playtest'): Promise<void> {
@@ -495,7 +520,12 @@ class SpectatorApp {
     }, ms);
   }
 
-  private updateHud(arena: ArenaData, frame: FrameSnapshot, hz: number): void {
+  private updateHud(
+    arena: ArenaData,
+    frame: FrameSnapshot,
+    hz: number,
+    activePlayers = frame.players.length,
+  ): void {
     this.arenaBadge.textContent = `Arena: ${arena.name}`;
     const sec = frame.tick / hz;
     const mins = Math.floor(sec / 60);
@@ -512,15 +542,17 @@ class SpectatorApp {
       this.tickReadout.textContent = `Tick ${frame.tick} / ${this.replay.duration_ticks} (${hz} Hz)`;
     }
 
+    const visiblePlayers = frame.players.filter((p) => p.id < activePlayers);
+
     // Update fighter roster cards only when state changes (preserves DOM click stability)
     const rosterKey =
-      `${this.selectedPlayerId}|` +
-      frame.players
+      `${this.selectedPlayerId}|${activePlayers}|` +
+      visiblePlayers
         .map((p) => `${p.id}:${p.alive ? 1 : 0}:${p.kills}:${p.boomerangs_held}:${p.shield ? 1 : 0}:${p.powerups.join(',')}`)
         .join(';');
     if (rosterKey !== this.lastRosterKey) {
       this.lastRosterKey = rosterKey;
-      this.rosterListEl.innerHTML = frame.players
+      this.rosterListEl.innerHTML = visiblePlayers
         .map((p) => {
           const ch = getCharacter(p.id);
           const sel = p.id === this.selectedPlayerId ? 'selected' : '';
@@ -618,10 +650,11 @@ class SpectatorApp {
       this.renderer.render(this.liveArena, this.liveFrame, {
         debug: this.debug,
         selectedPlayerId: 0,
+        activePlayers: this.liveActivePlayers,
         mouseWorld: this.playtest.mouseWorld,
         playtestMode: true,
       });
-      this.updateHud(this.liveArena, this.liveFrame, 60);
+      this.updateHud(this.liveArena, this.liveFrame, 60, this.liveActivePlayers);
       if (this.liveWinner !== null) {
         // Banner managed by onFrame
       }

@@ -71,6 +71,7 @@ export interface Transform {
 export interface RenderOptions {
   debug: boolean;
   selectedPlayerId: number;
+  activePlayers?: number;
   mouseWorld?: { x: number; y: number } | null;
   playtestMode?: boolean;
 }
@@ -477,8 +478,10 @@ export class ArenaRenderer {
       this.drawBoomerangTrail(ctx, b, tf);
     }
 
-    // 8. Players
+    // 8. Players (skip inactive bot slots when activePlayers < 6)
+    const activeCount = opts.activePlayers ?? frame.players.length;
     for (const p of frame.players) {
+      if (p.id >= activeCount) continue;
       if (p.alive) {
         this.drawPlayer(ctx, p, tf, p.id === opts.selectedPlayerId && opts.debug);
       } else {

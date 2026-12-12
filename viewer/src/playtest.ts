@@ -1,8 +1,18 @@
 import type { ArenaData, FrameSnapshot } from './types';
 
+export type BotMode = 'solo' | 'dummies' | '1bot' | '3bots' | '5bots';
+
+export const BOT_MODE_LABELS: Record<BotMode, string> = {
+  solo: 'Solo',
+  dummies: 'Dummies (5)',
+  '1bot': '1v1 Bot',
+  '3bots': '3 Bots',
+  '5bots': '5 Bots',
+};
+
 export interface PlaytestCallbacks {
   onStatus: (state: 'disconnected' | 'connecting' | 'connected' | 'error', text: string) => void;
-  onInit: (arena: ArenaData, frame: FrameSnapshot) => void;
+  onInit: (arena: ArenaData, frame: FrameSnapshot, activePlayers: number, botMode: BotMode) => void;
   onFrame: (frame: FrameSnapshot, winnerId: number | null, done: boolean) => void;
   onError: (message: string) => void;
 }
@@ -39,11 +49,11 @@ export class PlaytestClient {
     }
   }
 
-  public connect(arenaId: string): void {
+  public connect(arenaId: string, botMode: BotMode = 'solo'): void {
     this.disconnect();
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host || '127.0.0.1:8765';
-    const wsUrl = `${proto}//${host}/ws/playtest?arena=${encodeURIComponent(arenaId)}`;
+    const wsUrl = `${proto}//${host}/ws/playtest?arena=${encodeURIComponent(arenaId)}&bot_mode=${encodeURIComponent(botMode)}`;
 
     this.cb.onStatus('connecting', 'Connecting...');
     const ws = new WebSocket(wsUrl);
@@ -51,7 +61,7 @@ export class PlaytestClient {
 
     ws.onopen = () => {
       this.connected = true;
-      this.cb.onStatus('connected', `Live · ${arenaId}`);
+      this.cb.onStatus('connected', `Live · ${arenaId} · ${BOT_MODE_LABELS[botMode]}`);
       this.startInputLoop();
     };
 
@@ -61,6 +71,8 @@ export class PlaytestClient {
           type: string;
           arena?: ArenaData;
           frame?: FrameSnapshot;
+          active_players?: number;
+          bot_mode?: BotMode;
           winner_id?: number | null;
           done?: boolean;
           message?: string;
@@ -72,7 +84,22 @@ export class PlaytestClient {
         }
         if (msg.type === 'init' && msg.arena && msg.frame) {
           this.updateP0Pos(msg.frame);
-          this.cb.onInit(msg.arena, msg.frame);
+          const resolvedMode = msg.bot_mode ?? botMode;
+          const activePlayers =
+            typeof msg.active_players === 'number'
+              ? msg.active_players
+              : resolvedMode === 'solo'
+                ? 1
+                : resolvedMode === '1bot'
+                  ? 2
+                  : resolvedMode === '3bots'
+                    ? 4
+                    : 6;
+          this.cb.onStatus(
+            'connected',
+            `Live · ${msg.arena.id} · ${BOT_MODE_LABELS[resolvedMode] ?? resolvedMode}`,
+          );
+          this.cb.onInit(msg.arena, msg.frame, activePlayers, resolvedMode);
           return;
         }
         if (msg.type === 'frame' && msg.frame) {
@@ -95,9 +122,16 @@ export class PlaytestClient {
     };
   }
 
-  public restart(arenaId?: string): void {
+  public restart(arenaId?: string, botMode?: BotMode): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    this.ws.send(JSON.stringify({ type: 'restart', arena: arenaId }));
+    this.ws.send(
+      JSON.stringify({
+        type: 'restart',
+        arena_id: arenaId,
+        arena: arenaId,
+        bot_mode: botMode,
+      }),
+    );
   }
 
   public disconnect(): void {
