@@ -146,3 +146,57 @@ uv run python scripts/run_tournament.py \
 ```
 
 Replays and `leaderboard.json` are saved to `replays/tournament_<timestamp>/` and can be opened directly in the browser spectator client (`viewer/`).
+
+---
+
+## 7. Run Trained Models Live in Steam *Boomerang Fu* (`BfuBridge`)
+
+When the `BfuBridge` BepInEx mod is running inside Steam *Boomerang Fu* (listening on `127.0.0.1:17777`), `scripts/run_live_game.py` streams live 60 Hz Unity snapshots through `training/bridge_obs.py` (exact `1.0 pd = 1.7556 wu` conversion + 16-ray analytical raycasting in `< 0.25 ms`), runs your models on CPU with `< 5.0 ms` latency telemetry, and sends edge-clean action commands back into the live game.
+
+### Live Steam Match (Windows RTX 3080 PC)
+
+```bash
+uv run python scripts/run_live_game.py \
+  --host 127.0.0.1 \
+  --port 17777 \
+  --map LevelRooms \
+  --agents runs/my_agent/policy_best.onnx path/to/friend_agent.py:FriendBot bot:chaser \
+  --save-replay replays/live_steam_rooms.json
+```
+
+- Supports 1–6 controlled agents (`.onnx`, CPU `.pt`, `.npz`, `module:Class`, `file.py[:Class]`, or `bot:chaser`/`bot:spammer`/`bot:random`). Any remaining seats are played by built-in Steam bots.
+- Press `Ctrl-C` at any time to cleanly send `unsubscribe` and `release_control` and write the Replay JSON v1 file (if `--save-replay` was provided).
+- Pass `--no-start-match` to attach to an already-running Steam match.
+
+### Local End-to-End Dry Run (`--mock-bridge`, macOS / Linux / Windows)
+
+Verify the full TCP JSON protocol, `bridge_obs.py` observation/action conversion, latency telemetry, and Replay JSON v1 export locally without launching Steam:
+
+```bash
+uv run python scripts/run_live_game.py \
+  --mock-bridge \
+  --ticks 180 \
+  --map LevelRooms \
+  --agents training.agents:NumpyMLPSubmission bot:chaser \
+  --save-replay replays/mock_bridge_rooms.json
+```
+
+---
+
+## 8. Check Sim-to-Real Parity (`scripts/check_bridge_parity.py`)
+
+Measure exact geometric and physics agreement between the live Steam game (`BfuBridge` dumps/traces) and our Rust simulator (`sim_core`):
+
+```bash
+# 1. Compare a runtime Unity collider dump against our extracted arena JSON
+uv run python scripts/check_bridge_parity.py --compare-maps \
+  --recorder-map recorder/maps/LevelRooms.json \
+  --sim-arena data/arenas/rooms.json
+
+# 2. Replay a recorded 60 Hz JSONL trace from recorder/sdk/record_dataset.py through Rust SimCore
+uv run python scripts/check_bridge_parity.py \
+  --trace path/to/round_20261212_r1_LevelRooms.jsonl
+```
+
+Reports bounds/spawn alignment (`pd`), wall & water hazard IoU, and (for traces) per-tick player position/velocity, dash agreement, and boomerang trajectory error in `pd`.
+
