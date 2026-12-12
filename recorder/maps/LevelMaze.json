@@ -1,0 +1,1288 @@
+{
+  "schema_version": 1,
+  "scene": "LevelMaze",
+  "level_index": 5,
+  "fixed_dt": 0.016666,
+  "allow_oob": false,
+  "destroy_discs_oob": false,
+  "is_falling_apart": false,
+  "is_cloud_level": false,
+  "is_dark_level": false,
+  "player_starting_discs": 1,
+  "bounds": {
+    "cx": 0.0,
+    "cy": 0.0,
+    "w": 56.0,
+    "h": 44.0,
+    "rot_z": 0.0
+  },
+  "specials": {
+    "moving_obstacles": 3,
+    "moving_floors": 0,
+    "falling_floors": 0,
+    "teleportals": 2,
+    "manholes": 0,
+    "switches": 4,
+    "interactive_obstacles": 5,
+    "foliage_patches": 0
+  },
+  "player_spawns": [
+    {
+      "x": 9.0,
+      "y": 15.0,
+      "rot_z": 0.0
+    },
+    {
+      "x": 22.0,
+      "y": 10.0,
+      "rot_z": 0.0
+    },
+    {
+      "x": 20.6,
+      "y": -3.0,
+      "rot_z": 0.0
+    },
+    {
+      "x": -15.5,
+      "y": 15.0,
+      "rot_z": 0.0
+    },
+    {
+      "x": -10.0,
+      "y": 1.0,
+      "rot_z": 0.0
+    },
+    {
+      "x": -20.5,
+      "y": -15.06,
+      "rot_z": 0.0
+    }
+  ],
+  "disc_spawns": [],
+  "obstacles": [
+    {
+      "shape": "box",
+      "name": "MovingObstacle",
+      "layer": "Obstacle",
+      "tag": "MovingObstacle",
+      "is_trigger": false,
+      "is_moving": true,
+      "is_interactive": false,
+      "cx": -0.5,
+      "cy": -15.0,
+      "w": 1.0,
+      "h": 6.5,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "MovingObstacle",
+      "layer": "Obstacle",
+      "tag": "MovingObstacle",
+      "is_trigger": false,
+      "is_moving": true,
+      "is_interactive": false,
+      "cx": 15.5,
+      "cy": 18.5,
+      "w": 7.0,
+      "h": 1.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "MovingObstacle",
+      "layer": "Obstacle",
+      "tag": "MovingObstacle",
+      "is_trigger": false,
+      "is_moving": true,
+      "is_interactive": false,
+      "cx": 2.5,
+      "cy": 0.5,
+      "w": 7.0,
+      "h": 1.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Cliff_Round_01",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            26.3187,
+            2.5983
+          ],
+          [
+            28.0178,
+            4.534
+          ],
+          [
+            27.2193,
+            6.2451
+          ],
+          [
+            24.8372,
+            7.0906
+          ],
+          [
+            23.0018,
+            5.0707
+          ],
+          [
+            24.7799,
+            2.6526
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Cliff_Round_02",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            28.0691,
+            0.8693
+          ],
+          [
+            27.9614,
+            2.9825
+          ],
+          [
+            26.9033,
+            4.7323
+          ],
+          [
+            25.2102,
+            5.2005
+          ],
+          [
+            23.4785,
+            4.1557
+          ],
+          [
+            23.6614,
+            0.453
+          ],
+          [
+            26.6152,
+            -0.3849
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Cliff_04",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            -21.2456,
+            -7.3771
+          ],
+          [
+            -20.2772,
+            -9.5766
+          ],
+          [
+            -18.0956,
+            -9.7683
+          ],
+          [
+            -18.0186,
+            -5.8953
+          ],
+          [
+            -20.1693,
+            -5.5166
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Cliff_03",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            34.8805,
+            21.6602
+          ],
+          [
+            32.3114,
+            22.345
+          ],
+          [
+            31.2961,
+            19.6017
+          ],
+          [
+            34.9267,
+            18.0456
+          ],
+          [
+            35.9884,
+            19.7964
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Cliff_04 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            14.0649,
+            -20.6055
+          ],
+          [
+            15.9827,
+            -19.157
+          ],
+          [
+            15.6673,
+            -16.9899
+          ],
+          [
+            11.8805,
+            -17.8058
+          ],
+          [
+            12.0067,
+            -19.986
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Cliff_Round_01 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            -20.2627,
+            -8.4002
+          ],
+          [
+            -19.8564,
+            -5.8567
+          ],
+          [
+            -21.4439,
+            -4.8343
+          ],
+          [
+            -23.9102,
+            -5.3882
+          ],
+          [
+            -24.3869,
+            -8.0755
+          ],
+          [
+            -21.5937,
+            -9.1742
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Cliff_Round_01 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            -18.9654,
+            11.9909
+          ],
+          [
+            -18.1813,
+            9.5375
+          ],
+          [
+            -16.3033,
+            9.3407
+          ],
+          [
+            -14.3517,
+            10.9471
+          ],
+          [
+            -15.1378,
+            13.5606
+          ],
+          [
+            -18.1263,
+            13.2819
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Cliff_Round_02 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            -4.839,
+            33.6886
+          ],
+          [
+            -6.8778,
+            33.1226
+          ],
+          [
+            -8.3547,
+            31.7083
+          ],
+          [
+            -8.4423,
+            29.9538
+          ],
+          [
+            -7.0449,
+            28.4917
+          ],
+          [
+            -3.4712,
+            29.4779
+          ],
+          [
+            -3.2979,
+            32.5434
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Cliff_03 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            35.3173,
+            -10.1846
+          ],
+          [
+            34.9346,
+            -7.5534
+          ],
+          [
+            32.0132,
+            -7.7009
+          ],
+          [
+            32.0132,
+            -11.651
+          ],
+          [
+            34.0406,
+            -11.9372
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_05",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -20.21,
+      "cy": -9.88,
+      "w": 4.0,
+      "h": 4.0,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_04",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -36.0,
+      "cy": -6.1,
+      "w": 2.8,
+      "h": 2.4,
+      "rot_z": 166.72
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Cliff_Round_01 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            24.3537,
+            -1.1061
+          ],
+          [
+            24.5568,
+            0.6743
+          ],
+          [
+            23.763,
+            1.39
+          ],
+          [
+            22.5299,
+            1.0022
+          ],
+          [
+            22.2916,
+            -0.8788
+          ],
+          [
+            23.6881,
+            -1.6479
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_01",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "cx": 25.23,
+      "cy": 25.3,
+      "r": 1.064
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_01 (1)",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "cx": -32.74,
+      "cy": 13.2,
+      "r": 1.2
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_01 (2)",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "cx": 33.35,
+      "cy": 11.06,
+      "r": 1.0
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_01 (3)",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "cx": -27.25,
+      "cy": -24.65,
+      "r": 0.92
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_01 (4)",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "cx": -36.13,
+      "cy": -17.6,
+      "r": 0.96
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_02",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -9.0,
+      "cy": 18.5,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_03",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -15.0,
+      "cy": 18.5,
+      "w": 1.0,
+      "h": 6.7216,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -23.5,
+      "cy": 9.0,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -23.5,
+      "cy": 15.0,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -21.0,
+      "cy": 18.5,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -15.0,
+      "cy": 0.5,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -25.0,
+      "cy": 0.5,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_03 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -20.0,
+      "cy": 0.5,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 23.5,
+      "cy": -3.0,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 23.5,
+      "cy": -9.0,
+      "w": 1.0,
+      "h": 6.5184,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_03 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 23.5,
+      "cy": -14.8,
+      "w": 1.0,
+      "h": 6.3653,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 3.0,
+      "cy": -18.5,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -3.0,
+      "cy": -18.5,
+      "w": 1.0,
+      "h": 6.5251,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_02 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -9.0,
+      "cy": -18.5,
+      "w": 1.0,
+      "h": 6.7496,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -12.5,
+      "cy": -2.86,
+      "w": 1.0,
+      "h": 6.4815,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 9.0,
+      "cy": -12.5,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 3.0,
+      "cy": -12.5,
+      "w": 1.0,
+      "h": 6.67,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_03 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 20.5,
+      "cy": -12.5,
+      "w": 1.0,
+      "h": 5.074,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (4)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 23.5,
+      "cy": 15.0,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (4)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 6.5,
+      "cy": 8.63,
+      "w": 1.0,
+      "h": 6.5977,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (5)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 21.63,
+      "cy": 18.5,
+      "w": 1.0,
+      "h": 5.3271,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (4)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 15.32,
+      "cy": 6.5,
+      "w": 1.0,
+      "h": 6.295,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (6)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 18.5,
+      "cy": 9.0,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (5)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 21.3,
+      "cy": 6.5,
+      "w": 1.0,
+      "h": 5.3136,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_02 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -9.14,
+      "cy": -5.5,
+      "w": 1.0,
+      "h": 6.4763,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (7)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -6.5,
+      "cy": 9.0,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_02 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 9.15,
+      "cy": -5.5,
+      "w": 1.0,
+      "h": 6.3818,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (5)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 21.0,
+      "cy": 0.5,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_03 (4)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 14.76,
+      "cy": -18.5,
+      "w": 1.0,
+      "h": 6.3002,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (6)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 11.5,
+      "cy": -20.0,
+      "w": 1.0,
+      "h": 3.9,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (7)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -23.5,
+      "cy": -15.82,
+      "w": 1.0,
+      "h": 6.3713,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (8)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -23.5,
+      "cy": -10.0,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_03 (5)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -3.46,
+      "cy": 6.5,
+      "w": 1.0,
+      "h": 6.3782,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (9)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 6.5,
+      "cy": 3.0,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (6)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -17.5,
+      "cy": 4.0,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (10)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 2.53,
+      "cy": 18.5,
+      "w": 1.0,
+      "h": 7.2,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (7)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -0.5,
+      "cy": 15.63,
+      "w": 1.0,
+      "h": 6.8334,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_03 (6)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 25.7,
+      "cy": 12.5,
+      "w": 1.0,
+      "h": 4.1458,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (8)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -15.25,
+      "cy": -12.5,
+      "w": 1.0,
+      "h": 6.2272,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (11)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -18.5,
+      "cy": -10.0,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (9)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -20.2,
+      "cy": -18.5,
+      "w": 1.0,
+      "h": 6.7728,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (8)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -14.5,
+      "cy": -18.5,
+      "w": 1.0,
+      "h": 5.6725,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (12)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 15.0,
+      "cy": -5.5,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (9)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 12.5,
+      "cy": -2.91,
+      "w": 1.0,
+      "h": 5.2307,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_02 (4)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -9.17,
+      "cy": 6.5,
+      "w": 1.0,
+      "h": 5.4862,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (10)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -17.5,
+      "cy": 9.5,
+      "w": 1.0,
+      "h": 5.4,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (10)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -14.25,
+      "cy": 12.0,
+      "w": 1.0,
+      "h": 4.5,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (11)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -6.5,
+      "cy": -2.6,
+      "w": 1.0,
+      "h": 5.2034,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (11)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -0.5,
+      "cy": -3.24,
+      "w": 1.0,
+      "h": 6.6,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (13)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -0.5,
+      "cy": 3.8,
+      "w": 1.0,
+      "h": 6.3188,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (14)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 12.5,
+      "cy": 15.0,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 180.0
+    }
+  ],
+  "floors": [
+    {
+      "shape": "box",
+      "name": "Terrain_LevelMaze",
+      "layer": "Floor",
+      "tag": "Untagged",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 0.0,
+      "cy": 0.0,
+      "w": 128.0,
+      "h": 120.0,
+      "rot_z": 0.0
+    }
+  ],
+  "wet_floors": [],
+  "plants": []
+}
