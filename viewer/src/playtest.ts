@@ -24,7 +24,6 @@ export class PlaytestClient {
 
   private keys = new Set<string>();
   private dashLatch = false;
-  private slashLatch = false;
 
   public connected = false;
 
@@ -192,7 +191,6 @@ export class PlaytestClient {
     this.stopInputLoop();
     this.keys.clear();
     this.dashLatch = false;
-    this.slashLatch = false;
     if (this.ws) {
       try {
         this.ws.close();
@@ -218,14 +216,11 @@ export class PlaytestClient {
       'Space',
       'ShiftLeft',
       'ShiftRight',
-      'KeyE',
-      'KeyJ',
     ];
     if (!relevant.includes(code)) return false;
 
     this.keys.add(code);
     if (code === 'ShiftLeft' || code === 'ShiftRight') this.dashLatch = true;
-    if (code === 'KeyE' || code === 'KeyJ') this.slashLatch = true;
     return true;
   }
 
@@ -254,16 +249,13 @@ export class PlaytestClient {
       const throwHold = this.keys.has('Space') ? 1.0 : 0.0;
       const dash =
         this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.dashLatch ? 1.0 : 0.0;
-      const slash =
-        this.keys.has('KeyE') || this.keys.has('KeyJ') || this.slashLatch ? 1.0 : 0.0;
 
       this.dashLatch = false;
-      this.slashLatch = false;
 
       this.ws.send(
         JSON.stringify({
           type: 'input',
-          action: [mx, my, throwHold, dash, slash],
+          action: [mx, my, throwHold, dash, 0.0],
         }),
       );
     }, 1000 / 60);
