@@ -121,6 +121,8 @@ pub struct Player {
     /// Player.IsDisarmed: set when own disc goes freeform while holding none (Disc.StartFreeform);
     /// cleared when holding a disc (Player.Update) or on spawn. Gates walkSpeedUnarmed (230).
     pub disarmed: bool,
+    /// Seconds spent outside arena bounds (Player.CheckIfPlayerIsInBounds); dies at OOB_DURATION_S.
+    pub oob_timer: f32,
     pub max_boomerangs: u8,
     pub disc_respawn_timers: [f32; 2],
 
@@ -186,6 +188,7 @@ impl Player {
             aim_rot_len: 0,
             boomerangs_held: 1,
             disarmed: false,
+            oob_timer: 0.0,
             max_boomerangs: 1,
             disc_respawn_timers: [0.0; 2],
             powerups: [false; 5],

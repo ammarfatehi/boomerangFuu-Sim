@@ -24,6 +24,7 @@ const DISC_WALL_CAST_WU: f32 = 0.5; // Projectile.projectileColliderRadius = 0.5
 const MIN_DIST_FROM_OWNER_WU: f32 = 4.5; // Projectile.minDistanceFromOwner = 4.5f wu
 const RELIFT_SPEED_WU: f32 = 22.5; // Disc.cs:638 relift threshold wu/s
 const PROP_BREAK_BOOM_SPEED_WU: f32 = 15.0; // DestructableObstacle break speed wu/s
+const OOB_DURATION_S: f32 = 3.0; // Player.outOfBoundsDuration (3.75 while boundary shrinks)
 const FALL_AFFORDANCE_S: f32 = 0.33; // Actor.fallAffordance = 0.33f
 const EXPLOSIVE_RESPAWN_S: f32 = 1.75; // Explosive disc respawn delay
 const EXPLOSION_DURATION_S: f32 = 0.8; // Explosion.prefab explosionDuration
@@ -201,6 +202,9 @@ impl SimWorld {
 
         // 9. Lethal hazards (water / cliff / pit with 0.33s fall affordance)
         self.step_lethal_hazards(dt);
+
+        // 9b. Out-of-bounds death timer
+        self.step_out_of_bounds(dt);
 
         // 10. Sudden-death shrinking zone
         self.step_sudden_death(dt);
@@ -615,12 +619,9 @@ impl SimWorld {
                 }
             }
 
-            self.players[idx].x = self.players[idx]
-                .x
-                .clamp(bounds.min_x + player_r, bounds.max_x - player_r);
-            self.players[idx].y = self.players[idx]
-                .y
-                .clamp(bounds.min_y + player_r, bounds.max_y - player_r);
+            // Real game: bounds are NOT a wall. Leaving them starts an out-of-bounds
+            // death timer instead (see step_out_of_bounds). Only solid walls block.
+            let _ = (&bounds, player_r);
         }
     }
 
@@ -1944,6 +1945,25 @@ impl SimWorld {
         }
     }
 
+    /// Player.CheckIfPlayerIsInBounds: outside bounds for OOB_DURATION_S -> Die(outofbounds).
+    fn step_out_of_bounds(&mut self, dt: f32) {
+        let b = self.arena.bounds.clone();
+        for i in 0..NUM_PLAYERS {
+            if !self.players[i].alive {
+                continue;
+            }
+            let (x, y) = (self.players[i].x, self.players[i].y);
+            if x < b.min_x || x > b.max_x || y < b.min_y || y > b.max_y {
+                self.players[i].oob_timer += dt;
+                if self.players[i].oob_timer >= OOB_DURATION_S {
+                    self.apply_lethal_hit(i, None, "out_of_bounds", true);
+                }
+            } else {
+                self.players[i].oob_timer = 0.0;
+            }
+        }
+    }
+
     fn step_sudden_death(&mut self, dt: f32) {
         if self.active_players <= 1 {
             return;
@@ -2163,14 +2183,16 @@ impl SimWorld {
             {
                 return Err(format!("Non-finite state on player {}", p.id));
             }
-            if p.x < b.min_x + r - eps
+            // Bounds are not a wall in the real game (verified vs recordings): an alive
+            // player may be outside, but only until the out-of-bounds timer kills them.
+            let outside = p.x < b.min_x + r - eps
                 || p.x > b.max_x - r + eps
                 || p.y < b.min_y + r - eps
-                || p.y > b.max_y - r + eps
-            {
+                || p.y > b.max_y - r + eps;
+            if p.alive && outside && p.oob_timer >= OOB_DURATION_S {
                 return Err(format!(
-                    "Player {} out of bounds at ({}, {})",
-                    p.id, p.x, p.y
+                    "Player {} alive out of bounds for {}s at ({}, {})",
+                    p.id, p.oob_timer, p.x, p.y
                 ));
             }
         }

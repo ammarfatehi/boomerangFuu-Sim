@@ -377,6 +377,44 @@ impl SimCore {
         Ok(())
     }
 
+    /// Parity harness: set extra per-player state by field name (player-diameter units).
+    /// Unknown keys raise, so the harness can't silently load nothing.
+    fn debug_set_player_fields(&mut self, player_id: usize, fields: &Bound<'_, PyDict>) -> PyResult<()> {
+        if player_id >= NUM_PLAYERS {
+            return Err(PyValueError::new_err("Invalid player_id"));
+        }
+        let p = &mut self.world.players[player_id];
+        for (k, v) in fields.iter() {
+            let key: String = k.extract()?;
+            match key.as_str() {
+                "dashing" => p.dashing = v.extract()?,
+                "dash_timer" => p.dash_timer = v.extract()?,
+                "dash_total_duration" => p.dash_total_duration = v.extract()?,
+                "dash_force" => p.dash_force = v.extract()?,
+                "dash_dir_x" => p.dash_dir_x = v.extract()?,
+                "dash_dir_y" => p.dash_dir_y = v.extract()?,
+                "dash_cd" => p.dash_cd = v.extract()?,
+                "can_walk" => p.can_walk = v.extract()?,
+                "can_rotate" => p.can_rotate = v.extract()?,
+                "lunge_timer" => p.lunge_timer = v.extract()?,
+                "lunge_lock_timer" => p.lunge_lock_timer = v.extract()?,
+                "lunge_dir_x" => p.lunge_dir_x = v.extract()?,
+                "lunge_dir_y" => p.lunge_dir_y = v.extract()?,
+                "stun_timer" => p.stun_timer = v.extract()?,
+                "aim_move_lag" => p.aim_move_lag = v.extract()?,
+                "charging" => p.charging = v.extract()?,
+                "charge_timer" => p.charge_timer = v.extract()?,
+                "retrieve_charge" => p.retrieve_charge = v.extract()?,
+                "slashing" => p.slashing = v.extract()?,
+                "slash_cd" => p.slash_cd = v.extract()?,
+                "invuln_timer" => p.invuln_timer = v.extract()?,
+                "prev_throw_hold" => p.prev_throw_hold = v.extract()?,
+                other => return Err(PyValueError::new_err(format!("unknown field {other}"))),
+            }
+        }
+        Ok(())
+    }
+
     fn debug_grant_powerup(&mut self, player_id: usize, kind: &str) -> PyResult<bool> {
         if player_id >= NUM_PLAYERS {
             return Err(PyValueError::new_err("Invalid player_id"));
