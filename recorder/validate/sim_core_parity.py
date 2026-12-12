@@ -375,6 +375,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                     # (sim Attack()), so the DisarmCollider can't parry discs.
                     "slashing": bool(pa.get("is_attacking")) and float(pa.get("melee_timer", 0.0)) > 0.0,
                     "is_disarming": bool(pa.get("is_disarming", False)),
+                    "shield": bool(pa.get("is_shielded", False)),
                     "attacks_left": atk_left,
                     "disarms_left": dis_left,
                     "slash_phase_timer": max(0.0, 0.2 - float(pa.get("melee_timer", 0.0))),
