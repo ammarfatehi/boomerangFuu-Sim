@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Boomerang Fu — AI Spectator &amp; Playtest</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-logo" aria-hidden="true">🪃</span>
+          <div>
+            <h1>BOOMERANG FU</h1>
+            <span class="subtitle">AI Competition Spectator &amp; Playtest</span>
+          </div>
+        </div>
+
+        <nav class="mode-tabs" role="tablist" aria-label="Viewer Mode">
+          <button id="tab-replay" class="tab-btn active" role="tab" aria-selected="true">
+            🎬 Replay Spectator
+          </button>
+          <button id="tab-playtest" class="tab-btn" role="tab" aria-selected="false">
+            🎮 Live Playtest
+          </button>
+        </nav>
+
+        <div class="topbar-actions">
+          <button id="btn-demo" class="btn btn-accent" title="Load rich 6-player synthetic demo">
+            ▶ Load Built-in Demo
+          </button>
+          <label class="btn btn-secondary file-label" title="Load Replay JSON v1 file">
+            📂 Open Replay
+            <input id="file-input" type="file" accept=".json,application/json" hidden />
+          </label>
+          <button id="btn-debug" class="btn btn-toggle" title="Toggle Debug Overlay (D)">
+            🧭 Debug [D]
+          </button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="stage-column">
+          <div id="canvas-wrap" class="canvas-wrap">
+            <canvas id="arena-canvas"></canvas>
+
+            <div id="drop-overlay" class="drop-overlay hidden">
+              <div class="drop-box">
+                <div class="drop-icon">🪃</div>
+                <div class="drop-title">Drop Replay JSON v1 Here</div>
+                <div class="drop-sub">Supports per-tick snapshot replays from bfu_sim</div>
+              </div>
+            </div>
+
+            <div id="kill-feed" class="kill-feed" aria-live="polite"></div>
+
+            <div id="winner-banner" class="winner-banner hidden">
+              <div class="winner-crown">👑</div>
+              <div id="winner-title" class="winner-title">AVOCADO WINS!</div>
+              <div id="winner-sub" class="winner-sub">Round complete</div>
+              <div class="winner-actions">
+                <button id="btn-replay-again" class="btn btn-accent">↻ Replay</button>
+              </div>
+            </div>
+
+            <div id="hud-overlay-top" class="hud-overlay-top">
+              <div id="arena-badge" class="pill pill-dark">Arena: —</div>
+              <div id="clock-badge" class="pill pill-dark">00:00.0</div>
+              <div id="zone-badge" class="pill pill-warn hidden">⚡ SUDDEN DEATH</div>
+            </div>
+
+            <div id="status-toast" class="status-toast hidden"></div>
+          </div>
+
+          <!-- Replay Controls Bar -->
+          <div id="replay-controls" class="controls-bar">
+            <div class="controls-left">
+              <button id="btn-play" class="btn btn-icon btn-accent" title="Play / Pause (Space)">
+                ▶
+              </button>
+              <button id="btn-step-back" class="btn btn-icon btn-secondary" title="Step Back 1 Frame ([)">
+                ⏮
+              </button>
+              <button id="btn-step-fwd" class="btn btn-icon btn-secondary" title="Step Forward 1 Frame (])">
+                ⏭
+              </button>
+              <div class="speed-group" role="group" aria-label="Playback speed">
+                <button class="speed-btn" data-speed="0.25">0.25×</button>
+                <button class="speed-btn" data-speed="0.5">0.5×</button>
+                <button class="speed-btn active" data-speed="1">1×</button>
+                <button class="speed-btn" data-speed="2">2×</button>
+              </div>
+            </div>
+
+            <div class="scrubber-wrap">
+              <input id="scrubber" type="range" min="0" max="0" value="0" step="1" />
+              <div class="scrubber-meta">
+                <span id="tick-readout">Tick 0 / 0</span>
+                <span id="url-load-wrap">
+                  <input
+                    id="url-input"
+                    type="text"
+                    placeholder="/replays/sample_bot_match.json"
+                    aria-label="Replay URL"
+                  />
+                  <button id="btn-load-url" class="btn btn-xs btn-secondary">Load URL</button>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Playtest Controls Bar -->
+          <div id="playtest-controls" class="controls-bar hidden">
+            <div class="playtest-row">
+              <div class="playtest-group">
+                <label class="field-label" for="arena-select">Arena</label>
+                <select id="arena-select" class="select-input">
+                  <option value="bamboo_courtyard">bamboo_courtyard</option>
+                  <option value="stone_temple">stone_temple</option>
+                  <option value="island_bridge">island_bridge</option>
+                </select>
+                <button id="btn-ws-connect" class="btn btn-accent">⚡ Connect &amp; Play</button>
+                <button id="btn-ws-restart" class="btn btn-secondary" disabled>↻ Restart [R]</button>
+                <button id="btn-ws-disconnect" class="btn btn-secondary hidden">Disconnect</button>
+              </div>
+              <div id="ws-status" class="pill pill-dark">Disconnected</div>
+            </div>
+            <div class="keybinds-strip">
+              <span><kbd>WASD</kbd>/<kbd>Arrows</kbd> Move</span>
+              <span><kbd>Space</kbd>/<kbd>LMB</kbd> Hold Charge / Throw / Recall</span>
+              <span><kbd>Shift</kbd> Dash</span>
+              <span><kbd>E</kbd>/<kbd>J</kbd>/<kbd>RMB</kbd> Slash</span>
+              <span><kbd>R</kbd> Instant Restart</span>
+              <span><kbd>B</kbd> Debug Lidar</span>
+            </div>
+          </div>
+        </section>
+
+        <aside class="sidebar">
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Fighters</h2>
+              <span class="hint">Click to inspect lidar</span>
+            </div>
+            <div id="roster-list" class="roster-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Power-Up Legend</h2>
+            </div>
+            <div class="legend-grid">
+              <div class="legend-item"><span class="pu-chip pu-shield">🛡️</span> Shield</div>
+              <div class="legend-item"><span class="pu-chip pu-caffeinated">☕</span> Caffeinated</div>
+              <div class="legend-item"><span class="pu-chip pu-extra_boomerang">🪃</span> Extra Rang</div>
+              <div class="legend-item"><span class="pu-chip pu-explosive">💥</span> Explosive</div>
+              <div class="legend-item"><span class="pu-chip pu-dash_through_walls">👻</span> Wall Dash</div>
+            </div>
+          </div>
+
+          <div id="debug-panel" class="panel hidden">
+            <div class="panel-header">
+              <h2>Debug Inspector</h2>
+              <span id="debug-target-label" class="pill pill-xs">P0</span>
+            </div>
+            <div id="debug-stats" class="debug-stats"></div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

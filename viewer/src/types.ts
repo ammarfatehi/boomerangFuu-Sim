@@ -1,0 +1,235 @@
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+export interface ObbShape {
+  type: 'obb';
+  cx: number;
+  cy: number;
+  half_w: number;
+  half_h: number;
+  angle_rad: number;
+  tag?: string;
+}
+
+export interface CircleShape {
+  type: 'circle';
+  cx: number;
+  cy: number;
+  radius: number;
+  tag?: string;
+}
+
+export interface PolygonShape {
+  type: 'polygon';
+  vertices: Point2D[];
+  tag?: string;
+}
+
+export type ArenaShape = ObbShape | CircleShape | PolygonShape;
+
+export interface BreakableProp {
+  id: string;
+  kind: string;
+  shape: ArenaShape;
+  blocks_movement: boolean;
+  blocks_boomerang: boolean;
+  breaks_on: string[];
+}
+
+export interface LethalHazard {
+  kind: 'water' | 'cliff' | 'pit';
+  shape: ArenaShape;
+  kills_player: boolean;
+  blocks_boomerang: boolean;
+}
+
+export interface ArenaBounds {
+  min_x: number;
+  max_x: number;
+  min_y: number;
+  max_y: number;
+}
+
+export interface ArenaData {
+  id: string;
+  name: string;
+  source_scene: string;
+  bounds: ArenaBounds;
+  solid_walls: ArenaShape[];
+  breakable_props: BreakableProp[];
+  lethal_hazards: LethalHazard[];
+  player_spawns: Point2D[];
+  powerup_spawns: Point2D[];
+}
+
+export type PowerupKind =
+  | 'shield'
+  | 'caffeinated'
+  | 'extra_boomerang'
+  | 'explosive'
+  | 'dash_through_walls';
+
+export interface PlayerSnapshot {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: number;
+  alive: boolean;
+  dashing: boolean;
+  slashing: boolean;
+  slash_timer: number;
+  charging: boolean;
+  charge_level: number;
+  boomerangs_held: number;
+  shield: boolean;
+  powerups: string[];
+  kills: number;
+}
+
+export interface BoomerangSnapshot {
+  id: number;
+  owner_id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  spin_angle: number;
+  state: string;
+  explosive: boolean;
+  returning: boolean;
+}
+
+export interface PowerupBookSnapshot {
+  id: number;
+  x: number;
+  y: number;
+  kind: string;
+}
+
+export interface SimEvent {
+  type:
+    | 'kill'
+    | 'shield_break'
+    | 'parry'
+    | 'explosion'
+    | 'powerup_pickup'
+    | 'prop_break'
+    | 'dash'
+    | 'slash'
+    | 'throw'
+    | 'recall'
+    | string;
+  tick: number;
+  killer_id: number | null;
+  victim_id: number | null;
+  cause: string | null;
+  x: number;
+  y: number;
+}
+
+export interface FrameSnapshot {
+  tick: number;
+  zone_radius: number;
+  players: PlayerSnapshot[];
+  boomerangs: BoomerangSnapshot[];
+  powerups: PowerupBookSnapshot[];
+  broken_prop_ids: string[];
+  events: SimEvent[];
+}
+
+export interface ReplayData {
+  schema_version: number;
+  hz: number;
+  seed: number;
+  arena_id: string;
+  arena: ArenaData;
+  frames: FrameSnapshot[];
+  winner_id: number | null;
+  duration_ticks: number;
+}
+
+export interface CharacterTheme {
+  id: number;
+  name: string;
+  emoji: string;
+  body: string;
+  accent: string;
+  outline: string;
+  blade: string;
+}
+
+export const CHARACTERS: CharacterTheme[] = [
+  {
+    id: 0,
+    name: 'Avocado',
+    emoji: '🥑',
+    body: '#65a30d',
+    accent: '#d9f99d',
+    outline: '#365314',
+    blade: '#bef264',
+  },
+  {
+    id: 1,
+    name: 'Coffee',
+    emoji: '☕',
+    body: '#92400e',
+    accent: '#fde68a',
+    outline: '#451a03',
+    blade: '#fbbf24',
+  },
+  {
+    id: 2,
+    name: 'Bacon',
+    emoji: '🥓',
+    body: '#dc2626',
+    accent: '#fecaca',
+    outline: '#7f1d1d',
+    blade: '#fb7185',
+  },
+  {
+    id: 3,
+    name: 'Donut',
+    emoji: '🍩',
+    body: '#ec4899',
+    accent: '#fbcfe8',
+    outline: '#831843',
+    blade: '#f472b6',
+  },
+  {
+    id: 4,
+    name: 'Sushi',
+    emoji: '🍣',
+    body: '#f97316',
+    accent: '#ffedd5',
+    outline: '#7c2d12',
+    blade: '#fb923c',
+  },
+  {
+    id: 5,
+    name: 'Eggplant',
+    emoji: '🍆',
+    body: '#7c3aed',
+    accent: '#ddd6fe',
+    outline: '#3b0764',
+    blade: '#c084fc',
+  },
+];
+
+export const POWERUP_META: Record<
+  string,
+  { label: string; emoji: string; color: string; short: string }
+> = {
+  shield: { label: 'Shield', emoji: '🛡️', color: '#38bdf8', short: 'SHD' },
+  caffeinated: { label: 'Caffeinated', emoji: '☕', color: '#f59e0b', short: 'CAF' },
+  extra_boomerang: { label: 'Extra Boomerang', emoji: '🪃', color: '#a3e635', short: '+1' },
+  explosive: { label: 'Explosive', emoji: '💥', color: '#f97316', short: 'EXP' },
+  dash_through_walls: { label: 'Dash Walls', emoji: '👻', color: '#c084fc', short: 'PHS' },
+};
+
+export function getCharacter(id: number): CharacterTheme {
+  return CHARACTERS[((id % CHARACTERS.length) + CHARACTERS.length) % CHARACTERS.length];
+}
