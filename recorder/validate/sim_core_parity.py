@@ -71,6 +71,23 @@ def facing_from_rot_z(rot_z: float) -> float:
     return math.atan2(math.cos(r), -math.sin(r))  # transform.up = (-sin, cos)
 
 
+def moving_wall_zones(arena_dict: dict[str, Any]) -> list[tuple[float, float, float]]:
+    """(cx, cy, radius) in pd around each `moving_wall`. The sim has these walls frozen at their
+    scene-start position, but in the game Switch.Toggle() slides them between scene-authored
+    positions that neither the map dump nor the recordings capture yet. Anything inside a zone
+    is bucketed separately so it doesn't pollute the other buckets."""
+    zones = []
+    for w in arena_dict.get("solid_walls", []):
+        if w.get("tag") == "moving_wall" and w.get("type") == "obb":
+            reach = 2.0 * max(float(w["half_w"]), float(w["half_h"])) + 1.0
+            zones.append((float(w["cx"]), float(w["cy"]), reach))
+    return zones
+
+
+def in_zone(zones: list[tuple[float, float, float]], x: float, y: float) -> bool:
+    return any(math.hypot(x - cx, y - cy) < r for cx, cy, r in zones)
+
+
 def bucket(pa: dict[str, Any], pb: dict[str, Any]) -> str:
     def any_(k: str) -> bool:
         return bool(pa.get(k, False)) or bool(pb.get(k, False))
@@ -184,7 +201,7 @@ def infer_push_state(
     return state, fit
 
 
-def run(files: list[str], dump: str | None = None) -> dict[str, Any]:
+def run(files: list[str], dump: str | None = None, only_tick: int | None = None) -> dict[str, Any]:
     global DISC_THROW_FORCE
     consts_text = (REPO / "data/game_constants.json").read_text(encoding="utf-8")
     DISC_THROW_FORCE = float(json.loads(consts_text)["boomerang"]["recall_acceleration"]) * 0.6
@@ -209,6 +226,7 @@ def run(files: list[str], dump: str | None = None) -> dict[str, Any]:
             sims[arena] = SimCore(consts_text, json.dumps(arena_dict), 0, 6)
         sim = sims[arena]
         arena_dict = arenas[arena]
+        mw_zones = moving_wall_zones(arena_dict)
 
         # Game timers that are counted in Update (frame time) or count UP don't map onto
         # sim_core's count-down timers; derive the remaining time by look-ahead instead.
@@ -262,6 +280,8 @@ def run(files: list[str], dump: str | None = None) -> dict[str, Any]:
 
         for ti, (a, b) in enumerate(zip(ticks, ticks[1:])):
             if a.get("game_state", "Playing") != "Playing":
+                continue
+            if only_tick is not None and b.get("tick") != only_tick:
                 continue
             sim.reset(0)
             sim.debug_clear_boomerangs()
@@ -415,8 +435,21 @@ def run(files: list[str], dump: str | None = None) -> dict[str, Any]:
                 )
                 disc_slots.append(int(dd["id"]))
 
+            if only_tick is not None:
+                pre = sim.get_snapshot()
             sim.step(act)
             full = sim.get_snapshot()
+            if only_tick is not None:
+                # Debug view of one recorded tick (--tick): sim before/after vs real, in game units.
+                print(f"== {Path(f).name} tick {a.get('tick')} -> {b.get('tick')}")
+                for sp0, sp1 in zip(pre["players"], full["players"]):
+                    i = int(sp1["id"])
+                    rb = b["players"][i]
+                    print(f"  p{i} sim pre pos=({sp0['x']*D:.3f},{sp0['y']*D:.3f}) vel=({sp0['vx']*D:.2f},{sp0['vy']*D:.2f})"
+                          f" -> post pos=({sp1['x']*D:.3f},{sp1['y']*D:.3f}) vel=({sp1['vx']*D:.2f},{sp1['vy']*D:.2f})"
+                          f" | real pos=({rb['pos'][0]:.3f},{rb['pos'][1]:.3f}) vel=({rb['vel'][0]:.2f},{rb['vel'][1]:.2f})")
+                for ev in full.get("events", []):
+                    print("  event", ev)
             snap_by_id = {int(sp["id"]): sp for sp in full["players"]}
             real_b = {int(d["id"]): d for d in b.get("discs", [])}
             sim_b = {int(bb["slot"]): bb for bb in full["boomerangs"]}
@@ -432,6 +465,8 @@ def run(files: list[str], dump: str | None = None) -> dict[str, Any]:
                 )
                 tx, ty = unity_pos_to_arena_pd(float(rd["pos"][0]), float(rd["pos"][1]), arena_dict, wu_per_pd=D)
                 tvx, tvy = unity_vec_to_arena(float(rd["vel"][0]), float(rd["vel"][1]), arena_dict, scale=1.0 / D)
+                if in_zone(mw_zones, tx, ty):
+                    k = "moving_wall_zone_disc"
                 pe = math.hypot(float(sd["x"]) - tx, float(sd["y"]) - ty) * D
                 ve = math.hypot(float(sd["vx"]) - tvx, float(sd["vy"]) - tvy) * D
                 errs[k]["pos"].append(pe)
@@ -458,6 +493,8 @@ def run(files: list[str], dump: str | None = None) -> dict[str, Any]:
                 pe = math.hypot(float(s["x"]) - tx, float(s["y"]) - ty) * D
                 ve = math.hypot(float(s["vx"]) - tvx, float(s["vy"]) - tvy) * D
                 k = "push_fit" if (ti, i) in push_fit else bucket(pa, pb)
+                if in_zone(mw_zones, tx, ty):
+                    k = "moving_wall_zone"
                 errs[k]["pos"].append(pe)
                 errs[k]["vel"].append(ve)
                 if k == (dump or "walk"):
@@ -487,9 +524,10 @@ def main() -> None:
     ap.add_argument("files", nargs="*")
     ap.add_argument("--json")
     ap.add_argument("--dump", help="bucket whose worst cases to print (default walk)")
+    ap.add_argument("--tick", type=int, help="debug: run only this recorded tick and print sim vs real")
     args = ap.parse_args()
     files = args.files or sorted(glob.glob(str(REPO / "recordings/*.jsonl")))
-    rep = run(files, args.dump)
+    rep = run(files, args.dump, args.tick)
     print(f"{'bucket':14} {'n':>7} {'pos p50':>9} {'p90':>8} {'p99':>8} {'max':>8} {'vel p50':>9} {'p90':>8} {'p99':>8} {'max':>8}")
     for k, r in rep["buckets"].items():
         print(
