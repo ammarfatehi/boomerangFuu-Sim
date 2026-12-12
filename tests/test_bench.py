@@ -11,7 +11,7 @@ from bfu_sim.env import BoomerangFuEnv
 
 def test_single_core_step_benchmark() -> None:
     """Assert single-core headless throughput >= 10,000 steps/sec."""
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard", record_replay=False)
+    env = BoomerangFuEnv(arena_id="rooms", record_replay=False)
     env.reset(seed=42)
 
     # Pre-generate deterministic non-trivial actions so physics exercises movement/throw/dash/slash

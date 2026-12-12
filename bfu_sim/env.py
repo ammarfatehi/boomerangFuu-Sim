@@ -63,7 +63,7 @@ class BoomerangFuEnv(ParallelEnv):
             self._arenas_dict[aid] = parsed
 
         if arena_id is None:
-            arena_id = "bamboo_courtyard" if "bamboo_courtyard" in self._arenas_json else next(iter(self._arenas_json))
+            arena_id = "rooms" if "rooms" in self._arenas_json else next(iter(self._arenas_json))
         elif arena_id not in self._arenas_json:
             raise ValueError(f"Unknown arena_id {arena_id!r}. Available: {sorted(self._arenas_json)}")
 

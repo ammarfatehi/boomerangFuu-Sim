@@ -1,4 +1,4 @@
-use crate::config::{Bounds, Shape};
+use crate::config::{Aabb, Bounds, Shape, ShapeKind};
 
 /// Minimum translation vector (dx, dy) and unit normal (nx, ny) to push a circle out of a shape.
 #[derive(Debug, Clone, Copy)]
@@ -11,15 +11,18 @@ pub struct CollisionMtv {
 
 #[inline]
 pub fn point_in_shape(px: f32, py: f32, shape: &Shape) -> bool {
-    match shape {
-        Shape::Obb {
+    let a = shape.aabb;
+    if px < a.min_x || px > a.max_x || py < a.min_y || py > a.max_y {
+        return false;
+    }
+    match &shape.kind {
+        ShapeKind::Obb {
             cx,
             cy,
             half_w,
             half_h,
             cos_a,
             sin_a,
-            ..
         } => {
             let dx = px - cx;
             let dy = py - cy;
@@ -27,12 +30,12 @@ pub fn point_in_shape(px: f32, py: f32, shape: &Shape) -> bool {
             let ly = -dx * sin_a + dy * cos_a;
             lx.abs() <= *half_w && ly.abs() <= *half_h
         }
-        Shape::Circle { cx, cy, radius, .. } => {
+        ShapeKind::Circle { cx, cy, radius } => {
             let dx = px - cx;
             let dy = py - cy;
             dx * dx + dy * dy <= radius * radius
         }
-        Shape::Polygon { vertices, .. } => point_in_polygon(px, py, vertices),
+        ShapeKind::Polygon { vertices, .. } => point_in_polygon(px, py, vertices),
     }
 }
 
@@ -57,7 +60,6 @@ pub fn point_in_polygon(px: f32, py: f32, vertices: &[(f32, f32)]) -> bool {
     inside
 }
 
-/// Closest point on segment AB to P.
 #[inline]
 fn closest_point_on_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> (f32, f32) {
     let abx = bx - ax;
@@ -73,19 +75,21 @@ fn closest_point_on_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32
 /// Compute MTV to separate a circle (px, py, r) from a Shape. Returns None if not overlapping.
 #[inline]
 pub fn circle_shape_mtv(px: f32, py: f32, r: f32, shape: &Shape) -> Option<CollisionMtv> {
-    match shape {
-        Shape::Obb {
+    let a = shape.aabb;
+    if px + r < a.min_x || px - r > a.max_x || py + r < a.min_y || py - r > a.max_y {
+        return None;
+    }
+    match &shape.kind {
+        ShapeKind::Obb {
             cx,
             cy,
             half_w,
             half_h,
             cos_a,
             sin_a,
-            ..
         } => {
             let dx = px - cx;
             let dy = py - cy;
-            // Transform into OBB local space
             let lx = dx * cos_a + dy * sin_a;
             let ly = -dx * sin_a + dy * cos_a;
 
@@ -103,7 +107,6 @@ pub fn circle_shape_mtv(px: f32, py: f32, r: f32, shape: &Shape) -> Option<Colli
                 let lnx = diff_x / dist;
                 let lny = diff_y / dist;
                 let pen = r - dist;
-                // Rotate normal back to world space
                 let nx = lnx * cos_a - lny * sin_a;
                 let ny = lnx * sin_a + lny * cos_a;
                 Some(CollisionMtv {
@@ -113,7 +116,6 @@ pub fn circle_shape_mtv(px: f32, py: f32, r: f32, shape: &Shape) -> Option<Colli
                     normal_y: ny,
                 })
             } else {
-                // Circle center is inside OBB; push out via nearest face
                 let pen_x = half_w - lx.abs() + r;
                 let pen_y = half_h - ly.abs() + r;
                 let (lnx, lny, pen) = if pen_x < pen_y {
@@ -131,7 +133,7 @@ pub fn circle_shape_mtv(px: f32, py: f32, r: f32, shape: &Shape) -> Option<Colli
                 })
             }
         }
-        Shape::Circle { cx, cy, radius, .. } => {
+        ShapeKind::Circle { cx, cy, radius } => {
             let dx = px - cx;
             let dy = py - cy;
             let min_d = r + radius;
@@ -153,12 +155,11 @@ pub fn circle_shape_mtv(px: f32, py: f32, r: f32, shape: &Shape) -> Option<Colli
                 normal_y: ny,
             })
         }
-        Shape::Polygon {
+        ShapeKind::Polygon {
             vertices,
             cx,
             cy,
             bounding_radius,
-            ..
         } => {
             let bdx = px - cx;
             let bdy = py - cy;
@@ -218,19 +219,63 @@ pub fn circle_shape_mtv(px: f32, py: f32, r: f32, shape: &Shape) -> Option<Colli
     }
 }
 
+/// Fast ray-vs-AABB slab rejection test.
+#[inline]
+fn ray_hits_aabb(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, a: Aabb) -> bool {
+    let mut t_min = 0.0f32;
+    let mut t_max = max_dist;
+    if dx.abs() < 1e-8 {
+        if ox < a.min_x || ox > a.max_x {
+            return false;
+        }
+    } else {
+        let inv = 1.0 / dx;
+        let mut t1 = (a.min_x - ox) * inv;
+        let mut t2 = (a.max_x - ox) * inv;
+        if t1 > t2 {
+            std::mem::swap(&mut t1, &mut t2);
+        }
+        t_min = t_min.max(t1);
+        t_max = t_max.min(t2);
+        if t_min > t_max {
+            return false;
+        }
+    }
+    if dy.abs() < 1e-8 {
+        if oy < a.min_y || oy > a.max_y {
+            return false;
+        }
+    } else {
+        let inv = 1.0 / dy;
+        let mut t1 = (a.min_y - oy) * inv;
+        let mut t2 = (a.max_y - oy) * inv;
+        if t1 > t2 {
+            std::mem::swap(&mut t1, &mut t2);
+        }
+        t_min = t_min.max(t1);
+        t_max = t_max.min(t2);
+        if t_min > t_max {
+            return false;
+        }
+    }
+    t_max >= 0.0 && t_min <= max_dist
+}
+
 /// Raycast from origin (ox, oy) in unit direction (dx, dy) against a shape.
 /// Returns distance t in [0, max_dist] if hit.
 #[inline]
 pub fn ray_shape_dist(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, shape: &Shape) -> Option<f32> {
-    match shape {
-        Shape::Obb {
+    if !ray_hits_aabb(ox, oy, dx, dy, max_dist, shape.aabb) {
+        return None;
+    }
+    match &shape.kind {
+        ShapeKind::Obb {
             cx,
             cy,
             half_w,
             half_h,
             cos_a,
             sin_a,
-            ..
         } => {
             let rx = ox - cx;
             let ry = oy - cy;
@@ -284,7 +329,7 @@ pub fn ray_shape_dist(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, shape: 
                 None
             }
         }
-        Shape::Circle { cx, cy, radius, .. } => {
+        ShapeKind::Circle { cx, cy, radius } => {
             let fx = ox - cx;
             let fy = oy - cy;
             let c = fx * fx + fy * fy - radius * radius;
@@ -306,7 +351,7 @@ pub fn ray_shape_dist(ox: f32, oy: f32, dx: f32, dy: f32, max_dist: f32, shape: 
                 None
             }
         }
-        Shape::Polygon { vertices, .. } => {
+        ShapeKind::Polygon { vertices, .. } => {
             if point_in_polygon(ox, oy, vertices) {
                 return Some(0.0);
             }
@@ -383,4 +428,14 @@ pub fn wrap_angle(mut a: f32) -> f32 {
         a += TWO_PI;
     }
     a
+}
+
+#[inline]
+pub fn clamp_magnitude(vx: &mut f32, vy: &mut f32, max_len: f32) {
+    let len_sq = (*vx) * (*vx) + (*vy) * (*vy);
+    if len_sq > max_len * max_len && len_sq > 1e-12 {
+        let scale = max_len / len_sq.sqrt();
+        *vx *= scale;
+        *vy *= scale;
+    }
 }

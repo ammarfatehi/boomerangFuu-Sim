@@ -126,7 +126,8 @@ class RandomBot:
         elif has_boom and self._rng.random() < 0.03:
             self._throw_timer = int(self._rng.integers(2, 14))
             throw_hold = 1.0
-        elif (not has_boom) and self._rng.random() < 0.04:
+        elif (not has_boom) and self._rng.random() < 0.08:
+            self._throw_timer = int(self._rng.integers(10, 28))
             throw_hold = 1.0
 
         dash = 1.0 if (obs[7] <= 0.01 and self._rng.random() < 0.015) else 0.0
@@ -201,22 +202,24 @@ class ChaserBot:
             elif edist < 0.28 and edist > 0.13 and dash_ready and self._rng.random() < 0.08:
                 dash = 1.0
 
-            # Throw at mid-range if aimed roughly toward enemy
+            # Throw at mid-range if aimed roughly toward enemy (remember: feet plant while charging!)
             facing_dot = float(obs[4]) * ux + float(obs[5]) * uy
-            if has_boom and 0.14 < edist < 0.45 and facing_dot > 0.75 and slash < 0.5:
+            if has_boom and 0.14 < edist < 0.42 and facing_dot > 0.78 and slash < 0.5:
                 if self._charge_ticks < 6:
                     self._charge_ticks += 1
                     throw_hold = 1.0
                 else:
                     self._charge_ticks = 0
                     throw_hold = 0.0
-                    self._recall_cd = 28
+                    self._recall_cd = 45
             elif self._charge_ticks > 0:
                 self._charge_ticks = 0
                 throw_hold = 0.0
             elif (not has_boom) and self._recall_cd <= 0:
+                # Hold telekinetic retrieve briefly if disc dropped/stalled far away
                 throw_hold = 1.0
-                self._recall_cd = 25
+                if self._rng.random() < 0.05:
+                    self._recall_cd = 35
 
         rep_x, rep_y = _hazard_and_wall_avoidance(obs)
         mx += rep_x
@@ -323,7 +326,7 @@ class BoomerangSpammerBot:
                             self._charge_ticks = 1
                             throw_hold = 1.0
             else:
-                # Unarmed: strafe and recall boomerang through enemies
+                # Unarmed: strafe at +15% speed while disc returns; hold retrieve if disc dropped/stalled
                 self._charge_ticks = 0
                 if book is not None and num_pu < 3.0 and book[2] < 0.28:
                     mx, my = book[0] * 3.0, book[1] * 3.0
@@ -332,7 +335,8 @@ class BoomerangSpammerBot:
                     my = ux * self._strafe_sign * 0.9 + (uy * 0.3 if edist > 0.35 else -uy * 0.4)
                 if self._recall_wait <= 0:
                     throw_hold = 1.0
-                    self._recall_wait = 24
+                    if self._rng.random() < 0.06:
+                        self._recall_wait = 30
 
         rep_x, rep_y = _hazard_and_wall_avoidance(obs)
         mx += rep_x

@@ -52,26 +52,6 @@ pub struct DashConstants {
     pub velocity_curve: Vec<CurvePoint>,
 }
 
-impl DashConstants {
-    pub fn sample_velocity_curve(&self, t: f32) -> f32 {
-        let t = t.clamp(0.0, 1.0);
-        if self.velocity_curve.is_empty() {
-            return 1.0;
-        }
-        if t <= self.velocity_curve[0].t {
-            return self.velocity_curve[0].value;
-        }
-        for w in self.velocity_curve.windows(2) {
-            if t <= w[1].t {
-                let span = (w[1].t - w[0].t).max(1e-6);
-                let u = ((t - w[0].t) / span).clamp(0.0, 1.0);
-                return w[0].value + (w[1].value - w[0].value) * u;
-            }
-        }
-        self.velocity_curve.last().map(|p| p.value).unwrap_or(1.0)
-    }
-}
-
 #[derive(Debug, Clone, Deserialize)]
 pub struct SlashConstants {
     pub range: f32,
@@ -267,9 +247,16 @@ pub struct ArenaDef {
     pub powerup_spawns: Vec<Point2D>,
 }
 
-/// Preprocessed shape for fast runtime physics & raycasting.
+#[derive(Debug, Clone, Copy)]
+pub struct Aabb {
+    pub min_x: f32,
+    pub max_x: f32,
+    pub min_y: f32,
+    pub max_y: f32,
+}
+
 #[derive(Debug, Clone)]
-pub enum Shape {
+pub enum ShapeKind {
     Obb {
         cx: f32,
         cy: f32,
@@ -277,26 +264,31 @@ pub enum Shape {
         half_h: f32,
         cos_a: f32,
         sin_a: f32,
-        is_perimeter: bool,
     },
     Circle {
         cx: f32,
         cy: f32,
         radius: f32,
-        is_perimeter: bool,
     },
     Polygon {
         vertices: Vec<(f32, f32)>,
         cx: f32,
         cy: f32,
         bounding_radius: f32,
-        is_perimeter: bool,
     },
+}
+
+/// Preprocessed shape with cached AABB for fast collision & raycast culling.
+#[derive(Debug, Clone)]
+pub struct Shape {
+    pub kind: ShapeKind,
+    pub aabb: Aabb,
+    pub is_perimeter: bool,
 }
 
 impl Shape {
     pub fn from_def(def: &ShapeDef, bounds: &Bounds) -> Self {
-        let eps = 0.05;
+        let eps = 0.25;
         match def {
             ShapeDef::Obb {
                 cx,
@@ -310,21 +302,30 @@ impl Shape {
                 let sin_a = angle_rad.sin();
                 let ext_x = half_w * cos_a.abs() + half_h * sin_a.abs();
                 let ext_y = half_w * sin_a.abs() + half_h * cos_a.abs();
-                let touches_edge = (cx - ext_x) <= bounds.min_x + eps
-                    || (cx + ext_x) >= bounds.max_x - eps
-                    || (cy - ext_y) <= bounds.min_y + eps
-                    || (cy + ext_y) >= bounds.max_y - eps;
+                let aabb = Aabb {
+                    min_x: cx - ext_x,
+                    max_x: cx + ext_x,
+                    min_y: cy - ext_y,
+                    max_y: cy + ext_y,
+                };
+                let touches_edge = aabb.min_x <= bounds.min_x + eps
+                    || aabb.max_x >= bounds.max_x - eps
+                    || aabb.min_y <= bounds.min_y + eps
+                    || aabb.max_y >= bounds.max_y - eps;
                 let tag_is_perimeter = tag
                     .as_deref()
                     .map(|t| t.starts_with("perimeter_") || t.starts_with("cliff_rail_"))
                     .unwrap_or(false);
-                Shape::Obb {
-                    cx: *cx,
-                    cy: *cy,
-                    half_w: *half_w,
-                    half_h: *half_h,
-                    cos_a,
-                    sin_a,
+                Shape {
+                    kind: ShapeKind::Obb {
+                        cx: *cx,
+                        cy: *cy,
+                        half_w: *half_w,
+                        half_h: *half_h,
+                        cos_a,
+                        sin_a,
+                    },
+                    aabb,
                     is_perimeter: touches_edge || tag_is_perimeter,
                 }
             }
@@ -334,18 +335,27 @@ impl Shape {
                 radius,
                 tag,
             } => {
-                let touches_edge = (cx - radius) <= bounds.min_x + eps
-                    || (cx + radius) >= bounds.max_x - eps
-                    || (cy - radius) <= bounds.min_y + eps
-                    || (cy + radius) >= bounds.max_y - eps;
+                let aabb = Aabb {
+                    min_x: cx - radius,
+                    max_x: cx + radius,
+                    min_y: cy - radius,
+                    max_y: cy + radius,
+                };
+                let touches_edge = aabb.min_x <= bounds.min_x + eps
+                    || aabb.max_x >= bounds.max_x - eps
+                    || aabb.min_y <= bounds.min_y + eps
+                    || aabb.max_y >= bounds.max_y - eps;
                 let tag_is_perimeter = tag
                     .as_deref()
                     .map(|t| t.starts_with("perimeter_"))
                     .unwrap_or(false);
-                Shape::Circle {
-                    cx: *cx,
-                    cy: *cy,
-                    radius: *radius,
+                Shape {
+                    kind: ShapeKind::Circle {
+                        cx: *cx,
+                        cy: *cy,
+                        radius: *radius,
+                    },
+                    aabb,
                     is_perimeter: touches_edge || tag_is_perimeter,
                 }
             }
@@ -355,54 +365,64 @@ impl Shape {
                 let cx = verts.iter().map(|v| v.0).sum::<f32>() / n;
                 let cy = verts.iter().map(|v| v.1).sum::<f32>() / n;
                 let mut bounding_radius = 0.0f32;
-                let mut touches_edge = false;
+                let mut min_x = f32::INFINITY;
+                let mut max_x = f32::NEG_INFINITY;
+                let mut min_y = f32::INFINITY;
+                let mut max_y = f32::NEG_INFINITY;
                 for &(vx, vy) in &verts {
                     let r = ((vx - cx).powi(2) + (vy - cy).powi(2)).sqrt();
                     if r > bounding_radius {
                         bounding_radius = r;
                     }
-                    if vx <= bounds.min_x + eps
-                        || vx >= bounds.max_x - eps
-                        || vy <= bounds.min_y + eps
-                        || vy >= bounds.max_y - eps
-                    {
-                        touches_edge = true;
-                    }
+                    min_x = min_x.min(vx);
+                    max_x = max_x.max(vx);
+                    min_y = min_y.min(vy);
+                    max_y = max_y.max(vy);
                 }
+                let aabb = Aabb {
+                    min_x,
+                    max_x,
+                    min_y,
+                    max_y,
+                };
+                let touches_edge = aabb.min_x <= bounds.min_x + eps
+                    || aabb.max_x >= bounds.max_x - eps
+                    || aabb.min_y <= bounds.min_y + eps
+                    || aabb.max_y >= bounds.max_y - eps;
                 let tag_is_perimeter = tag
                     .as_deref()
                     .map(|t| t.starts_with("perimeter_"))
                     .unwrap_or(false);
-                Shape::Polygon {
-                    vertices: verts,
-                    cx,
-                    cy,
-                    bounding_radius,
+                Shape {
+                    kind: ShapeKind::Polygon {
+                        vertices: verts,
+                        cx,
+                        cy,
+                        bounding_radius,
+                    },
+                    aabb,
                     is_perimeter: touches_edge || tag_is_perimeter,
                 }
             }
         }
     }
 
+    #[inline]
     pub fn is_perimeter(&self) -> bool {
-        match self {
-            Shape::Obb { is_perimeter, .. }
-            | Shape::Circle { is_perimeter, .. }
-            | Shape::Polygon { is_perimeter, .. } => *is_perimeter,
-        }
+        self.is_perimeter
     }
 
     pub fn center_and_radius(&self) -> (f32, f32, f32) {
-        match self {
-            Shape::Obb {
+        match &self.kind {
+            ShapeKind::Obb {
                 cx,
                 cy,
                 half_w,
                 half_h,
                 ..
             } => (*cx, *cy, (half_w * half_w + half_h * half_h).sqrt()),
-            Shape::Circle { cx, cy, radius, .. } => (*cx, *cy, *radius),
-            Shape::Polygon {
+            ShapeKind::Circle { cx, cy, radius } => (*cx, *cy, *radius),
+            ShapeKind::Polygon {
                 cx,
                 cy,
                 bounding_radius,

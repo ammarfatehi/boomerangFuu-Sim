@@ -13,7 +13,7 @@ from bfu_sim.env import BoomerangFuEnv
 def test_1000_match_soak() -> None:
     """Run 1,000 headless 6-player bot matches across all arenas with strict invariant checks."""
     num_matches = 1000
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard", record_replay=False)
+    env = BoomerangFuEnv(arena_id="rooms", record_replay=False)
     arenas = env.list_arenas()
     assert len(arenas) >= 3
 

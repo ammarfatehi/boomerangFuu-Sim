@@ -338,10 +338,17 @@ impl SimCore {
         p.vx = 0.0;
         p.vy = 0.0;
         p.facing = facing;
+        p.can_walk = true;
+        p.can_rotate = true;
+        p.stun_timer = 0.0;
+        p.aim_move_lag = 0.0;
+        p.fall_timer = 0.0;
         p.dashing = false;
         p.dash_cd = 0.0;
         p.slashing = false;
         p.slash_cd = 0.0;
+        p.lunge_timer = 0.0;
+        p.lunge_lock_timer = 0.0;
         p.invuln_timer = 0.0;
         Ok(())
     }
@@ -377,6 +384,9 @@ impl SimCore {
             .ok_or_else(|| PyValueError::new_err("No free boomerang slots"))?;
         let id = self.world.next_boomerang_id;
         self.world.next_boomerang_id += 1;
+        let spd = (vx * vx + vy * vy).sqrt().max(1e-4);
+        let speed_limit = spd.max(self.world.constants.boomerang.tap_throw_speed);
+        let fuse_s = self.world.constants.powerups.explosive.fuse_after_impact_s;
         self.world.boomerangs[slot] = Boomerang {
             active: true,
             id,
@@ -386,10 +396,24 @@ impl SimCore {
             vx,
             vy,
             spin_angle: 0.0,
-            state: BoomerangState::Flying,
+            state: BoomerangState::Free,
+            throw_dir_x: vx / spd,
+            throw_dir_y: vy / spd,
+            throw_timer: 0.0,
+            throw_duration: 0.45,
+            throw_strength: self.world.constants.boomerang.recall_acceleration * 0.6,
+            return_timer: 0.0,
+            speed_limit,
+            aim_power: 0.0,
+            is_spinning: false,
+            spin_angle_deg: 0.0,
+            spin_timer: 0.0,
+            can_collide_with_owner: true,
+            public_timer: 0.0,
             bounces: 0,
             age: 0.1,
             explosive,
+            fuse_timer: if explosive { fuse_s } else { 0.0 },
             deflected_by: None,
             parry_grace_timer: 0.0,
         };

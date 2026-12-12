@@ -1,17 +1,35 @@
+use std::f32::consts::FRAC_PI_2;
+
 use rand::Rng;
 
 use crate::config::Shape;
-use crate::geom::{circle_shape_mtv, point_in_shape, ray_bounds_dist, ray_shape_dist, wrap_angle};
+use crate::geom::{
+    circle_shape_mtv, clamp_magnitude, point_in_shape, ray_bounds_dist, ray_shape_dist, wrap_angle,
+};
 use crate::state::{
-    Boomerang, BoomerangState, PowerUpBook, PowerUpKind, SimEvent, SimWorld, MAX_BOOKS,
-    MAX_BOOMERANGS, NUM_PLAYERS, OBS_DIM,
+    Boomerang, BoomerangState, Explosion, PowerUpBook, PowerUpKind, SimEvent, SimWorld, MAX_BOOKS,
+    MAX_BOOMERANGS, MAX_EXPLOSIONS, NUM_PLAYERS, OBS_DIM,
 };
 
 const RAY_COUNT: usize = 16;
 
+// Ground-truth Boomerang Fu physics constants from Assembly-CSharp.dll (Actor.cs, Player.cs, Disc.cs, Projectile.cs)
+const ACTOR_DRAG: f32 = 11.0; // 1/s
+const UNARMED_WALK_RATIO: f32 = 230.0 / 200.0; // +15% faster when disarmed
+const AIM_MOVE_LAG_DUR: f32 = 0.5; // Actor.aimMoveLagDuration = 0.5f
+const LUNGE_DURATION: f32 = 0.1125; // Actor.lungeDuration = 0.1125f
+const DISC_MASS: f32 = 0.6; // Disc.prefab Rigidbody2D mass
+const DISC_DRAG: f32 = 2.8; // Disc.prefab drag
+const DISC_WALL_CAST_WU: f32 = 0.5; // Projectile.projectileColliderRadius = 0.5f wu
+const MIN_DIST_FROM_OWNER_WU: f32 = 4.5; // Projectile.minDistanceFromOwner = 4.5f wu
+const RELIFT_SPEED_WU: f32 = 22.5; // Disc.cs:638 relift threshold wu/s
+const PROP_BREAK_BOOM_SPEED_WU: f32 = 15.0; // DestructableObstacle break speed wu/s
+const FALL_AFFORDANCE_S: f32 = 0.33; // Actor.fallAffordance = 0.33f
+const EXPLOSIVE_RESPAWN_S: f32 = 1.75; // Explosive disc respawn delay
+const EXPLOSION_DURATION_S: f32 = 0.8; // Explosion.prefab explosionDuration
+const EXPLOSION_LETHAL_S: f32 = 0.7; // explosionDuration - fadeDuration
+
 const fn build_ray_dirs() -> [(f32, f32); RAY_COUNT] {
-    // 16 uniformly spaced angles: k * 2*pi / 16
-    // Hardcoded exact f32 trig values for const-fn zero-cost lookup
     [
         (1.0, 0.0),
         (0.92387953, 0.38268343),
@@ -33,6 +51,14 @@ const fn build_ray_dirs() -> [(f32, f32); RAY_COUNT] {
 }
 
 const RAY_DIRS: [(f32, f32); RAY_COUNT] = build_ray_dirs();
+
+#[inline]
+fn rotate_deg(x: f32, y: f32, deg: f32) -> (f32, f32) {
+    let rad = deg.to_radians();
+    let c = rad.cos();
+    let s = rad.sin();
+    (x * c - y * s, x * s + y * c)
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct ParsedAction {
@@ -76,6 +102,21 @@ impl ParsedAction {
 }
 
 impl SimWorld {
+    #[inline]
+    fn world_scale(&self) -> f32 {
+        self.constants.meta.player_diameter_world_units.max(1e-3)
+    }
+
+    #[inline]
+    fn actor_speed_limit(&self) -> f32 {
+        40.0 / self.world_scale() // 22.7842 pd/s
+    }
+
+    #[inline]
+    fn disc_throw_force(&self) -> f32 {
+        self.constants.boomerang.recall_acceleration * DISC_MASS // 190.0 / 1.7556 = 108.2251 pd/s²
+    }
+
     /// Advance simulation by exactly one 60 Hz tick.
     pub fn step(&mut self, raw_actions: &[[f32; 5]; NUM_PLAYERS]) {
         self.events.clear();
@@ -99,49 +140,57 @@ impl SimWorld {
             actions[i] = ParsedAction::from_slice(&raw_actions[i]);
         }
 
-        // 1. Update timers & process player movement / dash initiation
+        // 1. Slash initiation (checked early so Dash-Slash Cancel works seamlessly!) & active slash frames
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
             }
-            let act = actions[i];
-            self.step_player_movement(i, act, dt);
+            self.step_player_timers_and_respawns(i, dt);
         }
 
-        // 2. Player-player soft separation so players don't stack infinitely on the exact same pixel
-        self.resolve_player_player_separation();
-
-        // 3. Slash initiation & active slash frames (prop break, mid-air PARRY, melee kill)
+        // 2. Character movement, Dash, Lunge forces + Multiplicative Drag + Swept Collisions
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
             }
-            let act = actions[i];
-            self.step_player_slash(i, act, dt);
+            self.step_player_movement_and_dash(i, actions[i], dt);
         }
 
-        // 4. Boomerang charge / throw / recall
+        // 3. Player-player separation & Dash-Slam collision
+        self.resolve_player_player_collisions();
+
+        // 4. Active slash checks (prop break, mid-air PARRY, melee kill) — runs before boomerang kills!
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
             }
-            let act = actions[i];
-            self.step_player_throw_recall(i, act, dt);
+            self.step_player_slash_active(i, dt);
         }
 
-        // 5. Advance active boomerangs (curve steer, swept wall bounce, recall homing, parry-on-arrival, kill, pickup)
-        self.step_boomerangs(&actions, dt);
+        // 5. Boomerang Aim / Charge / Pre-release Flick / Throw / Telekinetic Retrieve
+        for i in 0..NUM_PLAYERS {
+            if !self.players[i].alive {
+                continue;
+            }
+            self.step_player_throw_recall(i, actions[i], dt);
+        }
 
-        // 6. Power-up book spawning & pickup
+        // 6. Advance Boomerangs (Throwing -> Returning -> Free -> Dropped, ApplySpin, Retrieve, Wall Ricochet, Catch, Kill)
+        self.step_boomerangs(dt);
+
+        // 7. Advance Wall-Occluded Expanding Explosions (Explosion.prefab)
+        self.step_explosions(dt);
+
+        // 8. Power-up book spawning & pickup
         self.step_powerups(dt);
 
-        // 7. Lethal hazards (water / cliff / pit)
-        self.step_lethal_hazards();
+        // 9. Lethal hazards (water / cliff / pit with 0.33s fall affordance)
+        self.step_lethal_hazards(dt);
 
-        // 8. Sudden-death shrinking zone
+        // 10. Sudden-death shrinking zone
         self.step_sudden_death(dt);
 
-        // 9. Round end check
+        // 11. Round end check
         let mut alive_count = 0usize;
         let mut last_alive = 0u8;
         for p in &self.players {
@@ -151,7 +200,6 @@ impl SimWorld {
             }
         }
         if self.active_players <= 1 {
-            // Solo practice mode: keep running freely until player_0 dies
             if alive_count == 0 {
                 self.done = true;
                 self.truncated = false;
@@ -172,43 +220,127 @@ impl SimWorld {
         }
     }
 
-    fn step_player_movement(&mut self, idx: usize, act: ParsedAction, dt: f32) {
+    fn step_player_timers_and_respawns(&mut self, idx: usize, dt: f32) {
+        let p = &mut self.players[idx];
+        if p.slash_cd > 0.0 {
+            p.slash_cd = (p.slash_cd - dt).max(0.0);
+        }
+        if p.invuln_timer > 0.0 {
+            p.invuln_timer = (p.invuln_timer - dt).max(0.0);
+        }
+        if p.stun_timer > 0.0 {
+            p.stun_timer = (p.stun_timer - dt).max(0.0);
+        }
+        if p.lunge_lock_timer > 0.0 {
+            p.lunge_lock_timer = (p.lunge_lock_timer - dt).max(0.0);
+        }
+        for slot in &mut p.disc_respawn_timers {
+            if *slot > 0.0 {
+                *slot = (*slot - dt).max(0.0);
+                if *slot <= 0.0 && p.boomerangs_held < p.max_boomerangs {
+                    p.boomerangs_held += 1;
+                }
+            }
+        }
+    }
+
+    fn step_player_movement_and_dash(&mut self, idx: usize, act: ParsedAction, dt: f32) {
+        let d = self.world_scale();
+        let speed_limit = self.actor_speed_limit();
         let player_r = self.constants.movement.player_radius;
         let caffeinated = self.players[idx].has_powerup(PowerUpKind::Caffeinated);
         let dash_through = self.players[idx].has_powerup(PowerUpKind::DashThroughWalls);
-
-        // Decrement timers
-        {
-            let p = &mut self.players[idx];
-            if p.dash_cd > 0.0 {
-                p.dash_cd = (p.dash_cd - dt).max(0.0);
-            }
-            if p.slash_cd > 0.0 {
-                p.slash_cd = (p.slash_cd - dt).max(0.0);
-            }
-            if p.invuln_timer > 0.0 {
-                p.invuln_timer = (p.invuln_timer - dt).max(0.0);
-            }
-        }
-
-        // Turn facing toward movement input (if moving and not dashing)
         let move_mag = (act.move_x * act.move_x + act.move_y * act.move_y).sqrt();
-        if move_mag > 0.05 && !self.players[idx].dashing {
-            let target_angle = act.move_y.atan2(act.move_x);
-            let diff = wrap_angle(target_angle - self.players[idx].facing);
-            let max_turn = self.constants.movement.turn_rate_rad_s * dt;
-            self.players[idx].facing = wrap_angle(self.players[idx].facing + diff.clamp(-max_turn, max_turn));
+
+        // A. Check Melee Slash trigger FIRST (supports real Boomerang Fu Dash-Slash Cancel!)
+        if act.slash
+            && !self.players[idx].slashing
+            && self.players[idx].slash_cd <= 0.0
+            && self.players[idx].stun_timer <= 0.0
+        {
+            // Cancel dash cleanly if slashing out of dash (Actor.Attack() line 2578)
+            if self.players[idx].dashing {
+                self.players[idx].dashing = false;
+                if self.players[idx].phasing_wall {
+                    self.eject_player_from_interior_walls(idx);
+                    self.players[idx].phasing_wall = false;
+                }
+            }
+
+            let (lx, ly) = if move_mag > 0.05 {
+                (act.move_x / move_mag, act.move_y / move_mag)
+            } else {
+                (self.players[idx].facing.cos(), self.players[idx].facing.sin())
+            };
+
+            let cd_mult = if caffeinated {
+                self.constants.powerups.caffeinated.slash_cooldown_multiplier
+            } else {
+                1.0
+            };
+            let total_dur = self.constants.slash.windup_s
+                + self.constants.slash.active_s
+                + self.constants.slash.recovery_s;
+
+            let p = &mut self.players[idx];
+            p.facing = ly.atan2(lx);
+            p.slashing = true;
+            p.slash_phase_timer = 0.0;
+            p.slash_total_duration = total_dur;
+            // Dual-slash with Extra Boomerang (2 boomerangs held allows quick follow-up slash)
+            if p.boomerangs_held >= 2 && !p.dual_slash_used {
+                p.dual_slash_used = true;
+                p.slash_cd = (self.constants.slash.active_s + 0.05) * cd_mult;
+            } else {
+                p.dual_slash_used = false;
+                p.slash_cd = self.constants.slash.cooldown_s * cd_mult;
+            }
+            p.lunge_timer = LUNGE_DURATION;
+            p.lunge_lock_timer = self.constants.slash.active_s + self.constants.slash.recovery_s;
+            p.lunge_dir_x = lx;
+            p.lunge_dir_y = ly;
+            p.slash_hit_players_mask = 0;
+            p.slash_parried_boomerangs_mask = 0;
+            p.charging = false;
+            p.charge_timer = 0.0;
+            p.clear_aim_queue();
+            p.retrieve_charge = 0.0;
+            // Instant lunge velocity impulse (Actor.cs:2591)
+            p.vx += speed_limit * 0.66 * lx;
+            p.vy += speed_limit * 0.66 * ly;
+
+            let px = p.x;
+            let py = p.y;
+            self.events.push(SimEvent {
+                event_type: "slash",
+                tick: self.tick,
+                killer_id: Some(idx as u8),
+                victim_id: None,
+                cause: None,
+                x: px,
+                y: py,
+            });
         }
 
-        // Start dash if requested and ready
-        if act.dash && !self.players[idx].dashing && self.players[idx].dash_cd <= 0.0 {
+        // B. Dash trigger (Actor.cs:2143-2168, Player.cs:1402-1416)
+        if act.dash
+            && !self.players[idx].dashing
+            && self.players[idx].dash_cd <= 0.0
+            && self.players[idx].stun_timer <= 0.0
+        {
             let (dx, dy) = if move_mag > 0.05 {
                 (act.move_x / move_mag, act.move_y / move_mag)
             } else {
                 (self.players[idx].facing.cos(), self.players[idx].facing.sin())
             };
+            let base_dash_force = 660.0 / d;
             let dur_mult = if dash_through {
                 self.constants.powerups.dash_through_walls.duration_multiplier
+            } else {
+                1.0
+            };
+            let phase_spd_mult = if dash_through {
+                self.constants.powerups.dash_through_walls.speed_multiplier
             } else {
                 1.0
             };
@@ -217,21 +349,35 @@ impl SimWorld {
             } else {
                 1.0
             };
+            let total_dur = self.constants.dash.duration_s * dur_mult;
 
             let p = &mut self.players[idx];
-            p.dashing = true;
-            p.dash_timer = 0.0;
-            p.dash_total_duration = self.constants.dash.duration_s * dur_mult;
             p.dash_dir_x = dx;
             p.dash_dir_y = dy;
             p.facing = dy.atan2(dx);
+            p.can_walk = false;
+            p.can_rotate = false;
+            p.dashing = true;
+            p.dash_total_duration = total_dur;
+            // Caffeinated starts dashTimer at 0.2 * dur with 1.25x dash force (Player.cs:1404)
+            p.dash_timer = if caffeinated { total_dur * 0.2 } else { 0.0 };
+            p.dash_force = base_dash_force * (if caffeinated { 1.25 } else { 1.0 }) * phase_spd_mult;
             p.dash_cd = self.constants.dash.cooldown_s * cd_mult;
             p.invuln_timer = p.invuln_timer.max(self.constants.dash.invulnerable_duration_s);
             p.phasing_wall = dash_through;
-            // Cancel charge/slash cleanly on dash
+            p.phasing_extensions = 0;
+            p.fall_timer = 0.0; // Dash saves player from water/cliff fall affordance!
             p.charging = false;
             p.charge_timer = 0.0;
+            p.clear_aim_queue();
+            p.retrieve_charge = 0.0;
             p.slashing = false;
+            p.lunge_timer = 0.0;
+            p.lunge_lock_timer = 0.0;
+            // Instant dash velocity impulse (+speedLimit * 1.5, Actor.cs:2164)
+            p.vx += speed_limit * 1.5 * dx;
+            p.vy += speed_limit * 1.5 * dy;
+
             let px = p.x;
             let py = p.y;
             self.events.push(SimEvent {
@@ -245,81 +391,139 @@ impl SimWorld {
             });
         }
 
-        // Compute desired velocity
+        // C. CalculateDash() & CooldownDash() (Actor.cs:2171-2223, Player.cs:1427-1447)
         let mut dash_just_finished = false;
         if self.players[idx].dashing {
-            let p = &mut self.players[idx];
-            let t = (p.dash_timer / p.dash_total_duration.max(1e-4)).clamp(0.0, 1.0);
-            let curve = self.constants.dash.sample_velocity_curve(t);
-            let phase_mult = if p.phasing_wall {
-                self.constants.powerups.dash_through_walls.speed_multiplier
+            if self.players[idx].dash_timer < self.players[idx].dash_total_duration {
+                let t = (self.players[idx].dash_timer
+                    / self.players[idx].dash_total_duration.max(1e-4))
+                .clamp(0.0, 1.0);
+                let ease_in = 1.0 - (FRAC_PI_2 * t).cos();
+                let force = self.players[idx].dash_force * (1.0 - ease_in);
+                let dx = self.players[idx].dash_dir_x;
+                let dy = self.players[idx].dash_dir_y;
+                self.players[idx].dash_timer += dt;
+                self.players[idx].vx += dx * force * dt;
+                self.players[idx].vy += dy * force * dt;
             } else {
-                1.0
-            };
-            let caff_mult = if caffeinated { 1.1 } else { 1.0 };
-            let spd = self.constants.dash.speed * curve * phase_mult * caff_mult;
-            p.vx = p.dash_dir_x * spd;
-            p.vy = p.dash_dir_y * spd;
-            p.dash_timer += dt;
-            if p.dash_timer >= p.dash_total_duration {
-                p.dashing = false;
-                dash_just_finished = true;
-            }
-        } else {
-            let speed_mult = if caffeinated {
-                self.constants.powerups.caffeinated.move_speed_multiplier
-            } else {
-                1.0
-            };
-            let charge_mult = if self.players[idx].charging {
-                self.constants.movement.charge_move_speed_multiplier
-            } else {
-                1.0
-            };
-            let max_spd = self.constants.movement.max_speed * speed_mult * charge_mult;
-            let tvx = act.move_x * max_spd;
-            let tvy = act.move_y * max_spd;
-
-            let p = &mut self.players[idx];
-            // Add subtle slash lunge if in windup/active
-            let (target_vx, target_vy) = if p.slashing
-                && p.slash_phase_timer <= self.constants.slash.windup_s + self.constants.slash.active_s
-            {
-                let lunge = self.constants.slash.lunge_speed;
-                (
-                    tvx * 0.4 + p.facing.cos() * lunge,
-                    tvy * 0.4 + p.facing.sin() * lunge,
-                )
-            } else {
-                (tvx, tvy)
-            };
-
-            let dvx = target_vx - p.vx;
-            let dvy = target_vy - p.vy;
-            let dv_len = (dvx * dvx + dvy * dvy).sqrt();
-            let rate = if move_mag > 0.05 || p.slashing {
-                self.constants.movement.acceleration
-            } else {
-                self.constants.movement.deceleration
-            };
-            let max_dv = rate * dt;
-            if dv_len <= max_dv || dv_len <= 1e-6 {
-                p.vx = target_vx;
-                p.vy = target_vy;
-            } else {
-                p.vx += (dvx / dv_len) * max_dv;
-                p.vy += (dvy / dv_len) * max_dv;
+                // Dash Through Walls dynamic wall-exit extension (Player.cs:1431-1444)
+                let still_in_wall = self.players[idx].phasing_wall
+                    && self.overlaps_any_interior_wall(
+                        self.players[idx].x,
+                        self.players[idx].y,
+                        0.3 / d,
+                    );
+                if still_in_wall && self.players[idx].phasing_extensions < 10 {
+                    let dur = self.players[idx].dash_total_duration;
+                    self.players[idx].dash_timer = dur * 0.4;
+                    self.players[idx].phasing_extensions += 1;
+                    if self.players[idx].dash_cd < dur {
+                        self.players[idx].dash_cd = dur;
+                    }
+                    self.players[idx].invuln_timer = self.players[idx].invuln_timer.max(0.05);
+                } else {
+                    self.players[idx].dashing = false;
+                    dash_just_finished = true;
+                }
             }
         }
 
+        // CooldownDash(): can_walk & can_rotate stay false during entire dash_cd coast unless slashing canceled it
+        if self.players[idx].dash_cd > 0.0 {
+            self.players[idx].dash_cd = (self.players[idx].dash_cd - dt).max(0.0);
+            if self.players[idx].dash_cd > 0.0 && !self.players[idx].slashing {
+                self.players[idx].can_walk = false;
+                self.players[idx].can_rotate = false;
+            } else if self.players[idx].dash_cd <= 0.0 {
+                self.players[idx].can_walk = true;
+                self.players[idx].can_rotate = true;
+            }
+        } else {
+            self.players[idx].can_walk = true;
+            self.players[idx].can_rotate = true;
+        }
+
+        // D. CalculateLunge() CubicIn force (Actor.cs:2460)
+        if self.players[idx].lunge_timer > 0.0 {
+            let u = (self.players[idx].lunge_timer / LUNGE_DURATION).clamp(0.0, 1.0);
+            let lunge_force = (800.0 / d) * (u * u * u);
+            let lx = self.players[idx].lunge_dir_x;
+            let ly = self.players[idx].lunge_dir_y;
+            self.players[idx].vx += lx * lunge_force * dt;
+            self.players[idx].vy += ly * lunge_force * dt;
+            self.players[idx].lunge_timer = (self.players[idx].lunge_timer - dt).max(0.0);
+        }
+
+        // E. Walk Force + Multiplicative Drag (Actor.cs:844-897, Player.cs:1335-1373)
+        let drag_mult = (1.0 - ACTOR_DRAG * dt).clamp(0.0, 1.0);
+        let walk_force_armed = self.constants.movement.max_speed * ACTOR_DRAG / drag_mult.max(1e-4);
+        let mut move_force = if self.players[idx].boomerangs_held == 0 {
+            walk_force_armed * UNARMED_WALK_RATIO
+        } else {
+            walk_force_armed
+        };
+        if caffeinated {
+            move_force *= self.constants.powerups.caffeinated.move_speed_multiplier;
+        }
+        // Plant feet immediately on tick 0 when holding throw/retrieve (aimSpeed = 0, retrieveSpeed = 0)
+        let will_charge_now = act.throw_hold
+            && self.players[idx].boomerangs_held > 0
+            && !self.players[idx].dashing
+            && !self.players[idx].slashing
+            && self.players[idx].stun_timer <= 0.0;
+        let will_retrieve_now = act.throw_hold
+            && self.players[idx].boomerangs_held == 0
+            && !self.players[idx].dashing
+            && !self.players[idx].slashing
+            && self.players[idx].stun_timer <= 0.0
+            && self
+                .boomerangs
+                .iter()
+                .any(|b| b.active && b.owner_id == idx as u8 && !b.explosive);
+        if self.players[idx].charging || will_charge_now {
+            move_force *= self.constants.movement.charge_move_speed_multiplier; // 0.0 -> feet planted!
+        } else if self.players[idx].aim_move_lag > 0.0 {
+            self.players[idx].aim_move_lag =
+                (self.players[idx].aim_move_lag - dt / AIM_MOVE_LAG_DUR).max(0.0);
+            let lag_eased = (FRAC_PI_2 * self.players[idx].aim_move_lag).sin();
+            move_force *= 1.0 - lag_eased;
+        }
+        if self.players[idx].retrieve_charge > 0.0 || will_retrieve_now {
+            move_force = 0.0; // retrieveSpeed = 0f: feet planted while pulling disc
+        }
+
+        let is_lunging = self.players[idx].lunge_lock_timer > 0.0;
+        let is_stunned = self.players[idx].stun_timer > 0.0;
+
+        // Slerp facing rotation (Actor.cs:1490-1495)
+        if self.players[idx].can_rotate && !is_lunging && !is_stunned && move_mag > 0.05 {
+            let target_angle = act.move_y.atan2(act.move_x);
+            let diff = wrap_angle(target_angle - self.players[idx].facing);
+            let slerp_t = (dt * self.constants.movement.turn_rate_rad_s).clamp(0.0, 1.0);
+            self.players[idx].facing = wrap_angle(self.players[idx].facing + diff * slerp_t);
+        }
+
+        if self.players[idx].can_walk && !is_lunging && !is_stunned && !self.players[idx].dashing {
+            self.players[idx].vx += act.move_x * move_force * dt;
+            self.players[idx].vy += act.move_y * move_force * dt;
+        }
+
+        // Apply multiplicative drag & speed cap (MoveActor() lines 847-866)
+        self.players[idx].vx *= drag_mult;
+        self.players[idx].vy *= drag_mult;
+        let cap = if self.players[idx].dashing {
+            speed_limit * 2.0
+        } else {
+            speed_limit
+        };
+        clamp_magnitude(&mut self.players[idx].vx, &mut self.players[idx].vy, cap);
+
         // Swept / substepped integration to guarantee ZERO wall tunneling
-        let vx = self.players[idx].vx;
-        let vy = self.players[idx].vy;
-        let disp_x = vx * dt;
-        let disp_y = vy * dt;
+        let disp_x = self.players[idx].vx * dt;
+        let disp_y = self.players[idx].vy * dt;
         let disp_len = (disp_x * disp_x + disp_y * disp_y).sqrt();
         let max_substep = (player_r * 0.22).max(0.05);
-        let substeps = ((disp_len / max_substep).ceil() as usize).clamp(1, 16);
+        let substeps = ((disp_len / max_substep).ceil() as usize).clamp(1, 20);
         let sub_dx = disp_x / substeps as f32;
         let sub_dy = disp_y / substeps as f32;
         let is_dashing_now = self.players[idx].dashing || dash_just_finished;
@@ -331,7 +535,6 @@ impl SimWorld {
             self.resolve_player_world_collisions(idx, is_dashing_now, is_phasing);
         }
 
-        // If Dash Through Walls just ended, guarantee clean wall exit without getting stuck inside
         if dash_just_finished {
             if self.players[idx].phasing_wall {
                 self.eject_player_from_interior_walls(idx);
@@ -344,7 +547,6 @@ impl SimWorld {
         let player_r = self.constants.movement.player_radius;
         let bounds = self.arena.bounds.clone();
 
-        // Check breakable props first (dash can smash props!)
         let num_props = self.arena.breakable_props.len();
         for prop_idx in 0..num_props {
             if self.prop_broken[prop_idx] {
@@ -369,8 +571,8 @@ impl SimWorld {
                 } else if prop.blocks_movement && !is_phasing {
                     self.players[idx].x += mtv.push_x;
                     self.players[idx].y += mtv.push_y;
-                    // Cancel inward velocity component along collision normal
-                    let vn = self.players[idx].vx * mtv.normal_x + self.players[idx].vy * mtv.normal_y;
+                    let vn =
+                        self.players[idx].vx * mtv.normal_x + self.players[idx].vy * mtv.normal_y;
                     if vn < 0.0 {
                         self.players[idx].vx -= vn * mtv.normal_x;
                         self.players[idx].vy -= vn * mtv.normal_y;
@@ -379,7 +581,6 @@ impl SimWorld {
             }
         }
 
-        // Resolve against solid walls (2 iterations for corners)
         for _ in 0..2 {
             for wall in &self.arena.solid_walls {
                 if is_phasing && !wall.is_perimeter() {
@@ -390,7 +591,8 @@ impl SimWorld {
                 if let Some(mtv) = circle_shape_mtv(px, py, player_r, wall) {
                     self.players[idx].x += mtv.push_x;
                     self.players[idx].y += mtv.push_y;
-                    let vn = self.players[idx].vx * mtv.normal_x + self.players[idx].vy * mtv.normal_y;
+                    let vn =
+                        self.players[idx].vx * mtv.normal_x + self.players[idx].vy * mtv.normal_y;
                     if vn < 0.0 {
                         self.players[idx].vx -= vn * mtv.normal_x;
                         self.players[idx].vy -= vn * mtv.normal_y;
@@ -398,7 +600,6 @@ impl SimWorld {
                 }
             }
 
-            // Hard clamp inside arena bounds so OOB is mathematically impossible
             self.players[idx].x = self.players[idx]
                 .x
                 .clamp(bounds.min_x + player_r, bounds.max_x - player_r);
@@ -417,6 +618,15 @@ impl SimWorld {
         false
     }
 
+    fn overlaps_any_interior_wall(&self, px: f32, py: f32, r: f32) -> bool {
+        for wall in &self.arena.solid_walls {
+            if !wall.is_perimeter() && circle_shape_mtv(px, py, r, wall).is_some() {
+                return true;
+            }
+        }
+        false
+    }
+
     fn eject_player_from_interior_walls(&mut self, idx: usize) {
         let player_r = self.constants.movement.player_radius;
         let px = self.players[idx].x;
@@ -427,10 +637,13 @@ impl SimWorld {
 
         let dir_x = self.players[idx].dash_dir_x;
         let dir_y = self.players[idx].dash_dir_y;
-        let max_clear = self.constants.powerups.dash_through_walls.max_wall_thickness_clearance;
+        let max_clear = self
+            .constants
+            .powerups
+            .dash_through_walls
+            .max_wall_thickness_clearance;
         let bounds = self.arena.bounds.clone();
 
-        // Try advancing forward along dash direction to exit the far side of the wall cleanly
         let step_dist = 0.15f32;
         let steps = (max_clear / step_dist).ceil() as usize;
         for s in 1..=steps {
@@ -451,7 +664,6 @@ impl SimWorld {
             }
         }
 
-        // Fallback: push out via MTV iteratively
         for _ in 0..8 {
             let mut moved = false;
             for wall in &self.arena.solid_walls {
@@ -475,9 +687,11 @@ impl SimWorld {
         }
     }
 
-    fn resolve_player_player_separation(&mut self) {
+    fn resolve_player_player_collisions(&mut self) {
         let min_dist = self.constants.movement.player_radius * 2.0;
         let min_dist_sq = min_dist * min_dist;
+        let slam_impulse = self.actor_speed_limit() * 0.65;
+
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
@@ -501,10 +715,33 @@ impl SimWorld {
                     self.players[i].y -= ny * push;
                     self.players[j].x += nx * push;
                     self.players[j].y += ny * push;
-                    let phase_i = self.players[i].phasing_wall;
-                    let phase_j = self.players[j].phasing_wall;
+
+                    // Dash-Slam Collision (Actor.cs:1191-1218)
                     let dash_i = self.players[i].dashing;
                     let dash_j = self.players[j].dashing;
+                    if dash_i && !dash_j {
+                        self.players[j].vx += nx * slam_impulse;
+                        self.players[j].vy += ny * slam_impulse;
+                        self.players[j].stun_timer = self.players[j].stun_timer.max(0.35);
+                        self.players[i].vx = 0.0;
+                        self.players[i].vy = 0.0;
+                    } else if dash_j && !dash_i {
+                        self.players[i].vx -= nx * slam_impulse;
+                        self.players[i].vy -= ny * slam_impulse;
+                        self.players[i].stun_timer = self.players[i].stun_timer.max(0.35);
+                        self.players[j].vx = 0.0;
+                        self.players[j].vy = 0.0;
+                    } else if dash_i && dash_j {
+                        self.players[i].vx = -nx * slam_impulse;
+                        self.players[i].vy = -ny * slam_impulse;
+                        self.players[j].vx = nx * slam_impulse;
+                        self.players[j].vy = ny * slam_impulse;
+                        self.players[i].stun_timer = self.players[i].stun_timer.max(0.4);
+                        self.players[j].stun_timer = self.players[j].stun_timer.max(0.4);
+                    }
+
+                    let phase_i = self.players[i].phasing_wall;
+                    let phase_j = self.players[j].phasing_wall;
                     self.resolve_player_world_collisions(i, dash_i, phase_i);
                     self.resolve_player_world_collisions(j, dash_j, phase_j);
                 }
@@ -528,7 +765,7 @@ impl SimWorld {
         let angle = dy.atan2(dx);
         let diff = wrap_angle(angle - p.facing).abs();
         let half_arc = (self.constants.slash.arc_angle_deg * 0.5).to_radians();
-        diff <= half_arc + 0.15 // slight forgiveness for close range
+        diff <= half_arc + 0.12
     }
 
     #[inline]
@@ -540,62 +777,24 @@ impl SimWorld {
             && p.slash_phase_timer <= self.constants.slash.windup_s + self.constants.slash.active_s
     }
 
-    fn step_player_slash(&mut self, idx: usize, act: ParsedAction, dt: f32) {
-        let caffeinated = self.players[idx].has_powerup(PowerUpKind::Caffeinated);
-        let total_dur = self.constants.slash.windup_s
-            + self.constants.slash.active_s
-            + self.constants.slash.recovery_s;
-
-        if act.slash
-            && !self.players[idx].slashing
-            && !self.players[idx].dashing
-            && self.players[idx].slash_cd <= 0.0
-        {
-            let cd_mult = if caffeinated {
-                self.constants.powerups.caffeinated.slash_cooldown_multiplier
-            } else {
-                1.0
-            };
-            let p = &mut self.players[idx];
-            p.slashing = true;
-            p.slash_phase_timer = 0.0;
-            p.slash_total_duration = total_dur;
-            p.slash_cd = self.constants.slash.cooldown_s * cd_mult;
-            p.slash_hit_players_mask = 0;
-            p.slash_parried_boomerangs_mask = 0;
-            p.charging = false;
-            p.charge_timer = 0.0;
-            let px = p.x;
-            let py = p.y;
-            self.events.push(SimEvent {
-                event_type: "slash",
-                tick: self.tick,
-                killer_id: Some(idx as u8),
-                victim_id: None,
-                cause: None,
-                x: px,
-                y: py,
-            });
-        }
-
+    fn step_player_slash_active(&mut self, idx: usize, dt: f32) {
         if !self.players[idx].slashing {
             return;
         }
 
-        self.players[idx].slash_phase_timer += dt;
-        let in_active = self.is_player_slash_active(idx);
-
-        if in_active {
+        // Check active window BEFORE incrementing timer so windup_s == 0.0 is active on tick 0!
+        if self.is_player_slash_active(idx) {
             // A. Breakable props in slash arc
             let num_props = self.arena.breakable_props.len();
             for prop_idx in 0..num_props {
-                if self.prop_broken[prop_idx] {
+                if self.prop_broken[prop_idx]
+                    || !self.arena.breakable_props[prop_idx].breaks_on_slash
+                {
                     continue;
                 }
-                if !self.arena.breakable_props[prop_idx].breaks_on_slash {
-                    continue;
-                }
-                let (cx, cy, r) = self.arena.breakable_props[prop_idx].shape.center_and_radius();
+                let (cx, cy, r) = self.arena.breakable_props[prop_idx]
+                    .shape
+                    .center_and_radius();
                 if self.is_in_slash_arc(idx, cx, cy, r) {
                     self.prop_broken[prop_idx] = true;
                     self.events.push(SimEvent {
@@ -620,15 +819,15 @@ impl SimWorld {
                     continue;
                 }
                 let b = self.boomerangs[b_idx];
-                if b.state != BoomerangState::Flying && b.state != BoomerangState::Returning {
+                if b.state == BoomerangState::Dropped || b.state == BoomerangState::Inactive {
                     continue;
                 }
-                if self.is_in_slash_arc(idx, b.x, b.y, boom_r + 0.25) {
+                if self.is_in_slash_arc(idx, b.x, b.y, boom_r + 0.3) {
                     self.parry_boomerang(idx, b_idx);
                 }
             }
 
-            // C. Melee kill other players in slash arc
+            // C. Melee kill other players in slash arc (LOS-checked against solid walls)
             let player_r = self.constants.movement.player_radius;
             for target_idx in 0..NUM_PLAYERS {
                 if target_idx == idx || !self.players[target_idx].alive {
@@ -653,6 +852,7 @@ impl SimWorld {
             }
         }
 
+        self.players[idx].slash_phase_timer += dt;
         if self.players[idx].slash_phase_timer >= self.players[idx].slash_total_duration {
             self.players[idx].slashing = false;
             self.players[idx].slash_phase_timer = 0.0;
@@ -661,27 +861,49 @@ impl SimWorld {
 
     fn parry_boomerang(&mut self, player_idx: usize, boom_idx: usize) {
         let facing = self.players[player_idx].facing;
+        let tap_limit = self.constants.boomerang.tap_throw_speed;
+        let max_limit = self.constants.boomerang.max_charge_throw_speed;
+        let parry_mult = self.constants.slash.parry_deflect_speed_multiplier;
+
+        let is_own = self.boomerangs[boom_idx].owner_id == player_idx as u8
+            && self.boomerangs[boom_idx].deflected_by.is_none();
+
         let b = &mut self.boomerangs[boom_idx];
         let cur_spd = (b.vx * b.vx + b.vy * b.vy).sqrt();
-        let new_spd = (cur_spd.max(self.constants.boomerang.tap_throw_speed)
-            * self.constants.slash.parry_deflect_speed_multiplier)
-            .min(self.constants.boomerang.max_charge_throw_speed * 1.35);
-        b.vx = facing.cos() * new_spd;
-        b.vy = facing.sin() * new_spd;
-        b.state = BoomerangState::Flying;
-        b.deflected_by = Some(player_idx as u8);
-        b.parry_grace_timer = 0.15;
-        b.bounces = 0;
+        if is_own {
+            // Slashing own boomerang launches a full-power throw (Disc.cs:1195)
+            b.aim_power = 1.0;
+            b.speed_limit = max_limit;
+            b.throw_dir_x = facing.cos();
+            b.throw_dir_y = facing.sin();
+            b.throw_timer = 0.0;
+            b.throw_duration = 0.30;
+            b.throw_strength = self.constants.boomerang.recall_acceleration * DISC_MASS * 2.0;
+            b.vx = facing.cos() * max_limit;
+            b.vy = facing.sin() * max_limit;
+            b.state = BoomerangState::Throwing;
+            b.is_spinning = false;
+        } else {
+            // Enemy boomerang deflects cleanly away at boosted speed (Projectile.cs:607)
+            let new_spd = (cur_spd.max(tap_limit) * parry_mult).min(max_limit);
+            b.speed_limit = new_spd.max(b.speed_limit);
+            b.vx = facing.cos() * new_spd;
+            b.vy = facing.sin() * new_spd;
+            b.state = BoomerangState::Free;
+            b.deflected_by = Some(player_idx as u8);
+            b.is_spinning = false;
+        }
+        b.parry_grace_timer = 0.16;
+        b.can_collide_with_owner = true;
 
         let bx = b.x;
         let by = b.y;
         self.players[player_idx].slash_parried_boomerangs_mask |= 1u16 << boom_idx;
         self.players[player_idx].parries += 1;
         self.players[player_idx].tick_parries += 1;
-        // Brief grace so deflecting player cannot die to the same boomerang tick
-        self.players[player_idx].invuln_timer = self.players[player_idx]
-            .invuln_timer
-            .max(self.constants.slash.parry_stun_or_hitstop_s.max(0.05));
+        // Real game resets attack cooldown to 0.15s after parry (Actor.cs:1878)
+        self.players[player_idx].slash_cd = self.players[player_idx].slash_cd.min(0.15);
+        self.players[player_idx].invuln_timer = self.players[player_idx].invuln_timer.max(0.15);
 
         self.events.push(SimEvent {
             event_type: "parry",
@@ -714,7 +936,11 @@ impl SimWorld {
     }
 
     fn step_player_throw_recall(&mut self, idx: usize, act: ParsedAction, dt: f32) {
-        if self.players[idx].dashing || self.players[idx].slashing {
+        if self.players[idx].dashing
+            || self.players[idx].slashing
+            || self.players[idx].stun_timer > 0.0
+        {
+            self.players[idx].retrieve_charge = 0.0;
             self.players[idx].prev_throw_hold = act.throw_hold;
             return;
         }
@@ -722,28 +948,73 @@ impl SimWorld {
         let caffeinated = self.players[idx].has_powerup(PowerUpKind::Caffeinated);
         let prev_hold = self.players[idx].prev_throw_hold;
         let held = self.players[idx].boomerangs_held;
+        let move_mag = (act.move_x * act.move_x + act.move_y * act.move_y).sqrt();
 
         if held > 0 {
+            self.players[idx].retrieve_charge = 0.0;
             if act.throw_hold {
                 let charge_mult = if caffeinated {
                     self.constants.powerups.caffeinated.charge_speed_multiplier
                 } else {
                     1.0
                 };
+                let max_c = self.constants.boomerang.max_charge_time_s;
                 let p = &mut self.players[idx];
                 p.charging = true;
-                p.charge_timer = (p.charge_timer + dt * charge_mult)
-                    .min(self.constants.boomerang.max_charge_time_s);
+                p.charge_timer = (p.charge_timer + dt * charge_mult).min(max_c);
+                // Record 10-frame pre-release rotation ring buffer for authentic flick curve!
+                if p.charge_timer > 0.05 && move_mag > 0.1 {
+                    p.push_aim_dir(act.move_x / move_mag, act.move_y / move_mag);
+                }
             } else if prev_hold && self.players[idx].charging {
-                // Release -> Throw!
                 self.throw_boomerang(idx);
             }
         } else {
-            // Unarmed: tap/press throw_hold triggers recall (or explosive detonation on recall)
+            // Unarmed: holding throw_hold charges telekinetic retrieve pull (Player.cs:1829-1847)
             self.players[idx].charging = false;
             self.players[idx].charge_timer = 0.0;
-            if act.throw_hold && !prev_hold {
-                self.recall_player_boomerangs(idx);
+            self.players[idx].clear_aim_queue();
+
+            let has_recallable_disc = self.boomerangs.iter().any(|b| {
+                b.active
+                    && b.owner_id == idx as u8
+                    && (!b.explosive || self.constants.powerups.explosive.detonates_on_recall)
+            });
+
+            if act.throw_hold && has_recallable_disc {
+                let first_press = !prev_hold || self.players[idx].retrieve_charge <= 0.0;
+                if first_press {
+                    self.players[idx].retrieve_charge = 0.22;
+                    let px = self.players[idx].x;
+                    let py = self.players[idx].y;
+                    self.events.push(SimEvent {
+                        event_type: "recall",
+                        tick: self.tick,
+                        killer_id: Some(idx as u8),
+                        victim_id: None,
+                        cause: None,
+                        x: px,
+                        y: py,
+                    });
+                    // Optional recall detonation only if constants explicitly enable it
+                    if self.constants.powerups.explosive.detonates_on_recall {
+                        let mut to_det = Vec::new();
+                        for b_idx in 0..MAX_BOOMERANGS {
+                            let b = self.boomerangs[b_idx];
+                            if b.active && b.owner_id == idx as u8 && b.explosive && b.age >= 0.05 {
+                                to_det.push(b_idx);
+                            }
+                        }
+                        for b_idx in to_det {
+                            self.detonate_boomerang(b_idx);
+                        }
+                    }
+                } else {
+                    self.players[idx].retrieve_charge =
+                        (self.players[idx].retrieve_charge + dt / 2.5).min(1.4);
+                }
+            } else {
+                self.players[idx].retrieve_charge = 0.0;
             }
         }
 
@@ -756,26 +1027,45 @@ impl SimWorld {
             None => {
                 self.players[idx].charging = false;
                 self.players[idx].charge_timer = 0.0;
+                self.players[idx].clear_aim_queue();
                 return;
             }
         };
 
+        // Real Boomerang Fu charge curve (EaseIn over [min_charge_time_s, max_charge_time_s])
         let min_c = self.constants.boomerang.min_charge_time_s;
         let max_c = self.constants.boomerang.max_charge_time_s;
-        let span = (max_c - min_c).max(1e-4);
-        let charge_ratio = ((self.players[idx].charge_timer - min_c) / span).clamp(0.0, 1.0);
-        let speed = self.constants.boomerang.tap_throw_speed
-            + (self.constants.boomerang.max_charge_throw_speed
-                - self.constants.boomerang.tap_throw_speed)
-                * charge_ratio;
+        let charge_timer = self.players[idx].charge_timer;
+        let aim_power = if charge_timer < min_c {
+            0.0
+        } else {
+            let t = ((charge_timer - min_c) / (max_c - min_c).max(1e-4)).clamp(0.0, 1.0);
+            1.0 - (FRAC_PI_2 * t).cos()
+        };
+
+        let base_limit = self.constants.boomerang.tap_throw_speed;
+        let max_limit = self.constants.boomerang.max_charge_throw_speed;
+        let speed_limit = base_limit + (max_limit - base_limit) * aim_power;
+        let throw_duration = 0.45 - 0.15 * aim_power;
+        let base_throw_force = self.disc_throw_force();
+        let throw_strength = base_throw_force * (1.0 + aim_power);
+        let init_spd = (throw_strength / DISC_MASS * self.dt) * 9.0;
 
         let facing = self.players[idx].facing;
+        let dir_x = facing.cos();
+        let dir_y = facing.sin();
         let spawn_offset = self.constants.movement.player_radius + 0.15;
-        let bx = self.players[idx].x + facing.cos() * spawn_offset;
-        let by = self.players[idx].y + facing.sin() * spawn_offset;
+        let bx = self.players[idx].x + dir_x * spawn_offset;
+        let by = self.players[idx].y + dir_y * spawn_offset;
+
+        let spin_angle_deg = self.players[idx].compute_flick_spin_deg();
         let explosive = self.players[idx].has_powerup(PowerUpKind::Explosive);
+        let fuse_s = self.constants.powerups.explosive.fuse_after_impact_s;
         let id = self.next_boomerang_id;
         self.next_boomerang_id += 1;
+
+        let vx = dir_x * init_spd + self.players[idx].vx;
+        let vy = dir_y * init_spd + self.players[idx].vy;
 
         self.boomerangs[slot] = Boomerang {
             active: true,
@@ -783,13 +1073,27 @@ impl SimWorld {
             owner_id: idx as u8,
             x: bx,
             y: by,
-            vx: facing.cos() * speed,
-            vy: facing.sin() * speed,
+            vx,
+            vy,
             spin_angle: 0.0,
-            state: BoomerangState::Flying,
+            state: BoomerangState::Throwing,
+            throw_dir_x: dir_x,
+            throw_dir_y: dir_y,
+            throw_timer: 0.0,
+            throw_duration,
+            throw_strength,
+            return_timer: 0.0,
+            speed_limit,
+            aim_power,
+            is_spinning: spin_angle_deg.abs() >= 5.0 && !explosive,
+            spin_angle_deg,
+            spin_timer: 0.0,
+            can_collide_with_owner: false,
+            public_timer: 0.0,
             bounces: 0,
             age: 0.0,
             explosive,
+            fuse_timer: if explosive { fuse_s } else { 0.0 },
             deflected_by: None,
             parry_grace_timer: 0.0,
         };
@@ -798,6 +1102,8 @@ impl SimWorld {
         p.boomerangs_held = p.boomerangs_held.saturating_sub(1);
         p.charging = false;
         p.charge_timer = 0.0;
+        p.clear_aim_queue();
+        p.aim_move_lag = 1.0; // Real 0.5s release ramp (Actor.cs:143)
 
         self.events.push(SimEvent {
             event_type: "throw",
@@ -810,42 +1116,6 @@ impl SimWorld {
         });
     }
 
-    fn recall_player_boomerangs(&mut self, idx: usize) {
-        let mut to_detonate: Vec<usize> = Vec::new();
-        let mut recalled_any = false;
-        for b_idx in 0..MAX_BOOMERANGS {
-            if !self.boomerangs[b_idx].active || self.boomerangs[b_idx].owner_id != idx as u8 {
-                continue;
-            }
-            let b = &mut self.boomerangs[b_idx];
-            if b.explosive && self.constants.powerups.explosive.detonates_on_recall && b.age >= 0.05 {
-                to_detonate.push(b_idx);
-                continue;
-            }
-            if b.state != BoomerangState::Returning {
-                b.state = BoomerangState::Returning;
-                b.deflected_by = None;
-                recalled_any = true;
-            }
-        }
-        if recalled_any {
-            let px = self.players[idx].x;
-            let py = self.players[idx].y;
-            self.events.push(SimEvent {
-                event_type: "recall",
-                tick: self.tick,
-                killer_id: Some(idx as u8),
-                victim_id: None,
-                cause: None,
-                x: px,
-                y: py,
-            });
-        }
-        for b_idx in to_detonate {
-            self.detonate_boomerang(b_idx);
-        }
-    }
-
     fn detonate_boomerang(&mut self, b_idx: usize) {
         if !self.boomerangs[b_idx].active {
             return;
@@ -854,16 +1124,31 @@ impl SimWorld {
         let bx = b.x;
         let by = b.y;
         let owner_id = b.owner_id;
-        let blast_r = self.constants.powerups.explosive.blast_radius;
-        let kills_owner = self.constants.powerups.explosive.kills_owner;
         let killer = b.deflected_by.or(Some(owner_id));
+        let blast_r = self.constants.powerups.explosive.blast_radius;
 
-        // Deactivate boomerang and return slot to owner if alive so they aren't permanently disarmed
         self.boomerangs[b_idx].active = false;
         self.boomerangs[b_idx].state = BoomerangState::Inactive;
-        let owner = &mut self.players[owner_id as usize];
-        if owner.alive && owner.boomerangs_held < owner.max_boomerangs {
-            owner.boomerangs_held += 1;
+
+        // Schedule owner's explosive boomerang respawn after 1.75s (Disc.cs)
+        if self.players[owner_id as usize].alive {
+            self.players[owner_id as usize].schedule_disc_respawn(EXPLOSIVE_RESPAWN_S);
+        }
+
+        // Spawn wall-occluded expanding Explosion (Explosion.prefab)
+        if let Some(ex_slot) = self.explosions.iter().position(|e| !e.active) {
+            self.explosions[ex_slot] = Explosion {
+                active: true,
+                x: bx,
+                y: by,
+                owner_id,
+                killer_id: killer,
+                timer: 0.0,
+                duration: EXPLOSION_DURATION_S,
+                lethal_duration: EXPLOSION_LETHAL_S,
+                radius_final: blast_r,
+                hit_players_mask: 0,
+            };
         }
 
         self.events.push(SimEvent {
@@ -876,16 +1161,19 @@ impl SimWorld {
             y: by,
         });
 
-        // Break props within blast radius
+        // Break any props that explicitly include "explosion" in breaks_on
         let num_props = self.arena.breakable_props.len();
         for prop_idx in 0..num_props {
-            if self.prop_broken[prop_idx] || !self.arena.breakable_props[prop_idx].breaks_on_explosion
+            if self.prop_broken[prop_idx]
+                || !self.arena.breakable_props[prop_idx].breaks_on_explosion
             {
                 continue;
             }
-            let (cx, cy, r) = self.arena.breakable_props[prop_idx].shape.center_and_radius();
+            let (cx, cy, r) = self.arena.breakable_props[prop_idx]
+                .shape
+                .center_and_radius();
             let d = ((cx - bx).powi(2) + (cy - by).powi(2)).sqrt();
-            if d <= blast_r + r {
+            if d <= blast_r + r && !self.segment_blocked_by_wall(bx, by, cx, cy) {
                 self.prop_broken[prop_idx] = true;
                 self.events.push(SimEvent {
                     event_type: "prop_break",
@@ -898,28 +1186,58 @@ impl SimWorld {
                 });
             }
         }
+    }
 
-        // Hit players within blast radius
+    fn step_explosions(&mut self, dt: f32) {
         let player_r = self.constants.movement.player_radius;
-        for target_idx in 0..NUM_PLAYERS {
-            if !self.players[target_idx].alive {
+        let kills_owner = self.constants.powerups.explosive.kills_owner;
+
+        for ex_idx in 0..MAX_EXPLOSIONS {
+            if !self.explosions[ex_idx].active {
                 continue;
             }
-            if target_idx == owner_id as usize && !kills_owner && b.deflected_by.is_none() {
+            self.explosions[ex_idx].timer += dt;
+            let ex = self.explosions[ex_idx];
+            if ex.timer >= ex.duration {
+                self.explosions[ex_idx].active = false;
                 continue;
             }
-            let dx = self.players[target_idx].x - bx;
-            let dy = self.players[target_idx].y - by;
-            if (dx * dx + dy * dy).sqrt() <= blast_r + player_r {
-                self.apply_lethal_hit(target_idx, killer, "explosion", false);
+            if ex.timer > ex.lethal_duration {
+                continue;
+            }
+            let cur_r = ex.current_radius();
+            for p_idx in 0..NUM_PLAYERS {
+                if !self.players[p_idx].alive {
+                    continue;
+                }
+                if (self.explosions[ex_idx].hit_players_mask & (1u8 << p_idx)) != 0 {
+                    continue;
+                }
+                if p_idx == ex.owner_id as usize && !kills_owner {
+                    continue;
+                }
+                let px = self.players[p_idx].x;
+                let py = self.players[p_idx].y;
+                let dist = ((px - ex.x).powi(2) + (py - ex.y).powi(2)).sqrt();
+                if dist <= cur_r + player_r && !self.segment_blocked_by_wall(ex.x, ex.y, px, py) {
+                    self.explosions[ex_idx].hit_players_mask |= 1u8 << p_idx;
+                    self.apply_lethal_hit(p_idx, ex.killer_id, "explosion", false);
+                }
             }
         }
     }
 
-    fn step_boomerangs(&mut self, actions: &[ParsedAction; NUM_PLAYERS], dt: f32) {
-        let boom_r = self.constants.boomerang.radius;
+    fn step_boomerangs(&mut self, dt: f32) {
+        let d = self.world_scale();
+        let boom_hit_r = self.constants.boomerang.radius;
+        let boom_wall_r = DISC_WALL_CAST_WU / d; // 0.2848 pd exact wall CircleCast radius
         let pickup_r = self.constants.boomerang.pickup_radius;
         let player_r = self.constants.movement.player_radius;
+        let min_owner_dist = MIN_DIST_FROM_OWNER_WU / d; // 2.563 pd
+        let relift_spd = RELIFT_SPEED_WU / d; // 12.816 pd/s
+        let prop_break_spd = PROP_BREAK_BOOM_SPEED_WU / d; // 8.544 pd/s
+        let base_throw_force = self.disc_throw_force();
+        let disc_drag_mult = (1.0 - DISC_DRAG * dt).clamp(0.0, 1.0);
         let bounds = self.arena.bounds.clone();
 
         for b_idx in 0..MAX_BOOMERANGS {
@@ -933,136 +1251,285 @@ impl SimWorld {
                     (self.boomerangs[b_idx].parry_grace_timer - dt).max(0.0);
             }
 
-            let owner_idx = self.boomerangs[b_idx].owner_id as usize;
-            let state = self.boomerangs[b_idx].state;
+            // Explosive grenade countdown fuse (Grenade.prefab: 1.33s)
+            if self.boomerangs[b_idx].explosive {
+                self.boomerangs[b_idx].fuse_timer -= dt;
+                if self.boomerangs[b_idx].fuse_timer <= 0.0 {
+                    self.detonate_boomerang(b_idx);
+                    continue;
+                }
+            }
 
+            let owner_idx = self.boomerangs[b_idx].owner_id as usize;
+            let owner_alive = self.players[owner_idx].alive;
+            let owner_x = self.players[owner_idx].x;
+            let owner_y = self.players[owner_idx].y;
+            let owner_retrieve = if owner_alive && !self.boomerangs[b_idx].explosive {
+                self.players[owner_idx].retrieve_charge
+            } else {
+                0.0
+            };
+
+            // Distance-based self-catch enable (Projectile.minDistanceFromOwner = 4.5 wu)
+            if !self.boomerangs[b_idx].can_collide_with_owner && owner_alive {
+                let dist_owner = ((owner_x - self.boomerangs[b_idx].x).powi(2)
+                    + (owner_y - self.boomerangs[b_idx].y).powi(2))
+                .sqrt();
+                if dist_owner > min_owner_dist {
+                    self.boomerangs[b_idx].can_collide_with_owner = true;
+                }
+            }
+
+            if !owner_alive {
+                self.boomerangs[b_idx].public_timer += dt;
+            }
+
+            let state = self.boomerangs[b_idx].state;
             match state {
                 BoomerangState::Inactive => {
                     self.boomerangs[b_idx].active = false;
                     continue;
                 }
                 BoomerangState::Dropped => {
-                    self.boomerangs[b_idx].vx = 0.0;
-                    self.boomerangs[b_idx].vy = 0.0;
-                    // Check pickup by owner (or any alive player with room if owner is dead)
-                    let bx = self.boomerangs[b_idx].x;
-                    let by = self.boomerangs[b_idx].y;
-                    if self.players[owner_idx].alive
-                        && self.players[owner_idx].boomerangs_held < self.players[owner_idx].max_boomerangs
-                    {
-                        let dx = self.players[owner_idx].x - bx;
-                        let dy = self.players[owner_idx].y - by;
-                        if (dx * dx + dy * dy).sqrt() <= pickup_r + player_r * 0.5 {
-                            self.players[owner_idx].boomerangs_held += 1;
-                            self.boomerangs[b_idx].active = false;
-                            self.boomerangs[b_idx].state = BoomerangState::Inactive;
+                    // Check if owner is telekinetically pulling dropped disc (Disc.CalculateRetrieve)
+                    if owner_retrieve > 0.0 {
+                        let dx = owner_x - self.boomerangs[b_idx].x;
+                        let dy = owner_y - self.boomerangs[b_idx].y;
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        if dist > 1e-4 {
+                            let u = owner_retrieve - 1.0;
+                            let quart_out = 1.0 - u * u * u * u;
+                            let factor = (quart_out - 0.2).clamp(0.0, 1.0);
+                            let accel = base_throw_force * factor / DISC_MASS;
+                            self.boomerangs[b_idx].vx += (dx / dist) * accel * dt;
+                            self.boomerangs[b_idx].vy += (dy / dist) * accel * dt;
+                            self.boomerangs[b_idx].vx *= disc_drag_mult;
+                            self.boomerangs[b_idx].vy *= disc_drag_mult;
+                            clamp_magnitude(
+                                &mut self.boomerangs[b_idx].vx,
+                                &mut self.boomerangs[b_idx].vy,
+                                self.boomerangs[b_idx].speed_limit,
+                            );
+                            let spd = (self.boomerangs[b_idx].vx.powi(2)
+                                + self.boomerangs[b_idx].vy.powi(2))
+                            .sqrt();
+                            if spd >= relift_spd && owner_retrieve > 0.1 {
+                                self.boomerangs[b_idx].state = BoomerangState::Returning;
+                                self.boomerangs[b_idx].return_timer =
+                                    self.boomerangs[b_idx].throw_duration;
+                                self.boomerangs[b_idx].can_collide_with_owner = true;
+                                self.boomerangs[b_idx].deflected_by = None;
+                            }
                         }
-                    } else if !self.players[owner_idx].alive {
-                        for p_idx in 0..NUM_PLAYERS {
-                            if self.players[p_idx].alive
-                                && self.players[p_idx].boomerangs_held < self.players[p_idx].max_boomerangs
-                            {
-                                let dx = self.players[p_idx].x - bx;
-                                let dy = self.players[p_idx].y - by;
-                                if (dx * dx + dy * dy).sqrt() <= pickup_r + player_r * 0.5 {
-                                    self.players[p_idx].boomerangs_held += 1;
-                                    self.boomerangs[b_idx].active = false;
-                                    self.boomerangs[b_idx].state = BoomerangState::Inactive;
-                                    break;
+                    } else {
+                        self.boomerangs[b_idx].vx = 0.0;
+                        self.boomerangs[b_idx].vy = 0.0;
+                    }
+
+                    // Ground pickup check (owner, or public after 1.0s if owner dead)
+                    if !self.boomerangs[b_idx].explosive {
+                        let bx = self.boomerangs[b_idx].x;
+                        let by = self.boomerangs[b_idx].y;
+                        if owner_alive
+                            && self.players[owner_idx].boomerangs_held
+                                < self.players[owner_idx].max_boomerangs
+                        {
+                            let dist = ((owner_x - bx).powi(2) + (owner_y - by).powi(2)).sqrt();
+                            if dist <= pickup_r {
+                                self.players[owner_idx].boomerangs_held += 1;
+                                self.boomerangs[b_idx].active = false;
+                                self.boomerangs[b_idx].state = BoomerangState::Inactive;
+                                continue;
+                            }
+                        } else if !owner_alive && self.boomerangs[b_idx].public_timer >= 1.0 {
+                            for p_idx in 0..NUM_PLAYERS {
+                                if self.players[p_idx].alive
+                                    && self.players[p_idx].boomerangs_held
+                                        < self.players[p_idx].max_boomerangs
+                                {
+                                    let dist = ((self.players[p_idx].x - bx).powi(2)
+                                        + (self.players[p_idx].y - by).powi(2))
+                                    .sqrt();
+                                    if dist <= pickup_r {
+                                        self.players[p_idx].boomerangs_held += 1;
+                                        self.boomerangs[b_idx].active = false;
+                                        self.boomerangs[b_idx].state = BoomerangState::Inactive;
+                                        break;
+                                    }
                                 }
+                            }
+                            if !self.boomerangs[b_idx].active {
+                                continue;
                             }
                         }
                     }
-                    continue;
-                }
-                BoomerangState::Flying => {
-                    // Mid-flight curve steering by owner's movement direction
-                    let spd = (self.boomerangs[b_idx].vx.powi(2) + self.boomerangs[b_idx].vy.powi(2)).sqrt();
-                    if spd > 1e-3 {
-                        if self.boomerangs[b_idx].deflected_by.is_none() && self.players[owner_idx].alive {
-                            let act = actions[owner_idx];
-                            let move_len = (act.move_x * act.move_x + act.move_y * act.move_y).sqrt();
-                            if move_len > 0.1 {
-                                let vx_hat = self.boomerangs[b_idx].vx / spd;
-                                let vy_hat = self.boomerangs[b_idx].vy / spd;
-                                let mx_hat = act.move_x / move_len;
-                                let my_hat = act.move_y / move_len;
-                                let cross = vx_hat * my_hat - vy_hat * mx_hat;
-                                let dtheta = cross * self.constants.boomerang.curve_steering_rate_rad_s * dt;
-                                let ca = dtheta.cos();
-                                let sa = dtheta.sin();
-                                let nvx = self.boomerangs[b_idx].vx * ca - self.boomerangs[b_idx].vy * sa;
-                                let nvy = self.boomerangs[b_idx].vx * sa + self.boomerangs[b_idx].vy * ca;
-                                self.boomerangs[b_idx].vx = nvx;
-                                self.boomerangs[b_idx].vy = nvy;
-                            }
-                        }
-                        // Flight deceleration
-                        let new_spd = (spd - self.constants.boomerang.flight_deceleration * dt).max(0.0);
-                        if new_spd <= self.constants.boomerang.drop_speed_threshold {
-                            self.boomerangs[b_idx].vx = 0.0;
-                            self.boomerangs[b_idx].vy = 0.0;
-                            self.boomerangs[b_idx].state = BoomerangState::Dropped;
-                            continue;
-                        } else {
-                            let scale = new_spd / spd;
-                            self.boomerangs[b_idx].vx *= scale;
-                            self.boomerangs[b_idx].vy *= scale;
-                        }
-                    } else {
-                        self.boomerangs[b_idx].state = BoomerangState::Dropped;
+
+                    // If stationary on ground, skip substep flight
+                    if self.boomerangs[b_idx].vx.abs() < 1e-4
+                        && self.boomerangs[b_idx].vy.abs() < 1e-4
+                    {
                         continue;
                     }
                 }
+                BoomerangState::Throwing => {
+                    if self.boomerangs[b_idx].throw_timer < self.boomerangs[b_idx].throw_duration {
+                        self.boomerangs[b_idx].throw_timer += dt;
+                        let t = (self.boomerangs[b_idx].throw_timer
+                            / self.boomerangs[b_idx].throw_duration.max(1e-4))
+                        .min(1.0);
+                        let ease_in = 1.0 - (FRAC_PI_2 * t).cos();
+                        let f = self.boomerangs[b_idx].throw_strength * (1.0 - ease_in);
+                        let tx = self.boomerangs[b_idx].throw_dir_x;
+                        let ty = self.boomerangs[b_idx].throw_dir_y;
+                        self.boomerangs[b_idx].vx += tx * (f / DISC_MASS) * dt;
+                        self.boomerangs[b_idx].vy += ty * (f / DISC_MASS) * dt;
+                    } else {
+                        // EndThrow() (Disc.cs:916-940): explosive goes Free; normal AUTOMATICALLY returns!
+                        if self.boomerangs[b_idx].explosive || !owner_alive {
+                            self.boomerangs[b_idx].state = BoomerangState::Free;
+                        } else {
+                            self.boomerangs[b_idx].can_collide_with_owner = true;
+                            self.boomerangs[b_idx].state = BoomerangState::Returning;
+                            self.boomerangs[b_idx].return_timer = 0.0;
+                        }
+                    }
+                }
                 BoomerangState::Returning => {
-                    if !self.players[owner_idx].alive {
-                        // Owner died mid-recall -> drop in place
+                    if !owner_alive {
+                        self.boomerangs[b_idx].state = BoomerangState::Free;
+                    } else {
+                        let dx = owner_x - self.boomerangs[b_idx].x;
+                        let dy = owner_y - self.boomerangs[b_idx].y;
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        if dist > 1e-4 {
+                            let rx = dx / dist;
+                            let ry = dy / dist;
+                            let dur = self.boomerangs[b_idx].throw_duration.max(1e-4);
+                            let f = if self.boomerangs[b_idx].return_timer < dur {
+                                self.boomerangs[b_idx].return_timer += dt;
+                                let t = (self.boomerangs[b_idx].return_timer / dur).min(1.0);
+                                base_throw_force * (1.0 - (FRAC_PI_2 * t).cos())
+                            } else {
+                                base_throw_force
+                            };
+                            self.boomerangs[b_idx].vx += rx * (f / DISC_MASS) * dt;
+                            self.boomerangs[b_idx].vy += ry * (f / DISC_MASS) * dt;
+                        }
+                    }
+                }
+                BoomerangState::Free => {
+                    // Coasts freely under drag; owner telekinetic retrieve can pull it back!
+                    if owner_retrieve > 0.0 {
+                        let dx = owner_x - self.boomerangs[b_idx].x;
+                        let dy = owner_y - self.boomerangs[b_idx].y;
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        if dist > 1e-4 {
+                            let u = owner_retrieve - 1.0;
+                            let quart_out = 1.0 - u * u * u * u;
+                            let factor = (quart_out - 0.2).clamp(0.0, 1.0);
+                            let accel = base_throw_force * factor / DISC_MASS;
+                            self.boomerangs[b_idx].vx += (dx / dist) * accel * dt;
+                            self.boomerangs[b_idx].vy += (dy / dist) * accel * dt;
+                            self.boomerangs[b_idx].can_collide_with_owner = true;
+                            self.boomerangs[b_idx].deflected_by = None;
+                        }
+                    }
+                }
+            }
+
+            // ApplySpin curve (Disc.cs:981-1005) while unbounced in Throwing/Returning
+            let cur_state = self.boomerangs[b_idx].state;
+            if self.boomerangs[b_idx].is_spinning
+                && (cur_state == BoomerangState::Throwing || cur_state == BoomerangState::Returning)
+            {
+                self.boomerangs[b_idx].spin_timer += dt;
+                let switch_t = self.boomerangs[b_idx].throw_duration * 1.2;
+                let spin_deg = self.boomerangs[b_idx].spin_angle_deg;
+                let mag_force = base_throw_force * (spin_deg.abs() / 90.0);
+                let cur_speed =
+                    (self.boomerangs[b_idx].vx.powi(2) + self.boomerangs[b_idx].vy.powi(2)).sqrt();
+                let (px, py) = if self.boomerangs[b_idx].spin_timer <= switch_t {
+                    rotate_deg(
+                        self.boomerangs[b_idx].throw_dir_x,
+                        self.boomerangs[b_idx].throw_dir_y,
+                        -spin_deg.signum() * 90.0,
+                    )
+                } else {
+                    let dx = owner_x - self.boomerangs[b_idx].x;
+                    let dy = owner_y - self.boomerangs[b_idx].y;
+                    let dl = (dx * dx + dy * dy).sqrt().max(1e-4);
+                    rotate_deg(dx / dl, dy / dl, spin_deg.signum() * 90.0)
+                };
+                let ramp = if self.boomerangs[b_idx].spin_timer < switch_t {
+                    let u = self.boomerangs[b_idx].spin_timer / switch_t.max(1e-4) - 1.0;
+                    (1.0 + u * u * u).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                self.boomerangs[b_idx].vx += px * (mag_force * ramp / DISC_MASS) * dt;
+                self.boomerangs[b_idx].vy += py * (mag_force * ramp / DISC_MASS) * dt;
+                clamp_magnitude(
+                    &mut self.boomerangs[b_idx].vx,
+                    &mut self.boomerangs[b_idx].vy,
+                    cur_speed.max(1.0),
+                );
+            }
+
+            // Additional telekinetic retrieve boost if owner is pulling an already-Returning disc
+            if cur_state == BoomerangState::Returning && owner_retrieve > 0.0 {
+                let dx = owner_x - self.boomerangs[b_idx].x;
+                let dy = owner_y - self.boomerangs[b_idx].y;
+                let dist = (dx * dx + dy * dy).sqrt();
+                if dist > 1e-4 {
+                    let u = owner_retrieve - 1.0;
+                    let quart_out = 1.0 - u * u * u * u;
+                    let factor = (quart_out - 0.2).clamp(0.0, 1.0);
+                    let accel = base_throw_force * factor * 0.5 / DISC_MASS;
+                    self.boomerangs[b_idx].vx += (dx / dist) * accel * dt;
+                    self.boomerangs[b_idx].vy += (dy / dist) * accel * dt;
+                }
+            }
+
+            // MoveProjectile() drag & speed cap (all non-Dropped active discs)
+            if cur_state != BoomerangState::Dropped {
+                self.boomerangs[b_idx].vx *= disc_drag_mult;
+                self.boomerangs[b_idx].vy *= disc_drag_mult;
+                clamp_magnitude(
+                    &mut self.boomerangs[b_idx].vx,
+                    &mut self.boomerangs[b_idx].vy,
+                    self.boomerangs[b_idx].speed_limit,
+                );
+
+                // Transition Free -> Dropped when velocity drops below 10 wu/s (5.6961 pd/s)
+                if cur_state == BoomerangState::Free
+                    && owner_retrieve <= 0.0
+                    && !self.boomerangs[b_idx].explosive
+                {
+                    let spd = (self.boomerangs[b_idx].vx.powi(2)
+                        + self.boomerangs[b_idx].vy.powi(2))
+                    .sqrt();
+                    if spd < self.constants.boomerang.drop_speed_threshold {
                         self.boomerangs[b_idx].vx = 0.0;
                         self.boomerangs[b_idx].vy = 0.0;
                         self.boomerangs[b_idx].state = BoomerangState::Dropped;
                         continue;
                     }
-                    let ox = self.players[owner_idx].x;
-                    let oy = self.players[owner_idx].y;
-                    let dx = ox - self.boomerangs[b_idx].x;
-                    let dy = oy - self.boomerangs[b_idx].y;
-                    let dist = (dx * dx + dy * dy).sqrt();
-                    if dist <= pickup_r {
-                        if self.players[owner_idx].boomerangs_held < self.players[owner_idx].max_boomerangs {
-                            self.players[owner_idx].boomerangs_held += 1;
-                        }
-                        self.boomerangs[b_idx].active = false;
-                        self.boomerangs[b_idx].state = BoomerangState::Inactive;
-                        continue;
-                    }
-                    let desired_angle = dy.atan2(dx);
-                    let cur_spd = (self.boomerangs[b_idx].vx.powi(2) + self.boomerangs[b_idx].vy.powi(2)).sqrt();
-                    let next_spd = (cur_spd + self.constants.boomerang.recall_acceleration * dt)
-                        .min(self.constants.boomerang.recall_max_speed);
-                    let next_angle = if cur_spd < 1.0 {
-                        desired_angle
-                    } else {
-                        let cur_angle = self.boomerangs[b_idx].vy.atan2(self.boomerangs[b_idx].vx);
-                        let diff = wrap_angle(desired_angle - cur_angle);
-                        let max_turn = self.constants.boomerang.recall_homing_turn_rate_rad_s * dt;
-                        wrap_angle(cur_angle + diff.clamp(-max_turn, max_turn))
-                    };
-                    self.boomerangs[b_idx].vx = next_angle.cos() * next_spd;
-                    self.boomerangs[b_idx].vy = next_angle.sin() * next_spd;
                 }
             }
 
             // Spin visual angle
-            let spd = (self.boomerangs[b_idx].vx.powi(2) + self.boomerangs[b_idx].vy.powi(2)).sqrt();
-            self.boomerangs[b_idx].spin_angle =
-                (self.boomerangs[b_idx].spin_angle + (12.0 + spd * 0.9) * dt) % std::f32::consts::TAU;
+            let spd =
+                (self.boomerangs[b_idx].vx.powi(2) + self.boomerangs[b_idx].vy.powi(2)).sqrt();
+            self.boomerangs[b_idx].spin_angle = (self.boomerangs[b_idx].spin_angle
+                + (14.0 + spd * 0.85) * dt)
+                % std::f32::consts::TAU;
 
-            // Substepped movement for anti-tunneling wall ricochet & hit checks
+            // Substepped movement for anti-tunneling wall ricochet & hit detection
             let disp_x = self.boomerangs[b_idx].vx * dt;
             let disp_y = self.boomerangs[b_idx].vy * dt;
             let disp_len = (disp_x * disp_x + disp_y * disp_y).sqrt();
-            let max_step = (boom_r * 0.45).max(0.08);
-            let substeps = ((disp_len / max_step).ceil() as usize).clamp(1, 16);
+            let max_step = (boom_wall_r * 0.6).max(0.08);
+            let substeps = ((disp_len / max_step).ceil() as usize).clamp(1, 20);
             let sub_dt = dt / substeps as f32;
 
             'sub: for _ in 0..substeps {
@@ -1074,17 +1541,19 @@ impl SimWorld {
 
                 let bx = self.boomerangs[b_idx].x;
                 let by = self.boomerangs[b_idx].y;
-                let is_returning = self.boomerangs[b_idx].state == BoomerangState::Returning;
+                let cur_spd = (self.boomerangs[b_idx].vx.powi(2)
+                    + self.boomerangs[b_idx].vy.powi(2))
+                .sqrt();
 
-                // 1. Check breakable props
+                // 1. Check breakable props (DestructableObstacle breaks on fast boomerang > 15 wu/s)
                 let num_props = self.arena.breakable_props.len();
                 for prop_idx in 0..num_props {
                     if self.prop_broken[prop_idx] {
                         continue;
                     }
                     let prop = &self.arena.breakable_props[prop_idx];
-                    if let Some(mtv) = circle_shape_mtv(bx, by, boom_r, &prop.shape) {
-                        if prop.breaks_on_boomerang {
+                    if let Some(mtv) = circle_shape_mtv(bx, by, boom_wall_r, &prop.shape) {
+                        if prop.breaks_on_boomerang && cur_spd >= prop_break_spd {
                             let (cx, cy, _) = prop.shape.center_and_radius();
                             let killer = self.boomerangs[b_idx]
                                 .deflected_by
@@ -1099,128 +1568,80 @@ impl SimWorld {
                                 x: cx,
                                 y: cy,
                             });
-                            if self.boomerangs[b_idx].explosive {
-                                self.detonate_boomerang(b_idx);
-                                break 'sub;
-                            }
-                        } else if prop.blocks_boomerang && !is_returning {
+                        } else if prop.blocks_boomerang {
                             self.boomerangs[b_idx].x += mtv.push_x;
                             self.boomerangs[b_idx].y += mtv.push_y;
-                            let vn = self.boomerangs[b_idx].vx * mtv.normal_x
-                                + self.boomerangs[b_idx].vy * mtv.normal_y;
-                            if vn < 0.0 {
-                                let rest = self.constants.boomerang.wall_bounce_restitution;
-                                self.boomerangs[b_idx].vx =
-                                    (self.boomerangs[b_idx].vx - 2.0 * vn * mtv.normal_x) * rest;
-                                self.boomerangs[b_idx].vy =
-                                    (self.boomerangs[b_idx].vy - 2.0 * vn * mtv.normal_y) * rest;
-                            }
+                            self.handle_boomerang_wall_bounce(
+                                b_idx,
+                                mtv.normal_x,
+                                mtv.normal_y,
+                                owner_retrieve > 0.0,
+                            );
                         }
                     }
                 }
 
-                // 2. Solid wall collisions (only for Flying; Returning boomerangs home cleanly back to owner over walls)
-                if !is_returning {
-                    let mut hit_wall_normal: Option<(f32, f32)> = None;
-                    for wall in &self.arena.solid_walls {
-                        if let Some(mtv) = circle_shape_mtv(
-                            self.boomerangs[b_idx].x,
-                            self.boomerangs[b_idx].y,
-                            boom_r,
-                            wall,
-                        ) {
-                            self.boomerangs[b_idx].x += mtv.push_x;
-                            self.boomerangs[b_idx].y += mtv.push_y;
-                            hit_wall_normal = Some((mtv.normal_x, mtv.normal_y));
-                            break;
-                        }
-                    }
-
-                    // Also bounce off arena outer bounds if no perimeter wall caught it
-                    if hit_wall_normal.is_none() {
-                        if self.boomerangs[b_idx].x < bounds.min_x + boom_r {
-                            self.boomerangs[b_idx].x = bounds.min_x + boom_r;
-                            hit_wall_normal = Some((1.0, 0.0));
-                        } else if self.boomerangs[b_idx].x > bounds.max_x - boom_r {
-                            self.boomerangs[b_idx].x = bounds.max_x - boom_r;
-                            hit_wall_normal = Some((-1.0, 0.0));
-                        } else if self.boomerangs[b_idx].y < bounds.min_y + boom_r {
-                            self.boomerangs[b_idx].y = bounds.min_y + boom_r;
-                            hit_wall_normal = Some((0.0, 1.0));
-                        } else if self.boomerangs[b_idx].y > bounds.max_y - boom_r {
-                            self.boomerangs[b_idx].y = bounds.max_y - boom_r;
-                            hit_wall_normal = Some((0.0, -1.0));
-                        }
-                    }
-
-                    if let Some((nx, ny)) = hit_wall_normal {
-                        if self.boomerangs[b_idx].explosive {
-                            self.detonate_boomerang(b_idx);
-                            break 'sub;
-                        }
-                        if self.boomerangs[b_idx].bounces < self.constants.boomerang.max_wall_bounces {
-                            let vn = self.boomerangs[b_idx].vx * nx + self.boomerangs[b_idx].vy * ny;
-                            if vn < 0.0 {
-                                let rest = self.constants.boomerang.wall_bounce_restitution;
-                                self.boomerangs[b_idx].vx =
-                                    (self.boomerangs[b_idx].vx - 2.0 * vn * nx) * rest;
-                                self.boomerangs[b_idx].vy =
-                                    (self.boomerangs[b_idx].vy - 2.0 * vn * ny) * rest;
-                            }
-                            self.boomerangs[b_idx].bounces += 1;
-                        } else {
-                            self.boomerangs[b_idx].vx = 0.0;
-                            self.boomerangs[b_idx].vy = 0.0;
-                            self.boomerangs[b_idx].state = BoomerangState::Dropped;
-                            break 'sub;
-                        }
-                    }
-                } else {
-                    // Returning boomerang: keep within bounds and check owner catch
-                    self.boomerangs[b_idx].x = self.boomerangs[b_idx]
-                        .x
-                        .clamp(bounds.min_x + boom_r, bounds.max_x - boom_r);
-                    self.boomerangs[b_idx].y = self.boomerangs[b_idx]
-                        .y
-                        .clamp(bounds.min_y + boom_r, bounds.max_y - boom_r);
-                    if self.players[owner_idx].alive {
-                        let dx = self.players[owner_idx].x - self.boomerangs[b_idx].x;
-                        let dy = self.players[owner_idx].y - self.boomerangs[b_idx].y;
-                        if (dx * dx + dy * dy).sqrt() <= pickup_r {
-                            if self.players[owner_idx].boomerangs_held
-                                < self.players[owner_idx].max_boomerangs
-                            {
-                                self.players[owner_idx].boomerangs_held += 1;
-                            }
-                            self.boomerangs[b_idx].active = false;
-                            self.boomerangs[b_idx].state = BoomerangState::Inactive;
-                            break 'sub;
-                        }
+                // 2. Solid wall collisions (ACTIVE in ALL states including Returning & Retrieve!)
+                let mut hit_wall_normal: Option<(f32, f32)> = None;
+                for wall in &self.arena.solid_walls {
+                    if let Some(mtv) = circle_shape_mtv(
+                        self.boomerangs[b_idx].x,
+                        self.boomerangs[b_idx].y,
+                        boom_wall_r,
+                        wall,
+                    ) {
+                        self.boomerangs[b_idx].x += mtv.push_x;
+                        self.boomerangs[b_idx].y += mtv.push_y;
+                        hit_wall_normal = Some((mtv.normal_x, mtv.normal_y));
+                        break;
                     }
                 }
+                if hit_wall_normal.is_none() {
+                    if self.boomerangs[b_idx].x < bounds.min_x + boom_wall_r {
+                        self.boomerangs[b_idx].x = bounds.min_x + boom_wall_r;
+                        hit_wall_normal = Some((1.0, 0.0));
+                    } else if self.boomerangs[b_idx].x > bounds.max_x - boom_wall_r {
+                        self.boomerangs[b_idx].x = bounds.max_x - boom_wall_r;
+                        hit_wall_normal = Some((-1.0, 0.0));
+                    } else if self.boomerangs[b_idx].y < bounds.min_y + boom_wall_r {
+                        self.boomerangs[b_idx].y = bounds.min_y + boom_wall_r;
+                        hit_wall_normal = Some((0.0, 1.0));
+                    } else if self.boomerangs[b_idx].y > bounds.max_y - boom_wall_r {
+                        self.boomerangs[b_idx].y = bounds.max_y - boom_wall_r;
+                        hit_wall_normal = Some((0.0, -1.0));
+                    }
+                }
+                if let Some((nx, ny)) = hit_wall_normal {
+                    self.handle_boomerang_wall_bounce(b_idx, nx, ny, owner_retrieve > 0.0);
+                }
 
-                // 3. Catch own bouncing boomerang if returned near owner after self-delay
-                if !is_returning
+                // 3. Owner catch check (once can_collide_with_owner == true and not explosive)
+                if !self.boomerangs[b_idx].explosive
+                    && self.boomerangs[b_idx].can_collide_with_owner
                     && self.boomerangs[b_idx].deflected_by.is_none()
-                    && self.boomerangs[b_idx].age >= self.constants.boomerang.friendly_fire_self_delay_s
-                    && self.players[owner_idx].alive
-                    && self.players[owner_idx].boomerangs_held < self.players[owner_idx].max_boomerangs
+                    && owner_alive
+                    && self.players[owner_idx].boomerangs_held
+                        < self.players[owner_idx].max_boomerangs
                 {
-                    let dx = self.players[owner_idx].x - self.boomerangs[b_idx].x;
-                    let dy = self.players[owner_idx].y - self.boomerangs[b_idx].y;
+                    let dx = owner_x - self.boomerangs[b_idx].x;
+                    let dy = owner_y - self.boomerangs[b_idx].y;
                     if (dx * dx + dy * dy).sqrt() <= pickup_r {
                         self.players[owner_idx].boomerangs_held += 1;
+                        self.players[owner_idx].slash_cd =
+                            self.players[owner_idx].slash_cd.max(0.06);
                         self.boomerangs[b_idx].active = false;
                         self.boomerangs[b_idx].state = BoomerangState::Inactive;
                         break 'sub;
                     }
                 }
 
-                // 4. Player collision (with parry check first!)
-                let cur_spd = (self.boomerangs[b_idx].vx.powi(2) + self.boomerangs[b_idx].vy.powi(2)).sqrt();
-                let is_lethal_speed = cur_spd >= self.constants.boomerang.min_lethal_speed
-                    || (is_returning && cur_spd >= 2.0);
-                if !is_lethal_speed {
+                // 4. Player lethal collision (with active-slash mid-air PARRY check first!)
+                let cur_spd2 = (self.boomerangs[b_idx].vx.powi(2)
+                    + self.boomerangs[b_idx].vy.powi(2))
+                .sqrt();
+                if self.boomerangs[b_idx].state == BoomerangState::Dropped
+                    || cur_spd2 < self.constants.boomerang.min_lethal_speed
+                {
                     continue;
                 }
 
@@ -1229,17 +1650,14 @@ impl SimWorld {
                 let b_owner = self.boomerangs[b_idx].owner_id;
                 let b_deflected = self.boomerangs[b_idx].deflected_by;
                 let b_parry_grace = self.boomerangs[b_idx].parry_grace_timer;
-                let b_explosive = self.boomerangs[b_idx].explosive;
 
                 for p_idx in 0..NUM_PLAYERS {
                     if !self.players[p_idx].alive {
                         continue;
                     }
-                    // Self-hit rules
                     if p_idx == b_owner as usize && b_deflected.is_none() {
                         if !self.constants.combat.self_boomerang_can_kill
-                            || self.boomerangs[b_idx].age
-                                < self.constants.boomerang.friendly_fire_self_delay_s
+                            || !self.boomerangs[b_idx].can_collide_with_owner
                         {
                             continue;
                         }
@@ -1248,10 +1666,10 @@ impl SimWorld {
                         continue;
                     }
 
-                    // Check if player is actively slashing this incoming boomerang (mid-air parry!)
                     if self.is_player_slash_active(p_idx)
-                        && (self.players[p_idx].slash_parried_boomerangs_mask & (1u16 << b_idx)) == 0
-                        && self.is_in_slash_arc(p_idx, b_x, b_y, boom_r + 0.25)
+                        && (self.players[p_idx].slash_parried_boomerangs_mask & (1u16 << b_idx))
+                            == 0
+                        && self.is_in_slash_arc(p_idx, b_x, b_y, boom_hit_r + 0.3)
                     {
                         self.parry_boomerang(p_idx, b_idx);
                         continue;
@@ -1259,17 +1677,67 @@ impl SimWorld {
 
                     let dx = self.players[p_idx].x - b_x;
                     let dy = self.players[p_idx].y - b_y;
-                    if (dx * dx + dy * dy).sqrt() <= boom_r + player_r {
-                        if b_explosive {
-                            self.detonate_boomerang(b_idx);
-                            break 'sub;
-                        } else {
-                            let killer = b_deflected.or(Some(b_owner));
-                            self.apply_lethal_hit(p_idx, killer, "boomerang", false);
-                        }
+                    if (dx * dx + dy * dy).sqrt() <= boom_hit_r + player_r {
+                        let killer = b_deflected.or(Some(b_owner));
+                        self.apply_lethal_hit(p_idx, killer, "boomerang", false);
                     }
                 }
             }
+        }
+    }
+
+    fn handle_boomerang_wall_bounce(
+        &mut self,
+        b_idx: usize,
+        nx: f32,
+        ny: f32,
+        is_retrieving: bool,
+    ) {
+        let rest = self.constants.boomerang.wall_bounce_restitution;
+        let b = &mut self.boomerangs[b_idx];
+        let pre_vx = b.vx;
+        let pre_vy = b.vy;
+        let vn = pre_vx * nx + pre_vy * ny;
+
+        if vn < 0.0 {
+            if is_retrieving {
+                // Slide smoothly along wall when telekinetically pulled so it navigates corners
+                b.vx = (pre_vx - 1.25 * vn * nx) * 0.92;
+                b.vy = (pre_vy - 1.25 * vn * ny) * 0.92;
+            } else {
+                b.vx = (pre_vx - 2.0 * vn * nx) * rest;
+                b.vy = (pre_vy - 2.0 * vn * ny) * rest;
+            }
+        }
+        b.is_spinning = false;
+        b.can_collide_with_owner = true;
+        b.bounces += 1;
+
+        match b.state {
+            BoomerangState::Throwing => {
+                // Bank-shot keeps driving along reflected direction (Disc.cs:Bounce)
+                let spd = (b.vx * b.vx + b.vy * b.vy).sqrt();
+                if spd > 1e-3 {
+                    b.throw_dir_x = b.vx / spd;
+                    b.throw_dir_y = b.vy / spd;
+                }
+                b.throw_timer = (b.throw_timer - 0.01).max(0.0);
+            }
+            BoomerangState::Returning => {
+                // Returning disc hitting a wall transitions to Free unless actively retrieved
+                if !is_retrieving {
+                    let owner = &self.players[b.owner_id as usize];
+                    let rdx = owner.x - b.x;
+                    let rdy = owner.y - b.y;
+                    let rlen = (rdx * rdx + rdy * rdy).sqrt().max(1e-4);
+                    let pre_len = (pre_vx * pre_vx + pre_vy * pre_vy).sqrt().max(1e-4);
+                    let dot = (rdx / rlen) * (pre_vx / pre_len) + (rdy / rlen) * (pre_vy / pre_len);
+                    if dot > 0.01 {
+                        b.state = BoomerangState::Free;
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -1292,8 +1760,17 @@ impl SimWorld {
         if !bypass_shield_and_invuln && self.players[victim_idx].consume_shield() {
             self.players[victim_idx].invuln_timer =
                 self.constants.powerups.shield.break_invulnerable_s;
+            // Knockback & brief stun on shield break (Player.ShieldTakesDamage:2466)
             if let Some(kid) = killer_id {
                 if kid as usize != victim_idx {
+                    let dx = vx - self.players[kid as usize].x;
+                    let dy = vy - self.players[kid as usize].y;
+                    let dl = (dx * dx + dy * dy).sqrt().max(1e-4);
+                    let kb = self.actor_speed_limit() * 0.65;
+                    self.players[victim_idx].vx += (dx / dl) * kb;
+                    self.players[victim_idx].vy += (dy / dl) * kb;
+                    self.players[victim_idx].stun_timer =
+                        self.players[victim_idx].stun_timer.max(0.25);
                     self.players[kid as usize].shield_breaks_dealt += 1;
                     self.players[kid as usize].tick_shield_breaks_dealt += 1;
                 }
@@ -1310,7 +1787,6 @@ impl SimWorld {
             return;
         }
 
-        // Kill victim
         let p = &mut self.players[victim_idx];
         p.alive = false;
         p.vx = 0.0;
@@ -1318,6 +1794,7 @@ impl SimWorld {
         p.dashing = false;
         p.slashing = false;
         p.charging = false;
+        p.retrieve_charge = 0.0;
         p.tick_died = true;
 
         if let Some(kid) = killer_id {
@@ -1345,7 +1822,6 @@ impl SimWorld {
             self.book_spawn_timer -= dt;
             if self.book_spawn_timer <= 0.0 {
                 self.book_spawn_timer = self.constants.powerups.book_spawn_interval_s;
-                // Find free spawn slots
                 let n_spawns = self.arena.powerup_spawns.len();
                 let mut free_slots: Vec<usize> = Vec::with_capacity(n_spawns);
                 for s in 0..n_spawns {
@@ -1374,7 +1850,6 @@ impl SimWorld {
             }
         }
 
-        // Check pickup
         let pickup_r = self.constants.powerups.book_pickup_radius;
         let max_stacked = self.constants.powerups.max_stacked;
         let extra_max = self.constants.powerups.extra_boomerang.max_boomerangs;
@@ -1414,7 +1889,7 @@ impl SimWorld {
         }
     }
 
-    fn step_lethal_hazards(&mut self) {
+    fn step_lethal_hazards(&mut self, dt: f32) {
         if !self.constants.combat.water_kills_player {
             return;
         }
@@ -1427,19 +1902,29 @@ impl SimWorld {
                 continue;
             }
             if crosses_water && self.players[p_idx].dashing {
+                self.players[p_idx].fall_timer = 0.0;
                 continue;
             }
             let px = self.players[p_idx].x;
             let py = self.players[p_idx].y;
+            let mut in_hazard_cause: Option<String> = None;
             for h_idx in 0..num_hazards {
                 if !self.arena.lethal_hazards[h_idx].kills_player {
                     continue;
                 }
                 if point_in_shape(px, py, &self.arena.lethal_hazards[h_idx].shape) {
-                    let cause = self.arena.lethal_hazards[h_idx].kind.clone();
-                    self.apply_lethal_hit(p_idx, None, &cause, !shield_blocks);
+                    in_hazard_cause = Some(self.arena.lethal_hazards[h_idx].kind.clone());
                     break;
                 }
+            }
+
+            if let Some(cause) = in_hazard_cause {
+                self.players[p_idx].fall_timer += dt;
+                if self.players[p_idx].fall_timer >= FALL_AFFORDANCE_S {
+                    self.apply_lethal_hit(p_idx, None, &cause, !shield_blocks);
+                }
+            } else {
+                self.players[p_idx].fall_timer = 0.0;
             }
         }
     }
@@ -1542,7 +2027,8 @@ impl SimWorld {
             }
 
             // 3. Active boomerangs up to 12 slots zero-padded (12 x 7 = 84 floats: indices 50..134)
-            let mut active_booms: [(f32, u32, usize); MAX_BOOMERANGS] = [(0.0, 0, 0); MAX_BOOMERANGS];
+            let mut active_booms: [(f32, u32, usize); MAX_BOOMERANGS] =
+                [(0.0, 0, 0); MAX_BOOMERANGS];
             let mut n_booms = 0usize;
             for b_idx in 0..MAX_BOOMERANGS {
                 let b = &self.boomerangs[b_idx];
@@ -1641,7 +2127,6 @@ impl SimWorld {
         }
     }
 
-    /// Helper: check if player circle overlaps any solid wall (for unit tests).
     pub fn player_overlaps_solid_wall(&self, idx: usize) -> bool {
         if idx >= NUM_PLAYERS {
             return false;
@@ -1650,13 +2135,17 @@ impl SimWorld {
         self.overlaps_any_solid_wall(self.players[idx].x, self.players[idx].y, r)
     }
 
-    /// Helper: verify all players are inside arena bounds and all values are finite.
     pub fn check_invariants(&self) -> Result<(), String> {
         let b = &self.arena.bounds;
         let r = self.constants.movement.player_radius;
         let eps = 1e-3;
         for p in &self.players {
-            if !p.x.is_finite() || !p.y.is_finite() || !p.vx.is_finite() || !p.vy.is_finite() || !p.facing.is_finite() {
+            if !p.x.is_finite()
+                || !p.y.is_finite()
+                || !p.vx.is_finite()
+                || !p.vy.is_finite()
+                || !p.facing.is_finite()
+            {
                 return Err(format!("Non-finite state on player {}", p.id));
             }
             if p.x < b.min_x + r - eps
@@ -1683,7 +2172,6 @@ impl SimWorld {
         Ok(())
     }
 
-    /// Helper: expose solid wall slice for debug/testing.
     #[allow(dead_code)]
     pub fn solid_walls(&self) -> &[Shape] {
         &self.arena.solid_walls

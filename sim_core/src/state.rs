@@ -6,8 +6,10 @@ use crate::config::{Arena, GameConstants};
 pub const NUM_PLAYERS: usize = 6;
 pub const MAX_BOOMERANGS: usize = 12;
 pub const MAX_BOOKS: usize = 4;
+pub const MAX_EXPLOSIONS: usize = 8;
 pub const OBS_DIM: usize = 179;
 pub const ACTION_DIM: usize = 5;
+pub const AIM_ROT_QUEUE_LEN: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -75,28 +77,49 @@ pub struct Player {
     pub facing: f32,
     pub alive: bool,
 
+    // Real Boomerang Fu movement/dash state
+    pub can_walk: bool,
+    pub can_rotate: bool,
+    pub stun_timer: f32,
+    pub aim_move_lag: f32,
+    pub fall_timer: f32,
+
     pub dashing: bool,
     pub dash_timer: f32,
     pub dash_total_duration: f32,
+    pub dash_force: f32,
     pub dash_dir_x: f32,
     pub dash_dir_y: f32,
     pub dash_cd: f32,
     pub invuln_timer: f32,
     pub phasing_wall: bool,
+    pub phasing_extensions: u8,
 
+    // Real Boomerang Fu slash/lunge state
     pub slashing: bool,
     pub slash_phase_timer: f32,
     pub slash_total_duration: f32,
     pub slash_cd: f32,
+    pub lunge_timer: f32,
+    pub lunge_lock_timer: f32,
+    pub lunge_dir_x: f32,
+    pub lunge_dir_y: f32,
     pub slash_hit_players_mask: u8,
     pub slash_parried_boomerangs_mask: u16,
+    pub dual_slash_used: bool,
 
+    // Real Boomerang Fu aim/charge/flick + telekinetic retrieve state
     pub charging: bool,
     pub charge_timer: f32,
     pub prev_throw_hold: bool,
+    pub retrieve_charge: f32,
+    pub aim_rot_queue: [(f32, f32); AIM_ROT_QUEUE_LEN],
+    pub aim_rot_head: usize,
+    pub aim_rot_len: usize,
 
     pub boomerangs_held: u8,
     pub max_boomerangs: u8,
+    pub disc_respawn_timers: [f32; 2],
 
     pub powerups: [bool; 5],
     pub powerup_count: u8,
@@ -107,7 +130,7 @@ pub struct Player {
     pub shield_breaks_dealt: u32,
     pub powerups_picked: u32,
 
-    // Per-tick reward signal counters (reset at start of each tick)
+    // Per-tick reward signal counters
     pub tick_kills: u8,
     pub tick_shield_breaks_dealt: u8,
     pub tick_parries: u8,
@@ -125,25 +148,42 @@ impl Player {
             vy: 0.0,
             facing,
             alive: true,
+            can_walk: true,
+            can_rotate: true,
+            stun_timer: 0.0,
+            aim_move_lag: 0.0,
+            fall_timer: 0.0,
             dashing: false,
             dash_timer: 0.0,
             dash_total_duration: 0.0,
+            dash_force: 0.0,
             dash_dir_x: 1.0,
             dash_dir_y: 0.0,
             dash_cd: 0.0,
             invuln_timer: 0.0,
             phasing_wall: false,
+            phasing_extensions: 0,
             slashing: false,
             slash_phase_timer: 0.0,
             slash_total_duration: 0.0,
             slash_cd: 0.0,
+            lunge_timer: 0.0,
+            lunge_lock_timer: 0.0,
+            lunge_dir_x: 1.0,
+            lunge_dir_y: 0.0,
             slash_hit_players_mask: 0,
             slash_parried_boomerangs_mask: 0,
+            dual_slash_used: false,
             charging: false,
             charge_timer: 0.0,
             prev_throw_hold: false,
+            retrieve_charge: 0.0,
+            aim_rot_queue: [(1.0, 0.0); AIM_ROT_QUEUE_LEN],
+            aim_rot_head: 0,
+            aim_rot_len: 0,
             boomerangs_held: 1,
             max_boomerangs: 1,
+            disc_respawn_timers: [0.0; 2],
             powerups: [false; 5],
             powerup_count: 0,
             powerup_stack: [0; 3],
@@ -162,6 +202,52 @@ impl Player {
     #[inline]
     pub fn has_powerup(&self, kind: PowerUpKind) -> bool {
         self.powerups[kind as usize]
+    }
+
+    pub fn push_aim_dir(&mut self, dx: f32, dy: f32) {
+        self.aim_rot_queue[self.aim_rot_head] = (dx, dy);
+        self.aim_rot_head = (self.aim_rot_head + 1) % AIM_ROT_QUEUE_LEN;
+        if self.aim_rot_len < AIM_ROT_QUEUE_LEN {
+            self.aim_rot_len += 1;
+        }
+    }
+
+    pub fn clear_aim_queue(&mut self) {
+        self.aim_rot_head = 0;
+        self.aim_rot_len = 0;
+    }
+
+    /// Compute pre-release flick spin angle in degrees clamped to [-90, 90] (Player.cs:1679-1688).
+    pub fn compute_flick_spin_deg(&self) -> f32 {
+        if self.aim_rot_len < 2 {
+            return 0.0;
+        }
+        let newest_idx = (self.aim_rot_head + AIM_ROT_QUEUE_LEN - 1) % AIM_ROT_QUEUE_LEN;
+        let oldest_idx = if self.aim_rot_len == AIM_ROT_QUEUE_LEN {
+            self.aim_rot_head
+        } else {
+            0
+        };
+        let (nx, ny) = self.aim_rot_queue[newest_idx];
+        let (ox, oy) = self.aim_rot_queue[oldest_idx];
+        let cross = ox * ny - oy * nx;
+        let dot = (ox * nx + oy * ny).clamp(-1.0, 1.0);
+        let deg = cross.atan2(dot).to_degrees().clamp(-90.0, 90.0);
+        if deg.abs() < 5.0 {
+            0.0
+        } else {
+            deg
+        }
+    }
+
+    pub fn schedule_disc_respawn(&mut self, delay_s: f32) {
+        for slot in &mut self.disc_respawn_timers {
+            if *slot <= 0.0 {
+                *slot = delay_s;
+                return;
+            }
+        }
+        self.disc_respawn_timers[0] = delay_s;
     }
 
     pub fn grant_powerup(&mut self, kind: PowerUpKind, max_stacked: u8, extra_max_booms: u8) -> bool {
@@ -226,16 +312,18 @@ impl Player {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoomerangState {
     Inactive,
-    Flying,
+    Throwing,
     Returning,
+    Free,
     Dropped,
 }
 
 impl BoomerangState {
+    /// Replay JSON v1 compatible state string ("flying" | "returning" | "dropped").
     pub fn as_str(self) -> &'static str {
         match self {
             BoomerangState::Inactive => "inactive",
-            BoomerangState::Flying => "flying",
+            BoomerangState::Throwing | BoomerangState::Free => "flying",
             BoomerangState::Returning => "returning",
             BoomerangState::Dropped => "dropped",
         }
@@ -253,9 +341,26 @@ pub struct Boomerang {
     pub vy: f32,
     pub spin_angle: f32,
     pub state: BoomerangState,
+
+    // Real Boomerang Fu Disc/Projectile fields
+    pub throw_dir_x: f32,
+    pub throw_dir_y: f32,
+    pub throw_timer: f32,
+    pub throw_duration: f32,
+    pub throw_strength: f32,
+    pub return_timer: f32,
+    pub speed_limit: f32,
+    pub aim_power: f32,
+    pub is_spinning: bool,
+    pub spin_angle_deg: f32,
+    pub spin_timer: f32,
+    pub can_collide_with_owner: bool,
+    pub public_timer: f32,
+
     pub bounces: u32,
     pub age: f32,
     pub explosive: bool,
+    pub fuse_timer: f32,
     pub deflected_by: Option<u8>,
     pub parry_grace_timer: f32,
 }
@@ -272,12 +377,69 @@ impl Boomerang {
             vy: 0.0,
             spin_angle: 0.0,
             state: BoomerangState::Inactive,
+            throw_dir_x: 1.0,
+            throw_dir_y: 0.0,
+            throw_timer: 0.0,
+            throw_duration: 0.45,
+            throw_strength: 108.2251,
+            return_timer: 0.0,
+            speed_limit: 25.6323,
+            aim_power: 0.0,
+            is_spinning: false,
+            spin_angle_deg: 0.0,
+            spin_timer: 0.0,
+            can_collide_with_owner: false,
+            public_timer: 0.0,
             bounces: 0,
             age: 0.0,
             explosive: false,
+            fuse_timer: 0.0,
             deflected_by: None,
             parry_grace_timer: 0.0,
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Explosion {
+    pub active: bool,
+    pub x: f32,
+    pub y: f32,
+    pub owner_id: u8,
+    pub killer_id: Option<u8>,
+    pub timer: f32,
+    pub duration: f32,
+    pub lethal_duration: f32,
+    pub radius_final: f32,
+    pub hit_players_mask: u8,
+}
+
+impl Explosion {
+    pub fn empty() -> Self {
+        Self {
+            active: false,
+            x: 0.0,
+            y: 0.0,
+            owner_id: 0,
+            killer_id: None,
+            timer: 0.0,
+            duration: 0.8,
+            lethal_duration: 0.7,
+            radius_final: 6.8353,
+            hit_players_mask: 0,
+        }
+    }
+
+    /// Explosion.prefab radiusCurve: (0.0, 0.0) -> (0.257, 0.699) -> (1.0, 1.0).
+    #[inline]
+    pub fn current_radius(&self) -> f32 {
+        let t = (self.timer / self.duration.max(1e-4)).clamp(0.0, 1.0);
+        let frac = if t <= 0.257 {
+            (t / 0.257) * 0.699
+        } else {
+            0.699 + ((t - 0.257) / (1.0 - 0.257)) * (1.0 - 0.699)
+        };
+        self.radius_final * frac
     }
 }
 
@@ -333,6 +495,7 @@ pub struct SimWorld {
     pub players: [Player; NUM_PLAYERS],
     pub boomerangs: [Boomerang; MAX_BOOMERANGS],
     pub books: [PowerUpBook; MAX_BOOKS],
+    pub explosions: [Explosion; MAX_EXPLOSIONS],
     pub prop_broken: Vec<bool>,
 
     pub book_spawn_timer: f32,
@@ -348,7 +511,9 @@ pub struct SimWorld {
 impl SimWorld {
     pub fn new(constants: GameConstants, arena: Arena, seed: u64, active_players: usize) -> Self {
         let dt = 1.0 / (constants.meta.sim_hz.max(1) as f32);
-        let max_ticks = (constants.competition_rules.max_round_duration_s * constants.meta.sim_hz as f32).round() as u32;
+        let max_ticks =
+            (constants.competition_rules.max_round_duration_s * constants.meta.sim_hz as f32)
+                .round() as u32;
         let cx = arena.bounds.center_x();
         let cy = arena.bounds.center_y();
         let hw = arena.bounds.width() * 0.5;
@@ -374,6 +539,7 @@ impl SimWorld {
             players,
             boomerangs: [Boomerang::empty(); MAX_BOOMERANGS],
             books: [PowerUpBook::empty(); MAX_BOOKS],
+            explosions: [Explosion::empty(); MAX_EXPLOSIONS],
             prop_broken,
             book_spawn_timer: 0.0,
             next_boomerang_id: 1,
@@ -406,11 +572,13 @@ impl SimWorld {
         for b in &mut self.books {
             *b = PowerUpBook::empty();
         }
+        for ex in &mut self.explosions {
+            *ex = Explosion::empty();
+        }
         for broken in &mut self.prop_broken {
             *broken = false;
         }
 
-        // Deterministic Fisher-Yates shuffle of spawn indices using ChaCha8Rng
         let n_spawns = self.arena.player_spawns.len();
         let mut spawn_indices: Vec<usize> = (0..n_spawns).collect();
         use rand::Rng;
@@ -427,7 +595,6 @@ impl SimWorld {
             } else {
                 (cx, cy)
             };
-            // Face toward arena center initially
             let facing = (cy - sy).atan2(cx - sx);
             let mut p = Player::new(i as u8, sx, sy, facing);
             if i >= self.active_players {

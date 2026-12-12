@@ -1,4 +1,4 @@
-"""Phase 2 physics, mechanics, PettingZoo API, determinism, and replay schema tests."""
+"""Phase 2 physics, real C# movement/boomerang feel, PettingZoo API, determinism, and replay tests."""
 
 from __future__ import annotations
 
@@ -19,12 +19,12 @@ def _zero_actions() -> np.ndarray:
 
 
 def test_pettingzoo_parallel_api() -> None:
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard")
+    env = BoomerangFuEnv(arena_id="rooms")
     parallel_api_test(env, num_cycles=250)
 
 
 def test_observation_and_action_space_contracts() -> None:
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard")
+    env = BoomerangFuEnv(arena_id="rooms")
     obs, _ = env.reset(seed=123)
 
     assert env.possible_agents == [f"player_{i}" for i in range(6)]
@@ -43,44 +43,70 @@ def test_observation_and_action_space_contracts() -> None:
         np.testing.assert_allclose(act_sp.low, [-1.0, -1.0, 0.0, 0.0, 0.0])
         np.testing.assert_allclose(act_sp.high, [1.0, 1.0, 1.0, 1.0, 1.0])
 
-        # Verify self lidar rays + zone radius are in [0, 1]
         assert np.all(o[146:179] >= 0.0)
         assert np.all(o[146:179] <= 1.0)
         assert math.isclose(float(o[178]), 1.0, rel_tol=1e-5)
 
 
+def test_real_movement_unarmed_boost_and_charge_foot_plant() -> None:
+    env = BoomerangFuEnv(arena_id="temple", active_players=2)
+    env.reset(seed=10)
+    sim = env.sim
+
+    # Open corridor in temple: place player 0 armed, player 1 unarmed (spawned boomerang away)
+    sim.debug_set_player_pose(0, -10.0, 0.0, 0.0)
+    sim.debug_set_player_pose(1, -10.0, -2.5, 0.0)
+    sim.debug_spawn_boomerang(1, 0.0, -2.5, 0.0, 0.0, False)
+
+    # Walk east for 25 ticks -> unarmed player should run ~15% faster than armed player
+    act = _zero_actions()
+    act[0] = [1.0, 0.0, 0.0, 0.0, 0.0]
+    act[1] = [1.0, 0.0, 0.0, 0.0, 0.0]
+    for _ in range(25):
+        sim.step(act)
+    snap = sim.get_snapshot()
+    assert snap["players"][1]["vx"] > snap["players"][0]["vx"] * 1.10, (
+        f"Expected unarmed speed boost (+15%), got armed={snap['players'][0]['vx']}, unarmed={snap['players'][1]['vx']}"
+    )
+
+    # Feet plant while charging throw (aimSpeed = 0)
+    sim.debug_set_player_pose(0, -5.0, 0.0, 0.0)
+    act = _zero_actions()
+    act[0] = [1.0, 0.0, 1.0, 0.0, 0.0]  # move east while holding throw
+    for _ in range(15):
+        sim.step(act)
+    p0 = sim.get_snapshot()["players"][0]
+    assert abs(p0["x"] - (-5.0)) < 0.05, f"Player should plant feet while charging, moved to x={p0['x']}"
+
+
 def test_dash_never_tunnels_through_solid_wall() -> None:
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard")
+    env = BoomerangFuEnv(arena_id="rooms", active_players=1)
     env.reset(seed=1)
     sim = env.sim
 
-    # bamboo_wall_nw is OBB at cx=-4.8, cy=3.2, half_w=1.6, half_h=0.6 -> y in [2.6, 3.8]
-    # Place player 0 south of wall facing directly north (+pi/2)
-    sim.debug_set_player_pose(0, -4.8, 1.9, math.pi / 2.0)
+    # cracked_stonewall_02_1 in rooms: cx=-5.6961, cy=4.8416, angle=pi/2 -> spans x in [-7.83,-3.56], y in [4.56, 5.13]
+    sim.debug_set_player_pose(0, -5.7, 3.6, math.pi / 2.0)
 
     act = _zero_actions()
-    act[0] = [0.0, 1.0, 0.0, 1.0, 0.0]  # dash north
+    act[0] = [0.0, 1.0, 0.0, 1.0, 0.0]  # dash north straight into stone wall
     sim.step(act)
 
-    # Continue holding north through full dash duration
     act[0] = [0.0, 1.0, 0.0, 0.0, 0.0]
-    for _ in range(25):
+    for _ in range(30):
         sim.step(act)
         sim.check_invariants()
-        snap = sim.get_snapshot()
-        p0 = snap["players"][0]
-        # Must remain strictly south of wall bottom edge (2.6) minus player_radius (0.5)
-        assert p0["y"] <= 2.15, f"Player tunneled into/past solid wall: y={p0['y']}"
+        p0 = sim.get_snapshot()["players"][0]
+        assert p0["y"] <= 4.15, f"Player tunneled into/past solid wall: y={p0['y']}"
         assert not sim.player_overlaps_solid_wall(0)
 
 
 def test_dash_through_walls_phases_cleanly_without_getting_stuck() -> None:
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard")
+    env = BoomerangFuEnv(arena_id="rooms", active_players=1)
     env.reset(seed=2)
     sim = env.sim
 
-    # Place player 0 just south of bamboo_wall_nw (y in [2.6, 3.8], thickness 1.2)
-    sim.debug_set_player_pose(0, -4.8, 1.9, math.pi / 2.0)
+    # Same interior wall cracked_stonewall_02_1 (y in [4.56, 5.13])
+    sim.debug_set_player_pose(0, -5.7, 3.6, math.pi / 2.0)
     assert sim.debug_grant_powerup(0, "dash_through_walls")
 
     act = _zero_actions()
@@ -88,41 +114,39 @@ def test_dash_through_walls_phases_cleanly_without_getting_stuck() -> None:
     sim.step(act)
 
     act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
-    for _ in range(25):
+    for _ in range(30):
         sim.step(act)
         sim.check_invariants()
 
     p0 = sim.get_snapshot()["players"][0]
-    assert p0["y"] >= 4.2, f"Expected player to phase cleanly past wall (y>=4.2), got y={p0['y']}"
+    assert p0["y"] >= 5.6, f"Expected player to phase cleanly past wall (y>=5.6), got y={p0['y']}"
     assert not sim.player_overlaps_solid_wall(0), "Player stuck inside solid wall after phasing"
 
-    # Also verify Dash Through Walls cannot escape outer perimeter wall
-    sim.debug_set_player_pose(0, 0.0, 7.5, math.pi / 2.0)
+    # Also verify Dash Through Walls cannot escape arena outer bounds
+    sim.debug_set_player_pose(0, 0.0, 12.2, math.pi / 2.0)
     act[0] = [0.0, 1.0, 0.0, 1.0, 0.0]
     sim.step(act)
     act[0] = [0.0, 1.0, 0.0, 0.0, 0.0]
-    for _ in range(25):
+    for _ in range(35):
         sim.step(act)
         sim.check_invariants()
     p0_after = sim.get_snapshot()["players"][0]
-    assert p0_after["y"] <= 8.5, f"Escaped perimeter bounds: y={p0_after['y']}"
+    assert p0_after["y"] <= 13.5, f"Escaped perimeter bounds: y={p0_after['y']}"
 
 
-def test_boomerang_throw_curve_and_recall_always_returns_to_owner() -> None:
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard")
+def test_boomerang_auto_return_apex_and_telekinetic_retrieve() -> None:
+    # 1. Open throw automatically transitions Throwing -> Returning and whips back into owner's hand!
+    env = BoomerangFuEnv(arena_id="crate_yard", active_players=1)
     env.reset(seed=3)
     sim = env.sim
 
-    # Place player 0 on west side facing east along a clear lane (y=1.0), then move behind wall before recall
-    sim.debug_set_player_pose(0, -8.5, 1.0, 0.0)
-    # Move other players out of line of fire
-    for pid in range(1, 6):
-        sim.debug_set_player_pose(pid, -9.0 + pid * 1.5, -6.5, 0.0)
+    # Open horizontal lane along y = -11.5 in crate_yard (south of rocks)
+    sim.debug_set_player_pose(0, -8.5, -11.5, 0.0)
 
-    # Charge throw for 25 ticks, then release
+    # Tap throw east (charge 2 ticks, release)
     act = _zero_actions()
     act[0] = [0.0, 0.0, 1.0, 0.0, 0.0]
-    for _ in range(25):
+    for _ in range(2):
         sim.step(act)
     act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
     sim.step(act)
@@ -132,45 +156,85 @@ def test_boomerang_throw_curve_and_recall_always_returns_to_owner() -> None:
     assert len(snap["boomerangs"]) == 1
     assert any(e["type"] == "throw" for e in snap["events"])
 
-    # Let it fly far across the arena while player moves north behind bamboo_wall_nw
-    act[0] = [0.0, 1.0, 0.0, 0.0, 0.0]
-    for _ in range(35):
-        sim.step(act)
-
-    # Tap throw_hold while unarmed -> recall!
-    act[0] = [0.0, 0.0, 1.0, 0.0, 0.0]
-    sim.step(act)
-    snap_recall = sim.get_snapshot()
-    assert any(e["type"] == "recall" for e in snap_recall["events"])
-    assert snap_recall["boomerangs"][0]["returning"] is True
-    assert snap_recall["boomerangs"][0]["state"] == "returning"
-
-    # Wait for boomerang to home back to owner (even across center pillar / walls)
-    act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
-    returned = False
-    for _ in range(180):
+    saw_returning = False
+    caught = False
+    max_x = -8.5
+    for _ in range(140):
         sim.step(act)
         s = sim.get_snapshot()
+        if s["boomerangs"]:
+            b = s["boomerangs"][0]
+            max_x = max(max_x, b["x"])
+            if b["returning"]:
+                saw_returning = True
         if s["players"][0]["boomerangs_held"] == 1 and len(s["boomerangs"]) == 0:
-            returned = True
+            caught = True
             break
-    assert returned, "Recalled boomerang failed to return to owner"
+    assert max_x > -1.0, f"Boomerang did not fly out far enough: max_x={max_x}"
+    assert saw_returning, "Normal boomerang should automatically transition to Returning at apex"
+    assert caught, "Returning boomerang should whip back cleanly into owner's hand"
+
+    # 2. Telekinetic Retrieve lifts a Dropped disc off the floor back to owner!
+    sim.debug_set_player_pose(0, -8.5, -11.5, 0.0)
+    # Spawn slow boomerang 6 pd away so it drops to floor
+    sim.debug_spawn_boomerang(0, -2.5, -11.5, 0.5, 0.0, False)
+    for _ in range(5):
+        sim.step(act)
+    assert sim.get_snapshot()["boomerangs"][0]["state"] == "dropped"
+
+    # Hold throw_hold while unarmed -> telekinetic pull!
+    act[0] = [0.0, 0.0, 1.0, 0.0, 0.0]
+    saw_recall_event = False
+    retrieved = False
+    for _ in range(120):
+        sim.step(act)
+        s = sim.get_snapshot()
+        if any(e["type"] == "recall" for e in s["events"]):
+            saw_recall_event = True
+        if s["players"][0]["boomerangs_held"] == 1 and len(s["boomerangs"]) == 0:
+            retrieved = True
+            break
+    assert saw_recall_event, "Expected recall event on telekinetic pull"
+    assert retrieved, "Telekinetic retrieve failed to pull dropped disc back to owner"
+
+
+def test_pre_release_flick_curves_boomerang() -> None:
+    env = BoomerangFuEnv(arena_id="crate_yard", active_players=1)
+    env.reset(seed=33)
+    sim = env.sim
+
+    sim.debug_set_player_pose(0, -8.5, -8.54, 0.0)
+    act = _zero_actions()
+    # Aim east for 6 ticks, then flick northeast -> north over next 6 ticks while charging, then release
+    for i in range(12):
+        ang = 0.0 if i < 6 else (i - 5) * 0.14
+        act[0] = [math.cos(ang), math.sin(ang), 1.0, 0.0, 0.0]
+        sim.step(act)
+    # Release
+    act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
+    sim.step(act)
+    b0 = sim.get_snapshot()["boomerangs"][0]
+    init_dir = math.atan2(b0["vy"], b0["vx"])
+
+    # Step 15 ticks and check velocity angle curved noticeably
+    for _ in range(15):
+        sim.step(act)
+    b1 = sim.get_snapshot()["boomerangs"][0]
+    later_dir = math.atan2(b1["vy"], b1["vx"])
+    angle_delta = abs(math.atan2(math.sin(later_dir - init_dir), math.cos(later_dir - init_dir)))
+    assert angle_delta > 0.15, f"Expected pre-release flick to curve boomerang flight, delta={angle_delta:.3f} rad"
 
 
 def test_mid_air_parry_deflects_without_killing() -> None:
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard")
+    env = BoomerangFuEnv(arena_id="crate_yard", active_players=2)
     env.reset(seed=4)
     sim = env.sim
 
-    # Place player 1 at (0.0, 4.0) facing left (pi), spawn enemy boomerang from player 0 flying right toward player 1
-    sim.debug_set_player_pose(0, -8.0, 4.0, 0.0)
-    sim.debug_set_player_pose(1, 0.0, 4.0, math.pi)
-    for pid in range(2, 6):
-        sim.debug_set_player_pose(pid, -9.0 + pid * 2.0, -6.5, 0.0)
+    # Open horizontal lane along y = -11.5 in crate_yard (no rocks in deflection path)
+    sim.debug_set_player_pose(0, -8.5, -11.5, 0.0)
+    sim.debug_set_player_pose(1, 0.0, -11.5, math.pi)
+    sim.debug_spawn_boomerang(0, -1.6, -11.5, 24.0, 0.0, False)
 
-    sim.debug_spawn_boomerang(0, -1.6, 4.0, 15.0, 0.0, False)
-
-    # Player 1 triggers slash immediately so active frames intercept the incoming boomerang
     parried = False
     deflected_vx = 0.0
     act = _zero_actions()
@@ -188,25 +252,21 @@ def test_mid_air_parry_deflects_without_killing() -> None:
             break
 
     assert parried, "Expected mid-air parry event"
-    assert deflected_vx < -15.0, f"Expected boomerang deflected left (vx < -15), got vx={deflected_vx}"
+    assert deflected_vx < -20.0, f"Expected boomerang deflected left (vx < -20), got vx={deflected_vx}"
 
 
 def test_all_five_powerups_and_max_three_stacking() -> None:
-    # 1. Shield absorbs 1 lethal hit, grants i-frames, then second hit kills
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard")
+    # 1. Shield absorbs 1 lethal hit, grants 0.85s i-frames, then second hit kills
+    env = BoomerangFuEnv(arena_id="crate_yard", active_players=2)
     env.reset(seed=5)
     sim = env.sim
-    sim.debug_set_player_pose(0, -2.0, 0.0, 0.0)
-    sim.debug_set_player_pose(1, -0.7, 0.0, math.pi)
-    for pid in range(2, 6):
-        sim.debug_set_player_pose(pid, -8.0 + pid * 2.0, -6.5, 0.0)
-
+    sim.debug_set_player_pose(0, -2.0, -8.54, 0.0)
+    sim.debug_set_player_pose(1, -0.7, -8.54, math.pi)
     assert sim.debug_grant_powerup(1, "shield")
-    obs = sim.get_observations()
-    assert obs[1, 10] == 1.0  # shield one-hot index 0
+    assert sim.get_observations()[1, 10] == 1.0  # shield index 0
 
     act = _zero_actions()
-    act[0] = [0.0, 0.0, 0.0, 0.0, 1.0]  # player 0 slashes player 1
+    act[0] = [0.0, 0.0, 0.0, 0.0, 1.0]
     shield_broke = False
     for step_i in range(15):
         if step_i > 0:
@@ -220,12 +280,12 @@ def test_all_five_powerups_and_max_three_stacking() -> None:
     assert sim.get_snapshot()["players"][1]["alive"] is True
     assert sim.get_snapshot()["players"][1]["shield"] is False
 
-    # Wait out i-frames & slash cooldown, then slash again -> kill!
+    # Wait out 0.85s i-frames + slash cooldown (~60 ticks), then slash again -> kill!
     act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
-    for _ in range(35):
+    for _ in range(60):
         sim.step(act)
-    sim.debug_set_player_pose(0, -2.0, 0.0, 0.0)
-    sim.debug_set_player_pose(1, -0.7, 0.0, math.pi)
+    sim.debug_set_player_pose(0, -2.0, -8.54, 0.0)
+    sim.debug_set_player_pose(1, -0.7, -8.54, math.pi)
     act[0] = [0.0, 0.0, 0.0, 0.0, 1.0]
     killed = False
     for step_i in range(15):
@@ -237,91 +297,76 @@ def test_all_five_powerups_and_max_three_stacking() -> None:
             break
     assert killed
 
-    # 2. Caffeinated increases run speed & reduces dash cooldown
+    # 2. Caffeinated increases run speed by 1.4x
     env.reset(seed=6)
     sim = env.sim
-    sim.debug_set_player_pose(0, -8.0, 4.5, 0.0)
-    sim.debug_set_player_pose(1, -8.0, -4.5, 0.0)
+    sim.debug_set_player_pose(0, -8.5, -8.54, 0.0)
+    sim.debug_set_player_pose(1, -8.5, 8.54, 0.0)
     assert sim.debug_grant_powerup(1, "caffeinated")
     assert sim.get_observations()[1, 11] == 1.0  # caffeinated index 1
 
     act = _zero_actions()
     act[0] = [1.0, 0.0, 0.0, 0.0, 0.0]
     act[1] = [1.0, 0.0, 0.0, 0.0, 0.0]
-    for _ in range(20):
+    for _ in range(25):
         sim.step(act)
     snap = sim.get_snapshot()
-    assert snap["players"][1]["x"] > snap["players"][0]["x"] + 0.5
+    assert snap["players"][1]["x"] > snap["players"][0]["x"] + 0.8
 
     # 3. Extra Boomerang allows carrying & throwing 2 boomerangs simultaneously
     env.reset(seed=7)
     sim = env.sim
-    sim.debug_set_player_pose(0, -8.0, 4.0, 0.0)
-    for pid in range(1, 6):
-        sim.debug_set_player_pose(pid, -8.0 + pid * 2.0, -6.5, 0.0)
+    sim.debug_set_player_pose(0, -8.5, -8.54, 0.0)
+    sim.debug_set_player_pose(1, 8.5, 8.54, 0.0)
     assert sim.debug_grant_powerup(0, "extra_boomerang")
     assert sim.get_observations()[0, 12] == 1.0  # extra_boomerang index 2
     assert sim.get_snapshot()["players"][0]["boomerangs_held"] == 2
 
     act = _zero_actions()
-    # Throw #1
-    act[0] = [0.0, 0.0, 1.0, 0.0, 0.0]
-    sim.step(act)
-    act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
-    sim.step(act)
-    # Throw #2
-    act[0] = [0.0, 0.0, 1.0, 0.0, 0.0]
-    sim.step(act)
-    act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
-    sim.step(act)
+    for _ in range(2):
+        act[0] = [0.0, 0.0, 1.0, 0.0, 0.0]
+        sim.step(act)
+        act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
+        sim.step(act)
     snap = sim.get_snapshot()
     assert snap["players"][0]["boomerangs_held"] == 0
     assert len(snap["boomerangs"]) == 2
 
-    # 4. Explosive detonates AoE on wall impact AND on recall
+    # 4. Explosive Grenade: 1.33s fuse, wall-occluded expanding blast, kills unoccluded enemy & respawns disc
+    env = BoomerangFuEnv(arena_id="crate_yard", active_players=3)
     env.reset(seed=8)
     sim = env.sim
-    sim.debug_set_player_pose(0, -4.8, 0.5, math.pi / 2.0)
-    # Victim standing near bamboo_wall_nw (-4.8, 3.2) within blast radius
-    sim.debug_set_player_pose(1, -3.5, 2.0, 0.0)
-    for pid in range(2, 6):
-        sim.debug_set_player_pose(pid, -8.0 + pid * 2.0, -6.5, 0.0)
+    # Rock at (2.848, -2.848, half=1.424) spans x in [1.42, 4.27], y in [-4.27, -1.42]
+    # Place explosive disc at (0.0, -2.85):
+    # - Player 1 at (0.0, 0.5) is ~3.35 pd away in clear LOS -> MUST DIE
+    # - Player 2 at (5.2, -2.85) is 5.2 pd away (within 6.84 pd radius) BUT behind the rock -> MUST SURVIVE!
+    # - Player 0 (owner) far away at (-8.5, 8.5) -> survives and disc respawns after 1.75s!
+    sim.debug_set_player_pose(0, -8.5, 8.54, 0.0)
+    sim.debug_set_player_pose(1, 0.0, 0.5, 0.0)
+    sim.debug_set_player_pose(2, 5.2, -2.85, 0.0)
     assert sim.debug_grant_powerup(0, "explosive")
     assert sim.get_observations()[0, 13] == 1.0  # explosive index 3
+    sim.debug_spawn_boomerang(0, 0.0, -2.85, 0.1, 0.0, True)
 
     act = _zero_actions()
-    act[0] = [0.0, 0.0, 1.0, 0.0, 0.0]
-    for _ in range(5):
-        sim.step(act)
-    act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
     exploded = False
-    for _ in range(30):
+    for _ in range(110):  # 1.33s = 80 ticks + expansion
         sim.step(act)
         snap = sim.get_snapshot()
         if any(e["type"] == "explosion" for e in snap["events"]):
             exploded = True
-            break
-    assert exploded, "Expected explosive boomerang to detonate on wall impact"
-    assert sim.get_snapshot()["players"][1]["alive"] is False, "AoE blast should kill nearby enemy"
+    assert exploded, "Expected explosive grenade to detonate after 1.33s fuse"
+    snap_end = sim.get_snapshot()
+    assert snap_end["players"][1]["alive"] is False, "Unoccluded enemy inside blast radius must die"
+    assert snap_end["players"][2]["alive"] is True, "Wall-occluded enemy behind rock must survive explosion"
 
-    # Recall detonation check
-    env.reset(seed=9)
-    sim = env.sim
-    sim.debug_set_player_pose(0, -8.0, 0.0, 0.0)
-    sim.debug_set_player_pose(1, -3.5, 0.8, 0.0)
-    for pid in range(2, 6):
-        sim.debug_set_player_pose(pid, -8.0 + pid * 2.0, -6.5, 0.0)
-    assert sim.debug_grant_powerup(0, "explosive")
-    sim.debug_spawn_boomerang(0, -4.0, 0.5, 10.0, 0.0, True)
-
-    act = _zero_actions()
-    act[0] = [0.0, 0.0, 1.0, 0.0, 0.0]  # unarmed recall -> detonates explosive boomerang
-    sim.step(act)
-    snap = sim.get_snapshot()
-    assert any(e["type"] == "explosion" for e in snap["events"])
-    assert snap["players"][1]["alive"] is False
+    # Wait 1.75s (105 ticks) for explosive boomerang respawn on player 0
+    for _ in range(110):
+        sim.step(act)
+    assert sim.get_snapshot()["players"][0]["boomerangs_held"] == 1, "Explosive disc should respawn after 1.75s"
 
     # 5. Max 3 stacked power-ups cap
+    env = BoomerangFuEnv(arena_id="crate_yard", active_players=2)
     env.reset(seed=10)
     sim = env.sim
     assert sim.debug_grant_powerup(0, "shield") is True
@@ -333,12 +378,12 @@ def test_all_five_powerups_and_max_three_stacking() -> None:
 
 
 def test_breakable_props() -> None:
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard")
+    env = BoomerangFuEnv(arena_id="crate_yard", active_players=1)
     env.reset(seed=11)
     sim = env.sim
 
-    # bc_crate_nw is at (-2.5, 1.8)
-    sim.debug_set_player_pose(0, -4.0, 1.8, 0.0)
+    # crate_yard_prop_01 is wood_crate at (-7.7855, -1.4378)
+    sim.debug_set_player_pose(0, -9.2, -1.44, 0.0)
     act = _zero_actions()
     act[0] = [0.0, 0.0, 0.0, 0.0, 1.0]  # slash east at crate
     broke = False
@@ -347,70 +392,66 @@ def test_breakable_props() -> None:
             act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
         sim.step(act)
         snap = sim.get_snapshot()
-        if "bc_crate_nw" in snap["broken_prop_ids"]:
+        if "crate_yard_prop_01" in snap["broken_prop_ids"]:
             broke = True
             assert any(e["type"] == "prop_break" for e in snap["events"])
             break
-    assert broke, "Expected slash to break bamboo crate"
+    assert broke, "Expected slash to break wood crate in crate_yard"
 
 
-def test_water_hazard_kills_player_but_boomerang_flies_over() -> None:
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard")
+def test_water_hazard_kills_player_with_affordance_and_boomerang_flies_over() -> None:
+    env = BoomerangFuEnv(arena_id="rooms", active_players=2)
     env.reset(seed=12)
     sim = env.sim
 
-    # koi_pond_north is at cx=0.0, cy=6.2, half_w=2.4, half_h=1.0 -> x in [-2.4, 2.4], y in [5.2, 7.2]
-    # Test 1: boomerang flies cleanly over koi pond without bouncing/stopping
-    sim.debug_set_player_pose(0, -4.0, 6.2, 0.0)
-    for pid in range(1, 6):
-        sim.debug_set_player_pose(pid, -8.0 + pid * 2.0, -6.5, 0.0)
-    sim.debug_spawn_boomerang(0, -3.2, 6.2, 22.0, 0.0, False)
+    # West water pond in rooms: x in [-13.33, -6.93], y in [-2.20, 2.04] (clear east entry at y = 0.0)
+    # 1. Boomerang flies cleanly over water pond (spawn > pickup_radius from owner)
+    sim.debug_set_player_pose(0, -3.5, 0.0, math.pi)
+    sim.debug_set_player_pose(1, 5.0, 0.0, 0.0)
+    sim.debug_spawn_boomerang(0, -6.5, 0.0, -25.0, 0.0, False)
 
     act = _zero_actions()
-    crossed_pond = False
-    for _ in range(30):
+    crossed_water = False
+    for _ in range(45):
         sim.step(act)
         booms = sim.get_snapshot()["boomerangs"]
-        if booms and booms[0]["x"] > 2.5:
-            crossed_pond = True
+        if booms and booms[0]["x"] < -11.5:
+            crossed_water = True
             break
-    assert crossed_pond, "Boomerang should fly cleanly over water hazard"
+    assert crossed_water, "Boomerang should fly cleanly over water pond"
 
-    # Test 2: walking player into water dies with cause='water'
-    sim.debug_set_player_pose(0, 0.0, 4.9, math.pi / 2.0)
-    act[0] = [0.0, 1.0, 0.0, 0.0, 0.0]
+    # 2. Walking into water kills player after 0.33s fall affordance
+    sim.debug_set_player_pose(0, -6.2, 0.0, math.pi)
+    act[0] = [-1.0, 0.0, 0.0, 0.0, 0.0]
     died_water = False
-    for _ in range(30):
+    for _ in range(50):
         sim.step(act)
         snap = sim.get_snapshot()
         if any(e["type"] == "kill" and e["victim_id"] == 0 and e["cause"] == "water" for e in snap["events"]):
             died_water = True
             break
-    assert died_water, "Walking into water hazard should kill player"
+    assert died_water, "Walking into water hazard should kill player after fall affordance"
 
 
 def test_sudden_death_shrinks_after_45s_and_kills_outside() -> None:
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard")
+    env = BoomerangFuEnv(arena_id="rooms")
     env.reset(seed=13)
     sim = env.sim
 
     initial_r = sim.zone_radius
-    # Advance to tick 2700 (45.0s)
-    sim.debug_set_tick(2700)
+    sim.debug_set_tick(2700)  # 45.0s
     # Place player 0 near outer corner so shrinking zone hits them first, others near center
-    sim.debug_set_player_pose(0, -10.5, 7.0, 0.0)
+    sim.debug_set_player_pose(0, -10.25, 7.40, 0.0)
     for pid in range(1, 6):
-        sim.debug_set_player_pose(pid, -1.8 + pid * 0.6, 2.0, 0.0)
+        sim.debug_set_player_pose(pid, -2.5 + pid * 1.0, 0.0, 0.0)
 
     act = _zero_actions()
     for _ in range(120):
         sim.step(act)
+    assert sim.zone_radius < initial_r - 3.0, "Sudden death zone should shrink after 45s"
 
-    assert sim.zone_radius < initial_r - 1.5, "Sudden death zone should shrink after 45s"
-
-    # Keep stepping until player 0 dies to sudden death
     sd_kill = False
-    for _ in range(400):
+    for _ in range(500):
         sim.step(act)
         snap = sim.get_snapshot()
         if any(e["type"] == "kill" and e["victim_id"] == 0 and e["cause"] == "sudden_death" for e in snap["events"]):
@@ -421,7 +462,7 @@ def test_sudden_death_shrinks_after_45s_and_kills_outside() -> None:
 
 def test_bit_identical_determinism() -> None:
     def run_episode(seed: int) -> tuple[list[np.ndarray], list[dict], dict]:
-        env = BoomerangFuEnv(arena_id="stone_temple")
+        env = BoomerangFuEnv(arena_id="temple")
         obs, _ = env.reset(seed=seed)
         bots = {
             "player_0": RandomBot(seed=10),
@@ -454,7 +495,7 @@ def test_bit_identical_determinism() -> None:
 
 
 def test_replay_save_load_and_schema_validation(tmp_path: Path) -> None:
-    env = BoomerangFuEnv(arena_id="island_bridge", record_replay=True)
+    env = BoomerangFuEnv(arena_id="toaster", record_replay=True)
     obs, _ = env.reset(seed=42)
     bots = {
         "player_0": ChaserBot(seed=1),
@@ -478,11 +519,11 @@ def test_replay_save_load_and_schema_validation(tmp_path: Path) -> None:
     assert errors == [], f"Replay validation failed: {errors}"
     assert loaded["schema_version"] == 1
     assert loaded["hz"] == 60
-    assert loaded["arena_id"] == "island_bridge"
+    assert loaded["arena_id"] == "toaster"
     assert len(loaded["frames"]) >= 2
 
 
-@pytest.mark.parametrize("arena_id", ["bamboo_courtyard", "stone_temple", "island_bridge"])
+@pytest.mark.parametrize("arena_id", ["rooms", "temple", "crate_yard", "pinball", "toaster"])
 def test_all_arenas_load_and_step_cleanly(arena_id: str) -> None:
     env = BoomerangFuEnv(arena_id=arena_id)
     obs, _ = env.reset(seed=99)
@@ -497,7 +538,7 @@ def test_all_arenas_load_and_step_cleanly(arena_id: str) -> None:
 
 def test_active_players_solo_and_duel() -> None:
     # 1. Solo mode (active_players=1): only player_0 spawns alive, no auto-end, no sudden-death shrink
-    env = BoomerangFuEnv(arena_id="bamboo_courtyard", active_players=1)
+    env = BoomerangFuEnv(arena_id="toaster", active_players=1)
     obs, _ = env.reset(seed=55)
     assert env.agents == ["player_0"]
     assert list(obs.keys()) == ["player_0"]
@@ -511,7 +552,6 @@ def test_active_players_solo_and_duel() -> None:
         assert snap0["players"][pid]["kills"] == 0
 
     initial_zone = env.sim.zone_radius
-    # Advance past 45s sudden-death threshold; round must stay alive and zone must not shrink
     env.sim.debug_set_tick(2750)
     idle = {"player_0": np.zeros(5, dtype=np.float32)}
     for _ in range(120):
@@ -522,10 +562,10 @@ def test_active_players_solo_and_duel() -> None:
     assert not env.sim.done
     assert math.isclose(env.sim.zone_radius, initial_zone, rel_tol=1e-6)
 
-    # Walking player_0 into koi_pond_north ends solo run cleanly
-    env.sim.debug_set_player_pose(0, 0.0, 4.9, math.pi / 2.0)
+    # Walking player_0 into toaster water_2 from south (clear of wall_10) ends solo run cleanly
+    env.sim.debug_set_player_pose(0, 12.8, -11.2, math.pi / 2.0)
     walk_n = {"player_0": np.array([0.0, 1.0, 0.0, 0.0, 0.0], dtype=np.float32)}
-    for _ in range(40):
+    for _ in range(55):
         if not env.agents:
             break
         env.step(walk_n)
@@ -533,7 +573,7 @@ def test_active_players_solo_and_duel() -> None:
     assert env.agents == []
 
     # 2. Duel mode (active_players=2 via reset options): 2 alive, ends when 1 remains
-    obs2, _ = env.reset(seed=56, options={"active_players": 2})
+    obs2, _ = env.reset(seed=56, options={"arena_id": "crate_yard", "active_players": 2})
     assert env.agents == ["player_0", "player_1"]
     assert list(obs2.keys()) == ["player_0", "player_1"]
     snap2 = env.get_snapshot()
@@ -543,9 +583,8 @@ def test_active_players_solo_and_duel() -> None:
         assert snap2["players"][pid]["alive"] is False
         assert snap2["players"][pid]["boomerangs_held"] == 0
 
-    # Player 0 slashes Player 1 -> round ends with winner_id == 0
-    env.sim.debug_set_player_pose(0, -2.0, 0.0, 0.0)
-    env.sim.debug_set_player_pose(1, -0.7, 0.0, math.pi)
+    env.sim.debug_set_player_pose(0, -2.0, -8.54, 0.0)
+    env.sim.debug_set_player_pose(1, -0.7, -8.54, math.pi)
     for step_i in range(20):
         if not env.agents:
             break
