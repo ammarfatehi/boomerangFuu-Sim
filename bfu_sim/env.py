@@ -1,0 +1,234 @@
+"""PettingZoo ParallelEnv wrapper around the Rust 60 Hz Boomerang Fu simulator."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any, ClassVar
+
+import numpy as np
+from gymnasium import spaces
+from pettingzoo import ParallelEnv
+
+from bfu_sim._sim_core import ACTION_DIM, NUM_PLAYERS, OBS_DIM, SimCore
+from bfu_sim.replay import build_replay_dict
+from bfu_sim.replay import save_replay as _save_replay
+
+DEFAULT_DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+
+
+class BoomerangFuEnv(ParallelEnv):
+    """6-player simultaneous-action Boomerang Fu PettingZoo ParallelEnv."""
+
+    metadata: ClassVar[dict[str, Any]] = {
+        "name": "boomerang_fu_v1",
+        "render_modes": ["rgb_array"],
+        "is_parallelizable": True,
+    }
+
+    def __init__(
+        self,
+        arena_id: str | None = None,
+        data_dir: str | Path | None = None,
+        record_replay: bool = False,
+        render_mode: str | None = None,
+        constants_path: str | Path | None = None,
+    ) -> None:
+        super().__init__()
+        self.data_dir = Path(data_dir) if data_dir is not None else DEFAULT_DATA_DIR
+        self.render_mode = render_mode
+        self.record_replay = bool(record_replay)
+
+        const_file = Path(constants_path) if constants_path is not None else self.data_dir / "game_constants.json"
+        if not const_file.exists():
+            raise FileNotFoundError(f"Game constants not found: {const_file}")
+        self._constants_json = const_file.read_text(encoding="utf-8")
+        self._constants_dict: dict[str, Any] = json.loads(self._constants_json)
+
+        arenas_dir = self.data_dir / "arenas"
+        arena_paths = sorted(arenas_dir.glob("*.json"))
+        if not arena_paths:
+            raise FileNotFoundError(f"No arena JSON files found in: {arenas_dir}")
+
+        self._arenas_json: dict[str, str] = {}
+        self._arenas_dict: dict[str, dict[str, Any]] = {}
+        for p in arena_paths:
+            raw = p.read_text(encoding="utf-8")
+            parsed = json.loads(raw)
+            aid = parsed["id"]
+            self._arenas_json[aid] = raw
+            self._arenas_dict[aid] = parsed
+
+        if arena_id is None:
+            arena_id = "bamboo_courtyard" if "bamboo_courtyard" in self._arenas_json else next(iter(self._arenas_json))
+        elif arena_id not in self._arenas_json:
+            raise ValueError(f"Unknown arena_id {arena_id!r}. Available: {sorted(self._arenas_json)}")
+
+        self.arena_id: str = arena_id
+        self.possible_agents: list[str] = [f"player_{i}" for i in range(NUM_PLAYERS)]
+        self._agent_to_idx: dict[str, int] = {a: i for i, a in enumerate(self.possible_agents)}
+        self.agents: list[str] = []
+
+        self._seed: int = 0
+        self._auto_seed_counter: int = 1
+        self._sim = SimCore(self._constants_json, self._arenas_json[self.arena_id], self._seed)
+        self._act_buf = np.zeros((NUM_PLAYERS, ACTION_DIM), dtype=np.float32)
+        self._replay_frames: list[dict[str, Any]] = []
+
+        self._obs_space = spaces.Box(
+            low=-2.0,
+            high=2.0,
+            shape=(OBS_DIM,),
+            dtype=np.float32,
+        )
+        self._act_space = spaces.Box(
+            low=np.array([-1.0, -1.0, 0.0, 0.0, 0.0], dtype=np.float32),
+            high=np.array([1.0, 1.0, 1.0, 1.0, 1.0], dtype=np.float32),
+            shape=(ACTION_DIM,),
+            dtype=np.float32,
+        )
+
+    @property
+    def sim(self) -> SimCore:
+        """Direct access to the underlying Rust SimCore instance."""
+        return self._sim
+
+    @property
+    def num_players(self) -> int:
+        return NUM_PLAYERS
+
+    def list_arenas(self) -> list[str]:
+        return sorted(self._arenas_json.keys())
+
+    def observation_space(self, agent: str) -> spaces.Box:
+        return self._obs_space
+
+    def action_space(self, agent: str) -> spaces.Box:
+        return self._act_space
+
+    def reset(
+        self,
+        seed: int | None = None,
+        options: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, np.ndarray], dict[str, dict[str, Any]]]:
+        if options and "arena_id" in options and options["arena_id"] is not None:
+            new_aid = str(options["arena_id"])
+            if new_aid not in self._arenas_json:
+                raise ValueError(f"Unknown arena_id {new_aid!r}. Available: {sorted(self._arenas_json)}")
+            if new_aid != self.arena_id:
+                self.arena_id = new_aid
+                self._sim = SimCore(self._constants_json, self._arenas_json[self.arena_id], self._seed)
+
+        if options and "record_replay" in options:
+            self.record_replay = bool(options["record_replay"])
+
+        if seed is None:
+            self._seed = self._auto_seed_counter
+            self._auto_seed_counter += 1
+        else:
+            self._seed = int(seed) & 0xFFFFFFFFFFFFFFFF
+
+        obs_2d = self._sim.reset(self._seed)
+        self.agents = list(self.possible_agents)
+
+        if self.record_replay:
+            self._replay_frames = [self._sim.get_snapshot()]
+        else:
+            self._replay_frames = []
+
+        observations = {agent: obs_2d[i].copy() for i, agent in enumerate(self.possible_agents)}
+        infos = {
+            agent: {"alive": True, "tick": 0, "arena_id": self.arena_id, "winner_id": None}
+            for agent in self.possible_agents
+        }
+        return observations, infos
+
+    def step(
+        self,
+        actions: dict[str, np.ndarray],
+    ) -> tuple[
+        dict[str, np.ndarray],
+        dict[str, float],
+        dict[str, bool],
+        dict[str, bool],
+        dict[str, dict[str, Any]],
+    ]:
+        if not self.agents:
+            return {}, {}, {}, {}, {}
+
+        self._act_buf.fill(0.0)
+        for agent in self.agents:
+            act = actions.get(agent)
+            if act is not None:
+                idx = self._agent_to_idx[agent]
+                self._act_buf[idx] = np.asarray(act, dtype=np.float32).reshape(ACTION_DIM)
+
+        obs_2d, rew_1d, alive_1d, done, truncated, winner_id = self._sim.step(self._act_buf)
+
+        if self.record_replay:
+            self._replay_frames.append(self._sim.get_snapshot())
+
+        tick = self._sim.tick
+        observations: dict[str, np.ndarray] = {}
+        rewards: dict[str, float] = {}
+        terminations: dict[str, bool] = {}
+        truncations: dict[str, bool] = {}
+        infos: dict[str, dict[str, Any]] = {}
+        next_agents: list[str] = []
+
+        for agent in self.agents:
+            idx = self._agent_to_idx[agent]
+            is_alive = bool(alive_1d[idx])
+            term = (not is_alive) or (done and not truncated)
+            trunc = bool(truncated and not term)
+
+            observations[agent] = obs_2d[idx].copy()
+            rewards[agent] = float(rew_1d[idx])
+            terminations[agent] = term
+            truncations[agent] = trunc
+            infos[agent] = {
+                "alive": is_alive,
+                "tick": tick,
+                "arena_id": self.arena_id,
+                "winner_id": winner_id,
+            }
+            if not (term or trunc):
+                next_agents.append(agent)
+
+        self.agents = next_agents
+        return observations, rewards, terminations, truncations, infos
+
+    def get_snapshot(self) -> dict[str, Any]:
+        """Return the current tick's Replay JSON v1 frame snapshot."""
+        return self._sim.get_snapshot()
+
+    def get_arena_dict(self) -> dict[str, Any]:
+        """Return a deep copy of the active arena JSON dictionary."""
+        return copy.deepcopy(self._arenas_dict[self.arena_id])
+
+    def get_constants_dict(self) -> dict[str, Any]:
+        """Return a deep copy of the loaded game constants dictionary."""
+        return copy.deepcopy(self._constants_dict)
+
+    def get_replay_dict(self) -> dict[str, Any]:
+        """Build a Replay JSON v1 dictionary from recorded frames."""
+        frames = self._replay_frames if self._replay_frames else [self._sim.get_snapshot()]
+        return build_replay_dict(
+            seed=self._seed,
+            arena_id=self.arena_id,
+            arena=self.get_arena_dict(),
+            frames=frames,
+            winner_id=self._sim.winner_id,
+            hz=int(self._constants_dict["meta"]["sim_hz"]),
+        )
+
+    def save_replay(self, path: str | Path) -> Path:
+        """Write the recorded match replay to a Replay JSON v1 file."""
+        return _save_replay(self.get_replay_dict(), path)
+
+    def render(self) -> None:
+        return None
+
+    def close(self) -> None:
+        return None
