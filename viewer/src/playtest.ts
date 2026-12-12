@@ -1,3 +1,4 @@
+import { GamepadController } from './gamepad';
 import type { ArenaData, ArenaManifest, ArenaManifestEntry, FrameSnapshot } from './types';
 
 export type BotMode = 'solo' | 'dummies' | '1bot' | '3bots' | '5bots';
@@ -55,8 +56,66 @@ export class PlaytestClient {
   private chargeAimAngle: number | null = null;
   private lastInputTimeMs = 0;
 
+  // Switch Pro Controller / standard W3C Gamepad API support
+  private gamepad: GamepadController;
+  private gamepadBadgeEl: HTMLDivElement | null = null;
+  private gamepadIdleTimer: number | null = null;
+  private lastHapticTick = -1;
+
   constructor(callbacks: PlaytestCallbacks) {
     this.cb = callbacks;
+    this.gamepad = new GamepadController((connected, label, fullId) => {
+      this.updateGamepadBadge(connected, label, fullId);
+    });
+    this.mountGamepadBadge();
+  }
+
+  private mountGamepadBadge(): void {
+    if (typeof document === 'undefined') return;
+    const row = document.querySelector('#playtest-controls .playtest-row');
+    if (!row) return;
+    let badge = document.getElementById('gamepad-status') as HTMLDivElement | null;
+    if (!badge) {
+      badge = document.createElement('div');
+      badge.id = 'gamepad-status';
+      badge.className = 'pill pill-dark';
+      badge.style.marginLeft = 'auto';
+      badge.style.marginRight = '8px';
+      const wsStatus = document.getElementById('ws-status');
+      if (wsStatus && wsStatus.parentElement === row) {
+        row.insertBefore(badge, wsStatus);
+      } else {
+        row.appendChild(badge);
+      }
+    }
+    this.gamepadBadgeEl = badge;
+    const st = this.gamepad.refreshConnectionState();
+    this.updateGamepadBadge(st.connected, st.label, st.fullId);
+
+    // Lightweight 4 Hz discovery poll so already-paired Bluetooth controllers light up immediately
+    if (this.gamepadIdleTimer === null && typeof window !== 'undefined') {
+      this.gamepadIdleTimer = window.setInterval(() => {
+        if (!this.connected) {
+          this.gamepad.refreshConnectionState();
+        }
+      }, 250);
+    }
+  }
+
+  private updateGamepadBadge(connected: boolean, label: string, fullId: string): void {
+    const el = this.gamepadBadgeEl;
+    if (!el) return;
+    if (connected) {
+      el.textContent = `🎮 ${label || 'Pro Controller'}`;
+      el.className = 'pill pill-good';
+      el.style.opacity = '1';
+      el.title = `${fullId || label} — Stick: 360° Move/Aim | A/X/R/ZR: Throw/Charge | B/Y/L/ZL: Dash/Slash | +: Restart`;
+    } else {
+      el.textContent = '🎮 Press any button';
+      el.className = 'pill pill-dark';
+      el.style.opacity = '0.72';
+      el.title = 'Pair Nintendo Switch Pro Controller via Bluetooth and press any button to activate';
+    }
   }
 
   public async fetchArenas(): Promise<string[]> {
@@ -220,6 +279,7 @@ export class PlaytestClient {
         }
         if (msg.type === 'frame' && msg.frame) {
           this.syncPlayer0State(msg.frame);
+          this.triggerFrameHaptics(msg.frame);
           this.cb.onFrame(msg.frame, msg.winner_id ?? null, Boolean(msg.done));
         }
       } catch (err) {
@@ -275,6 +335,7 @@ export class PlaytestClient {
     this.p0Facing = null;
     this.p0BoomerangsHeld = 1;
     this.p0Charging = false;
+    this.lastHapticTick = -1;
     if (this.ws) {
       try {
         this.ws.close();
@@ -323,6 +384,37 @@ export class PlaytestClient {
     }
   }
 
+  private triggerFrameHaptics(frame: FrameSnapshot): void {
+    if (frame.tick === this.lastHapticTick) return;
+    this.lastHapticTick = frame.tick;
+    if (!frame.events || frame.events.length === 0) return;
+
+    for (const ev of frame.events) {
+      const involvesP0 = ev.killer_id === 0 || ev.victim_id === 0;
+      if (ev.type === 'explosion') {
+        this.gamepad.rumble(0.75, 0.85, 140, true);
+        return;
+      }
+      if (ev.type === 'kill' && involvesP0) {
+        this.gamepad.rumble(0.72, 0.8, 130, true);
+        return;
+      }
+      if (ev.type === 'parry' && involvesP0) {
+        this.gamepad.rumble(0.45, 0.78, 95, true);
+        return;
+      }
+      if (ev.type === 'shield_break' && involvesP0) {
+        this.gamepad.rumble(0.5, 0.7, 110, true);
+        return;
+      }
+      if (ev.type === 'dash' && ev.killer_id === 0) {
+        this.gamepad.rumble(0.2, 0.35, 60);
+      } else if (ev.type === 'throw' && ev.killer_id === 0) {
+        this.gamepad.rumble(0.12, 0.25, 45);
+      }
+    }
+  }
+
   private startInputLoop(): void {
     this.stopInputLoop();
     this.lastInputTimeMs = performance.now();
@@ -333,21 +425,38 @@ export class PlaytestClient {
       const dt = Math.min(0.05, Math.max(1 / 120, (now - this.lastInputTimeMs) / 1000));
       this.lastInputTimeMs = now;
 
+      const gp = this.gamepad.poll();
+      if (gp.restartPressed) {
+        this.restart();
+      }
+
       const leftHeld = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
       const rightHeld = this.keys.has('KeyD') || this.keys.has('ArrowRight');
       const upHeld = this.keys.has('KeyW') || this.keys.has('ArrowUp');
       const downHeld = this.keys.has('KeyS') || this.keys.has('ArrowDown');
 
-      const throwHold = this.keys.has('Space') ? 1.0 : 0.0;
+      const throwHold = this.keys.has('Space') || gp.throwHold ? 1.0 : 0.0;
       const dash =
-        this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.dashLatch ? 1.0 : 0.0;
+        this.keys.has('ShiftLeft') ||
+        this.keys.has('ShiftRight') ||
+        this.dashLatch ||
+        gp.dashHeld ||
+        gp.dashPressed
+          ? 1.0
+          : 0.0;
 
       let mx = 0;
       let my = 0;
 
-      // Continuous 360-degree rotational aiming while holding Space and armed:
-      // In Y-up sim coords (+X right, +Y up), +rad rotates CCW (left) and -rad rotates CW (right).
-      if (throwHold >= 0.5 && (this.p0BoomerangsHeld > 0 || this.p0Charging)) {
+      if (gp.stickActive) {
+        // True continuous 360-degree analog stick movement & boomerang aiming/curving
+        this.chargeAimAngle = null;
+        mx = gp.stickX;
+        my = gp.stickY;
+        this.lastMoveAngle = Math.atan2(my, mx);
+      } else if (throwHold >= 0.5 && (this.p0BoomerangsHeld > 0 || this.p0Charging)) {
+        // Neutral stick while charging armed boomerang:
+        // Keyboard Left/Right rotates 360° smoothly; controller with neutral stick holds current facing cleanly.
         if (this.chargeAimAngle === null) {
           this.chargeAimAngle = this.p0Facing !== null ? this.p0Facing : this.lastMoveAngle;
         }
@@ -365,6 +474,10 @@ export class PlaytestClient {
         if (leftHeld) mx -= 1;
         if (upHeld) my += 1;
         if (downHeld) my -= 1;
+        if (mx === 0 && my === 0 && (gp.dpadX !== 0 || gp.dpadY !== 0)) {
+          mx = gp.dpadX;
+          my = gp.dpadY;
+        }
         const len = Math.hypot(mx, my);
         if (len > 0) {
           if (len > 1) {
