@@ -132,6 +132,7 @@ def run(files: list[str], dump: str | None = None) -> dict:
         # sim_core's count-down timers; derive the remaining time by look-ahead instead.
         stun_left = remaining_flag_time(ticks, "is_stunned")
         lunge_left = remaining_flag_time(ticks, "is_lunging")
+        invuln_left = remaining_flag_time(ticks, "is_invulnerable")
         disarmed = [False] * 6  # replays Player.IsDisarmed (older recordings don't log it)
         disarmed_by_tick = []
         for a in ticks:
@@ -180,19 +181,32 @@ def run(files: list[str], dump: str | None = None) -> dict:
                     "lunge_dir_x": pa["lunge_dir"][0],
                     "lunge_dir_y": pa["lunge_dir"][1],
                     "lunge_lock_timer": lunge_left[ti][i],
-                    "slash_cd": pa["attack_cd"],
+                    # Attack() needs attacksLeft>0 (armed) or disarmsLeft>0 (unarmed); both are
+                    # re-armed in Update after the cooldown, so they can lag attack_cd by a frame.
+                    "slash_cd": max(pa["attack_cd"], 0.025 if (pa["attacks_left"] if pa["has_discs"] > 0 else pa["disarms_left"]) == 0 else 0.0),
+                    "invuln_timer": invuln_left[ti][i],
+                    # Attack in progress: IsAttacking (armed) / IsDisarming (unarmed) while
+                    # meleeTimer (attackDuration 0.2s) runs. Targets already being pushed were
+                    # hit earlier in this attack (OnTriggerEnter fires once) - pre-mask them.
+                    "slashing": bool(pa["is_attacking"] or pa["is_disarming"]) and pa["melee_timer"] > 0,
+                    "slash_phase_timer": max(0.0, 0.2 - pa["melee_timer"]),
+                    "slash_total_duration": 0.5,
+                    "slash_hit_players_mask": sum(1 << j for j, q in enumerate(pa_list) if q["push_timer"] > 0 or q["state"] != "Alive"),
                     "vs_x": pa["vel_stored"][0] / D,
                     "vs_y": pa["vel_stored"][1] / D,
                     **push_fields(push_state.get((ti, i)), pa["push_timer"]),
                 })
                 inp = pb["inp"]
-                mx, my, dash = inp["mx"], inp["my"], inp["d"]
+                # Dash()/Attack() run in Update, so a press takes effect on the tick where the
+                # game actually starts the dash/lunge (often one tick after it's logged). Apply
+                # presses exactly there; their timing is frame-rate dependent in the real game.
+                mx, my, dash = inp["mx"], inp["my"], 0
                 if pb["is_dashing"] and not pa["is_dashing"]:
                     # Dash() runs in Update, so it may see this tick's or the previous tick's
                     # stick depending on frame interleaving (48/15 split in data), and bots can
                     # call Dash() with no logged input. Feed the realized direction instead.
                     mx, my, dash = pb["dash_dir"][0], pb["dash_dir"][1], 1
-                atk = inp["a"]
+                atk = 0
                 if pb["is_lunging"] and not pa["is_lunging"]:
                     # Attack() also runs in Update; feed the realized lunge direction.
                     mx, my, atk = pb["lunge_dir"][0], pb["lunge_dir"][1], 1

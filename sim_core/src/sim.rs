@@ -151,6 +151,17 @@ impl SimWorld {
             self.step_player_timers_and_respawns(i, dt);
         }
 
+        // 1a. Active slash checks (prop break, PARRY, melee kill/clash/disarm). In the game these
+        // are OnTriggerEnter2D callbacks that run after the previous tick's physics, so their
+        // effects (velocity = 0, pushback) land BEFORE this tick's movement (verified: a disarmed
+        // player's next velocity is exactly (1.25 + 4.17) * 0.8167 along the push).
+        for i in 0..NUM_PLAYERS {
+            if !self.players[i].alive {
+                continue;
+            }
+            self.step_player_slash_active(i, dt);
+        }
+
         // 1b. Player.IsDisarmed bookkeeping (sticky; see Player::disarmed)
         for i in 0..NUM_PLAYERS {
             if self.players[i].boomerangs_held > 0 {
@@ -176,14 +187,6 @@ impl SimWorld {
 
         // 3. Player-player separation & Dash-Slam collision
         self.resolve_player_player_collisions();
-
-        // 4. Active slash checks (prop break, mid-air PARRY, melee kill) — runs before boomerang kills!
-        for i in 0..NUM_PLAYERS {
-            if !self.players[i].alive {
-                continue;
-            }
-            self.step_player_slash_active(i, dt);
-        }
 
         // 5. Boomerang Aim / Charge / Pre-release Flick / Throw / Telekinetic Retrieve
         for i in 0..NUM_PLAYERS {
@@ -451,6 +454,9 @@ impl SimWorld {
             }
             p.lunge_timer = LUNGE_DURATION;
             p.lunge_lock_timer = self.constants.slash.active_s + self.constants.slash.recovery_s;
+            if p.boomerangs_held == 0 {
+                p.lunge_lock_timer *= 0.85; // Player.Attack disarm branch: lungeCooldownTimer *= 0.85
+            }
             p.lunge_dir_x = lx;
             p.lunge_dir_y = ly;
             p.slash_hit_players_mask = 0;
@@ -1070,6 +1076,9 @@ impl SimWorld {
             }
 
             // C. Melee kill other players in slash arc (LOS-checked against solid walls)
+            // TODO(parity): the real MeleeCollider is a 9-point polygon (Player.prefab) tested
+            // against the target's DamageCollider; this arc approximation registers some hits a
+            // tick early. Needs the polygon vertices from the ripped prefab.
             let player_r = self.constants.movement.player_radius;
             for target_idx in 0..NUM_PLAYERS {
                 if target_idx == idx || !self.players[target_idx].alive {
@@ -1089,7 +1098,7 @@ impl SimWorld {
                     )
                 {
                     self.players[idx].slash_hit_players_mask |= 1u8 << target_idx;
-                    self.apply_lethal_hit(target_idx, Some(idx as u8), "slash", false);
+                    self.resolve_melee_hit(idx, target_idx);
                 }
             }
         }
@@ -1099,6 +1108,104 @@ impl SimWorld {
             self.players[idx].slashing = false;
             self.players[idx].slash_phase_timer = 0.0;
         }
+    }
+
+    /// Actor.OnTriggerEnter2D for an attacker's Melee/Disarm collider touching `target`.
+    /// - unarmed attacker (no disc): DisarmCollider -> GetDisarmed (push 30u, 0.5s;
+    ///   stun 0.8s if target armed else 0.5s; target drops a disc)
+    /// - armed attacker vs target mid-attack facing them: blades clash (Actor.cs ~1906):
+    ///   each side stops, StopLunge, push 24*1.5u away for 0.4s with 0.4s stun
+    /// - otherwise: melee kill
+    fn resolve_melee_hit(&mut self, att: usize, target: usize) {
+        // Actor.OnDamageColliderTriggered: ignored while target IsDashing or IsInvulnerable
+        if self.players[target].dashing || self.players[target].invuln_timer > 0.0 {
+            return;
+        }
+        let (ax, ay) = (self.players[att].x, self.players[att].y);
+        let (tx, ty) = (self.players[target].x, self.players[target].y);
+        let (dx, dy) = (tx - ax, ty - ay);
+        let l = (dx * dx + dy * dy).sqrt().max(1e-6);
+        let (ux, uy) = (dx / l, dy / l); // attacker -> target
+        if self.players[att].boomerangs_held == 0 {
+            let target_armed = self.players[target].boomerangs_held > 0;
+            let already_stunned = self.players[target].stun_timer > 0.0;
+            {
+                let t = &mut self.players[target];
+                t.slashing = false; // InterruptAttack
+                t.lunge_timer = 0.0;
+                t.charging = false;
+                t.charge_timer = 0.0;
+                t.vx = 0.0;
+                t.vy = 0.0;
+            }
+            let stun = if already_stunned { 0.0 } else if target_armed { 0.8 } else { 0.5 };
+            self.start_pushback(target, ux * 30.0, uy * 30.0, 0.5, stun);
+            if target_armed {
+                self.drop_disc(target, ux * 1.5, uy * 1.5);
+            }
+            self.events.push(SimEvent {
+                event_type: "disarm",
+                tick: self.tick,
+                killer_id: Some(att as u8),
+                victim_id: Some(target as u8),
+                cause: Some("slash".to_string()),
+                x: tx,
+                y: ty,
+            });
+            return;
+        }
+        let tf = self.players[target].facing;
+        let target_facing_attacker = -(ux * tf.cos() + uy * tf.sin()) > 0.0;
+        if self.players[target].slashing && target_facing_attacker {
+            for (me, sign) in [(att, -1.0f32), (target, 1.0f32)] {
+                let lim = self.actor_speed_limit();
+                let p = &mut self.players[me];
+                if p.lunge_timer > 0.0 {
+                    p.lunge_timer = 0.0;
+                    clamp_magnitude(&mut p.vx, &mut p.vy, lim);
+                    p.vx *= 0.15;
+                    p.vy *= 0.15;
+                }
+                p.vx = 0.0;
+                p.vy = 0.0;
+                p.slashing = false;
+                self.start_pushback(me, sign * ux * 36.0, sign * uy * 36.0, 0.4, 0.4);
+            }
+            self.events.push(SimEvent {
+                event_type: "clash",
+                tick: self.tick,
+                killer_id: Some(att as u8),
+                victim_id: Some(target as u8),
+                cause: None,
+                x: tx,
+                y: ty,
+            });
+            return;
+        }
+        self.apply_lethal_hit(target, Some(att as u8), "slash", false);
+    }
+
+    /// Player.DropDisc: one held disc becomes a Dropped disc at the player's feet.
+    /// `vel_x/vel_y` in game units/s.
+    fn drop_disc(&mut self, idx: usize, vel_x: f32, vel_y: f32) {
+        if self.players[idx].boomerangs_held == 0 {
+            return;
+        }
+        let Some(slot) = self.boomerangs.iter().position(|b| !b.active) else { return };
+        let d = self.world_scale();
+        let id = self.next_boomerang_id;
+        self.next_boomerang_id += 1;
+        let mut b = Boomerang::empty();
+        b.active = true;
+        b.id = id;
+        b.owner_id = idx as u8;
+        b.x = self.players[idx].x;
+        b.y = self.players[idx].y;
+        b.vx = vel_x / d;
+        b.vy = vel_y / d;
+        b.state = BoomerangState::Dropped;
+        self.boomerangs[slot] = b;
+        self.players[idx].boomerangs_held -= 1;
     }
 
     fn parry_boomerang(&mut self, player_idx: usize, boom_idx: usize) {
