@@ -96,8 +96,61 @@ namespace BfuBridge
                 };
             }
 
+            // Moving walls, switches and teleportals: geometry + scene-authored data the sim needs
+            // to move them (MovingObstacle.positions are localPositions of obstacleTransform).
+            var fObsTransform = HarmonyLib.AccessTools.Field(typeof(MovingObstacle), "obstacleTransform");
+            var movingObstacles = (level.allMovingObstacles ?? new MovingObstacle[0])
+                .Where(m => m != null)
+                .Select(m => {
+                    var ot = (fObsTransform?.GetValue(m) as Transform) ?? m.transform;
+                    var parent = ot.parent;
+                    var col = ot.GetComponentInChildren<Collider2D>();
+                    return new {
+                        name = m.gameObject.name,
+                        is_rotating = m.isRotatingObstacle,
+                        rotating_clockwise = m.isRotatingClockwise,
+                        rotating_dur = Round4(m.rotatingDur),
+                        move_dur = Round4(m.moveDur),
+                        pre_move_dur = Round4(m.preMoveDur),
+                        spring_pause_dur = Round4(m.springPauseDur),
+                        spring_wind_back_dur = Round4(m.springWindBackDur),
+                        bounce_player = m.bouncePlayer,
+                        local_positions = (m.positions ?? new Vector2[0]).Select(v => new[] { Round4(v.x), Round4(v.y) }).ToList(),
+                        parent_pos = parent != null ? new[] { Round4(parent.position.x), Round4(parent.position.y) } : null,
+                        parent_rot_z = parent != null ? Round4(parent.eulerAngles.z) : 0f,
+                        start_pos = new[] { Round4(ot.position.x), Round4(ot.position.y) },
+                        start_rot_z = Round4(ot.eulerAngles.z),
+                        collider = col != null ? SerializeCollider(col) : null,
+                        state = m.movementState.ToString()
+                    };
+                }).ToList();
+            var switches = (level.allSwitches ?? new Switch[0])
+                .Where(sw => sw != null)
+                .Select(sw => {
+                    var col = sw.GetComponentInChildren<Collider2D>();
+                    return new {
+                        name = sw.gameObject.name,
+                        pos = new[] { Round4(sw.transform.position.x), Round4(sw.transform.position.y) },
+                        cooldown_dur = Round4(sw.cooldownDur),
+                        one_shot = sw.oneShotOnly,
+                        targets = (sw.movingObstacles ?? new MovingObstacle[0]).Where(m => m != null).Select(m => m.gameObject.name).ToList(),
+                        collider = col != null ? SerializeCollider(col) : null
+                    };
+                }).ToList();
+            var teleportals = (level.allTeleportals ?? new Teleportal[0])
+                .Where(tp => tp != null)
+                .Select(tp => {
+                    var box = tp.GetComponent<BoxCollider2D>();
+                    return new {
+                        name = tp.gameObject.name,
+                        exit = tp.exit != null ? tp.exit.gameObject.name : null,
+                        thickness = Round4(tp.thickness),
+                        collider = box != null ? SerializeCollider(box) : null
+                    };
+                }).ToList();
+
             var mapData = new {
-                schema_version = 1,
+                schema_version = 2,
                 scene = sceneName,
                 level_index = lm.GetCurrentLevelIndex(),
                 fixed_dt = Time.fixedDeltaTime,
@@ -123,7 +176,10 @@ namespace BfuBridge
                 obstacles = obstacles,
                 floors = floors,
                 wet_floors = wetFloors,
-                plants = plants
+                plants = plants,
+                moving_obstacles = movingObstacles,
+                switches = switches,
+                teleportals = teleportals
             };
 
             Directory.CreateDirectory(mapsDir);
