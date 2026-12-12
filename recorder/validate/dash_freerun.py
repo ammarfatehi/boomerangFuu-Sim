@@ -62,7 +62,7 @@ def main() -> None:
             continue
         ad = load_arena_dict(arena)
         zones = moving_wall_zones(ad)
-        sim = SimCore(consts, json.dumps(ad), 0, 6)
+        sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
         for i, s in find_dash_starts(ticks):
             if tested >= args.max or i + args.n + 1 >= len(ticks):
                 break
