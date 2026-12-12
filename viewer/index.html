@@ -142,6 +142,22 @@
                   <option value="3bots">3 Bots</option>
                   <option value="5bots">5 Bots (Full Match)</option>
                 </select>
+                <label
+                  class="toggle-control"
+                  for="powerups-toggle"
+                  title="Enable or disable power-up book spawns in Live Playtest"
+                >
+                  <span class="toggle-label">✨ Powerups</span>
+                  <input
+                    id="powerups-toggle"
+                    type="checkbox"
+                    class="toggle-input"
+                    checked
+                    aria-label="Enable powerups"
+                  />
+                  <span class="toggle-track" aria-hidden="true"></span>
+                  <span id="powerups-toggle-state" class="toggle-state on">On</span>
+                </label>
                 <button id="btn-ws-connect" class="btn btn-accent">⚡ Connect &amp; Play</button>
                 <button id="btn-ws-restart" class="btn btn-secondary" disabled>↻ Restart [R]</button>
                 <button id="btn-ws-disconnect" class="btn btn-secondary hidden">Disconnect</button>
@@ -237,8 +253,9 @@
             <div class="panel">
               <div class="panel-header">
                 <h2>Power-Up Legend</h2>
+                <span id="powerup-legend-badge" class="pill pill-xs pill-off hidden">Disabled</span>
               </div>
-              <div class="legend-grid">
+              <div id="powerup-legend-grid" class="legend-grid">
                 <div class="legend-item"><span class="pu-chip pu-shield">🛡️</span> Shield</div>
                 <div class="legend-item"><span class="pu-chip pu-caffeinated">☕</span> Caffeinated</div>
                 <div class="legend-item"><span class="pu-chip pu-extra_boomerang">🪃</span> Extra Rang</div>

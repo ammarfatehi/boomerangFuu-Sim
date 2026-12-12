@@ -138,6 +138,7 @@ class SpectatorApp {
   private liveWinner: number | null = null;
   private liveActivePlayers = 1;
   private liveBotMode: BotMode = 'solo';
+  private livePowerupsEnabled = true;
 
   private frameIdx = 0;
   private frameAccumulator = 0;
@@ -222,6 +223,10 @@ class SpectatorApp {
 
   private arenaSelect = document.getElementById('arena-select') as HTMLSelectElement;
   private botModeSelect = document.getElementById('bot-mode-select') as HTMLSelectElement;
+  private powerupsToggle = document.getElementById('powerups-toggle') as HTMLInputElement;
+  private powerupsToggleState = document.getElementById('powerups-toggle-state') as HTMLSpanElement;
+  private powerupLegendBadge = document.getElementById('powerup-legend-badge') as HTMLSpanElement;
+  private powerupLegendGrid = document.getElementById('powerup-legend-grid') as HTMLDivElement;
   private btnWsConnect = document.getElementById('btn-ws-connect') as HTMLButtonElement;
   private btnWsRestart = document.getElementById('btn-ws-restart') as HTMLButtonElement;
   private btnWsDisconnect = document.getElementById('btn-ws-disconnect') as HTMLButtonElement;
@@ -264,17 +269,23 @@ class SpectatorApp {
         this.btnWsRestart.disabled = state !== 'connected';
         this.btnWsDisconnect.classList.toggle('hidden', state !== 'connected');
       },
-      onInit: (arena, frame, activePlayers, botMode) => {
+      onInit: (arena, frame, activePlayers, botMode, powerupsEnabled) => {
         this.liveArena = arena;
         this.liveFrame = frame;
         this.liveWinner = null;
         this.liveActivePlayers = activePlayers;
         this.liveBotMode = botMode;
+        this.syncPowerupsUI(powerupsEnabled);
         this.lastRosterKey = '';
         this.renderer.resetEffects();
         this.clearFeed();
         this.winnerBannerEl.classList.add('hidden');
-        this.showToast(`Live match (${BOT_MODE_LABELS[botMode] ?? botMode}) on ${arena.name}`);
+        const puSuffix = powerupsEnabled ? '' : ' · Powerups Off';
+        this.showToast(`Live match (${BOT_MODE_LABELS[botMode] ?? botMode}${puSuffix}) on ${arena.name}`);
+      },
+      onSettings: (powerupsEnabled) => {
+        this.syncPowerupsUI(powerupsEnabled);
+        this.showToast(`Powerups ${powerupsEnabled ? 'enabled' : 'disabled'}`, 1800);
       },
       onFrame: (frame, winnerId, done) => {
         this.liveFrame = frame;
@@ -382,6 +393,11 @@ class SpectatorApp {
       if (arenaParam && [...this.arenaSelect.options].some((o) => o.value === arenaParam)) {
         this.arenaSelect.value = arenaParam;
       }
+      const puParam = params.get('powerups_enabled') ?? params.get('powerups');
+      if (puParam !== null) {
+        const low = puParam.trim().toLowerCase();
+        this.syncPowerupsUI(!['0', 'false', 'off', 'no'].includes(low));
+      }
       return;
     }
 
@@ -419,7 +435,11 @@ class SpectatorApp {
     this.btnStepFwd.addEventListener('click', () => this.stepFrame(1));
     this.btnReplayAgain.addEventListener('click', () => {
       if (this.mode === 'playtest') {
-        this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
+        this.playtest.restart(
+          this.arenaSelect.value,
+          this.getSelectedBotMode(),
+          this.livePowerupsEnabled,
+        );
       } else {
         this.seekTo(0);
         this.setPlaying(true);
@@ -591,7 +611,11 @@ class SpectatorApp {
       if ([...this.arenaSelect.options].some((o) => o.value === targetId)) {
         this.arenaSelect.value = targetId;
       }
-      this.playtest.connect(this.arenaSelect.value, this.getSelectedBotMode());
+      this.playtest.connect(
+        this.arenaSelect.value,
+        this.getSelectedBotMode(),
+        this.livePowerupsEnabled,
+      );
     });
 
     this.galSearch.addEventListener('input', () => {
@@ -622,11 +646,19 @@ class SpectatorApp {
     // Playtest UI buttons & dropdowns (blur after interaction so Space/Arrows control the fighter cleanly)
     this.btnWsConnect.addEventListener('click', () => {
       this.btnWsConnect.blur();
-      this.playtest.connect(this.arenaSelect.value, this.getSelectedBotMode());
+      this.playtest.connect(
+        this.arenaSelect.value,
+        this.getSelectedBotMode(),
+        this.livePowerupsEnabled,
+      );
     });
     this.btnWsRestart.addEventListener('click', () => {
       this.btnWsRestart.blur();
-      this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
+      this.playtest.restart(
+        this.arenaSelect.value,
+        this.getSelectedBotMode(),
+        this.livePowerupsEnabled,
+      );
     });
     this.btnWsDisconnect.addEventListener('click', () => {
       this.btnWsDisconnect.blur();
@@ -635,13 +667,37 @@ class SpectatorApp {
     this.arenaSelect.addEventListener('change', () => {
       this.arenaSelect.blur();
       if (this.playtest.connected) {
-        this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
+        this.playtest.restart(
+          this.arenaSelect.value,
+          this.getSelectedBotMode(),
+          this.livePowerupsEnabled,
+        );
       }
     });
     this.botModeSelect.addEventListener('change', () => {
       this.botModeSelect.blur();
       if (this.playtest.connected) {
-        this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
+        this.playtest.restart(
+          this.arenaSelect.value,
+          this.getSelectedBotMode(),
+          this.livePowerupsEnabled,
+        );
+      }
+    });
+    this.powerupsToggle.addEventListener('change', () => {
+      this.powerupsToggle.blur();
+      this.syncPowerupsUI(this.powerupsToggle.checked);
+      if (this.playtest.connected) {
+        this.playtest.restart(
+          this.arenaSelect.value,
+          this.getSelectedBotMode(),
+          this.livePowerupsEnabled,
+        );
+      } else {
+        this.showToast(
+          `Powerups ${this.livePowerupsEnabled ? 'enabled' : 'disabled'} for next match`,
+          1800,
+        );
       }
     });
 
@@ -679,7 +735,11 @@ class SpectatorApp {
       if (this.mode === 'playtest') {
         if (e.code === 'KeyR') {
           e.preventDefault();
-          this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode());
+          this.playtest.restart(
+            this.arenaSelect.value,
+            this.getSelectedBotMode(),
+            this.livePowerupsEnabled,
+          );
           return;
         }
         if (e.code === 'KeyB' || (e.code === 'KeyD' && e.ctrlKey)) {
@@ -734,6 +794,20 @@ class SpectatorApp {
     return val in BOT_MODE_LABELS ? val : 'solo';
   }
 
+  private syncPowerupsUI(enabled: boolean): void {
+    this.livePowerupsEnabled = enabled;
+    this.powerupsToggle.checked = enabled;
+    this.powerupsToggleState.textContent = enabled ? 'On' : 'Off';
+    this.powerupsToggleState.classList.toggle('on', enabled);
+    this.syncPowerupLegendIndicator();
+  }
+
+  private syncPowerupLegendIndicator(): void {
+    const showDisabled = this.mode === 'playtest' && !this.livePowerupsEnabled;
+    this.powerupLegendBadge.classList.toggle('hidden', !showDisabled);
+    this.powerupLegendGrid.classList.toggle('legend-disabled', showDisabled);
+  }
+
   private async setMode(next: AppMode): Promise<void> {
     this.mode = next;
     this.tabReplay.classList.toggle('active', next === 'replay');
@@ -751,6 +825,7 @@ class SpectatorApp {
     this.hudOverlayTop.classList.toggle('hidden', next === 'gallery' && this.galleryTab !== 'maps');
     this.galleryStageBadge.classList.toggle('hidden', next !== 'gallery');
     this.winnerBannerEl.classList.add('hidden');
+    this.syncPowerupLegendIndicator();
 
     if (next !== 'playtest') {
       this.playtest.disconnect();

@@ -400,6 +400,22 @@ def _resolve_bot_mode(raw: str | None) -> tuple[str, int, bool]:
     return key, active_players, passive_dummies
 
 
+def _parse_bool_param(val: Any, default: bool = True) -> bool:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return bool(val)
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("0", "false", "off", "no"):
+            return False
+        if low in ("1", "true", "on", "yes"):
+            return True
+    return default
+
+
 def _compute_winner(frame: dict[str, Any], active_players: int = 6) -> int | None:
     alive = [
         p["id"]
@@ -421,6 +437,8 @@ async def handle_ws_playtest(
     if arena_id not in available and available:
         arena_id = available[0]
     bot_mode, active_players, passive_dummies = _resolve_bot_mode(qs.get("bot_mode", ["solo"])[0])
+    raw_powerups = qs.get("powerups_enabled", qs.get("powerups", [None]))[0]
+    powerups_enabled = _parse_bool_param(raw_powerups, default=True)
 
     np, env_cls, bots_or_err = _import_sim()
     if env_cls is None or np is None:
@@ -435,21 +453,29 @@ async def handle_ws_playtest(
         "pending": False,
         "arena": arena_id,
         "bot_mode": bot_mode,
+        "powerups_enabled": powerups_enabled,
+    }
+    settings_req: dict[str, Any] = {
+        "pending": False,
+        "powerups_enabled": powerups_enabled,
     }
     closed = False
 
     def create_match(
         selected_arena: str,
         selected_mode: str,
-    ) -> tuple[Any, dict[str, Any], dict[str, Any], str, int, bool]:
+        selected_powerups: bool = True,
+    ) -> tuple[Any, dict[str, Any], dict[str, Any], str, int, bool, bool]:
         mode_key, n_active, is_dummies = _resolve_bot_mode(selected_mode)
         seed = random.randint(1, 2**31 - 1)
         env = env_cls(
             arena_id=selected_arena,
             record_replay=False,
             active_players=n_active,
+            powerups_enabled=selected_powerups,
         )
         obs, _infos = env.reset(seed=seed)
+        resolved_powerups = bool(getattr(env, "powerups_enabled", selected_powerups))
         bots: dict[str, Any] = {}
         if not is_dummies:
             for idx in range(1, n_active):
@@ -459,7 +485,7 @@ async def handle_ws_playtest(
                 if hasattr(bot, "reset"):
                     bot.reset()
                 bots[agent_name] = bot
-        return env, obs, bots, mode_key, n_active, is_dummies
+        return env, obs, bots, mode_key, n_active, is_dummies, resolved_powerups
 
     async def recv_loop() -> None:
         nonlocal closed, latest_action
@@ -501,12 +527,45 @@ async def handle_ws_playtest(
                     req_mode = data.get("bot_mode")
                     if isinstance(req_mode, str) and req_mode:
                         restart_req["bot_mode"] = req_mode
+                    if "powerups_enabled" in data and data["powerups_enabled"] is not None:
+                        restart_req["powerups_enabled"] = _parse_bool_param(
+                            data["powerups_enabled"],
+                            default=restart_req["powerups_enabled"],
+                        )
+                    elif "powerups" in data and data["powerups"] is not None:
+                        restart_req["powerups_enabled"] = _parse_bool_param(
+                            data["powerups"],
+                            default=restart_req["powerups_enabled"],
+                        )
                     restart_req["pending"] = True
+                elif mtype == "set_settings":
+                    if "powerups_enabled" in data and data["powerups_enabled"] is not None:
+                        val = _parse_bool_param(
+                            data["powerups_enabled"],
+                            default=restart_req["powerups_enabled"],
+                        )
+                        restart_req["powerups_enabled"] = val
+                        settings_req["powerups_enabled"] = val
+                        settings_req["pending"] = True
+                    elif "powerups" in data and data["powerups"] is not None:
+                        val = _parse_bool_param(
+                            data["powerups"],
+                            default=restart_req["powerups_enabled"],
+                        )
+                        restart_req["powerups_enabled"] = val
+                        settings_req["powerups_enabled"] = val
+                        settings_req["pending"] = True
+                    if _parse_bool_param(data.get("restart"), default=False):
+                        restart_req["pending"] = True
 
     recv_task = asyncio.create_task(recv_loop())
 
     try:
-        env, obs, bots, bot_mode, active_players, passive_dummies = create_match(arena_id, bot_mode)
+        env, obs, bots, bot_mode, active_players, passive_dummies, powerups_enabled = create_match(
+            arena_id,
+            bot_mode,
+            powerups_enabled,
+        )
         arena_dict = env.get_arena_dict()
         snapshot = env.get_snapshot()
         await send_ws_json(
@@ -517,6 +576,7 @@ async def handle_ws_playtest(
                 "frame": snapshot,
                 "bot_mode": bot_mode,
                 "active_players": active_players,
+                "powerups_enabled": powerups_enabled,
             },
         )
         match_done = False
@@ -527,11 +587,14 @@ async def handle_ws_playtest(
         while not closed:
             if restart_req["pending"]:
                 restart_req["pending"] = False
+                settings_req["pending"] = False
                 arena_id = restart_req["arena"]
                 req_mode = restart_req["bot_mode"]
-                env, obs, bots, bot_mode, active_players, passive_dummies = create_match(
+                req_powerups = bool(restart_req["powerups_enabled"])
+                env, obs, bots, bot_mode, active_players, passive_dummies, powerups_enabled = create_match(
                     arena_id,
                     req_mode,
+                    req_powerups,
                 )
                 arena_dict = env.get_arena_dict()
                 snapshot = env.get_snapshot()
@@ -544,9 +607,23 @@ async def handle_ws_playtest(
                         "frame": snapshot,
                         "bot_mode": bot_mode,
                         "active_players": active_players,
+                        "powerups_enabled": powerups_enabled,
                     },
                 )
                 next_tick_time = time.perf_counter()
+            elif settings_req["pending"]:
+                settings_req["pending"] = False
+                powerups_enabled = bool(settings_req["powerups_enabled"])
+                if hasattr(env, "set_powerups_enabled"):
+                    env.set_powerups_enabled(powerups_enabled)
+                powerups_enabled = bool(getattr(env, "powerups_enabled", powerups_enabled))
+                await send_ws_json(
+                    writer,
+                    {
+                        "type": "settings",
+                        "powerups_enabled": powerups_enabled,
+                    },
+                )
 
             if not match_done:
                 actions: dict[str, Any] = {}

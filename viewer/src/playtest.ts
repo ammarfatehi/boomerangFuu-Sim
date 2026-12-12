@@ -12,7 +12,14 @@ export const BOT_MODE_LABELS: Record<BotMode, string> = {
 
 export interface PlaytestCallbacks {
   onStatus: (state: 'disconnected' | 'connecting' | 'connected' | 'error', text: string) => void;
-  onInit: (arena: ArenaData, frame: FrameSnapshot, activePlayers: number, botMode: BotMode) => void;
+  onInit: (
+    arena: ArenaData,
+    frame: FrameSnapshot,
+    activePlayers: number,
+    botMode: BotMode,
+    powerupsEnabled: boolean,
+  ) => void;
+  onSettings?: (powerupsEnabled: boolean) => void;
   onFrame: (frame: FrameSnapshot, winnerId: number | null, done: boolean) => void;
   onError: (message: string) => void;
 }
@@ -33,6 +40,10 @@ export class PlaytestClient {
 
   private keys = new Set<string>();
   private dashLatch = false;
+
+  private currentArenaId = 'rooms';
+  private currentBotMode: BotMode = 'solo';
+  private currentPowerupsEnabled = true;
 
   public connected = false;
 
@@ -121,11 +132,23 @@ export class PlaytestClient {
     return null;
   }
 
-  public connect(arenaId: string, botMode: BotMode = 'solo'): void {
+  private formatLiveStatus(arenaId: string, botMode: BotMode, powerupsEnabled: boolean): string {
+    const modeLabel = BOT_MODE_LABELS[botMode] ?? botMode;
+    return `Live · ${arenaId} · ${modeLabel}${powerupsEnabled ? '' : ' · No Powerups'}`;
+  }
+
+  public connect(arenaId: string, botMode: BotMode = 'solo', powerupsEnabled = true): void {
     this.disconnect();
+    this.currentArenaId = arenaId;
+    this.currentBotMode = botMode;
+    this.currentPowerupsEnabled = powerupsEnabled;
+
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host || '127.0.0.1:8765';
-    const wsUrl = `${proto}//${host}/ws/playtest?arena=${encodeURIComponent(arenaId)}&bot_mode=${encodeURIComponent(botMode)}`;
+    const wsUrl =
+      `${proto}//${host}/ws/playtest?arena=${encodeURIComponent(arenaId)}` +
+      `&bot_mode=${encodeURIComponent(botMode)}` +
+      `&powerups_enabled=${powerupsEnabled ? '1' : '0'}`;
 
     this.cb.onStatus('connecting', 'Connecting...');
     const ws = new WebSocket(wsUrl);
@@ -133,7 +156,10 @@ export class PlaytestClient {
 
     ws.onopen = () => {
       this.connected = true;
-      this.cb.onStatus('connected', `Live · ${arenaId} · ${BOT_MODE_LABELS[botMode]}`);
+      this.cb.onStatus(
+        'connected',
+        this.formatLiveStatus(this.currentArenaId, this.currentBotMode, this.currentPowerupsEnabled),
+      );
       this.startInputLoop();
     };
 
@@ -145,6 +171,7 @@ export class PlaytestClient {
           frame?: FrameSnapshot;
           active_players?: number;
           bot_mode?: BotMode;
+          powerups_enabled?: boolean;
           winner_id?: number | null;
           done?: boolean;
           message?: string;
@@ -154,10 +181,14 @@ export class PlaytestClient {
           this.cb.onStatus('error', 'Server Error');
           return;
         }
-        if (msg.type === 'init' && msg.arena && msg.frame) {
+        if ((msg.type === 'init' || msg.type === 'restarted') && msg.arena && msg.frame) {
           this.chargeAimAngle = null;
           this.syncPlayer0State(msg.frame);
-          const resolvedMode = msg.bot_mode ?? botMode;
+          const resolvedMode = msg.bot_mode ?? this.currentBotMode;
+          const resolvedPowerups =
+            typeof msg.powerups_enabled === 'boolean'
+              ? msg.powerups_enabled
+              : this.currentPowerupsEnabled;
           const activePlayers =
             typeof msg.active_players === 'number'
               ? msg.active_players
@@ -168,11 +199,23 @@ export class PlaytestClient {
                   : resolvedMode === '3bots'
                     ? 4
                     : 6;
+          this.currentArenaId = msg.arena.id;
+          this.currentBotMode = resolvedMode;
+          this.currentPowerupsEnabled = resolvedPowerups;
           this.cb.onStatus(
             'connected',
-            `Live · ${msg.arena.id} · ${BOT_MODE_LABELS[resolvedMode] ?? resolvedMode}`,
+            this.formatLiveStatus(msg.arena.id, resolvedMode, resolvedPowerups),
           );
-          this.cb.onInit(msg.arena, msg.frame, activePlayers, resolvedMode);
+          this.cb.onInit(msg.arena, msg.frame, activePlayers, resolvedMode, resolvedPowerups);
+          return;
+        }
+        if (msg.type === 'settings' && typeof msg.powerups_enabled === 'boolean') {
+          this.currentPowerupsEnabled = msg.powerups_enabled;
+          this.cb.onStatus(
+            'connected',
+            this.formatLiveStatus(this.currentArenaId, this.currentBotMode, this.currentPowerupsEnabled),
+          );
+          this.cb.onSettings?.(msg.powerups_enabled);
           return;
         }
         if (msg.type === 'frame' && msg.frame) {
@@ -195,8 +238,11 @@ export class PlaytestClient {
     };
   }
 
-  public restart(arenaId?: string, botMode?: BotMode): void {
+  public restart(arenaId?: string, botMode?: BotMode, powerupsEnabled?: boolean): void {
     this.chargeAimAngle = null;
+    if (typeof powerupsEnabled === 'boolean') {
+      this.currentPowerupsEnabled = powerupsEnabled;
+    }
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(
       JSON.stringify({
@@ -204,6 +250,19 @@ export class PlaytestClient {
         arena_id: arenaId,
         arena: arenaId,
         bot_mode: botMode,
+        powerups_enabled: powerupsEnabled,
+      }),
+    );
+  }
+
+  public setSettings(powerupsEnabled: boolean, restart = false): void {
+    this.currentPowerupsEnabled = powerupsEnabled;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(
+      JSON.stringify({
+        type: 'set_settings',
+        powerups_enabled: powerupsEnabled,
+        restart,
       }),
     );
   }
