@@ -117,9 +117,19 @@ The 3 dev placeholder arenas (`bamboo_courtyard.json`, `stone_temple.json`, `isl
 |---|---|---|---|---|---|---|---|---|
 | `rooms` | Rooms | `Assets/Scenes/LevelRooms.unity` | `30.2 × 27.9` | 40 | 0 | 2 `water` ponds | 6 / 8 | Iconic base-game indoor corridor/room layout + 2 symmetrical side water ponds (0 dynamic scripts, 0 wet floor) |
 | `temple` | Temple | `Assets/Scenes/LevelTemple.unity` | `45.6 × 29.6` | 111 | 0 | 0 | 6 / 8 | Iconic base-game symmetrical temple with enclosed perimeter & stone pillars; pure LOS & ricochet duel arena |
-| `crate_yard` | Crate Yard | `Assets/Scenes/LevelCrate.unity` | `27.3 × 27.3` | 26 | 35 (`wood_crate`) | 0 | 6 / 8 | Tight square arena with symmetric central blocks and 35 destructible crates that dynamically open sightlines |
-| `pinball` | Pinball | `Assets/Scenes/LevelPinball.unity` | `35.3 × 29.0` | 59 | 8 (`pottery`/`wood_crate`) | 0 | 6 / 8 | Classic base-game circular bumper & angled-cliff ricochet arena (`Level.box` rotated 180°, normalized upright) |
-| `toaster` | Toaster | `Assets/Scenes/LevelToaster.unity` | `43.3 × 29.6` | 29 | 7 (`pottery`) | 6 `water` trenches | 6 / 8 | Classic base-game multi-zone arena separated by 6 crisp rectangular/beveled lethal water trenches & cover walls |
+| `crate_yard` | Crate Yard | `Assets/Scenes/LevelCrate.unity` | `27.3 × 27.3` | 26 | 35 (`crate`) | 0 | 6 / 8 | Tight square arena with symmetric central blocks and 35 destructible crates that dynamically open sightlines |
+| `pinball` | Pinball | `Assets/Scenes/LevelPinball.unity` | `35.3 × 29.0` | 59 | 8 (`crate`/`pot`) | 0 | 6 / 8 | Classic base-game circular bumper & angled-cliff ricochet arena (`Level.box` rotated 180°, normalized upright) |
+| `toaster` | Toaster | `Assets/Scenes/LevelToaster.unity` | `43.3 × 29.6` | 29 | 7 (`pot`) | 6 `water` trenches | 6 / 8 | Classic base-game multi-zone arena separated by 6 crisp rectangular/beveled lethal water trenches & cover walls |
+
+### 3.1 Visual Object Tag Vocabulary (`solid_walls[*].tag`, `breakable_props[*].kind`)
+
+Every collider in `data/arenas/*.json` is classified from its full Unity Transform parent hierarchy (resolving generic child names like `ObstacleCollider`, `Collider`, and `Wall` to their true parent prefab such as `StoneLantern`, `GrassVase`, `RoyalTempleGate`, `RoyalTempleShade`, or `TerrainColliders/Wall`). Perimeter walls retain the `perimeter_` prefix so `sim_core`'s `is_perimeter` invariant is preserved identically (`LevelRooms` wall `IoU = 1.0000`, water `IoU = 1.0000`):
+
+- **`rooms` (40 walls, 0 props, 2 water ponds):** `stone_wall` (`25`, OBB — `Cracked_StoneWall_*`), `rock_mesa` (`9`: 7 OBB + 2 poly — `Mountain_Cliff_*`), `tree_birch` (`4` + `1` `perimeter_tree_birch`, circle), `stone_lantern` (`1`, OBB — `StoneLantern/ObstacleCollider`), `water` (`2` poly ponds).
+- **`crate_yard` (26 walls, 35 props, 0 hazards):** `rock_mesa` (`14`: 7 OBB + 7 poly — `Jungle_Village_Rock_*`), `perimeter_rock_mesa` (`11`: 8 OBB + 3 poly), `bush` (`1`, circle — `Jungle_Shrub_Orange_02`); breakables: `crate` (`35`, OBB — `Wood_Crate`).
+- **`pinball` (59 walls, 8 props, 0 hazards):** `bumper` (`13`, poly — interior `Mountain_Plateau_*` & `Mountain_Cliff_03`), `perimeter_cliff_rim` (`26`: 7 OBB + 19 poly), `perimeter_stone_wall` (`8`, OBB — `Cracked_StoneWall_01`), `bamboo` (`9`, circle — `Bamboo_02/03/04`), `flag_pole` (`2`, OBB — `RoyalFlag`), `perimeter_pot` (`1`, poly — `GrassVase/ObstacleCollider`); breakables: `crate` (`6`, OBB), `pot` (`2`, circle).
+- **`temple` (111 walls, 0 props, 0 hazards):** `stone_wall` (`70`, OBB — `RoyalTempleWall_*`, `RoyalTempleGate/Collider`, `RoyalTempleShade_*/Collider`, `RoyalTempleGardenBedPiece_*`), `rock_mesa` (`17`: 15 OBB + 2 poly — `Village_Rock_*`), `garden_bed` (`9`, OBB — `GardenBedGrass`), `stone_pillar` (`4`, OBB — `RoyalTempleTower`), `statue` (`4`, OBB — `GiantStatue_Fork/Knife`, `Plinth_Boomerang`), `perimeter_cliff_rim` (`3`, poly — `Cliff_Autumn_*`), `tree_green` (`3`, circle — `Tree_Fluffy_Green_*`), `flag_pole` (`1`, circle).
+- **`toaster` (29 walls, 7 props, 6 water trenches):** `stone_wall` (`16` + `2` `perimeter_stone_wall`, OBB — `TerrainColliders/Wall`), `flag_pole` (`6`: 4 circle `PoleForBunting_A` + 2 OBB `RoyalFlag`), `tree_yellow` (`3` + `1` `perimeter_tree_yellow`, circle — `Tree_Fluffy_Yellow_*`), `statue` (`1`, OBB — `RoyalToasterKing`); breakables: `pot` (`7`, circle — `Pottery_01/03/04`); hazards: `water` (`6`: 3 OBB + 3 poly).
 
 ---
 

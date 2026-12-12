@@ -72,7 +72,23 @@ DYNAMIC_SCRIPTS = {
 
 
 def r4(v: float) -> float:
-    return round(float(v), 4)
+    val = round(float(v), 4)
+    return 0.0 if val == 0.0 else val
+
+
+def quat_to_mat3(q: tuple[float, float, float, float]) -> np.ndarray:
+    x, y, z, w = q
+    xx, yy, zz = x * x, y * y, z * z
+    xy, xz, yz = x * y, x * z, y * z
+    wx, wy, wz = w * x, w * y, w * z
+    return np.array(
+        [
+            [1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)],
+            [2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)],
+            [2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)],
+        ],
+        dtype=np.float64,
+    )
 
 
 def ease_in(t: float) -> float:
@@ -341,7 +357,7 @@ def extract_game_constants() -> tuple[dict[str, Any], float]:
             "source_app_id": 965680,
             "unity_version": unity_version,
             "scripting_backend": "Mono",
-            "source_fixed_delta_time": round(dt, 10),
+            "source_fixed_delta_time": round(dt, 6),
             "sim_hz": 60,
             "player_diameter_world_units": r4(D),
             "coordinate_plane": "XY",
@@ -349,7 +365,9 @@ def extract_game_constants() -> tuple[dict[str, Any], float]:
                 "Ground-truth constants extracted from Boomerang Fu (Steam App ID 965680, Unity 2022.3.62f2 Mono) "
                 "Assembly-CSharp.dll + serialized Unity prefabs (Player, Disc, Powerup, Explosion, Grenade) "
                 "and normalized to 1.0 unit = 1.7556 world units (player diameter). "
-                "See data/EXTRACTION_NOTES.md for exact C# force+drag physics equations and formula deltas."
+                "max_charge_throw_speed=57.6726 reflects Disc.Init() double StartThrow (45 * 1.5^2 = 101.25 wu/s, Disc.cs:244,304,885); "
+                "caffeinated.slash_cooldown_multiplier=1.0 reflects unreachable dead code at Player.cs:2115-2120. "
+                "See data/EXTRACTION_NOTES.md for exact C# force+drag physics equations."
             ),
         },
         "movement": {
@@ -359,6 +377,16 @@ def extract_game_constants() -> tuple[dict[str, Any], float]:
             "deceleration": r4(walk_accel_init_world / D),
             "turn_rate_rad_s": 12.0,
             "charge_move_speed_multiplier": 0.0,
+            "walk_force_armed_wu": 200.0,
+            "walk_force_unarmed_wu": 230.0,
+            "drag": 11.0,
+            "speed_limit_wu": 40.0,
+            "edge_assist": 0.5,
+            "wet_floor": {
+                "slide_factor": 0.25,
+                "drag": 1.0,
+                "recovery_rate": 7.0,
+            },
         },
         "dash": {
             "speed": r4(dash_peak_world / D),
@@ -378,12 +406,15 @@ def extract_game_constants() -> tuple[dict[str, Any], float]:
             "lunge_speed": r4(lunge_peak_world / D),
             "parry_deflect_speed_multiplier": 1.5,
             "parry_stun_or_hitstop_s": 0.25,
+            "disarm_lunge_cooldown_s": 0.425,
         },
         "boomerang": {
             "radius": r4(disc_trigger_r_world / D),
             "pickup_radius": r4((pickup_r_world + disc_trigger_r_world) / D),
             "tap_throw_speed": r4(disc_speed_limit_tap / D),
-            "max_charge_throw_speed": r4((disc_speed_limit_tap * 1.5) / D),
+            # Disc.Init() calls base.Init()->StartThrow(reset:false) and then StartThrow(reset:false)
+            # again (Disc.cs:244,304,885), squaring the 1.5x charge cap: 45 * 1.5^2 = 101.25 wu/s.
+            "max_charge_throw_speed": r4((disc_speed_limit_tap * 1.5 * 1.5) / D),
             "min_charge_time_s": aim_start_time,
             "max_charge_time_s": round(aim_start_time + aim_duration_s, 4),
             "flight_deceleration": r4(avg_free_decel_pd),
@@ -397,6 +428,7 @@ def extract_game_constants() -> tuple[dict[str, Any], float]:
             "recall_homing_turn_rate_rad_s": 12.0,
             "friendly_fire_self_delay_s": round(4.5 / disc_speed_limit_tap, 4),
             "flies_over_water": True,
+            "retrieve_charge_duration_s": 4.0,
         },
         "combat": {
             "kill_hitstop_s": 0.1,
@@ -417,8 +449,11 @@ def extract_game_constants() -> tuple[dict[str, Any], float]:
             "caffeinated": {
                 "move_speed_multiplier": 1.4,
                 "dash_cooldown_multiplier": 0.6,
-                "slash_cooldown_multiplier": 0.66,
+                # Player.cs:2115-2120 MoveFaster 0.66x slash CD is unreachable dead code after returns at 2103/2113.
+                "slash_cooldown_multiplier": 1.0,
                 "charge_speed_multiplier": 1.0,
+                "dash_force_multiplier": 1.25,
+                "dash_timer_start_fraction": 0.2,
             },
             "extra_boomerang": {
                 "max_boomerangs": 2,
@@ -755,7 +790,71 @@ def bbox_intersects(a: tuple[float, float, float, float], b: tuple[float, float,
 
 def sanitize_tag(name: str) -> str:
     s = re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_")
-    return s or "wall"
+    return s or "stone_wall"
+
+
+def classify_visual_tag(hierarchy_path: str, touches_edge: bool, arena_id: str) -> str:
+    """Classify a Unity collider's full Transform hierarchy path into a clean visual object tag.
+
+    Preserves the `perimeter_` prefix when `touches_edge` is True so `sim_core`
+    `is_perimeter` invariants stay identical.
+    """
+    p = hierarchy_path.lower()
+    # 1. Trees & foliage
+    if "cherryblossom" in p or "sakura" in p:
+        base = "tree_sakura"
+    elif "birchtree" in p and "red" in p:
+        base = "tree_autumn"
+    elif "birchtree" in p or "birchtrunk" in p:
+        base = "tree_birch"
+    elif "tree_fluffy_yellow" in p:
+        base = "tree_yellow"
+    elif "tree_fluffy_green" in p:
+        base = "tree_green"
+    elif "bamboo" in p:
+        base = "bamboo"
+    elif "shrub" in p or "bush" in p:
+        base = "bush"
+    # 2. Breakable / decorative props
+    elif "wood_crate" in p or "/crates/" in p:
+        base = "crate"
+    elif "pottery" in p or "grassvase" in p:
+        base = "pot"
+    elif "stonelantern" in p:
+        base = "stone_lantern"
+    elif "giantstatue" in p or "plinth_boomerang" in p or "royaltoasterking" in p:
+        base = "statue"
+    elif "flag" in p or "poleforbunting" in p:
+        base = "flag_pole"
+    # 3. Architectural stone walls, pillars, garden beds
+    elif "royaltempletower" in p:
+        base = "stone_pillar"
+    elif "gardenbedgrass" in p:
+        base = "garden_bed"
+    elif (
+        "cracked_stonewall" in p
+        or "royaltemplewall" in p
+        or "royaltemplegate" in p
+        or "royaltempleshade" in p
+        or "royaltemplegardenbedpiece" in p
+        or "terraincolliders/wall" in p
+    ):
+        base = "stone_wall"
+    # 4. Cliffs, plateaus, pinball bumpers & grass-capped rock mesas
+    elif "cliff_autumn" in p or "mountains_wall" in p:
+        base = "cliff_rim"
+    elif "mountain_plateau" in p:
+        base = "cliff_rim" if touches_edge else ("bumper" if arena_id == "pinball" else "rock_mesa")
+    elif "mountain_cliff_03" in p and arena_id == "pinball":
+        base = "cliff_rim" if touches_edge else "bumper"
+    elif "mountain_cliff" in p:
+        base = "cliff_rim" if (touches_edge and arena_id == "pinball") else "rock_mesa"
+    elif "village_rock" in p or "rock_slab" in p or "customrock" in p:
+        base = "rock_mesa"
+    else:
+        base = sanitize_tag(hierarchy_path.split("/")[-1])
+
+    return f"perimeter_{base}" if touches_edge else base
 
 
 def extract_arena(
@@ -860,28 +959,28 @@ def extract_arena(
         return True
 
     def world_mat(tid: str) -> tuple[float, float, float, float, float, float]:
+        """Compose exact 3D 4x4 homogeneous transforms from root to `tid`, then project to XY."""
         chain = []
         cur = tid
         while cur and cur != "0" and cur in tfs:
             chain.append(tfs[cur])
             cur = tfs[cur]["father"]
-        a, b, tx, c, d, ty = 1.0, 0.0, 0.0, 0.0, 1.0, 0.0
+        M = np.eye(4, dtype=np.float64)
         for t in reversed(chain):
-            px, py, _ = t["pos"]
-            sx, sy, _ = t["scale"]
-            ang = quat_to_z_angle(t["rot"])
-            ca, sa = math.cos(ang), math.sin(ang)
-            la, lb, ltx = ca * sx, -sa * sy, px
-            lc, ld, lty = sa * sx, ca * sy, py
-            a, b, tx, c, d, ty = (
-                a * la + b * lc,
-                a * lb + b * ld,
-                a * ltx + b * lty + tx,
-                c * la + d * lc,
-                c * lb + d * ld,
-                c * ltx + d * lty + ty,
-            )
-        return (a, b, tx, c, d, ty)
+            R = quat_to_mat3(t["rot"])
+            S = np.diag(t["scale"])
+            L = np.eye(4, dtype=np.float64)
+            L[:3, :3] = R @ S
+            L[:3, 3] = t["pos"]
+            M = M @ L
+        return (
+            float(M[0, 0]),
+            float(M[0, 1]),
+            float(M[0, 3]),
+            float(M[1, 0]),
+            float(M[1, 1]),
+            float(M[1, 3]),
+        )
 
     # Extract Level.box to center and unrotate (e.g. LevelPinball has 180 deg box rotation)
     box_col = next(c for c in cols if c["fid"] == lvl["box_fid"])
@@ -892,6 +991,9 @@ def extract_arena(
     bsx = math.hypot(bm[0], bm[3])
     bsy = math.hypot(bm[1], bm[4])
     box_ang = math.atan2(bm[3], bm[0])
+    box_rot_deg = r4(math.degrees(box_ang))
+    if box_rot_deg == -180.0:
+        box_rot_deg = 180.0
     box_hw_pd = (box_col["sz"][0] * bsx * 0.5) / D
     box_hh_pd = (box_col["sz"][1] * bsy * 0.5) / D
 
@@ -916,24 +1018,46 @@ def extract_arena(
         a, b, tx, cc, dd, ty = m
         ox, oy = col["offset"]
         if col["cls"] == "61":
-            wcx = a * ox + b * oy + tx
-            wcy = cc * ox + dd * oy + ty
-            cx, cy = to_arena_pt(wcx, wcy)
             sx = math.hypot(a, cc)
             sy = math.hypot(b, dd)
-            hw = (col["sz"][0] * sx * 0.5) / D
-            hh = (col["sz"][1] * sy * 0.5) / D
-            if hw < 1e-4 or hh < 1e-4:
+            if sx < 1e-4 or sy < 1e-4:
                 return None
-            ang = wrap_pi(math.atan2(cc, a) - box_ang)
-            sh: dict[str, Any] = {
-                "type": "obb",
-                "cx": r4(cx),
-                "cy": r4(cy),
-                "half_w": r4(hw),
-                "half_h": r4(hh),
-                "angle_rad": r4(ang),
-            }
+            ortho = abs(a * b + cc * dd) <= 1e-4 * sx * sy
+            if ortho:
+                wcx = a * ox + b * oy + tx
+                wcy = cc * ox + dd * oy + ty
+                cx, cy = to_arena_pt(wcx, wcy)
+                hw = (col["sz"][0] * sx * 0.5) / D
+                hh = (col["sz"][1] * sy * 0.5) / D
+                if hw < 1e-4 or hh < 1e-4:
+                    return None
+                ang = wrap_pi(math.atan2(cc, a) - box_ang)
+                sh: dict[str, Any] = {
+                    "type": "obb",
+                    "cx": r4(cx),
+                    "cy": r4(cy),
+                    "half_w": r4(hw),
+                    "half_h": r4(hh),
+                    "angle_rad": r4(ang),
+                }
+            else:
+                hw_l = col["sz"][0] * 0.5
+                hh_l = col["sz"][1] * 0.5
+                local_corners = [
+                    (-hw_l + ox, -hh_l + oy),
+                    (hw_l + ox, -hh_l + oy),
+                    (hw_l + ox, hh_l + oy),
+                    (-hw_l + ox, hh_l + oy),
+                ]
+                wpts = [
+                    to_arena_pt(a * px + b * py + tx, cc * px + dd * py + ty)
+                    for px, py in local_corners
+                ]
+                if abs(poly_area(wpts)) < 1e-4:
+                    return None
+                if poly_area(wpts) < 0:
+                    wpts.reverse()
+                sh = {"type": "polygon", "vertices": [{"x": r4(px), "y": r4(py)} for px, py in wpts]}
             if tag:
                 sh["tag"] = tag
             return sh
@@ -976,29 +1100,49 @@ def extract_arena(
     keep_box = (bounds["min_x"] - 0.2, bounds["min_y"] - 0.2, bounds["max_x"] + 0.2, bounds["max_y"] + 0.2)
 
     floor_shapes: list[dict[str, Any]] = []
+    wet_floor_shapes: list[dict[str, Any]] = []
     solid_walls: list[dict[str, Any]] = []
     breakable_props: list[dict[str, Any]] = []
-    seen_wall_sigs: set[tuple] = set()
+    seen_wall_idx: dict[tuple, int] = {}
     prop_idx = 0
 
+    def hierarchy_path(gfid: str) -> str:
+        parts: list[str] = []
+        tid = go2tf.get(gfid)
+        while tid and tid != "0" and tid in tfs:
+            g_node = gos.get(tfs[tid]["go"], {})
+            parts.append(g_node.get("name", ""))
+            tid = tfs[tid]["father"]
+        return "/".join(reversed(parts))
+
     for c in cols:
-        if not is_active_in_dm(c["go"]):
+        if c["fid"] == lvl["box_fid"] or not is_active_in_dm(c["go"]):
             continue
         g = gos[c["go"]]
         ly = g["layer"]
         scripts = sc_by_go.get(c["go"], set())
+        hpath = hierarchy_path(c["go"])
+        is_interactive = g["tag"] == "InteractiveObstacle"
+        is_oob = g["tag"] == "OOB"
         if ly == 16:
             sh = col_to_shape(c)
             if sh:
                 floor_shapes.append(sh)
+        elif ly == 26:
+            sh = col_to_shape(c)
+            if sh:
+                wet_floor_shapes.append(sh)
         elif ly == 8:
             if "DestructableObstacle" in scripts:
                 sh = col_to_shape(c)
                 if not sh or not bbox_intersects(shape_bbox(sh), bounds_box):
                     continue
+                sh["is_interactive"] = is_interactive
+                sh["is_oob"] = is_oob
                 prop_idx += 1
-                gname_low = g["name"].lower()
-                kind = "wood_crate" if "crate" in gname_low else ("pottery" if "pottery" in gname_low else sanitize_tag(g["name"]))
+                hlow = hpath.lower()
+                kind = "crate" if "crate" in hlow else ("pot" if ("pottery" in hlow or "vase" in hlow) else sanitize_tag(g["name"]))
+                sh["tag"] = kind
                 breakable_props.append(
                     {
                         "id": f"{arena_id}_prop_{prop_idx:02d}",
@@ -1021,9 +1165,10 @@ def extract_arena(
                     or bb[1] <= bounds["min_y"] + 0.15
                     or bb[3] >= bounds["max_y"] - 0.15
                 )
-                base_tag = sanitize_tag(g["name"])
-                sh["tag"] = f"perimeter_{base_tag}" if touches_edge else base_tag
-                # Deduplicate exact coincident colliders
+                sh["tag"] = classify_visual_tag(hpath, touches_edge, arena_id)
+                sh["is_interactive"] = is_interactive
+                sh["is_oob"] = is_oob
+                # Deduplicate exact coincident colliders, merging flags if coincident
                 if sh["type"] == "polygon":
                     verts = sh["vertices"]
                     mcx = sum(v["x"] for v in verts) / len(verts)
@@ -1045,9 +1190,13 @@ def extract_arena(
                         round(sh.get("half_h", 0.0), 2),
                         round(sh.get("angle_rad", 0.0), 2),
                     )
-                if sig not in seen_wall_sigs:
-                    seen_wall_sigs.add(sig)
+                if sig not in seen_wall_idx:
+                    seen_wall_idx[sig] = len(solid_walls)
                     solid_walls.append(sh)
+                else:
+                    existing = solid_walls[seen_wall_idx[sig]]
+                    existing["is_interactive"] = bool(existing.get("is_interactive")) or is_interactive
+                    existing["is_oob"] = bool(existing.get("is_oob")) or is_oob
 
     # Extract exact lethal hazards as complement of Floor colliders inside bounds
     hazard_kind = "cliff" if lvl["is_cloud"] else "water"
@@ -1116,17 +1265,26 @@ def extract_arena(
         "id": arena_id,
         "name": arena_name,
         "source_scene": source_scene,
+        "box_center_wu": [r4(bcx), r4(bcy)],
+        "box_rot_deg": box_rot_deg,
         "bounds": bounds,
         "solid_walls": solid_walls,
         "breakable_props": breakable_props,
         "lethal_hazards": lethal_hazards,
+        "floor_shapes": floor_shapes,
+        "wet_floor_shapes": wet_floor_shapes,
         "player_spawns": player_spawns,
         "powerup_spawns": powerup_spawns,
     }
     stats = {
         "size_pd": f"{bounds['max_x'] - bounds['min_x']:.1f}x{bounds['max_y'] - bounds['min_y']:.1f}",
+        "box_rot_deg": box_rot_deg,
         "walls": len(solid_walls),
+        "interactive_walls": sum(1 for w in solid_walls if w.get("is_interactive")),
+        "oob_walls": sum(1 for w in solid_walls if w.get("is_oob")),
         "props": len(breakable_props),
+        "floors": len(floor_shapes),
+        "wet_floors": len(wet_floor_shapes),
         "hazards": len(lethal_hazards),
         "spawns": len(player_spawns),
         "powerup_spawns": len(powerup_spawns),

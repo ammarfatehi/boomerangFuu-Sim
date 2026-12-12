@@ -2,6 +2,11 @@
   "id": "pinball",
   "name": "Pinball",
   "source_scene": "Assets/Scenes/LevelPinball.unity",
+  "box_center_wu": [
+    0.0,
+    0.0
+  ],
+  "box_rot_deg": 180.0,
   "bounds": {
     "min_x": -17.6578,
     "max_x": 17.6578,
@@ -14,63 +19,81 @@
       "cx": 16.4502,
       "cy": 5.2347,
       "radius": 0.2848,
-      "tag": "bamboo_02_12"
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
     },
     {
       "type": "circle",
       "cx": -12.3491,
       "cy": -11.2896,
       "radius": 0.2848,
-      "tag": "bamboo_02_3"
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
     },
     {
       "type": "circle",
       "cx": 1.8341,
       "cy": 2.7626,
       "radius": 0.2848,
-      "tag": "bamboo_02_9"
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
     },
     {
       "type": "circle",
       "cx": -2.5518,
       "cy": -4.4828,
       "radius": 0.2848,
-      "tag": "bamboo_02_13"
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
     },
     {
       "type": "circle",
       "cx": -13.3573,
       "cy": -1.9082,
       "radius": 0.2848,
-      "tag": "bamboo_02_7"
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
     },
     {
       "type": "circle",
       "cx": 10.8054,
       "cy": 11.9219,
       "radius": 0.2848,
-      "tag": "bamboo_02_8"
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
     },
     {
       "type": "circle",
       "cx": -2.3297,
       "cy": 7.8663,
       "radius": 0.2506,
-      "tag": "bamboo_03_2"
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
     },
     {
       "type": "circle",
       "cx": -3.5657,
       "cy": -8.0599,
       "radius": 0.2506,
-      "tag": "bamboo_03_5"
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
     },
     {
       "type": "circle",
       "cx": 1.2076,
       "cy": 2.0221,
       "radius": 0.1994,
-      "tag": "bamboo_04_1"
+      "tag": "bamboo",
+      "is_interactive": true,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -112,7 +135,9 @@
           "y": -3.2823
         }
       ],
-      "tag": "mountain_plateau_02"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -154,7 +179,9 @@
           "y": -5.2967
         }
       ],
-      "tag": "mountain_plateau_02_5"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -196,7 +223,9 @@
           "y": -8.0231
         }
       ],
-      "tag": "perimeter_mountain_plateau_02_1"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -238,7 +267,9 @@
           "y": -9.324
         }
       ],
-      "tag": "perimeter_mountain_plateau_02_4"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -280,45 +311,49 @@
           "y": 15.8947
         }
       ],
-      "tag": "perimeter_mountain_plateau_02_2"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
       "vertices": [
         {
-          "x": -15.3919,
-          "y": -13.5112
+          "x": -15.1689,
+          "y": -13.9224
         },
         {
-          "x": -15.6924,
-          "y": -13.3873
+          "x": -15.2608,
+          "y": -13.6106
         },
         {
-          "x": -15.9645,
-          "y": -13.4681
+          "x": -15.4943,
+          "y": -13.4492
         },
         {
-          "x": -16.167,
-          "y": -13.6769
+          "x": -15.7839,
+          "y": -13.4224
         },
         {
-          "x": -16.1958,
-          "y": -14.1341
+          "x": -16.1581,
+          "y": -13.6866
         },
         {
-          "x": -15.8736,
-          "y": -14.4349
+          "x": -16.1905,
+          "y": -14.1262
         },
         {
-          "x": -15.345,
-          "y": -14.3258
+          "x": -15.7741,
+          "y": -14.4696
         },
         {
-          "x": -15.1932,
-          "y": -13.7225
+          "x": -15.209,
+          "y": -14.2096
         }
       ],
-      "tag": "perimeter_obstaclecollider"
+      "tag": "perimeter_pot",
+      "is_interactive": true,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -360,7 +395,9 @@
           "y": -13.0431
         }
       ],
-      "tag": "perimeter_mountain_plateau_01_1"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -402,7 +439,9 @@
           "y": 8.284
         }
       ],
-      "tag": "mountain_plateau_01_7"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -444,7 +483,9 @@
           "y": -9.262
         }
       ],
-      "tag": "perimeter_mountain_plateau_01"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -486,7 +527,9 @@
           "y": 12.1926
         }
       ],
-      "tag": "perimeter_mountain_plateau_01_9"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -528,7 +571,9 @@
           "y": -12.4853
         }
       ],
-      "tag": "mountain_plateau_01_6"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -570,7 +615,9 @@
           "y": 13.3024
         }
       ],
-      "tag": "perimeter_mountain_plateau_01_5"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -612,7 +659,9 @@
           "y": 9.1139
         }
       ],
-      "tag": "perimeter_mountain_plateau_01_3"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -654,7 +703,9 @@
           "y": 4.2979
         }
       ],
-      "tag": "mountain_plateau_01_4"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -696,7 +747,9 @@
           "y": 1.7157
         }
       ],
-      "tag": "mountain_plateau_01_8"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -734,7 +787,9 @@
           "y": 17.5189
         }
       ],
-      "tag": "perimeter_mountain_plateau_03_1"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -772,7 +827,9 @@
           "y": 5.4353
         }
       ],
-      "tag": "mountain_plateau_03_5"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -810,7 +867,9 @@
           "y": 1.6305
         }
       ],
-      "tag": "mountain_plateau_03_4"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -848,7 +907,9 @@
           "y": 3.9934
         }
       ],
-      "tag": "mountain_plateau_03_7"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -886,7 +947,9 @@
           "y": -6.6828
         }
       ],
-      "tag": "mountain_plateau_03_6"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -912,7 +975,9 @@
           "y": -2.1161
         }
       ],
-      "tag": "mountain_cliff_03_6"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -938,7 +1003,9 @@
           "y": 14.6526
         }
       ],
-      "tag": "perimeter_mountain_cliff_03_5"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -964,7 +1031,9 @@
           "y": -12.8341
         }
       ],
-      "tag": "perimeter_mountain_cliff_03_12"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -990,7 +1059,9 @@
           "y": 16.5917
         }
       ],
-      "tag": "perimeter_mountain_cliff_03_3"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -1016,7 +1087,9 @@
           "y": 16.5293
         }
       ],
-      "tag": "perimeter_mountain_cliff_03_10"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -1042,7 +1115,9 @@
           "y": 2.7811
         }
       ],
-      "tag": "mountain_cliff_03_8"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -1068,7 +1143,9 @@
           "y": 5.0437
         }
       ],
-      "tag": "mountain_cliff_03_7"
+      "tag": "bumper",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -1094,7 +1171,9 @@
           "y": 14.8392
         }
       ],
-      "tag": "perimeter_mountain_cliff_03_4"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -1120,7 +1199,9 @@
           "y": -14.8523
         }
       ],
-      "tag": "perimeter_mountain_cliff_03_2"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -1146,7 +1227,9 @@
           "y": -12.5775
         }
       ],
-      "tag": "perimeter_mountain_cliff_03_11"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -1172,7 +1255,9 @@
           "y": -13.0926
         }
       ],
-      "tag": "perimeter_mountain_cliff_03_14"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -1198,7 +1283,9 @@
           "y": -12.6121
         }
       ],
-      "tag": "perimeter_mountain_cliff_04"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -1224,7 +1311,9 @@
           "y": 16.4947
         }
       ],
-      "tag": "perimeter_mountain_cliff_04"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1233,7 +1322,9 @@
       "half_w": 2.3923,
       "half_h": 2.4259,
       "angle_rad": 0.8118,
-      "tag": "perimeter_mountain_cliff_01_19"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1242,7 +1333,9 @@
       "half_w": 1.5949,
       "half_h": 2.3411,
       "angle_rad": 1.5935,
-      "tag": "perimeter_mountain_cliff_01_25"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1251,7 +1344,9 @@
       "half_w": 3.1898,
       "half_h": 1.5607,
       "angle_rad": 1.6371,
-      "tag": "perimeter_mountain_cliff_01_26"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1260,7 +1355,9 @@
       "half_w": 2.3923,
       "half_h": 3.1214,
       "angle_rad": 1.0116,
-      "tag": "perimeter_mountain_cliff_01_8"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1269,7 +1366,9 @@
       "half_w": 1.5949,
       "half_h": 2.3411,
       "angle_rad": 1.5935,
-      "tag": "perimeter_mountain_cliff_01_24"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1278,7 +1377,9 @@
       "half_w": 3.1898,
       "half_h": 2.4972,
       "angle_rad": 1.6371,
-      "tag": "perimeter_mountain_cliff_01_27"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1287,7 +1388,9 @@
       "half_w": 1.9936,
       "half_h": 2.7313,
       "angle_rad": 1.3142,
-      "tag": "perimeter_mountain_cliff_01_23"
+      "tag": "perimeter_cliff_rim",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1296,7 +1399,9 @@
       "half_w": 1.1107,
       "half_h": 0.4272,
       "angle_rad": -2.33,
-      "tag": "royalflag"
+      "tag": "flag_pole",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1305,7 +1410,9 @@
       "half_w": 1.1107,
       "half_h": 0.4272,
       "angle_rad": 2.6407,
-      "tag": "royalflag_1"
+      "tag": "flag_pole",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1314,7 +1421,9 @@
       "half_w": 0.2848,
       "half_h": 5.1265,
       "angle_rad": 0.0,
-      "tag": "perimeter_cracked_stonewall_01_3"
+      "tag": "perimeter_stone_wall",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1323,7 +1432,9 @@
       "half_w": 0.2848,
       "half_h": 6.8353,
       "angle_rad": 1.5708,
-      "tag": "perimeter_cracked_stonewall_01_4"
+      "tag": "perimeter_stone_wall",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1332,7 +1443,9 @@
       "half_w": 0.2848,
       "half_h": 6.8353,
       "angle_rad": 1.5708,
-      "tag": "perimeter_cracked_stonewall_01"
+      "tag": "perimeter_stone_wall",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1341,7 +1454,9 @@
       "half_w": 0.2848,
       "half_h": 6.8353,
       "angle_rad": 1.5708,
-      "tag": "perimeter_cracked_stonewall_01_5"
+      "tag": "perimeter_stone_wall",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1350,7 +1465,9 @@
       "half_w": 0.2848,
       "half_h": 6.8353,
       "angle_rad": 0.0,
-      "tag": "perimeter_cracked_stonewall_01_7"
+      "tag": "perimeter_stone_wall",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1359,7 +1476,9 @@
       "half_w": 0.2848,
       "half_h": 5.1265,
       "angle_rad": 0.0,
-      "tag": "perimeter_cracked_stonewall_01_6"
+      "tag": "perimeter_stone_wall",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1368,7 +1487,9 @@
       "half_w": 0.2848,
       "half_h": 5.1265,
       "angle_rad": 0.0,
-      "tag": "perimeter_cracked_stonewall_01_2"
+      "tag": "perimeter_stone_wall",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -1377,18 +1498,23 @@
       "half_w": 0.2848,
       "half_h": 6.8353,
       "angle_rad": 1.5708,
-      "tag": "perimeter_cracked_stonewall_01_1"
+      "tag": "perimeter_stone_wall",
+      "is_interactive": false,
+      "is_oob": false
     }
   ],
   "breakable_props": [
     {
       "id": "pinball_prop_01",
-      "kind": "pottery",
+      "kind": "pot",
       "shape": {
         "type": "circle",
         "cx": 6.0093,
         "cy": -9.9966,
-        "radius": 0.4956
+        "radius": 0.4956,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1399,12 +1525,15 @@
     },
     {
       "id": "pinball_prop_02",
-      "kind": "pottery",
+      "kind": "pot",
       "shape": {
         "type": "circle",
         "cx": -16.1369,
         "cy": -8.789,
-        "radius": 0.4956
+        "radius": 0.4956,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "pot"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1415,14 +1544,17 @@
     },
     {
       "id": "pinball_prop_03",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -9.3131,
         "cy": 0.974,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 1.0804
+        "angle_rad": 1.0804,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1433,14 +1565,17 @@
     },
     {
       "id": "pinball_prop_04",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 8.6637,
         "cy": 0.4728,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": -0.2618
+        "angle_rad": -0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1451,14 +1586,17 @@
     },
     {
       "id": "pinball_prop_05",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -7.7125,
         "cy": 0.7519,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.8234
+        "angle_rad": 0.8234,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1469,14 +1607,17 @@
     },
     {
       "id": "pinball_prop_06",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -8.7491,
         "cy": -0.9114,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.4259
+        "angle_rad": 0.4259,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1487,14 +1628,17 @@
     },
     {
       "id": "pinball_prop_07",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -3.2354,
         "cy": -6.6017,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": -1.0022
+        "angle_rad": -1.0022,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1505,14 +1649,17 @@
     },
     {
       "id": "pinball_prop_08",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 12.9813,
         "cy": -11.7681,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": -1.2933
+        "angle_rad": -1.2933,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1523,6 +1670,17 @@
     }
   ],
   "lethal_hazards": [],
+  "floor_shapes": [
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 0.0,
+      "half_w": 28.4803,
+      "half_h": 28.4803,
+      "angle_rad": 0.0
+    }
+  ],
+  "wet_floor_shapes": [],
   "player_spawns": [
     {
       "x": 12.2693,

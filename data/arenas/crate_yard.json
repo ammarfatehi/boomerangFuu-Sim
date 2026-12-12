@@ -2,6 +2,11 @@
   "id": "crate_yard",
   "name": "Crate Yard",
   "source_scene": "Assets/Scenes/LevelCrate.unity",
+  "box_center_wu": [
+    0.0,
+    0.0
+  ],
+  "box_rot_deg": 0.0,
   "bounds": {
     "min_x": -13.6705,
     "max_x": 13.6705,
@@ -14,7 +19,9 @@
       "cx": 3.5885,
       "cy": 9.1707,
       "radius": 0.2278,
-      "tag": "jungle_shrub_orange_02"
+      "tag": "bush",
+      "is_interactive": true,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -48,7 +55,9 @@
           "y": 1.424
         }
       ],
-      "tag": "jungle_village_rock_corner_diagonal_1"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -82,7 +91,9 @@
           "y": -16.0344
         }
       ],
-      "tag": "perimeter_jungle_village_rock_corner_diagonal_2"
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -116,7 +127,9 @@
           "y": 4.272
         }
       ],
-      "tag": "jungle_village_rock_corner_diagonal"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -150,7 +163,9 @@
           "y": -16.154
         }
       ],
-      "tag": "perimeter_jungle_village_rock_corner_diagonal_3"
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -184,7 +199,9 @@
           "y": 9.9681
         }
       ],
-      "tag": "jungle_village_rock_corner_diagonal"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -218,7 +235,9 @@
           "y": -9.9681
         }
       ],
-      "tag": "jungle_village_rock_corner_diagonal"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -252,7 +271,9 @@
           "y": 1.424
         }
       ],
-      "tag": "jungle_village_rock_corner_diagonal"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -286,7 +307,9 @@
           "y": -1.424
         }
       ],
-      "tag": "jungle_village_rock_corner_diagonal"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -320,7 +343,9 @@
           "y": -1.424
         }
       ],
-      "tag": "jungle_village_rock_corner_diagonal"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "polygon",
@@ -354,7 +379,9 @@
           "y": 16.0059
         }
       ],
-      "tag": "perimeter_jungle_village_rock_corner_diagonal_4"
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -363,7 +390,9 @@
       "half_w": 1.424,
       "half_h": 1.424,
       "angle_rad": 1.5708,
-      "tag": "jungle_village_rock_short"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -372,7 +401,9 @@
       "half_w": 1.424,
       "half_h": 1.424,
       "angle_rad": 1.5708,
-      "tag": "jungle_village_rock_short"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -381,7 +412,9 @@
       "half_w": 0.8544,
       "half_h": 0.8544,
       "angle_rad": -1.5708,
-      "tag": "jungle_village_rock_short"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -390,7 +423,9 @@
       "half_w": 0.8544,
       "half_h": 0.8544,
       "angle_rad": 1.5708,
-      "tag": "jungle_village_rock_short"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -399,7 +434,9 @@
       "half_w": 1.424,
       "half_h": 1.424,
       "angle_rad": 1.5708,
-      "tag": "jungle_village_rock_short"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -408,7 +445,9 @@
       "half_w": 1.424,
       "half_h": 1.424,
       "angle_rad": 1.5708,
-      "tag": "jungle_village_rock_short"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -417,7 +456,9 @@
       "half_w": 1.424,
       "half_h": 1.424,
       "angle_rad": 1.5708,
-      "tag": "jungle_village_rock_short"
+      "tag": "rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -426,7 +467,9 @@
       "half_w": 4.9784,
       "half_h": 1.7515,
       "angle_rad": 3.1416,
-      "tag": "perimeter_jungle_village_rock_clean_short"
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -435,7 +478,9 @@
       "half_w": 1.6234,
       "half_h": 1.7515,
       "angle_rad": 1.5708,
-      "tag": "perimeter_jungle_village_rock_clean_short_1"
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -444,7 +489,9 @@
       "half_w": 2.1645,
       "half_h": 1.7515,
       "angle_rad": 3.1416,
-      "tag": "perimeter_jungle_village_rock_clean_short_2"
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -453,7 +500,9 @@
       "half_w": 3.6797,
       "half_h": 1.7515,
       "angle_rad": 0.0,
-      "tag": "perimeter_jungle_village_rock_clean_short"
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -462,7 +511,9 @@
       "half_w": 12.5883,
       "half_h": 1.7515,
       "angle_rad": -1.5708,
-      "tag": "perimeter_jungle_village_rock_clean_long"
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -471,7 +522,9 @@
       "half_w": 11.3779,
       "half_h": 1.7515,
       "angle_rad": -1.5708,
-      "tag": "perimeter_jungle_village_rock_clean_long"
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -480,7 +533,9 @@
       "half_w": 7.7708,
       "half_h": 1.7515,
       "angle_rad": 3.1416,
-      "tag": "perimeter_jungle_village_rock_clean_long_1"
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     },
     {
       "type": "obb",
@@ -489,20 +544,25 @@
       "half_w": 6.2941,
       "half_h": 1.7515,
       "angle_rad": 3.1416,
-      "tag": "perimeter_jungle_village_rock_clean_long_2"
+      "tag": "perimeter_rock_mesa",
+      "is_interactive": false,
+      "is_oob": false
     }
   ],
   "breakable_props": [
     {
       "id": "crate_yard_prop_01",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -7.7855,
         "cy": -1.4378,
         "half_w": 0.4272,
         "half_h": 0.4272,
-        "angle_rad": 1.5708
+        "angle_rad": 1.5708,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -513,14 +573,17 @@
     },
     {
       "id": "crate_yard_prop_02",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 0.6494,
         "cy": -2.6088,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 1.0472
+        "angle_rad": 1.0472,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -531,14 +594,17 @@
     },
     {
       "id": "crate_yard_prop_03",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 3.6797,
         "cy": -7.2853,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.2618
+        "angle_rad": 0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -549,14 +615,17 @@
     },
     {
       "id": "crate_yard_prop_04",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -7.9118,
         "cy": 0.6323,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": -0.2618
+        "angle_rad": -0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -567,14 +636,17 @@
     },
     {
       "id": "crate_yard_prop_05",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 3.8426,
         "cy": 7.6458,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": -0.5236
+        "angle_rad": -0.5236,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -585,14 +657,17 @@
     },
     {
       "id": "crate_yard_prop_06",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -3.8107,
         "cy": -10.9763,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 1.0472
+        "angle_rad": 1.0472,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -603,14 +678,17 @@
     },
     {
       "id": "crate_yard_prop_07",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -7.2055,
         "cy": -0.6323,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.7854
+        "angle_rad": 0.7854,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -621,14 +699,17 @@
     },
     {
       "id": "crate_yard_prop_08",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 6.2941,
         "cy": 2.3468,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 1.309
+        "angle_rad": 1.309,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -639,14 +720,17 @@
     },
     {
       "id": "crate_yard_prop_09",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -6.0378,
         "cy": -2.905,
         "half_w": 0.4272,
         "half_h": 0.4272,
-        "angle_rad": 0.7854
+        "angle_rad": 0.7854,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -657,14 +741,17 @@
     },
     {
       "id": "crate_yard_prop_10",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -0.5069,
         "cy": -1.7031,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.2618
+        "angle_rad": 0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -675,14 +762,17 @@
     },
     {
       "id": "crate_yard_prop_11",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 0.3873,
         "cy": 2.7854,
         "half_w": 0.4272,
         "half_h": 0.4272,
-        "angle_rad": 0.5236
+        "angle_rad": 0.5236,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -693,14 +783,17 @@
     },
     {
       "id": "crate_yard_prop_12",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -0.6721,
         "cy": 2.7797,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": -0.2618
+        "angle_rad": -0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -711,14 +804,17 @@
     },
     {
       "id": "crate_yard_prop_13",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -10.6858,
         "cy": 4.7733,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 1.0472
+        "angle_rad": 1.0472,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -729,14 +825,17 @@
     },
     {
       "id": "crate_yard_prop_14",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 12.2055,
         "cy": 6.4126,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 1.8326
+        "angle_rad": 1.8326,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -747,14 +846,17 @@
     },
     {
       "id": "crate_yard_prop_15",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 5.2859,
         "cy": -9.7289,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 1.5708
+        "angle_rad": 1.5708,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -765,14 +867,17 @@
     },
     {
       "id": "crate_yard_prop_16",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 8.2479,
         "cy": -0.6038,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.2618
+        "angle_rad": 0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -783,14 +888,17 @@
     },
     {
       "id": "crate_yard_prop_17",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 4.648,
         "cy": 10.982,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.7854
+        "angle_rad": 0.7854,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -801,14 +909,17 @@
     },
     {
       "id": "crate_yard_prop_18",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -2.6373,
         "cy": 5.0524,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": -0.2618
+        "angle_rad": -0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -819,14 +930,17 @@
     },
     {
       "id": "crate_yard_prop_19",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 3.0189,
         "cy": -4.9555,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.0
+        "angle_rad": 0.0,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -837,14 +951,17 @@
     },
     {
       "id": "crate_yard_prop_20",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -2.529,
         "cy": -11.8079,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.5236
+        "angle_rad": 0.5236,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -855,14 +972,17 @@
     },
     {
       "id": "crate_yard_prop_21",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 9.2504,
         "cy": 0.4272,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.5236
+        "angle_rad": 0.5236,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -873,14 +993,17 @@
     },
     {
       "id": "crate_yard_prop_22",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 0.8316,
         "cy": 3.0702,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": -0.0
+        "angle_rad": 0.0,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -891,14 +1014,17 @@
     },
     {
       "id": "crate_yard_prop_23",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 2.6161,
         "cy": -6.0627,
         "half_w": 0.4272,
         "half_h": 0.4272,
-        "angle_rad": 0.2618
+        "angle_rad": 0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -909,14 +1035,17 @@
     },
     {
       "id": "crate_yard_prop_24",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -2.0335,
         "cy": 6.3112,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.7854
+        "angle_rad": 0.7854,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -927,14 +1056,17 @@
     },
     {
       "id": "crate_yard_prop_25",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 3.4119,
         "cy": 11.7738,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 1.8326
+        "angle_rad": 1.8326,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -945,14 +1077,17 @@
     },
     {
       "id": "crate_yard_prop_26",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 5.1606,
         "cy": 3.4575,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 2.0944
+        "angle_rad": 2.0944,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -963,14 +1098,17 @@
     },
     {
       "id": "crate_yard_prop_27",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -4.7505,
         "cy": 6.71,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.5236
+        "angle_rad": 0.5236,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -981,14 +1119,17 @@
     },
     {
       "id": "crate_yard_prop_28",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -5.0181,
         "cy": -2.6145,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": -2.8798
+        "angle_rad": -2.8798,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -999,14 +1140,17 @@
     },
     {
       "id": "crate_yard_prop_29",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 10.5497,
         "cy": -4.6018,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": -0.2618
+        "angle_rad": -0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1017,14 +1161,17 @@
     },
     {
       "id": "crate_yard_prop_30",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -6.3511,
         "cy": -3.2866,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 1.5708
+        "angle_rad": 1.5708,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1035,14 +1182,17 @@
     },
     {
       "id": "crate_yard_prop_31",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 8.552,
         "cy": -1.1886,
         "half_w": 0.4272,
         "half_h": 0.4272,
-        "angle_rad": 1.309
+        "angle_rad": 1.309,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1053,14 +1203,17 @@
     },
     {
       "id": "crate_yard_prop_32",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 9.3586,
         "cy": 3.4347,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.0
+        "angle_rad": 0.0,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1071,14 +1224,17 @@
     },
     {
       "id": "crate_yard_prop_33",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -12.087,
         "cy": -3.8334,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 1.5124
+        "angle_rad": 1.5124,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1089,14 +1245,17 @@
     },
     {
       "id": "crate_yard_prop_34",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": -1.817,
         "cy": -3.9246,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": 0.7854
+        "angle_rad": 0.7854,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1107,14 +1266,17 @@
     },
     {
       "id": "crate_yard_prop_35",
-      "kind": "wood_crate",
+      "kind": "crate",
       "shape": {
         "type": "obb",
         "cx": 2.2158,
         "cy": -6.3682,
         "half_w": 0.5696,
         "half_h": 0.5696,
-        "angle_rad": -0.2618
+        "angle_rad": -0.2618,
+        "is_interactive": true,
+        "is_oob": false,
+        "tag": "crate"
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -1125,6 +1287,25 @@
     }
   ],
   "lethal_hazards": [],
+  "floor_shapes": [
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 0.0,
+      "half_w": 56.9606,
+      "half_h": 56.9606,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 0.0,
+      "cy": 0.0,
+      "half_w": 85.4409,
+      "half_h": 85.4409,
+      "angle_rad": 0.0
+    }
+  ],
+  "wet_floor_shapes": [],
   "player_spawns": [
     {
       "x": -8.5441,
