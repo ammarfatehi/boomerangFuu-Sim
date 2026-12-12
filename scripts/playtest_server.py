@@ -128,8 +128,12 @@ def discover_arenas() -> list[str]:
     if ARENAS_DIR.is_dir():
         found = sorted(p.stem for p in ARENAS_DIR.glob("*.json"))
         if found:
+            # Prefer "rooms" first as the clean default arena when present
+            if "rooms" in found:
+                found.remove("rooms")
+                found.insert(0, "rooms")
             return found
-    return ["bamboo_courtyard", "stone_temple", "island_bridge"]
+    return ["rooms", "crate_yard", "temple", "pinball", "toaster"]
 
 
 def discover_replays() -> list[str]:

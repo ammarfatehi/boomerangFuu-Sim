@@ -4,7 +4,7 @@
 Usage examples:
   uv run --no-sync python scripts/render_smoke_test.py --demo --out replays/demo_smoke
   uv run --no-sync python scripts/render_smoke_test.py --replay replays/sample_bot_match.json --out replays/bot_smoke
-  uv run --no-sync python scripts/render_smoke_test.py --from-sim --arena bamboo_courtyard --out replays/sim_smoke
+  uv run --no-sync python scripts/render_smoke_test.py --from-sim --arena rooms --out replays/sim_smoke
 """
 
 from __future__ import annotations
@@ -39,6 +39,19 @@ POWERUP_COLORS: dict[str, tuple[tuple[int, int, int], str]] = {
     "explosive": ((249, 115, 22), "E"),
     "dash_through_walls": ((192, 132, 252), "W"),
 }
+
+
+ARENAS_DIR = Path(__file__).resolve().parent.parent / "data" / "arenas"
+
+
+def discover_default_arena() -> str:
+    if ARENAS_DIR.is_dir():
+        found = sorted(p.stem for p in ARENAS_DIR.glob("*.json"))
+        if "rooms" in found:
+            return "rooms"
+        if found:
+            return found[0]
+    return "rooms"
 
 
 def get_character(pid: int) -> dict[str, Any]:
@@ -589,7 +602,7 @@ class HeadlessRenderer:
         b = arena["bounds"]
         aw = max(1.0, float(b["max_x"]) - float(b["min_x"]))
         ah = max(1.0, float(b["max_y"]) - float(b["min_y"]))
-        pad_x, pad_top, pad_bot = 46.0, 56.0, 32.0
+        pad_x, pad_top, pad_bot = 30.0, 50.0, 22.0
         scale = min((width - pad_x * 2) / aw, (height - pad_top - pad_bot) / ah)
         self.cam = Camera(
             scale=scale,
@@ -659,13 +672,15 @@ class HeadlessRenderer:
         draw.rounded_rectangle((x0 - 7, y0 - 7, x1 + 7, y1 + 7), radius=14, fill=(92, 64, 51, 255))
         draw.rounded_rectangle((x0, y0, x1, y1), radius=10, fill=(228, 204, 148, 255))
 
-        # Tile grid
+        # Tile grid (adaptive step for large 27-46 pd arenas)
+        arena_span = max(b["max_x"] - b["min_x"], b["max_y"] - b["min_y"])
+        grid_step = 4 if arena_span >= 34 else 2
         for gx in range(math.ceil(b["min_x"]), int(b["max_x"])):
-            if gx % 2 == 0:
+            if gx % grid_step == 0:
                 sx, _ = self.cam.w2s(gx, 0)
                 draw.line([(sx, y0 + 2), (sx, y1 - 2)], fill=(120, 86, 40, 32), width=1)
         for gy in range(math.ceil(b["min_y"]), int(b["max_y"])):
-            if gy % 2 == 0:
+            if gy % grid_step == 0:
                 _, sy = self.cam.w2s(0, gy)
                 draw.line([(x0 + 2, sy), (x1 - 2, sy)], fill=(120, 86, 40, 32), width=1)
 
@@ -683,13 +698,18 @@ class HeadlessRenderer:
             else:
                 self._draw_shape(draw, haz["shape"], fill=(17, 24, 39, 255), outline=(75, 85, 99, 255), width=3)
 
-        # Solid walls
+        # Solid walls (styled by tag: stone/rock, foliage/trees, yellow trees, wood)
         for wall in self.arena.get("solid_walls", []):
-            tag = str(wall.get("tag", ""))
-            is_stone = "stone" in tag or "pillar" in tag
-            fill = (100, 116, 139, 255) if is_stone else (133, 77, 39, 255)
-            edge = (51, 65, 85, 255) if is_stone else (74, 40, 17, 255)
-            self._draw_shape(draw, wall, fill=(20, 14, 8, 90), offset=(4, 6))
+            tag = str(wall.get("tag", "")).lower()
+            if "yellow" in tag or "orange" in tag:
+                fill, edge = (217, 119, 6, 255), (120, 53, 15, 255)
+            elif any(k in tag for k in ("tree", "bamboo", "shrub", "grass", "bush")):
+                fill, edge = (63, 98, 18, 255), (26, 46, 5, 255)
+            elif any(k in tag for k in ("stone", "rock", "pillar", "cliff", "collider", "bumper")):
+                fill, edge = (100, 116, 139, 255), (51, 65, 85, 255)
+            else:
+                fill, edge = (133, 77, 39, 255), (74, 40, 17, 255)
+            self._draw_shape(draw, wall, fill=(20, 14, 8, 82), offset=(3, 5))
             self._draw_shape(draw, wall, fill=fill, outline=edge, width=2)
 
         return img
@@ -735,10 +755,14 @@ class HeadlessRenderer:
         for prop in self.arena.get("breakable_props", []):
             if prop["id"] in broken:
                 continue
-            is_bush = "bush" in prop["kind"] or "bamboo" in prop["kind"]
-            fill = (77, 124, 15, 255) if is_bush else (194, 129, 59, 255)
-            edge = (163, 230, 53, 255) if is_bush else (120, 53, 15, 255)
-            self._draw_shape(draw, prop["shape"], fill=(0, 0, 0, 65), offset=(2, 4))
+            pkind = str(prop["kind"]).lower()
+            if "bush" in pkind or "bamboo" in pkind:
+                fill, edge = (77, 124, 15, 255), (163, 230, 53, 255)
+            elif "pot" in pkind or "vase" in pkind:
+                fill, edge = (194, 65, 12, 255), (254, 215, 170, 255)
+            else:
+                fill, edge = (194, 129, 59, 255), (120, 53, 15, 255)
+            self._draw_shape(draw, prop["shape"], fill=(0, 0, 0, 65), offset=(2, 3))
             self._draw_shape(draw, prop["shape"], fill=fill, outline=edge, width=2)
 
         # Power-up books
@@ -841,15 +865,23 @@ class HeadlessRenderer:
         for b in frame.get("boomerangs", []):
             sx, sy = self.cam.w2s(b["x"], b["y"])
             ch = get_character(b["owner_id"])
-            br = self.cam.scale * 0.38
+            br = max(6.0, self.cam.scale * 0.41)
+            st = str(b.get("state", "")).lower()
+            speed = math.hypot(b["vx"], b["vy"])
+            is_dropped = st in ("dropped", "grounded") or (st not in ("returning", "retrieving") and speed < 0.8)
+            is_returning = bool(b.get("returning")) or st in ("returning", "retrieving")
+
+            if is_dropped and not b.get("explosive"):
+                fx_top_draw.ellipse((sx - br * 1.25, sy - br * 1.25, sx + br * 1.25, sy + br * 1.25), fill=(15, 23, 42, 60), outline=(*ch["accent"], 190), width=2)
             if b.get("explosive"):
-                fx_top_draw.ellipse((sx - br * 1.45, sy - br * 1.45, sx + br * 1.45, sy + br * 1.45), fill=(249, 115, 22, 70), outline=(251, 146, 60, 230), width=2)
-            elif b.get("returning"):
-                fx_top_draw.ellipse((sx - br * 1.25, sy - br * 1.25, sx + br * 1.25, sy + br * 1.25), outline=(56, 189, 248, 210), width=2)
+                fx_top_draw.ellipse((sx - br * 1.6, sy - br * 1.6, sx + br * 1.6, sy + br * 1.6), fill=(249, 115, 22, 80), outline=(239, 68, 68, 240), width=2)
+            elif is_returning:
+                fx_top_draw.ellipse((sx - br * 1.3, sy - br * 1.3, sx + br * 1.3, sy + br * 1.3), outline=(56, 189, 248, 220), width=2)
 
             ang = -float(b["spin_angle"])
             c, s = math.cos(ang), math.sin(ang)
-            local_pts = [(-br * 0.9, -br * 0.35), (br * 0.25, -br * 0.65), (br * 0.9, br * 0.45), (br * 0.1, -br * 0.1)]
+            scale_r = br * (0.85 if is_dropped else 1.05)
+            local_pts = [(-scale_r * 0.9, -scale_r * 0.35), (scale_r * 0.25, -scale_r * 0.65), (scale_r * 0.9, scale_r * 0.45), (scale_r * 0.1, -scale_r * 0.1)]
             world_pts = [(sx + lx * c - ly * s, sy + lx * s + ly * c) for lx, ly in local_pts]
             bcol = (249, 115, 22, 255) if b.get("explosive") else (*ch["blade"], 255)
             draw.polygon(world_pts, fill=bcol, outline=(15, 23, 42, 255))
@@ -1023,7 +1055,7 @@ def main() -> None:
     src.add_argument("--demo", action="store_true", help="Generate and render built-in 6-player synthetic demo")
     src.add_argument("--from-sim", action="store_true", help="Run a live 6-bot match in bfu_sim and render it")
 
-    parser.add_argument("--arena", default="bamboo_courtyard", help="Arena ID when using --from-sim")
+    parser.add_argument("--arena", default=discover_default_arena(), help="Arena ID when using --from-sim (default: auto-discovered, preferring rooms)")
     parser.add_argument("--seed", type=int, default=2026, help="PRNG seed for --demo or --from-sim")
     parser.add_argument("--duration", type=float, default=10.0, help="Output clip duration in seconds (default: 10.0)")
     parser.add_argument("--width", type=int, default=960, help="Video width in pixels (default: 960)")

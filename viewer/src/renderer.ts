@@ -421,10 +421,10 @@ export class ArenaRenderer {
       ctx.stroke();
     }
 
-    // Compute camera transform
+    // Compute camera transform (auto-fit large 27-46 pd arenas cleanly with crisp margins)
     const arenaW = Math.max(1, arena.bounds.max_x - arena.bounds.min_x);
     const arenaH = Math.max(1, arena.bounds.max_y - arena.bounds.min_y);
-    const pad = 42;
+    const pad = 26;
     const scale = Math.min((width - pad * 2) / arenaW, (height - pad * 2) / arenaH);
     const midX = (arena.bounds.min_x + arena.bounds.max_x) * 0.5;
     const midY = (arena.bounds.min_y + arena.bounds.max_y) * 0.5;
@@ -546,20 +546,25 @@ export class ArenaRenderer {
     this.roundRect(ctx, tl.x, tl.y, w, h, 10);
     ctx.fill();
 
-    // Subtle tile grid (1 player-diameter = 1 unit)
+    // Subtle tile grid (adaptive step for 27-46 pd arenas)
     ctx.save();
     this.roundRect(ctx, tl.x, tl.y, w, h, 10);
     ctx.clip();
     ctx.strokeStyle = 'rgba(120, 86, 40, 0.13)';
     ctx.lineWidth = 1;
-    for (let x = Math.ceil(arena.bounds.min_x); x < arena.bounds.max_x; x += 2) {
+    const arenaSpan = Math.max(
+      arena.bounds.max_x - arena.bounds.min_x,
+      arena.bounds.max_y - arena.bounds.min_y,
+    );
+    const gridStep = arenaSpan >= 34 ? 4 : 2;
+    for (let x = Math.ceil(arena.bounds.min_x / gridStep) * gridStep; x < arena.bounds.max_x; x += gridStep) {
       const p = this.worldToScreen(x, 0, tf);
       ctx.beginPath();
       ctx.moveTo(p.x, tl.y);
       ctx.lineTo(p.x, br.y);
       ctx.stroke();
     }
-    for (let y = Math.ceil(arena.bounds.min_y); y < arena.bounds.max_y; y += 2) {
+    for (let y = Math.ceil(arena.bounds.min_y / gridStep) * gridStep; y < arena.bounds.max_y; y += gridStep) {
       const p = this.worldToScreen(0, y, tf);
       ctx.beginPath();
       ctx.moveTo(tl.x, p.y);
@@ -690,30 +695,63 @@ export class ArenaRenderer {
   }
 
   private drawSolidWall(ctx: CanvasRenderingContext2D, shape: ArenaShape, tf: Transform): void {
-    const isStone = shape.tag?.includes('stone') || shape.tag?.includes('pillar');
+    const tag = (shape.tag ?? '').toLowerCase();
+    const isYellowTree = tag.includes('yellow') || tag.includes('orange');
+    const isFoliage =
+      tag.includes('tree') ||
+      tag.includes('bamboo') ||
+      tag.includes('shrub') ||
+      tag.includes('grass') ||
+      tag.includes('bush');
+    const isStone =
+      tag.includes('stone') ||
+      tag.includes('rock') ||
+      tag.includes('pillar') ||
+      tag.includes('cliff') ||
+      tag.includes('collider') ||
+      tag.includes('bumper');
+
+    let baseFill = '#854d27';
+    let bevelStroke = '#b46934';
+    let edgeStroke = '#4a2811';
+    if (isYellowTree) {
+      baseFill = '#d97706';
+      bevelStroke = '#fbbf24';
+      edgeStroke = '#78350f';
+    } else if (isFoliage) {
+      baseFill = '#3f6212';
+      bevelStroke = '#84cc16';
+      edgeStroke = '#1a2e05';
+    } else if (isStone) {
+      baseFill = '#64748b';
+      bevelStroke = '#94a3b8';
+      edgeStroke = '#334155';
+    }
+
+    const shadowOff = Math.max(2, Math.min(4, tf.scale * 0.14));
     ctx.save();
 
     // Soft drop shadow
     ctx.save();
-    ctx.translate(4, 6);
+    ctx.translate(shadowOff, shadowOff * 1.4);
     this.traceShapePath(ctx, shape, tf);
-    ctx.fillStyle = 'rgba(20, 14, 8, 0.34)';
+    ctx.fillStyle = 'rgba(20, 14, 8, 0.30)';
     ctx.fill();
     ctx.restore();
 
     // Base fill
     this.traceShapePath(ctx, shape, tf);
-    ctx.fillStyle = isStone ? '#64748b' : '#854d27';
+    ctx.fillStyle = baseFill;
     ctx.fill();
 
     // Top highlight bevel
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = isStone ? '#94a3b8' : '#b46934';
+    ctx.lineWidth = Math.max(1.5, Math.min(3, tf.scale * 0.1));
+    ctx.strokeStyle = bevelStroke;
     ctx.stroke();
 
     // Dark crisp edge
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = isStone ? '#334155' : '#4a2811';
+    ctx.lineWidth = Math.max(1, Math.min(1.6, tf.scale * 0.06));
+    ctx.strokeStyle = edgeStroke;
     ctx.stroke();
 
     ctx.restore();
@@ -725,25 +763,27 @@ export class ArenaRenderer {
     shape: ArenaShape,
     tf: Transform,
   ): void {
-    const isBush = kind.includes('bush') || kind.includes('bamboo') || kind.includes('hedge');
+    const k = kind.toLowerCase();
+    const isBush = k.includes('bush') || k.includes('bamboo') || k.includes('hedge');
+    const isPottery = k.includes('pot') || k.includes('vase') || k.includes('urn');
     ctx.save();
 
     ctx.save();
-    ctx.translate(2, 4);
+    ctx.translate(2, 3);
     this.traceShapePath(ctx, shape, tf);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
     ctx.fill();
     ctx.restore();
 
     this.traceShapePath(ctx, shape, tf);
-    ctx.fillStyle = isBush ? '#4d7c0f' : '#c2813b';
+    ctx.fillStyle = isBush ? '#4d7c0f' : isPottery ? '#c2410c' : '#c2813b';
     ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = isBush ? '#a3e635' : '#78350f';
+    ctx.lineWidth = Math.max(1.2, Math.min(2.2, tf.scale * 0.08));
+    ctx.strokeStyle = isBush ? '#a3e635' : isPottery ? '#fed7aa' : '#78350f';
     ctx.stroke();
 
-    // Crate X-brace or bush leaf detail
-    if (shape.type === 'obb' && !isBush) {
+    // Crate X-brace, pottery rim, or bush leaf detail
+    if (shape.type === 'obb' && !isBush && !isPottery) {
       const c = this.worldToScreen(shape.cx, shape.cy, tf);
       ctx.save();
       ctx.translate(c.x, c.y);
@@ -751,7 +791,7 @@ export class ArenaRenderer {
       const hw = shape.half_w * tf.scale * 0.72;
       const hh = shape.half_h * tf.scale * 0.72;
       ctx.strokeStyle = 'rgba(120, 53, 15, 0.65)';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = Math.max(1.2, Math.min(2, tf.scale * 0.08));
       ctx.beginPath();
       ctx.moveTo(-hw, -hh);
       ctx.lineTo(hw, hh);
@@ -759,11 +799,17 @@ export class ArenaRenderer {
       ctx.lineTo(-hw, hh);
       ctx.stroke();
       ctx.restore();
+    } else if (shape.type === 'circle' && isPottery) {
+      const c = this.worldToScreen(shape.cx, shape.cy, tf);
+      ctx.fillStyle = '#431407';
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, shape.radius * tf.scale * 0.42, 0, Math.PI * 2);
+      ctx.fill();
     } else if (shape.type === 'circle' && isBush) {
       const c = this.worldToScreen(shape.cx, shape.cy, tf);
       ctx.fillStyle = '#84cc16';
       ctx.beginPath();
-      ctx.arc(c.x - 3, c.y - 3, shape.radius * tf.scale * 0.48, 0, Math.PI * 2);
+      ctx.arc(c.x - 2, c.y - 2, shape.radius * tf.scale * 0.48, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -1130,42 +1176,64 @@ export class ArenaRenderer {
   private drawBoomerang(ctx: CanvasRenderingContext2D, b: BoomerangSnapshot, tf: Transform): void {
     const pos = this.worldToScreen(b.x, b.y, tf);
     const theme = getCharacter(b.owner_id);
-    const r = tf.scale * 0.4;
+    const r = Math.max(6, tf.scale * 0.41);
     const speed = Math.hypot(b.vx, b.vy);
-    const isDropped = b.state === 'dropped' || b.state === 'grounded' || speed < 0.8;
+    const st = (b.state || '').toLowerCase();
+    const isDropped = st === 'dropped' || st === 'grounded' || (st !== 'returning' && st !== 'retrieving' && speed < 0.8);
+    const isReturning = b.returning || st === 'returning' || st === 'retrieving';
 
     ctx.save();
     ctx.translate(pos.x, pos.y);
 
-    // Explosive pulse ring
+    // Dropped floor-pickup beacon ring
+    if (isDropped && !b.explosive) {
+      const pulse = 0.92 + Math.sin(this.animTime * 6 + b.id) * 0.15;
+      ctx.strokeStyle = theme.accent + 'aa';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.25 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Explosive fuse pulse ring + fiery core
     if (b.explosive) {
-      const pulse = 0.85 + Math.sin(this.animTime * 16 + b.id) * 0.25;
-      ctx.strokeStyle = 'rgba(249, 115, 22, 0.85)';
-      ctx.fillStyle = 'rgba(249, 115, 22, 0.2)';
+      const pulse = 0.85 + Math.sin(this.animTime * 18 + b.id) * 0.28;
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.92)';
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.26)';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(0, 0, r * 1.45 * pulse, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 1.65 * pulse, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.15, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // Returning cyan halo
-    if (b.returning) {
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+    // Returning / telekinetic retrieve cyan halo
+    if (isReturning) {
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.82)';
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
-      ctx.arc(0, 0, r * 1.25, -this.animTime * 8, Math.PI * 2 - this.animTime * 8);
+      ctx.arc(0, 0, r * 1.32, -this.animTime * 9, Math.PI * 2 - this.animTime * 9);
       ctx.stroke();
       ctx.setLineDash([]);
     }
 
     // Motion spin blur ring when airborne
     if (!isDropped) {
-      ctx.strokeStyle = (b.explosive ? '#fdba74' : theme.blade) + '66';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = (b.explosive ? '#fdba74' : isReturning ? '#7dd3fc' : theme.blade) + '77';
+      ctx.lineWidth = Math.max(2, r * 0.28);
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.92, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.94, 0, Math.PI * 2);
       ctx.stroke();
     }
 

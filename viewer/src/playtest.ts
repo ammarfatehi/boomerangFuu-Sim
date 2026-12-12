@@ -37,15 +37,14 @@ export class PlaytestClient {
   }
 
   public async fetchArenas(): Promise<string[]> {
+    const fallback = ['rooms', 'crate_yard', 'temple', 'pinball', 'toaster'];
     try {
       const resp = await fetch('/api/arenas');
-      if (!resp.ok) return ['bamboo_courtyard', 'stone_temple', 'island_bridge'];
+      if (!resp.ok) return fallback;
       const data = (await resp.json()) as { arenas?: string[] };
-      return data.arenas && data.arenas.length > 0
-        ? data.arenas
-        : ['bamboo_courtyard', 'stone_temple', 'island_bridge'];
+      return data.arenas && data.arenas.length > 0 ? data.arenas : fallback;
     } catch {
-      return ['bamboo_courtyard', 'stone_temple', 'island_bridge'];
+      return fallback;
     }
   }
 

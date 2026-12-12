@@ -328,10 +328,13 @@ class SpectatorApp {
     this.winnerBannerEl.classList.add('hidden');
 
     if (next === 'playtest') {
+      const prev = this.arenaSelect.value;
       const arenas = await this.playtest.fetchArenas();
+      const selected = arenas.includes(prev) ? prev : arenas[0] ?? 'rooms';
       this.arenaSelect.innerHTML = arenas
-        .map((a) => `<option value="${a}">${a}</option>`)
+        .map((a) => `<option value="${a}"${a === selected ? ' selected' : ''}>${a}</option>`)
         .join('');
+      this.arenaSelect.value = selected;
     } else {
       this.playtest.disconnect();
     }
