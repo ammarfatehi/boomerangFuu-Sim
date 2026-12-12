@@ -1,0 +1,16 @@
+#!/bin/sh
+# Git post-merge hook: highlight dependency/build manifest changes after pulling.
+
+changed="$(git diff-tree -r --name-only --no-commit-id ORIG_HEAD HEAD 2>/dev/null || true)"
+[ -z "$changed" ] && exit 0
+
+echo "$changed" | grep -qE '^(pyproject\.toml|uv\.lock)$' && \
+    echo "[git-sync] Python dependencies changed -> consider running: uv sync"
+
+echo "$changed" | grep -qE '^sim_core/(Cargo\.toml|Cargo\.lock|src/)' && \
+    echo "[git-sync] Rust sim_core changed -> rebuild extension if running Python bindings"
+
+echo "$changed" | grep -qE '^viewer/(package\.json|package-lock\.json)$' && \
+    echo "[git-sync] Viewer dependencies changed -> consider running: npm --prefix viewer install"
+
+exit 0

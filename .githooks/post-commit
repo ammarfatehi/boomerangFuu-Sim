@@ -1,0 +1,25 @@
+#!/bin/sh
+# Git post-commit hook: remind contributor/agent to push progress so collaborators stay synced.
+
+branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+[ -z "$branch" ] && exit 0
+
+upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
+if [ -z "$upstream" ]; then
+    echo "[git-sync] Commit recorded on '$branch' (no upstream set). Push with: git push -u origin $branch"
+    exit 0
+fi
+
+counts="$(git rev-list --left-right --count "HEAD...$upstream" 2>/dev/null || true)"
+ahead="$(echo "$counts" | awk '{print $1}')"
+behind="$(echo "$counts" | awk '{print $2}')"
+
+if [ -n "$ahead" ] && [ "$ahead" -gt 0 ] 2>/dev/null; then
+    if [ -n "$behind" ] && [ "$behind" -gt 0 ] 2>/dev/null; then
+        echo "[git-sync] '$branch' is $ahead commit(s) ahead and $behind behind '$upstream'. Pull and push soon!"
+    else
+        echo "[git-sync] '$branch' is $ahead commit(s) ahead of '$upstream'. Remember to push your progress: git push"
+    fi
+fi
+
+exit 0

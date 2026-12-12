@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Git commit-msg hook: enforce clear, descriptive commit descriptions."""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+MIN_SUBJECT_LEN = 12
+
+GENERIC_SUBJECTS = {
+    "wip",
+    "update",
+    "updates",
+    "updated",
+    "fix",
+    "fixes",
+    "fixed",
+    "bugfix",
+    "change",
+    "changes",
+    "misc",
+    "stuff",
+    "temp",
+    "tmp",
+    "test",
+    "tests",
+    "testing",
+    "commit",
+    "sync",
+    "push",
+    "progress",
+    "done",
+    "minor",
+    "checkpoint",
+    "save",
+    "asdf",
+    "foo",
+    "bar",
+    "ok",
+    "init",
+    "cleanup",
+    "refactor",
+    "tweak",
+    "tweaks",
+    "small fix",
+    "quick fix",
+    "more changes",
+    "work in progress",
+    "minor changes",
+    "minor fix",
+    "update files",
+}
+
+AUTO_PREFIXES = (
+    "Merge ",
+    "Revert ",
+    "fixup! ",
+    "squash! ",
+    "amend! ",
+)
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        return 0
+
+    msg_path = Path(sys.argv[1])
+    if not msg_path.exists():
+        return 0
+
+    raw = msg_path.read_text(encoding="utf-8", errors="replace")
+    lines = [
+        ln.strip()
+        for ln in raw.splitlines()
+        if ln.strip() and not ln.lstrip().startswith("#")
+    ]
+    if not lines:
+        sys.stderr.write(
+            "[commit-msg] Rejected: commit message is empty.\n"
+            "Write a descriptive subject explaining what changed and why.\n"
+        )
+        return 1
+
+    subject = lines[0]
+    if subject.startswith(AUTO_PREFIXES):
+        return 0
+
+    if len(subject) < MIN_SUBJECT_LEN:
+        sys.stderr.write(
+            f"[commit-msg] Rejected: subject '{subject}' is too short "
+            f"({len(subject)} chars; minimum {MIN_SUBJECT_LEN}).\n"
+            "Example: 'fix(sim_core): prevent boomerang tunneling through thin walls'\n"
+        )
+        return 1
+
+    normalized = re.sub(r"[^a-z0-9\s]", " ", subject.lower())
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    if normalized in GENERIC_SUBJECTS:
+        sys.stderr.write(
+            f"[commit-msg] Rejected: subject '{subject}' is too generic.\n"
+            "Collaborators rely on commit history to stay in sync—describe what changed and why.\n"
+        )
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,37 @@
+{
+  "git-collaboration-sync": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/git_sync_hook.py",
+        "timeout": 15
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/git_sync_hook.py",
+        "timeout": 15
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/git_sync_hook.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/git_sync_hook.py",
+        "timeout": 15
+      }
+    ]
+  }
+}

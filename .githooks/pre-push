@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Git pre-push hook: protect main, verify branch is up-to-date, and block raw game assets."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+ZERO_SHA = "0" * 40
+PROTECTED_REFS = {"refs/heads/main", "refs/heads/master"}
+FORBIDDEN_PREFIXES = ("raw_game_files/", "raw_extracted/")
+
+
+def run_git(args: list[str], timeout: float = 8.0) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env.setdefault("LC_ALL", "C")
+    return subprocess.run(
+        ["git", *args],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=timeout,
+        env=env,
+        check=False,
+    )
+
+
+def main() -> int:
+    remote = sys.argv[1] if len(sys.argv) > 1 else "origin"
+    lines = [ln.strip() for ln in sys.stdin.read().splitlines() if ln.strip()]
+    if not lines:
+        return 0
+
+    # Block tracked copyrighted/raw game dumps from ever being pushed
+    tracked = run_git(["ls-files"])
+    if tracked.returncode == 0:
+        bad = [
+            f
+            for f in tracked.stdout.splitlines()
+            if f.startswith(FORBIDDEN_PREFIXES)
+        ]
+        if bad:
+            sys.stderr.write(
+                "[pre-push] Rejected: copyrighted/raw game files are tracked in git:\n"
+                + "\n".join(f"  - {f}" for f in bad[:10])
+                + "\nRemove them from git tracking before pushing.\n"
+            )
+            return 1
+
+    for line in lines:
+        parts = line.split()
+        if len(parts) != 4:
+            continue
+        _local_ref, local_sha, remote_ref, remote_sha = parts
+
+        # Block deleting protected branches
+        if local_sha == ZERO_SHA:
+            if remote_ref in PROTECTED_REFS:
+                sys.stderr.write(
+                    f"[pre-push] Rejected: deleting protected branch '{remote_ref}' is blocked.\n"
+                )
+                return 1
+            continue
+
+        # Check whether remote branch moved ahead since our last pull
+        branch_name = (
+            remote_ref[len("refs/heads/") :]
+            if remote_ref.startswith("refs/heads/")
+            else ""
+        )
+        target_remote_sha = remote_sha
+
+        if branch_name:
+            try:
+                fetch_res = run_git(["fetch", "--quiet", remote, branch_name], timeout=8.0)
+                if fetch_res.returncode == 0:
+                    ref_res = run_git(["rev-parse", "--verify", "FETCH_HEAD"])
+                    if ref_res.returncode == 0 and ref_res.stdout.strip():
+                        target_remote_sha = ref_res.stdout.strip()
+            except Exception:
+                pass
+
+        if target_remote_sha and target_remote_sha != ZERO_SHA:
+            anc = run_git(["merge-base", "--is-ancestor", target_remote_sha, local_sha])
+            if anc.returncode != 0:
+                if remote_ref in PROTECTED_REFS:
+                    sys.stderr.write(
+                        f"[pre-push] Rejected: '{remote_ref}' on '{remote}' has newer commits "
+                        "or this is a non-fast-forward/force push.\n"
+                        "Pull and integrate collaborators' commits first (`git pull --rebase` or `git pull`), "
+                        "then push.\n"
+                    )
+                    return 1
+                else:
+                    sys.stderr.write(
+                        f"[pre-push] Warning: remote '{remote}/{branch_name}' is not an ancestor "
+                        f"of your push ({local_sha[:8]}). Pull first unless intentionally force-pushing a feature branch.\n"
+                    )
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
