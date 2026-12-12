@@ -1,0 +1,2459 @@
+{
+  "schema_version": 1,
+  "scene": "LevelRooms",
+  "level_index": 9,
+  "fixed_dt": 0.016666,
+  "allow_oob": false,
+  "destroy_discs_oob": false,
+  "is_falling_apart": false,
+  "is_cloud_level": false,
+  "is_dark_level": false,
+  "player_starting_discs": 1,
+  "bounds": {
+    "cx": 0.0,
+    "cy": 0.0,
+    "w": 53.0,
+    "h": 49.0,
+    "rot_z": 0.0
+  },
+  "specials": {
+    "moving_obstacles": 0,
+    "moving_floors": 0,
+    "falling_floors": 0,
+    "teleportals": 0,
+    "manholes": 0,
+    "switches": 0,
+    "interactive_obstacles": 7,
+    "foliage_patches": 0
+  },
+  "player_spawns": [
+    {
+      "x": -9.0,
+      "y": 3.0,
+      "rot_z": 0.0
+    },
+    {
+      "x": -18.0,
+      "y": 13.0,
+      "rot_z": 0.0
+    },
+    {
+      "x": 9.0,
+      "y": -3.0,
+      "rot_z": 0.0
+    },
+    {
+      "x": 18.0,
+      "y": 13.0,
+      "rot_z": 0.0
+    },
+    {
+      "x": 18.0,
+      "y": -13.0,
+      "rot_z": 0.0
+    },
+    {
+      "x": -18.0,
+      "y": -13.0,
+      "rot_z": 0.0
+    }
+  ],
+  "disc_spawns": [],
+  "obstacles": [
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 0.0,
+      "cy": -11.0,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_02",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 21.01,
+      "cy": 14.21,
+      "w": 1.0,
+      "h": 12.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_03",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -21.0,
+      "cy": -11.0,
+      "w": 1.0,
+      "h": 6.6825,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 21.0,
+      "cy": -16.61,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 0.05,
+      "cy": -16.4,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_03 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 2.5,
+      "cy": -8.5,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 13.99,
+      "cy": -8.5,
+      "w": 1.0,
+      "h": 5.1,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_03 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -17.0,
+      "cy": 8.5,
+      "w": 1.0,
+      "h": 8.0629,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -3.175,
+      "cy": 8.5,
+      "w": 1.0,
+      "h": 7.5,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_02 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -10.0,
+      "cy": 8.5,
+      "w": 1.0,
+      "h": 7.5,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -21.0,
+      "cy": 10.04,
+      "w": 1.0,
+      "h": 4.2,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_03 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 0.0,
+      "cy": 10.82,
+      "w": 1.0,
+      "h": 4.4643,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -16.08,
+      "cy": -19.5,
+      "w": 1.0,
+      "h": 9.6,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -21.0,
+      "cy": -17.02,
+      "w": 1.0,
+      "h": 6.15,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 17.58,
+      "cy": -19.5,
+      "w": 1.0,
+      "h": 7.8,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (4)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -2.5,
+      "cy": -19.5,
+      "w": 1.0,
+      "h": 6.0,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 9.75,
+      "cy": -19.5,
+      "w": 1.0,
+      "h": 8.7,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (5)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -10.5,
+      "cy": -8.5,
+      "w": 1.0,
+      "h": 10.11,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 18.856,
+      "cy": -8.5,
+      "w": 1.0,
+      "h": 5.4,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_01",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 0.13,
+      "cy": -19.5,
+      "w": 1.2252,
+      "h": 1.199,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_02",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 6.03,
+      "cy": -19.5,
+      "w": 1.1858,
+      "h": 1.1333,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_01 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -6.06,
+      "cy": -8.48,
+      "w": 1.2252,
+      "h": 1.199,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_02 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -0.15,
+      "cy": -8.59,
+      "w": 1.1858,
+      "h": 1.1333,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (4)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 7.56,
+      "cy": 19.5,
+      "w": 1.0,
+      "h": 11.0604,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (6)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -17.53,
+      "cy": 19.5,
+      "w": 1.0,
+      "h": 7.8815,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_03 (4)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -2.51,
+      "cy": 19.5,
+      "w": 1.0,
+      "h": 11.0682,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_04 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 17.01,
+      "cy": 19.46,
+      "w": 1.0,
+      "h": 9.0159,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Cliff_04",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            -20.8299,
+            20.2798
+          ],
+          [
+            -21.5107,
+            19.8461
+          ],
+          [
+            -21.5701,
+            18.8691
+          ],
+          [
+            -20.3712,
+            18.8346
+          ],
+          [
+            -20.2539,
+            19.7978
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_01 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -8.05,
+      "cy": 19.59,
+      "w": 1.2252,
+      "h": 1.199,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_02 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -14.04,
+      "cy": 19.5,
+      "w": 1.1858,
+      "h": 1.1333,
+      "rot_z": 270.0
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Cliff_04 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            15.1425,
+            9.2915
+          ],
+          [
+            14.5299,
+            8.8996
+          ],
+          [
+            14.4765,
+            8.0166
+          ],
+          [
+            15.5553,
+            7.9854
+          ],
+          [
+            15.6607,
+            8.8559
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_02 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 21.0,
+      "cy": 8.5,
+      "w": 0.9564,
+      "h": 1.0963,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_01 (5)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -21.0,
+      "cy": 17.64,
+      "w": 1.0,
+      "h": 3.6,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Cracked_StoneWall_05 (7)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 10.99,
+      "cy": 8.5,
+      "w": 1.0,
+      "h": 7.3455,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_01",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "cx": -0.0949,
+      "cy": 12.92,
+      "r": 0.68
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_02",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "cx": -22.1,
+      "cy": 21.4,
+      "r": 0.9685
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_02",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "cx": 23.4,
+      "cy": 16.9,
+      "r": 1.0707
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_03",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "cx": -8.7,
+      "cy": -6.28,
+      "r": 0.8713
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_02 (1)",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "cx": 36.3,
+      "cy": -3.5,
+      "r": 0.9685
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_01 (1)",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "cx": -25.9,
+      "cy": -25.1,
+      "r": 1.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_01 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 34.1,
+      "cy": -15.6,
+      "w": 5.9,
+      "h": 5.4,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_01 (5)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 7.74,
+      "cy": 36.6,
+      "w": 5.9,
+      "h": 5.4,
+      "rot_z": 180.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_01 (6)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 4.8,
+      "cy": 34.8,
+      "w": 3.54,
+      "h": 4.05,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_01 (7)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -34.6,
+      "cy": -5.0,
+      "w": 3.54,
+      "h": 4.05,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_01 (8)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 37.0,
+      "cy": -6.6,
+      "w": 3.54,
+      "h": 4.05,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_03 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -37.9,
+      "cy": 20.0,
+      "w": 5.9,
+      "h": 5.2,
+      "rot_z": 90.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_01 (4)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": -41.4,
+      "cy": 15.6,
+      "w": 7.08,
+      "h": 8.1,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_03 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "cx": 11.3,
+      "cy": 33.4,
+      "w": 5.9,
+      "h": 5.2,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "box",
+      "name": "ObstacleCollider",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "cx": 9.5,
+      "cy": 6.0,
+      "w": 2.035,
+      "h": 2.035,
+      "rot_z": 0.0
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            42.2961,
+            41.8769
+          ],
+          [
+            42.7837,
+            40.366
+          ],
+          [
+            41.8808,
+            37.1747
+          ],
+          [
+            41.2296,
+            36.134
+          ],
+          [
+            41.0589,
+            34.603
+          ],
+          [
+            41.7039,
+            33.113
+          ],
+          [
+            42.9428,
+            31.7558
+          ],
+          [
+            44.242,
+            31.327
+          ],
+          [
+            45.5539,
+            31.8642
+          ],
+          [
+            45.8205,
+            30.4366
+          ],
+          [
+            47.3538,
+            29.3518
+          ],
+          [
+            49.5684,
+            28.3514
+          ],
+          [
+            51.1593,
+            28.276
+          ],
+          [
+            55.2904,
+            31.5333
+          ],
+          [
+            57.3639,
+            36.6118
+          ],
+          [
+            58.1143,
+            37.6805
+          ],
+          [
+            58.3569,
+            39.2821
+          ],
+          [
+            57.5412,
+            41.0076
+          ],
+          [
+            56.7275,
+            41.8659
+          ],
+          [
+            55.9149,
+            42.0194
+          ],
+          [
+            54.1802,
+            42.9584
+          ],
+          [
+            53.2999,
+            42.7774
+          ],
+          [
+            49.7044,
+            43.1636
+          ],
+          [
+            47.5755,
+            42.7754
+          ],
+          [
+            46.9428,
+            43.6115
+          ],
+          [
+            45.2464,
+            44.2815
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01 (1)",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            -56.2311,
+            20.4734
+          ],
+          [
+            -57.8064,
+            20.2764
+          ],
+          [
+            -60.7731,
+            21.7593
+          ],
+          [
+            -61.6739,
+            22.5933
+          ],
+          [
+            -63.1461,
+            23.0468
+          ],
+          [
+            -64.7303,
+            22.6913
+          ],
+          [
+            -66.295,
+            21.7276
+          ],
+          [
+            -66.9587,
+            20.5313
+          ],
+          [
+            -66.6759,
+            19.1421
+          ],
+          [
+            -68.1283,
+            19.1468
+          ],
+          [
+            -69.4802,
+            17.843
+          ],
+          [
+            -70.8765,
+            15.8541
+          ],
+          [
+            -71.2476,
+            14.3053
+          ],
+          [
+            -68.8188,
+            9.6387
+          ],
+          [
+            -64.2167,
+            6.6534
+          ],
+          [
+            -63.3069,
+            5.7167
+          ],
+          [
+            -61.7788,
+            5.1794
+          ],
+          [
+            -59.9314,
+            5.6586
+          ],
+          [
+            -58.9362,
+            6.2977
+          ],
+          [
+            -58.6337,
+            7.0674
+          ],
+          [
+            -57.3873,
+            8.5963
+          ],
+          [
+            -57.4008,
+            9.4949
+          ],
+          [
+            -56.3501,
+            12.9551
+          ],
+          [
+            -56.334,
+            15.119
+          ],
+          [
+            -55.3945,
+            15.5845
+          ],
+          [
+            -54.4196,
+            17.126
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01 (2)",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            -48.1188,
+            31.9776
+          ],
+          [
+            -49.6633,
+            32.8235
+          ],
+          [
+            -51.808,
+            36.542
+          ],
+          [
+            -52.301,
+            38.1111
+          ],
+          [
+            -53.4817,
+            39.6327
+          ],
+          [
+            -55.0998,
+            40.3029
+          ],
+          [
+            -56.9504,
+            40.2626
+          ],
+          [
+            -58.06,
+            39.3427
+          ],
+          [
+            -58.3698,
+            37.5576
+          ],
+          [
+            -59.717,
+            38.551
+          ],
+          [
+            -61.5102,
+            37.9761
+          ],
+          [
+            -63.6268,
+            36.6459
+          ],
+          [
+            -64.6099,
+            35.1227
+          ],
+          [
+            -64.277,
+            28.1201
+          ],
+          [
+            -61.2323,
+            21.5666
+          ],
+          [
+            -60.7732,
+            19.8737
+          ],
+          [
+            -59.5752,
+            18.218
+          ],
+          [
+            -57.6616,
+            17.5105
+          ],
+          [
+            -56.4738,
+            17.5662
+          ],
+          [
+            -55.8755,
+            18.2427
+          ],
+          [
+            -54.0877,
+            19.1475
+          ],
+          [
+            -53.7298,
+            20.187
+          ],
+          [
+            -51.3278,
+            23.4391
+          ],
+          [
+            -50.4211,
+            25.909
+          ],
+          [
+            -49.3565,
+            25.8036
+          ],
+          [
+            -47.8156,
+            26.9075
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01 (3)",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            -45.5461,
+            52.8705
+          ],
+          [
+            -43.5495,
+            52.2907
+          ],
+          [
+            -41.2408,
+            49.552
+          ],
+          [
+            -40.8402,
+            48.3795
+          ],
+          [
+            -39.4734,
+            47.2712
+          ],
+          [
+            -37.3423,
+            46.8279
+          ],
+          [
+            -34.7579,
+            46.9342
+          ],
+          [
+            -33.045,
+            47.6788
+          ],
+          [
+            -32.2882,
+            49.0482
+          ],
+          [
+            -30.5932,
+            48.3482
+          ],
+          [
+            -27.9913,
+            48.8585
+          ],
+          [
+            -24.8013,
+            49.9561
+          ],
+          [
+            -23.1546,
+            51.154
+          ],
+          [
+            -22.3417,
+            56.4629
+          ],
+          [
+            -25.387,
+            61.3197
+          ],
+          [
+            -25.7177,
+            62.5877
+          ],
+          [
+            -27.0842,
+            63.7972
+          ],
+          [
+            -29.62,
+            64.2568
+          ],
+          [
+            -31.2842,
+            64.1658
+          ],
+          [
+            -32.2407,
+            63.6272
+          ],
+          [
+            -34.8953,
+            62.8664
+          ],
+          [
+            -35.5831,
+            62.0617
+          ],
+          [
+            -39.5208,
+            59.4916
+          ],
+          [
+            -41.2338,
+            57.5772
+          ],
+          [
+            -42.697,
+            57.6139
+          ],
+          [
+            -45.0441,
+            56.7118
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01 (4)",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            56.405,
+            15.4985
+          ],
+          [
+            58.6346,
+            15.708
+          ],
+          [
+            64.0413,
+            13.3277
+          ],
+          [
+            65.933,
+            12.0306
+          ],
+          [
+            68.4322,
+            11.272
+          ],
+          [
+            70.5718,
+            11.7183
+          ],
+          [
+            72.2859,
+            13.0761
+          ],
+          [
+            72.5001,
+            14.8307
+          ],
+          [
+            71.1718,
+            16.9253
+          ],
+          [
+            73.3487,
+            16.8397
+          ],
+          [
+            74.5229,
+            18.718
+          ],
+          [
+            75.3171,
+            21.6193
+          ],
+          [
+            74.8636,
+            23.9175
+          ],
+          [
+            68.188,
+            31.034
+          ],
+          [
+            59.3545,
+            35.7515
+          ],
+          [
+            57.3825,
+            37.2028
+          ],
+          [
+            54.7451,
+            38.0898
+          ],
+          [
+            52.292,
+            37.4726
+          ],
+          [
+            51.2189,
+            36.5698
+          ],
+          [
+            51.2674,
+            35.4343
+          ],
+          [
+            50.3979,
+            33.2133
+          ],
+          [
+            51.0035,
+            31.8675
+          ],
+          [
+            51.6851,
+            26.7453
+          ],
+          [
+            53.0708,
+            23.5073
+          ],
+          [
+            51.9678,
+            22.8613
+          ],
+          [
+            51.5127,
+            20.6069
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01 (5)",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            19.8609,
+            51.658
+          ],
+          [
+            21.876,
+            53.0473
+          ],
+          [
+            29.0012,
+            54.3351
+          ],
+          [
+            31.8541,
+            54.4511
+          ],
+          [
+            34.8828,
+            55.2925
+          ],
+          [
+            36.6265,
+            56.8024
+          ],
+          [
+            37.2482,
+            58.7327
+          ],
+          [
+            36.0975,
+            60.1158
+          ],
+          [
+            33.1767,
+            60.8872
+          ],
+          [
+            35.3691,
+            62.0346
+          ],
+          [
+            35.0602,
+            64.04
+          ],
+          [
+            33.5871,
+            66.5714
+          ],
+          [
+            31.3629,
+            67.9754
+          ],
+          [
+            19.3276,
+            69.3953
+          ],
+          [
+            7.0442,
+            67.8883
+          ],
+          [
+            3.9933,
+            67.8388
+          ],
+          [
+            0.7301,
+            67.0131
+          ],
+          [
+            -1.1873,
+            65.206
+          ],
+          [
+            -1.5356,
+            63.9596
+          ],
+          [
+            -0.6081,
+            63.1684
+          ],
+          [
+            0.264,
+            61.0853
+          ],
+          [
+            1.8986,
+            60.452
+          ],
+          [
+            6.5344,
+            57.14
+          ],
+          [
+            10.3973,
+            55.5766
+          ],
+          [
+            9.8207,
+            54.4987
+          ],
+          [
+            11.1236,
+            52.6216
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01 (6)",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            -11.8096,
+            71.2839
+          ],
+          [
+            -13.5923,
+            70.7467
+          ],
+          [
+            -16.8521,
+            71.7593
+          ],
+          [
+            -17.8218,
+            72.4858
+          ],
+          [
+            -19.4543,
+            72.68
+          ],
+          [
+            -21.2553,
+            71.9679
+          ],
+          [
+            -23.0662,
+            70.5957
+          ],
+          [
+            -23.8758,
+            69.1538
+          ],
+          [
+            -23.6305,
+            67.6949
+          ],
+          [
+            -25.2642,
+            67.403
+          ],
+          [
+            -26.8537,
+            65.703
+          ],
+          [
+            -28.5289,
+            63.2459
+          ],
+          [
+            -29.0277,
+            61.4789
+          ],
+          [
+            -26.5402,
+            56.8802
+          ],
+          [
+            -21.5192,
+            54.5617
+          ],
+          [
+            -20.5448,
+            53.725
+          ],
+          [
+            -18.8538,
+            53.4507
+          ],
+          [
+            -16.7502,
+            54.3517
+          ],
+          [
+            -15.5971,
+            55.253
+          ],
+          [
+            -15.2163,
+            56.1552
+          ],
+          [
+            -13.7338,
+            58.0794
+          ],
+          [
+            -13.7018,
+            59.0578
+          ],
+          [
+            -12.3382,
+            63.0507
+          ],
+          [
+            -12.2065,
+            65.4166
+          ],
+          [
+            -11.1251,
+            66.117
+          ],
+          [
+            -9.9473,
+            67.9995
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01 (7)",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            46.6004,
+            40.7186
+          ],
+          [
+            46.7497,
+            42.9325
+          ],
+          [
+            49.5742,
+            46.6079
+          ],
+          [
+            50.9584,
+            47.6217
+          ],
+          [
+            51.9727,
+            49.5209
+          ],
+          [
+            51.9068,
+            51.7891
+          ],
+          [
+            51.0012,
+            54.1924
+          ],
+          [
+            49.5366,
+            55.4217
+          ],
+          [
+            47.5554,
+            55.4036
+          ],
+          [
+            47.9485,
+            57.3949
+          ],
+          [
+            46.5197,
+            59.5971
+          ],
+          [
+            44.1628,
+            62.0423
+          ],
+          [
+            42.1366,
+            62.964
+          ],
+          [
+            35.0872,
+            60.8744
+          ],
+          [
+            29.7659,
+            55.3552
+          ],
+          [
+            28.2384,
+            54.3563
+          ],
+          [
+            27.0943,
+            52.4028
+          ],
+          [
+            27.2598,
+            49.7405
+          ],
+          [
+            27.8718,
+            48.205
+          ],
+          [
+            28.8471,
+            47.5849
+          ],
+          [
+            30.6129,
+            45.4678
+          ],
+          [
+            31.8494,
+            45.247
+          ],
+          [
+            36.317,
+            42.8841
+          ],
+          [
+            39.2816,
+            42.2857
+          ],
+          [
+            39.6702,
+            40.8728
+          ],
+          [
+            41.5254,
+            39.1246
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01 (8)",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            -31.1796,
+            45.1416
+          ],
+          [
+            -33.3387,
+            45.3533
+          ],
+          [
+            -36.3893,
+            47.8778
+          ],
+          [
+            -37.1053,
+            49.0844
+          ],
+          [
+            -38.7738,
+            50.0134
+          ],
+          [
+            -41.0314,
+            50.0457
+          ],
+          [
+            -43.5966,
+            49.3752
+          ],
+          [
+            -45.1163,
+            48.1877
+          ],
+          [
+            -45.5091,
+            46.5162
+          ],
+          [
+            -47.3976,
+            46.9249
+          ],
+          [
+            -49.8722,
+            45.8054
+          ],
+          [
+            -52.7798,
+            43.9125
+          ],
+          [
+            -54.1115,
+            42.2395
+          ],
+          [
+            -53.5055,
+            36.2136
+          ],
+          [
+            -49.1485,
+            31.5121
+          ],
+          [
+            -48.477,
+            30.1852
+          ],
+          [
+            -46.7816,
+            29.1446
+          ],
+          [
+            -44.1136,
+            29.181
+          ],
+          [
+            -42.4677,
+            29.6375
+          ],
+          [
+            -41.6521,
+            30.436
+          ],
+          [
+            -39.1916,
+            31.843
+          ],
+          [
+            -38.7169,
+            32.8773
+          ],
+          [
+            -35.4533,
+            36.5533
+          ],
+          [
+            -34.2469,
+            39.0302
+          ],
+          [
+            -32.7686,
+            39.3031
+          ],
+          [
+            -30.6546,
+            40.8
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01 (9)",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            55.484,
+            -18.159
+          ],
+          [
+            57.4016,
+            -17.7536
+          ],
+          [
+            61.2048,
+            -19.2708
+          ],
+          [
+            62.3993,
+            -20.2036
+          ],
+          [
+            64.2574,
+            -20.6092
+          ],
+          [
+            66.1696,
+            -20.0078
+          ],
+          [
+            67.9947,
+            -18.6603
+          ],
+          [
+            68.6874,
+            -17.1199
+          ],
+          [
+            68.1957,
+            -15.4402
+          ],
+          [
+            69.9829,
+            -15.2955
+          ],
+          [
+            71.5112,
+            -13.5517
+          ],
+          [
+            73.023,
+            -10.9604
+          ],
+          [
+            73.3192,
+            -9.0166
+          ],
+          [
+            69.8483,
+            -3.527
+          ],
+          [
+            63.8777,
+            -0.3309
+          ],
+          [
+            62.6614,
+            0.7273
+          ],
+          [
+            60.7259,
+            1.2302
+          ],
+          [
+            58.5028,
+            0.4495
+          ],
+          [
+            57.3447,
+            -0.4399
+          ],
+          [
+            57.0521,
+            -1.418
+          ],
+          [
+            55.6771,
+            -3.4279
+          ],
+          [
+            55.7867,
+            -4.532
+          ],
+          [
+            54.8523,
+            -8.8975
+          ],
+          [
+            55.0565,
+            -11.5613
+          ],
+          [
+            53.9489,
+            -12.2312
+          ],
+          [
+            52.909,
+            -14.2285
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01 (10)",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            7.0789,
+            69.2636
+          ],
+          [
+            5.4678,
+            70.7894
+          ],
+          [
+            4.4352,
+            75.3083
+          ],
+          [
+            4.5358,
+            77.0211
+          ],
+          [
+            3.7186,
+            79.013
+          ],
+          [
+            1.9285,
+            80.4075
+          ],
+          [
+            -0.5008,
+            81.2411
+          ],
+          [
+            -2.3814,
+            80.8957
+          ],
+          [
+            -3.63,
+            79.3572
+          ],
+          [
+            -4.9142,
+            80.9292
+          ],
+          [
+            -7.5218,
+            81.2313
+          ],
+          [
+            -10.9082,
+            80.973
+          ],
+          [
+            -12.9096,
+            79.9988
+          ],
+          [
+            -15.7913,
+            73.2344
+          ],
+          [
+            -14.9286,
+            65.6164
+          ],
+          [
+            -15.1322,
+            63.8027
+          ],
+          [
+            -14.3557,
+            61.6762
+          ],
+          [
+            -12.1985,
+            60.1072
+          ],
+          [
+            -10.6251,
+            59.6004
+          ],
+          [
+            -9.5257,
+            59.9569
+          ],
+          [
+            -6.7689,
+            59.9686
+          ],
+          [
+            -5.8108,
+            60.7809
+          ],
+          [
+            -1.1428,
+            62.7183
+          ],
+          [
+            1.2074,
+            64.6218
+          ],
+          [
+            2.5439,
+            64.0208
+          ],
+          [
+            5.0734,
+            64.3367
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01 (11)",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            61.2669,
+            -3.3361
+          ],
+          [
+            62.4752,
+            -1.6441
+          ],
+          [
+            65.8239,
+            -0.3726
+          ],
+          [
+            67.0628,
+            -0.3829
+          ],
+          [
+            68.5612,
+            0.5398
+          ],
+          [
+            69.6852,
+            2.4039
+          ],
+          [
+            70.4407,
+            4.8777
+          ],
+          [
+            70.3054,
+            6.7405
+          ],
+          [
+            69.2638,
+            7.9081
+          ],
+          [
+            70.4856,
+            9.2756
+          ],
+          [
+            70.8657,
+            11.8997
+          ],
+          [
+            70.8864,
+            15.2733
+          ],
+          [
+            70.3013,
+            17.2237
+          ],
+          [
+            65.5612,
+            19.7488
+          ],
+          [
+            59.97,
+            18.4836
+          ],
+          [
+            58.664,
+            18.5915
+          ],
+          [
+            57.0702,
+            17.7026
+          ],
+          [
+            55.7969,
+            15.462
+          ],
+          [
+            55.3316,
+            13.8615
+          ],
+          [
+            55.5231,
+            12.7807
+          ],
+          [
+            55.3619,
+            10.0239
+          ],
+          [
+            55.8935,
+            9.1084
+          ],
+          [
+            57.0146,
+            4.5418
+          ],
+          [
+            58.2537,
+            2.2915
+          ],
+          [
+            57.7346,
+            0.923
+          ],
+          [
+            57.8085,
+            -1.5904
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountains_Wall_01 (12)",
+      "layer": "Obstacle",
+      "tag": "OOB",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            -54.189,
+            5.5175
+          ],
+          [
+            -55.8589,
+            6.0765
+          ],
+          [
+            -58.6284,
+            9.3563
+          ],
+          [
+            -59.3916,
+            10.8132
+          ],
+          [
+            -60.8231,
+            12.1016
+          ],
+          [
+            -62.5344,
+            12.4746
+          ],
+          [
+            -64.3485,
+            12.1071
+          ],
+          [
+            -65.2777,
+            11.0052
+          ],
+          [
+            -65.2663,
+            9.1935
+          ],
+          [
+            -66.7682,
+            9.9326
+          ],
+          [
+            -68.4312,
+            9.0491
+          ],
+          [
+            -70.2787,
+            7.3649
+          ],
+          [
+            -70.9765,
+            5.6917
+          ],
+          [
+            -69.4084,
+            -1.1412
+          ],
+          [
+            -65.2509,
+            -7.0518
+          ],
+          [
+            -64.4992,
+            -8.6366
+          ],
+          [
+            -63.0268,
+            -10.0539
+          ],
+          [
+            -61.0182,
+            -10.4113
+          ],
+          [
+            -59.859,
+            -10.146
+          ],
+          [
+            -59.3901,
+            -9.3742
+          ],
+          [
+            -57.7908,
+            -8.167
+          ],
+          [
+            -57.6227,
+            -7.0806
+          ],
+          [
+            -55.8348,
+            -3.4544
+          ],
+          [
+            -55.3799,
+            -0.8629
+          ],
+          [
+            -54.3135,
+            -0.7781
+          ],
+          [
+            -52.9925,
+            0.5813
+          ]
+        ]
+      ]
+    }
+  ],
+  "floors": [
+    {
+      "shape": "polygon",
+      "name": "CollisionPoly",
+      "layer": "Floor",
+      "tag": "Untagged",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            13.2601,
+            3.3325
+          ],
+          [
+            14.4081,
+            3.6741
+          ],
+          [
+            23.1143,
+            3.9001
+          ],
+          [
+            23.7261,
+            2.8509
+          ],
+          [
+            23.5361,
+            -0.1649
+          ],
+          [
+            153.5797,
+            0.1264
+          ],
+          [
+            152.1862,
+            124.795
+          ],
+          [
+            -120.4735,
+            124.4533
+          ],
+          [
+            -121.534,
+            1.7385
+          ],
+          [
+            -23.3853,
+            0.0144
+          ],
+          [
+            -23.417,
+            2.7228
+          ],
+          [
+            -22.5107,
+            3.6121
+          ],
+          [
+            -14.0504,
+            3.6247
+          ],
+          [
+            -13.1557,
+            3.0196
+          ],
+          [
+            -13.1309,
+            0.1549
+          ],
+          [
+            13.5077,
+            -0.0127
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "CollisionPoly2",
+      "layer": "Floor",
+      "tag": "Untagged",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "paths": [
+        [
+          [
+            -13.2601,
+            -3.3325
+          ],
+          [
+            -14.056,
+            -3.8239
+          ],
+          [
+            -23.1143,
+            -3.9001
+          ],
+          [
+            -23.319,
+            -2.856
+          ],
+          [
+            -23.3612,
+            0.2333
+          ],
+          [
+            -153.5795,
+            2.1433
+          ],
+          [
+            -152.1862,
+            -124.795
+          ],
+          [
+            120.4735,
+            -124.4533
+          ],
+          [
+            121.5342,
+            0.5936
+          ],
+          [
+            23.0527,
+            -0.0093
+          ],
+          [
+            23.2272,
+            -2.7208
+          ],
+          [
+            23.2043,
+            -3.3641
+          ],
+          [
+            22.5106,
+            -3.9066
+          ],
+          [
+            14.1447,
+            -3.8204
+          ],
+          [
+            13.2499,
+            -3.0215
+          ],
+          [
+            13.6016,
+            0.0338
+          ],
+          [
+            -13.5077,
+            0.0127
+          ]
+        ]
+      ]
+    }
+  ],
+  "wet_floors": [],
+  "plants": []
+}

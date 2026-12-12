@@ -1,0 +1,13 @@
+# Never commit game DLLs, decompiled code, or large local recordings
+*.dll
+*.exe
+*.pdb
+*.zip
+recordings/
+mod/bin/
+mod/obj/
+sim/target/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
