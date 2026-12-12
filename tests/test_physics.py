@@ -347,7 +347,9 @@ def test_mid_air_parry_deflects_without_killing() -> None:
             break
 
     assert parried, "Expected mid-air parry event"
-    assert deflected_vx < -20.0, f"Expected boomerang deflected left (vx < -20), got vx={deflected_vx}"
+    # The deflect lands before this tick's disc movement (as in the recordings), so the
+    # StartFreeform(2000) kick is already clamped to the disc speed limit here.
+    assert deflected_vx < -10.0, f"Expected boomerang deflected left (vx < -10), got vx={deflected_vx}"
 
 
 def test_merged_dash_slash_armed_vs_unarmed_and_slash_key_ignored() -> None:

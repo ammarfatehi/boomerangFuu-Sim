@@ -226,6 +226,15 @@ impl SimWorld {
             self.step_player_input_actions(i, actions[i], dt);
         }
 
+        // 2b. Trigger callbacks from the previous physics step land before this tick's movement:
+        // active MeleeCollider / DisarmCollider checks (prop break, clash, parry, shield break, kill, disarm)
+        for i in 0..NUM_PLAYERS {
+            if !self.players[i].alive {
+                continue;
+            }
+            self.step_player_slash_active(i, dt);
+        }
+
         // 3. Disc.FixedUpdate (-10) BEFORE Player.FixedUpdate (-2) matching Unity Script Execution Order!
         self.step_boomerangs(dt);
 
@@ -235,14 +244,6 @@ impl SimWorld {
                 continue;
             }
             self.step_player_fixed_update(i, actions[i], dt);
-        }
-
-        // 5. Active MeleeCollider / DisarmCollider checks (prop break, clash, parry, shield break, kill, disarm)
-        for i in 0..NUM_PLAYERS {
-            if !self.players[i].alive {
-                continue;
-            }
-            self.step_player_slash_active(i, dt);
         }
 
         // 6. Advance Wall-Occluded Expanding Explosions (Explosion.prefab)
