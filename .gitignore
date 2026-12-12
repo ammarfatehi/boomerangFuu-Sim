@@ -1,0 +1,48 @@
+# Copyrighted game files & raw reverse-engineering dumps (NEVER commit)
+raw_game_files/
+raw_extracted/
+tools/
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.so
+*.pyd
+*.dylib
+
+# Rust / Cargo / Maturin
+target/
+sim_core/target/
+*.rs.bk
+
+# Node / Spectator Client
+viewer/node_modules/
+viewer/dist/
+
+# Replays, renders, & training checkpoints
+replays/*.json
+replays/*.json.gz
+replays/*.bin
+replays/*.msgpack
+*.mp4
+*.gif
+*.mov
+checkpoints/
+runs/
+wandb/
+
+# OS & Editor
+.DS_Store
+.env
+*.swp
+*.swo
+.vscode/
+.idea/

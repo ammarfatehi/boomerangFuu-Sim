@@ -1,0 +1,34 @@
+[project]
+name = "boomerang-fu-sim"
+version = "0.1.0"
+description = "Deterministic 60 Hz Boomerang Fu headless simulator, PettingZoo RL environment, and spectator client."
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "gymnasium>=1.0",
+    "pettingzoo>=1.28",
+]
+
+[project.optional-dependencies]
+extract = [
+    "UnityPy>=1.20",
+    "jsonschema>=4.22",
+    "pyyaml>=6.0",
+]
+dev = [
+    "pytest>=8.0",
+    "maturin>=1.7",
+    "ruff>=0.8",
+]
+train = [
+    "torch>=2.3",
+    "onnxruntime>=1.18",
+]
+
+[tool.uv]
+# Flipped to maturin build-backend in Phase 2 once sim_core/ Rust crate is added.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

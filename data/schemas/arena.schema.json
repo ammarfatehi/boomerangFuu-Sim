@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://boomerang-fu-sim.local/schemas/arena.schema.json",
+  "title": "Boomerang Fu Static Arena Schema",
+  "description": "2D projected static arena geometry extracted from Boomerang Fu Unity scenes/prefabs, normalized in player-diameter units.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "source_scene",
+    "bounds",
+    "solid_walls",
+    "breakable_props",
+    "lethal_hazards",
+    "player_spawns",
+    "powerup_spawns"
+  ],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+    "name": { "type": "string", "minLength": 1 },
+    "source_scene": { "type": "string", "minLength": 1 },
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min_x", "max_x", "min_y", "max_y"],
+      "properties": {
+        "min_x": { "type": "number" },
+        "max_x": { "type": "number" },
+        "min_y": { "type": "number" },
+        "max_y": { "type": "number" }
+      }
+    },
+    "solid_walls": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/shape" }
+    },
+    "breakable_props": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "shape", "blocks_movement", "blocks_boomerang", "breaks_on"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "minLength": 1 },
+          "shape": { "$ref": "#/$defs/shape" },
+          "blocks_movement": { "type": "boolean" },
+          "blocks_boomerang": { "type": "boolean" },
+          "breaks_on": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "enum": ["slash", "boomerang", "dash", "explosion"] }
+          }
+        }
+      }
+    },
+    "lethal_hazards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "shape", "kills_player", "blocks_boomerang"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["water", "cliff", "pit"] },
+          "shape": { "$ref": "#/$defs/shape" },
+          "kills_player": { "type": "boolean" },
+          "blocks_boomerang": { "type": "boolean" }
+        }
+      }
+    },
+    "player_spawns": {
+      "type": "array",
+      "minItems": 6,
+      "items": { "$ref": "#/$defs/point2d" }
+    },
+    "powerup_spawns": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/point2d" }
+    }
+  },
+  "$defs": {
+    "point2d": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+    "shape": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "cx", "cy", "half_w", "half_h", "angle_rad"],
+          "properties": {
+            "type": { "const": "obb" },
+            "cx": { "type": "number" },
+            "cy": { "type": "number" },
+            "half_w": { "type": "number", "exclusiveMinimum": 0 },
+            "half_h": { "type": "number", "exclusiveMinimum": 0 },
+            "angle_rad": { "type": "number" },
+            "tag": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "cx", "cy", "radius"],
+          "properties": {
+            "type": { "const": "circle" },
+            "cx": { "type": "number" },
+            "cy": { "type": "number" },
+            "radius": { "type": "number", "exclusiveMinimum": 0 },
+            "tag": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "vertices"],
+          "properties": {
+            "type": { "const": "polygon" },
+            "vertices": {
+              "type": "array",
+              "minItems": 3,
+              "items": { "$ref": "#/$defs/point2d" }
+            },
+            "tag": { "type": "string" }
+          }
+        }
+      ]
+    }
+  }
+}

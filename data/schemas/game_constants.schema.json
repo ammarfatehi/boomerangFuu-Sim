@@ -1,0 +1,275 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://boomerang-fu-sim.local/schemas/game_constants.schema.json",
+  "title": "Boomerang Fu Simulation Game Constants",
+  "description": "Ground-truth physics, combat, boomerang, power-up, and competition constants extracted from Boomerang Fu (Unity/Mono) and normalized for 60 Hz deterministic simulation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "meta",
+    "movement",
+    "dash",
+    "slash",
+    "boomerang",
+    "powerups",
+    "combat",
+    "competition_rules"
+  ],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_app_id",
+        "unity_version",
+        "scripting_backend",
+        "source_fixed_delta_time",
+        "sim_hz",
+        "player_diameter_world_units",
+        "coordinate_plane"
+      ],
+      "properties": {
+        "source_app_id": { "type": "integer", "const": 965680 },
+        "unity_version": { "type": "string", "minLength": 1 },
+        "scripting_backend": { "type": "string", "enum": ["Mono", "IL2CPP"] },
+        "source_fixed_delta_time": { "type": "number", "exclusiveMinimum": 0 },
+        "sim_hz": { "type": "integer", "const": 60 },
+        "player_diameter_world_units": { "type": "number", "exclusiveMinimum": 0 },
+        "coordinate_plane": { "type": "string", "enum": ["XZ", "XY"] },
+        "notes": { "type": "string" }
+      }
+    },
+    "movement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "player_radius",
+        "max_speed",
+        "acceleration",
+        "deceleration",
+        "turn_rate_rad_s",
+        "charge_move_speed_multiplier"
+      ],
+      "properties": {
+        "player_radius": { "type": "number", "exclusiveMinimum": 0, "description": "In player-diameter units (canonical = 0.5)." },
+        "max_speed": { "type": "number", "exclusiveMinimum": 0, "description": "Player-diameters per second." },
+        "acceleration": { "type": "number", "exclusiveMinimum": 0, "description": "Player-diameters per second^2." },
+        "deceleration": { "type": "number", "exclusiveMinimum": 0, "description": "Player-diameters per second^2." },
+        "turn_rate_rad_s": { "type": "number", "exclusiveMinimum": 0 },
+        "charge_move_speed_multiplier": { "type": "number", "minimum": 0, "maximum": 1.5 }
+      }
+    },
+    "dash": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "speed",
+        "duration_s",
+        "cooldown_s",
+        "invulnerable_duration_s",
+        "crosses_water",
+        "velocity_curve"
+      ],
+      "properties": {
+        "speed": { "type": "number", "exclusiveMinimum": 0 },
+        "duration_s": { "type": "number", "exclusiveMinimum": 0 },
+        "cooldown_s": { "type": "number", "minimum": 0 },
+        "invulnerable_duration_s": { "type": "number", "minimum": 0 },
+        "crosses_water": { "type": "boolean" },
+        "velocity_curve": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t", "value"],
+            "properties": {
+              "t": { "type": "number", "minimum": 0, "maximum": 1 },
+              "value": { "type": "number", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "slash": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "range",
+        "arc_angle_deg",
+        "windup_s",
+        "active_s",
+        "recovery_s",
+        "cooldown_s",
+        "lunge_speed",
+        "parry_deflect_speed_multiplier",
+        "parry_stun_or_hitstop_s"
+      ],
+      "properties": {
+        "range": { "type": "number", "exclusiveMinimum": 0 },
+        "arc_angle_deg": { "type": "number", "exclusiveMinimum": 0, "maximum": 360 },
+        "windup_s": { "type": "number", "minimum": 0 },
+        "active_s": { "type": "number", "exclusiveMinimum": 0 },
+        "recovery_s": { "type": "number", "minimum": 0 },
+        "cooldown_s": { "type": "number", "minimum": 0 },
+        "lunge_speed": { "type": "number", "minimum": 0 },
+        "parry_deflect_speed_multiplier": { "type": "number", "exclusiveMinimum": 0 },
+        "parry_stun_or_hitstop_s": { "type": "number", "minimum": 0 }
+      }
+    },
+    "boomerang": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "radius",
+        "pickup_radius",
+        "tap_throw_speed",
+        "max_charge_throw_speed",
+        "min_charge_time_s",
+        "max_charge_time_s",
+        "flight_deceleration",
+        "min_lethal_speed",
+        "drop_speed_threshold",
+        "max_wall_bounces",
+        "wall_bounce_restitution",
+        "curve_steering_rate_rad_s",
+        "recall_acceleration",
+        "recall_max_speed",
+        "recall_homing_turn_rate_rad_s",
+        "friendly_fire_self_delay_s",
+        "flies_over_water"
+      ],
+      "properties": {
+        "radius": { "type": "number", "exclusiveMinimum": 0 },
+        "pickup_radius": { "type": "number", "exclusiveMinimum": 0 },
+        "tap_throw_speed": { "type": "number", "exclusiveMinimum": 0 },
+        "max_charge_throw_speed": { "type": "number", "exclusiveMinimum": 0 },
+        "min_charge_time_s": { "type": "number", "minimum": 0 },
+        "max_charge_time_s": { "type": "number", "exclusiveMinimum": 0 },
+        "flight_deceleration": { "type": "number", "exclusiveMinimum": 0 },
+        "min_lethal_speed": { "type": "number", "minimum": 0 },
+        "drop_speed_threshold": { "type": "number", "minimum": 0 },
+        "max_wall_bounces": { "type": "integer", "minimum": 0 },
+        "wall_bounce_restitution": { "type": "number", "minimum": 0, "maximum": 1.5 },
+        "curve_steering_rate_rad_s": { "type": "number", "minimum": 0 },
+        "recall_acceleration": { "type": "number", "exclusiveMinimum": 0 },
+        "recall_max_speed": { "type": "number", "exclusiveMinimum": 0 },
+        "recall_homing_turn_rate_rad_s": { "type": "number", "exclusiveMinimum": 0 },
+        "friendly_fire_self_delay_s": { "type": "number", "minimum": 0 },
+        "flies_over_water": { "type": "boolean" }
+      }
+    },
+    "combat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kill_hitstop_s",
+        "water_kills_player",
+        "self_boomerang_can_kill"
+      ],
+      "properties": {
+        "kill_hitstop_s": { "type": "number", "minimum": 0 },
+        "water_kills_player": { "type": "boolean" },
+        "self_boomerang_can_kill": { "type": "boolean" }
+      }
+    },
+    "powerups": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_stacked",
+        "max_books_on_map",
+        "book_pickup_radius",
+        "book_spawn_interval_s",
+        "book_initial_spawn_delay_s",
+        "shield",
+        "caffeinated",
+        "extra_boomerang",
+        "explosive",
+        "dash_through_walls"
+      ],
+      "properties": {
+        "max_stacked": { "type": "integer", "const": 3 },
+        "max_books_on_map": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "book_pickup_radius": { "type": "number", "exclusiveMinimum": 0 },
+        "book_spawn_interval_s": { "type": "number", "exclusiveMinimum": 0 },
+        "book_initial_spawn_delay_s": { "type": "number", "minimum": 0 },
+        "shield": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["hits_absorbed", "break_invulnerable_s", "blocks_water"],
+          "properties": {
+            "hits_absorbed": { "type": "integer", "const": 1 },
+            "break_invulnerable_s": { "type": "number", "minimum": 0 },
+            "blocks_water": { "type": "boolean" }
+          }
+        },
+        "caffeinated": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "move_speed_multiplier",
+            "dash_cooldown_multiplier",
+            "slash_cooldown_multiplier",
+            "charge_speed_multiplier"
+          ],
+          "properties": {
+            "move_speed_multiplier": { "type": "number", "exclusiveMinimum": 1.0 },
+            "dash_cooldown_multiplier": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.0 },
+            "slash_cooldown_multiplier": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.0 },
+            "charge_speed_multiplier": { "type": "number", "minimum": 1.0 }
+          }
+        },
+        "extra_boomerang": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_boomerangs"],
+          "properties": {
+            "max_boomerangs": { "type": "integer", "const": 2 }
+          }
+        },
+        "explosive": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["blast_radius", "fuse_after_impact_s", "detonates_on_recall", "kills_owner"],
+          "properties": {
+            "blast_radius": { "type": "number", "exclusiveMinimum": 0 },
+            "fuse_after_impact_s": { "type": "number", "minimum": 0 },
+            "detonates_on_recall": { "type": "boolean" },
+            "kills_owner": { "type": "boolean" }
+          }
+        },
+        "dash_through_walls": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["speed_multiplier", "duration_multiplier", "max_wall_thickness_clearance"],
+          "properties": {
+            "speed_multiplier": { "type": "number", "exclusiveMinimum": 0 },
+            "duration_multiplier": { "type": "number", "exclusiveMinimum": 0 },
+            "max_wall_thickness_clearance": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        }
+      }
+    },
+    "competition_rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "num_players",
+        "max_active_boomerangs",
+        "sudden_death_start_s",
+        "sudden_death_shrink_rate_per_s",
+        "sudden_death_min_radius",
+        "max_round_duration_s"
+      ],
+      "properties": {
+        "num_players": { "type": "integer", "const": 6 },
+        "max_active_boomerangs": { "type": "integer", "const": 12 },
+        "sudden_death_start_s": { "type": "number", "const": 45.0 },
+        "sudden_death_shrink_rate_per_s": { "type": "number", "exclusiveMinimum": 0 },
+        "sudden_death_min_radius": { "type": "number", "minimum": 0 },
+        "max_round_duration_s": { "type": "number", "exclusiveMinimum": 45.0 }
+      }
+    }
+  }
+}
