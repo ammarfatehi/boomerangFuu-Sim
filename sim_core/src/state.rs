@@ -678,6 +678,8 @@ pub struct SimWorld {
     pub max_ticks: u32,
     pub dt: f32,
     pub homing_enabled: bool,
+    pub powerups_enabled: bool,
+    pub merged_dash_slash: bool,
 
     pub zone_center_x: f32,
     pub zone_center_y: f32,
@@ -729,6 +731,8 @@ impl SimWorld {
             max_ticks,
             dt,
             homing_enabled: true,
+            powerups_enabled: true,
+            merged_dash_slash: true,
             zone_center_x: cx,
             zone_center_y: cy,
             zone_initial_radius,
@@ -748,6 +752,15 @@ impl SimWorld {
         };
         world.reset(seed);
         world
+    }
+
+    pub fn set_powerups_enabled(&mut self, enabled: bool) {
+        self.powerups_enabled = enabled;
+        if !enabled {
+            for b in &mut self.books {
+                *b = PowerUpBook::empty();
+            }
+        }
     }
 
     pub fn reset(&mut self, seed: u64) {

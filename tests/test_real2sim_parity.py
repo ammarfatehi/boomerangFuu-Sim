@@ -34,6 +34,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from bfu_sim._sim_core import SimCore
+
 from tests import boomerang_combat_oracle as bco
 from tests import player_oracle as po
 
@@ -140,6 +141,8 @@ def _make_synthetic_arena(
 
 def _make_sim_from_arena(arena_dict: dict[str, Any], active_players: int = 1) -> SimCore:
     sim = SimCore(_load_constants_json(), json.dumps(arena_dict), 0, active_players)
+    if hasattr(sim, "set_merged_dash_slash"):
+        sim.set_merged_dash_slash(False)
     if hasattr(sim, "set_edge_assist"):
         for i in range(active_players):
             sim.set_edge_assist(i, 0.0)

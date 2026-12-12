@@ -497,7 +497,9 @@ impl SimWorld {
         let move_mag = (act.move_x * act.move_x + act.move_y * act.move_y).sqrt();
 
         // 1. Melee Attack / Unarmed Disarm (Actor.Attack:2565, Player.Attack:2058)
-        if act.slash
+        // Ignored in merged 2-button mode (`merged_dash_slash == true`), where Dash activates slash when armed.
+        if !self.merged_dash_slash
+            && act.slash
             && !self.players[idx].is_falling
             && self.players[idx].stun_timer <= 0.0
             && !self.players[idx].is_aiming
@@ -674,11 +676,21 @@ impl SimWorld {
                     }
                     p.phasing_wall = dash_through;
                     p.phasing_extensions = 0;
-                    p.slashing = false;
                     p.is_disarming = false;
                     p.lunge_timer = 0.0;
                     p.lunge_lock_timer = 0.0;
                     p.is_lunging = false;
+                    if self.merged_dash_slash && p.boomerangs_held > 0 {
+                        // Armed Dash-Slash: simultaneously activate melee arc without stopping dash!
+                        p.slashing = true;
+                        p.slash_phase_timer = 0.0;
+                        p.slash_total_duration =
+                            self.constants.slash.windup_s + self.constants.slash.active_s;
+                        p.slash_hit_players_mask = 0;
+                        p.slash_parried_boomerangs_mask = 0;
+                    } else {
+                        p.slashing = false;
+                    }
                 }
                 self.rotate_snap_to(idx, dx, dy);
 
@@ -693,6 +705,17 @@ impl SimWorld {
                     x: px,
                     y: py,
                 });
+                if self.merged_dash_slash && self.players[idx].slashing {
+                    self.events.push(SimEvent {
+                        event_type: "slash",
+                        tick: self.tick,
+                        killer_id: Some(idx as u8),
+                        victim_id: None,
+                        cause: None,
+                        x: px,
+                        y: py,
+                    });
+                }
             }
         }
 
@@ -3760,6 +3783,9 @@ impl SimWorld {
     }
 
     fn step_powerups(&mut self, dt: f32) {
+        if !self.powerups_enabled {
+            return;
+        }
         let max_books = self.constants.powerups.max_books_on_map.min(MAX_BOOKS);
         let active_count = self.books.iter().filter(|b| b.active).count();
         if active_count < max_books && !self.arena.powerup_spawns.is_empty() {
@@ -4178,6 +4204,7 @@ mod tests {
 
     fn make_world(arena: Arena, active_players: usize) -> SimWorld {
         let mut w = SimWorld::new(load_test_constants(), arena, 42, active_players);
+        w.merged_dash_slash = false; // Rust unit suite verifies exact 3-button Unity C# parity
         for p in &mut w.players {
             p.edge_assist = 0.0;
         }
@@ -5136,5 +5163,57 @@ mod tests {
         p.schedule_disc_respawn(1.75);
         p.schedule_disc_respawn(1.75);
         assert_eq!(p.pending_discs, 2);
+    }
+
+    #[test]
+    fn test_powerups_enabled_toggle_and_reset_persistence() {
+        let mut w = make_world(make_arena("[]", "[]", "[]", "[]"), 2);
+        let zero = [[0.0; 5]; NUM_PLAYERS];
+
+        // Default: powerups_enabled is true and books spawn past initial delay
+        assert!(w.powerups_enabled);
+        for _ in 0..300 {
+            w.step(&zero);
+        }
+        assert!(
+            w.books.iter().any(|b| b.active),
+            "default powerups_enabled=true must spawn powerup books"
+        );
+
+        // Disabling clears existing books and freezes book_spawn_timer
+        w.set_powerups_enabled(false);
+        assert!(!w.powerups_enabled);
+        assert_eq!(w.books.iter().filter(|b| b.active).count(), 0);
+        let timer_before = w.book_spawn_timer;
+        for _ in 0..600 {
+            w.step(&zero);
+            assert_eq!(w.books.iter().filter(|b| b.active).count(), 0);
+        }
+        assert!(
+            (w.book_spawn_timer - timer_before).abs() < 1e-6,
+            "book_spawn_timer must not advance while powerups are disabled"
+        );
+
+        // Persists across reset()
+        w.reset(99);
+        assert!(!w.powerups_enabled);
+        assert_eq!(w.books.iter().filter(|b| b.active).count(), 0);
+        let timer_after_reset = w.book_spawn_timer;
+        for _ in 0..600 {
+            w.step(&zero);
+            assert_eq!(w.books.iter().filter(|b| b.active).count(), 0);
+        }
+        assert!((w.book_spawn_timer - timer_after_reset).abs() < 1e-6);
+
+        // Re-enabling resumes spawning
+        w.set_powerups_enabled(true);
+        assert!(w.powerups_enabled);
+        for _ in 0..400 {
+            w.step(&zero);
+        }
+        assert!(
+            w.books.iter().any(|b| b.active),
+            "re-enabling powerups must resume book spawning"
+        );
     }
 }

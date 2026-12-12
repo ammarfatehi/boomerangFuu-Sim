@@ -130,9 +130,8 @@ class RandomBot:
             self._throw_timer = int(self._rng.integers(10, 28))
             throw_hold = 1.0
 
-        dash = 1.0 if (obs[7] <= 0.01 and self._rng.random() < 0.015) else 0.0
-        slash = 1.0 if (obs[8] <= 0.01 and self._rng.random() < 0.03) else 0.0
-        return np.array([mx, my, throw_hold, dash, slash], dtype=np.float32)
+        dash = 1.0 if (obs[7] <= 0.01 and self._rng.random() < 0.03) else 0.0
+        return np.array([mx, my, throw_hold, dash, 0.0], dtype=np.float32)
 
 
 class ChaserBot:
@@ -158,22 +157,20 @@ class ChaserBot:
 
         has_boom = obs[6] > 0.5
         dash_ready = obs[7] <= 0.01
-        slash_ready = obs[8] <= 0.01
 
         mx = 0.0
         my = 0.0
         throw_hold = 0.0
         dash = 0.0
-        slash = 0.0
 
-        # Defensive parry / dodge against incoming enemy boomerang
+        # Defensive parry (armed dash-slash) / dodge (unarmed dash) against incoming enemy boomerang
         threat = _incoming_enemy_boomerang(obs)
-        if threat is not None:
+        if threat is not None and dash_ready:
             tdx, tdy, tdist = threat
-            if tdist < 0.11 and slash_ready:
+            if has_boom and tdist < 0.12:
                 mx, my = tdx, tdy
-                slash = 1.0
-            elif dash_ready and tdist < 0.16:
+                dash = 1.0
+            elif tdist < 0.16:
                 # Dash perpendicular to incoming boomerang
                 mx, my = -tdy * self._strafe_sign, tdx * self._strafe_sign
                 dash = 1.0
@@ -196,15 +193,15 @@ class ChaserBot:
             mx += ux * 1.15 - uy * 0.2 * self._strafe_sign
             my += uy * 1.15 + ux * 0.2 * self._strafe_sign
 
-            if edist < 0.115 and slash_ready:
+            if has_boom and edist < 0.135 and dash_ready:
                 mx, my = ux, uy
-                slash = 1.0
-            elif edist < 0.28 and edist > 0.13 and dash_ready and self._rng.random() < 0.08:
+                dash = 1.0
+            elif edist < 0.28 and edist > 0.14 and dash_ready and self._rng.random() < 0.08:
                 dash = 1.0
 
             # Throw at mid-range if aimed roughly toward enemy (remember: feet plant while charging!)
             facing_dot = float(obs[4]) * ux + float(obs[5]) * uy
-            if has_boom and 0.14 < edist < 0.42 and facing_dot > 0.78 and slash < 0.5:
+            if has_boom and 0.14 < edist < 0.42 and facing_dot > 0.78 and dash < 0.5:
                 if self._charge_ticks < 6:
                     self._charge_ticks += 1
                     throw_hold = 1.0
@@ -230,7 +227,7 @@ class ChaserBot:
             mx /= norm
             my /= norm
 
-        return np.array([mx, my, throw_hold, dash, slash], dtype=np.float32)
+        return np.array([mx, my, throw_hold, dash, 0.0], dtype=np.float32)
 
 
 class BoomerangSpammerBot:
@@ -263,18 +260,16 @@ class BoomerangSpammerBot:
 
         has_boom = obs[6] > 0.5
         dash_ready = obs[7] <= 0.01
-        slash_ready = obs[8] <= 0.01
 
         mx = 0.0
         my = 0.0
         throw_hold = 0.0
         dash = 0.0
-        slash = 0.0
 
         threat = _incoming_enemy_boomerang(obs)
-        if threat is not None and threat[2] < 0.12 and slash_ready:
+        if threat is not None and has_boom and threat[2] < 0.12 and dash_ready:
             mx, my = threat[0], threat[1]
-            slash = 1.0
+            dash = 1.0
 
         enemy = _nearest_alive_enemy(obs)
         book = _nearest_powerup(obs)
@@ -289,9 +284,9 @@ class BoomerangSpammerBot:
 
             facing_dot = float(obs[4]) * ux + float(obs[5]) * uy
 
-            if edist < 0.10 and slash_ready:
+            if has_boom and edist < 0.12 and dash_ready:
                 mx, my = ux, uy
-                slash = 1.0
+                dash = 1.0
             elif has_boom:
                 # Aim toward enemy when ready to throw, kite at ideal mid-range (~0.28)
                 if self._charge_ticks > 0:
@@ -347,4 +342,4 @@ class BoomerangSpammerBot:
             mx /= norm
             my /= norm
 
-        return np.array([mx, my, throw_hold, dash, slash], dtype=np.float32)
+        return np.array([mx, my, throw_hold, dash, 0.0], dtype=np.float32)

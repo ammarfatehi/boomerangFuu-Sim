@@ -25,34 +25,46 @@ pub struct SimCore {
 #[pymethods]
 impl SimCore {
     #[new]
-    #[pyo3(signature = (constants_json, arena_json, seed=0, active_players=6))]
+    #[pyo3(signature = (constants_json, arena_json, seed=0, active_players=6, powerups_enabled=true, merged_dash_slash=true))]
     fn new(
         constants_json: &str,
         arena_json: &str,
         seed: u64,
         active_players: usize,
+        powerups_enabled: bool,
+        merged_dash_slash: bool,
     ) -> PyResult<Self> {
         let constants: GameConstants = serde_json::from_str(constants_json)
             .map_err(|e| PyValueError::new_err(format!("Invalid constants JSON: {e}")))?;
         let arena_def: ArenaDef = serde_json::from_str(arena_json)
             .map_err(|e| PyValueError::new_err(format!("Invalid arena JSON: {e}")))?;
         let arena = Arena::from_def(arena_def);
-        let world = SimWorld::new(constants, arena, seed, active_players);
+        let mut world = SimWorld::new(constants, arena, seed, active_players);
+        world.set_powerups_enabled(powerups_enabled);
+        world.merged_dash_slash = merged_dash_slash;
         Ok(Self {
             world,
             obs_buf: vec![0.0f32; NUM_PLAYERS * OBS_DIM],
         })
     }
 
-    #[pyo3(signature = (seed, active_players=None))]
+    #[pyo3(signature = (seed, active_players=None, powerups_enabled=None, merged_dash_slash=None))]
     fn reset<'py>(
         &mut self,
         py: Python<'py>,
         seed: u64,
         active_players: Option<usize>,
+        powerups_enabled: Option<bool>,
+        merged_dash_slash: Option<bool>,
     ) -> PyResult<Bound<'py, PyArray2<f32>>> {
         if let Some(n) = active_players {
             self.world.active_players = n.clamp(1, NUM_PLAYERS);
+        }
+        if let Some(enabled) = powerups_enabled {
+            self.world.set_powerups_enabled(enabled);
+        }
+        if let Some(merged) = merged_dash_slash {
+            self.world.merged_dash_slash = merged;
         }
         self.world.reset(seed);
         self.world.write_observations(&mut self.obs_buf);
@@ -300,6 +312,30 @@ impl SimCore {
     #[getter]
     fn active_players(&self) -> usize {
         self.world.active_players
+    }
+
+    #[getter]
+    fn powerups_enabled(&self) -> bool {
+        self.world.powerups_enabled
+    }
+
+    #[setter(powerups_enabled)]
+    fn set_powerups_enabled_prop(&mut self, enabled: bool) {
+        self.world.set_powerups_enabled(enabled);
+    }
+
+    #[getter]
+    fn merged_dash_slash(&self) -> bool {
+        self.world.merged_dash_slash
+    }
+
+    #[setter(merged_dash_slash)]
+    fn set_merged_dash_slash_prop(&mut self, enabled: bool) {
+        self.world.merged_dash_slash = enabled;
+    }
+
+    fn set_merged_dash_slash(&mut self, enabled: bool) {
+        self.world.merged_dash_slash = enabled;
     }
 
     fn get_player_stats<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
@@ -684,6 +720,11 @@ impl SimCore {
     /// Parity hook: toggle boomerang homing (`MatchSettings.homingEnabled`).
     fn set_homing_enabled(&mut self, enabled: bool) {
         self.world.homing_enabled = enabled;
+    }
+
+    /// Toggle powerup book spawning on/off (clears uncollected books when disabled).
+    fn set_powerups_enabled(&mut self, enabled: bool) {
+        self.world.set_powerups_enabled(enabled);
     }
 
     /// Parity hook: set boomerang slot state from a Python dict (pd units).

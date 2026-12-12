@@ -64,12 +64,16 @@ class BoomerangFuEnv(ParallelEnv):
         render_mode: str | None = None,
         constants_path: str | Path | None = None,
         active_players: int = NUM_PLAYERS,
+        powerups_enabled: bool = True,
+        merged_dash_slash: bool = True,
     ) -> None:
         super().__init__()
         self.data_dir = Path(data_dir) if data_dir is not None else _resolve_default_data_dir()
         self.render_mode = render_mode
         self.record_replay = bool(record_replay)
         self.active_players: int = max(1, min(NUM_PLAYERS, int(active_players)))
+        self._powerups_enabled: bool = bool(powerups_enabled)
+        self._merged_dash_slash: bool = bool(merged_dash_slash)
 
         const_file = Path(constants_path) if constants_path is not None else self.data_dir / "game_constants.json"
         if not const_file.exists():
@@ -108,6 +112,8 @@ class BoomerangFuEnv(ParallelEnv):
             self._arenas_json[self.arena_id],
             self._seed,
             self.active_players,
+            self._powerups_enabled,
+            self._merged_dash_slash,
         )
         self._act_buf = np.zeros((NUM_PLAYERS, ACTION_DIM), dtype=np.float32)
         self._replay_frames: list[dict[str, Any]] = []
@@ -134,6 +140,34 @@ class BoomerangFuEnv(ParallelEnv):
     def num_players(self) -> int:
         return NUM_PLAYERS
 
+    @property
+    def powerups_enabled(self) -> bool:
+        """Whether powerup books are enabled in the simulation."""
+        return bool(self._sim.powerups_enabled)
+
+    @powerups_enabled.setter
+    def powerups_enabled(self, enabled: bool) -> None:
+        self.set_powerups_enabled(enabled)
+
+    def set_powerups_enabled(self, enabled: bool) -> None:
+        """Enable or disable powerup book spawning (clears uncollected books when disabled)."""
+        self._powerups_enabled = bool(enabled)
+        self._sim.set_powerups_enabled(self._powerups_enabled)
+
+    @property
+    def merged_dash_slash(self) -> bool:
+        """Whether dash automatically activates slash when holding a boomerang."""
+        return bool(self._sim.merged_dash_slash)
+
+    @merged_dash_slash.setter
+    def merged_dash_slash(self, enabled: bool) -> None:
+        self.set_merged_dash_slash(enabled)
+
+    def set_merged_dash_slash(self, enabled: bool) -> None:
+        """Toggle merged armed dash-slash control mode."""
+        self._merged_dash_slash = bool(enabled)
+        self._sim.set_merged_dash_slash(self._merged_dash_slash)
+
     def list_arenas(self) -> list[str]:
         return sorted(self._arenas_json.keys())
 
@@ -151,6 +185,12 @@ class BoomerangFuEnv(ParallelEnv):
         if options and "active_players" in options and options["active_players"] is not None:
             self.active_players = max(1, min(NUM_PLAYERS, int(options["active_players"])))
 
+        if options and "powerups_enabled" in options and options["powerups_enabled"] is not None:
+            self.set_powerups_enabled(bool(options["powerups_enabled"]))
+
+        if options and "merged_dash_slash" in options and options["merged_dash_slash"] is not None:
+            self.set_merged_dash_slash(bool(options["merged_dash_slash"]))
+
         if options and "arena_id" in options and options["arena_id"] is not None:
             new_aid = str(options["arena_id"])
             if new_aid not in self._arenas_json:
@@ -162,6 +202,8 @@ class BoomerangFuEnv(ParallelEnv):
                     self._arenas_json[self.arena_id],
                     self._seed,
                     self.active_players,
+                    self._powerups_enabled,
+                    self._merged_dash_slash,
                 )
 
         if options and "record_replay" in options:
