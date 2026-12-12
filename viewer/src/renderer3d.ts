@@ -73,6 +73,7 @@ export class ArenaRenderer3D {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private dashStartTime = new Map<number, number>();
   private dirLight: THREE.DirectionalLight;
 
   private arenaGroup: THREE.Group | null = null;
@@ -858,9 +859,19 @@ export class ArenaRenderer3D {
       const bob = speed > 0.4 && !p.dashing ? Math.abs(Math.sin(this.animTime * 15 + p.id)) * 0.12 : 0;
       rig.bodyGroup.position.y = bob;
 
+      // Dash hop: in the real game the dash reads as a short jump, not a slide. The physics
+      // (speed curve) already matches the recordings; this is presentation only. Timed from the
+      // first frame we see dashing=true, over the 0.2 s dash (Actor.dashDuration).
+      const dashStart = this.dashStartTime.get(p.id);
+      if (p.dashing && dashStart === undefined) this.dashStartTime.set(p.id, this.animTime);
+      if (!p.dashing) this.dashStartTime.delete(p.id);
+      const hopT = p.dashing ? Math.min(1, (this.animTime - (dashStart ?? this.animTime)) / 0.2) : 1;
+      if (p.dashing) rig.bodyGroup.position.y = Math.sin(Math.PI * hopT) * 0.55;
       if (p.dashing) {
-        rig.bodyGroup.scale.set(1.22, 0.84, 0.88);
-        rig.bodyGroup.rotation.z = -0.22;
+        // stretch on take-off/landing, tuck at the apex
+        const tuck = Math.sin(Math.PI * hopT);
+        rig.bodyGroup.scale.set(1.12 - 0.1 * tuck, 0.9 + 0.12 * tuck, 0.92);
+        rig.bodyGroup.rotation.z = -0.22 - 0.35 * tuck;
       } else if (p.charging) {
         const crouch = 1 - Math.min(0.2, p.charge_level * 0.2);
         rig.bodyGroup.scale.set(1.06, crouch, 1.06);
