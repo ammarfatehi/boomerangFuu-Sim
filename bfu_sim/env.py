@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -15,7 +16,35 @@ from bfu_sim._sim_core import ACTION_DIM, NUM_PLAYERS, OBS_DIM, SimCore
 from bfu_sim.replay import build_replay_dict
 from bfu_sim.replay import save_replay as _save_replay
 
-DEFAULT_DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+
+def _resolve_default_data_dir() -> Path:
+    """Locate the simulator ``data/`` directory across wheel and source installs.
+
+    Checks in order for the first directory containing ``game_constants.json``:
+    1. ``$BFU_SIM_DATA_DIR`` (explicit override)
+    2. ``<package>/data`` (bundled inside ``bfu_sim/``)
+    3. ``<site-packages-or-repo>/data`` (wheel-bundled or source checkout)
+    4. ``<cwd>/data`` (working directory fallback)
+    """
+    candidates: list[Path] = []
+    env_dir = os.environ.get("BFU_SIM_DATA_DIR")
+    if env_dir:
+        candidates.append(Path(env_dir))
+    pkg_dir = Path(__file__).resolve().parent
+    candidates.extend(
+        [
+            pkg_dir / "data",
+            Path(__file__).resolve().parents[1] / "data",
+            Path.cwd() / "data",
+        ]
+    )
+    for candidate in candidates:
+        if (candidate / "game_constants.json").exists():
+            return candidate
+    return candidates[0]
+
+
+DEFAULT_DATA_DIR = _resolve_default_data_dir()
 
 
 class BoomerangFuEnv(ParallelEnv):
@@ -37,7 +66,7 @@ class BoomerangFuEnv(ParallelEnv):
         active_players: int = NUM_PLAYERS,
     ) -> None:
         super().__init__()
-        self.data_dir = Path(data_dir) if data_dir is not None else DEFAULT_DATA_DIR
+        self.data_dir = Path(data_dir) if data_dir is not None else _resolve_default_data_dir()
         self.render_mode = render_mode
         self.record_replay = bool(record_replay)
         self.active_players: int = max(1, min(NUM_PLAYERS, int(active_players)))

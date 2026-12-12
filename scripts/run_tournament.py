@@ -25,7 +25,7 @@ import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+    sys.path.append(str(REPO_ROOT))
 
 from scripts.validate_agent import validate_agent_instance
 from training.agents import ACTION_HIGH, ACTION_LOW, load_agent

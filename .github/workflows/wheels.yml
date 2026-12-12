@@ -28,15 +28,18 @@ jobs:
           - name: macos-arm64
             os: macos-latest
             target: aarch64
+            python-arch: arm64
             manylinux: ""
           - name: windows-x64
             os: windows-latest
             target: x64
+            python-arch: x64
             manylinux: ""
           - name: linux-x86_64
             os: ubuntu-latest
             target: x86_64
-            manylinux: auto
+            python-arch: x64
+            manylinux: "2_28"
 
     steps:
       - name: Checkout repository
@@ -46,6 +49,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          architecture: ${{ matrix.platform.python-arch }}
 
       - name: Build wheel with maturin (Linux manylinux)
         if: matrix.platform.os == 'ubuntu-latest'
@@ -75,7 +79,7 @@ jobs:
 
       - name: Run physics unit test suite
         shell: bash
-        run: pytest tests/test_physics.py
+        run: pytest --import-mode=importlib tests/test_physics.py
 
       - name: Validate baseline NumPy agent submission (<5ms CPU)
         shell: bash

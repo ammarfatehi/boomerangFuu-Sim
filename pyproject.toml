@@ -35,6 +35,11 @@ module-name = "bfu_sim._sim_core"
 python-source = "."
 python-packages = ["bfu_sim"]
 features = ["pyo3/extension-module"]
+include = [
+    { path = "data/game_constants.json", format = ["sdist", "wheel"] },
+    { path = "data/arenas/*.json", format = ["sdist", "wheel"] },
+    { path = "data/schemas/*.json", format = ["sdist", "wheel"] },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
