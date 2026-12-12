@@ -493,3 +493,67 @@ def test_all_arenas_load_and_step_cleanly(arena_id: str) -> None:
         acts = {a: env.action_space(a).sample() for a in env.agents}
         obs, _, _, _, _ = env.step(acts)
         env.sim.check_invariants()
+
+
+def test_active_players_solo_and_duel() -> None:
+    # 1. Solo mode (active_players=1): only player_0 spawns alive, no auto-end, no sudden-death shrink
+    env = BoomerangFuEnv(arena_id="bamboo_courtyard", active_players=1)
+    obs, _ = env.reset(seed=55)
+    assert env.agents == ["player_0"]
+    assert list(obs.keys()) == ["player_0"]
+
+    snap0 = env.get_snapshot()
+    assert snap0["players"][0]["alive"] is True
+    assert snap0["players"][0]["boomerangs_held"] == 1
+    for pid in range(1, 6):
+        assert snap0["players"][pid]["alive"] is False
+        assert snap0["players"][pid]["boomerangs_held"] == 0
+        assert snap0["players"][pid]["kills"] == 0
+
+    initial_zone = env.sim.zone_radius
+    # Advance past 45s sudden-death threshold; round must stay alive and zone must not shrink
+    env.sim.debug_set_tick(2750)
+    idle = {"player_0": np.zeros(5, dtype=np.float32)}
+    for _ in range(120):
+        obs, _, terms, truncs, _ = env.step(idle)
+        assert not terms["player_0"]
+        assert not truncs["player_0"]
+        assert env.agents == ["player_0"]
+    assert not env.sim.done
+    assert math.isclose(env.sim.zone_radius, initial_zone, rel_tol=1e-6)
+
+    # Walking player_0 into koi_pond_north ends solo run cleanly
+    env.sim.debug_set_player_pose(0, 0.0, 4.9, math.pi / 2.0)
+    walk_n = {"player_0": np.array([0.0, 1.0, 0.0, 0.0, 0.0], dtype=np.float32)}
+    for _ in range(40):
+        if not env.agents:
+            break
+        env.step(walk_n)
+    assert env.sim.done is True
+    assert env.agents == []
+
+    # 2. Duel mode (active_players=2 via reset options): 2 alive, ends when 1 remains
+    obs2, _ = env.reset(seed=56, options={"active_players": 2})
+    assert env.agents == ["player_0", "player_1"]
+    assert list(obs2.keys()) == ["player_0", "player_1"]
+    snap2 = env.get_snapshot()
+    assert snap2["players"][0]["alive"] is True
+    assert snap2["players"][1]["alive"] is True
+    for pid in range(2, 6):
+        assert snap2["players"][pid]["alive"] is False
+        assert snap2["players"][pid]["boomerangs_held"] == 0
+
+    # Player 0 slashes Player 1 -> round ends with winner_id == 0
+    env.sim.debug_set_player_pose(0, -2.0, 0.0, 0.0)
+    env.sim.debug_set_player_pose(1, -0.7, 0.0, math.pi)
+    for step_i in range(20):
+        if not env.agents:
+            break
+        acts = {
+            "player_0": np.array([0.0, 0.0, 0.0, 0.0, 1.0 if step_i == 0 else 0.0], dtype=np.float32),
+            "player_1": np.zeros(5, dtype=np.float32),
+        }
+        env.step(acts)
+    assert env.sim.done is True
+    assert env.sim.winner_id == 0
+    assert env.agents == []

@@ -320,6 +320,7 @@ pub struct SimWorld {
     pub arena: Arena,
     pub rng: ChaCha8Rng,
     pub seed: u64,
+    pub active_players: usize,
     pub tick: u32,
     pub max_ticks: u32,
     pub dt: f32,
@@ -345,7 +346,7 @@ pub struct SimWorld {
 }
 
 impl SimWorld {
-    pub fn new(constants: GameConstants, arena: Arena, seed: u64) -> Self {
+    pub fn new(constants: GameConstants, arena: Arena, seed: u64, active_players: usize) -> Self {
         let dt = 1.0 / (constants.meta.sim_hz.max(1) as f32);
         let max_ticks = (constants.competition_rules.max_round_duration_s * constants.meta.sim_hz as f32).round() as u32;
         let cx = arena.bounds.center_x();
@@ -356,11 +357,13 @@ impl SimWorld {
 
         let prop_broken = vec![false; arena.breakable_props.len()];
         let players = std::array::from_fn(|i| Player::new(i as u8, 0.0, 0.0, 0.0));
+        let clamped_active = active_players.clamp(1, NUM_PLAYERS);
         let mut world = Self {
             constants,
             arena,
             rng: ChaCha8Rng::seed_from_u64(seed),
             seed,
+            active_players: clamped_active,
             tick: 0,
             max_ticks,
             dt,
@@ -426,7 +429,13 @@ impl SimWorld {
             };
             // Face toward arena center initially
             let facing = (cy - sy).atan2(cx - sx);
-            self.players[i] = Player::new(i as u8, sx, sy, facing);
+            let mut p = Player::new(i as u8, sx, sy, facing);
+            if i >= self.active_players {
+                p.alive = false;
+                p.boomerangs_held = 0;
+                p.kills = 0;
+            }
+            self.players[i] = p;
         }
     }
 }

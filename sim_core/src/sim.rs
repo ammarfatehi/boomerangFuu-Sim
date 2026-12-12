@@ -150,7 +150,14 @@ impl SimWorld {
                 last_alive = p.id;
             }
         }
-        if alive_count <= 1 {
+        if self.active_players <= 1 {
+            // Solo practice mode: keep running freely until player_0 dies
+            if alive_count == 0 {
+                self.done = true;
+                self.truncated = false;
+                self.winner_id = None;
+            }
+        } else if alive_count <= 1 {
             self.done = true;
             self.truncated = false;
             self.winner_id = if alive_count == 1 {
@@ -1438,6 +1445,9 @@ impl SimWorld {
     }
 
     fn step_sudden_death(&mut self, dt: f32) {
+        if self.active_players <= 1 {
+            return;
+        }
         let elapsed_s = self.tick as f32 * dt;
         if elapsed_s >= self.constants.competition_rules.sudden_death_start_s {
             self.zone_radius = (self.zone_radius

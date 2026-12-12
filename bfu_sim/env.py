@@ -34,11 +34,13 @@ class BoomerangFuEnv(ParallelEnv):
         record_replay: bool = False,
         render_mode: str | None = None,
         constants_path: str | Path | None = None,
+        active_players: int = NUM_PLAYERS,
     ) -> None:
         super().__init__()
         self.data_dir = Path(data_dir) if data_dir is not None else DEFAULT_DATA_DIR
         self.render_mode = render_mode
         self.record_replay = bool(record_replay)
+        self.active_players: int = max(1, min(NUM_PLAYERS, int(active_players)))
 
         const_file = Path(constants_path) if constants_path is not None else self.data_dir / "game_constants.json"
         if not const_file.exists():
@@ -72,7 +74,12 @@ class BoomerangFuEnv(ParallelEnv):
 
         self._seed: int = 0
         self._auto_seed_counter: int = 1
-        self._sim = SimCore(self._constants_json, self._arenas_json[self.arena_id], self._seed)
+        self._sim = SimCore(
+            self._constants_json,
+            self._arenas_json[self.arena_id],
+            self._seed,
+            self.active_players,
+        )
         self._act_buf = np.zeros((NUM_PLAYERS, ACTION_DIM), dtype=np.float32)
         self._replay_frames: list[dict[str, Any]] = []
 
@@ -112,13 +119,21 @@ class BoomerangFuEnv(ParallelEnv):
         seed: int | None = None,
         options: dict[str, Any] | None = None,
     ) -> tuple[dict[str, np.ndarray], dict[str, dict[str, Any]]]:
+        if options and "active_players" in options and options["active_players"] is not None:
+            self.active_players = max(1, min(NUM_PLAYERS, int(options["active_players"])))
+
         if options and "arena_id" in options and options["arena_id"] is not None:
             new_aid = str(options["arena_id"])
             if new_aid not in self._arenas_json:
                 raise ValueError(f"Unknown arena_id {new_aid!r}. Available: {sorted(self._arenas_json)}")
             if new_aid != self.arena_id:
                 self.arena_id = new_aid
-                self._sim = SimCore(self._constants_json, self._arenas_json[self.arena_id], self._seed)
+                self._sim = SimCore(
+                    self._constants_json,
+                    self._arenas_json[self.arena_id],
+                    self._seed,
+                    self.active_players,
+                )
 
         if options and "record_replay" in options:
             self.record_replay = bool(options["record_replay"])
@@ -129,18 +144,18 @@ class BoomerangFuEnv(ParallelEnv):
         else:
             self._seed = int(seed) & 0xFFFFFFFFFFFFFFFF
 
-        obs_2d = self._sim.reset(self._seed)
-        self.agents = list(self.possible_agents)
+        obs_2d = self._sim.reset(self._seed, self.active_players)
+        self.agents = list(self.possible_agents[: self.active_players])
 
         if self.record_replay:
             self._replay_frames = [self._sim.get_snapshot()]
         else:
             self._replay_frames = []
 
-        observations = {agent: obs_2d[i].copy() for i, agent in enumerate(self.possible_agents)}
+        observations = {agent: obs_2d[i].copy() for i, agent in enumerate(self.agents)}
         infos = {
             agent: {"alive": True, "tick": 0, "arena_id": self.arena_id, "winner_id": None}
-            for agent in self.possible_agents
+            for agent in self.agents
         }
         return observations, infos
 

@@ -25,22 +25,35 @@ pub struct SimCore {
 #[pymethods]
 impl SimCore {
     #[new]
-    #[pyo3(signature = (constants_json, arena_json, seed=0))]
-    fn new(constants_json: &str, arena_json: &str, seed: u64) -> PyResult<Self> {
+    #[pyo3(signature = (constants_json, arena_json, seed=0, active_players=6))]
+    fn new(
+        constants_json: &str,
+        arena_json: &str,
+        seed: u64,
+        active_players: usize,
+    ) -> PyResult<Self> {
         let constants: GameConstants = serde_json::from_str(constants_json)
             .map_err(|e| PyValueError::new_err(format!("Invalid constants JSON: {e}")))?;
         let arena_def: ArenaDef = serde_json::from_str(arena_json)
             .map_err(|e| PyValueError::new_err(format!("Invalid arena JSON: {e}")))?;
         let arena = Arena::from_def(arena_def);
-        let world = SimWorld::new(constants, arena, seed);
+        let world = SimWorld::new(constants, arena, seed, active_players);
         Ok(Self {
             world,
             obs_buf: vec![0.0f32; NUM_PLAYERS * OBS_DIM],
         })
     }
 
-    #[pyo3(signature = (seed))]
-    fn reset<'py>(&mut self, py: Python<'py>, seed: u64) -> PyResult<Bound<'py, PyArray2<f32>>> {
+    #[pyo3(signature = (seed, active_players=None))]
+    fn reset<'py>(
+        &mut self,
+        py: Python<'py>,
+        seed: u64,
+        active_players: Option<usize>,
+    ) -> PyResult<Bound<'py, PyArray2<f32>>> {
+        if let Some(n) = active_players {
+            self.world.active_players = n.clamp(1, NUM_PLAYERS);
+        }
         self.world.reset(seed);
         self.world.write_observations(&mut self.obs_buf);
         let arr = PyArray1::from_slice(py, &self.obs_buf).reshape([NUM_PLAYERS, OBS_DIM])?;
@@ -281,6 +294,11 @@ impl SimCore {
     #[getter]
     fn seed(&self) -> u64 {
         self.world.seed
+    }
+
+    #[getter]
+    fn active_players(&self) -> usize {
+        self.world.active_players
     }
 
     fn get_player_stats<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
