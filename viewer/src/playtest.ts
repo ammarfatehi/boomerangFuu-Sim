@@ -17,6 +17,15 @@ export interface PlaytestCallbacks {
   onError: (message: string) => void;
 }
 
+const AIM_ROTATE_RAD_S = 4.0;
+
+function normalizeAngle(rad: number): number {
+  let a = rad % (Math.PI * 2);
+  if (a > Math.PI) a -= Math.PI * 2;
+  if (a <= -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
 export class PlaytestClient {
   private ws: WebSocket | null = null;
   private cb: PlaytestCallbacks;
@@ -26,6 +35,14 @@ export class PlaytestClient {
   private dashLatch = false;
 
   public connected = false;
+
+  // Live player_0 snapshot tracking for continuous 360-degree charge aiming
+  private p0Facing: number | null = null;
+  private p0BoomerangsHeld = 1;
+  private p0Charging = false;
+  private lastMoveAngle = 0;
+  private chargeAimAngle: number | null = null;
+  private lastInputTimeMs = 0;
 
   constructor(callbacks: PlaytestCallbacks) {
     this.cb = callbacks;
@@ -138,6 +155,8 @@ export class PlaytestClient {
           return;
         }
         if (msg.type === 'init' && msg.arena && msg.frame) {
+          this.chargeAimAngle = null;
+          this.syncPlayer0State(msg.frame);
           const resolvedMode = msg.bot_mode ?? botMode;
           const activePlayers =
             typeof msg.active_players === 'number'
@@ -157,6 +176,7 @@ export class PlaytestClient {
           return;
         }
         if (msg.type === 'frame' && msg.frame) {
+          this.syncPlayer0State(msg.frame);
           this.cb.onFrame(msg.frame, msg.winner_id ?? null, Boolean(msg.done));
         }
       } catch (err) {
@@ -176,6 +196,7 @@ export class PlaytestClient {
   }
 
   public restart(arenaId?: string, botMode?: BotMode): void {
+    this.chargeAimAngle = null;
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(
       JSON.stringify({
@@ -191,6 +212,10 @@ export class PlaytestClient {
     this.stopInputLoop();
     this.keys.clear();
     this.dashLatch = false;
+    this.chargeAimAngle = null;
+    this.p0Facing = null;
+    this.p0BoomerangsHeld = 1;
+    this.p0Charging = false;
     if (this.ws) {
       try {
         this.ws.close();
@@ -228,27 +253,68 @@ export class PlaytestClient {
     this.keys.delete(code);
   }
 
+  private syncPlayer0State(frame: FrameSnapshot): void {
+    const p0 = frame.players.find((p) => p.id === 0);
+    if (!p0) return;
+    this.p0Facing = p0.facing;
+    this.p0BoomerangsHeld = p0.boomerangs_held;
+    this.p0Charging = p0.charging;
+    if (p0.boomerangs_held <= 0) {
+      this.chargeAimAngle = null;
+    }
+  }
+
   private startInputLoop(): void {
     this.stopInputLoop();
+    this.lastInputTimeMs = performance.now();
     this.sendTimer = window.setInterval(() => {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 
-      let mx = 0;
-      let my = 0;
-      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) mx += 1;
-      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) mx -= 1;
-      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) my += 1;
-      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) my -= 1;
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(1 / 120, (now - this.lastInputTimeMs) / 1000));
+      this.lastInputTimeMs = now;
 
-      const len = Math.hypot(mx, my);
-      if (len > 1) {
-        mx /= len;
-        my /= len;
-      }
+      const leftHeld = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
+      const rightHeld = this.keys.has('KeyD') || this.keys.has('ArrowRight');
+      const upHeld = this.keys.has('KeyW') || this.keys.has('ArrowUp');
+      const downHeld = this.keys.has('KeyS') || this.keys.has('ArrowDown');
 
       const throwHold = this.keys.has('Space') ? 1.0 : 0.0;
       const dash =
         this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.dashLatch ? 1.0 : 0.0;
+
+      let mx = 0;
+      let my = 0;
+
+      // Continuous 360-degree rotational aiming while holding Space and armed:
+      // In Y-up sim coords (+X right, +Y up), +rad rotates CCW (left) and -rad rotates CW (right).
+      if (throwHold >= 0.5 && (this.p0BoomerangsHeld > 0 || this.p0Charging)) {
+        if (this.chargeAimAngle === null) {
+          this.chargeAimAngle = this.p0Facing !== null ? this.p0Facing : this.lastMoveAngle;
+        }
+        const turnDir = (leftHeld ? 1 : 0) - (rightHeld ? 1 : 0);
+        if (turnDir !== 0) {
+          this.chargeAimAngle = normalizeAngle(
+            this.chargeAimAngle + turnDir * AIM_ROTATE_RAD_S * dt,
+          );
+        }
+        mx = Math.cos(this.chargeAimAngle);
+        my = Math.sin(this.chargeAimAngle);
+      } else {
+        this.chargeAimAngle = null;
+        if (rightHeld) mx += 1;
+        if (leftHeld) mx -= 1;
+        if (upHeld) my += 1;
+        if (downHeld) my -= 1;
+        const len = Math.hypot(mx, my);
+        if (len > 0) {
+          if (len > 1) {
+            mx /= len;
+            my /= len;
+          }
+          this.lastMoveAngle = Math.atan2(my, mx);
+        }
+      }
 
       this.dashLatch = false;
 
