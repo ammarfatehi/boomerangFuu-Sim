@@ -118,6 +118,9 @@ pub struct Player {
     pub aim_rot_len: usize,
 
     pub boomerangs_held: u8,
+    /// Player.IsDisarmed: set when own disc goes freeform while holding none (Disc.StartFreeform);
+    /// cleared when holding a disc (Player.Update) or on spawn. Gates walkSpeedUnarmed (230).
+    pub disarmed: bool,
     pub max_boomerangs: u8,
     pub disc_respawn_timers: [f32; 2],
 
@@ -182,6 +185,7 @@ impl Player {
             aim_rot_head: 0,
             aim_rot_len: 0,
             boomerangs_held: 1,
+            disarmed: false,
             max_boomerangs: 1,
             disc_respawn_timers: [0.0; 2],
             powerups: [false; 5],

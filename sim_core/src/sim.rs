@@ -148,6 +148,21 @@ impl SimWorld {
             self.step_player_timers_and_respawns(i, dt);
         }
 
+        // 1b. Player.IsDisarmed bookkeeping (sticky; see Player::disarmed)
+        for i in 0..NUM_PLAYERS {
+            if self.players[i].boomerangs_held > 0 {
+                self.players[i].disarmed = false;
+            }
+        }
+        for b in self.boomerangs.iter() {
+            if b.active && b.state == BoomerangState::Free {
+                let o = b.owner_id as usize;
+                if o < NUM_PLAYERS && self.players[o].boomerangs_held == 0 {
+                    self.players[o].disarmed = true;
+                }
+            }
+        }
+
         // 2. Character movement, Dash, Lunge forces + Multiplicative Drag + Swept Collisions
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
@@ -457,7 +472,7 @@ impl SimWorld {
         // E. Walk Force + Multiplicative Drag (Actor.cs:844-897, Player.cs:1335-1373)
         let drag_mult = (1.0 - ACTOR_DRAG * dt).clamp(0.0, 1.0);
         let walk_force_armed = self.constants.movement.max_speed * ACTOR_DRAG / drag_mult.max(1e-4);
-        let mut move_force = if self.players[idx].boomerangs_held == 0 {
+        let mut move_force = if self.players[idx].disarmed {
             walk_force_armed * UNARMED_WALK_RATIO
         } else {
             walk_force_armed

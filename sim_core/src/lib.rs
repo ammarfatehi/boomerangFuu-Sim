@@ -353,6 +353,30 @@ impl SimCore {
         Ok(())
     }
 
+    /// Parity harness: load a recorded real-game player state (player-diameter units).
+    #[pyo3(signature = (player_id, x, y, vx, vy, facing, boomerangs_held, alive=true, disarmed=false))]
+    fn debug_set_player_kinematics(
+        &mut self,
+        player_id: usize,
+        x: f32,
+        y: f32,
+        vx: f32,
+        vy: f32,
+        facing: f32,
+        boomerangs_held: u8,
+        alive: bool,
+        disarmed: bool,
+    ) -> PyResult<()> {
+        self.debug_set_player_pose(player_id, x, y, facing)?;
+        let p = &mut self.world.players[player_id];
+        p.vx = vx;
+        p.vy = vy;
+        p.boomerangs_held = boomerangs_held.min(p.max_boomerangs);
+        p.alive = alive;
+        p.disarmed = disarmed;
+        Ok(())
+    }
+
     fn debug_grant_powerup(&mut self, player_id: usize, kind: &str) -> PyResult<bool> {
         if player_id >= NUM_PLAYERS {
             return Err(PyValueError::new_err("Invalid player_id"));
