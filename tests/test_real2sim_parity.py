@@ -663,12 +663,13 @@ def bench_telekinetic_retrieve() -> tuple[ParityStats, ParityStats]:
 
     op = bco.OraclePlayer(player_id=0, pos=bco.vec2(-5.0 * D, 0.0), has_discs=0)
     sb0 = sim.get_snapshot()["boomerangs"][0]
+    init_v = bco.vec2(float(sb0["vx"]) * D, float(sb0["vy"]) * D)
     disc = bco.OracleDisc(
         disc_id=1,
         owner_id=0,
         pos=bco.vec2(float(sb0["x"]) * D, float(sb0["y"]) * D),
-        vel=bco.vec2(0.0, 0.0),
-        vel_stored=bco.vec2(0.0, 0.0),
+        vel=init_v.copy(),
+        vel_stored=init_v.copy(),
         movement=bco.DiscMovement.Dropped,
         speed_limit=bco.f32(45.0),
         is_spinning=False,

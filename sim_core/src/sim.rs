@@ -1603,6 +1603,38 @@ impl SimWorld {
             && !self.is_position_over_hazard(v3x, v3y)
     }
 
+    /// Public parity-harness helper: `!Actor.IsDashSafeFromPosition` evaluated from explicit `(x, y, vx, vy)`.
+    pub fn dash_is_unsafe(&self, x: f32, y: f32, vx: f32, vy: f32, dx: f32, dy: f32) -> bool {
+        let d = self.world_scale();
+        let dt = self.dt;
+        let r = self.constants.movement.player_radius;
+        let dash_dist_invuln = DASH_DIST_INVULN_WU / d;
+        let dash_dist = DASH_DIST_WU / d;
+        let carry = (1.0_f32 - 11.0_f32 * dt).clamp(0.0, 1.0).powf(0.2 / dt) * 0.8;
+        let (cx, cy) = (vx * carry, vy * carry);
+        let mut p2 = (x + dx * dash_dist_invuln + cx, y + dy * dash_dist_invuln + cy);
+        let mut p3 = (x + dx * dash_dist + cx, y + dy * dash_dist + cy);
+        let len = ((p3.0 - x).powi(2) + (p3.1 - y).powi(2)).sqrt();
+        let steps = (len / 0.1).ceil().max(1.0) as usize;
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            let (px, py) = (x + (p3.0 - x) * t, y + (p3.1 - y) * t);
+            if self.overlaps_any_solid_wall(px, py, r) {
+                let tb = (i - 1) as f32 / steps as f32;
+                let stop = (x + (p3.0 - x) * tb, y + (p3.1 - y) * tb);
+                p3 = stop;
+                if ((p2.0 - x).powi(2) + (p2.1 - y).powi(2)).sqrt() > len * tb {
+                    p2 = stop;
+                }
+                break;
+            }
+        }
+        let mid = ((p2.0 + p3.0) * 0.5, (p2.1 + p3.1) * 0.5);
+        self.is_position_over_hazard(p2.0, p2.1)
+            || self.is_position_over_hazard(mid.0, mid.1)
+            || self.is_position_over_hazard(p3.0, p3.1)
+    }
+
     /// Actor.IsLungeSafe (Actor.cs:2492-2505).
     fn is_lunge_safe(&self, idx: usize, dir_x: f32, dir_y: f32) -> bool {
         let p = &self.players[idx];
@@ -1958,6 +1990,15 @@ impl SimWorld {
                             self.players[pi].vy = 0.0;
                             self.start_pushback(pi, push_x, push_y, 0.4, 0.4);
                         }
+                        self.events.push(SimEvent {
+                            event_type: "clash",
+                            tick: self.tick,
+                            killer_id: Some(idx as u8),
+                            victim_id: Some(target_idx as u8),
+                            cause: None,
+                            x: tx,
+                            y: ty,
+                        });
                         continue;
                     }
                 }
@@ -2072,6 +2113,15 @@ impl SimWorld {
                     if had_weapon {
                         self.drop_disc_on_disarm(target_idx, ux, uy);
                     }
+                    self.events.push(SimEvent {
+                        event_type: "disarm",
+                        tick: self.tick,
+                        killer_id: Some(idx as u8),
+                        victim_id: Some(target_idx as u8),
+                        cause: Some("slash".to_string()),
+                        x: tx,
+                        y: ty,
+                    });
                     break;
                 }
             }

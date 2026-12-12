@@ -208,11 +208,12 @@ impl SimCore {
         frame.set_item("players", players_list)?;
 
         let booms_list = PyList::empty(py);
-        for b in &self.world.boomerangs {
+        for (slot, b) in self.world.boomerangs.iter().enumerate() {
             if !b.active {
                 continue;
             }
             let bd = PyDict::new(py);
+            bd.set_item("slot", slot)?;
             bd.set_item("id", b.id)?;
             bd.set_item("owner_id", b.owner_id)?;
             bd.set_item("x", b.x)?;
@@ -434,11 +435,19 @@ impl SimCore {
         if player_id >= NUM_PLAYERS {
             return Err(PyValueError::new_err("Invalid player_id"));
         }
+        let mut hazard_from: Option<(f32, f32, f32, f32)> = None;
+        for (k, v) in fields.iter() {
+            let key: String = k.extract()?;
+            if key == "dash_hazard_from" {
+                hazard_from = Some(v.extract()?);
+            }
+        }
         let p = &mut self.world.players[player_id];
         let mut saw_can_dash = false;
         let mut saw_is_lunging = false;
         let mut saw_is_aiming = false;
         let mut saw_is_cooling = false;
+        let mut saw_is_disarming = false;
         let mut saw_attacks_left = false;
         let mut saw_disarms_left = false;
         let mut saw_dash_cd = false;
@@ -506,7 +515,10 @@ impl SimCore {
                 "charge_timer" => p.charge_timer = v.extract()?,
                 "retrieve_charge" => p.retrieve_charge = v.extract()?,
                 "slashing" => p.slashing = v.extract()?,
-                "is_disarming" => p.is_disarming = v.extract()?,
+                "is_disarming" => {
+                    p.is_disarming = v.extract()?;
+                    saw_is_disarming = true;
+                }
                 "is_cooling_attack" => {
                     p.is_cooling_attack = v.extract()?;
                     saw_is_cooling = true;
@@ -519,6 +531,17 @@ impl SimCore {
                     p.disarms_left = v.extract()?;
                     saw_disarms_left = true;
                 }
+                "slash_phase_timer" => p.slash_phase_timer = v.extract()?,
+                "slash_total_duration" => p.slash_total_duration = v.extract()?,
+                "slash_hit_players_mask" => {
+                    let mask: u8 = v.extract()?;
+                    p.slash_hit_players_mask = mask;
+                    for j in 0..NUM_PLAYERS {
+                        if (mask & (1u8 << j)) != 0 {
+                            p.deflected_player_timers[j] = 10;
+                        }
+                    }
+                }
                 "slash_cd" => {
                     p.slash_cd = v.extract()?;
                     saw_slash_cd = true;
@@ -527,6 +550,7 @@ impl SimCore {
                 "prev_throw_hold" => p.prev_throw_hold = v.extract()?,
                 "input_throw_blocked" => p.input_throw_blocked = v.extract()?,
                 "disarmed" => p.disarmed = v.extract()?,
+                "dash_hazard_from" => {}
                 "push_timer" => p.push_timer = v.extract()?,
                 "push_duration" => p.push_duration = v.extract()?,
                 "push_dir_x" => p.push_dir_x = v.extract()?,
@@ -550,7 +574,10 @@ impl SimCore {
                 other => return Err(PyValueError::new_err(format!("unknown field {other}"))),
             }
         }
-
+        if p.slashing && !saw_is_disarming && p.boomerangs_held == 0 {
+            p.is_disarming = true;
+            p.slashing = false;
+        }
         if saw_dash_cd && !saw_can_dash {
             p.can_dash = p.dash_cd <= 0.0 && !p.dashing;
         }
@@ -568,6 +595,11 @@ impl SimCore {
         }
         if !saw_disarms_left {
             p.disarms_left = if p.is_cooling_attack || p.boomerangs_held > 0 { 0 } else { 1 };
+        }
+        if let Some((x, y, vx, vy)) = hazard_from {
+            let (dx, dy) = (self.world.players[player_id].dash_dir_x, self.world.players[player_id].dash_dir_y);
+            let flag = self.world.dash_is_unsafe(x, y, vx, vy, dx, dy);
+            self.world.players[player_id].stop_dash_on_hazards = flag;
         }
         Ok(())
     }
@@ -781,6 +813,84 @@ impl SimCore {
         let max_stacked = self.world.constants.powerups.max_stacked;
         let extra_max = self.world.constants.powerups.extra_boomerang.max_boomerangs;
         Ok(self.world.players[player_id].grant_powerup(k, max_stacked, extra_max))
+    }
+
+    /// Parity harness: overwrite boomerang slot `slot` with a recorded disc state
+    /// (player-diameter units). `state` is the game's Projectile.Movement name.
+    #[pyo3(signature = (slot, owner_id, state, fields))]
+    fn debug_set_boomerang(&mut self, slot: usize, owner_id: usize, state: &str, fields: &Bound<'_, PyDict>) -> PyResult<()> {
+        if slot >= self.world.boomerangs.len() || owner_id >= NUM_PLAYERS {
+            return Err(PyValueError::new_err("bad slot/owner"));
+        }
+        let st = match state {
+            "Throwing" => BoomerangState::Throwing,
+            "Returning" => BoomerangState::Returning,
+            "Free" => BoomerangState::Free,
+            "Dropped" => BoomerangState::Dropped,
+            other => return Err(PyValueError::new_err(format!("unknown state {other}"))),
+        };
+        let id = self.world.next_boomerang_id;
+        self.world.next_boomerang_id += 1;
+        let d_scale = self.world.constants.meta.player_diameter_world_units.max(1e-3);
+        let mut b = Boomerang::empty();
+        b.active = true;
+        b.id = id;
+        b.owner_id = owner_id as u8;
+        b.state = st;
+        b.throw_strength = 190.0 / d_scale;
+        b.homing_radius = 7.0 / d_scale;
+        b.can_be_picked_up = true;
+        b.spawned_this_tick = false;
+        b.time_scaler = 1.0;
+        let mut saw_vs_x = false;
+        let mut saw_vs_y = false;
+        for (k, v) in fields.iter() {
+            let key: String = k.extract()?;
+            match key.as_str() {
+                "x" => b.x = v.extract()?,
+                "y" => b.y = v.extract()?,
+                "vx" => b.vx = v.extract()?,
+                "vy" => b.vy = v.extract()?,
+                "vs_x" => {
+                    b.vs_x = v.extract()?;
+                    saw_vs_x = true;
+                }
+                "vs_y" => {
+                    b.vs_y = v.extract()?;
+                    saw_vs_y = true;
+                }
+                "throw_dir_x" => b.throw_dir_x = v.extract()?,
+                "throw_dir_y" => b.throw_dir_y = v.extract()?,
+                "throw_timer" => b.throw_timer = v.extract()?,
+                "throw_duration" => b.throw_duration = v.extract()?,
+                "throw_strength" => b.throw_strength = v.extract()?,
+                "return_timer" => b.return_timer = v.extract()?,
+                "return_dir_x" => b.return_dir_x = v.extract()?,
+                "return_dir_y" => b.return_dir_y = v.extract()?,
+                "free_strength" => b.free_strength = v.extract()?,
+                "speed_limit" => b.speed_limit = v.extract()?,
+                "aim_power" => b.aim_power = v.extract()?,
+                "is_spinning" => b.is_spinning = v.extract()?,
+                "spin_angle_deg" => b.spin_angle_deg = v.extract()?,
+                "spin_timer" => b.spin_timer = v.extract()?,
+                "can_home" => b.can_home = v.extract()?,
+                "can_collide_with_owner" => b.can_collide_with_owner = v.extract()?,
+                "can_be_picked_up" => b.can_be_picked_up = v.extract()?,
+                "projectile_started_dropped" => b.projectile_started_dropped = v.extract()?,
+                "was_just_deflected" => b.was_just_deflected = v.extract()?,
+                "was_just_deflected_timer" => b.was_just_deflected_timer = v.extract()?,
+                "time_scaler" => b.time_scaler = v.extract()?,
+                other => return Err(PyValueError::new_err(format!("unknown field {other}"))),
+            }
+        }
+        if !saw_vs_x {
+            b.vs_x = b.vx;
+        }
+        if !saw_vs_y {
+            b.vs_y = b.vy;
+        }
+        self.world.boomerangs[slot] = b;
+        Ok(())
     }
 
     fn debug_spawn_boomerang(

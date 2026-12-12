@@ -8,18 +8,62 @@ Usage: python recorder/validate/sim_core_parity.py [recordings/*.jsonl] [--json 
 """
 from __future__ import annotations
 
-import argparse, glob, json, math, sys
+import argparse
+import glob
+import json
+import math
+import sys
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
 from bfu_sim._sim_core import SimCore
+from training.bridge_obs import (
+    load_arena_dict,
+    resolve_arena_id,
+    unity_pos_to_arena_pd,
+    unity_vec_to_arena,
+)
 
 D = 1.7556  # real units per player diameter
-REPO = Path(__file__).resolve().parents[2]
-SCENE_TO_ARENA = {"LevelRooms": "rooms", "LevelEnclosed": None, "LevelMaze": None}
+DT = 0.016666  # exact TimeManager.asset Fixed Timestep
 FAR = 1000.0
+MAX_BOOMERANGS = 12
+
+
+def _resolve_optional_arena(scene: str) -> str | None:
+    try:
+        return resolve_arena_id(scene)
+    except ValueError:
+        return None
+
+
+def _pid_to_slot_map(players: list[dict[str, Any]]) -> dict[int, int]:
+    return {
+        int(p.get("id", p.get("slot", idx))): int(p.get("slot", idx))
+        for idx, p in enumerate(players)
+    }
+
+
+def _players_by_slot(players: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    return {int(p.get("slot", idx)): p for idx, p in enumerate(players)}
+
+
+def facing_from_player(p: dict[str, Any], arena_dict: dict[str, Any]) -> float:
+    up = p.get("up")
+    if isinstance(up, (list, tuple)) and len(up) >= 2:
+        ux, uy = unity_vec_to_arena(float(up[0]), float(up[1]), arena_dict, scale=1.0)
+        if math.hypot(ux, uy) > 1e-6:
+            return math.atan2(uy, ux)
+    r = math.radians(float(p.get("rot_z", 0.0)))
+    ux, uy = unity_vec_to_arena(-math.sin(r), math.cos(r), arena_dict, scale=1.0)
+    return math.atan2(uy, ux)
 
 
 def facing_from_rot_z(rot_z: float) -> float:
@@ -27,199 +71,412 @@ def facing_from_rot_z(rot_z: float) -> float:
     return math.atan2(math.cos(r), -math.sin(r))  # transform.up = (-sin, cos)
 
 
-def bucket(pa: dict, pb: dict) -> str:
-    def any_(k):
-        return pa[k] or pb[k]
-    if pb["is_dashing"] and not pa["is_dashing"]:
+def bucket(pa: dict[str, Any], pb: dict[str, Any]) -> str:
+    def any_(k: str) -> bool:
+        return bool(pa.get(k, False)) or bool(pb.get(k, False))
+
+    if pb.get("is_dashing") and not pa.get("is_dashing"):
         return "dash_start"
     if any_("is_dashing"):
         return "dash"
-    if pb["push_timer"] > pa["push_timer"] + 1e-4:
-        return f"push_start_{pb['push_timer']:.2f}"  # by duration = trigger source
-    if pa["push_timer"] > 0 or pb["push_timer"] > 0 or any_("is_stunned"):
+    if float(pb.get("push_timer", 0.0)) > float(pa.get("push_timer", 0.0)) + 1e-4:
+        return f"push_start_{float(pb['push_timer']):.2f}"  # by duration = trigger source
+    if float(pa.get("push_timer", 0.0)) > 0 or float(pb.get("push_timer", 0.0)) > 0 or any_("is_stunned"):
         return "pushback"
-    if pb["is_lunging"] and not pa["is_lunging"]:
+    if pb.get("is_lunging") and not pa.get("is_lunging"):
         return "slash_start"
-    if pa["lunge_timer"] > 0:
+    if float(pa.get("lunge_timer", 0.0)) > 0:
         return "slash_lunge"
-    if any_("is_lunging") or any_("is_attacking"):
+    if any_("is_lunging") or any_("is_attacking") or any_("is_disarming"):
         return "slash_coast"
-    if any_("is_aiming") or pb["retrieve_charge"] > 0:
+    if any_("is_aiming") or float(pb.get("retrieve_charge", 0.0)) > 0:
         return "aim"
-    if pb["slide_factor"] < 1:
+    if float(pb.get("slide_factor", 1.0)) < 1.0 or float(pa.get("slide_factor", 1.0)) < 1.0:
         return "slide"
     return "walk"
 
 
-def remaining_flag_time(ticks: list[dict], flag: str) -> list[list[float]]:
-    """Seconds until players[i][flag] next becomes false, per tick (0 if already false)."""
+def remaining_flag_time(ticks: list[dict[str, Any]], flag: str) -> list[list[float]]:
+    """Seconds until slot `i`'s `flag` next becomes false, per tick (0 if already false)."""
     out = [[0.0] * 6 for _ in ticks]
     for i in range(6):
         run = 0
         for t in range(len(ticks) - 1, -1, -1):
-            pl = ticks[t]["players"]
-            run = run + 1 if i < len(pl) and pl[i][flag] else 0
-            # (run - 0.5) ticks: recorded fixed_dt is rounded (0.01667 > 1/60), so a whole
+            p = _players_by_slot(ticks[t].get("players", [])).get(i)
+            run = run + 1 if (p is not None and bool(p.get(flag, False))) else 0
+            # (run - 0.5) ticks: legacy recordings rounded fixed_dt to 0.01667, so a whole
             # number of ticks would leave a few microseconds and keep the flag on a tick too long.
-            out[t][i] = max(run - 0.5, 0.0) / 60.0
+            out[t][i] = max(run - 0.5, 0.0) * DT
     return out
 
 
-WALK, UNARMED, DRAG_K = 200.0, 230.0, 1.0 - 11.0 / 60.0
+DISC_STATES = ("Throwing", "Returning", "Free", "Dropped")
+DISC_THROW_FORCE = 190.0 / D
+WALK, UNARMED, DRAG_K = 200.0, 230.0, 1.0 - 11.0 * DT
 
 
-def push_fields(ev, timer: float) -> dict:
+def push_fields(ev: tuple[float, float, float] | None, timer: float, arena_dict: dict[str, Any]) -> dict[str, float]:
     if ev is None or timer <= 0:
         return {"push_timer": 0.0, "push_duration": 0.0, "push_strength": 0.0, "push_dir_x": 0.0, "push_dir_y": 0.0}
     dur, sx, sy = ev
-    mag = math.hypot(sx, sy)
-    return {"push_timer": timer, "push_duration": dur, "push_strength": mag / D,
-            "push_dir_x": sx / mag if mag else 0.0, "push_dir_y": sy / mag if mag else 0.0}
+    rx, ry = unity_vec_to_arena(sx, sy, arena_dict, scale=1.0)
+    mag = math.hypot(rx, ry)
+    return {
+        "push_timer": timer,
+        "push_duration": dur,
+        "push_strength": mag / D,
+        "push_dir_x": rx / mag if mag else 0.0,
+        "push_dir_y": ry / mag if mag else 0.0,
+    }
 
 
-def infer_push_state(ticks: list[dict], disarmed_by_tick: list[list[bool]]) -> tuple[dict, set]:
-    """Per (tick, slot): push state in game units. Uses recorded push_* fields when present
-    (new recorder); otherwise infers strength*dir for each push event from its first clean
-    tick. Returns (state, fit_ticks) - fit ticks are excluded from scoring."""
-    state: dict = {}
-    fit: set = set()
-    dt = 1.0 / 60.0
+def infer_push_state(
+    ticks: list[dict[str, Any]],
+    disarmed_by_tick: list[list[bool]],
+) -> tuple[dict[tuple[int, int], tuple[float, float, float]], set[tuple[int, int]]]:
+    """Per (tick, slot): push state in Unity game units. Uses recorded push_* fields when
+    present (new recorder); otherwise infers strength*dir for each push event from its first
+    clean tick. Returns (state, fit_ticks) - fit ticks are excluded from scoring."""
+    state: dict[tuple[int, int], tuple[float, float, float]] = {}
+    fit: set[tuple[int, int]] = set()
+    by_tick = [_players_by_slot(tk.get("players", [])) for tk in ticks]
     for i in range(6):
-        event = None  # (duration, sx, sy)
+        event: list[Any] | None = None  # [duration, sx, sy]
         for t in range(len(ticks) - 1):
-            pa, pb = ticks[t]["players"][i], ticks[t + 1]["players"][i]
-            if pa["push_timer"] <= 0:
+            pa = by_tick[t].get(i)
+            pb = by_tick[t + 1].get(i)
+            if pa is None or pb is None:
                 event = None
                 continue
-            if "push_strength" in pa:
-                event = (pa["push_duration"], pa["push_dir"][0] * pa["push_strength"], pa["push_dir"][1] * pa["push_strength"])
+            pt = float(pa.get("push_timer", 0.0))
+            if pt <= 0:
+                event = None
+                continue
+            if "push_strength" in pa and "push_dir" in pa:
+                pdir = pa["push_dir"]
+                pstr = float(pa["push_strength"])
+                event = [float(pa.get("push_duration", pt)), float(pdir[0]) * pstr, float(pdir[1]) * pstr]
             else:
-                prev = ticks[t - 1]["players"][i]["push_timer"] if t > 0 else 0.0
-                if event is None or pa["push_timer"] > prev + 1e-4:  # new push started
-                    event = [pa["push_timer"], None, None]
-                if event[1] is None and not any(pa[k] or pb[k] for k in ("is_dashing", "is_lunging")) and pa["state"] == "Alive":
+                prev_p = by_tick[t - 1].get(i) if t > 0 else None
+                prev = float(prev_p.get("push_timer", 0.0)) if prev_p is not None else 0.0
+                if event is None or pt > prev + 1e-4:  # new push started
+                    event = [pt, None, None]
+                if (
+                    event[1] is None
+                    and not any(pa.get(k) or pb.get(k) for k in ("is_dashing", "is_lunging"))
+                    and pa.get("state") == "Alive"
+                ):
                     w = 0.0
-                    if pb["can_walk"] and not pb["is_stunned"]:
+                    if pb.get("can_walk", True) and not pb.get("is_stunned", False):
                         w = UNARMED if disarmed_by_tick[t][i] else WALK
-                    u = (pb["inp"]["mx"], pb["inp"]["my"])
-                    frac = pa["push_timer"] / event[0]
+                    inp = pb.get("inp", {})
+                    u = (float(inp.get("mx", 0.0)), float(inp.get("my", 0.0)))
+                    frac = pt / max(float(event[0]), 1e-6)
                     if frac > 0.05:
-                        r = [pb["vel"][j] / DRAG_K - pa["vel"][j] - u[j] * w * dt for j in (0, 1)]
-                        event[1], event[2] = r[0] / (frac * dt * dt), r[1] / (frac * dt * dt)
+                        r = [
+                            float(pb["vel"][j]) / DRAG_K - float(pa["vel"][j]) - u[j] * w * DT
+                            for j in (0, 1)
+                        ]
+                        event[1], event[2] = r[0] / (frac * DT * DT), r[1] / (frac * DT * DT)
                         fit.add((t, i))
             if event is not None and event[1] is not None:
-                state[(t, i)] = tuple(event)
+                state[(t, i)] = (float(event[0]), float(event[1]), float(event[2]))
     return state, fit
 
 
-def run(files: list[str], dump: str | None = None) -> dict:
-    consts = (REPO / "data/game_constants.json").read_text()
+def run(files: list[str], dump: str | None = None) -> dict[str, Any]:
+    global DISC_THROW_FORCE
+    consts_text = (REPO / "data/game_constants.json").read_text(encoding="utf-8")
+    DISC_THROW_FORCE = float(json.loads(consts_text)["boomerang"]["recall_acceleration"]) * 0.6
     sims: dict[str, SimCore] = {}
+    arenas: dict[str, dict[str, Any]] = {}
     errs: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
-    skipped = defaultdict(int)
+    skipped: dict[str, int] = defaultdict(int)
     worst: list[tuple[float, str]] = []
+
     for f in files:
-        ticks = [json.loads(l) for l in open(f)]
-        scene = ticks[0]["scene"]
-        arena = SCENE_TO_ARENA.get(scene)
+        ticks = [json.loads(ln) for ln in open(f, encoding="utf-8") if ln.strip()]
+        if len(ticks) < 2:
+            continue
+        scene = str(ticks[0].get("scene", ""))
+        arena = _resolve_optional_arena(scene)
         if arena is None:
             skipped[scene] += len(ticks)
             continue
         if arena not in sims:
-            sims[arena] = SimCore(consts, (REPO / f"data/arenas/{arena}.json").read_text(), 0, 6)
+            arena_dict = load_arena_dict(arena)
+            arenas[arena] = arena_dict
+            sims[arena] = SimCore(consts_text, json.dumps(arena_dict), 0, 6)
         sim = sims[arena]
+        arena_dict = arenas[arena]
+
         # Game timers that are counted in Update (frame time) or count UP don't map onto
         # sim_core's count-down timers; derive the remaining time by look-ahead instead.
         stun_left = remaining_flag_time(ticks, "is_stunned")
         lunge_left = remaining_flag_time(ticks, "is_lunging")
+        invuln_left = remaining_flag_time(ticks, "is_invulnerable")
+
+        # Dash start (pos, pre-dash velocity) for each dashing tick: the game decides
+        # stopDashOnHazards from these in Dash().
+        by_tick = [_players_by_slot(tk.get("players", [])) for tk in ticks]
+        dash_from: list[list[tuple[float, float, float, float] | None]] = [[None] * 6 for _ in ticks]
+        for i in range(6):
+            cur = None
+            for t in range(1, len(ticks)):
+                p0 = by_tick[t - 1].get(i)
+                p1 = by_tick[t].get(i)
+                if p0 is None or p1 is None:
+                    cur = None
+                    continue
+                if p1.get("is_dashing") and not p0.get("is_dashing"):
+                    x0, y0 = unity_pos_to_arena_pd(float(p0["pos"][0]), float(p0["pos"][1]), arena_dict, wu_per_pd=D)
+                    vx0, vy0 = unity_vec_to_arena(float(p0["vel"][0]), float(p0["vel"][1]), arena_dict, scale=1.0 / D)
+                    cur = (x0, y0, vx0, vy0)
+                if p1.get("is_dashing") or not p1.get("can_walk", True):
+                    dash_from[t][i] = cur
+                else:
+                    cur = None
+
         disarmed = [False] * 6  # replays Player.IsDisarmed (older recordings don't log it)
-        disarmed_by_tick = []
+        disarmed_by_tick: list[list[bool]] = []
         for a in ticks:
-            for p in a["players"]:
+            plist = a.get("players", [])
+            p_by_slot = _players_by_slot(plist)
+            pid_to_slot = _pid_to_slot_map(plist)
+            for slot, p in p_by_slot.items():
+                if not (0 <= slot < 6):
+                    continue
                 if "is_disarmed" in p:
-                    disarmed[p["slot"]] = p["is_disarmed"]
-                elif p["has_discs"] > 0 or p["is_spawning"]:
-                    disarmed[p["slot"]] = False
+                    disarmed[slot] = bool(p["is_disarmed"])
+                elif int(p.get("has_discs", 0)) > 0 or bool(p.get("is_spawning", False)):
+                    disarmed[slot] = False
             for d in a.get("discs", []):
-                o = d["owner_id"]
-                if d["movement"] == "Free" and 0 <= o < 6 and a["players"][o]["has_discs"] == 0 and "is_disarmed" not in a["players"][o]:
-                    disarmed[o] = True
+                owner_slot = pid_to_slot.get(int(d.get("owner_id", -1)), -1)
+                if owner_slot in p_by_slot and 0 <= owner_slot < 6:
+                    op = p_by_slot[owner_slot]
+                    if d.get("movement") == "Free" and int(op.get("has_discs", 0)) == 0 and "is_disarmed" not in op:
+                        disarmed[owner_slot] = True
             disarmed_by_tick.append(list(disarmed))
+
         push_state, push_fit = infer_push_state(ticks, disarmed_by_tick)
+
         for ti, (a, b) in enumerate(zip(ticks, ticks[1:])):
-            if a["game_state"] != "Playing":
+            if a.get("game_state", "Playing") != "Playing":
                 continue
             sim.reset(0)
             sim.debug_clear_boomerangs()
-            pa_list, pb_list = a["players"], b["players"]
+            pa_by_slot = by_tick[ti]
+            pb_by_slot = by_tick[ti + 1]
+            pid_to_slot_a = _pid_to_slot_map(a.get("players", []))
             act = np.zeros((6, 5), dtype=np.float32)
+
             for i in range(6):
-                if i >= len(pa_list) or pa_list[i]["state"] != "Alive":
-                    sim.debug_set_player_kinematics(i, FAR + 10 * i, FAR, 0, 0, 0, 0, False)
+                pa = pa_by_slot.get(i)
+                pb = pb_by_slot.get(i)
+                if pa is None or pb is None or pa.get("state") != "Alive":
+                    sim.debug_set_player_kinematics(i, FAR + 10.0 * i, FAR, 0.0, 0.0, 0.0, 0, False, False)
                     continue
-                pa, pb = pa_list[i], pb_list[i]
+
+                ax, ay = unity_pos_to_arena_pd(float(pa["pos"][0]), float(pa["pos"][1]), arena_dict, wu_per_pd=D)
+                avx, avy = unity_vec_to_arena(float(pa["vel"][0]), float(pa["vel"][1]), arena_dict, scale=1.0 / D)
+                vs_raw = pa.get("vel_stored", pa["vel"])
+                avsx, avsy = unity_vec_to_arena(float(vs_raw[0]), float(vs_raw[1]), arena_dict, scale=1.0 / D)
+                ddx, ddy = unity_vec_to_arena(float(pa["dash_dir"][0]), float(pa["dash_dir"][1]), arena_dict, scale=1.0)
+                ldx, ldy = unity_vec_to_arena(float(pa["lunge_dir"][0]), float(pa["lunge_dir"][1]), arena_dict, scale=1.0)
+
                 sim.debug_set_player_kinematics(
-                    i, pa["pos"][0] / D, pa["pos"][1] / D, pa["vel"][0] / D, pa["vel"][1] / D,
-                    facing_from_rot_z(pa["rot_z"]), pa["has_discs"], True, disarmed_by_tick[ti][i])
-                sim.debug_set_player_fields(i, {
-                    "dashing": pa["is_dashing"],
-                    "dash_timer": pa["dash_timer"],
+                    i,
+                    ax,
+                    ay,
+                    avx,
+                    avy,
+                    facing_from_player(pa, arena_dict),
+                    int(pa.get("has_discs", 0)),
+                    True,
+                    disarmed_by_tick[ti][i],
+                )
+                has_discs = int(pa.get("has_discs", 0))
+                atk_left = int(pa.get("attacks_left", has_discs))
+                dis_left = int(pa.get("disarms_left", 1 if has_discs == 0 else 0))
+                fields: dict[str, Any] = {
+                    "dashing": bool(pa.get("is_dashing", False)),
+                    "dash_timer": float(pa.get("dash_timer", 0.2)),
                     "dash_total_duration": 0.2,  # Actor.dashDuration
                     "dash_force": 660.0 / D,  # Actor.dashSpeed
-                    "dash_dir_x": pa["dash_dir"][0],
-                    "dash_dir_y": pa["dash_dir"][1],
-                    "dash_cd": pa["dash_cd"],
+                    "dash_dir_x": ddx,
+                    "dash_dir_y": ddy,
+                    "dash_cd": float(pa.get("dash_cd", 0.0)),
                     # canWalk/canRotate are toggled in Update (between physics ticks), so the
                     # value in effect during tick b's FixedUpdate is the one recorded at b.
-                    "can_walk": pb["can_walk"],
-                    "can_rotate": pb["can_rotate"],
+                    "can_walk": bool(pb.get("can_walk", True)),
+                    "can_rotate": bool(pb.get("can_rotate", True)),
                     "stun_timer": stun_left[ti][i],
-                    "retrieve_charge": pa["retrieve_charge"],
-                    "prev_throw_hold": bool(pa["inp"]["th"]),
-                    "lunge_timer": pa["lunge_timer"],
-                    "lunge_dir_x": pa["lunge_dir"][0],
-                    "lunge_dir_y": pa["lunge_dir"][1],
+                    "retrieve_charge": float(pa.get("retrieve_charge", 0.0)),
+                    "prev_throw_hold": bool(pa.get("inp", {}).get("th", 0)),
+                    "lunge_timer": float(pa.get("lunge_timer", 0.0)),
+                    "lunge_dir_x": ldx,
+                    "lunge_dir_y": ldy,
                     "lunge_lock_timer": lunge_left[ti][i],
-                    "slash_cd": pa["attack_cd"],
-                    "vs_x": pa["vel_stored"][0] / D,
-                    "vs_y": pa["vel_stored"][1] / D,
-                    **push_fields(push_state.get((ti, i)), pa["push_timer"]),
-                })
-                inp = pb["inp"]
-                mx, my, dash = inp["mx"], inp["my"], inp["d"]
-                if pb["is_dashing"] and not pa["is_dashing"]:
-                    # Dash() runs in Update, so it may see this tick's or the previous tick's
-                    # stick depending on frame interleaving (48/15 split in data), and bots can
-                    # call Dash() with no logged input. Feed the realized direction instead.
-                    mx, my, dash = pb["dash_dir"][0], pb["dash_dir"][1], 1
-                atk = inp["a"]
-                if pb["is_lunging"] and not pa["is_lunging"]:
-                    # Attack() also runs in Update; feed the realized lunge direction.
-                    mx, my, atk = pb["lunge_dir"][0], pb["lunge_dir"][1], 1
-                act[i] = [mx, my, inp["th"], dash, atk]
-            sim.step(act)
-            snap = sim.get_snapshot()["players"]
-            for i, (pa, pb) in enumerate(zip(pa_list, pb_list)):
-                if pa["state"] != "Alive" or pb["state"] != "Alive" or pb["is_spawning"]:
+                    # Attack() needs attacksLeft>0 (armed) or disarmsLeft>0 (unarmed); both are
+                    # re-armed in Update after the cooldown, so they can lag attack_cd by a frame.
+                    "slash_cd": max(
+                        float(pa.get("attack_cd", 0.0)),
+                        0.025 if (atk_left if has_discs > 0 else dis_left) == 0 else 0.0,
+                    ),
+                    "invuln_timer": invuln_left[ti][i],
+                    "slashing": bool(pa.get("is_attacking") or pa.get("is_disarming")) and float(pa.get("melee_timer", 0.0)) > 0.0,
+                    "is_disarming": bool(pa.get("is_disarming", False)),
+                    "attacks_left": atk_left,
+                    "disarms_left": dis_left,
+                    "slash_phase_timer": max(0.0, 0.2 - float(pa.get("melee_timer", 0.0))),
+                    "slash_total_duration": 0.5,
+                    "slash_hit_players_mask": sum(
+                        1 << s_j
+                        for s_j, q in pa_by_slot.items()
+                        if 0 <= s_j < 6 and (float(q.get("push_timer", 0.0)) > 0.0 or q.get("state") != "Alive")
+                    ),
+                    "vs_x": avsx,
+                    "vs_y": avsy,
+                    "slide_factor": float(pa.get("slide_factor", 1.0)),
+                    **push_fields(push_state.get((ti, i)), float(pa.get("push_timer", 0.0)), arena_dict),
+                }
+                if dash_from[ti][i] is not None:
+                    fields["dash_hazard_from"] = dash_from[ti][i]
+                if "can_dash" in pa:
+                    fields["can_dash"] = bool(pa["can_dash"])
+                if "drag" in pa:
+                    fields["drag"] = float(pa["drag"])
+                if "aim_move_lag" in pa:
+                    fields["aim_move_lag"] = float(pa["aim_move_lag"])
+                if "is_aiming" in pa:
+                    fields["is_aiming"] = bool(pa["is_aiming"])
+                    fields["charging"] = bool(pa["is_aiming"])
+                if "aim_timer" in pa:
+                    fields["charge_timer"] = float(pa["aim_timer"])
+                if "last_input_move" in pa:
+                    lmx, lmy = unity_vec_to_arena(
+                        float(pa["last_input_move"][0]), float(pa["last_input_move"][1]), arena_dict, scale=1.0
+                    )
+                    fields["last_input_move_x"] = lmx
+                    fields["last_input_move_y"] = lmy
+
+                sim.debug_set_player_fields(i, fields)
+
+                inp = pb.get("inp", {})
+                # Dash()/Attack() run in Update, so a press takes effect on the tick where the
+                # game actually starts the dash/lunge (often one tick after it's logged). Apply
+                # presses exactly there; their timing is frame-rate dependent in the real game.
+                mx, my = unity_vec_to_arena(float(inp.get("mx", 0.0)), float(inp.get("my", 0.0)), arena_dict, scale=1.0)
+                dash = 0.0
+                if pb.get("is_dashing") and not pa.get("is_dashing"):
+                    mx, my = unity_vec_to_arena(float(pb["dash_dir"][0]), float(pb["dash_dir"][1]), arena_dict, scale=1.0)
+                    dash = 1.0
+                atk = 0.0
+                if pb.get("is_lunging") and not pa.get("is_lunging"):
+                    mx, my = unity_vec_to_arena(float(pb["lunge_dir"][0]), float(pb["lunge_dir"][1]), arena_dict, scale=1.0)
+                    atk = 1.0
+                act[i] = [mx, my, float(inp.get("th", 0)), dash, atk]
+
+            disc_slots: list[int] = []
+            for dd in a.get("discs", []):
+                if len(disc_slots) >= MAX_BOOMERANGS:
+                    break
+                if dd.get("movement") not in DISC_STATES:
                     continue
-                s = snap[i]
-                pe = math.hypot(s["x"] * D - pb["pos"][0], s["y"] * D - pb["pos"][1])
-                ve = math.hypot(s["vx"] * D - pb["vel"][0], s["vy"] * D - pb["vel"][1])
+                owner_slot = pid_to_slot_a.get(int(dd.get("owner_id", -1)), -1)
+                if not (0 <= owner_slot < 6):
+                    continue
+                slot = len(disc_slots)
+                bx, by = unity_pos_to_arena_pd(float(dd["pos"][0]), float(dd["pos"][1]), arena_dict, wu_per_pd=D)
+                bvx, bvy = unity_vec_to_arena(float(dd["vel"][0]), float(dd["vel"][1]), arena_dict, scale=1.0 / D)
+                tdx, tdy = unity_vec_to_arena(float(dd["throw_dir"][0]), float(dd["throw_dir"][1]), arena_dict, scale=1.0)
+                sim.debug_set_boomerang(
+                    slot,
+                    owner_slot,
+                    dd["movement"],
+                    {
+                        "x": bx,
+                        "y": by,
+                        "vx": bvx,
+                        "vy": bvy,
+                        "throw_dir_x": tdx,
+                        "throw_dir_y": tdy,
+                        "throw_timer": float(dd["throw_timer"]),
+                        "throw_duration": float(dd["throw_dur"]),
+                        "throw_strength": DISC_THROW_FORCE * (1.0 + float(dd["aim_power"])),
+                        "return_timer": float(dd["return_timer"]),
+                        "speed_limit": float(dd["speed_limit"]) / D,
+                        "aim_power": float(dd["aim_power"]),
+                        "is_spinning": bool(dd["is_spinning"]),
+                        "spin_angle_deg": float(dd["spin_angle"]),
+                        "spin_timer": float(dd["spin_timer"]),
+                        "can_collide_with_owner": bool(dd["can_collide_owner"]),
+                    },
+                )
+                disc_slots.append(int(dd["id"]))
+
+            sim.step(act)
+            full = sim.get_snapshot()
+            snap_by_id = {int(sp["id"]): sp for sp in full["players"]}
+            real_b = {int(d["id"]): d for d in b.get("discs", [])}
+            sim_b = {int(bb["slot"]): bb for bb in full["boomerangs"]}
+            da_by_id = {int(d["id"]): d for d in a.get("discs", [])}
+
+            for slot, did in enumerate(disc_slots):
+                rd, sd = real_b.get(did), sim_b.get(slot)
+                if rd is None or sd is None or rd.get("movement") not in DISC_STATES:
+                    continue  # caught / destroyed - outcome checked separately
+                da = da_by_id[did]
+                k = "disc_" + da["movement"].lower() + (
+                    "" if da["movement"] == rd["movement"] else "_to_" + rd["movement"].lower()
+                )
+                tx, ty = unity_pos_to_arena_pd(float(rd["pos"][0]), float(rd["pos"][1]), arena_dict, wu_per_pd=D)
+                tvx, tvy = unity_vec_to_arena(float(rd["vel"][0]), float(rd["vel"][1]), arena_dict, scale=1.0 / D)
+                pe = math.hypot(float(sd["x"]) - tx, float(sd["y"]) - ty) * D
+                ve = math.hypot(float(sd["vx"]) - tvx, float(sd["vy"]) - tvy) * D
+                errs[k]["pos"].append(pe)
+                errs[k]["vel"].append(ve)
+                if k == dump:
+                    worst.append((
+                        pe + ve * 0.01,
+                        f"{Path(f).name} t{b['tick']} disc {did} pos_err={pe:.2f} vel_err={ve:.2f} | "
+                        f"real {da['movement']}->{rd['movement']} a.pos={da['pos']} a.vel={da['vel']} -> b.pos={rd['pos']} b.vel={rd['vel']} | "
+                        f"sim {sd['state']} pos=[{sd['x']*D:.3f}, {sd['y']*D:.3f}] vel=[{sd['vx']*D:.3f}, {sd['vy']*D:.3f}] | "
+                        f"tt {da['throw_timer']} rt {da['return_timer']} ap {da['aim_power']} spin {da['is_spinning']} {da['spin_angle']}",
+                    ))
+
+            for i in range(6):
+                pa = pa_by_slot.get(i)
+                pb = pb_by_slot.get(i)
+                if pa is None or pb is None or i not in snap_by_id:
+                    continue
+                if pa.get("state") != "Alive" or pb.get("state") != "Alive" or pb.get("is_spawning", False):
+                    continue
+                s = snap_by_id[i]
+                tx, ty = unity_pos_to_arena_pd(float(pb["pos"][0]), float(pb["pos"][1]), arena_dict, wu_per_pd=D)
+                tvx, tvy = unity_vec_to_arena(float(pb["vel"][0]), float(pb["vel"][1]), arena_dict, scale=1.0 / D)
+                pe = math.hypot(float(s["x"]) - tx, float(s["y"]) - ty) * D
+                ve = math.hypot(float(s["vx"]) - tvx, float(s["vy"]) - tvy) * D
                 k = "push_fit" if (ti, i) in push_fit else bucket(pa, pb)
                 errs[k]["pos"].append(pe)
                 errs[k]["vel"].append(ve)
                 if k == (dump or "walk"):
-                    worst.append((pe + ve * 0.01, (
+                    worst.append((
+                        pe + ve * 0.01,
                         f"{Path(f).name} t{b['tick']} s{i} pos_err={pe:.2f} vel_err={ve:.2f} | "
                         f"real a.pos={pa['pos']} a.vel={pa['vel']} -> b.pos={pb['pos']} b.vel={pb['vel']} | "
                         f"sim pos=[{s['x']*D:.3f}, {s['y']*D:.3f}] vel=[{s['vx']*D:.3f}, {s['vy']*D:.3f}] | "
                         f"dash_timer {pa['dash_timer']}->{pb['dash_timer']} dashing {pa['is_dashing']}->{pb['is_dashing']} "
-                        f"push {pb['push_timer']} stun {pb['is_stunned']} inp {pb['inp']}")))
-    report = {"skipped_ticks_no_arena": dict(skipped), "buckets": {}}
+                        f"push {pb['push_timer']} stun {pb['is_stunned']} inp {pb['inp']}",
+                    ))
+
+    report: dict[str, Any] = {"skipped_ticks_no_arena": dict(skipped), "buckets": {}}
     for k, d in sorted(errs.items()):
         report["buckets"][k] = {
             "n": len(d["pos"]),
             **{f"{m}_p{q}": round(float(np.percentile(d[m], q)), 4) for m in ("pos", "vel") for q in (50, 90, 99)},
+            "pos_max": round(float(np.max(d["pos"])), 4),
+            "vel_max": round(float(np.max(d["vel"])), 4),
         }
     report["worst"] = [w for _, w in sorted(worst, key=lambda x: -x[0])[:10]]
     return report
@@ -233,9 +490,13 @@ def main() -> None:
     args = ap.parse_args()
     files = args.files or sorted(glob.glob(str(REPO / "recordings/*.jsonl")))
     rep = run(files, args.dump)
-    print(f"{'bucket':10} {'n':>7} {'pos p50':>9} {'p90':>8} {'p99':>8} {'vel p50':>9} {'p90':>8} {'p99':>8}")
+    print(f"{'bucket':14} {'n':>7} {'pos p50':>9} {'p90':>8} {'p99':>8} {'max':>8} {'vel p50':>9} {'p90':>8} {'p99':>8} {'max':>8}")
     for k, r in rep["buckets"].items():
-        print(f"{k:10} {r['n']:>7} {r['pos_p50']:>9} {r['pos_p90']:>8} {r['pos_p99']:>8} {r['vel_p50']:>9} {r['vel_p90']:>8} {r['vel_p99']:>8}")
+        print(
+            f"{k:14} {r['n']:>7} "
+            f"{r['pos_p50']:>9.4f} {r['pos_p90']:>8.4f} {r['pos_p99']:>8.4f} {r['pos_max']:>8.4f} "
+            f"{r['vel_p50']:>9.4f} {r['vel_p90']:>8.4f} {r['vel_p99']:>8.4f} {r['vel_max']:>8.4f}"
+        )
     print("skipped (no arena):", rep["skipped_ticks_no_arena"])
     for w in rep["worst"][: 10 if args.dump else 3]:
         print("  worst:", w)

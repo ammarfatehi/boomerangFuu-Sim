@@ -71,14 +71,26 @@ def test_real_movement_unarmed_boost_and_charge_foot_plant() -> None:
         f"Expected unarmed speed boost (+15%), got armed={snap['players'][0]['vx']}, unarmed={snap['players'][1]['vx']}"
     )
 
-    # Feet plant while charging throw (aimSpeed = 0)
+    # Unity Player.Aim: first 0.10s (6 ticks at dt=0.016666s) is aim windup at full walk speed,
+    # then is_aiming engages (aimSpeed = 0) and feet plant cleanly to a halt.
     sim.debug_set_player_pose(0, -5.0, 0.0, 0.0)
     act = _zero_actions()
     act[0] = [1.0, 0.0, 1.0, 0.0, 0.0]  # move east while holding throw
-    for _ in range(15):
+    for _ in range(6):
         sim.step(act)
-    p0 = sim.get_snapshot()["players"][0]
-    assert abs(p0["x"] - (-5.0)) < 0.05, f"Player should plant feet while charging, moved to x={p0['x']}"
+    p0_windup = sim.get_snapshot()["players"][0]
+    assert p0_windup["vx"] > 2.0, f"Player should still walk during 0.10s aim windup, vx={p0_windup['vx']}"
+    for _ in range(24):
+        sim.step(act)
+    p0_planted = sim.get_snapshot()["players"][0]
+    assert abs(p0_planted["vx"]) < 0.05, f"Player should plant feet once aiming (aimSpeed=0), vx={p0_planted['vx']}"
+    x_planted = p0_planted["x"]
+    for _ in range(10):
+        sim.step(act)
+    p0_later = sim.get_snapshot()["players"][0]
+    assert abs(p0_later["x"] - x_planted) < 0.02, (
+        f"Planted player should not drift while holding aim: {x_planted} -> {p0_later['x']}"
+    )
 
 
 def test_dash_never_tunnels_through_solid_wall() -> None:
@@ -252,7 +264,8 @@ def test_boomerang_auto_return_apex_and_telekinetic_retrieve() -> None:
         if s["players"][0]["boomerangs_held"] == 1 and len(s["boomerangs"]) == 0:
             caught = True
             break
-    assert max_x > -1.0, f"Boomerang did not fly out far enough: max_x={max_x}"
+    # Exact Unity tap throw (aimPower=0, speedLimit=45/1.7556, throwDur=0.45s) flies ~4.86 pd east (~ -3.64)
+    assert max_x > -4.0, f"Tap-thrown boomerang did not fly out far enough (~4.86 pd expected): max_x={max_x}"
     assert saw_returning, "Normal boomerang should automatically transition to Returning at apex"
     assert caught, "Returning boomerang should whip back cleanly into owner's hand"
 
@@ -419,16 +432,16 @@ def test_all_five_powerups_and_max_three_stacking() -> None:
     env.reset(seed=8)
     sim = env.sim
     # Rock at (2.848, -2.848, half=1.424) spans x in [1.42, 4.27], y in [-4.27, -1.42]
-    # Place explosive disc at (0.0, -2.85):
-    # - Player 1 at (0.0, 0.5) is ~3.35 pd away in clear LOS -> MUST DIE
-    # - Player 2 at (5.2, -2.85) is 5.2 pd away (within 6.84 pd radius) BUT behind the rock -> MUST SURVIVE!
-    # - Player 0 (owner) far away at (-8.5, 8.5) -> survives and disc respawns after 1.75s!
+    # Place explosive disc at (0.0, -3.9) (clear of crate_yard_prop_02 at (0.65, -2.61)):
+    # - Player 1 at (0.0, -6.8) is 2.9 pd south in clear LOS -> MUST DIE
+    # - Player 2 at (5.2, -3.2) is 5.25 pd away (within 6.84 pd radius) BUT behind the rock -> MUST SURVIVE!
+    # - Player 0 (owner) far away at (-8.5, 8.54) -> survives and disc respawns after 1.75s!
     sim.debug_set_player_pose(0, -8.5, 8.54, 0.0)
-    sim.debug_set_player_pose(1, 0.0, 0.5, 0.0)
-    sim.debug_set_player_pose(2, 5.2, -2.85, 0.0)
+    sim.debug_set_player_pose(1, 0.0, -6.8, 0.0)
+    sim.debug_set_player_pose(2, 5.2, -3.2, 0.0)
     assert sim.debug_grant_powerup(0, "explosive")
     assert sim.get_observations()[0, 13] == 1.0  # explosive index 3
-    sim.debug_spawn_boomerang(0, 0.0, -2.85, 0.1, 0.0, True)
+    sim.debug_spawn_boomerang(0, 0.0, -3.9, 0.1, 0.0, True)
 
     act = _zero_actions()
     exploded = False
@@ -447,15 +460,18 @@ def test_all_five_powerups_and_max_three_stacking() -> None:
         sim.step(act)
     assert sim.get_snapshot()["players"][0]["boomerangs_held"] == 1, "Explosive disc should respawn after 1.75s"
 
-    # 5. Max 3 stacked power-ups cap
+    # 5. Max 3 stacked power-ups with Unity FIFO eviction (Player.cs:2981-2985)
     env = BoomerangFuEnv(arena_id="crate_yard", active_players=2)
     env.reset(seed=10)
     sim = env.sim
     assert sim.debug_grant_powerup(0, "shield") is True
     assert sim.debug_grant_powerup(0, "caffeinated") is True
     assert sim.debug_grant_powerup(0, "explosive") is True
-    assert sim.debug_grant_powerup(0, "extra_boomerang") is False
-    assert sim.debug_grant_powerup(0, "dash_through_walls") is False
+    assert sim.debug_grant_powerup(0, "explosive") is False  # duplicate rejected
+    assert sim.debug_grant_powerup(0, "extra_boomerang") is True  # evicts oldest ("shield")
+    assert sim.get_snapshot()["players"][0]["powerups"] == ["caffeinated", "explosive", "extra_boomerang"]
+    assert sim.debug_grant_powerup(0, "dash_through_walls") is True  # evicts "caffeinated"
+    assert sim.get_snapshot()["players"][0]["powerups"] == ["explosive", "extra_boomerang", "dash_through_walls"]
     assert len(sim.get_snapshot()["players"][0]["powerups"]) == 3
 
 
@@ -502,17 +518,22 @@ def test_water_hazard_kills_player_with_affordance_and_boomerang_flies_over() ->
             break
     assert crossed_water, "Boomerang should fly cleanly over water pond"
 
-    # 2. Walking into water kills player after 0.33s fall affordance
+    # 2. Walking into water kills player after 9-point hazard entry + 0.66s water fallDuration (~40 ticks)
     sim.debug_set_player_pose(0, -6.2, 0.0, math.pi)
     act[0] = [-1.0, 0.0, 0.0, 0.0, 0.0]
     died_water = False
-    for _ in range(50):
+    death_tick = None
+    for tick_i in range(1, 90):
         sim.step(act)
         snap = sim.get_snapshot()
         if any(e["type"] == "kill" and e["victim_id"] == 0 and e["cause"] == "water" for e in snap["events"]):
             died_water = True
+            death_tick = tick_i
             break
-    assert died_water, "Walking into water hazard should kill player after fall affordance"
+    assert died_water, "Walking into water hazard should kill player after 0.66s water fall"
+    assert death_tick is not None and death_tick >= 40, (
+        f"Player should not die before 0.66s (~40 ticks) water fallDuration, died at tick {death_tick}"
+    )
 
 
 def test_sudden_death_shrinks_after_45s_and_kills_outside() -> None:
@@ -644,10 +665,10 @@ def test_active_players_solo_and_duel() -> None:
     assert not env.sim.done
     assert math.isclose(env.sim.zone_radius, initial_zone, rel_tol=1e-6)
 
-    # Walking player_0 into toaster water_2 from south (clear of wall_10) ends solo run cleanly
+    # Walking player_0 into toaster water_2 from south (clear of wall_10) ends solo run cleanly after 0.66s fall
     env.sim.debug_set_player_pose(0, 12.8, -11.2, math.pi / 2.0)
     walk_n = {"player_0": np.array([0.0, 1.0, 0.0, 0.0, 0.0], dtype=np.float32)}
-    for _ in range(55):
+    for _ in range(95):
         if not env.agents:
             break
         env.step(walk_n)

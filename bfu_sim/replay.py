@@ -14,6 +14,8 @@ VALID_EVENT_TYPES = frozenset(
         "kill",
         "shield_break",
         "parry",
+        "clash",
+        "disarm",
         "explosion",
         "powerup_pickup",
         "prop_break",
