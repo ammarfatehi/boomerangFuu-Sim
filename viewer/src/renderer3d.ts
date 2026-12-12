@@ -917,25 +917,23 @@ export class ArenaRenderer3D {
       rig.heldRangs[0].visible = p.boomerangs_held >= 1;
       rig.heldRangs[1].visible = p.boomerangs_held >= 2;
 
-      // Melee slash sweep
-      // slash_timer = time left in the slash (active 0.2 s + recovery 0.3 s, data/game_constants.json)
-      rig.slashMesh.visible = p.slashing;
-      if (p.slashing) {
-        const ACTIVE = 0.2;
-        const TOTAL = 0.5;
-        const elapsed = Math.max(0, TOTAL - p.slash_timer);
-        const sweep = Math.min(1, elapsed / ACTIVE); // 0..1 across the arc
-        const eased = 1 - Math.pow(1 - sweep, 3); // fast start, settles at the end
-        const fade = elapsed <= ACTIVE ? 1 : Math.max(0, 1 - (elapsed - ACTIVE) / (TOTAL - ACTIVE));
-        const n = rig.slashSegments.length;
-        const head = eased * n;
-        for (let i = 0; i < n; i++) {
-          const mat = rig.slashSegments[i].material as THREE.MeshBasicMaterial;
-          const behind = head - (i + 0.5); // how far the blade has moved past this wedge
-          mat.opacity = behind < 0 ? 0 : 0.6 * fade * Math.max(0.25, 1 - behind / n);
-        }
-        rig.slashBlade.visible = sweep < 1;
-        rig.slashBlade.rotation.y = rig.slashArc * 0.5 - eased * rig.slashArc;
+      // Melee slash: the game's MeleeRightPFX timing. 4 additive particles burst at the attack,
+      // lifetime 0.17 s; UV frame = 7 * curve(t) with curve keys (0,0) (0.406,0.428)
+      // (0.694,0.426) (1,1) -> sweep in, hold the full crescent, then erase; alpha
+      // 0.534 * lerp(0.39, 0.04, t) per particle.
+      const SLASH_TOTAL = 0.5; // windup 0 + active 0.2 + recovery 0.3 (data/game_constants.json)
+      const slashElapsed = p.slashing ? Math.max(0, SLASH_TOTAL - p.slash_timer) : Infinity;
+      const u = slashElapsed / 0.17;
+      rig.slashMesh.visible = u < 1;
+      if (u < 1) {
+        const curve =
+          u < 0.406 ? (u / 0.406) * 0.428 : u < 0.694 ? 0.428 - ((u - 0.406) / 0.288) * 0.002 : 0.426 + ((u - 0.694) / 0.306) * 0.574;
+        const frame = Math.min(7, Math.floor(curve * 7));
+        const quad = rig.slashSegments[0];
+        const mat = quad.material as THREE.MeshBasicMaterial;
+        if (mat.map) mat.map.offset.set((frame % 4) * 0.25, frame < 4 ? 0.5 : 0);
+        mat.opacity = Math.min(1, 4 * 0.534 * (0.39 + (0.04 - 0.39) * u));
+        quad.visible = frame < 7;
       }
 
       // Glossy 3D Shield bubble

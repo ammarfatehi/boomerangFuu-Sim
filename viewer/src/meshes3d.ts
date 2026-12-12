@@ -108,43 +108,36 @@ export function createFighterRig(
     heldRangs.push(rang);
   }
 
-  // Melee slash: a blade that sweeps across the real 174.6 deg arc (slash.arc_angle_deg) during
-  // the 0.2 s active window, leaving a trail of wedges that fade out over recovery.
-  // Angles follow RingGeometry after rotation.x = -PI/2: theta maps to (cos, 0, -sin) in the rig,
-  // which matches rotation.y = theta for the blade pivot.
+  // Melee slash, matching the game's MeleeRightPFX (sharedassets1, material PFXSlashArcRight,
+  // Legacy Particles/Additive): a flat quad 5.5 * 0.861 = 4.74 wu wide, centred 0.8 wu in
+  // front of the player, playing a 7-frame crescent flipbook (texture top = forward). The
+  // frames are redrawn here (getSlashFlipbook) rather than shipping the game's texture.
   const slashMesh = new THREE.Group();
-  const slashArc = (174.6 * Math.PI) / 180;
-  const SLASH_SEGMENTS = 12;
-  const slashSegments: THREE.Mesh[] = [];
-  for (let i = 0; i < SLASH_SEGMENTS; i++) {
-    const segLen = slashArc / SLASH_SEGMENTS;
-    // segment 0 is where the swing starts (+arc/2), last is where it ends (-arc/2)
-    const start = slashArc * 0.5 - (i + 1) * segLen;
-    const seg = new THREE.Mesh(
-      new THREE.RingGeometry(0.55, 1.9, 3, 1, start, segLen * 1.02),
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(theme.blade),
-        transparent: true,
-        opacity: 0,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-    seg.rotation.x = -Math.PI / 2;
-    seg.position.y = 0.52;
-    slashSegments.push(seg);
-    slashMesh.add(seg);
-  }
-  const slashBlade = new THREE.Group();
-  const bladeMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(1.4, 0.06, 0.12),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }),
+  const SLASH_QUAD_PD = (5.5 * 0.861) / 1.7556;
+  const slashGeom = new THREE.PlaneGeometry(SLASH_QUAD_PD, SLASH_QUAD_PD);
+  slashGeom.rotateX(-Math.PI / 2); // texture up -> -z
+  slashGeom.rotateY(-Math.PI / 2); // texture up -> +x (rig forward), texture right -> +z (player's right)
+  slashGeom.translate(0.8 / 1.7556, 0.55, 0);
+  const slashTex = getSlashFlipbook().clone();
+  slashTex.needsUpdate = true;
+  const slashQuad = new THREE.Mesh(
+    slashGeom,
+    new THREE.MeshBasicMaterial({
+      map: slashTex,
+      color: new THREE.Color(1.0, 0.391, 1.0), // InitialModule.startColor
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
   );
-  bladeMesh.position.set(1.25, 0.56, 0);
-  slashBlade.add(bladeMesh);
-  slashMesh.add(slashBlade);
+  slashMesh.add(slashQuad);
   slashMesh.visible = false;
   root.add(slashMesh);
+  const slashSegments: THREE.Mesh[] = [slashQuad];
+  const slashBlade = new THREE.Group();
+  const slashArc = 0;
 
   // Glossy translucent 3D Shield bubble
   const shieldMesh = new THREE.Mesh(
@@ -1146,4 +1139,75 @@ export function createShowcaseBiomeDiorama(biome: BiomePalette): THREE.Group {
   g.add(bamboo);
 
   return g;
+}
+
+
+// --- Slash flipbook -------------------------------------------------------------------------
+// 4x2 grid of 7 frames (8th blank) redrawn from the game's SlashArc texture: a crescent
+// (outer circle c=(0.5,0.53) r=0.45, minus inner circle c=(0.5,0.71) r=0.38, in cell units,
+// y down, top = forward) revealed from the player's right to left, then erased right to left
+// trailing three speed lines. phi = angle from forward, + = toward the right.
+const SLASH_FRAMES: Array<[number, number, boolean]> = [
+  // [head (leftmost visible), tail (rightmost visible), speed lines]
+  [25, 127, false],
+  [-85, 127, false],
+  [-127, 127, false],
+  [-127, 70, true],
+  [-127, 5, true],
+  [-127, -60, true],
+  [-127, -95, true],
+];
+let slashFlipbook: THREE.CanvasTexture | null = null;
+export function getSlashFlipbook(): THREE.CanvasTexture {
+  if (slashFlipbook) return slashFlipbook;
+  const CELL = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = CELL * 4;
+  canvas.height = CELL * 2;
+  const ctx = canvas.getContext('2d')!;
+  const rad = (deg: number) => ((deg - 90) * Math.PI) / 180; // phi -> canvas angle
+  SLASH_FRAMES.forEach(([head, tail, lines], i) => {
+    const ox = (i % 4) * CELL;
+    const oy = Math.floor(i / 4) * CELL;
+    const cx = ox + 0.5 * CELL;
+    const cy = oy + 0.53 * CELL;
+    const R = 0.45 * CELL;
+    // the crescent, clipped to the visible angular range
+    const band = document.createElement('canvas');
+    band.width = band.height = CELL;
+    const b = band.getContext('2d')!;
+    b.fillStyle = '#fff';
+    b.beginPath();
+    b.moveTo(0.5 * CELL, 0.53 * CELL);
+    b.arc(0.5 * CELL, 0.53 * CELL, CELL, rad(head), rad(tail));
+    b.closePath();
+    b.fill();
+    b.globalCompositeOperation = 'destination-in';
+    b.beginPath();
+    b.arc(0.5 * CELL, 0.53 * CELL, R, 0, Math.PI * 2);
+    b.fill();
+    b.globalCompositeOperation = 'destination-out';
+    b.beginPath();
+    b.arc(0.5 * CELL, 0.71 * CELL, 0.38 * CELL, 0, Math.PI * 2);
+    b.fill();
+    ctx.drawImage(band, ox, oy);
+    if (lines) {
+      // three thin streaks just past the erased end
+      ctx.strokeStyle = '#fff';
+      ctx.lineCap = 'butt';
+      [6, 12, 18].forEach((d, k) => {
+        const a = rad(tail + d);
+        ctx.lineWidth = CELL * (0.03 - k * 0.005);
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * R * 0.68, cy + Math.sin(a) * R * 0.68);
+        ctx.lineTo(cx + Math.cos(a) * R * 1.02, cy + Math.sin(a) * R * 1.02);
+        ctx.stroke();
+      });
+    }
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.repeat.set(0.25, 0.5);
+  slashFlipbook = tex;
+  return tex;
 }
