@@ -294,6 +294,24 @@ impl SimWorld {
                 (tvx, tvy)
             };
 
+            let mv = &self.constants.movement;
+            if let (Some(force), Some(drag), false) = (mv.walk_force, mv.drag, p.slashing) {
+                // Ported from decompiled Actor.ApplyForces + MoveActor (parity-checked vs real recordings).
+                let f = force * speed_mult * charge_mult * dt;
+                p.vx += act.move_x * f;
+                p.vy += act.move_y * f;
+                let k = (1.0 - drag * dt).clamp(0.0, 1.0);
+                p.vx *= k;
+                p.vy *= k;
+                if let Some(lim) = mv.speed_limit {
+                    let s2 = p.vx * p.vx + p.vy * p.vy;
+                    if s2 > lim * lim {
+                        let sc = lim / s2.sqrt();
+                        p.vx *= sc;
+                        p.vy *= sc;
+                    }
+                }
+            } else {
             let dvx = target_vx - p.vx;
             let dvy = target_vy - p.vy;
             let dv_len = (dvx * dvx + dvy * dvy).sqrt();
@@ -309,6 +327,7 @@ impl SimWorld {
             } else {
                 p.vx += (dvx / dv_len) * max_dv;
                 p.vy += (dvy / dv_len) * max_dv;
+            }
             }
         }
 

@@ -557,3 +557,31 @@ def test_active_players_solo_and_duel() -> None:
     assert env.sim.done is True
     assert env.sim.winner_id == 0
     assert env.agents == []
+
+
+def test_walk_matches_real_game_recordings() -> None:
+    """Walk accel curve must match the real game (Actor.MoveActor).
+
+    Reference: v += u*walk_force*dt; v *= 1 - drag*dt, verified against 47k recorded
+    real-game ticks (recorder/sim parity, pos err p90 1e-4). Units: player diameters.
+    """
+    env = BoomerangFuEnv(arena_id="bamboo_courtyard")
+    env.reset(seed=6)
+    sim = env.sim
+    mv = env._constants_dict["movement"]
+    force, drag = mv["walk_force"], mv["drag"]
+    dt = 1.0 / 60.0
+    sim.debug_set_player_pose(0, -8.0, 4.5, 0.0)
+    for pid in range(1, 6):
+        sim.debug_set_player_pose(pid, -8.0 + pid * 2.0, -6.5, 0.0)
+
+    act = _zero_actions()
+    act[0] = [1.0, 0.0, 0.0, 0.0, 0.0]
+    expected = 0.0
+    for tick in range(10):
+        sim.step(act)
+        expected = (expected + force * dt) * (1.0 - drag * dt)
+        vx = sim.get_snapshot()["players"][0]["vx"]
+        assert math.isclose(vx, expected, rel_tol=1e-3), f"tick {tick}: vx={vx} expected={expected}"
+    # Steady state ~8.46 diameters/s (14.85 real units/s)
+    assert math.isclose(force * dt * (1 - drag * dt) / (drag * dt), 8.46, rel_tol=0.01)

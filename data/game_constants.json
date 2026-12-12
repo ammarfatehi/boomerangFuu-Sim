@@ -15,7 +15,10 @@
     "acceleration": 75.0,
     "deceleration": 65.0,
     "turn_rate_rad_s": 18.0,
-    "charge_move_speed_multiplier": 0.45
+    "charge_move_speed_multiplier": 0.45,
+    "walk_force": 113.921,
+    "drag": 11.0,
+    "speed_limit": 22.784
   },
   "dash": {
     "speed": 20.0,

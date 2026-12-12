@@ -34,6 +34,14 @@ pub struct MovementConstants {
     pub deceleration: f32,
     pub turn_rate_rad_s: f32,
     pub charge_move_speed_multiplier: f32,
+    /// Real-game walk model (Actor.MoveActor): v += u*walk_force*dt; v *= 1-drag*dt; clamp speed_limit.
+    /// When walk_force and drag are set, this replaces the accel/decel move-towards model.
+    #[serde(default)]
+    pub walk_force: Option<f32>,
+    #[serde(default)]
+    pub drag: Option<f32>,
+    #[serde(default)]
+    pub speed_limit: Option<f32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

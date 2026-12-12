@@ -56,7 +56,10 @@
         "acceleration": { "type": "number", "exclusiveMinimum": 0, "description": "Player-diameters per second^2." },
         "deceleration": { "type": "number", "exclusiveMinimum": 0, "description": "Player-diameters per second^2." },
         "turn_rate_rad_s": { "type": "number", "exclusiveMinimum": 0 },
-        "charge_move_speed_multiplier": { "type": "number", "minimum": 0, "maximum": 1.5 }
+        "charge_move_speed_multiplier": { "type": "number", "minimum": 0, "maximum": 1.5 },
+        "walk_force": { "type": "number", "exclusiveMinimum": 0, "description": "Real-game walk force, diameters/s^2 (Actor.walkSpeed 200 / 1.7556). Enables the real walk model with drag." },
+        "drag": { "type": "number", "minimum": 0, "description": "Per-second linear drag (Actor.drag = 11)." },
+        "speed_limit": { "type": "number", "exclusiveMinimum": 0, "description": "Velocity clamp, diameters/s (Actor.speedLimit 40 / 1.7556)." }
       }
     },
     "dash": {
