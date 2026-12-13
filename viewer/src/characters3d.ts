@@ -87,13 +87,19 @@ function addStubbyLimbs(
     foot.receiveShadow = true;
     parent.add(foot);
 
+    // Arms hang from a shoulder pivot so renderer3d can swing them (anim/rigPose.ts).
+    // Pivot rotations: x = raise sideways (+ = up/out), z = swing forward/back.
+    const shoulder = new THREE.Group();
+    shoulder.position.set(armX, armY + 0.07, side * armZ);
+    shoulder.userData.armPivot = side;
     const arm = new THREE.Mesh(armGeo, limbMat);
     arm.rotation.x = side * 0.65;
     arm.rotation.z = -0.15;
-    arm.position.set(armX, armY, side * armZ);
+    arm.position.set(0, -0.07, 0);
     arm.castShadow = true;
     arm.receiveShadow = true;
-    parent.add(arm);
+    shoulder.add(arm);
+    parent.add(shoulder);
   }
 }
 
