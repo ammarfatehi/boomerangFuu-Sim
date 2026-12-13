@@ -557,6 +557,8 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                 print(f"== {Path(f).name} tick {a.get('tick')} -> {b.get('tick')}")
                 for sp0, sp1 in zip(pre["players"], full["players"]):
                     i = int(sp1["id"])
+                    if i >= len(b["players"]):
+                        continue
                     rb = b["players"][i]
                     print(f"  p{i} sim pre pos=({sp0['x']*D:.3f},{sp0['y']*D:.3f}) vel=({sp0['vx']*D:.2f},{sp0['vy']*D:.2f})"
                           f" -> post pos=({sp1['x']*D:.3f},{sp1['y']*D:.3f}) vel=({sp1['vx']*D:.2f},{sp1['vy']*D:.2f})"
