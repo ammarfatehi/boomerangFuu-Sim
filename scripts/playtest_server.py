@@ -455,7 +455,7 @@ async def handle_ws_playtest(
         arena_id = available[0]
     bot_mode, active_players, passive_dummies = _resolve_bot_mode(qs.get("bot_mode", ["solo"])[0])
     raw_powerups = qs.get("powerups_enabled", qs.get("powerups", [None]))[0]
-    powerups_enabled = _parse_bool_param(raw_powerups, default=True)
+    powerups_enabled = _parse_bool_param(raw_powerups, default=False)
 
     np, env_cls, bots_or_err = _import_sim()
     if env_cls is None or np is None:
@@ -488,7 +488,7 @@ async def handle_ws_playtest(
     def create_match(
         selected_arena: str,
         selected_mode: str,
-        selected_powerups: bool = True,
+        selected_powerups: bool = False,
     ) -> tuple[Any, dict[str, Any], dict[str, Any], str, int, bool, bool]:
         mode_key, n_active, is_dummies = _resolve_bot_mode(selected_mode)
         seed = random.randint(1, 2**31 - 1)

@@ -72,7 +72,7 @@ export class PlaytestClient {
 
   private currentArenaId = 'rooms';
   private currentBotMode: BotMode = 'solo';
-  private currentPowerupsEnabled = true;
+  private currentPowerupsEnabled = false;
 
   public connected = false;
 
@@ -243,7 +243,7 @@ export class PlaytestClient {
     return `Live · ${arenaId} · ${modeLabel}${powerupsEnabled ? '' : ' · No Powerups'}`;
   }
 
-  public connect(arenaId: string, botMode: BotMode = 'solo', powerupsEnabled = true): void {
+  public connect(arenaId: string, botMode: BotMode = 'solo', powerupsEnabled = false): void {
     this.disconnect();
     this.currentArenaId = arenaId;
     this.currentBotMode = botMode;
