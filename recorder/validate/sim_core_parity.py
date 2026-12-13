@@ -38,6 +38,18 @@ FAR = 1000.0
 MAX_BOOMERANGS = 12
 
 
+def hold_input_on_death(ticks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A player's logged input reads all zeros once it is dead, so the tick it dies on looks like a
+    throw release (and stick release) that never happened. Keep the previous tick's input there."""
+    for j in range(1, len(ticks)):
+        prev = _players_by_slot(ticks[j - 1].get("players", []))
+        for p in ticks[j].get("players", []):
+            q = prev.get(p["slot"])
+            if q is not None and q.get("state") == "Alive" and p.get("state") != "Alive" and "inp" in q:
+                p["inp"] = dict(q["inp"], tr=0, d=0, a=0, df=0, af=0, tf=0)
+    return ticks
+
+
 def _resolve_optional_arena(scene: str) -> str | None:
     try:
         return resolve_arena_id(scene)
@@ -408,7 +420,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
     parry_cases: dict[str, list[str]] = defaultdict(list)
 
     for f in files:
-        ticks = [json.loads(ln) for ln in open(f, encoding="utf-8") if ln.strip()]
+        ticks = hold_input_on_death([json.loads(ln) for ln in open(f, encoding="utf-8") if ln.strip()])
         if len(ticks) < 2:
             continue
         scene = str(ticks[0].get("scene", ""))
