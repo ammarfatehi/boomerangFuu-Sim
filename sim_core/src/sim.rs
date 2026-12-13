@@ -3776,8 +3776,12 @@ impl SimWorld {
                     let f = k as f32 / 4.0;
                     let (qx, qy) = (bx0 + mv_x * dt * f, by0 + mv_y * dt * f);
                     for p_idx in 0..NUM_PLAYERS {
+                        // The swing's first tick has already advanced the timer past windup_s
+                        // in step_player_slash_active; the MeleeCollider only parries from the
+                        // following tick (same one-tick delay as melee kills).
                         if !self.players[p_idx].alive
                             || !self.is_player_slash_active(p_idx)
+                            || self.players[p_idx].slash_phase_timer < self.constants.slash.windup_s + 0.5 * dt
                             || self.players[p_idx].deflected_disc_timers[b_idx] > 0
                             || (p_idx == owner && !cco)
                         {
