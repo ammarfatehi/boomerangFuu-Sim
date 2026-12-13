@@ -25,6 +25,9 @@ const DISC_MASS: f32 = 0.6; // Disc.prefab Rigidbody2D mass
 const DISC_DRAG: f32 = 2.8; // Disc.prefab drag
 const DISC_WALL_CAST_WU: f32 = 0.5; // Projectile.projectileColliderRadius = 0.5f wu
 const DISC_TRIGGER_R_WU: f32 = 0.7125; // Disc.prefab CircleCollider2D.m_Radius
+/// Box2D b2TimeOfImpact (3 - 0.25) * b2_linearSlop (b2_linearSlop = 0.005 wu) reduction applied to
+/// circle-vs-circle CircleCast sum of radii: (0.5 + 0.7125) - 0.01375 = 1.19875 wu.
+const DISC_CLASH_BOX2D_SLOP_WU: f32 = 2.75 * 0.005;
 /// Effective disc-vs-player kill distance fitted to real recordings (see step_boomerangs, step 7).
 const DISC_LETHAL_R_WU: f32 = 1.46;
 const DISC_SPAWN_DIST_WU: f32 = 0.75; // Player.discSpawnDistance = 0.75f wu
@@ -454,6 +457,10 @@ impl SimWorld {
     }
 
     /// Actor.StopDash (Actor.cs:2225-2247).
+    /// Note: Unity StopDash only sets the animator bool `IsDashing=false` and `dashTimer = dashDuration`;
+    /// it does NOT clear `Actor.IsDashing` directly — `CalculateDash()` clears `IsDashing` when
+    /// `dashTimer >= dashDuration` (same tick when called from `Attack()` before `FixedUpdate`, or
+    /// next tick when called from `StopDashOnHazards()` after `CalculateDash()`).
     fn stop_dash(&mut self, idx: usize, recharge_dash: bool, reduce_velocity: bool) {
         let speed_limit = self.actor_speed_limit();
         let p = &mut self.players[idx];
@@ -461,8 +468,6 @@ impl SimWorld {
             p.dash_cd -= p.dash_total_duration - p.dash_timer;
             p.dash_timer = p.dash_total_duration;
         }
-        p.dashing = false;
-        p.phasing_wall = false;
         if reduce_velocity {
             let mut vx = p.vx;
             let mut vy = p.vy;
@@ -1630,9 +1635,27 @@ impl SimWorld {
     }
 
     /// Actor.IsDashSafeFromPosition (Actor.cs:2275-2382).
-    fn is_dash_safe(&self, idx: usize, dir_x: f32, dir_y: f32) -> bool {
-        let p = &self.players[idx];
-        if p.slide_factor < 1.0 {
+    #[allow(clippy::too_many_arguments)]
+    pub fn is_dash_safe_from(
+        &self,
+        x: f32,
+        y: f32,
+        vx: f32,
+        vy: f32,
+        raw_dx: f32,
+        raw_dy: f32,
+        slide_factor: f32,
+        drag: f32,
+        dash_total_duration: f32,
+        has_dtw: bool,
+    ) -> bool {
+        let dlen = (raw_dx * raw_dx + raw_dy * raw_dy).sqrt();
+        let (dir_x, dir_y) = if dlen > 1e-6 {
+            (raw_dx / dlen, raw_dy / dlen)
+        } else {
+            (0.0, 0.0)
+        };
+        if slide_factor < 1.0 {
             return false;
         }
         let d = self.world_scale();
@@ -1641,17 +1664,17 @@ impl SimWorld {
         let dash_dist_invuln = DASH_DIST_INVULN_WU / d;
         let dash_dist = DASH_DIST_WU / d;
         let drag_pow =
-            (1.0 - p.drag * dt).clamp(0.0, 1.0).powf(p.dash_total_duration / dt) * 0.8;
-        let carry_x = p.vx * drag_pow;
-        let carry_y = p.vy * drag_pow;
-        let mut v2x = p.x + dir_x * dash_dist_invuln + carry_x;
-        let mut v2y = p.y + dir_y * dash_dist_invuln + carry_y;
-        let mut v3x = p.x + dir_x * dash_dist + carry_x;
-        let mut v3y = p.y + dir_y * dash_dist + carry_y;
+            (1.0 - drag * dt).clamp(0.0, 1.0).powf(dash_total_duration / dt) * 0.8;
+        let carry_x = vx * drag_pow;
+        let carry_y = vy * drag_pow;
+        let mut v2x = x + dir_x * dash_dist_invuln + carry_x;
+        let mut v2y = y + dir_y * dash_dist_invuln + carry_y;
+        let mut v3x = x + dir_x * dash_dist + carry_x;
+        let mut v3y = y + dir_y * dash_dist + carry_y;
 
-        let cast_dist = ((v3x - p.x).powi(2) + (v3y - p.y).powi(2)).sqrt();
-        if let Some(hit) = self.circle_cast_obstacles_only(p.x, p.y, r, dir_x, dir_y, cast_dist) {
-            if !p.has_powerup(PowerUpKind::DashThroughWalls) {
+        let cast_dist = ((v3x - x).powi(2) + (v3y - y).powi(2)).sqrt();
+        if let Some(hit) = self.circle_cast_obstacles_only(x, y, r, dir_x, dir_y, cast_dist) {
+            if !has_dtw {
                 if !self.is_point_on_floor(hit.point_x, hit.point_y)
                     || !self.is_point_on_floor(
                         hit.point_x - dir_x / d,
@@ -1660,20 +1683,20 @@ impl SimWorld {
                 {
                     return false;
                 }
-                let vmag = (p.vx * p.vx + p.vy * p.vy).sqrt();
+                let vmag = (vx * vx + vy * vy).sqrt();
                 let (vnx, vny) = if vmag > 1e-6 {
-                    (p.vx / vmag, p.vy / vmag)
+                    (vx / vmag, vy / vmag)
                 } else {
                     (0.0, 0.0)
                 };
                 let lerp_x = (-hit.normal_x + vnx) * 0.5;
                 let lerp_y = (-hit.normal_y + vny) * 0.5;
-                let v4x = v2x - p.x;
-                let v4y = v2y - p.y;
+                let v4x = v2x - x;
+                let v4y = v2y - y;
                 let v5x = hit.point_x - lerp_x * r * 1.05;
                 let v5y = hit.point_y - lerp_y * r * 1.05;
-                let v6x = v5x - p.x;
-                let v6y = v5y - p.y;
+                let v6x = v5x - x;
+                let v6y = v5y - y;
                 let v7x = v4x - v6x;
                 let v7y = v4y - v6y;
                 let dot = v7x * hit.normal_x + v7y * hit.normal_y;
@@ -1698,36 +1721,37 @@ impl SimWorld {
             && !self.is_position_over_hazard(v3x, v3y)
     }
 
+    /// Actor.IsDashSafe (Actor.cs:2270-2273).
+    fn is_dash_safe(&self, idx: usize, dir_x: f32, dir_y: f32) -> bool {
+        let p = &self.players[idx];
+        self.is_dash_safe_from(
+            p.x,
+            p.y,
+            p.vx,
+            p.vy,
+            dir_x,
+            dir_y,
+            p.slide_factor,
+            p.drag,
+            p.dash_total_duration,
+            p.has_powerup(PowerUpKind::DashThroughWalls),
+        )
+    }
+
     /// Public parity-harness helper: `!Actor.IsDashSafeFromPosition` evaluated from explicit `(x, y, vx, vy)`.
     pub fn dash_is_unsafe(&self, x: f32, y: f32, vx: f32, vy: f32, dx: f32, dy: f32) -> bool {
-        let d = self.world_scale();
-        let dt = self.dt;
-        let r = self.constants.movement.player_radius;
-        let dash_dist_invuln = DASH_DIST_INVULN_WU / d;
-        let dash_dist = DASH_DIST_WU / d;
-        let carry = (1.0_f32 - 11.0_f32 * dt).clamp(0.0, 1.0).powf(0.2 / dt) * 0.8;
-        let (cx, cy) = (vx * carry, vy * carry);
-        let mut p2 = (x + dx * dash_dist_invuln + cx, y + dy * dash_dist_invuln + cy);
-        let mut p3 = (x + dx * dash_dist + cx, y + dy * dash_dist + cy);
-        let len = ((p3.0 - x).powi(2) + (p3.1 - y).powi(2)).sqrt();
-        let steps = (len / 0.1).ceil().max(1.0) as usize;
-        for i in 1..=steps {
-            let t = i as f32 / steps as f32;
-            let (px, py) = (x + (p3.0 - x) * t, y + (p3.1 - y) * t);
-            if self.overlaps_any_solid_wall(px, py, r) {
-                let tb = (i - 1) as f32 / steps as f32;
-                let stop = (x + (p3.0 - x) * tb, y + (p3.1 - y) * tb);
-                p3 = stop;
-                if ((p2.0 - x).powi(2) + (p2.1 - y).powi(2)).sqrt() > len * tb {
-                    p2 = stop;
-                }
-                break;
-            }
-        }
-        let mid = ((p2.0 + p3.0) * 0.5, (p2.1 + p3.1) * 0.5);
-        self.is_position_over_hazard(p2.0, p2.1)
-            || self.is_position_over_hazard(mid.0, mid.1)
-            || self.is_position_over_hazard(p3.0, p3.1)
+        !self.is_dash_safe_from(
+            x,
+            y,
+            vx,
+            vy,
+            dx,
+            dy,
+            1.0,
+            self.base_drag(),
+            self.constants.dash.duration_s,
+            false,
+        )
     }
 
     /// Actor.IsLungeSafe (Actor.cs:2492-2505).
@@ -3355,7 +3379,7 @@ impl SimWorld {
         let pickup_r = (PLAYER_PICKUP_R_WU + DISC_TRIGGER_R_WU) / d; // 2.1755 / D = 1.2392 pd
         let disc_lethal_r = DISC_LETHAL_R_WU / d; // empirical, see the kill check below
         let shield_hit_r = (PLAYER_SHIELD_R_WU + DISC_TRIGGER_R_WU) / d; // 2.5745 / D = 1.4664 pd
-        let clash_r = (DISC_WALL_CAST_WU + DISC_TRIGGER_R_WU) / d; // 1.2125 / D = 0.6906 pd
+        let disc_clash_target_r = (DISC_TRIGGER_R_WU - DISC_CLASH_BOX2D_SLOP_WU) / d; // cast_r + target_r = 1.19875 / D
         let book_bounce_r = (DISC_WALL_CAST_WU + POWERUP_BOOK_R_WU) / d;
         let min_owner_dist = MIN_DIST_FROM_OWNER_WU / d; // 4.5 / D = 2.5632 pd
         let drop_spd = DISC_DROP_SPEED_WU / d; // 10.0 / D = 5.6961 pd/s
@@ -3372,6 +3396,15 @@ impl SimWorld {
             .boomerang
             .orbit_shield_duration_s
             .max(orbit_dur + 1e-4);
+
+        // Snapshot tick-start disc positions for Physics2D queries.
+        // Unity Physics2D.autoSyncTransforms is false: during FixedUpdate(), Transform.position
+        // updates immediately on each disc, while Physics2D colliders stay at their tick-start
+        // positions until the post-FixedUpdate Physics2D sync.
+        let mut start_pos = [(0.0f32, 0.0f32); MAX_BOOMERANGS];
+        for i in 0..MAX_BOOMERANGS {
+            start_pos[i] = (self.boomerangs[i].x, self.boomerangs[i].y);
+        }
 
         for b_idx in 0..MAX_BOOMERANGS {
             if !self.boomerangs[b_idx].active {
@@ -3755,82 +3788,103 @@ impl SimWorld {
                 };
                 let sweep_dist = mv_mag * dt;
 
-                // Boomerang-vs-Boomerang clash (Projectile.cs:230-243, 434-462)
-                for other_idx in 0..MAX_BOOMERANGS {
-                    if other_idx == b_idx || !self.boomerangs[other_idx].active {
-                        continue;
-                    }
-                    let ob = self.boomerangs[other_idx];
-                    if ob.spawned_this_tick
-                        || ob.state == BoomerangState::Dropped
-                        || ob.state == BoomerangState::Inactive
-                    {
-                        continue;
-                    }
-                    let dx = ob.x - bx;
-                    let dy = ob.y - by;
-                    let dist = (dx * dx + dy * dy).sqrt();
-                    let hit_clash = dist <= clash_r
-                        || (sweep_dist > 1e-5
-                            && circle_cast_circle(
-                                bx,
-                                by,
-                                disc_cast_r,
-                                mv_dx,
-                                mv_dy,
-                                sweep_dist,
-                                ob.x,
-                                ob.y,
-                                disc_trig_r,
-                                true,
-                            )
-                            .is_some());
-                    if hit_clash {
-                        let (nx, ny) = if dist > 1e-5 {
-                            (dx / dist, dy / dist)
-                        } else {
-                            (1.0, 0.0)
-                        };
-                        let rel_vx = self.boomerangs[b_idx].vx - ob.vs_x;
-                        let rel_vy = self.boomerangs[b_idx].vy - ob.vs_y;
-                        // Only clash when approaching along contact normal (prevents double-reflect while separating)
-                        if rel_vx * nx + rel_vy * ny <= 0.0 {
+                // Boomerang-vs-Boomerang clash (Projectile.cs:249-275, 434-462, 530-535):
+                // Unity Physics2DSettings has queriesStartInColliders = false and autoSyncTransforms = false.
+                // Each flying disc sweeps its 0.5 wu cast circle along moveAmount * dt against other flying
+                // discs' Box2D CircleCollider2D at their tick-start positions (start_pos), with Box2D TOI
+                // effective radius sum (0.5 + 0.7125 - 2.75 * 0.005 = 1.19875 wu). Discs starting already
+                // overlapped (< 1.19875 wu) are ignored by CircleCastNonAlloc and pass through each other.
+                if sweep_dist > 1e-5 {
+                    for other_idx in 0..MAX_BOOMERANGS {
+                        if other_idx == b_idx || !self.boomerangs[other_idx].active {
                             continue;
                         }
-                        let self_vs_x = self.boomerangs[b_idx].vs_x;
-                        let self_vs_y = self.boomerangs[b_idx].vs_y;
-                        let other_rel_vx = ob.vx - self_vs_x;
-                        let other_rel_vy = ob.vy - self_vs_y;
-
-                        self.boomerangs[b_idx].was_just_deflected = true;
-                        self.boomerangs[b_idx].was_just_deflected_timer = DISC_DEFLECTED_DUR_S;
-                        self.boomerangs[other_idx].was_just_deflected = true;
-                        self.boomerangs[other_idx].was_just_deflected_timer = DISC_DEFLECTED_DUR_S;
-                        if !self.boomerangs[b_idx].can_collide_with_owner
-                            && !self.boomerangs[b_idx].explosive
+                        let ob = self.boomerangs[other_idx];
+                        if ob.spawned_this_tick
+                            || ob.state == BoomerangState::Dropped
+                            || ob.state == BoomerangState::Inactive
+                            || ob.projectile_started_dropped
                         {
-                            self.boomerangs[b_idx].can_collide_with_owner = true;
+                            continue;
                         }
-                        if !self.boomerangs[other_idx].can_collide_with_owner
-                            && !self.boomerangs[other_idx].explosive
-                        {
-                            self.boomerangs[other_idx].can_collide_with_owner = true;
-                        }
-                        self.disc_bounce(b_idx, rel_vx, rel_vy, -nx, -ny, false);
-                        self.disc_bounce(other_idx, other_rel_vx, other_rel_vy, nx, ny, false);
-                        mv_x = self.boomerangs[b_idx].vx;
-                        mv_y = self.boomerangs[b_idx].vy;
+                        let (ocx, ocy) = start_pos[other_idx];
+                        let hit_clash = circle_cast_circle(
+                            bx,
+                            by,
+                            disc_cast_r,
+                            mv_dx,
+                            mv_dy,
+                            sweep_dist,
+                            ocx,
+                            ocy,
+                            disc_clash_target_r,
+                            false,
+                        )
+                        .is_some();
+                        if hit_clash {
+                            // Contact normal uses live Transform.position (Projectile.cs:534):
+                            // other.OnTriggerEnter2D runs first (normal = self.pos - other.pos),
+                            // then self.OnTriggerEnter2D (normal = other.pos - self.pos).
+                            let dx = ob.x - bx;
+                            let dy = ob.y - by;
+                            let dist = (dx * dx + dy * dy).sqrt();
+                            let (nx, ny) = if dist > 1e-5 {
+                                (dx / dist, dy / dist)
+                            } else {
+                                (1.0, 0.0)
+                            };
+                            let self_vs_x = self.boomerangs[b_idx].vs_x;
+                            let self_vs_y = self.boomerangs[b_idx].vs_y;
+                            let other_rel_vx = ob.vx - self_vs_x;
+                            let other_rel_vy = ob.vy - self_vs_y;
+                            let rel_vx = self.boomerangs[b_idx].vx - ob.vs_x;
+                            let rel_vy = self.boomerangs[b_idx].vy - ob.vs_y;
 
-                        // Close-owner deflect immunity (Projectile.cs:450-457)
-                        if owner_alive && ob.owner_id != self.boomerangs[b_idx].owner_id {
-                            let d_self = ((bx - owner_x).powi(2) + (by - owner_y).powi(2)).sqrt();
-                            let d_other = ((ob.x - owner_x).powi(2) + (ob.y - owner_y).powi(2)).sqrt();
-                            if d_self < min_owner_dist * 2.0 && d_self < d_other {
-                                self.players[owner_idx].deflected_disc_timers[other_idx] =
-                                    DEFLECT_PHYSICS_FRAMES;
+                            self.boomerangs[other_idx].was_just_deflected = true;
+                            self.boomerangs[other_idx].was_just_deflected_timer = DISC_DEFLECTED_DUR_S;
+                            if !self.boomerangs[other_idx].can_collide_with_owner
+                                && !self.boomerangs[other_idx].explosive
+                                && !self.boomerangs[other_idx].projectile_started_dropped
+                            {
+                                self.boomerangs[other_idx].can_collide_with_owner = true;
                             }
+                            self.disc_bounce(other_idx, other_rel_vx, other_rel_vy, -nx, -ny, false);
+
+                            self.boomerangs[b_idx].was_just_deflected = true;
+                            self.boomerangs[b_idx].was_just_deflected_timer = DISC_DEFLECTED_DUR_S;
+                            if !self.boomerangs[b_idx].can_collide_with_owner
+                                && !self.boomerangs[b_idx].explosive
+                                && !self.boomerangs[b_idx].projectile_started_dropped
+                            {
+                                self.boomerangs[b_idx].can_collide_with_owner = true;
+                            }
+                            self.disc_bounce(b_idx, rel_vx, rel_vy, nx, ny, false);
+
+                            // Close-owner deflect immunity for both discs (Projectile.cs:450-457)
+                            if ob.owner_id != self.boomerangs[b_idx].owner_id {
+                                if owner_alive {
+                                    let d_self = ((bx - owner_x).powi(2) + (by - owner_y).powi(2)).sqrt();
+                                    let d_other = ((ob.x - owner_x).powi(2) + (ob.y - owner_y).powi(2)).sqrt();
+                                    if d_self < min_owner_dist * 2.0 && d_self < d_other {
+                                        self.players[owner_idx].deflected_disc_timers[other_idx] =
+                                            DEFLECT_PHYSICS_FRAMES;
+                                    }
+                                }
+                                let other_owner_idx = ob.owner_id as usize;
+                                if other_owner_idx < NUM_PLAYERS && self.players[other_owner_idx].alive {
+                                    let ox = self.players[other_owner_idx].x;
+                                    let oy = self.players[other_owner_idx].y;
+                                    let d_other_self = ((ob.x - ox).powi(2) + (ob.y - oy).powi(2)).sqrt();
+                                    let d_other_b = ((bx - ox).powi(2) + (by - oy).powi(2)).sqrt();
+                                    if d_other_self < min_owner_dist * 2.0 && d_other_self < d_other_b {
+                                        self.players[other_owner_idx].deflected_disc_timers[b_idx] =
+                                            DEFLECT_PHYSICS_FRAMES;
+                                    }
+                                }
+                            }
+                            // Projectile.cs:276 returns the pre-clash moveAmount unchanged; the
+                            // casting disc still advances by its old velocity this tick.
                         }
-                        break;
                     }
                 }
 
@@ -4964,6 +5018,51 @@ mod tests {
     }
 
     #[test]
+    fn test_dash_is_unsafe_wall_slide_and_stop_dash_dashing_timing() {
+        // Floor only on y >= 0.0 (y < 0.0 is water/hazard); small vertical wall at x=1.2, y=3.0.
+        // Player at (0.0, 3.0) dashing diagonally (0.5, -0.866) clips the wall and slides onto y < 0.
+        let arena = make_arena(
+            r#"[{"type": "obb", "cx": 1.2, "cy": 3.0, "half_w": 0.3, "half_h": 0.6, "angle_rad": 0.0}]"#,
+            r#"[{"type": "obb", "cx": 0.0, "cy": 10.0, "half_w": 20.0, "half_h": 10.0, "angle_rad": 0.0}]"#,
+            "[]",
+            "[]",
+        );
+        let mut w = make_world(arena, 2);
+        place_player(&mut w, 0, 0.0, 3.0, -1.0);
+        place_player(&mut w, 1, -10.0, 10.0, 0.0);
+        assert!(
+            w.dash_is_unsafe(0.0, 3.0, 0.0, -7.0, 0.5, -0.866),
+            "dash_is_unsafe must project along wall onto hazard (matching Actor.IsDashSafeFromPosition)"
+        );
+        // Step a dash from (0.0, 3.5) straight toward the y=0 hazard edge so StopDashOnHazards triggers.
+        place_player(&mut w, 0, 0.0, 3.5, -std::f32::consts::FRAC_PI_2);
+        let mut a = [[0.0; 5]; NUM_PLAYERS];
+        a[0] = [0.0, -1.0, 0.0, 1.0, 0.0];
+        w.step(&a);
+        assert!(w.players[0].stop_dash_on_hazards);
+        a[0] = [0.0; 5];
+        let mut saw_stop_tick = false;
+        for _ in 0..12 {
+            let prev_dt = w.players[0].dash_timer;
+            w.step(&a);
+            if prev_dt < 0.18 && w.players[0].dash_timer >= 0.199 {
+                saw_stop_tick = true;
+                // Actor.StopDash leaves IsDashing=true through the end of the StopDashOnHazards tick...
+                assert!(
+                    w.players[0].dashing,
+                    "StopDashOnHazards must keep dashing=true until next tick's CalculateDash"
+                );
+                assert!(w.players[0].vy > 0.0, "StopDashOnHazards must reverse velocity");
+                // ...and next tick's CalculateDash clears dashing=false.
+                w.step(&a);
+                assert!(!w.players[0].dashing, "next tick's CalculateDash must clear dashing");
+                break;
+            }
+        }
+        assert!(saw_stop_tick, "expected StopDashOnHazards to trigger before hazard");
+    }
+
+    #[test]
     fn test_aim_windup_and_aim_move_lag() {
         // 1. First 5 ticks (< 0.10s) keep is_aiming=false and move at full speed; tick 6 plants feet
         let mut w = make_world(make_arena("[]", "[]", "[]", "[]"), 1);
@@ -5430,7 +5529,9 @@ mod tests {
 
     #[test]
     fn test_boomerang_vs_boomerang_clash_and_homing() {
-        // 1. Two flying boomerangs clash, bounce apart, and set was_just_deflected
+        // 1. Two flying boomerangs starting outside Box2D clash radius (1.19875 wu) whose single-tick
+        //    sweep enters <= 1.19875 wu clash, bounce apart, and set was_just_deflected.
+        //    (x = +/-0.45 pd => dist = 1.580 wu > 1.19875 wu; 30 wu/s sweeps ~0.48 wu -> 1.10 wu <= 1.19875 wu)
         let mut w = make_world(make_arena("[]", "[]", "[]", "[]"), 2);
         w.homing_enabled = false;
         let d = w.world_scale();
@@ -5441,7 +5542,7 @@ mod tests {
             active: true,
             id: 1,
             owner_id: 0,
-            x: -0.6,
+            x: -0.45,
             y: 0.0,
             vx: 30.0 / d,
             vy: 0.0,
@@ -5459,7 +5560,7 @@ mod tests {
             active: true,
             id: 2,
             owner_id: 1,
-            x: 0.6,
+            x: 0.45,
             y: 0.0,
             vx: -30.0 / d,
             vy: 0.0,
@@ -5483,6 +5584,54 @@ mod tests {
         }
         assert!(clashed, "two opposing boomerangs must clash and set was_just_deflected");
         assert!(w.boomerangs[0].vx < 0.0 && w.boomerangs[1].vx > 0.0);
+
+        // 1b. Two flying boomerangs starting already overlapped (< 1.19875 wu) pass through each
+        //     other without clashing (Unity Physics2DSettings.m_QueriesStartInColliders = false).
+        let mut wt = make_world(make_arena("[]", "[]", "[]", "[]"), 2);
+        wt.homing_enabled = false;
+        place_player(&mut wt, 0, -10.0, 0.0, 0.0);
+        place_player(&mut wt, 1, 10.0, 0.0, std::f32::consts::PI);
+        wt.boomerangs[0] = Boomerang {
+            active: true,
+            id: 1,
+            owner_id: 0,
+            x: -0.3,
+            y: 0.0,
+            vx: 30.0 / d,
+            vy: 0.0,
+            vs_x: 30.0 / d,
+            vs_y: 0.0,
+            state: BoomerangState::Free,
+            speed_limit: 45.0 / d,
+            can_collide_with_owner: true,
+            can_be_picked_up: true,
+            time_scaler: 1.0,
+            ..Boomerang::empty()
+        };
+        wt.boomerangs[1] = Boomerang {
+            active: true,
+            id: 2,
+            owner_id: 1,
+            x: 0.3,
+            y: 0.0,
+            vx: -30.0 / d,
+            vy: 0.0,
+            vs_x: -30.0 / d,
+            vs_y: 0.0,
+            state: BoomerangState::Free,
+            speed_limit: 45.0 / d,
+            can_collide_with_owner: true,
+            can_be_picked_up: true,
+            time_scaler: 1.0,
+            ..Boomerang::empty()
+        };
+        for _ in 0..5 {
+            wt.step(&zero);
+            assert!(
+                !wt.boomerangs[0].was_just_deflected && !wt.boomerangs[1].was_just_deflected,
+                "overlapping boomerangs must pass through each other (queriesStartInColliders=false)"
+            );
+        }
 
         // 2. ApplyHoming steers Throwing disc toward enemy slightly off-axis
         let mut wh = make_world(make_arena("[]", "[]", "[]", "[]"), 2);

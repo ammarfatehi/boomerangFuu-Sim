@@ -1112,6 +1112,58 @@ impl SimCore {
         }
     }
 
+    /// Load one moving wall's state (debug/parity). `phase`: "Static" | "PreMoving" | "Moving".
+    /// Positions are arena units; the wall's collider is moved to (x, y).
+    #[allow(clippy::too_many_arguments)]
+    fn debug_set_moving_wall(
+        &mut self,
+        i: usize,
+        x: f32,
+        y: f32,
+        phase: &str,
+        move_percent: f32,
+        start: (f32, f32),
+        target: (f32, f32),
+        pos_index: usize,
+        reverse: bool,
+        phase_timer: f32,
+        vel: (f32, f32),
+    ) {
+        use crate::state::WallPhase;
+        if i >= self.world.moving_walls.len() {
+            return;
+        }
+        let wi = self.world.arena.moving_walls[i].wall_index;
+        {
+            let st = &mut self.world.moving_walls[i];
+            st.phase = match phase {
+                "Moving" => WallPhase::Moving,
+                "PreMoving" => WallPhase::PreMoving,
+                _ => WallPhase::Static,
+            };
+            st.move_percent = move_percent;
+            st.start = start;
+            st.target = target;
+            st.pos_index = pos_index;
+            st.reverse = reverse;
+            st.phase_timer = phase_timer;
+            st.vel = vel;
+        }
+        let arena = std::sync::Arc::make_mut(&mut self.world.arena);
+        arena.solid_walls[wi].set_center(x, y);
+    }
+
+    /// Arena positions of each moving wall's stops (for matching recorded walls).
+    fn debug_moving_wall_positions(&self) -> Vec<Vec<(f32, f32)>> {
+        self.world.arena.moving_walls.iter().map(|m| m.positions.clone()).collect()
+    }
+
+    fn debug_set_switch_cooldown(&mut self, i: usize, cd: f32) {
+        if i < self.world.switch_cd.len() {
+            self.world.switch_cd[i] = cd;
+        }
+    }
+
     /// Mark breakable props broken (by id; the recorder logs the prop's scene name), all others intact.
     fn debug_set_broken_props(&mut self, ids: Vec<String>) {
         for (i, prop) in self.world.arena.breakable_props.iter().enumerate() {
