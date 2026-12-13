@@ -1112,6 +1112,13 @@ impl SimCore {
         }
     }
 
+    /// Mark breakable props broken (by id; the recorder logs the prop's scene name), all others intact.
+    fn debug_set_broken_props(&mut self, ids: Vec<String>) {
+        for (i, prop) in self.world.arena.breakable_props.iter().enumerate() {
+            self.world.prop_broken[i] = ids.iter().any(|n| *n == prop.id);
+        }
+    }
+
     fn debug_count_books(&self) -> usize {
         self.world.books.iter().filter(|b| b.active).count()
     }
