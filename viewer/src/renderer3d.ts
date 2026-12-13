@@ -1087,7 +1087,7 @@ export class ArenaRenderer3D {
       // 0.534 * lerp(0.39, 0.04, t) per particle.
       const SLASH_TOTAL = 0.5; // windup 0 + active 0.2 + recovery 0.3 (data/game_constants.json)
       const slashElapsed = p.slashing ? Math.max(0, SLASH_TOTAL - p.slash_timer) : Infinity;
-      const u = slashElapsed / 0.25; // real footage: crescent lingers ~0.2-0.25 s
+      const u = slashElapsed / 0.17; // the PFX lifetime; claude_real2 slash_0 is gone by ~0.17 s
       rig.slashMesh.visible = u < 1;
       if (u < 1) {
         const curve =

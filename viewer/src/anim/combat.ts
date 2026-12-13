@@ -45,8 +45,12 @@ export const STUN_DY = [0.4, 0.97, 0.93, 0.54, 0.02, -0.03, -0.01, 0.01, 0, -0.0
 export const STUN_PITCH = [5, 10, 12, 14, 14, 14, 15, 15, 15, 15, 15, 15, 14, 10, 3, 0];
 const STUN_YAW = [0, 0, -3, -8, -10, -10, -10, -10, -10, -10, -10, -10, -10, -7, -2, 0];
 const STUN_ROLL = [0, 0, 3, 8, 10, 10, 10, 10, 10, 10, 10, 10, 10, 7, 2, 0];
-// real clash footage tilts ~45 deg back, 3x the clip's 15 deg (likely extra root motion not in the clip)
-const STUN_TILT_GAIN = 3;
+// Measured on claude_real2 clashes 0 and 2 (body-axis PCA, 52 deg camera): the tilt peaks at 30-35 deg,
+// 2.2x the clip's 15, by ~0.1 s, holds to ~0.25 s and is upright again by ~0.4 s.
+const STUN_TILT_GAIN = 2.2;
+const STUN_TILT_HOLD = 0.25, STUN_TILT_OFF = 0.4;
+const stunTiltEnvelope = (t: number) =>
+  t <= STUN_TILT_HOLD ? 1 : t >= STUN_TILT_OFF ? 0 : 0.5 + 0.5 * Math.cos((Math.PI * (t - STUN_TILT_HOLD)) / (STUN_TILT_OFF - STUN_TILT_HOLD));
 const STUN_RECOVER = 0.6; // recovery tail 0.6 -> 0.75 s
 const STUN_END = 0.75;
 
@@ -156,7 +160,7 @@ export function disarmPose(t: number): BodyPose {
 export function stunPose(t: number): BodyPose {
   return {
     ry: -sampleKeys(STUN_YAW, t) * DEG,
-    rz: -STUN_TILT_GAIN * sampleKeys(STUN_PITCH, t) * DEG,
+    rz: -STUN_TILT_GAIN * stunTiltEnvelope(t) * sampleKeys(STUN_PITCH, t) * DEG,
     rx: -sampleKeys(STUN_ROLL, t) * DEG,
     dx: 0,
     dy: sampleKeys(STUN_DY, t) * MU,

@@ -7,9 +7,9 @@ Goal: make every viewer animation and effect match the real Boomerang Fu, checke
 | Item | Real-game reference | Where |
 |---|---|---|
 | Aim pose (arm overhead, side lean) | real_aim_charge_1s_throw | anim/combat.ts `AIM_ROLL`, arms |
-| Slash crescent (0.25 s, x1.35) | real_slash_armed | renderer3d.ts slash block |
-| Dash lean x2 + smear trail | real_dash | anim/movement.ts `DASH_PITCH_GAIN`, anim/vfx.ts |
-| Clash stun tilt x3 + light rays | real_stun_parry_clash | anim/combat.ts `STUN_TILT_GAIN`, anim/vfx.ts |
+| Slash crescent (0.17 s, x1.35) | real_slash_armed | renderer3d.ts slash block |
+| Dash lean x0.67 + smear trail | real_dash | anim/movement.ts `DASH_PITCH_GAIN`, anim/vfx.ts |
+| Clash stun tilt x2.2, upright by 0.4 s + light rays | real_stun_parry_clash | anim/combat.ts `STUN_TILT_GAIN`, anim/vfx.ts |
 | Water fall arm flapping | real_fall_into_water | anim/deaths.ts `applyFallPose` |
 | Sliced kill: top half flies 1.8 away from killer, 30-chunk burst, corpse stays until round end | real_disc_kill_sliced, real_disc_landing_close | anim/deaths.ts, renderer3d.ts kill case |
 | No spawn pop at round start | real_spawn_round_start | anim/movement.ts |
@@ -18,14 +18,26 @@ Goal: make every viewer animation and effect match the real Boomerang Fu, checke
 
 Checks: `cd viewer && npx tsc --noEmit && npx tsx src/anim/combat.check.ts && npx tsx src/anim/movement.check.ts && npx tsx src/anim/vfx.check.ts && npx tsx scripts/check-deaths.ts`
 
+## Measured against claude_real2 (2026-12-13)
+Body-axis PCA on the largest bright-orange blob (an erosion cuts off the same-orange arms; counting
+them is what made the eye-judged dash look near-horizontal), converted for the 52 deg camera
+(tan pitch = cos52 * tan screen). Event video_s in claude_real2.log lead the footage by ~0.35 s.
+- Dash: sideways dashes 0 and 2 peak at 21-27 deg, cross zero at ~0.17 s, back-swing -12 deg at
+  ~0.22 s: the clip's timing at 0.53x / 0.81x -> `DASH_PITCH_GAIN` 0.67. Dashes 1 and 3 go along the
+  view axis, so they can't be measured this way.
+- Clash stun: clashes 0 and 2 tilt 30-35 deg by ~0.1 s, hold to ~0.25 s and are upright by ~0.4 s
+  -> `STUN_TILT_GAIN` 2.2 plus a tilt envelope (`STUN_TILT_HOLD`/`OFF`). Clash 1 recoils toward
+  the camera (foreshortened, ~18 deg).
+- Sliced kill: the top half lands 1.7 / 1.35 / 3.1 body widths away (front / right / behind),
+  settling by ~0.4 s -> knockback 1.8 wu and the 0.4 s ease kept.
+- Slash: slash_0's crescent is gone by ~0.17 s (the PFX lifetime) -> 0.17 s, down from 0.25 s.
+  Its chord is ~2.9 carrot widths. The x1.35 scale isn't checked yet: it needs a sim capture
+  measured the same way. slash_1 fell on the round-end scoreboard.
+Script: `scripts/anim_measure/body_axis.py video t0 dur x y w h [erode]`. Re-run it on new real2 clips when they arrive.
+
 ## Still open
-- The gains above (stun x3, dash x2, knockback 1.8, slash x1.35) were judged by eye from one or two clips.
-  Requested from the recorder session: several close-ups each of dashes, clash stuns, sliced kills
-  (side and behind hits), water falls and armed slashes, saved as `captures/real2_<name>_<n>.mp4`.
-  Partly recorded on the desktop PC (raw, not yet cropped): 4 dashes, 2 armed slashes, 3 clash
-  attempts, 3 sliced kills (front, right, behind) in `C:\Users\Public\claude_real2`, event times in
-  `claude_real2.log`. Still missing: left and behind-right kills, water falls. Recording continues
-  via `director.py real2` (see recorder/validate/HANDOFF.md item 4). Measure them and replace the gains.
+- Slash crescent size vs the real ~2.9 body widths (needs a viewer capture).
+- Left and behind-right kills, water falls: being recorded by the real2sim session.
 - Small green puffs around a corpse about 1 s after death: not reproduced (cause unknown).
 - Powerups (book, shield, explosion kill) are out of scope by user request.
 

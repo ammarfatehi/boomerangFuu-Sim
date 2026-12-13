@@ -260,8 +260,8 @@ export class DeathEffects {
       // DeathSlice: straight down, no spin or sideways travel; scaled so it ends resting on the ground
       if (c.top) {
         c.top.position.y = (topSliceDy(t) / TOP_FINAL_DROP) * c.cut;
-        // real footage (real_disc_kill_sliced.mp4): the top half is knocked ~1.5 body widths
-        // away (~2.5 body widths), easing out over ~0.4 s, tumbling as it goes
+        // Measured on claude_real2 kills (front, right, behind): the top half lands 1.7, 1.35 and
+        // 3.1 body widths from the legs (median 1.7, ~1.8 wu), settling by ~0.4 s, tumbling as it goes
         const k = 1 - Math.pow(1 - Math.min(1, t / 0.4), 3);
         c.top.position.x = 1.8 * k * c.knock[0];
         c.top.position.z = 1.8 * k * c.knock[1];
