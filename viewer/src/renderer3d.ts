@@ -14,6 +14,7 @@ import {
 import type { RenderOptions } from './renderer';
 import { DeathEffects, applyFallPose, deathKindForCause, fallDy, resetFallPose } from './anim/deaths';
 import { applyCombatPose, trackCombat } from './anim/combat';
+import { updateVfx } from './anim/vfx';
 import {
   getCharacter,
   type ArenaData,
@@ -937,6 +938,7 @@ export class ArenaRenderer3D {
 
       // Dash hop (game DashStart + DashEnd clips): applied by this.movement below.
       trackCombat(rig.root, p, this.animTime);
+      updateVfx(rig.root, p, this.animTime);
       if (!p.falling) {
         rig.bodyGroup.visible = true;
         resetFallPose(rig);
