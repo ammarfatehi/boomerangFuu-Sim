@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GameCamera } from './gameCamera';
 import * as propAnim from './anim/props';
+import { MovementAnimator } from './anim/movement';
 import { IDLE_STATE_SPEED, idleClipFor, sampleClip, walkClipFor } from './walkClip';
 import { computeLidar16, type LidarRayResult } from './lidar';
 import {
@@ -65,7 +66,7 @@ export class ArenaRenderer3D {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
-  private dashStartTime = new Map<number, number>();
+  private movement = new MovementAnimator();
   private fallStartY = new Map<number, number>();
   private prevBodyY = new Map<number, number>();
   // Walk animation state per player (Actor.UpdateAnimation + CharacterController walk states)
@@ -931,20 +932,13 @@ export class ArenaRenderer3D {
         foot.position.y = 0.085 - lift + Math.max(0, step) * 0.04 * w;
       }
 
-      // Dash hop: in the real game the dash reads as a short jump, not a slide. The physics
-      // (speed curve) already matches the recordings; this is presentation only. Timed from the
-      // first frame we see dashing=true, over the 0.2 s dash (Actor.dashDuration).
-      const dashStart = this.dashStartTime.get(p.id);
-      if (p.dashing && dashStart === undefined) this.dashStartTime.set(p.id, this.animTime);
-      if (!p.dashing) this.dashStartTime.delete(p.id);
+      // Dash hop (game DashStart + DashEnd clips): applied by this.movement below.
       if (!p.falling) {
         rig.bodyGroup.visible = true;
         resetFallPose(rig);
         this.fallStartY.delete(p.id);
         this.fallStartTime.delete(p.id);
       }
-      const hopT = p.dashing ? Math.min(1, (this.animTime - (dashStart ?? this.animTime)) / 0.2) : 1;
-      if (p.dashing && !p.falling) rig.bodyGroup.position.y = Math.sin(Math.PI * hopT) * 0.55;
       if (p.falling) {
         // Off the edge: the fighter turns to the camera, does a short surprised hop (arms-up
         // stretch at the top), then drops into the water, which splashes as it goes under.
@@ -976,11 +970,6 @@ export class ArenaRenderer3D {
           this.spawnBurst(wx, 0.3, wz, '#7dd3fc', 16, 4.5, true);
           this.spawnBurst(wx, 0.3, wz, '#e0f2fe', 8, 3.0, true);
         }
-      } else if (p.dashing) {
-        // stretch on take-off/landing, tuck at the apex
-        const tuck = Math.sin(Math.PI * hopT);
-        rig.bodyGroup.scale.set(1.12 - 0.1 * tuck, 0.9 + 0.12 * tuck, 0.92);
-        rig.bodyGroup.rotation.z = -0.22 - 0.35 * tuck;
       } else if (p.charging) {
         const crouch = 1 - Math.min(0.2, p.charge_level * 0.2);
         rig.bodyGroup.scale.set(1.06, crouch, 1.06);
@@ -988,6 +977,12 @@ export class ArenaRenderer3D {
       } else {
         rig.bodyGroup.scale.set(1, 1, 1);
       }
+
+      // Movement clips (dash/DashEnd, walk squash, breathing, arms, Appear, Hero): anim/movement.ts
+      this.movement.apply(p, rig.bodyGroup, rig.root, {
+        now: this.animTime, walkWeight: w, walkPhase: wa.phase, idlePhase: wa.idlePhase,
+        isWinner: opts.winnerId != null && opts.winnerId === p.id,
+      });
 
       this.prevBodyY.set(p.id, rig.bodyGroup.position.y);
 

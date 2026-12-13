@@ -46,11 +46,13 @@ export function armPivots(root: THREE.Object3D): THREE.Object3D[] {
   return arms;
 }
 
-/** Set both arms: raise (rad, + = up and out to the side) and swing (rad, + = forward). */
+/** Set both arms: raise (rad, + = up and out to the side) and swing (rad, + = forward).
+ *  An arm hangs under its pivot at z = side*armZ; +rotation.x moves its tip toward -Z, so
+ *  raising outward needs rotation.x = -side * raise. */
 export function poseArms(root: THREE.Object3D, raise: number, swing = 0, swingOpposite = false): void {
   for (const a of armPivots(root)) {
     const side = a.userData.armPivot as number;
-    a.rotation.x = side * raise;
+    a.rotation.x = -side * raise;
     a.rotation.z = swingOpposite ? side * swing : swing;
   }
 }

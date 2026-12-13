@@ -1712,6 +1712,7 @@ class SpectatorApp {
         debug: this.debug,
         selectedPlayerId: this.selectedPlayerId,
         playtestMode: false,
+        winnerId: this.frameIdx >= this.replay.frames.length - 1 ? this.replay.winner_id : null,
       });
       this.updateHud(this.replay.arena, frame, hz);
     } else if (this.mode === 'playtest' && this.liveArena && this.liveFrame) {
@@ -1724,6 +1725,7 @@ class SpectatorApp {
         selectedPlayerId: 0,
         activePlayers: this.liveActivePlayers,
         playtestMode: true,
+        winnerId: this.liveWinner,
       });
       const renderEnd = performance.now();
       this.playtest.noteRendered(renderEnd);
