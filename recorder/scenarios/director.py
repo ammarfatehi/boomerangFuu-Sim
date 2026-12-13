@@ -1,0 +1,293 @@
+"""Scripted real-game capture director (runs on the game PC, in the interactive session).
+
+Drives players through the BfuBridge TCP server (127.0.0.1:17777): start_match, take_control and
+per-tick `action` injection. It reads the live state stream (`subscribe`; same JSON as the
+recordings) to steer, records the screen with ffmpeg gdigrab at 60 fps, and logs every scripted
+event with its game tick and its time in the video, so clips can be cut afterwards.
+
+usage: python director.py <scenario> <out_dir>
+  scenario 'showcase': dash, armed slash, a 1 s aim + throw, the throw_charge set (tap/0.3/0.6/1.0 s
+                        x 4 directions, standing still), parry clash -> stun, disc kill (sliced),
+                        victory, next-round spawn, then walking into water.
+  scenario 'powerups': 4 hard bots with powerups on, unscripted, for books/shields/explosions.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+HOST, PORT = "127.0.0.1", 17777
+FFMPEG = r"C:\ffmpeg\bin\ffmpeg.exe"
+REGION = dict(x=201, y=131, w=1600, h=900)  # game window client area
+
+
+class Bridge:
+    def __init__(self) -> None:
+        self.sock = socket.create_connection((HOST, PORT))
+        self.f = self.sock.makefile("r", encoding="utf-8", newline="\n")
+        self.state: dict | None = None
+        self.replies: list[dict] = []
+        self.lock = threading.Lock()
+        self.tick_log: list[tuple[float, int, int]] = []  # (wall time, round, tick)
+        threading.Thread(target=self._reader, daemon=True).start()
+
+    def _reader(self) -> None:
+        for line in self.f:
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if "players" in m:
+                with self.lock:
+                    self.state = m
+                    if m["tick"] % 30 == 0:
+                        self.tick_log.append((time.time(), m.get("round", 0), m["tick"]))
+            else:
+                with self.lock:
+                    self.replies.append(m)
+
+    def send(self, obj: dict) -> None:
+        self.sock.sendall((json.dumps(obj) + "\n").encode())
+
+    def tick(self) -> int:
+        s = self.state
+        return s["tick"] if s else -1
+
+    def player(self, slot: int) -> dict | None:
+        s = self.state
+        if not s:
+            return None
+        return next((p for p in s["players"] if p["slot"] == slot), None)
+
+    def act(self, slot: int, move=(0.0, 0.0), dash=False, attack=False, throw_held=False) -> None:
+        self.send({"cmd": "action", "slot": slot, "tick": max(0, self.tick() + 1), "delay_ticks": 0,
+                   "move": [float(move[0]), float(move[1])], "dash": dash, "attack": attack,
+                   "throw_held": throw_held})
+
+    def wait_ticks(self, n: int) -> None:
+        start = self.tick()
+        t0 = time.time()
+        while self.tick() < start + n and time.time() - t0 < n / 60 + 3:
+            time.sleep(0.004)
+
+
+def unit(dx: float, dy: float) -> tuple[float, float]:
+    d = math.hypot(dx, dy)
+    return (dx / d, dy / d) if d > 1e-6 else (0.0, 0.0)
+
+
+class Director:
+    def __init__(self, out_dir: str) -> None:
+        self.out = out_dir
+        os.makedirs(out_dir, exist_ok=True)
+        self.b = Bridge()
+        self.events: list[dict] = []
+        self.t0 = 0.0
+        self.ff: subprocess.Popen | None = None
+
+    def log(self, name: str, **kw) -> None:
+        s = self.b.state or {}
+        ev = {"event": name, "video_s": round(time.time() - self.t0, 3), "round": s.get("round"),
+              "tick": s.get("tick"), **kw}
+        self.events.append(ev)
+        print(json.dumps(ev), flush=True)
+
+    def start_video(self, name: str, seconds: int) -> None:
+        path = os.path.join(self.out, name + ".mp4")
+        r = REGION
+        args = [FFMPEG, "-y", "-loglevel", "error", "-f", "gdigrab", "-framerate", "60",
+                "-offset_x", str(r["x"]), "-offset_y", str(r["y"]), "-video_size", f"{r['w']}x{r['h']}",
+                "-i", "desktop", "-t", str(seconds), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                "-pix_fmt", "yuv420p", path]
+        self.ff = subprocess.Popen(args, stdin=subprocess.DEVNULL)
+        time.sleep(0.35)  # gdigrab start-up; video t=0 is roughly here
+        self.t0 = time.time()
+
+    def stop_video(self) -> None:
+        if self.ff:
+            self.ff.wait()
+
+    def wait_playing(self, round_no: int | None = None, timeout: float = 30) -> None:
+        t = time.time()
+        while time.time() - t < timeout:
+            s = self.b.state
+            if s and s.get("game_state") == "Playing" and s["tick"] > 5 and (round_no is None or s.get("round") == round_no):
+                return
+            time.sleep(0.05)
+
+    # --- helpers -------------------------------------------------------------------------
+    def pos(self, slot: int) -> tuple[float, float]:
+        p = self.b.player(slot)
+        return tuple(p["pos"]) if p else (0.0, 0.0)
+
+    def steer_to(self, slot: int, target, tol=0.6, timeout=6.0) -> None:
+        t = time.time()
+        while time.time() - t < timeout:
+            x, y = self.pos(slot)
+            if math.hypot(target[0] - x, target[1] - y) < tol:
+                break
+            self.b.act(slot, unit(target[0] - x, target[1] - y))
+            self.b.wait_ticks(1)
+        self.b.act(slot, (0, 0))
+
+    def wait_disc_back(self, slot: int, timeout=6.0) -> None:
+        t = time.time()
+        while time.time() - t < timeout:
+            p = self.b.player(slot)
+            if p and p["boomerangs_held"] >= 1:
+                return
+            self.b.act(slot, (0, 0))
+            self.b.wait_ticks(3)
+
+    def throw(self, slot: int, direction, hold_ticks: int, label: str) -> None:
+        d = unit(*direction)
+        self.b.act(slot, d, throw_held=True)  # aim (stick sets the aim direction)
+        self.log(label + "_aim_start", slot=slot, hold_s=round(hold_ticks / 60, 3), dir=d)
+        self.b.wait_ticks(max(1, hold_ticks))
+        self.b.act(slot, d, throw_held=False)  # release -> throw
+        self.log(label + "_release", slot=slot)
+        self.b.wait_ticks(2)
+        self.b.act(slot, (0, 0))
+
+    def walk_into_west_pool(self, slot: int) -> None:
+        """LevelRooms: north rooms exit through the west doorway (x -22.5); south/centre go via the
+        centre. Routes checked in the sim, whose walls match the game."""
+        x, y = self.pos(slot)
+        route = [(-22.5, 11.5), (-22.5, 0.0), (-17.0, 0.0)] if y > 8 else [(0.0, -6.0), (-8.8, 0.0), (-17.0, 0.0)]
+        for i, wp in enumerate(route):
+            if i == len(route) - 1:
+                self.log("walk_into_water", slot=slot)
+            self.steer_to(slot, wp, timeout=6)
+            p = self.b.player(slot)
+            if p and p["state"] != "Alive":
+                break
+
+    # --- scenarios -----------------------------------------------------------------------
+    def showcase(self) -> None:
+        b = self.b
+        b.send({"cmd": "subscribe"})
+        b.send({"cmd": "start_match", "bots": 2, "difficulty": "easy", "map": "LevelRooms",
+                "powerups": False, "homing": False, "record": True})
+        self.start_video("real_showcase", 230)
+        self.wait_playing()
+        b.send({"cmd": "take_control", "slots": [0, 1], "delay_ticks": 0})
+        self.log("round1_playing")
+        b.wait_ticks(30)
+        # park player 1 in the north-east corner, out of the cardinal throw lines
+        self.steer_to(1, (16.0, 11.0), timeout=5)
+        center = (0.0, -6.0)
+        self.steer_to(0, center, timeout=5)
+
+        # 1 dash (with landing)
+        b.act(0, (1, 0)); b.wait_ticks(20)
+        b.act(0, (1, 0), dash=True); self.log("dash", slot=0, dir=[1, 0]); b.wait_ticks(4)
+        b.act(0, (0, 0)); b.wait_ticks(60)
+        # 2 armed slash
+        b.act(0, (-1, 0)); b.wait_ticks(3)
+        b.act(0, (-1, 0), attack=True); self.log("slash_armed", slot=0, dir=[-1, 0]); b.wait_ticks(4)
+        b.act(0, (0, 0)); b.wait_ticks(60)
+        # 3 aim held ~1 s then throw
+        self.steer_to(0, center, timeout=4)
+        self.throw(0, (0, -1), 60, "aim_1s")
+        self.wait_disc_back(0)
+        b.wait_ticks(30)
+
+        # throw_charge set: standing still, tap / 0.3 / 0.6 / 1.0 s x 4 directions
+        for hold in (1, 18, 36, 60):
+            for d in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+                self.steer_to(0, center, tol=0.4, timeout=4)
+                b.act(0, (0, 0)); b.wait_ticks(20)  # settle to standing still
+                self.throw(0, d, hold, f"throw_charge_h{hold}_d{d[0]}{d[1]}")
+                self.wait_disc_back(0)
+                b.wait_ticks(20)
+
+        # 4 parry clash -> pushback stun: meet player 1 and slash at the same time
+        self.steer_to(1, (6.0, -6.0), timeout=6)
+        self.steer_to(0, (3.6, -6.0), timeout=6)
+        b.act(0, (1, 0)); b.act(1, (-1, 0)); b.wait_ticks(3)
+        b.act(0, (1, 0), attack=True); b.act(1, (-1, 0), attack=True)
+        self.log("clash_stun", slots=[0, 1])
+        b.wait_ticks(4); b.act(0, (0, 0)); b.act(1, (0, 0)); b.wait_ticks(90)
+
+        # 12 + 5: player 1 throws its disc at the far wall, then player 0 kills it with a thrown disc
+        self.steer_to(1, (8.0, -6.0), timeout=4)
+        self.steer_to(0, (0.0, -6.0), timeout=4)
+        self.throw(1, (1, 0), 30, "p1_throw_away")
+        b.wait_ticks(10)
+        x0, y0 = self.pos(0); x1, y1 = self.pos(1)
+        self.throw(0, (x1 - x0, y1 - y0), 24, "disc_kill_throw")
+        t = time.time()
+        while time.time() - t < 3:
+            p1 = b.player(1)
+            if p1 and p1["state"] != "Alive":
+                self.log("disc_kill_death", victim=1, state=p1["state"])
+                break
+            b.wait_ticks(1)
+        self.log("round_end_victory_pose_expected")
+        # 8 next round spawn
+        self.wait_playing(round_no=(b.state or {}).get("round", 1) + 1, timeout=20)
+        self.log("round2_spawn")
+        b.send({"cmd": "take_control", "slots": [0, 1], "delay_ticks": 0})
+        b.wait_ticks(60)
+        # 7 fall into water
+        self.walk_into_west_pool(0)
+        b.wait_ticks(120)
+        self.log("round2_end_victory_pose_expected")
+        self.wait_playing(round_no=(b.state or {}).get("round", 2) + 1, timeout=20)
+        self.log("round3_spawn")
+        b.wait_ticks(120)
+        b.send({"cmd": "release_control"})
+        b.send({"cmd": "stop_match"})
+        self.stop_video()
+
+    def fall(self) -> None:
+        b = self.b
+        b.send({"cmd": "subscribe"})
+        b.send({"cmd": "start_match", "bots": 2, "difficulty": "easy", "map": "LevelRooms",
+                "powerups": False, "homing": False, "record": True})
+        self.start_video("real_fall_spawn_victory", 45)
+        self.wait_playing()
+        self.log("round1_spawn")
+        b.send({"cmd": "take_control", "slots": [0, 1], "delay_ticks": 0})
+        b.wait_ticks(60)
+        self.walk_into_west_pool(0)
+        b.wait_ticks(60)
+        self.log("round_end_victory_pose_expected", winner_slot=1)
+        self.wait_playing(round_no=2, timeout=20)
+        self.log("round2_spawn")
+        b.wait_ticks(90)
+        b.send({"cmd": "release_control"})
+        b.send({"cmd": "stop_match"})
+        self.stop_video()
+
+    def powerups(self) -> None:
+        b = self.b
+        b.send({"cmd": "subscribe"})
+        b.send({"cmd": "start_match", "bots": 4, "difficulty": "hard", "map": "LevelRooms",
+                "powerups": True, "homing": True, "record": True})
+        self.start_video("real_powerups", 150)
+        self.wait_playing()
+        self.log("powerups_match_playing")
+        time.sleep(146)
+        b.send({"cmd": "stop_match"})
+        self.stop_video()
+
+    def finish(self) -> None:
+        with open(os.path.join(self.out, "director_log.json"), "w") as f:
+            json.dump({"t0": self.t0, "events": self.events,
+                       "tick_log": [(round(t - self.t0, 3), r, k) for t, r, k in self.b.tick_log]}, f, indent=1)
+
+
+if __name__ == "__main__":
+    d = Director(sys.argv[2])
+    try:
+        getattr(d, sys.argv[1])()
+    finally:
+        d.finish()
