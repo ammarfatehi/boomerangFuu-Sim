@@ -35,6 +35,20 @@ python recorder/validate/trace_parity.py --save-baseline    # after a verified i
 python recorder/validate/trace_parity.py --json out.json    # full error curves + worst windows
 ```
 
+## Harness notes
+
+- Window starts use the same per-player loader as the single-tick check
+  (`sim_core_parity.load_player` + `recording_context`): in-progress pushback, stun, lunge lock,
+  invulnerability, disarm and dash-start state are rebuilt from the recording. Older recordings
+  don't log `aim_move_lag`; it is rebuilt from the last throw/aim release.
+- The game's built-in bots aim throws with `RotateSnapTo` and throw from `Update` with their own
+  throwDirection; their disc also gets one physics step on the spawn tick. That launch is part of
+  the bot's input, so the harness copies a bot's freshly thrown disc from the recording
+  (`adopt_bot_throws`) and sets the sim's debug-only `snap_aim`. Bridge-driven throws (what a
+  trained policy makes) are not adopted: the sim matches those on its own (spawn within ~0.1 wu).
+- Baseline (`trace_parity_baseline.json`) was saved 2026-12-12 from the 39 bot-match recordings
+  `recordings/round_20261212_21*.jsonl` (LevelEnclosed, LevelRooms, LevelMaze).
+
 ## Known gaps (to close)
 
 - Discs with no player owner aren't loaded or compared (the sim has no API for them yet).

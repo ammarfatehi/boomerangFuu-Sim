@@ -2805,6 +2805,15 @@ impl SimWorld {
         let time_scaler = self.players[idx].time_scaler;
         let init_spd = (throw_strength * (1.0 / DISC_MASS) * self.dt) * 9.0 * time_scaler;
 
+        // Parity/debug: AI RotateSnapTo right before the throw (see Player::snap_aim).
+        if let Some((sx, sy)) = self.players[idx].snap_aim.take() {
+            let sl = (sx * sx + sy * sy).sqrt();
+            if sl > 1e-6 {
+                self.players[idx].last_input_x = sx / sl;
+                self.players[idx].last_input_y = sy / sl;
+                self.players[idx].facing = sy.atan2(sx);
+            }
+        }
         // Spawn offset = 0.75 wu along transform.up with wall CircleCast (Player.cs:1663-1668)
         let facing = self.players[idx].facing;
         let up_x = facing.cos();

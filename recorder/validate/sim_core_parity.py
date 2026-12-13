@@ -9,6 +9,7 @@ Usage: python recorder/validate/sim_core_parity.py [recordings/*.jsonl] [--json 
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import glob
 import json
 import math
@@ -201,6 +202,199 @@ def infer_push_state(
     return state, fit
 
 
+@dataclass
+class RecordingContext:
+    """State the game doesn't log directly (or older recordings lack), rebuilt from a whole
+    recording: remaining stun/lunge/invulnerability time, disarmed flag, in-progress pushback,
+    dash start points and disc deflect bookkeeping. Shared by the single-tick and free-run checks."""
+    stun_left: list
+    lunge_left: list
+    invuln_left: list
+    defl_start: dict
+    defl_left: dict
+    by_tick: list
+    dash_from: list
+    disarmed_by_tick: list
+    push_state: dict
+    push_fit: set
+
+
+def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -> RecordingContext:
+    # Game timers that are counted in Update (frame time) or count UP don't map onto
+    # sim_core's count-down timers; derive the remaining time by look-ahead instead.
+    stun_left = remaining_flag_time(ticks, "is_stunned")
+    lunge_left = remaining_flag_time(ticks, "is_lunging")
+    invuln_left = remaining_flag_time(ticks, "is_invulnerable")
+    # Disc deflect start tick (first tick of a just_deflected run) and who deflected it:
+    # armed slashers within 5 wu then. The game keeps the disc in their
+    # Actor.deflectedColliders for 10 physics frames, blocking a second parry.
+    defl_start: dict[tuple[int, int], tuple[int, list[int]]] = {}
+    for ti_ in range(len(ticks)):
+        for d in ticks[ti_].get("discs", []):
+            if not d.get("just_deflected"):
+                continue
+            prev = defl_start.get((ti_ - 1, int(d["id"])))
+            if prev is not None:
+                defl_start[(ti_, int(d["id"]))] = prev
+                continue
+            who = sorted({
+                q["slot"] for t_ in ticks[max(ti_ - 1, 0) : ti_ + 1] for q in t_["players"]
+                if q.get("is_attacking") and float(q.get("melee_timer", 0)) > 0
+                and math.dist(q["pos"], d["pos"]) < 5.0
+            })
+            defl_start[(ti_, int(d["id"]))] = (ti_, who)
+    # Disc wasJustDeflected: remaining time = how long the recorded flag stays on (look-ahead).
+    defl_left: dict[tuple[int, int], float] = {}
+    for ti_ in range(len(ticks) - 1, -1, -1):
+        for d in ticks[ti_].get("discs", []):
+            if d.get("just_deflected"):
+                nxt = defl_left.get((ti_ + 1, int(d["id"])), 0.0)
+                defl_left[(ti_, int(d["id"]))] = nxt + DT
+
+    # Dash start (pos, pre-dash velocity) for each dashing tick: the game decides
+    # stopDashOnHazards from these in Dash().
+    by_tick = [_players_by_slot(tk.get("players", [])) for tk in ticks]
+    dash_from: list[list[tuple[float, float, float, float] | None]] = [[None] * 6 for _ in ticks]
+    for i in range(6):
+        cur = None
+        for t in range(1, len(ticks)):
+            p0 = by_tick[t - 1].get(i)
+            p1 = by_tick[t].get(i)
+            if p0 is None or p1 is None:
+                cur = None
+                continue
+            if p1.get("is_dashing") and not p0.get("is_dashing"):
+                x0, y0 = unity_pos_to_arena_pd(float(p0["pos"][0]), float(p0["pos"][1]), arena_dict, wu_per_pd=D)
+                vx0, vy0 = unity_vec_to_arena(float(p0["vel"][0]), float(p0["vel"][1]), arena_dict, scale=1.0 / D)
+                cur = (x0, y0, vx0, vy0)
+            if p1.get("is_dashing") or not p1.get("can_walk", True):
+                dash_from[t][i] = cur
+            else:
+                cur = None
+
+    disarmed = [False] * 6  # replays Player.IsDisarmed (older recordings don't log it)
+    disarmed_by_tick: list[list[bool]] = []
+    for a in ticks:
+        plist = a.get("players", [])
+        p_by_slot = _players_by_slot(plist)
+        pid_to_slot = _pid_to_slot_map(plist)
+        for slot, p in p_by_slot.items():
+            if not (0 <= slot < 6):
+                continue
+            if "is_disarmed" in p:
+                disarmed[slot] = bool(p["is_disarmed"])
+            elif int(p.get("has_discs", 0)) > 0 or bool(p.get("is_spawning", False)):
+                disarmed[slot] = False
+        for d in a.get("discs", []):
+            owner_slot = pid_to_slot.get(int(d.get("owner_id", -1)), -1)
+            if owner_slot in p_by_slot and 0 <= owner_slot < 6:
+                op = p_by_slot[owner_slot]
+                if d.get("movement") == "Free" and int(op.get("has_discs", 0)) == 0 and "is_disarmed" not in op:
+                    disarmed[owner_slot] = True
+        disarmed_by_tick.append(list(disarmed))
+
+    push_state, push_fit = infer_push_state(ticks, disarmed_by_tick)
+    return RecordingContext(stun_left, lunge_left, invuln_left, defl_start, defl_left, by_tick, dash_from,
+                            disarmed_by_tick, push_state, push_fit)
+
+
+def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]], ti: int, i: int,
+                arena_dict: dict[str, Any]) -> None:
+    """Load slot i's real state at tick ti (alive, with tick ti+1 present) into the sim."""
+    stun_left, lunge_left, invuln_left = ctx.stun_left, ctx.lunge_left, ctx.invuln_left
+    dash_from, disarmed_by_tick, push_state = ctx.dash_from, ctx.disarmed_by_tick, ctx.push_state
+    pa_by_slot = ctx.by_tick[ti]
+    pa = pa_by_slot[i]
+    pb = ctx.by_tick[ti + 1][i]
+    ax, ay = unity_pos_to_arena_pd(float(pa["pos"][0]), float(pa["pos"][1]), arena_dict, wu_per_pd=D)
+    avx, avy = unity_vec_to_arena(float(pa["vel"][0]), float(pa["vel"][1]), arena_dict, scale=1.0 / D)
+    vs_raw = pa.get("vel_stored", pa["vel"])
+    avsx, avsy = unity_vec_to_arena(float(vs_raw[0]), float(vs_raw[1]), arena_dict, scale=1.0 / D)
+    ddx, ddy = unity_vec_to_arena(float(pa["dash_dir"][0]), float(pa["dash_dir"][1]), arena_dict, scale=1.0)
+    ldx, ldy = unity_vec_to_arena(float(pa["lunge_dir"][0]), float(pa["lunge_dir"][1]), arena_dict, scale=1.0)
+
+    sim.debug_set_player_kinematics(
+        i,
+        ax,
+        ay,
+        avx,
+        avy,
+        facing_from_player(pa, arena_dict),
+        int(pa.get("has_discs", 0)),
+        True,
+        disarmed_by_tick[ti][i],
+    )
+    has_discs = int(pa.get("has_discs", 0))
+    atk_left = int(pa.get("attacks_left", has_discs))
+    dis_left = int(pa.get("disarms_left", 1 if has_discs == 0 else 0))
+    fields: dict[str, Any] = {
+        "dashing": bool(pa.get("is_dashing", False)),
+        "dash_timer": float(pa.get("dash_timer", 0.2)),
+        "dash_total_duration": 0.2,  # Actor.dashDuration
+        "dash_force": 660.0 / D,  # Actor.dashSpeed
+        "dash_dir_x": ddx,
+        "dash_dir_y": ddy,
+        "dash_cd": float(pa.get("dash_cd", 0.0)),
+        # canWalk/canRotate are toggled in Update (between physics ticks), so the
+        # value in effect during tick b's FixedUpdate is the one recorded at b.
+        "can_walk": bool(pb.get("can_walk", True)),
+        "can_rotate": bool(pb.get("can_rotate", True)),
+        "stun_timer": stun_left[ti][i],
+        "retrieve_charge": float(pa.get("retrieve_charge", 0.0)),
+        "prev_throw_hold": bool(pa.get("inp", {}).get("th", 0)),
+        "lunge_timer": float(pa.get("lunge_timer", 0.0)),
+        "lunge_dir_x": ldx,
+        "lunge_dir_y": ldy,
+        "lunge_lock_timer": lunge_left[ti][i],
+        # Attack() needs attacksLeft>0 (armed) or disarmsLeft>0 (unarmed); both are
+        # re-armed in Update after the cooldown, so they can lag attack_cd by a frame.
+        "slash_cd": max(
+            float(pa.get("attack_cd", 0.0)),
+            0.025 if (atk_left if has_discs > 0 else dis_left) == 0 else 0.0,
+        ),
+        "invuln_timer": invuln_left[ti][i],
+        # armed slash only: an unarmed disarm lunge sets is_disarming with slashing=false
+        # (sim Attack()), so the DisarmCollider can't parry discs.
+        "slashing": bool(pa.get("is_attacking")) and float(pa.get("melee_timer", 0.0)) > 0.0,
+        "is_disarming": bool(pa.get("is_disarming", False)),
+        "shield": bool(pa.get("is_shielded", False)),
+        "attacks_left": atk_left,
+        "disarms_left": dis_left,
+        "slash_phase_timer": max(0.0, 0.2 - float(pa.get("melee_timer", 0.0))),
+        "slash_total_duration": 0.5,
+        "slash_hit_players_mask": sum(
+            1 << s_j
+            for s_j, q in pa_by_slot.items()
+            if 0 <= s_j < 6 and (float(q.get("push_timer", 0.0)) > 0.0 or q.get("state") != "Alive")
+        ),
+        "vs_x": avsx,
+        "vs_y": avsy,
+        "slide_factor": float(pa.get("slide_factor", 1.0)),
+        **push_fields(push_state.get((ti, i)), float(pa.get("push_timer", 0.0)), arena_dict),
+    }
+    if dash_from[ti][i] is not None:
+        fields["dash_hazard_from"] = dash_from[ti][i]
+    if "can_dash" in pa:
+        fields["can_dash"] = bool(pa["can_dash"])
+    if "drag" in pa:
+        fields["drag"] = float(pa["drag"])
+    if "aim_move_lag" in pa:
+        fields["aim_move_lag"] = float(pa["aim_move_lag"])
+    if "is_aiming" in pa:
+        fields["is_aiming"] = bool(pa["is_aiming"])
+        fields["charging"] = bool(pa["is_aiming"])
+    if "aim_timer" in pa:
+        fields["charge_timer"] = float(pa["aim_timer"])
+    if "last_input_move" in pa:
+        lmx, lmy = unity_vec_to_arena(
+            float(pa["last_input_move"][0]), float(pa["last_input_move"][1]), arena_dict, scale=1.0
+        )
+        fields["last_input_move_x"] = lmx
+        fields["last_input_move_y"] = lmy
+
+    sim.debug_set_player_fields(i, fields)
+
+
 def run(files: list[str], dump: str | None = None, only_tick: int | None = None) -> dict[str, Any]:
     global DISC_THROW_FORCE
     consts_text = (REPO / "data/game_constants.json").read_text(encoding="utf-8")
@@ -230,80 +424,10 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
         arena_dict = arenas[arena]
         mw_zones = moving_wall_zones(arena_dict)
 
-        # Game timers that are counted in Update (frame time) or count UP don't map onto
-        # sim_core's count-down timers; derive the remaining time by look-ahead instead.
-        stun_left = remaining_flag_time(ticks, "is_stunned")
-        lunge_left = remaining_flag_time(ticks, "is_lunging")
-        invuln_left = remaining_flag_time(ticks, "is_invulnerable")
-        # Disc deflect start tick (first tick of a just_deflected run) and who deflected it:
-        # armed slashers within 5 wu then. The game keeps the disc in their
-        # Actor.deflectedColliders for 10 physics frames, blocking a second parry.
-        defl_start: dict[tuple[int, int], tuple[int, list[int]]] = {}
-        for ti_ in range(len(ticks)):
-            for d in ticks[ti_].get("discs", []):
-                if not d.get("just_deflected"):
-                    continue
-                prev = defl_start.get((ti_ - 1, int(d["id"])))
-                if prev is not None:
-                    defl_start[(ti_, int(d["id"]))] = prev
-                    continue
-                who = sorted({
-                    q["slot"] for t_ in ticks[max(ti_ - 1, 0) : ti_ + 1] for q in t_["players"]
-                    if q.get("is_attacking") and float(q.get("melee_timer", 0)) > 0
-                    and math.dist(q["pos"], d["pos"]) < 5.0
-                })
-                defl_start[(ti_, int(d["id"]))] = (ti_, who)
-        # Disc wasJustDeflected: remaining time = how long the recorded flag stays on (look-ahead).
-        defl_left: dict[tuple[int, int], float] = {}
-        for ti_ in range(len(ticks) - 1, -1, -1):
-            for d in ticks[ti_].get("discs", []):
-                if d.get("just_deflected"):
-                    nxt = defl_left.get((ti_ + 1, int(d["id"])), 0.0)
-                    defl_left[(ti_, int(d["id"]))] = nxt + DT
-
-        # Dash start (pos, pre-dash velocity) for each dashing tick: the game decides
-        # stopDashOnHazards from these in Dash().
-        by_tick = [_players_by_slot(tk.get("players", [])) for tk in ticks]
-        dash_from: list[list[tuple[float, float, float, float] | None]] = [[None] * 6 for _ in ticks]
-        for i in range(6):
-            cur = None
-            for t in range(1, len(ticks)):
-                p0 = by_tick[t - 1].get(i)
-                p1 = by_tick[t].get(i)
-                if p0 is None or p1 is None:
-                    cur = None
-                    continue
-                if p1.get("is_dashing") and not p0.get("is_dashing"):
-                    x0, y0 = unity_pos_to_arena_pd(float(p0["pos"][0]), float(p0["pos"][1]), arena_dict, wu_per_pd=D)
-                    vx0, vy0 = unity_vec_to_arena(float(p0["vel"][0]), float(p0["vel"][1]), arena_dict, scale=1.0 / D)
-                    cur = (x0, y0, vx0, vy0)
-                if p1.get("is_dashing") or not p1.get("can_walk", True):
-                    dash_from[t][i] = cur
-                else:
-                    cur = None
-
-        disarmed = [False] * 6  # replays Player.IsDisarmed (older recordings don't log it)
-        disarmed_by_tick: list[list[bool]] = []
-        for a in ticks:
-            plist = a.get("players", [])
-            p_by_slot = _players_by_slot(plist)
-            pid_to_slot = _pid_to_slot_map(plist)
-            for slot, p in p_by_slot.items():
-                if not (0 <= slot < 6):
-                    continue
-                if "is_disarmed" in p:
-                    disarmed[slot] = bool(p["is_disarmed"])
-                elif int(p.get("has_discs", 0)) > 0 or bool(p.get("is_spawning", False)):
-                    disarmed[slot] = False
-            for d in a.get("discs", []):
-                owner_slot = pid_to_slot.get(int(d.get("owner_id", -1)), -1)
-                if owner_slot in p_by_slot and 0 <= owner_slot < 6:
-                    op = p_by_slot[owner_slot]
-                    if d.get("movement") == "Free" and int(op.get("has_discs", 0)) == 0 and "is_disarmed" not in op:
-                        disarmed[owner_slot] = True
-            disarmed_by_tick.append(list(disarmed))
-
-        push_state, push_fit = infer_push_state(ticks, disarmed_by_tick)
+        ctx = recording_context(ticks, arena_dict)
+        stun_left, lunge_left, invuln_left = ctx.stun_left, ctx.lunge_left, ctx.invuln_left
+        defl_start, defl_left, by_tick, dash_from = ctx.defl_start, ctx.defl_left, ctx.by_tick, ctx.dash_from
+        disarmed_by_tick, push_state, push_fit = ctx.disarmed_by_tick, ctx.push_state, ctx.push_fit
 
         for ti, (a, b) in enumerate(zip(ticks, ticks[1:])):
             if a.get("game_state", "Playing") != "Playing":
@@ -324,93 +448,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                     sim.debug_set_player_kinematics(i, FAR + 10.0 * i, FAR, 0.0, 0.0, 0.0, 0, False, False)
                     continue
 
-                ax, ay = unity_pos_to_arena_pd(float(pa["pos"][0]), float(pa["pos"][1]), arena_dict, wu_per_pd=D)
-                avx, avy = unity_vec_to_arena(float(pa["vel"][0]), float(pa["vel"][1]), arena_dict, scale=1.0 / D)
-                vs_raw = pa.get("vel_stored", pa["vel"])
-                avsx, avsy = unity_vec_to_arena(float(vs_raw[0]), float(vs_raw[1]), arena_dict, scale=1.0 / D)
-                ddx, ddy = unity_vec_to_arena(float(pa["dash_dir"][0]), float(pa["dash_dir"][1]), arena_dict, scale=1.0)
-                ldx, ldy = unity_vec_to_arena(float(pa["lunge_dir"][0]), float(pa["lunge_dir"][1]), arena_dict, scale=1.0)
-
-                sim.debug_set_player_kinematics(
-                    i,
-                    ax,
-                    ay,
-                    avx,
-                    avy,
-                    facing_from_player(pa, arena_dict),
-                    int(pa.get("has_discs", 0)),
-                    True,
-                    disarmed_by_tick[ti][i],
-                )
-                has_discs = int(pa.get("has_discs", 0))
-                atk_left = int(pa.get("attacks_left", has_discs))
-                dis_left = int(pa.get("disarms_left", 1 if has_discs == 0 else 0))
-                fields: dict[str, Any] = {
-                    "dashing": bool(pa.get("is_dashing", False)),
-                    "dash_timer": float(pa.get("dash_timer", 0.2)),
-                    "dash_total_duration": 0.2,  # Actor.dashDuration
-                    "dash_force": 660.0 / D,  # Actor.dashSpeed
-                    "dash_dir_x": ddx,
-                    "dash_dir_y": ddy,
-                    "dash_cd": float(pa.get("dash_cd", 0.0)),
-                    # canWalk/canRotate are toggled in Update (between physics ticks), so the
-                    # value in effect during tick b's FixedUpdate is the one recorded at b.
-                    "can_walk": bool(pb.get("can_walk", True)),
-                    "can_rotate": bool(pb.get("can_rotate", True)),
-                    "stun_timer": stun_left[ti][i],
-                    "retrieve_charge": float(pa.get("retrieve_charge", 0.0)),
-                    "prev_throw_hold": bool(pa.get("inp", {}).get("th", 0)),
-                    "lunge_timer": float(pa.get("lunge_timer", 0.0)),
-                    "lunge_dir_x": ldx,
-                    "lunge_dir_y": ldy,
-                    "lunge_lock_timer": lunge_left[ti][i],
-                    # Attack() needs attacksLeft>0 (armed) or disarmsLeft>0 (unarmed); both are
-                    # re-armed in Update after the cooldown, so they can lag attack_cd by a frame.
-                    "slash_cd": max(
-                        float(pa.get("attack_cd", 0.0)),
-                        0.025 if (atk_left if has_discs > 0 else dis_left) == 0 else 0.0,
-                    ),
-                    "invuln_timer": invuln_left[ti][i],
-                    # armed slash only: an unarmed disarm lunge sets is_disarming with slashing=false
-                    # (sim Attack()), so the DisarmCollider can't parry discs.
-                    "slashing": bool(pa.get("is_attacking")) and float(pa.get("melee_timer", 0.0)) > 0.0,
-                    "is_disarming": bool(pa.get("is_disarming", False)),
-                    "shield": bool(pa.get("is_shielded", False)),
-                    "attacks_left": atk_left,
-                    "disarms_left": dis_left,
-                    "slash_phase_timer": max(0.0, 0.2 - float(pa.get("melee_timer", 0.0))),
-                    "slash_total_duration": 0.5,
-                    "slash_hit_players_mask": sum(
-                        1 << s_j
-                        for s_j, q in pa_by_slot.items()
-                        if 0 <= s_j < 6 and (float(q.get("push_timer", 0.0)) > 0.0 or q.get("state") != "Alive")
-                    ),
-                    "vs_x": avsx,
-                    "vs_y": avsy,
-                    "slide_factor": float(pa.get("slide_factor", 1.0)),
-                    **push_fields(push_state.get((ti, i)), float(pa.get("push_timer", 0.0)), arena_dict),
-                }
-                if dash_from[ti][i] is not None:
-                    fields["dash_hazard_from"] = dash_from[ti][i]
-                if "can_dash" in pa:
-                    fields["can_dash"] = bool(pa["can_dash"])
-                if "drag" in pa:
-                    fields["drag"] = float(pa["drag"])
-                if "aim_move_lag" in pa:
-                    fields["aim_move_lag"] = float(pa["aim_move_lag"])
-                if "is_aiming" in pa:
-                    fields["is_aiming"] = bool(pa["is_aiming"])
-                    fields["charging"] = bool(pa["is_aiming"])
-                if "aim_timer" in pa:
-                    fields["charge_timer"] = float(pa["aim_timer"])
-                if "last_input_move" in pa:
-                    lmx, lmy = unity_vec_to_arena(
-                        float(pa["last_input_move"][0]), float(pa["last_input_move"][1]), arena_dict, scale=1.0
-                    )
-                    fields["last_input_move_x"] = lmx
-                    fields["last_input_move_y"] = lmy
-
-                sim.debug_set_player_fields(i, fields)
+                load_player(sim, ctx, ticks, ti, i, arena_dict)
 
                 inp = pb.get("inp", {})
                 # Dash()/Attack() run in Update, so a press takes effect on the tick where the
