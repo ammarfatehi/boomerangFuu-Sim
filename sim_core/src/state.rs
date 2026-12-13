@@ -113,6 +113,10 @@ pub struct Player {
     pub vy: f32,
     pub facing: f32,
     pub last_input_x: f32,
+    /// Parity/debug only: the game's AI aims a throw with RotateSnapTo (sets lastInputMove and
+    /// transform.up) right before throwing in Update. When set, the next throw uses this
+    /// direction for both. Cleared after the throw. Never set in training.
+    pub snap_aim: Option<(f32, f32)>,
     pub last_input_y: f32,
     pub last_rot_x: f32,
     pub last_rot_y: f32,
@@ -237,6 +241,7 @@ impl Player {
             vy: 0.0,
             facing,
             last_input_x: fx,
+            snap_aim: None,
             last_input_y: fy,
             last_rot_x: fx,
             last_rot_y: fy,

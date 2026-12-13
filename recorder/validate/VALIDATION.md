@@ -35,6 +35,20 @@ python recorder/validate/trace_parity.py --save-baseline    # after a verified i
 python recorder/validate/trace_parity.py --json out.json    # full error curves + worst windows
 ```
 
+## Harness notes
+
+- Window starts use the same per-player loader as the single-tick check
+  (`sim_core_parity.load_player` + `recording_context`): in-progress pushback, stun, lunge lock,
+  invulnerability, disarm and dash-start state are rebuilt from the recording. Older recordings
+  don't log `aim_move_lag`; it is rebuilt from the last throw/aim release.
+- The game's built-in bots aim throws with `RotateSnapTo` and throw from `Update` with their own
+  throwDirection; their disc also gets one physics step on the spawn tick. That launch is part of
+  the bot's input, so the harness copies a bot's freshly thrown disc from the recording
+  (`adopt_bot_throws`) and sets the sim's debug-only `snap_aim`. Bridge-driven throws (what a
+  trained policy makes) are not adopted: the sim matches those on its own (spawn within ~0.1 wu).
+- Baseline (`trace_parity_baseline.json`) was saved 2026-12-12 from the 39 bot-match recordings
+  `recordings/round_20261212_21*.jsonl` (LevelEnclosed, LevelRooms, LevelMaze).
+
 ## Known gaps (to close)
 
 - Discs with no player owner aren't loaded or compared (the sim has no API for them yet).
@@ -46,3 +60,10 @@ python recorder/validate/trace_parity.py --json out.json    # full error curves 
   new recordings (in a separate commit from any sim change).
 - The viewer's animations are checked separately, against the game's AnimationClips
   (`captures/anim_audit/`).
+
+### 2026-12-12: kill timing and window skip
+- Windows that start before the round's disc grant (the first tick any player has a disc) are skipped. Before the grant, nobody can act, so those windows only add noise.
+- Melee `windup_s` is now 0.0166 (one tick). Real slash kills land one tick after the lunge starts: in 60 of 66 recorded slash kills, the victim dies the tick after `is_lunging` turns on.
+- The disc kill distance is a fitted 1.46 wu (`DISC_LETHAL_R_WU`), not the collider sum of 1.71 wu. Of 822 disc-player samples, 13 are misclassified at 1.46 and 46 at 1.71; at 1.71 the sim killed one tick early. The asset dump confirms the colliders are DamageCollider r=0.75 under a 1.33 player scale and Disc r=0.7125 at scale 1, so the cause of the shorter effective distance is still unknown.
+- Alive mismatch per window went from 0.202 to 0.138, and disc_pos@60 p90 from 5.49 to 3.89. player_pos@60 p90 rose from 0.81 to 1.33, mostly because more players are now alive in both runs and get compared.
+- The baseline was re-saved from the same 39 `recordings/round_20261212_21*.jsonl` files.

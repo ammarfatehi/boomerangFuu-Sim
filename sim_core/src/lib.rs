@@ -671,6 +671,14 @@ impl SimCore {
                 "phasing_wall" => p.phasing_wall = v.extract()?,
                 "oob_timer" => p.oob_timer = v.extract()?,
                 "last_input_x" | "last_input_move_x" => p.last_input_x = v.extract()?,
+                "snap_aim_x" => {
+                    let y = p.snap_aim.map(|a| a.1).unwrap_or(0.0);
+                    p.snap_aim = Some((v.extract()?, y));
+                }
+                "snap_aim_y" => {
+                    let x = p.snap_aim.map(|a| a.0).unwrap_or(0.0);
+                    p.snap_aim = Some((x, v.extract()?));
+                }
                 "last_input_y" | "last_input_move_y" => p.last_input_y = v.extract()?,
                 "last_rot_x" | "last_rotation_x" => p.last_rot_x = v.extract()?,
                 "last_rot_y" | "last_rotation_y" => p.last_rot_y = v.extract()?,

@@ -46,7 +46,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfu_sim._sim_core import SimCore  # noqa: E402
-from sim_core_parity import DISC_STATES, D, _resolve_optional_arena, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
+from sim_core_parity import DISC_STATES, D, _resolve_optional_arena, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd, unity_vec_to_arena  # noqa: E402
 
 BASELINE = Path(__file__).resolve().parent / "trace_parity_baseline.json"
@@ -59,7 +59,60 @@ def owner_slots(tick: dict) -> dict[int, int]:
     return {int(p["id"]): int(p["slot"]) for p in tick["players"]}
 
 
-def load_window_state(sim: SimCore, a: dict, ad: dict) -> list[tuple[int, int, int]]:
+def disc_fields(dd: dict, ad: dict) -> dict:
+    bx, by = unity_pos_to_arena_pd(dd["pos"][0], dd["pos"][1], ad, wu_per_pd=D)
+    bvx, bvy = unity_vec_to_arena(dd["vel"][0], dd["vel"][1], ad, scale=1.0 / D)
+    tdx, tdy = unity_vec_to_arena(dd["throw_dir"][0], dd["throw_dir"][1], ad, scale=1.0)
+    return {
+        "x": bx, "y": by, "vx": bvx, "vy": bvy, "throw_dir_x": tdx, "throw_dir_y": tdy,
+        "throw_timer": dd["throw_timer"], "throw_duration": dd["throw_dur"],
+        "return_timer": dd["return_timer"], "speed_limit": dd["speed_limit"] / D,
+        "aim_power": dd["aim_power"], "is_spinning": dd["is_spinning"],
+        "spin_angle_deg": dd["spin_angle"], "spin_timer": dd["spin_timer"],
+        "can_collide_with_owner": dd["can_collide_owner"],
+    }
+
+
+def adopt_bot_throws(sim: SimCore, pa: dict, b: dict, snap_before_ids: set[int], ad: dict) -> None:
+    """The game's AI throws from Update with its own throwDirection, and its disc gets one physics
+    step on the spawn tick (spawns ~1.44 wu out instead of 0.75). Bridge/human throws don't do
+    this, and the sim matches those. Treat a bot's launch as part of its input: replace the sim's
+    freshly thrown disc with the recorded one, then let physics run from there."""
+    prev_ids = {d["id"] for d in pa.get("discs", [])}
+    slot_of = owner_slots(b)
+    bots = {int(p["id"]) for p in b["players"] if p.get("is_bot")}
+    new_real = [d for d in b.get("discs", []) if d["id"] not in prev_ids and d.get("movement") == "Throwing"
+                and int(d["owner_id"]) in bots and int(d["owner_id"]) in slot_of]
+    if not new_real:
+        return
+    snap = sim.get_snapshot()
+    for d in new_real:
+        owner = slot_of[int(d["owner_id"])]
+        fresh = [s for s in snap["boomerangs"] if int(s["owner_id"]) == owner and int(s["id"]) not in snap_before_ids]
+        if fresh:
+            sim.debug_set_boomerang(int(fresh[0]["slot"]), owner, "Throwing", disc_fields(d, ad))
+
+
+def estimate_aim_move_lag(hist: list[dict], i: int, slot: int, dt: float = 1 / 60) -> float:
+    """Older recordings don't log aimMoveLag. Rebuild it: StopAiming/throw sets it to 1
+    (Actor.cs:2552); GetMoveSpeed then lowers it by dt/0.5 each walking tick, and a zero stick
+    resets it to 0 (Actor.cs:1404-1435)."""
+    lag = 0.0
+    for j in range(max(1, i - 30), i + 1):
+        q, p = hist[j - 1]["players"][slot], hist[j]["players"][slot]
+        inp, qinp = p.get("inp", {}), q.get("inp", {})
+        stopped_aim = (bool(qinp.get("th")) and not inp.get("th")) or bool(inp.get("tr")) or (q.get("is_aiming") and not p.get("is_aiming"))
+        if stopped_aim:
+            lag = 1.0
+            continue
+        if abs(float(inp.get("mx", 0))) + abs(float(inp.get("my", 0))) == 0:
+            lag = 0.0
+        elif lag > 0 and p.get("can_walk", True) and not p.get("is_lunging") and not p.get("is_aiming"):
+            lag = max(0.0, lag - dt / 0.5)
+    return lag
+
+
+def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None = None, i: int = 0, ctx=None) -> list[tuple[int, int, int]]:
     """Load real tick `a` into the sim. Returns [(sim_slot, real_disc_id, owner)] for discs."""
     sim.reset(0)
     sim.debug_clear_boomerangs()
@@ -69,6 +122,13 @@ def load_window_state(sim: SimCore, a: dict, ad: dict) -> list[tuple[int, int, i
             sim.debug_set_player_kinematics(j, 1000.0 + 3 * j, 1000.0, 0, 0, 0.0, 0, False, False)
     for p in a["players"]:
         s = p["slot"]
+        if ctx is not None and hist is not None and p["state"] == "Alive" and i + 1 < len(hist):
+            # Same loader as the single-tick check: also rebuilds in-progress pushback, stun,
+            # lunge lock, invulnerability, disarm and dash-start state from the recording.
+            load_player(sim, ctx, hist, i, s, ad)
+            if "aim_move_lag" not in p:
+                sim.debug_set_player_fields(s, {"aim_move_lag": estimate_aim_move_lag(hist, i, s)})
+            continue
         x, y = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
         vx, vy = unity_vec_to_arena(p["vel"][0], p["vel"][1], ad, scale=1.0 / D)
         alive = p["state"] == "Alive"
@@ -85,6 +145,10 @@ def load_window_state(sim: SimCore, a: dict, ad: dict) -> list[tuple[int, int, i
             "attacks_left": int(p.get("attacks_left", held)),
             "disarms_left": int(p.get("disarms_left", 1 if held == 0 else 0)),
         }
+        if "aim_move_lag" in p:
+            f["aim_move_lag"] = float(p["aim_move_lag"])
+        elif hist is not None:
+            f["aim_move_lag"] = estimate_aim_move_lag(hist, i, s)
         if "aim_timer" in p:
             f["charge_timer"] = float(p["aim_timer"])
             f["is_aiming"] = f["charging"] = bool(p.get("is_aiming", False))
@@ -100,19 +164,20 @@ def load_window_state(sim: SimCore, a: dict, ad: dict) -> list[tuple[int, int, i
         if dd.get("movement") not in DISC_STATES or int(dd["owner_id"]) not in slot_of:
             continue
         slot = len(discs)
-        bx, by = unity_pos_to_arena_pd(dd["pos"][0], dd["pos"][1], ad, wu_per_pd=D)
-        bvx, bvy = unity_vec_to_arena(dd["vel"][0], dd["vel"][1], ad, scale=1.0 / D)
-        tdx, tdy = unity_vec_to_arena(dd["throw_dir"][0], dd["throw_dir"][1], ad, scale=1.0)
-        sim.debug_set_boomerang(slot, slot_of[int(dd["owner_id"])], dd["movement"], {
-            "x": bx, "y": by, "vx": bvx, "vy": bvy, "throw_dir_x": tdx, "throw_dir_y": tdy,
-            "throw_timer": dd["throw_timer"], "throw_duration": dd["throw_dur"],
-            "return_timer": dd["return_timer"], "speed_limit": dd["speed_limit"] / D,
-            "aim_power": dd["aim_power"], "is_spinning": dd["is_spinning"],
-            "spin_angle_deg": dd["spin_angle"], "spin_timer": dd["spin_timer"],
-            "can_collide_with_owner": dd["can_collide_owner"],
-        })
+        sim.debug_set_boomerang(slot, slot_of[int(dd["owner_id"])], dd["movement"], disc_fields(dd, ad))
         discs.append((slot, int(dd["id"]), slot_of[int(dd["owner_id"])]))
     return discs
+
+
+def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict) -> None:
+    """The game's bots aim a throw with PlayerAI -> RotateSnapTo(target), which sets lastInputMove
+    directly; the throw then flies along lastInputMove (Player.cs:1670), not the stick. On a throw
+    release tick, give the sim the post-tick lastInputMove the real throw used."""
+    inp = pb.get("inp", {})
+    released = bool(inp.get("tr")) or (bool(pa.get("inp", {}).get("th")) and not inp.get("th"))
+    if released and "last_input_move" in pb:
+        lx, ly = unity_vec_to_arena(pb["last_input_move"][0], pb["last_input_move"][1], ad, scale=1.0)
+        sim.debug_set_player_fields(int(pb["slot"]), {"snap_aim_x": lx, "snap_aim_y": ly})
 
 
 def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
@@ -173,6 +238,8 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
             continue
         ad = load_arena_dict(arena)
         zones = moving_wall_zones(ad)
+        ctx = recording_context(ticks, ad)
+        grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
         sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
         for i in range(0, len(ticks) - n - 1, stride):
             if windows >= max_windows:
@@ -180,7 +247,11 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
             a = ticks[i]
             if a.get("game_state") != "Playing" or not any(p["state"] == "Alive" for p in a["players"]):
                 continue
-            load_window_state(sim, a, ad)
+            # Round start: everyone spawns empty-handed and the game hands out discs at the end of
+            # the spawn-in (tick ~72). A window loaded before that can't reproduce the grant: skip.
+            if i < grant_i:
+                continue
+            load_window_state(sim, a, ad, ticks, i, ctx)
             windows += 1
             first_div = None
             worst_here = (0.0, "")
@@ -195,7 +266,10 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                     # the sim sees the release this tick, with no charge (aim_power 0).
                     if inp.get("tr") and not inp.get("th"):
                         sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
+                    apply_snap_aim(sim, pa["players"][p["slot"]], p, ad)
+                ids_before = {int(x["id"]) for x in sim.get_snapshot()["boomerangs"]}
                 sim.step(act)
+                adopt_bot_throws(sim, pa, b, ids_before, ad)
                 snap = sim.get_snapshot()
                 stop = False
                 for p in b["players"]:
