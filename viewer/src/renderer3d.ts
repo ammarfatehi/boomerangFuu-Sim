@@ -1417,7 +1417,7 @@ export class ArenaRenderer3D {
       vis.returningRing.visible = isReturning;
       vis.orbitChargedRing.visible = isOrbitCharged && !isDropped;
       vis.explosiveRing.visible = b.explosive;
-      vis.droppedRing.visible = isDropped && !b.explosive;
+      vis.droppedRing.visible = false; // real game: grey disc only, no ground ring (real_disc_landing_close.mp4)
 
       if (vis.orbitChargedRing.visible) {
         const pulse = 1.0 + Math.sin(this.animTime * 22 + b.id) * 0.16;
