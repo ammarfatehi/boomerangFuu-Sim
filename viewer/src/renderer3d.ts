@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WALK_BODY_LIFT, WALK_BODY_ROLL_DEG, WALK_BODY_TWIST_DEG, WALK_CLIP_S, WALK_FOOT_A_FWD, WALK_FOOT_B_FWD } from './walkClip';
 import { computeLidar16, type LidarRayResult } from './lidar';
 import {
   buildArena3D,
@@ -76,6 +77,8 @@ export class ArenaRenderer3D {
   private dashStartTime = new Map<number, number>();
   private fallStartY = new Map<number, number>();
   private prevBodyY = new Map<number, number>();
+  // Walk animation state per player (Actor.UpdateAnimation + CharacterController walk states)
+  private walkAnim = new Map<number, { phase: number; weight: number; lastT: number; offset: number; moving: boolean }>();
   private fallStartTime = new Map<number, number>();
   private fallSplashed = new Set<number>();
   private dirLight: THREE.DirectionalLight;
@@ -863,10 +866,47 @@ export class ArenaRenderer3D {
       rig.root.position.set(p.x, 0, -p.y);
       rig.root.rotation.y = p.facing;
 
-      // Expressive walk bounce, lean, crouch on charge, squash/stretch on dash
+      // Walk: the game's Walk clip. Actor.UpdateAnimation sets MoveSpeed = min(|v| / 11 wu/s, 2)
+      // (0 while lunging); the walk state plays at MoveSpeed x, from idle when MoveSpeed > 0.25
+      // (0.2 s blend) and back to idle below 0.25 (0.1 s blend). Each stop flips WalkOffset 0 <-> 0.5,
+      // so the next walk starts on the other foot.
       const speed = Math.hypot(p.vx, p.vy);
-      const bob = speed > 0.4 && !p.dashing ? Math.abs(Math.sin(this.animTime * 15 + p.id)) * 0.12 : 0;
-      rig.bodyGroup.position.y = bob;
+      const wa = this.walkAnim.get(p.id) ?? { phase: 0, weight: 0, lastT: this.animTime, offset: 0, moving: false };
+      this.walkAnim.set(p.id, wa);
+      const fdt = Math.min(0.1, Math.max(0, this.animTime - wa.lastT));
+      wa.lastT = this.animTime;
+      let moveSpeed = Math.min((speed * 1.7556) / 11, 2);
+      if (p.lunging) moveSpeed = 0;
+      const walking = moveSpeed > 0.25 && !p.dashing && !p.stunned;
+      if (walking && !wa.moving) wa.phase = wa.offset;
+      if (!walking && wa.moving) wa.offset = wa.offset === 0 ? 0.5 : 0;
+      wa.moving = walking;
+      if (walking) wa.phase = (wa.phase + (fdt * moveSpeed) / WALK_CLIP_S) % 1;
+      wa.weight = walking ? Math.min(1, wa.weight + fdt / 0.2) : Math.max(0, wa.weight - fdt / 0.1);
+      const sampleWalk = (tab: number[]) => {
+        const f = wa.phase * tab.length;
+        const i0 = Math.floor(f) % tab.length;
+        const i1 = (i0 + 1) % tab.length;
+        return tab[i0] + (tab[i1] - tab[i0]) * (f - Math.floor(f));
+      };
+      // rig units -> viewer units: the game's hands sit ~1.5 rig units out, ours ~0.55
+      const RIG = 0.55 / 1.5;
+      const w = wa.weight;
+      const lift = sampleWalk(WALK_BODY_LIFT) * RIG * w;
+      rig.bodyGroup.position.y = lift;
+      rig.bodyGroup.rotation.x = THREE.MathUtils.degToRad(sampleWalk(WALK_BODY_ROLL_DEG)) * w;
+      rig.bodyGroup.rotation.y = THREE.MathUtils.degToRad(sampleWalk(WALK_BODY_TWIST_DEG)) * w;
+      // feet stay on the ground (their bones aren't under the hopping body) and shuffle fore/aft
+      if (!rig.root.userData.feet) {
+        const feet: THREE.Object3D[] = [];
+        rig.root.traverse((o) => { if (o.userData.walkFoot !== undefined) feet.push(o); });
+        rig.root.userData.feet = feet;
+      }
+      for (const foot of rig.root.userData.feet as THREE.Object3D[]) {
+        const tab = foot.userData.walkFoot > 0 ? WALK_FOOT_A_FWD : WALK_FOOT_B_FWD;
+        foot.position.x = foot.userData.baseX + (sampleWalk(tab) - 0.158) * RIG * w;
+        foot.position.y = 0.085 - lift;
+      }
 
       // Dash hop: in the real game the dash reads as a short jump, not a slide. The physics
       // (speed curve) already matches the recordings; this is presentation only. Timed from the
@@ -878,7 +918,6 @@ export class ArenaRenderer3D {
         rig.bodyGroup.visible = true;
         this.fallStartY.delete(p.id);
         this.fallStartTime.delete(p.id);
-        rig.bodyGroup.rotation.x = 0;
       }
       const hopT = p.dashing ? Math.min(1, (this.animTime - (dashStart ?? this.animTime)) / 0.2) : 1;
       if (p.dashing && !p.falling) rig.bodyGroup.position.y = Math.sin(Math.PI * hopT) * 0.55;
@@ -899,6 +938,7 @@ export class ArenaRenderer3D {
         rig.root.rotation.y = -Math.PI / 2; // face the camera like the game
         rig.bodyGroup.rotation.z = 0;
         rig.bodyGroup.rotation.x = 0;
+        rig.bodyGroup.rotation.y = 0;
         rig.bodyGroup.scale.set(1, 1, 1);
         rig.bodyGroup.visible = sink < 1;
         if (t >= 0.12 && !this.fallSplashed.has(p.id)) {
@@ -921,7 +961,7 @@ export class ArenaRenderer3D {
         rig.bodyGroup.rotation.z = 0.08;
       } else {
         rig.bodyGroup.scale.set(1, 1, 1);
-        rig.bodyGroup.rotation.z = -Math.min(0.18, speed * 0.015);
+        rig.bodyGroup.rotation.z = 0;
       }
 
       this.prevBodyY.set(p.id, rig.bodyGroup.position.y);
