@@ -252,6 +252,10 @@ impl SimWorld {
             }
             self.step_player_slash_active(i, dt);
         }
+        // 2c. Switch triggers from active MeleeCollider / DisarmCollider (Switch.OnTriggerEnter2D)
+        if !self.arena.switches.is_empty() {
+            self.step_switch_melee_triggers();
+        }
 
         // 3. Disc.FixedUpdate (-10) BEFORE Player.FixedUpdate (-2) matching Unity Script Execution Order!
         self.step_boomerangs(dt);
@@ -263,6 +267,10 @@ impl SimWorld {
             }
             self.step_player_fixed_update(i, actions[i], dt);
         }
+
+        // 4b. MovingObstacle.FixedUpdate (default order 0, after Disc -10 / Player -2), switch
+        // cooldowns, and teleportal re-enable (Actor/Projectile.EnableTeleportalCollisionAfterFrames)
+        self.step_dynamic_geometry(dt);
 
         // 6. Advance Wall-Occluded Expanding Explosions (Explosion.prefab)
         self.step_explosions(dt);
@@ -581,6 +589,7 @@ impl SimWorld {
                 p.stop_lunge_on_hazards = stop_on_haz;
                 p.slash_hit_players_mask = 0;
                 p.slash_parried_boomerangs_mask = 0;
+                p.slash_switch_mask = 0;
                 // Instant lunge velocity impulse (Actor.cs:2591)
                 p.vx += speed_limit * 0.66 * lx * p.time_scaler * p.slide_factor;
                 p.vy += speed_limit * 0.66 * ly * p.time_scaler * p.slide_factor;
@@ -709,6 +718,7 @@ impl SimWorld {
                             self.constants.slash.windup_s + self.constants.slash.active_s;
                         p.slash_hit_players_mask = 0;
                         p.slash_parried_boomerangs_mask = 0;
+                        p.slash_switch_mask = 0;
                     } else {
                         p.slashing = false;
                     }
@@ -1097,6 +1107,9 @@ impl SimWorld {
             clamp_magnitude(&mut p.vx, &mut p.vy, cap);
         }
 
+        if !self.arena.teleportals.is_empty() {
+            self.try_teleport_player(idx, dt);
+        }
         let mut mv_x = self.players[idx].vx;
         let mut mv_y = self.players[idx].vy;
         if mv_x * mv_x + mv_y * mv_y > 0.0 {
@@ -1141,7 +1154,8 @@ impl SimWorld {
         let py = self.players[idx].y;
 
         let mut overlap_push: Option<(f32, f32)> = None;
-        for wall in &self.arena.solid_walls {
+        let mut hit_wall: Option<(usize, f32, f32)> = None;
+        for (wi_iter, wall) in self.arena.solid_walls.iter().enumerate() {
             let a = wall.aabb;
             if px + check_r < a.min_x
                 || px - check_r > a.max_x
@@ -1154,7 +1168,27 @@ impl SimWorld {
             if sdist < check_r {
                 let pen = r - sdist;
                 overlap_push = Some((nx * pen, ny * pen));
+                hit_wall = Some((wi_iter, nx, ny));
                 break;
+            }
+        }
+        // MovingObstacle in Moving state carries the player along: velocity += wallVel *
+        // clamp01(dot(wallVel.normalized, normal)) (Actor.cs:1052-1078), credited to the switch flipper.
+        if depth == 0 {
+            if let Some((wi, nx, ny)) = hit_wall {
+                if let Some(mi) = self.moving_wall_index_of(wi) {
+                    let st = self.moving_walls[mi];
+                    if st.phase == crate::state::WallPhase::Moving {
+                        let (wvx, wvy) = st.vel;
+                        let m = (wvx * wvx + wvy * wvy).sqrt();
+                        if m > 1e-6 {
+                            let k = ((wvx / m) * nx + (wvy / m) * ny).clamp(0.0, 1.0);
+                            let p = &mut self.players[idx];
+                            p.vx += wvx * k;
+                            p.vy += wvy * k;
+                        }
+                    }
+                }
             }
         }
         if overlap_push.is_none() {
@@ -1877,6 +1911,236 @@ impl SimWorld {
         verts
     }
 
+    // ---------------------------------------------------------------------------------------
+    // LevelMaze dynamic geometry: MovingObstacle, Switch, Teleportal
+    // ---------------------------------------------------------------------------------------
+
+    fn moving_wall_index_of(&self, wall_index: usize) -> Option<usize> {
+        self.arena.moving_walls.iter().position(|m| m.wall_index == wall_index)
+    }
+
+    /// MovingObstacle.ToggleTargetPosition (non-spring): reverse mid-move, else advance.
+    fn toggle_moving_wall(&mut self, mi: usize, owner: Option<u8>) {
+        let n = self.arena.moving_walls[mi].positions.len();
+        let st = &mut self.moving_walls[mi];
+        st.start = self.arena.moving_walls[mi].positions[st.pos_index];
+        let in_motion = matches!(st.phase, crate::state::WallPhase::Moving | crate::state::WallPhase::PreMoving);
+        if in_motion && !st.reverse && n > 1 {
+            st.pos_index = (st.pos_index + n - 1) % n;
+            st.reverse = true;
+        } else {
+            st.pos_index = (st.pos_index + 1) % n;
+            st.reverse = false;
+        }
+        st.target = self.arena.moving_walls[mi].positions[st.pos_index];
+        st.move_percent = if in_motion && n > 1 { 1.0 - st.move_percent } else { 0.0 };
+        st.phase = crate::state::WallPhase::PreMoving;
+        st.phase_timer = 0.0;
+        st.owner = owner;
+    }
+
+    /// Switch.Activate: toggle every target wall, start the cooldown.
+    fn activate_switch(&mut self, si: usize, owner: Option<u8>) {
+        let targets = self.arena.switches[si].targets.clone();
+        for mi in targets {
+            if mi < self.moving_walls.len() {
+                self.toggle_moving_wall(mi, owner);
+            }
+        }
+        self.switch_cd[si] = self.arena.switches[si].cooldown;
+    }
+
+    fn switch_line_of_sight(&self, si: usize, x: f32, y: f32) -> bool {
+        let sw = &self.arena.switches[si];
+        !self.segment_blocked_by_wall(sw.x, sw.y, x, y)
+    }
+
+    /// MovingObstacle.FixedUpdate for every wall, plus switch cooldowns and teleport locks.
+    fn step_dynamic_geometry(&mut self, dt: f32) {
+        for c in self.switch_cd.iter_mut() {
+            if *c > 0.0 {
+                *c -= dt;
+            }
+        }
+        for p in self.players.iter_mut() {
+            p.teleport_lock = p.teleport_lock.saturating_sub(1);
+        }
+        for b in self.boomerangs.iter_mut() {
+            b.teleport_lock = b.teleport_lock.saturating_sub(1);
+        }
+        use crate::state::WallPhase;
+        let mut moves: Vec<(usize, f32, f32)> = Vec::new();
+        for mi in 0..self.moving_walls.len() {
+            let (move_dur, pre_dur, wi) = {
+                let m = &self.arena.moving_walls[mi];
+                (m.move_dur, m.pre_move_dur, m.wall_index)
+            };
+            let st = &mut self.moving_walls[mi];
+            if st.phase == WallPhase::PreMoving {
+                // TimeSince(toggleTimestamp) >= preMoveDur, checked before this tick's advance
+                if st.phase_timer < pre_dur {
+                    st.phase_timer += dt;
+                    st.vel = (0.0, 0.0);
+                    if st.phase_timer < pre_dur {
+                        continue;
+                    }
+                }
+                st.phase = WallPhase::Moving;
+            }
+            if st.phase != WallPhase::Moving {
+                continue;
+            }
+            let Some((ox, oy)) = self.arena.solid_walls[wi].center() else { continue };
+            let (nx, ny);
+            if st.move_percent < 1.0 {
+                st.move_percent += dt / move_dur;
+                let t = st.move_percent.clamp(0.0, 1.0);
+                let e = if st.reverse {
+                    1.0 - (std::f32::consts::FRAC_PI_2 * t).cos() // Easing.EaseIn
+                } else {
+                    (std::f32::consts::FRAC_PI_2 * t).sin() // Easing.EaseOut
+                };
+                nx = st.start.0 + (st.target.0 - st.start.0) * e;
+                ny = st.start.1 + (st.target.1 - st.start.1) * e;
+            } else {
+                nx = st.target.0;
+                ny = st.target.1;
+                st.phase = WallPhase::Static;
+                st.reverse = false;
+            }
+            st.vel = ((nx - ox) / dt, (ny - oy) / dt);
+            moves.push((wi, nx, ny));
+        }
+        if !moves.is_empty() {
+            let arena = std::sync::Arc::make_mut(&mut self.arena);
+            for (wi, nx, ny) in moves {
+                arena.solid_walls[wi].set_center(nx, ny);
+            }
+        }
+    }
+
+    /// Switch.OnTriggerEnter2D from an active MeleeCollider/DisarmCollider, then Player.FlipSwitch
+    /// (StopLunge; velocity += Reflect(velocity * 1.5, dir_to_switch)).
+    fn step_switch_melee_triggers(&mut self) {
+        let d = self.world_scale();
+        for idx in 0..NUM_PLAYERS {
+            let armed = self.is_player_slash_active(idx);
+            let disarm = self.is_player_disarm_active(idx);
+            if !armed && !disarm {
+                continue;
+            }
+            for si in 0..self.arena.switches.len().min(8) {
+                if self.switch_cd[si] > 0.0 || self.players[idx].slash_switch_mask & (1 << si) != 0 {
+                    continue;
+                }
+                let Some((bx, by)) = self.arena.switches[si].shape.center() else { continue };
+                // the switch's 2x2 wu trigger box as a circle
+                let r = 1.0 / d;
+                let hit = if armed {
+                    self.is_in_melee_polygon(idx, bx, by, r)
+                } else {
+                    self.is_in_disarm_polygon(idx, bx, by, r)
+                };
+                let (px, py) = (self.players[idx].x, self.players[idx].y);
+                if !hit || !self.switch_line_of_sight(si, px, py) {
+                    continue;
+                }
+                self.players[idx].slash_switch_mask |= 1 << si;
+                self.activate_switch(si, Some(idx as u8));
+                self.stop_lunge(idx, false);
+                let (sx, sy) = (self.arena.switches[si].x, self.arena.switches[si].y);
+                let (dx, dy) = (sx - px, sy - py);
+                let l = (dx * dx + dy * dy).sqrt().max(1e-6);
+                let (nx, ny) = (dx / l, dy / l);
+                let p = &mut self.players[idx];
+                let (vx, vy) = (p.vx * 1.5, p.vy * 1.5);
+                let dot = vx * nx + vy * ny;
+                p.vx += (vx - 2.0 * dot * nx) * p.slide_factor;
+                p.vy += (vy - 2.0 * dot * ny) * p.slide_factor;
+            }
+        }
+    }
+
+    /// Switch.OnTriggerEnter2D from a Projectile: flips when the disc isn't travelling along the
+    /// switch's up axis (dot < 0.1), or it's a throw still within 3 radii of its owner.
+    fn check_disc_switch_trigger(&mut self, b_idx: usize) {
+        let b = self.boomerangs[b_idx];
+        if !matches!(b.state, BoomerangState::Throwing | BoomerangState::Returning | BoomerangState::Free) {
+            return;
+        }
+        let d = self.world_scale();
+        let r = DISC_WALL_CAST_WU / d;
+        for si in 0..self.arena.switches.len() {
+            if self.switch_cd[si] > 0.0 {
+                continue;
+            }
+            let (sdist, _, _, _, _) = signed_distance_shape(b.x, b.y, &self.arena.switches[si].shape);
+            if sdist >= r || !self.switch_line_of_sight(si, b.x, b.y) {
+                continue;
+            }
+            let (ux, uy) = self.arena.switches[si].up;
+            let m = (b.vs_x * b.vs_x + b.vs_y * b.vs_y).sqrt();
+            let along = if m > 1e-6 { (b.vs_x * ux + b.vs_y * uy) / m } else { 1.0 };
+            let owner = b.owner_id as usize;
+            let near_owner = b.state == BoomerangState::Throwing
+                && owner < NUM_PLAYERS
+                && {
+                    let o = &self.players[owner];
+                    ((b.x - o.x).powi(2) + (b.y - o.y).powi(2)).sqrt() < r * 3.0
+                };
+            if along < 0.1 || near_owner {
+                self.activate_switch(si, if owner < NUM_PLAYERS { Some(owner as u8) } else { None });
+            }
+        }
+    }
+
+    /// Teleportal: CircleCast along this tick's move; on a hit, jump to
+    /// exit + exit.up * (radius + exit.thickness) and keep moving from there.
+    fn teleport_target(&self, x: f32, y: f32, r: f32, mx: f32, my: f32) -> Option<(f32, f32)> {
+        let len = (mx * mx + my * my).sqrt();
+        let d = self.world_scale();
+        for tp in &self.arena.teleportals {
+            let hit = if len > 1e-7 {
+                circle_cast_shape(x, y, r, mx / len, my / len, len, &tp.shape, true).is_some()
+            } else {
+                signed_distance_shape(x, y, &tp.shape).0 < r
+            };
+            if hit {
+                let k = r + tp.exit_thickness / d;
+                return Some((tp.exit.0 + tp.exit_up.0 * k, tp.exit.1 + tp.exit_up.1 * k));
+            }
+        }
+        None
+    }
+
+    fn try_teleport_player(&mut self, idx: usize, dt: f32) {
+        let p = &self.players[idx];
+        if p.teleport_lock > 0 || p.is_falling {
+            return;
+        }
+        let r = self.constants.movement.player_radius;
+        if let Some((tx, ty)) = self.teleport_target(p.x, p.y, r, p.vx * dt, p.vy * dt) {
+            let p = &mut self.players[idx];
+            p.x = tx;
+            p.y = ty;
+            p.teleport_lock = 2;
+        }
+    }
+
+    fn try_teleport_disc(&mut self, b_idx: usize, mx: f32, my: f32, dt: f32) {
+        let b = &self.boomerangs[b_idx];
+        if b.teleport_lock > 0 {
+            return;
+        }
+        let r = DISC_WALL_CAST_WU / self.world_scale();
+        if let Some((tx, ty)) = self.teleport_target(b.x, b.y, r, mx * dt, my * dt) {
+            let b = &mut self.boomerangs[b_idx];
+            b.x = tx;
+            b.y = ty;
+            b.teleport_lock = 2;
+        }
+    }
+
     #[inline]
     fn is_in_melee_polygon(&self, attacker_idx: usize, tx: f32, ty: f32, target_radius: f32) -> bool {
         let verts = self.attack_polygon_world_verts(attacker_idx, false);
@@ -2220,6 +2484,7 @@ impl SimWorld {
         self.next_boomerang_id += 1;
 
         self.boomerangs[slot] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id,
             owner_id: idx as u8,
@@ -2596,6 +2861,7 @@ impl SimWorld {
         let homing_r = (7.0 / d) + (7.0 / d) * aim_power;
 
         self.boomerangs[slot] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id,
             owner_id: idx as u8,
@@ -3266,6 +3532,9 @@ impl SimWorld {
             let vel_in_mag = (vel_in_x * vel_in_x + vel_in_y * vel_in_y).sqrt();
             let mut mv_x = vel_in_x;
             let mut mv_y = vel_in_y;
+            if !self.arena.teleportals.is_empty() && vel_in_mag > 1e-5 {
+                self.try_teleport_disc(b_idx, mv_x, mv_y, dt);
+            }
 
             // 5a. Obstacle + Breakable Prop CircleCast (Projectile.cs:227-248, 479-488, Disc.cs:1156)
             if vel_in_mag > 1e-5 {
@@ -3539,6 +3808,9 @@ impl SimWorld {
                 let spd = (b.vx * b.vx + b.vy * b.vy).sqrt();
                 b.spin_angle =
                     (b.spin_angle + (14.0 + spd * 0.85) * dt) % std::f32::consts::TAU;
+            }
+            if !self.arena.switches.is_empty() {
+                self.check_disc_switch_trigger(b_idx);
             }
 
             // Distance-based self-catch enable (Projectile.cs:193-196)
@@ -4798,6 +5070,7 @@ mod tests {
         place_player(&mut w, 0, -10.0, 0.0, 0.0);
         let d = w.world_scale();
         w.boomerangs[0] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id: 1,
             owner_id: 0,
@@ -4826,6 +5099,7 @@ mod tests {
         let mut wf = make_world(make_arena("[]", "[]", "[]", "[]"), 1);
         place_player(&mut wf, 0, -10.0, 0.0, 0.0);
         wf.boomerangs[0] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id: 1,
             owner_id: 0,
@@ -4861,6 +5135,7 @@ mod tests {
         w.players[0].boomerangs_held = 0;
         w.players[0].disarmed = true;
         w.boomerangs[0] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id: 1,
             owner_id: 0,
@@ -4907,6 +5182,7 @@ mod tests {
         let d = w.world_scale();
         place_player(&mut w, 0, -10.0, 0.0, 0.0);
         w.boomerangs[0] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id: 1,
             owner_id: 0,
@@ -4946,6 +5222,7 @@ mod tests {
         let mut wp = make_world(make_arena_with_props("[]", prop), 1);
         place_player(&mut wp, 0, -10.0, 0.0, 0.0);
         wp.boomerangs[0] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id: 1,
             owner_id: 0,
@@ -4981,6 +5258,7 @@ mod tests {
         place_player(&mut w, 0, -10.0, 0.0, 0.0);
         place_player(&mut w, 1, 10.0, 0.0, std::f32::consts::PI);
         w.boomerangs[0] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id: 1,
             owner_id: 0,
@@ -4998,6 +5276,7 @@ mod tests {
             ..Boomerang::empty()
         };
         w.boomerangs[1] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id: 2,
             owner_id: 1,
@@ -5032,6 +5311,7 @@ mod tests {
         place_player(&mut wh, 0, -5.0, 0.0, 0.0);
         place_player(&mut wh, 1, 2.5, 0.8, std::f32::consts::PI);
         wh.boomerangs[0] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id: 1,
             owner_id: 0,
@@ -5091,6 +5371,7 @@ mod tests {
         place_player(&mut wp, 0, -10.0, 0.0, 0.0);
         place_player(&mut wp, 1, 0.0, 0.0, std::f32::consts::PI);
         wp.boomerangs[0] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id: 1,
             owner_id: 0,
@@ -5130,6 +5411,7 @@ mod tests {
         place_player(&mut w, 0, -10.0, 0.0, 0.0);
         place_player(&mut w, 1, 0.0, 0.0, 0.0);
         w.boomerangs[0] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id: 1,
             owner_id: 0,
@@ -5158,6 +5440,7 @@ mod tests {
         place_player(&mut wl, 0, -10.0, 0.0, 0.0);
         place_player(&mut wl, 1, -0.1, 0.0, 0.0);
         wl.boomerangs[0] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id: 1,
             owner_id: 0,
@@ -5179,6 +5462,7 @@ mod tests {
         place_player(&mut ws, 1, 1.0, 0.0, std::f32::consts::PI);
         ws.players[1].grant_powerup(PowerUpKind::Shield, 3, 2);
         ws.boomerangs[0] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id: 1,
             owner_id: 0,

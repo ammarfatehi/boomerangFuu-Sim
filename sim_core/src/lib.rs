@@ -234,6 +234,8 @@ impl SimCore {
             pd.set_item("falling", p.is_falling)?;
             pd.set_item("fall_timer", p.fall_timer)?;
             pd.set_item("fall_duration", p.fall_duration)?;
+            pd.set_item("lunging", p.is_lunging)?;
+            pd.set_item("stunned", p.stun_timer > 0.0)?;
             pd.set_item("charging", p.charging)?;
             pd.set_item("aim_timer", p.charge_timer)?;
             pd.set_item("charge_level", (p.charge_timer / charge_max).clamp(0.0, 1.0))?;
@@ -244,6 +246,23 @@ impl SimCore {
             players_list.append(pd)?;
         }
         frame.set_item("players", players_list)?;
+        if !self.world.moving_walls.is_empty() {
+            let mw = PyList::empty(py);
+            for (i, st) in self.world.moving_walls.iter().enumerate() {
+                let wi = self.world.arena.moving_walls[i].wall_index;
+                let (cx, cy) = self.world.arena.solid_walls[wi].center().unwrap_or((0.0, 0.0));
+                let d = PyDict::new(py);
+                d.set_item("wall_index", wi)?;
+                d.set_item("x", cx)?;
+                d.set_item("y", cy)?;
+                d.set_item("pos_index", st.pos_index)?;
+                d.set_item("state", format!("{:?}", st.phase))?;
+                d.set_item("move_percent", st.move_percent)?;
+                mw.append(d)?;
+            }
+            frame.set_item("moving_walls", mw)?;
+            frame.set_item("switch_cooldowns", self.world.switch_cd.clone())?;
+        }
 
         let booms_list = PyList::empty(py);
         for (slot, b) in self.world.boomerangs.iter().enumerate() {
@@ -1001,6 +1020,7 @@ impl SimCore {
         let speed_limit = spd.max(45.0 / d_scale);
         let fuse_s = self.world.constants.powerups.explosive.fuse_after_impact_s;
         self.world.boomerangs[slot] = Boomerang {
+            teleport_lock: 0,
             active: true,
             id,
             owner_id: owner_id as u8,

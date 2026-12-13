@@ -904,5 +904,166 @@
       "x": 4.7467,
       "y": 8.658
     }
+  ],
+  "moving_walls": [
+    {
+      "wall_index": 7,
+      "positions": [
+        {
+          "x": -0.2848,
+          "y": -8.5441
+        },
+        {
+          "x": -0.2848,
+          "y": -5.5537
+        }
+      ],
+      "move_dur": 0.2,
+      "pre_move_dur": 0.2
+    },
+    {
+      "wall_index": 9,
+      "positions": [
+        {
+          "x": 8.8289,
+          "y": 10.5377
+        },
+        {
+          "x": 5.4113,
+          "y": 10.5377
+        }
+      ],
+      "move_dur": 0.2,
+      "pre_move_dur": 0.2
+    },
+    {
+      "wall_index": 8,
+      "positions": [
+        {
+          "x": 1.424,
+          "y": 0.2848
+        },
+        {
+          "x": -1.9936,
+          "y": 0.2848
+        }
+      ],
+      "move_dur": 0.2,
+      "pre_move_dur": 0.2
+    }
+  ],
+  "switches": [
+    {
+      "x": -0.5981,
+      "y": 1.9936,
+      "up_x": -1.0,
+      "up_y": 0.0,
+      "shape": {
+        "type": "obb",
+        "cx": -1.1677,
+        "cy": 1.9936,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 1.5708
+      },
+      "cooldown": 0.5,
+      "targets": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "x": 1.7088,
+      "y": -6.8159,
+      "up_x": 0.0,
+      "up_y": 1.0,
+      "shape": {
+        "type": "obb",
+        "cx": 1.7088,
+        "cy": -6.2463,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 0.0
+      },
+      "cooldown": 0.5,
+      "targets": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "x": 6.8011,
+      "y": 8.8289,
+      "up_x": -1.0,
+      "up_y": 0.0,
+      "shape": {
+        "type": "obb",
+        "cx": 6.2315,
+        "cy": 8.8289,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 1.5708
+      },
+      "cooldown": 0.5,
+      "targets": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "x": -5.4113,
+      "y": -3.4267,
+      "up_x": -0.0,
+      "up_y": -1.0,
+      "shape": {
+        "type": "obb",
+        "cx": -5.4113,
+        "cy": -3.9964,
+        "half_w": 0.5696,
+        "half_h": 0.5696,
+        "angle_rad": 3.14159
+      },
+      "cooldown": 0.5,
+      "targets": [
+        0,
+        1,
+        2
+      ]
+    }
+  ],
+  "teleportals": [
+    {
+      "shape": {
+        "type": "obb",
+        "cx": 12.987,
+        "cy": 1.9936,
+        "half_w": 1.0823,
+        "half_h": 0.1994,
+        "angle_rad": 1.5708
+      },
+      "exit_x": -10.2529,
+      "exit_y": -5.1265,
+      "exit_up_x": 1.0,
+      "exit_up_y": 0.0,
+      "exit_thickness": 0.55
+    },
+    {
+      "shape": {
+        "type": "obb",
+        "cx": -10.139,
+        "cy": -5.1265,
+        "half_w": 1.0823,
+        "half_h": 0.1994,
+        "angle_rad": -1.5708
+      },
+      "exit_x": 13.1009,
+      "exit_y": 1.9936,
+      "exit_up_x": -1.0,
+      "exit_up_y": 0.0,
+      "exit_thickness": 0.55
+    }
   ]
 }

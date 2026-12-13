@@ -28,6 +28,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+try:  # macOS IOKit HID reader: bypasses the browser's ~16 ms Gamepad API sampling
+    from native_gamepad import get_native_gamepad
+except Exception:  # noqa: BLE001
+    get_native_gamepad = None  # type: ignore[assignment]
+
+NATIVE_GAMEPAD_ENABLED = os.environ.get("BFU_NATIVE_GAMEPAD", "1") != "0"
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VIEWER_DIST = REPO_ROOT / "viewer" / "dist"
 REPLAYS_DIR = REPO_ROOT / "replays"
@@ -459,6 +466,13 @@ async def handle_ws_playtest(
 
     bot_classes = bots_or_err
     latest_action = [0.0, 0.0, 0.0, 0.0, 0.0]
+    # Low-latency input path: the client streams inputs as soon as they change (up to
+    # ~250 Hz), so several messages can arrive between two 60 Hz sim ticks. Edge-triggered
+    # buttons (dash, slash) are latched until the next tick consumes them so a quick tap is
+    # never overwritten by a later "released" message. `latest_seq` is echoed back in each
+    # frame so the client can reconcile its local movement prediction.
+    sticky_press = [0.0, 0.0]
+    latest_seq = -1
     restart_req: dict[str, Any] = {
         "pending": False,
         "arena": arena_id,
@@ -498,7 +512,7 @@ async def handle_ws_playtest(
         return env, obs, bots, mode_key, n_active, is_dummies, resolved_powerups
 
     async def recv_loop() -> None:
-        nonlocal closed, latest_action
+        nonlocal closed, latest_action, latest_seq
         while not closed:
             msg = await read_ws_message(reader)
             if msg is None:
@@ -530,6 +544,13 @@ async def handle_ws_playtest(
                             1.0 if float(raw[3]) >= 0.5 else 0.0,
                             1.0 if float(raw[4]) >= 0.5 else 0.0,
                         ]
+                        if latest_action[3] > 0.0:
+                            sticky_press[0] = 1.0
+                        if latest_action[4] > 0.0:
+                            sticky_press[1] = 1.0
+                        seq = data.get("seq")
+                        if isinstance(seq, int):
+                            latest_seq = seq
                 elif mtype == "restart":
                     req_arena = data.get("arena_id") or data.get("arena")
                     if isinstance(req_arena, str) and req_arena:
@@ -569,6 +590,43 @@ async def handle_ws_playtest(
                         restart_req["pending"] = True
 
     recv_task = asyncio.create_task(recv_loop())
+
+    # ---- Native HID gamepad (server-side, lowest latency path) ----------------
+    pad = get_native_gamepad() if (NATIVE_GAMEPAD_ENABLED and get_native_gamepad) else None
+    loop = asyncio.get_running_loop()
+    pad_prev = {"dash": False, "slash": False, "restart": False}
+
+    def _push_pad(st: Any) -> None:
+        if closed:
+            return
+        mx, my = st.move()
+        msg = {
+            "type": "pad",
+            "seq": st.seq,
+            "connected": st.connected,
+            "name": st.name,
+            "hz": round(st.report_hz, 1),
+            "action": [round(mx, 4), round(my, 4), 1.0 if st.throw else 0.0,
+                       1.0 if st.dash else 0.0, 1.0 if st.slash else 0.0],
+        }
+        with contextlib.suppress(Exception):
+            writer.write(encode_ws_frame(json.dumps(msg, separators=(",", ":")).encode(), opcode=0x1))
+
+    def _on_pad(st: Any) -> None:  # called on the HID thread
+        def apply() -> None:
+            if st.dash and not pad_prev["dash"]:
+                sticky_press[0] = 1.0
+            if st.slash and not pad_prev["slash"]:
+                sticky_press[1] = 1.0
+            if st.restart and not pad_prev["restart"]:
+                restart_req["pending"] = True
+            pad_prev.update(dash=st.dash, slash=st.slash, restart=st.restart)
+            _push_pad(st)
+        loop.call_soon_threadsafe(apply)
+
+    if pad is not None:
+        pad.add_listener(_on_pad)
+        _push_pad(pad.state())
 
     try:
         env, obs, bots, bot_mode, active_players, passive_dummies, powerups_enabled = create_match(
@@ -637,10 +695,30 @@ async def handle_ws_playtest(
 
             if not match_done:
                 actions: dict[str, Any] = {}
+                p0_action = list(latest_action)
+                p0_action[3] = max(p0_action[3], sticky_press[0])
+                p0_action[4] = max(p0_action[4], sticky_press[1])
+                sticky_press[0] = 0.0
+                sticky_press[1] = 0.0
+                applied_seq = latest_seq
+                applied_pad_seq = -1
+                if pad is not None:
+                    ps = pad.state()
+                    if ps.connected:
+                        applied_pad_seq = ps.seq
+                        pmx, pmy = ps.move()
+                        if pmx or pmy:
+                            p0_action[0], p0_action[1] = pmx, pmy
+                        if ps.throw:
+                            p0_action[2] = 1.0
+                        if ps.dash:
+                            p0_action[3] = 1.0
+                        if ps.slash:
+                            p0_action[4] = 1.0
                 active_agents = list(env.agents)
                 for agent_name in active_agents:
                     if agent_name == "player_0":
-                        actions[agent_name] = np.array(latest_action, dtype=np.float32)
+                        actions[agent_name] = np.array(p0_action, dtype=np.float32)
                     elif passive_dummies:
                         actions[agent_name] = np.zeros(5, dtype=np.float32)
                     else:
@@ -672,6 +750,8 @@ async def handle_ws_playtest(
                     {
                         "type": "frame",
                         "frame": snapshot,
+                        "input_seq": applied_seq,
+                        "pad_seq": applied_pad_seq,
                         "done": done,
                         "winner_id": winner_id,
                     },
@@ -692,6 +772,8 @@ async def handle_ws_playtest(
     finally:
         closed = True
         recv_task.cancel()
+        if pad is not None:
+            pad.remove_listener(_on_pad)
 
 
 # ---------------------------------------------------------------------------
@@ -749,6 +831,8 @@ async def handle_client(
 
 async def run_server(host: str, port: int) -> None:
     server = await asyncio.start_server(handle_client, host, port)
+    if NATIVE_GAMEPAD_ENABLED and get_native_gamepad is not None:
+        get_native_gamepad()  # start HID thread early so the pad is ready on first connect
     addrs = ", ".join(str(sock.getsockname()) for sock in (server.sockets or []))
     print(f"[playtest_server] Serving Boomerang Fu Spectator & Playtest on http://{host}:{port} ({addrs})")
     print(f"[playtest_server] viewer/dist: {'found' if VIEWER_DIST.is_dir() else 'missing (run npm run build)'}")

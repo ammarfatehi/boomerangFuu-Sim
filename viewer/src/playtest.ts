@@ -25,6 +25,42 @@ export interface PlaytestCallbacks {
   onError: (message: string) => void;
 }
 
+const INPUT_POLL_MS = 4;
+const NO_PAD = {
+  connected: false,
+  name: '',
+  isSwitchPro: false,
+  stickX: 0,
+  stickY: 0,
+  stickActive: false,
+  dpadX: 0,
+  dpadY: 0,
+  throwHold: false,
+  dashHeld: false,
+  dashPressed: false,
+  slashHeld: false,
+  slashPressed: false,
+  restartPressed: false,
+};
+const HEARTBEAT_MS = 50;
+
+// Movement constants mirrored from sim_core (data/game_constants.json, Actor.cs) for
+// client-side prediction of the local player's response to not-yet-simulated input.
+const SIM_DT = 1 / 60;
+const WORLD_SCALE = 1.7556;
+const WALK_FORCE_ARMED = 200 / WORLD_SCALE;
+const WALK_FORCE_UNARMED = 230 / WORLD_SCALE;
+const BASE_DRAG = 11.0;
+const TURN_RATE = 12.0;
+const MAX_PREDICT_S = 0.1;
+
+function normalizeAngle(rad: number): number {
+  let a = rad % (Math.PI * 2);
+  if (a > Math.PI) a -= Math.PI * 2;
+  if (a <= -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
 export class PlaytestClient {
   private ws: WebSocket | null = null;
   private cb: PlaytestCallbacks;
@@ -46,6 +82,26 @@ export class PlaytestClient {
   private p0Charging = false;
   private lastMoveAngle = 0;
   private chargeAimAngle: number | null = null;
+
+  // Low-latency input streaming + local movement prediction for player_0.
+  private inputSeq = 0;
+  private lastSentKey = '';
+  private lastSentAt = 0;
+  private ackSeq = -1;
+  private inputHistory: Array<{ seq: number; t: number; mx: number; my: number }> = [];
+  public predictionEnabled = true;
+
+  // Native HID gamepad streamed from the server (bypasses browser Gamepad API sampling).
+  private padActive = false;
+  private padSeq = -1;
+  private padAck = -1;
+  private padHistory: Array<{ seq: number; t: number; mx: number; my: number }> = [];
+  private padHz = 0;
+
+  // Latency instrumentation: time from an input change arriving in JS to the end of the
+  // render call that first drew it (excludes OS compositor/display scan-out).
+  private pendingInputAt: number | null = null;
+  private latencySamples: number[] = [];
 
   // Switch Pro Controller / standard W3C Gamepad API support
   private gamepad: GamepadController;
@@ -225,6 +281,13 @@ export class PlaytestClient {
           winner_id?: number | null;
           done?: boolean;
           message?: string;
+          input_seq?: number;
+          pad_seq?: number;
+          seq?: number;
+          connected?: boolean;
+          name?: string;
+          hz?: number;
+          action?: number[];
         };
         if (msg.type === 'error') {
           this.cb.onError(msg.message ?? 'Playtest server error');
@@ -268,7 +331,16 @@ export class PlaytestClient {
           this.cb.onSettings?.(msg.powerups_enabled);
           return;
         }
+        if (msg.type === 'pad') {
+          this.handleNativePad(msg);
+          return;
+        }
         if (msg.type === 'frame' && msg.frame) {
+          if (typeof msg.input_seq === 'number') this.acknowledgeInput(msg.input_seq);
+          if (typeof msg.pad_seq === 'number' && msg.pad_seq >= 0) {
+            this.padAck = msg.pad_seq;
+            PlaytestClient.pruneHistory(this.padHistory, msg.pad_seq);
+          }
           this.syncPlayer0State(msg.frame);
           this.triggerFrameHaptics(msg.frame);
           this.cb.onFrame(msg.frame, msg.winner_id ?? null, Boolean(msg.done));
@@ -327,6 +399,9 @@ export class PlaytestClient {
     this.p0BoomerangsHeld = 1;
     this.p0Charging = false;
     this.lastHapticTick = -1;
+    this.padActive = false;
+    this.padHistory = [];
+    this.padAck = -1;
     if (this.ws) {
       try {
         this.ws.close();
@@ -357,19 +432,16 @@ export class PlaytestClient {
     ];
     if (!relevant.includes(code)) return false;
 
-    const isNew = !this.keys.has(code);
     this.keys.add(code);
     if (code === 'ShiftLeft' || code === 'ShiftRight') this.dashLatch = true;
     if (code === 'KeyE' || code === 'KeyJ') this.slashLatch = true;
-    // Send presses right away instead of waiting up to 16 ms for the next input tick.
-    // (Releases still go out on the tick, so a quick tap's latched dash/slash can't be
-    // overwritten by its own key-up before the server reads it.)
-    if (isNew) this.sendInput();
+    this.pumpInput();
     return true;
   }
 
   public handleKeyUp(code: string): void {
     this.keys.delete(code);
+    if (this.connected) this.pumpInput();
   }
 
   private syncPlayer0State(frame: FrameSnapshot): void {
@@ -416,15 +488,24 @@ export class PlaytestClient {
 
   private startInputLoop(): void {
     this.stopInputLoop();
-    this.sendTimer = window.setInterval(() => this.sendInput(), 1000 / 60);
+    this.inputHistory = [];
+    this.ackSeq = -1;
+    this.lastSentKey = '';
+    // Poll as fast as the browser allows (~4 ms) and transmit immediately on change instead
+    // of a fixed 60 Hz cadence: removes up to a full frame of input sampling delay.
+    this.sendTimer = window.setInterval(() => this.pumpInput(), INPUT_POLL_MS);
   }
 
-  private sendInput(): void {
+  /** Sample keyboard + gamepad and send to the server if the action changed (or as a heartbeat). */
+  public pumpInput(): void {
     {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 
+      const now = performance.now();
 
-      const gp = this.gamepad.poll();
+      // When the server streams the controller natively, don't double-read it via the
+      // (16 ms sampled) browser Gamepad API.
+      const gp = this.padActive ? NO_PAD : this.gamepad.poll();
       if (gp.restartPressed) {
         this.restart();
       }
@@ -495,13 +576,142 @@ export class PlaytestClient {
       this.dashLatch = false;
       this.slashLatch = false;
 
+      const key = `${mx.toFixed(3)},${my.toFixed(3)},${throwHold},${dash},${slash}`;
+      if (key === this.lastSentKey && now - this.lastSentAt < HEARTBEAT_MS) return;
+      this.lastSentKey = key;
+      this.lastSentAt = now;
+      const seq = ++this.inputSeq;
+      if (!this.padActive && this.pendingInputAt === null) this.pendingInputAt = now;
+      this.inputHistory.push({ seq, t: now, mx, my });
+      if (this.inputHistory.length > 256) this.inputHistory.splice(0, this.inputHistory.length - 256);
+
       this.ws.send(
         JSON.stringify({
           type: 'input',
+          seq,
           action: [mx, my, throwHold, dash, slash],
         }),
       );
     }
+  }
+
+  /** Call right after rendering a frame. */
+  public noteRendered(now: number): void {
+    if (this.pendingInputAt === null) return;
+    this.latencySamples.push(now - this.pendingInputAt);
+    if (this.latencySamples.length > 120) this.latencySamples.shift();
+    this.pendingInputAt = null;
+  }
+
+  public latencyReport(): { source: string; p50: number; p90: number; n: number } {
+    const xs = [...this.latencySamples].sort((x, y) => x - y);
+    const q = (p: number) => (xs.length ? xs[Math.min(xs.length - 1, Math.floor(xs.length * p))] : 0);
+    const source = this.padActive ? `native HID ${this.padHz ? this.padHz.toFixed(0) + 'Hz' : ''}` : 'browser input';
+    return { source, p50: q(0.5), p90: q(0.9), n: xs.length };
+  }
+
+  private acknowledgeInput(seq: number): void {
+    this.ackSeq = seq;
+    PlaytestClient.pruneHistory(this.inputHistory, seq);
+  }
+
+  /** Keep the newest acknowledged entry as the baseline; drop older ones. */
+  private static pruneHistory(hist: Array<{ seq: number }>, seq: number): void {
+    let firstKeep = 0;
+    for (let i = 0; i < hist.length; i++) {
+      if (hist[i].seq <= seq) firstKeep = i;
+      else break;
+    }
+    if (firstKeep > 0) hist.splice(0, firstKeep);
+  }
+
+  private handleNativePad(msg: { seq?: number; connected?: boolean; name?: string; hz?: number; action?: number[] }): void {
+    const wasActive = this.padActive;
+    this.padActive = Boolean(msg.connected);
+    if (!this.padActive) {
+      this.padHistory = [];
+      this.padAck = -1;
+      if (wasActive) this.gamepad.refreshConnectionState();
+      return;
+    }
+    if (!wasActive) {
+      this.cb.onStatus('connected', `Native HID controller: ${msg.name ?? 'Gamepad'}`);
+    }
+    const seq = typeof msg.seq === 'number' ? msg.seq : this.padSeq + 1;
+    if (seq === this.padSeq) return;
+    this.padSeq = seq;
+    const a = msg.action ?? [0, 0];
+    const t = performance.now();
+    if (typeof msg.hz === 'number' && msg.hz > 0) this.padHz = msg.hz;
+    if (this.pendingInputAt === null) this.pendingInputAt = t;
+    this.padHistory.push({ seq, t, mx: a[0] ?? 0, my: a[1] ?? 0 });
+    if (this.padHistory.length > 256) this.padHistory.splice(0, this.padHistory.length - 256);
+  }
+
+  /**
+   * Client-side prediction for player_0. The server only reflects an input after it reaches
+   * the next 60 Hz tick and the frame comes back. We integrate the *difference* between the
+   * local (unacknowledged) input and the input the server last applied using the sim's own
+   * walk-force/drag/turn equations, and add it on top of the authoritative state. When the
+   * inputs agree the offset is exactly zero, so there is no drift or wall overlap; as soon as
+   * the server acknowledges the input the offset collapses into the authoritative position.
+   */
+  public predictFrame(frame: FrameSnapshot): FrameSnapshot {
+    if (!this.predictionEnabled || !this.connected) return frame;
+    const usePad = this.padActive && this.padAck >= 0;
+    const hist = usePad ? this.padHistory : this.inputHistory;
+    const ack = usePad ? this.padAck : this.ackSeq;
+    if (ack < 0 || hist.length < 2 || hist[0].seq > ack) return frame;
+    const base = hist[0];
+    const idx = frame.players.findIndex((p) => p.id === 0);
+    if (idx < 0) return frame;
+    const p0 = frame.players[idx];
+    if (!p0.alive || p0.dashing || p0.falling || p0.slashing) return frame;
+
+    const now = performance.now();
+    const t0 = hist[1].t;
+    let horizon = Math.min(MAX_PREDICT_S, Math.max(0, (now - t0) / 1000));
+    if (horizon <= 0) return frame;
+
+    const force = p0.charging ? 0 : p0.boomerangs_held > 0 ? WALK_FORCE_ARMED : WALK_FORCE_UNARMED;
+    let dvx = 0;
+    let dvy = 0;
+    let dx = 0;
+    let dy = 0;
+    let fA = p0.facing;
+    let fB = p0.facing;
+    const baseMag = Math.hypot(base.mx, base.my);
+    const baseAng = Math.atan2(base.my, base.mx);
+    let j = 1;
+    let t = t0;
+    while (horizon > 1e-6) {
+      const h = Math.min(SIM_DT, horizon);
+      horizon -= h;
+      while (j + 1 < hist.length && hist[j + 1].t <= t) j++;
+      const cur = hist[j];
+      const k = Math.max(0, 1 - BASE_DRAG * h);
+      dvx = (dvx + (cur.mx - base.mx) * force * h) * k;
+      dvy = (dvy + (cur.my - base.my) * force * h) * k;
+      dx += dvx * h;
+      dy += dvy * h;
+      const s = Math.min(1, h * TURN_RATE);
+      if (Math.hypot(cur.mx, cur.my) > 1e-6) {
+        fA = normalizeAngle(fA + normalizeAngle(Math.atan2(cur.my, cur.mx) - fA) * s);
+      }
+      if (baseMag > 1e-6) {
+        fB = normalizeAngle(fB + normalizeAngle(baseAng - fB) * s);
+      }
+      t += h * 1000;
+    }
+
+    const players = frame.players.slice();
+    players[idx] = {
+      ...p0,
+      x: p0.x + dx,
+      y: p0.y + dy,
+      facing: normalizeAngle(p0.facing + normalizeAngle(fA - fB)),
+    };
+    return { ...frame, players };
   }
 
   private stopInputLoop(): void {
