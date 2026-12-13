@@ -215,8 +215,9 @@ export class DeathEffects {
     }
     holder.add(bottom);
     this.parent.add(holder);
-    // real footage: sliced halves are still on the ground 1.35 s+ after the hit (clip ends there)
-    const life = kind === 'sliced' ? 3.5 : BURNT_LEN + 0.2;
+    // real footage (real_disc_landing_close.mp4): sliced corpses stay until the round ends;
+    // Renderer3D.resetEffects clears them when the next round starts.
+    const life = kind === 'sliced' ? 600 : BURNT_LEN + 0.2;
     // Top half flies away from the attacker; without one, backward from the victim's facing.
     let knock: [number, number] = [-1, 0];
     if (from) {
@@ -280,7 +281,7 @@ export class DeathEffects {
         if (base && sm.color) sm.color.copy(base).lerp(BURNT_COLOR, k);
       }
     }
-    const fadeStart = c.kind === 'sliced' ? 3.0 : BURNT_LEN;
+    const fadeStart = c.kind === 'sliced' ? 599.5 : BURNT_LEN;
     const s = t > fadeStart ? Math.max(0.01, 1 - (t - fadeStart) / (c.life - fadeStart)) : 1;
     c.holder.scale.setScalar(s);
     if (c.planes.length) {
