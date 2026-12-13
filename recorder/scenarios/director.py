@@ -291,6 +291,53 @@ class Director:
         b.send({"cmd": "stop_match"})
         self.stop_video()
 
+    def landing(self) -> None:
+        """Close-up reference for a disc landing: player 1 throws into open floor, player 0 kills it
+        with a lunge right after, so the disc goes Free and slides to Dropped untouched. A third
+        player keeps the round going. Logs the Dropped tick and its video time."""
+        b = self.b
+        b.send({"cmd": "subscribe"})
+        b.send({"cmd": "start_match", "bots": 3, "difficulty": "easy", "map": "LevelEnclosed",
+                "powerups": False, "homing": False, "record": True, "showcase": False})
+        self.start_video("real_disc_landing_raw", 75)
+        self.wait_playing()
+        b.send({"cmd": "take_control", "slots": [0, 1, 2], "delay_ticks": 0})
+        b.wait_ticks(80)
+        for trial in range(4):
+            self.steer_to(2, (-14.0, -14.0), timeout=4)
+            self.steer_to(1, (0.0, 0.0), timeout=5)
+            self.steer_to(0, (-2.2, 0.0), timeout=5)
+            p1 = b.player(1)
+            if not p1 or p1["state"] != "Alive" or p1["boomerangs_held"] < 1:
+                self.log("landing_skip", p1=bool(p1))
+                b.wait_ticks(60)
+                continue
+            known = {d["id"] for d in (b.state or {}).get("discs", [])}
+            self.throw(1, (0, 1), 12, f"landing_throw_{trial}")
+            b.wait_ticks(4)
+            x0, y0 = self.pos(0); x1, y1 = self.pos(1)
+            d = unit(x1 - x0, y1 - y0)
+            b.act(0, d); b.wait_ticks(2)
+            b.act(0, d, attack=True); self.log("landing_kill_lunge", slot=0, dist=round(math.hypot(x1 - x0, y1 - y0), 2)); b.wait_ticks(3)
+            b.act(0, (0, 0))
+            t = time.time(); dropped = False
+            while time.time() - t < 6:
+                s = b.state or {}
+                p1 = b.player(1)
+                disc = next((x for x in s.get("discs", []) if x["id"] not in known), None)
+                if disc and disc["movement"] == "Dropped":
+                    self.log("disc_dropped", pos=disc["pos"], p1_state=p1["state"] if p1 else None)
+                    dropped = True
+                    break
+                b.wait_ticks(1)
+            if dropped:
+                b.wait_ticks(120)
+                break
+            self.wait_disc_back(1)
+        b.send({"cmd": "release_control"})
+        b.send({"cmd": "stop_match"})
+        self.stop_video()
+
     def finish(self) -> None:
         with open(os.path.join(self.out, "director_log.json"), "w") as f:
             json.dump({"t0": self.t0, "events": self.events,
