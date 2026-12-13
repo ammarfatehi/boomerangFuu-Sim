@@ -1,23 +1,24 @@
-# Real-game 60 fps clips (LevelRooms, 1600x900)
+# Real-game 60 fps clips (LevelRooms, 1600x900, real Local Play match)
 
-Recorded via BfuBridge scripted control (`recorder/scenarios/director.py`). The mp4s are gitignored (game footage), so they exist only on this Mac. Times are seconds into each clip. Event logs and tick-to-video maps: `director_log_{showcase,powerups,fall}.json`. Recordings: `recordings/scripted_showcase_*`, `recordings/scripted_powerups/`, `recordings/scripted_fall*`.
+These were recorded through BfuBridge with `start_match {"showcase": false}`. That gives a real match with the gameplay camera, CONTROLS/READY/GO screens and the round-end trophy screen. The old clips came from the title-screen attract demo and have been replaced. The `continue_round` bridge command presses Continue on CONTROLS and on the round-end screen; `recorder/scenarios/director.py` does this automatically. The mp4s are gitignored, so they exist only on this Mac. Times below are seconds into each clip.
 
 | clip | action at | notes |
 |---|---|---|
-| real_dash.mp4 | 0.55 s | dash to the right (+x), lands about 0.3 s later |
-| real_slash_armed.mp4 | 0.47 s | armed slash to the left |
-| real_aim_charge_1s_throw.mp4 | aim 0.45 s, release 1.45 s | 1 s hold, facing south |
-| real_throw_charge_series.mp4 | first aim at 0.47 s | 16 throws: holds of 1, 18, 36 and 60 ticks × directions E, N, W, S. Exact times are in director_log_showcase.json (subtract 24.6 s) |
-| real_stun_parry_clash.mp4 | 0.49 s | simultaneous slashes cause a clash; both stunned for 0.4 s with pushback |
-| real_disc_kill_sliced.mp4 | 0.8 s | slot 0 killed by a thrown disc (sliced) |
-| real_victory_pose.mp4 / _2 | whole clip | end-of-round victory pose |
-| real_spawn_round_start.mp4 / _2 | about 0.5 s | next-round spawn-in |
-| real_fall_into_water.mp4 | fall starts about 1.4 s | (fall scenario, carrot) |
-| real_fall_into_water_2.mp4 | fall starts 0.73 s, dead at 1.41 s | (showcase round 2) |
-| real_book_idle_pickup.mp4 | book visible from 0.7 s, picked up (explosive) at 2.7 s | powerups match round 8 |
-| real_shield_on_spawn_and_break.mp4 | shields from round start, break at 3.2 s and 3.4 s | the shield powerup is on at spawn |
-| real_explosion_kill.mp4 | explosion at about 0.7 s (burnt) | round 8 |
-| real_explosion_kill_2.mp4 | about 0.67 s | round 9 |
-| real_disc_landing.mp4 | Free at 0.26 s, Dropped at 0.71 s | disc lands on the ground |
+| real_dash.mp4 | 0.5 s | dash to +x |
+| real_slash_armed.mp4 | 0.5 s | armed slash to -x (teal popsicle) |
+| real_aim_charge_1s_throw.mp4 | aim 0.47 s, release 1.48 s | 1 s hold facing south |
+| real_throw_charge_series.mp4 | see director_log_showcase.json minus 17.3 s | 16 throws: holds of 1, 18, 36 and 60 ticks × directions E, N, W, S. Recording: recordings/scripted_showcase_round_20261213_022116_949_r1_LevelRooms.jsonl |
+| real_stun_parry_clash.mp4 | stun begins 0.56 s (0.4 s) | simultaneous slashes cause a clash with pushback |
+| real_disc_kill_sliced.mp4 | 0.69 s | carrot killed by a thrown disc; the disc drops at 1.04 s |
+| real_victory_pose.mp4 / _2 | circle wipe onto the winner at about 1 s, then the trophy screen | round end |
+| real_spawn_round_start.mp4 / _2 | READY/GO at 0–1 s | |
+| real_fall_into_water.mp4 | Falling at 0.6 s, Dead at 1.28 s | west pool |
+| real_book_idle_pickup.mp4 | pickup at 0.8 s (fire) | powerups_a round 7; idle book visible before that |
+| real_book_idle_pickup_2.mp4 | book from 0.0 s, pickup at 2.16 s (teleport) | powerups_a round 8 |
+| real_shield_on_spawn_and_break.mp4 | breaks at 3.4 s, 4.3 s | shields active from round start |
+| real_explosion_and_shield_pickup.mp4 | explosion at about 0.6 s (no kill), shield pickup at about 0.7 s | powerups_b round 8 |
+| real_disc_landing.mp4 | Dropped at about 0.73 s | |
 
-Full source videos: real_showcase.mp4, real_powerups.mp4, real_fall_spawn_victory.mp4.
+Missing: a burnt (explosion) **kill**. No bot landed one in two powerup matches.
+real_fall_rec1.mp4 was already truncated when I copied it at 16:35, because it was copied while still being written. It has been removed; use real_fall_into_water.mp4 instead.
+Full videos: real_showcase.mp4, real_powerups_a.mp4, real_powerups_b.mp4. Logs: director_log_*.json. Recordings: recordings/scripted_showcase_*, scripted_powerups/, scripted_powerups_b/.

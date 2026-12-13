@@ -206,6 +206,29 @@ namespace BfuBridge
                     break;
                 }
 
+                case "continue_round":
+                {
+                    var uim = Singleton<UIManager>.Instance;
+                    bool ok = false;
+                    // The first round of a real match shows the CONTROLS (Instructions) screen; StartMatch
+                    // waits until it is no longer the current menu.
+                    var cur = uim?.GetCurrentMenu();
+                    // Its UIResponse_Continue also unpauses the game (ShowInstructionPanels paused it).
+                    if (cur is UIMenuInstructions instr)
+                    {
+                        instr.UIResponse_Continue();
+                        ok = true;
+                    }
+                    var re = uim?.GetMenu(UIMenuBase.MenuType.RoundEnd) as UIMenuRoundEnd;
+                    if (!ok && re != null && re.gameObject.activeInHierarchy && uim.GetCurrentMenu() == re)
+                    {
+                        re.UIResponse_Continue();
+                        ok = true;
+                    }
+                    Server.SendLine(client, JsonConvert.SerializeObject(new { type = "ok", cmd = "continue_round", pressed = ok }));
+                    break;
+                }
+
                 case "start_match":
                 {
                     int bots = Mathf.Clamp(msg.Value<int?>("bots") ?? 4, 2, 6);
@@ -214,6 +237,10 @@ namespace BfuBridge
                     bool powerups = msg.Value<bool?>("powerups") ?? false;
                     bool homing = msg.Value<bool?>("homing") ?? true;
                     int scoreGoal = msg.Value<int?>("score_goal") ?? 99;
+                    // showcase=true runs the title-screen attract demo (logo overlay, no victory pose,
+                    // auto-advancing rounds). false = a real Local Play match; rounds then wait on the
+                    // RoundEnd menu until a "continue_round" command (or a button press).
+                    ShowcaseMatch = msg.Value<bool?>("showcase") ?? false;
                     bool record = msg.Value<bool?>("record") ?? RecordingEnabled;
                     RecordingEnabled = record;
                     CompetitiveMode = true;
@@ -358,6 +385,8 @@ namespace BfuBridge
             }
         }
 
+        public bool ShowcaseMatch;
+
         private IEnumerator StartBotMatchRoutine(int bots, string diffStr, string mapName, bool powerups, bool homing, int scoreGoal)
         {
             ApplyCompetitiveSettings();
@@ -403,7 +432,7 @@ namespace BfuBridge
             if (!Enum.TryParse<SettingsManager.BotDifficulty>(diffStr, ignoreCase: true, out var diff))
                 diff = SettingsManager.BotDifficulty.medium;
 
-            sm.showcaseMode = true;
+            sm.showcaseMode = ShowcaseMatch;
             sm.teamMatch = false;
             sm.matchType = SettingsManager.MatchType.DeathMatch;
             sm.SelectVictoryCondition(0);

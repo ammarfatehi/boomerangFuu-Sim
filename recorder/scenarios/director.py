@@ -36,6 +36,7 @@ class Bridge:
         self.replies: list[dict] = []
         self.lock = threading.Lock()
         self.tick_log: list[tuple[float, int, int]] = []  # (wall time, round, tick)
+        self.last_state_time = time.time()
         threading.Thread(target=self._reader, daemon=True).start()
 
     def _reader(self) -> None:
@@ -47,6 +48,7 @@ class Bridge:
             if "players" in m:
                 with self.lock:
                     self.state = m
+                    self.last_state_time = time.time()
                     if m["tick"] % 30 == 0:
                         self.tick_log.append((time.time(), m.get("round", 0), m["tick"]))
             else:
@@ -91,6 +93,16 @@ class Director:
         self.events: list[dict] = []
         self.t0 = 0.0
         self.ff: subprocess.Popen | None = None
+        threading.Thread(target=self._auto_continue, daemon=True).start()
+
+    def _auto_continue(self) -> None:
+        """Real (non-showcase) matches stop on the RoundEnd menu. Once the per-tick stream has been
+        quiet for 4 s (victory pose done, menu up) press Continue until the next round starts."""
+        while True:
+            time.sleep(1.0)
+            last = getattr(self.b, "last_state_time", None)
+            if last and time.time() - last > 4.0:
+                self.b.send({"cmd": "continue_round"})
 
     def log(self, name: str, **kw) -> None:
         s = self.b.state or {}
@@ -174,7 +186,7 @@ class Director:
         b = self.b
         b.send({"cmd": "subscribe"})
         b.send({"cmd": "start_match", "bots": 2, "difficulty": "easy", "map": "LevelRooms",
-                "powerups": False, "homing": False, "record": True})
+                "powerups": False, "homing": False, "record": True, "showcase": False})
         self.start_video("real_showcase", 230)
         self.wait_playing()
         b.send({"cmd": "take_control", "slots": [0, 1], "delay_ticks": 0})
@@ -251,7 +263,7 @@ class Director:
         b = self.b
         b.send({"cmd": "subscribe"})
         b.send({"cmd": "start_match", "bots": 2, "difficulty": "easy", "map": "LevelRooms",
-                "powerups": False, "homing": False, "record": True})
+                "powerups": False, "homing": False, "record": True, "showcase": False})
         self.start_video("real_fall_spawn_victory", 45)
         self.wait_playing()
         self.log("round1_spawn")
@@ -271,7 +283,7 @@ class Director:
         b = self.b
         b.send({"cmd": "subscribe"})
         b.send({"cmd": "start_match", "bots": 4, "difficulty": "hard", "map": "LevelRooms",
-                "powerups": True, "homing": True, "record": True})
+                "powerups": True, "homing": True, "record": True, "showcase": False})
         self.start_video("real_powerups", 150)
         self.wait_playing()
         self.log("powerups_match_playing")
