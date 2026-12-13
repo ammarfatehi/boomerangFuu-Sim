@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Whole-trace parity: replay real recordings in the sim and measure how far the sim drifts.
+
+Real -> sim loop (see recorder/validate/VALIDATION.md):
+  1. Record real rounds on the game (BfuBridge recorder -> recordings/*.jsonl). Each tick has
+     every player's input ("inp") and full state, plus every disc.
+  2. This script cuts each recording into windows. At each window start it loads the REAL state
+     (all players + all discs) into the sim, then free-runs it with ONLY the recorded inputs
+     (no re-syncing) and compares every player and disc against the recording, tick by tick.
+  3. It reports error curves per quantity, ranks the worst windows (where to look first), and
+     compares against a stored baseline, so a sim change that makes parity worse fails.
+
+Unlike sim_core_parity.py (reloads real state every tick) and freerun.py (one actor, one move),
+this follows everything at once over long windows, so it catches errors that build up and
+interactions (catches, bounces, hits).
+
+Notes / limits:
+  * Dash and slash presses are applied on the tick the real game starts the dash/lunge
+    (Update-timed in the game; same rule as sim_core_parity.py).
+  * Discs with no player owner are not loaded or compared (sim has no API for them yet).
+  * Discs are matched by owner and spawn order. A disc that exists in only one of the two
+    traces counts as a "disc existence" mismatch.
+  * Windows overlapping LevelMaze moving walls or a player death in the real trace are cut
+    short at that tick (deaths are compared, but nothing after them).
+
+usage:
+  python recorder/validate/trace_parity.py [files...] [--n 90] [--stride 60] [--max 200]
+  python recorder/validate/trace_parity.py --save-baseline      # record current numbers
+  python recorder/validate/trace_parity.py --check              # exit 1 if worse than baseline
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import math
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bfu_sim._sim_core import SimCore  # noqa: E402
+from sim_core_parity import DISC_STATES, D, _resolve_optional_arena, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
+from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd, unity_vec_to_arena  # noqa: E402
+
+BASELINE = Path(__file__).resolve().parent / "trace_parity_baseline.json"
+CHECKPOINTS = (10, 30, 60, 90)  # ticks into a window where errors are summarised
+DIVERGE_WU = 1.0  # a player/disc counts as diverged once its position error exceeds this
+
+
+def owner_slots(tick: dict) -> dict[int, int]:
+    """Recorded discs name their owner by player id; the sim uses the player's slot."""
+    return {int(p["id"]): int(p["slot"]) for p in tick["players"]}
+
+
+def load_window_state(sim: SimCore, a: dict, ad: dict) -> list[tuple[int, int, int]]:
+    """Load real tick `a` into the sim. Returns [(sim_slot, real_disc_id, owner)] for discs."""
+    sim.reset(0)
+    sim.debug_clear_boomerangs()
+    used = {int(p["slot"]) for p in a["players"]}
+    for j in range(6):  # recordings can have fewer than 6 players: park the rest, dead, far away
+        if j not in used:
+            sim.debug_set_player_kinematics(j, 1000.0 + 3 * j, 1000.0, 0, 0, 0.0, 0, False, False)
+    for p in a["players"]:
+        s = p["slot"]
+        x, y = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
+        vx, vy = unity_vec_to_arena(p["vel"][0], p["vel"][1], ad, scale=1.0 / D)
+        alive = p["state"] == "Alive"
+        held = int(p.get("has_discs", 0))
+        sim.debug_set_player_kinematics(s, x, y, vx, vy, facing_from_player(p, ad), held, alive, bool(p.get("is_disarmed", False)))
+        f: dict = {
+            "dashing": bool(p.get("is_dashing", False)),
+            "dash_timer": float(p.get("dash_timer", 0.2)),
+            "dash_cd": float(p.get("dash_cd", 0.0)),
+            "retrieve_charge": float(p.get("retrieve_charge", 0.0)),
+            "prev_throw_hold": bool(p.get("inp", {}).get("th", 0)),
+            "shield": bool(p.get("is_shielded", False)),
+            "slide_factor": float(p.get("slide_factor", 1.0)),
+            "attacks_left": int(p.get("attacks_left", held)),
+            "disarms_left": int(p.get("disarms_left", 1 if held == 0 else 0)),
+        }
+        if "aim_timer" in p:
+            f["charge_timer"] = float(p["aim_timer"])
+            f["is_aiming"] = f["charging"] = bool(p.get("is_aiming", False))
+        if "last_input_move" in p:
+            lmx, lmy = unity_vec_to_arena(p["last_input_move"][0], p["last_input_move"][1], ad, scale=1.0)
+            f["last_input_move_x"], f["last_input_move_y"] = lmx, lmy
+        if "vel_stored" in p:
+            f["vs_x"], f["vs_y"] = unity_vec_to_arena(p["vel_stored"][0], p["vel_stored"][1], ad, scale=1.0 / D)
+        sim.debug_set_player_fields(s, f)
+    discs = []
+    slot_of = owner_slots(a)
+    for dd in a.get("discs", []):
+        if dd.get("movement") not in DISC_STATES or int(dd["owner_id"]) not in slot_of:
+            continue
+        slot = len(discs)
+        bx, by = unity_pos_to_arena_pd(dd["pos"][0], dd["pos"][1], ad, wu_per_pd=D)
+        bvx, bvy = unity_vec_to_arena(dd["vel"][0], dd["vel"][1], ad, scale=1.0 / D)
+        tdx, tdy = unity_vec_to_arena(dd["throw_dir"][0], dd["throw_dir"][1], ad, scale=1.0)
+        sim.debug_set_boomerang(slot, slot_of[int(dd["owner_id"])], dd["movement"], {
+            "x": bx, "y": by, "vx": bvx, "vy": bvy, "throw_dir_x": tdx, "throw_dir_y": tdy,
+            "throw_timer": dd["throw_timer"], "throw_duration": dd["throw_dur"],
+            "return_timer": dd["return_timer"], "speed_limit": dd["speed_limit"] / D,
+            "aim_power": dd["aim_power"], "is_spinning": dd["is_spinning"],
+            "spin_angle_deg": dd["spin_angle"], "spin_timer": dd["spin_timer"],
+            "can_collide_with_owner": dd["can_collide_owner"],
+        })
+        discs.append((slot, int(dd["id"]), slot_of[int(dd["owner_id"])]))
+    return discs
+
+
+def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
+    inp = pb.get("inp", {})
+    mx, my = unity_vec_to_arena(float(inp.get("mx", 0.0)), float(inp.get("my", 0.0)), ad, scale=1.0)
+    dash = atk = 0.0
+    if pb.get("is_dashing") and not pa.get("is_dashing"):
+        mx, my = unity_vec_to_arena(pb["dash_dir"][0], pb["dash_dir"][1], ad, scale=1.0)
+        dash = 1.0
+    if pb.get("is_lunging") and not pa.get("is_lunging"):
+        mx, my = unity_vec_to_arena(pb["lunge_dir"][0], pb["lunge_dir"][1], ad, scale=1.0)
+        atk = 1.0
+    return [mx, my, float(inp.get("th", 0)), dash, atk]
+
+
+def match_discs(real: list[dict], sim: list[dict], ad: dict, slot_of: dict[int, int]) -> tuple[list[tuple[dict, dict]], int]:
+    """Pair real and sim discs per owner, nearest first. Returns (pairs, unmatched count)."""
+    pairs, unmatched = [], 0
+    by_owner_r, by_owner_s = defaultdict(list), defaultdict(list)
+    for d in real:
+        # Unowned discs (no player owner) can't be loaded into the sim yet: leave them out.
+        if d.get("movement") in DISC_STATES and int(d["owner_id"]) in slot_of:
+            by_owner_r[slot_of[int(d["owner_id"])]].append(d)
+    for b in sim:
+        by_owner_s[int(b["owner_id"])].append(b)
+    for o in set(by_owner_r) | set(by_owner_s):
+        rs, ss = list(by_owner_r[o]), list(by_owner_s[o])
+        while rs and ss:
+            best = None
+            for r in rs:
+                rx, ry = unity_pos_to_arena_pd(r["pos"][0], r["pos"][1], ad, wu_per_pd=D)
+                for s in ss:
+                    e = math.hypot(s["x"] - rx, s["y"] - ry)
+                    if best is None or e < best[0]:
+                        best = (e, r, s)
+            pairs.append((best[1], best[2]))
+            rs.remove(best[1])
+            ss.remove(best[2])
+        unmatched += len(rs) + len(ss)
+    return pairs, unmatched
+
+
+def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
+    consts = (REPO / "data/game_constants.json").read_text()
+    err = {k: [[] for _ in range(n)] for k in ("player_pos", "player_vel", "disc_pos", "disc_vel")}
+    disc_miss = [0] * n  # summed over ticks: (real discs + sim discs that found no partner)
+    alive_miss = [0] * n
+    diverge_at: list[int] = []
+    worst: list[tuple[float, str, int, str]] = []
+    windows = 0
+    for f in files:
+        if windows >= max_windows:
+            break
+        ticks = [json.loads(ln) for ln in open(f) if ln.strip()]
+        ticks = [t for t in ticks if t.get("type", "tick") == "tick"]
+        arena = _resolve_optional_arena(str(ticks[0].get("scene", ""))) if ticks else None
+        if arena is None:
+            continue
+        ad = load_arena_dict(arena)
+        zones = moving_wall_zones(ad)
+        sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
+        for i in range(0, len(ticks) - n - 1, stride):
+            if windows >= max_windows:
+                break
+            a = ticks[i]
+            if a.get("game_state") != "Playing" or not any(p["state"] == "Alive" for p in a["players"]):
+                continue
+            load_window_state(sim, a, ad)
+            windows += 1
+            first_div = None
+            worst_here = (0.0, "")
+            for k in range(n):
+                pa, b = ticks[i + k], ticks[i + k + 1]
+                act = np.zeros((6, 5), dtype=np.float32)
+                for p in b["players"]:
+                    act[p["slot"]] = action_for(pa["players"][p["slot"]], p, ad)
+                    inp = p.get("inp", {})
+                    # A tap throw (press+release inside one game frame) is logged as a one-tick
+                    # "tr" pulse with "th" never set. Mark throw as held on the previous tick so
+                    # the sim sees the release this tick, with no charge (aim_power 0).
+                    if inp.get("tr") and not inp.get("th"):
+                        sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
+                sim.step(act)
+                snap = sim.get_snapshot()
+                stop = False
+                for p in b["players"]:
+                    s = p["slot"]
+                    sp = snap["players"][s]
+                    real_alive = p["state"] == "Alive"
+                    if real_alive != bool(sp["alive"]):
+                        alive_miss[k] += 1
+                        stop = True
+                    if not real_alive or not pa["players"][s]["state"] == "Alive":
+                        continue
+                    rx, ry = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
+                    if in_zone(zones, rx, ry):
+                        stop = True
+                    e = math.hypot(sp["x"] - rx, sp["y"] - ry) * D
+                    rvx, rvy = unity_vec_to_arena(p["vel"][0], p["vel"][1], ad, scale=1.0 / D)
+                    err["player_pos"][k].append(e)
+                    err["player_vel"][k].append(math.hypot(sp["vx"] - rvx, sp["vy"] - rvy) * D)
+                    if e > worst_here[0]:
+                        worst_here = (e, f"player slot {s}")
+                    if first_div is None and e > DIVERGE_WU:
+                        first_div = k + 1
+                pairs, miss = match_discs(b.get("discs", []), snap["boomerangs"], ad, owner_slots(b))
+                disc_miss[k] += miss
+                for r, s in pairs:
+                    rx, ry = unity_pos_to_arena_pd(r["pos"][0], r["pos"][1], ad, wu_per_pd=D)
+                    e = math.hypot(s["x"] - rx, s["y"] - ry) * D
+                    rvx, rvy = unity_vec_to_arena(r["vel"][0], r["vel"][1], ad, scale=1.0 / D)
+                    err["disc_pos"][k].append(e)
+                    err["disc_vel"][k].append(math.hypot(s["vx"] - rvx, s["vy"] - rvy) * D)
+                    if e > worst_here[0]:
+                        worst_here = (e, f"disc owner {r['owner_id']} ({r['movement']})")
+                    if first_div is None and e > DIVERGE_WU:
+                        first_div = k + 1
+                if stop:
+                    break
+            diverge_at.append(first_div or n + 1)
+            worst.append((worst_here[0], Path(f).name, a["tick"], worst_here[1]))
+
+    def q(xs: list[float], p: float) -> float:
+        xs = sorted(xs)
+        return xs[min(len(xs) - 1, int(len(xs) * p))] if xs else float("nan")
+
+    summary: dict = {"windows": windows, "n": n, "stride": stride, "metrics": {}}
+    for name, per in err.items():
+        for c in CHECKPOINTS:
+            if c <= n and per[c - 1]:
+                summary["metrics"][f"{name}@{c}_mean"] = round(sum(per[c - 1]) / len(per[c - 1]), 3)
+                summary["metrics"][f"{name}@{c}_p90"] = round(q(per[c - 1], 0.9), 3)
+    summary["metrics"]["disc_existence_mismatch_per_window"] = round(sum(disc_miss) / max(1, windows), 3)
+    summary["metrics"]["alive_mismatch_per_window"] = round(sum(alive_miss) / max(1, windows), 3)
+    summary["metrics"]["median_ticks_to_diverge"] = q(diverge_at, 0.5) if diverge_at else None
+    summary["worst"] = [
+        {"err_wu": round(e, 2), "file": fn, "tick": t, "what": w} for e, fn, t, w in sorted(worst, reverse=True)[:15]
+    ]
+    summary["curves"] = {
+        name: [round(sum(per[k]) / len(per[k]), 3) if per[k] else None for k in range(n)] for name, per in err.items()
+    }
+    return summary
+
+
+# Metrics where bigger is better; everything else: smaller is better.
+HIGHER_IS_BETTER = {"median_ticks_to_diverge"}
+TOLERANCE = 0.05  # 5% slack (plus a small absolute floor) before calling it a regression
+
+
+def compare(cur: dict, base: dict) -> list[str]:
+    bad = []
+    for k, bv in base["metrics"].items():
+        cv = cur["metrics"].get(k)
+        if bv is None or cv is None or (isinstance(cv, float) and math.isnan(cv)):
+            continue
+        slack = max(abs(bv) * TOLERANCE, 0.02)
+        worse = cv < bv - slack if k in HIGHER_IS_BETTER else cv > bv + slack
+        if worse:
+            bad.append(f"{k}: {bv} -> {cv}")
+    return bad
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("files", nargs="*")
+    ap.add_argument("--n", type=int, default=90, help="ticks to free-run per window")
+    ap.add_argument("--stride", type=int, default=60, help="ticks between window starts")
+    ap.add_argument("--max", type=int, default=400, help="max windows")
+    ap.add_argument("--json", help="write the full summary (with error curves) here")
+    ap.add_argument("--save-baseline", action="store_true", help=f"write metrics to {BASELINE.name}")
+    ap.add_argument("--check", action="store_true", help="exit 1 if any metric is worse than the baseline")
+    args = ap.parse_args()
+    files = args.files or sorted(glob.glob(str(REPO / "recordings/*.jsonl")))
+    s = run(files, args.n, args.stride, args.max)
+
+    print(f"{s['windows']} windows x {s['n']} ticks (free-run, recorded inputs only)")
+    for k, v in s["metrics"].items():
+        print(f"  {k:42s} {v}")
+    print("worst windows (start here):")
+    for w in s["worst"][:8]:
+        print(f"  {w['err_wu']:7.2f} wu  {w['file']} tick {w['tick']}  {w['what']}")
+    if args.json:
+        Path(args.json).write_text(json.dumps(s, indent=1))
+    if args.save_baseline:
+        BASELINE.write_text(json.dumps({k: s[k] for k in ("windows", "n", "stride", "metrics")}, indent=1) + "\n")
+        print(f"baseline saved to {BASELINE}")
+    if args.check:
+        if not BASELINE.exists():
+            sys.exit(f"no baseline at {BASELINE}; run with --save-baseline first")
+        bad = compare(s, json.loads(BASELINE.read_text()))
+        if bad:
+            print("REGRESSION vs baseline:\n  " + "\n  ".join(bad))
+            sys.exit(1)
+        print("OK: no metric worse than baseline")
+
+
+if __name__ == "__main__":
+    main()
