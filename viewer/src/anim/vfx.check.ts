@@ -1,0 +1,26 @@
+// npx tsx src/anim/vfx.check.ts — timing checks for the clash rays and dash smear (anim/vfx.ts)
+import * as THREE from 'three';
+import { updateVfx } from './vfx';
+let bad = 0;
+const ok = (name: string, cond: boolean) => { console.log(`${cond ? 'ok ' : 'BAD'} ${name}`); if (!cond) bad++; };
+const root = new THREE.Group();
+const p: any = { stunned: false, dashing: false, falling: false };
+updateVfx(root, p, 0);
+const v = root.userData.vfx;
+ok('rays hidden at rest', !v.rays.visible);
+p.stunned = true; updateVfx(root, p, 1.0);
+ok('rays shown on stun start', v.rays.visible);
+const s0 = v.rays.children[0].scale.x;
+updateVfx(root, p, 1.2);
+ok('rays grow', v.rays.children[0].scale.x > s0);
+updateVfx(root, p, 1.36);
+ok('rays gone after 0.35 s', !v.rays.visible);
+p.stunned = false; p.dashing = true; updateVfx(root, p, 2.0);
+ok('smear shown on dash start', v.smear.visible);
+updateVfx(root, p, 2.1);
+ok('smear stretches backward', v.smear.scale.x > 1);
+updateVfx(root, p, 2.26);
+ok('smear gone after 0.25 s', !v.smear.visible);
+p.dashing = false; p.falling = true; p.dashing = true; updateVfx(root, { ...p, dashing: false }, 3); updateVfx(root, p, 3.01);
+ok('no smear while falling', !v.smear.visible);
+if (bad) throw new Error(`${bad} vfx checks failed`);
