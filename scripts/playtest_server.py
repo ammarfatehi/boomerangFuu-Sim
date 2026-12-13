@@ -28,6 +28,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+try:  # macOS IOKit HID reader: bypasses the browser's ~16 ms Gamepad API sampling
+    from native_gamepad import get_native_gamepad
+except Exception:  # noqa: BLE001
+    get_native_gamepad = None  # type: ignore[assignment]
+
+NATIVE_GAMEPAD_ENABLED = os.environ.get("BFU_NATIVE_GAMEPAD", "1") != "0"
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VIEWER_DIST = REPO_ROOT / "viewer" / "dist"
 REPLAYS_DIR = REPO_ROOT / "replays"
@@ -584,6 +591,43 @@ async def handle_ws_playtest(
 
     recv_task = asyncio.create_task(recv_loop())
 
+    # ---- Native HID gamepad (server-side, lowest latency path) ----------------
+    pad = get_native_gamepad() if (NATIVE_GAMEPAD_ENABLED and get_native_gamepad) else None
+    loop = asyncio.get_running_loop()
+    pad_prev = {"dash": False, "slash": False, "restart": False}
+
+    def _push_pad(st: Any) -> None:
+        if closed:
+            return
+        mx, my = st.move()
+        msg = {
+            "type": "pad",
+            "seq": st.seq,
+            "connected": st.connected,
+            "name": st.name,
+            "hz": round(st.report_hz, 1),
+            "action": [round(mx, 4), round(my, 4), 1.0 if st.throw else 0.0,
+                       1.0 if st.dash else 0.0, 1.0 if st.slash else 0.0],
+        }
+        with contextlib.suppress(Exception):
+            writer.write(encode_ws_frame(json.dumps(msg, separators=(",", ":")).encode(), opcode=0x1))
+
+    def _on_pad(st: Any) -> None:  # called on the HID thread
+        def apply() -> None:
+            if st.dash and not pad_prev["dash"]:
+                sticky_press[0] = 1.0
+            if st.slash and not pad_prev["slash"]:
+                sticky_press[1] = 1.0
+            if st.restart and not pad_prev["restart"]:
+                restart_req["pending"] = True
+            pad_prev.update(dash=st.dash, slash=st.slash, restart=st.restart)
+            _push_pad(st)
+        loop.call_soon_threadsafe(apply)
+
+    if pad is not None:
+        pad.add_listener(_on_pad)
+        _push_pad(pad.state())
+
     try:
         env, obs, bots, bot_mode, active_players, passive_dummies, powerups_enabled = create_match(
             arena_id,
@@ -657,6 +701,20 @@ async def handle_ws_playtest(
                 sticky_press[0] = 0.0
                 sticky_press[1] = 0.0
                 applied_seq = latest_seq
+                applied_pad_seq = -1
+                if pad is not None:
+                    ps = pad.state()
+                    if ps.connected:
+                        applied_pad_seq = ps.seq
+                        pmx, pmy = ps.move()
+                        if pmx or pmy:
+                            p0_action[0], p0_action[1] = pmx, pmy
+                        if ps.throw:
+                            p0_action[2] = 1.0
+                        if ps.dash:
+                            p0_action[3] = 1.0
+                        if ps.slash:
+                            p0_action[4] = 1.0
                 active_agents = list(env.agents)
                 for agent_name in active_agents:
                     if agent_name == "player_0":
@@ -693,6 +751,7 @@ async def handle_ws_playtest(
                         "type": "frame",
                         "frame": snapshot,
                         "input_seq": applied_seq,
+                        "pad_seq": applied_pad_seq,
                         "done": done,
                         "winner_id": winner_id,
                     },
@@ -713,6 +772,8 @@ async def handle_ws_playtest(
     finally:
         closed = True
         recv_task.cancel()
+        if pad is not None:
+            pad.remove_listener(_on_pad)
 
 
 # ---------------------------------------------------------------------------
@@ -770,6 +831,8 @@ async def handle_client(
 
 async def run_server(host: str, port: int) -> None:
     server = await asyncio.start_server(handle_client, host, port)
+    if NATIVE_GAMEPAD_ENABLED and get_native_gamepad is not None:
+        get_native_gamepad()  # start HID thread early so the pad is ready on first connect
     addrs = ", ".join(str(sock.getsockname()) for sock in (server.sockets or []))
     print(f"[playtest_server] Serving Boomerang Fu Spectator & Playtest on http://{host}:{port} ({addrs})")
     print(f"[playtest_server] viewer/dist: {'found' if VIEWER_DIST.is_dir() else 'missing (run npm run build)'}")

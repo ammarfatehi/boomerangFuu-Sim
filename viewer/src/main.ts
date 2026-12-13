@@ -1575,6 +1575,41 @@ class SpectatorApp {
 
   private lastRafTime = performance.now();
 
+  private perfEl: HTMLDivElement | null = null;
+  private perfFrames = 0;
+  private perfRenderMs = 0;
+  private perfMaxGap = 0;
+  private perfLastFrame = 0;
+  private perfWindowStart = 0;
+
+  /** Small latency/perf overlay for playtest: FPS, render cost, input->draw latency. */
+  private updatePerfHud(now: number, renderMs: number): void {
+    if (!this.perfEl) {
+      const el = document.createElement('div');
+      el.id = 'perf-hud';
+      el.style.cssText =
+        'position:fixed;left:8px;bottom:8px;z-index:50;font:11px/1.35 ui-monospace,monospace;' +
+        'color:#e8ffe0;background:rgba(0,0,0,.55);padding:4px 7px;border-radius:6px;pointer-events:none;white-space:pre';
+      document.body.appendChild(el);
+      this.perfEl = el;
+      this.perfWindowStart = now;
+    }
+    if (this.perfLastFrame) this.perfMaxGap = Math.max(this.perfMaxGap, now - this.perfLastFrame);
+    this.perfLastFrame = now;
+    this.perfFrames++;
+    this.perfRenderMs += renderMs;
+    const span = now - this.perfWindowStart;
+    if (span < 500) return;
+    const lat = this.playtest.latencyReport();
+    this.perfEl.textContent =
+      `${((this.perfFrames * 1000) / span).toFixed(0)} fps · render ${(this.perfRenderMs / this.perfFrames).toFixed(1)}ms · worst gap ${this.perfMaxGap.toFixed(0)}ms\n` +
+      `input→draw p50 ${lat.p50.toFixed(1)}ms p90 ${lat.p90.toFixed(1)}ms · ${lat.source}`;
+    this.perfFrames = 0;
+    this.perfRenderMs = 0;
+    this.perfMaxGap = 0;
+    this.perfWindowStart = now;
+  }
+
   private loop = (now: number): void => {
     const dt = Math.min(0.05, (now - this.lastRafTime) / 1000);
     this.lastRafTime = now;
@@ -1637,12 +1672,16 @@ class SpectatorApp {
     } else if (this.mode === 'playtest' && this.liveArena && this.liveFrame) {
       // Sample input right before rendering, then draw player_0 with local prediction.
       this.playtest.pumpInput();
+      const renderStart = performance.now();
       this.renderer.render(this.liveArena, this.playtest.predictFrame(this.liveFrame), {
         debug: this.debug,
         selectedPlayerId: 0,
         activePlayers: this.liveActivePlayers,
         playtestMode: true,
       });
+      const renderEnd = performance.now();
+      this.playtest.noteRendered(renderEnd);
+      this.updatePerfHud(now, renderEnd - renderStart);
       this.updateHud(this.liveArena, this.liveFrame, 60, this.liveActivePlayers);
       if (this.liveWinner !== null) {
         // Banner managed by onFrame
