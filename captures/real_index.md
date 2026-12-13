@@ -22,3 +22,8 @@ These were recorded through BfuBridge with `start_match {"showcase": false}`. Th
 Missing: a burnt (explosion) **kill**. No bot landed one in two powerup matches.
 real_fall_rec1.mp4 was already truncated when I copied it at 16:35, because it was copied while still being written. It has been removed; use real_fall_into_water.mp4 instead.
 Full videos: real_showcase.mp4, real_powerups_a.mp4, real_powerups_b.mp4. Logs: director_log_*.json. Recordings: recordings/scripted_showcase_*, scripted_powerups/, scripted_powerups_b/.
+
+## real_disc_landing_close.mp4 (2026-12-13, local only)
+- Close-up crop (560x315 px from the 1600x900 game capture; the disc is about 50-60 px across) of a real LevelEnclosed match driven by the director `landing` scenario. Player 1 throws (0.2 s charge) into open floor; player 0 lunge-kills player 1 4 ticks later; the ownerless disc goes Free, slides and lands.
+- Clip t = 0 is game capture t = 18.0 s. The throw release is at clip ~0.0 s (round 1 tick 389), the kill lunge at ~0.1 s (tick 397), and **Dropped at clip 1.81 s (tick 440)**; the disc turns grey there and stays put to the end (4.5 s).
+- The camera eases in for the kill slow-mo, so the frame drifts slightly during the first ~1 s.

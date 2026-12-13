@@ -262,7 +262,101 @@ class Trials:
                 self.b.act(i, (0, 0))
 
 
+def parry_grid(minutes: float, map_name: str = "LevelEnclosed") -> None:
+    """Parry timing grid: slot 1 throws at slot 0 from ~8 wu at a random charge; slot 0 slashes
+    toward the disc at a swept offset (-14..+4 ticks) around its predicted arrival. Slots 2/3 park
+    in far corners. Misses kill slot 0 (new round); hits give parry/clash data."""
+    b = Bridge()
+    rng = random.Random(int(time.time()))
+    end = time.time() + minutes * 60
+    b.send({"cmd": "subscribe"})
+    b.send({"cmd": "start_match", "bots": 4, "difficulty": "easy", "map": map_name,
+            "powerups": False, "homing": False, "record": True, "showcase": False})
+    rnd = None
+    last_cont = 0.0
+    counts = {"trials": 0, "parried": 0}
+
+    def pos(i):
+        p = b.player(i)
+        return tuple(p["pos"]) if p else (0.0, 0.0)
+
+    def steer(i, tgt, tol=0.5, n=240):
+        for _ in range(n):
+            x, y = pos(i)
+            if math.hypot(tgt[0] - x, tgt[1] - y) < tol:
+                break
+            b.act(i, unit(tgt[0] - x, tgt[1] - y))
+            b.wait_ticks(1)
+        b.act(i, (0, 0))
+
+    while time.time() < end:
+        s = b.state
+        if not s or s.get("game_state") != "Playing" or s["tick"] < 80:
+            if time.time() - b.last_state_time > 3 and time.time() - last_cont > 1:
+                b.send({"cmd": "continue_round"}); last_cont = time.time()
+            time.sleep(0.05)
+            continue
+        if s.get("round") != rnd:
+            rnd = s.get("round")
+            b.send({"cmd": "take_control", "slots": [0, 1, 2, 3], "delay_ticks": 0})
+            b.wait_ticks(2)
+            steer(2, (-16.0, 16.0), n=120)
+            steer(3, (16.0, 16.0), n=120)
+        p0, p1 = b.player(0), b.player(1)
+        if not p0 or not p1 or p0["state"] != "Alive" or p1["state"] != "Alive":
+            b.wait_ticks(10)
+            continue
+        if p1["boomerangs_held"] < 1:
+            b.wait_ticks(10)
+            continue
+        cx, cy = rng.uniform(-6, 6), rng.uniform(-8, 2)
+        ang = rng.uniform(-math.pi, math.pi)
+        dist = rng.uniform(6.0, 10.0)
+        steer(0, (cx, cy))
+        steer(1, (cx + dist * math.cos(ang), cy + dist * math.sin(ang)))
+        x0, y0 = pos(0); x1, y1 = pos(1)
+        d = unit(x0 - x1, y0 - y1)
+        hold = rng.choice((1, 18, 36, 60))
+        offset = rng.randint(-14, 4)
+        b.act(1, d, throw_held=True)
+        b.wait_ticks(max(1, hold))
+        b.act(1, d, throw_held=False)
+        counts["trials"] += 1
+        fired = False
+        for _ in range(90):
+            b.wait_ticks(1)
+            st = b.state or {}
+            me = b.player(0)
+            if not me or me["state"] != "Alive":
+                break
+            disc = next((x for x in st.get("discs", []) if x["owner_id"] == p1["id"] and x["movement"] in ("Throwing", "Returning")), None)
+            if disc is None:
+                continue
+            if disc.get("just_deflected"):
+                counts["parried"] += 1
+                break
+            rx, ry = me["pos"][0] - disc["pos"][0], me["pos"][1] - disc["pos"][1]
+            vx, vy = disc["vel"]
+            sp2 = vx * vx + vy * vy
+            if sp2 < 1:
+                continue
+            eta = (rx * vx + ry * vy) / sp2 * 60.0
+            if not fired and eta <= -offset + 0.5 and eta > -30:
+                b.act(0, unit(-rx, -ry), attack=True)
+                fired = True
+            elif fired:
+                b.act(0, (0, 0))
+        b.act(0, (0, 0)); b.act(1, (0, 0))
+        print(json.dumps({"round": rnd, "hold": hold, "offset": offset, **counts}), flush=True)
+        b.wait_ticks(40)
+    b.send({"cmd": "release_control"})
+    b.send({"cmd": "stop_match"})
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "parry_grid":
+        parry_grid(float(sys.argv[2]) if len(sys.argv) > 2 else 5, sys.argv[3] if len(sys.argv) > 3 else "LevelEnclosed")
+        sys.exit(0)
     scen = sys.argv[1] if len(sys.argv) > 1 else "mixed"
     mins = float(sys.argv[2]) if len(sys.argv) > 2 else 5
     mp = sys.argv[3] if len(sys.argv) > 3 else "LevelEnclosed"
