@@ -23,6 +23,9 @@ VALID_EVENT_TYPES = frozenset(
         "slash",
         "throw",
         "recall",
+        "orbit_charged",
+        "orbit_shield",
+        "orbiter_launch",
     }
 )
 
@@ -206,6 +209,10 @@ def validate_replay_dict(replay: dict[str, Any]) -> list[str]:
                 break
             if b["state"] not in VALID_BOOMERANG_STATES:
                 errors.append(f"frames[{fi}].boomerangs[{bi}].state invalid: {b['state']!r}")
+            if "orbit_charged" in b and not isinstance(b["orbit_charged"], bool):
+                errors.append(f"frames[{fi}].boomerangs[{bi}].orbit_charged must be bool")
+            if "orbit_progress" in b and not _is_finite_num(b["orbit_progress"]):
+                errors.append(f"frames[{fi}].boomerangs[{bi}].orbit_progress not finite")
 
         for ki, bk in enumerate(frame["powerups"]):
             missing_k = REQUIRED_POWERUP_KEYS - set(bk.keys())

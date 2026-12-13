@@ -783,3 +783,289 @@ def test_active_players_solo_and_duel() -> None:
     assert env.sim.done is True
     assert env.sim.winner_id == 0
     assert env.agents == []
+
+
+def test_boomerang_orbit_stage1_charge_and_stage2_free_shield() -> None:
+    """Exact real Boomerang Fu Disc.cs:405-435 two-stage proximity orbit -> free Shield.
+
+    - Stage 1: >1.0s Returning within orbit_charge_radius (5.6961 pd) -> orbit_charged=True,
+      aim_power=1.0, orbit_progress >= 0.5, emits 'orbit_charged'. Does NOT grant shield if
+      kept outside orbit_shield_radius (2.8480 pd).
+    - Stage 2: additional 1.0s Returning within orbit_shield_radius (2.8480 pd) -> grants
+      FREE Shield directly WITHOUT evicting 3 stacked power-ups (and works even when
+      powerups_enabled=False), emits 'orbit_shield', updates obs[10] + opponent shield obs,
+      and absorbs 1 lethal hit with shield_break!
+    """
+    env = BoomerangFuEnv(arena_id="temple", active_players=2, powerups_enabled=False, record_replay=True)
+    env.reset(seed=101)
+    sim = env.sim
+
+    # Wide-open clear area in temple (9+ pd wall/hazard clearance around (10.0, 0.0))
+    ox, oy = 10.0, 0.0
+    sim.debug_set_player_pose(0, ox, oy, 0.0)
+    sim.debug_set_player_pose(1, 16.0, 0.0, math.pi)
+    sim.set_player_state(0, {"boomerangs_held": 0, "disarmed": True})
+
+    # Pre-stack 3 distinct non-Shield power-ups on player 0
+    assert sim.debug_grant_powerup(0, "caffeinated") is True
+    assert sim.debug_grant_powerup(0, "extra_boomerang") is True
+    assert sim.debug_grant_powerup(0, "explosive") is True
+    sim.set_player_state(0, {"boomerangs_held": 0, "disarmed": True})
+    assert set(sim.get_snapshot()["players"][0]["powerups"]) == {
+        "caffeinated",
+        "extra_boomerang",
+        "explosive",
+    }
+    assert sim.get_snapshot()["players"][0]["shield"] is False
+
+    # Place player 0's boomerang in Returning state at radius 3.8 pd (inside 5.6961, outside 2.8480)
+    sim.debug_set_boomerang(
+        0,
+        0,
+        "Returning",
+        {
+            "x": ox + 3.8,
+            "y": oy,
+            "vx": 0.0,
+            "vy": 12.0,
+            "can_collide_with_owner": True,
+            "can_be_picked_up": True,
+        },
+    )
+
+    zero_dict = {"player_0": np.zeros(5, dtype=np.float32), "player_1": np.zeros(5, dtype=np.float32)}
+    stage1_events: list[dict] = []
+    # Stage 1: hold disc orbiting at radius 3.8 pd for 65 ticks (> 1.0s)
+    for tick_i in range(65):
+        angle = tick_i * 0.12
+        sim.set_boomerang_state(
+            0,
+            {
+                "x": ox + 3.8 * math.cos(angle),
+                "y": oy + 3.8 * math.sin(angle),
+                "vx": -12.0 * math.sin(angle),
+                "vy": 12.0 * math.cos(angle),
+                "state": "returning",
+            },
+        )
+        obs, _, _, _, _ = env.step(zero_dict)
+        snap = env.get_snapshot()
+        for ev in snap["events"]:
+            if ev["type"] == "orbit_charged":
+                stage1_events.append(ev)
+
+    assert len(stage1_events) == 1, f"Expected exactly 1 orbit_charged event, got {stage1_events}"
+    assert stage1_events[0]["killer_id"] == 0
+    b_snap = env.get_snapshot()["boomerangs"][0]
+    assert b_snap["orbit_charged"] is True
+    assert 0.5 <= b_snap["orbit_progress"] < 0.6
+    assert sim.get_boomerang_state(0)["aim_power"] == pytest.approx(1.0)
+    # Still outside 2.8480 pd -> must NOT grant shield yet
+    assert env.get_snapshot()["players"][0]["shield"] is False
+
+    # Confirm staying at r = 3.8 pd for another 70 ticks STILL does not advance Stage 2
+    for tick_i in range(70):
+        angle = (65 + tick_i) * 0.12
+        sim.set_boomerang_state(
+            0,
+            {
+                "x": ox + 3.8 * math.cos(angle),
+                "y": oy + 3.8 * math.sin(angle),
+                "vx": -12.0 * math.sin(angle),
+                "vy": 12.0 * math.cos(angle),
+                "state": "returning",
+            },
+        )
+        env.step(zero_dict)
+    assert env.get_snapshot()["players"][0]["shield"] is False
+
+    # Stage 2: tighten orbit inside orbit_shield_radius (< 2.8480 pd, outside catch radius ~1.24 pd)
+    shield_events: list[dict] = []
+    for tick_i in range(65):
+        angle = tick_i * 0.16
+        sim.set_boomerang_state(
+            0,
+            {
+                "x": ox + 2.1 * math.cos(angle),
+                "y": oy + 2.1 * math.sin(angle),
+                "vx": -10.0 * math.sin(angle),
+                "vy": 10.0 * math.cos(angle),
+                "state": "returning",
+            },
+        )
+        obs, _, _, _, _ = env.step(zero_dict)
+        snap = env.get_snapshot()
+        for ev in snap["events"]:
+            if ev["type"] == "orbit_shield":
+                shield_events.append(ev)
+
+    assert len(shield_events) == 1, f"Expected exactly 1 orbit_shield event, got {shield_events}"
+    assert shield_events[0]["killer_id"] == 0
+    snap_after = env.get_snapshot()
+    p0 = snap_after["players"][0]
+    assert p0["shield"] is True
+    # Must NOT evict ANY of the 3 stacked power-ups!
+    assert set(p0["powerups"]) == {"caffeinated", "extra_boomerang", "explosive"}
+    assert len(p0["powerups"]) == 3
+    assert snap_after["boomerangs"][0]["orbit_progress"] == pytest.approx(1.0)
+    # Observations immediately reflect the free shield (self index 10 + opponent's other-player shield slot)
+    assert obs["player_0"][10] == 1.0
+    assert obs["player_1"][15 + 6] == 1.0
+
+    # Verify the free shield absorbs 1 lethal melee hit from player 1 while keeping all 3 stacked power-ups
+    sim.debug_clear_boomerangs()
+    sim.debug_set_player_pose(0, ox, oy, 0.0)
+    sim.debug_set_player_pose(1, ox + 1.1, oy, math.pi)
+    shield_broke = False
+    for step_i in range(12):
+        acts = {
+            "player_0": np.zeros(5, dtype=np.float32),
+            "player_1": np.array([-1.0, 0.0, 0.0, 0.0, 1.0 if step_i == 0 else 0.0], dtype=np.float32),
+        }
+        env.step(acts)
+        if any(e["type"] == "shield_break" and e["victim_id"] == 0 for e in env.get_snapshot()["events"]):
+            shield_broke = True
+            break
+    assert shield_broke, "Free orbit shield must absorb a lethal hit and emit shield_break"
+    p0_post = env.get_snapshot()["players"][0]
+    assert p0_post["alive"] is True
+    assert p0_post["shield"] is False
+    assert set(p0_post["powerups"]) == {"caffeinated", "extra_boomerang", "explosive"}
+
+    # Replay validation on episode containing orbit_charged + orbit_shield
+    from bfu_sim.replay import build_replay_dict
+
+    replay = build_replay_dict(
+        seed=101,
+        arena_id="temple",
+        arena=env.get_arena_dict(),
+        frames=env._replay_frames,
+        winner_id=env.sim.winner_id,
+    )
+    assert validate_replay_dict(replay) == []
+
+
+def test_boomerang_orbit_resets_when_far_or_free() -> None:
+    """Leaving orbit_charge_radius (>= 5.6961 pd) or transitioning to Free/Dropped resets orbit state."""
+    env = BoomerangFuEnv(arena_id="crate_yard", active_players=2, powerups_enabled=False)
+    env.reset(seed=102)
+    sim = env.sim
+
+    ox, oy = -2.0, -11.5
+    sim.debug_set_player_pose(0, ox, oy, 0.0)
+    sim.debug_set_player_pose(1, 6.0, -11.5, math.pi)
+    sim.set_player_state(0, {"boomerangs_held": 0, "disarmed": True})
+
+    # Seed an already orbit-charged Returning boomerang inside radius, then move it outside 5.70 pd
+    sim.debug_set_boomerang(
+        0,
+        0,
+        "Returning",
+        {
+            "x": ox + 6.2,
+            "y": oy,
+            "vx": 0.0,
+            "vy": 10.0,
+            "orbit_timer": 1.4,
+            "orbit_is_charged": True,
+            "can_collide_with_owner": True,
+        },
+    )
+    zero = _zero_actions()
+    sim.step(zero)
+    b0 = sim.get_snapshot()["boomerangs"][0]
+    assert b0["orbit_charged"] is False
+    assert b0["orbit_progress"] == 0.0
+
+    # Seed an orbit-charged disc in Free state right next to owner -> must immediately reset
+    sim.debug_set_boomerang(
+        0,
+        0,
+        "Free",
+        {
+            "x": ox + 2.5,
+            "y": oy,
+            "vx": 0.0,
+            "vy": 15.0,
+            "orbit_timer": 1.5,
+            "orbit_is_charged": True,
+            "can_collide_with_owner": True,
+        },
+    )
+    sim.step(zero)
+    b1 = sim.get_snapshot()["boomerangs"][0]
+    assert b1["orbit_charged"] is False
+    assert b1["orbit_progress"] == 0.0
+
+
+def test_boomerang_trigger_orbiter_tangential_launch() -> None:
+    """Pressing Throw while unarmed with an orbit-charged Returning disc triggers TriggerOrbiter.
+
+    Slings the boomerang tangentially along its velocity at orbiter_launch_speed (~34.18 pd/s),
+    resets orbit_charged/orbit_progress, emits 'orbiter_launch', and validates in replay schema.
+    """
+    env = BoomerangFuEnv(arena_id="crate_yard", active_players=2, powerups_enabled=False, record_replay=True)
+    env.reset(seed=103)
+    sim = env.sim
+
+    ox, oy = -2.0, -11.5
+    sim.debug_set_player_pose(0, ox, oy, 0.0)
+    sim.debug_set_player_pose(1, 6.0, -11.5, math.pi)
+    sim.set_player_state(0, {"boomerangs_held": 0, "disarmed": True})
+
+    # Place an orbit-charged Returning disc at (ox + 2.2, oy) moving tangentially along +Y (0, 20.0)
+    sim.debug_set_boomerang(
+        0,
+        0,
+        "Returning",
+        {
+            "x": ox + 2.2,
+            "y": oy,
+            "vx": 0.0,
+            "vy": 20.0,
+            "orbit_timer": 1.3,
+            "orbit_is_charged": True,
+            "aim_power": 1.0,
+            "can_collide_with_owner": True,
+        },
+    )
+
+    # Press Throw while unarmed (rising edge of throw_hold)
+    throw_press = {
+        "player_0": np.array([0.0, 0.0, 1.0, 0.0, 0.0], dtype=np.float32),
+        "player_1": np.zeros(5, dtype=np.float32),
+    }
+    env.step(throw_press)
+    snap = env.get_snapshot()
+
+    launch_events = [e for e in snap["events"] if e["type"] == "orbiter_launch"]
+    assert len(launch_events) == 1, f"Expected 1 orbiter_launch event, got {snap['events']}"
+    assert launch_events[0]["killer_id"] == 0
+    # Must NOT have emitted a spurious recall on the same press
+    assert not any(e["type"] == "recall" for e in snap["events"])
+
+    b = snap["boomerangs"][0]
+    assert b["state"] == "flying"
+    assert b["returning"] is False
+    assert b["orbit_charged"] is False
+    assert b["orbit_progress"] == 0.0
+    spd = math.hypot(b["vx"], b["vy"])
+    assert math.isclose(spd, 34.1764, rel_tol=0.02), f"Expected ~34.18 pd/s launch speed, got {spd:.3f}"
+    assert b["vy"] > 33.0 and abs(b["vx"]) < 0.5, f"Expected tangential +Y launch, got ({b['vx']}, {b['vy']})"
+
+    # Holding throw for another tick and releasing must not emit recall or throw
+    env.step(throw_press)
+    assert not any(e["type"] in ("recall", "throw", "orbiter_launch") for e in env.get_snapshot()["events"])
+    env.step({"player_0": np.zeros(5, dtype=np.float32), "player_1": np.zeros(5, dtype=np.float32)})
+    assert not any(e["type"] in ("recall", "throw", "orbiter_launch") for e in env.get_snapshot()["events"])
+
+    from bfu_sim.replay import build_replay_dict
+
+    replay = build_replay_dict(
+        seed=103,
+        arena_id="crate_yard",
+        arena=env.get_arena_dict(),
+        frames=env._replay_frames,
+        winner_id=env.sim.winner_id,
+    )
+    assert validate_replay_dict(replay) == []

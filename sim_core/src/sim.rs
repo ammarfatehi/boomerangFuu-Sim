@@ -756,9 +756,22 @@ impl SimWorld {
 
         // 3. Throw Release & Aim / Telekinetic Retrieve (PlayerInput.Update:123-145,195-199, Player.Aim:1801-1848)
         let prev_hold = self.players[idx].prev_throw_hold;
+        let throw_pressed = act.throw_hold && !prev_hold;
         let throw_released = prev_hold && !act.throw_hold;
 
         if !self.players[idx].is_falling {
+            // TriggerOrbiter (Player.cs:1772-1799, Disc.cs:1084-1097):
+            // Pressing Throw while an owned boomerang is orbit-charged slings it tangentially
+            // (works even while unarmed!).
+            if throw_pressed
+                && !dashed_this_tick
+                && !self.players[idx].input_throw_blocked
+                && self.players[idx].stun_timer <= 0.0
+                && self.try_trigger_orbiter(idx)
+            {
+                self.players[idx].input_throw_blocked = true;
+            }
+
             if throw_released {
                 if !dashed_this_tick && !self.players[idx].input_throw_blocked {
                     if self.players[idx].boomerangs_held > 0
@@ -2529,6 +2542,8 @@ impl SimWorld {
             fuse_timer: 0.0,
             deflected_by: None,
             parry_grace_timer: 0.0,
+            orbit_timer: 0.0,
+            orbit_is_charged: false,
         };
         self.players[idx].boomerangs_held = self.players[idx].boomerangs_held.saturating_sub(1);
         if self.players[idx].boomerangs_held == 0 {
@@ -2651,6 +2666,8 @@ impl SimWorld {
                 b.vs_x = b.vx;
                 b.vs_y = b.vy;
                 b.is_spinning = false;
+                b.orbit_timer = 0.0;
+                b.orbit_is_charged = false;
             } else {
                 // Enemy boomerang: StartFreeform(2000f) — preserves original owner_id!
                 self.start_freeform(boom_idx, 2000.0 / d, false);
@@ -2915,6 +2932,8 @@ impl SimWorld {
             fuse_timer: if explosive { fuse_s } else { 0.0 },
             deflected_by: None,
             parry_grace_timer: 0.0,
+            orbit_timer: 0.0,
+            orbit_is_charged: false,
         };
 
         let p = &mut self.players[idx];
@@ -2931,6 +2950,76 @@ impl SimWorld {
             x: bx,
             y: by,
         });
+    }
+
+    /// Exact `Player.TriggerDisc()` -> `Disc.TriggerOrbiter()` (`Player.cs:1772-1799`, `Disc.cs:1084-1097`):
+    /// Slings an owned orbit-charged boomerang tangentially along its current velocity direction
+    /// (fallback owner facing) at `orbiter_launch_speed` (`34.1764 pd/s`).
+    fn try_trigger_orbiter(&mut self, idx: usize) -> bool {
+        let mut target_slot: Option<usize> = None;
+        for b_idx in 0..MAX_BOOMERANGS {
+            let b = self.boomerangs[b_idx];
+            if b.active && b.owner_id == idx as u8 && b.orbit_is_charged {
+                target_slot = Some(b_idx);
+                break;
+            }
+        }
+        let Some(b_idx) = target_slot else {
+            return false;
+        };
+
+        let base_throw_force = self.disc_throw_force();
+        let launch_speed = self.constants.boomerang.orbiter_launch_speed;
+        let owner_facing = self.players[idx].facing;
+        let bx;
+        let by;
+        {
+            let b = &mut self.boomerangs[b_idx];
+            let spd = (b.vx * b.vx + b.vy * b.vy).sqrt();
+            let (dir_x, dir_y) = if spd > 1e-5 {
+                (b.vx / spd, b.vy / spd)
+            } else {
+                (owner_facing.cos(), owner_facing.sin())
+            };
+            b.aim_power = 1.0;
+            b.speed_limit = launch_speed;
+            if spd > 1e-5 {
+                b.vx *= 2.0;
+                b.vy *= 2.0;
+            } else {
+                b.vx = dir_x * launch_speed;
+                b.vy = dir_y * launch_speed;
+            }
+            clamp_magnitude(&mut b.vx, &mut b.vy, launch_speed);
+            b.vs_x = b.vx;
+            b.vs_y = b.vy;
+            b.throw_dir_x = dir_x;
+            b.throw_dir_y = dir_y;
+            b.state = BoomerangState::Throwing;
+            b.throw_timer = 0.0;
+            b.throw_duration = 0.30;
+            b.throw_strength = base_throw_force * 2.0;
+            b.spin_angle = 0.0;
+            b.spin_angle_deg = 0.0;
+            b.is_spinning = false;
+            b.spin_timer = 0.0;
+            b.can_home = self.homing_enabled;
+            b.orbit_is_charged = false;
+            b.orbit_timer = 0.0;
+            bx = b.x;
+            by = b.y;
+        }
+
+        self.events.push(SimEvent {
+            event_type: "orbiter_launch",
+            tick: self.tick,
+            killer_id: Some(idx as u8),
+            victim_id: None,
+            cause: Some("orbit"),
+            x: bx,
+            y: by,
+        });
+        true
     }
 
     fn detonate_boomerang(&mut self, b_idx: usize) {
@@ -3095,6 +3184,8 @@ impl SimWorld {
             (0.0, 0.0)
         };
         b.free_strength = spd * rest;
+        b.orbit_timer = 0.0;
+        b.orbit_is_charged = false;
         if !stay_dropped {
             b.state = BoomerangState::Free;
         }
@@ -3273,6 +3364,14 @@ impl SimWorld {
         let base_throw_force = self.disc_throw_force();
         let free_lerp_t = (dt * 20.0).clamp(0.0, 1.0);
         let ret_lerp_t = (dt * 60.0).clamp(0.0, 1.0);
+        let orbit_charge_r = self.constants.boomerang.orbit_charge_radius;
+        let orbit_shield_r = self.constants.boomerang.orbit_shield_radius;
+        let orbit_dur = self.constants.boomerang.orbit_duration_s.max(1e-4);
+        let orbit_shield_dur = self
+            .constants
+            .boomerang
+            .orbit_shield_duration_s
+            .max(orbit_dur + 1e-4);
 
         for b_idx in 0..MAX_BOOMERANGS {
             if !self.boomerangs[b_idx].active {
@@ -3886,6 +3985,8 @@ impl SimWorld {
 
                     self.boomerangs[b_idx].active = false;
                     self.boomerangs[b_idx].state = BoomerangState::Inactive;
+                    self.boomerangs[b_idx].orbit_timer = 0.0;
+                    self.boomerangs[b_idx].orbit_is_charged = false;
 
                     let caff = self.players[p_idx].has_powerup(PowerUpKind::Caffeinated);
                     let had_discs = self.players[p_idx].boomerangs_held;
@@ -3923,6 +4024,66 @@ impl SimWorld {
                     }
                     continue;
                 }
+            }
+
+            // --- 6b. Boomerang Orbit -> Free Shield timer (Disc.cs:405-435) ---
+            if self.boomerangs[b_idx].state == BoomerangState::Returning
+                && owner_alive
+                && !self.boomerangs[b_idx].explosive
+            {
+                let dx = owner_x - bx;
+                let dy = owner_y - by;
+                let dist = (dx * dx + dy * dy).sqrt();
+                if dist < orbit_charge_r {
+                    let mut emit_charged = false;
+                    let mut emit_shield = false;
+                    {
+                        let b = &mut self.boomerangs[b_idx];
+                        if !b.orbit_is_charged {
+                            if b.orbit_timer < orbit_dur {
+                                b.orbit_timer += dt * b.time_scaler;
+                            }
+                            if b.orbit_timer >= orbit_dur {
+                                b.orbit_is_charged = true;
+                                b.aim_power = 1.0;
+                                emit_charged = true;
+                            }
+                        } else if dist < orbit_shield_r {
+                            b.orbit_timer = (b.orbit_timer + dt * b.time_scaler).min(orbit_shield_dur);
+                            if b.orbit_timer >= orbit_shield_dur {
+                                emit_shield = true;
+                            }
+                        }
+                    }
+                    if emit_charged {
+                        self.events.push(SimEvent {
+                            event_type: "orbit_charged",
+                            tick: self.tick,
+                            killer_id: Some(owner_idx as u8),
+                            victim_id: None,
+                            cause: Some("orbit"),
+                            x: bx,
+                            y: by,
+                        });
+                    }
+                    if emit_shield && self.players[owner_idx].grant_free_shield() {
+                        self.events.push(SimEvent {
+                            event_type: "orbit_shield",
+                            tick: self.tick,
+                            killer_id: Some(owner_idx as u8),
+                            victim_id: None,
+                            cause: Some("orbit"),
+                            x: owner_x,
+                            y: owner_y,
+                        });
+                    }
+                } else {
+                    self.boomerangs[b_idx].orbit_is_charged = false;
+                    self.boomerangs[b_idx].orbit_timer = 0.0;
+                }
+            } else {
+                self.boomerangs[b_idx].orbit_is_charged = false;
+                self.boomerangs[b_idx].orbit_timer = 0.0;
             }
 
             // --- 7. Lethal & Shield Collision (ANY non-Dropped disc is lethal, EVEN at 0 wu/s apex!) ---
@@ -5356,11 +5517,13 @@ mod tests {
 
     #[test]
     fn test_melee_polygon_disarm_clash_and_parry() {
+        let zero = [[0.0; 5]; NUM_PLAYERS];
         // 1. Unarmed DisarmCollider shoves target, drops disc, applies 0.8s stun, does NOT kill
+        // (1-tick melee windup_s = 0.0166s: place at 1.25 pd so lunge closes on tick 1 and hits on tick 2)
         let mut wd = make_world(make_arena("[]", "[]", "[]", "[]"), 2);
         let d = wd.world_scale();
         place_player(&mut wd, 0, 0.0, 0.0, 0.0);
-        place_player(&mut wd, 1, 1.0, 0.0, std::f32::consts::PI);
+        place_player(&mut wd, 1, 1.25, 0.0, std::f32::consts::PI);
         wd.players[0].boomerangs_held = 0;
         wd.players[0].disarmed = true;
         wd.players[0].attacks_left = 0;
@@ -5368,6 +5531,7 @@ mod tests {
         let mut a = [[0.0; 5]; NUM_PLAYERS];
         a[0] = [1.0, 0.0, 0.0, 0.0, 1.0];
         wd.step(&a);
+        wd.step(&zero);
         assert!(wd.players[1].alive, "unarmed disarm must be non-lethal");
         assert_eq!(wd.players[1].boomerangs_held, 0, "disarm must knock disc out of target's hand");
         assert!(wd.boomerangs[0].active && wd.boomerangs[0].state == BoomerangState::Dropped);
@@ -5381,6 +5545,7 @@ mod tests {
         ac[0] = [1.0, 0.0, 0.0, 0.0, 1.0];
         ac[1] = [-1.0, 0.0, 0.0, 0.0, 1.0];
         wc.step(&ac);
+        wc.step(&zero);
         assert!(wc.players[0].alive && wc.players[1].alive, "melee clash must keep both alive");
         assert!(wc.players[0].stun_timer > 0.3 && wc.players[1].stun_timer > 0.3);
 
@@ -5393,7 +5558,7 @@ mod tests {
             active: true,
             id: 1,
             owner_id: 0,
-            x: -1.1,
+            x: -1.6,
             y: 0.0,
             vx: 40.0 / d,
             vy: 0.0,
@@ -5410,6 +5575,7 @@ mod tests {
         let mut ap = [[0.0; 5]; NUM_PLAYERS];
         ap[1] = [-1.0, 0.0, 0.0, 0.0, 1.0];
         wp.step(&ap);
+        wp.step(&zero);
         assert!(wp.players[1].alive);
         assert_eq!(wp.players[1].parries, 1);
         assert_eq!(wp.boomerangs[0].owner_id, 0, "enemy parry must preserve original owner_id");
