@@ -77,6 +77,7 @@ export class ArenaRenderer3D {
   private fallStartY = new Map<number, number>();
   private prevBodyY = new Map<number, number>();
   private fallStartTime = new Map<number, number>();
+  private fallSplashed = new Set<number>();
   private dirLight: THREE.DirectionalLight;
 
   private arenaGroup: THREE.Group | null = null;
@@ -874,6 +875,7 @@ export class ArenaRenderer3D {
       if (p.dashing && dashStart === undefined) this.dashStartTime.set(p.id, this.animTime);
       if (!p.dashing) this.dashStartTime.delete(p.id);
       if (!p.falling) {
+        rig.bodyGroup.visible = true;
         this.fallStartY.delete(p.id);
         this.fallStartTime.delete(p.id);
         rig.bodyGroup.rotation.x = 0;
@@ -881,22 +883,33 @@ export class ArenaRenderer3D {
       const hopT = p.dashing ? Math.min(1, (this.animTime - (dashStart ?? this.animTime)) / 0.2) : 1;
       if (p.dashing && !p.falling) rig.bodyGroup.position.y = Math.sin(Math.PI * hopT) * 0.55;
       if (p.falling) {
-        // Off the edge (Actor.StartFall): the game snaps the player to face the camera
-        // (RotateSnapTo(0,-1)) and plays IsFalling for fall_duration (0.74 s off a cliff,
-        // 0.66 s otherwise), then they're gone. Carry on from wherever the dash hop left the
-        // body, then drop under the floor with arms-up flail and shrink.
-        if (!this.fallStartTime.has(p.id)) this.fallStartTime.set(p.id, this.animTime);
-        const ft = Math.min(1, (this.animTime - (this.fallStartTime.get(p.id) ?? this.animTime)) / fallDur);
+        // Off the edge (Actor.StartFall + IsFalling anim), matched to a 60 fps capture of the real
+        // game: the player snaps to face the camera (RotateSnapTo(0,-1)) and sinks straight down,
+        // upright, in ~0.15 s (no hop, tilt or shrink), then a water splash (ripple rings + droplets)
+        // plays at the spot for ~1 s.
+        if (!this.fallStartTime.has(p.id)) {
+          this.fallStartTime.set(p.id, this.animTime);
+          this.fallSplashed.delete(p.id);
+        }
+        const t = this.animTime - (this.fallStartTime.get(p.id) ?? this.animTime);
         const start = this.fallStartY.get(p.id) ?? this.prevBodyY.get(p.id) ?? 0;
         this.fallStartY.set(p.id, start);
-        // short rise (the jump's momentum) then gravity
-        rig.bodyGroup.position.y = start + 0.35 * Math.sin(Math.PI * Math.min(1, ft / 0.3)) * (ft < 0.3 ? 1 : 0) - 4.2 * Math.max(0, ft - 0.15) ** 2;
+        const sink = Math.min(1, t / 0.15);
+        rig.bodyGroup.position.y = start - (start + 2.2) * sink * sink;
         rig.root.rotation.y = -Math.PI / 2; // face the camera like the game
-        const wobble = Math.sin(this.animTime * 22 + p.id) * 0.25 * ft;
-        rig.bodyGroup.rotation.z = wobble;
-        rig.bodyGroup.rotation.x = -0.5 * ft;
-        const sc = Math.max(0.05, 1 - 0.65 * ft * ft);
-        rig.bodyGroup.scale.set(sc * 0.95, sc * 1.1, sc * 0.95);
+        rig.bodyGroup.rotation.z = 0;
+        rig.bodyGroup.rotation.x = 0;
+        rig.bodyGroup.scale.set(1, 1, 1);
+        rig.bodyGroup.visible = sink < 1;
+        if (t >= 0.12 && !this.fallSplashed.has(p.id)) {
+          this.fallSplashed.add(p.id);
+          const wx = p.x;
+          const wz = -p.y;
+          this.spawnShockwave(wx, 0.05, wz, '#bae6fd', 1.6, 0.9);
+          this.spawnShockwave(wx, 0.05, wz, '#e0f2fe', 2.4, 1.1);
+          this.spawnBurst(wx, 0.3, wz, '#7dd3fc', 16, 4.5, true);
+          this.spawnBurst(wx, 0.3, wz, '#e0f2fe', 8, 3.0, true);
+        }
       } else if (p.dashing) {
         // stretch on take-off/landing, tuck at the apex
         const tuck = Math.sin(Math.PI * hopT);

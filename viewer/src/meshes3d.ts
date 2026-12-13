@@ -124,7 +124,9 @@ export function createFighterRig(
     slashGeom,
     new THREE.MeshBasicMaterial({
       map: slashTex,
-      color: new THREE.Color(1.0, 0.391, 1.0), // InitialModule.startColor
+      // startColor is (1, 0.391, 1), but 4 stacked additive particles saturate to near-white with
+      // a faint lavender edge (checked against a 60 fps capture of the real game)
+      color: new THREE.Color(1.0, 0.86, 1.0),
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
