@@ -57,7 +57,7 @@
   "slash": {
     "range": 1.916,
     "arc_angle_deg": 174.6,
-    "windup_s": 0.0,
+    "windup_s": 0.0166,
     "active_s": 0.2,
     "recovery_s": 0.3,
     "cooldown_s": 0.66,

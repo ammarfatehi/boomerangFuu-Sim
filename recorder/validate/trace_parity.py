@@ -239,12 +239,17 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
         ad = load_arena_dict(arena)
         zones = moving_wall_zones(ad)
         ctx = recording_context(ticks, ad)
+        grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
         sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
         for i in range(0, len(ticks) - n - 1, stride):
             if windows >= max_windows:
                 break
             a = ticks[i]
             if a.get("game_state") != "Playing" or not any(p["state"] == "Alive" for p in a["players"]):
+                continue
+            # Round start: everyone spawns empty-handed and the game hands out discs at the end of
+            # the spawn-in (tick ~72). A window loaded before that can't reproduce the grant: skip.
+            if i < grant_i:
                 continue
             load_window_state(sim, a, ad, ticks, i, ctx)
             windows += 1

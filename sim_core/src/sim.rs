@@ -25,6 +25,8 @@ const DISC_MASS: f32 = 0.6; // Disc.prefab Rigidbody2D mass
 const DISC_DRAG: f32 = 2.8; // Disc.prefab drag
 const DISC_WALL_CAST_WU: f32 = 0.5; // Projectile.projectileColliderRadius = 0.5f wu
 const DISC_TRIGGER_R_WU: f32 = 0.7125; // Disc.prefab CircleCollider2D.m_Radius
+/// Effective disc-vs-player kill distance fitted to real recordings (see step_boomerangs, step 7).
+const DISC_LETHAL_R_WU: f32 = 1.46;
 const DISC_SPAWN_DIST_WU: f32 = 0.75; // Player.discSpawnDistance = 0.75f wu
 const DISC_THROW_SPEED_WU: f32 = 190.0; // Projectile.throwSpeed = 190f
 const DISC_BASE_LIMIT_WU: f32 = 45.0; // Projectile.OnEnable speedLimit = 45f
@@ -3259,7 +3261,7 @@ impl SimWorld {
         let disc_trig_r = DISC_TRIGGER_R_WU / d;
         let disc_cast_r = DISC_WALL_CAST_WU / d;
         let pickup_r = (PLAYER_PICKUP_R_WU + DISC_TRIGGER_R_WU) / d; // 2.1755 / D = 1.2392 pd
-        let damage_hit_r = (PLAYER_DAMAGE_R_WU + DISC_TRIGGER_R_WU) / d; // 1.7100 / D = 0.9740 pd
+        let disc_lethal_r = DISC_LETHAL_R_WU / d; // empirical, see the kill check below
         let shield_hit_r = (PLAYER_SHIELD_R_WU + DISC_TRIGGER_R_WU) / d; // 2.5745 / D = 1.4664 pd
         let clash_r = (DISC_WALL_CAST_WU + DISC_TRIGGER_R_WU) / d; // 1.2125 / D = 0.6906 pd
         let book_bounce_r = (DISC_WALL_CAST_WU + POWERUP_BOOK_R_WU) / d;
@@ -3279,7 +3281,6 @@ impl SimWorld {
                 self.boomerangs[b_idx].spawned_this_tick = false;
                 continue;
             }
-
             self.boomerangs[b_idx].age += dt;
             if self.boomerangs[b_idx].parry_grace_timer > 0.0 {
                 self.boomerangs[b_idx].parry_grace_timer =
@@ -4028,8 +4029,11 @@ impl SimWorld {
                     continue;
                 }
 
-                // DamageCollider kill check (r = 0.9975 + 0.7125 wu = 0.9740 pd)
-                if dist <= damage_hit_r {
+                // DamageCollider kill check. Collider geometry gives 0.9975 + 0.7125 = 1.71 wu, but
+                // the real game's kills fit an effective 1.46 wu on the post-move positions
+                // (822 disc-player samples from 39 recordings: 13 misclassified at 1.46 vs 46 at
+                // 1.71; the 1.71 sim killed one tick early in 24 of them). Calibrated, not derived.
+                if dist <= disc_lethal_r {
                     self.apply_lethal_hit(p_idx, Some(b_owner), "boomerang", false);
                 }
             }
