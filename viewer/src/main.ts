@@ -321,6 +321,7 @@ class SpectatorApp {
         this.showToast(msg, 5000);
       },
     });
+    this.playtest.setViewMode(this.viewMode);
 
     this.populateHatSelect();
     this.bindEvents();
@@ -359,6 +360,7 @@ class SpectatorApp {
     this.canvas2d.classList.toggle('hidden', is3d);
     this.btnViewMode.classList.toggle('active', is3d);
     this.btnViewMode.textContent = is3d ? '🧊 3D [3]' : '🗺️ 2D [3]';
+    this.playtest?.setViewMode(next);
     this.renderer.resetEffects();
     if (notify) {
       this.showToast(is3d ? 'Switched to 3D Isometric WebGL view' : 'Switched to 2D Top-Down Canvas view', 1800);
@@ -1456,6 +1458,12 @@ class SpectatorApp {
     }
     if (ev.type === 'shield_break' && victim) {
       return `🛡️ <span style="color:${victim.accent}">${victim.emoji} ${victim.name}</span> shield shattered!`;
+    }
+    if (ev.type === 'orbit_shield' && killer) {
+      return `🛡️✨ <span style="color:${killer.accent}">${killer.emoji} ${killer.name}</span> earned an ORBIT SHIELD!`;
+    }
+    if (ev.type === 'orbiter_launch' && killer) {
+      return `⚡ <span style="color:${killer.accent}">${killer.emoji} ${killer.name}</span> fired an ORBITAL THROW!`;
     }
     if (ev.type === 'explosion') {
       return `💥 Explosive boomerang detonated!`;

@@ -82,7 +82,12 @@
     "recall_max_speed": 25.6323,
     "recall_homing_turn_rate_rad_s": 12.0,
     "friendly_fire_self_delay_s": 0.1,
-    "flies_over_water": true
+    "flies_over_water": true,
+    "orbit_charge_radius": 5.6961,
+    "orbit_shield_radius": 2.848,
+    "orbit_duration_s": 1.0,
+    "orbit_shield_duration_s": 2.0,
+    "orbiter_launch_speed": 34.1764
   },
   "combat": {
     "kill_hitstop_s": 0.1,

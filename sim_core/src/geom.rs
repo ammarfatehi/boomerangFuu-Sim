@@ -873,6 +873,25 @@ pub fn circle_cast_shape(
     // Check starting overlap (`queriesStartInColliders = false` ignores colliders already
     // deeply penetrated by > 1e-4, while preserving flush-wall hits at `sdist ≈ r`).
     let (sdist, pt_x, pt_y, nx, ny) = signed_distance_shape(ox, oy, shape);
+    // Box2D counts shapes within twice the contact offset (Physics2DSettings 0.01 wu each) as
+    // touching, not overlapping: a cast moving into them hits at distance 0 even with
+    // queriesStartInColliders off (real players pinned against bamboo don't move when dashing).
+    const CONTACT_SKIN_PD: f32 = 0.02 / 1.7556;
+    if !start_in_colliders
+        && sdist < r - 1e-4
+        && sdist >= r - CONTACT_SKIN_PD
+        && dx * nx + dy * ny < 0.0
+    {
+        return Some(CircleCastHit {
+            dist: 0.0,
+            centroid_x: ox,
+            centroid_y: oy,
+            point_x: pt_x,
+            point_y: pt_y,
+            normal_x: nx,
+            normal_y: ny,
+        });
+    }
     if sdist < r - 1e-4 {
         if !start_in_colliders {
             return None;

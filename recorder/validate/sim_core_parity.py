@@ -50,6 +50,27 @@ def hold_input_on_death(ticks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return ticks
 
 
+def apply_broken_props(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str, Any]) -> None:
+    """Load the recorded broken props. The recorder logs scene names and positions; the arena
+    uses its own ids, so match each to the nearest breakable prop (within 0.5 pd)."""
+    props = arena_dict.get("breakable_props", [])
+    ids = []
+    for bp in tick.get("broken_props", []) or []:
+        x, y = unity_pos_to_arena_pd(float(bp["pos"][0]), float(bp["pos"][1]), arena_dict, wu_per_pd=D)
+        best = None
+        for pr in props:
+            sh = pr["shape"]
+            cx, cy = sh.get("cx"), sh.get("cy")
+            if cx is None:
+                continue
+            d = math.hypot(cx - x, cy - y)
+            if d < 0.5 and (best is None or d < best[0]):
+                best = (d, pr["id"])
+        if best:
+            ids.append(best[1])
+    sim.debug_set_broken_props(ids)
+
+
 def _resolve_optional_arena(scene: str) -> str | None:
     try:
         return resolve_arena_id(scene)
@@ -448,6 +469,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                 continue
             sim.reset(0)
             sim.debug_clear_boomerangs()
+            apply_broken_props(sim, a, arena_dict)
             pa_by_slot = by_tick[ti]
             pb_by_slot = by_tick[ti + 1]
             pid_to_slot_a = _pid_to_slot_map(a.get("players", []))

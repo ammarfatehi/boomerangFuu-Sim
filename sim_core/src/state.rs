@@ -427,6 +427,17 @@ impl Player {
         true
     }
 
+    /// Direct `Player.StartShield()` grant (e.g. Boomerang Orbit Stage 2, Disc.cs:427):
+    /// activates Shield without pushing onto or evicting any of the 3 stacked power-ups.
+    pub fn grant_free_shield(&mut self) -> bool {
+        let idx = PowerUpKind::Shield as usize;
+        if self.powerups[idx] {
+            return false;
+        }
+        self.powerups[idx] = true;
+        true
+    }
+
     pub fn consume_shield(&mut self) -> bool {
         let idx = PowerUpKind::Shield as usize;
         if !self.powerups[idx] {
@@ -537,6 +548,8 @@ pub struct Boomerang {
     pub fuse_timer: f32,
     pub deflected_by: Option<u8>,
     pub parry_grace_timer: f32,
+    pub orbit_timer: f32,
+    pub orbit_is_charged: bool,
 }
 
 impl Boomerang {
@@ -584,6 +597,8 @@ impl Boomerang {
             fuse_timer: 0.0,
             deflected_by: None,
             parry_grace_timer: 0.0,
+            orbit_timer: 0.0,
+            orbit_is_charged: false,
         }
     }
 }

@@ -270,6 +270,7 @@ impl SimCore {
             frame.set_item("switch_cooldowns", self.world.switch_cd.clone())?;
         }
 
+        let orbit_shield_dur = self.world.constants.boomerang.orbit_shield_duration_s.max(1e-4);
         let booms_list = PyList::empty(py);
         for (slot, b) in self.world.boomerangs.iter().enumerate() {
             if !b.active {
@@ -288,6 +289,13 @@ impl SimCore {
             bd.set_item("explosive", b.explosive)?;
             bd.set_item("returning", b.state == BoomerangState::Returning)?;
             bd.set_item("just_deflected", b.was_just_deflected)?;
+            bd.set_item("orbit_charged", b.orbit_is_charged)?;
+            let orbit_progress = if b.state == BoomerangState::Returning && b.orbit_timer > 0.0 {
+                (b.orbit_timer / orbit_shield_dur).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            bd.set_item("orbit_progress", orbit_progress)?;
             booms_list.append(bd)?;
         }
         frame.set_item("boomerangs", booms_list)?;
@@ -865,6 +873,8 @@ impl SimCore {
                 "explosive" => b.explosive = v.extract()?,
                 "fuse_timer" => b.fuse_timer = v.extract()?,
                 "parry_grace_timer" => b.parry_grace_timer = v.extract()?,
+                "orbit_timer" => b.orbit_timer = v.extract()?,
+                "orbit_is_charged" | "orbit_charged" => b.orbit_is_charged = v.extract()?,
                 other => return Err(PyValueError::new_err(format!("unknown boomerang field {other}"))),
             }
         }
@@ -917,6 +927,8 @@ impl SimCore {
         d.set_item("fuse_timer", b.fuse_timer)?;
         d.set_item("deflected_by", b.deflected_by)?;
         d.set_item("parry_grace_timer", b.parry_grace_timer)?;
+        d.set_item("orbit_timer", b.orbit_timer)?;
+        d.set_item("orbit_is_charged", b.orbit_is_charged)?;
         Ok(d)
     }
 
@@ -996,6 +1008,8 @@ impl SimCore {
                 "was_just_deflected" => b.was_just_deflected = v.extract()?,
                 "was_just_deflected_timer" => b.was_just_deflected_timer = v.extract()?,
                 "time_scaler" => b.time_scaler = v.extract()?,
+                "orbit_timer" => b.orbit_timer = v.extract()?,
+                "orbit_is_charged" | "orbit_charged" => b.orbit_is_charged = v.extract()?,
                 other => return Err(PyValueError::new_err(format!("unknown field {other}"))),
             }
         }
@@ -1076,6 +1090,8 @@ impl SimCore {
             fuse_timer: if explosive { fuse_s } else { 0.0 },
             deflected_by: None,
             parry_grace_timer: 0.0,
+            orbit_timer: 0.0,
+            orbit_is_charged: false,
         };
         if self.world.players[owner_id].boomerangs_held > 0 {
             self.world.players[owner_id].boomerangs_held -= 1;
@@ -1093,6 +1109,13 @@ impl SimCore {
         }
         for p in &mut self.world.players {
             p.boomerangs_held = p.max_boomerangs;
+        }
+    }
+
+    /// Mark breakable props broken (by id; the recorder logs the prop's scene name), all others intact.
+    fn debug_set_broken_props(&mut self, ids: Vec<String>) {
+        for (i, prop) in self.world.arena.breakable_props.iter().enumerate() {
+            self.world.prop_broken[i] = ids.iter().any(|n| *n == prop.id);
         }
     }
 

@@ -64,6 +64,21 @@ fn default_disarm_lunge_cd() -> f32 {
 fn default_retrieve_charge_dur() -> f32 {
     4.0
 }
+fn default_orbit_charge_radius() -> f32 {
+    5.6961
+}
+fn default_orbit_shield_radius() -> f32 {
+    2.8480
+}
+fn default_orbit_duration_s() -> f32 {
+    1.0
+}
+fn default_orbit_shield_duration_s() -> f32 {
+    2.0
+}
+fn default_orbiter_launch_speed() -> f32 {
+    34.1764
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct WetFloorConstants {
@@ -159,6 +174,16 @@ pub struct BoomerangConstants {
     pub flies_over_water: bool,
     #[serde(default = "default_retrieve_charge_dur")]
     pub retrieve_charge_duration_s: f32,
+    #[serde(default = "default_orbit_charge_radius")]
+    pub orbit_charge_radius: f32,
+    #[serde(default = "default_orbit_shield_radius")]
+    pub orbit_shield_radius: f32,
+    #[serde(default = "default_orbit_duration_s")]
+    pub orbit_duration_s: f32,
+    #[serde(default = "default_orbit_shield_duration_s")]
+    pub orbit_shield_duration_s: f32,
+    #[serde(default = "default_orbiter_launch_speed")]
+    pub orbiter_launch_speed: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]

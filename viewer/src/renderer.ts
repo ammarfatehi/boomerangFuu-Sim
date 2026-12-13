@@ -314,6 +314,87 @@ export class ArenaRenderer {
         this.spawnBurst(ev.x, ev.y, '#e2e8f0', 6, 3.0, 'circle');
         break;
       }
+      case 'orbit_charged': {
+        this.spawnBurst(ev.x, ev.y, '#fde047', 12, 5.2, 'shard');
+        this.spawnBurst(ev.x, ev.y, '#38bdf8', 6, 4.0, 'circle');
+        this.shockwaves.push({
+          x: ev.x,
+          y: ev.y,
+          radius: 0.25,
+          maxRadius: 1.8,
+          color: '#fde047',
+          lineWidth: 3.5,
+          life: 0.28,
+          maxLife: 0.28,
+        });
+        this.callouts.push({
+          x: ev.x,
+          y: ev.y + 0.6,
+          text: 'ORBIT!',
+          color: '#fde047',
+          life: 0.65,
+          maxLife: 0.65,
+        });
+        break;
+      }
+      case 'orbit_shield': {
+        this.spawnBurst(ev.x, ev.y, '#38bdf8', 18, 6.2, 'circle');
+        this.spawnBurst(ev.x, ev.y, '#fde047', 14, 5.4, 'shard');
+        this.shockwaves.push({
+          x: ev.x,
+          y: ev.y,
+          radius: 0.3,
+          maxRadius: 2.8,
+          color: '#38bdf8',
+          lineWidth: 5,
+          life: 0.4,
+          maxLife: 0.4,
+        });
+        this.shockwaves.push({
+          x: ev.x,
+          y: ev.y,
+          radius: 0.2,
+          maxRadius: 2.1,
+          color: '#fde047',
+          lineWidth: 4,
+          life: 0.32,
+          maxLife: 0.32,
+        });
+        this.callouts.push({
+          x: ev.x,
+          y: ev.y + 0.7,
+          text: 'ORBIT SHIELD!',
+          color: '#7dd3fc',
+          life: 0.85,
+          maxLife: 0.85,
+        });
+        this.shakeMagnitude = Math.max(this.shakeMagnitude, 4);
+        break;
+      }
+      case 'orbiter_launch': {
+        this.spawnBurst(ev.x, ev.y, '#fde047', 18, 8.0, 'shard');
+        this.spawnBurst(ev.x, ev.y, '#38bdf8', 8, 6.2, 'shard');
+        this.shockwaves.push({
+          x: ev.x,
+          y: ev.y,
+          radius: 0.2,
+          maxRadius: 2.2,
+          color: '#fde047',
+          lineWidth: 4.5,
+          life: 0.28,
+          maxLife: 0.28,
+        });
+        this.callouts.push({
+          x: ev.x,
+          y: ev.y + 0.6,
+          text: 'ORBITAL!',
+          color: '#fde047',
+          life: 0.7,
+          maxLife: 0.7,
+        });
+        this.shakeMagnitude = Math.max(this.shakeMagnitude, 4.5);
+        break;
+      }
       default:
         break;
     }
@@ -485,11 +566,28 @@ export class ArenaRenderer {
       this.drawBoomerangTrail(ctx, b, tf);
     }
 
-    // 8. Players (skip inactive bot slots when activePlayers < 6)
+    // 8. Players (with ground orbit-charge ring when a boomerang is orbiting nearby)
+    const orbitByOwner = new Map<number, { progress: number; charged: boolean }>();
+    for (const b of frame.boomerangs) {
+      const prog = Math.max(0, Math.min(1, b.orbit_progress ?? 0));
+      const charged = Boolean(b.orbit_charged);
+      if (prog <= 0.01 && !charged) continue;
+      const cur = orbitByOwner.get(b.owner_id);
+      if (!cur || prog > cur.progress || (charged && !cur.charged)) {
+        orbitByOwner.set(b.owner_id, {
+          progress: Math.max(prog, cur?.progress ?? 0),
+          charged: charged || Boolean(cur?.charged),
+        });
+      }
+    }
     const activeCount = opts.activePlayers ?? frame.players.length;
     for (const p of frame.players) {
       if (p.id >= activeCount) continue;
       if (p.alive) {
+        const orbit = orbitByOwner.get(p.id);
+        if (orbit) {
+          this.drawOrbitChargeRing(ctx, p, orbit.progress, orbit.charged, tf);
+        }
         this.drawPlayer(ctx, p, tf, p.id === opts.selectedPlayerId && opts.debug);
       } else {
         this.drawEliminatedMarker(ctx, p, tf);
@@ -1070,11 +1168,51 @@ export class ArenaRenderer {
     ctx.restore();
   }
 
+  private drawOrbitChargeRing(
+    ctx: CanvasRenderingContext2D,
+    p: PlayerSnapshot,
+    progress: number,
+    charged: boolean,
+    tf: Transform,
+  ): void {
+    const pos = this.worldToScreen(p.x, p.y, tf);
+    const ringR = tf.scale * 0.92;
+    const clamped = Math.max(0.02, Math.min(1, progress));
+    const isStage2 = charged || clamped >= 0.5;
+
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.lineWidth = Math.max(3, tf.scale * 0.14);
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = isStage2
+      ? Math.sin(this.animTime * 16) > -0.2
+        ? '#fde047'
+        : '#67e8f9'
+      : '#38bdf8';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(3.5, tf.scale * 0.16);
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamped);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private drawBoomerangTrail(ctx: CanvasRenderingContext2D, b: BoomerangSnapshot, tf: Transform): void {
     const pts = this.boomerangTrails.get(b.id);
     if (!pts || pts.length < 2) return;
     const theme = getCharacter(b.owner_id);
-    const trailColor = b.explosive ? '#fb923c' : b.returning ? '#38bdf8' : theme.blade;
+    const isOrbitCharged = Boolean(b.orbit_charged);
+    const trailColor = b.explosive
+      ? '#fb923c'
+      : isOrbitCharged
+        ? '#fde047'
+        : b.returning
+          ? '#38bdf8'
+          : theme.blade;
 
     ctx.save();
     ctx.lineCap = 'round';
@@ -1084,8 +1222,8 @@ export class ArenaRenderer {
       const c = this.worldToScreen(pts[i].x, pts[i].y, tf);
       const frac = i / pts.length;
       ctx.strokeStyle = trailColor;
-      ctx.globalAlpha = frac * 0.62;
-      ctx.lineWidth = Math.max(2, frac * tf.scale * 0.38);
+      ctx.globalAlpha = frac * (isOrbitCharged ? 0.85 : 0.62);
+      ctx.lineWidth = Math.max(2, frac * tf.scale * (isOrbitCharged ? 0.5 : 0.38));
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(c.x, c.y);
@@ -1147,6 +1285,18 @@ export class ArenaRenderer {
       ctx.arc(0, 0, r * 1.32, -this.animTime * 9, Math.PI * 2 - this.animTime * 9);
       ctx.stroke();
       ctx.setLineDash([]);
+    }
+
+    // Supercharged golden-cyan electric orbit halo (Stage 1+ orbit charged)
+    if (b.orbit_charged && !isDropped) {
+      const pulse = 1.0 + Math.sin(this.animTime * 22 + b.id) * 0.16;
+      ctx.strokeStyle = Math.sin(this.animTime * 18 + b.id) > 0 ? '#fde047' : '#67e8f9';
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.52 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
 
     // Motion spin blur ring when airborne
