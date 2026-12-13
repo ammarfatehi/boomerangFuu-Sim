@@ -143,7 +143,7 @@ class SpectatorApp {
   private liveWinner: number | null = null;
   private liveActivePlayers = 1;
   private liveBotMode: BotMode = 'solo';
-  private livePowerupsEnabled = true;
+  private livePowerupsEnabled = false;
 
   private frameIdx = 0;
   private frameAccumulator = 0;
