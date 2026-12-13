@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GameCamera } from './gameCamera';
 import { IDLE_STATE_SPEED, idleClipFor, sampleClip, walkClipFor } from './walkClip';
 import { computeLidar16, type LidarRayResult } from './lidar';
 import {
@@ -122,6 +123,8 @@ export class ArenaRenderer3D {
   private arenaOrbitYaw = 0;
 
   private shakeMagnitude = 0;
+  private gameCam = new GameCamera();
+  private lastRenderMs = 0;
   private hitstopFrames = 0;
   private animTime = 0;
   private lastTick = -1;
@@ -427,7 +430,7 @@ export class ArenaRenderer3D {
         this.spawnBurst(wx, 0.6, wz, theme.body, 22, 7.5, false);
         this.spawnBurst(wx, 0.6, wz, theme.accent, 12, 5.5, false);
         this.spawnShockwave(wx, 0.15, wz, theme.body, 2.8, 0.36);
-        this.shakeMagnitude = Math.max(this.shakeMagnitude, 0.65);
+        this.gameCam.shake(0.4, 0.4); // Actor: player hit
         this.hitstopFrames = Math.max(this.hitstopFrames, 4);
         break;
       }
@@ -448,20 +451,20 @@ export class ArenaRenderer3D {
         sphere.scale.setScalar(0.4);
         this.vfxGroup.add(sphere);
         this.shockwaves.push({ mesh: sphere, maxScale: 5.5, life: 0.42, maxLife: 0.42 });
-        this.shakeMagnitude = Math.max(this.shakeMagnitude, 0.95);
+        this.gameCam.shake(1, 0.75); // Explosion (mid size)
         this.hitstopFrames = Math.max(this.hitstopFrames, 4);
         break;
       }
       case 'shield_break': {
         this.spawnBurst(wx, 0.6, wz, '#38bdf8', 18, 6.5, true);
         this.spawnShockwave(wx, 0.5, wz, '#7dd3fc', 2.2, 0.32);
-        this.shakeMagnitude = Math.max(this.shakeMagnitude, 0.35);
+        this.gameCam.shake(0.4, 0.4);
         break;
       }
       case 'parry': {
         this.spawnBurst(wx, 0.6, wz, '#fef08a', 16, 7.5, true);
         this.spawnShockwave(wx, 0.5, wz, '#38bdf8', 2.0, 0.26);
-        this.shakeMagnitude = Math.max(this.shakeMagnitude, 0.28);
+        this.gameCam.shake(0.25, 0.25); // Player: disc parried
         break;
       }
       case 'prop_break': {
@@ -857,7 +860,31 @@ export class ArenaRenderer3D {
     }
 
     this.ensureArenaLoaded(arena);
-    this.fitCamera(arena, width, height);
+    {
+      const aspect = Math.max(0.5, width / Math.max(1, height));
+      if (Math.abs(this.camera.aspect - aspect) > 1e-4) {
+        this.camera.aspect = aspect;
+        this.camera.updateProjectionMatrix();
+      }
+      const now = performance.now();
+      const camDt = this.lastRenderMs ? (now - this.lastRenderMs) / 1000 : 0;
+      this.lastRenderMs = now;
+      if (this.arenaOrbitYaw !== 0 || frame.players.length === 0) {
+        this.camera.fov = 38;
+        this.camera.near = 0.5;
+        this.camera.far = 240;
+        this.camera.updateProjectionMatrix();
+        this.fitCamera(arena, width, height); // map gallery orbit
+      } else {
+        this.gameCam.update(arena, frame, opts.activePlayers ?? frame.players.length, this.camera, camDt);
+      }
+      // fog band follows the (much farther) game camera so the arena itself stays clear
+      if (this.scene.fog instanceof THREE.Fog) {
+        const camDist = this.camera.position.length() + 10;
+        this.scene.fog.near = camDist + 25;
+        this.scene.fog.far = camDist + 140;
+      }
+    }
 
     const brokenSet = new Set(frame.broken_prop_ids);
 
