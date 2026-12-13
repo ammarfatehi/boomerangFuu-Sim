@@ -367,9 +367,14 @@ export class PlaytestClient {
     ];
     if (!relevant.includes(code)) return false;
 
+    const isNew = !this.keys.has(code);
     this.keys.add(code);
     if (code === 'ShiftLeft' || code === 'ShiftRight') this.dashLatch = true;
     if (code === 'KeyE' || code === 'KeyJ') this.slashLatch = true;
+    // Send presses right away instead of waiting up to 16 ms for the next input tick.
+    // (Releases still go out on the tick, so a quick tap's latched dash/slash can't be
+    // overwritten by its own key-up before the server reads it.)
+    if (isNew) this.sendInput();
     return true;
   }
 
@@ -422,7 +427,11 @@ export class PlaytestClient {
   private startInputLoop(): void {
     this.stopInputLoop();
     this.lastInputTimeMs = performance.now();
-    this.sendTimer = window.setInterval(() => {
+    this.sendTimer = window.setInterval(() => this.sendInput(), 1000 / 60);
+  }
+
+  private sendInput(): void {
+    {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 
       const now = performance.now();
@@ -503,7 +512,7 @@ export class PlaytestClient {
           action: [mx, my, throwHold, dash, slash],
         }),
       );
-    }, 1000 / 60);
+    }
   }
 
   private stopInputLoop(): void {

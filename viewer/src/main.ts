@@ -1515,6 +1515,9 @@ class SpectatorApp {
     return {
       ...cur,
       players: cur.players.map((p) => {
+        // Your own fighter (P0) always shows the newest server state, so its response to
+        // input isn't delayed by the one-tick interpolation buffer.
+        if (p.id === 0) return p;
         const q = prevPlayers.get(p.id);
         // Don't smear teleports/respawns: skip blending across large jumps.
         if (!q || Math.hypot(p.x - q.x, p.y - q.y) > 3) return p;
