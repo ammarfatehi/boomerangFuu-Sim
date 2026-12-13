@@ -239,6 +239,12 @@ impl SimCore {
             pd.set_item("charging", p.charging)?;
             pd.set_item("aim_timer", p.charge_timer)?;
             pd.set_item("charge_level", (p.charge_timer / charge_max).clamp(0.0, 1.0))?;
+            // Presentation-only flags for the viewer's combat animations (read-only, no sim effect).
+            pd.set_item("is_aiming", p.is_aiming)?;
+            pd.set_item("is_disarming", p.is_disarming)?;
+            pd.set_item("retrieving", p.retrieve_charge > 0.0)?;
+            // The sim has no spawn/appear phase (players start active), so this is always false.
+            pd.set_item("spawning", false)?;
             pd.set_item("boomerangs_held", p.boomerangs_held)?;
             pd.set_item("shield", p.has_powerup(PowerUpKind::Shield))?;
             pd.set_item("powerups", p.active_powerup_names())?;

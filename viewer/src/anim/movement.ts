@@ -122,7 +122,9 @@ export class MovementAnimator {
     if (inp.isWinner) st.heroT0 ??= now;
     else st.heroT0 = undefined;
 
-    const armsFree = p.alive && !p.charging && !p.slashing && !p.stunned && !p.falling;
+    // anim/combat.ts owns the body and arms during these states.
+    const combat = p.charging || p.slashing || !!p.stunned || !!p.is_disarming || !!p.retrieving;
+    const armsFree = p.alive && !combat && !p.falling;
     if (p.falling || !p.alive) return; // fall/death code owns the body
 
     const M = MODEL_TO_WORLD;
@@ -159,8 +161,8 @@ export class MovementAnimator {
       const sq = t < 0.45 ? sampleTimed(HERO_SQ, t) : 1;
       body.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
       armRaise = 70 * DEG + 20 * DEG * sway; // fists up, waving with the sway
-    } else if (p.charging) {
-      return; // charge crouch owns the body and arms
+    } else if (combat) {
+      return; // combat pose (aim/melee/stun/disarm/telekinesis) owns the body and arms
     } else {
       body.position.z = 0;
       const w = inp.walkWeight;

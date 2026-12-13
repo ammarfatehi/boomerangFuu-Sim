@@ -13,6 +13,7 @@ import {
 } from './meshes3d';
 import type { RenderOptions } from './renderer';
 import { DeathEffects, applyFallPose, deathKindForCause, fallDy, resetFallPose } from './anim/deaths';
+import { applyCombatPose, trackCombat } from './anim/combat';
 import {
   getCharacter,
   type ArenaData,
@@ -935,6 +936,7 @@ export class ArenaRenderer3D {
       }
 
       // Dash hop (game DashStart + DashEnd clips): applied by this.movement below.
+      trackCombat(rig.root, p, this.animTime);
       if (!p.falling) {
         rig.bodyGroup.visible = true;
         resetFallPose(rig);
@@ -972,10 +974,8 @@ export class ArenaRenderer3D {
           this.spawnBurst(wx, 0.3, wz, '#7dd3fc', 16, 4.5, true);
           this.spawnBurst(wx, 0.3, wz, '#e0f2fe', 8, 3.0, true);
         }
-      } else if (p.charging) {
-        const crouch = 1 - Math.min(0.2, p.charge_level * 0.2);
-        rig.bodyGroup.scale.set(1.06, crouch, 1.06);
-        rig.bodyGroup.rotation.z = 0.08;
+      } else if (applyCombatPose(rig.root, rig.bodyGroup, p, this.animTime)) {
+        // aim / melee / disarm / stunned / telekinesis (anim/combat.ts)
       } else {
         rig.bodyGroup.scale.set(1, 1, 1);
       }

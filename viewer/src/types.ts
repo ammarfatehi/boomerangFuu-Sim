@@ -173,6 +173,13 @@ export interface PlayerSnapshot {
   stunned?: boolean;
   charging: boolean;
   charge_level: number;
+  aim_timer?: number;
+  /** Actor.IsAiming: holding throw for >= 0.10 s. */
+  is_aiming?: boolean;
+  /** Unarmed slash (Disarm jump-shove). */
+  is_disarming?: boolean;
+  /** Pulling a disc back (Telekinesis): retrieve_charge > 0. */
+  retrieving?: boolean;
   boomerangs_held: number;
   shield: boolean;
   powerups: string[];
