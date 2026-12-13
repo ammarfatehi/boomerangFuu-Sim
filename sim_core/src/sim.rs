@@ -457,6 +457,10 @@ impl SimWorld {
     }
 
     /// Actor.StopDash (Actor.cs:2225-2247).
+    /// Note: Unity StopDash only sets the animator bool `IsDashing=false` and `dashTimer = dashDuration`;
+    /// it does NOT clear `Actor.IsDashing` directly — `CalculateDash()` clears `IsDashing` when
+    /// `dashTimer >= dashDuration` (same tick when called from `Attack()` before `FixedUpdate`, or
+    /// next tick when called from `StopDashOnHazards()` after `CalculateDash()`).
     fn stop_dash(&mut self, idx: usize, recharge_dash: bool, reduce_velocity: bool) {
         let speed_limit = self.actor_speed_limit();
         let p = &mut self.players[idx];
@@ -464,8 +468,6 @@ impl SimWorld {
             p.dash_cd -= p.dash_total_duration - p.dash_timer;
             p.dash_timer = p.dash_total_duration;
         }
-        p.dashing = false;
-        p.phasing_wall = false;
         if reduce_velocity {
             let mut vx = p.vx;
             let mut vy = p.vy;
@@ -1633,9 +1635,27 @@ impl SimWorld {
     }
 
     /// Actor.IsDashSafeFromPosition (Actor.cs:2275-2382).
-    fn is_dash_safe(&self, idx: usize, dir_x: f32, dir_y: f32) -> bool {
-        let p = &self.players[idx];
-        if p.slide_factor < 1.0 {
+    #[allow(clippy::too_many_arguments)]
+    pub fn is_dash_safe_from(
+        &self,
+        x: f32,
+        y: f32,
+        vx: f32,
+        vy: f32,
+        raw_dx: f32,
+        raw_dy: f32,
+        slide_factor: f32,
+        drag: f32,
+        dash_total_duration: f32,
+        has_dtw: bool,
+    ) -> bool {
+        let dlen = (raw_dx * raw_dx + raw_dy * raw_dy).sqrt();
+        let (dir_x, dir_y) = if dlen > 1e-6 {
+            (raw_dx / dlen, raw_dy / dlen)
+        } else {
+            (0.0, 0.0)
+        };
+        if slide_factor < 1.0 {
             return false;
         }
         let d = self.world_scale();
@@ -1644,17 +1664,17 @@ impl SimWorld {
         let dash_dist_invuln = DASH_DIST_INVULN_WU / d;
         let dash_dist = DASH_DIST_WU / d;
         let drag_pow =
-            (1.0 - p.drag * dt).clamp(0.0, 1.0).powf(p.dash_total_duration / dt) * 0.8;
-        let carry_x = p.vx * drag_pow;
-        let carry_y = p.vy * drag_pow;
-        let mut v2x = p.x + dir_x * dash_dist_invuln + carry_x;
-        let mut v2y = p.y + dir_y * dash_dist_invuln + carry_y;
-        let mut v3x = p.x + dir_x * dash_dist + carry_x;
-        let mut v3y = p.y + dir_y * dash_dist + carry_y;
+            (1.0 - drag * dt).clamp(0.0, 1.0).powf(dash_total_duration / dt) * 0.8;
+        let carry_x = vx * drag_pow;
+        let carry_y = vy * drag_pow;
+        let mut v2x = x + dir_x * dash_dist_invuln + carry_x;
+        let mut v2y = y + dir_y * dash_dist_invuln + carry_y;
+        let mut v3x = x + dir_x * dash_dist + carry_x;
+        let mut v3y = y + dir_y * dash_dist + carry_y;
 
-        let cast_dist = ((v3x - p.x).powi(2) + (v3y - p.y).powi(2)).sqrt();
-        if let Some(hit) = self.circle_cast_obstacles_only(p.x, p.y, r, dir_x, dir_y, cast_dist) {
-            if !p.has_powerup(PowerUpKind::DashThroughWalls) {
+        let cast_dist = ((v3x - x).powi(2) + (v3y - y).powi(2)).sqrt();
+        if let Some(hit) = self.circle_cast_obstacles_only(x, y, r, dir_x, dir_y, cast_dist) {
+            if !has_dtw {
                 if !self.is_point_on_floor(hit.point_x, hit.point_y)
                     || !self.is_point_on_floor(
                         hit.point_x - dir_x / d,
@@ -1663,20 +1683,20 @@ impl SimWorld {
                 {
                     return false;
                 }
-                let vmag = (p.vx * p.vx + p.vy * p.vy).sqrt();
+                let vmag = (vx * vx + vy * vy).sqrt();
                 let (vnx, vny) = if vmag > 1e-6 {
-                    (p.vx / vmag, p.vy / vmag)
+                    (vx / vmag, vy / vmag)
                 } else {
                     (0.0, 0.0)
                 };
                 let lerp_x = (-hit.normal_x + vnx) * 0.5;
                 let lerp_y = (-hit.normal_y + vny) * 0.5;
-                let v4x = v2x - p.x;
-                let v4y = v2y - p.y;
+                let v4x = v2x - x;
+                let v4y = v2y - y;
                 let v5x = hit.point_x - lerp_x * r * 1.05;
                 let v5y = hit.point_y - lerp_y * r * 1.05;
-                let v6x = v5x - p.x;
-                let v6y = v5y - p.y;
+                let v6x = v5x - x;
+                let v6y = v5y - y;
                 let v7x = v4x - v6x;
                 let v7y = v4y - v6y;
                 let dot = v7x * hit.normal_x + v7y * hit.normal_y;
@@ -1701,36 +1721,37 @@ impl SimWorld {
             && !self.is_position_over_hazard(v3x, v3y)
     }
 
+    /// Actor.IsDashSafe (Actor.cs:2270-2273).
+    fn is_dash_safe(&self, idx: usize, dir_x: f32, dir_y: f32) -> bool {
+        let p = &self.players[idx];
+        self.is_dash_safe_from(
+            p.x,
+            p.y,
+            p.vx,
+            p.vy,
+            dir_x,
+            dir_y,
+            p.slide_factor,
+            p.drag,
+            p.dash_total_duration,
+            p.has_powerup(PowerUpKind::DashThroughWalls),
+        )
+    }
+
     /// Public parity-harness helper: `!Actor.IsDashSafeFromPosition` evaluated from explicit `(x, y, vx, vy)`.
     pub fn dash_is_unsafe(&self, x: f32, y: f32, vx: f32, vy: f32, dx: f32, dy: f32) -> bool {
-        let d = self.world_scale();
-        let dt = self.dt;
-        let r = self.constants.movement.player_radius;
-        let dash_dist_invuln = DASH_DIST_INVULN_WU / d;
-        let dash_dist = DASH_DIST_WU / d;
-        let carry = (1.0_f32 - 11.0_f32 * dt).clamp(0.0, 1.0).powf(0.2 / dt) * 0.8;
-        let (cx, cy) = (vx * carry, vy * carry);
-        let mut p2 = (x + dx * dash_dist_invuln + cx, y + dy * dash_dist_invuln + cy);
-        let mut p3 = (x + dx * dash_dist + cx, y + dy * dash_dist + cy);
-        let len = ((p3.0 - x).powi(2) + (p3.1 - y).powi(2)).sqrt();
-        let steps = (len / 0.1).ceil().max(1.0) as usize;
-        for i in 1..=steps {
-            let t = i as f32 / steps as f32;
-            let (px, py) = (x + (p3.0 - x) * t, y + (p3.1 - y) * t);
-            if self.overlaps_any_solid_wall(px, py, r) {
-                let tb = (i - 1) as f32 / steps as f32;
-                let stop = (x + (p3.0 - x) * tb, y + (p3.1 - y) * tb);
-                p3 = stop;
-                if ((p2.0 - x).powi(2) + (p2.1 - y).powi(2)).sqrt() > len * tb {
-                    p2 = stop;
-                }
-                break;
-            }
-        }
-        let mid = ((p2.0 + p3.0) * 0.5, (p2.1 + p3.1) * 0.5);
-        self.is_position_over_hazard(p2.0, p2.1)
-            || self.is_position_over_hazard(mid.0, mid.1)
-            || self.is_position_over_hazard(p3.0, p3.1)
+        !self.is_dash_safe_from(
+            x,
+            y,
+            vx,
+            vy,
+            dx,
+            dy,
+            1.0,
+            self.base_drag(),
+            self.constants.dash.duration_s,
+            false,
+        )
     }
 
     /// Actor.IsLungeSafe (Actor.cs:2492-2505).
@@ -4994,6 +5015,51 @@ mod tests {
         }
         assert!(passed_interior, "DashThroughWalls must pass through interior wall");
         assert!(reversed, "DashThroughWalls must ReverseDash on OOB perimeter wall");
+    }
+
+    #[test]
+    fn test_dash_is_unsafe_wall_slide_and_stop_dash_dashing_timing() {
+        // Floor only on y >= 0.0 (y < 0.0 is water/hazard); small vertical wall at x=1.2, y=3.0.
+        // Player at (0.0, 3.0) dashing diagonally (0.5, -0.866) clips the wall and slides onto y < 0.
+        let arena = make_arena(
+            r#"[{"type": "obb", "cx": 1.2, "cy": 3.0, "half_w": 0.3, "half_h": 0.6, "angle_rad": 0.0}]"#,
+            r#"[{"type": "obb", "cx": 0.0, "cy": 10.0, "half_w": 20.0, "half_h": 10.0, "angle_rad": 0.0}]"#,
+            "[]",
+            "[]",
+        );
+        let mut w = make_world(arena, 2);
+        place_player(&mut w, 0, 0.0, 3.0, -1.0);
+        place_player(&mut w, 1, -10.0, 10.0, 0.0);
+        assert!(
+            w.dash_is_unsafe(0.0, 3.0, 0.0, -7.0, 0.5, -0.866),
+            "dash_is_unsafe must project along wall onto hazard (matching Actor.IsDashSafeFromPosition)"
+        );
+        // Step a dash from (0.0, 3.5) straight toward the y=0 hazard edge so StopDashOnHazards triggers.
+        place_player(&mut w, 0, 0.0, 3.5, -std::f32::consts::FRAC_PI_2);
+        let mut a = [[0.0; 5]; NUM_PLAYERS];
+        a[0] = [0.0, -1.0, 0.0, 1.0, 0.0];
+        w.step(&a);
+        assert!(w.players[0].stop_dash_on_hazards);
+        a[0] = [0.0; 5];
+        let mut saw_stop_tick = false;
+        for _ in 0..12 {
+            let prev_dt = w.players[0].dash_timer;
+            w.step(&a);
+            if prev_dt < 0.18 && w.players[0].dash_timer >= 0.199 {
+                saw_stop_tick = true;
+                // Actor.StopDash leaves IsDashing=true through the end of the StopDashOnHazards tick...
+                assert!(
+                    w.players[0].dashing,
+                    "StopDashOnHazards must keep dashing=true until next tick's CalculateDash"
+                );
+                assert!(w.players[0].vy > 0.0, "StopDashOnHazards must reverse velocity");
+                // ...and next tick's CalculateDash clears dashing=false.
+                w.step(&a);
+                assert!(!w.players[0].dashing, "next tick's CalculateDash must clear dashing");
+                break;
+            }
+        }
+        assert!(saw_stop_tick, "expected StopDashOnHazards to trigger before hazard");
     }
 
     #[test]
