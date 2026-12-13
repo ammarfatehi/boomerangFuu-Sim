@@ -22,7 +22,10 @@ Checks: `cd viewer && npx tsc --noEmit && npx tsx src/anim/combat.check.ts && np
 - The gains above (stun x3, dash x2, knockback 1.8, slash x1.35) were judged by eye from one or two clips.
   Requested from the recorder session: several close-ups each of dashes, clash stuns, sliced kills
   (side and behind hits), water falls and armed slashes, saved as `captures/real2_<name>_<n>.mp4`.
-  Measure them and replace the gains.
+  Partly recorded on the desktop PC (raw, not yet cropped): 4 dashes, 2 armed slashes, 3 clash
+  attempts, 3 sliced kills (front, right, behind) in `C:\Users\Public\claude_real2`, event times in
+  `claude_real2.log`. Still missing: left and behind-right kills, water falls. Recording continues
+  via `director.py real2` (see recorder/validate/HANDOFF.md item 4). Measure them and replace the gains.
 - Small green puffs around a corpse about 1 s after death: not reproduced (cause unknown).
 - Powerups (book, shield, explosion kill) are out of scope by user request.
 
