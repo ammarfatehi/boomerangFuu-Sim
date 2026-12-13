@@ -2370,7 +2370,10 @@ impl SimWorld {
                 if !self.players[idx].is_disarming {
                     break;
                 }
-                if target_idx == idx || !self.players[target_idx].alive {
+                if target_idx == idx
+                    || !self.players[target_idx].alive
+                    || self.players[idx].slash_hit_players_mask & (1 << target_idx) != 0
+                {
                     continue;
                 }
                 if self.players[target_idx].dashing
@@ -2392,13 +2395,12 @@ impl SimWorld {
                     let ux = ddx / dl;
                     let uy = ddy / dl;
 
-                    // Attacker ends disarm swing & halves velocity (Player.cs:2367-2371)
-                    self.players[idx].is_disarming = false;
-                    self.players[idx].slash_phase_timer = 0.0;
-                    self.players[idx].is_cooling_attack = true;
-                    self.players[idx].slash_cd = self.constants.slash.cooldown_s;
-                    self.players[idx].vx *= 0.5;
-                    self.players[idx].vy *= 0.5;
+                    // Player.OnDisarmColliderTriggered (Player.cs:2348-2377: interrupt swing, reset
+                    // cooldown, halve velocity) never fires against players in the real game: in
+                    // recorded disarms the attacker keeps its melee timer, cooldown and full lunge
+                    // speed (scripted_physics recordings, 10 of 10). Only the victim side applies, and
+                    // each target is hit once per swing (OnTriggerEnter2D).
+                    self.players[idx].slash_hit_players_mask |= 1 << target_idx;
 
                     // Target GetDisarmed (Actor.cs:1729, 2632-2655, Player.cs:2209-2222)
                     let had_weapon = self.players[target_idx].boomerangs_held > 0;
@@ -2434,7 +2436,6 @@ impl SimWorld {
                         x: tx,
                         y: ty,
                     });
-                    break;
                 }
             }
         }
