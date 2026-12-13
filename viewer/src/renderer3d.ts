@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GameCamera } from './gameCamera';
+import * as propAnim from './anim/props';
 import { IDLE_STATE_SPEED, idleClipFor, sampleClip, walkClipFor } from './walkClip';
 import { computeLidar16, type LidarRayResult } from './lidar';
 import {
@@ -92,7 +93,11 @@ export class ArenaRenderer3D {
 
   private fighters: Map<number, FighterRig> = new Map();
   private boomerangs: Map<number, BoomerangVisual> = new Map();
-  private powerupBooks: Map<number, { mesh: THREE.Group; kind: string }> = new Map();
+  private powerupBooks: Map<number, { mesh: THREE.Group; kind: string; spawnT: number }> = new Map();
+  private collectingBooks: { mesh: THREE.Group; spawnT: number; t: number }[] = [];
+  private vanishingDiscs: { vis: BoomerangVisual; t: number }[] = [];
+  private boundaryAnim = propAnim.newBoundaryState();
+  private propAnimLast = -1;
   private vfxGroup = new THREE.Group();
   private debugGroup = new THREE.Group();
 
@@ -229,6 +234,11 @@ export class ArenaRenderer3D {
     this.suddenDeathGroup.add(this.suddenDeathFloorRing);
     this.suddenDeathGroup.visible = false;
     this.scene.add(this.suddenDeathGroup);
+    try {
+      propAnim.checkPropTimings();
+    } catch (e) {
+      console.error(e);
+    }
 
     // Pre-build the 6 sculpted food fighters
     for (let id = 0; id < 6; id++) {
@@ -355,6 +365,10 @@ export class ArenaRenderer3D {
       this.scene.remove(bk.mesh);
     }
     this.powerupBooks.clear();
+    for (const bk of this.collectingBooks) this.scene.remove(bk.mesh);
+    this.collectingBooks.length = 0;
+    for (const v of this.vanishingDiscs) this.disposeBoomerangVisual(v.vis);
+    this.vanishingDiscs.length = 0;
 
     this.shakeMagnitude = 0;
     this.hitstopFrames = 0;
@@ -1052,11 +1066,8 @@ export class ArenaRenderer3D {
       }
 
       // Glossy 3D Shield bubble
-      rig.shieldMesh.visible = p.shield;
-      if (p.shield) {
-        const pulse = 1 + Math.sin(this.animTime * 7 + p.id) * 0.04;
-        rig.shieldMesh.scale.setScalar(pulse);
-      }
+      const shieldSt = (rig.shieldMesh.userData.anim ??= propAnim.newShieldState()) as propAnim.ShieldAnimState;
+      propAnim.animateShield(rig.shieldMesh, shieldSt, p.shield, this.animTime);
 
       // Charge indicator & aim guide cone
       rig.chargeGroup.visible = p.charging;
@@ -1091,6 +1102,8 @@ export class ArenaRenderer3D {
     this.syncBoomerangs(frame.boomerangs);
 
     // 4. Update floating power-up books
+    const propDt = this.propAnimLast < 0 ? 0 : Math.max(0, Math.min(0.1, this.animTime - this.propAnimLast));
+    this.propAnimLast = this.animTime;
     const seenBooks = new Set<number>();
     for (const bk of frame.powerups) {
       seenBooks.add(bk.id);
@@ -1099,34 +1112,48 @@ export class ArenaRenderer3D {
         if (entry) this.scene.remove(entry.mesh);
         const mesh = createPowerupBookMesh(bk.kind);
         this.scene.add(mesh);
-        entry = { mesh, kind: bk.kind };
+        entry = { mesh, kind: bk.kind, spawnT: this.animTime };
         this.powerupBooks.set(bk.id, entry);
       }
       entry.mesh.position.set(bk.x, 0, -bk.y);
-      const bookObj = entry.mesh.userData.book as THREE.Object3D | undefined;
-      if (bookObj) {
-        bookObj.position.y = 0.62 + Math.sin(this.animTime * 4 + bk.id) * 0.14;
-        bookObj.rotation.y = this.animTime * 1.8;
-      }
+      propAnim.animateBook(entry.mesh, this.animTime - entry.spawnT);
     }
     for (const [id, entry] of [...this.powerupBooks.entries()]) {
       if (!seenBooks.has(id)) {
-        this.scene.remove(entry.mesh);
+        this.collectingBooks.push({ mesh: entry.mesh, spawnT: entry.spawnT, t: 0 });
         this.powerupBooks.delete(id);
       }
+    }
+    for (let i = this.collectingBooks.length - 1; i >= 0; i--) {
+      const cb = this.collectingBooks[i];
+      cb.t += propDt;
+      if (propAnim.animateBook(cb.mesh, this.animTime - cb.spawnT, cb.t)) {
+        this.scene.remove(cb.mesh);
+        this.collectingBooks.splice(i, 1);
+      }
+    }
+    for (let i = this.vanishingDiscs.length - 1; i >= 0; i--) {
+      const vd = this.vanishingDiscs[i];
+      vd.t += propDt;
+      const sc = propAnim.discVanishScale(vd.t);
+      if (sc === null) {
+        this.disposeBoomerangVisual(vd.vis);
+        this.vanishingDiscs.splice(i, 1);
+      } else vd.vis.root.scale.setScalar(sc);
     }
 
     // 5. Sudden-death shrinking crimson wall
     const halfDiag =
       Math.hypot(arena.bounds.max_x - arena.bounds.min_x, arena.bounds.max_y - arena.bounds.min_y) *
       0.5;
-    if (frame.zone_radius < halfDiag + 0.5) {
+    const boundary = propAnim.animateBoundary(this.boundaryAnim, frame.zone_radius < halfDiag + 0.5, this.animTime);
+    if (boundary) {
       this.suddenDeathGroup.visible = true;
       const r = Math.max(0.5, frame.zone_radius);
-      this.suddenDeathWall.scale.set(r, 1, r);
+      this.suddenDeathWall.scale.set(r, boundary.scaleY, r);
+      this.suddenDeathWall.position.y = 1.6 * boundary.scaleY; // rise from the floor
       this.suddenDeathFloorRing.scale.set(r, r, 1);
-      (this.suddenDeathWall.material as THREE.MeshBasicMaterial).opacity =
-        0.22 + Math.sin(this.animTime * 7) * 0.07;
+      (this.suddenDeathWall.material as THREE.MeshBasicMaterial).opacity = boundary.opacity;
     } else {
       this.suddenDeathGroup.visible = false;
     }
@@ -1301,10 +1328,8 @@ export class ArenaRenderer3D {
       const isDropped = st === 'dropped' || st === 'grounded' || (st !== 'returning' && st !== 'retrieving' && speed < 0.8);
       const isReturning = b.returning || st === 'returning' || st === 'retrieving';
 
-      const yPos = isDropped ? 0.14 : 0.58;
-      vis.root.position.set(b.x, yPos, -b.y);
-      vis.blade.rotation.y = b.spin_angle;
-      vis.blade.scale.setScalar(isDropped ? 0.92 : 1.18);
+      const discSt = (vis.root.userData.anim ??= propAnim.newDiscState(b.spin_angle)) as propAnim.DiscAnimState;
+      propAnim.animateDisc(vis.root, vis.blade, discSt, b.x, -b.y, isDropped, this.animTime);
 
       vis.spinHalo.visible = !isDropped;
       vis.returningRing.visible = isReturning;
@@ -1339,13 +1364,19 @@ export class ArenaRenderer3D {
 
     for (const [id, vis] of [...this.boomerangs.entries()]) {
       if (!activeIds.has(id)) {
-        this.scene.remove(vis.root);
-        this.scene.remove(vis.trailMesh);
-        vis.trailMesh.geometry.dispose();
-        (vis.trailMesh.material as THREE.Material).dispose();
+        // DiscVanish: shrink over 0.5 s, then dispose (see anim/props.ts)
+        vis.trailMesh.visible = false;
+        this.vanishingDiscs.push({ vis, t: 0 });
         this.boomerangs.delete(id);
       }
     }
+  }
+
+  private disposeBoomerangVisual(vis: BoomerangVisual): void {
+    this.scene.remove(vis.root);
+    this.scene.remove(vis.trailMesh);
+    vis.trailMesh.geometry.dispose();
+    (vis.trailMesh.material as THREE.Material).dispose();
   }
 
   private clearDebugGroup(): void {
