@@ -88,6 +88,11 @@
 | `boomerang.recall_homing_turn_rate_rad_s` | `12.0` | `Lerp(..., dt*60)` | Thrust direction snaps to owner (`dt*60 = 1.0`) while velocity turns under `180.38 pd/s²` + `drag = 2.8` |
 | `boomerang.friendly_fire_self_delay_s` | `0.1` | `4.5 wu / 45 wu/s` | `Projectile.OnEnable(): minDistanceFromOwner = 4.5f` (`2.563 pd`, `Projectile.cs:119,193`) |
 | `boomerang.flies_over_water` | `true` | `IsDroppedInHazard()` | `Disc.cs:1266` — discs only float/drop in water when `Dropped` or slow `Free (<15 wu/s)` |
+| `boomerang.orbit_charge_radius` | `5.6961` | `10.0 wu` | `Disc.Update()` proximity gate for Stage 1 orbit charge (`Vector2.Distance(DiscOwner, disc) < 10f`, `Disc.cs:405-417`) |
+| `boomerang.orbit_shield_radius` | `2.848` | `5.0 wu` | `Disc.Update()` tighter proximity gate for Stage 2 free shield (`orbitIsCharged && dist < 5f`, `Disc.cs:421-430`) |
+| `boomerang.orbit_duration_s` | `1.0` | `1.0f` | `Disc.orbitDuration = 1f` (`Disc.cs:55`, hardcoded; `Disc.prefab:494` `orbitIsCharged: 0`) |
+| `boomerang.orbit_shield_duration_s` | `2.0` | `orbitDuration * 2f` | `Disc.Update()` cumulative threshold `orbitTimer > orbitDuration * 2f` calling `DiscOwner.StartShield(IsGoldenDisc)` (`Disc.cs:425-427`, `Player.cs:3054-3065`) |
+| `boomerang.orbiter_launch_speed` | `34.1764` | `60.0 wu/s` | `Disc.TriggerOrbiter()` tangential launch speed cap (`speedLimit = 60f`, `Disc.cs:1084-1097`, triggered via `Player.TriggerDisc()`, `Player.cs:1772-1799`) |
 | `combat.kill_hitstop_s` | `0.1` | `0.1f` | `Player.Die()` line 3680 (`TimeKeeper.FreezeFrame(0.1f)`) |
 | `combat.water_kills_player` | `true` | `StartFall() → Die(fall)` | `Actor.cs:686,1993` (`fallDuration = 0.66s` water / `0.74s` cliff, `fallAffordance = 0.33s`) |
 | `combat.self_boomerang_can_kill` | `false` | `component.owner != this` | `Actor.OnDamageColliderTriggered` line 1632 |
@@ -397,6 +402,44 @@ clamp_magnitude(&mut vx, &mut vy, cur_speed); // preserves speed magnitude (pure
 - `can_collide_with_owner` starts `false` and flips `true` as soon as `dist(disc, owner) > 4.5 wu (2.563 pd)` OR on first wall bounce OR on `StartReturn()`.
 - Own boomerang NEVER kills owner (`Actor.cs:1632`); when `can_collide_with_owner == true` and `dist <= pickup_radius (1.2392 pd)`, owner catches it cleanly (`attackCooldownTimer` briefly set to `0.05-0.10s`).
 - If owner dies, thrown discs switch to `Movement.Free` → `Dropped` and become public after `1.0s` (`Disc.BecomePublic`).
+
+#### G. Boomerang Orbit → Free Shield & Orbital Throw (`Disc.cs:53-57,405-435,1084-1097`, `Player.cs:1772-1799,3054-3065`, `Disc.prefab:494`)
+- **Fields:** `Disc.orbitTimer` (private, `0f`), `Disc.orbitDuration = 1f` (private hardcoded, no prefab override), `Disc.orbitIsCharged` (`Disc.prefab:494` default `0`). Reset to `0f` / `false` on `Init()` (`Disc.cs:230`), `StartThrow()` (`Disc.cs:873`), and whenever the proximity/returning precondition breaks (`Disc.cs:433-434`).
+- **2-Stage Proximity Timer (`Disc.Update()`, `Disc.cs:405-435`) — NO angle/revolution counter:**
+  ```rust
+  const ORBIT_CHARGE_RADIUS: f32     = 10.0 / 1.7556; // 5.6961 pd
+  const ORBIT_SHIELD_RADIUS: f32     = 5.0 / 1.7556;  // 2.8480 pd
+  const ORBIT_DURATION_S: f32        = 1.0;           // Disc.orbitDuration
+  const ORBIT_SHIELD_DURATION_S: f32 = 2.0;           // orbitDuration * 2.0
+  const ORBITER_LAUNCH_SPEED: f32    = 60.0 / 1.7556; // 34.1764 pd/s
+
+  if disc.state == Returning && owner.alive && dist(owner, disc) < ORBIT_CHARGE_RADIUS {
+      // Stage 1: accumulate 0..1.0s within 5.6961 pd -> supercharge disc
+      if disc.orbit_timer < ORBIT_DURATION_S && !disc.orbit_is_charged {
+          disc.orbit_timer += dt;
+      }
+      if disc.orbit_timer > ORBIT_DURATION_S && !disc.orbit_is_charged {
+          disc.orbit_is_charged = true;
+          disc.aim_power = 1.0; // brightens trail alpha (-0.3) and charges orbital throw
+      }
+      // Stage 2: accumulate 1.0..2.0s while within tighter 2.8480 pd -> free Shield!
+      if disc.orbit_is_charged && dist(owner, disc) < ORBIT_SHIELD_RADIUS {
+          disc.orbit_timer += dt;
+          if disc.orbit_timer > ORBIT_SHIELD_DURATION_S && !owner.is_shielded {
+              owner.start_shield(); // Player.cs:3054-3065 — direct call!
+          }
+      }
+  } else {
+      disc.orbit_is_charged = false;
+      disc.orbit_timer = 0.0;
+  }
+  ```
+- **Free Shield Stacking Nuance (`Player.StartShield()`, `Player.cs:3054-3065`):**
+  - Sets `activePowerup |= PowerupType.Shield; shieldHitsLeft = 1; IsShielded = true;` (absorbs 1 lethal hit with the standard `0.85s` post-break i-frames; does not consume the orbiting disc or reset `orbitTimer`).
+  - Because `Disc.cs:427` invokes `StartShield()` **directly** (bypassing `Player.StartPowerup()`), it does **NOT** push onto `powerupHistory` and does **NOT** evict any of the player's 3 stacked power-ups.
+- **Orbital Throw (`Player.ThrowDisc()` L1649 → `Player.TriggerDisc()` L1772-1799 → `Disc.TriggerOrbiter()` L1084-1097):**
+  - Pressing Throw (even while unarmed!) when any owned thrown disc has `orbitIsCharged == true` slings it tangentially along its current velocity vector:
+    - `canHome = true`, `orbitIsCharged = false`, `spinAngle = 0f`, `throwDirection = velocity.normalized`, `aimPower = 1f`, `speedLimit = 60f` (`34.1764 pd/s`), `velocity *= 2f` (clamped to `speedLimit`), calls `StartThrow(reset: true)` (`throwDuration = 0.45 - 1.0 * 0.15 = 0.30s`), emits `VFXRico` burst and `SlowMoEffect(0.1f)`.
 
 ---
 

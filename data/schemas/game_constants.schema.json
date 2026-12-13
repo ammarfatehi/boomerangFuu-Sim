@@ -173,7 +173,12 @@
         "recall_homing_turn_rate_rad_s": { "type": "number", "exclusiveMinimum": 0 },
         "friendly_fire_self_delay_s": { "type": "number", "minimum": 0 },
         "flies_over_water": { "type": "boolean" },
-        "retrieve_charge_duration_s": { "type": "number", "exclusiveMinimum": 0 }
+        "retrieve_charge_duration_s": { "type": "number", "exclusiveMinimum": 0 },
+        "orbit_charge_radius": { "type": "number", "exclusiveMinimum": 0, "description": "Max distance (pd) from owner during Returning to accumulate Stage 1 orbit charge (10.0 wu)." },
+        "orbit_shield_radius": { "type": "number", "exclusiveMinimum": 0, "description": "Max distance (pd) from owner during Returning after orbit_is_charged to accumulate Stage 2 free shield (5.0 wu)." },
+        "orbit_duration_s": { "type": "number", "exclusiveMinimum": 0, "description": "Stage 1 orbit duration (s) to set orbitIsCharged = true (Disc.orbitDuration = 1.0f)." },
+        "orbit_shield_duration_s": { "type": "number", "exclusiveMinimum": 0, "description": "Cumulative orbit duration (s) to grant a free Shield via StartShield() (Disc.orbitDuration * 2.0 = 2.0f)." },
+        "orbiter_launch_speed": { "type": "number", "exclusiveMinimum": 0, "description": "Speed cap (pd/s) applied by Disc.TriggerOrbiter() tangential launch (60.0 wu/s)." }
       }
     },
     "combat": {
