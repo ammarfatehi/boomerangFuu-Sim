@@ -112,7 +112,9 @@ function raiseArms(rig: FighterRig, raise: number): void {
 /** Fall pose on top of the hop: back-lean and arms thrown up. Call each frame while falling. */
 export function applyFallPose(rig: FighterRig, t: number): void {
   rig.bodyGroup.rotation.z = fallLeanDeg(t) * DEG;
-  raiseArms(rig, fallArmsUp(t) * FALL_ARM_RAISE);
+  // real footage (real_fall_into_water.mp4): arms flap up and down while bobbing, ~0.45-1.0 s
+  const flap = t > 0.43 && t < 1.0 ? 0.6 * Math.sin(2 * Math.PI * 4 * (t - 0.43)) : 0;
+  raiseArms(rig, fallArmsUp(t) * FALL_ARM_RAISE + flap);
   rig.root.userData.fallPosed = true;
 }
 
@@ -244,7 +246,14 @@ export class DeathEffects {
       c.bottom.rotation.z = p * DEG;
       c.bottom.position.x = -SLICED_BACK_Z * MODEL_TO_WORLD * (p / 90);
       // DeathSlice: straight down, no spin or sideways travel; scaled so it ends resting on the ground
-      if (c.top) c.top.position.y = (topSliceDy(t) / TOP_FINAL_DROP) * c.cut;
+      if (c.top) {
+        c.top.position.y = (topSliceDy(t) / TOP_FINAL_DROP) * c.cut;
+        // real footage (real_disc_kill_sliced.mp4): the top half is knocked ~1.5 body widths
+        // backward, easing out over ~0.4 s, tumbling as it goes
+        const k = 1 - Math.pow(1 - Math.min(1, t / 0.4), 3);
+        c.top.position.x = -0.9 * k;
+        c.top.rotation.z = 1.2 * k;
+      }
     } else {
       const p = burntPitchDeg(t);
       c.bottom.rotation.z = -p * DEG;
