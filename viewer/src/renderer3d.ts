@@ -998,7 +998,7 @@ export class ArenaRenderer3D {
       // 0.534 * lerp(0.39, 0.04, t) per particle.
       const SLASH_TOTAL = 0.5; // windup 0 + active 0.2 + recovery 0.3 (data/game_constants.json)
       const slashElapsed = p.slashing ? Math.max(0, SLASH_TOTAL - p.slash_timer) : Infinity;
-      const u = slashElapsed / 0.17;
+      const u = slashElapsed / 0.25; // real footage: crescent lingers ~0.2-0.25 s
       rig.slashMesh.visible = u < 1;
       if (u < 1) {
         const curve =
@@ -1007,7 +1007,8 @@ export class ArenaRenderer3D {
         const quad = rig.slashSegments[0];
         const mat = quad.material as THREE.MeshBasicMaterial;
         if (mat.map) mat.map.offset.set((frame % 4) * 0.25, frame < 4 ? 0.5 : 0);
-        mat.opacity = Math.min(1, 4 * 0.534 * (0.39 + (0.04 - 0.39) * u));
+        mat.opacity = Math.min(1, 6 * 0.534 * (0.39 + (0.04 - 0.39) * u));
+        rig.slashMesh.scale.setScalar(1.35);
         quad.visible = frame < 7;
       }
 

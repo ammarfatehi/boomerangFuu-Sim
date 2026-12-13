@@ -23,7 +23,7 @@ const MU = MODEL_TO_WORLD;
 export const AIM_DELAY = 0.1; // Actor.IsAiming at charge_timer >= 0.10 s
 export const AIM_WINDUP = 0.067;
 export const AIM_LOOP = 0.483;
-const AIM_YAW = 90, AIM_PITCH = -15, AIM_ROLL = 15, AIM_RISE = 0.16, AIM_BOB = 0.03, AIM_SIDE = 0.15, AIM_FWD = 0.07;
+const AIM_YAW = 90, AIM_PITCH = -15, AIM_ROLL = 30, AIM_RISE = 0.16, AIM_BOB = 0.03, AIM_SIDE = 0.15, AIM_FWD = 0.07;
 
 // --- Melee (MeleeRight 1293, mirrored for Left), keys every 0.05 s ---
 export const MELEE_DUR = 0.533;
@@ -219,7 +219,8 @@ export function applyCombatPose(root: THREE.Object3D, body: THREE.Object3D, p: P
     pose = aimPose(at, side);
     const k = Math.min(1, at / AIM_WINDUP);
     // throwing arm raised and back, the other points forward
-    arms = (a) => (a === side ? [1.4 * k, -0.6 * k] : [0.2 * k, 1.3 * k]);
+    // real footage: boomerang held high behind the head
+    arms = (a) => (a === side ? [2.5 * k, -0.9 * k] : [0.3 * k, 1.2 * k]);
   }
 
   if (!pose) {
