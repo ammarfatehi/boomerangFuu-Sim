@@ -338,6 +338,110 @@ class Director:
         b.send({"cmd": "stop_match"})
         self.stop_video()
 
+    def _two_alive(self, timeout=20.0) -> bool:
+        t = time.time()
+        while time.time() - t < timeout:
+            s = self.b.state or {}
+            a, c = self.b.player(0), self.b.player(1)
+            if s.get("game_state") == "Playing" and a and c and a["state"] == "Alive" and c["state"] == "Alive" \
+                    and a["boomerangs_held"] >= 1 and c["boomerangs_held"] >= 1:
+                return True
+            time.sleep(0.05)
+        return False
+
+    def _face(self, slot: int, d, ticks=4) -> None:
+        self.b.act(slot, unit(*d)); self.b.wait_ticks(ticks); self.b.act(slot, (0, 0)); self.b.wait_ticks(2)
+
+    def _retake(self) -> None:
+        r = (self.b.state or {}).get("round")
+        if r != getattr(self, "_ctl_round", None):
+            self._ctl_round = r
+            self.b.send({"cmd": "take_control", "slots": [0, 1], "delay_ticks": 0})
+            self.b.wait_ticks(30)
+
+    def _bring1(self) -> None:
+        """Slot 1 spawns SE (13,-13) and gets stuck on a prop walking straight to the centre:
+        go north along x=13 first, then west."""
+        x, y = self.pos(1)
+        if x > 6 and y < -4:
+            self.steer_to(1, (13.0, -13.0) if x < 12 else (x, y), timeout=3)
+            self.steer_to(1, (12.5, 0.0), timeout=5)
+            self.steer_to(1, (3.0, 0.0), timeout=5)
+
+    def real2(self) -> None:
+        """Close-up reference set (2 players so the camera stays tight), no powerups.
+        Enclosed: 4 dashes, 2 armed slashes, 3+ slash clashes, 4+ disc kills (front/side/behind).
+        Rooms: 2 water falls. Every event is logged with tick and video time."""
+        b = self.b
+        b.send({"cmd": "subscribe"})
+        b.send({"cmd": "start_match", "bots": 2, "difficulty": "easy", "map": "LevelEnclosed",
+                "powerups": False, "homing": False, "record": True, "showcase": False})
+        self.start_video("real2_enclosed_raw", 300)
+        self.wait_playing()
+        self._retake()
+        # dashes: slot 0 dashes in 4 directions next to slot 1
+        self._two_alive()
+        self._bring1()
+        self.steer_to(1, (3.0, 0.0)); self.steer_to(0, (-3.0, 0.0))
+        for i, d in enumerate([(1, 0), (0, 1), (-1, 0), (0, -1)]):
+            self.steer_to(0, (-3.0, 0.0) if d != (-1, 0) else (0.0, 0.0), timeout=3)
+            self._face(0, d, 3)
+            b.act(0, unit(*d), dash=True); self.log(f"dash_{i}", slot=0, dir=d, pos=self.pos(0)); b.wait_ticks(2)
+            b.act(0, (0, 0)); b.wait_ticks(50)
+        # armed slashes into the air
+        for i, d in enumerate([(1, 0), (0, 1)]):
+            self.steer_to(0, (-3.0, 0.0), timeout=3); self._face(0, d, 3)
+            b.act(0, unit(*d), attack=True); self.log(f"slash_{i}", slot=0, dir=d, pos=self.pos(0)); b.wait_ticks(3)
+            b.act(0, (0, 0)); b.wait_ticks(60)
+        # clashes: both slash at each other from ~3 wu, same tick
+        n = 0
+        for i in range(6):
+            if not self._two_alive(25): continue
+            self._retake(); self._bring1()
+            self.steer_to(0, (-1.6, 0.0), timeout=4); self.steer_to(1, (1.6, 0.0), timeout=4)
+            x0, y0 = self.pos(0); x1, y1 = self.pos(1); d = unit(x1 - x0, y1 - y0)
+            self._face(0, d, 2); self._face(1, (-d[0], -d[1]), 2)
+            b.act(0, d, attack=True); b.act(1, (-d[0], -d[1]), attack=True)
+            self.log(f"clash_try_{i}", dist=round(math.hypot(x1 - x0, y1 - y0), 2), p0=(x0, y0), p1=(x1, y1))
+            b.wait_ticks(3); b.act(0, (0, 0)); b.act(1, (0, 0)); b.wait_ticks(90)
+            a, c = b.player(0), b.player(1)
+            ok = bool(a and c and a["state"] == "Alive" and c["state"] == "Alive")
+            self.log(f"clash_result_{i}", both_alive=ok)
+            n += ok
+            if n >= 3: break
+        # disc kills: slot 1 faces fixed dir, slot 0 throws from front / side / behind / side
+        for i, rel in enumerate([(0, 1), (1, 0), (0, -1), (-1, 0), (0.7, -0.7)]):
+            if not self._two_alive(30): continue
+            self._retake(); self._bring1()
+            self.steer_to(1, (0.0, 0.0), timeout=5); self._face(1, (0, 1), 4)
+            src = (6.0 * rel[0], 6.0 * rel[1])
+            self.steer_to(0, src, timeout=5); self._face(1, (0, 1), 2)
+            x0, y0 = self.pos(0); x1, y1 = self.pos(1)
+            self.throw(0, (x1 - x0, y1 - y0), 18, f"disc_kill_{i}")
+            t = time.time()
+            while time.time() - t < 3:
+                c = b.player(1)
+                if c and c["state"] != "Alive":
+                    self.log(f"disc_kill_{i}_dead", side=["front", "right", "behind", "left", "behind-right"][i], victim_facing=(0, 1))
+                    break
+                b.wait_ticks(1)
+            b.wait_ticks(240)  # corpse until round end
+        b.send({"cmd": "release_control"}); b.send({"cmd": "stop_match"})
+        self.stop_video()
+        time.sleep(3)
+        # water falls on Rooms
+        b.send({"cmd": "start_match", "bots": 2, "difficulty": "easy", "map": "LevelRooms",
+                "powerups": False, "homing": False, "record": True, "showcase": False})
+        self.start_video("real2_rooms_raw", 90)
+        self.wait_playing()
+        for i in range(2):
+            self._two_alive(30); self._retake()
+            self.steer_to(1, (-10.0, 0.0), timeout=6)
+            self.walk_into_west_pool(0); self.log(f"fall_{i}_done")
+            b.wait_ticks(180)
+        b.send({"cmd": "release_control"}); b.send({"cmd": "stop_match"})
+        self.stop_video()
+
     def finish(self) -> None:
         with open(os.path.join(self.out, "director_log.json"), "w") as f:
             json.dump({"t0": self.t0, "events": self.events,
