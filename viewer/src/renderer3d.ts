@@ -819,6 +819,49 @@ export class ArenaRenderer3D {
     }
   }
 
+  // Round-end circle wipe (real game, captures/real_victory_pose.mp4): ~1.0 s after the win a
+  // circle closes onto the winner over ~0.5 s, then the screen goes dark.
+  private irisEl: HTMLDivElement | null = null;
+  private irisT0: number | null = null;
+  private updateIris(winnerId: number | null): void {
+    if (!this.irisEl) {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:absolute;pointer-events:none;display:none;z-index:1;';
+      this.canvas.parentElement?.appendChild(el);
+      if (this.canvas.parentElement && getComputedStyle(this.canvas.parentElement).position === 'static')
+        this.canvas.parentElement.style.position = 'relative';
+      this.irisEl = el;
+    }
+    const el = this.irisEl;
+    const rig = winnerId != null ? this.fighters.get(winnerId) : undefined;
+    if (winnerId == null || !rig) {
+      this.irisT0 = null;
+      el.style.display = 'none';
+      return;
+    }
+    this.irisT0 ??= this.animTime;
+    const t = this.animTime - this.irisT0;
+    const u = Math.min(1, Math.max(0, (t - 1.0) / 0.5));
+    if (u <= 0) {
+      el.style.display = 'none';
+      return;
+    }
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    const v = new THREE.Vector3();
+    rig.root.getWorldPosition(v);
+    v.project(this.camera);
+    const x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h;
+    // ease-in close, pausing briefly around the winner (~0.25 of the height) before going dark
+    const r0 = Math.hypot(w, h), rHold = 0.25 * h;
+    const r = u < 0.7 ? r0 + (rHold - r0) * (1 - Math.pow(1 - u / 0.7, 2)) : rHold * (1 - (u - 0.7) / 0.3);
+    el.style.display = 'block';
+    el.style.left = `${this.canvas.offsetLeft}px`;
+    el.style.top = `${this.canvas.offsetTop}px`;
+    el.style.width = `${w}px`;
+    el.style.height = `${h}px`;
+    el.style.background = `radial-gradient(circle at ${x}px ${y}px, transparent ${Math.max(0, r)}px, #2b2f3a ${Math.max(0, r) + 1}px)`;
+  }
+
   public render(arena: ArenaData, frame: FrameSnapshot, opts: RenderOptions): void {
     const width = this.canvas.clientWidth || 960;
     const height = this.canvas.clientHeight || 600;
@@ -1111,6 +1154,7 @@ export class ArenaRenderer3D {
     this.syncDebugOverlay(arena, frame, brokenSet, opts);
 
     this.renderer.render(this.scene, this.camera);
+    this.updateIris(opts.winnerId ?? null);
   }
 
   private updateRibbonGeometry(mesh: THREE.Mesh, pts: THREE.Vector3[], maxHalfW: number): void {

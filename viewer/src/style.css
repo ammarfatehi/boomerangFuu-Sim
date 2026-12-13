@@ -1135,3 +1135,9 @@ kbd {
     display: none;
   }
 }
+
+/* Real game: the circle wipe closes onto the winner first (renderer3d updateIris, 1.0-1.5 s),
+   then the results screen. Hold the banner until the wipe has finished. */
+.winner-banner { z-index: 2; }
+.winner-banner:not(.hidden) { animation: winner-after-wipe 0.3s ease-out 1.5s both; }
+@keyframes winner-after-wipe { from { opacity: 0; } to { opacity: 1; } }
