@@ -7,10 +7,10 @@ import {
   createCurvedBoomerangMesh,
   createFighterRig,
   createPowerupBookMesh,
-  createSlicedHalfMesh,
   type FighterRig,
 } from './meshes3d';
 import type { RenderOptions } from './renderer';
+import { DeathEffects, applyFallPose, deathKindForCause, fallDy, resetFallPose } from './anim/deaths';
 import {
   getCharacter,
   type ArenaData,
@@ -31,17 +31,6 @@ interface Particle3D {
   life: number;
   maxLife: number;
   gravity: number;
-}
-
-interface SlicedHalfVfx {
-  group: THREE.Group;
-  vx: number;
-  vy: number;
-  vz: number;
-  vrotX: number;
-  vrotZ: number;
-  life: number;
-  maxLife: number;
 }
 
 interface Shockwave3D {
@@ -101,7 +90,7 @@ export class ArenaRenderer3D {
   private suddenDeathFloorRing: THREE.Mesh;
 
   private particles: Particle3D[] = [];
-  private slicedHalves: SlicedHalfVfx[] = [];
+  private deaths = new DeathEffects(this.vfxGroup);
   private shockwaves: Shockwave3D[] = [];
   private ghosts: Ghost3D[] = [];
 
@@ -154,6 +143,7 @@ export class ArenaRenderer3D {
     });
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = true;
+    this.renderer.localClippingEnabled = true; // sliced-death halves (anim/deaths.ts)
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -335,11 +325,10 @@ export class ArenaRenderer3D {
 
   public resetEffects(): void {
     for (const p of this.particles) this.vfxGroup.remove(p.mesh);
-    for (const h of this.slicedHalves) this.vfxGroup.remove(h.group);
+    this.deaths.reset();
     for (const s of this.shockwaves) this.vfxGroup.remove(s.mesh);
     for (const g of this.ghosts) this.vfxGroup.remove(g.mesh);
     this.particles = [];
-    this.slicedHalves = [];
     this.shockwaves = [];
     this.ghosts = [];
 
@@ -409,26 +398,16 @@ export class ArenaRenderer3D {
       case 'kill': {
         const vid = ev.victim_id ?? 0;
         const theme = getCharacter(vid);
-        // 3D slice-in-half animation!
-        for (const side of [-1, 1] as const) {
-          const half = createSlicedHalfMesh(vid, side);
-          half.position.set(wx, 0.55 + side * 0.12, wz);
-          const angle = Math.random() * Math.PI * 2;
-          const pop = 3.2 + Math.random() * 2.2;
-          this.vfxGroup.add(half);
-          this.slicedHalves.push({
-            group: half,
-            vx: Math.cos(angle) * pop * side,
-            vy: 4.5 + Math.random() * 2.5,
-            vz: Math.sin(angle) * pop * side,
-            vrotX: (Math.random() - 0.5) * 14,
-            vrotZ: (Math.random() - 0.5) * 14,
-            life: 1.8,
-            maxLife: 1.8,
-          });
+        // Death by cause (anim/deaths.ts): blade -> sliced halves, explosion -> burnt face-plant.
+        const kind = deathKindForCause(ev.cause);
+        if (kind === 'fall') break; // the falling branch plays the Fall clip
+        this.deaths.spawn(kind, this.fighters.get(vid), wx, wz);
+        if (kind === 'burnt') {
+          this.gameCam.shake(0.4, 0.4); // Actor: player hit
+          break; // the explosion event brings its own burst
         }
-        this.spawnBurst(wx, 0.6, wz, theme.body, 22, 7.5, false);
-        this.spawnBurst(wx, 0.6, wz, theme.accent, 12, 5.5, false);
+        this.spawnBurst(wx, 0.6, wz, theme.body, 5, 5.5, false);
+        this.spawnBurst(wx, 0.6, wz, theme.accent, 3, 4.5, false);
         this.spawnShockwave(wx, 0.15, wz, theme.body, 2.8, 0.36);
         this.gameCam.shake(0.4, 0.4); // Actor: player hit
         this.hitstopFrames = Math.max(this.hitstopFrames, 4);
@@ -579,33 +558,7 @@ export class ArenaRenderer3D {
       (p.mesh.material as THREE.MeshStandardMaterial).opacity = Math.min(1, (p.life / p.maxLife) * 1.4);
     }
 
-    // Step sliced-in-half fighter chunks
-    for (let i = this.slicedHalves.length - 1; i >= 0; i--) {
-      const h = this.slicedHalves[i];
-      h.life -= dt;
-      if (h.life <= 0) {
-        this.vfxGroup.remove(h.group);
-        this.slicedHalves.splice(i, 1);
-        continue;
-      }
-      h.vy -= 18 * dt;
-      h.group.position.x += h.vx * dt;
-      h.group.position.y += h.vy * dt;
-      h.group.position.z += h.vz * dt;
-      if (h.group.position.y < 0.25) {
-        h.group.position.y = 0.25;
-        h.vy = -h.vy * 0.3;
-        h.vx *= 0.78;
-        h.vz *= 0.78;
-        h.vrotX *= 0.8;
-        h.vrotZ *= 0.8;
-      }
-      h.group.rotation.x += h.vrotX * dt;
-      h.group.rotation.z += h.vrotZ * dt;
-      if (h.life < 0.4) {
-        h.group.scale.setScalar(Math.max(0.01, h.life / 0.4));
-      }
-    }
+    this.deaths.update(dt);
 
     // Step shockwaves
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
@@ -972,6 +925,7 @@ export class ArenaRenderer3D {
       if (!p.dashing) this.dashStartTime.delete(p.id);
       if (!p.falling) {
         rig.bodyGroup.visible = true;
+        resetFallPose(rig);
         this.fallStartY.delete(p.id);
         this.fallStartTime.delete(p.id);
       }
@@ -987,18 +941,13 @@ export class ArenaRenderer3D {
         const t = this.animTime - (this.fallStartTime.get(p.id) ?? this.animTime);
         const start = this.fallStartY.get(p.id) ?? this.prevBodyY.get(p.id) ?? 0;
         this.fallStartY.set(p.id, start);
-        // Hip height from the game's "Fall" AnimationClip (sharedassets1, path_id 1342),
-        // sampled every 0.05 s, relative to the start pose, scaled by ~0.7 world units per
-        // model unit: a big surprised hop that peaks at ~0.33 s, then a drop into the water.
-        const FALL_Y = [0, 0.49, 0.92, 1.18, 1.33, 1.41, 1.44, 1.44, 1.36, 1.16, 0.77, 0.15, -0.75, -1.88];
-        const fi = Math.min(FALL_Y.length - 1, t / 0.05);
-        const f0 = Math.floor(fi);
-        const f1 = Math.min(FALL_Y.length - 1, f0 + 1);
-        const dy = FALL_Y[f0] + (FALL_Y[f1] - FALL_Y[f0]) * (fi - f0);
+        // Hip height from the game's "Fall" AnimationClip (path_id 1342), x MODEL_TO_WORLD (anim/deaths.ts).
+        const dy = fallDy(t);
         rig.root.rotation.y = -Math.PI / 2; // face the camera like the game
         rig.bodyGroup.rotation.x = 0;
         rig.bodyGroup.rotation.y = 0;
         rig.bodyGroup.rotation.z = 0;
+        applyFallPose(rig, t); // ~20 deg back-lean, arms thrown up 0.43-0.63 s
         rig.bodyGroup.position.y = start + dy;
         const rising = t < 0.33;
         rig.bodyGroup.scale.set(rising ? 0.92 : 0.95, rising ? 1.14 : 1.06, rising ? 0.92 : 0.95);
