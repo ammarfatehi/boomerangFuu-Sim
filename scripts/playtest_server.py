@@ -19,6 +19,7 @@ import base64
 import contextlib
 import hashlib
 import json
+import math
 import mimetypes
 import os
 import random
@@ -433,6 +434,19 @@ def _parse_bool_param(val: Any, default: bool = True) -> bool:
     return default
 
 
+def _rotate_screen_to_arena(sx: float, sy: float, rot_rad: float) -> tuple[float, float]:
+    """Rotate screen-space input (+X right, +Y up) into arena-local sim coordinates.
+
+    Matches GameCamera's Unity-world alignment (`viewer/src/gameCamera.ts`):
+    arena-local -> world is R(+rot), so screen/world -> arena-local is R(-rot).
+    """
+    if abs(rot_rad) < 1e-6 or (sx == 0.0 and sy == 0.0):
+        return sx, sy
+    c = math.cos(rot_rad)
+    s = math.sin(rot_rad)
+    return (sx * c + sy * s, -sx * s + sy * c)
+
+
 def _compute_winner(frame: dict[str, Any], active_players: int = 6) -> int | None:
     alive = [
         p["id"]
@@ -456,6 +470,8 @@ async def handle_ws_playtest(
     bot_mode, active_players, passive_dummies = _resolve_bot_mode(qs.get("bot_mode", ["solo"])[0])
     raw_powerups = qs.get("powerups_enabled", qs.get("powerups", [None]))[0]
     powerups_enabled = _parse_bool_param(raw_powerups, default=False)
+    raw_view_mode = qs.get("view_mode", ["3d"])[0].strip().lower()
+    view_mode = "2d" if raw_view_mode == "2d" else "3d"
 
     np, env_cls, bots_or_err = _import_sim()
     if env_cls is None or np is None:
@@ -483,7 +499,21 @@ async def handle_ws_playtest(
         "pending": False,
         "powerups_enabled": powerups_enabled,
     }
+    input_rot: dict[str, Any] = {
+        "view_mode": view_mode,
+        "box_rot_deg": 0.0,
+        "rad": 0.0,
+    }
     closed = False
+
+    def _update_input_rot(arena_obj: dict[str, Any] | None = None, new_view_mode: str | None = None) -> None:
+        if arena_obj is not None:
+            input_rot["box_rot_deg"] = float(arena_obj.get("box_rot_deg") or 0.0)
+        if new_view_mode is not None:
+            input_rot["view_mode"] = "2d" if new_view_mode == "2d" else "3d"
+        input_rot["rad"] = (
+            math.radians(input_rot["box_rot_deg"]) if input_rot["view_mode"] == "3d" else 0.0
+        )
 
     def create_match(
         selected_arena: str,
@@ -568,8 +598,16 @@ async def handle_ws_playtest(
                             data["powerups"],
                             default=restart_req["powerups_enabled"],
                         )
+                    req_view = data.get("view_mode")
+                    if isinstance(req_view, str) and req_view.strip().lower() in ("2d", "3d"):
+                        _update_input_rot(new_view_mode=req_view.strip().lower())
                     restart_req["pending"] = True
                 elif mtype == "set_settings":
+                    req_view = data.get("view_mode")
+                    if isinstance(req_view, str) and req_view.strip().lower() in ("2d", "3d"):
+                        _update_input_rot(new_view_mode=req_view.strip().lower())
+                        if pad is not None:
+                            _push_pad(pad.state())
                     if "powerups_enabled" in data and data["powerups_enabled"] is not None:
                         val = _parse_bool_param(
                             data["powerups_enabled"],
@@ -589,8 +627,6 @@ async def handle_ws_playtest(
                     if _parse_bool_param(data.get("restart"), default=False):
                         restart_req["pending"] = True
 
-    recv_task = asyncio.create_task(recv_loop())
-
     # ---- Native HID gamepad (server-side, lowest latency path) ----------------
     pad = get_native_gamepad() if (NATIVE_GAMEPAD_ENABLED and get_native_gamepad) else None
     loop = asyncio.get_running_loop()
@@ -599,7 +635,8 @@ async def handle_ws_playtest(
     def _push_pad(st: Any) -> None:
         if closed:
             return
-        mx, my = st.move()
+        raw_mx, raw_my = st.move()
+        mx, my = _rotate_screen_to_arena(raw_mx, raw_my, input_rot["rad"])
         msg = {
             "type": "pad",
             "seq": st.seq,
@@ -624,9 +661,10 @@ async def handle_ws_playtest(
             _push_pad(st)
         loop.call_soon_threadsafe(apply)
 
+    recv_task = asyncio.create_task(recv_loop())
+
     if pad is not None:
         pad.add_listener(_on_pad)
-        _push_pad(pad.state())
 
     try:
         env, obs, bots, bot_mode, active_players, passive_dummies, powerups_enabled = create_match(
@@ -635,6 +673,9 @@ async def handle_ws_playtest(
             powerups_enabled,
         )
         arena_dict = env.get_arena_dict()
+        _update_input_rot(arena_obj=arena_dict)
+        if pad is not None:
+            _push_pad(pad.state())
         snapshot = env.get_snapshot()
         await send_ws_json(
             writer,
@@ -665,6 +706,12 @@ async def handle_ws_playtest(
                     req_powerups,
                 )
                 arena_dict = env.get_arena_dict()
+                _update_input_rot(arena_obj=arena_dict)
+                latest_action = [0.0, 0.0, 0.0, 0.0, 0.0]
+                sticky_press[0] = 0.0
+                sticky_press[1] = 0.0
+                if pad is not None:
+                    _push_pad(pad.state())
                 snapshot = env.get_snapshot()
                 match_done = False
                 await send_ws_json(
@@ -706,8 +753,9 @@ async def handle_ws_playtest(
                     ps = pad.state()
                     if ps.connected:
                         applied_pad_seq = ps.seq
-                        pmx, pmy = ps.move()
-                        if pmx or pmy:
+                        raw_mx, raw_my = ps.move()
+                        if raw_mx or raw_my:
+                            pmx, pmy = _rotate_screen_to_arena(raw_mx, raw_my, input_rot["rad"])
                             p0_action[0], p0_action[1] = pmx, pmy
                         if ps.throw:
                             p0_action[2] = 1.0

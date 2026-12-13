@@ -71,6 +71,8 @@ export class PlaytestClient {
   private slashLatch = false;
 
   private currentArenaId = 'rooms';
+  private currentArenaBoxRotDeg = 0;
+  private viewMode: '3d' | '2d' = '3d';
   private currentBotMode: BotMode = 'solo';
   private currentPowerupsEnabled = false;
 
@@ -254,7 +256,8 @@ export class PlaytestClient {
     const wsUrl =
       `${proto}//${host}/ws/playtest?arena=${encodeURIComponent(arenaId)}` +
       `&bot_mode=${encodeURIComponent(botMode)}` +
-      `&powerups_enabled=${powerupsEnabled ? '1' : '0'}`;
+      `&powerups_enabled=${powerupsEnabled ? '1' : '0'}` +
+      `&view_mode=${encodeURIComponent(this.viewMode)}`;
 
     this.cb.onStatus('connecting', 'Connecting...');
     const ws = new WebSocket(wsUrl);
@@ -296,6 +299,12 @@ export class PlaytestClient {
         }
         if ((msg.type === 'init' || msg.type === 'restarted') && msg.arena && msg.frame) {
           this.chargeAimAngle = null;
+          this.inputHistory = [];
+          this.padHistory = [];
+          this.ackSeq = -1;
+          this.padAck = -1;
+          this.lastSentKey = '';
+          this.currentArenaBoxRotDeg = Number(msg.arena.box_rot_deg ?? 0) || 0;
           this.syncPlayer0State(msg.frame);
           const resolvedMode = msg.bot_mode ?? this.currentBotMode;
           const resolvedPowerups =
@@ -320,6 +329,8 @@ export class PlaytestClient {
             this.formatLiveStatus(msg.arena.id, resolvedMode, resolvedPowerups),
           );
           this.cb.onInit(msg.arena, msg.frame, activePlayers, resolvedMode, resolvedPowerups);
+          // Re-send any held keys rotated for the new arena's box_rot_deg immediately
+          this.pumpInput();
           return;
         }
         if (msg.type === 'settings' && typeof msg.powerups_enabled === 'boolean') {
@@ -374,8 +385,36 @@ export class PlaytestClient {
         arena: arenaId,
         bot_mode: botMode,
         powerups_enabled: powerupsEnabled,
+        view_mode: this.viewMode,
       }),
     );
+  }
+
+  public setViewMode(mode: '3d' | '2d'): void {
+    if (this.viewMode === mode) return;
+    this.viewMode = mode;
+    this.chargeAimAngle = null;
+    this.lastSentKey = '';
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(
+        JSON.stringify({
+          type: 'set_settings',
+          view_mode: mode,
+        }),
+      );
+      this.pumpInput();
+    }
+  }
+
+  /** Rotate a screen-space direction (+X right, +Y up) into arena-local sim coordinates. */
+  private screenToArenaDir(sx: number, sy: number): [number, number] {
+    if (this.viewMode !== '3d' || Math.abs(this.currentArenaBoxRotDeg) < 1e-4) {
+      return [sx, sy];
+    }
+    const rad = (this.currentArenaBoxRotDeg * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    return [sx * c + sy * s, -sx * s + sy * c];
   }
 
   public setSettings(powerupsEnabled: boolean, restart = false): void {
@@ -539,21 +578,21 @@ export class PlaytestClient {
       let my = 0;
 
       if (gp.stickActive) {
-        // True continuous 360-degree analog stick movement & boomerang aiming/curving
+        // True continuous 360-degree analog stick movement & boomerang aiming/curving (screen -> arena)
         this.chargeAimAngle = null;
-        mx = gp.stickX;
-        my = gp.stickY;
+        [mx, my] = this.screenToArenaDir(gp.stickX, gp.stickY);
         this.lastMoveAngle = Math.atan2(my, mx);
       } else if (throwHold >= 0.5 && (this.p0BoomerangsHeld > 0 || this.p0Charging)) {
-        // Charging with the keyboard: held direction keys aim straight that way (8-way, like the
-        // real game). With no key held, keep aiming where the fighter faced when charging began.
-        let ax = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
-        let ay = (upHeld ? 1 : 0) - (downHeld ? 1 : 0);
-        if (ax === 0 && ay === 0) {
-          ax = gp.dpadX;
-          ay = gp.dpadY;
+        // Charging with the keyboard: held direction keys aim straight that way on screen (8-way,
+        // rotated into arena-local coords). With no key held, keep aiming where the fighter faced.
+        let sx = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
+        let sy = (upHeld ? 1 : 0) - (downHeld ? 1 : 0);
+        if (sx === 0 && sy === 0) {
+          sx = gp.dpadX;
+          sy = gp.dpadY;
         }
-        if (ax !== 0 || ay !== 0) {
+        if (sx !== 0 || sy !== 0) {
+          const [ax, ay] = this.screenToArenaDir(sx, sy);
           this.chargeAimAngle = Math.atan2(ay, ax);
         } else if (this.chargeAimAngle === null) {
           this.chargeAimAngle = this.p0Facing !== null ? this.p0Facing : this.lastMoveAngle;
@@ -563,20 +602,23 @@ export class PlaytestClient {
         my = Math.sin(this.chargeAimAngle);
       } else {
         this.chargeAimAngle = null;
-        if (rightHeld) mx += 1;
-        if (leftHeld) mx -= 1;
-        if (upHeld) my += 1;
-        if (downHeld) my -= 1;
-        if (mx === 0 && my === 0 && (gp.dpadX !== 0 || gp.dpadY !== 0)) {
-          mx = gp.dpadX;
-          my = gp.dpadY;
+        let sx = 0;
+        let sy = 0;
+        if (rightHeld) sx += 1;
+        if (leftHeld) sx -= 1;
+        if (upHeld) sy += 1;
+        if (downHeld) sy -= 1;
+        if (sx === 0 && sy === 0 && (gp.dpadX !== 0 || gp.dpadY !== 0)) {
+          sx = gp.dpadX;
+          sy = gp.dpadY;
         }
-        const len = Math.hypot(mx, my);
+        const len = Math.hypot(sx, sy);
         if (len > 0) {
           if (len > 1) {
-            mx /= len;
-            my /= len;
+            sx /= len;
+            sy /= len;
           }
+          [mx, my] = this.screenToArenaDir(sx, sy);
           this.lastMoveAngle = Math.atan2(my, mx);
         }
       }

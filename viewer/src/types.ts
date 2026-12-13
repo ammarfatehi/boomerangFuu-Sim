@@ -83,6 +83,9 @@ export interface ArenaData {
   wet_floor_shapes?: ArenaShape[];
   player_spawns: Point2D[];
   powerup_spawns: Point2D[];
+  /** Rotation of the arena box in Unity world space (degrees). GameCamera rotates the 3D view by this angle. */
+  box_rot_deg?: number;
+  box_center_wu?: [number, number];
   /** Optional runtime-attached biome hint from data/arenas/manifest.json */
   biome?: BiomeId;
 }
