@@ -17,7 +17,8 @@ interactions (catches, bounces, hits).
 Notes / limits:
   * Dash and slash presses are applied on the tick the real game starts the dash/lunge
     (Update-timed in the game; same rule as sim_core_parity.py).
-  * Discs with no player owner are not loaded or compared (sim has no API for them yet).
+  * Discs with no player owner (dropped on death) are loaded under a dead player's slot and
+    matched to leftover dropped sim discs by position.
   * Discs are matched by owner and spawn order. A disc that exists in only one of the two
     traces counts as a "disc existence" mismatch.
   * Windows overlapping LevelMaze moving walls or a player death in the real trace are cut
@@ -46,7 +47,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfu_sim._sim_core import SimCore  # noqa: E402
-from sim_core_parity import DISC_STATES, D, _resolve_optional_arena, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
+from sim_core_parity import DISC_STATES, D, _resolve_optional_arena, hold_input_on_death, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd, unity_vec_to_arena  # noqa: E402
 
 BASELINE = Path(__file__).resolve().parent / "trace_parity_baseline.json"
@@ -160,12 +161,21 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
         sim.debug_set_player_fields(s, f)
     discs = []
     slot_of = owner_slots(a)
+    # Unowned dropped discs (the game clears the owner when it dies) go to a dead player's slot:
+    # the sim keeps the owner on a death drop, and a dead owner behaves the same for pickup.
+    dead = [p["slot"] for p in a.get("players", []) if p["state"] != "Alive"]
     for dd in a.get("discs", []):
-        if dd.get("movement") not in DISC_STATES or int(dd["owner_id"]) not in slot_of:
+        if dd.get("movement") not in DISC_STATES:
+            continue
+        if int(dd["owner_id"]) in slot_of:
+            owner = slot_of[int(dd["owner_id"])]
+        elif dd["movement"] == "Dropped" and dead:
+            owner = dead[0]
+        else:
             continue
         slot = len(discs)
-        sim.debug_set_boomerang(slot, slot_of[int(dd["owner_id"])], dd["movement"], disc_fields(dd, ad))
-        discs.append((slot, int(dd["id"]), slot_of[int(dd["owner_id"])]))
+        sim.debug_set_boomerang(slot, owner, dd["movement"], disc_fields(dd, ad))
+        discs.append((slot, int(dd["id"]), owner))
     return discs
 
 
@@ -195,12 +205,18 @@ def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
 
 def match_discs(real: list[dict], sim: list[dict], ad: dict, slot_of: dict[int, int]) -> tuple[list[tuple[dict, dict]], int]:
     """Pair real and sim discs per owner, nearest first. Returns (pairs, unmatched count)."""
-    pairs, unmatched = [], 0
+    pairs = []
+    left_r: list[dict] = []
+    left_s: list[dict] = []
+    unowned: list[dict] = []
     by_owner_r, by_owner_s = defaultdict(list), defaultdict(list)
     for d in real:
-        # Unowned discs (no player owner) can't be loaded into the sim yet: leave them out.
-        if d.get("movement") in DISC_STATES and int(d["owner_id"]) in slot_of:
+        if d.get("movement") not in DISC_STATES:
+            continue
+        if int(d["owner_id"]) in slot_of:
             by_owner_r[slot_of[int(d["owner_id"])]].append(d)
+        elif d.get("movement") == "Dropped":
+            unowned.append(d)
     for b in sim:
         by_owner_s[int(b["owner_id"])].append(b)
     for o in set(by_owner_r) | set(by_owner_s):
@@ -216,7 +232,24 @@ def match_discs(real: list[dict], sim: list[dict], ad: dict, slot_of: dict[int, 
             pairs.append((best[1], best[2]))
             rs.remove(best[1])
             ss.remove(best[2])
-        unmatched += len(rs) + len(ss)
+        left_r += rs
+        left_s += ss
+    # Dropped discs whose owner differs between the two (the game clears it on death, the sim
+    # keeps it): pair the leftovers by position.
+    lr = [d for d in left_r if d.get("movement") == "Dropped"] + unowned
+    ls = [b for b in left_s if b.get("state") == "dropped"]
+    while lr and ls:
+        best = None
+        for r in lr:
+            rx, ry = unity_pos_to_arena_pd(r["pos"][0], r["pos"][1], ad, wu_per_pd=D)
+            for s in ls:
+                e = math.hypot(s["x"] - rx, s["y"] - ry)
+                if best is None or e < best[0]:
+                    best = (e, r, s)
+        pairs.append((best[1], best[2]))
+        lr.remove(best[1])
+        ls.remove(best[2])
+    unmatched = len(lr) + len(ls) + len([d for d in left_r if d.get("movement") != "Dropped"]) + len([b for b in left_s if b.get("state") != "dropped"])
     return pairs, unmatched
 
 
@@ -231,7 +264,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
     for f in files:
         if windows >= max_windows:
             break
-        ticks = [json.loads(ln) for ln in open(f) if ln.strip()]
+        ticks = hold_input_on_death([json.loads(ln) for ln in open(f) if ln.strip()])
         ticks = [t for t in ticks if t.get("type", "tick") == "tick"]
         arena = _resolve_optional_arena(str(ticks[0].get("scene", ""))) if ticks else None
         if arena is None:
