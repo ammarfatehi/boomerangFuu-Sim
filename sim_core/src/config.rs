@@ -348,6 +348,81 @@ pub struct ArenaDef {
     pub wet_floor_shapes: Vec<ShapeDef>,
     pub player_spawns: Vec<Point2D>,
     pub powerup_spawns: Vec<Point2D>,
+    // LevelMaze-style dynamic geometry (MovingObstacle / Switch / Teleportal), arena pd coords.
+    #[serde(default)]
+    pub moving_walls: Vec<MovingWallDef>,
+    #[serde(default)]
+    pub switches: Vec<SwitchDef>,
+    #[serde(default)]
+    pub teleportals: Vec<TeleportalDef>,
+}
+
+/// MovingObstacle (non-rotating): `solid_walls[wall_index]` slides between `positions`
+/// (its centre) when a Switch toggles it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MovingWallDef {
+    pub wall_index: usize,
+    pub positions: Vec<Point2D>,
+    #[serde(default = "default_move_dur")]
+    pub move_dur: f32,
+    #[serde(default = "default_move_dur")]
+    pub pre_move_dur: f32,
+}
+fn default_move_dur() -> f32 {
+    0.2
+}
+
+/// Switch: trigger box; toggles `targets` (indices into moving_walls). `up` = transform.up.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SwitchDef {
+    pub x: f32,
+    pub y: f32,
+    pub up_x: f32,
+    pub up_y: f32,
+    pub shape: ShapeDef,
+    #[serde(default = "default_switch_cd")]
+    pub cooldown: f32,
+    pub targets: Vec<usize>,
+}
+fn default_switch_cd() -> f32 {
+    0.5
+}
+
+/// Teleportal: entering `shape` moves you to exit_pos + exit_up * (your radius + exit_thickness).
+#[derive(Debug, Clone, Deserialize)]
+pub struct TeleportalDef {
+    pub shape: ShapeDef,
+    pub exit_x: f32,
+    pub exit_y: f32,
+    pub exit_up_x: f32,
+    pub exit_up_y: f32,
+    pub exit_thickness: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct MovingWall {
+    pub wall_index: usize,
+    pub positions: Vec<(f32, f32)>,
+    pub move_dur: f32,
+    pub pre_move_dur: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct SwitchZone {
+    pub x: f32,
+    pub y: f32,
+    pub up: (f32, f32),
+    pub shape: Shape,
+    pub cooldown: f32,
+    pub targets: Vec<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Teleportal {
+    pub shape: Shape,
+    pub exit: (f32, f32),
+    pub exit_up: (f32, f32),
+    pub exit_thickness: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -392,6 +467,30 @@ pub struct Shape {
 }
 
 impl Shape {
+    /// Move an OBB/circle so its centre is at (cx, cy), shifting the AABB with it.
+    pub fn set_center(&mut self, nx: f32, ny: f32) {
+        let (dx, dy) = match &mut self.kind {
+            ShapeKind::Obb { cx, cy, .. } | ShapeKind::Circle { cx, cy, .. } => {
+                let d = (nx - *cx, ny - *cy);
+                *cx = nx;
+                *cy = ny;
+                d
+            }
+            _ => return,
+        };
+        self.aabb.min_x += dx;
+        self.aabb.max_x += dx;
+        self.aabb.min_y += dy;
+        self.aabb.max_y += dy;
+    }
+
+    pub fn center(&self) -> Option<(f32, f32)> {
+        match &self.kind {
+            ShapeKind::Obb { cx, cy, .. } | ShapeKind::Circle { cx, cy, .. } => Some((*cx, *cy)),
+            _ => None,
+        }
+    }
+
     pub fn from_def(def: &ShapeDef, bounds: &Bounds) -> Self {
         Self::from_def_with_defaults(def, bounds, false, None)
     }
@@ -1025,6 +1124,9 @@ pub struct Arena {
     pub player_spawns: Vec<(f32, f32)>,
     pub powerup_spawns: Vec<(f32, f32)>,
     pub grid: SpatialGrid,
+    pub moving_walls: Vec<MovingWall>,
+    pub switches: Vec<SwitchZone>,
+    pub teleportals: Vec<Teleportal>,
 }
 
 impl Arena {
@@ -1081,9 +1183,58 @@ impl Arena {
             .collect();
         let player_spawns = def.player_spawns.into_iter().map(|p| (p.x, p.y)).collect();
         let powerup_spawns = def.powerup_spawns.into_iter().map(|p| (p.x, p.y)).collect();
+        let moving_walls: Vec<MovingWall> = def
+            .moving_walls
+            .iter()
+            .filter(|m| m.wall_index < solid_walls.len() && !m.positions.is_empty())
+            .map(|m| MovingWall {
+                wall_index: m.wall_index,
+                positions: m.positions.iter().map(|p| (p.x, p.y)).collect(),
+                move_dur: m.move_dur.max(1e-3),
+                pre_move_dur: m.pre_move_dur.max(0.0),
+            })
+            .collect();
+        let switches = def
+            .switches
+            .iter()
+            .map(|sw| SwitchZone {
+                x: sw.x,
+                y: sw.y,
+                up: (sw.up_x, sw.up_y),
+                shape: Shape::from_def(&sw.shape, &bounds),
+                cooldown: sw.cooldown,
+                targets: sw.targets.clone(),
+            })
+            .collect();
+        let teleportals = def
+            .teleportals
+            .iter()
+            .map(|t| Teleportal {
+                shape: Shape::from_def(&t.shape, &bounds),
+                exit: (t.exit_x, t.exit_y),
+                exit_up: (t.exit_up_x, t.exit_up_y),
+                exit_thickness: t.exit_thickness,
+            })
+            .collect();
+        // Index each moving wall in every grid cell it can reach: grow its AABB to the union over
+        // its positions for the grid build only, then restore it.
+        let mut grid_walls = solid_walls.clone();
+        for mw in &moving_walls {
+            let w = &mut grid_walls[mw.wall_index];
+            let Some((c0x, c0y)) = w.center() else { continue };
+            let base = w.aabb;
+            let mut a = base;
+            for &(px, py) in &mw.positions {
+                a.min_x = a.min_x.min(base.min_x + px - c0x);
+                a.max_x = a.max_x.max(base.max_x + px - c0x);
+                a.min_y = a.min_y.min(base.min_y + py - c0y);
+                a.max_y = a.max_y.max(base.max_y + py - c0y);
+            }
+            w.aabb = a;
+        }
         let grid = SpatialGrid::build(
             &bounds,
-            &solid_walls,
+            &grid_walls,
             &breakable_props,
             &floor_shapes,
             &lethal_hazards,
@@ -1102,6 +1253,9 @@ impl Arena {
             player_spawns,
             powerup_spawns,
             grid,
+            moving_walls,
+            switches,
+            teleportals,
         }
     }
 }

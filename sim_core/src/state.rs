@@ -185,6 +185,10 @@ pub struct Player {
     pub pending_discs: u8,
     /// Per-boomerang 10 physics-frame deflect immunity (`Actor.deflectedColliders`, Actor.cs:1927-1953).
     pub deflected_disc_timers: [u8; MAX_BOOMERANGS],
+    /// Actor.canUseTeleportal is off for a moment after a teleport
+    pub teleport_lock: u8,
+    /// switches already flipped by the current slash (OnTriggerEnter fires once)
+    pub slash_switch_mask: u8,
     /// Per-player 10 physics-frame melee/shield deflect immunity (`Actor.deflectedColliders`).
     pub deflected_player_timers: [u8; NUM_PLAYERS],
     /// Player.IsDisarmed: set when own disc goes freeform while holding none (Disc.StartFreeform);
@@ -294,6 +298,8 @@ impl Player {
             boomerangs_held: 1,
             pending_discs: 0,
             deflected_disc_timers: [0; MAX_BOOMERANGS],
+            teleport_lock: 0,
+            slash_switch_mask: 0,
             deflected_player_timers: [0; NUM_PLAYERS],
             disarmed: false,
             oob_timer: 0.0,
@@ -515,6 +521,7 @@ pub struct Boomerang {
     pub projectile_started_dropped: bool,
     pub was_just_deflected: bool,
     pub was_just_deflected_timer: f32,
+    pub teleport_lock: u8,
     pub spawned_this_tick: bool,
     pub time_scaler: f32,
     pub public_timer: f32,
@@ -562,6 +569,7 @@ impl Boomerang {
             projectile_started_dropped: false,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
+            teleport_lock: 0,
             spawned_this_tick: false,
             time_scaler: 1.0,
             public_timer: 0.0,
@@ -705,6 +713,27 @@ pub struct SimEvent {
     pub y: f32,
 }
 
+/// MovingObstacle runtime state (MovingObstacle.cs FixedUpdate / ToggleTargetPosition).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WallPhase {
+    Static,
+    PreMoving,
+    Moving,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MovingWallState {
+    pub pos_index: usize,
+    pub start: (f32, f32),
+    pub target: (f32, f32),
+    pub move_percent: f32,
+    pub reverse: bool,
+    pub phase: WallPhase,
+    pub phase_timer: f32,
+    pub vel: (f32, f32),
+    pub owner: Option<u8>,
+}
+
 pub struct SimWorld {
     pub constants: Arc<GameConstants>,
     pub arena: Arc<Arena>,
@@ -717,6 +746,8 @@ pub struct SimWorld {
     pub homing_enabled: bool,
     pub powerups_enabled: bool,
     pub merged_dash_slash: bool,
+    pub moving_walls: Vec<MovingWallState>,
+    pub switch_cd: Vec<f32>,
 
     pub zone_center_x: f32,
     pub zone_center_y: f32,
@@ -780,6 +811,8 @@ impl SimWorld {
             homing_enabled: true,
             powerups_enabled: true,
             merged_dash_slash: false,
+            moving_walls: Vec::new(),
+            switch_cd: Vec::new(),
             zone_center_x: cx,
             zone_center_y: cy,
             zone_initial_radius,
@@ -815,6 +848,7 @@ impl SimWorld {
         self.prop_broken.clear();
         self.prop_broken.resize(arena.breakable_props.len(), false);
         self.arena = arena;
+        self.reset_dynamic_geometry();
     }
 
     pub fn is_shrinking(&self) -> bool {
@@ -831,6 +865,43 @@ impl SimWorld {
         }
     }
 
+    /// Put every moving wall back at positions[0] (copy-on-write of the shared arena only if one
+    /// actually moved) and clear switch cooldowns.
+    pub fn reset_dynamic_geometry(&mut self) {
+        let n = self.arena.moving_walls.len();
+        let mut needs_move = false;
+        for mw in &self.arena.moving_walls {
+            let home = mw.positions[0];
+            if self.arena.solid_walls[mw.wall_index].center() != Some(home) {
+                needs_move = true;
+            }
+        }
+        if needs_move {
+            let arena = Arc::make_mut(&mut self.arena);
+            for i in 0..n {
+                let (wi, home) = (arena.moving_walls[i].wall_index, arena.moving_walls[i].positions[0]);
+                arena.solid_walls[wi].set_center(home.0, home.1);
+            }
+        }
+        self.moving_walls = self
+            .arena
+            .moving_walls
+            .iter()
+            .map(|mw| MovingWallState {
+                pos_index: 0,
+                start: mw.positions[0],
+                target: mw.positions[0],
+                move_percent: 1.0,
+                reverse: false,
+                phase: WallPhase::Static,
+                phase_timer: 0.0,
+                vel: (0.0, 0.0),
+                owner: None,
+            })
+            .collect();
+        self.switch_cd = vec![0.0; self.arena.switches.len()];
+    }
+
     pub fn reset(&mut self, seed: u64) {
         self.seed = seed;
         self.rng = ChaCha8Rng::seed_from_u64(seed);
@@ -840,6 +911,7 @@ impl SimWorld {
         self.truncated = false;
         self.winner_id = None;
         self.events.clear();
+        self.reset_dynamic_geometry();
         self.tick_stats = [[0; TICK_STATS_DIM]; NUM_PLAYERS];
         self.next_boomerang_id = 1;
         self.next_book_id = 1;
