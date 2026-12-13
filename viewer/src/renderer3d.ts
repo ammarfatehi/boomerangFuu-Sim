@@ -73,6 +73,8 @@ interface BoomerangVisual {
   ownerId: number;
 }
 
+const DISC_FLASH = new THREE.Color('#ffffff');
+
 export class ArenaRenderer3D {
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer;
@@ -1384,6 +1386,31 @@ export class ArenaRenderer3D {
 
       const discSt = (vis.root.userData.anim ??= propAnim.newDiscState(b.spin_angle)) as propAnim.DiscAnimState;
       propAnim.animateDisc(vis.root, vis.blade, discSt, b.x, -b.y, isDropped, this.animTime);
+      // Real game (captures/real_disc_landing_close.mp4): on landing the disc flashes white for
+      // ~0.1 s, then stays grey until picked up.
+      {
+        const g = isDropped ? discSt.groundT : -1;
+        const mats = (vis.blade.userData.mats ??= (() => {
+          const out: { m: THREE.MeshStandardMaterial; base: THREE.Color }[] = [];
+          vis.blade.traverse((o) => {
+            const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+            if (m && (m as any).color) out.push({ m, base: m.color.clone() });
+          });
+          return out;
+        })()) as { m: THREE.MeshStandardMaterial; base: THREE.Color }[];
+        const key = g < 0 ? 'live' : g < 0.1 ? 'flash' : 'grey';
+        if (vis.blade.userData.tint !== key || key === 'flash') {
+          vis.blade.userData.tint = key;
+          for (const { m, base } of mats) {
+            if (key === 'live') m.color.copy(base);
+            else if (key === 'flash') m.color.copy(base).lerp(DISC_FLASH, 1 - g / 0.1);
+            else {
+              const l = 0.3 * base.r + 0.59 * base.g + 0.11 * base.b;
+              m.color.setRGB(0.35 + 0.4 * l, 0.35 + 0.4 * l, 0.37 + 0.4 * l);
+            }
+          }
+        }
+      }
 
       const isOrbitCharged = Boolean(b.orbit_charged);
       vis.spinHalo.visible = !isDropped;
