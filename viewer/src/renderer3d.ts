@@ -19,6 +19,7 @@ import {
   type ArenaShape,
   type BoomerangSnapshot,
   type FrameSnapshot,
+  type PlayerSnapshot,
   type SimEvent,
 } from './types';
 
@@ -59,6 +60,7 @@ interface BoomerangVisual {
   trailPts: THREE.Vector3[];
   prevVx: number;
   prevVy: number;
+  ownerId: number;
 }
 
 export class ArenaRenderer3D {
@@ -1043,7 +1045,7 @@ export class ArenaRenderer3D {
     }
 
     // 3. Update boomerangs & velocity arc trails
-    this.syncBoomerangs(frame.boomerangs);
+    this.syncBoomerangs(frame.boomerangs, frame.players);
 
     // 4. Update floating power-up books
     const propDt = this.propAnimLast < 0 ? 0 : Math.max(0, Math.min(0.1, this.animTime - this.propAnimLast));
@@ -1147,7 +1149,7 @@ export class ArenaRenderer3D {
     mesh.visible = true;
   }
 
-  private syncBoomerangs(list: BoomerangSnapshot[]): void {
+  private syncBoomerangs(list: BoomerangSnapshot[], players: PlayerSnapshot[] = []): void {
     const activeIds = new Set<number>();
     for (const b of list) {
       activeIds.add(b.id);
@@ -1251,6 +1253,7 @@ export class ArenaRenderer3D {
           trailMesh,
           trailPts: [],
           prevVx: b.vx,
+          ownerId: b.owner_id,
           prevVy: b.vy,
         };
         this.boomerangs.set(b.id, vis);
@@ -1308,10 +1311,20 @@ export class ArenaRenderer3D {
 
     for (const [id, vis] of [...this.boomerangs.entries()]) {
       if (!activeIds.has(id)) {
+        this.boomerangs.delete(id);
+        // Caught: the disc goes straight into the owner's hand (no vanish anim). The sim's
+        // pickup radius is ~1.24 Unity units; allow a little slack for one tick of travel.
+        const owner = players.find((p) => p.id === vis.ownerId);
+        const caught =
+          owner !== undefined && owner.alive &&
+          Math.hypot(owner.x - vis.root.position.x, -owner.y - vis.root.position.z) < 1.6;
+        if (caught) {
+          this.disposeBoomerangVisual(vis);
+          continue;
+        }
         // DiscVanish: shrink over 0.5 s, then dispose (see anim/props.ts)
         vis.trailMesh.visible = false;
         this.vanishingDiscs.push({ vis, t: 0 });
-        this.boomerangs.delete(id);
       }
     }
   }
