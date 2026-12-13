@@ -81,6 +81,8 @@ function addStubbyLimbs(
     const foot = new THREE.Mesh(footGeo, limbMat);
     foot.rotation.z = Math.PI / 2;
     foot.position.set(0.04, 0.085, side * footZ);
+    foot.userData.walkFoot = side; // animated by renderer3d (game Walk clip)
+    foot.userData.baseX = 0.04;
     foot.castShadow = true;
     foot.receiveShadow = true;
     parent.add(foot);

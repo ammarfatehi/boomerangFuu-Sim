@@ -167,6 +167,8 @@ export interface PlayerSnapshot {
   falling?: boolean;
   fall_timer?: number;
   fall_duration?: number;
+  lunging?: boolean;
+  stunned?: boolean;
   charging: boolean;
   charge_level: number;
   boomerangs_held: number;

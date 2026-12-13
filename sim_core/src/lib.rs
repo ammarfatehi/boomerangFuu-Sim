@@ -234,6 +234,8 @@ impl SimCore {
             pd.set_item("falling", p.is_falling)?;
             pd.set_item("fall_timer", p.fall_timer)?;
             pd.set_item("fall_duration", p.fall_duration)?;
+            pd.set_item("lunging", p.is_lunging)?;
+            pd.set_item("stunned", p.stun_timer > 0.0)?;
             pd.set_item("charging", p.charging)?;
             pd.set_item("aim_timer", p.charge_timer)?;
             pd.set_item("charge_level", (p.charge_timer / charge_max).clamp(0.0, 1.0))?;
