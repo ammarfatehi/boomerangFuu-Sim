@@ -1457,6 +1457,12 @@ class SpectatorApp {
     if (ev.type === 'shield_break' && victim) {
       return `🛡️ <span style="color:${victim.accent}">${victim.emoji} ${victim.name}</span> shield shattered!`;
     }
+    if (ev.type === 'orbit_shield' && killer) {
+      return `🛡️✨ <span style="color:${killer.accent}">${killer.emoji} ${killer.name}</span> earned an ORBIT SHIELD!`;
+    }
+    if (ev.type === 'orbiter_launch' && killer) {
+      return `⚡ <span style="color:${killer.accent}">${killer.emoji} ${killer.name}</span> fired an ORBITAL THROW!`;
+    }
     if (ev.type === 'explosion') {
       return `💥 Explosive boomerang detonated!`;
     }

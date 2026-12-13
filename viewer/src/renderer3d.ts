@@ -51,11 +51,19 @@ interface Ghost3D {
   maxLife: number;
 }
 
+interface OrbitRingVisual {
+  group: THREE.Group;
+  track: THREE.Mesh;
+  arc: THREE.Mesh;
+  lastProgress: number;
+}
+
 interface BoomerangVisual {
   root: THREE.Group;
   blade: THREE.Group;
   spinHalo: THREE.Group;
   returningRing: THREE.Mesh;
+  orbitChargedRing: THREE.Mesh;
   explosiveRing: THREE.Mesh;
   droppedRing: THREE.Mesh;
   trailMesh: THREE.Mesh;
@@ -87,6 +95,7 @@ export class ArenaRenderer3D {
 
   private fighters: Map<number, FighterRig> = new Map();
   private boomerangs: Map<number, BoomerangVisual> = new Map();
+  private orbitRings: Map<number, OrbitRingVisual> = new Map();
   private powerupBooks: Map<number, { mesh: THREE.Group; kind: string; spawnT: number }> = new Map();
   private collectingBooks: { mesh: THREE.Group; spawnT: number; t: number }[] = [];
   private vanishingDiscs: { vis: BoomerangVisual; t: number }[] = [];
@@ -364,6 +373,15 @@ export class ArenaRenderer3D {
     for (const v of this.vanishingDiscs) this.disposeBoomerangVisual(v.vis);
     this.vanishingDiscs.length = 0;
 
+    for (const ring of this.orbitRings.values()) {
+      this.scene.remove(ring.group);
+      ring.track.geometry.dispose();
+      (ring.track.material as THREE.Material).dispose();
+      ring.arc.geometry.dispose();
+      (ring.arc.material as THREE.Material).dispose();
+    }
+    this.orbitRings.clear();
+
     this.shakeMagnitude = 0;
     this.hitstopFrames = 0;
     this.lastTick = -1;
@@ -475,6 +493,28 @@ export class ArenaRenderer3D {
       case 'powerup_pickup': {
         this.spawnBurst(wx, 0.6, wz, '#fde047', 12, 4.8, false);
         this.spawnShockwave(wx, 0.15, wz, '#fde047', 1.7, 0.28);
+        break;
+      }
+      case 'orbit_charged': {
+        this.spawnBurst(wx, 0.58, wz, '#fde047', 10, 5.2, true);
+        this.spawnBurst(wx, 0.58, wz, '#38bdf8', 6, 4.2, false);
+        this.spawnShockwave(wx, 0.48, wz, '#fde047', 2.0, 0.28);
+        break;
+      }
+      case 'orbit_shield': {
+        this.spawnBurst(wx, 0.65, wz, '#38bdf8', 16, 6.2, false);
+        this.spawnBurst(wx, 0.65, wz, '#fde047', 12, 5.4, true);
+        this.spawnShockwave(wx, 0.25, wz, '#fde047', 2.5, 0.34);
+        this.spawnShockwave(wx, 0.35, wz, '#38bdf8', 3.4, 0.42);
+        this.gameCam.shake(0.22, 0.22);
+        break;
+      }
+      case 'orbiter_launch': {
+        // VFXRico-style golden tangential spark burst
+        this.spawnBurst(wx, 0.58, wz, '#fde047', 16, 8.2, true);
+        this.spawnBurst(wx, 0.58, wz, '#38bdf8', 8, 6.5, true);
+        this.spawnShockwave(wx, 0.5, wz, '#fde047', 2.4, 0.28);
+        this.gameCam.shake(0.28, 0.24);
         break;
       }
       default:
@@ -1092,8 +1132,9 @@ export class ArenaRenderer3D {
       if (!seenPlayers.has(id)) rig.root.visible = false;
     }
 
-    // 3. Update boomerangs & velocity arc trails
+    // 3. Update boomerangs, velocity arc trails, & owner ground orbit-charge rings
     this.syncBoomerangs(frame.boomerangs, frame.players);
+    this.syncOrbitRings(frame.boomerangs, frame.players, activeCount);
 
     // 4. Update floating power-up books
     const propDt = this.propAnimLast < 0 ? 0 : Math.max(0, Math.min(0.1, this.animTime - this.propAnimLast));
@@ -1251,6 +1292,22 @@ export class ArenaRenderer3D {
         returningRing.rotation.x = -Math.PI / 2;
         root.add(returningRing);
 
+        // Supercharged golden-cyan electric halo when boomerang orbit is charged (Stage 1+)
+        const orbitChargedRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.62, 0.84, 28),
+          new THREE.MeshBasicMaterial({
+            color: 0xfde047,
+            transparent: true,
+            opacity: 0.92,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        orbitChargedRing.rotation.x = -Math.PI / 2;
+        orbitChargedRing.position.y = 0.02;
+        orbitChargedRing.visible = false;
+        root.add(orbitChargedRing);
+
         const explosiveRing = new THREE.Mesh(
           new THREE.RingGeometry(0.46, 0.72, 24),
           new THREE.MeshBasicMaterial({
@@ -1297,6 +1354,7 @@ export class ArenaRenderer3D {
           blade,
           spinHalo,
           returningRing,
+          orbitChargedRing,
           explosiveRing,
           droppedRing,
           trailMesh,
@@ -1327,11 +1385,23 @@ export class ArenaRenderer3D {
       const discSt = (vis.root.userData.anim ??= propAnim.newDiscState(b.spin_angle)) as propAnim.DiscAnimState;
       propAnim.animateDisc(vis.root, vis.blade, discSt, b.x, -b.y, isDropped, this.animTime);
 
+      const isOrbitCharged = Boolean(b.orbit_charged);
       vis.spinHalo.visible = !isDropped;
       vis.returningRing.visible = isReturning;
+      vis.orbitChargedRing.visible = isOrbitCharged && !isDropped;
       vis.explosiveRing.visible = b.explosive;
       vis.droppedRing.visible = isDropped && !b.explosive;
 
+      if (vis.orbitChargedRing.visible) {
+        const pulse = 1.0 + Math.sin(this.animTime * 22 + b.id) * 0.16;
+        vis.orbitChargedRing.scale.setScalar(pulse);
+        (vis.orbitChargedRing.material as THREE.MeshBasicMaterial).color.setHex(
+          Math.sin(this.animTime * 18 + b.id) > 0 ? 0xfde047 : 0x67e8f9,
+        );
+        vis.spinHalo.scale.setScalar(1.24);
+      } else {
+        vis.spinHalo.scale.setScalar(1.0);
+      }
       if (b.explosive) {
         const pulse = 0.9 + Math.sin(this.animTime * 20 + b.id) * 0.28;
         vis.explosiveRing.scale.setScalar(pulse);
@@ -1341,17 +1411,25 @@ export class ArenaRenderer3D {
         vis.droppedRing.scale.setScalar(pulse);
       }
 
-      // Update tapering 3D ribbon trail (Image 2!)
+      // Update tapering 3D ribbon trail (supercharged golden-cyan glow when orbit_charged!)
       if (!isDropped && speed > 1.2) {
         const last = vis.trailPts[vis.trailPts.length - 1];
         if (!last || last.distanceToSquared(vis.root.position) > 0.04) {
           vis.trailPts.push(vis.root.position.clone());
-          if (vis.trailPts.length > 20) vis.trailPts.shift();
+          if (vis.trailPts.length > (isOrbitCharged ? 26 : 20)) vis.trailPts.shift();
         }
-        (vis.trailMesh.material as THREE.MeshBasicMaterial).color.set(
-          b.explosive ? '#f97316' : isReturning ? '#38bdf8' : theme.body,
+        const trailMat = vis.trailMesh.material as THREE.MeshBasicMaterial;
+        trailMat.color.set(
+          b.explosive
+            ? '#f97316'
+            : isOrbitCharged
+              ? '#fde047'
+              : isReturning
+                ? '#38bdf8'
+                : theme.body,
         );
-        this.updateRibbonGeometry(vis.trailMesh, vis.trailPts, 0.34);
+        trailMat.opacity = isOrbitCharged ? 0.72 : 0.45;
+        this.updateRibbonGeometry(vis.trailMesh, vis.trailPts, isOrbitCharged ? 0.48 : 0.34);
       } else {
         vis.trailPts.length = 0;
         vis.trailMesh.visible = false;
@@ -1374,6 +1452,106 @@ export class ArenaRenderer3D {
         // DiscVanish: shrink over 0.5 s, then dispose (see anim/props.ts)
         vis.trailMesh.visible = false;
         this.vanishingDiscs.push({ vis, t: 0 });
+      }
+    }
+  }
+
+  private syncOrbitRings(
+    boomerangs: BoomerangSnapshot[],
+    players: PlayerSnapshot[],
+    activeCount: number,
+  ): void {
+    const ownerProgress = new Map<number, { progress: number; charged: boolean }>();
+    for (const b of boomerangs) {
+      const prog = Math.max(0, Math.min(1, b.orbit_progress ?? 0));
+      const charged = Boolean(b.orbit_charged);
+      if (prog <= 0.01 && !charged) continue;
+      const cur = ownerProgress.get(b.owner_id);
+      if (!cur || prog > cur.progress || (charged && !cur.charged)) {
+        ownerProgress.set(b.owner_id, {
+          progress: Math.max(prog, cur?.progress ?? 0),
+          charged: charged || Boolean(cur?.charged),
+        });
+      }
+    }
+
+    const activeOwners = new Set<number>();
+    for (const p of players) {
+      if (p.id >= activeCount || !p.alive) continue;
+      const info = ownerProgress.get(p.id);
+      if (!info) continue;
+      activeOwners.add(p.id);
+
+      let vis = this.orbitRings.get(p.id);
+      if (!vis) {
+        const group = new THREE.Group();
+        const track = new THREE.Mesh(
+          new THREE.RingGeometry(0.96, 1.12, 40),
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.22,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        track.rotation.x = -Math.PI / 2;
+        track.position.y = 0.055;
+        group.add(track);
+
+        const arc = new THREE.Mesh(
+          new THREE.RingGeometry(0.94, 1.15, 40, 1, 0, Math.PI * 0.05),
+          new THREE.MeshBasicMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.9,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        arc.rotation.x = -Math.PI / 2;
+        arc.position.y = 0.065;
+        group.add(arc);
+
+        this.scene.add(group);
+        vis = { group, track, arc, lastProgress: -1 };
+        this.orbitRings.set(p.id, vis);
+      }
+
+      vis.group.visible = true;
+      vis.group.position.set(p.x, 0, -p.y);
+
+      const effProg = Math.max(0.02, info.progress);
+      if (Math.abs(effProg - vis.lastProgress) > 0.012) {
+        vis.lastProgress = effProg;
+        vis.arc.geometry.dispose();
+        const segs = Math.max(6, Math.round(44 * effProg));
+        vis.arc.geometry = new THREE.RingGeometry(
+          0.94,
+          1.15,
+          segs,
+          1,
+          0,
+          Math.PI * 2 * effProg,
+        );
+      }
+
+      const arcMat = vis.arc.material as THREE.MeshBasicMaterial;
+      const isStage2 = info.charged || effProg >= 0.5;
+      if (isStage2) {
+        const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 16);
+        arcMat.color.setHex(pulse > 0.35 ? 0xfde047 : 0x67e8f9);
+        const scalePulse = 1.0 + Math.sin(this.animTime * 14) * 0.04;
+        vis.group.scale.setScalar(scalePulse);
+      } else {
+        arcMat.color.setHex(0x38bdf8);
+        vis.group.scale.setScalar(1.0);
+      }
+    }
+
+    for (const [ownerId, vis] of this.orbitRings.entries()) {
+      if (!activeOwners.has(ownerId)) {
+        vis.group.visible = false;
       }
     }
   }

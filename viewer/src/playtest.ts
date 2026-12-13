@@ -478,7 +478,17 @@ export class PlaytestClient {
         this.gamepad.rumble(0.5, 0.7, 110, true);
         return;
       }
-      if (ev.type === 'dash' && ev.killer_id === 0) {
+      if (ev.type === 'orbit_shield' && ev.killer_id === 0) {
+        this.gamepad.rumble(0.6, 0.85, 130, true);
+        return;
+      }
+      if (ev.type === 'orbiter_launch' && ev.killer_id === 0) {
+        this.gamepad.rumble(0.45, 0.72, 90, true);
+        return;
+      }
+      if (ev.type === 'orbit_charged' && ev.killer_id === 0) {
+        this.gamepad.rumble(0.22, 0.48, 55, true);
+      } else if (ev.type === 'dash' && ev.killer_id === 0) {
         this.gamepad.rumble(0.2, 0.35, 60);
       } else if (ev.type === 'throw' && ev.killer_id === 0) {
         this.gamepad.rumble(0.12, 0.25, 45);

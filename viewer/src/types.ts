@@ -197,6 +197,10 @@ export interface BoomerangSnapshot {
   state: string;
   explosive: boolean;
   returning: boolean;
+  /** True once returning near owner for > 1.0 s (Stage 1 orbit charged / Orbital Throw ready). */
+  orbit_charged?: boolean;
+  /** Normalized 0..1 progress toward Stage 2 free orbit Shield (0.5 = Stage 1 charged, 1.0 = Shield). */
+  orbit_progress?: number;
 }
 
 export interface PowerupBookSnapshot {
@@ -218,6 +222,9 @@ export interface SimEvent {
     | 'slash'
     | 'throw'
     | 'recall'
+    | 'orbit_charged'
+    | 'orbit_shield'
+    | 'orbiter_launch'
     | string;
   tick: number;
   killer_id: number | null;
