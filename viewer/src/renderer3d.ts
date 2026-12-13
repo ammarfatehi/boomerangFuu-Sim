@@ -909,10 +909,8 @@ export class ArenaRenderer3D {
       const hopT = p.dashing ? Math.min(1, (this.animTime - (dashStart ?? this.animTime)) / 0.2) : 1;
       if (p.dashing && !p.falling) rig.bodyGroup.position.y = Math.sin(Math.PI * hopT) * 0.55;
       if (p.falling) {
-        // Off the edge (Actor.StartFall + IsFalling anim), matched to a 60 fps capture of the real
-        // game: the player snaps to face the camera (RotateSnapTo(0,-1)) and sinks straight down,
-        // upright, in ~0.15 s (no hop, tilt or shrink), then a water splash (ripple rings + droplets)
-        // plays at the spot for ~1 s.
+        // Off the edge: the fighter turns to the camera, does a short surprised hop (arms-up
+        // stretch at the top), then drops into the water, which splashes as it goes under.
         if (!this.fallStartTime.has(p.id)) {
           this.fallStartTime.set(p.id, this.animTime);
           this.fallSplashed.delete(p.id);
@@ -920,14 +918,25 @@ export class ArenaRenderer3D {
         const t = this.animTime - (this.fallStartTime.get(p.id) ?? this.animTime);
         const start = this.fallStartY.get(p.id) ?? this.prevBodyY.get(p.id) ?? 0;
         this.fallStartY.set(p.id, start);
-        const sink = Math.min(1, t / 0.15);
-        rig.bodyGroup.position.y = start - (start + 2.2) * sink * sink;
+        const HOP = 0.28; // seconds up and back to the start height
+        const SINK = 0.18; // seconds from start height to fully under
         rig.root.rotation.y = -Math.PI / 2; // face the camera like the game
-        rig.bodyGroup.rotation.z = 0;
         rig.bodyGroup.rotation.x = 0;
-        rig.bodyGroup.scale.set(1, 1, 1);
-        rig.bodyGroup.visible = sink < 1;
-        if (t >= 0.12 && !this.fallSplashed.has(p.id)) {
+        rig.bodyGroup.rotation.z = 0;
+        if (t < HOP) {
+          const h = t / HOP;
+          rig.bodyGroup.position.y = start + Math.sin(Math.PI * h) * 0.7;
+          // stretch tall on the way up (surprise), squash slightly coming back down
+          const stretch = Math.sin(Math.PI * h);
+          rig.bodyGroup.scale.set(1 - 0.12 * stretch, 1 + 0.22 * stretch, 1 - 0.12 * stretch);
+          rig.bodyGroup.visible = true;
+        } else {
+          const k = Math.min(1, (t - HOP) / SINK);
+          rig.bodyGroup.position.y = start - (start + 2.2) * k * k;
+          rig.bodyGroup.scale.set(0.94, 1.08, 0.94);
+          rig.bodyGroup.visible = k < 1;
+        }
+        if (t >= HOP + SINK * 0.4 && !this.fallSplashed.has(p.id)) {
           this.fallSplashed.add(p.id);
           const wx = p.x;
           const wz = -p.y;

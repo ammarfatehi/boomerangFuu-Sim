@@ -25,15 +25,6 @@ export interface PlaytestCallbacks {
   onError: (message: string) => void;
 }
 
-const AIM_ROTATE_RAD_S = 4.0;
-
-function normalizeAngle(rad: number): number {
-  let a = rad % (Math.PI * 2);
-  if (a > Math.PI) a -= Math.PI * 2;
-  if (a <= -Math.PI) a += Math.PI * 2;
-  return a;
-}
-
 export class PlaytestClient {
   private ws: WebSocket | null = null;
   private cb: PlaytestCallbacks;
@@ -55,7 +46,6 @@ export class PlaytestClient {
   private p0Charging = false;
   private lastMoveAngle = 0;
   private chargeAimAngle: number | null = null;
-  private lastInputTimeMs = 0;
 
   // Switch Pro Controller / standard W3C Gamepad API support
   private gamepad: GamepadController;
@@ -426,7 +416,6 @@ export class PlaytestClient {
 
   private startInputLoop(): void {
     this.stopInputLoop();
-    this.lastInputTimeMs = performance.now();
     this.sendTimer = window.setInterval(() => this.sendInput(), 1000 / 60);
   }
 
@@ -434,9 +423,6 @@ export class PlaytestClient {
     {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 
-      const now = performance.now();
-      const dt = Math.min(0.05, Math.max(1 / 120, (now - this.lastInputTimeMs) / 1000));
-      this.lastInputTimeMs = now;
 
       const gp = this.gamepad.poll();
       if (gp.restartPressed) {
@@ -468,17 +454,20 @@ export class PlaytestClient {
         my = gp.stickY;
         this.lastMoveAngle = Math.atan2(my, mx);
       } else if (throwHold >= 0.5 && (this.p0BoomerangsHeld > 0 || this.p0Charging)) {
-        // Neutral stick while charging armed boomerang:
-        // Keyboard Left/Right rotates 360° smoothly; controller with neutral stick holds current facing cleanly.
-        if (this.chargeAimAngle === null) {
+        // Charging with the keyboard: held direction keys aim straight that way (8-way, like the
+        // real game). With no key held, keep aiming where the fighter faced when charging began.
+        let ax = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
+        let ay = (upHeld ? 1 : 0) - (downHeld ? 1 : 0);
+        if (ax === 0 && ay === 0) {
+          ax = gp.dpadX;
+          ay = gp.dpadY;
+        }
+        if (ax !== 0 || ay !== 0) {
+          this.chargeAimAngle = Math.atan2(ay, ax);
+        } else if (this.chargeAimAngle === null) {
           this.chargeAimAngle = this.p0Facing !== null ? this.p0Facing : this.lastMoveAngle;
         }
-        const turnDir = (leftHeld ? 1 : 0) - (rightHeld ? 1 : 0);
-        if (turnDir !== 0) {
-          this.chargeAimAngle = normalizeAngle(
-            this.chargeAimAngle + turnDir * AIM_ROTATE_RAD_S * dt,
-          );
-        }
+        this.lastMoveAngle = this.chargeAimAngle;
         mx = Math.cos(this.chargeAimAngle);
         my = Math.sin(this.chargeAimAngle);
       } else {
