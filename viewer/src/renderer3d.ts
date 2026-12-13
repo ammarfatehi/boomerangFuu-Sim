@@ -918,25 +918,23 @@ export class ArenaRenderer3D {
         const t = this.animTime - (this.fallStartTime.get(p.id) ?? this.animTime);
         const start = this.fallStartY.get(p.id) ?? this.prevBodyY.get(p.id) ?? 0;
         this.fallStartY.set(p.id, start);
-        const HOP = 0.28; // seconds up and back to the start height
-        const SINK = 0.18; // seconds from start height to fully under
+        // Hip height from the game's "Fall" AnimationClip (sharedassets1, path_id 1342),
+        // sampled every 0.05 s, relative to the start pose, scaled by ~0.7 world units per
+        // model unit: a big surprised hop that peaks at ~0.33 s, then a drop into the water.
+        const FALL_Y = [0, 0.49, 0.92, 1.18, 1.33, 1.41, 1.44, 1.44, 1.36, 1.16, 0.77, 0.15, -0.75, -1.88];
+        const fi = Math.min(FALL_Y.length - 1, t / 0.05);
+        const f0 = Math.floor(fi);
+        const f1 = Math.min(FALL_Y.length - 1, f0 + 1);
+        const dy = FALL_Y[f0] + (FALL_Y[f1] - FALL_Y[f0]) * (fi - f0);
         rig.root.rotation.y = -Math.PI / 2; // face the camera like the game
         rig.bodyGroup.rotation.x = 0;
         rig.bodyGroup.rotation.z = 0;
-        if (t < HOP) {
-          const h = t / HOP;
-          rig.bodyGroup.position.y = start + Math.sin(Math.PI * h) * 0.7;
-          // stretch tall on the way up (surprise), squash slightly coming back down
-          const stretch = Math.sin(Math.PI * h);
-          rig.bodyGroup.scale.set(1 - 0.12 * stretch, 1 + 0.22 * stretch, 1 - 0.12 * stretch);
-          rig.bodyGroup.visible = true;
-        } else {
-          const k = Math.min(1, (t - HOP) / SINK);
-          rig.bodyGroup.position.y = start - (start + 2.2) * k * k;
-          rig.bodyGroup.scale.set(0.94, 1.08, 0.94);
-          rig.bodyGroup.visible = k < 1;
-        }
-        if (t >= HOP + SINK * 0.4 && !this.fallSplashed.has(p.id)) {
+        rig.bodyGroup.position.y = start + dy;
+        const rising = t < 0.33;
+        rig.bodyGroup.scale.set(rising ? 0.92 : 0.95, rising ? 1.14 : 1.06, rising ? 0.92 : 0.95);
+        const SUBMERGED_T = 0.62;
+        rig.bodyGroup.visible = t < SUBMERGED_T;
+        if (t >= 0.55 && !this.fallSplashed.has(p.id)) {
           this.fallSplashed.add(p.id);
           const wx = p.x;
           const wz = -p.y;
