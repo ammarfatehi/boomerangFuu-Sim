@@ -11,6 +11,7 @@ import {
   type FighterRig,
 } from './meshes3d';
 import type { RenderOptions } from './renderer';
+import { applyCombatPose, trackCombat } from './anim/combat';
 import {
   getCharacter,
   type ArenaData,
@@ -967,6 +968,7 @@ export class ArenaRenderer3D {
       // Dash hop: in the real game the dash reads as a short jump, not a slide. The physics
       // (speed curve) already matches the recordings; this is presentation only. Timed from the
       // first frame we see dashing=true, over the 0.2 s dash (Actor.dashDuration).
+      trackCombat(rig.root, p, this.animTime);
       const dashStart = this.dashStartTime.get(p.id);
       if (p.dashing && dashStart === undefined) this.dashStartTime.set(p.id, this.animTime);
       if (!p.dashing) this.dashStartTime.delete(p.id);
@@ -1018,10 +1020,8 @@ export class ArenaRenderer3D {
         const tuck = Math.sin(Math.PI * hopT);
         rig.bodyGroup.scale.set(1.12 - 0.1 * tuck, 0.9 + 0.12 * tuck, 0.92);
         rig.bodyGroup.rotation.z = -0.22 - 0.35 * tuck;
-      } else if (p.charging) {
-        const crouch = 1 - Math.min(0.2, p.charge_level * 0.2);
-        rig.bodyGroup.scale.set(1.06, crouch, 1.06);
-        rig.bodyGroup.rotation.z = 0.08;
+      } else if (applyCombatPose(rig.root, rig.bodyGroup, p, this.animTime)) {
+        // aim / melee / disarm / stunned / telekinesis (anim/combat.ts)
       } else {
         rig.bodyGroup.scale.set(1, 1, 1);
       }
