@@ -47,7 +47,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfu_sim._sim_core import SimCore  # noqa: E402
-from sim_core_parity import DISC_STATES, D, _resolve_optional_arena, apply_broken_props, hold_input_on_death, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
+from sim_core_parity import DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, hold_input_on_death, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd, unity_vec_to_arena  # noqa: E402
 
 BASELINE = Path(__file__).resolve().parent / "trace_parity_baseline.json"
@@ -160,6 +160,7 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             f["vs_x"], f["vs_y"] = unity_vec_to_arena(p["vel_stored"][0], p["vel_stored"][1], ad, scale=1.0 / D)
         sim.debug_set_player_fields(s, f)
     apply_broken_props(sim, a, ad)
+    apply_moving_walls(sim, a, ad)
     discs = []
     slot_of = owner_slots(a)
     # Unowned dropped discs (the game clears the owner when it dies) go to a dead player's slot:

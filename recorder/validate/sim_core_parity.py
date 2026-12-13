@@ -71,6 +71,45 @@ def apply_broken_props(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
     sim.debug_set_broken_props(ids)
 
 
+def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str, Any]) -> None:
+    """Load recorded MovingObstacle state (newer recordings) and switch cooldowns. Each recorded
+    wall is matched to the sim wall with the nearest stop; a moving wall targets the stop ahead
+    along its velocity and starts from the stop behind it."""
+    rec = [] if __import__("os").environ.get("NOMW") else (tick.get("moving_obstacles") or [])
+    if not rec:
+        return
+    stops = sim.debug_moving_wall_positions()
+    used: set[int] = set()
+    for mo in rec:
+        x, y = unity_pos_to_arena_pd(float(mo["pos"][0]), float(mo["pos"][1]), arena_dict, wu_per_pd=D)
+        best = None
+        for i, st in enumerate(stops):
+            if i in used or not st:
+                continue
+            d = min(math.hypot(sx - x, sy - y) for sx, sy in st)
+            if best is None or d < best[0]:
+                best = (d, i)
+        if best is None:
+            continue
+        i = best[1]
+        used.add(i)
+        st = stops[i]
+        vx, vy = unity_vec_to_arena(float(mo["vel"][0]), float(mo["vel"][1]), arena_dict, scale=1.0 / D)
+        phase = str(mo.get("state", "Static"))
+        near = min(range(len(st)), key=lambda k: math.hypot(st[k][0] - x, st[k][1] - y))
+        if phase == "Moving" and math.hypot(vx, vy) > 1e-3 and len(st) > 1:
+            ahead = max(range(len(st)), key=lambda k: (st[k][0] - x) * vx + (st[k][1] - y) * vy)
+            behind = min(range(len(st)), key=lambda k: (st[k][0] - x) * vx + (st[k][1] - y) * vy)
+            start, target, idx = st[behind], st[ahead], ahead
+        else:
+            start = target = st[near]
+            idx = near
+        sim.debug_set_moving_wall(i, x, y, phase, float(mo.get("move_percent", 0.0)), tuple(start), tuple(target),
+                                  idx, False, 0.0, (vx, vy))
+    for k, sw in enumerate(tick.get("switches") or []):
+        sim.debug_set_switch_cooldown(k, float(sw.get("cooldown", 0.0)))
+
+
 def _resolve_optional_arena(scene: str) -> str | None:
     try:
         return resolve_arena_id(scene)
@@ -470,6 +509,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             sim.reset(0)
             sim.debug_clear_boomerangs()
             apply_broken_props(sim, a, arena_dict)
+            apply_moving_walls(sim, a, arena_dict)
             pa_by_slot = by_tick[ti]
             pb_by_slot = by_tick[ti + 1]
             pid_to_slot_a = _pid_to_slot_map(a.get("players", []))
