@@ -131,6 +131,12 @@ export class ArenaRenderer3D {
   private sphereGeo = new THREE.SphereGeometry(0.14, 7, 7);
   private boxGeo = new THREE.BoxGeometry(0.22, 0.14, 0.28);
   private ghostGeo = new THREE.SphereGeometry(0.46, 10, 10);
+  // Adaptive resolution: drop the pixel ratio when frames run slow (e.g. Retina laptops),
+  // raise it back when there's headroom.
+  private pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  private lastRenderAt = 0;
+  private frameMsAvg = 16.7;
+  private lastDprChangeAt = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -140,7 +146,7 @@ export class ArenaRenderer3D {
       alpha: false,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -767,7 +773,8 @@ export class ArenaRenderer3D {
   public renderShowcase(dt: number, autoSpin: boolean): void {
     const width = this.canvas.clientWidth || 960;
     const height = this.canvas.clientHeight || 600;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.adaptPixelRatio();
+    const dpr = this.pixelRatio;
     if (
       this.canvas.width !== Math.round(width * dpr) ||
       this.canvas.height !== Math.round(height * dpr)
@@ -816,10 +823,29 @@ export class ArenaRenderer3D {
     this.renderer.render(this.showcaseScene, this.showcaseCamera);
   }
 
+  private adaptPixelRatio(): void {
+    const now = performance.now();
+    const dt = this.lastRenderAt ? now - this.lastRenderAt : 16.7;
+    this.lastRenderAt = now;
+    if (dt > 250) return; // tab was hidden / paused; not a perf signal
+    this.frameMsAvg += (dt - this.frameMsAvg) * 0.05;
+    if (now - this.lastDprChangeAt < 1500) return;
+    const maxDpr = Math.min(window.devicePixelRatio || 1, 2);
+    let next = this.pixelRatio;
+    if (this.frameMsAvg > 22 && next > 1) next = Math.max(1, next - 0.25);
+    else if (this.frameMsAvg < 12 && next < maxDpr) next = Math.min(maxDpr, next + 0.25);
+    if (next !== this.pixelRatio) {
+      this.pixelRatio = next;
+      this.lastDprChangeAt = now;
+      this.renderer.setPixelRatio(next);
+    }
+  }
+
   public render(arena: ArenaData, frame: FrameSnapshot, opts: RenderOptions): void {
     const width = this.canvas.clientWidth || 960;
     const height = this.canvas.clientHeight || 600;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.adaptPixelRatio();
+    const dpr = this.pixelRatio;
     if (
       this.canvas.width !== Math.round(width * dpr) ||
       this.canvas.height !== Math.round(height * dpr)

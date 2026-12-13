@@ -135,6 +135,11 @@ class SpectatorApp {
   private replay: ReplayData | null = null;
   private liveArena: ArenaData | null = null;
   private liveFrame: FrameSnapshot | null = null;
+  // Previous server frame + arrival time, used to interpolate positions between 60 Hz ticks so
+  // motion stays smooth on 120 Hz displays and when WebSocket frames arrive unevenly.
+  private livePrevFrame: FrameSnapshot | null = null;
+  private liveFrameAt = 0;
+  private liveFrameGapMs = 1000 / 60;
   private liveWinner: number | null = null;
   private liveActivePlayers = 1;
   private liveBotMode: BotMode = 'solo';
@@ -272,6 +277,7 @@ class SpectatorApp {
       onInit: (arena, frame, activePlayers, botMode, powerupsEnabled) => {
         this.liveArena = arena;
         this.liveFrame = frame;
+        this.livePrevFrame = null;
         this.liveWinner = null;
         this.liveActivePlayers = activePlayers;
         this.liveBotMode = botMode;
@@ -288,6 +294,14 @@ class SpectatorApp {
         this.showToast(`Powerups ${powerupsEnabled ? 'enabled' : 'disabled'}`, 1800);
       },
       onFrame: (frame, winnerId, done) => {
+        const now = performance.now();
+        if (this.liveFrame) {
+          // Smoothed arrival gap; clamp so a stall doesn't freeze the blend for long.
+          const gap = Math.min(50, Math.max(8, now - this.liveFrameAt));
+          this.liveFrameGapMs += (gap - this.liveFrameGapMs) * 0.1;
+        }
+        this.livePrevFrame = this.liveFrame;
+        this.liveFrameAt = now;
         this.liveFrame = frame;
         this.renderer.ingestFrame(frame);
         this.ingestFeedEvents(frame);
@@ -298,7 +312,8 @@ class SpectatorApp {
               ? 'Solo run ended — press R to respawn!'
               : 'Press R for instant rematch!';
           this.showWinner(winnerId, subtitle);
-        } else {
+        } else if (this.liveWinner !== null || !this.winnerBannerEl.classList.contains('hidden')) {
+          this.liveWinner = null;
           this.winnerBannerEl.classList.add('hidden');
         }
       },
@@ -1486,6 +1501,33 @@ class SpectatorApp {
     }, ms);
   }
 
+  /** Blend the last two server frames' positions by time since the newest arrived. Everything
+   *  else (state flags, events) comes from the newest frame, so gameplay reads are unchanged. */
+  private interpolatedLiveFrame(): FrameSnapshot {
+    const cur = this.liveFrame!;
+    const prev = this.livePrevFrame;
+    if (!prev || prev.tick >= cur.tick) return cur;
+    const t = Math.min(1, (performance.now() - this.liveFrameAt) / this.liveFrameGapMs);
+    if (t >= 1) return cur;
+    const prevPlayers = new Map(prev.players.map((p) => [p.id, p]));
+    const prevRangs = new Map(prev.boomerangs.map((b) => [b.id, b]));
+    const mix = (a: number, b: number) => a + (b - a) * t;
+    return {
+      ...cur,
+      players: cur.players.map((p) => {
+        const q = prevPlayers.get(p.id);
+        // Don't smear teleports/respawns: skip blending across large jumps.
+        if (!q || Math.hypot(p.x - q.x, p.y - q.y) > 3) return p;
+        return { ...p, x: mix(q.x, p.x), y: mix(q.y, p.y), facing: lerpAngle(q.facing, p.facing, t) };
+      }),
+      boomerangs: cur.boomerangs.map((b) => {
+        const q = prevRangs.get(b.id);
+        if (!q || Math.hypot(b.x - q.x, b.y - q.y) > 3) return b;
+        return { ...b, x: mix(q.x, b.x), y: mix(q.y, b.y) };
+      }),
+    };
+  }
+
   private updateHud(
     arena: ArenaData,
     frame: FrameSnapshot,
@@ -1635,7 +1677,7 @@ class SpectatorApp {
       });
       this.updateHud(this.replay.arena, frame, hz);
     } else if (this.mode === 'playtest' && this.liveArena && this.liveFrame) {
-      this.renderer.render(this.liveArena, this.liveFrame, {
+      this.renderer.render(this.liveArena, this.interpolatedLiveFrame(), {
         debug: this.debug,
         selectedPlayerId: 0,
         activePlayers: this.liveActivePlayers,
@@ -1650,6 +1692,13 @@ class SpectatorApp {
     this.renderFeedDom();
     requestAnimationFrame(this.loop);
   };
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  let d = b - a;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return a + d * t;
 }
 
 new SpectatorApp();
