@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WALK_BODY_LIFT, WALK_BODY_ROLL_DEG, WALK_BODY_TWIST_DEG, WALK_CLIP_S, WALK_FOOT_A_FWD, WALK_FOOT_B_FWD } from './walkClip';
+import { IDLE_STATE_SPEED, idleClipFor, sampleClip, walkClipFor } from './walkClip';
 import { computeLidar16, type LidarRayResult } from './lidar';
 import {
   buildArena3D,
@@ -78,7 +78,7 @@ export class ArenaRenderer3D {
   private fallStartY = new Map<number, number>();
   private prevBodyY = new Map<number, number>();
   // Walk animation state per player (Actor.UpdateAnimation + CharacterController walk states)
-  private walkAnim = new Map<number, { phase: number; weight: number; lastT: number; offset: number; moving: boolean }>();
+  private walkAnim = new Map<number, { phase: number; idlePhase: number; weight: number; lastT: number; offset: number; moving: boolean }>();
   private fallStartTime = new Map<number, number>();
   private fallSplashed = new Set<number>();
   private dirLight: THREE.DirectionalLight;
@@ -892,12 +892,12 @@ export class ArenaRenderer3D {
       rig.root.position.set(p.x, 0, -p.y);
       rig.root.rotation.y = p.facing;
 
-      // Walk: the game's Walk clip. Actor.UpdateAnimation sets MoveSpeed = min(|v| / 11 wu/s, 2)
-      // (0 while lunging); the walk state plays at MoveSpeed x, from idle when MoveSpeed > 0.25
-      // (0.2 s blend) and back to idle below 0.25 (0.1 s blend). Each stop flips WalkOffset 0 <-> 0.5,
-      // so the next walk starts on the other foot.
+      // Walk / idle: each character's own Walk and Idle clips (Hips_CTRL bone, see walkClip.ts).
+      // Actor.UpdateAnimation: MoveSpeed = min(|v| / 11 wu/s, 2), 0 while lunging; the walk state plays
+      // at MoveSpeed x from idle when MoveSpeed > 0.25 (0.2 s crossfade) and returns below 0.25 (0.1 s).
+      // Each stop flips WalkOffset 0 <-> 0.5 so the next walk starts on the other foot.
       const speed = Math.hypot(p.vx, p.vy);
-      const wa = this.walkAnim.get(p.id) ?? { phase: 0, weight: 0, lastT: this.animTime, offset: 0, moving: false };
+      const wa = this.walkAnim.get(p.id) ?? { phase: 0, idlePhase: (p.id * 0.37) % 1, weight: 0, lastT: this.animTime, offset: 0, moving: false };
       this.walkAnim.set(p.id, wa);
       const fdt = Math.min(0.1, Math.max(0, this.animTime - wa.lastT));
       wa.lastT = this.animTime;
@@ -907,31 +907,34 @@ export class ArenaRenderer3D {
       if (walking && !wa.moving) wa.phase = wa.offset;
       if (!walking && wa.moving) wa.offset = wa.offset === 0 ? 0.5 : 0;
       wa.moving = walking;
-      if (walking) wa.phase = (wa.phase + (fdt * moveSpeed) / WALK_CLIP_S) % 1;
+      const charId: string = rig.root.userData.charId ??
+        (rig.root.userData.charId = (() => { let id = ''; rig.root.traverse((o) => { if (!id && o.userData.characterId) id = String(o.userData.characterId); }); return id; })());
+      const wc = walkClipFor(charId);
+      const ic = idleClipFor(charId);
+      if (walking) wa.phase = (wa.phase + (fdt * moveSpeed) / wc.dur) % 1;
+      wa.idlePhase = (wa.idlePhase + (fdt * IDLE_STATE_SPEED) / ic.clip.dur) % 1;
       wa.weight = walking ? Math.min(1, wa.weight + fdt / 0.2) : Math.max(0, wa.weight - fdt / 0.1);
-      const sampleWalk = (tab: number[]) => {
-        const f = wa.phase * tab.length;
-        const i0 = Math.floor(f) % tab.length;
-        const i1 = (i0 + 1) % tab.length;
-        return tab[i0] + (tab[i1] - tab[i0]) * (f - Math.floor(f));
-      };
-      // rig units -> viewer units: the game's hands sit ~1.5 rig units out, ours ~0.55
-      const RIG = 0.55 / 1.5;
       const w = wa.weight;
-      const lift = sampleWalk(WALK_BODY_LIFT) * RIG * w;
+      const mix = (k: 'lift' | 'twist' | 'roll' | 'pitch') =>
+        sampleClip(wc[k], wa.phase) * w + sampleClip(ic.clip[k], wa.idlePhase) * ic.scale * (1 - w);
+      const bodyH: number = rig.root.userData.bodyH ??
+        (rig.root.userData.bodyH = new THREE.Box3().setFromObject(rig.bodyGroup).max.y || 1.2);
+      // Game axes -> viewer (x forward, y up, z side): twist about up, roll about forward, pitch about side
+      const lift = mix('lift') * bodyH;
       rig.bodyGroup.position.y = lift;
-      rig.bodyGroup.rotation.x = THREE.MathUtils.degToRad(sampleWalk(WALK_BODY_ROLL_DEG)) * w;
-      rig.bodyGroup.rotation.y = THREE.MathUtils.degToRad(sampleWalk(WALK_BODY_TWIST_DEG)) * w;
-      // feet stay on the ground (their bones aren't under the hopping body) and shuffle fore/aft
+      rig.bodyGroup.rotation.y = THREE.MathUtils.degToRad(mix('twist'));
+      rig.bodyGroup.rotation.x = THREE.MathUtils.degToRad(mix('roll'));
+      rig.bodyGroup.rotation.z = THREE.MathUtils.degToRad(mix('pitch'));
+      // feet stay on the ground while the body hops, stepping in time with the walk
       if (!rig.root.userData.feet) {
         const feet: THREE.Object3D[] = [];
         rig.root.traverse((o) => { if (o.userData.walkFoot !== undefined) feet.push(o); });
         rig.root.userData.feet = feet;
       }
       for (const foot of rig.root.userData.feet as THREE.Object3D[]) {
-        const tab = foot.userData.walkFoot > 0 ? WALK_FOOT_A_FWD : WALK_FOOT_B_FWD;
-        foot.position.x = foot.userData.baseX + (sampleWalk(tab) - 0.158) * RIG * w;
-        foot.position.y = 0.085 - lift;
+        const step = Math.sin(2 * Math.PI * wa.phase) * (foot.userData.walkFoot > 0 ? 1 : -1);
+        foot.position.x = foot.userData.baseX + step * 0.08 * w;
+        foot.position.y = 0.085 - lift + Math.max(0, step) * 0.04 * w;
       }
 
       // Dash hop: in the real game the dash reads as a short jump, not a slide. The physics
@@ -994,7 +997,6 @@ export class ArenaRenderer3D {
         rig.bodyGroup.rotation.z = 0.08;
       } else {
         rig.bodyGroup.scale.set(1, 1, 1);
-        rig.bodyGroup.rotation.z = 0;
       }
 
       this.prevBodyY.set(p.id, rig.bodyGroup.position.y);
