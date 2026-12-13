@@ -105,13 +105,15 @@ export class MovementAnimator {
   /**
    * Call once per visible fighter per frame, after renderer3d has set the walk/idle pose and its
    * fall/charge branches. Hidden (dead) players are not passed in; a player that reappears after
-   * a gap, appears for the first time, or whose `spawning` flag rises plays the Appear clip.
+   * a gap or appears for the first time just shows; only a rising `spawning` flag plays Appear.
    */
   apply(p: PlayerSnapshot, body: THREE.Object3D, root: THREE.Object3D, inp: MovementInput): void {
     const now = inp.now;
     let st = this.state.get(p.id);
     if (!st || now - st.lastSeen > 0.25) {
-      st = { wasDashing: false, wasSpawning: false, lastSeen: now, spawnT0: now };
+      // Real round start (captures/real_spawn_round_start.mp4): fighters are already standing, no
+      // pop-in. Appear only plays when the sim raises `spawning` (mid-round respawn modes).
+      st = { wasDashing: false, wasSpawning: false, lastSeen: now };
       this.state.set(p.id, st);
     }
     st.lastSeen = now;
