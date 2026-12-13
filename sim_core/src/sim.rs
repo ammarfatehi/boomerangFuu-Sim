@@ -3397,6 +3397,10 @@ impl SimWorld {
             .orbit_shield_duration_s
             .max(orbit_dur + 1e-4);
 
+        // Discs that clashed this tick: the owner's pickup trigger only sees them next tick
+        // (real recordings: 5/5 clash-then-catch cases catch one tick after the clash, none same tick).
+        let mut clashed_this_tick = [false; MAX_BOOMERANGS];
+
         // Snapshot tick-start disc positions for Physics2D queries.
         // Unity Physics2D.autoSyncTransforms is false: during FixedUpdate(), Transform.position
         // updates immediately on each disc, while Physics2D colliders stay at their tick-start
@@ -3859,6 +3863,8 @@ impl SimWorld {
                                 self.boomerangs[b_idx].can_collide_with_owner = true;
                             }
                             self.disc_bounce(b_idx, rel_vx, rel_vy, nx, ny, false);
+                            clashed_this_tick[b_idx] = true;
+                            clashed_this_tick[other_idx] = true;
 
                             // Close-owner deflect immunity for both discs (Projectile.cs:450-457)
                             if ob.owner_id != self.boomerangs[b_idx].owner_id {
@@ -3997,7 +4003,10 @@ impl SimWorld {
             // --- 6. Pickup / Catch Check (Player.OnPickupColliderTriggered:2481-2653) ---
             let bx = self.boomerangs[b_idx].x;
             let by = self.boomerangs[b_idx].y;
-            if self.boomerangs[b_idx].can_be_picked_up && !self.boomerangs[b_idx].explosive {
+            if self.boomerangs[b_idx].can_be_picked_up
+                && !self.boomerangs[b_idx].explosive
+                && !clashed_this_tick[b_idx]
+            {
                 let mut picked_by: Option<usize> = None;
                 if owner_alive
                     && self.boomerangs[b_idx].can_collide_with_owner

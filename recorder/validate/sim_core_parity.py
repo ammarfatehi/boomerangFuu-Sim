@@ -602,7 +602,12 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                      if d.get("just_deflected") and not prev_defl.get(int(d["id"]), True)]
             slashers = [p for t_ in (a, b) for p in t_["players"]
                         if p.get("is_attacking") and float(p.get("melee_timer", 0)) > 0]
-            real_parries = sum(1 for d in newly if any(math.dist(p["pos"], d["pos"]) < 5.0 for p in slashers))
+            # Slashing a Dropped disc knocks it but is not a parry (Projectile.cs:614-621; sim returns
+            # before the "parry" event). Audit those separately as "knock".
+            a_mov = {int(d["id"]): d.get("movement") for d in a.get("discs", [])}
+            near = [d for d in newly if any(math.dist(p["pos"], d["pos"]) < 5.0 for p in slashers)]
+            real_knocks = sum(1 for d in near if a_mov.get(int(d["id"])) == "Dropped")
+            real_parries = len(near) - real_knocks
             # A parried disc can be caught by its owner within the same tick, so it never shows as
             # deflected. Signature: the slasher's meleeTimer is cut to 0 (Actor parry branch) while a
             # disc that was within reach at tick a is gone at tick b.
@@ -613,13 +618,19 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         and any(int(d["id"]) not in b_ids and math.dist(pa_["pos"], d["pos"]) < 5.0
                                 for d in a.get("discs", []))):
                     real_parries += 1
-            real_clash = len(newly) - real_parries >= 2
+            real_clash = len(newly) - real_parries - real_knocks >= 2
             loaded_defl = {slot_: prev_defl.get(did_, False) for slot_, did_ in enumerate(disc_slots)}
+            sim_knocks = sum(
+                1 for bb in full["boomerangs"]
+                if bb.get("just_deflected") and bb.get("state") == "dropped"
+                and not loaded_defl.get(int(bb["slot"]), False)
+            )
             sim_clash = sum(
                 1 for bb in full["boomerangs"]
                 if bb.get("just_deflected") and not loaded_defl.get(int(bb["slot"]), False)
             ) >= 2 and not sim_parries
-            for kind, sv, rv in (("parry", sim_parries, real_parries), ("disc_clash", sim_clash, real_clash)):
+            for kind, sv, rv in (("parry", sim_parries, real_parries), ("disc_clash", sim_clash, real_clash),
+                                 ("knock", sim_knocks, real_knocks)):
                 if not (sv or rv):
                     continue
                 key = kind + ":" + ("both" if sv and rv else "sim_only" if sv else "real_only")
@@ -639,6 +650,17 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                           f" | real pos=({rb['pos'][0]:.3f},{rb['pos'][1]:.3f}) vel=({rb['vel'][0]:.2f},{rb['vel'][1]:.2f})")
                 for ev in full.get("events", []):
                     print("  event", ev)
+                rb_ = {int(d["id"]): d for d in b.get("discs", [])}
+                for slot_, did_ in enumerate(disc_slots):
+                    sd_ = next((bb for bb in full["boomerangs"] if int(bb["slot"]) == slot_), None)
+                    if sd_ is None or did_ is None:
+                        continue
+                    rd_ = rb_.get(int(did_))
+                    print(f"  disc{slot_} id={did_} sim {sd_.get('state')} pos=({sd_['x']*D:.3f},{sd_['y']*D:.3f})"
+                          f" vel=({sd_['vx']*D:.2f},{sd_['vy']*D:.2f}) defl={sd_.get('just_deflected')}"
+                          + (f" | real {rd_['movement']} pos=({rd_['pos'][0]:.3f},{rd_['pos'][1]:.3f})"
+                             f" vel=({rd_['vel'][0]:.2f},{rd_['vel'][1]:.2f}) defl={rd_.get('just_deflected')}"
+                             if rd_ else " | real gone"))
             snap_by_id = {int(sp["id"]): sp for sp in full["players"]}
             real_b = {int(d["id"]): d for d in b.get("discs", [])}
             sim_b = {int(bb["slot"]): bb for bb in full["boomerangs"]}

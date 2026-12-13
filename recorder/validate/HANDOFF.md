@@ -9,7 +9,7 @@ Goal: make sim_core match the real game. Commit and push to main (pull before ev
 
 ## Open items
 1. Maze moving walls: the practice bots rarely hit switches. Add switch-hitting to recorder/scenarios/physics_tests.py, record Maze rounds, then check parity on wall-movement ticks.
-2. Parry timing: the parry_grid scenario (physics_tests.py parry_grid <min> LevelEnclosed) ran 8 min; its recordings are on the PC in C:\Users\Allen\bfu-data\recordings (not yet analysed).
+2. Parry timing: analysed (2026-12-13, the 03:50-04:00 Enclosed rounds in C:\Users\Allen\bfu-data\recordings). One-step parity is tight, and all deflect events now match (parry, knock, disc_clash: all "both"). Fixed: Dropped-disc knocks are audited as "knock", not "parry", and the owner can't catch a disc on the tick it clashes (5/5 real cases catch the next tick). The grid produced only about 2 real parries in 8 min: the slot-0 slash offsets rarely land, so the run gives little parry-window data. Widen or retime the offsets before re-running if parry timing needs more evidence.
 3. Players who die in only one of real/sim: run the deaths analysis on recordings/scripted_physics (a few disc kills at 1.0-1.9 wu that the free-run misses because of earlier drift).
 4. Peer request (animation session): real-game close-ups, saved as captures/real2_<name>_<n>.mp4 with event times in captures/real_index.md. Run `director.py real2 <outdir>` on the PC as an interactive scheduled task (gdigrab can't capture over SSH). The 2026-12-13 run got 4 dashes, 2 slashes, 3 clash attempts and 3 disc kills (front, right, behind); the left and behind-right throws missed. Water falls run after that on Rooms. Crop 560x315-ish around the action, the way real_disc_landing_close.mp4 was done.
 
