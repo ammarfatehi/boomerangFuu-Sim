@@ -9,7 +9,7 @@ eq('aim bob loop',aimPose(0.483).dy/M,0.16,0.005);
 eq('melee yaw@.05',meleePose(0.05).ry*D,40); eq('melee yaw@.2',meleePose(0.2).ry*D,50); eq('melee lean@.15',meleePose(0.15).rz*D,-30);
 eq('melee @.45',meleePose(0.45).ry*D,0);
 eq('stun hop@.05',stunPose(0.05).dy/M,0.97,0.01); eq('stun land@.2',stunPose(0.2).dy/M,0.02,0.01);
-eq('stun tilt@.4',stunPose(0.4).rz*D,-15); eq('stun rec@.75',stunPose(0.75).rz*D,0);
+eq('stun tilt@.4 (3x clip, matches real footage)',stunPose(0.4).rz*D,-45); eq('stun rec@.75',stunPose(0.75).rz*D,0);
 eq('disarm hop@.15',disarmPose(0.15).dy/M,0.82,0.01); eq('disarm yaw',disarmPose(0.2).ry*D,92);
 eq('tk yaw',telekinesisPose(0).ry*D,-60); eq('tk squat',telekinesisPose(0).dy/M,-0.04,0.001);
 if (bad) throw new Error(`${bad} combat curve checks failed`);

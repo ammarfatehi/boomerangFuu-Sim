@@ -31,6 +31,7 @@ export const DASH_SQ = [1.135, 1.119, 1.094, 1.059, 1.021, 0.985, 0.957, 0.946, 
 const DASH_REACH: [number, number][] = [[0, 0], [0.13, 1], [0.233, 0.64], [0.333, 0]];
 const DASH_REACH_SWING = 80 * DEG; // "superman" reach: arms swing up to nearly level in front
 export const DASH_DUR = 0.8;
+const DASH_PITCH_GAIN = 2;
 
 // ---- Walk (WalkZero 1436, 0.65 s loop): upper-body squash every 0.05 s ----
 export const WALK_SQUASH = [1.070, 0.985, 0.912, 0.912, 0.984, 1.069, 1.095, 1.042, 0.954, 0.903, 0.932, 1.014, 1.086];
@@ -148,7 +149,7 @@ export class MovementAnimator {
     } else if (tDash < DASH_DUR) {
       // DashStart + DashEnd from the first dashing frame; keeps running after `dashing` ends.
       body.position.y += dashLift(tDash) * M;
-      body.rotation.z -= dashPitch(tDash) * DEG;
+      body.rotation.z -= DASH_PITCH_GAIN * dashPitch(tDash) * DEG; // real footage: near-horizontal lunge
       const sq = dashSquash(tDash);
       body.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
       armSwing = dashReach(tDash) * DASH_REACH_SWING;
