@@ -420,13 +420,15 @@ export class ArenaRenderer3D {
         // Death by cause (anim/deaths.ts): blade -> sliced halves, explosion -> burnt face-plant.
         const kind = deathKindForCause(ev.cause);
         if (kind === 'fall') break; // the falling branch plays the Fall clip
-        this.deaths.spawn(kind, this.fighters.get(vid), wx, wz);
+        const killer = ev.killer_id != null && ev.killer_id !== vid ? this.fighters.get(ev.killer_id) : undefined;
+        this.deaths.spawn(kind, this.fighters.get(vid), wx, wz, killer ? { x: killer.root.position.x, z: killer.root.position.z } : undefined);
         if (kind === 'burnt') {
           this.gameCam.shake(0.4, 0.4); // Actor: player hit
           break; // the explosion event brings its own burst
         }
-        this.spawnBurst(wx, 0.6, wz, theme.body, 5, 5.5, false);
-        this.spawnBurst(wx, 0.6, wz, theme.accent, 3, 4.5, false);
+        // real footage (real_disc_kill_sliced.mp4): ~30 chunks in the fighter's colours, spread wide
+        this.spawnBurst(wx, 0.6, wz, theme.body, 20, 6.5, false);
+        this.spawnBurst(wx, 0.6, wz, theme.accent, 10, 5.5, false);
         this.spawnShockwave(wx, 0.15, wz, theme.body, 2.8, 0.36);
         this.gameCam.shake(0.4, 0.4); // Actor: player hit
         this.hitstopFrames = Math.max(this.hitstopFrames, 4);

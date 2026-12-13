@@ -135,6 +135,7 @@ interface Corpse {
   planes: { plane: THREE.Plane; local: THREE.Plane; obj: THREE.Object3D }[];
   materials: THREE.Material[];
   cut: number;
+  knock: [number, number]; // holder-local (x, z) direction the sliced top half flies
   t: number;
   life: number;
 }
@@ -185,7 +186,7 @@ export class DeathEffects {
     return g;
   }
 
-  spawn(kind: DeathKind, rig: FighterRig | undefined, x: number, z: number): void {
+  spawn(kind: DeathKind, rig: FighterRig | undefined, x: number, z: number, from?: { x: number; z: number }): void {
     if (!rig || (kind !== 'sliced' && kind !== 'burnt')) return;
     const holder = new THREE.Group();
     holder.position.set(x, 0, z);
@@ -215,7 +216,16 @@ export class DeathEffects {
     holder.add(bottom);
     this.parent.add(holder);
     const life = kind === 'sliced' ? 1.8 : BURNT_LEN + 0.2;
-    const c: Corpse = { kind, holder, bottom, top, planes, materials, cut, t: 0, life };
+    // Top half flies away from the attacker; without one, backward from the victim's facing.
+    let knock: [number, number] = [-1, 0];
+    if (from) {
+      const dx = x - from.x, dz = z - from.z, n = Math.hypot(dx, dz);
+      if (n > 1e-3) {
+        const a = -holder.rotation.y, c0 = Math.cos(a), s0 = Math.sin(a);
+        knock = [(dx * c0 + dz * s0) / n, (-dx * s0 + dz * c0) / n];
+      }
+    }
+    const c: Corpse = { kind, holder, bottom, top, planes, materials, cut, knock, t: 0, life };
     this.corpses.push(c);
     this.pose(c);
   }
@@ -251,8 +261,11 @@ export class DeathEffects {
         // real footage (real_disc_kill_sliced.mp4): the top half is knocked ~1.5 body widths
         // backward, easing out over ~0.4 s, tumbling as it goes
         const k = 1 - Math.pow(1 - Math.min(1, t / 0.4), 3);
-        c.top.position.x = -0.9 * k;
-        c.top.rotation.z = 1.2 * k;
+        c.top.position.x = 0.9 * k * c.knock[0];
+        c.top.position.z = 0.9 * k * c.knock[1];
+        // tumble about the axis perpendicular to the flight direction
+        c.top.rotation.z = -1.2 * k * c.knock[0];
+        c.top.rotation.x = 1.2 * k * c.knock[1];
       }
     } else {
       const p = burntPitchDeg(t);
