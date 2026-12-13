@@ -27,6 +27,19 @@ export interface PlaytestCallbacks {
 
 const AIM_ROTATE_RAD_S = 4.0;
 
+const INPUT_POLL_MS = 4;
+const HEARTBEAT_MS = 50;
+
+// Movement constants mirrored from sim_core (data/game_constants.json, Actor.cs) for
+// client-side prediction of the local player's response to not-yet-simulated input.
+const SIM_DT = 1 / 60;
+const WORLD_SCALE = 1.7556;
+const WALK_FORCE_ARMED = 200 / WORLD_SCALE;
+const WALK_FORCE_UNARMED = 230 / WORLD_SCALE;
+const BASE_DRAG = 11.0;
+const TURN_RATE = 12.0;
+const MAX_PREDICT_S = 0.1;
+
 function normalizeAngle(rad: number): number {
   let a = rad % (Math.PI * 2);
   if (a > Math.PI) a -= Math.PI * 2;
@@ -56,6 +69,14 @@ export class PlaytestClient {
   private lastMoveAngle = 0;
   private chargeAimAngle: number | null = null;
   private lastInputTimeMs = 0;
+
+  // Low-latency input streaming + local movement prediction for player_0.
+  private inputSeq = 0;
+  private lastSentKey = '';
+  private lastSentAt = 0;
+  private ackSeq = -1;
+  private inputHistory: Array<{ seq: number; t: number; mx: number; my: number }> = [];
+  public predictionEnabled = true;
 
   // Switch Pro Controller / standard W3C Gamepad API support
   private gamepad: GamepadController;
@@ -235,6 +256,7 @@ export class PlaytestClient {
           winner_id?: number | null;
           done?: boolean;
           message?: string;
+          input_seq?: number;
         };
         if (msg.type === 'error') {
           this.cb.onError(msg.message ?? 'Playtest server error');
@@ -279,6 +301,7 @@ export class PlaytestClient {
           return;
         }
         if (msg.type === 'frame' && msg.frame) {
+          if (typeof msg.input_seq === 'number') this.acknowledgeInput(msg.input_seq);
           this.syncPlayer0State(msg.frame);
           this.triggerFrameHaptics(msg.frame);
           this.cb.onFrame(msg.frame, msg.winner_id ?? null, Boolean(msg.done));
@@ -370,11 +393,13 @@ export class PlaytestClient {
     this.keys.add(code);
     if (code === 'ShiftLeft' || code === 'ShiftRight') this.dashLatch = true;
     if (code === 'KeyE' || code === 'KeyJ') this.slashLatch = true;
+    this.pumpInput();
     return true;
   }
 
   public handleKeyUp(code: string): void {
     this.keys.delete(code);
+    if (this.connected) this.pumpInput();
   }
 
   private syncPlayer0State(frame: FrameSnapshot): void {
@@ -422,11 +447,21 @@ export class PlaytestClient {
   private startInputLoop(): void {
     this.stopInputLoop();
     this.lastInputTimeMs = performance.now();
-    this.sendTimer = window.setInterval(() => {
+    this.inputHistory = [];
+    this.ackSeq = -1;
+    this.lastSentKey = '';
+    // Poll as fast as the browser allows (~4 ms) and transmit immediately on change instead
+    // of a fixed 60 Hz cadence: removes up to a full frame of input sampling delay.
+    this.sendTimer = window.setInterval(() => this.pumpInput(), INPUT_POLL_MS);
+  }
+
+  /** Sample keyboard + gamepad and send to the server if the action changed (or as a heartbeat). */
+  public pumpInput(): void {
+    {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 
       const now = performance.now();
-      const dt = Math.min(0.05, Math.max(1 / 120, (now - this.lastInputTimeMs) / 1000));
+      const dt = Math.min(0.05, Math.max(0, (now - this.lastInputTimeMs) / 1000));
       this.lastInputTimeMs = now;
 
       const gp = this.gamepad.poll();
@@ -497,13 +532,97 @@ export class PlaytestClient {
       this.dashLatch = false;
       this.slashLatch = false;
 
+      const key = `${mx.toFixed(3)},${my.toFixed(3)},${throwHold},${dash},${slash}`;
+      if (key === this.lastSentKey && now - this.lastSentAt < HEARTBEAT_MS) return;
+      this.lastSentKey = key;
+      this.lastSentAt = now;
+      const seq = ++this.inputSeq;
+      this.inputHistory.push({ seq, t: now, mx, my });
+      if (this.inputHistory.length > 256) this.inputHistory.splice(0, this.inputHistory.length - 256);
+
       this.ws.send(
         JSON.stringify({
           type: 'input',
+          seq,
           action: [mx, my, throwHold, dash, slash],
         }),
       );
-    }, 1000 / 60);
+    }
+  }
+
+  private acknowledgeInput(seq: number): void {
+    this.ackSeq = seq;
+    // Keep the newest acknowledged entry as the baseline; drop older ones.
+    let firstKeep = 0;
+    for (let i = 0; i < this.inputHistory.length; i++) {
+      if (this.inputHistory[i].seq <= seq) firstKeep = i;
+      else break;
+    }
+    if (firstKeep > 0) this.inputHistory.splice(0, firstKeep);
+  }
+
+  /**
+   * Client-side prediction for player_0. The server only reflects an input after it reaches
+   * the next 60 Hz tick and the frame comes back. We integrate the *difference* between the
+   * local (unacknowledged) input and the input the server last applied using the sim's own
+   * walk-force/drag/turn equations, and add it on top of the authoritative state. When the
+   * inputs agree the offset is exactly zero, so there is no drift or wall overlap; as soon as
+   * the server acknowledges the input the offset collapses into the authoritative position.
+   */
+  public predictFrame(frame: FrameSnapshot): FrameSnapshot {
+    if (!this.predictionEnabled || !this.connected || this.ackSeq < 0) return frame;
+    const hist = this.inputHistory;
+    if (hist.length < 2 || hist[0].seq > this.ackSeq) return frame;
+    const base = hist[0];
+    const idx = frame.players.findIndex((p) => p.id === 0);
+    if (idx < 0) return frame;
+    const p0 = frame.players[idx];
+    if (!p0.alive || p0.dashing || p0.falling || p0.slashing) return frame;
+
+    const now = performance.now();
+    const t0 = hist[1].t;
+    let horizon = Math.min(MAX_PREDICT_S, Math.max(0, (now - t0) / 1000));
+    if (horizon <= 0) return frame;
+
+    const force = p0.charging ? 0 : p0.boomerangs_held > 0 ? WALK_FORCE_ARMED : WALK_FORCE_UNARMED;
+    let dvx = 0;
+    let dvy = 0;
+    let dx = 0;
+    let dy = 0;
+    let fA = p0.facing;
+    let fB = p0.facing;
+    const baseMag = Math.hypot(base.mx, base.my);
+    const baseAng = Math.atan2(base.my, base.mx);
+    let j = 1;
+    let t = t0;
+    while (horizon > 1e-6) {
+      const h = Math.min(SIM_DT, horizon);
+      horizon -= h;
+      while (j + 1 < hist.length && hist[j + 1].t <= t) j++;
+      const cur = hist[j];
+      const k = Math.max(0, 1 - BASE_DRAG * h);
+      dvx = (dvx + (cur.mx - base.mx) * force * h) * k;
+      dvy = (dvy + (cur.my - base.my) * force * h) * k;
+      dx += dvx * h;
+      dy += dvy * h;
+      const s = Math.min(1, h * TURN_RATE);
+      if (Math.hypot(cur.mx, cur.my) > 1e-6) {
+        fA = normalizeAngle(fA + normalizeAngle(Math.atan2(cur.my, cur.mx) - fA) * s);
+      }
+      if (baseMag > 1e-6) {
+        fB = normalizeAngle(fB + normalizeAngle(baseAng - fB) * s);
+      }
+      t += h * 1000;
+    }
+
+    const players = frame.players.slice();
+    players[idx] = {
+      ...p0,
+      x: p0.x + dx,
+      y: p0.y + dy,
+      facing: normalizeAngle(p0.facing + normalizeAngle(fA - fB)),
+    };
+    return { ...frame, players };
   }
 
   private stopInputLoop(): void {

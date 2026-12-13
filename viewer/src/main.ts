@@ -1635,7 +1635,9 @@ class SpectatorApp {
       });
       this.updateHud(this.replay.arena, frame, hz);
     } else if (this.mode === 'playtest' && this.liveArena && this.liveFrame) {
-      this.renderer.render(this.liveArena, this.liveFrame, {
+      // Sample input right before rendering, then draw player_0 with local prediction.
+      this.playtest.pumpInput();
+      this.renderer.render(this.liveArena, this.playtest.predictFrame(this.liveFrame), {
         debug: this.debug,
         selectedPlayerId: 0,
         activePlayers: this.liveActivePlayers,

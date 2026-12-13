@@ -459,6 +459,13 @@ async def handle_ws_playtest(
 
     bot_classes = bots_or_err
     latest_action = [0.0, 0.0, 0.0, 0.0, 0.0]
+    # Low-latency input path: the client streams inputs as soon as they change (up to
+    # ~250 Hz), so several messages can arrive between two 60 Hz sim ticks. Edge-triggered
+    # buttons (dash, slash) are latched until the next tick consumes them so a quick tap is
+    # never overwritten by a later "released" message. `latest_seq` is echoed back in each
+    # frame so the client can reconcile its local movement prediction.
+    sticky_press = [0.0, 0.0]
+    latest_seq = -1
     restart_req: dict[str, Any] = {
         "pending": False,
         "arena": arena_id,
@@ -498,7 +505,7 @@ async def handle_ws_playtest(
         return env, obs, bots, mode_key, n_active, is_dummies, resolved_powerups
 
     async def recv_loop() -> None:
-        nonlocal closed, latest_action
+        nonlocal closed, latest_action, latest_seq
         while not closed:
             msg = await read_ws_message(reader)
             if msg is None:
@@ -530,6 +537,13 @@ async def handle_ws_playtest(
                             1.0 if float(raw[3]) >= 0.5 else 0.0,
                             1.0 if float(raw[4]) >= 0.5 else 0.0,
                         ]
+                        if latest_action[3] > 0.0:
+                            sticky_press[0] = 1.0
+                        if latest_action[4] > 0.0:
+                            sticky_press[1] = 1.0
+                        seq = data.get("seq")
+                        if isinstance(seq, int):
+                            latest_seq = seq
                 elif mtype == "restart":
                     req_arena = data.get("arena_id") or data.get("arena")
                     if isinstance(req_arena, str) and req_arena:
@@ -637,10 +651,16 @@ async def handle_ws_playtest(
 
             if not match_done:
                 actions: dict[str, Any] = {}
+                p0_action = list(latest_action)
+                p0_action[3] = max(p0_action[3], sticky_press[0])
+                p0_action[4] = max(p0_action[4], sticky_press[1])
+                sticky_press[0] = 0.0
+                sticky_press[1] = 0.0
+                applied_seq = latest_seq
                 active_agents = list(env.agents)
                 for agent_name in active_agents:
                     if agent_name == "player_0":
-                        actions[agent_name] = np.array(latest_action, dtype=np.float32)
+                        actions[agent_name] = np.array(p0_action, dtype=np.float32)
                     elif passive_dummies:
                         actions[agent_name] = np.zeros(5, dtype=np.float32)
                     else:
@@ -672,6 +692,7 @@ async def handle_ws_playtest(
                     {
                         "type": "frame",
                         "frame": snapshot,
+                        "input_seq": applied_seq,
                         "done": done,
                         "winner_id": winner_id,
                     },
