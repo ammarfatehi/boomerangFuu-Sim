@@ -1,17 +1,18 @@
-"""allen-bot reward: sparse game outcome + dense potential-based shaping (private policy branch).
+"""allen-bot reward: sparse game outcome + dense potential-based shaping (private policy branch, D17 & D29).
 
 Sparse (from Rust per-tick stats, shape (..., 6, 15)):
-    win +1.0, kill +0.35, death -0.35, parry +0.10, hazard/self/SD death extra -0.15
+    win +1.0, kill +0.35, death -0.50, extra -0.15 for dying unarmed,
+    parry +0.10 * shaping_scale (fades with shaping), throw_cost -0.03 per throw,
+    hazard/self/SD death extra -0.15.
 
 Dense shaping, potential-based: r_shape = gamma * Phi(s') - Phi(s)  (Ng et al. 1999), so it speeds up
-learning without changing which policy is optimal. Phi is computed from the 179-float obs:
+learning without changing which policy is optimal. Phi is computed from obs (v1 179 or v2 269):
     danger : -(closest enemy lethal disc, weighted by how soon / how close it passes)
-    armed  : +holding a disc
+    armed  : +0.15 * holding a disc (D29: raised from 0.05 to value keeping weapon)
     hazard : -(how close the nearest hazard ray is)
     zone   : -(distance from centre while sudden-death zone shrinks)
     aim    : +(facing . direction to nearest enemy) while armed
-Every shaping weight is multiplied by `shaping_scale`, annealed 1 -> 0 over training so the final
-policy optimizes the real objective.
+Every shaping weight (and parry bonus) is multiplied by `shaping_scale`, annealed over training.
 """
 
 from __future__ import annotations
@@ -26,22 +27,24 @@ from allen_bot.aimbot import (
     V2_WORLD_OFF,
 )
 
-S_KILLS, S_SELF, S_DEATHS, S_HAZ, S_SD, S_PARRY = 0, 1, 2, 3, 4, 8
+S_KILLS, S_SELF, S_DEATHS, S_HAZ, S_SD, S_PARRY, S_THROWS = 0, 1, 2, 3, 4, 8, 12
 
 
 @dataclass
 class RewardCfg:
     win: float = 1.0
     kill: float = 0.35
-    death: float = -0.35
-    parry: float = 0.10
-    bad_death: float = -0.15  # extra for hazard / sudden-death / self kills (avoidable)
+    death: float = -0.50           # D29 (was -0.35): discourage 1-for-1 trades in 6p FFA
+    unarmed_death: float = -0.15   # D29: extra penalty for dying while unarmed
+    parry: float = 0.10            # D29: multiplied by shaping_scale so it fades with shaping
+    throw_cost: float = -0.03      # D29: small per-throw cost to curb blind spam throws
+    bad_death: float = -0.15       # extra for hazard / sudden-death / self kills (avoidable)
     w_danger: float = 0.30
-    w_armed: float = 0.05
+    w_armed: float = 0.15          # D29 (was 0.05)
     w_hazard: float = 0.10
     w_zone: float = 0.10
     w_aim: float = 0.05
-    gamma: float = 0.995
+    gamma: float = 0.998
 
 
 def potential(obs: np.ndarray, wh: np.ndarray, cfg: RewardCfg) -> np.ndarray:
@@ -94,12 +97,36 @@ def potential(obs: np.ndarray, wh: np.ndarray, cfg: RewardCfg) -> np.ndarray:
             - cfg.w_zone * zone + cfg.w_aim * aim).astype(np.float32)
 
 
-def sparse(stats: np.ndarray, won: np.ndarray, cfg: RewardCfg) -> np.ndarray:
-    """stats (M, 15) this tick's per-seat counters, won (M,) bool -> (M,)."""
+def sparse(
+    stats: np.ndarray,
+    won: np.ndarray,
+    cfg: RewardCfg,
+    shaping_scale: float = 1.0,
+    was_armed: np.ndarray | None = None,
+) -> np.ndarray:
+    """stats (M, 15) this tick's per-seat counters, won (M,) bool -> (M,).
+
+    D29 terms:
+      - death = -0.50 (+ extra -0.15 if dying unarmed, i.e. was_armed == False)
+      - parry reward fades linearly with `shaping_scale`
+      - throw_cost (-0.03) applied per boomerang throw (`S_THROWS`)
+    """
     s = stats.astype(np.float32)
     bad = s[:, S_HAZ] + s[:, S_SD] + s[:, S_SELF]
-    return (cfg.win * won + cfg.kill * s[:, S_KILLS] + cfg.death * s[:, S_DEATHS]
-            + cfg.parry * s[:, S_PARRY] + cfg.bad_death * bad).astype(np.float32)
+    deaths = s[:, S_DEATHS]
+    if was_armed is not None:
+        unarmed_died = ((deaths > 0.5) & (~np.asarray(was_armed, dtype=bool))).astype(np.float32)
+    else:
+        unarmed_died = np.zeros_like(deaths)
+    return (
+        cfg.win * won
+        + cfg.kill * s[:, S_KILLS]
+        + cfg.death * deaths
+        + cfg.unarmed_death * unarmed_died
+        + (cfg.parry * float(shaping_scale)) * s[:, S_PARRY]
+        + cfg.throw_cost * s[:, S_THROWS]
+        + cfg.bad_death * bad
+    ).astype(np.float32)
 
 
 def reward(obs_prev, obs_next, wh, stats, won, alive_prev, alive_next, cfg: RewardCfg, shaping_scale: float = 1.0):
@@ -108,4 +135,5 @@ def reward(obs_prev, obs_next, wh, stats, won, alive_prev, alive_next, cfg: Rewa
     phi0 = np.where(alive_prev, potential(obs_prev, wh, cfg), 0.0)
     phi1 = np.where(alive_next, potential(obs_next, wh, cfg), 0.0)
     shaped = np.where(alive_prev, shaping_scale * (cfg.gamma * phi1 - phi0), 0.0)
-    return sparse(stats, won, cfg) + shaped
+    was_armed = obs_prev[:, 6] > 0.5
+    return sparse(stats, won, cfg, shaping_scale=shaping_scale, was_armed=was_armed) + shaped

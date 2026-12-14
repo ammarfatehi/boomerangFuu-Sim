@@ -118,6 +118,10 @@ class AllenVecEnv:
         # episode stats for logging
         self.ep_ret = np.zeros((num_envs, learner_seats), dtype=np.float64)
         self.ep_kills = np.zeros((num_envs, learner_seats), dtype=np.int64)
+        self.ep_throws = np.zeros((num_envs, learner_seats), dtype=np.int64)
+        self.ep_parries = np.zeros((num_envs, learner_seats), dtype=np.int64)
+        self.ep_deaths = np.zeros((num_envs, learner_seats), dtype=np.int64)
+        self.ep_unarmed_deaths = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.info_buf: list[dict] = []
         self._feat_obs: np.ndarray | None = None
         if self.fe is not None:
@@ -271,13 +275,25 @@ class AllenVecEnv:
         end_obs = self.obs[:, :L].copy()
         for k in range(self.frame_skip):
             live = ~ended
+            was_armed = self.obs[:, :L, 6] > 0.5
             obs2, _r, alive2, done, trunc, winner, stats, final_obs = self._tick(a5 * live[:, None, None], wh)
             fin = (done | trunc) & live
             won = (winner[:, None] == np.arange(L)[None]) & fin[:, None]
-            tick_r = sparse(stats[:, :L].reshape(-1, stats.shape[-1]), won.reshape(-1), self.cfg).reshape(N, L)
+            tick_r = sparse(
+                stats[:, :L].reshape(-1, stats.shape[-1]),
+                won.reshape(-1),
+                self.cfg,
+                shaping_scale=self.shaping_scale,
+                was_armed=was_armed.reshape(-1),
+            ).reshape(N, L)
             alive_now = self.alive & live[:, None]
             sparse_r += np.where(alive_now | won, tick_r, 0.0)
             self.ep_kills += np.where(live[:, None], stats[:, :L, 0], 0)
+            self.ep_throws += np.where(alive_now, stats[:, :L, 12], 0)
+            self.ep_parries += np.where(alive_now, stats[:, :L, 8], 0)
+            tick_died = alive_now & (stats[:, :L, 2] > 0)
+            self.ep_deaths += tick_died.astype(np.int64)
+            self.ep_unarmed_deaths += (tick_died & ~was_armed).astype(np.int64)
             newly_dead = alive_now & ~alive2[:, :L] & ~fin[:, None]
             died |= newly_dead
             nxt = np.where(fin[:, None, None], final_obs, obs2)[:, :L]
@@ -287,9 +303,17 @@ class AllenVecEnv:
                     "win": float(winner[e] in range(L)),
                     "learner_return": float(self.ep_ret[e].mean()),
                     "kills": float(self.ep_kills[e].sum()),
+                    "throws": float(self.ep_throws[e].mean()),
+                    "parries": float(self.ep_parries[e].mean()),
+                    "unarmed_deaths": float(self.ep_unarmed_deaths[e].sum()),
+                    "deaths": float(self.ep_deaths[e].sum()),
                 })
                 self.ep_ret[e] = 0.0
                 self.ep_kills[e] = 0
+                self.ep_throws[e] = 0
+                self.ep_parries[e] = 0
+                self.ep_deaths[e] = 0
+                self.ep_unarmed_deaths[e] = 0
                 self._draw_opponents(e)
             self.alive = np.where(fin[:, None], self.alive, np.where(live[:, None], alive2[:, :L], self.alive))
             self.alive &= ~newly_dead
