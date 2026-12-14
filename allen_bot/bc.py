@@ -54,10 +54,19 @@ def train_bc(policy, O, A, M, epochs: int, device, horizon: int = 64, batch: int
     A = torch.as_tensor(A[: nseg * horizon]).reshape(nseg, horizon, R, 4).permute(0, 2, 1, 3).reshape(-1, horizon, 4)
     M = torch.as_tensor(M[: nseg * horizon]).reshape(nseg, horizon, R).permute(0, 2, 1).reshape(-1, horizon)
     n = O.shape[0]
+    # rare-press reweighting: a button pressed 1% of the time is otherwise learned as "never press"
+    weights = []
+    for k, nk in enumerate(ACTION_NVEC):
+        cnt = torch.bincount(A[..., k][M].reshape(-1), minlength=nk).float().clamp(min=1)
+        w = (cnt.sum() / (nk * cnt)).clamp(max=20.0) if k > 0 else torch.ones(nk)
+        weights.append(w.to(device))
+    print("class weights:", [w.cpu().numpy().round(2).tolist() for w in weights])
     opt = torch.optim.Adam(policy.parameters(), lr=lr)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
     for ep in range(epochs):
         perm = torch.randperm(n)
         tot, acc, cnt = 0.0, np.zeros(4), 0
+        tp, pos = np.zeros(4), np.zeros(4)
         for i in range(0, n, batch):
             idx = perm[i : i + batch]
             o, a, m = O[idx].to(device), A[idx].to(device), M[idx].to(device).float()
@@ -65,9 +74,14 @@ def train_bc(policy, O, A, M, epochs: int, device, horizon: int = 64, batch: int
             loss = 0.0
             for k, lg in enumerate(logits):
                 lg = lg.reshape(o.shape[0], horizon, -1)
-                ce = F.cross_entropy(lg.reshape(-1, lg.shape[-1]), a[..., k].reshape(-1), reduction="none")
+                ce = F.cross_entropy(lg.reshape(-1, lg.shape[-1]), a[..., k].reshape(-1), weight=weights[k], reduction="none")
                 loss = loss + (ce * m.reshape(-1)).sum() / m.sum().clamp(min=1)
-                acc[k] += ((lg.argmax(-1) == a[..., k]).float() * m).sum().item()
+                hit = (lg.argmax(-1) == a[..., k]).float() * m
+                acc[k] += hit.sum().item()
+                if k > 0:
+                    p_ = (a[..., k] == 1).float() * m
+                    pos[k] += p_.sum().item()
+                    tp[k] += (hit * p_).sum().item()
             opt.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
@@ -75,7 +89,9 @@ def train_bc(policy, O, A, M, epochs: int, device, horizon: int = 64, batch: int
             tot += loss.item()
             cnt += m.sum().item()
         print(f"bc epoch {ep}: loss {tot / max(1, n // batch):.3f}  acc stick {acc[0] / cnt:.3f} throw {acc[1] / cnt:.3f} "
-              f"dash {acc[2] / cnt:.3f} slash {acc[3] / cnt:.3f}", flush=True)
+              f"dash {acc[2] / cnt:.3f} slash {acc[3] / cnt:.3f} | press recall throw {tp[1] / max(pos[1], 1):.2f} "
+              f"dash {tp[2] / max(pos[2], 1):.2f} slash {tp[3] / max(pos[3], 1):.2f}", flush=True)
+        sched.step()
 
 
 def main():
@@ -84,7 +100,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--decisions", type=int, default=3000)
     ap.add_argument("--envs", type=int, default=64)
-    ap.add_argument("--epochs", type=int, default=6)
+    ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--out", default="runs/bc")
     ap.add_argument("--seed", type=int, default=7)
     args = ap.parse_args()
