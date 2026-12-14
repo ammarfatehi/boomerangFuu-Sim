@@ -28,8 +28,9 @@ const DISC_TRIGGER_R_WU: f32 = 0.7125; // Disc.prefab CircleCollider2D.m_Radius
 /// Box2D b2TimeOfImpact (3 - 0.25) * b2_linearSlop (b2_linearSlop = 0.005 wu) reduction applied to
 /// circle-vs-circle CircleCast sum of radii: (0.5 + 0.7125) - 0.01375 = 1.19875 wu.
 const DISC_CLASH_BOX2D_SLOP_WU: f32 = 2.75 * 0.005;
-/// Effective disc-vs-player kill distance fitted to real recordings (see step_boomerangs, step 7).
-const DISC_LETHAL_R_WU: f32 = 1.46;
+/// Projectile.cs:37,249 CircleCastNonAlloc(radius = 0.50 wu) vs Player/DamageCollider (0.9975 wu)
+/// minus Box2D b2TimeOfImpact circle-vs-circle slop (2.75 * b2_linearSlop = 0.01375 wu) = 1.48375 wu.
+const DISC_LETHAL_R_WU: f32 = DISC_WALL_CAST_WU + PLAYER_DAMAGE_R_WU - DISC_CLASH_BOX2D_SLOP_WU;
 const DISC_SPAWN_DIST_WU: f32 = 0.75; // Player.discSpawnDistance = 0.75f wu
 const DISC_THROW_SPEED_WU: f32 = 190.0; // Projectile.throwSpeed = 190f
 const DISC_BASE_LIMIT_WU: f32 = 45.0; // Projectile.OnEnable speedLimit = 45f

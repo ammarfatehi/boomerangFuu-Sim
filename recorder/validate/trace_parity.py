@@ -254,7 +254,7 @@ def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
     if pb.get("is_dashing") and not pa.get("is_dashing"):
         mx, my = unity_vec_to_arena(pb["dash_dir"][0], pb["dash_dir"][1], ad, scale=1.0)
         dash = 1.0
-    if pb.get("is_lunging") and not pa.get("is_lunging"):
+    if (pb.get("is_lunging") and not pa.get("is_lunging")) or (pb.get("is_attacking") and not pa.get("is_attacking")):
         mx, my = unity_vec_to_arena(pb["lunge_dir"][0], pb["lunge_dir"][1], ad, scale=1.0)
         atk = 1.0
     return [mx, my, float(inp.get("th", 0)), dash, atk]
