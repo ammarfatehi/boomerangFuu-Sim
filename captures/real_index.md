@@ -46,4 +46,14 @@ Cut from C:\Users\Public\claude_real2\real2_enclosed_raw.mp4 / real2_rooms_raw.m
 | real2_disc_kill_behind_2.mp4 | 72.5-74.6 s (640x360) | aim 0.17 s, release 0.46 s, dead 0.56 s (hit from behind) |
 | real2_water_fall_0.mp4 | rooms 29.3-31.3 s (800x450) | avocado walks into the west pool: in the water at about 1.0 s, splash ring by 1.6 s (round 2 ticks 226 Falling -> 267 Dead) |
 
-Not captured: disc kills from the left and behind-right (both throws missed), and a second water fall (in round 1 the walk-in never reached the pool). The second armed slash (slash_1) landed after the round had ended.
+The second armed slash (slash_1) landed after the round had ended.
+
+### real2b fill-ins (2026-12-14, PC)
+Cut from C:\Users\Public\claude_real2b\real2b_enclosed_raw.mp4 / real2b_rooms_raw.mp4 (`BFU_REGION=0,0,2560,1440 director.py real2b`: the game ran fullscreen, so capture is scaled to 1600x900). Same setup as real2. Victim (carrot, slot 1) faces +y (up screen); the avocado (slot 0) throws with a 0.3 s charge from 5 wu.
+
+| clip | raw window | events |
+|---|---|---|
+| real2_disc_kill_left_3.mp4 | enclosed 13.1-15.2 s (640x360) | aim 0.26 s, release 0.55 s, dead 0.60 s (hit from the left; round 1 t497/515/518) |
+| real2_disc_kill_behind_right_4.mp4 | enclosed 26.7-28.8 s (640x360) | aim 0.23 s, release 0.53 s, dead 0.62 s (hit from behind-right; round 2 t284/302/307) |
+| real2_water_fall_1.mp4 | rooms 12.9-15.5 s (800x450) | eggplant (slot 0) walks into the west pool: Falling at 0.98 s (round 1 t592), Dead at 1.67 s (t633), splash ring |
+| real2_water_fall_2.mp4 | rooms 30.6-33.0 s (800x450) | second walk-in from the north-west: Falling at 0.81 s (round 2 t495), Dead at 1.50 s (t536) |

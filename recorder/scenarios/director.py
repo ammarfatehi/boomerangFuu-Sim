@@ -25,7 +25,9 @@ import time
 
 HOST, PORT = "127.0.0.1", 17777
 FFMPEG = r"C:\ffmpeg\bin\ffmpeg.exe"
-REGION = dict(x=201, y=131, w=1600, h=900)  # game window client area
+REGION = dict(x=201, y=131, w=1600, h=900)  # game window client area (1600x900 windowed)
+if os.environ.get("BFU_REGION"):  # "x,y,w,h", e.g. 0,0,2560,1440 when the game runs fullscreen
+    REGION = dict(zip(("x", "y", "w", "h"), map(int, os.environ["BFU_REGION"].split(","))))
 
 
 class Bridge:
@@ -116,7 +118,7 @@ class Director:
         r = REGION
         args = [FFMPEG, "-y", "-loglevel", "error", "-f", "gdigrab", "-framerate", "60",
                 "-offset_x", str(r["x"]), "-offset_y", str(r["y"]), "-video_size", f"{r['w']}x{r['h']}",
-                "-i", "desktop", "-t", str(seconds), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                "-i", "desktop", "-t", str(seconds), "-vf", "scale=1600:900", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
                 "-pix_fmt", "yuv420p", path]
         self.ff = subprocess.Popen(args, stdin=subprocess.DEVNULL)
         time.sleep(0.35)  # gdigrab start-up; video t=0 is roughly here
@@ -439,6 +441,60 @@ class Director:
             self.steer_to(1, (-10.0, 0.0), timeout=6)
             self.walk_into_west_pool(0); self.log(f"fall_{i}_done")
             b.wait_ticks(180)
+        b.send({"cmd": "release_control"}); b.send({"cmd": "stop_match"})
+        self.stop_video()
+
+    def real2b(self) -> None:
+        """Fill-ins for real2: disc kills from the left and behind-right (retried until each lands),
+        then two water falls on Rooms. Same setup as real2 (2 players, no powerups)."""
+        b = self.b
+        b.send({"cmd": "subscribe"})
+        b.send({"cmd": "start_match", "bots": 2, "difficulty": "easy", "map": "LevelEnclosed",
+                "powerups": False, "homing": False, "record": True, "showcase": False})
+        self.start_video("real2b_enclosed_raw", 240)
+        self.wait_playing()
+        self._retake()
+        for side, rel in (("left", (-1.0, 0.0)), ("behind-right", (0.7, -0.7))):
+            for attempt in range(4):
+                if not self._two_alive(30):
+                    continue
+                self._retake(); self._bring1()
+                self.steer_to(1, (0.0, 0.0), timeout=5); self._face(1, (0, 1), 4)
+                self.steer_to(0, (5.0 * rel[0], 5.0 * rel[1]), timeout=5); self._face(1, (0, 1), 2)
+                x0, y0 = self.pos(0); x1, y1 = self.pos(1)
+                label = f"disc_kill_{side}_{attempt}"
+                self.throw(0, (x1 - x0, y1 - y0), 18, label)
+                dead = False
+                t = time.time()
+                while time.time() - t < 3:
+                    c = b.player(1)
+                    if c and c["state"] != "Alive":
+                        self.log(label + "_dead", side=side, victim_facing=(0, 1)); dead = True
+                        break
+                    b.wait_ticks(1)
+                b.wait_ticks(240)
+                if dead:
+                    break
+        b.send({"cmd": "release_control"}); b.send({"cmd": "stop_match"})
+        self.stop_video()
+        time.sleep(3)
+        b.send({"cmd": "start_match", "bots": 2, "difficulty": "easy", "map": "LevelRooms",
+                "powerups": False, "homing": False, "record": True, "showcase": False})
+        self.start_video("real2b_rooms_raw", 150)
+        self.wait_playing()
+        falls = 0
+        for i in range(5):
+            if falls >= 2 or not self._two_alive(30):
+                continue
+            self._retake()
+            self.steer_to(1, (10.0, -8.0), timeout=6)
+            self.walk_into_west_pool(0)
+            for _ in range(60):
+                p = b.player(0)
+                if p and p["state"] != "Alive":
+                    falls += 1; self.log(f"fall_{falls - 1}_done", state=p["state"]); break
+                b.wait_ticks(1)
+            b.wait_ticks(200)
         b.send({"cmd": "release_control"}); b.send({"cmd": "stop_match"})
         self.stop_video()
 
