@@ -180,6 +180,8 @@ pub struct Player {
     pub slash_hit_players_mask: u8,
     /// Targets whose DamageCollider was inside this player's MeleeCollider last check (OnTriggerEnter is enter-only).
     pub slash_touch_mask: u8,
+    /// Boomerang slots whose trigger was inside this player's MeleeCollider last check (OnTriggerEnter is enter-only).
+    pub slash_disc_touch_mask: u16,
     /// 2 on the step TemporaryInvulnerability ends, 1 on the next: justBecomeVulernable re-runs the damage check once.
     pub just_vulnerable: u8,
     pub slash_parried_boomerangs_mask: u16,
@@ -303,6 +305,7 @@ impl Player {
             stop_lunge_on_hazards: false,
             slash_hit_players_mask: 0,
             slash_touch_mask: 0,
+            slash_disc_touch_mask: 0,
             just_vulnerable: 0,
             slash_parried_boomerangs_mask: 0,
             dual_slash_used: false,

@@ -701,6 +701,21 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                             blocked[who_].append((slot_, frames))
             for who_, lst_ in blocked.items():
                 sim.debug_set_player_fields(who_, {"deflected_disc_frames": lst_})
+            # Seed slash_disc_touch_mask from tick ti-1 (MeleeCollider.OnTriggerEnter2D is enter-only).
+            if ti > 0 and disc_slots:
+                prev_p = ctx.by_tick[ti - 1]
+                for i_ in range(6):
+                    patt_ = prev_p.get(i_)
+                    if not patt_ or patt_.get("state") != "Alive" or not patt_.get("is_attacking") \
+                            or float(patt_.get("melee_timer", 0.0)) <= 0.0 or patt_.get("is_disarming"):
+                        continue
+                    dmask = 0
+                    for slot_, did_ in enumerate(disc_slots):
+                        pd_ = prev_discs.get(did_)
+                        if pd_ is not None and _melee_gap(patt_, (float(pd_["pos"][0]), float(pd_["pos"][1]))) <= 0.7125:
+                            dmask |= 1 << slot_
+                    if dmask:
+                        sim.debug_set_player_fields(i_, {"slash_disc_touch_mask": dmask})
             sim.step(act)
             full = sim.get_snapshot()
             # Deflect audit, split by cause, ticks where a disc was newly deflected:

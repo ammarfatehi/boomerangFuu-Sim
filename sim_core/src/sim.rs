@@ -638,6 +638,7 @@ impl SimWorld {
                 p.stop_lunge_on_hazards = stop_on_haz;
                 p.slash_hit_players_mask = 0;
                 p.slash_touch_mask = 0;
+                p.slash_disc_touch_mask = 0;
                 p.slash_parried_boomerangs_mask = 0;
                 p.slash_switch_mask = 0;
                 // Instant lunge velocity impulse (Actor.cs:2591)
@@ -768,6 +769,7 @@ impl SimWorld {
                             self.constants.slash.windup_s + self.constants.slash.active_s;
                         p.slash_hit_players_mask = 0;
                         p.slash_touch_mask = 0;
+                        p.slash_disc_touch_mask = 0;
                         p.slash_parried_boomerangs_mask = 0;
                         p.slash_switch_mask = 0;
                     } else {
@@ -2340,7 +2342,8 @@ impl SimWorld {
 
             // B. Mid-air & Dropped disc parry/knock in MeleeCollider polygon (exact radius, no +0.3!)
             // Actor.OnMeleeColliderTriggered(Disc) only sets meleeTimer = 0f; MeleeCollider stays
-            // live in Box2D for all other triggers on this same physics step.
+            // live in Box2D for all other triggers on this same physics step. OnTriggerEnter2D is
+            // enter-only (tracked in slash_disc_touch_mask).
             for b_idx in 0..MAX_BOOMERANGS {
                 if !self.players[idx].alive {
                     break;
@@ -2348,23 +2351,55 @@ impl SimWorld {
                 if !self.boomerangs[b_idx].active
                     || self.boomerangs[b_idx].state == BoomerangState::Inactive
                 {
+                    self.players[idx].slash_disc_touch_mask &= !(1u16 << b_idx);
+                    continue;
+                }
+                let b = self.boomerangs[b_idx];
+                let touch_now = self.is_in_melee_polygon(idx, b.x, b.y, disc_trig_r);
+                let touched_before = self.players[idx].slash_disc_touch_mask & (1u16 << b_idx) != 0;
+                if touch_now {
+                    self.players[idx].slash_disc_touch_mask |= 1u16 << b_idx;
+                } else {
+                    self.players[idx].slash_disc_touch_mask &= !(1u16 << b_idx);
+                }
+                if !touch_now || touched_before {
                     continue;
                 }
                 if self.players[idx].deflected_disc_timers[b_idx] > 0 {
                     continue;
                 }
-                let b = self.boomerangs[b_idx];
                 if b.owner_id == idx as u8 && !b.can_collide_with_owner {
                     continue;
                 }
-                if self.is_in_melee_polygon(idx, b.x, b.y, disc_trig_r)
-                    && !self.segment_blocked_by_wall(
-                        self.players[idx].x,
-                        self.players[idx].y,
-                        b.x,
-                        b.y,
-                    )
-                {
+                if !self.segment_blocked_by_wall(
+                    self.players[idx].x,
+                    self.players[idx].y,
+                    b.x,
+                    b.y,
+                ) {
+                    let ax = self.players[idx].x;
+                    let ay = self.players[idx].y;
+                    let dx_a = b.x - ax;
+                    let dy_a = b.y - ay;
+                    let d_att = (dx_a * dx_a + dy_a * dy_a).sqrt();
+                    let dot_f = dx_a * self.players[idx].facing.cos()
+                        + dy_a * self.players[idx].facing.sin();
+                    // Actor.OnDamageColliderTriggered(Projectile) (Actor.cs:1635): an attacking
+                    // player is only spared from an enemy flying disc in DamageCollider range when
+                    // Dot(disc - player, up) > 0; from behind (dot <= 0) the disc kills the player
+                    // and dead actors cannot parry (Actor.cs:1781, Projectile.cs:562; Rooms r1 t796).
+                    let vulnerable = !self.players[idx].dashing
+                        && !invuln_at_start[idx]
+                        && self.players[idx].invuln_timer <= 0.0
+                        && !self.players[idx].has_powerup(PowerUpKind::Shield);
+                    if b.state != BoomerangState::Dropped
+                        && b.owner_id != idx as u8
+                        && vulnerable
+                        && d_att <= damage_r + disc_trig_r
+                        && dot_f <= 0.0
+                    {
+                        continue;
+                    }
                     // Actor.OnDamageColliderTriggered(Projectile) (Actor.cs:1635-1640):
                     // when a projectile enters an attacking player's DamageCollider from the front
                     // and is closer to the slasher than to its owner, the owner immediately gets
@@ -2372,16 +2407,9 @@ impl SimWorld {
                     if b.state != BoomerangState::Dropped && b.owner_id != idx as u8 {
                         let owner = b.owner_id as usize;
                         if owner < NUM_PLAYERS && self.players[owner].alive {
-                            let ax = self.players[idx].x;
-                            let ay = self.players[idx].y;
-                            let dx_a = b.x - ax;
-                            let dy_a = b.y - ay;
-                            let d_att = (dx_a * dx_a + dy_a * dy_a).sqrt();
                             let d_own = ((b.x - self.players[owner].x).powi(2)
                                 + (b.y - self.players[owner].y).powi(2))
                             .sqrt();
-                            let dot_f = dx_a * self.players[idx].facing.cos()
-                                + dy_a * self.players[idx].facing.sin();
                             if d_att <= damage_r + disc_trig_r && dot_f > 0.0 && d_att < d_own {
                                 self.players[owner].deflected_player_timers[idx] =
                                     DEFLECT_PHYSICS_FRAMES;
@@ -4146,6 +4174,10 @@ impl SimWorld {
                             || self.players[p_idx].slash_phase_timer < self.constants.slash.windup_s + 0.5 * dt
                             || self.players[p_idx].deflected_disc_timers[b_idx] > 0
                             || (p_idx == owner && !cco)
+                            // Unity Physics2DSettings.queriesStartInColliders = false: a disc
+                            // starting already inside MeleeCollider is ignored by CircleCastNonAlloc
+                            // (Enclosed r5 t1380-1384: disc blocked on entry stalls inside slash).
+                            || self.is_in_melee_polygon(p_idx, bx0, by0, cast_r)
                         {
                             continue;
                         }
