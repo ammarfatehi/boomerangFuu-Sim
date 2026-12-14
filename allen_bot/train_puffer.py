@@ -95,7 +95,8 @@ def main():
     ap.add_argument("--ent", type=float, default=0.01)
     ap.add_argument("--gamma", type=float, default=0.995)
     ap.add_argument("--shaping-anneal", type=float, default=0.6, help="fraction of training over which shaping -> 0")
-    ap.add_argument("--eval-every", type=int, default=50, help="epochs")
+    ap.add_argument("--eval-every-steps", type=int, default=5_000_000)
+    ap.add_argument("--eval-envs", type=int, default=48)
     ap.add_argument("--out", default="runs/v1")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--init", default=None, help="checkpoint to warm-start from")
@@ -127,19 +128,26 @@ def main():
     log = open(out / "metrics.jsonl", "a")
     t0 = time.time()
     best = -1.0
+    next_eval = args.eval_every_steps
+    recent: list[dict] = []  # rolling training-episode stats (episodes are ~70 epochs long)
     while trainer.global_step < args.total:
         frac = trainer.global_step / args.total
         env.inner.shaping_scale = max(0.0, 1.0 - frac / max(args.shaping_anneal, 1e-6))
         stats = trainer.evaluate()
-        rec = {k: float(np.mean(v)) for k, v in stats.items() if len(v)}
+        for i in range(len(stats.get("win", []))):
+            recent.append({k: stats[k][i] for k in ("win", "learner_return", "kills") if k in stats and i < len(stats[k])})
+        recent = recent[-400:]
+        rec = {f"train/{k}": float(np.mean([r[k] for r in recent if k in r])) for k in ("win", "learner_return", "kills")} if recent else {}
+        rec["train/episodes_window"] = len(recent)
         trainer.train()
         rec.update({f"loss/{k}": v for k, v in trainer.losses.items()})
         rec.update(step=trainer.global_step, epoch=trainer.epoch, sps=trainer.global_step / (time.time() - t0),
                    shaping=env.inner.shaping_scale, time=time.time() - t0)
-        if trainer.epoch % args.eval_every == 0:
+        if trainer.global_step >= next_eval or trainer.global_step >= args.total:
+            next_eval += args.eval_every_steps
             policy.eval()
             for opp in ("aimbot", "chaser"):
-                r = evaluate_vs(policy, device, opp)
+                r = evaluate_vs(policy, device, opp, envs=args.eval_envs)
                 rec.update({f"eval_{opp}/{k}": v for k, v in r.items()})
             policy.train()
             score = rec.get("eval_aimbot/win_per_seat", 0.0)
