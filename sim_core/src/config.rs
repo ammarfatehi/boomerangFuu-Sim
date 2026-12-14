@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 use serde::Deserialize;
 
-use crate::geom::{point_in_shape, ray_shape_dist_inv};
+use crate::geom::{point_in_polygon, point_in_shape, ray_hits_aabb_inv, ray_shape_dist_inv};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct GameConstants {
@@ -708,6 +708,49 @@ pub struct LethalHazard {
     pub blocks_boomerang: bool,
 }
 
+/// Per-ray "already tested" bitset over shape indices (stack only; disabled above 256 shapes).
+struct DedupBits {
+    bits: [u64; 4],
+    enabled: bool,
+}
+
+impl DedupBits {
+    #[inline]
+    fn new(n: usize) -> Self {
+        Self { bits: [0; 4], enabled: n <= 256 }
+    }
+
+    /// True the first time `i` is seen (always true when disabled).
+    #[inline]
+    fn first_visit(&mut self, i: usize) -> bool {
+        if !self.enabled {
+            return true;
+        }
+        let (w, m) = (i >> 6, 1u64 << (i & 63));
+        let fresh = self.bits[w] & m == 0;
+        self.bits[w] |= m;
+        fresh
+    }
+}
+
+/// A polygon solid wall (`is_prop == false`) or movement-blocking breakable prop.
+#[derive(Debug, Clone, Copy)]
+pub struct PolyRef {
+    pub idx: u16,
+    pub is_prop: bool,
+}
+
+/// One polygon edge `(ax, ay) -> (bx, by)`, vertices copied verbatim from the shape so the
+/// per-edge ray math is bit-identical to `ray_shape_dist_inv`'s polygon branch.
+#[derive(Debug, Clone, Copy)]
+pub struct PolyEdge {
+    pub ax: f32,
+    pub ay: f32,
+    pub bx: f32,
+    pub by: f32,
+    pub owner: PolyRef,
+}
+
 #[derive(Debug, Clone)]
 pub struct SpatialGrid {
     pub min_x: f32,
@@ -724,6 +767,16 @@ pub struct SpatialGrid {
     pub wall_indices: Vec<u16>,
     pub prop_offsets: Vec<u32>,
     pub prop_indices: Vec<u16>,
+
+    // Polygon walls/props are kept out of the buckets above. Their edges are bucketed instead
+    // (CSR into `poly_edges`), and each polygon is listed in the cells its AABB covers for the
+    // "ray origin inside polygon" test. A big perimeter polygon otherwise lands in nearly every
+    // cell and costs a full point-in-polygon plus all-edges test per ray.
+    pub poly_edges: Vec<PolyEdge>,
+    pub edge_offsets: Vec<u32>,
+    pub edge_indices: Vec<u32>,
+    pub poly_offsets: Vec<u32>,
+    pub poly_indices: Vec<PolyRef>,
 
     // Fine 0.5 pd uniform grid marking `!is_point_on_floor` hazard cells (matching falling physics)
     pub haz_cell_size: f32,
@@ -759,6 +812,44 @@ impl SpatialGrid {
 
         // Build CSR index for solid walls
         let mut wall_buckets: Vec<Vec<u16>> = vec![Vec::new(); n_cells];
+        let mut poly_buckets: Vec<Vec<PolyRef>> = vec![Vec::new(); n_cells];
+        let mut edge_buckets: Vec<Vec<u32>> = vec![Vec::new(); n_cells];
+        let mut poly_edges: Vec<PolyEdge> = Vec::new();
+        let cell_range = |lo: f32, hi: f32, origin: f32, n: usize| -> (usize, usize) {
+            let c0 = (((lo - eps - origin) * inv_cell_size).floor() as isize).clamp(0, n as isize - 1);
+            let c1 = (((hi + eps - origin) * inv_cell_size).floor() as isize).clamp(0, n as isize - 1);
+            (c0 as usize, c1 as usize)
+        };
+        let mut add_polygon = |shape: &Shape, owner: PolyRef,
+                               poly_buckets: &mut Vec<Vec<PolyRef>>,
+                               edge_buckets: &mut Vec<Vec<u32>>| {
+            let ShapeKind::Polygon { vertices, .. } = &shape.kind else { unreachable!() };
+            let n = vertices.len();
+            if n < 3 {
+                return; // ray_shape_dist_inv never hits a degenerate polygon
+            }
+            let a = shape.aabb;
+            let (cx0, cx1) = cell_range(a.min_x, a.max_x, min_x, nx);
+            let (cy0, cy1) = cell_range(a.min_y, a.max_y, min_y, ny);
+            for cy in cy0..=cy1 {
+                for cx in cx0..=cx1 {
+                    poly_buckets[cy * nx + cx].push(owner);
+                }
+            }
+            for i in 0..n {
+                let (ax, ay) = vertices[i];
+                let (bx, by) = vertices[(i + 1) % n];
+                let ei = poly_edges.len() as u32;
+                poly_edges.push(PolyEdge { ax, ay, bx, by, owner });
+                let (cx0, cx1) = cell_range(ax.min(bx), ax.max(bx), min_x, nx);
+                let (cy0, cy1) = cell_range(ay.min(by), ay.max(by), min_y, ny);
+                for cy in cy0..=cy1 {
+                    for cx in cx0..=cx1 {
+                        edge_buckets[cy * nx + cx].push(ei);
+                    }
+                }
+            }
+        };
         for (wi, wall) in solid_walls.iter().enumerate() {
             let a = wall.aabb;
             if a.max_x + eps < min_x
@@ -766,6 +857,11 @@ impl SpatialGrid {
                 || a.max_y + eps < min_y
                 || a.min_y - eps > max_y
             {
+                continue;
+            }
+            if matches!(wall.kind, ShapeKind::Polygon { .. }) {
+                let owner = PolyRef { idx: wi as u16, is_prop: false };
+                add_polygon(wall, owner, &mut poly_buckets, &mut edge_buckets);
                 continue;
             }
             let cx0 = (((a.min_x - eps - min_x) * inv_cell_size).floor() as isize)
@@ -806,6 +902,11 @@ impl SpatialGrid {
             {
                 continue;
             }
+            if matches!(prop.shape.kind, ShapeKind::Polygon { .. }) {
+                let owner = PolyRef { idx: pi as u16, is_prop: true };
+                add_polygon(&prop.shape, owner, &mut poly_buckets, &mut edge_buckets);
+                continue;
+            }
             let cx0 = (((a.min_x - eps - min_x) * inv_cell_size).floor() as isize)
                 .clamp(0, nx as isize - 1) as usize;
             let cx1 = (((a.max_x + eps - min_x) * inv_cell_size).floor() as isize)
@@ -828,6 +929,20 @@ impl SpatialGrid {
         for b in &prop_buckets {
             prop_indices.extend_from_slice(b);
             prop_offsets.push(prop_indices.len() as u32);
+        }
+        let mut edge_offsets = Vec::with_capacity(n_cells + 1);
+        let mut edge_indices = Vec::new();
+        edge_offsets.push(0);
+        for b in &edge_buckets {
+            edge_indices.extend_from_slice(b);
+            edge_offsets.push(edge_indices.len() as u32);
+        }
+        let mut poly_offsets = Vec::with_capacity(n_cells + 1);
+        let mut poly_indices = Vec::new();
+        poly_offsets.push(0);
+        for b in &poly_buckets {
+            poly_indices.extend_from_slice(b);
+            poly_offsets.push(poly_indices.len() as u32);
         }
 
         // Build fine 0.5 pd hazard grid matching `is_point_on_floor` falling physics
@@ -916,6 +1031,11 @@ impl SpatialGrid {
             wall_indices,
             prop_offsets,
             prop_indices,
+            poly_edges,
+            edge_offsets,
+            edge_indices,
+            poly_offsets,
+            poly_indices,
             haz_cell_size,
             haz_inv_cell_size,
             haz_nx,
@@ -923,6 +1043,42 @@ impl SpatialGrid {
             haz_cells,
             has_any_hazard,
         }
+    }
+
+    /// True when (ox, oy) is inside the grid and inside a polygon wall or unbroken polygon prop,
+    /// i.e. every wall ray from there has distance 0. Depends only on the origin, so callers
+    /// casting many rays from one point compute it once.
+    pub fn origin_in_polygon(
+        &self,
+        ox: f32,
+        oy: f32,
+        solid_walls: &[Shape],
+        breakable_props: &[BreakableProp],
+        prop_broken: &[bool],
+    ) -> bool {
+        if ox < self.min_x || ox > self.max_x || oy < self.min_y || oy > self.max_y {
+            return false; // raycast takes the brute-force path there
+        }
+        let cx = (((ox - self.min_x) * self.inv_cell_size).floor() as isize)
+            .clamp(0, self.nx as isize - 1) as usize;
+        let cy = (((oy - self.min_y) * self.inv_cell_size).floor() as isize)
+            .clamp(0, self.ny as isize - 1) as usize;
+        let cell = cy * self.nx + cx;
+        let (p0, p1) = (self.poly_offsets[cell] as usize, self.poly_offsets[cell + 1] as usize);
+        self.poly_indices[p0..p1].iter().any(|r| {
+            let shape = if r.is_prop {
+                if prop_broken[r.idx as usize] {
+                    return false;
+                }
+                &breakable_props[r.idx as usize].shape
+            } else {
+                &solid_walls[r.idx as usize]
+            };
+            let a = shape.aabb;
+            let ShapeKind::Polygon { vertices, .. } = &shape.kind else { return false };
+            ox >= a.min_x && ox <= a.max_x && oy >= a.min_y && oy <= a.max_y
+                && point_in_polygon(ox, oy, vertices)
+        })
     }
 
     /// Exact wall + unbroken-prop raycast accelerated by 2D DDA over the coarse uniform grid.
@@ -936,10 +1092,34 @@ impl SpatialGrid {
         dy: f32,
         inv_dx: f32,
         inv_dy: f32,
+        wall_d: f32,
+        solid_walls: &[Shape],
+        breakable_props: &[BreakableProp],
+        prop_broken: &[bool],
+    ) -> f32 {
+        let inside = self.origin_in_polygon(ox, oy, solid_walls, breakable_props, prop_broken);
+        self.raycast_wall_and_props_from(
+            ox, oy, dx, dy, inv_dx, inv_dy, wall_d, solid_walls, breakable_props, prop_broken,
+            inside,
+        )
+    }
+
+    /// `raycast_wall_and_props` with `origin_in_polygon` precomputed by the caller.
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    pub fn raycast_wall_and_props_from(
+        &self,
+        ox: f32,
+        oy: f32,
+        dx: f32,
+        dy: f32,
+        inv_dx: f32,
+        inv_dy: f32,
         mut wall_d: f32,
         solid_walls: &[Shape],
         breakable_props: &[BreakableProp],
         prop_broken: &[bool],
+        origin_in_polygon: bool,
     ) -> f32 {
         // Fallback to direct scan if origin is momentarily outside arena bounds (OOB window)
         if ox < self.min_x || ox > self.max_x || oy < self.min_y || oy > self.max_y {
@@ -963,6 +1143,11 @@ impl SpatialGrid {
                 }
             }
             return wall_d;
+        }
+        // Inside a polygon, its ray test returns Some(0.0), so the minimum is 0 (unless the
+        // bounds distance already is <= 0, when the DDA loop would exit at once).
+        if origin_in_polygon && wall_d > 0.0 {
+            return 0.0;
         }
 
         let mut cx = (((ox - self.min_x) * self.inv_cell_size).floor() as isize)
@@ -994,6 +1179,12 @@ impl SpatialGrid {
         let nx_i = self.nx as isize;
         let ny_i = self.ny as isize;
 
+        // A shape spanning several cells (e.g. a perimeter polygon) is listed in each of them.
+        // Testing it again can't lower `wall_d` (the ray-vs-shape result does not depend on the
+        // cell, and a smaller `max_dist` only filters), so skip repeats: exact, and much cheaper.
+        let mut seen_w = DedupBits::new(solid_walls.len());
+        let mut seen_p = DedupBits::new(breakable_props.len());
+
         loop {
             if t_cur >= wall_d {
                 break;
@@ -1002,6 +1193,9 @@ impl SpatialGrid {
             let w0 = self.wall_offsets[cell] as usize;
             let w1 = self.wall_offsets[cell + 1] as usize;
             for &wi in &self.wall_indices[w0..w1] {
+                if !seen_w.first_visit(wi as usize) {
+                    continue;
+                }
                 if let Some(t) = ray_shape_dist_inv(
                     ox,
                     oy,
@@ -1021,7 +1215,7 @@ impl SpatialGrid {
             let p1 = self.prop_offsets[cell + 1] as usize;
             for &pi in &self.prop_indices[p0..p1] {
                 let pi = pi as usize;
-                if prop_broken[pi] {
+                if prop_broken[pi] || !seen_p.first_visit(pi) {
                     continue;
                 }
                 if let Some(t) = ray_shape_dist_inv(
@@ -1038,6 +1232,43 @@ impl SpatialGrid {
                         wall_d = t;
                     }
                 }
+            }
+            // Polygon edges: same arithmetic as ray_shape_dist_inv's polygon branch (including
+            // its whole-shape AABB cull); the polygon's result is the min over its edges, and
+            // re-testing an edge from another cell repeats an identical value.
+            let e0 = self.edge_offsets[cell] as usize;
+            let e1 = self.edge_offsets[cell + 1] as usize;
+            for &ei in &self.edge_indices[e0..e1] {
+                let e = &self.poly_edges[ei as usize];
+                let shape = if e.owner.is_prop {
+                    if prop_broken[e.owner.idx as usize] {
+                        continue;
+                    }
+                    &breakable_props[e.owner.idx as usize].shape
+                } else {
+                    &solid_walls[e.owner.idx as usize]
+                };
+                let ex = e.bx - e.ax;
+                let ey = e.by - e.ay;
+                let denom = dx * ey - dy * ex;
+                if denom.abs() < 1e-8 {
+                    continue;
+                }
+                let qpx = e.ax - ox;
+                let qpy = e.ay - oy;
+                let inv_denom = 1.0 / denom;
+                let t = (qpx * ey - qpy * ex) * inv_denom;
+                if t < 0.0 || t >= wall_d {
+                    continue;
+                }
+                let u = (qpx * dy - qpy * dx) * inv_denom;
+                if !(0.0..=1.0).contains(&u) {
+                    continue;
+                }
+                if !ray_hits_aabb_inv(ox, oy, dx, dy, inv_dx, inv_dy, wall_d, shape.aabb) {
+                    continue;
+                }
+                wall_d = t;
             }
 
             if t_max_x < t_max_y {

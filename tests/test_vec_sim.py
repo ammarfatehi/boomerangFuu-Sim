@@ -320,3 +320,39 @@ def test_vec_sim_core_curriculum_pool_and_truncation_final_obs() -> None:
     env.reset(seed=1)
     done, trunc, win = env.sim.step_fast(np.zeros((6, 5), dtype=np.float32))
     assert done is False and trunc is False and win is None
+
+
+def test_vec_sim_core_step_into_matches_step() -> None:
+    """`step_into` (caller-owned buffers) must produce exactly what `step` returns."""
+    constants_json, arena_jsons, _ = _load_constants_and_arenas()
+    n = 6
+    a = VecSimCore(constants_json, arena_jsons, n, seed=11)
+    b = VecSimCore(constants_json, arena_jsons, n, seed=11)
+    bt = np.zeros((n, 6), dtype=np.int32)
+    bt[:, 3:] = 2
+    a.set_bot_types(bt)
+    b.set_bot_types(bt)
+    bufs = (
+        np.empty((n, 6, OBS_DIM), np.float32),
+        np.empty((n, 6), np.float32),
+        np.empty((n, 6), bool),
+        np.empty(n, bool),
+        np.empty(n, bool),
+        np.empty(n, np.int32),
+        np.empty((n, 6, TICK_STATS_DIM), np.int32),
+        np.empty((n, 6, OBS_DIM), np.float32),
+    )
+    rng = np.random.default_rng(0)
+    for t in range(1500):
+        act = rng.uniform(-1, 1, size=(n, 6, 5)).astype(np.float32)
+        if t % 2:
+            act = np.asfortranarray(act)  # non-contiguous actions take the copy path
+        ref = a.step(act)
+        b.step_into(act, *bufs)
+        for r, o in zip(ref, bufs):
+            np.testing.assert_array_equal(r, o)
+    strided = np.empty((n, 6, OBS_DIM * 2), np.float32)[:, :, ::2]
+    with pytest.raises(ValueError, match="C-contiguous"):
+        b.step_into(act, strided, *bufs[1:])
+    with pytest.raises(ValueError, match="shape"):
+        b.step_into(act, bufs[0][:-1], *bufs[1:])

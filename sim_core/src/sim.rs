@@ -4754,11 +4754,18 @@ impl SimWorld {
             // Accelerated via 2D uniform spatial grid DDA + precomputed ray reciprocals.
             let ox = me.x;
             let oy = me.y;
+            let origin_in_polygon = grid.origin_in_polygon(
+                ox,
+                oy,
+                &self.arena.solid_walls,
+                &self.arena.breakable_props,
+                &self.prop_broken,
+            );
             for k in 0..RAY_COUNT {
                 let (rdx, rdy, inv_dx, inv_dy) = RAY_DIRS_INV[k];
                 let init_wall_d =
                     ray_bounds_dist_inv(ox, oy, rdx, rdy, inv_dx, inv_dy, diag, bounds);
-                let wall_d = grid.raycast_wall_and_props(
+                let wall_d = grid.raycast_wall_and_props_from(
                     ox,
                     oy,
                     rdx,
@@ -4769,6 +4776,7 @@ impl SimWorld {
                     &self.arena.solid_walls,
                     &self.arena.breakable_props,
                     &self.prop_broken,
+                    origin_in_polygon,
                 );
                 let haz_d = grid.raycast_hazard(ox, oy, rdx, rdy, inv_dx, inv_dy, diag);
 

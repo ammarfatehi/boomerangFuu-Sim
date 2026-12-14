@@ -46,3 +46,4 @@ wandb/
 *.swo
 .vscode/
 .idea/
+*.pdb
