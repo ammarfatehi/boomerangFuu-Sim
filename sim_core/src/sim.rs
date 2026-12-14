@@ -10,7 +10,7 @@ use crate::geom::{
 };
 use crate::state::{
     Boomerang, BoomerangState, Explosion, PowerUpBook, PowerUpKind, SimEvent, SimWorld, MAX_BOOKS,
-    MAX_BOOMERANGS, MAX_EXPLOSIONS, NUM_PLAYERS, OBS_DIM, STAT_BOOM_DEATHS, STAT_DASHES,
+    MAX_BOOMERANGS, MAX_EXPLOSIONS, NUM_PLAYERS, OBS_DIM, OBS_DIM_V2, OPP_V2_FIELDS, STAT_BOOM_DEATHS, STAT_DASHES,
     STAT_DEATHS, STAT_EXPLOSION_DEATHS, STAT_FALLS_SAVED, STAT_HAZARD_DEATHS, STAT_KILLS,
     STAT_PARRIES, STAT_PICKUPS, STAT_SD_DEATHS, STAT_SELF_KILLS, STAT_SHIELD_BREAKS,
     STAT_SLASHES, STAT_SLASH_DEATHS, STAT_THROWS, TICK_STATS_DIM,
@@ -3986,7 +3986,14 @@ impl SimWorld {
                         {
                             continue;
                         }
-                        if self.is_in_melee_polygon(p_idx, qx, qy, cast_r)
+                        // Only a disc coming at the slasher's front is parried; one that sweeps
+                        // through from behind kills (round_20261214_034857 r2 t944: real killed, sim parried).
+                        let (fx, fy) = (self.players[p_idx].facing.cos(), self.players[p_idx].facing.sin());
+                        // discs beside or slightly behind still parry (Maze r20 t144 etc.: cos -0.15..-0.41)
+                        let (rx, ry) = (bx0 - self.players[p_idx].x, by0 - self.players[p_idx].y);
+                        let from_front = rx * fx + ry * fy > -0.6 * (rx * rx + ry * ry).sqrt();
+                        if from_front
+                            && self.is_in_melee_polygon(p_idx, qx, qy, cast_r)
                             && !self.segment_blocked_by_wall(self.players[p_idx].x, self.players[p_idx].y, qx, qy)
                         {
                             hit = Some((p_idx, qx, qy));
@@ -4609,9 +4616,20 @@ impl SimWorld {
         }
     }
 
-    /// Write all 6 agents' 179-float observations into a flat slice of length 6 * 179.
+    /// Write all 6 agents' 179-float (v1) observations into a flat slice of length 6 * 179.
+    #[allow(dead_code)]
     pub fn write_observations(&self, out: &mut [f32]) {
-        debug_assert!(out.len() >= NUM_PLAYERS * OBS_DIM);
+        self.write_observations_dim(out, OBS_DIM);
+    }
+
+    /// Write all 6 agents' observations with per-agent stride `obs_dim` (OBS_DIM = v1 179,
+    /// OBS_DIM_V2 = 199). v2 = v1 floats [0:179] unchanged, then per opponent (same
+    /// nearest-first slot order as [15:50]) 4 floats: facing cos, facing sin,
+    /// charge (charge_timer / max_charge_time, clamped 0..1), is_aiming.
+    pub fn write_observations_dim(&self, out: &mut [f32], obs_dim: usize) {
+        debug_assert!(obs_dim == OBS_DIM || obs_dim == OBS_DIM_V2);
+        debug_assert!(out.len() >= NUM_PLAYERS * obs_dim);
+        let v2 = obs_dim == OBS_DIM_V2;
         let bounds = &self.arena.bounds;
         let arena_w = bounds.width();
         let arena_h = bounds.height();
@@ -4641,8 +4659,8 @@ impl SimWorld {
         let grid = &self.arena.grid;
 
         for agent_idx in 0..NUM_PLAYERS {
-            let base = agent_idx * OBS_DIM;
-            let obs = &mut out[base..base + OBS_DIM];
+            let base = agent_idx * obs_dim;
+            let obs = &mut out[base..base + obs_dim];
             obs.fill(0.0);
 
             let me = &self.players[agent_idx];
@@ -4708,6 +4726,13 @@ impl SimWorld {
                 } else {
                     0.0
                 };
+                if v2 {
+                    let off2 = OBS_DIM + slot * OPP_V2_FIELDS;
+                    obs[off2] = o.facing.cos();
+                    obs[off2 + 1] = o.facing.sin();
+                    obs[off2 + 2] = (o.charge_timer * inv_charge_max).clamp(0.0, 1.0);
+                    obs[off2 + 3] = if o.is_aiming { 1.0 } else { 0.0 };
+                }
             }
 
             // 3. Active boomerangs up to 12 slots zero-padded (12 x 7 = 84 floats: indices 50..134)

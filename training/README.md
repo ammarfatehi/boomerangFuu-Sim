@@ -32,7 +32,7 @@ uv run maturin develop --release
 
 Every agent controls one seat (`player_0` .. `player_5`) in `bfu_sim.env.BoomerangFuEnv` (PettingZoo `ParallelEnv`, 60 Hz deterministic physics).
 
-### Observation Vector (`np.ndarray`, shape `(179,)`, `float32`)
+### Observation Vector (`np.ndarray`, shape `(179,)` v1 / `(199,)` v2, `float32`)
 
 | Slice | Size | Contents |
 |---|---:|---|
@@ -41,6 +41,9 @@ Every agent controls one seat (`player_0` .. `player_5`) in `bfu_sim.env.Boomera
 | `[50:134]` | 84 | **Active Boomerangs** (up to 12 slots, zero-padded, `12 × 7`): `(dx, dy, vx, vy, is_mine, is_returning, is_explosive)` |
 | `[134:146]` | 12 | **Power-Up Books** (up to 4 slots, zero-padded, `4 × 3`): `(dx, dy, powerup_type_norm)` (`1..5 / 5.0`, `0.0` if empty) |
 | `[146:179]` | 33 | **Environment:** 16 uniformly spaced rays `× (wall_dist_norm, hazard_dist_norm)` (`32`) + `zone_radius_norm` (`1`) |
+| `[179:199]` | 20 | **v2 only — Opponent action state** (same nearest-first slot order as `[15:50]`, `5 × 4`): `(facing_cos, facing_sin, charge_level, is_aiming)`; zero for dead/empty slots |
+
+**Obs versions.** v1 (179 floats) is the default and is unchanged. An agent opts into v2 with a class attribute `obs_version = 2`; it then receives 199 floats: the v1 vector unchanged at `[0:179]`, followed by per-opponent `facing_cos, facing_sin` (opponent's facing/aim direction, same convention as self `[4:6]`), `charge_level` (`charge_timer / max_charge_time`, clamped `0..1`, same scale as self `[9]`) and `is_aiming` (`1.0` once a held throw passes the game's 0.10 s aim threshold, i.e. Unity `Actor.IsAiming`). `has_boomerang` per opponent stays at `[15 + 7i + 5]`. `validate_agent.py`, `run_tournament.py` and `run_live_game.py` read `obs_version` and pass the matching obs; `BoomerangFuEnv(obs_version=2)`, `SimCore(..., obs_version=2)` and `VecSimCore(..., obs_version=2)` produce v2 directly, and `BridgeObsConverter.build_obs(..., obs_version=2)` produces it from live game ticks (BfuBridge already sends `up`, `aim_timer`, `is_aiming` for every player).
 
 ### Action Vector (`np.ndarray`, shape `(5,)`, `float32`)
 

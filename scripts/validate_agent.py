@@ -34,6 +34,9 @@ from training.agents import (
     ACTION_HIGH,
     ACTION_LOW,
     OBS_DIM,
+    OBS_DIM_V2,
+    agent_obs_version,
+    obs_dim_for_version,
     load_agent,
 )
 
@@ -60,13 +63,14 @@ class ValidationReport:
     checks: dict[str, bool] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
     num_obs_tested: int = 0
+    obs_dim: int = OBS_DIM
     latency: LatencyStats | None = None
     env_ticks_completed: int | None = None
 
 
-def _make_realistic_obs(rng: np.random.Generator) -> np.ndarray:
+def _make_realistic_obs(rng: np.random.Generator, obs_dim: int = OBS_DIM) -> np.ndarray:
     """Generate a spec-conformant synthetic float32(179,) observation."""
-    obs = np.zeros(OBS_DIM, dtype=np.float32)
+    obs = np.zeros(obs_dim, dtype=np.float32)
     # Self (15): x, y, vx, vy, cos, sin, has_boom, dash_cd, slash_cd, charge, powerups[5]
     obs[0:2] = rng.uniform(-1.0, 1.0, size=2)
     obs[2:4] = rng.uniform(-1.0, 1.0, size=2)
@@ -104,31 +108,43 @@ def _make_realistic_obs(rng: np.random.Generator) -> np.ndarray:
     # Environment (33): 16 rays * (wall_dist_norm, hazard_dist_norm) + zone_radius_norm
     obs[146:178] = rng.uniform(0.0, 1.0, size=32)
     obs[178] = float(rng.uniform(0.1, 1.0))
+
+    # Obs v2 (199): per opponent slot facing cos/sin, charge, is_aiming (zero for empty slots)
+    if obs_dim == OBS_DIM_V2:
+        for i in range(5):
+            if obs[15 + i * 7 + 4] > 0.5:
+                base = OBS_DIM + i * 4
+                ang = rng.uniform(-np.pi, np.pi)
+                obs[base] = np.cos(ang)
+                obs[base + 1] = np.sin(ang)
+                aiming = float(rng.integers(0, 2))
+                obs[base + 2] = rng.uniform(0.0, 1.0) * aiming
+                obs[base + 3] = aiming
     return obs
 
 
-def build_stress_observations(num_total: int, seed: int) -> list[tuple[str, np.ndarray]]:
+def build_stress_observations(num_total: int, seed: int, obs_dim: int = OBS_DIM) -> list[tuple[str, np.ndarray]]:
     """Build >= 200 boundary, extreme, realistic, and random float32(179,) observations."""
     rng = np.random.default_rng(seed)
     cases: list[tuple[str, np.ndarray]] = [
-        ("all_zeros", np.zeros(OBS_DIM, dtype=np.float32)),
-        ("all_ones", np.ones(OBS_DIM, dtype=np.float32)),
-        ("all_minus_ones", -np.ones(OBS_DIM, dtype=np.float32)),
-        ("extreme_pos_1e3", np.full(OBS_DIM, 1e3, dtype=np.float32)),
-        ("extreme_neg_1e3", np.full(OBS_DIM, -1e3, dtype=np.float32)),
-        ("extreme_pos_1e6", np.full(OBS_DIM, 1e6, dtype=np.float32)),
-        ("extreme_neg_1e6", np.full(OBS_DIM, -1e6, dtype=np.float32)),
+        ("all_zeros", np.zeros(obs_dim, dtype=np.float32)),
+        ("all_ones", np.ones(obs_dim, dtype=np.float32)),
+        ("all_minus_ones", -np.ones(obs_dim, dtype=np.float32)),
+        ("extreme_pos_1e3", np.full(obs_dim, 1e3, dtype=np.float32)),
+        ("extreme_neg_1e3", np.full(obs_dim, -1e3, dtype=np.float32)),
+        ("extreme_pos_1e6", np.full(obs_dim, 1e6, dtype=np.float32)),
+        ("extreme_neg_1e6", np.full(obs_dim, -1e6, dtype=np.float32)),
         (
             "alternating_1e4",
-            np.where(np.arange(OBS_DIM) % 2 == 0, 1e4, -1e4).astype(np.float32),
+            np.where(np.arange(obs_dim) % 2 == 0, 1e4, -1e4).astype(np.float32),
         ),
-        ("tiny_1e-7", np.full(OBS_DIM, 1e-7, dtype=np.float32)),
-        ("tiny_neg_1e-7", np.full(OBS_DIM, -1e-7, dtype=np.float32)),
+        ("tiny_1e-7", np.full(obs_dim, 1e-7, dtype=np.float32)),
+        ("tiny_neg_1e-7", np.full(obs_dim, -1e-7, dtype=np.float32)),
     ]
 
     # Single-feature boundary spikes across key observation sections
-    for idx in (0, 6, 15, 50, 134, 146, 178):
-        spike = np.zeros(OBS_DIM, dtype=np.float32)
+    for idx in (0, 6, 15, 50, 134, 146, 178) + ((OBS_DIM, obs_dim - 1) if obs_dim > OBS_DIM else ()):
+        spike = np.zeros(obs_dim, dtype=np.float32)
         spike[idx] = 100.0
         cases.append((f"spike_idx_{idx}", spike))
 
@@ -138,11 +154,11 @@ def build_stress_observations(num_total: int, seed: int) -> list[tuple[str, np.n
     n_gaussian = remaining - n_realistic - n_uniform
 
     for i in range(n_realistic):
-        cases.append((f"realistic_{i}", _make_realistic_obs(rng)))
+        cases.append((f"realistic_{i}", _make_realistic_obs(rng, obs_dim)))
     for i in range(n_uniform):
-        cases.append((f"uniform_{i}", rng.uniform(-1.0, 1.0, size=OBS_DIM).astype(np.float32)))
+        cases.append((f"uniform_{i}", rng.uniform(-1.0, 1.0, size=obs_dim).astype(np.float32)))
     for i in range(n_gaussian):
-        cases.append((f"gaussian_{i}", rng.normal(0.0, 2.0, size=OBS_DIM).astype(np.float32)))
+        cases.append((f"gaussian_{i}", rng.normal(0.0, 2.0, size=obs_dim).astype(np.float32)))
 
     return cases
 
@@ -201,7 +217,9 @@ def run_live_env_check(
         )
 
     chosen_arena = arena_id or _discover_default_arena()
-    env = BoomerangFuEnv(arena_id=chosen_arena, record_replay=False)
+    # Run the env at v2 (a superset); v1 agents and the built-in bots get the first 179 floats.
+    agent_dim = obs_dim_for_version(agent_obs_version(agent))
+    env = BoomerangFuEnv(arena_id=chosen_arena, record_replay=False, obs_version=2)
     try:
         observations, _ = env.reset(seed=seed)
         _safe_reset(agent)
@@ -222,13 +240,13 @@ def run_live_env_check(
             for agent_id in env.agents:
                 obs = np.asarray(observations[agent_id], dtype=np.float32)
                 if agent_id == "player_0":
-                    act = agent.act(obs)
+                    act = agent.act(obs[:agent_dim])
                     err = validate_single_action(act, f"live_env_tick_{ticks}")
                     if err is not None:
                         return False, ticks, err
                     actions[agent_id] = act
                 else:
-                    actions[agent_id] = opponents[agent_id].act(obs)
+                    actions[agent_id] = opponents[agent_id].act(obs[:OBS_DIM])
 
             observations, _, terminations, truncations, _ = env.step(actions)
             ticks += 1
@@ -257,6 +275,14 @@ def validate_agent_instance(
 ) -> ValidationReport:
     """Run the complete validation suite on an instantiated agent."""
     report = ValidationReport(agent_label=agent_label, passed=True)
+    try:
+        obs_dim = obs_dim_for_version(agent_obs_version(agent))
+    except (TypeError, ValueError) as exc:
+        report.checks["interface"] = False
+        report.errors.append(f"Invalid obs_version: {exc}")
+        report.passed = False
+        return report
+    report.obs_dim = obs_dim
 
     # 1. Interface check
     if not callable(getattr(agent, "act", None)):
@@ -268,7 +294,7 @@ def validate_agent_instance(
 
     # 2. Boundary & random observation stress suite (>= 200 vectors)
     _safe_reset(agent)
-    cases = build_stress_observations(num_total=max(200, num_tests), seed=seed)
+    cases = build_stress_observations(num_total=max(200, num_tests), seed=seed, obs_dim=obs_dim)
     report.num_obs_tested = len(cases)
     stress_ok = True
     for name, obs in cases:
@@ -291,7 +317,7 @@ def validate_agent_instance(
     # 3. Determinism check
     if check_determinism:
         rng = np.random.default_rng(seed + 999)
-        probe_obs = [_make_realistic_obs(rng) for _ in range(10)]
+        probe_obs = [_make_realistic_obs(rng, obs_dim) for _ in range(10)]
         det_ok = True
         try:
             _safe_reset(agent)
@@ -315,7 +341,7 @@ def validate_agent_instance(
     # 4. CPU latency benchmark (50 warmup + 1,000 timed passes)
     if stress_ok:
         rng = np.random.default_rng(seed + 1337)
-        bench_pool = [_make_realistic_obs(rng) for _ in range(64)]
+        bench_pool = [_make_realistic_obs(rng, obs_dim) for _ in range(64)]
         _safe_reset(agent)
         for i in range(warmup):
             agent.act(bench_pool[i % len(bench_pool)])
@@ -381,7 +407,7 @@ def _print_report(report: ValidationReport, *, as_json: bool) -> None:
     status = "PASS" if report.passed else "FAIL"
     print(f"=== Boomerang Fu Agent Validation: {status} ===")
     print(f"Agent:          {report.agent_label}")
-    print(f"Contract:       obs=float32({OBS_DIM},) -> action=float32({ACTION_DIM},)")
+    print(f"Contract:       obs=float32({report.obs_dim},) -> action=float32({ACTION_DIM},)")
     print(f"Obs Tested:     {report.num_obs_tested}")
     for check_name, ok in report.checks.items():
         print(f"  - {check_name:<14}: {'PASS' if ok else 'FAIL'}")
