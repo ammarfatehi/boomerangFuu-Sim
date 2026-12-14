@@ -28,13 +28,16 @@ Speed facts (`data/game_constants.json`): walk 8.46 u/s; dash 33 u/s x 0.2 s (6.
 | D13 | 2026-12-13 | **No latency**: bot acts every tick, no reaction delay / frame-skip (for now). | Near grid then gives ~0.18 s (max-charge) / 0.27 s (tap) warning = ~9 decisions; enough to walk (0.11 s) or dash (0.03 s, 0.2 s invuln) out. Point-blank throws handled by opponent tells. Recompute if competition adds delay. |
 | D14 | 2026-12-13 | **Actions** = sim's 1 stick + 3 buttons (`ParsedAction`: move x/y clamped to unit circle, aim = move direction; throw_hold, dash, slash). Policy outputs **MultiDiscrete**: stick 16 dirs + no-move (17), throw hold/release (2), dash (2), slash (2). | Discrete learns faster/more stably in PPO than continuous+thresholded buttons. Upgrade to 32 dirs or add slow-walk if long throws miss (22.5 deg steps ~3 u error at 15 u). |
 
-## Planned observation (v1 target)
+## Planned observation (v1 target) — reviewed 2026-12-13
 
-- **Me**: pos, vel, facing, holding disc, dash cd, slash cd, throw charge, dashing, slashing, stun timer, invuln timer, falling/fall timer, oob timer, zone distance.
-- **5 opponents** (nearest first): rel pos, vel, alive, holding disc, facing, charging + charge level, slashing, dashing, dash cd, slash cd, stunned.
-- **12 discs** (nearest first): rel pos, vel, mine, state one-hot (flying out / returning / on floor / held), can pick up, owner slot, return timer.
-- **Map**: egocentric grid (D5); optional rays; arena-ID one-hot *if* competition uses only known arenas (OPEN Q1); switch / moving-wall / broken-prop state; zone radius + center.
-- **Match**: time left.
+Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
+
+- **Me** — KEEP: abs pos, vel, facing cos/sin, holding disc, dash cd, slash cd, charge level, dashing, slashing, stun timer, invuln timer, falling + fall timer, oob timer. MAYBE: wet floor / slide factor. TOSS: lunge state (covered by slashing), raw internals (drag, aim_move_lag...), power-up flags.
+- **Opponents x5** (nearest first) — KEEP: direction unit vec + distance, vel, alive/exists, holding disc, charging + charge level, facing, slashing, dashing, dash cd, slash cd, stunned, invulnerable. MAYBE: score/kills. TOSS: shield.
+- **Discs x12** (nearest first) — KEEP: rel pos, vel, mine, state one-hot (out/returning/floor/held), can pick up, owner slot, lethal (speed > min_lethal_speed). MAYBE: return timer. TOSS: bounces, spin/visuals, explosive/fuse. LATER: predicted-path numbers.
+- **Map** — KEEP: near grid 15x15 (wall, pit, hazard, breakable), rays 16-32, zone radius + center / distance to edge. MAYBE: arena ID one-hot (Q1), switch/moving-wall state. TOSS: far grid (D11). LATER: danger channel (D12).
+- **Match** — KEEP: time left, players alive. MAYBE: my last action.
+- Size: ~240 floats + 900-cell grid.
 
 ## Plan / order of experiments
 
@@ -59,6 +62,8 @@ Speed facts (`data/game_constants.json`): walk 8.46 u/s; dash 33 u/s x 0.2 s (6.
 - Small MLP + LSTM policy.
 
 ## Facts about the env (as of 2026-12-13)
+
+- Use `VecSimCore.step_into(...)` with preallocated numpy buffers (GIL released) for the PufferLib wrapper: ~500k env-steps/s vs ~180k with `step()` (branch claude/perf-sim-speedup-b97386, pending PR to main).
 
 - Stock obs: 179 floats/player, built in `sim_core/src/sim.rs` `write_observations`. Layout: me 0-14, 5 opponents x7 15-49, 12 discs x7 50-133, 4 books x3 134-145, 16 rays x (wall, hazard) 146-177, zone 178.
 - Actions: 5 floats [move x, move y, throw, dash, attack].
