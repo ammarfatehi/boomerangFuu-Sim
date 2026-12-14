@@ -219,11 +219,16 @@ lock up).
 
 ---
 
-## 9. Submission path (to do)
+## 9. Submission path (DONE: passes `scripts/validate_agent.py`)
 
 The tournament agent will be a custom Python class: numpy LSTM forward (no torch dependency), its own action-repeat
 (hold each decision 2 ticks), and decoding of MultiDiscrete into the 5-float action. Validate with
-`scripts/validate_agent.py --agent allen_bot/submission.py:AllenBot`. Budget check: target < 1 ms on CPU.
+`scripts/validate_agent.py --agent allen_bot/submission.py:AllenBot --with-env`.
+
+**Status (2026-12-13):** PASS on all 5 checks (interface, stress, determinism, CPU latency, live env), using v2/best.pt
+weights. Latency mean 0.36 ms, **p95 1.03 ms**, max 1.6 ms (budget 5 ms). Torch parity: max |logit diff| 3e-6.
+Perf bugs fixed on the way: `np.sqrt(2.0)` float64 scalar upcast all activations to float64 under NumPy 2 (3.5x slower);
+pre-transposed contiguous weights; fused LSTM matmul; BLAS pinned to 1 thread. Determinism: the RNG is re-seeded on `reset()`.
 
 ---
 

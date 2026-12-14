@@ -51,10 +51,12 @@ class AllenBot:
         self.H = raw["lstm.weight_hh_l0"].shape[1]
         self.frame_skip = int(frame_skip)
         self.greedy = greedy
-        self.rng = np.random.default_rng(seed)
+        self.seed = seed
         self.reset()
 
     def reset(self) -> None:
+        # re-seed per episode: stochastic play within a round, but bit-identical replays (validator determinism check)
+        self.rng = np.random.default_rng(self.seed)
         self.h = np.zeros(self.H, np.float32)
         self.c = np.zeros(self.H, np.float32)
         self.tick = 0
@@ -87,7 +89,7 @@ class AllenBot:
     def _lstm(self, x):
         g = np.concatenate([x, self.h]) @ self.W_lstm + self.b_lstm
         i, f, gg, o = np.split(g, 4)
-        sig = lambda z: 1.0 / (1.0 + np.exp(-z))
+        sig = lambda z: 0.5 * (1.0 + np.tanh(0.5 * z))  # == logistic, but no exp overflow
         self.c = sig(f) * self.c + sig(i) * np.tanh(gg)
         self.h = sig(o) * np.tanh(self.c)
         return self.h
