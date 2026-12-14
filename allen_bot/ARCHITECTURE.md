@@ -386,3 +386,20 @@ levers are aim precision (32 directions) and value quality (asymmetric critic), 
     2. **Adaptive-KL LR & extra critic epochs work as designed:** LR quickly climbed `3e-4 → 1.5e-3` and locked `approx_kl` right around `0.010–0.013`; explained variance stayed high at `0.72–0.78`.
     3. **Next (Steps 5–7):** privileged critic warm-started across runs, D29 reward shaping, then DAgger warm-start on the new 770-dim MLP before full PPO training.
 
+**v2 pipeline — Steps 5–7: Privileged Critic, D29 Rewards, & Obs v2 DAgger Warm Start (2026-12-14, D29, D32)**
+- **Step 5 (Privileged training-only critic + long-lived warm-start, `privileged.py`, `policy.py`, `train_ppo.py`, `test_privileged.py`):**
+  - Built 239-dim pure-numpy `PrivilegedTracker` (training-only, never imported by submissions; `1.00–1.36 ms/call` for 192 agents): exact 60 Hz cooldowns/timers & round stats for all 6 seats, opponent bot-types + continuous aimbot skill, every opponent's 16-ray wall/hazard clearances, exact round clock (`tick / 4500`, sudden-death countdown), arena geometry metadata, current `shaping_scale` + `Phi(s)`, and per-disc threat to *other* alive players.
+  - `PrivilegedObsV2Encoder` fuses actor's 770 features with the 239 privileged features inside separate critic encoders; actor remains strictly isolated (`0.0` diff under extreme `priv` perturbations). Long-lived critic saved/warm-started via `--critic-init` / `--critic-out` (`critic.pt` bundle with weights + Adam state). Verified `EV > 0.92` on hidden-only value targets and zero dead-row gradient leakage.
+- **Step 6 (D29 reward shaping, `reward.py`, `env.py`, `test_reward.py`):**
+  - `death = -0.50` (was `-0.35`), extra `unarmed_death = -0.15` when dying without a boomerang, `parry = +0.10 * shaping_scale` (fades with shaping), `throw_cost = -0.03` per Rust `STAT_THROWS`, `w_armed = 0.15` (was `0.05`). Added per-episode `throws`, `parries`, and `unarmed_death_frac` telemetry.
+- **Step 7 (Obs v2 DAgger warm start from `AimBot`, `bc.py`, `runs/dagger_v2` in WSL2 on RTX 3080):**
+  - Adapted `bc.py` to obs v2 770-dim MLP+stack+physics actor (no LSTM / no PufferLib): teacher uses raw 269-float obs v2 + exact 60 Hz learner cooldown readiness; collects strictly alive rows; rare-press class weighting on throw/dash/slash.
+  - Run: initial BC `4000 × 192` (`523,752` alive rows, 20 epochs) + 4 DAgger iters (`2500 × 192`, `β = 0.5 → 0.25 → 0.125 → 0.0625`, 10 epochs each, newest 4 datasets aggregated). Total wall-clock: `540 s` (`9.0 min`).
+  - Final DAgger metrics: loss `0.970`, stick acc **`72.8%`** (v1 LSTM DAgger was `63%`), throw `91.3%` (recall `94%`), dash `99.5%` (recall `99%`), slash `99.9%` (recall `100%`). Driver win (any of 3): `50.5% → 44.0% → 46.2% → 35.6%` (v1 LSTM was `43% → 32% → 30% → 29%`).
+  - **DAgger 1-vs-5 eval (ZERO PPO steps yet; chance 16.7%):**
+    - vs skill-1.0 aimbots: **`8.2%` sampled** (0.39 k/seat, n=61) / **`5.6%` greedy** (0.48 k/seat, n=54) — v1 LSTM DAgger was `0.0%`!
+    - vs Rust chasers: **`25.9%` sampled** (0.76 k/seat, n=108) / **`20.0%` greedy** (0.58 k/seat, n=100) — v1 LSTM DAgger was `~10%`!
+- **Pure-numpy v2 submission pre-built (`submission_v2.py`, `test_submission_v2.py`, `league_eval_v2.py`):**
+  - `AllenBotV2` (`obs_version = 2`, `on_round_start(map_info)`, actor-only `.npz` export excluding privileged critic): `max |logit diff| = 4.02e-9` vs torch, decision-tick CPU latency with wall physics `mean = 1.95–2.34 ms`, `p95 = 3.03–3.11 ms` (`< 5 ms` budget).
+
+
