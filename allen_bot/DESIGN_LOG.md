@@ -3,6 +3,14 @@
 Private to `policy/allen/rl` (see POLICY_PRIVATE.md). Running record of decisions, open questions and parked ideas.
 Update this whenever we decide something, even mid-tangent.
 
+## !! COMPETITION CONSTRAINT (found 2026-12-13, training/README.md on main)
+
+Submissions get ONLY the stock 179-float obs via `act(obs) -> action(5)`, must run < 5 ms mean and p95 on CPU (`scripts/validate_agent.py`), and the live Steam bridge (`training/bridge_obs.py`) also produces only the 179. Formats: ONNX, .pt, .npz MLP, or a custom Python class with `act` + optional `reset` (=> stateful, can remember past ticks).
+=> Grid, opponent tells, arena ID, my timers etc. (D5, D9, D10, D11 parts, v1 list) are NOT available at tournament time unless the shared obs contract on main changes for everyone.
+Derivable inside a stateful custom agent: opponent facing ~ move direction history; charging ~ opponent stops moving (charge_move_speed_multiplier = 0); disc owner by tracking spawn near player; disc on floor / lethal from speed; time left by counting ticks; LSTM memory.
+Pending user decision: (1) work within 179 + memory + derived features, or (2) propose richer shared obs on main.
+Also: main already has `training/train_ppo.py` (CleanRL PPO + PFSP league, curriculum 2p->4p->6p, Rust event rewards) — shared infra, fair to use. Tournament = 6-player FFA, 60 Hz, 75 s rounds, sudden death from 45 s.
+
 ## Decisions
 
 | # | Date | Decision | Why |
@@ -53,6 +61,7 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - **Q2**: Grid size / resolution / channels. **Proposal (2026-12-13, not yet confirmed):** two egocentric grids — near 11x11 @ 1 unit/cell (+-5 units, precise dodging/corners) + far 11x11 @ 4 units/cell (+-22 units, whole arena). ~4 channels (wall, out-of-bounds/pit, hazard, breakable) -> ~970 floats, small CNN. Scale facts: player radius 0.5 (1 unit wide); arenas ~24-50 x 24-43 units (`enclosed` smallest, `clouds` largest).
 - **Q3**: Custom obs in Python (from `get_snapshot`, slow) vs. Rust on this branch (fast, must merge main often) vs. ask `main` for a generic raw-state array API.
 
+- (User 2026-12-13: KEEP all MAYBE inputs.)
 - **Q4**: Disc trajectory predictor in v1 or later? Design: one Rust predictor (roll each flying disc ~0.5 s with the sim's own disc physics: bounces + return curve) feeding (a) per-disc numbers (time to closest approach, miss distance, wall-hit-first) and (b) near-grid danger channel. **DECIDED 2026-12-13: option A** (baseline first, add predictor later as A/B test) -> see D12.
 
 ## Parked ideas (tangents to revisit)
