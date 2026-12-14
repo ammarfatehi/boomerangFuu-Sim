@@ -403,3 +403,15 @@ levers are aim precision (32 directions) and value quality (asymmetric critic), 
   - `AllenBotV2` (`obs_version = 2`, `on_round_start(map_info)`, actor-only `.npz` export excluding privileged critic): `max |logit diff| = 4.02e-9` vs torch, decision-tick CPU latency with wall physics `mean = 1.95–2.34 ms`, `p95 = 3.03–3.11 ms` (`< 5 ms` budget).
 
 
+
+**SHIPPED v2 (2026-12-14): `runs/ppo_v2_50m/best.pt`** → `allen_bot/weights_v2.npz`, `allen_bot/submission_v2.py:AllenBotV2`
+(obs v2, MLP + 4-frame stack + physics features, privileged critic, D29 rewards, DAgger warm start). League eval, n=200 per cell, 1 vs 5:
+| checkpoint | aimbots (s / g) | chasers (s / g) |
+|---|---|---|
+| 16M | 18.5 / 22.0% | 36.0 / 42.5% |
+| 32M | 18.5 / 19.0% | 29.0 / 37.0% |
+| 40M | 21.0 / 23.5% | 36.5 / 37.0% |
+| final 50M | 21.5 / 21.5% | 41.0 / 37.5% |
+| **best (shipped, greedy)** | 22.4 / **24.0%** ±5.9 | 34.0 / **38.5%** ±6.7 |
+| old shipped v3@32M | 9.0 / 10.9% ±4.8 | 19.3 / 24.4% ±4.5 |
+Beats the old ship beyond the 95% CI on both. Validator: PASS, p95 0.92 ms. Plateau from ~16M on (all checkpoints within CI).
