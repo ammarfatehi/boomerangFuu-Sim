@@ -251,3 +251,22 @@ The tournament agent will be a custom Python class: numpy LSTM forward (no torch
 - Teacher: 65% any-of-3 win. Student: stick acc 31%, throw 88%; slash/dash 'accuracy' ~99% is just predicting no-press.
 - Eval: 1.8% vs aimbots, 0% vs chasers. **Underfit, and rare presses ignored.**
 - -> BC v2: 2x data, 20 epochs, cosine LR, class-weighted button CE (clip 20x), press-recall metric.
+
+**v1b: PPO from scratch, lr 1e-3, ent 0.003**
+- 4M: train win 7.7% (v1: 4.5%), vs chaser 5.2% (v1: 3.9%), entropy 4.47 (v1: 4.76). Bigger steps help -> v1 stopped at ~9M.
+- v1 final seen (8M): 0% vs aimbots, 11.1% vs chasers.
+
+**BC v2** (6000 decisions, 20 epochs, weighted buttons): stick acc 66%, press recall throw .97 / dash .94.
+- Eval sampled: 0% aimbot / 4.8% chaser; greedy: 1.7% / 7.7%. (~100 episodes per eval => +-4% noise.)
+
+**Teacher ceiling through OUR action space** (`eval_teacher.py`, discretized aimbot, 1 vs 5):
+| decision rate | vs aimbots | vs chasers |
+|---|---|---|
+| 60 Hz (skip 1) | 14% | 24% |
+| 30 Hz (skip 2) | **23%** | **31%** |
+- The 16-direction / 30 Hz action space is **not** the bottleneck (it even helps: held actions smooth the aimbot's jitter).
+- So the BC student (2% / 8%) fails to copy a memoryless, obs-only teacher => **distribution shift** (compounding errors
+  in states the teacher never visits). Fix: **DAgger** - student drives (teacher share beta 0.5 -> 0.06), the teacher labels
+  every visited state, aggregate the newest 4 datasets, fine-tune. (`bc.py --init runs/bc2/bc.pt --dagger-iters 4`)
+
+**v2: BC v2 -> PPO** (critic warm-up 20 epochs, lr 3e-4, ent 0.003): running.
