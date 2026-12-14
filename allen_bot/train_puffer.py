@@ -163,10 +163,13 @@ def main():
             next_eval += args.eval_every_steps
             policy.eval()
             for opp in ("aimbot", "chaser"):
-                r = evaluate_vs(policy, device, opp, envs=args.eval_envs, frame_skip=args.frame_skip)
-                rec.update({f"eval_{opp}/{k}": v for k, v in r.items()})
+                for greedy in (False, True):
+                    r = evaluate_vs(policy, device, opp, envs=args.eval_envs, frame_skip=args.frame_skip, greedy=greedy)
+                    tag = f"eval_{opp}" + ("_greedy" if greedy else "")
+                    rec.update({f"{tag}/{k}": v for k, v in r.items()})
             policy.train()
-            score = rec.get("eval_aimbot/win_per_seat", 0.0)
+            score = max(rec.get("eval_aimbot/win_per_seat", 0.0), rec.get("eval_aimbot_greedy/win_per_seat", 0.0)) \
+                + 0.5 * max(rec.get("eval_chaser/win_per_seat", 0.0), rec.get("eval_chaser_greedy/win_per_seat", 0.0))
             torch.save(policy.state_dict(), out / "latest.pt")
             if score > best:
                 best = score
