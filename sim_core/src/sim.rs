@@ -2139,7 +2139,9 @@ impl SimWorld {
                     _ => continue,
                 };
                 let verts = self.attack_polygon_world_verts(idx, !armed);
-                let hit = crate::geom::convex_polygons_overlap(&verts, &corners);
+                // Box2D polygon skin: b2_polygonRadius = 0.01 wu per Polygon/BoxCollider2D (0.02 wu combined).
+                let skin = 0.02 / self.world_scale();
+                let hit = crate::geom::convex_polygons_within(&verts, &corners, skin);
                 let (px, py) = (self.players[idx].x, self.players[idx].y);
                 if !hit || !self.switch_line_of_sight(si, px, py) {
                     continue;
@@ -2176,7 +2178,7 @@ impl SimWorld {
 
     /// Switch.OnTriggerEnter2D from a Projectile: flips when the disc isn't travelling along the
     /// switch's up axis (dot < 0.1).
-    fn check_disc_switch_trigger(&mut self, b_idx: usize, px: f32, py: f32) {
+    fn check_disc_switch_trigger(&mut self, b_idx: usize, px: f32, py: f32, vs_x: f32, vs_y: f32) {
         let mut b = self.boomerangs[b_idx];
         b.x = px;
         b.y = py;
@@ -2198,8 +2200,8 @@ impl SimWorld {
                 continue;
             }
             let (ux, uy) = self.arena.switches[si].up;
-            let m = (b.vs_x * b.vs_x + b.vs_y * b.vs_y).sqrt();
-            let along = if m > 1e-6 { (b.vs_x * ux + b.vs_y * uy) / m } else { 1.0 };
+            let m = (vs_x * vs_x + vs_y * vs_y).sqrt();
+            let along = if m > 1e-6 { (vs_x * ux + vs_y * uy) / m } else { 1.0 };
             let owner = b.owner_id as usize;
             // Only the travel direction decides (a near-owner exception flipped r43 t133, which the
             // real game didn't; 0 of the recorded flips needed it).
@@ -4215,6 +4217,7 @@ impl SimWorld {
             }
 
             // 5c. Integrate position & store velocityStored (Projectile.cs:216-217)
+            let (pre_vs_x, pre_vs_y) = (self.boomerangs[b_idx].vs_x, self.boomerangs[b_idx].vs_y);
             {
                 let b = &mut self.boomerangs[b_idx];
                 b.x += mv_x * dt;
@@ -4229,9 +4232,9 @@ impl SimWorld {
                 // A disc thrown already overlapping a switch gets its enter on the next step.
                 if !self.boomerangs[b_idx].spawned_this_tick {
                     // Box2D builds trigger contacts before integrating: the switch sees the
-                    // disc where it was at the start of this tick.
+                    // disc where it was at the start of this tick and its tick-start velocityStored.
                     let (sx0, sy0) = start_pos[b_idx];
-                    self.check_disc_switch_trigger(b_idx, sx0, sy0);
+                    self.check_disc_switch_trigger(b_idx, sx0, sy0, pre_vs_x, pre_vs_y);
                 }
             }
 

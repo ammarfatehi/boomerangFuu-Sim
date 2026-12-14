@@ -514,9 +514,11 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
             0.025 if (atk_left if has_discs > 0 else dis_left) == 0 else 0.0,
         ),
         "invuln_timer": invuln_left[ti][i],
-        # armed slash only: an unarmed disarm lunge sets is_disarming with slashing=false
-        # (sim Attack()), so the DisarmCollider can't parry discs.
-        "slashing": bool(pa.get("is_attacking")) and float(pa.get("melee_timer", 0.0)) > 0.0,
+        # Actor.IsAttacking directly controls meleeCollider.enabled (Actor.cs:534):
+        # both after a parry (Actor.cs:1861 sets meleeTimer=0f without clearing IsAttacking)
+        # and on the final swing tick when CooldownAttack decrements meleeTimer <= 0 in its
+        # else-branch (Actor.cs:2429-2437), the collider remains enabled for this physics step.
+        "slashing": bool(pa.get("is_attacking")),
         "is_disarming": bool(pa.get("is_disarming", False)),
         "shield": bool(pa.get("is_shielded", False)),
         "attacks_left": atk_left,
@@ -729,7 +731,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             a_discs_by_id = {int(d["id"]): d for d in a.get("discs", [])}
             pb_by_slot_ = {int(p["slot"]): p for p in b["players"]}
             slashers_a = [p for p in a["players"]
-                          if p.get("state") == "Alive" and p.get("is_attacking") and float(p.get("melee_timer", 0)) > 0]
+                          if p.get("state") == "Alive" and p.get("is_attacking")]
             slashers_b = [p for p in b["players"]
                           if p.get("state") == "Alive" and p.get("is_attacking") and float(p.get("melee_timer", 0)) > 0]
             a_mov = {int(d["id"]): d.get("movement") for d in a.get("discs", [])}

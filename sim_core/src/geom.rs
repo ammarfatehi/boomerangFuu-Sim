@@ -1036,3 +1036,42 @@ pub fn convex_polygons_overlap(a: &[(f32, f32)], b: &[(f32, f32)]) -> bool {
     }
     true
 }
+
+/// True if two convex polygons overlap or come within Euclidean distance `margin`
+/// (matching Box2D `b2PolygonShape` skin radius `2 * b2_polygonRadius = 0.02 wu`).
+pub fn convex_polygons_within(a: &[(f32, f32)], b: &[(f32, f32)], margin: f32) -> bool {
+    if convex_polygons_overlap(a, b) {
+        return true;
+    }
+    if margin <= 0.0 || a.len() < 2 || b.len() < 2 {
+        return false;
+    }
+    let m2 = margin * margin;
+    let na = a.len();
+    let nb = b.len();
+    for &(px, py) in a {
+        for i in 0..nb {
+            let (ax, ay) = b[i];
+            let (bx, by) = b[(i + 1) % nb];
+            let (qx, qy) = closest_point_on_segment(px, py, ax, ay, bx, by);
+            let dx = px - qx;
+            let dy = py - qy;
+            if dx * dx + dy * dy <= m2 {
+                return true;
+            }
+        }
+    }
+    for &(px, py) in b {
+        for i in 0..na {
+            let (ax, ay) = a[i];
+            let (bx, by) = a[(i + 1) % na];
+            let (qx, qy) = closest_point_on_segment(px, py, ax, ay, bx, by);
+            let dx = px - qx;
+            let dy = py - qy;
+            if dx * dx + dy * dy <= m2 {
+                return true;
+            }
+        }
+    }
+    false
+}
