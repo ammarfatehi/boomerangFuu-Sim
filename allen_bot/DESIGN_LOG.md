@@ -34,7 +34,7 @@ Update this whenever we decide something, even mid-tangent.
 ## Open questions
 
 - **Q1**: Competition on known arenas only, or new maps too? (decides arena one-hot)
-- **Q2**: Grid size / resolution / channels (e.g. 15x15, ~1 player-width per cell; wall, out-of-bounds, hazard, switch, breakable?). CNN vs. flattened MLP.
+- **Q2**: Grid size / resolution / channels. **Proposal (2026-12-13, not yet confirmed):** two egocentric grids — near 11x11 @ 1 unit/cell (+-5 units, precise dodging/corners) + far 11x11 @ 4 units/cell (+-22 units, whole arena). ~4 channels (wall, out-of-bounds/pit, hazard, breakable) -> ~970 floats, small CNN. Scale facts: player radius 0.5 (1 unit wide); arenas ~24-50 x 24-43 units (`enclosed` smallest, `clouds` largest).
 - **Q3**: Custom obs in Python (from `get_snapshot`, slow) vs. Rust on this branch (fast, must merge main often) vs. ask `main` for a generic raw-state array API.
 
 ## Parked ideas (tangents to revisit)
