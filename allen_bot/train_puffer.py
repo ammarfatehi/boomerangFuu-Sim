@@ -60,7 +60,7 @@ def make_policy(env, device):
 
 @torch.no_grad()
 def evaluate_vs(policy, device, opponent: str, learner_seats: int = 1, envs: int = 64, ticks: int = 4600, seed: int = 1234,
-                frame_skip: int = 2):
+                frame_skip: int = 2, greedy: bool = False):
     """Learner (sampling) in `learner_seats` seats vs a fixed opponent type. Returns per-seat win rate etc."""
     mix = {"aimbot": (1, 0, 0), "chaser": (0, 1, 0), "spammer": (0, 0, 1)}[opponent]
     env = AllenVecEnv(num_envs=envs, learner_seats=learner_seats, opp_mix=mix, aimbot_skill=(1.0, 1.0), seed=seed,
@@ -73,7 +73,10 @@ def evaluate_vs(policy, device, opponent: str, learner_seats: int = 1, envs: int
     for _ in range(ticks // frame_skip):
         state = {"lstm_h": h, "lstm_c": c}
         logits, _ = policy.forward_eval(torch.as_tensor(obs, device=device), state)
-        act, _, _ = pufferlib.pytorch.sample_logits(logits)
+        if greedy:
+            act = torch.stack([lg.argmax(-1) for lg in logits], -1)
+        else:
+            act, _, _ = pufferlib.pytorch.sample_logits(logits)
         h, c = state["lstm_h"], state["lstm_c"]
         obs, *_ = env.step(act.cpu().numpy())
     infos = env.pop_infos()
