@@ -3439,9 +3439,16 @@ impl SimWorld {
         // updates immediately on each disc, while Physics2D colliders stay at their tick-start
         // positions until the post-FixedUpdate Physics2D sync.
         let mut start_pos = [(0.0f32, 0.0f32); MAX_BOOMERANGS];
+        // Discs already Throwing at tick start: their trigger overlaps reach Box2D this step.
+        let mut start_throwing = [false; MAX_BOOMERANGS];
         for i in 0..MAX_BOOMERANGS {
             start_pos[i] = (self.boomerangs[i].x, self.boomerangs[i].y);
+            start_throwing[i] = self.boomerangs[i].active
+                && self.boomerangs[i].state == BoomerangState::Throwing
+                && !self.boomerangs[i].spawned_this_tick;
         }
+        // Disc trigger (0.7125) touching the player DamageCollider (0.9975 wu).
+        let disc_trigger_kill_r = (DISC_TRIGGER_R_WU + PLAYER_DAMAGE_R_WU) / self.world_scale();
 
         for b_idx in 0..MAX_BOOMERANGS {
             if !self.boomerangs[b_idx].active {
@@ -4301,7 +4308,17 @@ impl SimWorld {
                 // the real game's kills fit an effective 1.46 wu on the post-move positions
                 // (822 disc-player samples from 39 recordings: 13 misclassified at 1.46 vs 46 at
                 // 1.71; the 1.71 sim killed one tick early in 24 of them). Calibrated, not derived.
-                if dist <= disc_lethal_r {
+                // Second path: a thrown disc whose trigger already touched the player's
+                // DamageCollider at tick start (1.71 wu) kills this tick, even if this tick's move
+                // ended outside 1.46 wu. Recordings: 95 of 114 Throwing disc-player pairs
+                // ending at 1.46-1.71 wu die one tick later. Scoped to Throwing: +23 exact-tick
+                // disc kills over 333 events for +1 false-kill tick; Returning/Free added more false
+                // kills than hits.
+                let trig_hit = start_throwing[b_idx] && {
+                    let (sx, sy) = start_pos[b_idx];
+                    ((sx - px).powi(2) + (sy - py).powi(2)).sqrt() <= disc_trigger_kill_r
+                };
+                if dist <= disc_lethal_r || trig_hit {
                     self.apply_lethal_hit(p_idx, Some(b_owner), "boomerang", false);
                 }
             }

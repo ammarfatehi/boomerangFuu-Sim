@@ -27,3 +27,23 @@ Full videos: real_showcase.mp4, real_powerups_a.mp4, real_powerups_b.mp4. Logs: 
 - Close-up crop (560x315 px from the 1600x900 game capture; the disc is about 50-60 px across) of a real LevelEnclosed match driven by the director `landing` scenario. Player 1 throws (0.2 s charge) into open floor; player 0 lunge-kills player 1 4 ticks later; the ownerless disc goes Free, slides and lands.
 - Clip t = 0 is game capture t = 18.0 s. The throw release is at clip ~0.0 s (round 1 tick 389), the kill lunge at ~0.1 s (tick 397), and **Dropped at clip 1.81 s (tick 440)**; the disc turns grey there and stays put to the end (4.5 s).
 - The camera eases in for the kill slow-mo, so the frame drifts slightly during the first ~1 s.
+
+## real2 close-ups (2026-12-13, PC; mp4s are gitignored)
+Cut from C:\Users\Public\claude_real2\real2_enclosed_raw.mp4 / real2_rooms_raw.mp4 (1600x900, 60 fps; `director.py real2`, 2 players, no powerups). Crops are 560x315 unless noted; the gameplay camera follows the players, so the frame drifts a little. Times are seconds into each clip, from director_log.json (video_s minus the clip start).
+
+| clip | raw window | events |
+|---|---|---|
+| real2_dash_0.mp4 | enclosed 16.4-17.9 s | dash +x at 0.29 s (carrot, slot 0) |
+| real2_dash_1.mp4 | 18.1-19.6 s | dash +y (up screen) at 0.32 s |
+| real2_dash_2.mp4 | 20.0-21.2 s | dash -x at 0.31 s |
+| real2_dash_3.mp4 | 21.1-22.6 s | dash -y at 0.27 s |
+| real2_slash_kill_0.mp4 | 22.9-25.4 s | armed slash +x at 0.28 s; it lunges into the donut and slices it (about 1.4 s) |
+| real2_clash_0.mp4 | 38.1-40.0 s | both slash from 3.3 wu at 0.27 s; both alive at 1.82 s |
+| real2_clash_1.mp4 | 40.5-42.4 s | both slash from 3.06 wu at 0.29 s |
+| real2_clash_2.mp4 | 43.0-44.9 s | both slash from 3.01 wu at 0.22 s |
+| real2_disc_kill_front_0.mp4 | 45.5-47.6 s | aim 0.24 s (0.3 s charge), release 0.54 s, victim dead 0.59 s (hit from the front) |
+| real2_disc_kill_right_1.mp4 | 59.0-61.1 s | aim 0.18 s, release 0.48 s, dead 0.58 s (hit from the right) |
+| real2_disc_kill_behind_2.mp4 | 72.5-74.6 s (640x360) | aim 0.17 s, release 0.46 s, dead 0.56 s (hit from behind) |
+| real2_water_fall_0.mp4 | rooms 29.3-31.3 s (800x450) | avocado walks into the west pool: in the water at about 1.0 s, splash ring by 1.6 s (round 2 ticks 226 Falling -> 267 Dead) |
+
+Not captured: disc kills from the left and behind-right (both throws missed), and a second water fall (in round 1 the walk-in never reached the pool). The second armed slash (slash_1) landed after the round had ended.
