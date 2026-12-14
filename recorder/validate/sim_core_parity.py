@@ -598,6 +598,21 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         )
         fields["last_input_move_x"] = lmx
         fields["last_input_move_y"] = lmy
+    if ti > 0:
+        pp = ctx.by_tick[ti - 1].get(i)
+        if pp is not None and pp.get("state") == "Alive":
+            px0, py0 = unity_pos_to_arena_pd(float(pp["pos"][0]), float(pp["pos"][1]), arena_dict, wu_per_pd=D)
+            fields["prev_x"] = px0
+            fields["prev_y"] = py0
+    if "is_out_of_bounds" in pa:
+        if pa["is_out_of_bounds"]:
+            oob_dur = float(pa.get("oob_duration", 3.0))
+            oob_rem = float(pa.get("oob_timer", 0.0))
+            fields["oob_duration"] = oob_dur
+            fields["oob_timer"] = oob_dur if oob_rem <= 0.0 else max(0.0, oob_dur - oob_rem)
+        else:
+            fields["oob_duration"] = 3.0
+            fields["oob_timer"] = 0.0
 
     sim.debug_set_player_fields(i, fields)
 
@@ -759,6 +774,11 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                             dmask |= 1 << slot_
                     if dmask:
                         sim.debug_set_player_fields(i_, {"slash_disc_touch_mask": dmask})
+            if "interp_factor" in b:
+                sim.debug_set_step_timing(
+                    float(b["interp_factor"]),
+                    float(b["update_dt_sum"]) if "update_dt_sum" in b else -1.0,
+                )
             sim.step(act)
             full = sim.get_snapshot()
             # Deflect audit, split by cause, ticks where a disc was newly deflected:

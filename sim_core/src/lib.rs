@@ -535,6 +535,8 @@ impl SimCore {
     ) -> PyResult<()> {
         self.debug_set_player_pose(player_id, x, y, facing)?;
         let p = &mut self.world.players[player_id];
+        p.prev_x = x;
+        p.prev_y = y;
         p.vx = vx;
         p.vy = vy;
         p.vs_x = vx;
@@ -710,6 +712,8 @@ impl SimCore {
                 "phasing_wall" => p.phasing_wall = v.extract()?,
                 "oob_timer" => p.oob_timer = v.extract()?,
                 "oob_duration" => p.oob_duration = v.extract()?,
+                "prev_x" => p.prev_x = v.extract()?,
+                "prev_y" => p.prev_y = v.extract()?,
                 "last_input_x" | "last_input_move_x" => p.last_input_x = v.extract()?,
                 "snap_aim_x" => {
                     let y = p.snap_aim.map(|a| a.1).unwrap_or(0.0);
@@ -763,6 +767,14 @@ impl SimCore {
             min_y,
             max_y,
         };
+    }
+
+    /// Parity harness: set Unity Update-phase interpolation factor and elapsed Update deltaTime
+    /// for the upcoming step (reset to deterministic defaults after step()).
+    #[pyo3(signature = (interp_factor, update_dt=-1.0))]
+    fn debug_set_step_timing(&mut self, interp_factor: f32, update_dt: f32) {
+        self.world.interp_factor = interp_factor;
+        self.world.update_dt = update_dt;
     }
 
     /// Parity hook: read full player state dictionary (pd units).

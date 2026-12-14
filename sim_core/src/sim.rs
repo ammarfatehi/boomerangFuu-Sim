@@ -254,6 +254,20 @@ impl SimWorld {
             }
         }
 
+        // Snapshot Update-phase InterpolatedTransform positions (InterpolatedTransform.cs:87)
+        // before step 2 action triggers (Attack/Dash call RotateSnapTo -> ForgetPreviousTransforms).
+        let use_interp = self.interp_factor < 1.0;
+        let alpha = self.interp_factor.clamp(0.0, 1.0);
+        let mut oob_check_pos = [(0.0f32, 0.0f32); NUM_PLAYERS];
+        for i in 0..NUM_PLAYERS {
+            let p = &self.players[i];
+            oob_check_pos[i] = if use_interp {
+                (p.prev_x + (p.x - p.prev_x) * alpha, p.prev_y + (p.y - p.prev_y) * alpha)
+            } else {
+                (p.x, p.y)
+            };
+        }
+
         // 2. PlayerInput.Update action triggers (Attack -> Dash -> Throw/Aim/Retrieve)
         // Newly spawned discs are flagged `spawned_this_tick` so their first Disc.FixedUpdate
         // runs on the following tick (matching Unity Update -> next FixedUpdate).
@@ -262,6 +276,11 @@ impl SimWorld {
                 continue;
             }
             self.step_player_input_actions(i, actions[i], dt);
+        }
+        // Position entering this FixedUpdate (either pos_{t-1} or ForgetPreviousTransforms snap).
+        let mut post_update_pos = [(0.0f32, 0.0f32); NUM_PLAYERS];
+        for i in 0..NUM_PLAYERS {
+            post_update_pos[i] = (self.players[i].x, self.players[i].y);
         }
 
         // Melee/Disarm colliders live in Box2D's contact pass this step: every trigger they
@@ -331,7 +350,16 @@ impl SimWorld {
         self.step_sudden_death(dt);
 
         // 9. Out-of-bounds death timer (Player.CheckIfPlayerIsInBounds)
-        self.step_out_of_bounds(dt);
+        self.step_out_of_bounds(dt, use_interp, &oob_check_pos);
+
+        // Save previous FixedUpdate positions for next tick's InterpolatedTransform replay and
+        // reset per-step replay timing overrides to deterministic defaults.
+        for i in 0..NUM_PLAYERS {
+            self.players[i].prev_x = post_update_pos[i].0;
+            self.players[i].prev_y = post_update_pos[i].1;
+        }
+        self.interp_factor = 1.0;
+        self.update_dt = -1.0;
 
         // 11. Round end check
         let mut alive_count = 0usize;
@@ -468,6 +496,18 @@ impl SimWorld {
         } else {
             p.push_timer = 0.0;
             p.push_strength = 0.0;
+        }
+    }
+
+    #[inline]
+    fn apply_update_interp_forget(&mut self, idx: usize) {
+        if self.interp_factor < 1.0 {
+            let a = self.interp_factor.clamp(0.0, 1.0);
+            let p = &mut self.players[idx];
+            p.x = p.prev_x + (p.x - p.prev_x) * a;
+            p.y = p.prev_y + (p.y - p.prev_y) * a;
+            p.prev_x = p.x;
+            p.prev_y = p.y;
         }
     }
 
@@ -617,6 +657,7 @@ impl SimWorld {
                     (self.players[idx].facing.cos(), self.players[idx].facing.sin())
                 };
 
+                self.apply_update_interp_forget(idx);
                 self.rotate_snap_to(idx, lx, ly);
                 let stop_on_haz = !self.is_lunge_safe(idx, lx, ly);
 
@@ -783,6 +824,7 @@ impl SimWorld {
                         p.slashing = false;
                     }
                 }
+                self.apply_update_interp_forget(idx);
                 self.rotate_snap_to(idx, dx, dy);
 
                 let px = self.players[idx].x;
@@ -4812,7 +4854,13 @@ impl SimWorld {
     /// Player.CheckIfPlayerIsInBounds (Player.cs:1528-1584) + LevelManager.IsInBounds (LevelManager.cs:619):
     /// Strict interior is in bounds; while OOB, decrement remaining timer while > 0, and die on the
     /// next tick once <= 0 (181 ticks at 60Hz for 3.0s normal, 226 ticks for 3.75s while shrinking).
-    fn step_out_of_bounds(&mut self, dt: f32) {
+    fn step_out_of_bounds(&mut self, dt: f32, use_interp: bool, oob_check_pos: &[(f32, f32); NUM_PLAYERS]) {
+        let step_dt = if self.update_dt >= 0.0 { self.update_dt } else { dt };
+        if self.update_dt >= 0.0 && step_dt <= 0.0 {
+            // No Update() frame ran before this FixedUpdate (update_count == 0), so
+            // Player.CheckIfPlayerIsInBounds() did not execute on this tick.
+            return;
+        }
         let b = self.live_bounds.clone();
         let cause = if self.sd_shrink_started {
             "sudden_death"
@@ -4823,7 +4871,11 @@ impl SimWorld {
             if !self.players[i].alive {
                 continue;
             }
-            let (x, y) = (self.players[i].x, self.players[i].y);
+            let (x, y) = if use_interp {
+                oob_check_pos[i]
+            } else {
+                (self.players[i].x, self.players[i].y)
+            };
             if x <= b.min_x || x >= b.max_x || y <= b.min_y || y >= b.max_y {
                 if self.players[i].oob_timer <= 0.0 && self.sd_shrinking {
                     self.players[i].oob_duration = OOB_SHRINKING_DURATION_S;
@@ -4831,7 +4883,7 @@ impl SimWorld {
                 if self.players[i].oob_timer >= self.players[i].oob_duration - 1e-4 {
                     self.apply_lethal_hit(i, None, cause, true);
                 } else {
-                    self.players[i].oob_timer += dt;
+                    self.players[i].oob_timer += step_dt;
                 }
             } else {
                 self.players[i].oob_timer = 0.0;

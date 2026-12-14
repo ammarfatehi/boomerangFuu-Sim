@@ -198,9 +198,10 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             load_player(sim, ctx, hist, i, s, ad)
             if "aim_move_lag" not in p:
                 sim.debug_set_player_fields(s, {"aim_move_lag": estimate_aim_move_lag(hist, i, s)})
-            oob_t, oob_d = estimate_oob_state(hist, i, s, ad)
-            if oob_t > 0.0 or oob_d != 3.0:
-                sim.debug_set_player_fields(s, {"oob_timer": oob_t, "oob_duration": oob_d})
+            if "is_out_of_bounds" not in p:
+                oob_t, oob_d = estimate_oob_state(hist, i, s, ad)
+                if oob_t > 0.0 or oob_d != 3.0:
+                    sim.debug_set_player_fields(s, {"oob_timer": oob_t, "oob_duration": oob_d})
             fs = estimate_falls_saved(hist, i, s)
             if fs > 0:
                 sim.debug_set_player_fields(s, {"falls_saved": fs})
@@ -379,6 +380,11 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                         sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
                     apply_snap_aim(sim, pa["players"][p["slot"]], p, ad)
                 ids_before = {int(x["id"]) for x in sim.get_snapshot()["boomerangs"]}
+                if "interp_factor" in b:
+                    sim.debug_set_step_timing(
+                        float(b["interp_factor"]),
+                        float(b["update_dt_sum"]) if "update_dt_sum" in b else -1.0,
+                    )
                 sim.step(act)
                 adopt_bot_throws(sim, pa, b, ids_before, ad)
                 snap = sim.get_snapshot()

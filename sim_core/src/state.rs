@@ -118,6 +118,9 @@ pub struct Player {
     pub id: u8,
     pub x: f32,
     pub y: f32,
+    /// Previous FixedUpdate position (pd) for InterpolatedTransform replay when interp_factor < 1.
+    pub prev_x: f32,
+    pub prev_y: f32,
     pub vx: f32,
     pub vy: f32,
     pub facing: f32,
@@ -254,6 +257,8 @@ impl Player {
             id,
             x,
             y,
+            prev_x: x,
+            prev_y: y,
             vx: 0.0,
             vy: 0.0,
             facing,
@@ -802,6 +807,10 @@ pub struct SimWorld {
     pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
     /// Active playable boundary (LevelManager.levelBoundary): starts at arena.bounds, can shrink.
     pub live_bounds: Bounds,
+    /// Optional Unity Update-phase interpolation factor (default 1.0 = disabled in RL/training)
+    /// and Update deltaTime sum (default -1.0 = use FixedUpdate dt) for exact replay parity.
+    pub interp_factor: f32,
+    pub update_dt: f32,
     /// LevelManager sudden-death boundary shrink state (LevelManager.cs:33-65, 151-174, 746-792).
     pub sd_shrinking: bool,
     pub sd_shrink_started: bool,
@@ -876,6 +885,8 @@ impl SimWorld {
             switch_cd: Vec::new(),
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
             live_bounds: live_bounds.clone(),
+            interp_factor: 1.0,
+            update_dt: -1.0,
             sd_shrinking: false,
             sd_shrink_started: false,
             sd_shrink_timer: 0.0,
@@ -987,6 +998,8 @@ impl SimWorld {
         self.tick = 0;
         self.boom_prev = [(0, 0.0, 0.0, false); MAX_BOOMERANGS];
         self.live_bounds = self.arena.bounds.clone();
+        self.interp_factor = 1.0;
+        self.update_dt = -1.0;
         self.sd_shrinking = false;
         self.sd_shrink_started = false;
         self.sd_shrink_timer = 0.0;
