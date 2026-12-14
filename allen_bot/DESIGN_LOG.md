@@ -23,6 +23,8 @@ Speed facts (`data/game_constants.json`): walk 8.46 u/s; dash 33 u/s x 0.2 s (6.
 
 | D11 | 2026-12-13 | **Drop the far grid for v1.** Map input = near grid 15x15 + 16-32 rays (far sight) + my position + arena-ID one-hot (if Q1 = known maps) + zone. | Far-grid jobs already covered by rays, position, arena ID, player list, zone. Revisit if new maps appear or bot runs into dead ends. |
 
+| D12 | 2026-12-13 | Trajectory predictor comes **after** baseline (option A, A/B tested). Its danger output is **an extra channel on the same 15x15 near grid** (wall, pit, hazard, breakable, danger). | Same grid = path lines up with walls so the CNN sees bounces. Separate coarser danger map (e.g. 2 u/cell, ±15 u, ~0.4 s warning) only if bot reacts too late; disc list already gives long-range warning. |
+
 ## Planned observation (v1 target)
 
 - **Me**: pos, vel, facing, holding disc, dash cd, slash cd, throw charge, dashing, slashing, stun timer, invuln timer, falling/fall timer, oob timer, zone distance.
@@ -45,7 +47,7 @@ Speed facts (`data/game_constants.json`): walk 8.46 u/s; dash 33 u/s x 0.2 s (6.
 - **Q2**: Grid size / resolution / channels. **Proposal (2026-12-13, not yet confirmed):** two egocentric grids — near 11x11 @ 1 unit/cell (+-5 units, precise dodging/corners) + far 11x11 @ 4 units/cell (+-22 units, whole arena). ~4 channels (wall, out-of-bounds/pit, hazard, breakable) -> ~970 floats, small CNN. Scale facts: player radius 0.5 (1 unit wide); arenas ~24-50 x 24-43 units (`enclosed` smallest, `clouds` largest).
 - **Q3**: Custom obs in Python (from `get_snapshot`, slow) vs. Rust on this branch (fast, must merge main often) vs. ask `main` for a generic raw-state array API.
 
-- **Q4**: Disc trajectory predictor in v1 or later? Design: one Rust predictor (roll each flying disc ~0.5 s with the sim's own disc physics: bounces + return curve) feeding (a) per-disc numbers (time to closest approach, miss distance, wall-hit-first) and (b) near-grid danger channel. Claude recommends **v1** (38 u/s curving discs are hard to learn raw) + one short no-predictor run to compare.
+- **Q4**: Disc trajectory predictor in v1 or later? Design: one Rust predictor (roll each flying disc ~0.5 s with the sim's own disc physics: bounces + return curve) feeding (a) per-disc numbers (time to closest approach, miss distance, wall-hit-first) and (b) near-grid danger channel. **DECIDED 2026-12-13: option A** (baseline first, add predictor later as A/B test) -> see D12.
 
 ## Parked ideas (tangents to revisit)
 
