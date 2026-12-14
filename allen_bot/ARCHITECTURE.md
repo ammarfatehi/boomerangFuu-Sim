@@ -269,4 +269,19 @@ The tournament agent will be a custom Python class: numpy LSTM forward (no torch
   in states the teacher never visits). Fix: **DAgger** - student drives (teacher share beta 0.5 -> 0.06), the teacher labels
   every visited state, aggregate the newest 4 datasets, fine-tune. (`bc.py --init runs/bc2/bc.pt --dagger-iters 4`)
 
-**v2: BC v2 -> PPO** (critic warm-up 20 epochs, lr 3e-4, ent 0.003): running.
+
+**v1b final (stopped at 12M):** 0% vs aimbots, 8.8% vs chasers. PPO-from-scratch is the slowest path.
+
+**v2: BC v2 -> PPO** (critic warm-up 20 epochs, lr 3e-4, ent 0.003)
+- 4M: 0% / 1.9% (sampled). 8M: 0% aimbots, **15.7% vs chasers** (about chance), kills/seat 0.61, train win 10.7%. Best so far at equal steps.
+
+**DAgger** (4 iters from BC v2, teacher share 0.5 -> 0.06): student-driven lobbies won 43% -> 32% -> 30% -> 29% (stable).
+- Eval: 0% vs aimbots, ~10% vs chasers (sampled and greedy agree). Stick acc 63%.
+
+**Observability test: teacher with a FIXED arena size** (the obs never says how big the arena is; positions are normalized
+by arena w/h): aimbots 23% -> 13%, chasers 31% -> 35%. Arena scale matters somewhat vs aimbots, but it doesn't explain
+a 0% student. (The LSTM can in principle recover scale: player velocity is in absolute units, and normalized position change / velocity = 1/width.)
+
+**Diagnosis:** student kills/seat (0.29-0.31) ~ teacher (0.34), but student wins ~0. **Offense imitated, defense not.**
+Parry and dodge are rare, timing-critical events (0.18 s window); imitation under-weights them. PPO's survival-heavy reward
+(death -0.35, danger potential) targets exactly that. => **v3: DAgger -> PPO, 60M.** v1b stopped.
