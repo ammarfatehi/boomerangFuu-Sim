@@ -305,3 +305,21 @@ numbers so far).
 
 **v4 (launched):** init v2/best.pt, shaping fixed 0.5, **30% of opponent seats = frozen past snapshots** (pool of 8,
 recency-weighted, a new snapshot every 4M), critic warm-up 10 epochs.
+
+**Head-to-head eval** (`league_eval.py`, 128 matches/opponent, 1 seat vs 5, 95% CI; chance 16.7%):
+
+| checkpoint | vs aimbots (s / greedy) | vs chasers (s / greedy) | kills/seat vs chaser |
+|---|---|---|---|
+| v2 best (12M) | 3.4 / 2.7% | **10.0** / 11.6% | 0.56 |
+| v3 @ 20M | 4.4 / 6.7% | 19.6 / 19.2% | 0.89 |
+| **v3 @ ~30M** | **7.1** / 5.3% | **24.3 ±4.7** / 22.3% | **1.06** |
+| v4 (v2 + floor + self-play) @ 16M | 3.3 / 3.4% | 11.2 / 13.4% | 0.57 |
+| v5 (v3 + floor + self-play) @ 8M | 2.6 / 3.9% | 17.5 / 14.8% | 0.83 |
+
+Lessons:
+1. **Small evals lied.** v2's "21.6%" (n=125) is really 10% (n=311). Ship decisions must use league_eval.
+2. **Init quality matters more than shaping schedule.** The DAgger-initialized v3 survived shaping annealing to ~0
+   (improving the whole way), while the BC-initialized v2 collapsed. The shaping-floor fix was treating a symptom.
+3. **Self-play pool (30%) + fixed shaping hurt so far** (v4 < its init, v5 < its init). Past-self opponents are
+   currently weaker/more erratic than the scripted mix, so they dilute pressure. Revisit once the policy beats the scripted bots.
+-> v4, v5 stopped; v3 continues as the main line.
