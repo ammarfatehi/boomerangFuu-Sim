@@ -1,0 +1,239 @@
+"""allen-bot v2 tournament agent: pure-numpy obs v2 MLP + 4-frame stack + physics rollouts (no torch at play time).
+
+Contract (training/README.md on main):
+  - Class attribute `obs_version = 2` (269-float human-visible obs)
+  - Optional hook `on_round_start(map_info: dict)` receives static arena geometry (walls, size, center)
+  - `act(obs: (269,) float32) -> (5,) float32` and `reset() -> None`
+  - Strict CPU budget: mean < 5.0 ms and p95 < 5.0 ms (never imports torch or privileged critic state)
+
+Export actor-only weights once:
+    python -m allen_bot.submission_v2 export runs/ppo_v2/best.pt allen_bot/weights_v2.npz
+
+Validate:
+    python scripts/validate_agent.py --agent allen_bot/submission_v2.py:AllenBotV2 --with-env
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+# Tiny matrices: BLAS threading only adds overhead/contention. Must be set before numpy loads BLAS.
+for _v in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
+
+import numpy as np
+
+from allen_bot.features import (
+    DISC_FEAT_DIM,
+    DISC_SLICE_END,
+    DISC_SLICE_START,
+    FeatureExtractor,
+    OPP_FEAT_DIM,
+    OPP_SLICE_END,
+    OPP_SLICE_START,
+    SELF_ENV_DIM,
+)
+from allen_bot.physics import ArenaWalls
+
+N_DIRS = 16
+DIRS = np.concatenate(
+    [
+        np.stack(
+            [
+                np.cos(np.arange(N_DIRS) * 2.0 * np.pi / N_DIRS),
+                np.sin(np.arange(N_DIRS) * 2.0 * np.pi / N_DIRS),
+            ],
+            axis=1,
+        ),
+        np.zeros((1, 2)),
+    ],
+    axis=0,
+).astype(np.float32)
+NVEC = (17, 2, 2, 2)
+OBS_DIM_V2 = 269
+N_OPP, N_DISC = 5, 12
+NEAR_OPP, NEAR_DISC = 2, 3
+DEFAULT_WEIGHTS = Path(__file__).with_name("weights_v2.npz")
+
+
+def _erf(x: np.ndarray) -> np.ndarray:
+    # Abramowitz-Stegun 7.1.26, max abs error 1.5e-7; keep everything float32 (no float64 scalars)
+    s = np.sign(x)
+    a = np.abs(x)
+    t = np.float32(1.0) / (np.float32(1.0) + np.float32(0.3275911) * a)
+    poly = (
+        (
+            (
+                (np.float32(1.061405429) * t - np.float32(1.453152027)) * t
+                + np.float32(1.421413741)
+            )
+            * t
+            - np.float32(0.284496736)
+        )
+        * t
+        + np.float32(0.254829592)
+    ) * t
+    y = np.float32(1.0) - poly * np.exp(-(a * a))
+    return s * y
+
+
+def _gelu_exact(x: np.ndarray) -> np.ndarray:
+    return np.float32(0.5) * x * (np.float32(1.0) + _erf(x * np.float32(0.7071067811865476)))
+
+
+class AllenBotV2:
+    """Pure-numpy obs v2 submission with 4-frame stack, ID-aligned history, and wall-aware physics rollouts."""
+
+    obs_version = 2
+
+    def __init__(
+        self,
+        weights_path: str | Path = DEFAULT_WEIGHTS,
+        frame_skip: int = 2,
+        greedy: bool = True,
+        seed: int = 0,
+    ) -> None:
+        self.w: dict[str, np.ndarray] = {}
+        with np.load(weights_path) as w:
+            for k in w.files:
+                v = w[k].astype(np.float32, copy=False)
+                # Pre-transpose every 2D Linear weight to a contiguous (in, out) matrix once
+                self.w[k] = np.ascontiguousarray(v.T) if k.endswith(".weight") and v.ndim == 2 else np.ascontiguousarray(v)
+        self.frame_skip = int(frame_skip)
+        self.greedy = bool(greedy)
+        self.seed = int(seed)
+
+        # Static arena cache keyed by arena_id so repeated rounds compile ArenaWalls once
+        self._walls_cache: dict[str, ArenaWalls] = {}
+        self._arena_wh = np.array([[32.0, 32.0]], dtype=np.float32)
+        self._arena_center = np.array([[0.0, 0.0]], dtype=np.float32)
+        self._arena_walls: ArenaWalls | None = None
+
+        self.fe = FeatureExtractor(num_agents=1, frame_skip=self.frame_skip)
+        self.reset()
+
+    def reset(self) -> None:
+        # Re-seed per episode for strict validator determinism after reset()
+        self.rng = np.random.default_rng(self.seed)
+        self.fe.reset_all()
+        self.tick = 0
+        self.last = np.zeros(5, dtype=np.float32)
+
+    def on_round_start(self, map_info: dict) -> None:
+        """Receive static arena geometry once per round (training/README.md map_info contract)."""
+        if not isinstance(map_info, dict):
+            return
+        size = map_info.get("size")
+        if size is not None and len(size) == 2:
+            self._arena_wh = np.array([[float(size[0]), float(size[1])]], dtype=np.float32)
+        center = map_info.get("center")
+        if center is not None and len(center) == 2:
+            self._arena_center = np.array([[float(center[0]), float(center[1])]], dtype=np.float32)
+        aid = map_info.get("arena_id")
+        if isinstance(aid, str) and aid in self._walls_cache:
+            self._arena_walls = self._walls_cache[aid]
+        else:
+            walls = ArenaWalls.from_map_info(map_info)
+            if isinstance(aid, str):
+                self._walls_cache[aid] = walls
+            self._arena_walls = walls
+        # Ensure fresh frame stack & tracked timers for the new round
+        self.fe.reset_all()
+        self.tick = 0
+        self.last = np.zeros(5, dtype=np.float32)
+
+    # --- Pure-numpy layers matching allen_bot.policy.ObsV2Encoder + actor_heads
+    def _lin(self, name: str, x: np.ndarray) -> np.ndarray:
+        return x @ self.w[name + ".weight"] + self.w[name + ".bias"]
+
+    def _entity(self, prefix: str, x: np.ndarray, exists: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        h = _gelu_exact(self._lin(prefix + ".net.0", x))
+        h = _gelu_exact(self._lin(prefix + ".net.2", h)) * exists[:, None]
+        cnt = max(float(exists.sum()), 1.0)
+        mean = h.sum(axis=0) / np.float32(cnt)
+        if exists.any():
+            mx = np.where(exists[:, None] > 0.0, h, np.float32(-1e4)).max(axis=0)
+        else:
+            mx = np.zeros(h.shape[1], dtype=np.float32)
+        return np.concatenate([mean, mx]), h
+
+    def _encode_features(self, feat: np.ndarray) -> np.ndarray:
+        me_env = feat[:SELF_ENV_DIM]
+        opp = feat[OPP_SLICE_START:OPP_SLICE_END].reshape(N_OPP, OPP_FEAT_DIM)
+        opp_e = (opp[:, 4] > 0.5).astype(np.float32)
+        disc = feat[DISC_SLICE_START:DISC_SLICE_END].reshape(N_DISC, DISC_FEAT_DIM)
+        disc_e = (disc[:, 6] > 0.5).astype(np.float32)
+
+        opp_pool, opp_h = self._entity("actor_enc.opp_enc", opp, opp_e)
+        disc_pool, disc_h = self._entity("actor_enc.disc_enc", disc, disc_e)
+        me_h = _gelu_exact(self._lin("actor_enc.self_enc.0", me_env))
+        x = np.concatenate(
+            [me_h, opp_pool, disc_pool, opp_h[:NEAR_OPP].reshape(-1), disc_h[:NEAR_DISC].reshape(-1)]
+        )
+        x = _gelu_exact(self._lin("actor_enc.trunk.0", x))
+        return _gelu_exact(self._lin("actor_enc.trunk.2", x)).astype(np.float32, copy=False)
+
+    def logits_from_features(self, feat: np.ndarray) -> list[np.ndarray]:
+        hid = self._encode_features(feat)
+        return [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
+
+    def logits(self, obs: np.ndarray) -> list[np.ndarray]:
+        obs = np.clip(
+            np.nan_to_num(np.asarray(obs, dtype=np.float32).reshape(-1), nan=0.0, posinf=10.0, neginf=-10.0),
+            -10.0,
+            10.0,
+        )
+        feat = self.fe.transform(
+            obs[None, :],
+            self._arena_wh,
+            arena_walls=self._arena_walls,
+            arena_centers=self._arena_center,
+        )[0]
+        return self.logits_from_features(feat)
+
+    def _decide(self, obs: np.ndarray) -> np.ndarray:
+        out: list[int] = []
+        for lg, n in zip(self.logits(obs), NVEC):
+            if self.greedy:
+                out.append(int(np.argmax(lg)))
+            else:
+                p = np.exp(lg - lg.max())
+                cdf = np.cumsum(p)
+                out.append(min(int(np.searchsorted(cdf, self.rng.random() * cdf[-1], side="right")), n - 1))
+        a = np.zeros(5, dtype=np.float32)
+        a[0:2] = DIRS[out[0]]
+        a[2:5] = out[1:4]
+        return a
+
+    def act(self, obs: np.ndarray) -> np.ndarray:
+        if self.tick % self.frame_skip == 0:
+            self.last = self._decide(obs)
+        self.tick += 1
+        return self.last.copy()
+
+
+def export(ckpt: str, out: str) -> None:
+    """Export ONLY actor weights (`actor_enc.*`, `actor_heads.*`) to a pure-numpy `.npz` archive."""
+    import torch
+
+    sd = torch.load(ckpt, map_location="cpu", weights_only=True)
+    actor_arrays = {
+        k: v.detach().cpu().numpy().astype(np.float32)
+        for k, v in sd.items()
+        if k.startswith(("actor_enc.", "actor_heads."))
+    }
+    if not actor_arrays:
+        raise ValueError(f"No actor_enc/actor_heads tensors found in {ckpt}")
+    np.savez(out, **actor_arrays)
+    total_params = sum(a.size for a in actor_arrays.values())
+    print(f"wrote {out} ({len(actor_arrays)} actor tensors, {total_params:,} params; critic excluded)")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "export":
+        export(sys.argv[2], sys.argv[3])
+    else:
+        print("Usage: python -m allen_bot.submission_v2 export <ckpt.pt> <out.npz>")
+        raise SystemExit(1)
