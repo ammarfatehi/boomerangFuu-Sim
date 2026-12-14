@@ -483,8 +483,12 @@ def main() -> None:
                 **{f"loss/{k}": v for k, v in upd_stats.items()},
             }
             if recent:
-                for k in ("win", "learner_return", "kills"):
+                for k in ("win", "learner_return", "kills", "throws", "parries"):
                     rec[f"train/{k}"] = float(np.mean([r[k] for r in recent if k in r]))
+                tot_d = sum(r.get("deaths", 0.0) for r in recent)
+                tot_ud = sum(r.get("unarmed_deaths", 0.0) for r in recent)
+                if tot_d > 0:
+                    rec["train/unarmed_death_frac"] = float(tot_ud / tot_d)
             rec["train/episodes_window"] = len(recent)
 
             if global_step >= next_eval or global_step >= args.total:
