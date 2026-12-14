@@ -103,8 +103,9 @@ class AllenBot:
                 out.append(int(np.argmax(logits)))
             else:
                 p = np.exp(logits - logits.max())
-                p /= p.sum()
-                out.append(int(self.rng.choice(n, p=p)))
+                cdf = np.cumsum(p)
+                # inverse-CDF sample: ~50x faster than rng.choice(p=...) for tiny distributions
+                out.append(min(int(np.searchsorted(cdf, self.rng.random() * cdf[-1], side="right")), n - 1))
         a = np.zeros(5, np.float32)
         a[0:2] = DIRS[out[0]]
         a[2:5] = out[1:4]
