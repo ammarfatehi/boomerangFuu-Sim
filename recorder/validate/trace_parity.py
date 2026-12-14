@@ -312,7 +312,10 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                     s = p["slot"]
                     sp = snap["players"][s]
                     real_alive = p["state"] == "Alive"
-                    if real_alive != bool(sp["alive"]):
+                    # out of play: the real game leaves Alive when a fall starts; the sim keeps
+                    # alive=True during the fall with falling=True
+                    sim_in_play = bool(sp["alive"]) and not bool(sp.get("falling"))
+                    if real_alive != sim_in_play:
                         alive_miss[k] += 1
                         stop = True
                         # how far this player had drifted, and the nearest real disc
