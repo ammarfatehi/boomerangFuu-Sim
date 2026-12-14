@@ -264,13 +264,14 @@ class Trials:
 
 def parry_grid(minutes: float, map_name: str = "LevelEnclosed") -> None:
     """Parry timing grid: slot 1 throws at slot 0 from ~8 wu at a random charge; slot 0 slashes
-    toward the disc at a swept offset (-14..+4 ticks) around its predicted arrival. Slots 2/3 park
-    in far corners. Misses kill slot 0 (new round); hits give parry/clash data."""
+    toward the disc 0-8 ticks before its predicted arrival. 2-player match: a miss kills slot 0
+    and ends the round; hits give parry/clash data."""
     b = Bridge()
     rng = random.Random(int(time.time()))
     end = time.time() + minutes * 60
     b.send({"cmd": "subscribe"})
-    b.send({"cmd": "start_match", "bots": 4, "difficulty": "easy", "map": map_name,
+    # 2 players: a miss kills slot 0 and ends the round (with 4, the parked pair kept it going forever)
+    b.send({"cmd": "start_match", "bots": 2, "difficulty": "easy", "map": map_name,
             "powerups": False, "homing": False, "record": True, "showcase": False})
     rnd = None
     last_cont = 0.0
@@ -298,16 +299,20 @@ def parry_grid(minutes: float, map_name: str = "LevelEnclosed") -> None:
             continue
         if s.get("round") != rnd:
             rnd = s.get("round")
-            b.send({"cmd": "take_control", "slots": [0, 1, 2, 3], "delay_ticks": 0})
+            b.send({"cmd": "take_control", "slots": [0, 1], "delay_ticks": 0})
             b.wait_ticks(2)
-            steer(2, (-16.0, 16.0), n=120)
-            steer(3, (16.0, 16.0), n=120)
         p0, p1 = b.player(0), b.player(1)
         if not p0 or not p1 or p0["state"] != "Alive" or p1["state"] != "Alive":
             b.wait_ticks(10)
             continue
         if p1["boomerangs_held"] < 1:
-            b.wait_ticks(10)
+            # walk slot 1 to its loose disc so the loop doesn't wait forever
+            mine = next((x for x in (b.state or {}).get("discs", []) if x["owner_id"] == p1["id"]
+                         and x["movement"] == "Dropped"), None)
+            if mine:
+                steer(1, tuple(mine["pos"]), tol=0.8, n=240)
+            else:
+                b.wait_ticks(10)
             continue
         cx, cy = rng.uniform(-6, 6), rng.uniform(-8, 2)
         ang = rng.uniform(-math.pi, math.pi)
@@ -317,7 +322,7 @@ def parry_grid(minutes: float, map_name: str = "LevelEnclosed") -> None:
         x0, y0 = pos(0); x1, y1 = pos(1)
         d = unit(x0 - x1, y0 - y1)
         hold = rng.choice((1, 18, 36, 60))
-        offset = rng.randint(-14, 4)
+        offset = rng.randint(-8, 0)  # fire 0-8 ticks before arrival: earlier swings end (12 active ticks) before the disc gets there
         b.act(1, d, throw_held=True)
         b.wait_ticks(max(1, hold))
         b.act(1, d, throw_held=False)
