@@ -21,6 +21,7 @@ from bfu_sim._sim_core import VecSimCore
 from training.map_info import build_map_info
 from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
+from allen_bot.features import FeatureExtractor
 from allen_bot.reward import RewardCfg, potential, sparse
 
 N_DIRS = 16
@@ -59,14 +60,20 @@ class AllenVecEnv:
         snapshot_pool=None,
         snapshot_prob: float = 0.0,
         obs_version: int = 2,
+        use_features: bool | None = None,
     ) -> None:
         const, jsons, self.arena_wh = load_world()
         self.const_dict = json.loads(const)
         self.arena_infos = [build_map_info(json.loads(j), self.const_dict) for j in jsons]
         self.obs_version = int(obs_version)
-        self.obs_dim = OBS_DIM_V2 if self.obs_version == 2 else OBS_DIM_V1
+        self.raw_obs_dim = OBS_DIM_V2 if self.obs_version == 2 else OBS_DIM_V1
+        self.use_features = (self.obs_version == 2) if use_features is None else bool(use_features)
+        if self.use_features and self.obs_version != 2:
+            raise ValueError("use_features=True requires obs_version=2")
         self.N, self.L = num_envs, learner_seats
         self.num_agents = num_envs * learner_seats
+        self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip) if self.use_features else None
+        self.obs_dim = self.fe.total_dim if self.fe is not None else self.raw_obs_dim
         self.vec = VecSimCore(
             const,
             jsons,
@@ -104,6 +111,9 @@ class AllenVecEnv:
         self.ep_ret = np.zeros((num_envs, learner_seats), dtype=np.float64)
         self.ep_kills = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.info_buf: list[dict] = []
+        self._feat_obs: np.ndarray | None = None
+        if self.fe is not None:
+            self._refresh_features(reset_mask=np.ones(self.num_agents, dtype=bool))
 
     # ------------------------------------------------------------------
     def _draw_opponents(self, e: int) -> None:
@@ -121,8 +131,20 @@ class AllenVecEnv:
             self.bot_types[e, s] = (OPP_AIMBOT, OPP_CHASER, OPP_SPAMMER)[kind]
             self.aimbot_bucket[e, s] = self.rng.integers(len(self.aimbots))
 
+    def _refresh_features(self, reset_mask: np.ndarray | None = None) -> np.ndarray:
+        assert self.fe is not None
+        wh_rep = np.repeat(self.arena_wh[self.get_arena_indices()], self.L, axis=0)
+        raw = self.obs[:, : self.L].reshape(-1, self.raw_obs_dim)
+        self._feat_obs = self.fe.transform(
+            raw, wh_rep, alive_mask=self.alive.reshape(-1), reset_mask=reset_mask
+        )
+        return self._feat_obs
+
     def learner_obs(self) -> np.ndarray:
-        o = self.obs[:, : self.L].reshape(-1, self.obs_dim).copy()
+        if self.fe is not None:
+            assert self._feat_obs is not None
+            return self._feat_obs.copy()
+        o = self.obs[:, : self.L].reshape(-1, self.raw_obs_dim).copy()
         o[~self.alive.reshape(-1)] = 0.0
         return o
 
@@ -191,7 +213,7 @@ class AllenVecEnv:
         if self.is_snap.any():  # snapshot opponents decide at the same rate as the learner and hold
             e_idx, s_idx = np.nonzero(self.is_snap)
             self.snap_act[e_idx, s_idx] = self.pool.act(self.obs[e_idx, s_idx], e_idx, s_idx, self.snap_idx[e_idx, s_idx])
-        obs_start = self.obs[:, :L].reshape(-1, self.obs_dim).copy()
+        obs_start = self.obs[:, :L].reshape(-1, self.raw_obs_dim).copy()
         alive_start = self.alive.copy()
         sparse_r = np.zeros((N, L), dtype=np.float32)
         ended = np.zeros(N, dtype=bool)          # match finished during this decision
@@ -226,7 +248,7 @@ class AllenVecEnv:
             self._update_opp_cooldowns(obs2, fin)
         alive_end = self.alive & ~ended[:, None]
         phi0 = np.where(alive_start.reshape(-1), potential(obs_start, np.repeat(wh, L, 0), self.cfg), 0.0)
-        phi1 = np.where(alive_end.reshape(-1), potential(end_obs.reshape(-1, self.obs_dim), np.repeat(wh, L, 0), self.cfg), 0.0)
+        phi1 = np.where(alive_end.reshape(-1), potential(end_obs.reshape(-1, self.raw_obs_dim), np.repeat(wh, L, 0), self.cfg), 0.0)
         shaped = (self.cfg.gamma * phi1 - phi0).reshape(N, L) * self.shaping_scale
         r = np.where(alive_start, sparse_r + shaped, 0.0)
         terminal = alive_start & (died | ended[:, None])
@@ -234,6 +256,8 @@ class AllenVecEnv:
         mask = alive_start
         self.ep_ret += r
         self.alive = np.where(ended[:, None], True, self.alive)  # matches that ended auto-reset
+        if self.fe is not None:
+            self._refresh_features(reset_mask=np.repeat(ended, L))
         return self.learner_obs(), r.reshape(-1).astype(np.float32), terminal.reshape(-1), \
             truncated.reshape(-1), mask.reshape(-1)
 

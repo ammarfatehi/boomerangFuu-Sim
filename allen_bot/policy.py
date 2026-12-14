@@ -1,11 +1,12 @@
-"""allen-bot policy network (private policy branch, obs v2 MLP — no LSTM).
+"""allen-bot policy network (private policy branch, obs v2 MLP + 4-frame stack + engineered features).
 
-Obs v2 (269 floats):
-    self      [0:14]    x, y, vx, vy, P(9), player_id(dropped)
-    opponents [14:89]   5 x 15  (nearest first; player_id at col 14 dropped)
-    discs     [89:233]  12 x 12 (nearest first; owner_id at col 8 & id_tag at col 11 dropped)
-    rays      [233:265] 16 x (wall_dist, hazard_dist)
-    world     [265:269] zone_r, zone_cx, zone_cy, players_alive
+Supports:
+  - Stacked + engineered feature layout from `allen_bot.features` (`obs_dim == TOTAL_FEAT_DIM`, default)
+  - Raw obs v2 layout (`obs_dim == 269`) for ablations/tests
+
+No LSTM (D25): 4-frame stack + ID-aligned opponent/disc history + engineered features make the
+policy pure feed-forward MLP with shared per-entity encoders (opponents, discs) + masked mean/max
+pooling + nearest-slot embeddings -> trunk MLP(256->256).
 
 Actor and critic use separate encoders/trunks so extra critic epochs never perturb actor logits,
 and to prepare cleanly for the privileged critic (step 5).
@@ -19,11 +20,21 @@ import torch.nn as nn
 from torch.distributions import Categorical
 
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2
+from allen_bot.features import (
+    DISC_FEAT_DIM,
+    DISC_SLICE_END,
+    DISC_SLICE_START,
+    OPP_FEAT_DIM,
+    OPP_SLICE_END,
+    OPP_SLICE_START,
+    SELF_ENV_DIM,
+    TOTAL_FEAT_DIM,
+)
 
-N_OPP, OPP_RAW_W, OPP_FEAT_W = 5, 15, 14
-N_DISC, DISC_RAW_W, DISC_FEAT_W = 12, 12, 10
-SELF_FEAT_W = 13
-ENV_FEAT_W = 36
+N_OPP, OPP_RAW_W, OPP_RAW_FEAT_W = 5, 15, 14
+N_DISC, DISC_RAW_W, DISC_RAW_FEAT_W = 12, 12, 10
+SELF_RAW_W = 13
+ENV_RAW_W = 36
 EMB = 64
 HIDDEN = 256
 NEAR_OPP, NEAR_DISC = 2, 3
@@ -52,42 +63,63 @@ class EntityEncoder(nn.Module):
 
 
 class ObsV2Encoder(nn.Module):
-    def __init__(self, hidden: int = HIDDEN, emb: int = EMB):
+    """Entity-MLP encoder supporting both stacked engineered features (default) and raw obs v2 (269)."""
+
+    def __init__(self, hidden: int = HIDDEN, emb: int = EMB, obs_dim: int = TOTAL_FEAT_DIM):
         super().__init__()
-        self.opp_enc = EntityEncoder(OPP_FEAT_W, emb)
-        self.disc_enc = EntityEncoder(DISC_FEAT_W, emb)
-        self.self_enc = nn.Sequential(layer(SELF_FEAT_W + ENV_FEAT_W, 128), nn.GELU())
+        self.obs_dim = obs_dim
+        self.is_raw_v2 = obs_dim == OBS_DIM_V2
+        if self.is_raw_v2:
+            self_in = SELF_RAW_W + ENV_RAW_W
+            opp_in = OPP_RAW_FEAT_W
+            disc_in = DISC_RAW_FEAT_W
+        else:
+            if obs_dim != TOTAL_FEAT_DIM:
+                raise ValueError(f"Unsupported obs_dim={obs_dim}; expected {TOTAL_FEAT_DIM} or {OBS_DIM_V2}")
+            self_in = SELF_ENV_DIM
+            opp_in = OPP_FEAT_DIM
+            disc_in = DISC_FEAT_DIM
+
+        self.opp_enc = EntityEncoder(opp_in, emb)
+        self.disc_enc = EntityEncoder(disc_in, emb)
+        self.self_enc = nn.Sequential(layer(self_in, 128), nn.GELU())
         trunk_in = 128 + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
         self.trunk = nn.Sequential(layer(trunk_in, hidden), nn.GELU(), layer(hidden, hidden), nn.GELU())
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         obs = obs.float()
         B = obs.shape[0]
-        me = obs[:, 0:13]
-        env = torch.cat([obs[:, 233:268], obs[:, 268:269] * (1.0 / 6.0)], dim=-1)
-        opp_raw = obs[:, 14:89].reshape(B, N_OPP, OPP_RAW_W)
-        opp_exists = opp_raw[:, :, 4] > 0.5
-        opp = opp_raw[:, :, 0:14]
+        if self.is_raw_v2:
+            me_env = torch.cat([obs[:, 0:13], obs[:, 233:268], obs[:, 268:269] * (1.0 / 6.0)], dim=-1)
+            opp_raw = obs[:, 14:89].reshape(B, N_OPP, OPP_RAW_W)
+            opp_exists = opp_raw[:, :, 4] > 0.5
+            opp = opp_raw[:, :, 0:14]
 
-        disc_raw = obs[:, 89:233].reshape(B, N_DISC, DISC_RAW_W)
-        disc_exists = disc_raw[:, :, 6] > 0.5
-        disc = torch.cat([disc_raw[:, :, 0:8], disc_raw[:, :, 9:11]], dim=-1)
+            disc_raw = obs[:, 89:233].reshape(B, N_DISC, DISC_RAW_W)
+            disc_exists = disc_raw[:, :, 6] > 0.5
+            disc = torch.cat([disc_raw[:, :, 0:8], disc_raw[:, :, 9:11]], dim=-1)
+        else:
+            me_env = obs[:, :SELF_ENV_DIM]
+            opp = obs[:, OPP_SLICE_START:OPP_SLICE_END].reshape(B, N_OPP, OPP_FEAT_DIM)
+            opp_exists = opp[:, :, 4] > 0.5
+            disc = obs[:, DISC_SLICE_START:DISC_SLICE_END].reshape(B, N_DISC, DISC_FEAT_DIM)
+            disc_exists = disc[:, :, 6] > 0.5
 
         opp_pool, opp_h = self.opp_enc(opp, opp_exists)
         disc_pool, disc_h = self.disc_enc(disc, disc_exists)
         near = torch.cat([opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
-        x = torch.cat([self.self_enc(torch.cat([me, env], dim=-1)), opp_pool, disc_pool, near], dim=-1)
+        x = torch.cat([self.self_enc(me_env), opp_pool, disc_pool, near], dim=-1)
         return self.trunk(x)
 
 
 class AllenPolicy(nn.Module):
-    def __init__(self, hidden: int = HIDDEN, obs_dim: int = OBS_DIM_V2):
+    def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM):
         super().__init__()
         self.hidden_size = hidden
         self.obs_dim = obs_dim
-        self.actor_enc = ObsV2Encoder(hidden)
+        self.actor_enc = ObsV2Encoder(hidden, obs_dim=obs_dim)
         self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in ACTION_NVEC])
-        self.critic_enc = ObsV2Encoder(hidden)
+        self.critic_enc = ObsV2Encoder(hidden, obs_dim=obs_dim)
         self.critic_head = layer(hidden, 1, std=1.0)
 
     def actor_parameters(self):
