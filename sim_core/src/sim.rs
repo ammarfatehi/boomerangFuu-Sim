@@ -57,7 +57,10 @@ const RAW_MELEE_VERTS: [(f32, f32); 9] = [
     (-1.1031315, -0.0864089),
     (-1.1599835, 0.15738079),
 ];
-const OOB_DURATION_S: f32 = 3.0; // Player.outOfBoundsDuration (3.75 while boundary shrinks)
+const OOB_DURATION_S: f32 = 3.0; // Player.outOfBoundsDuration (normal)
+const OOB_SHRINKING_DURATION_S: f32 = 3.75; // Player.outOfBoundsDuration while boundary shrinks (Player.cs:1537)
+const LEVEL_BOUNDARY_SHRINK_SPEED_WU: f32 = 7.0; // LevelManager.levelBoundaryShrinkSpeed (LevelManager.cs:49)
+const LEVEL_BOUNDARY_SHRUNK_WIDTH_WU: f32 = 10.0; // LevelManager.levelBoundaryShrunkWidth (LevelManager.cs:53)
 const FALL_AFFORDANCE_S: f32 = 0.33; // Actor.fallAffordance = 0.33f
 const FALL_DURATION_WATER_S: f32 = 0.66; // Actor.fallDuration = 0.66f (water)
 const FALL_DURATION_CLIFF_S: f32 = 0.74; // Actor.fallDuration = 0.74f (cliff)
@@ -320,11 +323,11 @@ impl SimWorld {
         // 7. Power-up book spawning & pickup
         self.step_powerups(dt);
 
-        // 8. Out-of-bounds death timer (Player.CheckIfPlayerIsInBounds)
-        self.step_out_of_bounds(dt);
-
-        // 10. Sudden-death shrinking zone
+        // 8. Sudden-death shrinking boundary (LevelManager.Update, before Player.CheckIfPlayerIsInBounds)
         self.step_sudden_death(dt);
+
+        // 9. Out-of-bounds death timer (Player.CheckIfPlayerIsInBounds)
+        self.step_out_of_bounds(dt);
 
         // 11. Round end check
         let mut alive_count = 0usize;
@@ -4769,19 +4772,46 @@ impl SimWorld {
         }
     }
 
+    /// Unity LevelManager.shrinkCurve (LevelManager.cs:156): flat 0 for u <= 0.08, then
+    /// two-segment cubic easing to 1.0 at u = 1.0 (fit to recorded boundary_size to < 5e-6).
+    #[inline]
+    fn shrink_curve(u: f32) -> f32 {
+        if u <= 0.08 {
+            return 0.0;
+        }
+        if u >= 1.0 {
+            return 1.0;
+        }
+        if u <= 0.90 {
+            let s = u - 0.08;
+            (((0.06980926 * s + 1.1924000) * s + 0.09332792) * s - 0.00013185).clamp(0.0, 1.0)
+        } else {
+            let s = u - 0.90;
+            (((51.658388 * s - 18.663964) * s + 2.1832017) * s + 0.9166609).clamp(0.0, 1.0)
+        }
+    }
+
     /// Player.CheckIfPlayerIsInBounds (Player.cs:1528-1584) + LevelManager.IsInBounds (LevelManager.cs:619):
     /// Strict interior is in bounds; while OOB, decrement remaining timer while > 0, and die on the
     /// next tick once <= 0 (181 ticks at 60Hz for 3.0s normal, 226 ticks for 3.75s while shrinking).
     fn step_out_of_bounds(&mut self, dt: f32) {
         let b = self.live_bounds.clone();
+        let cause = if self.sd_shrink_started {
+            "sudden_death"
+        } else {
+            "out_of_bounds"
+        };
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
             }
             let (x, y) = (self.players[i].x, self.players[i].y);
             if x <= b.min_x || x >= b.max_x || y <= b.min_y || y >= b.max_y {
+                if self.players[i].oob_timer <= 0.0 && self.sd_shrinking {
+                    self.players[i].oob_duration = OOB_SHRINKING_DURATION_S;
+                }
                 if self.players[i].oob_timer >= self.players[i].oob_duration - 1e-4 {
-                    self.apply_lethal_hit(i, None, "out_of_bounds", true);
+                    self.apply_lethal_hit(i, None, cause, true);
                 } else {
                     self.players[i].oob_timer += dt;
                 }
@@ -4792,29 +4822,66 @@ impl SimWorld {
         }
     }
 
+    /// LevelManager.StartShrinkingLevelBoundary / Update (LevelManager.cs:151-174, 746-792) +
+    /// GameManager.cs:737-745: shrink rectangular live_bounds toward 10x10 wu over size.x / 7s,
+    /// feeding step_out_of_bounds instead of instant-killing outside a circular radius.
     fn step_sudden_death(&mut self, dt: f32) {
         if self.active_players <= 1 {
             return;
         }
+        let alive_count = self.players.iter().filter(|p| p.alive).count();
+        if self.sd_shrinking && alive_count < 2 {
+            self.sd_shrinking = false;
+            return;
+        }
         let elapsed_s = self.tick as f32 * dt;
-        if elapsed_s >= self.constants.competition_rules.sudden_death_start_s {
-            self.zone_radius = (self.zone_radius
-                - self.constants.competition_rules.sudden_death_shrink_rate_per_s * dt)
-                .max(self.constants.competition_rules.sudden_death_min_radius);
-
-            let cx = self.zone_center_x;
-            let cy = self.zone_center_y;
-            let zr_sq = self.zone_radius * self.zone_radius;
-            for p_idx in 0..NUM_PLAYERS {
-                if !self.players[p_idx].alive {
-                    continue;
-                }
-                let dx = self.players[p_idx].x - cx;
-                let dy = self.players[p_idx].y - cy;
-                if dx * dx + dy * dy > zr_sq {
-                    self.apply_lethal_hit(p_idx, None, "sudden_death", true);
-                }
-            }
+        if !self.sd_shrink_started
+            && alive_count > 1
+            && elapsed_s >= self.constants.competition_rules.sudden_death_start_s
+        {
+            self.sd_shrink_started = true;
+            self.sd_shrinking = true;
+            self.sd_shrink_timer = 0.0;
+            self.sd_start_bounds = self.live_bounds.clone();
+            let d = self.world_scale();
+            let start_w_wu = self.sd_start_bounds.width() * d;
+            self.sd_shrink_duration = (start_w_wu / LEVEL_BOUNDARY_SHRINK_SPEED_WU).max(0.1);
+            let half_target = (LEVEL_BOUNDARY_SHRUNK_WIDTH_WU * 0.5) / d;
+            let hx = half_target.min(self.sd_start_bounds.width() * 0.5);
+            let hy = half_target.min(self.sd_start_bounds.height() * 0.5);
+            let cx = self.zone_center_x.clamp(
+                self.sd_start_bounds.min_x + hx,
+                self.sd_start_bounds.max_x - hx,
+            );
+            let cy = self.zone_center_y.clamp(
+                self.sd_start_bounds.min_y + hy,
+                self.sd_start_bounds.max_y - hy,
+            );
+            self.sd_target_bounds = crate::config::Bounds {
+                min_x: cx - hx,
+                max_x: cx + hx,
+                min_y: cy - hy,
+                max_y: cy + hy,
+            };
+        }
+        if self.sd_shrinking {
+            let t = if self.sd_shrink_timer < self.sd_shrink_duration {
+                self.sd_shrink_timer += dt;
+                Self::shrink_curve((self.sd_shrink_timer / self.sd_shrink_duration).clamp(0.0, 1.0))
+            } else {
+                self.sd_shrinking = false;
+                1.0
+            };
+            let s = &self.sd_start_bounds;
+            let e = &self.sd_target_bounds;
+            self.live_bounds = crate::config::Bounds {
+                min_x: s.min_x + (e.min_x - s.min_x) * t,
+                max_x: s.max_x + (e.max_x - s.max_x) * t,
+                min_y: s.min_y + (e.min_y - s.min_y) * t,
+                max_y: s.max_y + (e.max_y - s.max_y) * t,
+            };
+            let target_r = (0.5 * e.width()).hypot(0.5 * e.height());
+            self.zone_radius = self.zone_initial_radius + (target_r - self.zone_initial_radius) * t;
         }
     }
 

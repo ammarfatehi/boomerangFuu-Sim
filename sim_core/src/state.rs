@@ -802,6 +802,13 @@ pub struct SimWorld {
     pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
     /// Active playable boundary (LevelManager.levelBoundary): starts at arena.bounds, can shrink.
     pub live_bounds: Bounds,
+    /// LevelManager sudden-death boundary shrink state (LevelManager.cs:33-65, 151-174, 746-792).
+    pub sd_shrinking: bool,
+    pub sd_shrink_started: bool,
+    pub sd_shrink_timer: f32,
+    pub sd_shrink_duration: f32,
+    pub sd_start_bounds: Bounds,
+    pub sd_target_bounds: Bounds,
     pub zone_center_x: f32,
     pub zone_center_y: f32,
     pub zone_initial_radius: f32,
@@ -868,7 +875,13 @@ impl SimWorld {
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
-            live_bounds,
+            live_bounds: live_bounds.clone(),
+            sd_shrinking: false,
+            sd_shrink_started: false,
+            sd_shrink_timer: 0.0,
+            sd_shrink_duration: 0.0,
+            sd_start_bounds: live_bounds.clone(),
+            sd_target_bounds: live_bounds,
             zone_center_x: cx,
             zone_center_y: cy,
             zone_initial_radius,
@@ -904,13 +917,22 @@ impl SimWorld {
         self.prop_broken.clear();
         self.prop_broken.resize(arena.breakable_props.len(), false);
         self.live_bounds = arena.bounds.clone();
+        self.sd_shrinking = false;
+        self.sd_shrink_started = false;
+        self.sd_shrink_timer = 0.0;
+        self.sd_shrink_duration = 0.0;
+        self.sd_start_bounds = arena.bounds.clone();
+        self.sd_target_bounds = arena.bounds.clone();
         self.arena = arena;
         self.reset_dynamic_geometry();
     }
 
     pub fn is_shrinking(&self) -> bool {
-        self.active_players > 1
-            && (self.tick as f32 * self.dt) >= self.constants.competition_rules.sudden_death_start_s
+        self.sd_shrinking
+            || (self.active_players > 1
+                && !self.sd_shrink_started
+                && (self.tick as f32 * self.dt)
+                    >= self.constants.competition_rules.sudden_death_start_s)
     }
 
     pub fn set_powerups_enabled(&mut self, enabled: bool) {
@@ -965,6 +987,12 @@ impl SimWorld {
         self.tick = 0;
         self.boom_prev = [(0, 0.0, 0.0, false); MAX_BOOMERANGS];
         self.live_bounds = self.arena.bounds.clone();
+        self.sd_shrinking = false;
+        self.sd_shrink_started = false;
+        self.sd_shrink_timer = 0.0;
+        self.sd_shrink_duration = 0.0;
+        self.sd_start_bounds = self.arena.bounds.clone();
+        self.sd_target_bounds = self.arena.bounds.clone();
         self.zone_radius = self.zone_initial_radius;
         self.done = false;
         self.truncated = false;
