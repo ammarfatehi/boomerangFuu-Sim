@@ -42,8 +42,41 @@ namespace BfuBridge
         private static readonly FieldInfo F_ReturnTimer = AccessTools.Field(typeof(Disc), "returnTimer");
         private static readonly FieldInfo F_SpinTimer = AccessTools.Field(typeof(Disc), "spinTimer");
         private static readonly FieldInfo F_IsSpinning = AccessTools.Field(typeof(Disc), "isSpinning");
+        private static readonly FieldInfo F_BurnTimer = AccessTools.Field(typeof(Actor), "burnTimer");
+        private static readonly FieldInfo F_BurnDuration = AccessTools.Field(typeof(Actor), "burnDuration");
+        private static readonly FieldInfo F_NumFireCells = AccessTools.Field(typeof(CellManager), "numFireCells");
+
+        public struct AttackEventInfo
+        {
+            public float interp_factor;
+            public float pos_x;
+            public float pos_y;
+            public string phase;
+        }
+
+        public class DiscSpawnInfo
+        {
+            public int spawn_tick;
+            public string spawn_phase;
+            public string spawn_source;
+            public float spawn_time_offset;
+            public float spawn_interp_factor;
+            public float spawn_x;
+            public float spawn_y;
+            public int fixed_steps;
+        }
 
         public static Dictionary<int, CapturedInput> LastConsumedInputs = new Dictionary<int, CapturedInput>();
+        public static Dictionary<int, AttackEventInfo> LastAttackEvents = new Dictionary<int, AttackEventInfo>();
+        public static Dictionary<int, DiscSpawnInfo> DiscSpawns = new Dictionary<int, DiscSpawnInfo>();
+        public static Player ActiveThrowDiscCaller = null;
+
+        // Per-FixedUpdate Update() timing accumulator (updated in BridgeTickRunner.Update)
+        public static float LastUpdateInterpFactor = 0f;
+        public static float LastUpdateTimeOffset = 0f;
+        public static float LastUpdateDeltaTime = 0f;
+        public static float UpdateDtSumSinceFixed = 0f;
+        public static int UpdateCountSinceFixed = 0;
 
         private struct TrackedProp
         {
@@ -62,9 +95,76 @@ namespace BfuBridge
         public static void ResetTickState(Level level)
         {
             LastConsumedInputs.Clear();
+            LastAttackEvents.Clear();
+            DiscSpawns.Clear();
+            ActiveThrowDiscCaller = null;
+            UpdateDtSumSinceFixed = 0f;
+            UpdateCountSinceFixed = 0;
             CacheLevelDestructables(level);
             _movingObstacles = level != null ? (level.allMovingObstacles ?? new MovingObstacle[0]) : new MovingObstacle[0];
             _switches = level != null ? (level.allSwitches ?? new Switch[0]) : new Switch[0];
+        }
+
+        public static void OnUpdateFrame()
+        {
+            LastUpdateInterpFactor = F(InterpolationController.InterpolationFactor);
+            LastUpdateTimeOffset = F(Time.time - Time.fixedTime);
+            LastUpdateDeltaTime = F(Time.deltaTime);
+            UpdateDtSumSinceFixed += LastUpdateDeltaTime;
+            UpdateCountSinceFixed++;
+        }
+
+        public static void RecordAttackFired(Player p)
+        {
+            if (p == null) return;
+            var pos = p.transform.position;
+            LastAttackEvents[p.playerID] = new AttackEventInfo
+            {
+                interp_factor = F(InterpolationController.InterpolationFactor),
+                pos_x = F(pos.x),
+                pos_y = F(pos.y),
+                phase = Time.inFixedTimeStep ? "FixedUpdate" : "Update"
+            };
+        }
+
+        public static void RecordDiscInit(Disc d, bool isDropped)
+        {
+            if (d == null) return;
+            string source;
+            if (ActiveThrowDiscCaller != null)
+            {
+                var gm = Singleton<GameManager>.Instance;
+                int slot = gm != null ? gm.players.IndexOf(ActiveThrowDiscCaller) : -1;
+                bool controlled = Plugin.Instance != null && slot >= 0 && Plugin.Instance.ControlledSlots.Contains(slot);
+                if (controlled) source = "ThrowDisc_Controlled";
+                else if (ActiveThrowDiscCaller.playerType == PlayerType.Bot) source = "ThrowDisc_AI";
+                else source = "ThrowDisc_Human";
+            }
+            else
+            {
+                source = isDropped ? "Init_Dropped" : "Init_Other";
+            }
+            var pos = d.transform.position;
+            DiscSpawns[d.GetInstanceID()] = new DiscSpawnInfo
+            {
+                spawn_tick = Plugin.Instance != null ? Plugin.Instance.CurrentTick : -1,
+                spawn_phase = Time.inFixedTimeStep ? "FixedUpdate" : "Update",
+                spawn_source = source,
+                spawn_time_offset = F(Time.time - Time.fixedTime),
+                spawn_interp_factor = F(InterpolationController.InterpolationFactor),
+                spawn_x = F(pos.x),
+                spawn_y = F(pos.y),
+                fixed_steps = 0
+            };
+        }
+
+        public static void RecordDiscFixedStep(Disc d)
+        {
+            if (d == null) return;
+            if (DiscSpawns.TryGetValue(d.GetInstanceID(), out var info))
+            {
+                info.fixed_steps++;
+            }
         }
 
         public static void CacheLevelDestructables(Level level)
@@ -148,6 +248,8 @@ namespace BfuBridge
                 Vector2 lungeDir = (Vector2)(F_LungeDirection?.GetValue(p) ?? Vector2.zero);
                 Vector2 pushDir = (Vector2)(F_PushDirection?.GetValue(p) ?? Vector2.zero);
                 var activePowerups = ExtractPowerupsList(p.activePowerup);
+                bool hasAtkEvt = LastAttackEvents.TryGetValue(p.playerID, out var atkEvt);
+                var fireOwnerPlayer = p.fireOwner as Player;
 
                 playersList.Add(new {
                     slot = i,
@@ -202,6 +304,16 @@ namespace BfuBridge
                     damage_r = F((float)(F_DamageRadius?.GetValue(p) ?? 0f)),
                     active_powerups = activePowerups,
                     active_powerups_mask = (int)p.activePowerup,
+                    is_out_of_bounds = p.isOutOfBounds,
+                    oob_timer = F(p.outOfBoundsTimer),
+                    oob_duration = F(Player.outOfBoundsDuration),
+                    is_on_fire = p.isOnFire,
+                    burn_timer = F((float)(F_BurnTimer?.GetValue(p) ?? 0f)),
+                    burn_duration = F((float)(F_BurnDuration?.GetValue(p) ?? 2.5f)),
+                    fire_owner_id = fireOwnerPlayer != null ? fireOwnerPlayer.playerID : -1,
+                    attack_interp_factor = hasAtkEvt ? (float?)atkEvt.interp_factor : null,
+                    attack_pos = hasAtkEvt ? new[] { atkEvt.pos_x, atkEvt.pos_y } : null,
+                    attack_phase = hasAtkEvt ? atkEvt.phase : null,
                     input_enabled = p.playerInput != null && p.playerInput.inputIsEnabled,
                     inp = new {
                         mx = F(inp.move_x),
@@ -224,6 +336,7 @@ namespace BfuBridge
                 inp.attack_fired = false;
                 inp.throw_fired = false;
                 LastConsumedInputs[p.playerID] = inp;
+                if (hasAtkEvt) LastAttackEvents.Remove(p.playerID);
             }
 
             var discsList = new List<object>(gm.activeDiscs.Count);
@@ -231,9 +344,11 @@ namespace BfuBridge
             {
                 var d = gm.activeDiscs[i];
                 if (d == null || !d.gameObject.activeInHierarchy) continue;
+                int did = d.GetInstanceID();
+                DiscSpawns.TryGetValue(did, out var spInfo);
 
                 discsList.Add(new {
-                    id = d.GetInstanceID(),
+                    id = did,
                     owner_id = d.DiscOwner != null ? d.DiscOwner.playerID : -1,
                     movement = d.movement.ToString(),
                     pos = new[] { F(d.transform.position.x), F(d.transform.position.y) },
@@ -252,7 +367,14 @@ namespace BfuBridge
                     just_deflected = d.wasJustDeflected,
                     is_mini = d.isMiniDisc,
                     is_golden = d.IsGoldenDisc,
-                    explosive = d.IsAnExplosive()
+                    explosive = d.IsAnExplosive(),
+                    spawn_tick = spInfo != null ? (int?)spInfo.spawn_tick : null,
+                    spawn_phase = spInfo?.spawn_phase,
+                    spawn_source = spInfo?.spawn_source,
+                    spawn_time_offset = spInfo != null ? (float?)spInfo.spawn_time_offset : null,
+                    spawn_interp_factor = spInfo != null ? (float?)spInfo.spawn_interp_factor : null,
+                    spawn_pos = spInfo != null ? new[] { spInfo.spawn_x, spInfo.spawn_y } : null,
+                    fixed_steps = spInfo != null ? (int?)spInfo.fixed_steps : null
                 });
             }
 
@@ -311,8 +433,16 @@ namespace BfuBridge
                 scene = sceneName,
                 game_state = gm.gameState.ToString(),
                 round_timer = F(gm.roundTimer),
+                time = F(Time.time),
+                fixed_time = F(Time.fixedTime),
                 time_scale = F(Time.timeScale),
                 fixed_dt = F(Time.fixedDeltaTime),
+                interp_factor = F(InterpolationController.InterpolationFactor),
+                update_interp_factor = F(LastUpdateInterpFactor),
+                update_time_offset = F(LastUpdateTimeOffset),
+                update_dt = F(LastUpdateDeltaTime),
+                update_dt_sum = F(UpdateDtSumSinceFixed),
+                update_count = UpdateCountSinceFixed,
                 zone_radius = zoneRadius,
                 boundary_size = boundarySize,
                 boundary_center = boundaryCenter,
@@ -320,12 +450,101 @@ namespace BfuBridge
                 players = playersList,
                 discs = discsList,
                 books = booksList,
+                fire_cells = CaptureFireCells(gm, lm),
                 broken_props = brokenProps,
                 moving_obstacles = CaptureMovingObstacles(),
                 switches = CaptureSwitches()
             };
 
+            UpdateDtSumSinceFixed = 0f;
+            UpdateCountSinceFixed = 0;
+
             return JsonConvert.SerializeObject(payload);
+        }
+
+        private static List<object> CaptureFireCells(GameManager gm, LevelManager lm)
+        {
+            var list = new List<object>();
+            var cm = Singleton<CellManager>.Instance;
+            var tk = Singleton<TimeKeeper>.Instance;
+            float now = tk != null ? tk.CurrentTime : Time.time;
+
+            if (cm != null)
+            {
+                int nFire = (int)(F_NumFireCells?.GetValue(cm) ?? 0);
+                if (nFire > 0)
+                {
+                    AppendGridFires(list, cm.cellGridStatic, null, now, "grid");
+                    if (lm != null && lm.level != null && lm.level.allMovingFloors != null)
+                    {
+                        for (int k = 0; k < lm.level.allMovingFloors.Length; k++)
+                        {
+                            var mf = lm.level.allMovingFloors[k];
+                            if (mf != null && mf.cellGrid != null)
+                            {
+                                AppendGridFires(list, mf.cellGrid, mf.transform, now, "moving_floor");
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (gm != null && gm.activeFires != null)
+            {
+                for (int i = 0; i < gm.activeFires.Count; i++)
+                {
+                    var go = gm.activeFires[i];
+                    if (go == null || !go.activeInHierarchy) continue;
+                    var fc = go.GetComponent<FireCell>();
+                    if (fc == null || !fc.isBurning) continue;
+                    var ownerP = fc.fireOwner as Player;
+                    var pos = go.transform.position;
+                    list.Add(new {
+                        pos = new[] { F(pos.x), F(pos.y) },
+                        remaining = F(Mathf.Max(0f, fc.lifetime)),
+                        duration = F(Mathf.Max(0f, fc.lifetime)),
+                        owner_id = ownerP != null ? ownerP.playerID : -1,
+                        source = "fire_cell"
+                    });
+                }
+            }
+            return list;
+        }
+
+        private static void AppendGridFires(List<object> list, CellManager.Cell[][] grid, Transform parent, float now, string source)
+        {
+            if (grid == null || grid.Length == 0) return;
+            int rows = grid.Length;
+            int cols = grid[0].Length;
+            int halfR = rows / 2;
+            int halfC = cols / 2;
+            float cs = CellManager.cellSize;
+            for (int r = 0; r < rows; r++)
+            {
+                var row = grid[r];
+                if (row == null) continue;
+                for (int c = 0; c < cols; c++)
+                {
+                    var cell = row[c];
+                    if (cell == null || cell.cellType != CellManager.CellType.Fire) continue;
+                    float rem = cell.duration - (now - cell.timeStamp);
+                    if (rem < 0f) rem = 0f;
+                    Vector2 wp = new Vector2((c - halfC) * cs, (r - halfR) * cs);
+                    if (parent != null)
+                    {
+                        Vector3 tp = parent.TransformPoint(wp);
+                        wp = new Vector2(tp.x, tp.y);
+                    }
+                    var ownerP = cell.owner as Player;
+                    list.Add(new {
+                        pos = new[] { F(wp.x), F(wp.y) },
+                        remaining = F(rem),
+                        duration = F(cell.duration),
+                        owner_id = ownerP != null ? ownerP.playerID : -1,
+                        source = source
+                    });
+                }
+            }
         }
 
         /// <summary>Live state of each MovingObstacle (sim can't move these walls without it).</summary>

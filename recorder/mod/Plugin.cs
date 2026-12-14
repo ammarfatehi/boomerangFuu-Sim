@@ -639,6 +639,7 @@ namespace BfuBridge
     {
         private void Update()
         {
+            StateSnapshot.OnUpdateFrame();
             Plugin.Instance?.ProcessCommands();
         }
 
@@ -670,15 +671,40 @@ namespace BfuBridge
         private static void Player_Attack_Postfix(Player __instance, bool __result)
         {
             if (__result && __instance != null)
+            {
                 StateSnapshot.LatchActionFired(__instance.playerID, attack: true);
+                StateSnapshot.RecordAttackFired(__instance);
+            }
+        }
+
+        [HarmonyPatch(typeof(Player), "ThrowDisc")]
+        [HarmonyPrefix]
+        private static void Player_ThrowDisc_Prefix(Player __instance)
+        {
+            StateSnapshot.ActiveThrowDiscCaller = __instance;
         }
 
         [HarmonyPatch(typeof(Player), "ThrowDisc")]
         [HarmonyPostfix]
         private static void Player_ThrowDisc_Postfix(Player __instance, bool __result)
         {
+            StateSnapshot.ActiveThrowDiscCaller = null;
             if (__result && __instance != null)
                 StateSnapshot.LatchActionFired(__instance.playerID, throwRel: true);
+        }
+
+        [HarmonyPatch(typeof(Disc), "Init", new Type[] { typeof(bool), typeof(bool), typeof(bool) })]
+        [HarmonyPostfix]
+        private static void Disc_Init_Postfix(Disc __instance, bool isDropped)
+        {
+            StateSnapshot.RecordDiscInit(__instance, isDropped);
+        }
+
+        [HarmonyPatch(typeof(Disc), "FixedUpdate")]
+        [HarmonyPostfix]
+        private static void Disc_FixedUpdate_Postfix(Disc __instance)
+        {
+            StateSnapshot.RecordDiscFixedStep(__instance);
         }
 
         [HarmonyPatch(typeof(TimeKeeper), "SlowMoEffect")]
