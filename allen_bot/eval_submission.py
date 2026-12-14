@@ -5,7 +5,7 @@ from allen_bot.env import AllenVecEnv
 from allen_bot.submission import AllenBot
 
 def run(opp, mix, envs=48, ticks=4600):
-    env = AllenVecEnv(num_envs=envs, learner_seats=1, opp_mix=mix, aimbot_skill=(1.0, 1.0), seed=4242, frame_skip=1)
+    env = AllenVecEnv(num_envs=envs, learner_seats=1, opp_mix=mix, aimbot_skill=(1.0, 1.0), seed=4242, frame_skip=1, obs_version=1)
     env.shaping_scale = 0.0
     bots = [AllenBot() for _ in range(envs)]
     for _ in range(ticks):

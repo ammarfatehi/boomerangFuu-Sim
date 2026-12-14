@@ -1,10 +1,11 @@
-"""allen-bot training env: VecSimCore -> flat multi-agent batch for PufferLib (private policy branch).
+"""allen-bot training env: VecSimCore -> flat multi-agent batch (private policy branch).
 
 Layout: `num_envs` 6-player FFA matches. In every match seats [0, learner_seats) are controlled by the
 learning policy; the remaining seats are opponents drawn per match from a mix (aimbot at a random
 skill, Rust chaser, Rust spammer). Learner rows = num_envs * learner_seats.
 
-Observation: the stock 179 floats (the tournament contract; see DESIGN_LOG "COMPETITION CONSTRAINT").
+Observation: obs v2 (269 floats, human-visible info only) by default; obs v1 (179) still supported via
+`obs_version=1` for evaluating legacy v1 checkpoints/submissions.
 Action: MultiDiscrete [17, 2, 2, 2] = stick (16 directions + no-move), throw_hold, dash, slash (D14).
 Reward: allen_bot.reward (sparse events + potential-based shaping, D17).
 Dead learner seats: their rows get zero obs, zero reward and mask=False until the match resets.
@@ -12,10 +13,13 @@ Dead learner seats: their rows get zero obs, zero reward and mask=False until th
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 
 from bfu_sim._sim_core import VecSimCore
-from allen_bot.aimbot import AimBot
+from training.map_info import build_map_info
+from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
 from allen_bot.reward import RewardCfg, potential, sparse
 
@@ -24,9 +28,13 @@ DIR_TABLE = np.concatenate(
     [np.stack([np.cos(np.arange(N_DIRS) * 2 * np.pi / N_DIRS), np.sin(np.arange(N_DIRS) * 2 * np.pi / N_DIRS)], 1),
      np.zeros((1, 2))]).astype(np.float32)  # index 16 = no move
 ACTION_NVEC = (N_DIRS + 1, 2, 2, 2)
-OBS_DIM = 179
+OBS_DIM_V1 = 179
+OBS_DIM_V2 = 269
+OBS_DIM = OBS_DIM_V2
 
 OPP_AIMBOT, OPP_CHASER, OPP_SPAMMER = 0, 2, 3
+DASH_CD_S = 0.55
+SLASH_CD_S = 0.66
 
 
 def decode_actions(a: np.ndarray) -> np.ndarray:
@@ -50,11 +58,24 @@ class AllenVecEnv:
         frame_skip: int = 2,
         snapshot_pool=None,
         snapshot_prob: float = 0.0,
+        obs_version: int = 2,
     ) -> None:
         const, jsons, self.arena_wh = load_world()
+        self.const_dict = json.loads(const)
+        self.arena_infos = [build_map_info(json.loads(j), self.const_dict) for j in jsons]
+        self.obs_version = int(obs_version)
+        self.obs_dim = OBS_DIM_V2 if self.obs_version == 2 else OBS_DIM_V1
         self.N, self.L = num_envs, learner_seats
         self.num_agents = num_envs * learner_seats
-        self.vec = VecSimCore(const, jsons, num_envs, seed=seed, active_players=6, powerups_enabled=False)
+        self.vec = VecSimCore(
+            const,
+            jsons,
+            num_envs,
+            seed=seed,
+            active_players=6,
+            powerups_enabled=False,
+            obs_version=self.obs_version,
+        )
         self.rng = np.random.default_rng(seed)
         self.opp_mix = np.asarray(opp_mix) / np.sum(opp_mix)
         self.skill_rng = aimbot_skill
@@ -74,6 +95,11 @@ class AllenVecEnv:
             self._draw_opponents(e)
         self.obs = np.asarray(self.vec.get_observations()).copy()
         self.alive = np.ones((num_envs, learner_seats), dtype=bool)
+        # In obs v2, cooldowns are hidden; track visible dashing/slashing rising edges for AimBot opponents.
+        self._opp_dash_cd = np.zeros((num_envs, 6), dtype=np.float32)
+        self._opp_slash_cd = np.zeros((num_envs, 6), dtype=np.float32)
+        self._opp_prev_dash = np.zeros((num_envs, 6), dtype=bool)
+        self._opp_prev_slash = np.zeros((num_envs, 6), dtype=bool)
         # episode stats for logging
         self.ep_ret = np.zeros((num_envs, learner_seats), dtype=np.float64)
         self.ep_kills = np.zeros((num_envs, learner_seats), dtype=np.int64)
@@ -96,12 +122,37 @@ class AllenVecEnv:
             self.aimbot_bucket[e, s] = self.rng.integers(len(self.aimbots))
 
     def learner_obs(self) -> np.ndarray:
-        o = self.obs[:, : self.L].reshape(-1, OBS_DIM).copy()
+        o = self.obs[:, : self.L].reshape(-1, self.obs_dim).copy()
         o[~self.alive.reshape(-1)] = 0.0
         return o
 
+    def current_alive(self) -> np.ndarray:
+        return self.alive.reshape(-1).copy()
+
+    def get_arena_indices(self) -> np.ndarray:
+        return np.asarray(self.vec.get_arena_indices(), dtype=np.int64)
+
     def reset(self, seed: int | None = None):
         return self.learner_obs()
+
+    def _update_opp_cooldowns(self, obs_next: np.ndarray, fin: np.ndarray) -> None:
+        if self.obs_version != 2:
+            return
+        self._opp_dash_cd = np.maximum(self._opp_dash_cd - DT, 0.0)
+        self._opp_slash_cd = np.maximum(self._opp_slash_cd - DT, 0.0)
+        dashing = obs_next[:, :, 9] > 0.5
+        slashing = obs_next[:, :, 10] > 0.5
+        dash_rise = dashing & ~self._opp_prev_dash
+        slash_rise = slashing & ~self._opp_prev_slash
+        self._opp_dash_cd = np.where(dash_rise, DASH_CD_S, self._opp_dash_cd)
+        self._opp_slash_cd = np.where(slash_rise, SLASH_CD_S, self._opp_slash_cd)
+        self._opp_prev_dash = dashing
+        self._opp_prev_slash = slashing
+        if fin.any():
+            self._opp_dash_cd[fin] = 0.0
+            self._opp_slash_cd[fin] = 0.0
+            self._opp_prev_dash[fin] = False
+            self._opp_prev_slash[fin] = False
 
     def _tick(self, learner_acts5: np.ndarray, wh: np.ndarray):
         """Advance every match one 60 Hz tick. learner_acts5: (N, L, 5) float sim actions."""
@@ -116,7 +167,12 @@ class AllenVecEnv:
             m = is_aim & (self.aimbot_bucket == b)
             if m.any():
                 e_idx, s_idx = np.nonzero(m)
-                acts[e_idx, s_idx] = bot.act(self.obs[e_idx, s_idx], wh[e_idx])
+                if self.obs_version == 2:
+                    dr = self._opp_dash_cd[e_idx, s_idx] <= 0.01
+                    sr = self._opp_slash_cd[e_idx, s_idx] <= 0.01
+                    acts[e_idx, s_idx] = bot.act(self.obs[e_idx, s_idx], wh[e_idx], dash_ready=dr, slash_ready=sr)
+                else:
+                    acts[e_idx, s_idx] = bot.act(self.obs[e_idx, s_idx], wh[e_idx])
         bt = self.bot_types.copy()
         bt[:, :L] = 0
         bt[is_aim | self.is_snap] = 0
@@ -127,7 +183,7 @@ class AllenVecEnv:
         Sparse rewards are summed over the ticks; the potential-based shaping term is applied once per
         decision (gamma_decision * Phi(s_end) - Phi(s_start)) so it still telescopes exactly."""
         N, L = self.N, self.L
-        wh = self.arena_wh[np.asarray(self.vec.get_arena_indices())]
+        wh = self.arena_wh[self.get_arena_indices()]
         a5 = decode_actions(learner_actions).reshape(N, L, 5)
         if getattr(self, "_decode_override", None) is not None:  # eval_submission: raw float actions
             a5 = self._decode_override.reshape(N, L, 5)
@@ -135,7 +191,7 @@ class AllenVecEnv:
         if self.is_snap.any():  # snapshot opponents decide at the same rate as the learner and hold
             e_idx, s_idx = np.nonzero(self.is_snap)
             self.snap_act[e_idx, s_idx] = self.pool.act(self.obs[e_idx, s_idx], e_idx, s_idx, self.snap_idx[e_idx, s_idx])
-        obs_start = self.obs[:, :L].reshape(-1, OBS_DIM).copy()
+        obs_start = self.obs[:, :L].reshape(-1, self.obs_dim).copy()
         alive_start = self.alive.copy()
         sparse_r = np.zeros((N, L), dtype=np.float32)
         ended = np.zeros(N, dtype=bool)          # match finished during this decision
@@ -167,9 +223,10 @@ class AllenVecEnv:
             self.alive &= ~newly_dead
             ended |= fin
             self.obs = obs2.copy()
+            self._update_opp_cooldowns(obs2, fin)
         alive_end = self.alive & ~ended[:, None]
         phi0 = np.where(alive_start.reshape(-1), potential(obs_start, np.repeat(wh, L, 0), self.cfg), 0.0)
-        phi1 = np.where(alive_end.reshape(-1), potential(end_obs.reshape(-1, OBS_DIM), np.repeat(wh, L, 0), self.cfg), 0.0)
+        phi1 = np.where(alive_end.reshape(-1), potential(end_obs.reshape(-1, self.obs_dim), np.repeat(wh, L, 0), self.cfg), 0.0)
         shaped = (self.cfg.gamma * phi1 - phi0).reshape(N, L) * self.shaping_scale
         r = np.where(alive_start, sparse_r + shaped, 0.0)
         terminal = alive_start & (died | ended[:, None])
