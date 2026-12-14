@@ -7,6 +7,7 @@ import { computeLidar16, type LidarRayResult } from './lidar';
 import {
   buildArena3D,
   createCurvedBoomerangMesh,
+  createDiscGlow,
   createFighterRig,
   createPowerupBookMesh,
   type FighterRig,
@@ -1252,33 +1253,9 @@ export class ArenaRenderer3D {
         const blade = createCurvedBoomerangMesh(b.explosive ? '#f97316' : theme.blade, 1.18);
         root.add(blade);
 
-        // Iconic translucent white circular spin-blur halo (Image 1!)
+        // Real game (claude_real2): a soft pale-yellow glow under the disc, no white rim.
         const spinHalo = new THREE.Group();
-        const haloDisc = new THREE.Mesh(
-          new THREE.CircleGeometry(0.58, 24),
-          new THREE.MeshBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.22,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
-        );
-        haloDisc.rotation.x = -Math.PI / 2;
-        spinHalo.add(haloDisc);
-
-        const haloRim = new THREE.Mesh(
-          new THREE.RingGeometry(0.52, 0.6, 28),
-          new THREE.MeshBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.82,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
-        );
-        haloRim.rotation.x = -Math.PI / 2;
-        spinHalo.add(haloRim);
+        spinHalo.add(createDiscGlow());
         root.add(spinHalo);
 
         const returningRing = new THREE.Mesh(
@@ -1413,8 +1390,9 @@ export class ArenaRenderer3D {
       }
 
       const isOrbitCharged = Boolean(b.orbit_charged);
-      vis.spinHalo.visible = !isDropped;
-      vis.returningRing.visible = isReturning;
+      // glow stays on a live disc, also one lying on the ground; the grey (dead) disc has none
+      vis.spinHalo.visible = vis.blade.userData.tint !== 'grey';
+      vis.returningRing.visible = false; // real game: no return marker
       vis.orbitChargedRing.visible = isOrbitCharged && !isDropped;
       vis.explosiveRing.visible = b.explosive;
       vis.droppedRing.visible = false; // real game: grey disc only, no ground ring (real_disc_landing_close.mp4)
@@ -1439,7 +1417,8 @@ export class ArenaRenderer3D {
       }
 
       // Update tapering 3D ribbon trail (supercharged golden-cyan glow when orbit_charged!)
-      if (!isDropped && speed > 1.2) {
+      // real game: plain throws leave no ribbon; keep it for the powered-up discs
+      if (!isDropped && speed > 1.2 && (isOrbitCharged || b.explosive)) {
         const last = vis.trailPts[vis.trailPts.length - 1];
         if (!last || last.distanceToSquared(vis.root.position) > 0.04) {
           vis.trailPts.push(vis.root.position.clone());

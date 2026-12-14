@@ -110,6 +110,26 @@ def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
         sim.debug_set_switch_cooldown(k, float(sw.get("cooldown", 0.0)))
 
 
+DISC_SWITCH_R_WU = 0.7125 + 0.01  # sim check_disc_switch_trigger: trigger radius + Box2D skin
+
+
+def switch_touch_mask(disc: dict[str, Any] | None, arena_dict: dict[str, Any]) -> int:
+    """Bit per switch whose trigger box this recorded disc overlaps (sim Boomerang.switch_touch)."""
+    if disc is None:
+        return 0
+    x, y = unity_pos_to_arena_pd(float(disc["pos"][0]), float(disc["pos"][1]), arena_dict, wu_per_pd=D)
+    mask = 0
+    for k, sw in enumerate((arena_dict.get("switches") or [])[:8]):
+        sh = sw["shape"]
+        c, sn = math.cos(float(sh["angle_rad"])), math.sin(float(sh["angle_rad"]))
+        dx, dy = x - float(sh["cx"]), y - float(sh["cy"])
+        lx, ly = c * dx + sn * dy, -sn * dx + c * dy
+        qx, qy = max(abs(lx) - float(sh["half_w"]), 0.0), max(abs(ly) - float(sh["half_h"]), 0.0)
+        if math.hypot(qx, qy) * D < DISC_SWITCH_R_WU:
+            mask |= 1 << k
+    return mask
+
+
 def _resolve_optional_arena(scene: str) -> str | None:
     try:
         return resolve_arena_id(scene)
@@ -501,6 +521,20 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
         defl_start, defl_left, by_tick, dash_from = ctx.defl_start, ctx.defl_left, ctx.by_tick, ctx.dash_from
         disarmed_by_tick, push_state, push_fit = ctx.disarmed_by_tick, ctx.push_state, ctx.push_fit
 
+        # Free discs knocked loose (not thrown since they last landed or spawned): the game keeps
+        # them out of disc clashes and switch triggers (sim: projectile_started_dropped).
+        knocked_free: list[set[int]] = []
+        thrown_ids: set[int] = set()
+        for t_ in ticks:
+            for dd_ in t_.get("discs", []):
+                mv_ = dd_.get("movement")
+                if mv_ in ("Throwing", "Returning"):
+                    thrown_ids.add(int(dd_["id"]))
+                elif mv_ == "Dropped":
+                    thrown_ids.discard(int(dd_["id"]))
+            knocked_free.append({int(dd_["id"]) for dd_ in t_.get("discs", [])
+                                 if dd_.get("movement") == "Free" and int(dd_["id"]) not in thrown_ids})
+
         for ti, (a, b) in enumerate(zip(ticks, ticks[1:])):
             if a.get("game_state", "Playing") != "Playing":
                 continue
@@ -539,6 +573,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                     atk = 1.0
                 act[i] = [mx, my, float(inp.get("th", 0)), dash, atk]
 
+            prev_discs = {int(x_["id"]): x_ for x_ in (ticks[ti - 1].get("discs", []) if ti > 0 else [])}
             disc_slots: list[int] = []
             for dd in a.get("discs", []):
                 if len(disc_slots) >= MAX_BOOMERANGS:
@@ -574,6 +609,8 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         "spin_timer": float(dd["spin_timer"]),
                         "can_collide_with_owner": bool(dd["can_collide_owner"]),
                         "was_just_deflected": bool(dd.get("just_deflected", False)),
+                        "projectile_started_dropped": int(dd["id"]) in knocked_free[ti],
+                        "switch_touch": switch_touch_mask(prev_discs.get(int(dd["id"])), arena_dict),
                         "was_just_deflected_timer": max(defl_left.get((ti, int(dd["id"])), 0.0) - 0.5 * DT, 0.0),
                     },
                 )
@@ -629,8 +666,31 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                 1 for bb in full["boomerangs"]
                 if bb.get("just_deflected") and not loaded_defl.get(int(bb["slot"]), False)
             ) >= 2 and not sim_parries
+            # Switch.Activate: a switch's cooldown jumps back up on the tick it flips.
+            ra_sw, rb_sw = a.get("switches") or [], b.get("switches") or []
+            sim_cd = full.get("switch_cooldowns") or []
+            sw_defs = arena_dict.get("switches") or []
+
+            def sw_cause(k_: int) -> str:
+                # slash if a slashing player is within 3 pd of the switch at tick a, else disc
+                if k_ >= len(sw_defs):
+                    return "disc"
+                sx_, sy_ = float(sw_defs[k_]["x"]), float(sw_defs[k_]["y"])
+                for p_ in a.get("players", []):
+                    if p_.get("state") == "Alive" and (p_.get("is_attacking") or p_.get("is_disarming")):
+                        px_, py_ = unity_pos_to_arena_pd(float(p_["pos"][0]), float(p_["pos"][1]), arena_dict, wu_per_pd=D)
+                        if math.hypot(px_ - sx_, py_ - sy_) < 3.0:
+                            return "slash"
+                return "disc"
+
+            real_k = [k_ for k_, (sa_, sb_) in enumerate(zip(ra_sw, rb_sw)) if float(sb_["cooldown"]) > float(sa_["cooldown"]) + 0.1]
+            sim_k = [k_ for k_, (sa_, c_) in enumerate(zip(ra_sw, sim_cd)) if float(c_) > float(sa_["cooldown"]) + 0.1]
+            sw_checks = []
+            for cause_ in ("slash", "disc"):
+                sw_checks.append(("switch_" + cause_, sum(1 for k_ in sim_k if sw_cause(k_) == cause_),
+                                  sum(1 for k_ in real_k if sw_cause(k_) == cause_)))
             for kind, sv, rv in (("parry", sim_parries, real_parries), ("disc_clash", sim_clash, real_clash),
-                                 ("knock", sim_knocks, real_knocks)):
+                                 ("knock", sim_knocks, real_knocks), *sw_checks):
                 if not (sv or rv):
                     continue
                 key = kind + ":" + ("both" if sv and rv else "sim_only" if sv else "real_only")
@@ -650,6 +710,13 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                           f" | real pos=({rb['pos'][0]:.3f},{rb['pos'][1]:.3f}) vel=({rb['vel'][0]:.2f},{rb['vel'][1]:.2f})")
                 for ev in full.get("events", []):
                     print("  event", ev)
+                if full.get("switch_cooldowns") is not None:
+                    print("  switch cd sim", [round(float(c_), 3) for c_ in full["switch_cooldowns"]],
+                          "real", [round(float(s_["cooldown"]), 3) for s_ in (b.get("switches") or [])])
+                for sp0 in pre["players"]:
+                    if sp0.get("slashing") or sp0.get("is_disarming"):
+                        print(f"  p{sp0['id']} pre slashing={sp0.get('slashing')} disarming={sp0.get('is_disarming')}"
+                              f" slash_cd={sp0.get('slash_cd')} slash_rem={sp0.get('slash_remaining', sp0.get('slash_rem'))}")
                 rb_ = {int(d["id"]): d for d in b.get("discs", [])}
                 for slot_, did_ in enumerate(disc_slots):
                     sd_ = next((bb for bb in full["boomerangs"] if int(bb["slot"]) == slot_), None)

@@ -22,36 +22,70 @@ function hash2d(x: number, y: number): number {
   return s - Math.floor(s);
 }
 
+/**
+ * The real game's boomerang (claude_real2 close-ups, 52 deg camera): a fat, matte C in the owner's
+ * colour with round ends, ~0.75 body widths across at DISC_SCALE, the band about a third of that.
+ */
 export function createCurvedBoomerangMesh(bladeHex: string, scale = 1.0): THREE.Group {
   const group = new THREE.Group();
+  const R = 0.24; // arc centre-line radius
+  const W = 0.095; // half band width (= end-cap radius)
+  const A0 = -0.42 * Math.PI, A1 = 0.42 * Math.PI; // ~150 deg arc, opening toward -x
+  const pt = (r: number, a: number) => new THREE.Vector2(r * Math.cos(a), r * Math.sin(a));
   const shape = new THREE.Shape();
-  shape.moveTo(-0.44, -0.15);
-  shape.quadraticCurveTo(0.14, -0.4, 0.46, 0.22);
-  shape.quadraticCurveTo(0.08, -0.02, -0.44, -0.15);
-
+  const o0 = pt(R + W, A0);
+  shape.moveTo(o0.x, o0.y);
+  shape.absarc(0, 0, R + W, A0, A1, false);
+  const c1 = pt(R, A1);
+  shape.absarc(c1.x, c1.y, W, A1, A1 + Math.PI, false); // round tip
+  shape.absarc(0, 0, R - W, A1, A0, true);
+  const c0 = pt(R, A0);
+  shape.absarc(c0.x, c0.y, W, A0 + Math.PI, A0 + 2 * Math.PI, false); // round tip
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.08,
+    depth: 0.06,
     bevelEnabled: true,
-    bevelThickness: 0.022,
-    bevelSize: 0.022,
-    bevelSegments: 2,
+    bevelThickness: 0.04,
+    bevelSize: 0.035,
+    bevelSegments: 4,
+    curveSegments: 24,
   });
+  geo.center();
   geo.rotateX(-Math.PI / 2);
-  geo.translate(0, -0.04, 0);
-
-  const mat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(bladeHex),
-    roughness: 0.28,
-    metalness: 0.15,
-    emissive: new THREE.Color(bladeHex),
-    emissiveIntensity: 0.2,
-  });
+  // Matte and bright like the game's flat-lit props (measured lit colour ~ (251,169,97) for the carrot).
+  const base = new THREE.Color(bladeHex);
+  const mat = new THREE.MeshLambertMaterial({ color: base, emissive: base.clone().multiplyScalar(0.28) });
   const blade = new THREE.Mesh(geo, mat);
   blade.castShadow = true;
   blade.scale.setScalar(scale);
   group.add(blade);
-
   return group;
+}
+
+/** Soft pale-yellow glow the real game draws around a live boomerang (~1.35x its span). */
+let discGlowTex: THREE.Texture | null = null;
+export function createDiscGlow(radius = 0.52): THREE.Mesh {
+  if (!discGlowTex) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grd.addColorStop(0, 'rgba(248,252,165,1)');
+    grd.addColorStop(0.7, 'rgba(242,250,152,0.92)');
+    grd.addColorStop(0.88, 'rgba(242,250,152,0.45)');
+    grd.addColorStop(1, 'rgba(240,248,150,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 128, 128);
+    discGlowTex = new THREE.CanvasTexture(c);
+    discGlowTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  const m = new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 32),
+    new THREE.MeshBasicMaterial({ map: discGlowTex, transparent: true, depthWrite: false, toneMapped: false }),
+  );
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = -0.03;
+  m.renderOrder = -1;
+  return m;
 }
 
 export interface FighterRig {
