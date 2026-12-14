@@ -1,0 +1,156 @@
+"""Train allen-bot with PufferLib 3.0 PPO (run inside WSL2; PufferLib won't build on Windows).
+
+python -m allen_bot.train_puffer --total 50_000_000 --envs 128 --out runs/v1
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+import pufferlib
+import pufferlib.models
+import pufferlib.pufferl as pufferl
+import pufferlib.spaces
+from gymnasium import spaces
+
+from allen_bot.env import ACTION_NVEC, OBS_DIM, AllenVecEnv
+from allen_bot.policy import AllenPolicy, HIDDEN
+
+
+class PufferAllenEnv(pufferlib.PufferEnv):
+    def __init__(self, **env_kw):
+        self.inner = AllenVecEnv(**env_kw)
+        self.single_observation_space = spaces.Box(-2.0, 2.0, (OBS_DIM,), np.float32)
+        self.single_action_space = spaces.MultiDiscrete(list(ACTION_NVEC))
+        self.num_agents = self.inner.num_agents
+        self.agents_per_batch = self.num_agents  # PuffeRL reads this name for LSTM state slots
+        super().__init__()
+
+    def reset(self, seed=None):
+        self.observations[:] = self.inner.reset(seed)
+        return self.observations, []
+
+    def step(self, actions):
+        obs, rew, term, trunc, mask = self.inner.step(actions)
+        self.observations[:] = obs
+        self.rewards[:] = rew
+        # Dead rows (mask False): PuffeRL 3.0 ignores masks, so mark them terminal every tick. Their reward
+        # is 0 and obs is 0, so advantage -> 0 and they don't leak returns across the death boundary.
+        self.terminals[:] = term | ~mask
+        self.truncations[:] = trunc
+        self.masks[:] = True
+        return self.observations, self.rewards, self.terminals, self.truncations, self.inner.pop_infos()
+
+    def close(self):
+        pass
+
+
+def make_policy(env, device):
+    base = AllenPolicy(HIDDEN)
+    return pufferlib.models.LSTMWrapper(env, base, input_size=HIDDEN, hidden_size=HIDDEN).to(device)
+
+
+@torch.no_grad()
+def evaluate_vs(policy, device, opponent: str, learner_seats: int = 1, envs: int = 64, ticks: int = 4600, seed: int = 1234):
+    """Learner (sampling) in `learner_seats` seats vs a fixed opponent type. Returns per-seat win rate etc."""
+    mix = {"aimbot": (1, 0, 0), "chaser": (0, 1, 0), "spammer": (0, 0, 1)}[opponent]
+    env = AllenVecEnv(num_envs=envs, learner_seats=learner_seats, opp_mix=mix, aimbot_skill=(1.0, 1.0), seed=seed)
+    env.shaping_scale = 0.0
+    n = env.num_agents
+    h = torch.zeros(n, HIDDEN, device=device)
+    c = torch.zeros(n, HIDDEN, device=device)
+    obs = env.reset()
+    for _ in range(ticks):
+        state = {"lstm_h": h, "lstm_c": c}
+        logits, _ = policy.forward_eval(torch.as_tensor(obs, device=device), state)
+        act, _, _ = pufferlib.pytorch.sample_logits(logits)
+        h, c = state["lstm_h"], state["lstm_c"]
+        obs, *_ = env.step(act.cpu().numpy())
+    infos = env.pop_infos()
+    if not infos:
+        return {"episodes": 0}
+    wins = np.mean([i["win"] for i in infos])
+    return {
+        "episodes": len(infos),
+        "win_per_seat": float(wins / learner_seats),  # chance level = 1/6
+        "kills_per_seat": float(np.mean([i["kills"] for i in infos]) / learner_seats),
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--total", type=int, default=50_000_000)
+    ap.add_argument("--envs", type=int, default=128)
+    ap.add_argument("--learner-seats", type=int, default=3)
+    ap.add_argument("--opp-mix", type=float, nargs=3, default=(0.6, 0.2, 0.2))
+    ap.add_argument("--skill", type=float, nargs=2, default=(0.3, 1.0))
+    ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--ent", type=float, default=0.01)
+    ap.add_argument("--gamma", type=float, default=0.995)
+    ap.add_argument("--shaping-anneal", type=float, default=0.6, help="fraction of training over which shaping -> 0")
+    ap.add_argument("--eval-every", type=int, default=50, help="epochs")
+    ap.add_argument("--out", default="runs/v1")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--init", default=None, help="checkpoint to warm-start from")
+    args = ap.parse_args()
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "args.json").write_text(json.dumps(vars(args), indent=2))
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    env = PufferAllenEnv(num_envs=args.envs, learner_seats=args.learner_seats, opp_mix=tuple(args.opp_mix),
+                         aimbot_skill=tuple(args.skill), seed=args.seed)
+    policy = make_policy(env, device)
+    if args.init:
+        policy.load_state_dict(torch.load(args.init, map_location=device))
+
+    config = dict(
+        seed=args.seed, torch_deterministic=False, cpu_offload=False, device=device, optimizer="adam",
+        anneal_lr=True, precision="float32", total_timesteps=args.total, learning_rate=args.lr,
+        gamma=args.gamma, gae_lambda=0.95, update_epochs=2, clip_coef=0.2, vf_coef=0.5, vf_clip_coef=0.2,
+        max_grad_norm=0.5, ent_coef=args.ent, adam_beta1=0.9, adam_beta2=0.999, adam_eps=1e-8,
+        data_dir=str(out / "ckpt"), checkpoint_interval=200, batch_size="auto", minibatch_size=16384,
+        max_minibatch_size=32768, bptt_horizon=64, compile=False, compile_mode="default", compile_fullgraph=False,
+        vtrace_rho_clip=1.0, vtrace_c_clip=1.0, prio_alpha=0.0, prio_beta0=1.0, env="allen_bot",
+    )
+    pufferl.PuffeRL.print_dashboard = lambda *a, **k: None  # we log to jsonl instead
+    trainer = pufferl.PuffeRL(config, env, policy)
+    log = open(out / "metrics.jsonl", "a")
+    t0 = time.time()
+    best = -1.0
+    while trainer.global_step < args.total:
+        frac = trainer.global_step / args.total
+        env.inner.shaping_scale = max(0.0, 1.0 - frac / max(args.shaping_anneal, 1e-6))
+        stats = trainer.evaluate()
+        rec = {k: float(np.mean(v)) for k, v in stats.items() if len(v)}
+        trainer.train()
+        rec.update({f"loss/{k}": v for k, v in trainer.losses.items()})
+        rec.update(step=trainer.global_step, epoch=trainer.epoch, sps=trainer.global_step / (time.time() - t0),
+                   shaping=env.inner.shaping_scale, time=time.time() - t0)
+        if trainer.epoch % args.eval_every == 0:
+            policy.eval()
+            for opp in ("aimbot", "chaser"):
+                r = evaluate_vs(policy, device, opp)
+                rec.update({f"eval_{opp}/{k}": v for k, v in r.items()})
+            policy.train()
+            score = rec.get("eval_aimbot/win_per_seat", 0.0)
+            torch.save(policy.state_dict(), out / "latest.pt")
+            if score > best:
+                best = score
+                torch.save(policy.state_dict(), out / "best.pt")
+            print(json.dumps({k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()}), flush=True)
+        log.write(json.dumps(rec) + "\n")
+        log.flush()
+    torch.save(policy.state_dict(), out / "final.pt")
+
+
+if __name__ == "__main__":
+    main()
