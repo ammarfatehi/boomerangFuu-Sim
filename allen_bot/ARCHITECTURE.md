@@ -235,3 +235,19 @@ The tournament agent will be a custom Python class: numpy LSTM forward (no torch
 ## Iteration log
 
 (Filled in as runs finish: config, result, what we learned, what changed.)
+
+**Infra findings (2026-12-13)**
+- Env throughput (128 matches x 3 learner seats, frame-skip 1 profile): 7.1 ms/tick = aimbot 2.7 + sim 2.1 + reward 1.6 ->
+  54k agent-steps/s; with PPO on the 3080: ~20k decisions/s (frame-skip 2).
+- Dead-seat rows: **32%** of rows when learners play like a 0.6-skill aimbot. Wasted compute only (zero advantage).
+- torch threads 16 -> 2 for per-tick inference: 7.3 -> 4.8 ms/tick.
+
+**v1: PPO from scratch** (lr 3e-4, ent 0.01, 128 envs, skip 2, gamma 0.998)
+- 4M decisions: eval 1-vs-5 win/seat 0.0% vs aimbots, 3.9% vs chasers (chance 16.7%); kills/seat vs chaser 0.04 -> 0.41.
+- 6M: train win (any of 3 seats) 6.5% (chance 50%). Entropy 4.74 / max 4.91, approx-KL ~0.001: **updates too timid**.
+- -> v1b: lr 1e-3, ent 0.003.
+
+**BC v1** (3000 decisions x 192 rows of aimbot-skill-1 demos, 6 epochs)
+- Teacher: 65% any-of-3 win. Student: stick acc 31%, throw 88%; slash/dash 'accuracy' ~99% is just predicting no-press.
+- Eval: 1.8% vs aimbots, 0% vs chasers. **Underfit, and rare presses ignored.**
+- -> BC v2: 2x data, 20 epochs, cosine LR, class-weighted button CE (clip 20x), press-recall metric.
