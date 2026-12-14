@@ -32,6 +32,15 @@ from allen_bot.aimbot import (
     V2_RAY_OFF,
     V2_WORLD_OFF,
 )
+from allen_bot.physics import (
+    ArenaWalls,
+    DASH_DUR_S as PHYS_DASH_DUR_S,
+    DISC_PHYS_W,
+    OPP_PHYS_W,
+    SELF_PHYS_W,
+    rollout_dash,
+    rollout_discs,
+)
 
 FRAME_STACK = 4
 DASH_CD_S = 0.55
@@ -44,24 +53,24 @@ MELEE_LUNGE_RANGE = 4.5
 SELF_RAW_W = 13
 ENV_RAW_W = 36
 SELF_ENG_W = 14
-SELF_ENV_DIM = FRAME_STACK * SELF_RAW_W + ENV_RAW_W + SELF_ENG_W  # 52 + 36 + 14 = 102
+SELF_ENV_DIM = FRAME_STACK * SELF_RAW_W + ENV_RAW_W + SELF_ENG_W + SELF_PHYS_W  # 52 + 36 + 14 + 4 = 106
 
 OPP_BASE_W = 14
 OPP_ENG_W = 8
 OPP_TRACK_W = 4
 OPP_HIST_W = (FRAME_STACK - 1) * 4  # 12
-OPP_FEAT_DIM = OPP_BASE_W + OPP_ENG_W + OPP_TRACK_W + OPP_HIST_W  # 38
+OPP_FEAT_DIM = OPP_BASE_W + OPP_ENG_W + OPP_TRACK_W + OPP_HIST_W + OPP_PHYS_W  # 38 + 6 = 44
 
 DISC_BASE_W = 10
 DISC_ENG_W = 7
 DISC_HIST_W = (FRAME_STACK - 1) * 4  # 12
-DISC_FEAT_DIM = DISC_BASE_W + DISC_ENG_W + DISC_HIST_W  # 29
+DISC_FEAT_DIM = DISC_BASE_W + DISC_ENG_W + DISC_HIST_W + DISC_PHYS_W  # 29 + 8 = 37
 
 OPP_SLICE_START = SELF_ENV_DIM
 OPP_SLICE_END = OPP_SLICE_START + N_ENEMY * OPP_FEAT_DIM
 DISC_SLICE_START = OPP_SLICE_END
 DISC_SLICE_END = DISC_SLICE_START + N_DISC * DISC_FEAT_DIM
-TOTAL_FEAT_DIM = DISC_SLICE_END  # 102 + 190 + 348 = 640
+TOTAL_FEAT_DIM = DISC_SLICE_END  # 106 + 220 + 444 = 770
 
 
 class FeatureExtractor:
@@ -142,8 +151,15 @@ class FeatureExtractor:
         arena_wh: np.ndarray,
         alive_mask: np.ndarray | None = None,
         reset_mask: np.ndarray | None = None,
+        arena_walls: ArenaWalls | list[ArenaWalls] | None = None,
+        arena_indices: np.ndarray | None = None,
+        arena_centers: np.ndarray | None = None,
     ) -> np.ndarray:
-        """Transform raw obs v2 (M, 269) + arena_wh (M, 2) -> engineered stacked features (M, TOTAL_FEAT_DIM)."""
+        """Transform raw obs v2 (M, 269) + arena_wh (M, 2) -> engineered stacked + physics features (M, TOTAL_FEAT_DIM).
+
+        When `arena_walls` (single `ArenaWalls` or list indexed by `arena_indices`) and `arena_centers` (M, 2)
+        are provided, computes wall-aware disc trajectory rollouts and dashing-player path rollouts in pure numpy.
+        """
         obs = np.asarray(obs, dtype=np.float32)
         if obs.ndim != 2 or obs.shape[1] != V2_OBS_DIM:
             raise ValueError(f"Expected obs shape (M, {V2_OBS_DIM}), got {obs.shape}")
@@ -381,8 +397,102 @@ class FeatureExtractor:
         disc_out = np.concatenate([disc_base, disc_eng, disc_hist_prior], axis=-1)
         disc_out *= disc_present[:, :, None]
 
+        # --- 4. Pure-numpy disc & dash physics rollouts (using map_info ArenaWalls when provided)
+        self_phys = np.zeros((M, SELF_PHYS_W), dtype=np.float32)
+        opp_phys = np.zeros((M, N_ENEMY, OPP_PHYS_W), dtype=np.float32)
+        disc_phys = np.zeros((M, N_DISC, DISC_PHYS_W), dtype=np.float32)
+
+        if arena_walls is not None:
+            walls_list = [arena_walls] if isinstance(arena_walls, ArenaWalls) else arena_walls
+            a_idx = np.zeros(M, dtype=np.int64) if arena_indices is None else np.asarray(arena_indices, dtype=np.int64)
+            centers = np.zeros((M, 2), dtype=np.float32) if arena_centers is None else np.asarray(arena_centers, dtype=np.float32).reshape(M, 2)
+            me_world = centers + me[:, 0:2] * (wh * 0.5)  # (M, 2)
+            me_vel_u = me[:, 2:4] * P_VEL
+
+            # 4a. Flying lethal disc rollouts (grouped by arena_idx)
+            if disc_lethal.any():
+                # Build per-agent lookup of player world positions keyed by player_id 0..5 for returning discs
+                player_pos = np.zeros((M, 6, 2), dtype=np.float32)
+                player_ok = np.zeros((M, 6), dtype=bool)
+                my_pid = np.clip(np.rint(obs[:, 13]).astype(np.int64), 0, 5)
+                player_pos[rows, my_pid] = me_world
+                player_ok[rows, my_pid] = alive
+                if am.size > 0:
+                    opp_wpos_all = me_world[am] + opp_pos_u[am, slot]
+                    player_pos[am, opp_pid[am, slot]] = opp_wpos_all
+                    player_ok[am, opp_pid[am, slot]] = True
+
+                dm, dk = np.nonzero(disc_lethal)
+                d_a = a_idx[dm]
+                d_wpos = me_world[dm] + disc_pos_u[dm, dk]
+                d_wvel = disc_raw[dm, dk, 2:4] * B_VEL
+                d_wacc = disc_raw[dm, dk, 4:6] * B_VEL
+                d_ret = disc_raw[dm, dk, 9] > 0.5
+                d_oid = np.clip(disc_owner[dm, dk], 0, 5)
+                d_has_o = (disc_owner[dm, dk] >= 0) & player_ok[dm, d_oid]
+                d_opos = player_pos[dm, d_oid]
+                d_tgt = me_world[dm]
+
+                w_arg = arena_walls if isinstance(arena_walls, ArenaWalls) else walls_list
+                aid_arg = None if isinstance(arena_walls, ArenaWalls) else d_a
+                pf, _ = rollout_discs(
+                    d_wpos, d_wvel, d_wacc, d_ret, d_opos, d_has_o, d_tgt, w_arg, arena_ids=aid_arg
+                )
+                pf[:, 6:8] = np.clip(pf[:, 6:8] / np.maximum(wh[dm], 1e-4), -2.0, 2.0)
+                disc_phys[dm, dk] = pf
+
+            # 4b. Dashing self + opponent path rollouts (grouped by arena_idx)
+            self_dashing = alive & (me[:, 9] > 0.5)
+            opp_dashing = opp_alive & (opp_base[:, :, 10] > 0.5)
+            if self_dashing.any() or opp_dashing.any():
+                sm = np.nonzero(self_dashing)[0]
+                om, ok = np.nonzero(opp_dashing)
+                n_s = sm.size
+                n_o = om.size
+                p_all = np.empty((n_s + n_o, 2), dtype=np.float32)
+                v_all = np.empty((n_s + n_o, 2), dtype=np.float32)
+                el_all = np.empty(n_s + n_o, dtype=np.float32)
+                tgt_all = np.empty((n_s + n_o, 2), dtype=np.float32)
+                ai_all = np.empty(n_s + n_o, dtype=np.int64)
+
+                if n_s > 0:
+                    p_all[:n_s] = me_world[sm]
+                    v_all[:n_s] = me_vel_u[sm]
+                    el_all[:n_s] = self.self_dash_elap[sm] * PHYS_DASH_DUR_S
+                    tgt_all[:n_s] = me_world[sm]
+                    ai_all[:n_s] = a_idx[sm]
+                if n_o > 0:
+                    p_all[n_s:] = me_world[om] + opp_pos_u[om, ok]
+                    v_all[n_s:] = opp_base[om, ok, 2:4] * P_VEL
+                    el_all[n_s:] = self.opp_dash_elap[om, opp_pid[om, ok]] * PHYS_DASH_DUR_S
+                    tgt_all[n_s:] = me_world[om]
+                    ai_all[n_s:] = a_idx[om]
+
+                w_arg = arena_walls if isinstance(arena_walls, ArenaWalls) else walls_list
+                aid_arg = None if isinstance(arena_walls, ArenaWalls) else ai_all
+                end_all, trem_all, tca_all, miss_all, wh_all, _ = rollout_dash(
+                    p_all, v_all, el_all, tgt_all, w_arg, arena_ids=aid_arg
+                )
+
+                if n_s > 0:
+                    rel_end_s = np.clip((end_all[:n_s] - me_world[sm]) / np.maximum(wh[sm], 1e-4), -2.0, 2.0)
+                    self_phys[sm, 0:2] = rel_end_s
+                    self_phys[sm, 2] = np.clip(trem_all[:n_s] / PHYS_DASH_DUR_S, 0.0, 1.0)
+                    self_phys[sm, 3] = wh_all[:n_s].astype(np.float32)
+                if n_o > 0:
+                    rel_end_o = np.clip((end_all[n_s:] - me_world[om]) / np.maximum(wh[om], 1e-4), -2.0, 2.0)
+                    opp_phys[om, ok, 0:2] = rel_end_o
+                    opp_phys[om, ok, 2] = np.clip(trem_all[n_s:] / PHYS_DASH_DUR_S, 0.0, 1.0)
+                    opp_phys[om, ok, 3] = np.clip(tca_all[n_s:] / PHYS_DASH_DUR_S, 0.0, 1.0)
+                    opp_phys[om, ok, 4] = np.clip(miss_all[n_s:] / 5.0, 0.0, 2.0)
+                    opp_phys[om, ok, 5] = wh_all[n_s:].astype(np.float32)
+
+        self_env_full = np.concatenate([self_env_out, self_phys], axis=-1)
+        opp_full = np.concatenate([opp_out, opp_phys], axis=-1) * opp_alive[:, :, None]
+        disc_full = np.concatenate([disc_out, disc_phys], axis=-1) * disc_present[:, :, None]
+
         out = np.concatenate(
-            [self_env_out, opp_out.reshape(M, -1), disc_out.reshape(M, -1)],
+            [self_env_full, opp_full.reshape(M, -1), disc_full.reshape(M, -1)],
             axis=-1,
         ).astype(np.float32, copy=False)
         if (~alive).any():
