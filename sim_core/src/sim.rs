@@ -269,6 +269,9 @@ impl SimWorld {
             }
             self.step_player_slash_active(i, dt);
         }
+        for p in self.players.iter_mut() {
+            p.just_vulnerable = p.just_vulnerable.saturating_sub(1);
+        }
         // 2c. Switch triggers from active MeleeCollider / DisarmCollider (Switch.OnTriggerEnter2D)
         if !self.arena.switches.is_empty() {
             self.step_switch_melee_triggers(&swing_live);
@@ -361,6 +364,9 @@ impl SimWorld {
         }
         if p.invuln_timer > 0.0 {
             p.invuln_timer = (p.invuln_timer - dt).max(0.0);
+            if p.invuln_timer == 0.0 {
+                p.just_vulnerable = 2; // Actor.TemporaryInvulnerability: justBecomeVulernable = true
+            }
         }
         // Decrement per-collider deflect timers (Actor.AllowCollisionAfterDelay: 10 physics frames)
         for t in &mut p.deflected_disc_timers {
@@ -607,6 +613,7 @@ impl SimWorld {
                 p.lunge_dir_y = ly;
                 p.stop_lunge_on_hazards = stop_on_haz;
                 p.slash_hit_players_mask = 0;
+                p.slash_touch_mask = 0;
                 p.slash_parried_boomerangs_mask = 0;
                 p.slash_switch_mask = 0;
                 // Instant lunge velocity impulse (Actor.cs:2591)
@@ -736,6 +743,7 @@ impl SimWorld {
                         p.slash_total_duration =
                             self.constants.slash.windup_s + self.constants.slash.active_s;
                         p.slash_hit_players_mask = 0;
+                        p.slash_touch_mask = 0;
                         p.slash_parried_boomerangs_mask = 0;
                         p.slash_switch_mask = 0;
                     } else {
@@ -2319,13 +2327,27 @@ impl SimWorld {
             }
 
             // C. Melee-vs-Melee clash, Shield hit, & Melee kill (LOS-checked against solid walls)
+            if !self.players[idx].slashing {
+                self.players[idx].slash_touch_mask = 0;
+            }
             for target_idx in 0..NUM_PLAYERS {
                 if !self.players[idx].slashing {
                     break;
                 }
                 if target_idx == idx || !self.players[target_idx].alive {
+                    self.players[idx].slash_touch_mask &= !(1u8 << target_idx);
                     continue;
                 }
+                // DamageCollider.OnTriggerEnter2D is enter-only: a victim already inside the slash is
+                // only re-checked once, when its TemporaryInvulnerability ends (justBecomeVulernable).
+                let touch_now = self.is_in_melee_polygon(idx, self.players[target_idx].x, self.players[target_idx].y, damage_r);
+                let touched_before = self.players[idx].slash_touch_mask & (1u8 << target_idx) != 0;
+                if touch_now {
+                    self.players[idx].slash_touch_mask |= 1u8 << target_idx;
+                } else {
+                    self.players[idx].slash_touch_mask &= !(1u8 << target_idx);
+                }
+                let damage_check = !touched_before || self.players[target_idx].just_vulnerable == 1;
                 if self.players[idx].deflected_player_timers[target_idx] > 0 {
                     continue;
                 }
@@ -2347,7 +2369,9 @@ impl SimWorld {
                     let t_fwd_x = self.players[target_idx].facing.cos();
                     let t_fwd_y = self.players[target_idx].facing.sin();
                     let dot_target_fwd = (to_att_x / to_att_len) * t_fwd_x + (to_att_y / to_att_len) * t_fwd_y;
-                    if dot_target_fwd > -0.25 {
+                    // Actor.OnDamageColliderTriggered spares an attacking victim only when the attacker is in
+                    // front of it (Dot(toAttacker, up) > 0); otherwise the slash kills (Maze r51 t214).
+                    if dot_target_fwd > 0.0 {
                         // Both clash & bounce back (36 wu, 0.4s pushback, 0.4s stun)
                         let dir_ab_x = (tx - ax) / to_att_len;
                         let dir_ab_y = (ty - ay) / to_att_len;
@@ -2430,8 +2454,11 @@ impl SimWorld {
                     }
                 }
 
-                // 3. Unshielded DamageCollider melee kill (r = 0.9975 / d)
-                if self.is_in_melee_polygon(idx, tx, ty, damage_r) {
+                // 3. Unshielded DamageCollider melee kill (r = 0.9975 / d). Actor.OnDamageColliderTriggered:
+                // a victim that is attacking with the attacker in front of it is not hurt.
+                let victim_blocks = self.players[target_idx].slashing // IsAttacking: armed swings only (Actor.Attack)
+                    && (ax - tx) * self.players[target_idx].facing.cos() + (ay - ty) * self.players[target_idx].facing.sin() > 0.0;
+                if damage_check && !victim_blocks && touch_now {
                     self.apply_lethal_hit(target_idx, Some(idx as u8), "slash", false);
                 }
             }

@@ -390,6 +390,44 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
                             disarmed_by_tick, push_state, push_fit)
 
 
+_MELEE_VERTS = [(-1.0281132, 0.65424764), (-0.5614553, 1.0644764), (0.02671758, 1.204608), (0.6079602, 1.0797237),
+                (1.0266707, 0.70296764), (1.1867019, 0.19184022), (1.1008831, -0.08461853), (-1.1031315, -0.0864089),
+                (-1.1599835, 0.15738079)]
+
+
+def _melee_gap(att: dict[str, Any], c: tuple[float, float]) -> float:
+    """Signed distance (wu) from point c to the attacker's MeleeCollider polygon (negative inside)."""
+    a = math.radians(float(att["rot_z"]))
+    fx, fy = -math.sin(a), math.cos(a)
+    rx, ry = fy, -fx
+    sx, sy, yo = 1.5 * 1.33, 1.9 * 1.33, 0.24 * 1.33
+    px, py = float(att["pos"][0]), float(att["pos"][1])
+    vs = [(px + x * sx * rx + (yo + y * sy) * fx, py + x * sx * ry + (yo + y * sy) * fy) for x, y in _MELEE_VERTS]
+    best, inside = 1e9, False
+    for k in range(len(vs)):
+        (ax_, ay_), (bx_, by_) = vs[k], vs[k - 1]
+        dx, dy = bx_ - ax_, by_ - ay_
+        t = max(0.0, min(1.0, ((c[0] - ax_) * dx + (c[1] - ay_) * dy) / (dx * dx + dy * dy)))
+        best = min(best, math.hypot(c[0] - ax_ - t * dx, c[1] - ay_ - t * dy))
+        if (ay_ > c[1]) != (by_ > c[1]) and c[0] < dx * (c[1] - ay_) / (dy or 1e-12) + ax_:
+            inside = not inside
+    return -best if inside else best
+
+
+def slash_touch_mask(prev_by_slot: dict[int, dict[str, Any]], i: int) -> int:
+    """Bit per slot whose DamageCollider (0.9975 wu) was inside slot i's swinging MeleeCollider on the
+    previous recorded tick (sim Player.slash_touch_mask: OnTriggerEnter2D is enter-only)."""
+    att = prev_by_slot.get(i)
+    if not att or att.get("state") != "Alive" or not att.get("is_attacking") or float(att.get("melee_timer", 0.0)) <= 0.0 \
+            or att.get("is_disarming"):
+        return 0
+    m = 0
+    for j, v in prev_by_slot.items():
+        if j != i and 0 <= j < 6 and v.get("state") == "Alive" and _melee_gap(att, (float(v["pos"][0]), float(v["pos"][1]))) <= 0.9975:
+            m |= 1 << j
+    return m
+
+
 def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]], ti: int, i: int,
                 arena_dict: dict[str, Any]) -> None:
     """Load slot i's real state at tick ti (alive, with tick ti+1 present) into the sim."""
@@ -454,11 +492,15 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         "disarms_left": dis_left,
         "slash_phase_timer": max(0.0, 0.2 - float(pa.get("melee_timer", 0.0))),
         "slash_total_duration": 0.5,
+        "slash_touch_mask": slash_touch_mask(ctx.by_tick[ti - 1], i) if ti > 0 else 0,
+        # justBecomeVulernable: invulnerable on the previous tick, not on this one
+        "just_vulnerable": int(ti > 0 and bool(ctx.by_tick[ti - 1].get(i, {}).get("is_invulnerable"))
+                               and not pa.get("is_invulnerable")),
         "slash_hit_players_mask": sum(
             1 << s_j
             for s_j, q in pa_by_slot.items()
             if 0 <= s_j < 6 and (float(q.get("push_timer", 0.0)) > 0.0 or q.get("state") != "Alive")
-        ),
+        ) if pa.get("is_disarming") else 0,  # disarm hits each target once per swing; a slash kill has no such gate
         "vs_x": avsx,
         "vs_y": avsy,
         "slide_factor": float(pa.get("slide_factor", 1.0)),
@@ -694,13 +736,43 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             for cause_ in ("slash", "disc"):
                 sw_checks.append(("switch_" + cause_, sum(1 for k_ in sim_k if sw_cause(k_) == cause_),
                                   sum(1 for k_ in real_k if sw_cause(k_) == cause_)))
+            # Slash-kill audit: real = alive at a, dead at b, an armed slasher within 5 wu at a and no flying
+            # disc within 2.5 wu; sim = a "kill" event with cause "slash".
+            sim_slash_kills = sum(1 for ev in full.get("events", []) if ev.get("type") == "kill" and ev.get("cause") == "slash")
+            pb_slots = {int(q["slot"]): q for q in b.get("players", [])}
+            real_slash_kills = 0
+            for q in a.get("players", []):
+                qb = pb_slots.get(int(q["slot"]))
+                if q.get("state") != "Alive" or not qb or qb.get("state") != "Dead":
+                    continue
+                qp = q["pos"]
+                near_slash = any(o_ is not q and o_.get("state") == "Alive" and o_.get("is_attacking")
+                                 and float(o_.get("melee_timer", 0.0)) > 0 and not o_.get("is_disarming")
+                                 and math.dist(o_["pos"], qp) < 5.0 for o_ in a.get("players", []))
+                near_disc = any(d_.get("movement") in ("Throwing", "Returning", "Free") and math.dist(d_["pos"], qp) < 2.5
+                                for d_ in a.get("discs", []))
+                if near_slash and not near_disc:
+                    real_slash_kills += 1
+            # Player clash: two players swinging at a, both still alive but no longer swinging at b, within 5 wu.
+            sim_pclash = sum(1 for ev in full.get("events", []) if ev.get("type") == "clash")
+            swing_a = [q for q in a.get("players", []) if q.get("state") == "Alive" and q.get("is_attacking")
+                       and float(q.get("melee_timer", 0.0)) > 0]
+            real_pclash = 0
+            for i_, q1 in enumerate(swing_a):
+                for q2 in swing_a[i_ + 1:]:
+                    b1, b2 = pb_slots.get(int(q1["slot"])), pb_slots.get(int(q2["slot"]))
+                    if b1 and b2 and b1.get("state") == "Alive" and b2.get("state") == "Alive" \
+                            and not b1.get("is_attacking") and not b2.get("is_attacking") \
+                            and math.dist(q1["pos"], q2["pos"]) < 5.0:
+                        real_pclash += 1
             for kind, sv, rv in (("parry", sim_parries, real_parries), ("disc_clash", sim_clash, real_clash),
+                                 ("slash_kill", sim_slash_kills, real_slash_kills), ("player_clash", sim_pclash, real_pclash),
                                  ("knock", sim_knocks, real_knocks), *sw_checks):
                 if not (sv or rv):
                     continue
                 key = kind + ":" + ("both" if sv and rv else "sim_only" if sv else "real_only")
                 parry_audit[key] += 1
-                if not key.endswith("both") and len(parry_cases[key]) < 12:
+                if not key.endswith("both") and len(parry_cases[key]) < 40:
                     parry_cases[key].append(f"{Path(f).name} t{b.get('tick')}")
             if only_tick is not None:
                 # Debug view of one recorded tick (--tick): sim before/after vs real, in game units.
@@ -822,7 +894,7 @@ def main() -> None:
     print("skipped (no arena):", rep["skipped_ticks_no_arena"])
     print("parry audit (ticks):", rep["parry_audit"])
     for k, cases in rep["parry_cases"].items():
-        print(f"  {k}: " + ", ".join(cases[:6]))
+        print(f"  {k}: " + ", ".join(cases[:40]))
     for w in rep["worst"][: 10 if args.dump else 3]:
         print("  worst:", w)
     if args.json:

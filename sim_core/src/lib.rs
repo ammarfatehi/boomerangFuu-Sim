@@ -669,6 +669,8 @@ impl SimCore {
                 }
                 "slash_phase_timer" => p.slash_phase_timer = v.extract()?,
                 "slash_total_duration" => p.slash_total_duration = v.extract()?,
+                "slash_touch_mask" => p.slash_touch_mask = v.extract()?,
+                "just_vulnerable" => p.just_vulnerable = v.extract()?,
                 "slash_hit_players_mask" => {
                     let mask: u8 = v.extract()?;
                     p.slash_hit_players_mask = mask;
