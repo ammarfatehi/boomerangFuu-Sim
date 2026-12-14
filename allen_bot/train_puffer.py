@@ -104,6 +104,8 @@ def main():
     ap.add_argument("--shaping-anneal", type=float, default=0.6, help="fraction of training over which shaping -> 0")
     ap.add_argument("--shaping-floor", type=float, default=0.0,
                     help="never anneal shaping below this (potential-based shaping keeps the optimal policy, so a floor is safe)")
+    ap.add_argument("--snapshot-prob", type=float, default=0.0, help="chance an opponent seat is a frozen past policy")
+    ap.add_argument("--snapshot-every-steps", type=int, default=4_000_000)
     ap.add_argument("--eval-every-steps", type=int, default=5_000_000)
     ap.add_argument("--eval-envs", type=int, default=48)
     ap.add_argument("--out", default="runs/v1")
@@ -125,6 +127,13 @@ def main():
     policy = make_policy(env, device)
     if args.init:
         policy.load_state_dict(torch.load(args.init, map_location=device))
+    pool = None
+    if args.snapshot_prob > 0:
+        from allen_bot.snapshot import SnapshotPool
+        pool = SnapshotPool(make_policy(env, device), device, seed=args.seed)
+        pool.add(policy.state_dict())
+        env.inner.pool, env.inner.snapshot_prob = pool, args.snapshot_prob
+    next_snap = args.snapshot_every_steps
 
     config = dict(
         seed=args.seed, torch_deterministic=False, cpu_offload=False, device=device, optimizer="adam",
@@ -159,6 +168,10 @@ def main():
         if frozen is not None:
             policy.load_state_dict(frozen, strict=False)
         rec.update({f"loss/{k}": v for k, v in trainer.losses.items()})
+        if pool is not None and trainer.global_step >= next_snap:
+            pool.add({k: v.detach().clone() for k, v in policy.state_dict().items()})
+            next_snap += args.snapshot_every_steps
+            rec["pool_size"] = len(pool)
         rec.update(step=trainer.global_step, epoch=trainer.epoch, sps=trainer.global_step / (time.time() - t0),
                    shaping=env.inner.shaping_scale, time=time.time() - t0)
         if trainer.global_step >= next_eval or trainer.global_step >= args.total:
