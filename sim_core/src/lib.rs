@@ -671,15 +671,7 @@ impl SimCore {
                 "slash_total_duration" => p.slash_total_duration = v.extract()?,
                 "slash_touch_mask" => p.slash_touch_mask = v.extract()?,
                 "just_vulnerable" => p.just_vulnerable = v.extract()?,
-                "slash_hit_players_mask" => {
-                    let mask: u8 = v.extract()?;
-                    p.slash_hit_players_mask = mask;
-                    for j in 0..NUM_PLAYERS {
-                        if (mask & (1u8 << j)) != 0 {
-                            p.deflected_player_timers[j] = 10;
-                        }
-                    }
-                }
+                "slash_hit_players_mask" => p.slash_hit_players_mask = v.extract()?,
                 "slash_cd" => {
                     p.slash_cd = v.extract()?;
                     saw_slash_cd = true;

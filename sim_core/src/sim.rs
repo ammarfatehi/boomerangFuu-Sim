@@ -218,6 +218,14 @@ impl SimWorld {
             actions[i] = ParsedAction::from_slice(&raw_actions[i]);
         }
 
+        // Snapshot invulnerability before step 1 decrements timers: TemporaryInvulnerability
+        // ends in Update (after FixedUpdate/Box2D triggers for tick a), so a player whose
+        // invuln_timer reaches 0 this step was still invulnerable during step 2b's callbacks.
+        let mut invuln_at_start = [false; NUM_PLAYERS];
+        for i in 0..NUM_PLAYERS {
+            invuln_at_start[i] = self.players[i].invuln_timer > 0.0;
+        }
+
         // 1. Update-phase cooldowns, falling timer & disc respawns (Actor.Update / Player.Update)
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
@@ -252,13 +260,13 @@ impl SimWorld {
             self.step_player_input_actions(i, actions[i], dt);
         }
 
-        // Melee/Disarm colliders live in Box2D's contact pass this step: every switch they overlap
-        // triggers, even when a shield/clash hit in the same pass ends the swing (r15 t100).
+        // Melee/Disarm colliders live in Box2D's contact pass this step: every trigger they
+        // overlap fires from the start-of-step collider states, even when a parry/shield/clash
+        // hit sets meleeTimer = 0f in the same pass (Actor.cs:1861, 1898), and a swing started
+        // in step 2 (phase 0 < windup_s) must not appear active to later slots in the same tick.
         let mut swing_live = [(false, false); NUM_PLAYERS];
-        if !self.arena.switches.is_empty() {
-            for (i, sl) in swing_live.iter_mut().enumerate() {
-                *sl = (self.is_player_slash_active(i), self.is_player_disarm_active(i));
-            }
+        for (i, sl) in swing_live.iter_mut().enumerate() {
+            *sl = (self.is_player_slash_active(i), self.is_player_disarm_active(i));
         }
 
         // 2b. Trigger callbacks from the previous physics step land before this tick's movement:
@@ -267,10 +275,22 @@ impl SimWorld {
             if !self.players[i].alive {
                 continue;
             }
-            self.step_player_slash_active(i, dt);
+            self.step_player_slash_active(i, swing_live[i].0, swing_live[i].1, &swing_live, &invuln_at_start);
         }
-        for p in self.players.iter_mut() {
-            p.just_vulnerable = p.just_vulnerable.saturating_sub(1);
+        // Advance melee/disarm phase timers AFTER all slots' contact checks so slot 0's new swing
+        // cannot become active for slot > 0 in the same step.
+        for i in 0..NUM_PLAYERS {
+            if !self.players[i].alive {
+                continue;
+            }
+            if self.players[i].slashing || self.players[i].is_disarming {
+                self.players[i].slash_phase_timer += dt * self.players[i].time_scaler;
+                if self.players[i].slash_phase_timer >= self.constants.slash.active_s {
+                    self.players[i].slashing = false;
+                    self.players[i].is_disarming = false;
+                    self.players[i].slash_phase_timer = 0.0;
+                }
+            }
         }
         // 2c. Switch triggers from active MeleeCollider / DisarmCollider (Switch.OnTriggerEnter2D)
         if !self.arena.switches.is_empty() {
@@ -365,7 +385,9 @@ impl SimWorld {
         if p.invuln_timer > 0.0 {
             p.invuln_timer = (p.invuln_timer - dt).max(0.0);
             if p.invuln_timer == 0.0 {
-                p.just_vulnerable = 2; // Actor.TemporaryInvulnerability: justBecomeVulernable = true
+                // Actor.TemporaryInvulnerability: justBecomeVulernable = true (latched bool,
+                // cleared only inside Actor.OnDamageColliderStay).
+                p.just_vulnerable = 1;
             }
         }
         // Decrement per-collider deflect timers (Actor.AllowCollisionAfterDelay: 10 physics frames)
@@ -1945,6 +1967,14 @@ impl SimWorld {
         false
     }
 
+    /// World `pd` position of `MeleeCollider` / `DisarmCollider` transform (`Player.prefab` localPosition.y).
+    #[inline]
+    fn attack_collider_pos(&self, attacker_idx: usize, is_disarm: bool) -> (f32, f32) {
+        let p = &self.players[attacker_idx];
+        let y_off = (if is_disarm { 0.19000053 } else { 0.24 }) * 1.33 / self.world_scale();
+        (p.x + p.facing.cos() * y_off, p.y + p.facing.sin() * y_off)
+    }
+
     /// Transform `Player.prefab` 9-vertex `MeleeCollider` or `DisarmCollider` into world `pd` space.
     #[inline]
     fn attack_polygon_world_verts(&self, attacker_idx: usize, is_disarm: bool) -> [(f32, f32); 9] {
@@ -2252,17 +2282,26 @@ impl SimWorld {
             && p.slash_phase_timer <= self.constants.slash.windup_s + self.constants.slash.active_s
     }
 
-    fn step_player_slash_active(&mut self, idx: usize, dt: f32) {
-        if !self.players[idx].slashing && !self.players[idx].is_disarming {
+    fn step_player_slash_active(
+        &mut self,
+        idx: usize,
+        slash_active: bool,
+        disarm_active: bool,
+        swing_live: &[(bool, bool); NUM_PLAYERS],
+        invuln_at_start: &[bool; NUM_PLAYERS],
+    ) {
+        if !slash_active && !disarm_active {
             return;
         }
         let d = self.world_scale();
         let damage_r = PLAYER_DAMAGE_R_WU / d;
+        // Box2D PolygonCollider2D skin radius (b2_polygonRadius = 0.01 wu): matches recorded melee edge kills.
+        let melee_damage_r = (PLAYER_DAMAGE_R_WU + 0.01) / d;
         let shield_r = PLAYER_SHIELD_R_WU / d;
         let disc_trig_r = DISC_TRIGGER_R_WU / d;
 
-        // Check active window BEFORE incrementing timer so windup_s == 0.0 is active on tick 0!
-        if self.is_player_slash_active(idx) {
+        // Check active window from start-of-step Box2D collider states!
+        if slash_active {
             // A. Breakable props in MeleeCollider polygon (Actor.cs:1786-1792: raycast hits THIS prop first)
             let num_props = self.arena.breakable_props.len();
             for prop_idx in 0..num_props {
@@ -2298,8 +2337,10 @@ impl SimWorld {
             }
 
             // B. Mid-air & Dropped disc parry/knock in MeleeCollider polygon (exact radius, no +0.3!)
+            // Actor.OnMeleeColliderTriggered(Disc) only sets meleeTimer = 0f; MeleeCollider stays
+            // live in Box2D for all other triggers on this same physics step.
             for b_idx in 0..MAX_BOOMERANGS {
-                if !self.players[idx].slashing {
+                if !self.players[idx].alive {
                     break;
                 }
                 if !self.boomerangs[b_idx].active
@@ -2322,16 +2363,37 @@ impl SimWorld {
                         b.y,
                     )
                 {
+                    // Actor.OnDamageColliderTriggered(Projectile) (Actor.cs:1635-1640):
+                    // when a projectile enters an attacking player's DamageCollider from the front
+                    // and is closer to the slasher than to its owner, the owner immediately gets
+                    // deflectedColliders.Add(slasher.meleeCollider) (sparing the owner from the slash).
+                    if b.state != BoomerangState::Dropped && b.owner_id != idx as u8 {
+                        let owner = b.owner_id as usize;
+                        if owner < NUM_PLAYERS && self.players[owner].alive {
+                            let ax = self.players[idx].x;
+                            let ay = self.players[idx].y;
+                            let dx_a = b.x - ax;
+                            let dy_a = b.y - ay;
+                            let d_att = (dx_a * dx_a + dy_a * dy_a).sqrt();
+                            let d_own = ((b.x - self.players[owner].x).powi(2)
+                                + (b.y - self.players[owner].y).powi(2))
+                            .sqrt();
+                            let dot_f = dx_a * self.players[idx].facing.cos()
+                                + dy_a * self.players[idx].facing.sin();
+                            if d_att <= damage_r + disc_trig_r && dot_f > 0.0 && d_att < d_own {
+                                self.players[owner].deflected_player_timers[idx] =
+                                    DEFLECT_PHYSICS_FRAMES;
+                            }
+                        }
+                    }
                     self.parry_boomerang(idx, b_idx);
                 }
             }
 
             // C. Melee-vs-Melee clash, Shield hit, & Melee kill (LOS-checked against solid walls)
-            if !self.players[idx].slashing {
-                self.players[idx].slash_touch_mask = 0;
-            }
+            let (mc_x, mc_y) = self.attack_collider_pos(idx, false);
             for target_idx in 0..NUM_PLAYERS {
-                if !self.players[idx].slashing {
+                if !self.players[idx].alive {
                     break;
                 }
                 if target_idx == idx || !self.players[target_idx].alive {
@@ -2339,15 +2401,14 @@ impl SimWorld {
                     continue;
                 }
                 // DamageCollider.OnTriggerEnter2D is enter-only: a victim already inside the slash is
-                // only re-checked once, when its TemporaryInvulnerability ends (justBecomeVulernable).
-                let touch_now = self.is_in_melee_polygon(idx, self.players[target_idx].x, self.players[target_idx].y, damage_r);
+                // only re-checked once via OnDamageColliderStay when justBecomeVulernable is set.
+                let touch_now = self.is_in_melee_polygon(idx, self.players[target_idx].x, self.players[target_idx].y, melee_damage_r);
                 let touched_before = self.players[idx].slash_touch_mask & (1u8 << target_idx) != 0;
                 if touch_now {
                     self.players[idx].slash_touch_mask |= 1u8 << target_idx;
                 } else {
                     self.players[idx].slash_touch_mask &= !(1u8 << target_idx);
                 }
-                let damage_check = !touched_before || self.players[target_idx].just_vulnerable == 1;
                 if self.players[idx].deflected_player_timers[target_idx] > 0 {
                     continue;
                 }
@@ -2355,12 +2416,25 @@ impl SimWorld {
                 let ay = self.players[idx].y;
                 let tx = self.players[target_idx].x;
                 let ty = self.players[target_idx].y;
-                if self.segment_blocked_by_wall(ax, ay, tx, ty) {
+                // DamageCollider.cs:29, Actor.cs:1674, Player.cs:2435: raycast from victim to
+                // attacker's MeleeCollider transform against Obstacle layer.
+                if self.segment_blocked_by_wall(tx, ty, mc_x, mc_y) {
                     continue;
+                }
+                let mut damage_check = !touched_before;
+                if touch_now
+                    && touched_before
+                    && !invuln_at_start[target_idx]
+                    && !self.players[target_idx].has_powerup(PowerUpKind::Shield)
+                    && self.players[target_idx].just_vulnerable > 0
+                {
+                    // Actor.OnDamageColliderStay (Actor.cs:1772-1776): consume latched flag once.
+                    self.players[target_idx].just_vulnerable = 0;
+                    damage_check = true;
                 }
 
                 // 1. Melee-vs-Melee clash (Actor.cs:1691, 1896-1924)
-                if self.is_player_slash_active(target_idx)
+                if swing_live[target_idx].0
                     && self.is_in_melee_polygon(idx, tx, ty, damage_r)
                 {
                     let to_att_x = ax - tx;
@@ -2411,7 +2485,10 @@ impl SimWorld {
                 }
 
                 // Do NOT mark permanently hit if target is currently dashing/invulnerable!
-                if self.players[target_idx].dashing || self.players[target_idx].invuln_timer > 0.0 {
+                if self.players[target_idx].dashing
+                    || invuln_at_start[target_idx]
+                    || self.players[target_idx].invuln_timer > 0.0
+                {
                     continue;
                 }
 
@@ -2454,18 +2531,26 @@ impl SimWorld {
                     }
                 }
 
-                // 3. Unshielded DamageCollider melee kill (r = 0.9975 / d). Actor.OnDamageColliderTriggered:
-                // a victim that is attacking with the attacker in front of it is not hurt.
-                let victim_blocks = self.players[target_idx].slashing // IsAttacking: armed swings only (Actor.Attack)
+                // 3. Unshielded DamageCollider melee kill (r = 0.9975 + 0.01 / d). Actor.OnDamageColliderTriggered:
+                // a victim that is attacking with the attacker in front of it is not hurt, an attacker
+                // disarmed earlier in this pass (!HasWeapon) cannot kill (Actor.cs:1690), and a victim
+                // with attacker.meleeCollider in deflectedColliders is spared (Actor.cs:1624, 1639).
+                let victim_blocks = swing_live[target_idx].0 // IsAttacking: armed swings only (Actor.Attack)
                     && (ax - tx) * self.players[target_idx].facing.cos() + (ay - ty) * self.players[target_idx].facing.sin() > 0.0;
-                if damage_check && !victim_blocks && touch_now {
+                if damage_check
+                    && !victim_blocks
+                    && touch_now
+                    && self.players[idx].boomerangs_held > 0
+                    && self.players[target_idx].deflected_player_timers[idx] == 0
+                {
                     self.apply_lethal_hit(target_idx, Some(idx as u8), "slash", false);
                 }
             }
-        } else if self.is_player_disarm_active(idx) {
+        } else if disarm_active {
             // Unarmed DisarmCollider shove (Player.cs:2349-2377, Actor.cs:1719-1743)
+            let (dc_x, dc_y) = self.attack_collider_pos(idx, true);
             for target_idx in 0..NUM_PLAYERS {
-                if !self.players[idx].is_disarming {
+                if !self.players[idx].alive {
                     break;
                 }
                 if target_idx == idx
@@ -2475,6 +2560,7 @@ impl SimWorld {
                     continue;
                 }
                 if self.players[target_idx].dashing
+                    || invuln_at_start[target_idx]
                     || self.players[target_idx].invuln_timer > 0.0
                     || self.players[target_idx].has_powerup(PowerUpKind::Shield)
                 {
@@ -2485,7 +2571,7 @@ impl SimWorld {
                 let tx = self.players[target_idx].x;
                 let ty = self.players[target_idx].y;
                 if self.is_in_disarm_polygon(idx, tx, ty, damage_r)
-                    && !self.segment_blocked_by_wall(ax, ay, tx, ty)
+                    && !self.segment_blocked_by_wall(tx, ty, dc_x, dc_y)
                 {
                     let ddx = tx - ax;
                     let ddy = ty - ay;
@@ -2535,15 +2621,6 @@ impl SimWorld {
                         y: ty,
                     });
                 }
-            }
-        }
-
-        if self.players[idx].slashing || self.players[idx].is_disarming {
-            self.players[idx].slash_phase_timer += dt * self.players[idx].time_scaler;
-            if self.players[idx].slash_phase_timer >= self.constants.slash.active_s {
-                self.players[idx].slashing = false;
-                self.players[idx].is_disarming = false;
-                self.players[idx].slash_phase_timer = 0.0;
             }
         }
     }

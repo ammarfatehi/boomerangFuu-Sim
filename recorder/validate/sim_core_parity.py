@@ -309,6 +309,7 @@ class RecordingContext:
     disarmed_by_tick: list
     push_state: dict
     push_fit: set
+    just_vuln: list
 
 
 def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -> RecordingContext:
@@ -386,8 +387,38 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
         disarmed_by_tick.append(list(disarmed))
 
     push_state, push_fit = infer_push_state(ticks, disarmed_by_tick)
+    # Actor.justBecomeVulernable: set true when TemporaryInvulnerability ends and stays latched
+    # until consumed by OnDamageColliderStay (Actor.cs:1772-1776, Player.cs:3167).
+    just_vuln: list[list[bool]] = [[False] * 6 for _ in ticks]
+    jv = [False] * 6
+    for ti_ in range(len(ticks)):
+        cur_p = by_tick[ti_]
+        prev_p = by_tick[ti_ - 1] if ti_ > 0 else {}
+        for i_ in range(6):
+            p_ = cur_p.get(i_)
+            pp_ = prev_p.get(i_)
+            if p_ is None or p_.get("state") != "Alive":
+                jv[i_] = False
+                continue
+            if pp_ is not None and pp_.get("is_invulnerable") and not p_.get("is_invulnerable"):
+                jv[i_] = True
+            just_vuln[ti_][i_] = jv[i_]
+            # Consume on any unshielded stay tick inside an active melee collider (matches OnDamageColliderStay)
+            if jv[i_] and not p_.get("is_shielded") and ti_ > 0:
+                px_, py_ = float(p_["pos"][0]), float(p_["pos"][1])
+                ppx_, ppy_ = (float(pp_["pos"][0]), float(pp_["pos"][1])) if pp_ else (px_, py_)
+                for j_, att_ in cur_p.items():
+                    if j_ == i_ or att_.get("state") != "Alive" or not att_.get("is_attacking") \
+                            or float(att_.get("melee_timer", 0.0)) <= 0.0 or att_.get("is_disarming"):
+                        continue
+                    patt_ = prev_p.get(j_)
+                    if patt_ and patt_.get("state") == "Alive" and patt_.get("is_attacking") \
+                            and float(patt_.get("melee_timer", 0.0)) > 0.0 and not patt_.get("is_disarming"):
+                        if _melee_gap(att_, (px_, py_)) <= 1.0075 and _melee_gap(patt_, (ppx_, ppy_)) <= 1.0075:
+                            jv[i_] = False
+                            break
     return RecordingContext(stun_left, lunge_left, invuln_left, defl_start, defl_left, by_tick, dash_from,
-                            disarmed_by_tick, push_state, push_fit)
+                            disarmed_by_tick, push_state, push_fit, just_vuln)
 
 
 _MELEE_VERTS = [(-1.0281132, 0.65424764), (-0.5614553, 1.0644764), (0.02671758, 1.204608), (0.6079602, 1.0797237),
@@ -423,7 +454,7 @@ def slash_touch_mask(prev_by_slot: dict[int, dict[str, Any]], i: int) -> int:
         return 0
     m = 0
     for j, v in prev_by_slot.items():
-        if j != i and 0 <= j < 6 and v.get("state") == "Alive" and _melee_gap(att, (float(v["pos"][0]), float(v["pos"][1]))) <= 0.9975:
+        if j != i and 0 <= j < 6 and v.get("state") == "Alive" and _melee_gap(att, (float(v["pos"][0]), float(v["pos"][1]))) <= 1.0075:
             m |= 1 << j
     return m
 
@@ -493,14 +524,13 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         "slash_phase_timer": max(0.0, 0.2 - float(pa.get("melee_timer", 0.0))),
         "slash_total_duration": 0.5,
         "slash_touch_mask": slash_touch_mask(ctx.by_tick[ti - 1], i) if ti > 0 else 0,
-        # justBecomeVulernable: invulnerable on the previous tick, not on this one
-        "just_vulnerable": int(ti > 0 and bool(ctx.by_tick[ti - 1].get(i, {}).get("is_invulnerable"))
-                               and not pa.get("is_invulnerable")),
+        # justBecomeVulernable: latched bool from TemporaryInvulnerability end until OnDamageColliderStay
+        "just_vulnerable": int(ctx.just_vuln[ti][i]),
         "slash_hit_players_mask": sum(
             1 << s_j
             for s_j, q in pa_by_slot.items()
             if 0 <= s_j < 6 and (float(q.get("push_timer", 0.0)) > 0.0 or q.get("state") != "Alive")
-        ) if pa.get("is_disarming") else 0,  # disarm hits each target once per swing; a slash kill has no such gate
+        ) if (pa.get("is_disarming") and float(pa.get("melee_timer", 0.0)) <= 0.175) else 0,  # disarm hits each target once per swing; first tick cannot have hit yet
         "vs_x": avsx,
         "vs_y": avsy,
         "slide_factor": float(pa.get("slide_factor", 1.0)),
