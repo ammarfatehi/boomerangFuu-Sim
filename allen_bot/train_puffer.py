@@ -117,7 +117,8 @@ def main():
         anneal_lr=True, precision="float32", total_timesteps=args.total, learning_rate=args.lr,
         gamma=args.gamma, gae_lambda=0.95, update_epochs=2, clip_coef=0.2, vf_coef=0.5, vf_clip_coef=0.2,
         max_grad_norm=0.5, ent_coef=args.ent, adam_beta1=0.9, adam_beta2=0.999, adam_eps=1e-8,
-        data_dir=str(out / "ckpt"), checkpoint_interval=200, batch_size="auto", minibatch_size=16384,
+        data_dir=str(out / "ckpt"), checkpoint_interval=200, batch_size="auto",
+        minibatch_size=max(64, (env.num_agents * 64) // 4 // 64 * 64), use_rnn=True,
         max_minibatch_size=32768, bptt_horizon=64, compile=False, compile_mode="default", compile_fullgraph=False,
         vtrace_rho_clip=1.0, vtrace_c_clip=1.0, prio_alpha=0.0, prio_beta0=1.0, env="allen_bot",
     )
