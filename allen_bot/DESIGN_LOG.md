@@ -46,6 +46,12 @@ Speed facts (`data/game_constants.json`): walk 8.46 u/s; dash 33 u/s x 0.2 s (6.
 | D21 | 2026-12-13 | **Match layout**: 3 learner seats + 3 opponents (60% aimbot skill 0.3-1, 20% chaser, 20% spammer). Eval: 1 learner vs 5 (chance 16.7%). | ARCHITECTURE.md §2, §8. |
 | D22 | 2026-12-13 | **BC warm start from aimbot** + critic warm-up before PPO. | v1 from scratch learns slowly (0% vs aimbots at 4M). |
 | D23 | 2026-12-13 | **Submission = numpy LSTM** `allen_bot/submission.py` (`AllenBot`, action repeat built in), weights via `python -m allen_bot.submission export ckpt.pt weights.npz`. | No torch at play time; <5 ms budget. |
+| D24 | 2026-12-14 | **Drop PuffeRL, write our own PPO loop** (keep Rust VecSimCore). | PuffeRL ignores masks (32% dead rows), no LSTM reset, reward clamp; we already have fast envs, which is PufferLib's main value. |
+| D25 | 2026-12-14 | **No LSTM: MLP + frame stack** plus engineered history features. | Obs is near-Markov (pos+vel); memory mainly recovers opponent cooldown windows and disc curvature. Simpler PPO and submission. |
+| D26 | 2026-12-14 | **Physics preprocessing**: disc trajectory rollout (time to closest approach, miss distance, wall-hit) and **dash trajectory** (a dashing player's path over the next frames is fixed by physics). | Exploit known deterministic physics instead of making the net learn it. |
+| D27 | 2026-12-14 | **Prune power-up inputs** in our encoder (self powerups, opp shield, disc explosive, books). | Competition assumes no power-ups. |
+| D28 | 2026-12-14 | **Obs v2 rule change on main** (separate session): per-opponent facing/aim, charge level, is_charging (has_boomerang already present), versioned so v1 agents still work. | User: these must be part of the rules. |
+| D29 | 2026-12-14 | Reward changes for next run: death -0.5, extra -0.15 for dying unarmed, parry reward fades with shaping, small throw cost, armed potential 0.15; adaptive LR targeting KL ~0.01, 4 epochs, ent 0.001. | Bot trades 1-for-1, throws early and dies unarmed; LR decayed to 18% while KL was already tiny. |
 
 ## Planned observation (v1 target) — reviewed 2026-12-13
 
