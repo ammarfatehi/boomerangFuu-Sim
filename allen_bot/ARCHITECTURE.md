@@ -199,6 +199,12 @@ imperfect (shaping is exactly neutral only with the same γ and a fixed Φ).
 
 **Check:** if `train/win` rises while shaping > 0 but drops as shaping → 0, the shaping was carrying it: slow the anneal.
 
+**RESULT (v2, 2026-12-13): the check fired.** vs chasers 21.6% (12M, shaping 0.5) -> 17.9% (16M, 0.33) -> 14.4% (20M, 0.17)
+-> **6.1% (24M, 0.0)**. Potential shaping is policy-invariant only in the limit (exact value function, infinite data); in
+practice the danger/hazard potentials are carrying defensive behaviour the sparse reward alone can't yet teach.
+**Revised decision: keep shaping at a floor (0.5) instead of annealing to 0** (`--shaping-floor`). The theory says that's
+safe: the potential term never changes which policy is optimal; it only densifies the signal.
+
 ---
 
 ## 8. Evaluation protocol
@@ -285,3 +291,12 @@ a 0% student. (The LSTM can in principle recover scale: player velocity is in ab
 **Diagnosis:** student kills/seat (0.29-0.31) ~ teacher (0.34), but student wins ~0. **Offense imitated, defense not.**
 Parry and dodge are rare, timing-critical events (0.18 s window); imitation under-weights them. PPO's survival-heavy reward
 (death -0.35, danger potential) targets exactly that. => **v3: DAgger -> PPO, 60M.** v1b stopped.
+
+**v2 trajectory (BC -> PPO):** vs chasers 1.9% (4M) -> 15.7% (8M) -> **21.6% (12M, best.pt)** -> 17.9 -> 14.4 -> 6.1% (24M, shaping 0).
+Stopped at 24M. => shaping floor (see Section 7).
+
+**v3 (DAgger -> PPO), 60M:** 4M 7% / 8M 8% / **12M 18.1% vs chasers, train win 22.8%, kills 1.57** (best training
+numbers so far).
+
+**v4 (launched):** init v2/best.pt, shaping fixed 0.5, **30% of opponent seats = frozen past snapshots** (pool of 8,
+recency-weighted, a new snapshot every 4M), critic warm-up 10 epochs.
