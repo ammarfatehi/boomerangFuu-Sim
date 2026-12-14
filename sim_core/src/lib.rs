@@ -512,6 +512,13 @@ impl SimCore {
         p.push_strength = 0.0;
         p.oob_timer = 0.0;
         p.oob_duration = 3.0;
+        p.has_fire_powerup = false;
+        p.is_on_fire = false;
+        p.burn_timer = 0.0;
+        p.burn_duration = 2.5;
+        p.fire_owner = None;
+        p.fire_distance = 0.0;
+        p.extinguish_amount = 0.0;
         p.pending_discs = 0;
         p.deflected_disc_timers = [0; MAX_BOOMERANGS];
         p.deflected_player_timers = [0; NUM_PLAYERS];
@@ -644,6 +651,37 @@ impl SimCore {
                     let on: bool = v.extract()?;
                     p.powerups[crate::state::PowerUpKind::Shield as usize] = on;
                 }
+                "caffeinated" => {
+                    let on: bool = v.extract()?;
+                    p.powerups[crate::state::PowerUpKind::Caffeinated as usize] = on;
+                }
+                "extra_boomerang" => {
+                    let on: bool = v.extract()?;
+                    p.powerups[crate::state::PowerUpKind::ExtraBoomerang as usize] = on;
+                    if on {
+                        p.max_boomerangs = 2;
+                    }
+                }
+                "explosive" => {
+                    let on: bool = v.extract()?;
+                    p.powerups[crate::state::PowerUpKind::Explosive as usize] = on;
+                }
+                "dash_through_walls" => {
+                    let on: bool = v.extract()?;
+                    p.powerups[crate::state::PowerUpKind::DashThroughWalls as usize] = on;
+                }
+                "has_fire" => p.has_fire_powerup = v.extract()?,
+                "is_on_fire" => p.is_on_fire = v.extract()?,
+                "burn_timer" => p.burn_timer = v.extract()?,
+                "burn_duration" => p.burn_duration = v.extract()?,
+                "fire_owner" => {
+                    let ow: i32 = v.extract()?;
+                    p.fire_owner = if ow >= 0 && (ow as usize) < NUM_PLAYERS {
+                        Some(ow as u8)
+                    } else {
+                        None
+                    };
+                }
                 // [(boomerang slot, physics frames left)]: Actor.deflectedColliders for this player
                 "deflected_disc_frames" => {
                     let lst: Vec<(usize, u8)> = v.extract()?;
@@ -775,6 +813,25 @@ impl SimCore {
     fn debug_set_step_timing(&mut self, interp_factor: f32, update_dt: f32) {
         self.world.interp_factor = interp_factor;
         self.world.update_dt = update_dt;
+    }
+
+    /// Parity harness: load active CellManager fire cells `[(x_pd, y_pd, remaining_s, owner_slot)]`.
+    fn debug_set_fire_cells(&mut self, cells: Vec<(f32, f32, f32, i32)>) {
+        self.world.fire_cells.clear();
+        for (x, y, remaining, owner_slot) in cells {
+            if remaining > 0.0 {
+                self.world.fire_cells.push(crate::state::FireCell {
+                    x,
+                    y,
+                    remaining,
+                    owner_id: if owner_slot >= 0 && (owner_slot as usize) < NUM_PLAYERS {
+                        Some(owner_slot as u8)
+                    } else {
+                        None
+                    },
+                });
+            }
+        }
     }
 
     /// Parity hook: read full player state dictionary (pd units).
@@ -928,6 +985,7 @@ impl SimCore {
                 "age" => b.age = v.extract()?,
                 "explosive" => b.explosive = v.extract()?,
                 "fuse_timer" => b.fuse_timer = v.extract()?,
+                "has_fire" => b.has_fire = v.extract()?,
                 "parry_grace_timer" => b.parry_grace_timer = v.extract()?,
                 "orbit_timer" => b.orbit_timer = v.extract()?,
                 "orbit_is_charged" | "orbit_charged" => b.orbit_is_charged = v.extract()?,
@@ -1150,6 +1208,9 @@ impl SimCore {
             age: 0.1,
             explosive,
             fuse_timer: if explosive { fuse_s } else { 0.0 },
+            has_fire: false,
+            is_burning: false,
+            fire_distance: 0.0,
             deflected_by: None,
             parry_grace_timer: 0.0,
             orbit_timer: 0.0,

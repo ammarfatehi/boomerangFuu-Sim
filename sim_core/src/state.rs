@@ -220,6 +220,14 @@ pub struct Player {
     pub oob_timer: f32,
     /// Player.outOfBoundsDuration: 3.0s normal, 3.75s when going OOB while boundary is shrinking.
     pub oob_duration: f32,
+    /// Fire powerup & Actor burn state (`Actor.cs:308-314, 740-788, 2025-2056`, `Player.cs:1228-1315`).
+    pub has_fire_powerup: bool,
+    pub is_on_fire: bool,
+    pub burn_timer: f32,
+    pub burn_duration: f32,
+    pub fire_owner: Option<u8>,
+    pub fire_distance: f32,
+    pub extinguish_amount: f32,
     /// Actor pushback (StartPushback/CalculatePushback). push_strength in pd/s^2, dir unit.
     pub push_timer: f32,
     pub push_duration: f32,
@@ -334,6 +342,13 @@ impl Player {
             disarmed: false,
             oob_timer: 0.0,
             oob_duration: 3.0,
+            has_fire_powerup: false,
+            is_on_fire: false,
+            burn_timer: 0.0,
+            burn_duration: 2.5,
+            fire_owner: None,
+            fire_distance: 0.0,
+            extinguish_amount: 0.0,
             push_timer: 0.0,
             push_duration: 0.0,
             push_dir_x: 0.0,
@@ -578,6 +593,9 @@ pub struct Boomerang {
     pub age: f32,
     pub explosive: bool,
     pub fuse_timer: f32,
+    pub has_fire: bool,
+    pub is_burning: bool,
+    pub fire_distance: f32,
     pub deflected_by: Option<u8>,
     pub parry_grace_timer: f32,
     pub orbit_timer: f32,
@@ -629,6 +647,9 @@ impl Boomerang {
             age: 0.0,
             explosive: false,
             fuse_timer: 0.0,
+            has_fire: false,
+            is_burning: false,
+            fire_distance: 0.0,
             deflected_by: None,
             parry_grace_timer: 0.0,
             orbit_timer: 0.0,
@@ -788,6 +809,14 @@ pub struct MovingWallState {
     pub owner: Option<u8>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct FireCell {
+    pub x: f32,
+    pub y: f32,
+    pub remaining: f32,
+    pub owner_id: Option<u8>,
+}
+
 pub struct SimWorld {
     pub constants: Arc<GameConstants>,
     pub arena: Arc<Arena>,
@@ -827,6 +856,7 @@ pub struct SimWorld {
     pub boomerangs: [Boomerang; MAX_BOOMERANGS],
     pub books: [PowerUpBook; MAX_BOOKS],
     pub explosions: [Explosion; MAX_EXPLOSIONS],
+    pub fire_cells: Vec<FireCell>,
     pub prop_broken: Vec<bool>,
 
     pub book_spawn_timer: f32,
@@ -901,6 +931,7 @@ impl SimWorld {
             boomerangs: [Boomerang::empty(); MAX_BOOMERANGS],
             books: [PowerUpBook::empty(); MAX_BOOKS],
             explosions: [Explosion::empty(); MAX_EXPLOSIONS],
+            fire_cells: Vec::new(),
             prop_broken,
             book_spawn_timer: 0.0,
             next_boomerang_id: 1,
@@ -1026,6 +1057,7 @@ impl SimWorld {
         for ex in &mut self.explosions {
             *ex = Explosion::empty();
         }
+        self.fire_cells.clear();
         for broken in &mut self.prop_broken {
             *broken = false;
         }

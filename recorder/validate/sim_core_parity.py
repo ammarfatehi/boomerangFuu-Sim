@@ -613,6 +613,23 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         else:
             fields["oob_duration"] = 3.0
             fields["oob_timer"] = 0.0
+    pws = set(pa.get("active_powerups") or ())
+    if pws:
+        if "caffeinated" in pws:
+            fields["caffeinated"] = True
+        if "extra_boomerang" in pws:
+            fields["extra_boomerang"] = True
+        if "dash_through_walls" in pws:
+            fields["dash_through_walls"] = True
+        if "fire" in pws:
+            fields["has_fire"] = True
+    if "is_on_fire" in pa:
+        fields["is_on_fire"] = bool(pa["is_on_fire"])
+        fields["burn_timer"] = float(pa.get("burn_timer", 0.0))
+        fields["burn_duration"] = float(pa.get("burn_duration", 2.5))
+        foid = int(pa.get("fire_owner_id", -1))
+        pid_to_slot = _pid_to_slot_map(list(pa_by_slot.values()))
+        fields["fire_owner"] = pid_to_slot.get(foid, -1)
 
     sim.debug_set_player_fields(i, fields)
 
@@ -774,6 +791,13 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                             dmask |= 1 << slot_
                     if dmask:
                         sim.debug_set_player_fields(i_, {"slash_disc_touch_mask": dmask})
+            if "fire_cells" in a:
+                pid_to_slot = _pid_to_slot_map(a.get("players", []))
+                fcs = []
+                for fc in a["fire_cells"]:
+                    fx, fy = unity_pos_to_arena_pd(float(fc["pos"][0]), float(fc["pos"][1]), arena_dict, wu_per_pd=D)
+                    fcs.append((fx, fy, float(fc.get("remaining", 0.0)), pid_to_slot.get(int(fc.get("owner_id", -1)), -1)))
+                sim.debug_set_fire_cells(fcs)
             if "interp_factor" in b:
                 sim.debug_set_step_timing(
                     float(b["interp_factor"]),

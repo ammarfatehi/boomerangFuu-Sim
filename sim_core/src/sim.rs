@@ -343,6 +343,9 @@ impl SimWorld {
         // 6. Advance Wall-Occluded Expanding Explosions (Explosion.prefab)
         self.step_explosions(dt);
 
+        // 6b. CellManager fire grid & Actor burn countdown (CellManager.cs, Actor.cs:740-788, 2025-2056)
+        self.step_fire(dt, &post_update_pos);
+
         // 7. Power-up book spawning & pickup
         self.step_powerups(dt);
 
@@ -2850,6 +2853,9 @@ impl SimWorld {
             age: 0.0,
             explosive: false,
             fuse_timer: 0.0,
+            has_fire: false,
+            is_burning: false,
+            fire_distance: 0.0,
             deflected_by: None,
             parry_grace_timer: 0.0,
             orbit_timer: 0.0,
@@ -3242,6 +3248,9 @@ impl SimWorld {
             age: 0.0,
             explosive,
             fuse_timer: if explosive { fuse_s } else { 0.0 },
+            has_fire: self.players[idx].has_fire_powerup,
+            is_burning: false,
+            fire_distance: 0.0,
             deflected_by: None,
             parry_grace_timer: 0.0,
             orbit_timer: 0.0,
@@ -4291,6 +4300,62 @@ impl SimWorld {
                 b.spin_angle =
                     (b.spin_angle + (14.0 + spd * 0.85) * dt) % std::f32::consts::TAU;
             }
+            // Disc.FixedUpdate isBurning toggle (`Disc.cs:692-703`) + Disc.MoveProjectile fire trail (`Disc.cs:753-775`):
+            // only ignite trail once past safe distance `num` from owner and speed > 9 wu/s, and stop if <= num or Dropped.
+            if self.boomerangs[b_idx].has_fire
+                && !self.boomerangs[b_idx].explosive
+                && self.boomerangs[b_idx].state != BoomerangState::Inactive
+            {
+                let bx = self.boomerangs[b_idx].x;
+                let by = self.boomerangs[b_idx].y;
+                let b_spd_wu = (self.boomerangs[b_idx].vx.powi(2) + self.boomerangs[b_idx].vy.powi(2)).sqrt() * d;
+                let owner_idx = self.boomerangs[b_idx].owner_id as usize;
+                let mut dist_owner_wu = 1e6f32;
+                let mut safe_num_wu = 4.0f32; // minDistanceFromOwner (2.0 wu) * 2.0
+                if owner_idx < NUM_PLAYERS {
+                    let op = &self.players[owner_idx];
+                    let rx = (bx - op.x) * d;
+                    let ry = (by - op.y) * d;
+                    dist_owner_wu = (rx * rx + ry * ry).sqrt();
+                    let ovx = op.vx * d;
+                    let ovy = op.vy * d;
+                    let ov_mag = (ovx * ovx + ovy * ovy).sqrt();
+                    let dot = if ov_mag > 1e-5 && dist_owner_wu > 1e-5 {
+                        (ovx / ov_mag) * (rx / dist_owner_wu) + (ovy / ov_mag) * (ry / dist_owner_wu)
+                    } else {
+                        0.0
+                    };
+                    let slimit_wu = self.actor_speed_limit() * d;
+                    safe_num_wu = min_owner_dist * d * 2.0 + dot * (ov_mag / slimit_wu.max(1e-4)) * 10.0;
+                }
+                let st = self.boomerangs[b_idx].state;
+                let active_flight = matches!(st, BoomerangState::Throwing | BoomerangState::Returning)
+                    || self.boomerangs[b_idx].orbit_is_charged;
+                if active_flight && dist_owner_wu > safe_num_wu && b_spd_wu > 9.0 {
+                    self.boomerangs[b_idx].is_burning = true;
+                } else if st == BoomerangState::Dropped || dist_owner_wu <= safe_num_wu {
+                    self.boomerangs[b_idx].is_burning = false;
+                }
+
+                let step_pd = (mv_x * mv_x + mv_y * mv_y).sqrt() * dt;
+                let step_wu = step_pd * d;
+                self.boomerangs[b_idx].fire_distance += step_wu;
+                if self.boomerangs[b_idx].is_burning && self.boomerangs[b_idx].fire_distance > 0.4 {
+                    let ow = Some(self.boomerangs[b_idx].owner_id);
+                    self.register_fire_cell(bx, by, 1.25, ow);
+                    self.boomerangs[b_idx].fire_distance = 0.0;
+                    if step_wu > 0.8 && step_pd > 1e-6 {
+                        let ux = (mv_x * dt) / step_pd;
+                        let uy = (mv_y * dt) / step_pd;
+                        let mut dist_wu = 0.4f32;
+                        while dist_wu < step_wu {
+                            let off_pd = dist_wu / d;
+                            self.register_fire_cell(bx - ux * off_pd, by - uy * off_pd, 1.25, ow);
+                            dist_wu += 0.4;
+                        }
+                    }
+                }
+            }
             if !self.arena.switches.is_empty() {
                 // A disc thrown already overlapping a switch gets its enter on the next step.
                 if !self.boomerangs[b_idx].spawned_this_tick {
@@ -4848,6 +4913,146 @@ impl SimWorld {
         } else {
             let s = u - 0.90;
             (((51.658388 * s - 18.663964) * s + 2.1832017) * s + 0.9166609).clamp(0.0, 1.0)
+        }
+    }
+
+    /// CellManager.RegisterCell (`CellManager.cs:50, 96-121, 173-198`): snap to 1.2 wu grid.
+    fn register_fire_cell(&mut self, x: f32, y: f32, duration: f32, owner_id: Option<u8>) {
+        let d = self.world_scale();
+        let cell_pd = 1.2 / d;
+        let cx = (x / cell_pd).round() * cell_pd;
+        let cy = (y / cell_pd).round() * cell_pd;
+        if self.is_point_on_hazard(cx, cy) || self.overlaps_any_solid_wall(cx, cy, 0.1 / d) {
+            return;
+        }
+        let tol = 0.15 * cell_pd;
+        for fc in &mut self.fire_cells {
+            if (fc.x - cx).abs() <= tol && (fc.y - cy).abs() <= tol {
+                fc.remaining = duration;
+                fc.owner_id = owner_id;
+                return;
+            }
+        }
+        if self.fire_cells.len() < 256 {
+            self.fire_cells.push(crate::state::FireCell {
+                x: cx,
+                y: cy,
+                remaining: duration,
+                owner_id,
+            });
+        }
+    }
+
+    /// CellManager.IsPositionTouchingCellType (`CellManager.cs:517-544, 582-663`): 5-cell `+` neighborhood.
+    fn touching_fire_cell(&self, x: f32, y: f32) -> Option<Option<u8>> {
+        if self.fire_cells.is_empty() {
+            return None;
+        }
+        let cell_pd = 1.2 / self.world_scale();
+        let half = 0.5 * cell_pd;
+        let reach = 1.5 * cell_pd;
+        for fc in &self.fire_cells {
+            let dx = (x - fc.x).abs();
+            let dy = (y - fc.y).abs();
+            if (dx <= reach && dy <= half) || (dy <= reach && dx <= half) {
+                return Some(fc.owner_id);
+            }
+        }
+        None
+    }
+
+    /// CellManager.DeregisterCellsNear (`CellManager.cs:555-580`): extinguish 5-cell `+` neighborhood.
+    fn extinguish_fire_cells_near(&mut self, x: f32, y: f32) {
+        if self.fire_cells.is_empty() {
+            return;
+        }
+        let cell_pd = 1.2 / self.world_scale();
+        let half = 0.5 * cell_pd;
+        let reach = 1.5 * cell_pd;
+        self.fire_cells.retain(|fc| {
+            let dx = (x - fc.x).abs();
+            let dy = (y - fc.y).abs();
+            !((dx <= reach && dy <= half) || (dy <= reach && dx <= half))
+        });
+    }
+
+    /// CellManager.Update + Actor fire touch/trail/burn (`CellManager.cs:709-712`,
+    /// `Actor.cs:740-788, 2025-2056`, `Player.cs:1228-1315`).
+    fn step_fire(&mut self, dt: f32, prev_pos: &[(f32, f32); NUM_PLAYERS]) {
+        let has_any_burning = self.players.iter().any(|p| p.alive && p.is_on_fire);
+        if self.fire_cells.is_empty() && !has_any_burning {
+            return;
+        }
+        let step_dt = if self.update_dt >= 0.0 { self.update_dt } else { dt };
+        let d = self.world_scale();
+
+        // 1. Expire fire cells (`CellManager.cs:709-712`)
+        if step_dt > 0.0 {
+            for fc in &mut self.fire_cells {
+                fc.remaining -= step_dt;
+            }
+            self.fire_cells.retain(|fc| fc.remaining > 0.0);
+        }
+
+        // 2. Per-player fire touch, trail, extinguish, and burn countdown
+        for i in 0..NUM_PLAYERS {
+            if !self.players[i].alive {
+                continue;
+            }
+            let px = self.players[i].x;
+            let py = self.players[i].y;
+
+            if !self.players[i].is_on_fire {
+                if let Some(owner) = self.touching_fire_cell(px, py) {
+                    if self.players[i].dashing
+                        || self.players[i].invuln_timer > 0.0
+                        || self.players[i].is_on_wet_floor
+                    {
+                        self.extinguish_fire_cells_near(px, py);
+                    } else if self.players[i].has_powerup(PowerUpKind::Shield) {
+                        self.stop_aiming(i, 0.0, false);
+                        self.players[i].vx = 0.0;
+                        self.players[i].vy = 0.0;
+                        self.break_shield_with_pushback(i, owner, "fire", 0.0, 0.0, 0.15, 0.0);
+                        self.extinguish_fire_cells_near(px, py);
+                    } else {
+                        let p = &mut self.players[i];
+                        p.is_on_fire = true;
+                        p.burn_timer = 0.0;
+                        p.extinguish_amount = 0.0;
+                        p.fire_owner = owner;
+                    }
+                }
+            }
+
+            if self.players[i].is_on_fire {
+                let moved_wu = ((px - prev_pos[i].0).powi(2) + (py - prev_pos[i].1).powi(2)).sqrt() * d;
+                self.players[i].fire_distance += moved_wu;
+                if self.players[i].fire_distance > 0.5 {
+                    self.players[i].fire_distance = 0.0;
+                    self.register_fire_cell(px, py, 0.66, Some(i as u8));
+                }
+                // Player.cs:1315: extinguishAmount += moveDist / dashDistance(11.06) * 0.24
+                self.players[i].extinguish_amount += moved_wu / 11.06 * 0.24;
+
+                if step_dt > 0.0 {
+                    if self.players[i].burn_timer < self.players[i].burn_duration {
+                        let ts = self.players[i].time_scaler;
+                        self.players[i].burn_timer += step_dt * ts;
+                        if self.players[i].is_on_wet_floor || self.players[i].extinguish_amount >= 1.0 {
+                            self.players[i].is_on_fire = false;
+                            self.players[i].burn_timer = 0.0;
+                            self.players[i].extinguish_amount = 0.0;
+                        }
+                    } else {
+                        let killer = self.players[i].fire_owner;
+                        self.apply_lethal_hit(i, killer, "fire", false);
+                        self.players[i].is_on_fire = false;
+                        self.players[i].burn_timer = 0.0;
+                        self.players[i].extinguish_amount = 0.0;
+                    }
+                }
+            }
         }
     }
 
@@ -6613,5 +6818,29 @@ mod tests {
             count += 1;
         }
         assert!(count >= 79, "Expected >= 79 arenas checked, got {count}");
+    }
+
+    #[test]
+    fn test_fire_cell_ignition_shield_break_and_burn_death() {
+        let mut w = make_world(make_arena("[]", "[]", "[]", "[]"), 3);
+        place_player(&mut w, 0, 0.0, 0.0, 0.0);
+        place_player(&mut w, 1, 5.0, 0.0, 0.0);
+        place_player(&mut w, 2, -5.0, 0.0, 0.0);
+        w.players[1].powerups[PowerUpKind::Shield as usize] = true;
+        w.register_fire_cell(0.0, 0.0, 2.0, Some(2));
+        w.register_fire_cell(5.0, 0.0, 2.0, Some(2));
+        let zero = [[0.0; 5]; NUM_PLAYERS];
+        w.step(&zero);
+        assert!(w.players[0].is_on_fire, "unshielded player on fire cell must ignite");
+        assert!(!w.players[1].is_on_fire, "shielded player breaks shield instead of igniting");
+        assert!(!w.players[1].has_powerup(PowerUpKind::Shield), "fire cell must break shield");
+        // Burn duration = 2.5s = 150 ticks -> dies on tick 151 (check burnTimer < burnDuration then else Die)
+        for _ in 0..149 {
+            w.step(&zero);
+        }
+        assert!(w.players[0].alive, "player should still be alive right before burn_duration");
+        w.step(&zero);
+        w.step(&zero);
+        assert!(!w.players[0].alive, "burning player must die after burn_duration (2.5s)");
     }
 }

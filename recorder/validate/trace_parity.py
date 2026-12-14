@@ -237,8 +237,14 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
         sim.debug_set_player_fields(s, f)
     apply_broken_props(sim, a, ad)
     apply_moving_walls(sim, a, ad)
-    discs = []
     slot_of = owner_slots(a)
+    if "fire_cells" in a:
+        fcs = []
+        for fc in a["fire_cells"]:
+            fx, fy = unity_pos_to_arena_pd(float(fc["pos"][0]), float(fc["pos"][1]), ad, wu_per_pd=D)
+            fcs.append((fx, fy, float(fc.get("remaining", 0.0)), slot_of.get(int(fc.get("owner_id", -1)), -1)))
+        sim.debug_set_fire_cells(fcs)
+    discs = []
     # Unowned dropped discs (the game clears the owner when it dies) go to a dead player's slot:
     # the sim keeps the owner on a death drop, and a dead owner behaves the same for pickup.
     dead = [p["slot"] for p in a.get("players", []) if p["state"] != "Alive"]
