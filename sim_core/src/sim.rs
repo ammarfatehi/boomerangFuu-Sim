@@ -3986,7 +3986,14 @@ impl SimWorld {
                         {
                             continue;
                         }
-                        if self.is_in_melee_polygon(p_idx, qx, qy, cast_r)
+                        // Only a disc coming at the slasher's front is parried; one that sweeps
+                        // through from behind kills (round_20261214_034857 r2 t944: real killed, sim parried).
+                        let (fx, fy) = (self.players[p_idx].facing.cos(), self.players[p_idx].facing.sin());
+                        // discs beside or slightly behind still parry (Maze r20 t144 etc.: cos -0.15..-0.41)
+                        let (rx, ry) = (bx0 - self.players[p_idx].x, by0 - self.players[p_idx].y);
+                        let from_front = rx * fx + ry * fy > -0.6 * (rx * rx + ry * ry).sqrt();
+                        if from_front
+                            && self.is_in_melee_polygon(p_idx, qx, qy, cast_r)
                             && !self.segment_blocked_by_wall(self.players[p_idx].x, self.players[p_idx].y, qx, qy)
                         {
                             hit = Some((p_idx, qx, qy));
