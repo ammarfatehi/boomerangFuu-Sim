@@ -102,6 +102,8 @@ def main():
     ap.add_argument("--gamma", type=float, default=0.998)
     ap.add_argument("--frame-skip", type=int, default=2)
     ap.add_argument("--shaping-anneal", type=float, default=0.6, help="fraction of training over which shaping -> 0")
+    ap.add_argument("--shaping-floor", type=float, default=0.0,
+                    help="never anneal shaping below this (potential-based shaping keeps the optimal policy, so a floor is safe)")
     ap.add_argument("--eval-every-steps", type=int, default=5_000_000)
     ap.add_argument("--eval-envs", type=int, default=48)
     ap.add_argument("--out", default="runs/v1")
@@ -143,7 +145,7 @@ def main():
     recent: list[dict] = []  # rolling training-episode stats (episodes are ~70 epochs long)
     while trainer.global_step < args.total:
         frac = trainer.global_step / args.total
-        env.inner.shaping_scale = max(0.0, 1.0 - frac / max(args.shaping_anneal, 1e-6))
+        env.inner.shaping_scale = max(args.shaping_floor, 1.0 - frac / max(args.shaping_anneal, 1e-6))
         stats = trainer.evaluate()
         for i in range(len(stats.get("win", []))):
             recent.append({k: stats[k][i] for k in ("win", "learner_return", "kills") if k in stats and i < len(stats[k])})
