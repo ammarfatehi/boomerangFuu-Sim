@@ -350,3 +350,39 @@ levers are aim precision (32 directions) and value quality (asymmetric critic), 
    raw-state API from the sim (shared infra -> `main`).
 4. **Self-play pool**: revisit once we beat the scripted bots (premature now; see lessons).
 5. Dead-row waste (32%): patch PuffeRL masks for ~1.4x throughput.
+
+---
+
+**v2 pipeline — Steps 1–3 built & 2M smoke run (2026-12-14, D24–D26, D30–D31)**
+- **Step 1 (Own CleanRL PPO loop, `allen_bot/train_ppo.py`, `env.py`, `aimbot.py`, `reward.py`):**
+  - Switched `AllenVecEnv` default to **obs v2 (269 floats, human-visible only)**; `AimBot` and `reward.potential` support both v1 and v2 (`AllenVecEnv` tracks visible dashing/slashing rising edges for AimBot cooldowns on v2). Shipped v1 submission (`allen_bot/submission.py` + `weights.npz`) kept intact and re-validated (`PASS`, p95 0.67 ms).
+  - Replaced PuffeRL with CleanRL-style PPO: masked GAE + active-row-only minibatches (dead rows verified to contribute exact 0 gradient and never leak across death/reset boundaries), separate actor & critic encoders/optimizers (`update_epochs=4` actor, `critic_extra_epochs=2` → 6 critic epochs without perturbing actor), adaptive actor LR targeting Schulman k3 `approx_kl ≈ 0.01` (`[0.5x, 2.0x]` deadband, 1.5x factor), `ent=0.001`, `gamma=0.998`, `frame_skip=2`.
+- **Step 2 (No LSTM: MLP + 4-frame stack + engineered features, `allen_bot/features.py`, `policy.py`):**
+  - Pure-numpy `FeatureExtractor` (shared by training and submission): 4-frame self stack (`4×13`), `player_id`-aligned 4-frame opponent history + tracked cooldown/elapsed timers + spatial/aim features, `disc_tag`-aligned 4-frame disc history + lethality/spatial features. Eliminates slot-permutation jitter when nearest-first sorting swaps slots.
+  - Separate entity-MLP encoders for actor & critic (`EntityEncoder` mean+max pool + nearest 2 opponents / 3 discs → trunk MLP 256→256).
+- **Step 3 (Pure-numpy disc & dash physics preprocessing, `allen_bot/physics.py`, `test_physics.py`):**
+  - Precompiles `map_info["solid_walls"]` (`obb`, `polygon`, `circle`) into `ArenaWalls` with vectorized `circle_cast` matching `sim_core/src/geom.rs`.
+  - Disc rollout (30 ticks = 0.50 s) using exact `sim_core` constants (`DT=0.016666`, `DISC_DRAG=2.8`, restitution `0.8`, interactive wall `0.8×` damping, post-bounce Throwing re-acceleration vs Freeform coasting, Returning `EaseIn` inferred from obs v2 `ax, ay`) → 8 per-disc features (`t_ca`, `miss_dist`, `will_hit_me`, `wall_hit`, `t_wall`, `post_bounce_threat`, closest-approach `dx, dy`).
+  - Dash rollout (13 ticks = 0.20 s) using exact `DASH_FORCE`, `PLAYER_DRAG=11.0`, speed-LUT timer inference, and 2-level wall slide/corner collision → 4 self + 6 per-opponent features (`end_dx, end_dy`, `t_rem`, `t_ca`, `miss_dist`, `wall_hit`).
+  - Total feature dim: **770** (106 self/env/stack/phys + 5×44 opponents + 12×37 discs).
+  - **Sim parity (`test_physics.py` vs real `SimCore`):**
+    - Dash open-space: `end_err = 0.0000 pd` (both known elapsed & speed LUT), `miss_err = 0.0000 pd`.
+    - Dash into wall + corner slide: `wall_hit = True`, `end_err = 0.0163 pd`.
+    - Disc wall-bounce: `pred_hit = True`, `t_wall` `0.122 s` vs `0.133 s` (`0.011 s` err), `pre_max_err = 0.000 pd`, `post_mean_err = 0.147 pd`, `miss` `1.235` vs `1.235 pd`.
+    - Disc returning (12 ticks): `mean_err = 0.062 pd`.
+  - **CPU latency:** `FeatureExtractor` (`M=1`) mean `0.40–0.57 ms` (p95 `0.61–0.74 ms`); worst-arena physics (`rooftop_aircon`, 622 segs / 563 cirs, 4 discs + 1 dash) mean `1.86–1.95 ms` (p95 `2.58–2.90 ms`) — safely inside the `< 5 ms` submission budget.
+- **2M-decision smoke run in WSL2 (RTX 3080, `runs/v2_smoke_2m`, from scratch — no BC/DAgger init):**
+  - Config: `128 envs × 3 seats`, `num_steps=128`, `minibatch=4096`, `update_epochs=4` (`critic=6`), `lr=3e-4` (adaptive, `target_kl=0.01`), `critic_lr=5e-4`, `ent=0.001`, `gamma=0.998`, `frame_skip=2`, `shaping 1.0 → 0.2`.
+  - Throughput: `~9.4k dec/s` pure training (`collect ~4.3–4.9 s + update ~0.33 s` per 49k decisions); 41 updates = `2,015,232` decisions in 9m39s wall-clock (including 2 full 48-env evals).
+  - Trajectory:
+    | Step | `alive_frac` | `approx_kl` | `lr` | `entropy` | `EV` | `train/win` | `train/ret` | `vs chaser` (s / g) | `vs aimbot` k/seat (s / g) |
+    |---|---:|---:|---:|---:|---:|---:|---:|---|---|
+    | 49k (u1) | 0.807 | 0.0024 | 4.5e-4 | 4.91 | 0.53 | 0.0% | -0.350 | — | — |
+    | 491k (u10) | 0.125 | 0.0065 | 1.5e-3 | 4.83 | 0.67 | 3.1% | -0.398 | — | — |
+    | 1.03M (u21) | 0.168 | 0.0129 | 1.5e-3 | 4.73 | 0.76 | 3.4% | -0.418 | 2.7% / 2.0% (k 0.36 / 0.16) | 0.07 / 0.10 |
+    | 2.02M (u41) | **0.286** | **0.0123** | 1.5e-3 | **4.54** | **0.72** | 3.3% | **-0.374** | **4.5% / 6.3%** (k 0.31 / 0.41) | 0.08 / **0.13** |
+  - Takeaways:
+    1. **Clearly learns from scratch:** chaser win rate climbs `2.0% → 6.3%` greedy (`2.7% → 4.5%` sampled), greedy kills/seat `0.16 → 0.41`, learner `alive_frac` doubles `0.125 → 0.286`, already outpacing PuffeRL v1 (`3.9% @ 4M`) and v1b (`5.2% @ 4M`) in half the decisions.
+    2. **Adaptive-KL LR & extra critic epochs work as designed:** LR quickly climbed `3e-4 → 1.5e-3` and locked `approx_kl` right around `0.010–0.013`; explained variance stayed high at `0.72–0.78`.
+    3. **Next (Steps 5–7):** privileged critic warm-started across runs, D29 reward shaping, then DAgger warm-start on the new 770-dim MLP before full PPO training.
+
