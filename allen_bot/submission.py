@@ -38,7 +38,7 @@ def _erf(x):
 
 
 class AllenBot:
-    def __init__(self, weights_path: str | Path = DEFAULT_WEIGHTS, frame_skip: int = 2, greedy: bool = False, seed: int = 0):
+    def __init__(self, weights_path: str | Path = DEFAULT_WEIGHTS, frame_skip: int = 2, greedy: bool = True, seed: int = 0):
         w = np.load(weights_path)
         raw = {k: w[k].astype(np.float32) for k in w.files}
         # pre-transpose every Linear to a contiguous (in, out) matrix once, instead of a strided .T view per call
