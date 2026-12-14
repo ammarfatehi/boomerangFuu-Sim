@@ -1,0 +1,237 @@
+# allen-bot architecture review
+
+Private to `policy/allen/rl`. Each section: **what we do**, **why**, **what we gave up**, **how we'd know it's wrong**.
+Decisions are cross-referenced to `DESIGN_LOG.md` (Dn). Experiment results are in the "Iteration log" at the end.
+
+---
+
+## 0. The problem, as the rules define it
+
+| Fact | Source | Consequence |
+|---|---|---|
+| Bot sees only the stock 179-float obs | `training/README.md` (main) | No custom features at play time; everything else must be inferred (memory) |
+| `< 5 ms` mean and p95 per `act()` on CPU | `scripts/validate_agent.py` | Network must be small; no per-step rollouts/search |
+| 6-player free-for-all, 60 Hz, ≤ 75 s rounds, sudden death from 45 s | `data/game_constants.json` | Long episodes (≤ 4500 ticks), 5 opponents, non-stationary |
+| Tournament score = 3·wins + 1·kills | `train_ppo.py` eval metric | A kill is worth ~1/3 of a win: survive first, kill second |
+| Custom Python agent may keep state (`reset()`) | README §4 | Recurrent policy (LSTM) and action-repeat are legal |
+
+Everything below follows from these five rows.
+
+---
+
+## 1. Training platform: PufferLib PPO in WSL2 (D1, D15)
+
+**What.** PufferLib 3.0 `PuffeRL` (PPO + GAE/V-trace style advantage), driven by our own loop in
+`train_puffer.py`, running in WSL2 Ubuntu 24.04 on the RTX 3080.
+
+**Why.**
+- The sim is a fast batched Rust core (`VecSimCore`); PufferLib is built around a native, already-vectorized env that
+  fills flat numpy buffers, which is exactly what `VecSimCore` produces. There is no emulation layer and no per-agent dicts.
+- PufferLib refuses to build on Windows (`Unsupported system: Windows`), and WSL2 gives Linux + CUDA on the same GPU.
+- We write our own outer loop instead of `pufferl.train(env_name)` so that we control reward-shaping annealing,
+  the eval cadence and checkpointing, and avoid PufferLib's config-file/registry plumbing.
+
+**Gave up.** The shared `training/train_ppo.py` already has a PFSP league and the submission exporters; we will have to
+port the export step (Section 9).
+
+**PufferLib 3.0 quirks we work around** (found by reading `pufferl.py`):
+1. **Masks are ignored** ("Note: We are not yet handling masks"). Dead learner seats would otherwise be trained as
+   if alive. We feed them zero obs, zero reward and `terminal=True` *every* dead tick, so their advantage is about 0 and no
+   return leaks across the death boundary. Cost: wasted rows (see 3.4).
+2. **Truncations are ignored** in the stored terminals. We mark round-end as terminal, which is correct here because the
+   round really ends (sudden death guarantees it).
+3. **Rewards are clamped to [-1, 1]** per step. Our largest single event is win (+1). A kill and a win on the same
+   decision clips by 0.35; that's rare and acceptable.
+4. **`vecenv.agents_per_batch`** (not the `agent_per_batch` property) is read for LSTM slots, so we set it explicitly.
+5. **The Utilization thread never stops**, so the process hangs after training. We stop it and `os._exit`.
+6. **The LSTM state is not reset at episode boundaries** in either rollout or training. It's consistent between the two, and
+   the obs after a reset (spawn) is distinctive, so the LSTM can learn to "notice" a new round.
+
+---
+
+## 2. Match layout: 3 learner seats + 3 opponents per match (D16)
+
+**What.** Each of `N` matches has seats 0–2 driven by the learning policy, and seats 3–5 by opponents redrawn every match:
+60% aimbot (skill uniform over 4 buckets in [0.3, 1.0]), 20% Rust chaser, 20% Rust spammer.
+
+**Why.**
+- **Sample efficiency**: 3 learner seats per match triples the data per sim step compared with 1, and the sim is the most expensive part of a tick.
+- **Not pure self-play**: the learner seats do fight each other (it's FFA), which gives some self-play pressure, but half of
+  every lobby is *fixed* opponents. Pure self-play is known to collapse quietly (win rate pinned at 50% while real skill
+  drops; DESIGN_LOG research notes). Fixed opponents act as an anchor.
+- **Aimbots as the main opponent** because they punish exactly what the tournament punishes: standing in a disc's path,
+  walking into slash range, and missing parries. The skill spread gives an automatic curriculum: weak aimbots are
+  beatable early, and strong ones keep pressure on later.
+
+**Gave up.** 3 learners vs 3 bots is not the tournament composition (you vs 5 others). Learner seats can also "team up"
+implicitly, since they share weights and tend to ignore each other. **Check:** eval is always 1 learner vs 5 opponents (Section 8).
+
+**Next step (planned).** Add frozen past snapshots of our own policy as a fourth opponent type (PFSP-style), once
+the policy beats the aimbots.
+
+---
+
+## 3. Time: action-repeat 2, γ = 0.998 (D13 revisited)
+
+**What.** One policy decision is held for 2 sim ticks (30 decisions/s). γ = 0.998 per decision, GAE λ = 0.95.
+
+**Why: credit assignment is the central difficulty.**
+- At 60 decisions/s with γ = 0.995 the effective horizon is 1/(1−γ) = 200 ticks ≈ 3.3 s. A round lasts 30–75 s, so the
+  **win reward would be discounted to about 0** for almost every decision (0.995^3600 ≈ 1e-8). The policy would optimize
+  only short-term shaping and kills.
+- Action-repeat 2 halves the number of decisions per second, and γ = 0.998 gives a horizon of about 500 decisions ≈ 16.7 s.
+  Together that's roughly 5× more look-ahead per real second.
+- Reaction latency becomes ≤ 33 ms. From the speed table in DESIGN_LOG: a max-charge disc crossing the dodge-relevant zone
+  gives about 180 ms of warning, which is about 5 decisions. Walking out takes about 110 ms and dashing about 30 ms, so it's still feasible.
+- The tournament agent can apply the same action-repeat (it's stateful), so train and test match.
+
+**Gave up.** Some precision: parries that need a single-tick-exact slash, and 60 Hz micro-dodges.
+**Check:** compare frame-skip 1 vs 2 at equal wall-clock (iteration log). If parry rate or deaths-to-disc are worse at
+skip 2, revisit.
+
+### 3.1 Shaping applied per decision, not per tick
+Sparse events are summed over the repeated ticks. The potential-based term is applied once per decision as
+γ·Φ(s_end) − Φ(s_start), so it telescopes exactly at the decision granularity PPO sees. Per-tick shaping with a
+per-decision γ would not be a proper potential difference.
+
+### 3.4 Dead-seat rows
+With 3 learner seats, a seat that dies early sits idle for the rest of the round. These rows are terminal-every-tick
+with zero reward, so they cost GPU but carry no gradient signal. In random play that's roughly 40–60% of rows.
+**Improvement candidate:** patch PuffeRL to apply masks, or swap a dead learner seat to "spectator" and stop counting it.
+
+---
+
+## 4. Observation: the stock 179 floats, nothing else (D3–D12 superseded by the constraint)
+
+**What.** The policy consumes exactly the vector the tournament provides.
+
+**Why.** Anything else would make the trained policy unusable at submission. The richer inputs we designed (grid,
+opponent tells, disc state, timers) are not available. The LSTM is how we recover some of them:
+
+| Wanted input | How the LSTM can infer it from the 179 floats over time |
+|---|---|
+| Opponent facing | Recent velocity direction (you face where you move) |
+| Opponent charging a throw | Opponent suddenly stops (`charge_move_speed_multiplier = 0`) while holding a disc |
+| Disc owner | The disc appears next to a player who just lost `has_boomerang` |
+| Disc on floor vs flying | Speed about 0 vs > 5.7 (directly visible) |
+| Time / sudden death | `zone_radius_norm` starts shrinking at 45 s |
+
+**Gave up.** The grid map (D5, D9). Rays (16 × wall/hazard) are the only map information. Arena identity is not given.
+**Check:** death breakdown. If hazard deaths stay high after training, the rays are too coarse, and the fix belongs on `main`
+for everyone (a richer shared obs contract), not here.
+
+---
+
+## 5. Action space: MultiDiscrete [17, 2, 2, 2] (D14)
+
+**What.** The stick is 16 directions or no-move. Throw-hold, dash and slash are on/off.
+
+**Why.**
+- The buttons are binary in the sim (`>= 0.5`), so a Gaussian over them is wasted capacity and gives a noisy gradient.
+- The stick sets movement **and** aim (one-stick game). 16 directions are 22.5° apart: at 15 units that's at most ~2.9 units of
+  lateral error, which is wider than a player (1 unit). **This is the most likely precision bottleneck for long throws.**
+- Categorical policies in PPO explore well (entropy is meaningful) and don't saturate the way tanh-Gaussians do.
+
+**Gave up.** Fine aim and walk speed. **Check:** throw hit rate vs distance. **Planned:** 32 directions, or a
+second "fine-aim" offset head (e.g. ±11.25°/0) that only matters while charging.
+
+---
+
+## 6. Network: entity encoders → MLP trunk → LSTM(256) → heads (`policy.py`)
+
+```
+self(15) + rays/zone(33) ──MLP 128──────────────────────────┐
+opponents 5×7 ──shared MLP 64──► masked mean+max (128) ─────┤
+                 └─ nearest 2 slots, raw embeddings (128) ──┤
+discs 12×7 ─────shared MLP 64──► masked mean+max (128) ─────┼─► MLP 256 ─► LSTM 256 ─► 4 logit heads + value
+                 └─ nearest 3 slots, raw embeddings (192) ──┘
+```
+
+**Why each piece**
+- **Shared per-entity MLP.** Opponent/disc slots are the same kind of thing in different positions. A flat MLP must learn
+  "incoming disc" separately for each of 12 slots, while a shared encoder learns it once and applies it everywhere: 12× less
+  data per concept, and it generalizes to slot positions rarely seen filled (e.g. 9+ discs).
+- **Masked mean + max pooling.** This gives an order-free summary. Max answers "is there *any* threatening disc"; mean answers "how
+  crowded/dangerous is it overall". Masking prevents zero-padding from looking like a disc at my feet.
+- **Plus the nearest slots, un-pooled.** Pooling throws away identity. Slots are sorted by distance, so slot 0 is "the closest
+  thing", and that's the one that kills you. Keeping the nearest 2 opponents and 3 discs as explicit features lets the
+  policy act on them precisely.
+- **Books block ignored**: power-ups are off (D2).
+- **LSTM 256.** Needed for the inference table in Section 4, and for velocity/acceleration estimates of things that turn.
+  BPTT horizon 64 decisions ≈ 4.3 s of memory during training, which is longer than any throw-charge or dash cycle.
+- **Orthogonal init, small (0.01) actor-head init.** Standard PPO practice: the initial policy is near-uniform, so early
+  exploration isn't biased.
+- **Size:** about 0.5 M params. A CPU forward pass is well under 1 ms, leaving most of the 5 ms budget free.
+
+**Gave up.** Attention over entities (a transformer) would model interactions ("disc X is heading at opponent Y") but costs
+more CPU and data. **Check:** if the policy plateaus below the aimbots, try 1 layer of self-attention over
+{me, opponents, discs}.
+
+**Asymmetric critic (planned, high value).** The critic is only used in training, so it may see **privileged state**:
+opponent facing, charging, cooldowns, disc owner/state, the full map, etc. Better value estimates make for lower-variance
+advantages, without changing what the actor needs at play time. This is the standard fix for partial observability.
+
+---
+
+## 7. Reward (D17, `reward.py`)
+
+**Sparse (per tick, summed per decision):** win +1, kill +0.35, death −0.35, parry +0.10, avoidable death
+(hazard / sudden-death / self) −0.15 extra.
+
+- **Win:kill ≈ 3:1** matches the tournament score (3·W + K). Kill and death are symmetric, so trading 1-for-1 is neutral,
+  which is correct in FFA, where a trade helps the other 4 players.
+- **Parry +0.1** is a small nudge toward the highest-skill defensive move. It's small so the bot doesn't farm parries
+  instead of winning.
+- **Avoidable-death penalty** because hazard/zone deaths are pure mistakes, with no opponent skill involved.
+
+**Dense, potential-based:** Φ = −0.30·danger − 0.10·hazard − 0.10·zone + 0.05·armed + 0.05·aim, with
+r_shape = γΦ(s′) − Φ(s). Ng et al. 1999 prove this leaves the optimal policy unchanged. It only reshapes *when* the
+credit arrives:
+- **danger**: the closest incoming enemy lethal disc, by how soon and how close it passes. Each tick you're about to be
+  hit, you feel it, instead of only at the death 5 s later.
+- **armed**: holding a disc is a precondition for both offense and parry.
+- **hazard / zone**: proximity to the things that kill you for free.
+- **aim**: facing the nearest enemy while armed, which bootstraps aiming.
+- **Φ := 0 on dead seats.** Bug caught in testing: zero obs read as "touching a hazard" and paid +0.1/tick after death.
+
+**Annealed to 0 over the first 60% of training,** so the final policy optimizes the true objective even if Φ is
+imperfect (shaping is exactly neutral only with the same γ and a fixed Φ).
+
+**Check:** if `train/win` rises while shaping > 0 but drops as shaping → 0, the shaping was carrying it: slow the anneal.
+
+---
+
+## 8. Evaluation protocol
+
+Every 4M decisions: **1 learner seat vs 5 opponents**, 48 matches each, of (a) skill-1.0 aimbots and (b) Rust chasers.
+Shaping is off and actions are sampled (not argmax, since stochasticity is part of the policy, and argmax LSTM policies can
+lock up).
+
+- **Metric: win rate per seat; chance = 1/6 ≈ 16.7%.** This is the tournament situation (alone vs 5).
+- `best.pt` is selected on the aimbot win rate (the harder opponent).
+- Training-time `train/win` is "any of the 3 learner seats won" (chance 50%). It's useful for trend only.
+
+---
+
+## 9. Submission path (to do)
+
+The tournament agent will be a custom Python class: numpy LSTM forward (no torch dependency), its own action-repeat
+(hold each decision 2 ticks), and decoding of MultiDiscrete into the 5-float action. Validate with
+`scripts/validate_agent.py --agent allen_bot/submission.py:AllenBot`. Budget check: target < 1 ms on CPU.
+
+---
+
+## 10. Risks / open items, ranked
+
+1. **Win signal still weak**: even at a ~500-decision horizon, the end-of-round win is far off in a 75 s round. Mitigation:
+   shaping + kill rewards carry the early learning. Watch whether wins improve after the anneal.
+2. **Aim precision** (16 directions). See Section 5.
+3. **Dead-row waste** (Section 3.4).
+4. **Seat 0–2 composition differs from the tournament**. Eval covers this; consider 2 learner seats later.
+5. **No self-play pool yet**, so the policy may overfit to the aimbot style.
+
+---
+
+## Iteration log
+
+(Filled in as runs finish: config, result, what we learned, what changed.)
