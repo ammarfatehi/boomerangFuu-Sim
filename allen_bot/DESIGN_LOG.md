@@ -1,0 +1,51 @@
+# allen-bot design log
+
+Private to `policy/allen/rl` (see POLICY_PRIVATE.md). Running record of decisions, open questions and parked ideas.
+Update this whenever we decide something, even mid-tangent.
+
+## Decisions
+
+| # | Date | Decision | Why |
+|---|---|---|---|
+| D1 | 2026-12-13 | Train with **PufferLib** (PPO / PuffeRL). Pin one version; read its own examples, not old tutorials (3.0 removed `pufferlib.make`/`emulate`; 5.0 needs C/CUDA toolchain to train). | Fastest single-machine RL; fits the fast Rust sim. |
+| D2 | 2026-12-13 | **No power-ups** assumed. Drop power-up flags, books, shield, explosive from obs. | Competition setting. |
+| D3 | 2026-12-13 | **Structured-state "e2e"** inputs, not pixels, not heavy hand-made strategy features. Light cleanup only (relative positions, normalized, one-hot states, fixed slots + exists flag). | Pixels too slow; strategy features cap the bot. |
+| D4 | 2026-12-13 | Frame is **egocentric, translated only (not rotated)**: positions relative to me, world "up" stays up. | Move actions are world-frame. |
+| D5 | 2026-12-13 | **Map encoding = egocentric grid** (wall / out-of-bounds / hazard etc. around the bot). Rays may stay as a cheap far-sight supplement. | User choice; sees gaps/corners rays miss. |
+| D6 | 2026-12-13 | Add **out-of-arena timer** (`oob_timer`, normalized so 1.0 = about to die), plus falling + `fall_timer`, zone in/out + distance to zone edge. | Bot can't otherwise tell how close it is to dying. |
+| D7 | 2026-12-13 | Shared sim speed work goes to `main` (session "sim-speedup", branch perf-sim-speedup). Only policy stuff lives on this branch. | Competition rule; sim is shared infra. |
+
+## Planned observation (v1 target)
+
+- **Me**: pos, vel, facing, holding disc, dash cd, slash cd, throw charge, dashing, slashing, stun timer, invuln timer, falling/fall timer, oob timer, zone distance.
+- **5 opponents** (nearest first): rel pos, vel, alive, holding disc, facing, charging + charge level, slashing, dashing, dash cd, slash cd, stunned.
+- **12 discs** (nearest first): rel pos, vel, mine, state one-hot (flying out / returning / on floor / held), can pick up, owner slot, return timer.
+- **Map**: egocentric grid (D5); optional rays; arena-ID one-hot *if* competition uses only known arenas (OPEN Q1); switch / moving-wall / broken-prop state; zone radius + center.
+- **Match**: time left.
+
+## Plan / order of experiments
+
+1. Baseline: PufferLib on stock 179-float obs (`VecSimCore`, built-in bots as opponents).
+2. Add opponent tells + disc state + timers (no predictions).
+3. Swap map encoding to egocentric grid.
+4. Optional: disc trajectory prediction features (time-to-closest-approach, miss distance, wall-hit-first). A/B test vs. without.
+5. Self-play with **opponent pool** (frozen past snapshots, PFSP) + fixed scripted bots as eval. Avoid naive self-play (win rate sits at 50% while real skill collapses).
+
+## Open questions
+
+- **Q1**: Competition on known arenas only, or new maps too? (decides arena one-hot)
+- **Q2**: Grid size / resolution / channels (e.g. 15x15, ~1 player-width per cell; wall, out-of-bounds, hazard, switch, breakable?). CNN vs. flattened MLP.
+- **Q3**: Custom obs in Python (from `get_snapshot`, slow) vs. Rust on this branch (fast, must merge main often) vs. ask `main` for a generic raw-state array API.
+
+## Parked ideas (tangents to revisit)
+
+- "Brightness" future-trajectory heatmap of discs on the grid (needs CNN; revisit if bot dies to bounce shots).
+- Reward shaping early (hits, pickups), annealed off later.
+- Small MLP + LSTM policy.
+
+## Facts about the env (as of 2026-12-13)
+
+- Stock obs: 179 floats/player, built in `sim_core/src/sim.rs` `write_observations`. Layout: me 0-14, 5 opponents x7 15-49, 12 discs x7 50-133, 4 books x3 134-145, 16 rays x (wall, hazard) 146-177, zone 178.
+- Actions: 5 floats [move x, move y, throw, dash, attack].
+- `VecSimCore.step(actions, bot_types)` batches N envs, returns obs/rew/alive/done/trunc/winner/tick_stats/final_obs; built-in bots: random, chaser, spammer.
+- ~90 extra per-player/disc fields available via `get_player_state` / `get_boomerang_state` / `get_snapshot` (e.g. `oob_timer`, `stun_timer`, `charging`, `return_timer`, `state`, `owner_id`).
