@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from training.agents import ACTION_DIM, OBS_DIM, OPP_V2_FIELDS, obs_dim_for_version
+from training.agents import ACTION_DIM, OBS_DIM, OBS_DIM_V2, obs_dim_for_version
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = REPO_ROOT / "data"
@@ -854,7 +854,20 @@ class BridgeObsConverter:
         coords_in_pd: bool = False,
         obs_version: int = 1,
     ) -> np.ndarray:
-        """Convert a BfuBridge `tick` JSON payload into a `float32(179,)` (v1) or `(199,)` (v2) obs."""
+        """Convert a BfuBridge `tick` JSON payload into a `float32(179,)` (v1) or `(269,)` (v2) obs."""
+        obs_dim_for_version(obs_version)
+        if obs_version == 2:
+            return self._build_obs_v2(tick_msg, slot, coords_in_pd=coords_in_pd)
+        return self._build_obs_v1(tick_msg, slot, coords_in_pd=coords_in_pd)
+
+    def _build_obs_v1(
+        self,
+        tick_msg: dict[str, Any],
+        slot: int,
+        *,
+        coords_in_pd: bool = False,
+        ctx: dict[str, Any] | None = None,
+    ) -> np.ndarray:
         scale = 1.0 if coords_in_pd else self.inv_wu_per_pd
         rc = self.raycaster
         arena_w = rc.width
@@ -864,8 +877,7 @@ class BridgeObsConverter:
         cx = rc.cx
         cy = rc.cy
 
-        obs = np.zeros(obs_dim_for_version(obs_version), dtype=np.float32)
-        v2 = obs_version == 2
+        obs = np.zeros(OBS_DIM, dtype=np.float32)
 
         raw_players: list[dict[str, Any]] = list(tick_msg.get("players", []))
         if not raw_players:
@@ -941,6 +953,8 @@ class BridgeObsConverter:
                 continue
             others.append((1, float("inf"), pad_slot, 0.0, 0.0, None))
         others.sort(key=lambda item: (item[0], item[1], item[2]))
+        if ctx is not None:
+            ctx.update(me=me, me_x=me_x, me_y=me_y, me_vx=me_vx, me_vy=me_vy, fc=fc, fs=fs, others=others)
 
         for i, (dead_flag, _, _, ox, oy, o) in enumerate(others[: NUM_PLAYERS - 1]):
             if dead_flag != 0 or o is None:
@@ -959,24 +973,6 @@ class BridgeObsConverter:
                 "shield" in [str(x).lower() for x in o_powerups]
             )
             obs[off + 6] = 1.0 if has_shield else 0.0
-            if v2:
-                # Obs v2 per-opponent extras (sim.rs::write_observations_dim): facing, charge, is_aiming.
-                # The C# snapshot (recorder/mod/StateSnapshot.cs) carries up/aim_timer/is_aiming for every player.
-                off2 = OBS_DIM + i * OPP_V2_FIELDS
-                ofc_raw, ofs_raw = _extract_facing_vec(o)
-                ofc, ofs = self._to_arena_vec(ofc_raw, ofs_raw, 1.0, coords_in_pd)
-                obs[off2] = ofc
-                obs[off2 + 1] = ofs
-                if "aim_timer" in o:
-                    o_charge = float(o["aim_timer"]) / self.charge_max
-                elif "charge_level" in o:
-                    o_charge = float(o["charge_level"])
-                elif "aim_power" in o and o.get("is_aiming", False):
-                    o_charge = float(o["aim_power"])
-                else:
-                    o_charge = 0.0
-                obs[off2 + 2] = _clamp(o_charge, 0.0, 1.0)
-                obs[off2 + 3] = 1.0 if bool(o.get("is_aiming", False)) else 0.0
 
         # 3. Active boomerangs up to 12 slots sorted by distance (indices 50..134)
         me_player_id = me.get("id", slot)
@@ -992,6 +988,9 @@ class BridgeObsConverter:
             dy = by - me_y
             active_discs.append((dx * dx + dy * dy, int(d.get("id", idx)), bx, by, d))
         active_discs.sort(key=lambda item: (item[0], item[1]))
+        if ctx is not None:
+            ctx["discs"] = active_discs
+            ctx["me_player_id"] = me_player_id
 
         for i, (_, _, bx, by, d) in enumerate(active_discs[:MAX_BOOMERANGS]):
             off = 50 + i * 7
@@ -1076,6 +1075,118 @@ class BridgeObsConverter:
 
         return obs
 
+
+    # ---- obs v2 (human-visible layout; mirrors sim_core/src/sim.rs::write_observations_v2) ----
+
+    def _visible_state(self, p: dict[str, Any], fc: float, fs: float, out: np.ndarray, off: int) -> None:
+        """(cos, sin, has_boom, is_charging, charge, dashing, slashing, stunned, falling) at `out[off:off+9]`."""
+        out[off] = fc
+        out[off + 1] = fs
+        out[off + 2] = 1.0 if bool(p.get("has_discs", p.get("boomerangs_held", 0))) else 0.0
+        out[off + 3] = 1.0 if bool(p.get("is_aiming", False)) else 0.0
+        if "aim_timer" in p:
+            charge = float(p["aim_timer"]) / self.charge_max
+        else:
+            charge = float(p.get("charge_level", 0.0))
+        out[off + 4] = _clamp(charge, 0.0, 1.0)
+        out[off + 5] = 1.0 if bool(p.get("is_dashing", p.get("dashing", False))) else 0.0
+        slashing = p.get("is_attacking", p.get("slashing", False)) or p.get("is_lunging", False)
+        out[off + 6] = 1.0 if bool(slashing) else 0.0
+        out[off + 7] = 1.0 if bool(p.get("is_stunned", False)) else 0.0
+        out[off + 8] = 1.0 if str(p.get("state", "")).strip().lower() == "falling" else 0.0
+
+    def _disc_tag(self, disc_id: int) -> float:
+        """Stable per-round disc tag: first-seen order mod 256, / 256 (only equality is meaningful)."""
+        tags = self.__dict__.setdefault("_disc_tags", {})
+        if disc_id not in tags:
+            tags[disc_id] = len(tags) % 256
+        return tags[disc_id] / 256.0
+
+    def _disc_prev_vel(self, tick: Any) -> dict[int, tuple[float, float]]:
+        """Disc velocities (arena frame) seen on the previous tick; empty after a gap or reset."""
+        cur_tick, cur = self.__dict__.get("_disc_vel_cur", (None, {}))
+        if tick != cur_tick:
+            if isinstance(tick, int) and isinstance(cur_tick, int) and tick < cur_tick:
+                self.__dict__.pop("_disc_tags", None)  # new round
+            prev_tick = cur_tick
+            prev = cur
+            self._disc_vel_prev = prev if (isinstance(tick, int) and prev_tick == tick - 1) else {}
+            self._disc_vel_cur = (tick, {})
+        return self.__dict__.get("_disc_vel_prev", {})
+
+    def _build_obs_v2(self, tick_msg: dict[str, Any], slot: int, *, coords_in_pd: bool = False) -> np.ndarray:
+        scale = 1.0 if coords_in_pd else self.inv_wu_per_pd
+        tick = tick_msg.get("tick")
+        prev_vel = self._disc_prev_vel(tick)
+        cur_vel = self._disc_vel_cur[1]
+        ctx: dict[str, Any] = {}
+        v1 = self._build_obs_v1(tick_msg, slot, coords_in_pd=coords_in_pd, ctx=ctx)
+        obs = np.zeros(OBS_DIM_V2, dtype=np.float32)
+        # Record every disc's velocity this tick (all agents share it) for next tick's acceleration.
+        for idx, d in enumerate(tick_msg.get("discs", tick_msg.get("boomerangs", [])) or []):
+            dvel = d.get("vel", (d.get("vx", 0.0), d.get("vy", 0.0)))
+            did = int(d.get("id", idx))
+            cur_vel[did] = self._to_arena_vec(float(dvel[0]), float(dvel[1]), scale, coords_in_pd)
+            self._disc_tag(did)
+        if "me" not in ctx:
+            return obs
+        rc = self.raycaster
+        me = ctx["me"]
+        me_x, me_y = ctx["me_x"], ctx["me_y"]
+
+        obs[0:4] = v1[0:4]
+        self._visible_state(me, ctx["fc"], ctx["fs"], obs, 4)
+        obs[13] = float(me.get("id", slot))
+
+        for i, (dead_flag, _, p_slot, ox, oy, o) in enumerate(ctx["others"][: NUM_PLAYERS - 1]):
+            off = 14 + i * 15
+            if dead_flag != 0 or o is None:
+                obs[off + 14] = -1.0
+                continue
+            obs[off] = _clamp((ox - me_x) / rc.width, -2.0, 2.0)
+            obs[off + 1] = _clamp((oy - me_y) / rc.height, -2.0, 2.0)
+            obs[off + 2 : off + 4] = v1[15 + i * 7 + 2 : 15 + i * 7 + 4]
+            obs[off + 4] = 1.0
+            ofc_raw, ofs_raw = _extract_facing_vec(o)
+            ofc, ofs = self._to_arena_vec(ofc_raw, ofs_raw, 1.0, coords_in_pd)
+            self._visible_state(o, ofc, ofs, obs, off + 5)
+            obs[off + 14] = float(o.get("id", p_slot))
+
+        me_pid = ctx["me_player_id"]
+        discs = ctx["discs"][:MAX_BOOMERANGS]
+        for i in range(MAX_BOOMERANGS):
+            off = 89 + i * 12
+            if i >= len(discs):
+                obs[off + 8] = -1.0
+                continue
+            _, did, bx, by, d = discs[i]
+            vo = 50 + i * 7
+            obs[off : off + 4] = v1[vo : vo + 4]
+            bvx, bvy = cur_vel.get(did, (0.0, 0.0))
+            if did in prev_vel:
+                pvx, pvy = prev_vel[did]
+                obs[off + 4] = _clamp((bvx - pvx) / self.b_vel_scale, -2.0, 2.0)
+                obs[off + 5] = _clamp((bvy - pvy) / self.b_vel_scale, -2.0, 2.0)
+            obs[off + 6] = 1.0
+            owner = d.get("owner_id", -1)
+            obs[off + 7] = 1.0 if owner == me_pid else 0.0
+            obs[off + 8] = float(owner if owner is not None else -1)
+            obs[off + 9] = v1[vo + 5]
+            movement = str(d.get("movement", d.get("state", ""))).strip().lower()
+            obs[off + 10] = 1.0 if movement == "dropped" else 0.0
+            obs[off + 11] = self._disc_tag(did)
+
+        obs[233:265] = v1[146:178]
+        obs[265] = v1[178]
+        bc = tick_msg.get("boundary_center")
+        if bc is not None:
+            zx, zy = self._to_arena_pos(float(bc[0]), float(bc[1]), coords_in_pd)
+        else:
+            zx, zy = rc.cx, rc.cy
+        obs[266] = _clamp((zx - rc.cx) / rc.half_w, -1.5, 1.5)
+        obs[267] = _clamp((zy - rc.cy) / rc.half_h, -1.5, 1.5)
+        obs[268] = float(sum(1 for p in tick_msg.get("players", []) if _is_player_alive(p)))
+        return obs
 
 def bridge_tick_to_obs(
     tick_msg: dict[str, Any],

@@ -1,4 +1,4 @@
-"""Obs v2: v1's 179 floats unchanged + per-opponent facing/charge/is_aiming (199 total)."""
+"""Obs v2 (human-visible layout, 269 floats), v1 unchanged, and map_info/map_state."""
 
 from __future__ import annotations
 
@@ -46,8 +46,8 @@ def _make(version: int | None) -> SimCore:
 
 
 def test_dims() -> None:
-    assert (OBS_DIM, OBS_DIM_V2) == (179, 199)
-    assert obs_dim_for_version(1) == 179 and obs_dim_for_version(2) == 199
+    assert (OBS_DIM, OBS_DIM_V2) == (179, 269)
+    assert obs_dim_for_version(1) == 179 and obs_dim_for_version(2) == 269
     with pytest.raises(ValueError):
         _make(3)
 
@@ -56,54 +56,113 @@ def test_v1_byte_identical_to_pre_v2_build() -> None:
     v1 = _rollout(_make(None))
     assert v1.shape[-1] == OBS_DIM
     assert hashlib.sha256(v1.tobytes()).hexdigest() == V1_GOLDEN_SHA256
+    assert np.array_equal(_rollout(_make(1)), v1)
 
 
-def test_v2_is_v1_plus_opponent_fields() -> None:
-    v1 = _rollout(_make(1))
-    v2 = _rollout(_make(2))
-    assert v2.shape[-1] == OBS_DIM_V2
-    assert np.array_equal(v2[..., :OBS_DIM], v1)
-    ext = v2[..., OBS_DIM:].reshape(*v2.shape[:-1], 5, 4)
-    alive = v1[..., 15:50].reshape(*v1.shape[:-1], 5, 7)[..., 4] > 0.5
-    # Empty / dead opponent slots are all zero; live ones carry a unit facing vector.
-    assert np.all(ext[~alive] == 0.0)
-    norms = np.hypot(ext[..., 0], ext[..., 1])[alive]
-    assert np.allclose(norms, 1.0, atol=1e-4)
-    assert np.all((ext[..., 2] >= 0.0) & (ext[..., 2] <= 1.0))
-    assert set(np.unique(ext[..., 3])) <= {0.0, 1.0}
-    assert ext[..., 3].max() == 1.0 and ext[..., 2].max() > 0.2, "rollout never saw an opponent aiming"
+def _rollout_with_snaps(sim, steps: int):
+    rng = np.random.default_rng(5)
+    sim.reset(11)
+    for t in range(steps):
+        sim.step(_actions(rng, t))
+        yield t, np.asarray(sim.get_observations(), dtype=np.float32), sim.get_snapshot()
 
 
-def test_v2_opponent_fields_match_snapshot() -> None:
+def test_v2_layout_matches_sim_state() -> None:
     sim = _make(2)
-    obs = _rollout(sim, 20)[-1]
-    snap = sim.get_snapshot()
-    players = snap["players"]
-    me = players[0]
-    order = sorted(
-        (j for j in range(1, 6) if players[j]["alive"]),
-        key=lambda j: ((players[j]["x"] - me["x"]) ** 2 + (players[j]["y"] - me["y"]) ** 2, j),
-    )
-    for slot, j in enumerate(order):
-        f = obs[0, OBS_DIM + slot * 4 : OBS_DIM + slot * 4 + 4]
-        assert f[0] == pytest.approx(np.cos(players[j]["facing"]), abs=1e-5)
-        assert f[1] == pytest.approx(np.sin(players[j]["facing"]), abs=1e-5)
-        assert f[2] == pytest.approx(players[j]["charge_level"], abs=1e-5)
-        assert f[3] == float(players[j]["is_aiming"])
+    consts = load_game_constants()
+    inv_b = 1.0 / max(consts["boomerang"]["max_charge_throw_speed"], 1.0)
+    seen = dict(charge=0, dash=0, slash=0, disc=0, accel=0, dropped=0)
+    prev_snap = None
+    for t, obs, snap in _rollout_with_snaps(sim, 400):
+        assert obs.shape == (6, OBS_DIM_V2)
+        players = snap["players"]
+        alive = [p["alive"] for p in players]
+        for a in range(6):
+            if not players[a]["alive"]:
+                continue
+            o = obs[a]
+            me = players[a]
+            assert o[13] == me["id"]
+            assert o[4] == pytest.approx(np.cos(me["facing"]), abs=1e-5)
+            assert o[7] == float(me["is_aiming"]) and o[9] == float(me["dashing"])
+            assert o[10] == float(me["slashing"] or me["is_lunging"])
+            assert o[11] == float(me["is_stunned"]) and o[12] == float(me["is_falling"])
+            seen["charge"] += o[8] > 0.2
+            seen["dash"] += o[9]
+            seen["slash"] += o[10]
+            order = sorted(
+                (j for j in range(6) if j != a and alive[j]),
+                key=lambda j: ((players[j]["x"] - me["x"]) ** 2 + (players[j]["y"] - me["y"]) ** 2, j),
+            )
+            for slot in range(5):
+                f = o[14 + slot * 15 : 29 + slot * 15]
+                if slot >= len(order):
+                    assert f[14] == -1.0 and not f[:14].any()
+                    continue
+                q = players[order[slot]]
+                assert f[4] == 1.0 and f[14] == q["id"]
+                assert f[5] == pytest.approx(np.cos(q["facing"]), abs=1e-5)
+                assert f[8] == float(q["is_aiming"]) and f[9] == pytest.approx(q["charge_level"], abs=1e-5)
+                assert f[10] == float(q["dashing"]) and f[13] == float(q["is_falling"])
+            discs = o[89:233].reshape(12, 12)
+            n = sum(1 for b in snap["boomerangs"])
+            assert discs[:, 6].sum() == n
+            assert np.all(discs[n:, 8] == -1.0)
+            for d in discs[:n]:
+                assert d[7] == float(d[8] == me["id"])
+                seen["disc"] += 1
+                seen["accel"] += bool(np.any(d[4:6] != 0.0))
+                seen["dropped"] += d[10]
+            assert o[268] == sum(alive)
+            assert o[266] == 0.0 and o[267] == 0.0  # zone centered on rooms
+        # Disc acceleration == velocity change since last tick (same disc id).
+        if prev_snap is not None:
+            pv = {b["id"]: (b["vx"], b["vy"]) for b in prev_snap["boomerangs"]}
+            a0 = next((a for a in range(6) if players[a]["alive"]), None)
+            if a0 is not None:
+                for d in obs[a0, 89:233].reshape(12, 12):
+                    if d[6] == 0:
+                        continue
+                    b = next(
+                        b for b in snap["boomerangs"]
+                        if abs((b["vx"]) * inv_b - d[2]) < 1e-4 and abs(b["vy"] * inv_b - d[3]) < 1e-4
+                    )
+                    if b["id"] in pv:
+                        assert d[4] == pytest.approx((b["vx"] - pv[b["id"]][0]) * inv_b, abs=1e-4)
+        prev_snap = snap
+    assert all(v > 0 for v in seen.values()), seen
 
 
-def test_vec_sim_v2_matches_single() -> None:
+def test_vec_sim_v2_with_bots() -> None:
     c = json.dumps(load_game_constants())
     a = json.dumps(load_arena_dict("rooms"))
-    vec = {v: VecSimCore(c, [a], 2, seed=3, powerups_enabled=False, obs_version=v) for v in (1, 2)}
+    v1 = VecSimCore(c, [a], 2, seed=3, powerups_enabled=False)
+    v2 = VecSimCore(c, [a], 2, seed=3, powerups_enabled=False, obs_version=2)
+    bots = np.full((2, 6), 2, dtype=np.int32)
+    bots[:, 0] = 0
+    for v in (v1, v2):
+        v.reset_all()
+        v.set_bot_types(bots)
     rng = np.random.default_rng(1)
-    o1, o2 = vec[1].reset_all(), vec[2].reset_all()
-    for t in range(200):
-        assert o2.shape == (2, 6, OBS_DIM_V2) and o1.shape == (2, 6, OBS_DIM)
-        assert np.array_equal(o2[..., :OBS_DIM], o1)
+    for t in range(300):
         acts = np.stack([_actions(rng, t)] * 2)
-        o1 = vec[1].step(acts)[0]
-        o2 = vec[2].step(acts)[0]
+        r1, r2 = v1.step(acts), v2.step(acts)
+        assert r2[0].shape == (2, 6, OBS_DIM_V2) and r1[0].shape == (2, 6, OBS_DIM)
+        # Same game (bots read v1 in both): self position identical in both layouts.
+        assert np.array_equal(r1[0][..., 0:4], r2[0][..., 0:4])
+        assert np.array_equal(r1[1], r2[1])
+
+
+def test_get_observations_version() -> None:
+    sim = _make(1)
+    _rollout(sim, 30)
+    assert np.array_equal(np.asarray(sim.get_observations_version(1)), np.asarray(sim.get_observations()))
+    sim2 = _make(2)
+    _rollout(sim2, 30)
+    assert np.array_equal(np.asarray(sim.get_observations_version(2)), np.asarray(sim2.get_observations()))
+
+
+DISC_TAG_IDX = [89 + i * 12 + 11 for i in range(12)]
 
 
 @pytest.mark.parametrize("arena_id", ["rooms", "pinball", "big_raft"])
@@ -114,8 +173,10 @@ def test_bridge_v2_parity(arena_id: str) -> None:
     conv = BridgeObsConverter(arena, constants_dict=constants)
     rng = np.random.default_rng(2)
     sim.reset(9)
-    saw_aim = False
-    for t in range(90):
+    mask = np.ones(OBS_DIM_V2, dtype=bool)
+    mask[DISC_TAG_IDX] = False
+    tag_by_sim_id: dict = {}
+    for t in range(150):
         sim.step(_actions(rng, t))
         sim_obs = np.asarray(sim.get_observations())
         snap = sim.get_snapshot()
@@ -127,11 +188,14 @@ def test_bridge_v2_parity(arena_id: str) -> None:
                 continue
             b2 = conv.build_obs(tick, slot, obs_version=2)
             assert b2.shape == (OBS_DIM_V2,)
-            assert np.array_equal(b2[:OBS_DIM], conv.build_obs(tick, slot))
-            diff = np.abs(b2[OBS_DIM:] - sim_obs[slot, OBS_DIM:])
-            assert diff.max() < 2e-3, (t, slot, int(np.argmax(diff)))
-            saw_aim |= bool(b2[OBS_DIM + 3 :: 4].max() > 0.5)
-    assert saw_aim
+            diff = np.abs(b2 - sim_obs[slot]) * mask
+            assert diff.max() < 2e-3, (t, slot, int(np.argmax(diff)), b2[int(np.argmax(diff))], sim_obs[slot, int(np.argmax(diff))])
+            # Disc tags differ in value between sim and bridge but must map 1:1 and stay stable.
+            for i in range(12):
+                if b2[89 + i * 12 + 6] == 0:
+                    continue
+                key = round(float(sim_obs[slot, DISC_TAG_IDX[i]]), 6)
+                assert tag_by_sim_id.setdefault(key, float(b2[DISC_TAG_IDX[i]])) == float(b2[DISC_TAG_IDX[i]])
 
 
 class _V2Agent:
@@ -155,3 +219,73 @@ def test_agents_get_obs_for_their_version() -> None:
     obs, _ = env.reset(seed=1)
     assert obs["player_0"].shape == (OBS_DIM_V2,)
     assert env.observation_space("player_0").shape == (OBS_DIM_V2,)
+    env1 = BoomerangFuEnv(arena_id="rooms")
+    env1.reset(seed=1)
+    assert np.array_equal(env1.get_observations_version(2)["player_0"], obs["player_0"])
+
+
+# ---- map_info / map_state -------------------------------------------------------------------
+
+class _MapAgent:
+    def __init__(self) -> None:
+        self.infos: list[dict] = []
+        self.states: list[dict] = []
+
+    def on_round_start(self, map_info: dict) -> None:
+        self.infos.append(map_info)
+
+    def observe_map(self, map_state: dict) -> None:
+        self.states.append(map_state)
+
+    def act(self, obs: np.ndarray) -> np.ndarray:
+        return np.zeros(5, dtype=np.float32)
+
+
+def test_map_info_contents_and_json() -> None:
+    from training.map_info import MAP_INFO_SCHEMA_VERSION, build_map_info
+
+    arena = load_arena_dict("maze")
+    info = build_map_info(arena, load_game_constants())
+    json.dumps(info)
+    assert info["schema_version"] == MAP_INFO_SCHEMA_VERSION and info["arena_id"] == "maze"
+    for k in ("solid_walls", "lethal_hazards", "breakable_props", "player_spawns", "moving_walls", "switches", "zone"):
+        assert k in info
+    assert info["solid_walls"] == arena["solid_walls"] and len(info["moving_walls"]) == 3
+    # obs_scales map obs back to arena units: opponent dx * size_x == world dx.
+    assert info["obs_scales"]["rel_dx"] == pytest.approx(info["size"][0])
+
+
+def test_map_hooks_validator_and_tournament(tmp_path) -> None:
+    agent = _MapAgent()
+    report = validate_agent_instance(agent, agent_label="map", benchmark_iters=20, with_env=True, env_max_steps=30)
+    assert report.passed, report.errors
+    assert len(agent.infos) == 1 and agent.infos[0]["schema_version"] == 1
+    assert len(agent.states) >= 10 and "zone_radius_norm" in agent.states[0]
+    # Plain agents without hooks are unaffected (covered by the existing suite).
+
+
+def test_map_state_sim_vs_bridge_parity() -> None:
+    from training.map_info import build_map_info, map_state_from_bridge_tick, map_state_from_sim_snapshot
+
+    constants = load_game_constants()
+    arena = load_arena_dict("maze")
+    info = build_map_info(arena, constants)
+    sim = SimCore(json.dumps(constants), json.dumps(arena), 4, 6, False, False)
+    conv = BridgeObsConverter(arena, constants_dict=constants)
+    rng = np.random.default_rng(3)
+    sim.reset(4)
+    for t in range(60):
+        sim.step(_actions(rng, t))
+        snap = sim.get_snapshot()
+        s = map_state_from_sim_snapshot(snap, info)
+        tick = MockBfuBridgeServer.snapshot_to_bridge_tick(
+            snap, arena, tick=t, round_num=1, scene_name="maze", active_players=6, controlled_slots={0}
+        )
+        b = map_state_from_bridge_tick(tick, info, conv, float(conv.build_obs(tick, 0)[178]))
+        assert b["broken_prop_ids"] == s["broken_prop_ids"]
+        assert b["zone_radius_norm"] == pytest.approx(s["zone_radius_norm"], abs=2e-3)
+        assert len(b["moving_walls"]) == len(s["moving_walls"]) == 3
+        for mb, ms in zip(*(sorted(x["moving_walls"], key=lambda m: m["wall_index"]) for x in (b, s)), strict=True):
+            assert mb["wall_index"] == ms["wall_index"]
+            assert (mb["x"], mb["y"]) == pytest.approx((ms["x"], ms["y"]), abs=2e-3)
+        assert b["switch_cooldowns"] == pytest.approx(s["switch_cooldowns"], abs=1e-4)

@@ -51,18 +51,24 @@ def main() -> None:
         print(f"{f.stem:24s} {h.hexdigest()[:16]} resets={resets}")
         total.update(h.digest())
     jsons = [f.read_text(encoding="utf-8") for f in files]
-    vec = VecSimCore(const, jsons, 32, seed=3)
-    bt = np.zeros((32, 6), dtype=np.int32)
-    bt[:, 1:] = 1
-    bt[::2, 1:] = 2
-    vec.set_bot_types(bt)
-    rng = np.random.default_rng(5)
-    hv = hashlib.sha256()
-    for _ in range(args.ticks):
-        for arr in vec.step(rng.uniform(-1, 1, size=(32, 6, 5)).astype(np.float32)):
-            hv.update(arr.tobytes())
-    print(f"{'VecSimCore(bots)':24s} {hv.hexdigest()[:16]}")
-    total.update(hv.digest())
+    for obs_version in (1, 2):
+        try:
+            vec = VecSimCore(const, jsons, 32, seed=3, obs_version=obs_version)
+        except TypeError:  # build without obs versions
+            if obs_version != 1:
+                continue
+            vec = VecSimCore(const, jsons, 32, seed=3)
+        bt = np.zeros((32, 6), dtype=np.int32)
+        bt[:, 1:] = 1
+        bt[::2, 1:] = 2
+        vec.set_bot_types(bt)
+        rng = np.random.default_rng(5)
+        hv = hashlib.sha256()
+        for _ in range(args.ticks):
+            for arr in vec.step(rng.uniform(-1, 1, size=(32, 6, 5)).astype(np.float32)):
+                hv.update(arr.tobytes())
+        print(f"{f'VecSimCore(bots, obs v{obs_version})':24s} {hv.hexdigest()[:16]}")
+        total.update(hv.digest())
     print(f"TOTAL {total.hexdigest()}")
 
 

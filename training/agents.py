@@ -24,16 +24,14 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 OBS_DIM: int = 179
-# Obs v2 (opt-in via `obs_version = 2` on the agent class): v1's 179 floats unchanged, then
-# per opponent in the same nearest-first slot order as [15:50], 4 floats:
-# facing_cos, facing_sin, charge (0..1), is_aiming. 179 + 5 * 4 = 199.
-OPP_V2_FIELDS: int = 4
-OBS_DIM_V2: int = OBS_DIM + 5 * OPP_V2_FIELDS
+# Obs v2 (opt-in via `obs_version = 2` on the agent class): the human-visible layout, 269 floats.
+# Independent of v1's indices; see training/README.md.
+OBS_DIM_V2: int = 269
 OBS_DIMS: dict[int, int] = {1: OBS_DIM, 2: OBS_DIM_V2}
 
 
 def obs_dim_for_version(version: int) -> int:
-    """Per-agent observation length for an obs version (1 -> 179, 2 -> 199)."""
+    """Per-agent observation length for an obs version (1 -> 179, 2 -> 269)."""
     try:
         return OBS_DIMS[int(version)]
     except KeyError:
@@ -96,7 +94,7 @@ def clip_action(action: np.ndarray) -> np.ndarray:
 class BaseAgent(ABC):
     """Minimal submission interface required by the validator and tournament runner.
 
-    Set `obs_version = 2` on a subclass to receive the 199-float v2 observation.
+    Set `obs_version = 2` on a subclass to receive the 269-float v2 observation.
     """
 
     obs_version: int = 1

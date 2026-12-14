@@ -29,7 +29,8 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.append(str(REPO_ROOT))
 
 from scripts.validate_agent import validate_agent_instance
-from training.agents import ACTION_HIGH, ACTION_LOW, agent_obs_version, load_agent, obs_dim_for_version
+from training.agents import ACTION_HIGH, ACTION_LOW, agent_obs_version, load_agent
+from training.map_info import call_round_start, wants_map_state
 
 SEATS_PER_MATCH: int = 6
 DEFAULT_PAD_BOTS: tuple[str, ...] = ("bot:chaser", "bot:spammer", "bot:random")
@@ -345,10 +346,14 @@ def _run_single_match(
             seed=seed,
             options={"arena_id": arena_id, "record_replay": record_replay},
         )
+        map_info = env.get_map_info() if hasattr(env, "get_map_info") else None
+        need_map_state = map_info is not None and any(wants_map_state(e.agent) for e in pod)
         match_bot_rng = np.random.default_rng(int(seed) + 17)
         for entrant in pod:
             agent_seed = int(match_bot_rng.integers(0, 2**31 - 1))
             _reset_agent_with_optional_seed(entrant.agent, agent_seed)
+            if map_info is not None:
+                call_round_start(entrant.agent, map_info)
             stats_map[entrant.entrant_id].rounds_played += 1
 
         seat_alive = [True] * SEATS_PER_MATCH
@@ -359,13 +364,22 @@ def _run_single_match(
 
         while env.agents and ticks < max_ticks:
             actions: dict[str, np.ndarray] = {}
+            map_state = env.get_map_state(map_info) if need_map_state else None
+            obs_by_version: dict[int, dict[str, np.ndarray]] = {}
             for seat_idx, entrant in enumerate(pod):
                 agent_id = f"player_{seat_idx}"
                 if agent_id not in env.agents:
                     continue
                 obs = np.asarray(observations[agent_id], dtype=np.float32)
+                if map_state is not None and wants_map_state(entrant.agent):
+                    entrant.agent.observe_map(map_state)
                 t0 = time.perf_counter_ns()
-                raw_act = entrant.agent.act(obs[: obs_dim_for_version(agent_obs_version(entrant.agent))])
+                version = agent_obs_version(entrant.agent)
+                if version != 1:
+                    if version not in obs_by_version:
+                        obs_by_version[version] = env.get_observations_version(version)
+                    obs = obs_by_version[version][agent_id]
+                raw_act = entrant.agent.act(obs)
                 elapsed_ms = (time.perf_counter_ns() - t0) / 1e6
 
                 ent_stats = stats_map[entrant.entrant_id]
@@ -547,8 +561,8 @@ def run_tournament(
     match_idx = 0
 
     # Reuse a single BoomerangFuEnv across all arenas and rounds via env.reset(options=...).
-    # Obs v2 is a superset of v1: each entrant gets the first 179 or all 199 floats per its `obs_version`.
-    env = BoomerangFuEnv(arena_id=arenas[0], record_replay=save_replays, obs_version=2)
+    # Env emits v1; entrants with `obs_version = 2` get v2 via env.get_observations_version(2).
+    env = BoomerangFuEnv(arena_id=arenas[0], record_replay=save_replays)
     try:
         for arena_id in arenas:
             for round_num in range(1, rounds_per_arena + 1):
