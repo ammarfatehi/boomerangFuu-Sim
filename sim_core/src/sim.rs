@@ -1169,6 +1169,9 @@ impl SimWorld {
         // CheckForSquishing (Actor.cs:861, 1044-1136; skipped during DashThroughWalls per Player.cs:1459)
         if !(self.players[idx].dashing && self.players[idx].phasing_wall) {
             self.check_for_squishing(idx, 0);
+            if !self.players[idx].alive {
+                return;
+            }
         }
 
         {
@@ -1213,8 +1216,9 @@ impl SimWorld {
 
     /// Actor.CheckForSquishing (Actor.cs:1044-1136): OverlapCircle at `r - 0.01 wu`, push out via
     /// Collider2D.Distance and project through CircleCast against remaining obstacles, up to depth 5.
+    /// If still overlapping a MovingObstacle in Moving state at depth > 3, kills with DeathType.squished.
     fn check_for_squishing(&mut self, idx: usize, depth: u8) {
-        if depth > 5 {
+        if depth > 5 || !self.players[idx].alive {
             return;
         }
         let r = self.constants.movement.player_radius;
@@ -1224,7 +1228,7 @@ impl SimWorld {
         let py = self.players[idx].y;
 
         let mut overlap_push: Option<(f32, f32)> = None;
-        let mut hit_wall: Option<(usize, f32, f32)> = None;
+        let mut moving_hit: Option<(usize, f32, f32)> = None;
         for (wi_iter, wall) in self.arena.solid_walls.iter().enumerate() {
             let a = wall.aabb;
             if px + check_r < a.min_x
@@ -1236,29 +1240,39 @@ impl SimWorld {
             }
             let (sdist, _, _, nx, ny) = signed_distance_shape(px, py, wall);
             if sdist < check_r {
-                let pen = r - sdist;
-                overlap_push = Some((nx * pen, ny * pen));
-                hit_wall = Some((wi_iter, nx, ny));
-                break;
-            }
-        }
-        // MovingObstacle in Moving state carries the player along: velocity += wallVel *
-        // clamp01(dot(wallVel.normalized, normal)) (Actor.cs:1052-1078), credited to the switch flipper.
-        if depth == 0 {
-            if let Some((wi, nx, ny)) = hit_wall {
-                if let Some(mi) = self.moving_wall_index_of(wi) {
-                    let st = self.moving_walls[mi];
-                    if st.phase == crate::state::WallPhase::Moving {
-                        let (wvx, wvy) = st.vel;
-                        let m = (wvx * wvx + wvy * wvy).sqrt();
-                        if m > 1e-6 {
-                            let k = ((wvx / m) * nx + (wvy / m) * ny).clamp(0.0, 1.0);
-                            let p = &mut self.players[idx];
-                            p.vx += wvx * k;
-                            p.vy += wvy * k;
+                if overlap_push.is_none() {
+                    let pen = r - sdist;
+                    overlap_push = Some((nx * pen, ny * pen));
+                }
+                if moving_hit.is_none() {
+                    if let Some(mi) = self.moving_wall_index_of(wi_iter) {
+                        if self.moving_walls[mi].phase == crate::state::WallPhase::Moving {
+                            moving_hit = Some((mi, nx, ny));
                         }
                     }
                 }
+                if overlap_push.is_some() && moving_hit.is_some() {
+                    break;
+                }
+            }
+        }
+        // MovingObstacle in Moving state carries the player along at depth == 0 (Actor.cs:1052-1079)
+        // and kills with DeathType.squished when still overlapped at depth > 3 (Actor.cs:1111-1122).
+        if let Some((mi, nx, ny)) = moving_hit {
+            let st = self.moving_walls[mi];
+            if depth == 0 {
+                let (wvx, wvy) = st.vel;
+                let m = (wvx * wvx + wvy * wvy).sqrt();
+                if m > 1e-6 {
+                    let k = ((wvx / m) * nx + (wvy / m) * ny).clamp(0.0, 1.0);
+                    let p = &mut self.players[idx];
+                    p.vx += wvx * k;
+                    p.vy += wvy * k;
+                }
+            }
+            if depth > 3 {
+                self.apply_lethal_hit(idx, st.owner, "squished", true);
+                return;
             }
         }
         if overlap_push.is_none() {
@@ -1297,9 +1311,9 @@ impl SimWorld {
                 };
                 self.players[idx].x += v5x;
                 self.players[idx].y += v5y;
-                if v5x * v5x + v5y * v5y > 1e-10 {
-                    self.check_for_squishing(idx, depth + 1);
-                }
+                // Actor.cs:1131 recurses unconditionally up to depth > 5 so a player pinned against
+                // a static wall by a MovingObstacle reaches depth > 3 and triggers DeathType.squished.
+                self.check_for_squishing(idx, depth + 1);
             }
         }
     }
@@ -4624,7 +4638,7 @@ impl SimWorld {
 
         self.tick_stats[victim_idx][STAT_DEATHS] += 1;
         match cause {
-            "water" | "cliff" | "out_of_bounds" => {
+            "water" | "cliff" | "out_of_bounds" | "squished" => {
                 self.tick_stats[victim_idx][STAT_HAZARD_DEATHS] += 1;
             }
             "sudden_death" => {
