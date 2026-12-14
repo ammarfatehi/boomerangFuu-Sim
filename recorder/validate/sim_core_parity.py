@@ -719,25 +719,45 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             sim.step(act)
             full = sim.get_snapshot()
             # Deflect audit, split by cause, ticks where a disc was newly deflected:
-            #  parry: an armed slasher had the disc within reach at tick a (sim: "parry" event)
+            #  parry: an armed slasher's MeleeCollider touched a non-dropped disc (or launched it >500 wu/s)
+            #  knock: an armed slasher's MeleeCollider touched a Dropped / projectileStartedDropped disc (Actor.cs:1857)
             #  disc_clash: two discs collided (real: both flip just_deflected; sim: same flag)
             sim_parries = sum(1 for ev in full.get("events", []) if ev.get("type") == "parry")
             prev_defl = {int(d["id"]): bool(d.get("just_deflected")) for d in a.get("discs", [])}
             newly = [d for d in b.get("discs", [])
                      if d.get("just_deflected") and not prev_defl.get(int(d["id"]), True)]
-            slashers = [p for t_ in (a, b) for p in t_["players"]
-                        if p.get("is_attacking") and float(p.get("melee_timer", 0)) > 0]
-            # Slashing a Dropped disc knocks it but is not a parry (Projectile.cs:614-621; sim returns
-            # before the "parry" event). Audit those separately as "knock".
+            a_discs_by_id = {int(d["id"]): d for d in a.get("discs", [])}
+            pb_by_slot_ = {int(p["slot"]): p for p in b["players"]}
+            slashers_a = [p for p in a["players"]
+                          if p.get("state") == "Alive" and p.get("is_attacking") and float(p.get("melee_timer", 0)) > 0]
+            slashers_b = [p for p in b["players"]
+                          if p.get("state") == "Alive" and p.get("is_attacking") and float(p.get("melee_timer", 0)) > 0]
             a_mov = {int(d["id"]): d.get("movement") for d in a.get("discs", [])}
-            # A parry launches the disc freeform at ~2000+ u/s, so in its deflect tick it can already
-            # be past 5 wu from the slasher (r45 t162, r52 t385): that speed alone marks it.
-            near = [d for d in newly if slashers and (math.hypot(*d["vel"]) > 500.0
-                    or any(math.dist(p["pos"], d["pos"]) < 5.0 for p in slashers))]
-            # knock: a Dropped disc, or a loose Free one sent off slowly (a parry is ~2000 u/s)
-            real_knocks = sum(1 for d in near if a_mov.get(int(d["id"])) == "Dropped"
-                              or (a_mov.get(int(d["id"])) == "Free" and d.get("movement") == "Free"
-                                  and math.hypot(*d["vel"]) <= 500.0))
+
+            def _is_knock_disc(d_: dict[str, Any]) -> bool:
+                return a_mov.get(int(d_["id"])) == "Dropped" or int(d_["id"]) in knocked_free[ti]
+
+            def _slashed_disc(d_: dict[str, Any]) -> bool:
+                if math.hypot(*d_["vel"]) > 500.0 and (slashers_a or slashers_b):
+                    return True
+                da_ = a_discs_by_id.get(int(d_["id"]))
+                if da_ is None:
+                    return False
+                pos_a = (float(da_["pos"][0]), float(da_["pos"][1]))
+                is_knock = _is_knock_disc(d_)
+                for p_ in slashers_a:
+                    if _melee_gap(p_, pos_a) <= 0.7225:
+                        if is_knock:
+                            return True
+                        pb_p = pb_by_slot_.get(int(p_["slot"]))
+                        # Actor.cs:1861: a parry sets meleeTimer = 0f (or kills/ends the swing).
+                        if pb_p is None or pb_p.get("state") != "Alive" or float(pb_p.get("melee_timer", 0.0)) == 0.0:
+                            return True
+                return False
+
+            near = [d for d in newly if _slashed_disc(d)]
+            # Actor.cs:1857: Dropped or projectileStartedDropped (knocked_free) is a knock, not a parry.
+            real_knocks = sum(1 for d in near if _is_knock_disc(d))
             real_parries = len(near) - real_knocks
             # A parried disc can be caught by its owner within the same tick, so it never shows as
             # deflected. Signature: the slasher's meleeTimer is cut to 0 (Actor parry branch) while a
@@ -782,8 +802,9 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             for cause_ in ("slash", "disc"):
                 sw_checks.append(("switch_" + cause_, sum(1 for k_ in sim_k if sw_cause(k_) == cause_),
                                   sum(1 for k_ in real_k if sw_cause(k_) == cause_)))
-            # Slash-kill audit: real = alive at a, dead at b, an armed slasher within 5 wu at a and no flying
-            # disc within 2.5 wu; sim = a "kill" event with cause "slash".
+            # Slash-kill audit: real = alive at a, dead at b, touched by an armed slasher's MeleeCollider
+            # (polygon + 0.9975 + 0.01 wu skin; attackers may still have is_disarming set while armed)
+            # and not touched by an enemy flying disc's trigger (<= 1.71 wu); sim = "kill" cause "slash".
             sim_slash_kills = sum(1 for ev in full.get("events", []) if ev.get("type") == "kill" and ev.get("cause") == "slash")
             pb_slots = {int(q["slot"]): q for q in b.get("players", [])}
             real_slash_kills = 0
@@ -791,13 +812,21 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                 qb = pb_slots.get(int(q["slot"]))
                 if q.get("state") != "Alive" or not qb or qb.get("state") != "Dead":
                     continue
-                qp = q["pos"]
-                near_slash = any(o_ is not q and o_.get("state") == "Alive" and o_.get("is_attacking")
-                                 and float(o_.get("melee_timer", 0.0)) > 0 and not o_.get("is_disarming")
-                                 and math.dist(o_["pos"], qp) < 5.0 for o_ in a.get("players", []))
-                near_disc = any(d_.get("movement") in ("Throwing", "Returning", "Free") and math.dist(d_["pos"], qp) < 2.5
-                                for d_ in a.get("discs", []))
-                if near_slash and not near_disc:
+                qp = (float(q["pos"][0]), float(q["pos"][1]))
+                qid = int(q.get("id", -2))
+                slash_touch = any(
+                    o_ is not q and o_.get("state") == "Alive" and o_.get("is_attacking")
+                    and float(o_.get("melee_timer", 0.0)) > 0
+                    and _melee_gap(o_, qp) <= 1.01
+                    for o_ in a.get("players", [])
+                )
+                disc_touch = any(
+                    d_.get("movement") in ("Throwing", "Returning", "Free")
+                    and int(d_.get("owner_id", -1)) != qid
+                    and math.dist(d_["pos"], qp) <= 1.71
+                    for d_ in a.get("discs", [])
+                )
+                if slash_touch and not disc_touch:
                     real_slash_kills += 1
             # Player clash: two players swinging at a, both still alive, cut short with clash pushback at b,
             # within tip-to-tip MeleeCollider reach (2 * 3.37 = 6.74 wu).
