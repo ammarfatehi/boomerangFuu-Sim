@@ -1,10 +1,21 @@
-# Sim-parity handoff (2026-12-13)
+# Sim-parity handoff (2026-12-14)
 
 Goal: make sim_core match the real game. Commit and push to main (pull before every push; see CLAUDE.md). Don't train bots.
 
 ## State
 - Verify every change with: pytest -q tests; python recorder/validate/sim_core_parity.py (plus recordings/scripted_physics/*.jsonl); python recorder/validate/trace_parity.py --check (it must print OK).
-- Recent fixes: disc-disc clash (Unity CircleCast rules), StopDashOnHazards timing, contact skin, kill timing, disarm, parry sweep delay, moving-wall state loader (apply_moving_walls; NOMW=1 turns it off).
+- Recent fixes (2026-12-14, grounded in decompiled Assembly-CSharp):
+  - Melee kills & Box2D trigger pass (`09bb98b`): snapshot start-of-step slash/disarm states (parry/shield/clash sets `meleeTimer = 0f` without aborting other same-step `OnTriggerEnter2D` callbacks; advance `slash_phase_timer` after all slots); victim->`MeleeCollider` transform LOS raycast (`DamageCollider.cs:29`, `Actor.cs:1674`, `Player.cs:2435`); Box2D `+0.01 wu` polygon skin radius on melee damage; latched `justBecomeVulernable` cleared only on `OnDamageColliderStay` (`Actor.cs:1772-1776`, `Player.cs:3167`) + preserve invulnerability through step 2b on expiry tick; `Actor.cs:1635-1640` front-parry `owner.DeflectColliderImmediately(meleeCollider)`.
+  - Player clash (`5dc5311`): `step_melee_clashes` via 9-vertex `MeleeCollider`-vs-`MeleeCollider` SAT polygon overlap, LOS to other `MeleeCollider`, per-player `Dot((self - other_mc).norm, other.up) >= -0.25` bounce (`Actor.cs:1895-1939`, `Player.cs:2289-2319`), run after DamageCollider/ShieldCollider passes (`DeflectCollider` delays 1 FixedUpdate), plus `Player.cs:2392` front-attack shield rejection.
+  - Disc clash (`425abef`): `Boomerang.is_mini` (`Disc.isMiniDisc`, `Projectile.cs:264`, `Disc.cs:1181`) skips projectile-projectile clashes.
+  - Parry (`51cb796`): skip rear lethal-disc parries inside `DamageCollider` range (`Actor.cs:1635`, `1781`, `Projectile.cs:562`); enter-only `Player.slash_disc_touch_mask` (`MeleeCollider.OnTriggerEnter2D(Disc)`); `queriesStartInColliders = false` on `step_boomerangs` 5b2 sweep.
+  - Current one-step audit (all 308 recordings):
+    - `slash_kill`: both 395 / real_only 2 / sim_only 7 (was 380 / 17 / 7; 5 of 7 sim_only are audit artifacts where real victim died, 2 are real survivors: r26 t273 unseeded 2-tick-old deflect & r1 t206 simultaneous disarm-vs-slash; 2 real_only: r12 t287 9e-6 wu JSON rounding at 1.007509 vs 1.007500 & r37 t435 Box2D simultaneous disarm-vs-slash contact order).
+    - `player_clash`: both 24 / real_only 0 / sim_only 0 (was 20 / 3 / 4).
+    - `parry`: both 63 / real_only 1 / sim_only 2 (was 63 / 1 / 8; the 2 sim_only = knock real_only r20 t226 & r48 t1041 are real Free-disc parries already matching sim to 0.01 wu; the 1 real_only = disc_clash sim_only r5 t179 is a real disc clash matching sim to 0.000 wu).
+    - `disc_clash`: both 27 / sim_only 2 (was 27 / 4; left: r5 t179 audit artifact & r4 t176 Unity Disc.FixedUpdate execution-order tie-breaker where owner catches disc3 before disc2 sweeps).
+    - `knock`: both 8 / real_only 2 (r20 t226, r48 t1041 audit-only); `switch_slash`: 68 / 3; `switch_disc`: 67 / 1.
+  - Free-run `trace_parity --deaths --max 100000` (4500 windows across all 308 recordings): `alive_mismatch_per_window` 0.048 -> 0.045 (203 one-sided deaths: 147 real_only, 56 sim_only), `disc_vel@60_mean` 2.748 -> 1.65.
 - Known unmodellable error: RotateSnapTo interpolation loss (see VALIDATION.md). Don't fit it.
 
 ## Open items
