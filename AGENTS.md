@@ -44,3 +44,12 @@ Enable the versioned Git hooks in your local clone:
 ```bash
 git config core.hooksPath .githooks
 ```
+
+## 4. Policy Branches Are Off-Limits (Anti-Cheating Rule)
+
+Collaborators develop their own RL / bot policies on personal branches (named `policy/<user>/...`, or any branch containing a `POLICY_PRIVATE.md` notice).
+
+- **Do not read, diff, check out, cherry-pick, merge, or copy from another collaborator's policy branch** — not its code, reward shaping, hyperparameters, network architecture, checkpoints, or notes. Doing so is cheating.
+- Only work on policy branches that belong to the user you are working for. If unsure who owns a branch, ask before opening it.
+- Never merge a policy branch into `main` or into another user's branch.
+- Shared infrastructure (sim, env wrappers, viewer, recorder) belongs on `main` and is fair to use.
