@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createDiscMesh, DISC_COLOR, DISC_PUBLIC, DiscFx, setDiscColor, SpinGlow } from './discLook';
 import { GameCamera } from './gameCamera';
 import * as propAnim from './anim/props';
 import { MovementAnimator } from './anim/movement';
@@ -6,8 +7,6 @@ import { IDLE_STATE_SPEED, idleClipFor, sampleClip, walkClipFor } from './walkCl
 import { computeLidar16, type LidarRayResult } from './lidar';
 import {
   buildArena3D,
-  createCurvedBoomerangMesh,
-  createDiscGlow,
   createFighterRig,
   createPowerupBookMesh,
   type FighterRig,
@@ -62,19 +61,28 @@ interface OrbitRingVisual {
 interface BoomerangVisual {
   root: THREE.Group;
   blade: THREE.Group;
-  spinHalo: THREE.Group;
-  returningRing: THREE.Mesh;
+  bladeMesh: THREE.Mesh;
+  spinGlow: SpinGlow;
   orbitChargedRing: THREE.Mesh;
   explosiveRing: THREE.Mesh;
-  droppedRing: THREE.Mesh;
   trailMesh: THREE.Mesh;
   trailPts: THREE.Vector3[];
   prevVx: number;
   prevVy: number;
   ownerId: number;
+  /** owner's disc colour (CharacterPlayer._discColor) */
+  hex: string;
+  /** Disc.aimPower, from the launch speed: speedLimit = 45 * (1 + 0.5 * aimPower) wu/s */
+  aimPower: number;
+  bornT: number;
+  /** true once the disc is public (grey): its owner died 1 s ago (Disc.BecomePublic) */
+  isPublic: boolean;
+  lastPuff: THREE.Vector3 | null;
+  nextRetrieveRing: number;
+  nextRetrieveGlow: number;
 }
 
-const DISC_FLASH = new THREE.Color('#ffffff');
+const WU_PER_PD = 1.7556;
 
 export class ArenaRenderer3D {
   private canvas: HTMLCanvasElement;
@@ -102,6 +110,7 @@ export class ArenaRenderer3D {
   private powerupBooks: Map<number, { mesh: THREE.Group; kind: string; spawnT: number }> = new Map();
   private collectingBooks: { mesh: THREE.Group; spawnT: number; t: number }[] = [];
   private vanishingDiscs: { vis: BoomerangVisual; t: number }[] = [];
+  private discFx!: DiscFx;
   private boundaryAnim = propAnim.newBoundaryState();
   private propAnimLast = -1;
   private vfxGroup = new THREE.Group();
@@ -171,6 +180,7 @@ export class ArenaRenderer3D {
     this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
+    this.discFx = new DiscFx(this.scene);
     this.scene.background = new THREE.Color(0x99d668);
     this.scene.fog = new THREE.Fog(0x99d668, 75, 165);
 
@@ -375,6 +385,7 @@ export class ArenaRenderer3D {
     this.collectingBooks.length = 0;
     for (const v of this.vanishingDiscs) this.disposeBoomerangVisual(v.vis);
     this.vanishingDiscs.length = 0;
+    this.discFx.clear();
 
     for (const ring of this.orbitRings.values()) {
       this.scene.remove(ring.group);
@@ -1170,6 +1181,7 @@ export class ArenaRenderer3D {
         this.collectingBooks.splice(i, 1);
       }
     }
+    this.discFx.update(propDt);
     for (let i = this.vanishingDiscs.length - 1; i >= 0; i--) {
       const vd = this.vanishingDiscs[i];
       vd.t += propDt;
@@ -1250,26 +1262,13 @@ export class ArenaRenderer3D {
       const theme = getCharacter(b.owner_id);
       if (!vis) {
         const root = new THREE.Group();
-        const blade = createCurvedBoomerangMesh(b.explosive ? '#f97316' : theme.blade, 1.18);
+        const hex = b.explosive ? '#f97316' : (DISC_COLOR[theme.id] ?? theme.blade);
+        const blade = new THREE.Group();
+        const bladeMesh = createDiscMesh(hex);
+        blade.add(bladeMesh);
         root.add(blade);
-
-        // Real game (claude_real2): a soft pale-yellow glow under the disc, no white rim.
-        const spinHalo = new THREE.Group();
-        spinHalo.add(createDiscGlow());
-        root.add(spinHalo);
-
-        const returningRing = new THREE.Mesh(
-          new THREE.RingGeometry(0.58, 0.68, 24),
-          new THREE.MeshBasicMaterial({
-            color: 0x38bdf8,
-            transparent: true,
-            opacity: 0.88,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
-        );
-        returningRing.rotation.x = -Math.PI / 2;
-        root.add(returningRing);
+        const spinGlow = new SpinGlow();
+        root.add(spinGlow.group);
 
         // Supercharged golden-cyan electric halo when boomerang orbit is charged (Stage 1+)
         const orbitChargedRing = new THREE.Mesh(
@@ -1300,20 +1299,6 @@ export class ArenaRenderer3D {
         explosiveRing.rotation.x = -Math.PI / 2;
         root.add(explosiveRing);
 
-        const droppedRing = new THREE.Mesh(
-          new THREE.RingGeometry(0.46, 0.56, 20),
-          new THREE.MeshBasicMaterial({
-            color: new THREE.Color(theme.accent),
-            transparent: true,
-            opacity: 0.78,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
-        );
-        droppedRing.rotation.x = -Math.PI / 2;
-        droppedRing.position.y = -0.04;
-        root.add(droppedRing);
-
         const trailMesh = new THREE.Mesh(
           new THREE.BufferGeometry(),
           new THREE.MeshBasicMaterial({
@@ -1331,71 +1316,98 @@ export class ArenaRenderer3D {
         vis = {
           root,
           blade,
-          spinHalo,
-          returningRing,
+          bladeMesh,
+          spinGlow,
           orbitChargedRing,
           explosiveRing,
-          droppedRing,
           trailMesh,
           trailPts: [],
           prevVx: b.vx,
           ownerId: b.owner_id,
           prevVy: b.vy,
+          hex,
+          aimPower: 0,
+          bornT: this.animTime,
+          isPublic: false,
+          lastPuff: null,
+          nextRetrieveRing: 0,
+          nextRetrieveGlow: 0,
         };
         this.boomerangs.set(b.id, vis);
       }
 
       const speed = Math.hypot(b.vx, b.vy);
+      const speedWu = speed * WU_PER_PD;
       const prevSpeed = Math.hypot(vis.prevVx, vis.prevVy);
-      if (speed > 4 && prevSpeed > 4) {
+      const st = (b.state || '').toLowerCase();
+      const isDropped = st === 'dropped' || st === 'grounded' || (st !== 'returning' && st !== 'retrieving' && speed < 0.8);
+      const isReturning = b.returning || st === 'returning' || st === 'retrieving';
+      // aimPower from the launch speed, read over the first 0.1 s of flight
+      if (this.animTime - vis.bornT < 0.1 && !isDropped) {
+        vis.aimPower = Math.max(vis.aimPower, Math.min(1, Math.max(0, (speedWu / 45 - 1) * 2)));
+      }
+      const owner = players.find((p) => p.id === b.owner_id);
+
+      // Wall bounce: VFXRico sparks in the disc colour, scaled by speed
+      if (speed > 4 && prevSpeed > 4 && !isReturning) {
         const dot = (b.vx * vis.prevVx + b.vy * vis.prevVy) / (speed * prevSpeed);
         if (dot < 0.25) {
-          // Wall ricochet spark ticks (Image 2!)
-          this.spawnBurst(b.x, 0.56, -b.y, b.explosive ? '#fb923c' : '#fef08a', 6, 5.5, true);
+          const nx = b.vx / speed - vis.prevVx / prevSpeed, nz = -(b.vy / speed - vis.prevVy / prevSpeed);
+          this.discFx.ricochet(b.x, vis.root.position.y, -b.y, vis.hex, prevSpeed * WU_PER_PD, nx, nz);
         }
       }
       vis.prevVx = b.vx;
       vis.prevVy = b.vy;
 
-      const st = (b.state || '').toLowerCase();
-      const isDropped = st === 'dropped' || st === 'grounded' || (st !== 'returning' && st !== 'retrieving' && speed < 0.8);
-      const isReturning = b.returning || st === 'returning' || st === 'retrieving';
+      // Disc.OwnerJustDied -> BecomePublic: about 1 s after its owner dies the disc turns grey
+      // (discColorPublic) with the DiscSpawn burst; until then it keeps the owner's colour.
+      if (!vis.isPublic && !b.explosive) {
+        const ownerGone = !owner || !owner.alive;
+        if (ownerGone) {
+          vis.root.userData.ownerDeadT ??= this.animTime;
+          if (this.animTime - vis.root.userData.ownerDeadT >= 1.0 && isDropped) {
+            vis.isPublic = true;
+            setDiscColor(vis.bladeMesh, DISC_PUBLIC);
+            this.discFx.goPublic(vis.root.position.x, vis.root.position.y, vis.root.position.z);
+          }
+        } else vis.root.userData.ownerDeadT = undefined;
+      }
 
       const discSt = (vis.root.userData.anim ??= propAnim.newDiscState(b.spin_angle)) as propAnim.DiscAnimState;
-      propAnim.animateDisc(vis.root, vis.blade, discSt, b.x, -b.y, isDropped, this.animTime);
-      // Real game (captures/real_disc_landing_close.mp4): on landing the disc flashes white for
-      // ~0.1 s, then stays grey until picked up.
-      {
-        const g = isDropped ? discSt.groundT : -1;
-        const mats = (vis.blade.userData.mats ??= (() => {
-          const out: { m: THREE.MeshStandardMaterial; base: THREE.Color }[] = [];
-          vis.blade.traverse((o) => {
-            const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-            if (m && (m as any).color) out.push({ m, base: m.color.clone() });
-          });
-          return out;
-        })()) as { m: THREE.MeshStandardMaterial; base: THREE.Color }[];
-        const key = g < 0 ? 'live' : g < 0.1 ? 'flash' : 'grey';
-        if (vis.blade.userData.tint !== key || key === 'flash') {
-          vis.blade.userData.tint = key;
-          for (const { m, base } of mats) {
-            if (key === 'live') m.color.copy(base);
-            else if (key === 'flash') m.color.copy(base).lerp(DISC_FLASH, 1 - g / 0.1);
-            else {
-              const l = 0.3 * base.r + 0.59 * base.g + 0.11 * base.b;
-              m.color.setRGB(0.35 + 0.4 * l, 0.35 + 0.4 * l, 0.37 + 0.4 * l);
-            }
-          }
+      const spinSpeed = propAnim.discSpinSpeed(isDropped, vis.aimPower, speedWu, 45 * (1 + 0.5 * vis.aimPower));
+      propAnim.animateDisc(vis.root, vis.blade, discSt, b.x, -b.y, isDropped, this.animTime, spinSpeed);
+
+      // pfx_DiscSpin while thrown or returning; off once dropped
+      vis.spinGlow.group.visible = !isDropped && !b.explosive;
+      if (vis.spinGlow.group.visible) vis.spinGlow.update(this.animTime, vis.hex, vis.aimPower);
+
+      // DiscTrail: faint soft puffs along the flight path
+      if (!isDropped && !b.explosive && speed > 1.2) {
+        const spacing = 0.18;
+        const p = vis.root.position;
+        if (!vis.lastPuff || vis.lastPuff.distanceTo(p) >= spacing) {
+          this.discFx.trailPuff(p.x, p.y - 0.03, p.z, vis.hex, vis.aimPower >= 1, spacing);
+          vis.lastPuff = (vis.lastPuff ?? new THREE.Vector3()).copy(p);
         }
+      } else vis.lastPuff = null;
+
+      // RetrievePFX while the owner pulls its discs back
+      if (owner?.retrieving && owner.alive && !vis.isPublic) {
+        if (this.animTime >= vis.nextRetrieveRing) {
+          this.discFx.retrieveRing(vis.root, vis.hex);
+          vis.nextRetrieveRing = this.animTime + 0.4;
+        }
+        if (this.animTime >= vis.nextRetrieveGlow) {
+          this.discFx.retrieveGlow(vis.root);
+          vis.nextRetrieveGlow = this.animTime + 0.5;
+        }
+      } else {
+        vis.nextRetrieveRing = vis.nextRetrieveGlow = 0;
       }
 
       const isOrbitCharged = Boolean(b.orbit_charged);
-      // glow stays on a live disc, also one lying on the ground; the grey (dead) disc has none
-      vis.spinHalo.visible = vis.blade.userData.tint !== 'grey';
-      vis.returningRing.visible = false; // real game: no return marker
       vis.orbitChargedRing.visible = isOrbitCharged && !isDropped;
       vis.explosiveRing.visible = b.explosive;
-      vis.droppedRing.visible = false; // real game: grey disc only, no ground ring (real_disc_landing_close.mp4)
 
       if (vis.orbitChargedRing.visible) {
         const pulse = 1.0 + Math.sin(this.animTime * 22 + b.id) * 0.16;
@@ -1403,21 +1415,14 @@ export class ArenaRenderer3D {
         (vis.orbitChargedRing.material as THREE.MeshBasicMaterial).color.setHex(
           Math.sin(this.animTime * 18 + b.id) > 0 ? 0xfde047 : 0x67e8f9,
         );
-        vis.spinHalo.scale.setScalar(1.24);
-      } else {
-        vis.spinHalo.scale.setScalar(1.0);
       }
       if (b.explosive) {
         const pulse = 0.9 + Math.sin(this.animTime * 20 + b.id) * 0.28;
         vis.explosiveRing.scale.setScalar(pulse);
       }
-      if (vis.droppedRing.visible) {
-        const pulse = 0.95 + Math.sin(this.animTime * 6 + b.id) * 0.14;
-        vis.droppedRing.scale.setScalar(pulse);
-      }
 
       // Update tapering 3D ribbon trail (supercharged golden-cyan glow when orbit_charged!)
-      // real game: plain throws leave no ribbon; keep it for the powered-up discs
+      // powered-up discs keep the viewer's ribbon (powerups are out of scope); plain throws use DiscTrail
       if (!isDropped && speed > 1.2 && (isOrbitCharged || b.explosive)) {
         const last = vis.trailPts[vis.trailPts.length - 1];
         if (!last || last.distanceToSquared(vis.root.position) > 0.04) {

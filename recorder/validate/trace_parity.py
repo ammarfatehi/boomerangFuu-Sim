@@ -260,6 +260,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
     err = {k: [[] for _ in range(n)] for k in ("player_pos", "player_vel", "disc_pos", "disc_vel")}
     disc_miss = [0] * n  # summed over ticks: (real discs + sim discs that found no partner)
     alive_miss = [0] * n
+    alive_cases: list[dict] = []  # one-sided deaths, for --deaths
     diverge_at: list[int] = []
     worst: list[tuple[float, str, int, str]] = []
     windows = 0
@@ -311,9 +312,21 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                     s = p["slot"]
                     sp = snap["players"][s]
                     real_alive = p["state"] == "Alive"
-                    if real_alive != bool(sp["alive"]):
+                    # out of play: the real game leaves Alive when a fall starts; the sim keeps
+                    # alive=True during the fall with falling=True
+                    sim_in_play = bool(sp["alive"]) and not bool(sp.get("falling"))
+                    if real_alive != sim_in_play:
                         alive_miss[k] += 1
                         stop = True
+                        # how far this player had drifted, and the nearest real disc
+                        rpx, rpy = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
+                        drift = math.hypot(sp["x"] - rpx, sp["y"] - rpy) * D
+                        near = min((math.dist(p["pos"], x["pos"]) for x in b.get("discs", [])
+                                    if x.get("movement") != "Dropped"), default=None)
+                        alive_cases.append({"file": Path(f).name, "window_tick": a["tick"], "tick": b["tick"],
+                                            "k": k + 1, "slot": s, "dies_in": "real" if not real_alive else "sim",
+                                            "drift_wu": round(drift, 2),
+                                            "nearest_disc_wu": None if near is None else round(near, 2)})
                     if not real_alive or not pa["players"][s]["state"] == "Alive":
                         continue
                     rx, ry = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
@@ -357,6 +370,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
     summary["metrics"]["disc_existence_mismatch_per_window"] = round(sum(disc_miss) / max(1, windows), 3)
     summary["metrics"]["alive_mismatch_per_window"] = round(sum(alive_miss) / max(1, windows), 3)
     summary["metrics"]["median_ticks_to_diverge"] = q(diverge_at, 0.5) if diverge_at else None
+    summary["alive_cases"] = alive_cases
     summary["worst"] = [
         {"err_wu": round(e, 2), "file": fn, "tick": t, "what": w} for e, fn, t, w in sorted(worst, reverse=True)[:15]
     ]
@@ -391,6 +405,7 @@ def main() -> None:
     ap.add_argument("--stride", type=int, default=60, help="ticks between window starts")
     ap.add_argument("--max", type=int, default=400, help="max windows")
     ap.add_argument("--json", help="write the full summary (with error curves) here")
+    ap.add_argument("--deaths", action="store_true", help="list players who die in only one of real/sim")
     ap.add_argument("--save-baseline", action="store_true", help=f"write metrics to {BASELINE.name}")
     ap.add_argument("--check", action="store_true", help="exit 1 if any metric is worse than the baseline")
     args = ap.parse_args()
@@ -403,6 +418,12 @@ def main() -> None:
     print("worst windows (start here):")
     for w in s["worst"][:8]:
         print(f"  {w['err_wu']:7.2f} wu  {w['file']} tick {w['tick']}  {w['what']}")
+    if args.deaths:
+        print(f"one-sided deaths ({len(s['alive_cases'])}):")
+        for c in s["alive_cases"]:
+            print(f"  dies in {c['dies_in']:4s} {c['file']} t{c['tick']} slot {c['slot']} "
+                  f"({c['k']} ticks into window t{c['window_tick']}; drift {c['drift_wu']} wu, "
+                  f"nearest disc {c['nearest_disc_wu']} wu)")
     if args.json:
         Path(args.json).write_text(json.dumps(s, indent=1))
     if args.save_baseline:

@@ -642,8 +642,14 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             # Slashing a Dropped disc knocks it but is not a parry (Projectile.cs:614-621; sim returns
             # before the "parry" event). Audit those separately as "knock".
             a_mov = {int(d["id"]): d.get("movement") for d in a.get("discs", [])}
-            near = [d for d in newly if any(math.dist(p["pos"], d["pos"]) < 5.0 for p in slashers)]
-            real_knocks = sum(1 for d in near if a_mov.get(int(d["id"])) == "Dropped")
+            # A parry launches the disc freeform at ~2000+ u/s, so in its deflect tick it can already
+            # be past 5 wu from the slasher (r45 t162, r52 t385): that speed alone marks it.
+            near = [d for d in newly if slashers and (math.hypot(*d["vel"]) > 500.0
+                    or any(math.dist(p["pos"], d["pos"]) < 5.0 for p in slashers))]
+            # knock: a Dropped disc, or a loose Free one sent off slowly (a parry is ~2000 u/s)
+            real_knocks = sum(1 for d in near if a_mov.get(int(d["id"])) == "Dropped"
+                              or (a_mov.get(int(d["id"])) == "Free" and d.get("movement") == "Free"
+                                  and math.hypot(*d["vel"]) <= 500.0))
             real_parries = len(near) - real_knocks
             # A parried disc can be caught by its owner within the same tick, so it never shows as
             # deflected. Signature: the slasher's meleeTimer is cut to 0 (Actor parry branch) while a
@@ -657,11 +663,10 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                     real_parries += 1
             real_clash = len(newly) - real_parries - real_knocks >= 2
             loaded_defl = {slot_: prev_defl.get(did_, False) for slot_, did_ in enumerate(disc_slots)}
-            sim_knocks = sum(
-                1 for bb in full["boomerangs"]
-                if bb.get("just_deflected") and bb.get("state") == "dropped"
-                and not loaded_defl.get(int(bb["slot"]), False)
-            )
+            sim_newly = sum(1 for bb in full["boomerangs"]
+                            if bb.get("just_deflected") and not loaded_defl.get(int(bb["slot"]), False))
+            # a lone newly deflected disc with no parry event is a knock (loose disc slashed)
+            sim_knocks = sim_newly if (sim_newly == 1 and not sim_parries) else 0
             sim_clash = sum(
                 1 for bb in full["boomerangs"]
                 if bb.get("just_deflected") and not loaded_defl.get(int(bb["slot"]), False)

@@ -1516,27 +1516,9 @@ class SpectatorApp {
     const prev = this.livePrevFrame;
     if (!prev || prev.tick >= cur.tick) return cur;
     const t = Math.min(1, (performance.now() - this.liveFrameAt) / this.liveFrameGapMs);
-    if (t >= 1) return cur;
-    const prevPlayers = new Map(prev.players.map((p) => [p.id, p]));
-    const prevRangs = new Map(prev.boomerangs.map((b) => [b.id, b]));
-    const mix = (a: number, b: number) => a + (b - a) * t;
-    return {
-      ...cur,
-      players: cur.players.map((p) => {
-        // Your own fighter (P0) always shows the newest server state, so its response to
-        // input isn't delayed by the one-tick interpolation buffer.
-        if (p.id === 0) return p;
-        const q = prevPlayers.get(p.id);
-        // Don't smear teleports/respawns: skip blending across large jumps.
-        if (!q || Math.hypot(p.x - q.x, p.y - q.y) > 3) return p;
-        return { ...p, x: mix(q.x, p.x), y: mix(q.y, p.y), facing: lerpAngle(q.facing, p.facing, t) };
-      }),
-      boomerangs: cur.boomerangs.map((b) => {
-        const q = prevRangs.get(b.id);
-        if (!q || Math.hypot(b.x - q.x, b.y - q.y) > 3) return b;
-        return { ...b, x: mix(q.x, b.x), y: mix(q.y, b.y) };
-      }),
-    };
+    // Your own fighter (P0) always shows the newest server state, so its response to
+    // input isn't delayed by the one-tick interpolation buffer.
+    return blendFrames(prev, cur, t, 0);
   }
 
   private updateHud(
@@ -1664,7 +1646,7 @@ class SpectatorApp {
   }
 
   private loop = (now: number): void => {
-    const dt = Math.min(0.05, (now - this.lastRafTime) / 1000);
+    const dt = Math.min(0.1, (now - this.lastRafTime) / 1000);
     this.lastRafTime = now;
 
     if (this.mode === 'gallery') {
@@ -1716,7 +1698,11 @@ class SpectatorApp {
       }
 
       const frame = this.replay.frames[this.frameIdx];
-      this.renderer.render(this.replay.arena, frame, {
+      // Draw between this tick and the next by the leftover accumulator, so motion is smooth on
+      // displays faster than the replay's tick rate instead of snapping tick to tick.
+      const next = this.replay.frames[this.frameIdx + 1];
+      const drawn = this.playing && next ? blendFrames(frame, next, this.frameAccumulator, -1) : frame;
+      this.renderer.render(this.replay.arena, drawn, {
         debug: this.debug,
         selectedPlayerId: this.selectedPlayerId,
         playtestMode: false,
@@ -1757,3 +1743,27 @@ function lerpAngle(a: number, b: number, t: number): number {
 }
 
 new SpectatorApp();
+
+/** Blend positions and facing from frame a to frame b by t. Everything else (state flags,
+ *  events) comes from b, so gameplay reads are unchanged. Large jumps (respawns) are not blended. */
+function blendFrames(a: FrameSnapshot, b: FrameSnapshot, t: number, keepId: number): FrameSnapshot {
+  if (t >= 1) return b;
+  if (t <= 0 && keepId < 0) return a;
+  const prevPlayers = new Map(a.players.map((p) => [p.id, p]));
+  const prevRangs = new Map(a.boomerangs.map((r) => [r.id, r]));
+  const mix = (x: number, y: number) => x + (y - x) * t;
+  return {
+    ...b,
+    players: b.players.map((p) => {
+      if (p.id === keepId) return p;
+      const q = prevPlayers.get(p.id);
+      if (!q || Math.hypot(p.x - q.x, p.y - q.y) > 3) return p;
+      return { ...p, x: mix(q.x, p.x), y: mix(q.y, p.y), facing: lerpAngle(q.facing, p.facing, t) };
+    }),
+    boomerangs: b.boomerangs.map((r) => {
+      const q = prevRangs.get(r.id);
+      if (!q || Math.hypot(r.x - q.x, r.y - q.y) > 3) return r;
+      return { ...r, x: mix(q.x, r.x), y: mix(q.y, r.y) };
+    }),
+  };
+}

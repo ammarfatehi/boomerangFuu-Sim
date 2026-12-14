@@ -20,7 +20,6 @@ export const PROP_TIMINGS = {
   shieldOffTo: 1.9 / 1.4,
   shieldJiggle: 0.133, // PowerupShieldJiggle
   shieldJigglePeak: 0.033,
-  discSpinRevPerSec: 4.0, // DiscSpin: 360 deg / 0.25 s
   discSettle: 0.167, // DiscGrounded
   discVanish: 0.5, // DiscVanish 1 -> 0.1
   boundaryRise: 0.5, // LevelBoundaryGlowOn scale Y 0 -> 1
@@ -29,7 +28,6 @@ export const PROP_TIMINGS = {
 
 const T = PROP_TIMINGS;
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
-const smooth = (u: number) => u * u * (3 - 2 * u);
 
 // ---------------------------------------------------------------- books ----
 
@@ -144,10 +142,20 @@ export function animateShield(mesh: THREE.Object3D, st: ShieldAnimState, on: boo
 
 // ---------------------------------------------------------------- discs ----
 
-export const DISC_FLY_Y = 0.58;
-export const DISC_GROUND_Y = 0.14;
-export const DISC_SCALE = 1.18;
-const SPIN_RAD_S = T.discSpinRevPerSec * Math.PI * 2;
+/**
+ * Disc heights (mesh middle) from Disc.prefab: the Appearance node sits 0.1 wu below the disc
+ * plane while flying (DiscFlying) and 0.75 wu once grounded (DiscGrounded), so a flying disc rides
+ * 0.65 wu (0.37) above a grounded one, which lies on the floor.
+ */
+export const DISC_GROUND_Y = 0.07;
+export const DISC_FLY_Y = DISC_GROUND_Y + 0.65 * UNITY_TO_VIEWER;
+export const DISC_SCALE = 1.2; // = discLook DISC_VIEW_SCALE: game-size geometry, scaled to the viewer's characters
+/** DiscGrounded height above rest (viewer units) at 30 Hz: drop by 0.167 s, two small bounces, still by 0.4 s. */
+const DISC_LAND = [0.37, 0.344, 0.276, 0.184, 0.086, 0, 0.06, 0.087, 0.085, 0.055, 0, 0.035, 0];
+/** DiscVanish scale at 24 Hz (1 -> 0.1 over 0.5 s, easing in). */
+const DISC_VANISH = [1, 0.988, 0.955, 0.904, 0.837, 0.757, 0.668, 0.572, 0.473, 0.373, 0.276, 0.184, 0.1];
+/** DiscSpin turns 360 deg per 0.25 s at SpinSpeed 1, clockwise seen from above. */
+const SPIN_REV_PER_SPEED = 4;
 
 export interface DiscAnimState {
   spin: number;
@@ -160,10 +168,21 @@ export function newDiscState(initialSpin = 0): DiscAnimState {
 }
 
 /**
- * Pose a disc root/blade. Spin is a viewer-side clock at a fixed 4 rev/s (positive
- * about +Y, matching the sim's always-increasing spin_angle); grounded discs keep
- * their last angle. Landing settles over 0.167 s with no scale change.
+ * Disc.Update SpinSpeed: 1.5 * (1 + aimPower) when thrown or returning; once Dropped
+ * 0.75 * speed / speedLimit, which runs down to 0 as it slides to a stop. Speeds in wu/s.
  */
+export function discSpinSpeed(dropped: boolean, aimPower: number, speedWu: number, speedLimitWu: number): number {
+  return dropped ? 0.75 * Math.min(1, speedWu / speedLimitWu) : 1.5 * (1 + aimPower);
+}
+
+const sampleAt = (keys: number[], t: number, dt: number) => {
+  const f = Math.max(0, t / dt);
+  const i = Math.floor(f);
+  if (i >= keys.length - 1) return keys[keys.length - 1];
+  return keys[i] + (keys[i + 1] - keys[i]) * (f - i);
+};
+
+/** Pose a disc root/blade for this frame. `spinSpeed` from discSpinSpeed. */
 export function animateDisc(
   root: THREE.Object3D,
   blade: THREE.Object3D,
@@ -172,13 +191,14 @@ export function animateDisc(
   z: number,
   dropped: boolean,
   now: number,
+  spinSpeed = 1.5,
 ): void {
   const dt = st.last < 0 ? 0 : Math.max(0, Math.min(0.1, now - st.last));
   st.last = now;
-  if (!dropped) st.spin = (st.spin + SPIN_RAD_S * dt) % (Math.PI * 2);
+  st.spin = (st.spin - spinSpeed * SPIN_REV_PER_SPEED * Math.PI * 2 * dt) % (Math.PI * 2);
   st.groundT = dropped ? (st.groundT < 0 ? 0 : st.groundT + dt) : -1;
-  const e = st.groundT < 0 ? 0 : smooth(clamp01(st.groundT / T.discSettle));
-  root.position.set(x, DISC_FLY_Y + (DISC_GROUND_Y - DISC_FLY_Y) * e, z);
+  const h = st.groundT < 0 ? DISC_FLY_Y - DISC_GROUND_Y : sampleAt(DISC_LAND, st.groundT, 1 / 30);
+  root.position.set(x, DISC_GROUND_Y + h, z);
   blade.rotation.y = st.spin;
   blade.scale.setScalar(DISC_SCALE);
 }
@@ -186,7 +206,7 @@ export function animateDisc(
 /** DiscVanish root scale; returns null once finished (remove the disc). */
 export function discVanishScale(t: number): number | null {
   if (t >= T.discVanish) return null;
-  return 1 - 0.9 * clamp01(t / T.discVanish);
+  return sampleAt(DISC_VANISH, t, 1 / 24);
 }
 
 // ------------------------------------------------------------- boundary ----
@@ -232,9 +252,10 @@ export function checkPropTimings(): void {
   near(T.shieldOffDur, 0.033, 'shield off');
   near(T.shieldOffTo * 1.4, 1.9, 'shield burst end');
   near(T.shieldJiggle, 0.133, 'shield jiggle');
-  near(SPIN_RAD_S / (Math.PI * 2), 4, 'disc rev/s');
+  near(discSpinSpeed(false, 0, 45, 45) * SPIN_REV_PER_SPEED, 6, 'disc rev/s, tap throw');
+  near(discSpinSpeed(false, 1, 67.5, 67.5) * SPIN_REV_PER_SPEED, 12, 'disc rev/s, full charge');
   near(T.discSettle, 0.167, 'disc settle');
-  near(discVanishScale(0.25) ?? -1, 0.55, 'disc vanish mid');
+  near(discVanishScale(0.25) ?? -1, 0.668, 'disc vanish mid');
   if (discVanishScale(0.5) !== null) throw new Error('props anim: disc vanish end');
   const b = newBoundaryState();
   animateBoundary(b, true, 10);

@@ -10,6 +10,15 @@ pub const MAX_BOOMERANGS: usize = 12;
 pub const MAX_BOOKS: usize = 4;
 pub const MAX_EXPLOSIONS: usize = 8;
 pub const OBS_DIM: usize = 179;
+// Obs v2 ("human-visible" layout; see training/README.md). Independent of v1's indices.
+pub const V2_SELF: usize = 14;
+pub const V2_OPP_FIELDS: usize = 15;
+pub const V2_DISC_FIELDS: usize = 12;
+pub const V2_OPP_OFF: usize = V2_SELF; // 14
+pub const V2_DISC_OFF: usize = V2_OPP_OFF + (NUM_PLAYERS - 1) * V2_OPP_FIELDS; // 89
+pub const V2_RAY_OFF: usize = V2_DISC_OFF + MAX_BOOMERANGS * V2_DISC_FIELDS; // 233
+pub const V2_WORLD_OFF: usize = V2_RAY_OFF + 32; // 265
+pub const OBS_DIM_V2: usize = V2_WORLD_OFF + 4; // 269
 pub const ACTION_DIM: usize = 5;
 pub const AIM_ROT_QUEUE_LEN: usize = 10;
 
@@ -773,6 +782,8 @@ pub struct SimWorld {
     pub moving_walls: Vec<MovingWallState>,
     pub switch_cd: Vec<f32>,
 
+    /// Disc (id, vx, vy, active) at the start of the current tick, per slot: obs v2 acceleration.
+    pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
     pub zone_center_x: f32,
     pub zone_center_y: f32,
     pub zone_initial_radius: f32,
@@ -837,6 +848,7 @@ impl SimWorld {
             merged_dash_slash: false,
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),
+            boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
             zone_center_x: cx,
             zone_center_y: cy,
             zone_initial_radius,
@@ -930,6 +942,7 @@ impl SimWorld {
         self.seed = seed;
         self.rng = ChaCha8Rng::seed_from_u64(seed);
         self.tick = 0;
+        self.boom_prev = [(0, 0.0, 0.0, false); MAX_BOOMERANGS];
         self.zone_radius = self.zone_initial_radius;
         self.done = false;
         self.truncated = false;

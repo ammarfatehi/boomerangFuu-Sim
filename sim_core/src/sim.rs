@@ -10,7 +10,7 @@ use crate::geom::{
 };
 use crate::state::{
     Boomerang, BoomerangState, Explosion, PowerUpBook, PowerUpKind, SimEvent, SimWorld, MAX_BOOKS,
-    MAX_BOOMERANGS, MAX_EXPLOSIONS, NUM_PLAYERS, OBS_DIM, STAT_BOOM_DEATHS, STAT_DASHES,
+    MAX_BOOMERANGS, MAX_EXPLOSIONS, NUM_PLAYERS, OBS_DIM, OBS_DIM_V2, V2_DISC_FIELDS, V2_DISC_OFF, V2_OPP_FIELDS, V2_OPP_OFF, V2_RAY_OFF, V2_WORLD_OFF, STAT_BOOM_DEATHS, STAT_DASHES,
     STAT_DEATHS, STAT_EXPLOSION_DEATHS, STAT_FALLS_SAVED, STAT_HAZARD_DEATHS, STAT_KILLS,
     STAT_PARRIES, STAT_PICKUPS, STAT_SD_DEATHS, STAT_SELF_KILLS, STAT_SHIELD_BREAKS,
     STAT_SLASHES, STAT_SLASH_DEATHS, STAT_THROWS, TICK_STATS_DIM,
@@ -203,6 +203,9 @@ impl SimWorld {
         }
 
         self.tick += 1;
+        for (prev, b) in self.boom_prev.iter_mut().zip(self.boomerangs.iter()) {
+            *prev = (b.id, b.vx, b.vy, b.active);
+        }
         let dt = self.dt;
         let mut actions = [ParsedAction {
             move_x: 0.0,
@@ -3439,9 +3442,16 @@ impl SimWorld {
         // updates immediately on each disc, while Physics2D colliders stay at their tick-start
         // positions until the post-FixedUpdate Physics2D sync.
         let mut start_pos = [(0.0f32, 0.0f32); MAX_BOOMERANGS];
+        // Discs already Throwing at tick start: their trigger overlaps reach Box2D this step.
+        let mut start_throwing = [false; MAX_BOOMERANGS];
         for i in 0..MAX_BOOMERANGS {
             start_pos[i] = (self.boomerangs[i].x, self.boomerangs[i].y);
+            start_throwing[i] = self.boomerangs[i].active
+                && self.boomerangs[i].state == BoomerangState::Throwing
+                && !self.boomerangs[i].spawned_this_tick;
         }
+        // Disc trigger (0.7125) touching the player DamageCollider (0.9975 wu).
+        let disc_trigger_kill_r = (DISC_TRIGGER_R_WU + PLAYER_DAMAGE_R_WU) / self.world_scale();
 
         for b_idx in 0..MAX_BOOMERANGS {
             if !self.boomerangs[b_idx].active {
@@ -3979,7 +3989,14 @@ impl SimWorld {
                         {
                             continue;
                         }
-                        if self.is_in_melee_polygon(p_idx, qx, qy, cast_r)
+                        // Only a disc coming at the slasher's front is parried; one that sweeps
+                        // through from behind kills (round_20261214_034857 r2 t944: real killed, sim parried).
+                        let (fx, fy) = (self.players[p_idx].facing.cos(), self.players[p_idx].facing.sin());
+                        // discs beside or slightly behind still parry (Maze r20 t144 etc.: cos -0.15..-0.41)
+                        let (rx, ry) = (bx0 - self.players[p_idx].x, by0 - self.players[p_idx].y);
+                        let from_front = rx * fx + ry * fy > -0.6 * (rx * rx + ry * ry).sqrt();
+                        if from_front
+                            && self.is_in_melee_polygon(p_idx, qx, qy, cast_r)
                             && !self.segment_blocked_by_wall(self.players[p_idx].x, self.players[p_idx].y, qx, qy)
                         {
                             hit = Some((p_idx, qx, qy));
@@ -4301,7 +4318,17 @@ impl SimWorld {
                 // the real game's kills fit an effective 1.46 wu on the post-move positions
                 // (822 disc-player samples from 39 recordings: 13 misclassified at 1.46 vs 46 at
                 // 1.71; the 1.71 sim killed one tick early in 24 of them). Calibrated, not derived.
-                if dist <= disc_lethal_r {
+                // Second path: a thrown disc whose trigger already touched the player's
+                // DamageCollider at tick start (1.71 wu) kills this tick, even if this tick's move
+                // ended outside 1.46 wu. Recordings: 95 of 114 Throwing disc-player pairs
+                // ending at 1.46-1.71 wu die one tick later. Scoped to Throwing: +23 exact-tick
+                // disc kills over 333 events for +1 false-kill tick; Returning/Free added more false
+                // kills than hits.
+                let trig_hit = start_throwing[b_idx] && {
+                    let (sx, sy) = start_pos[b_idx];
+                    ((sx - px).powi(2) + (sy - py).powi(2)).sqrt() <= disc_trigger_kill_r
+                };
+                if dist <= disc_lethal_r || trig_hit {
                     self.apply_lethal_hit(p_idx, Some(b_owner), "boomerang", false);
                 }
             }
@@ -4592,9 +4619,25 @@ impl SimWorld {
         }
     }
 
-    /// Write all 6 agents' 179-float observations into a flat slice of length 6 * 179.
+    /// Write all 6 agents' 179-float (v1) observations into a flat slice of length 6 * 179.
+    #[allow(dead_code)]
     pub fn write_observations(&self, out: &mut [f32]) {
-        debug_assert!(out.len() >= NUM_PLAYERS * OBS_DIM);
+        self.write_observations_dim(out, OBS_DIM);
+    }
+
+    /// Write all 6 agents' observations with per-agent stride `obs_dim`:
+    /// OBS_DIM (v1, 179) or OBS_DIM_V2 (v2 human-visible layout, 269).
+    pub fn write_observations_dim(&self, out: &mut [f32], obs_dim: usize) {
+        if obs_dim == OBS_DIM_V2 {
+            self.write_observations_v2(out);
+        } else {
+            self.write_observations_v1(out);
+        }
+    }
+
+    fn write_observations_v1(&self, out: &mut [f32]) {
+        let obs_dim = OBS_DIM;
+        debug_assert!(out.len() >= NUM_PLAYERS * obs_dim);
         let bounds = &self.arena.bounds;
         let arena_w = bounds.width();
         let arena_h = bounds.height();
@@ -4624,8 +4667,8 @@ impl SimWorld {
         let grid = &self.arena.grid;
 
         for agent_idx in 0..NUM_PLAYERS {
-            let base = agent_idx * OBS_DIM;
-            let obs = &mut out[base..base + OBS_DIM];
+            let base = agent_idx * obs_dim;
+            let obs = &mut out[base..base + obs_dim];
             obs.fill(0.0);
 
             let me = &self.players[agent_idx];
@@ -4777,6 +4820,168 @@ impl SimWorld {
                 obs[off + 1] = (haz_d * inv_diag).clamp(0.0, 1.0);
             }
             obs[178] = zone_norm;
+        }
+    }
+
+    /// Obs v2: only what a human sees on screen (no cooldowns, timers, power-ups or clock).
+    /// Layout documented in training/README.md; Python mirror in training/bridge_obs.py.
+    pub fn write_observations_v2(&self, out: &mut [f32]) {
+        debug_assert!(out.len() >= NUM_PLAYERS * OBS_DIM_V2);
+        let bounds = &self.arena.bounds;
+        let arena_w = bounds.width();
+        let arena_h = bounds.height();
+        let cx = bounds.center_x();
+        let cy = bounds.center_y();
+        let diag = bounds.diag();
+        let inv_half_w = 2.0 / arena_w;
+        let inv_half_h = 2.0 / arena_h;
+        let inv_arena_w = 1.0 / arena_w;
+        let inv_arena_h = 1.0 / arena_h;
+        let inv_diag = 1.0 / diag;
+        let inv_p_vel = 1.0 / self.constants.dash.speed.max(1.0);
+        let inv_b_vel = 1.0 / self.constants.boomerang.max_charge_throw_speed.max(1.0);
+        let inv_charge_max = 1.0 / self.constants.boomerang.max_charge_time_s.max(1e-4);
+        let zone_norm = (self.zone_radius / self.zone_initial_radius.max(1e-4)).clamp(0.0, 1.0);
+        let n_alive = self.players.iter().filter(|p| p.alive).count() as f32;
+        let grid = &self.arena.grid;
+        let flag = |b: bool| if b { 1.0f32 } else { 0.0 };
+
+        // Shared per-player "visible state" block: (cos, sin, has_boom, is_charging, charge,
+        // dashing, slashing, stunned, falling)
+        let visible = |p: &crate::state::Player, o: &mut [f32]| {
+            o[0] = p.facing.cos();
+            o[1] = p.facing.sin();
+            o[2] = flag(p.boomerangs_held > 0);
+            o[3] = flag(p.is_aiming);
+            o[4] = (p.charge_timer * inv_charge_max).clamp(0.0, 1.0);
+            o[5] = flag(p.dashing);
+            o[6] = flag(p.slashing || p.is_lunging);
+            o[7] = flag(p.stun_timer > 0.0);
+            o[8] = flag(p.is_falling);
+        };
+
+        for agent_idx in 0..NUM_PLAYERS {
+            let base = agent_idx * OBS_DIM_V2;
+            let obs = &mut out[base..base + OBS_DIM_V2];
+            obs.fill(0.0);
+            let me = &self.players[agent_idx];
+            if agent_idx >= self.active_players || (!me.alive && !me.tick_died) {
+                continue;
+            }
+
+            // Self [0:14]: x, y, vx, vy, cos, sin, has_boom, is_charging, charge, dashing,
+            // slashing, stunned, falling, id
+            obs[0] = ((me.x - cx) * inv_half_w).clamp(-1.5, 1.5);
+            obs[1] = ((me.y - cy) * inv_half_h).clamp(-1.5, 1.5);
+            obs[2] = (me.vx * inv_p_vel).clamp(-2.0, 2.0);
+            obs[3] = (me.vy * inv_p_vel).clamp(-2.0, 2.0);
+            visible(me, &mut obs[4..13]);
+            obs[13] = me.id as f32;
+
+            // Opponents [14:89]: 5 x 15, alive nearest-first then empty (id = -1)
+            let mut others: [(u8, f32, usize); NUM_PLAYERS - 1] = [(1, 0.0, 0); NUM_PLAYERS - 1];
+            let mut oi = 0;
+            for j in 0..NUM_PLAYERS {
+                if j == agent_idx {
+                    continue;
+                }
+                let o = &self.players[j];
+                others[oi] = if o.alive {
+                    let dx = o.x - me.x;
+                    let dy = o.y - me.y;
+                    (0, dx * dx + dy * dy, j)
+                } else {
+                    (1, 0.0, j)
+                };
+                oi += 1;
+            }
+            others.sort_by(|a, b| {
+                a.0.cmp(&b.0)
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| a.2.cmp(&b.2))
+            });
+            for (slot, &(dead_rank, _, j)) in others.iter().enumerate() {
+                let off = V2_OPP_OFF + slot * V2_OPP_FIELDS;
+                if dead_rank != 0 {
+                    obs[off + 14] = -1.0;
+                    continue;
+                }
+                let o = &self.players[j];
+                obs[off] = ((o.x - me.x) * inv_arena_w).clamp(-2.0, 2.0);
+                obs[off + 1] = ((o.y - me.y) * inv_arena_h).clamp(-2.0, 2.0);
+                obs[off + 2] = (o.vx * inv_p_vel).clamp(-2.0, 2.0);
+                obs[off + 3] = (o.vy * inv_p_vel).clamp(-2.0, 2.0);
+                obs[off + 4] = 1.0;
+                visible(o, &mut obs[off + 5..off + 14]);
+                obs[off + 14] = o.id as f32;
+            }
+
+            // Discs [89:233]: 12 x 12 nearest-first:
+            // dx, dy, vx, vy, ax, ay, present, is_mine, owner_id, returning, dropped, id_tag
+            let mut active: [(f32, u32, usize); MAX_BOOMERANGS] = [(0.0, 0, 0); MAX_BOOMERANGS];
+            let mut n = 0usize;
+            for (bi, b) in self.boomerangs.iter().enumerate() {
+                if !b.active {
+                    continue;
+                }
+                let dx = b.x - me.x;
+                let dy = b.y - me.y;
+                active[n] = (dx * dx + dy * dy, b.id, bi);
+                n += 1;
+            }
+            active[..n].sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            for slot in 0..MAX_BOOMERANGS {
+                let off = V2_DISC_OFF + slot * V2_DISC_FIELDS;
+                if slot >= n {
+                    obs[off + 8] = -1.0;
+                    continue;
+                }
+                let bi = active[slot].2;
+                let b = &self.boomerangs[bi];
+                let (pid, pvx, pvy, pact) = self.boom_prev[bi];
+                let (ax, ay) = if pact && pid == b.id { (b.vx - pvx, b.vy - pvy) } else { (0.0, 0.0) };
+                obs[off] = ((b.x - me.x) * inv_arena_w).clamp(-2.0, 2.0);
+                obs[off + 1] = ((b.y - me.y) * inv_arena_h).clamp(-2.0, 2.0);
+                obs[off + 2] = (b.vx * inv_b_vel).clamp(-2.0, 2.0);
+                obs[off + 3] = (b.vy * inv_b_vel).clamp(-2.0, 2.0);
+                obs[off + 4] = (ax * inv_b_vel).clamp(-2.0, 2.0);
+                obs[off + 5] = (ay * inv_b_vel).clamp(-2.0, 2.0);
+                obs[off + 6] = 1.0;
+                obs[off + 7] = flag(b.owner_id == me.id);
+                obs[off + 8] = b.owner_id as f32;
+                obs[off + 9] = flag(b.state == BoomerangState::Returning);
+                obs[off + 10] = flag(b.state == BoomerangState::Dropped);
+                obs[off + 11] = (b.id % 256) as f32 / 256.0;
+            }
+
+            // Rays [233:265]
+            let ox = me.x;
+            let oy = me.y;
+            for k in 0..RAY_COUNT {
+                let (rdx, rdy, inv_dx, inv_dy) = RAY_DIRS_INV[k];
+                let init_wall_d = ray_bounds_dist_inv(ox, oy, rdx, rdy, inv_dx, inv_dy, diag, bounds);
+                let wall_d = grid.raycast_wall_and_props(
+                    ox,
+                    oy,
+                    rdx,
+                    rdy,
+                    inv_dx,
+                    inv_dy,
+                    init_wall_d,
+                    &self.arena.solid_walls,
+                    &self.arena.breakable_props,
+                    &self.prop_broken,
+                );
+                let haz_d = grid.raycast_hazard(ox, oy, rdx, rdy, inv_dx, inv_dy, diag);
+                obs[V2_RAY_OFF + k * 2] = (wall_d * inv_diag).clamp(0.0, 1.0);
+                obs[V2_RAY_OFF + k * 2 + 1] = (haz_d * inv_diag).clamp(0.0, 1.0);
+            }
+
+            // World [265:269]: zone_radius_norm, zone_center x, y (same norm as self pos), players alive
+            obs[V2_WORLD_OFF] = zone_norm;
+            obs[V2_WORLD_OFF + 1] = ((self.zone_center_x - cx) * inv_half_w).clamp(-1.5, 1.5);
+            obs[V2_WORLD_OFF + 2] = ((self.zone_center_y - cy) * inv_half_h).clamp(-1.5, 1.5);
+            obs[V2_WORLD_OFF + 3] = n_alive;
         }
     }
 

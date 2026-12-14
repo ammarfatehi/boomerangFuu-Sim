@@ -380,6 +380,13 @@ async def serve_http(
 
 
 # ---------------------------------------------------------------------------
+async def precise_sleep(seconds: float) -> None:
+    """Sleep on a worker thread. On Windows asyncio.sleep wakes in ~15.6 ms steps, which made the
+    60 Hz loop tick at ~57 Hz in alternating 15/31 ms gaps (choppy and slow); time.sleep uses a
+    high-resolution timer since Python 3.11."""
+    await asyncio.get_running_loop().run_in_executor(None, time.sleep, seconds)
+
+
 # Live 60 Hz playtest match loop
 # ---------------------------------------------------------------------------
 
@@ -808,7 +815,7 @@ async def handle_ws_playtest(
             next_tick_time += tick_interval
             sleep_for = next_tick_time - time.perf_counter()
             if sleep_for > 0:
-                await asyncio.sleep(sleep_for)
+                await precise_sleep(sleep_for)
             else:
                 next_tick_time = time.perf_counter()
                 await asyncio.sleep(0)

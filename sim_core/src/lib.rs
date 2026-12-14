@@ -21,19 +21,29 @@ use crate::bots::{RustBotState, BOT_CHASER, BOT_NONE, BOT_RANDOM, BOT_SPAMMER};
 use crate::config::{Arena, ArenaDef, GameConstants};
 use crate::state::{
     Boomerang, BoomerangState, PowerUpKind, SimWorld, ACTION_DIM, MAX_BOOKS, MAX_BOOMERANGS,
-    NUM_PLAYERS, OBS_DIM, TICK_STATS_DIM, TICK_STAT_NAMES,
+    NUM_PLAYERS, OBS_DIM, OBS_DIM_V2, TICK_STATS_DIM, V2_DISC_FIELDS, V2_DISC_OFF, V2_OPP_FIELDS, V2_OPP_OFF, V2_RAY_OFF, V2_WORLD_OFF, TICK_STAT_NAMES,
 };
 
 #[pyclass]
 pub struct SimCore {
     world: SimWorld,
     obs_buf: Vec<f32>,
+    obs_dim: usize,
+}
+
+/// Map a public obs version (1 = 179 floats, 2 = 199 floats) to its per-agent dim.
+fn obs_dim_for_version(v: u32) -> PyResult<usize> {
+    match v {
+        1 => Ok(OBS_DIM),
+        2 => Ok(OBS_DIM_V2),
+        _ => Err(PyValueError::new_err(format!("obs_version must be 1 or 2, got {v}"))),
+    }
 }
 
 #[pymethods]
 impl SimCore {
     #[new]
-    #[pyo3(signature = (constants_json, arena_json, seed=0, active_players=6, powerups_enabled=true, merged_dash_slash=false))]
+    #[pyo3(signature = (constants_json, arena_json, seed=0, active_players=6, powerups_enabled=true, merged_dash_slash=false, obs_version=1))]
     fn new(
         constants_json: &str,
         arena_json: &str,
@@ -41,7 +51,9 @@ impl SimCore {
         active_players: usize,
         powerups_enabled: bool,
         merged_dash_slash: bool,
+        obs_version: u32,
     ) -> PyResult<Self> {
+        let obs_dim = obs_dim_for_version(obs_version)?;
         let constants: GameConstants = serde_json::from_str(constants_json)
             .map_err(|e| PyValueError::new_err(format!("Invalid constants JSON: {e}")))?;
         let arena_def: ArenaDef = serde_json::from_str(arena_json)
@@ -52,7 +64,8 @@ impl SimCore {
         world.merged_dash_slash = merged_dash_slash;
         Ok(Self {
             world,
-            obs_buf: vec![0.0f32; NUM_PLAYERS * OBS_DIM],
+            obs_buf: vec![0.0f32; NUM_PLAYERS * obs_dim],
+            obs_dim,
         })
     }
 
@@ -75,8 +88,8 @@ impl SimCore {
             self.world.merged_dash_slash = merged;
         }
         self.world.reset(seed);
-        self.world.write_observations(&mut self.obs_buf);
-        let arr = PyArray1::from_slice(py, &self.obs_buf).reshape([NUM_PLAYERS, OBS_DIM])?;
+        self.world.write_observations_dim(&mut self.obs_buf, self.obs_dim);
+        let arr = PyArray1::from_slice(py, &self.obs_buf).reshape([NUM_PLAYERS, self.obs_dim])?;
         Ok(arr)
     }
 
@@ -119,7 +132,7 @@ impl SimCore {
         }
 
         self.world.step(&act_arr);
-        self.world.write_observations(&mut self.obs_buf);
+        self.world.write_observations_dim(&mut self.obs_buf, self.obs_dim);
 
         let mut rewards = [0.0f32; NUM_PLAYERS];
         let mut alive = [false; NUM_PLAYERS];
@@ -144,7 +157,7 @@ impl SimCore {
             rewards[i] = r;
         }
 
-        let obs_py = PyArray1::from_slice(py, &self.obs_buf).reshape([NUM_PLAYERS, OBS_DIM])?;
+        let obs_py = PyArray1::from_slice(py, &self.obs_buf).reshape([NUM_PLAYERS, self.obs_dim])?;
         let rew_py = PyArray1::from_slice(py, &rewards);
         let alive_py = PyArray1::from_slice(py, &alive);
 
@@ -196,9 +209,18 @@ impl SimCore {
         Ok((self.world.done, self.world.truncated, self.world.winner_id))
     }
 
+    /// Observations of either version (1 or 2) for the current tick, independent of `obs_version`.
+    fn get_observations_version<'py>(&self, py: Python<'py>, version: u32) -> PyResult<Bound<'py, PyArray2<f32>>> {
+        let dim = obs_dim_for_version(version)?;
+        let mut buf = vec![0.0f32; NUM_PLAYERS * dim];
+        self.world.write_observations_dim(&mut buf, dim);
+        let arr = PyArray1::from_slice(py, &buf).reshape([NUM_PLAYERS, dim])?;
+        Ok(arr)
+    }
+
     fn get_observations<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<f32>>> {
-        self.world.write_observations(&mut self.obs_buf);
-        let arr = PyArray1::from_slice(py, &self.obs_buf).reshape([NUM_PLAYERS, OBS_DIM])?;
+        self.world.write_observations_dim(&mut self.obs_buf, self.obs_dim);
+        let arr = PyArray1::from_slice(py, &self.obs_buf).reshape([NUM_PLAYERS, self.obs_dim])?;
         Ok(arr)
     }
 
@@ -223,6 +245,9 @@ impl SimCore {
             pd.set_item("dashing", p.dashing)?;
             pd.set_item("dash_cd", p.dash_cd)?;
             pd.set_item("slashing", p.slashing)?;
+            pd.set_item("is_lunging", p.is_lunging)?;
+            pd.set_item("is_stunned", p.stun_timer > 0.0)?;
+            pd.set_item("is_falling", p.is_falling)?;
             pd.set_item("slash_cd", p.slash_cd)?;
             let slash_rem = if p.slashing {
                 (p.slash_total_duration - p.slash_phase_timer).max(0.0)
@@ -1215,7 +1240,11 @@ struct EnvSlot {
     arena_idx: usize,
     bot_types: [i32; NUM_PLAYERS],
     bots: [RustBotState; NUM_PLAYERS],
-    last_obs: [f32; NUM_PLAYERS * OBS_DIM],
+    last_obs: [f32; NUM_PLAYERS * OBS_DIM_V2],
+    /// Per-agent obs stride: OBS_DIM (v1) or OBS_DIM_V2.
+    obs_dim: usize,
+    /// v1 obs for built-in Rust bots when the env emits v2 (bots read v1 indices).
+    bot_obs: [f32; NUM_PLAYERS * OBS_DIM],
     meta_rng: ChaCha8Rng,
     ep_counter: u64,
     base_seed: u64,
@@ -1224,6 +1253,12 @@ struct EnvSlot {
 }
 
 impl EnvSlot {
+    fn refresh_bot_obs(&mut self) {
+        if self.obs_dim != OBS_DIM && self.bot_types.iter().any(|&b| b != BOT_NONE) {
+            self.world.write_observations(&mut self.bot_obs);
+        }
+    }
+
     fn reset_bots(&mut self, seed: u64) {
         for s in 0..NUM_PLAYERS {
             let bseed = splitmix64(seed ^ ((s as u64 + 1) * 0x517C_C1B7_2722_0A95));
@@ -1255,7 +1290,9 @@ impl EnvSlot {
         }
         self.world.reset(seed);
         self.reset_bots(seed);
-        self.world.write_observations(&mut self.last_obs);
+        let od = self.obs_dim;
+        self.world.write_observations_dim(&mut self.last_obs[..NUM_PLAYERS * od], od);
+        self.refresh_bot_obs();
     }
 }
 
@@ -1280,12 +1317,13 @@ pub struct VecSimCore {
     trunc_buf: Vec<bool>,
     winner_buf: Vec<i32>,
     tick_stats_buf: Vec<i32>,
+    obs_dim: usize,
 }
 
 #[pymethods]
 impl VecSimCore {
     #[new]
-    #[pyo3(signature = (constants_json, arena_jsons, num_envs, seed=0, active_players=6, powerups_enabled=true, merged_dash_slash=false, auto_reset=true))]
+    #[pyo3(signature = (constants_json, arena_jsons, num_envs, seed=0, active_players=6, powerups_enabled=true, merged_dash_slash=false, auto_reset=true, obs_version=1))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         constants_json: &str,
@@ -1296,7 +1334,9 @@ impl VecSimCore {
         powerups_enabled: bool,
         merged_dash_slash: bool,
         auto_reset: bool,
+        obs_version: u32,
     ) -> PyResult<Self> {
+        let obs_dim = obs_dim_for_version(obs_version)?;
         if num_envs == 0 {
             return Err(PyValueError::new_err("num_envs must be >= 1"));
         }
@@ -1335,8 +1375,8 @@ impl VecSimCore {
                     env_seed ^ ((s as u64 + 1) * 0x517C_C1B7_2722_0A95),
                 ))
             });
-            let mut last_obs = [0.0f32; NUM_PLAYERS * OBS_DIM];
-            world.write_observations(&mut last_obs);
+            let mut last_obs = [0.0f32; NUM_PLAYERS * OBS_DIM_V2];
+            world.write_observations_dim(&mut last_obs[..NUM_PLAYERS * obs_dim], obs_dim);
 
             slots.push(EnvSlot {
                 world,
@@ -1344,6 +1384,8 @@ impl VecSimCore {
                 bot_types: [BOT_NONE; NUM_PLAYERS],
                 bots,
                 last_obs,
+                obs_dim,
+                bot_obs: [0.0f32; NUM_PLAYERS * OBS_DIM],
                 meta_rng: ChaCha8Rng::seed_from_u64(splitmix64(env_seed ^ 0xA076_1D64_78BD_642F)),
                 ep_counter: 0,
                 base_seed: seed,
@@ -1359,14 +1401,15 @@ impl VecSimCore {
             slots,
             auto_reset,
             act_staging: vec![0.0f32; num_envs * NUM_PLAYERS * ACTION_DIM],
-            obs_buf: vec![0.0f32; num_envs * NUM_PLAYERS * OBS_DIM],
-            final_obs_buf: vec![0.0f32; num_envs * NUM_PLAYERS * OBS_DIM],
+            obs_buf: vec![0.0f32; num_envs * NUM_PLAYERS * obs_dim],
+            final_obs_buf: vec![0.0f32; num_envs * NUM_PLAYERS * obs_dim],
             rew_buf: vec![0.0f32; num_envs * NUM_PLAYERS],
             alive_buf: vec![false; num_envs * NUM_PLAYERS],
             term_buf: vec![false; num_envs],
             trunc_buf: vec![false; num_envs],
             winner_buf: vec![-1; num_envs],
             tick_stats_buf: vec![0; num_envs * NUM_PLAYERS * TICK_STATS_DIM],
+            obs_dim,
         })
     }
 
@@ -1448,7 +1491,7 @@ impl VecSimCore {
         let arena_pool = &self.arena_pool;
         let auto_reset = self.auto_reset;
         let act_staging = &self.act_staging;
-        let obs_stride = NUM_PLAYERS * OBS_DIM;
+        let obs_stride = NUM_PLAYERS * self.obs_dim;
         let act_stride = NUM_PLAYERS * ACTION_DIM;
         let stats_stride = NUM_PLAYERS * TICK_STATS_DIM;
 
@@ -1494,7 +1537,11 @@ impl VecSimCore {
                         let off = s * ACTION_DIM;
                         act_arr[s].copy_from_slice(&act_slice[off..off + ACTION_DIM]);
                     } else if slot.world.players[s].alive {
-                        let obs_s = &slot.last_obs[s * OBS_DIM..(s + 1) * OBS_DIM];
+                        let obs_s = if slot.obs_dim == OBS_DIM {
+                            &slot.last_obs[s * OBS_DIM..(s + 1) * OBS_DIM]
+                        } else {
+                            &slot.bot_obs[s * OBS_DIM..(s + 1) * OBS_DIM]
+                        };
                         act_arr[s] = slot.bots[s].act(bt, obs_s, merged);
                     }
                 }
@@ -1519,10 +1566,12 @@ impl VecSimCore {
                 *winner_out = slot.world.winner_id.map(|w| w as i32).unwrap_or(-1);
                 slot.last_episode_ticks = slot.world.tick as i32;
 
-                slot.world.write_observations(&mut slot.last_obs);
+                let od = slot.obs_dim;
+                slot.world.write_observations_dim(&mut slot.last_obs[..NUM_PLAYERS * od], od);
+                slot.refresh_bot_obs();
 
                 if is_done {
-                    final_obs_out.copy_from_slice(&slot.last_obs);
+                    final_obs_out.copy_from_slice(&slot.last_obs[..obs_stride]);
                     if auto_reset {
                         slot.ep_counter = slot.ep_counter.wrapping_add(1);
                         let next_arena = if arena_pool.is_empty() {
@@ -1541,7 +1590,7 @@ impl VecSimCore {
                     final_obs_out.fill(0.0);
                 }
 
-                obs_out.copy_from_slice(&slot.last_obs);
+                obs_out.copy_from_slice(&slot.last_obs[..obs_stride]);
             };
 
             if n >= 2 {
@@ -1583,7 +1632,7 @@ impl VecSimCore {
             }
         });
 
-        let obs_py = PyArray1::from_slice(py, &self.obs_buf).reshape([n, NUM_PLAYERS, OBS_DIM])?;
+        let obs_py = PyArray1::from_slice(py, &self.obs_buf).reshape([n, NUM_PLAYERS, self.obs_dim])?;
         let rew_py = PyArray1::from_slice(py, &self.rew_buf).reshape([n, NUM_PLAYERS])?;
         let alive_py = PyArray1::from_slice(py, &self.alive_buf).reshape([n, NUM_PLAYERS])?;
         let term_py = PyArray1::from_slice(py, &self.term_buf);
@@ -1592,7 +1641,7 @@ impl VecSimCore {
         let stats_py = PyArray1::from_slice(py, &self.tick_stats_buf)
             .reshape([n, NUM_PLAYERS, TICK_STATS_DIM])?;
         let final_obs_py =
-            PyArray1::from_slice(py, &self.final_obs_buf).reshape([n, NUM_PLAYERS, OBS_DIM])?;
+            PyArray1::from_slice(py, &self.final_obs_buf).reshape([n, NUM_PLAYERS, self.obs_dim])?;
 
         Ok((
             obs_py,
@@ -1642,7 +1691,7 @@ impl VecSimCore {
             }
         }
 
-        let obs_stride = NUM_PLAYERS * OBS_DIM;
+        let obs_stride = NUM_PLAYERS * self.obs_dim;
         for (e, slot) in self.slots.iter_mut().enumerate() {
             let aid = if let Some(ref a) = arena_indices {
                 a[e]
@@ -1669,10 +1718,10 @@ impl VecSimCore {
                 powerups_enabled,
                 merged_dash_slash,
             );
-            self.obs_buf[e * obs_stride..(e + 1) * obs_stride].copy_from_slice(&slot.last_obs);
+            self.obs_buf[e * obs_stride..(e + 1) * obs_stride].copy_from_slice(&slot.last_obs[..obs_stride]);
         }
 
-        let obs_py = PyArray1::from_slice(py, &self.obs_buf).reshape([n, NUM_PLAYERS, OBS_DIM])?;
+        let obs_py = PyArray1::from_slice(py, &self.obs_buf).reshape([n, NUM_PLAYERS, self.obs_dim])?;
         Ok(obs_py)
     }
 
@@ -1725,10 +1774,10 @@ impl VecSimCore {
             powerups_enabled,
             merged_dash_slash,
         );
-        let obs_stride = NUM_PLAYERS * OBS_DIM;
+        let obs_stride = NUM_PLAYERS * self.obs_dim;
         self.obs_buf[env_idx * obs_stride..(env_idx + 1) * obs_stride]
-            .copy_from_slice(&slot.last_obs);
-        let arr = PyArray1::from_slice(py, &slot.last_obs).reshape([NUM_PLAYERS, OBS_DIM])?;
+            .copy_from_slice(&slot.last_obs[..obs_stride]);
+        let arr = PyArray1::from_slice(py, &slot.last_obs[..obs_stride]).reshape([NUM_PLAYERS, self.obs_dim])?;
         Ok(arr)
     }
 
@@ -1753,6 +1802,9 @@ impl VecSimCore {
                     slot.bot_types[s] = view[[e, s]];
                 }
             }
+        }
+        for slot in &mut self.slots {
+            slot.refresh_bot_obs();
         }
         Ok(())
     }
@@ -1795,11 +1847,11 @@ impl VecSimCore {
 
     fn get_observations<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f32>>> {
         let n = self.slots.len();
-        let obs_stride = NUM_PLAYERS * OBS_DIM;
+        let obs_stride = NUM_PLAYERS * self.obs_dim;
         for (e, slot) in self.slots.iter().enumerate() {
-            self.obs_buf[e * obs_stride..(e + 1) * obs_stride].copy_from_slice(&slot.last_obs);
+            self.obs_buf[e * obs_stride..(e + 1) * obs_stride].copy_from_slice(&slot.last_obs[..obs_stride]);
         }
-        let arr = PyArray1::from_slice(py, &self.obs_buf).reshape([n, NUM_PLAYERS, OBS_DIM])?;
+        let arr = PyArray1::from_slice(py, &self.obs_buf).reshape([n, NUM_PLAYERS, self.obs_dim])?;
         Ok(arr)
     }
 
@@ -1868,6 +1920,13 @@ fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("MAX_BOOMERANGS", MAX_BOOMERANGS)?;
     m.add("MAX_BOOKS", MAX_BOOKS)?;
     m.add("OBS_DIM", OBS_DIM)?;
+    m.add("OBS_DIM_V2", OBS_DIM_V2)?;
+    m.add("V2_OPP_OFF", V2_OPP_OFF)?;
+    m.add("V2_OPP_FIELDS", V2_OPP_FIELDS)?;
+    m.add("V2_DISC_OFF", V2_DISC_OFF)?;
+    m.add("V2_DISC_FIELDS", V2_DISC_FIELDS)?;
+    m.add("V2_RAY_OFF", V2_RAY_OFF)?;
+    m.add("V2_WORLD_OFF", V2_WORLD_OFF)?;
     m.add("ACTION_DIM", ACTION_DIM)?;
     m.add("TICK_STATS_DIM", TICK_STATS_DIM)?;
     m.add("TICK_STAT_NAMES", PyTuple::new(m.py(), TICK_STAT_NAMES)?)?;

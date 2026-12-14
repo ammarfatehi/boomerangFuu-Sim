@@ -35,6 +35,24 @@ them is what made the eye-judged dash look near-horizontal), converted for the 5
   measured the same way. slash_1 fell on the round-end scoreboard.
 Script: `scripts/anim_measure/body_axis.py video t0 dur x y w h [erode]`. Re-run it on new real2 clips when they arrive.
 
+## Boomerang (disc) look, from the installed game's files (2026-12-13)
+Read with UnityPy + ilspycmd from D:\SteamLibrary\steamapps\common\Boomerang Fu (reference only,
+nothing shipped). Code: `viewer/src/discLook.ts`, `anim/props.ts` (disc section), renderer3d `syncBoomerangs`.
+- Mesh: 36-point trace of the `Boomerang` mesh silhouette as Disc.prefab places it (scale 4,
+  offset (0.25, 0.25) wu), so it wheels round its elbow; lens section 0.2 wu thick; TCP2 two-tone
+  toon shading. `DISC_VIEW_SCALE` 1.2 keeps the real disc/body ratio on the viewer's bigger characters.
+- Colour: CharacterPlayer._discColor per character (`DISC_COLOR`; differs from the body colour for
+  about 10 characters). Owner dies -> 1 s later, once dropped, grey #a8a8a8 + DiscSpawn burst (Disc.BecomePublic).
+- Spin: DiscSpin 1 rev / 0.25 s x SpinSpeed (1.5 x (1 + aimPower) in flight, 0.75 v/limit once dropped),
+  clockwise from above. aimPower is read from the launch speed.
+- Heights: flying 0.65 wu above grounded; DiscGrounded drop + two bounces by 0.4 s; DiscVanish ease-in.
+- Effects: pfx_DiscSpin blurred ring (additive, disc colour, alpha 0.1 + 0.5 aimPower), DiscTrail
+  soft puffs (alpha ~2%, ~7% full charge), RetrievePFX ring + glow while the owner retrieves,
+  VFXRico sparks on wall bounces (12 x easeIn(v/90), v >= 20 wu/s).
+- Held: one disc per held boomerang beside each hand, flat, at 2.86/4 of the thrown size.
+- Not done: the 33% see-through silhouette behind walls (_OccludedColor), floating on water
+  (DiscFloating bob + splash ring), powerup discs (explosive / golden / multi keep the old visuals).
+
 ## Still open
 - Slash crescent size vs the real ~2.9 body widths (needs a viewer capture).
 - Left and behind-right kills, water falls: being recorded by the real2sim session.

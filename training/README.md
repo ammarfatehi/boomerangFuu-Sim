@@ -32,7 +32,7 @@ uv run maturin develop --release
 
 Every agent controls one seat (`player_0` .. `player_5`) in `bfu_sim.env.BoomerangFuEnv` (PettingZoo `ParallelEnv`, 60 Hz deterministic physics).
 
-### Observation Vector (`np.ndarray`, shape `(179,)`, `float32`)
+### Observation Vector v1 (default; `np.ndarray`, shape `(179,)`, `float32`)
 
 | Slice | Size | Contents |
 |---|---:|---|
@@ -41,6 +41,39 @@ Every agent controls one seat (`player_0` .. `player_5`) in `bfu_sim.env.Boomera
 | `[50:134]` | 84 | **Active Boomerangs** (up to 12 slots, zero-padded, `12 × 7`): `(dx, dy, vx, vy, is_mine, is_returning, is_explosive)` |
 | `[134:146]` | 12 | **Power-Up Books** (up to 4 slots, zero-padded, `4 × 3`): `(dx, dy, powerup_type_norm)` (`1..5 / 5.0`, `0.0` if empty) |
 | `[146:179]` | 33 | **Environment:** 16 uniformly spaced rays `× (wall_dist_norm, hazard_dist_norm)` (`32`) + `zone_radius_norm` (`1`) |
+
+### Observation Vector v2 (opt-in, `obs_version = 2`; shape `(269,)`, `float32`)
+
+**Rule: an agent sees only what a human player sees on screen.** Visible things are given as flags or values; hidden internals (cooldowns, dash/slash/stun/invulnerability timers, action phases, time-left, bounce counts, the round clock) are not. The competition has no power-ups, so v2 has no power-up, shield, explosive or book fields. v2 is its own layout: its indices are not v1's.
+
+An agent opts in with the class attribute `obs_version = 2` (default 1). `validate_agent.py`, `run_tournament.py` and `run_live_game.py` give each agent its own version; `BoomerangFuEnv(obs_version=2)`, `SimCore/VecSimCore(..., obs_version=2)`, `SimCore.get_observations_version(2)`, `BoomerangFuEnv.get_observations_version(2)` and `BridgeObsConverter.build_obs(..., obs_version=2)` produce it.
+
+Player block `P` (9 floats): `facing_cos, facing_sin, has_boomerang, is_charging, charge_level, dashing, slashing, stunned, falling`
+- `is_charging`: throw held past the game's 0.10 s aim threshold (Unity `Actor.IsAiming`). `charge_level`: `aim_timer / max_charge_time`, `0..1`.
+- `dashing`: 1 for the whole dash. `slashing`: 1 for the whole slash or lunge. `stunned`: knocked back/stunned. `falling`: falling into water/a pit.
+
+| Slice | Size | Contents |
+|---|---:|---|
+| `[0:4]` | 4 | **Self:** `x, y` (`(pos - center) / (size/2)`), `vx, vy` (`/ dash.speed`) |
+| `[4:13]` | 9 | **Self** `P` block |
+| `[13]` | 1 | **Self** player id (`0..5`) |
+| `[14:89]` | 75 | **Opponents** `5 × 15`, alive nearest-first then empty: `dx, dy` (`/ arena size`), `vx, vy`, `alive`, `P` block (9), `player_id`. Empty/dead slots: all 0 and `player_id = -1`. The id lets agents track a player across ticks even as slots re-sort. |
+| `[89:233]` | 144 | **Discs** `12 × 12`, nearest-first: `dx, dy, vx, vy` (`/ max_charge_throw_speed`), `ax, ay` (velocity change since the previous tick, same scale; 0 on a disc's first tick), `present`, `is_mine`, `owner_id` (`-1` none), `returning`, `dropped` (lying on the floor), `disc_tag` (stable per round; only equality across ticks is meaningful). Empty slots: all 0 and `owner_id = -1`. |
+| `[233:265]` | 32 | **Rays:** 16 directions `× (wall_dist, hazard_dist) / arena diag` (same rays as v1) |
+| `[265]` | 1 | Sudden-death zone radius (`/ initial radius`) |
+| `[266:268]` | 2 | Zone center `x, y` (same normalization as self position) |
+| `[268]` | 1 | Players alive (count, `0..6`) |
+
+Real game: every v2 field comes from the BfuBridge `tick` snapshot (`recorder/mod/StateSnapshot.cs`): `up`, `has_discs`, `is_aiming`, `aim_timer`, `is_dashing`, `is_attacking`/`is_lunging`, `is_stunned`, `state == "Falling"`, `id`; discs `id`, `owner_id`, `movement` (`Returning`/`Dropped`), `vel`; `boundary_center`, `zone_radius`. Disc acceleration and tags are computed by the converter from consecutive ticks (acceleration is 0 after a dropped tick).
+
+### Map Data (`map_info` / `map_state`, optional, raw)
+
+**Rule:** every agent may use full raw map data and encode it however it likes. Two optional hooks (agents without them keep working):
+
+- `on_round_start(self, map_info: dict)` — called once per round after reset, before the first `act()`. Built by `training/map_info.py::build_map_info` from `data/arenas/<id>.json` (the same data `sim_core` simulates): `schema_version`, `arena_id`, `bounds`, `center`, `size`, `diag`, `player_radius`, `solid_walls`, `breakable_props`, `lethal_hazards` (water/pits), `floor_shapes`, `wet_floor_shapes`, `player_spawns`, `powerup_spawns`, `moving_walls`, `switches`, `teleportals`, `zone` (center, initial radius, sudden-death start/shrink rate/min radius, max round time), `ray_dirs`, and `obs_scales` (multiply an obs-normalized value by these to get arena units, e.g. opponent `dx * obs_scales.rel_dx`). All coordinates are arena units (1 = player diameter) in the same canonical frame as the obs.
+- `observe_map(self, map_state: dict)` — called every tick just before `act()` with the dynamic map: `zone_radius`, `zone_radius_norm`, `is_shrinking`, `broken_prop_ids`, `moving_walls` (`wall_index, x, y, state, move_percent`), `switch_cooldowns`.
+
+Both are delivered identically by `BoomerangFuEnv` (`get_map_info()`, `get_map_state()`), `validate_agent.py`, `run_tournament.py` and `run_live_game.py`. In the real game the BfuBridge tick already carries `broken_props`, `zone_radius`, `moving_obstacles` and `switches`; live moving obstacles are matched to `wall_index` by nearest path.
 
 ### Action Vector (`np.ndarray`, shape `(5,)`, `float32`)
 
