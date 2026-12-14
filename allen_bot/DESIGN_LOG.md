@@ -15,6 +15,12 @@ Update this whenever we decide something, even mid-tangent.
 | D6 | 2026-12-13 | Add **out-of-arena timer** (`oob_timer`, normalized so 1.0 = about to die), plus falling + `fall_timer`, zone in/out + distance to zone edge. | Bot can't otherwise tell how close it is to dying. |
 | D7 | 2026-12-13 | Shared sim speed work goes to `main` (session "sim-speedup", branch perf-sim-speedup). Only policy stuff lives on this branch. | Competition rule; sim is shared infra. |
 
+| D8 | 2026-12-13 | **Discs and players are NOT in the grid**: they're entity lists (rel pos + velocity, any distance). Grid = terrain only. | Max disc speed 38 u/s: a ±5 grid gives only 0.13 s warning; a list with velocity sees a throw instantly from anywhere. |
+| D9 | 2026-12-13 | Grids: **near 15x15 @ 1 u/cell (±7 u)** = one dash (6.6 u) + slash range (1.9 u); **far 11x11 @ 4 u/cell (±22 u)** = arena layout. Channels: wall, out-of-bounds/pit, hazard, breakable. | Sized for melee/dash decisions; supersedes the 11x11 near-grid proposal. |
+| D10 | 2026-12-13 | Each opponent (all 5, not just far ones): direction unit vector + distance, holding disc, aiming/charging + charge level, facing, plus slashing/dashing/cooldowns. | User: far players just need direction + distance + holding/aiming; same list is cheap enough to use for everyone. |
+
+Speed facts (`data/game_constants.json`): walk 8.46 u/s; dash 33 u/s x 0.2 s (6.6 u), cd 0.55 s, invuln 0.2 s; slash range 1.92 u, active 0.2 s, cd 0.66 s, lunge 18.9 u/s; disc tap 25.6 u/s, max charge 38.4 u/s, radius 0.41, pickup radius 1.24; round max 75 s.
+
 ## Planned observation (v1 target)
 
 - **Me**: pos, vel, facing, holding disc, dash cd, slash cd, throw charge, dashing, slashing, stun timer, invuln timer, falling/fall timer, oob timer, zone distance.
