@@ -1,16 +1,25 @@
-"""Behavior-cloning warm start: teach the LSTM policy to imitate the scripted aimbot, then hand it to PPO.
+"""Behavior-cloning + DAgger warm start for obs v2 MLP+stack+physics policy (HANDOFF.md step 7).
 
-Why: from a random init, PPO must discover parry timing and lead aiming from sparse rewards. The aimbot
-already does both (67% vs chaser, 83% vs spammer), so cloning it gives PPO a competent starting point and
-leaves PPO to fix the aimbot's weaknesses (hazard deaths, predictability).
+Teaches `AllenPolicy`'s actor (770-dim stacked + engineered + physics features, no LSTM) to imitate
+the scripted `AimBot` teacher on obs v2, then hands the actor weights to PPO (with the privileged
+critic warm-started separately).
 
-python -m allen_bot.bc --decisions 3000 --envs 64 --epochs 6 --out runs/bc
+Key differences from legacy v1 LSTM bc.py:
+  - Student receives `env.learner_obs()` (770-dim stacked + physics features);
+  - Teacher receives `env.raw_learner_obs()` (269-dim obs v2) + exact 60 Hz `dash_ready`/`slash_ready`
+    from `env.learner_cooldown_ready()`;
+  - Pure feed-forward MLP -> collects and shuffles strictly alive rows (no sequence chunking, 2-3x less RAM);
+  - Trains `policy.actor_parameters()` only, with rare-press class weighting on throw/dash/slash heads.
+
+Example:
+    python -m allen_bot.bc --decisions 3000 --envs 64 --epochs 20 --dagger-iters 4 --dagger-decisions 2000 --dagger-epochs 10 --out runs/dagger_v2
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +28,8 @@ import torch.nn.functional as F
 
 from allen_bot.aimbot import AimBot
 from allen_bot.env import ACTION_NVEC, AllenVecEnv, N_DIRS
+from allen_bot.policy import AllenPolicy, HIDDEN
+from allen_bot.train_ppo import evaluate_vs
 
 
 def discretize(a5: np.ndarray) -> np.ndarray:
@@ -26,147 +37,262 @@ def discretize(a5: np.ndarray) -> np.ndarray:
     mag = np.hypot(a5[:, 0], a5[:, 1])
     d = np.round(np.arctan2(a5[:, 1], a5[:, 0]) / (2 * np.pi / N_DIRS)).astype(np.int64) % N_DIRS
     d[mag < 0.3] = N_DIRS
-    return np.stack([d, a5[:, 2] > 0.5, a5[:, 3] > 0.5, a5[:, 4] > 0.5], 1).astype(np.int64)
+    return np.stack([d, a5[:, 2] > 0.5, a5[:, 3] > 0.5, a5[:, 4] > 0.5], axis=1).astype(np.int64)
 
 
-def collect(envs: int, decisions: int, seed: int, skill: float = 1.0):
-    env = AllenVecEnv(num_envs=envs, learner_seats=3, seed=seed)
+def collect(
+    envs: int,
+    decisions: int,
+    seed: int,
+    skill: float = 1.0,
+    frame_skip: int = 2,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Roll out pure AimBot teacher on obs v2 and return strictly alive (feat_obs, action_labels)."""
+    env = AllenVecEnv(num_envs=envs, learner_seats=3, seed=seed, frame_skip=frame_skip, obs_version=2)
     teacher = AimBot(skill=skill, seed=seed + 99)
-    O = np.zeros((decisions, env.num_agents, 179), np.float32)
-    A = np.zeros((decisions, env.num_agents, 4), np.int64)
-    M = np.zeros((decisions, env.num_agents), bool)
-    for t in range(decisions):
-        wh = env.arena_wh[np.asarray(env.vec.get_arena_indices())]
-        obs = env.learner_obs()
-        a = discretize(teacher.act(obs, np.repeat(wh, env.L, 0)))
-        O[t], A[t], M[t] = obs, a, env.alive.reshape(-1)
+    obs_chunks: list[np.ndarray] = []
+    act_chunks: list[np.ndarray] = []
+    total_rows = 0
+    alive_rows = 0
+
+    for _ in range(decisions):
+        wh_rep = np.repeat(env.arena_wh[env.get_arena_indices()], env.L, axis=0)
+        feat = env.learner_obs()
+        raw = env.raw_learner_obs()
+        dr, sr = env.learner_cooldown_ready()
+        a = discretize(teacher.act(raw, wh_rep, dash_ready=dr, slash_ready=sr))
+        alive = env.current_alive()
+        total_rows += alive.size
+        if alive.any():
+            obs_chunks.append(feat[alive])
+            act_chunks.append(a[alive])
+            alive_rows += int(alive.sum())
         env.step(a)
+
     infos = env.pop_infos()
-    print(f"collected {decisions}x{env.num_agents}; teacher win(any of 3 seats) {np.mean([i['win'] for i in infos]):.2f} "
-          f"over {len(infos)} matches; alive frac {M.mean():.2f}")
-    return O, A, M
+    O = np.concatenate(obs_chunks, axis=0).astype(np.float32, copy=False)
+    A = np.concatenate(act_chunks, axis=0).astype(np.int64, copy=False)
+    win_rate = float(np.mean([i["win"] for i in infos])) if infos else float("nan")
+    print(
+        f"collected BC: {decisions}x{env.num_agents} -> {alive_rows} alive rows "
+        f"({alive_rows / max(total_rows, 1):.2f}); teacher win(any of 3) {win_rate:.3f} over {len(infos)} matches",
+        flush=True,
+    )
+    return O, A
 
 
 @torch.no_grad()
-def collect_dagger(policy, device, envs: int, decisions: int, seed: int, beta: float, skill: float = 1.0):
-    """DAgger: the STUDENT drives (teacher action with prob beta per row), every state is labeled by the TEACHER.
-    Fixes BC's distribution shift: the student gets corrected in the states its own mistakes lead to."""
-    from allen_bot.policy import HIDDEN
-    import pufferlib.pytorch
-    env = AllenVecEnv(num_envs=envs, learner_seats=3, seed=seed)
+def collect_dagger(
+    policy: AllenPolicy,
+    device: str | torch.device,
+    envs: int,
+    decisions: int,
+    seed: int,
+    beta: float,
+    skill: float = 1.0,
+    frame_skip: int = 2,
+) -> tuple[np.ndarray, np.ndarray]:
+    """DAgger rollout: student drives (teacher override with prob `beta` per row), teacher labels every state."""
+    env = AllenVecEnv(num_envs=envs, learner_seats=3, seed=seed, frame_skip=frame_skip, obs_version=2)
     teacher = AimBot(skill=skill, seed=seed + 99)
     rng = np.random.default_rng(seed)
     n = env.num_agents
-    h = torch.zeros(n, HIDDEN, device=device)
-    c = torch.zeros(n, HIDDEN, device=device)
-    O = np.zeros((decisions, n, 179), np.float32)
-    A = np.zeros((decisions, n, 4), np.int64)
-    M = np.zeros((decisions, n), bool)
-    for t in range(decisions):
-        wh = env.arena_wh[np.asarray(env.vec.get_arena_indices())]
-        obs = env.learner_obs()
-        label = discretize(teacher.act(obs, np.repeat(wh, env.L, 0)))
-        st = {"lstm_h": h, "lstm_c": c}
-        logits, _ = policy.forward_eval(torch.as_tensor(obs, device=device), st)
-        h, c = st["lstm_h"], st["lstm_c"]
-        student = torch.stack([lg.argmax(-1) for lg in logits], -1).cpu().numpy()
+    obs_chunks: list[np.ndarray] = []
+    act_chunks: list[np.ndarray] = []
+    total_rows = 0
+    alive_rows = 0
+
+    policy.eval()
+    for _ in range(decisions):
+        wh_rep = np.repeat(env.arena_wh[env.get_arena_indices()], env.L, axis=0)
+        feat = env.learner_obs()
+        raw = env.raw_learner_obs()
+        dr, sr = env.learner_cooldown_ready()
+        label = discretize(teacher.act(raw, wh_rep, dash_ready=dr, slash_ready=sr))
+
+        logits = policy.actor_logits(torch.as_tensor(feat, dtype=torch.float32, device=device))
+        student = torch.stack([lg.argmax(dim=-1) for lg in logits], dim=-1).cpu().numpy()
+
+        alive = env.current_alive()
+        total_rows += alive.size
+        if alive.any():
+            obs_chunks.append(feat[alive])
+            act_chunks.append(label[alive])
+            alive_rows += int(alive.sum())
+
         use_teacher = rng.random(n) < beta
-        O[t], A[t], M[t] = obs, label, env.alive.reshape(-1)
         env.step(np.where(use_teacher[:, None], label, student))
+
     infos = env.pop_infos()
-    print(f"dagger beta={beta:.2f}: {decisions}x{n}; driver win(any of 3) {np.mean([i['win'] for i in infos]) if infos else float('nan'):.2f}", flush=True)
-    return O, A, M
+    O = np.concatenate(obs_chunks, axis=0).astype(np.float32, copy=False)
+    A = np.concatenate(act_chunks, axis=0).astype(np.int64, copy=False)
+    win_rate = float(np.mean([i["win"] for i in infos])) if infos else float("nan")
+    print(
+        f"dagger beta={beta:.3f}: {decisions}x{n} -> {alive_rows} alive rows "
+        f"({alive_rows / max(total_rows, 1):.2f}); driver win(any of 3) {win_rate:.3f} over {len(infos)} matches",
+        flush=True,
+    )
+    return O, A
 
 
-def train_bc(policy, O, A, M, epochs: int, device, horizon: int = 64, batch: int = 256, lr: float = 1e-3):
-    T, R = O.shape[:2]
-    nseg = T // horizon
-    O = torch.as_tensor(O[: nseg * horizon]).reshape(nseg, horizon, R, 179).permute(0, 2, 1, 3).reshape(-1, horizon, 179)
-    A = torch.as_tensor(A[: nseg * horizon]).reshape(nseg, horizon, R, 4).permute(0, 2, 1, 3).reshape(-1, horizon, 4)
-    M = torch.as_tensor(M[: nseg * horizon]).reshape(nseg, horizon, R).permute(0, 2, 1).reshape(-1, horizon)
-    n = O.shape[0]
-    # rare-press reweighting: a button pressed 1% of the time is otherwise learned as "never press"
+def train_bc(
+    policy: AllenPolicy,
+    O: np.ndarray,
+    A: np.ndarray,
+    epochs: int,
+    device: str | torch.device,
+    batch: int = 2048,
+    lr: float = 1e-3,
+    weight_cap: float = 20.0,
+) -> dict[str, float]:
+    """Train policy actor via class-weighted cross-entropy over alive rows."""
+    O_t = torch.as_tensor(O, dtype=torch.float32)
+    A_t = torch.as_tensor(A, dtype=torch.int64)
+    n = O_t.shape[0]
+    if n == 0:
+        raise ValueError("Empty BC dataset")
+
     weights = []
     for k, nk in enumerate(ACTION_NVEC):
-        cnt = torch.bincount(A[..., k][M].reshape(-1), minlength=nk).float().clamp(min=1)
-        w = (cnt.sum() / (nk * cnt)).clamp(max=20.0) if k > 0 else torch.ones(nk)
+        cnt = torch.bincount(A_t[:, k], minlength=nk).float().clamp(min=1.0)
+        w = (cnt.sum() / (nk * cnt)).clamp(max=weight_cap) if k > 0 else torch.ones(nk)
         weights.append(w.to(device))
-    print("class weights:", [w.cpu().numpy().round(2).tolist() for w in weights])
-    opt = torch.optim.Adam(policy.parameters(), lr=lr)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
+    print("class weights:", [w.cpu().numpy().round(2).tolist() for w in weights], flush=True)
+
+    opt = torch.optim.Adam(policy.actor_parameters(), lr=lr)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(epochs, 1))
+    policy.train()
+
+    last_stats: dict[str, float] = {}
     for ep in range(epochs):
         perm = torch.randperm(n)
-        tot, acc, cnt = 0.0, np.zeros(4), 0
-        tp, pos = np.zeros(4), np.zeros(4)
+        tot_loss = 0.0
+        n_batches = 0
+        acc = np.zeros(4, dtype=np.float64)
+        tp = np.zeros(4, dtype=np.float64)
+        pos = np.zeros(4, dtype=np.float64)
         for i in range(0, n, batch):
             idx = perm[i : i + batch]
-            o, a, m = O[idx].to(device), A[idx].to(device), M[idx].to(device).float()
-            logits, _ = policy(o, {"lstm_h": None, "lstm_c": None})
-            loss = 0.0
+            o = O_t[idx].to(device, non_blocking=True)
+            a = A_t[idx].to(device, non_blocking=True)
+            logits = policy.actor_logits(o)
+            loss = torch.zeros((), device=device)
             for k, lg in enumerate(logits):
-                lg = lg.reshape(o.shape[0], horizon, -1)
-                ce = F.cross_entropy(lg.reshape(-1, lg.shape[-1]), a[..., k].reshape(-1), weight=weights[k], reduction="none")
-                loss = loss + (ce * m.reshape(-1)).sum() / m.sum().clamp(min=1)
-                hit = (lg.argmax(-1) == a[..., k]).float() * m
-                acc[k] += hit.sum().item()
+                loss = loss + F.cross_entropy(lg, a[:, k], weight=weights[k])
+                hit = lg.argmax(dim=-1) == a[:, k]
+                acc[k] += float(hit.sum().item())
                 if k > 0:
-                    p_ = (a[..., k] == 1).float() * m
-                    pos[k] += p_.sum().item()
-                    tp[k] += (hit * p_).sum().item()
-            opt.zero_grad()
+                    p_ = a[:, k] == 1
+                    pos[k] += float(p_.sum().item())
+                    tp[k] += float((hit & p_).sum().item())
+            opt.zero_grad(set_to_none=True)
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
+            torch.nn.utils.clip_grad_norm_(policy.actor_parameters(), 1.0)
             opt.step()
-            tot += loss.item()
-            cnt += m.sum().item()
-        print(f"bc epoch {ep}: loss {tot / max(1, n // batch):.3f}  acc stick {acc[0] / cnt:.3f} throw {acc[1] / cnt:.3f} "
-              f"dash {acc[2] / cnt:.3f} slash {acc[3] / cnt:.3f} | press recall throw {tp[1] / max(pos[1], 1):.2f} "
-              f"dash {tp[2] / max(pos[2], 1):.2f} slash {tp[3] / max(pos[3], 1):.2f}", flush=True)
+            tot_loss += float(loss.item())
+            n_batches += 1
         sched.step()
+        last_stats = {
+            "loss": tot_loss / max(n_batches, 1),
+            "acc_stick": acc[0] / n,
+            "acc_throw": acc[1] / n,
+            "acc_dash": acc[2] / n,
+            "acc_slash": acc[3] / n,
+            "rec_throw": tp[1] / max(pos[1], 1.0),
+            "rec_dash": tp[2] / max(pos[2], 1.0),
+            "rec_slash": tp[3] / max(pos[3], 1.0),
+        }
+        if ep == 0 or ep == epochs - 1 or (ep + 1) % 5 == 0:
+            print(
+                f"bc epoch {ep:2d}/{epochs}: loss {last_stats['loss']:.3f}  "
+                f"acc stick {last_stats['acc_stick']:.3f} throw {last_stats['acc_throw']:.3f} "
+                f"dash {last_stats['acc_dash']:.3f} slash {last_stats['acc_slash']:.3f} | "
+                f"recall throw {last_stats['rec_throw']:.2f} dash {last_stats['rec_dash']:.2f} "
+                f"slash {last_stats['rec_slash']:.2f}",
+                flush=True,
+            )
+    return last_stats
 
 
-def main():
-    from allen_bot.train_puffer import PufferAllenEnv, evaluate_vs, make_policy
-
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--decisions", type=int, default=3000)
     ap.add_argument("--envs", type=int, default=64)
     ap.add_argument("--epochs", type=int, default=20)
-    ap.add_argument("--out", default="runs/bc")
+    ap.add_argument("--batch", type=int, default=2048)
+    ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--dagger-lr", type=float, default=5e-4)
+    ap.add_argument("--frame-skip", type=int, default=2)
+    ap.add_argument("--skill", type=float, default=1.0)
+    ap.add_argument("--out", default="runs/dagger_v2")
     ap.add_argument("--seed", type=int, default=7)
-    ap.add_argument("--init", default=None, help="start from this checkpoint (e.g. a previous BC run)")
-    ap.add_argument("--dagger-iters", type=int, default=0)
+    ap.add_argument("--init", default=None, help="Optional checkpoint to warm-start actor from")
+    ap.add_argument("--dagger-iters", type=int, default=4)
     ap.add_argument("--dagger-decisions", type=int, default=2000)
-    ap.add_argument("--dagger-epochs", type=int, default=8)
+    ap.add_argument("--dagger-epochs", type=int, default=10)
+    ap.add_argument("--max-datasets", type=int, default=4, help="Keep newest K datasets aggregated in RAM")
+    ap.add_argument("--eval-envs", type=int, default=48)
+    ap.add_argument("--eval-ticks", type=int, default=4600)
+    ap.add_argument("--skip-eval", action="store_true")
     args = ap.parse_args()
+
+    t0 = time.time()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    (out / "args.json").write_text(json.dumps(vars(args), indent=2))
+
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.set_num_threads(4)
-    policy = make_policy(PufferAllenEnv(num_envs=1, learner_seats=1), device)
+
+    policy = AllenPolicy(hidden=HIDDEN).to(device)
+    data: list[tuple[np.ndarray, np.ndarray]] = []
+    history: list[dict] = []
+
     if args.init:
-        policy.load_state_dict(torch.load(args.init, map_location=device))
-        data = []
+        sd = torch.load(args.init, map_location=device, weights_only=True)
+        policy.load_actor_state_dict(sd)
+        print(f"Loaded actor init from {args.init}", flush=True)
     else:
-        O, A, M = collect(args.envs, args.decisions, args.seed)
-        train_bc(policy, O, A, M, args.epochs, device)
-        data = [(O, A, M)]
+        O, A = collect(args.envs, args.decisions, args.seed, skill=args.skill, frame_skip=args.frame_skip)
+        st = train_bc(policy, O, A, args.epochs, device, batch=args.batch, lr=args.lr)
+        history.append({"stage": "bc", "rows": int(O.shape[0]), **st})
+        torch.save(policy.state_dict(), out / "bc_init.pt")
+        data.append((O, A))
+
     for it in range(args.dagger_iters):
-        beta = 0.5 * (0.5 ** it)  # teacher share decays: 0.5, 0.25, 0.125, ...
-        policy.eval()
-        data.append(collect_dagger(policy, device, args.envs, args.dagger_decisions, args.seed + 1000 * (it + 1), beta))
-        data = data[-4:]  # keep RAM bounded: newest 4 datasets
-        policy.train()
-        cat = lambda i: np.concatenate([d[i] for d in data], axis=1)  # stack along rows (same T per dataset needed)
-        T = min(d[0].shape[0] for d in data)
-        data = [(d[0][:T], d[1][:T], d[2][:T]) for d in data]
-        train_bc(policy, cat(0), cat(1), cat(2), args.dagger_epochs, device, lr=5e-4)
+        beta = 0.5 * (0.5 ** it)  # 0.5, 0.25, 0.125, 0.0625
+        O_d, A_d = collect_dagger(
+            policy, device, args.envs, args.dagger_decisions, args.seed + 1000 * (it + 1),
+            beta=beta, skill=args.skill, frame_skip=args.frame_skip,
+        )
+        data.append((O_d, A_d))
+        data = data[-args.max_datasets :]
+        O_all = np.concatenate([d[0] for d in data], axis=0)
+        A_all = np.concatenate([d[1] for d in data], axis=0)
+        st = train_bc(policy, O_all, A_all, args.dagger_epochs, device, batch=args.batch, lr=args.dagger_lr)
+        history.append({"stage": f"dagger_{it}", "beta": beta, "rows": int(O_all.shape[0]), **st})
         torch.save(policy.state_dict(), out / f"dagger{it}.pt")
+
     torch.save(policy.state_dict(), out / "bc.pt")
-    policy.eval()
-    res = {opp: evaluate_vs(policy, device, opp, envs=48) for opp in ("aimbot", "chaser")}
-    print("BC eval (1 seat vs 5; chance 0.167):", json.dumps(res))
-    (out / "eval.json").write_text(json.dumps(res, indent=2))
+    summary: dict = {"elapsed_s": round(time.time() - t0, 1), "history": history}
+
+    if not args.skip_eval:
+        policy.eval()
+        ev: dict = {}
+        for opp in ("aimbot", "chaser"):
+            for greedy in (False, True):
+                tag = f"{opp}_{'greedy' if greedy else 'sampled'}"
+                ev[tag] = evaluate_vs(
+                    policy, device, opp, envs=args.eval_envs, ticks=args.eval_ticks,
+                    frame_skip=args.frame_skip, greedy=greedy,
+                )
+        summary["eval"] = ev
+        print("DAgger eval (1 seat vs 5; chance 0.167):", json.dumps(ev, indent=2), flush=True)
+
+    (out / "eval.json").write_text(json.dumps(summary, indent=2))
+    print(f"Done in {summary['elapsed_s']}s -> {out / 'bc.pt'}", flush=True)
 
 
 if __name__ == "__main__":
