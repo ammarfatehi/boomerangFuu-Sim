@@ -48,6 +48,8 @@ class AllenVecEnv:
         seed: int = 0,
         reward_cfg: RewardCfg | None = None,
         frame_skip: int = 2,
+        snapshot_pool=None,
+        snapshot_prob: float = 0.0,
     ) -> None:
         const, jsons, self.arena_wh = load_world()
         self.N, self.L = num_envs, learner_seats
@@ -63,6 +65,11 @@ class AllenVecEnv:
         self.bot_types = np.zeros((num_envs, 6), dtype=np.int32)
         self.aimbots = [AimBot(skill=s, seed=seed + i) for i, s in enumerate(np.linspace(*aimbot_skill, 4))]
         self.aimbot_bucket = np.zeros((num_envs, 6), dtype=np.int64)  # which skill bucket drives the seat
+        self.pool = snapshot_pool
+        self.snapshot_prob = float(snapshot_prob)
+        self.is_snap = np.zeros((num_envs, 6), dtype=bool)  # seat driven by a frozen past policy
+        self.snap_idx = np.zeros((num_envs, 6), dtype=np.int64)
+        self.snap_act = np.zeros((num_envs, 6, 5), dtype=np.float32)
         for e in range(num_envs):
             self._draw_opponents(e)
         self.obs = np.asarray(self.vec.get_observations()).copy()
@@ -74,7 +81,16 @@ class AllenVecEnv:
 
     # ------------------------------------------------------------------
     def _draw_opponents(self, e: int) -> None:
+        use_pool = self.pool is not None and len(self.pool) > 0
+        if use_pool:
+            self.pool.ensure_state(self.N)
+            self.pool.reset_env(e)
         for s in self.opp_seats:
+            self.is_snap[e, s] = use_pool and self.rng.random() < self.snapshot_prob
+            if self.is_snap[e, s]:
+                self.bot_types[e, s] = OPP_AIMBOT  # code 0 = python-driven seat
+                self.snap_idx[e, s] = self.pool.sample_index()
+                continue
             kind = self.rng.choice(3, p=self.opp_mix)
             self.bot_types[e, s] = (OPP_AIMBOT, OPP_CHASER, OPP_SPAMMER)[kind]
             self.aimbot_bucket[e, s] = self.rng.integers(len(self.aimbots))
@@ -92,8 +108,10 @@ class AllenVecEnv:
         N, L = self.N, self.L
         acts = np.zeros((N, 6, 5), dtype=np.float32)
         acts[:, :L] = learner_acts5
-        is_aim = self.bot_types == OPP_AIMBOT
+        is_aim = (self.bot_types == OPP_AIMBOT) & ~self.is_snap
         is_aim[:, :L] = False
+        if self.is_snap.any():
+            acts[self.is_snap] = self.snap_act[self.is_snap]
         for b, bot in enumerate(self.aimbots):  # python aimbot opponents, grouped by skill bucket
             m = is_aim & (self.aimbot_bucket == b)
             if m.any():
@@ -101,7 +119,7 @@ class AllenVecEnv:
                 acts[e_idx, s_idx] = bot.act(self.obs[e_idx, s_idx], wh[e_idx])
         bt = self.bot_types.copy()
         bt[:, :L] = 0
-        bt[is_aim] = 0
+        bt[is_aim | self.is_snap] = 0
         return [np.asarray(x) for x in self.vec.step(acts, bt)]
 
     def step(self, learner_actions: np.ndarray):
@@ -111,6 +129,9 @@ class AllenVecEnv:
         N, L = self.N, self.L
         wh = self.arena_wh[np.asarray(self.vec.get_arena_indices())]
         a5 = decode_actions(learner_actions).reshape(N, L, 5)
+        if self.is_snap.any():  # snapshot opponents decide at the same rate as the learner and hold
+            e_idx, s_idx = np.nonzero(self.is_snap)
+            self.snap_act[e_idx, s_idx] = self.pool.act(self.obs[e_idx, s_idx], e_idx, s_idx, self.snap_idx[e_idx, s_idx])
         obs_start = self.obs[:, :L].reshape(-1, OBS_DIM).copy()
         alive_start = self.alive.copy()
         sparse_r = np.zeros((N, L), dtype=np.float32)
