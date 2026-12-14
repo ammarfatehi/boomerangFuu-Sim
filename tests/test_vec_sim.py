@@ -356,3 +356,7 @@ def test_vec_sim_core_step_into_matches_step() -> None:
         b.step_into(act, strided, *bufs[1:])
     with pytest.raises(ValueError, match="shape"):
         b.step_into(act, bufs[0][:-1], *bufs[1:])
+    with pytest.raises(ValueError, match="overlaps"):
+        b.step_into(act, *bufs[:7], bufs[0])  # final_obs aliases obs
+    with pytest.raises(TypeError):
+        b.step_into(act, *bufs[:7], bufs[0].astype(np.float64))

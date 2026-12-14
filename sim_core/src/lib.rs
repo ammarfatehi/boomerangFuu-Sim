@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use numpy::{
     PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray2,
-    PyReadonlyArray3, PyReadwriteArray1, PyReadwriteArray2, PyReadwriteArray3,
+    PyReadonlyArray3,
     PyUntypedArrayMethods,
 };
 use pyo3::exceptions::PyValueError;
@@ -1664,17 +1664,32 @@ impl VecSimCore {
         &mut self,
         py: Python<'_>,
         actions: PyReadonlyArray3<'_, f32>,
-        mut obs: PyReadwriteArray3<'_, f32>,
-        mut rewards: PyReadwriteArray2<'_, f32>,
-        mut alive: PyReadwriteArray2<'_, bool>,
-        mut terminated: PyReadwriteArray1<'_, bool>,
-        mut truncated: PyReadwriteArray1<'_, bool>,
-        mut winner_ids: PyReadwriteArray1<'_, i32>,
-        mut tick_stats: PyReadwriteArray3<'_, i32>,
-        mut final_obs: PyReadwriteArray3<'_, f32>,
+        obs: &Bound<'_, PyArray3<f32>>,
+        rewards: &Bound<'_, PyArray2<f32>>,
+        alive: &Bound<'_, PyArray2<bool>>,
+        terminated: &Bound<'_, PyArray1<bool>>,
+        truncated: &Bound<'_, PyArray1<bool>>,
+        winner_ids: &Bound<'_, PyArray1<i32>>,
+        tick_stats: &Bound<'_, PyArray3<i32>>,
+        final_obs: &Bound<'_, PyArray3<f32>>,
         bot_types: Option<PyReadonlyArray2<'_, i32>>,
     ) -> PyResult<()> {
         let n = self.slots.len();
+        // try_readwrite (not the extractor's unwrap) so passing one array twice, or an
+        // output that aliases `actions`, raises ValueError instead of panicking.
+        let alias = |name: &str| {
+            PyValueError::new_err(format!(
+                "{name} overlaps another argument; step_into needs distinct output arrays"
+            ))
+        };
+        let mut obs = obs.try_readwrite().map_err(|_| alias("obs"))?;
+        let mut rewards = rewards.try_readwrite().map_err(|_| alias("rewards"))?;
+        let mut alive = alive.try_readwrite().map_err(|_| alias("alive"))?;
+        let mut terminated = terminated.try_readwrite().map_err(|_| alias("terminated"))?;
+        let mut truncated = truncated.try_readwrite().map_err(|_| alias("truncated"))?;
+        let mut winner_ids = winner_ids.try_readwrite().map_err(|_| alias("winner_ids"))?;
+        let mut tick_stats = tick_stats.try_readwrite().map_err(|_| alias("tick_stats"))?;
+        let mut final_obs = final_obs.try_readwrite().map_err(|_| alias("final_obs"))?;
         fn check(name: &str, got: &[usize], want: &[usize]) -> PyResult<()> {
             if got != want {
                 return Err(PyValueError::new_err(format!(
