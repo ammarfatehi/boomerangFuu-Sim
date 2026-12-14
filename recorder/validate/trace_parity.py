@@ -71,6 +71,7 @@ def disc_fields(dd: dict, ad: dict) -> dict:
         "aim_power": dd["aim_power"], "is_spinning": dd["is_spinning"],
         "spin_angle_deg": dd["spin_angle"], "spin_timer": dd["spin_timer"],
         "can_collide_with_owner": dd["can_collide_owner"],
+        "is_mini": bool(dd.get("is_mini", False)),
     }
 
 

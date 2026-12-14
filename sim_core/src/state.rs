@@ -550,6 +550,9 @@ pub struct Boomerang {
     pub can_collide_with_owner: bool,
     pub can_be_picked_up: bool,
     pub projectile_started_dropped: bool,
+    /// `Disc.isMiniDisc` (MultiDisc powerup): mini discs never clash with other projectiles
+    /// (`Projectile.cs:264`, `Disc.cs:1181`).
+    pub is_mini: bool,
     /// Switches whose trigger this disc overlapped last tick (bit per switch): Switch only
     /// reacts to OnTriggerEnter2D, so a disc already touching it can't flip it again.
     pub switch_touch: u8,
@@ -603,6 +606,7 @@ impl Boomerang {
             can_collide_with_owner: false,
             can_be_picked_up: true,
             projectile_started_dropped: false,
+            is_mini: false,
             switch_touch: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,

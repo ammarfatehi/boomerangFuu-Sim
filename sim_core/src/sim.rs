@@ -2746,6 +2746,7 @@ impl SimWorld {
             can_collide_with_owner: false,
             can_be_picked_up: true,
             projectile_started_dropped: true,
+            is_mini: false,
             switch_touch: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
@@ -3137,6 +3138,7 @@ impl SimWorld {
             can_collide_with_owner: false,
             can_be_picked_up: !explosive,
             projectile_started_dropped: false,
+            is_mini: false,
             switch_touch: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
@@ -3998,7 +4000,7 @@ impl SimWorld {
                 // discs' Box2D CircleCollider2D at their tick-start positions (start_pos), with Box2D TOI
                 // effective radius sum (0.5 + 0.7125 - 2.75 * 0.005 = 1.19875 wu). Discs starting already
                 // overlapped (< 1.19875 wu) are ignored by CircleCastNonAlloc and pass through each other.
-                if sweep_dist > 1e-5 {
+                if sweep_dist > 1e-5 && !self.boomerangs[b_idx].is_mini {
                     for other_idx in 0..MAX_BOOMERANGS {
                         if other_idx == b_idx || !self.boomerangs[other_idx].active {
                             continue;
@@ -4008,6 +4010,7 @@ impl SimWorld {
                             || ob.state == BoomerangState::Dropped
                             || ob.state == BoomerangState::Inactive
                             || ob.projectile_started_dropped
+                            || ob.is_mini
                         {
                             continue;
                         }

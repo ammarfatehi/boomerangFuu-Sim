@@ -682,6 +682,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         "can_collide_with_owner": bool(dd["can_collide_owner"]),
                         "was_just_deflected": bool(dd.get("just_deflected", False)),
                         "projectile_started_dropped": int(dd["id"]) in knocked_free[ti],
+                        "is_mini": bool(dd.get("is_mini", False)),
                         "switch_touch": switch_touch_mask(prev_discs.get(int(dd["id"])), arena_dict),
                         "was_just_deflected_timer": max(defl_left.get((ti, int(dd["id"])), 0.0) - 0.5 * DT, 0.0),
                     },
