@@ -25,6 +25,9 @@ Speed facts (`data/game_constants.json`): walk 8.46 u/s; dash 33 u/s x 0.2 s (6.
 
 | D12 | 2026-12-13 | Trajectory predictor comes **after** baseline (option A, A/B tested). Its danger output is **an extra channel on the same 15x15 near grid** (wall, pit, hazard, breakable, danger). | Same grid = path lines up with walls so the CNN sees bounces. Separate coarser danger map (e.g. 2 u/cell, ±15 u, ~0.4 s warning) only if bot reacts too late; disc list already gives long-range warning. |
 
+| D13 | 2026-12-13 | **No latency**: bot acts every tick, no reaction delay / frame-skip (for now). | Near grid then gives ~0.18 s (max-charge) / 0.27 s (tap) warning = ~9 decisions; enough to walk (0.11 s) or dash (0.03 s, 0.2 s invuln) out. Point-blank throws handled by opponent tells. Recompute if competition adds delay. |
+| D14 | 2026-12-13 | **Actions** = sim's 1 stick + 3 buttons (`ParsedAction`: move x/y clamped to unit circle, aim = move direction; throw_hold, dash, slash). Policy outputs **MultiDiscrete**: stick 16 dirs + no-move (17), throw hold/release (2), dash (2), slash (2). | Discrete learns faster/more stably in PPO than continuous+thresholded buttons. Upgrade to 32 dirs or add slow-walk if long throws miss (22.5 deg steps ~3 u error at 15 u). |
+
 ## Planned observation (v1 target)
 
 - **Me**: pos, vel, facing, holding disc, dash cd, slash cd, throw charge, dashing, slashing, stun timer, invuln timer, falling/fall timer, oob timer, zone distance.
