@@ -52,6 +52,7 @@ Speed facts (`data/game_constants.json`): walk 8.46 u/s; dash 33 u/s x 0.2 s (6.
 | D27 | 2026-12-14 | **Prune power-up inputs** in our encoder (self powerups, opp shield, disc explosive, books). | Competition assumes no power-ups. |
 | D28 | 2026-12-14 | **Obs v2 rule change on main** (separate session): per-opponent facing/aim, charge level, is_charging (has_boomerang already present), versioned so v1 agents still work. | User: these must be part of the rules. |
 | D29 | 2026-12-14 | Reward changes for next run: death -0.5, extra -0.15 for dying unarmed, parry reward fades with shaping, small throw cost, armed potential 0.15; adaptive LR targeting KL ~0.01, 4 epochs, ent 0.001. | Bot trades 1-for-1, throws early and dies unarmed; LR decayed to 18% while KL was already tiny. |
+| D30 | 2026-12-14 | **Map data becomes a shared rule** (obs v2 session): full static arena geometry given to agents once per round via an optional hook (`map_info`), plus dynamic map state if available; agents encode it however they like. Lets our disc/dash predictors bounce off real walls. | Rules were silent; quietly bundling the public arena JSONs would be a gray-area edge. |
 
 ## Planned observation (v1 target) — reviewed 2026-12-13
 
