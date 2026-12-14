@@ -535,6 +535,9 @@ pub struct Boomerang {
     pub can_collide_with_owner: bool,
     pub can_be_picked_up: bool,
     pub projectile_started_dropped: bool,
+    /// Switches whose trigger this disc overlapped last tick (bit per switch): Switch only
+    /// reacts to OnTriggerEnter2D, so a disc already touching it can't flip it again.
+    pub switch_touch: u8,
     pub was_just_deflected: bool,
     pub was_just_deflected_timer: f32,
     pub teleport_lock: u8,
@@ -585,6 +588,7 @@ impl Boomerang {
             can_collide_with_owner: false,
             can_be_picked_up: true,
             projectile_started_dropped: false,
+            switch_touch: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
             teleport_lock: 0,

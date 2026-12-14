@@ -249,6 +249,15 @@ impl SimWorld {
             self.step_player_input_actions(i, actions[i], dt);
         }
 
+        // Melee/Disarm colliders live in Box2D's contact pass this step: every switch they overlap
+        // triggers, even when a shield/clash hit in the same pass ends the swing (r15 t100).
+        let mut swing_live = [(false, false); NUM_PLAYERS];
+        if !self.arena.switches.is_empty() {
+            for (i, sl) in swing_live.iter_mut().enumerate() {
+                *sl = (self.is_player_slash_active(i), self.is_player_disarm_active(i));
+            }
+        }
+
         // 2b. Trigger callbacks from the previous physics step land before this tick's movement:
         // active MeleeCollider / DisarmCollider checks (prop break, clash, parry, shield break, kill, disarm)
         for i in 0..NUM_PLAYERS {
@@ -259,7 +268,7 @@ impl SimWorld {
         }
         // 2c. Switch triggers from active MeleeCollider / DisarmCollider (Switch.OnTriggerEnter2D)
         if !self.arena.switches.is_empty() {
-            self.step_switch_melee_triggers();
+            self.step_switch_melee_triggers(&swing_live);
         }
 
         // 3. Disc.FixedUpdate (-10) BEFORE Player.FixedUpdate (-2) matching Unity Script Execution Order!
@@ -2060,26 +2069,32 @@ impl SimWorld {
 
     /// Switch.OnTriggerEnter2D from an active MeleeCollider/DisarmCollider, then Player.FlipSwitch
     /// (StopLunge; velocity += Reflect(velocity * 1.5, dir_to_switch)).
-    fn step_switch_melee_triggers(&mut self) {
-        let d = self.world_scale();
+    /// `swing_live`: (slash, disarm) active at tick start, before this tick's melee hits. A swing
+    /// started this tick isn't live yet (phase 0 < windup): its collider reaches Box2D next step.
+    fn step_switch_melee_triggers(&mut self, swing_live: &[(bool, bool); NUM_PLAYERS]) {
         for idx in 0..NUM_PLAYERS {
-            let armed = self.is_player_slash_active(idx);
-            let disarm = self.is_player_disarm_active(idx);
-            if !armed && !disarm {
+            let (armed, disarm) = swing_live[idx];
+            if (!armed && !disarm) || !self.players[idx].alive {
                 continue;
             }
             for si in 0..self.arena.switches.len().min(8) {
                 if self.switch_cd[si] > 0.0 || self.players[idx].slash_switch_mask & (1 << si) != 0 {
                     continue;
                 }
-                let Some((bx, by)) = self.arena.switches[si].shape.center() else { continue };
-                // the switch's 2x2 wu trigger box as a circle
-                let r = 1.0 / d;
-                let hit = if armed {
-                    self.is_in_melee_polygon(idx, bx, by, r)
-                } else {
-                    self.is_in_disarm_polygon(idx, bx, by, r)
+                // Switch trigger: its 2x2 wu BoxCollider2D vs the Melee/Disarm PolygonCollider2D.
+                let corners = match &self.arena.switches[si].shape.kind {
+                    crate::config::ShapeKind::Obb { cx, cy, half_w, half_h, cos_a, sin_a } => {
+                        let mut c = [(0.0f32, 0.0f32); 4];
+                        for (k, (sx, sy)) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().enumerate() {
+                            let (dx, dy) = (sx * half_w, sy * half_h);
+                            c[k] = (cx + cos_a * dx - sin_a * dy, cy + sin_a * dx + cos_a * dy);
+                        }
+                        c
+                    }
+                    _ => continue,
                 };
+                let verts = self.attack_polygon_world_verts(idx, !armed);
+                let hit = crate::geom::convex_polygons_overlap(&verts, &corners);
                 let (px, py) = (self.players[idx].x, self.players[idx].y);
                 if !hit || !self.switch_line_of_sight(si, px, py) {
                     continue;
@@ -2100,34 +2115,50 @@ impl SimWorld {
         }
     }
 
+    /// Bit per switch whose trigger box a disc at (x, y) overlaps: the disc's 0.7125 wu trigger
+    /// circle vs the switch box, +0.01 wu Box2D polygon skin (fits the recorded flip ticks).
+    fn switch_touch_at(&self, x: f32, y: f32) -> u8 {
+        let r = (DISC_TRIGGER_R_WU + 0.01) / self.world_scale();
+        let mut touch = 0u8;
+        for si in 0..self.arena.switches.len().min(8) {
+            let (sdist, _, _, _, _) = signed_distance_shape(x, y, &self.arena.switches[si].shape);
+            if sdist < r {
+                touch |= 1 << si;
+            }
+        }
+        touch
+    }
+
     /// Switch.OnTriggerEnter2D from a Projectile: flips when the disc isn't travelling along the
-    /// switch's up axis (dot < 0.1), or it's a throw still within 3 radii of its owner.
-    fn check_disc_switch_trigger(&mut self, b_idx: usize) {
-        let b = self.boomerangs[b_idx];
-        if !matches!(b.state, BoomerangState::Throwing | BoomerangState::Returning | BoomerangState::Free) {
+    /// switch's up axis (dot < 0.1).
+    fn check_disc_switch_trigger(&mut self, b_idx: usize, px: f32, py: f32) {
+        let mut b = self.boomerangs[b_idx];
+        b.x = px;
+        b.y = py;
+        let prev = b.switch_touch;
+        let touch = self.switch_touch_at(b.x, b.y);
+        self.boomerangs[b_idx].switch_touch = touch;
+        // Discs that were knocked loose (never thrown since landing) don't flip switches.
+        if !matches!(b.state, BoomerangState::Throwing | BoomerangState::Returning | BoomerangState::Free)
+            || b.projectile_started_dropped
+        {
             return;
         }
-        let d = self.world_scale();
-        let r = DISC_WALL_CAST_WU / d;
-        for si in 0..self.arena.switches.len() {
-            if self.switch_cd[si] > 0.0 {
+        for si in 0..self.arena.switches.len().min(8) {
+            // OnTriggerEnter2D only: a disc still touching from an earlier contact can't flip it.
+            if touch & (1 << si) == 0 || prev & (1 << si) != 0 || self.switch_cd[si] > 0.0 {
                 continue;
             }
-            let (sdist, _, _, _, _) = signed_distance_shape(b.x, b.y, &self.arena.switches[si].shape);
-            if sdist >= r || !self.switch_line_of_sight(si, b.x, b.y) {
+            if !self.switch_line_of_sight(si, b.x, b.y) {
                 continue;
             }
             let (ux, uy) = self.arena.switches[si].up;
             let m = (b.vs_x * b.vs_x + b.vs_y * b.vs_y).sqrt();
             let along = if m > 1e-6 { (b.vs_x * ux + b.vs_y * uy) / m } else { 1.0 };
             let owner = b.owner_id as usize;
-            let near_owner = b.state == BoomerangState::Throwing
-                && owner < NUM_PLAYERS
-                && {
-                    let o = &self.players[owner];
-                    ((b.x - o.x).powi(2) + (b.y - o.y).powi(2)).sqrt() < r * 3.0
-                };
-            if along < 0.1 || near_owner {
+            // Only the travel direction decides (a near-owner exception flipped r43 t133, which the
+            // real game didn't; 0 of the recorded flips needed it).
+            if along < 0.1 {
                 self.activate_switch(si, if owner < NUM_PLAYERS { Some(owner as u8) } else { None });
             }
         }
@@ -2555,6 +2586,7 @@ impl SimWorld {
             can_collide_with_owner: false,
             can_be_picked_up: true,
             projectile_started_dropped: true,
+            switch_touch: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
             spawned_this_tick: false,
@@ -2945,6 +2977,7 @@ impl SimWorld {
             can_collide_with_owner: false,
             can_be_picked_up: !explosive,
             projectile_started_dropped: false,
+            switch_touch: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
             spawned_this_tick: true,
@@ -3984,7 +4017,13 @@ impl SimWorld {
                     (b.spin_angle + (14.0 + spd * 0.85) * dt) % std::f32::consts::TAU;
             }
             if !self.arena.switches.is_empty() {
-                self.check_disc_switch_trigger(b_idx);
+                // A disc thrown already overlapping a switch gets its enter on the next step.
+                if !self.boomerangs[b_idx].spawned_this_tick {
+                    // Box2D builds trigger contacts before integrating: the switch sees the
+                    // disc where it was at the start of this tick.
+                    let (sx0, sy0) = start_pos[b_idx];
+                    self.check_disc_switch_trigger(b_idx, sx0, sy0);
+                }
             }
 
             // Distance-based self-catch enable (Projectile.cs:193-196)

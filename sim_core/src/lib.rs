@@ -863,6 +863,7 @@ impl SimCore {
                 "can_collide_with_owner" => b.can_collide_with_owner = v.extract()?,
                 "can_be_picked_up" => b.can_be_picked_up = v.extract()?,
                 "projectile_started_dropped" => b.projectile_started_dropped = v.extract()?,
+                "switch_touch" => b.switch_touch = v.extract()?,
                 "was_just_deflected" => b.was_just_deflected = v.extract()?,
                 "was_just_deflected_timer" => b.was_just_deflected_timer = v.extract()?,
                 "spawned_this_tick" => b.spawned_this_tick = v.extract()?,
@@ -918,6 +919,7 @@ impl SimCore {
         d.set_item("can_collide_with_owner", b.can_collide_with_owner)?;
         d.set_item("can_be_picked_up", b.can_be_picked_up)?;
         d.set_item("projectile_started_dropped", b.projectile_started_dropped)?;
+        d.set_item("switch_touch", b.switch_touch)?;
         d.set_item("was_just_deflected", b.was_just_deflected)?;
         d.set_item("was_just_deflected_timer", b.was_just_deflected_timer)?;
         d.set_item("public_timer", b.public_timer)?;
@@ -1005,6 +1007,7 @@ impl SimCore {
                 "can_collide_with_owner" => b.can_collide_with_owner = v.extract()?,
                 "can_be_picked_up" => b.can_be_picked_up = v.extract()?,
                 "projectile_started_dropped" => b.projectile_started_dropped = v.extract()?,
+                "switch_touch" => b.switch_touch = v.extract()?,
                 "was_just_deflected" => b.was_just_deflected = v.extract()?,
                 "was_just_deflected_timer" => b.was_just_deflected_timer = v.extract()?,
                 "time_scaler" => b.time_scaler = v.extract()?,
@@ -1079,6 +1082,7 @@ impl SimCore {
             can_collide_with_owner: true,
             can_be_picked_up: !explosive,
             projectile_started_dropped: false,
+            switch_touch: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
             spawned_this_tick: false,

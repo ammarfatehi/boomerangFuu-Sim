@@ -1008,3 +1008,31 @@ pub fn circle_intersects_polygon(cx: f32, cy: f32, r: f32, vertices: &[(f32, f32
     }
     false
 }
+
+/// Separating-axis overlap test for two convex polygons (vertex order either way).
+pub fn convex_polygons_overlap(a: &[(f32, f32)], b: &[(f32, f32)]) -> bool {
+    for poly in [a, b] {
+        let n = poly.len();
+        for i in 0..n {
+            let (ax, ay) = poly[i];
+            let (bx, by) = poly[(i + 1) % n];
+            let (nx, ny) = (ay - by, bx - ax);
+            let (mut amin, mut amax) = (f32::MAX, f32::MIN);
+            for &(x, y) in a {
+                let d = x * nx + y * ny;
+                amin = amin.min(d);
+                amax = amax.max(d);
+            }
+            let (mut bmin, mut bmax) = (f32::MAX, f32::MIN);
+            for &(x, y) in b {
+                let d = x * nx + y * ny;
+                bmin = bmin.min(d);
+                bmax = bmax.max(d);
+            }
+            if amax < bmin || bmax < amin {
+                return false;
+            }
+        }
+    }
+    true
+}
