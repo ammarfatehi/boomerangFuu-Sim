@@ -106,6 +106,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / "args.json").write_text(json.dumps(vars(args), indent=2))
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    torch.set_num_threads(2)  # tiny per-tick tensors: more threads only adds contention (7.3 -> 4.8 ms/tick)
 
     env = PufferAllenEnv(num_envs=args.envs, learner_seats=args.learner_seats, opp_mix=tuple(args.opp_mix),
                          aimbot_skill=tuple(args.skill), seed=args.seed)
@@ -159,6 +160,9 @@ def main():
         log.write(json.dumps(rec) + "\n")
         log.flush()
     torch.save(policy.state_dict(), out / "final.pt")
+    trainer.utilization.stop()  # PuffeRL starts a GPU-usage thread that otherwise keeps the process alive
+    log.close()
+    os._exit(0)
 
 
 if __name__ == "__main__":
