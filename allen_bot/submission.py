@@ -25,7 +25,7 @@ DEFAULT_WEIGHTS = Path(__file__).with_name("weights.npz")
 
 
 def _gelu_exact(x):
-    return 0.5 * x * (1.0 + _erf(x / np.sqrt(2.0)))
+    return 0.5 * x * (1.0 + _erf(x * 0.7071067811865476))  # python float: np.sqrt(2.0) is a float64 scalar and upcasts (NumPy 2)
 
 
 def _erf(x):
@@ -82,7 +82,7 @@ class AllenBot:
         me = _gelu_exact(self._lin("policy.self_enc.0", np.concatenate([obs[0:15], obs[146:179]])))
         x = np.concatenate([me, opp_pool, disc_pool, opp_h[:2].reshape(-1), disc_h[:3].reshape(-1)])
         x = _gelu_exact(self._lin("policy.trunk.0", x))
-        return _gelu_exact(self._lin("policy.trunk.2", x))
+        return _gelu_exact(self._lin("policy.trunk.2", x)).astype(np.float32, copy=False)
 
     def _lstm(self, x):
         g = np.concatenate([x, self.h]) @ self.W_lstm + self.b_lstm
