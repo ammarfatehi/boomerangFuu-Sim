@@ -22,6 +22,7 @@ from training.map_info import build_map_info
 from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
 from allen_bot.features import FeatureExtractor
+from allen_bot.physics import ArenaWalls
 from allen_bot.reward import RewardCfg, potential, sparse
 
 N_DIRS = 16
@@ -65,6 +66,8 @@ class AllenVecEnv:
         const, jsons, self.arena_wh = load_world()
         self.const_dict = json.loads(const)
         self.arena_infos = [build_map_info(json.loads(j), self.const_dict) for j in jsons]
+        self.arena_walls = [ArenaWalls.from_map_info(mi) for mi in self.arena_infos]
+        self.arena_centers = np.asarray([mi["center"] for mi in self.arena_infos], dtype=np.float32)
         self.obs_version = int(obs_version)
         self.raw_obs_dim = OBS_DIM_V2 if self.obs_version == 2 else OBS_DIM_V1
         self.use_features = (self.obs_version == 2) if use_features is None else bool(use_features)
@@ -133,10 +136,19 @@ class AllenVecEnv:
 
     def _refresh_features(self, reset_mask: np.ndarray | None = None) -> np.ndarray:
         assert self.fe is not None
-        wh_rep = np.repeat(self.arena_wh[self.get_arena_indices()], self.L, axis=0)
+        ai = self.get_arena_indices()
+        ai_rep = np.repeat(ai, self.L, axis=0)
+        wh_rep = self.arena_wh[ai_rep]
+        c_rep = self.arena_centers[ai_rep]
         raw = self.obs[:, : self.L].reshape(-1, self.raw_obs_dim)
         self._feat_obs = self.fe.transform(
-            raw, wh_rep, alive_mask=self.alive.reshape(-1), reset_mask=reset_mask
+            raw,
+            wh_rep,
+            alive_mask=self.alive.reshape(-1),
+            reset_mask=reset_mask,
+            arena_walls=self.arena_walls,
+            arena_indices=ai_rep,
+            arena_centers=c_rep,
         )
         return self._feat_obs
 
