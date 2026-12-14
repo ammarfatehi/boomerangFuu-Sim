@@ -18,7 +18,7 @@ use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 
 use crate::bots::{RustBotState, BOT_CHASER, BOT_NONE, BOT_RANDOM, BOT_SPAMMER};
-use crate::config::{Arena, ArenaDef, GameConstants};
+use crate::config::{Arena, ArenaDef, Bounds, GameConstants};
 use crate::state::{
     Boomerang, BoomerangState, PowerUpKind, SimWorld, ACTION_DIM, MAX_BOOKS, MAX_BOOMERANGS,
     NUM_PLAYERS, OBS_DIM, OBS_DIM_V2, TICK_STATS_DIM, V2_DISC_FIELDS, V2_DISC_OFF, V2_OPP_FIELDS, V2_OPP_OFF, V2_RAY_OFF, V2_WORLD_OFF, TICK_STAT_NAMES,
@@ -511,6 +511,7 @@ impl SimCore {
         p.push_duration = 0.0;
         p.push_strength = 0.0;
         p.oob_timer = 0.0;
+        p.oob_duration = 3.0;
         p.pending_discs = 0;
         p.deflected_disc_timers = [0; MAX_BOOMERANGS];
         p.deflected_player_timers = [0; NUM_PLAYERS];
@@ -698,6 +699,7 @@ impl SimCore {
                 "falls_saved" => p.falls_saved = v.extract()?,
                 "phasing_wall" => p.phasing_wall = v.extract()?,
                 "oob_timer" => p.oob_timer = v.extract()?,
+                "oob_duration" => p.oob_duration = v.extract()?,
                 "last_input_x" | "last_input_move_x" => p.last_input_x = v.extract()?,
                 "snap_aim_x" => {
                     let y = p.snap_aim.map(|a| a.1).unwrap_or(0.0);
@@ -741,6 +743,16 @@ impl SimCore {
             self.world.players[player_id].stop_dash_on_hazards = flag;
         }
         Ok(())
+    }
+
+    /// Parity harness: override active playable bounds (e.g. shrunk LevelManager.levelBoundary, pd units).
+    fn debug_set_bounds(&mut self, min_x: f32, max_x: f32, min_y: f32, max_y: f32) {
+        self.world.live_bounds = Bounds {
+            min_x,
+            max_x,
+            min_y,
+            max_y,
+        };
     }
 
     /// Parity hook: read full player state dictionary (pd units).

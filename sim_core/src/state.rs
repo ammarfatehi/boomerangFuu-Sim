@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
-use crate::config::{Arena, GameConstants};
+use crate::config::{Arena, Bounds, GameConstants};
 
 pub const NUM_PLAYERS: usize = 6;
 pub const MAX_BOOMERANGS: usize = 12;
@@ -213,8 +213,10 @@ pub struct Player {
     /// Player.IsDisarmed: set when own disc goes freeform while holding none (Disc.StartFreeform);
     /// cleared when holding a disc (Player.Update) or on spawn. Gates walkSpeedUnarmed (230).
     pub disarmed: bool,
-    /// Seconds spent outside arena bounds (Player.CheckIfPlayerIsInBounds); dies at OOB_DURATION_S.
+    /// Seconds spent outside arena bounds (Player.CheckIfPlayerIsInBounds); dies at oob_duration.
     pub oob_timer: f32,
+    /// Player.outOfBoundsDuration: 3.0s normal, 3.75s when going OOB while boundary is shrinking.
+    pub oob_duration: f32,
     /// Actor pushback (StartPushback/CalculatePushback). push_strength in pd/s^2, dir unit.
     pub push_timer: f32,
     pub push_duration: f32,
@@ -326,6 +328,7 @@ impl Player {
             deflected_player_timers: [0; NUM_PLAYERS],
             disarmed: false,
             oob_timer: 0.0,
+            oob_duration: 3.0,
             push_timer: 0.0,
             push_duration: 0.0,
             push_dir_x: 0.0,
@@ -797,6 +800,8 @@ pub struct SimWorld {
 
     /// Disc (id, vx, vy, active) at the start of the current tick, per slot: obs v2 acceleration.
     pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
+    /// Active playable boundary (LevelManager.levelBoundary): starts at arena.bounds, can shrink.
+    pub live_bounds: Bounds,
     pub zone_center_x: f32,
     pub zone_center_y: f32,
     pub zone_initial_radius: f32,
@@ -847,6 +852,7 @@ impl SimWorld {
         let prop_broken = vec![false; arena.breakable_props.len()];
         let players = std::array::from_fn(|i| Player::new(i as u8, 0.0, 0.0, 0.0));
         let clamped_active = active_players.clamp(1, NUM_PLAYERS);
+        let live_bounds = arena.bounds.clone();
         let mut world = Self {
             constants,
             arena,
@@ -862,6 +868,7 @@ impl SimWorld {
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
+            live_bounds,
             zone_center_x: cx,
             zone_center_y: cy,
             zone_initial_radius,
@@ -896,6 +903,7 @@ impl SimWorld {
         self.zone_initial_radius = (hw * hw + hh * hh).sqrt() + 1.0;
         self.prop_broken.clear();
         self.prop_broken.resize(arena.breakable_props.len(), false);
+        self.live_bounds = arena.bounds.clone();
         self.arena = arena;
         self.reset_dynamic_geometry();
     }
@@ -956,6 +964,7 @@ impl SimWorld {
         self.rng = ChaCha8Rng::seed_from_u64(seed);
         self.tick = 0;
         self.boom_prev = [(0, 0.0, 0.0, false); MAX_BOOMERANGS];
+        self.live_bounds = self.arena.bounds.clone();
         self.zone_radius = self.zone_initial_radius;
         self.done = false;
         self.truncated = false;

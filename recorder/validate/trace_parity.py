@@ -114,10 +114,61 @@ def estimate_aim_move_lag(hist: list[dict], i: int, slot: int, dt: float = 1 / 6
     return lag
 
 
+def _oob_margin_wu(tick_row: dict, slot: int, ad: dict) -> float | None:
+    """Signed distance past LevelManager.levelBoundary in Unity wu (>= 0 means out of bounds)."""
+    p = next((q for q in tick_row["players"] if int(q["slot"]) == slot), None)
+    if p is None or p.get("state") != "Alive":
+        return None
+    bs = tick_row.get("boundary_size")
+    if bs:
+        bc = tick_row.get("boundary_center", [0.0, 0.0])
+        return max(
+            abs(float(p["pos"][0]) - float(bc[0])) - float(bs[0]) * 0.5,
+            abs(float(p["pos"][1]) - float(bc[1])) - float(bs[1]) * 0.5,
+        )
+    b = ad.get("bounds")
+    if not b:
+        return None
+    x, y = unity_pos_to_arena_pd(float(p["pos"][0]), float(p["pos"][1]), ad, wu_per_pd=D)
+    return max(b["min_x"] - x, x - b["max_x"], b["min_y"] - y, y - b["max_y"]) * D
+
+
+def estimate_oob_state(hist: list[dict], i: int, slot: int, ad: dict, dt: float = 1 / 60) -> tuple[float, float]:
+    """Rebuild Player.outOfBoundsTimer/Duration at window start `i` from prior OOB ticks
+    (Player.cs:1528-1584, LevelManager.cs:606-624, InterpolatedTransform.cs:87)."""
+    m_cur = _oob_margin_wu(hist[i], slot, ad)
+    if m_cur is None or m_cur < 0.0:
+        return 0.0, 3.0
+    k = i - 1
+    while k >= 0:
+        mk = _oob_margin_wu(hist[k], slot, ad)
+        if mk is None or mk < 0.0:
+            break
+        k -= 1
+    te = k + 1
+    shr = bool(hist[te].get("is_shrinking", False))
+    dur = 3.75 if shr else 3.0
+    m0 = _oob_margin_wu(hist[te - 1], slot, ad) if te > 0 else None
+    m1 = _oob_margin_wu(hist[te], slot, ad)
+    # Player.Update checks InterpolatedTransform (~0.5 lerp between prev & curr FixedUpdate pos).
+    crossed_early = (m0 is None) or (m1 is not None and (m0 + m1) >= 0.0)
+    if shr:
+        elapsed_ticks = (i - te + 1) if crossed_early else (i - te)
+    else:
+        elapsed_ticks = (i - te) if crossed_early else max(0, i - te - 1)
+    return elapsed_ticks * dt, dur
+
+
 def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None = None, i: int = 0, ctx=None) -> list[tuple[int, int, int]]:
     """Load real tick `a` into the sim. Returns [(sim_slot, real_disc_id, owner)] for discs."""
     sim.reset(0)
     sim.debug_clear_boomerangs()
+    bs = a.get("boundary_size")
+    if bs:
+        bc = a.get("boundary_center", [0.0, 0.0])
+        x0, y0 = unity_pos_to_arena_pd(float(bc[0]) - float(bs[0]) * 0.5, float(bc[1]) - float(bs[1]) * 0.5, ad, wu_per_pd=D)
+        x1, y1 = unity_pos_to_arena_pd(float(bc[0]) + float(bs[0]) * 0.5, float(bc[1]) + float(bs[1]) * 0.5, ad, wu_per_pd=D)
+        sim.debug_set_bounds(min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1))
     used = {int(p["slot"]) for p in a["players"]}
     for j in range(6):  # recordings can have fewer than 6 players: park the rest, dead, far away
         if j not in used:
@@ -130,6 +181,9 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             load_player(sim, ctx, hist, i, s, ad)
             if "aim_move_lag" not in p:
                 sim.debug_set_player_fields(s, {"aim_move_lag": estimate_aim_move_lag(hist, i, s)})
+            oob_t, oob_d = estimate_oob_state(hist, i, s, ad)
+            if oob_t > 0.0 or oob_d != 3.0:
+                sim.debug_set_player_fields(s, {"oob_timer": oob_t, "oob_duration": oob_d})
             continue
         x, y = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
         vx, vy = unity_vec_to_arena(p["vel"][0], p["vel"][1], ad, scale=1.0 / D)

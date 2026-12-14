@@ -4769,21 +4769,25 @@ impl SimWorld {
         }
     }
 
-    /// Player.CheckIfPlayerIsInBounds: outside bounds for OOB_DURATION_S -> Die(outofbounds).
+    /// Player.CheckIfPlayerIsInBounds (Player.cs:1528-1584) + LevelManager.IsInBounds (LevelManager.cs:619):
+    /// Strict interior is in bounds; while OOB, decrement remaining timer while > 0, and die on the
+    /// next tick once <= 0 (181 ticks at 60Hz for 3.0s normal, 226 ticks for 3.75s while shrinking).
     fn step_out_of_bounds(&mut self, dt: f32) {
-        let b = self.arena.bounds.clone();
+        let b = self.live_bounds.clone();
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
             }
             let (x, y) = (self.players[i].x, self.players[i].y);
-            if x < b.min_x || x > b.max_x || y < b.min_y || y > b.max_y {
-                self.players[i].oob_timer += dt;
-                if self.players[i].oob_timer >= OOB_DURATION_S {
+            if x <= b.min_x || x >= b.max_x || y <= b.min_y || y >= b.max_y {
+                if self.players[i].oob_timer >= self.players[i].oob_duration - 1e-4 {
                     self.apply_lethal_hit(i, None, "out_of_bounds", true);
+                } else {
+                    self.players[i].oob_timer += dt;
                 }
             } else {
                 self.players[i].oob_timer = 0.0;
+                self.players[i].oob_duration = OOB_DURATION_S;
             }
         }
     }
@@ -5189,9 +5193,7 @@ impl SimWorld {
     }
 
     pub fn check_invariants(&self) -> Result<(), String> {
-        let b = &self.arena.bounds;
-        let r = self.constants.movement.player_radius;
-        let eps = 1e-3;
+        let lb = &self.live_bounds;
         for p in &self.players {
             if !p.x.is_finite()
                 || !p.y.is_finite()
@@ -5203,11 +5205,11 @@ impl SimWorld {
             }
             // Bounds are not a wall in the real game (verified vs recordings): an alive
             // player may be outside, but only until the out-of-bounds timer kills them.
-            let outside = p.x < b.min_x + r - eps
-                || p.x > b.max_x - r + eps
-                || p.y < b.min_y + r - eps
-                || p.y > b.max_y - r + eps;
-            if p.alive && outside && p.oob_timer >= OOB_DURATION_S {
+            let outside = p.x <= lb.min_x
+                || p.x >= lb.max_x
+                || p.y <= lb.min_y
+                || p.y >= lb.max_y;
+            if p.alive && outside && p.oob_timer > p.oob_duration + self.dt {
                 return Err(format!(
                     "Player {} alive out of bounds for {}s at ({}, {})",
                     p.id, p.oob_timer, p.x, p.y
