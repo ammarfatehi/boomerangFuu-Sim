@@ -270,7 +270,9 @@ def parry_grid(minutes: float, map_name: str = "LevelEnclosed") -> None:
     rng = random.Random(int(time.time()))
     end = time.time() + minutes * 60
     b.send({"cmd": "subscribe"})
-    # 2 players: a miss kills slot 0 and ends the round (with 4, the parked pair kept it going forever)
+    # 2 players: a miss kills slot 0 and ends the round (with 4, the parked pair kept it going forever).
+    # start_match over a running match hangs the game on a grey screen: stop it first.
+    b.send({"cmd": "stop_match"}); time.sleep(3)
     b.send({"cmd": "start_match", "bots": 2, "difficulty": "easy", "map": map_name,
             "powerups": False, "homing": False, "record": True, "showcase": False})
     rnd = None
@@ -283,6 +285,11 @@ def parry_grid(minutes: float, map_name: str = "LevelEnclosed") -> None:
 
     def steer(i, tgt, tol=0.5, n=240):
         for _ in range(n):
+            st_ = b.state or {}
+            me_ = b.player(i)
+            # stop when the round ends: wait_ticks would wait ~3 s per step for ticks that never come
+            if st_.get("game_state") != "Playing" or not me_ or me_["state"] != "Alive":
+                break
             x, y = pos(i)
             if math.hypot(tgt[0] - x, tgt[1] - y) < tol:
                 break
@@ -290,21 +297,35 @@ def parry_grid(minutes: float, map_name: str = "LevelEnclosed") -> None:
             b.wait_ticks(1)
         b.act(i, (0, 0))
 
+    match_cmd = {"cmd": "start_match", "bots": 2, "difficulty": "easy", "map": map_name,
+                 "powerups": False, "homing": False, "record": True, "showcase": False}
+    last_play = last_alive = time.time()
     while time.time() < end:
         s = b.state
         if not s or s.get("game_state") != "Playing" or s["tick"] < 80:
-            if time.time() - b.last_state_time > 3 and time.time() - last_cont > 1:
+            # Round-end / CONTROLS screens keep streaming state, so don't wait for it to go quiet:
+            # press Continue after 3 s without play, and start a new match after 20 s (match over).
+            idle = time.time() - last_play
+            if idle > 3 and time.time() - last_cont > 1.5:
                 b.send({"cmd": "continue_round"}); last_cont = time.time()
+            if idle > 20:
+                b.send({"cmd": "stop_match"}); time.sleep(3)
+                b.send(match_cmd); last_play = time.time(); rnd = None
             time.sleep(0.05)
             continue
+        last_play = time.time()
         if s.get("round") != rnd:
             rnd = s.get("round")
             b.send({"cmd": "take_control", "slots": [0, 1], "delay_ticks": 0})
             b.wait_ticks(2)
         p0, p1 = b.player(0), b.player(1)
         if not p0 or not p1 or p0["state"] != "Alive" or p1["state"] != "Alive":
-            b.wait_ticks(10)
+            # the round-end screen still reports game_state Playing: press Continue from here too
+            if time.time() - last_alive > 3 and time.time() - last_cont > 1.5:
+                b.send({"cmd": "continue_round"}); last_cont = time.time()
+            time.sleep(0.1)
             continue
+        last_alive = time.time()
         if p1["boomerangs_held"] < 1:
             # walk slot 1 to its loose disc so the loop doesn't wait forever
             mine = next((x for x in (b.state or {}).get("discs", []) if x["owner_id"] == p1["id"]
