@@ -47,6 +47,37 @@ def collect(envs: int, decisions: int, seed: int, skill: float = 1.0):
     return O, A, M
 
 
+@torch.no_grad()
+def collect_dagger(policy, device, envs: int, decisions: int, seed: int, beta: float, skill: float = 1.0):
+    """DAgger: the STUDENT drives (teacher action with prob beta per row), every state is labeled by the TEACHER.
+    Fixes BC's distribution shift: the student gets corrected in the states its own mistakes lead to."""
+    from allen_bot.policy import HIDDEN
+    import pufferlib.pytorch
+    env = AllenVecEnv(num_envs=envs, learner_seats=3, seed=seed)
+    teacher = AimBot(skill=skill, seed=seed + 99)
+    rng = np.random.default_rng(seed)
+    n = env.num_agents
+    h = torch.zeros(n, HIDDEN, device=device)
+    c = torch.zeros(n, HIDDEN, device=device)
+    O = np.zeros((decisions, n, 179), np.float32)
+    A = np.zeros((decisions, n, 4), np.int64)
+    M = np.zeros((decisions, n), bool)
+    for t in range(decisions):
+        wh = env.arena_wh[np.asarray(env.vec.get_arena_indices())]
+        obs = env.learner_obs()
+        label = discretize(teacher.act(obs, np.repeat(wh, env.L, 0)))
+        st = {"lstm_h": h, "lstm_c": c}
+        logits, _ = policy.forward_eval(torch.as_tensor(obs, device=device), st)
+        h, c = st["lstm_h"], st["lstm_c"]
+        student = torch.stack([lg.argmax(-1) for lg in logits], -1).cpu().numpy()
+        use_teacher = rng.random(n) < beta
+        O[t], A[t], M[t] = obs, label, env.alive.reshape(-1)
+        env.step(np.where(use_teacher[:, None], label, student))
+    infos = env.pop_infos()
+    print(f"dagger beta={beta:.2f}: {decisions}x{n}; driver win(any of 3) {np.mean([i['win'] for i in infos]) if infos else float('nan'):.2f}", flush=True)
+    return O, A, M
+
+
 def train_bc(policy, O, A, M, epochs: int, device, horizon: int = 64, batch: int = 256, lr: float = 1e-3):
     T, R = O.shape[:2]
     nseg = T // horizon
@@ -103,14 +134,34 @@ def main():
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--out", default="runs/bc")
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--init", default=None, help="start from this checkpoint (e.g. a previous BC run)")
+    ap.add_argument("--dagger-iters", type=int, default=0)
+    ap.add_argument("--dagger-decisions", type=int, default=2000)
+    ap.add_argument("--dagger-epochs", type=int, default=8)
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     torch.set_num_threads(4)
-    O, A, M = collect(args.envs, args.decisions, args.seed)
     policy = make_policy(PufferAllenEnv(num_envs=1, learner_seats=1), device)
-    train_bc(policy, O, A, M, args.epochs, device)
+    if args.init:
+        policy.load_state_dict(torch.load(args.init, map_location=device))
+        data = []
+    else:
+        O, A, M = collect(args.envs, args.decisions, args.seed)
+        train_bc(policy, O, A, M, args.epochs, device)
+        data = [(O, A, M)]
+    for it in range(args.dagger_iters):
+        beta = 0.5 * (0.5 ** it)  # teacher share decays: 0.5, 0.25, 0.125, ...
+        policy.eval()
+        data.append(collect_dagger(policy, device, args.envs, args.dagger_decisions, args.seed + 1000 * (it + 1), beta))
+        data = data[-4:]  # keep RAM bounded: newest 4 datasets
+        policy.train()
+        cat = lambda i: np.concatenate([d[i] for d in data], axis=1)  # stack along rows (same T per dataset needed)
+        T = min(d[0].shape[0] for d in data)
+        data = [(d[0][:T], d[1][:T], d[2][:T]) for d in data]
+        train_bc(policy, cat(0), cat(1), cat(2), args.dagger_epochs, device, lr=5e-4)
+        torch.save(policy.state_dict(), out / f"dagger{it}.pt")
     torch.save(policy.state_dict(), out / "bc.pt")
     policy.eval()
     res = {opp: evaluate_vs(policy, device, opp, envs=48) for opp in ("aimbot", "chaser")}
