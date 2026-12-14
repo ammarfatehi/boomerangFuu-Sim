@@ -333,6 +333,15 @@ Lessons:
   **8.1% vs aimbots (0.56 kills), 25.0% vs chasers (1.20 kills)**, matching the torch evals. Chance = 16.7%.
 - vs the first ship (v2 best: 3.4% / 10.0%): ~2.5x on both.
 
+**v6: aimbot-focused fine-tune of v3@32M** (80% aimbots at skill 0.6-1.0, lr 1.5e-4, shaping floor 0.1, 20M):
+| checkpoint | vs aimbots (s / g) | vs chasers (s / g) |
+|---|---|---|
+| shipped v3@32M | 9.0 / **10.9%** | 19.3 / **24.4%** |
+| v6 best | 5.6 / 7.3% | 19.8 / 19.5% |
+| v6 final | **11.3** / 9.7% | 19.6 / 19.1% |
+No significant gain (all within the 95% CIs). Shipped stays. Changing the opponent mix doesn't move the aimbot gap, so the next
+levers are aim precision (32 directions) and value quality (asymmetric critic), not curriculum.
+
 ### Where we stand / next levers (ranked)
 1. **Beat aimbots** (8% vs 16.7% chance). They parry instantly and lead-aim. Candidates: train with a higher aimbot share and
    skill (curriculum toward skill 1.0); 32 stick directions (aim precision, Section 5).
