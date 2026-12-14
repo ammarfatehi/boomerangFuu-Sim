@@ -17,7 +17,7 @@ import numpy as np
 from bfu_sim._sim_core import VecSimCore
 from allen_bot.aimbot import AimBot
 from allen_bot.eval_bots import load_world
-from allen_bot.reward import RewardCfg, reward
+from allen_bot.reward import RewardCfg, potential, sparse
 
 N_DIRS = 16
 DIR_TABLE = np.concatenate(
@@ -47,6 +47,7 @@ class AllenVecEnv:
         aimbot_skill: tuple[float, float] = (0.3, 1.0),
         seed: int = 0,
         reward_cfg: RewardCfg | None = None,
+        frame_skip: int = 2,
     ) -> None:
         const, jsons, self.arena_wh = load_world()
         self.N, self.L = num_envs, learner_seats
@@ -55,7 +56,8 @@ class AllenVecEnv:
         self.rng = np.random.default_rng(seed)
         self.opp_mix = np.asarray(opp_mix) / np.sum(opp_mix)
         self.skill_rng = aimbot_skill
-        self.cfg = reward_cfg or RewardCfg()
+        self.cfg = reward_cfg or RewardCfg(gamma=0.998)
+        self.frame_skip = int(frame_skip)
         self.shaping_scale = 1.0
         self.opp_seats = list(range(learner_seats, 6))
         self.bot_types = np.zeros((num_envs, 6), dtype=np.int32)
@@ -67,6 +69,7 @@ class AllenVecEnv:
         self.alive = np.ones((num_envs, learner_seats), dtype=bool)
         # episode stats for logging
         self.ep_ret = np.zeros((num_envs, learner_seats), dtype=np.float64)
+        self.ep_kills = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.info_buf: list[dict] = []
 
     # ------------------------------------------------------------------
@@ -84,15 +87,14 @@ class AllenVecEnv:
     def reset(self, seed: int | None = None):
         return self.learner_obs()
 
-    def step(self, learner_actions: np.ndarray):
+    def _tick(self, learner_acts5: np.ndarray, wh: np.ndarray):
+        """Advance every match one 60 Hz tick. learner_acts5: (N, L, 5) float sim actions."""
         N, L = self.N, self.L
-        wh = self.arena_wh[np.asarray(self.vec.get_arena_indices())]  # (N, 2)
         acts = np.zeros((N, 6, 5), dtype=np.float32)
-        acts[:, :L] = decode_actions(learner_actions).reshape(N, L, 5)
-        # python aimbot opponents, grouped by skill bucket
+        acts[:, :L] = learner_acts5
         is_aim = self.bot_types == OPP_AIMBOT
         is_aim[:, :L] = False
-        for b, bot in enumerate(self.aimbots):
+        for b, bot in enumerate(self.aimbots):  # python aimbot opponents, grouped by skill bucket
             m = is_aim & (self.aimbot_bucket == b)
             if m.any():
                 e_idx, s_idx = np.nonzero(m)
@@ -100,34 +102,57 @@ class AllenVecEnv:
         bt = self.bot_types.copy()
         bt[:, :L] = 0
         bt[is_aim] = 0
-        out = self.vec.step(acts, bt)
-        obs2, _r, alive2, done, trunc, winner, stats, final_obs = (np.asarray(x) for x in out)
-        fin = done | trunc
-        nxt = np.where(fin[:, None, None], final_obs, obs2)[:, :L]
-        alive_next = alive2[:, :L] & ~fin[:, None]
-        won = winner[:, None] == np.arange(L)[None]
-        r = reward(
-            self.obs[:, :L].reshape(-1, OBS_DIM), nxt.reshape(-1, OBS_DIM),
-            np.repeat(wh, L, axis=0), stats[:, :L].reshape(-1, stats.shape[-1]),
-            won.reshape(-1), self.alive.reshape(-1), alive_next.reshape(-1), self.cfg, self.shaping_scale,
-        ).reshape(N, L)
-        r = np.where(self.alive, r, 0.0)  # already-dead rows learn nothing
-        died = self.alive & ~alive2[:, :L] & ~fin[:, None]
-        terminal = died | (fin[:, None] & self.alive)
-        truncated = np.repeat(trunc[:, None], L, axis=1) & self.alive & ~died
-        mask = self.alive.copy()  # row carried a real decision this step
+        return [np.asarray(x) for x in self.vec.step(acts, bt)]
 
+    def step(self, learner_actions: np.ndarray):
+        """One policy decision = `frame_skip` sim ticks with the learner action held.
+        Sparse rewards are summed over the ticks; the potential-based shaping term is applied once per
+        decision (gamma_decision * Phi(s_end) - Phi(s_start)) so it still telescopes exactly."""
+        N, L = self.N, self.L
+        wh = self.arena_wh[np.asarray(self.vec.get_arena_indices())]
+        a5 = decode_actions(learner_actions).reshape(N, L, 5)
+        obs_start = self.obs[:, :L].reshape(-1, OBS_DIM).copy()
+        alive_start = self.alive.copy()
+        sparse_r = np.zeros((N, L), dtype=np.float32)
+        ended = np.zeros(N, dtype=bool)          # match finished during this decision
+        died = np.zeros((N, L), dtype=bool)
+        end_obs = self.obs[:, :L].copy()
+        for k in range(self.frame_skip):
+            live = ~ended
+            obs2, _r, alive2, done, trunc, winner, stats, final_obs = self._tick(a5 * live[:, None, None], wh)
+            fin = (done | trunc) & live
+            won = (winner[:, None] == np.arange(L)[None]) & fin[:, None]
+            tick_r = sparse(stats[:, :L].reshape(-1, stats.shape[-1]), won.reshape(-1), self.cfg).reshape(N, L)
+            alive_now = self.alive & live[:, None]
+            sparse_r += np.where(alive_now | won, tick_r, 0.0)
+            self.ep_kills += np.where(live[:, None], stats[:, :L, 0], 0)
+            newly_dead = alive_now & ~alive2[:, :L] & ~fin[:, None]
+            died |= newly_dead
+            nxt = np.where(fin[:, None, None], final_obs, obs2)[:, :L]
+            end_obs = np.where(live[:, None, None], nxt, end_obs)
+            for e in np.nonzero(fin)[0]:
+                self.info_buf.append({
+                    "win": float(winner[e] in range(L)),
+                    "learner_return": float(self.ep_ret[e].mean()),
+                    "kills": float(self.ep_kills[e].sum()),
+                })
+                self.ep_ret[e] = 0.0
+                self.ep_kills[e] = 0
+                self._draw_opponents(e)
+            self.alive = np.where(fin[:, None], self.alive, np.where(live[:, None], alive2[:, :L], self.alive))
+            self.alive &= ~newly_dead
+            ended |= fin
+            self.obs = obs2.copy()
+        alive_end = self.alive & ~ended[:, None]
+        phi0 = np.where(alive_start.reshape(-1), potential(obs_start, np.repeat(wh, L, 0), self.cfg), 0.0)
+        phi1 = np.where(alive_end.reshape(-1), potential(end_obs.reshape(-1, OBS_DIM), np.repeat(wh, L, 0), self.cfg), 0.0)
+        shaped = (self.cfg.gamma * phi1 - phi0).reshape(N, L) * self.shaping_scale
+        r = np.where(alive_start, sparse_r + shaped, 0.0)
+        terminal = alive_start & (died | ended[:, None])
+        truncated = np.zeros_like(terminal)
+        mask = alive_start
         self.ep_ret += r
-        for e in np.nonzero(fin)[0]:
-            self.info_buf.append({
-                "win": float(winner[e] in range(L)),  # any learner seat won
-                "learner_return": float(self.ep_ret[e].mean()),
-                "kills": float(stats[e, :L, 0].sum()),
-            })
-            self.ep_ret[e] = 0.0
-            self._draw_opponents(e)
-        self.alive = np.where(fin[:, None], True, alive2[:, :L])
-        self.obs = obs2.copy()
+        self.alive = np.where(ended[:, None], True, self.alive)  # matches that ended auto-reset
         return self.learner_obs(), r.reshape(-1).astype(np.float32), terminal.reshape(-1), \
             truncated.reshape(-1), mask.reshape(-1)
 
