@@ -104,6 +104,8 @@ def main():
     ap.add_argument("--out", default="runs/v1")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--init", default=None, help="checkpoint to warm-start from")
+    ap.add_argument("--critic-warmup-epochs", type=int, default=0,
+                    help="after --init: for this many epochs only the value head keeps its updates (protects a BC actor from a random critic)")
     args = ap.parse_args()
 
     out = Path(args.out)
@@ -145,7 +147,12 @@ def main():
         recent = recent[-400:]
         rec = {f"train/{k}": float(np.mean([r[k] for r in recent if k in r])) for k in ("win", "learner_return", "kills")} if recent else {}
         rec["train/episodes_window"] = len(recent)
+        frozen = None
+        if trainer.epoch < args.critic_warmup_epochs:
+            frozen = {k: v.detach().clone() for k, v in policy.state_dict().items() if "critic" not in k}
         trainer.train()
+        if frozen is not None:
+            policy.load_state_dict(frozen, strict=False)
         rec.update({f"loss/{k}": v for k, v in trainer.losses.items()})
         rec.update(step=trainer.global_step, epoch=trainer.epoch, sps=trainer.global_step / (time.time() - t0),
                    shaping=env.inner.shaping_scale, time=time.time() - t0)
