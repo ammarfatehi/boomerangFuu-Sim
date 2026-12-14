@@ -276,7 +276,10 @@ impl SimWorld {
         // 2b. Trigger callbacks from the previous physics step land before this tick's movement:
         // active MeleeCollider / DisarmCollider checks (prop break, parry, shield break, kill, disarm)
         // followed by MeleeCollider-vs-MeleeCollider clashes (Actor.cs:1895-1923, Player.cs:2289-2319).
-        for i in 0..NUM_PLAYERS {
+        // Iterate in reverse slot order: Box2D's b2ContactManager::AddPair prepends newly created
+        // contacts onto the singly-linked contact list, so contacts between players activated in
+        // slot order 0..NUM_PLAYERS deliver OnTriggerEnter2D in LIFO (descending slot) order.
+        for i in (0..NUM_PLAYERS).rev() {
             if !self.players[i].alive {
                 continue;
             }

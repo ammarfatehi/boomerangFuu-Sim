@@ -652,6 +652,16 @@ impl SimCore {
                         }
                     }
                 }
+                // [(other player slot, physics frames left)]: Actor.deflectedColliders for MeleeCollider/ShieldCollider
+                "deflected_player_frames" => {
+                    let lst: Vec<(usize, u8)> = v.extract()?;
+                    p.deflected_player_timers = [0; NUM_PLAYERS];
+                    for (slot, frames) in lst {
+                        if slot < NUM_PLAYERS {
+                            p.deflected_player_timers[slot] = frames;
+                        }
+                    }
+                }
                 "is_disarming" => {
                     p.is_disarming = v.extract()?;
                     saw_is_disarming = true;

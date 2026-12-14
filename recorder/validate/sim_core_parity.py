@@ -310,6 +310,7 @@ class RecordingContext:
     push_state: dict
     push_fit: set
     just_vuln: list
+    player_defl: list
 
 
 def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -> RecordingContext:
@@ -417,8 +418,46 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
                         if _melee_gap(att_, (px_, py_)) <= 1.0075 and _melee_gap(patt_, (ppx_, ppy_)) <= 1.0075:
                             jv[i_] = False
                             break
+    # Actor.deflectedColliders for MeleeCollider clashes (Actor.cs:1895-1950): when an armed
+    # attacker clashes with another armed attacker's MeleeCollider, it is stunned (0.4s pushback,
+    # meleeTimer = 0) and ignores that attacker's MeleeCollider for 10 physics frames.
+    player_defl: list[list[list[tuple[int, int]]]] = [[[] for _ in range(6)] for _ in ticks]
+    last_clash_tick: dict[tuple[int, int], int] = {}
+    for ti_ in range(len(ticks)):
+        cur_p = by_tick[ti_]
+        if ti_ > 0:
+            prev_p = by_tick[ti_ - 1]
+            for i_, p_ in cur_p.items():
+                pp_ = prev_p.get(i_)
+                if not (0 <= i_ < 6) or pp_ is None or p_.get("state") != "Alive":
+                    continue
+                if (
+                    pp_.get("is_attacking")
+                    and float(pp_.get("melee_timer", 0.0)) > 0.0
+                    and not pp_.get("is_disarming")
+                    and p_.get("is_stunned")
+                    and not pp_.get("is_stunned")
+                    and float(p_.get("push_timer", 0.0)) > 0.35
+                    and float(p_.get("melee_timer", 0.0)) == 0.0
+                ):
+                    for j_, q_ in prev_p.items():
+                        if j_ == i_ or not (0 <= j_ < 6) or q_.get("state") != "Alive":
+                            continue
+                        if (
+                            q_.get("is_attacking")
+                            and float(q_.get("melee_timer", 0.0)) > 0.0
+                            and not q_.get("is_disarming")
+                            and math.dist(pp_["pos"], q_["pos"]) < 6.5
+                        ):
+                            last_clash_tick[(i_, j_)] = ti_
+        for (i_, j_), start_ti in list(last_clash_tick.items()):
+            frames = 10 - (ti_ - start_ti)
+            if 0 < frames <= 10:
+                player_defl[ti_][i_].append((j_, frames))
+            elif frames <= 0:
+                del last_clash_tick[(i_, j_)]
     return RecordingContext(stun_left, lunge_left, invuln_left, defl_start, defl_left, by_tick, dash_from,
-                            disarmed_by_tick, push_state, push_fit, just_vuln)
+                            disarmed_by_tick, push_state, push_fit, just_vuln, player_defl)
 
 
 _MELEE_VERTS = [(-1.0281132, 0.65424764), (-0.5614553, 1.0644764), (0.02671758, 1.204608), (0.6079602, 1.0797237),
@@ -540,6 +579,8 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
     }
     if dash_from[ti][i] is not None:
         fields["dash_hazard_from"] = dash_from[ti][i]
+    if ctx.player_defl[ti][i]:
+        fields["deflected_player_frames"] = ctx.player_defl[ti][i]
     if "can_dash" in pa:
         fields["can_dash"] = bool(pa["can_dash"])
     if "drag" in pa:
