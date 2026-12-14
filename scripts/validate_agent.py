@@ -70,7 +70,9 @@ class ValidationReport:
 
 
 def _make_realistic_obs(rng: np.random.Generator, obs_dim: int = OBS_DIM) -> np.ndarray:
-    """Generate a spec-conformant synthetic float32(179,) observation."""
+    """Generate a spec-conformant synthetic float32(obs_dim,) observation."""
+    if obs_dim == OBS_DIM_V2:
+        return _make_realistic_obs_v2(rng)
     obs = np.zeros(obs_dim, dtype=np.float32)
     # Self (15): x, y, vx, vy, cos, sin, has_boom, dash_cd, slash_cd, charge, powerups[5]
     obs[0:2] = rng.uniform(-1.0, 1.0, size=2)
@@ -110,17 +112,54 @@ def _make_realistic_obs(rng: np.random.Generator, obs_dim: int = OBS_DIM) -> np.
     obs[146:178] = rng.uniform(0.0, 1.0, size=32)
     obs[178] = float(rng.uniform(0.1, 1.0))
 
-    # Obs v2 (199): per opponent slot facing cos/sin, charge, is_aiming (zero for empty slots)
-    if obs_dim == OBS_DIM_V2:
-        for i in range(5):
-            if obs[15 + i * 7 + 4] > 0.5:
-                base = OBS_DIM + i * 4
-                ang = rng.uniform(-np.pi, np.pi)
-                obs[base] = np.cos(ang)
-                obs[base + 1] = np.sin(ang)
-                aiming = float(rng.integers(0, 2))
-                obs[base + 2] = rng.uniform(0.0, 1.0) * aiming
-                obs[base + 3] = aiming
+    return obs
+
+
+def _make_realistic_obs_v2(rng: np.random.Generator) -> np.ndarray:
+    """Synthetic obs v2 (269): see training/README.md for the layout."""
+    obs = np.zeros(OBS_DIM_V2, dtype=np.float32)
+
+    def player(off: int) -> None:
+        ang = rng.uniform(-np.pi, np.pi)
+        obs[off : off + 2] = (np.cos(ang), np.sin(ang))
+        obs[off + 2] = float(rng.integers(0, 2))
+        aiming = float(rng.integers(0, 2))
+        obs[off + 3] = aiming
+        obs[off + 4] = rng.uniform(0.0, 1.0) * aiming
+        obs[off + 5 : off + 9] = (rng.random(4) < 0.15).astype(np.float32)
+
+    obs[0:4] = rng.uniform(-1.0, 1.0, size=4)
+    player(4)
+    obs[13] = 0.0
+    n_alive = int(rng.integers(0, 6))
+    ids = rng.permutation(np.arange(1, 6))
+    for i in range(5):
+        off = 14 + i * 15
+        if i < n_alive:
+            obs[off : off + 4] = rng.uniform(-1.0, 1.0, size=4)
+            obs[off + 4] = 1.0
+            player(off + 5)
+            obs[off + 14] = float(ids[i])
+        else:
+            obs[off + 14] = -1.0
+    n_discs = int(rng.integers(0, 7))
+    for i in range(12):
+        off = 89 + i * 12
+        if i < n_discs:
+            obs[off : off + 4] = rng.uniform(-1.0, 1.0, size=4)
+            obs[off + 4 : off + 6] = rng.uniform(-0.2, 0.2, size=2)
+            obs[off + 6] = 1.0
+            owner = int(rng.integers(-1, 6))
+            obs[off + 7] = 1.0 if owner == 0 else 0.0
+            obs[off + 8] = float(owner)
+            obs[off + 9] = float(rng.integers(0, 2))
+            obs[off + 10] = 0.0 if obs[off + 9] else float(rng.integers(0, 2))
+            obs[off + 11] = float(rng.integers(0, 256)) / 256.0
+        else:
+            obs[off + 8] = -1.0
+    obs[233:265] = rng.uniform(0.0, 1.0, size=32)
+    obs[265] = float(rng.uniform(0.1, 1.0))
+    obs[268] = float(n_alive + 1)
     return obs
 
 
@@ -218,9 +257,8 @@ def run_live_env_check(
         )
 
     chosen_arena = arena_id or _discover_default_arena()
-    # Run the env at v2 (a superset); v1 agents and the built-in bots get the first 179 floats.
-    agent_dim = obs_dim_for_version(agent_obs_version(agent))
-    env = BoomerangFuEnv(arena_id=chosen_arena, record_replay=False, obs_version=2)
+    agent_version = agent_obs_version(agent)
+    env = BoomerangFuEnv(arena_id=chosen_arena, record_replay=False)
     try:
         observations, _ = env.reset(seed=seed)
         _safe_reset(agent)
@@ -245,13 +283,15 @@ def run_live_env_check(
                 if agent_id == "player_0":
                     if wants_map_state(agent):
                         agent.observe_map(env.get_map_state(map_info))
-                    act = agent.act(obs[:agent_dim])
+                    if agent_version != 1:
+                        obs = env.get_observations_version(agent_version)[agent_id]
+                    act = agent.act(obs)
                     err = validate_single_action(act, f"live_env_tick_{ticks}")
                     if err is not None:
                         return False, ticks, err
                     actions[agent_id] = act
                 else:
-                    actions[agent_id] = opponents[agent_id].act(obs[:OBS_DIM])
+                    actions[agent_id] = opponents[agent_id].act(obs)
 
             observations, _, terminations, truncations, _ = env.step(actions)
             ticks += 1

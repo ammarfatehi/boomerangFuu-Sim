@@ -339,6 +339,11 @@ class BoomerangFuEnv(ParallelEnv):
         """Return a deep copy of the active arena JSON dictionary."""
         return copy.deepcopy(self._arenas_dict[self.arena_id])
 
+    def get_observations_version(self, version: int) -> dict[str, np.ndarray]:
+        """Current-tick observations of obs `version` (1 or 2) for every live agent, whatever `obs_version` is."""
+        arr = np.asarray(self._sim.get_observations_version(int(version)), dtype=np.float32)
+        return {a: arr[self._agent_to_idx[a]] for a in self.agents}
+
     def get_map_info(self) -> dict[str, Any]:
         """Static raw map data for the current arena (see `training/map_info.py`)."""
         from training.map_info import build_map_info
