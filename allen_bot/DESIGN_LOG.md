@@ -45,6 +45,8 @@ Speed facts (`data/game_constants.json`): walk 8.46 u/s; dash 33 u/s x 0.2 s (6.
 - **Q2**: Grid size / resolution / channels. **Proposal (2026-12-13, not yet confirmed):** two egocentric grids — near 11x11 @ 1 unit/cell (+-5 units, precise dodging/corners) + far 11x11 @ 4 units/cell (+-22 units, whole arena). ~4 channels (wall, out-of-bounds/pit, hazard, breakable) -> ~970 floats, small CNN. Scale facts: player radius 0.5 (1 unit wide); arenas ~24-50 x 24-43 units (`enclosed` smallest, `clouds` largest).
 - **Q3**: Custom obs in Python (from `get_snapshot`, slow) vs. Rust on this branch (fast, must merge main often) vs. ask `main` for a generic raw-state array API.
 
+- **Q4**: Disc trajectory predictor in v1 or later? Design: one Rust predictor (roll each flying disc ~0.5 s with the sim's own disc physics: bounces + return curve) feeding (a) per-disc numbers (time to closest approach, miss distance, wall-hit-first) and (b) near-grid danger channel. Claude recommends **v1** (38 u/s curving discs are hard to learn raw) + one short no-predictor run to compare.
+
 ## Parked ideas (tangents to revisit)
 
 - "Brightness" future-trajectory heatmap of discs: **put it on the NEAR grid as a danger channel** (bright = arrives soon), not the far grid (4 u cells too coarse to dodge a 0.8 u disc; far discs already in the list). Main value: wall-bounce shots the list can't express. Run as an A/B experiment after step 3. Caveat: returning discs steer to owner, so the prediction can lie; needs per-disc rollout in Rust. (Discussed 2026-12-13; far grid stays dropped per D11.)
