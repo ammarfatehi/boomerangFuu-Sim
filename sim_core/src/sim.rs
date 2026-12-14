@@ -269,8 +269,10 @@ impl SimWorld {
         }
 
         // 2. PlayerInput.Update action triggers (Attack -> Dash -> Throw/Aim/Retrieve)
-        // Newly spawned discs are flagged `spawned_this_tick` so their first Disc.FixedUpdate
-        // runs on the following tick (matching Unity Update -> next FixedUpdate).
+        // Newly spawned discs run their first Disc.FixedUpdate() on this same tick (step 3),
+        // matching Unity Update() -> FixedUpdate() (`spawn_phase="Update", fixed_steps=1` in
+        // 100% of controlled and AI throws). `spawned_this_tick` still suppresses pre-existing
+        // Box2D tick-start trigger overlaps until the next physics step.
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
@@ -3718,10 +3720,6 @@ impl SimWorld {
             if !self.boomerangs[b_idx].active {
                 continue;
             }
-            if self.boomerangs[b_idx].spawned_this_tick {
-                self.boomerangs[b_idx].spawned_this_tick = false;
-                continue;
-            }
             self.boomerangs[b_idx].age += dt;
             if self.boomerangs[b_idx].parry_grace_timer > 0.0 {
                 self.boomerangs[b_idx].parry_grace_timer =
@@ -4380,10 +4378,13 @@ impl SimWorld {
             }
 
             // --- 6. Pickup / Catch Check (Player.OnPickupColliderTriggered:2481-2653) ---
+            // OnTriggerEnter2D does not fire during the disc's Update->FixedUpdate spawn tick
+            // (even after a point-blank wall bounce: Enclosed r5 t390 stays active, catches at t391).
             let bx = self.boomerangs[b_idx].x;
             let by = self.boomerangs[b_idx].y;
             if self.boomerangs[b_idx].can_be_picked_up
                 && !self.boomerangs[b_idx].explosive
+                && !self.boomerangs[b_idx].spawned_this_tick
                 && !clashed_this_tick[b_idx]
             {
                 let mut picked_by: Option<usize> = None;
@@ -4651,10 +4652,21 @@ impl SimWorld {
                     let (sx, sy) = start_pos[b_idx];
                     ((sx - px).powi(2) + (sy - py).powi(2)).sqrt() <= disc_trigger_kill_r
                 };
-                if dist <= disc_lethal_r || trig_hit {
+                // Unity Physics2DSettings.queriesStartInColliders = false: on the spawn tick
+                // (`spawned_this_tick`), CircleCastNonAlloc ignores a victim already overlapping
+                // `spawn_pos` (`start_dist <= disc_lethal_r`); OnTriggerEnter2D kills them next tick
+                // (Enclosed r1 t517: spawn_pos 1.32 wu -> alive at t517, dies at t518).
+                let start_inside_on_spawn = self.boomerangs[b_idx].spawned_this_tick && {
+                    let (sx, sy) = start_pos[b_idx];
+                    ((sx - px).powi(2) + (sy - py).powi(2)).sqrt() <= disc_lethal_r
+                };
+                if (dist <= disc_lethal_r && !start_inside_on_spawn) || trig_hit {
                     self.apply_lethal_hit(p_idx, Some(b_owner), "boomerang", false);
                 }
             }
+        }
+        for b in &mut self.boomerangs {
+            b.spawned_this_tick = false;
         }
     }
 
@@ -6088,10 +6100,16 @@ mod tests {
             "expected full-charge speedLimit=101.25 wu/s, got {}",
             b.speed_limit * d
         );
-        // Exact 0.75 wu spawn offset (spawned_this_tick deferred first Disc.FixedUpdate)
+        // Spawn offset 0.75 wu + 1 Disc.FixedUpdate() step on the release tick (Update -> FixedUpdate)
         assert!(
-            ((b.x - px_pre) * d - 0.75).abs() < 1e-3,
-            "expected spawn offset 0.75 wu, got {}",
+            (b.throw_timer - w.dt).abs() < 1e-4,
+            "expected throw_timer=dt after first Disc.FixedUpdate, got {}",
+            b.throw_timer
+        );
+        let expected_wu = 0.75 + (b.vx * d) * w.dt;
+        assert!(
+            ((b.x - px_pre) * d - expected_wu).abs() < 0.05,
+            "expected spawn+1step offset ~{expected_wu:.3} wu, got {:.3}",
             (b.x - px_pre) * d
         );
     }

@@ -76,15 +76,20 @@ def disc_fields(dd: dict, ad: dict) -> dict:
 
 
 def adopt_bot_throws(sim: SimCore, pa: dict, b: dict, snap_before_ids: set[int], ad: dict) -> None:
-    """The game's AI throws from Update with its own throwDirection, and its disc gets one physics
-    step on the spawn tick (spawns ~1.44 wu out instead of 0.75). Bridge/human throws don't do
-    this, and the sim matches those. Treat a bot's launch as part of its input: replace the sim's
-    freshly thrown disc with the recorded one, then let physics run from there."""
+    """Both controlled and AI throws run Player.ThrowDisc() in Update() followed by their first
+    Disc.FixedUpdate() on the same tick (verified 16/16 controlled + 158/158 AI in BfuBridge).
+    However, PlayerAI sets its own throwDirection/spinAngle internally via RotateSnapTo; replace
+    a bot's freshly thrown sim disc with the recorded launch state so downstream flight matches."""
     prev_ids = {d["id"] for d in pa.get("discs", [])}
     slot_of = owner_slots(b)
     bots = {int(p["id"]) for p in b["players"] if p.get("is_bot")}
-    new_real = [d for d in b.get("discs", []) if d["id"] not in prev_ids and d.get("movement") == "Throwing"
-                and int(d["owner_id"]) in bots and int(d["owner_id"]) in slot_of]
+    new_real = [
+        d for d in b.get("discs", [])
+        if d["id"] not in prev_ids
+        and d.get("movement") == "Throwing"
+        and int(d["owner_id"]) in slot_of
+        and (d.get("spawn_source") == "ThrowDisc_AI" or (d.get("spawn_source") is None and int(d["owner_id"]) in bots))
+    ]
     if not new_real:
         return
     snap = sim.get_snapshot()
