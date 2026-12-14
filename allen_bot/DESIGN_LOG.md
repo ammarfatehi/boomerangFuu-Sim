@@ -21,6 +21,8 @@ Update this whenever we decide something, even mid-tangent.
 
 Speed facts (`data/game_constants.json`): walk 8.46 u/s; dash 33 u/s x 0.2 s (6.6 u), cd 0.55 s, invuln 0.2 s; slash range 1.92 u, active 0.2 s, cd 0.66 s, lunge 18.9 u/s; disc tap 25.6 u/s, max charge 38.4 u/s, radius 0.41, pickup radius 1.24; round max 75 s.
 
+| D11 | 2026-12-13 | **Drop the far grid for v1.** Map input = near grid 15x15 + 16-32 rays (far sight) + my position + arena-ID one-hot (if Q1 = known maps) + zone. | Far-grid jobs already covered by rays, position, arena ID, player list, zone. Revisit if new maps appear or bot runs into dead ends. |
+
 ## Planned observation (v1 target)
 
 - **Me**: pos, vel, facing, holding disc, dash cd, slash cd, throw charge, dashing, slashing, stun timer, invuln timer, falling/fall timer, oob timer, zone distance.
