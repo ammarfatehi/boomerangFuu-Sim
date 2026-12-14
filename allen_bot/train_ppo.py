@@ -22,7 +22,8 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from allen_bot.env import ACTION_NVEC, AllenVecEnv
+from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
+from allen_bot.features import TOTAL_FEAT_DIM
 from allen_bot.policy import AllenPolicy, HIDDEN
 from allen_bot.reward import RewardCfg
 
@@ -243,6 +244,7 @@ def evaluate_vs(
         seed=seed,
         frame_skip=frame_skip,
         obs_version=2,
+        use_features=(policy.obs_dim == TOTAL_FEAT_DIM),
     )
     env.shaping_scale = 0.0
     obs = env.reset()

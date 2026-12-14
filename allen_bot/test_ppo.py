@@ -6,6 +6,7 @@ import numpy as np
 import torch
 
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
+from allen_bot.features import TOTAL_FEAT_DIM
 from allen_bot.policy import AllenPolicy
 from allen_bot.train_ppo import adapt_lr_for_kl, compute_masked_gae, ppo_update
 
@@ -13,14 +14,14 @@ from allen_bot.train_ppo import adapt_lr_for_kl, compute_masked_gae, ppo_update
 def test_env_obs_v2_and_dead_masks():
     env = AllenVecEnv(num_envs=8, learner_seats=3, frame_skip=2, seed=42, obs_version=2)
     obs = env.reset()
-    assert obs.shape == (24, OBS_DIM_V2)
+    assert obs.shape == (24, TOTAL_FEAT_DIM)
     assert np.isfinite(obs).all()
 
     saw_dead = False
     for _ in range(300):
         acts = np.stack([env.rng.integers(0, n, size=env.num_agents) for n in ACTION_NVEC], axis=-1)
         obs, rew, term, trunc, mask = env.step(acts)
-        assert obs.shape == (24, OBS_DIM_V2)
+        assert obs.shape == (24, TOTAL_FEAT_DIM)
         assert rew.shape == (24,)
         assert term.shape == (24,)
         assert mask.shape == (24,)
@@ -60,15 +61,15 @@ def test_masked_gae_no_leak_across_death():
 
 def test_dead_rows_zero_gradient_in_ppo_update():
     torch.manual_seed(0)
-    policy = AllenPolicy(hidden=64)
+    policy = AllenPolicy(hidden=64, obs_dim=TOTAL_FEAT_DIM)
     actor_opt = torch.optim.Adam(policy.actor_parameters(), lr=1e-3)
     critic_opt = torch.optim.Adam(policy.critic_parameters(), lr=1e-3)
 
     T, B = 8, 4
-    obs = torch.randn(T, B, OBS_DIM_V2)
+    obs = torch.randn(T, B, TOTAL_FEAT_DIM)
     acts = torch.zeros(T, B, 4, dtype=torch.int64)
     with torch.no_grad():
-        _, logp, _, _ = policy.get_action_and_value(obs.reshape(-1, OBS_DIM_V2), acts.reshape(-1, 4))
+        _, logp, _, _ = policy.get_action_and_value(obs.reshape(-1, TOTAL_FEAT_DIM), acts.reshape(-1, 4))
     logp = logp.reshape(T, B)
     adv = torch.randn(T, B)
     ret = torch.randn(T, B)
@@ -84,8 +85,8 @@ def test_dead_rows_zero_gradient_in_ppo_update():
     ret_dirty[:, 1:] = -1e6
 
     # Two identical copies: one with clean dead rows, one with huge garbage dead rows
-    p1 = AllenPolicy(hidden=64)
-    p2 = AllenPolicy(hidden=64)
+    p1 = AllenPolicy(hidden=64, obs_dim=TOTAL_FEAT_DIM)
+    p2 = AllenPolicy(hidden=64, obs_dim=TOTAL_FEAT_DIM)
     p1.load_state_dict(policy.state_dict())
     p2.load_state_dict(policy.state_dict())
 
@@ -111,13 +112,13 @@ def test_adaptive_kl_lr_and_extra_critic_epochs():
 
     # Critic-only extra epochs leave actor weights bit-identical
     torch.manual_seed(7)
-    p = AllenPolicy(hidden=64)
+    p = AllenPolicy(hidden=64, obs_dim=TOTAL_FEAT_DIM)
     actor_before = {k: v.clone() for k, v in p.state_dict().items() if k.startswith("actor_")}
     critic_before = {k: v.clone() for k, v in p.state_dict().items() if k.startswith("critic_")}
     a_opt = torch.optim.Adam(p.actor_parameters(), lr=1e-3)
     c_opt = torch.optim.Adam(p.critic_parameters(), lr=1e-3)
 
-    obs = torch.randn(16, OBS_DIM_V2)
+    obs = torch.randn(16, TOTAL_FEAT_DIM)
     acts = torch.zeros(16, 4, dtype=torch.int64)
     logp = torch.zeros(16)
     adv = torch.randn(16)
