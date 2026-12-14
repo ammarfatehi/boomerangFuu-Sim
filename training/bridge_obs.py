@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from training.agents import ACTION_DIM, OBS_DIM
+from training.agents import ACTION_DIM, OBS_DIM, OPP_V2_FIELDS, obs_dim_for_version
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = REPO_ROOT / "data"
@@ -852,8 +852,9 @@ class BridgeObsConverter:
         slot: int,
         *,
         coords_in_pd: bool = False,
+        obs_version: int = 1,
     ) -> np.ndarray:
-        """Convert a BfuBridge `tick` JSON payload into a `float32(179,)` obs for `slot`."""
+        """Convert a BfuBridge `tick` JSON payload into a `float32(179,)` (v1) or `(199,)` (v2) obs."""
         scale = 1.0 if coords_in_pd else self.inv_wu_per_pd
         rc = self.raycaster
         arena_w = rc.width
@@ -863,7 +864,8 @@ class BridgeObsConverter:
         cx = rc.cx
         cy = rc.cy
 
-        obs = np.zeros(OBS_DIM, dtype=np.float32)
+        obs = np.zeros(obs_dim_for_version(obs_version), dtype=np.float32)
+        v2 = obs_version == 2
 
         raw_players: list[dict[str, Any]] = list(tick_msg.get("players", []))
         if not raw_players:
@@ -957,6 +959,24 @@ class BridgeObsConverter:
                 "shield" in [str(x).lower() for x in o_powerups]
             )
             obs[off + 6] = 1.0 if has_shield else 0.0
+            if v2:
+                # Obs v2 per-opponent extras (sim.rs::write_observations_dim): facing, charge, is_aiming.
+                # The C# snapshot (recorder/mod/StateSnapshot.cs) carries up/aim_timer/is_aiming for every player.
+                off2 = OBS_DIM + i * OPP_V2_FIELDS
+                ofc_raw, ofs_raw = _extract_facing_vec(o)
+                ofc, ofs = self._to_arena_vec(ofc_raw, ofs_raw, 1.0, coords_in_pd)
+                obs[off2] = ofc
+                obs[off2 + 1] = ofs
+                if "aim_timer" in o:
+                    o_charge = float(o["aim_timer"]) / self.charge_max
+                elif "charge_level" in o:
+                    o_charge = float(o["charge_level"])
+                elif "aim_power" in o and o.get("is_aiming", False):
+                    o_charge = float(o["aim_power"])
+                else:
+                    o_charge = 0.0
+                obs[off2 + 2] = _clamp(o_charge, 0.0, 1.0)
+                obs[off2 + 3] = 1.0 if bool(o.get("is_aiming", False)) else 0.0
 
         # 3. Active boomerangs up to 12 slots sorted by distance (indices 50..134)
         me_player_id = me.get("id", slot)
@@ -1064,6 +1084,7 @@ def bridge_tick_to_obs(
     constants_dict: dict[str, Any] | None = None,
     *,
     coords_in_pd: bool = False,
+    obs_version: int = 1,
 ) -> np.ndarray:
     """Functional wrapper around `BridgeObsConverter.build_obs`."""
     converter = (
@@ -1071,7 +1092,7 @@ def bridge_tick_to_obs(
         if isinstance(arena_or_converter, BridgeObsConverter)
         else BridgeObsConverter(arena_or_converter, constants_dict=constants_dict)
     )
-    return converter.build_obs(tick_msg, slot, coords_in_pd=coords_in_pd)
+    return converter.build_obs(tick_msg, slot, coords_in_pd=coords_in_pd, obs_version=obs_version)
 
 
 def sim_action_to_bridge_cmd(

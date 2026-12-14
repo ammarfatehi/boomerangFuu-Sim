@@ -33,7 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from training.agents import ACTION_HIGH, ACTION_LOW, load_agent
+from training.agents import ACTION_HIGH, ACTION_LOW, agent_obs_version, load_agent
 from training.bridge_obs import (
     PLAYER_DIAMETER_WU,
     BridgeObsConverter,
@@ -292,7 +292,7 @@ class MockBfuBridgeServer:
                     "is_dashing": bool(p.get("dashing", False)),
                     "is_attacking": bool(p.get("slashing", False)),
                     "melee_timer": round(float(p.get("slash_timer", 0.0)), 5),
-                    "is_aiming": bool(p.get("charging", False)),
+                    "is_aiming": bool(p.get("is_aiming", p.get("charging", False))),
                     "aim_timer": round(aim_timer, 5),
                     "aim_power": round(float(p.get("charge_level", 0.0)), 5),
                     "is_shielded": bool(p.get("shield", False)),
@@ -791,7 +791,7 @@ def run_live_session(
 
             for slot, agent in agents_by_slot.items():
                 t0 = time.perf_counter_ns()
-                obs = converter.build_obs(msg, slot)
+                obs = converter.build_obs(msg, slot, obs_version=agent_obs_version(agent))
                 t1 = time.perf_counter_ns()
                 action = agent.act(obs)
                 t2 = time.perf_counter_ns()

@@ -29,7 +29,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.append(str(REPO_ROOT))
 
 from scripts.validate_agent import validate_agent_instance
-from training.agents import ACTION_HIGH, ACTION_LOW, load_agent
+from training.agents import ACTION_HIGH, ACTION_LOW, agent_obs_version, load_agent, obs_dim_for_version
 
 SEATS_PER_MATCH: int = 6
 DEFAULT_PAD_BOTS: tuple[str, ...] = ("bot:chaser", "bot:spammer", "bot:random")
@@ -365,7 +365,7 @@ def _run_single_match(
                     continue
                 obs = np.asarray(observations[agent_id], dtype=np.float32)
                 t0 = time.perf_counter_ns()
-                raw_act = entrant.agent.act(obs)
+                raw_act = entrant.agent.act(obs[: obs_dim_for_version(agent_obs_version(entrant.agent))])
                 elapsed_ms = (time.perf_counter_ns() - t0) / 1e6
 
                 ent_stats = stats_map[entrant.entrant_id]
@@ -547,7 +547,8 @@ def run_tournament(
     match_idx = 0
 
     # Reuse a single BoomerangFuEnv across all arenas and rounds via env.reset(options=...).
-    env = BoomerangFuEnv(arena_id=arenas[0], record_replay=save_replays)
+    # Obs v2 is a superset of v1: each entrant gets the first 179 or all 199 floats per its `obs_version`.
+    env = BoomerangFuEnv(arena_id=arenas[0], record_replay=save_replays, obs_version=2)
     try:
         for arena_id in arenas:
             for round_num in range(1, rounds_per_arena + 1):

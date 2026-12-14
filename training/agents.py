@@ -24,6 +24,27 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 OBS_DIM: int = 179
+# Obs v2 (opt-in via `obs_version = 2` on the agent class): v1's 179 floats unchanged, then
+# per opponent in the same nearest-first slot order as [15:50], 4 floats:
+# facing_cos, facing_sin, charge (0..1), is_aiming. 179 + 5 * 4 = 199.
+OPP_V2_FIELDS: int = 4
+OBS_DIM_V2: int = OBS_DIM + 5 * OPP_V2_FIELDS
+OBS_DIMS: dict[int, int] = {1: OBS_DIM, 2: OBS_DIM_V2}
+
+
+def obs_dim_for_version(version: int) -> int:
+    """Per-agent observation length for an obs version (1 -> 179, 2 -> 199)."""
+    try:
+        return OBS_DIMS[int(version)]
+    except KeyError:
+        raise ValueError(f"obs_version must be one of {sorted(OBS_DIMS)}, got {version!r}") from None
+
+
+def agent_obs_version(agent: Any) -> int:
+    """The obs version an agent declares via its `obs_version` attribute (default 1)."""
+    v = int(getattr(agent, "obs_version", 1) or 1)
+    obs_dim_for_version(v)
+    return v
 ACTION_DIM: int = 5
 ACTION_LOW: np.ndarray = np.array([-1.0, -1.0, 0.0, 0.0, 0.0], dtype=np.float32)
 ACTION_HIGH: np.ndarray = np.array([1.0, 1.0, 1.0, 1.0, 1.0], dtype=np.float32)
@@ -33,11 +54,13 @@ ACTION_HIGH: np.ndarray = np.array([1.0, 1.0, 1.0, 1.0, 1.0], dtype=np.float32)
 _OBS_CLIP_LIMIT: float = 100.0
 
 
-def prepare_obs(obs: np.ndarray, *, clip_limit: float = _OBS_CLIP_LIMIT) -> np.ndarray:
-    """Validate and coerce an observation vector to a finite float32 (179,) array."""
+def prepare_obs(
+    obs: np.ndarray, *, clip_limit: float = _OBS_CLIP_LIMIT, obs_dim: int = OBS_DIM
+) -> np.ndarray:
+    """Validate and coerce an observation vector to a finite float32 (obs_dim,) array."""
     arr = np.asarray(obs, dtype=np.float32).reshape(-1)
-    if arr.shape[0] != OBS_DIM:
-        raise ValueError(f"Expected observation of length {OBS_DIM}, got shape {obs.shape}")
+    if arr.shape[0] != obs_dim:
+        raise ValueError(f"Expected observation of length {obs_dim}, got shape {np.shape(obs)}")
     arr = np.nan_to_num(arr, nan=0.0, posinf=clip_limit, neginf=-clip_limit)
     return np.clip(arr, -clip_limit, clip_limit).astype(np.float32, copy=False)
 
@@ -71,7 +94,12 @@ def clip_action(action: np.ndarray) -> np.ndarray:
 
 
 class BaseAgent(ABC):
-    """Minimal submission interface required by the validator and tournament runner."""
+    """Minimal submission interface required by the validator and tournament runner.
+
+    Set `obs_version = 2` on a subclass to receive the 199-float v2 observation.
+    """
+
+    obs_version: int = 1
 
     @abstractmethod
     def act(self, obs: np.ndarray) -> np.ndarray:

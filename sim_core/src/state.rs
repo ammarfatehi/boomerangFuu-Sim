@@ -10,6 +10,9 @@ pub const MAX_BOOMERANGS: usize = 12;
 pub const MAX_BOOKS: usize = 4;
 pub const MAX_EXPLOSIONS: usize = 8;
 pub const OBS_DIM: usize = 179;
+/// Obs v2: per-opponent extra fields appended after the v1 vector (facing cos/sin, charge, is_aiming).
+pub const OPP_V2_FIELDS: usize = 4;
+pub const OBS_DIM_V2: usize = OBS_DIM + (NUM_PLAYERS - 1) * OPP_V2_FIELDS; // 199
 pub const ACTION_DIM: usize = 5;
 pub const AIM_ROT_QUEUE_LEN: usize = 10;
 
