@@ -360,3 +360,38 @@ def test_vec_sim_core_step_into_matches_step() -> None:
         b.step_into(act, *bufs[:7], bufs[0])  # final_obs aliases obs
     with pytest.raises(TypeError):
         b.step_into(act, *bufs[:7], bufs[0].astype(np.float64))
+
+
+@pytest.mark.parametrize("obs_version", [1, 2])
+def test_vec_sim_core_frame_skip_equals_repeated_single_steps(obs_version: int) -> None:
+    """frame_skip=k == k plain steps with the same actions (rewards/tick stats summed,
+    stop at episode end), with Rust bots acting every tick and auto-reset."""
+    constants_json, arena_jsons, _ = _load_constants_and_arenas()
+    k = 4
+    rng = np.random.default_rng(1)
+    episodes = 0
+    for env_seed, arena_idx in ((3, 0), (4, 17), (5, 40)):
+        kw = dict(seed=env_seed, obs_version=obs_version)
+        a = VecSimCore(constants_json, [arena_jsons[arena_idx]], 1, **kw)
+        b = VecSimCore(constants_json, [arena_jsons[arena_idx]], 1, **kw)
+        bt = np.array([[0, 0, 1, 2, 3, 2]], dtype=np.int32)
+        a.set_bot_types(bt)
+        b.set_bot_types(bt)
+        for _ in range(1200):
+            act = rng.uniform(-1, 1, size=(1, 6, 5)).astype(np.float32)
+            got = a.step(act, frame_skip=k)
+            rew = np.zeros((1, 6), np.float32)
+            stats = None
+            for j in range(k):
+                ref = list(b.step(act))
+                rew = ref[1] if j == 0 else rew + ref[1]
+                stats = ref[6] if j == 0 else stats + ref[6]
+                if ref[3][0] or ref[4][0]:
+                    episodes += 1
+                    break
+            ref[1], ref[6] = rew, stats
+            for r, g in zip(ref, got):
+                np.testing.assert_array_equal(r, g)
+    assert episodes >= 2  # early stop + auto-reset inside a skip were exercised
+    with pytest.raises(ValueError):
+        a.step(act, frame_skip=0)

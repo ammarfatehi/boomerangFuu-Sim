@@ -4627,6 +4627,12 @@ impl SimWorld {
     /// nearest-first slot order as [15:50]) 4 floats: facing cos, facing sin,
     /// charge (charge_timer / max_charge_time, clamped 0..1), is_aiming.
     pub fn write_observations_dim(&self, out: &mut [f32], obs_dim: usize) {
+        self.write_observations_seats(out, obs_dim, [true; NUM_PLAYERS]);
+    }
+
+    /// `write_observations_dim` for only the seats flagged in `seats`; other seats' rows in
+    /// `out` are left untouched. Used by frame-skip to refresh built-in bots' obs cheaply.
+    pub fn write_observations_seats(&self, out: &mut [f32], obs_dim: usize, seats: [bool; NUM_PLAYERS]) {
         debug_assert!(obs_dim == OBS_DIM || obs_dim == OBS_DIM_V2);
         debug_assert!(out.len() >= NUM_PLAYERS * obs_dim);
         let v2 = obs_dim == OBS_DIM_V2;
@@ -4659,6 +4665,9 @@ impl SimWorld {
         let grid = &self.arena.grid;
 
         for agent_idx in 0..NUM_PLAYERS {
+            if !seats[agent_idx] {
+                continue;
+            }
             let base = agent_idx * obs_dim;
             let obs = &mut out[base..base + obs_dim];
             obs.fill(0.0);

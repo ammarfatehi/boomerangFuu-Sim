@@ -73,7 +73,8 @@ def bench_vec(args: argparse.Namespace) -> None:
     rng = np.random.default_rng(7)
     pool = rng.uniform([-1, -1, 0, 0, 0], [1, 1, 1, 1, 1], size=(16, args.envs, 6, 5)).astype(np.float32)
     bt = np.zeros((args.envs, 6), dtype=np.int32)
-    bt[:, 1:] = 1  # opponents driven by built-in Rust bots
+    if not args.self_play:
+        bt[:, 1:] = 1  # opponents driven by built-in Rust bots
     vec.set_bot_types(bt)
     n = args.envs
     iters = max(50, args.steps * 4 // n)
@@ -89,7 +90,8 @@ def bench_vec(args: argparse.Namespace) -> None:
         if i % 31 == 0:
             h.update(out[0].tobytes())
     dt = time.perf_counter() - t0
-    print(f"VecSimCore.step      n={n:<4d} t={threads:>3s} {iters * n / dt:10.0f} env-steps/s"
+    mode = "self-play" if args.self_play else "vs-bots"
+    print(f"[{mode}] VecSimCore.step      n={n:<4d} t={threads:>3s} {iters * n / dt:10.0f} env-steps/s"
           f"  obs_sha={h.hexdigest()[:12]}")
 
     if hasattr(vec, "step_into"):
@@ -107,12 +109,25 @@ def bench_vec(args: argparse.Namespace) -> None:
         dt = time.perf_counter() - t0
         print(f"VecSimCore.step_into n={n:<4d} t={threads:>3s} {iters * n / dt:10.0f} env-steps/s")
 
+        fs = args.frame_skip
+        if fs > 1:
+            it_fs = max(20, iters // fs)
+            t0 = time.perf_counter()
+            for i in range(it_fs):
+                vec.step_into(pool[i & 15], *bufs, frame_skip=fs)
+            dt = time.perf_counter() - t0
+            dec = it_fs * n / dt
+            print(f"  step_into frame_skip={fs}        {dec * fs:10.0f} ticks/s  {dec:9.0f} decisions/s")
+
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--steps", type=int, default=20000)
     ap.add_argument("--envs", type=int, default=64)
     ap.add_argument("--arena", default="rooms")
+    ap.add_argument("--self-play", action="store_true",
+                    help="all 6 seats are learner seats (default: seat 0 learner, 5 Rust bots)")
+    ap.add_argument("--frame-skip", type=int, default=4, help="action repeat for the step_into row")
     ap.add_argument("--only", choices=["single", "vec"], default=None)
     args = ap.parse_args()
     if args.only == "single":
@@ -131,7 +146,8 @@ def main() -> None:
             env.pop("RAYON_NUM_THREADS", None)
         subprocess.run(
             [sys.executable, __file__, "--only", "vec", "--steps", str(args.steps),
-             "--envs", str(envs), "--arena", args.arena],
+             "--envs", str(envs), "--arena", args.arena, "--frame-skip", str(args.frame_skip)]
+            + (["--self-play"] if args.self_play else []),
             env=env, check=True,
         )
 
