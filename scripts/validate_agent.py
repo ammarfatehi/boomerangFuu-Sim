@@ -39,6 +39,7 @@ from training.agents import (
     obs_dim_for_version,
     load_agent,
 )
+from training.map_info import call_round_start, wants_map_state
 
 BOUNDS_EPS: float = 1e-5
 
@@ -223,6 +224,8 @@ def run_live_env_check(
     try:
         observations, _ = env.reset(seed=seed)
         _safe_reset(agent)
+        map_info = env.get_map_info()
+        call_round_start(agent, map_info)
         bot_classes = [bfu_bots.ChaserBot, bfu_bots.BoomerangSpammerBot, bfu_bots.RandomBot]
         bot_rng = np.random.default_rng(seed + 7919)
         opponents = {
@@ -240,6 +243,8 @@ def run_live_env_check(
             for agent_id in env.agents:
                 obs = np.asarray(observations[agent_id], dtype=np.float32)
                 if agent_id == "player_0":
+                    if wants_map_state(agent):
+                        agent.observe_map(env.get_map_state(map_info))
                     act = agent.act(obs[:agent_dim])
                     err = validate_single_action(act, f"live_env_tick_{ticks}")
                     if err is not None:

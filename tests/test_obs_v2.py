@@ -155,3 +155,70 @@ def test_agents_get_obs_for_their_version() -> None:
     obs, _ = env.reset(seed=1)
     assert obs["player_0"].shape == (OBS_DIM_V2,)
     assert env.observation_space("player_0").shape == (OBS_DIM_V2,)
+
+
+# ---- map_info / map_state -------------------------------------------------------------------
+
+class _MapAgent:
+    def __init__(self) -> None:
+        self.infos: list[dict] = []
+        self.states: list[dict] = []
+
+    def on_round_start(self, map_info: dict) -> None:
+        self.infos.append(map_info)
+
+    def observe_map(self, map_state: dict) -> None:
+        self.states.append(map_state)
+
+    def act(self, obs: np.ndarray) -> np.ndarray:
+        return np.zeros(5, dtype=np.float32)
+
+
+def test_map_info_contents_and_json() -> None:
+    from training.map_info import MAP_INFO_SCHEMA_VERSION, build_map_info
+
+    arena = load_arena_dict("maze")
+    info = build_map_info(arena, load_game_constants())
+    json.dumps(info)
+    assert info["schema_version"] == MAP_INFO_SCHEMA_VERSION and info["arena_id"] == "maze"
+    for k in ("solid_walls", "lethal_hazards", "breakable_props", "player_spawns", "moving_walls", "switches", "zone"):
+        assert k in info
+    assert info["solid_walls"] == arena["solid_walls"] and len(info["moving_walls"]) == 3
+    # obs_scales map obs back to arena units: opponent dx * size_x == world dx.
+    assert info["obs_scales"]["rel_dx"] == pytest.approx(info["size"][0])
+
+
+def test_map_hooks_validator_and_tournament(tmp_path) -> None:
+    agent = _MapAgent()
+    report = validate_agent_instance(agent, agent_label="map", benchmark_iters=20, with_env=True, env_max_steps=30)
+    assert report.passed, report.errors
+    assert len(agent.infos) == 1 and agent.infos[0]["schema_version"] == 1
+    assert len(agent.states) >= 10 and "zone_radius_norm" in agent.states[0]
+    # Plain agents without hooks are unaffected (covered by the existing suite).
+
+
+def test_map_state_sim_vs_bridge_parity() -> None:
+    from training.map_info import build_map_info, map_state_from_bridge_tick, map_state_from_sim_snapshot
+
+    constants = load_game_constants()
+    arena = load_arena_dict("maze")
+    info = build_map_info(arena, constants)
+    sim = SimCore(json.dumps(constants), json.dumps(arena), 4, 6, False, False)
+    conv = BridgeObsConverter(arena, constants_dict=constants)
+    rng = np.random.default_rng(3)
+    sim.reset(4)
+    for t in range(60):
+        sim.step(_actions(rng, t))
+        snap = sim.get_snapshot()
+        s = map_state_from_sim_snapshot(snap, info)
+        tick = MockBfuBridgeServer.snapshot_to_bridge_tick(
+            snap, arena, tick=t, round_num=1, scene_name="maze", active_players=6, controlled_slots={0}
+        )
+        b = map_state_from_bridge_tick(tick, info, conv, float(conv.build_obs(tick, 0)[178]))
+        assert b["broken_prop_ids"] == s["broken_prop_ids"]
+        assert b["zone_radius_norm"] == pytest.approx(s["zone_radius_norm"], abs=2e-3)
+        assert len(b["moving_walls"]) == len(s["moving_walls"]) == 3
+        for mb, ms in zip(*(sorted(x["moving_walls"], key=lambda m: m["wall_index"]) for x in (b, s)), strict=True):
+            assert mb["wall_index"] == ms["wall_index"]
+            assert (mb["x"], mb["y"]) == pytest.approx((ms["x"], ms["y"]), abs=2e-3)
+        assert b["switch_cooldowns"] == pytest.approx(s["switch_cooldowns"], abs=1e-4)

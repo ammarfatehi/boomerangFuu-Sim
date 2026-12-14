@@ -34,6 +34,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from training.agents import ACTION_HIGH, ACTION_LOW, agent_obs_version, load_agent
+from training.map_info import build_map_info, call_round_start, map_state_from_bridge_tick, wants_map_state
 from training.bridge_obs import (
     PLAYER_DIAMETER_WU,
     BridgeObsConverter,
@@ -371,6 +372,19 @@ class MockBfuBridgeServer:
             "discs": discs_payload,
             "books": books_payload,
             "broken_props": broken_props_payload,
+            "moving_obstacles": [
+                {
+                    "name": f"moving_wall_{m['wall_index']}",
+                    "pos": [
+                        round(v, 5)
+                        for v in arena_pos_to_unity_wu(float(m["x"]), float(m["y"]), arena_dict, wu_per_pd=wu)
+                    ],
+                    "state": str(m.get("state", "")),
+                    "move_percent": round(float(m.get("move_percent", 0.0)), 5),
+                }
+                for m in snap.get("moving_walls", [])
+            ],
+            "switches": [{"cooldown": round(float(c), 5)} for c in snap.get("switch_cooldowns", [])],
             "events": list(snap.get("events", [])),
         }
 
@@ -748,6 +762,8 @@ def run_live_session(
         print(f"subscribe -> {sub_res}")
 
         last_tick_num = -1
+        need_map_info = True
+        map_info = build_map_info(arena_dict, constants)
         while max_ticks <= 0 or ticks_processed < max_ticks:
             msg = client.recv()
             t_tick_start = time.perf_counter_ns()
@@ -775,6 +791,8 @@ def run_live_session(
                     arena_id = new_aid
                     arena_dict = load_arena_dict(new_aid)
                     converter = BridgeObsConverter(arena_dict, constants_dict=constants)
+                    map_info = build_map_info(arena_dict, constants)
+                    need_map_info = True
                     current_scene = msg_scene
                 except ValueError:
                     current_scene = msg_scene
@@ -784,7 +802,13 @@ def run_live_session(
                     if hasattr(agent, "reset") and callable(agent.reset):
                         agent.reset()
                     prev_states[slot] = {"dash": False, "attack": False, "throw_held": False}
+                need_map_info = True
             last_tick_num = tick
+            if need_map_info:
+                for agent in agents_by_slot.values():
+                    call_round_start(agent, map_info)
+                need_map_info = False
+            map_state: dict[str, Any] | None = None
 
             if save_replay_path is not None:
                 replay_frames.append(bridge_tick_to_replay_frame(msg, converter))
@@ -792,6 +816,10 @@ def run_live_session(
             for slot, agent in agents_by_slot.items():
                 t0 = time.perf_counter_ns()
                 obs = converter.build_obs(msg, slot, obs_version=agent_obs_version(agent))
+                if wants_map_state(agent):
+                    if map_state is None:
+                        map_state = map_state_from_bridge_tick(msg, map_info, converter, float(obs[178]))
+                    agent.observe_map(map_state)
                 t1 = time.perf_counter_ns()
                 action = agent.act(obs)
                 t2 = time.perf_counter_ns()

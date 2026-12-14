@@ -339,6 +339,18 @@ class BoomerangFuEnv(ParallelEnv):
         """Return a deep copy of the active arena JSON dictionary."""
         return copy.deepcopy(self._arenas_dict[self.arena_id])
 
+    def get_map_info(self) -> dict[str, Any]:
+        """Static raw map data for the current arena (see `training/map_info.py`)."""
+        from training.map_info import build_map_info
+
+        return build_map_info(self._arenas_dict[self.arena_id], self._constants_dict)
+
+    def get_map_state(self, map_info: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Per-tick dynamic map state (broken props, moving walls, switches, zone)."""
+        from training.map_info import map_state_from_sim_snapshot
+
+        return map_state_from_sim_snapshot(self._sim.get_snapshot(), map_info or self.get_map_info())
+
     def get_constants_dict(self) -> dict[str, Any]:
         """Return a deep copy of the loaded game constants dictionary."""
         return copy.deepcopy(self._constants_dict)

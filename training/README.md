@@ -45,6 +45,15 @@ Every agent controls one seat (`player_0` .. `player_5`) in `bfu_sim.env.Boomera
 
 **Obs versions.** v1 (179 floats) is the default and is unchanged. An agent opts into v2 with a class attribute `obs_version = 2`; it then receives 199 floats: the v1 vector unchanged at `[0:179]`, followed by per-opponent `facing_cos, facing_sin` (opponent's facing/aim direction, same convention as self `[4:6]`), `charge_level` (`charge_timer / max_charge_time`, clamped `0..1`, same scale as self `[9]`) and `is_aiming` (`1.0` once a held throw passes the game's 0.10 s aim threshold, i.e. Unity `Actor.IsAiming`). `has_boomerang` per opponent stays at `[15 + 7i + 5]`. `validate_agent.py`, `run_tournament.py` and `run_live_game.py` read `obs_version` and pass the matching obs; `BoomerangFuEnv(obs_version=2)`, `SimCore(..., obs_version=2)` and `VecSimCore(..., obs_version=2)` produce v2 directly, and `BridgeObsConverter.build_obs(..., obs_version=2)` produces it from live game ticks (BfuBridge already sends `up`, `aim_timer`, `is_aiming` for every player).
 
+### Map Data (`map_info` / `map_state`, optional, raw)
+
+**Rule:** every agent may use full raw map data and encode it however it likes. Two optional hooks (agents without them keep working):
+
+- `on_round_start(self, map_info: dict)` — called once per round after reset, before the first `act()`. Built by `training/map_info.py::build_map_info` from `data/arenas/<id>.json` (the same data `sim_core` simulates): `schema_version`, `arena_id`, `bounds`, `center`, `size`, `diag`, `player_radius`, `solid_walls`, `breakable_props`, `lethal_hazards` (water/pits), `floor_shapes`, `wet_floor_shapes`, `player_spawns`, `powerup_spawns`, `moving_walls`, `switches`, `teleportals`, `zone` (center, initial radius, sudden-death start/shrink rate/min radius, max round time), `ray_dirs`, and `obs_scales` (multiply an obs-normalized value by these to get arena units, e.g. opponent `dx * obs_scales.rel_dx`). All coordinates are arena units (1 = player diameter) in the same canonical frame as the obs.
+- `observe_map(self, map_state: dict)` — called every tick just before `act()` with the dynamic map: `zone_radius`, `zone_radius_norm`, `is_shrinking`, `broken_prop_ids`, `moving_walls` (`wall_index, x, y, state, move_percent`), `switch_cooldowns`.
+
+Both are delivered identically by `BoomerangFuEnv` (`get_map_info()`, `get_map_state()`), `validate_agent.py`, `run_tournament.py` and `run_live_game.py`. In the real game the BfuBridge tick already carries `broken_props`, `zone_radius`, `moving_obstacles` and `switches`; live moving obstacles are matched to `wall_index` by nearest path.
+
 ### Action Vector (`np.ndarray`, shape `(5,)`, `float32`)
 
 | Index | Name | Bounds | Meaning |
