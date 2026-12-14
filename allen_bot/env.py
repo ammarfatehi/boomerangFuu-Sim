@@ -129,6 +129,9 @@ class AllenVecEnv:
         N, L = self.N, self.L
         wh = self.arena_wh[np.asarray(self.vec.get_arena_indices())]
         a5 = decode_actions(learner_actions).reshape(N, L, 5)
+        if getattr(self, "_decode_override", None) is not None:  # eval_submission: raw float actions
+            a5 = self._decode_override.reshape(N, L, 5)
+            self._decode_override = None
         if self.is_snap.any():  # snapshot opponents decide at the same rate as the learner and hold
             e_idx, s_idx = np.nonzero(self.is_snap)
             self.snap_act[e_idx, s_idx] = self.pool.act(self.obs[e_idx, s_idx], e_idx, s_idx, self.snap_idx[e_idx, s_idx])

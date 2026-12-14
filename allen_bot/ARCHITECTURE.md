@@ -225,8 +225,8 @@ The tournament agent will be a custom Python class: numpy LSTM forward (no torch
 (hold each decision 2 ticks), and decoding of MultiDiscrete into the 5-float action. Validate with
 `scripts/validate_agent.py --agent allen_bot/submission.py:AllenBot --with-env`.
 
-**Status (2026-12-13):** PASS on all 5 checks (interface, stress, determinism, CPU latency, live env), using v2/best.pt
-weights. Latency mean 0.36 ms, **p95 1.03 ms**, max 1.6 ms (budget 5 ms). Torch parity: max |logit diff| 3e-6.
+**Status (2026-12-13):** PASS on all 5 checks (interface, stress, determinism, CPU latency, live env). **Shipped weights:
+v3 @ 32M, greedy** (see iteration log). Initially shipped v2/best.pt. Latency mean 0.36 ms, **p95 1.03 ms**, max 1.6 ms (budget 5 ms). Torch parity: max |logit diff| 3e-6.
 Perf bugs fixed on the way: `np.sqrt(2.0)` float64 scalar upcast all activations to float64 under NumPy 2 (3.5x slower);
 pre-transposed contiguous weights; fused LSTM matmul; BLAS pinned to 1 thread. Determinism: the RNG is re-seeded on `reset()`.
 
@@ -323,3 +323,21 @@ Lessons:
 3. **Self-play pool (30%) + fixed shaping hurt so far** (v4 < its init, v5 < its init). Past-self opponents are
    currently weaker/more erratic than the scripted mix, so they dilute pressure. Revisit once the policy beats the scripted bots.
 -> v4, v5 stopped; v3 continues as the main line.
+
+**v3 later checkpoints** (league_eval, greedy): 32M **10.9% vs aimbots / 24.4% vs chasers** (k/seat 1.15);
+36M 5.0-8.8% / 17.3-20.2%; 40M (training eval) 1.8% / 19.8%. Plateau with oscillation once shaping hits 0 -> pick by eval, not recency.
+
+**SHIPPED: v3 @ 32M, greedy** -> `allen_bot/weights.npz`, `AllenBot(greedy=True)`.
+- Official validator: PASS, p95 0.76 ms.
+- End-to-end check (`eval_submission.py`, the actual numpy bot, one instance per match, own action-repeat, 1 vs 5):
+  **8.1% vs aimbots (0.56 kills), 25.0% vs chasers (1.20 kills)**, matching the torch evals. Chance = 16.7%.
+- vs the first ship (v2 best: 3.4% / 10.0%): ~2.5x on both.
+
+### Where we stand / next levers (ranked)
+1. **Beat aimbots** (8% vs 16.7% chance). They parry instantly and lead-aim. Candidates: train with a higher aimbot share and
+   skill (curriculum toward skill 1.0); 32 stick directions (aim precision, Section 5).
+2. **Plateau after shaping=0.** Lower LR late (we run cosine over 60M) and/or keep a small floor (0.1) on the DAgger line.
+3. **Asymmetric critic** with privileged state (explained variance fell to ~0.4-0.5 as play diversified). Needs a batched
+   raw-state API from the sim (shared infra -> `main`).
+4. **Self-play pool**: revisit once we beat the scripted bots (premature now; see lessons).
+5. Dead-row waste (32%): patch PuffeRL masks for ~1.4x throughput.
