@@ -47,7 +47,7 @@ Speed facts (`data/game_constants.json`): walk 8.46 u/s; dash 33 u/s x 0.2 s (6.
 
 ## Parked ideas (tangents to revisit)
 
-- "Brightness" future-trajectory heatmap of discs on the grid (needs CNN; revisit if bot dies to bounce shots).
+- "Brightness" future-trajectory heatmap of discs: **put it on the NEAR grid as a danger channel** (bright = arrives soon), not the far grid (4 u cells too coarse to dodge a 0.8 u disc; far discs already in the list). Main value: wall-bounce shots the list can't express. Run as an A/B experiment after step 3. Caveat: returning discs steer to owner, so the prediction can lie; needs per-disc rollout in Rust. (Discussed 2026-12-13; far grid stays dropped per D11.)
 - Reward shaping early (hits, pickups), annealed off later.
 - Small MLP + LSTM policy.
 
