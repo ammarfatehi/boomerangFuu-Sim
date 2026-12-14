@@ -270,13 +270,15 @@ impl SimWorld {
         }
 
         // 2b. Trigger callbacks from the previous physics step land before this tick's movement:
-        // active MeleeCollider / DisarmCollider checks (prop break, clash, parry, shield break, kill, disarm)
+        // active MeleeCollider / DisarmCollider checks (prop break, parry, shield break, kill, disarm)
+        // followed by MeleeCollider-vs-MeleeCollider clashes (Actor.cs:1895-1923, Player.cs:2289-2319).
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
             }
             self.step_player_slash_active(i, swing_live[i].0, swing_live[i].1, &swing_live, &invuln_at_start);
         }
+        self.step_melee_clashes(&swing_live);
         // Advance melee/disarm phase timers AFTER all slots' contact checks so slot 0's new swing
         // cannot become active for slot > 0 in the same step.
         for i in 0..NUM_PLAYERS {
@@ -2433,57 +2435,6 @@ impl SimWorld {
                     damage_check = true;
                 }
 
-                // 1. Melee-vs-Melee clash (Actor.cs:1691, 1896-1924)
-                if swing_live[target_idx].0
-                    && self.is_in_melee_polygon(idx, tx, ty, damage_r)
-                {
-                    let to_att_x = ax - tx;
-                    let to_att_y = ay - ty;
-                    let to_att_len = (to_att_x * to_att_x + to_att_y * to_att_y).sqrt().max(1e-5);
-                    let t_fwd_x = self.players[target_idx].facing.cos();
-                    let t_fwd_y = self.players[target_idx].facing.sin();
-                    let dot_target_fwd = (to_att_x / to_att_len) * t_fwd_x + (to_att_y / to_att_len) * t_fwd_y;
-                    // Actor.OnDamageColliderTriggered spares an attacking victim only when the attacker is in
-                    // front of it (Dot(toAttacker, up) > 0); otherwise the slash kills (Maze r51 t214).
-                    if dot_target_fwd > 0.0 {
-                        // Both clash & bounce back (36 wu, 0.4s pushback, 0.4s stun)
-                        let dir_ab_x = (tx - ax) / to_att_len;
-                        let dir_ab_y = (ty - ay) / to_att_len;
-                        let ts_a = self.players[idx].time_scaler;
-                        let ts_b = self.players[target_idx].time_scaler;
-                        self.players[idx].deflected_player_timers[target_idx] = DEFLECT_PHYSICS_FRAMES;
-                        self.players[target_idx].deflected_player_timers[idx] = DEFLECT_PHYSICS_FRAMES;
-
-                        for &(pi, push_x, push_y) in &[
-                            (idx, -dir_ab_x * 36.0 * ts_a, -dir_ab_y * 36.0 * ts_a),
-                            (target_idx, dir_ab_x * 36.0 * ts_b, dir_ab_y * 36.0 * ts_b),
-                        ] {
-                            self.players[pi].slashing = false;
-                            self.players[pi].slash_phase_timer = 0.0;
-                            self.players[pi].slash_cd = self.constants.slash.cooldown_s * 1.2;
-                            if self.players[pi].attacks_left > 0 {
-                                self.players[pi].attacks_left = 0;
-                                self.players[pi].is_cooling_attack = true;
-                                self.players[pi].slash_cd = 0.15;
-                            }
-                            self.stop_lunge(pi, true);
-                            self.players[pi].vx = 0.0;
-                            self.players[pi].vy = 0.0;
-                            self.start_pushback(pi, push_x, push_y, 0.4, 0.4);
-                        }
-                        self.events.push(SimEvent {
-                            event_type: "clash",
-                            tick: self.tick,
-                            killer_id: Some(idx as u8),
-                            victim_id: Some(target_idx as u8),
-                            cause: None,
-                            x: tx,
-                            y: ty,
-                        });
-                        continue;
-                    }
-                }
-
                 // Do NOT mark permanently hit if target is currently dashing/invulnerable!
                 if self.players[target_idx].dashing
                     || invuln_at_start[target_idx]
@@ -2492,9 +2443,15 @@ impl SimWorld {
                     continue;
                 }
 
-                // 2. ShieldCollider hit (Player.cs:2435-2449, Actor.cs:1896-1924)
+                // 2. ShieldCollider hit (Player.cs:2386-2450, Actor.cs:1896-1924)
                 if self.players[target_idx].has_powerup(PowerUpKind::Shield) {
-                    if self.is_in_melee_polygon(idx, tx, ty, shield_r) {
+                    // Player.OnShieldColliderTriggered (Player.cs:2392): attacking victim facing the
+                    // attacker's MeleeCollider rejects the shield hit (MeleeCollider clash handles it).
+                    let t_fwd_x = self.players[target_idx].facing.cos();
+                    let t_fwd_y = self.players[target_idx].facing.sin();
+                    let shield_blocked_by_attack = swing_live[target_idx].0
+                        && (mc_x - tx) * t_fwd_x + (mc_y - ty) * t_fwd_y > 0.0;
+                    if !shield_blocked_by_attack && self.is_in_melee_polygon(idx, tx, ty, shield_r) {
                         let ddx = tx - ax;
                         let ddy = ty - ay;
                         let dl = (ddx * ddx + ddy * ddy).sqrt().max(1e-5);
@@ -2527,8 +2484,10 @@ impl SimWorld {
                         self.players[idx].vx = 0.0;
                         self.players[idx].vy = 0.0;
                         self.start_pushback(idx, -ux * 24.0 * ts_a, -uy * 24.0 * ts_a, 0.4, 0.4);
-                        continue;
                     }
+                    // Player.OnDamageColliderTriggered (Player.cs:2246): shielded players never take
+                    // DamageCollider hits.
+                    continue;
                 }
 
                 // 3. Unshielded DamageCollider melee kill (r = 0.9975 + 0.01 / d). Actor.OnDamageColliderTriggered:
@@ -2619,6 +2578,100 @@ impl SimWorld {
                         cause: Some("slash"),
                         x: tx,
                         y: ty,
+                    });
+                }
+            }
+        }
+    }
+
+    /// MeleeCollider-vs-MeleeCollider OnTriggerEnter2D (`Actor.cs:1785, 1837, 1895-1923`,
+    /// `Player.cs:2289-2319`). Each slashing player independently tests overlap of its 9-vertex
+    /// MeleeCollider polygon against another slashing player's MeleeCollider polygon, checks LOS
+    /// from self to other's MeleeCollider transform, and bounces back (36 wu, 0.4s pushback/stun)
+    /// when `Dot((self - other_mc).norm, other.up) >= -0.25`.
+    /// Runs after DamageCollider/ShieldCollider hits because `DeflectCollider` yields one
+    /// FixedUpdate before adding to `deflectedColliders` (`Actor.cs:1939`), so a same-tick kill
+    /// on a player facing away is not blocked, while a surviving player still bounces back.
+    fn step_melee_clashes(&mut self, swing_live: &[(bool, bool); NUM_PLAYERS]) {
+        let mut active_count = 0usize;
+        let mut polys = [[(0.0f32, 0.0f32); 9]; NUM_PLAYERS];
+        let mut mc_pos = [(0.0f32, 0.0f32); NUM_PLAYERS];
+        for i in 0..NUM_PLAYERS {
+            if swing_live[i].0 {
+                active_count += 1;
+                polys[i] = self.attack_polygon_world_verts(i, false);
+                mc_pos[i] = self.attack_collider_pos(i, false);
+            }
+        }
+        if active_count < 2 {
+            return;
+        }
+        let mut clashed = [[false; NUM_PLAYERS]; NUM_PLAYERS];
+        for i in 0..NUM_PLAYERS {
+            if !swing_live[i].0 || !self.players[i].alive {
+                continue;
+            }
+            let ix = self.players[i].x;
+            let iy = self.players[i].y;
+            for j in 0..NUM_PLAYERS {
+                if j == i || !swing_live[j].0 {
+                    continue;
+                }
+                if self.players[i].deflected_player_timers[j] > 0 {
+                    continue;
+                }
+                if !crate::geom::convex_polygons_overlap(&polys[i], &polys[j]) {
+                    continue;
+                }
+                let (mc_jx, mc_jy) = mc_pos[j];
+                // Actor.cs:1785, 1837 & Player.cs:2291: raycast from self to other's MeleeCollider.
+                if self.segment_blocked_by_wall(ix, iy, mc_jx, mc_jy) {
+                    continue;
+                }
+                let dx = ix - mc_jx;
+                let dy = iy - mc_jy;
+                let len = (dx * dx + dy * dy).sqrt().max(1e-5);
+                let j_fx = self.players[j].facing.cos();
+                let j_fy = self.players[j].facing.sin();
+                let dot_j = (dx / len) * j_fx + (dy / len) * j_fy;
+                // Actor.cs:1895: !(Dot((base.pos - collider.pos).normalized, collider.up) < -0.25f)
+                if dot_j >= -0.25 {
+                    let ts_i = self.players[i].time_scaler;
+                    let push_x = (dx / len) * 36.0 * ts_i;
+                    let push_y = (dy / len) * 36.0 * ts_i;
+                    self.players[i].deflected_player_timers[j] = DEFLECT_PHYSICS_FRAMES;
+                    self.players[i].slashing = false;
+                    self.players[i].slash_phase_timer = 0.0;
+                    self.players[i].slash_cd = self.constants.slash.cooldown_s * 1.2;
+                    if self.players[i].attacks_left > 0 {
+                        self.players[i].attacks_left = 0;
+                        self.players[i].is_cooling_attack = true;
+                        self.players[i].slash_cd = 0.15;
+                    }
+                    self.stop_lunge(i, true);
+                    self.players[i].vx = 0.0;
+                    self.players[i].vy = 0.0;
+                    self.start_pushback(i, push_x, push_y, 0.4, 0.4);
+                    clashed[i][j] = true;
+                }
+            }
+        }
+        for i in 0..NUM_PLAYERS {
+            for j in (i + 1)..NUM_PLAYERS {
+                if (clashed[i][j] || clashed[j][i])
+                    && self.players[i].alive
+                    && self.players[j].alive
+                    && !self.players[i].slashing
+                    && !self.players[j].slashing
+                {
+                    self.events.push(SimEvent {
+                        event_type: "clash",
+                        tick: self.tick,
+                        killer_id: Some(i as u8),
+                        victim_id: Some(j as u8),
+                        cause: None,
+                        x: self.players[j].x,
+                        y: self.players[j].y,
                     });
                 }
             }

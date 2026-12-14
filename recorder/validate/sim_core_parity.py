@@ -783,7 +783,8 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                                 for d_ in a.get("discs", []))
                 if near_slash and not near_disc:
                     real_slash_kills += 1
-            # Player clash: two players swinging at a, both still alive but no longer swinging at b, within 5 wu.
+            # Player clash: two players swinging at a, both still alive, cut short with clash pushback at b,
+            # within tip-to-tip MeleeCollider reach (2 * 3.37 = 6.74 wu).
             sim_pclash = sum(1 for ev in full.get("events", []) if ev.get("type") == "clash")
             swing_a = [q for q in a.get("players", []) if q.get("state") == "Alive" and q.get("is_attacking")
                        and float(q.get("melee_timer", 0.0)) > 0]
@@ -793,7 +794,8 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                     b1, b2 = pb_slots.get(int(q1["slot"])), pb_slots.get(int(q2["slot"]))
                     if b1 and b2 and b1.get("state") == "Alive" and b2.get("state") == "Alive" \
                             and not b1.get("is_attacking") and not b2.get("is_attacking") \
-                            and math.dist(q1["pos"], q2["pos"]) < 5.0:
+                            and float(q1.get("melee_timer", 0.0)) > 1.5 * DT and float(q2.get("melee_timer", 0.0)) > 1.5 * DT \
+                            and math.dist(q1["pos"], q2["pos"]) < 7.0:
                         real_pclash += 1
             for kind, sv, rv in (("parry", sim_parries, real_parries), ("disc_clash", sim_clash, real_clash),
                                  ("slash_kill", sim_slash_kills, real_slash_kills), ("player_clash", sim_pclash, real_pclash),
