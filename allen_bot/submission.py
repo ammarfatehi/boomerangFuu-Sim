@@ -8,7 +8,12 @@ Validate:             python scripts/validate_agent.py --agent allen_bot/submiss
 from __future__ import annotations
 
 import sys
+import os
 from pathlib import Path
+
+# Tiny matrices: BLAS threading only adds overhead/contention. Must be set before numpy loads BLAS.
+for _v in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
 
 import numpy as np
 
@@ -35,8 +40,15 @@ def _erf(x):
 class AllenBot:
     def __init__(self, weights_path: str | Path = DEFAULT_WEIGHTS, frame_skip: int = 2, greedy: bool = False, seed: int = 0):
         w = np.load(weights_path)
-        self.w = {k: w[k].astype(np.float32) for k in w.files}
-        self.H = self.w["lstm.weight_hh_l0"].shape[1]
+        raw = {k: w[k].astype(np.float32) for k in w.files}
+        # pre-transpose every Linear to a contiguous (in, out) matrix once, instead of a strided .T view per call
+        self.w = {}
+        for k, v in raw.items():
+            self.w[k] = np.ascontiguousarray(v.T) if k.endswith(".weight") and v.ndim == 2 else v
+        # fuse the LSTM's two matmuls: [x, h] @ [W_ih; W_hh]^T + (b_ih + b_hh)
+        self.W_lstm = np.ascontiguousarray(np.concatenate([raw["lstm.weight_ih_l0"], raw["lstm.weight_hh_l0"]], 1).T)
+        self.b_lstm = raw["lstm.bias_ih_l0"] + raw["lstm.bias_hh_l0"]
+        self.H = raw["lstm.weight_hh_l0"].shape[1]
         self.frame_skip = int(frame_skip)
         self.greedy = greedy
         self.rng = np.random.default_rng(seed)
@@ -50,7 +62,7 @@ class AllenBot:
 
     # --- layers
     def _lin(self, name, x):
-        return x @ self.w[name + ".weight"].T + self.w[name + ".bias"]
+        return x @ self.w[name + ".weight"] + self.w[name + ".bias"]
 
     def _entity(self, prefix, x, exists):
         h = _gelu_exact(self._lin(prefix + ".net.0", x))
@@ -73,8 +85,7 @@ class AllenBot:
         return _gelu_exact(self._lin("policy.trunk.2", x))
 
     def _lstm(self, x):
-        g = (x @ self.w["lstm.weight_ih_l0"].T + self.w["lstm.bias_ih_l0"]
-             + self.h @ self.w["lstm.weight_hh_l0"].T + self.w["lstm.bias_hh_l0"])
+        g = np.concatenate([x, self.h]) @ self.W_lstm + self.b_lstm
         i, f, gg, o = np.split(g, 4)
         sig = lambda z: 1.0 / (1.0 + np.exp(-z))
         self.c = sig(f) * self.c + sig(i) * np.tanh(gg)
