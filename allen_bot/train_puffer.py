@@ -22,6 +22,7 @@ from gymnasium import spaces
 
 from allen_bot.env import ACTION_NVEC, OBS_DIM, AllenVecEnv
 from allen_bot.policy import AllenPolicy, HIDDEN
+from allen_bot.reward import RewardCfg
 
 
 class PufferAllenEnv(pufferlib.PufferEnv):
@@ -58,16 +59,18 @@ def make_policy(env, device):
 
 
 @torch.no_grad()
-def evaluate_vs(policy, device, opponent: str, learner_seats: int = 1, envs: int = 64, ticks: int = 4600, seed: int = 1234):
+def evaluate_vs(policy, device, opponent: str, learner_seats: int = 1, envs: int = 64, ticks: int = 4600, seed: int = 1234,
+                frame_skip: int = 2):
     """Learner (sampling) in `learner_seats` seats vs a fixed opponent type. Returns per-seat win rate etc."""
     mix = {"aimbot": (1, 0, 0), "chaser": (0, 1, 0), "spammer": (0, 0, 1)}[opponent]
-    env = AllenVecEnv(num_envs=envs, learner_seats=learner_seats, opp_mix=mix, aimbot_skill=(1.0, 1.0), seed=seed)
+    env = AllenVecEnv(num_envs=envs, learner_seats=learner_seats, opp_mix=mix, aimbot_skill=(1.0, 1.0), seed=seed,
+                      frame_skip=frame_skip)
     env.shaping_scale = 0.0
     n = env.num_agents
     h = torch.zeros(n, HIDDEN, device=device)
     c = torch.zeros(n, HIDDEN, device=device)
     obs = env.reset()
-    for _ in range(ticks):
+    for _ in range(ticks // frame_skip):
         state = {"lstm_h": h, "lstm_c": c}
         logits, _ = policy.forward_eval(torch.as_tensor(obs, device=device), state)
         act, _, _ = pufferlib.pytorch.sample_logits(logits)
@@ -93,7 +96,8 @@ def main():
     ap.add_argument("--skill", type=float, nargs=2, default=(0.3, 1.0))
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--ent", type=float, default=0.01)
-    ap.add_argument("--gamma", type=float, default=0.995)
+    ap.add_argument("--gamma", type=float, default=0.998)
+    ap.add_argument("--frame-skip", type=int, default=2)
     ap.add_argument("--shaping-anneal", type=float, default=0.6, help="fraction of training over which shaping -> 0")
     ap.add_argument("--eval-every-steps", type=int, default=5_000_000)
     ap.add_argument("--eval-envs", type=int, default=48)
@@ -109,7 +113,8 @@ def main():
     torch.set_num_threads(2)  # tiny per-tick tensors: more threads only adds contention (7.3 -> 4.8 ms/tick)
 
     env = PufferAllenEnv(num_envs=args.envs, learner_seats=args.learner_seats, opp_mix=tuple(args.opp_mix),
-                         aimbot_skill=tuple(args.skill), seed=args.seed)
+                         aimbot_skill=tuple(args.skill), seed=args.seed,
+                         reward_cfg=RewardCfg(gamma=args.gamma), frame_skip=args.frame_skip)
     policy = make_policy(env, device)
     if args.init:
         policy.load_state_dict(torch.load(args.init, map_location=device))
@@ -148,7 +153,7 @@ def main():
             next_eval += args.eval_every_steps
             policy.eval()
             for opp in ("aimbot", "chaser"):
-                r = evaluate_vs(policy, device, opp, envs=args.eval_envs)
+                r = evaluate_vs(policy, device, opp, envs=args.eval_envs, frame_skip=args.frame_skip)
                 rec.update({f"eval_{opp}/{k}": v for k, v in r.items()})
             policy.train()
             score = rec.get("eval_aimbot/win_per_seat", 0.0)
