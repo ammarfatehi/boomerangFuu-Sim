@@ -37,6 +37,10 @@ MAX_CHARGE = 1.0
 N_ENEMY, ENEMY_OFF, ENEMY_W = 5, 15, 7
 N_DISC, DISC_OFF, DISC_W = 12, 50, 7
 RAY_OFF, N_RAYS = 146, 16
+V2_OBS_DIM = 269
+V2_ENEMY_OFF, V2_ENEMY_W = 14, 15
+V2_DISC_OFF, V2_DISC_W = 89, 12
+V2_RAY_OFF, V2_WORLD_OFF = 233, 265
 RAY_ANG = np.arange(N_RAYS) * (2 * np.pi / N_RAYS)
 RAY_DIRS = np.stack([np.cos(RAY_ANG), np.sin(RAY_ANG)], axis=1)  # (16, 2)
 
@@ -67,8 +71,14 @@ class AimBot:
     def reset(self) -> None:
         self._recall_toggle = None
 
-    def act(self, obs: np.ndarray, arena_wh: np.ndarray) -> np.ndarray:
-        """obs: (M, 179) float32, arena_wh: (M, 2) arena width/height in sim units -> (M, 5)."""
+    def act(
+        self,
+        obs: np.ndarray,
+        arena_wh: np.ndarray,
+        dash_ready: np.ndarray | None = None,
+        slash_ready: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """obs: (M, 179) or (M, 269) float32, arena_wh: (M, 2) arena width/height -> (M, 5)."""
         obs = np.asarray(obs, dtype=np.float32)
         M = obs.shape[0]
         wh = np.asarray(arena_wh, dtype=np.float32).reshape(M, 1, 2)
@@ -78,25 +88,53 @@ class AimBot:
         if self._recall_toggle is None or self._recall_toggle.shape[0] != M:
             self._recall_toggle = np.zeros(M, dtype=bool)
 
+        is_v2 = obs.shape[-1] == V2_OBS_DIM
         facing = obs[:, 4:6]
         armed = obs[:, 6] > 0.5
-        dash_ready = obs[:, 7] <= 0.01
-        slash_ready = obs[:, 8] <= 0.01
-        charge_s = obs[:, 9] * MAX_CHARGE
-        charging = charge_s > 0.0
+        if is_v2:
+            dashing_now = obs[:, 9] > 0.5
+            slashing_now = obs[:, 10] > 0.5
+            dash_ready_arr = ~dashing_now if dash_ready is None else np.asarray(dash_ready, dtype=bool)
+            slash_ready_arr = ~slashing_now if slash_ready is None else np.asarray(slash_ready, dtype=bool)
+            charge_s = obs[:, 8] * MAX_CHARGE
+            charging = (obs[:, 7] > 0.5) | (charge_s > 0.0)
 
-        # --- entities in sim units, relative to me
-        e = obs[:, ENEMY_OFF:ENEMY_OFF + N_ENEMY * ENEMY_W].reshape(M, N_ENEMY, ENEMY_W)
-        e_pos = e[:, :, 0:2] * wh
-        e_vel = e[:, :, 2:4] * P_VEL
-        e_alive = e[:, :, 4] > 0.5
+            e = obs[:, V2_ENEMY_OFF:V2_ENEMY_OFF + N_ENEMY * V2_ENEMY_W].reshape(M, N_ENEMY, V2_ENEMY_W)
+            e_pos = e[:, :, 0:2] * wh
+            e_vel = e[:, :, 2:4] * P_VEL
+            e_alive = e[:, :, 4] > 0.5
+
+            d = obs[:, V2_DISC_OFF:V2_DISC_OFF + N_DISC * V2_DISC_W].reshape(M, N_DISC, V2_DISC_W)
+            d_pos = d[:, :, 0:2] * wh
+            d_vel = d[:, :, 2:4] * B_VEL
+            d_exists = d[:, :, 6] > 0.5
+            d_mine = d[:, :, 7] > 0.5
+            rays = obs[:, V2_RAY_OFF:V2_RAY_OFF + 2 * N_RAYS].reshape(M, N_RAYS, 2)
+            zone = obs[:, V2_WORLD_OFF]
+            to_center = (obs[:, V2_WORLD_OFF + 1:V2_WORLD_OFF + 3] - obs[:, 0:2]) * (wh.reshape(M, 2) * 0.5)
+        else:
+            dash_ready_arr = obs[:, 7] <= 0.01 if dash_ready is None else np.asarray(dash_ready, dtype=bool)
+            slash_ready_arr = obs[:, 8] <= 0.01 if slash_ready is None else np.asarray(slash_ready, dtype=bool)
+            charge_s = obs[:, 9] * MAX_CHARGE
+            charging = charge_s > 0.0
+
+            e = obs[:, ENEMY_OFF:ENEMY_OFF + N_ENEMY * ENEMY_W].reshape(M, N_ENEMY, ENEMY_W)
+            e_pos = e[:, :, 0:2] * wh
+            e_vel = e[:, :, 2:4] * P_VEL
+            e_alive = e[:, :, 4] > 0.5
+
+            d = obs[:, DISC_OFF:DISC_OFF + N_DISC * DISC_W].reshape(M, N_DISC, DISC_W)
+            d_pos = d[:, :, 0:2] * wh
+            d_vel = d[:, :, 2:4] * B_VEL
+            d_mine = d[:, :, 4] > 0.5
+            d_exists = np.any(d[:, :, 0:4] != 0.0, axis=-1)
+            rays = obs[:, RAY_OFF:RAY_OFF + 2 * N_RAYS].reshape(M, N_RAYS, 2)
+            zone = obs[:, 178]
+            to_center = -obs[:, 0:2] * (wh.reshape(M, 2) * 0.5)
+
+        dash_ready = dash_ready_arr
+        slash_ready = slash_ready_arr
         e_dist = np.where(e_alive, np.linalg.norm(e_pos, axis=-1), np.inf)
-
-        d = obs[:, DISC_OFF:DISC_OFF + N_DISC * DISC_W].reshape(M, N_DISC, DISC_W)
-        d_pos = d[:, :, 0:2] * wh
-        d_vel = d[:, :, 2:4] * B_VEL
-        d_mine = d[:, :, 4] > 0.5
-        d_exists = np.any(d[:, :, 0:4] != 0.0, axis=-1)
         d_speed = np.linalg.norm(d_vel, axis=-1)
 
         # --- 1. threats: enemy lethal discs, closest approach
@@ -198,15 +236,12 @@ class AimBot:
         decided |= shoot | fetch
 
         # --- 5. wall / hazard repulsion (not while committing to a parry/melee)
-        rays = obs[:, RAY_OFF:RAY_OFF + 2 * N_RAYS].reshape(M, N_RAYS, 2)
         diag = np.linalg.norm(wh.reshape(M, 2), axis=-1, keepdims=True)  # rays normalized by arena diag
         wall_u = rays[:, :, 0] * diag
         haz_u = rays[:, :, 1] * diag
         push = np.clip((2.0 - wall_u) / 2.0, 0.0, 1.0) + 2.0 * np.clip((3.5 - haz_u) / 3.5, 0.0, 1.0)
         rep = -(push[:, :, None] * RAY_DIRS[None]).sum(1)
-        # sudden death: zone shrinking -> pull toward arena center (obs[0:2] = my pos / half extents)
-        zone = obs[:, 178]
-        to_center = -obs[:, 0:2] * (wh.reshape(M, 2) * 0.5)
+        # sudden death: zone shrinking -> pull toward zone center
         shrink = (zone < 0.999)[:, None]
         rep = rep + shrink * 2.0 * _norm(to_center) * np.clip(np.linalg.norm(to_center, axis=-1, keepdims=True) / 4.0, 0, 1)
         free = ~(parry | melee | shoot)

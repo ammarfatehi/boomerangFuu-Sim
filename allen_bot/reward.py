@@ -22,7 +22,8 @@ import numpy as np
 
 from allen_bot.aimbot import (
     B_VEL, DISC_OFF, DISC_R, DISC_W, ENEMY_OFF, ENEMY_W, LETHAL_SPEED, N_DISC, N_ENEMY, N_RAYS,
-    PLAYER_R, RAY_OFF,
+    PLAYER_R, RAY_OFF, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF, V2_ENEMY_W, V2_OBS_DIM, V2_RAY_OFF,
+    V2_WORLD_OFF,
 )
 
 S_KILLS, S_SELF, S_DEATHS, S_HAZ, S_SD, S_PARRY = 0, 1, 2, 3, 4, 8
@@ -44,14 +45,31 @@ class RewardCfg:
 
 
 def potential(obs: np.ndarray, wh: np.ndarray, cfg: RewardCfg) -> np.ndarray:
-    """obs (M, 179), wh (M, 2) -> Phi (M,)."""
+    """obs (M, 179) or (M, 269), wh (M, 2) -> Phi (M,)."""
     M = obs.shape[0]
     whr = wh.reshape(M, 1, 2)
-    d = obs[:, DISC_OFF:DISC_OFF + N_DISC * DISC_W].reshape(M, N_DISC, DISC_W)
-    p = d[:, :, 0:2] * whr
-    v = d[:, :, 2:4] * B_VEL
-    spd = np.linalg.norm(v, axis=-1)
-    enemy = (d[:, :, 4] < 0.5) & (spd > LETHAL_SPEED)
+    is_v2 = obs.shape[-1] == V2_OBS_DIM
+    if is_v2:
+        d = obs[:, V2_DISC_OFF:V2_DISC_OFF + N_DISC * V2_DISC_W].reshape(M, N_DISC, V2_DISC_W)
+        p = d[:, :, 0:2] * whr
+        v = d[:, :, 2:4] * B_VEL
+        spd = np.linalg.norm(v, axis=-1)
+        enemy = (d[:, :, 6] > 0.5) & (d[:, :, 7] < 0.5) & (spd > LETHAL_SPEED)
+        haz_slice = obs[:, V2_RAY_OFF + 1:V2_RAY_OFF + 2 * N_RAYS:2]
+        shrinking = obs[:, V2_WORLD_OFF] < 0.999
+        dist_c = np.linalg.norm((obs[:, 0:2] - obs[:, V2_WORLD_OFF + 1:V2_WORLD_OFF + 3]) * wh * 0.5, axis=-1)
+        e = obs[:, V2_ENEMY_OFF:V2_ENEMY_OFF + N_ENEMY * V2_ENEMY_W].reshape(M, N_ENEMY, V2_ENEMY_W)
+    else:
+        d = obs[:, DISC_OFF:DISC_OFF + N_DISC * DISC_W].reshape(M, N_DISC, DISC_W)
+        p = d[:, :, 0:2] * whr
+        v = d[:, :, 2:4] * B_VEL
+        spd = np.linalg.norm(v, axis=-1)
+        enemy = (d[:, :, 4] < 0.5) & (spd > LETHAL_SPEED)
+        haz_slice = obs[:, RAY_OFF + 1:RAY_OFF + 2 * N_RAYS:2]
+        shrinking = obs[:, 178] < 0.999
+        dist_c = np.linalg.norm(obs[:, 0:2] * wh * 0.5, axis=-1)
+        e = obs[:, ENEMY_OFF:ENEMY_OFF + N_ENEMY * ENEMY_W].reshape(M, N_ENEMY, ENEMY_W)
+
     t = np.clip(-(p * v).sum(-1) / np.maximum((v * v).sum(-1), 1e-6), 0.0, 0.6)
     miss = np.linalg.norm(p + v * t[..., None], axis=-1)
     danger = np.exp(-np.maximum(miss - PLAYER_R - DISC_R, 0.0) / 0.75) * np.exp(-t / 0.25)
@@ -60,14 +78,11 @@ def potential(obs: np.ndarray, wh: np.ndarray, cfg: RewardCfg) -> np.ndarray:
     armed = (obs[:, 6] > 0.5).astype(np.float32)
 
     diag = np.linalg.norm(wh, axis=-1)
-    haz = obs[:, RAY_OFF + 1:RAY_OFF + 2 * N_RAYS:2].min(axis=1) * diag
+    haz = haz_slice.min(axis=1) * diag
     hazard = np.clip((3.0 - haz) / 3.0, 0.0, 1.0)
 
-    shrinking = obs[:, 178] < 0.999
-    dist_c = np.linalg.norm(obs[:, 0:2] * wh * 0.5, axis=-1)
     zone = np.where(shrinking, np.clip(dist_c / 10.0, 0.0, 1.0), 0.0)
 
-    e = obs[:, ENEMY_OFF:ENEMY_OFF + N_ENEMY * ENEMY_W].reshape(M, N_ENEMY, ENEMY_W)
     ep = e[:, :, 0:2] * whr
     ed = np.where(e[:, :, 4] > 0.5, np.linalg.norm(ep, axis=-1), np.inf)
     ni = np.argmin(ed, axis=1)
