@@ -23,6 +23,7 @@ from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
 from allen_bot.features import FeatureExtractor
 from allen_bot.physics import ArenaWalls
+from allen_bot.privileged import PRIV_TOTAL_DIM, PrivilegedTracker, build_arena_meta
 from allen_bot.reward import RewardCfg, potential, sparse
 
 N_DIRS = 16
@@ -68,6 +69,7 @@ class AllenVecEnv:
         self.arena_infos = [build_map_info(json.loads(j), self.const_dict) for j in jsons]
         self.arena_walls = [ArenaWalls.from_map_info(mi) for mi in self.arena_infos]
         self.arena_centers = np.asarray([mi["center"] for mi in self.arena_infos], dtype=np.float32)
+        self.arena_meta = build_arena_meta(self.arena_infos, self.arena_wh)
         self.obs_version = int(obs_version)
         self.raw_obs_dim = OBS_DIM_V2 if self.obs_version == 2 else OBS_DIM_V1
         self.use_features = (self.obs_version == 2) if use_features is None else bool(use_features)
@@ -77,6 +79,8 @@ class AllenVecEnv:
         self.num_agents = num_envs * learner_seats
         self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip) if self.use_features else None
         self.obs_dim = self.fe.total_dim if self.fe is not None else self.raw_obs_dim
+        self.priv_dim = PRIV_TOTAL_DIM
+        self.priv = PrivilegedTracker(num_envs=num_envs, learner_seats=learner_seats, arena_meta=self.arena_meta)
         self.vec = VecSimCore(
             const,
             jsons,
@@ -95,6 +99,7 @@ class AllenVecEnv:
         self.opp_seats = list(range(learner_seats, 6))
         self.bot_types = np.zeros((num_envs, 6), dtype=np.int32)
         self.aimbots = [AimBot(skill=s, seed=seed + i) for i, s in enumerate(np.linspace(*aimbot_skill, 4))]
+        self.aimbot_skills = np.asarray([b.skill for b in self.aimbots], dtype=np.float32)
         self.aimbot_bucket = np.zeros((num_envs, 6), dtype=np.int64)  # which skill bucket drives the seat
         self.pool = snapshot_pool
         self.snapshot_prob = float(snapshot_prob)
@@ -159,6 +164,39 @@ class AllenVecEnv:
         o = self.obs[:, : self.L].reshape(-1, self.raw_obs_dim).copy()
         o[~self.alive.reshape(-1)] = 0.0
         return o
+
+    def raw_learner_obs(self) -> np.ndarray:
+        """Raw (num_agents, raw_obs_dim) obs for the learner seats (used by AimBot teacher in BC/DAgger)."""
+        o = self.obs[:, : self.L].reshape(-1, self.raw_obs_dim).copy()
+        o[~self.alive.reshape(-1)] = 0.0
+        return o
+
+    def learner_cooldown_ready(self) -> tuple[np.ndarray, np.ndarray]:
+        """Exact 60 Hz (dash_ready, slash_ready) bool arrays of shape (num_agents,) for AimBot teacher."""
+        dr = (self.priv.dash_cd[:, : self.L] <= 0.01).reshape(-1)
+        sr = (self.priv.slash_cd[:, : self.L] <= 0.01).reshape(-1)
+        return dr, sr
+
+    def privileged_obs(self) -> np.ndarray:
+        """Build training-only (num_agents, priv_dim) privileged critic state vector."""
+        ai = self.get_arena_indices()
+        wh = self.arena_wh[ai]
+        raw_l = self.obs[:, : self.L].reshape(-1, self.raw_obs_dim)
+        alive_flat = self.alive.reshape(-1)
+        phi = np.where(alive_flat, potential(raw_l, np.repeat(wh, self.L, 0), self.cfg), 0.0).reshape(self.N, self.L)
+        return self.priv.build_features(
+            all_obs=self.obs,
+            alive_learners=self.alive,
+            arena_indices=ai,
+            arena_wh=wh,
+            bot_types=self.bot_types,
+            is_snap=self.is_snap,
+            aimbot_bucket=self.aimbot_bucket,
+            aimbot_skills=self.aimbot_skills,
+            shaping_scale=self.shaping_scale,
+            cur_potential=phi,
+            ep_ret=self.ep_ret,
+        )
 
     def current_alive(self) -> np.ndarray:
         return self.alive.reshape(-1).copy()
@@ -258,6 +296,7 @@ class AllenVecEnv:
             ended |= fin
             self.obs = obs2.copy()
             self._update_opp_cooldowns(obs2, fin)
+            self.priv.on_tick(obs2, alive2, stats, fin, live)
         alive_end = self.alive & ~ended[:, None]
         phi0 = np.where(alive_start.reshape(-1), potential(obs_start, np.repeat(wh, L, 0), self.cfg), 0.0)
         phi1 = np.where(alive_end.reshape(-1), potential(end_obs.reshape(-1, self.raw_obs_dim), np.repeat(wh, L, 0), self.cfg), 0.0)

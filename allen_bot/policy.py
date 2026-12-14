@@ -30,6 +30,16 @@ from allen_bot.features import (
     SELF_ENV_DIM,
     TOTAL_FEAT_DIM,
 )
+from allen_bot.privileged import (
+    PRIV_DISC_DIM,
+    PRIV_DISC_END,
+    PRIV_DISC_START,
+    PRIV_OPP_DIM,
+    PRIV_OPP_END,
+    PRIV_OPP_START,
+    PRIV_SELF_DIM,
+    PRIV_TOTAL_DIM,
+)
 
 N_OPP, OPP_RAW_W, OPP_RAW_FEAT_W = 5, 15, 14
 N_DISC, DISC_RAW_W, DISC_RAW_FEAT_W = 12, 12, 10
@@ -112,14 +122,89 @@ class ObsV2Encoder(nn.Module):
         return self.trunk(x)
 
 
+class PrivilegedObsV2Encoder(nn.Module):
+    """Training-only critic encoder fusing actor obs (stacked+physics) with privileged full-sim state.
+
+    Never used by the actor and never exported to tournament submissions.
+    """
+
+    def __init__(
+        self,
+        hidden: int = HIDDEN,
+        emb: int = EMB,
+        obs_dim: int = TOTAL_FEAT_DIM,
+        priv_dim: int = PRIV_TOTAL_DIM,
+    ):
+        super().__init__()
+        self.obs_dim = obs_dim
+        self.priv_dim = priv_dim
+        self.is_raw_v2 = obs_dim == OBS_DIM_V2
+        if priv_dim != PRIV_TOTAL_DIM:
+            raise ValueError(f"Unsupported priv_dim={priv_dim}; expected {PRIV_TOTAL_DIM}")
+        if self.is_raw_v2:
+            self_in = SELF_RAW_W + ENV_RAW_W + PRIV_SELF_DIM
+            opp_in = OPP_RAW_FEAT_W + PRIV_OPP_DIM
+            disc_in = DISC_RAW_FEAT_W + PRIV_DISC_DIM
+        else:
+            if obs_dim != TOTAL_FEAT_DIM:
+                raise ValueError(f"Unsupported obs_dim={obs_dim}; expected {TOTAL_FEAT_DIM} or {OBS_DIM_V2}")
+            self_in = SELF_ENV_DIM + PRIV_SELF_DIM
+            opp_in = OPP_FEAT_DIM + PRIV_OPP_DIM
+            disc_in = DISC_FEAT_DIM + PRIV_DISC_DIM
+
+        self.opp_enc = EntityEncoder(opp_in, emb)
+        self.disc_enc = EntityEncoder(disc_in, emb)
+        self.self_enc = nn.Sequential(layer(self_in, 128), nn.GELU())
+        trunk_in = 128 + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
+        self.trunk = nn.Sequential(layer(trunk_in, hidden), nn.GELU(), layer(hidden, hidden), nn.GELU())
+
+    def forward(self, obs: torch.Tensor, priv: torch.Tensor) -> torch.Tensor:
+        obs = obs.float()
+        priv = priv.float()
+        B = obs.shape[0]
+        if self.is_raw_v2:
+            me_env = torch.cat([obs[:, 0:13], obs[:, 233:268], obs[:, 268:269] * (1.0 / 6.0)], dim=-1)
+            opp_raw = obs[:, 14:89].reshape(B, N_OPP, OPP_RAW_W)
+            opp_exists = opp_raw[:, :, 4] > 0.5
+            opp = opp_raw[:, :, 0:14]
+
+            disc_raw = obs[:, 89:233].reshape(B, N_DISC, DISC_RAW_W)
+            disc_exists = disc_raw[:, :, 6] > 0.5
+            disc = torch.cat([disc_raw[:, :, 0:8], disc_raw[:, :, 9:11]], dim=-1)
+        else:
+            me_env = obs[:, :SELF_ENV_DIM]
+            opp = obs[:, OPP_SLICE_START:OPP_SLICE_END].reshape(B, N_OPP, OPP_FEAT_DIM)
+            opp_exists = opp[:, :, 4] > 0.5
+            disc = obs[:, DISC_SLICE_START:DISC_SLICE_END].reshape(B, N_DISC, DISC_FEAT_DIM)
+            disc_exists = disc[:, :, 6] > 0.5
+
+        priv_self = priv[:, :PRIV_SELF_DIM]
+        priv_opp = priv[:, PRIV_OPP_START:PRIV_OPP_END].reshape(B, N_OPP, PRIV_OPP_DIM)
+        priv_disc = priv[:, PRIV_DISC_START:PRIV_DISC_END].reshape(B, N_DISC, PRIV_DISC_DIM)
+
+        opp_cat = torch.cat([opp, priv_opp], dim=-1)
+        disc_cat = torch.cat([disc, priv_disc], dim=-1)
+        me_cat = torch.cat([me_env, priv_self], dim=-1)
+
+        opp_pool, opp_h = self.opp_enc(opp_cat, opp_exists)
+        disc_pool, disc_h = self.disc_enc(disc_cat, disc_exists)
+        near = torch.cat([opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
+        x = torch.cat([self.self_enc(me_cat), opp_pool, disc_pool, near], dim=-1)
+        return self.trunk(x)
+
+
 class AllenPolicy(nn.Module):
-    def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM):
+    def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0):
         super().__init__()
         self.hidden_size = hidden
         self.obs_dim = obs_dim
+        self.critic_priv_dim = int(critic_priv_dim)
         self.actor_enc = ObsV2Encoder(hidden, obs_dim=obs_dim)
         self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in ACTION_NVEC])
-        self.critic_enc = ObsV2Encoder(hidden, obs_dim=obs_dim)
+        if self.critic_priv_dim > 0:
+            self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim)
+        else:
+            self.critic_enc = ObsV2Encoder(hidden, obs_dim=obs_dim)
         self.critic_head = layer(hidden, 1, std=1.0)
 
     def actor_parameters(self):
@@ -128,18 +213,87 @@ class AllenPolicy(nn.Module):
     def critic_parameters(self):
         return list(self.critic_enc.parameters()) + list(self.critic_head.parameters())
 
+    def actor_state_dict(self) -> dict[str, torch.Tensor]:
+        return {k: v for k, v in self.state_dict().items() if k.startswith(("actor_enc.", "actor_heads."))}
+
+    def load_actor_state_dict(self, sd: dict[str, torch.Tensor]) -> None:
+        """Load actor weights from either an actor-only dict or a full AllenPolicy state_dict."""
+        actor_sd = {k: v for k, v in sd.items() if k.startswith(("actor_enc.", "actor_heads."))}
+        if not actor_sd:
+            raise ValueError("No actor_enc / actor_heads keys found in checkpoint")
+        missing, unexpected = self.load_state_dict(actor_sd, strict=False)
+        bad_missing = [k for k in missing if k.startswith(("actor_enc.", "actor_heads."))]
+        if bad_missing or unexpected:
+            raise RuntimeError(f"Actor load mismatch: missing={bad_missing}, unexpected={unexpected}")
+
+    def critic_bundle(self, critic_opt: torch.optim.Optimizer | None = None, steps_trained: int = 0) -> dict:
+        """Serialize long-lived critic weights + optimizer state for warm-starting across runs."""
+        bundle: dict = {
+            "format": "allen_critic_v1",
+            "hidden": self.hidden_size,
+            "obs_dim": self.obs_dim,
+            "critic_priv_dim": self.critic_priv_dim,
+            "steps_trained": int(steps_trained),
+            "critic_enc": self.critic_enc.state_dict(),
+            "critic_head": self.critic_head.state_dict(),
+        }
+        if critic_opt is not None:
+            bundle["critic_opt"] = critic_opt.state_dict()
+        return bundle
+
+    def load_critic_bundle(
+        self,
+        bundle: dict,
+        critic_opt: torch.optim.Optimizer | None = None,
+        load_opt: bool = True,
+    ) -> int:
+        """Warm-start critic weights (and optionally optimizer state) from a saved critic bundle."""
+        if "critic_enc" in bundle and "critic_head" in bundle:
+            b_obs = bundle.get("obs_dim", self.obs_dim)
+            b_priv = bundle.get("critic_priv_dim", self.critic_priv_dim)
+            b_hid = bundle.get("hidden", self.hidden_size)
+            if (b_obs, b_priv, b_hid) != (self.obs_dim, self.critic_priv_dim, self.hidden_size):
+                raise ValueError(
+                    f"Critic checkpoint shape mismatch: ckpt=(obs={b_obs}, priv={b_priv}, hid={b_hid}) "
+                    f"vs model=(obs={self.obs_dim}, priv={self.critic_priv_dim}, hid={self.hidden_size})"
+                )
+            self.critic_enc.load_state_dict(bundle["critic_enc"])
+            self.critic_head.load_state_dict(bundle["critic_head"])
+            if load_opt and critic_opt is not None and "critic_opt" in bundle:
+                try:
+                    critic_opt.load_state_dict(bundle["critic_opt"])
+                except Exception:
+                    pass
+            return int(bundle.get("steps_trained", 0))
+        # Fallback: full policy state_dict
+        crit_sd = {k: v for k, v in bundle.items() if k.startswith(("critic_enc.", "critic_head."))}
+        if not crit_sd:
+            raise ValueError("No critic weights found in checkpoint")
+        missing, unexpected = self.load_state_dict(crit_sd, strict=False)
+        bad_missing = [k for k in missing if k.startswith(("critic_enc.", "critic_head."))]
+        if bad_missing or unexpected:
+            raise RuntimeError(f"Critic load mismatch: missing={bad_missing}, unexpected={unexpected}")
+        return 0
+
     def actor_logits(self, obs: torch.Tensor) -> list[torch.Tensor]:
         h = self.actor_enc(obs)
         return [head(h) for head in self.actor_heads]
 
-    def get_value(self, obs: torch.Tensor) -> torch.Tensor:
-        return self.critic_head(self.critic_enc(obs)).squeeze(-1)
+    def get_value(self, obs: torch.Tensor, priv: torch.Tensor | None = None) -> torch.Tensor:
+        if self.critic_priv_dim > 0:
+            if priv is None:
+                raise ValueError("Privileged critic requires `priv` tensor")
+            h = self.critic_enc(obs, priv)
+        else:
+            h = self.critic_enc(obs)
+        return self.critic_head(h).squeeze(-1)
 
     def get_action_and_value(
         self,
         obs: torch.Tensor,
         action: torch.Tensor | None = None,
         greedy: bool = False,
+        priv: torch.Tensor | None = None,
     ):
         logits = self.actor_logits(obs)
         dists = [Categorical(logits=lg) for lg in logits]
@@ -150,8 +304,8 @@ class AllenPolicy(nn.Module):
                 action = torch.stack([d.sample() for d in dists], dim=-1)
         log_prob = sum(d.log_prob(action[:, i]) for i, d in enumerate(dists))
         entropy = sum(d.entropy() for d in dists)
-        value = self.get_value(obs)
+        value = self.get_value(obs, priv=priv)
         return action, log_prob, entropy, value
 
-    def forward(self, obs: torch.Tensor):
-        return self.actor_logits(obs), self.get_value(obs)
+    def forward(self, obs: torch.Tensor, priv: torch.Tensor | None = None):
+        return self.actor_logits(obs), self.get_value(obs, priv=priv)
