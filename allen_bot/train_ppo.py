@@ -87,6 +87,7 @@ def ppo_update(
     b_returns: torch.Tensor,
     b_masks: torch.Tensor,
     *,
+    b_priv: torch.Tensor | None = None,
     update_epochs: int = 4,
     critic_extra_epochs: int = 2,
     minibatch_size: int = 4096,
@@ -103,6 +104,7 @@ def ppo_update(
     active = b_masks.reshape(-1)
     alive_frac = float(active.float().mean().item())
     obs_a = b_obs.reshape(-1, b_obs.shape[-1])[active]
+    priv_a = b_priv.reshape(-1, b_priv.shape[-1])[active] if b_priv is not None else None
     act_a = b_actions.reshape(-1, b_actions.shape[-1])[active]
     logp_a = b_logprobs.reshape(-1)[active]
     adv_a = b_advantages.reshape(-1)[active]
@@ -125,12 +127,13 @@ def ppo_update(
             if idx.numel() < 2:
                 continue
             mb_obs = obs_a[idx]
+            mb_priv = priv_a[idx] if priv_a is not None else None
             mb_act = act_a[idx]
             mb_old_logp = logp_a[idx]
             mb_ret = ret_a[idx]
 
-            # Critic step (always runs)
-            new_val = policy.get_value(mb_obs)
+            # Critic step (always runs; uses privileged state when enabled)
+            new_val = policy.get_value(mb_obs, priv=mb_priv)
             v_loss = 0.5 * ((new_val - mb_ret) ** 2).mean()
             critic_opt.zero_grad(set_to_none=True)
             v_loss.backward()
@@ -184,7 +187,7 @@ def ppo_update(
             idx = perm[start : start + mb]
             if idx.numel() < 2:
                 continue
-            new_val = policy.get_value(obs_a[idx])
+            new_val = policy.get_value(obs_a[idx], priv=priv_a[idx] if priv_a is not None else None)
             v_loss = 0.5 * ((new_val - ret_a[idx]) ** 2).mean()
             critic_opt.zero_grad(set_to_none=True)
             v_loss.backward()
@@ -203,7 +206,7 @@ def ppo_update(
 
     # Explained variance on active rows
     with torch.no_grad():
-        pred_v = policy.get_value(obs_a)
+        pred_v = policy.get_value(obs_a, priv=priv_a)
         var_y = ret_a.var()
         ev = float((1.0 - (ret_a - pred_v).var() / (var_y + 1e-8)).item()) if var_y > 1e-8 else 0.0
 
@@ -296,8 +299,18 @@ def main() -> None:
     ap.add_argument("--eval-ticks", type=int, default=4600)
     ap.add_argument("--out", default="runs/ppo_v2")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--init", default=None)
+    ap.add_argument("--init", default=None, help="Actor/full checkpoint to initialize from (e.g. BC/DAgger or prior PPO)")
+    ap.add_argument("--privileged-critic", action=argparse.BooleanOptionalAction, default=True,
+                    help="Feed full training-only sim state into the critic (never used by actor/submission)")
+    ap.add_argument("--critic-init", default=None,
+                    help="Path to long-lived critic checkpoint to warm-start from (created if missing)")
+    ap.add_argument("--critic-out", default=None,
+                    help="Path to save updated long-lived critic checkpoint (defaults to --critic-init if set)")
+    ap.add_argument("--no-critic-opt-load", action="store_true",
+                    help="When warm-starting critic, load weights only (reset critic Adam state)")
     ap.add_argument("--critic-warmup-updates", type=int, default=0)
+    ap.add_argument("--save-every-steps", type=int, default=4_000_000,
+                    help="Save milestone ckpt_XM.pt every N decisions (0 disables)")
     args = ap.parse_args()
 
     out = Path(args.out)
@@ -319,17 +332,44 @@ def main() -> None:
         frame_skip=args.frame_skip,
         obs_version=2,
     )
-    policy = AllenPolicy(hidden=HIDDEN, obs_dim=env.obs_dim).to(device)
-    if args.init:
-        policy.load_state_dict(torch.load(args.init, map_location=device, weights_only=True))
-
+    critic_priv_dim = env.priv_dim if args.privileged_critic else 0
+    policy = AllenPolicy(hidden=HIDDEN, obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim).to(device)
     actor_opt = torch.optim.Adam(policy.actor_parameters(), lr=args.lr, eps=1e-5)
     critic_opt = torch.optim.Adam(policy.critic_parameters(), lr=args.critic_lr, eps=1e-5)
+
+    critic_steps_prior = 0
+    critic_init_path = Path(args.critic_init) if args.critic_init else None
+    critic_out_path = Path(args.critic_out) if args.critic_out else critic_init_path
+    loaded_external_critic = False
+
+    if critic_init_path is not None and critic_init_path.exists():
+        cb = torch.load(critic_init_path, map_location=device, weights_only=False)
+        critic_steps_prior = policy.load_critic_bundle(
+            cb, critic_opt=critic_opt, load_opt=not args.no_critic_opt_load
+        )
+        loaded_external_critic = True
+        print(f"Warm-started long-lived critic from {critic_init_path} (prior_steps={critic_steps_prior})", flush=True)
+    elif critic_init_path is not None:
+        print(f"Long-lived critic {critic_init_path} not found yet; starting fresh and will save there.", flush=True)
+
+    if args.init:
+        sd = torch.load(args.init, map_location=device, weights_only=True)
+        if loaded_external_critic:
+            policy.load_actor_state_dict(sd)
+            print(f"Loaded actor weights from {args.init} (kept warm-started critic)", flush=True)
+        else:
+            try:
+                policy.load_state_dict(sd, strict=True)
+                print(f"Loaded full policy (actor+critic) from {args.init}", flush=True)
+            except RuntimeError:
+                policy.load_actor_state_dict(sd)
+                print(f"Loaded actor weights from {args.init} (fresh privileged critic)", flush=True)
 
     T = args.num_steps
     B = env.num_agents
     n_heads = len(ACTION_NVEC)
     b_obs = torch.zeros((T, B, env.obs_dim), dtype=torch.float32, device=device)
+    b_priv = torch.zeros((T, B, critic_priv_dim), dtype=torch.float32, device=device) if critic_priv_dim > 0 else None
     b_acts = torch.zeros((T, B, n_heads), dtype=torch.int64, device=device)
     b_logp = torch.zeros((T, B), dtype=torch.float32, device=device)
     b_vals = torch.zeros((T, B), dtype=torch.float32, device=device)
@@ -338,12 +378,23 @@ def main() -> None:
     b_masks = torch.zeros((T, B), dtype=torch.bool, device=device)
 
     obs_np = env.reset(args.seed)
+    priv_np = env.privileged_obs() if critic_priv_dim > 0 else None
     global_step = 0
     update = 0
     best_score = -1.0
     next_eval = args.eval_every_steps
+    next_save = args.save_every_steps if args.save_every_steps > 0 else float("inf")
     recent: list[dict] = []
     t0 = time.time()
+
+    def _save_critic(cur_step: int) -> None:
+        bundle = policy.critic_bundle(critic_opt=critic_opt, steps_trained=critic_steps_prior + cur_step)
+        torch.save(bundle, out / "critic.pt")
+        if critic_out_path is not None:
+            critic_out_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = critic_out_path.with_suffix(critic_out_path.suffix + ".tmp")
+            torch.save(bundle, tmp)
+            tmp.replace(critic_out_path)
 
     with open(out / "metrics.jsonl", "a") as log_f:
         while global_step < args.total:
@@ -358,18 +409,28 @@ def main() -> None:
                 for t in range(T):
                     obs_t = torch.as_tensor(obs_np, dtype=torch.float32, device=device)
                     b_obs[t] = obs_t
-                    act_t, logp_t, _ent, val_t = policy.get_action_and_value(obs_t)
+                    if b_priv is not None:
+                        priv_t = torch.as_tensor(priv_np, dtype=torch.float32, device=device)
+                        b_priv[t] = priv_t
+                    else:
+                        priv_t = None
+                    act_t, logp_t, _ent, val_t = policy.get_action_and_value(obs_t, priv=priv_t)
                     b_acts[t] = act_t
                     b_logp[t] = logp_t
                     b_vals[t] = val_t
 
                     obs_np, rew_np, term_np, _trunc_np, mask_np = env.step(act_t.cpu().numpy())
+                    if b_priv is not None:
+                        priv_np = env.privileged_obs()
                     b_rews[t] = torch.as_tensor(rew_np, dtype=torch.float32, device=device)
                     b_terms[t] = torch.as_tensor(term_np, dtype=torch.bool, device=device)
                     b_masks[t] = torch.as_tensor(mask_np, dtype=torch.bool, device=device)
 
                 next_obs_t = torch.as_tensor(obs_np, dtype=torch.float32, device=device)
-                next_val = policy.get_value(next_obs_t) * torch.as_tensor(
+                next_priv_t = (
+                    torch.as_tensor(priv_np, dtype=torch.float32, device=device) if b_priv is not None else None
+                )
+                next_val = policy.get_value(next_obs_t, priv=next_priv_t) * torch.as_tensor(
                     env.current_alive(), dtype=torch.float32, device=device
                 )
 
@@ -396,6 +457,7 @@ def main() -> None:
                 b_adv,
                 b_ret,
                 b_masks,
+                b_priv=b_priv,
                 update_epochs=args.update_epochs,
                 critic_extra_epochs=args.critic_extra_epochs,
                 minibatch_size=args.minibatch_size,
@@ -440,6 +502,7 @@ def main() -> None:
                 score = max(rec.get("eval_aimbot/win_per_seat", 0.0), rec.get("eval_aimbot_greedy/win_per_seat", 0.0)) + \
                     0.5 * max(rec.get("eval_chaser/win_per_seat", 0.0), rec.get("eval_chaser_greedy/win_per_seat", 0.0))
                 torch.save(policy.state_dict(), out / "latest.pt")
+                _save_critic(global_step)
                 if score > best_score:
                     best_score = score
                     torch.save(policy.state_dict(), out / "best.pt")
@@ -451,10 +514,17 @@ def main() -> None:
                                     "loss/explained_variance", "loss/v_loss")}
                 print(json.dumps(summary), flush=True)
 
+            if global_step >= next_save:
+                m_tag = int(round(global_step / 1_000_000))
+                torch.save(policy.state_dict(), out / f"ckpt_{m_tag}M.pt")
+                _save_critic(global_step)
+                next_save += args.save_every_steps
+
             log_f.write(json.dumps(rec) + "\n")
             log_f.flush()
 
     torch.save(policy.state_dict(), out / "final.pt")
+    _save_critic(global_step)
 
 
 if __name__ == "__main__":
