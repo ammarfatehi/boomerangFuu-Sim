@@ -2284,9 +2284,23 @@ impl SimWorld {
             let m = (vs_x * vs_x + vs_y * vs_y).sqrt();
             let along = if m > 1e-6 { (vs_x * ux + vs_y * uy) / m } else { 1.0 };
             let owner = b.owner_id as usize;
-            // Only the travel direction decides (a near-owner exception flipped r43 t133, which the
-            // real game didn't; 0 of the recorded flips needed it).
-            if along < 0.1 {
+            // Switch.cs:176: flip when moving against switch.up (dot < 0.1) OR when a Throwing
+            // disc is still within 3 * projectileColliderRadius (1.5 wu, 3D Vector3 magnitude)
+            // of its owner. Thrown discs spawn at z = -0.75 wu relative to z = 0 players
+            // (Player.cs:1669), so dz = 0.75 wu enters the 3D magnitude (explaining r43 t133:
+            // 2D dist 1.444 wu -> 3D dist 1.627 >= 1.5 wu, while Maze r1 t1560 / r2 t1194 / r2 t646
+            // have 2D dist 0.773 / 0.539 / 0.129 wu -> 3D dist < 1.5 wu).
+            let near_owner = b.state == BoomerangState::Throwing
+                && owner < NUM_PLAYERS
+                && self.players[owner].alive
+                && {
+                    let d = self.world_scale();
+                    let dx_wu = (b.x - self.players[owner].x) * d;
+                    let dy_wu = (b.y - self.players[owner].y) * d;
+                    let dz_wu = -0.75f32;
+                    (dx_wu * dx_wu + dy_wu * dy_wu + dz_wu * dz_wu) < (1.5f32 * 1.5f32)
+                };
+            if along < 0.1 || near_owner {
                 self.activate_switch(si, if owner < NUM_PLAYERS { Some(owner as u8) } else { None });
             }
         }
