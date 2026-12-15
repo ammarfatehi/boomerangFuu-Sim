@@ -323,16 +323,19 @@ def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict) -> None:
 
 def is_tap_throw(pa_p: dict, pb_p: dict) -> bool:
     """True when a 1-tick 'tr' pulse (without 'th') represents a real tap-throw rather than a
-    stale inputThrowReleased edge rejected by Player.ThrowDisc() (Player.cs:1651, PlayerInput.cs:123)."""
+    stale inputThrowReleased edge rejected by Player.ThrowDisc() (Player.cs:1651, PlayerInput.cs:123).
+    Actor.Update() runs CooldownAttack/CooldownStun before Player.Update() handles inputThrowReleased,
+    so check post-cooldown state on pb_p (and allow attacks_left > 0 on either pa_p or pb_p since a
+    same-tick throw decrements pb_p.attacks_left to 0)."""
     inp = pb_p.get("inp", {})
     if not (inp.get("tr") and not inp.get("th")):
         return False
     if "tf" in inp:
         return bool(inp.get("tf"))
     return (
-        not pa_p.get("is_stunned")
-        and not pa_p.get("is_lunging")
-        and int(pa_p.get("attacks_left", 1)) > 0
+        not pb_p.get("is_stunned")
+        and not pb_p.get("is_lunging")
+        and (int(pa_p.get("attacks_left", 1)) > 0 or int(pb_p.get("attacks_left", 0)) > 0)
     )
 
 
