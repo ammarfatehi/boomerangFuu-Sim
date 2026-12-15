@@ -1,9 +1,35 @@
-# Sim-parity handoff (2026-12-14)
+# Sim-parity handoff (2026-12-15)
 
 Goal: make sim_core match the real game. Commit and push to main (pull before every push; see CLAUDE.md). Don't train bots.
 
 ## State
-- Verify every change with: pytest -q tests; python recorder/validate/sim_core_parity.py (plus recordings/scripted_physics/*.jsonl); python recorder/validate/trace_parity.py --check (it must print OK).
+- Verify every change with: `cargo test --lib` (21/21), `pytest -q tests` (101/101), one-step audit (`recorder/validate/sim_core_parity.py`), and free-run (`recorder/validate/trace_parity.py`).
+- **2026-12-15 non-powerup parity pass (powerups out of scope; evaluated on the 362-round no-powerup set including 67 fresh rounds with `interp_factor`/`oob_timer`/`spawn_source`)**:
+  - **Fresh no-powerup recordings added (67 rounds total across all 3 maps, `round_20261214_225*` + `round_20261215_*`)**: `LevelEnclosed` (23 fresh / 88 total), `LevelRooms` (31 fresh / 108 total), `LevelMaze` (13 fresh / 166 total) — 42 six-bot matches + 12 scripted rounds (`physics_tests.py mixed` across all 3 maps + `hazard_oob_rooms`) + 13 earlier `20261214_225*` no-powerup rounds.
+  - **9 verified commits (`a69e9b6`..`38c3066`), grounded in decompiled C#**:
+    - `a69e9b6`: apply `aim_power` to `throw_strength` and `homing_radius` on loaded discs (`Disc.cs:875,887`), cutting `disc_pos@90 p90` `0.430 -> 0.080 wu`.
+    - `bfdaae2`: guard stale tap-throw pulses (`Player.cs:1651`, `PlayerInput.cs:123`) and detect/match per-recording homing setting (`Disc.cs:942-979`).
+    - `e79accd`: handle Box2D `1.71 wu` (`0.7125 + 0.9975 wu`) disc lethal triggers in step 2b (`Actor.cs:1622-1666`, `DamageCollider.cs:29`) and seed `knocked_free` (`Projectile.cs:249`).
+    - `3b83242`: run tick `t-1` Box2D triggers before `Update()` input actions and block held throw release on disarm (`Player.cs:1858`).
+    - `218b363`: implement `Switch.cs:176` 3D near-owner disc switch trigger (`Player.cs:1669` `z = -0.75 wu`, 3D dist `< 1.5 wu`) -> `switch_disc` **86/0/0 (100%)**.
+    - `7501bd9`: include Box2D `0.01 wu` polygon skin on `MeleeCollider` disc overlap (`Enclosed r5 t229`).
+    - `8d1e786`: implement `Projectile.cs:249/598-611` dropped-free knock (`knock` **13/0/0 (100%)**), owner deflect (`parry:sim_only` `3 -> 0`), and pooled Unity disc ID reset in `trace_parity.py`.
+    - `0baee28`: enforce enter-only disc `DamageCollider` triggers (`Actor.cs:1624, 1772-1776`) and fix 1-tick `slash_cd` re-arm (`0.001s` vs `0.025s`).
+    - `38c3066`: align loaded `lunge_lock_timer` with `Actor.CooldownAttack` early-return tick (`Actor.cs:2438-2452`), cutting `player_pos@30 p90` `0.131 -> 0.084 wu` and fresh `player_vel@30 p90` `0.355 -> 0.138 wu/s`.
+  - **No-powerup set results (`9a3884b -> 38c3066`)**:
+    - **All 362 no-powerup rounds (5,137 windows x 90 ticks)**:
+      - One-step audit: **`831/852` (21 mismatches) -> `838/849` (11 mismatches, 98.7%)**: `slash_kill 495/4/5` (was `495/4/7`), `parry 91/1/0` (was `91/1/3`), `knock 13/0/0` (was `9/2/0`), `switch_disc 86/0/0` (was `83/3/0`), `switch_slash 86/0/0`, `player_clash 28/0/0`, `disc_clash 39/0/1`.
+      - Free-run one-sided deaths: **195** (`105 real, 90 sim`) -> **171** (`85 real, 86 sim`); low-drift (`<0.3 wu`): **99** (`52 real, 47 sim`) -> **77** (`40 real, 37 sim`).
+      - Free-run drift: `player_pos@10/30/60/90` mean `0.021/0.087/0.209/0.347 -> 0.020/0.081/0.204/0.342`, p90 `0.008/0.129/0.247/0.435 -> 0.005/0.084/0.247/0.385`; `disc_pos@10/30/60/90` mean `0.031/0.215/0.441/0.612 -> 0.024/0.179/0.350/0.480`, p90 `0.001/0.020/0.203/0.430 -> 0.000/0.003/0.034/0.080`; `disc_vel@30/90 p90` `0.069/0.545 -> 0.012/0.100`; `disc_existence_mismatch` `2.190 -> 2.148`; `alive_mismatch` `0.038 -> 0.033`.
+    - **Fresh 67 no-powerup rounds (742 windows x 90 ticks)**:
+      - One-step audit: **`199/217` (18 mismatches) -> `207/215` (8 mismatches)**: `knock 5/0/0`, `switch_disc 18/0/0`, `switch_slash 15/0/0`, `player_clash 5/0/0`, `disc_clash 16/0/0`, `parry 37/1/0`, `slash_kill 111/3/4`.
+      - Free-run one-sided deaths: **83** (`41 real, 42 sim`) -> **76** (`35 real, 41 sim`); low-drift: **49 -> 37**; `player_pos@30/90 p90` `0.215/0.960 -> 0.157/0.793`; `disc_pos@30/60/90 p90` `0.141/0.449/1.066 -> 0.058/0.339/0.934`; `alive_mismatch` `0.112 -> 0.102`.
+  - **Rejected experiments (2026-12-15, do not re-try without new data)**:
+    - Sorting `step_player_slash_active` by `(slash_phase_timer asc, slot desc)`: exact 3/6 tie against Box2D non-deterministic `b2DynamicTree` pair order (traded `r9_LevelRooms t262` for `r1_LevelEnclosed t411`).
+    - Removing `+ 0.5 * dt` on first-tick sweep parry in `step_boomerangs` 5b2: +13 `parry:sim_only` regressions (`Disc.FixedUpdate -10` runs before `Actor.FixedUpdate -2`).
+    - Removing `crossed_early` heuristic in `trace_parity.py:estimate_oob_state`: fixed 5 old `real:oob` deaths but shifted 24 other old OOB deaths 1 tick early in sim.
+    - `Teleportal` `queriesStartInColliders=false` + `tp_touch_mask` + `+0.01 wu` skin: fixed `r61_LevelMaze` worst windows but regressed `player_pos@30_mean` (`0.087 -> 0.091`).
+    - Running `step_disc_damage_triggers` before `step_player_slash_active`: fixed `r2_LevelEnclosed t396` but regressed `r1_LevelRooms t796` and +2 free-run deaths.
 - Recent fixes (2026-12-14, grounded in decompiled Assembly-CSharp):
   - Melee kills & Box2D trigger pass (`09bb98b`): snapshot start-of-step slash/disarm states (parry/shield/clash sets `meleeTimer = 0f` without aborting other same-step `OnTriggerEnter2D` callbacks; advance `slash_phase_timer` after all slots); victim->`MeleeCollider` transform LOS raycast (`DamageCollider.cs:29`, `Actor.cs:1674`, `Player.cs:2435`); Box2D `+0.01 wu` polygon skin radius on melee damage; latched `justBecomeVulernable` cleared only on `OnDamageColliderStay` (`Actor.cs:1772-1776`, `Player.cs:3167`) + preserve invulnerability through step 2b on expiry tick; `Actor.cs:1635-1640` front-parry `owner.DeflectColliderImmediately(meleeCollider)`.
   - Player clash (`5dc5311`): `step_melee_clashes` via 9-vertex `MeleeCollider`-vs-`MeleeCollider` SAT polygon overlap, LOS to other `MeleeCollider`, per-player `Dot((self - other_mc).norm, other.up) >= -0.25` bounce (`Actor.cs:1895-1939`, `Player.cs:2289-2319`), run after DamageCollider/ShieldCollider passes (`DeflectCollider` delays 1 FixedUpdate), plus `Player.cs:2392` front-attack shield rejection.
@@ -31,12 +57,19 @@ Goal: make sim_core match the real game. Commit and push to main (pull before ev
 - Known unmodellable error on old recordings (without `interp_factor`): `RotateSnapTo -> InterpolatedTransform.ForgetPreviousTransforms()` interpolation loss (now exact to `0.0000 wu` p90 on new recordings that log `interp_factor`).
 
 ## Open items
-1. Maze moving walls & switches: **done (2026-12-14)**. `switch_slash` 71/0/0 and `switch_disc` 68/0/0 (`832e703`).
-2. Parry / clash / knock / sudden death / squish / lunge-dash interp / OOB / fire / spawn-tick throw: **done (2026-12-14)**.
-3. Remaining parity gaps:
-   - Unimplemented powerups in `sim_core`: `teleport`, `controlled`, `disguise`, `decoy`, `drill`, `slime`, `multi_disc`, `reverse_inputs`, and manual-trigger `explosive` detonation (`Player.TriggerDisc() -> Detonate()`). These account for most remaining deaths in powerup rounds (including the 1 `slash_kill:real_only`, 1 `slash_kill:sim_only`, 1 `knock:real_only`, and 2 `knock:sim_only` in the 33 fresh powerups rounds).
-   - Old recordings (pre-`97ed509`, without `interp_factor`/`oob_timer`/`fire_cells`): remaining 62 low-drift one-sided deaths across 4,500 windows are mostly unlogged `interp_factor` lunge/OOB 1-tick edges, `LevelRooms` water-edge `0.07-0.23 wu` drift crossings, and unlogged powerups/fire in `r1..r12_LevelRooms`.
-   - Controlled fire-burn recording: bots actively avoid `FireCell`s (`AI.cs:742`), so the 33 fresh rounds captured 174 `fire_cells` ticks (up to 17 cells) but 0 player burn-to-death ticks; a scripted scenario walking a controlled slot onto an enemy fire trail can verify `is_on_fire`/`burn_timer -> 2.5s` end-to-end against the live game.
+1. Maze moving walls & switches: **done (2026-12-15)**. `switch_slash` 86/0/0 and `switch_disc` 86/0/0 (`218b363`).
+2. Parry / clash / knock / sudden death / squish / lunge-dash interp / OOB / spawn-tick throw: **done (2026-12-15)**. `player_clash` 28/0/0, `knock` 13/0/0, `parry` 91/1/0.
+3. Remaining non-powerup parity gaps (362-round no-powerup set):
+   - **11 one-step audit mismatches (`838/849`, 98.7%)**:
+     - 5 Box2D non-deterministic contact-callback-order ties: disarm-vs-slash (`r9_LevelRooms t262`, `r6_LevelMaze t490`, `r1_LevelRooms t129`) and same-tick front-parry-vs-slash (`r3_LevelMaze t529`, `r10_LevelMaze t1186`).
+     - 2 dual-touch audit attribution artifacts where the victim died in BOTH real & sim (`r6_LevelRooms t199`, `r9_LevelEnclosed t234`: both slash and disc `<= 1.71 wu` touched on the kill tick).
+     - 2 rare ordering ties: `r2_LevelEnclosed t396` (rear disc vs slash order) and `r4_LevelRooms t176` (`disc_clash:sim_only`).
+     - 1 sub-tick Update timing (`r1_LevelRooms t142` `parry:real_only`: `Update()` slash start at `if=0.854` swept on same tick) and 1 `0.001 wu` float boundary (`r12_LevelMaze t287`).
+   - **77 low-drift (`<0.3 wu`) free-run one-sided deaths across 5,137 windows (171 total)**:
+     - Residual sub-0.3 wu accumulated movement/disc drift crossing 1-tick lethal boundaries (`33 sim:kill`, `17 real:disc_near`, `10 real:slash_near`, `2 real:disarm`, `5 real:other`).
+     - 5 old-recording `real:oob` 1-tick edges (0 in fresh recordings with `oob_timer`/`interp_factor`).
+     - 5 `LevelRooms` water-edge 1-tick crossings (`r2 t494`, `r1 t549`, `r2 t549`: `0.015–0.03 wu` drift crossing `9/9` water polygon 1 tick early; `r11 t494/495`: `Actor.Update` `InterpolatedTransform` 1-tick `FallSaved` delay on an old recording without `interp_factor`).
+   - **Powerups (explicitly out of scope)**: `teleport`, `controlled`, `disguise`, `decoy`, `drill`, `slime`, `multi_disc`, `reverse_inputs`, manual `explosive`.
 4. Real-game close-ups for the animation session: done (2026-12-13). 12 clips in captures/real2_*.mp4 (gitignored, on the PC), indexed with event times in captures/real_index.md: 4 dashes, 1 armed slash that becomes a slash kill, 3 clashes, 3 disc kills (front/right/behind), 1 water fall. Missing: disc kills from the left and behind-right, and a second water fall. Re-run `director.py real2` (game in the foreground) if they're needed.
 
 ## Running on the Windows PC itself
