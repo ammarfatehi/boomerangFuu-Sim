@@ -108,7 +108,7 @@ class AllenVecEnv:
         self.snap_act = np.zeros((num_envs, 6, 5), dtype=np.float32)
         for e in range(num_envs):
             self._draw_opponents(e)
-        self.obs = np.asarray(self.vec.get_observations()).copy()
+        self.obs = self._adapt(np.asarray(self.vec.get_observations()))
         self.alive = np.ones((num_envs, learner_seats), dtype=bool)
         # In obs v2, cooldowns are hidden; track visible dashing/slashing rising edges for AimBot opponents.
         self._opp_dash_cd = np.zeros((num_envs, 6), dtype=np.float32)
@@ -252,7 +252,15 @@ class AllenVecEnv:
         bt = self.bot_types.copy()
         bt[:, :L] = 0
         bt[is_aim | self.is_snap] = 0
-        return [np.asarray(x) for x in self.vec.step(acts, bt)]
+        out = [np.asarray(x) for x in self.vec.step(acts, bt)]
+        if self.obs_version == 2:
+            out[0] = self._adapt(out[0])
+            out[7] = self._adapt(out[7])
+        return out
+
+    def _adapt(self, o: np.ndarray) -> np.ndarray:
+        from allen_bot.features import adapt_obs_277
+        return adapt_obs_277(o).copy() if self.obs_version == 2 else o.copy()
 
     def step(self, learner_actions: np.ndarray):
         """One policy decision = `frame_skip` sim ticks with the learner action held.

@@ -25,6 +25,7 @@ for _v in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS"):
 
 import numpy as np
 
+from allen_bot.features import adapt_obs_277
 from allen_bot.features import (
     DISC_FEAT_DIM,
     DISC_SLICE_END,
@@ -181,7 +182,7 @@ class AllenBotV2:
 
     def logits(self, obs: np.ndarray) -> list[np.ndarray]:
         obs = np.clip(
-            np.nan_to_num(np.asarray(obs, dtype=np.float32).reshape(-1), nan=0.0, posinf=10.0, neginf=-10.0),
+            np.nan_to_num(adapt_obs_277(np.asarray(obs, dtype=np.float32).reshape(-1), self._arena_wh), nan=0.0, posinf=10.0, neginf=-10.0),
             -10.0,
             10.0,
         )

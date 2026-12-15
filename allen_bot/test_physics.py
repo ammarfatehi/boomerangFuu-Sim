@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+from allen_bot.features import adapt_obs_277
 
 from bfu_sim._sim_core import SimCore
 from training.map_info import build_map_info
@@ -187,7 +188,7 @@ def test_disc_straight_and_wall_bounce_vs_sim():
     sim.step(np.zeros((6, 5), dtype=np.float32))
     sim.step(np.zeros((6, 5), dtype=np.float32))
 
-    obs = np.asarray(sim.get_observations())
+    obs = adapt_obs_277(np.asarray(sim.get_observations()))
     me_pos, d_pos, d_vel, d_acc, present, returning, dropped = _world_disc_from_obs_v2(obs[0], map_info, slot=0)
     assert present and not dropped and not returning
 
@@ -268,7 +269,7 @@ def test_disc_returning_vs_sim():
     found = False
     for _ in range(60):
         sim.step(np.zeros((6, 5), dtype=np.float32))
-        obs = np.asarray(sim.get_observations())
+        obs = adapt_obs_277(np.asarray(sim.get_observations()))
         me_pos, d_pos, d_vel, d_acc, present, returning, dropped = _world_disc_from_obs_v2(obs[0], map_info, slot=0)
         if present and returning and not dropped:
             found = True
