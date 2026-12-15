@@ -1,8 +1,9 @@
-"""Frozen past-policy opponents (self-play pool) for AllenVecEnv.
+"""Frozen past-policy opponents (self-play pool) for AllenVecEnv (D36).
 
-Each opponent seat assigned to the pool gets a snapshot index when its match is (re)drawn. Inference is batched per
-snapshot; every (env, seat) keeps its own LSTM state, reset at match end. Snapshots are sampled with a recency bias
-(newer = stronger, more relevant) but old ones stay to prevent forgetting.
+Snapshot seats run the same feature pipeline as the learner: the pool owns a FeatureExtractor over every
+opponent seat (N * (6 - L) rows), refreshed once per decision while any seat is snapshot-driven. A seat's
+history is reset when its match is redrawn. Snapshots are sampled with a recency bias; the oldest is kept
+as an anchor against forgetting. Actions are greedy.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import numpy as np
 import torch
 
 from allen_bot.env import decode_actions
-from allen_bot.policy import HIDDEN
+from allen_bot.features import FeatureExtractor
 
 
 class SnapshotPool:
@@ -24,7 +25,8 @@ class SnapshotPool:
         self.recency = recency
         self.nets: list[torch.nn.Module] = []
         self.rng = np.random.default_rng(seed)
-        self.h = self.c = None
+        self.fe: FeatureExtractor | None = None
+        self._pending: set[int] = set()
 
     def __len__(self):
         return len(self.nets)
@@ -44,26 +46,44 @@ class SnapshotPool:
         w = np.arange(1, n + 1, dtype=np.float64) ** self.recency
         return int(self.rng.choice(n, p=w / w.sum()))
 
-    def ensure_state(self, N: int) -> None:
-        if self.h is None or self.h.shape[0] != N:
-            self.h = torch.zeros(N, 6, HIDDEN, device=self.device)
-            self.c = torch.zeros(N, 6, HIDDEN, device=self.device)
+    def ensure_state(self, N: int) -> None:  # kept for the env's call sites
+        pass
 
     def reset_env(self, e: int) -> None:
-        if self.h is not None:
-            self.h[e].zero_()
-            self.c[e].zero_()
+        self._pending.add(int(e))
 
     @torch.no_grad()
-    def act(self, obs: np.ndarray, e_idx: np.ndarray, s_idx: np.ndarray, snap_idx: np.ndarray) -> np.ndarray:
-        """obs (K, 179) for seats (e_idx, s_idx) driven by snapshots snap_idx -> (K, 5) sim actions (greedy)."""
-        out = np.zeros((len(obs), 5), np.float32)
-        for k in np.unique(snap_idx):
-            m = snap_idx == k
-            ei, si = torch.as_tensor(e_idx[m]), torch.as_tensor(s_idx[m])
-            st = {"lstm_h": self.h[ei, si], "lstm_c": self.c[ei, si]}
-            logits, _ = self.nets[k].forward_eval(torch.as_tensor(obs[m], device=self.device), st)
-            self.h[ei, si], self.c[ei, si] = st["lstm_h"], st["lstm_c"]
+    def act_env(self, env) -> np.ndarray:
+        """Greedy (N, 6, 5) sim actions for every snapshot-driven seat of `env` (other rows are zeros)."""
+        N, L = env.N, env.L
+        K = 6 - L
+        if self.fe is None or self.fe.M != N * K:
+            self.fe = FeatureExtractor(num_agents=N * K, frame_skip=env.frame_skip)
+            self._pending = set(range(N))
+        reset = np.zeros((N, K), dtype=bool)
+        for e in self._pending:
+            reset[e] = True
+        self._pending.clear()
+        snap = env.is_snap[:, L:]
+        ai = np.repeat(env.get_arena_indices(), K, axis=0)
+        raw = env.obs[:, L:].reshape(-1, env.raw_obs_dim)
+        feat = self.fe.transform(
+            raw,
+            env.arena_wh[ai],
+            alive_mask=snap.reshape(-1),
+            reset_mask=reset.reshape(-1),
+            arena_walls=env.arena_walls,
+            arena_indices=ai,
+            arena_centers=env.arena_centers[ai],
+        )
+        out = np.zeros((N, 6, 5), np.float32)
+        sub = np.zeros((N * K, 5), np.float32)
+        rows = np.nonzero(snap.reshape(-1))[0]
+        idx = env.snap_idx[:, L:].reshape(-1)[rows]
+        for k in np.unique(idx):
+            r = rows[idx == k]
+            logits = self.nets[k].actor_logits(torch.as_tensor(feat[r], device=self.device))
             a = torch.stack([lg.argmax(-1) for lg in logits], -1).cpu().numpy()
-            out[m] = decode_actions(a)
+            sub[r] = decode_actions(a)
+        out[:, L:] = sub.reshape(N, K, 5)
         return out

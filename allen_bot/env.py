@@ -273,8 +273,7 @@ class AllenVecEnv:
             a5 = self._decode_override.reshape(N, L, 5)
             self._decode_override = None
         if self.is_snap.any():  # snapshot opponents decide at the same rate as the learner and hold
-            e_idx, s_idx = np.nonzero(self.is_snap)
-            self.snap_act[e_idx, s_idx] = self.pool.act(self.obs[e_idx, s_idx], e_idx, s_idx, self.snap_idx[e_idx, s_idx])
+            self.snap_act[:] = self.pool.act_env(self)
         obs_start = self.obs[:, :L].reshape(-1, self.raw_obs_dim).copy()
         alive_start = self.alive.copy()
         sparse_r = np.zeros((N, L), dtype=np.float32)

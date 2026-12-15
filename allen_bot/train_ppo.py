@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import time
 from pathlib import Path
@@ -298,6 +299,9 @@ def main() -> None:
     ap.add_argument("--eval-envs", type=int, default=48)
     ap.add_argument("--eval-ticks", type=int, default=4600)
     ap.add_argument("--out", default="runs/ppo_v2")
+    ap.add_argument("--snapshot-prob", type=float, default=0.0, help="Per opponent seat: chance of a frozen past self (D36)")
+    ap.add_argument("--snapshot-every", type=int, default=2_000_000, help="Add the current policy to the pool every N steps")
+    ap.add_argument("--snapshot-max", type=int, default=8)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--init", default=None, help="Actor/full checkpoint to initialize from (e.g. BC/DAgger or prior PPO)")
     ap.add_argument("--privileged-critic", action=argparse.BooleanOptionalAction, default=True,
@@ -364,6 +368,15 @@ def main() -> None:
             except RuntimeError:
                 policy.load_actor_state_dict(sd)
                 print(f"Loaded actor weights from {args.init} (fresh privileged critic)", flush=True)
+
+    pool = None
+    next_snap = float("inf")
+    if args.snapshot_prob > 0:
+        from allen_bot.snapshot import SnapshotPool
+        pool = SnapshotPool(copy.deepcopy(policy), device, max_size=args.snapshot_max, seed=args.seed)
+        pool.add(policy.state_dict())
+        env.pool, env.snapshot_prob = pool, args.snapshot_prob
+        next_snap = args.snapshot_every
 
     T = args.num_steps
     B = env.num_agents
@@ -435,6 +448,10 @@ def main() -> None:
                 )
 
             global_step += T * B
+            if pool is not None and global_step >= next_snap:
+                pool.add(policy.state_dict())
+                next_snap += args.snapshot_every
+                print(f"snapshot pool size {len(pool)} at {global_step}", flush=True)
             collect_s = time.time() - t_col
 
             infos = env.pop_infos()
