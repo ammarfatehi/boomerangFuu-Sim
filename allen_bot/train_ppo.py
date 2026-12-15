@@ -302,6 +302,8 @@ def main() -> None:
     ap.add_argument("--snapshot-prob", type=float, default=0.0, help="Per opponent seat: chance of a frozen past self (D36)")
     ap.add_argument("--snapshot-every", type=int, default=2_000_000, help="Add the current policy to the pool every N steps")
     ap.add_argument("--snapshot-max", type=int, default=8)
+    ap.add_argument("--reward", nargs="*", default=[], metavar="KEY=VAL",
+                    help="RewardCfg overrides, e.g. --reward death=-0.15 kill=0.333 (D41)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--init", default=None, help="Actor/full checkpoint to initialize from (e.g. BC/DAgger or prior PPO)")
     ap.add_argument("--privileged-critic", action=argparse.BooleanOptionalAction, default=True,
@@ -332,10 +334,11 @@ def main() -> None:
         opp_mix=tuple(args.opp_mix),
         aimbot_skill=tuple(args.skill),
         seed=args.seed,
-        reward_cfg=RewardCfg(gamma=args.gamma),
+        reward_cfg=RewardCfg(gamma=args.gamma, **{k: float(v) for k, v in (kv.split('=') for kv in args.reward)}),
         frame_skip=args.frame_skip,
         obs_version=2,
     )
+    print('reward', env.cfg, flush=True)
     critic_priv_dim = env.priv_dim if args.privileged_critic else 0
     policy = AllenPolicy(hidden=HIDDEN, obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim).to(device)
     actor_opt = torch.optim.Adam(policy.actor_parameters(), lr=args.lr, eps=1e-5)
