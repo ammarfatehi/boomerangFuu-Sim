@@ -252,6 +252,21 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             fx, fy = unity_pos_to_arena_pd(float(fc["pos"][0]), float(fc["pos"][1]), ad, wu_per_pd=D)
             fcs.append((fx, fy, float(fc.get("remaining", 0.0)), slot_of.get(int(fc.get("owner_id", -1)), -1)))
         sim.debug_set_fire_cells(fcs)
+    # Track Free discs knocked loose from Dropped (projectileStartedDropped=True -> non-lethal).
+    knocked_free: set[int] = set()
+    if hist is not None:
+        thrown_ids: set[int] = set()
+        for t_ in hist[: i + 1]:
+            for dd_ in t_.get("discs", []):
+                mv_ = dd_.get("movement")
+                if mv_ in ("Throwing", "Returning"):
+                    thrown_ids.add(int(dd_["id"]))
+                elif mv_ == "Dropped":
+                    thrown_ids.discard(int(dd_["id"]))
+        knocked_free = {
+            int(dd_["id"]) for dd_ in a.get("discs", [])
+            if dd_.get("movement") == "Free" and int(dd_["id"]) not in thrown_ids
+        }
     discs = []
     # Unowned dropped discs (the game clears the owner when it dies) go to a dead player's slot:
     # the sim keeps the owner on a death drop, and a dead owner behaves the same for pickup.
@@ -266,7 +281,10 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
         else:
             continue
         slot = len(discs)
-        sim.debug_set_boomerang(slot, owner, dd["movement"], disc_fields(dd, ad))
+        df = disc_fields(dd, ad)
+        if int(dd["id"]) in knocked_free:
+            df["projectile_started_dropped"] = True
+        sim.debug_set_boomerang(slot, owner, dd["movement"], df)
         discs.append((slot, int(dd["id"]), owner))
     return discs
 

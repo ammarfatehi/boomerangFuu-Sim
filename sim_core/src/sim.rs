@@ -222,12 +222,15 @@ impl SimWorld {
             actions[i] = ParsedAction::from_slice(&raw_actions[i]);
         }
 
-        // Snapshot invulnerability before step 1 decrements timers: TemporaryInvulnerability
-        // ends in Update (after FixedUpdate/Box2D triggers for tick a), so a player whose
-        // invuln_timer reaches 0 this step was still invulnerable during step 2b's callbacks.
+        // Snapshot invulnerability and dashing before step 1 decrements timers / step 2 triggers
+        // new actions: tick t-1's Box2D OnTriggerEnter2D callbacks ran before tick t's Update().
         let mut invuln_at_start = [false; NUM_PLAYERS];
+        let mut dashing_at_start = [false; NUM_PLAYERS];
+        let mut pre_update_pos = [(0.0f32, 0.0f32); NUM_PLAYERS];
         for i in 0..NUM_PLAYERS {
             invuln_at_start[i] = self.players[i].invuln_timer > 0.0;
+            dashing_at_start[i] = self.players[i].dashing;
+            pre_update_pos[i] = (self.players[i].x, self.players[i].y);
         }
 
         // 1. Update-phase cooldowns, falling timer & disc respawns (Actor.Update / Player.Update)
@@ -296,7 +299,12 @@ impl SimWorld {
 
         // 2b. Trigger callbacks from the previous physics step land before this tick's movement:
         // active MeleeCollider / DisarmCollider checks (prop break, parry, shield break, kill, disarm)
-        // followed by MeleeCollider-vs-MeleeCollider clashes (Actor.cs:1895-1923, Player.cs:2289-2319).
+        // followed by MeleeCollider-vs-MeleeCollider clashes (Actor.cs:1895-1923, Player.cs:2289-2319)
+        // and Box2D OnTriggerEnter2D(Projectile.projectileCollider 0.7125 wu, Player.damageCollider
+        // 0.9975 wu) at tick t-1 positions (Actor.cs:1622-1666). Running disc damage after melee
+        // matches simultaneous kill ticks like Rooms r1 t796 (slasher kills target while rear disc
+        // kills slasher in the same contact pass) while catching 1.48375..1.71 wu hits across
+        // Throwing/Returning/Free that Projectile.CheckForCollisions's 0.50 wu CircleCast misses.
         // Iterate in reverse slot order: Box2D's b2ContactManager::AddPair prepends newly created
         // contacts onto the singly-linked contact list, so contacts between players activated in
         // slot order 0..NUM_PLAYERS deliver OnTriggerEnter2D in LIFO (descending slot) order.
@@ -307,6 +315,7 @@ impl SimWorld {
             self.step_player_slash_active(i, swing_live[i].0, swing_live[i].1, &swing_live, &invuln_at_start);
         }
         self.step_melee_clashes(&swing_live);
+        self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
         // Advance melee/disarm phase timers AFTER all slots' contact checks so slot 0's new swing
         // cannot become active for slot > 0 in the same step.
         for i in 0..NUM_PLAYERS {
@@ -2326,6 +2335,71 @@ impl SimWorld {
         }
     }
 
+    /// Box2D OnTriggerEnter2D(Projectile.projectileCollider, Actor.damageCollider) from tick t-1
+    /// (Actor.cs:1622-1666, DamageCollider.cs:29). Uses tick t-1 positions and exact collider sum
+    /// 0.7125 + 0.9975 = 1.71 wu. Runs in step 2b before MeleeCollider kills so a disc that killed
+    /// a slasher from behind at tick t-1 prevents their melee kill on tick t (Enclosed r2 t396).
+    fn step_disc_damage_triggers(
+        &mut self,
+        swing_live: &[(bool, bool); NUM_PLAYERS],
+        invuln_at_start: &[bool; NUM_PLAYERS],
+        dashing_at_start: &[bool; NUM_PLAYERS],
+        pre_update_pos: &[(f32, f32); NUM_PLAYERS],
+    ) {
+        let d = self.world_scale();
+        let disc_trigger_kill_r = (PLAYER_DAMAGE_R_WU + DISC_TRIGGER_R_WU) / d;
+        for b_idx in 0..MAX_BOOMERANGS {
+            let b = self.boomerangs[b_idx];
+            if !b.active
+                || b.spawned_this_tick
+                || b.state == BoomerangState::Dropped
+                || b.state == BoomerangState::Inactive
+                || b.projectile_started_dropped
+            {
+                continue;
+            }
+            let b_owner = b.owner_id;
+            for p_idx in 0..NUM_PLAYERS {
+                if !self.players[p_idx].alive {
+                    continue;
+                }
+                if p_idx == b_owner as usize && !self.constants.combat.self_boomerang_can_kill {
+                    continue;
+                }
+                if self.players[p_idx].deflected_disc_timers[b_idx] > 0 {
+                    continue;
+                }
+                if dashing_at_start[p_idx]
+                    || self.players[p_idx].dashing
+                    || invuln_at_start[p_idx]
+                    || self.players[p_idx].invuln_timer > 0.0
+                    || self.players[p_idx].has_powerup(PowerUpKind::Shield)
+                {
+                    continue;
+                }
+                let (px, py) = pre_update_pos[p_idx];
+                let dx = b.x - px;
+                let dy = b.y - py;
+                let dist = (dx * dx + dy * dy).sqrt();
+                if dist > disc_trigger_kill_r {
+                    continue;
+                }
+                if self.segment_blocked_by_wall(px, py, b.x, b.y) {
+                    continue;
+                }
+                // Actor.cs:1635: front-facing active attack parries instead of dying.
+                if swing_live[p_idx].0 && dist > 1e-5 {
+                    let dot_fwd = (dx / dist) * self.players[p_idx].facing.cos()
+                        + (dy / dist) * self.players[p_idx].facing.sin();
+                    if dot_fwd > 0.0 {
+                        continue;
+                    }
+                }
+                self.apply_lethal_hit(p_idx, Some(b_owner), "boomerang", false);
+            }
+        }
+    }
+
     #[inline]
     fn is_in_melee_polygon(&self, attacker_idx: usize, tx: f32, ty: f32, target_radius: f32) -> bool {
         let verts = self.attack_polygon_world_verts(attacker_idx, false);
@@ -3705,16 +3779,9 @@ impl SimWorld {
         // updates immediately on each disc, while Physics2D colliders stay at their tick-start
         // positions until the post-FixedUpdate Physics2D sync.
         let mut start_pos = [(0.0f32, 0.0f32); MAX_BOOMERANGS];
-        // Discs already Throwing at tick start: their trigger overlaps reach Box2D this step.
-        let mut start_throwing = [false; MAX_BOOMERANGS];
         for i in 0..MAX_BOOMERANGS {
             start_pos[i] = (self.boomerangs[i].x, self.boomerangs[i].y);
-            start_throwing[i] = self.boomerangs[i].active
-                && self.boomerangs[i].state == BoomerangState::Throwing
-                && !self.boomerangs[i].spawned_this_tick;
         }
-        // Disc trigger (0.7125) touching the player DamageCollider (0.9975 wu).
-        let disc_trigger_kill_r = (DISC_TRIGGER_R_WU + PLAYER_DAMAGE_R_WU) / self.world_scale();
 
         for b_idx in 0..MAX_BOOMERANGS {
             if !self.boomerangs[b_idx].active {
@@ -4638,20 +4705,9 @@ impl SimWorld {
                     continue;
                 }
 
-                // DamageCollider kill check. Collider geometry gives 0.9975 + 0.7125 = 1.71 wu, but
-                // the real game's kills fit an effective 1.46 wu on the post-move positions
-                // (822 disc-player samples from 39 recordings: 13 misclassified at 1.46 vs 46 at
-                // 1.71; the 1.71 sim killed one tick early in 24 of them). Calibrated, not derived.
-                // Second path: a thrown disc whose trigger already touched the player's
-                // DamageCollider at tick start (1.71 wu) kills this tick, even if this tick's move
-                // ended outside 1.46 wu. Recordings: 95 of 114 Throwing disc-player pairs
-                // ending at 1.46-1.71 wu die one tick later. Scoped to Throwing: +23 exact-tick
-                // disc kills over 333 events for +1 false-kill tick; Returning/Free added more false
-                // kills than hits.
-                let trig_hit = start_throwing[b_idx] && {
-                    let (sx, sy) = start_pos[b_idx];
-                    ((sx - px).powi(2) + (sy - py).powi(2)).sqrt() <= disc_trigger_kill_r
-                };
+                // DamageCollider kill check during Disc.FixedUpdate (Projectile.cs:249 CircleCastNonAlloc
+                // at 0.50 + 0.9975 - 0.01375 = 1.48375 wu). Tick-start 1.71 wu Box2D OnTriggerEnter2D
+                // overlaps are handled in step_disc_damage_triggers (step 2b).
                 // Unity Physics2DSettings.queriesStartInColliders = false: on the spawn tick
                 // (`spawned_this_tick`), CircleCastNonAlloc ignores a victim already overlapping
                 // `spawn_pos` (`start_dist <= disc_lethal_r`); OnTriggerEnter2D kills them next tick
@@ -4660,7 +4716,7 @@ impl SimWorld {
                     let (sx, sy) = start_pos[b_idx];
                     ((sx - px).powi(2) + (sy - py).powi(2)).sqrt() <= disc_lethal_r
                 };
-                if (dist <= disc_lethal_r && !start_inside_on_spawn) || trig_hit {
+                if dist <= disc_lethal_r && !start_inside_on_spawn {
                     self.apply_lethal_hit(p_idx, Some(b_owner), "boomerang", false);
                 }
             }
