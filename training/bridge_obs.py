@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 
 from training.agents import ACTION_DIM, OBS_DIM, OBS_DIM_V2, obs_dim_for_version
+from training.map_info import bridge_moving_walls
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = REPO_ROOT / "data"
@@ -483,17 +484,13 @@ class ArenaRaycaster:
             if prop.get("blocks_movement", True):
                 self._prop_entries.append((pid, pcx, pcy, prop["shape"]))
 
-        wall_shapes: list[dict[str, Any]] = list(self._solid_wall_shapes) + [
-            entry[3] for entry in self._prop_entries
-        ]
-
         hazard_shapes: list[dict[str, Any]] = []
         for haz in arena_dict.get("lethal_hazards", []):
             if haz.get("kills_player", True) and "shape" in haz:
                 hazard_shapes.append(haz["shape"])
 
-        self._walls = _ShapeBatch(wall_shapes)
-        self._walls_cache: dict[frozenset[int], _ShapeBatch] = {frozenset(): self._walls}
+        self._wall_centers: dict[int, tuple[float, float]] = {}
+        self._walls_cache: dict[frozenset[int], _ShapeBatch] = {}
         self._hazards = _ShapeBatch(hazard_shapes)
 
         # Precompute 0.5 pd uniform `!is_point_on_floor` hazard grid matching `sim_core`
@@ -617,6 +614,16 @@ class ArenaRaycaster:
                             resolved.append(pid_s)
         return resolved
 
+    def update_moving_walls(self, walls: list[dict[str, Any]]) -> None:
+        """Keep only the current geometry, shared by all agents on the same tick."""
+        centers = {
+            wall["wall_index"]: (wall["x"], wall["y"])
+            for wall in walls if wall["wall_index"] is not None
+        }
+        if centers != self._wall_centers:
+            self._wall_centers = centers
+            self._walls_cache.clear()
+
     def _get_wall_batch(self, broken_indices: frozenset[int]) -> _ShapeBatch:
         batch = self._walls_cache.get(broken_indices)
         if batch is None:
@@ -625,10 +632,11 @@ class ArenaRaycaster:
                 for idx, entry in enumerate(self._prop_entries)
                 if idx not in broken_indices
             ]
+            for index, (x, y) in self._wall_centers.items():
+                shapes[index] = dict(shapes[index], cx=x, cy=y)
             batch = _ShapeBatch(shapes)
             if len(self._walls_cache) > 64:
                 self._walls_cache.clear()
-                self._walls_cache[frozenset()] = self._walls
             self._walls_cache[broken_indices] = batch
         return batch
 
@@ -1045,6 +1053,8 @@ class BridgeObsConverter:
             wu_per_pd=self.wu_per_pd,
             coords_in_pd=coords_in_pd,
         )
+        if self.arena_dict.get("moving_walls"):
+            rc.update_moving_walls(bridge_moving_walls(tick_msg, self.arena_dict, self, coords_in_pd))
         wall_norm, haz_norm = rc.cast_16_rays(me_x, me_y, broken_indices=broken_indices)
         obs[146:178:2] = wall_norm
         obs[147:178:2] = haz_norm
@@ -1104,6 +1114,11 @@ class BridgeObsConverter:
 
     def _disc_prev_vel(self, tick: Any) -> dict[int, tuple[float, float]]:
         """Disc velocities (arena frame) seen on the previous tick; empty after a gap or reset."""
+        if not isinstance(tick, int):
+            # A sample without a timestamp cannot establish consecutive frames.
+            self._disc_vel_cur = (None, {})
+            self._disc_vel_prev = {}
+            return {}
         cur_tick, cur = self.__dict__.get("_disc_vel_cur", (None, {}))
         if tick != cur_tick:
             if isinstance(tick, int) and isinstance(cur_tick, int) and tick < cur_tick:

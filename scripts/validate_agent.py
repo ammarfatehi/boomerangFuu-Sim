@@ -258,7 +258,7 @@ def run_live_env_check(
 
     chosen_arena = arena_id or _discover_default_arena()
     agent_version = agent_obs_version(agent)
-    env = BoomerangFuEnv(arena_id=chosen_arena, record_replay=False)
+    env = BoomerangFuEnv(arena_id=chosen_arena, record_replay=False, powerups_enabled=False)
     try:
         observations, _ = env.reset(seed=seed)
         _safe_reset(agent)

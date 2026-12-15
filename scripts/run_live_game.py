@@ -3,7 +3,7 @@
 
 Connects to `BfuBridge` (`127.0.0.1:17777` by default), loads up to 6 submitted
 agents (`.onnx`, CPU `.pt`, `.npz`, Python `module:Class`, `file.py[:Class]`, or
-built-in bots), converts live 60 Hz Unity tick snapshots into canonical `float32(179,)`
+built-in bots), converts live 60 Hz Unity tick snapshots into v1 or v2
 observations via `training/bridge_obs.py`, executes agent inference with `< 5.0 ms`
 latency telemetry, and sends `BfuBridge` action commands.
 
@@ -653,6 +653,9 @@ class MockBfuBridgeServer:
                             if hasattr(b, "reset"):
                                 b.reset()
                         current_tick = 0
+                        # Apply ticks are round-local. Discard held inputs and pending commands.
+                        action_queues.clear()
+                        last_action.clear()
 
                     if self._pace_dt > 0.0:
                         time.sleep(self._pace_dt)
@@ -695,6 +698,13 @@ def run_live_session(
     assigned_slots = slots if slots is not None else list(range(len(agent_specs)))
     if len(assigned_slots) != len(agent_specs):
         raise ValueError("Length of `--slots` must match length of `--agents`.")
+    if len(set(assigned_slots)) != len(assigned_slots):
+        raise ValueError("Each agent must control a distinct slot.")
+    if start_match and not 2 <= total_players <= 6:
+        raise ValueError("Total players must be between 2 and 6.")
+    slot_count = total_players if start_match else 6
+    if any(slot < 0 or slot >= slot_count for slot in assigned_slots):
+        raise ValueError(f"Player slots must be in the range 0..{slot_count - 1}.")
 
     constants = load_game_constants()
     arena_id = resolve_arena_id(map_name)
@@ -722,6 +732,23 @@ def run_live_session(
 
     client = BridgeTcpClient(host=host, port=port, timeout=10.0)
     replay_frames: list[dict[str, Any]] = []
+    replay_paths: list[str] = []
+
+    def flush_round() -> None:
+        if save_replay_path is None or not replay_frames:
+            return
+        from bfu_sim.replay import build_replay_dict, save_replay
+
+        path = save_replay_path
+        if replay_paths:
+            path = path.with_name(f"{path.stem}_round{len(replay_paths) + 1:03d}{path.suffix}")
+        replay = build_replay_dict(
+            seed=seed, arena_id=arena_id, arena=arena_dict, frames=replay_frames, winner_id=None
+        )
+        save_replay(replay, path)
+        replay_paths.append(str(path))
+        replay_frames.clear()
+
     ticks_processed = 0
     current_scene = scene_name
     tick_rtt_ms: list[float] = []
@@ -741,7 +768,7 @@ def run_live_session(
             res = client.call(
                 {
                     "cmd": "start_match",
-                    "bots": max(len(assigned_slots), min(6, total_players)),
+                    "bots": total_players,
                     "difficulty": difficulty,
                     "map": scene_name,
                     "powerups": powerups,
@@ -764,6 +791,7 @@ def run_live_session(
         print(f"subscribe -> {sub_res}")
 
         last_tick_num = -1
+        last_round = None
         need_map_info = True
         map_info = build_map_info(arena_dict, constants)
         while max_ticks <= 0 or ticks_processed < max_ticks:
@@ -776,30 +804,39 @@ def run_live_session(
                 continue
 
             tick = int(msg.get("tick", 0))
-            is_round_reset = tick == 0 and last_tick_num > 0
-            is_stale_tick = False
+            round_id = msg.get("round")
+            msg_scene = str(msg.get("scene") or current_scene)
+            next_arena = arena_id
+            if msg_scene != current_scene:
+                try:
+                    next_arena = resolve_arena_id(msg_scene)
+                except ValueError:
+                    # Never label an unknown scene with the previous arena's geometry.
+                    continue
+            # The first packet of a round can arrive after tick zero.
+            is_round_reset = (
+                (tick == 0 and last_tick_num > 0)
+                or (round_id is not None and last_round is not None and round_id != last_round)
+                or next_arena != arena_id
+            )
             if last_tick_num >= 0 and not is_round_reset:
+                if tick <= last_tick_num:
+                    stale_ticks += 1
+                    continue
                 if tick > last_tick_num + 1:
                     tick_gaps += 1
                     missed_ticks += tick - last_tick_num - 1
-                elif tick <= last_tick_num:
-                    stale_ticks += 1
-                    is_stale_tick = True
 
-            msg_scene = str(msg.get("scene") or "")
-            if msg_scene and msg_scene != current_scene:
-                try:
-                    new_aid = resolve_arena_id(msg_scene)
-                    arena_id = new_aid
-                    arena_dict = load_arena_dict(new_aid)
-                    converter = BridgeObsConverter(arena_dict, constants_dict=constants)
-                    map_info = build_map_info(arena_dict, constants)
-                    need_map_info = True
-                    current_scene = msg_scene
-                except ValueError:
-                    current_scene = msg_scene
-
+            last_round = round_id
+            current_scene = msg_scene
             if is_round_reset:
+                # The previous frames still belong to the old arena.
+                flush_round()
+                if next_arena != arena_id:
+                    arena_id = next_arena
+                    arena_dict = load_arena_dict(arena_id)
+                    map_info = build_map_info(arena_dict, constants)
+                converter = BridgeObsConverter(arena_dict, constants_dict=constants)
                 for slot, agent in agents_by_slot.items():
                     if hasattr(agent, "reset") and callable(agent.reset):
                         agent.reset()
@@ -817,10 +854,12 @@ def run_live_session(
 
             for slot, agent in agents_by_slot.items():
                 t0 = time.perf_counter_ns()
-                obs = converter.build_obs(msg, slot, obs_version=agent_obs_version(agent))
+                version = agent_obs_version(agent)
+                obs = converter.build_obs(msg, slot, obs_version=version)
                 if wants_map_state(agent):
                     if map_state is None:
-                        map_state = map_state_from_bridge_tick(msg, map_info, converter, float(obs[178]))
+                        zone = float(obs[265 if version == 2 else 178])
+                        map_state = map_state_from_bridge_tick(msg, map_info, converter, zone)
                     agent.observe_map(map_state)
                 t1 = time.perf_counter_ns()
                 action = agent.act(obs)
@@ -850,7 +889,6 @@ def run_live_session(
                     action,
                     cmd,
                     is_late=(slot_elapsed_ms >= frame_budget_ms),
-                    is_stale=is_stale_tick,
                 )
 
             tick_rtt_ms.append((time.perf_counter_ns() - t_tick_start) / 1e6)
@@ -868,18 +906,9 @@ def run_live_session(
         if mock_server is not None:
             mock_server.stop()
 
-        if save_replay_path is not None and replay_frames:
-            from bfu_sim.replay import build_replay_dict, save_replay
-
-            replay_dict = build_replay_dict(
-                seed=seed,
-                arena_id=arena_id,
-                arena=arena_dict,
-                frames=replay_frames,
-                winner_id=None,
-            )
-            save_replay(replay_dict, save_replay_path)
-            print(f"Saved Replay JSON v1 ({len(replay_frames)} frames) to {save_replay_path}")
+        flush_round()
+        if replay_paths:
+            print(f"Saved {len(replay_paths)} replay(s), starting at {replay_paths[0]}")
 
     slot_summaries = [telemetry[s].summary(latency_budget_ms) for s in assigned_slots]
     if tick_rtt_ms:
@@ -909,7 +938,8 @@ def run_live_session(
             "stale_actions": stale_actions_total,
         },
         "slots": slot_summaries,
-        "replay_saved": str(save_replay_path) if (save_replay_path and replay_frames) else None,
+        "replay_saved": replay_paths[0] if replay_paths else None,
+        "replay_paths": replay_paths,
     }
 
 
