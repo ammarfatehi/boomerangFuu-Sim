@@ -568,10 +568,12 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         "dash_dir_x": ddx,
         "dash_dir_y": ddy,
         "dash_cd": float(pa.get("dash_cd", 0.0)),
-        # canWalk/canRotate are toggled in Update (between physics ticks), so the
-        # value in effect during tick b's FixedUpdate is the one recorded at b.
-        "can_walk": bool(pb.get("can_walk", True)),
-        "can_rotate": bool(pb.get("can_rotate", True)),
+        # canWalk/canRotate are toggled in Update (between physics ticks): if Update unlocked
+        # them (pa=False -> pb=True), seed True; if an action on tick b locked them (pa=True ->
+        # pb=False), keep True so tick b's own Attack()/Dash() sets False rather than stranding
+        # can_walk=False when pa.is_lunging is False.
+        "can_walk": bool(pa.get("can_walk", True) or pb.get("can_walk", True)),
+        "can_rotate": bool(pa.get("can_rotate", True) or pb.get("can_rotate", True)),
         "stun_timer": stun_left[ti][i],
         "retrieve_charge": float(pa.get("retrieve_charge", 0.0)),
         "prev_throw_hold": bool(pa.get("inp", {}).get("th", 0)),
