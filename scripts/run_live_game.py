@@ -294,6 +294,7 @@ class MockBfuBridgeServer:
                     "is_attacking": bool(p.get("slashing", False)),
                     "is_lunging": bool(p.get("is_lunging", False)),
                     "is_stunned": bool(p.get("is_stunned", False)),
+                    "is_out_of_bounds": bool(p.get("out_of_bounds", False)),
                     "melee_timer": round(float(p.get("slash_timer", 0.0)), 5),
                     "is_aiming": bool(p.get("is_aiming", p.get("charging", False))),
                     "aim_timer": round(aim_timer, 5),
@@ -369,7 +370,10 @@ class MockBfuBridgeServer:
             "time_scale": 1.0,
             "fixed_dt": 0.01667,
             "zone_radius": round(float(snap.get("zone_radius", 25.0)) * wu, 5),
-            "is_shrinking": bool(snap.get("is_shrinking", False)),
+            # Unity LevelManager.isLevelBoundaryShrinking (the sim's sd_shrinking), and the live
+            # level-boundary BoxCollider2D center/size like StateSnapshot.cs.
+            "is_shrinking": bool(snap.get("boundary_shrinking", snap.get("is_shrinking", False))),
+            **cls._live_bounds_payload(snap, arena_dict, wu),
             "players": players_payload,
             "discs": discs_payload,
             "books": books_payload,
@@ -388,6 +392,18 @@ class MockBfuBridgeServer:
             ],
             "switches": [{"cooldown": round(float(c), 5)} for c in snap.get("switch_cooldowns", [])],
             "events": list(snap.get("events", [])),
+        }
+
+    @staticmethod
+    def _live_bounds_payload(snap: dict[str, Any], arena_dict: dict[str, Any], wu: float) -> dict[str, Any]:
+        lb = snap.get("live_bounds")
+        if not lb:
+            return {}
+        cx, cy = 0.5 * (lb[0] + lb[2]), 0.5 * (lb[1] + lb[3])
+        ux, uy = arena_pos_to_unity_wu(cx, cy, arena_dict, wu_per_pd=wu)
+        return {
+            "boundary_center": [round(ux, 5), round(uy, 5)],
+            "boundary_size": [round((lb[2] - lb[0]) * wu, 5), round((lb[3] - lb[1]) * wu, 5)],
         }
 
     def _snapshot_to_bridge_tick(

@@ -1,4 +1,4 @@
-"""Obs v2 (human-visible layout, 269 floats), v1 unchanged, and map_info/map_state."""
+"""Obs v2 (human-visible layout, 277 floats), v1 unchanged, and map_info/map_state."""
 
 from __future__ import annotations
 
@@ -46,8 +46,8 @@ def _make(version: int | None) -> SimCore:
 
 
 def test_dims() -> None:
-    assert (OBS_DIM, OBS_DIM_V2) == (179, 269)
-    assert obs_dim_for_version(1) == 179 and obs_dim_for_version(2) == 269
+    assert (OBS_DIM, OBS_DIM_V2) == (179, 277)
+    assert obs_dim_for_version(1) == 179 and obs_dim_for_version(2) == 277
     with pytest.raises(ValueError):
         _make(3)
 
@@ -82,7 +82,8 @@ def test_v2_layout_matches_sim_state() -> None:
                 continue
             o = obs[a]
             me = players[a]
-            assert o[13] == me["id"]
+            assert o[14] == me["id"]
+            assert o[13] == float(me["out_of_bounds"])
             assert o[4] == pytest.approx(np.cos(me["facing"]), abs=1e-5)
             assert o[7] == float(me["is_aiming"]) and o[9] == float(me["dashing"])
             assert o[10] == float(me["slashing"] or me["is_lunging"])
@@ -95,16 +96,16 @@ def test_v2_layout_matches_sim_state() -> None:
                 key=lambda j: ((players[j]["x"] - me["x"]) ** 2 + (players[j]["y"] - me["y"]) ** 2, j),
             )
             for slot in range(5):
-                f = o[14 + slot * 15 : 29 + slot * 15]
+                f = o[15 + slot * 16 : 31 + slot * 16]
                 if slot >= len(order):
-                    assert f[14] == -1.0 and not f[:14].any()
+                    assert f[15] == -1.0 and not f[:15].any()
                     continue
                 q = players[order[slot]]
-                assert f[4] == 1.0 and f[14] == q["id"]
+                assert f[4] == 1.0 and f[15] == q["id"] and f[14] == float(q["out_of_bounds"])
                 assert f[5] == pytest.approx(np.cos(q["facing"]), abs=1e-5)
                 assert f[8] == float(q["is_aiming"]) and f[9] == pytest.approx(q["charge_level"], abs=1e-5)
                 assert f[10] == float(q["dashing"]) and f[13] == float(q["is_falling"])
-            discs = o[89:233].reshape(12, 12)
+            discs = o[95:239].reshape(12, 12)
             n = sum(1 for b in snap["boomerangs"])
             assert discs[:, 6].sum() == n
             assert np.all(discs[n:, 8] == -1.0)
@@ -113,14 +114,21 @@ def test_v2_layout_matches_sim_state() -> None:
                 seen["disc"] += 1
                 seen["accel"] += bool(np.any(d[4:6] != 0.0))
                 seen["dropped"] += d[10]
-            assert o[268] == sum(alive)
-            assert o[266] == 0.0 and o[267] == 0.0  # zone centered on rooms
+            assert o[276] == sum(alive)
+            lb = snap["live_bounds"]
+            b = load_arena_dict("rooms")["bounds"]
+            hw, hh = (b["max_x"] - b["min_x"]) / 2, (b["max_y"] - b["min_y"]) / 2
+            cx, cy = (b["max_x"] + b["min_x"]) / 2, (b["max_y"] + b["min_y"]) / 2
+            want = [(lb[0] - cx) / hw, (lb[1] - cy) / hh, (lb[2] - cx) / hw, (lb[3] - cy) / hh]
+            assert o[271:275] == pytest.approx(want, abs=1e-5)
+            assert o[275] == float(snap["boundary_shrinking"])
+
         # Disc acceleration == velocity change since last tick (same disc id).
         if prev_snap is not None:
             pv = {b["id"]: (b["vx"], b["vy"]) for b in prev_snap["boomerangs"]}
             a0 = next((a for a in range(6) if players[a]["alive"]), None)
             if a0 is not None:
-                for d in obs[a0, 89:233].reshape(12, 12):
+                for d in obs[a0, 95:239].reshape(12, 12):
                     if d[6] == 0:
                         continue
                     b = next(
@@ -131,6 +139,45 @@ def test_v2_layout_matches_sim_state() -> None:
                         assert d[4] == pytest.approx((b["vx"] - pv[b["id"]][0]) * inv_b, abs=1e-4)
         prev_snap = snap
     assert all(v > 0 for v in seen.values()), seen
+
+
+@pytest.mark.parametrize("arena_id", ["rooms", "big_raft"])
+def test_v2_sudden_death_bounds_and_oob_sim_vs_bridge(arena_id: str) -> None:
+    """Idle players through sudden death: live-bounds rect shrinks, OOB flags light up, bridge agrees."""
+    constants = load_game_constants()
+    arena = load_arena_dict(arena_id)
+    sim = SimCore(json.dumps(constants), json.dumps(arena), 1, 6, False, False, obs_version=2)
+    conv = BridgeObsConverter(arena, constants_dict=constants)
+    sim.reset(1)
+    idle = np.zeros((6, 5), dtype=np.float32)
+    seen_shrink = seen_oob = 0
+    prev_rect = None
+    for t in range(60 * 60):
+        sim.step(idle)
+        snap = sim.get_snapshot()
+        if t % 15:
+            continue
+        obs = np.asarray(sim.get_observations())
+        tick = MockBfuBridgeServer.snapshot_to_bridge_tick(
+            snap, arena, tick=t, round_num=1, scene_name=arena_id, active_players=6, controlled_slots={0}
+        )
+        for slot in range(6):
+            if not snap["players"][slot]["alive"]:
+                continue
+            o = obs[slot]
+            b2 = conv.build_obs(tick, slot, obs_version=2)
+            assert np.abs(b2[271:277] - o[271:277]).max() < 2e-3, (t, slot, b2[271:277], o[271:277])
+            assert b2[13] == o[13] and np.array_equal(b2[29:95:16], o[29:95:16])
+            seen_oob += o[13]
+        rect = obs[[s for s in range(6) if snap["players"][s]["alive"]][0], 271:275] if any(
+            p["alive"] for p in snap["players"]) else None
+        if rect is not None and prev_rect is not None and snap["boundary_shrinking"]:
+            assert np.all(rect[:2] >= prev_rect[:2] - 1e-6) and np.all(rect[2:] <= prev_rect[2:] + 1e-6)
+        prev_rect = rect
+        seen_shrink += snap["boundary_shrinking"]
+        if sum(p["alive"] for p in snap["players"]) < 2:
+            break
+    assert seen_shrink > 0 and seen_oob > 0, (seen_shrink, seen_oob)
 
 
 def test_vec_sim_v2_with_bots() -> None:
@@ -162,7 +209,7 @@ def test_get_observations_version() -> None:
     assert np.array_equal(np.asarray(sim.get_observations_version(2)), np.asarray(sim2.get_observations()))
 
 
-DISC_TAG_IDX = [89 + i * 12 + 11 for i in range(12)]
+DISC_TAG_IDX = [95 + i * 12 + 11 for i in range(12)]
 
 
 @pytest.mark.parametrize("arena_id", ["rooms", "pinball", "big_raft"])
@@ -192,7 +239,7 @@ def test_bridge_v2_parity(arena_id: str) -> None:
             assert diff.max() < 2e-3, (t, slot, int(np.argmax(diff)), b2[int(np.argmax(diff))], sim_obs[slot, int(np.argmax(diff))])
             # Disc tags differ in value between sim and bridge but must map 1:1 and stay stable.
             for i in range(12):
-                if b2[89 + i * 12 + 6] == 0:
+                if b2[95 + i * 12 + 6] == 0:
                     continue
                 key = round(float(sim_obs[slot, DISC_TAG_IDX[i]]), 6)
                 assert tag_by_sim_id.setdefault(key, float(b2[DISC_TAG_IDX[i]])) == float(b2[DISC_TAG_IDX[i]])
