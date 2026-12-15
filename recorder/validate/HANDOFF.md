@@ -4,6 +4,7 @@ Goal: make sim_core match the real game. Commit and push to main (pull before ev
 
 ## State
 - Verify every change with: `cargo test --lib` (21/21), `pytest -q tests` (101/101), one-step audit (`recorder/validate/sim_core_parity.py`), and free-run (`recorder/validate/trace_parity.py`).
+- Baseline (`trace_parity_baseline.json`, re-saved 2026-12-15 at `bc96797`) covers all 400 recordings in `~/bfu-data/recordings` (the repo `recordings/` dir is empty, so `--check` with no file args tests nothing). Run from that dir: `cd ~/bfu-data/recordings && python <repo>/recorder/validate/trace_parity.py --check *.jsonl`.
 - **2026-12-15 non-powerup parity pass (powerups out of scope; evaluated on the 362-round no-powerup set including 67 fresh rounds with `interp_factor`/`oob_timer`/`spawn_source`)**:
   - **Fresh no-powerup recordings added (67 rounds total across all 3 maps, `round_20261214_225*` + `round_20261215_*`)**: `LevelEnclosed` (23 fresh / 88 total), `LevelRooms` (31 fresh / 108 total), `LevelMaze` (13 fresh / 166 total) — 42 six-bot matches + 12 scripted rounds (`physics_tests.py mixed` across all 3 maps + `hazard_oob_rooms`) + 13 earlier `20261214_225*` no-powerup rounds.
   - **9 verified commits (`a69e9b6`..`38c3066`), grounded in decompiled C#**:
