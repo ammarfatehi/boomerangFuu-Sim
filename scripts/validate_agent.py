@@ -2,7 +2,7 @@
 """Submission validator for Boomerang Fu AI Competition agents.
 
 Verifies contract compliance and CPU inference latency (< 5.0 ms):
-- Observation: np.ndarray, shape (179,), dtype float32
+- Observation: flat float32 array, width 179 (v1), 269 (v2) or 167 (v3)
 - Action:      np.ndarray, shape (5,),   dtype float32
                [move_x, move_y, throw_hold, dash, slash]
                bounds: low=[-1, -1, 0, 0, 0], high=[1, 1, 1, 1, 1]
@@ -35,6 +35,7 @@ from training.agents import (
     ACTION_LOW,
     OBS_DIM,
     OBS_DIM_V2,
+    OBS_DIM_V3,
     agent_obs_version,
     obs_dim_for_version,
     load_agent,
@@ -71,6 +72,16 @@ class ValidationReport:
 
 def _make_realistic_obs(rng: np.random.Generator, obs_dim: int = OBS_DIM) -> np.ndarray:
     """Generate a spec-conformant synthetic float32(obs_dim,) observation."""
+    if obs_dim == OBS_DIM_V3:
+        obs = np.zeros(obs_dim, dtype=np.float32)
+        obs[0] = rng.integers(2)
+        for off in (1, 11):
+            obs[off] = 1.0
+            obs[off+1:off+3] = rng.uniform(-9, 9, size=2)
+            obs[off+3] = rng.uniform(-np.pi, np.pi)
+            obs[off+4] = 1.0
+        obs[121:125] = (-15, -12, 15, 12)
+        return obs
     if obs_dim == OBS_DIM_V2:
         return _make_realistic_obs_v2(rng)
     obs = np.zeros(obs_dim, dtype=np.float32)
@@ -164,7 +175,7 @@ def _make_realistic_obs_v2(rng: np.random.Generator) -> np.ndarray:
 
 
 def build_stress_observations(num_total: int, seed: int, obs_dim: int = OBS_DIM) -> list[tuple[str, np.ndarray]]:
-    """Build >= 200 boundary, extreme, realistic, and random float32(179,) observations."""
+    """Build >= 200 boundary, extreme, realistic, and random float32 observations."""
     rng = np.random.default_rng(seed)
     cases: list[tuple[str, np.ndarray]] = [
         ("all_zeros", np.zeros(obs_dim, dtype=np.float32)),
@@ -184,6 +195,8 @@ def build_stress_observations(num_total: int, seed: int, obs_dim: int = OBS_DIM)
 
     # Single-feature boundary spikes across key observation sections
     for idx in (0, 6, 15, 50, 134, 146, 178) + ((OBS_DIM, obs_dim - 1) if obs_dim > OBS_DIM else ()):
+        if idx >= obs_dim:
+            continue
         spike = np.zeros(obs_dim, dtype=np.float32)
         spike[idx] = 100.0
         cases.append((f"spike_idx_{idx}", spike))
@@ -258,7 +271,10 @@ def run_live_env_check(
 
     chosen_arena = arena_id or _discover_default_arena()
     agent_version = agent_obs_version(agent)
-    env = BoomerangFuEnv(arena_id=chosen_arena, record_replay=False, powerups_enabled=False)
+    env = BoomerangFuEnv(
+        arena_id=chosen_arena, record_replay=False, powerups_enabled=False,
+        active_players=2 if agent_version == 3 else 6, obs_version=3 if agent_version == 3 else 1,
+    )
     try:
         observations, _ = env.reset(seed=seed)
         _safe_reset(agent)
@@ -281,9 +297,9 @@ def run_live_env_check(
             for agent_id in env.agents:
                 obs = np.asarray(observations[agent_id], dtype=np.float32)
                 if agent_id == "player_0":
-                    if wants_map_state(agent):
+                    if agent_version != 3 and wants_map_state(agent):
                         agent.observe_map(env.get_map_state(map_info))
-                    if agent_version != 1:
+                    if agent_version == 2:
                         obs = env.get_observations_version(agent_version)[agent_id]
                     act = agent.act(obs)
                     err = validate_single_action(act, f"live_env_tick_{ticks}")
@@ -291,6 +307,8 @@ def run_live_env_check(
                         return False, ticks, err
                     actions[agent_id] = act
                 else:
+                    if agent_version == 3:
+                        obs = env.get_observations_version(1)[agent_id]
                     actions[agent_id] = opponents[agent_id].act(obs)
 
             observations, _, terminations, truncations, _ = env.step(actions)

@@ -3,7 +3,7 @@
 Aligns 1:1 with `sim_core/src/sim.rs::write_observations` and `sim_core/src/geom.rs`:
 - Coordinate system: 2D XY, Y-up, origin at arena center (0, 0)
 - Scale factor:      1.0 player-diameter (pd) = 1.7556 Unity world units (wu)
-- Observation:       np.ndarray, shape (179,), dtype float32
+- Observation:       flat float32 array, width 179 (v1), 269 (v2) or 167 (v3)
 - Action:            np.ndarray, shape (5,),   dtype float32
                      [move_x, move_y, throw_hold, dash, slash]
                      mapped to BfuBridge `{"cmd": "action", "slot", "tick", "move", "dash", "attack", "throw_held"}`
@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from training.agents import ACTION_DIM, OBS_DIM, OBS_DIM_V2, obs_dim_for_version
+from training.agents import ACTION_DIM, OBS_DIM, OBS_DIM_V2, OBS_DIM_V3, obs_dim_for_version
 from training.map_info import bridge_moving_walls
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -810,7 +810,7 @@ def _clamp(val: float, lo: float, hi: float) -> float:
 
 
 class BridgeObsConverter:
-    """Fast stateful converter from BfuBridge `tick` snapshots to `sim_core` 179-float obs."""
+    """Fast stateful converter from BfuBridge `tick` snapshots to simulator observations."""
 
     def __init__(
         self,
@@ -835,6 +835,7 @@ class BridgeObsConverter:
         self.charge_max = max(float(self.constants["boomerang"]["max_charge_time_s"]), 1e-4)
         self._half_diag_pd = math.hypot(self.raycaster.half_w, self.raycaster.half_h)
         self._zone_ref_pd: float | None = None
+        self._v3_key = None
 
     def _to_arena_pos(self, x: float, y: float, coords_in_pd: bool) -> tuple[float, float]:
         if coords_in_pd:
@@ -862,11 +863,91 @@ class BridgeObsConverter:
         coords_in_pd: bool = False,
         obs_version: int = 1,
     ) -> np.ndarray:
-        """Convert a BfuBridge `tick` JSON payload into a `float32(179,)` (v1) or `(269,)` (v2) obs."""
+        """Convert a BfuBridge `tick` JSON payload into a `float32(179,)` (v1), `(269,)` (v2) or `(167,)` (v3) obs."""
         obs_dim_for_version(obs_version)
+        if obs_version == 3:
+            return self._build_obs_v3(tick_msg, slot, coords_in_pd)
         if obs_version == 2:
             return self._build_obs_v2(tick_msg, slot, coords_in_pd=coords_in_pd)
         return self._build_obs_v1(tick_msg, slot, coords_in_pd=coords_in_pd)
+
+    def _build_obs_v3(self, msg, slot, coords_in_pd):
+        """Build the same public world for each seat. Never infer missing live geometry."""
+        tick = msg.get("tick")
+        if slot not in (0, 1) or not isinstance(tick, int) or tick < 0:
+            raise ValueError("v3 needs a valid seat and tick")
+        key = (msg.get("round"), tick)
+        if self._v3_key == key:
+            obs = self._v3_world.copy()
+            obs[0] = slot
+            obs.setflags(write=False)
+            return obs
+        reset = self._v3_key is None or self._v3_key[0] != key[0] or tick == 0
+        if tick != (0 if reset else self._v3_key[1] + 1):
+            raise ValueError("Missing or out-of-order v3 tick")
+        tags = {} if reset else self._v3_tags
+        last_tag = 0 if reset else self._v3_last_tag
+        obs = np.zeros(OBS_DIM_V3, dtype=np.float32)
+        players = msg["players"]
+        seats = {p["id"]: p["slot"] for p in players}
+        if len(players) != 2 or len(seats) != 2 or set(seats.values()) != {0, 1}:
+            raise ValueError("Expected two unique v3 seats")
+        for p in players:
+            if not _is_player_alive(p):
+                continue
+            start = 1 + 10 * p["slot"]
+            x, y = self._to_arena_pos(*p["pos"], coords_in_pd)
+            dx, dy = self._to_arena_vec(*_extract_facing_vec(p), 1.0, coords_in_pd)
+            angle = (math.atan2(dy, dx) + math.pi) % (2 * math.pi) - math.pi
+            obs[start:start + 10] = (
+                1, x, y, angle, bool(p.get("has_discs", p.get("boomerangs_held", 0))),
+                p["is_aiming"], p["is_dashing"], p["is_attacking"] or p.get("is_lunging", False),
+                p["is_stunned"], p["state"].lower() == "falling",
+            )
+        discs = msg["discs"]
+        ids = {d["id"] for d in discs}
+        if len(ids) != len(discs) or len(ids) > 12:
+            raise ValueError("Duplicate disc ID or v3 disc overflow")
+        tags = {i: tags[i] for i in ids if i in tags}
+        for source in sorted(ids - tags.keys()):
+            last_tag += 1
+            tags[source] = last_tag
+        for i, d in enumerate(sorted(discs, key=lambda d: tags[d["id"]])):
+            owner = d["owner_id"]
+            mode = {"throwing": 0, "free": 0, "flying": 0, "returning": 1, "dropped": 2}[d["movement"].lower()]
+            obs[61 + 5*i:66 + 5*i] = (
+                tags[d["id"]], *self._to_arena_pos(*d["pos"], coords_in_pd),
+                -1 if owner == -1 else seats[owner], mode,
+            )
+        cx, cy = self._to_arena_pos(*msg["boundary_center"], coords_in_pd)
+        scale = 0.5 if coords_in_pd else 0.5 * self.inv_wu_per_pd
+        w, h = (v * scale for v in msg["boundary_size"])
+        if w <= 0 or h <= 0:
+            raise ValueError("Invalid v3 boundary")
+        obs[121:125] = cx - w, cy - h, cx + w, cy + h
+        props = {p["id"]: i for i, p in enumerate(self.arena_dict.get("breakable_props", []))}
+        broken = msg.get("broken_props", msg.get("broken_prop_ids", []))
+        resolved = self.raycaster.resolve_broken_prop_ids(
+            broken, wu_per_pd=self.wu_per_pd, coords_in_pd=coords_in_pd
+        )
+        if len(props) > 36 or len(broken) != len(resolved) or set(resolved) - props.keys():
+            raise ValueError("Unknown or duplicate prop or v3 prop overflow")
+        for pid in resolved:
+            obs[125 + props[pid]] = 1
+        walls = self.arena_dict.get("moving_walls", [])
+        moving = bridge_moving_walls(msg, self.arena_dict, self, coords_in_pd)
+        centers = {m["wall_index"]: (m["x"], m["y"]) for m in moving}
+        if len(walls) > 3 or len(moving) != len(walls) or len(centers) != len(walls):
+            raise ValueError("Missing, duplicate or excess v3 moving wall")
+        for i, wall in enumerate(walls):
+            obs[161 + 2*i:163 + 2*i] = centers[wall["wall_index"]]
+        if not np.isfinite(obs).all():
+            raise ValueError("Non-finite v3 observation")
+        self._v3_key, self._v3_world = key, obs.copy()
+        self._v3_tags, self._v3_last_tag = tags, last_tag
+        obs[0] = slot
+        obs.setflags(write=False)
+        return obs
 
     def _build_obs_v1(
         self,
