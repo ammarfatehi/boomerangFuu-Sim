@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Week 1 of the Boomerang Fu agent league. 1v1 tournament rules, fixture planner, submissions and v3 policy reference.">
+<title>Week 1 Competition · Boomerang Fu</title>
+<link rel="stylesheet" href="week1/wiki.css">
+<script defer src="week1/league.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header><div class="mast">
+<a class="brand" href="#home"><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect fill="#07675f" width="36" height="36" rx="10"/><path d="M8 24L14 9Q15 6 18 8L29 18Q30 21 27 21L17 15L11 26Q8 27 8 24" fill="#fff9e9"/><circle cx="23" cy="26" r="3" fill="#ffc242"/></svg>Boomerang Fu</a>
+<span class="divider">/</span><span class="mastLabel">Agent League</span><span class="badge">Week 1 · Draft</span>
+<a class="repo" href="https://github.com/ammarfatehi/boomerangFuu-Sim/tree/release/v0.1.0">Repository ↗</a>
+</div></header>
+<div class="layout">
+<aside>
+<nav aria-label="Week 1 wiki">
+<span>Competition</span>
+<a href="#home">Overview</a>
+<a href="#rules">Rules &amp; scoring</a>
+<a href="#planner">Tournament planner</a>
+<a href="#entry">How to enter</a>
+<span>Technical reference</span>
+<a href="#policy">Policy interface</a>
+<a href="#arena">Arena data</a>
+<a href="#runtime">Inference limits</a>
+<a href="#checks">Release tests</a>
+</nav>
+<div class="revision">Simulator baseline<br><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/commit/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6">v0.1.0 · bcf7a5b ↗</a></div>
+</aside>
+<main id="content" tabindex="-1">
+<section id="home" data-title="Overview">
+<div class="hero">
+<div class="intro">
+<div class="label">Agent league &nbsp; / &nbsp; 1v1</div>
+<h1>Week 1 <br>Competition</h1>
+<p>Enter one agent. Face every opponent across three arenas. The highest league score wins.</p>
+<div class="buttons"><a class="primary" href="#entry">How to enter <b>→</b></a><a href="#rules">Read the rules</a></div>
+</div>
+<img width="1536" height="1024" src="week1/duel.jpg" alt="An orange and a radish in a boomerang duel over a lagoon.">
+</div>
+<div class="facts">
+<div><strong>1v1</strong>Two active seats</div>
+<div><strong>12 games</strong>Per opponent</div>
+<div><strong>3 / 1 / 0</strong>Series win / draw / loss</div>
+<div><strong>60 Hz</strong>Policy decisions</div>
+</div>
+<h2>Arena rotation</h2>
+<p>Play four games per arena. Each seed runs twice with the agents in opposite seats.</p>
+<div class="maps">
+<a href="#arena" data-open="rooms"><figure><img src="week1/rooms.svg" alt="Rooms plan with two water hazards and circular obstacles"></figure><strong>01 &nbsp; Rooms</strong><small>Water hazards</small></a>
+<a href="#arena" data-open="enclosed"><figure><img src="week1/enclosed.svg" alt="Enclosed plan showing its central obstacles"></figure><strong>02 &nbsp; Enclosed</strong><small>Breakable cover</small></a>
+<a href="#arena" data-open="maze"><figure><img src="week1/maze.svg" alt="Maze plan with three moving walls and two portals"></figure><strong>03 &nbsp; Maze</strong><small>Moving walls and portals</small></a>
+</div>
+<h2>Competition format</h2>
+<div class="steps">
+<a href="#entry"><b>1</b><div><strong>Submit a v3 policy</strong><p>One private package per competitor. The organizer checks the interface and timing on the tournament host.</p></div></a>
+<a href="#planner"><b>2</b><div><strong>Play the round robin</strong><p>Every pair plays one series. Generate the schedule and export the game list for your roster.</p></div></a>
+<a href="#rules"><b>3</b><div><strong>Rank by series points</strong><p>Use head-to-head results and game differential to resolve ties. There is no elimination bracket.</p></div></a>
+</div>
+<div class="note"><strong>Draft status</strong> The competition date and submission channel are pending. The organizer must verify the v3 runner and profile the match host before entries open. <a href="#checks">See implementation status →</a></div>
+</section>
+
+<section id="rules" data-title="Rules & scoring">
+<div class="label">Week 1 &nbsp; / &nbsp; Competition</div>
+<h1>Rules &amp; scoring</h1>
+<p class="lead">A game is one simulator round. A series is the 12 games between two entrants. Only series results award league points.</p>
+<h2>League structure</h2>
+<p>Let <i>K</i> be the number of qualified entrants, with <i>K</i> ≥ 2. Each entrant plays <i>K</i> − 1 series and 12(<i>K</i> − 1) games. The league has <i>K</i>(<i>K</i> − 1)/2 series and 6<i>K</i>(<i>K</i> − 1) games. With six entrants, that is 15 series and 180 games.</p>
+<p>Schedule one series per player per matchday. Even rosters take <i>K</i> − 1 matchdays. Odd rosters take <i>K</i> matchdays with one bye each. Byes award no points and count as no games.</p>
+<h2>Game rules</h2>
+<ul>
+<li>Use the published simulator build for official scores. Steam demonstrations do not affect the table. Only seats 0 and 1 are active. No filler bots, teams or power-ups. Use independent dash and slash buttons.</li>
+<li>Play Rooms, Enclosed and Maze in that order. Use two seeds on each map. For each seed, run once with A in seat 0 and again with B in seat 0. Reset the simulator and both policies before each game. Play all 12 games even if the series is decided.</li>
+<li>At 60 ticks per second, the arena starts shrinking when simulator time reaches 45 seconds. Stop at the first terminal state or 4,500 ticks. A sole survivor wins, including on the final tick. Both eliminated on the same tick or both alive at timeout means a draw.</li>
+</ul>
+<h2>Series points</h2>
+<div class="wrap"><table><thead><tr><th>Outcome</th><th>Game score</th><th>Series points</th></tr></thead><tbody>
+<tr><td>Win</td><td>1</td><td>3 for a score above 6</td></tr>
+<tr><td>Draw</td><td>½ each</td><td>1 each for a 6–6 score</td></tr>
+<tr><td>Loss</td><td>0</td><td>0 for a score below 6</td></tr>
+</tbody></table></div>
+<p>For example, A wins five games, B wins four and three end in draws. A wins the series 6.5–5.5 and earns three points. B earns zero. Kills, parries and survival time award no bonuses.</p>
+<h2>Standings and ties</h2>
+<ol>
+<li>Rank by total series points, highest first. Maximum points per entrant are 3(<i>K</i> − 1).</li>
+<li>For each tied group, count series points earned against the other members of that group. Compute this mini-table once.</li>
+<li>Next compare total game wins minus game losses across all opponents, then total game wins. Draws add zero to both values.</li>
+<li>Remaining ties share rank, including first place. Skip the occupied positions, as in 1, 1, 3. Entrant ID only controls display order.</li>
+</ol>
+<details><summary>Roster IDs, pairings and seeds</summary>
+<p>Assign IDs 1 through K by ascending ASCII handle. Use these IDs in the planner. The lower ID is A. List IDs in order, append a bye if odd, pair the first and last, second and second-last, and so on. Keep the first ID fixed and rotate the others one place right after each matchday.</p>
+<p>Before submissions, the organizer selects a random 32-bit unsigned integer S and publishes SHA-256 of its canonical unsigned decimal string (ASCII, no leading zeroes or newline). Reveal S after roster lock. Use identical seeds for every pairing to equalize the spawn distribution.</p>
+<pre><code>map = 0 Rooms, 1 Enclosed, 2 Maze
+pair = 0 or 1
+seed = (S + 2 × map + pair) mod 2³²
+game = 4 × map + 2 × pair + 1     # A starts in seat 0
+game + 1                         # B starts in seat 0</code></pre>
+<p>Seeds are host-only metadata. Agents receive no opponent handles, standings, seeds or series progress.</p></details>
+<h2>Faults and review</h2>
+<p>A policy exception, invalid output or failed reset forfeits the current game. The other player receives a game win. If both fail on the same tick, record a draw. A second policy fault in the event disqualifies that entry. Apply <a href="#runtime">late-call rules</a> separately.</p>
+<p>After a withdrawal or disqualification, void every series involving that entrant. Recompute the table among the remaining entrants without renumbering IDs or changing seeds. With fewer than two remaining entrants, declare no champion.</p>
+<p>For a host failure, discard the affected game and rerun it from reset with the same artifacts, seed and seats. Pause the event if the retry fails. Publish provisional scores, game logs and replay IDs. Entrants have 24 hours to report a specific game and tick. The organizer resolves logged faults, publishes corrections and then freezes the standings.</p>
+<a class="next" href="#planner">Generate pairings and calculate scores →</a>
+</section>
+
+<section id="planner" data-title="Tournament planner">
+<div class="label">Week 1 &nbsp; / &nbsp; Interactive</div>
+<h1>Tournament planner</h1>
+<p class="lead">Preview pairings, export the game schedule and calculate standings. The example uses six entrants and a sample seed. Entry #1 is the first qualified handle in ASCII order.</p>
+<form id="plan">
+<label>Entrants (K)<input id="count" type="number" required value="6" min="2" max="64"></label>
+<label>Base seed (S)<input id="seed" type="number" required value="1200" min="0" max="4294967295"></label>
+<button class="primary" type="submit">Build schedule</button>
+</form>
+<small>The planner supports 2–64 entrants. Changing the schedule clears entered results. Scores stay in this tab until you reload.</small>
+<div id="totals" class="facts" aria-live="polite"></div>
+<div class="split"><h2>Series results</h2><button type="button" id="csv">Export games CSV ↓</button></div>
+<p>Enter each side’s game wins after the series. The remaining games count as draws. Leave both fields blank for an unplayed series.</p>
+<div class="control"><button id="previous" aria-label="Previous matchday">←</button><label for="day">Matchday</label><select id="day"></select><button id="following" aria-label="Next matchday">→</button><small id="bye"></small></div>
+<div class="wrap"><table class="sheet"><thead><tr><th>Pair</th><th>A wins</th><th>B wins</th><th>Draws</th><th>Points A / B</th></tr></thead><tbody id="pairs"></tbody></table></div>
+<div class="split"><h2>Standings</h2><button type="button" id="scores">Export scores CSV ↓</button></div>
+<p id="progress" role="status"></p>
+<div class="wrap"><table class="board"><thead><tr><th>Rank</th><th>Entry</th><th>Played</th><th>W–D–L</th><th>Game diff.</th><th>Points</th></tr></thead><tbody id="board"></tbody></table></div>
+<small>Wins, draws and losses refer to series. The planner applies head-to-head points only once the schedule is complete. Exclude disqualified entrants before calculating official standings.</small>
+<a href="#rules" class="next">Review the tiebreak rules →</a>
+</section>
+
+<section id="entry" data-title="How to enter">
+<div class="label">Week 1 &nbsp; / &nbsp; Submission guide</div>
+<h1>How to enter</h1>
+<p class="lead">Submit one private ZIP per competitor. The same frozen agent plays every opponent. Scripted, learned and hybrid policies are eligible.</p>
+<div class="note"><strong>Registration pending</strong> The organizer will announce the upload channel, UTC deadline, event time and host configuration before registration opens.</div>
+<h2>1. Package the agent</h2>
+<p>Use a lowercase handle of 3–24 ASCII letters, digits or underscores. Handles must be unique. Submit <code>handle.zip</code> with these files at its root.</p>
+<pre><code>manifest.json
+agent.py             # exports Agent
+weights.npz          # optional model data
+README.md            # load instructions and local checks</code></pre>
+<pre><code>{
+  "handle": "citrus",
+  "interface": 3,
+  "entrypoint": "agent:Agent",
+  "parameters": 990437,
+  "weight_bytes": 3961748
+}</code></pre>
+<p>Use Python 3.12, the standard library, NumPy and the organizer’s pinned PyTorch CUDA build. Supply only local Python modules and numeric <code>.npz</code> or <code>.safetensors</code> weights. The host provides safetensors. No native extensions, pickled models, dependency installers or network access. Limit the expanded submission to 16 MiB.</p>
+<h2>2. Implement the interface</h2>
+<pre><code>import numpy as np
+
+class Agent:
+    def __init__(self, device: str):
+        self.device = device  # "cuda:0" or "cpu"
+
+    def on_round_start(self, arena: dict) -&gt; None:
+        self.arena = arena
+
+    def act(self, obs: np.ndarray) -&gt; np.ndarray:
+        action = np.zeros(5, dtype=np.float32)
+        action[0] = 1.0 if obs[0] == 0 else -1.0
+        return action</code></pre>
+<p>This example checks the calling convention. Load weights in the constructor. Use inference mode, fixed weights and deterministic decisions. Each game starts with a fresh instance. Only retain state from the current game.</p>
+<h2>3. Qualify and lock</h2>
+<ol>
+<li>Train or test privately using the shared simulator. Do not access another competitor’s policy branch, artifacts or private logs.</li>
+<li>The organizer validates the archive, interface, model size, resource usage and <a href="#runtime">latency</a>. Revisions are allowed until the deadline. The last passing submission before the deadline replaces previous versions.</li>
+<li>Freeze the runner commit, runtime versions, host, roster and SHA-256 of every accepted ZIP. Publish the seed and game schedule. No post-lock changes to policy code, constants or weights.</li>
+</ol>
+<p>Qualification failures exclude an entry before pairing. Reading other agents’ state, using outside services, modifying the host or computing between calls results in disqualification.</p>
+<a class="next" href="#policy">Read the v3 array specification →</a>
+</section>
+<!-- technical -->
+<section id="policy" data-title="Policy interface">
+<div class="label">Technical reference &nbsp; / &nbsp; v3</div>
+<h1>Policy interface</h1>
+<p class="lead">Each live agent receives 167 float32 values and returns five controller values. Training, evaluation and live play use the same contract.</p>
+<pre><code>on_round_start(arena)                # once per game
+act(obs: float32[167]) → float32[5]  # once per tick</code></pre>
+<h2>Observation layout</h2>
+<p>Use a read-only, one-dimensional, C-contiguous NumPy array of finite values. Every seat receives the same pre-action snapshot except for <code>self_id</code>. Ranges below include both endpoints.</p>
+<div class="wrap obs"><table><thead><tr><th>Index</th><th>Shape</th><th>Fields in order</th></tr></thead><tbody><tr><td>0</td><td>1</td><td><code>self_id</code> is 0 or 1.</td></tr><tr><td>1–60</td><td>6 × 10</td><td><code>alive, x, y, facing, armed, aiming, dashing, attacking, stunned, falling</code></td></tr><tr><td>61–120</td><td>12 × 5</td><td><code>tag, x, y, owner, mode</code></td></tr><tr><td>121–124</td><td>4</td><td><code>min_x, min_y, max_x, max_y</code> of the live boundary.</td></tr><tr><td>125–160</td><td>36</td><td>One flag per breakable prop. Broken = 1.</td></tr><tr><td>161–166</td><td>3 × 2</td><td>Moving wall centers <code>x, y</code> in map order.</td></tr></tbody></table></div>
+<h3>Players</h3>
+<p>Seat <code>i</code> starts at <code>1 + 10i</code>. Seats 0 and 1 are active. The six-row world layout stays fixed. Zero dead seats and rows 2–5. Position is absolute in player diameters. Positive x points right and positive y points up. Facing is in radians counterclockwise from +x in [−π, π).</p>
+<p>Flags are exactly 0 or 1. Armed means holding a disc. Aiming, dashing, stunned and falling correspond to current visible states. Attacking covers a swing or a lunge. Multiple flags may be active.</p>
+<h3>Discs</h3>
+<p>Row <code>j</code> starts at <code>61 + 5j</code>. Number discs from 1 in order of appearance. Break same-tick ties by ascending source ID. Keep a tag through ownership changes, retire it on disappearance and reset the counter each game. Sort active rows by tag and zero the rest.</p>
+<p>Owner is the seat ID or −1 when unowned. Mode is 0 for flying or free, 1 for returning and 2 for dropped. An all-zero row is empty because active tags are positive.</p>
+<h3>Arena state</h3>
+<p>Use current rectangular boundaries. Entry <code>125 + k</code> marks broken prop k. Moving wall k uses <code>161 + 2k</code> and the next value for x and y. Order both lists by their indices in the <a href="#arena">static map</a>. Zero unused rows. Missing ticks, unknown object IDs and overflow are host faults.</p>
+<h2>Controller outputs</h2>
+<div class="wrap obs"><table><thead><tr><th>Index</th><th>Range</th><th>Action</th></tr></thead><tbody><tr><td>0, 1</td><td>[−1, 1]</td><td>Move and aim along x and y. Divide both values by <code>max(1, stick length)</code>.</td></tr><tr><td>2</td><td>[0, 1]</td><td>Hold to charge. Release to throw. Press while unarmed to recall.</td></tr><tr><td>3, 4</td><td>[0, 1]</td><td>Dash and slash, respectively. Emit one pulse per press. An unarmed slash requests a disarm.</td></tr></tbody></table></div><p>Start with all buttons released. Values ≥ 0.5 count as pressed. Process slash, dash, then throw. Reject invalid shapes, nonfinite values and out-of-range outputs.</p>
+<p>Return a finite, C-contiguous <code>numpy.float32</code> array with shape <code>(5,)</code>. A zero stick requests no movement. The host normalizes once, detects dash and slash rising edges once and rotates the stick into world coordinates only for the live bridge.</p>
+<pre><code>tick     throw   dash   slash    host event
+ 0         1       0      0      start charge
+ 1         1       0      0      hold
+ 2         0       0      0      release
+ 3         0       1      0      dash press
+ 4         0       1      0      no second press</code></pre>
+<p>The host applies the decision from tick <i>t</i> at <i>t</i> + 3. The first three applied actions are neutral. The fallback before the first valid decision is also neutral. Discard queued actions when a game ends. The engine decides which requests are legal.</p>
+<div class="note"><strong>Agent-side features</strong>Compute velocity, acceleration, rays, charge estimates, paths and threat scores from the raw observations. The host withholds internal timers, rewards, random seeds, other players’ buttons and future state.</div>
+<a class="next" href="#arena">Inspect the static map schema →</a></section>
+<section id="arena" data-title="Arena data">
+<div class="label">Technical reference &nbsp; / &nbsp; v3</div>
+<h1>Arena data</h1>
+<p class="lead">Load the static geometry once. Update wall centers, broken props and the boundary from each observation.</p>
+<div class="mapPick" role="group" aria-label="Select an arena"><button data-map="rooms" aria-pressed="true">Rooms</button><button data-map="enclosed" aria-pressed="false">Enclosed</button><button data-map="maze" aria-pressed="false">Maze</button></div>
+<figure class="preview"><img id="planMap" src="week1/rooms.svg" alt="Rooms arena geometry"><figcaption id="legend">Rooms · 62 solid walls · 2 water hazards</figcaption></figure>
+<p>White circles mark candidate spawns. Dark shapes are walls, cyan marks water and orange marks moving or breakable obstacles. Maze switches are red and portals are purple. The diagrams show starting geometry only.</p>
+<h2>Round initialization</h2><p>Call <code>on_round_start(map)</code> with read-only JSON. Preserve array order. Use array indices as IDs and empty arrays for missing lists.</p><div class="wrap "><table><thead><tr><th>Array</th><th>Fields per object</th></tr></thead><tbody><tr><td><code>solid_walls</code></td><td>Shape and <code>is_oob</code> for perimeter walls.</td></tr><tr><td><code>floor_shapes</code>, <code>wet_floor_shapes</code></td><td>Shape.</td></tr><tr><td><code>breakable_props</code>, <code>lethal_hazards</code>, <code>switches</code></td><td><code>shape</code>. Remove broken props from collision checks.</td></tr><tr><td><code>moving_walls</code></td><td><code>wall_index</code> into <code>solid_walls</code>. Replace that shape’s center each tick.</td></tr><tr><td><code>teleportals</code></td><td><code>shape, exit_x, exit_y, exit_up_x, exit_up_y, exit_thickness</code>.</td></tr></tbody></table></div><h3>Shape records</h3>
+<pre><code>{"type":"circle","cx":1,"cy":2,"radius":0.5}
+{"type":"obb","cx":0,"cy":0,"half_w":2,"half_h":1,"angle_rad":0}
+{"type":"polygon","vertices":[{"x":0,"y":0},{"x":2,"y":0},{"x":0,"y":1}]}</code></pre>
+<p>Keep vertex order. Coordinates use the same axes and units as the policy. OBB dimensions are half-extents about the center. Angles are counterclockwise radians. A missing <code>is_oob</code> defaults to false. Pass only the listed fields. Exclude metadata, spawn lists, wall paths and switch timers.</p><figure><svg viewBox="0 0 660 153" role="img" aria-label="One corner wall shown as exact segments, occupied grid cells and distance rays from a player">
+<defs><pattern id="grid" width="14" height="14" patternUnits="userSpaceOnUse"><rect width="12" height="12" rx="1" fill="#dce4e7"/></pattern>
+<g id="wall"><path d="M-61 21H56V95" stroke="#117566" stroke-width="9" fill="none" stroke-linejoin="round"/><circle cy="73" r="7" fill="#193449"/></g></defs>
+<g transform="translate(110 6)"><use href="#wall"/></g>
+<g transform="translate(253 6)"><rect width="154" height="112" fill="url(#grid)"/><path d="M14 20H140M132 28V98" stroke="#117566" stroke-width="12" stroke-dasharray="12 2"/><rect x="70" y="70" width="12" height="12" rx="2" fill="#193449"/></g>
+<g transform="translate(550 6)"><path d="M0 73L-54 21M0 73V21M0 73L36 21M0 73L56 47M0 73H56M0 73L56 94M0 73L-22 108M0 73L-66 93" stroke="#6392b2" stroke-width="1.8"/><use href="#wall"/></g>
+<g fill="#334a5b" font-size="14" font-weight="600" text-anchor="middle"><text x="110" y="143">Raw geometry</text><text x="330" y="143">Occupancy grid</text><text x="550" y="143">Distance rays</text></g></svg><figcaption>Only the raw geometry is part of the proposed host interface.</figcaption></figure><details><summary>Design references</summary><div class="inner"><p><a href="https://vizdoom.farama.org/api/python/game_state/">ViZDoom</a> exposes wall segments and collision flags. <a href="https://rlgym.org/Rocket%20League/Configuration%20Objects/observation_builders/">RLGym</a> separates reset logic from per-step observations.</p><p>Agents can build layered occupancy grids like <a href="https://pettingzoo.farama.org/environments/sisl/pursuit/">PettingZoo Pursuit</a> or cast directional rays like <a href="https://unity-technologies.github.io/ml-agents/Learning-Environment-Design-Agents/">Unity ML-Agents</a>.</p></div></details><a class="next" href="#runtime">Review inference and resource limits →</a></section>
+<section id="runtime" data-title="Inference limits">
+<div class="label">Technical reference &nbsp; / &nbsp; Fair play</div>
+<h1>Inference limits</h1>
+<p class="lead">Both agents share one RTX 3090 or faster GPU on the same host. Target 2 ms per decision. Each agent gets a 4 ms deadline, including feature extraction and synchronization.</p>
+<figure class="budget"><div class="caption">One tick at 60 Hz <b>16.67 ms</b></div>
+<div class="bar"><b>4 ms</b><b>4 ms</b><b>4 ms</b><b>4.67 ms</b></div>
+<figcaption><span>Seat 0</span><span>Seat 1</span><span>Host</span><span>Reserve</span></figcaption></figure>
+<p>These are the proposed Week 1 limits. The RTX host has not yet been measured. The organizer must publish the exact CPU, GPU, driver, runtime versions and qualification results before roster lock.</p>
+<h2>Resources per agent</h2>
+<div class="wrap"><table><thead><tr><th>Resource</th><th>Limit</th></tr></thead><tbody>
+<tr><td>Model</td><td>1,000,000 scalar parameters across all networks, including frozen weights. Up to 4 MiB of uncompressed weights, fixed arrays and lookup tables combined.</td></tr>
+<tr><td>Execution</td><td>One CPU thread and one organizer-managed CUDA stream. CPU-only policies may leave the stream unused. No other workers, streams or background tasks.</td></tr>
+<tr><td>Memory</td><td>256 MiB of additional live GPU allocations and 512 MiB of additional process memory over the initialized runtime baseline. Include scratch buffers, model state and caches.</td></tr>
+<tr><td>Initialization</td><td>10 seconds to construct and load. Then 100 ms for map setup per game. No game observations before the first decision.</td></tr>
+</tbody></table></div>
+<h2>Scheduling</h2>
+<ol>
+<li>Freeze the state before either call. Dispatch seat 0 first on even ticks and seat 1 first on odd ticks. Each agent receives its own copy. Neither sees the other’s action.</li>
+<li>Time each agent from dispatch with the CPU input ready through validation of the returned CPU array. Include feature construction, transfers, model execution, state updates and completion of all queued GPU work. No cross-agent batching.</li>
+<li>Run calls serially. Do not charge another agent’s wait time to the next agent. Score offline on the same machine using the same wrapper, timing limits, input delay and fallback. An offline runner may pause between ticks.</li>
+</ol>
+<h2>Qualification</h2>
+<p>Test each submission against a second copy, then run every scheduled pairing. Use identical organizer traces from the three arenas, including dense disc traffic and sudden death. For each configuration, run three trials of 10,000 ticks each after 200 untimed warm-ups. Reset state before each trial.</p>
+<p>Each trial must pass individually. Use nearest-rank percentiles. For 10,000 sorted times, p99.9 is sample 9,990 counting from one.</p>
+<div class="wrap"><table><thead><tr><th>Measurement</th><th>Acceptance threshold</th></tr></thead><tbody>
+<tr><td>Each agent</td><td>p95 ≤ 2 ms and p99.9 ≤ 4 ms. No invalid returns, exceptions or resource violations.</td></tr>
+<tr><td>Combined</td><td>p99.9 ≤ 8 ms from first dispatch to second validated output.</td></tr>
+<tr><td>Host</td><td>p99.9 ≤ 12 ms from snapshot to queued actions. No missed application ticks under target load.</td></tr>
+</tbody></table></div>
+<p>On a mixed-pair failure, repeat the isolated checks. Exclude only entries that fail their own limits. If both qualify individually, resolve the host issue and rerun qualification before play. Do not grant individual timing exceptions.</p>
+<h2>Deadline enforcement</h2>
+<p>A call over 4 ms is late. Drop its action, repeat the previous stick and button levels and generate no new press. Retain the completed policy state. Record elapsed time before the fallback. An agent that exceeds 12 ms on one call or records three late calls in one game forfeits that game as one policy fault. Counters reset each game.</p>
+<p>For a host stall, run the same input through the frozen reference policy. If the reference also misses its deadline or the host logs a device fault, apply the host retry rule instead. The organizer retains per-tick timings and fallback reasons for review. A host-side error takes precedence over a policy fault.</p>
+<a class="next" href="#checks">Read the release evidence →</a>
+</section>
+<section id="checks" data-title="Release tests">
+<div class="label">Technical reference &nbsp; / &nbsp; Evidence</div>
+<h1>Release tests</h1>
+<p class="lead">Week 1 is a competition specification. The release simulator has been tested. The v3 encoder, 1v1 match runner and RTX timing monitor still need integration and qualification.</p>
+<div class="note"><strong>Before the first match</strong>Pin the runner revision, enable exactly two seats, disable power-ups and merged buttons, enforce the three-tick queue, and compare v3 outputs on identical simulator and bridge snapshots. Require exact IDs, flags and button events and absolute numeric error ≤ 0.0001.</div>
+<h2>Local patch verification</h2>
+<p>Baseline <code>bcf7a5b</code> with local fixes <code>925a51b</code>. The documentation branch is based on the public baseline. The local patch is separate.</p><div class="metrics"><div><strong>136<span> / 136</span></strong>Tests passed</div><div><strong>1,158</strong>Matches completed</div><div><strong>79<span> / 79</span></strong>Arenas replayed</div></div><p>The original release passed 129 of 130 tests. The patch fixes the observation test and adds six regression cases. Physics code is unchanged.</p><div class="wrap "><table><thead><tr><th>Test</th><th>Result</th></tr></thead><tbody><tr><td>Automated suites</td><td>105 Python, 21 simulator and 10 recorder tests passed.</td></tr><tr><td>Six-player endurance</td><td>1,000 matches completed in 2,302,368 ticks. All state checks passed.</td></tr><tr><td>Four-player repeatability</td><td>Two seeded matches per arena. Observation bytes, winner and duration matched for all 79 pairs.</td></tr><tr><td>Map comparison</td><td>Wall coverage matched on a grid sampled every 0.25 player diameters. All 18 spawns matched across Rooms, Maze and Enclosed.</td></tr></tbody></table></div><details><summary>Test environment and coverage</summary><div class="inner"><p>Ubuntu 24.04 ARM64 VM · 4 virtual CPUs · 4 GiB RAM · Python 3.12.3 · Rust 1.100.1 · release build.</p>
+<p>These tests cover the release simulator and the local patch. The v3 encoder still needs implementation and validation. The four-player runs used seeded random actions with power-ups disabled. The endurance test used the repository’s six scripted bots. The 1,000 matches count as one Python test.</p>
+<p>The live runner used simulated bridge packets. No Steam match or new Unity recording audit was run. The maintainers’ earlier audit found 140 death disagreements across 4,500 replay windows.</p></div></details><details><summary>VM test log · selected output</summary><div class="inner"><pre><code>test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[SOAK 1000] elapsed=100.42s | total_ticks=2,302,368 | mean=38.37s | median=53.28s | min=1.80s | max=74.42s | winner_matches=994/1000 | kills=3277 | parries=580 | pickups=627
+105 passed in 105.64s (0:01:45)
+Four-player run: 158 matches, 134,696 ticks. All 79 pairs matched.</code></pre></div></details><div class="refs"><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/tree/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6/tests">Source tests ↗</a><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6/tests/test_soak.py">Endurance test ↗</a><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6/recorder/validate/HANDOFF.md">Replay audit ↗</a></div><details><summary>Five issues addressed by the local patch</summary><div class="inner"><h3>01 &nbsp; Observation regression test</h3><p>The test compared a 300-step rollout against one SHA-256 hash. With identical inputs on ARM64, the glibc and musl builds first differed at tick 45 in player 0’s facing vector.</p><pre><code>tick 45   ·   seat 0   ·   observation[5]
+glibc    -0.52631718
+musl     -0.52631724
+max absolute difference    1.19e-7</code></pre><p>The revised test compares all 323,274 values against a reference from the unmodified ARM64 glibc build with an absolute tolerance of <code>1e-6</code>. Repeated runs on the same build must still match byte for byte.</p><details><summary>Reference data and limits</summary><div class="inner"><p>The reference includes the reset frame and 300 steps. The Python extension and standalone ARM64 glibc build produced identical bytes. The ARM64 and emulated x86-64 musl builds also matched each other.</p>
+<p>Across the two math libraries, 2,189 values differed. The original release stored only a hash. The original trace cannot be reconstructed from the hash. This test covers observations, not replay file integrity.</p></div></details><h3>02–05 &nbsp; Runner and bridge fixes</h3><div class="wrap "><table><thead><tr><th>Failure</th><th>Patched behavior</th></tr></thead><tbody><tr><td>Incorrect zone radius</td><td>Read the zone field from the correct position in the observation. Seat order no longer changes the reported radius.</td></tr><tr><td>Mixed replay rounds</td><td>Save each round with its own arena and tick sequence. Ignore duplicate packets.</td></tr><tr><td>Missing timestamp</td><td>Clear velocity history when a packet lacks a tick number. Report zero acceleration for that sample.</td></tr><tr><td>Power-ups during evaluation</td><td>Disable power-ups in tournament matches and environment validation, matching the live default.</td></tr></tbody></table></div><details><summary>Replay files</summary><div class="inner"><pre><code>match.json            Round 1
+match_round002.json   Round 2
+match_round003.json   Round 3</code></pre><p>The session summary returns the first path in <code>replay_saved</code> and the complete list in <code>replay_paths</code>.</p></div></details></div></details><h2>Prior hardware measurements</h2><p>The following measurements used synthetic agents on an Apple M4. These figures do not predict latency on an RTX 3090. The four-agent rows are historical capacity tests.</p><div class="wrap bench"><table><thead><tr><th>Configuration</th><th>Median</th><th>p99</th><th>Max</th><th>Over budget</th></tr></thead><tbody><tr><td>4 CPU · separate</td><td>1.20</td><td>2.35</td><td>6.53</td><td>0 over 8 ms</td></tr><tr><td>4 CPU · grouped</td><td>1.37</td><td>2.69</td><td>7.65</td><td>0 over 8 ms</td></tr><tr><td>2 GPU · separate</td><td>5.38</td><td>15.72</td><td>18.16</td><td>191 over 10 ms</td></tr><tr><td>4 GPU · grouped</td><td>5.28</td><td>9.22</td><td>18.11</td><td>111 over 8 ms</td></tr></tbody></table></div><small>Group latency in milliseconds. Each configuration ran for 3,000 ticks after 200 warm-ups.</small><h3>GPU latency</h3><p>Each policy processes one observation at a time. With separate calls, the CPU waits for the first action before submitting the second policy. For these small networks, dispatch and synchronization can take a large share of the total time.</p><details><summary>Two-agent comparison · 1,000 paired samples</summary><div class="inner"><p>We ran the same two networks on identical inputs at 60 Hz, alternating between separate and grouped returns. Separate returns exceeded 10 ms on 50 ticks. A single grouped return reduced that count to 35.</p><p>On the 50 slow ticks, the two output calls averaged 6.72 ms of the 11.89 ms total. That interval includes waiting for queued GPU computation. It does not isolate data transfer time. The remaining 5.17 ms includes input preparation, dispatch and validation.</p><p>Grouping reduced typical latency but did not guarantee timely delivery. The slowest grouped call took 16.94 ms.</p></div></details><details><summary>Benchmark method and limitations</summary><div class="inner"><p>Apple M4, PyTorch 2.8.0, float32, one CPU thread or Metal GPU. Each network had 167 inputs, two 912-unit ReLU layers and five outputs. Each model had 990,437 parameters.</p><p>Separate calls return each action to the CPU individually. Grouped calls return all actions together. The timer included transfers, inference and output checks. The benchmark excluded game rendering, bridge traffic and agent-specific features.</p><p>One of 12,000 individual CPU calls exceeded 2 ms. The per-call p99.9 was 1.17 ms. These synthetic benchmarks do not certify a competition host or measure playing strength.</p></div></details><div class="refs"><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6/scripts/validate_agent.py">Current validator ↗</a><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6/scripts/run_live_game.py">Live runner ↗</a><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6/scripts/run_tournament.py">Tournament runner ↗</a></div></section>
+<footer>Week 1 &nbsp; / &nbsp; Boomerang Fu Agent League <a href="#home">Overview ↑</a></footer>
+</main></div></body></html>
