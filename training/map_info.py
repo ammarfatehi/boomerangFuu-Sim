@@ -130,6 +130,26 @@ def _nearest_moving_wall(map_info: dict[str, Any], x: float, y: float) -> int | 
     return best
 
 
+def bridge_moving_walls(
+    tick_msg: dict[str, Any], map_info: dict[str, Any], converter: Any, coords_in_pd: bool = False
+) -> list[dict[str, Any]]:
+    """Match live obstacle centers to arena wall paths for both map state and rays."""
+    moving = []
+    for m in tick_msg.get("moving_obstacles", []) or []:
+        pos = m.get("pos", (0.0, 0.0))
+        x, y = converter._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd)
+        moving.append(
+            {
+                "wall_index": _nearest_moving_wall(map_info, x, y),
+                "x": x,
+                "y": y,
+                "state": str(m.get("state", "")),
+                "move_percent": float(m.get("move_percent", 0.0)),
+            }
+        )
+    return moving
+
+
 def map_state_from_bridge_tick(
     tick_msg: dict[str, Any], map_info: dict[str, Any], converter: Any, zone_radius_norm: float
 ) -> dict[str, Any]:
@@ -142,19 +162,7 @@ def map_state_from_bridge_tick(
     if broken_raw is None:
         broken_raw = tick_msg.get("broken_prop_ids")
     broken_ids = converter.raycaster.resolve_broken_prop_ids(broken_raw, wu_per_pd=converter.wu_per_pd)
-    moving = []
-    for m in tick_msg.get("moving_obstacles", []) or []:
-        pos = m.get("pos", (0.0, 0.0))
-        x, y = converter._to_arena_pos(float(pos[0]), float(pos[1]), False)
-        moving.append(
-            {
-                "wall_index": _nearest_moving_wall(map_info, x, y),
-                "x": x,
-                "y": y,
-                "state": str(m.get("state", "")),
-                "move_percent": float(m.get("move_percent", 0.0)),
-            }
-        )
+    moving = bridge_moving_walls(tick_msg, map_info, converter)
     zr_norm = float(zone_radius_norm)
     return {
         "schema_version": MAP_INFO_SCHEMA_VERSION,

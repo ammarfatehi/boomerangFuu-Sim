@@ -104,3 +104,37 @@ def test_competition_disables_powerups(monkeypatch, tmp_path, runner):
         run_tournament(raw_agents=["bot:random"], arenas_arg="rooms", rounds_per_arena=1,
                        max_ticks=2, out_dir=tmp_path, save_replays=False)
     assert settings and not any(settings)
+
+
+@pytest.mark.parametrize("slots", [[0, 0], [-1, 0], [0, 2]])
+def test_invalid_duel_slots_rejected_before_loading_agents(monkeypatch, slots):
+    monkeypatch.setattr(live, "load_agent", lambda spec: pytest.fail("Loaded invalid roster"))
+    with pytest.raises(ValueError, match="slot"):
+        live.run_live_session(
+            host="localhost", port=0, map_name="rooms", total_players=2,
+            agent_specs=["bot:chaser", "bot:spammer"], slots=slots,
+        )
+
+
+def test_mock_round_reset_discards_held_and_delayed_input(monkeypatch):
+    # End round one after five steps, with three actions still in flight.
+    applied = []
+    step = env.BoomerangFuEnv.step
+
+    def short_round(self, actions):
+        applied.append(float(actions["player_0"][0]))
+        result = step(self, actions)
+        if len(applied) == 5:
+            self.agents = []
+        return result
+
+    agent = Observer(1)
+    agent.act = lambda obs: np.array([1 if len(applied) < 5 else -1, 0, 0, 0, 0], dtype=np.float32)
+    monkeypatch.setattr(live, "load_agent", lambda spec: agent)
+    monkeypatch.setattr(env.BoomerangFuEnv, "step", short_round)
+    live.run_live_session(
+        host="localhost", port=0, map_name="rooms", total_players=2,
+        agent_specs=["test"], delay_ticks=3, mock_bridge=True, max_ticks=10,
+    )
+    assert applied[:5] == pytest.approx([0, 0, 0, 1, 1])
+    assert applied[5:9] == pytest.approx([0, 0, 0, -1])

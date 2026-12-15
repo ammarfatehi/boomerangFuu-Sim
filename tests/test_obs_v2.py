@@ -294,3 +294,27 @@ def test_map_state_sim_vs_bridge_parity() -> None:
             assert mb["wall_index"] == ms["wall_index"]
             assert (mb["x"], mb["y"]) == pytest.approx((ms["x"], ms["y"]), abs=2e-3)
         assert b["switch_cooldowns"] == pytest.approx(s["switch_cooldowns"], abs=1e-4)
+
+
+@pytest.mark.parametrize("version,offset", [(1, 146), (2, 233)])
+def test_bridge_rays_follow_maze_wall_and_return(version, offset):
+    arena = load_arena_dict("maze")
+    constants = load_game_constants()
+    sim = SimCore(json.dumps(constants), json.dumps(arena), 9, 2, False, False)
+    sim.reset(9)
+    converter = BridgeObsConverter(arena, constants_dict=constants)
+    first, second = arena["moving_walls"][0]["positions"]
+    start, end = (first["x"], first["y"]), (second["x"], second["y"])
+    sim.debug_set_player_pose(0, -2.0, end[1], 0.0)
+    for t, center in enumerate([start, end, start]):
+        sim.debug_set_moving_wall(
+            0, *center, "Static", 0.0, center, center, t % 2, False, 0.0, (0.0, 0.0)
+        )
+        msg = MockBfuBridgeServer.snapshot_to_bridge_tick(
+            sim.get_snapshot(), arena, tick=t, round_num=1, scene_name="maze",
+            active_players=2, controlled_slots={0},
+        )
+        rays = slice(offset, offset + 32, 2)
+        expected = sim.get_observations_version(version)[0, rays]
+        observed = converter.build_obs(msg, 0, obs_version=version)[rays]
+        np.testing.assert_allclose(observed, expected, atol=2e-3, err_msg=f"tick {t}")

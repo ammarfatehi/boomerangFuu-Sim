@@ -653,6 +653,9 @@ class MockBfuBridgeServer:
                             if hasattr(b, "reset"):
                                 b.reset()
                         current_tick = 0
+                        # Apply ticks are round-local. Discard held inputs and pending commands.
+                        action_queues.clear()
+                        last_action.clear()
 
                     if self._pace_dt > 0.0:
                         time.sleep(self._pace_dt)
@@ -695,6 +698,13 @@ def run_live_session(
     assigned_slots = slots if slots is not None else list(range(len(agent_specs)))
     if len(assigned_slots) != len(agent_specs):
         raise ValueError("Length of `--slots` must match length of `--agents`.")
+    if len(set(assigned_slots)) != len(assigned_slots):
+        raise ValueError("Each agent must control a distinct slot.")
+    if start_match and not 2 <= total_players <= 6:
+        raise ValueError("Total players must be between 2 and 6.")
+    slot_count = total_players if start_match else 6
+    if any(slot < 0 or slot >= slot_count for slot in assigned_slots):
+        raise ValueError(f"Player slots must be in the range 0..{slot_count - 1}.")
 
     constants = load_game_constants()
     arena_id = resolve_arena_id(map_name)
@@ -758,7 +768,7 @@ def run_live_session(
             res = client.call(
                 {
                     "cmd": "start_match",
-                    "bots": max(len(assigned_slots), min(6, total_players)),
+                    "bots": total_players,
                     "difficulty": difficulty,
                     "map": scene_name,
                     "powerups": powerups,

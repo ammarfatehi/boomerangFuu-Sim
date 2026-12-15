@@ -117,7 +117,9 @@ impl SimCore {
         }
 
         let mut act_arr = [[0.0f32; ACTION_DIM]; NUM_PLAYERS];
-        if let Ok(slice) = actions.as_slice() {
+        // as_slice() also accepts column-major arrays. Flat offsets require C order.
+        if actions.is_c_contiguous() {
+            let slice = actions.as_slice()?;
             for i in 0..NUM_PLAYERS {
                 let off = i * ACTION_DIM;
                 act_arr[i].copy_from_slice(&slice[off..off + ACTION_DIM]);
@@ -192,7 +194,8 @@ impl SimCore {
             )));
         }
         let mut act_arr = [[0.0f32; ACTION_DIM]; NUM_PLAYERS];
-        if let Ok(slice) = actions.as_slice() {
+        if actions.is_c_contiguous() {
+            let slice = actions.as_slice()?;
             for i in 0..NUM_PLAYERS {
                 let off = i * ACTION_DIM;
                 act_arr[i].copy_from_slice(&slice[off..off + ACTION_DIM]);
@@ -1552,7 +1555,8 @@ impl VecSimCore {
                     bshape
                 )));
             }
-            if let Ok(slice) = bt.as_slice() {
+            if bt.is_c_contiguous() {
+                let slice = bt.as_slice()?;
                 for (e, slot) in self.slots.iter_mut().enumerate() {
                     let off = e * NUM_PLAYERS;
                     slot.bot_types.copy_from_slice(&slice[off..off + NUM_PLAYERS]);
@@ -1567,7 +1571,8 @@ impl VecSimCore {
             }
         }
 
-        if let Ok(slice) = actions.as_slice() {
+        if actions.is_c_contiguous() {
+            let slice = actions.as_slice()?;
             self.act_staging.copy_from_slice(slice);
         } else {
             let view = actions.as_array();
@@ -1884,7 +1889,8 @@ impl VecSimCore {
                 shape
             )));
         }
-        if let Ok(slice) = bot_types.as_slice() {
+        if bot_types.is_c_contiguous() {
+            let slice = bot_types.as_slice()?;
             for (e, slot) in self.slots.iter_mut().enumerate() {
                 let off = e * NUM_PLAYERS;
                 slot.bot_types.copy_from_slice(&slice[off..off + NUM_PLAYERS]);
