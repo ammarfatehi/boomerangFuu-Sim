@@ -2465,6 +2465,7 @@ impl SimWorld {
         let melee_damage_r = (PLAYER_DAMAGE_R_WU + 0.01) / d;
         let shield_r = PLAYER_SHIELD_R_WU / d;
         let disc_trig_r = DISC_TRIGGER_R_WU / d;
+        let melee_disc_r = (DISC_TRIGGER_R_WU + 0.01) / d;
 
         // Check active window from start-of-step Box2D collider states!
         if slash_active {
@@ -2517,7 +2518,7 @@ impl SimWorld {
                     continue;
                 }
                 let b = self.boomerangs[b_idx];
-                let touch_now = self.is_in_melee_polygon(idx, b.x, b.y, disc_trig_r);
+                let touch_now = self.is_in_melee_polygon(idx, b.x, b.y, melee_disc_r);
                 let touched_before = self.players[idx].slash_disc_touch_mask & (1u16 << b_idx) != 0;
                 if touch_now {
                     self.players[idx].slash_disc_touch_mask |= 1u16 << b_idx;
@@ -4326,7 +4327,7 @@ impl SimWorld {
                     for p_idx in 0..NUM_PLAYERS {
                         // The swing's first tick has already advanced the timer past windup_s
                         // in step_player_slash_active; the MeleeCollider only parries from the
-                        // following tick (same one-tick delay as melee kills).
+                        // following tick (Disc.FixedUpdate -10 runs before Actor.FixedUpdate -2).
                         if !self.players[p_idx].alive
                             || !self.is_player_slash_active(p_idx)
                             || self.players[p_idx].slash_phase_timer < self.constants.slash.windup_s + 0.5 * dt
