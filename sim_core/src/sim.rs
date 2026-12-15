@@ -2374,9 +2374,12 @@ impl SimWorld {
                 || b.state == BoomerangState::Inactive
                 || b.projectile_started_dropped
             {
+                self.boomerangs[b_idx].damage_touch_mask = 0;
                 continue;
             }
             let b_owner = b.owner_id;
+            let prev_touch = b.damage_touch_mask;
+            let mut new_touch = 0u8;
             for p_idx in 0..NUM_PLAYERS {
                 if !self.players[p_idx].alive {
                     continue;
@@ -2384,6 +2387,15 @@ impl SimWorld {
                 if p_idx == b_owner as usize && !self.constants.combat.self_boomerang_can_kill {
                     continue;
                 }
+                let (px, py) = pre_update_pos[p_idx];
+                let dx = b.x - px;
+                let dy = b.y - py;
+                let dist = (dx * dx + dy * dy).sqrt();
+                if dist > disc_trigger_kill_r {
+                    continue;
+                }
+                new_touch |= 1u8 << p_idx;
+                let touched_before = prev_touch & (1u8 << p_idx) != 0;
                 if self.players[p_idx].deflected_disc_timers[b_idx] > 0 {
                     continue;
                 }
@@ -2395,11 +2407,15 @@ impl SimWorld {
                 {
                     continue;
                 }
-                let (px, py) = pre_update_pos[p_idx];
-                let dx = b.x - px;
-                let dy = b.y - py;
-                let dist = (dx * dx + dy * dy).sqrt();
-                if dist > disc_trigger_kill_r {
+                // Box2D OnTriggerEnter2D fires once on entry; OnDamageColliderStay only re-triggers
+                // when latched justBecomeVulernable is set after TemporaryInvulnerability ends
+                // (Actor.cs:1624, 1772-1776), NOT after Dash ends (Enclosed r8 t120-122).
+                let mut damage_check = !touched_before;
+                if touched_before && self.players[p_idx].just_vulnerable > 0 {
+                    self.players[p_idx].just_vulnerable = 0;
+                    damage_check = true;
+                }
+                if !damage_check {
                     continue;
                 }
                 if self.segment_blocked_by_wall(px, py, b.x, b.y) {
@@ -2415,6 +2431,7 @@ impl SimWorld {
                 }
                 self.apply_lethal_hit(p_idx, Some(b_owner), "boomerang", false);
             }
+            self.boomerangs[b_idx].damage_touch_mask = new_touch;
         }
     }
 
@@ -2950,6 +2967,7 @@ impl SimWorld {
             projectile_started_dropped: true,
             is_mini: false,
             switch_touch: 0,
+            damage_touch_mask: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
             spawned_this_tick: false,
@@ -3364,6 +3382,7 @@ impl SimWorld {
             projectile_started_dropped: false,
             is_mini: false,
             switch_touch: 0,
+            damage_touch_mask: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
             spawned_this_tick: true,

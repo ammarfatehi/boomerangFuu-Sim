@@ -280,6 +280,8 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
     # Unowned dropped discs (the game clears the owner when it dies) go to a dead player's slot:
     # the sim keeps the owner on a death drop, and a dead owner behaves the same for pickup.
     dead = [p["slot"] for p in a.get("players", []) if p["state"] != "Alive"]
+    prev_discs_win = {int(x["id"]): x for x in hist[i - 1].get("discs", [])} if (hist is not None and i > 0) else {}
+    prev_players_win = {int(p["slot"]): p for p in hist[i - 1].get("players", [])} if (hist is not None and i > 0) else {}
     for dd in a.get("discs", []):
         if dd.get("movement") not in DISC_STATES:
             continue
@@ -293,6 +295,16 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
         df = disc_fields(dd, ad)
         if int(dd["id"]) in knocked_free:
             df["projectile_started_dropped"] = True
+        pd_prev = prev_discs_win.get(int(dd["id"]))
+        if pd_prev is not None and pd_prev.get("movement") in ("Throwing", "Returning", "Free"):
+            pdx, pdy = float(pd_prev["pos"][0]), float(pd_prev["pos"][1])
+            dmg_mask = 0
+            for ps_i, pp_i in prev_players_win.items():
+                if 0 <= ps_i < 6 and pp_i.get("state") == "Alive":
+                    if math.hypot(pdx - float(pp_i["pos"][0]), pdy - float(pp_i["pos"][1])) <= 1.71:
+                        dmg_mask |= 1 << ps_i
+            if dmg_mask:
+                df["damage_touch_mask"] = dmg_mask
         sim.debug_set_boomerang(slot, owner, dd["movement"], df)
         discs.append((slot, int(dd["id"]), owner))
     return discs

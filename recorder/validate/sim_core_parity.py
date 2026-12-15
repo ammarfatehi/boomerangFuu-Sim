@@ -581,9 +581,11 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         "lunge_lock_timer": lunge_left[ti][i],
         # Attack() needs attacksLeft>0 (armed) or disarmsLeft>0 (unarmed); both are
         # re-armed in Update after the cooldown, so they can lag attack_cd by a frame.
+        # Use 0.001s (1 tick block, re-arms on tick +2) rather than 0.025s (3 tick block,
+        # which blocked Rooms r3 w300 s5 from attacking on t302).
         "slash_cd": max(
             float(pa.get("attack_cd", 0.0)),
-            0.025 if (atk_left if has_discs > 0 else dis_left) == 0 else 0.0,
+            0.001 if (atk_left if has_discs > 0 else dis_left) == 0 else 0.0,
         ),
         "invuln_timer": invuln_left[ti][i],
         # Actor.IsAttacking directly controls meleeCollider.enabled (Actor.cs:534):
@@ -777,6 +779,15 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                 bx, by = unity_pos_to_arena_pd(float(dd["pos"][0]), float(dd["pos"][1]), arena_dict, wu_per_pd=D)
                 bvx, bvy = unity_vec_to_arena(float(dd["vel"][0]), float(dd["vel"][1]), arena_dict, scale=1.0 / D)
                 tdx, tdy = unity_vec_to_arena(float(dd["throw_dir"][0]), float(dd["throw_dir"][1]), arena_dict, scale=1.0)
+                # Seed damage_touch_mask from tick ti-1 (Box2D OnTriggerEnter2D is enter-only).
+                prev_d_ = prev_discs.get(int(dd["id"]))
+                dmg_mask = 0
+                if prev_d_ is not None and ti > 0 and prev_d_.get("movement") in ("Throwing", "Returning", "Free"):
+                    pdx_, pdy_ = float(prev_d_["pos"][0]), float(prev_d_["pos"][1])
+                    for pi_, pp_ in ctx.by_tick[ti - 1].items():
+                        if 0 <= pi_ < 6 and pp_.get("state") == "Alive":
+                            if math.hypot(pdx_ - float(pp_["pos"][0]), pdy_ - float(pp_["pos"][1])) <= 1.71:
+                                dmg_mask |= 1 << pi_
                 sim.debug_set_boomerang(
                     slot,
                     owner_slot,
@@ -802,6 +813,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         "projectile_started_dropped": int(dd["id"]) in knocked_free[ti],
                         "is_mini": bool(dd.get("is_mini", False)),
                         "switch_touch": switch_touch_mask(prev_discs.get(int(dd["id"])), arena_dict),
+                        "damage_touch_mask": dmg_mask,
                         "was_just_deflected_timer": max(defl_left.get((ti, int(dd["id"])), 0.0) - 0.5 * DT, 0.0),
                     },
                 )
