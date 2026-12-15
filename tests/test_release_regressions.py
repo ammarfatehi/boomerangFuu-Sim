@@ -1,0 +1,106 @@
+"""Regression checks for the v0.1.0 competition runners."""
+from unittest.mock import Mock
+
+import numpy as np
+import pytest
+
+from bfu_sim import env
+from bfu_sim.replay import load_replay, validate_replay_dict
+from scripts import run_live_game as live
+from scripts.run_tournament import run_tournament
+from scripts.validate_agent import run_live_env_check
+from training.bridge_obs import BridgeObsConverter, load_arena_dict
+
+
+class Observer:
+    def __init__(self, version):
+        self.obs_version = version
+        self.zones = []
+
+    def observe_map(self, state):
+        self.zones.append(state["zone_radius_norm"])
+
+    def act(self, obs):
+        return np.zeros(5, dtype=np.float32)
+
+
+def tick(t, number=1, scene="LevelRooms"):
+    return {
+        "type": "tick", "round": number, "tick": t, "scene": scene,
+        "players": [
+            {"id": i, "slot": i, "state": "Alive", "pos": [i, 0], "up": [1, 0]}
+            for i in range(2)
+        ],
+    }
+
+
+def run_stream(monkeypatch, messages, agents, path=None):
+    client = Mock()
+    client.call.return_value = {}
+    client.recv.side_effect = [*messages, None]
+    monkeypatch.setattr(live, "BridgeTcpClient", lambda *a, **kw: client)
+    monkeypatch.setattr(live, "load_agent", lambda name: agents[int(name)])
+    return live.run_live_session(
+        host="localhost", port=0, map_name="rooms",
+        agent_specs=[str(i) for i in range(len(agents))], save_replay_path=path,
+    )
+
+
+@pytest.mark.parametrize("order", [(2, 1), (1, 2)])
+def test_map_zone_independent_of_seat_order(monkeypatch, order):
+    agents = [Observer(v) for v in order]
+    conv = BridgeObsConverter(load_arena_dict("rooms"))
+    radius = conv.raycaster.zone_initial_radius * conv.wu_per_pd
+    run_stream(monkeypatch, [
+        dict(tick(0), zone_radius=radius),
+        dict(tick(1), zone_radius=radius / 2, is_shrinking=True),
+    ], agents)
+    for agent in agents:
+        assert agent.zones == pytest.approx([1, 0.5])
+
+
+def test_replays_split_at_round_change_and_skip_duplicates(monkeypatch, tmp_path):
+    path = tmp_path / "match.json"
+    summary = run_stream(monkeypatch, [
+        tick(0), tick(1), tick(1), tick(0, 2), tick(1, 2), tick(2, 3, "LevelMaze")
+    ], [Observer(2)], path)
+    assert summary["telemetry"]["stale_ticks"] == 1
+    assert summary["replay_saved"] == str(path)
+    assert [f["tick"] for f in load_replay(path)["frames"]] == [0, 1]
+    assert summary["ticks_processed"] == 5
+    assert len(summary["replay_paths"]) == 3
+    for name, arena, ticks in zip(summary["replay_paths"], ["rooms", "rooms", "maze"],
+                                  [[0, 1], [0, 1], [2]], strict=True):
+        replay = load_replay(name)
+        assert validate_replay_dict(replay) == []
+        assert replay["arena_id"] == arena == replay["arena"]["id"]
+        assert [f["tick"] for f in replay["frames"]] == ticks
+        assert replay["duration_ticks"] == ticks[-1]
+
+
+def test_untimed_bridge_sample_has_no_velocity_history():
+    conv = BridgeObsConverter(load_arena_dict("rooms"))
+    sample = tick(1)
+    sample["discs"] = [{"id": 8, "pos": [1, 0], "vel": [1, 0]}]
+    del sample["tick"]
+    assert np.all(conv.build_obs(sample, 0, obs_version=2)[93:95] == 0)
+
+
+@pytest.mark.parametrize("runner", ["validator", "tournament"])
+def test_competition_disables_powerups(monkeypatch, tmp_path, runner):
+    settings = []
+    original = env.BoomerangFuEnv.reset
+
+    def record(self, *args, **kwargs):
+        result = original(self, *args, **kwargs)
+        settings.append(self.powerups_enabled)
+        return result
+
+    monkeypatch.setattr(env.BoomerangFuEnv, "reset", record)
+    if runner == "validator":
+        ok, _, error = run_live_env_check(Observer(2), arena_id="rooms", seed=1, max_steps=2)
+        assert ok, error
+    else:
+        run_tournament(raw_agents=["bot:random"], arenas_arg="rooms", rounds_per_arena=1,
+                       max_ticks=2, out_dir=tmp_path, save_replays=False)
+    assert settings and not any(settings)

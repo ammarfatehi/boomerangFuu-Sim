@@ -224,7 +224,7 @@ uv run python scripts/run_live_game.py \
 ```
 
 - Supports 1–6 controlled agents (`.onnx`, CPU `.pt`, `.npz`, `module:Class`, `file.py[:Class]`, or `bot:chaser`/`bot:spammer`/`bot:random`). Any remaining seats are played by built-in Steam bots.
-- Press `Ctrl-C` at any time to cleanly send `unsubscribe` and `release_control` and write the Replay JSON v1 file (if `--save-replay` was provided).
+- With `--save-replay match.json`, the runner saves one Replay JSON v1 file per round. The first file is `match.json`, followed by `match_round002.json`, `match_round003.json`, and so on. Press `Ctrl-C` to save the current round and release control.
 - Pass `--no-start-match` to attach to an already-running Steam match.
 
 ### Local End-to-End Dry Run (`--mock-bridge`, macOS / Linux / Windows)

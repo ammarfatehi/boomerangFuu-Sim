@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -14,9 +14,6 @@ from scripts.run_live_game import MockBfuBridgeServer
 from scripts.validate_agent import validate_agent_instance
 from training.agents import agent_obs_version, obs_dim_for_version
 from training.bridge_obs import BridgeObsConverter, load_arena_dict, load_game_constants
-
-# sha256 of the float32 bytes of _rollout(SimCore v1) (updated after spawn-tick Disc.FixedUpdate parity fix).
-V1_GOLDEN_SHA256 = "1d779ee0d2f38e6f578e3e164ebee4256981f449668da7105406edc64369714a"
 
 
 def _actions(rng: np.random.Generator, step: int) -> np.ndarray:
@@ -52,11 +49,19 @@ def test_dims() -> None:
         _make(3)
 
 
-def test_v1_byte_identical_to_pre_v2_build() -> None:
-    v1 = _rollout(_make(None))
-    assert v1.shape[-1] == OBS_DIM
-    assert hashlib.sha256(v1.tobytes()).hexdigest() == V1_GOLDEN_SHA256
-    assert np.array_equal(_rollout(_make(1)), v1)
+def test_v1_rollout_regression() -> None:
+    """Check every value across builds, and exact reproducibility within a build."""
+    actual = _rollout(_make(None))
+    assert actual.shape == (301, 6, OBS_DIM)
+    assert actual.dtype == np.float32
+    assert np.isfinite(actual).all()
+    assert actual.tobytes() == _rollout(_make(1)).tobytes()
+
+    # Unmodified bcf7a5b, Linux ARM64/glibc. libm rounding differs across
+    # platforms even with identical actions (first observed in sin at tick 45).
+    fixture = Path(__file__).parent / "fixtures" / "v1_rooms.npz"
+    with np.load(fixture, allow_pickle=False) as data:
+        np.testing.assert_allclose(actual, data["observations"], rtol=0, atol=1e-6)
 
 
 def _rollout_with_snaps(sim, steps: int):

@@ -1104,6 +1104,11 @@ class BridgeObsConverter:
 
     def _disc_prev_vel(self, tick: Any) -> dict[int, tuple[float, float]]:
         """Disc velocities (arena frame) seen on the previous tick; empty after a gap or reset."""
+        if not isinstance(tick, int):
+            # A sample without a timestamp cannot establish consecutive frames.
+            self._disc_vel_cur = (None, {})
+            self._disc_vel_prev = {}
+            return {}
         cur_tick, cur = self.__dict__.get("_disc_vel_cur", (None, {}))
         if tick != cur_tick:
             if isinstance(tick, int) and isinstance(cur_tick, int) and tick < cur_tick:
