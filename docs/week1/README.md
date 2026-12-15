@@ -2,7 +2,7 @@
 
 [Open the shared wiki](https://htmlpreview.github.io/?https://github.com/ammarfatehi/boomerangFuu-Sim/blob/gh-pages/index.html) or open [the source page](../index.html) locally. The shared link uses HTML Preview to render the self-contained file on the `gh-pages` branch. The editable source lives on `docs/week-1`.
 
-The planner generates fixtures, calculates standings from entered results and exports CSV files. Results stay in the current tab until reload. The Week 1 v3 interface and host timing rules are specifications. The simulator currently supports v1 and v2.
+The planner generates fixtures, calculates standings from entered results and exports CSV files. Results stay in the current tab until reload. The release implements v3 training and local PPO evaluation. See the [training guide](https://github.com/ammarfatehi/boomerangFuu-Sim/blob/b2df16283c179d85838227175f3792431d7eafaf/training/README.md). Tournament host qualification is pending.
 
 ## Rebuild and verify
 
@@ -19,7 +19,7 @@ Publish the export as `index.html` at the root of `gh-pages`. Preserve `.nojekyl
 
 ## Test evidence
 
-The [tested release](https://github.com/ammarfatehi/boomerangFuu-Sim/commit/c29f555e72eacaa438af06b10a3c588b78749aa9) is `c29f555`. The documentation branch includes that release. Run the following in a Linux VM with the Python test and training dependencies installed and the virtual environment active.
+The [tested release](https://github.com/ammarfatehi/boomerangFuu-Sim/commit/b2df16283c179d85838227175f3792431d7eafaf) is `b2df162`. The documentation branch includes that release. Run the following in a Linux VM with the Python test and training dependencies installed and the virtual environment active.
 
 ```sh
 maturin develop --locked --release
@@ -29,4 +29,4 @@ cargo test --locked --release --manifest-path recorder/sim/Cargo.toml
 python -m docs.week1.duel_smoke
 ```
 
-The first three suites passed 116, 21 and 10 tests respectively. The Python suite includes the 1,000-match six-player soak. The separate duel script ran 336 games per arena with the built-in v1 bots. It checks simulator state and outcomes. It does not qualify v3 submissions or measure inference latency.
+The first three suites passed 133, 23 and 10 tests respectively. The Python suite includes the 1,000-match six-player soak. The separate duel script ran 336 games per arena with the built-in v1 bots. It checks the v3 observations, native input queue, simulator state and outcomes. Submission qualification requires separate timing tests on the tournament host.

@@ -1,6 +1,5 @@
 """Run 84 sets of Week 1 fixtures using the release simulator and its v1 bots."""
 
-from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
@@ -15,7 +14,7 @@ SEATS = ("player_0", "player_1")
 def run_arena(arena: str) -> tuple[str, int, int, int]:
     env = BoomerangFuEnv(
         arena_id=arena, active_players=2, merged_dash_slash=False,
-        powerups_enabled=False, obs_version=1, record_replay=False,
+        powerups_enabled=False, obs_version=3, record_replay=False,
     )
     games = ticks = draws = 0
     for series in range(84):
@@ -28,19 +27,14 @@ def run_arena(arena: str) -> tuple[str, int, int, int]:
                 bots = [ChaserBot(seed), BoomerangSpammerBot(seed)]
                 if swapped:
                     bots.reverse()
-                queue = deque({s: np.zeros(5, dtype=np.float32) for s in SEATS} for _ in range(3))
-                last = np.zeros((2, 2), dtype=bool)
                 for tick in range(1, 4501):
-                    actions = {}
+                    # The scripted opponents read v1. The native duel handles all input delay and edges.
+                    legacy = env.get_observations_version(1)
+                    actions = {s: bots[i].act(legacy[s]) for i, s in enumerate(SEATS)}
+                    obs, rewards, _, _, info = env.step(actions)
                     for i, seat in enumerate(SEATS):
-                        a = bots[i].act(obs[seat]).copy()
-                        assert a.shape == (5,) and np.isfinite(a).all()
-                        pressed = a[3:] >= 0.5
-                        a[3:] = pressed & ~last[i]
-                        last[i] = pressed
-                        actions[seat] = a
-                    queue.append(actions)
-                    obs, rewards, _, _, info = env.step(queue.popleft())
+                        assert obs[seat].shape == (167,) and obs[seat][0] == i
+                    assert np.array_equal(obs[SEATS[0]][1:], obs[SEATS[1]][1:])
                     env.sim.check_invariants()
                     assert all(np.isfinite(o).all() for o in obs.values())
                     assert np.isfinite(list(rewards.values())).all()
