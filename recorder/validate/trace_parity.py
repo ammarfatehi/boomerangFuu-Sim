@@ -64,11 +64,14 @@ def disc_fields(dd: dict, ad: dict) -> dict:
     bx, by = unity_pos_to_arena_pd(dd["pos"][0], dd["pos"][1], ad, wu_per_pd=D)
     bvx, bvy = unity_vec_to_arena(dd["vel"][0], dd["vel"][1], ad, scale=1.0 / D)
     tdx, tdy = unity_vec_to_arena(dd["throw_dir"][0], dd["throw_dir"][1], ad, scale=1.0)
+    ap = float(dd["aim_power"])
     return {
         "x": bx, "y": by, "vx": bvx, "vy": bvy, "throw_dir_x": tdx, "throw_dir_y": tdy,
         "throw_timer": dd["throw_timer"], "throw_duration": dd["throw_dur"],
+        "throw_strength": 190.0 * (1.0 + ap) / D,
+        "homing_radius": 7.0 * (1.0 + ap) / D,
         "return_timer": dd["return_timer"], "speed_limit": dd["speed_limit"] / D,
-        "aim_power": dd["aim_power"], "is_spinning": dd["is_spinning"],
+        "aim_power": ap, "is_spinning": dd["is_spinning"],
         "spin_angle_deg": dd["spin_angle"], "spin_timer": dd["spin_timer"],
         "can_collide_with_owner": dd["can_collide_owner"],
         "is_mini": bool(dd.get("is_mini", False)),
