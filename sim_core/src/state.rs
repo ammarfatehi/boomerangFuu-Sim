@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
-use crate::config::{Arena, GameConstants};
+use crate::config::{Arena, Bounds, GameConstants};
 
 pub const NUM_PLAYERS: usize = 6;
 pub const MAX_BOOMERANGS: usize = 12;
@@ -118,6 +118,9 @@ pub struct Player {
     pub id: u8,
     pub x: f32,
     pub y: f32,
+    /// Previous FixedUpdate position (pd) for InterpolatedTransform replay when interp_factor < 1.
+    pub prev_x: f32,
+    pub prev_y: f32,
     pub vx: f32,
     pub vy: f32,
     pub facing: f32,
@@ -178,6 +181,12 @@ pub struct Player {
     pub lunge_dir_y: f32,
     pub stop_lunge_on_hazards: bool,
     pub slash_hit_players_mask: u8,
+    /// Targets whose DamageCollider was inside this player's MeleeCollider last check (OnTriggerEnter is enter-only).
+    pub slash_touch_mask: u8,
+    /// Boomerang slots whose trigger was inside this player's MeleeCollider last check (OnTriggerEnter is enter-only).
+    pub slash_disc_touch_mask: u16,
+    /// 2 on the step TemporaryInvulnerability ends, 1 on the next: justBecomeVulernable re-runs the damage check once.
+    pub just_vulnerable: u8,
     pub slash_parried_boomerangs_mask: u16,
     #[allow(dead_code)]
     pub dual_slash_used: bool,
@@ -207,8 +216,18 @@ pub struct Player {
     /// Player.IsDisarmed: set when own disc goes freeform while holding none (Disc.StartFreeform);
     /// cleared when holding a disc (Player.Update) or on spawn. Gates walkSpeedUnarmed (230).
     pub disarmed: bool,
-    /// Seconds spent outside arena bounds (Player.CheckIfPlayerIsInBounds); dies at OOB_DURATION_S.
+    /// Seconds spent outside arena bounds (Player.CheckIfPlayerIsInBounds); dies at oob_duration.
     pub oob_timer: f32,
+    /// Player.outOfBoundsDuration: 3.0s normal, 3.75s when going OOB while boundary is shrinking.
+    pub oob_duration: f32,
+    /// Fire powerup & Actor burn state (`Actor.cs:308-314, 740-788, 2025-2056`, `Player.cs:1228-1315`).
+    pub has_fire_powerup: bool,
+    pub is_on_fire: bool,
+    pub burn_timer: f32,
+    pub burn_duration: f32,
+    pub fire_owner: Option<u8>,
+    pub fire_distance: f32,
+    pub extinguish_amount: f32,
     /// Actor pushback (StartPushback/CalculatePushback). push_strength in pd/s^2, dir unit.
     pub push_timer: f32,
     pub push_duration: f32,
@@ -246,6 +265,8 @@ impl Player {
             id,
             x,
             y,
+            prev_x: x,
+            prev_y: y,
             vx: 0.0,
             vy: 0.0,
             facing,
@@ -298,6 +319,9 @@ impl Player {
             lunge_dir_y: 0.0,
             stop_lunge_on_hazards: false,
             slash_hit_players_mask: 0,
+            slash_touch_mask: 0,
+            slash_disc_touch_mask: 0,
+            just_vulnerable: 0,
             slash_parried_boomerangs_mask: 0,
             dual_slash_used: false,
             charging: false,
@@ -317,6 +341,14 @@ impl Player {
             deflected_player_timers: [0; NUM_PLAYERS],
             disarmed: false,
             oob_timer: 0.0,
+            oob_duration: 3.0,
+            has_fire_powerup: false,
+            is_on_fire: false,
+            burn_timer: 0.0,
+            burn_duration: 2.5,
+            fire_owner: None,
+            fire_distance: 0.0,
+            extinguish_amount: 0.0,
             push_timer: 0.0,
             push_duration: 0.0,
             push_dir_x: 0.0,
@@ -544,6 +576,9 @@ pub struct Boomerang {
     pub can_collide_with_owner: bool,
     pub can_be_picked_up: bool,
     pub projectile_started_dropped: bool,
+    /// `Disc.isMiniDisc` (MultiDisc powerup): mini discs never clash with other projectiles
+    /// (`Projectile.cs:264`, `Disc.cs:1181`).
+    pub is_mini: bool,
     /// Switches whose trigger this disc overlapped last tick (bit per switch): Switch only
     /// reacts to OnTriggerEnter2D, so a disc already touching it can't flip it again.
     pub switch_touch: u8,
@@ -558,6 +593,9 @@ pub struct Boomerang {
     pub age: f32,
     pub explosive: bool,
     pub fuse_timer: f32,
+    pub has_fire: bool,
+    pub is_burning: bool,
+    pub fire_distance: f32,
     pub deflected_by: Option<u8>,
     pub parry_grace_timer: f32,
     pub orbit_timer: f32,
@@ -597,6 +635,7 @@ impl Boomerang {
             can_collide_with_owner: false,
             can_be_picked_up: true,
             projectile_started_dropped: false,
+            is_mini: false,
             switch_touch: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
@@ -608,6 +647,9 @@ impl Boomerang {
             age: 0.0,
             explosive: false,
             fuse_timer: 0.0,
+            has_fire: false,
+            is_burning: false,
+            fire_distance: 0.0,
             deflected_by: None,
             parry_grace_timer: 0.0,
             orbit_timer: 0.0,
@@ -767,6 +809,14 @@ pub struct MovingWallState {
     pub owner: Option<u8>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct FireCell {
+    pub x: f32,
+    pub y: f32,
+    pub remaining: f32,
+    pub owner_id: Option<u8>,
+}
+
 pub struct SimWorld {
     pub constants: Arc<GameConstants>,
     pub arena: Arc<Arena>,
@@ -784,6 +834,19 @@ pub struct SimWorld {
 
     /// Disc (id, vx, vy, active) at the start of the current tick, per slot: obs v2 acceleration.
     pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
+    /// Active playable boundary (LevelManager.levelBoundary): starts at arena.bounds, can shrink.
+    pub live_bounds: Bounds,
+    /// Optional Unity Update-phase interpolation factor (default 1.0 = disabled in RL/training)
+    /// and Update deltaTime sum (default -1.0 = use FixedUpdate dt) for exact replay parity.
+    pub interp_factor: f32,
+    pub update_dt: f32,
+    /// LevelManager sudden-death boundary shrink state (LevelManager.cs:33-65, 151-174, 746-792).
+    pub sd_shrinking: bool,
+    pub sd_shrink_started: bool,
+    pub sd_shrink_timer: f32,
+    pub sd_shrink_duration: f32,
+    pub sd_start_bounds: Bounds,
+    pub sd_target_bounds: Bounds,
     pub zone_center_x: f32,
     pub zone_center_y: f32,
     pub zone_initial_radius: f32,
@@ -793,6 +856,7 @@ pub struct SimWorld {
     pub boomerangs: [Boomerang; MAX_BOOMERANGS],
     pub books: [PowerUpBook; MAX_BOOKS],
     pub explosions: [Explosion; MAX_EXPLOSIONS],
+    pub fire_cells: Vec<FireCell>,
     pub prop_broken: Vec<bool>,
 
     pub book_spawn_timer: f32,
@@ -834,6 +898,7 @@ impl SimWorld {
         let prop_broken = vec![false; arena.breakable_props.len()];
         let players = std::array::from_fn(|i| Player::new(i as u8, 0.0, 0.0, 0.0));
         let clamped_active = active_players.clamp(1, NUM_PLAYERS);
+        let live_bounds = arena.bounds.clone();
         let mut world = Self {
             constants,
             arena,
@@ -849,6 +914,15 @@ impl SimWorld {
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
+            live_bounds: live_bounds.clone(),
+            interp_factor: 1.0,
+            update_dt: -1.0,
+            sd_shrinking: false,
+            sd_shrink_started: false,
+            sd_shrink_timer: 0.0,
+            sd_shrink_duration: 0.0,
+            sd_start_bounds: live_bounds.clone(),
+            sd_target_bounds: live_bounds,
             zone_center_x: cx,
             zone_center_y: cy,
             zone_initial_radius,
@@ -857,6 +931,7 @@ impl SimWorld {
             boomerangs: [Boomerang::empty(); MAX_BOOMERANGS],
             books: [PowerUpBook::empty(); MAX_BOOKS],
             explosions: [Explosion::empty(); MAX_EXPLOSIONS],
+            fire_cells: Vec::new(),
             prop_broken,
             book_spawn_timer: 0.0,
             next_boomerang_id: 1,
@@ -883,13 +958,23 @@ impl SimWorld {
         self.zone_initial_radius = (hw * hw + hh * hh).sqrt() + 1.0;
         self.prop_broken.clear();
         self.prop_broken.resize(arena.breakable_props.len(), false);
+        self.live_bounds = arena.bounds.clone();
+        self.sd_shrinking = false;
+        self.sd_shrink_started = false;
+        self.sd_shrink_timer = 0.0;
+        self.sd_shrink_duration = 0.0;
+        self.sd_start_bounds = arena.bounds.clone();
+        self.sd_target_bounds = arena.bounds.clone();
         self.arena = arena;
         self.reset_dynamic_geometry();
     }
 
     pub fn is_shrinking(&self) -> bool {
-        self.active_players > 1
-            && (self.tick as f32 * self.dt) >= self.constants.competition_rules.sudden_death_start_s
+        self.sd_shrinking
+            || (self.active_players > 1
+                && !self.sd_shrink_started
+                && (self.tick as f32 * self.dt)
+                    >= self.constants.competition_rules.sudden_death_start_s)
     }
 
     pub fn set_powerups_enabled(&mut self, enabled: bool) {
@@ -943,6 +1028,15 @@ impl SimWorld {
         self.rng = ChaCha8Rng::seed_from_u64(seed);
         self.tick = 0;
         self.boom_prev = [(0, 0.0, 0.0, false); MAX_BOOMERANGS];
+        self.live_bounds = self.arena.bounds.clone();
+        self.interp_factor = 1.0;
+        self.update_dt = -1.0;
+        self.sd_shrinking = false;
+        self.sd_shrink_started = false;
+        self.sd_shrink_timer = 0.0;
+        self.sd_shrink_duration = 0.0;
+        self.sd_start_bounds = self.arena.bounds.clone();
+        self.sd_target_bounds = self.arena.bounds.clone();
         self.zone_radius = self.zone_initial_radius;
         self.done = false;
         self.truncated = false;
@@ -963,6 +1057,7 @@ impl SimWorld {
         for ex in &mut self.explosions {
             *ex = Explosion::empty();
         }
+        self.fire_cells.clear();
         for broken in &mut self.prop_broken {
             *broken = false;
         }

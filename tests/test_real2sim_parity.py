@@ -572,10 +572,11 @@ def _bench_throw_flight(
     op.vel = bco.vec2(float(snap_pre["vx"]) * D, float(snap_pre["vy"]) * D)
     op.facing_rad = bco.f32(float(snap_pre["facing"]))
 
-    # Release tick
+    # Release tick: PlayerInput.Update() spawns disc, then Disc.FixedUpdate() runs on the same tick
     act[0] = [0.0, 0.0, 0.0, 0.0, 0.0]
     disc = bco.spawn_thrown_disc(1, op, [], homing_enabled=False)
     assert disc is not None
+    bco.step_disc_fixed_update(disc, [op], [], [], homing_enabled=False)
     sim.step(act)
 
     st_ol = ParityStats(mechanic, "open-loop")

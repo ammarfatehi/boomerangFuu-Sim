@@ -633,18 +633,19 @@ def test_sudden_death_shrinks_after_45s_and_kills_outside() -> None:
         sim.debug_set_player_pose(pid, -2.5 + pid * 1.0, 0.0, 0.0)
 
     act = _zero_actions()
-    for _ in range(120):
+    for _ in range(240):
         sim.step(act)
     assert sim.zone_radius < initial_r - 3.0, "Sudden death zone should shrink after 45s"
+    assert sim.get_snapshot()["players"][0]["alive"], "Shrinking boundary feeds 3.75s OOB countdown (no instant kill)"
 
     sd_kill = False
-    for _ in range(500):
+    for _ in range(450):
         sim.step(act)
         snap = sim.get_snapshot()
         if any(e["type"] == "kill" and e["victim_id"] == 0 and e["cause"] == "sudden_death" for e in snap["events"]):
             sd_kill = True
             break
-    assert sd_kill, "Expected sudden-death zone to kill corner camper"
+    assert sd_kill, "Expected sudden-death OOB countdown to kill corner camper"
 
 
 def test_bit_identical_determinism() -> None:

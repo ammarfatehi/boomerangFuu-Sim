@@ -18,7 +18,7 @@ use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 
 use crate::bots::{RustBotState, BOT_CHASER, BOT_NONE, BOT_RANDOM, BOT_SPAMMER};
-use crate::config::{Arena, ArenaDef, GameConstants};
+use crate::config::{Arena, ArenaDef, Bounds, GameConstants};
 use crate::state::{
     Boomerang, BoomerangState, PowerUpKind, SimWorld, ACTION_DIM, MAX_BOOKS, MAX_BOOMERANGS,
     NUM_PLAYERS, OBS_DIM, OBS_DIM_V2, TICK_STATS_DIM, V2_DISC_FIELDS, V2_DISC_OFF, V2_OPP_FIELDS, V2_OPP_OFF, V2_RAY_OFF, V2_WORLD_OFF, TICK_STAT_NAMES,
@@ -511,6 +511,14 @@ impl SimCore {
         p.push_duration = 0.0;
         p.push_strength = 0.0;
         p.oob_timer = 0.0;
+        p.oob_duration = 3.0;
+        p.has_fire_powerup = false;
+        p.is_on_fire = false;
+        p.burn_timer = 0.0;
+        p.burn_duration = 2.5;
+        p.fire_owner = None;
+        p.fire_distance = 0.0;
+        p.extinguish_amount = 0.0;
         p.pending_discs = 0;
         p.deflected_disc_timers = [0; MAX_BOOMERANGS];
         p.deflected_player_timers = [0; NUM_PLAYERS];
@@ -534,6 +542,8 @@ impl SimCore {
     ) -> PyResult<()> {
         self.debug_set_player_pose(player_id, x, y, facing)?;
         let p = &mut self.world.players[player_id];
+        p.prev_x = x;
+        p.prev_y = y;
         p.vx = vx;
         p.vy = vy;
         p.vs_x = vx;
@@ -641,6 +651,37 @@ impl SimCore {
                     let on: bool = v.extract()?;
                     p.powerups[crate::state::PowerUpKind::Shield as usize] = on;
                 }
+                "caffeinated" => {
+                    let on: bool = v.extract()?;
+                    p.powerups[crate::state::PowerUpKind::Caffeinated as usize] = on;
+                }
+                "extra_boomerang" => {
+                    let on: bool = v.extract()?;
+                    p.powerups[crate::state::PowerUpKind::ExtraBoomerang as usize] = on;
+                    if on {
+                        p.max_boomerangs = 2;
+                    }
+                }
+                "explosive" => {
+                    let on: bool = v.extract()?;
+                    p.powerups[crate::state::PowerUpKind::Explosive as usize] = on;
+                }
+                "dash_through_walls" => {
+                    let on: bool = v.extract()?;
+                    p.powerups[crate::state::PowerUpKind::DashThroughWalls as usize] = on;
+                }
+                "has_fire" => p.has_fire_powerup = v.extract()?,
+                "is_on_fire" => p.is_on_fire = v.extract()?,
+                "burn_timer" => p.burn_timer = v.extract()?,
+                "burn_duration" => p.burn_duration = v.extract()?,
+                "fire_owner" => {
+                    let ow: i32 = v.extract()?;
+                    p.fire_owner = if ow >= 0 && (ow as usize) < NUM_PLAYERS {
+                        Some(ow as u8)
+                    } else {
+                        None
+                    };
+                }
                 // [(boomerang slot, physics frames left)]: Actor.deflectedColliders for this player
                 "deflected_disc_frames" => {
                     let lst: Vec<(usize, u8)> = v.extract()?;
@@ -648,6 +689,16 @@ impl SimCore {
                     for (slot, frames) in lst {
                         if slot < MAX_BOOMERANGS {
                             p.deflected_disc_timers[slot] = frames;
+                        }
+                    }
+                }
+                // [(other player slot, physics frames left)]: Actor.deflectedColliders for MeleeCollider/ShieldCollider
+                "deflected_player_frames" => {
+                    let lst: Vec<(usize, u8)> = v.extract()?;
+                    p.deflected_player_timers = [0; NUM_PLAYERS];
+                    for (slot, frames) in lst {
+                        if slot < NUM_PLAYERS {
+                            p.deflected_player_timers[slot] = frames;
                         }
                     }
                 }
@@ -669,15 +720,10 @@ impl SimCore {
                 }
                 "slash_phase_timer" => p.slash_phase_timer = v.extract()?,
                 "slash_total_duration" => p.slash_total_duration = v.extract()?,
-                "slash_hit_players_mask" => {
-                    let mask: u8 = v.extract()?;
-                    p.slash_hit_players_mask = mask;
-                    for j in 0..NUM_PLAYERS {
-                        if (mask & (1u8 << j)) != 0 {
-                            p.deflected_player_timers[j] = 10;
-                        }
-                    }
-                }
+                "slash_touch_mask" => p.slash_touch_mask = v.extract()?,
+                "slash_disc_touch_mask" => p.slash_disc_touch_mask = v.extract()?,
+                "just_vulnerable" => p.just_vulnerable = v.extract()?,
+                "slash_hit_players_mask" => p.slash_hit_players_mask = v.extract()?,
                 "slash_cd" => {
                     p.slash_cd = v.extract()?;
                     saw_slash_cd = true;
@@ -703,6 +749,9 @@ impl SimCore {
                 "falls_saved" => p.falls_saved = v.extract()?,
                 "phasing_wall" => p.phasing_wall = v.extract()?,
                 "oob_timer" => p.oob_timer = v.extract()?,
+                "oob_duration" => p.oob_duration = v.extract()?,
+                "prev_x" => p.prev_x = v.extract()?,
+                "prev_y" => p.prev_y = v.extract()?,
                 "last_input_x" | "last_input_move_x" => p.last_input_x = v.extract()?,
                 "snap_aim_x" => {
                     let y = p.snap_aim.map(|a| a.1).unwrap_or(0.0);
@@ -746,6 +795,43 @@ impl SimCore {
             self.world.players[player_id].stop_dash_on_hazards = flag;
         }
         Ok(())
+    }
+
+    /// Parity harness: override active playable bounds (e.g. shrunk LevelManager.levelBoundary, pd units).
+    fn debug_set_bounds(&mut self, min_x: f32, max_x: f32, min_y: f32, max_y: f32) {
+        self.world.live_bounds = Bounds {
+            min_x,
+            max_x,
+            min_y,
+            max_y,
+        };
+    }
+
+    /// Parity harness: set Unity Update-phase interpolation factor and elapsed Update deltaTime
+    /// for the upcoming step (reset to deterministic defaults after step()).
+    #[pyo3(signature = (interp_factor, update_dt=-1.0))]
+    fn debug_set_step_timing(&mut self, interp_factor: f32, update_dt: f32) {
+        self.world.interp_factor = interp_factor;
+        self.world.update_dt = update_dt;
+    }
+
+    /// Parity harness: load active CellManager fire cells `[(x_pd, y_pd, remaining_s, owner_slot)]`.
+    fn debug_set_fire_cells(&mut self, cells: Vec<(f32, f32, f32, i32)>) {
+        self.world.fire_cells.clear();
+        for (x, y, remaining, owner_slot) in cells {
+            if remaining > 0.0 {
+                self.world.fire_cells.push(crate::state::FireCell {
+                    x,
+                    y,
+                    remaining,
+                    owner_id: if owner_slot >= 0 && (owner_slot as usize) < NUM_PLAYERS {
+                        Some(owner_slot as u8)
+                    } else {
+                        None
+                    },
+                });
+            }
+        }
     }
 
     /// Parity hook: read full player state dictionary (pd units).
@@ -888,6 +974,7 @@ impl SimCore {
                 "can_collide_with_owner" => b.can_collide_with_owner = v.extract()?,
                 "can_be_picked_up" => b.can_be_picked_up = v.extract()?,
                 "projectile_started_dropped" => b.projectile_started_dropped = v.extract()?,
+                "is_mini" => b.is_mini = v.extract()?,
                 "switch_touch" => b.switch_touch = v.extract()?,
                 "was_just_deflected" => b.was_just_deflected = v.extract()?,
                 "was_just_deflected_timer" => b.was_just_deflected_timer = v.extract()?,
@@ -898,6 +985,7 @@ impl SimCore {
                 "age" => b.age = v.extract()?,
                 "explosive" => b.explosive = v.extract()?,
                 "fuse_timer" => b.fuse_timer = v.extract()?,
+                "has_fire" => b.has_fire = v.extract()?,
                 "parry_grace_timer" => b.parry_grace_timer = v.extract()?,
                 "orbit_timer" => b.orbit_timer = v.extract()?,
                 "orbit_is_charged" | "orbit_charged" => b.orbit_is_charged = v.extract()?,
@@ -944,6 +1032,7 @@ impl SimCore {
         d.set_item("can_collide_with_owner", b.can_collide_with_owner)?;
         d.set_item("can_be_picked_up", b.can_be_picked_up)?;
         d.set_item("projectile_started_dropped", b.projectile_started_dropped)?;
+        d.set_item("is_mini", b.is_mini)?;
         d.set_item("switch_touch", b.switch_touch)?;
         d.set_item("was_just_deflected", b.was_just_deflected)?;
         d.set_item("was_just_deflected_timer", b.was_just_deflected_timer)?;
@@ -1032,6 +1121,7 @@ impl SimCore {
                 "can_collide_with_owner" => b.can_collide_with_owner = v.extract()?,
                 "can_be_picked_up" => b.can_be_picked_up = v.extract()?,
                 "projectile_started_dropped" => b.projectile_started_dropped = v.extract()?,
+                "is_mini" => b.is_mini = v.extract()?,
                 "switch_touch" => b.switch_touch = v.extract()?,
                 "was_just_deflected" => b.was_just_deflected = v.extract()?,
                 "was_just_deflected_timer" => b.was_just_deflected_timer = v.extract()?,
@@ -1107,6 +1197,7 @@ impl SimCore {
             can_collide_with_owner: true,
             can_be_picked_up: !explosive,
             projectile_started_dropped: false,
+            is_mini: false,
             switch_touch: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
@@ -1117,6 +1208,9 @@ impl SimCore {
             age: 0.1,
             explosive,
             fuse_timer: if explosive { fuse_s } else { 0.0 },
+            has_fire: false,
+            is_burning: false,
+            fire_distance: 0.0,
             deflected_by: None,
             parry_grace_timer: 0.0,
             orbit_timer: 0.0,

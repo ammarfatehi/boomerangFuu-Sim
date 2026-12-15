@@ -309,6 +309,8 @@ class RecordingContext:
     disarmed_by_tick: list
     push_state: dict
     push_fit: set
+    just_vuln: list
+    player_defl: list
 
 
 def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -> RecordingContext:
@@ -386,8 +388,114 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
         disarmed_by_tick.append(list(disarmed))
 
     push_state, push_fit = infer_push_state(ticks, disarmed_by_tick)
+    # Actor.justBecomeVulernable: set true when TemporaryInvulnerability ends and stays latched
+    # until consumed by OnDamageColliderStay (Actor.cs:1772-1776, Player.cs:3167).
+    just_vuln: list[list[bool]] = [[False] * 6 for _ in ticks]
+    jv = [False] * 6
+    for ti_ in range(len(ticks)):
+        cur_p = by_tick[ti_]
+        prev_p = by_tick[ti_ - 1] if ti_ > 0 else {}
+        for i_ in range(6):
+            p_ = cur_p.get(i_)
+            pp_ = prev_p.get(i_)
+            if p_ is None or p_.get("state") != "Alive":
+                jv[i_] = False
+                continue
+            if pp_ is not None and pp_.get("is_invulnerable") and not p_.get("is_invulnerable"):
+                jv[i_] = True
+            just_vuln[ti_][i_] = jv[i_]
+            # Consume on any unshielded stay tick inside an active melee collider (matches OnDamageColliderStay)
+            if jv[i_] and not p_.get("is_shielded") and ti_ > 0:
+                px_, py_ = float(p_["pos"][0]), float(p_["pos"][1])
+                ppx_, ppy_ = (float(pp_["pos"][0]), float(pp_["pos"][1])) if pp_ else (px_, py_)
+                for j_, att_ in cur_p.items():
+                    if j_ == i_ or att_.get("state") != "Alive" or not att_.get("is_attacking") \
+                            or float(att_.get("melee_timer", 0.0)) <= 0.0 or att_.get("is_disarming"):
+                        continue
+                    patt_ = prev_p.get(j_)
+                    if patt_ and patt_.get("state") == "Alive" and patt_.get("is_attacking") \
+                            and float(patt_.get("melee_timer", 0.0)) > 0.0 and not patt_.get("is_disarming"):
+                        if _melee_gap(att_, (px_, py_)) <= 1.0075 and _melee_gap(patt_, (ppx_, ppy_)) <= 1.0075:
+                            jv[i_] = False
+                            break
+    # Actor.deflectedColliders for MeleeCollider clashes (Actor.cs:1895-1950): when an armed
+    # attacker clashes with another armed attacker's MeleeCollider, it is stunned (0.4s pushback,
+    # meleeTimer = 0) and ignores that attacker's MeleeCollider for 10 physics frames.
+    player_defl: list[list[list[tuple[int, int]]]] = [[[] for _ in range(6)] for _ in ticks]
+    last_clash_tick: dict[tuple[int, int], int] = {}
+    for ti_ in range(len(ticks)):
+        cur_p = by_tick[ti_]
+        if ti_ > 0:
+            prev_p = by_tick[ti_ - 1]
+            for i_, p_ in cur_p.items():
+                pp_ = prev_p.get(i_)
+                if not (0 <= i_ < 6) or pp_ is None or p_.get("state") != "Alive":
+                    continue
+                if (
+                    pp_.get("is_attacking")
+                    and float(pp_.get("melee_timer", 0.0)) > 0.0
+                    and not pp_.get("is_disarming")
+                    and p_.get("is_stunned")
+                    and not pp_.get("is_stunned")
+                    and float(p_.get("push_timer", 0.0)) > 0.35
+                    and float(p_.get("melee_timer", 0.0)) == 0.0
+                ):
+                    for j_, q_ in prev_p.items():
+                        if j_ == i_ or not (0 <= j_ < 6) or q_.get("state") != "Alive":
+                            continue
+                        if (
+                            q_.get("is_attacking")
+                            and float(q_.get("melee_timer", 0.0)) > 0.0
+                            and not q_.get("is_disarming")
+                            and math.dist(pp_["pos"], q_["pos"]) < 6.5
+                        ):
+                            last_clash_tick[(i_, j_)] = ti_
+        for (i_, j_), start_ti in list(last_clash_tick.items()):
+            frames = 10 - (ti_ - start_ti)
+            if 0 < frames <= 10:
+                player_defl[ti_][i_].append((j_, frames))
+            elif frames <= 0:
+                del last_clash_tick[(i_, j_)]
     return RecordingContext(stun_left, lunge_left, invuln_left, defl_start, defl_left, by_tick, dash_from,
-                            disarmed_by_tick, push_state, push_fit)
+                            disarmed_by_tick, push_state, push_fit, just_vuln, player_defl)
+
+
+_MELEE_VERTS = [(-1.0281132, 0.65424764), (-0.5614553, 1.0644764), (0.02671758, 1.204608), (0.6079602, 1.0797237),
+                (1.0266707, 0.70296764), (1.1867019, 0.19184022), (1.1008831, -0.08461853), (-1.1031315, -0.0864089),
+                (-1.1599835, 0.15738079)]
+
+
+def _melee_gap(att: dict[str, Any], c: tuple[float, float]) -> float:
+    """Signed distance (wu) from point c to the attacker's MeleeCollider polygon (negative inside)."""
+    a = math.radians(float(att["rot_z"]))
+    fx, fy = -math.sin(a), math.cos(a)
+    rx, ry = fy, -fx
+    sx, sy, yo = 1.5 * 1.33, 1.9 * 1.33, 0.24 * 1.33
+    px, py = float(att["pos"][0]), float(att["pos"][1])
+    vs = [(px + x * sx * rx + (yo + y * sy) * fx, py + x * sx * ry + (yo + y * sy) * fy) for x, y in _MELEE_VERTS]
+    best, inside = 1e9, False
+    for k in range(len(vs)):
+        (ax_, ay_), (bx_, by_) = vs[k], vs[k - 1]
+        dx, dy = bx_ - ax_, by_ - ay_
+        t = max(0.0, min(1.0, ((c[0] - ax_) * dx + (c[1] - ay_) * dy) / (dx * dx + dy * dy)))
+        best = min(best, math.hypot(c[0] - ax_ - t * dx, c[1] - ay_ - t * dy))
+        if (ay_ > c[1]) != (by_ > c[1]) and c[0] < dx * (c[1] - ay_) / (dy or 1e-12) + ax_:
+            inside = not inside
+    return -best if inside else best
+
+
+def slash_touch_mask(prev_by_slot: dict[int, dict[str, Any]], i: int) -> int:
+    """Bit per slot whose DamageCollider (0.9975 wu) was inside slot i's swinging MeleeCollider on the
+    previous recorded tick (sim Player.slash_touch_mask: OnTriggerEnter2D is enter-only)."""
+    att = prev_by_slot.get(i)
+    if not att or att.get("state") != "Alive" or not att.get("is_attacking") or float(att.get("melee_timer", 0.0)) <= 0.0 \
+            or att.get("is_disarming"):
+        return 0
+    m = 0
+    for j, v in prev_by_slot.items():
+        if j != i and 0 <= j < 6 and v.get("state") == "Alive" and _melee_gap(att, (float(v["pos"][0]), float(v["pos"][1]))) <= 1.0075:
+            m |= 1 << j
+    return m
 
 
 def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]], ti: int, i: int,
@@ -445,20 +553,25 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
             0.025 if (atk_left if has_discs > 0 else dis_left) == 0 else 0.0,
         ),
         "invuln_timer": invuln_left[ti][i],
-        # armed slash only: an unarmed disarm lunge sets is_disarming with slashing=false
-        # (sim Attack()), so the DisarmCollider can't parry discs.
-        "slashing": bool(pa.get("is_attacking")) and float(pa.get("melee_timer", 0.0)) > 0.0,
+        # Actor.IsAttacking directly controls meleeCollider.enabled (Actor.cs:534):
+        # both after a parry (Actor.cs:1861 sets meleeTimer=0f without clearing IsAttacking)
+        # and on the final swing tick when CooldownAttack decrements meleeTimer <= 0 in its
+        # else-branch (Actor.cs:2429-2437), the collider remains enabled for this physics step.
+        "slashing": bool(pa.get("is_attacking")),
         "is_disarming": bool(pa.get("is_disarming", False)),
         "shield": bool(pa.get("is_shielded", False)),
         "attacks_left": atk_left,
         "disarms_left": dis_left,
         "slash_phase_timer": max(0.0, 0.2 - float(pa.get("melee_timer", 0.0))),
         "slash_total_duration": 0.5,
+        "slash_touch_mask": slash_touch_mask(ctx.by_tick[ti - 1], i) if ti > 0 else 0,
+        # justBecomeVulernable: latched bool from TemporaryInvulnerability end until OnDamageColliderStay
+        "just_vulnerable": int(ctx.just_vuln[ti][i]),
         "slash_hit_players_mask": sum(
             1 << s_j
             for s_j, q in pa_by_slot.items()
             if 0 <= s_j < 6 and (float(q.get("push_timer", 0.0)) > 0.0 or q.get("state") != "Alive")
-        ),
+        ) if (pa.get("is_disarming") and float(pa.get("melee_timer", 0.0)) <= 0.175) else 0,  # disarm hits each target once per swing; first tick cannot have hit yet
         "vs_x": avsx,
         "vs_y": avsy,
         "slide_factor": float(pa.get("slide_factor", 1.0)),
@@ -466,6 +579,8 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
     }
     if dash_from[ti][i] is not None:
         fields["dash_hazard_from"] = dash_from[ti][i]
+    if ctx.player_defl[ti][i]:
+        fields["deflected_player_frames"] = ctx.player_defl[ti][i]
     if "can_dash" in pa:
         fields["can_dash"] = bool(pa["can_dash"])
     if "drag" in pa:
@@ -483,6 +598,38 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         )
         fields["last_input_move_x"] = lmx
         fields["last_input_move_y"] = lmy
+    if ti > 0:
+        pp = ctx.by_tick[ti - 1].get(i)
+        if pp is not None and pp.get("state") == "Alive":
+            px0, py0 = unity_pos_to_arena_pd(float(pp["pos"][0]), float(pp["pos"][1]), arena_dict, wu_per_pd=D)
+            fields["prev_x"] = px0
+            fields["prev_y"] = py0
+    if "is_out_of_bounds" in pa:
+        if pa["is_out_of_bounds"]:
+            oob_dur = float(pa.get("oob_duration", 3.0))
+            oob_rem = float(pa.get("oob_timer", 0.0))
+            fields["oob_duration"] = oob_dur
+            fields["oob_timer"] = oob_dur if oob_rem <= 0.0 else max(0.0, oob_dur - oob_rem)
+        else:
+            fields["oob_duration"] = 3.0
+            fields["oob_timer"] = 0.0
+    pws = set(pa.get("active_powerups") or ())
+    if pws:
+        if "caffeinated" in pws:
+            fields["caffeinated"] = True
+        if "extra_boomerang" in pws:
+            fields["extra_boomerang"] = True
+        if "dash_through_walls" in pws:
+            fields["dash_through_walls"] = True
+        if "fire" in pws:
+            fields["has_fire"] = True
+    if "is_on_fire" in pa:
+        fields["is_on_fire"] = bool(pa["is_on_fire"])
+        fields["burn_timer"] = float(pa.get("burn_timer", 0.0))
+        fields["burn_duration"] = float(pa.get("burn_duration", 2.5))
+        foid = int(pa.get("fire_owner_id", -1))
+        pid_to_slot = _pid_to_slot_map(list(pa_by_slot.values()))
+        fields["fire_owner"] = pid_to_slot.get(foid, -1)
 
     sim.debug_set_player_fields(i, fields)
 
@@ -610,6 +757,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         "can_collide_with_owner": bool(dd["can_collide_owner"]),
                         "was_just_deflected": bool(dd.get("just_deflected", False)),
                         "projectile_started_dropped": int(dd["id"]) in knocked_free[ti],
+                        "is_mini": bool(dd.get("is_mini", False)),
                         "switch_touch": switch_touch_mask(prev_discs.get(int(dd["id"])), arena_dict),
                         "was_just_deflected_timer": max(defl_left.get((ti, int(dd["id"])), 0.0) - 0.5 * DT, 0.0),
                     },
@@ -628,28 +776,75 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                             blocked[who_].append((slot_, frames))
             for who_, lst_ in blocked.items():
                 sim.debug_set_player_fields(who_, {"deflected_disc_frames": lst_})
+            # Seed slash_disc_touch_mask from tick ti-1 (MeleeCollider.OnTriggerEnter2D is enter-only).
+            if ti > 0 and disc_slots:
+                prev_p = ctx.by_tick[ti - 1]
+                for i_ in range(6):
+                    patt_ = prev_p.get(i_)
+                    if not patt_ or patt_.get("state") != "Alive" or not patt_.get("is_attacking") \
+                            or float(patt_.get("melee_timer", 0.0)) <= 0.0 or patt_.get("is_disarming"):
+                        continue
+                    dmask = 0
+                    for slot_, did_ in enumerate(disc_slots):
+                        pd_ = prev_discs.get(did_)
+                        if pd_ is not None and _melee_gap(patt_, (float(pd_["pos"][0]), float(pd_["pos"][1]))) <= 0.7125:
+                            dmask |= 1 << slot_
+                    if dmask:
+                        sim.debug_set_player_fields(i_, {"slash_disc_touch_mask": dmask})
+            if "fire_cells" in a:
+                pid_to_slot = _pid_to_slot_map(a.get("players", []))
+                fcs = []
+                for fc in a["fire_cells"]:
+                    fx, fy = unity_pos_to_arena_pd(float(fc["pos"][0]), float(fc["pos"][1]), arena_dict, wu_per_pd=D)
+                    fcs.append((fx, fy, float(fc.get("remaining", 0.0)), pid_to_slot.get(int(fc.get("owner_id", -1)), -1)))
+                sim.debug_set_fire_cells(fcs)
+            if "interp_factor" in b:
+                sim.debug_set_step_timing(
+                    float(b["interp_factor"]),
+                    float(b["update_dt_sum"]) if "update_dt_sum" in b else -1.0,
+                )
             sim.step(act)
             full = sim.get_snapshot()
             # Deflect audit, split by cause, ticks where a disc was newly deflected:
-            #  parry: an armed slasher had the disc within reach at tick a (sim: "parry" event)
+            #  parry: an armed slasher's MeleeCollider touched a non-dropped disc (or launched it >500 wu/s)
+            #  knock: an armed slasher's MeleeCollider touched a Dropped / projectileStartedDropped disc (Actor.cs:1857)
             #  disc_clash: two discs collided (real: both flip just_deflected; sim: same flag)
             sim_parries = sum(1 for ev in full.get("events", []) if ev.get("type") == "parry")
             prev_defl = {int(d["id"]): bool(d.get("just_deflected")) for d in a.get("discs", [])}
             newly = [d for d in b.get("discs", [])
                      if d.get("just_deflected") and not prev_defl.get(int(d["id"]), True)]
-            slashers = [p for t_ in (a, b) for p in t_["players"]
-                        if p.get("is_attacking") and float(p.get("melee_timer", 0)) > 0]
-            # Slashing a Dropped disc knocks it but is not a parry (Projectile.cs:614-621; sim returns
-            # before the "parry" event). Audit those separately as "knock".
+            a_discs_by_id = {int(d["id"]): d for d in a.get("discs", [])}
+            pb_by_slot_ = {int(p["slot"]): p for p in b["players"]}
+            slashers_a = [p for p in a["players"]
+                          if p.get("state") == "Alive" and p.get("is_attacking")]
+            slashers_b = [p for p in b["players"]
+                          if p.get("state") == "Alive" and p.get("is_attacking") and float(p.get("melee_timer", 0)) > 0]
             a_mov = {int(d["id"]): d.get("movement") for d in a.get("discs", [])}
-            # A parry launches the disc freeform at ~2000+ u/s, so in its deflect tick it can already
-            # be past 5 wu from the slasher (r45 t162, r52 t385): that speed alone marks it.
-            near = [d for d in newly if slashers and (math.hypot(*d["vel"]) > 500.0
-                    or any(math.dist(p["pos"], d["pos"]) < 5.0 for p in slashers))]
-            # knock: a Dropped disc, or a loose Free one sent off slowly (a parry is ~2000 u/s)
-            real_knocks = sum(1 for d in near if a_mov.get(int(d["id"])) == "Dropped"
-                              or (a_mov.get(int(d["id"])) == "Free" and d.get("movement") == "Free"
-                                  and math.hypot(*d["vel"]) <= 500.0))
+
+            def _is_knock_disc(d_: dict[str, Any]) -> bool:
+                return a_mov.get(int(d_["id"])) == "Dropped" or int(d_["id"]) in knocked_free[ti]
+
+            def _slashed_disc(d_: dict[str, Any]) -> bool:
+                if math.hypot(*d_["vel"]) > 500.0 and (slashers_a or slashers_b):
+                    return True
+                da_ = a_discs_by_id.get(int(d_["id"]))
+                if da_ is None:
+                    return False
+                pos_a = (float(da_["pos"][0]), float(da_["pos"][1]))
+                is_knock = _is_knock_disc(d_)
+                for p_ in slashers_a:
+                    if _melee_gap(p_, pos_a) <= 0.7225:
+                        if is_knock:
+                            return True
+                        pb_p = pb_by_slot_.get(int(p_["slot"]))
+                        # Actor.cs:1861: a parry sets meleeTimer = 0f (or kills/ends the swing).
+                        if pb_p is None or pb_p.get("state") != "Alive" or float(pb_p.get("melee_timer", 0.0)) == 0.0:
+                            return True
+                return False
+
+            near = [d for d in newly if _slashed_disc(d)]
+            # Actor.cs:1857: Dropped or projectileStartedDropped (knocked_free) is a knock, not a parry.
+            real_knocks = sum(1 for d in near if _is_knock_disc(d))
             real_parries = len(near) - real_knocks
             # A parried disc can be caught by its owner within the same tick, so it never shows as
             # deflected. Signature: the slasher's meleeTimer is cut to 0 (Actor parry branch) while a
@@ -694,13 +889,54 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             for cause_ in ("slash", "disc"):
                 sw_checks.append(("switch_" + cause_, sum(1 for k_ in sim_k if sw_cause(k_) == cause_),
                                   sum(1 for k_ in real_k if sw_cause(k_) == cause_)))
+            # Slash-kill audit: real = alive at a, dead at b, touched by an armed slasher's MeleeCollider
+            # (polygon + 0.9975 + 0.01 wu skin; attackers may still have is_disarming set while armed)
+            # and not touched by an enemy flying disc's trigger (<= 1.71 wu); sim = "kill" cause "slash".
+            sim_slash_kills = sum(1 for ev in full.get("events", []) if ev.get("type") == "kill" and ev.get("cause") == "slash")
+            pb_slots = {int(q["slot"]): q for q in b.get("players", [])}
+            real_slash_kills = 0
+            for q in a.get("players", []):
+                qb = pb_slots.get(int(q["slot"]))
+                if q.get("state") != "Alive" or not qb or qb.get("state") != "Dead":
+                    continue
+                qp = (float(q["pos"][0]), float(q["pos"][1]))
+                qid = int(q.get("id", -2))
+                slash_touch = any(
+                    o_ is not q and o_.get("state") == "Alive" and o_.get("is_attacking")
+                    and float(o_.get("melee_timer", 0.0)) > 0
+                    and _melee_gap(o_, qp) <= 1.01
+                    for o_ in a.get("players", [])
+                )
+                disc_touch = any(
+                    d_.get("movement") in ("Throwing", "Returning", "Free")
+                    and int(d_.get("owner_id", -1)) != qid
+                    and math.dist(d_["pos"], qp) <= 1.71
+                    for d_ in a.get("discs", [])
+                )
+                if slash_touch and not disc_touch:
+                    real_slash_kills += 1
+            # Player clash: two players swinging at a, both still alive, cut short with clash pushback at b,
+            # within tip-to-tip MeleeCollider reach (2 * 3.37 = 6.74 wu).
+            sim_pclash = sum(1 for ev in full.get("events", []) if ev.get("type") == "clash")
+            swing_a = [q for q in a.get("players", []) if q.get("state") == "Alive" and q.get("is_attacking")
+                       and float(q.get("melee_timer", 0.0)) > 0]
+            real_pclash = 0
+            for i_, q1 in enumerate(swing_a):
+                for q2 in swing_a[i_ + 1:]:
+                    b1, b2 = pb_slots.get(int(q1["slot"])), pb_slots.get(int(q2["slot"]))
+                    if b1 and b2 and b1.get("state") == "Alive" and b2.get("state") == "Alive" \
+                            and not b1.get("is_attacking") and not b2.get("is_attacking") \
+                            and float(q1.get("melee_timer", 0.0)) > 1.5 * DT and float(q2.get("melee_timer", 0.0)) > 1.5 * DT \
+                            and math.dist(q1["pos"], q2["pos"]) < 7.0:
+                        real_pclash += 1
             for kind, sv, rv in (("parry", sim_parries, real_parries), ("disc_clash", sim_clash, real_clash),
+                                 ("slash_kill", sim_slash_kills, real_slash_kills), ("player_clash", sim_pclash, real_pclash),
                                  ("knock", sim_knocks, real_knocks), *sw_checks):
                 if not (sv or rv):
                     continue
                 key = kind + ":" + ("both" if sv and rv else "sim_only" if sv else "real_only")
                 parry_audit[key] += 1
-                if not key.endswith("both") and len(parry_cases[key]) < 12:
+                if not key.endswith("both") and len(parry_cases[key]) < 40:
                     parry_cases[key].append(f"{Path(f).name} t{b.get('tick')}")
             if only_tick is not None:
                 # Debug view of one recorded tick (--tick): sim before/after vs real, in game units.
@@ -822,7 +1058,7 @@ def main() -> None:
     print("skipped (no arena):", rep["skipped_ticks_no_arena"])
     print("parry audit (ticks):", rep["parry_audit"])
     for k, cases in rep["parry_cases"].items():
-        print(f"  {k}: " + ", ".join(cases[:6]))
+        print(f"  {k}: " + ", ".join(cases[:40]))
     for w in rep["worst"][: 10 if args.dump else 3]:
         print("  worst:", w)
     if args.json:

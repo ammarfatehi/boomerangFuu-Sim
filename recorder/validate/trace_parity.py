@@ -71,19 +71,25 @@ def disc_fields(dd: dict, ad: dict) -> dict:
         "aim_power": dd["aim_power"], "is_spinning": dd["is_spinning"],
         "spin_angle_deg": dd["spin_angle"], "spin_timer": dd["spin_timer"],
         "can_collide_with_owner": dd["can_collide_owner"],
+        "is_mini": bool(dd.get("is_mini", False)),
     }
 
 
 def adopt_bot_throws(sim: SimCore, pa: dict, b: dict, snap_before_ids: set[int], ad: dict) -> None:
-    """The game's AI throws from Update with its own throwDirection, and its disc gets one physics
-    step on the spawn tick (spawns ~1.44 wu out instead of 0.75). Bridge/human throws don't do
-    this, and the sim matches those. Treat a bot's launch as part of its input: replace the sim's
-    freshly thrown disc with the recorded one, then let physics run from there."""
+    """Both controlled and AI throws run Player.ThrowDisc() in Update() followed by their first
+    Disc.FixedUpdate() on the same tick (verified 16/16 controlled + 158/158 AI in BfuBridge).
+    However, PlayerAI sets its own throwDirection/spinAngle internally via RotateSnapTo; replace
+    a bot's freshly thrown sim disc with the recorded launch state so downstream flight matches."""
     prev_ids = {d["id"] for d in pa.get("discs", [])}
     slot_of = owner_slots(b)
     bots = {int(p["id"]) for p in b["players"] if p.get("is_bot")}
-    new_real = [d for d in b.get("discs", []) if d["id"] not in prev_ids and d.get("movement") == "Throwing"
-                and int(d["owner_id"]) in bots and int(d["owner_id"]) in slot_of]
+    new_real = [
+        d for d in b.get("discs", [])
+        if d["id"] not in prev_ids
+        and d.get("movement") == "Throwing"
+        and int(d["owner_id"]) in slot_of
+        and (d.get("spawn_source") == "ThrowDisc_AI" or (d.get("spawn_source") is None and int(d["owner_id"]) in bots))
+    ]
     if not new_real:
         return
     snap = sim.get_snapshot()
@@ -113,10 +119,78 @@ def estimate_aim_move_lag(hist: list[dict], i: int, slot: int, dt: float = 1 / 6
     return lag
 
 
+def _oob_margin_wu(tick_row: dict, slot: int, ad: dict) -> float | None:
+    """Signed distance past LevelManager.levelBoundary in Unity wu (>= 0 means out of bounds)."""
+    p = next((q for q in tick_row["players"] if int(q["slot"]) == slot), None)
+    if p is None or p.get("state") != "Alive":
+        return None
+    bs = tick_row.get("boundary_size")
+    if bs:
+        bc = tick_row.get("boundary_center", [0.0, 0.0])
+        return max(
+            abs(float(p["pos"][0]) - float(bc[0])) - float(bs[0]) * 0.5,
+            abs(float(p["pos"][1]) - float(bc[1])) - float(bs[1]) * 0.5,
+        )
+    b = ad.get("bounds")
+    if not b:
+        return None
+    x, y = unity_pos_to_arena_pd(float(p["pos"][0]), float(p["pos"][1]), ad, wu_per_pd=D)
+    return max(b["min_x"] - x, x - b["max_x"], b["min_y"] - y, y - b["max_y"]) * D
+
+
+def estimate_oob_state(hist: list[dict], i: int, slot: int, ad: dict, dt: float = 1 / 60) -> tuple[float, float]:
+    """Rebuild Player.outOfBoundsTimer/Duration at window start `i` from prior OOB ticks
+    (Player.cs:1528-1584, LevelManager.cs:606-624, InterpolatedTransform.cs:87)."""
+    m_cur = _oob_margin_wu(hist[i], slot, ad)
+    if m_cur is None or m_cur < 0.0:
+        return 0.0, 3.0
+    k = i - 1
+    while k >= 0:
+        mk = _oob_margin_wu(hist[k], slot, ad)
+        if mk is None or mk < 0.0:
+            break
+        k -= 1
+    te = k + 1
+    shr = bool(hist[te].get("is_shrinking", False))
+    dur = 3.75 if shr else 3.0
+    m0 = _oob_margin_wu(hist[te - 1], slot, ad) if te > 0 else None
+    m1 = _oob_margin_wu(hist[te], slot, ad)
+    # Player.Update checks InterpolatedTransform (~0.5 lerp between prev & curr FixedUpdate pos).
+    crossed_early = (m0 is None) or (m1 is not None and (m0 + m1) >= 0.0)
+    if shr:
+        elapsed_ticks = (i - te + 1) if crossed_early else (i - te)
+    else:
+        elapsed_ticks = (i - te) if crossed_early else max(0, i - te - 1)
+    return elapsed_ticks * dt, dur
+
+
+def estimate_falls_saved(hist: list[dict], i: int, slot: int) -> int:
+    """Rebuild Actor.fallsSaved at window start `i` (Actor.cs:639, 2188-2191, 2938-2950):
+    increments on Falling -> Alive and only resets to 0 on StopDash() (is_dashing True -> False)
+    while not over a hazard."""
+    saved = 0
+    for j in range(1, i + 1):
+        prev_p = next((q for q in hist[j - 1]["players"] if int(q["slot"]) == slot), None)
+        cur_p = next((q for q in hist[j]["players"] if int(q["slot"]) == slot), None)
+        if prev_p is None or cur_p is None:
+            continue
+        if prev_p.get("state") == "Falling" and cur_p.get("state") == "Alive":
+            saved += 1
+        elif saved > 0 and prev_p.get("is_dashing") and not cur_p.get("is_dashing") and cur_p.get("state") == "Alive":
+            saved = 0
+    return saved
+
+
 def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None = None, i: int = 0, ctx=None) -> list[tuple[int, int, int]]:
     """Load real tick `a` into the sim. Returns [(sim_slot, real_disc_id, owner)] for discs."""
     sim.reset(0)
     sim.debug_clear_boomerangs()
+    bs = a.get("boundary_size")
+    if bs:
+        bc = a.get("boundary_center", [0.0, 0.0])
+        x0, y0 = unity_pos_to_arena_pd(float(bc[0]) - float(bs[0]) * 0.5, float(bc[1]) - float(bs[1]) * 0.5, ad, wu_per_pd=D)
+        x1, y1 = unity_pos_to_arena_pd(float(bc[0]) + float(bs[0]) * 0.5, float(bc[1]) + float(bs[1]) * 0.5, ad, wu_per_pd=D)
+        sim.debug_set_bounds(min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1))
     used = {int(p["slot"]) for p in a["players"]}
     for j in range(6):  # recordings can have fewer than 6 players: park the rest, dead, far away
         if j not in used:
@@ -129,6 +203,13 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             load_player(sim, ctx, hist, i, s, ad)
             if "aim_move_lag" not in p:
                 sim.debug_set_player_fields(s, {"aim_move_lag": estimate_aim_move_lag(hist, i, s)})
+            if "is_out_of_bounds" not in p:
+                oob_t, oob_d = estimate_oob_state(hist, i, s, ad)
+                if oob_t > 0.0 or oob_d != 3.0:
+                    sim.debug_set_player_fields(s, {"oob_timer": oob_t, "oob_duration": oob_d})
+            fs = estimate_falls_saved(hist, i, s)
+            if fs > 0:
+                sim.debug_set_player_fields(s, {"falls_saved": fs})
             continue
         x, y = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
         vx, vy = unity_vec_to_arena(p["vel"][0], p["vel"][1], ad, scale=1.0 / D)
@@ -161,8 +242,14 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
         sim.debug_set_player_fields(s, f)
     apply_broken_props(sim, a, ad)
     apply_moving_walls(sim, a, ad)
-    discs = []
     slot_of = owner_slots(a)
+    if "fire_cells" in a:
+        fcs = []
+        for fc in a["fire_cells"]:
+            fx, fy = unity_pos_to_arena_pd(float(fc["pos"][0]), float(fc["pos"][1]), ad, wu_per_pd=D)
+            fcs.append((fx, fy, float(fc.get("remaining", 0.0)), slot_of.get(int(fc.get("owner_id", -1)), -1)))
+        sim.debug_set_fire_cells(fcs)
+    discs = []
     # Unowned dropped discs (the game clears the owner when it dies) go to a dead player's slot:
     # the sim keeps the owner on a death drop, and a dead owner behaves the same for pickup.
     dead = [p["slot"] for p in a.get("players", []) if p["state"] != "Alive"]
@@ -199,7 +286,7 @@ def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
     if pb.get("is_dashing") and not pa.get("is_dashing"):
         mx, my = unity_vec_to_arena(pb["dash_dir"][0], pb["dash_dir"][1], ad, scale=1.0)
         dash = 1.0
-    if pb.get("is_lunging") and not pa.get("is_lunging"):
+    if (pb.get("is_lunging") and not pa.get("is_lunging")) or (pb.get("is_attacking") and not pa.get("is_attacking")):
         mx, my = unity_vec_to_arena(pb["lunge_dir"][0], pb["lunge_dir"][1], ad, scale=1.0)
         atk = 1.0
     return [mx, my, float(inp.get("th", 0)), dash, atk]
@@ -304,6 +391,11 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                         sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
                     apply_snap_aim(sim, pa["players"][p["slot"]], p, ad)
                 ids_before = {int(x["id"]) for x in sim.get_snapshot()["boomerangs"]}
+                if "interp_factor" in b:
+                    sim.debug_set_step_timing(
+                        float(b["interp_factor"]),
+                        float(b["update_dt_sum"]) if "update_dt_sum" in b else -1.0,
+                    )
                 sim.step(act)
                 adopt_bot_throws(sim, pa, b, ids_before, ad)
                 snap = sim.get_snapshot()
