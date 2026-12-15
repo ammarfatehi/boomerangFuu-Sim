@@ -98,3 +98,5 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - Actions: 5 floats [move x, move y, throw, dash, attack].
 - `VecSimCore.step(actions, bot_types)` batches N envs, returns obs/rew/alive/done/trunc/winner/tick_stats/final_obs; built-in bots: random, chaser, spammer.
 - ~90 extra per-player/disc fields available via `get_player_state` / `get_boomerang_state` / `get_snapshot` (e.g. `oob_timer`, `stun_timer`, `charging`, `return_timer`, `state`, `owner_id`).
+
+| D33 | 2026-12-15 | Main reworked sudden death (rectangular `live_bounds` + 3.75 s OOB countdown). Obs v2 zone fields -> live rectangle + OOB flags, no timers (obs-v2 session). Fire is power-up only -> ignored. Fine-tuning shipped v2 on the new physics (`runs/ppo_v2_ft1`). | Keep obs matching what a human sees; sim parity changes need a retune. |
