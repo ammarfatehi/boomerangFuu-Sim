@@ -2507,6 +2507,7 @@ impl SimWorld {
             // Actor.OnMeleeColliderTriggered(Disc) only sets meleeTimer = 0f; MeleeCollider stays
             // live in Box2D for all other triggers on this same physics step. OnTriggerEnter2D is
             // enter-only (tracked in slash_disc_touch_mask).
+            let mut post_slash_deflect_owners: u8 = 0;
             for b_idx in 0..MAX_BOOMERANGS {
                 if !self.players[idx].alive {
                     break;
@@ -2579,7 +2580,9 @@ impl SimWorld {
                             }
                         }
                     }
-                    self.parry_boomerang(idx, b_idx);
+                    if let Some(deflect_ow) = self.parry_boomerang(idx, b_idx) {
+                        post_slash_deflect_owners |= 1u8 << deflect_ow;
+                    }
                 }
             }
 
@@ -2694,6 +2697,13 @@ impl SimWorld {
                     && self.players[target_idx].deflected_player_timers[idx] == 0
                 {
                     self.apply_lethal_hit(target_idx, Some(idx as u8), "slash", false);
+                }
+            }
+            // Apply Projectile.cs:608-611 owner deflect after same-tick melee kills (Rooms r4 t148,
+            // Maze r4 t188) so subsequent ticks spare the owner (Rooms r4 t275->277/278).
+            for ow in 0..NUM_PLAYERS {
+                if post_slash_deflect_owners & (1u8 << ow) != 0 && self.players[ow].alive {
+                    self.players[ow].deflected_player_timers[idx] = DEFLECT_PHYSICS_FRAMES;
                 }
             }
         } else if disarm_active {
@@ -2965,7 +2975,10 @@ impl SimWorld {
 
     /// Exact `Projectile.OnTriggerEnter2D(MeleeCollider)` + `Actor.OnMeleeColliderTriggered(Disc)`
     /// (Projectile.cs:570-625, Disc.cs:1187-1197, Actor.cs:1850-1895).
-    fn parry_boomerang(&mut self, player_idx: usize, boom_idx: usize) {
+    /// Returns `Some(owner_idx)` when `Projectile.cs:608-611` requests
+    /// `owner.DeflectColliderImmediately(meleeCollider)`.
+    fn parry_boomerang(&mut self, player_idx: usize, boom_idx: usize) -> Option<usize> {
+        let mut deflect_owner: Option<usize> = None;
         let d = self.world_scale();
         let px = self.players[player_idx].x;
         let py = self.players[player_idx].y;
@@ -2973,8 +2986,10 @@ impl SimWorld {
         let by = self.boomerangs[boom_idx].y;
         let owner_idx = self.boomerangs[boom_idx].owner_id as usize;
         let is_own = owner_idx == player_idx;
-        let was_dropped = self.boomerangs[boom_idx].state == BoomerangState::Dropped
-            || self.boomerangs[boom_idx].projectile_started_dropped;
+        // Projectile.cs:598 checks `movement != Movement.Dropped` (NOT projectileStartedDropped),
+        // whereas Actor.cs:1857 skips parry recoil/event when `Dropped || projectileStartedDropped`.
+        let disc_is_dropped = self.boomerangs[boom_idx].state == BoomerangState::Dropped;
+        let actor_ignores_parry = disc_is_dropped || self.boomerangs[boom_idx].projectile_started_dropped;
         let was_full_charge = self.boomerangs[boom_idx].aim_power >= 1.0;
         let pre_disc_vs_x = self.boomerangs[boom_idx].vs_x;
         let pre_disc_vs_y = self.boomerangs[boom_idx].vs_y;
@@ -3055,13 +3070,13 @@ impl SimWorld {
         self.boomerangs[boom_idx].can_home = false;
         self.boomerangs[boom_idx].was_just_deflected = true;
         self.boomerangs[boom_idx].was_just_deflected_timer = DISC_DEFLECTED_DUR_S;
-        if !was_dropped && is_own {
+        if !disc_is_dropped && is_own {
             self.boomerangs[boom_idx].aim_power = 1.0;
         }
 
         self.disc_bounce(boom_idx, vin_x, vin_y, nx, ny, false);
 
-        if !was_dropped {
+        if !disc_is_dropped {
             if is_own {
                 // Own boomerang: StartThrow(reset: true) (Projectile.cs:602-603, Disc.cs:869-904)
                 let b = &mut self.boomerangs[boom_idx];
@@ -3083,6 +3098,19 @@ impl SimWorld {
             } else {
                 // Enemy boomerang: StartFreeform(2000f) — preserves original owner_id!
                 self.start_freeform(boom_idx, 2000.0 / d, false);
+                // Projectile.cs:608-611: if the deflected disc is closer to its owner than the
+                // slasher's MeleeCollider transform (3D Vector3 magnitude; disc z=-0.75, mc z=0),
+                // spare the owner from this MeleeCollider for 10 physics frames.
+                if owner_idx < NUM_PLAYERS && self.players[owner_idx].alive {
+                    let (mc_x, mc_y) = self.attack_collider_pos(player_idx, false);
+                    let ox = self.players[owner_idx].x;
+                    let oy = self.players[owner_idx].y;
+                    let d_disc_sq = ((bx - ox) * d).powi(2) + ((by - oy) * d).powi(2) + (-0.75f32).powi(2);
+                    let d_mc_sq = ((mc_x - ox) * d).powi(2) + ((mc_y - oy) * d).powi(2);
+                    if d_disc_sq < d_mc_sq {
+                        deflect_owner = Some(owner_idx);
+                    }
+                }
             }
         } else {
             // Slashing a Dropped disc knocks it away while keeping it Dropped (Projectile.cs:614-621)
@@ -3096,8 +3124,8 @@ impl SimWorld {
 
         // Actor.OnMeleeColliderTriggered(Disc) lines 1857-1895: per-collider 10-tick deflect immunity!
         self.players[player_idx].deflected_disc_timers[boom_idx] = DEFLECT_PHYSICS_FRAMES;
-        if was_dropped {
-            return;
+        if actor_ignores_parry {
+            return deflect_owner;
         }
 
         self.players[player_idx].parries += 1;
@@ -3147,6 +3175,7 @@ impl SimWorld {
             x: bx,
             y: by,
         });
+        deflect_owner
     }
 
     /// Exact `Actor.cs:1786-1792`: `Physics2D.Raycast(pos, dir, dist, obstacleLayer).collider == prop`.
@@ -4315,7 +4344,13 @@ impl SimWorld {
             // clamp, matching the recordings (b.vel ~3300 wu/s on these ticks). Discs already
             // inside a slash at tick start are parried earlier, in step_player_slash_active.
             let b_state = self.boomerangs[b_idx].state;
-            if b_state != BoomerangState::Dropped && b_state != BoomerangState::Inactive && (mv_x != 0.0 || mv_y != 0.0) {
+            // Projectile.cs:249 uses collisionLayersDropped (no MeleeCollider) for Dropped OR
+            // projectileStartedDropped discs (Rooms r5 t394).
+            if b_state != BoomerangState::Dropped
+                && !self.boomerangs[b_idx].projectile_started_dropped
+                && b_state != BoomerangState::Inactive
+                && (mv_x != 0.0 || mv_y != 0.0)
+            {
                 let cast_r = DISC_WALL_CAST_WU / d;
                 let (bx0, by0) = (self.boomerangs[b_idx].x, self.boomerangs[b_idx].y);
                 let owner = self.boomerangs[b_idx].owner_id as usize;
@@ -4358,7 +4393,12 @@ impl SimWorld {
                 if let Some((p_idx, qx, qy)) = hit {
                     let (sx, sy) = (self.players[p_idx].x, self.players[p_idx].y);
                     let (vx0, vy0) = (mv_x, mv_y);
-                    self.parry_boomerang(p_idx, b_idx);
+                    if let Some(deflect_ow) = self.parry_boomerang(p_idx, b_idx) {
+                        if self.players[deflect_ow].alive {
+                            self.players[deflect_ow].deflected_player_timers[p_idx] =
+                                DEFLECT_PHYSICS_FRAMES;
+                        }
+                    }
                     if self.boomerangs[b_idx].active {
                         let (nx, ny) = {
                             let (dx, dy) = (bx0 - sx, by0 - sy);

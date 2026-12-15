@@ -252,17 +252,26 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             fx, fy = unity_pos_to_arena_pd(float(fc["pos"][0]), float(fc["pos"][1]), ad, wu_per_pd=D)
             fcs.append((fx, fy, float(fc.get("remaining", 0.0)), slot_of.get(int(fc.get("owner_id", -1)), -1)))
         sim.debug_set_fire_cells(fcs)
-    # Track Free discs knocked loose from Dropped (projectileStartedDropped=True -> non-lethal).
+    # Track Free discs knocked loose from Dropped / Init_Dropped (projectileStartedDropped=True ->
+    # non-lethal, Actor.cs:1857 knock). Unity pools Disc IDs, so discard IDs absent on prev tick.
     knocked_free: set[int] = set()
     if hist is not None:
         thrown_ids: set[int] = set()
+        prev_ids: set[int] = set()
         for t_ in hist[: i + 1]:
+            cur_ids = {int(dd_["id"]) for dd_ in t_.get("discs", [])}
+            for did_ in prev_ids - cur_ids:
+                thrown_ids.discard(did_)
             for dd_ in t_.get("discs", []):
+                did_ = int(dd_["id"])
                 mv_ = dd_.get("movement")
-                if mv_ in ("Throwing", "Returning"):
-                    thrown_ids.add(int(dd_["id"]))
+                if dd_.get("spawn_source") == "Init_Dropped":
+                    thrown_ids.discard(did_)
+                elif mv_ in ("Throwing", "Returning"):
+                    thrown_ids.add(did_)
                 elif mv_ == "Dropped":
-                    thrown_ids.discard(int(dd_["id"]))
+                    thrown_ids.discard(did_)
+            prev_ids = cur_ids
         knocked_free = {
             int(dd_["id"]) for dd_ in a.get("discs", [])
             if dd_.get("movement") == "Free" and int(dd_["id"]) not in thrown_ids
