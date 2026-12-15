@@ -53,7 +53,7 @@ const WALK_FORCE_UNARMED = 230 / WORLD_SCALE;
 const BASE_DRAG = 11.0;
 const TURN_RATE = 12.0;
 const MAX_PREDICT_S = 0.1;
-export const AIM_ROTATE_RAD_S = 4.0;
+export const AIM_ROTATE_RAD_S = 7.0;
 
 export function normalizeAngle(rad: number): number {
   let a = rad % (Math.PI * 2);
