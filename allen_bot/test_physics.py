@@ -381,3 +381,24 @@ if __name__ == "__main__":
     test_single_agent_physics_latency_budget()
     test_feature_extractor_physics_integration()
     print("ALL STEP 3 PHYSICS VS SIM TESTS PASSED")
+
+
+def test_stacked_cast_matches_per_arena_loop():
+    """D40: padded multi-arena cast == old per-arena loop (hit, dist, interactive; normals up to tie order)."""
+    from allen_bot.env import AllenVecEnv
+    from allen_bot.physics import _batch_circle_cast, _batch_circle_cast_loop
+
+    e = AllenVecEnv(num_envs=2, learner_seats=3, obs_version=2, use_features=True)
+    W, C = e.arena_walls, e.arena_centers
+    rng = np.random.default_rng(1)
+    K = 600
+    aids = rng.integers(len(W), size=K)
+    ox = (C[aids, 0] + rng.uniform(-15, 15, K)).astype(np.float32)
+    oy = (C[aids, 1] + rng.uniform(-15, 15, K)).astype(np.float32)
+    a = rng.uniform(0, 2 * np.pi, K)
+    dx, dy = np.cos(a).astype(np.float32), np.sin(a).astype(np.float32)
+    md = rng.uniform(1, 30, K).astype(np.float32)
+    A = _batch_circle_cast(W, aids, ox, oy, dx, dy, md, 0.4)
+    B = _batch_circle_cast_loop(W, aids, ox, oy, dx, dy, md, 0.4)
+    assert np.array_equal(A[0], B[0]) and np.array_equal(A[1], B[1]) and np.array_equal(A[4], B[4])
+    assert np.mean(np.isclose(A[2], B[2]) & np.isclose(A[3], B[3])) > 0.995

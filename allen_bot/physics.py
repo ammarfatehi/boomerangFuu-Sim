@@ -566,7 +566,170 @@ def _segment_closest_approach(
     return t_ca, miss, pos_ca
 
 
+class _WallStack:
+    """All arenas' walls padded into (A, S, ...) / (A, C, ...) arrays so one cast serves every arena (D40)."""
+
+    def __init__(self, walls: list[ArenaWalls]) -> None:
+        A = len(walls)
+        S = max(1, max(w.seg_a.shape[0] for w in walls))
+        C = max(1, max(w.cir_c.shape[0] for w in walls))
+        f = np.float32
+        self.seg_a = np.zeros((A, S, 2), f)
+        self.seg_dir = np.zeros((A, S, 2), f)
+        self.seg_len = np.zeros((A, S), f)
+        self.seg_n = np.zeros((A, S, 2), f)
+        self.seg_inter = np.zeros((A, S), bool)
+        self.seg_aabb = np.tile(np.array([1e9, -1e9, 1e9, -1e9], f), (A, S, 1))  # pad never overlaps
+        self.cir_c = np.full((A, C, 2), 1e9, f)
+        self.cir_r = np.zeros((A, C), f)
+        self.cir_inter = np.zeros((A, C), bool)
+        for i, w in enumerate(walls):
+            n = w.seg_a.shape[0]
+            self.seg_a[i, :n] = w.seg_a
+            self.seg_dir[i, :n] = w.seg_dir
+            self.seg_len[i, :n] = w.seg_len
+            self.seg_n[i, :n] = w.seg_n
+            self.seg_inter[i, :n] = w.seg_inter
+            self.seg_aabb[i, :n] = w.seg_aabb
+            m = w.cir_c.shape[0]
+            self.cir_c[i, :m] = w.cir_c
+            self.cir_r[i, :m] = w.cir_r
+            self.cir_inter[i, :m] = w.cir_inter
+
+
+_STACKS: dict[int, tuple[list, _WallStack]] = {}
+
+
+def _get_stack(walls: list[ArenaWalls]) -> _WallStack:
+    hit = _STACKS.get(id(walls))
+    if hit is None or hit[0] is not walls:
+        hit = (walls, _WallStack(walls))
+        _STACKS[id(walls)] = hit
+    return hit[1]
+
+
+def _stack_circle_cast(st: _WallStack, aids, ox, oy, dx, dy, max_dist, radius):
+    """Same math as ArenaWalls.circle_cast (K>1 path), but each query uses its own arena's padded walls."""
+    K = ox.shape[0]
+    best_t = np.full(K, np.inf, dtype=np.float32)
+    best_nx = np.zeros(K, dtype=np.float32)
+    best_ny = np.zeros(K, dtype=np.float32)
+    best_inter = np.zeros(K, dtype=bool)
+    r = float(radius)
+    eps = 1e-4
+    ex = ox + dx * max_dist
+    ey = oy + dy * max_dist
+    q_min_x = np.minimum(ox, ex) - (r + 1e-3)
+    q_max_x = np.maximum(ox, ex) + (r + 1e-3)
+    q_min_y = np.minimum(oy, ey) - (r + 1e-3)
+    q_max_y = np.maximum(oy, ey) + (r + 1e-3)
+
+    ab = st.seg_aabb[aids]  # (K, S, 4)
+    pair_ok = (
+        (ab[:, :, 1] >= q_min_x[:, None]) & (ab[:, :, 0] <= q_max_x[:, None])
+        & (ab[:, :, 3] >= q_min_y[:, None]) & (ab[:, :, 2] <= q_max_y[:, None])
+    )
+    ki, si = np.nonzero(pair_ok)
+    if ki.size > 0:
+        ai = aids[ki]
+        sa = st.seg_a[ai, si]
+        sn = st.seg_n[ai, si]
+        base_sd = (ox[ki] - sa[:, 0]) * sn[:, 0] + (oy[ki] - sa[:, 1]) * sn[:, 1]
+        base_den = dx[ki] * sn[:, 0] + dy[ki] * sn[:, 1]
+        sign = np.where(base_sd >= 0.0, 1.0, -1.0).astype(np.float32)
+        sd = base_sd * sign
+        den = base_den * sign
+        valid = (sd >= r - eps) & (den < -1e-6)
+        if valid.any():
+            v = np.nonzero(valid)[0]
+            t = np.maximum((r - sd[v]) / den[v], 0.0)
+            in_r = t <= max_dist[ki[v]]
+            v, t = v[in_r], t[in_r]
+            if v.size > 0:
+                kv = ki[v]
+                cx = ox[kv] + dx[kv] * t
+                cy = oy[kv] + dy[kv] * t
+                sdir = st.seg_dir[ai[v], si[v]]
+                proj = (cx - sa[v, 0]) * sdir[:, 0] + (cy - sa[v, 1]) * sdir[:, 1]
+                hit = (proj >= 0.0) & (proj <= st.seg_len[ai[v], si[v]])
+                if hit.any():
+                    hv, ht = v[hit], t[hit]
+                    order = np.argsort(-ht)
+                    hv, ht = hv[order], ht[order]
+                    hk = ki[hv]
+                    best_t[hk] = ht
+                    best_nx[hk] = sn[hv, 0] * sign[hv]
+                    best_ny[hk] = sn[hv, 1] * sign[hv]
+                    best_inter[hk] = st.seg_inter[ai[hv], si[hv]]
+
+    cc = st.cir_c[aids]  # (K, C, 2)
+    cr = st.cir_r[aids]
+    pair_c = (
+        (cc[:, :, 0] + cr >= q_min_x[:, None]) & (cc[:, :, 0] - cr <= q_max_x[:, None])
+        & (cc[:, :, 1] + cr >= q_min_y[:, None]) & (cc[:, :, 1] - cr <= q_max_y[:, None])
+    )
+    ki, cj = np.nonzero(pair_c)
+    if ki.size > 0:
+        c_xy = cc[ki, cj]
+        r_sum = r + cr[ki, cj]
+        r_sum_sq = r_sum * r_sum
+        inner_sq = np.maximum(r_sum - eps, 0.0) ** 2
+        ocx = ox[ki] - c_xy[:, 0]
+        ocy = oy[ki] - c_xy[:, 1]
+        oc_sq = ocx * ocx + ocy * ocy
+        b = ocx * dx[ki] + ocy * dy[ki]
+        app = (oc_sq >= inner_sq) & (b < 0.0)
+        if app.any():
+            a = np.nonzero(app)[0]
+            flush = oc_sq[a] <= r_sum_sq[a]
+            disc = b[a] * b[a] - (oc_sq[a] - r_sum_sq[a])
+            ok = flush | (disc >= 0.0)
+            a, flush, disc = a[ok], flush[ok], disc[ok]
+            if a.size > 0:
+                ka = ki[a]
+                t_c = np.where(flush, 0.0, -b[a] - np.sqrt(np.maximum(disc, 0.0)))
+                hit_c = (t_c >= 0.0) & (t_c <= np.minimum(max_dist[ka], best_t[ka]))
+                if hit_c.any():
+                    ha, ht = a[hit_c], t_c[hit_c]
+                    order = np.argsort(-ht)
+                    ha, ht = ha[order], ht[order]
+                    hk = ki[ha]
+                    ndx = ox[hk] + dx[hk] * ht - c_xy[ha, 0]
+                    ndy = oy[hk] + dy[hk] * ht - c_xy[ha, 1]
+                    nlen = np.hypot(ndx, ndy)
+                    best_t[hk] = ht
+                    best_nx[hk] = np.where(nlen > 1e-6, ndx / np.maximum(nlen, 1e-6), -dx[hk])
+                    best_ny[hk] = np.where(nlen > 1e-6, ndy / np.maximum(nlen, 1e-6), -dy[hk])
+                    best_inter[hk] = st.cir_inter[aids[hk], cj[ha]]
+    return np.isfinite(best_t), best_t, best_nx, best_ny, best_inter
+
+
 def _batch_circle_cast(
+    walls: ArenaWalls | list[ArenaWalls],
+    arena_ids: np.ndarray | None,
+    ox: np.ndarray,
+    oy: np.ndarray,
+    dx: np.ndarray,
+    dy: np.ndarray,
+    max_dist: np.ndarray,
+    radius: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Dispatch circle_cast against either a single ArenaWalls or a list indexed by `arena_ids`."""
+    if isinstance(walls, ArenaWalls) or arena_ids is None:
+        w = walls if isinstance(walls, ArenaWalls) else walls[0]
+        return w.circle_cast(ox, oy, dx, dy, max_dist, radius)
+    if ox.shape[0] == 0:
+        z = np.zeros(0, dtype=np.float32)
+        return np.zeros(0, dtype=bool), z, z, z, np.zeros(0, dtype=bool)
+    if ox.shape[0] > _STACK_MAX_K:  # dense (K, S) gather loses to the per-arena loop for huge batches
+        return _batch_circle_cast_loop(walls, arena_ids, ox, oy, dx, dy, max_dist, radius)
+    return _stack_circle_cast(_get_stack(walls), np.asarray(arena_ids, dtype=np.int64), ox, oy, dx, dy, max_dist, radius)
+
+
+_STACK_MAX_K = 1200
+
+
+def _batch_circle_cast_loop(
     walls: ArenaWalls | list[ArenaWalls],
     arena_ids: np.ndarray | None,
     ox: np.ndarray,
