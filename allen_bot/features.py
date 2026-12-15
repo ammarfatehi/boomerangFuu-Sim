@@ -498,3 +498,44 @@ class FeatureExtractor:
         if (~alive).any():
             out[~alive] = 0.0
         return out
+
+
+# --- obs v2 277 -> 269 adapter (D34) -------------------------------------------------
+# main c60afad grew v2 to 277 floats (P block +out_of_bounds, live-bounds rect + shrinking flag
+# replace zone radius/center). The net was trained on 269; this maps 277 into that layout so
+# trained weights keep working. Rect -> zone: center = rect center, radius = 1.0 until sudden
+# death shrinks the rect, then half-diagonal / (initial half-diagonal + 1) capped < 0.999.
+OBS277 = 277
+
+
+def adapt_obs_277(obs: np.ndarray, arena_wh: np.ndarray | None = None) -> np.ndarray:
+    o = np.asarray(obs, dtype=np.float32)
+    if o.shape[-1] != OBS277:
+        return o
+    lead = o.shape[:-1]
+    o = o.reshape(-1, OBS277)
+    n = o.shape[0]
+    out = np.zeros((n, 269), dtype=np.float32)
+    out[:, 0:13] = o[:, 0:13]          # self pos/vel + P block minus OOB
+    out[:, 13] = o[:, 14]              # self id
+    opp = o[:, 15:95].reshape(n, 5, 16)
+    out[:, 14:89] = np.concatenate([opp[:, :, 0:14], opp[:, :, 15:16]], axis=-1).reshape(n, 75)
+    out[:, 89:265] = o[:, 95:271]      # discs + rays
+    rect = o[:, 271:275]
+    shrinking = o[:, 275] > 0.5
+    cx = 0.5 * (rect[:, 0] + rect[:, 2])
+    cy = 0.5 * (rect[:, 1] + rect[:, 3])
+    hw = 0.5 * (rect[:, 2] - rect[:, 0])  # normalized half sizes (1.0 == full arena)
+    hh = 0.5 * (rect[:, 3] - rect[:, 1])
+    full = (hw > 0.995) & (hh > 0.995) & ~shrinking
+    if arena_wh is None:
+        ratio = np.hypot(hw, hh) / np.sqrt(2.0)
+    else:
+        wh = np.broadcast_to(np.asarray(arena_wh, dtype=np.float32).reshape(-1, 2), (n, 2))
+        init = np.hypot(wh[:, 0] * 0.5, wh[:, 1] * 0.5) + 1.0
+        ratio = np.hypot(hw * wh[:, 0] * 0.5, hh * wh[:, 1] * 0.5) / init
+    out[:, 265] = np.where(full, 1.0, np.minimum(ratio, 0.998))
+    out[:, 266] = cx
+    out[:, 267] = cy
+    out[:, 268] = o[:, 276]
+    return out.reshape(*lead, 269)
