@@ -578,7 +578,12 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         "lunge_timer": float(pa.get("lunge_timer", 0.0)),
         "lunge_dir_x": ldx,
         "lunge_dir_y": ldy,
-        "lunge_lock_timer": lunge_left[ti][i],
+        # Actor.CooldownAttack (Actor.cs:2438-2452) checks `if (lungeCooldownTimer > 0f)`
+        # before decrementing and returns early, so `canWalk = true` / `isLunging = false`
+        # happens on the NEXT tick after the timer crosses <= 0 (1 tick after `run - 1`
+        # decrements). Subtract DT so `run` remaining `is_lunging` ticks clear on tick `ti+run`.
+        "is_lunging": bool(pa.get("is_lunging", False)),
+        "lunge_lock_timer": max(lunge_left[ti][i] - DT, 0.0),
         # Attack() needs attacksLeft>0 (armed) or disarmsLeft>0 (unarmed); both are
         # re-armed in Update after the cooldown, so they can lag attack_cd by a frame.
         # Use 0.001s (1 tick block, re-arms on tick +2) rather than 0.025s (3 tick block,
