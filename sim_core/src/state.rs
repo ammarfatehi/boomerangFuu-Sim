@@ -818,6 +818,7 @@ pub struct FireCell {
 }
 
 pub struct SimWorld {
+    pub duel: Option<Box<crate::week1::Duel>>,
     pub constants: Arc<GameConstants>,
     pub arena: Arc<Arena>,
     pub rng: ChaCha8Rng,
@@ -900,6 +901,7 @@ impl SimWorld {
         let clamped_active = active_players.clamp(1, NUM_PLAYERS);
         let live_bounds = arena.bounds.clone();
         let mut world = Self {
+            duel: None,
             constants,
             arena,
             rng: ChaCha8Rng::seed_from_u64(seed),
@@ -1027,6 +1029,9 @@ impl SimWorld {
         self.seed = seed;
         self.rng = ChaCha8Rng::seed_from_u64(seed);
         self.tick = 0;
+        if let Some(duel) = self.duel.as_mut() {
+            **duel = Default::default();
+        }
         self.boom_prev = [(0, 0.0, 0.0, false); MAX_BOOMERANGS];
         self.live_bounds = self.arena.bounds.clone();
         self.interp_factor = 1.0;

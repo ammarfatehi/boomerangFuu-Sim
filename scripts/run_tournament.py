@@ -218,6 +218,8 @@ def load_entrants(
         agent = _instantiate_builtin_bot(spec, seed=bot_seed)
         if agent is None:
             agent = load_agent(spec)
+        if agent_obs_version(agent) == 3:
+            raise ValueError("Run Week 1 duels with python -m scripts.run_week1")
         if validate_first:
             rep = validate_agent_instance(
                 agent,
