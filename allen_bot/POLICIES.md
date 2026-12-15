@@ -10,11 +10,13 @@ Decisions and reasoning: `DESIGN_LOG.md`. Rationale and the iteration log: `ARCH
 - Tournament score = 3×wins + kills.
 - Always league-eval both `best.pt` and `final.pt`: training-time `best.pt` is picked on small, noisy evals and often loses.
 
-## Current ship: `weights_v2.npz` = `runs/ppo_v2_ft1/final.pt` (2026-12-15, commit 500c38d)
+## Current ship: `weights_v2.npz` = `runs/ppo_v2_ft5/final.pt` (2026-12-15, D42; score-aligned reward)
 
 | vs aimbots | vs chasers | Latency |
 |---|---|---|
-| **23.5%** (k/seat 0.90) | **40.0%** (k/seat 1.47) | p95 1.34 ms (budget 5 ms), validator PASS |
+| **25.5%** (k/seat 1.21) | **36.5%** (k/seat 1.54) | p95 1.03 ms (budget 5 ms), validator PASS |
+
+Score/seat (3×win + kills, greedy): aimbot 1.98 vs 1.61 (ft1), chaser 2.63 vs 2.67. Recipe: ft1/final + 20M with `--reward death=-0.15 unarmed_death=-0.05 throw_cost=0 kill=0.333` (see D41).
 
 **Status: CONVERGED** for this architecture and reward (D38). Three levers gave no gain beyond the CI:
 - training longer (ft2)
@@ -56,10 +58,11 @@ Settings shared by both PPO stages:
 
 | Date | Policy | Obs / arch | Change | vs aimbots | vs chasers | Verdict |
 |---|---|---|---|---|---|---|
+| 12-15 | **ppo_v2_ft5/final** | v2 MLP | score-aligned reward (D41), 20M from ft1 | **25.5%** (k 1.21) | **36.5%** (k 1.54) | **SHIPPED** (score/seat 4.61 vs 4.28) |
 | 12-15 | ppo_v2_ft4/final | v2 MLP | lr 3e-4, ent 0.003, 20M from ft1 | 16.5% | 33.0% | worse |
 | 12-15 | ppo_v2_ft3/final | v2 MLP | self-play pool 40%, 20M from ft1 | 18.0% | 38.8% | no gain |
 | 12-15 | ppo_v2_ft2/final | v2 MLP | +10M on the 277 sim from ft1 | 22.0% | 37.5% | no gain |
-| 12-15 | **ppo_v2_ft1/final** | v2 MLP | 25M fine-tune on the new physics | **23.5%** | **40.0%** | **SHIPPED** |
+| 12-15 | ppo_v2_ft1/final | v2 MLP | 25M fine-tune on the new physics | 23.5% | 40.0% | shipped, then replaced |
 | 12-14 | ppo_v2_50m/best | v2 MLP | 50M PPO from DAgger | 24.0%* / 15.0%† | 38.5%* / 36.0%† | shipped, then replaced |
 | 12-14 | dagger_v2/bc | v2 MLP | DAgger from AimBot | 8.2% (sampled) | 25.9% (sampled) | warm start |
 | 12-13 | v3 @32M | v1 LSTM (PufferLib) | DAgger + PPO 60M | 10.9% | 24.4% | shipped as v1, now retired |
