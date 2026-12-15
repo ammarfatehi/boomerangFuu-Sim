@@ -257,6 +257,42 @@ impl SimWorld {
             }
         }
 
+        // Melee/Disarm colliders live in Box2D's contact pass from the previous physics step:
+        // every trigger they overlap fires from the start-of-step collider states before this
+        // tick's Update() (`step_player_input_actions`), so a player killed or disarmed at the
+        // end of tick t-1 cannot fire a phantom ThrowDisc/Attack/Dash in tick t's Update(), and
+        // a dash started in tick t's Update() does not retroactively dodge tick t-1's contact pass.
+        // Even when a parry/shield/clash hit sets meleeTimer = 0f in the same pass
+        // (Actor.cs:1861, 1898), every overlapping trigger from tick t-1 still fires.
+        let mut swing_live = [(false, false); NUM_PLAYERS];
+        for (i, sl) in swing_live.iter_mut().enumerate() {
+            *sl = (self.is_player_slash_active(i), self.is_player_disarm_active(i));
+        }
+
+        // 1c. Trigger callbacks from the previous physics step land before this tick's Update()
+        // and movement: active MeleeCollider / DisarmCollider checks (prop break, parry, shield
+        // break, kill, disarm), followed by MeleeCollider-vs-MeleeCollider clashes
+        // (Actor.cs:1895-1923, Player.cs:2289-2319), Box2D OnTriggerEnter2D(projectileCollider
+        // 0.7125 wu, damageCollider 0.9975 wu) at tick t-1 positions (Actor.cs:1622-1666), and
+        // melee Switch triggers (Switch.OnTriggerEnter2D). Running disc damage after melee
+        // matches simultaneous kill ticks like Rooms r1 t796 while catching 1.48375..1.71 wu hits
+        // across Throwing/Returning/Free that Projectile.CheckForCollisions's 0.50 wu CircleCast
+        // misses.
+        // Iterate in reverse slot order: Box2D's b2ContactManager::AddPair prepends newly created
+        // contacts onto the singly-linked contact list, so contacts between players activated in
+        // slot order 0..NUM_PLAYERS deliver OnTriggerEnter2D in LIFO (descending slot) order.
+        for i in (0..NUM_PLAYERS).rev() {
+            if !self.players[i].alive {
+                continue;
+            }
+            self.step_player_slash_active(i, swing_live[i].0, swing_live[i].1, &swing_live, &invuln_at_start);
+        }
+        self.step_melee_clashes(&swing_live);
+        self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
+        if !self.arena.switches.is_empty() {
+            self.step_switch_melee_triggers(&swing_live);
+        }
+
         // Snapshot Update-phase InterpolatedTransform positions (InterpolatedTransform.cs:87)
         // before step 2 action triggers (Attack/Dash call RotateSnapTo -> ForgetPreviousTransforms).
         let use_interp = self.interp_factor < 1.0;
@@ -288,36 +324,8 @@ impl SimWorld {
             post_update_pos[i] = (self.players[i].x, self.players[i].y);
         }
 
-        // Melee/Disarm colliders live in Box2D's contact pass this step: every trigger they
-        // overlap fires from the start-of-step collider states, even when a parry/shield/clash
-        // hit sets meleeTimer = 0f in the same pass (Actor.cs:1861, 1898), and a swing started
-        // in step 2 (phase 0 < windup_s) must not appear active to later slots in the same tick.
-        let mut swing_live = [(false, false); NUM_PLAYERS];
-        for (i, sl) in swing_live.iter_mut().enumerate() {
-            *sl = (self.is_player_slash_active(i), self.is_player_disarm_active(i));
-        }
-
-        // 2b. Trigger callbacks from the previous physics step land before this tick's movement:
-        // active MeleeCollider / DisarmCollider checks (prop break, parry, shield break, kill, disarm)
-        // followed by MeleeCollider-vs-MeleeCollider clashes (Actor.cs:1895-1923, Player.cs:2289-2319)
-        // and Box2D OnTriggerEnter2D(Projectile.projectileCollider 0.7125 wu, Player.damageCollider
-        // 0.9975 wu) at tick t-1 positions (Actor.cs:1622-1666). Running disc damage after melee
-        // matches simultaneous kill ticks like Rooms r1 t796 (slasher kills target while rear disc
-        // kills slasher in the same contact pass) while catching 1.48375..1.71 wu hits across
-        // Throwing/Returning/Free that Projectile.CheckForCollisions's 0.50 wu CircleCast misses.
-        // Iterate in reverse slot order: Box2D's b2ContactManager::AddPair prepends newly created
-        // contacts onto the singly-linked contact list, so contacts between players activated in
-        // slot order 0..NUM_PLAYERS deliver OnTriggerEnter2D in LIFO (descending slot) order.
-        for i in (0..NUM_PLAYERS).rev() {
-            if !self.players[i].alive {
-                continue;
-            }
-            self.step_player_slash_active(i, swing_live[i].0, swing_live[i].1, &swing_live, &invuln_at_start);
-        }
-        self.step_melee_clashes(&swing_live);
-        self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
-        // Advance melee/disarm phase timers AFTER all slots' contact checks so slot 0's new swing
-        // cannot become active for slot > 0 in the same step.
+        // Advance melee/disarm phase timers AFTER step 2 so swings started in Update() reach
+        // slash_phase_timer == dt >= windup_s for the next tick's Box2D contact pass.
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
@@ -330,10 +338,6 @@ impl SimWorld {
                     self.players[i].slash_phase_timer = 0.0;
                 }
             }
-        }
-        // 2c. Switch triggers from active MeleeCollider / DisarmCollider (Switch.OnTriggerEnter2D)
-        if !self.arena.switches.is_empty() {
-            self.step_switch_melee_triggers(&swing_live);
         }
 
         // 3. Disc.FixedUpdate (-10) BEFORE Player.FixedUpdate (-2) matching Unity Script Execution Order!
@@ -2729,7 +2733,8 @@ impl SimWorld {
                     };
                     self.players[target_idx].slashing = false;
                     self.players[target_idx].is_disarming = false;
-                    self.stop_aiming(target_idx, 0.0, false);
+                    let target_throw_held = self.players[target_idx].prev_throw_hold;
+                    self.stop_aiming(target_idx, 0.0, target_throw_held);
                     self.players[target_idx].vx = 0.0;
                     self.players[target_idx].vy = 0.0;
                     self.start_pushback(
