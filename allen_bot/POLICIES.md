@@ -68,6 +68,6 @@ Settings shared by both PPO stages:
 \* old physics. † the same checkpoint re-evaluated on the new physics.
 
 ## Next levers (not tuning)
-1. Merge the sim-speedup branch (`claude/perf-sim-speedup-b97386`) for more samples per hour.
+1. Vectorize `physics.circle_cast` (51% of env time, D39); the sim-speedup branch only helps <=10%.
 2. Reward redesign aligned with the 3×wins + kills score.
 3. A bigger or wider net, or an out-of-bounds-aware input (widen to the native 277 layout).
