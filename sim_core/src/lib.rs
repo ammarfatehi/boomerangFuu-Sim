@@ -230,6 +230,9 @@ impl SimCore {
         frame.set_item("tick", self.world.tick)?;
         frame.set_item("zone_radius", self.world.zone_radius)?;
         frame.set_item("is_shrinking", self.world.is_shrinking())?;
+        frame.set_item("boundary_shrinking", self.world.sd_shrinking)?;
+        let lb = &self.world.live_bounds;
+        frame.set_item("live_bounds", vec![lb.min_x, lb.min_y, lb.max_x, lb.max_y])?;
 
         let charge_max = self.world.constants.boomerang.max_charge_time_s.max(1e-4);
         let players_list = PyList::empty(py);
@@ -248,6 +251,7 @@ impl SimCore {
             pd.set_item("is_lunging", p.is_lunging)?;
             pd.set_item("is_stunned", p.stun_timer > 0.0)?;
             pd.set_item("is_falling", p.is_falling)?;
+            pd.set_item("out_of_bounds", p.oob_timer > 0.0)?;
             pd.set_item("slash_cd", p.slash_cd)?;
             let slash_rem = if p.slashing {
                 (p.slash_total_duration - p.slash_phase_timer).max(0.0)

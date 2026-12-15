@@ -116,7 +116,7 @@ def _make_realistic_obs(rng: np.random.Generator, obs_dim: int = OBS_DIM) -> np.
 
 
 def _make_realistic_obs_v2(rng: np.random.Generator) -> np.ndarray:
-    """Synthetic obs v2 (269): see training/README.md for the layout."""
+    """Synthetic obs v2 (277): see training/README.md for the layout."""
     obs = np.zeros(OBS_DIM_V2, dtype=np.float32)
 
     def player(off: int) -> None:
@@ -126,25 +126,24 @@ def _make_realistic_obs_v2(rng: np.random.Generator) -> np.ndarray:
         aiming = float(rng.integers(0, 2))
         obs[off + 3] = aiming
         obs[off + 4] = rng.uniform(0.0, 1.0) * aiming
-        obs[off + 5 : off + 9] = (rng.random(4) < 0.15).astype(np.float32)
+        obs[off + 5 : off + 10] = (rng.random(5) < 0.15).astype(np.float32)
 
     obs[0:4] = rng.uniform(-1.0, 1.0, size=4)
     player(4)
-    obs[13] = 0.0
     n_alive = int(rng.integers(0, 6))
     ids = rng.permutation(np.arange(1, 6))
     for i in range(5):
-        off = 14 + i * 15
+        off = 15 + i * 16
         if i < n_alive:
             obs[off : off + 4] = rng.uniform(-1.0, 1.0, size=4)
             obs[off + 4] = 1.0
             player(off + 5)
-            obs[off + 14] = float(ids[i])
+            obs[off + 15] = float(ids[i])
         else:
-            obs[off + 14] = -1.0
+            obs[off + 15] = -1.0
     n_discs = int(rng.integers(0, 7))
     for i in range(12):
-        off = 89 + i * 12
+        off = 95 + i * 12
         if i < n_discs:
             obs[off : off + 4] = rng.uniform(-1.0, 1.0, size=4)
             obs[off + 4 : off + 6] = rng.uniform(-0.2, 0.2, size=2)
@@ -157,9 +156,11 @@ def _make_realistic_obs_v2(rng: np.random.Generator) -> np.ndarray:
             obs[off + 11] = float(rng.integers(0, 256)) / 256.0
         else:
             obs[off + 8] = -1.0
-    obs[233:265] = rng.uniform(0.0, 1.0, size=32)
-    obs[265] = float(rng.uniform(0.1, 1.0))
-    obs[268] = float(n_alive + 1)
+    obs[239:271] = rng.uniform(0.0, 1.0, size=32)
+    shrink = float(rng.uniform(0.3, 1.0))
+    obs[271:275] = (-shrink, -shrink, shrink, shrink)
+    obs[275] = float(shrink < 1.0)
+    obs[276] = float(n_alive + 1)
     return obs
 
 

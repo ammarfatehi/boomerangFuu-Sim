@@ -11,14 +11,14 @@ pub const MAX_BOOKS: usize = 4;
 pub const MAX_EXPLOSIONS: usize = 8;
 pub const OBS_DIM: usize = 179;
 // Obs v2 ("human-visible" layout; see training/README.md). Independent of v1's indices.
-pub const V2_SELF: usize = 14;
-pub const V2_OPP_FIELDS: usize = 15;
+pub const V2_SELF: usize = 15;
+pub const V2_OPP_FIELDS: usize = 16;
 pub const V2_DISC_FIELDS: usize = 12;
-pub const V2_OPP_OFF: usize = V2_SELF; // 14
-pub const V2_DISC_OFF: usize = V2_OPP_OFF + (NUM_PLAYERS - 1) * V2_OPP_FIELDS; // 89
-pub const V2_RAY_OFF: usize = V2_DISC_OFF + MAX_BOOMERANGS * V2_DISC_FIELDS; // 233
-pub const V2_WORLD_OFF: usize = V2_RAY_OFF + 32; // 265
-pub const OBS_DIM_V2: usize = V2_WORLD_OFF + 4; // 269
+pub const V2_OPP_OFF: usize = V2_SELF; // 15
+pub const V2_DISC_OFF: usize = V2_OPP_OFF + (NUM_PLAYERS - 1) * V2_OPP_FIELDS; // 95
+pub const V2_RAY_OFF: usize = V2_DISC_OFF + MAX_BOOMERANGS * V2_DISC_FIELDS; // 239
+pub const V2_WORLD_OFF: usize = V2_RAY_OFF + 32; // 271
+pub const OBS_DIM_V2: usize = V2_WORLD_OFF + 6; // 277
 pub const ACTION_DIM: usize = 5;
 pub const AIM_ROT_QUEUE_LEN: usize = 10;
 

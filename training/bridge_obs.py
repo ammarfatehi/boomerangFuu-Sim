@@ -854,7 +854,7 @@ class BridgeObsConverter:
         coords_in_pd: bool = False,
         obs_version: int = 1,
     ) -> np.ndarray:
-        """Convert a BfuBridge `tick` JSON payload into a `float32(179,)` (v1) or `(269,)` (v2) obs."""
+        """Convert a BfuBridge `tick` JSON payload into a `float32(179,)` (v1) or `(277,)` (v2) obs."""
         obs_dim_for_version(obs_version)
         if obs_version == 2:
             return self._build_obs_v2(tick_msg, slot, coords_in_pd=coords_in_pd)
@@ -1079,7 +1079,7 @@ class BridgeObsConverter:
     # ---- obs v2 (human-visible layout; mirrors sim_core/src/sim.rs::write_observations_v2) ----
 
     def _visible_state(self, p: dict[str, Any], fc: float, fs: float, out: np.ndarray, off: int) -> None:
-        """(cos, sin, has_boom, is_charging, charge, dashing, slashing, stunned, falling) at `out[off:off+9]`."""
+        """(cos, sin, has_boom, is_charging, charge, dashing, slashing, stunned, falling, out_of_bounds) at `out[off:off+10]`."""
         out[off] = fc
         out[off + 1] = fs
         out[off + 2] = 1.0 if bool(p.get("has_discs", p.get("boomerangs_held", 0))) else 0.0
@@ -1094,6 +1094,7 @@ class BridgeObsConverter:
         out[off + 6] = 1.0 if bool(slashing) else 0.0
         out[off + 7] = 1.0 if bool(p.get("is_stunned", False)) else 0.0
         out[off + 8] = 1.0 if str(p.get("state", "")).strip().lower() == "falling" else 0.0
+        out[off + 9] = 1.0 if bool(p.get("is_out_of_bounds", False)) else 0.0
 
     def _disc_tag(self, disc_id: int) -> float:
         """Stable per-round disc tag: first-seen order mod 256, / 256 (only equality is meaningful)."""
@@ -1136,12 +1137,12 @@ class BridgeObsConverter:
 
         obs[0:4] = v1[0:4]
         self._visible_state(me, ctx["fc"], ctx["fs"], obs, 4)
-        obs[13] = float(me.get("id", slot))
+        obs[14] = float(me.get("id", slot))
 
         for i, (dead_flag, _, p_slot, ox, oy, o) in enumerate(ctx["others"][: NUM_PLAYERS - 1]):
-            off = 14 + i * 15
+            off = 15 + i * 16
             if dead_flag != 0 or o is None:
-                obs[off + 14] = -1.0
+                obs[off + 15] = -1.0
                 continue
             obs[off] = _clamp((ox - me_x) / rc.width, -2.0, 2.0)
             obs[off + 1] = _clamp((oy - me_y) / rc.height, -2.0, 2.0)
@@ -1150,12 +1151,12 @@ class BridgeObsConverter:
             ofc_raw, ofs_raw = _extract_facing_vec(o)
             ofc, ofs = self._to_arena_vec(ofc_raw, ofs_raw, 1.0, coords_in_pd)
             self._visible_state(o, ofc, ofs, obs, off + 5)
-            obs[off + 14] = float(o.get("id", p_slot))
+            obs[off + 15] = float(o.get("id", p_slot))
 
         me_pid = ctx["me_player_id"]
         discs = ctx["discs"][:MAX_BOOMERANGS]
         for i in range(MAX_BOOMERANGS):
-            off = 89 + i * 12
+            off = 95 + i * 12
             if i >= len(discs):
                 obs[off + 8] = -1.0
                 continue
@@ -1176,16 +1177,23 @@ class BridgeObsConverter:
             obs[off + 10] = 1.0 if movement == "dropped" else 0.0
             obs[off + 11] = self._disc_tag(did)
 
-        obs[233:265] = v1[146:178]
-        obs[265] = v1[178]
+        obs[239:271] = v1[146:178]
+        # Live (sudden-death) bounds: BfuBridge sends the level boundary BoxCollider2D center + size (wu).
+        # The rectangle is assumed axis-aligned in the canonical arena frame.
         bc = tick_msg.get("boundary_center")
-        if bc is not None:
+        bs = tick_msg.get("boundary_size")
+        if bc is not None and bs is not None:
             zx, zy = self._to_arena_pos(float(bc[0]), float(bc[1]), coords_in_pd)
+            hw, hh = 0.5 * float(bs[0]) * scale, 0.5 * float(bs[1]) * scale
+            rect = (zx - hw, zy - hh, zx + hw, zy + hh)
         else:
-            zx, zy = rc.cx, rc.cy
-        obs[266] = _clamp((zx - rc.cx) / rc.half_w, -1.5, 1.5)
-        obs[267] = _clamp((zy - rc.cy) / rc.half_h, -1.5, 1.5)
-        obs[268] = float(sum(1 for p in tick_msg.get("players", []) if _is_player_alive(p)))
+            rect = (rc.min_x, rc.min_y, rc.max_x, rc.max_y)
+        obs[271] = _clamp((rect[0] - rc.cx) / rc.half_w, -1.5, 1.5)
+        obs[272] = _clamp((rect[1] - rc.cy) / rc.half_h, -1.5, 1.5)
+        obs[273] = _clamp((rect[2] - rc.cx) / rc.half_w, -1.5, 1.5)
+        obs[274] = _clamp((rect[3] - rc.cy) / rc.half_h, -1.5, 1.5)
+        obs[275] = 1.0 if bool(tick_msg.get("is_shrinking", False)) else 0.0
+        obs[276] = float(sum(1 for p in tick_msg.get("players", []) if _is_player_alive(p)))
         return obs
 
 def bridge_tick_to_obs(

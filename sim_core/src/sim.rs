@@ -5394,13 +5394,13 @@ impl SimWorld {
         let inv_p_vel = 1.0 / self.constants.dash.speed.max(1.0);
         let inv_b_vel = 1.0 / self.constants.boomerang.max_charge_throw_speed.max(1.0);
         let inv_charge_max = 1.0 / self.constants.boomerang.max_charge_time_s.max(1e-4);
-        let zone_norm = (self.zone_radius / self.zone_initial_radius.max(1e-4)).clamp(0.0, 1.0);
+        let lb = &self.live_bounds;
         let n_alive = self.players.iter().filter(|p| p.alive).count() as f32;
         let grid = &self.arena.grid;
         let flag = |b: bool| if b { 1.0f32 } else { 0.0 };
 
         // Shared per-player "visible state" block: (cos, sin, has_boom, is_charging, charge,
-        // dashing, slashing, stunned, falling)
+        // dashing, slashing, stunned, falling, out_of_bounds)
         let visible = |p: &crate::state::Player, o: &mut [f32]| {
             o[0] = p.facing.cos();
             o[1] = p.facing.sin();
@@ -5411,6 +5411,7 @@ impl SimWorld {
             o[6] = flag(p.slashing || p.is_lunging);
             o[7] = flag(p.stun_timer > 0.0);
             o[8] = flag(p.is_falling);
+            o[9] = flag(p.oob_timer > 0.0);
         };
 
         for agent_idx in 0..NUM_PLAYERS {
@@ -5428,8 +5429,8 @@ impl SimWorld {
             obs[1] = ((me.y - cy) * inv_half_h).clamp(-1.5, 1.5);
             obs[2] = (me.vx * inv_p_vel).clamp(-2.0, 2.0);
             obs[3] = (me.vy * inv_p_vel).clamp(-2.0, 2.0);
-            visible(me, &mut obs[4..13]);
-            obs[13] = me.id as f32;
+            visible(me, &mut obs[4..14]);
+            obs[14] = me.id as f32;
 
             // Opponents [14:89]: 5 x 15, alive nearest-first then empty (id = -1)
             let mut others: [(u8, f32, usize); NUM_PLAYERS - 1] = [(1, 0.0, 0); NUM_PLAYERS - 1];
@@ -5456,7 +5457,7 @@ impl SimWorld {
             for (slot, &(dead_rank, _, j)) in others.iter().enumerate() {
                 let off = V2_OPP_OFF + slot * V2_OPP_FIELDS;
                 if dead_rank != 0 {
-                    obs[off + 14] = -1.0;
+                    obs[off + 15] = -1.0;
                     continue;
                 }
                 let o = &self.players[j];
@@ -5465,8 +5466,8 @@ impl SimWorld {
                 obs[off + 2] = (o.vx * inv_p_vel).clamp(-2.0, 2.0);
                 obs[off + 3] = (o.vy * inv_p_vel).clamp(-2.0, 2.0);
                 obs[off + 4] = 1.0;
-                visible(o, &mut obs[off + 5..off + 14]);
-                obs[off + 14] = o.id as f32;
+                visible(o, &mut obs[off + 5..off + 15]);
+                obs[off + 15] = o.id as f32;
             }
 
             // Discs [89:233]: 12 x 12 nearest-first:
@@ -5531,10 +5532,13 @@ impl SimWorld {
             }
 
             // World [265:269]: zone_radius_norm, zone_center x, y (same norm as self pos), players alive
-            obs[V2_WORLD_OFF] = zone_norm;
-            obs[V2_WORLD_OFF + 1] = ((self.zone_center_x - cx) * inv_half_w).clamp(-1.5, 1.5);
-            obs[V2_WORLD_OFF + 2] = ((self.zone_center_y - cy) * inv_half_h).clamp(-1.5, 1.5);
-            obs[V2_WORLD_OFF + 3] = n_alive;
+            // Live (sudden-death) bounds rectangle, normalized like self position; shrinking flag.
+            obs[V2_WORLD_OFF] = ((lb.min_x - cx) * inv_half_w).clamp(-1.5, 1.5);
+            obs[V2_WORLD_OFF + 1] = ((lb.min_y - cy) * inv_half_h).clamp(-1.5, 1.5);
+            obs[V2_WORLD_OFF + 2] = ((lb.max_x - cx) * inv_half_w).clamp(-1.5, 1.5);
+            obs[V2_WORLD_OFF + 3] = ((lb.max_y - cy) * inv_half_h).clamp(-1.5, 1.5);
+            obs[V2_WORLD_OFF + 4] = flag(self.sd_shrinking);
+            obs[V2_WORLD_OFF + 5] = n_alive;
         }
     }
 

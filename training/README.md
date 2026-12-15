@@ -42,29 +42,29 @@ Every agent controls one seat (`player_0` .. `player_5`) in `bfu_sim.env.Boomera
 | `[134:146]` | 12 | **Power-Up Books** (up to 4 slots, zero-padded, `4 × 3`): `(dx, dy, powerup_type_norm)` (`1..5 / 5.0`, `0.0` if empty) |
 | `[146:179]` | 33 | **Environment:** 16 uniformly spaced rays `× (wall_dist_norm, hazard_dist_norm)` (`32`) + `zone_radius_norm` (`1`) |
 
-### Observation Vector v2 (opt-in, `obs_version = 2`; shape `(269,)`, `float32`)
+### Observation Vector v2 (opt-in, `obs_version = 2`; shape `(277,)`, `float32`)
 
-**Rule: an agent sees only what a human player sees on screen.** Visible things are given as flags or values; hidden internals (cooldowns, dash/slash/stun/invulnerability timers, action phases, time-left, bounce counts, the round clock) are not. The competition has no power-ups, so v2 has no power-up, shield, explosive or book fields. v2 is its own layout: its indices are not v1's.
+**Rule: an agent sees only what a human player sees on screen.** Visible things are given as flags or values; hidden internals (cooldowns, dash/slash/stun/invulnerability timers, action phases, time-left, bounce counts, the out-of-bounds countdown, time until sudden death, the round clock) are not. The competition has no power-ups, so v2 has no power-up, shield, explosive, fire or book fields. v2 is its own layout: its indices are not v1's.
 
 An agent opts in with the class attribute `obs_version = 2` (default 1). `validate_agent.py`, `run_tournament.py` and `run_live_game.py` give each agent its own version; `BoomerangFuEnv(obs_version=2)`, `SimCore/VecSimCore(..., obs_version=2)`, `SimCore.get_observations_version(2)`, `BoomerangFuEnv.get_observations_version(2)` and `BridgeObsConverter.build_obs(..., obs_version=2)` produce it.
 
-Player block `P` (9 floats): `facing_cos, facing_sin, has_boomerang, is_charging, charge_level, dashing, slashing, stunned, falling`
+Player block `P` (10 floats): `facing_cos, facing_sin, has_boomerang, is_charging, charge_level, dashing, slashing, stunned, falling, out_of_bounds`
 - `is_charging`: throw held past the game's 0.10 s aim threshold (Unity `Actor.IsAiming`). `charge_level`: `aim_timer / max_charge_time`, `0..1`.
-- `dashing`: 1 for the whole dash. `slashing`: 1 for the whole slash or lunge. `stunned`: knocked back/stunned. `falling`: falling into water/a pit.
+- `dashing`: 1 for the whole dash. `slashing`: 1 for the whole slash or lunge. `stunned`: knocked back/stunned. `falling`: falling into water/a pit. `out_of_bounds`: outside the live bounds (the player will die if they stay out; the countdown itself is hidden).
 
 | Slice | Size | Contents |
 |---|---:|---|
 | `[0:4]` | 4 | **Self:** `x, y` (`(pos - center) / (size/2)`), `vx, vy` (`/ dash.speed`) |
-| `[4:13]` | 9 | **Self** `P` block |
-| `[13]` | 1 | **Self** player id (`0..5`) |
-| `[14:89]` | 75 | **Opponents** `5 × 15`, alive nearest-first then empty: `dx, dy` (`/ arena size`), `vx, vy`, `alive`, `P` block (9), `player_id`. Empty/dead slots: all 0 and `player_id = -1`. The id lets agents track a player across ticks even as slots re-sort. |
-| `[89:233]` | 144 | **Discs** `12 × 12`, nearest-first: `dx, dy, vx, vy` (`/ max_charge_throw_speed`), `ax, ay` (velocity change since the previous tick, same scale; 0 on a disc's first tick), `present`, `is_mine`, `owner_id` (`-1` none), `returning`, `dropped` (lying on the floor), `disc_tag` (stable per round; only equality across ticks is meaningful). Empty slots: all 0 and `owner_id = -1`. |
-| `[233:265]` | 32 | **Rays:** 16 directions `× (wall_dist, hazard_dist) / arena diag` (same rays as v1) |
-| `[265]` | 1 | Sudden-death zone radius (`/ initial radius`) |
-| `[266:268]` | 2 | Zone center `x, y` (same normalization as self position) |
-| `[268]` | 1 | Players alive (count, `0..6`) |
+| `[4:14]` | 10 | **Self** `P` block |
+| `[14]` | 1 | **Self** player id (`0..5`) |
+| `[15:95]` | 80 | **Opponents** `5 × 16`, alive nearest-first then empty: `dx, dy` (`/ arena size`), `vx, vy`, `alive`, `P` block (10), `player_id`. Empty/dead slots: all 0 and `player_id = -1`. The id lets agents track a player across ticks even as slots re-sort. |
+| `[95:239]` | 144 | **Discs** `12 × 12`, nearest-first: `dx, dy, vx, vy` (`/ max_charge_throw_speed`), `ax, ay` (velocity change since the previous tick, same scale; 0 on a disc's first tick), `present`, `is_mine`, `owner_id` (`-1` none), `returning`, `dropped` (lying on the floor), `disc_tag` (stable per round; only equality across ticks is meaningful). Empty slots: all 0 and `owner_id = -1`. |
+| `[239:271]` | 32 | **Rays:** 16 directions `× (wall_dist, hazard_dist) / arena diag` (same rays as v1) |
+| `[271:275]` | 4 | Live bounds rectangle `min_x, min_y, max_x, max_y` (same normalization as self position; full arena until sudden death, then shrinks toward 10×10 wu) |
+| `[275]` | 1 | Sudden death shrinking (walls closing in) |
+| `[276]` | 1 | Players alive (count, `0..6`) |
 
-Real game: every v2 field comes from the BfuBridge `tick` snapshot (`recorder/mod/StateSnapshot.cs`): `up`, `has_discs`, `is_aiming`, `aim_timer`, `is_dashing`, `is_attacking`/`is_lunging`, `is_stunned`, `state == "Falling"`, `id`; discs `id`, `owner_id`, `movement` (`Returning`/`Dropped`), `vel`; `boundary_center`, `zone_radius`. Disc acceleration and tags are computed by the converter from consecutive ticks (acceleration is 0 after a dropped tick).
+Real game: every v2 field comes from the BfuBridge `tick` snapshot (`recorder/mod/StateSnapshot.cs`): `up`, `has_discs`, `is_aiming`, `aim_timer`, `is_dashing`, `is_attacking`/`is_lunging`, `is_stunned`, `state == "Falling"`, `is_out_of_bounds`, `id`; discs `id`, `owner_id`, `movement` (`Returning`/`Dropped`), `vel`; `boundary_center` + `boundary_size` (live bounds; assumed axis-aligned in the arena frame), `is_shrinking`. Disc acceleration and tags are computed by the converter from consecutive ticks (acceleration is 0 after a dropped tick).
 
 ### Map Data (`map_info` / `map_state`, optional, raw)
 
