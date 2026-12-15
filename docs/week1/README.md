@@ -1,21 +1,32 @@
 # Week 1 competition wiki
 
-Open [the entry page](../index.html) in a browser. The site is static and uses no network requests for core functionality. For a URL, serve the repository's `docs/` folder as the web root. GitHub Pages can publish that directory after the documentation is merged into a publishing branch.
+[Open the shared wiki](https://htmlpreview.github.io/?https://github.com/ammarfatehi/boomerangFuu-Sim/blob/gh-pages/index.html) or open [the source page](../index.html) locally. The shared link uses HTML Preview to render the self-contained file on the `gh-pages` branch. The editable source lives on `docs/week-1`.
 
-## Files
+The planner generates fixtures, calculates standings from entered results and exports CSV files. Results stay in the current tab until reload. The Week 1 v3 interface and host timing rules are specifications. The simulator currently supports v1 and v2.
 
-- `docs/index.html` contains the competition terms and technical pages.
-- `wiki.css` and `league.js` provide navigation, layouts, scheduling, scoring and CSV exports. All scores are local to the active tab.
-- The three arena plans use canonical geometry and candidate spawns from `data/arenas/` at `bcf7a5b`. The cover is an original generated illustration.
-- `league.test.cjs` exercises the planner with Node's built-in assertion library.
+## Rebuild and verify
 
-Run from the repository root with Node and Python 3.10 or newer.
+From the repository root, fetch `release/v0.1.0` and check the pinned revision before publishing. Run the planner tests and export a single HTML file with embedded images, styles and scripts.
 
 ```sh
+git fetch origin release/v0.1.0
+python3 docs/week1/audit.py FETCH_HEAD
 node docs/week1/league.test.cjs
 python3 docs/week1/export.py week-1.html
 ```
 
-The export embeds all assets in a single file suitable for sharing offline. Changing tournament terms may require corresponding updates to the calculator and its tests.
+Publish the export as `index.html` at the root of `gh-pages`. Preserve `.nojekyll`. Check the public preview after publication. The three diagrams use geometry and candidate spawns from the tested simulator maps. The cover is an original illustration.
 
-The planner generates fixtures and computes standings from manually entered series scores. It does not execute policies or replace the competition runner.
+## Test evidence
+
+The [tested release](https://github.com/ammarfatehi/boomerangFuu-Sim/commit/c29f555e72eacaa438af06b10a3c588b78749aa9) is `c29f555`. The documentation branch includes that release. Run the following in a Linux VM with the Python test and training dependencies installed and the virtual environment active.
+
+```sh
+maturin develop --locked --release
+python -m pytest -o addopts= -q -s tests
+cargo test --locked --release --manifest-path sim_core/Cargo.toml
+cargo test --locked --release --manifest-path recorder/sim/Cargo.toml
+python -m docs.week1.duel_smoke
+```
+
+The first three suites passed 116, 21 and 10 tests respectively. The Python suite includes the 1,000-match six-player soak. The separate duel script ran 336 games per arena with the built-in v1 bots. It checks simulator state and outcomes. It does not qualify v3 submissions or measure inference latency.

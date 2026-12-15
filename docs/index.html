@@ -29,7 +29,7 @@
 <a href="#runtime">Inference limits</a>
 <a href="#checks">Release tests</a>
 </nav>
-<div class="revision">Simulator baseline<br><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/commit/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6">v0.1.0 · bcf7a5b ↗</a></div>
+<div class="revision">Tested simulator<br><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/commit/c29f555e72eacaa438af06b10a3c588b78749aa9">v0.1.0 · c29f555 ↗</a></div>
 </aside>
 <main id="content" tabindex="-1">
 <section id="home" data-title="Overview">
@@ -61,7 +61,7 @@
 <a href="#planner"><b>2</b><div><strong>Play the round robin</strong><p>Every pair plays one series. Generate the schedule and export the game list for your roster.</p></div></a>
 <a href="#rules"><b>3</b><div><strong>Rank by series points</strong><p>Use head-to-head results and game differential to resolve ties. There is no elimination bracket.</p></div></a>
 </div>
-<div class="note"><strong>Draft status</strong> The competition date and submission channel are pending. The organizer must verify the v3 runner and profile the match host before entries open. <a href="#checks">See implementation status →</a></div>
+<div class="note"><strong>Draft status</strong> The simulator completed <a href="#checks">1,008 test duels on <code>c29f555</code></a>. Registration opens after the organizer qualifies the v3 runner and tournament host. The date and submission channel are pending.</div>
 </section>
 
 <section id="rules" data-title="Rules & scoring">
@@ -73,9 +73,9 @@
 <p>Schedule one series per player per matchday. Even rosters take <i>K</i> − 1 matchdays. Odd rosters take <i>K</i> matchdays with one bye each. Byes award no points and count as no games.</p>
 <h2>Game rules</h2>
 <ul>
-<li>Use the published simulator build for official scores. Steam demonstrations do not affect the table. Only seats 0 and 1 are active. No filler bots, teams or power-ups. Use independent dash and slash buttons.</li>
+<li>The <a href="#checks">tested simulator</a> provides the game mechanics. The organizer will pin the official runner before roster lock. Steam demonstrations do not affect the table. Only seats 0 and 1 are active. No filler bots, teams or power-ups. Use independent dash and slash buttons.</li>
 <li>Play Rooms, Enclosed and Maze in that order. Use two seeds on each map. For each seed, run once with A in seat 0 and again with B in seat 0. Reset the simulator and both policies before each game. Play all 12 games even if the series is decided.</li>
-<li>At 60 ticks per second, the arena starts shrinking when simulator time reaches 45 seconds. Stop at the first terminal state or 4,500 ticks. A sole survivor wins, including on the final tick. Both eliminated on the same tick or both alive at timeout means a draw.</li>
+<li>Run at 60 ticks per second. Sudden death starts at 45 seconds of simulator time. Stop at the first terminal state or 4,500 ticks. A sole survivor wins, including on the final tick. Both eliminated on the same tick or both alive at timeout means a draw.</li>
 </ul>
 <h2>Series points</h2>
 <div class="wrap"><table><thead><tr><th>Outcome</th><th>Game score</th><th>Series points</th></tr></thead><tbody>
@@ -125,7 +125,7 @@ game + 1                         # B starts in seat 0</code></pre>
 <div class="split"><h2>Standings</h2><button type="button" id="scores">Export scores CSV ↓</button></div>
 <p id="progress" role="status"></p>
 <div class="wrap"><table class="board"><thead><tr><th>Rank</th><th>Entry</th><th>Played</th><th>W–D–L</th><th>Game diff.</th><th>Points</th></tr></thead><tbody id="board"></tbody></table></div>
-<small>Wins, draws and losses refer to series. The planner applies head-to-head points only once the schedule is complete. Exclude disqualified entrants before calculating official standings.</small>
+<small>Wins, draws and losses refer to series. The planner applies head-to-head points only once the schedule is complete. The planner assumes a full roster. If an entrant withdraws or is disqualified, apply the voiding rule to the exported results before ranking the remaining entrants.</small>
 <a href="#rules" class="next">Review the tiebreak rules →</a>
 </section>
 
@@ -176,7 +176,7 @@ class Agent:
 <section id="policy" data-title="Policy interface">
 <div class="label">Technical reference &nbsp; / &nbsp; v3</div>
 <h1>Policy interface</h1>
-<p class="lead">Each live agent receives 167 float32 values and returns five controller values. Training, evaluation and live play use the same contract.</p>
+<p class="lead">Week 1 specifies 167 float32 inputs and five controller outputs per agent. The same v3 contract applies to training, evaluation and live play. The <a href="#checks">release simulator</a> still needs a v3 encoder.</p>
 <pre><code>on_round_start(arena)                # once per game
 act(obs: float32[167]) → float32[5]  # once per tick</code></pre>
 <h2>Observation layout</h2>
@@ -208,8 +208,8 @@ act(obs: float32[167]) → float32[5]  # once per tick</code></pre>
 <p class="lead">Load the static geometry once. Update wall centers, broken props and the boundary from each observation.</p>
 <div class="mapPick" role="group" aria-label="Select an arena"><button data-map="rooms" aria-pressed="true">Rooms</button><button data-map="enclosed" aria-pressed="false">Enclosed</button><button data-map="maze" aria-pressed="false">Maze</button></div>
 <figure class="preview"><img id="planMap" src="week1/rooms.svg" alt="Rooms arena geometry"><figcaption id="legend">Rooms · 62 solid walls · 2 water hazards</figcaption></figure>
-<p>White circles mark candidate spawns. Dark shapes are walls, cyan marks water and orange marks moving or breakable obstacles. Maze switches are red and portals are purple. The diagrams show starting geometry only.</p>
-<h2>Round initialization</h2><p>Call <code>on_round_start(map)</code> with read-only JSON. Preserve array order. Use array indices as IDs and empty arrays for missing lists.</p><div class="wrap "><table><thead><tr><th>Array</th><th>Fields per object</th></tr></thead><tbody><tr><td><code>solid_walls</code></td><td>Shape and <code>is_oob</code> for perimeter walls.</td></tr><tr><td><code>floor_shapes</code>, <code>wet_floor_shapes</code></td><td>Shape.</td></tr><tr><td><code>breakable_props</code>, <code>lethal_hazards</code>, <code>switches</code></td><td><code>shape</code>. Remove broken props from collision checks.</td></tr><tr><td><code>moving_walls</code></td><td><code>wall_index</code> into <code>solid_walls</code>. Replace that shape’s center each tick.</td></tr><tr><td><code>teleportals</code></td><td><code>shape, exit_x, exit_y, exit_up_x, exit_up_y, exit_thickness</code>.</td></tr></tbody></table></div><h3>Shape records</h3>
+<p>White circles mark candidate spawns. Dark shapes are walls, cyan marks water and orange marks moving or breakable obstacles. Maze switches are red and portals are purple. The diagrams show the starting geometry in the <a href="https://github.com/ammarfatehi/boomerangFuu-Sim/tree/c29f555e72eacaa438af06b10a3c588b78749aa9/data/arenas">tested simulator maps</a>.</p>
+<h2>Round initialization</h2><p>Call <code>on_round_start(arena)</code> with a read-only dictionary of JSON-compatible values. Preserve array order. Use array indices as IDs and empty arrays for missing lists.</p><div class="wrap "><table><thead><tr><th>Array</th><th>Fields per object</th></tr></thead><tbody><tr><td><code>solid_walls</code></td><td>Shape and <code>is_oob</code> for perimeter walls.</td></tr><tr><td><code>floor_shapes</code>, <code>wet_floor_shapes</code></td><td>Shape.</td></tr><tr><td><code>breakable_props</code>, <code>lethal_hazards</code>, <code>switches</code></td><td><code>shape</code>. Remove broken props from collision checks.</td></tr><tr><td><code>moving_walls</code></td><td><code>wall_index</code> into <code>solid_walls</code>. Replace that shape’s center each tick.</td></tr><tr><td><code>teleportals</code></td><td><code>shape, exit_x, exit_y, exit_up_x, exit_up_y, exit_thickness</code>.</td></tr></tbody></table></div><h3>Shape records</h3>
 <pre><code>{"type":"circle","cx":1,"cy":2,"radius":0.5}
 {"type":"obb","cx":0,"cy":0,"half_w":2,"half_h":1,"angle_rad":0}
 {"type":"polygon","vertices":[{"x":0,"y":0},{"x":2,"y":0},{"x":0,"y":1}]}</code></pre>
@@ -223,7 +223,7 @@ act(obs: float32[167]) → float32[5]  # once per tick</code></pre>
 <section id="runtime" data-title="Inference limits">
 <div class="label">Technical reference &nbsp; / &nbsp; Fair play</div>
 <h1>Inference limits</h1>
-<p class="lead">Both agents share one RTX 3090 or faster GPU on the same host. Target 2 ms per decision. Each agent gets a 4 ms deadline, including feature extraction and synchronization.</p>
+<p class="lead">Both agents share one RTX 3090 or faster GPU on the same host. Target 2 ms per decision. Each agent has a 4 ms deadline, including feature extraction and synchronization.</p>
 <figure class="budget"><div class="caption">One tick at 60 Hz <b>16.67 ms</b></div>
 <div class="bar"><b>4 ms</b><b>4 ms</b><b>4 ms</b><b>4.67 ms</b></div>
 <figcaption><span>Seat 0</span><span>Seat 1</span><span>Host</span><span>Reserve</span></figcaption></figure>
@@ -258,21 +258,73 @@ act(obs: float32[167]) → float32[5]  # once per tick</code></pre>
 <section id="checks" data-title="Release tests">
 <div class="label">Technical reference &nbsp; / &nbsp; Evidence</div>
 <h1>Release tests</h1>
-<p class="lead">Week 1 is a competition specification. The release simulator has been tested. The v3 encoder, 1v1 match runner and RTX timing monitor still need integration and qualification.</p>
-<div class="note"><strong>Before the first match</strong>Pin the runner revision, enable exactly two seats, disable power-ups and merged buttons, enforce the three-tick queue, and compare v3 outputs on identical simulator and bridge snapshots. Require exact IDs, flags and button events and absolute numeric error ≤ 0.0001.</div>
-<h2>Local patch verification</h2>
-<p>Baseline <code>bcf7a5b</code> with local fixes <code>925a51b</code>. The documentation branch is based on the public baseline. The local patch is separate.</p><div class="metrics"><div><strong>136<span> / 136</span></strong>Tests passed</div><div><strong>1,158</strong>Matches completed</div><div><strong>79<span> / 79</span></strong>Arenas replayed</div></div><p>The original release passed 129 of 130 tests. The patch fixes the observation test and adds six regression cases. Physics code is unchanged.</p><div class="wrap "><table><thead><tr><th>Test</th><th>Result</th></tr></thead><tbody><tr><td>Automated suites</td><td>105 Python, 21 simulator and 10 recorder tests passed.</td></tr><tr><td>Six-player endurance</td><td>1,000 matches completed in 2,302,368 ticks. All state checks passed.</td></tr><tr><td>Four-player repeatability</td><td>Two seeded matches per arena. Observation bytes, winner and duration matched for all 79 pairs.</td></tr><tr><td>Map comparison</td><td>Wall coverage matched on a grid sampled every 0.25 player diameters. All 18 spawns matched across Rooms, Maze and Enclosed.</td></tr></tbody></table></div><details><summary>Test environment and coverage</summary><div class="inner"><p>Ubuntu 24.04 ARM64 VM · 4 virtual CPUs · 4 GiB RAM · Python 3.12.3 · Rust 1.100.1 · release build.</p>
-<p>These tests cover the release simulator and the local patch. The v3 encoder still needs implementation and validation. The four-player runs used seeded random actions with power-ups disabled. The endurance test used the repository’s six scripted bots. The 1,000 matches count as one Python test.</p>
-<p>The live runner used simulated bridge packets. No Steam match or new Unity recording audit was run. The maintainers’ earlier audit found 140 death disagreements across 4,500 replay windows.</p></div></details><details><summary>VM test log · selected output</summary><div class="inner"><pre><code>test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-[SOAK 1000] elapsed=100.42s | total_ticks=2,302,368 | mean=38.37s | median=53.28s | min=1.80s | max=74.42s | winner_matches=994/1000 | kills=3277 | parries=580 | pickups=627
-105 passed in 105.64s (0:01:45)
-Four-player run: 158 matches, 134,696 ticks. All 79 pairs matched.</code></pre></div></details><div class="refs"><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/tree/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6/tests">Source tests ↗</a><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6/tests/test_soak.py">Endurance test ↗</a><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6/recorder/validate/HANDOFF.md">Replay audit ↗</a></div><details><summary>Five issues addressed by the local patch</summary><div class="inner"><h3>01 &nbsp; Observation regression test</h3><p>The test compared a 300-step rollout against one SHA-256 hash. With identical inputs on ARM64, the glibc and musl builds first differed at tick 45 in player 0’s facing vector.</p><pre><code>tick 45   ·   seat 0   ·   observation[5]
-glibc    -0.52631718
-musl     -0.52631724
-max absolute difference    1.19e-7</code></pre><p>The revised test compares all 323,274 values against a reference from the unmodified ARM64 glibc build with an absolute tolerance of <code>1e-6</code>. Repeated runs on the same build must still match byte for byte.</p><details><summary>Reference data and limits</summary><div class="inner"><p>The reference includes the reset frame and 300 steps. The Python extension and standalone ARM64 glibc build produced identical bytes. The ARM64 and emulated x86-64 musl builds also matched each other.</p>
-<p>Across the two math libraries, 2,189 values differed. The original release stored only a hash. The original trace cannot be reconstructed from the hash. This test covers observations, not replay file integrity.</p></div></details><h3>02–05 &nbsp; Runner and bridge fixes</h3><div class="wrap "><table><thead><tr><th>Failure</th><th>Patched behavior</th></tr></thead><tbody><tr><td>Incorrect zone radius</td><td>Read the zone field from the correct position in the observation. Seat order no longer changes the reported radius.</td></tr><tr><td>Mixed replay rounds</td><td>Save each round with its own arena and tick sequence. Ignore duplicate packets.</td></tr><tr><td>Missing timestamp</td><td>Clear velocity history when a packet lacks a tick number. Report zero acceleration for that sample.</td></tr><tr><td>Power-ups during evaluation</td><td>Disable power-ups in tournament matches and environment validation, matching the live default.</td></tr></tbody></table></div><details><summary>Replay files</summary><div class="inner"><pre><code>match.json            Round 1
+<p class="lead">All three test suites passed at <a href="https://github.com/ammarfatehi/boomerangFuu-Sim/commit/c29f555e72eacaa438af06b10a3c588b78749aa9"><code>c29f555</code></a> on <code>release/v0.1.0</code>. A separate 1v1 run completed 1,008 games across the three Week 1 arenas.</p>
+<div class="metrics">
+<div><strong>147<span> / 147</span></strong>Tests passed</div>
+<div><strong>1,008</strong>Duels completed</div>
+<div><strong>9</strong>Issues fixed</div>
+</div>
+<div class="note"><strong>Competition status</strong>The release supports v1 and v2 observations. Its tournament script fills six seats. Week 1 still requires the v3 encoder, a two-seat tournament runner and timing checks on the RTX host.</div>
+<h2>1v1 smoke test</h2>
+<p>The built-in Chaser and Boomerang Spammer bots played each seed twice, swapping seats. The test used v1 observations, separate dash and slash buttons, a three-tick input delay and no power-ups.</p>
+<div class="wrap bench"><table>
+<thead><tr><th>Arena</th><th>Games</th><th>Ticks</th><th>Draws</th></tr></thead>
+<tbody>
+<tr><td>Rooms</td><td>336</td><td>348,444</td><td>3</td></tr>
+<tr><td>Enclosed</td><td>336</td><td>90,862</td><td>3</td></tr>
+<tr><td>Maze</td><td>336</td><td>713,880</td><td>5</td></tr>
+<tr><td>Total</td><td>1,008</td><td>1,153,186</td><td>11</td></tr>
+</tbody></table></div>
+<p>All 504 seeds ran in both seat orders. The test checked simulation invariants, finite observations and rewards, the 4,500-tick limit and agreement between the winner and the surviving seat.</p>
+<details><summary>Reproduce the duel run</summary><div class="inner">
+<p>Use the <a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/docs/week-1/docs/week1/duel_smoke.py">duel test script</a> with the pinned release. From the <code>docs/week-1</code> checkout, activate the Python environment and run the following commands in a Linux VM.</p>
+<pre><code>maturin develop --locked --release
+python -m docs.week1.duel_smoke</code></pre>
+<p>The script runs 84 sets of 12 games. Each set uses six consecutive seeds. The full run covers seeds 20,000 through 20,503. The script resets both bots and the input queue before every game.</p>
+</div></details>
+<h2>Automated tests</h2>
+<div class="wrap"><table><thead><tr><th>Suite</th><th>Passed</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/tree/c29f555e72eacaa438af06b10a3c588b78749aa9/tests">Python</a></td><td>116 / 116</td><td>Environment, observations, live bridge, replay handling and tournament logic.</td></tr>
+<tr><td><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/tree/c29f555e72eacaa438af06b10a3c588b78749aa9/sim_core/src">Rust simulator</a></td><td>21 / 21</td><td>Physics and game state.</td></tr>
+<tr><td><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/tree/c29f555e72eacaa438af06b10a3c588b78749aa9/recorder/sim/src">Rust recorder</a></td><td>10 / 10</td><td>Recorded maps, movement and collisions.</td></tr>
+</tbody></table></div>
+<p>The Python suite includes one <a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/c29f555e72eacaa438af06b10a3c588b78749aa9/tests/test_soak.py">six-player endurance test</a>. Six scripted bots completed 1,000 matches and 2,302,368 ticks across 79 arenas. The duel and four-player checks are separate from the 147 tests.</p>
+<details><summary>Repeatability and test environment</summary><div class="inner">
+<p>Two four-player runs per arena used the same seeded random actions with power-ups disabled. All 79 pairs matched on observation hashes, winner and duration over 158 games and 134,696 ticks.</p>
+<p>Ubuntu 24.04 ARM64 VM · 4 virtual CPUs · 4 GiB RAM · Python 3.12.3 · Rust 1.100.1 · release build.</p>
+<p>Bridge tests used simulated packets. No Steam games were played. The <a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/c29f555e72eacaa438af06b10a3c588b78749aa9/recorder/validate/HANDOFF.md">earlier recording audit</a> reported 140 deaths recorded only in Steam or only in the simulator across 4,500 replay windows.</p>
+</div></details>
+<h2>Bugs fixed</h2>
+<p>The release includes nine fixes. The four most recent address player inputs, round resets, seat assignment and moving walls.</p>
+<div class="wrap"><table><thead><tr><th>Issue</th><th>Impact and fix</th></tr></thead><tbody>
+<tr><td>Array layout</td><td>Column-major NumPy arrays could assign actions or bots to the wrong seat. The simulator now reads them by index.</td></tr>
+<tr><td>Round reset</td><td>Held and queued inputs could affect the next round. The mock bridge clears both on reset.</td></tr>
+<tr><td>Seat assignment</td><td>Duplicate assignments could replace an agent. The live runner rejects duplicate and out-of-range slots before loading agents.</td></tr>
+<tr><td>Moving walls</td><td>Five of 16 rays reported incorrect distances after a Maze wall moved. Both observation versions now use the reported wall centers.</td></tr>
+<tr><td>Observation comparison</td><td>Small rounding differences failed a hash check across platforms. The regression test now compares individual values across builds and requires identical bytes within a build.</td></tr>
+<tr><td>Zone radius</td><td>Mixing observation versions could change the reported radius with seat order. Each version now reads its own radius field.</td></tr>
+<tr><td>Replay boundaries</td><td>Rounds could share a replay file. The live runner saves each round separately and skips duplicate ticks.</td></tr>
+<tr><td>Missing tick</td><td>A missing timestamp could crash v2 conversion. The bridge clears velocity history and reports zero acceleration for that sample.</td></tr>
+<tr><td>Power-ups</td><td>Validation and tournament matches could include unintended items. Both paths now disable power-ups.</td></tr>
+</tbody></table></div>
+<div class="refs">
+<a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/c29f555e72eacaa438af06b10a3c588b78749aa9/tests/test_vec_sim.py">Array tests ↗</a>
+<a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/c29f555e72eacaa438af06b10a3c588b78749aa9/tests/test_obs_v2.py">Observation tests ↗</a>
+<a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/c29f555e72eacaa438af06b10a3c588b78749aa9/tests/test_release_regressions.py">Runner tests ↗</a>
+</div>
+<details><summary>Observation tolerance</summary><div class="inner">
+<p>The Rooms reference covers reset and 300 steps for six seats, or 323,274 values. The first difference between ARM64 glibc and musl occurred in the facing vector at tick 45. The maximum absolute difference was 1.19 × 10⁻⁷.</p>
+<p>The cross-build test uses an absolute tolerance of <code>1e-6</code> and zero relative tolerance. Default and explicit v1 observations must match byte for byte on the same build. See the <a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/c29f555e72eacaa438af06b10a3c588b78749aa9/tests/fixtures/README.md">reference data</a>.</p>
+</div></details>
+<details><summary>Replay files</summary><div class="inner">
+<pre><code>match.json            Round 1
 match_round002.json   Round 2
-match_round003.json   Round 3</code></pre><p>The session summary returns the first path in <code>replay_saved</code> and the complete list in <code>replay_paths</code>.</p></div></details></div></details><h2>Prior hardware measurements</h2><p>The following measurements used synthetic agents on an Apple M4. These figures do not predict latency on an RTX 3090. The four-agent rows are historical capacity tests.</p><div class="wrap bench"><table><thead><tr><th>Configuration</th><th>Median</th><th>p99</th><th>Max</th><th>Over budget</th></tr></thead><tbody><tr><td>4 CPU · separate</td><td>1.20</td><td>2.35</td><td>6.53</td><td>0 over 8 ms</td></tr><tr><td>4 CPU · grouped</td><td>1.37</td><td>2.69</td><td>7.65</td><td>0 over 8 ms</td></tr><tr><td>2 GPU · separate</td><td>5.38</td><td>15.72</td><td>18.16</td><td>191 over 10 ms</td></tr><tr><td>4 GPU · grouped</td><td>5.28</td><td>9.22</td><td>18.11</td><td>111 over 8 ms</td></tr></tbody></table></div><small>Group latency in milliseconds. Each configuration ran for 3,000 ticks after 200 warm-ups.</small><h3>GPU latency</h3><p>Each policy processes one observation at a time. With separate calls, the CPU waits for the first action before submitting the second policy. For these small networks, dispatch and synchronization can take a large share of the total time.</p><details><summary>Two-agent comparison · 1,000 paired samples</summary><div class="inner"><p>We ran the same two networks on identical inputs at 60 Hz, alternating between separate and grouped returns. Separate returns exceeded 10 ms on 50 ticks. A single grouped return reduced that count to 35.</p><p>On the 50 slow ticks, the two output calls averaged 6.72 ms of the 11.89 ms total. That interval includes waiting for queued GPU computation. It does not isolate data transfer time. The remaining 5.17 ms includes input preparation, dispatch and validation.</p><p>Grouping reduced typical latency but did not guarantee timely delivery. The slowest grouped call took 16.94 ms.</p></div></details><details><summary>Benchmark method and limitations</summary><div class="inner"><p>Apple M4, PyTorch 2.8.0, float32, one CPU thread or Metal GPU. Each network had 167 inputs, two 912-unit ReLU layers and five outputs. Each model had 990,437 parameters.</p><p>Separate calls return each action to the CPU individually. Grouped calls return all actions together. The timer included transfers, inference and output checks. The benchmark excluded game rendering, bridge traffic and agent-specific features.</p><p>One of 12,000 individual CPU calls exceeded 2 ms. The per-call p99.9 was 1.17 ms. These synthetic benchmarks do not certify a competition host or measure playing strength.</p></div></details><div class="refs"><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6/scripts/validate_agent.py">Current validator ↗</a><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6/scripts/run_live_game.py">Live runner ↗</a><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/bcf7a5b8a0ac2bc18b216d51aab3835ade539ae6/scripts/run_tournament.py">Tournament runner ↗</a></div></section>
+match_round003.json   Round 3</code></pre>
+<p>The session summary returns the first path in <code>replay_saved</code> and all paths in <code>replay_paths</code>.</p>
+</div></details>
+<h2>Before the first match</h2>
+<p>Pin the runner revision and confirm the two-seat configuration, input delay and controller settings. Compare v3 outputs on identical simulator and bridge snapshots. Require exact IDs, flags and button events and an absolute numeric error of at most 0.0001. Run <a href="#runtime">host qualification</a> on the tournament hardware.</p>
+<h2>Prior hardware measurements</h2><p>These historical Apple M4 tests used synthetic agents and group budgets of 8 or 10 ms. Week 1 qualification uses the <a href="#runtime">per-agent limits</a> on the tournament host. RTX 3090 measurements are pending.</p><div class="wrap bench"><table><thead><tr><th>Configuration</th><th>Median</th><th>p99</th><th>Max</th><th>Over budget</th></tr></thead><tbody><tr><td>4 agents · CPU · separate</td><td>1.20</td><td>2.35</td><td>6.53</td><td>0 over 8 ms</td></tr><tr><td>4 agents · CPU · grouped</td><td>1.37</td><td>2.69</td><td>7.65</td><td>0 over 8 ms</td></tr><tr><td>2 agents · GPU · separate</td><td>5.38</td><td>15.72</td><td>18.16</td><td>191 over 10 ms</td></tr><tr><td>4 agents · GPU · grouped</td><td>5.28</td><td>9.22</td><td>18.11</td><td>111 over 8 ms</td></tr></tbody></table></div><small>Group latency in milliseconds. Each configuration ran for 3,000 ticks after 200 warm-ups.</small><h3>GPU latency</h3><p>Each policy processes one observation at a time. With separate calls, the CPU waits for the first action before submitting the second policy. For these small networks, dispatch and synchronization can take a large share of the total time.</p><details><summary>Two-agent comparison · 1,000 paired samples</summary><div class="inner"><p>We ran the same two networks on identical inputs at 60 Hz, alternating between separate and grouped returns. Separate returns exceeded 10 ms on 50 ticks. A single grouped return reduced that count to 35.</p><p>On the 50 slow ticks, the two output calls averaged 6.72 ms of the 11.89 ms total. That interval includes waiting for queued GPU computation. It does not isolate data transfer time. The remaining 5.17 ms includes input preparation, dispatch and validation.</p><p>Grouping reduced typical latency but did not guarantee timely delivery. The slowest grouped call took 16.94 ms.</p></div></details><details><summary>Benchmark method and limitations</summary><div class="inner"><p>Apple M4, PyTorch 2.8.0, float32, one CPU thread or Metal GPU. Each network had 167 inputs, two 912-unit ReLU layers and five outputs. Each model had 990,437 parameters.</p><p>Separate calls return each action to the CPU individually. Grouped calls return all actions together. The timer included transfers, inference and output checks. The benchmark excluded game rendering, bridge traffic and agent-specific features.</p><p>One of 12,000 individual CPU calls exceeded 2 ms. The per-call p99.9 was 1.17 ms. These synthetic benchmarks do not certify a competition host or measure playing strength.</p></div></details><div class="refs"><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/c29f555e72eacaa438af06b10a3c588b78749aa9/scripts/validate_agent.py">Release validator ↗</a><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/c29f555e72eacaa438af06b10a3c588b78749aa9/scripts/run_live_game.py">Live runner ↗</a><a href="https://github.com/ammarfatehi/boomerangFuu-Sim/blob/c29f555e72eacaa438af06b10a3c588b78749aa9/scripts/run_tournament.py">Six-seat runner ↗</a></div></section>
 <footer>Week 1 &nbsp; / &nbsp; Boomerang Fu Agent League <a href="#home">Overview ↑</a></footer>
 </main></div></body></html>
