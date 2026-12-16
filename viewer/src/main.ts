@@ -773,7 +773,13 @@ class SpectatorApp {
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) return;
+      if (target && target.tagName === 'INPUT') return;
+      if (target && target.tagName === 'SELECT') {
+        // A dropdown keeps focus after closing and used to swallow all game keys.
+        if (this.mode !== 'playtest' || e.code === 'Tab' || e.code === 'Enter') return;
+        e.preventDefault();
+        (target as HTMLSelectElement).blur();
+      }
 
       if (e.code === 'Digit3') {
         e.preventDefault();
