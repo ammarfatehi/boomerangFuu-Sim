@@ -17,7 +17,9 @@ namespace BfuBridge
                 return null;
 
             Level level = lm.level;
-            string sceneName = SceneManager.GetActiveScene().name;
+            // name the dump after the scene the Level object really lives in (an orphaned level left
+            // loaded by a quit used to be dumped under the requested level's name)
+            string sceneName = level.gameObject.scene.name;
             if (string.IsNullOrEmpty(sceneName) || sceneName == "GameScene")
             {
                 int idx = lm.GetCurrentLevelIndex();

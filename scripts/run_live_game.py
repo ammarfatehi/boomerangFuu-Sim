@@ -564,7 +564,8 @@ class MockBfuBridgeServer:
             elif cmd == "start_match":
                 score_goal = int(msg.get("score_goal") or 99)
                 victory = "survival" if msg.get("victory") == "survival" else "kills"
-                req_map = str(msg.get("map") or arena_id)
+                # the real mod takes a comma-separated playlist; the mock plays its first map
+                req_map = str(msg.get("map") or arena_id).split(",")[0].strip()
                 req_bots = int(msg.get("bots") or 6)
                 req_powerups = bool(msg.get("powerups", False))
                 start_env(req_map, req_bots, req_powerups)

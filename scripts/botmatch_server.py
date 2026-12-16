@@ -280,7 +280,8 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             if m is None:
                 return
 
-    map_arg = cfg["arenas"][0] if len(cfg["arenas"]) == 1 else None
+    # lock the game's playlist to the chosen arenas (the mod takes a comma-separated list)
+    map_arg = ",".join(resolve_scene_name(a) for a in cfg["arenas"]) if cfg.get("arenas") else None
     # Start from a clean main menu: clear any unlock popup, quit whatever match/lobby is up.
     # (start_match straight from a finished match's leftover lobby never launches.)
     settle = 0.05 if cfg.get("mock") else 1.0
@@ -292,7 +293,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                  "homing": True, "score_goal": cfg["score_goal"], "record": False, "showcase": False,
                  # default: the sim's own sudden-death start (what every bot trained with)
                  "sudden_death": float(cfg.get("sudden_death") or constants["competition_rules"]["sudden_death_start_s"]), "victory": cfg["victory"],
-                 **({"map": resolve_scene_name(map_arg)} if map_arg else {})})
+                 **({"map": map_arg} if map_arg else {})})
     # Act on the next tick (the bridge applies late actions as soon as possible): this is the sim's
     # timing (observe t, act on t->t+1). The old 3-tick buffer added 50 ms the policies never trained with.
     client.send({"cmd": "take_control", "slots": list(range(n)), "delay_ticks": LIVE_DELAY_TICKS})
@@ -316,6 +317,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     last_msg_at = time.time()
     last_continue = 0.0
     done_match = False
+    want_mid = None  # match_id from the start_match ack (older mods send none: accept every tick)
 
     async def finish_round(game_scores: list[int] | None = None) -> None:
         nonlocal in_round, done_match
@@ -374,10 +376,17 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             # Act on the newest tick only: if we fell behind, older ticks are stale.
             while msg is not None and not q.empty():
                 nxt = q.get_nowait()
+                if nxt is not None and nxt.get("type") == "ok" and nxt.get("cmd") == "start_match":
+                    want_mid = nxt.get("match_id")
                 if nxt is None or nxt.get("type") == "tick":
                     msg = nxt
             if msg is None:
                 raise ConnectionError("The game closed the bridge connection.")
+            if msg.get("type") == "ok" and msg.get("cmd") == "start_match":
+                want_mid = msg.get("match_id")
+            if msg.get("type") == "tick" and "match_id" in msg and (want_mid is None or msg["match_id"] != want_mid):
+                # a late tick from the match we just stopped (the mod tags ticks per start_match)
+                continue
             now = time.time()
             if msg.get("type") == "pong" and in_round and "scores" in msg:
                 # ticks stopped mid-round (round-end / match-end screen): take the result from the game itself
