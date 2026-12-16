@@ -119,6 +119,8 @@ export class BotMatchController {
         <div class="bm-goal-wrap"><label class="field-label" for="bm-goal">First to</label><input id="bm-goal" type="number" min="1" max="20" class="select-input"></div>
         <div class="bm-games-wrap hidden"><label class="field-label" for="bm-games">Games</label><input id="bm-games" type="number" min="10" max="100000" step="100" value="1000" class="select-input"></div>
       </div>
+      <div class="bm-row bm-victory-wrap"><div><label class="field-label" for="bm-victory">Points for</label>
+        <select id="bm-victory" class="select-input"><option value="kills">Each kill (game default)</option><option value="survival">Last one standing</option></select></div></div>
       <label class="bm-check"><input id="bm-powerups" type="checkbox"> Powerups</label>
       <div class="bm-actions"><button class="btn btn-accent bm-start">▶ Start</button><button class="btn btn-secondary bm-stop" disabled>■ Stop</button></div>`;
     p.append(this.statusEl);
@@ -174,6 +176,7 @@ export class BotMatchController {
           ? 'Plays the match in Boomerang Fu itself (needs the game running with the BfuBridge mod). The viewer mirrors it.'
           : 'Runs lots of single rounds in the sim on every CPU core and shows who wins how often.';
     (this.sidebar.querySelector('.bm-goal-wrap') as HTMLElement).classList.toggle('hidden', sub === 'batch');
+    (this.sidebar.querySelector('.bm-victory-wrap') as HTMLElement).classList.toggle('hidden', sub === 'batch');
     (this.sidebar.querySelector('.bm-games-wrap') as HTMLElement).classList.toggle('hidden', sub !== 'batch');
     this.batchView.classList.toggle('hidden', sub !== 'batch');
     this.stageOverlay.classList.toggle('hidden', sub === 'batch');
@@ -255,6 +258,7 @@ export class BotMatchController {
       score_goal: this.scoreGoal,
       backend: this.sub === 'live' ? 'live' : 'sim',
       powerups: (this.sidebar.querySelector('#bm-powerups') as HTMLInputElement).checked,
+      victory: (this.sidebar.querySelector('#bm-victory') as HTMLSelectElement).value,
       games: Number((this.sidebar.querySelector('#bm-games') as HTMLInputElement).value) || 1000,
     };
   }
@@ -533,7 +537,7 @@ export class BotMatchController {
       const card = el('div', 'bm-end-card pop' + (i === w ? ' winner' : ''));
       card.innerHTML = `<div class="bm-portrait" style="background:${ch.body}">${ch.emoji}</div>
         <div class="bm-rowname">${esc(this.names[i])}</div>
-        <div class="bm-end-stat">${m.scores[i]} wins${this.sub === 'live' ? '' : ` · ${m.kills?.[i] ?? 0} kills`}</div>`;
+        <div class="bm-end-stat">${m.scores[i]} pts${this.sub === 'live' ? '' : ` · ${m.kills?.[i] ?? 0} kills`}</div>`;
       list.append(card);
       await sleep(i === w ? 400 : 200);
     }

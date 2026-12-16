@@ -89,6 +89,7 @@ def _parse_start(msg: dict[str, Any]) -> dict[str, Any]:
         "score_goal": max(1, min(20, int(msg.get("score_goal", 5)))),
         "backend": "live" if msg.get("backend") == "live" else "sim",
         "powerups": bool(msg.get("powerups", False)),
+        "victory": "survival" if msg.get("victory") == "survival" else "kills",
         "games": max(1, min(100000, int(msg.get("games", 1000)))),
         "bridge_port": int(msg.get("bridge_port", 17777)),
     }
@@ -235,9 +236,13 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
             survivors = [i for i in range(n) if alive[i]]
             if winner is None and len(survivors) == 1:
                 winner = survivors[0]
-            if winner is not None:
+            if cfg["victory"] == "kills":
+                scores[:] = list(kills)  # game default: a point per kill
+            elif winner is not None:
                 scores[winner] += 1
-            champ = winner if winner is not None and scores[winner] >= cfg["score_goal"] else None
+            top = max(scores)
+            leaders = [i for i in range(n) if scores[i] == top]
+            champ = leaders[0] if top >= cfg["score_goal"] and len(leaders) == 1 else None
             await send({"type": "round_end", "round": round_no, "winner": winner, "scores": scores,
                         "kills": kills, "elimination_order": elim, "match_winner": champ})
             m = await inbox.wait_for("next")
@@ -299,7 +304,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     await asyncio.sleep(3.5)
     client.send({"cmd": "start_match", "bots": n, "difficulty": "hard", "powerups": cfg["powerups"],
                  "homing": True, "score_goal": cfg["score_goal"], "record": False, "showcase": False,
-                 "sudden_death": 30.0,
+                 "sudden_death": 30.0, "victory": cfg["victory"],
                  **({"map": resolve_scene_name(map_arg)} if map_arg else {})})
     # Act on the next tick (the bridge applies late actions as soon as possible): this is the sim's
     # timing (observe t, act on t->t+1). The old 3-tick buffer added 50 ms the policies never trained with.
@@ -317,18 +322,27 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     over_for = 0
     moved, spawn_pos = False, None
     round_t0 = time.time()
+    last_ping = 0.0
     last_msg_at = time.time()
     last_continue = 0.0
     done_match = False
 
-    async def finish_round() -> None:
+    async def finish_round(game_scores: list[int] | None = None) -> None:
         nonlocal in_round, done_match
         in_round = False
-        surv = [s for s in range(n) if alive[s]]
-        winner = surv[0] if len(surv) == 1 else None
-        if winner is not None:
-            scores[winner] += 1
-        champ = winner if winner is not None and scores[winner] >= cfg["score_goal"] else None
+        if game_scores is not None and len(game_scores) >= n:
+            # authoritative: whoever the game gave a point to won the round
+            surv = [s for s in range(n) if alive[s]]
+            winner = surv[0] if len(surv) == 1 else None
+            scores[:] = list(game_scores[:n])
+        else:
+            surv = [s for s in range(n) if alive[s]]
+            winner = surv[0] if len(surv) == 1 else None
+            if winner is not None:
+                scores[winner] += 1
+        top = max(scores)
+        leaders = [s for s in range(n) if scores[s] == top]
+        champ = leaders[0] if top >= cfg["score_goal"] and len(leaders) == 1 else None
         await send({"type": "round_end", "round": cur_round, "winner": winner, "scores": scores,
                     "kills": [0] * n, "elimination_order": [], "match_winner": champ})
         if champ is not None:
@@ -352,11 +366,15 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             if msg is None:
                 raise ConnectionError("The game closed the bridge connection.")
             now = time.time()
-            if msg.get("type") != "tick" and in_round and sum(alive) <= 1 and now - last_msg_at > 1.0:
-                # the game froze the world for its round-end/match-end screen before our settle window ran out
-                await finish_round()
+            if msg.get("type") == "pong" and in_round and "scores" in msg:
+                # ticks stopped mid-round (round-end / match-end screen): take the result from the game itself
+                await finish_round([int(x) for x in msg["scores"]])
                 if done_match:
                     return await inbox.wait_for("start")
+                continue
+            if msg.get("type") != "tick" and in_round and now - last_msg_at > 1.5 and now - last_ping > 1.0:
+                client.send({"cmd": "ping"})
+                last_ping = now
             if msg.get("type") != "tick":
                 # menus (scoreboard, CONTROLS) stop the tick stream: press Continue like a player would
                 if now - last_msg_at > 3.0 and now - last_continue > 2.0:
@@ -422,10 +440,9 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                             "kills": [0] * n, "elimination_order": [], "match_winner": None})
                 continue
             over_for = over_for + 1 if sum(alive) <= 1 else 0
-            if over_for >= 45:
-                await finish_round()
-                if done_match:
-                    return await inbox.wait_for("start")
+            if over_for >= 45 and now - last_ping > 1.0:
+                client.send({"cmd": "ping"})  # the pong carries the game's scores; finish_round runs on it
+                last_ping = now
     finally:
         with contextlib.suppress(OSError):
             client.send({"cmd": "unsubscribe"})

@@ -136,7 +136,10 @@ namespace BfuBridge
                         recorded_rounds = Recorder.RecordedRounds,
                         controlled_slots = ControlledSlots.OrderBy(x => x).ToArray(),
                         delay_ticks = DefaultDelayTicks,
-                        fps_cap = Application.targetFrameRate
+                        fps_cap = Application.targetFrameRate,
+                        // the game's own scoreboard, in slot order (rounds won), and slots that won the match
+                        scores = gm != null ? gm.players.Select(p => gm.matchScores.ContainsKey(p.playerID) ? gm.matchScores[p.playerID].Points : 0).ToArray() : new int[0],
+                        match_winners = gm != null ? gm.players.Select((p, i) => new { p, i }).Where(x => gm.matchWinners.Contains(x.p.playerID)).Select(x => x.i).ToArray() : new int[0]
                     }));
                     break;
                 }
@@ -261,6 +264,8 @@ namespace BfuBridge
                     int scoreGoal = msg.Value<int?>("score_goal") ?? 99;
                     // seconds before the bounds start shrinking; the game's menu offers 0/30/120/-999 (never)
                     SuddenDeathTime = msg.Value<float?>("sudden_death");
+                    // "kills" (game default: a point per kill) or "survival" (a point for last one standing)
+                    VictoryIndex = string.Equals(msg.Value<string>("victory"), "survival", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
                     // showcase=true runs the title-screen attract demo (logo overlay, no victory pose,
                     // auto-advancing rounds). false = a real Local Play match; rounds then wait on the
                     // RoundEnd menu until a "continue_round" command (or a button press).
@@ -411,6 +416,7 @@ namespace BfuBridge
 
         public bool ShowcaseMatch;
         public float? SuddenDeathTime;
+        public int VictoryIndex;
 
         private IEnumerator StartBotMatchRoutine(int bots, string diffStr, string mapName, bool powerups, bool homing, int scoreGoal)
         {
@@ -460,7 +466,7 @@ namespace BfuBridge
             sm.showcaseMode = ShowcaseMatch;
             sm.teamMatch = false;
             sm.matchType = SettingsManager.MatchType.DeathMatch;
-            sm.SelectVictoryCondition(0);
+            sm.SelectVictoryCondition(VictoryIndex);
             sm.numBots = bots;
             sm.botDifficulty = diff;
             sm.matchScoreGoal = scoreGoal;
