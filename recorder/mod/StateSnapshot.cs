@@ -431,6 +431,8 @@ namespace BfuBridge
                 tick = tick,
                 round = gm.roundNumber,
                 scene = sceneName,
+                // which start_match this tick belongs to (lets clients drop a previous match's late ticks)
+                match_id = Plugin.MatchId,
                 game_state = gm.gameState.ToString(),
                 round_timer = F(gm.roundTimer),
                 time = F(Time.time),

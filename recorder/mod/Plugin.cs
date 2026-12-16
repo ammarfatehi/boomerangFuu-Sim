@@ -129,6 +129,10 @@ namespace BfuBridge
                         data_dir = DataDir,
                         game_state = gm != null ? gm.gameState.ToString() : "None",
                         scene = GetActiveLevelName(),
+                        current_scene = Singleton<LevelManager>.Instance?.currentScene,
+                        loaded_levels = LoadedLevelScenes().Select(x => x.name).ToArray(),
+                        level_ok = LevelMatchesCurrentScene(),
+                        match_id = MatchId,
                         tick = CurrentTick,
                         round = gm != null ? gm.roundNumber : 0,
                         players = gm != null ? gm.players.Count : 0,
@@ -274,10 +278,12 @@ namespace BfuBridge
                     RecordingEnabled = record;
                     CompetitiveMode = true;
 
-                    StartCoroutine(StartBotMatchRoutine(bots, diffStr, mapName, powerups, homing, scoreGoal));
+                    int newMatchId = ++_nextMatchId;
+                    StartCoroutine(StartBotMatchRoutine(newMatchId, bots, diffStr, mapName, powerups, homing, scoreGoal));
                     Server.SendLine(client, JsonConvert.SerializeObject(new {
                         type = "ok",
                         cmd = "start_match",
+                        match_id = newMatchId,
                         bots,
                         difficulty = diffStr,
                         map = mapName ?? "playlist",
@@ -297,6 +303,7 @@ namespace BfuBridge
                     {
                         Singleton<SettingsManager>.Instance.showcaseMode = false;
                         ui.QuitMatch();
+                        StartCoroutine(SweepAfterQuit());
                     }
                     Server.SendLine(client, JsonConvert.SerializeObject(new { type = "ok", cmd = "stop_match" }));
                     break;
@@ -414,11 +421,34 @@ namespace BfuBridge
             }
         }
 
+        private IEnumerator SweepAfterQuit()
+        {
+            var lm = Singleton<LevelManager>.Instance;
+            float until = Time.realtimeSinceStartup + 3f;
+            while (lm != null && !string.IsNullOrEmpty(lm.currentScene) && Time.realtimeSinceStartup < until)
+                yield return null;
+            var gm = Singleton<GameManager>.Instance;
+            if (gm != null && gm.gameState == GameManager.GameState.Menu)
+                yield return UnloadStrayLevels(null);
+        }
+
+        /// <summary>True when the Level object the game uses lives in the scene LevelManager says is current.</summary>
+        public static bool LevelMatchesCurrentScene()
+        {
+            var lm = Singleton<LevelManager>.Instance;
+            if (lm == null || lm.level == null || string.IsNullOrEmpty(lm.currentScene)) return true;
+            return lm.level.gameObject.scene.path == lm.currentScene;
+        }
+
+        /// <summary>Incremented by every start_match; stamped on ticks, pongs and the start_match ack.</summary>
+        public static int MatchId;
+        private static int _nextMatchId;
+
         public bool ShowcaseMatch;
         public float? SuddenDeathTime;
         public int VictoryIndex;
 
-        private IEnumerator StartBotMatchRoutine(int bots, string diffStr, string mapName, bool powerups, bool homing, int scoreGoal)
+        private IEnumerator StartBotMatchRoutine(int matchId, int bots, string diffStr, string mapName, bool powerups, bool homing, int scoreGoal)
         {
             ApplyCompetitiveSettings();
             var sm = Singleton<SettingsManager>.Instance;
@@ -439,6 +469,17 @@ namespace BfuBridge
                 yield return new WaitForSecondsRealtime(0.5f);
             }
 
+            // QuitMatch unloads the level in a fire-and-forget coroutine (and cancels any load or unload
+            // in flight), so a level can be left loaded with LevelManager no longer tracking it. The next
+            // match's FindObjectOfType<Level>() can then pick that orphan: players spawn on the old map and
+            // the bridge dumps/streams the wrong geometry. Wait for the unload, then sweep any strays.
+            float waitUntil = Time.realtimeSinceStartup + 3f;
+            while (!string.IsNullOrEmpty(lm.currentScene) && Time.realtimeSinceStartup < waitUntil)
+                yield return null;
+            yield return UnloadStrayLevels(null);
+            // the old match is gone: ticks from here on belong to the new one
+            MatchId = matchId;
+
             // Lock single map if requested via LevelAsset.soloInPlaylist
             foreach (var la in lm.levelAssets)
             {
@@ -447,15 +488,17 @@ namespace BfuBridge
             }
             if (!string.IsNullOrEmpty(mapName))
             {
+                // one scene name, or a comma-separated list: the game's playlist then shuffles just those
+                var wanted = new HashSet<string>(mapName.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0),
+                                                 StringComparer.OrdinalIgnoreCase);
                 foreach (var la in lm.levelAssets)
                 {
                     if (la == null) continue;
                     string s = Path.GetFileNameWithoutExtension(la.path);
-                    if (string.Equals(s, mapName, StringComparison.OrdinalIgnoreCase))
+                    if (wanted.Contains(s))
                     {
                         la.soloInPlaylist = true;
-                        Log.LogInfo($"Locked playlist to single map: {s}");
-                        break;
+                        Log.LogInfo($"Locked playlist to map: {s}");
                     }
                 }
             }
@@ -484,6 +527,31 @@ namespace BfuBridge
 
                 ui.StartCoroutine(ui.WaitForMatchStartThenClose());
                 ui.PopAllMenus();
+            }
+        }
+
+        /// <summary>Additively loaded level scenes (path "Assets/Scenes/Level*.unity"), in load order.</summary>
+        public static List<Scene> LoadedLevelScenes()
+        {
+            var list = new List<Scene>();
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+            {
+                var sc = SceneManager.GetSceneAt(i);
+                if (sc.isLoaded && sc.path != null && sc.path.StartsWith("Assets/Scenes/Level", StringComparison.OrdinalIgnoreCase))
+                    list.Add(sc);
+            }
+            return list;
+        }
+
+        /// <summary>Unload every loaded level scene except keepPath (null = all).</summary>
+        public static IEnumerator UnloadStrayLevels(string keepPath)
+        {
+            foreach (var sc in LoadedLevelScenes())
+            {
+                if (keepPath != null && sc.path == keepPath) continue;
+                Log.LogWarning($"Unloading stray level scene left behind by the game: {sc.path}");
+                var op = SceneManager.UnloadSceneAsync(sc);
+                if (op != null) yield return op;
             }
         }
 
@@ -616,6 +684,8 @@ namespace BfuBridge
             {
                 CurrentTick = 0;
                 _currentSceneName = GetActiveLevelName();
+                if (!LevelMatchesCurrentScene())
+                    Log.LogError($"Level mismatch: playing on {Singleton<LevelManager>.Instance.level.gameObject.scene.path} but current scene is {Singleton<LevelManager>.Instance.currentScene}");
                 SyncControlledComponents();
                 foreach (int slot in ControlledSlots) ResetSlotQueues(slot);
                 StateSnapshot.ResetTickState(Singleton<LevelManager>.Instance?.level);
@@ -656,6 +726,9 @@ namespace BfuBridge
             var lm = Singleton<LevelManager>.Instance;
             if (lm != null)
             {
+                // the scene the Level object in use lives in: what players really spawn on and collide with
+                if (lm.level != null && !string.IsNullOrEmpty(lm.level.gameObject.scene.name))
+                    return lm.level.gameObject.scene.name;
                 int idx = lm.GetCurrentLevelIndex();
                 if (idx >= 0 && idx < lm.levelAssets.Count && lm.levelAssets[idx] != null)
                     return Path.GetFileNameWithoutExtension(lm.levelAssets[idx].path);
