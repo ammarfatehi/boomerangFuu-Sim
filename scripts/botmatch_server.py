@@ -300,6 +300,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     in_round = False
     alive = [True] * n
     over_for = 0
+    moved, spawn_pos = False, None
     last_msg_at = time.time()
     last_continue = 0.0
     try:
@@ -336,6 +337,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             playing = msg.get("game_state") == "Playing"
             if not in_round and playing and r != cur_round and all(st == "Alive" for st in states):
                 in_round, cur_round, alive, over_for = True, r, [True] * n, 0
+                moved, spawn_pos = False, None
                 for a in agents:
                     if callable(getattr(a, "reset", None)):
                         a.reset()
@@ -349,6 +351,17 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                     client.send({"cmd": "continue_round"})
                     last_continue = now
                 continue
+            # The first round of a match opens on the CONTROLS panel: ticks say "Playing" but nobody can
+            # move until Continue is pressed. Press it until someone has actually moved.
+            if not moved:
+                pos = tuple(tuple(players.get(s, {}).get("pos", (0, 0))) for s in range(n))
+                if spawn_pos is None:
+                    spawn_pos = pos
+                elif pos != spawn_pos:
+                    moved = True
+                elif now - last_continue > 1.5:
+                    client.send({"cmd": "continue_round"})
+                    last_continue = now
             for s in range(n):
                 if alive[s] and states[s] in ("Dead", "Falling"):
                     alive[s] = False

@@ -219,6 +219,12 @@ namespace BfuBridge
                         instr.UIResponse_Continue();
                         ok = true;
                     }
+                    // "Character/Costume unlocked!" popups appear after a match ends and block the next one.
+                    if (!ok && cur is UIMenuUnlocked unl && unl.continueButton != null && unl.continueButton.gameObject.activeInHierarchy)
+                    {
+                        unl.continueButton.onClick.Invoke();
+                        ok = true;
+                    }
                     var re = uim?.GetMenu(UIMenuBase.MenuType.RoundEnd) as UIMenuRoundEnd;
                     if (!ok && re != null && re.gameObject.activeInHierarchy && uim.GetCurrentMenu() == re)
                     {
