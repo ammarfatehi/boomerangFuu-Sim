@@ -48,6 +48,11 @@ namespace BfuBridge
         {
             Instance = this;
             Log = Logger;
+            // Bots drive the game over TCP while people use other windows: keep simulating when the
+            // window loses focus, and use borderless fullscreen (exclusive fullscreen minimizes on alt-tab).
+            Application.runInBackground = true;
+            if (Screen.fullScreenMode == FullScreenMode.ExclusiveFullScreen)
+                Screen.fullScreenMode = FullScreenMode.FullScreenWindow;
             DataDir = ResolveDataDir();
             Directory.CreateDirectory(MapsDir);
             Directory.CreateDirectory(RecordingsDir);
@@ -235,6 +240,17 @@ namespace BfuBridge
                     break;
                 }
 
+                case "skip_round":
+                {
+                    // Abandon the current round (no point awarded) and load the next map, like the
+                    // game's own debug skip. Used when bots stall a round.
+                    var gm2 = Singleton<GameManager>.Instance;
+                    bool ok2 = gm2 != null && gm2.gameState == GameManager.GameState.Playing;
+                    if (ok2) gm2.StartCoroutine(gm2.SkipToNextLevel());
+                    Server.SendLine(client, JsonConvert.SerializeObject(new { type = "ok", cmd = "skip_round", skipped = ok2 }));
+                    break;
+                }
+
                 case "start_match":
                 {
                     int bots = Mathf.Clamp(msg.Value<int?>("bots") ?? 4, 2, 6);
@@ -243,6 +259,8 @@ namespace BfuBridge
                     bool powerups = msg.Value<bool?>("powerups") ?? false;
                     bool homing = msg.Value<bool?>("homing") ?? true;
                     int scoreGoal = msg.Value<int?>("score_goal") ?? 99;
+                    // seconds before the bounds start shrinking; the game's menu offers 0/30/120/-999 (never)
+                    SuddenDeathTime = msg.Value<float?>("sudden_death");
                     // showcase=true runs the title-screen attract demo (logo overlay, no victory pose,
                     // auto-advancing rounds). false = a real Local Play match; rounds then wait on the
                     // RoundEnd menu until a "continue_round" command (or a button press).
@@ -392,6 +410,7 @@ namespace BfuBridge
         }
 
         public bool ShowcaseMatch;
+        public float? SuddenDeathTime;
 
         private IEnumerator StartBotMatchRoutine(int bots, string diffStr, string mapName, bool powerups, bool homing, int scoreGoal)
         {
@@ -445,6 +464,7 @@ namespace BfuBridge
             sm.numBots = bots;
             sm.botDifficulty = diff;
             sm.matchScoreGoal = scoreGoal;
+            if (SuddenDeathTime.HasValue) sm.MatchSettings.suddenDeathTime = SuddenDeathTime.Value;
             sm.MatchSettings.includeTutorial = false;
             sm.MatchSettings.availablePowerups = powerups ? Powerup.AllPowerups() : PowerupType.None;
             sm.MatchSettings.homingEnabled = homing;
