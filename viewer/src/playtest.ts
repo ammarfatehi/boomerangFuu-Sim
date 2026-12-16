@@ -1,5 +1,5 @@
 import { GamepadController } from './gamepad';
-import type { ArenaData, ArenaManifest, ArenaManifestEntry, FrameSnapshot } from './types';
+import type { ArenaData, FrameSnapshot } from './types';
 
 export type BotMode = 'solo' | 'dummies' | '1bot' | '3bots' | '5bots';
 
@@ -72,7 +72,6 @@ export class PlaytestClient {
 
   private currentArenaId = 'rooms';
   private currentArenaBoxRotDeg = 0;
-  private viewMode: '3d' | '2d' = '3d';
   private currentBotMode: BotMode = 'solo';
   private currentPowerupsEnabled = false;
 
@@ -160,10 +159,9 @@ export class PlaytestClient {
       el.style.opacity = '1';
       el.title = `${fullId || label} — Stick: 360° Move/Aim | A/X/R/ZR: Throw/Charge | B/Y/L/ZL: Dash/Slash | +: Restart`;
     } else {
-      el.textContent = '🎮 Press any button';
-      el.className = 'pill pill-dark';
-      el.style.opacity = '0.72';
-      el.title = 'Pair Nintendo Switch Pro Controller via Bluetooth and press any button to activate';
+      // Nothing to show without a controller (the browser only reports one after a button press).
+      el.textContent = '';
+      el.className = 'pill pill-dark hidden';
     }
   }
 
@@ -177,67 +175,6 @@ export class PlaytestClient {
     } catch {
       return fallback;
     }
-  }
-
-  public async fetchArenaManifest(): Promise<ArenaManifestEntry[]> {
-    const fallback: ArenaManifestEntry[] = [
-      { id: 'rooms', name: 'Rooms', file: 'rooms.json', biome: 'meadow', source: 'extracted' },
-      { id: 'crate_yard', name: 'Crate Yard', file: 'crate_yard.json', biome: 'meadow', source: 'extracted' },
-      { id: 'temple', name: 'Temple', file: 'temple.json', biome: 'temple', source: 'extracted' },
-      { id: 'pinball', name: 'Pinball', file: 'pinball.json', biome: 'island', source: 'extracted' },
-      { id: 'toaster', name: 'Toaster', file: 'toaster.json', biome: 'kitchen', source: 'extracted' },
-    ];
-    try {
-      const resp = await fetch('/api/arenas/manifest');
-      if (resp.ok) {
-        const data = (await resp.json()) as ArenaManifest | ArenaManifestEntry[];
-        const list = Array.isArray(data) ? data : data.arenas;
-        if (Array.isArray(list) && list.length > 0) return list;
-      }
-    } catch {
-      // fall through
-    }
-    try {
-      const resp = await fetch('/api/arenas');
-      if (resp.ok) {
-        const data = (await resp.json()) as { arenas?: string[]; manifest?: ArenaManifestEntry[] };
-        if (Array.isArray(data.manifest) && data.manifest.length > 0) return data.manifest;
-        if (Array.isArray(data.arenas) && data.arenas.length > 0) {
-          return data.arenas.map((id) => ({
-            id,
-            name: id.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-            file: `${id}.json`,
-            biome: id.includes('temple') ? 'temple' : id.includes('toaster') ? 'kitchen' : id.includes('pinball') ? 'island' : 'meadow',
-            source: 'extracted',
-          }));
-        }
-      }
-    } catch {
-      // fall through
-    }
-    return fallback;
-  }
-
-  public async fetchArenaData(entry: ArenaManifestEntry | string): Promise<ArenaData | null> {
-    const id = typeof entry === 'string' ? entry : entry.id;
-    const file = typeof entry === 'string' ? `${entry}.json` : entry.file || `${entry.id}.json`;
-    const urls = [`/api/arenas/${encodeURIComponent(id)}`, `/arenas/${encodeURIComponent(file)}`];
-    for (const url of urls) {
-      try {
-        const resp = await fetch(url);
-        if (!resp.ok) continue;
-        const data = (await resp.json()) as ArenaData;
-        if (data && data.bounds && Array.isArray(data.solid_walls)) {
-          if (typeof entry !== 'string' && entry.biome) {
-            data.biome = entry.biome;
-          }
-          return data;
-        }
-      } catch {
-        // try next url
-      }
-    }
-    return null;
   }
 
   private formatLiveStatus(arenaId: string, botMode: BotMode, powerupsEnabled: boolean): string {
@@ -257,7 +194,7 @@ export class PlaytestClient {
       `${proto}//${host}/ws/playtest?arena=${encodeURIComponent(arenaId)}` +
       `&bot_mode=${encodeURIComponent(botMode)}` +
       `&powerups_enabled=${powerupsEnabled ? '1' : '0'}` +
-      `&view_mode=${encodeURIComponent(this.viewMode)}`;
+      `&view_mode=3d`;
 
     this.cb.onStatus('connecting', 'Connecting...');
     const ws = new WebSocket(wsUrl);
@@ -385,30 +322,14 @@ export class PlaytestClient {
         arena: arenaId,
         bot_mode: botMode,
         powerups_enabled: powerupsEnabled,
-        view_mode: this.viewMode,
+        view_mode: '3d',
       }),
     );
   }
 
-  public setViewMode(mode: '3d' | '2d'): void {
-    if (this.viewMode === mode) return;
-    this.viewMode = mode;
-    this.chargeAimAngle = null;
-    this.lastSentKey = '';
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(
-        JSON.stringify({
-          type: 'set_settings',
-          view_mode: mode,
-        }),
-      );
-      this.pumpInput();
-    }
-  }
-
   /** Rotate a screen-space direction (+X right, +Y up) into arena-local sim coordinates. */
   private screenToArenaDir(sx: number, sy: number): [number, number] {
-    if (this.viewMode !== '3d' || Math.abs(this.currentArenaBoxRotDeg) < 1e-4) {
+    if (Math.abs(this.currentArenaBoxRotDeg) < 1e-4) {
       return [sx, sy];
     }
     const rad = (this.currentArenaBoxRotDeg * Math.PI) / 180;
