@@ -770,15 +770,22 @@ class SpectatorApp {
       }
     });
 
+    // Never leave a clicked button focused: Space/Enter would re-trigger it mid-game.
+    document.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest('button');
+      if (btn) btn.blur();
+    });
+
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
       if (target && target.tagName === 'INPUT') return;
-      if (target && target.tagName === 'SELECT') {
-        // A dropdown keeps focus after closing and used to swallow all game keys.
-        if (this.mode !== 'playtest' || e.code === 'Tab' || e.code === 'Enter') return;
+      if (target && (target.tagName === 'SELECT' || target.tagName === 'BUTTON')) {
+        // Controls keep focus after use: a dropdown swallowed all game keys, and Space/Enter
+        // on a focused button (e.g. Connect & Play) re-clicked it and killed the match.
+        if (this.mode !== 'playtest' || e.code === 'Tab') return;
         e.preventDefault();
-        (target as HTMLSelectElement).blur();
+        target.blur();
       }
 
       if (e.code === 'Digit3') {
@@ -842,6 +849,8 @@ class SpectatorApp {
     });
 
     window.addEventListener('keyup', (e) => {
+      const upTarget = e.target as HTMLElement | null;
+      if (this.mode === 'playtest' && upTarget?.tagName === 'BUTTON') e.preventDefault();
       if (this.mode === 'playtest') {
         this.playtest.handleKeyUp(e.code);
       }
