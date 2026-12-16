@@ -65,6 +65,59 @@ class SpectatorApp {
   private btnStepFwd = document.getElementById('btn-step-fwd') as HTMLButtonElement;
   private btnReplayAgain = document.getElementById('btn-replay-again') as HTMLButtonElement;
   private fileInput = document.getElementById('file-input') as HTMLInputElement;
+
+  private historyRefreshPending = false;
+  private historyList = document.getElementById('history-list') as HTMLDivElement;
+  private historyCount = document.getElementById('history-count') as HTMLSpanElement;
+
+  private renderHistoryPanel(rows: Array<Record<string, unknown>>): void {
+    if (!this.historyList) return;
+    this.historyCount.textContent = String(rows.length);
+    if (!rows.length) {
+      this.historyList.innerHTML = '<div class="history-empty">Play a match — it saves here automatically.</div>';
+      return;
+    }
+    this.historyList.innerHTML = rows
+      .slice(0, 100)
+      .map((h) => {
+        const kills = (h.kills as number[] | undefined) ?? [];
+        const [cls, res] = h.human_won
+          ? ['win', 'WIN']
+          : h.end === 'finished'
+            ? ['loss', 'LOSS']
+            : ['other', String(h.end).toUpperCase()];
+        const secs = (Number(h.ticks) / 60).toFixed(1);
+        const vs = h.bot_mode === 'solo' ? 'solo' : String(h.bot_mode);
+        const id = String(h.file).split('/').pop()?.replace(/\.json$/, '') ?? '';
+        const who = h.bot_mode === 'solo' ? 'solo' : `vs ${h.bot_mode}`;
+        return `<div class="history-item" data-file="${h.file}" data-id="${id}">
+          <div class="history-row">
+            <span class="history-res ${cls}">${res}</span>
+            <span class="history-who">${who}</span>
+            <span class="history-meta">${secs}s</span>
+          </div>
+          <div class="history-details">
+            <div>${String(h.time).slice(5, 16)} · ${h.arena} · ${vs}</div>
+            <div>${kills[0] ?? 0} KO · ${h.ticks} ticks · ended: ${h.end}</div>
+            <div class="history-id">${id}</div>
+            <div class="history-actions">
+              <button class="btn btn-xs btn-secondary" data-act="play">▶ Replay</button>
+              <button class="btn btn-xs btn-secondary" data-act="copy">📋 Copy ID</button>
+            </div>
+          </div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  private async refreshHistory(): Promise<void> {
+    try {
+      const rows = (await fetch('/api/history').then((r) => r.json())) as Array<Record<string, unknown>>;
+      this.renderHistoryPanel(rows);
+    } catch {
+      /* no history endpoint */
+    }
+  }
   private scrubber = document.getElementById('scrubber') as HTMLInputElement;
   private tickReadout = document.getElementById('tick-readout') as HTMLSpanElement;
   private arenaBadge = document.getElementById('arena-badge') as HTMLDivElement;
@@ -127,6 +180,13 @@ class SpectatorApp {
         this.showToast(`Powerups ${powerupsEnabled ? 'enabled' : 'disabled'}`, 1800);
       },
       onFrame: (frame, winnerId, done) => {
+        if (done && !this.historyRefreshPending) {
+          this.historyRefreshPending = true;
+          setTimeout(() => {
+            this.historyRefreshPending = false;
+            void this.refreshHistory();
+          }, 800);
+        }
         const now = performance.now();
         if (this.liveFrame) {
           // Smoothed arrival gap; clamp so a stall doesn't freeze the blend for long.
@@ -257,6 +317,51 @@ class SpectatorApp {
       this.fileInput.value = '';
     });
 
+    void this.refreshHistory();
+    this.historyList?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+      const item = (e.target as HTMLElement).closest('.history-item') as HTMLElement | null;
+      const url = item?.dataset.file;
+      if (!url || !item) return;
+      if (!btn) {
+        const open = item.classList.contains('open');
+        this.historyList.querySelectorAll('.history-item.open').forEach((el) => el.classList.remove('open'));
+        item.classList.toggle('open', !open);
+        return;
+      }
+      if (btn.dataset.act === 'copy') {
+        const id = item.dataset.id ?? '';
+        const done = (ok: boolean) => {
+          btn.textContent = ok ? '✓ Copied' : '✗ Select ID above';
+          setTimeout(() => (btn.textContent = '📋 Copy ID'), 1400);
+        };
+        const legacy = () => {
+          const ta = document.createElement('textarea');
+          ta.value = id;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          let ok = false;
+          try {
+            ok = document.execCommand('copy');
+          } catch {
+            ok = false;
+          }
+          ta.remove();
+          done(ok);
+        };
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(id).then(() => done(true), legacy);
+        } else {
+          legacy();
+        }
+        return;
+      }
+      this.historyList.querySelectorAll('.history-item').forEach((el) => el.classList.toggle('active', el === item));
+      void this.setMode('replay');
+      void this.loadReplayFromUrl(url);
+    });
     // Drag & drop a replay JSON onto the stage
     const wrap = document.getElementById('canvas-wrap') as HTMLDivElement;
     wrap.addEventListener('dragover', (e) => {
@@ -308,6 +413,12 @@ class SpectatorApp {
       }
     });
 
+    // Never leave a clicked button focused: Space/Enter would re-trigger it mid-game.
+    document.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest('button');
+      if (btn) btn.blur();
+    });
+
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
@@ -353,6 +464,8 @@ class SpectatorApp {
     });
 
     window.addEventListener('keyup', (e) => {
+      const upTarget = e.target as HTMLElement | null;
+      if (this.mode === 'playtest' && upTarget?.tagName === 'BUTTON') e.preventDefault();
       if (this.mode === 'playtest') {
         this.playtest.handleKeyUp(e.code);
       }

@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import concurrent.futures
 import contextlib
 import hashlib
 import json
@@ -146,6 +147,52 @@ def discover_arenas() -> list[str]:
     return ["rooms", "crate_yard", "temple", "pinball", "toaster"]
 
 
+PLAYED_DIR = REPLAYS_DIR / "played"
+HISTORY_FILE = PLAYED_DIR / "history.jsonl"
+
+
+_SAVE_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="replay-save")
+
+
+def save_played_game(env: Any, meta: dict[str, Any]) -> dict[str, Any] | None:
+    """Save a played match replay + one summary line in history.jsonl. Skips tiny games."""
+    try:
+        frames = getattr(env, "_replay_frames", None) or []
+        if len(frames) < 60:
+            return None
+        PLAYED_DIR.mkdir(parents=True, exist_ok=True)
+        last = frames[-1]
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(meta.get("bot_model", "")))
+        name = f"{stamp}_{meta.get('arena')}_{meta.get('bot_mode')}_{safe}.json"
+        env.save_replay(PLAYED_DIR / name)
+        players = last.get("players", [])
+        entry = {
+            **meta,
+            "file": f"/replays/played/{name}",
+            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "ticks": int(last.get("tick", len(frames))),
+            "kills": [int(p.get("kills", 0)) for p in players],
+            "alive": [bool(p.get("alive")) for p in players],
+        }
+        with HISTORY_FILE.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry) + "\n")
+        return entry
+    except Exception as exc:  # never break play because of saving
+        print(f"[history] save failed: {exc}")
+        return None
+
+
+def load_history() -> list[dict[str, Any]]:
+    if not HISTORY_FILE.is_file():
+        return []
+    out = []
+    for line in HISTORY_FILE.read_text(encoding="utf-8").splitlines():
+        with contextlib.suppress(json.JSONDecodeError):
+            out.append(json.loads(line))
+    return out[::-1]
+
+
 def _build_http_response(
     status: str,
     body: bytes,
@@ -204,6 +251,12 @@ async def serve_http(
 
     if path == "/api/arenas":
         body = json.dumps({"arenas": discover_arenas()}).encode("utf-8")
+        writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
+        await writer.drain()
+        return
+
+    if path == "/api/history":
+        body = json.dumps(load_history()).encode("utf-8")
         writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
         await writer.drain()
         return
@@ -379,10 +432,17 @@ async def handle_ws_playtest(
         selected_powerups: bool = False,
     ) -> tuple[Any, dict[str, Any], dict[str, Any], str, int, bool, bool]:
         mode_key, n_active, is_dummies = _resolve_bot_mode(selected_mode)
+        saved["done"] = False
+        saved["meta"] = {
+            "arena": selected_arena,
+            "bot_mode": selected_mode,
+            "bot_model": "builtin" if not is_dummies and n_active > 1 else "-",
+            "powerups": bool(selected_powerups),
+        }
         seed = random.randint(1, 2**31 - 1)
         env = env_cls(
             arena_id=selected_arena,
-            record_replay=False,
+            record_replay=True,
             active_players=n_active,
             powerups_enabled=selected_powerups,
         )
@@ -398,6 +458,23 @@ async def handle_ws_playtest(
                     bot.reset()
                 bots[agent_name] = bot
         return env, obs, bots, mode_key, n_active, is_dummies, resolved_powerups
+
+    saved: dict[str, Any] = {"done": False, "meta": {}}
+
+    def _save(env_obj: Any, winner: Any, how: str) -> None:
+        if saved["done"] or env_obj is None:
+            return
+        saved["done"] = True
+        meta = {
+            **saved["meta"],
+            "winner_id": winner,
+            "human_won": winner == 0,
+            "end": how,
+        }
+        # Writing a minute-long replay takes ~0.8 s of streaming json.dump. On the event loop that
+        # froze every live match on this server (lag spikes on each restart/finish/quit), so it runs
+        # on a worker thread; json.dump yields the GIL every few ms, so ticks keep their pace.
+        _SAVE_POOL.submit(save_played_game, env_obj, meta)
 
     async def recv_loop() -> None:
         nonlocal closed, latest_action, latest_seq
@@ -550,6 +627,7 @@ async def handle_ws_playtest(
                 arena_id = restart_req["arena"]
                 req_mode = restart_req["bot_mode"]
                 req_powerups = bool(restart_req["powerups_enabled"])
+                _save(env, None, "restarted")
                 env, obs, bots, bot_mode, active_players, passive_dummies, powerups_enabled = create_match(
                     arena_id,
                     req_mode,
@@ -642,6 +720,7 @@ async def handle_ws_playtest(
                 winner_id = _compute_winner(snapshot, active_players) if done else None
                 if done:
                     match_done = True
+                    _save(env, winner_id, "finished")
 
                 await send_ws_json(
                     writer,
@@ -669,6 +748,8 @@ async def handle_ws_playtest(
             await send_ws_json(writer, {"type": "error", "message": f"Playtest error: {exc}"})
     finally:
         closed = True
+        with contextlib.suppress(Exception):
+            _save(env, None, "quit")
         recv_task.cancel()
         if pad is not None:
             pad.remove_listener(_on_pad)
