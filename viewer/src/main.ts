@@ -212,6 +212,37 @@ class SpectatorApp {
   private btnLoadUrl = document.getElementById('btn-load-url') as HTMLButtonElement;
   private historySelect = document.getElementById('history-select') as HTMLSelectElement;
 
+  private historyRefreshPending = false;
+  private historyList = document.getElementById('history-list') as HTMLDivElement;
+  private historyCount = document.getElementById('history-count') as HTMLSpanElement;
+
+  private renderHistoryPanel(rows: Array<Record<string, unknown>>): void {
+    if (!this.historyList) return;
+    this.historyCount.textContent = String(rows.length);
+    if (!rows.length) {
+      this.historyList.innerHTML = '<div class="history-empty">Play a match — it saves here automatically.</div>';
+      return;
+    }
+    this.historyList.innerHTML = rows
+      .slice(0, 100)
+      .map((h) => {
+        const kills = (h.kills as number[] | undefined) ?? [];
+        const [cls, res] = h.human_won
+          ? ['win', 'WIN']
+          : h.end === 'finished'
+            ? ['loss', 'LOSS']
+            : ['other', String(h.end).toUpperCase()];
+        const secs = (Number(h.ticks) / 60).toFixed(1);
+        const vs = h.bot_mode === 'solo' ? 'solo' : `${h.bot_mode} · ${h.bot_model}`;
+        return `<button class="history-item" data-file="${h.file}">
+          <span class="history-res ${cls}">${res}</span>
+          <span><div>${vs}</div><div class="history-meta">${String(h.time).slice(5, 16)} · ${h.arena} · ${secs}s</div></span>
+          <span class="history-meta">${kills[0] ?? 0} KO</span>
+        </button>`;
+      })
+      .join('');
+  }
+
   private async refreshHistory(): Promise<void> {
     try {
       const rows = (await fetch('/api/history').then((r) => r.json())) as Array<Record<string, unknown>>;
@@ -222,6 +253,7 @@ class SpectatorApp {
         return `<option value="${h.file}">${label}</option>`;
       });
       this.historySelect.innerHTML = `<option value="">📜 Game history (${rows.length})…</option>` + opts.join('');
+      this.renderHistoryPanel(rows);
     } catch {
       /* no history endpoint */
     }
@@ -316,6 +348,13 @@ class SpectatorApp {
         this.showToast(`Powerups ${powerupsEnabled ? 'enabled' : 'disabled'}`, 1800);
       },
       onFrame: (frame, winnerId, done) => {
+        if (done && !this.historyRefreshPending) {
+          this.historyRefreshPending = true;
+          setTimeout(() => {
+            this.historyRefreshPending = false;
+            void this.refreshHistory();
+          }, 800);
+        }
         const now = performance.now();
         if (this.liveFrame) {
           // Smoothed arrival gap; clamp so a stall doesn't freeze the blend for long.
@@ -518,6 +557,16 @@ class SpectatorApp {
     });
 
     void this.refreshHistory();
+    this.historyList?.addEventListener('pointerenter', () => void this.refreshHistory());
+    this.historyList?.addEventListener('click', (e) => {
+      const item = (e.target as HTMLElement).closest('.history-item') as HTMLElement | null;
+      const url = item?.dataset.file;
+      if (!url) return;
+      this.historyList.querySelectorAll('.history-item').forEach((el) => el.classList.toggle('active', el === item));
+      this.urlInput.value = url;
+      void this.setMode('replay');
+      void this.loadReplayFromUrl(url);
+    });
     this.historySelect.addEventListener('pointerenter', () => void this.refreshHistory());
     this.historySelect.addEventListener('change', () => {
       const url = this.historySelect.value;
