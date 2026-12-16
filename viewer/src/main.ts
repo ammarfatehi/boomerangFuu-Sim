@@ -732,7 +732,16 @@ class SpectatorApp {
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) return;
+      const typing =
+        target instanceof HTMLInputElement && !['checkbox', 'range', 'button', 'radio'].includes(target.type);
+      if (typing) return;
+      // In Live Playtest the keyboard always drives the fighter: a dropdown, toggle or button
+      // that kept focus after a click used to swallow every key (or re-trigger on Space).
+      if (this.mode === 'playtest' && target && target !== document.body) {
+        (document.activeElement as HTMLElement | null)?.blur?.();
+      } else if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) {
+        return;
+      }
 
       if (e.code === 'Digit3') {
         e.preventDefault();
