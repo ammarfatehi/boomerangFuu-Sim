@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 PY = sys.executable
+EXTRA_TRAIN: list[str] = []  # --extra-train args appended to every train_ppo run (e.g. D47 --sd-curriculum)
 SCORE_REWARD = ["death=-0.15", "unarmed_death=-0.05", "throw_cost=0", "kill=0.333"]
 PATIENT_REWARD = ["death=-0.5", "unarmed_death=-0.15", "throw_cost=0", "kill=0.333"]
 COMMON = ["--lr", "1.5e-4", "--shaping-anneal", "0.0001", "--shaping-floor", "0.1", "--gamma", "0.998",
@@ -38,6 +39,7 @@ def train_cmd(out: str, init: str, pool: list[str], weights: list[float] | None,
            "--snapshot-prob", "1.0" if duel else "0.5", "--pool-ckpts", *pool, "--reward", *reward,
            "--ent", str(ent), "--critic-init", critic_init, "--critic-out", critic_out,
            "--critic-warmup-updates", "20", "--save-every-steps", "5000000", *COMMON]
+    cmd += EXTRA_TRAIN
     if weights:
         cmd += ["--pool-weights", *[f"{w:.4f}" for w in weights]]
     if duel:
@@ -74,13 +76,15 @@ def main() -> None:
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--start-main", default="runs/ppo_v2_ft5/final.pt")
     ap.add_argument("--round1-ea", default=None, help="Already-trained round-1 main-exploiter (skips EA_1)")
-    ap.add_argument("--expl-steps", type=int, default=10_000_000)
-    ap.add_argument("--main-steps", type=int, default=20_000_000)
+    ap.add_argument("--expl-steps", type=int, default=5_000_000)  # D47: was 10M
+    ap.add_argument("--main-steps", type=int, default=10_000_000)  # D47: was 20M
     ap.add_argument("--duel-episodes", type=int, default=200)
     ap.add_argument("--root", default="runs/league")
     ap.add_argument("--start-round", type=int, default=1)
     ap.add_argument("--extra-reward", nargs="*", default=[], help="KEY=VAL appended to every run's reward (e.g. D46 nav)")
+    ap.add_argument("--extra-train", default="", help="extra train_ppo args, one string (e.g. '--sd-curriculum 0.3 0 20')")
     args = ap.parse_args()
+    EXTRA_TRAIN.extend(args.extra_train.split())
     global SCORE_REWARD, PATIENT_REWARD
     SCORE_REWARD = SCORE_REWARD + list(args.extra_reward)
     PATIENT_REWARD = PATIENT_REWARD + list(args.extra_reward)

@@ -1979,6 +1979,14 @@ impl VecSimCore {
         }
     }
 
+    /// allen-bot D47: training-only sudden-death curriculum. With probability `prob` per episode
+    /// (sampled from the episode seed at reset), sudden death starts at U(lo_s, hi_s) instead of 45 s.
+    fn set_sd_curriculum(&mut self, prob: f32, lo_s: f32, hi_s: f32) {
+        for slot in &mut self.slots {
+            slot.world.sd_curriculum = (prob, lo_s, hi_s);
+        }
+    }
+
     fn get_observations<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f32>>> {
         let n = self.slots.len();
         let obs_stride = NUM_PLAYERS * self.obs_dim;

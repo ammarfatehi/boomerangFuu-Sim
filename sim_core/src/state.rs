@@ -855,6 +855,10 @@ pub struct SimWorld {
     /// LevelManager sudden-death boundary shrink state (LevelManager.cs:33-65, 151-174, 746-792).
     pub sd_shrinking: bool,
     pub sd_shrink_started: bool,
+    /// allen-bot D47 training-only sudden-death curriculum: (prob, lo_s, hi_s); prob 0 = off.
+    pub sd_curriculum: (f32, f32, f32),
+    /// Effective sudden-death start for this episode (< 0 = use constants).
+    pub sd_start_eff: f32,
     pub sd_shrink_timer: f32,
     pub sd_shrink_duration: f32,
     pub sd_start_bounds: Bounds,
@@ -932,6 +936,8 @@ impl SimWorld {
             update_dt: -1.0,
             sd_shrinking: false,
             sd_shrink_started: false,
+            sd_curriculum: (0.0, 0.0, 0.0),
+            sd_start_eff: -1.0,
             sd_shrink_timer: 0.0,
             sd_shrink_duration: 0.0,
             sd_start_bounds: live_bounds.clone(),
@@ -986,8 +992,15 @@ impl SimWorld {
         self.sd_shrinking
             || (self.active_players > 1
                 && !self.sd_shrink_started
-                && (self.tick as f32 * self.dt)
-                    >= self.constants.competition_rules.sudden_death_start_s)
+                && (self.tick as f32 * self.dt) >= self.sd_start_s())
+    }
+
+    pub fn sd_start_s(&self) -> f32 {
+        if self.sd_start_eff >= 0.0 {
+            self.sd_start_eff
+        } else {
+            self.constants.competition_rules.sudden_death_start_s
+        }
     }
 
     pub fn set_powerups_enabled(&mut self, enabled: bool) {
@@ -1051,6 +1064,20 @@ impl SimWorld {
         self.sd_start_bounds = self.arena.bounds.clone();
         self.sd_target_bounds = self.arena.bounds.clone();
         self.zone_radius = self.zone_initial_radius;
+        self.sd_start_eff = -1.0;
+        let (prob, lo, hi) = self.sd_curriculum;
+        if prob > 0.0 {
+            // splitmix64 on the seed: leaves self.rng untouched so default runs stay bit-identical
+            let mix = |mut z: u64| {
+                z = z.wrapping_add(0x9E3779B97F4A7C15);
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+                ((z ^ (z >> 31)) >> 11) as f32 / (1u64 << 53) as f32
+            };
+            if mix(seed ^ 0xD47) < prob {
+                self.sd_start_eff = lo + mix(seed ^ 0xD47D47) * (hi - lo);
+            }
+        }
         self.done = false;
         self.truncated = false;
         self.winner_id = None;
