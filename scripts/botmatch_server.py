@@ -247,6 +247,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     from training.bridge_obs import (
         BridgeObsConverter,
         bridge_tick_to_replay_frame,
+        identify_arena_from_tick,
         load_arena_dict,
         load_game_constants,
         resolve_arena_id,
@@ -301,7 +302,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     scores = [0] * n
     prev = [{"dash": False, "attack": False, "throw_held": False} for _ in range(n)]
     scene = None
-    conv = arena = None
+    conv = arena = aid = None
     cur_round = None
     in_round = False
     alive = [True] * n
@@ -421,6 +422,14 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             r = msg.get("round")
             playing = msg.get("game_state") == "Playing"
             if not in_round and playing and r != cur_round and all(st == "Alive" for st in states):
+                # The tick's scene name can be wrong (the game may load another level than the one it
+                # names): check the spawn positions and switch every bot to the arena really played.
+                real = identify_arena_from_tick(msg, scene)
+                if real is not None and real != aid:
+                    aid = real
+                    arena = load_arena_dict(aid)
+                    conv = BridgeObsConverter(arena, constants_dict=constants)
+                    await asyncio.to_thread(pool.set_arena, aid)
                 in_round, cur_round, alive, over_for = True, r, [True] * n, 0
                 elim, round_scores0 = [], list(scores)
                 moved, spawn_pos = False, None

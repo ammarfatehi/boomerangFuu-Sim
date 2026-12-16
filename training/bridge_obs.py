@@ -11,6 +11,7 @@ Aligns 1:1 with `sim_core/src/sim.rs::write_observations` and `sim_core/src/geom
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 from pathlib import Path
@@ -123,6 +124,64 @@ def load_arena_dict(scene_or_id: str, data_dir: str | Path | None = None) -> dic
     by_id, _ = _scan_arena_registry(data_dir)
     aid = resolve_arena_id(scene_or_id, data_dir=data_dir)
     return json.loads(by_id[aid].read_text(encoding="utf-8"))
+
+
+@functools.lru_cache(maxsize=4)
+def _arena_spawn_signature(data_dir: str | None = None) -> dict[str, tuple[list[tuple[float, float]], tuple[float, float]]]:
+    """arena_id -> (spawn points in Unity wu, sorted (w, h) of the arena bounds in wu)."""
+    by_id, _ = _scan_arena_registry(data_dir)
+    out: dict[str, tuple[list[tuple[float, float]], tuple[float, float]]] = {}
+    for aid, path in by_id.items():
+        a = json.loads(path.read_text(encoding="utf-8"))
+        sp = [arena_pos_to_unity_wu(float(s["x"]), float(s["y"]), a) for s in a.get("player_spawns", [])]
+        b = a.get("bounds") or {}
+        w = (float(b.get("max_x", 0.0)) - float(b.get("min_x", 0.0))) * PLAYER_DIAMETER_WU
+        h = (float(b.get("max_y", 0.0)) - float(b.get("min_y", 0.0))) * PLAYER_DIAMETER_WU
+        out[aid] = (sp, (min(w, h), max(w, h)))
+    return out
+
+
+def identify_arena_from_tick(
+    tick_msg: dict[str, Any],
+    hint: str | None = None,
+    *,
+    data_dir: str | Path | None = None,
+    tol_wu: float = 1.5,
+) -> str | None:
+    """Which arena a round-start BfuBridge tick is really on, from where the players spawned.
+
+    The tick's `scene` is not trustworthy: the mod names the level after the playlist entry it locked,
+    but the game can load a different level (seen live: asked for LevelRooms/LevelTemple, played the
+    square geometry; asked for LevelSquare, played rooms). Bots then raycast against the wrong walls.
+    At round start every player stands on a spawn point, so match those positions (and the bounds box
+    size when sent) against each arena's spawns. Returns the hint's id when it fits, else the best fit
+    within `tol_wu` mean distance, else None (positions don't look like spawns, e.g. mid-round).
+    """
+    pos = [p.get("pos") for p in tick_msg.get("players", []) if p.get("pos") is not None]
+    if not pos:
+        return None
+    bs = tick_msg.get("boundary_size")
+    live_wh = sorted((float(bs[0]), float(bs[1]))) if bs is not None and len(bs) >= 2 else None
+
+    def score(sp: list[tuple[float, float]], wh: tuple[float, float]) -> float:
+        if not sp:
+            return float("inf")
+        err = sum(min(math.dist((float(p[0]), float(p[1])), q) for q in sp) for p in pos) / len(pos)
+        if live_wh is not None and not tick_msg.get("is_shrinking"):
+            err += 0.25 * (abs(live_wh[0] - wh[0]) + abs(live_wh[1] - wh[1]))
+        return err
+
+    sig = _arena_spawn_signature(None if data_dir is None else str(data_dir))
+    hint_id = None
+    if hint:
+        try:
+            hint_id = resolve_arena_id(hint, data_dir=data_dir)
+        except ValueError:
+            hint_id = None
+    if hint_id in sig and score(*sig[hint_id]) <= tol_wu:
+        return hint_id
+    best = min(((score(*v), aid) for aid, v in sig.items()), default=(float("inf"), None))
+    return best[1] if best[0] <= tol_wu else None
 
 
 class _ShapeBatch:
