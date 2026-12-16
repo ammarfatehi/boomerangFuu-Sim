@@ -54,6 +54,8 @@ Settings shared by both PPO stages:
 4. **Export:** `python -m allen_bot.submission_v2 export runs/ppo_v2_ft1/final.pt allen_bot/weights_v2.npz`
 5. **Validate:** `python scripts/validate_agent.py --agent allen_bot.submission_v2:AllenBotV2 --with-env`
 
+Opponent pool for league training: see [OPPONENTS.md](OPPONENTS.md).
+
 ## History (newest first)
 
 | Date | Policy | Obs / arch | Change | vs aimbots | vs chasers | Verdict |
