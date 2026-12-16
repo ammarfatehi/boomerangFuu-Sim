@@ -53,22 +53,12 @@ const WALK_FORCE_UNARMED = 230 / WORLD_SCALE;
 const BASE_DRAG = 11.0;
 const TURN_RATE = 12.0;
 const MAX_PREDICT_S = 0.1;
-export const AIM_ROTATE_RAD_S = 7.0;
 
-export function normalizeAngle(rad: number): number {
+function normalizeAngle(rad: number): number {
   let a = rad % (Math.PI * 2);
   if (a > Math.PI) a -= Math.PI * 2;
   if (a <= -Math.PI) a += Math.PI * 2;
   return a;
-}
-
-/**
- * Advance the keyboard boomerang charge-aim angle smoothly by dt seconds.
- * turnDir = +1 rotates CCW (Left / A), -1 rotates CW (Right / D), 0 holds current angle.
- */
-export function stepChargeAimAngle(currentAngle: number, turnDir: number, dt: number): number {
-  if (turnDir === 0 || dt <= 0) return normalizeAngle(currentAngle);
-  return normalizeAngle(currentAngle + turnDir * AIM_ROTATE_RAD_S * dt);
 }
 
 export class PlaytestClient {
@@ -94,7 +84,6 @@ export class PlaytestClient {
   private p0Charging = false;
   private lastMoveAngle = 0;
   private chargeAimAngle: number | null = null;
-  private lastInputTimeMs = 0;
 
   // Low-latency input streaming + local movement prediction for player_0.
   private inputSeq = 0;
@@ -445,7 +434,6 @@ export class PlaytestClient {
     this.keys.clear();
     this.dashLatch = false;
     this.chargeAimAngle = null;
-    this.lastInputTimeMs = 0;
     this.p0Facing = null;
     this.p0BoomerangsHeld = 1;
     this.p0Charging = false;
@@ -549,7 +537,6 @@ export class PlaytestClient {
 
   private startInputLoop(): void {
     this.stopInputLoop();
-    this.lastInputTimeMs = performance.now();
     this.inputHistory = [];
     this.ackSeq = -1;
     this.lastSentKey = '';
@@ -564,11 +551,6 @@ export class PlaytestClient {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 
       const now = performance.now();
-      const dt =
-        this.lastInputTimeMs > 0
-          ? Math.min(0.05, Math.max(0, (now - this.lastInputTimeMs) / 1000))
-          : 0;
-      this.lastInputTimeMs = now;
 
       // When the server streams the controller natively, don't double-read it via the
       // (16 ms sampled) browser Gamepad API.
@@ -601,17 +583,19 @@ export class PlaytestClient {
         [mx, my] = this.screenToArenaDir(gp.stickX, gp.stickY);
         this.lastMoveAngle = Math.atan2(my, mx);
       } else if (throwHold >= 0.5 && (this.p0BoomerangsHeld > 0 || this.p0Charging)) {
-        // Continuous 360-degree rotational aiming while holding Space and armed:
-        // In Y-up sim coords (+X right, +Y up), +rad rotates CCW (Left/A) and -rad rotates CW (Right/D).
-        // Pure rotation is invariant under arena box_rot_deg. With no turn key held, hold current aim.
-        if (this.chargeAimAngle === null) {
-          this.chargeAimAngle = this.p0Facing !== null ? this.p0Facing : this.lastMoveAngle;
+        // Charging with the keyboard: held direction keys aim straight that way on screen (8-way,
+        // rotated into arena-local coords). With no key held, keep aiming where the fighter faced.
+        let sx = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
+        let sy = (upHeld ? 1 : 0) - (downHeld ? 1 : 0);
+        if (sx === 0 && sy === 0) {
+          sx = gp.dpadX;
+          sy = gp.dpadY;
         }
-        const turnLeft = leftHeld || gp.dpadX < -0.5;
-        const turnRight = rightHeld || gp.dpadX > 0.5;
-        const turnDir = (turnLeft ? 1 : 0) - (turnRight ? 1 : 0);
-        if (turnDir !== 0) {
-          this.chargeAimAngle = stepChargeAimAngle(this.chargeAimAngle, turnDir, dt);
+        if (sx !== 0 || sy !== 0) {
+          const [ax, ay] = this.screenToArenaDir(sx, sy);
+          this.chargeAimAngle = Math.atan2(ay, ax);
+        } else if (this.chargeAimAngle === null) {
+          this.chargeAimAngle = this.p0Facing !== null ? this.p0Facing : this.lastMoveAngle;
         }
         this.lastMoveAngle = this.chargeAimAngle;
         mx = Math.cos(this.chargeAimAngle);

@@ -1381,12 +1381,12 @@ export class ArenaRenderer3D {
       vis.spinGlow.group.visible = !isDropped && !b.explosive;
       if (vis.spinGlow.group.visible) vis.spinGlow.update(this.animTime, vis.hex, vis.aimPower);
 
-      // DiscTrail: faint soft puffs along the flight path
+      // DiscTrail: a darker shadow-like smear on the floor along the flight path
       if (!isDropped && !b.explosive && speed > 1.2) {
         const spacing = 0.18;
         const p = vis.root.position;
         if (!vis.lastPuff || vis.lastPuff.distanceTo(p) >= spacing) {
-          this.discFx.trailPuff(p.x, p.y - 0.03, p.z, vis.hex, vis.aimPower >= 1, spacing);
+          this.discFx.trailPuff(p.x, 0.015, p.z, vis.hex, vis.aimPower >= 1, spacing);
           vis.lastPuff = (vis.lastPuff ?? new THREE.Vector3()).copy(p);
         }
       } else vis.lastPuff = null;
