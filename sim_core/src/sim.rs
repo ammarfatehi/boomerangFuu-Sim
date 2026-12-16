@@ -321,7 +321,7 @@ impl SimWorld {
             if !self.players[i].alive {
                 continue;
             }
-            self.step_player_input_actions(i, actions[i], dt);
+            self.step_player_input_actions(i, actions[i], dt, update_dt);
         }
         // Position entering this FixedUpdate (either pos_{t-1} or ForgetPreviousTransforms snap).
         let mut post_update_pos = [(0.0f32, 0.0f32); NUM_PLAYERS];
@@ -643,7 +643,13 @@ impl SimWorld {
     }
 
     /// Mirrors `PlayerInput.Update()`: Attack -> Dash -> ThrowDisc/StopAiming/Aim/Retrieve.
-    fn step_player_input_actions(&mut self, idx: usize, act: ParsedAction, dt: f32) {
+    fn step_player_input_actions(
+        &mut self,
+        idx: usize,
+        act: ParsedAction,
+        dt: f32,
+        update_dt: f32,
+    ) {
         let d = self.world_scale();
         let speed_limit = self.actor_speed_limit();
         let caffeinated = self.players[idx].has_powerup(PowerUpKind::Caffeinated);
@@ -705,12 +711,18 @@ impl SimWorld {
                     + self.constants.slash.recovery_s;
 
                 let p = &mut self.players[idx];
+                // Player.Update() calls Attack() before Actor.Update() runs CooldownAttack(), so
+                // attackCooldownTimer and lungeCooldownTimer already decrement by 1 Update frame
+                // on the swing-start tick (r3_LevelRooms t192: atk_cd=0.6433, ll=0.4083, mt=0.1833).
+                let upd_scaled = update_dt * p.time_scaler;
                 p.is_cooling_attack = true;
-                p.slash_cd = slash_cd_dur;
+                p.slash_cd = (slash_cd_dur - upd_scaled).max(0.0);
                 p.slash_phase_timer = 0.0;
                 p.slash_total_duration = total_dur;
                 p.is_lunging = true;
-                p.lunge_lock_timer = lunge_cd_dur;
+                p.lunge_lock_timer = lunge_cd_dur - upd_scaled;
+                p.can_walk = false;
+                p.can_rotate = false;
                 p.lunge_timer = LUNGE_DURATION;
                 p.lunge_dir_x = lx;
                 p.lunge_dir_y = ly;
@@ -931,7 +943,7 @@ impl SimWorld {
                     let aim_start = self.constants.boomerang.min_charge_time_s;
                     let p = &mut self.players[idx];
                     p.charging = true;
-                    p.charge_timer += dt * p.time_scaler * charge_mult;
+                    p.charge_timer += update_dt * p.time_scaler * charge_mult;
                     // CRITICAL: IsAiming stays FALSE while aimTimer < aimStartTime (0.10s)!
                     if p.charge_timer >= aim_start {
                         p.is_aiming = true;
@@ -952,7 +964,7 @@ impl SimWorld {
                         let ret_dur = self.constants.boomerang.retrieve_charge_duration_s.max(1e-4);
                         if self.players[idx].retrieve_charge < 1.4 {
                             let ts = self.players[idx].time_scaler;
-                            self.players[idx].retrieve_charge += dt / ret_dur * ts;
+                            self.players[idx].retrieve_charge += update_dt / ret_dur * ts;
                         }
                         if first_press {
                             let px = self.players[idx].x;
@@ -6142,8 +6154,8 @@ mod tests {
         sact[0] = [1.0, 0.0, 0.0, 0.0, 1.0];
         ws.step(&sact);
         assert!(
-            (ws.players[0].slash_cd - 0.66).abs() < 1e-4,
-            "caffeinated slash CD must be 0.66s (Player.cs:2115 dead code), got {}",
+            (ws.players[0].slash_cd - (0.66 - ws.dt)).abs() < 1e-4,
+            "caffeinated slash CD must be 0.66s minus 1 Update frame (Player.cs:2115 dead code), got {}",
             ws.players[0].slash_cd
         );
 
