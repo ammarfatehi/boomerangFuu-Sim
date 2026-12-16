@@ -1,0 +1,158 @@
+"""League v1 orchestrator (D45): AlphaStar-lite league with PFSP, run unattended overnight.
+
+Each round r (main M_{r-1} -> M_r):
+  1. Exploiters, trained in parallel, all 1v1 from M_{r-1}'s weights:
+       EA_r  main-exploiter, score-aligned reward, vs frozen M_{r-1}
+       EB_r  main-exploiter, "patient" style (death -0.5),  vs frozen M_{r-1}
+       LE_r  league-exploiter (r >= 2), vs ALL past mains, PFSP-weighted
+  2. PFSP weights: duel M_{r-1} vs every pool member; weight = max(0.05, (1 - p_main_win)^2).
+  3. Main M_r: 6-player FFA from M_{r-1}; 50% of opponent seats from the weighted pool, rest scripted bots.
+  4. Eval: league_eval_v2 (vs bots, M_r vs M_{r-1}) + duel M_r vs this round's exploiters.
+Results append to runs/league/summary.jsonl. Shipping is decided by a human/agent afterwards.
+
+    python -m allen_bot.league_run --rounds 3 --start-main runs/ppo_v2_ft5/final.pt --round1-ea runs/league_expl1/final.pt
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+PY = sys.executable
+SCORE_REWARD = ["death=-0.15", "unarmed_death=-0.05", "throw_cost=0", "kill=0.333"]
+PATIENT_REWARD = ["death=-0.5", "unarmed_death=-0.15", "throw_cost=0", "kill=0.333"]
+COMMON = ["--lr", "1.5e-4", "--shaping-anneal", "0.0001", "--shaping-floor", "0.1", "--gamma", "0.998",
+          "--frame-skip", "2", "--privileged-critic", "--snapshot-every", "1000000000000", "--snapshot-max", "64"]
+
+
+def log(msg: str) -> None:
+    print(f"[league {time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def train_cmd(out: str, init: str, pool: list[str], weights: list[float] | None, reward: list[str], total: int,
+              duel: bool, critic_init: str, critic_out: str, ent: float) -> list[str]:
+    cmd = [PY, "-m", "allen_bot.train_ppo", "--total", str(total), "--out", out, "--init", init,
+           "--snapshot-prob", "1.0" if duel else "0.5", "--pool-ckpts", *pool, "--reward", *reward,
+           "--ent", str(ent), "--critic-init", critic_init, "--critic-out", critic_out,
+           "--critic-warmup-updates", "20", "--save-every-steps", "5000000", *COMMON]
+    if weights:
+        cmd += ["--pool-weights", *[f"{w:.4f}" for w in weights]]
+    if duel:
+        cmd += ["--active-players", "2", "--learner-seats", "1", "--envs", "384"]
+    else:
+        cmd += ["--active-players", "6", "--learner-seats", "3", "--envs", "128"]
+    return cmd
+
+
+def run_parallel(jobs: dict[str, list[str]], logdir: Path) -> None:
+    procs = {}
+    for name, cmd in jobs.items():
+        fh = open(logdir / f"{name}.log", "w")
+        log(f"start {name}")
+        procs[name] = (subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT), fh)
+    for name, (p, fh) in procs.items():
+        rc = p.wait()
+        fh.close()
+        log(f"done {name} rc={rc}")
+        if rc != 0:
+            raise RuntimeError(f"{name} failed (rc={rc}); see {logdir / (name + '.log')}")
+
+
+def duel(a: str, b: str, episodes: int) -> dict:
+    from allen_bot.duel_eval import duel as _duel
+
+    r = _duel(a, b, episodes=episodes, envs=128)
+    r["p"] = float(r["a_win"].split("%")[0]) / 100.0
+    return r
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--start-main", default="runs/ppo_v2_ft5/final.pt")
+    ap.add_argument("--round1-ea", default=None, help="Already-trained round-1 main-exploiter (skips EA_1)")
+    ap.add_argument("--expl-steps", type=int, default=10_000_000)
+    ap.add_argument("--main-steps", type=int, default=20_000_000)
+    ap.add_argument("--duel-episodes", type=int, default=200)
+    ap.add_argument("--root", default="runs/league")
+    ap.add_argument("--start-round", type=int, default=1)
+    args = ap.parse_args()
+
+    root = Path(args.root)
+    root.mkdir(parents=True, exist_ok=True)
+    state_path = root / "state.json"
+    state = json.loads(state_path.read_text()) if state_path.exists() else {
+        "mains": [args.start_main], "exploiters": []}
+
+    for r in range(args.start_round, args.start_round + args.rounds):
+        main_prev = state["mains"][-1]
+        rd = root / f"r{r}"
+        rd.mkdir(exist_ok=True)
+        log(f"=== round {r}: main {main_prev} ===")
+
+        # 1. exploiters (parallel)
+        jobs: dict[str, list[str]] = {}
+        new_expl: list[str] = []
+        if r == 1 and args.round1_ea:
+            new_expl.append(args.round1_ea)
+        else:
+            jobs["EA"] = train_cmd(str(rd / "EA"), main_prev, [main_prev], None, SCORE_REWARD, args.expl_steps,
+                                   True, "runs/shared_critic_v2_r2.pt", str(rd / "critic_EA.pt"), 0.003)
+            new_expl.append(str(rd / "EA" / "final.pt"))
+        jobs["EB"] = train_cmd(str(rd / "EB"), main_prev, [main_prev], None, PATIENT_REWARD, args.expl_steps,
+                               True, "runs/shared_critic_v2_r2.pt", str(rd / "critic_EB.pt"), 0.003)
+        new_expl.append(str(rd / "EB" / "final.pt"))
+        if len(state["mains"]) >= 2:
+            mains = state["mains"]
+            mw = [max(0.05, (1.0 - duel(main_prev, m, args.duel_episodes)["p"]) ** 2) if m != main_prev else 1.0
+                  for m in mains]
+            jobs["LE"] = train_cmd(str(rd / "LE"), main_prev, mains, mw, SCORE_REWARD, args.expl_steps,
+                                   True, "runs/shared_critic_v2_r2.pt", str(rd / "critic_LE.pt"), 0.003)
+            new_expl.append(str(rd / "LE" / "final.pt"))
+        run_parallel(jobs, rd)
+        for ck in new_expl:  # e.g. round-1 EA trained by a separate process
+            while not Path(ck).exists():
+                log(f"waiting for {ck}")
+                time.sleep(60)
+        state["exploiters"] += new_expl
+
+        # 2. PFSP weights for the main's pool
+        pool = state["exploiters"] + state["mains"]
+        pfsp = []
+        for ck in pool:
+            d = duel(main_prev, ck, args.duel_episodes)
+            w = max(0.05, (1.0 - d["p"]) ** 2)
+            pfsp.append({"ckpt": ck, "main_win": d["a_win"], "weight": round(w, 4)})
+            log(f"pfsp {ck}: main wins {d['a_win']} -> w {w:.3f}")
+        (rd / "pfsp.json").write_text(json.dumps(pfsp, indent=2))
+
+        # 3. main
+        main_out = rd / "M"
+        run_parallel({"M": train_cmd(str(main_out), main_prev, pool, [p["weight"] for p in pfsp], SCORE_REWARD,
+                                     args.main_steps, False, "runs/shared_critic_v2_r2.pt",
+                                     "runs/shared_critic_v2_r2.pt", 0.001)}, rd)
+        new_main = str(main_out / "final.pt")
+
+        # 4. eval
+        subprocess.run([PY, "-m", "allen_bot.league_eval_v2", "--ckpts", main_prev, new_main, "--min-episodes", "200",
+                        "--out", str(rd / "league_eval.json")], check=False,
+                       stdout=open(rd / "league_eval.log", "w"), stderr=subprocess.STDOUT)
+        duels = [duel(new_main, e, args.duel_episodes) for e in new_expl]
+        duels_prev = [duel(main_prev, e, args.duel_episodes) for e in new_expl]
+        head2head = duel(new_main, main_prev, args.duel_episodes)
+        row = {"round": r, "main_prev": main_prev, "main": new_main, "exploiters": new_expl,
+               "prev_vs_expl": [d["a_win"] for d in duels_prev], "new_vs_expl": [d["a_win"] for d in duels],
+               "new_vs_prev_1v1": head2head["a_win"], "pfsp": pfsp}
+        with open(root / "summary.jsonl", "a") as fh:
+            fh.write(json.dumps(row) + "\n")
+        log(f"round {r} summary: {json.dumps(row)}")
+
+        state["mains"].append(new_main)
+        state_path.write_text(json.dumps(state, indent=2))
+
+
+if __name__ == "__main__":
+    main()
