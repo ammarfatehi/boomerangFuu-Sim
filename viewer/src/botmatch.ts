@@ -103,7 +103,7 @@ export class BotMatchController {
   private buildSidebar(): void {
     const p = el('div', 'panel bm-panel');
     p.innerHTML = `
-      <div class="panel-header"><h2>Bot Match</h2><span class="hint">FFA</span></div>
+      <div class="panel-header"><h2>Bot Match</h2><span class="hint">1v1 · FFA</span></div>
       <div class="bm-subtabs" role="tablist">
         <button data-sub="watch" class="subtab-btn">👀 Watch (sim)</button>
         <button data-sub="live" class="subtab-btn">🎮 Real game</button>
@@ -617,7 +617,7 @@ export class BotMatchController {
     this.batchView.innerHTML = `
       <div class="bm-b-head">
         <h2>Batch · ${p.games.toLocaleString()} / ${p.total.toLocaleString()} rounds</h2>
-        <div class="bm-b-sub">${p.done ? 'Done' : `${rate.toFixed(1)} rounds/s · ~${Math.ceil(eta)} s left`} · ${p.elapsed.toFixed(0)} s · ${n}-player FFA · ${p.draws} draws · avg ${(p.ticks_sum / g / 60).toFixed(1)} s per round</div>
+        <div class="bm-b-sub">${p.done ? 'Done' : `${rate.toFixed(1)} rounds/s · ~${Math.ceil(eta)} s left`} · ${p.elapsed.toFixed(0)} s · ${n === 2 ? "1v1" : `${n}-player FFA`} · ${p.draws} draws · avg ${(p.ticks_sum / g / 60).toFixed(1)} s per round</div>
         <div class="bm-b-progress"><div style="width:${(p.games / p.total) * 100}%"></div></div>
       </div>
       <section><h3>Win rate <span class="hint">bars = share of rounds won · whiskers = 95% interval</span></h3>

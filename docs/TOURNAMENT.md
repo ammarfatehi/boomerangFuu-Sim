@@ -113,7 +113,8 @@ http://127.0.0.1:8765/?mode=botmatch. Your bot is in every seat's list there:
    python -m tournament --config tournament/event_config.json --mode bracket --backend live --seed-from replays/tournaments/event_duel_sim
    python -m tournament --config tournament/event_config.json --mode ffa     --backend live
    ```
-   Standings land in `replays/tournaments/<name>_<mode>_<backend>/standings.md`.
+   Standings land in `replays/tournaments/<name>_<mode>_<backend>/standings.md`. Real-game kill counts are
+   only tracked under `live.victory: "kills"`, so they read 0 under the default.
    Real-game matches take about 40 s per round: a first-to-3 duel takes 2–4 min, a first-to-5 FFA about 6–10 min.
 4. To show a single match with the full round animation instead, use the Bot Match tab's
    **Real game** sub-tab with the same bots.

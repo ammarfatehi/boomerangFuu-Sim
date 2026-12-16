@@ -260,8 +260,12 @@ def standings(mode: str, results: list[dict], names: list[str]) -> list[dict]:
     return sorted(out, key=key, reverse=True)
 
 
-def format_table(mode: str, rows: list[dict]) -> str:
-    if mode == "ffa":
+def format_table(mode: str, rows: list[dict], live: bool = False) -> str:
+    if mode == "ffa" and not live:
+        hdr = "| # | Bot | Points | Round wins | Rounds | Avg place | Kills |\n|---|---|---|---|---|---|---|"
+        body = [f"| {i} | {r['name']} | {r['points']} | {r['round_wins']} | {r['rounds']} | {r['avg_place']} | {r['kills']} |"
+                for i, r in enumerate(rows, 1)]
+    elif mode == "ffa":
         hdr = ("| # | Bot | Match wins | Game pts | Place pts | Round wins | Rounds | Avg place | Kills |\n"
                "|---|---|---|---|---|---|---|---|---|")
         body = [f"| {i} | {r['name']} | {r['match_wins']} | {r['game_points']} | {r['points']} | {r['round_wins']} | "
@@ -388,7 +392,7 @@ def run(args: Any) -> dict:
     table = standings(mode, results, names)
     payload: dict[str, Any] = {"name": cfg.get("name"), "mode": mode, "backend": backend_name,
                                "arenas": arenas, "standings": table, "matches": len(results)}
-    md = [f"# {cfg.get('name', 'Tournament')}: {mode} ({backend_name})", "", format_table(mode, table)]
+    md = [f"# {cfg.get('name', 'Tournament')}: {mode} ({backend_name})", "", format_table(mode, table, live=backend_name == "live")]
     if mode == "bracket":
         champ = results[-1]["winner"] if results else names[0]
         payload["champion"] = champ

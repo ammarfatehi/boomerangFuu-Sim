@@ -108,11 +108,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Build an event config from submissions/.")
     ap.add_argument("--out", default=str(REPO_ROOT / "tournament" / "event_config.json"))
     ap.add_argument("--name", default="event")
+    ap.add_argument("--dir", default=str(SUBMISSIONS_DIR), help="submissions folder (default: submissions/)")
     ap.add_argument("--builtins", action="store_true", help="also enter the built-in bots (as baselines)")
     ap.add_argument("--local", action="store_true", help="also enter bots from bots.local.json")
     ap.add_argument("--validate", action="store_true", help="load + validate every bot now")
     a = ap.parse_args(argv)
-    ents, problems = find_submissions()
+    ents, problems = find_submissions(Path(a.dir))
     if a.local:
         ents = local_entries() + ents
     if a.builtins:
@@ -125,6 +126,8 @@ def main(argv: list[str] | None = None) -> int:
         from training.agents import load_agent
 
         for e in ents:
+            if e["spec"].startswith("bot:"):
+                continue  # built-in baselines are random by design (they'd fail determinism); trusted
             if e.get("path") and e["path"] not in sys.path:
                 sys.path.append(e["path"])
             try:
