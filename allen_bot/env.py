@@ -21,7 +21,7 @@ from bfu_sim._sim_core import VecSimCore
 from training.map_info import build_map_info
 from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
-from allen_bot.features import FeatureExtractor
+from allen_bot.features import FeatureExtractor, oob_side_277
 from allen_bot.physics import ArenaWalls
 from allen_bot.privileged import PRIV_TOTAL_DIM, PrivilegedTracker, build_arena_meta
 from allen_bot.reward import RewardCfg, potential, sparse
@@ -66,6 +66,7 @@ class AllenVecEnv:
         active_players: int = 6,
         track_nav: bool = False,
         sd_curriculum: tuple[float, float, float] | None = None,
+        oob_feats: bool = False,
     ) -> None:
         self.active_players = int(active_players)
         const, jsons, self.arena_wh = load_world()
@@ -81,7 +82,7 @@ class AllenVecEnv:
             raise ValueError("use_features=True requires obs_version=2")
         self.N, self.L = num_envs, learner_seats
         self.num_agents = num_envs * learner_seats
-        self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip) if self.use_features else None
+        self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats) if self.use_features else None
         self.obs_dim = self.fe.total_dim if self.fe is not None else self.raw_obs_dim
         self.priv_dim = PRIV_TOTAL_DIM
         self.priv = PrivilegedTracker(num_envs=num_envs, learner_seats=learner_seats, arena_meta=self.arena_meta)
@@ -115,7 +116,10 @@ class AllenVecEnv:
         self.snap_act = np.zeros((num_envs, 6, 5), dtype=np.float32)
         for e in range(num_envs):
             self._draw_opponents(e)
-        self.obs = self._adapt(np.asarray(self.vec.get_observations()))
+        _raw0 = np.asarray(self.vec.get_observations())
+        self.oob_side = oob_side_277(_raw0)  # D48: (N, 6, 11) fields the 269 adapter drops
+        self._oob_side_next = self.oob_side
+        self.obs = self._adapt(_raw0)
         self.alive = np.ones((num_envs, learner_seats), dtype=bool)
         # In obs v2, cooldowns are hidden; track visible dashing/slashing rising edges for AimBot opponents.
         self._opp_dash_cd = np.zeros((num_envs, 6), dtype=np.float32)
@@ -171,6 +175,7 @@ class AllenVecEnv:
             arena_walls=self.arena_walls,
             arena_indices=ai_rep,
             arena_centers=c_rep,
+            oob_side=self.oob_side[:, : self.L].reshape(-1, self.oob_side.shape[-1]),
         )
         return self._feat_obs
 
@@ -268,6 +273,7 @@ class AllenVecEnv:
         bt[is_aim | self.is_snap] = 0
         out = [np.asarray(x) for x in self.vec.step(acts, bt)]
         if self.obs_version == 2:
+            self._oob_side_next = oob_side_277(out[0])
             out[0] = self._adapt(out[0])
             out[7] = self._adapt(out[7])
         return out
@@ -366,6 +372,7 @@ class AllenVecEnv:
             self.alive &= ~newly_dead
             ended |= fin
             self.obs = obs2.copy()
+            self.oob_side = self._oob_side_next
             self._update_opp_cooldowns(obs2, fin)
             self.priv.on_tick(obs2, alive2, stats, fin, live)
         alive_end = self.alive & ~ended[:, None]

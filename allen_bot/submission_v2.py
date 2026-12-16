@@ -25,7 +25,7 @@ for _v in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS"):
 
 import numpy as np
 
-from allen_bot.features import adapt_obs_277
+from allen_bot.features import OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
 from allen_bot.features import (
     DISC_FEAT_DIM,
     DISC_SLICE_END,
@@ -112,7 +112,9 @@ class AllenBotV2:
         self._arena_center = np.array([[0.0, 0.0]], dtype=np.float32)
         self._arena_walls: ArenaWalls | None = None
 
-        self.fe = FeatureExtractor(num_agents=1, frame_skip=self.frame_skip)
+        # D48: OOB-input weights have a wider self encoder (SELF_ENV_DIM + OOB_SELF_W rows after transpose)
+        self.oob = self.w["actor_enc.self_enc.0.weight"].shape[0] == SELF_ENV_DIM + OOB_SELF_W
+        self.fe = FeatureExtractor(num_agents=1, frame_skip=self.frame_skip, oob=self.oob)
         self.reset()
 
     def reset(self) -> None:
@@ -166,6 +168,9 @@ class AllenBotV2:
         opp_e = (opp[:, 4] > 0.5).astype(np.float32)
         disc = feat[DISC_SLICE_START:DISC_SLICE_END].reshape(N_DISC, DISC_FEAT_DIM)
         disc_e = (disc[:, 6] > 0.5).astype(np.float32)
+        if self.oob:
+            me_env = np.concatenate([me_env, feat[OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]])
+            opp = np.concatenate([opp, feat[OOB_OPP_START:].reshape(N_OPP, OOB_OPP_W)], axis=-1)
 
         opp_pool, opp_h = self._entity("actor_enc.opp_enc", opp, opp_e)
         disc_pool, disc_h = self._entity("actor_enc.disc_enc", disc, disc_e)
@@ -181,8 +186,10 @@ class AllenBotV2:
         return [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
 
     def logits(self, obs: np.ndarray) -> list[np.ndarray]:
+        raw = np.asarray(obs, dtype=np.float32).reshape(-1)
+        side = np.nan_to_num(oob_side_277(raw))[None, :] if self.oob else None
         obs = np.clip(
-            np.nan_to_num(adapt_obs_277(np.asarray(obs, dtype=np.float32).reshape(-1), self._arena_wh), nan=0.0, posinf=10.0, neginf=-10.0),
+            np.nan_to_num(adapt_obs_277(raw, self._arena_wh), nan=0.0, posinf=10.0, neginf=-10.0),
             -10.0,
             10.0,
         )
@@ -191,6 +198,7 @@ class AllenBotV2:
             self._arena_wh,
             arena_walls=self._arena_walls,
             arena_centers=self._arena_center,
+            oob_side=side,
         )[0]
         return self.logits_from_features(feat)
 

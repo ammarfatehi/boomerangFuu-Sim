@@ -49,7 +49,8 @@ def eval_v2_ckpt(
 
     dev = torch.device("cuda" if (device == "auto" and torch.cuda.is_available()) else ("cpu" if device == "auto" else device))
     sd = torch.load(ckpt, map_location=dev, weights_only=True)
-    pol = AllenPolicy(hidden=HIDDEN, critic_priv_dim=0).to(dev)
+    from allen_bot.features import TOTAL_FEAT_DIM_OOB
+    pol = AllenPolicy(hidden=HIDDEN, obs_dim=TOTAL_FEAT_DIM_OOB, critic_priv_dim=0).to(dev)  # D48: 770 ckpts zero-padded
     pol.load_actor_state_dict(sd)
     pol.eval()
 
@@ -63,6 +64,7 @@ def eval_v2_ckpt(
         frame_skip=frame_skip,
         obs_version=2,
         use_features=True,
+        oob_feats=True,  # D48: old 770 ckpts are zero-padded on load, so this is exact for them
     )
     env.shaping_scale = 0.0
     obs = env.reset()

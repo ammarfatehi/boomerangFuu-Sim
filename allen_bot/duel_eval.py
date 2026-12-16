@@ -31,7 +31,8 @@ def _load(path: str, env: AllenVecEnv, device: str) -> AllenPolicy:
 @torch.no_grad()
 def duel(a: str, b: str, episodes: int = 400, envs: int = 128, seed: int = 4321, device: str | None = None) -> dict:
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=2, seed=seed, obs_version=2, track_nav=True)
+    env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=2, seed=seed, obs_version=2, track_nav=True,
+                      oob_feats=True)  # D48: old 770 ckpts are zero-padded, so this is exact for them
     env.shaping_scale = 0.0
     pa = _load(a, env, device)
     pool = SnapshotPool(_load(b, env, device), device, seed=seed)

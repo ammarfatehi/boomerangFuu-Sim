@@ -29,6 +29,11 @@ from allen_bot.features import (
     OPP_SLICE_START,
     SELF_ENV_DIM,
     TOTAL_FEAT_DIM,
+    TOTAL_FEAT_DIM_OOB,
+    OOB_SELF_W,
+    OOB_OPP_W,
+    OOB_SELF_START,
+    OOB_OPP_START,
 )
 from allen_bot.privileged import (
     PRIV_DISC_DIM,
@@ -79,15 +84,17 @@ class ObsV2Encoder(nn.Module):
         super().__init__()
         self.obs_dim = obs_dim
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
+        self.oob = False
         if self.is_raw_v2:
             self_in = SELF_RAW_W + ENV_RAW_W
             opp_in = OPP_RAW_FEAT_W
             disc_in = DISC_RAW_FEAT_W
         else:
-            if obs_dim != TOTAL_FEAT_DIM:
-                raise ValueError(f"Unsupported obs_dim={obs_dim}; expected {TOTAL_FEAT_DIM} or {OBS_DIM_V2}")
-            self_in = SELF_ENV_DIM
-            opp_in = OPP_FEAT_DIM
+            if obs_dim not in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB):
+                raise ValueError(f"Unsupported obs_dim={obs_dim}; expected {TOTAL_FEAT_DIM}, {TOTAL_FEAT_DIM_OOB} or {OBS_DIM_V2}")
+            self.oob = obs_dim == TOTAL_FEAT_DIM_OOB
+            self_in = SELF_ENV_DIM + (OOB_SELF_W if self.oob else 0)
+            opp_in = OPP_FEAT_DIM + (OOB_OPP_W if self.oob else 0)
             disc_in = DISC_FEAT_DIM
 
         self.opp_enc = EntityEncoder(opp_in, emb)
@@ -114,6 +121,9 @@ class ObsV2Encoder(nn.Module):
             opp_exists = opp[:, :, 4] > 0.5
             disc = obs[:, DISC_SLICE_START:DISC_SLICE_END].reshape(B, N_DISC, DISC_FEAT_DIM)
             disc_exists = disc[:, :, 6] > 0.5
+            if self.oob:  # D48: OOB tail appended last on each entity input (zero-init columns on warm start)
+                me_env = torch.cat([me_env, obs[:, OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]], dim=-1)
+                opp = torch.cat([opp, obs[:, OOB_OPP_START:].reshape(B, N_OPP, OOB_OPP_W)], dim=-1)
 
         opp_pool, opp_h = self.opp_enc(opp, opp_exists)
         disc_pool, disc_h = self.disc_enc(disc, disc_exists)
@@ -139,6 +149,7 @@ class PrivilegedObsV2Encoder(nn.Module):
         self.obs_dim = obs_dim
         self.priv_dim = priv_dim
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
+        self.oob = False
         if priv_dim != PRIV_TOTAL_DIM:
             raise ValueError(f"Unsupported priv_dim={priv_dim}; expected {PRIV_TOTAL_DIM}")
         if self.is_raw_v2:
@@ -146,10 +157,11 @@ class PrivilegedObsV2Encoder(nn.Module):
             opp_in = OPP_RAW_FEAT_W + PRIV_OPP_DIM
             disc_in = DISC_RAW_FEAT_W + PRIV_DISC_DIM
         else:
-            if obs_dim != TOTAL_FEAT_DIM:
-                raise ValueError(f"Unsupported obs_dim={obs_dim}; expected {TOTAL_FEAT_DIM} or {OBS_DIM_V2}")
-            self_in = SELF_ENV_DIM + PRIV_SELF_DIM
-            opp_in = OPP_FEAT_DIM + PRIV_OPP_DIM
+            if obs_dim not in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB):
+                raise ValueError(f"Unsupported obs_dim={obs_dim}; expected {TOTAL_FEAT_DIM}, {TOTAL_FEAT_DIM_OOB} or {OBS_DIM_V2}")
+            self.oob = obs_dim == TOTAL_FEAT_DIM_OOB
+            self_in = SELF_ENV_DIM + PRIV_SELF_DIM + (OOB_SELF_W if self.oob else 0)
+            opp_in = OPP_FEAT_DIM + PRIV_OPP_DIM + (OOB_OPP_W if self.oob else 0)
             disc_in = DISC_FEAT_DIM + PRIV_DISC_DIM
 
         self.opp_enc = EntityEncoder(opp_in, emb)
@@ -185,6 +197,9 @@ class PrivilegedObsV2Encoder(nn.Module):
         opp_cat = torch.cat([opp, priv_opp], dim=-1)
         disc_cat = torch.cat([disc, priv_disc], dim=-1)
         me_cat = torch.cat([me_env, priv_self], dim=-1)
+        if self.oob:  # D48: appended after priv so warm-start padding is the last columns
+            me_cat = torch.cat([me_cat, obs[:, OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]], dim=-1)
+            opp_cat = torch.cat([opp_cat, obs[:, OOB_OPP_START:].reshape(B, N_OPP, OOB_OPP_W)], dim=-1)
 
         opp_pool, opp_h = self.opp_enc(opp_cat, opp_exists)
         disc_pool, disc_h = self.disc_enc(disc_cat, disc_exists)
@@ -216,8 +231,13 @@ class AllenPolicy(nn.Module):
     def actor_state_dict(self) -> dict[str, torch.Tensor]:
         return {k: v for k, v in self.state_dict().items() if k.startswith(("actor_enc.", "actor_heads."))}
 
+    def load_state_dict(self, state_dict, strict: bool = True, assign: bool = False):
+        """D48: transparently zero-pad 770-input checkpoints into an OOB-input (787) policy."""
+        return super().load_state_dict(widen_state_dict_oob(dict(state_dict), self), strict=strict, assign=assign)
+
     def load_actor_state_dict(self, sd: dict[str, torch.Tensor]) -> None:
         """Load actor weights from either an actor-only dict or a full AllenPolicy state_dict."""
+        sd = widen_state_dict_oob(sd, self)
         actor_sd = {k: v for k, v in sd.items() if k.startswith(("actor_enc.", "actor_heads."))}
         if not actor_sd:
             raise ValueError("No actor_enc / actor_heads keys found in checkpoint")
@@ -252,6 +272,10 @@ class AllenPolicy(nn.Module):
             b_obs = bundle.get("obs_dim", self.obs_dim)
             b_priv = bundle.get("critic_priv_dim", self.critic_priv_dim)
             b_hid = bundle.get("hidden", self.hidden_size)
+            widen = b_obs == TOTAL_FEAT_DIM and self.obs_dim == TOTAL_FEAT_DIM_OOB  # D48 zero-pad warm start
+            if widen:
+                b_obs, load_opt = self.obs_dim, False  # Adam moments no longer match the padded shapes
+                bundle = dict(bundle, critic_enc=widen_state_dict_oob(bundle["critic_enc"], self.critic_enc))
             if (b_obs, b_priv, b_hid) != (self.obs_dim, self.critic_priv_dim, self.hidden_size):
                 raise ValueError(
                     f"Critic checkpoint shape mismatch: ckpt=(obs={b_obs}, priv={b_priv}, hid={b_hid}) "
@@ -266,6 +290,7 @@ class AllenPolicy(nn.Module):
                     pass
             return int(bundle.get("steps_trained", 0))
         # Fallback: full policy state_dict
+        bundle = widen_state_dict_oob(bundle, self)
         crit_sd = {k: v for k, v in bundle.items() if k.startswith(("critic_enc.", "critic_head."))}
         if not crit_sd:
             raise ValueError("No critic weights found in checkpoint")
@@ -309,3 +334,18 @@ class AllenPolicy(nn.Module):
 
     def forward(self, obs: torch.Tensor, priv: torch.Tensor | None = None):
         return self.actor_logits(obs), self.get_value(obs, priv=priv)
+
+
+def widen_state_dict_oob(sd: dict, model: nn.Module) -> dict:
+    """D48 warm start: pad an old (770-input) state dict to `model`'s wider OOB input layers with ZERO columns,
+    so the widened net computes exactly the old function until training uses the new inputs."""
+    tgt = model.state_dict()
+    out = {}
+    for k, v in sd.items():
+        if k in tgt and tgt[k].shape != v.shape and v.dim() == 2 and tgt[k].shape[0] == v.shape[0] \
+                and tgt[k].shape[1] > v.shape[1]:
+            pad = torch.zeros(v.shape[0], tgt[k].shape[1] - v.shape[1], dtype=v.dtype, device=v.device)
+            out[k] = torch.cat([v, pad], dim=1)
+        else:
+            out[k] = v
+    return out
