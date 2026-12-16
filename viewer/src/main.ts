@@ -415,8 +415,14 @@ class SpectatorApp {
       return;
     }
 
-    if (urlMode === 'playtest') {
-      await this.setMode('playtest');
+    let savedMode: string | null = null;
+    try {
+      savedMode = localStorage.getItem('bfu.mode');
+    } catch {
+      /* storage blocked */
+    }
+    if (urlMode === 'playtest' || (!urlMode && !replayUrl && savedMode === 'playtest')) {
+      await this.setMode('playtest', false);
       const arenaParam = params.get('arena');
       if (arenaParam && [...this.arenaSelect.options].some((o) => o.value === arenaParam)) {
         this.arenaSelect.value = arenaParam;
@@ -426,6 +432,7 @@ class SpectatorApp {
         const low = puParam.trim().toLowerCase();
         this.syncPowerupsUI(!['0', 'false', 'off', 'no'].includes(low));
       }
+      this.connectPlaytest();
       return;
     }
 
@@ -635,7 +642,7 @@ class SpectatorApp {
     });
     this.btnGalPlayMap.addEventListener('click', async () => {
       const targetId = this.galSelectedMapId;
-      await this.setMode('playtest');
+      await this.setMode('playtest', false);
       if ([...this.arenaSelect.options].some((o) => o.value === targetId)) {
         this.arenaSelect.value = targetId;
       }
@@ -674,11 +681,7 @@ class SpectatorApp {
     // Playtest UI buttons & dropdowns (blur after interaction so Space/Arrows control the fighter cleanly)
     this.btnWsConnect.addEventListener('click', () => {
       this.btnWsConnect.blur();
-      this.playtest.connect(
-        this.arenaSelect.value,
-        this.getSelectedBotMode(),
-        this.livePowerupsEnabled,
-      );
+      this.connectPlaytest();
     });
     this.btnWsRestart.addEventListener('click', () => {
       this.btnWsRestart.blur();
@@ -836,8 +839,17 @@ class SpectatorApp {
     this.powerupLegendGrid.classList.toggle('legend-disabled', showDisabled);
   }
 
-  private async setMode(next: AppMode): Promise<void> {
+  private connectPlaytest(): void {
+    this.playtest.connect(this.arenaSelect.value, this.getSelectedBotMode(), this.livePowerupsEnabled);
+  }
+
+  private async setMode(next: AppMode, autoConnect = true): Promise<void> {
     this.mode = next;
+    try {
+      localStorage.setItem('bfu.mode', next);
+    } catch {
+      /* storage blocked */
+    }
     this.tabReplay.classList.toggle('active', next === 'replay');
     this.tabPlaytest.classList.toggle('active', next === 'playtest');
     this.tabGallery.classList.toggle('active', next === 'gallery');
@@ -870,6 +882,8 @@ class SpectatorApp {
         .map((a) => `<option value="${a}"${a === selected ? ' selected' : ''}>${a}</option>`)
         .join('');
       this.arenaSelect.value = selected;
+      // Start a match straight away instead of waiting for Connect & Play.
+      if (autoConnect && !this.playtest.connected) this.connectPlaytest();
     } else if (next === 'gallery') {
       if (this.webglAvailable && this.galleryTab !== 'maps') {
         this.setViewMode('3d', false);
