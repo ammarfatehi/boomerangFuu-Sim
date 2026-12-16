@@ -2672,6 +2672,7 @@ impl SimWorld {
                         && self.players[idx].invuln_timer <= 0.0
                         && !self.players[idx].has_powerup(PowerUpKind::Shield);
                     if b.state != BoomerangState::Dropped
+                        && !b.projectile_started_dropped
                         && b.owner_id != idx as u8
                         && vulnerable
                         && d_att <= damage_r + disc_trig_r
@@ -2683,7 +2684,10 @@ impl SimWorld {
                     // when a projectile enters an attacking player's DamageCollider from the front
                     // and is closer to the slasher than to its owner, the owner immediately gets
                     // deflectedColliders.Add(slasher.meleeCollider) (sparing the owner from the slash).
-                    if b.state != BoomerangState::Dropped && b.owner_id != idx as u8 {
+                    if b.state != BoomerangState::Dropped
+                        && !b.projectile_started_dropped
+                        && b.owner_id != idx as u8
+                    {
                         let owner = b.owner_id as usize;
                         if owner < NUM_PLAYERS && self.players[owner].alive {
                             let d_own = ((b.x - self.players[owner].x).powi(2)
@@ -3043,7 +3047,10 @@ impl SimWorld {
             vs_x: vx,
             vs_y: vy,
             spin_angle: 0.0,
-            state: BoomerangState::Dropped,
+            // Projectile.cs:378-394: StartDropped() sets projectileStartedDropped = true,
+            // layer = Collectables, then calls StartFreeform(0f, stayDropped: false, ...)
+            // which sets movement = Movement.Free (so CalculateFreeform() runs until < 10 wu/s).
+            state: BoomerangState::Free,
             throw_dir_x: dir_x,
             throw_dir_y: dir_y,
             throw_timer: 0.0,
@@ -6874,7 +6881,11 @@ mod tests {
         wd.step(&zero);
         assert!(wd.players[1].alive, "unarmed disarm must be non-lethal");
         assert_eq!(wd.players[1].boomerangs_held, 0, "disarm must knock disc out of target's hand");
-        assert!(wd.boomerangs[0].active && wd.boomerangs[0].state == BoomerangState::Dropped);
+        assert!(
+            wd.boomerangs[0].active
+                && wd.boomerangs[0].state == BoomerangState::Free
+                && wd.boomerangs[0].projectile_started_dropped
+        );
         assert!(wd.players[1].stun_timer > 0.7, "disarming armed victim must apply 0.8s stun");
 
         // 2. Melee-vs-Melee clash: both armed players slash facing each other -> both survive & stunned 0.4s
