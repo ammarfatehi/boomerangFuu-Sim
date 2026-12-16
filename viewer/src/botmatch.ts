@@ -1,0 +1,641 @@
+// Bot Match tab: pick 2-6 players and a bot for each, then
+//  - Watch (sim): a first-to-N FFA streamed from the sim, with the real game's between-round sequence
+//    (docs/real_game_match_flow.md): iris onto the winner -> scoreboard tally + crown -> next map ->
+//    iris opens -> players spawn one by one (leader first) -> READY -> GO.
+//  - Real game: the same, but the Steam game (BfuBridge) plays it; the viewer mirrors it.
+//  - Batch: many fast sim rounds on every CPU core, with a win/placement distribution.
+import type { ArenaData, FrameSnapshot } from './types';
+import { getCharacter } from './types';
+
+export interface BotInfo {
+  name: string;
+  spec: string;
+  source: string;
+}
+
+type Sub = 'watch' | 'live' | 'batch';
+type Phase = 'idle' | 'intro' | 'playing' | 'roundover' | 'scores' | 'matchend';
+
+export interface BotMatchHost {
+  isRenderer3D(): boolean;
+  onRoundInit(arena: ArenaData, frame: FrameSnapshot): void;
+  onFrame(frame: FrameSnapshot): void;
+  toast(msg: string, ms?: number): void;
+}
+
+// Dark-mode categorical slots 1-6 of the validated default palette (dataviz skill), checked against
+// --panel #1b222e: lightness band, chroma, CVD and contrast all pass. Charts only; the scoreboard
+// uses character colours like the real game.
+const SERIES = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'];
+// Ordinal blue ramp for placements (1st = lightest = most prominent on the dark surface).
+const PLACE_RAMP = ['#84b9f3', '#519ced', '#338ced', '#257de0', '#1b64be', '#1757ac'];
+
+const SPAWN_GAP_S = (n: number): number => (n > 4 ? 0.35 : 0.4);
+const READY_S = 1.0;
+const GO_S = 0.7;
+const ROUND_SLACK_S = 1.6; // last death -> iris closed (1.45 s in game + the wipe)
+const TALLY_POINT_S = 0.4;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html) e.innerHTML = html;
+  return e;
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => window.setTimeout(r, ms));
+const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+export class BotMatchController {
+  public arena: ArenaData | null = null;
+  public frame: FrameSnapshot | null = null;
+  public winnerId: number | null = null;
+  public phase: Phase = 'idle';
+  public sub: Sub = 'watch';
+
+  private bots: BotInfo[] = [];
+  private arenas: string[] = [];
+  private nPlayers = 4;
+  private picks: string[] = ['bot:chaser', 'bot:spammer', 'bot:random', 'bot:chaser', 'bot:spammer', 'bot:random'];
+  private ws: WebSocket | null = null;
+  private names: string[] = [];
+  private scores: number[] = [];
+  private shownScores: number[] = [];
+  private scoreGoal = 5;
+  private revealed = new Set<number>();
+  private seqToken = 0;
+
+  // DOM
+  readonly sidebar = el('div', 'sidebar-group bm-sidebar hidden');
+  private readonly stageOverlay = el('div', 'bm-stage hidden');
+  private readonly batchView = el('div', 'bm-batch hidden');
+  private readonly titleEl = el('div', 'bm-title hidden');
+  private readonly wipeEl = el('div', 'bm-wipe hidden');
+  private readonly boardEl = el('div', 'bm-board hidden');
+  private readonly endEl = el('div', 'bm-end hidden');
+  private readonly statusEl = el('div', 'bm-status');
+  private playersEl!: HTMLDivElement;
+  private startBtn!: HTMLButtonElement;
+  private stopBtn!: HTMLButtonElement;
+
+  constructor(
+    private host: BotMatchHost,
+    canvasWrap: HTMLElement,
+    aside: HTMLElement,
+  ) {
+    this.stageOverlay.append(this.wipeEl, this.titleEl, this.boardEl, this.endEl);
+    canvasWrap.append(this.stageOverlay, this.batchView);
+    aside.prepend(this.sidebar);
+    try {
+      const saved = JSON.parse(localStorage.getItem('bfu.botmatch') ?? 'null');
+      if (saved) {
+        this.nPlayers = Math.min(6, Math.max(2, saved.n ?? 4));
+        if (Array.isArray(saved.picks)) saved.picks.forEach((p: string, i: number) => (this.picks[i] = p));
+        if (saved.sub) this.sub = saved.sub;
+        if (saved.goal) this.scoreGoal = saved.goal;
+      }
+    } catch {
+      /* ignore */
+    }
+    this.buildSidebar();
+  }
+
+  // ------------------------------------------------------------------ sidebar
+  private buildSidebar(): void {
+    const p = el('div', 'panel bm-panel');
+    p.innerHTML = `
+      <div class="panel-header"><h2>Bot Match</h2><span class="hint">FFA</span></div>
+      <div class="bm-subtabs" role="tablist">
+        <button data-sub="watch" class="subtab-btn">👀 Watch (sim)</button>
+        <button data-sub="live" class="subtab-btn">🎮 Real game</button>
+        <button data-sub="batch" class="subtab-btn">📊 Batch</button>
+      </div>
+      <div class="bm-sub-hint"></div>
+      <label class="field-label">Players</label>
+      <div class="bm-count" role="group"></div>
+      <div class="bm-players"></div>
+      <div class="bm-row">
+        <div><label class="field-label" for="bm-arena">Map</label><select id="bm-arena" class="select-input"></select></div>
+        <div class="bm-goal-wrap"><label class="field-label" for="bm-goal">First to</label><input id="bm-goal" type="number" min="1" max="20" class="select-input"></div>
+        <div class="bm-games-wrap hidden"><label class="field-label" for="bm-games">Games</label><input id="bm-games" type="number" min="10" max="100000" step="100" value="1000" class="select-input"></div>
+      </div>
+      <label class="bm-check"><input id="bm-powerups" type="checkbox"> Powerups</label>
+      <div class="bm-actions"><button class="btn btn-accent bm-start">▶ Start</button><button class="btn btn-secondary bm-stop" disabled>■ Stop</button></div>`;
+    p.append(this.statusEl);
+    this.sidebar.append(p);
+    this.playersEl = p.querySelector('.bm-players') as HTMLDivElement;
+    this.startBtn = p.querySelector('.bm-start') as HTMLButtonElement;
+    this.stopBtn = p.querySelector('.bm-stop') as HTMLButtonElement;
+    const goal = p.querySelector('#bm-goal') as HTMLInputElement;
+    goal.value = String(this.scoreGoal);
+    goal.addEventListener('change', () => {
+      this.scoreGoal = Math.max(1, Math.min(20, Number(goal.value) || 5));
+      this.save();
+    });
+    p.querySelectorAll<HTMLButtonElement>('.bm-subtabs button').forEach((b) =>
+      b.addEventListener('click', () => this.setSub(b.dataset.sub as Sub)),
+    );
+    const count = p.querySelector('.bm-count') as HTMLDivElement;
+    for (let k = 2; k <= 6; k++) {
+      const b = el('button', 'speed-btn', String(k));
+      b.dataset.n = String(k);
+      b.addEventListener('click', () => {
+        this.nPlayers = k;
+        this.save();
+        this.renderPlayers();
+      });
+      count.append(b);
+    }
+    this.startBtn.addEventListener('click', () => this.start());
+    this.stopBtn.addEventListener('click', () => this.stop());
+    this.setSub(this.sub);
+  }
+
+  private save(): void {
+    try {
+      localStorage.setItem('bfu.botmatch', JSON.stringify({ n: this.nPlayers, picks: this.picks, sub: this.sub, goal: this.scoreGoal }));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private setSub(sub: Sub): void {
+    if (this.phase !== 'idle' || this.ws) this.stop();
+    this.sub = sub;
+    this.save();
+    this.sidebar.querySelectorAll<HTMLButtonElement>('.bm-subtabs button').forEach((b) =>
+      b.classList.toggle('active', b.dataset.sub === sub),
+    );
+    const hint = this.sidebar.querySelector('.bm-sub-hint') as HTMLDivElement;
+    hint.textContent =
+      sub === 'watch'
+        ? 'A full match in the sim, with the game’s round flow: scores, next map, spawn, READY/GO.'
+        : sub === 'live'
+          ? 'Plays the match in Boomerang Fu itself (needs the game running with the BfuBridge mod). The viewer mirrors it.'
+          : 'Runs lots of single rounds in the sim on every CPU core and shows who wins how often.';
+    (this.sidebar.querySelector('.bm-goal-wrap') as HTMLElement).classList.toggle('hidden', sub === 'batch');
+    (this.sidebar.querySelector('.bm-games-wrap') as HTMLElement).classList.toggle('hidden', sub !== 'batch');
+    this.batchView.classList.toggle('hidden', sub !== 'batch');
+    this.stageOverlay.classList.toggle('hidden', sub === 'batch');
+    this.renderArenaSelect();
+  }
+
+  private renderArenaSelect(): void {
+    const sel = this.sidebar.querySelector('#bm-arena') as HTMLSelectElement;
+    const prev = sel.value;
+    sel.innerHTML =
+      `<option value="">🎲 Random playlist (all maps)</option>` +
+      this.arenas.map((a) => `<option value="${a}">${a}</option>`).join('');
+    sel.value = this.arenas.includes(prev) ? prev : '';
+  }
+
+  private renderPlayers(): void {
+    this.sidebar.querySelectorAll<HTMLButtonElement>('.bm-count button').forEach((b) =>
+      b.classList.toggle('active', Number(b.dataset.n) === this.nPlayers),
+    );
+    const opts = (cur: string): string =>
+      this.bots
+        .map((b) => `<option value="${esc(b.spec)}"${b.spec === cur ? ' selected' : ''}>${esc(b.name)}${b.source === 'built-in' ? '' : ` · ${b.source}`}</option>`)
+        .join('');
+    this.playersEl.innerHTML = '';
+    for (let i = 0; i < this.nPlayers; i++) {
+      if (!this.bots.some((b) => b.spec === this.picks[i])) this.picks[i] = this.bots[i % Math.max(1, this.bots.length)]?.spec ?? 'bot:chaser';
+      const ch = getCharacter(i);
+      const row = el('div', 'bm-player');
+      row.innerHTML = `<span class="bm-chip" style="background:${ch.body}">${ch.emoji}</span><span class="bm-pname">P${i + 1}</span><select class="select-input">${opts(this.picks[i])}</select>`;
+      const s = row.querySelector('select') as HTMLSelectElement;
+      s.addEventListener('change', () => {
+        this.picks[i] = s.value;
+        this.save();
+      });
+      this.playersEl.append(row);
+    }
+  }
+
+  async activate(): Promise<void> {
+    if (this.bots.length) return;
+    try {
+      const r = await fetch('/api/bots');
+      const j = await r.json();
+      this.bots = j.bots ?? [];
+      this.arenas = j.arenas ?? [];
+    } catch {
+      this.statusEl.textContent = 'Could not reach the server (python scripts/playtest_server.py).';
+    }
+    this.renderArenaSelect();
+    this.renderPlayers();
+  }
+
+  deactivate(): void {
+    this.stop();
+  }
+
+  private botName(spec: string): string {
+    return this.bots.find((b) => b.spec === spec)?.name ?? spec;
+  }
+
+  // ------------------------------------------------------------------ connection
+  private startMsg(): Record<string, unknown> {
+    const players = this.picks.slice(0, this.nPlayers);
+    const arena = (this.sidebar.querySelector('#bm-arena') as HTMLSelectElement).value;
+    // Bots repeat across seats: suffix duplicates so every scoreboard row is distinct.
+    const seen: Record<string, number> = {};
+    const names = players.map((s) => {
+      const base = this.botName(s);
+      seen[base] = (seen[base] ?? 0) + 1;
+      return base;
+    });
+    const counter: Record<string, number> = {};
+    const finalNames = names.map((b) => (seen[b] > 1 ? `${b} ${(counter[b] = (counter[b] ?? 0) + 1)}` : b));
+    return {
+      type: 'start',
+      players,
+      names: finalNames,
+      arenas: arena ? [arena] : [],
+      score_goal: this.scoreGoal,
+      backend: this.sub === 'live' ? 'live' : 'sim',
+      powerups: (this.sidebar.querySelector('#bm-powerups') as HTMLInputElement).checked,
+      games: Number((this.sidebar.querySelector('#bm-games') as HTMLInputElement).value) || 1000,
+    };
+  }
+
+  private start(): void {
+    this.stop();
+    const msg = this.startMsg();
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${location.host}/ws/${this.sub === 'batch' ? 'batch' : 'botmatch'}`);
+    this.ws = ws;
+    this.startBtn.disabled = true;
+    this.stopBtn.disabled = false;
+    this.statusEl.textContent = 'Connecting…';
+    ws.onopen = () => ws.send(JSON.stringify(msg));
+    ws.onmessage = (ev) => this.onMessage(JSON.parse(ev.data));
+    ws.onclose = () => {
+      if (this.ws === ws) {
+        this.ws = null;
+        this.startBtn.disabled = false;
+        this.stopBtn.disabled = true;
+      }
+    };
+    if (this.sub === 'batch') this.renderBatch(null);
+  }
+
+  stop(): void {
+    this.seqToken++;
+    if (this.ws) {
+      try {
+        this.ws.send(JSON.stringify({ type: 'stop' }));
+      } catch {
+        /* closed */
+      }
+      this.ws.close();
+      this.ws = null;
+    }
+    this.phase = 'idle';
+    this.winnerId = null;
+    this.startBtn && (this.startBtn.disabled = false);
+    this.stopBtn && (this.stopBtn.disabled = true);
+    [this.titleEl, this.wipeEl, this.boardEl, this.endEl].forEach((e) => e.classList.add('hidden'));
+  }
+
+  private send(o: Record<string, unknown>): void {
+    this.ws?.send(JSON.stringify(o));
+  }
+
+  // ------------------------------------------------------------------ messages
+  private onMessage(m: any): void {
+    switch (m.type) {
+      case 'hello':
+        this.statusEl.textContent = this.sub === 'batch' ? 'Running…' : 'Starting match…';
+        break;
+      case 'error':
+        this.statusEl.textContent = `⚠ ${m.message}`;
+        this.host.toast(m.message, 6000);
+        this.startBtn.disabled = false;
+        break;
+      case 'round_init':
+        void this.roundIntro(m);
+        break;
+      case 'frame':
+        this.frame = this.filterSpawned(m.frame);
+        this.host.onFrame(this.frame);
+        break;
+      case 'round_end':
+        void this.roundEnd(m);
+        break;
+      case 'match_end':
+        // handled at the end of the scoreboard sequence (needs the last tally first)
+        this.pendingMatchEnd = m;
+        if (this.phase === 'idle') void this.showMatchEnd(m);
+        break;
+      case 'progress':
+        this.renderBatch(m);
+        break;
+    }
+  }
+
+  private pendingMatchEnd: any = null;
+
+  private filterSpawned(f: FrameSnapshot): FrameSnapshot {
+    if (this.phase !== 'intro') return f;
+    return { ...f, players: f.players.filter((p) => this.revealed.has(p.id)) };
+  }
+
+  // ------------------------------------------------------------------ round flow
+  private async roundIntro(m: any): Promise<void> {
+    const tok = ++this.seqToken;
+    const live = m.backend === 'live';
+    this.names = m.names;
+    this.scores = [...m.scores];
+    this.shownScores = [...m.scores];
+    this.scoreGoal = m.score_goal;
+    this.arena = m.arena;
+    this.winnerId = null;
+    this.pendingMatchEnd = null;
+    this.endEl.classList.add('hidden');
+    this.statusEl.textContent = `Round ${m.round} · ${m.arena.name ?? m.arena.id ?? ''}`;
+    const n = this.names.length;
+    this.revealed = new Set(live ? [...Array(n).keys()] : []);
+    this.phase = live ? 'playing' : 'intro';
+    this.frame = this.filterSpawned(m.frame);
+    this.host.onRoundInit(m.arena, this.frame);
+    this.boardEl.classList.add('hidden');
+    if (live) {
+      this.wipeEl.classList.add('hidden');
+      return; // the real game runs its own intro; we just mirror ticks
+    }
+    // iris opens from the centre
+    await this.wipe('open');
+    if (tok !== this.seqToken) return;
+    // spawn one at a time, score leader first
+    const order = [...Array(n).keys()];
+    if (m.leader !== null && m.leader !== undefined) {
+      order.splice(order.indexOf(m.leader), 1);
+      order.unshift(m.leader);
+    }
+    await sleep(100);
+    for (const id of order) {
+      if (tok !== this.seqToken) return;
+      this.revealed.add(id);
+      this.frame = { ...m.frame, players: m.frame.players.filter((p: any) => this.revealed.has(p.id)) };
+      this.host.onFrame(this.frame!);
+      await sleep(SPAWN_GAP_S(n) * 1000);
+    }
+    if (tok !== this.seqToken) return;
+    await this.showTitle('READY', READY_S * 1000);
+    if (tok !== this.seqToken) return;
+    this.phase = 'playing';
+    this.send({ type: 'go' });
+    void this.showTitle('GO!', GO_S * 1000, true);
+  }
+
+  private async roundEnd(m: any): Promise<void> {
+    const tok = ++this.seqToken;
+    this.phase = 'roundover';
+    this.scores = [...m.scores];
+    this.winnerId = m.winner;
+    const live = this.sub === 'live';
+    // The 3D renderer closes its iris onto the winner ~1.0-1.5 s after winnerId is set. In 2D, or on a
+    // draw, close a centred iris ourselves.
+    if (!this.host.isRenderer3D() || m.winner === null) {
+      await sleep(1000);
+      if (tok !== this.seqToken) return;
+      await this.wipe('close');
+    } else {
+      await sleep(ROUND_SLACK_S * 1000);
+    }
+    if (tok !== this.seqToken) return;
+    this.phase = 'scores';
+    await this.showScoreboard(m, tok);
+    if (tok !== this.seqToken) return;
+    if (m.match_winner !== null && m.match_winner !== undefined) {
+      this.boardEl.classList.add('hidden');
+      await this.showMatchEnd(this.pendingMatchEnd ?? { scores: m.scores, kills: m.kills, winner: m.match_winner });
+      return;
+    }
+    if (!live) {
+      this.wipeEl.className = 'bm-wipe closed';
+      this.boardEl.classList.add('hidden');
+      this.winnerId = null;
+      this.send({ type: 'next' });
+    }
+  }
+
+  private wipe(kind: 'open' | 'close'): Promise<void> {
+    this.wipeEl.className = `bm-wipe ${kind === 'open' ? 'opening' : 'closing'}`;
+    return sleep(kind === 'open' ? 650 : 550).then(() => {
+      if (kind === 'open') this.wipeEl.className = 'bm-wipe hidden';
+      else this.wipeEl.className = 'bm-wipe closed';
+    });
+  }
+
+  private async showTitle(text: string, ms: number, last = false): Promise<void> {
+    this.titleEl.textContent = text;
+    this.titleEl.className = 'bm-title pop';
+    void this.titleEl.offsetWidth;
+    await sleep(ms);
+    if (last) this.titleEl.className = 'bm-title hidden';
+  }
+
+  // Real game UIMenuRoundEnd: fade in 0.4 s, rows tally in player order (0.4 s per point, pip pops,
+  // row punch-rotates, particle burst), winner of the match fades the others, then the crown moves.
+  private async showScoreboard(m: any, tok: number): Promise<void> {
+    const n = this.names.length;
+    const goal = this.scoreGoal;
+    this.boardEl.innerHTML = '';
+    const rows: HTMLDivElement[] = [];
+    for (let i = 0; i < n; i++) {
+      const ch = getCharacter(i);
+      const row = el('div', 'bm-row-score');
+      row.style.setProperty('--c', ch.body);
+      row.innerHTML = `<div class="bm-portrait" style="background:${ch.body}">${ch.emoji}<span class="bm-crown hidden">👑</span></div>
+        <div class="bm-rowname">${esc(this.names[i])}</div><div class="bm-pips"></div>`;
+      const pips = row.querySelector('.bm-pips') as HTMLDivElement;
+      for (let k = 0; k < goal; k++) {
+        const pip = el('span', 'bm-pip' + (k < this.shownScores[i] ? ' on' : ''));
+        pips.append(pip);
+      }
+      if (this.leaders(this.shownScores).includes(i)) row.querySelector('.bm-crown')!.classList.remove('hidden');
+      rows.push(row);
+      this.boardEl.append(row);
+    }
+    this.boardEl.className = 'bm-board show';
+    await sleep(400 + 200);
+    for (let i = 0; i < n; i++) {
+      while (this.shownScores[i] < this.scores[i]) {
+        await sleep(TALLY_POINT_S * 1000);
+        if (tok !== this.seqToken) return;
+        this.shownScores[i]++;
+        const pip = rows[i].querySelectorAll('.bm-pip')[this.shownScores[i] - 1] as HTMLElement | undefined;
+        pip?.classList.add('on', 'pop');
+        rows[i].classList.remove('punch');
+        void rows[i].offsetWidth;
+        rows[i].classList.add('punch');
+        if (pip) this.burst(pip, getCharacter(i).body);
+        if (m.match_winner === i && this.shownScores[i] >= goal) {
+          rows.forEach((r, k) => k !== i && r.classList.add('faded'));
+        }
+      }
+    }
+    await sleep(400);
+    // crown moves to the leader(s); none when more than half the rows tie
+    const leaders = this.leaders(this.shownScores);
+    rows.forEach((r, k) => {
+      const crown = r.querySelector('.bm-crown') as HTMLElement;
+      const want = leaders.includes(k);
+      if (want && crown.classList.contains('hidden')) crown.className = 'bm-crown in';
+      if (!want && !crown.classList.contains('hidden')) crown.className = 'bm-crown out';
+    });
+    await sleep(600 + 1400); // crown move + a beat to read the board (replaces the Continue button)
+  }
+
+  private leaders(s: number[]): number[] {
+    const top = Math.max(...s);
+    if (top <= 0) return [];
+    const l = s.map((v, i) => (v === top ? i : -1)).filter((i) => i >= 0);
+    return l.length > s.length / 2 ? [] : l;
+  }
+
+  private burst(at: HTMLElement, color: string): void {
+    const r = at.getBoundingClientRect();
+    const host = this.stageOverlay.getBoundingClientRect();
+    for (let k = 0; k < 10; k++) {
+      const d = el('span', 'bm-spark');
+      const a = (k / 10) * Math.PI * 2;
+      d.style.left = `${r.left - host.left + r.width / 2}px`;
+      d.style.top = `${r.top - host.top + r.height / 2}px`;
+      d.style.background = color;
+      d.style.setProperty('--dx', `${Math.cos(a) * 34}px`);
+      d.style.setProperty('--dy', `${Math.sin(a) * 34}px`);
+      this.stageOverlay.append(d);
+      window.setTimeout(() => d.remove(), 600);
+    }
+  }
+
+  // Real game UIMenuMatchEnd: title pops, holds, slides up; players pop in one by one, winner last.
+  private async showMatchEnd(m: any): Promise<void> {
+    const tok = ++this.seqToken;
+    this.phase = 'matchend';
+    this.wipeEl.className = 'bm-wipe closed';
+    const n = this.names.length;
+    const w = m.winner as number;
+    this.endEl.innerHTML = `<div class="bm-end-title">${esc(this.names[w] ?? '?')} WINS!</div><div class="bm-end-players"></div>
+      <div class="bm-end-actions"><button class="btn btn-accent">↻ Rematch</button></div>`;
+    this.endEl.className = 'bm-end show';
+    this.statusEl.textContent = `Match over · ${this.names[w]} wins`;
+    (this.endEl.querySelector('button') as HTMLButtonElement).addEventListener('click', () => this.start());
+    const list = this.endEl.querySelector('.bm-end-players') as HTMLDivElement;
+    const order = [...Array(n).keys()].sort((a, b) => m.scores[a] - m.scores[b]);
+    await sleep(1800);
+    for (const i of order) {
+      if (tok !== this.seqToken) return;
+      const ch = getCharacter(i);
+      const card = el('div', 'bm-end-card pop' + (i === w ? ' winner' : ''));
+      card.innerHTML = `<div class="bm-portrait" style="background:${ch.body}">${ch.emoji}</div>
+        <div class="bm-rowname">${esc(this.names[i])}</div>
+        <div class="bm-end-stat">${m.scores[i]} wins${this.sub === 'live' ? '' : ` · ${m.kills?.[i] ?? 0} kills`}</div>`;
+      list.append(card);
+      await sleep(i === w ? 400 : 200);
+    }
+  }
+
+  // ------------------------------------------------------------------ batch view
+  private renderBatch(p: any): void {
+    if (!p) {
+      this.batchView.innerHTML = `<div class="bm-b-head"><h2>Batch</h2><div class="bm-b-sub">Starting workers…</div></div>`;
+      return;
+    }
+    const n = p.names.length;
+    const g = Math.max(1, p.games);
+    const rate = p.elapsed > 0 ? p.games / p.elapsed : 0;
+    const eta = rate > 0 ? (p.total - p.games) / rate : 0;
+    const chance = 1 / n;
+    const pct = (x: number): string => `${(x * 100).toFixed(1)}%`;
+    const ci = (k: number): [number, number] => {
+      // Wilson 95% interval
+      const z = 1.96, ph = k / g;
+      const den = 1 + (z * z) / g;
+      const c = (ph + (z * z) / (2 * g)) / den;
+      const h = (z * Math.sqrt((ph * (1 - ph)) / g + (z * z) / (4 * g * g))) / den;
+      return [Math.max(0, c - h), Math.min(1, c + h)];
+    };
+    const maxRate = Math.max(chance * 1.5, ...p.wins.map((w: number) => ci(w)[1]));
+    const order = [...Array(n).keys()].sort((a, b) => p.wins[b] - p.wins[a]);
+
+    const winRows = order
+      .map((i) => {
+        const r = p.wins[i] / g;
+        const [lo, hi] = ci(p.wins[i]);
+        const ch = getCharacter(i);
+        const tip = `${esc(p.names[i])}: ${p.wins[i]} wins / ${p.games} games = ${pct(r)} (95% CI ${pct(lo)}–${pct(hi)})`;
+        return `<div class="bm-b-row" title="${tip}">
+          <div class="bm-b-label"><span class="bm-chip sm" style="background:${ch.body}">${ch.emoji}</span>${esc(p.names[i])}</div>
+          <div class="bm-b-track">
+            <div class="bm-b-bar" style="width:${(r / maxRate) * 100}%;background:${SERIES[i]}"></div>
+            ${p.games > 0 ? `<div class="bm-b-ci" style="left:${(lo / maxRate) * 100}%;width:${((hi - lo) / maxRate) * 100}%"></div>` : ''}
+          </div>
+          <div class="bm-b-val">${pct(r)}</div></div>`;
+      })
+      .join('');
+    const chanceLine = `<div class="bm-b-chance" style="left:calc(var(--lab) + (100% - var(--lab) - var(--val)) * ${chance / maxRate})" title="Chance: ${pct(chance)}"><span>chance ${pct(chance)}</span></div>`;
+
+    const placeRows = order
+      .map((i) => {
+        const h: number[] = p.place_hist[i];
+        const tot = Math.max(1, h.reduce((a, b) => a + b, 0));
+        const segs = h
+          .map((c, k) => {
+            const s = c / tot;
+            return s > 0
+              ? `<div class="bm-b-seg" style="flex:${s};background:${PLACE_RAMP[k]}" title="${esc(p.names[i])}: ${ordinal(k + 1)} in ${c} games (${pct(s)})">${s > 0.09 ? ordinal(k + 1) : ''}</div>`
+              : '';
+          })
+          .join('');
+        const avg = h.reduce((a, c, k) => a + c * (k + 1), 0) / tot;
+        return `<div class="bm-b-row"><div class="bm-b-label">${esc(p.names[i])}</div><div class="bm-b-stack">${segs}</div><div class="bm-b-val">avg ${avg.toFixed(2)}</div></div>`;
+      })
+      .join('');
+    const legend = Array.from({ length: n }, (_, k) => `<span><i style="background:${PLACE_RAMP[k]}"></i>${ordinal(k + 1)}</span>`).join('');
+
+    const arenaRows = Object.entries(p.by_arena as Record<string, { games: number; wins: number[] }>)
+      .sort((a, b) => b[1].games - a[1].games)
+      .map(
+        ([a, v]) =>
+          `<tr><td>${esc(a)}</td><td class="num">${v.games}</td>${v.wins
+            .map((w) => {
+              const s = w / Math.max(1, v.games);
+              return `<td class="num heat" style="--a:${Math.min(1, s * 1.6).toFixed(2)}" title="${pct(s)} on ${esc(a)}">${pct(s)}</td>`;
+            })
+            .join('')}</tr>`,
+      )
+      .join('');
+
+    const kpg = (i: number): string => (p.kills[i] / g).toFixed(2);
+    this.batchView.innerHTML = `
+      <div class="bm-b-head">
+        <h2>Batch · ${p.games.toLocaleString()} / ${p.total.toLocaleString()} rounds</h2>
+        <div class="bm-b-sub">${p.done ? 'Done' : `${rate.toFixed(1)} rounds/s · ~${Math.ceil(eta)} s left`} · ${p.elapsed.toFixed(0)} s · ${n}-player FFA · ${p.draws} draws · avg ${(p.ticks_sum / g / 60).toFixed(1)} s per round</div>
+        <div class="bm-b-progress"><div style="width:${(p.games / p.total) * 100}%"></div></div>
+      </div>
+      <section><h3>Win rate <span class="hint">bars = share of rounds won · whiskers = 95% interval</span></h3>
+        <div class="bm-b-chart">${winRows}${chanceLine}</div></section>
+      <section><h3>Finishing place <span class="hint">share of rounds at each place</span></h3>
+        <div class="bm-b-legend">${legend}</div><div class="bm-b-chart">${placeRows}</div></section>
+      <section class="bm-b-grid">
+        <div><h3>Per player</h3><table class="bm-b-table"><tr><th>Bot</th><th class="num">Wins</th><th class="num">Kills / round</th></tr>
+          ${order.map((i) => `<tr><td>${esc(p.names[i])}</td><td class="num">${p.wins[i]}</td><td class="num">${kpg(i)}</td></tr>`).join('')}</table></div>
+        <div><h3>Win rate by map</h3><table class="bm-b-table"><tr><th>Map</th><th class="num">Rounds</th>${p.names.map((nm: string) => `<th class="num">${esc(nm)}</th>`).join('')}</tr>${arenaRows}</table></div>
+      </section>`;
+    if (p.done) {
+      this.statusEl.textContent = `Batch done: ${p.games} rounds in ${p.elapsed.toFixed(0)} s`;
+      this.startBtn.disabled = false;
+      this.stopBtn.disabled = true;
+    } else {
+      this.statusEl.textContent = `Running… ${p.games}/${p.total}`;
+    }
+  }
+}
+
+function ordinal(k: number): string {
+  return k === 1 ? '1st' : k === 2 ? '2nd' : k === 3 ? '3rd' : `${k}th`;
+}

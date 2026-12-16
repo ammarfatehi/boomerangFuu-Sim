@@ -48,3 +48,5 @@ wandb/
 .idea/
 replays/played/
 replays/tournaments/
+bots.local.json
+submissions/

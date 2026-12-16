@@ -56,15 +56,6 @@ export interface BiomePalette {
   outerGroundY?: number;
 }
 
-export interface BiomeListItem {
-  id: string;
-  name: string;
-  emoji: string;
-  dlc?: string;
-  description: string;
-  palette: BiomePalette;
-}
-
 const MEADOW_PALETTE: BiomePalette = {
   id: 'meadow',
   kind: 'meadow',
@@ -577,82 +568,6 @@ export const BIOME_CATALOG: Record<string, BiomePalette> = {
   desert: DESERT_PALETTE,
   volcano: VOLCANO_PALETTE,
 };
-
-/** Ordered list of the 9 official Boomerang Fu biomes for UI pickers & Asset Gallery */
-export const BIOME_LIST: BiomeListItem[] = [
-  {
-    id: 'meadow',
-    name: MEADOW_PALETTE.name!,
-    emoji: MEADOW_PALETTE.emoji!,
-    dlc: 'base',
-    description: MEADOW_PALETTE.description!,
-    palette: MEADOW_PALETTE,
-  },
-  {
-    id: 'red_forest',
-    name: RED_FOREST_PALETTE.name!,
-    emoji: RED_FOREST_PALETTE.emoji!,
-    dlc: 'base',
-    description: RED_FOREST_PALETTE.description!,
-    palette: RED_FOREST_PALETTE,
-  },
-  {
-    id: 'cliffs',
-    name: CLIFFS_PALETTE.name!,
-    emoji: CLIFFS_PALETTE.emoji!,
-    dlc: 'base',
-    description: CLIFFS_PALETTE.description!,
-    palette: CLIFFS_PALETTE,
-  },
-  {
-    id: 'temple',
-    name: TEMPLE_PALETTE.name!,
-    emoji: TEMPLE_PALETTE.emoji!,
-    dlc: 'base',
-    description: TEMPLE_PALETTE.description!,
-    palette: TEMPLE_PALETTE,
-  },
-  {
-    id: 'island',
-    name: ISLAND_PALETTE.name!,
-    emoji: ISLAND_PALETTE.emoji!,
-    dlc: 'base',
-    description: ISLAND_PALETTE.description!,
-    palette: ISLAND_PALETTE,
-  },
-  {
-    id: 'water',
-    name: WATER_PALETTE.name!,
-    emoji: WATER_PALETTE.emoji!,
-    dlc: 'base',
-    description: WATER_PALETTE.description!,
-    palette: WATER_PALETTE,
-  },
-  {
-    id: 'mountain',
-    name: MOUNTAIN_PALETTE.name!,
-    emoji: MOUNTAIN_PALETTE.emoji!,
-    dlc: 'base',
-    description: MOUNTAIN_PALETTE.description!,
-    palette: MOUNTAIN_PALETTE,
-  },
-  {
-    id: 'jungle',
-    name: JUNGLE_PALETTE.name!,
-    emoji: JUNGLE_PALETTE.emoji!,
-    dlc: 'Just Desserts DLC',
-    description: JUNGLE_PALETTE.description!,
-    palette: JUNGLE_PALETTE,
-  },
-  {
-    id: 'city',
-    name: CITY_PALETTE.name!,
-    emoji: CITY_PALETTE.emoji!,
-    dlc: 'Street Food DLC',
-    description: CITY_PALETTE.description!,
-    palette: CITY_PALETTE,
-  },
-];
 
 /** Exact map ID -> biome lookup covering all 79 Boomerang Fu wiki/Unity maps */
 const MAP_ID_TO_BIOME: Record<string, BiomeKind> = {

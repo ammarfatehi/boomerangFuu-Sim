@@ -992,6 +992,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                 disc_touch = any(
                     d_.get("movement") in ("Throwing", "Returning", "Free")
                     and int(d_.get("owner_id", -1)) != qid
+                    and int(d_.get("id", -1)) not in knocked_free[ti]
                     and math.dist(d_["pos"], qp) <= 1.71
                     for d_ in a.get("discs", [])
                 )

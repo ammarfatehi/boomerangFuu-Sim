@@ -24,8 +24,8 @@
           <button id="tab-playtest" class="tab-btn" role="tab" aria-selected="false">
             🎮 Live Playtest
           </button>
-          <button id="tab-gallery" class="tab-btn" role="tab" aria-selected="false">
-            ✨ Replica Gallery
+          <button id="tab-botmatch" class="tab-btn" role="tab" aria-selected="false">
+            🤖 Bot Match
           </button>
         </nav>
 
@@ -34,12 +34,6 @@
             📂 Open Replay
             <input id="file-input" type="file" accept=".json,application/json" hidden />
           </label>
-          <button id="btn-view-mode" class="btn btn-toggle active" title="Toggle 3D Isometric / 2D Top-Down View (3)">
-            🧊 3D [3]
-          </button>
-          <button id="btn-debug" class="btn btn-toggle" title="Toggle Debug Overlay (D)">
-            🧭 Debug [D]
-          </button>
         </div>
       </header>
 
@@ -47,7 +41,6 @@
         <section class="stage-column">
           <div id="canvas-wrap" class="canvas-wrap">
             <canvas id="arena-canvas-3d" class="stage-canvas"></canvas>
-            <canvas id="arena-canvas-2d" class="stage-canvas hidden"></canvas>
 
             <div id="drop-overlay" class="drop-overlay hidden">
               <div class="drop-box">
@@ -74,9 +67,10 @@
               <div id="zone-badge" class="pill pill-warn hidden">⚡ SUDDEN DEATH</div>
             </div>
 
-            <div id="gallery-stage-badge" class="gallery-stage-badge hidden">
-              <div id="gallery-stage-title" class="gallery-stage-title">Avocado</div>
-              <div id="gallery-stage-sub" class="gallery-stage-sub">Drag to orbit · Scroll to zoom</div>
+            <div id="replay-empty" class="replay-empty hidden">
+              <div class="drop-icon">🪃</div>
+              <div class="drop-title">No replay loaded</div>
+              <div class="drop-sub">Open Replay, or drop a replay JSON file here</div>
             </div>
 
             <div id="status-toast" class="status-toast hidden"></div>
@@ -106,18 +100,6 @@
               <input id="scrubber" type="range" min="0" max="0" value="0" step="1" />
               <div class="scrubber-meta">
                 <span id="tick-readout">Tick 0 / 0</span>
-                <select id="history-select" class="select-input" title="Your past games (auto-saved)">
-                  <option value="">📜 Game history…</option>
-                </select>
-                <span id="url-load-wrap">
-                  <input
-                    id="url-input"
-                    type="text"
-                    placeholder="/replays/sample_bot_match.json"
-                    aria-label="Replay URL"
-                  />
-                  <button id="btn-load-url" class="btn btn-xs btn-secondary">Load URL</button>
-                </span>
               </div>
             </div>
           </div>
@@ -127,13 +109,7 @@
             <div class="playtest-row">
               <div class="playtest-group">
                 <label class="field-label" for="arena-select">Arena</label>
-                <select id="arena-select" class="select-input">
-                  <option value="rooms" selected>rooms</option>
-                  <option value="crate_yard">crate_yard</option>
-                  <option value="temple">temple</option>
-                  <option value="pinball">pinball</option>
-                  <option value="toaster">toaster</option>
-                </select>
+                <select id="arena-select" class="select-input"></select>
                 <label class="field-label" for="bot-mode-select">Bot Mode</label>
                 <select id="bot-mode-select" class="select-input">
                   <option value="solo" selected>Solo (No Bots)</option>
@@ -144,7 +120,7 @@
                 </select>
                 <label class="field-label" for="bot-model-select">Bot Model</label>
                 <select id="bot-model-select" class="select-input">
-                  <option value="">(connect to load)</option>
+                  <option value="">loading…</option>
                 </select>
                 <label
                   class="toggle-control"
@@ -163,78 +139,15 @@
                 </label>
                 <button id="btn-ws-restart" class="btn btn-secondary" disabled>↻ Restart [R]</button>
               </div>
-              <div id="ws-status" class="pill pill-dark">Disconnected</div>
+              <div id="ws-status" class="pill pill-warn hidden"></div>
             </div>
             <div class="keybinds-strip">
               <span><kbd>WASD</kbd>/<kbd>Arrows</kbd> Move &amp; Aim</span>
               <span><kbd>Space</kbd> Hold Charge / Throw / Recall</span>
-              <span><kbd>Shift</kbd> Dash / Slash (armed)</span>
+              <span><kbd>Shift</kbd> Dash</span>
+              <span><kbd>E</kbd>/<kbd>J</kbd> Slash</span>
               <span><kbd>R</kbd> Restart</span>
-              <span><kbd>3</kbd> Toggle 3D/2D</span>
-              <span><kbd>B</kbd> Debug Lidar</span>
-            </div>
-          </div>
-          <!-- Replica Gallery Controls Bar -->
-          <div id="gallery-controls" class="controls-bar hidden">
-            <div class="gallery-controls-row">
-              <div class="gallery-subtabs" role="tablist" aria-label="Gallery Section">
-                <button id="gtab-characters" class="subtab-btn active" data-gtab="characters">
-                  🥑 Characters
-                </button>
-                <button id="gtab-assets" class="subtab-btn" data-gtab="assets">
-                  ✨ Power-Ups &amp; Props
-                </button>
-                <button id="gtab-maps" class="subtab-btn" data-gtab="maps">
-                  🗺️ Maps &amp; Arenas
-                </button>
-              </div>
-
-              <div class="gallery-nav-group">
-                <button id="btn-gal-prev" class="btn btn-secondary" title="Previous item (Left Arrow)">◀ Prev</button>
-                <button id="btn-gal-next" class="btn btn-secondary" title="Next item (Right Arrow)">Next ▶</button>
-                <button id="btn-gal-spin" class="btn btn-toggle active" title="Toggle Auto-Rotate">🔄 Spin</button>
-                <button id="btn-gal-layout" class="btn btn-secondary" title="Toggle Single Turntable vs All Lineup">👥 Lineup</button>
-              </div>
-            </div>
-
-            <div class="gallery-controls-row">
-              <!-- Character-specific controls -->
-              <div id="gal-char-tools" class="gallery-tool-group">
-                <label class="field-label" for="gal-hat-select">Hat / Costume</label>
-                <select id="gal-hat-select" class="select-input">
-                  <option value="none">No Hat (Default)</option>
-                </select>
-                <button id="btn-gal-hat-cycle" class="btn btn-xs btn-secondary">🎩 Next Hat</button>
-                <button id="btn-gal-rang" class="btn btn-xs btn-toggle active">🪃 Boomerang</button>
-              </div>
-
-              <!-- Asset-specific controls -->
-              <div id="gal-asset-tools" class="gallery-tool-group hidden">
-                <div class="chip-group" id="gal-asset-filters">
-                  <button class="filter-chip active" data-cat="all">All</button>
-                  <button class="filter-chip" data-cat="powerup">⚡ Power-Ups</button>
-                  <button class="filter-chip" data-cat="hazard">⚠️ Hazards</button>
-                  <button class="filter-chip" data-cat="prop">📦 Props</button>
-                  <button class="filter-chip" data-cat="biome">🌿 Biomes</button>
-                </div>
-              </div>
-
-              <!-- Map-specific controls -->
-              <div id="gal-map-tools" class="gallery-tool-group hidden">
-                <label class="field-label" for="gal-biome-filter">Biome</label>
-                <select id="gal-biome-filter" class="select-input">
-                  <option value="all">All Biomes</option>
-                </select>
-                <label class="field-label" for="gal-source-filter">Source</label>
-                <select id="gal-source-filter" class="select-input">
-                  <option value="all">All</option>
-                  <option value="extracted">Extracted</option>
-                  <option value="replica">Replica</option>
-                </select>
-                <button id="btn-gal-play-map" class="btn btn-accent">🎮 Playtest This Map</button>
-              </div>
-
-              <div id="gal-counter" class="pill pill-xs">1 / 6</div>
+              <span><kbd>P</kbd> Performance readout</span>
             </div>
           </div>
         </section>
@@ -245,23 +158,8 @@
             <div class="panel">
               <div class="panel-header">
                 <h2>Fighters</h2>
-                <span class="hint">Click to inspect lidar</span>
               </div>
               <div id="roster-list" class="roster-list"></div>
-            </div>
-
-            <div class="panel">
-              <div class="panel-header">
-                <h2>Power-Up Legend</h2>
-                <span id="powerup-legend-badge" class="pill pill-xs pill-off hidden">Disabled</span>
-              </div>
-              <div id="powerup-legend-grid" class="legend-grid">
-                <div class="legend-item"><span class="pu-chip pu-shield">🛡️</span> Shield</div>
-                <div class="legend-item"><span class="pu-chip pu-caffeinated">☕</span> Caffeinated</div>
-                <div class="legend-item"><span class="pu-chip pu-extra_boomerang">🪃</span> Extra Rang</div>
-                <div class="legend-item"><span class="pu-chip pu-explosive">💥</span> Explosive</div>
-                <div class="legend-item"><span class="pu-chip pu-dash_through_walls">👻</span> Wall Dash</div>
-              </div>
             </div>
 
             <div class="panel">
@@ -270,40 +168,6 @@
                 <span id="history-count" class="pill pill-xs">0</span>
               </div>
               <div id="history-list" class="history-list"></div>
-            </div>
-
-            <div id="debug-panel" class="panel hidden">
-              <div class="panel-header">
-                <h2>Debug Inspector</h2>
-                <span id="debug-target-label" class="pill pill-xs">P0</span>
-              </div>
-              <div id="debug-stats" class="debug-stats"></div>
-            </div>
-          </div>
-
-          <!-- Replica Gallery Sidebar Panels -->
-          <div id="gallery-sidebar" class="sidebar-group hidden">
-            <div class="panel gallery-detail-panel">
-              <div class="panel-header">
-                <h2 id="gal-detail-heading">Selected Replica</h2>
-                <span id="gal-detail-tag" class="pill pill-xs">Base Game</span>
-              </div>
-              <div id="gal-detail-body" class="gal-detail-body"></div>
-            </div>
-
-            <div class="panel gallery-list-panel">
-              <div class="panel-header">
-                <h2 id="gal-list-heading">Catalog</h2>
-                <span id="gal-list-count" class="hint">0 items</span>
-              </div>
-              <input
-                id="gal-search"
-                type="search"
-                class="gal-search-input"
-                placeholder="Filter by name, biome, tag..."
-                aria-label="Filter gallery items"
-              />
-              <div id="gal-item-list" class="gal-item-list"></div>
             </div>
           </div>
         </aside>

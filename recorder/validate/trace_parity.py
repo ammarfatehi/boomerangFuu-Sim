@@ -185,6 +185,30 @@ def estimate_falls_saved(hist: list[dict], i: int, slot: int) -> int:
     return saved
 
 
+def estimate_aim_rot_queue(hist: list[dict], i: int, slot: int, ad: dict) -> list[tuple[float, float]]:
+    """Rebuild Player.rotationQueue at window start `i` (Player.cs:1139-1146, 1857):
+    enqueues lastInputMove.normalized while aimTimer > aimStartTime * 0.5f (0.05s), capped at 10."""
+    p_cur = next((q for q in hist[i]["players"] if int(q["slot"]) == slot), None)
+    if p_cur is None or float(p_cur.get("aim_timer", 0.0)) <= 0.05:
+        return []
+    q_dirs: list[tuple[float, float]] = []
+    # Scan back to the start of this aiming window (capped at 10 entries)
+    j = i
+    while j >= 0 and len(q_dirs) < 10:
+        pj = next((q for q in hist[j]["players"] if int(q["slot"]) == slot), None)
+        if pj is None or float(pj.get("aim_timer", 0.0)) <= 0.05:
+            break
+        lim = pj.get("last_input_move")
+        if lim:
+            lx, ly = unity_vec_to_arena(float(lim[0]), float(lim[1]), ad, scale=1.0)
+            ll = math.hypot(lx, ly)
+            if ll > 1e-6:
+                q_dirs.append((lx / ll, ly / ll))
+        j -= 1
+    q_dirs.reverse()
+    return q_dirs
+
+
 def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None = None, i: int = 0, ctx=None) -> list[tuple[int, int, int]]:
     """Load real tick `a` into the sim. Returns [(sim_slot, real_disc_id, owner)] for discs."""
     sim.reset(0)
@@ -214,6 +238,9 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             fs = estimate_falls_saved(hist, i, s)
             if fs > 0:
                 sim.debug_set_player_fields(s, {"falls_saved": fs})
+            rq = estimate_aim_rot_queue(hist, i, s, ad)
+            if rq:
+                sim.debug_set_player_fields(s, {"aim_rot_queue": rq})
             continue
         x, y = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
         vx, vy = unity_vec_to_arena(p["vel"][0], p["vel"][1], ad, scale=1.0 / D)
@@ -300,6 +327,17 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
         df = disc_fields(dd, ad)
         if is_public:
             df["public_timer"] = 2.0
+        elif hist is not None and owner in dead:
+            # Disc.cs:1360: OwnerDiedRoutine waits 1.0s after owner death before clearing DiscOwner.
+            # Seed elapsed dead ticks so discs whose owner died before window start turn public on time.
+            dead_ticks = 0
+            for j_ in range(i, -1, -1):
+                op_ = next((q for q in hist[j_]["players"] if int(q["slot"]) == owner), None)
+                if op_ is None or op_.get("state") == "Alive":
+                    break
+                dead_ticks += 1
+            if dead_ticks > 0:
+                df["public_timer"] = dead_ticks * (1.0 / 60.0)
         if int(dd["id"]) in knocked_free:
             df["projectile_started_dropped"] = True
         pd_prev = prev_discs_win.get(int(dd["id"]))
@@ -320,7 +358,10 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
 def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict) -> None:
     """The game's bots aim a throw with PlayerAI -> RotateSnapTo(target), which sets lastInputMove
     directly; the throw then flies along lastInputMove (Player.cs:1670), not the stick. On a throw
-    release tick, give the sim the post-tick lastInputMove the real throw used."""
+    release tick, give the sim the post-tick lastInputMove the real throw used. Controlled players
+    never call RotateSnapTo before ThrowDisc, so keep their facing intact for spawn offset (Player.cs:1663)."""
+    if not pb.get("is_bot"):
+        return
     inp = pb.get("inp", {})
     released = bool(inp.get("tr")) or (bool(pa.get("inp", {}).get("th")) and not inp.get("th"))
     if released and "last_input_move" in pb:
