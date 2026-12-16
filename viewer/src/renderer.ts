@@ -604,7 +604,7 @@ export class ArenaRenderer {
     this.drawParticles(ctx, tf);
 
     // 11. Shrinking Sudden Death Ring
-    this.drawSuddenDeathRing(ctx, arena, frame.zone_radius, tf);
+    this.drawSuddenDeathRing(ctx, arena, frame.zone_radius, tf, frame.live_bounds);
 
     // 12. Floating Callouts
     this.drawCallouts(ctx, tf);
@@ -1396,7 +1396,30 @@ export class ArenaRenderer {
     arena: ArenaData,
     zoneRadius: number,
     tf: Transform,
+    liveBounds?: [number, number, number, number],
   ): void {
+    // The real game shrinks a rectangle (live_bounds); draw that when the frame has it.
+    const sd = suddenDeathRect(arena, liveBounds);
+    if (sd) {
+      const a = this.worldToScreen(sd[0], sd[3], tf);
+      const b = this.worldToScreen(sd[2], sd[1], tf);
+      const w = Math.max(0, b.x - a.x);
+      const h = Math.max(0, b.y - a.y);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, this.canvas.clientWidth, this.canvas.clientHeight);
+      ctx.rect(a.x, a.y, w, h);
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.26)';
+      ctx.fill('evenodd');
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([12, 8]);
+      ctx.lineDashOffset = -this.animTime * 40;
+      ctx.strokeRect(a.x, a.y, w, h);
+      ctx.restore();
+      return;
+    }
+    if (liveBounds) return; // bounds present but not shrunk yet
     const halfDiag =
       Math.hypot(arena.bounds.max_x - arena.bounds.min_x, arena.bounds.max_y - arena.bounds.min_y) *
       0.5;
@@ -1583,4 +1606,16 @@ export class ArenaRenderer {
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
   }
+}
+
+/** Sudden-death rectangle if it has shrunk inside the arena bounds, else null. */
+export function suddenDeathRect(
+  arena: ArenaData,
+  lb?: [number, number, number, number],
+): [number, number, number, number] | null {
+  if (!lb || lb.length < 4 || !lb.every(Number.isFinite)) return null;
+  const b = arena.bounds;
+  const eps = 0.05;
+  const shrunk = lb[0] > b.min_x + eps || lb[1] > b.min_y + eps || lb[2] < b.max_x - eps || lb[3] < b.max_y - eps;
+  return shrunk ? lb : null;
 }

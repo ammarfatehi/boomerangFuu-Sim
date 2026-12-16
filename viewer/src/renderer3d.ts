@@ -11,7 +11,7 @@ import {
   createPowerupBookMesh,
   type FighterRig,
 } from './meshes3d';
-import type { RenderOptions } from './renderer';
+import { suddenDeathRect, type RenderOptions } from './renderer';
 import { DeathEffects, applyFallPose, deathKindForCause, fallDy, resetFallPose } from './anim/deaths';
 import { applyCombatPose, trackCombat } from './anim/combat';
 import { updateVfx } from './anim/vfx';
@@ -119,6 +119,9 @@ export class ArenaRenderer3D {
   private suddenDeathGroup = new THREE.Group();
   private suddenDeathWall: THREE.Mesh;
   private suddenDeathFloorRing: THREE.Mesh;
+  // Rectangular wall + floor outline matching the real game's shrinking live_bounds.
+  private suddenDeathRectWall: THREE.Mesh;
+  private suddenDeathRectFloor: THREE.LineSegments;
 
   private particles: Particle3D[] = [];
   private deaths = new DeathEffects(this.vfxGroup);
@@ -249,6 +252,35 @@ export class ArenaRenderer3D {
     this.suddenDeathFloorRing.rotation.x = -Math.PI / 2;
     this.suddenDeathFloorRing.position.y = 0.08;
     this.suddenDeathGroup.add(this.suddenDeathFloorRing);
+
+    // Open box (4 walls) of unit size, scaled per frame to the live_bounds rectangle.
+    this.suddenDeathRectWall = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 3.2, 1).toNonIndexed(),
+      (this.suddenDeathWall.material as THREE.Material).clone(),
+    );
+    {
+      // Drop the top/bottom caps (faces 2,3 = +Y/-Y in BoxGeometry order) so it is an open wall.
+      const g = this.suddenDeathRectWall.geometry as THREE.BufferGeometry;
+      const pos = g.getAttribute('position');
+      const keep: number[] = [];
+      for (let f = 0; f < 6; f++) {
+        if (f === 2 || f === 3) continue;
+        for (let v = f * 6; v < f * 6 + 6; v++) keep.push(pos.getX(v), pos.getY(v), pos.getZ(v));
+      }
+      const ng = new THREE.BufferGeometry();
+      ng.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
+      this.suddenDeathRectWall.geometry = ng;
+      g.dispose();
+    }
+    this.suddenDeathRectWall.position.y = 1.6;
+    this.suddenDeathGroup.add(this.suddenDeathRectWall);
+    this.suddenDeathRectFloor = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)),
+      new THREE.LineBasicMaterial({ color: 0xf87171, transparent: true, opacity: 0.9 }),
+    );
+    this.suddenDeathRectFloor.rotation.x = -Math.PI / 2;
+    this.suddenDeathRectFloor.position.y = 0.08;
+    this.suddenDeathGroup.add(this.suddenDeathRectFloor);
     this.suddenDeathGroup.visible = false;
     this.scene.add(this.suddenDeathGroup);
     try {
@@ -1196,8 +1228,24 @@ export class ArenaRenderer3D {
     const halfDiag =
       Math.hypot(arena.bounds.max_x - arena.bounds.min_x, arena.bounds.max_y - arena.bounds.min_y) *
       0.5;
-    const boundary = propAnim.animateBoundary(this.boundaryAnim, frame.zone_radius < halfDiag + 0.5, this.animTime);
-    if (boundary) {
+    const sdRect = suddenDeathRect(arena, frame.live_bounds);
+    const sdActive = frame.live_bounds ? sdRect !== null : frame.zone_radius < halfDiag + 0.5;
+    const boundary = propAnim.animateBoundary(this.boundaryAnim, sdActive, this.animTime);
+    this.suddenDeathWall.visible = this.suddenDeathFloorRing.visible = !sdRect;
+    this.suddenDeathRectWall.visible = this.suddenDeathRectFloor.visible = !!sdRect;
+    if (boundary && sdRect) {
+      this.suddenDeathGroup.visible = true;
+      const w = Math.max(0.5, sdRect[2] - sdRect[0]);
+      const h = Math.max(0.5, sdRect[3] - sdRect[1]);
+      const cx = (sdRect[0] + sdRect[2]) / 2;
+      const cy = (sdRect[1] + sdRect[3]) / 2;
+      // world (x, y) -> three (x, -y)
+      this.suddenDeathRectWall.scale.set(w, boundary.scaleY, h);
+      this.suddenDeathRectWall.position.set(cx, 1.6 * boundary.scaleY, -cy);
+      this.suddenDeathRectFloor.scale.set(w, h, 1);
+      this.suddenDeathRectFloor.position.set(cx, 0.08, -cy);
+      (this.suddenDeathRectWall.material as THREE.MeshBasicMaterial).opacity = boundary.opacity;
+    } else if (boundary) {
       this.suddenDeathGroup.visible = true;
       const r = Math.max(0.5, frame.zone_radius);
       this.suddenDeathWall.scale.set(r, boundary.scaleY, r);
