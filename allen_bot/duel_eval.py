@@ -1,0 +1,84 @@
+"""1v1 duel eval: checkpoint A (learner seat 0) vs frozen checkpoint B (seat 1), both greedy.
+
+    python -m allen_bot.duel_eval --a runs/x/final.pt --b runs/ppo_v2_ft5/final.pt --episodes 400
+
+Prints A's win rate (+/- 95% CI), kills/deaths per episode, and draw/timeout rate.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+
+import numpy as np
+import torch
+
+from allen_bot.env import AllenVecEnv
+from allen_bot.policy import HIDDEN, AllenPolicy
+from allen_bot.snapshot import SnapshotPool
+
+
+def _load(path: str, env: AllenVecEnv, device: str) -> AllenPolicy:
+    pol = AllenPolicy(hidden=HIDDEN, obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim).to(device)
+    sd = torch.load(path, map_location=device, weights_only=True)
+    try:
+        pol.load_state_dict(sd, strict=True)
+    except RuntimeError:
+        pol.load_actor_state_dict(sd)
+    pol.eval()
+    return pol
+
+
+@torch.no_grad()
+def duel(a: str, b: str, episodes: int = 400, envs: int = 128, seed: int = 4321, device: str | None = None) -> dict:
+    device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=2, seed=seed, obs_version=2)
+    env.shaping_scale = 0.0
+    pa = _load(a, env, device)
+    pool = SnapshotPool(_load(b, env, device), device, seed=seed)
+    pool.add(pool.template.state_dict())
+    env.pool, env.snapshot_prob = pool, 1.0
+    for e in range(envs):
+        env._draw_opponents(e)
+    obs = env.reset()
+    infos: list[dict] = []
+    steps = 0
+    while len(infos) < episodes and steps < 200_000:
+        logits = pa.actor_logits(torch.as_tensor(obs, device=device))
+        act = torch.stack([lg.argmax(dim=-1) for lg in logits], dim=-1)
+        obs, *_ = env.step(act.cpu().numpy())
+        infos += env.pop_infos()
+        steps += 1
+    infos = infos[:episodes]
+    win = np.array([i["win"] for i in infos], dtype=np.float64)
+    n = len(win)
+    p = float(win.mean()) if n else 0.0
+    return {
+        "a": a,
+        "b": b,
+        "episodes": n,
+        "a_win": f"{100 * p:.1f}% +/- {100 * 1.96 * np.sqrt(p * (1 - p) / max(n, 1)):.1f}%",
+        "a_kills_per_ep": round(float(np.mean([i["kills"] for i in infos])), 3) if n else 0.0,
+        "a_deaths_per_ep": round(float(np.mean([i["deaths"] for i in infos])), 3) if n else 0.0,
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--a", required=True)
+    ap.add_argument("--b", nargs="+", required=True)
+    ap.add_argument("--episodes", type=int, default=400)
+    ap.add_argument("--envs", type=int, default=128)
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args()
+    rows = []
+    for b in args.b:
+        r = duel(args.a, b, args.episodes, args.envs)
+        print(json.dumps(r), flush=True)
+        rows.append(r)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(rows, fh, indent=2)
+
+
+if __name__ == "__main__":
+    main()
