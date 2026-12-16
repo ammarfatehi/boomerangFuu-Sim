@@ -1,0 +1,15 @@
+{
+  "name": "example",
+  "seed": 2026,
+  "entrants": [
+    {"name": "chaser", "owner": "builtin", "spec": "bot:chaser"},
+    {"name": "spammer", "owner": "builtin", "spec": "bot:spammer"},
+    {"name": "random", "owner": "builtin", "spec": "bot:random"}
+  ],
+  "arenas": ["rooms", "square", "temple", "island", "courtyard"],
+  "game": {"powerups": false, "homing": true, "max_ticks": 5400},
+  "duel": {"rounds_to_win": 3, "games_per_pair": 1},
+  "ffa": {"rounds_per_match": 5},
+  "bracket": {"rounds_to_win": 3},
+  "live": {"host": "127.0.0.1", "port": 17777, "delay_ticks": 3, "max_round_seconds": 120}
+}
