@@ -368,10 +368,17 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
 
     disarmed = [False] * 6  # replays Player.IsDisarmed (older recordings don't log it)
     disarmed_by_tick: list[list[bool]] = []
+    # Track thrown discs: DropDisc (Player.cs:1760-1767) calls Init(isDropped) before HasDiscs--,
+    # so only a thrown disc transitioning to Free sets IsDisarmed = true (Disc.cs:1117).
+    dis_thrown_ids: set[int] = set()
+    dis_prev_ids: set[int] = set()
     for a in ticks:
         plist = a.get("players", [])
         p_by_slot = _players_by_slot(plist)
         pid_to_slot = _pid_to_slot_map(plist)
+        cur_dids = {int(d["id"]) for d in a.get("discs", [])}
+        for did in dis_prev_ids - cur_dids:
+            dis_thrown_ids.discard(did)
         for slot, p in p_by_slot.items():
             if not (0 <= slot < 6):
                 continue
@@ -380,11 +387,20 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
             elif int(p.get("has_discs", 0)) > 0 or bool(p.get("is_spawning", False)):
                 disarmed[slot] = False
         for d in a.get("discs", []):
+            did = int(d["id"])
+            mv = d.get("movement")
+            if d.get("spawn_source") == "Init_Dropped":
+                dis_thrown_ids.discard(did)
+            elif mv in ("Throwing", "Returning"):
+                dis_thrown_ids.add(did)
+            elif mv == "Dropped":
+                dis_thrown_ids.discard(did)
             owner_slot = pid_to_slot.get(int(d.get("owner_id", -1)), -1)
             if owner_slot in p_by_slot and 0 <= owner_slot < 6:
                 op = p_by_slot[owner_slot]
-                if d.get("movement") == "Free" and int(op.get("has_discs", 0)) == 0 and "is_disarmed" not in op:
+                if mv == "Free" and did in dis_thrown_ids and int(op.get("has_discs", 0)) == 0 and "is_disarmed" not in op:
                     disarmed[owner_slot] = True
+        dis_prev_ids = cur_dids
         disarmed_by_tick.append(list(disarmed))
 
     push_state, push_fit = infer_push_state(ticks, disarmed_by_tick)

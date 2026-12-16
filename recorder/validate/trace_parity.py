@@ -104,18 +104,19 @@ def adopt_bot_throws(sim: SimCore, pa: dict, b: dict, snap_before_ids: set[int],
 
 
 def estimate_aim_move_lag(hist: list[dict], i: int, slot: int, dt: float = 1 / 60) -> float:
-    """Older recordings don't log aimMoveLag. Rebuild it: StopAiming/throw sets it to 1
-    (Actor.cs:2552); GetMoveSpeed then lowers it by dt/0.5 each walking tick, and a zero stick
-    resets it to 0 (Actor.cs:1404-1435)."""
+    """Older recordings don't log aimMoveLag. Rebuild it: Actor.StopAiming (Actor.cs:2549-2552)
+    sets aimMoveLag = 1f ONLY when IsAiming was true and inputMove.magnitude > 0f (never on
+    tap-throws where IsAiming stayed false); GetMoveSpeed then lowers it by dt/0.5 each walking
+    tick, and a zero stick resets it to 0 (Actor.cs:1404-1435)."""
     lag = 0.0
     for j in range(max(1, i - 30), i + 1):
         q, p = hist[j - 1]["players"][slot], hist[j]["players"][slot]
-        inp, qinp = p.get("inp", {}), q.get("inp", {})
-        stopped_aim = (bool(qinp.get("th")) and not inp.get("th")) or bool(inp.get("tr")) or (q.get("is_aiming") and not p.get("is_aiming"))
-        if stopped_aim:
-            lag = 1.0
+        inp = p.get("inp", {})
+        has_stick = abs(float(inp.get("mx", 0))) + abs(float(inp.get("my", 0))) > 0
+        if bool(q.get("is_aiming")) and not bool(p.get("is_aiming")):
+            lag = 1.0 if has_stick else 0.0
             continue
-        if abs(float(inp.get("mx", 0))) + abs(float(inp.get("my", 0))) == 0:
+        if not has_stick:
             lag = 0.0
         elif lag > 0 and p.get("can_walk", True) and not p.get("is_lunging") and not p.get("is_aiming"):
             lag = max(0.0, lag - dt / 0.5)
@@ -285,14 +286,20 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
     for dd in a.get("discs", []):
         if dd.get("movement") not in DISC_STATES:
             continue
+        is_public = False
         if int(dd["owner_id"]) in slot_of:
             owner = slot_of[int(dd["owner_id"])]
-        elif dd["movement"] == "Dropped" and dead:
-            owner = dead[0]
+        elif dd["movement"] == "Dropped":
+            # Already public (DiscOwner == null, Disc.cs:631/1364): seed public_timer >= 1.0
+            # so any alive player with HasDiscs < 2 can pick it up immediately.
+            owner = dead[0] if dead else 0
+            is_public = True
         else:
             continue
         slot = len(discs)
         df = disc_fields(dd, ad)
+        if is_public:
+            df["public_timer"] = 2.0
         if int(dd["id"]) in knocked_free:
             df["projectile_started_dropped"] = True
         pd_prev = prev_discs_win.get(int(dd["id"]))
