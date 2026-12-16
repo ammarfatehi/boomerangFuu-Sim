@@ -15,8 +15,8 @@ from scripts.validate_agent import validate_agent_instance
 from training.agents import agent_obs_version, obs_dim_for_version
 from training.bridge_obs import BridgeObsConverter, load_arena_dict, load_game_constants
 
-# sha256 of the float32 bytes of _rollout(SimCore v1) (updated after StartDropped->Free disarm disc parity fix).
-V1_GOLDEN_SHA256 = "1d779ee0d2f38e6f578e3e164ebee4256981f449668da7105406edc64369714a"
+# sha256 of the float32 bytes of _rollout(SimCore v1) (updated after Update-phase CooldownAttack/Aim timer parity fix).
+V1_GOLDEN_SHA256 = "b740c3c8811e7cf6204090faaab2c543452c9b98d3150d9d4f013e33059f451c"
 
 
 def _actions(rng: np.random.Generator, step: int) -> np.ndarray:
