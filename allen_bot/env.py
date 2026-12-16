@@ -63,7 +63,9 @@ class AllenVecEnv:
         snapshot_prob: float = 0.0,
         obs_version: int = 2,
         use_features: bool | None = None,
+        active_players: int = 6,
     ) -> None:
+        self.active_players = int(active_players)
         const, jsons, self.arena_wh = load_world()
         self.const_dict = json.loads(const)
         self.arena_infos = [build_map_info(json.loads(j), self.const_dict) for j in jsons]
@@ -86,7 +88,7 @@ class AllenVecEnv:
             jsons,
             num_envs,
             seed=seed,
-            active_players=6,
+            active_players=self.active_players,
             powerups_enabled=False,
             obs_version=self.obs_version,
         )
@@ -96,7 +98,7 @@ class AllenVecEnv:
         self.cfg = reward_cfg or RewardCfg(gamma=0.998)
         self.frame_skip = int(frame_skip)
         self.shaping_scale = 1.0
-        self.opp_seats = list(range(learner_seats, 6))
+        self.opp_seats = list(range(learner_seats, self.active_players))
         self.bot_types = np.zeros((num_envs, 6), dtype=np.int32)
         self.aimbots = [AimBot(skill=s, seed=seed + i) for i, s in enumerate(np.linspace(*aimbot_skill, 4))]
         self.aimbot_skills = np.asarray([b.skill for b in self.aimbots], dtype=np.float32)
@@ -237,6 +239,7 @@ class AllenVecEnv:
         acts[:, :L] = learner_acts5
         is_aim = (self.bot_types == OPP_AIMBOT) & ~self.is_snap
         is_aim[:, :L] = False
+        is_aim[:, self.active_players:] = False
         if self.is_snap.any():
             acts[self.is_snap] = self.snap_act[self.is_snap]
         for b, bot in enumerate(self.aimbots):  # python aimbot opponents, grouped by skill bucket

@@ -302,6 +302,10 @@ def main() -> None:
     ap.add_argument("--snapshot-prob", type=float, default=0.0, help="Per opponent seat: chance of a frozen past self (D36)")
     ap.add_argument("--snapshot-every", type=int, default=2_000_000, help="Add the current policy to the pool every N steps")
     ap.add_argument("--snapshot-max", type=int, default=8)
+    ap.add_argument("--pool-ckpts", nargs="*", default=[],
+                    help="Frozen opponent checkpoints for the pool (league). With these, the pool starts with ONLY them "
+                         "and the current policy is not added unless --snapshot-every is reached")
+    ap.add_argument("--active-players", type=int, default=6, help="Players per match (2 = 1v1 duels)")
     ap.add_argument("--reward", nargs="*", default=[], metavar="KEY=VAL",
                     help="RewardCfg overrides, e.g. --reward death=-0.15 kill=0.333 (D41)")
     ap.add_argument("--seed", type=int, default=0)
@@ -337,8 +341,9 @@ def main() -> None:
         reward_cfg=RewardCfg(gamma=args.gamma, **{k: float(v) for k, v in (kv.split('=') for kv in args.reward)}),
         frame_skip=args.frame_skip,
         obs_version=2,
+        active_players=args.active_players,
     )
-    print('reward', env.cfg, flush=True)
+    print('reward', env.cfg, 'active_players', args.active_players, flush=True)
     critic_priv_dim = env.priv_dim if args.privileged_critic else 0
     policy = AllenPolicy(hidden=HIDDEN, obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim).to(device)
     actor_opt = torch.optim.Adam(policy.actor_parameters(), lr=args.lr, eps=1e-5)
@@ -377,7 +382,18 @@ def main() -> None:
     if args.snapshot_prob > 0:
         from allen_bot.snapshot import SnapshotPool
         pool = SnapshotPool(copy.deepcopy(policy), device, max_size=args.snapshot_max, seed=args.seed)
-        pool.add(policy.state_dict())
+        if args.pool_ckpts:
+            for ck in args.pool_ckpts:
+                sd_ck = torch.load(ck, map_location=device, weights_only=True)
+                tmp = copy.deepcopy(policy)
+                try:
+                    tmp.load_state_dict(sd_ck, strict=True)
+                except RuntimeError:
+                    tmp.load_actor_state_dict(sd_ck)
+                pool.add(tmp.state_dict())
+                print(f"pool: frozen opponent {ck}", flush=True)
+        else:
+            pool.add(policy.state_dict())
         env.pool, env.snapshot_prob = pool, args.snapshot_prob
         next_snap = args.snapshot_every
 
