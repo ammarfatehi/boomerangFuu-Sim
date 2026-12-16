@@ -89,10 +89,12 @@ The observation layouts and map data are in `training/README.md` §2. Buttons be
 From a checkout of this repo (`uv sync`, then `maturin develop --release`):
 
 ```
-python scripts/validate_agent.py --agent submissions/yourname/yourname_bot/agent.py:MyBot --with-env
 python -m tournament.submissions --validate --builtins --out my_test.json
 python -m tournament --config my_test.json --mode duel --backend sim
 ```
+The first command loads every bot in `submissions/` the way the event does, with its folder on the import
+path. It checks the interface, the 256 extreme observations, determinism and the 5 ms budget, and prints
+`ok` or `FAIL` for each bot. The second plays your bot against the built-ins.
 
 Or put your folder in `submissions/`, run `python scripts/playtest_server.py --port 8765`, and open
 http://127.0.0.1:8765/?mode=botmatch. Your bot is in every seat's list there:
