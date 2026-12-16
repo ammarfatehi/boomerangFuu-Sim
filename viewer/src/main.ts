@@ -210,6 +210,22 @@ class SpectatorApp {
   private fileInput = document.getElementById('file-input') as HTMLInputElement;
   private urlInput = document.getElementById('url-input') as HTMLInputElement;
   private btnLoadUrl = document.getElementById('btn-load-url') as HTMLButtonElement;
+  private historySelect = document.getElementById('history-select') as HTMLSelectElement;
+
+  private async refreshHistory(): Promise<void> {
+    try {
+      const rows = (await fetch('/api/history').then((r) => r.json())) as Array<Record<string, unknown>>;
+      const opts = rows.map((h) => {
+        const kills = (h.kills as number[] | undefined) ?? [];
+        const res = h.human_won ? 'WIN' : h.end === 'finished' ? 'loss' : String(h.end);
+        const label = `${String(h.time).slice(5, 16)} · ${h.bot_model} · ${h.bot_mode} · ${h.arena} · ${res} · ${kills[0] ?? 0}K`;
+        return `<option value="${h.file}">${label}</option>`;
+      });
+      this.historySelect.innerHTML = `<option value="">📜 Game history (${rows.length})…</option>` + opts.join('');
+    } catch {
+      /* no history endpoint */
+    }
+  }
   private scrubber = document.getElementById('scrubber') as HTMLInputElement;
   private tickReadout = document.getElementById('tick-readout') as HTMLSpanElement;
   private arenaBadge = document.getElementById('arena-badge') as HTMLDivElement;
@@ -228,6 +244,7 @@ class SpectatorApp {
 
   private arenaSelect = document.getElementById('arena-select') as HTMLSelectElement;
   private botModeSelect = document.getElementById('bot-mode-select') as HTMLSelectElement;
+  private botModelSelect = document.getElementById('bot-model-select') as HTMLSelectElement;
   private powerupsToggle = document.getElementById('powerups-toggle') as HTMLInputElement;
   private powerupsToggleState = document.getElementById('powerups-toggle-state') as HTMLSpanElement;
   private powerupLegendBadge = document.getElementById('powerup-legend-badge') as HTMLSpanElement;
@@ -288,6 +305,11 @@ class SpectatorApp {
         this.winnerBannerEl.classList.add('hidden');
         const puSuffix = powerupsEnabled ? '' : ' · Powerups Off';
         this.showToast(`Live match (${BOT_MODE_LABELS[botMode] ?? botMode}${puSuffix}) on ${arena.name}`);
+      },
+      onModels: (models, selected) => {
+        this.botModelSelect.innerHTML = models
+          .map((m) => `<option value="${m}"${m === selected ? ' selected' : ''}>${m}</option>`)
+          .join('');
       },
       onSettings: (powerupsEnabled) => {
         this.syncPowerupsUI(powerupsEnabled);
@@ -495,6 +517,18 @@ class SpectatorApp {
       this.fileInput.value = '';
     });
 
+    void this.refreshHistory();
+    this.historySelect.addEventListener('pointerenter', () => void this.refreshHistory());
+    this.historySelect.addEventListener('change', () => {
+      const url = this.historySelect.value;
+      this.historySelect.blur();
+      if (url) {
+        this.urlInput.value = url;
+        void this.setMode('replay');
+        void this.loadReplayFromUrl(url);
+      }
+    });
+
     this.btnLoadUrl.addEventListener('click', () => {
       const url = this.urlInput.value.trim();
       if (url) {
@@ -700,6 +734,13 @@ class SpectatorApp {
           this.getSelectedBotMode(),
           this.livePowerupsEnabled,
         );
+      }
+    });
+    this.botModelSelect.addEventListener('change', () => {
+      this.botModelSelect.blur();
+      this.playtest.botModel = this.botModelSelect.value;
+      if (this.playtest.connected) {
+        this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode(), this.livePowerupsEnabled);
       }
     });
     this.botModeSelect.addEventListener('change', () => {

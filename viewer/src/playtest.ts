@@ -21,6 +21,7 @@ export interface PlaytestCallbacks {
     powerupsEnabled: boolean,
   ) => void;
   onSettings?: (powerupsEnabled: boolean) => void;
+  onModels?: (models: string[], selected: string) => void;
   onFrame: (frame: FrameSnapshot, winnerId: number | null, done: boolean) => void;
   onError: (message: string) => void;
 }
@@ -84,6 +85,7 @@ export class PlaytestClient {
   private currentArenaBoxRotDeg = 0;
   private viewMode: '3d' | '2d' = '3d';
   private currentBotMode: BotMode = 'solo';
+  public botModel = '';
   private currentPowerupsEnabled = false;
 
   public connected = false;
@@ -267,6 +269,7 @@ export class PlaytestClient {
     const wsUrl =
       `${proto}//${host}/ws/playtest?arena=${encodeURIComponent(arenaId)}` +
       `&bot_mode=${encodeURIComponent(botMode)}` +
+      (this.botModel ? `&bot_model=${encodeURIComponent(this.botModel)}` : '') +
       `&powerups_enabled=${powerupsEnabled ? '1' : '0'}` +
       `&view_mode=${encodeURIComponent(this.viewMode)}`;
 
@@ -291,6 +294,8 @@ export class PlaytestClient {
           frame?: FrameSnapshot;
           active_players?: number;
           bot_mode?: BotMode;
+          bot_models?: string[];
+          bot_model?: string;
           powerups_enabled?: boolean;
           winner_id?: number | null;
           done?: boolean;
@@ -334,6 +339,8 @@ export class PlaytestClient {
                     : 6;
           this.currentArenaId = msg.arena.id;
           this.currentBotMode = resolvedMode;
+          if (msg.bot_models) this.cb.onModels?.(msg.bot_models, msg.bot_model ?? '');
+          if (msg.bot_model) this.botModel = msg.bot_model;
           this.currentPowerupsEnabled = resolvedPowerups;
           this.cb.onStatus(
             'connected',
@@ -395,6 +402,7 @@ export class PlaytestClient {
         arena_id: arenaId,
         arena: arenaId,
         bot_mode: botMode,
+        bot_model: this.botModel || undefined,
         powerups_enabled: powerupsEnabled,
         view_mode: this.viewMode,
       }),

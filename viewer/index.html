@@ -109,6 +109,9 @@
               <input id="scrubber" type="range" min="0" max="0" value="0" step="1" />
               <div class="scrubber-meta">
                 <span id="tick-readout">Tick 0 / 0</span>
+                <select id="history-select" class="select-input" title="Your past games (auto-saved)">
+                  <option value="">📜 Game history…</option>
+                </select>
                 <span id="url-load-wrap">
                   <input
                     id="url-input"
@@ -141,6 +144,10 @@
                   <option value="1bot">1 Bot (1v1)</option>
                   <option value="3bots">3 Bots</option>
                   <option value="5bots">5 Bots (Full Match)</option>
+                </select>
+                <label class="field-label" for="bot-model-select">Bot Model</label>
+                <select id="bot-model-select" class="select-input">
+                  <option value="">(connect to load)</option>
                 </select>
                 <label
                   class="toggle-control"
