@@ -27,6 +27,7 @@ class SnapshotPool:
         self.rng = np.random.default_rng(seed)
         self.fe: FeatureExtractor | None = None
         self._pending: set[int] = set()
+        self.fixed_weights: list[float] | None = None  # PFSP: per-net sampling weights (league)
 
     def __len__(self):
         return len(self.nets)
@@ -43,6 +44,9 @@ class SnapshotPool:
 
     def sample_index(self) -> int:
         n = len(self.nets)
+        if self.fixed_weights is not None and len(self.fixed_weights) == n:
+            w = np.asarray(self.fixed_weights, dtype=np.float64) + 1e-6
+            return int(self.rng.choice(n, p=w / w.sum()))
         w = np.arange(1, n + 1, dtype=np.float64) ** self.recency
         return int(self.rng.choice(n, p=w / w.sum()))
 

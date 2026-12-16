@@ -305,6 +305,8 @@ def main() -> None:
     ap.add_argument("--pool-ckpts", nargs="*", default=[],
                     help="Frozen opponent checkpoints for the pool (league). With these, the pool starts with ONLY them "
                          "and the current policy is not added unless --snapshot-every is reached")
+    ap.add_argument("--pool-weights", type=float, nargs="*", default=[],
+                    help="Sampling weight per --pool-ckpts entry (PFSP, e.g. (1-p_win)^2)")
     ap.add_argument("--active-players", type=int, default=6, help="Players per match (2 = 1v1 duels)")
     ap.add_argument("--reward", nargs="*", default=[], metavar="KEY=VAL",
                     help="RewardCfg overrides, e.g. --reward death=-0.15 kill=0.333 (D41)")
@@ -392,6 +394,10 @@ def main() -> None:
                     tmp.load_actor_state_dict(sd_ck)
                 pool.add(tmp.state_dict())
                 print(f"pool: frozen opponent {ck}", flush=True)
+            if args.pool_weights:
+                assert len(args.pool_weights) == len(args.pool_ckpts), "one weight per pool ckpt"
+                pool.fixed_weights = list(args.pool_weights)
+                print(f"pool weights {pool.fixed_weights}", flush=True)
         else:
             pool.add(policy.state_dict())
         env.pool, env.snapshot_prob = pool, args.snapshot_prob
