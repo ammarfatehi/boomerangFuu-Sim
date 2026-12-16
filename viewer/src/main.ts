@@ -6,6 +6,7 @@ import {
   createFighterRig,
   createShowcaseBiomeDiorama,
 } from './meshes3d';
+import { BotMatchController } from './botmatch';
 import { BOT_MODE_LABELS, PlaytestClient, type BotMode } from './playtest';
 import {
   createReplicaHazardMesh,
@@ -48,7 +49,7 @@ interface StageRenderer {
   render(arena: ArenaData, frame: FrameSnapshot, opts: RenderOptions): void;
 }
 
-type AppMode = 'replay' | 'playtest' | 'gallery';
+type AppMode = 'replay' | 'playtest' | 'gallery' | 'botmatch';
 type GalleryTab = 'characters' | 'assets' | 'maps';
 
 function getAllCharacters(): ReplicaCharacterDef[] {
@@ -190,6 +191,8 @@ class SpectatorApp {
   private tabReplay = document.getElementById('tab-replay') as HTMLButtonElement;
   private tabPlaytest = document.getElementById('tab-playtest') as HTMLButtonElement;
   private tabGallery = document.getElementById('tab-gallery') as HTMLButtonElement;
+  private tabBotMatch = document.getElementById('tab-botmatch') as HTMLButtonElement;
+  private botMatch!: BotMatchController;
   private replayControls = document.getElementById('replay-controls') as HTMLDivElement;
   private playtestControls = document.getElementById('playtest-controls') as HTMLDivElement;
   private galleryControls = document.getElementById('gallery-controls') as HTMLDivElement;
@@ -329,6 +332,24 @@ class SpectatorApp {
     this.playtest.setViewMode(this.viewMode);
 
     this.populateHatSelect();
+    this.botMatch = new BotMatchController(
+      {
+        isRenderer3D: () => this.viewMode === '3d' && this.renderer3d !== null,
+        onRoundInit: (_arena, frame) => {
+          this.renderer.resetEffects();
+          this.clearFeed();
+          this.lastRosterKey = '';
+          this.renderer.ingestFrame(frame);
+        },
+        onFrame: (frame) => {
+          this.renderer.ingestFrame(frame);
+          this.ingestFeedEvents(frame);
+        },
+        toast: (msg, ms) => this.showToast(msg, ms),
+      },
+      document.getElementById('canvas-wrap') as HTMLElement,
+      document.querySelector('aside.sidebar') as HTMLElement,
+    );
     this.bindEvents();
     void this.bootstrap();
     requestAnimationFrame(this.loop);
@@ -426,6 +447,11 @@ class SpectatorApp {
     } catch {
       /* storage blocked */
     }
+    if (urlMode === 'botmatch' || (!urlMode && !replayUrl && savedMode === 'botmatch')) {
+      this.loadDemo();
+      await this.setMode('botmatch');
+      return;
+    }
     if (urlMode === 'playtest' || (!urlMode && !replayUrl && savedMode === 'playtest')) {
       await this.setMode('playtest', false);
       const arenaParam = params.get('arena');
@@ -453,6 +479,7 @@ class SpectatorApp {
     this.tabReplay.addEventListener('click', () => void this.setMode('replay'));
     this.tabPlaytest.addEventListener('click', () => void this.setMode('playtest'));
     this.tabGallery.addEventListener('click', () => void this.setMode('gallery'));
+    this.tabBotMatch.addEventListener('click', () => void this.setMode('botmatch'));
 
     this.btnDemo.addEventListener('click', () => {
       void this.setMode('replay');
@@ -864,11 +891,14 @@ class SpectatorApp {
     this.tabReplay.setAttribute('aria-selected', String(next === 'replay'));
     this.tabPlaytest.setAttribute('aria-selected', String(next === 'playtest'));
     this.tabGallery.setAttribute('aria-selected', String(next === 'gallery'));
+    this.tabBotMatch.classList.toggle('active', next === 'botmatch');
+    this.tabBotMatch.setAttribute('aria-selected', String(next === 'botmatch'));
+    this.botMatch.sidebar.classList.toggle('hidden', next !== 'botmatch');
 
     this.replayControls.classList.toggle('hidden', next !== 'replay');
     this.playtestControls.classList.toggle('hidden', next !== 'playtest');
     this.galleryControls.classList.toggle('hidden', next !== 'gallery');
-    this.matchSidebar.classList.toggle('hidden', next === 'gallery');
+    this.matchSidebar.classList.toggle('hidden', next === 'gallery' || next === 'botmatch');
     this.gallerySidebar.classList.toggle('hidden', next !== 'gallery');
     this.hudOverlayTop.classList.toggle('hidden', next === 'gallery' && this.galleryTab !== 'maps');
     this.galleryStageBadge.classList.toggle('hidden', next !== 'gallery');
@@ -877,6 +907,13 @@ class SpectatorApp {
 
     if (next !== 'playtest') {
       this.playtest.disconnect();
+    }
+    if (next !== 'botmatch') {
+      this.botMatch.deactivate();
+      document.querySelectorAll('.bm-stage, .bm-batch').forEach((e) => e.classList.add('hidden'));
+    } else {
+      document.querySelector(this.botMatch.sub === 'batch' ? '.bm-batch' : '.bm-stage')?.classList.remove('hidden');
+      await this.botMatch.activate();
     }
     if (next !== 'gallery') {
       this.renderer3d?.setArenaOrbit(0);
@@ -1731,6 +1768,18 @@ class SpectatorApp {
         winnerId: this.frameIdx >= this.replay.frames.length - 1 ? this.replay.winner_id : null,
       });
       this.updateHud(this.replay.arena, frame, hz);
+    } else if (this.mode === 'botmatch') {
+      const bm = this.botMatch;
+      if (bm.arena && bm.frame && bm.sub !== 'batch') {
+        this.renderer.render(bm.arena, bm.frame, {
+          debug: this.debug,
+          selectedPlayerId: -1,
+          activePlayers: bm.frame.players.length,
+          playtestMode: false,
+          winnerId: bm.winnerId,
+        });
+        this.updateHud(bm.arena, bm.frame, 60);
+      }
     } else if (this.mode === 'playtest' && this.liveArena && this.liveFrame) {
       // Sample input right before rendering. Other players are smoothed between server frames;
       // player_0 is drawn from the newest frame plus local prediction.

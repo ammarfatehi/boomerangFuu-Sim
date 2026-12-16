@@ -47,3 +47,5 @@ wandb/
 .vscode/
 .idea/
 replays/tournaments/
+bots.local.json
+submissions/

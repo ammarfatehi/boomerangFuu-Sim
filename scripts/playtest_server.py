@@ -290,6 +290,14 @@ async def serve_http(
         await writer.drain()
         return
 
+    if path == "/api/bots":
+        import botmatch_server
+
+        body = json.dumps({"bots": botmatch_server.list_bots(), "arenas": botmatch_server.list_arenas()}).encode("utf-8")
+        writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
+        await writer.drain()
+        return
+
     if path == "/api/arenas":
         manifest = load_arena_manifest()
         body = json.dumps({"arenas": discover_arenas(), "manifest": manifest["arenas"]}).encode("utf-8")
@@ -863,7 +871,19 @@ async def handle_client(
         ws_key = headers.get("sec-websocket-key")
         parsed_path = urlparse(target).path
 
-        if upgrade == "websocket" and ws_key and parsed_path == "/ws/playtest":
+        if upgrade == "websocket" and ws_key and parsed_path in ("/ws/botmatch", "/ws/batch"):
+            import botmatch_server
+
+            writer.write((
+                "HTTP/1.1 101 Switching Protocols\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Accept: {_ws_accept_key(ws_key)}\r\n\r\n"
+            ).encode("ascii"))
+            await writer.drain()
+            handler = botmatch_server.handle_ws_botmatch if parsed_path == "/ws/botmatch" else botmatch_server.handle_ws_batch
+            await handler(reader, writer, send_ws_json, read_ws_message)
+        elif upgrade == "websocket" and ws_key and parsed_path == "/ws/playtest":
             accept = _ws_accept_key(ws_key)
             handshake = (
                 "HTTP/1.1 101 Switching Protocols\r\n"
