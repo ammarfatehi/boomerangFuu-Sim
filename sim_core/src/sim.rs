@@ -234,13 +234,16 @@ impl SimWorld {
         }
 
         // 1. Update-phase cooldowns, falling timer & disc respawns (Actor.Update / Player.Update)
+        let update_dt = if self.update_dt >= 0.0 { self.update_dt } else { dt };
+        let use_interp = self.interp_factor < 1.0;
+        let alpha = self.interp_factor.clamp(0.0, 1.0);
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
             }
-            self.step_player_timers_and_respawns(i, dt);
+            self.step_player_timers_and_respawns(i, update_dt);
         }
-        self.step_falling_players(dt);
+        self.step_falling_players(update_dt, use_interp, alpha);
 
         // 1b. Player.IsDisarmed bookkeeping (sticky; see Player::disarmed)
         for i in 0..NUM_PLAYERS {
@@ -295,8 +298,6 @@ impl SimWorld {
 
         // Snapshot Update-phase InterpolatedTransform positions (InterpolatedTransform.cs:87)
         // before step 2 action triggers (Attack/Dash call RotateSnapTo -> ForgetPreviousTransforms).
-        let use_interp = self.interp_factor < 1.0;
-        let alpha = self.interp_factor.clamp(0.0, 1.0);
         let mut oob_check_pos = [(0.0f32, 0.0f32); NUM_PLAYERS];
         for i in 0..NUM_PLAYERS {
             let p = &self.players[i];
@@ -325,17 +326,21 @@ impl SimWorld {
         }
 
         // Advance melee/disarm phase timers AFTER step 2 so swings started in Update() reach
-        // slash_phase_timer == dt >= windup_s for the next tick's Box2D contact pass.
-        for i in 0..NUM_PLAYERS {
-            if !self.players[i].alive {
-                continue;
-            }
-            if self.players[i].slashing || self.players[i].is_disarming {
-                self.players[i].slash_phase_timer += dt * self.players[i].time_scaler;
-                if self.players[i].slash_phase_timer >= self.constants.slash.active_s {
-                    self.players[i].slashing = false;
-                    self.players[i].is_disarming = false;
-                    self.players[i].slash_phase_timer = 0.0;
+        // slash_phase_timer == update_dt >= windup_s for the next tick's Box2D contact pass.
+        // Actor.Update counts meleeTimer down by Time.deltaTime * timeScaler (12 frames @ 1/60s = 0.20s;
+        // fixed dt 0.016666 * 12 = 0.199992 < 0.20 would hold MeleeCollider on 1 tick too long).
+        if update_dt > 0.0 {
+            for i in 0..NUM_PLAYERS {
+                if !self.players[i].alive {
+                    continue;
+                }
+                if self.players[i].slashing || self.players[i].is_disarming {
+                    self.players[i].slash_phase_timer += update_dt * self.players[i].time_scaler;
+                    if self.players[i].slash_phase_timer >= self.constants.slash.active_s {
+                        self.players[i].slashing = false;
+                        self.players[i].is_disarming = false;
+                        self.players[i].slash_phase_timer = 0.0;
+                    }
                 }
             }
         }
@@ -412,37 +417,39 @@ impl SimWorld {
     fn step_player_timers_and_respawns(&mut self, idx: usize, dt: f32) {
         let p = &mut self.players[idx];
         let ts = p.time_scaler;
-        // Actor.CooldownAttack (Actor.cs:2416-2454) — exact Unity if/else tick transition
-        if p.slash_cd > 0.0 {
-            p.slash_cd -= dt * ts;
-        } else {
-            p.slash_cd = 0.0;
-            p.is_cooling_attack = false;
-            p.attacks_left = p.boomerangs_held;
-            p.disarms_left = if p.boomerangs_held == 0 { 1 } else { 0 };
-        }
-        if p.lunge_lock_timer > 0.0 {
-            p.lunge_lock_timer -= dt * ts;
-            p.can_walk = false;
-            p.can_rotate = false;
-        } else {
-            p.lunge_lock_timer = 0.0;
-            if p.is_lunging {
-                p.can_walk = true;
-                p.can_rotate = true;
+        if dt > 0.0 {
+            // Actor.CooldownAttack (Actor.cs:2416-2454) — exact Unity if/else tick transition
+            if p.slash_cd > 0.0 {
+                p.slash_cd -= dt * ts;
+            } else {
+                p.slash_cd = 0.0;
+                p.is_cooling_attack = false;
+                p.attacks_left = p.boomerangs_held;
+                p.disarms_left = if p.boomerangs_held == 0 { 1 } else { 0 };
             }
-            p.is_lunging = false;
-        }
-        // Actor.CooldownStun
-        if p.stun_timer > 0.0 {
-            p.stun_timer = (p.stun_timer - dt * ts).max(0.0);
-        }
-        if p.invuln_timer > 0.0 {
-            p.invuln_timer = (p.invuln_timer - dt).max(0.0);
-            if p.invuln_timer == 0.0 {
-                // Actor.TemporaryInvulnerability: justBecomeVulernable = true (latched bool,
-                // cleared only inside Actor.OnDamageColliderStay).
-                p.just_vulnerable = 1;
+            if p.lunge_lock_timer > 0.0 {
+                p.lunge_lock_timer -= dt * ts;
+                p.can_walk = false;
+                p.can_rotate = false;
+            } else {
+                p.lunge_lock_timer = 0.0;
+                if p.is_lunging {
+                    p.can_walk = true;
+                    p.can_rotate = true;
+                }
+                p.is_lunging = false;
+            }
+            // Actor.CooldownStun
+            if p.stun_timer > 0.0 {
+                p.stun_timer = (p.stun_timer - dt * ts).max(0.0);
+            }
+            if p.invuln_timer > 0.0 {
+                p.invuln_timer = (p.invuln_timer - dt).max(0.0);
+                if p.invuln_timer == 0.0 {
+                    // Actor.TemporaryInvulnerability: justBecomeVulernable = true (latched bool,
+                    // cleared only inside Actor.OnDamageColliderStay).
+                    p.just_vulnerable = 1;
+                }
             }
         }
         // Decrement per-collider deflect timers (Actor.AllowCollisionAfterDelay: 10 physics frames)
@@ -456,16 +463,18 @@ impl SimWorld {
                 *t -= 1;
             }
         }
-        let caff = p.has_powerup(PowerUpKind::Caffeinated);
-        for slot in &mut p.disc_respawn_timers {
-            if *slot > 0.0 {
-                *slot = (*slot - dt).max(0.0);
-                if *slot <= 0.0 {
-                    p.pending_discs = p.pending_discs.saturating_sub(1);
-                    if p.boomerangs_held < p.max_boomerangs {
-                        p.is_cooling_attack = true;
-                        p.slash_cd = if caff || p.boomerangs_held > 0 { 0.05 } else { 0.10 };
-                        p.boomerangs_held += 1;
+        if dt > 0.0 {
+            let caff = p.has_powerup(PowerUpKind::Caffeinated);
+            for slot in &mut p.disc_respawn_timers {
+                if *slot > 0.0 {
+                    *slot = (*slot - dt).max(0.0);
+                    if *slot <= 0.0 {
+                        p.pending_discs = p.pending_discs.saturating_sub(1);
+                        if p.boomerangs_held < p.max_boomerangs {
+                            p.is_cooling_attack = true;
+                            p.slash_cd = if caff || p.boomerangs_held > 0 { 0.05 } else { 0.10 };
+                            p.boomerangs_held += 1;
+                        }
                     }
                 }
             }
@@ -5056,8 +5065,8 @@ impl SimWorld {
     }
 
     /// Actor.Update fall timer (Actor.cs:1973-2000): 0.33s affordance save, dies at 0.66s water / 0.74s cliff.
-    fn step_falling_players(&mut self, dt: f32) {
-        if !self.constants.combat.water_kills_player {
+    fn step_falling_players(&mut self, dt: f32, use_interp: bool, alpha: f32) {
+        if !self.constants.combat.water_kills_player || dt <= 0.0 {
             return;
         }
         let shield_blocks = self.constants.powerups.shield.blocks_water;
@@ -5066,11 +5075,17 @@ impl SimWorld {
                 continue;
             }
             let ts = self.players[p_idx].time_scaler;
+            let (fx, fy) = if use_interp {
+                let p = &self.players[p_idx];
+                (p.prev_x + (p.x - p.prev_x) * alpha, p.prev_y + (p.y - p.prev_y) * alpha)
+            } else {
+                (self.players[p_idx].x, self.players[p_idx].y)
+            };
             if self.players[p_idx].fall_timer < self.players[p_idx].fall_duration {
                 if ts == 1.0
                     && self.players[p_idx].fall_timer < FALL_AFFORDANCE_S
                     && self.players[p_idx].falls_saved == 0
-                    && !self.is_position_over_hazard(self.players[p_idx].x, self.players[p_idx].y)
+                    && !self.is_position_over_hazard(fx, fy)
                 {
                     self.players[p_idx].is_falling = false;
                     self.players[p_idx].falls_saved =
@@ -5080,7 +5095,7 @@ impl SimWorld {
                 }
                 self.players[p_idx].fall_timer += dt * ts;
             } else {
-                let cause = self.hazard_kind_at(self.players[p_idx].x, self.players[p_idx].y);
+                let cause = self.hazard_kind_at(fx, fy);
                 self.players[p_idx].is_falling = false;
                 self.apply_lethal_hit(p_idx, None, cause, !shield_blocks);
             }
