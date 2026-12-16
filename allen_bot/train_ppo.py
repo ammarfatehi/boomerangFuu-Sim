@@ -308,6 +308,8 @@ def main() -> None:
     ap.add_argument("--pool-weights", type=float, nargs="*", default=[],
                     help="Sampling weight per --pool-ckpts entry (PFSP, e.g. (1-p_win)^2)")
     ap.add_argument("--active-players", type=int, default=6, help="Players per match (2 = 1v1 duels)")
+    ap.add_argument("--sd-curriculum", type=float, nargs=3, default=None, metavar=("PROB", "LO_S", "HI_S"),
+                    help="D47: with prob PROB per episode, sudden death starts at U(LO_S, HI_S) s instead of 45 s")
     ap.add_argument("--reward", nargs="*", default=[], metavar="KEY=VAL",
                     help="RewardCfg overrides, e.g. --reward death=-0.15 kill=0.333 (D41)")
     ap.add_argument("--seed", type=int, default=0)
@@ -344,6 +346,7 @@ def main() -> None:
         frame_skip=args.frame_skip,
         obs_version=2,
         active_players=args.active_players,
+        sd_curriculum=tuple(args.sd_curriculum) if args.sd_curriculum else None,
     )
     print('reward', env.cfg, 'active_players', args.active_players, flush=True)
     critic_priv_dim = env.priv_dim if args.privileged_critic else 0

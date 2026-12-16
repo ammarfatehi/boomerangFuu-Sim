@@ -53,6 +53,7 @@ class RewardCfg:
     idle_pen: float = 0.0
     idle_far: float = 8.0
     idle_speed: float = 1.0
+    opp_kill: float = 0.0          # D47: per kill scored by ANY other seat (their points are our loss)
 
 
 def potential(obs: np.ndarray, wh: np.ndarray, cfg: RewardCfg) -> np.ndarray:

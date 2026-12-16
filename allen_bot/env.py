@@ -65,6 +65,7 @@ class AllenVecEnv:
         use_features: bool | None = None,
         active_players: int = 6,
         track_nav: bool = False,
+        sd_curriculum: tuple[float, float, float] | None = None,
     ) -> None:
         self.active_players = int(active_players)
         const, jsons, self.arena_wh = load_world()
@@ -93,6 +94,8 @@ class AllenVecEnv:
             powerups_enabled=False,
             obs_version=self.obs_version,
         )
+        if sd_curriculum is not None and sd_curriculum[0] > 0:  # D47: early sudden death in some episodes
+            self.vec.set_sd_curriculum(*map(float, sd_curriculum))
         self.rng = np.random.default_rng(seed)
         self.opp_mix = np.asarray(opp_mix) / np.sum(opp_mix)
         self.skill_rng = aimbot_skill
@@ -323,6 +326,9 @@ class AllenVecEnv:
                 shaping_scale=self.shaping_scale,
                 was_armed=was_armed.reshape(-1),
             ).reshape(N, L)
+            if self.cfg.opp_kill != 0.0:  # D47: every kill by another seat is their points
+                k_all = stats[:, :, 0].astype(np.float32)
+                tick_r += self.cfg.opp_kill * (k_all.sum(1, keepdims=True) - k_all[:, :L])
             alive_now = self.alive & live[:, None]
             sparse_r += np.where(alive_now | won, tick_r, 0.0)
             self.ep_kills += np.where(live[:, None], stats[:, :L, 0], 0)
