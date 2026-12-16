@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import concurrent.futures
 import contextlib
 import hashlib
 import json
@@ -234,6 +235,9 @@ def load_catalog_summary() -> dict[str, Any]:
 
 PLAYED_DIR = REPLAYS_DIR / "played"
 HISTORY_FILE = PLAYED_DIR / "history.jsonl"
+
+
+_SAVE_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="replay-save")
 
 
 def save_played_game(env: Any, meta: dict[str, Any]) -> dict[str, Any] | None:
@@ -644,15 +648,16 @@ async def handle_ws_playtest(
         if saved["done"] or env_obj is None:
             return
         saved["done"] = True
-        save_played_game(
-            env_obj,
-            {
-                **saved["meta"],
-                "winner_id": winner,
-                "human_won": winner == 0,
-                "end": how,
-            },
-        )
+        meta = {
+            **saved["meta"],
+            "winner_id": winner,
+            "human_won": winner == 0,
+            "end": how,
+        }
+        # Writing a minute-long replay takes ~0.8 s of streaming json.dump. On the event loop that
+        # froze every live match on this server (lag spikes on each restart/finish/quit), so it runs
+        # on a worker thread; json.dump yields the GIL every few ms, so ticks keep their pace.
+        _SAVE_POOL.submit(save_played_game, env_obj, meta)
 
     async def recv_loop() -> None:
         nonlocal closed, latest_action, latest_seq
