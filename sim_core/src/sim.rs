@@ -718,6 +718,7 @@ impl SimWorld {
                 p.slash_hit_players_mask = 0;
                 p.slash_touch_mask = 0;
                 p.slash_disc_touch_mask = 0;
+                p.slash_interactive_mask = 0;
                 p.slash_parried_boomerangs_mask = 0;
                 p.slash_switch_mask = 0;
                 // Instant lunge velocity impulse (Actor.cs:2591)
@@ -849,6 +850,7 @@ impl SimWorld {
                         p.slash_hit_players_mask = 0;
                         p.slash_touch_mask = 0;
                         p.slash_disc_touch_mask = 0;
+                        p.slash_interactive_mask = 0;
                         p.slash_parried_boomerangs_mask = 0;
                         p.slash_switch_mask = 0;
                     } else {
@@ -2569,6 +2571,41 @@ impl SimWorld {
                 }
             }
 
+            // A2. Solid InteractiveObstacle recoil (Actor.cs:1786-1825: WobblyObstacle bamboo/tree/shrub):
+            // StopLunge(reduceVelocity: false) + StartPushback((pos - obs.pos).norm * 12f, 0.1f) once on enter.
+            let mut inter_bit = 0u32;
+            let num_walls = self.arena.solid_walls.len();
+            for wall_idx in 0..num_walls {
+                if !self.arena.solid_walls[wall_idx].is_interactive {
+                    continue;
+                }
+                if inter_bit >= 64 {
+                    break;
+                }
+                let bit = 1u64 << inter_bit;
+                inter_bit += 1;
+                let (cx, cy, r) = self.arena.solid_walls[wall_idx].center_and_radius();
+                let touch_now = self.is_in_melee_polygon(idx, cx, cy, r);
+                let touched_before = self.players[idx].slash_interactive_mask & bit != 0;
+                if touch_now {
+                    self.players[idx].slash_interactive_mask |= bit;
+                } else {
+                    self.players[idx].slash_interactive_mask &= !bit;
+                }
+                if touch_now
+                    && !touched_before
+                    && self.ray_hits_wall_first(self.players[idx].x, self.players[idx].y, wall_idx)
+                {
+                    self.stop_lunge(idx, false);
+                    let px = self.players[idx].x;
+                    let py = self.players[idx].y;
+                    let dx = px - cx;
+                    let dy = py - cy;
+                    let dl = (dx * dx + dy * dy).sqrt().max(1e-5);
+                    self.start_pushback(idx, (dx / dl) * 12.0, (dy / dl) * 12.0, 0.1, 0.0);
+                }
+            }
+
             // B. Mid-air & Dropped disc parry/knock in MeleeCollider polygon (exact radius, no +0.3!)
             // Actor.OnMeleeColliderTriggered(Disc) only sets meleeTimer = 0f; MeleeCollider stays
             // live in Box2D for all other triggers on this same physics step. OnTriggerEnter2D is
@@ -3246,6 +3283,45 @@ impl SimWorld {
             y: by,
         });
         deflect_owner
+    }
+
+    /// Exact `Actor.cs:1786-1792` for interactive solid walls (WobblyObstacle bamboo/tree/shrub).
+    fn ray_hits_wall_first(&self, ax: f32, ay: f32, target_wall_idx: usize) -> bool {
+        let shape = &self.arena.solid_walls[target_wall_idx];
+        if point_in_shape(ax, ay, shape) {
+            return true;
+        }
+        let (cx, cy, _) = shape.center_and_radius();
+        let dx = cx - ax;
+        let dy = cy - ay;
+        let dist = (dx * dx + dy * dy).sqrt();
+        if dist < 1e-4 {
+            return true;
+        }
+        let ux = dx / dist;
+        let uy = dy / dist;
+        let t_target = ray_shape_dist(ax, ay, ux, uy, dist, shape).unwrap_or(dist);
+        for (other_idx, wall) in self.arena.solid_walls.iter().enumerate() {
+            if other_idx == target_wall_idx {
+                continue;
+            }
+            if let Some(t) = ray_shape_dist(ax, ay, ux, uy, t_target, wall) {
+                if t > 1e-4 && t < t_target - 1e-4 {
+                    return false;
+                }
+            }
+        }
+        for (prop_idx, prop) in self.arena.breakable_props.iter().enumerate() {
+            if self.prop_broken[prop_idx] || !prop.blocks_movement {
+                continue;
+            }
+            if let Some(t) = ray_shape_dist(ax, ay, ux, uy, t_target, &prop.shape) {
+                if t > 1e-4 && t < t_target - 1e-4 {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// Exact `Actor.cs:1786-1792`: `Physics2D.Raycast(pos, dir, dist, obstacleLayer).collider == prop`.
