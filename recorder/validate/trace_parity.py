@@ -64,11 +64,14 @@ def disc_fields(dd: dict, ad: dict) -> dict:
     bx, by = unity_pos_to_arena_pd(dd["pos"][0], dd["pos"][1], ad, wu_per_pd=D)
     bvx, bvy = unity_vec_to_arena(dd["vel"][0], dd["vel"][1], ad, scale=1.0 / D)
     tdx, tdy = unity_vec_to_arena(dd["throw_dir"][0], dd["throw_dir"][1], ad, scale=1.0)
+    ap = float(dd["aim_power"])
     return {
         "x": bx, "y": by, "vx": bvx, "vy": bvy, "throw_dir_x": tdx, "throw_dir_y": tdy,
         "throw_timer": dd["throw_timer"], "throw_duration": dd["throw_dur"],
+        "throw_strength": 190.0 * (1.0 + ap) / D,
+        "homing_radius": 7.0 * (1.0 + ap) / D,
         "return_timer": dd["return_timer"], "speed_limit": dd["speed_limit"] / D,
-        "aim_power": dd["aim_power"], "is_spinning": dd["is_spinning"],
+        "aim_power": ap, "is_spinning": dd["is_spinning"],
         "spin_angle_deg": dd["spin_angle"], "spin_timer": dd["spin_timer"],
         "can_collide_with_owner": dd["can_collide_owner"],
         "is_mini": bool(dd.get("is_mini", False)),
@@ -249,10 +252,36 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             fx, fy = unity_pos_to_arena_pd(float(fc["pos"][0]), float(fc["pos"][1]), ad, wu_per_pd=D)
             fcs.append((fx, fy, float(fc.get("remaining", 0.0)), slot_of.get(int(fc.get("owner_id", -1)), -1)))
         sim.debug_set_fire_cells(fcs)
+    # Track Free discs knocked loose from Dropped / Init_Dropped (projectileStartedDropped=True ->
+    # non-lethal, Actor.cs:1857 knock). Unity pools Disc IDs, so discard IDs absent on prev tick.
+    knocked_free: set[int] = set()
+    if hist is not None:
+        thrown_ids: set[int] = set()
+        prev_ids: set[int] = set()
+        for t_ in hist[: i + 1]:
+            cur_ids = {int(dd_["id"]) for dd_ in t_.get("discs", [])}
+            for did_ in prev_ids - cur_ids:
+                thrown_ids.discard(did_)
+            for dd_ in t_.get("discs", []):
+                did_ = int(dd_["id"])
+                mv_ = dd_.get("movement")
+                if dd_.get("spawn_source") == "Init_Dropped":
+                    thrown_ids.discard(did_)
+                elif mv_ in ("Throwing", "Returning"):
+                    thrown_ids.add(did_)
+                elif mv_ == "Dropped":
+                    thrown_ids.discard(did_)
+            prev_ids = cur_ids
+        knocked_free = {
+            int(dd_["id"]) for dd_ in a.get("discs", [])
+            if dd_.get("movement") == "Free" and int(dd_["id"]) not in thrown_ids
+        }
     discs = []
     # Unowned dropped discs (the game clears the owner when it dies) go to a dead player's slot:
     # the sim keeps the owner on a death drop, and a dead owner behaves the same for pickup.
     dead = [p["slot"] for p in a.get("players", []) if p["state"] != "Alive"]
+    prev_discs_win = {int(x["id"]): x for x in hist[i - 1].get("discs", [])} if (hist is not None and i > 0) else {}
+    prev_players_win = {int(p["slot"]): p for p in hist[i - 1].get("players", [])} if (hist is not None and i > 0) else {}
     for dd in a.get("discs", []):
         if dd.get("movement") not in DISC_STATES:
             continue
@@ -263,7 +292,20 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
         else:
             continue
         slot = len(discs)
-        sim.debug_set_boomerang(slot, owner, dd["movement"], disc_fields(dd, ad))
+        df = disc_fields(dd, ad)
+        if int(dd["id"]) in knocked_free:
+            df["projectile_started_dropped"] = True
+        pd_prev = prev_discs_win.get(int(dd["id"]))
+        if pd_prev is not None and pd_prev.get("movement") in ("Throwing", "Returning", "Free"):
+            pdx, pdy = float(pd_prev["pos"][0]), float(pd_prev["pos"][1])
+            dmg_mask = 0
+            for ps_i, pp_i in prev_players_win.items():
+                if 0 <= ps_i < 6 and pp_i.get("state") == "Alive":
+                    if math.hypot(pdx - float(pp_i["pos"][0]), pdy - float(pp_i["pos"][1])) <= 1.71:
+                        dmg_mask |= 1 << ps_i
+            if dmg_mask:
+                df["damage_touch_mask"] = dmg_mask
+        sim.debug_set_boomerang(slot, owner, dd["movement"], df)
         discs.append((slot, int(dd["id"]), owner))
     return discs
 
@@ -277,6 +319,76 @@ def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict) -> None:
     if released and "last_input_move" in pb:
         lx, ly = unity_vec_to_arena(pb["last_input_move"][0], pb["last_input_move"][1], ad, scale=1.0)
         sim.debug_set_player_fields(int(pb["slot"]), {"snap_aim_x": lx, "snap_aim_y": ly})
+
+
+def is_tap_throw(pa_p: dict, pb_p: dict) -> bool:
+    """True when a 1-tick 'tr' pulse (without 'th') represents a real tap-throw rather than a
+    stale inputThrowReleased edge rejected by Player.ThrowDisc() (Player.cs:1651, PlayerInput.cs:123).
+    Actor.Update() runs CooldownAttack/CooldownStun before Player.Update() handles inputThrowReleased,
+    so check post-cooldown state on pb_p (and allow attacks_left > 0 on either pa_p or pb_p since a
+    same-tick throw decrements pb_p.attacks_left to 0)."""
+    inp = pb_p.get("inp", {})
+    if not (inp.get("tr") and not inp.get("th")):
+        return False
+    if "tf" in inp:
+        return bool(inp.get("tf"))
+    return (
+        not pb_p.get("is_stunned")
+        and not pb_p.get("is_lunging")
+        and (int(pa_p.get("attacks_left", 1)) > 0 or int(pb_p.get("attacks_left", 0)) > 0)
+    )
+
+
+def detect_homing_enabled(ticks: list[dict]) -> bool:
+    """Infer MatchSettings.homingEnabled from unbounced, non-spinning Throwing discs passing
+    within homingRadius of an enemy in the dot > 0.75 homing cone (Disc.cs:942-979).
+    Scripted scenarios (physics_tests.py, director.py) record with homing=False."""
+    homing_votes = 0
+    straight_votes = 0
+    first_td: dict[int, list[float]] = {}
+    for i in range(1, len(ticks)):
+        a, b = ticks[i - 1], ticks[i]
+        db = {d["id"]: d for d in b.get("discs", [])}
+        for d in a.get("discs", []):
+            if d.get("movement") != "Throwing" or d.get("just_deflected"):
+                continue
+            if abs(float(d.get("spin_angle", 0.0))) > 0.5:
+                continue
+            did = d["id"]
+            if did not in first_td:
+                first_td[did] = d["throw_dir"]
+            dn = db.get(did)
+            if not dn or dn.get("movement") != "Throwing":
+                continue
+            if d["throw_dir"] != first_td[did] or dn["throw_dir"] != first_td[did]:
+                continue
+            vx, vy = float(d["vel"][0]), float(d["vel"][1])
+            vnx, vny = float(dn["vel"][0]), float(dn["vel"][1])
+            sp, spn = math.hypot(vx, vy), math.hypot(vnx, vny)
+            if sp < 35.0 or spn < 35.0:
+                continue
+            ux, uy = vx / sp, vy / sp
+            ap = float(d.get("aim_power", 0.0))
+            best = None
+            for p in a.get("players", []):
+                if p.get("state") != "Alive" or p["id"] == d["owner_id"] or p.get("is_dashing"):
+                    continue
+                rx, ry = float(p["pos"][0]) - float(d["pos"][0]), float(p["pos"][1]) - float(d["pos"][1])
+                dist = math.hypot(rx, ry)
+                if 2.0 < dist < 6.5 * (1.0 + ap):
+                    proj = (rx * ux + ry * uy) / dist
+                    lat = (rx * (-uy) + ry * ux) / dist
+                    if proj > 0.78 and abs(lat) > 0.15 and (best is None or dist < best[0]):
+                        best = (dist, 1.0 if lat > 0 else -1.0)
+            if best is not None:
+                turn = (vnx * (-uy) + vny * ux) / spn * best[1]
+                if turn > 0.015:
+                    homing_votes += 1
+                elif abs(turn) < 0.005:
+                    straight_votes += 1
+    if homing_votes + straight_votes == 0:
+        return True
+    return homing_votes >= straight_votes
 
 
 def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
@@ -364,6 +476,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
         ctx = recording_context(ticks, ad)
         grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
         sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
+        sim.set_homing_enabled(detect_homing_enabled(ticks))
         for i in range(0, len(ticks) - n - 1, stride):
             if windows >= max_windows:
                 break
@@ -382,14 +495,14 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                 pa, b = ticks[i + k], ticks[i + k + 1]
                 act = np.zeros((6, 5), dtype=np.float32)
                 for p in b["players"]:
-                    act[p["slot"]] = action_for(pa["players"][p["slot"]], p, ad)
-                    inp = p.get("inp", {})
+                    pa_p = pa["players"][p["slot"]]
+                    act[p["slot"]] = action_for(pa_p, p, ad)
                     # A tap throw (press+release inside one game frame) is logged as a one-tick
                     # "tr" pulse with "th" never set. Mark throw as held on the previous tick so
                     # the sim sees the release this tick, with no charge (aim_power 0).
-                    if inp.get("tr") and not inp.get("th"):
+                    if is_tap_throw(pa_p, p):
                         sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
-                    apply_snap_aim(sim, pa["players"][p["slot"]], p, ad)
+                    apply_snap_aim(sim, pa_p, p, ad)
                 ids_before = {int(x["id"]) for x in sim.get_snapshot()["boomerangs"]}
                 if "interp_factor" in b:
                     sim.debug_set_step_timing(

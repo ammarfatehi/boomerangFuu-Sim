@@ -582,6 +582,10 @@ pub struct Boomerang {
     /// Switches whose trigger this disc overlapped last tick (bit per switch): Switch only
     /// reacts to OnTriggerEnter2D, so a disc already touching it can't flip it again.
     pub switch_touch: u8,
+    /// Players whose DamageCollider (0.9975 + 0.7125 = 1.71 wu) this disc overlapped last tick
+    /// (bit per slot): Box2D OnTriggerEnter2D fires once on entry (Actor.cs:1624, 1772-1776), so
+    /// a player exiting Dash while still overlapping the same disc is not re-triggered.
+    pub damage_touch_mask: u8,
     pub was_just_deflected: bool,
     pub was_just_deflected_timer: f32,
     pub teleport_lock: u8,
@@ -637,6 +641,7 @@ impl Boomerang {
             projectile_started_dropped: false,
             is_mini: false,
             switch_touch: 0,
+            damage_touch_mask: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
             teleport_lock: 0,

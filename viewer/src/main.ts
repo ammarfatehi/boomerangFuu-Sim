@@ -294,9 +294,7 @@ class SpectatorApp {
   private powerupsToggleState = document.getElementById('powerups-toggle-state') as HTMLSpanElement;
   private powerupLegendBadge = document.getElementById('powerup-legend-badge') as HTMLSpanElement;
   private powerupLegendGrid = document.getElementById('powerup-legend-grid') as HTMLDivElement;
-  private btnWsConnect = document.getElementById('btn-ws-connect') as HTMLButtonElement;
   private btnWsRestart = document.getElementById('btn-ws-restart') as HTMLButtonElement;
-  private btnWsDisconnect = document.getElementById('btn-ws-disconnect') as HTMLButtonElement;
   private wsStatusEl = document.getElementById('ws-status') as HTMLDivElement;
 
   // Gallery DOM refs
@@ -334,7 +332,14 @@ class SpectatorApp {
         this.wsStatusEl.className =
           'pill ' + (state === 'connected' ? 'pill-good' : state === 'error' ? 'pill-warn' : 'pill-dark');
         this.btnWsRestart.disabled = state !== 'connected';
-        this.btnWsDisconnect.classList.toggle('hidden', state !== 'connected');
+        // No connect/disconnect buttons: while the Live tab is open, a dropped or failed
+        // connection (e.g. the server restarted) retries by itself.
+        if ((state === 'disconnected' || state === 'error') && this.mode === 'playtest') {
+          window.clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = window.setTimeout(() => {
+            if (this.mode === 'playtest' && !this.playtest.connected) this.connectPlaytest();
+          }, 1000);
+        }
       },
       onInit: (arena, frame, activePlayers, botMode, powerupsEnabled) => {
         this.liveArena = arena;
@@ -489,8 +494,14 @@ class SpectatorApp {
       return;
     }
 
-    if (urlMode === 'playtest') {
-      await this.setMode('playtest');
+    let savedMode: string | null = null;
+    try {
+      savedMode = localStorage.getItem('bfu.mode');
+    } catch {
+      /* storage blocked */
+    }
+    if (urlMode === 'playtest' || (!urlMode && !replayUrl && savedMode === 'playtest')) {
+      await this.setMode('playtest', false);
       const arenaParam = params.get('arena');
       if (arenaParam && [...this.arenaSelect.options].some((o) => o.value === arenaParam)) {
         this.arenaSelect.value = arenaParam;
@@ -500,6 +511,7 @@ class SpectatorApp {
         const low = puParam.trim().toLowerCase();
         this.syncPowerupsUI(!['0', 'false', 'off', 'no'].includes(low));
       }
+      this.connectPlaytest();
       return;
     }
 
@@ -766,7 +778,7 @@ class SpectatorApp {
     });
     this.btnGalPlayMap.addEventListener('click', async () => {
       const targetId = this.galSelectedMapId;
-      await this.setMode('playtest');
+      await this.setMode('playtest', false);
       if ([...this.arenaSelect.options].some((o) => o.value === targetId)) {
         this.arenaSelect.value = targetId;
       }
@@ -803,14 +815,6 @@ class SpectatorApp {
     });
 
     // Playtest UI buttons & dropdowns (blur after interaction so Space/Arrows control the fighter cleanly)
-    this.btnWsConnect.addEventListener('click', () => {
-      this.btnWsConnect.blur();
-      this.playtest.connect(
-        this.arenaSelect.value,
-        this.getSelectedBotMode(),
-        this.livePowerupsEnabled,
-      );
-    });
     this.btnWsRestart.addEventListener('click', () => {
       this.btnWsRestart.blur();
       this.playtest.restart(
@@ -818,10 +822,6 @@ class SpectatorApp {
         this.getSelectedBotMode(),
         this.livePowerupsEnabled,
       );
-    });
-    this.btnWsDisconnect.addEventListener('click', () => {
-      this.btnWsDisconnect.blur();
-      this.playtest.disconnect();
     });
     this.arenaSelect.addEventListener('change', () => {
       this.arenaSelect.blur();
@@ -876,13 +876,15 @@ class SpectatorApp {
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
-      if (target && target.tagName === 'INPUT') return;
-      if (target && (target.tagName === 'SELECT' || target.tagName === 'BUTTON')) {
-        // Controls keep focus after use: a dropdown swallowed all game keys, and Space/Enter
-        // on a focused button (e.g. Connect & Play) re-clicked it and killed the match.
-        if (this.mode !== 'playtest' || e.code === 'Tab') return;
-        e.preventDefault();
-        target.blur();
+      const typing =
+        target instanceof HTMLInputElement && !['checkbox', 'range', 'button', 'radio'].includes(target.type);
+      if (typing) return;
+      // In Live Playtest the keyboard always drives the fighter: a dropdown, toggle or button
+      // that kept focus after a click used to swallow every key (or re-trigger on Space).
+      if (this.mode === 'playtest' && target && target !== document.body) {
+        (document.activeElement as HTMLElement | null)?.blur?.();
+      } else if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) {
+        return;
       }
 
       if (e.code === 'Digit3') {
@@ -989,8 +991,19 @@ class SpectatorApp {
     this.powerupLegendGrid.classList.toggle('legend-disabled', showDisabled);
   }
 
-  private async setMode(next: AppMode): Promise<void> {
+  private reconnectTimer = 0;
+
+  private connectPlaytest(): void {
+    this.playtest.connect(this.arenaSelect.value, this.getSelectedBotMode(), this.livePowerupsEnabled);
+  }
+
+  private async setMode(next: AppMode, autoConnect = true): Promise<void> {
     this.mode = next;
+    try {
+      localStorage.setItem('bfu.mode', next);
+    } catch {
+      /* storage blocked */
+    }
     this.tabReplay.classList.toggle('active', next === 'replay');
     this.tabPlaytest.classList.toggle('active', next === 'playtest');
     this.tabGallery.classList.toggle('active', next === 'gallery');
@@ -1023,6 +1036,8 @@ class SpectatorApp {
         .map((a) => `<option value="${a}"${a === selected ? ' selected' : ''}>${a}</option>`)
         .join('');
       this.arenaSelect.value = selected;
+      // Start a match straight away; there is no connect button.
+      if (autoConnect && !this.playtest.connected) this.connectPlaytest();
     } else if (next === 'gallery') {
       if (this.webglAvailable && this.galleryTab !== 'maps') {
         this.setViewMode('3d', false);

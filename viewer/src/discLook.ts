@@ -215,17 +215,16 @@ export class SpinGlow {
     }
     this.group.position.y = 0.1 * WU;
   }
-  update(now: number, hex: string, aimPower: number): void {
-    // 4.25 * 0.808 wu from the prefab; the real footage shows the glow at ~1.33x the disc's span,
-    // 0.8 of that (the particle quad includes the texture's empty margin)
-    const D = 4.25 * 0.808 * WU * 0.8 * DISC_VIEW_SCALE;
+  update(now: number, _hex: string, aimPower: number): void {
+    // claude_real2 close-ups: the spinning disc's blur reads as one soft pale-yellow ring (250,255,153
+    // over a 216,247,137 floor) about the disc's own span, not the disc's colour and not pulsing.
+    const D = 1.49 * WU * 1.15 * DISC_VIEW_SCALE;
     this.quads.forEach((q, i) => {
-      const u = ((now / 0.25 + i * 0.5) % 1 + 1) % 1;
-      const s = u < 0.496 ? 0.732 + (0.268 * u) / 0.496 : 1 - (0.268 * (u - 0.496)) / 0.504;
-      q.scale.setScalar(D * s);
+      q.visible = i === 0;
+      q.scale.setScalar(D * (1 + 0.03 * Math.sin(now * Math.PI * 8)));
       const m = q.material as THREE.MeshBasicMaterial;
-      m.color.set(hex);
-      m.opacity = Math.min(1, 0.1 + 0.5 * aimPower);
+      m.color.set('#fbff99');
+      m.opacity = Math.min(1, 0.55 + 0.35 * aimPower);
     });
   }
 }
@@ -270,18 +269,21 @@ export class DiscFx {
    * alpha 0.129 -> 0 times the start alpha (0.15, or 0.55 for a full-charge throw). The game emits
    * 10 per wu; this lays one per `spacing` with the alpha of the overlapped stack.
    */
-  trailPuff(x: number, y: number, z: number, hex: string, fullCharge: boolean, spacing: number): void {
-    const per = 0.129 * (fullCharge ? 0.55 : 0.15);
-    const k = spacing / (0.1 * WU);
-    const a0 = 1 - Math.pow(1 - per, k);
+  trailPuff(x: number, y: number, z: number, _hex: string, fullCharge: boolean, spacing: number): void {
+    // claude_real2: the trail is a darker, shadow-like smear on the floor (216,247,137 -> 164,221,131),
+    // about the disc's width, fading over ~0.6 s. Puffs overlap D/spacing deep, so each one carries
+    // only its share of the target darkening.
+    const D = 1.3 * WU * DISC_VIEW_SCALE;
+    const target = fullCharge ? 0.45 : 0.35;
+    const a0 = 1 - Math.pow(1 - target, Math.min(1, (2 * spacing) / D));
     const m = new THREE.Mesh(flatQuad, fxMat(softCircleTexture(), false));
     m.position.set(x, y, z);
     m.renderOrder = 1;
-    (m.material as THREE.MeshBasicMaterial).color.set(hex);
+    (m.material as THREE.MeshBasicMaterial).color.set('#43ad78');
     this.add(m, (f) => {
-      const u = f.t / 1.0;
+      const u = f.t / 0.6;
       if (u >= 1) return false;
-      m.scale.setScalar(3.5 * WU * (1 - u));
+      m.scale.setScalar(D * (1 - 0.3 * u));
       (m.material as THREE.MeshBasicMaterial).opacity = a0 * (1 - u);
       return true;
     });

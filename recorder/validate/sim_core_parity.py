@@ -427,6 +427,8 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
         cur_p = by_tick[ti_]
         if ti_ > 0:
             prev_p = by_tick[ti_ - 1]
+            prev_t = ticks[ti_ - 1]
+            cur_t = ticks[ti_]
             for i_, p_ in cur_p.items():
                 pp_ = prev_p.get(i_)
                 if not (0 <= i_ < 6) or pp_ is None or p_.get("state") != "Alive":
@@ -450,6 +452,37 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
                             and math.dist(pp_["pos"], q_["pos"]) < 6.5
                         ):
                             last_clash_tick[(i_, j_)] = ti_
+            # Projectile.cs:608-611 & Actor.cs:1635-1640: when an armed slasher j_ deflects an
+            # opponent's non-Dropped disc owned by ow_ and the disc is closer to ow_ than j_'s
+            # MeleeCollider transform (3D magnitude, disc z=-0.75 vs mc z=0), ow_ immediately
+            # adds j_.meleeCollider to deflectedColliders for 10 physics frames.
+            pid_to_slot_prev = _pid_to_slot_map(prev_t.get("players", []))
+            prev_d_by_id = {int(d_["id"]): d_ for d_ in prev_t.get("discs", [])}
+            for dc_ in cur_t.get("discs", []):
+                if not dc_.get("just_deflected"):
+                    continue
+                dp_ = prev_d_by_id.get(int(dc_["id"]))
+                if dp_ is None or dp_.get("just_deflected") or dp_.get("movement") == "Dropped":
+                    continue
+                ow_ = pid_to_slot_prev.get(int(dp_.get("owner_id", -1)), -1)
+                po_ = prev_p.get(ow_)
+                if not (0 <= ow_ < 6) or po_ is None or po_.get("state") != "Alive":
+                    continue
+                dx_, dy_ = float(dp_["pos"][0]), float(dp_["pos"][1])
+                ox_, oy_ = float(po_["pos"][0]), float(po_["pos"][1])
+                d_disc_sq = (dx_ - ox_) ** 2 + (dy_ - oy_) ** 2 + 0.75 ** 2
+                for j_, q_ in prev_p.items():
+                    if j_ == ow_ or not (0 <= j_ < 6) or q_.get("state") != "Alive":
+                        continue
+                    if not (q_.get("is_attacking") and float(q_.get("melee_timer", 0.0)) > 0.0 and not q_.get("is_disarming")):
+                        continue
+                    if _melee_gap(q_, (dx_, dy_)) <= 0.7225:
+                        up_ = q_.get("up", [0.0, 1.0])
+                        mcx_ = float(q_["pos"][0]) + float(up_[0]) * (0.24 * 1.33)
+                        mcy_ = float(q_["pos"][1]) + float(up_[1]) * (0.24 * 1.33)
+                        d_mc_sq = (mcx_ - ox_) ** 2 + (mcy_ - oy_) ** 2
+                        if d_disc_sq < d_mc_sq:
+                            last_clash_tick[(ow_, j_)] = ti_
         for (i_, j_), start_ti in list(last_clash_tick.items()):
             frames = 10 - (ti_ - start_ti)
             if 0 < frames <= 10:
@@ -535,22 +568,31 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         "dash_dir_x": ddx,
         "dash_dir_y": ddy,
         "dash_cd": float(pa.get("dash_cd", 0.0)),
-        # canWalk/canRotate are toggled in Update (between physics ticks), so the
-        # value in effect during tick b's FixedUpdate is the one recorded at b.
-        "can_walk": bool(pb.get("can_walk", True)),
-        "can_rotate": bool(pb.get("can_rotate", True)),
+        # canWalk/canRotate are toggled in Update (between physics ticks): if Update unlocked
+        # them (pa=False -> pb=True), seed True; if an action on tick b locked them (pa=True ->
+        # pb=False), keep True so tick b's own Attack()/Dash() sets False rather than stranding
+        # can_walk=False when pa.is_lunging is False.
+        "can_walk": bool(pa.get("can_walk", True) or pb.get("can_walk", True)),
+        "can_rotate": bool(pa.get("can_rotate", True) or pb.get("can_rotate", True)),
         "stun_timer": stun_left[ti][i],
         "retrieve_charge": float(pa.get("retrieve_charge", 0.0)),
         "prev_throw_hold": bool(pa.get("inp", {}).get("th", 0)),
         "lunge_timer": float(pa.get("lunge_timer", 0.0)),
         "lunge_dir_x": ldx,
         "lunge_dir_y": ldy,
-        "lunge_lock_timer": lunge_left[ti][i],
+        # Actor.CooldownAttack (Actor.cs:2438-2452) checks `if (lungeCooldownTimer > 0f)`
+        # before decrementing and returns early, so `canWalk = true` / `isLunging = false`
+        # happens on the NEXT tick after the timer crosses <= 0 (1 tick after `run - 1`
+        # decrements). Subtract DT so `run` remaining `is_lunging` ticks clear on tick `ti+run`.
+        "is_lunging": bool(pa.get("is_lunging", False)),
+        "lunge_lock_timer": max(lunge_left[ti][i] - DT, 0.0),
         # Attack() needs attacksLeft>0 (armed) or disarmsLeft>0 (unarmed); both are
         # re-armed in Update after the cooldown, so they can lag attack_cd by a frame.
+        # Use 0.001s (1 tick block, re-arms on tick +2) rather than 0.025s (3 tick block,
+        # which blocked Rooms r3 w300 s5 from attacking on t302).
         "slash_cd": max(
             float(pa.get("attack_cd", 0.0)),
-            0.025 if (atk_left if has_discs > 0 else dis_left) == 0 else 0.0,
+            0.001 if (atk_left if has_discs > 0 else dis_left) == 0 else 0.0,
         ),
         "invuln_timer": invuln_left[ti][i],
         # Actor.IsAttacking directly controls meleeCollider.enabled (Actor.cs:534):
@@ -669,18 +711,28 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
         disarmed_by_tick, push_state, push_fit = ctx.disarmed_by_tick, ctx.push_state, ctx.push_fit
 
         # Free discs knocked loose (not thrown since they last landed or spawned): the game keeps
-        # them out of disc clashes and switch triggers (sim: projectile_started_dropped).
+        # them out of disc clashes, parries, and switch triggers (sim: projectile_started_dropped).
+        # Unity pools Disc GameObjects, so an ID absent on the previous tick (or spawn_source
+        # Init_Dropped) starts a fresh life and must be cleared from thrown_ids.
         knocked_free: list[set[int]] = []
         thrown_ids: set[int] = set()
+        prev_disc_ids: set[int] = set()
         for t_ in ticks:
+            cur_disc_ids = {int(dd_["id"]) for dd_ in t_.get("discs", [])}
+            for did_ in prev_disc_ids - cur_disc_ids:
+                thrown_ids.discard(did_)
             for dd_ in t_.get("discs", []):
+                did_ = int(dd_["id"])
                 mv_ = dd_.get("movement")
-                if mv_ in ("Throwing", "Returning"):
-                    thrown_ids.add(int(dd_["id"]))
+                if dd_.get("spawn_source") == "Init_Dropped":
+                    thrown_ids.discard(did_)
+                elif mv_ in ("Throwing", "Returning"):
+                    thrown_ids.add(did_)
                 elif mv_ == "Dropped":
-                    thrown_ids.discard(int(dd_["id"]))
+                    thrown_ids.discard(did_)
             knocked_free.append({int(dd_["id"]) for dd_ in t_.get("discs", [])
                                  if dd_.get("movement") == "Free" and int(dd_["id"]) not in thrown_ids})
+            prev_disc_ids = cur_disc_ids
 
         for ti, (a, b) in enumerate(zip(ticks, ticks[1:])):
             if a.get("game_state", "Playing") != "Playing":
@@ -734,6 +786,15 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                 bx, by = unity_pos_to_arena_pd(float(dd["pos"][0]), float(dd["pos"][1]), arena_dict, wu_per_pd=D)
                 bvx, bvy = unity_vec_to_arena(float(dd["vel"][0]), float(dd["vel"][1]), arena_dict, scale=1.0 / D)
                 tdx, tdy = unity_vec_to_arena(float(dd["throw_dir"][0]), float(dd["throw_dir"][1]), arena_dict, scale=1.0)
+                # Seed damage_touch_mask from tick ti-1 (Box2D OnTriggerEnter2D is enter-only).
+                prev_d_ = prev_discs.get(int(dd["id"]))
+                dmg_mask = 0
+                if prev_d_ is not None and ti > 0 and prev_d_.get("movement") in ("Throwing", "Returning", "Free"):
+                    pdx_, pdy_ = float(prev_d_["pos"][0]), float(prev_d_["pos"][1])
+                    for pi_, pp_ in ctx.by_tick[ti - 1].items():
+                        if 0 <= pi_ < 6 and pp_.get("state") == "Alive":
+                            if math.hypot(pdx_ - float(pp_["pos"][0]), pdy_ - float(pp_["pos"][1])) <= 1.71:
+                                dmg_mask |= 1 << pi_
                 sim.debug_set_boomerang(
                     slot,
                     owner_slot,
@@ -759,6 +820,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         "projectile_started_dropped": int(dd["id"]) in knocked_free[ti],
                         "is_mini": bool(dd.get("is_mini", False)),
                         "switch_touch": switch_touch_mask(prev_discs.get(int(dd["id"])), arena_dict),
+                        "damage_touch_mask": dmg_mask,
                         "was_just_deflected_timer": max(defl_left.get((ti, int(dd["id"])), 0.0) - 0.5 * DT, 0.0),
                     },
                 )
@@ -858,14 +920,18 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                     real_parries += 1
             real_clash = len(newly) - real_parries - real_knocks >= 2
             loaded_defl = {slot_: prev_defl.get(did_, False) for slot_, did_ in enumerate(disc_slots)}
-            sim_newly = sum(1 for bb in full["boomerangs"]
-                            if bb.get("just_deflected") and not loaded_defl.get(int(bb["slot"]), False))
-            # a lone newly deflected disc with no parry event is a knock (loose disc slashed)
-            sim_knocks = sim_newly if (sim_newly == 1 and not sim_parries) else 0
-            sim_clash = sum(
-                1 for bb in full["boomerangs"]
+            loaded_knock = {
+                slot_: (a_mov.get(did_) == "Dropped" or did_ in knocked_free[ti])
+                for slot_, did_ in enumerate(disc_slots)
+            }
+            sim_newly_discs = [
+                bb for bb in full["boomerangs"]
                 if bb.get("just_deflected") and not loaded_defl.get(int(bb["slot"]), False)
-            ) >= 2 and not sim_parries
+            ]
+            # Actor.cs:1857: newly deflected Dropped or projectileStartedDropped discs are knocks
+            # (can happen on the same tick as a parry of another disc, e.g. Enclosed r1 t460).
+            sim_knocks = sum(1 for bb in sim_newly_discs if loaded_knock.get(int(bb["slot"]), False))
+            sim_clash = (len(sim_newly_discs) - sim_knocks) >= 2 and not sim_parries
             # Switch.Activate: a switch's cooldown jumps back up on the tick it flips.
             ra_sw, rb_sw = a.get("switches") or [], b.get("switches") or []
             sim_cd = full.get("switch_cooldowns") or []

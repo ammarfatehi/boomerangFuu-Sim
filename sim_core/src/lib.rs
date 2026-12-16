@@ -980,6 +980,7 @@ impl SimCore {
                 "projectile_started_dropped" => b.projectile_started_dropped = v.extract()?,
                 "is_mini" => b.is_mini = v.extract()?,
                 "switch_touch" => b.switch_touch = v.extract()?,
+                "damage_touch_mask" => b.damage_touch_mask = v.extract()?,
                 "was_just_deflected" => b.was_just_deflected = v.extract()?,
                 "was_just_deflected_timer" => b.was_just_deflected_timer = v.extract()?,
                 "spawned_this_tick" => b.spawned_this_tick = v.extract()?,
@@ -1038,6 +1039,7 @@ impl SimCore {
         d.set_item("projectile_started_dropped", b.projectile_started_dropped)?;
         d.set_item("is_mini", b.is_mini)?;
         d.set_item("switch_touch", b.switch_touch)?;
+        d.set_item("damage_touch_mask", b.damage_touch_mask)?;
         d.set_item("was_just_deflected", b.was_just_deflected)?;
         d.set_item("was_just_deflected_timer", b.was_just_deflected_timer)?;
         d.set_item("public_timer", b.public_timer)?;
@@ -1092,6 +1094,8 @@ impl SimCore {
         b.time_scaler = 1.0;
         let mut saw_vs_x = false;
         let mut saw_vs_y = false;
+        let mut saw_throw_strength = false;
+        let mut saw_homing_radius = false;
         for (k, v) in fields.iter() {
             let key: String = k.extract()?;
             match key.as_str() {
@@ -1111,7 +1115,14 @@ impl SimCore {
                 "throw_dir_y" => b.throw_dir_y = v.extract()?,
                 "throw_timer" => b.throw_timer = v.extract()?,
                 "throw_duration" => b.throw_duration = v.extract()?,
-                "throw_strength" => b.throw_strength = v.extract()?,
+                "throw_strength" => {
+                    b.throw_strength = v.extract()?;
+                    saw_throw_strength = true;
+                }
+                "homing_radius" => {
+                    b.homing_radius = v.extract()?;
+                    saw_homing_radius = true;
+                }
                 "return_timer" => b.return_timer = v.extract()?,
                 "return_dir_x" => b.return_dir_x = v.extract()?,
                 "return_dir_y" => b.return_dir_y = v.extract()?,
@@ -1127,6 +1138,7 @@ impl SimCore {
                 "projectile_started_dropped" => b.projectile_started_dropped = v.extract()?,
                 "is_mini" => b.is_mini = v.extract()?,
                 "switch_touch" => b.switch_touch = v.extract()?,
+                "damage_touch_mask" => b.damage_touch_mask = v.extract()?,
                 "was_just_deflected" => b.was_just_deflected = v.extract()?,
                 "was_just_deflected_timer" => b.was_just_deflected_timer = v.extract()?,
                 "time_scaler" => b.time_scaler = v.extract()?,
@@ -1134,6 +1146,14 @@ impl SimCore {
                 "orbit_is_charged" | "orbit_charged" => b.orbit_is_charged = v.extract()?,
                 other => return Err(PyValueError::new_err(format!("unknown field {other}"))),
             }
+        }
+        if !saw_throw_strength {
+            // Disc.cs:875: throwStrength = throwSpeed * (1f + aimPower)
+            b.throw_strength = (190.0 / d_scale) * (1.0 + b.aim_power);
+        }
+        if !saw_homing_radius {
+            // Disc.cs:876,887: homingRadius = 7f * (1f + aimPower)
+            b.homing_radius = (7.0 / d_scale) * (1.0 + b.aim_power);
         }
         if !saw_vs_x {
             b.vs_x = b.vx;
@@ -1203,6 +1223,7 @@ impl SimCore {
             projectile_started_dropped: false,
             is_mini: false,
             switch_touch: 0,
+            damage_touch_mask: 0,
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
             spawned_this_tick: false,
