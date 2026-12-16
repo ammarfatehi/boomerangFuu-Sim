@@ -834,6 +834,10 @@ pub struct SimWorld {
     pub homing_enabled: bool,
     pub powerups_enabled: bool,
     pub merged_dash_slash: bool,
+    /// Replay/parity hook: when true, `step()` keeps advancing physics after `done` is set
+    /// (`alive_count <= 1`), matching Unity's 1.45s `GameManager.CheckPlayersLeftStanding()`
+    /// `GameState.Playing` victory outro (`GameManager.cs:2816-2878`). RL/default keeps `false`.
+    pub continue_after_done: bool,
     pub moving_walls: Vec<MovingWallState>,
     pub switch_cd: Vec<f32>,
 
@@ -916,6 +920,7 @@ impl SimWorld {
             homing_enabled: true,
             powerups_enabled: true,
             merged_dash_slash: false,
+            continue_after_done: false,
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],

@@ -202,7 +202,7 @@ impl SimWorld {
         for p in &mut self.players {
             p.clear_tick_counters();
         }
-        if self.done {
+        if self.done && !self.continue_after_done {
             return;
         }
 

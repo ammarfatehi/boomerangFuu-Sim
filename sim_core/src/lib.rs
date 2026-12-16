@@ -927,6 +927,13 @@ impl SimCore {
         self.world.homing_enabled = enabled;
     }
 
+    /// Parity/replay hook: keep simulating physics after `done` (`alive_count <= 1`) through
+    /// Unity's 1.45s `GameState.Playing` victory outro (`GameManager.cs:2816-2878`).
+    /// Preserved across `reset()`; RL training leaves this `false`.
+    fn debug_set_continue_after_done(&mut self, enabled: bool) {
+        self.world.continue_after_done = enabled;
+    }
+
     /// Toggle powerup book spawning on/off (clears uncollected books when disabled).
     fn set_powerups_enabled(&mut self, enabled: bool) {
         self.world.set_powerups_enabled(enabled);

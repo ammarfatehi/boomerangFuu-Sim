@@ -717,6 +717,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             arena_dict = load_arena_dict(arena)
             arenas[arena] = arena_dict
             sims[arena] = SimCore(consts_text, json.dumps(arena_dict), 0, 6, merged_dash_slash=False)  # real game: separate dash / attack buttons
+            sims[arena].debug_set_continue_after_done(True)
         sim = sims[arena]
         arena_dict = arenas[arena]
         mw_zones = moving_wall_zones(arena_dict)
