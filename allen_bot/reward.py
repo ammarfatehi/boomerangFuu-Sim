@@ -45,6 +45,14 @@ class RewardCfg:
     w_zone: float = 0.10
     w_aim: float = 0.05
     gamma: float = 0.998
+    # D46 navigation (0 = off): potential on WALKING distance to the nearest enemy (around walls), no pull inside
+    # nav_free metres; plus a small per-decision penalty for standing still while every enemy is > idle_far away.
+    w_nav: float = 0.0
+    nav_free: float = 5.0
+    nav_cap: float = 30.0
+    idle_pen: float = 0.0
+    idle_far: float = 8.0
+    idle_speed: float = 1.0
 
 
 def potential(obs: np.ndarray, wh: np.ndarray, cfg: RewardCfg) -> np.ndarray:

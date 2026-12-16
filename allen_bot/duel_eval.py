@@ -31,7 +31,7 @@ def _load(path: str, env: AllenVecEnv, device: str) -> AllenPolicy:
 @torch.no_grad()
 def duel(a: str, b: str, episodes: int = 400, envs: int = 128, seed: int = 4321, device: str | None = None) -> dict:
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=2, seed=seed, obs_version=2)
+    env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=2, seed=seed, obs_version=2, track_nav=True)
     env.shaping_scale = 0.0
     pa = _load(a, env, device)
     pool = SnapshotPool(_load(b, env, device), device, seed=seed)
@@ -59,6 +59,7 @@ def duel(a: str, b: str, episodes: int = 400, envs: int = 128, seed: int = 4321,
         "a_win": f"{100 * p:.1f}% +/- {100 * 1.96 * np.sqrt(p * (1 - p) / max(n, 1)):.1f}%",
         "a_kills_per_ep": round(float(np.mean([i["kills"] for i in infos])), 3) if n else 0.0,
         "a_deaths_per_ep": round(float(np.mean([i["deaths"] for i in infos])), 3) if n else 0.0,
+        "a_idle_far": round(float(np.mean([i.get("idle_far", 0.0) for i in infos])), 3) if n else 0.0,
     }
 
 

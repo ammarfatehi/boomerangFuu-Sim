@@ -64,6 +64,7 @@ class AllenVecEnv:
         obs_version: int = 2,
         use_features: bool | None = None,
         active_players: int = 6,
+        track_nav: bool = False,
     ) -> None:
         self.active_players = int(active_players)
         const, jsons, self.arena_wh = load_world()
@@ -124,7 +125,13 @@ class AllenVecEnv:
         self.ep_parries = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.ep_deaths = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.ep_unarmed_deaths = np.zeros((num_envs, learner_seats), dtype=np.int64)
+        self.ep_idle = np.zeros((num_envs, learner_seats), dtype=np.int64)
+        self.ep_alive_dec = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.info_buf: list[dict] = []
+        self.nav = None
+        if self.cfg.w_nav > 0 or self.cfg.idle_pen > 0 or track_nav:
+            from allen_bot.nav import NavTable
+            self.nav = NavTable.load_or_build(self.arena_infos)
         self._feat_obs: np.ndarray | None = None
         if self.fe is not None:
             self._refresh_features(reset_mask=np.ones(self.num_agents, dtype=bool))
@@ -261,6 +268,24 @@ class AllenVecEnv:
             out[7] = self._adapt(out[7])
         return out
 
+    def _nearest_enemy_path(self, raw: np.ndarray, ai: np.ndarray, wh: np.ndarray) -> np.ndarray:
+        """raw (M, raw_obs) learner obs, ai/wh per row -> walking metres to the nearest visible enemy (cap if none)."""
+        from allen_bot.reward import N_ENEMY, V2_ENEMY_OFF, V2_ENEMY_W
+
+        M = raw.shape[0]
+        cap = self.cfg.nav_cap + self.cfg.nav_free
+        me = raw[:, 0:2] * wh * 0.5
+        e = raw[:, V2_ENEMY_OFF:V2_ENEMY_OFF + N_ENEMY * V2_ENEMY_W].reshape(M, N_ENEMY, V2_ENEMY_W)
+        exists = e[:, :, 4] > 0.5
+        best = np.full(M, cap, dtype=np.float32)
+        for s in range(N_ENEMY):
+            m = exists[:, s]
+            if m.any():
+                q = me[m] + e[m, s, 0:2] * wh[m]
+                d = np.minimum(self.nav.path_dist(ai[m], me[m], q), cap)
+                best[m] = np.minimum(best[m], d)
+        return best
+
     def _adapt(self, o: np.ndarray) -> np.ndarray:
         from allen_bot.features import adapt_obs_277
         return adapt_obs_277(o).copy() if self.obs_version == 2 else o.copy()
@@ -278,6 +303,8 @@ class AllenVecEnv:
         if self.is_snap.any():  # snapshot opponents decide at the same rate as the learner and hold
             self.snap_act[:] = self.pool.act_env(self)
         obs_start = self.obs[:, :L].reshape(-1, self.raw_obs_dim).copy()
+        ai_start = np.repeat(self.get_arena_indices(), L)
+        wh_rep = np.repeat(wh, L, 0)
         alive_start = self.alive.copy()
         sparse_r = np.zeros((N, L), dtype=np.float32)
         ended = np.zeros(N, dtype=bool)          # match finished during this decision
@@ -317,7 +344,10 @@ class AllenVecEnv:
                     "parries": float(self.ep_parries[e].mean()),
                     "unarmed_deaths": float(self.ep_unarmed_deaths[e].sum()),
                     "deaths": float(self.ep_deaths[e].sum()),
+                    "idle_far": float(self.ep_idle[e].sum() / max(1, self.ep_alive_dec[e].sum())),
                 })
+                self.ep_idle[e] = 0
+                self.ep_alive_dec[e] = 0
                 self.ep_ret[e] = 0.0
                 self.ep_kills[e] = 0
                 self.ep_throws[e] = 0
@@ -334,8 +364,24 @@ class AllenVecEnv:
         alive_end = self.alive & ~ended[:, None]
         phi0 = np.where(alive_start.reshape(-1), potential(obs_start, np.repeat(wh, L, 0), self.cfg), 0.0)
         phi1 = np.where(alive_end.reshape(-1), potential(end_obs.reshape(-1, self.raw_obs_dim), np.repeat(wh, L, 0), self.cfg), 0.0)
+        idle_r = np.zeros((N, L), dtype=np.float32)
+        if self.nav is not None:
+            end_flat = end_obs.reshape(-1, self.raw_obs_dim)
+            d0 = self._nearest_enemy_path(obs_start, ai_start, wh_rep)
+            d1 = self._nearest_enemy_path(end_flat, ai_start, wh_rep)
+            if self.cfg.w_nav > 0:
+                f = lambda d: -self.cfg.w_nav * np.clip(d - self.cfg.nav_free, 0.0, self.cfg.nav_cap) / self.cfg.nav_cap
+                phi0 = phi0 + np.where(alive_start.reshape(-1), f(d0), 0.0)
+                phi1 = phi1 + np.where(alive_end.reshape(-1), f(d1), 0.0)
+            moved = np.linalg.norm((end_flat[:, 0:2] - obs_start[:, 0:2]) * wh_rep * 0.5, axis=-1)
+            speed = moved / (self.frame_skip / 60.0)
+            idle = (alive_start & alive_end).reshape(-1) & (d0 > self.cfg.idle_far) & (speed < self.cfg.idle_speed)
+            idle = idle.reshape(N, L)
+            self.ep_idle += idle
+            self.ep_alive_dec += alive_start
+            idle_r = -self.cfg.idle_pen * idle.astype(np.float32)
         shaped = (self.cfg.gamma * phi1 - phi0).reshape(N, L) * self.shaping_scale
-        r = np.where(alive_start, sparse_r + shaped, 0.0)
+        r = np.where(alive_start, sparse_r + shaped + idle_r, 0.0)
         terminal = alive_start & (died | ended[:, None])
         truncated = np.zeros_like(terminal)
         mask = alive_start
