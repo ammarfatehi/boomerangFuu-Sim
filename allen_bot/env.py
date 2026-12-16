@@ -96,6 +96,7 @@ class AllenVecEnv:
         )
         if sd_curriculum is not None and sd_curriculum[0] > 0:  # D47: early sudden death in some episodes
             self.vec.set_sd_curriculum(*map(float, sd_curriculum))
+            self.vec.reset_all(active_players=self.active_players, powerups_enabled=False)  # resample 1st episodes
         self.rng = np.random.default_rng(seed)
         self.opp_mix = np.asarray(opp_mix) / np.sum(opp_mix)
         self.skill_rng = aimbot_skill
