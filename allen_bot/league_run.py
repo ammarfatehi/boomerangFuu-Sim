@@ -79,7 +79,12 @@ def main() -> None:
     ap.add_argument("--duel-episodes", type=int, default=200)
     ap.add_argument("--root", default="runs/league")
     ap.add_argument("--start-round", type=int, default=1)
+    ap.add_argument("--extra-reward", nargs="*", default=[], help="KEY=VAL appended to every run's reward (e.g. D46 nav)")
     args = ap.parse_args()
+    global SCORE_REWARD, PATIENT_REWARD
+    SCORE_REWARD = SCORE_REWARD + list(args.extra_reward)
+    PATIENT_REWARD = PATIENT_REWARD + list(args.extra_reward)
+    log(f"rewards: score={SCORE_REWARD} patient={PATIENT_REWARD}")
 
     root = Path(args.root)
     root.mkdir(parents=True, exist_ok=True)
