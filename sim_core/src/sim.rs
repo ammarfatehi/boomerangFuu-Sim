@@ -4751,7 +4751,15 @@ impl SimWorld {
                         let p_vs_y = self.players[p_idx].vs_y;
                         let p_ts = self.players[p_idx].time_scaler;
                         let num = ((1.0 / p_ts) * b_ts).max((1.0 / b_ts) * p_ts);
-                        let (nx, ny) = if dist > 1e-5 {
+                        let (sbx, sby) = start_pos[b_idx];
+                        let sdx = sbx - px;
+                        let sdy = sby - py;
+                        let sdist = (sdx * sdx + sdy * sdy).sqrt();
+                        // Projectile.cs:267, 570: CheckForCollisions fires OnTriggerEnter2D(ShieldCollider)
+                        // before base.transform.position += moveAmount * dt, so vector2 uses pre-move pos.
+                        let (nx, ny) = if sdist > 1e-5 {
+                            (sdx / sdist, sdy / sdist)
+                        } else if dist > 1e-5 {
                             (dx / dist, dy / dist)
                         } else {
                             (1.0, 0.0)

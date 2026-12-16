@@ -768,6 +768,13 @@ impl SimCore {
                 "last_input_y" | "last_input_move_y" => p.last_input_y = v.extract()?,
                 "last_rot_x" | "last_rotation_x" => p.last_rot_x = v.extract()?,
                 "last_rot_y" | "last_rotation_y" => p.last_rot_y = v.extract()?,
+                "aim_rot_queue" => {
+                    let dirs: Vec<(f32, f32)> = v.extract()?;
+                    p.clear_aim_queue();
+                    for (ax, ay) in dirs {
+                        p.push_aim_dir(ax, ay);
+                    }
+                }
                 other => return Err(PyValueError::new_err(format!("unknown field {other}"))),
             }
         }
