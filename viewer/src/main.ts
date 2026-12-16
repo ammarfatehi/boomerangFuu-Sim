@@ -234,11 +234,24 @@ class SpectatorApp {
             : ['other', String(h.end).toUpperCase()];
         const secs = (Number(h.ticks) / 60).toFixed(1);
         const vs = h.bot_mode === 'solo' ? 'solo' : `${h.bot_mode} · ${h.bot_model}`;
-        return `<button class="history-item" data-file="${h.file}">
-          <span class="history-res ${cls}">${res}</span>
-          <span><div>${vs}</div><div class="history-meta">${String(h.time).slice(5, 16)} · ${h.arena} · ${secs}s</div></span>
-          <span class="history-meta">${kills[0] ?? 0} KO</span>
-        </button>`;
+        const id = String(h.file).split('/').pop()?.replace(/\.json$/, '') ?? '';
+        const who = h.bot_mode === 'solo' ? 'solo' : `vs ${h.bot_model}`;
+        return `<div class="history-item" data-file="${h.file}" data-id="${id}">
+          <div class="history-row">
+            <span class="history-res ${cls}">${res}</span>
+            <span class="history-who">${who}</span>
+            <span class="history-meta">${secs}s</span>
+          </div>
+          <div class="history-details">
+            <div>${String(h.time).slice(5, 16)} · ${h.arena} · ${vs}</div>
+            <div>${kills[0] ?? 0} KO · ${h.ticks} ticks · ended: ${h.end}</div>
+            <div class="history-id">${id}</div>
+            <div class="history-actions">
+              <button class="btn btn-xs btn-secondary" data-act="play">▶ Replay</button>
+              <button class="btn btn-xs btn-secondary" data-act="copy">📋 Copy ID</button>
+            </div>
+          </div>
+        </div>`;
       })
       .join('');
   }
@@ -557,11 +570,46 @@ class SpectatorApp {
     });
 
     void this.refreshHistory();
-    this.historyList?.addEventListener('pointerenter', () => void this.refreshHistory());
     this.historyList?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
       const item = (e.target as HTMLElement).closest('.history-item') as HTMLElement | null;
       const url = item?.dataset.file;
-      if (!url) return;
+      if (!url || !item) return;
+      if (!btn) {
+        const open = item.classList.contains('open');
+        this.historyList.querySelectorAll('.history-item.open').forEach((el) => el.classList.remove('open'));
+        item.classList.toggle('open', !open);
+        return;
+      }
+      if (btn.dataset.act === 'copy') {
+        const id = item.dataset.id ?? '';
+        const done = (ok: boolean) => {
+          btn.textContent = ok ? '✓ Copied' : '✗ Select ID above';
+          setTimeout(() => (btn.textContent = '📋 Copy ID'), 1400);
+        };
+        const legacy = () => {
+          const ta = document.createElement('textarea');
+          ta.value = id;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          let ok = false;
+          try {
+            ok = document.execCommand('copy');
+          } catch {
+            ok = false;
+          }
+          ta.remove();
+          done(ok);
+        };
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(id).then(() => done(true), legacy);
+        } else {
+          legacy();
+        }
+        return;
+      }
       this.historyList.querySelectorAll('.history-item').forEach((el) => el.classList.toggle('active', el === item));
       this.urlInput.value = url;
       void this.setMode('replay');
