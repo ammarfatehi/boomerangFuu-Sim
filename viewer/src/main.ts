@@ -232,9 +232,7 @@ class SpectatorApp {
   private powerupsToggleState = document.getElementById('powerups-toggle-state') as HTMLSpanElement;
   private powerupLegendBadge = document.getElementById('powerup-legend-badge') as HTMLSpanElement;
   private powerupLegendGrid = document.getElementById('powerup-legend-grid') as HTMLDivElement;
-  private btnWsConnect = document.getElementById('btn-ws-connect') as HTMLButtonElement;
   private btnWsRestart = document.getElementById('btn-ws-restart') as HTMLButtonElement;
-  private btnWsDisconnect = document.getElementById('btn-ws-disconnect') as HTMLButtonElement;
   private wsStatusEl = document.getElementById('ws-status') as HTMLDivElement;
 
   // Gallery DOM refs
@@ -272,7 +270,14 @@ class SpectatorApp {
         this.wsStatusEl.className =
           'pill ' + (state === 'connected' ? 'pill-good' : state === 'error' ? 'pill-warn' : 'pill-dark');
         this.btnWsRestart.disabled = state !== 'connected';
-        this.btnWsDisconnect.classList.toggle('hidden', state !== 'connected');
+        // No connect/disconnect buttons: while the Live tab is open, a dropped or failed
+        // connection (e.g. the server restarted) retries by itself.
+        if ((state === 'disconnected' || state === 'error') && this.mode === 'playtest') {
+          window.clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = window.setTimeout(() => {
+            if (this.mode === 'playtest' && !this.playtest.connected) this.connectPlaytest();
+          }, 1000);
+        }
       },
       onInit: (arena, frame, activePlayers, botMode, powerupsEnabled) => {
         this.liveArena = arena;
@@ -679,10 +684,6 @@ class SpectatorApp {
     });
 
     // Playtest UI buttons & dropdowns (blur after interaction so Space/Arrows control the fighter cleanly)
-    this.btnWsConnect.addEventListener('click', () => {
-      this.btnWsConnect.blur();
-      this.connectPlaytest();
-    });
     this.btnWsRestart.addEventListener('click', () => {
       this.btnWsRestart.blur();
       this.playtest.restart(
@@ -690,10 +691,6 @@ class SpectatorApp {
         this.getSelectedBotMode(),
         this.livePowerupsEnabled,
       );
-    });
-    this.btnWsDisconnect.addEventListener('click', () => {
-      this.btnWsDisconnect.blur();
-      this.playtest.disconnect();
     });
     this.arenaSelect.addEventListener('change', () => {
       this.arenaSelect.blur();
@@ -839,6 +836,8 @@ class SpectatorApp {
     this.powerupLegendGrid.classList.toggle('legend-disabled', showDisabled);
   }
 
+  private reconnectTimer = 0;
+
   private connectPlaytest(): void {
     this.playtest.connect(this.arenaSelect.value, this.getSelectedBotMode(), this.livePowerupsEnabled);
   }
@@ -882,7 +881,7 @@ class SpectatorApp {
         .map((a) => `<option value="${a}"${a === selected ? ' selected' : ''}>${a}</option>`)
         .join('');
       this.arenaSelect.value = selected;
-      // Start a match straight away instead of waiting for Connect & Play.
+      // Start a match straight away; there is no connect button.
       if (autoConnect && !this.playtest.connected) this.connectPlaytest();
     } else if (next === 'gallery') {
       if (this.webglAvailable && this.galleryTab !== 'maps') {
