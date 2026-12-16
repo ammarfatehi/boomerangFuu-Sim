@@ -3,12 +3,13 @@ import type { ArenaData, FrameSnapshot } from './types';
 
 export type BotMode = 'solo' | 'dummies' | '1bot' | '3bots' | '5bots';
 
+/** The one list of bot modes; the Bot Mode dropdown is filled from it. */
 export const BOT_MODE_LABELS: Record<BotMode, string> = {
-  solo: 'Solo',
-  dummies: 'Dummies (5)',
-  '1bot': '1v1 Bot',
-  '3bots': '3 Bots',
-  '5bots': '5 Bots',
+  solo: 'Solo (no bots)',
+  dummies: 'Passive dummies (5)',
+  '1bot': '1 bot (1v1)',
+  '3bots': '3 bots',
+  '5bots': '5 bots (full match)',
 };
 
 export interface PlaytestCallbacks {
@@ -90,7 +91,6 @@ export class PlaytestClient {
   private lastSentAt = 0;
   private ackSeq = -1;
   private inputHistory: Array<{ seq: number; t: number; mx: number; my: number }> = [];
-  public predictionEnabled = true;
 
   // Native HID gamepad streamed from the server (bypasses browser Gamepad API sampling).
   private padActive = false;
@@ -157,7 +157,7 @@ export class PlaytestClient {
       el.textContent = `🎮 ${label || 'Pro Controller'}`;
       el.className = 'pill pill-good';
       el.style.opacity = '1';
-      el.title = `${fullId || label} — Stick: 360° Move/Aim | A/X/R/ZR: Throw/Charge | B/Y/L/ZL: Dash/Slash | +: Restart`;
+      el.title = `${fullId || label} — Stick: 360° Move/Aim | A/X/R/ZR: Throw/Charge | B/ZL: Dash | Y/L: Slash | +: Restart`;
     } else {
       // Nothing to show without a controller (the browser only reports one after a button press).
       el.textContent = '';
@@ -193,8 +193,7 @@ export class PlaytestClient {
     const wsUrl =
       `${proto}//${host}/ws/playtest?arena=${encodeURIComponent(arenaId)}` +
       `&bot_mode=${encodeURIComponent(botMode)}` +
-      `&powerups_enabled=${powerupsEnabled ? '1' : '0'}` +
-      `&view_mode=3d`;
+      `&powerups_enabled=${powerupsEnabled ? '1' : '0'}`;
 
     this.cb.onStatus('connecting', 'Connecting...');
     const ws = new WebSocket(wsUrl);
@@ -322,7 +321,6 @@ export class PlaytestClient {
         arena: arenaId,
         bot_mode: botMode,
         powerups_enabled: powerupsEnabled,
-        view_mode: '3d',
       }),
     );
   }
@@ -336,18 +334,6 @@ export class PlaytestClient {
     const c = Math.cos(rad);
     const s = Math.sin(rad);
     return [sx * c + sy * s, -sx * s + sy * c];
-  }
-
-  public setSettings(powerupsEnabled: boolean, restart = false): void {
-    this.currentPowerupsEnabled = powerupsEnabled;
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    this.ws.send(
-      JSON.stringify({
-        type: 'set_settings',
-        powerups_enabled: powerupsEnabled,
-        restart,
-      }),
-    );
   }
 
   public disconnect(): void {
@@ -630,7 +616,7 @@ export class PlaytestClient {
    * the server acknowledges the input the offset collapses into the authoritative position.
    */
   public predictFrame(frame: FrameSnapshot): FrameSnapshot {
-    if (!this.predictionEnabled || !this.connected) return frame;
+    if (!this.connected) return frame;
     const usePad = this.padActive && this.padAck >= 0;
     const hist = usePad ? this.padHistory : this.inputHistory;
     const ack = usePad ? this.padAck : this.ackSeq;

@@ -90,22 +90,6 @@ export interface ArenaData {
   biome?: BiomeId;
 }
 
-export interface ArenaManifestEntry {
-  id: string;
-  name: string;
-  file: string;
-  biome: BiomeId;
-  wikiName?: string;
-  source: 'extracted' | 'replica';
-  description?: string;
-  tags?: string[];
-}
-
-export interface ArenaManifest {
-  version?: number;
-  arenas: ArenaManifestEntry[];
-}
-
 export interface ReplicaHatDef {
   id: string;
   name: string;

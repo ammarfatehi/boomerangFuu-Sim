@@ -5,7 +5,8 @@ Serves:
   - viewer/dist/         (built spectator client)
   - /replays/*           (Replay JSON v1 files)
   - /api/arenas          (list of available arena IDs in data/arenas/*.json)
-  - /api/replays         (list of available replay JSON files in replays/)
+  - /api/bots            (bot match roster and arenas)
+  - /health              (liveness check)
   - /ws/playtest         (60 Hz live match via bfu_sim where human controls player_0 vs 5 bots)
 
 Zero extra pip dependencies beyond the standard library (and bfu_sim/numpy when running live matches).
@@ -40,7 +41,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 VIEWER_DIST = REPO_ROOT / "viewer" / "dist"
 REPLAYS_DIR = REPO_ROOT / "replays"
 ARENAS_DIR = REPO_ROOT / "data" / "arenas"
-CATALOG_DIR = REPO_ROOT / "data" / "catalog"
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -146,102 +146,6 @@ def discover_arenas() -> list[str]:
     return ["rooms", "crate_yard", "temple", "pinball", "toaster"]
 
 
-def _infer_biome_from_id(arena_id: str) -> str:
-    low = arena_id.lower()
-    if "temple" in low or "shrine" in low:
-        return "temple"
-    if "toaster" in low or "kitchen" in low:
-        return "kitchen"
-    if "pinball" in low or "island" in low or "beach" in low or "dock" in low or "ship" in low:
-        return "island"
-    if "ice" in low or "frost" in low or "winter" in low or "snow" in low or "glacier" in low:
-        return "winter"
-    if "jungle" in low or "swamp" in low or "vine" in low:
-        return "jungle"
-    if "dojo" in low:
-        return "dojo"
-    return "meadow"
-
-
-def load_arena_manifest() -> dict[str, Any]:
-    entries: list[dict[str, Any]] = []
-    seen_ids: set[str] = set()
-    manifest_candidates = [
-        REPO_ROOT / "data" / "arenas_manifest.json",
-        ARENAS_DIR / "manifest.json",
-    ]
-    manifest_path = next((p for p in manifest_candidates if p.is_file()), None)
-    if manifest_path is not None:
-        try:
-            raw = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict) and isinstance(raw.get("arenas"), list):
-                for item in raw["arenas"]:
-                    if isinstance(item, dict) and isinstance(item.get("id"), str):
-                        entries.append(item)
-                        seen_ids.add(item["id"])
-            elif isinstance(raw, list):
-                for item in raw:
-                    if isinstance(item, dict) and isinstance(item.get("id"), str):
-                        entries.append(item)
-                        seen_ids.add(item["id"])
-        except (OSError, json.JSONDecodeError):
-            pass
-
-    # Include any arena JSONs not explicitly listed in manifest.json
-    if ARENAS_DIR.is_dir():
-        for p in sorted(ARENAS_DIR.glob("*.json")):
-            if p.stem == "manifest" or p.stem in seen_ids:
-                continue
-            name = p.stem.replace("_", " ").title()
-            source = "extracted"
-            try:
-                data = json.loads(p.read_text(encoding="utf-8"))
-                if isinstance(data, dict):
-                    if isinstance(data.get("name"), str) and data["name"]:
-                        name = data["name"]
-                    src_scene = str(data.get("source_scene", ""))
-                    if "replica" in src_scene.lower() or "wiki" in src_scene.lower():
-                        source = "replica"
-            except (OSError, json.JSONDecodeError):
-                pass
-            entries.append(
-                {
-                    "id": p.stem,
-                    "name": name,
-                    "file": p.name,
-                    "biome": _infer_biome_from_id(p.stem),
-                    "source": source,
-                }
-            )
-            seen_ids.add(p.stem)
-
-    return {"version": 1, "arenas": entries}
-
-
-def load_catalog_summary() -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    if not CATALOG_DIR.is_dir():
-        return result
-    for key in ("characters", "maps", "assets"):
-        fp = CATALOG_DIR / f"{key}.json"
-        if fp.is_file():
-            try:
-                result[key] = json.loads(fp.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                result[key] = None
-    return result
-
-
-def discover_replays() -> list[str]:
-    if not REPLAYS_DIR.is_dir():
-        return []
-    return sorted(
-        f"/replays/{p.name}"
-        for p in REPLAYS_DIR.glob("*.json")
-        if p.is_file()
-    )
-
-
 def _build_http_response(
     status: str,
     body: bytes,
@@ -299,57 +203,7 @@ async def serve_http(
         return
 
     if path == "/api/arenas":
-        manifest = load_arena_manifest()
-        body = json.dumps({"arenas": discover_arenas(), "manifest": manifest["arenas"]}).encode("utf-8")
-        writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
-        await writer.drain()
-        return
-
-    if path == "/api/arenas/manifest":
-        body = json.dumps(load_arena_manifest()).encode("utf-8")
-        writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
-        await writer.drain()
-        return
-
-    if path.startswith("/api/arenas/"):
-        raw_name = path[len("/api/arenas/"):].strip("/")
-        fname = raw_name if raw_name.endswith(".json") else f"{raw_name}.json"
-        file_path = _safe_join(ARENAS_DIR, fname)
-        if file_path and file_path.is_file():
-            writer.write(_build_http_response("200 OK", file_path.read_bytes(), "application/json; charset=utf-8"))
-        else:
-            writer.write(_build_http_response("404 Not Found", b"Arena not found"))
-        await writer.drain()
-        return
-
-    if path.startswith("/arenas/"):
-        file_path = _safe_join(ARENAS_DIR, path[len("/arenas/"):])
-        if file_path and file_path.is_file():
-            writer.write(_build_http_response("200 OK", file_path.read_bytes(), "application/json; charset=utf-8"))
-        else:
-            writer.write(_build_http_response("404 Not Found", b"Arena not found"))
-        await writer.drain()
-        return
-
-    if path == "/api/catalog":
-        body = json.dumps(load_catalog_summary()).encode("utf-8")
-        writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
-        await writer.drain()
-        return
-
-    if path.startswith("/api/catalog/"):
-        raw_name = path[len("/api/catalog/"):].strip("/")
-        fname = raw_name if raw_name.endswith(".json") else f"{raw_name}.json"
-        file_path = _safe_join(CATALOG_DIR, fname)
-        if file_path and file_path.is_file():
-            writer.write(_build_http_response("200 OK", file_path.read_bytes(), "application/json; charset=utf-8"))
-        else:
-            writer.write(_build_http_response("404 Not Found", b"Catalog file not found"))
-        await writer.drain()
-        return
-
-    if path == "/api/replays":
-        body = json.dumps({"replays": discover_replays()}).encode("utf-8")
+        body = json.dumps({"arenas": discover_arenas()}).encode("utf-8")
         writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
         await writer.drain()
         return
@@ -485,8 +339,6 @@ async def handle_ws_playtest(
     bot_mode, active_players, passive_dummies = _resolve_bot_mode(qs.get("bot_mode", ["solo"])[0])
     raw_powerups = qs.get("powerups_enabled", qs.get("powerups", [None]))[0]
     powerups_enabled = _parse_bool_param(raw_powerups, default=False)
-    raw_view_mode = qs.get("view_mode", ["3d"])[0].strip().lower()
-    view_mode = "2d" if raw_view_mode == "2d" else "3d"
 
     np, env_cls, bots_or_err = _import_sim()
     if env_cls is None or np is None:
@@ -514,21 +366,12 @@ async def handle_ws_playtest(
         "pending": False,
         "powerups_enabled": powerups_enabled,
     }
-    input_rot: dict[str, Any] = {
-        "view_mode": view_mode,
-        "box_rot_deg": 0.0,
-        "rad": 0.0,
-    }
+    # Screen-space input is turned into arena space by the arena's camera rotation.
+    input_rot: dict[str, Any] = {"rad": 0.0}
     closed = False
 
-    def _update_input_rot(arena_obj: dict[str, Any] | None = None, new_view_mode: str | None = None) -> None:
-        if arena_obj is not None:
-            input_rot["box_rot_deg"] = float(arena_obj.get("box_rot_deg") or 0.0)
-        if new_view_mode is not None:
-            input_rot["view_mode"] = "2d" if new_view_mode == "2d" else "3d"
-        input_rot["rad"] = (
-            math.radians(input_rot["box_rot_deg"]) if input_rot["view_mode"] == "3d" else 0.0
-        )
+    def _update_input_rot(arena_obj: dict[str, Any]) -> None:
+        input_rot["rad"] = math.radians(float(arena_obj.get("box_rot_deg") or 0.0))
 
     def create_match(
         selected_arena: str,
@@ -613,16 +456,8 @@ async def handle_ws_playtest(
                             data["powerups"],
                             default=restart_req["powerups_enabled"],
                         )
-                    req_view = data.get("view_mode")
-                    if isinstance(req_view, str) and req_view.strip().lower() in ("2d", "3d"):
-                        _update_input_rot(new_view_mode=req_view.strip().lower())
                     restart_req["pending"] = True
                 elif mtype == "set_settings":
-                    req_view = data.get("view_mode")
-                    if isinstance(req_view, str) and req_view.strip().lower() in ("2d", "3d"):
-                        _update_input_rot(new_view_mode=req_view.strip().lower())
-                        if pad is not None:
-                            _push_pad(pad.state())
                     if "powerups_enabled" in data and data["powerups_enabled"] is not None:
                         val = _parse_bool_param(
                             data["powerups_enabled"],
@@ -688,7 +523,7 @@ async def handle_ws_playtest(
             powerups_enabled,
         )
         arena_dict = env.get_arena_dict()
-        _update_input_rot(arena_obj=arena_dict)
+        _update_input_rot(arena_dict)
         if pad is not None:
             _push_pad(pad.state())
         snapshot = env.get_snapshot()
@@ -721,7 +556,7 @@ async def handle_ws_playtest(
                     req_powerups,
                 )
                 arena_dict = env.get_arena_dict()
-                _update_input_rot(arena_obj=arena_dict)
+                _update_input_rot(arena_dict)
                 latest_action = [0.0, 0.0, 0.0, 0.0, 0.0]
                 sticky_press[0] = 0.0
                 sticky_press[1] = 0.0

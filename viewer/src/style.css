@@ -152,11 +152,6 @@ body {
   border-color: transparent;
 }
 
-.btn-toggle.active {
-  background: #22c55e;
-  color: #07190e;
-  border-color: transparent;
-}
 
 .btn-icon {
   width: 34px;
@@ -380,7 +375,7 @@ body {
   align-items: center;
   justify-content: center;
   text-align: center;
-  background: rgba(13, 21, 32, 0.72);
+  background: #0d1520;
   pointer-events: none;
   z-index: 5;
 }

@@ -17,7 +17,6 @@ type Sub = 'watch' | 'live' | 'batch';
 type Phase = 'idle' | 'intro' | 'playing' | 'roundover' | 'scores' | 'matchend';
 
 export interface BotMatchHost {
-  isRenderer3D(): boolean;
   onRoundInit(arena: ArenaData, frame: FrameSnapshot): void;
   onFrame(frame: FrameSnapshot): void;
   toast(msg: string, ms?: number): void;
@@ -399,9 +398,9 @@ export class BotMatchController {
     this.scores = [...m.scores];
     this.winnerId = m.winner;
     const live = this.sub === 'live';
-    // The 3D renderer closes its iris onto the winner ~1.0-1.5 s after winnerId is set. In 2D, or on a
-    // draw, close a centred iris ourselves.
-    if (!this.host.isRenderer3D() || m.winner === null) {
+    // The renderer closes its iris onto the winner ~1.0-1.5 s after winnerId is set. On a draw, close
+    // a centred iris ourselves.
+    if (m.winner === null) {
       await sleep(1000);
       if (tok !== this.seqToken) return;
       await this.wipe('close');

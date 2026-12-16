@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Boomerang Fu — AI Spectator &amp; Playtest</title>
+    <title>Boomerang Fu Sim</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -13,7 +13,7 @@
           <span class="brand-logo" aria-hidden="true">🪃</span>
           <div>
             <h1>BOOMERANG FU</h1>
-            <span class="subtitle">AI Competition Spectator &amp; Playtest</span>
+            <span class="subtitle">Replays · Live play · Bot matches</span>
           </div>
         </div>
 
@@ -57,7 +57,7 @@
               <div id="winner-title" class="winner-title">AVOCADO WINS!</div>
               <div id="winner-sub" class="winner-sub">Round complete</div>
               <div class="winner-actions">
-                <button id="btn-replay-again" class="btn btn-accent">↻ Replay</button>
+                <button id="btn-replay-again" class="btn btn-accent">↻ Rematch [R]</button>
               </div>
             </div>
 
@@ -82,10 +82,10 @@
               <button id="btn-play" class="btn btn-icon btn-accent" title="Play / Pause (Space)">
                 ▶
               </button>
-              <button id="btn-step-back" class="btn btn-icon btn-secondary" title="Step Back 1 Frame ([)">
+              <button id="btn-step-back" class="btn btn-icon btn-secondary" title="Step Back 1 Frame ([ or ←)">
                 ⏮
               </button>
-              <button id="btn-step-fwd" class="btn btn-icon btn-secondary" title="Step Forward 1 Frame (])">
+              <button id="btn-step-fwd" class="btn btn-icon btn-secondary" title="Step Forward 1 Frame (] or →)">
                 ⏭
               </button>
               <div class="speed-group" role="group" aria-label="Playback speed">
@@ -112,11 +112,6 @@
                 <select id="arena-select" class="select-input"></select>
                 <label class="field-label" for="bot-mode-select">Bot Mode</label>
                 <select id="bot-mode-select" class="select-input">
-                  <option value="solo" selected>Solo (No Bots)</option>
-                  <option value="dummies">Passive Dummies (5)</option>
-                  <option value="1bot">1 Bot (1v1)</option>
-                  <option value="3bots">3 Bots</option>
-                  <option value="5bots">5 Bots (Full Match)</option>
                 </select>
                 <label
                   class="toggle-control"
@@ -131,7 +126,7 @@
                     aria-label="Enable powerups"
                   />
                   <span class="toggle-track" aria-hidden="true"></span>
-                  <span id="powerups-toggle-state" class="toggle-state on">On</span>
+                  <span id="powerups-toggle-state" class="toggle-state">Off</span>
                 </label>
                 <button id="btn-ws-restart" class="btn btn-secondary" disabled>↻ Restart [R]</button>
               </div>
@@ -151,7 +146,7 @@
         <aside class="sidebar">
           <!-- Replay / Playtest Sidebar Panels -->
           <div id="match-sidebar" class="sidebar-group">
-            <div class="panel">
+            <div id="roster-panel" class="panel">
               <div class="panel-header">
                 <h2>Fighters</h2>
               </div>
