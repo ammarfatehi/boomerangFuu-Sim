@@ -15,7 +15,7 @@ streamed live with the game's own round flow.
 Real-game rules: **a point for the last one standing** each round, powerups off, homing on.
 (The game's default is a point per kill. Today's bots rarely kill each other in the real game, so
 matches under that rule can go 0–0 for many rounds; `live.victory: "kills"` switches it back.)
-Sudden death starts at 30 s. A round still going at 100 s is skipped with no points.
+Sudden death starts at 45 s, the same as in the simulator. A round still going at 100 s is skipped with no points.
 Maps rotate through the arena list in the event config.
 
 Between stages we run 1000-game sim batches on screen, giving win rates with 95% intervals.

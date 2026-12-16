@@ -170,7 +170,7 @@ class LiveBackend:
     whole_matches = True
 
     def __init__(self, *, host: str = "127.0.0.1", port: int = 17777, powerups: bool = False,
-                 victory: str = "survival", sudden_death: float = 30.0, round_cap: float = 100.0,
+                 victory: str = "survival", sudden_death: float | None = None, round_cap: float = 100.0,
                  mock: bool = False, seed: int = 0, extra_paths: list[str] | None = None) -> None:
         from scripts.run_live_game import MockBfuBridgeServer
 

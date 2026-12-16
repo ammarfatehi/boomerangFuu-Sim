@@ -25,7 +25,7 @@ Seats rotate every round and the arena rotates through `arenas` per match.
 - `live`: the Steam game through BfuBridge (`127.0.0.1:17777`), using the same code as the viewer's Bot Match tab.
   Each match is one real game match: the game keeps score (`live.victory`: `survival` = last one standing, the default, or `kills` = the game's own default)
   to `rounds_to_win` (duel/bracket) or `ffa.score_goal`, runs its own scoreboard/next-map/READY-GO, and its
-  scoreboard is the result. Every bot runs in its own process. `live.sudden_death` (s, default 30) and
+  scoreboard is the result. Every bot runs in its own process. `live.sudden_death` (s, default 45 = the sim's) and
   `live.round_cap` (s, default 100: the round is skipped, no points) keep rounds short. Restrict maps with `live.arenas`.
   Start the game with the BfuBridge mod first; it may stay in the background.
 - `--backend live --mock-bridge` runs the live code path against a sim-backed fake bridge that scores and pauses
