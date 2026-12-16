@@ -58,6 +58,7 @@ Settings shared by both PPO stages:
 
 | Date | Policy | Obs / arch | Change | vs aimbots | vs chasers | Verdict |
 |---|---|---|---|---|---|---|
+| 12-15 | ppo_v2_ft7/best | v2 MLP | death 0, unarmed_death 0, 20M from ft5 | 26.0% (k 1.05) | 38.5% (k 1.53) | no gain (score/seat 4.52 vs 4.61) |
 | 12-15 | ppo_v2_ft6/final | v2 MLP | +20M same reward from ft5 | 22.0% (k 1.28) | 30.5% (k 1.59) | no gain (score/seat 4.45 vs 4.61) |
 | 12-15 | **ppo_v2_ft5/final** | v2 MLP | score-aligned reward (D41), 20M from ft1 | **25.5%** (k 1.21) | **36.5%** (k 1.54) | **SHIPPED** (score/seat 4.61 vs 4.28) |
 | 12-15 | ppo_v2_ft4/final | v2 MLP | lr 3e-4, ent 0.003, 20M from ft1 | 16.5% | 33.0% | worse |
