@@ -705,7 +705,7 @@ def run_live_session(
     slots: list[int] | None = None,
     total_players: int = 6,
     difficulty: str = "hard",
-    delay_ticks: int = 3,
+    delay_ticks: int = 1,
     start_match: bool = True,
     powerups: bool = False,
     homing: bool = True,
@@ -862,6 +862,8 @@ def run_live_session(
                     prev_state=prev_states[slot],
                     delay_ticks=delay_ticks,
                     box_rot_deg=converter.box_rot_deg,
+                    # sim-trained policies expect sim_core's level-triggered dash/slash
+                    edge_trigger=False,
                 )
                 client.send(cmd)
                 t3 = time.perf_counter_ns()
@@ -982,8 +984,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--delay-ticks",
         type=int,
-        default=3,
-        help="Input delay in ticks passed to take_control/action (default 3 = 50ms at 60Hz).",
+        default=1,
+        help="Input delay in ticks passed to take_control/action (default 1 = act on the next tick, the sim's timing).",
     )
     parser.add_argument(
         "--no-start-match",
@@ -1039,7 +1041,7 @@ def main(argv: list[str] | None = None) -> int:
             slots=args.slots,
             total_players=args.bots,
             difficulty=args.difficulty,
-            delay_ticks=0 if args.mock_bridge and args.delay_ticks == 3 else args.delay_ticks,
+            delay_ticks=0 if args.mock_bridge and args.delay_ticks == 1 else args.delay_ticks,
             start_match=not args.no_start_match,
             powerups=args.powerups,
             homing=not args.no_homing,

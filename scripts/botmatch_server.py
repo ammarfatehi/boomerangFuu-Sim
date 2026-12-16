@@ -33,6 +33,7 @@ if str(REPO_ROOT) not in sys.path:
 SUBMISSIONS_DIR = REPO_ROOT / "submissions"
 LOCAL_BOTS = REPO_ROOT / "bots.local.json"
 BUILTINS = [("Chaser", "bot:chaser"), ("Spammer", "bot:spammer"), ("Random", "bot:random")]
+LIVE_DELAY_TICKS = 1
 MODEL_EXTS = {".onnx", ".npz", ".pt", ".pth", ".ts"}
 
 
@@ -89,6 +90,7 @@ def _parse_start(msg: dict[str, Any]) -> dict[str, Any]:
         "backend": "live" if msg.get("backend") == "live" else "sim",
         "powerups": bool(msg.get("powerups", False)),
         "games": max(1, min(100000, int(msg.get("games", 1000)))),
+        "bridge_port": int(msg.get("bridge_port", 17777)),
     }
 
 
@@ -263,12 +265,16 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     )
     from training.map_info import build_map_info, call_round_start, map_state_from_bridge_tick, wants_map_state
 
+    from training.live_agents import LiveAgentPool
+
     n = len(cfg["players"])
-    agents = [load_bot(s) for s in cfg["players"]]
+    # One worker process per bot: three Python policies in one process (~20 ms/tick) can't keep up
+    # with the game's 16.7 ms ticks and end up acting on stale states.
+    pool = await asyncio.to_thread(LiveAgentPool, cfg["players"], list(range(n)), _extra_paths())
     constants = load_game_constants()
     loop = asyncio.get_running_loop()
     try:
-        client = await loop.run_in_executor(None, lambda: BridgeTcpClient(timeout=5.0))
+        client = await loop.run_in_executor(None, lambda: BridgeTcpClient(port=cfg.get("bridge_port", 17777), timeout=5.0))
     except OSError as exc:
         raise ConnectionError("Can't reach the game. Start Boomerang Fu with the BfuBridge mod (port 17777).") from exc
     client.sock.settimeout(None)
@@ -295,7 +301,9 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                  "homing": True, "score_goal": cfg["score_goal"], "record": False, "showcase": False,
                  "sudden_death": 30.0,
                  **({"map": resolve_scene_name(map_arg)} if map_arg else {})})
-    client.send({"cmd": "take_control", "slots": list(range(n)), "delay_ticks": 3})
+    # Act on the next tick (the bridge applies late actions as soon as possible): this is the sim's
+    # timing (observe t, act on t->t+1). The old 3-tick buffer added 50 ms the policies never trained with.
+    client.send({"cmd": "take_control", "slots": list(range(n)), "delay_ticks": LIVE_DELAY_TICKS})
     client.send({"cmd": "subscribe"})
     loop.run_in_executor(None, pump)
 
@@ -336,6 +344,11 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                 msg = await asyncio.wait_for(q.get(), timeout=0.5)
             except TimeoutError:
                 msg = {}
+            # Act on the newest tick only: if we fell behind, older ticks are stale.
+            while msg is not None and not q.empty():
+                nxt = q.get_nowait()
+                if nxt is None or nxt.get("type") == "tick":
+                    msg = nxt
             if msg is None:
                 raise ConnectionError("The game closed the bridge connection.")
             now = time.time()
@@ -357,6 +370,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                 arena = load_arena_dict(aid)
                 conv = BridgeObsConverter(arena, constants_dict=constants)
                 map_info = build_map_info(arena, constants)
+                await asyncio.to_thread(pool.set_arena, aid)
             if conv is None:
                 continue
             players = {int(p["slot"]): p for p in msg.get("players", []) if "slot" in p}
@@ -368,10 +382,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                 in_round, cur_round, alive, over_for = True, r, [True] * n, 0
                 moved, spawn_pos = False, None
                 round_t0 = now
-                for a in agents:
-                    if callable(getattr(a, "reset", None)):
-                        a.reset()
-                    call_round_start(a, map_info)
+                await asyncio.to_thread(pool.reset)
                 await send({"type": "round_init", "round": r, "arena": arena,
                             "frame": bridge_tick_to_replay_frame(msg, conv), "scores": scores,
                             "names": cfg["names"], "score_goal": cfg["score_goal"], "leader": None,
@@ -395,18 +406,13 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             for s in range(n):
                 if alive[s] and states[s] in ("Dead", "Falling"):
                     alive[s] = False
-            map_state = None
-            for s, a in enumerate(agents):
-                act = np.zeros(5, np.float32)
-                if alive[s]:
-                    obs = conv.build_obs(msg, s, obs_version=agent_obs_version(a))
-                    if wants_map_state(a):
-                        if map_state is None:
-                            map_state = map_state_from_bridge_tick(msg, map_info, conv, float(obs[178]))
-                        a.observe_map(map_state)
-                    act = _clean_action(a.act(obs))
+            acts = await asyncio.to_thread(pool.act, msg, list(alive))
+            for s, act in enumerate(acts):
                 client.send(sim_action_to_bridge_cmd(act, slot=s, tick=tick, prev_state=prev[s],
-                                                     delay_ticks=3, box_rot_deg=conv.box_rot_deg))
+                                                     delay_ticks=LIVE_DELAY_TICKS, box_rot_deg=conv.box_rot_deg,
+                                                     # level-triggered dash/slash like sim_core: a held
+                                                     # button fires when the cooldown ends
+                                                     edge_trigger=False))
             await send({"type": "frame", "frame": bridge_tick_to_replay_frame(msg, conv)})
             if now - round_t0 > 100.0 and sum(alive) > 1:
                 # sudden death starts at 30 s; if bots still can't finish it, call it a draw and move on
@@ -426,6 +432,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             client.send({"cmd": "release_control"})
             client.send({"cmd": "stop_match"})
         client.close()
+        pool.close()
 
 
 async def handle_ws_botmatch(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
