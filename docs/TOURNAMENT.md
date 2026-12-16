@@ -1,0 +1,124 @@
+# Boomerang Fu Bot Tournament
+
+Your bot plays everyone else's: 1v1s and free-for-alls, in the simulator and in the real Steam game,
+streamed live with the game's own round flow.
+
+## Format
+
+| Stage | Where | Format | Decides |
+|---|---|---|---|
+| 1. Qualifier | Sim | 1v1 round robin, every pair twice, first to 3 rounds | Bracket seeding (match wins, then round difference, then Elo) |
+| 2. Sim FFA | Sim | Everyone (pods of up to 6), 5 rounds per map | Sim FFA title (placement points) |
+| 3. Bracket | **Real game** | Single elimination 1v1, first to 3 points | Duel champion |
+| 4. Grand final | **Real game** | Everyone (up to 6) in one FFA, first to 5 points | Tournament champion |
+
+Real-game rules: **a point for the last one standing** each round, powerups off, homing on.
+(The game's default is a point per kill. Today's bots rarely kill each other in the real game, so
+matches under that rule can go 0–0 for many rounds; `live.victory: "kills"` switches it back.)
+Sudden death starts at 30 s. A round still going at 100 s is skipped with no points.
+Maps rotate through the arena list in the event config.
+
+Between stages we run 1000-game sim batches on screen, giving win rates with 95% intervals.
+
+## What to submit
+
+A folder, named after you (lowercase, no spaces), containing your bot and a `bot.json`:
+
+```
+yourname/
+  bot.json
+  yourname_bot/          <- your code, in a package named after you
+    __init__.py
+    agent.py
+    weights.npz
+```
+
+```json
+{"name": "Your Bot Name", "owner": "yourname", "spec": "yourname_bot/agent.py:MyBot"}
+```
+
+`spec` is relative to the folder, and can be:
+- `policy.onnx` (ONNX Runtime 1.32, CPU)
+- `policy.pt` (PyTorch 2.15 CPU, a whole module or TorchScript)
+- `weights.npz` (NumPy MLP)
+- `file.py:Class` (any Python class with `act`)
+
+A single model file with no `bot.json` also works; it's named after the folder.
+
+**Name your code package after yourself** (`yourname_bot/`). In sim stages every bot shares one Python
+process, so two people's `features.py` would collide. The checker rejects clashes, including with
+this repo's own folders (`training`, `scripts`, `bfu_sim`, ...).
+
+**Send a built artifact (code + weights), never a branch.** Policy branches stay private (AGENTS.md §4).
+
+### The bot interface
+
+```python
+import numpy as np
+
+class MyBot:
+    obs_version = 2          # optional: 1 (179 floats, default) or 2 (277 floats)
+
+    def reset(self):          # optional: start of every round
+        ...
+
+    def on_round_start(self, map_info):   # optional: static map (walls, hazards, spawns, zone)
+        ...
+
+    def observe_map(self, map_state):     # optional: every tick, before act (zone radius, moving walls)
+        ...
+
+    def act(self, obs: np.ndarray) -> np.ndarray:
+        # float32 [move_x, move_y, throw_hold, dash, slash], move in [-1, 1], buttons in [0, 1]
+        return np.zeros(5, np.float32)
+```
+
+The observation layouts and map data are in `training/README.md` §2. Buttons behave as in the game:
+- holding `throw_hold` aims, and releasing it throws;
+- holding `dash` or `slash` fires again as soon as the cooldown ends.
+
+### Limits
+- **Speed:** `act()` must take under 5 ms (mean and p95) on CPU. The real game ticks every 16.7 ms, and
+  every bot runs in its own process there.
+- **Robustness:** deterministic, no crash and no NaN on the validator's 256 extreme observations.
+- **Libraries:** Python 3.12, numpy, onnxruntime, torch (CPU). Ask before using anything else.
+- **No network or file writes**, no reading other bots or game memory, and no state shared between bots.
+
+## Check your bot before sending
+
+From a checkout of this repo (`uv sync`, then `maturin develop --release`):
+
+```
+python scripts/validate_agent.py --agent submissions/yourname/yourname_bot/agent.py:MyBot --with-env
+python -m tournament.submissions --validate --builtins --out my_test.json
+python -m tournament --config my_test.json --mode duel --backend sim
+```
+
+Or put your folder in `submissions/`, run `python scripts/playtest_server.py --port 8765`, and open
+http://127.0.0.1:8765/?mode=botmatch. Your bot is in every seat's list there:
+- **Watch** plays a match;
+- **Batch** plays 1000 games against the built-ins.
+
+## Organiser runbook
+
+1. Copy each submission folder into `submissions/` (gitignored). Then build and check the config:
+   `python -m tournament.submissions --validate --builtins --out tournament/event_config.json`
+   It lists `ok` or `FAIL` per bot and every naming problem; fix them before the event.
+2. Start Boomerang Fu (with the BfuBridge mod) and `python scripts/playtest_server.py --port 8765`;
+   open `http://127.0.0.1:8765/?mode=botmatch` on the stream screen.
+3. Run the stages. Each appends results after every match; re-run the same command to resume after a crash.
+   ```
+   python -m tournament --config tournament/event_config.json --mode duel    --backend sim
+   python -m tournament --config tournament/event_config.json --mode ffa     --backend sim
+   python -m tournament --config tournament/event_config.json --mode bracket --backend live --seed-from replays/tournaments/event_duel_sim
+   python -m tournament --config tournament/event_config.json --mode ffa     --backend live
+   ```
+   Standings land in `replays/tournaments/<name>_<mode>_<backend>/standings.md`.
+   Real-game matches take about 40 s per round: a first-to-3 duel takes 2–4 min, a first-to-5 FFA about 6–10 min.
+4. To show a single match with the full round animation instead, use the Bot Match tab's
+   **Real game** sub-tab with the same bots.
+
+Config knobs (`tournament/event_config.json`):
+- `arenas`, plus `live.arenas` to limit real-game maps;
+- `duel.rounds_to_win`, `ffa.rounds_per_match`, `ffa.score_goal` (real game), `bracket.rounds_to_win`;
+- `live.victory` (`survival`, the default, or `kills`), `live.sudden_death`, `live.round_cap`.
