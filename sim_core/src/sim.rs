@@ -1483,15 +1483,26 @@ impl SimWorld {
             }
         }
 
+        // Box2D b2TimeOfImpact circle-vs-circle cast subtracts 2.75 * b2_linearSlop (0.01375 wu).
+        let player_cast_target_r = (r - DISC_CLASH_BOX2D_SLOP_WU / self.world_scale()).max(0.0);
         for j in 0..NUM_PLAYERS {
             if j == idx || !self.players[j].alive {
                 continue;
             }
             let ox = self.players[j].x;
             let oy = self.players[j].y;
-            if let Some(h) =
-                circle_cast_circle(px, py, r, dir_x, dir_y, max_dist, ox, oy, r, false)
-            {
+            if let Some(h) = circle_cast_circle(
+                px,
+                py,
+                r,
+                dir_x,
+                dir_y,
+                max_dist,
+                ox,
+                oy,
+                player_cast_target_r,
+                false,
+            ) {
                 if best.map_or(true, |(b, _)| h.dist < b.dist) {
                     best = Some((h, HitKind::Player(j)));
                 }
@@ -3195,15 +3206,19 @@ impl SimWorld {
         }
         self.stop_lunge(player_idx, true);
 
-        // Reflect parrier velocity (Actor.cs:1880, 1893)
+        // Reflect parrier velocity (Actor.cs:1879, 1892): Unity normalizes
+        // `(collider.transform.position - base.transform.position)` in 3D (dz = 0.5 wu)
+        // before casting to Vector2, shortening the 2D reflection normal by L2 / L3.
         let p_vs_x = self.players[player_idx].vs_x;
         let p_vs_y = self.players[player_idx].vs_y;
         let p_ts = self.players[player_idx].time_scaler;
+        let dz = DISC_PLAYER_DZ_WU / d;
         let d_to_disc_x = bx - px;
         let d_to_disc_y = by - py;
-        let d_to_disc_len = (d_to_disc_x * d_to_disc_x + d_to_disc_y * d_to_disc_y).sqrt().max(1e-5);
-        let dnx = d_to_disc_x / d_to_disc_len;
-        let dny = d_to_disc_y / d_to_disc_len;
+        let d_to_disc_len3 =
+            (d_to_disc_x * d_to_disc_x + d_to_disc_y * d_to_disc_y + dz * dz).sqrt().max(1e-5);
+        let dnx = d_to_disc_x / d_to_disc_len3;
+        let dny = d_to_disc_y / d_to_disc_len3;
         let dot_p = p_vs_x * dnx + p_vs_y * dny;
         self.players[player_idx].vx = p_vs_x - 2.0 * dot_p * dnx;
         self.players[player_idx].vy = p_vs_y - 2.0 * dot_p * dny;
@@ -4182,9 +4197,16 @@ impl SimWorld {
                     Prop(usize, bool), // prop_idx, is_interactive
                 }
                 let mut best: Option<(CircleCastHit, DiscObsHit)> = None;
+                let disc_circle_obs_cast_r = (DISC_WALL_CAST_WU - DISC_CLASH_BOX2D_SLOP_WU) / d;
                 for wall in &self.arena.solid_walls {
+                    // Box2D b2TimeOfImpact subtracts 2.75 * b2_linearSlop (0.01375 wu) from
+                    // circle-vs-circle casts (circles have no b2_polygonRadius skin).
+                    let eff_r = match wall.kind {
+                        crate::config::ShapeKind::Circle { .. } => disc_circle_obs_cast_r,
+                        _ => disc_cast_r,
+                    };
                     if let Some(h) =
-                        circle_cast_shape(bx, by, disc_cast_r, vdx, vdy, cast_dist, wall, false)
+                        circle_cast_shape(bx, by, eff_r, vdx, vdy, cast_dist, wall, false)
                     {
                         if best.map_or(true, |(bh, _)| h.dist < bh.dist) {
                             best = Some((h, DiscObsHit::Wall(wall.is_interactive)));
@@ -4195,10 +4217,14 @@ impl SimWorld {
                     if self.prop_broken[prop_idx] || !prop.blocks_boomerang {
                         continue;
                     }
+                    let eff_r = match prop.shape.kind {
+                        crate::config::ShapeKind::Circle { .. } => disc_circle_obs_cast_r,
+                        _ => disc_cast_r,
+                    };
                     if let Some(h) = circle_cast_shape(
                         bx,
                         by,
-                        disc_cast_r,
+                        eff_r,
                         vdx,
                         vdy,
                         cast_dist,
@@ -4288,9 +4314,10 @@ impl SimWorld {
                         if other_idx == b_idx || !self.boomerangs[other_idx].active {
                             continue;
                         }
+                        // Discs spawned in Update() already exist in Box2D before Disc.FixedUpdate()
+                        // runs CheckForCollisions() (Rooms r8 t181: same-tick throws clash in air).
                         let ob = self.boomerangs[other_idx];
-                        if ob.spawned_this_tick
-                            || ob.state == BoomerangState::Dropped
+                        if ob.state == BoomerangState::Dropped
                             || ob.state == BoomerangState::Inactive
                             || ob.projectile_started_dropped
                             || ob.is_mini
