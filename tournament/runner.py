@@ -28,9 +28,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from training.agents import load_agent  # noqa: E402
-
-from tournament.backends import RoundResult  # noqa: E402
+from tournament.backends import RoundResult
+from training.agents import load_agent
 
 MAX_SEATS = 6
 
@@ -63,6 +62,8 @@ def load_entrants(cfg: dict[str, Any], base_dir: Path, *, validate: bool = False
             p = Path(head)
             if not p.is_absolute() and (base_dir / p).exists():
                 spec = str((base_dir / p).resolve()) + (sep + cls if sep else "")
+        if e.get("path") and str(e["path"]) not in sys.path:
+            sys.path.append(str(e["path"]))  # the bot's package root, after this repo's modules
         ent = Entrant(name=e["name"], spec=spec, owner=e.get("owner", ""))
         ent.agent = load_agent(spec)
         if validate:
@@ -122,6 +123,8 @@ def bracket_seed_order(n: int) -> list[int]:
 # ---------------------------------------------------------------------------- matches
 def play_match(backend: Any, sched: dict, entrants: dict[str, Entrant], mode: str, cfg: dict,
                seed: int, replay_dir: Path | None) -> dict:
+    if getattr(backend, "whole_matches", False):
+        return _play_live_match(backend, sched, entrants, mode, cfg)
     players: list[str] = sched["players"]
     arena = sched["arena"]
     n = len(players)
@@ -178,6 +181,39 @@ def play_match(backend: Any, sched: dict, entrants: dict[str, Entrant], mode: st
     return {**sched, "rounds": rounds, "round_wins": wins, "points": points, "kills": kills, "winner": winner}
 
 
+def _play_live_match(backend: Any, sched: dict, entrants: dict[str, Entrant], mode: str, cfg: dict) -> dict:
+    """One real-game match: the game plays to its own score goal (a point per kill by default)."""
+    players: list[str] = sched["players"]
+    n = len(players)
+    goal = int(cfg.get("score_goal") or cfg.get("rounds_to_win") or 5)
+    res = backend.play_match([entrants[p].spec for p in players], players, sched["arena"], goal)
+    rounds = []
+    wins = {p: 0 for p in players}
+    points = {p: 0 for p in players}
+    kills = {p: 0 for p in players}
+    for k, rd in enumerate(res["rounds"], 1):
+        order = list(rd.get("elimination_order") or [])
+        # placements: survivor first, then reverse elimination order; anyone unaccounted ties last
+        w = rd.get("winner")
+        rank = ([w] if w is not None else []) + [s for s in range(n) if s not in order and s != w] + \
+            [s for s in order[::-1] if s != w]
+        places = {players[s]: i + 1 for i, s in enumerate(rank)}
+        winner = players[rd["winner"]] if rd.get("winner") is not None else None
+        row = {"round": k, "seats": players, "winner": winner, "placements": places,
+               "kills": {players[s]: int(rd["kills"][s]) for s in range(n)},
+               "seconds": rd.get("seconds"), "timed_out": bool(rd.get("timed_out")),
+               "game_scores": {players[s]: int(rd["scores"][s]) for s in range(n)}}
+        rounds.append(row)
+        if winner:
+            wins[winner] += 1
+        for p in players:
+            points[p] += n - places[p]
+            kills[p] += row["kills"][p]
+    return {**sched, "rounds": rounds, "round_wins": wins, "points": points, "kills": kills,
+            "game_scores": {players[s]: int(res["scores"][s]) for s in range(n)},
+            "winner": players[res["winner"]]}
+
+
 # ---------------------------------------------------------------------------- standings
 def _elo(results: list[dict], names: list[str], k: float = 32.0) -> dict[str, float]:
     rating = {n: 1500.0 for n in names}
@@ -194,7 +230,7 @@ def _elo(results: list[dict], names: list[str], k: float = 32.0) -> dict[str, fl
 
 def standings(mode: str, results: list[dict], names: list[str]) -> list[dict]:
     rows = {n: {"name": n, "matches": 0, "match_wins": 0, "rounds": 0, "round_wins": 0,
-                "points": 0, "kills": 0, "place_sum": 0} for n in names}
+                "points": 0, "kills": 0, "place_sum": 0, "game_points": 0} for n in names}
     for m in results:
         for p in m["players"]:
             r = rows[p]
@@ -203,6 +239,7 @@ def standings(mode: str, results: list[dict], names: list[str]) -> list[dict]:
             r["round_wins"] += m["round_wins"][p]
             r["points"] += m["points"][p]
             r["kills"] += m["kills"][p]
+            r["game_points"] += int(m.get("game_scores", {}).get(p, 0))
             for rd in m["rounds"]:
                 r["rounds"] += 1
                 r["place_sum"] += rd["placements"][p]
@@ -216,16 +253,19 @@ def standings(mode: str, results: list[dict], names: list[str]) -> list[dict]:
         del r["place_sum"]
         out.append(r)
     if mode == "ffa":
-        key = lambda r: (r["points"], r["round_wins"], r["kills"])  # noqa: E731
+        # real-game matches have a winner and game points (kills); sim FFA ranks on placement points
+        key = lambda r: (r["match_wins"], r["game_points"], r["points"], r["round_wins"], r["kills"])
     else:
-        key = lambda r: (r["match_wins"], r["round_wins"] - r["round_losses"], r.get("elo", 0))  # noqa: E731
+        key = lambda r: (r["match_wins"], r["round_wins"] - r["round_losses"], r.get("elo", 0))
     return sorted(out, key=key, reverse=True)
 
 
 def format_table(mode: str, rows: list[dict]) -> str:
     if mode == "ffa":
-        hdr = "| # | Bot | Points | Round wins | Rounds | Avg place | Kills |\n|---|---|---|---|---|---|---|"
-        body = [f"| {i} | {r['name']} | {r['points']} | {r['round_wins']} | {r['rounds']} | {r['avg_place']} | {r['kills']} |"
+        hdr = ("| # | Bot | Match wins | Game pts | Place pts | Round wins | Rounds | Avg place | Kills |\n"
+               "|---|---|---|---|---|---|---|---|---|")
+        body = [f"| {i} | {r['name']} | {r['match_wins']} | {r['game_points']} | {r['points']} | {r['round_wins']} | "
+                f"{r['rounds']} | {r['avg_place']} | {r['kills']} |"
                 for i, r in enumerate(rows, 1)]
     else:
         hdr = "| # | Bot | Match W-L | Round W-L | Elo | Kills |\n|---|---|---|---|---|---|"
@@ -261,14 +301,14 @@ def make_backend(backend: str, cfg: dict, args: Any) -> Any:
                           powerups=bool(common.get("powerups", False)),
                           record_replays=not args.no_replays)
     live = cfg.get("live", {})
+    extra = [str(e["path"]) for e in cfg.get("entrants", []) if e.get("path")]
     return LiveBackend(host=args.host or live.get("host", "127.0.0.1"),
                        port=int(args.port or live.get("port", 17777)),
-                       delay_ticks=int(live.get("delay_ticks", 3)),
                        powerups=bool(common.get("powerups", False)),
-                       homing=bool(common.get("homing", True)),
-                       max_round_seconds=float(live.get("max_round_seconds", 120)),
-                       mock=bool(args.mock_bridge), seed=int(cfg.get("seed", 0)),
-                       record_replays=not args.no_replays)
+                       victory=str(live.get("victory", "survival")),
+                       sudden_death=float(live.get("sudden_death", 30)),
+                       round_cap=float(live.get("round_cap", 100)),
+                       mock=bool(args.mock_bridge), seed=int(cfg.get("seed", 0)), extra_paths=extra)
 
 
 def run(args: Any) -> dict:
@@ -354,10 +394,11 @@ def run(args: Any) -> dict:
         payload["champion"] = champ
         payload["bracket"] = [[{"players": m["players"], "winner": m["winner"], "score": m["round_wins"]}
                                for m in rr] for rr in bracket_rounds]
+        sc = lambda m, p: (m.get("game_scores") or m["round_wins"])[p]
         md += ["", f"**Champion: {champ}**", ""]
         for i, rr in enumerate(bracket_rounds, 1):
             md.append(f"Round {i}: " + "; ".join(
-                f"{m['players'][0]} {m['round_wins'][m['players'][0]]}-{m['round_wins'][m['players'][1]]} {m['players'][1]}"
+                f"{m['players'][0]} {sc(m, m['players'][0])}-{sc(m, m['players'][1])} {m['players'][1]}"
                 for m in rr))
     (out_dir / "standings.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     (out_dir / "standings.md").write_text("\n".join(md) + "\n", encoding="utf-8")

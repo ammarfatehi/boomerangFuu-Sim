@@ -34,7 +34,6 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from training.agents import ACTION_HIGH, ACTION_LOW, agent_obs_version, load_agent
-from training.map_info import build_map_info, call_round_start, map_state_from_bridge_tick, wants_map_state
 from training.bridge_obs import (
     PLAYER_DIAMETER_WU,
     BridgeObsConverter,
@@ -48,6 +47,12 @@ from training.bridge_obs import (
     resolve_scene_name,
     sim_action_to_bridge_cmd,
     unity_vec_to_arena,
+)
+from training.map_info import (
+    build_map_info,
+    call_round_start,
+    map_state_from_bridge_tick,
+    wants_map_state,
 )
 
 
@@ -473,10 +478,17 @@ class MockBfuBridgeServer:
         filler_bots: dict[str, Any] = {}
         current_tick = 0
         round_num = 1
+        # game-like match state: scores per slot, a pause between rounds until continue_round
+        scores = [0] * 6
+        score_goal = 99
+        victory = "kills"
+        between_rounds = False
+        match_winners: list[int] = []
 
         def start_env(req_arena: str, req_bots: int, req_powerups: bool = False) -> None:
             nonlocal env, observations, filler_bots, arena_id, scene_name, arena_dict
             nonlocal active_players, powerups_enabled, current_tick, match_started
+            nonlocal scores, between_rounds, match_winners, round_num
             arena_id = resolve_arena_id(req_arena)
             scene_name = resolve_scene_name(arena_id)
             arena_dict = load_arena_dict(arena_id)
@@ -503,11 +515,27 @@ class MockBfuBridgeServer:
                     b.reset()
             current_tick = 0
             match_started = True
+            scores = [0] * 6
+            between_rounds = False
+            match_winners = []
+            round_num = 1
             action_queues.clear()
             last_action.clear()
 
+        def next_round() -> None:
+            nonlocal round_num, observations, current_tick, between_rounds
+            round_num += 1
+            observations, _ = env.reset(seed=self._seed + round_num * 37)
+            for b in filler_bots.values():
+                if hasattr(b, "reset"):
+                    b.reset()
+            current_tick = 0
+            between_rounds = False
+            for q in action_queues.values():
+                q.clear()
+
         def process_command(msg: dict[str, Any]) -> None:
-            nonlocal subscribed, match_started, delay_ticks
+            nonlocal subscribed, match_started, delay_ticks, score_goal, victory, between_rounds
             cmd = str(msg.get("cmd", ""))
             if cmd == "ping":
                 send(
@@ -521,9 +549,21 @@ class MockBfuBridgeServer:
                         "players": active_players,
                         "controlled_slots": sorted(controlled_slots),
                         "delay_ticks": delay_ticks,
+                        "scores": scores[:active_players],
+                        "match_winners": list(match_winners),
                     }
                 )
+            elif cmd == "continue_round":
+                if between_rounds and not match_winners:
+                    next_round()
+                send({"type": "ok", "cmd": "continue_round"})
+            elif cmd == "skip_round":
+                if match_started and not between_rounds:
+                    next_round()
+                send({"type": "ok", "cmd": "skip_round"})
             elif cmd == "start_match":
+                score_goal = int(msg.get("score_goal") or 99)
+                victory = "survival" if msg.get("victory") == "survival" else "kills"
                 req_map = str(msg.get("map") or arena_id)
                 req_bots = int(msg.get("bots") or 6)
                 req_powerups = bool(msg.get("powerups", False))
@@ -608,7 +648,7 @@ class MockBfuBridgeServer:
                 if eof:
                     return
 
-                if subscribed and match_started and env is not None:
+                if subscribed and match_started and env is not None and not between_rounds:
                     snap = env.get_snapshot()
                     tick_payload = self._snapshot_to_bridge_tick(
                         snap,
@@ -659,6 +699,11 @@ class MockBfuBridgeServer:
 
                     observations, _, terms, truncs, _ = env.step(actions)
                     current_tick += 1
+                    if victory == "kills":
+                        for ev in env.get_snapshot().get("events", []):
+                            k, vct = ev.get("killer_id"), ev.get("victim_id")
+                            if ev.get("type") == "kill" and isinstance(k, int) and 0 <= k < 6 and k != vct:
+                                scores[k] += 1
 
                     if (not env.agents) or all(
                         terms.get(a, False) or truncs.get(a, False) for a in env.possible_agents
@@ -676,12 +721,19 @@ class MockBfuBridgeServer:
                                 controlled_slots=controlled_slots,
                             )
                         )
-                        round_num += 1
-                        observations, _ = env.reset(seed=self._seed + round_num * 37)
-                        for b in filler_bots.values():
-                            if hasattr(b, "reset"):
-                                b.reset()
-                        current_tick = 0
+                        if victory == "survival":
+                            surv = [int(p["id"]) for p in env.get_snapshot().get("players", []) if p.get("alive")]
+                            if len(surv) == 1:
+                                scores[surv[0]] += 1
+                        top = max(scores[:active_players])
+                        if top >= score_goal and scores[:active_players].count(top) == 1:
+                            match_winners[:] = [scores.index(top)]
+                        if score_goal < 99:
+                            # a real match (score goal set): like the game, hold on the scoreboard
+                            # until continue_round; endless sessions (goal 99) roll straight on
+                            between_rounds = True
+                        else:
+                            next_round()
 
                     if self._pace_dt > 0.0:
                         time.sleep(self._pace_dt)

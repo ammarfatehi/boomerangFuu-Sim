@@ -27,9 +27,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _worker(conn: Any, spec: str, slot: int, extra_paths: list[str]) -> None:
-    for p in [str(REPO_ROOT), *extra_paths]:
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    for p in extra_paths:  # after the repo: a bot's repo may carry its own stale copies of our packages
         if p not in sys.path:
-            sys.path.insert(0, p)
+            sys.path.append(p)
     from training.agents import ACTION_HIGH, ACTION_LOW, agent_obs_version, load_agent
     from training.bridge_obs import BridgeObsConverter, load_arena_dict, load_game_constants
     from training.map_info import build_map_info, call_round_start, map_state_from_bridge_tick, wants_map_state
