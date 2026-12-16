@@ -12,6 +12,8 @@ Derivations (Unity transform data the dump gives only indirectly):
 - MovingObstacle.positions are localPositions under the parent transform.
 
 usage: python recorder/sim/add_dynamic_geometry.py recorder/maps/LevelMaze.json data/arenas/maze.json
+       (arenas whose static extraction dropped the moving walls, e.g. square/island, get them added
+       to solid_walls with tag "moving_wall" from the dump's colliders)
 """
 
 from __future__ import annotations
@@ -58,6 +60,17 @@ def main() -> None:
         }
 
     walls = arena["solid_walls"]
+    for mo in dump["moving_obstacles"]:
+        if mo["is_rotating"]:
+            continue
+        start = pos(*mo["start_pos"])
+        have = [i for i, w in enumerate(walls) if w.get("tag") == "moving_wall"
+                and math.hypot(w["cx"] - start[0], w["cy"] - start[1]) <= 0.05]
+        if not have:
+            w = obb(mo["collider"])
+            w.update({"tag": "moving_wall", "is_interactive": False, "is_oob": False})
+            walls.append(w)
+            print(f"added moving wall {mo['name']} at {start}")
     moving = []
     for mo in dump["moving_obstacles"]:
         if mo["is_rotating"]:

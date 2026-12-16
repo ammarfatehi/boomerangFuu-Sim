@@ -676,10 +676,18 @@ class ArenaRaycaster:
                             resolved.append(pid_s)
         return resolved
 
-    def _get_wall_batch(self, broken_indices: frozenset[int]) -> _ShapeBatch:
-        batch = self._walls_cache.get(broken_indices)
+    def _get_wall_batch(
+        self, broken_indices: frozenset[int], moved: tuple[tuple[int, float, float], ...] = ()
+    ) -> _ShapeBatch:
+        key: Any = broken_indices if not moved else (broken_indices, moved)
+        batch = self._walls_cache.get(key)
         if batch is None:
-            shapes = list(self._solid_wall_shapes) + [
+            walls = list(self._solid_wall_shapes)
+            for idx, mx, my in moved:
+                # a moving wall (square/island/maze switch walls) at its live centre
+                if 0 <= idx < len(walls) and "cx" in walls[idx]:
+                    walls[idx] = {**walls[idx], "cx": mx, "cy": my}
+            shapes = walls + [
                 entry[3]
                 for idx, entry in enumerate(self._prop_entries)
                 if idx not in broken_indices
@@ -688,7 +696,7 @@ class ArenaRaycaster:
             if len(self._walls_cache) > 64:
                 self._walls_cache.clear()
                 self._walls_cache[frozenset()] = self._walls
-            self._walls_cache[broken_indices] = batch
+            self._walls_cache[key] = batch
         return batch
 
     def _ray_bounds_dists(self, ox: float, oy: float) -> np.ndarray:
@@ -810,10 +818,13 @@ class ArenaRaycaster:
         oy: float,
         *,
         broken_indices: frozenset[int] = frozenset(),
+        moved_walls: tuple[tuple[int, float, float], ...] = (),
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Cast 16 rays from `(ox, oy)` in pd and return `(wall_norm, hazard_norm)` float32(16,)."""
+        """Cast 16 rays from `(ox, oy)` in pd and return `(wall_norm, hazard_norm)` float32(16,).
+
+        `moved_walls`: (solid_walls index, live cx, live cy) for moving walls away from their start."""
         wall_d = self._ray_bounds_dists(ox, oy)
-        self._get_wall_batch(broken_indices).intersect_16_rays(ox, oy, wall_d)
+        self._get_wall_batch(broken_indices, moved_walls).intersect_16_rays(ox, oy, wall_d)
 
         haz_d = self._cast_16_hazard_rays_dda(ox, oy)
 
@@ -886,6 +897,29 @@ class BridgeObsConverter:
         self.charge_max = max(float(self.constants["boomerang"]["max_charge_time_s"]), 1e-4)
         self._half_diag_pd = math.hypot(self.raycaster.half_w, self.raycaster.half_h)
         self._zone_ref_pd: float | None = None
+
+    def _moved_walls(self, tick_msg: dict[str, Any], coords_in_pd: bool) -> tuple[tuple[int, float, float], ...]:
+        """Live positions of the arena's moving walls from the tick's `moving_obstacles`.
+
+        The mod lists them in level.allMovingObstacles order, the same order the map dump has and
+        add_dynamic_geometry.py keeps in `moving_walls` (rotating ones are not modelled: skipped).
+        A wall within 0.02 pd of its map position counts as unmoved (exact map geometry, cached batch)."""
+        live = tick_msg.get("moving_obstacles")
+        defs = self.arena_dict.get("moving_walls") or []
+        if not live or not defs:
+            return ()
+        out = []
+        for mw, mo in zip(defs, live, strict=False):
+            pos = mo.get("pos")
+            if pos is None:
+                continue
+            x, y = self._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd)
+            wi = int(mw["wall_index"])
+            base = self.raycaster._solid_wall_shapes[wi] if wi < len(self.raycaster._solid_wall_shapes) else {}
+            if "cx" in base and math.hypot(x - float(base["cx"]), y - float(base["cy"])) < 0.02:
+                continue  # at rest where the map has it: keep the exact map geometry
+            out.append((wi, round(x, 3), round(y, 3)))
+        return tuple(out)
 
     def _to_arena_pos(self, x: float, y: float, coords_in_pd: bool) -> tuple[float, float]:
         if coords_in_pd:
@@ -1104,7 +1138,8 @@ class BridgeObsConverter:
             wu_per_pd=self.wu_per_pd,
             coords_in_pd=coords_in_pd,
         )
-        wall_norm, haz_norm = rc.cast_16_rays(me_x, me_y, broken_indices=broken_indices)
+        moved = self._moved_walls(tick_msg, coords_in_pd)
+        wall_norm, haz_norm = rc.cast_16_rays(me_x, me_y, broken_indices=broken_indices, moved_walls=moved)
         obs[146:178:2] = wall_norm
         obs[147:178:2] = haz_norm
 

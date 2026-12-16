@@ -1,0 +1,2446 @@
+{
+  "schema_version": 2,
+  "scene": "LevelSquare",
+  "level_index": 8,
+  "fixed_dt": 0.016666,
+  "allow_oob": true,
+  "destroy_discs_oob": false,
+  "is_falling_apart": false,
+  "is_cloud_level": true,
+  "is_dark_level": false,
+  "player_starting_discs": 1,
+  "bounds": {
+    "cx": 0.0,
+    "cy": 0.0,
+    "w": 53.0,
+    "h": 41.0,
+    "rot_z": 315.0
+  },
+  "specials": {
+    "moving_obstacles": 4,
+    "moving_floors": 0,
+    "falling_floors": 0,
+    "teleportals": 0,
+    "manholes": 0,
+    "switches": 4,
+    "interactive_obstacles": 12,
+    "foliage_patches": 0
+  },
+  "player_spawns": [
+    {
+      "x": -2.8284,
+      "y": 25.4558,
+      "rot_z": 315.0
+    },
+    {
+      "x": -25.4558,
+      "y": 2.8284,
+      "rot_z": 315.0
+    },
+    {
+      "x": 2.8284,
+      "y": -25.4558,
+      "rot_z": 315.0
+    },
+    {
+      "x": 25.4558,
+      "y": -2.8284,
+      "rot_z": 315.0
+    },
+    {
+      "x": -0.7071,
+      "y": 12.0208,
+      "rot_z": 315.0
+    },
+    {
+      "x": 0.0,
+      "y": -9.8995,
+      "rot_z": 315.0
+    }
+  ],
+  "disc_spawns": [],
+  "obstacles": [
+    {
+      "shape": "box",
+      "name": "MovingObstacle",
+      "layer": "Obstacle",
+      "tag": "MovingObstacle",
+      "is_trigger": false,
+      "is_moving": true,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 10.6066,
+      "cy": 10.6066,
+      "w": 8.0,
+      "h": 6.0,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          5.6569,
+          11.3137
+        ],
+        [
+          11.3137,
+          5.6569
+        ],
+        [
+          15.5563,
+          9.8995
+        ],
+        [
+          9.8995,
+          15.5563
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "MovingObstacle (1)",
+      "layer": "Obstacle",
+      "tag": "MovingObstacle",
+      "is_trigger": false,
+      "is_moving": true,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 1.4142,
+      "cy": -1.4142,
+      "w": 4.0,
+      "h": 8.0,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          -2.8284,
+          -2.8284
+        ],
+        [
+          0.0,
+          -5.6569
+        ],
+        [
+          5.6569,
+          0.0
+        ],
+        [
+          2.8284,
+          2.8284
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "MovingObstacle (3)",
+      "layer": "Obstacle",
+      "tag": "MovingObstacle",
+      "is_trigger": false,
+      "is_moving": true,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -1.4142,
+      "cy": 1.4142,
+      "w": 4.0,
+      "h": 8.0,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          -5.6569,
+          0.0
+        ],
+        [
+          -2.8284,
+          -2.8284
+        ],
+        [
+          2.8284,
+          2.8284
+        ],
+        [
+          0.0,
+          5.6569
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "MovingObstacle (2)",
+      "layer": "Obstacle",
+      "tag": "MovingObstacle",
+      "is_trigger": false,
+      "is_moving": true,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -9.8995,
+      "cy": -9.8995,
+      "w": 8.0,
+      "h": 4.0,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          -14.1421,
+          -8.4853
+        ],
+        [
+          -8.4853,
+          -14.1421
+        ],
+        [
+          -5.6569,
+          -11.3137
+        ],
+        [
+          -11.3137,
+          -5.6569
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_07",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -23.3699,
+      "cy": 12.042,
+      "w": 2.4,
+      "h": 2.4,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          -25.0669,
+          12.042
+        ],
+        [
+          -23.3699,
+          10.345
+        ],
+        [
+          -21.6728,
+          12.042
+        ],
+        [
+          -23.3699,
+          13.7391
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_01",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -19.9051,
+      "cy": 15.4644,
+      "w": 2.0,
+      "h": 6.7753,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          -23.0076,
+          13.7761
+        ],
+        [
+          -21.5934,
+          12.3619
+        ],
+        [
+          -16.8025,
+          17.1527
+        ],
+        [
+          -18.2167,
+          18.5669
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_06",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 23.4689,
+      "cy": -11.8158,
+      "w": 2.4,
+      "h": 2.4,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          21.7718,
+          -11.8158
+        ],
+        [
+          23.4689,
+          -13.5128
+        ],
+        [
+          25.1659,
+          -11.8158
+        ],
+        [
+          23.4689,
+          -10.1187
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_02",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 15.6129,
+      "cy": -19.8273,
+      "w": 2.0,
+      "h": 6.8892,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          12.4701,
+          -21.5559
+        ],
+        [
+          13.8843,
+          -22.9701
+        ],
+        [
+          18.7557,
+          -18.0987
+        ],
+        [
+          17.3415,
+          -16.6845
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_03",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 20.4071,
+      "cy": -15.1604,
+      "w": 2.0,
+      "h": 6.5563,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          17.382,
+          -16.7713
+        ],
+        [
+          18.7962,
+          -18.1855
+        ],
+        [
+          23.4322,
+          -13.5495
+        ],
+        [
+          22.018,
+          -12.1353
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_06 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -12.0491,
+      "cy": 23.3628,
+      "w": 2.4,
+      "h": 2.4,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          -13.7462,
+          23.3628
+        ],
+        [
+          -12.0491,
+          21.6658
+        ],
+        [
+          -10.352,
+          23.3628
+        ],
+        [
+          -12.0491,
+          25.0599
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_05",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 12.1269,
+      "cy": -23.1719,
+      "w": 2.4634,
+      "h": 2.4634,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          10.385,
+          -23.1719
+        ],
+        [
+          12.1269,
+          -24.9138
+        ],
+        [
+          13.8688,
+          -23.1719
+        ],
+        [
+          12.1269,
+          -21.43
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_03 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -15.2099,
+      "cy": 20.3435,
+      "w": 2.0,
+      "h": 6.4352,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          -18.1922,
+          18.7754
+        ],
+        [
+          -16.7779,
+          17.3612
+        ],
+        [
+          -12.2276,
+          21.9115
+        ],
+        [
+          -13.6418,
+          23.3258
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_01 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 12.4168,
+      "cy": 14.9624,
+      "w": 2.0,
+      "h": 6.7753,
+      "rot_z": 45.0,
+      "corners": [
+        [
+          14.1051,
+          11.8599
+        ],
+        [
+          15.5193,
+          13.2741
+        ],
+        [
+          10.7285,
+          18.0649
+        ],
+        [
+          9.3143,
+          16.6507
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_06 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 10.741,
+      "cy": 18.8161,
+      "w": 6.0,
+      "h": 6.0,
+      "rot_z": 45.0,
+      "corners": [
+        [
+          10.741,
+          14.5735
+        ],
+        [
+          14.9836,
+          18.8161
+        ],
+        [
+          10.7409,
+          23.0588
+        ],
+        [
+          6.4983,
+          18.8161
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_01",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -15.8745,
+      "cy": -2.4395,
+      "w": 10.856,
+      "h": 2.3178,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          -20.5322,
+          0.5792
+        ],
+        [
+          -12.8559,
+          -7.0972
+        ],
+        [
+          -11.2169,
+          -5.4582
+        ],
+        [
+          -18.8932,
+          2.2181
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_02",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 16.122,
+      "cy": 2.4042,
+      "w": 10.974,
+      "h": 2.295,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          11.4307,
+          5.4727
+        ],
+        [
+          19.1905,
+          -2.2871
+        ],
+        [
+          20.8133,
+          -0.6643
+        ],
+        [
+          13.0535,
+          7.0955
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_03",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -2.3547,
+      "cy": -15.9735,
+      "w": 10.974,
+      "h": 2.21,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          -7.0159,
+          -12.875
+        ],
+        [
+          0.7439,
+          -20.6348
+        ],
+        [
+          2.3066,
+          -19.0721
+        ],
+        [
+          -5.4532,
+          -11.3123
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_03 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 2.3405,
+      "cy": 15.9311,
+      "w": 10.974,
+      "h": 2.21,
+      "rot_z": 135.0,
+      "corners": [
+        [
+          7.0018,
+          12.8326
+        ],
+        [
+          -0.758,
+          20.5924
+        ],
+        [
+          -2.3207,
+          19.0297
+        ],
+        [
+          5.4391,
+          11.2699
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_01 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 15.4503,
+      "cy": -4.2073,
+      "w": 8.1221,
+      "h": 2.3178,
+      "rot_z": 45.0,
+      "corners": [
+        [
+          13.3982,
+          -7.8984
+        ],
+        [
+          19.1414,
+          -2.1552
+        ],
+        [
+          17.5024,
+          -0.5162
+        ],
+        [
+          11.7592,
+          -6.2594
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_06 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 6.2438,
+      "cy": -13.5694,
+      "w": 2.0,
+      "h": 2.0,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          4.8295,
+          -13.5694
+        ],
+        [
+          6.2438,
+          -14.9836
+        ],
+        [
+          7.658,
+          -13.5694
+        ],
+        [
+          6.2438,
+          -12.1552
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_05 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 13.4676,
+      "cy": -6.1377,
+      "w": 2.0,
+      "h": 2.0,
+      "rot_z": 135.0,
+      "corners": [
+        [
+          14.8818,
+          -6.1377
+        ],
+        [
+          13.4676,
+          -4.7235
+        ],
+        [
+          12.0533,
+          -6.1377
+        ],
+        [
+          13.4676,
+          -7.5519
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_03 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 4.2639,
+      "cy": -15.5917,
+      "w": 8.1525,
+      "h": 2.21,
+      "rot_z": 45.0,
+      "corners": [
+        [
+          2.1629,
+          -19.2554
+        ],
+        [
+          7.9275,
+          -13.4907
+        ],
+        [
+          6.3648,
+          -11.928
+        ],
+        [
+          0.6002,
+          -17.6927
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_03 (3)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -4.3841,
+      "cy": 15.4574,
+      "w": 7.7573,
+      "h": 2.21,
+      "rot_z": -135.0,
+      "corners": [
+        [
+          -2.4228,
+          18.9813
+        ],
+        [
+          -7.908,
+          13.4961
+        ],
+        [
+          -6.3453,
+          11.9334
+        ],
+        [
+          -0.8601,
+          17.4186
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_Long_02 (1)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -15.3301,
+      "cy": 4.1578,
+      "w": 7.949,
+      "h": 2.295,
+      "rot_z": -135.0,
+      "corners": [
+        [
+          -13.3311,
+          7.7796
+        ],
+        [
+          -18.9519,
+          2.1588
+        ],
+        [
+          -17.3291,
+          0.536
+        ],
+        [
+          -11.7083,
+          6.1568
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_06 (4)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -6.371,
+      "cy": 13.5128,
+      "w": 2.0,
+      "h": 2.0,
+      "rot_z": -45.0,
+      "corners": [
+        [
+          -7.7852,
+          13.5128
+        ],
+        [
+          -6.371,
+          12.0986
+        ],
+        [
+          -4.9568,
+          13.5128
+        ],
+        [
+          -6.371,
+          14.927
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Rock_Slab_05 (2)",
+      "layer": "Obstacle",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -13.7207,
+      "cy": 6.067,
+      "w": 2.2,
+      "h": 2.2,
+      "rot_z": 135.0,
+      "corners": [
+        [
+          -12.1651,
+          6.067
+        ],
+        [
+          -13.7207,
+          7.6226
+        ],
+        [
+          -15.2763,
+          6.067
+        ],
+        [
+          -13.7207,
+          4.5113
+        ]
+      ]
+    },
+    {
+      "shape": "circle",
+      "name": "Bamboo_04",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "is_oob": false,
+      "cx": 21.9415,
+      "cy": 6.4983,
+      "r": 0.35
+    },
+    {
+      "shape": "circle",
+      "name": "Bamboo_03",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "is_oob": false,
+      "cx": 1.2332,
+      "cy": -16.2154,
+      "r": 0.4
+    },
+    {
+      "shape": "circle",
+      "name": "Bamboo_01",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "is_oob": false,
+      "cx": -0.6944,
+      "cy": -15.5521,
+      "r": 0.4
+    },
+    {
+      "shape": "circle",
+      "name": "Bamboo_01 (1)",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "is_oob": false,
+      "cx": 21.2486,
+      "cy": 7.3468,
+      "r": 0.4
+    },
+    {
+      "shape": "circle",
+      "name": "Bamboo_04",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "is_oob": false,
+      "cx": 0.3677,
+      "cy": -16.5039,
+      "r": 0.35
+    },
+    {
+      "shape": "circle",
+      "name": "Bamboo_03 (1)",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "is_oob": false,
+      "cx": -16.5251,
+      "cy": 0.7,
+      "r": 0.4
+    },
+    {
+      "shape": "circle",
+      "name": "Bamboo_04 (1)",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "is_oob": false,
+      "cx": 5.3882,
+      "cy": 22.4153,
+      "r": 0.35
+    },
+    {
+      "shape": "circle",
+      "name": "Bamboo_01 (2)",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "is_oob": false,
+      "cx": 6.6468,
+      "cy": 21.0294,
+      "r": 0.4
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_01",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "is_oob": false,
+      "cx": -27.5701,
+      "cy": -16.0584,
+      "r": 1.064
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_03_Red",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "is_oob": false,
+      "cx": 38.4949,
+      "cy": 32.0602,
+      "r": 1.5315
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_02_Red",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "is_oob": false,
+      "cx": 41.9597,
+      "cy": 31.8339,
+      "r": 1.2809
+    },
+    {
+      "shape": "circle",
+      "name": "Birchtree_03",
+      "layer": "Obstacle",
+      "tag": "InteractiveObstacle",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": true,
+      "is_oob": false,
+      "cx": -37.6464,
+      "cy": 20.8172,
+      "r": 1.9519
+    }
+  ],
+  "floors": [
+    {
+      "shape": "polygon",
+      "name": "Collision",
+      "layer": "Floor",
+      "tag": "Untagged",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "paths": [
+        [
+          [
+            32.0818,
+            -3.0978
+          ],
+          [
+            -3.1495,
+            32.1204
+          ],
+          [
+            -4.2893,
+            32.4133
+          ],
+          [
+            -5.4061,
+            32.0408
+          ],
+          [
+            -32.0485,
+            5.3431
+          ],
+          [
+            -32.3329,
+            4.2434
+          ],
+          [
+            -32.0807,
+            3.3828
+          ],
+          [
+            3.1659,
+            -31.9888
+          ],
+          [
+            4.3038,
+            -32.3837
+          ],
+          [
+            5.2466,
+            -32.1166
+          ],
+          [
+            32.0377,
+            -5.4176
+          ],
+          [
+            32.4402,
+            -4.2528
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Plateau_01",
+      "layer": "Floor",
+      "tag": "Untagged",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "paths": [
+        [
+          [
+            -37.3833,
+            24.3763
+          ],
+          [
+            -38.6432,
+            24.0883
+          ],
+          [
+            -40.7771,
+            22.4
+          ],
+          [
+            -42.5352,
+            20.2094
+          ],
+          [
+            -42.2388,
+            18.6839
+          ],
+          [
+            -38.609,
+            15.098
+          ],
+          [
+            -37.0044,
+            14.9614
+          ],
+          [
+            -33.9027,
+            18.3057
+          ],
+          [
+            -33.3034,
+            20.5264
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "polygon",
+      "name": "Mountain_Plateau_03",
+      "layer": "Floor",
+      "tag": "Untagged",
+      "is_trigger": false,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "paths": [
+        [
+          [
+            -27.0419,
+            -12.9998
+          ],
+          [
+            -30.7968,
+            -14.4021
+          ],
+          [
+            -32.0023,
+            -15.7108
+          ],
+          [
+            -31.9041,
+            -17.9481
+          ],
+          [
+            -28.7987,
+            -20.5231
+          ],
+          [
+            -25.6466,
+            -20.7205
+          ],
+          [
+            -23.8562,
+            -19.3784
+          ],
+          [
+            -23.7044,
+            -15.6724
+          ]
+        ]
+      ]
+    },
+    {
+      "shape": "box",
+      "name": "Mountain_Cliff_01 (1)",
+      "layer": "Floor",
+      "tag": "Untagged",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -18.109,
+      "cy": -11.3491,
+      "w": 2.4574,
+      "h": 1.9347,
+      "rot_z": -41.8552,
+      "corners": [
+        [
+          -19.6697,
+          -11.2497
+        ],
+        [
+          -17.8393,
+          -12.8895
+        ],
+        [
+          -16.5483,
+          -11.4484
+        ],
+        [
+          -18.3787,
+          -9.8087
+        ]
+      ]
+    }
+  ],
+  "wet_floors": [],
+  "plants": [
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -24.1741,
+      "cy": 0.5958,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -22.5831,
+      "cy": -0.9952,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -24.7565,
+      "cy": -1.5775,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -23.8379,
+      "cy": -0.659,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -25.0927,
+      "cy": -0.3227,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -22.2469,
+      "cy": -2.2499,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -23.5017,
+      "cy": -1.9137,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -22.9194,
+      "cy": 0.2596,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -22.285,
+      "cy": 5.1366,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -21.7027,
+      "cy": 7.3099,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -25.7131,
+      "cy": 4.8905,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -24.1221,
+      "cy": 3.2995,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -24.7946,
+      "cy": 5.809,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -23.2036,
+      "cy": 4.218,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -22.6212,
+      "cy": 6.3914,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -26.0493,
+      "cy": 6.1452,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -22.8673,
+      "cy": 2.9633,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -21.9488,
+      "cy": 3.8818,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -25.1308,
+      "cy": 7.0638,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -24.4583,
+      "cy": 4.5543,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -21.0302,
+      "cy": 4.8004,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -22.9574,
+      "cy": 7.6461,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -23.876,
+      "cy": 6.7276,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -23.5398,
+      "cy": 5.4728,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -24.2122,
+      "cy": 7.9824,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -21.3664,
+      "cy": 6.0552,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -25.3769,
+      "cy": 3.6357,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 22.5679,
+      "cy": -3.9426,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 21.223,
+      "cy": -8.9617,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 21.5592,
+      "cy": -7.707,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 23.8226,
+      "cy": -3.6064,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 20.3044,
+      "cy": -8.0432,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 22.4778,
+      "cy": -8.6255,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 20.9769,
+      "cy": -5.5336,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 20.6406,
+      "cy": -6.7884,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 21.3131,
+      "cy": -4.2789,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 25.6597,
+      "cy": -5.4436,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 23.4864,
+      "cy": -4.8612,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 24.0688,
+      "cy": -7.0345,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 25.3235,
+      "cy": -6.6983,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 19.7221,
+      "cy": -5.8699,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 24.405,
+      "cy": -5.7798,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 24.7412,
+      "cy": -4.525,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 23.1502,
+      "cy": -6.116,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 22.814,
+      "cy": -7.3708,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 20.0583,
+      "cy": -4.6151,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 21.8954,
+      "cy": -6.4522,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 22.2316,
+      "cy": -5.1974,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -1.3975,
+      "cy": 11.4738,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 0.7758,
+      "cy": 10.8915,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -1.0613,
+      "cy": 12.7286,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -0.479,
+      "cy": 10.5553,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": -0.1428,
+      "cy": 11.81,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 1.112,
+      "cy": 12.1462,
+      "r": 0.75
+    },
+    {
+      "shape": "circle",
+      "name": "Plant",
+      "layer": "Plant",
+      "tag": "Plant",
+      "is_trigger": true,
+      "is_moving": false,
+      "is_interactive": false,
+      "is_oob": false,
+      "cx": 0.1934,
+      "cy": 13.0648,
+      "r": 0.75
+    }
+  ],
+  "moving_obstacles": [
+    {
+      "name": "MovingObstacle",
+      "is_rotating": false,
+      "rotating_clockwise": true,
+      "rotating_dur": 4.0,
+      "move_dur": 1.15,
+      "pre_move_dur": 0.35,
+      "spring_pause_dur": 0.25,
+      "spring_wind_back_dur": 2.0,
+      "bounce_player": false,
+      "local_positions": [
+        [
+          0.0,
+          15.0
+        ],
+        [
+          0.0,
+          3.0
+        ]
+      ],
+      "parent_pos": [
+        0.0,
+        0.0
+      ],
+      "parent_rot_z": 315.0,
+      "start_pos": [
+        10.6066,
+        10.6066
+      ],
+      "start_rot_z": 315.0,
+      "collider": {
+        "shape": "box",
+        "name": "MovingObstacle",
+        "layer": "Obstacle",
+        "tag": "MovingObstacle",
+        "is_trigger": false,
+        "is_moving": true,
+        "is_interactive": false,
+        "is_oob": false,
+        "cx": 10.6066,
+        "cy": 10.6066,
+        "w": 8.0,
+        "h": 6.0,
+        "rot_z": -45.0,
+        "corners": [
+          [
+            5.6569,
+            11.3137
+          ],
+          [
+            11.3137,
+            5.6569
+          ],
+          [
+            15.5563,
+            9.8995
+          ],
+          [
+            9.8995,
+            15.5563
+          ]
+        ]
+      },
+      "state": "Static"
+    },
+    {
+      "name": "MovingObstacle (1)",
+      "is_rotating": false,
+      "rotating_clockwise": true,
+      "rotating_dur": 4.0,
+      "move_dur": 1.15,
+      "pre_move_dur": 0.35,
+      "spring_pause_dur": 0.25,
+      "spring_wind_back_dur": 2.0,
+      "bounce_player": false,
+      "local_positions": [
+        [
+          2.0,
+          0.0
+        ],
+        [
+          22.0,
+          0.0
+        ]
+      ],
+      "parent_pos": [
+        0.0,
+        0.0
+      ],
+      "parent_rot_z": 315.0,
+      "start_pos": [
+        1.4142,
+        -1.4142
+      ],
+      "start_rot_z": 315.0,
+      "collider": {
+        "shape": "box",
+        "name": "MovingObstacle (1)",
+        "layer": "Obstacle",
+        "tag": "MovingObstacle",
+        "is_trigger": false,
+        "is_moving": true,
+        "is_interactive": false,
+        "is_oob": false,
+        "cx": 1.4142,
+        "cy": -1.4142,
+        "w": 4.0,
+        "h": 8.0,
+        "rot_z": -45.0,
+        "corners": [
+          [
+            -2.8284,
+            -2.8284
+          ],
+          [
+            0.0,
+            -5.6569
+          ],
+          [
+            5.6569,
+            0.0
+          ],
+          [
+            2.8284,
+            2.8284
+          ]
+        ]
+      },
+      "state": "Static"
+    },
+    {
+      "name": "MovingObstacle (3)",
+      "is_rotating": false,
+      "rotating_clockwise": true,
+      "rotating_dur": 4.0,
+      "move_dur": 1.15,
+      "pre_move_dur": 0.35,
+      "spring_pause_dur": 0.25,
+      "spring_wind_back_dur": 2.0,
+      "bounce_player": false,
+      "local_positions": [
+        [
+          -2.0,
+          0.0
+        ],
+        [
+          -22.0,
+          0.0
+        ]
+      ],
+      "parent_pos": [
+        0.0,
+        0.0
+      ],
+      "parent_rot_z": 315.0,
+      "start_pos": [
+        -1.4142,
+        1.4142
+      ],
+      "start_rot_z": 315.0,
+      "collider": {
+        "shape": "box",
+        "name": "MovingObstacle (3)",
+        "layer": "Obstacle",
+        "tag": "MovingObstacle",
+        "is_trigger": false,
+        "is_moving": true,
+        "is_interactive": false,
+        "is_oob": false,
+        "cx": -1.4142,
+        "cy": 1.4142,
+        "w": 4.0,
+        "h": 8.0,
+        "rot_z": -45.0,
+        "corners": [
+          [
+            -5.6569,
+            0.0
+          ],
+          [
+            -2.8284,
+            -2.8284
+          ],
+          [
+            2.8284,
+            2.8284
+          ],
+          [
+            0.0,
+            5.6569
+          ]
+        ]
+      },
+      "state": "Static"
+    },
+    {
+      "name": "MovingObstacle (2)",
+      "is_rotating": false,
+      "rotating_clockwise": true,
+      "rotating_dur": 4.0,
+      "move_dur": 1.15,
+      "pre_move_dur": 0.35,
+      "spring_pause_dur": 0.25,
+      "spring_wind_back_dur": 2.0,
+      "bounce_player": false,
+      "local_positions": [
+        [
+          0.0,
+          -14.0
+        ],
+        [
+          0.0,
+          -2.0
+        ]
+      ],
+      "parent_pos": [
+        0.0,
+        0.0
+      ],
+      "parent_rot_z": 315.0,
+      "start_pos": [
+        -9.8995,
+        -9.8995
+      ],
+      "start_rot_z": 315.0,
+      "collider": {
+        "shape": "box",
+        "name": "MovingObstacle (2)",
+        "layer": "Obstacle",
+        "tag": "MovingObstacle",
+        "is_trigger": false,
+        "is_moving": true,
+        "is_interactive": false,
+        "is_oob": false,
+        "cx": -9.8995,
+        "cy": -9.8995,
+        "w": 8.0,
+        "h": 4.0,
+        "rot_z": -45.0,
+        "corners": [
+          [
+            -14.1421,
+            -8.4853
+          ],
+          [
+            -8.4853,
+            -14.1421
+          ],
+          [
+            -5.6569,
+            -11.3137
+          ],
+          [
+            -11.3137,
+            -5.6569
+          ]
+        ]
+      },
+      "state": "Static"
+    }
+  ],
+  "switches": [
+    {
+      "name": "Switch (2)",
+      "pos": [
+        14.821,
+        2.1072
+      ],
+      "cooldown_dur": 0.5,
+      "one_shot": false,
+      "targets": [
+        "MovingObstacle",
+        "MovingObstacle (1)",
+        "MovingObstacle (2)",
+        "MovingObstacle (3)"
+      ],
+      "collider": {
+        "shape": "box",
+        "name": "Switch (2)",
+        "layer": "Switch",
+        "tag": "Switch",
+        "is_trigger": true,
+        "is_moving": false,
+        "is_interactive": false,
+        "is_oob": false,
+        "cx": 14.1139,
+        "cy": 1.4001,
+        "w": 2.0,
+        "h": 2.0,
+        "rot_z": 135.0,
+        "corners": [
+          [
+            15.5281,
+            1.4001
+          ],
+          [
+            14.1139,
+            2.8143
+          ],
+          [
+            12.6996,
+            1.4001
+          ],
+          [
+            14.1139,
+            -0.0141
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Switch (3)",
+      "pos": [
+        -14.6371,
+        3.3658
+      ],
+      "cooldown_dur": 0.5,
+      "one_shot": false,
+      "targets": [
+        "MovingObstacle",
+        "MovingObstacle (1)",
+        "MovingObstacle (2)",
+        "MovingObstacle (3)"
+      ],
+      "collider": {
+        "shape": "box",
+        "name": "Switch (3)",
+        "layer": "Switch",
+        "tag": "Switch",
+        "is_trigger": true,
+        "is_moving": false,
+        "is_interactive": false,
+        "is_oob": false,
+        "cx": -13.93,
+        "cy": 2.6587,
+        "w": 2.0,
+        "h": 2.0,
+        "rot_z": -135.0,
+        "corners": [
+          [
+            -13.93,
+            4.0729
+          ],
+          [
+            -15.3442,
+            2.6587
+          ],
+          [
+            -13.93,
+            1.2445
+          ],
+          [
+            -12.5158,
+            2.6587
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Switch (5)",
+      "pos": [
+        8.0964,
+        17.2845
+      ],
+      "cooldown_dur": 0.5,
+      "one_shot": false,
+      "targets": [
+        "MovingObstacle",
+        "MovingObstacle (1)",
+        "MovingObstacle (2)",
+        "MovingObstacle (3)"
+      ],
+      "collider": {
+        "shape": "box",
+        "name": "Switch (5)",
+        "layer": "Switch",
+        "tag": "Switch",
+        "is_trigger": true,
+        "is_moving": false,
+        "is_interactive": false,
+        "is_oob": false,
+        "cx": 7.3893,
+        "cy": 16.5774,
+        "w": 2.0,
+        "h": 2.0,
+        "rot_z": 135.0,
+        "corners": [
+          [
+            8.8035,
+            16.5774
+          ],
+          [
+            7.3893,
+            17.9916
+          ],
+          [
+            5.9751,
+            16.5774
+          ],
+          [
+            7.3893,
+            15.1632
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Switch (7)",
+      "pos": [
+        -4.978,
+        -14.8917
+      ],
+      "cooldown_dur": 0.5,
+      "one_shot": false,
+      "targets": [
+        "MovingObstacle",
+        "MovingObstacle (1)",
+        "MovingObstacle (2)",
+        "MovingObstacle (3)"
+      ],
+      "collider": {
+        "shape": "box",
+        "name": "Switch (7)",
+        "layer": "Switch",
+        "tag": "Switch",
+        "is_trigger": true,
+        "is_moving": false,
+        "is_interactive": false,
+        "is_oob": false,
+        "cx": -5.6851,
+        "cy": -15.5988,
+        "w": 2.0,
+        "h": 2.0,
+        "rot_z": 135.0,
+        "corners": [
+          [
+            -4.2709,
+            -15.5988
+          ],
+          [
+            -5.6851,
+            -14.1846
+          ],
+          [
+            -7.0994,
+            -15.5988
+          ],
+          [
+            -5.6851,
+            -17.013
+          ]
+        ]
+      }
+    }
+  ],
+  "teleportals": []
+}
