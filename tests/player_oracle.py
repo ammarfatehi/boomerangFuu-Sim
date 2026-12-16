@@ -1009,6 +1009,12 @@ class PlayerOracleWorld:
             p.is_disarming = True
             p.disarms_left -= 1
             p.attacks_left = 0
+        # Player.Update() calls Attack() before Actor.Update() runs CooldownAttack()
+        # in the same Update frame (Actor.cs:486, 2060-2090).
+        p.attack_cooldown_timer = f32(p.attack_cooldown_timer - DT * p.time_scaler)
+        p.lunge_cooldown_timer = f32(p.lunge_cooldown_timer - DT * p.time_scaler)
+        p.can_walk = False
+        p.can_rotate = False
         return True
 
     def _update_timers(self, p: OraclePlayer) -> None:

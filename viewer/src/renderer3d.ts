@@ -83,7 +83,6 @@ const WU_PER_PD = 1.7556;
 
 export interface RenderOptions {
   activePlayers?: number;
-  playtestMode?: boolean;
   /** Round winner once the round has ended (plays the Hero victory clip). */
   winnerId?: number | null;
 }

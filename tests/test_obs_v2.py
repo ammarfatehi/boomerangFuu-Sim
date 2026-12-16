@@ -15,8 +15,8 @@ from scripts.validate_agent import validate_agent_instance
 from training.agents import agent_obs_version, obs_dim_for_version
 from training.bridge_obs import BridgeObsConverter, load_arena_dict, load_game_constants
 
-# sha256 of the float32 bytes of _rollout(SimCore v1) (updated after spawn-tick Disc.FixedUpdate parity fix).
-V1_GOLDEN_SHA256 = "1d779ee0d2f38e6f578e3e164ebee4256981f449668da7105406edc64369714a"
+# sha256 of the float32 bytes of _rollout(SimCore v1) (updated after Update-phase CooldownAttack/Aim timer parity fix).
+V1_GOLDEN_SHA256 = "b740c3c8811e7cf6204090faaab2c543452c9b98d3150d9d4f013e33059f451c"
 
 
 def _actions(rng: np.random.Generator, step: int) -> np.ndarray:
@@ -72,8 +72,9 @@ def test_v2_layout_matches_sim_state() -> None:
     consts = load_game_constants()
     inv_b = 1.0 / max(consts["boomerang"]["max_charge_throw_speed"], 1.0)
     seen = dict(charge=0, dash=0, slash=0, disc=0, accel=0, dropped=0)
+    arena_bounds = load_arena_dict("rooms")["bounds"]
     prev_snap = None
-    for t, obs, snap in _rollout_with_snaps(sim, 400):
+    for t, obs, snap in _rollout_with_snaps(sim, 500):
         assert obs.shape == (6, OBS_DIM_V2)
         players = snap["players"]
         alive = [p["alive"] for p in players]
@@ -116,7 +117,7 @@ def test_v2_layout_matches_sim_state() -> None:
                 seen["dropped"] += d[10]
             assert o[276] == sum(alive)
             lb = snap["live_bounds"]
-            b = load_arena_dict("rooms")["bounds"]
+            b = arena_bounds
             hw, hh = (b["max_x"] - b["min_x"]) / 2, (b["max_y"] - b["min_y"]) / 2
             cx, cy = (b["max_x"] + b["min_x"]) / 2, (b["max_y"] + b["min_y"]) / 2
             want = [(lb[0] - cx) / hw, (lb[1] - cy) / hh, (lb[2] - cx) / hw, (lb[3] - cy) / hh]

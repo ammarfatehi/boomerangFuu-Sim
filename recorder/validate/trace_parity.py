@@ -525,6 +525,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
         grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
         sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
         sim.set_homing_enabled(detect_homing_enabled(ticks))
+        sim.debug_set_continue_after_done(True)
         for i in range(0, len(ticks) - n - 1, stride):
             if windows >= max_windows:
                 break

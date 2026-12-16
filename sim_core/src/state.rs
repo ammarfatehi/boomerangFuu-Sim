@@ -185,6 +185,8 @@ pub struct Player {
     pub slash_touch_mask: u8,
     /// Boomerang slots whose trigger was inside this player's MeleeCollider last check (OnTriggerEnter is enter-only).
     pub slash_disc_touch_mask: u16,
+    /// Interactive solid walls inside this player's MeleeCollider last check (OnTriggerEnter is enter-only).
+    pub slash_interactive_mask: u64,
     /// 2 on the step TemporaryInvulnerability ends, 1 on the next: justBecomeVulernable re-runs the damage check once.
     pub just_vulnerable: u8,
     pub slash_parried_boomerangs_mask: u16,
@@ -321,6 +323,7 @@ impl Player {
             slash_hit_players_mask: 0,
             slash_touch_mask: 0,
             slash_disc_touch_mask: 0,
+            slash_interactive_mask: 0,
             just_vulnerable: 0,
             slash_parried_boomerangs_mask: 0,
             dual_slash_used: false,
@@ -834,6 +837,10 @@ pub struct SimWorld {
     pub homing_enabled: bool,
     pub powerups_enabled: bool,
     pub merged_dash_slash: bool,
+    /// Replay/parity hook: when true, `step()` keeps advancing physics after `done` is set
+    /// (`alive_count <= 1`), matching Unity's 1.45s `GameManager.CheckPlayersLeftStanding()`
+    /// `GameState.Playing` victory outro (`GameManager.cs:2816-2878`). RL/default keeps `false`.
+    pub continue_after_done: bool,
     pub moving_walls: Vec<MovingWallState>,
     pub switch_cd: Vec<f32>,
 
@@ -916,6 +923,7 @@ impl SimWorld {
             homing_enabled: true,
             powerups_enabled: true,
             merged_dash_slash: false,
+            continue_after_done: false,
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],

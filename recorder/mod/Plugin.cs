@@ -48,6 +48,11 @@ namespace BfuBridge
         {
             Instance = this;
             Log = Logger;
+            // Bots drive the game over TCP while people use other windows: keep simulating when the
+            // window loses focus, and use borderless fullscreen (exclusive fullscreen minimizes on alt-tab).
+            Application.runInBackground = true;
+            if (Screen.fullScreenMode == FullScreenMode.ExclusiveFullScreen)
+                Screen.fullScreenMode = FullScreenMode.FullScreenWindow;
             DataDir = ResolveDataDir();
             Directory.CreateDirectory(MapsDir);
             Directory.CreateDirectory(RecordingsDir);
@@ -131,7 +136,10 @@ namespace BfuBridge
                         recorded_rounds = Recorder.RecordedRounds,
                         controlled_slots = ControlledSlots.OrderBy(x => x).ToArray(),
                         delay_ticks = DefaultDelayTicks,
-                        fps_cap = Application.targetFrameRate
+                        fps_cap = Application.targetFrameRate,
+                        // the game's own scoreboard, in slot order (rounds won), and slots that won the match
+                        scores = gm != null ? gm.players.Select(p => gm.matchScores.ContainsKey(p.playerID) ? gm.matchScores[p.playerID].Points : 0).ToArray() : new int[0],
+                        match_winners = gm != null ? gm.players.Select((p, i) => new { p, i }).Where(x => gm.matchWinners.Contains(x.p.playerID)).Select(x => x.i).ToArray() : new int[0]
                     }));
                     break;
                 }
@@ -219,6 +227,12 @@ namespace BfuBridge
                         instr.UIResponse_Continue();
                         ok = true;
                     }
+                    // "Character/Costume unlocked!" popups appear after a match ends and block the next one.
+                    if (!ok && cur is UIMenuUnlocked unl && unl.continueButton != null && unl.continueButton.gameObject.activeInHierarchy)
+                    {
+                        unl.continueButton.onClick.Invoke();
+                        ok = true;
+                    }
                     var re = uim?.GetMenu(UIMenuBase.MenuType.RoundEnd) as UIMenuRoundEnd;
                     if (!ok && re != null && re.gameObject.activeInHierarchy && uim.GetCurrentMenu() == re)
                     {
@@ -226,6 +240,17 @@ namespace BfuBridge
                         ok = true;
                     }
                     Server.SendLine(client, JsonConvert.SerializeObject(new { type = "ok", cmd = "continue_round", pressed = ok }));
+                    break;
+                }
+
+                case "skip_round":
+                {
+                    // Abandon the current round (no point awarded) and load the next map, like the
+                    // game's own debug skip. Used when bots stall a round.
+                    var gm2 = Singleton<GameManager>.Instance;
+                    bool ok2 = gm2 != null && gm2.gameState == GameManager.GameState.Playing;
+                    if (ok2) gm2.StartCoroutine(gm2.SkipToNextLevel());
+                    Server.SendLine(client, JsonConvert.SerializeObject(new { type = "ok", cmd = "skip_round", skipped = ok2 }));
                     break;
                 }
 
@@ -237,6 +262,10 @@ namespace BfuBridge
                     bool powerups = msg.Value<bool?>("powerups") ?? false;
                     bool homing = msg.Value<bool?>("homing") ?? true;
                     int scoreGoal = msg.Value<int?>("score_goal") ?? 99;
+                    // seconds before the bounds start shrinking; the game's menu offers 0/30/120/-999 (never)
+                    SuddenDeathTime = msg.Value<float?>("sudden_death");
+                    // "kills" (game default: a point per kill) or "survival" (a point for last one standing)
+                    VictoryIndex = string.Equals(msg.Value<string>("victory"), "survival", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
                     // showcase=true runs the title-screen attract demo (logo overlay, no victory pose,
                     // auto-advancing rounds). false = a real Local Play match; rounds then wait on the
                     // RoundEnd menu until a "continue_round" command (or a button press).
@@ -386,6 +415,8 @@ namespace BfuBridge
         }
 
         public bool ShowcaseMatch;
+        public float? SuddenDeathTime;
+        public int VictoryIndex;
 
         private IEnumerator StartBotMatchRoutine(int bots, string diffStr, string mapName, bool powerups, bool homing, int scoreGoal)
         {
@@ -435,10 +466,11 @@ namespace BfuBridge
             sm.showcaseMode = ShowcaseMatch;
             sm.teamMatch = false;
             sm.matchType = SettingsManager.MatchType.DeathMatch;
-            sm.SelectVictoryCondition(0);
+            sm.SelectVictoryCondition(VictoryIndex);
             sm.numBots = bots;
             sm.botDifficulty = diff;
             sm.matchScoreGoal = scoreGoal;
+            if (SuddenDeathTime.HasValue) sm.MatchSettings.suddenDeathTime = SuddenDeathTime.Value;
             sm.MatchSettings.includeTutorial = false;
             sm.MatchSettings.availablePowerups = powerups ? Powerup.AllPowerups() : PowerupType.None;
             sm.MatchSettings.homingEnabled = homing;
