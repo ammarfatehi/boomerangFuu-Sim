@@ -43,6 +43,10 @@ const INTERACTIVE_DAMP_SPEED_WU: f32 = 15.0; // Projectile.cs:484 InteractiveObs
 const PLAYER_DAMAGE_R_WU: f32 = 0.75 * 1.33; // Player/DamageCollider = 0.9975 wu
 const PLAYER_PICKUP_R_WU: f32 = 1.10 * 1.33; // Player/PickupCollider = 1.4630 wu
 const PLAYER_SHIELD_R_WU: f32 = 1.40 * 1.33; // Player/ShieldCollider = 1.8620 wu
+// Disc transform sits 0.5 wu off the Player Z plane; Unity's 3D Vector3.normalized
+// cast to Vector2 in Projectile.cs:570 / Player.cs:2409 shortens the 2D normal by
+// L2 / sqrt(L2^2 + 0.5^2), producing the exact ~33.5..34.2 wu/s ShieldCollider bounce.
+const DISC_PLAYER_DZ_WU: f32 = 0.5;
 const POWERUP_BOOK_R_WU: f32 = 0.666 * 1.75; // Powerup.prefab = 1.1655 wu
 const PUSH_SPEED: f32 = 500.0; // Actor.pushSpeed
 
@@ -2375,6 +2379,7 @@ impl SimWorld {
     ) {
         let d = self.world_scale();
         let disc_trigger_kill_r = (PLAYER_DAMAGE_R_WU + DISC_TRIGGER_R_WU) / d;
+        let shield_trigger_r = (PLAYER_SHIELD_R_WU + DISC_TRIGGER_R_WU) / d;
         for b_idx in 0..MAX_BOOMERANGS {
             let b = self.boomerangs[b_idx];
             if !b.active
@@ -2400,6 +2405,30 @@ impl SimWorld {
                 let dx = b.x - px;
                 let dy = b.y - py;
                 let dist = (dx * dx + dy * dy).sqrt();
+                // Tick-start Box2D OnTriggerEnter2D(ShieldCollider) at 1.862 + 0.7125 = 2.5745 wu
+                // (Player.cs:2386-2434, Projectile.cs:559-630). Runs before this tick's
+                // Disc.FixedUpdate() so the bounced velocity integrates on this tick.
+                if self.players[p_idx].has_powerup(PowerUpKind::Shield) {
+                    if dist <= shield_trigger_r
+                        && self.players[p_idx].deflected_disc_timers[b_idx] == 0
+                        && !dashing_at_start[p_idx]
+                        && !self.players[p_idx].dashing
+                        && !invuln_at_start[p_idx]
+                        && self.players[p_idx].invuln_timer <= 0.0
+                        && !self.segment_blocked_by_wall(px, py, b.x, b.y)
+                    {
+                        let front_attack = swing_live[p_idx].0 && dist > 1e-5 && {
+                            (dx / dist) * self.players[p_idx].facing.cos()
+                                + (dy / dist) * self.players[p_idx].facing.sin()
+                                > 0.0
+                        };
+                        if !front_attack {
+                            let (b_vs_x, b_vs_y) = (self.boomerangs[b_idx].vs_x, self.boomerangs[b_idx].vs_y);
+                            self.apply_disc_shield_bounce(b_idx, p_idx, b.x, b.y, px, py, b_vs_x, b_vs_y);
+                        }
+                    }
+                    continue;
+                }
                 if dist > disc_trigger_kill_r {
                     continue;
                 }
@@ -3827,7 +3856,9 @@ impl SimWorld {
         let disc_cast_r = DISC_WALL_CAST_WU / d;
         let pickup_r = (PLAYER_PICKUP_R_WU + DISC_TRIGGER_R_WU) / d; // 2.1755 / D = 1.2392 pd
         let disc_lethal_r = DISC_LETHAL_R_WU / d; // empirical, see the kill check below
-        let shield_hit_r = (PLAYER_SHIELD_R_WU + DISC_TRIGGER_R_WU) / d; // 2.5745 / D = 1.4664 pd
+        // Projectile.CheckForCollisions CircleCastNonAlloc against ShieldCollider:
+        // 1.8620 + 0.50 - 0.01375 = 2.34825 wu (tick-start 2.5745 wu overlaps run in step_disc_damage_triggers).
+        let shield_cast_r = (PLAYER_SHIELD_R_WU + DISC_WALL_CAST_WU - DISC_CLASH_BOX2D_SLOP_WU) / d;
         let disc_clash_target_r = (DISC_TRIGGER_R_WU - DISC_CLASH_BOX2D_SLOP_WU) / d; // cast_r + target_r = 1.19875 / D
         let book_bounce_r = (DISC_WALL_CAST_WU + POWERUP_BOOK_R_WU) / d;
         let min_owner_dist = MIN_DIST_FROM_OWNER_WU / d; // 4.5 / D = 2.5632 pd
@@ -4749,88 +4780,34 @@ impl SimWorld {
                     }
                 }
 
-                // ShieldCollider check (r = 1.8620 + 0.7125 wu = 1.4664 pd)
+                // ShieldCollider check during Disc.FixedUpdate (Projectile.cs:249 CircleCastNonAlloc
+                // at 1.8620 + 0.50 - 0.01375 = 2.34825 wu). Tick-start 2.5745 wu Box2D overlaps
+                // are handled in step_disc_damage_triggers.
                 if self.players[p_idx].has_powerup(PowerUpKind::Shield) {
-                    if dist <= shield_hit_r {
-                        let b_aim = self.boomerangs[b_idx].aim_power;
-                        let b_vs_x = self.boomerangs[b_idx].vs_x;
-                        let b_vs_y = self.boomerangs[b_idx].vs_y;
-                        let b_ts = self.boomerangs[b_idx].time_scaler;
-                        let p_vs_x = self.players[p_idx].vs_x;
-                        let p_vs_y = self.players[p_idx].vs_y;
-                        let p_ts = self.players[p_idx].time_scaler;
-                        let num = ((1.0 / p_ts) * b_ts).max((1.0 / b_ts) * p_ts);
-                        let (sbx, sby) = start_pos[b_idx];
-                        let sdx = sbx - px;
-                        let sdy = sby - py;
-                        let sdist = (sdx * sdx + sdy * sdy).sqrt();
-                        // Projectile.cs:267, 570: CheckForCollisions fires OnTriggerEnter2D(ShieldCollider)
-                        // before base.transform.position += moveAmount * dt, so vector2 uses pre-move pos.
-                        let (nx, ny) = if sdist > 1e-5 {
-                            (sdx / sdist, sdy / sdist)
-                        } else if dist > 1e-5 {
-                            (dx / dist, dy / dist)
-                        } else {
-                            (1.0, 0.0)
-                        };
-                        if b_aim >= 1.0 {
-                            let dot_r = p_vs_x * nx + p_vs_y * ny;
-                            self.players[p_idx].vx = p_vs_x - 2.0 * dot_r * nx;
-                            self.players[p_idx].vy = p_vs_y - 2.0 * dot_r * ny;
-                            self.break_shield_with_pushback(
-                                p_idx,
-                                Some(b_owner),
-                                "boomerang",
-                                -(p_vs_x - b_vs_x) * 1.2 * num * d,
-                                -(p_vs_y - b_vs_y) * 1.2 * num * d,
-                                0.2,
-                                0.75,
-                            );
-                        } else {
-                            let stun_t = if self.players[p_idx].stun_timer > 0.0 {
-                                0.0
-                            } else {
-                                0.2
-                            };
-                            self.break_shield_with_pushback(
-                                p_idx,
-                                Some(b_owner),
-                                "boomerang",
-                                b_vs_x * num * d,
-                                b_vs_y * num * d,
-                                0.4,
-                                stun_t,
-                            );
-                        }
-                        // Bounce disc off ShieldCollider (Projectile.cs:566-584, 627-630)
-                        if !self.boomerangs[b_idx].projectile_started_dropped
-                            && !self.boomerangs[b_idx].explosive
-                        {
-                            self.boomerangs[b_idx].can_collide_with_owner = true;
-                        }
-                        let cvx = self.boomerangs[b_idx].vx;
-                        let cvy = self.boomerangs[b_idx].vy;
-                        let cur_spd = (cvx * cvx + cvy * cvy).sqrt();
-                        let mut vin_x = cvx;
-                        let mut vin_y = cvy;
-                        let vaway_x = -nx * cur_spd;
-                        let vaway_y = -ny * cur_spd;
-                        if cur_spd > 1e-5 {
-                            let dot_vn = (cvx / cur_spd) * nx + (cvy / cur_spd) * ny;
-                            if dot_vn > 0.0 {
-                                vin_x = vaway_x;
-                                vin_y = vaway_y;
-                            } else if dot_vn > -0.5 {
-                                vin_x = cvx * 0.25 + vaway_x * 0.75;
-                                vin_y = cvy * 0.25 + vaway_y * 0.75;
-                            }
-                        }
-                        if cur_spd < 0.1 / d {
-                            vin_x = -nx / d;
-                            vin_y = -ny / d;
-                        }
-                        self.boomerangs[b_idx].can_home = false;
-                        self.disc_bounce(b_idx, vin_x, vin_y, nx, ny, false);
+                    let (sbx, sby) = start_pos[b_idx];
+                    let start_inside_on_spawn = self.boomerangs[b_idx].spawned_this_tick
+                        && ((sbx - px).powi(2) + (sby - py).powi(2)).sqrt() <= shield_cast_r;
+                    // Closest distance along the swept move segment [start_pos, (bx, by)]
+                    let seg_x = bx - sbx;
+                    let seg_y = by - sby;
+                    let seg_len_sq = seg_x * seg_x + seg_y * seg_y;
+                    let t_closest = if seg_len_sq > 1e-10 {
+                        (((px - sbx) * seg_x + (py - sby) * seg_y) / seg_len_sq).clamp(0.0, 1.0)
+                    } else {
+                        1.0
+                    };
+                    let sweep_dist = ((sbx + seg_x * t_closest - px).powi(2)
+                        + (sby + seg_y * t_closest - py).powi(2))
+                    .sqrt();
+                    if sweep_dist <= shield_cast_r && !start_inside_on_spawn {
+                        // Projectile.cs:266-267, 570: CheckForCollisions passes pre-move pos for
+                        // normal and pre-step velocityStored to Player.OnShieldColliderTriggered,
+                        // then line 217 stores the bounced velocity into velocityStored.
+                        self.apply_disc_shield_bounce(
+                            b_idx, p_idx, sbx, sby, px, py, pre_vs_x, pre_vs_y,
+                        );
+                        self.boomerangs[b_idx].vs_x = self.boomerangs[b_idx].vx;
+                        self.boomerangs[b_idx].vs_y = self.boomerangs[b_idx].vy;
                         continue;
                     }
                     continue;
@@ -4855,6 +4832,98 @@ impl SimWorld {
         for b in &mut self.boomerangs {
             b.spawned_this_tick = false;
         }
+    }
+
+    /// Player.OnShieldColliderTriggered(Projectile) (`Player.cs:2386-2434`) +
+    /// Projectile.OnTriggerEnter2D(ShieldCollider) (`Projectile.cs:559-630`).
+    /// Uses Unity's 3D `(disc.pos - player.pos).normalized` cast to `Vector2` (`dz = 0.5 wu`).
+    #[allow(clippy::too_many_arguments)]
+    fn apply_disc_shield_bounce(
+        &mut self,
+        b_idx: usize,
+        p_idx: usize,
+        bx_for_normal: f32,
+        by_for_normal: f32,
+        px: f32,
+        py: f32,
+        b_vs_x: f32,
+        b_vs_y: f32,
+    ) {
+        let d = self.world_scale();
+        let b_owner = self.boomerangs[b_idx].owner_id;
+        let b_aim = self.boomerangs[b_idx].aim_power;
+        let b_ts = self.boomerangs[b_idx].time_scaler;
+        let p_vs_x = self.players[p_idx].vs_x;
+        let p_vs_y = self.players[p_idx].vs_y;
+        let p_ts = self.players[p_idx].time_scaler;
+        let num = ((1.0 / p_ts) * b_ts).max((1.0 / b_ts) * p_ts);
+        let dz = DISC_PLAYER_DZ_WU / d;
+        let sdx = bx_for_normal - px;
+        let sdy = by_for_normal - py;
+        let sdist3 = (sdx * sdx + sdy * sdy + dz * dz).sqrt();
+        let (nx, ny) = if sdist3 > 1e-5 {
+            (sdx / sdist3, sdy / sdist3)
+        } else {
+            (1.0, 0.0)
+        };
+        if b_aim >= 1.0 {
+            let dot_r = p_vs_x * nx + p_vs_y * ny;
+            self.players[p_idx].vx = p_vs_x - 2.0 * dot_r * nx;
+            self.players[p_idx].vy = p_vs_y - 2.0 * dot_r * ny;
+            self.break_shield_with_pushback(
+                p_idx,
+                Some(b_owner),
+                "boomerang",
+                -(p_vs_x - b_vs_x) * 1.2 * num * d,
+                -(p_vs_y - b_vs_y) * 1.2 * num * d,
+                0.2,
+                0.75,
+            );
+        } else {
+            let stun_t = if self.players[p_idx].stun_timer > 0.0 {
+                0.0
+            } else {
+                0.2
+            };
+            self.break_shield_with_pushback(
+                p_idx,
+                Some(b_owner),
+                "boomerang",
+                b_vs_x * num * d,
+                b_vs_y * num * d,
+                0.4,
+                stun_t,
+            );
+        }
+        // Bounce disc off ShieldCollider (Projectile.cs:566-584, 627-630)
+        if !self.boomerangs[b_idx].projectile_started_dropped
+            && !self.boomerangs[b_idx].explosive
+        {
+            self.boomerangs[b_idx].can_collide_with_owner = true;
+        }
+        let cvx = self.boomerangs[b_idx].vx;
+        let cvy = self.boomerangs[b_idx].vy;
+        let cur_spd = (cvx * cvx + cvy * cvy).sqrt();
+        let mut vin_x = cvx;
+        let mut vin_y = cvy;
+        let vaway_x = -nx * cur_spd;
+        let vaway_y = -ny * cur_spd;
+        if cur_spd > 1e-5 {
+            let dot_vn = (cvx / cur_spd) * nx + (cvy / cur_spd) * ny;
+            if dot_vn > 0.0 {
+                vin_x = vaway_x;
+                vin_y = vaway_y;
+            } else if dot_vn > -0.5 {
+                vin_x = cvx * 0.25 + vaway_x * 0.75;
+                vin_y = cvy * 0.25 + vaway_y * 0.75;
+            }
+        }
+        if cur_spd < 0.1 / d {
+            vin_x = -nx / d;
+            vin_y = -ny / d;
+        }
+        self.boomerangs[b_idx].can_home = false;
+        self.disc_bounce(b_idx, vin_x, vin_y, nx, ny, false);
     }
 
     /// Cause-specific shield break with exact Unity `StartPushback` (Player.cs:2386-2473).
