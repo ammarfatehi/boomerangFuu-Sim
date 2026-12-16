@@ -663,6 +663,19 @@ class MockBfuBridgeServer:
                     if (not env.agents) or all(
                         terms.get(a, False) or truncs.get(a, False) for a in env.possible_agents
                     ):
+                        # Broadcast the final (round-ending) state before resetting, like the real
+                        # game does during its victory pose, so clients can see who died last.
+                        send(
+                            self._snapshot_to_bridge_tick(
+                                env.get_snapshot(),
+                                arena_dict=arena_dict,
+                                tick=current_tick,
+                                round_num=round_num,
+                                scene_name=scene_name,
+                                active_players=active_players,
+                                controlled_slots=controlled_slots,
+                            )
+                        )
                         round_num += 1
                         observations, _ = env.reset(seed=self._seed + round_num * 37)
                         for b in filler_bots.values():

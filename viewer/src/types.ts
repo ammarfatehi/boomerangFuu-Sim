@@ -240,6 +240,8 @@ export interface SimEvent {
 export interface FrameSnapshot {
   tick: number;
   zone_radius: number;
+  /** Sudden-death safe rectangle [min_x, min_y, max_x, max_y] (Unity's shrinking bounds). Absent in old replays. */
+  live_bounds?: [number, number, number, number];
   players: PlayerSnapshot[];
   boomerangs: BoomerangSnapshot[];
   powerups: PowerupBookSnapshot[];

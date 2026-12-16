@@ -249,7 +249,7 @@ impl SimWorld {
             }
         }
         for b in self.boomerangs.iter() {
-            if b.active && b.state == BoomerangState::Free {
+            if b.active && b.state == BoomerangState::Free && !b.projectile_started_dropped {
                 let o = b.owner_id as usize;
                 if o < NUM_PLAYERS && self.players[o].boomerangs_held == 0 {
                     self.players[o].disarmed = true;
@@ -2985,10 +2985,9 @@ impl SimWorld {
             orbit_timer: 0.0,
             orbit_is_charged: false,
         };
+        // Player.cs:1760-1767: DropDisc calls disc.Init(isDropped: true) -> StartFreeform() BEFORE
+        // `HasDiscs--`, so Disc.cs:1117 (`HasDiscs == 0`) is false and DropDisc never sets IsDisarmed.
         self.players[idx].boomerangs_held = self.players[idx].boomerangs_held.saturating_sub(1);
-        if self.players[idx].boomerangs_held == 0 {
-            self.players[idx].disarmed = true;
-        }
     }
 
     /// Exact `Projectile.OnTriggerEnter2D(MeleeCollider)` + `Actor.OnMeleeColliderTriggered(Disc)`
@@ -3892,7 +3891,8 @@ impl SimWorld {
             } else {
                 0.0
             };
-            let owner_retrieve = if owner_alive && !self.boomerangs[b_idx].explosive {
+            let is_public = self.boomerangs[b_idx].public_timer >= 1.0;
+            let owner_retrieve = if owner_alive && !is_public && !self.boomerangs[b_idx].explosive {
                 self.players[owner_idx].retrieve_charge
             } else {
                 0.0
@@ -3973,12 +3973,20 @@ impl SimWorld {
                 BoomerangState::Dropped => {
                     let b = &mut self.boomerangs[b_idx];
                     let spd = (b.vx * b.vx + b.vy * b.vy).sqrt();
-                    if b.projectile_started_dropped && spd < 8.0 / d {
+                    // Disc.cs:621-637: dropped-from-disarm/death disc becomes public (DiscOwner = null)
+                    // once velocity.magnitude < 8 wu/s.
+                    if b.projectile_started_dropped && !b.is_mini && spd < 8.0 / d {
                         b.projectile_started_dropped = false;
+                        b.public_timer = b.public_timer.max(1.0);
                     }
-                    // Relift checks velocityStored (previous tick!) > 22.5 wu/s (Disc.cs:638)
+                    // Relift checks DiscOwner != null && velocityStored (previous tick!) > 22.5 wu/s (Disc.cs:638)
                     let vs_spd = (b.vs_x * b.vs_x + b.vs_y * b.vs_y).sqrt();
-                    if owner_alive && !b.explosive && vs_spd > relift_spd && owner_retrieve > 0.1 {
+                    if owner_alive
+                        && b.public_timer < 1.0
+                        && !b.explosive
+                        && vs_spd > relift_spd
+                        && owner_retrieve > 0.1
+                    {
                         b.state = BoomerangState::Returning;
                         // Preserves return_timer (matches Disc.cs:641)
                     }
@@ -4534,24 +4542,17 @@ impl SimWorld {
                 && !clashed_this_tick[b_idx]
             {
                 let mut picked_by: Option<usize> = None;
-                if owner_alive
-                    && self.boomerangs[b_idx].can_collide_with_owner
-                    && (self.players[owner_idx].boomerangs_held + self.players[owner_idx].pending_discs)
-                        < self.players[owner_idx].max_boomerangs.max(2)
-                    && self.players[owner_idx].boomerangs_held < self.players[owner_idx].max_boomerangs
-                {
-                    let dist = ((owner_x - bx).powi(2) + (owner_y - by).powi(2)).sqrt();
-                    if dist <= pickup_r {
-                        picked_by = Some(owner_idx);
-                    }
-                } else if !owner_alive
+                let is_public_now = self.boomerangs[b_idx].public_timer >= 1.0;
+                if is_public_now
                     && self.boomerangs[b_idx].state == BoomerangState::Dropped
-                    && self.boomerangs[b_idx].public_timer >= 1.0
+                    && !self.boomerangs[b_idx].is_mini
                 {
+                    // Player.cs:2537, 2643: any alive player with HasDiscs < 2 can pick up a
+                    // public (DiscOwner == null) Dropped disc, even without ExtraBoomerang.
                     for p_idx in 0..NUM_PLAYERS {
                         if self.players[p_idx].alive
                             && self.players[p_idx].boomerangs_held
-                                < self.players[p_idx].max_boomerangs
+                                < self.players[p_idx].max_boomerangs.max(2)
                         {
                             let dist = ((self.players[p_idx].x - bx).powi(2)
                                 + (self.players[p_idx].y - by).powi(2))
@@ -4562,10 +4563,20 @@ impl SimWorld {
                             }
                         }
                     }
+                } else if owner_alive
+                    && !is_public_now
+                    && self.boomerangs[b_idx].can_collide_with_owner
+                    && (self.players[owner_idx].boomerangs_held + self.players[owner_idx].pending_discs)
+                        < self.players[owner_idx].max_boomerangs.max(2)
+                {
+                    let dist = ((owner_x - bx).powi(2) + (owner_y - by).powi(2)).sqrt();
+                    if dist <= pickup_r {
+                        picked_by = Some(owner_idx);
+                    }
                 }
 
                 if let Some(p_idx) = picked_by {
-                    let is_owner = p_idx == owner_idx;
+                    let is_owner = !is_public_now && p_idx == owner_idx;
                     let was_def = self.boomerangs[b_idx].was_just_deflected;
                     let b_aim = self.boomerangs[b_idx].aim_power;
                     let b_vs_x = self.boomerangs[b_idx].vs_x;
@@ -4581,8 +4592,8 @@ impl SimWorld {
                     let had_discs = self.players[p_idx].boomerangs_held;
                     self.players[p_idx].is_cooling_attack = true;
                     self.players[p_idx].slash_cd = if caff || had_discs > 0 { 0.05 } else { 0.10 };
-                    self.players[p_idx].boomerangs_held =
-                        (self.players[p_idx].boomerangs_held + 1).min(self.players[p_idx].max_boomerangs);
+                    self.players[p_idx].boomerangs_held = (self.players[p_idx].boomerangs_held + 1)
+                        .min(self.players[p_idx].max_boomerangs.max(2));
 
                     // Catch knockback (Player.cs:2610-2629)
                     if is_owner {
@@ -4774,11 +4785,35 @@ impl SimWorld {
                                 stun_t,
                             );
                         }
-                        // Bounce disc off ShieldCollider (Projectile.cs:627-630)
+                        // Bounce disc off ShieldCollider (Projectile.cs:566-584, 627-630)
+                        if !self.boomerangs[b_idx].projectile_started_dropped
+                            && !self.boomerangs[b_idx].explosive
+                        {
+                            self.boomerangs[b_idx].can_collide_with_owner = true;
+                        }
                         let cvx = self.boomerangs[b_idx].vx;
                         let cvy = self.boomerangs[b_idx].vy;
+                        let cur_spd = (cvx * cvx + cvy * cvy).sqrt();
+                        let mut vin_x = cvx;
+                        let mut vin_y = cvy;
+                        let vaway_x = -nx * cur_spd;
+                        let vaway_y = -ny * cur_spd;
+                        if cur_spd > 1e-5 {
+                            let dot_vn = (cvx / cur_spd) * nx + (cvy / cur_spd) * ny;
+                            if dot_vn > 0.0 {
+                                vin_x = vaway_x;
+                                vin_y = vaway_y;
+                            } else if dot_vn > -0.5 {
+                                vin_x = cvx * 0.25 + vaway_x * 0.75;
+                                vin_y = cvy * 0.25 + vaway_y * 0.75;
+                            }
+                        }
+                        if cur_spd < 0.1 / d {
+                            vin_x = -nx / d;
+                            vin_y = -ny / d;
+                        }
                         self.boomerangs[b_idx].can_home = false;
-                        self.disc_bounce(b_idx, cvx, cvy, nx, ny, false);
+                        self.disc_bounce(b_idx, vin_x, vin_y, nx, ny, false);
                         continue;
                     }
                     continue;

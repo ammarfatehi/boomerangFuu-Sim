@@ -47,3 +47,4 @@ wandb/
 .vscode/
 .idea/
 replays/played/
+replays/tournaments/

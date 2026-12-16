@@ -552,7 +552,7 @@ impl SimCore {
         p.vy = vy;
         p.vs_x = vx;
         p.vs_y = vy;
-        p.boomerangs_held = boomerangs_held.min(p.max_boomerangs);
+        p.boomerangs_held = boomerangs_held.min(p.max_boomerangs.max(2));
         p.attacks_left = p.boomerangs_held;
         p.alive = alive;
         p.disarmed = disarmed;
@@ -603,7 +603,7 @@ impl SimCore {
                 "alive" => p.alive = v.extract()?,
                 "boomerangs_held" => {
                     let h: u8 = v.extract()?;
-                    p.boomerangs_held = h.min(p.max_boomerangs);
+                    p.boomerangs_held = h.min(p.max_boomerangs.max(2));
                 }
                 "dashing" => p.dashing = v.extract()?,
                 "dash_timer" => p.dash_timer = v.extract()?,
@@ -1142,6 +1142,7 @@ impl SimCore {
                 "was_just_deflected" => b.was_just_deflected = v.extract()?,
                 "was_just_deflected_timer" => b.was_just_deflected_timer = v.extract()?,
                 "time_scaler" => b.time_scaler = v.extract()?,
+                "public_timer" => b.public_timer = v.extract()?,
                 "orbit_timer" => b.orbit_timer = v.extract()?,
                 "orbit_is_charged" | "orbit_charged" => b.orbit_is_charged = v.extract()?,
                 other => return Err(PyValueError::new_err(format!("unknown field {other}"))),
