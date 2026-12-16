@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BIOME_LIST, getBiomeById } from './biomes';
 import { CHARACTER_CATALOG, HAT_CATALOG } from './characterCatalog';
-import { createDemoArena, generateDemoReplay } from './demoReplay';
+import { createDemoArena } from './demoReplay';
 import {
   createFighterRig,
   createShowcaseBiomeDiorama,
@@ -206,7 +206,6 @@ class SpectatorApp {
   private btnPlay = document.getElementById('btn-play') as HTMLButtonElement;
   private btnStepBack = document.getElementById('btn-step-back') as HTMLButtonElement;
   private btnStepFwd = document.getElementById('btn-step-fwd') as HTMLButtonElement;
-  private btnDemo = document.getElementById('btn-demo') as HTMLButtonElement;
   private btnViewMode = document.getElementById('btn-view-mode') as HTMLButtonElement;
   private btnDebug = document.getElementById('btn-debug') as HTMLButtonElement;
   private btnReplayAgain = document.getElementById('btn-replay-again') as HTMLButtonElement;
@@ -448,11 +447,12 @@ class SpectatorApp {
       /* storage blocked */
     }
     if (urlMode === 'botmatch' || (!urlMode && !replayUrl && savedMode === 'botmatch')) {
-      this.loadDemo();
       await this.setMode('botmatch');
       return;
     }
-    if (urlMode === 'playtest' || (!urlMode && !replayUrl && savedMode === 'playtest')) {
+    // Land in Live Playtest unless a replay was asked for (?replay=..., ?mode=replay) or the Replay tab
+    // was the last one used.
+    if (urlMode === 'playtest' || (!urlMode && !replayUrl && savedMode !== 'replay')) {
       await this.setMode('playtest', false);
       const arenaParam = params.get('arena');
       if (arenaParam && [...this.arenaSelect.options].some((o) => o.value === arenaParam)) {
@@ -472,7 +472,8 @@ class SpectatorApp {
       const ok = await this.loadReplayFromUrl(replayUrl);
       if (ok) return;
     }
-    this.loadDemo();
+    // Replay tab with nothing loaded: pick a game from history, Open Replay, or drop a file.
+    await this.setMode('replay');
   }
 
   private bindEvents(): void {
@@ -480,11 +481,6 @@ class SpectatorApp {
     this.tabPlaytest.addEventListener('click', () => void this.setMode('playtest'));
     this.tabGallery.addEventListener('click', () => void this.setMode('gallery'));
     this.tabBotMatch.addEventListener('click', () => void this.setMode('botmatch'));
-
-    this.btnDemo.addEventListener('click', () => {
-      void this.setMode('replay');
-      this.loadDemo();
-    });
 
     this.btnViewMode.addEventListener('click', () => this.toggleViewMode());
     this.btnDebug.addEventListener('click', () => this.toggleDebug());
@@ -1419,10 +1415,6 @@ class SpectatorApp {
     }
   }
 
-  private loadDemo(): void {
-    const demo = generateDemoReplay(2026);
-    this.setReplay(demo, 'Loaded built-in 6-player demo');
-  }
 
   private async loadReplayFile(file: File): Promise<void> {
     try {
