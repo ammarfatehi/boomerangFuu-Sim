@@ -72,17 +72,40 @@ DISC_SLICE_START = OPP_SLICE_END
 DISC_SLICE_END = DISC_SLICE_START + N_DISC * DISC_FEAT_DIM
 TOTAL_FEAT_DIM = DISC_SLICE_END  # 106 + 220 + 444 = 770
 
+# --- D48 out-of-bounds tail (appended AFTER the 770 so older models, which slice by fixed offsets, ignore it)
+# self: sd_shrinking, live rect (x0, y0, x1, y1; arena-centred, half-size normalized), oob flag, oob time left
+# per enemy slot (same order as the opp block): oob flag, oob time left
+OOB_SELF_W = 7
+OOB_OPP_W = 2
+OOB_TAIL_DIM = OOB_SELF_W + N_ENEMY * OOB_OPP_W  # 17
+TOTAL_FEAT_DIM_OOB = TOTAL_FEAT_DIM + OOB_TAIL_DIM  # 787
+OOB_SELF_START = TOTAL_FEAT_DIM
+OOB_OPP_START = TOTAL_FEAT_DIM + OOB_SELF_W
+OOB_SIDE_W = 6 + N_ENEMY  # raw side channel: rect(4), shrinking, self oob, opp oob x5
+OOB_DUR_S = 3.0          # sim.rs OOB_DURATION_S
+OOB_DUR_SHRINK_S = 3.75  # sim.rs OOB_SHRINKING_DURATION_S (out while the boundary is shrinking)
+
+
+def oob_side_277(obs: np.ndarray) -> np.ndarray:
+    """Raw obs v2 277 (..., 277) -> (..., 11) fields the 269 adapter drops: rect(4), shrinking, self oob, opp oob x5."""
+    o = np.asarray(obs, dtype=np.float32)
+    if o.shape[-1] != 277:
+        return np.zeros(o.shape[:-1] + (OOB_SIDE_W,), dtype=np.float32)
+    opp_oob = o[..., 15:95].reshape(o.shape[:-1] + (N_ENEMY, 16))[..., 14]
+    return np.concatenate([o[..., 271:276], o[..., 13:14], opp_oob], axis=-1).astype(np.float32)
+
 
 class FeatureExtractor:
     """Stateful vectorized numpy feature extractor (M agents, works for M=1 in submission too)."""
 
-    def __init__(self, num_agents: int = 1, frame_stack: int = FRAME_STACK, frame_skip: int = 2) -> None:
+    def __init__(self, num_agents: int = 1, frame_stack: int = FRAME_STACK, frame_skip: int = 2, oob: bool = False) -> None:
         if frame_stack != FRAME_STACK:
             raise ValueError(f"FeatureExtractor expects frame_stack={FRAME_STACK}, got {frame_stack}")
         self.M = int(num_agents)
         self.frame_stack = FRAME_STACK
         self.dt_dec = float(frame_skip) / 60.0
-        self.total_dim = TOTAL_FEAT_DIM
+        self.oob = bool(oob)
+        self.total_dim = TOTAL_FEAT_DIM_OOB if self.oob else TOTAL_FEAT_DIM
         self.reset_all()
 
     def reset_all(self) -> None:
@@ -115,6 +138,12 @@ class FeatureExtractor:
         self.disc_prev_owner = np.full((M, N_DISC), -1, dtype=np.int32)
         self.disc_hist = np.zeros((M, N_DISC, FRAME_STACK, 4), dtype=np.float32)
 
+        # D48 out-of-bounds timers (seconds out, and the kill duration fixed when the player went out)
+        self.self_oob_t = np.zeros(M, dtype=np.float32)
+        self.self_oob_dur = np.full(M, OOB_DUR_S, dtype=np.float32)
+        self.opp_oob_t = np.zeros((M, 6), dtype=np.float32)
+        self.opp_oob_dur = np.full((M, 6), OOB_DUR_S, dtype=np.float32)
+
     def reset_mask(self, mask: np.ndarray) -> None:
         m = np.asarray(mask, dtype=bool)
         if not m.any():
@@ -144,6 +173,38 @@ class FeatureExtractor:
         self.disc_prev_tag[m] = -1.0
         self.disc_prev_owner[m] = -1
         self.disc_hist[m] = 0.0
+        self.self_oob_t[m] = 0.0
+        self.self_oob_dur[m] = OOB_DUR_S
+        self.opp_oob_t[m] = 0.0
+        self.opp_oob_dur[m] = OOB_DUR_S
+
+    def _oob_tail(self, side: np.ndarray, opp_pid: np.ndarray, opp_alive: np.ndarray) -> np.ndarray:
+        """side (M, 11) from `oob_side_277` -> tail (M, OOB_TAIL_DIM); advances the per-player OOB timers."""
+        M = side.shape[0]
+        dt = self.dt_dec
+        shrinking = side[:, 4] > 0.5
+        dur_new = np.where(shrinking, OOB_DUR_SHRINK_S, OOB_DUR_S).astype(np.float32)
+        # self
+        out_me = side[:, 5] > 0.5
+        went = out_me & (self.self_oob_t <= 0.0)
+        self.self_oob_dur = np.where(went, dur_new, self.self_oob_dur)
+        self.self_oob_t = np.where(out_me, self.self_oob_t + dt, 0.0).astype(np.float32)
+        me_left = np.where(out_me, np.clip(1.0 - (self.self_oob_t - dt) / self.self_oob_dur, 0.0, 1.0), 1.0)
+        # enemies, timers keyed by stable player id
+        rows = np.repeat(np.arange(M), N_ENEMY)
+        pid = opp_pid.reshape(-1)
+        out_o = (side[:, 6:6 + N_ENEMY] > 0.5) & opp_alive
+        t = self.opp_oob_t[rows, pid].reshape(M, N_ENEMY)
+        d = self.opp_oob_dur[rows, pid].reshape(M, N_ENEMY)
+        d = np.where(out_o & (t <= 0.0), dur_new[:, None], d)
+        t = np.where(out_o, t + dt, 0.0)
+        valid = opp_alive.reshape(-1)
+        self.opp_oob_t[rows[valid], pid[valid]] = t.reshape(-1)[valid]
+        self.opp_oob_dur[rows[valid], pid[valid]] = d.reshape(-1)[valid]
+        opp_left = np.where(out_o, np.clip(1.0 - (t - dt) / d, 0.0, 1.0), 1.0) * opp_alive
+        opp = np.stack([out_o.astype(np.float32), opp_left.astype(np.float32)], axis=-1).reshape(M, -1)
+        me = np.concatenate([side[:, 4:5], side[:, 0:4], out_me[:, None].astype(np.float32), me_left[:, None]], axis=-1)
+        return np.concatenate([me, opp], axis=-1).astype(np.float32)
 
     def transform(
         self,
@@ -154,6 +215,7 @@ class FeatureExtractor:
         arena_walls: ArenaWalls | list[ArenaWalls] | None = None,
         arena_indices: np.ndarray | None = None,
         arena_centers: np.ndarray | None = None,
+        oob_side: np.ndarray | None = None,
     ) -> np.ndarray:
         """Transform raw obs v2 (M, 269) + arena_wh (M, 2) -> engineered stacked + physics features (M, TOTAL_FEAT_DIM).
 
@@ -495,6 +557,9 @@ class FeatureExtractor:
             [self_env_full, opp_full.reshape(M, -1), disc_full.reshape(M, -1)],
             axis=-1,
         ).astype(np.float32, copy=False)
+        if self.oob:
+            side = np.zeros((M, OOB_SIDE_W), np.float32) if oob_side is None else np.asarray(oob_side, np.float32).reshape(M, OOB_SIDE_W)
+            out = np.concatenate([out, self._oob_tail(side, opp_pid, opp_alive)], axis=-1)
         if (~alive).any():
             out[~alive] = 0.0
         return out

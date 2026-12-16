@@ -62,7 +62,8 @@ class SnapshotPool:
         N, L = env.N, env.L
         K = 6 - L
         if self.fe is None or self.fe.M != N * K:
-            self.fe = FeatureExtractor(num_agents=N * K, frame_skip=env.frame_skip)
+            self.fe = FeatureExtractor(num_agents=N * K, frame_skip=env.frame_skip,
+                                       oob=bool(env.fe is not None and env.fe.oob))
             self._pending = set(range(N))
         reset = np.zeros((N, K), dtype=bool)
         for e in self._pending:
@@ -79,6 +80,7 @@ class SnapshotPool:
             arena_walls=env.arena_walls,
             arena_indices=ai,
             arena_centers=env.arena_centers[ai],
+            oob_side=env.oob_side[:, L:].reshape(N * K, -1),
         )
         out = np.zeros((N, 6, 5), np.float32)
         sub = np.zeros((N * K, 5), np.float32)
