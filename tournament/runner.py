@@ -306,7 +306,7 @@ def make_backend(backend: str, cfg: dict, args: Any) -> Any:
                        port=int(args.port or live.get("port", 17777)),
                        powerups=bool(common.get("powerups", False)),
                        victory=str(live.get("victory", "survival")),
-                       sudden_death=float(live.get("sudden_death", 30)),
+                       sudden_death=live.get("sudden_death"),  # None: the sim's value (45 s)
                        round_cap=float(live.get("round_cap", 100)),
                        mock=bool(args.mock_bridge), seed=int(cfg.get("seed", 0)), extra_paths=extra)
 

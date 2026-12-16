@@ -289,7 +289,8 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     await asyncio.sleep(3.5 * settle)
     client.send({"cmd": "start_match", "bots": n, "difficulty": "hard", "powerups": cfg["powerups"],
                  "homing": True, "score_goal": cfg["score_goal"], "record": False, "showcase": False,
-                 "sudden_death": float(cfg.get("sudden_death", 30.0)), "victory": cfg["victory"],
+                 # default: the sim's own sudden-death start (what every bot trained with)
+                 "sudden_death": float(cfg.get("sudden_death") or constants["competition_rules"]["sudden_death_start_s"]), "victory": cfg["victory"],
                  **({"map": resolve_scene_name(map_arg)} if map_arg else {})})
     # Act on the next tick (the bridge applies late actions as soon as possible): this is the sim's
     # timing (observe t, act on t->t+1). The old 3-tick buffer added 50 ms the policies never trained with.
@@ -458,7 +459,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                                                      edge_trigger=False))
             await send({"type": "frame", "frame": bridge_tick_to_replay_frame(msg, conv)})
             if now - round_t0 > round_cap and sum(alive) > 1:
-                # sudden death starts at 30 s; if bots still can't finish it, call it a draw and move on
+                # past sudden death: if bots still can't finish it, call it a draw and move on
                 client.send({"cmd": "skip_round"})
                 in_round = False
                 await send({"type": "round_end", "round": cur_round, "winner": None, "scores": list(scores),
