@@ -73,9 +73,9 @@ def ensure_game(host: str, port: int, boot_timeout: float = 120.0) -> None:
         return
     t0 = time.time()
     print(f"[real_match] starting {GAME_EXE.name} ...", flush=True)
-    # Start-Process (not a child Popen): a detached child of python never got the game window up
-    subprocess.run(["powershell", "-NoProfile", "-Command",
-                    f"Start-Process -FilePath '{GAME_EXE}' -WorkingDirectory '{GAME_EXE.parent}'"], check=True)
+    # Through Steam: launching the exe directly sometimes exits right after the mods load
+    # (Steam relaunch check); steam://rungameid is reliable.
+    subprocess.run(["powershell", "-NoProfile", "-Command", "Start-Process 'steam://rungameid/965680'"], check=True)
     while time.time() - t0 < boot_timeout:
         p = ping(host, port)
         if p and p.get("game_state") == "Menu":

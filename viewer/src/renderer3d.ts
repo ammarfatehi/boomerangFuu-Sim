@@ -15,6 +15,7 @@ import { applyCombatPose, trackCombat } from './anim/combat';
 import { updateVfx } from './anim/vfx';
 import {
   getCharacter,
+  slotCharacterKey,
   type ArenaData,
   type BoomerangSnapshot,
   type FrameSnapshot,
@@ -808,8 +809,20 @@ export class ArenaRenderer3D {
     for (const p of frame.players) {
       seenPlayers.add(p.id);
       let rig = this.fighters.get(p.id);
+      const charKey = slotCharacterKey(p.id);
+      if (rig && rig.root.userData.slotCharKey !== undefined && rig.root.userData.slotCharKey !== charKey) {
+        // the slot's character was changed (Bot Match picker): rebuild its model
+        this.scene.remove(rig.root);
+        this.fighters.delete(p.id);
+        rig = undefined;
+      } else if (rig && rig.root.userData.slotCharKey === undefined && charKey !== p.id) {
+        this.scene.remove(rig.root);
+        this.fighters.delete(p.id);
+        rig = undefined;
+      }
       if (!rig) {
-        rig = createFighterRig(p.id);
+        rig = createFighterRig(charKey);
+        rig.root.userData.slotCharKey = charKey;
         this.scene.add(rig.root);
         this.fighters.set(p.id, rig);
       }

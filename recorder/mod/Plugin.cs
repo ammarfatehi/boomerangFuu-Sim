@@ -133,6 +133,8 @@ namespace BfuBridge
                         loaded_levels = LoadedLevelScenes().Select(x => x.name).ToArray(),
                         level_ok = LevelMatchesCurrentScene(),
                         match_id = MatchId,
+                        lobby_waiting_for_humans = LobbyWaitingForHumans,
+                        lobby_humans_ready = LobbyHumansReady,
                         tick = CurrentTick,
                         round = gm != null ? gm.roundNumber : 0,
                         players = gm != null ? gm.players.Count : 0,
@@ -260,7 +262,7 @@ namespace BfuBridge
 
                 case "start_match":
                 {
-                    int bots = Mathf.Clamp(msg.Value<int?>("bots") ?? 4, 2, 6);
+                    int bots = Mathf.Clamp(msg.Value<int?>("bots") ?? 4, 0, 6);  // 0-1 allowed when humans join too
                     string diffStr = msg.Value<string>("difficulty") ?? "medium";
                     string mapName = msg.Value<string>("map");
                     bool powerups = msg.Value<bool?>("powerups") ?? false;
@@ -279,7 +281,12 @@ namespace BfuBridge
                     CompetitiveMode = true;
 
                     int newMatchId = ++_nextMatchId;
-                    StartCoroutine(StartBotMatchRoutine(newMatchId, bots, diffStr, mapName, powerups, homing, scoreGoal));
+                    // optional per-slot characters, by name (e.g. ["avocado","sushi"]); unknown/missing = game's random pick
+                    var charsArr = msg["characters"] as JArray;
+                    string[] chars = charsArr != null ? charsArr.Select(x => (string)x).ToArray() : null;
+                    // humans: controller players who join in the game's own lobby before the bots are added
+                    int humans = Mathf.Clamp(msg.Value<int?>("humans") ?? 0, 0, 4);
+                    StartCoroutine(StartBotMatchRoutine(newMatchId, bots, diffStr, mapName, powerups, homing, scoreGoal, chars, humans));
                     Server.SendLine(client, JsonConvert.SerializeObject(new {
                         type = "ok",
                         cmd = "start_match",
@@ -297,6 +304,7 @@ namespace BfuBridge
 
                 case "stop_match":
                 {
+                    LobbyWaitingForHumans = 0;  // cancels a lobby still waiting for humans
                     Recorder.StopRound();
                     var ui = Singleton<UIManager>.Instance;
                     if (ui != null)
@@ -448,7 +456,7 @@ namespace BfuBridge
         public float? SuddenDeathTime;
         public int VictoryIndex;
 
-        private IEnumerator StartBotMatchRoutine(int matchId, int bots, string diffStr, string mapName, bool powerups, bool homing, int scoreGoal)
+        private IEnumerator StartBotMatchRoutine(int matchId, int bots, string diffStr, string mapName, bool powerups, bool homing, int scoreGoal, string[] characters = null, int humans = 0)
         {
             ApplyCompetitiveSettings();
             var sm = Singleton<SettingsManager>.Instance;
@@ -522,12 +530,65 @@ namespace BfuBridge
             if (lobby != null)
             {
                 lobby.ResetAllPlayers();
+                if (humans > 0)
+                {
+                    // Show the real lobby: each human presses A/Jump on a controller to join, picks a
+                    // character and readies up. Bots are added after (the lobby drops bots while nobody is
+                    // selecting). Ticks/pong report game_state "Menu" + lobby_humans_ready meanwhile.
+                    ui.PushMenu(lobby);
+                    lobby.ResetAllPlayers();
+                    LobbyWaitingForHumans = humans;
+                    float giveUp = Time.realtimeSinceStartup + 300f;
+                    while (Time.realtimeSinceStartup < giveUp && MatchId == matchId && LobbyWaitingForHumans > 0)
+                    {
+                        LobbyHumansReady = lobby.uiPlayers.Count(u => u.playerType == PlayerType.Human && u.readyState == UILobbyPlayer.ReadyState.Ready);
+                        if (LobbyHumansReady >= humans) break;
+                        yield return new WaitForSecondsRealtime(0.1f);
+                    }
+                    bool cancelled = LobbyWaitingForHumans == 0;  // stop_match while waiting
+                    LobbyWaitingForHumans = 0;
+                    if (MatchId != matchId || cancelled || LobbyHumansReady < humans)
+                    {
+                        Log.LogInfo("Lobby wait ended without the humans (stopped or timed out).");
+                        yield break;
+                    }
+                }
                 for (int i = 0; i < bots; i++)
-                    lobby.AddBot();
+                    lobby.AddBot(FindCharacterCell(lobby, characters != null && i < characters.Length ? characters[i] : null));
 
                 ui.StartCoroutine(ui.WaitForMatchStartThenClose());
                 ui.PopAllMenus();
             }
+        }
+
+        public static int LobbyWaitingForHumans;
+        public static int LobbyHumansReady;
+
+        static string NormCharName(string s) => new string((s ?? "").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+
+        // viewer/sim names that differ from the game's CharacterType names
+        static readonly Dictionary<string, string> CharAliases = new Dictionary<string, string> {
+            { "icecream", "paddlepop" }, { "popsicle", "paddlepop" }, { "fries", "chips" }, { "frenchfries", "chips" },
+            { "bobatea", "bubbletea" }, { "boba", "bubbletea" }, { "jello", "jelly" },
+        };
+
+        /// <summary>Lobby grid cell for a character name (CharacterType, case/underscore-insensitive), or null.</summary>
+        static UICharacterGridCell FindCharacterCell(UIMenuLobby lobby, string name)
+        {
+            if (string.IsNullOrEmpty(name) || lobby?.characterGridCells == null) return null;
+            string want = NormCharName(name);
+            if (CharAliases.TryGetValue(want, out var alias)) want = alias;
+            var chars = Singleton<GameManager>.Instance?.characters;
+            if (chars == null) return null;
+            for (int i = 0; i < lobby.characterGridCells.Length && i < chars.Length; i++)
+            {
+                var cell = lobby.characterGridCells[i];
+                if (chars[i] != null && NormCharName(chars[i].characterType.ToString()) == want
+                    && cell.selectionState != UICharacterGridCell.SelectionState.Selected)
+                    return cell;
+            }
+            Log.LogWarning($"Character '{name}' not available; using a random one.");
+            return null;
         }
 
         /// <summary>Additively loaded level scenes (path "Assets/Scenes/Level*.unity"), in load order.</summary>

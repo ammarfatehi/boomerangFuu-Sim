@@ -5,7 +5,9 @@
 //  - Real game: the same, but the Steam game (BfuBridge) plays it; the viewer mirrors it.
 //  - Batch: many fast sim rounds on every CPU core, with a win/placement distribution.
 import type { ArenaData, FrameSnapshot } from './types';
-import { getCharacter } from './types';
+import { getCharacter, setSlotCharacters } from './types';
+import { SELECTABLE_CHARACTERS } from './characterCatalog';
+import { HumanInput } from './humanInput';
 
 export interface BotInfo {
   name: string;
@@ -45,6 +47,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''):
 const sleep = (ms: number): Promise<void> => new Promise((r) => window.setTimeout(r, ms));
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
+const GAME_CHAR_IDS: Record<string, string> = {
+  paddlepop: 'ice_cream', chips: 'fries', bubbletea: 'boba_tea', jelly: 'jello',
+  saltandpepper: 'salt_and_pepper', hotsauce: 'hot_sauce',
+};
+
+/** The game's CharacterType name (e.g. "PaddlePop") -> viewer catalog id. */
+function gameCharToId(name: string): string {
+  const k = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return GAME_CHAR_IDS[k] ?? SELECTABLE_CHARACTERS.find((c) => c.id.replace(/_/g, '') === k)?.id ?? k;
+}
+
 export class BotMatchController {
   public arena: ArenaData | null = null;
   public frame: FrameSnapshot | null = null;
@@ -56,6 +69,8 @@ export class BotMatchController {
   private arenas: string[] = [];
   private nPlayers = 4;
   private picks: string[] = ['bot:chaser', 'bot:spammer', 'bot:random', 'bot:chaser', 'bot:spammer', 'bot:random'];
+  // character per slot (catalog ids); always unique among the active slots
+  private chars: string[] = SELECTABLE_CHARACTERS.slice(0, 6).map((c) => c.id);
   private ws: WebSocket | null = null;
   private names: string[] = [];
   private scores: number[] = [];
@@ -75,6 +90,16 @@ export class BotMatchController {
   private readonly statusEl = el('div', 'bm-status');
   private playersEl!: HTMLDivElement;
   private startBtn!: HTMLButtonElement;
+  private realBtn!: HTMLButtonElement;
+  /** Watch tab's "Play in real game": run this setup in Boomerang Fu instead of the sim */
+  private runLive = false;
+  private human = new HumanInput((a) => {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'input', action: a }));
+  });
+
+  private isLive(): boolean {
+    return this.sub === 'live' || (this.sub === 'watch' && this.runLive);
+  }
   private stopBtn!: HTMLButtonElement;
 
   constructor(
@@ -90,6 +115,7 @@ export class BotMatchController {
       if (saved) {
         this.nPlayers = Math.min(6, Math.max(2, saved.n ?? 4));
         if (Array.isArray(saved.picks)) saved.picks.forEach((p: string, i: number) => (this.picks[i] = p));
+        if (Array.isArray(saved.chars)) saved.chars.slice(0, 6).forEach((c: string, i: number) => (this.chars[i] = c));
         if (saved.sub) this.sub = saved.sub;
         if (saved.goal) this.scoreGoal = saved.goal;
       }
@@ -121,11 +147,12 @@ export class BotMatchController {
       <div class="bm-row bm-victory-wrap"><div><label class="field-label" for="bm-victory">Points for</label>
         <select id="bm-victory" class="select-input"><option value="survival">Last one standing</option><option value="kills">Each kill (game default; slow: bots rarely kill)</option></select></div></div>
       <label class="bm-check"><input id="bm-powerups" type="checkbox"> Powerups</label>
-      <div class="bm-actions"><button class="btn btn-accent bm-start">▶ Start</button><button class="btn btn-secondary bm-stop" disabled>■ Stop</button></div>`;
+      <div class="bm-actions"><button class="btn btn-accent bm-start">▶ Start</button><button class="btn btn-accent bm-real" title="Run this setup in Boomerang Fu (needs the game running with the BfuBridge mod)">🎮 Play in real game</button><button class="btn btn-secondary bm-stop" disabled>■ Stop</button></div>`;
     p.append(this.statusEl);
     this.sidebar.append(p);
     this.playersEl = p.querySelector('.bm-players') as HTMLDivElement;
     this.startBtn = p.querySelector('.bm-start') as HTMLButtonElement;
+    this.realBtn = p.querySelector('.bm-real') as HTMLButtonElement;
     this.stopBtn = p.querySelector('.bm-stop') as HTMLButtonElement;
     const goal = p.querySelector('#bm-goal') as HTMLInputElement;
     goal.value = String(this.scoreGoal);
@@ -147,14 +174,21 @@ export class BotMatchController {
       });
       count.append(b);
     }
-    this.startBtn.addEventListener('click', () => this.start());
+    this.startBtn.addEventListener('click', () => {
+      this.runLive = false;
+      this.start();
+    });
+    this.realBtn.addEventListener('click', () => {
+      this.runLive = true;
+      this.start();
+    });
     this.stopBtn.addEventListener('click', () => this.stop());
     this.setSub(this.sub);
   }
 
   private save(): void {
     try {
-      localStorage.setItem('bfu.botmatch', JSON.stringify({ n: this.nPlayers, picks: this.picks, sub: this.sub, goal: this.scoreGoal }));
+      localStorage.setItem('bfu.botmatch', JSON.stringify({ n: this.nPlayers, picks: this.picks, chars: this.chars, sub: this.sub, goal: this.scoreGoal }));
     } catch {
       /* ignore */
     }
@@ -167,6 +201,7 @@ export class BotMatchController {
     this.sidebar.querySelectorAll<HTMLButtonElement>('.bm-subtabs button').forEach((b) =>
       b.classList.toggle('active', b.dataset.sub === sub),
     );
+    this.realBtn?.classList.toggle('hidden', sub !== 'watch');
     const hint = this.sidebar.querySelector('.bm-sub-hint') as HTMLDivElement;
     hint.textContent =
       sub === 'watch'
@@ -196,26 +231,41 @@ export class BotMatchController {
       b.classList.toggle('active', Number(b.dataset.n) === this.nPlayers),
     );
     const opts = (cur: string): string =>
+      (this.sub !== 'batch'
+        ? `<option value="human"${cur === 'human' ? ' selected' : ''}>🧑 Human (keyboard / controller)</option>`
+        : '') +
       this.bots
         .map((b) => `<option value="${esc(b.spec)}"${b.spec === cur ? ' selected' : ''}>${esc(b.name)}${b.source === 'built-in' ? '' : ` · ${b.source}`}</option>`)
         .join('');
+    this.fixChars();
+    const charOpts = (cur: string): string =>
+      SELECTABLE_CHARACTERS.map((c) => {
+        const owner = this.chars.slice(0, this.nPlayers).indexOf(c.id);
+        const tag = owner >= 0 && c.id !== cur ? ` (P${owner + 1})` : '';
+        return `<option value="${c.id}"${c.id === cur ? ' selected' : ''}>${c.emoji} ${esc(c.name)}${tag}</option>`;
+      }).join('');
     this.playersEl.innerHTML = '';
     for (let i = 0; i < this.nPlayers; i++) {
-      if (!this.bots.some((b) => b.spec === this.picks[i])) this.picks[i] = this.bots[i % Math.max(1, this.bots.length)]?.spec ?? 'bot:chaser';
+      if (!this.bots.some((b) => b.spec === this.picks[i]) && !(this.picks[i] === 'human' && this.sub !== 'batch')) this.picks[i] = this.bots[i % Math.max(1, this.bots.length)]?.spec ?? 'bot:chaser';
       const ch = getCharacter(i);
       const row = el('div', 'bm-player');
-      row.innerHTML = `<span class="bm-chip" style="background:${ch.body}">${ch.emoji}</span><span class="bm-pname">P${i + 1}</span><select class="select-input">${opts(this.picks[i])}</select>`;
-      const s = row.querySelector('select') as HTMLSelectElement;
+      row.innerHTML = `<span class="bm-chip" style="background:${ch.body}">${ch.emoji}</span><span class="bm-pname">P${i + 1}</span><select class="select-input bm-bot">${opts(this.picks[i])}</select><select class="select-input bm-char" title="Character">${charOpts(this.chars[i])}</select>`;
+      const s = row.querySelector('.bm-bot') as HTMLSelectElement;
       s.addEventListener('change', () => {
         this.picks[i] = s.value;
         this.save();
       });
+      const c = row.querySelector('.bm-char') as HTMLSelectElement;
+      c.addEventListener('change', () => this.pickChar(i, c.value));
       this.playersEl.append(row);
     }
   }
 
   async activate(): Promise<void> {
-    if (this.bots.length) return;
+    if (this.bots.length) {
+      this.fixChars();
+      return;
+    }
     try {
       const r = await fetch('/api/bots');
       const j = await r.json();
@@ -230,9 +280,33 @@ export class BotMatchController {
 
   deactivate(): void {
     this.stop();
+    setSlotCharacters(null);
+  }
+
+  /** Keep the active slots' characters unique (fills clashes/unknowns with unused ones) and apply them. */
+  private fixChars(): void {
+    const ids = SELECTABLE_CHARACTERS.map((c) => c.id);
+    const used = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      let c = this.chars[i];
+      if (!ids.includes(c) || used.has(c)) c = ids.find((x) => !used.has(x) && !this.chars.slice(i + 1).includes(x)) ?? ids.find((x) => !used.has(x))!;
+      this.chars[i] = c;
+      used.add(c);
+    }
+    setSlotCharacters(this.chars.slice(0, this.nPlayers));
+  }
+
+  /** Choosing a character another player has swaps the two. */
+  private pickChar(i: number, id: string): void {
+    const j = this.chars.indexOf(id);
+    if (j >= 0 && j !== i) this.chars[j] = this.chars[i];
+    this.chars[i] = id;
+    this.save();
+    this.renderPlayers();
   }
 
   private botName(spec: string): string {
+    if (spec === 'human') return 'You';
     return this.bots.find((b) => b.spec === spec)?.name ?? spec;
   }
 
@@ -252,10 +326,11 @@ export class BotMatchController {
     return {
       type: 'start',
       players,
+      characters: this.chars.slice(0, this.nPlayers),
       names: finalNames,
       arenas: arena ? [arena] : [],
       score_goal: this.scoreGoal,
-      backend: this.sub === 'live' ? 'live' : 'sim',
+      backend: this.isLive() ? 'live' : 'sim',
       powerups: (this.sidebar.querySelector('#bm-powerups') as HTMLInputElement).checked,
       victory: (this.sidebar.querySelector('#bm-victory') as HTMLSelectElement).value,
       games: Number((this.sidebar.querySelector('#bm-games') as HTMLInputElement).value) || 1000,
@@ -265,6 +340,20 @@ export class BotMatchController {
   private start(): void {
     this.stop();
     const msg = this.startMsg();
+    const players = msg.players as string[];
+    const nh = players.filter((s) => s === 'human').length;
+    const err =
+      nh === players.length ? 'Add at least one bot.'
+      : msg.backend === 'sim' && nh > 1 ? 'The sim takes one human player (keyboard or controller).'
+      : nh > 4 ? 'At most 4 humans.'
+      : '';
+    if (err) {
+      this.statusEl.textContent = `⚠ ${err}`;
+      this.host.toast(err, 5000);
+      return;
+    }
+    this.humanSlot = msg.backend === 'sim' ? players.indexOf('human') : -1;
+    if (this.humanSlot >= 0) this.human.start();
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${location.host}/ws/${this.sub === 'batch' ? 'batch' : 'botmatch'}`);
     this.ws = ws;
@@ -283,8 +372,11 @@ export class BotMatchController {
     if (this.sub === 'batch') this.renderBatch(null);
   }
 
+  private humanSlot = -1;
+
   stop(): void {
     this.seqToken++;
+    this.human.stop();
     if (this.ws) {
       try {
         this.ws.send(JSON.stringify({ type: 'stop' }));
@@ -319,7 +411,18 @@ export class BotMatchController {
       case 'round_init':
         void this.roundIntro(m);
         break;
+      case 'status':
+        this.statusEl.textContent = m.text;
+        this.host.toast(m.text, 8000);
+        break;
       case 'frame':
+        if (this.humanSlot >= 0) {
+          const me = m.frame.players.find((p: any) => p.id === this.humanSlot);
+          if (me) {
+            this.human.facing = me.facing;
+            this.human.discs = me.boomerangs_held;
+          }
+        }
         this.frame = this.filterSpawned(m.frame);
         this.host.onFrame(this.frame);
         break;
@@ -348,6 +451,11 @@ export class BotMatchController {
   private async roundIntro(m: any): Promise<void> {
     const tok = ++this.seqToken;
     const live = m.backend === 'live';
+    this.human.boxRotDeg = Number(m.arena?.box_rot_deg ?? 0) || 0;
+    if (Array.isArray(m.characters) && m.characters.some((c: unknown) => c)) {
+      // real game: show the characters the game actually gave each slot (humans pick their own)
+      setSlotCharacters(m.characters.map((c: string | null, i: number) => (c ? gameCharToId(c) : this.chars[i])));
+    }
     this.names = m.names;
     this.scores = [...m.scores];
     this.shownScores = [...m.scores];
@@ -397,7 +505,7 @@ export class BotMatchController {
     this.phase = 'roundover';
     this.scores = [...m.scores];
     this.winnerId = m.winner;
-    const live = this.sub === 'live';
+    const live = this.isLive();
     // The renderer closes its iris onto the winner ~1.0-1.5 s after winnerId is set. On a draw, close
     // a centred iris ourselves.
     if (m.winner === null) {
@@ -536,7 +644,7 @@ export class BotMatchController {
       const card = el('div', 'bm-end-card pop' + (i === w ? ' winner' : ''));
       card.innerHTML = `<div class="bm-portrait" style="background:${ch.body}">${ch.emoji}</div>
         <div class="bm-rowname">${esc(this.names[i])}</div>
-        <div class="bm-end-stat">${m.scores[i]} pts${this.sub === 'live' ? '' : ` · ${m.kills?.[i] ?? 0} kills`}</div>`;
+        <div class="bm-end-stat">${m.scores[i]} pts${this.isLive() ? '' : ` · ${m.kills?.[i] ?? 0} kills`}</div>`;
       list.append(card);
       await sleep(i === w ? 400 : 200);
     }
