@@ -254,6 +254,11 @@ pub struct CompetitionRules {
     pub sudden_death_shrink_rate_per_s: f32,
     pub sudden_death_min_radius: f32,
     pub max_round_duration_s: f32,
+    /// Player.SpawnIn: RespawnDisc(combatDelayAtStart) -- the real game hands each player their disc
+    /// 1.2 s into a round. 0 (the default) starts armed, which mechanics tests and mid-round traces need;
+    /// real-game-faithful matches set 1.2 (BoomerangFuEnv(combat_delay_at_start_s=1.2)).
+    #[serde(default)]
+    pub combat_delay_at_start_s: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]

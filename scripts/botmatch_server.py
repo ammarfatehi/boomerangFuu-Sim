@@ -138,7 +138,8 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
     kills = [0] * n
     rng = random.Random()
     playlist: list[str] = []
-    env = BoomerangFuEnv(arena_id=cfg["arenas"][0], active_players=n, powerups_enabled=cfg["powerups"])
+    env = BoomerangFuEnv(arena_id=cfg["arenas"][0], active_players=n, powerups_enabled=cfg["powerups"],
+                         combat_delay_at_start_s=1.2)  # match the real game: disc in hand 1.2 s after GO
     round_no = 0
     try:
         while max(scores) < cfg["score_goal"]:

@@ -1112,6 +1112,14 @@ impl SimWorld {
             };
             let facing = (cy - sy).atan2(cx - sx);
             let mut p = Player::new(i as u8, sx, sy, facing);
+            // Player.SpawnIn: a round starts empty-handed and RespawnDisc(combatDelayAtStart = 1.2 s)
+            // hands the disc over (no throw or melee before it). Live ticks agree: discs appear at ~tick 72.
+            // Off unless competition_rules.combat_delay_at_start_s > 0.
+            let delay = self.constants.competition_rules.combat_delay_at_start_s;
+            if delay > 0.0 {
+                p.boomerangs_held = 0;
+                p.schedule_disc_respawn(delay);
+            }
             if i >= self.active_players {
                 p.alive = false;
                 p.boomerangs_held = 0;

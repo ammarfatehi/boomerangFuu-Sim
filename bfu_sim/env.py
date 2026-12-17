@@ -111,7 +111,10 @@ class BoomerangFuEnv(ParallelEnv):
         powerups_enabled: bool = True,
         merged_dash_slash: bool = False,
         obs_version: int = 1,
+        combat_delay_at_start_s: float | None = None,
     ) -> None:
+        """``combat_delay_at_start_s``: seconds before players get their disc each round. The real
+        game uses 1.2 (Player.combatDelayAtStart); None keeps the constants file's value (0 = armed)."""
         super().__init__()
         self.data_dir = Path(data_dir) if data_dir is not None else _resolve_default_data_dir()
         self.render_mode = render_mode
@@ -126,6 +129,10 @@ class BoomerangFuEnv(ParallelEnv):
 
         const_file = Path(constants_path) if constants_path is not None else self.data_dir / "game_constants.json"
         self._constants_json, self._constants_dict = _load_constants_cached(const_file)
+        if combat_delay_at_start_s is not None:
+            self._constants_dict = copy.deepcopy(self._constants_dict)
+            self._constants_dict["competition_rules"]["combat_delay_at_start_s"] = float(combat_delay_at_start_s)
+            self._constants_json = json.dumps(self._constants_dict)
 
         arenas_dir = self.data_dir / "arenas"
         self._arenas_json, self._arenas_dict = _load_arenas_cached(arenas_dir)
