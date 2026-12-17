@@ -35,6 +35,19 @@ def log(msg: str) -> None:
     print(f"[league {time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
+def _default_envs_scale() -> float:
+    try:
+        kb = int(next(l for l in open("/proc/meminfo") if l.startswith("MemTotal")).split()[1])
+        return 0.75 if kb <= 13 * 1024 * 1024 else 0.5
+    except (OSError, StopIteration, ValueError):
+        return 0.5
+
+
+def _pool_ok(ck: str) -> bool:
+    """D54: scenario-only checkpoints (runs/*/scn/...) are weak fighters; keep them out of opponent pools."""
+    return "/scn/" not in ck
+
+
 def train_cmd(out: str, init: str, pool: list[str], weights: list[float] | None, reward: list[str], total: int,
               duel: bool, critic_init: str, critic_out: str, ent: float) -> list[str]:
     cmd = [PY, "-m", "allen_bot.train_ppo", "--total", str(total), "--out", out, "--init", init,
@@ -44,8 +57,9 @@ def train_cmd(out: str, init: str, pool: list[str], weights: list[float] | None,
     cmd += EXTRA_TRAIN
     if weights:
         cmd += ["--pool-weights", *[f"{w:.4f}" for w in weights]]
-    # ALLEN_ENVS_SCALE (default 0.5; 1 = full) shrinks parallel games to keep RAM down on a shared PC.
-    scale = float(os.environ.get("ALLEN_ENVS_SCALE", "0.5"))
+    # ALLEN_ENVS_SCALE (1 = full) shrinks parallel games to keep RAM down on a shared PC. Default 0.75 when WSL
+    # has a memory cap (<= 13 GB visible, so Windows stays usable), else 0.5.
+    scale = float(os.environ.get("ALLEN_ENVS_SCALE", str(_default_envs_scale())))
     if duel:
         cmd += ["--active-players", "2", "--learner-seats", "1", "--envs", str(max(32, int(384 * scale)))]
     else:
@@ -128,7 +142,7 @@ def main() -> None:
                                True, CRITIC, str(rd / "critic_EB.pt"), 0.003)
         new_expl.append(str(rd / "EB" / "final.pt"))
         if len(state["mains"]) >= 2:
-            mains = state["mains"]
+            mains = [m for m in state["mains"] if _pool_ok(m) or m == main_prev]
             mw = [max(0.05, (1.0 - duel(main_prev, m, args.duel_episodes)["p"]) ** 2) if m != main_prev else 1.0
                   for m in mains]
             jobs["LE"] = train_cmd(str(rd / "LE"), main_prev, mains, mw, SCORE_REWARD, args.expl_steps,
@@ -142,7 +156,7 @@ def main() -> None:
         state["exploiters"] += new_expl
 
         # 2. PFSP weights for the main's pool
-        pool = state["exploiters"] + state["mains"]
+        pool = [ck for ck in state["exploiters"] + state["mains"] if _pool_ok(ck)]
         pfsp = []
         for ck in pool:
             d = duel(main_prev, ck, args.duel_episodes)

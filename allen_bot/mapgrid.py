@@ -144,6 +144,7 @@ class MapGrid:
         self.static = np.zeros((self.A, 4, Hm, Wm), np.float16)  # near wall, near haz, far wall, far haz
         for a, r in enumerate(rasters):
             self.static[a, :, : r.shape[1], : r.shape[2]] = r
+        self.static_flat = self.static.astype(np.float32).ravel()  # D54: one flat gather per grid in build()
         self.HW = np.asarray([(r.shape[1], r.shape[2]) for r in rasters], np.int64)
         self.origin = np.asarray(origins, np.float32)
         self.bounds = np.asarray([[mi["bounds"][k] for k in ("min_x", "min_y", "max_x", "max_y")] for mi in map_infos], np.float32)
@@ -175,6 +176,13 @@ class MapGrid:
                 n = len(p)
                 self.q_xy[a, k:k + n], self.q_kind[a, k:k + n], self.q_obj[a, k:k + n] = p, kind, i
                 k += n
+        # D54: unpadded (ragged) point lists per arena for build(): arena a owns rows q_off[a]:q_off[a+1]
+        q_len = np.asarray([sum(len(r[0]) for r in rows) for rows in clouds], np.int64)
+        self.q_off = np.concatenate([[0], np.cumsum(q_len)]).astype(np.int64)
+        self.q_len = q_len
+        self.r_xy = np.concatenate([self.q_xy[a, : q_len[a]] for a in range(self.A)] + [np.zeros((0, 2), np.float32)])
+        self.r_kind = np.concatenate([self.q_kind[a, : q_len[a]] for a in range(self.A)] + [np.zeros(0, np.int64)])
+        self.r_obj = np.concatenate([self.q_obj[a, : q_len[a]] for a in range(self.A)] + [np.zeros(0, np.int64)])
         self.sw_cd = np.ones((self.A, self.n_sw), np.float32)
         for a, cds in enumerate(sw_cd):
             self.sw_cd[a, : len(cds)] = np.maximum(cds, 1e-3)
@@ -219,51 +227,63 @@ class MapGrid:
                          o[:, 273] * self.half[ai, 0] + self.centers[ai, 0], o[:, 274] * self.half[ai, 1] + self.centers[ai, 1]], -1)
         out_n = np.zeros((M, N_CH, NEAR_N * NEAR_N), np.float32)
         out_f = np.zeros((M, N_CH, FAR_N * FAR_N), np.float32)
+        Hm, Wm = self.static.shape[2], self.static.shape[3]
+        b = self.bounds[ai]
+        r = np.stack([np.maximum(rect[:, 0], b[:, 0]), np.maximum(rect[:, 1], b[:, 1]),
+                      np.minimum(rect[:, 2], b[:, 2]), np.minimum(rect[:, 3], b[:, 3])], -1)
+        org = self.origin[ai]
         for out, off, ch0 in ((out_n, self.off_n, 0), (out_f, self.off_f, 2)):
             p = pos[:, None, :] + off[None]  # (M, K, 2)
-            ix = np.floor((p[..., 0] - self.origin[ai, 0:1]) / RES).astype(np.int64)
-            iy = np.floor((p[..., 1] - self.origin[ai, 1:2]) / RES).astype(np.int64)
+            ix = np.floor((p[..., 0] - org[:, 0:1]) * (1.0 / RES)).astype(np.int64)
+            iy = np.floor((p[..., 1] - org[:, 1:2]) * (1.0 / RES)).astype(np.int64)
             ok = (ix >= 0) & (iy >= 0) & (ix < self.HW[ai, 1:2]) & (iy < self.HW[ai, 0:1])
-            ixc, iyc = np.clip(ix, 0, self.static.shape[3] - 1), np.clip(iy, 0, self.static.shape[2] - 1)
-            aa = np.broadcast_to(ai[:, None], ix.shape)
-            out[:, 0] = np.where(ok, self.static[aa, ch0, iyc, ixc], 0.0)
-            out[:, 3] = np.where(ok, self.static[aa, ch0 + 1, iyc, ixc], 0.0)
-            b = self.bounds[ai]
-            r = np.stack([np.maximum(rect[:, 0], b[:, 0]), np.maximum(rect[:, 1], b[:, 1]),
-                          np.minimum(rect[:, 2], b[:, 2]), np.minimum(rect[:, 3], b[:, 3])], -1)
+            np.clip(ix, 0, Wm - 1, out=ix)
+            np.clip(iy, 0, Hm - 1, out=iy)
+            base = ((ai[:, None] * 4 + ch0) * Hm + iy) * Wm + ix  # channel ch0, then ch0 + 1 is +Hm*Wm
+            v = self.static_flat[np.stack([base, base + Hm * Wm], 1)]  # (M, 2, K)
+            v *= ok[:, None, :]
+            out[:, 0] = v[:, 0]
+            out[:, 3] = v[:, 1]
             out[:, 4] = ((p[..., 0] < r[:, 0:1]) | (p[..., 0] > r[:, 2:3]) | (p[..., 1] < r[:, 1:2]) | (p[..., 1] > r[:, 3:4]))
         if mw is not None and self.Q > 0:
-            kind, obj = self.q_kind[ai], self.q_obj[ai]  # (M, Q)
-            xy = self.q_xy[ai].copy()
-            rows = np.arange(M)[:, None]
+            # D54: ragged gather - agent i gets its arena's points only (no padding to the largest arena)
+            ln = self.q_len[ai]
+            tot = int(ln.sum())
+            rr = np.repeat(np.arange(M), ln)
+            start = np.repeat(self.q_off[ai] - np.concatenate([[0], np.cumsum(ln)[:-1]]), ln)
+            qi = start + np.arange(tot)
+            kind, obj = self.r_kind[qi], self.r_obj[qi]
+            px, py = self.r_xy[qi, 0].copy(), self.r_xy[qi, 1].copy()
+            val = np.ones(tot, np.float32)
+            ch = np.minimum(kind, 2)  # gate -> channel 0, box 1, switch 2
             g = kind == 0
-            xy[g] += mw[rows, np.clip(obj, 0, mw.shape[1] - 1)][g]
-            val = np.zeros(kind.shape, np.float32)
-            ch = np.zeros(kind.shape, np.int64)
-            val[g] = 1.0
+            if g.any():
+                o_ = np.minimum(obj[g], mw.shape[1] - 1)
+                px[g] += mw[rr[g], o_, 0]
+                py[g] += mw[rr[g], o_, 1]
             bx = kind == 1
-            val[bx] = 1.0 - pb[rows, np.clip(obj, 0, pb.shape[1] - 1)][bx]
-            ch[bx] = 1
-            s = kind == 2
-            cd = sw[rows, np.clip(obj, 0, sw.shape[1] - 1)]
-            val[s] = np.where(cd[s] <= 1e-4, 1.0, 0.5)
-            ch[s] = 2
-            rel = xy - pos[:, None, :]
+            if bx.any():
+                val[bx] = 1.0 - pb[rr[bx], np.minimum(obj[bx], pb.shape[1] - 1)]
+            sm = kind == 2
+            if sm.any():
+                val[sm] = np.where(sw[rr[sm], np.minimum(obj[sm], sw.shape[1] - 1)] <= 1e-4, 1.0, 0.5)
+            live = val > 0
+            rr, vl, cl = rr[live], val[live], ch[live]
+            relx = px[live] - pos[rr, 0]
+            rely = py[live] - pos[rr, 1]
             # Values are 0.5 (cooling switch) or 1.0 and channels 1-2 have no static part, so "max" = write the
             # 0.5s first, then the 1.0s (ufunc.at is ~10x slower).
             for out, n, cell in ((out_n, NEAR_N, NEAR_CELL), (out_f, FAR_N, FAR_CELL)):
-                cx = np.floor(rel[..., 0] / cell + n / 2).astype(np.int64)
-                cy = np.floor(rel[..., 1] / cell + n / 2).astype(np.int64)
-                m = (kind >= 0) & (val > 0) & (cx >= 0) & (cy >= 0) & (cx < n) & (cy < n)
+                cx = np.floor(relx * (1.0 / cell) + n / 2).astype(np.int64)
+                cy = np.floor(rely * (1.0 / cell) + n / 2).astype(np.int64)
+                m = (cx >= 0) & (cy >= 0) & (cx < n) & (cy < n)
                 if m.any():
-                    rr = np.broadcast_to(rows, kind.shape)[m]
                     flat = out.reshape(M, -1)
-                    fi = ch[m] * n * n + cy[m] * n + cx[m]
-                    v = val[m]
+                    r_, fi, v = rr[m], cl[m] * n * n + cy[m] * n + cx[m], vl[m]
                     h = v < 1.0
                     if h.any():
-                        flat[rr[h], fi[h]] = np.maximum(flat[rr[h], fi[h]], 0.5)
-                    flat[rr[~h], fi[~h]] = 1.0
+                        flat[r_[h], fi[h]] = np.maximum(flat[r_[h], fi[h]], 0.5)
+                    flat[r_[~h], fi[~h]] = 1.0
         g = np.concatenate([out_n.reshape(M, -1), out_f.reshape(M, -1)], -1)
         if alive is not None:
             g[~np.asarray(alive, bool)] = 0.0
