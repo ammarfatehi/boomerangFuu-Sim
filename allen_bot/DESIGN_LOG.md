@@ -136,3 +136,12 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   - No distance curriculum and no switch reward: the fixed mix is enough to force it.
 - **Checks:** 9000 layouts geometry-valid (in bounds, final box clear of room). Scripted solver 100% on all kinds and directions (90 layouts); idle 0%.
 - scenario_eval also reports survival by safe-spot direction.
+
+## D54 — Rehearsal, faster grids, cleaner pools
+- **Why:** scenario-only training made the D51 net forget how to fight (15–35% 1v1 vs old mains; a league round to recover). Grid league rounds were slow (round-2 exploiters 4.7 h vs 1.7 h in round 1).
+- **Rehearsal (train_ppo `--rehearse init|ckpt`):** before training, the teacher (default the `--init` net) plays 6p (3 learner seats, half the others itself) and every 8th decision of alive seats is stored with its action log-probs (60k states, fp16 on GPU, ~300 MB). Every actor minibatch adds `coef * KL(teacher || student)` on 2048 of them (`--rehearse-coef`, default 1). Smoke test: KL 0 at start, ~0.01–0.02 while learning scenarios. D53's scenario phase uses it.
+- **Grid build:** same output bit for bit (max diff 0.0 vs D51 on real maps and scenarios). Static channels: one flat float32 gather per grid. Dynamic points: unpadded per-arena lists (padding to the largest arena's 833 points was most of the work), filtered to live points once.
+  - 384 agents, real maps: 32 → 9.8 ms per step (the env step was 44 ms, grid ~70% of it). Scenarios 10.5 → 8.2 ms.
+  - Submission (M=1): p95 0.78 → 0.48 ms.
+- **league_run:** checkpoints under `/scn/` stay out of opponent pools (weak fighters, wasted games). Default env scale is 0.75 when WSL has a memory cap (≤13 GB visible), else 0.5.
+- Tests: same as before (only the old `test_d29_in_live_env` fails).
