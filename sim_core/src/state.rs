@@ -841,6 +841,11 @@ pub struct SimWorld {
     /// (`alive_count <= 1`), matching Unity's 1.45s `GameManager.CheckPlayersLeftStanding()`
     /// `GameState.Playing` victory outro (`GameManager.cs:2816-2878`). RL/default keeps `false`.
     pub continue_after_done: bool,
+    /// Parity-only per-step Box2D callback / Disc.FixedUpdate order overrides (cleared each step).
+    pub debug_trigger_player_order: Option<[u8; NUM_PLAYERS]>,
+    pub debug_parry_before_slash_mask: u8,
+    pub debug_slash_before_parry_mask: u8,
+    pub debug_disc_fixed_order: Option<Vec<u32>>,
     pub moving_walls: Vec<MovingWallState>,
     pub switch_cd: Vec<f32>,
 
@@ -928,6 +933,10 @@ impl SimWorld {
             powerups_enabled: true,
             merged_dash_slash: false,
             continue_after_done: false,
+            debug_trigger_player_order: None,
+            debug_parry_before_slash_mask: 0,
+            debug_slash_before_parry_mask: 0,
+            debug_disc_fixed_order: None,
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],

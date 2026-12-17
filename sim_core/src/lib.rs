@@ -726,6 +726,7 @@ impl SimCore {
                 "slash_total_duration" => p.slash_total_duration = v.extract()?,
                 "slash_touch_mask" => p.slash_touch_mask = v.extract()?,
                 "slash_disc_touch_mask" => p.slash_disc_touch_mask = v.extract()?,
+                "slash_switch_mask" => p.slash_switch_mask = v.extract()?,
                 "just_vulnerable" => p.just_vulnerable = v.extract()?,
                 "slash_hit_players_mask" => p.slash_hit_players_mask = v.extract()?,
                 "slash_cd" => {
@@ -932,6 +933,30 @@ impl SimCore {
     /// Preserved across `reset()`; RL training leaves this `false`.
     fn debug_set_continue_after_done(&mut self, enabled: bool) {
         self.world.continue_after_done = enabled;
+    }
+
+    /// Parity harness: replay recorded Box2D trigger callback order and Disc.FixedUpdate order
+    /// for the upcoming step (consumed and cleared inside step()).
+    #[pyo3(signature = (player_order=None, parry_before_slash_mask=0, slash_before_parry_mask=0, disc_order=None))]
+    fn debug_set_callback_order(
+        &mut self,
+        player_order: Option<Vec<u8>>,
+        parry_before_slash_mask: u8,
+        slash_before_parry_mask: u8,
+        disc_order: Option<Vec<u32>>,
+    ) {
+        self.world.debug_trigger_player_order = player_order.and_then(|v| {
+            if v.len() == NUM_PLAYERS {
+                let mut arr = [0u8; NUM_PLAYERS];
+                arr.copy_from_slice(&v);
+                Some(arr)
+            } else {
+                None
+            }
+        });
+        self.world.debug_parry_before_slash_mask = parry_before_slash_mask;
+        self.world.debug_slash_before_parry_mask = slash_before_parry_mask;
+        self.world.debug_disc_fixed_order = disc_order;
     }
 
     /// Toggle powerup book spawning on/off (clears uncollected books when disabled).

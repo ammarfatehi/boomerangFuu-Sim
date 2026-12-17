@@ -514,6 +514,69 @@ _MELEE_VERTS = [(-1.0281132, 0.65424764), (-0.5614553, 1.0644764), (0.02671758, 
                 (-1.1599835, 0.15738079)]
 
 
+def apply_recorded_callback_order(
+    sim: Any,
+    b: dict[str, Any],
+    rec_id_to_sim_id: dict[int, int] | None = None,
+) -> None:
+    """When a recording logs Box2D trigger callback order (`triggers`) and/or `disc_fixed_order`,
+    replay that exact execution order in the upcoming `sim.step()` (no-op on older recordings)."""
+    trigs = b.get("triggers")
+    dfo = b.get("disc_fixed_order")
+    if trigs is None and dfo is None:
+        return
+
+    player_order: list[int] | None = None
+    parry_before_slash_mask = 0
+    slash_before_parry_mask = 0
+    if trigs:
+        f_trigs = [t for t in trigs if t.get("ph") == "F"]
+        seen_att: list[int] = []
+        for t in f_trigs:
+            if t.get("k") == "dmg" and t.get("bt") in ("MeleeCollider", "DisarmCollider"):
+                att = int(t.get("b", -1))
+                if 0 <= att < 6 and att not in seen_att:
+                    seen_att.append(att)
+        if seen_att:
+            for s in (5, 4, 3, 2, 1, 0):
+                if s not in seen_att:
+                    seen_att.append(s)
+            player_order = seen_att
+
+        for att in range(6):
+            first_proj_mc = next(
+                (idx for idx, t in enumerate(f_trigs)
+                 if t.get("k") == "proj" and t.get("bt") == "MeleeCollider" and int(t.get("b", -1)) == att),
+                None,
+            )
+            first_dmg_disc = next(
+                (idx for idx, t in enumerate(f_trigs)
+                 if t.get("k") == "dmg" and t.get("bt") == "Disc" and int(t.get("a", -1)) == att),
+                None,
+            )
+            first_dmg_mc = next(
+                (idx for idx, t in enumerate(f_trigs)
+                 if t.get("k") == "dmg" and t.get("bt") == "MeleeCollider" and int(t.get("b", -1)) == att),
+                None,
+            )
+            if first_dmg_mc is not None:
+                if first_proj_mc is not None and first_proj_mc < first_dmg_mc:
+                    parry_before_slash_mask |= 1 << att
+                elif (first_proj_mc is not None and first_dmg_mc < first_proj_mc) or (
+                    first_dmg_disc is not None and first_dmg_mc < first_dmg_disc
+                ):
+                    slash_before_parry_mask |= 1 << att
+
+    disc_order: list[int] | None = None
+    if dfo and rec_id_to_sim_id:
+        mapped = [rec_id_to_sim_id[int(did)] for did in dfo if int(did) in rec_id_to_sim_id]
+        if len(mapped) >= 2:
+            disc_order = mapped
+
+    if player_order is not None or parry_before_slash_mask or slash_before_parry_mask or disc_order is not None:
+        sim.debug_set_callback_order(player_order, parry_before_slash_mask, slash_before_parry_mask, disc_order)
+
+
 def _melee_gap(att: dict[str, Any], c: tuple[float, float]) -> float:
     """Signed distance (wu) from point c to the attacker's MeleeCollider polygon (negative inside)."""
     a = math.radians(float(att["rot_z"]))
@@ -870,6 +933,37 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                             dmask |= 1 << slot_
                     if dmask:
                         sim.debug_set_player_fields(i_, {"slash_disc_touch_mask": dmask})
+            # Seed slash_switch_mask from earlier ticks of the same swing when `triggers` is logged
+            # (Switch.OnTriggerEnter2D is enter-only, even when entering while cooldown > 0, Maze r4 t449->451..461).
+            ra_sw_names = [sw_.get("name") for sw_ in (a.get("switches") or [])]
+            if ti > 0 and ra_sw_names and "triggers" in a:
+                for i_ in range(6):
+                    pa_i = a["players"][i_] if i_ < len(a["players"]) else None
+                    if not pa_i or pa_i.get("state") != "Alive":
+                        continue
+                    if not (pa_i.get("is_attacking") or pa_i.get("is_disarming")):
+                        continue
+                    smask = 0
+                    # Walk back through the active swing (at most 14 ticks)
+                    prev_mt = float(pa_i.get("melee_timer", 0.0))
+                    for tj_ in range(ti, max(0, ti - 14), -1):
+                        tk_row = ticks[tj_]
+                        p_row = tk_row["players"][i_] if i_ < len(tk_row["players"]) else None
+                        if not p_row or not (p_row.get("is_attacking") or p_row.get("is_disarming")):
+                            break
+                        cur_mt = float(p_row.get("melee_timer", 0.0))
+                        if tj_ < ti and cur_mt < prev_mt - 1e-4:
+                            break  # crossed into a previous swing
+                        prev_mt = cur_mt
+                        for tr_ in (tk_row.get("triggers") or []):
+                            if tr_.get("k") in ("melee", "disarm") and tr_.get("bt") == "Switch" and int(tr_.get("a", -1)) == i_:
+                                bn_ = tr_.get("bn")
+                                if bn_ in ra_sw_names:
+                                    si_ = ra_sw_names.index(bn_)
+                                    if si_ < 8:
+                                        smask |= 1 << si_
+                    if smask:
+                        sim.debug_set_player_fields(i_, {"slash_switch_mask": smask})
             if "fire_cells" in a:
                 pid_to_slot = _pid_to_slot_map(a.get("players", []))
                 fcs = []
@@ -882,6 +976,11 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                     float(b["interp_factor"]),
                     float(b["update_dt_sum"]) if "update_dt_sum" in b else -1.0,
                 )
+            if "triggers" in b or "disc_fixed_order" in b:
+                snap_pre = sim.get_snapshot()
+                slot_to_sim_id = {int(bb["slot"]): int(bb["id"]) for bb in snap_pre["boomerangs"]}
+                rec_to_sim = {did_: slot_to_sim_id[slot_] for slot_, did_ in enumerate(disc_slots) if slot_ in slot_to_sim_id}
+                apply_recorded_callback_order(sim, b, rec_to_sim)
             sim.step(act)
             full = sim.get_snapshot()
             # Deflect audit, split by cause, ticks where a disc was newly deflected:
@@ -923,21 +1022,64 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                             return True
                 return False
 
-            near = [d for d in newly if _slashed_disc(d)]
-            # Actor.cs:1857: Dropped or projectileStartedDropped (knocked_free) is a knock, not a parry.
-            real_knocks = sum(1 for d in near if _is_knock_disc(d))
-            real_parries = len(near) - real_knocks
-            # A parried disc can be caught by its owner within the same tick, so it never shows as
-            # deflected. Signature: the slasher's meleeTimer is cut to 0 (Actor parry branch) while a
-            # disc that was within reach at tick a is gone at tick b.
-            b_ids = {int(d["id"]) for d in b.get("discs", [])}
-            for pa_, pb_ in zip(a["players"], b["players"]):
-                if (pa_.get("is_attacking") and float(pa_.get("melee_timer", 0)) > 1.5 * DT
-                        and float(pb_.get("melee_timer", 0)) == 0.0
-                        and any(int(d["id"]) not in b_ids and math.dist(pa_["pos"], d["pos"]) < 5.0
-                                for d in a.get("discs", []))):
-                    real_parries += 1
-            real_clash = len(newly) - real_parries - real_knocks >= 2
+            if "triggers" in b:
+                # Exact real-game attribution from logged Harmony trigger callbacks + post-state
+                # (Prefix hooks fire before LOS / deflectedColliders / !canCollideWithOwner early returns).
+                b_trigs = b["triggers"] or []
+                b_discs_by_id = {int(d["id"]): d for d in b.get("discs", [])}
+                seen_md: set[tuple[int, int]] = set()
+                real_knocks = 0
+                real_parries = 0
+                picked_up_discs: set[int] = set()
+                for tr_ in b_trigs:
+                    if tr_.get("k") == "pickup" and tr_.get("bt") == "Disc":
+                        picked_up_discs.add(int(tr_.get("b", -1)))
+                        continue
+                    if tr_.get("k") == "melee" and tr_.get("bt") == "Disc":
+                        sl_, did_ = int(tr_.get("a", -1)), int(tr_.get("b", -1))
+                        db_ = b_discs_by_id.get(did_)
+                        if (sl_, did_) in seen_md or (db_ is None and did_ in picked_up_discs):
+                            continue
+                        pa_p = pa_by_slot.get(sl_)
+                        pb_p = pb_by_slot_.get(sl_)
+                        is_knock = a_mov.get(did_) == "Dropped" or did_ in knocked_free[ti]
+                        if is_knock:
+                            # Knock flips just_deflected on the Dropped/Free disc without zeroing meleeTimer.
+                            if db_ is not None and db_.get("just_deflected") and not prev_defl.get(did_, False):
+                                seen_md.add((sl_, did_))
+                                real_knocks += 1
+                        else:
+                            # Actor.cs:1861: a real parry ALWAYS zeroes meleeTimer (or kills slasher)
+                            # and deflects the disc (or owner catches it same tick after deflection).
+                            parried_p = pb_p is None or pb_p.get("state") != "Alive" or float(pb_p.get("melee_timer", 0.0)) == 0.0
+                            if db_ is None:
+                                # Disc vanished on same tick (caught after parry): require cut-short swing or pushback.
+                                parried_d = (
+                                    (pa_p is not None and float(pa_p.get("melee_timer", 0.0)) > 1.5 * DT)
+                                    or (pb_p is not None and float(pb_p.get("push_duration", 0.0)) >= 0.09)
+                                )
+                            else:
+                                parried_d = bool(db_.get("just_deflected")) or math.hypot(*db_["vel"]) > 500.0
+                            if parried_p and parried_d:
+                                seen_md.add((sl_, did_))
+                                real_parries += 1
+                real_clash = len(newly) - real_parries - real_knocks >= 2
+            else:
+                near = [d for d in newly if _slashed_disc(d)]
+                # Actor.cs:1857: Dropped or projectileStartedDropped (knocked_free) is a knock, not a parry.
+                real_knocks = sum(1 for d in near if _is_knock_disc(d))
+                real_parries = len(near) - real_knocks
+                # A parried disc can be caught by its owner within the same tick, so it never shows as
+                # deflected. Signature: the slasher's meleeTimer is cut to 0 (Actor parry branch) while a
+                # disc that was within reach at tick a is gone at tick b.
+                b_ids = {int(d["id"]) for d in b.get("discs", [])}
+                for pa_, pb_ in zip(a["players"], b["players"]):
+                    if (pa_.get("is_attacking") and float(pa_.get("melee_timer", 0)) > 1.5 * DT
+                            and float(pb_.get("melee_timer", 0)) == 0.0
+                            and any(int(d["id"]) not in b_ids and math.dist(pa_["pos"], d["pos"]) < 5.0
+                                    for d in a.get("discs", []))):
+                        real_parries += 1
+                real_clash = len(newly) - real_parries - real_knocks >= 2
             loaded_defl = {slot_: prev_defl.get(did_, False) for slot_, did_ in enumerate(disc_slots)}
             loaded_knock = {
                 slot_: (a_mov.get(did_) == "Dropped" or did_ in knocked_free[ti])
@@ -980,41 +1122,70 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             sim_slash_kills = sum(1 for ev in full.get("events", []) if ev.get("type") == "kill" and ev.get("cause") == "slash")
             pb_slots = {int(q["slot"]): q for q in b.get("players", [])}
             real_slash_kills = 0
-            for q in a.get("players", []):
-                qb = pb_slots.get(int(q["slot"]))
-                if q.get("state") != "Alive" or not qb or qb.get("state") != "Dead":
-                    continue
-                qp = (float(q["pos"][0]), float(q["pos"][1]))
-                qid = int(q.get("id", -2))
-                slash_touch = any(
-                    o_ is not q and o_.get("state") == "Alive" and o_.get("is_attacking")
-                    and float(o_.get("melee_timer", 0.0)) > 0
-                    and _melee_gap(o_, qp) <= 1.01
-                    for o_ in a.get("players", [])
-                )
-                disc_touch = any(
-                    d_.get("movement") in ("Throwing", "Returning", "Free")
-                    and int(d_.get("owner_id", -1)) != qid
-                    and int(d_.get("id", -1)) not in knocked_free[ti]
-                    and math.dist(d_["pos"], qp) <= 1.71
-                    for d_ in a.get("discs", [])
-                )
-                if slash_touch and not disc_touch:
-                    real_slash_kills += 1
+            if "triggers" in b:
+                die_melee_slots = {
+                    int(tr_.get("a", -1))
+                    for tr_ in (b.get("triggers") or [])
+                    if tr_.get("k") == "die" and (tr_.get("bt") == "melee" or tr_.get("kt") == "Melee")
+                }
+                for q in a.get("players", []):
+                    sl_ = int(q["slot"])
+                    qb = pb_slots.get(sl_)
+                    if q.get("state") == "Alive" and qb and qb.get("state") == "Dead":
+                        if sl_ in die_melee_slots or qb.get("death_type") == "melee":
+                            real_slash_kills += 1
+            else:
+                for q in a.get("players", []):
+                    qb = pb_slots.get(int(q["slot"]))
+                    if q.get("state") != "Alive" or not qb or qb.get("state") != "Dead":
+                        continue
+                    qp = (float(q["pos"][0]), float(q["pos"][1]))
+                    qid = int(q.get("id", -2))
+                    slash_touch = any(
+                        o_ is not q and o_.get("state") == "Alive" and o_.get("is_attacking")
+                        and float(o_.get("melee_timer", 0.0)) > 0
+                        and _melee_gap(o_, qp) <= 1.01
+                        for o_ in a.get("players", [])
+                    )
+                    disc_touch = any(
+                        d_.get("movement") in ("Throwing", "Returning", "Free")
+                        and int(d_.get("owner_id", -1)) != qid
+                        and int(d_.get("id", -1)) not in knocked_free[ti]
+                        and math.dist(d_["pos"], qp) <= 1.71
+                        for d_ in a.get("discs", [])
+                    )
+                    if slash_touch and not disc_touch:
+                        real_slash_kills += 1
             # Player clash: two players swinging at a, both still alive, cut short with clash pushback at b,
             # within tip-to-tip MeleeCollider reach (2 * 3.37 = 6.74 wu).
             sim_pclash = sum(1 for ev in full.get("events", []) if ev.get("type") == "clash")
-            swing_a = [q for q in a.get("players", []) if q.get("state") == "Alive" and q.get("is_attacking")
-                       and float(q.get("melee_timer", 0.0)) > 0]
-            real_pclash = 0
-            for i_, q1 in enumerate(swing_a):
-                for q2 in swing_a[i_ + 1:]:
-                    b1, b2 = pb_slots.get(int(q1["slot"])), pb_slots.get(int(q2["slot"]))
-                    if b1 and b2 and b1.get("state") == "Alive" and b2.get("state") == "Alive" \
-                            and not b1.get("is_attacking") and not b2.get("is_attacking") \
-                            and float(q1.get("melee_timer", 0.0)) > 1.5 * DT and float(q2.get("melee_timer", 0.0)) > 1.5 * DT \
-                            and math.dist(q1["pos"], q2["pos"]) < 7.0:
-                        real_pclash += 1
+            if "triggers" in b:
+                alive_a_slots = {int(q["slot"]) for q in a.get("players", []) if q.get("state") == "Alive"}
+                pclash_pairs: set[tuple[int, int]] = set()
+                for tr_ in (b.get("triggers") or []):
+                    if tr_.get("k") == "melee" and tr_.get("bt") == "MeleeCollider":
+                        u_, v_ = int(tr_.get("a", -1)), int(tr_.get("b", -1))
+                        if u_ != v_ and u_ in alive_a_slots and v_ in alive_a_slots:
+                            bu, bv = pb_slots.get(u_), pb_slots.get(v_)
+                            # Actor.cs:1898, 1922: a real melee clash cuts meleeTimer to 0 and starts 0.4s pushback
+                            # (which a same-tick InteractiveObstacle hit can overwrite to 0.1s, e.g. Enclosed r1 t136).
+                            if (bu and bv and bu.get("state") == "Alive" and bv.get("state") == "Alive"
+                                    and float(bu.get("melee_timer", 0.0)) == 0.0 and float(bv.get("melee_timer", 0.0)) == 0.0
+                                    and float(bu.get("push_duration", 0.0)) >= 0.09 and float(bv.get("push_duration", 0.0)) >= 0.09):
+                                pclash_pairs.add((min(u_, v_), max(u_, v_)))
+                real_pclash = len(pclash_pairs)
+            else:
+                swing_a = [q for q in a.get("players", []) if q.get("state") == "Alive" and q.get("is_attacking")
+                           and float(q.get("melee_timer", 0.0)) > 0]
+                real_pclash = 0
+                for i_, q1 in enumerate(swing_a):
+                    for q2 in swing_a[i_ + 1:]:
+                        b1, b2 = pb_slots.get(int(q1["slot"])), pb_slots.get(int(q2["slot"]))
+                        if b1 and b2 and b1.get("state") == "Alive" and b2.get("state") == "Alive" \
+                                and not b1.get("is_attacking") and not b2.get("is_attacking") \
+                                and float(q1.get("melee_timer", 0.0)) > 1.5 * DT and float(q2.get("melee_timer", 0.0)) > 1.5 * DT \
+                                and math.dist(q1["pos"], q2["pos"]) < 7.0:
+                            real_pclash += 1
             for kind, sv, rv in (("parry", sim_parries, real_parries), ("disc_clash", sim_clash, real_clash),
                                  ("slash_kill", sim_slash_kills, real_slash_kills), ("player_clash", sim_pclash, real_pclash),
                                  ("knock", sim_knocks, real_knocks), *sw_checks):
