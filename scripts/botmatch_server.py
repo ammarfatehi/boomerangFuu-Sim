@@ -263,13 +263,15 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     n = len(cfg["players"])
     # One worker process per bot: three Python policies in one process (~20 ms/tick) can't keep up
     # with the game's 16.7 ms ticks and end up acting on stale states.
-    pool = await asyncio.to_thread(LiveAgentPool, cfg["players"], list(range(n)), _extra_paths())
+    # Spawn the bot workers while the game loads the level (about 2-3 s saved per match).
+    pool_fut = asyncio.ensure_future(asyncio.to_thread(LiveAgentPool, cfg["players"], list(range(n)), _extra_paths()))
     constants = load_game_constants()
     loop = asyncio.get_running_loop()
     try:
         client = await loop.run_in_executor(None, lambda: BridgeTcpClient(
             host=cfg.get("bridge_host", "127.0.0.1"), port=cfg.get("bridge_port", 17777), timeout=5.0))
     except OSError as exc:
+        pool_fut.add_done_callback(lambda f: f.cancelled() or f.exception() or f.result().close())
         raise ConnectionError("Can't reach the game. Start Boomerang Fu with the BfuBridge mod (port 17777).") from exc
     client.sock.settimeout(None)
     q: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
@@ -289,10 +291,29 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     # Start from a clean main menu: clear any unlock popup, quit whatever match/lobby is up.
     # (start_match straight from a finished match's leftover lobby never launches.)
     settle = 0.05 if cfg.get("mock") else 1.0
-    client.send({"cmd": "continue_round"})
-    await asyncio.sleep(settle)
-    client.send({"cmd": "stop_match"})
-    await asyncio.sleep(3.5 * settle)
+
+    def _pong() -> dict[str, Any]:
+        client.send({"cmd": "ping"})
+        while True:
+            m = client.recv()
+            if m is None or m.get("type") == "pong":
+                return m or {}
+
+    def _idle(p: dict[str, Any]) -> bool:
+        # main menu with no level loaded: nothing to clear, start_match launches straight away
+        return p.get("game_state") == "Menu" and not p.get("loaded_levels") and not p.get("current_scene")
+
+    p0 = await loop.run_in_executor(None, _pong)
+    if not _idle(p0):
+        client.send({"cmd": "continue_round"})
+        await asyncio.sleep(0.3 * settle)
+        client.send({"cmd": "stop_match"})
+        # wait for the quit to land instead of a fixed 3.5 s (cap as before)
+        t_end = time.time() + 3.5 * settle
+        await asyncio.sleep(0.5 * settle)
+        while time.time() < t_end and not _idle(await loop.run_in_executor(None, _pong)):
+            await asyncio.sleep(0.2 * settle)
+        await asyncio.sleep(0.3 * settle)
     client.send({"cmd": "start_match", "bots": n, "difficulty": "hard", "powerups": cfg["powerups"],
                  "homing": True, "score_goal": cfg["score_goal"], "record": False, "showcase": False,
                  # default: the sim's own sudden-death start (what every bot trained with)
@@ -447,7 +468,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                 aid = resolve_arena_id(scene)
                 arena = load_arena_dict(aid)
                 conv = BridgeObsConverter(arena, constants_dict=constants)
-                await asyncio.to_thread(pool.set_arena, aid)
+                await asyncio.to_thread((await pool_fut).set_arena, aid)
             if conv is None:
                 continue
             players = {int(p["slot"]): p for p in msg.get("players", []) if "slot" in p}
@@ -463,12 +484,12 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                     aid = real
                     arena = load_arena_dict(aid)
                     conv = BridgeObsConverter(arena, constants_dict=constants)
-                    await asyncio.to_thread(pool.set_arena, aid)
+                    await asyncio.to_thread((await pool_fut).set_arena, aid)
                 in_round, cur_round, alive, over_for = True, r, [True] * n, 0
                 elim, round_scores0, killer_of, game_kills = [], list(scores), {}, [0] * n
                 moved, spawn_pos = False, None
                 round_t0, play_t0, last_death_at = now, None, None
-                await asyncio.to_thread(pool.reset)
+                await asyncio.to_thread((await pool_fut).reset)
                 await send({"type": "round_init", "round": r, "arena": arena,
                             "frame": bridge_tick_to_replay_frame(msg, conv), "scores": scores,
                             "names": cfg["names"], "score_goal": cfg["score_goal"], "leader": None,
@@ -503,7 +524,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                 ks = pd.get("killer_slot")
                 if not alive[s] and isinstance(ks, int) and 0 <= ks < n and ks != s:
                     killer_of[s] = ks  # fallback for older mods; misses melee kills
-            acts = await asyncio.to_thread(pool.act, msg, list(alive))
+            acts = await asyncio.to_thread((await pool_fut).act, msg, list(alive))
             for s, act in enumerate(acts):
                 client.send(sim_action_to_bridge_cmd(act, slot=s, tick=tick, prev_state=prev[s],
                                                      delay_ticks=LIVE_DELAY_TICKS, box_rot_deg=conv.box_rot_deg,
@@ -529,7 +550,10 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             client.send({"cmd": "release_control"})
             client.send({"cmd": "stop_match"})
         client.close()
-        pool.close()
+        if pool_fut.done() and not pool_fut.cancelled() and pool_fut.exception() is None:
+            pool_fut.result().close()
+        else:
+            pool_fut.add_done_callback(lambda f: f.cancelled() or f.exception() or f.result().close())
 
 
 async def handle_ws_botmatch(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
