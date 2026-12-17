@@ -202,6 +202,8 @@ export class BotMatchController {
       b.classList.toggle('active', b.dataset.sub === sub),
     );
     this.realBtn?.classList.toggle('hidden', sub !== 'watch');
+    // e.g. Batch has no human seat (only once the roster is loaded: an empty one would reset the picks)
+    if (this.playersEl && this.bots.length) this.renderPlayers();
     const hint = this.sidebar.querySelector('.bm-sub-hint') as HTMLDivElement;
     hint.textContent =
       sub === 'watch'
@@ -339,6 +341,7 @@ export class BotMatchController {
 
   private start(): void {
     this.stop();
+    this.fixChars(); // a previous real-game match may have shown the game's own characters
     const msg = this.startMsg();
     const players = msg.players as string[];
     const nh = players.filter((s) => s === 'human').length;

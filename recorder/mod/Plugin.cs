@@ -262,7 +262,9 @@ namespace BfuBridge
 
                 case "start_match":
                 {
-                    int bots = Mathf.Clamp(msg.Value<int?>("bots") ?? 4, 0, 6);  // 0-1 allowed when humans join too
+                    int humansReq = Mathf.Clamp(msg.Value<int?>("humans") ?? 0, 0, 4);
+                    // with humans joining, 0-1 bots is fine; a bots-only match needs 2+ (lobby has 6 seats)
+                    int bots = Mathf.Clamp(msg.Value<int?>("bots") ?? 4, humansReq > 0 ? 0 : 2, 6 - humansReq);
                     string diffStr = msg.Value<string>("difficulty") ?? "medium";
                     string mapName = msg.Value<string>("map");
                     bool powerups = msg.Value<bool?>("powerups") ?? false;
@@ -285,7 +287,7 @@ namespace BfuBridge
                     var charsArr = msg["characters"] as JArray;
                     string[] chars = charsArr != null ? charsArr.Select(x => (string)x).ToArray() : null;
                     // humans: controller players who join in the game's own lobby before the bots are added
-                    int humans = Mathf.Clamp(msg.Value<int?>("humans") ?? 0, 0, 4);
+                    int humans = Mathf.Clamp(humansReq, bots >= 2 ? 0 : 2 - bots, 4);
                     StartCoroutine(StartBotMatchRoutine(newMatchId, bots, diffStr, mapName, powerups, homing, scoreGoal, chars, humans));
                     Server.SendLine(client, JsonConvert.SerializeObject(new {
                         type = "ok",
@@ -304,7 +306,8 @@ namespace BfuBridge
 
                 case "stop_match":
                 {
-                    LobbyWaitingForHumans = 0;  // cancels a lobby still waiting for humans
+                    LobbyWaitMatchId = -1;  // cancels a lobby still waiting for humans
+                    LobbyWaitingForHumans = 0;
                     Recorder.StopRound();
                     var ui = Singleton<UIManager>.Instance;
                     if (ui != null)
@@ -535,19 +538,26 @@ namespace BfuBridge
                     // Show the real lobby: each human presses A/Jump on a controller to join, picks a
                     // character and readies up. Bots are added after (the lobby drops bots while nobody is
                     // selecting). Ticks/pong report game_state "Menu" + lobby_humans_ready meanwhile.
-                    ui.PushMenu(lobby);
+                    if (ui.GetCurrentMenu() != lobby) ui.PushMenu(lobby);
                     lobby.ResetAllPlayers();
+                    // owned by this match id: an older routine still unwinding can't clear a newer wait
+                    LobbyWaitMatchId = matchId;
                     LobbyWaitingForHumans = humans;
+                    LobbyHumansReady = 0;
                     float giveUp = Time.realtimeSinceStartup + 300f;
-                    while (Time.realtimeSinceStartup < giveUp && MatchId == matchId && LobbyWaitingForHumans > 0)
+                    while (Time.realtimeSinceStartup < giveUp && MatchId == matchId && LobbyWaitMatchId == matchId)
                     {
                         LobbyHumansReady = lobby.uiPlayers.Count(u => u.playerType == PlayerType.Human && u.readyState == UILobbyPlayer.ReadyState.Ready);
                         if (LobbyHumansReady >= humans) break;
                         yield return new WaitForSecondsRealtime(0.1f);
                     }
-                    bool cancelled = LobbyWaitingForHumans == 0;  // stop_match while waiting
-                    LobbyWaitingForHumans = 0;
-                    if (MatchId != matchId || cancelled || LobbyHumansReady < humans)
+                    bool mine = LobbyWaitMatchId == matchId;  // false: stop_match or a newer match took over
+                    if (mine)
+                    {
+                        LobbyWaitMatchId = -1;
+                        LobbyWaitingForHumans = 0;
+                    }
+                    if (!mine || MatchId != matchId || LobbyHumansReady < humans)
                     {
                         Log.LogInfo("Lobby wait ended without the humans (stopped or timed out).");
                         yield break;
@@ -562,6 +572,7 @@ namespace BfuBridge
         }
 
         public static int LobbyWaitingForHumans;
+        public static int LobbyWaitMatchId = -1;
         public static int LobbyHumansReady;
 
         static string NormCharName(string s) => new string((s ?? "").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
@@ -584,7 +595,8 @@ namespace BfuBridge
             {
                 var cell = lobby.characterGridCells[i];
                 if (chars[i] != null && NormCharName(chars[i].characterType.ToString()) == want
-                    && cell.selectionState != UICharacterGridCell.SelectionState.Selected)
+                    && cell.selectionState != UICharacterGridCell.SelectionState.Selected
+                    && cell.lockState != UICharacterGridCell.LockState.Locked)
                     return cell;
             }
             Log.LogWarning($"Character '{name}' not available; using a random one.");

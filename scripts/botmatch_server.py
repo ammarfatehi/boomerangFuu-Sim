@@ -342,11 +342,18 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     settle = 0.05 if cfg.get("mock") else 1.0
 
     def _pong() -> dict[str, Any]:
-        client.send({"cmd": "ping"})
-        while True:
-            m = client.recv()
-            if m is None or m.get("type") == "pong":
-                return m or {}
+        # bounded: the bridge stops answering when the game window is in the background
+        client.sock.settimeout(2.0 * settle + 0.5)
+        try:
+            client.send({"cmd": "ping"})
+            while True:
+                m = client.recv()
+                if m is None or m.get("type") == "pong":
+                    return m or {}
+        except (OSError, ValueError):
+            return {}  # unknown state: do the full clean-up below
+        finally:
+            client.sock.settimeout(None)
 
     def _idle(p: dict[str, Any]) -> bool:
         # main menu with no level loaded: nothing to clear, start_match launches straight away
@@ -486,8 +493,9 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             if msg.get("type") == "tick":
                 last_own_tick = time.time()
             now = time.time()
-            if now - last_own_tick > (OWN_TICK_STALL_S + (300.0 if human_cfg else 0.0)) and want_mid is not None:
-                raise TimeoutError(f"No ticks from our match for {OWN_TICK_STALL_S:.0f} s; the game is stuck "
+            stall_s = OWN_TICK_STALL_S + (300.0 if human_cfg else 0.0)  # + the lobby wait for humans
+            if now - last_own_tick > stall_s and want_mid is not None:
+                raise TimeoutError(f"No ticks from our match for {stall_s:.0f} s; the game is stuck "
                                    "or another client is driving it.")
             if msg.get("type") == "pong" and in_round and "scores" in msg:
                 # ticks stopped mid-round (round-end / match-end screen): take the result from the game itself

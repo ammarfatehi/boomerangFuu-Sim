@@ -425,6 +425,8 @@ class SpectatorApp {
       const typing =
         target instanceof HTMLInputElement && !['checkbox', 'range', 'button', 'radio'].includes(target.type);
       if (typing) return;
+      // Bot Match: keys belong to a human seat (humanInput.ts), never to the replay hotkeys
+      if (this.mode === 'botmatch') return;
       // In Live Playtest the keyboard always drives the fighter: a dropdown, toggle or button
       // that kept focus after a click used to swallow every key (or re-trigger on Space).
       if (this.mode === 'playtest' && target && target !== document.body) {

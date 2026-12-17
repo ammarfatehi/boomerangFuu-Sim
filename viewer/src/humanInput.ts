@@ -24,7 +24,10 @@ export class HumanInput {
 
   private onDown = (e: KeyboardEvent): void => {
     const t = e.target as HTMLElement | null;
-    if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
+    if (t && (t.tagName === 'TEXTAREA' || (t instanceof HTMLInputElement && !['checkbox', 'range', 'button', 'radio'].includes(t.type))))
+      return; // typing in a text field
+    // a dropdown/button keeping focus after a click would eat arrows/Space (and Space would re-click it)
+    if (t && t !== document.body) (document.activeElement as HTMLElement | null)?.blur?.();
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     if (!this.keys.has(e.code)) {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dashLatch = true;
@@ -46,6 +49,7 @@ export class HumanInput {
     window.addEventListener('keydown', this.onDown);
     window.addEventListener('keyup', this.onUp);
     window.addEventListener('blur', this.onBlur);
+    (document.activeElement as HTMLElement | null)?.blur?.();
     this.timer = window.setInterval(() => this.pump(), POLL_MS);
   }
 
