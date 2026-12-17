@@ -470,6 +470,7 @@ namespace BfuBridge
                     killer_slot = killerSlot >= 0 ? (int?)killerSlot : null,
                     killer_id = killerPlayer != null ? (int?)killerPlayer.playerID : null,
                     killer_type = killerTypeStr,
+                    kills_this_round = p.killsThisRound,  // the game's own tally (melee attribution clears within a frame)
                     death_type = deathTypeStr,
                     input_enabled = p.playerInput != null && p.playerInput.inputIsEnabled,
                     inp = new {
