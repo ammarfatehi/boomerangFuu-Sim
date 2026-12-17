@@ -719,7 +719,8 @@ def main() -> None:
     ap.add_argument("--save-baseline", action="store_true", help=f"write metrics to {BASELINE.name}")
     ap.add_argument("--check", action="store_true", help="exit 1 if any metric is worse than the baseline")
     args = ap.parse_args()
-    files = args.files or sorted(glob.glob(str(REPO / "recordings/*.jsonl")))
+    # sorted: --max caps windows, so input order would otherwise change which windows are scored
+    files = sorted(args.files) if args.files else sorted(glob.glob(str(REPO / "recordings/*.jsonl")))
     s = run(files, args.n, args.stride, args.max)
 
     print(f"{s['windows']} windows x {s['n']} ticks (free-run, recorded inputs only)")
