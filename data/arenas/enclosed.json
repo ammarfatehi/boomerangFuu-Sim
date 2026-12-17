@@ -21,7 +21,8 @@
       "radius": 0.2848,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.25
     },
     {
       "type": "circle",
@@ -30,7 +31,8 @@
       "radius": 0.2848,
       "tag": "perimeter_bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.95
     },
     {
       "type": "circle",
@@ -39,7 +41,8 @@
       "radius": 0.2848,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.25
     },
     {
       "type": "circle",
@@ -48,7 +51,8 @@
       "radius": 0.2848,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.25
     },
     {
       "type": "circle",
@@ -57,7 +61,8 @@
       "radius": 0.2506,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.39
     },
     {
       "type": "circle",
@@ -84,7 +89,8 @@
       "radius": 0.1994,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 1.31
     },
     {
       "type": "circle",
@@ -93,7 +99,8 @@
       "radius": 0.1994,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 1.31
     },
     {
       "type": "polygon",

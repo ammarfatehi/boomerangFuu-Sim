@@ -15,8 +15,8 @@ from scripts.validate_agent import validate_agent_instance
 from training.agents import agent_obs_version, obs_dim_for_version
 from training.bridge_obs import BridgeObsConverter, load_arena_dict, load_game_constants
 
-# sha256 of the float32 bytes of _rollout(SimCore v1) (updated after Update-phase CooldownAttack/Aim timer parity fix).
-V1_GOLDEN_SHA256 = "b740c3c8811e7cf6204090faaab2c543452c9b98d3150d9d4f013e33059f451c"
+# sha256 of the float32 bytes of _rollout(SimCore v1) (updated after Box2D TOI poly slop, pre-Update parry, pos_z, and CooldownAttack fixes).
+V1_GOLDEN_SHA256 = "0a18107c9928a52f5eb699767fbbcb3419f7eb29870a6891b8d0be42c8e08536"
 
 
 def _actions(rng: np.random.Generator, step: int) -> np.ndarray:

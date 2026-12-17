@@ -896,8 +896,10 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             pb_by_slot_ = {int(p["slot"]): p for p in b["players"]}
             slashers_a = [p for p in a["players"]
                           if p.get("state") == "Alive" and p.get("is_attacking")]
+            # Actor.cs:1861: an Update()-started slash that parries during Disc.FixedUpdate() has
+            # is_attacking=True and melee_timer=0.0 at tick b while launching the disc >500 wu/s.
             slashers_b = [p for p in b["players"]
-                          if p.get("state") == "Alive" and p.get("is_attacking") and float(p.get("melee_timer", 0)) > 0]
+                          if p.get("state") == "Alive" and p.get("is_attacking")]
             a_mov = {int(d["id"]): d.get("movement") for d in a.get("discs", [])}
 
             def _is_knock_disc(d_: dict[str, Any]) -> bool:
