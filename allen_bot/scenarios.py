@@ -1,7 +1,7 @@
 """D51: solo map-interaction scenario arenas (training only).
 
 Each arena: one player spawns inside a walled room; sudden death starts at `sd_start_s` and shrinks
-toward a fixed target OUTSIDE the room (the final 5.7 x 5.7 pd box never overlaps the room), so the
+toward a fixed target OUTSIDE the room (D53: beyond the door, beside the room or behind it) (the final 5.7 x 5.7 pd box never overlaps the room), so the
 only way to survive is to get out. The door is blocked by:
   gate   - a moving wall; a switch inside the room (slash it, or hit it with a disc) slides it open
   boxes  - breakable props (slash / disc / dash through)
@@ -46,11 +46,23 @@ def make_scenario(seed: int, kind: str) -> dict:
     k = int(rng.integers(4))
     hw = HALF_W if k % 2 == 0 else HALF_H  # room is built in a frame that is rotated back by k
     hh = HALF_H if k % 2 == 0 else HALF_W
-    rw, rh = float(rng.uniform(3.0, 4.5)), float(rng.uniform(3.0, 4.5))  # room half sizes
-    # room on the left part, target on the right part, door on the right wall (rotated later)
-    lo, hi = -hw + rw + 0.8, hw - 2 * FINAL_HALF - 2.0 - rw  # leave room for the final box right of the door
+    rw, rh = float(rng.uniform(3.0, 4.0)), float(rng.uniform(3.0, 4.0))  # room half sizes
+    F = FINAL_HALF
+    # D53: the safe spot is beyond the door, beside the room, or behind it, so drifting toward the door
+    # does not track the shrinking zone; exiting may mean walking away from safety first.
+    tside = ("front", "side", "behind")[int(rng.integers(3))]
+    sgn = 1.0 if rng.random() < 0.5 else -1.0  # which side for "side"; which way round for "behind"
+    if tside == "front":  # door on the right wall (x1), target right of the room
+        lo, hi = -hw + rw + 0.8, hw - 2 * F - 2.0 - rw
+        ylo, yhi = -hh + rh + 1.0, hh - rh - 1.0
+    elif tside == "side":  # target above (sgn=+1) or below the room; need space for the final box there
+        lo, hi = -hw + rw + 1.5, hw - rw - 2.5
+        ylo, yhi = (-hh + rh + 1.0, hh - rh - 2 * F - 1.5) if sgn > 0 else (-hh + rh + 2 * F + 1.5, hh - rh - 1.0)
+    else:  # behind: target left of the room, route loops round its top or bottom
+        lo, hi = -hw + rw + 2 * F + 1.5, hw - rw - 2.5
+        ylo, yhi = -hh + rh + 2.4, hh - rh - 2.4
     rcx = float(rng.uniform(lo, max(lo, hi)))
-    rcy = float(rng.uniform(-hh + rh + 1.0, hh - rh - 1.0))
+    rcy = float(rng.uniform(ylo, max(ylo, yhi)))
     dy = float(rng.uniform(-rh + DOOR_HALF + 0.3, rh - DOOR_HALF - 0.3))  # door offset on the right wall
     x0, x1, y0, y1 = rcx - rw, rcx + rw, rcy - rh, rcy + rh
     walls = [
@@ -64,15 +76,18 @@ def make_scenario(seed: int, kind: str) -> dict:
     props, moving, switches = [], [], []
     door_c = (x1, rcy + dy)
     if kind == "gate":
+        gdir = 1.0 if tside == "front" else -sgn  # D53: the open gate slides away from the route round the room
         walls.append(_obb(door_c[0], door_c[1], WALL_T, DOOR_HALF + 0.05, tag="moving_wall", interactive=False))
         moving.append({"wall_index": len(walls) - 1, "positions": [{"x": door_c[0], "y": door_c[1]},
-                                                                      {"x": door_c[0] + 2 * WALL_T + 0.05, "y": door_c[1] + 2 * DOOR_HALF + 0.3}],
+                                                                      {"x": door_c[0] + 2 * WALL_T + 0.05, "y": door_c[1] + gdir * (2 * DOOR_HALF + 0.3)}],
                        "move_dur": 0.6, "pre_move_dur": 0.2})
         side = rng.integers(3)  # switch against the top, bottom or left wall, inside the room
+        far = rng.random() < 2 / 3  # D53: 2/3 of gates keep the switch in the back 40% of the room
+        sxh = x0 + 1 + 0.4 * (x1 - x0 - 2) if far else x1 - 1
         if side == 0:
-            sx, sy, ux, uy = float(rng.uniform(x0 + 1, x1 - 1)), y1 - WALL_T - 0.6, 0.0, -1.0
+            sx, sy, ux, uy = float(rng.uniform(x0 + 1, sxh)), y1 - WALL_T - 0.6, 0.0, -1.0
         elif side == 1:
-            sx, sy, ux, uy = float(rng.uniform(x0 + 1, x1 - 1)), y0 + WALL_T + 0.6, 0.0, 1.0
+            sx, sy, ux, uy = float(rng.uniform(x0 + 1, sxh)), y0 + WALL_T + 0.6, 0.0, 1.0
         else:
             sx, sy, ux, uy = x0 + WALL_T + 0.6, float(rng.uniform(y0 + 1, y1 - 1)), 1.0, 0.0
         switches.append({"x": sx, "y": sy, "up_x": ux, "up_y": uy,
@@ -87,8 +102,21 @@ def make_scenario(seed: int, kind: str) -> dict:
                                     "is_interactive": True, "is_oob": False},
                           "blocks_movement": True, "blocks_boomerang": True, "breaks_on": ["slash", "boomerang", "dash"]})
     spawns = [{"x": float(rng.uniform(x0 + 0.8, x1 - 0.8)), "y": float(rng.uniform(y0 + 0.8, y1 - 0.8))} for _ in range(6)]
-    tx = float(rng.uniform(x1 + FINAL_HALF + 1.0, hw - FINAL_HALF))
-    ty = float(rng.uniform(-hh + FINAL_HALF, hh - FINAL_HALF))
+    ex = (x1 + 1.5, rcy + dy)  # just outside the door
+    if tside == "front":
+        tx = float(rng.uniform(x1 + F + 1.0, hw - F))
+        ty = float(rng.uniform(-hh + F, hh - F))
+        route = [ex]
+    elif tside == "side":
+        ty = float(rng.uniform(y1 + F + 1.0, hh - F)) if sgn > 0 else float(rng.uniform(-hh + F, y0 - F - 1.0))
+        tx = float(rng.uniform(max(-hw + F, x0 - 2.0), min(hw - F, x1 + 2.0)))
+        route = [ex, (x1 + 1.5, y1 + 1.5 if sgn > 0 else y0 - 1.5)]
+    else:
+        tx = float(rng.uniform(-hw + F, x0 - F - 1.0))
+        ty = float(rng.uniform(-hh + F, hh - F))
+        cy = y1 + 1.2 if sgn > 0 else y0 - 1.2
+        route = [ex, (x1 + 1.5, cy), (x0 - 1.5, cy)]
+    route.append((tx, ty))
 
     # rotate everything by k * 90 degrees
     walls = [_rot_shape(w, k) for w in walls]
@@ -102,7 +130,8 @@ def make_scenario(seed: int, kind: str) -> dict:
         s["shape"] = _rot_shape(s["shape"], k)
     spawns = [dict(zip("xy", _rot(q["x"], q["y"], k))) for q in spawns]
     tx, ty = _rot(tx, ty, k)
-    meta = {"kind": kind, "door": list(_rot(door_c[0], door_c[1], k)), "door_out": list(_rot(1.0, 0.0, k)),
+    route = [list(_rot(px, py, k)) for px, py in route]
+    meta = {"kind": kind, "tside": tside, "route": route, "door": list(_rot(door_c[0], door_c[1], k)), "door_out": list(_rot(1.0, 0.0, k)),
             "switch": [switches[0]["x"], switches[0]["y"]] if switches else None, "target": [tx, ty]}
     return {
         "_meta": meta,
@@ -110,7 +139,7 @@ def make_scenario(seed: int, kind: str) -> dict:
         "bounds": {"min_x": -HALF_W, "max_x": HALF_W, "min_y": -HALF_H, "max_y": HALF_H},
         "solid_walls": walls, "breakable_props": props, "lethal_hazards": [], "floor_shapes": [], "wet_floor_shapes": [],
         "player_spawns": spawns, "powerup_spawns": [], "moving_walls": moving, "switches": switches, "teleportals": [],
-        "scenario": {"sd_start_s": float(rng.uniform(1.0, 4.0)), "target_x": tx, "target_y": ty, "max_s": 18.0},
+        "scenario": {"sd_start_s": float(rng.uniform(3.0, 6.0)) + (1.5 if tside == "behind" else 0.0), "target_x": tx, "target_y": ty, "max_s": 18.0},
     }
 
 
