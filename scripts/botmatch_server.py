@@ -239,6 +239,9 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
 
 
 # ---------------------------------------------------------------------------- watched match: real game
+OWN_TICK_STALL_S = 180.0  # menus between rounds can run ~20 s; 3 min with no tick is a hang
+
+
 async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str, Any] | None:
     """Drive the Steam game (BfuBridge) with the chosen bots in every slot. The game plays its own
     round-end/scoreboard/next-map/READY-GO sequence; we mirror ticks to the viewer and keep score."""
@@ -317,6 +320,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     last_msg_at = time.time()
     last_continue = 0.0
     done_match = False
+    last_own_tick = time.time()
     want_mid = None  # match_id from the start_match ack (older mods send none: accept every tick)
 
     async def finish_round(game_scores: list[int] | None = None) -> None:
@@ -384,10 +388,20 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                 raise ConnectionError("The game closed the bridge connection.")
             if msg.get("type") == "ok" and msg.get("cmd") == "start_match":
                 want_mid = msg.get("match_id")
+            mid = msg.get("match_id") if msg.get("type") in ("tick", "pong") else None
+            if isinstance(mid, int) and isinstance(want_mid, int) and mid > want_mid:
+                # someone else sent start_match on the same bridge: our match no longer exists
+                raise ConnectionError(f"Another client took over the game bridge (match {mid} replaced ours, "
+                                      f"{want_mid}). Run only one controller against the game at a time.")
             if msg.get("type") == "tick" and "match_id" in msg and (want_mid is None or msg["match_id"] != want_mid):
                 # a late tick from the match we just stopped (the mod tags ticks per start_match)
                 continue
+            if msg.get("type") == "tick":
+                last_own_tick = time.time()
             now = time.time()
+            if now - last_own_tick > OWN_TICK_STALL_S and want_mid is not None:
+                raise TimeoutError(f"No ticks from our match for {OWN_TICK_STALL_S:.0f} s; the game is stuck "
+                                   "or another client is driving it.")
             if msg.get("type") == "pong" and in_round and "scores" in msg:
                 # ticks stopped mid-round (round-end / match-end screen): take the result from the game itself
                 await finish_round([int(x) for x in msg["scores"]])
