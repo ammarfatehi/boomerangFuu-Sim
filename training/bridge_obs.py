@@ -1231,7 +1231,7 @@ class BridgeObsConverter:
 
         obs[0:4] = v1[0:4]
         self._visible_state(me, ctx["fc"], ctx["fs"], obs, 4)
-        obs[14] = float(me.get("id", slot))
+        obs[14] = float(slot)  # the sim's own index is the seat (the game's playerID is 1-based)
 
         for i, (dead_flag, _, p_slot, ox, oy, o) in enumerate(ctx["others"][: NUM_PLAYERS - 1]):
             off = 15 + i * 16
@@ -1245,9 +1245,12 @@ class BridgeObsConverter:
             ofc_raw, ofs_raw = _extract_facing_vec(o)
             ofc, ofs = self._to_arena_vec(ofc_raw, ofs_raw, 1.0, coords_in_pd)
             self._visible_state(o, ofc, ofs, obs, off + 5)
-            obs[off + 15] = float(o.get("id", p_slot))
+            obs[off + 15] = float(p_slot)  # seat, as in the sim (game ids are 1-based)
 
         me_pid = ctx["me_player_id"]
+        pid_to_slot = {
+            p.get("id", i): int(p.get("slot", i)) for i, p in enumerate(tick_msg.get("players", []))
+        }
         discs = ctx["discs"][:MAX_BOOMERANGS]
         for i in range(MAX_BOOMERANGS):
             off = 95 + i * 12
@@ -1265,7 +1268,10 @@ class BridgeObsConverter:
             obs[off + 6] = 1.0
             owner = d.get("owner_id", -1)
             obs[off + 7] = 1.0 if owner == me_pid else 0.0
-            obs[off + 8] = float(owner if owner is not None else -1)
+            # the sim's owner is a seat (0..5); the game's playerID is 1-based: map it through the
+            # tick's players (an unknown owner keeps its raw id, -1 stays -1)
+            owner_slot = pid_to_slot.get(owner, owner) if owner is not None else -1
+            obs[off + 8] = float(owner_slot if owner_slot is not None else -1)
             obs[off + 9] = v1[vo + 5]
             movement = str(d.get("movement", d.get("state", ""))).strip().lower()
             obs[off + 10] = 1.0 if movement == "dropped" else 0.0
