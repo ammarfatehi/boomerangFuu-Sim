@@ -806,10 +806,67 @@ namespace BfuBridge
         }
 
         [HarmonyPatch(typeof(Disc), "FixedUpdate")]
+        [HarmonyPrefix]
+        private static void Disc_FixedUpdate_Prefix(Disc __instance)
+        {
+            StateSnapshot.RecordDiscFixedStart(__instance);
+        }
+
+        [HarmonyPatch(typeof(Disc), "FixedUpdate")]
         [HarmonyPostfix]
         private static void Disc_FixedUpdate_Postfix(Disc __instance)
         {
+            StateSnapshot.InDiscFixedUpdate = false;
             StateSnapshot.RecordDiscFixedStep(__instance);
+        }
+
+        [HarmonyPatch(typeof(Player), "Die", new Type[] { typeof(Actor.DeathType) })]
+        [HarmonyPrefix]
+        private static void Player_Die_Prefix(Player __instance, Actor.DeathType deathType)
+        {
+            StateSnapshot.RecordPlayerDie(__instance, deathType);
+        }
+
+        [HarmonyPatch(typeof(Player), "OnDamageColliderTriggered", new Type[] { typeof(Collider2D) })]
+        [HarmonyPrefix]
+        private static void Player_OnDamageColliderTriggered_Prefix(Player __instance, Collider2D collider)
+        {
+            StateSnapshot.RecordPlayerTrigger("dmg", __instance, collider);
+        }
+
+        [HarmonyPatch(typeof(Player), "OnMeleeColliderTriggered", new Type[] { typeof(Collider2D) })]
+        [HarmonyPrefix]
+        private static void Player_OnMeleeColliderTriggered_Prefix(Player __instance, Collider2D collider)
+        {
+            StateSnapshot.RecordPlayerTrigger("melee", __instance, collider);
+        }
+
+        [HarmonyPatch(typeof(Player), "OnDisarmColliderTriggered", new Type[] { typeof(Collider2D) })]
+        [HarmonyPrefix]
+        private static void Player_OnDisarmColliderTriggered_Prefix(Player __instance, Collider2D collider)
+        {
+            StateSnapshot.RecordPlayerTrigger("disarm", __instance, collider);
+        }
+
+        [HarmonyPatch(typeof(Player), "OnShieldColliderTriggered", new Type[] { typeof(Collider2D) })]
+        [HarmonyPrefix]
+        private static void Player_OnShieldColliderTriggered_Prefix(Player __instance, Collider2D collider)
+        {
+            StateSnapshot.RecordPlayerTrigger("shield", __instance, collider);
+        }
+
+        [HarmonyPatch(typeof(Player), "OnPickupColliderTriggered", new Type[] { typeof(Collider2D) })]
+        [HarmonyPrefix]
+        private static void Player_OnPickupColliderTriggered_Prefix(Player __instance, Collider2D collider)
+        {
+            StateSnapshot.RecordPlayerTrigger("pickup", __instance, collider);
+        }
+
+        [HarmonyPatch(typeof(Disc), "OnTriggerEnter2D", new Type[] { typeof(Collider2D) })]
+        [HarmonyPrefix]
+        private static void Disc_OnTriggerEnter2D_Prefix(Disc __instance, Collider2D collider)
+        {
+            StateSnapshot.RecordDiscTrigger(__instance, collider);
         }
 
         [HarmonyPatch(typeof(TimeKeeper), "SlowMoEffect")]
