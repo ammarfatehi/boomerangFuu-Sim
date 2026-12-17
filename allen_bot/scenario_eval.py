@@ -21,13 +21,16 @@ from allen_bot.scenarios import scenario_jsons
 def scenario_eval(ckpt: str, episodes: int = 300, envs: int = 64, seed: int = 7) -> dict:
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     jsons = scenario_jsons(60, seed=seed)
-    kinds = [json.loads(j)["_meta"]["kind"] for j in jsons]
+    metas = [json.loads(j)["_meta"] for j in jsons]
+    kinds = [m["kind"] for m in metas]
+    tsides = [m.get("tside", "front") for m in metas]  # D53
     env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=1, seed=seed, oob_feats=True, grid_feats=True,
                       arena_jsons=jsons)
     env.shaping_scale = 0.0
     pol = AllenPolicy.from_checkpoint(ckpt, obs_dim=TOTAL_FEAT_DIM_GRID, device=dev, actor_only=True).eval()
     obs = env.reset(seed)
     res: dict[str, list[float]] = {"gate": [], "boxes": [], "open": []}
+    by_side: dict[str, list[float]] = {"front": [], "side": [], "behind": []}
     n, steps = 0, 0
     while n < episodes and steps < 100_000:
         lg = pol.actor_logits(torch.as_tensor(obs, device=dev))
@@ -35,8 +38,10 @@ def scenario_eval(ckpt: str, episodes: int = 300, envs: int = 64, seed: int = 7)
         steps += 1
         for inf in env.pop_infos():
             res[kinds[inf["arena"]]].append(float(inf["win"]))
+            by_side[tsides[inf["arena"]]].append(float(inf["win"]))
             n += 1
     out = {k: f"{100 * np.mean(v):.1f}% (n={len(v)})" for k, v in res.items() if v}
+    out.update({f"safe_{k}": f"{100 * np.mean(v):.1f}%" for k, v in by_side.items() if v})
     out["all"] = f"{100 * np.mean(sum(res.values(), [])):.1f}%"
     return out
 

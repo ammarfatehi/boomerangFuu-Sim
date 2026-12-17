@@ -125,3 +125,14 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - **league_run:** state.json gets `next_round` (atomic write); rerunning the same command skips finished rounds, and inside a round finished jobs skip and half-done ones resume.
 - **RAM:** league_run halves parallel envs by default (`ALLEN_ENVS_SCALE`, 1 = old). Grid scenario phase at 128 envs is ~2.2 GB RSS.
 - Tested: killed a run at step 9216 → rerun continued from 9216 → third run skipped.
+
+## D53 — Harder gate scenarios: far switches, safe spot in any direction
+- **Why:** replays of `runs/d51/scn` (gate 62%): it learned "go to the door and swing". Switch near the door → 83% survival, far → 34%. 26/35 losses never touched the switch; 6 hit it an even number of times (each hit toggles the gate). The safe spot was always beyond the door, so zone shaping and "survive a bit longer" both rewarded drifting toward the door.
+- **Change (scenarios.py):**
+  - 2/3 of gates put the switch in the back 40% of the room; 1/3 anywhere (easy cases to learn what the switch does).
+  - Safe spot direction 1/3 each: beyond the door / beside the room / behind it. Side and behind need a route out the door and round the room (`_meta.route`); behind means walking away from safety first.
+  - Room half-size 3–4 (was 3–4.5) so there is a corridor round it. The open gate slides away from the route side (otherwise it blocked the corridor).
+  - SD starts 3–6 s (was 1–4), +1.5 s for behind.
+  - No distance curriculum and no switch reward: the fixed mix is enough to force it.
+- **Checks:** 9000 layouts geometry-valid (in bounds, final box clear of room). Scripted solver 100% on all kinds and directions (90 layouts); idle 0%.
+- scenario_eval also reports survival by safe-spot direction.
