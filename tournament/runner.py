@@ -186,7 +186,12 @@ def _play_live_match(backend: Any, sched: dict, entrants: dict[str, Entrant], mo
     players: list[str] = sched["players"]
     n = len(players)
     goal = int(cfg.get("score_goal") or cfg.get("rounds_to_win") or 5)
-    res = backend.play_match([entrants[p].spec for p in players], players, sched["arena"], goal)
+    specs = [entrants[p].spec for p in players]
+    try:
+        res = backend.play_match(specs, players, sched["arena"], goal)
+    except TimeoutError as e:  # a stuck game: replay the match once from scratch (stop_match + start_match)
+        print(f"  {e} -- replaying the match once", flush=True)
+        res = backend.play_match(specs, players, sched["arena"], goal)
     rounds = []
     wins = {p: 0 for p in players}
     points = {p: 0 for p in players}
