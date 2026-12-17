@@ -318,6 +318,8 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     over_for = 0
     moved, spawn_pos = False, None
     round_t0 = time.time()
+    play_t0: float | None = None
+    last_death_at: float | None = None
     last_ping = 0.0
     last_msg_at = time.time()
     last_continue = 0.0
@@ -368,7 +370,10 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             gained = [max(game_kills[s], sum(1 for k in killer_of.values() if k == s)) for s in range(n)]
         await send({"type": "round_end", "round": cur_round, "winner": winner, "scores": list(scores),
                     "kills": gained, "elimination_order": list(elim), "match_winner": champ,
-                    "seconds": round(time.time() - round_t0, 1)})
+                    "seconds": round(time.time() - round_t0, 1),
+                    "play_seconds": round(time.time() - play_t0, 1) if play_t0 else None,
+                    # GO -> the last death seen (the round is decided there; the end screen follows)
+                    "decided_seconds": round(last_death_at - play_t0, 1) if play_t0 and last_death_at else None})
         if champ is not None:
             done_match = True
             await send({"type": "match_end", "scores": list(scores), "kills": [0] * n, "winner": champ})
@@ -461,7 +466,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                 in_round, cur_round, alive, over_for = True, r, [True] * n, 0
                 elim, round_scores0, killer_of, game_kills = [], list(scores), {}, [0] * n
                 moved, spawn_pos = False, None
-                round_t0 = now
+                round_t0, play_t0, last_death_at = now, None, None
                 await asyncio.to_thread(pool.reset)
                 await send({"type": "round_init", "round": r, "arena": arena,
                             "frame": bridge_tick_to_replay_frame(msg, conv), "scores": scores,
@@ -480,6 +485,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                     spawn_pos = pos
                 elif pos != spawn_pos:
                     moved = True
+                    play_t0 = now
                 elif now - last_continue > 1.5:
                     client.send({"cmd": "continue_round"})
                     last_continue = now
@@ -487,6 +493,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                 if alive[s] and states[s] in ("Dead", "Falling"):
                     alive[s] = False
                     elim.append(s)
+                    last_death_at = now
             for s in range(n):
                 pd = players.get(s, {})
                 kr = pd.get("kills_this_round")

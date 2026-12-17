@@ -2079,6 +2079,27 @@ impl SimWorld {
         self.stop_aiming(idx, move_mag, throw_held);
     }
 
+    /// LevelManager.GetRandomPointInLevelBounds, in arena units (`d` = world units per arena unit).
+    fn sudden_death_target(&mut self, d: f32) -> (f32, f32) {
+        let b = self.live_bounds.clone();
+        let (hz_r, ob_r) = (3.0 / d, 1.0 / d);
+        let mut p = (0.5 * (b.min_x + b.max_x), 0.5 * (b.min_y + b.max_y));
+        for _ in 0..8 {
+            let x = self.rng.gen_range(b.min_x..=b.max_x);
+            let y = self.rng.gen_range(b.min_y..=b.max_y);
+            p = (x, y);
+            let near_hazard = self.is_point_on_hazard(x, y)
+                || (0..8).any(|k| {
+                    let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                    self.is_point_on_hazard(x + hz_r * a.cos(), y + hz_r * a.sin())
+                });
+            if !near_hazard && !self.overlaps_any_solid_wall(x, y, ob_r) {
+                return p;
+            }
+        }
+        p
+    }
+
     fn overlaps_any_solid_wall(&self, px: f32, py: f32, r: f32) -> bool {
         for wall in &self.arena.solid_walls {
             if circle_shape_mtv(px, py, r, wall).is_some() {
@@ -5692,11 +5713,15 @@ impl SimWorld {
             let half_target = (LEVEL_BOUNDARY_SHRUNK_WIDTH_WU * 0.5) / d;
             let hx = half_target.min(self.sd_start_bounds.width() * 0.5);
             let hy = half_target.min(self.sd_start_bounds.height() * 0.5);
-            let cx = self.zone_center_x.clamp(
+            // GameManager: StartShrinkingLevelBoundary(GetRandomPointInLevelBounds()) -- up to 8 uniform
+            // tries inside the current boundary, keeping the first clear of hazards (3 wu) and
+            // obstacles (1 wu); then LevelManager clamps it so the shrunk box stays inside the level.
+            let (tx, ty) = self.sudden_death_target(d);
+            let cx = tx.clamp(
                 self.sd_start_bounds.min_x + hx,
                 self.sd_start_bounds.max_x - hx,
             );
-            let cy = self.zone_center_y.clamp(
+            let cy = ty.clamp(
                 self.sd_start_bounds.min_y + hy,
                 self.sd_start_bounds.max_y - hy,
             );
