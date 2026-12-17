@@ -335,10 +335,17 @@ def main() -> None:
     ap.add_argument("--critic-warmup-updates", type=int, default=0)
     ap.add_argument("--save-every-steps", type=int, default=4_000_000,
                     help="Save milestone ckpt_XM.pt every N decisions (0 disables)")
+    ap.add_argument("--resume-every-steps", type=int, default=1_000_000,
+                    help="Write <out>/resume.pt (weights+optimizers+counters) every N decisions; a rerun with the same "
+                         "--out continues from it. A finished run (final.pt present) is skipped.")
+    ap.add_argument("--no-resume", action="store_true", help="Ignore resume.pt / final.pt and train from scratch")
     args = ap.parse_args()
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    if not args.no_resume and (out / "final.pt").exists():
+        print(f"resume: {out}/final.pt exists, run already finished; skipping", flush=True)
+        return
     (out / "args.json").write_text(json.dumps(vars(args), indent=2))
 
     torch.manual_seed(args.seed)
@@ -442,6 +449,25 @@ def main() -> None:
     next_save = args.save_every_steps if args.save_every_steps > 0 else float("inf")
     recent: list[dict] = []
     t0 = time.time()
+    resume_path = out / "resume.pt"
+    next_resume = args.resume_every_steps if args.resume_every_steps > 0 else float("inf")
+
+    def _save_resume() -> None:
+        tmp = resume_path.with_suffix(".pt.tmp")
+        torch.save({"policy": policy.state_dict(), "actor_opt": actor_opt.state_dict(),
+                    "critic_opt": critic_opt.state_dict(), "global_step": global_step, "update": update,
+                    "best_score": best_score, "next_eval": next_eval, "next_save": next_save,
+                    "next_resume": next_resume}, tmp)
+        tmp.replace(resume_path)  # atomic: a crash mid-write never corrupts the last good resume point
+
+    if not args.no_resume and resume_path.exists():
+        rs = torch.load(resume_path, map_location=device, weights_only=False)
+        policy.load_state_dict(rs["policy"])
+        actor_opt.load_state_dict(rs["actor_opt"])
+        critic_opt.load_state_dict(rs["critic_opt"])
+        global_step, update, best_score = rs["global_step"], rs["update"], rs["best_score"]
+        next_eval, next_save, next_resume = rs["next_eval"], rs["next_save"], rs["next_resume"]
+        print(f"resume: continuing {out} from step {global_step} (update {update})", flush=True)
 
     def _save_critic(cur_step: int) -> None:
         bundle = policy.critic_bundle(critic_opt=critic_opt, steps_trained=critic_steps_prior + cur_step)
@@ -586,6 +612,10 @@ def main() -> None:
 
             log_f.write(json.dumps(rec) + "\n")
             log_f.flush()
+
+            if global_step >= next_resume:
+                next_resume += args.resume_every_steps
+                _save_resume()
 
     torch.save(policy.state_dict(), out / "final.pt")
     _save_critic(global_step)
