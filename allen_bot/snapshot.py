@@ -35,6 +35,10 @@ class SnapshotPool:
     def add(self, state_dict) -> None:
         net = copy.deepcopy(self.template)
         net.load_state_dict(state_dict)
+        self.add_net(net)
+
+    def add_net(self, net) -> None:
+        """D50: add an already-built net (pool members may differ in width/depth from the learner)."""
         net.eval()
         for p in net.parameters():
             p.requires_grad_(False)

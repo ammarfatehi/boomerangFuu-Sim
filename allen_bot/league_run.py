@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 PY = sys.executable
+CRITIC = "runs/shared_critic_v2_r2.pt"  # D50: --critic (wide net needs its own bundle)
 EXTRA_TRAIN: list[str] = []  # --extra-train args appended to every train_ppo run (e.g. D47 --sd-curriculum)
 SCORE_REWARD = ["death=-0.15", "unarmed_death=-0.05", "throw_cost=0", "kill=0.333"]
 PATIENT_REWARD = ["death=-0.5", "unarmed_death=-0.15", "throw_cost=0", "kill=0.333"]
@@ -72,6 +73,7 @@ def duel(a: str, b: str, episodes: int) -> dict:
 
 
 def main() -> None:
+    global CRITIC
     ap = argparse.ArgumentParser()
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--start-main", default="runs/ppo_v2_ft5/final.pt")
@@ -83,8 +85,10 @@ def main() -> None:
     ap.add_argument("--start-round", type=int, default=1)
     ap.add_argument("--extra-reward", nargs="*", default=[], help="KEY=VAL appended to every run's reward (e.g. D46 nav)")
     ap.add_argument("--extra-train", default="", help="extra train_ppo args, one string (e.g. '--sd-curriculum 0.3 0 20')")
+    ap.add_argument("--critic", default=CRITIC, help="Shared long-lived critic bundle (D50: per net size)")
     args = ap.parse_args()
     EXTRA_TRAIN.extend(args.extra_train.split())
+    CRITIC = args.critic
     global SCORE_REWARD, PATIENT_REWARD
     SCORE_REWARD = SCORE_REWARD + list(args.extra_reward)
     PATIENT_REWARD = PATIENT_REWARD + list(args.extra_reward)
@@ -109,17 +113,17 @@ def main() -> None:
             new_expl.append(args.round1_ea)
         else:
             jobs["EA"] = train_cmd(str(rd / "EA"), main_prev, [main_prev], None, SCORE_REWARD, args.expl_steps,
-                                   True, "runs/shared_critic_v2_r2.pt", str(rd / "critic_EA.pt"), 0.003)
+                                   True, CRITIC, str(rd / "critic_EA.pt"), 0.003)
             new_expl.append(str(rd / "EA" / "final.pt"))
         jobs["EB"] = train_cmd(str(rd / "EB"), main_prev, [main_prev], None, PATIENT_REWARD, args.expl_steps,
-                               True, "runs/shared_critic_v2_r2.pt", str(rd / "critic_EB.pt"), 0.003)
+                               True, CRITIC, str(rd / "critic_EB.pt"), 0.003)
         new_expl.append(str(rd / "EB" / "final.pt"))
         if len(state["mains"]) >= 2:
             mains = state["mains"]
             mw = [max(0.05, (1.0 - duel(main_prev, m, args.duel_episodes)["p"]) ** 2) if m != main_prev else 1.0
                   for m in mains]
             jobs["LE"] = train_cmd(str(rd / "LE"), main_prev, mains, mw, SCORE_REWARD, args.expl_steps,
-                                   True, "runs/shared_critic_v2_r2.pt", str(rd / "critic_LE.pt"), 0.003)
+                                   True, CRITIC, str(rd / "critic_LE.pt"), 0.003)
             new_expl.append(str(rd / "LE" / "final.pt"))
         run_parallel(jobs, rd)
         for ck in new_expl:  # e.g. round-1 EA trained by a separate process
@@ -141,8 +145,8 @@ def main() -> None:
         # 3. main
         main_out = rd / "M"
         run_parallel({"M": train_cmd(str(main_out), main_prev, pool, [p["weight"] for p in pfsp], SCORE_REWARD,
-                                     args.main_steps, False, "runs/shared_critic_v2_r2.pt",
-                                     "runs/shared_critic_v2_r2.pt", 0.001)}, rd)
+                                     args.main_steps, False, CRITIC,
+                                     CRITIC, 0.001)}, rd)
         new_main = str(main_out / "final.pt")
 
         # 4. eval
