@@ -101,6 +101,7 @@ def ppo_update(
     lr_max: float = 3e-3,
     kl_adapt_factor: float = 1.5,
     critic_only: bool = False,
+    rehearse: "Rehearsal | None" = None,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
@@ -117,6 +118,7 @@ def ppo_update(
 
     mb = min(minibatch_size, n_active)
     pg_losses, v_losses, ent_losses, kls, clipfracs = [], [], [], [], []
+    reh_kls: list[float] = []
     actor_epochs_done = 0
     early_stopped = False
 
@@ -166,6 +168,10 @@ def ppo_update(
                 pg_loss = torch.max(pg_loss1, pg_loss2).mean()
                 ent_loss = entropy.mean()
                 loss = pg_loss - ent_coef * ent_loss
+                if rehearse is not None:  # D54: keep the teacher's behaviour on recorded 6p fight states
+                    reh_kl = rehearse.kl(policy)
+                    loss = loss + rehearse.coef * reh_kl
+                    reh_kls.append(float(reh_kl.item()))
 
                 actor_opt.zero_grad(set_to_none=True)
                 loss.backward()
@@ -223,8 +229,56 @@ def ppo_update(
         "explained_variance": ev,
         "lr": new_lr,
         "actor_epochs": float(actor_epochs_done),
+        "rehearse_kl": float(np.mean(reh_kls)) if reh_kls else 0.0,
         "critic_epochs": float(actor_epochs_done + extra_v_epochs if not critic_only else update_epochs + critic_extra_epochs),
     }
+
+
+class Rehearsal:
+    """D54: fixed buffer of 6-player league states with the teacher's action distributions.
+
+    Scenario-only training made the D51 net forget how to fight (15-35% 1v1 vs old mains). Adding
+    coef * KL(teacher || student) on these states to the actor loss keeps fight behaviour while PPO learns
+    the scenarios. States come from the teacher playing 6p (3 learner seats, half the others = itself)."""
+
+    def __init__(self, teacher_ckpt: str, n_states: int, coef: float, obs_dim: int, device, batch: int = 2048,
+                 envs: int = 64, seed: int = 4321) -> None:
+        self.coef, self.batch, self.device = coef, batch, device
+        teacher = AllenPolicy.from_checkpoint(teacher_ckpt, obs_dim=obs_dim, device=device, actor_only=True).eval()
+        env = AllenVecEnv(num_envs=envs, learner_seats=3, active_players=6, seed=seed, frame_skip=2, obs_version=2,
+                          use_features=True, oob_feats=True, grid_feats=(obs_dim == TOTAL_FEAT_DIM_GRID))
+        from allen_bot.snapshot import SnapshotPool
+        pool = SnapshotPool(copy.deepcopy(teacher), device, max_size=4, seed=seed)
+        pool.add_net(teacher)
+        env.pool, env.snapshot_prob = pool, 0.5
+        env.shaping_scale = 0.0
+        obs_np = env.reset(seed)
+        obs_l, logp_l, got, t = [], None, 0, 0
+        with torch.no_grad():
+            while got < n_states:
+                o = torch.as_tensor(obs_np, dtype=torch.float32, device=device)
+                lg = teacher.actor_logits(o)
+                act = torch.stack([torch.distributions.Categorical(logits=x).sample() for x in lg], -1)
+                alive = torch.as_tensor(env.alive.reshape(-1), device=device)
+                if t % 8 == 0 and alive.any():  # every 8th decision: less correlated, covers the whole round
+                    obs_l.append(o[alive].half())
+                    lp = [torch.log_softmax(x[alive], -1).half() for x in lg]
+                    logp_l = [[q] for q in lp] if logp_l is None else [a + [q] for a, q in zip(logp_l, lp)]
+                    got += int(alive.sum())
+                obs_np, *_ = env.step(act.cpu().numpy())
+                t += 1
+        self.obs = torch.cat(obs_l)[:n_states]
+        self.logp = [torch.cat(x)[:n_states] for x in logp_l]
+        print(f"rehearse: {self.obs.shape[0]} 6p states from {teacher_ckpt} ({t} decisions), coef {coef}", flush=True)
+
+    def kl(self, policy: AllenPolicy) -> torch.Tensor:
+        idx = torch.randint(0, self.obs.shape[0], (self.batch,), device=self.obs.device)
+        lg = policy.actor_logits(self.obs[idx].float())
+        tot = 0.0
+        for tl, sl in zip(self.logp, lg):
+            tlp = tl[idx].float()
+            tot = tot + (tlp.exp() * (tlp - torch.log_softmax(sl, -1))).sum(-1).mean()
+        return tot
 
 
 @torch.no_grad()
@@ -338,6 +392,10 @@ def main() -> None:
     ap.add_argument("--resume-every-steps", type=int, default=1_000_000,
                     help="Write <out>/resume.pt (weights+optimizers+counters) every N decisions; a rerun with the same "
                          "--out continues from it. A finished run (final.pt present) is skipped.")
+    ap.add_argument("--rehearse", default=None,
+                    help="D54: teacher ckpt for rehearsal ('init' = same as --init); adds coef*KL on recorded 6p states")
+    ap.add_argument("--rehearse-states", type=int, default=60_000)
+    ap.add_argument("--rehearse-coef", type=float, default=1.0)
     ap.add_argument("--no-resume", action="store_true", help="Ignore resume.pt / final.pt and train from scratch")
     args = ap.parse_args()
 
@@ -427,6 +485,11 @@ def main() -> None:
             pool.add(policy.state_dict())
         env.pool, env.snapshot_prob = pool, args.snapshot_prob
         next_snap = args.snapshot_every
+
+    rehearse = None
+    if args.rehearse:
+        rehearse = Rehearsal(args.init if args.rehearse == "init" else args.rehearse, args.rehearse_states,
+                             args.rehearse_coef, env.obs_dim, device)
 
     T = args.num_steps
     B = env.num_agents
@@ -555,6 +618,7 @@ def main() -> None:
                 lr_max=args.lr_max,
                 kl_adapt_factor=args.kl_adapt_factor,
                 critic_only=update <= args.critic_warmup_updates,
+                rehearse=rehearse,
             )
             update_s = time.time() - t_upd
 
@@ -601,7 +665,7 @@ def main() -> None:
                 summary = {k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()
                            if k in ("step", "update", "sps", "train/win", "train/kills", "train/learner_return",
                                     "loss/alive_frac", "loss/approx_kl", "loss/lr", "loss/entropy",
-                                    "loss/explained_variance", "loss/v_loss")}
+                                    "loss/explained_variance", "loss/v_loss", "loss/rehearse_kl")}
                 print(json.dumps(summary), flush=True)
 
             if global_step >= next_save:
