@@ -292,9 +292,9 @@ impl SimWorld {
             if !self.players[i].alive {
                 continue;
             }
-            self.step_player_slash_active(i, swing_live[i].0, swing_live[i].1, &swing_live, &invuln_at_start);
+            self.step_player_slash_active(i, swing_live[i].0, swing_live[i].1, &swing_live, &invuln_at_start, update_dt);
         }
-        self.step_melee_clashes(&swing_live);
+        self.step_melee_clashes(&swing_live, update_dt);
         self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
         if !self.arena.switches.is_empty() {
             self.step_switch_melee_triggers(&swing_live);
@@ -310,6 +310,11 @@ impl SimWorld {
             } else {
                 (p.x, p.y)
             };
+        }
+
+        let mut pre_update_facing = [0.0f32; NUM_PLAYERS];
+        for i in 0..NUM_PLAYERS {
+            pre_update_facing[i] = self.players[i].facing;
         }
 
         // 2. PlayerInput.Update action triggers (Attack -> Dash -> Throw/Aim/Retrieve)
@@ -350,7 +355,7 @@ impl SimWorld {
         }
 
         // 3. Disc.FixedUpdate (-10) BEFORE Player.FixedUpdate (-2) matching Unity Script Execution Order!
-        self.step_boomerangs(dt);
+        self.step_boomerangs(dt, &pre_update_pos, &pre_update_facing);
 
         // 4. Player.FixedUpdate -> Actor.FixedUpdate (Hazards, WetFloor, Pushback, ApplyForces, MoveActor)
         for i in 0..NUM_PLAYERS {
@@ -2102,9 +2107,19 @@ impl SimWorld {
     #[inline]
     fn attack_polygon_world_verts(&self, attacker_idx: usize, is_disarm: bool) -> [(f32, f32); 9] {
         let p = &self.players[attacker_idx];
+        self.attack_polygon_world_verts_at(p.x, p.y, p.facing, is_disarm)
+    }
+
+    fn attack_polygon_world_verts_at(
+        &self,
+        px: f32,
+        py: f32,
+        facing: f32,
+        is_disarm: bool,
+    ) -> [(f32, f32); 9] {
         let d = self.world_scale();
-        let fx = p.facing.cos();
-        let fy = p.facing.sin();
+        let fx = facing.cos();
+        let fy = facing.sin();
         // Right vector (+90° CW from forward) so local (+X right, +Y forward) matches Unity transform.right/up
         let rx = fy;
         let ry = -fx;
@@ -2118,7 +2133,7 @@ impl SimWorld {
             let (raw_x, raw_y) = RAW_MELEE_VERTS[i];
             let lx = raw_x * sx;
             let ly = y_off + raw_y * sy;
-            verts[i] = (p.x + lx * rx + ly * fx, p.y + lx * ry + ly * fy);
+            verts[i] = (px + lx * rx + ly * fx, py + lx * ry + ly * fy);
         }
         verts
     }
@@ -2505,6 +2520,20 @@ impl SimWorld {
     }
 
     #[inline]
+    fn is_in_melee_polygon_at(
+        &self,
+        px: f32,
+        py: f32,
+        facing: f32,
+        tx: f32,
+        ty: f32,
+        target_radius: f32,
+    ) -> bool {
+        let verts = self.attack_polygon_world_verts_at(px, py, facing, false);
+        circle_intersects_polygon(tx, ty, target_radius, &verts)
+    }
+
+    #[inline]
     fn is_in_disarm_polygon(&self, attacker_idx: usize, tx: f32, ty: f32, target_radius: f32) -> bool {
         let verts = self.attack_polygon_world_verts(attacker_idx, true);
         circle_intersects_polygon(tx, ty, target_radius, &verts)
@@ -2535,6 +2564,7 @@ impl SimWorld {
         disarm_active: bool,
         swing_live: &[(bool, bool); NUM_PLAYERS],
         invuln_at_start: &[bool; NUM_PLAYERS],
+        update_dt: f32,
     ) {
         if !slash_active && !disarm_active {
             return;
@@ -2569,7 +2599,10 @@ impl SimWorld {
                     let py = self.players[idx].y;
                     let dx = px - cx;
                     let dy = py - cy;
-                    let dl = (dx * dx + dy * dy).sqrt().max(1e-5);
+                    // Actor.cs:1824: StartPushback((base.transform.position - collider.transform.position).normalized * 12f, 0.1f)
+                    // Players sit at z = -0.25 wu; Pottery/DestructableObstacle sit at pos_z (default 0.0 wu).
+                    let dz = (-0.25 - self.arena.breakable_props[prop_idx].shape.pos_z) / d;
+                    let dl = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-5);
                     self.start_pushback(idx, (dx / dl) * 12.0, (dy / dl) * 12.0, 0.1, 0.0);
                     self.events.push(SimEvent {
                         event_type: "prop_break",
@@ -2613,7 +2646,10 @@ impl SimWorld {
                     let py = self.players[idx].y;
                     let dx = px - cx;
                     let dy = py - cy;
-                    let dl = (dx * dx + dy * dy).sqrt().max(1e-5);
+                    // Actor.cs:1824: StartPushback((base.transform.position - collider.transform.position).normalized * 12f, 0.1f)
+                    // Players sit at z = -0.25 wu; Unity's 3D Vector3.normalized cast to Vector2 scales XY by L2/L3.
+                    let dz = (-0.25 - self.arena.solid_walls[wall_idx].pos_z) / d;
+                    let dl = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-5);
                     self.start_pushback(idx, (dx / dl) * 12.0, (dy / dl) * 12.0, 0.1, 0.0);
                 }
             }
@@ -2699,8 +2735,17 @@ impl SimWorld {
                             }
                         }
                     }
+                    let prev_parries = self.players[idx].parries;
                     if let Some(deflect_ow) = self.parry_boomerang(idx, b_idx) {
                         post_slash_deflect_owners |= 1u8 << deflect_ow;
+                    }
+                    // Tick t-1 Physics2D.Step() parry runs BEFORE tick t's Actor.Update()
+                    // CooldownAttack(), so apply one Update frame decrement to slash_cd
+                    // (Maze r33 t678: acd = 0.15 - 1/60 = 0.133).
+                    if self.players[idx].parries > prev_parries && update_dt > 0.0 {
+                        let ts = self.players[idx].time_scaler;
+                        self.players[idx].slash_cd =
+                            (self.players[idx].slash_cd - update_dt * ts).max(0.0);
                     }
                 }
             }
@@ -2792,6 +2837,10 @@ impl SimWorld {
                             self.players[idx].attacks_left = 0;
                             self.players[idx].is_cooling_attack = true;
                             self.players[idx].slash_cd = 0.15;
+                        }
+                        if update_dt > 0.0 {
+                            self.players[idx].slash_cd =
+                                (self.players[idx].slash_cd - update_dt * ts_a).max(0.0);
                         }
                         self.stop_lunge(idx, true);
                         self.players[idx].vx = 0.0;
@@ -2913,7 +2962,7 @@ impl SimWorld {
     /// Runs after DamageCollider/ShieldCollider hits because `DeflectCollider` yields one
     /// FixedUpdate before adding to `deflectedColliders` (`Actor.cs:1939`), so a same-tick kill
     /// on a player facing away is not blocked, while a surviving player still bounces back.
-    fn step_melee_clashes(&mut self, swing_live: &[(bool, bool); NUM_PLAYERS]) {
+    fn step_melee_clashes(&mut self, swing_live: &[(bool, bool); NUM_PLAYERS], update_dt: f32) {
         let mut active_count = 0usize;
         let mut polys = [[(0.0f32, 0.0f32); 9]; NUM_PLAYERS];
         let mut mc_pos = [(0.0f32, 0.0f32); NUM_PLAYERS];
@@ -2968,6 +3017,10 @@ impl SimWorld {
                         self.players[i].attacks_left = 0;
                         self.players[i].is_cooling_attack = true;
                         self.players[i].slash_cd = 0.15;
+                    }
+                    if update_dt > 0.0 {
+                        self.players[i].slash_cd =
+                            (self.players[i].slash_cd - update_dt * ts_i).max(0.0);
                     }
                     self.stop_lunge(i, true);
                     self.players[i].vx = 0.0;
@@ -3960,7 +4013,12 @@ impl SimWorld {
     }
 
     /// Exact `Disc.FixedUpdate()` + `Projectile.FixedUpdate()` + `MoveProjectile()` + `CheckForCollisions()`.
-    fn step_boomerangs(&mut self, dt: f32) {
+    fn step_boomerangs(
+        &mut self,
+        dt: f32,
+        pre_update_pos: &[(f32, f32); NUM_PLAYERS],
+        pre_update_facing: &[f32; NUM_PLAYERS],
+    ) {
         let d = self.world_scale();
         let disc_trig_r = DISC_TRIGGER_R_WU / d;
         let disc_cast_r = DISC_WALL_CAST_WU / d;
@@ -4292,13 +4350,15 @@ impl SimWorld {
                     Prop(usize, bool), // prop_idx, is_interactive
                 }
                 let mut best: Option<(CircleCastHit, DiscObsHit)> = None;
+                // Box2D b2TimeOfImpact target = totalRadius - 2.75 * b2_linearSlop (0.01375 wu):
+                // - Circle-vs-circle: 0.50 - 0.01375 = 0.48625 wu (no b2_polygonRadius).
+                // - Circle-vs-polygon/OBB: 0.50 + b2_polygonRadius(0.01) - 0.01375 = 0.49625 wu.
                 let disc_circle_obs_cast_r = (DISC_WALL_CAST_WU - DISC_CLASH_BOX2D_SLOP_WU) / d;
+                let disc_poly_obs_cast_r = (DISC_WALL_CAST_WU + 0.01 - DISC_CLASH_BOX2D_SLOP_WU) / d;
                 for wall in &self.arena.solid_walls {
-                    // Box2D b2TimeOfImpact subtracts 2.75 * b2_linearSlop (0.01375 wu) from
-                    // circle-vs-circle casts (circles have no b2_polygonRadius skin).
                     let eff_r = match wall.kind {
                         crate::config::ShapeKind::Circle { .. } => disc_circle_obs_cast_r,
-                        _ => disc_cast_r,
+                        _ => disc_poly_obs_cast_r,
                     };
                     if let Some(h) =
                         circle_cast_shape(bx, by, eff_r, vdx, vdy, cast_dist, wall, false)
@@ -4540,7 +4600,8 @@ impl SimWorld {
                 && b_state != BoomerangState::Inactive
                 && (mv_x != 0.0 || mv_y != 0.0)
             {
-                let cast_r = DISC_WALL_CAST_WU / d;
+                // Box2D b2TimeOfImpact circle-vs-polygon: 0.50 + b2_polygonRadius(0.01) - 0.01375 = 0.49625 wu.
+                let cast_r = (DISC_WALL_CAST_WU + 0.01 - DISC_CLASH_BOX2D_SLOP_WU) / d;
                 let (bx0, by0) = (self.boomerangs[b_idx].x, self.boomerangs[b_idx].y);
                 let owner = self.boomerangs[b_idx].owner_id as usize;
                 let cco = self.boomerangs[b_idx].can_collide_with_owner;
@@ -4549,30 +4610,43 @@ impl SimWorld {
                     let f = k as f32 / 4.0;
                     let (qx, qy) = (bx0 + mv_x * dt * f, by0 + mv_y * dt * f);
                     for p_idx in 0..NUM_PLAYERS {
-                        // The swing's first tick has already advanced the timer past windup_s
-                        // in step_player_slash_active; the MeleeCollider only parries from the
-                        // following tick (Disc.FixedUpdate -10 runs before Actor.FixedUpdate -2).
+                        // Unity Physics2D.autoSyncTransforms = false: Attack() in Update() calls
+                        // RotateSnapTo() then sets meleeCollider.enabled = true (Actor.cs:534, 2588, 2595).
+                        // During Disc.FixedUpdate (-10, before Actor.FixedUpdate -2 calls SyncTransforms),
+                        // the MeleeCollider fixture sits at the body's tick-start pose
+                        // (pre_update_pos[p_idx], pre_update_facing[p_idx]), NOT post-Update Transform!
+                        let b2_facing = pre_update_facing[p_idx];
+                        let (sx, sy) = pre_update_pos[p_idx];
                         if !self.players[p_idx].alive
                             || !self.is_player_slash_active(p_idx)
-                            || self.players[p_idx].slash_phase_timer < self.constants.slash.windup_s + 0.5 * dt
                             || self.players[p_idx].deflected_disc_timers[b_idx] > 0
                             || (p_idx == owner && !cco)
                             // Unity Physics2DSettings.queriesStartInColliders = false: a disc
                             // starting already inside MeleeCollider is ignored by CircleCastNonAlloc
-                            // (Enclosed r5 t1380-1384: disc blocked on entry stalls inside slash).
-                            || self.is_in_melee_polygon(p_idx, bx0, by0, cast_r)
+                            // (Enclosed r5 t1380-1384, Enclosed r5 t105).
+                            || self.is_in_melee_polygon_at(sx, sy, b2_facing, bx0, by0, cast_r)
                         {
                             continue;
                         }
                         // Only a disc coming at the slasher's front is parried; one that sweeps
                         // through from behind kills (round_20261214_034857 r2 t944: real killed, sim parried).
-                        let (fx, fy) = (self.players[p_idx].facing.cos(), self.players[p_idx].facing.sin());
+                        let (fx, fy) = (b2_facing.cos(), b2_facing.sin());
                         // discs beside or slightly behind still parry (Maze r20 t144 etc.: cos -0.15..-0.41)
-                        let (rx, ry) = (bx0 - self.players[p_idx].x, by0 - self.players[p_idx].y);
+                        let (rx, ry) = (bx0 - sx, by0 - sy);
                         let from_front = rx * fx + ry * fy > -0.6 * (rx * rx + ry * ry).sqrt();
+                        // Projectile.cs:252-267 + Actor.cs:1635: if an enemy disc enters a vulnerable
+                        // slasher's DamageCollider from behind (dot <= 0) along the sweep, DamageCollider
+                        // kills the slasher (InterruptAttack) so no parry occurs (Enclosed r2 t648).
+                        let behind_lethal = p_idx != owner
+                            && !self.players[p_idx].dashing
+                            && self.players[p_idx].invuln_timer <= 0.0
+                            && !self.players[p_idx].has_powerup(PowerUpKind::Shield)
+                            && (qx - sx) * fx + (qy - sy) * fy <= 0.0
+                            && ((qx - sx).powi(2) + (qy - sy).powi(2)).sqrt() <= disc_lethal_r;
                         if from_front
-                            && self.is_in_melee_polygon(p_idx, qx, qy, cast_r)
-                            && !self.segment_blocked_by_wall(self.players[p_idx].x, self.players[p_idx].y, qx, qy)
+                            && !behind_lethal
+                            && self.is_in_melee_polygon_at(sx, sy, b2_facing, qx, qy, cast_r)
+                            && !self.segment_blocked_by_wall(sx, sy, qx, qy)
                         {
                             hit = Some((p_idx, qx, qy));
                             break 'sweep;
@@ -4907,8 +4981,8 @@ impl SimWorld {
                 // are handled in step_disc_damage_triggers.
                 if self.players[p_idx].has_powerup(PowerUpKind::Shield) {
                     let (sbx, sby) = start_pos[b_idx];
-                    let start_inside_on_spawn = self.boomerangs[b_idx].spawned_this_tick
-                        && ((sbx - px).powi(2) + (sby - py).powi(2)).sqrt() <= shield_cast_r;
+                    // Unity Physics2DSettings.queriesStartInColliders = false on every tick.
+                    let start_inside = ((sbx - px).powi(2) + (sby - py).powi(2)).sqrt() <= shield_cast_r;
                     // Closest distance along the swept move segment [start_pos, (bx, by)]
                     let seg_x = bx - sbx;
                     let seg_y = by - sby;
@@ -4921,7 +4995,7 @@ impl SimWorld {
                     let sweep_dist = ((sbx + seg_x * t_closest - px).powi(2)
                         + (sby + seg_y * t_closest - py).powi(2))
                     .sqrt();
-                    if sweep_dist <= shield_cast_r && !start_inside_on_spawn {
+                    if sweep_dist <= shield_cast_r && !start_inside {
                         // Projectile.cs:266-267, 570: CheckForCollisions passes pre-move pos for
                         // normal and pre-step velocityStored to Player.OnShieldColliderTriggered,
                         // then line 217 stores the bounced velocity into velocityStored.
@@ -4938,15 +5012,15 @@ impl SimWorld {
                 // DamageCollider kill check during Disc.FixedUpdate (Projectile.cs:249 CircleCastNonAlloc
                 // at 0.50 + 0.9975 - 0.01375 = 1.48375 wu). Tick-start 1.71 wu Box2D OnTriggerEnter2D
                 // overlaps are handled in step_disc_damage_triggers (step 2b).
-                // Unity Physics2DSettings.queriesStartInColliders = false: on the spawn tick
-                // (`spawned_this_tick`), CircleCastNonAlloc ignores a victim already overlapping
-                // `spawn_pos` (`start_dist <= disc_lethal_r`); OnTriggerEnter2D kills them next tick
-                // (Enclosed r1 t517: spawn_pos 1.32 wu -> alive at t517, dies at t518).
-                let start_inside_on_spawn = self.boomerangs[b_idx].spawned_this_tick && {
+                // Unity Physics2DSettings.queriesStartInColliders = false: on ANY tick where the
+                // disc starts already overlapping DamageCollider (`start_dist <= disc_lethal_r`,
+                // e.g. spawn tick or tick TemporaryInvulnerability ends — Rooms r14 t198),
+                // CircleCastNonAlloc ignores the collider; OnTriggerEnter2D/Stay handles it next tick.
+                let start_inside = {
                     let (sx, sy) = start_pos[b_idx];
                     ((sx - px).powi(2) + (sy - py).powi(2)).sqrt() <= disc_lethal_r
                 };
-                if dist <= disc_lethal_r && !start_inside_on_spawn {
+                if dist <= disc_lethal_r && !start_inside {
                     self.apply_lethal_hit(p_idx, Some(b_owner), "boomerang", false);
                 }
             }

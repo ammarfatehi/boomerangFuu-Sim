@@ -309,6 +309,8 @@ pub enum ShapeDef {
         is_interactive: Option<bool>,
         #[serde(default)]
         is_oob: Option<bool>,
+        #[serde(default)]
+        pos_z: Option<f32>,
     },
     Circle {
         cx: f32,
@@ -320,6 +322,8 @@ pub enum ShapeDef {
         is_interactive: Option<bool>,
         #[serde(default)]
         is_oob: Option<bool>,
+        #[serde(default)]
+        pos_z: Option<f32>,
     },
     Polygon {
         vertices: Vec<Point2D>,
@@ -329,6 +333,8 @@ pub enum ShapeDef {
         is_interactive: Option<bool>,
         #[serde(default)]
         is_oob: Option<bool>,
+        #[serde(default)]
+        pos_z: Option<f32>,
     },
 }
 
@@ -489,6 +495,8 @@ pub struct Shape {
     pub is_perimeter: bool,
     pub is_interactive: bool,
     pub is_oob: bool,
+    /// Unity world-space Z coordinate of the collider's Transform (wu; default 0.0).
+    pub pos_z: f32,
 }
 
 impl Shape {
@@ -537,6 +545,7 @@ impl Shape {
                 tag,
                 is_interactive,
                 is_oob,
+                pos_z,
             } => {
                 let cos_a = angle_rad.cos();
                 let sin_a = angle_rad.sin();
@@ -570,6 +579,7 @@ impl Shape {
                     is_perimeter: is_perim,
                     is_interactive: is_interactive.unwrap_or(default_interactive),
                     is_oob: is_oob.unwrap_or_else(|| default_oob_override.unwrap_or(is_perim)),
+                    pos_z: pos_z.unwrap_or(0.0),
                 }
             }
             ShapeDef::Circle {
@@ -579,6 +589,7 @@ impl Shape {
                 tag,
                 is_interactive,
                 is_oob,
+                pos_z,
             } => {
                 let aabb = Aabb {
                     min_x: cx - radius,
@@ -605,6 +616,7 @@ impl Shape {
                     is_perimeter: is_perim,
                     is_interactive: is_interactive.unwrap_or(default_interactive),
                     is_oob: is_oob.unwrap_or_else(|| default_oob_override.unwrap_or(is_perim)),
+                    pos_z: pos_z.unwrap_or(0.0),
                 }
             }
             ShapeDef::Polygon {
@@ -612,6 +624,7 @@ impl Shape {
                 tag,
                 is_interactive,
                 is_oob,
+                pos_z,
             } => {
                 let verts: Vec<(f32, f32)> = vertices.iter().map(|p| (p.x, p.y)).collect();
                 let n = verts.len().max(1) as f32;
@@ -658,6 +671,7 @@ impl Shape {
                     is_perimeter: is_perim,
                     is_interactive: is_interactive.unwrap_or(default_interactive),
                     is_oob: is_oob.unwrap_or_else(|| default_oob_override.unwrap_or(is_perim)),
+                    pos_z: pos_z.unwrap_or(0.0),
                 }
             }
         }
