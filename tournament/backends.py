@@ -64,7 +64,8 @@ def _clean_action(raw: Any) -> np.ndarray:
 class SimBackend:
     name = "sim"
 
-    def __init__(self, *, max_ticks: int = 5400, powerups: bool = False, record_replays: bool = True) -> None:
+    def __init__(self, *, max_ticks: int = 5400, powerups: bool = False, record_replays: bool = True,
+                 combat_delay_at_start_s: float = 1.2) -> None:
         from bfu_sim.env import BoomerangFuEnv
 
         self._env_cls = BoomerangFuEnv
@@ -72,11 +73,13 @@ class SimBackend:
         self.powerups = powerups
         self.record_replays = record_replays
         self._env: Any = None
+        self.combat_delay = combat_delay_at_start_s  # the real game's start-of-round disarm (1.2 s)
 
     def play_round(self, agents: list[Any], arena_id: str, seed: int) -> RoundResult:
         n = len(agents)
         if self._env is None:
-            self._env = self._env_cls(arena_id=arena_id, active_players=n, powerups_enabled=self.powerups)
+            self._env = self._env_cls(arena_id=arena_id, active_players=n, powerups_enabled=self.powerups,
+                                      combat_delay_at_start_s=self.combat_delay)
         env = self._env
         obs, _ = env.reset(
             seed=seed,
