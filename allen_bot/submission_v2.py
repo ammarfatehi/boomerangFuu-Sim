@@ -25,6 +25,39 @@ for _v in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS"):
 
 import numpy as np
 
+
+def _pin_blas_one_thread() -> None:
+    """If numpy was imported before us (env vars too late), set OpenBLAS threads to 1 at runtime."""
+    import ctypes
+
+    libs: list[str] = []
+    try:
+        with open("/proc/self/maps") as f:
+            libs = sorted({ln.split()[-1] for ln in f if "openblas" in ln.lower() and ln.rstrip().endswith((".so", ".dll")) or ".so." in ln and "openblas" in ln.lower()})
+    except OSError:
+        pass
+    if not libs:  # Windows / macOS: numpy ships openblas next to its core module
+        import glob
+
+        base = os.path.dirname(np.__file__)
+        libs = glob.glob(os.path.join(base, "..", "numpy.libs", "*openblas*")) + glob.glob(os.path.join(base, ".libs", "*openblas*"))
+    for path in libs:
+        try:
+            lib = ctypes.CDLL(path)
+        except OSError:
+            continue
+        for sym in ("scipy_openblas_set_num_threads64_", "scipy_openblas_set_num_threads", "openblas_set_num_threads64_", "openblas_set_num_threads"):
+            fn = getattr(lib, sym, None)
+            if fn is not None:
+                fn(1)
+                break
+
+
+try:
+    _pin_blas_one_thread()
+except Exception:  # never let a tuning tweak break the submission
+    pass
+
 from allen_bot.features import OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
 from allen_bot.features import (
     DISC_FEAT_DIM,

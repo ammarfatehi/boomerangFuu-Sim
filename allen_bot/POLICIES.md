@@ -10,7 +10,15 @@ Decisions and reasoning: `DESIGN_LOG.md`. Rationale and the iteration log: `ARCH
 - Tournament score = 3×wins + kills.
 - Always league-eval both `best.pt` and `final.pt`: training-time `best.pt` is picked on small, noisy evals and often loses.
 
-## Current ship: `weights_v2.npz` = `runs/ppo_v2_ft5/final.pt` (2026-12-15, D42; score-aligned reward)
+## Current ship: `weights_v2.npz` = `runs/league/r5/M/final.pt` (2026-12-16, D49; league round 5, OOB inputs)
+
+| vs aimbots | vs chasers | Score/seat total | Latency |
+|---|---|---|---|
+| **24.2%** (k/seat 1.29) | **41.1%** (k/seat 1.74) | **4.99** (ft5: 4.12) | p95 1.20 ms, validator PASS |
+
+n=400 greedy. Beats ft5 67% in 1v1 duels. Recipe: league_run rounds 1-5 from ft5 (D45-D48).
+
+## Previous ship: `runs/ppo_v2_ft5/final.pt` (2026-12-15, D42; score-aligned reward)
 
 | vs aimbots | vs chasers | Latency |
 |---|---|---|
