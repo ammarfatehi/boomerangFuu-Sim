@@ -2044,6 +2044,40 @@ impl VecSimCore {
         PyArray1::from_slice(py, &out)
     }
 
+    /// allen-bot D51: per-env dynamic map state, padded to the max count over loaded arenas.
+    /// Returns (moving-wall centers (N, W, 2), switch cooldowns (N, S), prop broken 0/1 (N, P)).
+    fn get_map_dynamic<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<(Bound<'py, PyArray3<f32>>, Bound<'py, PyArray2<f32>>, Bound<'py, PyArray2<f32>>)> {
+        let n = self.slots.len();
+        let wm = self.arenas.iter().map(|a| a.moving_walls.len()).max().unwrap_or(0).max(1);
+        let sm = self.arenas.iter().map(|a| a.switches.len()).max().unwrap_or(0).max(1);
+        let pm = self.arenas.iter().map(|a| a.breakable_props.len()).max().unwrap_or(0).max(1);
+        let mut mw = vec![0f32; n * wm * 2];
+        let mut sw = vec![0f32; n * sm];
+        let mut pb = vec![0f32; n * pm];
+        for (e, slot) in self.slots.iter().enumerate() {
+            let w = &slot.world;
+            for (i, m) in w.arena.moving_walls.iter().enumerate().take(wm) {
+                let (cx, cy) = w.arena.solid_walls[m.wall_index].center().unwrap_or((0.0, 0.0));
+                mw[(e * wm + i) * 2] = cx;
+                mw[(e * wm + i) * 2 + 1] = cy;
+            }
+            for (i, cd) in w.switch_cd.iter().enumerate().take(sm) {
+                sw[e * sm + i] = *cd;
+            }
+            for (i, b) in w.prop_broken.iter().enumerate().take(pm) {
+                pb[e * pm + i] = if *b { 1.0 } else { 0.0 };
+            }
+        }
+        Ok((
+            PyArray1::from_slice(py, &mw).reshape([n, wm, 2])?,
+            PyArray1::from_slice(py, &sw).reshape([n, sm])?,
+            PyArray1::from_slice(py, &pb).reshape([n, pm])?,
+        ))
+    }
+
     fn get_active_players<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<i32>> {
         let out: Vec<i32> = self
             .slots

@@ -49,8 +49,10 @@ def eval_v2_ckpt(
 
     dev = torch.device("cuda" if (device == "auto" and torch.cuda.is_available()) else ("cpu" if device == "auto" else device))
     sd = torch.load(ckpt, map_location=dev, weights_only=True)
-    from allen_bot.features import TOTAL_FEAT_DIM_OOB
-    pol = AllenPolicy.from_checkpoint(sd, obs_dim=TOTAL_FEAT_DIM_OOB, device=dev, actor_only=True)  # D48 pad, D50 size
+    from allen_bot.features import TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB
+    from allen_bot.policy import ckpt_has_grid
+    grid = ckpt_has_grid(sd)
+    pol = AllenPolicy.from_checkpoint(sd, obs_dim=TOTAL_FEAT_DIM_GRID if grid else TOTAL_FEAT_DIM_OOB, device=dev, actor_only=True)  # D48 pad, D50 size
     pol.eval()
 
     mix = {"aimbot": (1, 0, 0), "chaser": (0, 1, 0), "spammer": (0, 0, 1)}[opponent]
@@ -63,6 +65,7 @@ def eval_v2_ckpt(
         frame_skip=frame_skip,
         obs_version=2,
         use_features=True,
+        grid_feats=grid,
         oob_feats=True,  # D48: old 770 ckpts are zero-padded on load, so this is exact for them
     )
     env.shaping_scale = 0.0

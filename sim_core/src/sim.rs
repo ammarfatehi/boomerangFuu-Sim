@@ -424,6 +424,12 @@ impl SimWorld {
                 self.done = true;
                 self.truncated = false;
                 self.winner_id = None;
+            } else if let Some(sc) = self.arena.scenario {
+                if sc.max_s > 0.0 && self.tick as f32 * self.dt >= sc.max_s {
+                    self.done = true; // D51: survived the scenario
+                    self.truncated = false;
+                    self.winner_id = Some(last_alive);
+                }
             }
         } else if alive_count <= 1 {
             self.done = true;
@@ -5690,17 +5696,19 @@ impl SimWorld {
     /// GameManager.cs:737-745: shrink rectangular live_bounds toward 10x10 wu over size.x / 7s,
     /// feeding step_out_of_bounds instead of instant-killing outside a circular radius.
     fn step_sudden_death(&mut self, dt: f32) {
-        if self.active_players <= 1 {
+        let scen = self.arena.scenario; // D51: solo scenario arenas shrink with one player
+        if self.active_players <= 1 && scen.is_none() {
             return;
         }
         let alive_count = self.players.iter().filter(|p| p.alive).count();
-        if self.sd_shrinking && alive_count < 2 {
+        let need = if scen.is_some() { 1 } else { 2 };
+        if self.sd_shrinking && alive_count < need {
             self.sd_shrinking = false;
             return;
         }
         let elapsed_s = self.tick as f32 * dt;
         if !self.sd_shrink_started
-            && alive_count > 1
+            && alive_count >= need
             && elapsed_s >= self.sd_start_s()
         {
             self.sd_shrink_started = true;
@@ -5716,7 +5724,10 @@ impl SimWorld {
             // GameManager: StartShrinkingLevelBoundary(GetRandomPointInLevelBounds()) -- up to 8 uniform
             // tries inside the current boundary, keeping the first clear of hazards (3 wu) and
             // obstacles (1 wu); then LevelManager clamps it so the shrunk box stays inside the level.
-            let (tx, ty) = self.sudden_death_target(d);
+            let (tx, ty) = match scen {
+                Some(sc) => (sc.target_x, sc.target_y),
+                None => self.sudden_death_target(d),
+            };
             let cx = tx.clamp(
                 self.sd_start_bounds.min_x + hx,
                 self.sd_start_bounds.max_x - hx,

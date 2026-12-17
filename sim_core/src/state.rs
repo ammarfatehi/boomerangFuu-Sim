@@ -1005,6 +1005,9 @@ impl SimWorld {
     }
 
     pub fn sd_start_s(&self) -> f32 {
+        if let Some(sc) = self.arena.scenario {
+            return sc.sd_start_s;
+        }
         if self.sd_start_eff >= 0.0 {
             self.sd_start_eff
         } else {

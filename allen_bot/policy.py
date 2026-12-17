@@ -20,6 +20,7 @@ import torch.nn as nn
 from torch.distributions import Categorical
 
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2
+from allen_bot.mapgrid import FAR_N, N_CH, NEAR_N
 from allen_bot.features import (
     DISC_FEAT_DIM,
     DISC_SLICE_END,
@@ -30,6 +31,8 @@ from allen_bot.features import (
     SELF_ENV_DIM,
     TOTAL_FEAT_DIM,
     TOTAL_FEAT_DIM_OOB,
+    TOTAL_FEAT_DIM_GRID,
+    GRID_START,
     OOB_SELF_W,
     OOB_OPP_W,
     OOB_SELF_START,
@@ -63,6 +66,32 @@ def make_trunk(i: int, hidden: int, depth: int) -> nn.Sequential:
     for d in range(depth):
         mods += [layer(i if d == 0 else hidden, hidden), nn.GELU()]
     return nn.Sequential(*mods)
+
+
+class GridEncoder(nn.Module):
+    """D51: near (5x15x15) + far (5x11x11) egocentric grids -> conv, conv/2, flatten, linear."""
+
+    def __init__(self, out_near: int = 128, out_far: int = 64):
+        super().__init__()
+        # ReLU (not GELU) in this branch: exact-erf GELU on ~8k conv activations costs ~0.4 ms in the numpy submission
+        self.near = nn.Sequential(nn.Conv2d(N_CH, 16, 3, padding=1), nn.ReLU(), nn.Conv2d(16, 32, 3, stride=2, padding=1), nn.ReLU())
+        self.far = nn.Sequential(nn.Conv2d(N_CH, 16, 3, padding=1), nn.ReLU(), nn.Conv2d(16, 32, 3, stride=2, padding=1), nn.ReLU())
+        self.near_fc = nn.Sequential(layer(32 * 8 * 8, out_near), nn.ReLU())
+        self.far_fc = nn.Sequential(layer(32 * 6 * 6, out_far), nn.ReLU())
+        self.out_dim = out_near + out_far
+
+    def forward(self, g: torch.Tensor) -> torch.Tensor:
+        B = g.shape[0]
+        nn_ = N_CH * NEAR_N * NEAR_N
+        n = g[:, :nn_].reshape(B, N_CH, NEAR_N, NEAR_N)
+        f = g[:, nn_:].reshape(B, N_CH, FAR_N, FAR_N)
+        return torch.cat([self.near_fc(self.near(n).flatten(1)), self.far_fc(self.far(f).flatten(1))], -1)
+
+
+def ckpt_has_grid(sd_or_path) -> bool:
+    """D51: does this checkpoint use the egocentric grid inputs?"""
+    sd = torch.load(sd_or_path, map_location="cpu", weights_only=True) if isinstance(sd_or_path, str) else sd_or_path
+    return any("grid_enc." in k for k in sd)
 
 
 def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
@@ -107,14 +136,16 @@ class ObsV2Encoder(nn.Module):
         self.obs_dim = obs_dim
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
         self.oob = False
+        self.grid = False
         if self.is_raw_v2:
             self_in = SELF_RAW_W + ENV_RAW_W
             opp_in = OPP_RAW_FEAT_W
             disc_in = DISC_RAW_FEAT_W
         else:
-            if obs_dim not in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB):
-                raise ValueError(f"Unsupported obs_dim={obs_dim}; expected {TOTAL_FEAT_DIM}, {TOTAL_FEAT_DIM_OOB} or {OBS_DIM_V2}")
-            self.oob = obs_dim == TOTAL_FEAT_DIM_OOB
+            if obs_dim not in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID):
+                raise ValueError(f"Unsupported obs_dim={obs_dim}; expected {TOTAL_FEAT_DIM}, {TOTAL_FEAT_DIM_OOB}, {TOTAL_FEAT_DIM_GRID} or {OBS_DIM_V2}")
+            self.oob = obs_dim in (TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID)
+            self.grid = obs_dim == TOTAL_FEAT_DIM_GRID
             self_in = SELF_ENV_DIM + (OOB_SELF_W if self.oob else 0)
             opp_in = OPP_FEAT_DIM + (OOB_OPP_W if self.oob else 0)
             disc_in = DISC_FEAT_DIM
@@ -123,6 +154,9 @@ class ObsV2Encoder(nn.Module):
         self.disc_enc = EntityEncoder(disc_in, emb)
         self.self_enc = nn.Sequential(layer(self_in, self_w), nn.GELU())
         trunk_in = self_w + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
+        if self.grid:  # D51: grid embedding is the LAST trunk input (zero columns on warm start)
+            self.grid_enc = GridEncoder()
+            trunk_in += self.grid_enc.out_dim
         self.trunk = make_trunk(trunk_in, hidden, depth)
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
@@ -145,12 +179,14 @@ class ObsV2Encoder(nn.Module):
             disc_exists = disc[:, :, 6] > 0.5
             if self.oob:  # D48: OOB tail appended last on each entity input (zero-init columns on warm start)
                 me_env = torch.cat([me_env, obs[:, OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]], dim=-1)
-                opp = torch.cat([opp, obs[:, OOB_OPP_START:].reshape(B, N_OPP, OOB_OPP_W)], dim=-1)
+                opp = torch.cat([opp, obs[:, OOB_OPP_START:TOTAL_FEAT_DIM_OOB].reshape(B, N_OPP, OOB_OPP_W)], dim=-1)
 
         opp_pool, opp_h = self.opp_enc(opp, opp_exists)
         disc_pool, disc_h = self.disc_enc(disc, disc_exists)
         near = torch.cat([opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
         x = torch.cat([self.self_enc(me_env), opp_pool, disc_pool, near], dim=-1)
+        if self.grid:
+            x = torch.cat([x, self.grid_enc(obs[:, GRID_START:])], dim=-1)
         return self.trunk(x)
 
 
@@ -174,6 +210,7 @@ class PrivilegedObsV2Encoder(nn.Module):
         self.priv_dim = priv_dim
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
         self.oob = False
+        self.grid = False
         if priv_dim != PRIV_TOTAL_DIM:
             raise ValueError(f"Unsupported priv_dim={priv_dim}; expected {PRIV_TOTAL_DIM}")
         if self.is_raw_v2:
@@ -181,9 +218,10 @@ class PrivilegedObsV2Encoder(nn.Module):
             opp_in = OPP_RAW_FEAT_W + PRIV_OPP_DIM
             disc_in = DISC_RAW_FEAT_W + PRIV_DISC_DIM
         else:
-            if obs_dim not in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB):
-                raise ValueError(f"Unsupported obs_dim={obs_dim}; expected {TOTAL_FEAT_DIM}, {TOTAL_FEAT_DIM_OOB} or {OBS_DIM_V2}")
-            self.oob = obs_dim == TOTAL_FEAT_DIM_OOB
+            if obs_dim not in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID):
+                raise ValueError(f"Unsupported obs_dim={obs_dim}; expected {TOTAL_FEAT_DIM}, {TOTAL_FEAT_DIM_OOB}, {TOTAL_FEAT_DIM_GRID} or {OBS_DIM_V2}")
+            self.oob = obs_dim in (TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID)
+            self.grid = obs_dim == TOTAL_FEAT_DIM_GRID
             self_in = SELF_ENV_DIM + PRIV_SELF_DIM + (OOB_SELF_W if self.oob else 0)
             opp_in = OPP_FEAT_DIM + PRIV_OPP_DIM + (OOB_OPP_W if self.oob else 0)
             disc_in = DISC_FEAT_DIM + PRIV_DISC_DIM
@@ -192,6 +230,9 @@ class PrivilegedObsV2Encoder(nn.Module):
         self.disc_enc = EntityEncoder(disc_in, emb)
         self.self_enc = nn.Sequential(layer(self_in, self_w), nn.GELU())
         trunk_in = self_w + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
+        if self.grid:  # D51: grid embedding is the LAST trunk input (zero columns on warm start)
+            self.grid_enc = GridEncoder()
+            trunk_in += self.grid_enc.out_dim
         self.trunk = make_trunk(trunk_in, hidden, depth)
 
     def forward(self, obs: torch.Tensor, priv: torch.Tensor) -> torch.Tensor:
@@ -223,12 +264,14 @@ class PrivilegedObsV2Encoder(nn.Module):
         me_cat = torch.cat([me_env, priv_self], dim=-1)
         if self.oob:  # D48: appended after priv so warm-start padding is the last columns
             me_cat = torch.cat([me_cat, obs[:, OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]], dim=-1)
-            opp_cat = torch.cat([opp_cat, obs[:, OOB_OPP_START:].reshape(B, N_OPP, OOB_OPP_W)], dim=-1)
+            opp_cat = torch.cat([opp_cat, obs[:, OOB_OPP_START:TOTAL_FEAT_DIM_OOB].reshape(B, N_OPP, OOB_OPP_W)], dim=-1)
 
         opp_pool, opp_h = self.opp_enc(opp_cat, opp_exists)
         disc_pool, disc_h = self.disc_enc(disc_cat, disc_exists)
         near = torch.cat([opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
         x = torch.cat([self.self_enc(me_cat), opp_pool, disc_pool, near], dim=-1)
+        if self.grid:
+            x = torch.cat([x, self.grid_enc(obs[:, GRID_START:])], dim=-1)
         return self.trunk(x)
 
 
@@ -314,7 +357,7 @@ class AllenPolicy(nn.Module):
             b_obs = bundle.get("obs_dim", self.obs_dim)
             b_priv = bundle.get("critic_priv_dim", self.critic_priv_dim)
             b_hid = bundle.get("hidden", self.hidden_size)
-            widen = b_obs == TOTAL_FEAT_DIM and self.obs_dim == TOTAL_FEAT_DIM_OOB  # D48 zero-pad warm start
+            widen = b_obs in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB) and self.obs_dim > b_obs  # D48/D51 zero-pad warm start
             if widen:
                 b_obs, load_opt = self.obs_dim, False  # Adam moments no longer match the padded shapes
                 bundle = dict(bundle, critic_enc=widen_state_dict_oob(bundle["critic_enc"], self.critic_enc))
@@ -390,4 +433,8 @@ def widen_state_dict_oob(sd: dict, model: nn.Module) -> dict:
             out[k] = torch.cat([v, pad], dim=1)
         else:
             out[k] = v
+    if not any("grid_enc." in k for k in sd):  # D51: grid-less checkpoint -> keep the model's fresh grid encoder
+        for k, v in tgt.items():
+            if "grid_enc." in k and k not in out:
+                out[k] = v
     return out

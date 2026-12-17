@@ -67,9 +67,15 @@ class AllenVecEnv:
         track_nav: bool = False,
         sd_curriculum: tuple[float, float, float] | None = None,
         oob_feats: bool = False,
+        grid_feats: bool = False,
+        arena_jsons: list[str] | None = None,
     ) -> None:
         self.active_players = int(active_players)
         const, jsons, self.arena_wh = load_world()
+        if arena_jsons is not None:  # D51: e.g. solo scenario arenas
+            jsons = list(arena_jsons)
+            bb = [json.loads(j)["bounds"] for j in jsons]
+            self.arena_wh = np.asarray([(b["max_x"] - b["min_x"], b["max_y"] - b["min_y"]) for b in bb], dtype=np.float32)
         self.const_dict = json.loads(const)
         self.arena_infos = [build_map_info(json.loads(j), self.const_dict) for j in jsons]
         self.arena_walls = [ArenaWalls.from_map_info(mi) for mi in self.arena_infos]
@@ -84,6 +90,13 @@ class AllenVecEnv:
         self.num_agents = num_envs * learner_seats
         self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats) if self.use_features else None
         self.obs_dim = self.fe.total_dim if self.fe is not None else self.raw_obs_dim
+        self.mapgrid = None
+        if grid_feats:  # D51: egocentric near/far grids appended after the OOB tail
+            if self.fe is None or not oob_feats:
+                raise ValueError("grid_feats requires use_features and oob_feats")
+            from allen_bot.mapgrid import GRID_DIM, MapGrid
+            self.mapgrid = MapGrid(self.arena_infos)
+            self.obs_dim += GRID_DIM
         self.priv_dim = PRIV_TOTAL_DIM
         self.priv = PrivilegedTracker(num_envs=num_envs, learner_seats=learner_seats, arena_meta=self.arena_meta)
         self.vec = VecSimCore(
@@ -119,6 +132,8 @@ class AllenVecEnv:
         _raw0 = np.asarray(self.vec.get_observations())
         self.oob_side = oob_side_277(_raw0)  # D48: (N, 6, 11) fields the 269 adapter drops
         self._oob_side_next = self.oob_side
+        self.raw277 = _raw0 if self.mapgrid is not None else None  # D51: grids need the live rect
+        self._raw277_next = self.raw277
         self.obs = self._adapt(_raw0)
         self.alive = np.ones((num_envs, learner_seats), dtype=bool)
         # In obs v2, cooldowns are hidden; track visible dashing/slashing rising edges for AimBot opponents.
@@ -177,7 +192,17 @@ class AllenVecEnv:
             arena_centers=c_rep,
             oob_side=self.oob_side[:, : self.L].reshape(-1, self.oob_side.shape[-1]),
         )
+        if self.mapgrid is not None:
+            self._feat_obs = np.concatenate([self._feat_obs, self.grid_for(0, self.L, self.alive.reshape(-1))], -1)
         return self._feat_obs
+
+    def grid_for(self, s0: int, s1: int, alive: np.ndarray) -> np.ndarray:
+        """D51: (N*(s1-s0), GRID_DIM) egocentric grids for seats [s0, s1) of every env."""
+        K = s1 - s0
+        ai = np.repeat(self.get_arena_indices(), K)
+        mw, sw, pb = (np.repeat(np.asarray(x), K, axis=0) for x in self.vec.get_map_dynamic())
+        raw = self.raw277[:, s0:s1].reshape(-1, self.raw277.shape[-1])
+        return self.mapgrid.build(ai, raw, mw, sw, pb, alive=alive)
 
     def learner_obs(self) -> np.ndarray:
         if self.fe is not None:
@@ -274,6 +299,8 @@ class AllenVecEnv:
         out = [np.asarray(x) for x in self.vec.step(acts, bt)]
         if self.obs_version == 2:
             self._oob_side_next = oob_side_277(out[0])
+            if self.mapgrid is not None:
+                self._raw277_next = out[0].copy()
             out[0] = self._adapt(out[0])
             out[7] = self._adapt(out[7])
         return out
@@ -351,6 +378,7 @@ class AllenVecEnv:
             for e in np.nonzero(fin)[0]:
                 self.info_buf.append({
                     "win": float(winner[e] in range(L)),
+                    "arena": int(ai_start[e * L]),  # D51: arena index the episode was played on
                     "learner_return": float(self.ep_ret[e].mean()),
                     "kills": float(self.ep_kills[e].sum()),
                     "throws": float(self.ep_throws[e].mean()),
@@ -373,6 +401,7 @@ class AllenVecEnv:
             ended |= fin
             self.obs = obs2.copy()
             self.oob_side = self._oob_side_next
+            self.raw277 = self._raw277_next
             self._update_opp_cooldowns(obs2, fin)
             self.priv.on_tick(obs2, alive2, stats, fin, live)
         alive_end = self.alive & ~ended[:, None]

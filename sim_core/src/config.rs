@@ -386,6 +386,21 @@ pub struct ArenaDef {
     pub switches: Vec<SwitchDef>,
     #[serde(default)]
     pub teleportals: Vec<TeleportalDef>,
+    /// allen-bot D51 training-only scenario (absent in every real arena -> no effect).
+    #[serde(default)]
+    pub scenario: Option<ScenarioDef>,
+}
+
+/// allen-bot D51: solo curriculum arenas. Sudden death runs even with one player, starts at
+/// `sd_start_s`, shrinks toward the fixed (`target_x`, `target_y`), and the round ends at `max_s`
+/// (> 0) with the survivor as winner.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct ScenarioDef {
+    pub sd_start_s: f32,
+    pub target_x: f32,
+    pub target_y: f32,
+    #[serde(default)]
+    pub max_s: f32,
 }
 
 /// MovingObstacle (non-rotating): `solid_walls[wall_index]` slides between `positions`
@@ -1166,6 +1181,7 @@ pub struct Arena {
     pub moving_walls: Vec<MovingWall>,
     pub switches: Vec<SwitchZone>,
     pub teleportals: Vec<Teleportal>,
+    pub scenario: Option<ScenarioDef>,
 }
 
 impl Arena {
@@ -1295,6 +1311,7 @@ impl Arena {
             moving_walls,
             switches,
             teleportals,
+            scenario: def.scenario,
         }
     }
 }

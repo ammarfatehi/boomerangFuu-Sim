@@ -58,7 +58,7 @@ try:
 except Exception:  # never let a tuning tweak break the submission
     pass
 
-from allen_bot.features import OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
+from allen_bot.features import GRID_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
 from allen_bot.features import (
     DISC_FEAT_DIM,
     DISC_SLICE_END,
@@ -150,6 +150,14 @@ class AllenBotV2:
         self._trunk = sorted({k[:-7] for k in self.w if k.startswith("actor_enc.trunk.") and k.endswith(".weight")},
                              key=lambda n: int(n.rsplit(".", 1)[1]))
         self.fe = FeatureExtractor(num_agents=1, frame_skip=self.frame_skip, oob=self.oob)
+        # D51: egocentric grid inputs (conv weights kept 4D in the npz; pre-reshaped to im2col matrices here)
+        self.grid = "actor_enc.grid_enc.near.0.weight" in self.w
+        self._cw = {k[:-7]: np.ascontiguousarray(v.reshape(v.shape[0], -1).T) for k, v in self.w.items()
+                    if k.endswith(".weight") and v.ndim == 4}
+        self._mapgrid = None
+        self._grid_cache: dict = {}
+        self._map_state = None
+        self._im2col: dict = {}
         self.reset()
 
     def reset(self) -> None:
@@ -177,10 +185,59 @@ class AllenBotV2:
             if isinstance(aid, str):
                 self._walls_cache[aid] = walls
             self._arena_walls = walls
+        if self.grid:
+            from allen_bot.mapgrid import MapGrid
+            key = aid if isinstance(aid, str) else None
+            if key is not None and key in self._grid_cache:
+                self._mapgrid = self._grid_cache[key]
+            else:
+                self._mapgrid = MapGrid([map_info])
+                if key is not None:
+                    self._grid_cache[key] = self._mapgrid
+        self._map_state = None
         # Ensure fresh frame stack & tracked timers for the new round
         self.fe.reset_all()
         self.tick = 0
         self.last = np.zeros(5, dtype=np.float32)
+
+    def observe_map(self, map_state: dict) -> None:
+        """Per-tick dynamic map state (gates, switch cooldowns, broken boxes) for the D51 grids."""
+        self._map_state = map_state
+
+    def _grid_obs(self, raw: np.ndarray) -> np.ndarray:
+        from allen_bot.mapgrid import GRID_DIM
+        if self._mapgrid is None:
+            return np.zeros(GRID_DIM, dtype=np.float32)
+        mw, sw, pb = self._mapgrid.dyn_from_map_state(0, self._map_state)
+        return self._mapgrid.build(np.zeros(1, np.int64), raw[None], mw[None], sw[None], pb[None])[0]
+
+    def _conv(self, name: str, x: np.ndarray, stride: int) -> np.ndarray:
+        """3x3 conv, padding 1, on (C, H, W) -> ReLU(out) (O, H', W'); im2col via a cached gather index."""
+        C, H, W = x.shape
+        key = (C, H, W, stride)
+        g = self._im2col.get(key)
+        if g is None:
+            Hp, Wp = H + 2, W + 2
+            oy = np.arange(0, H, stride)
+            ox = np.arange(0, W, stride)
+            c, ky, kx = np.meshgrid(np.arange(C), np.arange(3), np.arange(3), indexing="ij")  # (C,3,3) order
+            base = (c * Hp * Wp + ky * Wp + kx).reshape(-1)  # C*9
+            pos = (oy[:, None] * Wp + ox[None, :]).reshape(-1)  # H'*W'
+            g = (pos[:, None] + base[None, :], len(oy), len(ox), np.zeros((C, Hp, Wp), np.float32))
+            self._im2col[key] = g
+        idx, ho, wo, buf = g
+        buf[:, 1:-1, 1:-1] = x
+        y = buf.reshape(-1)[idx] @ self._cw[name] + self.w[name + ".bias"]
+        return np.maximum(y.T, 0.0).reshape(-1, ho, wo)
+
+    def _grid_embed(self, g: np.ndarray) -> np.ndarray:
+        from allen_bot.mapgrid import FAR_N, N_CH, NEAR_N
+        nn_ = N_CH * NEAR_N * NEAR_N
+        p = "actor_enc.grid_enc."
+        n = self._conv(p + "near.2", self._conv(p + "near.0", g[:nn_].reshape(N_CH, NEAR_N, NEAR_N), 1), 2)
+        f = self._conv(p + "far.2", self._conv(p + "far.0", g[nn_:].reshape(N_CH, FAR_N, FAR_N), 1), 2)
+        return np.concatenate([np.maximum(self._lin(p + "near_fc.0", n.reshape(-1)), 0.0),
+                               np.maximum(self._lin(p + "far_fc.0", f.reshape(-1)), 0.0)])
 
     # --- Pure-numpy layers matching allen_bot.policy.ObsV2Encoder + actor_heads
     def _lin(self, name: str, x: np.ndarray) -> np.ndarray:
@@ -205,7 +262,7 @@ class AllenBotV2:
         disc_e = (disc[:, 6] > 0.5).astype(np.float32)
         if self.oob:
             me_env = np.concatenate([me_env, feat[OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]])
-            opp = np.concatenate([opp, feat[OOB_OPP_START:].reshape(N_OPP, OOB_OPP_W)], axis=-1)
+            opp = np.concatenate([opp, feat[OOB_OPP_START:TOTAL_FEAT_DIM_OOB].reshape(N_OPP, OOB_OPP_W)], axis=-1)
 
         opp_pool, opp_h = self._entity("actor_enc.opp_enc", opp, opp_e)
         disc_pool, disc_h = self._entity("actor_enc.disc_enc", disc, disc_e)
@@ -213,6 +270,8 @@ class AllenBotV2:
         x = np.concatenate(
             [me_h, opp_pool, disc_pool, opp_h[:NEAR_OPP].reshape(-1), disc_h[:NEAR_DISC].reshape(-1)]
         )
+        if self.grid:
+            x = np.concatenate([x, self._grid_embed(feat[GRID_START:])])
         for name in self._trunk:  # D50: any depth
             x = _gelu_exact(self._lin(name, x))
         return x.astype(np.float32, copy=False)
@@ -236,6 +295,8 @@ class AllenBotV2:
             arena_centers=self._arena_center,
             oob_side=side,
         )[0]
+        if self.grid:
+            feat = np.concatenate([feat, self._grid_obs(np.nan_to_num(raw))])
         return self.logits_from_features(feat)
 
     def _decide(self, obs: np.ndarray) -> np.ndarray:
