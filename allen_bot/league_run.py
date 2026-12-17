@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -43,10 +44,12 @@ def train_cmd(out: str, init: str, pool: list[str], weights: list[float] | None,
     cmd += EXTRA_TRAIN
     if weights:
         cmd += ["--pool-weights", *[f"{w:.4f}" for w in weights]]
+    # ALLEN_ENVS_SCALE (default 0.5; 1 = full) shrinks parallel games to keep RAM down on a shared PC.
+    scale = float(os.environ.get("ALLEN_ENVS_SCALE", "0.5"))
     if duel:
-        cmd += ["--active-players", "2", "--learner-seats", "1", "--envs", "384"]
+        cmd += ["--active-players", "2", "--learner-seats", "1", "--envs", str(max(32, int(384 * scale)))]
     else:
-        cmd += ["--active-players", "6", "--learner-seats", "3", "--envs", "128"]
+        cmd += ["--active-players", "6", "--learner-seats", "3", "--envs", str(max(32, int(128 * scale)))]
     return cmd
 
 
