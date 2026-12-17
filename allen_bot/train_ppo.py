@@ -25,7 +25,7 @@ import torch.nn as nn
 
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.features import TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB
-from allen_bot.policy import AllenPolicy, HIDDEN
+from allen_bot.policy import AllenPolicy, HIDDEN, arch_from_state_dict
 from allen_bot.reward import RewardCfg
 
 
@@ -316,6 +316,8 @@ def main() -> None:
     ap.add_argument("--reward", nargs="*", default=[], metavar="KEY=VAL",
                     help="RewardCfg overrides, e.g. --reward death=-0.15 kill=0.333 (D41)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--arch", type=int, nargs=4, default=None, metavar=("HIDDEN", "EMB", "SELF_W", "DEPTH"),
+                    help="D50: net size (default: read from --init, else 256 64 128 2)")
     ap.add_argument("--init", default=None, help="Actor/full checkpoint to initialize from (e.g. BC/DAgger or prior PPO)")
     ap.add_argument("--privileged-critic", action=argparse.BooleanOptionalAction, default=True,
                     help="Feed full training-only sim state into the critic (never used by actor/submission)")
@@ -354,7 +356,14 @@ def main() -> None:
     )
     print('reward', env.cfg, 'active_players', args.active_players, flush=True)
     critic_priv_dim = env.priv_dim if args.privileged_critic else 0
-    policy = AllenPolicy(hidden=HIDDEN, obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim).to(device)
+    if args.arch:
+        arch = dict(zip(("hidden", "emb", "self_w", "depth"), args.arch))
+    elif args.init:
+        arch = arch_from_state_dict(torch.load(args.init, map_location="cpu", weights_only=True))
+    else:
+        arch = {"hidden": HIDDEN}
+    print("arch", arch, flush=True)
+    policy = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim, **arch).to(device)
     actor_opt = torch.optim.Adam(policy.actor_parameters(), lr=args.lr, eps=1e-5)
     critic_opt = torch.optim.Adam(policy.critic_parameters(), lr=args.critic_lr, eps=1e-5)
 
@@ -393,13 +402,8 @@ def main() -> None:
         pool = SnapshotPool(copy.deepcopy(policy), device, max_size=args.snapshot_max, seed=args.seed)
         if args.pool_ckpts:
             for ck in args.pool_ckpts:
-                sd_ck = torch.load(ck, map_location=device, weights_only=True)
-                tmp = copy.deepcopy(policy)
-                try:
-                    tmp.load_state_dict(sd_ck, strict=True)
-                except RuntimeError:
-                    tmp.load_actor_state_dict(sd_ck)
-                pool.add(tmp.state_dict())
+                tmp = AllenPolicy.from_checkpoint(ck, obs_dim=env.obs_dim, device=device, actor_only=True)  # D50
+                pool.add_net(tmp)
                 print(f"pool: frozen opponent {ck}", flush=True)
             if args.pool_weights:
                 assert len(args.pool_weights) == len(args.pool_ckpts), "one weight per pool ckpt"

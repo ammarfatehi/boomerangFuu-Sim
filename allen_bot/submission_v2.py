@@ -147,6 +147,8 @@ class AllenBotV2:
 
         # D48: OOB-input weights have a wider self encoder (SELF_ENV_DIM + OOB_SELF_W rows after transpose)
         self.oob = self.w["actor_enc.self_enc.0.weight"].shape[0] == SELF_ENV_DIM + OOB_SELF_W
+        self._trunk = sorted({k[:-7] for k in self.w if k.startswith("actor_enc.trunk.") and k.endswith(".weight")},
+                             key=lambda n: int(n.rsplit(".", 1)[1]))
         self.fe = FeatureExtractor(num_agents=1, frame_skip=self.frame_skip, oob=self.oob)
         self.reset()
 
@@ -211,8 +213,9 @@ class AllenBotV2:
         x = np.concatenate(
             [me_h, opp_pool, disc_pool, opp_h[:NEAR_OPP].reshape(-1), disc_h[:NEAR_DISC].reshape(-1)]
         )
-        x = _gelu_exact(self._lin("actor_enc.trunk.0", x))
-        return _gelu_exact(self._lin("actor_enc.trunk.2", x)).astype(np.float32, copy=False)
+        for name in self._trunk:  # D50: any depth
+            x = _gelu_exact(self._lin(name, x))
+        return x.astype(np.float32, copy=False)
 
     def logits_from_features(self, feat: np.ndarray) -> list[np.ndarray]:
         hid = self._encode_features(feat)

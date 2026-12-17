@@ -50,8 +50,7 @@ def eval_v2_ckpt(
     dev = torch.device("cuda" if (device == "auto" and torch.cuda.is_available()) else ("cpu" if device == "auto" else device))
     sd = torch.load(ckpt, map_location=dev, weights_only=True)
     from allen_bot.features import TOTAL_FEAT_DIM_OOB
-    pol = AllenPolicy(hidden=HIDDEN, obs_dim=TOTAL_FEAT_DIM_OOB, critic_priv_dim=0).to(dev)  # D48: 770 ckpts zero-padded
-    pol.load_actor_state_dict(sd)
+    pol = AllenPolicy.from_checkpoint(sd, obs_dim=TOTAL_FEAT_DIM_OOB, device=dev, actor_only=True)  # D48 pad, D50 size
     pol.eval()
 
     mix = {"aimbot": (1, 0, 0), "chaser": (0, 1, 0), "spammer": (0, 0, 1)}[opponent]

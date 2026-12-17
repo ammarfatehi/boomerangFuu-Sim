@@ -53,6 +53,27 @@ ENV_RAW_W = 36
 EMB = 64
 HIDDEN = 256
 NEAR_OPP, NEAR_DISC = 2, 3
+SELF_W = 128
+DEPTH = 2
+
+
+def make_trunk(i: int, hidden: int, depth: int) -> nn.Sequential:
+    """depth x (Linear, GELU); keys trunk.0, trunk.2, ... so depth-2 checkpoints load unchanged (D50)."""
+    mods: list[nn.Module] = []
+    for d in range(depth):
+        mods += [layer(i if d == 0 else hidden, hidden), nn.GELU()]
+    return nn.Sequential(*mods)
+
+
+def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
+    """D50: read (hidden, emb, self_w, depth) from checkpoint shapes."""
+    depth = sum(1 for k in sd if k.startswith(prefix + "trunk.") and k.endswith(".weight"))
+    return {
+        "hidden": int(sd[prefix + "trunk.0.weight"].shape[0]),
+        "emb": int(sd[prefix + "opp_enc.net.0.weight"].shape[0]),
+        "self_w": int(sd[prefix + "self_enc.0.weight"].shape[0]),
+        "depth": int(depth),
+    }
 
 
 def layer(i: int, o: int, std: float = 2.0 ** 0.5) -> nn.Linear:
@@ -80,7 +101,8 @@ class EntityEncoder(nn.Module):
 class ObsV2Encoder(nn.Module):
     """Entity-MLP encoder supporting both stacked engineered features (default) and raw obs v2 (269)."""
 
-    def __init__(self, hidden: int = HIDDEN, emb: int = EMB, obs_dim: int = TOTAL_FEAT_DIM):
+    def __init__(self, hidden: int = HIDDEN, emb: int = EMB, obs_dim: int = TOTAL_FEAT_DIM,
+                 self_w: int = SELF_W, depth: int = DEPTH):
         super().__init__()
         self.obs_dim = obs_dim
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
@@ -99,9 +121,9 @@ class ObsV2Encoder(nn.Module):
 
         self.opp_enc = EntityEncoder(opp_in, emb)
         self.disc_enc = EntityEncoder(disc_in, emb)
-        self.self_enc = nn.Sequential(layer(self_in, 128), nn.GELU())
-        trunk_in = 128 + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
-        self.trunk = nn.Sequential(layer(trunk_in, hidden), nn.GELU(), layer(hidden, hidden), nn.GELU())
+        self.self_enc = nn.Sequential(layer(self_in, self_w), nn.GELU())
+        trunk_in = self_w + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
+        self.trunk = make_trunk(trunk_in, hidden, depth)
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         obs = obs.float()
@@ -144,6 +166,8 @@ class PrivilegedObsV2Encoder(nn.Module):
         emb: int = EMB,
         obs_dim: int = TOTAL_FEAT_DIM,
         priv_dim: int = PRIV_TOTAL_DIM,
+        self_w: int = SELF_W,
+        depth: int = DEPTH,
     ):
         super().__init__()
         self.obs_dim = obs_dim
@@ -166,9 +190,9 @@ class PrivilegedObsV2Encoder(nn.Module):
 
         self.opp_enc = EntityEncoder(opp_in, emb)
         self.disc_enc = EntityEncoder(disc_in, emb)
-        self.self_enc = nn.Sequential(layer(self_in, 128), nn.GELU())
-        trunk_in = 128 + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
-        self.trunk = nn.Sequential(layer(trunk_in, hidden), nn.GELU(), layer(hidden, hidden), nn.GELU())
+        self.self_enc = nn.Sequential(layer(self_in, self_w), nn.GELU())
+        trunk_in = self_w + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
+        self.trunk = make_trunk(trunk_in, hidden, depth)
 
     def forward(self, obs: torch.Tensor, priv: torch.Tensor) -> torch.Tensor:
         obs = obs.float()
@@ -209,18 +233,35 @@ class PrivilegedObsV2Encoder(nn.Module):
 
 
 class AllenPolicy(nn.Module):
-    def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0):
+    def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
+                 emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH):
         super().__init__()
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.actor_enc = ObsV2Encoder(hidden, obs_dim=obs_dim)
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth}
+        ak = {"emb": emb, "self_w": self_w, "depth": depth}
+        self.actor_enc = ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
         self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in ACTION_NVEC])
         if self.critic_priv_dim > 0:
-            self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim)
+            self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim, **ak)
         else:
-            self.critic_enc = ObsV2Encoder(hidden, obs_dim=obs_dim)
+            self.critic_enc = ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
         self.critic_head = layer(hidden, 1, std=1.0)
+
+    @classmethod
+    def from_checkpoint(cls, sd_or_path, obs_dim: int, critic_priv_dim: int = 0, device="cpu", actor_only: bool = False):
+        """D50: build a policy whose width/depth match the checkpoint, then load it."""
+        sd = torch.load(sd_or_path, map_location=device, weights_only=True) if isinstance(sd_or_path, (str, bytes)) or hasattr(sd_or_path, "__fspath__") else sd_or_path
+        pol = cls(obs_dim=obs_dim, critic_priv_dim=critic_priv_dim, **arch_from_state_dict(sd)).to(device)
+        if actor_only:
+            pol.load_actor_state_dict(sd)
+        else:
+            try:
+                pol.load_state_dict(sd, strict=True)
+            except RuntimeError:
+                pol.load_actor_state_dict(sd)
+        return pol
 
     def actor_parameters(self):
         return list(self.actor_enc.parameters()) + list(self.actor_heads.parameters())
@@ -251,6 +292,7 @@ class AllenPolicy(nn.Module):
         bundle: dict = {
             "format": "allen_critic_v1",
             "hidden": self.hidden_size,
+            "arch": dict(self.arch),
             "obs_dim": self.obs_dim,
             "critic_priv_dim": self.critic_priv_dim,
             "steps_trained": int(steps_trained),

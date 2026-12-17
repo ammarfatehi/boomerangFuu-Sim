@@ -18,12 +18,7 @@ from allen_bot.snapshot import SnapshotPool
 
 
 def _load(path: str, env: AllenVecEnv, device: str) -> AllenPolicy:
-    pol = AllenPolicy(hidden=HIDDEN, obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim).to(device)
-    sd = torch.load(path, map_location=device, weights_only=True)
-    try:
-        pol.load_state_dict(sd, strict=True)
-    except RuntimeError:
-        pol.load_actor_state_dict(sd)
+    pol = AllenPolicy.from_checkpoint(path, obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim, device=device)
     pol.eval()
     return pol
 
