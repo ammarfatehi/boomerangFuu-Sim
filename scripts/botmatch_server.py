@@ -311,6 +311,8 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     in_round = False
     alive = [True] * n
     elim: list[int] = []
+    killer_of: dict[int, int] = {}  # victim slot -> killer slot, this round
+    game_kills = [0] * n  # max kills_this_round seen per slot, this round
     round_scores0 = [0] * n
     round_cap = float(cfg.get("round_cap", 100.0))
     over_for = 0
@@ -360,7 +362,10 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
         leaders = [s for s in range(n) if scores[s] == top]
         champ = leaders[0] if top >= cfg["score_goal"] and len(leaders) == 1 else None
         # in kills mode a slot's points this round are its kills (minus suicides, as the game counts)
-        gained = [max(0, scores[s] - round_scores0[s]) for s in range(n)] if cfg["victory"] == "kills" else [0] * n
+        if cfg["victory"] == "kills":
+            gained = [max(0, scores[s] - round_scores0[s]) for s in range(n)]
+        else:
+            gained = [max(game_kills[s], sum(1 for k in killer_of.values() if k == s)) for s in range(n)]
         await send({"type": "round_end", "round": cur_round, "winner": winner, "scores": list(scores),
                     "kills": gained, "elimination_order": list(elim), "match_winner": champ,
                     "seconds": round(time.time() - round_t0, 1)})
@@ -454,7 +459,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                     conv = BridgeObsConverter(arena, constants_dict=constants)
                     await asyncio.to_thread(pool.set_arena, aid)
                 in_round, cur_round, alive, over_for = True, r, [True] * n, 0
-                elim, round_scores0 = [], list(scores)
+                elim, round_scores0, killer_of, game_kills = [], list(scores), {}, [0] * n
                 moved, spawn_pos = False, None
                 round_t0 = now
                 await asyncio.to_thread(pool.reset)
@@ -482,6 +487,14 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                 if alive[s] and states[s] in ("Dead", "Falling"):
                     alive[s] = False
                     elim.append(s)
+            for s in range(n):
+                pd = players.get(s, {})
+                kr = pd.get("kills_this_round")
+                if isinstance(kr, int):  # the game's own tally (newer mods)
+                    game_kills[s] = max(game_kills[s], kr)
+                ks = pd.get("killer_slot")
+                if not alive[s] and isinstance(ks, int) and 0 <= ks < n and ks != s:
+                    killer_of[s] = ks  # fallback for older mods; misses melee kills
             acts = await asyncio.to_thread(pool.act, msg, list(alive))
             for s, act in enumerate(acts):
                 client.send(sim_action_to_bridge_cmd(act, slot=s, tick=tick, prev_state=prev[s],
