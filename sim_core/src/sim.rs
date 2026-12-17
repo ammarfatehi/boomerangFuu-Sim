@@ -285,14 +285,31 @@ impl SimWorld {
         // matches simultaneous kill ticks like Rooms r1 t796 while catching 1.48375..1.71 wu hits
         // across Throwing/Returning/Free that Projectile.CheckForCollisions's 0.50 wu CircleCast
         // misses.
-        // Iterate in reverse slot order: Box2D's b2ContactManager::AddPair prepends newly created
-        // contacts onto the singly-linked contact list, so contacts between players activated in
-        // slot order 0..NUM_PLAYERS deliver OnTriggerEnter2D in LIFO (descending slot) order.
-        for i in (0..NUM_PLAYERS).rev() {
-            if !self.players[i].alive {
+        // Iterate in reverse slot order by default (Box2D LIFO m_contactList); when a recording
+        // provides exact trigger callback order, replay that order.
+        let trigger_order: [u8; NUM_PLAYERS] = self
+            .debug_trigger_player_order
+            .take()
+            .unwrap_or([5, 4, 3, 2, 1, 0]);
+        let parry_before_slash_mask = self.debug_parry_before_slash_mask;
+        let slash_before_parry_mask = self.debug_slash_before_parry_mask;
+        self.debug_parry_before_slash_mask = 0;
+        self.debug_slash_before_parry_mask = 0;
+        for &i_u8 in &trigger_order {
+            let i = i_u8 as usize;
+            if i >= NUM_PLAYERS || !self.players[i].alive {
                 continue;
             }
-            self.step_player_slash_active(i, swing_live[i].0, swing_live[i].1, &swing_live, &invuln_at_start, update_dt);
+            self.step_player_slash_active(
+                i,
+                swing_live[i].0,
+                swing_live[i].1,
+                &swing_live,
+                &invuln_at_start,
+                update_dt,
+                (parry_before_slash_mask & (1u8 << i)) != 0,
+                (slash_before_parry_mask & (1u8 << i)) != 0,
+            );
         }
         self.step_melee_clashes(&swing_live, update_dt);
         self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
@@ -2257,9 +2274,6 @@ impl SimWorld {
                 continue;
             }
             for si in 0..self.arena.switches.len().min(8) {
-                if self.switch_cd[si] > 0.0 || self.players[idx].slash_switch_mask & (1 << si) != 0 {
-                    continue;
-                }
                 // Switch trigger: its 2x2 wu BoxCollider2D vs the Melee/Disarm PolygonCollider2D.
                 let corners = match &self.arena.switches[si].shape.kind {
                     crate::config::ShapeKind::Obb { cx, cy, half_w, half_h, cos_a, sin_a } => {
@@ -2276,11 +2290,24 @@ impl SimWorld {
                 // Box2D polygon skin: b2_polygonRadius = 0.01 wu per Polygon/BoxCollider2D (0.02 wu combined).
                 let skin = 0.02 / self.world_scale();
                 let hit = crate::geom::convex_polygons_within(&verts, &corners, skin);
-                let (px, py) = (self.players[idx].x, self.players[idx].y);
-                if !hit || !self.switch_line_of_sight(si, px, py) {
+                let bit = 1u8 << si;
+                let touched_before = self.players[idx].slash_switch_mask & bit != 0;
+                // Box2D OnTriggerEnter2D is enter-only: entering a switch while it is still on
+                // cooldown marks it touched and does not re-fire once cooldown expires while staying inside
+                // (Maze r4 t449->451..461).
+                if hit {
+                    self.players[idx].slash_switch_mask |= bit;
+                } else {
+                    self.players[idx].slash_switch_mask &= !bit;
                     continue;
                 }
-                self.players[idx].slash_switch_mask |= 1 << si;
+                if touched_before || self.switch_cd[si] > 0.0 {
+                    continue;
+                }
+                let (px, py) = (self.players[idx].x, self.players[idx].y);
+                if !self.switch_line_of_sight(si, px, py) {
+                    continue;
+                }
                 self.activate_switch(si, Some(idx as u8));
                 self.stop_lunge(idx, false);
                 let (sx, sy) = (self.arena.switches[si].x, self.arena.switches[si].y);
@@ -2451,20 +2478,27 @@ impl SimWorld {
                 if self.players[p_idx].has_powerup(PowerUpKind::Shield) {
                     if dist <= shield_trigger_r
                         && self.players[p_idx].deflected_disc_timers[b_idx] == 0
-                        && !dashing_at_start[p_idx]
-                        && !self.players[p_idx].dashing
-                        && !invuln_at_start[p_idx]
-                        && self.players[p_idx].invuln_timer <= 0.0
-                        && !self.segment_blocked_by_wall(px, py, b.x, b.y)
                     {
-                        let front_attack = swing_live[p_idx].0 && dist > 1e-5 && {
-                            (dx / dist) * self.players[p_idx].facing.cos()
-                                + (dy / dist) * self.players[p_idx].facing.sin()
-                                > 0.0
-                        };
-                        if !front_attack {
-                            let (b_vs_x, b_vs_y) = (self.boomerangs[b_idx].vs_x, self.boomerangs[b_idx].vs_y);
-                            self.apply_disc_shield_bounce(b_idx, p_idx, b.x, b.y, px, py, b_vs_x, b_vs_y);
+                        // Projectile.cs:566-569: ShieldCollider sets canCollideWithOwner = true even
+                        // when the shielded opponent is dashing (only Bounce & ShieldTakesDamage check !IsDashing).
+                        if !b.projectile_started_dropped && !b.explosive {
+                            self.boomerangs[b_idx].can_collide_with_owner = true;
+                        }
+                        if !dashing_at_start[p_idx]
+                            && !self.players[p_idx].dashing
+                            && !invuln_at_start[p_idx]
+                            && self.players[p_idx].invuln_timer <= 0.0
+                            && !self.segment_blocked_by_wall(px, py, b.x, b.y)
+                        {
+                            let front_attack = swing_live[p_idx].0 && dist > 1e-5 && {
+                                (dx / dist) * self.players[p_idx].facing.cos()
+                                    + (dy / dist) * self.players[p_idx].facing.sin()
+                                    > 0.0
+                            };
+                            if !front_attack {
+                                let (b_vs_x, b_vs_y) = (self.boomerangs[b_idx].vs_x, self.boomerangs[b_idx].vs_y);
+                                self.apply_disc_shield_bounce(b_idx, p_idx, b.x, b.y, px, py, b_vs_x, b_vs_y);
+                            }
                         }
                     }
                     continue;
@@ -2557,6 +2591,7 @@ impl SimWorld {
             && p.slash_phase_timer <= self.constants.slash.windup_s + self.constants.slash.active_s
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn step_player_slash_active(
         &mut self,
         idx: usize,
@@ -2565,6 +2600,8 @@ impl SimWorld {
         swing_live: &[(bool, bool); NUM_PLAYERS],
         invuln_at_start: &[bool; NUM_PLAYERS],
         update_dt: f32,
+        parry_before_slash: bool,
+        slash_before_parry: bool,
     ) {
         if !slash_active && !disarm_active {
             return;
@@ -2720,7 +2757,8 @@ impl SimWorld {
                     // when a projectile enters an attacking player's DamageCollider from the front
                     // and is closer to the slasher than to its owner, the owner immediately gets
                     // deflectedColliders.Add(slasher.meleeCollider) (sparing the owner from the slash).
-                    if b.state != BoomerangState::Dropped
+                    if !slash_before_parry
+                        && b.state != BoomerangState::Dropped
                         && !b.projectile_started_dropped
                         && b.owner_id != idx as u8
                     {
@@ -2737,7 +2775,12 @@ impl SimWorld {
                     }
                     let prev_parries = self.players[idx].parries;
                     if let Some(deflect_ow) = self.parry_boomerang(idx, b_idx) {
-                        post_slash_deflect_owners |= 1u8 << deflect_ow;
+                        if parry_before_slash && !slash_before_parry && self.players[deflect_ow].alive {
+                            self.players[deflect_ow].deflected_player_timers[idx] =
+                                DEFLECT_PHYSICS_FRAMES;
+                        } else {
+                            post_slash_deflect_owners |= 1u8 << deflect_ow;
+                        }
                     }
                     // Tick t-1 Physics2D.Step() parry runs BEFORE tick t's Actor.Update()
                     // CooldownAttack(), so apply one Update frame decrement to slash_cd
@@ -4058,7 +4101,31 @@ impl SimWorld {
             start_pos[i] = (self.boomerangs[i].x, self.boomerangs[i].y);
         }
 
-        for b_idx in 0..MAX_BOOMERANGS {
+        let mut disc_order: [usize; MAX_BOOMERANGS] = core::array::from_fn(|i| i);
+        if let Some(id_order) = self.debug_disc_fixed_order.take() {
+            let mut ordered = [0usize; MAX_BOOMERANGS];
+            let mut used = [false; MAX_BOOMERANGS];
+            let mut n_ord = 0usize;
+            for wanted_id in id_order {
+                for j in 0..MAX_BOOMERANGS {
+                    if !used[j] && self.boomerangs[j].active && self.boomerangs[j].id == wanted_id {
+                        ordered[n_ord] = j;
+                        used[j] = true;
+                        n_ord += 1;
+                        break;
+                    }
+                }
+            }
+            for j in 0..MAX_BOOMERANGS {
+                if !used[j] {
+                    ordered[n_ord] = j;
+                    n_ord += 1;
+                }
+            }
+            disc_order = ordered;
+        }
+
+        for &b_idx in &disc_order {
             if !self.boomerangs[b_idx].active {
                 continue;
             }
@@ -4787,6 +4854,8 @@ impl SimWorld {
                     // public (DiscOwner == null) Dropped disc, even without ExtraBoomerang.
                     for p_idx in 0..NUM_PLAYERS {
                         if self.players[p_idx].alive
+                            && !(self.players[p_idx].is_falling
+                                && self.players[p_idx].fall_timer > FALL_AFFORDANCE_S)
                             && self.players[p_idx].boomerangs_held
                                 < self.players[p_idx].max_boomerangs.max(2)
                         {
@@ -4802,6 +4871,8 @@ impl SimWorld {
                 } else if owner_alive
                     && !is_public_now
                     && self.boomerangs[b_idx].can_collide_with_owner
+                    && !(self.players[owner_idx].is_falling
+                        && self.players[owner_idx].fall_timer > FALL_AFFORDANCE_S)
                     && (self.players[owner_idx].boomerangs_held + self.players[owner_idx].pending_discs)
                         < self.players[owner_idx].max_boomerangs.max(2)
                 {
@@ -4953,7 +5024,34 @@ impl SimWorld {
                     continue;
                 }
 
-                if self.players[p_idx].dashing || self.players[p_idx].invuln_timer > 0.0 {
+                if self.players[p_idx].dashing {
+                    // Projectile.cs:566-569: CircleCastNonAlloc hitting a dashing opponent's ShieldCollider
+                    // still sets canCollideWithOwner = true even though Bounce is skipped (Rooms r12 t186).
+                    if self.players[p_idx].has_powerup(PowerUpKind::Shield)
+                        && !self.boomerangs[b_idx].can_collide_with_owner
+                        && !self.boomerangs[b_idx].projectile_started_dropped
+                        && !self.boomerangs[b_idx].explosive
+                    {
+                        let px = self.players[p_idx].x;
+                        let py = self.players[p_idx].y;
+                        let (sbx, sby) = start_pos[b_idx];
+                        let start_inside = ((sbx - px).powi(2) + (sby - py).powi(2)).sqrt() <= shield_cast_r;
+                        let seg_x = bx - sbx;
+                        let seg_y = by - sby;
+                        let seg_len_sq = seg_x * seg_x + seg_y * seg_y;
+                        let t_c = if seg_len_sq > 1e-10 {
+                            (((px - sbx) * seg_x + (py - sby) * seg_y) / seg_len_sq).clamp(0.0, 1.0)
+                        } else {
+                            1.0
+                        };
+                        let sd = ((sbx + seg_x * t_c - px).powi(2) + (sby + seg_y * t_c - py).powi(2)).sqrt();
+                        if sd <= shield_cast_r && !start_inside {
+                            self.boomerangs[b_idx].can_collide_with_owner = true;
+                        }
+                    }
+                    continue;
+                }
+                if self.players[p_idx].invuln_timer > 0.0 {
                     continue;
                 }
                 let px = self.players[p_idx].x;

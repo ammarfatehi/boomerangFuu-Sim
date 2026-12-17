@@ -47,7 +47,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfu_sim._sim_core import SimCore  # noqa: E402
-from sim_core_parity import DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, hold_input_on_death, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
+from sim_core_parity import DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, apply_recorded_callback_order, hold_input_on_death, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd, unity_vec_to_arena  # noqa: E402
 
 BASELINE = Path(__file__).resolve().parent / "trace_parity_baseline.json"
@@ -101,6 +101,28 @@ def adopt_bot_throws(sim: SimCore, pa: dict, b: dict, snap_before_ids: set[int],
         fresh = [s for s in snap["boomerangs"] if int(s["owner_id"]) == owner and int(s["id"]) not in snap_before_ids]
         if fresh:
             sim.debug_set_boomerang(int(fresh[0]["slot"]), owner, "Throwing", disc_fields(d, ad))
+    # Projectile.cs:450-457: if a bot's freshly adopted disc clashed immediately on spawn with an
+    # enemy disc (both flipped just_deflected=True on tick b), seed close-owner deflect immunity.
+    prev_defl = {int(x["id"]): bool(x.get("just_deflected")) for x in pa.get("discs", [])}
+    newly_defl = [x for x in b.get("discs", []) if x.get("just_deflected") and not prev_defl.get(int(x["id"]), False)]
+    if len(newly_defl) >= 2:
+        snap_after = sim.get_snapshot()
+        pairs, _ = match_discs(b.get("discs", []), snap_after["boomerangs"], ad, slot_of)
+        rec_to_slot = {int(r["id"]): int(s["slot"]) for r, s in pairs}
+        p_by_slot = {int(p["slot"]): p for p in b["players"]}
+        for d1 in newly_defl:
+            ow1 = slot_of.get(int(d1["owner_id"]))
+            if ow1 is None or ow1 not in p_by_slot or p_by_slot[ow1].get("state") != "Alive":
+                continue
+            p1_pos = p_by_slot[ow1]["pos"]
+            dist1 = math.dist(d1["pos"], p1_pos)
+            if dist1 >= 9.0:
+                continue
+            for d2 in newly_defl:
+                if int(d2["id"]) == int(d1["id"]) or int(d2["owner_id"]) == int(d1["owner_id"]):
+                    continue
+                if dist1 < math.dist(d2["pos"], p1_pos) and int(d2["id"]) in rec_to_slot:
+                    sim.debug_set_player_fields(ow1, {"deflected_disc_frames": [(rec_to_slot[int(d2["id"])], 10)]})
 
 
 def estimate_aim_move_lag(hist: list[dict], i: int, slot: int, dt: float = 1 / 60) -> float:
@@ -352,6 +374,35 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
                 df["damage_touch_mask"] = dmg_mask
         sim.debug_set_boomerang(slot, owner, dd["movement"], df)
         discs.append((slot, int(dd["id"]), owner))
+    # Projectile.cs:450-457: seed close-owner disc-clash deflect immunity from recent ticks in hist.
+    if hist is not None and discs:
+        rec_to_slot = {did_: sl_ for sl_, did_, _ in discs}
+        blocked_d: dict[int, list[tuple[int, int]]] = {}
+        for j_ in range(max(1, i - 9), i + 1):
+            t_prev, t_cur = hist[j_ - 1], hist[j_]
+            p_defl = {int(x["id"]): bool(x.get("just_deflected")) for x in t_prev.get("discs", [])}
+            n_defl = [x for x in t_cur.get("discs", []) if x.get("just_deflected") and not p_defl.get(int(x["id"]), False)]
+            if len(n_defl) < 2:
+                continue
+            frames = 10 - (i - j_)
+            if frames <= 0:
+                continue
+            so_j = owner_slots(t_cur)
+            p_by_sl = {int(p["slot"]): p for p in t_cur["players"]}
+            for d1 in n_defl:
+                ow1 = so_j.get(int(d1["owner_id"]))
+                if ow1 is None or ow1 not in p_by_sl or p_by_sl[ow1].get("state") != "Alive":
+                    continue
+                dist1 = math.dist(d1["pos"], p_by_sl[ow1]["pos"])
+                if dist1 >= 9.0:
+                    continue
+                for d2 in n_defl:
+                    if int(d2["id"]) == int(d1["id"]) or int(d2["owner_id"]) == int(d1["owner_id"]):
+                        continue
+                    if dist1 < math.dist(d2["pos"], p_by_sl[ow1]["pos"]) and int(d2["id"]) in rec_to_slot:
+                        blocked_d.setdefault(ow1, []).append((rec_to_slot[int(d2["id"])], frames))
+        for ow_, lst_ in blocked_d.items():
+            sim.debug_set_player_fields(ow_, {"deflected_disc_frames": lst_})
     return discs
 
 
@@ -552,12 +603,17 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                     if is_tap_throw(pa_p, p):
                         sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
                     apply_snap_aim(sim, pa_p, p, ad)
-                ids_before = {int(x["id"]) for x in sim.get_snapshot()["boomerangs"]}
+                snap_pre = sim.get_snapshot()
+                ids_before = {int(x["id"]) for x in snap_pre["boomerangs"]}
                 if "interp_factor" in b:
                     sim.debug_set_step_timing(
                         float(b["interp_factor"]),
                         float(b["update_dt_sum"]) if "update_dt_sum" in b else -1.0,
                     )
+                if "triggers" in b or "disc_fixed_order" in b:
+                    pairs_pre, _ = match_discs(pa.get("discs", []), snap_pre["boomerangs"], ad, owner_slots(pa))
+                    rec_to_sim = {int(r["id"]): int(s["id"]) for r, s in pairs_pre}
+                    apply_recorded_callback_order(sim, b, rec_to_sim)
                 sim.step(act)
                 adopt_bot_throws(sim, pa, b, ids_before, ad)
                 snap = sim.get_snapshot()
