@@ -133,6 +133,7 @@ namespace BfuBridge
                         loaded_levels = LoadedLevelScenes().Select(x => x.name).ToArray(),
                         level_ok = LevelMatchesCurrentScene(),
                         match_id = MatchId,
+                        menu = Singleton<UIManager>.Instance?.GetCurrentMenu()?.MenuID.ToString(),
                         lobby_waiting_for_humans = LobbyWaitingForHumans,
                         lobby_humans_ready = LobbyHumansReady,
                         tick = CurrentTick,

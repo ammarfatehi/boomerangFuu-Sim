@@ -281,6 +281,7 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
 
 
 # ---------------------------------------------------------------------------- watched match: real game
+WIN_SCREEN_HOLD_S = 7.0  # let the game's victory screen play before moving on
 OWN_TICK_STALL_S = 180.0  # menus between rounds can run ~20 s; 3 min with no tick is a hang
 
 
@@ -356,8 +357,10 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             client.sock.settimeout(None)
 
     def _idle(p: dict[str, Any]) -> bool:
-        # main menu with no level loaded: nothing to clear, start_match launches straight away
-        return p.get("game_state") == "Menu" and not p.get("loaded_levels") and not p.get("current_scene")
+        # main menu with no level loaded and no old match around (e.g. a victory screen or unlock
+        # popup left up on purpose): nothing to clear, start_match launches straight away
+        return (p.get("game_state") == "Menu" and not p.get("loaded_levels") and not p.get("current_scene")
+                and not p.get("scores") and p.get("menu") in (None, "Main"))
 
     p0 = await loop.run_in_executor(None, _pong)
     if not _idle(p0):
@@ -408,6 +411,9 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     last_msg_at = time.time()
     last_continue = 0.0
     done_match = False
+    done_at: float | None = None  # when the match was decided
+    win_seen: float | None = None  # when the game's own victory screen came up
+    leave_win_screen = False  # finished normally: don't quit the game's victory screen
     last_own_tick = time.time()
     want_mid = None  # match_id from the start_match ack (older mods send none: accept every tick)
 
@@ -493,6 +499,26 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             if msg.get("type") == "tick":
                 last_own_tick = time.time()
             now = time.time()
+            if done_match:
+                # The match is decided: step through the last scoreboard to the game's own victory
+                # screen and let it play for a while instead of quitting straight away.
+                done_at = done_at or now
+                if msg.get("type") == "pong":
+                    if "menu" in msg:
+                        # the victory screen (then the game's unlock popups): the scoreboard before it
+                        # ("RoundEnd") already lists the winner, so it can't be the signal
+                        if msg.get("menu") in ("MatchEnd", "Unlocked"):
+                            win_seen = win_seen or now
+                    elif [x for x in msg.get("match_winners", []) if 0 <= int(x) < n]:
+                        win_seen = win_seen or now - WIN_SCREEN_HOLD_S / 2  # older mod: no menu info
+                if win_seen is None and now - last_continue > 1.0:
+                    client.send({"cmd": "continue_round"})
+                    client.send({"cmd": "ping"})
+                    last_continue = now
+                if (win_seen is not None and now - win_seen >= WIN_SCREEN_HOLD_S * settle) or now - done_at > 30.0 * settle:
+                    leave_win_screen = True
+                    return await inbox.wait_for("start")
+                continue
             stall_s = OWN_TICK_STALL_S + (300.0 if human_cfg else 0.0)  # + the lobby wait for humans
             if now - last_own_tick > stall_s and want_mid is not None:
                 raise TimeoutError(f"No ticks from our match for {stall_s:.0f} s; the game is stuck "
@@ -500,8 +526,6 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             if msg.get("type") == "pong" and in_round and "scores" in msg:
                 # ticks stopped mid-round (round-end / match-end screen): take the result from the game itself
                 await finish_round([int(x) for x in msg["scores"]])
-                if done_match:
-                    return await inbox.wait_for("start")
                 continue
             if msg.get("type") == "pong" and not in_round and cur_round is not None and "scores" in msg:
                 gs = [int(x) for x in msg["scores"]][:n]
@@ -509,9 +533,9 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                     scores[:] = [max(a, b) for a, b in zip(scores, gs, strict=True)]
                 mw = [int(x) for x in msg.get("match_winners", []) if 0 <= int(x) < n]
                 if mw:
-                    # the game has declared the match (its own match-end screen)
+                    # the game has declared the match (its own match-end screen is up)
                     await send({"type": "match_end", "scores": list(scores), "kills": [0] * n, "winner": mw[0]})
-                    return await inbox.wait_for("start")
+                    done_match = True
                 continue
             if msg.get("type") != "tick" and not in_round and cur_round is not None and now - last_ping > 2.0:
                 client.send({"cmd": "ping"})  # between rounds: watch the game's tally and match end
@@ -629,7 +653,8 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
         with contextlib.suppress(OSError):
             client.send({"cmd": "unsubscribe"})
             client.send({"cmd": "release_control"})
-            client.send({"cmd": "stop_match"})
+            if not leave_win_screen:
+                client.send({"cmd": "stop_match"})  # (a finished match keeps its victory screen up)
         client.close()
         if pool_fut.done() and not pool_fut.cancelled() and pool_fut.exception() is None:
             pool_fut.result().close()
