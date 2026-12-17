@@ -206,7 +206,7 @@ def _play_live_match(backend: Any, sched: dict, entrants: dict[str, Entrant], mo
         winner = players[rd["winner"]] if rd.get("winner") is not None else None
         row = {"round": k, "seats": players, "winner": winner, "placements": places,
                "kills": {players[s]: int(rd["kills"][s]) for s in range(n)},
-               "seconds": rd.get("seconds"), "timed_out": bool(rd.get("timed_out")),
+               "seconds": rd.get("seconds"), "play_seconds": rd.get("play_seconds"), "decided_seconds": rd.get("decided_seconds"), "timed_out": bool(rd.get("timed_out")),
                "game_scores": {players[s]: int(rd["scores"][s]) for s in range(n)}}
         rounds.append(row)
         if winner:

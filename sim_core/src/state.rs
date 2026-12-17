@@ -1114,9 +1114,19 @@ impl SimWorld {
         let n_spawns = self.arena.player_spawns.len();
         let mut spawn_indices: Vec<usize> = (0..n_spawns).collect();
         use rand::Rng;
-        for i in (1..n_spawns).rev() {
-            let j = self.rng.gen_range(0..=i);
-            spawn_indices.swap(i, j);
+        if self.active_players == 2 {
+            // GameManager.SpawnPlayers: Level.Init only shuffles for >2 players; with 2 players and
+            // >3 spawn points player k takes spawnPointOffset + 2k (offset = Random.Range(0, 2)),
+            // i.e. opposite spawns. With fewer points they take 0 and 1 in order.
+            if n_spawns > 3 {
+                let off = self.rng.gen_range(0..2usize);
+                spawn_indices = vec![off, off + 2];
+            }
+        } else {
+            for i in (1..n_spawns).rev() {
+                let j = self.rng.gen_range(0..=i);
+                spawn_indices.swap(i, j);
+            }
         }
 
         let cx = self.zone_center_x;
