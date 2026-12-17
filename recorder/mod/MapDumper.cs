@@ -241,6 +241,7 @@ namespace BfuBridge
                         is_moving = isMoving,
                         is_interactive = isInteractive,
                         is_oob = isOob,
+                        pos_z = Round4(t.position.z),
                         paths = new List<List<float[]>> { corners }
                     };
                 }
@@ -259,6 +260,7 @@ namespace BfuBridge
                     is_oob = isOob,
                     cx = Round4(cx),
                     cy = Round4(cy),
+                    pos_z = Round4(t.position.z),
                     w = Round4(w),
                     h = Round4(h),
                     rot_z = Round4(rotZ),
@@ -285,6 +287,7 @@ namespace BfuBridge
                     is_oob = isOob,
                     cx = Round4(center.x),
                     cy = Round4(center.y),
+                    pos_z = Round4(t.position.z),
                     r = Round4(r)
                 };
             }
@@ -311,6 +314,7 @@ namespace BfuBridge
                     is_moving = isMoving,
                     is_interactive = isInteractive,
                     is_oob = isOob,
+                    pos_z = Round4(t.position.z),
                     paths = paths
                 };
             }

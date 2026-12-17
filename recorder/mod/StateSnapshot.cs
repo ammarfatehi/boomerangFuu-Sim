@@ -45,12 +45,16 @@ namespace BfuBridge
         private static readonly FieldInfo F_BurnTimer = AccessTools.Field(typeof(Actor), "burnTimer");
         private static readonly FieldInfo F_BurnDuration = AccessTools.Field(typeof(Actor), "burnDuration");
         private static readonly FieldInfo F_NumFireCells = AccessTools.Field(typeof(CellManager), "numFireCells");
+        private static readonly FieldInfo F_KillerType = AccessTools.Field(typeof(Actor), "killerType");
 
         public struct AttackEventInfo
         {
             public float interp_factor;
+            public float time_offset;
             public float pos_x;
             public float pos_y;
+            public float rot_z;
+            public bool melee_enabled;
             public string phase;
         }
 
@@ -69,7 +73,11 @@ namespace BfuBridge
         public static Dictionary<int, CapturedInput> LastConsumedInputs = new Dictionary<int, CapturedInput>();
         public static Dictionary<int, AttackEventInfo> LastAttackEvents = new Dictionary<int, AttackEventInfo>();
         public static Dictionary<int, DiscSpawnInfo> DiscSpawns = new Dictionary<int, DiscSpawnInfo>();
+        public static Dictionary<int, string> DeathTypes = new Dictionary<int, string>();
         public static Player ActiveThrowDiscCaller = null;
+        public static bool InDiscFixedUpdate = false;
+        public static readonly List<int> DiscFixedOrder = new List<int>();
+        public static readonly List<object> TriggerEvents = new List<object>();
 
         // Per-FixedUpdate Update() timing accumulator (updated in BridgeTickRunner.Update)
         public static float LastUpdateInterpFactor = 0f;
@@ -97,6 +105,10 @@ namespace BfuBridge
             LastConsumedInputs.Clear();
             LastAttackEvents.Clear();
             DiscSpawns.Clear();
+            DeathTypes.Clear();
+            DiscFixedOrder.Clear();
+            TriggerEvents.Clear();
+            InDiscFixedUpdate = false;
             ActiveThrowDiscCaller = null;
             UpdateDtSumSinceFixed = 0f;
             UpdateCountSinceFixed = 0;
@@ -121,10 +133,140 @@ namespace BfuBridge
             LastAttackEvents[p.playerID] = new AttackEventInfo
             {
                 interp_factor = F(InterpolationController.InterpolationFactor),
+                time_offset = F(Time.time - Time.fixedTime),
                 pos_x = F(pos.x),
                 pos_y = F(pos.y),
+                rot_z = F(p.transform.eulerAngles.z),
+                melee_enabled = p.meleeCollider != null && p.meleeCollider.enabled,
                 phase = Time.inFixedTimeStep ? "FixedUpdate" : "Update"
             };
+        }
+
+        private static int PlayerSlotOf(Actor a)
+        {
+            var p = a as Player;
+            if (p == null) return -1;
+            var gm = Singleton<GameManager>.Instance;
+            return gm != null ? gm.players.IndexOf(p) : -1;
+        }
+
+        private static string CurrentPhaseCode()
+        {
+            if (InDiscFixedUpdate) return "D";
+            return Time.inFixedTimeStep ? "F" : "U";
+        }
+
+        public static void RecordPlayerDie(Player p, Actor.DeathType deathType)
+        {
+            if (p == null || p.actorState == Actor.ActorState.Dead) return;
+            string dtName = deathType.ToString();
+            DeathTypes[p.playerID] = dtName;
+            if (TriggerEvents.Count < 128)
+            {
+                string kt = F_KillerType?.GetValue(p)?.ToString();
+                TriggerEvents.Add(new {
+                    k = "die",
+                    a = PlayerSlotOf(p),
+                    bt = dtName,
+                    b = PlayerSlotOf(p.killer),
+                    kt = kt,
+                    ph = CurrentPhaseCode()
+                });
+            }
+        }
+
+        public static void RecordDiscFixedStart(Disc d)
+        {
+            InDiscFixedUpdate = true;
+            if (d != null && DiscFixedOrder.Count < 32)
+            {
+                DiscFixedOrder.Add(d.GetInstanceID());
+            }
+        }
+
+        public static void RecordPlayerTrigger(string kind, Player receiver, Collider2D other)
+        {
+            if (receiver == null || other == null || TriggerEvents.Count >= 128) return;
+            string tag = other.tag;
+            var disc = other.GetComponent<Disc>();
+            bool isCombatTag = tag == "MeleeCollider" || tag == "DisarmCollider" || tag == "DamageCollider"
+                || tag == "ShieldCollider" || tag == "InteractiveObstacle" || tag == "Switch"
+                || tag == "MovingObstacle" || tag == "PickupCollider" || disc != null;
+            if (!isCombatTag) return;
+            if (kind == "pickup" && disc == null) return;
+
+            int aSlot = PlayerSlotOf(receiver);
+            int bId = -1;
+            string bName = null;
+            float? bZ = null;
+            if (disc != null)
+            {
+                bId = disc.GetInstanceID();
+                if (string.IsNullOrEmpty(tag) || tag == "Untagged") tag = "Projectile";
+            }
+            else if (tag == "MeleeCollider" || tag == "DisarmCollider" || tag == "DamageCollider"
+                || tag == "ShieldCollider" || tag == "PickupCollider")
+            {
+                var otherActor = other.transform.parent != null
+                    ? other.transform.parent.GetComponent<Actor>()
+                    : other.GetComponent<Actor>();
+                bId = PlayerSlotOf(otherActor);
+            }
+            else
+            {
+                bName = other.gameObject.name;
+                bZ = F(other.transform.position.z);
+            }
+
+            TriggerEvents.Add(new {
+                k = kind,
+                a = aSlot,
+                bt = tag,
+                b = bId,
+                bn = bName,
+                bz = bZ,
+                ph = CurrentPhaseCode()
+            });
+        }
+
+        public static void RecordDiscTrigger(Disc receiver, Collider2D other)
+        {
+            if (receiver == null || other == null || TriggerEvents.Count >= 128) return;
+            string tag = other.tag;
+            var otherDisc = other.GetComponent<Disc>();
+            bool isCombatTag = tag == "MeleeCollider" || tag == "DisarmCollider" || tag == "DamageCollider"
+                || tag == "ShieldCollider" || tag == "PickupCollider" || tag == "Switch"
+                || tag == "InteractiveObstacle" || otherDisc != null;
+            if (!isCombatTag) return;
+
+            int bId = -1;
+            string bName = null;
+            if (otherDisc != null)
+            {
+                bId = otherDisc.GetInstanceID();
+                if (string.IsNullOrEmpty(tag) || tag == "Untagged") tag = "Projectile";
+            }
+            else if (tag == "MeleeCollider" || tag == "DisarmCollider" || tag == "DamageCollider"
+                || tag == "ShieldCollider" || tag == "PickupCollider")
+            {
+                var otherActor = other.transform.parent != null
+                    ? other.transform.parent.GetComponent<Actor>()
+                    : other.GetComponent<Actor>();
+                bId = PlayerSlotOf(otherActor);
+            }
+            else
+            {
+                bName = other.gameObject.name;
+            }
+
+            TriggerEvents.Add(new {
+                k = "proj",
+                a = receiver.GetInstanceID(),
+                bt = tag,
+                b = bId,
+                bn = bName,
+                ph = CurrentPhaseCode()
+            });
         }
 
         public static void RecordDiscInit(Disc d, bool isDropped)
@@ -250,6 +392,11 @@ namespace BfuBridge
                 var activePowerups = ExtractPowerupsList(p.activePowerup);
                 bool hasAtkEvt = LastAttackEvents.TryGetValue(p.playerID, out var atkEvt);
                 var fireOwnerPlayer = p.fireOwner as Player;
+                var killerPlayer = p.killer as Player;
+                int killerSlot = killerPlayer != null ? gm.players.IndexOf(killerPlayer) : -1;
+                bool logKiller = p.actorState == Actor.ActorState.Dead || p.killer != null;
+                string killerTypeStr = logKiller ? F_KillerType?.GetValue(p)?.ToString() : null;
+                DeathTypes.TryGetValue(p.playerID, out var deathTypeStr);
 
                 playersList.Add(new {
                     slot = i,
@@ -257,6 +404,7 @@ namespace BfuBridge
                     is_bot = p.playerType == PlayerType.Bot,
                     state = p.actorState.ToString(),
                     pos = new[] { F(p.transform.position.x), F(p.transform.position.y) },
+                    pos_z = F(p.transform.position.z),
                     vel = new[] { F(p.velocity.x), F(p.velocity.y) },
                     vel_stored = new[] { F(p.velocityStored.x), F(p.velocityStored.y) },
                     rot_z = F(p.transform.eulerAngles.z),
@@ -312,8 +460,17 @@ namespace BfuBridge
                     burn_duration = F((float)(F_BurnDuration?.GetValue(p) ?? 2.5f)),
                     fire_owner_id = fireOwnerPlayer != null ? fireOwnerPlayer.playerID : -1,
                     attack_interp_factor = hasAtkEvt ? (float?)atkEvt.interp_factor : null,
+                    attack_time_offset = hasAtkEvt ? (float?)atkEvt.time_offset : null,
                     attack_pos = hasAtkEvt ? new[] { atkEvt.pos_x, atkEvt.pos_y } : null,
+                    attack_rot_z = hasAtkEvt ? (float?)atkEvt.rot_z : null,
+                    attack_melee_enabled = hasAtkEvt ? (bool?)atkEvt.melee_enabled : null,
                     attack_phase = hasAtkEvt ? atkEvt.phase : null,
+                    melee_collider_enabled = p.meleeCollider != null && p.meleeCollider.enabled,
+                    disarm_collider_enabled = p.disarmCollider != null && p.disarmCollider.enabled,
+                    killer_slot = killerSlot >= 0 ? (int?)killerSlot : null,
+                    killer_id = killerPlayer != null ? (int?)killerPlayer.playerID : null,
+                    killer_type = killerTypeStr,
+                    death_type = deathTypeStr,
                     input_enabled = p.playerInput != null && p.playerInput.inputIsEnabled,
                     inp = new {
                         mx = F(inp.move_x),
@@ -352,6 +509,7 @@ namespace BfuBridge
                     owner_id = d.DiscOwner != null ? d.DiscOwner.playerID : -1,
                     movement = d.movement.ToString(),
                     pos = new[] { F(d.transform.position.x), F(d.transform.position.y) },
+                    pos_z = F(d.transform.position.z),
                     vel = new[] { F(d.velocity.x), F(d.velocity.y) },
                     vel_stored = new[] { F(d.velocityStored.x), F(d.velocityStored.y) },
                     throw_dir = new[] { F(d.throwDirection.x), F(d.throwDirection.y) },
@@ -455,11 +613,15 @@ namespace BfuBridge
                 fire_cells = CaptureFireCells(gm, lm),
                 broken_props = brokenProps,
                 moving_obstacles = CaptureMovingObstacles(),
-                switches = CaptureSwitches()
+                switches = CaptureSwitches(),
+                disc_fixed_order = new List<int>(DiscFixedOrder),
+                triggers = new List<object>(TriggerEvents)
             };
 
             UpdateDtSumSinceFixed = 0f;
             UpdateCountSinceFixed = 0;
+            DiscFixedOrder.Clear();
+            TriggerEvents.Clear();
 
             return JsonConvert.SerializeObject(payload);
         }
