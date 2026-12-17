@@ -86,6 +86,8 @@ class SnapshotPool:
             arena_centers=env.arena_centers[ai],
             oob_side=env.oob_side[:, L:].reshape(N * K, -1),
         )
+        if getattr(env, "mapgrid", None) is not None:  # D51
+            feat = np.concatenate([feat, env.grid_for(L, 6, snap.reshape(-1))], -1)
         out = np.zeros((N, 6, 5), np.float32)
         sub = np.zeros((N * K, 5), np.float32)
         rows = np.nonzero(snap.reshape(-1))[0]

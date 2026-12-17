@@ -24,7 +24,8 @@ import torch
 import torch.nn as nn
 
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
-from allen_bot.features import TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB
+from allen_bot.scenarios import scenario_jsons
+from allen_bot.features import TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB
 from allen_bot.policy import AllenPolicy, HIDDEN, arch_from_state_dict
 from allen_bot.reward import RewardCfg
 
@@ -248,8 +249,9 @@ def evaluate_vs(
         seed=seed,
         frame_skip=frame_skip,
         obs_version=2,
-        use_features=(policy.obs_dim in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB)),
-        oob_feats=(policy.obs_dim == TOTAL_FEAT_DIM_OOB),
+        use_features=(policy.obs_dim in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID)),
+        oob_feats=(policy.obs_dim in (TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID)),
+        grid_feats=(policy.obs_dim == TOTAL_FEAT_DIM_GRID),
     )
     env.shaping_scale = 0.0
     obs = env.reset()
@@ -309,6 +311,9 @@ def main() -> None:
     ap.add_argument("--pool-weights", type=float, nargs="*", default=[],
                     help="Sampling weight per --pool-ckpts entry (PFSP, e.g. (1-p_win)^2)")
     ap.add_argument("--active-players", type=int, default=6, help="Players per match (2 = 1v1 duels)")
+    ap.add_argument("--grid-feats", action="store_true", help="D51: egocentric map grids (implies --oob-feats)")
+    ap.add_argument("--scenarios", type=int, default=0,
+                    help="D51: train on N solo map-interaction scenario arenas (use --active-players 1 --learner-seats 1)")
     ap.add_argument("--oob-feats", action="store_true",
                     help="D48: append out-of-bounds inputs (787-dim obs); 770-dim checkpoints are zero-padded on load")
     ap.add_argument("--sd-curriculum", type=float, nargs=3, default=None, metavar=("PROB", "LO_S", "HI_S"),
@@ -352,7 +357,9 @@ def main() -> None:
         obs_version=2,
         active_players=args.active_players,
         sd_curriculum=tuple(args.sd_curriculum) if args.sd_curriculum else None,
-        oob_feats=args.oob_feats,
+        oob_feats=args.oob_feats or args.grid_feats,
+        grid_feats=args.grid_feats,
+        arena_jsons=scenario_jsons(args.scenarios) if args.scenarios else None,
     )
     print('reward', env.cfg, 'active_players', args.active_players, flush=True)
     critic_priv_dim = env.priv_dim if args.privileged_critic else 0
