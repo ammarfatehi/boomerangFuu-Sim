@@ -103,7 +103,13 @@ def main() -> None:
     state = json.loads(state_path.read_text()) if state_path.exists() else {
         "mains": [args.start_main], "exploiters": []}
 
-    for r in range(args.start_round, args.start_round + args.rounds):
+    last_round = args.start_round + args.rounds - 1
+    first_round = max(args.start_round, state.get("next_round", args.start_round))
+    if first_round > args.start_round:
+        log(f"resume: rounds before {first_round} already done (state.json)")
+    # Crash-safe: rerunning the same command continues. Finished train jobs (final.pt) are skipped and
+    # half-done ones continue from resume.pt inside train_ppo.
+    for r in range(first_round, last_round + 1):
         main_prev = state["mains"][-1]
         rd = root / f"r{r}"
         rd.mkdir(exist_ok=True)
@@ -167,7 +173,10 @@ def main() -> None:
         log(f"round {r} summary: {json.dumps(row)}")
 
         state["mains"].append(new_main)
-        state_path.write_text(json.dumps(state, indent=2))
+        state["next_round"] = r + 1
+        tmp = state_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(state, indent=2))
+        tmp.replace(state_path)
 
 
 if __name__ == "__main__":
