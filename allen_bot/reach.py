@@ -137,6 +137,8 @@ def reach_eval(pol: str, n: int = 240, envs: int = 60, seed: int = 7) -> dict:
             a = np.zeros((envs, 4), np.int64); a[:, 0] = d; a[:, 3] = (pf[:, 4] > 0.5)  # slash when hinted
         else:
             a = torch.stack([x.argmax(-1) for x in net.actor_logits(torch.as_tensor(obs, device=dev))], -1).cpu().numpy()
+            if __import__("os").environ.get("NO_THROW"):  # diagnostic only
+                a[:, 1] = 0
         ai = env.get_arena_indices().copy()
         obs, *_ = env.step(a)
         steps += 1

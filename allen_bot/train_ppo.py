@@ -106,6 +106,7 @@ def ppo_update(
     rehearse: "Rehearsal | None" = None,
     route_bc: float = 0.0,
     route_far: float = 6.0,
+    route_throw_far: float = 0.0,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
@@ -189,6 +190,10 @@ def ppo_update(
                         hint = pf[:, 4] > 0.5  # slash when a crate / needed switch is right there
                         if hint.any():
                             rbc = rbc + nn.functional.cross_entropy(logits[3][hint], torch.ones(int(hint.sum()), dtype=torch.long, device=pf.device))
+                        if route_throw_far > 0:  # D64: don't walk around charging a throw while far (it slows you)
+                            tf = pf[:, 0].gt(0.5) & (pf[:, 3] * 40.0 > route_throw_far)
+                            if tf.any():
+                                rbc = rbc + nn.functional.cross_entropy(logits[1][tf], torch.zeros(int(tf.sum()), dtype=torch.long, device=pf.device))
                         loss = loss + route_bc * rbc
                         rbc_losses.append(float(rbc.item()))
                         rbc_acc.append(float((lg0.argmax(-1) == tgt).float().mean().item()))
@@ -404,6 +409,7 @@ def main() -> None:
     ap.add_argument("--path-feats", action="store_true", help="D58: route-to-zone vector (implies --grid-feats)")
     ap.add_argument("--route-bc", type=float, default=0.0, help="D62: CE weight pulling the move head toward the route dir when far")
     ap.add_argument("--rehearse-free-move", type=float, default=0.0, help="D63: no rehearsal KL on the move head when the route distance exceeds this (pd)")
+    ap.add_argument("--route-throw-far", type=float, default=0.0, help="D64: imitation pulls throw-hold to 0 beyond this route distance (pd)")
     ap.add_argument("--route-far", type=float, default=6.0, help="D62: route imitation only when the route distance exceeds this (pd)")
     ap.add_argument("--slash-bonus", type=float, default=0.0, help="D61: reward when a hinted slash breaks a crate / hits a switch")
     ap.add_argument("--dash-cost", type=float, default=0.0, help="D61: reward cost per decision with dash pressed")
@@ -664,6 +670,7 @@ def main() -> None:
                 target_kl=args.target_kl,
                 route_bc=args.route_bc,
                 route_far=args.route_far,
+                route_throw_far=args.route_throw_far,
                 lr_min=args.lr_min,
                 lr_max=args.lr_max,
                 kl_adapt_factor=args.kl_adapt_factor,
