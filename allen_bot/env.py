@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import json
 
+import os
+
 import numpy as np
 
 from bfu_sim._sim_core import VecSimCore
@@ -70,6 +72,8 @@ class AllenVecEnv:
         grid_feats: bool = False,
         path_feats: bool = False,
         zone_shaping: float = 0.0,
+        bias_dir: bool | None = None,
+        dash_cost: float = 0.0,
         arena_jsons: list[str] | None = None,
     ) -> None:
         self.active_players = int(active_players)
@@ -102,6 +106,8 @@ class AllenVecEnv:
         self.zonenav = None
         self.path_feats = False
         self.zone_shaping = float(zone_shaping)
+        self.bias_dir = (os.environ.get("ALLEN_BIAS_DIR") == "1") if bias_dir is None else bool(bias_dir)  # D61: path vector = route to zone in SD, else to nearest enemy
+        self.dash_cost = float(dash_cost)  # D61: tiny cost per decision with dash pressed
         if path_feats or zone_shaping:  # D58: walking route to the live zone
             if self.mapgrid is None:
                 raise ValueError("path_feats / zone_shaping require grid_feats")
@@ -214,7 +220,7 @@ class AllenVecEnv:
         if self.zonenav is not None:
             pf, d = self.path_for(0, self.L, self.alive.reshape(-1))
             self._zone_d = d.reshape(self.N, self.L)
-            self._zone_act = (pf[:, 0] > 0.5).reshape(self.N, self.L)
+            self._zone_act = ((pf[:, 0] > 0.5) & (d != 0.0)).reshape(self.N, self.L) if self.bias_dir else (pf[:, 0] > 0.5).reshape(self.N, self.L)
             if self.path_feats:
                 self._feat_obs = np.concatenate([self._feat_obs, pf], -1)
         return self._feat_obs
@@ -223,6 +229,9 @@ class AllenVecEnv:
         """D58: route-to-zone feats (N*(s1-s0), 4) and walking distance for seats [s0, s1)."""
         ai = np.repeat(self.get_arena_indices(), s1 - s0)
         raw = self.raw277[:, s0:s1].reshape(-1, self.raw277.shape[-1])
+        if self.bias_dir:
+            pf, zd, _ = self.zonenav.biased_feats(ai, raw, alive=alive)
+            return pf, zd
         return self.zonenav.feats(ai, raw, alive=alive)
 
     def grid_for(self, s0: int, s1: int, alive: np.ndarray) -> np.ndarray:
@@ -411,6 +420,7 @@ class AllenVecEnv:
             for e in np.nonzero(fin)[0]:
                 self.info_buf.append({
                     "win": float(winner[e] in range(L)),
+                    "env": int(e),
                     "arena": int(ai_start[e * L]),  # D51: arena index the episode was played on
                     "learner_return": float(self.ep_ret[e].mean()),
                     "kills": float(self.ep_kills[e].sum()),
@@ -461,6 +471,8 @@ class AllenVecEnv:
             self.ep_alive_dec += alive_start
             idle_r = -self.cfg.idle_pen * idle.astype(np.float32)
         shaped = (self.cfg.gamma * phi1 - phi0).reshape(N, L) * self.shaping_scale
+        if self.dash_cost:
+            idle_r = idle_r - self.dash_cost * (a5[:, :, 3] > 0.5)
         r = np.where(alive_start, sparse_r + shaped + idle_r, 0.0)
         terminal = alive_start & (died | ended[:, None])
         truncated = np.zeros_like(terminal)

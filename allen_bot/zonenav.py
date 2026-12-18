@@ -110,6 +110,109 @@ class ZoneNav:
             return None
         return (b[0] + (r[0] - b[0]) / t, b[1] + (r[1] - b[1]) / t, b[2] + (r[2] - b[2]) / t, b[3] + (r[3] - b[3]) / t)
 
+    def _waypoint(self, a, f, pos, wi, wj, fw, d0):
+        """Unit vector to the lowest-distance window cell that has a clear straight line (no corner snags)."""
+        dx = dy = 0.0
+        if d0 > 0.0:
+            ok = self.ok[a]
+            x0, y0 = self.org[a]
+            nx, ny = self.shape[a]
+            for k in np.argsort(fw, kind="stable"):
+                if not fw[k] < d0:
+                    break
+                tgt = self.cell_xy[a][wi[k], wj[k]]
+                ts = np.linspace(0.15, 1.0, 6)
+                sx = ((pos[0] + (tgt[0] - pos[0]) * ts - x0) // CELL).astype(np.int64).clip(0, nx - 1)
+                sy = ((pos[1] + (tgt[1] - pos[1]) * ts - y0) // CELL).astype(np.int64).clip(0, ny - 1)
+                if ok[sx, sy].all():
+                    v = tgt - pos
+                    n = float(np.hypot(v[0], v[1]))
+                    if n > 1e-6:
+                        dx, dy = float(v[0] / n), float(v[1] / n)
+                    break
+        return dx, dy
+
+    def _cell_field(self, a: int, i: int, j: int) -> np.ndarray:
+        key = (a, "cell", i, j)
+        f = self.cache.get(key)
+        if f is not None:
+            self.cache.move_to_end(key)
+            return f
+        ok = self.ok[a]
+        tgt = np.zeros_like(ok)
+        if ok[i, j]:
+            tgt[i, j] = True
+        else:  # enemy hugging a wall: nearest walkable cell
+            cells = np.argwhere(ok)
+            if len(cells):
+                k = cells[((cells - np.array([i, j])) ** 2).sum(1).argmin()]
+                tgt[k[0], k[1]] = True
+        f = _field(ok, tgt)
+        self.cache[key] = f
+        if len(self.cache) > self.cache_size:
+            self.cache.popitem(last=False)
+        return f
+
+    def enemy_feats(self, ai: np.ndarray, obs277: np.ndarray, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """D61: walking route to the NEAREST (by walking) visible enemy for the given row indices.
+        -> feats (M, 4) [active, dir_x, dir_y, dist/DIST_CAP] and dist (M,) (0 inactive / inf unreachable)."""
+        o = np.asarray(obs277, np.float32)
+        M = len(ai)
+        out = np.zeros((M, PATH_DIM), np.float32)
+        dist = np.zeros(M, np.float32)
+        for m in rows:
+            a = int(ai[m])
+            c, h = self.centers[a], self.half[a]
+            pos = o[m, 0:2] * h + c
+            x0, y0 = self.org[a]
+            nx, ny = self.shape[a]
+            pi = min(max(int((pos[0] - x0) // CELL), 0), nx - 1)
+            pj = min(max(int((pos[1] - y0) // CELL), 0), ny - 1)
+            wi = np.clip(pi + self.win[:, 0], 0, nx - 1)
+            wj = np.clip(pj + self.win[:, 1], 0, ny - 1)
+            best = None
+            for s_ in range(5):
+                b = 15 + 16 * s_
+                if o[m, b + 4] <= 0.5:
+                    continue
+                q = pos + o[m, b:b + 2] * 2.0 * h
+                qi = min(max(int((q[0] - x0) // CELL), 0), nx - 1)
+                qj = min(max(int((q[1] - y0) // CELL), 0), ny - 1)
+                f = self._cell_field(a, qi, qj)
+                fw = f[wi, wj]
+                d0 = f[pi, pj]
+                if not np.isfinite(d0):
+                    fin = np.isfinite(fw)
+                    d0 = float((fw[fin] + np.hypot(wi[fin] - pi, wj[fin] - pj)).min()) if fin.any() else np.inf
+                straight = float(np.hypot(*(q - pos)))
+                key = d0 if np.isfinite(d0) else 1e6 + straight
+                if best is None or key < best[0]:
+                    best = (key, d0, f, fw, q, straight)
+            if best is None:
+                continue
+            _, d0, f, fw, q, straight = best
+            if not np.isfinite(d0):  # other floor island: straight line, no shaping
+                v = q - pos
+                dist[m] = np.inf
+                out[m] = (1.0, v[0] / straight if straight > 1e-6 else 0.0, v[1] / straight if straight > 1e-6 else 0.0,
+                          min(straight, DIST_CAP) / DIST_CAP)
+                continue
+            dist[m] = d0
+            dx, dy = self._waypoint(a, f, pos, wi, wj, fw, d0)
+            out[m] = (1.0, dx, dy, min(d0, DIST_CAP) / DIST_CAP)
+        return out, dist
+
+    def biased_feats(self, ai: np.ndarray, obs277: np.ndarray, alive: np.ndarray | None = None):
+        """D61 'biased direction': route to the zone while sudden death is shrinking, else to the nearest enemy.
+        -> feats (M, 4), zone dist (M,), enemy dist (M,)."""
+        z, zd = self.feats(ai, obs277, alive)
+        rows = np.nonzero(z[:, 0] < 0.5)[0]
+        if alive is not None:
+            rows = rows[np.asarray(alive, bool)[rows]]
+        e, ed = self.enemy_feats(np.asarray(ai, np.int64), obs277, rows)
+        out = np.where(z[:, :1] > 0.5, z, e)
+        return out, zd, ed
+
     def feats(self, ai: np.ndarray, obs277: np.ndarray, alive: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
         """ai (M,), raw obs (M, 277) -> feats (M, 4), dist (M,) metres (0 when inactive, inf if unreachable)."""
         o = np.asarray(obs277, np.float32)
@@ -158,22 +261,7 @@ class ZoneNav:
                 out[m] = (1.0, v0 / n if n > 1e-6 else 0.0, v1 / n if n > 1e-6 else 0.0, min(n, DIST_CAP) / DIST_CAP)
                 continue
             dist[m] = d0
-            dx = dy = 0.0
-            if d0 > 0.0:
-                ok = self.ok[a]
-                for k in np.argsort(fw, kind="stable"):  # lowest-distance cell with a clear straight line (no corner snags)
-                    if not fw[k] < d0:
-                        break
-                    tgt = self.cell_xy[a][wi[k], wj[k]]
-                    ts = np.linspace(0.15, 1.0, 6)
-                    sx = ((pos[0] + (tgt[0] - pos[0]) * ts - x0) // CELL).astype(np.int64).clip(0, nx - 1)
-                    sy = ((pos[1] + (tgt[1] - pos[1]) * ts - y0) // CELL).astype(np.int64).clip(0, ny - 1)
-                    if ok[sx, sy].all():
-                        v = tgt - pos
-                        n = float(np.hypot(v[0], v[1]))
-                        if n > 1e-6:
-                            dx, dy = float(v[0] / n), float(v[1] / n)
-                        break
+            dx, dy = self._waypoint(a, f, pos, wi, wj, fw, d0)
             # direction in the obs frame (arena-centred, half-size normalized axes keep the same sign)
             out[m] = (1.0, dx, dy, min(d0, DIST_CAP) / DIST_CAP)
         return out, dist
