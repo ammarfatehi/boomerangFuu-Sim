@@ -188,3 +188,17 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - Drill survival: d53 40%, drill net 55%, M 62% (gain all in 15-35 pd walk buckets; >35 still 16%).
 - 6p greedy: r5 5.19, M 4.98, drill-only 3.52. Zone deaths (aimbot_g / chaser_g): r5 .155/.04, M .145/.095 — no real reduction in 6p.
 - Decision: no ship. Drill skill doesn't transfer to 6p zone deaths and costs fight strength. Future runs follow the gated checklist (oracle pre-check, 25/50% kill gates, ~2 GPU-h budget).
+
+## D61 — Biased route input (zone in SD, else nearest enemy) + crate/gate/switch aware; killed at 2M gate (2026-12-18)
+- New gated process (ai-tools supervisor rule): scripted route-follower must pass first; kill gates at 2M/4M; ~2 GPU-h cap.
+- Stuck score (`stuck_eval.py`, 1v1 vs r5): league r1-r5 0.1-0.9% of alive time pinned on a wall; grid-era nets (D51-D60, league_grid) 2.5-5.9%.
+- Reach drills (`reach.py`, still target behind walls, 10 s): r5 52% (dashes 27% of decisions), d60 38%.
+- Route fixes found by the scripted follower (86% -> 100%): crates were missing from the walkable map (now passable at
+  CRATE_COST with a slash hint), wall-margin start cells gave no direction, drills spawned on crates / at the arena edge,
+  zone target cells now 0.9 pd inside the final box, gates at current position + switch planning. Scripted: reach 480/480,
+  gate maps 120/120, zone 240/240. Latency: fields keyed by gates only, warmed at round start (0.3 s), p99 1.3 ms.
+- Run d61b: init d60 M, 6p, w_nav 0.1, zone_shaping 0.05, dash_cost 0.002, slash_bonus 0.02 (only hinted slashes that
+  break a crate / hit a needed switch), rehearse d53 0.3.
+- 2M gate: reach 36% (min 45) -> KILLED. Quick 6p score 5.36 (120 eps, noisy; r5 5.19).
+- Takeaway: shaping + the input alone doesn't teach the net to follow the route (same as D58). Next options: full eval of
+  ckpt_2M (fight score), imitation of the scripted follower for movement, or a scripted movement override when far.
