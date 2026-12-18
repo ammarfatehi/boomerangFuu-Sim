@@ -91,6 +91,9 @@ def eval_v2_ckpt(
         "win_per_seat": w,
         "ci95": ci95(w, len(infos)),
         "kills_per_seat": k,
+        "deaths": float(np.mean([i.get("deaths", 0.0) for i in infos])) if infos else 0.0,
+        "zone_deaths": float(np.mean([i.get("zone_deaths", 0.0) for i in infos])) if infos else 0.0,
+        "reached_sd": float(np.mean([i.get("reached_sd", 0.0) for i in infos])) if infos else 0.0,
     }
 
 
@@ -186,7 +189,7 @@ def main() -> None:
                     )
                     tag = f"{opp}{'_g' if greedy else ''}"
                     row["metrics"][tag] = r
-                    pretty[tag] = fmt_stat(r)
+                    pretty[tag] = fmt_stat(r) + (f", zone_death {r['zone_deaths']:.3f}, death {r['deaths']:.3f}, sd {r['reached_sd']:.2f}" if "zone_deaths" in r else "")
             results["ckpts"].append(row)
             print(json.dumps(pretty), flush=True)
 
