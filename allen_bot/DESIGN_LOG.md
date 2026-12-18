@@ -173,3 +173,11 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - `--zone-shaping w`: w * (d_prev - d_now) per metre while the rect is shrunk (potential-based, cap 40 m).
 - Run: d58/M from d53 scn, 10M 6p, PFSP-style pool (r5, grid r1/r2 + r2 exploiters, r5 EA/EB, wide r2), sd-curriculum 0.5,
   zone-shaping 0.01, rehearsal to d53 coef 0.3. Ship only if 6p > r5.
+
+## D59 — D58 result: no change in zone deaths, no ship (2026-12-17)
+- 6p greedy (3*win + k/seat, aimbot_g + chaser_g), same eval run: r5 5.19, d53 4.74, d58 4.79.
+- Zone deaths/game vs aimbots (greedy): r5 0.155, d53 0.152, d58 0.155. Unchanged.
+- 1v1 vs r5: d58 56.2% +/- 4.9%. Rooms: 66.0% (d53 77.8%; gate 48%).
+- Path columns of trunk.0 grew to norm ~0.2-0.28 (other columns ~1.15): the input is only lightly used after 10M steps.
+- Likely causes: little sudden-death experience per step, zone shaping 0.01/m too small vs other rewards, and
+  rehearsal (coef 0.3) pulling sudden-death behaviour back to d53.
