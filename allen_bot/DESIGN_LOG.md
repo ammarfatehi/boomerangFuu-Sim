@@ -181,3 +181,10 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - Path columns of trunk.0 grew to norm ~0.2-0.28 (other columns ~1.15): the input is only lightly used after 10M steps.
 - Likely causes: little sudden-death experience per step, zone shaping 0.01/m too small vs other rewards, and
   rehearsal (coef 0.3) pulling sudden-death behaviour back to d53.
+
+## D60 — Zone drills + final-box path feature: drills improve, fighting drops, no ship (2026-12-18)
+- Path feature now targets the inferred FINAL SD box (centre error median 2e-6) with clear-line waypoints; oracle 87.5% drill survival (was 45%).
+- Run: 4M drill steps (120 drills, 1p, zone_shaping 0.05) -> 6M 6p (rehearse d53 scn 0.3, sd-curriculum 0.5).
+- Drill survival: d53 40%, drill net 55%, M 62% (gain all in 15-35 pd walk buckets; >35 still 16%).
+- 6p greedy: r5 5.19, M 4.98, drill-only 3.52. Zone deaths (aimbot_g / chaser_g): r5 .155/.04, M .145/.095 — no real reduction in 6p.
+- Decision: no ship. Drill skill doesn't transfer to 6p zone deaths and costs fight strength. Future runs follow the gated checklist (oracle pre-check, 25/50% kill gates, ~2 GPU-h budget).
