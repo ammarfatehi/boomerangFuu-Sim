@@ -56,7 +56,9 @@ def train_cmd(out: str, init: str, pool: list[str], weights: list[float] | None,
            "--critic-warmup-updates", "20", "--save-every-steps", "5000000", *COMMON]
     cmd += EXTRA_TRAIN
     if weights:
-        cmd += ["--pool-weights", *[f"{w:.4f}" for w in weights]]
+        cmd += ["--pool-weights", *[f"{w:.4f}" for w in weights], "--pool-live"]  # D66: weights then track live
+    else:
+        cmd += ["--allow-unweighted-pool"]  # single-opponent / exploiter pools are uniform on purpose
     # ALLEN_ENVS_SCALE (1 = full) shrinks parallel games to keep RAM down on a shared PC. Default 0.75 when WSL
     # has a memory cap (<= 13 GB visible, so Windows stays usable), else 0.5.
     scale = float(os.environ.get("ALLEN_ENVS_SCALE", str(_default_envs_scale())))

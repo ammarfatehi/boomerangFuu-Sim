@@ -28,6 +28,12 @@ class SnapshotPool:
         self.fe: FeatureExtractor | None = None
         self._pending: set[int] = set()
         self.fixed_weights: list[float] | None = None  # PFSP: per-net sampling weights (league)
+        # D66 live PFSP: running learner win rate per pool net (EMA over ~window games), weight max(floor, (1-p)^2)
+        self.live = False
+        self.live_window = 200.0
+        self.live_floor = 0.05
+        self.p_win: list[float] = []
+        self.n_games: list[int] = []
 
     def __len__(self):
         return len(self.nets)
@@ -46,8 +52,29 @@ class SnapshotPool:
         if len(self.nets) > self.max_size:
             self.nets.pop(1)  # keep the oldest as an anchor, drop the 2nd oldest
 
+    def enable_live(self, init_p: list[float] | None = None, window: float = 200.0, floor: float = 0.05) -> None:
+        """D66: sampling weights follow the learner's CURRENT win rate vs each pool net (updated every game)."""
+        n = len(self.nets)
+        self.live, self.live_window, self.live_floor = True, float(window), float(floor)
+        self.p_win = list(init_p) if init_p is not None and len(init_p) == n else [0.5] * n
+        self.n_games = [0] * n
+
+    def record(self, idx: int, win: float) -> None:
+        if not self.live or idx >= len(self.p_win):
+            return
+        a = 1.0 / min(self.live_window, self.n_games[idx] + 20.0)  # prior of ~20 games at the start
+        self.p_win[idx] += a * (float(win) - self.p_win[idx])
+        self.n_games[idx] += 1
+
+    def live_weights(self) -> np.ndarray:
+        p = np.asarray(self.p_win, dtype=np.float64)
+        return np.maximum(self.live_floor, (1.0 - p) ** 2)
+
     def sample_index(self) -> int:
         n = len(self.nets)
+        if self.live and len(self.p_win) == n:
+            w = self.live_weights()
+            return int(self.rng.choice(n, p=w / w.sum()))
         if self.fixed_weights is not None and len(self.fixed_weights) == n:
             w = np.asarray(self.fixed_weights, dtype=np.float64) + 1e-6
             return int(self.rng.choice(n, p=w / w.sum()))

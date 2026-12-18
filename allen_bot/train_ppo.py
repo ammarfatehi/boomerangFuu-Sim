@@ -401,6 +401,9 @@ def main() -> None:
     ap.add_argument("--pool-ckpts", nargs="*", default=[],
                     help="Frozen opponent checkpoints for the pool (league). With these, the pool starts with ONLY them "
                          "and the current policy is not added unless --snapshot-every is reached")
+    ap.add_argument("--pool-live", action="store_true", help="D66: PFSP weights from the live win rate vs each pool net")
+    ap.add_argument("--pool-live-window", type=float, default=200.0)
+    ap.add_argument("--allow-unweighted-pool", action="store_true")
     ap.add_argument("--pool-weights", type=float, nargs="*", default=[],
                     help="Sampling weight per --pool-ckpts entry (PFSP, e.g. (1-p_win)^2)")
     ap.add_argument("--active-players", type=int, default=6, help="Players per match (2 = 1v1 duels)")
@@ -534,6 +537,13 @@ def main() -> None:
                 assert len(args.pool_weights) == len(args.pool_ckpts), "one weight per pool ckpt"
                 pool.fixed_weights = list(args.pool_weights)
                 print(f"pool weights {pool.fixed_weights}", flush=True)
+            if args.pool_live:  # D66: init p_win from the measured weights (w = (1-p)^2), then update every game
+                init = [1.0 - min(1.0, max(0.0, w)) ** 0.5 for w in args.pool_weights] if args.pool_weights else None
+                pool.enable_live(init, window=args.pool_live_window)
+                print(f"pool: LIVE PFSP on, init p_win {[round(p, 2) for p in pool.p_win]}", flush=True)
+            else:
+                assert args.pool_weights or args.allow_unweighted_pool, \
+                    "--pool-ckpts without --pool-weights/--pool-live samples by list ORDER (D66 bug); pass --allow-unweighted-pool to do that on purpose"
         else:
             pool.add(policy.state_dict())
         env.pool, env.snapshot_prob = pool, args.snapshot_prob
@@ -724,6 +734,11 @@ def main() -> None:
                                     "loss/alive_frac", "loss/approx_kl", "loss/lr", "loss/entropy",
                                     "loss/explained_variance", "loss/v_loss", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc")}
                 print(json.dumps(summary), flush=True)
+                if pool is not None and getattr(pool, "live", False) and update % 25 == 0:
+                    w = pool.live_weights()
+                    print(json.dumps({"step": global_step, "pool/p_win": [round(p, 2) for p in pool.p_win],
+                                      "pool/share": [round(x, 3) for x in (w / w.sum()).tolist()],
+                                      "pool/games": pool.n_games}), flush=True)
 
             if global_step >= next_save:
                 m_tag = int(round(global_step / 1_000_000))

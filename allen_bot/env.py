@@ -425,6 +425,11 @@ class AllenVecEnv:
             nxt = np.where(fin[:, None, None], final_obs, obs2)[:, :L]
             end_obs = np.where(live[:, None, None], nxt, end_obs)
             for e in np.nonzero(fin)[0]:
+                if self.pool is not None and hasattr(self.pool, "record"):  # D66 live PFSP
+                    _w = float(winner[e] in range(L))
+                    for _s in self.opp_seats:
+                        if self.is_snap[e, _s]:
+                            self.pool.record(int(self.snap_idx[e, _s]), _w)
                 self.info_buf.append({
                     "win": float(winner[e] in range(L)),
                     "env": int(e),
