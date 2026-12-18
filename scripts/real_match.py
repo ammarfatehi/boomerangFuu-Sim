@@ -61,7 +61,14 @@ def ping(host: str, port: int, timeout: float = 1.0) -> dict | None:
 
 
 def focus_game() -> None:
-    # the bridge only ticks reliably while the game window is in front
+    # the bridge only ticks reliably while the game window is in front; AppActivate alone
+    # doesn't restore a minimized window, so un-minimize it first
+    if sys.platform == "win32":
+        import ctypes
+        u32 = ctypes.windll.user32
+        h = u32.FindWindowW(None, "Boomerang Fu")
+        if h and u32.IsIconic(h):
+            u32.ShowWindow(h, 9)  # SW_RESTORE
     subprocess.run(["powershell", "-NoProfile", "-Command",
                     "$p=Get-Process 'Boomerang Fu' -ErrorAction SilentlyContinue; if($p){(New-Object -ComObject WScript.Shell).AppActivate($p.Id)|Out-Null}"],
                    capture_output=True)

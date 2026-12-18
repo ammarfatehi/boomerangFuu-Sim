@@ -362,6 +362,12 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
         return (p.get("game_state") == "Menu" and not p.get("loaded_levels") and not p.get("current_scene")
                 and not p.get("scores") and p.get("menu") in (None, "Main"))
 
+    if not cfg.get("mock"):
+        # bring the game up (restoring it if minimized): humans need to see the lobby, and
+        # the bridge only ticks reliably while the window is in front
+        with contextlib.suppress(Exception):
+            from scripts.real_match import focus_game
+            await loop.run_in_executor(None, focus_game)
     p0 = await loop.run_in_executor(None, _pong)
     if not _idle(p0):
         client.send({"cmd": "continue_round"})
