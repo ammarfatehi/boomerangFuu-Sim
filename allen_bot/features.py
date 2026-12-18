@@ -84,6 +84,9 @@ OOB_OPP_START = TOTAL_FEAT_DIM + OOB_SELF_W
 GRID_START = TOTAL_FEAT_DIM_OOB  # D51: egocentric grids appended after the OOB tail
 from allen_bot.mapgrid import GRID_DIM  # noqa: E402
 TOTAL_FEAT_DIM_GRID = TOTAL_FEAT_DIM_OOB + GRID_DIM  # 2517
+PATH_START = TOTAL_FEAT_DIM_GRID  # D58: route-to-zone vector (zonenav) appended after the grids
+PATH_DIM = 4
+TOTAL_FEAT_DIM_PATH = TOTAL_FEAT_DIM_GRID + PATH_DIM  # 2521
 OOB_SIDE_W = 6 + N_ENEMY  # raw side channel: rect(4), shrinking, self oob, opp oob x5
 OOB_DUR_S = 3.0          # sim.rs OOB_DURATION_S
 OOB_DUR_SHRINK_S = 3.75  # sim.rs OOB_SHRINKING_DURATION_S (out while the boundary is shrinking)

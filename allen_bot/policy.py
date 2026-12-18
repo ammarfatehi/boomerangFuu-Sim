@@ -32,6 +32,9 @@ from allen_bot.features import (
     TOTAL_FEAT_DIM,
     TOTAL_FEAT_DIM_OOB,
     TOTAL_FEAT_DIM_GRID,
+    TOTAL_FEAT_DIM_PATH,
+    PATH_START,
+    PATH_DIM,
     GRID_START,
     OOB_SELF_W,
     OOB_OPP_W,
@@ -88,6 +91,27 @@ class GridEncoder(nn.Module):
         return torch.cat([self.near_fc(self.near(n).flatten(1)), self.far_fc(self.far(f).flatten(1))], -1)
 
 
+GRID_DIM_ = PATH_START - GRID_START
+
+
+def ckpt_has_path(sd_or_path) -> bool:
+    """D58: does this checkpoint take the route-to-zone vector (trunk input 4 wider than a grid net)?"""
+    sd = torch.load(sd_or_path, map_location="cpu", weights_only=True) if isinstance(sd_or_path, str) else sd_or_path
+    if not ckpt_has_grid(sd):
+        return False
+    a = arch_from_state_dict(sd)
+    base = a["self_w"] + 4 * a["emb"] + a["emb"] * (NEAR_OPP + NEAR_DISC) + GridEncoder().out_dim
+    return int(sd["actor_enc.trunk.0.weight"].shape[1]) == base + PATH_DIM
+
+
+def ckpt_obs_dim(sd_or_path) -> int:
+    """Feature width a checkpoint expects (oob / grid / path)."""
+    sd = torch.load(sd_or_path, map_location="cpu", weights_only=True) if isinstance(sd_or_path, str) else sd_or_path
+    if ckpt_has_path(sd):
+        return TOTAL_FEAT_DIM_PATH
+    return TOTAL_FEAT_DIM_GRID if ckpt_has_grid(sd) else TOTAL_FEAT_DIM_OOB
+
+
 def ckpt_has_grid(sd_or_path) -> bool:
     """D51: does this checkpoint use the egocentric grid inputs?"""
     sd = torch.load(sd_or_path, map_location="cpu", weights_only=True) if isinstance(sd_or_path, str) else sd_or_path
@@ -137,15 +161,17 @@ class ObsV2Encoder(nn.Module):
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
         self.oob = False
         self.grid = False
+        self.path = False
         if self.is_raw_v2:
             self_in = SELF_RAW_W + ENV_RAW_W
             opp_in = OPP_RAW_FEAT_W
             disc_in = DISC_RAW_FEAT_W
         else:
-            if obs_dim not in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID):
-                raise ValueError(f"Unsupported obs_dim={obs_dim}; expected {TOTAL_FEAT_DIM}, {TOTAL_FEAT_DIM_OOB}, {TOTAL_FEAT_DIM_GRID} or {OBS_DIM_V2}")
-            self.oob = obs_dim in (TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID)
-            self.grid = obs_dim == TOTAL_FEAT_DIM_GRID
+            if obs_dim not in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_PATH):
+                raise ValueError(f"Unsupported obs_dim={obs_dim}")
+            self.oob = obs_dim in (TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_PATH)
+            self.grid = obs_dim in (TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_PATH)
+            self.path = obs_dim == TOTAL_FEAT_DIM_PATH
             self_in = SELF_ENV_DIM + (OOB_SELF_W if self.oob else 0)
             opp_in = OPP_FEAT_DIM + (OOB_OPP_W if self.oob else 0)
             disc_in = DISC_FEAT_DIM
@@ -157,6 +183,8 @@ class ObsV2Encoder(nn.Module):
         if self.grid:  # D51: grid embedding is the LAST trunk input (zero columns on warm start)
             self.grid_enc = GridEncoder()
             trunk_in += self.grid_enc.out_dim
+        if self.path:  # D58: route-to-zone vector, after the grid embedding (zero columns on warm start)
+            trunk_in += PATH_DIM
         self.trunk = make_trunk(trunk_in, hidden, depth)
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
@@ -186,7 +214,9 @@ class ObsV2Encoder(nn.Module):
         near = torch.cat([opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
         x = torch.cat([self.self_enc(me_env), opp_pool, disc_pool, near], dim=-1)
         if self.grid:
-            x = torch.cat([x, self.grid_enc(obs[:, GRID_START:])], dim=-1)
+            x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_])], dim=-1)
+        if self.path:
+            x = torch.cat([x, obs[:, PATH_START:PATH_START + PATH_DIM]], dim=-1)
         return self.trunk(x)
 
 
@@ -211,6 +241,7 @@ class PrivilegedObsV2Encoder(nn.Module):
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
         self.oob = False
         self.grid = False
+        self.path = False
         if priv_dim != PRIV_TOTAL_DIM:
             raise ValueError(f"Unsupported priv_dim={priv_dim}; expected {PRIV_TOTAL_DIM}")
         if self.is_raw_v2:
@@ -218,10 +249,11 @@ class PrivilegedObsV2Encoder(nn.Module):
             opp_in = OPP_RAW_FEAT_W + PRIV_OPP_DIM
             disc_in = DISC_RAW_FEAT_W + PRIV_DISC_DIM
         else:
-            if obs_dim not in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID):
-                raise ValueError(f"Unsupported obs_dim={obs_dim}; expected {TOTAL_FEAT_DIM}, {TOTAL_FEAT_DIM_OOB}, {TOTAL_FEAT_DIM_GRID} or {OBS_DIM_V2}")
-            self.oob = obs_dim in (TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID)
-            self.grid = obs_dim == TOTAL_FEAT_DIM_GRID
+            if obs_dim not in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_PATH):
+                raise ValueError(f"Unsupported obs_dim={obs_dim}")
+            self.oob = obs_dim in (TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_PATH)
+            self.grid = obs_dim in (TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_PATH)
+            self.path = obs_dim == TOTAL_FEAT_DIM_PATH
             self_in = SELF_ENV_DIM + PRIV_SELF_DIM + (OOB_SELF_W if self.oob else 0)
             opp_in = OPP_FEAT_DIM + PRIV_OPP_DIM + (OOB_OPP_W if self.oob else 0)
             disc_in = DISC_FEAT_DIM + PRIV_DISC_DIM
@@ -233,6 +265,8 @@ class PrivilegedObsV2Encoder(nn.Module):
         if self.grid:  # D51: grid embedding is the LAST trunk input (zero columns on warm start)
             self.grid_enc = GridEncoder()
             trunk_in += self.grid_enc.out_dim
+        if self.path:  # D58: route-to-zone vector, after the grid embedding (zero columns on warm start)
+            trunk_in += PATH_DIM
         self.trunk = make_trunk(trunk_in, hidden, depth)
 
     def forward(self, obs: torch.Tensor, priv: torch.Tensor) -> torch.Tensor:
@@ -271,7 +305,9 @@ class PrivilegedObsV2Encoder(nn.Module):
         near = torch.cat([opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
         x = torch.cat([self.self_enc(me_cat), opp_pool, disc_pool, near], dim=-1)
         if self.grid:
-            x = torch.cat([x, self.grid_enc(obs[:, GRID_START:])], dim=-1)
+            x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_])], dim=-1)
+        if self.path:
+            x = torch.cat([x, obs[:, PATH_START:PATH_START + PATH_DIM]], dim=-1)
         return self.trunk(x)
 
 
@@ -357,7 +393,7 @@ class AllenPolicy(nn.Module):
             b_obs = bundle.get("obs_dim", self.obs_dim)
             b_priv = bundle.get("critic_priv_dim", self.critic_priv_dim)
             b_hid = bundle.get("hidden", self.hidden_size)
-            widen = b_obs in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB) and self.obs_dim > b_obs  # D48/D51 zero-pad warm start
+            widen = b_obs in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID) and self.obs_dim > b_obs  # D48/D51 zero-pad warm start
             if widen:
                 b_obs, load_opt = self.obs_dim, False  # Adam moments no longer match the padded shapes
                 bundle = dict(bundle, critic_enc=widen_state_dict_oob(bundle["critic_enc"], self.critic_enc))

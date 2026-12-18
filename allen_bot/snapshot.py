@@ -88,6 +88,8 @@ class SnapshotPool:
         )
         if getattr(env, "mapgrid", None) is not None:  # D51
             feat = np.concatenate([feat, env.grid_for(L, 6, snap.reshape(-1))], -1)
+        if getattr(env, "zonenav", None) is not None and getattr(env, "path_feats", False):  # D58
+            feat = np.concatenate([feat, env.path_for(L, 6, snap.reshape(-1))[0]], -1)
         out = np.zeros((N, 6, 5), np.float32)
         sub = np.zeros((N * K, 5), np.float32)
         rows = np.nonzero(snap.reshape(-1))[0]

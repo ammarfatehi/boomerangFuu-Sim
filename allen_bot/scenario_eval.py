@@ -12,7 +12,8 @@ import numpy as np
 import torch
 
 from allen_bot.env import AllenVecEnv
-from allen_bot.features import TOTAL_FEAT_DIM_GRID
+from allen_bot.features import TOTAL_FEAT_DIM_GRID  # noqa: F401
+from allen_bot.policy import ckpt_has_path
 from allen_bot.policy import AllenPolicy
 from allen_bot.scenarios import scenario_jsons
 
@@ -25,9 +26,9 @@ def scenario_eval(ckpt: str, episodes: int = 300, envs: int = 64, seed: int = 7)
     kinds = [m["kind"] for m in metas]
     tsides = [m.get("tside", "front") for m in metas]  # D53
     env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=1, seed=seed, oob_feats=True, grid_feats=True,
-                      arena_jsons=jsons)
+                      path_feats=ckpt_has_path(ckpt), arena_jsons=jsons)
     env.shaping_scale = 0.0
-    pol = AllenPolicy.from_checkpoint(ckpt, obs_dim=TOTAL_FEAT_DIM_GRID, device=dev, actor_only=True).eval()
+    pol = AllenPolicy.from_checkpoint(ckpt, obs_dim=env.obs_dim, device=dev, actor_only=True).eval()
     obs = env.reset(seed)
     res: dict[str, list[float]] = {"gate": [], "boxes": [], "open": []}
     by_side: dict[str, list[float]] = {"front": [], "side": [], "behind": []}
