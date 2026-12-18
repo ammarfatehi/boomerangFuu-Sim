@@ -74,6 +74,7 @@ class AllenVecEnv:
         zone_shaping: float = 0.0,
         bias_dir: bool | None = None,
         dash_cost: float = 0.0,
+        slash_bonus: float = 0.0,
         arena_jsons: list[str] | None = None,
     ) -> None:
         self.active_players = int(active_players)
@@ -107,6 +108,7 @@ class AllenVecEnv:
         self.path_feats = False
         self.zone_shaping = float(zone_shaping)
         self.bias_dir = (os.environ.get("ALLEN_BIAS_DIR") == "1") if bias_dir is None else bool(bias_dir)  # D61: path vector = route to zone in SD, else to nearest enemy
+        self.slash_bonus = float(slash_bonus)  # D61: paid when a hinted slash breaks a crate / hits a switch
         self.dash_cost = float(dash_cost)  # D61: tiny cost per decision with dash pressed
         if path_feats or zone_shaping:  # D58: walking route to the live zone
             if self.mapgrid is None:
@@ -229,10 +231,11 @@ class AllenVecEnv:
         """D58: route-to-zone feats (N*(s1-s0), 4) and walking distance for seats [s0, s1)."""
         ai = np.repeat(self.get_arena_indices(), s1 - s0)
         raw = self.raw277[:, s0:s1].reshape(-1, self.raw277.shape[-1])
+        mw, _, pb = (np.repeat(np.asarray(x), s1 - s0, axis=0) for x in self.vec.get_map_dynamic())  # D61: gates/crates
         if self.bias_dir:
-            pf, zd, _ = self.zonenav.biased_feats(ai, raw, alive=alive)
+            pf, zd, _ = self.zonenav.biased_feats(ai, raw, alive=alive, pb=pb, mw=mw)
             return pf, zd
-        return self.zonenav.feats(ai, raw, alive=alive)
+        return self.zonenav.feats(ai, raw, alive=alive, pb=pb, mw=mw)
 
     def grid_for(self, s0: int, s1: int, alive: np.ndarray) -> np.ndarray:
         """D51: (N*(s1-s0), GRID_DIM) egocentric grids for seats [s0, s1) of every env."""
@@ -378,6 +381,10 @@ class AllenVecEnv:
         if self.is_snap.any():  # snapshot opponents decide at the same rate as the learner and hold
             self.snap_act[:] = self.pool.act_env(self)
         obs_start = self.obs[:, :L].reshape(-1, self.raw_obs_dim).copy()
+        if self.slash_bonus and self.path_feats and self._feat_obs is not None:
+            from allen_bot.features import PATH_START
+            _hint = (self._feat_obs[:, PATH_START + 4] > 0.5).reshape(N, L)
+            _, _sw0, _pb0 = (np.asarray(x).copy() for x in self.vec.get_map_dynamic())
         ai_start = np.repeat(self.get_arena_indices(), L)
         wh_rep = np.repeat(wh, L, 0)
         alive_start = self.alive.copy()
@@ -471,6 +478,11 @@ class AllenVecEnv:
             self.ep_alive_dec += alive_start
             idle_r = -self.cfg.idle_pen * idle.astype(np.float32)
         shaped = (self.cfg.gamma * phi1 - phi0).reshape(N, L) * self.shaping_scale
+        if self.slash_bonus and self.path_feats and self._feat_obs is not None:
+            _, _sw1, _pb1 = (np.asarray(x) for x in self.vec.get_map_dynamic())
+            ev = (_pb1.reshape(N, -1).sum(1) > _pb0.reshape(N, -1).sum(1)) | (_sw1.reshape(N, -1) > _sw0.reshape(N, -1) + 0.05).any(1)
+            ev &= ~ended
+            idle_r = idle_r + self.slash_bonus * (_hint & (a5[:, :, 4] > 0.5) & ev[:, None])
         if self.dash_cost:
             idle_r = idle_r - self.dash_cost * (a5[:, :, 3] > 0.5)
         r = np.where(alive_start, sparse_r + shaped + idle_r, 0.0)

@@ -101,7 +101,7 @@ def ckpt_has_path(sd_or_path) -> bool:
         return False
     a = arch_from_state_dict(sd)
     base = a["self_w"] + 4 * a["emb"] + a["emb"] * (NEAR_OPP + NEAR_DISC) + GridEncoder().out_dim
-    return int(sd["actor_enc.trunk.0.weight"].shape[1]) == base + PATH_DIM
+    return int(sd["actor_enc.trunk.0.weight"].shape[1]) in (base + 4, base + PATH_DIM)  # D61: 4 = zone-only D58/D60
 
 
 def ckpt_obs_dim(sd_or_path) -> int:
