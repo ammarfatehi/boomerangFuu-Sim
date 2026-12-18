@@ -202,3 +202,12 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - 2M gate: reach 36% (min 45) -> KILLED. Quick 6p score 5.36 (120 eps, noisy; r5 5.19).
 - Takeaway: shaping + the input alone doesn't teach the net to follow the route (same as D58). Next options: full eval of
   ckpt_2M (fight score), imitation of the scripted follower for movement, or a scripted movement override when far.
+
+## D62-D64 — Route imitation; the real blocker was charging the throw while travelling (2026-12-18)
+- D62: + `--route-bc 0.05` (CE pulling the move head to the route dir when route dist > 6 pd; slash when hinted).
+  2M gate: reach 45% (min 60) -> killed. Full 6p of ckpt_2M: 4.96 (quick 5.49 was noise).
+- D63: route_bc 0.2 and `--rehearse-free-move 6` (rehearsal KL skips the move head on far states; it was pulling moves
+  back toward d53). Train route_acc 56%, but reach 36% -> killed.
+- Diagnosis (far decisions in reach drills): throw held 85% (d63) / 79% (d62) / 98% (r5); charging slows walking.
+  Same nets with throw forced off (diagnostic only): d63 70%, d62 57%, r5 48%. Steering is learned; the throw hold isn't.
+- D64: init d63 2M, + `--route-throw-far 10` (imitation pulls throw-hold to 0 when the route distance > 10 pd).
