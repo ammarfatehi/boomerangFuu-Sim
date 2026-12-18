@@ -156,3 +156,20 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - League rounds wiped room skills (D55). New `league_run --refresh-scenarios N`: after each main, a short
   scenario run (default 2M steps, rehearsal to that main) becomes the round's main.
 - Run: root runs/league_d56, start from d53 scn, 3 rounds, refresh 60 scenarios. Ship only if 6p > r5.
+
+## D57 — zone-death metric (2026-12-17)
+- env infos: `zone_deaths` (died while outside the live rect the decision before), `reached_sd`. In duel_eval and league_eval_v2.
+- 6p vs aimbots: ~0.14 zone deaths/game of ~0.77 deaths (~18%) for r5, grid r2 and d53 alike; games reach sudden
+  death 10-22% of the time, so once the zone closes the bot usually dies outside it. 1v1: 2-5% (rarely reaches SD).
+  Upper bound: a kill by an enemy while the bot is outside also counts.
+
+## D58 — route-to-zone input + walking-distance shaping (2026-12-17)
+- `zonenav.ZoneNav`: nav.walkable_grid (1 pd, static walls + hazards, gates ignored) -> distance field to the walkable
+  cells inside the live rect, cached by (arena, rect cells). 4 feats after the grids (obs 2521): active, unit dir to the
+  lowest cell in the 5x5 window (next waypoint), dist/40. Floor islands that cannot walk to the rect (13/79 maps: canals,
+  lanes, split arenas; clearance is not the cause) get the straight-line dir and no shaping.
+- Path nets: trunk +4 inputs, zero-padded from grid ckpts (exact: 7.6e-6). Submission detects them from trunk width;
+  net parity 5.6e-9, path feats identical, +0.09 ms mean / 1.7 ms max per decision.
+- `--zone-shaping w`: w * (d_prev - d_now) per metre while the rect is shrunk (potential-based, cap 40 m).
+- Run: d58/M from d53 scn, 10M 6p, PFSP-style pool (r5, grid r1/r2 + r2 exploiters, r5 EA/EB, wide r2), sd-curriculum 0.5,
+  zone-shaping 0.01, rehearsal to d53 coef 0.3. Ship only if 6p > r5.
