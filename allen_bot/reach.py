@@ -23,6 +23,11 @@ LIMIT_S = 10.0
 
 def make_reach(base: dict, mi: dict, rng: np.random.Generator) -> dict | None:
     ok, x0, y0 = walkable_grid(mi)
+    from allen_bot.zonenav import ZoneNav  # D61: never spawn on/against an intact crate (sim wedges the player)
+    _zn = ZoneNav([mi])
+    for _b in _zn.crates[0]:
+        if _b is not None:
+            ok = ok & ~_b
     cells = np.argwhere(ok)
     if len(cells) < 40:
         return None
@@ -125,11 +130,11 @@ def reach_eval(pol: str, n: int = 240, envs: int = 60, seed: int = 7) -> dict:
         if pol == "idle":
             a = np.zeros((envs, 4), np.int64); a[:, 0] = N_DIRS
         elif pol.startswith("oracle"):
-            pf = obs[:, PATH_START:PATH_START + 4]
+            pf = obs[:, PATH_START:PATH_START + 5]
             ang = np.arctan2(pf[:, 2], pf[:, 1])
             d = np.round(ang / (2 * np.pi / N_DIRS)).astype(np.int64) % N_DIRS
             d = np.where((pf[:, 0] > 0.5) & (np.abs(pf[:, 1]) + np.abs(pf[:, 2]) > 0), d, N_DIRS)
-            a = np.zeros((envs, 4), np.int64); a[:, 0] = d
+            a = np.zeros((envs, 4), np.int64); a[:, 0] = d; a[:, 3] = (pf[:, 4] > 0.5)  # slash when hinted
         else:
             a = torch.stack([x.argmax(-1) for x in net.actor_logits(torch.as_tensor(obs, device=dev))], -1).cpu().numpy()
         ai = env.get_arena_indices().copy()

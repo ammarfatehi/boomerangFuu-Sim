@@ -19,6 +19,11 @@ FINAL_HALF = 5.0 / 1.7556  # sim: shrunk box is 10 wu wide (same as scenarios.py
 
 def make_drill(base: dict, mi: dict, rng: np.random.Generator, max_s: float = 30.0) -> dict | None:
     ok, x0, y0 = walkable_grid(mi)
+    from allen_bot.zonenav import ZoneNav  # D61: never spawn on/against an intact crate (sim wedges the player)
+    _zn = ZoneNav([mi])
+    for _b in _zn.crates[0]:
+        if _b is not None:
+            ok = ok & ~_b
     cells = np.argwhere(ok)
     if len(cells) < 20:
         return None
@@ -38,6 +43,10 @@ def make_drill(base: dict, mi: dict, rng: np.random.Generator, max_s: float = 30
             continue
         f = _field(ok, tgt)
         fin = np.isfinite(f) & ok & (f > 6.0)
+        # D61: never spawn within 1.5 pd of the arena edge (outside the zone from the first sudden-death frame)
+        inb = ((xs[:, None] >= b["min_x"] + 1.5) & (xs[:, None] <= b["max_x"] - 1.5)
+               & (ys[None, :] >= b["min_y"] + 1.5) & (ys[None, :] <= b["max_y"] - 1.5))
+        fin &= inb
         if fin.sum() < 5:
             continue
         idx = np.argwhere(fin)

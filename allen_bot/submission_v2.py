@@ -159,7 +159,8 @@ class AllenBotV2:
             emb = self.w["actor_enc.opp_enc.net.0.weight"].shape[1]
             base = (self.w["actor_enc.self_enc.0.weight"].shape[1] + 4 * emb + emb * (NEAR_OPP + NEAR_DISC)
                     + self.w["actor_enc.grid_enc.near_fc.0.weight"].shape[1] + self.w["actor_enc.grid_enc.far_fc.0.weight"].shape[1])
-            self.path = self.w[self._trunk[0] + ".weight"].shape[0] == base + 4
+            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base)  # 4: zone route (D58), 5: biased route + slash hint (D61)
+            self.path = self.path_w in (4, 5)
         self._zonenav = None
         self._zone_cache: dict = {}
         self._mapgrid = None
@@ -208,7 +209,9 @@ class AllenBotV2:
             if key is not None and key in self._zone_cache:
                 self._zonenav = self._zone_cache[key]
             else:
-                self._zonenav = ZoneNav([map_info], cache_size=256)
+                self._zonenav = ZoneNav([map_info], cache_size=4096)
+                if self.path_w == 5:  # D61: precompute every enemy-block route now, not during act()
+                    self._zonenav.warm(0)
                 if key is not None:
                     self._zone_cache[key] = self._zonenav
         self._map_state = None
@@ -290,7 +293,7 @@ class AllenBotV2:
         if self.grid:
             x = np.concatenate([x, self._grid_embed(feat[GRID_START:PATH_START])])
         if self.path:
-            x = np.concatenate([x, feat[PATH_START:PATH_START + 4]])
+            x = np.concatenate([x, feat[PATH_START:PATH_START + self.path_w]])
         for name in self._trunk:  # D50: any depth
             x = _gelu_exact(self._lin(name, x))
         return x.astype(np.float32, copy=False)
@@ -318,9 +321,17 @@ class AllenBotV2:
             feat = np.concatenate([feat, self._grid_obs(np.nan_to_num(raw))])
         if self.path:
             if self._zonenav is None:
-                pf = np.zeros(4, np.float32)
+                pf = np.zeros(self.path_w, np.float32)
             else:
-                pf = self._zonenav.feats(np.zeros(1, np.int64), np.nan_to_num(raw)[None])[0][0]
+                mw = pb = None
+                if self._mapgrid is not None:
+                    mw, _, pb = self._mapgrid.dyn_from_map_state(0, self._map_state)
+                    mw, pb = mw[None], pb[None]
+                r1 = np.nan_to_num(raw)[None]
+                if self.path_w == 5:  # D61: zone in sudden death, else nearest enemy; gates/crates/switches aware
+                    pf = self._zonenav.biased_feats(np.zeros(1, np.int64), r1, pb=pb, mw=mw)[0][0]
+                else:
+                    pf = self._zonenav.feats(np.zeros(1, np.int64), r1)[0][0][:4]
             feat = np.concatenate([feat, pf])
         return self.logits_from_features(feat)
 
