@@ -68,6 +68,8 @@ class AllenVecEnv:
         sd_curriculum: tuple[float, float, float] | None = None,
         oob_feats: bool = False,
         grid_feats: bool = False,
+        path_feats: bool = False,
+        zone_shaping: float = 0.0,
         arena_jsons: list[str] | None = None,
     ) -> None:
         self.active_players = int(active_players)
@@ -97,6 +99,19 @@ class AllenVecEnv:
             from allen_bot.mapgrid import GRID_DIM, MapGrid
             self.mapgrid = MapGrid(self.arena_infos)
             self.obs_dim += GRID_DIM
+        self.zonenav = None
+        self.path_feats = False
+        self.zone_shaping = float(zone_shaping)
+        if path_feats or zone_shaping:  # D58: walking route to the live zone
+            if self.mapgrid is None:
+                raise ValueError("path_feats / zone_shaping require grid_feats")
+            from allen_bot.zonenav import PATH_DIM, ZoneNav
+            self.zonenav = ZoneNav(self.arena_infos)
+            self.path_feats = bool(path_feats)
+            if path_feats:
+                self.obs_dim += PATH_DIM
+        self._zone_d = np.zeros((num_envs, learner_seats), np.float32)
+        self._zone_act = np.zeros((num_envs, learner_seats), bool)
         self.priv_dim = PRIV_TOTAL_DIM
         self.priv = PrivilegedTracker(num_envs=num_envs, learner_seats=learner_seats, arena_meta=self.arena_meta)
         self.vec = VecSimCore(
@@ -196,7 +211,19 @@ class AllenVecEnv:
         )
         if self.mapgrid is not None:
             self._feat_obs = np.concatenate([self._feat_obs, self.grid_for(0, self.L, self.alive.reshape(-1))], -1)
+        if self.zonenav is not None:
+            pf, d = self.path_for(0, self.L, self.alive.reshape(-1))
+            self._zone_d = d.reshape(self.N, self.L)
+            self._zone_act = (pf[:, 0] > 0.5).reshape(self.N, self.L)
+            if self.path_feats:
+                self._feat_obs = np.concatenate([self._feat_obs, pf], -1)
         return self._feat_obs
+
+    def path_for(self, s0: int, s1: int, alive: np.ndarray):
+        """D58: route-to-zone feats (N*(s1-s0), 4) and walking distance for seats [s0, s1)."""
+        ai = np.repeat(self.get_arena_indices(), s1 - s0)
+        raw = self.raw277[:, s0:s1].reshape(-1, self.raw277.shape[-1])
+        return self.zonenav.feats(ai, raw, alive=alive)
 
     def grid_for(self, s0: int, s1: int, alive: np.ndarray) -> np.ndarray:
         """D51: (N*(s1-s0), GRID_DIM) egocentric grids for seats [s0, s1) of every env."""
@@ -441,7 +468,13 @@ class AllenVecEnv:
         self.ep_ret += r
         self.alive = np.where(ended[:, None], True, self.alive)  # matches that ended auto-reset
         if self.fe is not None:
+            prev_d, prev_act = self._zone_d.copy(), self._zone_act.copy()
             self._refresh_features(reset_mask=np.repeat(ended, L))
+            if self.zone_shaping:  # D58: potential shaping on walking distance to the live zone
+                cap = 40.0
+                ok = prev_act & self._zone_act & alive_start & ~ended[:, None] & self.alive
+                dd = np.minimum(prev_d, cap) - np.minimum(self._zone_d, cap)
+                r = r + np.where(ok & np.isfinite(dd), self.zone_shaping * dd, 0.0).astype(r.dtype)
         return self.learner_obs(), r.reshape(-1).astype(np.float32), terminal.reshape(-1), \
             truncated.reshape(-1), mask.reshape(-1)
 

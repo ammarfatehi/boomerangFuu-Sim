@@ -25,7 +25,7 @@ import torch.nn as nn
 
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
-from allen_bot.features import TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB
+from allen_bot.features import TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_PATH
 from allen_bot.policy import AllenPolicy, HIDDEN, arch_from_state_dict
 from allen_bot.reward import RewardCfg
 
@@ -246,7 +246,9 @@ class Rehearsal:
         self.coef, self.batch, self.device = coef, batch, device
         teacher = AllenPolicy.from_checkpoint(teacher_ckpt, obs_dim=obs_dim, device=device, actor_only=True).eval()
         env = AllenVecEnv(num_envs=envs, learner_seats=3, active_players=6, seed=seed, frame_skip=2, obs_version=2,
-                          use_features=True, oob_feats=True, grid_feats=(obs_dim == TOTAL_FEAT_DIM_GRID))
+                          use_features=True, oob_feats=True,
+                          grid_feats=(obs_dim in (TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_PATH)),
+                          path_feats=(obs_dim == TOTAL_FEAT_DIM_PATH))
         from allen_bot.snapshot import SnapshotPool
         pool = SnapshotPool(copy.deepcopy(teacher), device, max_size=4, seed=seed)
         pool.add_net(teacher)
@@ -303,9 +305,10 @@ def evaluate_vs(
         seed=seed,
         frame_skip=frame_skip,
         obs_version=2,
-        use_features=(policy.obs_dim in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID)),
-        oob_feats=(policy.obs_dim in (TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID)),
-        grid_feats=(policy.obs_dim == TOTAL_FEAT_DIM_GRID),
+        use_features=(policy.obs_dim in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_PATH)),
+        oob_feats=(policy.obs_dim in (TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_PATH)),
+        grid_feats=(policy.obs_dim in (TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_PATH)),
+        path_feats=(policy.obs_dim == TOTAL_FEAT_DIM_PATH),
     )
     env.shaping_scale = 0.0
     obs = env.reset()
@@ -366,6 +369,8 @@ def main() -> None:
                     help="Sampling weight per --pool-ckpts entry (PFSP, e.g. (1-p_win)^2)")
     ap.add_argument("--active-players", type=int, default=6, help="Players per match (2 = 1v1 duels)")
     ap.add_argument("--grid-feats", action="store_true", help="D51: egocentric map grids (implies --oob-feats)")
+    ap.add_argument("--path-feats", action="store_true", help="D58: route-to-zone vector (implies --grid-feats)")
+    ap.add_argument("--zone-shaping", type=float, default=0.0, help="D58: reward per metre walked toward the live zone")
     ap.add_argument("--scenarios", type=int, default=0,
                     help="D51: train on N solo map-interaction scenario arenas (use --active-players 1 --learner-seats 1)")
     ap.add_argument("--oob-feats", action="store_true",
@@ -422,8 +427,10 @@ def main() -> None:
         obs_version=2,
         active_players=args.active_players,
         sd_curriculum=tuple(args.sd_curriculum) if args.sd_curriculum else None,
-        oob_feats=args.oob_feats or args.grid_feats,
-        grid_feats=args.grid_feats,
+        oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
+        grid_feats=args.grid_feats or args.path_feats,
+        path_feats=args.path_feats,
+        zone_shaping=args.zone_shaping,
         arena_jsons=scenario_jsons(args.scenarios) if args.scenarios else None,
     )
     print('reward', env.cfg, 'active_players', args.active_players, flush=True)

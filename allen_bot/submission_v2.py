@@ -58,7 +58,7 @@ try:
 except Exception:  # never let a tuning tweak break the submission
     pass
 
-from allen_bot.features import GRID_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
+from allen_bot.features import GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
 from allen_bot.features import (
     DISC_FEAT_DIM,
     DISC_SLICE_END,
@@ -154,6 +154,14 @@ class AllenBotV2:
         self.grid = "actor_enc.grid_enc.near.0.weight" in self.w
         self._cw = {k[:-7]: np.ascontiguousarray(v.reshape(v.shape[0], -1).T) for k, v in self.w.items()
                     if k.endswith(".weight") and v.ndim == 4}
+        self.path = False
+        if self.grid:  # D58: trunk 4 wider than (self + pools + near slots + grid) -> route-to-zone vector
+            emb = self.w["actor_enc.opp_enc.net.0.weight"].shape[1]
+            base = (self.w["actor_enc.self_enc.0.weight"].shape[1] + 4 * emb + emb * (NEAR_OPP + NEAR_DISC)
+                    + self.w["actor_enc.grid_enc.near_fc.0.weight"].shape[1] + self.w["actor_enc.grid_enc.far_fc.0.weight"].shape[1])
+            self.path = self.w[self._trunk[0] + ".weight"].shape[0] == base + 4
+        self._zonenav = None
+        self._zone_cache: dict = {}
         self._mapgrid = None
         self._grid_cache: dict = {}
         self._map_state = None
@@ -194,6 +202,15 @@ class AllenBotV2:
                 self._mapgrid = MapGrid([map_info])
                 if key is not None:
                     self._grid_cache[key] = self._mapgrid
+        if self.path:
+            from allen_bot.zonenav import ZoneNav
+            key = aid if isinstance(aid, str) else None
+            if key is not None and key in self._zone_cache:
+                self._zonenav = self._zone_cache[key]
+            else:
+                self._zonenav = ZoneNav([map_info], cache_size=256)
+                if key is not None:
+                    self._zone_cache[key] = self._zonenav
         self._map_state = None
         # Ensure fresh frame stack & tracked timers for the new round
         self.fe.reset_all()
@@ -271,7 +288,9 @@ class AllenBotV2:
             [me_h, opp_pool, disc_pool, opp_h[:NEAR_OPP].reshape(-1), disc_h[:NEAR_DISC].reshape(-1)]
         )
         if self.grid:
-            x = np.concatenate([x, self._grid_embed(feat[GRID_START:])])
+            x = np.concatenate([x, self._grid_embed(feat[GRID_START:PATH_START])])
+        if self.path:
+            x = np.concatenate([x, feat[PATH_START:PATH_START + 4]])
         for name in self._trunk:  # D50: any depth
             x = _gelu_exact(self._lin(name, x))
         return x.astype(np.float32, copy=False)
@@ -297,6 +316,12 @@ class AllenBotV2:
         )[0]
         if self.grid:
             feat = np.concatenate([feat, self._grid_obs(np.nan_to_num(raw))])
+        if self.path:
+            if self._zonenav is None:
+                pf = np.zeros(4, np.float32)
+            else:
+                pf = self._zonenav.feats(np.zeros(1, np.int64), np.nan_to_num(raw)[None])[0][0]
+            feat = np.concatenate([feat, pf])
         return self.logits_from_features(feat)
 
     def _decide(self, obs: np.ndarray) -> np.ndarray:
