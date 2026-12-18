@@ -67,7 +67,7 @@ export class BotMatchController {
 
   private bots: BotInfo[] = [];
   private arenas: string[] = [];
-  private nPlayers = 4;
+  private nPlayers = 2;
   private picks: string[] = ['bot:chaser', 'bot:spammer', 'bot:chaser', 'bot:spammer', 'bot:chaser', 'bot:spammer'];
   /** Maps in the playlist (empty = every map). */
   private mapPicks: string[] = [];
@@ -115,7 +115,6 @@ export class BotMatchController {
     try {
       const saved = JSON.parse(localStorage.getItem('bfu.botmatch') ?? 'null');
       if (saved) {
-        this.nPlayers = Math.min(6, Math.max(2, saved.n ?? 4));
         if (Array.isArray(saved.picks)) saved.picks.forEach((p: string, i: number) => (this.picks[i] = p));
         if (Array.isArray(saved.chars)) saved.chars.slice(0, 6).forEach((c: string, i: number) => (this.chars[i] = c));
         if (saved.sub) this.sub = saved.sub;
@@ -251,35 +250,35 @@ export class BotMatchController {
 
   private renderPlayers(): void {
     (this.sidebar.querySelector('.bm-add') as HTMLButtonElement).classList.toggle('hidden', this.nPlayers >= 6);
-    const opts = (cur: string): string =>
-      (this.sub !== 'batch'
+    // one human seat for now: only the first human slot keeps the option
+    const humanAt = this.sub === 'batch' ? -1 : this.picks.slice(0, this.nPlayers).indexOf('human');
+    const opts = (cur: string, i: number): string =>
+      (this.sub !== 'batch' && (humanAt < 0 || humanAt === i)
         ? `<option value="human"${cur === 'human' ? ' selected' : ''}>🧑 Human (keyboard / controller)</option>`
         : '') +
       this.pickable()
         .map((b) => `<option value="${esc(b.spec)}"${b.spec === cur ? ' selected' : ''}>${esc(b.name)}</option>`)
         .join('');
     this.fixChars();
-    const charOpts = (cur: string): string =>
-      SELECTABLE_CHARACTERS.map((c) => {
-        const owner = this.chars.slice(0, this.nPlayers).indexOf(c.id);
-        const tag = owner >= 0 && c.id !== cur ? ` (P${owner + 1})` : '';
-        return `<option value="${c.id}"${c.id === cur ? ' selected' : ''}>${c.emoji} ${esc(c.name)}${tag}</option>`;
-      }).join('');
     this.playersEl.innerHTML = '';
     for (let i = 0; i < this.nPlayers; i++) {
       const bots = this.pickable();
-      if (!bots.some((b) => b.spec === this.picks[i]) && !(this.picks[i] === 'human' && this.sub !== 'batch')) this.picks[i] = bots[i % Math.max(1, bots.length)]?.spec ?? 'bot:chaser';
+      if (!bots.some((b) => b.spec === this.picks[i]) && !(this.picks[i] === 'human' && humanAt === i)) this.picks[i] = bots[i % Math.max(1, bots.length)]?.spec ?? 'bot:chaser';
       const ch = getCharacter(i);
       const row = el('div', 'bm-player');
-      row.innerHTML = `<span class="bm-chip" style="background:${ch.body}">${ch.emoji}</span><span class="bm-pname">P${i + 1}</span><select class="select-input bm-bot">${opts(this.picks[i])}</select><select class="select-input bm-char" title="Character">${charOpts(this.chars[i])}</select><button class="bm-del" title="Remove player"${this.nPlayers <= 2 ? ' disabled' : ''}>✕</button>`;
+      row.innerHTML = `<button class="bm-chip bm-chip-btn" title="${esc(ch.name)}: click to change character" style="background:${ch.body}">${ch.emoji}</button><span class="bm-pname">P${i + 1}</span><select class="select-input bm-bot">${opts(this.picks[i], i)}</select><button class="bm-del" title="Remove player"${this.nPlayers <= 2 ? ' disabled' : ''}>✕</button>`;
       (row.querySelector('.bm-del') as HTMLButtonElement).addEventListener('click', () => this.removePlayer(i));
       const s = row.querySelector('.bm-bot') as HTMLSelectElement;
       s.addEventListener('change', () => {
         this.picks[i] = s.value;
         this.save();
+        this.renderPlayers(); // the Human option comes and goes on the other rows
       });
-      const c = row.querySelector('.bm-char') as HTMLSelectElement;
-      c.addEventListener('change', () => this.pickChar(i, c.value));
+      const chip = row.querySelector('.bm-chip-btn') as HTMLButtonElement;
+      chip.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.openCharGrid(i, chip);
+      });
       this.playersEl.append(row);
     }
   }
@@ -333,6 +332,42 @@ export class BotMatchController {
       used.add(c);
     }
     setSlotCharacters(this.chars.slice(0, this.nPlayers));
+  }
+
+  /** Grid of every character under a player's icon; click one to pick it (a taken one swaps). */
+  private openCharGrid(i: number, anchor: HTMLElement): void {
+    const open = document.querySelector('.bm-char-grid');
+    const same = open && (open as HTMLElement).dataset.slot === String(i);
+    open?.remove();
+    if (same) return;
+    const grid = el('div', 'bm-char-grid');
+    grid.dataset.slot = String(i);
+    const active = this.chars.slice(0, this.nPlayers);
+    for (const c of SELECTABLE_CHARACTERS) {
+      const owner = active.indexOf(c.id);
+      const b = el('button', 'bm-char-cell' + (c.id === this.chars[i] ? ' current' : owner >= 0 ? ' taken' : ''), c.emoji);
+      b.title = owner >= 0 && owner !== i ? `${c.name} (P${owner + 1}: swaps)` : c.name;
+      if (owner >= 0 && owner !== i) b.append(el('span', 'bm-char-tag', `P${owner + 1}`));
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        grid.remove();
+        this.pickChar(i, c.id);
+      });
+      grid.append(b);
+    }
+    const r = anchor.getBoundingClientRect();
+    grid.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 260))}px`;
+    grid.style.top = `${r.bottom + 6}px`;
+    document.body.append(grid);
+    const close = (ev: Event): void => {
+      if (ev instanceof KeyboardEvent && ev.key !== 'Escape') return;
+      if (ev.type === 'mousedown' && grid.contains(ev.target as Node)) return;
+      grid.remove();
+      document.removeEventListener('mousedown', close, true);
+      document.removeEventListener('keydown', close, true);
+    };
+    document.addEventListener('mousedown', close, true);
+    document.addEventListener('keydown', close, true);
   }
 
   /** Choosing a character another player has swaps the two. */
