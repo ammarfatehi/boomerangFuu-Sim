@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import math
 import copy
 import json
 import time
@@ -26,7 +27,7 @@ import torch.nn as nn
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
 from allen_bot.drills import zone_drill_jsons
-from allen_bot.features import TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_PATH
+from allen_bot.features import PATH_START, TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_PATH
 from allen_bot.policy import AllenPolicy, HIDDEN, arch_from_state_dict
 from allen_bot.reward import RewardCfg
 
@@ -103,6 +104,8 @@ def ppo_update(
     kl_adapt_factor: float = 1.5,
     critic_only: bool = False,
     rehearse: "Rehearsal | None" = None,
+    route_bc: float = 0.0,
+    route_far: float = 6.0,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
@@ -119,6 +122,7 @@ def ppo_update(
 
     mb = min(minibatch_size, n_active)
     pg_losses, v_losses, ent_losses, kls, clipfracs = [], [], [], [], []
+    rbc_losses, rbc_acc = [], []
     reh_kls: list[float] = []
     actor_epochs_done = 0
     early_stopped = False
@@ -173,6 +177,21 @@ def ppo_update(
                     reh_kl = rehearse.kl(policy)
                     loss = loss + rehearse.coef * reh_kl
                     reh_kls.append(float(reh_kl.item()))
+                if route_bc > 0 and mb_obs.shape[-1] == TOTAL_FEAT_DIM_PATH:  # D62: imitation of the route when far
+                    pf = mb_obs[:, PATH_START:PATH_START + 5]
+                    far = (pf[:, 0] > 0.5) & (pf[:, 3] * 40.0 > route_far) & ((pf[:, 1].abs() + pf[:, 2].abs()) > 0)
+                    if far.any():
+                        n_dirs = logits[0].shape[-1] - 1
+                        ang = torch.atan2(pf[far, 2], pf[far, 1])
+                        tgt = torch.remainder(torch.round(ang / (2 * math.pi / n_dirs)), n_dirs).long()
+                        lg0 = logits[0][far]
+                        rbc = nn.functional.cross_entropy(lg0, tgt)
+                        hint = pf[:, 4] > 0.5  # slash when a crate / needed switch is right there
+                        if hint.any():
+                            rbc = rbc + nn.functional.cross_entropy(logits[3][hint], torch.ones(int(hint.sum()), dtype=torch.long, device=pf.device))
+                        loss = loss + route_bc * rbc
+                        rbc_losses.append(float(rbc.item()))
+                        rbc_acc.append(float((lg0.argmax(-1) == tgt).float().mean().item()))
 
                 actor_opt.zero_grad(set_to_none=True)
                 loss.backward()
@@ -231,6 +250,8 @@ def ppo_update(
         "lr": new_lr,
         "actor_epochs": float(actor_epochs_done),
         "rehearse_kl": float(np.mean(reh_kls)) if reh_kls else 0.0,
+        "route_bc": float(np.mean(rbc_losses)) if rbc_losses else 0.0,
+        "route_acc": float(np.mean(rbc_acc)) if rbc_acc else 0.0,
         "critic_epochs": float(actor_epochs_done + extra_v_epochs if not critic_only else update_epochs + critic_extra_epochs),
     }
 
@@ -372,6 +393,8 @@ def main() -> None:
     ap.add_argument("--grid-feats", action="store_true", help="D51: egocentric map grids (implies --oob-feats)")
     ap.add_argument("--zone-drills", type=int, default=0, help="D60: N solo zone drills on the real maps")
     ap.add_argument("--path-feats", action="store_true", help="D58: route-to-zone vector (implies --grid-feats)")
+    ap.add_argument("--route-bc", type=float, default=0.0, help="D62: CE weight pulling the move head toward the route dir when far")
+    ap.add_argument("--route-far", type=float, default=6.0, help="D62: route imitation only when the route distance exceeds this (pd)")
     ap.add_argument("--slash-bonus", type=float, default=0.0, help="D61: reward when a hinted slash breaks a crate / hits a switch")
     ap.add_argument("--dash-cost", type=float, default=0.0, help="D61: reward cost per decision with dash pressed")
     ap.add_argument("--zone-shaping", type=float, default=0.0, help="D58: reward per metre walked toward the live zone")
@@ -628,6 +651,8 @@ def main() -> None:
                 ent_coef=args.ent,
                 max_grad_norm=args.max_grad_norm,
                 target_kl=args.target_kl,
+                route_bc=args.route_bc,
+                route_far=args.route_far,
                 lr_min=args.lr_min,
                 lr_max=args.lr_max,
                 kl_adapt_factor=args.kl_adapt_factor,
@@ -679,7 +704,7 @@ def main() -> None:
                 summary = {k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()
                            if k in ("step", "update", "sps", "train/win", "train/kills", "train/learner_return",
                                     "loss/alive_frac", "loss/approx_kl", "loss/lr", "loss/entropy",
-                                    "loss/explained_variance", "loss/v_loss", "loss/rehearse_kl")}
+                                    "loss/explained_variance", "loss/v_loss", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc")}
                 print(json.dumps(summary), flush=True)
 
             if global_step >= next_save:
