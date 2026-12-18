@@ -1,10 +1,11 @@
 """One-command real-game match: boots Boomerang Fu if needed, waits for the bridge, runs a duel.
 
-    python scripts/real_match.py ft5 v1                      # best of 3 on square
-    python scripts/real_match.py ft5 chaser --map temple --wins 3
-    python scripts/real_match.py ft5 v1 --sim                # same match in the sim
+    python scripts/real_match.py r5 v1                       # best of 3 on square
+    python scripts/real_match.py r5 chaser --map temple --wins 3
+    python scripts/real_match.py r5 v1 --sim                # same match in the sim
 
-Bots: an alias below, `bot:<builtin>`, or `path/to/file.py:ClassName`.
+Bots: an id or name from the bot registry (~/.bfu/bots.json), a built-in (chaser, spammer, random),
+or a raw spec (`path/to/file.py:ClassName`).
 """
 from __future__ import annotations
 
@@ -19,27 +20,26 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RL = Path(os.environ.get("BFU_RL_REPO", ROOT.parent / "bfu-bots-allen-rl"))
 GAME_EXE = Path(os.environ.get("BFU_GAME_EXE", r"D:\SteamLibrary\steamapps\common\Boomerang Fu\Boomerang Fu.exe"))
 
-ALIASES = {
-    "ft5": ("ft5 (Allen v2)", f"{RL}/allen_bot/submission_v2.py:AllenBotV2"),
-    "v2": ("Allen v2", f"{RL}/allen_bot/submission_v2.py:AllenBotV2"),
-    "v1": ("Allen v1", f"{RL}/allen_bot/submission.py:AllenBot"),
-    "chaser": ("Chaser", "bot:chaser"),
-    "spammer": ("Spammer", "bot:spammer"),
-    "random": ("Random", "bot:random"),
-}
-
-
 def entrant(name: str, used: set[str]) -> dict:
-    disp, spec = ALIASES.get(name.lower(), (name.rsplit(":", 1)[-1], name))
+    """A bot by registry id/name (~/.bfu/bots.json), built-in name, or raw spec."""
+    from tournament.submissions import BUILTINS, registry_entry
+
+    reg = registry_entry(name)
+    builtin = {n.lower(): (n, s) for n, s in BUILTINS}.get(name.lower())
+    if reg:
+        disp, spec = reg["name"], f"reg:{reg['id']}"
+    elif builtin:
+        disp, spec = builtin
+    else:
+        disp, spec = name.rsplit(":", 1)[-1], name
     while disp in used:
         disp += "'"
     used.add(disp)
     e = {"name": disp, "owner": "local", "spec": spec}
-    if spec.startswith(str(RL)):
-        e["path"] = str(RL)
+    if reg and reg.get("path"):
+        e["path"] = str(reg["path"])
     return e
 
 

@@ -1,4 +1,5 @@
-"""Find tournament bots: built-ins, `submissions/<folder>/`, and your private `bots.local.json`.
+"""Find tournament bots: built-ins, `submissions/<folder>/`, and the central bot registry
+(`~/.bfu/bots.json`, or `$BFU_BOTS`; legacy fallback: `bots.local.json`). Registry bots load as `reg:<id>`.
 
 A submission is a folder under `submissions/` (gitignored) holding a `bot.json`:
 
@@ -17,12 +18,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SUBMISSIONS_DIR = REPO_ROOT / "submissions"
-LOCAL_BOTS = REPO_ROOT / "bots.local.json"
+LOCAL_BOTS = REPO_ROOT / "bots.local.json"  # legacy; used only when the central registry is missing
+# Central bot registry shared by every checkout (Bot Match, tournaments, real_match, playtest servers).
+REGISTRY = Path(os.environ.get("BFU_BOTS") or Path.home() / ".bfu" / "bots.json")
 MODEL_EXTS = {".onnx", ".npz", ".pt", ".pth", ".ts"}
 BUILTINS = [("Chaser", "bot:chaser"), ("Spammer", "bot:spammer"), ("Random", "bot:random")]
 
@@ -81,15 +85,34 @@ def find_submissions(root: Path = SUBMISSIONS_DIR) -> tuple[list[dict[str, str]]
     return out, problems
 
 
+def registry_bots() -> list[dict]:
+    """Raw entries of the central registry (else legacy bots.local.json).
+
+    Entry: {"id", "name", "spec", "path"?, "kwargs"?, "note"?}. `id` defaults to `name`.
+    """
+    for f in (REGISTRY, LOCAL_BOTS):
+        if f.is_file():
+            try:
+                bots = json.loads(f.read_text(encoding="utf-8")).get("bots", [])
+            except (OSError, ValueError):
+                return []
+            return [{**b, "id": str(b.get("id") or b["name"])} for b in bots if b.get("name") and b.get("spec")]
+    return []
+
+
+def registry_entry(key: str) -> dict | None:
+    """Registry entry by id or name (case-insensitive)."""
+    k = key.strip().lower()
+    for b in registry_bots():
+        if k in (b["id"].lower(), str(b["name"]).lower()):
+            return b
+    return None
+
+
 def local_entries() -> list[dict[str, str]]:
-    if not LOCAL_BOTS.is_file():
-        return []
-    try:
-        return [{"name": str(e["name"]), "owner": str(e.get("owner", "local")), "spec": str(e["spec"]),
-                 **({"path": str(e["path"])} if e.get("path") else {})}
-                for e in json.loads(LOCAL_BOTS.read_text(encoding="utf-8")).get("bots", [])]
-    except (OSError, ValueError, KeyError):
-        return []
+    # exposed as reg:<id> specs so kwargs (e.g. weights) travel with the bot everywhere it's loaded
+    return [{"name": str(e["name"]), "owner": str(e.get("owner", "local")), "spec": f"reg:{e['id']}",
+             **({"path": str(e["path"])} if e.get("path") else {})} for e in registry_bots()]
 
 
 def all_bots(*, builtins: bool = True, local: bool = True) -> list[dict[str, str]]:

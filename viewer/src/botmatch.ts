@@ -68,7 +68,9 @@ export class BotMatchController {
   private bots: BotInfo[] = [];
   private arenas: string[] = [];
   private nPlayers = 4;
-  private picks: string[] = ['bot:chaser', 'bot:spammer', 'bot:random', 'bot:chaser', 'bot:spammer', 'bot:random'];
+  private picks: string[] = ['bot:chaser', 'bot:spammer', 'bot:chaser', 'bot:spammer', 'bot:chaser', 'bot:spammer'];
+  /** Maps in the playlist (empty = every map). */
+  private mapPicks: string[] = [];
   // character per slot (catalog ids); always unique among the active slots
   private chars: string[] = SELECTABLE_CHARACTERS.slice(0, 6).map((c) => c.id);
   private ws: WebSocket | null = null;
@@ -118,6 +120,7 @@ export class BotMatchController {
         if (Array.isArray(saved.chars)) saved.chars.slice(0, 6).forEach((c: string, i: number) => (this.chars[i] = c));
         if (saved.sub) this.sub = saved.sub;
         if (saved.goal) this.scoreGoal = saved.goal;
+        if (Array.isArray(saved.maps)) this.mapPicks = saved.maps.map(String);
       }
     } catch {
       /* ignore */
@@ -137,10 +140,12 @@ export class BotMatchController {
       </div>
       <div class="bm-sub-hint"></div>
       <label class="field-label">Players</label>
-      <div class="bm-count" role="group"></div>
       <div class="bm-players"></div>
+      <button class="btn btn-secondary bm-add">＋ Add player</button>
+      <div class="bm-maps-head"><label class="field-label">Maps <span class="bm-maps-count"></span></label>
+        <span class="bm-maps-tools"><button class="bm-link" data-maps="all">all</button> · <button class="bm-link" data-maps="none">none</button></span></div>
+      <div class="bm-maps"></div>
       <div class="bm-row">
-        <div><label class="field-label" for="bm-arena">Map</label><select id="bm-arena" class="select-input"></select></div>
         <div class="bm-goal-wrap"><label class="field-label" for="bm-goal">First to</label><input id="bm-goal" type="number" min="1" max="20" class="select-input"></div>
         <div class="bm-games-wrap hidden"><label class="field-label" for="bm-games">Games</label><input id="bm-games" type="number" min="10" max="100000" step="100" value="1000" class="select-input"></div>
       </div>
@@ -163,17 +168,19 @@ export class BotMatchController {
     p.querySelectorAll<HTMLButtonElement>('.bm-subtabs button').forEach((b) =>
       b.addEventListener('click', () => this.setSub(b.dataset.sub as Sub)),
     );
-    const count = p.querySelector('.bm-count') as HTMLDivElement;
-    for (let k = 2; k <= 6; k++) {
-      const b = el('button', 'speed-btn', String(k));
-      b.dataset.n = String(k);
+    (p.querySelector('.bm-add') as HTMLButtonElement).addEventListener('click', () => {
+      if (this.nPlayers >= 6) return;
+      this.nPlayers++;
+      this.save();
+      this.renderPlayers();
+    });
+    p.querySelectorAll<HTMLButtonElement>('[data-maps]').forEach((b) =>
       b.addEventListener('click', () => {
-        this.nPlayers = k;
+        this.mapPicks = b.dataset.maps === 'all' ? [...this.arenas] : [];
         this.save();
-        this.renderPlayers();
-      });
-      count.append(b);
-    }
+        this.renderArenaSelect();
+      }),
+    );
     this.startBtn.addEventListener('click', () => {
       this.runLive = false;
       this.start();
@@ -188,7 +195,7 @@ export class BotMatchController {
 
   private save(): void {
     try {
-      localStorage.setItem('bfu.botmatch', JSON.stringify({ n: this.nPlayers, picks: this.picks, chars: this.chars, sub: this.sub, goal: this.scoreGoal }));
+      localStorage.setItem('bfu.botmatch', JSON.stringify({ n: this.nPlayers, picks: this.picks, chars: this.chars, sub: this.sub, goal: this.scoreGoal, maps: this.mapPicks }));
     } catch {
       /* ignore */
     }
@@ -219,25 +226,37 @@ export class BotMatchController {
     this.renderArenaSelect();
   }
 
+  /** Map checklist: tick the maps the playlist uses (none ticked = every map). */
   private renderArenaSelect(): void {
-    const sel = this.sidebar.querySelector('#bm-arena') as HTMLSelectElement;
-    const prev = sel.value;
-    sel.innerHTML =
-      `<option value="">🎲 Random playlist (all maps)</option>` +
-      this.arenas.map((a) => `<option value="${a}">${a}</option>`).join('');
-    sel.value = this.arenas.includes(prev) ? prev : '';
+    const box = this.sidebar.querySelector('.bm-maps') as HTMLDivElement;
+    this.mapPicks = this.mapPicks.filter((m) => !this.arenas.length || this.arenas.includes(m));
+    box.innerHTML = this.arenas
+      .map((a) => `<label class="bm-map"><input type="checkbox" value="${esc(a)}"${this.mapPicks.includes(a) ? ' checked' : ''}> ${esc(a.replace(/_/g, ' '))}</label>`)
+      .join('');
+    box.querySelectorAll<HTMLInputElement>('input').forEach((cb) =>
+      cb.addEventListener('change', () => {
+        this.mapPicks = [...box.querySelectorAll<HTMLInputElement>('input:checked')].map((x) => x.value);
+        this.save();
+        this.updateMapCount();
+      }),
+    );
+    this.updateMapCount();
+  }
+
+  private updateMapCount(): void {
+    const n = this.mapPicks.length;
+    (this.sidebar.querySelector('.bm-maps-count') as HTMLElement).textContent =
+      n === 0 ? '(none ticked: all maps)' : n === 1 ? '(1 map)' : `(${n} maps, random order)`;
   }
 
   private renderPlayers(): void {
-    this.sidebar.querySelectorAll<HTMLButtonElement>('.bm-count button').forEach((b) =>
-      b.classList.toggle('active', Number(b.dataset.n) === this.nPlayers),
-    );
+    (this.sidebar.querySelector('.bm-add') as HTMLButtonElement).classList.toggle('hidden', this.nPlayers >= 6);
     const opts = (cur: string): string =>
       (this.sub !== 'batch'
         ? `<option value="human"${cur === 'human' ? ' selected' : ''}>🧑 Human (keyboard / controller)</option>`
         : '') +
-      this.bots
-        .map((b) => `<option value="${esc(b.spec)}"${b.spec === cur ? ' selected' : ''}>${esc(b.name)}${b.source === 'built-in' ? '' : ` · ${b.source}`}</option>`)
+      this.pickable()
+        .map((b) => `<option value="${esc(b.spec)}"${b.spec === cur ? ' selected' : ''}>${esc(b.name)}</option>`)
         .join('');
     this.fixChars();
     const charOpts = (cur: string): string =>
@@ -248,10 +267,12 @@ export class BotMatchController {
       }).join('');
     this.playersEl.innerHTML = '';
     for (let i = 0; i < this.nPlayers; i++) {
-      if (!this.bots.some((b) => b.spec === this.picks[i]) && !(this.picks[i] === 'human' && this.sub !== 'batch')) this.picks[i] = this.bots[i % Math.max(1, this.bots.length)]?.spec ?? 'bot:chaser';
+      const bots = this.pickable();
+      if (!bots.some((b) => b.spec === this.picks[i]) && !(this.picks[i] === 'human' && this.sub !== 'batch')) this.picks[i] = bots[i % Math.max(1, bots.length)]?.spec ?? 'bot:chaser';
       const ch = getCharacter(i);
       const row = el('div', 'bm-player');
-      row.innerHTML = `<span class="bm-chip" style="background:${ch.body}">${ch.emoji}</span><span class="bm-pname">P${i + 1}</span><select class="select-input bm-bot">${opts(this.picks[i])}</select><select class="select-input bm-char" title="Character">${charOpts(this.chars[i])}</select>`;
+      row.innerHTML = `<span class="bm-chip" style="background:${ch.body}">${ch.emoji}</span><span class="bm-pname">P${i + 1}</span><select class="select-input bm-bot">${opts(this.picks[i])}</select><select class="select-input bm-char" title="Character">${charOpts(this.chars[i])}</select><button class="bm-del" title="Remove player"${this.nPlayers <= 2 ? ' disabled' : ''}>✕</button>`;
+      (row.querySelector('.bm-del') as HTMLButtonElement).addEventListener('click', () => this.removePlayer(i));
       const s = row.querySelector('.bm-bot') as HTMLSelectElement;
       s.addEventListener('change', () => {
         this.picks[i] = s.value;
@@ -261,6 +282,22 @@ export class BotMatchController {
       c.addEventListener('change', () => this.pickChar(i, c.value));
       this.playersEl.append(row);
     }
+  }
+
+  /** Bots offered in the player menus: the trained models plus Chaser/Spammer (Random is just noise). */
+  private pickable(): BotInfo[] {
+    return this.bots.filter((b) => b.spec !== 'bot:random');
+  }
+
+  private removePlayer(i: number): void {
+    if (this.nPlayers <= 2) return;
+    const [p] = this.picks.splice(i, 1);
+    const [c] = this.chars.splice(i, 1);
+    this.picks.push(p);
+    this.chars.push(c);
+    this.nPlayers--;
+    this.save();
+    this.renderPlayers();
   }
 
   async activate(): Promise<void> {
@@ -315,7 +352,6 @@ export class BotMatchController {
   // ------------------------------------------------------------------ connection
   private startMsg(): Record<string, unknown> {
     const players = this.picks.slice(0, this.nPlayers);
-    const arena = (this.sidebar.querySelector('#bm-arena') as HTMLSelectElement).value;
     // Bots repeat across seats: suffix duplicates so every scoreboard row is distinct.
     const seen: Record<string, number> = {};
     const names = players.map((s) => {
@@ -330,7 +366,7 @@ export class BotMatchController {
       players,
       characters: this.chars.slice(0, this.nPlayers),
       names: finalNames,
-      arenas: arena ? [arena] : [],
+      arenas: [...this.mapPicks],
       score_goal: this.scoreGoal,
       backend: this.isLive() ? 'live' : 'sim',
       powerups: (this.sidebar.querySelector('#bm-powerups') as HTMLInputElement).checked,

@@ -465,6 +465,7 @@ def load_agent(
     - `"path/to/model.pt"` / `".pth"` / `".ts"`
     - `"path/to/weights.npz"`
     - `"bot:chaser"` / `"bot:spammer"` / `"bot:random"`
+    - `"reg:<id>"`: a bot from the central registry (`tournament.submissions.REGISTRY`)
     """
     init_kwargs = dict(kwargs or {})
 
@@ -480,6 +481,18 @@ def load_agent(
 
     if lower.startswith("bot:") or lower in {"random", "chaser", "spammer"}:
         return _load_builtin_bot(spec_str)
+
+    if lower.startswith("reg:"):  # an entry of the central bot registry (~/.bfu/bots.json)
+        import sys as _sys
+
+        from tournament.submissions import registry_entry
+
+        entry = registry_entry(spec_str[4:])
+        if entry is None:
+            raise ValueError(f"no bot {spec_str[4:]!r} in the bot registry")
+        if entry.get("path") and str(entry["path"]) not in _sys.path:
+            _sys.path.append(str(entry["path"]))
+        return load_agent(entry["spec"], kwargs={**(entry.get("kwargs") or {}), **init_kwargs})
 
     # Direct artifact file shortcuts (when no custom class spec is given)
     if ":" not in spec_str:
