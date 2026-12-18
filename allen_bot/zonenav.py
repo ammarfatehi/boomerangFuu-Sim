@@ -1,7 +1,8 @@
 """D58: walking route to the live (sudden-death) zone.
 
-Per arena a 1 pd walkable raster (nav.walkable_grid, static walls + hazards; gates ignored). For the live rect, a
-distance field "walking metres to the nearest walkable cell inside the rect" is computed by 8-connected
+Per arena a 1 pd walkable raster (nav.walkable_grid, static walls + hazards; gates ignored). D60: the target is the
+FINAL sudden-death box (exact, inferred from the shrinking rect), not the current rect; a
+distance field "walking metres to the nearest walkable cell inside that box" is computed by 8-connected
 relaxation and cached by (arena, rect in cells). Per agent:
 
     feats (4): active, dir_x, dir_y, dist/DIST_CAP     (active = the rect is smaller than the arena)
@@ -22,6 +23,7 @@ import numpy as np
 from allen_bot.nav import CELL, walkable_grid
 
 PATH_DIM = 4
+FINAL_HALF = 5.0 / 1.7556  # sim: LEVEL_BOUNDARY_SHRUNK_WIDTH_WU 10 / player diameter 1.7556 wu, halved
 DIST_CAP = 40.0
 WIN = 2  # 5x5 window for the waypoint
 _STEPS = [(dx, dy, CELL * math.hypot(dx, dy)) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
@@ -55,6 +57,7 @@ class ZoneNav:
         self.org = np.asarray(org, np.float32)
         self.shape = np.asarray([g.shape for g in self.ok], np.int64)
         self.centers = np.asarray([mi["center"] for mi in map_infos], np.float32)
+        self.bounds = np.asarray([[mi["bounds"][k] for k in ("min_x", "min_y", "max_x", "max_y")] for mi in map_infos], np.float32)
         self.half = np.asarray([[mi["size"][0] * 0.5, mi["size"][1] * 0.5] for mi in map_infos], np.float32)
         self.cell_xy = []  # cell centres per arena, (nx, ny, 2)
         for g, (x0, y0) in zip(self.ok, org):
@@ -88,6 +91,25 @@ class ZoneNav:
             self.cache.popitem(last=False)
         return f
 
+    def _final_box(self, a: int, r) -> tuple | None:
+        """D60: sim shrinks every edge with the same t from the arena bounds to a fixed box (half FINAL_HALF,
+        clamped to the arena): t from the width, then the box. None while t is too small to invert."""
+        b = self.bounds[a]
+        best = None
+        for lo, hi, s0, s1 in ((r[0], r[2], b[0], b[2]), (r[1], r[3], b[1], b[3])):
+            sw = s1 - s0
+            fw = min(2.0 * FINAL_HALF, sw)
+            if sw - fw > 1.0:
+                t = (sw - (hi - lo)) / (sw - fw)
+                if best is None or sw - fw > best[1]:
+                    best = (t, sw - fw)
+        if best is None:
+            return tuple(r)
+        t = min(best[0], 1.0)
+        if t < 0.02:
+            return None
+        return (b[0] + (r[0] - b[0]) / t, b[1] + (r[1] - b[1]) / t, b[2] + (r[2] - b[2]) / t, b[3] + (r[3] - b[3]) / t)
+
     def feats(self, ai: np.ndarray, obs277: np.ndarray, alive: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
         """ai (M,), raw obs (M, 277) -> feats (M, 4), dist (M,) metres (0 when inactive, inf if unreachable)."""
         o = np.asarray(obs277, np.float32)
@@ -105,15 +127,18 @@ class ZoneNav:
             a = int(ai[m])
             c, h = self.centers[a], self.half[a]
             pos = o[m, 0:2] * h + c
-            rx0, ry0 = o[m, 271] * h[0] + c[0], o[m, 272] * h[1] + c[1]
-            rx1, ry1 = o[m, 273] * h[0] + c[0], o[m, 274] * h[1] + c[1]
+            r = (o[m, 271] * h[0] + c[0], o[m, 272] * h[1] + c[1], o[m, 273] * h[0] + c[0], o[m, 274] * h[1] + c[1])
+            T = self._final_box(a, r)
+            if T is None:  # shrink has barely started: no reliable target yet
+                continue
+            tx0, ty0, tx1, ty1 = T
             x0, y0 = self.org[a]
             nx, ny = self.shape[a]
-            # cells whose centre is inside the rect
-            i0 = max(int(math.ceil((rx0 - x0) / CELL - 0.5)), 0)
-            i1 = min(int(math.floor((rx1 - x0) / CELL - 0.5)), nx - 1)
-            j0 = max(int(math.ceil((ry0 - y0) / CELL - 0.5)), 0)
-            j1 = min(int(math.floor((ry1 - y0) / CELL - 0.5)), ny - 1)
+            # cells whose centre is inside the FINAL box (D60: the place to be, known as soon as the shrink starts)
+            i0 = max(int(math.ceil((tx0 - x0) / CELL - 0.5)), 0)
+            i1 = min(int(math.floor((tx1 - x0) / CELL - 0.5)), nx - 1)
+            j0 = max(int(math.ceil((ty0 - y0) / CELL - 0.5)), 0)
+            j1 = min(int(math.floor((ty1 - y0) / CELL - 0.5)), ny - 1)
             f = self._get(a, (a, i0, i1, j0, j1))
             pi = min(max(int((pos[0] - x0) // CELL), 0), nx - 1)
             pj = min(max(int((pos[1] - y0) // CELL), 0), ny - 1)
@@ -124,23 +149,31 @@ class ZoneNav:
             if not np.isfinite(d0):  # standing in a wall/hazard cell: use the best walkable neighbour
                 fin = np.isfinite(fw)
                 d0 = float((fw[fin] + np.hypot(wi[fin] - pi, wj[fin] - pj)).min()) if fin.any() else np.inf
-            if not np.isfinite(d0):  # separate floor island (canal, road lanes): straight line to the rect
-                qx = min(max(pos[0], rx0), rx1)
-                qy = min(max(pos[1], ry0), ry1)
+            if not np.isfinite(d0):  # separate floor island (canal, road lanes): straight line to the box
+                qx = min(max(pos[0], tx0), tx1)
+                qy = min(max(pos[1], ty0), ty1)
                 v0, v1 = qx - pos[0], qy - pos[1]
                 n = float(math.hypot(v0, v1))
                 dist[m] = np.inf  # no shaping reward here
                 out[m] = (1.0, v0 / n if n > 1e-6 else 0.0, v1 / n if n > 1e-6 else 0.0, min(n, DIST_CAP) / DIST_CAP)
                 continue
             dist[m] = d0
-            k = int(np.argmin(fw))
-            if fw[k] >= d0 or d0 <= 0.0:
-                dx = dy = 0.0
-            else:
-                tgt = self.cell_xy[a][wi[k], wj[k]]
-                v = tgt - pos
-                n = float(np.hypot(v[0], v[1]))
-                dx, dy = (float(v[0] / n), float(v[1] / n)) if n > 1e-6 else (0.0, 0.0)
+            dx = dy = 0.0
+            if d0 > 0.0:
+                ok = self.ok[a]
+                for k in np.argsort(fw, kind="stable"):  # lowest-distance cell with a clear straight line (no corner snags)
+                    if not fw[k] < d0:
+                        break
+                    tgt = self.cell_xy[a][wi[k], wj[k]]
+                    ts = np.linspace(0.15, 1.0, 6)
+                    sx = ((pos[0] + (tgt[0] - pos[0]) * ts - x0) // CELL).astype(np.int64).clip(0, nx - 1)
+                    sy = ((pos[1] + (tgt[1] - pos[1]) * ts - y0) // CELL).astype(np.int64).clip(0, ny - 1)
+                    if ok[sx, sy].all():
+                        v = tgt - pos
+                        n = float(np.hypot(v[0], v[1]))
+                        if n > 1e-6:
+                            dx, dy = float(v[0] / n), float(v[1] / n)
+                        break
             # direction in the obs frame (arena-centred, half-size normalized axes keep the same sign)
             out[m] = (1.0, dx, dy, min(d0, DIST_CAP) / DIST_CAP)
         return out, dist
