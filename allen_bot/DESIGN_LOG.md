@@ -145,3 +145,9 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   - Submission (M=1): p95 0.78 → 0.48 ms.
 - **league_run:** checkpoints under `/scn/` stay out of opponent pools (weak fighters, wasted games). Default env scale is 0.75 when WSL has a memory cap (≤13 GB visible), else 0.5.
 - Tests: same as before (only the old `test_d29_in_live_env` fails).
+
+## D55 — D51/D53 results: rehearsal works, nothing ships (2026-12-17)
+- 6p greedy score (3*win+k/seat, aimbot_g+chaser_g), same eval run: r5 5.31, league_grid r2 5.15, d53 scn 4.95. D51 scn-only net 1.96 (forgot fighting).
+- Scenarios (D53 hard set, all): d51 scn 57.8%, grid r2 0.0% (league round wiped it), d53 scn 77.8% (gate 66%, behind 67%).
+- Rehearsal (D54) kept fighting skill nearly intact while learning rooms: 4.95 vs 1.96 without it.
+- Decision: no ship (r5 still best). Next: league rounds starting from d53 scn WITH rehearsal/scenario mixing so rooms aren't forgotten.
