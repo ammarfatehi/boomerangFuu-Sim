@@ -393,7 +393,7 @@ class AllenPolicy(nn.Module):
             b_obs = bundle.get("obs_dim", self.obs_dim)
             b_priv = bundle.get("critic_priv_dim", self.critic_priv_dim)
             b_hid = bundle.get("hidden", self.hidden_size)
-            widen = b_obs in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID) and self.obs_dim > b_obs  # D48/D51 zero-pad warm start
+            widen = b_obs in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_GRID + 4) and self.obs_dim > b_obs  # D48/D51/D61 zero-pad warm start
             if widen:
                 b_obs, load_opt = self.obs_dim, False  # Adam moments no longer match the padded shapes
                 bundle = dict(bundle, critic_enc=widen_state_dict_oob(bundle["critic_enc"], self.critic_enc))
