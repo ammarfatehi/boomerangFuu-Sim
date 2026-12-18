@@ -10,7 +10,16 @@ Decisions and reasoning: `DESIGN_LOG.md`. Rationale and the iteration log: `ARCH
 - Tournament score = 3×wins + kills.
 - Always league-eval both `best.pt` and `final.pt`: training-time `best.pt` is picked on small, noisy evals and often loses.
 
-## Current ship: `weights_v2.npz` = `runs/league/r5/M/final.pt` (2026-12-16, D49; league round 5, OOB inputs)
+## Current ship: `weights_v2.npz` = `runs/d64/M/ckpt_4M.pt` (2026-12-18, D64; route input + route imitation)
+
+| vs aimbots | vs chasers | Score/seat total | Reach drill | Latency |
+|---|---|---|---|---|
+| **23.5%** (k/seat 1.26) | **49.5%** (k/seat 2.08) | **5.53** (r5: 5.19) | 64% (r5 52%) | p95 1.96 ms, validator PASS |
+
+n=400 greedy, 6p. Zone deaths/game 0.08 / 0.04 (r5 0.155 / 0.04). 1v1 vs r5 57%. Stuck score 2.3% (r5 0.6%).
+Needs `on_round_start(map_info)` (builds + warms the route, 0.1-0.3 s) and `observe_map` (gates/crates).
+
+## Previous ship: `weights_v2.npz` = `runs/league/r5/M/final.pt` (2026-12-16, D49; league round 5, OOB inputs)
 
 | vs aimbots | vs chasers | Score/seat total | Latency |
 |---|---|---|---|

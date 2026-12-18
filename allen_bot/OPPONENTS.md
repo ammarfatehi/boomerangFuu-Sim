@@ -13,7 +13,8 @@ Snapshot after round 5 (main win % = 1v1 greedy duel, r5 main vs that opponent, 
 | `runs/league/r2/M/final.pt` | main | 59.5% | 0.16 |
 | `runs/league/r3/M/final.pt` | main | 50.0% | 0.25 |
 | `runs/league/r4/M/final.pt` | main (D47+D48) | 48.0% | 0.27 |
-| `runs/league/r5/M/final.pt` | main (SHIPPED, D49) | - | - |
+| `runs/d64/M/ckpt_4M.pt` | D64 route net (SHIPPED 2026-12-18) | 57% (1v1 vs r5) | - |
+| `runs/league/r5/M/final.pt` | main (shipped D49, replaced by D64) | - | - |
 | `runs/league_expl1/final.pt` | EA r1 | 45.0% | 0.30 |
 | `runs/league/r1/EB/final.pt` | EB r1 | 48.0% | 0.27 |
 | `runs/league/r2/EA/final.pt` | EA r2 | 47.0% | 0.28 |
