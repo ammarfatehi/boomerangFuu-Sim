@@ -324,17 +324,24 @@ def _import_sim() -> tuple[Any, Any, list[Any]] | tuple[None, None, str]:
 
 
 def _discover_models() -> dict[str, Any]:
-    """Selectable opponent models: "builtin" plus PLAY_MODELS="name=path.npz,..." (allen-bot v2 weights)."""
+    """Selectable opponent models: "builtin" plus every allen-bot v2 entry of the central bot
+    registry (~/.bfu/bots.json, or $BFU_BOTS), shown by its registry name."""
+    import json
+
     models: dict[str, Any] = {"builtin": None}
-    for item in filter(None, (os.environ.get("PLAY_MODELS") or "").split(",")):
-        name, _, path = item.partition("=")
-        if name.strip() and path.strip():
-            models[name.strip()] = path.strip()
+    reg = Path(os.environ.get("BFU_BOTS") or Path.home() / ".bfu" / "bots.json")
+    try:
+        bots = json.loads(reg.read_text(encoding="utf-8")).get("bots", []) if reg.is_file() else []
+    except (OSError, ValueError):
+        bots = []
+    for b in bots:
+        if str(b.get("spec", "")).endswith("submission_v2.py:AllenBotV2") and b.get("name"):
+            models[str(b["name"])] = (b.get("kwargs") or {}).get("weights_path") or str(REPO_ROOT / "allen_bot" / "weights_v2.npz")
     return models
 
 
 BOT_MODELS = _discover_models()
-DEFAULT_MODEL = os.environ.get("PLAY_DEFAULT_MODEL") or next(reversed(BOT_MODELS))
+DEFAULT_MODEL = os.environ.get("PLAY_DEFAULT_MODEL") or next(iter(list(BOT_MODELS)[1:]), "builtin")  # first registry entry
 
 
 def _model_factory(name: str, builtin: list[Any]) -> tuple[list[Any], bool]:
