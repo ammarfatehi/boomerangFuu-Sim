@@ -401,6 +401,7 @@ def main() -> None:
     ap.add_argument("--pool-ckpts", nargs="*", default=[],
                     help="Frozen opponent checkpoints for the pool (league). With these, the pool starts with ONLY them "
                          "and the current policy is not added unless --snapshot-every is reached")
+    ap.add_argument("--workers", type=int, default=1, help="D67: rollout worker processes (envs split evenly)")
     ap.add_argument("--pool-live", action="store_true", help="D66: PFSP weights from the live win rate vs each pool net")
     ap.add_argument("--pool-live-window", type=float, default=200.0)
     ap.add_argument("--allow-unweighted-pool", action="store_true")
@@ -414,6 +415,7 @@ def main() -> None:
     ap.add_argument("--rehearse-free-move", type=float, default=0.0, help="D63: no rehearsal KL on the move head when the route distance exceeds this (pd)")
     ap.add_argument("--route-throw-far", type=float, default=0.0, help="D64: imitation pulls throw-hold to 0 beyond this route distance (pd)")
     ap.add_argument("--route-far", type=float, default=6.0, help="D62: route imitation only when the route distance exceeds this (pd)")
+    ap.add_argument("--vuln-death", type=float, default=0.0, help="D67: extra reward on death while own slash/dash is on cooldown (e.g. -0.1)")
     ap.add_argument("--slash-bonus", type=float, default=0.0, help="D61: reward when a hinted slash breaks a crate / hits a switch")
     ap.add_argument("--dash-cost", type=float, default=0.0, help="D61: reward cost per decision with dash pressed")
     ap.add_argument("--zone-shaping", type=float, default=0.0, help="D58: reward per metre walked toward the live zone")
@@ -462,7 +464,13 @@ def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.set_num_threads(2)
 
-    env = AllenVecEnv(
+    env_cls = AllenVecEnv
+    env_extra = {}
+    if args.workers > 1:  # D67: rollouts in worker processes
+        from allen_bot.parallel_env import ParallelAllenEnv
+        env_cls, env_extra = ParallelAllenEnv, {"workers": args.workers}
+    env = env_cls(
+        **env_extra,
         num_envs=args.envs,
         learner_seats=args.learner_seats,
         opp_mix=tuple(args.opp_mix),
@@ -479,6 +487,7 @@ def main() -> None:
         zone_shaping=args.zone_shaping,
         dash_cost=args.dash_cost,
         slash_bonus=args.slash_bonus,
+        vuln_death=args.vuln_death,
         arena_jsons=((scenario_jsons(args.scenarios) if args.scenarios else [])
                      + (zone_drill_jsons(args.zone_drills) if args.zone_drills else [])) or None,
     )
@@ -546,7 +555,14 @@ def main() -> None:
                     "--pool-ckpts without --pool-weights/--pool-live samples by list ORDER (D66 bug); pass --allow-unweighted-pool to do that on purpose"
         else:
             pool.add(policy.state_dict())
-        env.pool, env.snapshot_prob = pool, args.snapshot_prob
+        if args.workers > 1:
+            assert args.pool_ckpts, "--workers > 1 needs --pool-ckpts (workers rebuild the pool from checkpoints)"
+            env.set_pool(pool, {"ckpts": list(args.pool_ckpts), "weights": list(args.pool_weights) or None,
+                                "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
+                                "window": args.pool_live_window, "prob": args.snapshot_prob,
+                                "max_size": args.snapshot_max})
+        else:
+            env.pool, env.snapshot_prob = pool, args.snapshot_prob
         next_snap = args.snapshot_every
 
     rehearse = None
@@ -651,6 +667,8 @@ def main() -> None:
             collect_s = time.time() - t_col
 
             infos = env.pop_infos()
+            if hasattr(env, "sync_pool"):
+                env.sync_pool()
             recent.extend(infos)
             recent = recent[-400:]
 

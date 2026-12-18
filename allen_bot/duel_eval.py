@@ -60,6 +60,7 @@ def duel(a: str, b: str, episodes: int = 400, envs: int = 128, seed: int = 4321,
         "a_zone_deaths_per_ep": round(float(np.mean([i.get("zone_deaths", 0.0) for i in infos])), 3) if n else 0.0,
         "reached_sd": round(float(np.mean([i.get("reached_sd", 0.0) for i in infos])), 3) if n else 0.0,
         "a_idle_far": round(float(np.mean([i.get("idle_far", 0.0) for i in infos])), 3) if n else 0.0,
+        "a_vuln_deaths_per_ep": round(float(np.mean([i.get("vuln_deaths", 0.0) for i in infos])), 3) if n else 0.0,
     }
 
 
