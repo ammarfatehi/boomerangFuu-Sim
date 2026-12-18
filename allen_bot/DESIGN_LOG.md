@@ -218,3 +218,8 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   1v1 vs r5 57%. Stuck 2.3% (r5 0.6%; crate slashing counts as stuck in that metric).
 - Validator PASS (p95 1.96 ms). Live-env check: route active ~100%, round-start warm 0.12-0.23 s.
 - Next: recover the stuck score and push reach (2M had 73%): continue from 4M with the same recipe + kill gates.
+
+## D65 — Continue D64 4M, same recipe: reach up, score flat (2026-12-18)
+- Gates passed: 2M reach 82% (quick 6.21), 4M reach 86% (quick 5.72). Final: reach 81%, 6p 5.33.
+- Full 6p (n=400): 2M 5.46, 4M 5.49, final 5.33 vs shipped D64 5.53 (tie within noise). Stuck 1.9% / 2.9% / 2.4%.
+- 1v1 D65 4M vs D64: 44% +/- 5%. Not shipped: no score gain; reach 86% vs 64% is the trade-off (asked the user).
