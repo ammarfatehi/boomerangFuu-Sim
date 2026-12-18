@@ -211,3 +211,10 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - Diagnosis (far decisions in reach drills): throw held 85% (d63) / 79% (d62) / 98% (r5); charging slows walking.
   Same nets with throw forced off (diagnostic only): d63 70%, d62 57%, r5 48%. Steering is learned; the throw hold isn't.
 - D64: init d63 2M, + `--route-throw-far 10` (imitation pulls throw-hold to 0 when the route distance > 10 pd).
+
+## D64 result — SHIPPED `runs/d64/M/ckpt_4M.pt` (2026-12-18)
+- 2M gate: reach 73%, quick 5.43 (full 4.96). 4M gate: reach 64% (<70, run stopped), quick 6.63.
+- Full 6p (n=400): 4M = 5.53 (aimbot win .235 k 1.26 / chaser win .495 k 2.08) vs r5 5.19; zone deaths .08/.04 vs .155/.04.
+  1v1 vs r5 57%. Stuck 2.3% (r5 0.6%; crate slashing counts as stuck in that metric).
+- Validator PASS (p95 1.96 ms). Live-env check: route active ~100%, round-start warm 0.12-0.23 s.
+- Next: recover the stuck score and push reach (2M had 73%): continue from 4M with the same recipe + kill gates.
