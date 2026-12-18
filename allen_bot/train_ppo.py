@@ -372,6 +372,7 @@ def main() -> None:
     ap.add_argument("--grid-feats", action="store_true", help="D51: egocentric map grids (implies --oob-feats)")
     ap.add_argument("--zone-drills", type=int, default=0, help="D60: N solo zone drills on the real maps")
     ap.add_argument("--path-feats", action="store_true", help="D58: route-to-zone vector (implies --grid-feats)")
+    ap.add_argument("--dash-cost", type=float, default=0.0, help="D61: reward cost per decision with dash pressed")
     ap.add_argument("--zone-shaping", type=float, default=0.0, help="D58: reward per metre walked toward the live zone")
     ap.add_argument("--scenarios", type=int, default=0,
                     help="D51: train on N solo map-interaction scenario arenas (use --active-players 1 --learner-seats 1)")
@@ -433,6 +434,7 @@ def main() -> None:
         grid_feats=args.grid_feats or args.path_feats,
         path_feats=args.path_feats,
         zone_shaping=args.zone_shaping,
+        dash_cost=args.dash_cost,
         arena_jsons=((scenario_jsons(args.scenarios) if args.scenarios else [])
                      + (zone_drill_jsons(args.zone_drills) if args.zone_drills else [])) or None,
     )
