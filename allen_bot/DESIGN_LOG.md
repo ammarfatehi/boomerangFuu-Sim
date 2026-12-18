@@ -151,3 +151,8 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - Scenarios (D53 hard set, all): d51 scn 57.8%, grid r2 0.0% (league round wiped it), d53 scn 77.8% (gate 66%, behind 67%).
 - Rehearsal (D54) kept fighting skill nearly intact while learning rooms: 4.95 vs 1.96 without it.
 - Decision: no ship (r5 still best). Next: league rounds starting from d53 scn WITH rehearsal/scenario mixing so rooms aren't forgotten.
+
+## D56 — league rounds with a room refresher (2026-12-17)
+- League rounds wiped room skills (D55). New `league_run --refresh-scenarios N`: after each main, a short
+  scenario run (default 2M steps, rehearsal to that main) becomes the round's main.
+- Run: root runs/league_d56, start from d53 scn, 3 rounds, refresh 60 scenarios. Ship only if 6p > r5.

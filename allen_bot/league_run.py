@@ -102,6 +102,10 @@ def main() -> None:
     ap.add_argument("--start-round", type=int, default=1)
     ap.add_argument("--extra-reward", nargs="*", default=[], help="KEY=VAL appended to every run's reward (e.g. D46 nav)")
     ap.add_argument("--extra-train", default="", help="extra train_ppo args, one string (e.g. '--sd-curriculum 0.3 0 20')")
+    ap.add_argument("--refresh-scenarios", type=int, default=0,
+                    help="D56: after each main, N-scenario refresher (with rehearsal to the main) becomes the new main")
+    ap.add_argument("--refresh-steps", type=int, default=2_000_000)
+    ap.add_argument("--refresh-critic", default="runs/shared_critic_grid_d53.pt")
     ap.add_argument("--critic", default=CRITIC, help="Shared long-lived critic bundle (D50: per net size)")
     args = ap.parse_args()
     EXTRA_TRAIN.extend(args.extra_train.split())
@@ -171,6 +175,20 @@ def main() -> None:
                                      args.main_steps, False, CRITIC,
                                      CRITIC, 0.001)}, rd)
         new_main = str(main_out / "final.pt")
+        if args.refresh_scenarios:  # D56: re-learn rooms without forgetting the main's fighting
+            ms = rd / "MS"
+            env_n = "128"
+            cmd = [PY, "-m", "allen_bot.train_ppo", "--total", str(args.refresh_steps), "--out", str(ms),
+                   "--init", new_main, "--scenarios", str(args.refresh_scenarios), "--active-players", "1",
+                   "--learner-seats", "1", "--envs", env_n, "--grid-feats", "--privileged-critic",
+                   "--no-critic-opt-load", "--critic-warmup-updates", "20",
+                   "--reward", "death=-0.15", "unarmed_death=-0.05", "throw_cost=0", "kill=0.333",
+                   "--shaping-anneal", "0.0001", "--shaping-floor", "0.1", "--lr", "3e-4", "--ent", "0.003", "--rehearse", "init", "--rehearse-states", "60000",
+                   "--rehearse-coef", "1.0", "--critic-init", args.refresh_critic,
+                   "--critic-out", args.refresh_critic]
+            log(f"refresh: {' '.join(cmd)}")
+            subprocess.run(cmd, check=True, stdout=open(rd / "MS.log", "a"), stderr=subprocess.STDOUT)
+            new_main = str(ms / "final.pt")
 
         # 4. eval
         subprocess.run([PY, "-m", "allen_bot.league_eval_v2", "--ckpts", main_prev, new_main, "--min-episodes", "200",
