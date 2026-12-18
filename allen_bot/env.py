@@ -75,6 +75,7 @@ class AllenVecEnv:
         bias_dir: bool | None = None,
         dash_cost: float = 0.0,
         slash_bonus: float = 0.0,
+        vuln_death: float = 0.0,
         arena_jsons: list[str] | None = None,
     ) -> None:
         self.active_players = int(active_players)
@@ -108,6 +109,7 @@ class AllenVecEnv:
         self.path_feats = False
         self.zone_shaping = float(zone_shaping)
         self.bias_dir = (os.environ.get("ALLEN_BIAS_DIR") == "1") if bias_dir is None else bool(bias_dir)  # D61: path vector = route to zone in SD, else to nearest enemy
+        self.vuln_death = float(vuln_death)  # D67: extra cost for dying while our own slash/dash is on cooldown
         self.slash_bonus = float(slash_bonus)  # D61: paid when a hinted slash breaks a crate / hits a switch
         self.dash_cost = float(dash_cost)  # D61: tiny cost per decision with dash pressed
         if path_feats or zone_shaping:  # D58: walking route to the live zone
@@ -172,6 +174,7 @@ class AllenVecEnv:
         self.ep_deaths = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.ep_unarmed_deaths = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.ep_zone_deaths = np.zeros((num_envs, learner_seats), dtype=np.int64)
+        self.ep_vuln_deaths = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.ep_sd = np.zeros(num_envs, dtype=bool)
         self.ep_idle = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.ep_alive_dec = np.zeros((num_envs, learner_seats), dtype=np.int64)
@@ -395,6 +398,7 @@ class AllenVecEnv:
         for k in range(self.frame_skip):
             live = ~ended
             was_armed = self.obs[:, :L, 6] > 0.5
+            was_vuln = (self.priv.slash_cd[:, :L] > 0.0) | (self.priv.dash_cd[:, :L] > 0.0)
             was_oob = self.oob_side[:, :L, 5] > 0.5  # D57: outside the live zone just before this tick
             was_sd = self.oob_side[:, 0, 4] > 0.5  # sudden death shrinking
             obs2, _r, alive2, done, trunc, winner, stats, final_obs = self._tick(a5 * live[:, None, None], wh)
@@ -416,6 +420,9 @@ class AllenVecEnv:
             self.ep_throws += np.where(alive_now, stats[:, :L, 12], 0)
             self.ep_parries += np.where(alive_now, stats[:, :L, 8], 0)
             tick_died = alive_now & (stats[:, :L, 2] > 0)
+            self.ep_vuln_deaths += (tick_died & was_vuln).astype(np.int64)
+            if self.vuln_death:
+                sparse_r += self.vuln_death * (tick_died & was_vuln)
             self.ep_deaths += tick_died.astype(np.int64)
             self.ep_unarmed_deaths += (tick_died & ~was_armed).astype(np.int64)
             self.ep_zone_deaths += (tick_died & was_oob).astype(np.int64)
@@ -441,6 +448,7 @@ class AllenVecEnv:
                     "unarmed_deaths": float(self.ep_unarmed_deaths[e].sum()),
                     "deaths": float(self.ep_deaths[e].sum()),
                     "zone_deaths": float(self.ep_zone_deaths[e].sum()),
+                    "vuln_deaths": float(self.ep_vuln_deaths[e].sum()),
                     "reached_sd": float(self.ep_sd[e]),
                     "idle_far": float(self.ep_idle[e].sum() / max(1, self.ep_alive_dec[e].sum())),
                 })
@@ -453,6 +461,7 @@ class AllenVecEnv:
                 self.ep_deaths[e] = 0
                 self.ep_unarmed_deaths[e] = 0
                 self.ep_zone_deaths[e] = 0
+                self.ep_vuln_deaths[e] = 0
                 self.ep_sd[e] = False
                 self._draw_opponents(e)
             self.alive = np.where(fin[:, None], self.alive, np.where(live[:, None], alive2[:, :L], self.alive))

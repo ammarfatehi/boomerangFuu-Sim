@@ -39,6 +39,8 @@ SWITCH_REACH = 1.4
 ENEMY_K = 2  # route only the 2 straight-line-nearest enemies (latency)
 BLOCK = 3  # enemy target = its 3x3-cell block
 BOX_MARGIN = 0.9  # D61: target cells this far inside the final box (cell half + player radius)  # pd from the switch face to count as "at the switch"
+HALF = 0.5  # D67: waypoint cache resolution (pd)
+_TS = np.linspace(0.15, 1.0, 6)
 _STEPS = [(dx, dy, CELL * math.hypot(dx, dy)) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
 
 
@@ -105,6 +107,7 @@ class ZoneNav:
             xs = x0 + (np.arange(g.shape[0]) + 0.5) * CELL
             ys = y0 + (np.arange(g.shape[1]) + 0.5) * CELL
             self.cell_xy.append(np.stack(np.meshgrid(xs, ys, indexing="ij"), -1).astype(np.float32))
+        self._wpc: dict = {}  # D67 waypoint cache
         self._gmask: OrderedDict = OrderedDict()
         self._cfgs: OrderedDict = OrderedDict()
         self.cache: OrderedDict = OrderedDict()
@@ -221,35 +224,49 @@ class ZoneNav:
             d0 = float((fw[fin] + np.hypot(wi[fin] - pi, wj[fin] - pj)).min()) if fin.any() else np.inf
         return d0, wi, wj, fw
 
-    def _waypoint(self, a, ok, f, pos, wi, wj, fw, d0):
-        """Unit vector to the lowest-distance window cell that has a clear straight line (no corner snags)."""
-        dx = dy = 0.0
-        if d0 > 0.0:
-            x0, y0 = self.org[a]
-            nx, ny = self.shape[a]
-            pi0, pj0 = self._cellij(a, pos)
-            for k in np.argsort(fw, kind="stable"):
-                if not fw[k] < d0:
-                    break
-                tgt = self.cell_xy[a][wi[k], wj[k]]
-                ts = np.linspace(0.15, 1.0, 6)
-                sx = ((pos[0] + (tgt[0] - pos[0]) * ts - x0) // CELL).astype(np.int64).clip(0, nx - 1)
-                sy = ((pos[1] + (tgt[1] - pos[1]) * ts - y0) // CELL).astype(np.int64).clip(0, ny - 1)
-                own = (sx == pi0) & (sy == pj0)  # the agent's own cell may be inside a wall/crate margin
-                if (ok[sx, sy] | own).all():
-                    v = tgt - pos
-                    n = float(np.hypot(v[0], v[1]))
-                    if n > 1e-6:
-                        dx, dy = float(v[0] / n), float(v[1] / n)
-                    break
-            if dx == 0.0 and dy == 0.0:  # no clear line: step to the best finite window cell anyway
-                k = int(np.argmin(fw))
-                if np.isfinite(fw[k]):
-                    v = self.cell_xy[a][wi[k], wj[k]] - pos
-                    n = float(np.hypot(v[0], v[1]))
-                    if n > 1e-6:
-                        dx, dy = float(v[0] / n), float(v[1] / n)
-        return dx, dy
+    def _waypoint(self, a, ok, f, pos, wi, wj, fw, d0, fkey=None):
+        """Unit vector to the lowest-distance window cell that has a clear straight line (no corner snags).
+        D67: the chosen target cell is cached per (field, half-cell of the agent); the line check runs from that
+        half-cell's centre, and the returned direction is from the exact position to the cached target."""
+        if not d0 > 0.0:
+            return 0.0, 0.0
+        x0, y0 = self.org[a]
+        key = None
+        if fkey is not None:
+            key = (fkey, int((pos[0] - x0) // HALF), int((pos[1] - y0) // HALF))
+            t = self._wpc.get(key)
+            if t is not None:
+                return self._dir_to(a, pos, t)
+        q = np.array([x0 + (key[1] + 0.5) * HALF, y0 + (key[2] + 0.5) * HALF], np.float32) if key else pos
+        nx, ny = self.shape[a]
+        pi0, pj0 = self._cellij(a, q)
+        t = (-1, -1)
+        for k in np.argsort(fw, kind="stable"):
+            if not fw[k] < d0:
+                break
+            tgt = self.cell_xy[a][wi[k], wj[k]]
+            sx = ((q[0] + (tgt[0] - q[0]) * _TS - x0) // CELL).astype(np.int64).clip(0, nx - 1)
+            sy = ((q[1] + (tgt[1] - q[1]) * _TS - y0) // CELL).astype(np.int64).clip(0, ny - 1)
+            own = (sx == pi0) & (sy == pj0)  # the agent's own cell may be inside a wall/crate margin
+            if (ok[sx, sy] | own).all():
+                t = (int(wi[k]), int(wj[k]))
+                break
+        if t == (-1, -1):  # no clear line: step to the best finite window cell anyway
+            k = int(np.argmin(fw))
+            if np.isfinite(fw[k]):
+                t = (int(wi[k]), int(wj[k]))
+        if key is not None:
+            self._wpc[key] = t
+            if len(self._wpc) > 200000:
+                self._wpc.clear()
+        return self._dir_to(a, pos, t)
+
+    def _dir_to(self, a, pos, t):
+        if t[0] < 0:
+            return 0.0, 0.0
+        v = self.cell_xy[a][t[0], t[1]] - pos
+        n = float(np.hypot(v[0], v[1]))
+        return (float(v[0] / n), float(v[1] / n)) if n > 1e-6 else (0.0, 0.0)
 
     def _crate_ahead(self, a, crate, pos, dx, dy) -> bool:
         if not crate.any() or (dx == 0.0 and dy == 0.0):
@@ -285,7 +302,7 @@ class ZoneNav:
         f = self._field_for(cfg, tkey, tmask)
         d0, wi, wj, fw = self._d_at(a, f, pos)
         if np.isfinite(d0):
-            dx, dy = self._waypoint(a, cfg[1], f, pos, wi, wj, fw, d0)
+            dx, dy = self._waypoint(a, cfg[1], f, pos, wi, wj, fw, d0, (cfg[0], tkey))
             return dx, dy, d0, float(self._crate_ahead(a, cfg[3], pos, dx, dy))
         best = None  # gates in the way: is there a switch that opens a route?
         for s in range(len(self.switches[a])):
@@ -309,7 +326,7 @@ class ZoneNav:
                 v0, v1 = sp[0] - pos[0], sp[1] - pos[1]
                 n = math.hypot(v0, v1)
                 return (v0 / n if n > 1e-6 else 0.0), (v1 / n if n > 1e-6 else 0.0), tot, 1.0
-            dx, dy = self._waypoint(a, cfg[1], fs, pos, swi, swj, sfw, ds)
+            dx, dy = self._waypoint(a, cfg[1], fs, pos, swi, swj, sfw, ds, (cfg[0], ("sw", s)))
             return dx, dy, tot, float(self._crate_ahead(a, cfg[3], pos, dx, dy))
         return None
 
