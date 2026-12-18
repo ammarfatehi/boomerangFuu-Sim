@@ -148,6 +148,8 @@ class AllenVecEnv:
         self.ep_parries = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.ep_deaths = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.ep_unarmed_deaths = np.zeros((num_envs, learner_seats), dtype=np.int64)
+        self.ep_zone_deaths = np.zeros((num_envs, learner_seats), dtype=np.int64)
+        self.ep_sd = np.zeros(num_envs, dtype=bool)
         self.ep_idle = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.ep_alive_dec = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.info_buf: list[dict] = []
@@ -350,6 +352,8 @@ class AllenVecEnv:
         for k in range(self.frame_skip):
             live = ~ended
             was_armed = self.obs[:, :L, 6] > 0.5
+            was_oob = self.oob_side[:, :L, 5] > 0.5  # D57: outside the live zone just before this tick
+            was_sd = self.oob_side[:, 0, 4] > 0.5  # sudden death shrinking
             obs2, _r, alive2, done, trunc, winner, stats, final_obs = self._tick(a5 * live[:, None, None], wh)
             fin = (done | trunc) & live
             won = (winner[:, None] == np.arange(L)[None]) & fin[:, None]
@@ -371,6 +375,8 @@ class AllenVecEnv:
             tick_died = alive_now & (stats[:, :L, 2] > 0)
             self.ep_deaths += tick_died.astype(np.int64)
             self.ep_unarmed_deaths += (tick_died & ~was_armed).astype(np.int64)
+            self.ep_zone_deaths += (tick_died & was_oob).astype(np.int64)
+            self.ep_sd |= was_sd & live
             newly_dead = alive_now & ~alive2[:, :L] & ~fin[:, None]
             died |= newly_dead
             nxt = np.where(fin[:, None, None], final_obs, obs2)[:, :L]
@@ -385,6 +391,8 @@ class AllenVecEnv:
                     "parries": float(self.ep_parries[e].mean()),
                     "unarmed_deaths": float(self.ep_unarmed_deaths[e].sum()),
                     "deaths": float(self.ep_deaths[e].sum()),
+                    "zone_deaths": float(self.ep_zone_deaths[e].sum()),
+                    "reached_sd": float(self.ep_sd[e]),
                     "idle_far": float(self.ep_idle[e].sum() / max(1, self.ep_alive_dec[e].sum())),
                 })
                 self.ep_idle[e] = 0
@@ -395,6 +403,8 @@ class AllenVecEnv:
                 self.ep_parries[e] = 0
                 self.ep_deaths[e] = 0
                 self.ep_unarmed_deaths[e] = 0
+                self.ep_zone_deaths[e] = 0
+                self.ep_sd[e] = False
                 self._draw_opponents(e)
             self.alive = np.where(fin[:, None], self.alive, np.where(live[:, None], alive2[:, :L], self.alive))
             self.alive &= ~newly_dead
