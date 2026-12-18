@@ -25,6 +25,7 @@ import torch.nn as nn
 
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
+from allen_bot.drills import zone_drill_jsons
 from allen_bot.features import TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_PATH
 from allen_bot.policy import AllenPolicy, HIDDEN, arch_from_state_dict
 from allen_bot.reward import RewardCfg
@@ -369,6 +370,7 @@ def main() -> None:
                     help="Sampling weight per --pool-ckpts entry (PFSP, e.g. (1-p_win)^2)")
     ap.add_argument("--active-players", type=int, default=6, help="Players per match (2 = 1v1 duels)")
     ap.add_argument("--grid-feats", action="store_true", help="D51: egocentric map grids (implies --oob-feats)")
+    ap.add_argument("--zone-drills", type=int, default=0, help="D60: N solo zone drills on the real maps")
     ap.add_argument("--path-feats", action="store_true", help="D58: route-to-zone vector (implies --grid-feats)")
     ap.add_argument("--zone-shaping", type=float, default=0.0, help="D58: reward per metre walked toward the live zone")
     ap.add_argument("--scenarios", type=int, default=0,
@@ -431,7 +433,8 @@ def main() -> None:
         grid_feats=args.grid_feats or args.path_feats,
         path_feats=args.path_feats,
         zone_shaping=args.zone_shaping,
-        arena_jsons=scenario_jsons(args.scenarios) if args.scenarios else None,
+        arena_jsons=((scenario_jsons(args.scenarios) if args.scenarios else [])
+                     + (zone_drill_jsons(args.zone_drills) if args.zone_drills else [])) or None,
     )
     print('reward', env.cfg, 'active_players', args.active_players, flush=True)
     critic_priv_dim = env.priv_dim if args.privileged_critic else 0
