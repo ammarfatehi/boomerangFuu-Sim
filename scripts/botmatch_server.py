@@ -65,10 +65,8 @@ def _parse_start(msg: dict[str, Any]) -> dict[str, Any]:
     if not 2 <= len(players) <= 6:
         raise ValueError("pick 2 to 6 players")
     n_h = players.count("human")
-    if n_h and msg.get("backend") != "live" and n_h > 1:
-        raise ValueError("the sim takes one human player (keyboard/controller)")
-    if n_h > 4:
-        raise ValueError("at most 4 humans")
+    if n_h > 1:
+        raise ValueError("one human player for now (keyboard/controller)")
     if n_h == len(players):
         raise ValueError("add at least one bot")
     arenas = [a for a in msg.get("arenas", []) if a] or list_arenas()
