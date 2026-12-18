@@ -402,6 +402,7 @@ namespace BfuBridge
                     slot = i,
                     id = p.playerID,
                     is_bot = p.playerType == PlayerType.Bot,
+                    character = p.character != null ? p.character.characterType.ToString() : null,
                     state = p.actorState.ToString(),
                     pos = new[] { F(p.transform.position.x), F(p.transform.position.y) },
                     pos_z = F(p.transform.position.z),

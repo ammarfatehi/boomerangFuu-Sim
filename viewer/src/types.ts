@@ -322,6 +322,32 @@ export const POWERUP_META: Record<
   dash_through_walls: { label: 'Dash Walls', emoji: '👻', color: '#c084fc', short: 'PHS' },
 };
 
+// Optional per-slot character choice (Bot Match): slot -> catalog id/index. null = slot i is character i.
+let slotChars: (string | number)[] | null = null;
+const themeCache = new Map<string, CharacterTheme>();
+let themeFromCatalog: ((idOrIndex: string | number) => Omit<CharacterTheme, 'id'>) | null = null;
+
+/** characterCatalog.ts registers this (avoids an import cycle). */
+export function registerCatalogTheme(fn: (idOrIndex: string | number) => Omit<CharacterTheme, 'id'>): void {
+  themeFromCatalog = fn;
+}
+
+export function setSlotCharacters(chars: (string | number)[] | null): void {
+  slotChars = chars && chars.length ? [...chars] : null;
+}
+
+/** What the 3D rig should be built from for player slot `id` (catalog id, or the slot index). */
+export function slotCharacterKey(id: number): string | number {
+  return slotChars?.[id] ?? id;
+}
+
 export function getCharacter(id: number): CharacterTheme {
+  const key = slotChars?.[id];
+  if (key !== undefined && themeFromCatalog) {
+    const k = `${id}:${key}`;
+    let t = themeCache.get(k);
+    if (!t) themeCache.set(k, (t = { id, ...themeFromCatalog(key) }));
+    return t;
+  }
   return CHARACTERS[((id % CHARACTERS.length) + CHARACTERS.length) % CHARACTERS.length];
 }

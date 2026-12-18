@@ -9,7 +9,7 @@ Each bot is a folder in `submissions/` (gitignored) with a `bot.json` (`{"name",
 to the folder). `python -m tournament.submissions --validate --builtins --out tournament/event_config.json`
 finds them all, validates each, flags module-name clashes and writes the config. `spec` is anything
 `training.agents.load_agent` takes: `.onnx`, CPU `.pt`, `.npz`, `file.py[:Class]`, `module:Class`, or `bot:chaser|spammer|random`.
-Your own private bots can live in `bots.local.json` (`--local`). Submit a **built artifact**, never a policy branch (AGENTS.md §4).
+Your own private bots live in the bot registry `~/.bfu/bots.json` (`--local`; entries: `id`, `name`, `spec`, optional `path`, `kwargs`), shared by Bot Match, tournaments and `scripts/real_match.py`. Submit a **built artifact**, never a policy branch (AGENTS.md §4).
 
 ## Modes
 | mode | format | scoring |

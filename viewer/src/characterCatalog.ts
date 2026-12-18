@@ -1,4 +1,5 @@
 import type { ReplicaCharacterDef, ReplicaHatDef } from './types';
+import { registerCatalogTheme } from './types';
 
 export interface CharacterVisualMeta {
   id: string;
@@ -1007,3 +1008,13 @@ export function getHatDef(hatId: string): ReplicaHatDef | undefined {
   if (!key || key === 'none') return undefined;
   return HAT_BY_KEY.get(key) ?? HAT_BY_KEY.get(key.replace(/[^a-z0-9]/g, ''));
 }
+
+registerCatalogTheme((idOrIndex) => {
+  const d = getCharacterDef(idOrIndex);
+  return { name: d.name, emoji: d.emoji, body: d.body, accent: d.accent, outline: d.outline, blade: d.blade };
+});
+
+/** The selectable fighters (first entry per id), in catalog order. */
+export const SELECTABLE_CHARACTERS: ReplicaCharacterDef[] = CHARACTER_CATALOG.filter(
+  (c, i) => CHARACTER_CATALOG.findIndex((x) => x.id === c.id) === i,
+);

@@ -64,8 +64,20 @@ def _parse_start(msg: dict[str, Any]) -> dict[str, Any]:
     players = [str(s) for s in msg.get("players", [])]
     if not 2 <= len(players) <= 6:
         raise ValueError("pick 2 to 6 players")
+    n_h = players.count("human")
+    if n_h and msg.get("backend") != "live" and n_h > 1:
+        raise ValueError("the sim takes one human player (keyboard/controller)")
+    if n_h > 4:
+        raise ValueError("at most 4 humans")
+    if n_h == len(players):
+        raise ValueError("add at least one bot")
     arenas = [a for a in msg.get("arenas", []) if a] or list_arenas()
+    # per-slot character ids (viewer catalog ids, e.g. "avocado"); must be unique
+    chars = [str(c) for c in (msg.get("characters") or [])][: len(players)]
+    if chars and len(set(chars)) != len(chars):
+        raise ValueError("each player needs a different character")
     return {
+        "characters": chars,
         "players": players,
         "names": [str(n) for n in msg.get("names", players)],
         "arenas": arenas,
@@ -83,6 +95,8 @@ class _Inbox:
 
     def __init__(self, reader: asyncio.StreamReader, read_ws_message: Any) -> None:
         self.q: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        self.human: list[float] = [0.0] * 5
+        self.sticky = [0.0, 0.0]
         self._task = asyncio.create_task(self._run(reader, read_ws_message))
 
     async def _run(self, reader: asyncio.StreamReader, read_ws_message: Any) -> None:
@@ -96,9 +110,31 @@ class _Inbox:
                     break
                 if op == 0x1:
                     with contextlib.suppress(ValueError):
-                        await self.q.put(json.loads(payload.decode("utf-8")))
+                        m = json.loads(payload.decode("utf-8"))
+                        if isinstance(m, dict) and m.get("type") == "input":
+                            self._take_input(m)  # human controls: latest-wins, never queued
+                            continue
+                        await self.q.put(m)
         finally:
             await self.q.put(None)
+
+    def _take_input(self, m: dict[str, Any]) -> None:
+        raw = m.get("action")
+        if not (isinstance(raw, list) and len(raw) == 5):
+            return
+        with contextlib.suppress(TypeError, ValueError):
+            a = [max(-1.0, min(1.0, float(raw[0]))), max(-1.0, min(1.0, float(raw[1])))] + [
+                1.0 if float(x) >= 0.5 else 0.0 for x in raw[2:]]
+            self.human = a
+            # a dash/slash tap shorter than a tick still fires (like the playtest server)
+            self.sticky[0] = max(self.sticky[0], a[3])
+            self.sticky[1] = max(self.sticky[1], a[4])
+
+    def human_action(self) -> list[float]:
+        a = list(self.human)
+        a[3], a[4] = max(a[3], self.sticky[0]), max(a[4], self.sticky[1])
+        self.sticky = [0.0, 0.0]
+        return a
 
     async def wait_for(self, *types: str) -> dict[str, Any] | None:
         """Next message of one of `types` (None = closed). Other messages are dropped except 'stop'/'start'."""
@@ -133,7 +169,7 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
     from training.map_info import call_round_start, wants_map_state
 
     n = len(cfg["players"])
-    agents = [load_bot(s) for s in cfg["players"]]
+    agents = [None if s == "human" else load_bot(s) for s in cfg["players"]]
     scores = [0] * n
     kills = [0] * n
     rng = random.Random()
@@ -153,6 +189,8 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                                                    "powerups_enabled": cfg["powerups"]})
             map_info = env.get_map_info()
             for a in agents:
+                if a is None:
+                    continue
                 _reset_agent(a, rng.randrange(2**31))
                 call_round_start(a, map_info)
             leader = max(range(n), key=lambda i: scores[i]) if max(scores) > 0 else None
@@ -175,13 +213,16 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                     return ctl
                 if ctl is None and inbox.q.empty() and inbox._task.done():
                     return None
-                need = any(wants_map_state(a) for a in agents)
+                need = any(a is not None and wants_map_state(a) for a in agents)
                 map_state = env.get_map_state(map_info) if need else None
                 byv: dict[int, Any] = {}
                 actions = {}
                 for s, a in enumerate(agents):
                     aid = f"player_{s}"
                     if aid not in env.agents:
+                        continue
+                    if a is None:
+                        actions[aid] = np.asarray(inbox.human_action(), dtype=np.float32)
                         continue
                     o = obs[aid]
                     v = agent_obs_version(a)
@@ -240,6 +281,7 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
 
 
 # ---------------------------------------------------------------------------- watched match: real game
+WIN_SCREEN_HOLD_S = 7.0  # let the game's victory screen play before moving on
 OWN_TICK_STALL_S = 180.0  # menus between rounds can run ~20 s; 3 min with no tick is a hang
 
 
@@ -263,13 +305,23 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     n = len(cfg["players"])
     # One worker process per bot: three Python policies in one process (~20 ms/tick) can't keep up
     # with the game's 16.7 ms ticks and end up acting on stale states.
-    pool = await asyncio.to_thread(LiveAgentPool, cfg["players"], list(range(n)), _extra_paths())
+    # "human" players join with a controller in the game's lobby; the rest are our bots.
+    human_cfg = [i for i, s in enumerate(cfg["players"]) if s == "human"]
+    bot_cfg = [i for i in range(n) if i not in human_cfg]
+    # game slots our bots drive: known now without humans; with humans, from the first tick's is_bot
+    bot_slots: list[int] | None = None if human_cfg else list(range(n))
+    if bot_slots is not None:
+        # Spawn the bot workers while the game loads the level (about 2-3 s saved per match).
+        pool_fut = asyncio.ensure_future(asyncio.to_thread(LiveAgentPool, cfg["players"], bot_slots, _extra_paths()))
+    else:
+        pool_fut = asyncio.get_running_loop().create_future()
     constants = load_game_constants()
     loop = asyncio.get_running_loop()
     try:
         client = await loop.run_in_executor(None, lambda: BridgeTcpClient(
             host=cfg.get("bridge_host", "127.0.0.1"), port=cfg.get("bridge_port", 17777), timeout=5.0))
     except OSError as exc:
+        pool_fut.add_done_callback(lambda f: f.cancelled() or f.exception() or f.result().close())
         raise ConnectionError("Can't reach the game. Start Boomerang Fu with the BfuBridge mod (port 17777).") from exc
     client.sock.settimeout(None)
     q: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
@@ -289,18 +341,58 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     # Start from a clean main menu: clear any unlock popup, quit whatever match/lobby is up.
     # (start_match straight from a finished match's leftover lobby never launches.)
     settle = 0.05 if cfg.get("mock") else 1.0
-    client.send({"cmd": "continue_round"})
-    await asyncio.sleep(settle)
-    client.send({"cmd": "stop_match"})
-    await asyncio.sleep(3.5 * settle)
-    client.send({"cmd": "start_match", "bots": n, "difficulty": "hard", "powerups": cfg["powerups"],
+
+    def _pong() -> dict[str, Any]:
+        # bounded: the bridge stops answering when the game window is in the background
+        client.sock.settimeout(2.0 * settle + 0.5)
+        try:
+            client.send({"cmd": "ping"})
+            while True:
+                m = client.recv()
+                if m is None or m.get("type") == "pong":
+                    return m or {}
+        except (OSError, ValueError):
+            return {}  # unknown state: do the full clean-up below
+        finally:
+            client.sock.settimeout(None)
+
+    def _idle(p: dict[str, Any]) -> bool:
+        # main menu with no level loaded and no old match around (e.g. a victory screen or unlock
+        # popup left up on purpose): nothing to clear, start_match launches straight away
+        return (p.get("game_state") == "Menu" and not p.get("loaded_levels") and not p.get("current_scene")
+                and not p.get("scores") and p.get("menu") in (None, "Main"))
+
+    if not cfg.get("mock"):
+        # bring the game up (restoring it if minimized): humans need to see the lobby, and
+        # the bridge only ticks reliably while the window is in front
+        with contextlib.suppress(Exception):
+            from scripts.real_match import focus_game
+            await loop.run_in_executor(None, focus_game)
+    p0 = await loop.run_in_executor(None, _pong)
+    if not _idle(p0):
+        client.send({"cmd": "continue_round"})
+        await asyncio.sleep(0.3 * settle)
+        client.send({"cmd": "stop_match"})
+        # wait for the quit to land instead of a fixed 3.5 s (cap as before)
+        t_end = time.time() + 3.5 * settle
+        await asyncio.sleep(0.5 * settle)
+        while time.time() < t_end and not _idle(await loop.run_in_executor(None, _pong)):
+            await asyncio.sleep(0.2 * settle)
+        await asyncio.sleep(0.3 * settle)
+    chars = cfg.get("characters") or []
+    client.send({"cmd": "start_match", "bots": len(bot_cfg), "humans": len(human_cfg), "difficulty": "hard", "powerups": cfg["powerups"],
                  "homing": True, "score_goal": cfg["score_goal"], "record": False, "showcase": False,
                  # default: the sim's own sudden-death start (what every bot trained with)
                  "sudden_death": float(cfg.get("sudden_death") or constants["competition_rules"]["sudden_death_start_s"]), "victory": cfg["victory"],
-                 **({"map": map_arg} if map_arg else {})})
+                 **({"map": map_arg} if map_arg else {}),
+                 **({"characters": [chars[i] for i in bot_cfg if i < len(chars)]} if chars else {})})
     # Act on the next tick (the bridge applies late actions as soon as possible): this is the sim's
     # timing (observe t, act on t->t+1). The old 3-tick buffer added 50 ms the policies never trained with.
-    client.send({"cmd": "take_control", "slots": list(range(n)), "delay_ticks": LIVE_DELAY_TICKS})
+    if bot_slots is not None:
+        client.send({"cmd": "take_control", "slots": bot_slots, "delay_ticks": LIVE_DELAY_TICKS})
+    elif human_cfg:
+        await send({"type": "status", "text": f"Waiting for {len(human_cfg)} human player(s): in the game, press A on a "
+                    "controller to join, pick a character and ready up."})
     client.send({"cmd": "subscribe"})
     loop.run_in_executor(None, pump)
 
@@ -325,6 +417,9 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
     last_msg_at = time.time()
     last_continue = 0.0
     done_match = False
+    done_at: float | None = None  # when the match was decided
+    win_seen: float | None = None  # when the game's own victory screen came up
+    leave_win_screen = False  # finished normally: don't quit the game's victory screen
     last_own_tick = time.time()
     want_mid = None  # match_id from the start_match ack (older mods send none: accept every tick)
 
@@ -410,14 +505,33 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
             if msg.get("type") == "tick":
                 last_own_tick = time.time()
             now = time.time()
-            if now - last_own_tick > OWN_TICK_STALL_S and want_mid is not None:
-                raise TimeoutError(f"No ticks from our match for {OWN_TICK_STALL_S:.0f} s; the game is stuck "
+            if done_match:
+                # The match is decided: step through the last scoreboard to the game's own victory
+                # screen and let it play for a while instead of quitting straight away.
+                done_at = done_at or now
+                if msg.get("type") == "pong":
+                    if "menu" in msg:
+                        # the victory screen (then the game's unlock popups): the scoreboard before it
+                        # ("RoundEnd") already lists the winner, so it can't be the signal
+                        if msg.get("menu") in ("MatchEnd", "Unlocked"):
+                            win_seen = win_seen or now
+                    elif [x for x in msg.get("match_winners", []) if 0 <= int(x) < n]:
+                        win_seen = win_seen or now - WIN_SCREEN_HOLD_S / 2  # older mod: no menu info
+                if win_seen is None and now - last_continue > 1.0:
+                    client.send({"cmd": "continue_round"})
+                    client.send({"cmd": "ping"})
+                    last_continue = now
+                if (win_seen is not None and now - win_seen >= WIN_SCREEN_HOLD_S * settle) or now - done_at > 30.0 * settle:
+                    leave_win_screen = True
+                    return await inbox.wait_for("start")
+                continue
+            stall_s = OWN_TICK_STALL_S + (300.0 if human_cfg else 0.0)  # + the lobby wait for humans
+            if now - last_own_tick > stall_s and want_mid is not None:
+                raise TimeoutError(f"No ticks from our match for {stall_s:.0f} s; the game is stuck "
                                    "or another client is driving it.")
             if msg.get("type") == "pong" and in_round and "scores" in msg:
                 # ticks stopped mid-round (round-end / match-end screen): take the result from the game itself
                 await finish_round([int(x) for x in msg["scores"]])
-                if done_match:
-                    return await inbox.wait_for("start")
                 continue
             if msg.get("type") == "pong" and not in_round and cur_round is not None and "scores" in msg:
                 gs = [int(x) for x in msg["scores"]][:n]
@@ -425,9 +539,9 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                     scores[:] = [max(a, b) for a, b in zip(scores, gs, strict=True)]
                 mw = [int(x) for x in msg.get("match_winners", []) if 0 <= int(x) < n]
                 if mw:
-                    # the game has declared the match (its own match-end screen)
+                    # the game has declared the match (its own match-end screen is up)
                     await send({"type": "match_end", "scores": list(scores), "kills": [0] * n, "winner": mw[0]})
-                    return await inbox.wait_for("start")
+                    done_match = True
                 continue
             if msg.get("type") != "tick" and not in_round and cur_round is not None and now - last_ping > 2.0:
                 client.send({"cmd": "ping"})  # between rounds: watch the game's tally and match end
@@ -442,12 +556,29 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                     last_continue = now
                 continue
             last_msg_at = now
+            if bot_slots is None and msg.get("type") == "tick":
+                tp = [p for p in msg.get("players", []) if "slot" in p]
+                if len(tp) >= n:
+                    g_bots = sorted(int(p["slot"]) for p in tp if p.get("is_bot"))[: len(bot_cfg)]
+                    g_hum = sorted(int(p["slot"]) for p in tp if not p.get("is_bot"))[: len(human_cfg)]
+                    if len(g_bots) == len(bot_cfg) and len(g_hum) == len(human_cfg):
+                        # reorder names to the game's slot order (the game decides who sits where)
+                        names = list(cfg["names"])
+                        for gs, ci in [*zip(g_bots, bot_cfg), *zip(g_hum, human_cfg)]:
+                            names[gs] = cfg["names"][ci]
+                        cfg["names"] = names
+                        bot_slots = g_bots
+                        client.send({"cmd": "take_control", "slots": bot_slots, "delay_ticks": LIVE_DELAY_TICKS})
+                        pool_fut.set_result(await asyncio.to_thread(
+                            LiveAgentPool, [cfg["players"][i] for i in bot_cfg], bot_slots, _extra_paths()))
+            if bot_slots is None:
+                continue
             if msg.get("scene") and msg["scene"] != scene:
                 scene = msg["scene"]
                 aid = resolve_arena_id(scene)
                 arena = load_arena_dict(aid)
                 conv = BridgeObsConverter(arena, constants_dict=constants)
-                await asyncio.to_thread(pool.set_arena, aid)
+                await asyncio.to_thread((await pool_fut).set_arena, aid)
             if conv is None:
                 continue
             players = {int(p["slot"]): p for p in msg.get("players", []) if "slot" in p}
@@ -463,15 +594,16 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                     aid = real
                     arena = load_arena_dict(aid)
                     conv = BridgeObsConverter(arena, constants_dict=constants)
-                    await asyncio.to_thread(pool.set_arena, aid)
+                    await asyncio.to_thread((await pool_fut).set_arena, aid)
                 in_round, cur_round, alive, over_for = True, r, [True] * n, 0
                 elim, round_scores0, killer_of, game_kills = [], list(scores), {}, [0] * n
                 moved, spawn_pos = False, None
                 round_t0, play_t0, last_death_at = now, None, None
-                await asyncio.to_thread(pool.reset)
+                await asyncio.to_thread((await pool_fut).reset)
                 await send({"type": "round_init", "round": r, "arena": arena,
                             "frame": bridge_tick_to_replay_frame(msg, conv), "scores": scores,
                             "names": cfg["names"], "score_goal": cfg["score_goal"], "leader": None,
+                            "characters": [players.get(s, {}).get("character") for s in range(n)],
                             "backend": "live"})
             if not in_round:
                 if now - last_continue > 2.0 and not playing:
@@ -503,8 +635,8 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
                 ks = pd.get("killer_slot")
                 if not alive[s] and isinstance(ks, int) and 0 <= ks < n and ks != s:
                     killer_of[s] = ks  # fallback for older mods; misses melee kills
-            acts = await asyncio.to_thread(pool.act, msg, list(alive))
-            for s, act in enumerate(acts):
+            acts = await asyncio.to_thread((await pool_fut).act, msg, [alive[s] for s in bot_slots])
+            for s, act in zip(bot_slots, acts, strict=True):
                 client.send(sim_action_to_bridge_cmd(act, slot=s, tick=tick, prev_state=prev[s],
                                                      delay_ticks=LIVE_DELAY_TICKS, box_rot_deg=conv.box_rot_deg,
                                                      # level-triggered dash/slash like sim_core: a held
@@ -527,9 +659,13 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
         with contextlib.suppress(OSError):
             client.send({"cmd": "unsubscribe"})
             client.send({"cmd": "release_control"})
-            client.send({"cmd": "stop_match"})
+            if not leave_win_screen:
+                client.send({"cmd": "stop_match"})  # (a finished match keeps its victory screen up)
         client.close()
-        pool.close()
+        if pool_fut.done() and not pool_fut.cancelled() and pool_fut.exception() is None:
+            pool_fut.result().close()
+        else:
+            pool_fut.add_done_callback(lambda f: f.cancelled() or f.exception() or f.result().close())
 
 
 async def handle_ws_botmatch(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
