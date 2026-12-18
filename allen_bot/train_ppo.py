@@ -299,9 +299,18 @@ class Rehearsal:
         idx = torch.randint(0, self.obs.shape[0], (self.batch,), device=self.obs.device)
         lg = policy.actor_logits(self.obs[idx].float())
         tot = 0.0
-        for tl, sl in zip(self.logp, lg):
+        keep = None
+        far = getattr(self, "free_move_far", 0.0)
+        if far > 0 and self.obs.shape[-1] == TOTAL_FEAT_DIM_PATH:  # D63: route-following moves are not anchored
+            pf = self.obs[idx, PATH_START:PATH_START + 5].float()
+            keep = ~((pf[:, 0] > 0.5) & (pf[:, 3] * 40.0 > far))
+        for h, (tl, sl) in enumerate(zip(self.logp, lg)):
             tlp = tl[idx].float()
-            tot = tot + (tlp.exp() * (tlp - torch.log_softmax(sl, -1))).sum(-1).mean()
+            kl = (tlp.exp() * (tlp - torch.log_softmax(sl, -1))).sum(-1)
+            if h == 0 and keep is not None:
+                tot = tot + (kl * keep).sum() / keep.sum().clamp(min=1)
+            else:
+                tot = tot + kl.mean()
         return tot
 
 
@@ -394,6 +403,7 @@ def main() -> None:
     ap.add_argument("--zone-drills", type=int, default=0, help="D60: N solo zone drills on the real maps")
     ap.add_argument("--path-feats", action="store_true", help="D58: route-to-zone vector (implies --grid-feats)")
     ap.add_argument("--route-bc", type=float, default=0.0, help="D62: CE weight pulling the move head toward the route dir when far")
+    ap.add_argument("--rehearse-free-move", type=float, default=0.0, help="D63: no rehearsal KL on the move head when the route distance exceeds this (pd)")
     ap.add_argument("--route-far", type=float, default=6.0, help="D62: route imitation only when the route distance exceeds this (pd)")
     ap.add_argument("--slash-bonus", type=float, default=0.0, help="D61: reward when a hinted slash breaks a crate / hits a switch")
     ap.add_argument("--dash-cost", type=float, default=0.0, help="D61: reward cost per decision with dash pressed")
@@ -527,6 +537,7 @@ def main() -> None:
     if args.rehearse:
         rehearse = Rehearsal(args.init if args.rehearse == "init" else args.rehearse, args.rehearse_states,
                              args.rehearse_coef, env.obs_dim, device)
+        rehearse.free_move_far = args.rehearse_free_move  # D63
 
     T = args.num_steps
     B = env.num_agents
