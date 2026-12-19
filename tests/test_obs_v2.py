@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -14,10 +14,6 @@ from scripts.run_live_game import MockBfuBridgeServer
 from scripts.validate_agent import validate_agent_instance
 from training.agents import agent_obs_version, obs_dim_for_version
 from training.bridge_obs import BridgeObsConverter, load_arena_dict, load_game_constants
-
-# sha256 of the float32 bytes of _rollout(SimCore v1) (updated after Box2D TOI poly slop, pre-Update parry, pos_z, and CooldownAttack fixes).
-V1_GOLDEN_SHA256 = "40b797ff0412e3c5ddef4f99205c0339facec422dcef0bd98a6ce9ed031c172e"  # re-pinned for 4be4623 (spawn facing world-down)
-
 
 def _actions(rng: np.random.Generator, step: int) -> np.ndarray:
     acts = np.zeros((6, 5), dtype=np.float32)
@@ -49,14 +45,22 @@ def test_dims() -> None:
     assert (OBS_DIM, OBS_DIM_V2) == (179, 277)
     assert obs_dim_for_version(1) == 179 and obs_dim_for_version(2) == 277
     with pytest.raises(ValueError):
-        _make(3)
+        _make(4)
 
 
-def test_v1_byte_identical_to_pre_v2_build() -> None:
-    v1 = _rollout(_make(None))
-    assert v1.shape[-1] == OBS_DIM
-    assert hashlib.sha256(v1.tobytes()).hexdigest() == V1_GOLDEN_SHA256
-    assert np.array_equal(_rollout(_make(1)), v1)
+def test_v1_rollout_regression() -> None:
+    """Check every value across builds, and exact reproducibility within a build."""
+    actual = _rollout(_make(None))
+    assert actual.shape == (301, 6, OBS_DIM)
+    assert actual.dtype == np.float32
+    assert np.isfinite(actual).all()
+    assert actual.tobytes() == _rollout(_make(1)).tobytes()
+
+    # Re-pinned for origin/main (12a4409). libm rounding differs across
+    # platforms even with identical actions (first observed in sin at tick 45).
+    fixture = Path(__file__).parent / "fixtures" / "v1_rooms.npz"
+    with np.load(fixture, allow_pickle=False) as data:
+        np.testing.assert_allclose(actual, data["observations"], rtol=0, atol=1e-6)
 
 
 def _rollout_with_snaps(sim, steps: int):
@@ -337,3 +341,27 @@ def test_map_state_sim_vs_bridge_parity() -> None:
             assert mb["wall_index"] == ms["wall_index"]
             assert (mb["x"], mb["y"]) == pytest.approx((ms["x"], ms["y"]), abs=2e-3)
         assert b["switch_cooldowns"] == pytest.approx(s["switch_cooldowns"], abs=1e-4)
+
+
+@pytest.mark.parametrize("version,offset", [(1, 146), (2, 239)])
+def test_bridge_rays_follow_maze_wall_and_return(version, offset):
+    arena = load_arena_dict("maze")
+    constants = load_game_constants()
+    sim = SimCore(json.dumps(constants), json.dumps(arena), 9, 2, False, False)
+    sim.reset(9)
+    converter = BridgeObsConverter(arena, constants_dict=constants)
+    first, second = arena["moving_walls"][0]["positions"]
+    start, end = (first["x"], first["y"]), (second["x"], second["y"])
+    sim.debug_set_player_pose(0, -2.0, end[1], 0.0)
+    for t, center in enumerate([start, end, start]):
+        sim.debug_set_moving_wall(
+            0, *center, "Static", 0.0, center, center, t % 2, False, 0.0, (0.0, 0.0)
+        )
+        msg = MockBfuBridgeServer.snapshot_to_bridge_tick(
+            sim.get_snapshot(), arena, tick=t, round_num=1, scene_name="maze",
+            active_players=2, controlled_slots={0},
+        )
+        rays = slice(offset, offset + 32, 2)
+        expected = sim.get_observations_version(version)[0, rays]
+        observed = converter.build_obs(msg, 0, obs_version=version)[rays]
+        np.testing.assert_allclose(observed, expected, atol=2e-3, err_msg=f"tick {t}")

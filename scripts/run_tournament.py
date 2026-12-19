@@ -218,6 +218,8 @@ def load_entrants(
         agent = _instantiate_builtin_bot(spec, seed=bot_seed)
         if agent is None:
             agent = load_agent(spec)
+        if agent_obs_version(agent) == 3:
+            raise ValueError("Run Week 1 duels with python -m scripts.run_week1")
         if validate_first:
             rep = validate_agent_instance(
                 agent,
@@ -344,7 +346,7 @@ def _run_single_match(
     try:
         observations, infos = env.reset(
             seed=seed,
-            options={"arena_id": arena_id, "record_replay": record_replay},
+            options={"arena_id": arena_id, "record_replay": record_replay, "powerups_enabled": False},
         )
         map_info = env.get_map_info() if hasattr(env, "get_map_info") else None
         need_map_state = map_info is not None and any(wants_map_state(e.agent) for e in pod)
@@ -562,7 +564,7 @@ def run_tournament(
 
     # Reuse a single BoomerangFuEnv across all arenas and rounds via env.reset(options=...).
     # Env emits v1; entrants with `obs_version = 2` get v2 via env.get_observations_version(2).
-    env = BoomerangFuEnv(arena_id=arenas[0], record_replay=save_replays)
+    env = BoomerangFuEnv(arena_id=arenas[0], record_replay=save_replays, powerups_enabled=False)
     try:
         for arena_id in arenas:
             for round_num in range(1, rounds_per_arena + 1):

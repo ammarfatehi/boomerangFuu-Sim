@@ -210,6 +210,13 @@ impl SimWorld {
             return;
         }
 
+        let delayed;
+        let raw_actions = if let Some(duel) = self.duel.as_mut() {
+            delayed = duel.enqueue(raw_actions, self.tick);
+            &delayed
+        } else {
+            raw_actions
+        };
         self.tick += 1;
         for (prev, b) in self.boom_prev.iter_mut().zip(self.boomerangs.iter()) {
             *prev = (b.id, b.vx, b.vy, b.active);
@@ -410,6 +417,9 @@ impl SimWorld {
         self.interp_factor = 1.0;
         self.update_dt = -1.0;
 
+        if let Some(duel) = self.duel.as_mut() {
+            duel.track(&self.boomerangs);
+        }
         // 11. Round end check
         let mut alive_count = 0usize;
         let mut last_alive = 0u8;
@@ -572,12 +582,11 @@ impl SimWorld {
 
     #[inline]
     fn rotate_snap_to(&mut self, idx: usize, dx: f32, dy: f32) {
+        // Actor.RotateSnapTo(direction): a zero direction still sets lastRotation/lastInputMove to
+        // zero and the rotation to Atan2(0,0) - 90 = -90 deg, i.e. facing +x (real r11_LevelMaze
+        // t237: a bot's slash with a ~1e-9 stick, normalized to zero, snapped to rot 270).
         let len = (dx * dx + dy * dy).sqrt();
-        if len <= 1e-7 {
-            return;
-        }
-        let ux = dx / len;
-        let uy = dy / len;
+        let (ux, uy) = if len <= 1e-7 { (0.0, 0.0) } else { (dx / len, dy / len) };
         let p = &mut self.players[idx];
         p.last_rot_x = ux;
         p.last_rot_y = uy;
@@ -716,11 +725,9 @@ impl SimWorld {
                     (self.players[idx].last_rot_x, self.players[idx].last_rot_y)
                 };
                 let llen = (raw_lx * raw_lx + raw_ly * raw_ly).sqrt();
-                let (lx, ly) = if llen > 1e-6 {
-                    (raw_lx / llen, raw_ly / llen)
-                } else {
-                    (self.players[idx].facing.cos(), self.players[idx].facing.sin())
-                };
+                // Unity Vector2.normalized returns zero below magnitude 1e-5: no lunge push, and the
+                // snap below turns the player to +x (Atan2(0,0)).
+                let (lx, ly) = if llen > 1e-5 { (raw_lx / llen, raw_ly / llen) } else { (0.0, 0.0) };
 
                 self.apply_update_interp_forget(idx);
                 self.rotate_snap_to(idx, lx, ly);
@@ -5805,9 +5812,11 @@ impl SimWorld {
     }
 
     /// Write all 6 agents' observations with per-agent stride `obs_dim`:
-    /// OBS_DIM (v1, 179) or OBS_DIM_V2 (v2 human-visible layout, 269).
+    /// v1 (179), v2 (277) or v3 duels (167, with four unused seats).
     pub fn write_observations_dim(&self, out: &mut [f32], obs_dim: usize) {
-        if obs_dim == OBS_DIM_V2 {
+        if obs_dim == crate::week1::OBS_DIM_V3 {
+            self.write_v3(out);
+        } else if obs_dim == OBS_DIM_V2 {
             self.write_observations_v2(out);
         } else {
             self.write_observations_v1(out);

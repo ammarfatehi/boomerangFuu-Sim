@@ -26,7 +26,9 @@ import mimetypes
 import os
 import random
 import struct
+import sys
 import time
+import traceback
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
@@ -39,6 +41,8 @@ except Exception:  # noqa: BLE001
 NATIVE_GAMEPAD_ENABLED = os.environ.get("BFU_NATIVE_GAMEPAD", "1") != "0"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 VIEWER_DIST = REPO_ROOT / "viewer" / "dist"
 REPLAYS_DIR = REPO_ROOT / "replays"
 ARENAS_DIR = REPO_ROOT / "data" / "arenas"
@@ -242,7 +246,7 @@ async def serve_http(
         return
 
     if path == "/api/bots":
-        import botmatch_server
+        from scripts import botmatch_server
 
         body = json.dumps({"bots": botmatch_server.list_bots(), "arenas": botmatch_server.list_arenas()}).encode("utf-8")
         writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
@@ -803,7 +807,7 @@ async def handle_ws_playtest(
                 await asyncio.sleep(0)
     except (ConnectionResetError, BrokenPipeError):
         pass
-    except (RuntimeError, ValueError, KeyError, TypeError, OSError) as exc:
+    except (ImportError, RuntimeError, ValueError, KeyError, TypeError, OSError) as exc:
         with contextlib.suppress(OSError, RuntimeError):
             await send_ws_json(writer, {"type": "error", "message": f"Playtest error: {exc}"})
     finally:
@@ -848,7 +852,7 @@ async def handle_client(
         parsed_path = urlparse(target).path
 
         if upgrade == "websocket" and ws_key and parsed_path in ("/ws/botmatch", "/ws/batch"):
-            import botmatch_server
+            from scripts import botmatch_server
 
             writer.write((
                 "HTTP/1.1 101 Switching Protocols\r\n"
@@ -874,6 +878,8 @@ async def handle_client(
             await serve_http(method, target, writer)
     except (TimeoutError, ConnectionResetError, BrokenPipeError):
         pass
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     finally:
         with contextlib.suppress(OSError, RuntimeError):
             writer.close()

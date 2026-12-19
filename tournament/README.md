@@ -21,7 +21,9 @@ Your own private bots live in the bot registry `~/.bfu/bots.json` (`--local`; en
 Seats rotate every round and the arena rotates through `arenas` per match.
 
 ## Backends
-- `sim`: Rust sim, fast; saves replays to `<out>/replays/` for `viewer/`.
+- `sim`: Rust sim, fast; saves replays to `<out>/replays/` for `viewer/`. Each player starts up to `game.spawn_jitter` arena
+  units (default 1.5, 0 = off) from its spawn point, at a random clear spot, so deterministic bots do not replay the same
+  rounds (a duel only has 2 spawn pairings). The real game spawns exactly on the points.
 - `live`: the Steam game through BfuBridge (`127.0.0.1:17777`), using the same code as the viewer's Bot Match tab.
   Each match is one real game match: the game keeps score (`live.victory`: `kills` = the game's own rule, the default, or `survival` = last one standing)
   to `rounds_to_win` (duel/bracket) or `ffa.score_goal`, runs its own scoreboard/next-map/READY-GO, and its
