@@ -210,6 +210,13 @@ impl SimWorld {
             return;
         }
 
+        let delayed;
+        let raw_actions = if let Some(duel) = self.duel.as_mut() {
+            delayed = duel.enqueue(raw_actions, self.tick);
+            &delayed
+        } else {
+            raw_actions
+        };
         self.tick += 1;
         for (prev, b) in self.boom_prev.iter_mut().zip(self.boomerangs.iter()) {
             *prev = (b.id, b.vx, b.vy, b.active);
@@ -410,6 +417,9 @@ impl SimWorld {
         self.interp_factor = 1.0;
         self.update_dt = -1.0;
 
+        if let Some(duel) = self.duel.as_mut() {
+            duel.track(&self.boomerangs);
+        }
         // 11. Round end check
         let mut alive_count = 0usize;
         let mut last_alive = 0u8;
@@ -5791,9 +5801,11 @@ impl SimWorld {
     }
 
     /// Write all 6 agents' observations with per-agent stride `obs_dim`:
-    /// OBS_DIM (v1, 179) or OBS_DIM_V2 (v2 human-visible layout, 269).
+    /// v1 (179), v2 (277) or v3 duels (167, with four unused seats).
     pub fn write_observations_dim(&self, out: &mut [f32], obs_dim: usize) {
-        if obs_dim == OBS_DIM_V2 {
+        if obs_dim == crate::week1::OBS_DIM_V3 {
+            self.write_v3(out);
+        } else if obs_dim == OBS_DIM_V2 {
             self.write_observations_v2(out);
         } else {
             self.write_observations_v1(out);

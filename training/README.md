@@ -1,4 +1,35 @@
-# Boomerang Fu AI Competition — Training & Submission Guide
+# Training and evaluation
+
+## Week 1 · 1v1
+
+Use the `release/v0.1.0` checkout with Python 3.11 or later and a current Rust toolchain. Run these commands from the repository root in a Linux VM.
+
+```bash
+uv sync --extra dev --extra train
+source .venv/bin/activate
+maturin develop --locked --release
+python -m pytest -q tests/test_week1.py
+```
+
+Train two small PPO policies with different seeds and play one series.
+
+```bash
+python -m training.train_ppo --week1 --seed 42 --out-dir runs/citrus \
+  --num-envs 16 --total-timesteps 24576 --snapshot-interval 1 --eval-interval 4 --normalize-obs
+python -m training.train_ppo --week1 --seed 43 --out-dir runs/onion \
+  --num-envs 16 --total-timesteps 24576 --snapshot-interval 1 --eval-interval 4
+python -m scripts.run_week1 --seed 42 --out-dir runs/series \
+  citrus=runs/citrus/policy_latest.npz onion=runs/onion/policy_latest.npz
+```
+
+- `--week1` fixes two active players, disables power-ups and curriculum changes, and rotates Rooms, Enclosed and Maze. The simulator delays both players’ actions by three ticks. Supply button levels every tick. The simulator detects dash and slash presses.
+- Each agent receives 167 raw float32 values and returns five float32 values. [The encoder](../sim_core/src/week1.rs) defines the layout. The baseline learns from the observation alone. Custom policies can read static geometry from `env.get_map_info()` after reset.
+- The trainer evaluates snapshots against built-in opponents over 12 games with swapped seats. It selects the best checkpoint by wins plus half the draws. Use `--smoke-test` for a shorter pipeline check.
+- The [local evaluator](../scripts/run_week1.py) accepts 2–64 trusted v3 PPO exports. It writes standings, game outcomes and model hashes to `results.json` and per-seat timings to `timings.jsonl`. CPU is the default. Add `--device cuda:0` to share a single GPU.
+- Calls alternate order each tick. A call over 4 ms repeats the previous controls. Three late calls in one game or one call over 12 ms forfeits the game. Two faults disqualify an entry and void its series. Series wins, draws and losses earn 3, 1 and 0 points.
+- This local check excludes ZIP submission isolation, host fault adjudication and tournament hardware qualification. Short training runs verify the pipeline only.
+
+## Six-player training and submission guide
 
 Train an RL agent (or write a custom policy), validate it under the strict `< 5.0 ms` CPU latency budget, and enter it into the 6-player tournament on macOS, Windows, or Linux.
 
@@ -224,7 +255,7 @@ uv run python scripts/run_live_game.py \
 ```
 
 - Supports 1–6 controlled agents (`.onnx`, CPU `.pt`, `.npz`, `module:Class`, `file.py[:Class]`, or `bot:chaser`/`bot:spammer`/`bot:random`). Any remaining seats are played by built-in Steam bots.
-- Press `Ctrl-C` at any time to cleanly send `unsubscribe` and `release_control` and write the Replay JSON v1 file (if `--save-replay` was provided).
+- With `--save-replay match.json`, the runner saves one Replay JSON v1 file per round. The first file is `match.json`, followed by `match_round002.json`, `match_round003.json`, and so on. Press `Ctrl-C` to save the current round and release control.
 - Pass `--no-start-match` to attach to an already-running Steam match.
 
 ### Local End-to-End Dry Run (`--mock-bridge`, macOS / Linux / Windows)

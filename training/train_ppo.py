@@ -41,7 +41,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.append(str(REPO_ROOT))
 
-from training.agents import ACTION_DIM, ACTION_HIGH, ACTION_LOW, OBS_DIM
+from training.agents import ACTION_DIM, ACTION_HIGH, ACTION_LOW, OBS_DIM, OBS_DIM_V3
 
 NUM_PLAYERS = 6
 TICK_STATS_DIM = 15
@@ -180,6 +180,7 @@ class PPOConfig:
     opponent_noise_std: float = 0.05
     opponent_btn_temp: float = 0.25
     # Curriculum
+    week1: bool = False
     curriculum: bool = True
     active_players: int = 6
     powerups_enabled: bool = True
@@ -762,7 +763,7 @@ class SnapshotPolicy:
         return np.clip(out, ACTION_LOW, ACTION_HIGH)
 
     def act(self, obs: np.ndarray) -> np.ndarray:
-        return self.act_batch(np.asarray(obs, dtype=np.float32).reshape(1, OBS_DIM))[0]
+        return self.act_batch(np.asarray(obs, dtype=np.float32).reshape(1, self._weights[0].shape[0]))[0]
 
 
 @dataclass
@@ -945,7 +946,8 @@ def save_checkpoints(
     pt_path = out_dir / f"{stem}.pt"
     payload: dict[str, Any] = {
         "format": "bfu_ppo_v1",
-        "obs_dim": OBS_DIM,
+        "obs_dim": OBS_DIM_V3 if cfg.week1 else OBS_DIM,
+        "obs_version": 3 if cfg.week1 else 1,
         "action_dim": ACTION_DIM,
         "hidden_sizes": list(model.hidden_sizes),
         "activation": "tanh",
@@ -972,6 +974,7 @@ def save_checkpoints(
     if obs_rms is not None:
         npz_arrays["obs_mean"] = obs_rms.mean.astype(np.float32)
         npz_arrays["obs_var"] = obs_rms.var.astype(np.float32)
+    npz_arrays["obs_version"] = np.array(payload["obs_version"])
     np.savez(npz_path, **npz_arrays)
     saved["npz"] = str(npz_path)
 
@@ -982,7 +985,7 @@ def save_checkpoints(
             obs_mean=obs_rms.mean if obs_rms is not None else None,
             obs_var=obs_rms.var if obs_rms is not None else None,
         )
-        dummy = torch.zeros(1, OBS_DIM, dtype=torch.float32)
+        dummy = torch.zeros(1, payload["obs_dim"], dtype=torch.float32)
         torch.onnx.export(
             wrapper,
             dummy,
@@ -1012,14 +1015,18 @@ class HeldOutEvaluator:
         powerups_enabled: bool = True,
         merged_dash_slash: bool = False,
         base_seed: int = 900_000,
+        week1: bool = False,
     ) -> None:
-        self.eval_episodes = max(1, int(eval_episodes))
+        self.week1 = week1
+        self.eval_episodes = 12 if week1 else max(1, int(eval_episodes))
         self.active_players = max(2, min(NUM_PLAYERS, int(active_players)))
         self.powerups_enabled = bool(powerups_enabled)
         self.merged_dash_slash = bool(merged_dash_slash)
         self.base_seed = int(base_seed)
 
         pref_idx = [i for i, aid in enumerate(arena_ids) if aid in EVAL_PREFERRED_ARENAS]
+        if week1:
+            pref_idx = [arena_ids.index(a) for a in ("rooms", "enclosed", "maze")]
         if not pref_idx:
             pref_idx = list(range(min(6, len(arena_ids))))
         self._eval_arena_jsons = [arena_jsons[i] for i in pref_idx]
@@ -1039,8 +1046,11 @@ class HeldOutEvaluator:
                 powerups_enabled=self.powerups_enabled,
                 merged_dash_slash=self.merged_dash_slash,
                 auto_reset=False,
+                obs_version=3 if week1 else 1,
             )
         except Exception:
+            if week1:
+                raise
             self._vec = None
 
     def evaluate(
@@ -1061,6 +1071,9 @@ class HeldOutEvaluator:
         n_arenas = len(self._eval_arena_ids)
         seeds = [self.base_seed + i * 1009 for i in range(n)]
         arena_indices = [i % n_arenas for i in range(n)]
+        if self.week1:
+            seeds = [self.base_seed + i // 2 for i in range(n)]
+            arena_indices = [i // 4 for i in range(n)]
         vec.reset_all(
             seeds=seeds,
             arena_indices=arena_indices,
@@ -1069,6 +1082,7 @@ class HeldOutEvaluator:
             merged_dash_slash=self.merged_dash_slash,
         )
 
+        # Week 1 uses fixed opponents across checkpoints. PFSP is for training.
         # Assign candidate seat deterministically (rotated across seats 0..active_players-1)
         cand_seats = np.array([i % self.active_players for i in range(n)], dtype=np.int32)
         bot_types = np.zeros((n, NUM_PLAYERS), dtype=np.int32)
@@ -1081,12 +1095,12 @@ class HeldOutEvaluator:
             for s in range(self.active_players):
                 if s == c_seat:
                     bot_types[i, s] = BOT_NONE
-                elif milestones and opp_slot < len(milestones):
+                elif not self.week1 and milestones and opp_slot < len(milestones):
                     bot_types[i, s] = BOT_NONE
                     snap_assign[(i, s)] = milestones[opp_slot].policy
                     opp_slot += 1
                 else:
-                    bot_types[i, s] = fixed_bots[(i + opp_slot) % len(fixed_bots)]
+                    bot_types[i, s] = fixed_bots[((i // 2 if self.week1 else i) + opp_slot) % len(fixed_bots)]
                     opp_slot += 1
 
         vec.set_bot_types(bot_types)
@@ -1095,6 +1109,7 @@ class HeldOutEvaluator:
         ep_ticks = np.zeros(n, dtype=np.int32)
         cand_kills = np.zeros(n, dtype=np.int32)
         cand_wins = np.zeros(n, dtype=np.int32)
+        draws = 0
         actions = np.zeros((n, NUM_PLAYERS, ACTION_DIM), dtype=np.float32)
 
         for _ in range(4600):
@@ -1120,13 +1135,17 @@ class HeldOutEvaluator:
             if bool(np.any(just_done)):
                 won = just_done & (winner_ids == cand_seats)
                 cand_wins[won] = 1
+                draws += int(np.count_nonzero(just_done & (winner_ids < 0)))
                 finished |= just_done
 
         wins_f = float(np.sum(cand_wins))
         kills_f = float(np.sum(cand_kills))
         win_rate = wins_f / float(n)
         kills_per_ep = kills_f / float(n)
-        tournament_pts = 3.0 * win_rate + 1.0 * kills_per_ep
+        if self.week1 and not np.all(finished):
+            raise RuntimeError("Unfinished Week 1 evaluation")
+        # Select checkpoints by game score, never by kills.
+        tournament_pts = wins_f + 0.5 * draws if self.week1 else 3.0 * win_rate + kills_per_ep
         return {
             "eval_win_rate": win_rate,
             "eval_kills": kills_per_ep,
@@ -1807,6 +1826,20 @@ def train(cfg: PPOConfig, reward_cfg: RewardConfig | None = None) -> dict[str, A
         cfg.eval_interval = 1 if cfg.use_vec_env else 4
         cfg.eval_episodes = min(cfg.eval_episodes, 4)
 
+    if cfg.week1:
+        if not cfg.use_vec_env or cfg.merged_dash_slash:
+            raise ValueError("Week 1 requires VecSimCore and independent dash/slash buttons")
+        width = cfg.hidden_size
+        if width < 1 or (OBS_DIM_V3 + 1)*width + (width + 1)*(width + ACTION_DIM) > 1_000_000:
+            raise ValueError("Week 1 actor must have at most 1M parameters")
+        cfg.curriculum = False
+        cfg.active_players = 2
+        cfg.powerups_enabled = False
+        cfg.arenas = "rooms,enclosed,maze"
+        cfg.eval_episodes = 12
+        if cfg.out_dir == "runs/ppo_v2":
+            cfg.out_dir = "runs/week1"
+    obs_dim = OBS_DIM_V3 if cfg.week1 else OBS_DIM
     arenas = discover_arenas(cfg.arenas)
     out_dir = Path(cfg.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1821,6 +1854,8 @@ def train(cfg: PPOConfig, reward_cfg: RewardConfig | None = None) -> dict[str, A
         except ImportError:
             vec_sim_cls = None
 
+    if vec_sim_cls is None and cfg.week1:
+        raise RuntimeError("Build the Week 1 Rust extension before training")
     if vec_sim_cls is None:
         return _train_single_env_fallback(
             cfg, active_reward_cfg, torch, actor_critic_cls, exportable_cls, arenas, out_dir
@@ -1839,7 +1874,7 @@ def train(cfg: PPOConfig, reward_cfg: RewardConfig | None = None) -> dict[str, A
     update_device = resolve_device(torch, cfg.update_device, batch_size_hint=expected_batch)
 
     model = actor_critic_cls(
-        obs_dim=OBS_DIM,
+        obs_dim=obs_dim,
         hidden_size=cfg.hidden_size,
         merged_dash_slash=cfg.merged_dash_slash,
     ).to(update_device)
@@ -1849,7 +1884,7 @@ def train(cfg: PPOConfig, reward_cfg: RewardConfig | None = None) -> dict[str, A
         else copy.deepcopy(model).to(rollout_device).eval()
     )
     optimizer = optim.Adam(model.parameters(), lr=cfg.learning_rate, eps=1e-5)
-    obs_rms = RunningMeanStd((OBS_DIM,)) if cfg.normalize_obs else None
+    obs_rms = RunningMeanStd((obs_dim,)) if cfg.normalize_obs else None
     ret_norm = (
         ReturnNormalizer((num_envs, NUM_PLAYERS), gamma=cfg.gamma)
         if cfg.normalize_returns
@@ -1869,6 +1904,7 @@ def train(cfg: PPOConfig, reward_cfg: RewardConfig | None = None) -> dict[str, A
         arena_jsons,
         arena_ids,
         eval_episodes=cfg.eval_episodes,
+        week1=cfg.week1,
         active_players=target_players,
         powerups_enabled=cfg.powerups_enabled if not cfg.curriculum else True,
         merged_dash_slash=cfg.merged_dash_slash,
@@ -1893,6 +1929,7 @@ def train(cfg: PPOConfig, reward_cfg: RewardConfig | None = None) -> dict[str, A
         powerups_enabled=cur_stage.powerups_enabled,
         merged_dash_slash=cfg.merged_dash_slash,
         auto_reset=True,
+        obs_version=3 if cfg.week1 else 1,
     )
     vec.set_arena_pool(list(cur_stage.arena_indices))
     init_arenas = [int(rng.choice(cur_stage.arena_indices)) for _ in range(num_envs)]
@@ -1922,11 +1959,11 @@ def train(cfg: PPOConfig, reward_cfg: RewardConfig | None = None) -> dict[str, A
         )
     vec.set_bot_types(bot_types)
 
-    obs = vec.get_observations()  # (N, 6, 179) float32
+    obs = vec.get_observations()  # (N, 6, obs_dim) float32
     alive = vec.get_alive()  # (N, 6) bool
 
     # Pre-allocated rollout buffers (T, N, 6, ...)
-    obs_buf = np.zeros((num_steps, num_envs, NUM_PLAYERS, OBS_DIM), dtype=np.float32)
+    obs_buf = np.zeros((num_steps, num_envs, NUM_PLAYERS, obs_dim), dtype=np.float32)
     act_buf = np.zeros((num_steps, num_envs, NUM_PLAYERS, ACTION_DIM), dtype=np.float32)
     pre_tanh_buf = np.zeros((num_steps, num_envs, NUM_PLAYERS, 2), dtype=np.float32)
     logp_buf = np.zeros((num_steps, num_envs, NUM_PLAYERS), dtype=np.float32)
@@ -2396,6 +2433,8 @@ def train(cfg: PPOConfig, reward_cfg: RewardConfig | None = None) -> dict[str, A
     )
     elapsed_total = max(1e-6, time.perf_counter() - start_time)
     summary = {
+        "obs_version": 3 if cfg.week1 else 1,
+        "delay_ticks": 3 if cfg.week1 else 0,
         "total_steps": global_agent_steps,
         "total_env_steps": global_env_steps,
         "updates": update,
@@ -2441,6 +2480,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--pfsp-p", type=float, default=2.0)
     parser.add_argument("--self-play-prob", type=float, default=0.7)
     parser.add_argument("--learner-seats-per-env", type=int, default=4)
+    parser.add_argument("--week1", action="store_true", help="Use the v3 duel contract, three-tick delay and fixed Week 1 arenas.")
     parser.add_argument("--curriculum", action="store_true", default=True)
     parser.add_argument("--no-curriculum", action="store_false", dest="curriculum")
     parser.add_argument("--active-players", type=int, default=6)
@@ -2499,6 +2539,7 @@ def main(argv: list[str] | None = None) -> int:
     update_device = args.device if args.device is not None else args.update_device
 
     cfg = PPOConfig(
+        week1=args.week1,
         total_timesteps=args.total_timesteps,
         num_envs=args.num_envs,
         num_steps=args.num_steps,
