@@ -17,6 +17,7 @@ from bfu_sim._sim_core import (
     NUM_PLAYERS,
     OBS_DIM,
     OBS_DIM_V2,
+    OBS_DIM_V3,
     TICK_STATS_DIM,
     SimCore,
 )
@@ -122,10 +123,10 @@ class BoomerangFuEnv(ParallelEnv):
         self.active_players: int = max(1, min(NUM_PLAYERS, int(active_players)))
         self._powerups_enabled: bool = bool(powerups_enabled)
         self._merged_dash_slash: bool = bool(merged_dash_slash)
-        if int(obs_version) not in (1, 2):
-            raise ValueError(f"obs_version must be 1 or 2, got {obs_version!r}")
+        if int(obs_version) not in (1, 2, 3):
+            raise ValueError(f"obs_version must be 1, 2 or 3, got {obs_version!r}")
         self.obs_version: int = int(obs_version)
-        self.obs_dim: int = OBS_DIM if self.obs_version == 1 else OBS_DIM_V2
+        self.obs_dim: int = {1: OBS_DIM, 2: OBS_DIM_V2, 3: OBS_DIM_V3}[self.obs_version]
 
         const_file = Path(constants_path) if constants_path is not None else self.data_dir / "game_constants.json"
         self._constants_json, self._constants_dict = _load_constants_cached(const_file)
@@ -162,8 +163,8 @@ class BoomerangFuEnv(ParallelEnv):
         self._replay_frames: list[dict[str, Any]] = []
 
         self._obs_space = spaces.Box(
-            low=-2.0,
-            high=2.0,
+            low=-np.inf if self.obs_version == 3 else -2.0,
+            high=np.inf if self.obs_version == 3 else 2.0,
             shape=(self.obs_dim,),
             dtype=np.float32,
         )
@@ -194,8 +195,8 @@ class BoomerangFuEnv(ParallelEnv):
 
     def set_powerups_enabled(self, enabled: bool) -> None:
         """Enable or disable powerup book spawning (clears uncollected books when disabled)."""
+        self._sim.set_powerups_enabled(bool(enabled))
         self._powerups_enabled = bool(enabled)
-        self._sim.set_powerups_enabled(self._powerups_enabled)
 
     @property
     def merged_dash_slash(self) -> bool:
@@ -208,8 +209,8 @@ class BoomerangFuEnv(ParallelEnv):
 
     def set_merged_dash_slash(self, enabled: bool) -> None:
         """Toggle merged armed dash-slash control mode."""
+        self._sim.set_merged_dash_slash(bool(enabled))
         self._merged_dash_slash = bool(enabled)
-        self._sim.set_merged_dash_slash(self._merged_dash_slash)
 
     def list_arenas(self) -> list[str]:
         return sorted(self._arenas_json.keys())
@@ -225,6 +226,8 @@ class BoomerangFuEnv(ParallelEnv):
         seed: int | None = None,
         options: dict[str, Any] | None = None,
     ) -> tuple[dict[str, np.ndarray], dict[str, dict[str, Any]]]:
+        if self.obs_version == 3 and options and options.get("active_players") not in (None, 2):
+            raise ValueError("Week 1 requires exactly two players")
         if options and "active_players" in options and options["active_players"] is not None:
             self.active_players = max(1, min(NUM_PLAYERS, int(options["active_players"])))
 
@@ -268,6 +271,8 @@ class BoomerangFuEnv(ParallelEnv):
             self._replay_frames = []
 
         zero_stats = np.zeros((NUM_PLAYERS, TICK_STATS_DIM), dtype=np.int32)
+        if self.obs_version == 3:
+            obs_2d.setflags(write=False)
         observations = {agent: obs_2d[i] for i, agent in enumerate(self.agents)}
         infos = {
             agent: {
@@ -297,11 +302,18 @@ class BoomerangFuEnv(ParallelEnv):
         self._act_buf.fill(0.0)
         for agent in self.agents:
             act = actions.get(agent)
+            if self.obs_version == 3 and (
+                not isinstance(act, np.ndarray) or act.dtype != np.float32
+                or act.shape != (ACTION_DIM,) or not act.flags.c_contiguous
+            ):
+                raise ValueError(f"Week 1 requires a contiguous float32[5] action for {agent}")
             if act is not None:
                 idx = self._agent_to_idx[agent]
                 self._act_buf[idx] = np.asarray(act, dtype=np.float32).reshape(ACTION_DIM)
 
         obs_2d, rew_1d, alive_1d, done, truncated, winner_id = self._sim.step(self._act_buf)
+        if self.obs_version == 3:
+            obs_2d.setflags(write=False)
         tick_stats_2d = self._sim.get_tick_stats()
 
         if self.record_replay:
@@ -347,18 +359,26 @@ class BoomerangFuEnv(ParallelEnv):
         return copy.deepcopy(self._arenas_dict[self.arena_id])
 
     def get_observations_version(self, version: int) -> dict[str, np.ndarray]:
-        """Current-tick observations of obs `version` (1 or 2) for every live agent, whatever `obs_version` is."""
+        """Current-tick observations of obs `version` for every live agent, whatever `obs_version` is."""
         arr = np.asarray(self._sim.get_observations_version(int(version)), dtype=np.float32)
+        if version == 3:
+            arr.setflags(write=False)
         return {a: arr[self._agent_to_idx[a]] for a in self.agents}
 
     def get_map_info(self) -> dict[str, Any]:
         """Static raw map data for the current arena (see `training/map_info.py`)."""
+        if self.obs_version == 3:
+            from bfu_sim.week1 import build_v3_arena
+
+            return build_v3_arena(self._arenas_dict[self.arena_id])
         from training.map_info import build_map_info
 
         return build_map_info(self._arenas_dict[self.arena_id], self._constants_dict)
 
     def get_map_state(self, map_info: dict[str, Any] | None = None) -> dict[str, Any]:
         """Per-tick dynamic map state (broken props, moving walls, switches, zone)."""
+        if self.obs_version == 3:
+            raise ValueError("Week 1 dynamic map state is included in the observation")
         from training.map_info import map_state_from_sim_snapshot
 
         return map_state_from_sim_snapshot(self._sim.get_snapshot(), map_info or self.get_map_info())

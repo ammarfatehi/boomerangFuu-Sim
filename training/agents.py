@@ -1,7 +1,7 @@
 """Cross-platform submission agent wrappers for Boomerang Fu AI Competition.
 
 Shared environment contract:
-- Observation: np.ndarray of shape (179,), dtype float32
+- Observation: flat float32 array, width 179 (v1), 277 (v2) or 167 (v3)
 - Action:      np.ndarray of shape (5,),   dtype float32
                [move_x, move_y, throw_hold, dash, slash]
                low=[-1, -1, 0, 0, 0], high=[1, 1, 1, 1, 1]
@@ -27,11 +27,12 @@ OBS_DIM: int = 179
 # Obs v2 (opt-in via `obs_version = 2` on the agent class): the human-visible layout, 277 floats.
 # Independent of v1's indices; see training/README.md.
 OBS_DIM_V2: int = 277
-OBS_DIMS: dict[int, int] = {1: OBS_DIM, 2: OBS_DIM_V2}
+OBS_DIM_V3: int = 167
+OBS_DIMS: dict[int, int] = {1: OBS_DIM, 2: OBS_DIM_V2, 3: OBS_DIM_V3}
 
 
 def obs_dim_for_version(version: int) -> int:
-    """Per-agent observation length for an obs version (1 -> 179, 2 -> 277)."""
+    """Per-agent observation length for an obs version (1 -> 179, 2 -> 277, 3 -> 167)."""
     try:
         return OBS_DIMS[int(version)]
     except KeyError:
@@ -94,14 +95,14 @@ def clip_action(action: np.ndarray) -> np.ndarray:
 class BaseAgent(ABC):
     """Minimal submission interface required by the validator and tournament runner.
 
-    Set `obs_version = 2` on a subclass to receive the 277-float v2 observation.
+    Use obs_version 2 for 277 floats or 3 for the 167-float Week 1 duel layout.
     """
 
     obs_version: int = 1
 
     @abstractmethod
     def act(self, obs: np.ndarray) -> np.ndarray:
-        """Compute a float32 action of shape (5,) from a float32 obs of shape (179,)."""
+        """Compute a float32 action of shape (5,) from a flat float32 observation."""
 
     def reset(self) -> None:
         """Optional episode-start hook for stateful/recurrent agents."""
@@ -145,6 +146,8 @@ class OnnxAgent(BaseAgent):
         if not inputs or not outputs:
             raise ValueError(f"ONNX model {self.model_path} must have at least 1 input and 1 output.")
 
+        if inputs[0].shape and inputs[0].shape[-1] == OBS_DIM_V3:
+            self.obs_version = 3
         self._input_name: str = inputs[0].name
         self._output_name: str = outputs[0].name
         self._input_rank: int = len(inputs[0].shape) if inputs[0].shape is not None else 2
@@ -152,8 +155,8 @@ class OnnxAgent(BaseAgent):
         self._binary_buttons = bool(binary_buttons)
 
     def act(self, obs: np.ndarray) -> np.ndarray:
-        vec = prepare_obs(obs)
-        inp = vec.reshape(1, OBS_DIM) if self._input_rank >= 2 else vec
+        vec = prepare_obs(obs, obs_dim=obs_dim_for_version(self.obs_version))
+        inp = vec.reshape(1, -1) if self._input_rank >= 2 else vec
         raw = self._session.run([self._output_name], {self._input_name: inp})[0]
         if self._apply_activation:
             return raw_logits_to_action(raw, binary_buttons=self._binary_buttons)
@@ -242,6 +245,9 @@ class TorchAgent(BaseAgent):
 
         if isinstance(payload, dict) and payload.get("format") == "bfu_ppo_v1":
             obs_dim = int(payload.get("obs_dim", OBS_DIM))
+            self.obs_version = int(payload.get("obs_version", 1))
+            if obs_dim != obs_dim_for_version(self.obs_version):
+                raise ValueError("Checkpoint observation layout mismatch")
             action_dim = int(payload.get("action_dim", ACTION_DIM))
             hidden_sizes = [int(h) for h in payload.get("hidden_sizes", [128, 128])]
             activation = str(payload.get("activation", "tanh"))
@@ -255,8 +261,8 @@ class TorchAgent(BaseAgent):
                     mean_raw = mean_raw.detach().cpu().numpy()
                 if hasattr(var_raw, "detach"):
                     var_raw = var_raw.detach().cpu().numpy()
-                mean = np.asarray(mean_raw, dtype=np.float32).reshape(OBS_DIM)
-                var = np.asarray(var_raw, dtype=np.float32).reshape(OBS_DIM)
+                mean = np.asarray(mean_raw, dtype=np.float32).reshape(obs_dim_for_version(self.obs_version))
+                var = np.asarray(var_raw, dtype=np.float32).reshape(obs_dim_for_version(self.obs_version))
                 self._obs_mean = mean
                 self._obs_inv_std = 1.0 / np.sqrt(np.maximum(var, 1e-8)).astype(np.float32)
 
@@ -271,7 +277,7 @@ class TorchAgent(BaseAgent):
         )
 
     def act(self, obs: np.ndarray) -> np.ndarray:
-        vec = prepare_obs(obs)
+        vec = prepare_obs(obs, obs_dim=obs_dim_for_version(self.obs_version))
         if self._obs_mean is not None and self._obs_inv_std is not None:
             vec = np.clip((vec - self._obs_mean) * self._obs_inv_std, -10.0, 10.0).astype(
                 np.float32, copy=False
@@ -328,6 +334,7 @@ class NumpyMLPSubmission(BaseAgent):
         if not path.is_file():
             raise FileNotFoundError(f"NumPy weights file not found: {path}")
         with np.load(path, allow_pickle=False) as data:
+            self.obs_version = int(data["obs_version"]) if "obs_version" in data else 1
             layer_idx = 0
             while f"w{layer_idx}" in data and f"b{layer_idx}" in data:
                 self._weights.append(np.asarray(data[f"w{layer_idx}"], dtype=np.float32))
@@ -335,9 +342,11 @@ class NumpyMLPSubmission(BaseAgent):
                 layer_idx += 1
             if not self._weights:
                 raise ValueError(f"No layer weights (w0/b0, ...) found in {path}")
+            if self._weights[0].shape[0] != obs_dim_for_version(self.obs_version):
+                raise ValueError("Checkpoint observation layout mismatch")
             if "obs_mean" in data and "obs_var" in data:
-                self._obs_mean = np.asarray(data["obs_mean"], dtype=np.float32).reshape(OBS_DIM)
-                var = np.asarray(data["obs_var"], dtype=np.float32).reshape(OBS_DIM)
+                self._obs_mean = np.asarray(data["obs_mean"], dtype=np.float32).reshape(obs_dim_for_version(self.obs_version))
+                var = np.asarray(data["obs_var"], dtype=np.float32).reshape(obs_dim_for_version(self.obs_version))
                 self._obs_inv_std = 1.0 / np.sqrt(np.maximum(var, 1e-8)).astype(np.float32)
 
     def save_npz(self, path: str | Path) -> Path:
@@ -351,6 +360,7 @@ class NumpyMLPSubmission(BaseAgent):
         if self._obs_mean is not None and self._obs_inv_std is not None:
             arrays["obs_mean"] = self._obs_mean.astype(np.float32, copy=False)
             arrays["obs_var"] = (1.0 / np.square(self._obs_inv_std)).astype(np.float32, copy=False)
+        arrays["obs_version"] = np.array(self.obs_version)
         np.savez(out_path, **arrays)
         return out_path
 
@@ -359,7 +369,7 @@ class NumpyMLPSubmission(BaseAgent):
         return cls(weights_path=path, binary_buttons=binary_buttons)
 
     def act(self, obs: np.ndarray) -> np.ndarray:
-        x = prepare_obs(obs)
+        x = prepare_obs(obs, obs_dim=obs_dim_for_version(self.obs_version))
         if self._obs_mean is not None and self._obs_inv_std is not None:
             x = np.clip((x - self._obs_mean) * self._obs_inv_std, -10.0, 10.0).astype(
                 np.float32, copy=False

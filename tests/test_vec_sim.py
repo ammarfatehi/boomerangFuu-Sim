@@ -320,3 +320,40 @@ def test_vec_sim_core_curriculum_pool_and_truncation_final_obs() -> None:
     env.reset(seed=1)
     done, trunc, win = env.sim.step_fast(np.zeros((6, 5), dtype=np.float32))
     assert done is False and trunc is False and win is None
+
+
+@pytest.mark.parametrize("method", ["step", "step_fast"])
+def test_single_sim_action_memory_order(method):
+    actions = np.zeros((NUM_PLAYERS, ACTION_DIM), dtype=np.float32)
+    actions[0, 0] = actions[0, 3] = 1
+    actions[1, 1] = -1
+
+    def run(batch):
+        env = BoomerangFuEnv(arena_id="rooms", active_players=2)
+        env.reset(seed=123)
+        getattr(env.sim, method)(batch)
+        return env.sim.get_observations()
+
+    np.testing.assert_array_equal(run(actions), run(np.asfortranarray(actions)))
+
+
+@pytest.mark.parametrize("path", ["actions", "inline_bots", "set_bots"])
+def test_vector_sim_input_memory_order(path):
+    constants, arenas, ids = _load_constants_and_arenas()
+
+    def run(order):
+        sim = VecSimCore(constants, [arenas[ids.index("rooms")]], num_envs=2, seed=123)
+        actions = np.zeros((2, NUM_PLAYERS, ACTION_DIM), dtype=np.float32, order=order)
+        bots = np.full((2, NUM_PLAYERS), BOT_NONE, dtype=np.int32, order=order)
+        if path == "actions":
+            actions[0, 1, 0] = 1
+            actions[1, 0, 1] = -1
+        else:
+            bots[0, 1] = BOT_CHASER
+            bots[1, 0] = BOT_SPAMMER
+        if path == "set_bots":
+            sim.set_bot_types(bots)
+        sim.step(actions, bots if path == "inline_bots" else None)
+        return sim.get_observations()
+
+    np.testing.assert_array_equal(run("C"), run("F"))

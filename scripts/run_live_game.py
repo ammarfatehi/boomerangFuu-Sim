@@ -3,7 +3,7 @@
 
 Connects to `BfuBridge` (`127.0.0.1:17777` by default), loads up to 6 submitted
 agents (`.onnx`, CPU `.pt`, `.npz`, Python `module:Class`, `file.py[:Class]`, or
-built-in bots), converts live 60 Hz Unity tick snapshots into canonical `float32(179,)`
+built-in bots), converts live 60 Hz Unity tick snapshots into v1, v2 or v3
 observations via `training/bridge_obs.py`, executes agent inference with `< 5.0 ms`
 latency telemetry, and sends `BfuBridge` action commands.
 
@@ -365,7 +365,15 @@ class MockBfuBridgeServer:
             else:
                 broken_props_payload.append({"id": pid_s})
 
+        boundary = {}
+        if "live_bounds" in snap:
+            x0, y0, x1, y1 = snap["live_bounds"]
+            boundary["boundary_center"] = arena_pos_to_unity_wu(
+                (x0+x1)/2, (y0+y1)/2, arena_dict, wu_per_pd=wu
+            )
+            boundary["boundary_size"] = [(x1-x0)*wu, (y1-y0)*wu]
         return {
+            **boundary,
             "type": "tick",
             "tick": tick,
             "round": round_num,
@@ -531,8 +539,9 @@ class MockBfuBridgeServer:
                     b.reset()
             current_tick = 0
             between_rounds = False
-            for q in action_queues.values():
-                q.clear()
+            # Apply ticks are round-local. Discard held inputs and pending commands.
+            action_queues.clear()
+            last_action.clear()
 
         def process_command(msg: dict[str, Any]) -> None:
             nonlocal subscribed, match_started, delay_ticks, score_goal, victory, between_rounds
@@ -634,9 +643,10 @@ class MockBfuBridgeServer:
                     ],
                     dtype=np.float32,
                 )
-                action_queues.setdefault(slot, deque()).append(
-                    {"apply_tick": max(current_tick, base_t + dly), "vec": act_vec}
-                )
+                if base_t <= current_tick:
+                    action_queues.setdefault(slot, deque()).append(
+                        {"apply_tick": max(current_tick, base_t + dly), "vec": act_vec}
+                    )
             else:
                 send({"type": "error", "error": f"unknown cmd: {cmd}"})
 
@@ -650,6 +660,7 @@ class MockBfuBridgeServer:
                     return
 
                 if subscribed and match_started and env is not None and not between_rounds:
+                    step_controlled = set(controlled_slots)
                     snap = env.get_snapshot()
                     tick_payload = self._snapshot_to_bridge_tick(
                         snap,
@@ -658,16 +669,16 @@ class MockBfuBridgeServer:
                         round_num=round_num,
                         scene_name=scene_name,
                         active_players=active_players,
-                        controlled_slots=controlled_slots,
+                        controlled_slots=step_controlled,
                     )
                     send(tick_payload)
 
                     # Wait briefly for controlled slot action replies for this tick
-                    if controlled_slots:
+                    if step_controlled:
                         deadline = time.perf_counter() + 0.05
                         received_actions = 0
                         while (
-                            received_actions < len(controlled_slots)
+                            received_actions < len(step_controlled)
                             and time.perf_counter() < deadline
                             and not self._stop_event.is_set()
                         ):
@@ -675,7 +686,10 @@ class MockBfuBridgeServer:
                             reply_lines, eof = read_lines(min(rem, 0.01))
                             for line in reply_lines:
                                 reply_msg = json.loads(line)
-                                if reply_msg.get("cmd") == "action":
+                                if (
+                                    reply_msg.get("cmd") == "action"
+                                    and int(reply_msg.get("tick", current_tick)) <= current_tick
+                                ):
                                     received_actions += 1
                                 process_command(reply_msg)
                             if eof:
@@ -685,7 +699,7 @@ class MockBfuBridgeServer:
                     actions: dict[str, np.ndarray] = {}
                     for agent_id in env.agents:
                         slot_i = int(agent_id.split("_")[1])
-                        if slot_i in controlled_slots:
+                        if slot_i in step_controlled:
                             q = action_queues.get(slot_i)
                             act_v = last_action.get(slot_i, np.zeros(5, dtype=np.float32)).copy()
                             # Clear edge-triggered buttons if no fresh packet arrived
@@ -777,6 +791,13 @@ def run_live_session(
     assigned_slots = slots if slots is not None else list(range(len(agent_specs)))
     if len(assigned_slots) != len(agent_specs):
         raise ValueError("Length of `--slots` must match length of `--agents`.")
+    if len(set(assigned_slots)) != len(assigned_slots):
+        raise ValueError("Each agent must control a distinct slot.")
+    if start_match and not 2 <= total_players <= 6:
+        raise ValueError("Total players must be between 2 and 6.")
+    slot_count = total_players if start_match else 6
+    if any(slot < 0 or slot >= slot_count for slot in assigned_slots):
+        raise ValueError(f"Player slots must be in the range 0..{slot_count - 1}.")
 
     constants = load_game_constants()
     arena_id = resolve_arena_id(map_name)
@@ -791,6 +812,8 @@ def run_live_session(
         agent = load_agent(spec)
         if hasattr(agent, "reset") and callable(agent.reset):
             agent.reset()
+        if agent_obs_version(agent) == 3 and (total_players != 2 or delay_ticks != 3 or powerups):
+            raise ValueError("Week 1 requires two players, three ticks of delay and no power-ups")
         agents_by_slot[slot] = agent
         telemetry[slot] = SlotTelemetry(slot=slot, label=spec)
         prev_states[slot] = {"dash": False, "attack": False, "throw_held": False}
@@ -804,6 +827,23 @@ def run_live_session(
 
     client = BridgeTcpClient(host=host, port=port, timeout=10.0)
     replay_frames: list[dict[str, Any]] = []
+    replay_paths: list[str] = []
+
+    def flush_round() -> None:
+        if save_replay_path is None or not replay_frames:
+            return
+        from bfu_sim.replay import build_replay_dict, save_replay
+
+        path = save_replay_path
+        if replay_paths:
+            path = path.with_name(f"{path.stem}_round{len(replay_paths) + 1:03d}{path.suffix}")
+        replay = build_replay_dict(
+            seed=seed, arena_id=arena_id, arena=arena_dict, frames=replay_frames, winner_id=None
+        )
+        save_replay(replay, path)
+        replay_paths.append(str(path))
+        replay_frames.clear()
+
     ticks_processed = 0
     current_scene = scene_name
     tick_rtt_ms: list[float] = []
@@ -823,7 +863,7 @@ def run_live_session(
             res = client.call(
                 {
                     "cmd": "start_match",
-                    "bots": max(len(assigned_slots), min(6, total_players)),
+                    "bots": total_players,
                     "difficulty": difficulty,
                     "map": scene_name,
                     "powerups": powerups,
@@ -846,6 +886,7 @@ def run_live_session(
         print(f"subscribe -> {sub_res}")
 
         last_tick_num = -1
+        last_round = None
         need_map_info = True
         map_info = build_map_info(arena_dict, constants)
         while max_ticks <= 0 or ticks_processed < max_ticks:
@@ -858,30 +899,39 @@ def run_live_session(
                 continue
 
             tick = int(msg.get("tick", 0))
-            is_round_reset = tick == 0 and last_tick_num > 0
-            is_stale_tick = False
+            round_id = msg.get("round")
+            msg_scene = str(msg.get("scene") or current_scene)
+            next_arena = arena_id
+            if msg_scene != current_scene:
+                try:
+                    next_arena = resolve_arena_id(msg_scene)
+                except ValueError:
+                    # Never label an unknown scene with the previous arena's geometry.
+                    continue
+            # The first packet of a round can arrive after tick zero.
+            is_round_reset = (
+                (tick == 0 and last_tick_num > 0)
+                or (round_id is not None and last_round is not None and round_id != last_round)
+                or next_arena != arena_id
+            )
             if last_tick_num >= 0 and not is_round_reset:
+                if tick <= last_tick_num:
+                    stale_ticks += 1
+                    continue
                 if tick > last_tick_num + 1:
                     tick_gaps += 1
                     missed_ticks += tick - last_tick_num - 1
-                elif tick <= last_tick_num:
-                    stale_ticks += 1
-                    is_stale_tick = True
 
-            msg_scene = str(msg.get("scene") or "")
-            if msg_scene and msg_scene != current_scene:
-                try:
-                    new_aid = resolve_arena_id(msg_scene)
-                    arena_id = new_aid
-                    arena_dict = load_arena_dict(new_aid)
-                    converter = BridgeObsConverter(arena_dict, constants_dict=constants)
-                    map_info = build_map_info(arena_dict, constants)
-                    need_map_info = True
-                    current_scene = msg_scene
-                except ValueError:
-                    current_scene = msg_scene
-
+            last_round = round_id
+            current_scene = msg_scene
             if is_round_reset:
+                # The previous frames still belong to the old arena.
+                flush_round()
+                if next_arena != arena_id:
+                    arena_id = next_arena
+                    arena_dict = load_arena_dict(arena_id)
+                    map_info = build_map_info(arena_dict, constants)
+                converter = BridgeObsConverter(arena_dict, constants_dict=constants)
                 for slot, agent in agents_by_slot.items():
                     if hasattr(agent, "reset") and callable(agent.reset):
                         agent.reset()
@@ -890,7 +940,12 @@ def run_live_session(
             last_tick_num = tick
             if need_map_info:
                 for agent in agents_by_slot.values():
-                    call_round_start(agent, map_info)
+                    if agent_obs_version(agent) == 3:
+                        from bfu_sim.week1 import build_v3_arena
+
+                        call_round_start(agent, build_v3_arena(arena_dict))
+                    else:
+                        call_round_start(agent, map_info)
                 need_map_info = False
             map_state: dict[str, Any] | None = None
 
@@ -899,10 +954,12 @@ def run_live_session(
 
             for slot, agent in agents_by_slot.items():
                 t0 = time.perf_counter_ns()
-                obs = converter.build_obs(msg, slot, obs_version=agent_obs_version(agent))
-                if wants_map_state(agent):
+                version = agent_obs_version(agent)
+                obs = converter.build_obs(msg, slot, obs_version=version)
+                if version != 3 and wants_map_state(agent):
                     if map_state is None:
-                        map_state = map_state_from_bridge_tick(msg, map_info, converter, float(obs[178]))
+                        zone = converter.last_zone_radius_norm
+                        map_state = map_state_from_bridge_tick(msg, map_info, converter, zone)
                     agent.observe_map(map_state)
                 t1 = time.perf_counter_ns()
                 action = agent.act(obs)
@@ -934,7 +991,6 @@ def run_live_session(
                     action,
                     cmd,
                     is_late=(slot_elapsed_ms >= frame_budget_ms),
-                    is_stale=is_stale_tick,
                 )
 
             tick_rtt_ms.append((time.perf_counter_ns() - t_tick_start) / 1e6)
@@ -952,18 +1008,9 @@ def run_live_session(
         if mock_server is not None:
             mock_server.stop()
 
-        if save_replay_path is not None and replay_frames:
-            from bfu_sim.replay import build_replay_dict, save_replay
-
-            replay_dict = build_replay_dict(
-                seed=seed,
-                arena_id=arena_id,
-                arena=arena_dict,
-                frames=replay_frames,
-                winner_id=None,
-            )
-            save_replay(replay_dict, save_replay_path)
-            print(f"Saved Replay JSON v1 ({len(replay_frames)} frames) to {save_replay_path}")
+        flush_round()
+        if replay_paths:
+            print(f"Saved {len(replay_paths)} replay(s), starting at {replay_paths[0]}")
 
     slot_summaries = [telemetry[s].summary(latency_budget_ms) for s in assigned_slots]
     if tick_rtt_ms:
@@ -993,7 +1040,8 @@ def run_live_session(
             "stale_actions": stale_actions_total,
         },
         "slots": slot_summaries,
-        "replay_saved": str(save_replay_path) if (save_replay_path and replay_frames) else None,
+        "replay_saved": replay_paths[0] if replay_paths else None,
+        "replay_paths": replay_paths,
     }
 
 
