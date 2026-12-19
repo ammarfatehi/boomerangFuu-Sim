@@ -25,6 +25,7 @@ MEET_DASH = 4.0  # swing back at a dasher once it's this close (sim sweep: 3.5-4
 SLAM_RANGE = 6.5   # dash covers ~6.6 in 0.2 s
 SLAM_STUN = 0.42   # sim: a dash hit stuns the target 25 ticks
 DASH_SPEED = 33.0
+NEAR_READY = 0.06  # slash this close to ready counts as ready vs a dash (held press fires on the ready tick)
 WALK_DODGE = 5.3  # seen 1 tick into their dash: started ~6 away -> sidestep on foot works (sim)
 KEEP_OUT = 6.5    # sim: a dash started 6+ away can be walked out of; closer can't
 DASH_RANGE = 8.5  # an enemy dash (6.6) plus a little: farther than this it can't body-slam us
@@ -305,17 +306,25 @@ class MickBot:
                     if e["d"] > WALK_DODGE:  # still far: walking sideways escapes it and keeps our dash for the slam
                         side = perp if float(np.dot(perp, -e["rel"])) >= 0 else -perp
                         return self._why('1c0. SIDESTEP DASH') or out(self._repel(o, side))
-                    if slash_ok:
-                        continue  # close + slash ready: swing back (1c1) instead of burning our dash (measured best)
-                    for side in (perp, -perp, _n(perp + away), _n(-perp + away)):
-                        if self._safe_dash(o, side, wall_min=DODGE_WALL):
-                            self.stats["dash_dodge"] += 1
-                            return self._why('1c0. DASH DODGE') or out(side, dash=True)
+                    if slash_ok or slash_left < NEAR_READY:
+                        continue  # close + slash (nearly) ready: swing back (1c1), held, instead of burning our dash
+                    # dodge to where we end up FARTHEST from their dash's end point: they recover first (they dashed
+                    # first), so we must be out of their next dash's reach by then (replays 015312, 020221)
+                    their_end = e["rel"] + _n(e["vel"]) * max(0.0, (0.2 - (t - self.e_dash_t.get(e["pid"], t))) * DASH_SPEED)
+                    best, best_sep = None, -1.0
+                    for side in (perp, -perp, _n(perp + away), _n(-perp + away), _n(perp + 2 * away), _n(-perp + 2 * away)):
+                        sep = float(np.linalg.norm(side * 6.6 - their_end))
+                        if sep > best_sep and self._safe_dash(o, side, wall_min=DODGE_WALL):
+                            best, best_sep = side, sep
+                    if best is not None:
+                        self.stats["dash_dodge"] += 1
+                        return self._why('1c0. DASH DODGE') or out(best, dash=True)
 
         # 1c1. SWING BACK: a dash is on us and there's no safe dodge (walls everywhere, replay 015822): meet it with
         # a slash -> clash or kill (sim: swinging inside ~4 never died to the dash). Aim a tick first.
+        near_ready = armed and not slashing and not charging and o[11] < 0.5 and slash_left < NEAR_READY
         for e in ens:
-            if not e["dashing"] or not slash_ok:
+            if not e["dashing"] or not (slash_ok or near_ready):
                 continue
             closing = -float(np.dot(e["vel"], _n(e["rel"])))
             if closing > 8.0 and self._clear(me, me + e["rel"], SLASH_LOS_R):
