@@ -20,6 +20,7 @@ import numpy as np
 
 SLASH_CD = 0.66
 SLASH_FULL = 0.47  # slashing flag stays up ~31 ticks on a clean swing
+SLASH_LOS_R = 0.1  # thin line check for slashes: the arc passes gaps a body-wide cast would clip
 STANDOFF = 4.0  # hold this far from an armed enemy that has no opening (their slash reach is ~2.9)
 CLASH_CD = 0.792  # slash.cooldown_s * 1.2 after a parry / clash
 DASH_CD = 0.55 + 0.2  # cooldown counted from dash end; flag is up for 0.2 s
@@ -130,10 +131,14 @@ class MickBot:
         if L < 1e-4:
             return True
         u = d / L
+        # stop at the target's body edge: a wall right behind them must not count as "in the way"
+        reach = max(L - PLAYER_R - radius - 0.05, 0.0)
+        if reach <= 0.0:
+            return True
         hit, dist, *_ = self.walls.circle_cast(np.array([a[0]], np.float32), np.array([a[1]], np.float32),
                                                np.array([u[0]], np.float32), np.array([u[1]], np.float32),
-                                               np.array([L], np.float32), radius)
-        return not bool(hit[0]) or float(dist[0]) >= L - 0.05
+                                               np.array([reach], np.float32), radius)
+        return not bool(hit[0]) or float(dist[0]) >= reach - 0.02
 
     # ------------------------------------------------------------------ act
     def act(self, obs: np.ndarray) -> np.ndarray:
@@ -253,7 +258,7 @@ class MickBot:
                 if not e["slashing"] or e["dashing"]:  # a dasher is invulnerable: dodge it instead (1c)
                     continue
                 closing = -float(np.dot(e["vel"], _n(e["rel"])))
-                if closing > 4.0 and e["d"] - closing * 0.1 < self.reach and self._clear(me, me + e["rel"], 0.3):
+                if closing > 4.0 and e["d"] - closing * 0.1 < self.reach and self._clear(me, me + e["rel"], SLASH_LOS_R):
                     self.stats["slash_counter"] = self.stats.get("slash_counter", 0) + 1
                     return self._why('1b. COUNTER') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
 
@@ -264,7 +269,7 @@ class MickBot:
             closing = -float(np.dot(e["vel"], _n(e["rel"])))
             t_contact = (e["d"] - 1.0) / max(closing, 1e-3)
             # they dash-slash (their slash cancels the invulnerable dash): have our swing out first -> clash or kill
-            if slash_ok and closing > 8.0 and e["d"] - closing * 0.03 < self.close_reach and self._clear(me, me + e["rel"], 0.3):
+            if slash_ok and closing > 8.0 and e["d"] - closing * 0.03 < self.close_reach and self._clear(me, me + e["rel"], SLASH_LOS_R):
                 self.stats["slash_vs_dash"] = self.stats.get("slash_vs_dash", 0) + 1
                 return self._why('1c. SLASH VS DASH') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
             if slash_ok:
@@ -290,7 +295,7 @@ class MickBot:
         if self.combo_until > t and slash_ok:
             for e in ens:
                 pred = e["rel"] + e["vel"] * 0.04
-                if float(np.linalg.norm(pred)) < self.reach and self._clear(me, me + pred, 0.3):
+                if float(np.linalg.norm(pred)) < self.reach and self._clear(me, me + pred, SLASH_LOS_R):
                     self.combo_until = 0.0
                     return self._why('2a. COMBO SLASH') or out(_n(pred), slash=True)
 
@@ -308,7 +313,7 @@ class MickBot:
                 # in sure reach a trade is a kill or a clash (both fine); farther out only when they can't dodge
                 sure = dp < self.close_reach or (dp < self.reach and (cant_escape or punishable))
                 if sure and not e["dashing"] and (not keep_parry or e["d"] < 2.5):
-                    if self._clear(me, me + pred, 0.3):
+                    if self._clear(me, me + pred, SLASH_LOS_R):
                         self.stats["slash_kill"] += 1
                         return self._why('2. KILL SLASH') or out(_n(pred), slash=True)
 
@@ -359,7 +364,12 @@ class MickBot:
             return float(np.dot(e["face"], -_n(e["rel"]))) > 0.2
         live_slash = [e for e in ens if e["slashing"] and t - self.e_slash_t.get(e["pid"], -9.0) < 0.24
                       and e["d"] < 3.0 and facing_me(e)]
-        if live_slash:  # their hitbox is live and pointed at us: step out of it
+        if live_slash:  # their hitbox is live and pointed at us
+            e = min(live_slash, key=lambda x: x["d"])
+            if slash_ok and self._clear(me, me + e["rel"], SLASH_LOS_R):
+                # meet it: our swing clashes theirs (both survive) or hits them; never worse than running
+                self.stats["slash_meet"] = self.stats.get("slash_meet", 0) + 1
+                return self._why('5. MEET SWING') or out(_n(e["rel"]), slash=True)
             away = sum(-_n(e["rel"]) for e in live_slash)
             return self._why('5. DODGE SWING') or out(self._repel(o, _n(away)))
         if slash_ok and not keep_parry:  # punish: an enemy in slash recovery (or unarmed) -> close in for the kill
