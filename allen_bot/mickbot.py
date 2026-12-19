@@ -380,7 +380,11 @@ class MickBot:
         if tgt is not None and dash_ok and armed and not keep_parry and not charging:
             e = tgt
             t_contact = max(e["d"] - 1.0, 0.0) / DASH_SPEED
-            if 1.2 <= e["d"] < SLAM_RANGE and not e["dashing"] and slash_left < t_contact + SLAM_STUN - 0.12 \
+            # only when they can't answer with a dash of their own (replay 015058: they counter-dashed our slam):
+            # their dash is spent for the whole approach (real cooldown 0.55 s from its start), or they're stunned
+            their_dash_left = DASH_LOCK - (t - self.e_dash_t.get(e["pid"], -9.0))
+            committed = e["stunned"] or their_dash_left > t_contact + 0.05
+            if 1.2 <= e["d"] < SLAM_RANGE and not e["dashing"] and committed and slash_left < t_contact + SLAM_STUN - 0.12 \
                     and self._clear(me, me + e["rel"], PLAYER_R) \
                     and self._safe_dash(o, _n(e["rel"]), length=min(6.8, e["d"] + 1.5), wall_min=0.0):
                 self.stats["dash_kill"] += 1
