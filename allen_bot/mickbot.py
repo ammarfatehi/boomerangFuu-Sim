@@ -22,6 +22,9 @@ SLASH_CD = 0.66
 SLASH_FULL = 0.47  # slashing flag stays up ~31 ticks on a clean swing
 WALL_DASH = 4.5  # a dodge dash must not end pinned against a wall (corner = dead)
 MEET_DASH = 4.0  # swing back at a dasher once it's this close (sim sweep: 3.5-4.5 never died)
+SLAM_RANGE = 6.5   # dash covers ~6.6 in 0.2 s
+SLAM_STUN = 0.42   # sim: a dash hit stuns the target 25 ticks
+DASH_SPEED = 33.0
 DASH_RANGE = 8.5  # an enemy dash (6.6) plus a little: farther than this it can't body-slam us
 DODGE_WALL = 6.8  # dodge dash only where no wall is within a full dash length
 HOLD_WIN = 0.25  # start holding slash this long before we think it's back
@@ -76,6 +79,7 @@ class MickBot:
         self.my_ready = -9.0
         self.near_armed = False
         self.combo_until = 0.0
+        self.slam_until, self.slam_pid = 0.0, -1
         self.last_stick = np.zeros(2, np.float32)
         self.e_ready: dict[int, float] = {}
         self.my_dash_t = -9.0
@@ -293,7 +297,7 @@ class MickBot:
                     continue
                 closing = -float(np.dot(e["vel"], _n(e["rel"])))
                 t_contact = (e["d"] - 1.0) / max(closing, 1e-3)
-                if closing > 8.0 and t_contact < 0.3 and t_contact < slash_left + 0.03:
+                if closing > 8.0 and t_contact < 0.3:
                     perp = _n(np.array([-e["vel"][1], e["vel"][0]], np.float32))
                     away = -_n(e["rel"])
                     for side in (perp, -perp, _n(perp + away), _n(-perp + away)):
@@ -306,7 +310,7 @@ class MickBot:
         # keep holding THROUGH the ready tick (repro of replay 012939: we let go on the ready tick and lost)
         if armed and not slashing and not charging and o[11] < 0.5 and slash_left < HOLD_WIN:
             for e in ens:
-                threat = (e["dashing"] and e["d"] < MEET_DASH + 2.0) or e["d"] < self.reach
+                threat = (not e["dashing"]) and e["d"] < self.reach  # a dasher is invulnerable: a held swing whiffs
                 if threat and self._clear(me, me + e["rel"], SLASH_LOS_R):
                     self.stats["hold_slash"] = self.stats.get("hold_slash", 0) + 1
                     return self._why('1d. HOLD SLASH') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
@@ -318,15 +322,6 @@ class MickBot:
             closing = -float(np.dot(e["vel"], _n(e["rel"])))
             t_contact = (e["d"] - 1.0) / max(closing, 1e-3)
             # they dash-slash (their slash cancels the invulnerable dash): have our swing out first -> clash or kill
-            if slash_ok and closing > 8.0 and self._clear(me, me + e["rel"], SLASH_LOS_R):
-                aim = _n(e["rel"] + e["vel"] * 0.03)
-                if e["d"] - closing * 0.02 < MEET_DASH:  # measured: swinging back inside ~4 never loses
-                    self.stats["slash_vs_dash"] = self.stats.get("slash_vs_dash", 0) + 1
-                    return self._why('1c. SLASH VS DASH') or out(aim, slash=True)
-                if e["d"] < MEET_DASH + 3.0:  # aim now so the swing next tick goes the right way
-                    return self._why('1c. PRE-AIM') or out(aim)
-            if slash_ok:
-                continue  # wait for them to come into reach
             if closing > 8.0 and t_contact < 0.3:
                 perp = _n(np.array([-e["vel"][1], e["vel"][0]], np.float32))
                 if float(np.dot(perp, -e["rel"])) < 0:
@@ -344,6 +339,14 @@ class MickBot:
             tgt = ens[0]
         keep_parry = t_soon < SLASH_CD  # an enemy disc lands within our cooldown: don't spend the slash
 
+        # 2s. SLAM FOLLOW-UP: our dash body-slammed them (25-tick stun, sim-measured) -> slash. Held through our
+        # cooldown so it fires on the first ready tick; the stick = our facing (the post-dash lock swings along it).
+        if self.slam_until > t and armed and not slashing and not charging:
+            for e in ens:
+                if e["pid"] == self.slam_pid and (e["stunned"] or e["d"] < self.close_reach) and not e["dashing"]:
+                    self.stats["slam_slash"] = self.stats.get("slam_slash", 0) + 1
+                    face = o[4:6] if t - self.my_dash_t < DASH_LOCK + 2 * DT else _n(e["rel"])
+                    return self._why('2s. SLAM SLASH') or out(face, slash=True)
         # 2a. COMBO: we dashed in for a kill -> slash as soon as they are in reach
         if self.combo_until > t and slash_ok:
             for e in ens:
@@ -372,13 +375,17 @@ class MickBot:
 
         # 3. DASH-SLASH: ends in a kill or a parry (we survive either way); dash is invulnerable, the slash
         #    follows on the next ticks via the kill check above.
-        if tgt is not None and slash_ok and dash_ok and not keep_parry:
+        # 3. SLAM: a dash that runs into a player stuns them for 25 ticks (dasher not stunned): dash in, then slash.
+        #    Our slash only has to be back before their stun ends, so after a clash we can go early, like r3 does.
+        if tgt is not None and dash_ok and armed and not keep_parry and not charging:
             e = tgt
-            if self.reach <= e["d"] < self.reach + 4.5 and not e["dashing"] and (e["da_left"] > 0.3 or e["stunned"]) and self._clear(me, me + e["rel"], PLAYER_R) \
-                    and self._safe_dash(o, _n(e["rel"]), wall_min=0.0):  # attack dash: a wall behind them is fine
+            t_contact = max(e["d"] - 1.0, 0.0) / DASH_SPEED
+            if 1.2 <= e["d"] < SLAM_RANGE and not e["dashing"] and slash_left < t_contact + SLAM_STUN - 0.12 \
+                    and self._clear(me, me + e["rel"], PLAYER_R) \
+                    and self._safe_dash(o, _n(e["rel"]), length=min(6.8, e["d"] + 1.5), wall_min=0.0):
                 self.stats["dash_kill"] += 1
-                self.combo_until = t + 0.3
-                return self._why('3. DASH-SLASH') or out(_n(e["rel"] + e["vel"] * 0.15), dash=True)
+                self.slam_until, self.slam_pid = t + t_contact + SLAM_STUN, e["pid"]
+                return self._why('3. SLAM') or out(_n(e["rel"] + e["vel"] * t_contact), dash=True)
 
         # 4. THROW: vulnerable target, clear line, flight shorter than their recovery
         # 4a. a stunned enemy can't parry or dodge: throw if it lands before the stun ends (replay: 21-tick stun)
