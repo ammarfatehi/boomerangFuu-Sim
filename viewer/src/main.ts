@@ -327,7 +327,12 @@ class SpectatorApp {
       });
     });
 
+    // Dragging the slider freezes playback, so the frame stays where you hold it (playback was still
+    // advancing frameIdx underneath the drag, which made the slider and the scene jump around).
+    this.scrubber.addEventListener('pointerdown', () => this.setPlaying(false));
+    this.scrubber.addEventListener('keydown', () => this.setPlaying(false));
     this.scrubber.addEventListener('input', () => {
+      this.setPlaying(false);
       this.seekTo(Number(this.scrubber.value));
     });
 
