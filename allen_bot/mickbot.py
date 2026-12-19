@@ -22,6 +22,7 @@ SLASH_CD = 0.66
 SLASH_FULL = 0.47  # slashing flag stays up ~31 ticks on a clean swing
 WALL_DASH = 4.5  # a dodge dash must not end pinned against a wall (corner = dead)
 MEET_DASH = 4.0  # swing back at a dasher once it's this close (sim sweep: 3.5-4.5 never died)
+DASH_RANGE = 8.5  # an enemy dash (6.6) plus a little: farther than this it can't body-slam us
 DODGE_WALL = 6.8  # dodge dash only where no wall is within a full dash length
 HOLD_WIN = 0.25  # start holding slash this long before we think it's back
 STUN_S = 0.35  # clash stun seen in replay: 21 ticks
@@ -454,11 +455,15 @@ class MickBot:
             self.stats["slash_route"] += 1
             return self._why('5. MOVE') or out(_n(r[1:3]), slash=True)
         zone_run = (o[275] > 0.5) and r[0] > 0.5 and o[13] > 0.5  # outside the shrinking zone: the route wins
-        if tgt is not None and tgt["d"] < 7.0 and not zone_run:
+        if tgt is not None and tgt["d"] < DASH_RANGE + 1.0 and not zone_run:
             want = _n(tgt["rel"] + tgt["vel"] * 0.1)
             if not self._clear(me, me + tgt["rel"], PLAYER_R):  # wall between us: follow the walking route
                 want = _n(r[1:3]) if float(np.linalg.norm(r[1:3])) > 0 else want
             if not slash_ok or keep_parry:  # can't trade right now: hold just outside their reach
+                # their dash is ready and our slash isn't back in time: stay out of dash range, or they body-slam
+                # (stun) us before we can swing and we'd have to burn our dash dodging (replay 014353)
+                if tgt["armed"] and tgt["da_left"] <= 0.05 and slash_left > 0.15 and tgt["d"] < DASH_RANGE:
+                    return self._why('5. OUT OF DASH RANGE') or out(self._repel(o, -want))
                 if tgt["armed"] and tgt["d"] < STANDOFF:
                     return self._why('5. STANDOFF') or out(self._repel(o, -want))
             # slash ready: step in; the kill-slash rule swings as soon as they are in sure reach
