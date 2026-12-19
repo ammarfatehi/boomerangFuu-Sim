@@ -431,27 +431,54 @@ export class BotMatchController {
     }
     this.humanSlot = msg.backend === 'sim' ? players.indexOf('human') : -1;
     if (this.humanSlot >= 0) this.human.start();
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${location.host}/ws/${this.sub === 'batch' ? 'batch' : 'botmatch'}`);
-    this.ws = ws;
     this.startBtn.disabled = true;
     this.stopBtn.disabled = false;
     this.statusEl.textContent = 'Connecting…';
-    ws.onopen = () => ws.send(JSON.stringify(msg));
-    ws.onmessage = (ev) => this.onMessage(JSON.parse(ev.data));
-    ws.onclose = () => {
-      if (this.ws === ws) {
-        this.ws = null;
-        this.startBtn.disabled = false;
-        this.stopBtn.disabled = true;
-      }
-    };
+    this.liveActive = this.sub !== 'batch' && msg.backend === 'live';
+    this.resumeDeadline = 0;
+    this.openSocket(msg);
     if (this.sub === 'batch') this.renderBatch(null);
+  }
+
+  /** A real-game match is running: if the server drops us (restart), reconnect and resume it. */
+  private liveActive = false;
+  private resumeDeadline = 0;
+
+  private openSocket(first: Record<string, unknown>): void {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${location.host}/ws/${this.sub === 'batch' ? 'batch' : 'botmatch'}`);
+    this.ws = ws;
+    ws.onopen = () => ws.send(JSON.stringify(first));
+    ws.onmessage = (ev) => {
+      this.resumeDeadline = 0; // the server is back
+      this.onMessage(JSON.parse(ev.data));
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      if (this.liveActive) {
+        // The server went away mid-match (e.g. restarted): the game keeps the match, so keep trying
+        // to reconnect for a minute and ask the new server to take it back over.
+        if (!this.resumeDeadline) this.resumeDeadline = Date.now() + 60_000;
+        if (Date.now() < this.resumeDeadline) {
+          this.statusEl.textContent = 'Lost the server, reconnecting to resume the match…';
+          window.setTimeout(() => {
+            if (this.liveActive && !this.ws) this.openSocket({ type: 'resume' });
+          }, 1500);
+          return;
+        }
+        this.liveActive = false;
+        this.statusEl.textContent = '⚠ Lost the server and could not reconnect.';
+      }
+      this.startBtn.disabled = false;
+      this.stopBtn.disabled = true;
+    };
   }
 
   private humanSlot = -1;
 
   stop(): void {
+    this.liveActive = false;
     this.seqToken++;
     this.human.stop();
     if (this.ws) {
@@ -481,6 +508,7 @@ export class BotMatchController {
         this.statusEl.textContent = this.sub === 'batch' ? 'Running…' : 'Starting match…';
         break;
       case 'error':
+        this.liveActive = false;
         this.statusEl.textContent = `⚠ ${m.message}`;
         this.host.toast(m.message, 6000);
         this.startBtn.disabled = false;
@@ -509,6 +537,7 @@ export class BotMatchController {
         void this.roundEnd(m);
         break;
       case 'match_end':
+        this.liveActive = false;
         // handled at the end of the scoreboard sequence (needs the last tally first)
         this.pendingMatchEnd = m;
         if (this.phase === 'idle') void this.showMatchEnd(m);
