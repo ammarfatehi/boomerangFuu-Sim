@@ -243,6 +243,7 @@ class MickBot:
 
         def out(stick, throw=False, dash=False, slash=False):
             stick = np.asarray(stick, np.float32)
+            self.intent_slash = bool(slash)  # before the aim/lock checks may drop it (hybrid wrappers read this)
             if slash and float(np.linalg.norm(stick)) > 1e-6:
                 # the lunge goes along LAST tick's stick: aim one tick first, swing on the next
                 if float(np.dot(_n(self.last_stick), _n(stick))) < 0.94:
