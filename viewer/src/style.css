@@ -950,4 +950,4 @@ kbd {
 /* Several sidebar groups stack in one scrolling aside (Bot Match + shared Game History):
    none may shrink over its neighbour; the aside scrolls instead. */
 .sidebar > * { flex-shrink: 0; }
-#history-sidebar { height: auto; }
+.sidebar > .sidebar-group { height: auto; }  /* size to content: no empty gap above Game History */
