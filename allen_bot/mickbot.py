@@ -20,6 +20,8 @@ import numpy as np
 
 SLASH_CD = 0.66
 SLASH_FULL = 0.47  # slashing flag stays up ~31 ticks on a clean swing
+WALL_DASH = 4.5  # a dodge dash must not end pinned against a wall (corner = dead)
+MEET_DASH = 4.0  # swing back at a dasher once it's this close (sim sweep: 3.5-4.5 never died)
 DASH_LOCK = 0.55  # sim CooldownDash: no turning / walking until the dash cooldown ends (measured 34 ticks)
 SLASH_LOS_R = 0.1  # thin line check for slashes: the arc passes gaps a body-wide cast would clip
 STANDOFF = 4.0  # hold this far from an armed enemy that has no opening (their slash reach is ~2.9)
@@ -46,7 +48,7 @@ def _n(v: np.ndarray) -> np.ndarray:
 class MickBot:
     obs_version = 2
 
-    def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = True,
+    def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = False,
                  throw: bool = True, seed: int = 0) -> None:
         self.reach = float(reach)
         self.close_reach = float(close_reach)  # centre-to-centre distance a slash surely hits (lunge + range)
@@ -231,7 +233,7 @@ class MickBot:
                     slash = False
                     self.stats["aim_wait"] = self.stats.get("aim_wait", 0) + 1
                 # right after our dash the game locks turning and the slash goes where we FACE: check facing
-                elif t - self.my_dash_t < DASH_LOCK + 0.03 and float(np.dot(o[4:6], _n(stick))) < 0.3:  # measured lock: 34 ticks
+                elif t - self.my_dash_t < DASH_LOCK - 0.02 and float(np.dot(o[4:6], _n(stick))) < 0.3:  # measured lock: 34 ticks
                     slash = False
                     self.stats["face_wait"] = self.stats.get("face_wait", 0) + 1
             if float(np.linalg.norm(stick)) > 1e-6:
@@ -279,9 +281,13 @@ class MickBot:
             closing = -float(np.dot(e["vel"], _n(e["rel"])))
             t_contact = (e["d"] - 1.0) / max(closing, 1e-3)
             # they dash-slash (their slash cancels the invulnerable dash): have our swing out first -> clash or kill
-            if slash_ok and closing > 8.0 and e["d"] - closing * 0.03 < self.close_reach and self._clear(me, me + e["rel"], SLASH_LOS_R):
-                self.stats["slash_vs_dash"] = self.stats.get("slash_vs_dash", 0) + 1
-                return self._why('1c. SLASH VS DASH') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
+            if slash_ok and closing > 8.0 and self._clear(me, me + e["rel"], SLASH_LOS_R):
+                aim = _n(e["rel"] + e["vel"] * 0.03)
+                if e["d"] - closing * 0.02 < MEET_DASH:  # measured: swinging back inside ~4 never loses
+                    self.stats["slash_vs_dash"] = self.stats.get("slash_vs_dash", 0) + 1
+                    return self._why('1c. SLASH VS DASH') or out(aim, slash=True)
+                if e["d"] < MEET_DASH + 3.0:  # aim now so the swing next tick goes the right way
+                    return self._why('1c. PRE-AIM') or out(aim)
             if slash_ok:
                 continue  # wait for them to come into reach
             if closing > 8.0 and t_contact < 0.3:
@@ -332,7 +338,7 @@ class MickBot:
         if tgt is not None and slash_ok and dash_ok and not keep_parry:
             e = tgt
             if self.reach <= e["d"] < self.reach + 4.5 and not e["dashing"] and (e["da_left"] > 0.3 or e["stunned"]) and self._clear(me, me + e["rel"], PLAYER_R) \
-                    and self._safe_dash(o, _n(e["rel"])):
+                    and self._safe_dash(o, _n(e["rel"]), wall_min=0.0):  # attack dash: a wall behind them is fine
                 self.stats["dash_kill"] += 1
                 self.combo_until = t + 0.3
                 return self._why('3. DASH-SLASH') or out(_n(e["rel"] + e["vel"] * 0.15), dash=True)
@@ -420,12 +426,13 @@ class MickBot:
             return _n(r[1:3])
         return _n(tgt["rel"]) if tgt is not None else np.zeros(2, np.float32)
 
-    def _safe_dash(self, o: np.ndarray, d: np.ndarray, length: float = 6.8) -> bool:
+    def _safe_dash(self, o: np.ndarray, d: np.ndarray, length: float = 6.8, wall_min: float = WALL_DASH) -> bool:
         """No water/pit within a dash length along d (nearest of the 16 rays and its neighbours)."""
         diag = float(np.hypot(*self.size))
         haz = o[240:271:2] * diag
+        wall = o[239:271:2] * diag
         k = int(np.argmax(RAY_DIRS @ d))
-        return bool(haz[k] > length)
+        return bool(haz[k] > length and wall[k] > wall_min)
 
     def _repel(self, o: np.ndarray, want: np.ndarray, soft: bool = False) -> np.ndarray:
         """Keep `want` unless water/pit (or, when not soft, a wall) is right ahead; then slide to the safe
