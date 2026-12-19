@@ -22,6 +22,7 @@ SLASH_CD = 0.66
 SLASH_FULL = 0.47  # slashing flag stays up ~31 ticks on a clean swing
 WALL_DASH = 4.5  # a dodge dash must not end pinned against a wall (corner = dead)
 MEET_DASH = 4.0  # swing back at a dasher once it's this close (sim sweep: 3.5-4.5 never died)
+HOLD_WIN = 0.25  # start holding slash this long before we think it's back
 STUN_S = 0.35  # clash stun seen in replay: 21 ticks
 DASH_LOCK = 0.55  # sim CooldownDash: no turning / walking until the dash cooldown ends (measured 34 ticks)
 SLASH_LOS_R = 0.1  # thin line check for slashes: the arc passes gaps a body-wide cast would clip
@@ -279,6 +280,16 @@ class MickBot:
                 if closing > 4.0 and e["d"] - closing * 0.1 < self.reach and self._clear(me, me + e["rel"], SLASH_LOS_R):
                     self.stats["slash_counter"] = self.stats.get("slash_counter", 0) + 1
                     return self._why('1b. COUNTER') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
+
+        # 1d. HOLD SLASH: our slash is nearly back and an enemy is (about to be) on us. The game fires a held
+        # slash on the first ready tick (sim-checked), so our late cooldown estimate can't make us lose the race.
+        if armed and not slashing and not charging and o[11] < 0.5 and 0.0 < slash_left < HOLD_WIN:
+            for e in ens:
+                closing = -float(np.dot(e["vel"], _n(e["rel"])))
+                threat = (e["dashing"] and closing > 8.0 and e["d"] < MEET_DASH + 2.0) or e["d"] < self.reach
+                if threat and self._clear(me, me + e["rel"], SLASH_LOS_R):
+                    self.stats["hold_slash"] = self.stats.get("hold_slash", 0) + 1
+                    return self._why('1d. HOLD SLASH') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
 
         # 1c. DASH DODGE: an enemy dash will stun us before our slash is back -> dash out of its line (invulnerable)
         for e in ens:
