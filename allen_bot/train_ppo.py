@@ -402,6 +402,8 @@ def main() -> None:
                     help="Frozen opponent checkpoints for the pool (league). With these, the pool starts with ONLY them "
                          "and the current policy is not added unless --snapshot-every is reached")
     ap.add_argument("--workers", type=int, default=1, help="D67: rollout worker processes (envs split evenly)")
+    ap.add_argument("--worker-players", type=int, nargs="*", default=None, help="D72: player count per worker, e.g. 2 2 3 4 6 (overrides --workers)")
+    ap.add_argument("--worker-envs", type=int, nargs="*", default=None, help="D72: env count per worker (sets the game mix)")
     ap.add_argument("--pool-live", action="store_true", help="D66: PFSP weights from the live win rate vs each pool net")
     ap.add_argument("--pool-live-window", type=float, default=200.0)
     ap.add_argument("--allow-unweighted-pool", action="store_true")
@@ -468,9 +470,14 @@ def main() -> None:
 
     env_cls = AllenVecEnv
     env_extra = {}
+    if args.worker_players:
+        args.workers = len(args.worker_players)
     if args.workers > 1:  # D67: rollouts in worker processes
         from allen_bot.parallel_env import ParallelAllenEnv
-        env_cls, env_extra = ParallelAllenEnv, {"workers": args.workers}
+        env_cls, env_extra = ParallelAllenEnv, {"workers": args.workers, "worker_players": args.worker_players,
+                                                "worker_envs": args.worker_envs}
+        if args.worker_envs:
+            args.envs = sum(args.worker_envs)
     env = env_cls(
         **env_extra,
         num_envs=args.envs,
