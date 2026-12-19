@@ -223,3 +223,13 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - Gates passed: 2M reach 82% (quick 6.21), 4M reach 86% (quick 5.72). Final: reach 81%, 6p 5.33.
 - Full 6p (n=400): 2M 5.46, 4M 5.49, final 5.33 vs shipped D64 5.53 (tie within noise). Stuck 1.9% / 2.9% / 2.4%.
 - 1v1 D65 4M vs D64: 44% +/- 5%. Not shipped: no score gain; reach 86% vs 64% is the trade-off (asked the user).
+
+## D71 — Fine-tune D66 on the fixed spawn facing (2026-12-19)
+- Found by sim-vs-real traces (main `training/trace.py`, BFU_TRACE_DIR): the real game spawns everyone facing
+  world-down (`Player.SpawnIn` → `RotateSnapTo(0,-1)`); the sim faced the arena center. D66 dashes on tick 0, so in the
+  real game it opened toward the edge (square: -45° instead of -141°), rounds dragged at the rim. Fixed on main 4be4623
+  (facing = -90° - box_rot_deg); every recorded real round agrees (world -90°).
+- WSL `~/bfu-d51`: only that line patched into sim_core + .so rebuilt (old .so: `~/sim_core_pre_spawnfix.so`).
+- Run: `runs/d71/run.sh` = D66 recipe, init D66 final, 3M steps, pool D66 in place of D65, own critic copy.
+  Baseline gate of D66 on the fixed sim first; kill gate at 2M (reach 0.78, score 5.3); then full 6p eval of D71 and
+  D66 side by side, reach, 1v1 vs D66 / r5 / D64. Ship only if it beats D66 on the fixed sim.
