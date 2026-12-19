@@ -241,7 +241,9 @@ class MickBot:
                     slash = False
                     self.stats["aim_wait"] = self.stats.get("aim_wait", 0) + 1
                 # right after our dash the game locks turning and the slash goes where we FACE: check facing
-                elif t - self.my_dash_t < DASH_LOCK - 0.02 and float(np.dot(o[4:6], _n(stick))) < 0.3:  # measured lock: 34 ticks
+                # (replay 014102: aimed on the last locked tick -> the game dropped the aim -> slashed backwards).
+                # Our aim tick must be after the lock (35 ticks from the press); until then only swing if facing is on target.
+                elif t - DT - self.my_dash_t < DASH_LOCK + DT and float(np.dot(o[4:6], _n(stick))) < 0.94:
                     slash = False
                     self.stats["face_wait"] = self.stats.get("face_wait", 0) + 1
             if float(np.linalg.norm(stick)) > 1e-6:
