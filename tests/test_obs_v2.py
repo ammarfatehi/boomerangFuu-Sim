@@ -45,7 +45,7 @@ def test_dims() -> None:
     assert (OBS_DIM, OBS_DIM_V2) == (179, 277)
     assert obs_dim_for_version(1) == 179 and obs_dim_for_version(2) == 277
     with pytest.raises(ValueError):
-        _make(4)
+        _make(3)
 
 
 def test_v1_rollout_regression() -> None:
