@@ -50,6 +50,8 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=240)
     ap.add_argument("--stride", type=int, default=120)
     ap.add_argument("-v", action="store_true", help="print every divergence")
+    ap.add_argument("--drift", type=float, default=0.0,
+                    help="also stop at the first tick a player/disc is off by more than this many wu")
     ap.add_argument("--trace", default=None, help="SLOT:TICK0:TICK1 print real vs sim for one player")
     a = ap.parse_args()
     consts = (REPO / "data/game_constants.json").read_text()
@@ -107,16 +109,29 @@ def main() -> None:
                 adopt_bot_throws(sim, pa, b, ids_before, ad)
                 snap = sim.get_snapshot()
                 pdrift = 0.0
+                pworst = None
                 for p_ in b["players"]:
                     if p_["state"] == "Alive" and snap["players"][p_["slot"]]["alive"]:
                         rx_, ry_ = unity_pos_to_arena_pd(p_["pos"][0], p_["pos"][1], ad, wu_per_pd=D)
                         sp_ = snap["players"][p_["slot"]]
-                        pdrift = max(pdrift, math.hypot(sp_["x"] - rx_, sp_["y"] - ry_) * D)
+                        dd_ = math.hypot(sp_["x"] - rx_, sp_["y"] - ry_) * D
+                        if dd_ > pdrift:
+                            pdrift, pworst = dd_, p_
                 prs, _ = match_discs(b.get("discs", []), snap["boomerangs"], ad, owner_slots(b))
                 ddrift = max((math.hypot(*(np.subtract(unity_pos_to_arena_pd(r_["pos"][0], r_["pos"][1], ad, wu_per_pd=D),
                                                        (s_["x"], s_["y"])))) * D for r_, s_ in prs), default=0.0)
                 tag = (f"{Path(f).name} t{b['tick']} (k={k + 1}) [maxdrift player {pdrift:.2f} disc {ddrift:.2f} "
                        f"n={len(b.get('discs', []))}/{len(snap['boomerangs'])}]")
+                if a.drift > 0 and (pdrift > a.drift or ddrift > a.drift):
+                    what = "player" if pdrift > a.drift else "disc"
+                    extra = ""
+                    if pworst is not None and what == "player":
+                        q_ = pworst
+                        extra = (f" slot{q_['slot']} dash={q_.get('is_dashing')} lunge={q_.get('is_lunging')}"
+                                 f" atk={q_.get('is_attacking')} stun={q_.get('is_stunned')} disc={q_.get('has_discs')}"
+                                 f" walls={[m['state'][:3] for m in (b.get('moving_obstacles') or [])]}")
+                    found.append((f"drift_{what}", f"{tag}{extra}"))
+                    break
                 # walls
                 rw = real_walls(b, ad)
                 for j, w in enumerate(snap.get("moving_walls") or []):

@@ -374,6 +374,11 @@ impl SimWorld {
         // 3. Disc.FixedUpdate (-10) BEFORE Player.FixedUpdate (-2) matching Unity Script Execution Order!
         self.step_boomerangs(dt, &pre_update_pos, &pre_update_facing);
 
+        // 3b. MovingObstacle.FixedUpdate runs BEFORE Player.FixedUpdate: on a wall's first Moving
+        // tick the real player pressed against it is already carried by its velocity
+        // (r10_LevelMaze t143). Also switch cooldowns and teleportal re-enable.
+        self.step_dynamic_geometry(dt, update_dt);
+
         // 4. Player.FixedUpdate -> Actor.FixedUpdate (Hazards, WetFloor, Pushback, ApplyForces, MoveActor)
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
@@ -382,9 +387,6 @@ impl SimWorld {
             self.step_player_fixed_update(i, actions[i], dt);
         }
 
-        // 4b. MovingObstacle.FixedUpdate (default order 0, after Disc -10 / Player -2), switch
-        // cooldowns, and teleportal re-enable (Actor/Projectile.EnableTeleportalCollisionAfterFrames)
-        self.step_dynamic_geometry(dt, update_dt);
 
         // 6. Advance Wall-Occluded Expanding Explosions (Explosion.prefab)
         self.step_explosions(dt);
@@ -919,6 +921,18 @@ impl SimWorld {
         }
 
         // 3. Throw Release & Aim / Telekinetic Retrieve (PlayerInput.Update:123-145,195-199, Player.Aim:1801-1848)
+        // Parity/debug: the game's AI calls RotateSnapTo(target) before every throw attempt, even
+        // one that throws nothing (no disc in hand): it rotates and resets the interpolated
+        // transform (ForgetPreviousTransforms), costing the player part of a step (r5_LevelMaze t223).
+        if let Some((sx, sy)) = self.players[idx].snap_aim.take() {
+            let sl = (sx * sx + sy * sy).sqrt();
+            self.apply_update_interp_forget(idx);
+            if sl > 1e-6 {
+                self.players[idx].last_input_x = sx / sl;
+                self.players[idx].last_input_y = sy / sl;
+                self.players[idx].facing = sy.atan2(sx);
+            }
+        }
         let prev_hold = self.players[idx].prev_throw_hold;
         let throw_pressed = act.throw_hold && !prev_hold;
         let throw_released = prev_hold && !act.throw_hold;
@@ -1348,9 +1362,13 @@ impl SimWorld {
                 continue;
             }
             let (sdist, _, _, nx, ny) = signed_distance_shape(px, py, wall);
-            if sdist < check_r {
+            // Box/Polygon colliders carry Box2D's 0.01 wu polygon radius: OverlapCircle(r - 0.01)
+            // touches them once the bare shape is within r, and Collider2D.Distance pushes the player
+            // out to r + 0.01 (real rest separation r + 0.0106 wu, r3_LevelMaze t114).
+            let pskin = if matches!(wall.kind, crate::config::ShapeKind::Circle { .. }) { 0.0 } else { skin };
+            if sdist < check_r + pskin {
                 if overlap_push.is_none() {
-                    let pen = r - sdist;
+                    let pen = r + pskin - sdist;
                     overlap_push = Some((nx * pen, ny * pen));
                 }
                 if moving_hit.is_none() {
@@ -1398,8 +1416,9 @@ impl SimWorld {
                     continue;
                 }
                 let (sdist, _, _, nx, ny) = signed_distance_shape(px, py, &prop.shape);
-                if sdist < check_r {
-                    let pen = r - sdist;
+                let pskin = if matches!(prop.shape.kind, crate::config::ShapeKind::Circle { .. }) { 0.0 } else { skin };
+                if sdist < check_r + pskin {
+                    let pen = r + pskin - sdist;
                     overlap_push = Some((nx * pen, ny * pen));
                     break;
                 }
@@ -1491,11 +1510,18 @@ impl SimWorld {
 
         let mut best: Option<(CircleCastHit, HitKind)> = None;
 
+        // Box2D b2TimeOfImpact only reports a hit once the sweep end is past the face by more than
+        // 0.5 * b2_linearSlop (0.0025 wu): a move ending 0.0018 wu inside a wall is not blocked
+        // (r3_LevelMaze t113, slot0 sliding over the top of a stone wall; teleportal casts agree).
+        let tol = 0.0025 / self.world_scale();
+        let pierces = |h: &CircleCastHit| {
+            h.dist == 0.0 || (max_dist - h.dist) * (-(dir_x * h.normal_x + dir_y * h.normal_y)) > tol
+        };
         for wall in &self.arena.solid_walls {
             if is_phasing && !wall.is_oob {
                 continue;
             }
-            if let Some(h) = circle_cast_shape(px, py, r, dir_x, dir_y, max_dist, wall, false) {
+            if let Some(h) = circle_cast_shape(px, py, r, dir_x, dir_y, max_dist, wall, false).filter(|h| pierces(h)) {
                 if best.map_or(true, |(b, _)| h.dist < b.dist) {
                     best = Some((h, HitKind::Wall(wall.is_oob)));
                 }
@@ -1507,7 +1533,7 @@ impl SimWorld {
                     continue;
                 }
                 if let Some(h) =
-                    circle_cast_shape(px, py, r, dir_x, dir_y, max_dist, &prop.shape, false)
+                    circle_cast_shape(px, py, r, dir_x, dir_y, max_dist, &prop.shape, false).filter(|h| pierces(h))
                 {
                     if best.map_or(true, |(b, _)| h.dist < b.dist) {
                         best = Some((h, HitKind::Prop(prop_idx)));
@@ -3581,15 +3607,7 @@ impl SimWorld {
         let time_scaler = self.players[idx].time_scaler;
         let init_spd = (throw_strength * (1.0 / DISC_MASS) * self.dt) * 9.0 * time_scaler;
 
-        // Parity/debug: AI RotateSnapTo right before the throw (see Player::snap_aim).
-        if let Some((sx, sy)) = self.players[idx].snap_aim.take() {
-            let sl = (sx * sx + sy * sy).sqrt();
-            if sl > 1e-6 {
-                self.players[idx].last_input_x = sx / sl;
-                self.players[idx].last_input_y = sy / sl;
-                self.players[idx].facing = sy.atan2(sx);
-            }
-        }
+        // (AI RotateSnapTo before the throw: applied in step_player_input_actions, see snap_aim.)
         // Spawn offset = 0.75 wu along transform.up with wall CircleCast (Player.cs:1663-1668)
         let facing = self.players[idx].facing;
         let up_x = facing.cos();
