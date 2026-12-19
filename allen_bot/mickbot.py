@@ -29,7 +29,7 @@ NEAR_READY = 0.06  # slash this close to ready counts as ready vs a dash (held p
 WALK_DODGE = 5.3  # seen 1 tick into their dash: started ~6 away -> sidestep on foot works (sim)
 KEEP_OUT = 6.5    # sim: a dash started 6+ away can be walked out of; closer can't
 DASH_RANGE = 8.5  # an enemy dash (6.6) plus a little: farther than this it can't body-slam us
-DODGE_WALL = 6.8  # dodge dash only where no wall is within a full dash length
+DODGE_WALL = 3.5  # enough room to get off the dasher's line; 6.8 made dodging impossible in the maze (replay 020434)
 HOLD_WIN = 0.25  # start holding slash this long before we think it's back
 STUN_S = 0.35  # clash stun seen in replay: 21 ticks
 DASH_LOCK = 0.55  # sim CooldownDash: no turning / walking until the dash cooldown ends (measured 34 ticks)
@@ -314,7 +314,7 @@ class MickBot:
                     best, best_sep = None, -1.0
                     for side in (perp, -perp, _n(perp + away), _n(-perp + away), _n(perp + 2 * away), _n(-perp + 2 * away)):
                         sep = float(np.linalg.norm(side * 6.6 - their_end))
-                        if sep > best_sep and self._safe_dash(o, side, wall_min=DODGE_WALL):
+                        if sep > best_sep and self._dodge_clears(o, side, e, their_end):
                             best, best_sep = side, sep
                     if best is not None:
                         self.stats["dash_dodge"] += 1
@@ -523,6 +523,29 @@ class MickBot:
         if float(np.linalg.norm(r[1:3])) > 1e-6:
             return _n(r[1:3])
         return _n(tgt["rel"]) if tgt is not None else np.zeros(2, np.float32)
+
+    def _dodge_clears(self, o: np.ndarray, side: np.ndarray, e: dict, their_end: np.ndarray) -> bool:
+        """Deterministic check: dash along `side` (stopping at the wall) starting next tick; step both bodies
+        tick by tick until their dash ends; True if we never touch. Any wall clearance that gets us off their
+        line is enough. No water/pit within the distance we actually travel."""
+        diag = float(np.hypot(*self.size))
+        k = int(np.argmax(RAY_DIRS @ side))
+        nb = [(k - 1) % 16, k, (k + 1) % 16]
+        wall = float(min(o[239 + 2 * j] for j in nb)) * diag
+        haz = float(min(o[240 + 2 * j] for j in nb)) * diag
+        travel = max(0.0, min(6.6, wall - PLAYER_R - 0.05))
+        if haz <= travel + 0.3:
+            return False
+        start = e["rel"].astype(np.float32)
+        span = their_end - start
+        span_len = float(np.linalg.norm(span))
+        steps = int(np.ceil(span_len / (DASH_SPEED * DT))) + 2
+        for i in range(1, steps + 1):
+            them = start + (span * min(1.0, i * DASH_SPEED * DT / span_len) if span_len > 1e-6 else 0.0)
+            me = side * min(travel, max(0, i - 1) * DASH_SPEED * DT)
+            if float(np.linalg.norm(them - me)) < 2 * PLAYER_R + 0.15:
+                return False
+        return True
 
     def _safe_dash(self, o: np.ndarray, d: np.ndarray, length: float = 6.8, wall_min: float = WALL_DASH) -> bool:
         """No water/pit within a dash length along d (nearest of the 16 rays and its neighbours)."""
