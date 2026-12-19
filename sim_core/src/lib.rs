@@ -3,8 +3,6 @@ mod config;
 mod geom;
 mod sim;
 mod state;
-mod week1;
-use week1::OBS_DIM_V3;
 
 use std::sync::Arc;
 
@@ -33,38 +31,12 @@ pub struct SimCore {
     obs_dim: usize,
 }
 
-fn validate_duel(dim: usize, players: Option<usize>, powerups: Option<bool>, merged: Option<bool>) -> PyResult<()> {
-    if dim == OBS_DIM_V3 && (players.unwrap_or(2) != 2 || powerups.unwrap_or(false) || merged.unwrap_or(false)) {
-        return Err(PyValueError::new_err("v3 requires two players, no power-ups and separate dash/slash"));
-    }
-    Ok(())
-}
-
-fn check_v3_arena(dim: usize, arena: &Arena) -> PyResult<()> {
-    if dim == OBS_DIM_V3 && (arena.breakable_props.len() > 36 || arena.moving_walls.len() > 3 ||
-        arena.moving_walls.iter().any(|w| arena.solid_walls.get(w.wall_index).and_then(|s| s.center()).is_none())) {
-        return Err(PyValueError::new_err("Arena exceeds v3 capacity or has an invalid moving wall"));
-    }
-    Ok(())
-}
-
-fn validate_v3_actions(actions: &[f32]) -> PyResult<()> {
-    for row in actions.chunks_exact(ACTION_DIM) {
-        if row.iter().enumerate().any(|(i, &x)| {
-            !x.is_finite() || x > 1.0 || x < if i < 2 { -1.0 } else { 0.0 }
-        }) {
-            return Err(PyValueError::new_err("Invalid Week 1 controller output"));
-        }
-    }
-    Ok(())
-}
-
+/// Map a public obs version (1 = 179 floats, 2 = 199 floats) to its per-agent dim.
 fn obs_dim_for_version(v: u32) -> PyResult<usize> {
     match v {
         1 => Ok(OBS_DIM),
         2 => Ok(OBS_DIM_V2),
-        3 => Ok(OBS_DIM_V3),
-        _ => Err(PyValueError::new_err(format!("obs_version must be 1, 2 or 3, got {v}"))),
+        _ => Err(PyValueError::new_err(format!("obs_version must be 1 or 2, got {v}"))),
     }
 }
 
@@ -82,17 +54,14 @@ impl SimCore {
         obs_version: u32,
     ) -> PyResult<Self> {
         let obs_dim = obs_dim_for_version(obs_version)?;
-        validate_duel(obs_dim, Some(active_players), Some(powerups_enabled), Some(merged_dash_slash))?;
         let constants: GameConstants = serde_json::from_str(constants_json)
             .map_err(|e| PyValueError::new_err(format!("Invalid constants JSON: {e}")))?;
         let arena_def: ArenaDef = serde_json::from_str(arena_json)
             .map_err(|e| PyValueError::new_err(format!("Invalid arena JSON: {e}")))?;
         let arena = Arena::from_def(arena_def);
-        check_v3_arena(obs_dim, &arena)?;
         let mut world = SimWorld::new(constants, arena, seed, active_players);
         world.set_powerups_enabled(powerups_enabled);
         world.merged_dash_slash = merged_dash_slash;
-        world.duel = (obs_dim == OBS_DIM_V3).then(Box::default);
         Ok(Self {
             world,
             obs_buf: vec![0.0f32; NUM_PLAYERS * obs_dim],
@@ -109,7 +78,6 @@ impl SimCore {
         powerups_enabled: Option<bool>,
         merged_dash_slash: Option<bool>,
     ) -> PyResult<Bound<'py, PyArray2<f32>>> {
-        validate_duel(self.obs_dim, active_players, powerups_enabled, merged_dash_slash)?;
         if let Some(n) = active_players {
             self.world.active_players = n.clamp(1, NUM_PLAYERS);
         }
@@ -165,9 +133,6 @@ impl SimCore {
             }
         }
 
-        if self.obs_dim == OBS_DIM_V3 {
-            validate_v3_actions(act_arr.as_flattened())?;
-        }
         self.world.step(&act_arr);
         self.world.write_observations_dim(&mut self.obs_buf, self.obs_dim);
 
@@ -243,19 +208,13 @@ impl SimCore {
                 }
             }
         }
-        if self.obs_dim == OBS_DIM_V3 {
-            validate_v3_actions(act_arr.as_flattened())?;
-        }
         self.world.step(&act_arr);
         Ok((self.world.done, self.world.truncated, self.world.winner_id))
     }
 
-    /// Observations of the requested version for the current tick, independent of `obs_version`.
+    /// Observations of either version (1 or 2) for the current tick, independent of `obs_version`.
     fn get_observations_version<'py>(&self, py: Python<'py>, version: u32) -> PyResult<Bound<'py, PyArray2<f32>>> {
         let dim = obs_dim_for_version(version)?;
-        if dim == OBS_DIM_V3 && self.world.duel.is_none() {
-            return Err(PyValueError::new_err("Start the environment with obs_version=3 for Week 1"));
-        }
         let mut buf = vec![0.0f32; NUM_PLAYERS * dim];
         self.world.write_observations_dim(&mut buf, dim);
         let arr = PyArray1::from_slice(py, &buf).reshape([NUM_PLAYERS, dim])?;
@@ -272,8 +231,6 @@ impl SimCore {
     fn get_snapshot<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let frame = PyDict::new(py);
         frame.set_item("tick", self.world.tick)?;
-        let bounds = &self.world.live_bounds;
-        frame.set_item("live_bounds", [bounds.min_x, bounds.min_y, bounds.max_x, bounds.max_y])?;
         frame.set_item("zone_radius", self.world.zone_radius)?;
         frame.set_item("is_shrinking", self.world.is_shrinking())?;
         frame.set_item("boundary_shrinking", self.world.sd_shrinking)?;
@@ -455,10 +412,8 @@ impl SimCore {
     }
 
     #[setter(powerups_enabled)]
-    fn set_powerups_enabled_prop(&mut self, enabled: bool) -> PyResult<()> {
-        validate_duel(self.obs_dim, None, Some(enabled), None)?;
+    fn set_powerups_enabled_prop(&mut self, enabled: bool) {
         self.world.set_powerups_enabled(enabled);
-        Ok(())
     }
 
     #[getter]
@@ -467,16 +422,12 @@ impl SimCore {
     }
 
     #[setter(merged_dash_slash)]
-    fn set_merged_dash_slash_prop(&mut self, enabled: bool) -> PyResult<()> {
-        validate_duel(self.obs_dim, None, None, Some(enabled))?;
+    fn set_merged_dash_slash_prop(&mut self, enabled: bool) {
         self.world.merged_dash_slash = enabled;
-        Ok(())
     }
 
-    fn set_merged_dash_slash(&mut self, enabled: bool) -> PyResult<()> {
-        validate_duel(self.obs_dim, None, None, Some(enabled))?;
+    fn set_merged_dash_slash(&mut self, enabled: bool) {
         self.world.merged_dash_slash = enabled;
-        Ok(())
     }
 
     fn get_player_stats<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
@@ -1018,10 +969,8 @@ impl SimCore {
     }
 
     /// Toggle powerup book spawning on/off (clears uncollected books when disabled).
-    fn set_powerups_enabled(&mut self, enabled: bool) -> PyResult<()> {
-        validate_duel(self.obs_dim, None, Some(enabled), None)?;
+    fn set_powerups_enabled(&mut self, enabled: bool) {
         self.world.set_powerups_enabled(enabled);
-        Ok(())
     }
 
     /// Parity hook: set boomerang slot state from a Python dict (pd units).
@@ -1460,9 +1409,9 @@ struct EnvSlot {
     bot_types: [i32; NUM_PLAYERS],
     bots: [RustBotState; NUM_PLAYERS],
     last_obs: [f32; NUM_PLAYERS * OBS_DIM_V2],
-    /// Per-agent obs stride for v1, v2 or v3.
+    /// Per-agent obs stride: OBS_DIM (v1) or OBS_DIM_V2.
     obs_dim: usize,
-    /// v1 obs for built-in Rust bots when the env emits v2 or v3 (bots read v1 indices).
+    /// v1 obs for built-in Rust bots when the env emits v2 (bots read v1 indices).
     bot_obs: [f32; NUM_PLAYERS * OBS_DIM],
     meta_rng: ChaCha8Rng,
     ep_counter: u64,
@@ -1556,7 +1505,6 @@ impl VecSimCore {
         obs_version: u32,
     ) -> PyResult<Self> {
         let obs_dim = obs_dim_for_version(obs_version)?;
-        validate_duel(obs_dim, Some(active_players), Some(powerups_enabled), Some(merged_dash_slash))?;
         if num_envs == 0 {
             return Err(PyValueError::new_err("num_envs must be >= 1"));
         }
@@ -1573,9 +1521,7 @@ impl VecSimCore {
             let def: ArenaDef = serde_json::from_str(raw)
                 .map_err(|e| PyValueError::new_err(format!("Invalid arena JSON #{i}: {e}")))?;
             arena_ids.push(def.id.clone());
-            let arena = Arena::from_def(def);
-            check_v3_arena(obs_dim, &arena)?;
-            arenas.push(Arc::new(arena));
+            arenas.push(Arc::new(Arena::from_def(def)));
         }
 
         let arena_pool: Vec<usize> = (0..arenas.len()).collect();
@@ -1591,7 +1537,6 @@ impl VecSimCore {
             );
             world.set_powerups_enabled(powerups_enabled);
             world.merged_dash_slash = merged_dash_slash;
-            world.duel = (obs_dim == OBS_DIM_V3).then(Box::default);
 
             let bots = std::array::from_fn(|s| {
                 RustBotState::new(splitmix64(
@@ -1695,10 +1640,8 @@ impl VecSimCore {
                     }
                 }
             }
-            for slot in &mut self.slots {
-                slot.refresh_bot_obs();
-            }
         }
+
         if actions.is_c_contiguous() {
             let slice = actions.as_slice()?;
             self.act_staging.copy_from_slice(slice);
@@ -1714,9 +1657,6 @@ impl VecSimCore {
             }
         }
 
-        if self.obs_dim == OBS_DIM_V3 {
-            validate_v3_actions(&self.act_staging)?;
-        }
         let arenas = &self.arenas;
         let arena_pool = &self.arena_pool;
         let auto_reset = self.auto_reset;
@@ -1895,7 +1835,6 @@ impl VecSimCore {
         powerups_enabled: Option<bool>,
         merged_dash_slash: Option<bool>,
     ) -> PyResult<Bound<'py, PyArray3<f32>>> {
-        validate_duel(self.obs_dim, active_players, powerups_enabled, merged_dash_slash)?;
         let n = self.slots.len();
         if let Some(ref s) = seeds {
             if s.len() != n {
@@ -1967,7 +1906,6 @@ impl VecSimCore {
         powerups_enabled: Option<bool>,
         merged_dash_slash: Option<bool>,
     ) -> PyResult<Bound<'py, PyArray2<f32>>> {
-        validate_duel(self.obs_dim, active_players, powerups_enabled, merged_dash_slash)?;
         if env_idx >= self.slots.len() {
             return Err(PyValueError::new_err(format!(
                 "env_idx {env_idx} out of range 0..{}",
@@ -2064,8 +2002,7 @@ impl VecSimCore {
         active_players: Option<usize>,
         powerups_enabled: Option<bool>,
         merged_dash_slash: Option<bool>,
-    ) -> PyResult<()> {
-        validate_duel(self.obs_dim, active_players, powerups_enabled, merged_dash_slash)?;
+    ) {
         for slot in &mut self.slots {
             if let Some(ap) = active_players {
                 slot.world.active_players = ap.clamp(1, NUM_PLAYERS);
@@ -2077,7 +2014,6 @@ impl VecSimCore {
                 slot.world.merged_dash_slash = m;
             }
         }
-        Ok(())
     }
 
     fn get_observations<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f32>>> {
@@ -2156,7 +2092,6 @@ fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("MAX_BOOKS", MAX_BOOKS)?;
     m.add("OBS_DIM", OBS_DIM)?;
     m.add("OBS_DIM_V2", OBS_DIM_V2)?;
-    m.add("OBS_DIM_V3", OBS_DIM_V3)?;
     m.add("V2_OPP_OFF", V2_OPP_OFF)?;
     m.add("V2_OPP_FIELDS", V2_OPP_FIELDS)?;
     m.add("V2_DISC_OFF", V2_DISC_OFF)?;

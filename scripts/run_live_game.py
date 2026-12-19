@@ -3,7 +3,7 @@
 
 Connects to `BfuBridge` (`127.0.0.1:17777` by default), loads up to 6 submitted
 agents (`.onnx`, CPU `.pt`, `.npz`, Python `module:Class`, `file.py[:Class]`, or
-built-in bots), converts live 60 Hz Unity tick snapshots into v1, v2 or v3
+built-in bots), converts live 60 Hz Unity tick snapshots into v1 or v2
 observations via `training/bridge_obs.py`, executes agent inference with `< 5.0 ms`
 latency telemetry, and sends `BfuBridge` action commands.
 
@@ -365,15 +365,7 @@ class MockBfuBridgeServer:
             else:
                 broken_props_payload.append({"id": pid_s})
 
-        boundary = {}
-        if "live_bounds" in snap:
-            x0, y0, x1, y1 = snap["live_bounds"]
-            boundary["boundary_center"] = arena_pos_to_unity_wu(
-                (x0+x1)/2, (y0+y1)/2, arena_dict, wu_per_pd=wu
-            )
-            boundary["boundary_size"] = [(x1-x0)*wu, (y1-y0)*wu]
         return {
-            **boundary,
             "type": "tick",
             "tick": tick,
             "round": round_num,
@@ -812,8 +804,6 @@ def run_live_session(
         agent = load_agent(spec)
         if hasattr(agent, "reset") and callable(agent.reset):
             agent.reset()
-        if agent_obs_version(agent) == 3 and (total_players != 2 or delay_ticks != 3 or powerups):
-            raise ValueError("Week 1 requires two players, three ticks of delay and no power-ups")
         agents_by_slot[slot] = agent
         telemetry[slot] = SlotTelemetry(slot=slot, label=spec)
         prev_states[slot] = {"dash": False, "attack": False, "throw_held": False}
@@ -940,12 +930,7 @@ def run_live_session(
             last_tick_num = tick
             if need_map_info:
                 for agent in agents_by_slot.values():
-                    if agent_obs_version(agent) == 3:
-                        from bfu_sim.week1 import build_v3_arena
-
-                        call_round_start(agent, build_v3_arena(arena_dict))
-                    else:
-                        call_round_start(agent, map_info)
+                    call_round_start(agent, map_info)
                 need_map_info = False
             map_state: dict[str, Any] | None = None
 
@@ -956,7 +941,7 @@ def run_live_session(
                 t0 = time.perf_counter_ns()
                 version = agent_obs_version(agent)
                 obs = converter.build_obs(msg, slot, obs_version=version)
-                if version != 3 and wants_map_state(agent):
+                if wants_map_state(agent):
                     if map_state is None:
                         zone = converter.last_zone_radius_norm
                         map_state = map_state_from_bridge_tick(msg, map_info, converter, zone)
