@@ -539,7 +539,8 @@ def main() -> None:
         pool = SnapshotPool(copy.deepcopy(policy), device, max_size=args.snapshot_max, seed=args.seed)
         if args.pool_ckpts:
             for ck in args.pool_ckpts:
-                tmp = AllenPolicy.from_checkpoint(ck, obs_dim=env.obs_dim, device=device, actor_only=True)  # D50
+                from allen_bot.snapshot import pool_member
+                tmp = pool_member(ck, obs_dim=env.obs_dim, device=device)  # D50; D68 'aimbot:1.0' = scripted member
                 pool.add_net(tmp)
                 print(f"pool: frozen opponent {ck}", flush=True)
             if args.pool_weights:

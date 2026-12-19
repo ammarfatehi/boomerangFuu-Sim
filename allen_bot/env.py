@@ -151,6 +151,7 @@ class AllenVecEnv:
         self.snapshot_prob = float(snapshot_prob)
         self.is_snap = np.zeros((num_envs, 6), dtype=bool)  # seat driven by a frozen past policy
         self.snap_idx = np.zeros((num_envs, 6), dtype=np.int64)
+        self.script_idx = np.full((num_envs, 6), -1, dtype=np.int64)  # D68: pool index of a scripted member
         self.snap_act = np.zeros((num_envs, 6, 5), dtype=np.float32)
         for e in range(num_envs):
             self._draw_opponents(e)
@@ -194,10 +195,19 @@ class AllenVecEnv:
             self.pool.ensure_state(self.N)
             self.pool.reset_env(e)
         for s in self.opp_seats:
+            self.script_idx[e, s] = -1
             self.is_snap[e, s] = use_pool and self.rng.random() < self.snapshot_prob
             if self.is_snap[e, s]:
+                k = self.pool.sample_index()
+                m = self.pool.nets[k]
+                if getattr(m, "kind", None) == "aimbot":  # D68 scripted pool member: env-driven aimbot
+                    self.is_snap[e, s] = False
+                    self.script_idx[e, s] = k
+                    self.bot_types[e, s] = OPP_AIMBOT
+                    self.aimbot_bucket[e, s] = int(np.argmin(np.abs(self.aimbot_skills - m.skill)))
+                    continue
                 self.bot_types[e, s] = OPP_AIMBOT  # code 0 = python-driven seat
-                self.snap_idx[e, s] = self.pool.sample_index()
+                self.snap_idx[e, s] = k
                 continue
             kind = self.rng.choice(3, p=self.opp_mix)
             self.bot_types[e, s] = (OPP_AIMBOT, OPP_CHASER, OPP_SPAMMER)[kind]
@@ -438,6 +448,8 @@ class AllenVecEnv:
                     for _s in self.opp_seats:
                         if self.is_snap[e, _s]:
                             self.pool.record(int(self.snap_idx[e, _s]), _w)
+                        elif self.script_idx[e, _s] >= 0:
+                            self.pool.record(int(self.script_idx[e, _s]), _w)
                 self.info_buf.append({
                     "win": float(winner[e] in range(L)),
                     "env": int(e),
