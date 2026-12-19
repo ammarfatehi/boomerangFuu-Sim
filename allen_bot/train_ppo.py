@@ -415,6 +415,8 @@ def main() -> None:
     ap.add_argument("--rehearse-free-move", type=float, default=0.0, help="D63: no rehearsal KL on the move head when the route distance exceeds this (pd)")
     ap.add_argument("--route-throw-far", type=float, default=0.0, help="D64: imitation pulls throw-hold to 0 beyond this route distance (pd)")
     ap.add_argument("--route-far", type=float, default=6.0, help="D62: route imitation only when the route distance exceeds this (pd)")
+    ap.add_argument("--bait-whiff", type=float, default=0.0, help="D70: reward when an enemy's slash ends within 7 of us and we're unhurt")
+    ap.add_argument("--bait-punish", type=float, default=0.0, help="D70: extra reward per kill of an enemy on cooldown")
     ap.add_argument("--vuln-death", type=float, default=0.0, help="D67: extra reward on death while own slash/dash is on cooldown (e.g. -0.1)")
     ap.add_argument("--slash-bonus", type=float, default=0.0, help="D61: reward when a hinted slash breaks a crate / hits a switch")
     ap.add_argument("--dash-cost", type=float, default=0.0, help="D61: reward cost per decision with dash pressed")
@@ -488,6 +490,8 @@ def main() -> None:
         dash_cost=args.dash_cost,
         slash_bonus=args.slash_bonus,
         vuln_death=args.vuln_death,
+        bait_whiff=args.bait_whiff,
+        bait_punish=args.bait_punish,
         arena_jsons=((scenario_jsons(args.scenarios) if args.scenarios else [])
                      + (zone_drill_jsons(args.zone_drills) if args.zone_drills else [])) or None,
     )
@@ -728,7 +732,7 @@ def main() -> None:
                 **{f"loss/{k}": v for k, v in upd_stats.items()},
             }
             if recent:
-                for k in ("win", "learner_return", "kills", "throws", "parries"):
+                for k in ("win", "learner_return", "kills", "throws", "parries", "baits", "punish_kills", "vuln_deaths"):
                     rec[f"train/{k}"] = float(np.mean([r[k] for r in recent if k in r]))
                 tot_d = sum(r.get("deaths", 0.0) for r in recent)
                 tot_ud = sum(r.get("unarmed_deaths", 0.0) for r in recent)
@@ -758,7 +762,7 @@ def main() -> None:
                 print(json.dumps({k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()}), flush=True)
             elif update % 5 == 0 or update == 1:
                 summary = {k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()
-                           if k in ("step", "update", "sps", "train/win", "train/kills", "train/learner_return",
+                           if k in ("step", "update", "sps", "train/win", "train/kills", "train/baits", "train/punish_kills", "train/learner_return",
                                     "loss/alive_frac", "loss/approx_kl", "loss/lr", "loss/entropy",
                                     "loss/explained_variance", "loss/v_loss", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc")}
                 print(json.dumps(summary), flush=True)

@@ -76,6 +76,8 @@ class AllenVecEnv:
         dash_cost: float = 0.0,
         slash_bonus: float = 0.0,
         vuln_death: float = 0.0,
+        bait_whiff: float = 0.0,
+        bait_punish: float = 0.0,
         arena_jsons: list[str] | None = None,
     ) -> None:
         self.active_players = int(active_players)
@@ -109,6 +111,10 @@ class AllenVecEnv:
         self.path_feats = False
         self.zone_shaping = float(zone_shaping)
         self.bias_dir = (os.environ.get("ALLEN_BIAS_DIR") == "1") if bias_dir is None else bool(bias_dir)  # D61: path vector = route to zone in SD, else to nearest enemy
+        self.bait_whiff = float(bait_whiff)  # D70 bait exploiter: enemy slash ends near us and we're unhurt
+        self.bait_punish = float(bait_punish)  # D70: extra per kill of an enemy whose slash/dash was on cooldown
+        self.ep_baits = np.zeros((num_envs, learner_seats), dtype=np.int64)
+        self.ep_punish = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.vuln_death = float(vuln_death)  # D67: extra cost for dying while our own slash/dash is on cooldown
         self.slash_bonus = float(slash_bonus)  # D61: paid when a hinted slash breaks a crate / hits a switch
         self.dash_cost = float(dash_cost)  # D61: tiny cost per decision with dash pressed
@@ -425,6 +431,8 @@ class AllenVecEnv:
             live = ~ended
             was_armed = self.obs[:, :L, 6] > 0.5
             was_vuln = (self.priv.slash_cd[:, :L] > 0.0) | (self.priv.dash_cd[:, :L] > 0.0)
+            opp_slash0 = self.obs[:, :, 10] > 0.5
+            opp_vuln0 = (self._opp_slash_cd > 0.0) | (self._opp_dash_cd > 0.0)
             was_oob = self.oob_side[:, :L, 5] > 0.5  # D57: outside the live zone just before this tick
             was_sd = self.oob_side[:, 0, 4] > 0.5  # sudden death shrinking
             obs2, _r, alive2, done, trunc, winner, stats, final_obs = self._tick(a5 * live[:, None, None], wh)
@@ -451,6 +459,18 @@ class AllenVecEnv:
             if self.vuln_death:
                 sparse_r += self.vuln_death * (tick_died & was_vuln)
             self.ep_deaths += tick_died.astype(np.int64)
+            if self.bait_whiff or self.bait_punish:  # D70 bait exploiter terms
+                _wh = wh[:, None, :] * 0.5
+                pos = obs2[:, :, 0:2] * _wh
+                d = np.linalg.norm(pos[:, None, L:, :] - pos[:, :L, None, :], axis=-1)  # (N, L, opp)
+                ended_sl = (opp_slash0 & ~(obs2[:, :, 10] > 0.5))[:, L:] & alive2[:, L:]
+                me_ok = alive_now & alive2[:, :L] & ~tick_died
+                whiff = me_ok & (ended_sl[:, None, :] & (d < 7.0)).any(-1)
+                opp_died_vuln = ((stats[:, L:, 2] > 0) & opp_vuln0[:, L:]).any(-1)
+                punish = alive_now & (stats[:, :L, 0] > 0) & opp_died_vuln[:, None]
+                self.ep_baits += np.where(live[:, None], whiff, 0)
+                self.ep_punish += np.where(live[:, None], punish, 0)
+                sparse_r += np.where(live[:, None], self.bait_whiff * whiff + self.bait_punish * punish, 0.0)
             self.ep_unarmed_deaths += (tick_died & ~was_armed).astype(np.int64)
             self.ep_zone_deaths += (tick_died & was_oob).astype(np.int64)
             self.ep_sd |= was_sd & live
@@ -478,6 +498,8 @@ class AllenVecEnv:
                     "deaths": float(self.ep_deaths[e].sum()),
                     "zone_deaths": float(self.ep_zone_deaths[e].sum()),
                     "vuln_deaths": float(self.ep_vuln_deaths[e].sum()),
+                    "baits": float(self.ep_baits[e].sum()),
+                    "punish_kills": float(self.ep_punish[e].sum()),
                     "reached_sd": float(self.ep_sd[e]),
                     "idle_far": float(self.ep_idle[e].sum() / max(1, self.ep_alive_dec[e].sum())),
                 })
@@ -491,6 +513,8 @@ class AllenVecEnv:
                 self.ep_unarmed_deaths[e] = 0
                 self.ep_zone_deaths[e] = 0
                 self.ep_vuln_deaths[e] = 0
+                self.ep_baits[e] = 0
+                self.ep_punish[e] = 0
                 self.ep_sd[e] = False
                 self._draw_opponents(e)
             self.alive = np.where(fin[:, None], self.alive, np.where(live[:, None], alive2[:, :L], self.alive))
