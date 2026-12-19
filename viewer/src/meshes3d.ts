@@ -736,6 +736,7 @@ export function buildArena3D(arena: ArenaData): {
     color: new THREE.Color(biome.wallTopHex),
     roughness: 0.55,
   });
+  const movingTopMat = new THREE.MeshStandardMaterial({ color: 0x4b56a0, roughness: 0.55 });
   const grassCapMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(biome.grassCapHex),
     roughness: 0.72,
@@ -853,7 +854,8 @@ export function buildArena3D(arena: ArenaData): {
             ? 1.52
             : 1.32;
     const geo = buildExtrudedShapeGeometry(wall, wallHeight, 0.1);
-    const mesh = new THREE.Mesh(geo, [wallTopMat, wallSideMat]);
+    // sliding walls have a darker indigo top in the real game (sampled #46529b vs #777cb6)
+    const mesh = new THREE.Mesh(geo, [isMoving ? movingTopMat : wallTopMat, wallSideMat]);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
 
@@ -885,32 +887,76 @@ export function buildArena3D(arena: ArenaData): {
     if (isMoving && wall.type === 'obb') movingWallMeshes.set(wallIdx, mesh);
   }
 
-  // 2b. Switches: a floor button on each switch collider
+  // 2b. Switches: the game's wall lever (Switch.cs: "LeverSwitch/Lever"). A tan block on the wall face,
+  // a pink stick angled out along the switch's `up` and a cyan knob (colours sampled from the real game).
+  // The renderer swings the stick while the switch's cooldown runs (Animator bool "Activated").
+  const leverBoxMat = new THREE.MeshStandardMaterial({ color: 0xd7b4a1, roughness: 0.7 });
+  const leverStickMat = new THREE.MeshStandardMaterial({ color: 0xdbb0c2, roughness: 0.6 });
   for (const sw of arena.switches ?? []) {
-    const cs = getShapeCenterAndSize(sw.shape);
-    const obj = createReplicaHazardMesh('floor_switch', { width: cs.w, depth: cs.d, radius: Math.max(0.35, cs.r) });
-    obj.position.set(cs.cx, 0, -cs.cy);
-    obj.rotation.y = cs.angle;
-    group.add(obj);
-    switchMeshes.push(obj);
+    const lever = new THREE.Group();
+    lever.position.set(sw.x, 0, -sw.y);
+    lever.rotation.y = Math.atan2(sw.up_y ?? 0, sw.up_x ?? 1); // local +X = up
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.8, 0.78), leverBoxMat);
+    box.position.set(0.12, 0.62, 0);
+    box.castShadow = true;
+    lever.add(box);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.5), leverBoxMat);
+    plinth.position.set(0.12, 0.15, 0);
+    lever.add(plinth);
+    const pivot = new THREE.Group();
+    pivot.position.set(0.3, 0.62, 0);
+    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.62, 10), leverStickMat);
+    stick.rotation.z = -Math.PI / 2 + 0.12; // lies along +X, tipped up a little
+    stick.position.set(0.31, 0.04, 0);
+    pivot.add(stick);
+    const knobMat = new THREE.MeshStandardMaterial({ color: 0x75e7f8, emissive: 0x75e7f8, emissiveIntensity: 0.15, roughness: 0.4 });
+    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.2, 18), knobMat);
+    knob.rotation.z = -Math.PI / 2;
+    knob.position.set(0.66, 0.08, 0);
+    knob.castShadow = true;
+    pivot.add(knob);
+    pivot.rotation.y = 0.32; // rest pose: angled to one side; flips while activated
+    lever.add(pivot);
+    lever.scale.setScalar(1.5); // real lever block is about as tall as the wall
+    lever.userData.pivot = pivot;
+    lever.userData.knobMat = knobMat;
+    group.add(lever);
+    switchMeshes.push(lever);
   }
 
-  // 2c. Teleportal gates: a glowing violet slab filling each portal collider
+  // 2c. Teleportals: a translucent cyan zigzag "lightning" curtain across each portal gap, with a soft glow.
   for (const tp of arena.teleportals ?? []) {
     const cs = getShapeCenterAndSize(tp.shape);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xa78bfa,
-      emissive: 0x7c3aed,
-      emissiveIntensity: 0.8,
-      transparent: true,
-      opacity: 0.72,
-      roughness: 0.3,
+    const len = Math.max(cs.w, cs.d);
+    const along = cs.w >= cs.d ? cs.angle : cs.angle + Math.PI / 2;
+    const gate = new THREE.Group();
+    gate.position.set(cs.cx, 0, -cs.cy);
+    gate.rotation.y = along;
+    const boltMat = new THREE.MeshStandardMaterial({
+      color: 0x2fe6ff, emissive: 0x2fe6ff, emissiveIntensity: 0.9, transparent: true, opacity: 0.85,
+      depthWrite: false, side: THREE.DoubleSide,
     });
-    const gate = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.2, cs.w), 1.5, Math.max(0.2, cs.d)), mat);
-    gate.position.set(cs.cx, 0.75, -cs.cy);
-    gate.rotation.y = cs.angle;
+    const pts: [number, number][] = [];
+    const n = 5;
+    for (let i = 0; i <= n; i++) pts.push([-len / 2 + (len * i) / n, i % 2 === 0 ? 0.2 : 1.45]);
+    for (let i = 0; i < n; i++) {
+      const [x0, y0] = pts[i];
+      const [x1, y1] = pts[i + 1];
+      const segLen = Math.hypot(x1 - x0, y1 - y0);
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.13, 0.05), boltMat);
+      seg.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0);
+      seg.rotation.z = Math.atan2(y1 - y0, x1 - x0);
+      gate.add(seg);
+    }
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0x8ff7ff, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.6), glowMat);
+    glow.position.y = 0.8;
+    gate.add(glow);
     group.add(gate);
-    teleportalMats.push(mat);
+    teleportalMats.push(boltMat);
   }
 
   // 3. Breakable props (biome-tinted crates, terracotta pots, bushes, carts, buckets, planters)
