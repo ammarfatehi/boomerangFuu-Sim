@@ -51,7 +51,7 @@ class MickBot:
     obs_version = 2
 
     def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = False,
-                 throw: bool = True, seed: int = 0) -> None:
+                 throw: bool = False, seed: int = 0) -> None:
         self.reach = float(reach)
         self.close_reach = float(close_reach)  # centre-to-centre distance a slash surely hits (lunge + range)
         self.parry_t = float(parry_t)
