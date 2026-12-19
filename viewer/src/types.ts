@@ -88,6 +88,12 @@ export interface ArenaData {
   box_center_wu?: [number, number];
   /** Optional runtime-attached biome hint from data/arenas/manifest.json */
   biome?: BiomeId;
+  /** Sliding walls: `wall_index` into solid_walls; the frame's `moving_walls` gives each one's live centre. */
+  moving_walls?: { wall_index: number; positions: Point2D[] }[];
+  /** Pressure switches (hit by a slash or disc) that toggle the moving walls. */
+  switches?: { x: number; y: number; shape: ArenaShape; cooldown: number; targets: number[] }[];
+  /** Teleportal gates: entering one shape puts you at the other's exit. */
+  teleportals?: { shape: ArenaShape; exit_x: number; exit_y: number }[];
 }
 
 export interface ReplicaHatDef {
@@ -231,6 +237,10 @@ export interface FrameSnapshot {
   powerups: PowerupBookSnapshot[];
   broken_prop_ids: string[];
   events: SimEvent[];
+  /** Live centre of each sliding wall (same order as arena.moving_walls). */
+  moving_walls?: { wall_index: number; x: number; y: number; state?: string }[];
+  /** Seconds left on each switch's re-trigger cooldown (> 0 right after it was hit). */
+  switch_cooldowns?: number[];
 }
 
 export interface ReplayData {

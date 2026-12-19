@@ -632,12 +632,22 @@ export function buildArena3D(arena: ArenaData): {
   biome: BiomePalette;
   propMeshes: Map<string, THREE.Object3D>;
   waterMeshes: THREE.Mesh[];
+  /** Sliding-wall meshes keyed by solid_walls index; the renderer moves them to each frame's positions. */
+  movingWallMeshes: Map<number, THREE.Object3D>;
+  /** One per arena.switches entry (same order); the renderer presses it while its cooldown runs. */
+  switchMeshes: THREE.Object3D[];
+  /** Glowing teleportal gate materials, pulsed by the renderer. */
+  teleportalMats: THREE.MeshStandardMaterial[];
   dispose: () => void;
 } {
   const biome = getArenaBiome(arena, arena.biome);
   const group = new THREE.Group();
   const propMeshes = new Map<string, THREE.Object3D>();
   const waterMeshes: THREE.Mesh[] = [];
+  const movingWallMeshes = new Map<number, THREE.Object3D>();
+  const switchMeshes: THREE.Object3D[] = [];
+  const teleportalMats: THREE.MeshStandardMaterial[] = [];
+  const movingIdx = new Set((arena.moving_walls ?? []).map((mw) => mw.wall_index));
   const disposableTex: THREE.Texture[] = [];
 
   const w = arena.bounds.max_x - arena.bounds.min_x;
@@ -738,8 +748,10 @@ export function buildArena3D(arena: ArenaData): {
   const tuftMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(biome.tuftHex), roughness: 0.7 });
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x8b6f5c, roughness: 0.65 });
 
-  for (const wall of arena.solid_walls) {
-    const kind = classifyWallShape(wall, biome.kind);
+  for (const [wallIdx, wall] of arena.solid_walls.entries()) {
+    // Sliding walls look like the arena's other walls (the sim moves them; see renderer3d).
+    const isMoving = movingIdx.has(wallIdx);
+    const kind = isMoving ? 'wall' : classifyWallShape(wall, biome.kind);
     const cs = getShapeCenterAndSize(wall);
 
     // Rich themed replica prop/hazard walls from props3d.ts
@@ -870,6 +882,35 @@ export function buildArena3D(arena: ArenaData): {
     }
 
     group.add(mesh);
+    if (isMoving && wall.type === 'obb') movingWallMeshes.set(wallIdx, mesh);
+  }
+
+  // 2b. Switches: a floor button on each switch collider
+  for (const sw of arena.switches ?? []) {
+    const cs = getShapeCenterAndSize(sw.shape);
+    const obj = createReplicaHazardMesh('floor_switch', { width: cs.w, depth: cs.d, radius: Math.max(0.35, cs.r) });
+    obj.position.set(cs.cx, 0, -cs.cy);
+    obj.rotation.y = cs.angle;
+    group.add(obj);
+    switchMeshes.push(obj);
+  }
+
+  // 2c. Teleportal gates: a glowing violet slab filling each portal collider
+  for (const tp of arena.teleportals ?? []) {
+    const cs = getShapeCenterAndSize(tp.shape);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xa78bfa,
+      emissive: 0x7c3aed,
+      emissiveIntensity: 0.8,
+      transparent: true,
+      opacity: 0.72,
+      roughness: 0.3,
+    });
+    const gate = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.2, cs.w), 1.5, Math.max(0.2, cs.d)), mat);
+    gate.position.set(cs.cx, 0.75, -cs.cy);
+    gate.rotation.y = cs.angle;
+    group.add(gate);
+    teleportalMats.push(mat);
   }
 
   // 3. Breakable props (biome-tinted crates, terracotta pots, bushes, carts, buckets, planters)
@@ -902,6 +943,9 @@ export function buildArena3D(arena: ArenaData): {
     biome,
     propMeshes,
     waterMeshes,
+    movingWallMeshes,
+    switchMeshes,
+    teleportalMats,
     dispose: () => {
       disposableTex.forEach((t) => t.dispose());
     },

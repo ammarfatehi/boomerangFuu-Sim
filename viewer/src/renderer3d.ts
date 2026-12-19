@@ -118,6 +118,9 @@ export class ArenaRenderer3D {
   private arenaDispose: (() => void) | null = null;
   private propMeshes: Map<string, THREE.Object3D> = new Map();
   private waterMeshes: THREE.Mesh[] = [];
+  private movingWallMeshes: Map<number, THREE.Object3D> = new Map();
+  private switchMeshes: THREE.Object3D[] = [];
+  private teleportalMats: THREE.MeshStandardMaterial[] = [];
   private loadedArenaKey = '';
 
   private fighters: Map<number, FighterRig> = new Map();
@@ -622,6 +625,8 @@ export class ArenaRenderer3D {
     for (const wm of this.waterMeshes) {
       (wm.material as THREE.MeshStandardMaterial).emissiveIntensity = shimmer;
     }
+    const portalGlow = 0.65 + Math.sin(this.animTime * 4.2) * 0.25;
+    for (const m of this.teleportalMats) m.emissiveIntensity = portalGlow;
   }
 
   private ensureArenaLoaded(arena: ArenaData): void {
@@ -638,6 +643,9 @@ export class ArenaRenderer3D {
     this.arenaDispose = built.dispose;
     this.propMeshes = built.propMeshes;
     this.waterMeshes = built.waterMeshes;
+    this.movingWallMeshes = built.movingWallMeshes;
+    this.switchMeshes = built.switchMeshes;
+    this.teleportalMats = built.teleportalMats;
     this.scene.add(this.arenaGroup);
 
     // Apply biome-specific sky, fog, lighting, and seamless outer meadow / misty water / clouds
@@ -802,6 +810,17 @@ export class ArenaRenderer3D {
     for (const [id, mesh] of this.propMeshes.entries()) {
       mesh.visible = !brokenSet.has(id);
     }
+
+    // 1b. Sliding walls follow the sim; switches sink while their cooldown runs (just hit).
+    for (const mw of frame.moving_walls ?? []) {
+      const mesh = this.movingWallMeshes.get(mw.wall_index);
+      if (mesh) mesh.position.set(mw.x, mesh.position.y, -mw.y);
+    }
+    const cds = frame.switch_cooldowns ?? [];
+    this.switchMeshes.forEach((sw, i) => {
+      const pressed = (cds[i] ?? 0) > 0;
+      sw.scale.y = pressed ? 0.45 : 1;
+    });
 
     // 2. Update fighters
     const activeCount = opts.activePlayers ?? frame.players.length;
