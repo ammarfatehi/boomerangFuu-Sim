@@ -415,7 +415,8 @@ class AllenVecEnv:
                 k_all = stats[:, :, 0].astype(np.float32)
                 tick_r += self.cfg.opp_kill * (k_all.sum(1, keepdims=True) - k_all[:, :L])
             alive_now = self.alive & live[:, None]
-            sparse_r += np.where(alive_now | won, tick_r, 0.0)
+            # D68: kills scored after we died (boomerang still flying) still count in the game, so pay them
+            sparse_r += np.where(alive_now | won, tick_r, np.where(live[:, None], self.cfg.kill * stats[:, :L, 0].astype(np.float32), 0.0))
             self.ep_kills += np.where(live[:, None], stats[:, :L, 0], 0)
             self.ep_throws += np.where(alive_now, stats[:, :L, 12], 0)
             self.ep_parries += np.where(alive_now, stats[:, :L, 8], 0)
@@ -475,6 +476,7 @@ class AllenVecEnv:
         alive_end = self.alive & ~ended[:, None]
         phi0 = np.where(alive_start.reshape(-1), potential(obs_start, np.repeat(wh, L, 0), self.cfg), 0.0)
         phi1 = np.where(alive_end.reshape(-1), potential(end_obs.reshape(-1, self.raw_obs_dim), np.repeat(wh, L, 0), self.cfg), 0.0)
+        _hold = (died & ~ended[:, None]).reshape(-1)  # D68: dying must not cash in a negative potential
         idle_r = np.zeros((N, L), dtype=np.float32)
         if self.nav is not None:
             end_flat = end_obs.reshape(-1, self.raw_obs_dim)
@@ -491,6 +493,7 @@ class AllenVecEnv:
             self.ep_idle += idle
             self.ep_alive_dec += alive_start
             idle_r = -self.cfg.idle_pen * idle.astype(np.float32)
+        phi1 = np.where(_hold, phi0 / self.cfg.gamma, phi1)
         shaped = (self.cfg.gamma * phi1 - phi0).reshape(N, L) * self.shaping_scale
         if self.slash_bonus and self.path_feats and self._feat_obs is not None:
             _, _sw1, _pb1 = (np.asarray(x) for x in self.vec.get_map_dynamic())
@@ -499,7 +502,7 @@ class AllenVecEnv:
             idle_r = idle_r + self.slash_bonus * (_hint & (a5[:, :, 4] > 0.5) & ev[:, None])
         if self.dash_cost:
             idle_r = idle_r - self.dash_cost * (a5[:, :, 3] > 0.5)
-        r = np.where(alive_start, sparse_r + shaped + idle_r, 0.0)
+        r = np.where(alive_start, sparse_r + shaped + idle_r, sparse_r)  # dead rows carry only post-death kill pay
         terminal = alive_start & (died | ended[:, None])
         truncated = np.zeros_like(terminal)
         mask = alive_start
