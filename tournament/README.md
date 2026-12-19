@@ -18,7 +18,8 @@ Your own private bots live in the bot registry `~/.bfu/bots.json` (`--local`; en
 | `ffa` | pods of up to 6 (everyone if ≤ 6), one match per arena: sim `rounds_per_match` rounds, live first to `score_goal` | sim: a point per kill; live: match wins, then game points (kills) |
 | `bracket` | single-elim 1v1, first to `rounds_to_win`; `--seed-from <duel results dir>` seeds it | champion |
 
-Seats rotate every round and the arena rotates through `arenas` per match.
+Seats rotate every round and the arena rotates through `arenas` per match. The 2026-12-20 event plays
+`rooms`, `maze` and `enclosed` only (see RELEASE.md).
 
 ## Backends
 - `sim`: Rust sim, fast; saves replays to `<out>/replays/` for `viewer/`. Each player starts up to `game.spawn_jitter` arena

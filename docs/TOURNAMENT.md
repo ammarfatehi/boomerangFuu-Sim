@@ -15,7 +15,9 @@ streamed live with the game's own round flow.
 Scoring follows the real game: **a point per kill** in every FFA (sim and real game), powerups off, homing on.
 `live.victory: "survival"` switches the real game to a point for the last one standing instead.
 Sudden death starts at 45 s, the same as in the simulator. A round still going at 100 s is skipped with no points.
-Maps rotate through the arena list in the event config.
+**Maps: `rooms`, `maze` and `enclosed`** (the game's LevelRooms, LevelMaze and LevelEnclosed), in every stage,
+sim and real game. Matches rotate through them in that order. These are the maps the simulator was
+validated on against real-game recordings, so train and test on them.
 
 Between stages we run 1000-game sim batches on screen, giving win rates with 95% intervals.
 

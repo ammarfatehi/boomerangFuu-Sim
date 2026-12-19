@@ -12,6 +12,12 @@
 
 `main` keeps moving; nothing from `main` lands here automatically.
 
+## Competition maps
+
+`rooms`, `maze` and `enclosed` (LevelRooms, LevelMaze, LevelEnclosed), for every stage in the sim and the
+real game. The event config's `arenas` list (from `tournament/example_config.json`) holds exactly these three.
+All other arenas in `data/arenas` stay available for training but are not played at the event.
+
 ## Using it
 
 ```

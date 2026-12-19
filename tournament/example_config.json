@@ -6,10 +6,10 @@
     {"name": "spammer", "owner": "builtin", "spec": "bot:spammer"},
     {"name": "random", "owner": "builtin", "spec": "bot:random"}
   ],
-  "arenas": ["rooms", "square", "temple", "island", "courtyard"],
+  "arenas": ["rooms", "maze", "enclosed"],
   "game": {"powerups": false, "homing": true, "max_ticks": 5400},
   "duel": {"rounds_to_win": 3, "games_per_pair": 2},
   "ffa": {"rounds_per_match": 5, "score_goal": 5},
   "bracket": {"rounds_to_win": 3},
-  "live": {"host": "127.0.0.1", "port": 17777, "victory": "survival", "sudden_death": 45, "round_cap": 100}
+  "live": {"host": "127.0.0.1", "port": 17777, "victory": "kills", "sudden_death": 45, "round_cap": 100}
 }
