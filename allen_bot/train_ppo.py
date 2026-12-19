@@ -631,6 +631,7 @@ def main() -> None:
             t_col = time.time()
             policy.eval()
             with torch.no_grad():
+                last_live = torch.full((B,), -1, dtype=torch.long, device=device)
                 for t in range(T):
                     obs_t = torch.as_tensor(obs_np, dtype=torch.float32, device=device)
                     b_obs[t] = obs_t
@@ -650,6 +651,14 @@ def main() -> None:
                     b_rews[t] = torch.as_tensor(rew_np, dtype=torch.float32, device=device)
                     b_terms[t] = torch.as_tensor(term_np, dtype=torch.bool, device=device)
                     b_masks[t] = torch.as_tensor(mask_np, dtype=torch.bool, device=device)
+                    # D68: post-death kill pay arrives on a dead row; credit it to that seat's last live step
+                    _m = b_masks[t]
+                    _post = (~_m) & (b_rews[t] != 0)
+                    if bool(_post.any()):
+                        _idx = torch.nonzero(_post & (last_live >= 0)).flatten()
+                        b_rews[last_live[_idx], _idx] += b_rews[t, _idx]
+                        b_rews[t, _post] = 0.0
+                    last_live = torch.where(_m, torch.full_like(last_live, t), last_live)
 
                 next_obs_t = torch.as_tensor(obs_np, dtype=torch.float32, device=device)
                 next_priv_t = (
