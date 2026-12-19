@@ -25,6 +25,8 @@ MEET_DASH = 4.0  # swing back at a dasher once it's this close (sim sweep: 3.5-4
 SLAM_RANGE = 6.5   # dash covers ~6.6 in 0.2 s
 SLAM_STUN = 0.42   # sim: a dash hit stuns the target 25 ticks
 DASH_SPEED = 33.0
+WALK_DODGE = 5.3  # seen 1 tick into their dash: started ~6 away -> sidestep on foot works (sim)
+KEEP_OUT = 6.5    # sim: a dash started 6+ away can be walked out of; closer can't
 DASH_RANGE = 8.5  # an enemy dash (6.6) plus a little: farther than this it can't body-slam us
 DODGE_WALL = 6.8  # dodge dash only where no wall is within a full dash length
 HOLD_WIN = 0.25  # start holding slash this long before we think it's back
@@ -300,6 +302,9 @@ class MickBot:
                 if closing > 8.0 and t_contact < 0.3:
                     perp = _n(np.array([-e["vel"][1], e["vel"][0]], np.float32))
                     away = -_n(e["rel"])
+                    if e["d"] > WALK_DODGE:  # still far: walking sideways escapes it and keeps our dash for the slam
+                        side = perp if float(np.dot(perp, -e["rel"])) >= 0 else -perp
+                        return self._why('1c0. SIDESTEP DASH') or out(self._repel(o, side))
                     for side in (perp, -perp, _n(perp + away), _n(-perp + away)):
                         if self._safe_dash(o, side, wall_min=DODGE_WALL):
                             self.stats["dash_dodge"] += 1
@@ -470,11 +475,12 @@ class MickBot:
             want = _n(tgt["rel"] + tgt["vel"] * 0.1)
             if not self._clear(me, me + tgt["rel"], PLAYER_R):  # wall between us: follow the walking route
                 want = _n(r[1:3]) if float(np.linalg.norm(r[1:3])) > 0 else want
+            # their dash is ready: inside ~6 a body-slam can't be walked out of (sim) and dodging costs our dash +
+            # a 0.55 s lock they punish (replays 014353, 015312). Stay out; slam them once their dash is spent.
+            their_dash_ready = DASH_LOCK - (t - self.e_dash_t.get(tgt["pid"], -9.0)) <= 0.05
+            if their_dash_ready and not tgt["stunned"] and tgt["d"] < KEEP_OUT:
+                return self._why('5. OUT OF DASH RANGE') or out(self._repel(o, -want))
             if not slash_ok or keep_parry:  # can't trade right now: hold just outside their reach
-                # their dash is ready and our slash isn't back in time: stay out of dash range, or they body-slam
-                # (stun) us before we can swing and we'd have to burn our dash dodging (replay 014353)
-                if tgt["armed"] and tgt["da_left"] <= 0.05 and slash_left > 0.15 and tgt["d"] < DASH_RANGE:
-                    return self._why('5. OUT OF DASH RANGE') or out(self._repel(o, -want))
                 if tgt["armed"] and tgt["d"] < STANDOFF:
                     return self._why('5. STANDOFF') or out(self._repel(o, -want))
             # slash ready: step in; the kill-slash rule swings as soon as they are in sure reach
