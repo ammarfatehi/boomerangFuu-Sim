@@ -15,7 +15,7 @@ Your own private bots live in the bot registry `~/.bfu/bots.json` (`--local`; en
 | mode | format | scoring |
 |---|---|---|
 | `duel` | 1v1 round robin, every pair `games_per_pair` times; a match is first to `rounds_to_win` | match wins, then round diff, Elo |
-| `ffa` | pods of up to 6 (everyone if ≤ 6), one match per arena: sim `rounds_per_match` rounds, live first to `score_goal` | sim: per round pod size − placement; live: match wins, then game points |
+| `ffa` | pods of up to 6 (everyone if ≤ 6), one match per arena: sim `rounds_per_match` rounds, live first to `score_goal` | sim: a point per kill; live: match wins, then game points (kills) |
 | `bracket` | single-elim 1v1, first to `rounds_to_win`; `--seed-from <duel results dir>` seeds it | champion |
 
 Seats rotate every round and the arena rotates through `arenas` per match.
@@ -23,7 +23,7 @@ Seats rotate every round and the arena rotates through `arenas` per match.
 ## Backends
 - `sim`: Rust sim, fast; saves replays to `<out>/replays/` for `viewer/`.
 - `live`: the Steam game through BfuBridge (`127.0.0.1:17777`), using the same code as the viewer's Bot Match tab.
-  Each match is one real game match: the game keeps score (`live.victory`: `survival` = last one standing, the default, or `kills` = the game's own default)
+  Each match is one real game match: the game keeps score (`live.victory`: `kills` = the game's own rule, the default, or `survival` = last one standing)
   to `rounds_to_win` (duel/bracket) or `ffa.score_goal`, runs its own scoreboard/next-map/READY-GO, and its
   scoreboard is the result. Every bot runs in its own process. `live.sudden_death` (s, default 45 = the sim's) and
   `live.round_cap` (s, default 100: the round is skipped, no points) keep rounds short. Restrict maps with `live.arenas`.

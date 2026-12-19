@@ -8,13 +8,12 @@ streamed live with the game's own round flow.
 | Stage | Where | Format | Decides |
 |---|---|---|---|
 | 1. Qualifier | Sim | 1v1 round robin, every pair twice, first to 3 rounds | Bracket seeding (match wins, then round difference, then Elo) |
-| 2. Sim FFA | Sim | Everyone (pods of up to 6), 5 rounds per map | Sim FFA title (placement points) |
+| 2. Sim FFA | Sim | Everyone (pods of up to 6), 5 rounds per map | Sim FFA title (a point per kill) |
 | 3. Bracket | **Real game** | Single elimination 1v1, first to 3 points | Duel champion |
 | 4. Grand final | **Real game** | Everyone (up to 6) in one FFA, first to 5 points | Tournament champion |
 
-Real-game rules: **a point for the last one standing** each round, powerups off, homing on.
-(The game's default is a point per kill. Today's bots rarely kill each other in the real game, so
-matches under that rule can go 0–0 for many rounds; `live.victory: "kills"` switches it back.)
+Scoring follows the real game: **a point per kill** in every FFA (sim and real game), powerups off, homing on.
+`live.victory: "survival"` switches the real game to a point for the last one standing instead.
 Sudden death starts at 45 s, the same as in the simulator. A round still going at 100 s is skipped with no points.
 Maps rotate through the arena list in the event config.
 
@@ -116,7 +115,7 @@ http://127.0.0.1:8765/?mode=botmatch. Your bot is in every seat's list there:
    python -m tournament --config tournament/event_config.json --mode ffa     --backend live
    ```
    Standings land in `replays/tournaments/<name>_<mode>_<backend>/standings.md`. Real-game kill counts are
-   only tracked under `live.victory: "kills"`, so they read 0 under the default.
+   only tracked under `live.victory: "kills"` (the default).
    Real-game matches take about 40 s per round: a first-to-3 duel takes 2–4 min, a first-to-5 FFA about 6–10 min.
 4. To show a single match with the full round animation instead, use the Bot Match tab's
    **Real game** sub-tab with the same bots.
@@ -124,4 +123,4 @@ http://127.0.0.1:8765/?mode=botmatch. Your bot is in every seat's list there:
 Config knobs (`tournament/event_config.json`):
 - `arenas`, plus `live.arenas` to limit real-game maps;
 - `duel.rounds_to_win`, `ffa.rounds_per_match`, `ffa.score_goal` (real game), `bracket.rounds_to_win`;
-- `live.victory` (`survival`, the default, or `kills`), `live.sudden_death`, `live.round_cap`.
+- `live.victory` (`kills`, the default and the game's own rule, or `survival`), `live.sudden_death`, `live.round_cap`.

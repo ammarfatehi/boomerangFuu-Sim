@@ -149,7 +149,7 @@ export class BotMatchController {
         <div class="bm-games-wrap hidden"><label class="field-label" for="bm-games">Games</label><input id="bm-games" type="number" min="10" max="100000" step="100" value="1000" class="select-input"></div>
       </div>
       <div class="bm-row bm-victory-wrap"><div><label class="field-label" for="bm-victory">Points for</label>
-        <select id="bm-victory" class="select-input"><option value="survival">Last one standing</option><option value="kills">Each kill (game default; slow: bots rarely kill)</option></select></div></div>
+        <select id="bm-victory" class="select-input"><option value="kills">Each kill (game default)</option><option value="survival">Last one standing</option></select></div></div>
       <label class="bm-check"><input id="bm-powerups" type="checkbox"> Powerups</label>
       <div class="bm-actions"><button class="btn btn-accent bm-start">▶ Start</button><button class="btn btn-accent bm-real" title="Run this setup in Boomerang Fu (needs the game running with the BfuBridge mod)">🎮 Play in real game</button><button class="btn btn-secondary bm-stop" disabled>■ Stop</button></div>`;
     p.append(this.statusEl);

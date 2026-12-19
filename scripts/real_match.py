@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
         "game": {"powerups": False, "homing": True, "max_ticks": 5400},
         "duel": {"rounds_to_win": a.wins, "games_per_pair": a.games},
         "ffa": {"rounds_per_match": 5, "score_goal": 5}, "bracket": {"rounds_to_win": a.wins},
-        "live": {"host": a.host, "port": a.port, "victory": "survival", "sudden_death": a.sudden_death, "round_cap": 100},
+        "live": {"host": a.host, "port": a.port, "victory": "kills", "sudden_death": a.sudden_death, "round_cap": 100},
     }
     backend = "sim" if a.sim else "live"
     if not a.sim:

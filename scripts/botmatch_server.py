@@ -82,7 +82,7 @@ def _parse_start(msg: dict[str, Any]) -> dict[str, Any]:
         "score_goal": max(1, min(20, int(msg.get("score_goal", 5)))),
         "backend": "live" if msg.get("backend") == "live" else "sim",
         "powerups": bool(msg.get("powerups", False)),
-        "victory": "kills" if msg.get("victory") == "kills" else "survival",
+        "victory": "survival" if msg.get("victory") == "survival" else "kills",
         "games": max(1, min(100000, int(msg.get("games", 1000)))),
         "bridge_port": int(msg.get("bridge_port", 17777)),
     }

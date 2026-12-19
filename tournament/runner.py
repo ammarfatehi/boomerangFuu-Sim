@@ -4,7 +4,7 @@ Modes
 - duel:    1v1 round robin. Every pair plays `games_per_pair` matches; a match is first to
            `rounds_to_win` round wins (seats swap every round, arena rotates per match).
 - ffa:     free-for-all pods of up to 6. A match is `rounds_per_match` rounds on one arena;
-           each round awards (pod size - placement) points, so last alive scores most.
+           each kill scores a point (the real game's FFA rule); placement is kept as a tiebreak stat.
 - bracket: single-elimination 1v1 knockout, first to `rounds_to_win`. Seeded from a previous
            duel run's standings (`--seed-from`) or config order.
 
@@ -158,7 +158,7 @@ def play_match(backend: Any, sched: dict, entrants: dict[str, Entrant], mode: st
             if row["winner"]:
                 wins[row["winner"]] += 1
             for p in players:
-                points[p] += n - row["placements"][p]
+                points[p] += row["kills"][p]  # a point per kill, like the real game
                 kills[p] += row["kills"][p]
             if replay_dir is not None and res.replay is not None:
                 from bfu_sim.replay import save_replay
@@ -212,7 +212,7 @@ def _play_live_match(backend: Any, sched: dict, entrants: dict[str, Entrant], mo
         if winner:
             wins[winner] += 1
         for p in players:
-            points[p] += n - places[p]
+            points[p] += row["kills"][p]  # a point per kill, like the real game
             kills[p] += row["kills"][p]
     return {**sched, "rounds": rounds, "round_wins": wins, "points": points, "kills": kills,
             "game_scores": {players[s]: int(res["scores"][s]) for s in range(n)},
@@ -258,8 +258,8 @@ def standings(mode: str, results: list[dict], names: list[str]) -> list[dict]:
         del r["place_sum"]
         out.append(r)
     if mode == "ffa":
-        # real-game matches have a winner and game points (kills); sim FFA ranks on placement points
-        key = lambda r: (r["match_wins"], r["game_points"], r["points"], r["round_wins"], r["kills"])
+        # real-game matches have a winner and game points (kills); sim FFA ranks on points = kills
+        key = lambda r: (r["match_wins"], r["game_points"], r["points"], r["round_wins"], -(r["avg_place"] or 99))
     else:
         key = lambda r: (r["match_wins"], r["round_wins"] - r["round_losses"], r.get("elo", 0))
     return sorted(out, key=key, reverse=True)
@@ -314,7 +314,7 @@ def make_backend(backend: str, cfg: dict, args: Any) -> Any:
     return LiveBackend(host=args.host or live.get("host", "127.0.0.1"),
                        port=int(args.port or live.get("port", 17777)),
                        powerups=bool(common.get("powerups", False)),
-                       victory=str(live.get("victory", "survival")),
+                       victory=str(live.get("victory", "kills")),
                        sudden_death=live.get("sudden_death"),  # None: the sim's value (45 s)
                        round_cap=float(live.get("round_cap", 100)),
                        mock=bool(args.mock_bridge), seed=int(cfg.get("seed", 0)), extra_paths=extra)
