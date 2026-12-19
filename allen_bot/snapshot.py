@@ -29,6 +29,8 @@ class ScriptOpp:
 def pool_member(ck: str, **kw):
     if ck.startswith("aimbot:"):
         return ScriptOpp(ck)
+    if ck == "mickbot":  # scripted mickbot seat (allen_bot/mick_pool.py)
+        return ScriptOpp("mick:1")
     from allen_bot.policy import AllenPolicy
     return AllenPolicy.from_checkpoint(ck, actor_only=True, **kw)
 
