@@ -52,6 +52,8 @@ this repo's own folders (`training`, `scripts`, `bfu_sim`, ...).
 
 ### The bot interface
 
+The full, frozen contract is [docs/BOT_INTERFACE.md](BOT_INTERFACE.md); this is the short version.
+
 ```python
 import numpy as np
 
@@ -85,7 +87,14 @@ The observation layouts and map data are in `training/README.md` §2. Buttons be
 
 ## Check your bot before sending
 
-From a checkout of this repo (`uv sync`, then `maturin develop --release`):
+From a checkout of the **`release/2026-12-20`** branch (`uv sync`, then `maturin develop --release`), first run
+the interface checker, which must print `ALL PASS` (see [BOT_INTERFACE.md](BOT_INTERFACE.md)):
+
+```
+python scripts/check_bot.py submissions/yourname
+```
+
+Then, optionally:
 
 ```
 python -m tournament.submissions --validate --builtins --out my_test.json
