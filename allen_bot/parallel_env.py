@@ -85,13 +85,14 @@ def _worker(conn, kw: dict, seed: int) -> None:
 
 class ParallelAllenEnv:
     def __init__(self, workers: int, num_envs: int, seed: int = 0, **kw: Any) -> None:
-        assert num_envs % workers == 0, "num_envs must split evenly across workers"
-        self.K, self.n = workers, num_envs // workers
+        self.K = workers
+        self.sizes = [num_envs // workers + (1 if i < num_envs % workers else 0) for i in range(workers)]
+        self.offs = np.concatenate([[0], np.cumsum(self.sizes)]).astype(int)
         ctx = mp.get_context("spawn")
         self.conns, self.procs = [], []
         for i in range(workers):
             a, b = ctx.Pipe()
-            p = ctx.Process(target=_worker, args=(b, dict(kw, num_envs=self.n), seed + 1000 * i), daemon=True)
+            p = ctx.Process(target=_worker, args=(b, dict(kw, num_envs=self.sizes[i]), seed + 1000 * i), daemon=True)
             p.start()
             self.conns.append(a)
             self.procs.append(p)
@@ -99,7 +100,7 @@ class ParallelAllenEnv:
         self.priv_dim = self._attr0("priv_dim")
         self.cfg = self._attr0("cfg")
         self.L = self._attr0("L")
-        self.num_agents = self.K * self.n * self.L
+        self.num_agents = int(self.offs[-1]) * self.L
         self._shaping = self._attr0("shaping_scale")
         self._priv = None
         self._alive = None
@@ -140,14 +141,14 @@ class ParallelAllenEnv:
         return np.concatenate([o[0] for o in out])
 
     def step(self, actions: np.ndarray):
-        a = np.asarray(actions).reshape(self.K, self.n * self.L, -1)
+        a = np.asarray(actions)
         for i, c in enumerate(self.conns):
-            c.send(("step", a[i]))
+            c.send(("step", a[self.offs[i] * self.L:self.offs[i + 1] * self.L]))
         res = [c.recv() for c in self.conns]
         for i, r in enumerate(res):
             for inf in r[7]:
                 if "env" in inf:
-                    inf["env"] += i * self.n
+                    inf["env"] += int(self.offs[i])
             self._infos.extend(r[7])
             if self.master_pool is not None and r[8]:
                 for idx, (g, w) in r[8].items():
