@@ -492,7 +492,9 @@ def load_agent(
             raise ValueError(f"no bot {spec_str[4:]!r} in the bot registry")
         if entry.get("path") and str(entry["path"]) not in _sys.path:
             _sys.path.append(str(entry["path"]))
-        return load_agent(entry["spec"], kwargs={**(entry.get("kwargs") or {}), **init_kwargs})
+        from training.trace import maybe_trace  # BFU_TRACE_DIR: record obs/actions per tick
+
+        return maybe_trace(load_agent(entry["spec"], kwargs={**(entry.get("kwargs") or {}), **init_kwargs}), entry["id"])
 
     # Direct artifact file shortcuts (when no custom class spec is given)
     if ":" not in spec_str:
