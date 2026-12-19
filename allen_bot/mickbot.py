@@ -1,0 +1,392 @@
+"""mickbot: purely scripted Boomerang Fu bot (no ML). Obs v2 (277) + map_info/map_state only.
+
+Priority every tick:
+  1. PARRY   enemy lethal disc will reach us soon -> slash toward it (lunge dir = stick on the slash tick).
+             Slash not ready -> emergency dash out of its line (dash is invulnerable), if enabled.
+  2. KILL    enemy surely inside lunge+slash reach after the wind-up -> slash at its predicted position.
+             Held back while an enemy disc will reach us within our slash cooldown (keep the parry).
+  3. DASH    only when a dash then slash is a sure kill (enemy just out of reach, slash+dash ready, enemy can't dodge).
+  4. THROW   never, unless the target is vulnerable (unarmed, or slash and dash both cooling) and the
+             throw surely lands (clear line, flight shorter than their cooldowns).
+  5. MOVE    zonenav biased route (nearest enemy by walking path / zone in sudden death); slash crates and
+             switches on the route; keep out of enemy reach while our slash cools; hazard/wall repulsion.
+
+Hidden cooldowns are tracked from the visible `slashing` / `dashing` flags (rising edge -> cooldown starts).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+SLASH_CD = 0.66
+SLASH_FULL = 0.47  # slashing flag stays up ~31 ticks on a clean swing
+CLASH_CD = 0.792  # slash.cooldown_s * 1.2 after a parry / clash
+DASH_CD = 0.55 + 0.2  # cooldown counted from dash end; flag is up for 0.2 s
+SLASH_RANGE = 1.916
+PLAYER_R = 0.5
+DISC_R = 0.4058
+LETHAL = 5.6961
+B_VEL = 38.4484
+P_VEL = 33.0277
+TAP_SPEED = 25.6323
+DT = 1.0 / 60.0
+RAY_ANG = np.arange(16) * (2 * np.pi / 16)
+RAY_DIRS = np.stack([np.cos(RAY_ANG), np.sin(RAY_ANG)], axis=1).astype(np.float32)
+_PT = np.arange(1, 37, dtype=np.float32) * DT  # 0.6 s disc prediction horizon
+
+
+def _n(v: np.ndarray) -> np.ndarray:
+    n = float(np.linalg.norm(v))
+    return v / n if n > 1e-6 else np.zeros(2, np.float32)
+
+
+class MickBot:
+    obs_version = 2
+
+    def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = True,
+                 throw: bool = True, seed: int = 0) -> None:
+        self.reach = float(reach)
+        self.close_reach = float(close_reach)  # centre-to-centre distance a slash surely hits (lunge + range)
+        self.parry_t = float(parry_t)
+        self.emergency_dash = bool(emergency_dash)
+        self.allow_throw = bool(throw)
+        self.seed = seed
+        self._nav_cache: dict = {}
+        self._grid_cache: dict = {}
+        self._walls_cache: dict = {}
+        self.nav = self.grid = self.walls = None
+        self.size = np.array([32.0, 32.0], np.float32)
+        self.center = np.zeros(2, np.float32)
+        self.map_state = None
+        self.reset()
+
+    # ------------------------------------------------------------------ hooks
+    def reset(self, seed: int | None = None) -> None:
+        self.t = 0.0
+        self.my_slash_t = -9.0
+        self.my_ready = -9.0
+        self.near_armed = False
+        self.combo_until = 0.0
+        self.last_stick = np.zeros(2, np.float32)
+        self.e_ready: dict[int, float] = {}
+        self.my_dash_t = -9.0
+        self.prev_slashing = False
+        self.prev_dashing = False
+        self.e_slash_t: dict[int, float] = {}
+        self.e_dash_t: dict[int, float] = {}
+        self.e_prev: dict[int, tuple[bool, bool]] = {}
+        self.throw_phase = 0  # 0 idle, 1 holding (release next tick)
+        self.recall_toggle = False
+        self.stats = {"slash_kill": 0, "slash_parry": 0, "slash_route": 0, "dash_kill": 0, "dash_dodge": 0, "throws": 0}
+
+    def on_round_start(self, map_info: dict) -> None:
+        from allen_bot.mapgrid import MapGrid
+        from allen_bot.physics import ArenaWalls
+        from allen_bot.zonenav import ZoneNav
+
+        self.size = np.asarray(map_info.get("size", (32, 32)), np.float32)
+        self.center = np.asarray(map_info.get("center", (0, 0)), np.float32)
+        aid = map_info.get("arena_id")
+        if aid not in self._nav_cache:
+            nav = ZoneNav([map_info], cache_size=4096)
+            nav.warm(0)
+            self._nav_cache[aid] = nav
+            self._grid_cache[aid] = MapGrid([map_info])
+            self._walls_cache[aid] = ArenaWalls.from_map_info(map_info)
+        self.nav, self.grid, self.walls = self._nav_cache[aid], self._grid_cache[aid], self._walls_cache[aid]
+        self.map_state = None
+        self.reset()
+
+    def observe_map(self, map_state: dict) -> None:
+        self.map_state = map_state
+
+    # ------------------------------------------------------------------ helpers
+    def _route(self, raw: np.ndarray) -> np.ndarray:
+        if self.nav is None:
+            return np.zeros(5, np.float32)
+        mw, _, pb = self.grid.dyn_from_map_state(0, self.map_state)
+        f, _, _ = self.nav.biased_feats(np.zeros(1, np.int64), raw[None], pb=pb[None], mw=mw[None])
+        return f[0]
+
+    def _clear(self, a: np.ndarray, b: np.ndarray, radius: float) -> bool:
+        if self.walls is None:
+            return True
+        d = b - a
+        L = float(np.linalg.norm(d))
+        if L < 1e-4:
+            return True
+        u = d / L
+        hit, dist, *_ = self.walls.circle_cast(np.array([a[0]], np.float32), np.array([a[1]], np.float32),
+                                               np.array([u[0]], np.float32), np.array([u[1]], np.float32),
+                                               np.array([L], np.float32), radius)
+        return not bool(hit[0]) or float(dist[0]) >= L - 0.05
+
+    # ------------------------------------------------------------------ act
+    def act(self, obs: np.ndarray) -> np.ndarray:
+        o = np.nan_to_num(np.asarray(obs, np.float32).reshape(-1))
+        self.t += DT
+        t = self.t
+        half = self.size * 0.5
+        me = self.center + o[0:2] * half
+        armed = o[6] > 0.5
+        charging = o[7] > 0.5 or o[8] > 0.0
+        dashing, slashing = o[9] > 0.5, o[10] > 0.5
+        if slashing and not self.prev_slashing:
+            self.my_slash_t = t
+            # a swing near an armed enemy may clash (cooldown 0.79 s, flag stays up): assume it did
+            self.my_ready = t + (CLASH_CD + 2 * DT if self.near_armed else SLASH_CD)
+        if self.prev_slashing and not slashing and t - self.my_slash_t < SLASH_FULL:
+            self.my_ready = t + CLASH_CD  # parried / clashed: cooldown restarts at 0.79 s
+        if dashing and not self.prev_dashing:
+            self.my_dash_t = t
+        self.prev_slashing, self.prev_dashing = slashing, dashing
+        slash_left = max(0.0, self.my_ready - t)
+        dash_left = max(0.0, DASH_CD - (t - self.my_dash_t))
+        slash_ok = armed and slash_left <= 0.0 and not slashing and not charging and o[11] < 0.5
+        dash_ok = dash_left <= 0.0 and not dashing
+
+        # enemies
+        E = o[15:95].reshape(5, 16)
+        ens = []
+        for k in range(5):
+            if E[k, 4] < 0.5:
+                continue
+            pid = int(round(E[k, 15]))
+            sl, da = E[k, 11] > 0.5, E[k, 10] > 0.5
+            ps, pd = self.e_prev.get(pid, (False, False))
+            if sl and not ps:
+                self.e_slash_t[pid] = t
+                near_me = float(np.linalg.norm(E[k, 0:2] * self.size)) < self.reach + 2.5 and armed
+                self.e_ready[pid] = t + (CLASH_CD if near_me else SLASH_CD)
+            if ps and not sl and t - self.e_slash_t.get(pid, -9.0) < SLASH_FULL:
+                self.e_ready[pid] = t + CLASH_CD  # they got parried / clashed: open for 0.79 s
+            if da and not pd:
+                self.e_dash_t[pid] = t
+            self.e_prev[pid] = (sl, da)
+            rel = E[k, 0:2] * self.size
+            vel = E[k, 2:4] * P_VEL
+            e_slash_left = max(0.0, self.e_ready.get(pid, -9.0) - t)
+            e_dash_left = max(0.0, DASH_CD - (t - self.e_dash_t.get(pid, -9.0)))
+            e_armed = E[k, 7] > 0.5
+            ens.append(dict(rel=rel, vel=vel, d=float(np.linalg.norm(rel)), armed=e_armed,
+                            charging=E[k, 8] > 0.5, slashing=sl, dashing=da, stunned=E[k, 12] > 0.5,
+                            sl_left=e_slash_left, da_left=e_dash_left, pid=pid,
+                            vuln=(not e_armed) or (e_slash_left > 0.25 and e_dash_left > 0.25) or E[k, 12] > 0.5))
+
+        self.near_armed = any(e["armed"] and e["d"] < self.reach + 2.5 for e in ens)
+
+        # incoming enemy discs (quadratic prediction with the observed per-tick velocity change)
+        D = o[95:239].reshape(12, 12)
+        t_hit, hit_dir, t_soon = np.inf, None, np.inf
+        for k in range(12):
+            if D[k, 6] < 0.5 or D[k, 7] > 0.5 or D[k, 10] > 0.5:
+                continue
+            p = D[k, 0:2] * self.size
+            v = D[k, 2:4] * B_VEL
+            if float(np.linalg.norm(v)) < LETHAL:
+                continue
+            a = D[k, 4:6] * B_VEL * 60.0
+            traj = p[None] + v[None] * _PT[:, None] + 0.5 * a[None] * (_PT[:, None] ** 2)
+            dist = np.linalg.norm(traj, axis=1)
+            near = np.nonzero(dist < PLAYER_R + DISC_R + 0.45)[0]
+            if near.size:
+                tt = float(_PT[near[0]])
+                if tt < t_hit:
+                    t_hit, hit_dir = tt, traj[max(near[0] - 3, 0)]
+            if float(dist.min()) < 6.0:
+                t_soon = min(t_soon, float(_PT[int(np.argmin(dist))]))
+
+        act = np.zeros(5, np.float32)
+
+        def out(stick, throw=False, dash=False, slash=False):
+            stick = np.asarray(stick, np.float32)
+            if slash and float(np.linalg.norm(stick)) > 1e-6:
+                # the lunge goes along LAST tick's stick: aim one tick first, swing on the next
+                if float(np.dot(_n(self.last_stick), _n(stick))) < 0.94:
+                    slash = False
+                    self.stats["aim_wait"] = self.stats.get("aim_wait", 0) + 1
+            if float(np.linalg.norm(stick)) > 1e-6:
+                self.last_stick = stick.copy()
+            act[0:2] = np.clip(stick, -1, 1)
+            act[2], act[3], act[4] = float(throw), float(dash), float(slash)
+            if throw:
+                pass
+            return act
+
+        # finish a throw: release this tick
+        if self.throw_phase == 1:
+            self.throw_phase = 0
+            return self._why('finish a throw') or out(self._aim, throw=False)
+
+        # 1. PARRY / DODGE
+        can_press = armed and not charging and o[11] < 0.5
+        if hit_dir is not None and t_hit < 0.45:
+            if slash_ok or (can_press and t_hit <= self.parry_t):
+                if t_hit <= self.parry_t:
+                    self.stats["slash_parry"] += 1
+                    return self._why('1. PARRY / DODGE') or out(_n(hit_dir), slash=True)
+                return self._why('1. PARRY / DODGE') or out(_n(hit_dir) * 0.15)  # creep toward it, pre-aimed for the parry
+            if self.emergency_dash and dash_ok and t_hit < 0.2:
+                perp = _n(np.array([-hit_dir[1], hit_dir[0]], np.float32))
+                for side in (perp, -perp):
+                    if self._safe_dash(o, side):
+                        self.stats["dash_dodge"] += 1
+                        return self._why('1. DISC DODGE') or out(side, dash=True)
+
+        # 1b. COUNTER: an enemy dashing / lunging at us will reach us -> slash at it (parries their slash, or hits them)
+        if can_press:
+            for e in ens:
+                if not e["slashing"] or e["dashing"]:  # a dasher is invulnerable: dodge it instead (1c)
+                    continue
+                closing = -float(np.dot(e["vel"], _n(e["rel"])))
+                if closing > 4.0 and e["d"] - closing * 0.1 < self.reach:
+                    self.stats["slash_counter"] = self.stats.get("slash_counter", 0) + 1
+                    return self._why('1b. COUNTER') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
+
+        # 1c. DASH DODGE: an enemy dash will stun us before our slash is back -> dash out of its line (invulnerable)
+        for e in ens:
+            if not e["dashing"]:
+                continue
+            closing = -float(np.dot(e["vel"], _n(e["rel"])))
+            t_contact = (e["d"] - 1.0) / max(closing, 1e-3)
+            # they dash-slash (their slash cancels the invulnerable dash): have our swing out first -> clash or kill
+            if slash_ok and closing > 8.0 and e["d"] - closing * 0.03 < self.close_reach:
+                self.stats["slash_vs_dash"] = self.stats.get("slash_vs_dash", 0) + 1
+                return self._why('1c. SLASH VS DASH') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
+            if slash_ok:
+                continue  # wait for them to come into reach
+            if closing > 8.0 and t_contact < 0.3:
+                perp = _n(np.array([-e["vel"][1], e["vel"][0]], np.float32))
+                if float(np.dot(perp, -e["rel"])) < 0:
+                    perp = -perp
+                for side in (perp, -perp):
+                    if self.emergency_dash and dash_ok and self._safe_dash(o, side):
+                        self.stats["dash_dodge"] += 1
+                        return self._why('1c. DASH DODGE') or out(side, dash=True)
+                return self._why('1c. SIDESTEP') or out(self._repel(o, perp))  # no safe dash: sidestep on foot
+
+        # target: nearest, but prefer a vulnerable one that is nearly as close
+        tgt = None
+        if ens:
+            ens.sort(key=lambda e: e["d"] - (1.5 if e["vuln"] else 0.0))
+            tgt = ens[0]
+        keep_parry = t_soon < SLASH_CD  # an enemy disc lands within our cooldown: don't spend the slash
+
+        # 2a. COMBO: we dashed in for a kill -> slash as soon as they are in reach
+        if self.combo_until > t and slash_ok:
+            for e in ens:
+                pred = e["rel"] + e["vel"] * 0.04
+                if float(np.linalg.norm(pred)) < self.reach:
+                    self.combo_until = 0.0
+                    return self._why('2a. COMBO SLASH') or out(_n(pred), slash=True)
+
+        # 2. KILL SLASH: predicted distance after wind-up + lunge start
+        if tgt is not None and slash_ok:
+            for e in ens:
+                pred = e["rel"] + e["vel"] * 0.06
+                dp = float(np.linalg.norm(pred))
+                cant_escape = e["stunned"] or e["da_left"] > 0.2  # no dash to get out of the lunge
+                sure = dp < self.close_reach or (dp < self.reach and cant_escape)
+                if sure and not e["dashing"] and (not keep_parry or e["d"] < 2.5):
+                    if self._clear(me, me + pred, 0.3):
+                        self.stats["slash_kill"] += 1
+                        return self._why('2. KILL SLASH') or out(_n(pred), slash=True)
+
+        # 3. DASH-SLASH: ends in a kill or a parry (we survive either way); dash is invulnerable, the slash
+        #    follows on the next ticks via the kill check above.
+        if tgt is not None and slash_ok and dash_ok and not keep_parry:
+            e = tgt
+            if self.reach <= e["d"] < self.reach + 4.5 and not e["dashing"] and (e["da_left"] > 0.3 or e["stunned"]) and self._clear(me, me + e["rel"], PLAYER_R) \
+                    and self._safe_dash(o, _n(e["rel"])):
+                self.stats["dash_kill"] += 1
+                self.combo_until = t + 0.3
+                return self._why('3. DASH-SLASH') or out(_n(e["rel"] + e["vel"] * 0.15), dash=True)
+
+        # 4. THROW: vulnerable target, clear line, flight shorter than their recovery
+        if self.allow_throw and tgt is not None and armed and not keep_parry and slash_left <= 0.0:
+            for e in ens:
+                if e["armed"] or e["d"] > 7.0 or e["d"] < 2.5 or len([x for x in ens if x["d"] < 12.0]) > 1:
+                    continue
+                flight = e["d"] / TAP_SPEED + 0.05
+                guard = e["da_left"]  # unarmed can't parry; it can only dash out of the way
+                if flight < guard and self._clear(me, me + e["rel"], DISC_R):
+                    aim = _n(e["rel"] + e["vel"] * flight)
+                    if float(np.dot(o[4:6], aim)) > 0.99:
+                        self._aim = aim
+                        self.throw_phase = 1
+                        self.stats["throws"] += 1
+                        return self._why('4. THROW') or out(aim, throw=True)
+                    return self._why('4. THROW') or out(aim)  # turn to face first (no throw held, so we can still move/parry)
+
+        # unarmed: fetch own floor disc, else recall
+        if not armed:
+            best, bd = None, 1e9
+            for k in range(12):
+                if D[k, 6] > 0.5 and D[k, 7] > 0.5 and D[k, 10] > 0.5:
+                    p = D[k, 0:2] * self.size
+                    dd = float(np.linalg.norm(p))
+                    if dd < bd:
+                        best, bd = p, dd
+            if best is not None and (tgt is None or bd < 12.0):
+                return self._why('unarmed') or out(self._repel(o, _n(best)))
+            self.recall_toggle = not self.recall_toggle
+            if tgt is not None and tgt["d"] < 6.0:
+                return self._why('unarmed') or out(self._repel(o, -_n(tgt["rel"])), throw=self.recall_toggle)
+            return self._why('unarmed') or out(self._repel(o, self._route_dir(o, tgt)), throw=self.recall_toggle)
+
+        # 5. MOVE
+        live_slash = [e for e in ens if e["slashing"] and e["sl_left"] > SLASH_CD - SLASH_FULL and e["d"] < self.reach + 1.5]
+        if live_slash:  # their swing is still active: wait just outside it, punish when it ends
+            away = sum(-_n(e["rel"]) for e in live_slash)
+            return out(self._repel(o, _n(away)))
+        if tgt is not None and (not slash_ok or keep_parry):
+            danger = [e for e in ens if e["armed"] and e["d"] < (9.0 if e["da_left"] <= 0.15 else self.reach + 2.0)]
+            if danger:  # back off to just outside their reach while we cool down
+                away = sum(-_n(e["rel"]) for e in danger)
+                return self._why('5. MOVE') or out(self._repel(o, _n(away)))
+        r = self._route(o)
+        if r[4] > 0.5 and slash_ok and (tgt is None or tgt["d"] > 12.0) and not keep_parry:
+            self.stats["slash_route"] += 1
+            return self._why('5. MOVE') or out(_n(r[1:3]), slash=True)
+        if tgt is not None and tgt["d"] < 7.0 and r[0] < 0.5:
+            want = _n(tgt["rel"] + tgt["vel"] * 0.1)
+            if not self._clear(me, me + tgt["rel"], PLAYER_R):
+                want = _n(r[1:3]) if float(np.linalg.norm(r[1:3])) > 0 else want
+            return self._why('5. MOVE') or out(self._repel(o, want, soft=True))
+        d = _n(r[1:3]) if float(np.linalg.norm(r[1:3])) > 1e-6 else (self._route_dir(o, tgt))
+        return self._why('5. MOVE') or out(self._repel(o, d, soft=True))
+
+    def _why(self, w):
+        self.why = w
+        return None
+
+    def _route_dir(self, o, tgt):
+        r = self._route(o)
+        if float(np.linalg.norm(r[1:3])) > 1e-6:
+            return _n(r[1:3])
+        return _n(tgt["rel"]) if tgt is not None else np.zeros(2, np.float32)
+
+    def _safe_dash(self, o: np.ndarray, d: np.ndarray, length: float = 6.8) -> bool:
+        """No water/pit within a dash length along d (nearest of the 16 rays and its neighbours)."""
+        diag = float(np.hypot(*self.size))
+        haz = o[240:271:2] * diag
+        k = int(np.argmax(RAY_DIRS @ d))
+        return bool(haz[k] > length)
+
+    def _repel(self, o: np.ndarray, want: np.ndarray, soft: bool = False) -> np.ndarray:
+        """Keep `want` unless water/pit (or, when not soft, a wall) is right ahead; then slide to the safe
+        ray direction closest to it."""
+        want = _n(want)
+        if float(np.linalg.norm(want)) < 1e-6:
+            return want
+        diag = float(np.hypot(*self.size))
+        rays = o[239:271].reshape(16, 2) * diag
+        haz, wall = rays[:, 1], rays[:, 0]
+        cos = RAY_DIRS @ want
+        near = cos > 0.85  # rays within ~30 deg of where we want to go
+        haz_lim = 1.6
+        if float(haz[near].min(initial=99.0)) > haz_lim and (soft or float(wall[near].min(initial=99.0)) > 0.6):
+            return want
+        score = cos - 3.0 * (haz < haz_lim) - (0.0 if soft else 1.0) * (wall < 0.6)
+        k = int(np.argmax(score))
+        return RAY_DIRS[k].copy() if score[k] > -1.0 else want
