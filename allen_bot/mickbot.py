@@ -22,6 +22,7 @@ SLASH_CD = 0.66
 SLASH_FULL = 0.47  # slashing flag stays up ~31 ticks on a clean swing
 WALL_DASH = 4.5  # a dodge dash must not end pinned against a wall (corner = dead)
 MEET_DASH = 4.0  # swing back at a dasher once it's this close (sim sweep: 3.5-4.5 never died)
+DODGE_WALL = 6.8  # dodge dash only where no wall is within a full dash length
 HOLD_WIN = 0.25  # start holding slash this long before we think it's back
 STUN_S = 0.35  # clash stun seen in replay: 21 ticks
 DASH_LOCK = 0.55  # sim CooldownDash: no turning / walking until the dash cooldown ends (measured 34 ticks)
@@ -280,6 +281,22 @@ class MickBot:
                 if closing > 4.0 and e["d"] - closing * 0.1 < self.reach and self._clear(me, me + e["rel"], SLASH_LOS_R):
                     self.stats["slash_counter"] = self.stats.get("slash_counter", 0) + 1
                     return self._why('1b. COUNTER') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
+
+        # 1c0. DASH BEATS OUR SLASH: their dash will body-slam (stun) us before our slash is back -> swinging
+        # back can't work, dash out of its line (replays 012939 / 013652). Only where no wall is within a dash.
+        if dash_ok and not dashing and o[11] < 0.5:
+            for e in ens:
+                if not e["dashing"]:
+                    continue
+                closing = -float(np.dot(e["vel"], _n(e["rel"])))
+                t_contact = (e["d"] - 1.0) / max(closing, 1e-3)
+                if closing > 8.0 and t_contact < 0.3 and t_contact < slash_left + 0.03:
+                    perp = _n(np.array([-e["vel"][1], e["vel"][0]], np.float32))
+                    away = -_n(e["rel"])
+                    for side in (perp, -perp, _n(perp + away), _n(-perp + away)):
+                        if self._safe_dash(o, side, wall_min=DODGE_WALL):
+                            self.stats["dash_dodge"] += 1
+                            return self._why('1c0. DASH DODGE') or out(side, dash=True)
 
         # 1d. HOLD SLASH: our slash is nearly back and an enemy is (about to be) on us. The game fires a held
         # slash on the first ready tick (sim-checked), so our late cooldown estimate can't make us lose the race.
