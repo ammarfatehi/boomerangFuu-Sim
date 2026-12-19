@@ -41,11 +41,15 @@ WORKDIR /app
 
 COPY --from=python-builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:${PATH}" \
+    PYTHONPATH="/app" \
     PYTHONUNBUFFERED=1 \
+    BFU_NATIVE_GAMEPAD=0 \
     HOST=0.0.0.0 \
     PORT=7860
 
-COPY scripts/playtest_server.py ./scripts/playtest_server.py
+COPY scripts/ ./scripts/
+COPY tournament/ ./tournament/
+COPY training/ ./training/
 COPY data/ ./data/
 COPY --from=viewer-builder /build/viewer/dist ./viewer/dist
 RUN mkdir -p /app/replays
