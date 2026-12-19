@@ -75,6 +75,7 @@ def focus_game() -> None:
 
 
 def ensure_game(host: str, port: int, boot_timeout: float = 120.0) -> None:
+    """Make sure the game is up with the bridge (boots it through Steam if not). Raises RuntimeError on timeout."""
     if ping(host, port):
         focus_game()
         return
@@ -90,7 +91,7 @@ def ensure_game(host: str, port: int, boot_timeout: float = 120.0) -> None:
             focus_game()
             return
         time.sleep(0.5)
-    sys.exit(f"[real_match] game bridge not up after {boot_timeout:.0f} s (is the BfuBridge mod installed?)")
+    raise RuntimeError(f"game bridge not up after {boot_timeout:.0f} s (is the BfuBridge mod installed?)")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -118,7 +119,10 @@ def main(argv: list[str] | None = None) -> int:
     }
     backend = "sim" if a.sim else "live"
     if not a.sim:
-        ensure_game(a.host, a.port)
+        try:
+            ensure_game(a.host, a.port)
+        except RuntimeError as exc:
+            sys.exit(f"[real_match] {exc}")
     out = a.out or str(ROOT / "replays" / "tournaments" / f"real_match_{backend}_{time.strftime('%Y%m%d_%H%M%S')}")
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
         json.dump(cfg, f)

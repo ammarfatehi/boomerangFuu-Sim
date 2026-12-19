@@ -362,6 +362,16 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
         pool_fut = asyncio.get_running_loop().create_future()
     constants = load_game_constants()
     loop = asyncio.get_running_loop()
+    # Boot Boomerang Fu (through Steam) if the bridge isn't up yet, and bring its window to the front.
+    from scripts.real_match import ensure_game, ping
+    host, port = cfg.get("bridge_host", "127.0.0.1"), cfg.get("bridge_port", 17777)
+    if not await loop.run_in_executor(None, ping, host, port):
+        await send({"type": "status", "text": "Starting Boomerang Fu... (about 20-40 s)"})
+    try:
+        await loop.run_in_executor(None, ensure_game, host, port)
+    except RuntimeError as exc:
+        pool_fut.add_done_callback(lambda f: f.cancelled() or f.exception() or f.result().close())
+        raise ConnectionError(f"Couldn't start Boomerang Fu: {exc}") from exc
     try:
         client = await loop.run_in_executor(None, lambda: BridgeTcpClient(
             host=cfg.get("bridge_host", "127.0.0.1"), port=cfg.get("bridge_port", 17777), timeout=5.0))
