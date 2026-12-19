@@ -305,6 +305,8 @@ class MickBot:
                     if e["d"] > WALK_DODGE:  # still far: walking sideways escapes it and keeps our dash for the slam
                         side = perp if float(np.dot(perp, -e["rel"])) >= 0 else -perp
                         return self._why('1c0. SIDESTEP DASH') or out(self._repel(o, side))
+                    if slash_ok:
+                        continue  # close + slash ready: swing back (1c1) instead of burning our dash (measured best)
                     for side in (perp, -perp, _n(perp + away), _n(-perp + away)):
                         if self._safe_dash(o, side, wall_min=DODGE_WALL):
                             self.stats["dash_dodge"] += 1
