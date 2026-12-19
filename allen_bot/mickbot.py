@@ -20,6 +20,7 @@ import numpy as np
 
 SLASH_CD = 0.66
 SLASH_FULL = 0.47  # slashing flag stays up ~31 ticks on a clean swing
+DASH_LOCK = 0.55  # sim CooldownDash: no turning / walking until the dash cooldown ends (measured 34 ticks)
 SLASH_LOS_R = 0.1  # thin line check for slashes: the arc passes gaps a body-wide cast would clip
 STANDOFF = 4.0  # hold this far from an armed enemy that has no opening (their slash reach is ~2.9)
 CLASH_CD = 0.792  # slash.cooldown_s * 1.2 after a parry / clash
@@ -192,6 +193,11 @@ class MickBot:
                             sl_left=e_slash_left, da_left=e_dash_left, pid=pid,
                             vuln=(not e_armed) or (e_slash_left > 0.25 and e_dash_left > 0.25) or E[k, 12] > 0.5))
 
+        for e in ens:
+            # sim: for the whole dash cooldown (0.55 s) a player can't turn; its slash only covers the half-plane
+            # in front of its facing (= dash direction). Behind it we are safe -> free punish window.
+            locked = t - self.e_dash_t.get(e["pid"], -9.0) < DASH_LOCK
+            e["locked_blind"] = locked and float(np.dot(e["face"], -_n(e["rel"]))) < -0.15
         self.near_armed = any(e["armed"] and e["d"] < self.reach + 2.5 for e in ens)
 
         # incoming enemy discs (quadratic prediction with the observed per-tick velocity change)
@@ -224,6 +230,10 @@ class MickBot:
                 if float(np.dot(_n(self.last_stick), _n(stick))) < 0.94:
                     slash = False
                     self.stats["aim_wait"] = self.stats.get("aim_wait", 0) + 1
+                # right after our dash the game locks turning and the slash goes where we FACE: check facing
+                elif t - self.my_dash_t < DASH_LOCK + 0.03 and float(np.dot(o[4:6], _n(stick))) < 0.3:  # measured lock: 34 ticks
+                    slash = False
+                    self.stats["face_wait"] = self.stats.get("face_wait", 0) + 1
             if float(np.linalg.norm(stick)) > 1e-6:
                 self.last_stick = stick.copy()
             act[0:2] = np.clip(stick, -1, 1)
@@ -308,7 +318,7 @@ class MickBot:
                 sure = dp < self.close_reach or (dp < self.reach and cant_escape)
                 # measured: opening on an armed, ready enemy hits 26% and dies 53% -> only punish openings
                 recovering = e["sl_left"] > 0.12 and t - self.e_slash_t.get(e["pid"], -9.0) > 0.24  # hitbox over
-                punishable = (not e["armed"]) or e["stunned"] or recovering
+                punishable = (not e["armed"]) or e["stunned"] or recovering or e["locked_blind"]
                 # point-blank: measured 92% hit, 0% died -> swing even at a ready enemy
                 # in sure reach a trade is a kill or a clash (both fine); farther out only when they can't dodge
                 sure = dp < self.close_reach or (dp < self.reach and (cant_escape or punishable))
@@ -374,7 +384,7 @@ class MickBot:
             return self._why('5. DODGE SWING') or out(self._repel(o, _n(away)))
         if slash_ok and not keep_parry:  # punish: an enemy in slash recovery (or unarmed) -> close in for the kill
             prey = [e for e in ens if e["d"] < 7.0 and not e["dashing"] and self._clear(me, me + e["rel"], PLAYER_R)
-                    and ((not e["armed"]) or e["stunned"] or (e["sl_left"] > 0.2 and t - self.e_slash_t.get(e["pid"], -9.0) > 0.22))]
+                    and ((not e["armed"]) or e["stunned"] or e["locked_blind"] or (e["sl_left"] > 0.2 and t - self.e_slash_t.get(e["pid"], -9.0) > 0.22))]
             if prey:
                 e = min(prey, key=lambda x: x["d"])
                 return self._why('5. PUNISH') or out(self._repel(o, _n(e["rel"] + e["vel"] * 0.1)))
