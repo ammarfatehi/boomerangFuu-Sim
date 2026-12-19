@@ -283,10 +283,10 @@ class MickBot:
 
         # 1d. HOLD SLASH: our slash is nearly back and an enemy is (about to be) on us. The game fires a held
         # slash on the first ready tick (sim-checked), so our late cooldown estimate can't make us lose the race.
-        if armed and not slashing and not charging and o[11] < 0.5 and 0.0 < slash_left < HOLD_WIN:
+        # keep holding THROUGH the ready tick (repro of replay 012939: we let go on the ready tick and lost)
+        if armed and not slashing and not charging and o[11] < 0.5 and slash_left < HOLD_WIN:
             for e in ens:
-                closing = -float(np.dot(e["vel"], _n(e["rel"])))
-                threat = (e["dashing"] and closing > 8.0 and e["d"] < MEET_DASH + 2.0) or e["d"] < self.reach
+                threat = (e["dashing"] and e["d"] < MEET_DASH + 2.0) or e["d"] < self.reach
                 if threat and self._clear(me, me + e["rel"], SLASH_LOS_R):
                     self.stats["hold_slash"] = self.stats.get("hold_slash", 0) + 1
                     return self._why('1d. HOLD SLASH') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
