@@ -2,8 +2,9 @@
 
 python -m allen_bot.eval_bots --a aimbot --b chaser --envs 64 --ticks 20000
 """
-
 from __future__ import annotations
+
+import os
 
 import argparse
 import json
@@ -23,6 +24,12 @@ STAT = {"kills": 0, "deaths": 2, "d_boom": 5, "d_slash": 6, "d_hazard": 3, "d_sd
 def load_world(arena_glob: str = "*.json"):
     const = (ROOT / "data" / "game_constants.json").read_text()
     files = sorted((ROOT / "data" / "arenas").glob(arena_glob))
+    only = os.environ.get("ALLEN_ARENAS")  # D73: e.g. "rooms,maze,enclosed" = the tournament maps
+    if only and arena_glob == "*.json":
+        want = [n.strip() for n in only.split(",") if n.strip()]
+        files = [ROOT / "data" / "arenas" / f"{n}.json" for n in want]
+        missing = [str(f) for f in files if not f.exists()]
+        assert not missing, f"ALLEN_ARENAS: no such arena {missing}"
     jsons = [f.read_text() for f in files]
     wh = []
     for j in jsons:
