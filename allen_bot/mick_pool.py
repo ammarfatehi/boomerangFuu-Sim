@@ -1,0 +1,59 @@
+"""mickbot as a training-pool member (`--pool-ckpts ... mickbot`), like `aimbot:1.0`.
+
+The env side is a small diff (see `allen_bot/mick_pool_env.diff`): `_draw_opponents` marks a seat as
+mick when the pool samples the `mickbot` entry and calls `driver.new_round(e, s)`; `_tick` excludes mick
+seats from the aimbot path and calls `driver.act_into(acts)` every 60 Hz tick.
+
+The driver keeps one MickBot per (env, seat) and feeds it the latest raw obs v2 (277) row plus the env's
+shared ZoneNav / walls / live gates + crates, so no per-seat map setup is needed.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from allen_bot.mickbot import MickBot
+
+MICK_SPEC = "mickbot"
+
+
+class MickDriver:
+    def __init__(self, env) -> None:
+        self.env = env
+        if env.zonenav is None or env.raw277 is None:
+            raise ValueError("mickbot pool seats need the env built with grid_feats + path_feats (zonenav, raw277)")
+        self.bots: dict[tuple[int, int], MickBot] = {}
+        self.mask = np.zeros((env.N, 6), dtype=bool)
+        self._dyn = None
+        self._dyn_tick = -1
+        self._tick = 0
+
+    def _dyn_rows(self, e: int):
+        if self._dyn_tick != self._tick:
+            mw, _, pb = (np.asarray(x) for x in self.env.vec.get_map_dynamic())
+            self._dyn, self._dyn_tick = (mw, pb), self._tick
+        mw, pb = self._dyn
+        return mw[e], pb[e]
+
+    def new_round(self, e: int, s: int) -> None:
+        env = self.env
+        a = int(env.get_arena_indices()[e])
+        mi = env.arena_infos[a]
+        bot = self.bots.get((e, s))
+        if bot is None:
+            bot = MickBot()
+            self.bots[(e, s)] = bot
+        bot.bind_env(env.zonenav, a, env.arena_walls[a], mi["size"], mi["center"], lambda e=e: self._dyn_rows(e))
+        self.mask[e, s] = True
+
+    def clear(self, e: int, s: int) -> None:
+        self.mask[e, s] = False
+
+    def act_into(self, acts: np.ndarray) -> None:
+        """acts (N, 6, 5): fill every mick seat for this tick."""
+        self._tick += 1
+        if not self.mask.any():
+            return
+        raw = self.env._raw277_next
+        for e, s in zip(*np.nonzero(self.mask)):
+            acts[e, s] = self.bots[(int(e), int(s))].act(raw[e, s])

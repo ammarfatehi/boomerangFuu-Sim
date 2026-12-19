@@ -101,9 +101,22 @@ class MickBot:
         self.map_state = map_state
 
     # ------------------------------------------------------------------ helpers
+    def bind_env(self, nav, arena_index: int, walls, size, center, dyn_fn) -> None:
+        """Training-env mode (mick_pool): share the env's ZoneNav over all arenas; dyn_fn() -> (mw, pb) rows."""
+        self.nav, self.walls, self.grid = nav, walls, None
+        self._ai = np.array([arena_index], np.int64)
+        self._dyn_fn = dyn_fn
+        self.size = np.asarray(size, np.float32)
+        self.center = np.asarray(center, np.float32)
+        self.reset()
+
     def _route(self, raw: np.ndarray) -> np.ndarray:
         if self.nav is None:
             return np.zeros(5, np.float32)
+        if self.grid is None:  # env mode
+            mw, pb = self._dyn_fn()
+            f, _, _ = self.nav.biased_feats(self._ai, raw[None], pb=pb[None], mw=mw[None])
+            return f[0]
         mw, _, pb = self.grid.dyn_from_map_state(0, self.map_state)
         f, _, _ = self.nav.biased_feats(np.zeros(1, np.int64), raw[None], pb=pb[None], mw=mw[None])
         return f[0]
@@ -287,6 +300,10 @@ class MickBot:
                 dp = float(np.linalg.norm(pred))
                 cant_escape = e["stunned"] or e["da_left"] > 0.2  # no dash to get out of the lunge
                 sure = dp < self.close_reach or (dp < self.reach and cant_escape)
+                # measured: opening on an armed, ready enemy hits 26% and dies 53% -> only punish openings
+                recovering = e["sl_left"] > 0.12 and t - self.e_slash_t.get(e["pid"], -9.0) > 0.24  # hitbox over
+                punishable = (not e["armed"]) or e["stunned"] or recovering
+                sure = sure and punishable
                 if sure and not e["dashing"] and (not keep_parry or e["d"] < 2.5):
                     if self._clear(me, me + pred, 0.3):
                         self.stats["slash_kill"] += 1
