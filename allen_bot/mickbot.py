@@ -310,6 +310,20 @@ class MickBot:
                             self.stats["dash_dodge"] += 1
                             return self._why('1c0. DASH DODGE') or out(side, dash=True)
 
+        # 1c1. SWING BACK: a dash is on us and there's no safe dodge (walls everywhere, replay 015822): meet it with
+        # a slash -> clash or kill (sim: swinging inside ~4 never died to the dash). Aim a tick first.
+        for e in ens:
+            if not e["dashing"] or not slash_ok:
+                continue
+            closing = -float(np.dot(e["vel"], _n(e["rel"])))
+            if closing > 8.0 and self._clear(me, me + e["rel"], SLASH_LOS_R):
+                aim = _n(e["rel"] + e["vel"] * 0.03)
+                if e["d"] - closing * 0.02 < MEET_DASH:
+                    self.stats["slash_vs_dash"] = self.stats.get("slash_vs_dash", 0) + 1
+                    return self._why('1c1. SWING BACK') or out(aim, slash=True)
+                if e["d"] < MEET_DASH + 3.0:
+                    return self._why('1c1. PRE-AIM') or out(aim)
+
         # 1d. HOLD SLASH: our slash is nearly back and an enemy is (about to be) on us. The game fires a held
         # slash on the first ready tick (sim-checked), so our late cooldown estimate can't make us lose the race.
         # keep holding THROUGH the ready tick (repro of replay 012939: we let go on the ready tick and lost)
