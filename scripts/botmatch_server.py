@@ -55,6 +55,8 @@ def load_bot(spec: str) -> Any:
     return load_agent(spec)
 
 
+MAIN_ARENAS = ["enclosed", "rooms", "maze"]
+
 def list_arenas() -> list[str]:
     return sorted(p.stem for p in (REPO_ROOT / "data" / "arenas").glob("*.json") if p.stem != "tutorial")
 
@@ -69,7 +71,8 @@ def _parse_start(msg: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("one human player for now (keyboard/controller)")
     if n_h == len(players):
         raise ValueError("add at least one bot")
-    arenas = [a for a in msg.get("arenas", []) if a] or list_arenas()
+    # default: the tournament's 3 main maps (the sim's validated levels)
+    arenas = [a for a in msg.get("arenas", []) if a] or [a for a in MAIN_ARENAS if a in list_arenas()] or list_arenas()
     # per-slot character ids (viewer catalog ids, e.g. "avocado"); must be unique
     chars = [str(c) for c in (msg.get("characters") or [])][: len(players)]
     if chars and len(set(chars)) != len(chars):
