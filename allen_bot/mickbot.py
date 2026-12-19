@@ -20,6 +20,7 @@ import numpy as np
 
 SLASH_CD = 0.66
 SLASH_FULL = 0.47  # slashing flag stays up ~31 ticks on a clean swing
+STANDOFF = 4.0  # hold this far from an armed enemy that has no opening (their slash reach is ~2.9)
 CLASH_CD = 0.792  # slash.cooldown_s * 1.2 after a parry / clash
 DASH_CD = 0.55 + 0.2  # cooldown counted from dash end; flag is up for 0.2 s
 SLASH_RANGE = 1.916
@@ -181,7 +182,7 @@ class MickBot:
             e_slash_left = max(0.0, self.e_ready.get(pid, -9.0) - t)
             e_dash_left = max(0.0, DASH_CD - (t - self.e_dash_t.get(pid, -9.0)))
             e_armed = E[k, 7] > 0.5
-            ens.append(dict(rel=rel, vel=vel, d=float(np.linalg.norm(rel)), armed=e_armed,
+            ens.append(dict(face=E[k, 5:7].copy(), rel=rel, vel=vel, d=float(np.linalg.norm(rel)), armed=e_armed,
                             charging=E[k, 8] > 0.5, slashing=sl, dashing=da, stunned=E[k, 12] > 0.5,
                             sl_left=e_slash_left, da_left=e_dash_left, pid=pid,
                             vuln=(not e_armed) or (e_slash_left > 0.25 and e_dash_left > 0.25) or E[k, 12] > 0.5))
@@ -252,7 +253,7 @@ class MickBot:
                 if not e["slashing"] or e["dashing"]:  # a dasher is invulnerable: dodge it instead (1c)
                     continue
                 closing = -float(np.dot(e["vel"], _n(e["rel"])))
-                if closing > 4.0 and e["d"] - closing * 0.1 < self.reach:
+                if closing > 4.0 and e["d"] - closing * 0.1 < self.reach and self._clear(me, me + e["rel"], 0.3):
                     self.stats["slash_counter"] = self.stats.get("slash_counter", 0) + 1
                     return self._why('1b. COUNTER') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
 
@@ -263,7 +264,7 @@ class MickBot:
             closing = -float(np.dot(e["vel"], _n(e["rel"])))
             t_contact = (e["d"] - 1.0) / max(closing, 1e-3)
             # they dash-slash (their slash cancels the invulnerable dash): have our swing out first -> clash or kill
-            if slash_ok and closing > 8.0 and e["d"] - closing * 0.03 < self.close_reach:
+            if slash_ok and closing > 8.0 and e["d"] - closing * 0.03 < self.close_reach and self._clear(me, me + e["rel"], 0.3):
                 self.stats["slash_vs_dash"] = self.stats.get("slash_vs_dash", 0) + 1
                 return self._why('1c. SLASH VS DASH') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
             if slash_ok:
@@ -289,7 +290,7 @@ class MickBot:
         if self.combo_until > t and slash_ok:
             for e in ens:
                 pred = e["rel"] + e["vel"] * 0.04
-                if float(np.linalg.norm(pred)) < self.reach:
+                if float(np.linalg.norm(pred)) < self.reach and self._clear(me, me + pred, 0.3):
                     self.combo_until = 0.0
                     return self._why('2a. COMBO SLASH') or out(_n(pred), slash=True)
 
@@ -352,10 +353,19 @@ class MickBot:
             return self._why('unarmed') or out(self._repel(o, self._route_dir(o, tgt)), throw=self.recall_toggle)
 
         # 5. MOVE
-        live_slash = [e for e in ens if e["slashing"] and e["sl_left"] > SLASH_CD - SLASH_FULL and e["d"] < self.reach + 1.5]
-        if live_slash:  # their swing is still active: wait just outside it, punish when it ends
+        def facing_me(e):
+            return float(np.dot(e["face"], -_n(e["rel"]))) > 0.2
+        live_slash = [e for e in ens if e["slashing"] and t - self.e_slash_t.get(e["pid"], -9.0) < 0.24
+                      and e["d"] < 3.0 and facing_me(e)]
+        if live_slash:  # their hitbox is live and pointed at us: step out of it
             away = sum(-_n(e["rel"]) for e in live_slash)
-            return out(self._repel(o, _n(away)))
+            return self._why('5. DODGE SWING') or out(self._repel(o, _n(away)))
+        if slash_ok and not keep_parry:  # punish: an enemy in slash recovery (or unarmed) -> close in for the kill
+            prey = [e for e in ens if e["d"] < 7.0 and not e["dashing"] and self._clear(me, me + e["rel"], PLAYER_R)
+                    and ((not e["armed"]) or e["stunned"] or (e["sl_left"] > 0.2 and t - self.e_slash_t.get(e["pid"], -9.0) > 0.22))]
+            if prey:
+                e = min(prey, key=lambda x: x["d"])
+                return self._why('5. PUNISH') or out(self._repel(o, _n(e["rel"] + e["vel"] * 0.1)))
         if tgt is not None and (not slash_ok or keep_parry):
             danger = [e for e in ens if e["armed"] and e["d"] < (9.0 if e["da_left"] <= 0.15 else self.reach + 2.0)]
             if danger:  # back off to just outside their reach while we cool down
@@ -367,6 +377,12 @@ class MickBot:
             return self._why('5. MOVE') or out(_n(r[1:3]), slash=True)
         if tgt is not None and tgt["d"] < 7.0 and r[0] < 0.5:
             want = _n(tgt["rel"] + tgt["vel"] * 0.1)
+            if tgt["armed"] and tgt["d"] < STANDOFF and self._clear(me, me + tgt["rel"], PLAYER_R):
+                # armed and ready: don't walk into their reach; hold just outside it and wait for an opening
+                return self._why('5. STANDOFF') or out(self._repel(o, -want))
+            if tgt["armed"] and tgt["d"] < STANDOFF + 0.8:
+                perp = np.array([-want[1], want[0]], np.float32)  # circle at the edge, stick stays ~facing them
+                return self._why('5. STANDOFF') or out(self._repel(o, _n(want * 0.3 + perp)))
             if not self._clear(me, me + tgt["rel"], PLAYER_R):
                 want = _n(r[1:3]) if float(np.linalg.norm(r[1:3])) > 0 else want
             return self._why('5. MOVE') or out(self._repel(o, want, soft=True))
@@ -402,8 +418,9 @@ class MickBot:
         cos = RAY_DIRS @ want
         near = cos > 0.85  # rays within ~30 deg of where we want to go
         haz_lim = 1.6
-        if float(haz[near].min(initial=99.0)) > haz_lim and (soft or float(wall[near].min(initial=99.0)) > 0.6):
+        wall_lim = 0.45 if soft else 0.6
+        if float(haz[near].min(initial=99.0)) > haz_lim and float(wall[near].min(initial=99.0)) > wall_lim:
             return want
-        score = cos - 3.0 * (haz < haz_lim) - (0.0 if soft else 1.0) * (wall < 0.6)
+        score = cos - 3.0 * (haz < haz_lim) - 1.0 * (wall < wall_lim)
         k = int(np.argmax(score))
         return RAY_DIRS[k].copy() if score[k] > -1.0 else want
