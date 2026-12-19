@@ -504,6 +504,8 @@ export class BotMatchController {
         this.host.onFrame(this.frame);
         break;
       case 'round_end':
+        // the server saved this round to the shared game history; refresh the list once it's written
+        window.setTimeout(() => window.dispatchEvent(new Event('bfu-history-changed')), 1500);
         void this.roundEnd(m);
         break;
       case 'match_end':

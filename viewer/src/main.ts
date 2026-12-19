@@ -81,6 +81,28 @@ class SpectatorApp {
       .slice(0, 100)
       .map((h) => {
         const kills = (h.kills as number[] | undefined) ?? [];
+        const id0 = String(h.file).split('/').pop()?.replace(/\.json$/, '') ?? '';
+        if (h.source === 'botmatch') {
+          const names = (h.names as string[] | undefined) ?? [];
+          const rk = (h.round_kills as number[] | undefined) ?? kills;
+          const secsB = (Number(h.ticks) / 60).toFixed(1);
+          return `<div class="history-item" data-file="${h.file}" data-id="${id0}">
+          <div class="history-row">
+            <span class="history-res other">BOT</span>
+            <span class="history-who">${names.join(' vs ')}</span>
+            <span class="history-meta">${secsB}s</span>
+          </div>
+          <div class="history-details">
+            <div>${String(h.time).slice(5, 16)} · ${h.arena} · round ${h.round}</div>
+            <div>winner: ${h.winner ?? 'none'} · KOs ${names.map((n, i) => `${n} ${rk[i] ?? 0}`).join(', ')}</div>
+            <div class="history-id">${id0}</div>
+            <div class="history-actions">
+              <button class="btn btn-xs btn-secondary" data-act="play">▶ Replay</button>
+              <button class="btn btn-xs btn-secondary" data-act="copy">📋 Copy ID</button>
+            </div>
+          </div>
+        </div>`;
+        }
         const [cls, res] = h.human_won
           ? ['win', 'WIN']
           : h.end === 'finished'
@@ -318,6 +340,7 @@ class SpectatorApp {
     });
 
     void this.refreshHistory();
+    window.addEventListener('bfu-history-changed', () => void this.refreshHistory());
     this.historyList?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
       const item = (e.target as HTMLElement).closest('.history-item') as HTMLElement | null;

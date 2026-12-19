@@ -159,6 +159,44 @@ async def _precise_sleep(seconds: float) -> None:
     await asyncio.to_thread(time.sleep, seconds)
 
 
+# ---------------------------------------------------------------------------- shared game history
+_SAVE_POOL = cf.ThreadPoolExecutor(max_workers=1, thread_name_prefix="botmatch-save")
+PLAYED_DIR = REPO_ROOT / "replays" / "played"  # same folder + history.jsonl as the live playtest
+
+
+def _save_round(env: Any, meta: dict[str, Any]) -> None:
+    """Copy the round's replay now (the env resets next round), write it + a history line on a worker thread."""
+    try:
+        rep = env.get_replay_dict()
+    except Exception as exc:  # never break a match because of saving
+        print(f"[botmatch] replay copy failed: {exc}")
+        return
+    frames = rep.get("frames") or []
+    if len(frames) < 60:
+        return
+
+    def work() -> None:
+        try:
+            from bfu_sim.replay import save_replay
+
+            PLAYED_DIR.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in "_vs_".join(meta["names"]))[:60]
+            name = f"{stamp}_{meta['arena']}_botmatch_r{meta['round']}_{safe}.json"
+            save_replay(rep, PLAYED_DIR / name)
+            last = frames[-1]
+            entry = {**meta, "file": f"/replays/played/{name}", "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                     "ticks": int(last.get("tick", len(frames))),
+                     "kills": [int(p.get("kills", 0)) for p in last.get("players", [])],
+                     "alive": [bool(p.get("alive")) for p in last.get("players", [])]}
+            with (PLAYED_DIR / "history.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry) + "\n")
+        except Exception as exc:
+            print(f"[botmatch] save failed: {exc}")
+
+    _SAVE_POOL.submit(work)
+
+
 # ---------------------------------------------------------------------------- watched match: sim
 async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str, Any] | None:
     """Play a first-to-`score_goal` FFA in the sim at 60 Hz. Returns a new start message if the client restarted."""
@@ -187,7 +225,8 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
             arena_id = playlist.pop()
             seed = rng.randrange(2**31)
             obs, _ = env.reset(seed=seed, options={"arena_id": arena_id, "active_players": n,
-                                                   "powerups_enabled": cfg["powerups"]})
+                                                   "powerups_enabled": cfg["powerups"], "record_replay": True})
+            kills_at_start = list(kills)
             map_info = env.get_map_info()
             for a in agents:
                 if a is None:
@@ -269,6 +308,11 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
             top = max(scores)
             leaders = [i for i in range(n) if scores[i] == top]
             champ = leaders[0] if top >= cfg["score_goal"] and len(leaders) == 1 else None
+            _save_round(env, {"source": "botmatch", "arena": arena_id, "names": list(cfg["names"]),
+                              "bot_mode": " vs ".join(cfg["names"]), "round": round_no, "winner_id": winner,
+                              "winner": cfg["names"][winner] if winner is not None else None, "human_won": False,
+                              "end": "finished" if winner is not None else "draw",
+                              "round_kills": [kills[i] - kills_at_start[i] for i in range(n)]})
             await send({"type": "round_end", "round": round_no, "winner": winner, "scores": scores,
                         "kills": kills, "elimination_order": elim, "match_winner": champ})
             m = await inbox.wait_for("next")
