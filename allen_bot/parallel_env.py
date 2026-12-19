@@ -49,12 +49,14 @@ def _worker(conn, kw: dict, seed: int) -> None:
             from allen_bot.snapshot import SnapshotPool
 
             spec = arg
-            tmpl = AllenPolicy.from_checkpoint(spec["ckpts"][0] if spec["ckpts"] else spec["state"], obs_dim=env.obs_dim,
+            _nets = [c for c in spec["ckpts"] if not c.startswith("aimbot:")]
+            tmpl = AllenPolicy.from_checkpoint(_nets[0] if _nets else spec["state"], obs_dim=env.obs_dim,
                                                device="cpu", actor_only=True)
             pool = SnapshotPool(tmpl, "cpu", max_size=spec["max_size"], seed=seed)
             if spec["ckpts"]:
                 for ck in spec["ckpts"]:
-                    pool.add_net(AllenPolicy.from_checkpoint(ck, obs_dim=env.obs_dim, device="cpu", actor_only=True))
+                    from allen_bot.snapshot import pool_member
+                    pool.add_net(pool_member(ck, obs_dim=env.obs_dim, device="cpu"))
             else:
                 pool.add_net(tmpl)
             if spec.get("weights"):

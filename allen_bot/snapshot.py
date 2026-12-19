@@ -17,6 +17,22 @@ from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor
 
 
+class ScriptOpp:
+    """D68: a scripted pool member (e.g. 'aimbot:1.0'); the env drives the seat itself, the pool only weights it."""
+
+    def __init__(self, spec: str):
+        self.spec = spec
+        self.kind, _, sk = spec.partition(":")
+        self.skill = float(sk or 1.0)
+
+
+def pool_member(ck: str, **kw):
+    if ck.startswith("aimbot:"):
+        return ScriptOpp(ck)
+    from allen_bot.policy import AllenPolicy
+    return AllenPolicy.from_checkpoint(ck, actor_only=True, **kw)
+
+
 class SnapshotPool:
     def __init__(self, policy_template, device, max_size: int = 8, recency: float = 2.0, seed: int = 0):
         self.template = policy_template
@@ -45,9 +61,10 @@ class SnapshotPool:
 
     def add_net(self, net) -> None:
         """D50: add an already-built net (pool members may differ in width/depth from the learner)."""
-        net.eval()
-        for p in net.parameters():
-            p.requires_grad_(False)
+        if not isinstance(net, ScriptOpp):
+            net.eval()
+            for p in net.parameters():
+                p.requires_grad_(False)
         self.nets.append(net)
         if len(self.nets) > self.max_size:
             self.nets.pop(1)  # keep the oldest as an anchor, drop the 2nd oldest
