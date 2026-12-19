@@ -136,12 +136,17 @@ def main() -> None:
                                     continue
                                 rx_, ry_ = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
                                 sp_ = snap["players"][p["slot"]]
-                                dists.append((math.hypot(rx_ * D - cx, ry_ * D - cy), p["slot"],
-                                              math.hypot(sp_["x"] * D - cx, sp_["y"] * D - cy),
+                                dists.append((math.hypot((rx_ - cx) * D, (ry_ - cy) * D), p["slot"],
+                                              math.hypot((sp_["x"] - cx) * D, (sp_["y"] - cy) * D),
                                               math.hypot(sp_["x"] - rx_, sp_["y"] - ry_) * D))
                             if dists:
                                 dd = min(dists)
                                 info = f" | nearest slot{dd[1]} real {dd[0]:.2f} sim {dd[2]:.2f} wu from switch, drift {dd[3]:.2f}"
+                            rdisc = min((math.hypot(unity_pos_to_arena_pd(x_["pos"][0], x_["pos"][1], ad, wu_per_pd=D)[0] * D - cx * D,
+                                                    unity_pos_to_arena_pd(x_["pos"][0], x_["pos"][1], ad, wu_per_pd=D)[1] * D - cy * D)
+                                         for x_ in (b.get("discs") or [])), default=99)
+                            sdisc = min((math.hypot((x_["x"] - cx) * D, (x_["y"] - cy) * D) for x_ in snap["boomerangs"]), default=99)
+                            info += f" | nearest disc real {rdisc:.2f} sim {sdisc:.2f} wu"
                         found.append(("switch", f"{tag} switch{q} {'real' if r_on else 'sim'}-only activation{info}"))
                 prev_cd_sim = scd
                 # teleports + alive
@@ -169,7 +174,10 @@ def main() -> None:
                         sp = snap["players"][ts]
                         print(f"   t{b['tick']} real ({rpx:.3f},{rpy:.3f}) {p['state']} dash={p.get('is_dashing')} "
                               f"vel={p.get('vel')} | sim ({sp['x']:.3f},{sp['y']:.3f}) v=({sp['vx']:.2f},{sp['vy']:.2f}) "
-                              f"dash={sp['dashing']}")
+                              f"dash={sp['dashing']} | real atk={p.get('is_attacking')} melee={p.get('melee_timer')} rot={p.get('rot_z')} "
+                              f"inp={p.get('inp')} | sim slash={sp.get('slashing')} st={sp.get('slash_timer')} face={sp['facing']:.3f}"
+                              f" swcd={[round(c_, 2) for c_ in snap.get('switch_cooldowns') or []]}"
+                              f" real swcd={[round(float(x_['cooldown']), 2) for x_ in b.get('switches') or []]}")
                 prev_sim = {p["id"]: (p["x"], p["y"]) for p in snap["players"]}
                 if found:
                     break  # first divergence only: after it the worlds differ anyway

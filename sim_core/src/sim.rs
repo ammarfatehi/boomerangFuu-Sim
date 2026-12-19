@@ -566,12 +566,11 @@ impl SimWorld {
 
     #[inline]
     fn rotate_snap_to(&mut self, idx: usize, dx: f32, dy: f32) {
+        // Actor.RotateSnapTo(direction): a zero direction still sets lastRotation/lastInputMove to
+        // zero and the rotation to Atan2(0,0) - 90 = -90 deg, i.e. facing +x (real r11_LevelMaze
+        // t237: a bot's slash with a ~1e-9 stick, normalized to zero, snapped to rot 270).
         let len = (dx * dx + dy * dy).sqrt();
-        if len <= 1e-7 {
-            return;
-        }
-        let ux = dx / len;
-        let uy = dy / len;
+        let (ux, uy) = if len <= 1e-7 { (0.0, 0.0) } else { (dx / len, dy / len) };
         let p = &mut self.players[idx];
         p.last_rot_x = ux;
         p.last_rot_y = uy;
@@ -710,11 +709,9 @@ impl SimWorld {
                     (self.players[idx].last_rot_x, self.players[idx].last_rot_y)
                 };
                 let llen = (raw_lx * raw_lx + raw_ly * raw_ly).sqrt();
-                let (lx, ly) = if llen > 1e-6 {
-                    (raw_lx / llen, raw_ly / llen)
-                } else {
-                    (self.players[idx].facing.cos(), self.players[idx].facing.sin())
-                };
+                // Unity Vector2.normalized returns zero below magnitude 1e-5: no lunge push, and the
+                // snap below turns the player to +x (Atan2(0,0)).
+                let (lx, ly) = if llen > 1e-5 { (raw_lx / llen, raw_ly / llen) } else { (0.0, 0.0) };
 
                 self.apply_update_interp_forget(idx);
                 self.rotate_snap_to(idx, lx, ly);
