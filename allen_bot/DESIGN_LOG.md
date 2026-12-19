@@ -231,5 +231,7 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   (facing = -90° - box_rot_deg); every recorded real round agrees (world -90°).
 - WSL `~/bfu-d51`: only that line patched into sim_core + .so rebuilt (old .so: `~/sim_core_pre_spawnfix.so`).
 - Run: `runs/d71/run.sh` = D66 recipe, init D66 final, 3M steps, pool D66 in place of D65, own critic copy.
-  Baseline gate of D66 on the fixed sim first; kill gate at 2M (reach 0.78, score 5.3); then full 6p eval of D71 and
+  Baseline gate of D66 on the fixed sim: reach 0.919, kills6p 3.42 (1v1 r5 48%, D64 41%). Kill gate at 2M: reach >= 0.85,
+  kills6p >= 3.1 (gate.py's 2nd number is now kills/6p, not score; first launch used 5.3 by mistake, watcher swapped
+  for `runs/d71/run2.sh` before the gate). Then full 6p eval of D71 and
   D66 side by side, reach, 1v1 vs D66 / r5 / D64. Ship only if it beats D66 on the fixed sim.
