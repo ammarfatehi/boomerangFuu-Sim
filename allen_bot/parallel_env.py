@@ -86,15 +86,27 @@ def _worker(conn, kw: dict, seed: int) -> None:
 
 
 class ParallelAllenEnv:
-    def __init__(self, workers: int, num_envs: int, seed: int = 0, **kw: Any) -> None:
+    def __init__(self, workers: int, num_envs: int, seed: int = 0, worker_players: list[int] | None = None,
+                 worker_envs: list[int] | None = None, **kw: Any) -> None:
+        """D72: worker_players / worker_envs give each worker its own player count (mixed 1v1 / small FFA / 6p)."""
+        if worker_players:
+            workers = len(worker_players)
         self.K = workers
-        self.sizes = [num_envs // workers + (1 if i < num_envs % workers else 0) for i in range(workers)]
+        if worker_envs:
+            assert len(worker_envs) == workers, "one env count per worker"
+            self.sizes = list(map(int, worker_envs))
+        else:
+            self.sizes = [num_envs // workers + (1 if i < num_envs % workers else 0) for i in range(workers)]
+        self.players = list(map(int, worker_players)) if worker_players else None
         self.offs = np.concatenate([[0], np.cumsum(self.sizes)]).astype(int)
         ctx = mp.get_context("spawn")
         self.conns, self.procs = [], []
         for i in range(workers):
             a, b = ctx.Pipe()
-            p = ctx.Process(target=_worker, args=(b, dict(kw, num_envs=self.sizes[i]), seed + 1000 * i), daemon=True)
+            wkw = dict(kw, num_envs=self.sizes[i])
+            if self.players:
+                wkw["active_players"] = self.players[i]
+            p = ctx.Process(target=_worker, args=(b, wkw, seed + 1000 * i), daemon=True)
             p.start()
             self.conns.append(a)
             self.procs.append(p)
