@@ -818,8 +818,12 @@ export class ArenaRenderer3D {
     }
     const cds = frame.switch_cooldowns ?? [];
     this.switchMeshes.forEach((sw, i) => {
-      const pressed = (cds[i] ?? 0) > 0;
-      sw.scale.y = pressed ? 0.45 : 1;
+      // Switch.cs: Animator "Activated" is true while cooldownTimer > 0 (0.5 s), the lever glows
+      const on = (cds[i] ?? 0) > 0;
+      const pivot = sw.userData.pivot as THREE.Object3D | undefined;
+      if (pivot) pivot.rotation.y += ((on ? -0.32 : 0.32) - pivot.rotation.y) * 0.35;
+      const km = sw.userData.knobMat as THREE.MeshStandardMaterial | undefined;
+      if (km) km.emissiveIntensity = on ? 0.9 : 0.15;
     });
 
     // 2. Update fighters

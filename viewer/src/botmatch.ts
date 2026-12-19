@@ -15,7 +15,8 @@ export interface BotInfo {
   source: string;
 }
 
-type Sub = 'watch' | 'live' | 'batch';
+// (the old 'live' tab is gone: Watch's "Play in real game" button does the same)
+type Sub = 'watch' | 'batch';
 type Phase = 'idle' | 'intro' | 'playing' | 'roundover' | 'scores' | 'matchend';
 
 export interface BotMatchHost {
@@ -103,7 +104,7 @@ export class BotMatchController {
   });
 
   private isLive(): boolean {
-    return this.sub === 'live' || (this.sub === 'watch' && this.runLive);
+    return this.sub === 'watch' && this.runLive;
   }
   private stopBtn!: HTMLButtonElement;
 
@@ -120,7 +121,7 @@ export class BotMatchController {
       if (saved) {
         if (Array.isArray(saved.picks)) saved.picks.forEach((p: string, i: number) => (this.picks[i] = p));
         if (Array.isArray(saved.chars)) saved.chars.slice(0, 6).forEach((c: string, i: number) => (this.chars[i] = c));
-        if (saved.sub) this.sub = saved.sub;
+        if (saved.sub === 'watch' || saved.sub === 'batch') this.sub = saved.sub;
         if (saved.goal) this.scoreGoal = saved.goal;
         if (Array.isArray(saved.maps) && saved.maps.length) this.mapPicks = saved.maps.map(String);
       }
@@ -137,7 +138,6 @@ export class BotMatchController {
       <div class="panel-header"><h2>Bot Match</h2><span class="hint">1v1 · FFA</span></div>
       <div class="bm-subtabs" role="tablist">
         <button data-sub="watch" class="subtab-btn">👀 Watch (sim)</button>
-        <button data-sub="live" class="subtab-btn">🎮 Real game</button>
         <button data-sub="batch" class="subtab-btn">📊 Batch</button>
       </div>
       <div class="bm-sub-hint"></div>
@@ -217,9 +217,7 @@ export class BotMatchController {
     hint.textContent =
       sub === 'watch'
         ? 'A full match in the sim, with the game’s round flow: scores, next map, spawn, READY/GO.'
-        : sub === 'live'
-          ? 'Plays the match in Boomerang Fu itself (needs the game running with the BfuBridge mod). The viewer mirrors it.'
-          : 'Runs lots of single rounds in the sim on every CPU core and shows who wins how often.';
+        : 'Runs lots of single rounds in the sim on every CPU core and shows who wins how often.';
     (this.sidebar.querySelector('.bm-goal-wrap') as HTMLElement).classList.toggle('hidden', sub === 'batch');
     (this.sidebar.querySelector('.bm-victory-wrap') as HTMLElement).classList.toggle('hidden', sub === 'batch');
     (this.sidebar.querySelector('.bm-games-wrap') as HTMLElement).classList.toggle('hidden', sub !== 'batch');
@@ -431,27 +429,54 @@ export class BotMatchController {
     }
     this.humanSlot = msg.backend === 'sim' ? players.indexOf('human') : -1;
     if (this.humanSlot >= 0) this.human.start();
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${location.host}/ws/${this.sub === 'batch' ? 'batch' : 'botmatch'}`);
-    this.ws = ws;
     this.startBtn.disabled = true;
     this.stopBtn.disabled = false;
     this.statusEl.textContent = 'Connecting…';
-    ws.onopen = () => ws.send(JSON.stringify(msg));
-    ws.onmessage = (ev) => this.onMessage(JSON.parse(ev.data));
-    ws.onclose = () => {
-      if (this.ws === ws) {
-        this.ws = null;
-        this.startBtn.disabled = false;
-        this.stopBtn.disabled = true;
-      }
-    };
+    this.liveActive = this.sub !== 'batch' && msg.backend === 'live';
+    this.resumeDeadline = 0;
+    this.openSocket(msg);
     if (this.sub === 'batch') this.renderBatch(null);
+  }
+
+  /** A real-game match is running: if the server drops us (restart), reconnect and resume it. */
+  private liveActive = false;
+  private resumeDeadline = 0;
+
+  private openSocket(first: Record<string, unknown>): void {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${location.host}/ws/${this.sub === 'batch' ? 'batch' : 'botmatch'}`);
+    this.ws = ws;
+    ws.onopen = () => ws.send(JSON.stringify(first));
+    ws.onmessage = (ev) => {
+      this.resumeDeadline = 0; // the server is back
+      this.onMessage(JSON.parse(ev.data));
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      if (this.liveActive) {
+        // The server went away mid-match (e.g. restarted): the game keeps the match, so keep trying
+        // to reconnect for a minute and ask the new server to take it back over.
+        if (!this.resumeDeadline) this.resumeDeadline = Date.now() + 60_000;
+        if (Date.now() < this.resumeDeadline) {
+          this.statusEl.textContent = 'Lost the server, reconnecting to resume the match…';
+          window.setTimeout(() => {
+            if (this.liveActive && !this.ws) this.openSocket({ type: 'resume' });
+          }, 1500);
+          return;
+        }
+        this.liveActive = false;
+        this.statusEl.textContent = '⚠ Lost the server and could not reconnect.';
+      }
+      this.startBtn.disabled = false;
+      this.stopBtn.disabled = true;
+    };
   }
 
   private humanSlot = -1;
 
   stop(): void {
+    this.liveActive = false;
     this.seqToken++;
     this.human.stop();
     if (this.ws) {
@@ -481,6 +506,7 @@ export class BotMatchController {
         this.statusEl.textContent = this.sub === 'batch' ? 'Running…' : 'Starting match…';
         break;
       case 'error':
+        this.liveActive = false;
         this.statusEl.textContent = `⚠ ${m.message}`;
         this.host.toast(m.message, 6000);
         this.startBtn.disabled = false;
@@ -509,6 +535,7 @@ export class BotMatchController {
         void this.roundEnd(m);
         break;
       case 'match_end':
+        this.liveActive = false;
         // handled at the end of the scoreboard sequence (needs the last tally first)
         this.pendingMatchEnd = m;
         if (this.phase === 'idle') void this.showMatchEnd(m);

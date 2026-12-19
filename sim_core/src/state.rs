@@ -1140,7 +1140,10 @@ impl SimWorld {
             } else {
                 (cx, cy)
             };
-            let facing = (cy - sy).atan2(cx - sx);
+            // Player.SpawnIn: RotateSnapTo(new Vector2(0f, -1f)), so everyone spawns facing world-down,
+            // whatever the spawn point (live traces agree). In the arena frame (world rotated by
+            // -box_rot_deg) that is -90 deg - box_rot_deg. (It used to face the arena center.)
+            let facing = (-90.0f32 - self.arena.box_rot_deg).to_radians();
             let mut p = Player::new(i as u8, sx, sy, facing);
             // Player.SpawnIn: a round starts empty-handed and RespawnDisc(combatDelayAtStart = 1.2 s)
             // hands the disc over (no throw or melee before it). Live ticks agree: discs appear at ~tick 72.

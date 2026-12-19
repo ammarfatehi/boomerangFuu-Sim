@@ -91,7 +91,7 @@ export interface ArenaData {
   /** Sliding walls: `wall_index` into solid_walls; the frame's `moving_walls` gives each one's live centre. */
   moving_walls?: { wall_index: number; positions: Point2D[] }[];
   /** Pressure switches (hit by a slash or disc) that toggle the moving walls. */
-  switches?: { x: number; y: number; shape: ArenaShape; cooldown: number; targets: number[] }[];
+  switches?: { x: number; y: number; up_x: number; up_y: number; shape: ArenaShape; cooldown: number; targets: number[] }[];
   /** Teleportal gates: entering one shape puts you at the other's exit. */
   teleportals?: { shape: ArenaShape; exit_x: number; exit_y: number }[];
 }
