@@ -65,7 +65,7 @@ class SimBackend:
     name = "sim"
 
     def __init__(self, *, max_ticks: int = 5400, powerups: bool = False, record_replays: bool = True,
-                 combat_delay_at_start_s: float = 1.2) -> None:
+                 combat_delay_at_start_s: float = 1.2, spawn_jitter: float = 1.5) -> None:
         from bfu_sim.env import BoomerangFuEnv
 
         self._env_cls = BoomerangFuEnv
@@ -74,6 +74,9 @@ class SimBackend:
         self.record_replays = record_replays
         self._env: Any = None
         self.combat_delay = combat_delay_at_start_s  # the real game's start-of-round disarm (1.2 s)
+        # Random offset (arena units) from each spawn point: without it a duel only has 2 spawn
+        # pairings and deterministic bots replay the same rounds (see bfu_sim.spawn_jitter). 0 = off.
+        self.spawn_jitter = float(spawn_jitter)
 
     def play_round(self, agents: list[Any], arena_id: str, seed: int) -> RoundResult:
         n = len(agents)
@@ -88,6 +91,7 @@ class SimBackend:
                 "active_players": n,
                 "powerups_enabled": self.powerups,
                 "record_replay": self.record_replays,
+                "spawn_jitter": self.spawn_jitter,
             },
         )
         map_info = env.get_map_info()

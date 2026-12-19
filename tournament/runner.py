@@ -308,7 +308,8 @@ def make_backend(backend: str, cfg: dict, args: Any) -> Any:
     if backend == "sim":
         return SimBackend(max_ticks=int(common.get("max_ticks", 5400)),
                           powerups=bool(common.get("powerups", False)),
-                          record_replays=not args.no_replays)
+                          record_replays=not args.no_replays,
+                          spawn_jitter=float(common.get("spawn_jitter", 1.5)))
     live = cfg.get("live", {})
     extra = [str(e["path"]) for e in cfg.get("entrants", []) if e.get("path")]
     return LiveBackend(host=args.host or live.get("host", "127.0.0.1"),

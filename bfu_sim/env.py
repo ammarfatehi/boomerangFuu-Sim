@@ -263,6 +263,9 @@ class BoomerangFuEnv(ParallelEnv):
             self._seed = int(seed) & 0xFFFFFFFFFFFFFFFF
 
         obs_2d = self._sim.reset(self._seed, self.active_players)
+        jitter = float((options or {}).get("spawn_jitter") or 0.0)
+        if jitter > 0:
+            obs_2d = self._jitter_spawns(jitter, obs_2d)
         self.agents = list(self.possible_agents[: self.active_players])
 
         if self.record_replay:
@@ -357,6 +360,22 @@ class BoomerangFuEnv(ParallelEnv):
     def get_arena_dict(self) -> dict[str, Any]:
         """Return a deep copy of the active arena JSON dictionary."""
         return copy.deepcopy(self._arenas_dict[self.arena_id])
+
+    def _jitter_spawns(self, radius: float, obs_2d: np.ndarray) -> np.ndarray:
+        """Move each live player up to `radius` units from its spawn point (see bfu_sim.spawn_jitter).
+        Seeded from the reset seed, so a seed still reproduces its round exactly."""
+        from bfu_sim.spawn_jitter import jitter_spawns
+        from training.map_info import build_map_info
+
+        info = build_map_info(self._arenas_dict[self.arena_id], self._constants_dict)
+        players = [p for p in self._sim.get_snapshot().get("players", []) if p.get("alive")]
+        if not players:
+            return obs_2d
+        rng = np.random.default_rng((self._seed * 2654435761 + 97) & 0xFFFFFFFF)
+        new = jitter_spawns([(float(p["x"]), float(p["y"])) for p in players], info, radius, rng)
+        for p, (x, y) in zip(players, new, strict=True):
+            self._sim.set_player_state(int(p["id"]), {"x": float(x), "y": float(y)})
+        return np.asarray(self._sim.get_observations_version(self.obs_version))
 
     def get_observations_version(self, version: int) -> dict[str, np.ndarray]:
         """Current-tick observations of obs `version` for every live agent, whatever `obs_version` is."""

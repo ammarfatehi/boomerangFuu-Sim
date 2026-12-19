@@ -57,6 +57,11 @@ def load_bot(spec: str) -> Any:
 
 MAIN_ARENAS = ["enclosed", "rooms", "maze"]
 
+# Sim matches nudge each player up to this far (arena units) from its spawn point so rounds differ
+# (bfu_sim.spawn_jitter); the real game spawns exactly on the points.
+SPAWN_JITTER = 1.5
+
+
 def list_arenas() -> list[str]:
     return sorted(p.stem for p in (REPO_ROOT / "data" / "arenas").glob("*.json") if p.stem != "tutorial")
 
@@ -225,7 +230,8 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
             arena_id = playlist.pop()
             seed = rng.randrange(2**31)
             obs, _ = env.reset(seed=seed, options={"arena_id": arena_id, "active_players": n,
-                                                   "powerups_enabled": cfg["powerups"], "record_replay": True})
+                                                   "powerups_enabled": cfg["powerups"], "record_replay": True,
+                                                   "spawn_jitter": SPAWN_JITTER})
             kills_at_start = list(kills)
             map_info = env.get_map_info()
             for a in agents:
