@@ -15,7 +15,8 @@ export interface BotInfo {
   source: string;
 }
 
-type Sub = 'watch' | 'live' | 'batch';
+// (the old 'live' tab is gone: Watch's "Play in real game" button does the same)
+type Sub = 'watch' | 'batch';
 type Phase = 'idle' | 'intro' | 'playing' | 'roundover' | 'scores' | 'matchend';
 
 export interface BotMatchHost {
@@ -103,7 +104,7 @@ export class BotMatchController {
   });
 
   private isLive(): boolean {
-    return this.sub === 'live' || (this.sub === 'watch' && this.runLive);
+    return this.sub === 'watch' && this.runLive;
   }
   private stopBtn!: HTMLButtonElement;
 
@@ -120,7 +121,7 @@ export class BotMatchController {
       if (saved) {
         if (Array.isArray(saved.picks)) saved.picks.forEach((p: string, i: number) => (this.picks[i] = p));
         if (Array.isArray(saved.chars)) saved.chars.slice(0, 6).forEach((c: string, i: number) => (this.chars[i] = c));
-        if (saved.sub) this.sub = saved.sub;
+        if (saved.sub === 'watch' || saved.sub === 'batch') this.sub = saved.sub;
         if (saved.goal) this.scoreGoal = saved.goal;
         if (Array.isArray(saved.maps) && saved.maps.length) this.mapPicks = saved.maps.map(String);
       }
@@ -137,7 +138,6 @@ export class BotMatchController {
       <div class="panel-header"><h2>Bot Match</h2><span class="hint">1v1 · FFA</span></div>
       <div class="bm-subtabs" role="tablist">
         <button data-sub="watch" class="subtab-btn">👀 Watch (sim)</button>
-        <button data-sub="live" class="subtab-btn">🎮 Real game</button>
         <button data-sub="batch" class="subtab-btn">📊 Batch</button>
       </div>
       <div class="bm-sub-hint"></div>
@@ -217,9 +217,7 @@ export class BotMatchController {
     hint.textContent =
       sub === 'watch'
         ? 'A full match in the sim, with the game’s round flow: scores, next map, spawn, READY/GO.'
-        : sub === 'live'
-          ? 'Plays the match in Boomerang Fu itself (needs the game running with the BfuBridge mod). The viewer mirrors it.'
-          : 'Runs lots of single rounds in the sim on every CPU core and shows who wins how often.';
+        : 'Runs lots of single rounds in the sim on every CPU core and shows who wins how often.';
     (this.sidebar.querySelector('.bm-goal-wrap') as HTMLElement).classList.toggle('hidden', sub === 'batch');
     (this.sidebar.querySelector('.bm-victory-wrap') as HTMLElement).classList.toggle('hidden', sub === 'batch');
     (this.sidebar.querySelector('.bm-games-wrap') as HTMLElement).classList.toggle('hidden', sub !== 'batch');
