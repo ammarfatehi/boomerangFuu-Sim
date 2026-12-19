@@ -498,6 +498,12 @@ async def handle_ws_playtest(
                 if hasattr(bot, "reset"):
                     bot.reset()
                 bots[agent_name] = bot
+            # bots that read the map (walls, crates, routes) get it like in Bot Match / tournaments
+            from training.map_info import call_round_start
+
+            env._play_map_info = env.get_map_info()
+            for bot in bots.values():
+                call_round_start(bot, env._play_map_info)
         return env, obs, bots, mode_key, n_active, is_dummies, resolved_powerups
 
     saved: dict[str, Any] = {"done": False, "meta": {}}
@@ -740,6 +746,10 @@ async def handle_ws_playtest(
                         if ps.slash:
                             p0_action[4] = 1.0
                 active_agents = list(env.agents)
+                from training.map_info import wants_map_state
+
+                _mi = getattr(env, "_play_map_info", None)
+                _ms = env.get_map_state(_mi) if _mi is not None and any(wants_map_state(b) for b in bots.values()) else None
                 for agent_name in active_agents:
                     if agent_name == "player_0":
                         actions[agent_name] = np.array(p0_action, dtype=np.float32)
@@ -749,6 +759,8 @@ async def handle_ws_playtest(
                         bot = bots.get(agent_name)
                         agent_obs = obs.get(agent_name)
                         if bot is not None and agent_obs is not None:
+                            if _ms is not None and wants_map_state(bot):
+                                bot.observe_map(_ms)
                             act = np.asarray(bot.act(agent_obs), dtype=np.float32).reshape(5)
                             actions[agent_name] = np.clip(
                                 act,
