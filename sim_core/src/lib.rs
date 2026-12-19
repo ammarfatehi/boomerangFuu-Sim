@@ -873,6 +873,12 @@ impl SimCore {
 
     /// Parity harness: set Unity Update-phase interpolation factor and elapsed Update deltaTime
     /// for the upcoming step (reset to deterministic defaults after step()).
+    /// Parity harness: TimeKeeper.timeCounter (~ recorded Time.time), whose f32 resolution
+    /// decides MovingObstacle pre-move timing. Set before debug_set_moving_wall.
+    fn debug_set_keeper_time(&mut self, t: f32) {
+        self.world.keeper_time = t;
+    }
+
     #[pyo3(signature = (interp_factor, update_dt=-1.0))]
     fn debug_set_step_timing(&mut self, interp_factor: f32, update_dt: f32) {
         self.world.interp_factor = interp_factor;
@@ -1388,7 +1394,7 @@ impl SimCore {
             st.target = target;
             st.pos_index = pos_index;
             st.reverse = reverse;
-            st.phase_timer = phase_timer;
+            st.phase_timer = self.world.keeper_time - phase_timer; // arg = elapsed since the toggle
             st.vel = vel;
         }
         let arena = std::sync::Arc::make_mut(&mut self.world.arena);

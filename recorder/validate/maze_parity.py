@@ -106,7 +106,17 @@ def main() -> None:
                 sim.step(act)
                 adopt_bot_throws(sim, pa, b, ids_before, ad)
                 snap = sim.get_snapshot()
-                tag = f"{Path(f).name} t{b['tick']} (k={k + 1})"
+                pdrift = 0.0
+                for p_ in b["players"]:
+                    if p_["state"] == "Alive" and snap["players"][p_["slot"]]["alive"]:
+                        rx_, ry_ = unity_pos_to_arena_pd(p_["pos"][0], p_["pos"][1], ad, wu_per_pd=D)
+                        sp_ = snap["players"][p_["slot"]]
+                        pdrift = max(pdrift, math.hypot(sp_["x"] - rx_, sp_["y"] - ry_) * D)
+                prs, _ = match_discs(b.get("discs", []), snap["boomerangs"], ad, owner_slots(b))
+                ddrift = max((math.hypot(*(np.subtract(unity_pos_to_arena_pd(r_["pos"][0], r_["pos"][1], ad, wu_per_pd=D),
+                                                       (s_["x"], s_["y"])))) * D for r_, s_ in prs), default=0.0)
+                tag = (f"{Path(f).name} t{b['tick']} (k={k + 1}) [maxdrift player {pdrift:.2f} disc {ddrift:.2f} "
+                       f"n={len(b.get('discs', []))}/{len(snap['boomerangs'])}]")
                 # walls
                 rw = real_walls(b, ad)
                 for j, w in enumerate(snap.get("moving_walls") or []):

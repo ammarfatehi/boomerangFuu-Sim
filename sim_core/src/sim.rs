@@ -391,7 +391,7 @@ impl SimWorld {
 
         // 4b. MovingObstacle.FixedUpdate (default order 0, after Disc -10 / Player -2), switch
         // cooldowns, and teleportal re-enable (Actor/Projectile.EnableTeleportalCollisionAfterFrames)
-        self.step_dynamic_geometry(dt);
+        self.step_dynamic_geometry(dt, update_dt);
 
         // 6. Advance Wall-Occluded Expanding Explosions (Explosion.prefab)
         self.step_explosions(dt);
@@ -2207,7 +2207,7 @@ impl SimWorld {
         st.target = self.arena.moving_walls[mi].positions[st.pos_index];
         st.move_percent = if in_motion && n > 1 { 1.0 - st.move_percent } else { 0.0 };
         st.phase = crate::state::WallPhase::PreMoving;
-        st.phase_timer = 0.0;
+        st.phase_timer = self.keeper_time;
         st.owner = owner;
     }
 
@@ -2228,7 +2228,7 @@ impl SimWorld {
     }
 
     /// MovingObstacle.FixedUpdate for every wall, plus switch cooldowns and teleport locks.
-    fn step_dynamic_geometry(&mut self, dt: f32) {
+    fn step_dynamic_geometry(&mut self, dt: f32, update_dt: f32) {
         for c in self.switch_cd.iter_mut() {
             if *c > 0.0 {
                 *c -= dt;
@@ -2240,6 +2240,7 @@ impl SimWorld {
         for b in self.boomerangs.iter_mut() {
             b.teleport_lock = b.teleport_lock.saturating_sub(1);
         }
+        self.keeper_time += update_dt;
         use crate::state::WallPhase;
         let mut moves: Vec<(usize, f32, f32)> = Vec::new();
         for mi in 0..self.moving_walls.len() {
@@ -2249,13 +2250,12 @@ impl SimWorld {
             };
             let st = &mut self.moving_walls[mi];
             if st.phase == WallPhase::PreMoving {
-                // TimeSince(toggleTimestamp) >= preMoveDur, checked before this tick's advance
-                if st.phase_timer < pre_dur {
-                    st.phase_timer += dt;
+                // TimeKeeper.TimeSince(toggleTimestamp) >= preMoveDur on the f32 Update clock. The
+                // elapsed time counts Update deltaTime from the toggle tick on (= 0.5 - the switch's
+                // cooldown); all 78 toggles in recordings that log Time.time match this exactly.
+                if self.keeper_time - st.phase_timer < pre_dur {
                     st.vel = (0.0, 0.0);
-                    if st.phase_timer < pre_dur {
-                        continue;
-                    }
+                    continue;
                 }
                 st.phase = WallPhase::Moving;
             }
@@ -2337,7 +2337,9 @@ impl SimWorld {
                     continue;
                 }
                 self.activate_switch(si, Some(idx as u8));
-                self.stop_lunge(idx, false);
+                // Player.FlipSwitch -> StopLunge() with its default reduceVelocity = true
+                // (r50_LevelMaze t107: 39.6 wu/s lunge -> 5.5 wu/s after the flip).
+                self.stop_lunge(idx, true);
                 let (sx, sy) = (self.arena.switches[si].x, self.arena.switches[si].y);
                 let (dx, dy) = (sx - px, sy - py);
                 let l = (dx * dx + dy * dy).sqrt().max(1e-6);

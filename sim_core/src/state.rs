@@ -816,6 +816,7 @@ pub struct MovingWallState {
     pub move_percent: f32,
     pub reverse: bool,
     pub phase: WallPhase,
+    /// TimeKeeper.CurrentTime at the last toggle (MovingObstacle.toggleTimestamp)
     pub phase_timer: f32,
     pub vel: (f32, f32),
     pub owner: Option<u8>,
@@ -853,6 +854,10 @@ pub struct SimWorld {
     pub debug_disc_fixed_order: Option<Vec<u32>>,
     pub moving_walls: Vec<MovingWallState>,
     pub switch_cd: Vec<f32>,
+    /// TimeKeeper.timeCounter: f32 sum of Update deltaTime since the game started. Its float32
+    /// resolution (6.1e-5 s between 512 and 1024 s) decides when PreMoving walls start: a 1/60 s
+    /// frame adds 0.0166626, so 12 frames fall short of preMoveDur 0.2.
+    pub keeper_time: f32,
 
     /// Disc (id, vx, vy, active) at the start of the current tick, per slot: obs v2 acceleration.
     pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
@@ -941,6 +946,7 @@ impl SimWorld {
             debug_disc_fixed_order: None,
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),
+            keeper_time: 600.0,
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
             live_bounds: live_bounds.clone(),
             interp_factor: 1.0,
@@ -1060,6 +1066,8 @@ impl SimWorld {
         }
         self.boom_prev = [(0, 0.0, 0.0, false); MAX_BOOMERANGS];
         self.live_bounds = self.arena.bounds.clone();
+        // a fresh, typical game clock each episode (TimeKeeper's f32 resolution sets wall timing)
+        self.keeper_time = 600.0;
         self.interp_factor = 1.0;
         self.update_dt = -1.0;
         self.sd_shrinking = false;

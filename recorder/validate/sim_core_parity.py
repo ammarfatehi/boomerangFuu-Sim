@@ -78,6 +78,9 @@ def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
     rec = [] if __import__("os").environ.get("NOMW") else (tick.get("moving_obstacles") or [])
     if not rec:
         return
+    if "time" in tick and hasattr(sim, "debug_set_keeper_time"):
+        # TimeKeeper.timeCounter ~ Time.time: its f32 resolution sets the pre-move timing
+        sim.debug_set_keeper_time(float(tick["time"]))
     stops = sim.debug_moving_wall_positions()
     used: set[int] = set()
     for mo in rec:
@@ -104,8 +107,26 @@ def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
         else:
             start = target = st[near]
             idx = near
+        timer = 0.0
+        if phase == "PreMoving" and len(st) > 1:
+            # Toggle already advanced posIndex: still at the old stop, heading for the next one.
+            idx = (near + 1) % len(st)
+            target = st[idx]
+            # Elapsed on the Update clock since the toggle = cooldownDur - the cooldown of the
+            # switch that fired it (both count Update deltaTime from the same tick).
+            cds = [float(sw.get("cooldown", 0.0)) for k, sw in enumerate(tick.get("switches") or [])
+                   if k < len(arena_dict.get("switches") or []) and i in (arena_dict["switches"][k].get("targets") or [])]
+            live = [c for c in cds if c > 0.0]
+            if live:
+                dur = float((arena_dict["switches"][0].get("cooldown") or 0.5))
+                timer = max(0.0, dur - min(live))
+                if "time" in tick and timer > 0.0:
+                    # the real f32 clock added each Update dt rounded to its resolution
+                    ulp = 2.0 ** (math.floor(math.log2(max(1.0, float(tick["time"])))) - 23)
+                    n = max(1, round(timer * 60.0))
+                    timer = n * round(timer / n / ulp) * ulp
         sim.debug_set_moving_wall(i, x, y, phase, float(mo.get("move_percent", 0.0)), tuple(start), tuple(target),
-                                  idx, False, 0.0, (vx, vy))
+                                  idx, False, timer, (vx, vy))
     for k, sw in enumerate(tick.get("switches") or []):
         sim.debug_set_switch_cooldown(k, float(sw.get("cooldown", 0.0)))
 
