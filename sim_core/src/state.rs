@@ -213,6 +213,9 @@ pub struct Player {
     pub teleport_lock: u8,
     /// switches already flipped by the current slash (OnTriggerEnter fires once)
     pub slash_switch_mask: u8,
+    /// collider touched a teleportal trigger at the end of the last tick (OnTriggerEnter2D fires
+    /// only when the touch begins: staying at an exit portal never sends the player back)
+    pub portal_touch: bool,
     /// Per-player 10 physics-frame melee/shield deflect immunity (`Actor.deflectedColliders`).
     pub deflected_player_timers: [u8; NUM_PLAYERS],
     /// Player.IsDisarmed: set when own disc goes freeform while holding none (Disc.StartFreeform);
@@ -341,6 +344,7 @@ impl Player {
             deflected_disc_timers: [0; MAX_BOOMERANGS],
             teleport_lock: 0,
             slash_switch_mask: 0,
+            portal_touch: false,
             deflected_player_timers: [0; NUM_PLAYERS],
             disarmed: false,
             oob_timer: 0.0,

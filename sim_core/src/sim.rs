@@ -2413,11 +2413,16 @@ impl SimWorld {
         let len = (mx * mx + my * my).sqrt();
         let d = self.world_scale();
         for tp in &self.arena.teleportals {
-            let hit = if len > 1e-7 {
-                circle_cast_shape(x, y, r, mx / len, my / len, len, &tp.shape, true).is_some()
-            } else {
-                signed_distance_shape(x, y, &tp.shape).0 < r
-            };
+            // Actor.CheckForCollisions (Actor.cs:941): a CircleCast along the move, only when moving,
+            // with Physics2D.queriesStartInColliders = false (a start overlap is not a hit)
+            // Box2D's shape cast reports a hit only once the swept circle gets within
+            // 0.5 * b2_linearSlop (0.0025 u) past the surface: a move ending flush with the portal
+            // (recordings: up to 0.0011 pd past) does not teleport, 0.0022 pd past does. A circle
+            // already touching (inside the contact offset) hits at distance 0 (circle_cast_shape).
+            const CAST_TOL_PD: f32 = 0.0025 / 1.7556;
+            let hit = len > 1e-7
+                && circle_cast_shape(x, y, r, mx / len, my / len, len, &tp.shape, false)
+                    .is_some_and(|h| h.dist == 0.0 || h.dist <= len - CAST_TOL_PD);
             if hit {
                 let k = r + tp.exit_thickness / d;
                 return Some((tp.exit.0 + tp.exit_up.0 * k, tp.exit.1 + tp.exit_up.1 * k));
@@ -2426,17 +2431,46 @@ impl SimWorld {
         None
     }
 
+    /// The teleportal (if any) whose trigger this circle touches, Box2D-style: within the 0.01 u
+    /// polygon skin of the collider.
+    fn touched_portal(&self, x: f32, y: f32, r: f32) -> Option<usize> {
+        const TRIGGER_SKIN_PD: f32 = 0.01 / 1.7556;
+        self.arena.teleportals.iter().position(|tp| signed_distance_shape(x, y, &tp.shape).0 - r <= TRIGGER_SKIN_PD)
+    }
+
     fn try_teleport_player(&mut self, idx: usize, dt: f32) {
+        let r = self.constants.movement.player_radius;
+        let d = self.world_scale();
+        let (px, py, pvx, pvy) = { let p = &self.players[idx]; (p.x, p.y, p.vx, p.vy) };
+        let touching = self.touched_portal(px, py, r);
         let p = &self.players[idx];
+        // Box2D OnTriggerEnter2D (Actor.cs:1250) fires when the last physics step STARTED a touch
+        // with a portal trigger: the player is teleported before this tick's move. Recordings: a
+        // move ending flush (or 0.005 pd off, sliding along the face) teleports on the next tick,
+        // which the CircleCast alone never does. No new event while the touch continues, so a
+        // player standing at the exit portal is not sent back once canUseTeleportal returns.
+        let began = touching.is_some() && !p.portal_touch;
         if p.teleport_lock > 0 || p.is_falling {
+            self.players[idx].portal_touch = touching.is_some();
             return;
         }
-        let r = self.constants.movement.player_radius;
-        if let Some((tx, ty)) = self.teleport_target(p.x, p.y, r, p.vx * dt, p.vy * dt) {
+        let target = match touching {
+            Some(ti) if began => {
+                let tp = &self.arena.teleportals[ti];
+                let k = r + tp.exit_thickness / d;
+                Some((tp.exit.0 + tp.exit_up.0 * k, tp.exit.1 + tp.exit_up.1 * k))
+            }
+            _ => self.teleport_target(px, py, r, pvx * dt, pvy * dt),
+        };
+        if let Some((tx, ty)) = target {
+            let now = self.touched_portal(tx, ty, r).is_some();
             let p = &mut self.players[idx];
             p.x = tx;
             p.y = ty;
             p.teleport_lock = 2;
+            p.portal_touch = now;
+        } else {
+            self.players[idx].portal_touch = touching.is_some();
         }
     }
 
