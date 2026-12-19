@@ -81,15 +81,37 @@ class SpectatorApp {
       .slice(0, 100)
       .map((h) => {
         const kills = (h.kills as number[] | undefined) ?? [];
+        const id0 = String(h.file).split('/').pop()?.replace(/\.json$/, '') ?? '';
+        if (h.source === 'botmatch') {
+          const names = (h.names as string[] | undefined) ?? [];
+          const rk = (h.round_kills as number[] | undefined) ?? kills;
+          const secsB = (Number(h.ticks) / 60).toFixed(1);
+          return `<div class="history-item" data-file="${h.file}" data-id="${id0}">
+          <div class="history-row">
+            <span class="history-res other">BOT</span>
+            <span class="history-who">${names.join(' vs ')}</span>
+            <span class="history-meta">${secsB}s</span>
+          </div>
+          <div class="history-details">
+            <div>${String(h.time).slice(5, 16)} · ${h.arena} · round ${h.round}</div>
+            <div>winner: ${h.winner ?? 'none'} · KOs ${names.map((n, i) => `${n} ${rk[i] ?? 0}`).join(', ')}</div>
+            <div class="history-id">${id0}</div>
+            <div class="history-actions">
+              <button class="btn btn-xs btn-secondary" data-act="play">▶ Replay</button>
+              <button class="btn btn-xs btn-secondary" data-act="copy">📋 Copy ID</button>
+            </div>
+          </div>
+        </div>`;
+        }
         const [cls, res] = h.human_won
           ? ['win', 'WIN']
           : h.end === 'finished'
             ? ['loss', 'LOSS']
             : ['other', String(h.end).toUpperCase()];
         const secs = (Number(h.ticks) / 60).toFixed(1);
-        const vs = h.bot_mode === 'solo' ? 'solo' : `${h.bot_mode} · ${h.bot_model}`;
+        const vs = h.bot_mode === 'solo' ? 'solo' : `${h.bot_mode}${h.bot_model && h.bot_model !== '-' ? ` · ${h.bot_model}` : ''}`;
         const id = String(h.file).split('/').pop()?.replace(/\.json$/, '') ?? '';
-        const who = h.bot_mode === 'solo' ? 'solo' : `vs ${h.bot_model}`;
+        const who = h.bot_mode === 'solo' ? 'solo' : `vs ${h.bot_model && h.bot_model !== '-' ? h.bot_model : h.bot_mode}`;
         return `<div class="history-item" data-file="${h.file}" data-id="${id}">
           <div class="history-row">
             <span class="history-res ${cls}">${res}</span>
@@ -178,7 +200,7 @@ class SpectatorApp {
       },
       onModels: (models, selected) => {
         this.botModelSelect.innerHTML = models
-          .map((m) => `<option value="${m}"${m === selected ? ' selected' : ''}>${m}</option>`)
+          .map((m) => `<option value="${escapeHtml(m)}"${m === selected ? ' selected' : ''}>${escapeHtml(m === 'builtin' ? 'Built-in (Chaser / Spammer)' : m)}</option>`)
           .join('');
       },
       onSettings: (powerupsEnabled) => {
@@ -311,7 +333,12 @@ class SpectatorApp {
       });
     });
 
+    // Dragging the slider freezes playback, so the frame stays where you hold it (playback was still
+    // advancing frameIdx underneath the drag, which made the slider and the scene jump around).
+    this.scrubber.addEventListener('pointerdown', () => this.setPlaying(false));
+    this.scrubber.addEventListener('keydown', () => this.setPlaying(false));
     this.scrubber.addEventListener('input', () => {
+      this.setPlaying(false);
       this.seekTo(Number(this.scrubber.value));
     });
 
@@ -324,6 +351,7 @@ class SpectatorApp {
     });
 
     void this.refreshHistory();
+    window.addEventListener('bfu-history-changed', () => void this.refreshHistory());
     this.historyList?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
       const item = (e.target as HTMLElement).closest('.history-item') as HTMLElement | null;
@@ -404,7 +432,7 @@ class SpectatorApp {
       this.botModelSelect.blur();
       this.playtest.botModel = this.botModelSelect.value;
       if (this.playtest.connected) {
-        this.playtest.restart(this.arenaSelect.value, this.getSelectedBotMode(), this.livePowerupsEnabled);
+        this.restartLive();
       }
     });
     this.botModeSelect.addEventListener('change', () => {
@@ -970,4 +998,8 @@ function blendFrames(a: FrameSnapshot, b: FrameSnapshot, t: number, keepId: numb
       return { ...r, x: mix(q.x, r.x), y: mix(q.y, r.y) };
     }),
   };
+}
+
+function escapeHtml(t: string): string {
+  return t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }

@@ -324,38 +324,30 @@ def _import_sim() -> tuple[Any, Any, list[Any]] | tuple[None, None, str]:
 
 
 def _discover_models() -> dict[str, Any]:
-    """Selectable opponent models: "builtin" plus every allen-bot v2 entry of the central bot
-    registry (~/.bfu/bots.json, or $BFU_BOTS), shown by its registry name."""
-    import json
+    """Selectable opponent models: "builtin" plus every bot in the central bot registry
+    (~/.bfu/bots.json, see tournament.submissions), by its registry name. Read per connection,
+    so editing the registry needs no restart."""
+    from tournament.submissions import registry_bots
 
     models: dict[str, Any] = {"builtin": None}
-    reg = Path(os.environ.get("BFU_BOTS") or Path.home() / ".bfu" / "bots.json")
-    try:
-        bots = json.loads(reg.read_text(encoding="utf-8")).get("bots", []) if reg.is_file() else []
-    except (OSError, ValueError):
-        bots = []
-    for b in bots:
-        if str(b.get("spec", "")).endswith("submission_v2.py:AllenBotV2") and b.get("name"):
-            models[str(b["name"])] = (b.get("kwargs") or {}).get("weights_path") or str(REPO_ROOT / "allen_bot" / "weights_v2.npz")
+    for b in registry_bots():
+        models[str(b["name"])] = f"reg:{b['id']}"
     return models
 
 
-BOT_MODELS = _discover_models()
-DEFAULT_MODEL = os.environ.get("PLAY_DEFAULT_MODEL") or next(iter(list(BOT_MODELS)[1:]), "builtin")  # first registry entry
+def _default_model(models: dict[str, Any]) -> str:
+    want = os.environ.get("PLAY_DEFAULT_MODEL")
+    return want if want in models else next(iter(list(models)[1:]), "builtin")  # first registry entry
 
 
-def _model_factory(name: str, builtin: list[Any]) -> tuple[list[Any], bool]:
-    """(bot classes, needs obs v2) for a model name."""
-    path = BOT_MODELS.get(name)
-    if path is None:
-        return builtin, False
-    import functools
-    import sys as _sys
+def _model_factory(spec: str | None, builtin: list[Any]) -> tuple[list[Any], int]:
+    """(bot factories, obs version) for a model spec (None = the built-in bots)."""
+    if spec is None:
+        return builtin, 1
+    from training.agents import agent_obs_version, load_agent
 
-    _sys.path.insert(0, str(REPO_ROOT))
-    from allen_bot.submission_v2 import AllenBotV2
-
-    return [functools.partial(AllenBotV2, weights_path=path)], True
+    probe = load_agent(spec)
+    return [lambda: load_agent(spec)], agent_obs_version(probe)
 
 
 BOT_MODES: dict[str, tuple[int, bool]] = {
@@ -427,9 +419,10 @@ async def handle_ws_playtest(
     bot_mode, active_players, passive_dummies = _resolve_bot_mode(qs.get("bot_mode", ["solo"])[0])
     raw_powerups = qs.get("powerups_enabled", qs.get("powerups", [None]))[0]
     powerups_enabled = _parse_bool_param(raw_powerups, default=False)
-    bot_model = qs.get("bot_model", [DEFAULT_MODEL])[0]
-    if bot_model not in BOT_MODELS:
-        bot_model = DEFAULT_MODEL
+    bot_models = _discover_models()
+    bot_model = qs.get("bot_model", [""])[0]
+    if bot_model not in bot_models:
+        bot_model = _default_model(bot_models)
 
     np, env_cls, bots_or_err = _import_sim()
     if env_cls is None or np is None:
@@ -451,8 +444,8 @@ async def handle_ws_playtest(
         "pending": False,
         "arena": arena_id,
         "bot_mode": bot_mode,
-        "powerups_enabled": powerups_enabled,
         "bot_model": bot_model,
+        "powerups_enabled": powerups_enabled,
     }
     settings_req: dict[str, Any] = {
         "pending": False,
@@ -471,7 +464,6 @@ async def handle_ws_playtest(
         selected_powerups: bool = False,
     ) -> tuple[Any, dict[str, Any], dict[str, Any], str, int, bool, bool]:
         mode_key, n_active, is_dummies = _resolve_bot_mode(selected_mode)
-        classes, needs_v2 = _model_factory(restart_req["bot_model"], bot_classes)
         saved["done"] = False
         saved["meta"] = {
             "arena": selected_arena,
@@ -480,12 +472,20 @@ async def handle_ws_playtest(
             "powerups": bool(selected_powerups),
         }
         seed = random.randint(1, 2**31 - 1)
+        if is_dummies or n_active < 2:
+            classes, obs_version = bot_classes, 1
+        else:
+            try:
+                classes, obs_version = _model_factory(bot_models.get(restart_req["bot_model"]), bot_classes)
+            except Exception as exc:  # noqa: BLE001 - a broken registry entry falls back to the built-ins
+                print(f"[playtest_server] bot model {restart_req['bot_model']!r} failed to load: {exc}")
+                classes, obs_version = bot_classes, 1
         env = env_cls(
             arena_id=selected_arena,
             record_replay=True,
             active_players=n_active,
             powerups_enabled=selected_powerups,
-            **({"obs_version": 2} if needs_v2 else {}),
+            **({"obs_version": obs_version} if obs_version != 1 else {}),
         )
         obs, _infos = env.reset(seed=seed)
         resolved_powerups = bool(getattr(env, "powerups_enabled", selected_powerups))
@@ -561,12 +561,12 @@ async def handle_ws_playtest(
                     req_arena = data.get("arena_id") or data.get("arena")
                     if isinstance(req_arena, str) and req_arena:
                         restart_req["arena"] = req_arena
-                    req_model = data.get("bot_model")
-                    if isinstance(req_model, str) and req_model in BOT_MODELS:
-                        restart_req["bot_model"] = req_model
                     req_mode = data.get("bot_mode")
                     if isinstance(req_mode, str) and req_mode:
                         restart_req["bot_mode"] = req_mode
+                    req_model = data.get("bot_model")
+                    if isinstance(req_model, str) and req_model in bot_models:
+                        restart_req["bot_model"] = req_model
                     if "powerups_enabled" in data and data["powerups_enabled"] is not None:
                         restart_req["powerups_enabled"] = _parse_bool_param(
                             data["powerups_enabled"],
@@ -655,10 +655,10 @@ async def handle_ws_playtest(
                 "arena": arena_dict,
                 "frame": snapshot,
                 "bot_mode": bot_mode,
+                "bot_models": list(bot_models),
+                "bot_model": restart_req["bot_model"],
                 "active_players": active_players,
                 "powerups_enabled": powerups_enabled,
-                "bot_models": list(BOT_MODELS),
-                "bot_model": restart_req["bot_model"],
             },
         )
         match_done = False
@@ -695,10 +695,10 @@ async def handle_ws_playtest(
                         "arena": arena_dict,
                         "frame": snapshot,
                         "bot_mode": bot_mode,
+                        "bot_models": list(bot_models),
+                        "bot_model": restart_req["bot_model"],
                         "active_players": active_players,
                         "powerups_enabled": powerups_enabled,
-                        "bot_models": list(BOT_MODELS),
-                        "bot_model": restart_req["bot_model"],
                     },
                 )
                 next_tick_time = time.perf_counter()

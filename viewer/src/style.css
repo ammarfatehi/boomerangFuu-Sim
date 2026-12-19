@@ -946,3 +946,8 @@ kbd {
 .bm-char-cell.current { box-shadow: 0 0 0 2px #ff8a3d inset; background: rgba(255,138,61,.15); }
 .bm-char-cell.taken { opacity: .55; }
 .bm-char-tag { position: absolute; right: 1px; bottom: 0; font-size: 9px; font-weight: 700; color: #fff; background: rgba(0,0,0,.6); border-radius: 3px; padding: 0 2px; }
+
+/* Several sidebar groups stack in one scrolling aside (Bot Match + shared Game History):
+   none may shrink over its neighbour; the aside scrolls instead. */
+.sidebar > * { flex-shrink: 0; }
+.sidebar > .sidebar-group { height: auto; }  /* size to content: no empty gap above Game History */

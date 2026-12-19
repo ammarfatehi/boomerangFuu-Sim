@@ -55,6 +55,8 @@ def load_bot(spec: str) -> Any:
     return load_agent(spec)
 
 
+MAIN_ARENAS = ["enclosed", "rooms", "maze"]
+
 def list_arenas() -> list[str]:
     return sorted(p.stem for p in (REPO_ROOT / "data" / "arenas").glob("*.json") if p.stem != "tutorial")
 
@@ -69,7 +71,8 @@ def _parse_start(msg: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("one human player for now (keyboard/controller)")
     if n_h == len(players):
         raise ValueError("add at least one bot")
-    arenas = [a for a in msg.get("arenas", []) if a] or list_arenas()
+    # default: the tournament's 3 main maps (the sim's validated levels)
+    arenas = [a for a in msg.get("arenas", []) if a] or [a for a in MAIN_ARENAS if a in list_arenas()] or list_arenas()
     # per-slot character ids (viewer catalog ids, e.g. "avocado"); must be unique
     chars = [str(c) for c in (msg.get("characters") or [])][: len(players)]
     if chars and len(set(chars)) != len(chars):
@@ -82,7 +85,7 @@ def _parse_start(msg: dict[str, Any]) -> dict[str, Any]:
         "score_goal": max(1, min(20, int(msg.get("score_goal", 5)))),
         "backend": "live" if msg.get("backend") == "live" else "sim",
         "powerups": bool(msg.get("powerups", False)),
-        "victory": "kills" if msg.get("victory") == "kills" else "survival",
+        "victory": "survival" if msg.get("victory") == "survival" else "kills",
         "games": max(1, min(100000, int(msg.get("games", 1000)))),
         "bridge_port": int(msg.get("bridge_port", 17777)),
     }
@@ -156,6 +159,44 @@ async def _precise_sleep(seconds: float) -> None:
     await asyncio.to_thread(time.sleep, seconds)
 
 
+# ---------------------------------------------------------------------------- shared game history
+_SAVE_POOL = cf.ThreadPoolExecutor(max_workers=1, thread_name_prefix="botmatch-save")
+PLAYED_DIR = REPO_ROOT / "replays" / "played"  # same folder + history.jsonl as the live playtest
+
+
+def _save_round(env: Any, meta: dict[str, Any]) -> None:
+    """Copy the round's replay now (the env resets next round), write it + a history line on a worker thread."""
+    try:
+        rep = env.get_replay_dict()
+    except Exception as exc:  # never break a match because of saving
+        print(f"[botmatch] replay copy failed: {exc}")
+        return
+    frames = rep.get("frames") or []
+    if len(frames) < 60:
+        return
+
+    def work() -> None:
+        try:
+            from bfu_sim.replay import save_replay
+
+            PLAYED_DIR.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in "_vs_".join(meta["names"]))[:60]
+            name = f"{stamp}_{meta['arena']}_botmatch_r{meta['round']}_{safe}.json"
+            save_replay(rep, PLAYED_DIR / name)
+            last = frames[-1]
+            entry = {**meta, "file": f"/replays/played/{name}", "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                     "ticks": int(last.get("tick", len(frames))),
+                     "kills": [int(p.get("kills", 0)) for p in last.get("players", [])],
+                     "alive": [bool(p.get("alive")) for p in last.get("players", [])]}
+            with (PLAYED_DIR / "history.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry) + "\n")
+        except Exception as exc:
+            print(f"[botmatch] save failed: {exc}")
+
+    _SAVE_POOL.submit(work)
+
+
 # ---------------------------------------------------------------------------- watched match: sim
 async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str, Any] | None:
     """Play a first-to-`score_goal` FFA in the sim at 60 Hz. Returns a new start message if the client restarted."""
@@ -184,7 +225,8 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
             arena_id = playlist.pop()
             seed = rng.randrange(2**31)
             obs, _ = env.reset(seed=seed, options={"arena_id": arena_id, "active_players": n,
-                                                   "powerups_enabled": cfg["powerups"]})
+                                                   "powerups_enabled": cfg["powerups"], "record_replay": True})
+            kills_at_start = list(kills)
             map_info = env.get_map_info()
             for a in agents:
                 if a is None:
@@ -266,6 +308,11 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
             top = max(scores)
             leaders = [i for i in range(n) if scores[i] == top]
             champ = leaders[0] if top >= cfg["score_goal"] and len(leaders) == 1 else None
+            _save_round(env, {"source": "botmatch", "arena": arena_id, "names": list(cfg["names"]),
+                              "bot_mode": " vs ".join(cfg["names"]), "round": round_no, "winner_id": winner,
+                              "winner": cfg["names"][winner] if winner is not None else None, "human_won": False,
+                              "end": "finished" if winner is not None else "draw",
+                              "round_kills": [kills[i] - kills_at_start[i] for i in range(n)]})
             await send({"type": "round_end", "round": round_no, "winner": winner, "scores": scores,
                         "kills": kills, "elimination_order": elim, "match_winner": champ})
             m = await inbox.wait_for("next")
@@ -315,6 +362,16 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str
         pool_fut = asyncio.get_running_loop().create_future()
     constants = load_game_constants()
     loop = asyncio.get_running_loop()
+    # Boot Boomerang Fu (through Steam) if the bridge isn't up yet, and bring its window to the front.
+    from scripts.real_match import ensure_game, ping
+    host, port = cfg.get("bridge_host", "127.0.0.1"), cfg.get("bridge_port", 17777)
+    if not await loop.run_in_executor(None, ping, host, port):
+        await send({"type": "status", "text": "Starting Boomerang Fu... (about 20-40 s)"})
+    try:
+        await loop.run_in_executor(None, ensure_game, host, port)
+    except RuntimeError as exc:
+        pool_fut.add_done_callback(lambda f: f.cancelled() or f.exception() or f.result().close())
+        raise ConnectionError(f"Couldn't start Boomerang Fu: {exc}") from exc
     try:
         client = await loop.run_in_executor(None, lambda: BridgeTcpClient(
             host=cfg.get("bridge_host", "127.0.0.1"), port=cfg.get("bridge_port", 17777), timeout=5.0))

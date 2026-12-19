@@ -58,6 +58,8 @@ function gameCharToId(name: string): string {
   return GAME_CHAR_IDS[k] ?? SELECTABLE_CHARACTERS.find((c) => c.id.replace(/_/g, '') === k)?.id ?? k;
 }
 
+const MAIN_MAPS = ['enclosed', 'rooms', 'maze'];
+
 export class BotMatchController {
   public arena: ArenaData | null = null;
   public frame: FrameSnapshot | null = null;
@@ -70,7 +72,8 @@ export class BotMatchController {
   private nPlayers = 2;
   private picks: string[] = ['bot:chaser', 'bot:spammer', 'bot:chaser', 'bot:spammer', 'bot:chaser', 'bot:spammer'];
   /** Maps in the playlist (empty = every map). */
-  private mapPicks: string[] = [];
+  /** The tournament's 3 main maps (the sim's validated levels: LevelEnclosed, LevelRooms, LevelMaze). */
+  private mapPicks: string[] = [...MAIN_MAPS];
   // character per slot (catalog ids); always unique among the active slots
   private chars: string[] = SELECTABLE_CHARACTERS.slice(0, 6).map((c) => c.id);
   private ws: WebSocket | null = null;
@@ -119,7 +122,7 @@ export class BotMatchController {
         if (Array.isArray(saved.chars)) saved.chars.slice(0, 6).forEach((c: string, i: number) => (this.chars[i] = c));
         if (saved.sub) this.sub = saved.sub;
         if (saved.goal) this.scoreGoal = saved.goal;
-        if (Array.isArray(saved.maps)) this.mapPicks = saved.maps.map(String);
+        if (Array.isArray(saved.maps) && saved.maps.length) this.mapPicks = saved.maps.map(String);
       }
     } catch {
       /* ignore */
@@ -142,14 +145,14 @@ export class BotMatchController {
       <div class="bm-players"></div>
       <button class="btn btn-secondary bm-add">＋ Add player</button>
       <div class="bm-maps-head"><label class="field-label">Maps <span class="bm-maps-count"></span></label>
-        <span class="bm-maps-tools"><button class="bm-link" data-maps="all">all</button> · <button class="bm-link" data-maps="none">none</button></span></div>
+        <span class="bm-maps-tools"><button class="bm-link" data-maps="main">main 3</button> · <button class="bm-link" data-maps="all">all</button> · <button class="bm-link" data-maps="none">none</button></span></div>
       <div class="bm-maps"></div>
       <div class="bm-row">
         <div class="bm-goal-wrap"><label class="field-label" for="bm-goal">First to</label><input id="bm-goal" type="number" min="1" max="20" class="select-input"></div>
         <div class="bm-games-wrap hidden"><label class="field-label" for="bm-games">Games</label><input id="bm-games" type="number" min="10" max="100000" step="100" value="1000" class="select-input"></div>
       </div>
       <div class="bm-row bm-victory-wrap"><div><label class="field-label" for="bm-victory">Points for</label>
-        <select id="bm-victory" class="select-input"><option value="survival">Last one standing</option><option value="kills">Each kill (game default; slow: bots rarely kill)</option></select></div></div>
+        <select id="bm-victory" class="select-input"><option value="kills">Each kill (game default)</option><option value="survival">Last one standing</option></select></div></div>
       <label class="bm-check"><input id="bm-powerups" type="checkbox"> Powerups</label>
       <div class="bm-actions"><button class="btn btn-accent bm-start">▶ Start</button><button class="btn btn-accent bm-real" title="Run this setup in Boomerang Fu (needs the game running with the BfuBridge mod)">🎮 Play in real game</button><button class="btn btn-secondary bm-stop" disabled>■ Stop</button></div>`;
     p.append(this.statusEl);
@@ -175,7 +178,7 @@ export class BotMatchController {
     });
     p.querySelectorAll<HTMLButtonElement>('[data-maps]').forEach((b) =>
       b.addEventListener('click', () => {
-        this.mapPicks = b.dataset.maps === 'all' ? [...this.arenas] : [];
+        this.mapPicks = b.dataset.maps === 'all' ? [...this.arenas] : b.dataset.maps === 'main' ? [...MAIN_MAPS] : [];
         this.save();
         this.renderArenaSelect();
       }),
@@ -501,6 +504,8 @@ export class BotMatchController {
         this.host.onFrame(this.frame);
         break;
       case 'round_end':
+        // the server saved this round to the shared game history; refresh the list once it's written
+        window.setTimeout(() => window.dispatchEvent(new Event('bfu-history-changed')), 1500);
         void this.roundEnd(m);
         break;
       case 'match_end':
