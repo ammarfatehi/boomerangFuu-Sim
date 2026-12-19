@@ -406,12 +406,34 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
     return discs
 
 
-def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict) -> None:
+def detect_silent_snap(pz: dict | None, pa: dict, pb: dict, f: float | None, dt: float = 0.016666) -> bool:
+    """The game's AI calls RotateSnapTo (-> ForgetPreviousTransforms) before a throw attempt even
+    when PlayerAI.PushButtonDown then refuses the press (PlayerAI.cs:1638-1676, 2063-2067), so no
+    input is logged. Its signature in the recording: this tick's step is vel*dt minus
+    (1 - interp_factor) of the previous step (r9_LevelMaze t338, exact to ~1e-6 wu)."""
+    if f is None or pz is None or not pb.get("is_bot") or pb.get("state") != "Alive" or pa.get("state") != "Alive":
+        return False
+    if pz.get("state") != "Alive" or pb.get("is_dashing") or pb.get("is_lunging") or pa.get("is_lunging"):
+        return False
+    prev = (pa["pos"][0] - pz["pos"][0], pa["pos"][1] - pz["pos"][1])
+    if math.hypot(*prev) < 0.02:
+        return False
+    res = (pb["pos"][0] - pa["pos"][0] - pb["vel"][0] * dt, pb["pos"][1] - pa["pos"][1] - pb["vel"][1] * dt)
+    exp = (-(1.0 - f) * prev[0], -(1.0 - f) * prev[1])
+    return math.hypot(*res) > 2e-3 and math.hypot(res[0] - exp[0], res[1] - exp[1]) < 2e-4
+
+
+def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict, pz: dict | None = None,
+                   f: float | None = None) -> None:
     """The game's bots aim a throw with PlayerAI -> RotateSnapTo(target), which sets lastInputMove
     directly; the throw then flies along lastInputMove (Player.cs:1670), not the stick. On a throw
     release tick, give the sim the post-tick lastInputMove the real throw used. Controlled players
     never call RotateSnapTo before ThrowDisc, so keep their facing intact for spawn offset (Player.cs:1663)."""
     if not pb.get("is_bot"):
+        return
+    if detect_silent_snap(pz, pa, pb, f) and "up" in pb:
+        ux, uy = unity_vec_to_arena(pb["up"][0], pb["up"][1], ad, scale=1.0)
+        sim.debug_set_player_fields(int(pb["slot"]), {"snap_aim_x": ux, "snap_aim_y": uy})
         return
     inp = pb.get("inp", {})
     released = bool(inp.get("tr")) or (bool(pa.get("inp", {}).get("th")) and not inp.get("th"))
@@ -602,7 +624,8 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                     # the sim sees the release this tick, with no charge (aim_power 0).
                     if is_tap_throw(pa_p, p):
                         sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
-                    apply_snap_aim(sim, pa_p, p, ad)
+                    apply_snap_aim(sim, pa_p, p, ad, ticks[i + k - 1]["players"][p["slot"]] if i + k >= 1 else None,
+                                   b.get("interp_factor"))
                 snap_pre = sim.get_snapshot()
                 ids_before = {int(x["id"]) for x in snap_pre["boomerangs"]}
                 if "interp_factor" in b:

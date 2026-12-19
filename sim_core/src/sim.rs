@@ -2358,7 +2358,11 @@ impl SimWorld {
                 self.stop_lunge(idx, true);
                 let (sx, sy) = (self.arena.switches[si].x, self.arena.switches[si].y);
                 let (dx, dy) = (sx - px, sy - py);
-                let l = (dx * dx + dy * dy).sqrt().max(1e-6);
+                // Player.FlipSwitch normalizes the Vector3 position difference, z included (player at
+                // z -0.25, switch transform 1.0 wu away in z), then reflects off the truncated 2D
+                // part, so the normal is shorter than 1 (r2_LevelMaze t104: exact to 1.5e-6 wu/s).
+                let dz = 1.0 / self.world_scale();
+                let l = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-6);
                 let (nx, ny) = (dx / l, dy / l);
                 let p = &mut self.players[idx];
                 let (vx, vy) = (p.vx * 1.5, p.vy * 1.5);

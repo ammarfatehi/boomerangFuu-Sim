@@ -96,7 +96,8 @@ def main() -> None:
                     act[p["slot"]] = action_for(pa_p, p, ad)
                     if is_tap_throw(pa_p, p):
                         sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
-                    apply_snap_aim(sim, pa_p, p, ad)
+                    apply_snap_aim(sim, pa_p, p, ad, ticks[i + k - 1]["players"][p["slot"]] if i + k >= 1 else None,
+                                   b.get("interp_factor"))
                 snap_pre = sim.get_snapshot()
                 ids_before = {int(x["id"]) for x in snap_pre["boomerangs"]}
                 if "interp_factor" in b:
