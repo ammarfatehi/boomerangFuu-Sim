@@ -22,6 +22,7 @@ SLASH_CD = 0.66
 SLASH_FULL = 0.47  # slashing flag stays up ~31 ticks on a clean swing
 WALL_DASH = 4.5  # a dodge dash must not end pinned against a wall (corner = dead)
 MEET_DASH = 4.0  # swing back at a dasher once it's this close (sim sweep: 3.5-4.5 never died)
+STUN_S = 0.35  # clash stun seen in replay: 21 ticks
 DASH_LOCK = 0.55  # sim CooldownDash: no turning / walking until the dash cooldown ends (measured 34 ticks)
 SLASH_LOS_R = 0.1  # thin line check for slashes: the arc passes gaps a body-wide cast would clip
 STANDOFF = 4.0  # hold this far from an armed enemy that has no opening (their slash reach is ~2.9)
@@ -75,6 +76,7 @@ class MickBot:
         self.last_stick = np.zeros(2, np.float32)
         self.e_ready: dict[int, float] = {}
         self.my_dash_t = -9.0
+        self.e_stun_t, self.e_stun_prev = {}, {}
         self.prev_slashing = False
         self.prev_dashing = False
         self.e_slash_t: dict[int, float] = {}
@@ -184,6 +186,10 @@ class MickBot:
                 self.e_ready[pid] = t + CLASH_CD  # they got parried / clashed: open for 0.79 s
             if da and not pd:
                 self.e_dash_t[pid] = t
+            st = E[k, 12] > 0.5
+            if st and not self.e_stun_prev.get(pid, False):
+                self.e_stun_t[pid] = t
+            self.e_stun_prev[pid] = st
             self.e_prev[pid] = (sl, da)
             rel = E[k, 0:2] * self.size
             vel = E[k, 2:4] * P_VEL
@@ -344,6 +350,20 @@ class MickBot:
                 return self._why('3. DASH-SLASH') or out(_n(e["rel"] + e["vel"] * 0.15), dash=True)
 
         # 4. THROW: vulnerable target, clear line, flight shorter than their recovery
+        # 4a. a stunned enemy can't parry or dodge: throw if it lands before the stun ends (replay: 21-tick stun)
+        if self.allow_throw and armed and not keep_parry and not charging:
+            for e in ens:
+                if not e["stunned"] or e["d"] > 9.0 or e["d"] < 1.0:
+                    continue
+                stun_left = STUN_S - (t - self.e_stun_t.get(e["pid"], t))
+                if e["d"] / TAP_SPEED + 0.08 < stun_left and self._clear(me, me + e["rel"], DISC_R):
+                    aim = _n(e["rel"])
+                    if float(np.dot(o[4:6], aim)) > 0.97:
+                        self._aim = aim
+                        self.throw_phase = 1
+                        self.stats["throw_stun"] = self.stats.get("throw_stun", 0) + 1
+                        return self._why('4a. THROW STUNNED') or out(aim, throw=True)
+                    return self._why('4a. THROW STUNNED') or out(aim)  # turn first
         if self.allow_throw and tgt is not None and armed and not keep_parry and slash_left <= 0.0:
             for e in ens:
                 if e["armed"] or e["d"] > 7.0 or e["d"] < 2.5 or len([x for x in ens if x["d"] < 12.0]) > 1:
