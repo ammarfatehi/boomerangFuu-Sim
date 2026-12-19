@@ -1,0 +1,61 @@
+--- a/allen_bot/env.py
++++ b/allen_bot/env.py
+@@ -152,6 +152,7 @@
+         self.is_snap = np.zeros((num_envs, 6), dtype=bool)  # seat driven by a frozen past policy
+         self.snap_idx = np.zeros((num_envs, 6), dtype=np.int64)
+         self.script_idx = np.full((num_envs, 6), -1, dtype=np.int64)  # D68: pool index of a scripted member
++        self.mick = None  # D69: MickDriver, created when the pool first samples `mickbot`
+         self.snap_act = np.zeros((num_envs, 6, 5), dtype=np.float32)
+         for e in range(num_envs):
+             self._draw_opponents(e)
+@@ -196,10 +197,21 @@
+             self.pool.reset_env(e)
+         for s in self.opp_seats:
+             self.script_idx[e, s] = -1
++            if self.mick is not None:
++                self.mick.clear(e, s)
+             self.is_snap[e, s] = use_pool and self.rng.random() < self.snapshot_prob
+             if self.is_snap[e, s]:
+                 k = self.pool.sample_index()
+                 m = self.pool.nets[k]
++                if getattr(m, "kind", None) == "mick":  # D69 scripted mickbot seat
++                    if self.mick is None:
++                        from allen_bot.mick_pool import MickDriver
++                        self.mick = MickDriver(self)
++                    self.is_snap[e, s] = False
++                    self.script_idx[e, s] = k
++                    self.bot_types[e, s] = OPP_AIMBOT  # python-driven seat; excluded from the aimbot path below
++                    self.mick.new_round(e, s)
++                    continue
+                 if getattr(m, "kind", None) == "aimbot":  # D68 scripted pool member: env-driven aimbot
+                     self.is_snap[e, s] = False
+                     self.script_idx[e, s] = k
+@@ -335,6 +347,8 @@
+         is_aim = (self.bot_types == OPP_AIMBOT) & ~self.is_snap
+         is_aim[:, :L] = False
+         is_aim[:, self.active_players:] = False
++        if self.mick is not None:
++            is_aim &= ~self.mick.mask
+         if self.is_snap.any():
+             acts[self.is_snap] = self.snap_act[self.is_snap]
+         for b, bot in enumerate(self.aimbots):  # python aimbot opponents, grouped by skill bucket
+@@ -347,6 +361,8 @@
+                     acts[e_idx, s_idx] = bot.act(self.obs[e_idx, s_idx], wh[e_idx], dash_ready=dr, slash_ready=sr)
+                 else:
+                     acts[e_idx, s_idx] = bot.act(self.obs[e_idx, s_idx], wh[e_idx])
++        if self.mick is not None:
++            self.mick.act_into(acts)
+         bt = self.bot_types.copy()
+         bt[:, :L] = 0
+         bt[is_aim | self.is_snap] = 0
+--- a/allen_bot/snapshot.py
++++ b/allen_bot/snapshot.py
+@@ -29,6 +29,8 @@
+ def pool_member(ck: str, **kw):
+     if ck.startswith("aimbot:"):
+         return ScriptOpp(ck)
++    if ck == "mickbot":  # scripted mickbot seat (allen_bot/mick_pool.py)
++        return ScriptOpp("mick:1")
+     from allen_bot.policy import AllenPolicy
+     return AllenPolicy.from_checkpoint(ck, actor_only=True, **kw)
+ 
