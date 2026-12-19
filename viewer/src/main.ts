@@ -109,9 +109,9 @@ class SpectatorApp {
             ? ['loss', 'LOSS']
             : ['other', String(h.end).toUpperCase()];
         const secs = (Number(h.ticks) / 60).toFixed(1);
-        const vs = h.bot_mode === 'solo' ? 'solo' : String(h.bot_mode);
+        const vs = h.bot_mode === 'solo' ? 'solo' : `${h.bot_mode}${h.bot_model && h.bot_model !== '-' ? ` · ${h.bot_model}` : ''}`;
         const id = String(h.file).split('/').pop()?.replace(/\.json$/, '') ?? '';
-        const who = h.bot_mode === 'solo' ? 'solo' : `vs ${h.bot_mode}`;
+        const who = h.bot_mode === 'solo' ? 'solo' : `vs ${h.bot_model && h.bot_model !== '-' ? h.bot_model : h.bot_mode}`;
         return `<div class="history-item" data-file="${h.file}" data-id="${id}">
           <div class="history-row">
             <span class="history-res ${cls}">${res}</span>
@@ -155,6 +155,7 @@ class SpectatorApp {
 
   private arenaSelect = document.getElementById('arena-select') as HTMLSelectElement;
   private botModeSelect = document.getElementById('bot-mode-select') as HTMLSelectElement;
+  private botModelSelect = document.getElementById('bot-model-select') as HTMLSelectElement;
   private powerupsToggle = document.getElementById('powerups-toggle') as HTMLInputElement;
   private powerupsToggleState = document.getElementById('powerups-toggle-state') as HTMLSpanElement;
   private btnWsRestart = document.getElementById('btn-ws-restart') as HTMLButtonElement;
@@ -196,6 +197,11 @@ class SpectatorApp {
         this.winnerBannerEl.classList.add('hidden');
         const puSuffix = powerupsEnabled ? '' : ' · Powerups Off';
         this.showToast(`Live match (${BOT_MODE_LABELS[botMode] ?? botMode}${puSuffix}) on ${arena.name}`);
+      },
+      onModels: (models, selected) => {
+        this.botModelSelect.innerHTML = models
+          .map((m) => `<option value="${escapeHtml(m)}"${m === selected ? ' selected' : ''}>${escapeHtml(m === 'builtin' ? 'Built-in (Chaser / Spammer)' : m)}</option>`)
+          .join('');
       },
       onSettings: (powerupsEnabled) => {
         this.syncPowerupsUI(powerupsEnabled);
@@ -418,6 +424,13 @@ class SpectatorApp {
     });
     this.arenaSelect.addEventListener('change', () => {
       this.arenaSelect.blur();
+      if (this.playtest.connected) {
+        this.restartLive();
+      }
+    });
+    this.botModelSelect.addEventListener('change', () => {
+      this.botModelSelect.blur();
+      this.playtest.botModel = this.botModelSelect.value;
       if (this.playtest.connected) {
         this.restartLive();
       }
@@ -985,4 +998,8 @@ function blendFrames(a: FrameSnapshot, b: FrameSnapshot, t: number, keepId: numb
       return { ...r, x: mix(q.x, r.x), y: mix(q.y, r.y) };
     }),
   };
+}
+
+function escapeHtml(t: string): string {
+  return t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }

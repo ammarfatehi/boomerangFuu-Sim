@@ -323,6 +323,33 @@ def _import_sim() -> tuple[Any, Any, list[Any]] | tuple[None, None, str]:
     return np, BoomerangFuEnv, [ChaserBot, BoomerangSpammerBot, RandomBot]
 
 
+def _discover_models() -> dict[str, Any]:
+    """Selectable opponent models: "builtin" plus every bot in the central bot registry
+    (~/.bfu/bots.json, see tournament.submissions), by its registry name. Read per connection,
+    so editing the registry needs no restart."""
+    from tournament.submissions import registry_bots
+
+    models: dict[str, Any] = {"builtin": None}
+    for b in registry_bots():
+        models[str(b["name"])] = f"reg:{b['id']}"
+    return models
+
+
+def _default_model(models: dict[str, Any]) -> str:
+    want = os.environ.get("PLAY_DEFAULT_MODEL")
+    return want if want in models else next(iter(list(models)[1:]), "builtin")  # first registry entry
+
+
+def _model_factory(spec: str | None, builtin: list[Any]) -> tuple[list[Any], int]:
+    """(bot factories, obs version) for a model spec (None = the built-in bots)."""
+    if spec is None:
+        return builtin, 1
+    from training.agents import agent_obs_version, load_agent
+
+    probe = load_agent(spec)
+    return [lambda: load_agent(spec)], agent_obs_version(probe)
+
+
 BOT_MODES: dict[str, tuple[int, bool]] = {
     "solo": (1, False),
     "dummies": (6, True),
@@ -392,6 +419,10 @@ async def handle_ws_playtest(
     bot_mode, active_players, passive_dummies = _resolve_bot_mode(qs.get("bot_mode", ["solo"])[0])
     raw_powerups = qs.get("powerups_enabled", qs.get("powerups", [None]))[0]
     powerups_enabled = _parse_bool_param(raw_powerups, default=False)
+    bot_models = _discover_models()
+    bot_model = qs.get("bot_model", [""])[0]
+    if bot_model not in bot_models:
+        bot_model = _default_model(bot_models)
 
     np, env_cls, bots_or_err = _import_sim()
     if env_cls is None or np is None:
@@ -413,6 +444,7 @@ async def handle_ws_playtest(
         "pending": False,
         "arena": arena_id,
         "bot_mode": bot_mode,
+        "bot_model": bot_model,
         "powerups_enabled": powerups_enabled,
     }
     settings_req: dict[str, Any] = {
@@ -436,15 +468,24 @@ async def handle_ws_playtest(
         saved["meta"] = {
             "arena": selected_arena,
             "bot_mode": selected_mode,
-            "bot_model": "builtin" if not is_dummies and n_active > 1 else "-",
+            "bot_model": restart_req["bot_model"] if not is_dummies and n_active > 1 else "-",
             "powerups": bool(selected_powerups),
         }
         seed = random.randint(1, 2**31 - 1)
+        if is_dummies or n_active < 2:
+            classes, obs_version = bot_classes, 1
+        else:
+            try:
+                classes, obs_version = _model_factory(bot_models.get(restart_req["bot_model"]), bot_classes)
+            except Exception as exc:  # noqa: BLE001 - a broken registry entry falls back to the built-ins
+                print(f"[playtest_server] bot model {restart_req['bot_model']!r} failed to load: {exc}")
+                classes, obs_version = bot_classes, 1
         env = env_cls(
             arena_id=selected_arena,
             record_replay=True,
             active_players=n_active,
             powerups_enabled=selected_powerups,
+            **({"obs_version": obs_version} if obs_version != 1 else {}),
         )
         obs, _infos = env.reset(seed=seed)
         resolved_powerups = bool(getattr(env, "powerups_enabled", selected_powerups))
@@ -452,7 +493,7 @@ async def handle_ws_playtest(
         if not is_dummies:
             for idx in range(1, n_active):
                 agent_name = f"player_{idx}"
-                cls = bot_classes[(idx - 1) % len(bot_classes)]
+                cls = classes[(idx - 1) % len(classes)]
                 bot = cls()
                 if hasattr(bot, "reset"):
                     bot.reset()
@@ -523,6 +564,9 @@ async def handle_ws_playtest(
                     req_mode = data.get("bot_mode")
                     if isinstance(req_mode, str) and req_mode:
                         restart_req["bot_mode"] = req_mode
+                    req_model = data.get("bot_model")
+                    if isinstance(req_model, str) and req_model in bot_models:
+                        restart_req["bot_model"] = req_model
                     if "powerups_enabled" in data and data["powerups_enabled"] is not None:
                         restart_req["powerups_enabled"] = _parse_bool_param(
                             data["powerups_enabled"],
@@ -611,6 +655,8 @@ async def handle_ws_playtest(
                 "arena": arena_dict,
                 "frame": snapshot,
                 "bot_mode": bot_mode,
+                "bot_models": list(bot_models),
+                "bot_model": restart_req["bot_model"],
                 "active_players": active_players,
                 "powerups_enabled": powerups_enabled,
             },
@@ -649,6 +695,8 @@ async def handle_ws_playtest(
                         "arena": arena_dict,
                         "frame": snapshot,
                         "bot_mode": bot_mode,
+                        "bot_models": list(bot_models),
+                        "bot_model": restart_req["bot_model"],
                         "active_players": active_players,
                         "powerups_enabled": powerups_enabled,
                     },

@@ -21,6 +21,7 @@ export interface PlaytestCallbacks {
     botMode: BotMode,
     powerupsEnabled: boolean,
   ) => void;
+  onModels?: (models: string[], selected: string) => void;
   onSettings?: (powerupsEnabled: boolean) => void;
   onFrame: (frame: FrameSnapshot, winnerId: number | null, done: boolean) => void;
   onError: (message: string) => void;
@@ -77,6 +78,8 @@ export class PlaytestClient {
   private currentPowerupsEnabled = false;
 
   public connected = false;
+  /** Opponent model (a name from the server's bot registry list); '' = server default. */
+  public botModel = '';
 
   // Live player_0 snapshot tracking for continuous 360-degree charge aiming
   private p0Facing: number | null = null;
@@ -193,6 +196,7 @@ export class PlaytestClient {
     const wsUrl =
       `${proto}//${host}/ws/playtest?arena=${encodeURIComponent(arenaId)}` +
       `&bot_mode=${encodeURIComponent(botMode)}` +
+      (this.botModel ? `&bot_model=${encodeURIComponent(this.botModel)}` : '') +
       `&powerups_enabled=${powerupsEnabled ? '1' : '0'}`;
 
     this.cb.onStatus('connecting', 'Connecting...');
@@ -216,6 +220,8 @@ export class PlaytestClient {
           frame?: FrameSnapshot;
           active_players?: number;
           bot_mode?: BotMode;
+          bot_models?: string[];
+          bot_model?: string;
           powerups_enabled?: boolean;
           winner_id?: number | null;
           done?: boolean;
@@ -264,6 +270,8 @@ export class PlaytestClient {
             'connected',
             this.formatLiveStatus(msg.arena.id, resolvedMode, resolvedPowerups),
           );
+          if (msg.bot_models) this.cb.onModels?.(msg.bot_models, msg.bot_model ?? '');
+          if (msg.bot_model) this.botModel = msg.bot_model;
           this.cb.onInit(msg.arena, msg.frame, activePlayers, resolvedMode, resolvedPowerups);
           // Re-send any held keys rotated for the new arena's box_rot_deg immediately
           this.pumpInput();
@@ -320,6 +328,7 @@ export class PlaytestClient {
         arena_id: arenaId,
         arena: arenaId,
         bot_mode: botMode,
+        bot_model: this.botModel || undefined,
         powerups_enabled: powerupsEnabled,
       }),
     );
