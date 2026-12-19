@@ -478,7 +478,8 @@ class MickBot:
             # their dash is ready: inside ~6 a body-slam can't be walked out of (sim) and dodging costs our dash +
             # a 0.55 s lock they punish (replays 014353, 015312). Stay out; slam them once their dash is spent.
             their_dash_ready = DASH_LOCK - (t - self.e_dash_t.get(tgt["pid"], -9.0)) <= 0.05
-            if their_dash_ready and not tgt["stunned"] and tgt["d"] < KEEP_OUT:
+            # only while our slash is cooling (always-on made it run all game: replay 015650)
+            if their_dash_ready and not tgt["stunned"] and tgt["d"] < KEEP_OUT and slash_left > 0.15:
                 return self._why('5. OUT OF DASH RANGE') or out(self._repel(o, -want))
             if not slash_ok or keep_parry:  # can't trade right now: hold just outside their reach
                 if tgt["armed"] and tgt["d"] < STANDOFF:
