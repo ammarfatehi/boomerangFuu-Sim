@@ -304,7 +304,9 @@ class MickBot:
                 # measured: opening on an armed, ready enemy hits 26% and dies 53% -> only punish openings
                 recovering = e["sl_left"] > 0.12 and t - self.e_slash_t.get(e["pid"], -9.0) > 0.24  # hitbox over
                 punishable = (not e["armed"]) or e["stunned"] or recovering
-                sure = sure and punishable
+                # point-blank: measured 92% hit, 0% died -> swing even at a ready enemy
+                # in sure reach a trade is a kill or a clash (both fine); farther out only when they can't dodge
+                sure = dp < self.close_reach or (dp < self.reach and (cant_escape or punishable))
                 if sure and not e["dashing"] and (not keep_parry or e["d"] < 2.5):
                     if self._clear(me, me + pred, 0.3):
                         self.stats["slash_kill"] += 1
@@ -375,17 +377,16 @@ class MickBot:
         if r[4] > 0.5 and slash_ok and (tgt is None or tgt["d"] > 12.0) and not keep_parry:
             self.stats["slash_route"] += 1
             return self._why('5. MOVE') or out(_n(r[1:3]), slash=True)
-        if tgt is not None and tgt["d"] < 7.0 and r[0] < 0.5:
+        zone_run = (o[275] > 0.5) and r[0] > 0.5 and o[13] > 0.5  # outside the shrinking zone: the route wins
+        if tgt is not None and tgt["d"] < 7.0 and not zone_run:
             want = _n(tgt["rel"] + tgt["vel"] * 0.1)
-            if tgt["armed"] and tgt["d"] < STANDOFF and self._clear(me, me + tgt["rel"], PLAYER_R):
-                # armed and ready: don't walk into their reach; hold just outside it and wait for an opening
-                return self._why('5. STANDOFF') or out(self._repel(o, -want))
-            if tgt["armed"] and tgt["d"] < STANDOFF + 0.8:
-                perp = np.array([-want[1], want[0]], np.float32)  # circle at the edge, stick stays ~facing them
-                return self._why('5. STANDOFF') or out(self._repel(o, _n(want * 0.3 + perp)))
-            if not self._clear(me, me + tgt["rel"], PLAYER_R):
+            if not self._clear(me, me + tgt["rel"], PLAYER_R):  # wall between us: follow the walking route
                 want = _n(r[1:3]) if float(np.linalg.norm(r[1:3])) > 0 else want
-            return self._why('5. MOVE') or out(self._repel(o, want, soft=True))
+            if not slash_ok or keep_parry:  # can't trade right now: hold just outside their reach
+                if tgt["armed"] and tgt["d"] < STANDOFF:
+                    return self._why('5. STANDOFF') or out(self._repel(o, -want))
+            # slash ready: step in; the kill-slash rule swings as soon as they are in sure reach
+            return self._why('5. ENGAGE') or out(self._repel(o, want, soft=True))
         d = _n(r[1:3]) if float(np.linalg.norm(r[1:3])) > 1e-6 else (self._route_dir(o, tgt))
         return self._why('5. MOVE') or out(self._repel(o, d, soft=True))
 
