@@ -16,7 +16,7 @@ from training.agents import agent_obs_version, obs_dim_for_version
 from training.bridge_obs import BridgeObsConverter, load_arena_dict, load_game_constants
 
 # sha256 of the float32 bytes of _rollout(SimCore v1) (updated after Box2D TOI poly slop, pre-Update parry, pos_z, and CooldownAttack fixes).
-V1_GOLDEN_SHA256 = "0a18107c9928a52f5eb699767fbbcb3419f7eb29870a6891b8d0be42c8e08536"
+V1_GOLDEN_SHA256 = "40b797ff0412e3c5ddef4f99205c0339facec422dcef0bd98a6ce9ed031c172e"  # re-pinned for 4be4623 (spawn facing world-down)
 
 
 def _actions(rng: np.random.Generator, step: int) -> np.ndarray:

@@ -121,6 +121,10 @@ export class ArenaRenderer3D {
   private movingWallMeshes: Map<number, THREE.Object3D> = new Map();
   private switchMeshes: THREE.Object3D[] = [];
   private teleportalMats: THREE.MeshStandardMaterial[] = [];
+  /** Teleportal.Flash: both portals take the user's colour for 0.5 s after a teleport. */
+  private portalFlash: { t0: number; color: THREE.Color } | null = null;
+  private tpPrev = new Map<number, { x: number; y: number; alive: boolean }>();
+  private tpPop = new Map<number, number>();
   private loadedArenaKey = '';
 
   private fighters: Map<number, FighterRig> = new Map();
@@ -392,6 +396,25 @@ export class ArenaRenderer3D {
     for (const ev of frame.events) {
       this.spawnEventVfx(ev);
     }
+
+    // Teleportal use: a living player jumping across the map in one tick (the sim has no event for it).
+    if (this.teleportalMats.length) {
+      for (const p of frame.players) {
+        const q = this.tpPrev.get(p.id);
+        if (q && q.alive && p.alive && Math.hypot(p.x - q.x, p.y - q.y) > 3) {
+          const col = getCharacter(p.id).accent;
+          for (const [x, y] of [[q.x, q.y], [p.x, p.y]]) {
+            this.spawnBurst(x, 0.7, -y, '#5ff3ff', 12, 3.2, false);
+            this.spawnBurst(x, 0.7, -y, col, 6, 2.4, false);
+            this.spawnShockwave(x, 0.06, -y, '#7df9ff', 1.8, 0.45);
+          }
+          this.portalFlash = { t0: this.animTime, color: new THREE.Color(col) };
+          this.tpPop.set(p.id, this.animTime);
+        }
+      }
+    }
+    this.tpPrev.clear();
+    for (const p of frame.players) this.tpPrev.set(p.id, { x: p.x, y: p.y, alive: !!p.alive });
   }
 
   private spawnEventVfx(ev: SimEvent): void {
@@ -625,8 +648,20 @@ export class ArenaRenderer3D {
     for (const wm of this.waterMeshes) {
       (wm.material as THREE.MeshStandardMaterial).emissiveIntensity = shimmer;
     }
-    const portalGlow = 0.65 + Math.sin(this.animTime * 4.2) * 0.25;
-    for (const m of this.teleportalMats) m.emissiveIntensity = portalGlow;
+    // Portal curtain shimmer (the game scrolls its UVs), and Teleportal.Flash: 0.5 s in the user's
+    // colour, easing back (Easing.EaseOut(flashTime / flashDuration)).
+    const flick = 0.7 + Math.sin(this.animTime * 9.1) * 0.12 + Math.sin(this.animTime * 23.7) * 0.08;
+    const fl = this.portalFlash;
+    const f = fl ? Math.max(0, 1 - (this.animTime - fl.t0) / 0.5) : 0;
+    if (fl && f <= 0) this.portalFlash = null;
+    const base = new THREE.Color(0x2fe6ff);
+    for (const m of this.teleportalMats) {
+      m.emissiveIntensity = flick + f * 1.4;
+      if (fl) {
+        m.color.copy(base).lerp(fl.color, f * f);
+        m.emissive.copy(m.color);
+      }
+    }
   }
 
   private ensureArenaLoaded(arena: ArenaData): void {
@@ -862,6 +897,17 @@ export class ArenaRenderer3D {
 
       rig.root.visible = true;
       rig.root.position.set(p.x, 0, -p.y);
+      // just came out of a teleportal: pop back in from small (stands in for the game's "Teleport" clip)
+      const tpT = this.tpPop.get(p.id);
+      if (tpT !== undefined) {
+        const k = (this.animTime - tpT) / 0.3;
+        if (k >= 1) {
+          this.tpPop.delete(p.id);
+          rig.root.scale.setScalar(1);
+        } else {
+          rig.root.scale.setScalar(0.35 + 0.65 * (1 - (1 - k) * (1 - k)));
+        }
+      }
       rig.root.rotation.y = p.facing;
 
       // Walk / idle: each character's own Walk and Idle clips (Hips_CTRL bone, see walkClip.ts).
