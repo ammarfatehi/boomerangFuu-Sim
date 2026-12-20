@@ -25,11 +25,12 @@ const DISC_MASS: f32 = 0.6; // Disc.prefab Rigidbody2D mass
 const DISC_DRAG: f32 = 2.8; // Disc.prefab drag
 const DISC_WALL_CAST_WU: f32 = 0.5; // Projectile.projectileColliderRadius = 0.5f wu
 const CAST_CATCH_PRE_VS: bool = true;
-// Projectile.cs:570 normalizes in 3D (disc and player 0.5 wu apart in z): 18/22 Dec 15/17 Maze
-// parries exact with 0.5, but it worsens the older-recording trace check (disc_pos@60 p90
-// 0.082 -> 0.105), so it stays 0 until that is understood.
-const PARRY_DZ_WU: f32 = 0.0;
+// Projectile.cs:570 normalizes in 3D: disc and player 0.5 wu apart in z (Dec 17 parries 28/30
+// exact). The older-recording trace windows that looked worse had a 0.05 wu parrier pose error
+// that cancelled at dz 0 (Fable P17).
+const PARRY_DZ_WU: f32 = 0.5;
 const RETURN_DZ_WU: f32 = 0.5;
+const RETRIEVE_DZ_WU: f32 = 0.5;
 const TRIGGER_PARRY_BLOCK: u32 = 3;
 const DISC_TRIGGER_R_WU: f32 = 0.7125; // Disc.prefab CircleCollider2D.m_Radius
 /// Box2D b2TimeOfImpact (3 - 0.25) * b2_linearSlop (b2_linearSlop = 0.005 wu) reduction applied to
@@ -302,6 +303,7 @@ impl SimWorld {
         let slash_before_parry_mask = self.debug_slash_before_parry_mask;
         self.debug_parry_before_slash_mask = 0;
         self.debug_slash_before_parry_mask = 0;
+        self.in_callback_phase = true;
         for &i_u8 in &trigger_order {
             let i = i_u8 as usize;
             if i >= NUM_PLAYERS || !self.players[i].alive {
@@ -326,6 +328,7 @@ impl SimWorld {
         self.step_melee_clashes(&swing_live, update_dt);
         self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
         self.step_owner_catch_triggers(update_dt);
+        self.in_callback_phase = false;
 
         // Snapshot Update-phase InterpolatedTransform positions (InterpolatedTransform.cs:87)
         // before step 2 action triggers (Attack/Dash call RotateSnapTo -> ForgetPreviousTransforms).
@@ -456,7 +459,33 @@ impl SimWorld {
         }
     }
 
+    /// Actor.CooldownStun counts stunTimer up and clears IsStunned on the first Update that
+    /// starts with stunTimer >= duration, one Update after reaching it. stun_timer holds the
+    /// remaining time (duration - stunTimer) with stun_over marking the reached state. Without
+    /// per-tick update_dt (debug_set_step_timing) the plain countdown is kept: the exact rule made
+    /// the Dec 12-14 trace check worse (player_vel@30 p90 0.029 -> 0.062).
+    fn cooldown_stun(p: &mut crate::state::Player, step: f32, legacy_dt: bool) {
+        if p.stun_over {
+            p.stun_timer = 0.0;
+            p.stun_over = false;
+            return;
+        }
+        if legacy_dt {
+            // No per-tick Update timing: the countdown that the older recordings were fitted to.
+            p.stun_timer = (p.stun_timer - step).max(0.0);
+            return;
+        }
+        let r = p.stun_timer - step;
+        if r > 0.0 {
+            p.stun_timer = r;
+        } else {
+            p.stun_timer = 1e-7;
+            p.stun_over = true;
+        }
+    }
+
     fn step_player_timers_and_respawns(&mut self, idx: usize, dt: f32) {
+        let legacy_dt = self.update_dt < 0.0;
         let p = &mut self.players[idx];
         let ts = p.time_scaler;
         if dt > 0.0 {
@@ -482,9 +511,9 @@ impl SimWorld {
                 p.is_lunging = false;
             }
             // Actor.CooldownStun
-            // Actor.CooldownStun
+            // Actor.CooldownStun (Actor.cs:2073-2083)
             if p.stun_timer > 0.0 {
-                p.stun_timer = (p.stun_timer - dt * ts).max(0.0);
+                Self::cooldown_stun(p, dt * ts, legacy_dt);
             }
             if p.invuln_timer > 0.0 {
                 p.invuln_timer = (p.invuln_timer - dt).max(0.0);
@@ -551,6 +580,14 @@ impl SimWorld {
             p.stunned_dir_x = -dir_x;
             p.stunned_dir_y = -dir_y;
             p.stun_timer = stun;
+            p.stun_over = false;
+            // A stun from a Box2D callback (phase 1c) starts before this tick's Update, whose
+            // CooldownStun the sim already ran: apply it now (melee clash, disarm, trigger catch).
+            if self.in_callback_phase && self.update_dt >= 0.0 {
+                let step = (if self.update_dt >= 0.0 { self.update_dt } else { self.dt }) * p.time_scaler;
+                let legacy_dt = self.update_dt < 0.0;
+                Self::cooldown_stun(p, step, legacy_dt);
+            }
         }
     }
 
@@ -3474,8 +3511,10 @@ impl SimWorld {
         let bx = px + dir_x * dist;
         let by = py + dir_y * dist;
         let throw_force = self.disc_throw_force();
-        let vx = dir_x * throw_force * 0.5;
-        let vy = dir_y * throw_force * 0.5;
+        // Player.cs:2219 DropDisc(disarmDirection.normalized * 1.5f) -> StartDropped velocity =
+        // throwDirection * throwSpeed * 0.5 (Projectile.cs:378-384): free strength 114, not 76.
+        let vx = dir_x * 1.5 * throw_force * 0.5;
+        let vy = dir_y * 1.5 * throw_force * 0.5;
         let spd = (vx * vx + vy * vy).sqrt();
         let id = self.next_boomerang_id;
         self.next_boomerang_id += 1;
@@ -4822,8 +4861,10 @@ impl SimWorld {
                 let dx = owner_x - b.x;
                 let dy = owner_y - b.y;
                 let dist = (dx * dx + dy * dy).sqrt();
+                // Disc.CalculateRetrieve (Disc.cs:1034) normalizes in 3D too (fit dz 0.500, 363 ticks).
+                let dist3 = (dx * dx + dy * dy + (RETRIEVE_DZ_WU / d).powi(2)).sqrt();
                 let (tox, toy) = if dist > 1e-5 {
-                    (dx / dist, dy / dist)
+                    (dx / dist3, dy / dist3)
                 } else {
                     (0.0, 0.0)
                 };

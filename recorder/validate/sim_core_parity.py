@@ -57,6 +57,16 @@ def double_level(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -> boo
     while the other (always in the complementary slot) still collides. Discs and players bounce
     off walls the recording doesn't contain (Dec 17 Maze r6, r9, r11-r17), so these rounds can't
     be replayed exactly."""
+    # The stale copy's Switch fires too: any melee x Switch trigger logged twice in one tick
+    # (Dec 17 Maze r5, r8, r10; r8 t132's bounce is exactly the switch bounce applied twice).
+    for t in ticks:
+        seen = set()
+        for tr in t.get("triggers") or []:
+            if tr.get("k") == "melee" and tr.get("bt") == "Switch":
+                key = (tr.get("a"), tr.get("bn"))
+                if key in seen:
+                    return True
+                seen.add(key)
     mws = arena_dict.get("moving_walls", [])
     t0 = next((t for t in ticks if t.get("moving_obstacles")), None)
     if t0 is None or not mws:
@@ -294,6 +304,16 @@ def remaining_flag_time(ticks: list[dict[str, Any]], flag: str) -> list[list[flo
             # number of ticks would leave a few microseconds and keep the flag on a tick too long.
             out[t][i] = max(run - 0.5, 0.0) * DT
     return out
+
+
+def stun_fields(p: dict[str, Any], left: float) -> dict[str, Any]:
+    """sim stun_timer = duration - stunTimer (Actor.CooldownStun counts up); stun_over when the
+    timer already reached the duration (IsStunned clears on the next Update). Recordings without
+    push_stun_duration fall back to the recorded flag's remaining run."""
+    if p.get("is_stunned") and "push_stun_duration" in p and "stun_timer" in p:
+        r = float(p["push_stun_duration"]) - float(p["stun_timer"])
+        return {"stun_timer": r, "stun_over": False} if r > 0.0 else {"stun_timer": 1e-7, "stun_over": True}
+    return {"stun_timer": left, "stun_over": False}
 
 
 DISC_STATES = ("Throwing", "Returning", "Free", "Dropped")
@@ -733,7 +753,7 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         # (Actor.cs:2202-2223): keep the recorded False (r2_LevelMaze t408: pb=True, no walk).
         "can_walk": bool(pa.get("can_walk", True) or (pb.get("can_walk", True) and not dash_locked)),
         "can_rotate": bool(pa.get("can_rotate", True) or (pb.get("can_rotate", True) and not dash_locked)),
-        "stun_timer": stun_left[ti][i],
+        **stun_fields(pa, stun_left[ti][i]),
         "retrieve_charge": float(pa.get("retrieve_charge", 0.0)),
         "prev_throw_hold": bool(pa.get("inp", {}).get("th", 0)),
         "lunge_timer": float(pa.get("lunge_timer", 0.0)),

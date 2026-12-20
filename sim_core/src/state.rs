@@ -146,6 +146,8 @@ pub struct Player {
     pub can_rotate: bool,
     pub can_dash: bool,
     pub stun_timer: f32,
+    /// Actor.CooldownStun: the stun timer reached its duration; IsStunned clears next Update.
+    pub stun_over: bool,
     pub stunned_dir_x: f32,
     pub stunned_dir_y: f32,
     pub aim_move_lag: f32,
@@ -298,6 +300,7 @@ impl Player {
             can_rotate: true,
             can_dash: true,
             stun_timer: 0.0,
+            stun_over: false,
             stunned_dir_x: fx,
             stunned_dir_y: fy,
             aim_move_lag: 0.0,
@@ -877,6 +880,8 @@ pub struct SimWorld {
     pub keeper_time: f32,
     /// A disc squish pushed this tick: Physics2D.SyncTransforms ran (post-move wall poses).
     pub disc_synced: bool,
+    /// Inside the phase-1c Box2D callback passes (they land before this tick's Update).
+    pub in_callback_phase: bool,
     /// Per disc slot: its 0.7125 wu trigger touched a Teleportal at the end of the last step.
     pub disc_portal_touch: [bool; MAX_BOOMERANGS],
 
@@ -968,6 +973,7 @@ impl SimWorld {
             switch_cd: Vec::new(),
             keeper_time: 600.0,
             disc_synced: false,
+            in_callback_phase: false,
             disc_portal_touch: [false; MAX_BOOMERANGS],
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
             live_bounds: live_bounds.clone(),

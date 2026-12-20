@@ -479,6 +479,7 @@ impl SimCore {
         p.can_rotate = true;
         p.can_dash = true;
         p.stun_timer = 0.0;
+        p.stun_over = false;
         p.stunned_dir_x = fx;
         p.stunned_dir_y = fy;
         p.aim_move_lag = 0.0;
@@ -640,6 +641,7 @@ impl SimCore {
                 "lunge_dir_y" => p.lunge_dir_y = v.extract()?,
                 "stop_lunge_on_hazards" => p.stop_lunge_on_hazards = v.extract()?,
                 "stun_timer" => p.stun_timer = v.extract()?,
+                "stun_over" => p.stun_over = v.extract()?,
                 "stunned_dir_x" => p.stunned_dir_x = v.extract()?,
                 "stunned_dir_y" => p.stunned_dir_y = v.extract()?,
                 "aim_move_lag" => p.aim_move_lag = v.extract()?,
