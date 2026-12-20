@@ -305,7 +305,8 @@ class Selector:
     def __init__(self, weights: str | None = None, prior: str | dict = "mix", explore: float = 1.0, seed: int = 0,
                  experts: str = "net,juker,mick", fixed: str | None = None, first_to: int = 3, ffa_rounds: int = 5,
                  outcome_model: str | None = None, record: bool = False, gru: str | None = None,
-                 gru_s: float = 4.0, opening: str | None = "mick", strength: float = 8.0, unknown_w: float = 0.25) -> None:
+                 gru_s: float = 4.0, opening: str | None = "mick", strength: float = 8.0, unknown_w: float = 0.25,
+                 switch_t: float | None = None, switch_margin: float = 0.2, shadow: str = "juker") -> None:
         from allen_bot.juker import Juker
         from allen_bot.mickbot import MickBot
         from allen_bot.submission_v2 import AllenBotV2
@@ -342,6 +343,12 @@ class Selector:
             gp = gru if os.path.isabs(gru) else str(HERE / gru)
             self.gru = OppGRU(gp)
         self.gru_p = None
+        # phase 2 mid-round switch: shadow experts get every act() while inactive (their trackers stay valid), and
+        # once the round is switch_t s old the GRU may hand the round to one of them (once, if it beats the active
+        # expert's predicted win rate by switch_margin)
+        self.switch_t = None if switch_t is None else float(switch_t)
+        self.switch_margin = float(switch_margin)
+        self.shadow = [n for n in shadow.split(",") if n in self.ex] if self.switch_t is not None else []
         self.matches = 0
         self.log: list = []
         self._new_match(None, None)
@@ -366,6 +373,7 @@ class Selector:
         self.cur_name = None
         self.n_opp0 = None
         self.bs = BehaviourStream()
+        self.switched = None
 
     def _close_round(self):
         """Score the round that just ended (if it was real) and update the match posterior."""
@@ -399,7 +407,7 @@ class Selector:
             else:
                 self.W += 1
         self.m_rounds += 1
-        self.log.append((self.matches, self.cur_name, round(float(r), 3), self.n_acts))
+        self.log.append((self.matches, self.cur_name, round(float(r), 3), self.n_acts, self.switched))
         del self.log[:-64]
         self._round_reset()
 
@@ -482,6 +490,19 @@ class Selector:
                 while self.fed < len(self.bs.windows):
                     self.gru.step(OppGRU.window_input(self.bs.windows[self.fed], self.cur_idx))
                     self.fed += 1
+                    if self.shadow and self.switched is None and self.n_acts >= self.switch_t * 60:
+                        p = self.gru.probs()
+                        cands = [n for n in self.shadow if n != self.cur_name]
+                        if cands and self.cur_idx is not None:
+                            best = max(cands, key=lambda n: p[EXPERTS.index(n)])
+                            if p[EXPERTS.index(best)] - p[self.cur_idx] > self.switch_margin:
+                                self.switched = (self.cur_name, best, self.n_acts)
+                                self.cur_name, self.cur = best, self.ex[best]
+                                self.cur_idx = EXPERTS.index(best)
+        if self.shadow and self.n_opp0 == 1:
+            for n in self.shadow:
+                if n != self.cur_name:
+                    self.ex[n].act(o)
         a = np.asarray(self.cur.act(o), np.float32).reshape(-1)
         if a.shape[0] != 5:
             a = np.zeros(5, np.float32)

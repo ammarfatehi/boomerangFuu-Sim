@@ -235,3 +235,17 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   kills6p >= 3.1 (gate.py's 2nd number is now kills/6p, not score; first launch used 5.3 by mistake, watcher swapped
   for `runs/d71/run2.sh` before the gate). Then full 6p eval of D71 and
   D66 side by side, reach, 1v1 vs D66 / r5 / D64. Ship only if it beats D66 on the fixed sim.
+
+## D77 — Expert selector (mixture of experts over net / juker / mick) (2026-12-19/20)
+- Lifecycle: sim tournament loads each entrant ONCE and reuses the object for every match (runner.load_entrants);
+  live spawns a worker process per match. No match id in hooks. Round ends the same tick as the last kill, so
+  winner and loser see identical last obs -> outcome MLP (selector_outcome.npz, held-out opp acc 95.6%, aimbot ~92%).
+  New match = arena changed | opponent count changed | inferred duel score hit 3 | FFA 5 rounds | duel 9 rounds.
+- Single-expert matrix (sel_eval, 150 first-to-3 matches, jitter 3.0, 3 maps), match win:
+  mick d71 .49 juker 1.00 mick .46 aimbot .89 d64 .49 d66 .53 (min .46 mean .64);
+  juker .90 .51 .00 .73 .97 .95 (min .00 mean .68); net(D71) .48 .07 .52 .91 .56 .56 (min .07 mean .52).
+- Structural limit (offline resampling, sel_offline): mick- vs net-style opponents give the same outcomes for
+  net and mick (~.5); only a juker probe separates them and it costs ~1 round vs mick. Outcome-only bandits: with
+  juker min ~.27-.36, without juker mean ~.65 < juker's .68. Needs behaviour info (phase 2 GRU).
+- Phase 1 real (120 matches, MixPrior + mick opening): d71 .79, juker .96, mick .29, aimbot .80, d64 .76, d66 .73
+  (min .29, mean .72). {net,mick} variant: d71 .39, juker .97, mick .50 (rest pending; paused for CPU).

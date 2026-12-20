@@ -198,7 +198,7 @@ def play_match(args):
         for s in range(n):
             kills[seating[s]] += res["kills"][s]
         rounds.append(dict(win=wp == 0, draw=wp is None, died=not res["alive"][me], k=res["kills"][me], ticks=res["ticks"],
-                           choice=getattr(A, "cur_name", None), ms_max=res["ms_max"][me], ms_mean=res["ms_mean"][me],
+                           choice=getattr(A, "cur_name", None), sw=getattr(A, "switched", None), ms_max=res["ms_max"][me], ms_mean=res["ms_mean"][me],
                            n_acts=res["n_acts"][me], post=A.mp.state() if hasattr(A, "mp") else None,
                            bw=(A.bs.flush() or [w.tolist() for w in A.bs.windows]) if getattr(A, "record", False) else None,
                            # every seat's last two v2 obs + died label (outcome-classifier data)
@@ -245,6 +245,7 @@ def summarize(agent, opps, R):
     if ch:
         out["choices"] = {c: ch.count(c) for c in sorted(set(ch))}
         # round win rate by the expert the selector played that round
+        out["switches"] = sum(1 for x in rr if x.get("sw"))
         out["round_win_by_choice"] = {c: round(float(np.mean([x["win"] for x in rr if x["choice"] == c])), 3) for c in sorted(set(ch))}
     return out
 
