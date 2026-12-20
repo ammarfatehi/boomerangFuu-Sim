@@ -868,6 +868,8 @@ pub struct SimWorld {
     /// resolution (6.1e-5 s between 512 and 1024 s) decides when PreMoving walls start: a 1/60 s
     /// frame adds 0.0166626, so 12 frames fall short of preMoveDur 0.2.
     pub keeper_time: f32,
+    /// A disc squish pushed this tick: Physics2D.SyncTransforms ran (post-move wall poses).
+    pub disc_synced: bool,
 
     /// Disc (id, vx, vy, active) at the start of the current tick, per slot: obs v2 acceleration.
     pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
@@ -956,6 +958,7 @@ impl SimWorld {
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),
             keeper_time: 600.0,
+            disc_synced: false,
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
             live_bounds: live_bounds.clone(),
             interp_factor: 1.0,

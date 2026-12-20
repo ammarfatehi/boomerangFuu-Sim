@@ -80,6 +80,30 @@ def main() -> None:
                 px, py = min(best[1], key=lambda q: math.hypot(q[0] - v["x"], q[1] - v["y"]))
                 v["x"], v["y"] = px, py
             changed += 1
+    # moving-wall stops (local_positions + parent transform, same as add_dynamic_geometry.py)
+    for mw in arena.get("moving_walls", []):
+        best = None
+        for mo in dump.get("moving_obstacles", []):
+            if mo.get("is_rotating"):
+                continue
+            pr = math.radians(float(mo.get("parent_rot_z", 0.0)))
+            px0, py0 = mo.get("parent_pos", [0.0, 0.0])
+            stops = []
+            for lx, ly in mo["local_positions"]:
+                wx = px0 + lx * math.cos(pr) - ly * math.sin(pr)
+                wy = py0 + lx * math.sin(pr) + ly * math.cos(pr)
+                stops.append(P(wx, wy))
+            if len(stops) != len(mw["positions"]):
+                continue
+            err = sum(math.hypot(q[0] - v["x"], q[1] - v["y"]) for q, v in zip(stops, mw["positions"]))
+            if err < 2e-3 * len(stops) and (best is None or err < best[0]):
+                best = (err, stops)
+        if best is None:
+            unmatched += 1
+            continue
+        for v, (qx, qy) in zip(mw["positions"], best[1]):
+            v["x"], v["y"] = qx, qy
+        changed += 1
     arena_path.write_text(json.dumps(arena, indent=2) + "\n")
     print(f"{arena_path.name}: refined {changed} shapes, {unmatched} unmatched (left as is)")
 

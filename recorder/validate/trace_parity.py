@@ -362,6 +362,27 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
                 df["public_timer"] = dead_ticks * (1.0 / 60.0)
         if int(dd["id"]) in knocked_free:
             df["projectile_started_dropped"] = True
+        if hist is not None and dd["movement"] == "Throwing" and getattr(ctx, "homing", False):
+            # canHome is set in Disc.Init and cleared by any CollisionEnter2D / melee / shield /
+            # damage trigger (Disc.cs:298-301, 1176-1201); not recorded. A bounce rewrites throw_dir
+            # and a deflect flags just_deflected: seed it when neither happened since the spawn.
+            k, ok = i, True
+            td0 = dd["throw_dir"]
+            while k >= 0:
+                x = next((q for q in hist[k].get("discs", []) if int(q["id"]) == int(dd["id"])), None)
+                if x is None or x.get("movement") != "Throwing":
+                    break
+                if x.get("just_deflected") or abs(x["throw_dir"][0] - td0[0]) > 1e-6 or abs(x["throw_dir"][1] - td0[1]) > 1e-6:
+                    ok = False
+                    break
+                # touched a DamageCollider (0.9975 + 0.7125 wu) or ShieldCollider (1.862 + 0.7125),
+                # its owner's included (Disc.cs:1199-1202); the sim applies this from the loaded tick on
+                if k < i and any(q.get("state") == "Alive" and math.dist(q["pos"], x["pos"])
+                                 <= (2.5745 if q.get("is_shielded") else 1.71) for q in hist[k].get("players", [])):
+                    ok = False
+                    break
+                k -= 1
+            df["can_home"] = ok
         if hist is not None and dd["movement"] == "Free":
             # freeStrength is not recorded: StartFreeform sets |velocity| * bounciness (0.8) on the
             # tick the disc went Free/Dropped, then CalculateFreeform lerps it toward 0 by 20*dt twice
@@ -682,6 +703,7 @@ def homing_setting(sim: SimCore, ticks: list[dict], ad: dict, ctx) -> bool:
     hom = detect_homing_by_sim(sim, ticks, ad, ctx) if len(ticks) > 2 and "interp_factor" in ticks[1] \
         else detect_homing_enabled(ticks, ad)
     sim.set_homing_enabled(hom)
+    ctx.homing = hom  # load_window_state seeds can_home from it
     return hom
 
 

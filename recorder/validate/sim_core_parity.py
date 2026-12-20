@@ -157,7 +157,13 @@ def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
             start = target = st[near]
             idx = near
         timer = 0.0
-        if phase == "PreMoving" and len(st) > 1:
+        reverse = False
+        if phase == "PreMoving" and len(st) > 1 and float(mo.get("move_percent", 0.0)) >= 1.0:
+            # Toggled again while PreMoving (MovingObstacle.ToggleTargetPosition, MovingObstacle.cs:
+            # 388-427): posIndex stepped back, reverse, movePercent = 1 - 0 = 1, so when the pre-move
+            # ends it snaps to its own stop and goes Static (r10_LevelMaze t118-129).
+            reverse = True
+        elif phase == "PreMoving" and len(st) > 1:
             # Toggle already advanced posIndex: still at the old stop, heading for the next one.
             idx = (near + 1) % len(st)
             target = st[idx]
@@ -175,7 +181,7 @@ def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
                     n = max(1, round(timer * 60.0))
                     timer = n * round(timer / n / ulp) * ulp
         sim.debug_set_moving_wall(i, x, y, phase, float(mo.get("move_percent", 0.0)), tuple(start), tuple(target),
-                                  idx, False, timer, (vx, vy))
+                                  idx, reverse, timer, (vx, vy))
     for k, sw in enumerate(tick.get("switches") or []):
         sim.debug_set_switch_cooldown(k, float(sw.get("cooldown", 0.0)))
 

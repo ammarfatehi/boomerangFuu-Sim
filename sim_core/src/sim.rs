@@ -1470,7 +1470,9 @@ impl SimWorld {
         let (bx, by) = (self.boomerangs[b_idx].x, self.boomerangs[b_idx].y);
         let mut push: Option<(f32, f32)> = None;
         let mut moving_hit: Option<(usize, f32, f32)> = None;
-        for (wi, wall) in self.arena.solid_walls.iter().enumerate() {
+        for wi in 0..self.arena.solid_walls.len() {
+            let wall_c = self.disc_wall_shape(wi, depth >= 1);
+            let wall: &crate::config::Shape = &wall_c;
             let a = wall.aabb;
             if bx + check_r + skin < a.min_x || bx - check_r - skin > a.max_x
                 || by + check_r + skin < a.min_y || by - check_r - skin > a.max_y
@@ -1527,7 +1529,7 @@ impl SimWorld {
             let mag = (v4x * v4x + v4y * v4y).sqrt();
             if mag > 1e-6 {
                 let (ux, uy) = (v4x / mag, v4y / mag);
-                let (v5x, v5y) = match self.toi_cast_obstacles_only(bx, by, check_r, ux, uy, mag) {
+                let (v5x, v5y) = match self.disc_toi_cast(bx, by, check_r, ux, uy, mag, depth >= 1) {
                     Some(hit) => {
                         let dd = v4x * hit.normal_x + v4y * hit.normal_y;
                         (v4x - hit.normal_x * dd, v4y - hit.normal_y * dd)
@@ -1540,9 +1542,38 @@ impl SimWorld {
                 b.y += v5y;
                 b.vx += v5x * dt;
                 b.vy += v5y * dt;
+                self.disc_synced = true;
                 self.check_disc_squish(b_idx, depth + 1);
             }
         }
+    }
+
+    /// toi_cast_obstacles_only for a disc's squish push cast, against synced geometry if asked.
+    fn disc_toi_cast(&self, ox: f32, oy: f32, r: f32, dx: f32, dy: f32, max_dist: f32, synced: bool) -> Option<CircleCastHit> {
+        if !synced {
+            return self.toi_cast_obstacles_only(ox, oy, r, dx, dy, max_dist);
+        }
+        let wu_per = self.world_scale();
+        let mut best: Option<CircleCastHit> = None;
+        for wi in 0..self.arena.solid_walls.len() {
+            let w = self.disc_wall_shape(wi, true);
+            if let Some(h) = toi_cast_shape(ox, oy, r, dx, dy, max_dist, &w, wu_per) {
+                if best.map_or(true, |b| h.dist < b.dist) {
+                    best = Some(h);
+                }
+            }
+        }
+        for (prop_idx, prop) in self.arena.breakable_props.iter().enumerate() {
+            if self.prop_broken[prop_idx] || !prop.blocks_boomerang {
+                continue;
+            }
+            if let Some(h) = toi_cast_shape(ox, oy, r, dx, dy, max_dist, &prop.shape, wu_per) {
+                if best.map_or(true, |b| h.dist < b.dist) {
+                    best = Some(h);
+                }
+            }
+        }
+        best
     }
 
     /// Swept CircleCast against solid walls + unbroken movement-blocking props (`queriesStartInColliders = false`).
@@ -2363,6 +2394,25 @@ impl SimWorld {
         !self.segment_blocked_by_wall(sw.x, sw.y, x, y)
     }
 
+    /// Wall `wi` as Box2D sees it during a disc's MoveProjectile: the pre-move pose until a squish
+    /// push calls Physics2D.SyncTransforms (Projectile.cs:328), this tick's post-move pose after.
+    fn disc_wall_shape(&self, wi: usize, synced: bool) -> std::borrow::Cow<'_, crate::config::Shape> {
+        let w = &self.arena.solid_walls[wi];
+        if synced {
+            if let Some(mi) = self.moving_wall_index_of(wi) {
+                let (vx, vy) = self.moving_wall_next_vel(mi, self.dt);
+                if vx != 0.0 || vy != 0.0 {
+                    if let Some((cx, cy)) = w.center() {
+                        let mut sh = w.clone();
+                        sh.set_center(cx + vx * self.dt, cy + vy * self.dt);
+                        return std::borrow::Cow::Owned(sh);
+                    }
+                }
+            }
+        }
+        std::borrow::Cow::Borrowed(w)
+    }
+
     /// The velocity MovingObstacle.FixedUpdate will give wall `mi` this tick (it runs before the
     /// discs' FixedUpdate in the game, after them here). Mirrors step_dynamic_geometry, no side effects.
     fn moving_wall_next_vel(&self, mi: usize, dt: f32) -> (f32, f32) {
@@ -2696,6 +2746,17 @@ impl SimWorld {
             for p_idx in 0..NUM_PLAYERS {
                 if !self.players[p_idx].alive {
                     continue;
+                }
+                {
+                    // Disc.OnTriggerEnter2D (Disc.cs:1199-1202): touching any DamageCollider or
+                    // ShieldCollider, the owner's own included, clears canHome. An aim-0 throw is
+                    // still inside its owner's DamageCollider after the launch tick: homes once.
+                    let (px, py) = pre_update_pos[p_idx];
+                    let dist = ((b.x - px).powi(2) + (b.y - py).powi(2)).sqrt();
+                    let r = if self.players[p_idx].has_powerup(PowerUpKind::Shield) { shield_trigger_r } else { disc_trigger_kill_r };
+                    if dist <= r {
+                        self.boomerangs[b_idx].can_home = false;
+                    }
                 }
                 if p_idx == b_owner as usize && !self.constants.combat.self_boomerang_can_kill {
                     continue;
@@ -4642,7 +4703,9 @@ impl SimWorld {
                 }
                 clamp_magnitude(&mut b.vx, &mut b.vy, b.speed_limit);
             }
+            self.disc_synced = false;
             self.check_disc_squish(b_idx, 0);
+            let synced = self.disc_synced;
 
             let vel_in_x = self.boomerangs[b_idx].vx;
             let vel_in_y = self.boomerangs[b_idx].vy;
@@ -4669,7 +4732,9 @@ impl SimWorld {
                     Prop(usize, bool), // prop_idx, is_interactive
                 }
                 let mut best: Option<(CircleCastHit, DiscObsHit)> = None;
-                for wall in &self.arena.solid_walls {
+                for wi in 0..self.arena.solid_walls.len() {
+                    let wall_c = self.disc_wall_shape(wi, synced);
+                    let wall: &crate::config::Shape = &wall_c;
                     // Box2D b2TimeOfImpact (geom::toi_cast_shape), same as the player casts.
                     if let Some(h) = toi_cast_shape(bx, by, DISC_WALL_CAST_WU / d, vdx, vdy, cast_dist, wall, d) {
                         if best.map_or(true, |(bh, _)| h.dist < bh.dist) {
