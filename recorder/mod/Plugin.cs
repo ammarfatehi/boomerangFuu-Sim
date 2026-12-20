@@ -551,6 +551,10 @@ namespace BfuBridge
                         // A freshly booted game can still be bringing up its main menu when the lobby is
                         // pushed, which buries the lobby: keep putting it back on top until it shows.
                         if (ui.GetCurrentMenu() != lobby) ui.PushMenu(lobby);
+                        // Pushing over a menu mid-transition can leave UI navigation switched off, and
+                        // UILobbyPlayer ignores every key and button until it's back on.
+                        else if (ui.eventSystem != null && !ui.eventSystem.sendNavigationEvents)
+                            ui.eventSystem.sendNavigationEvents = true;
                         LobbyHumansReady = lobby.uiPlayers.Count(u => u.playerType == PlayerType.Human && u.readyState == UILobbyPlayer.ReadyState.Ready);
                         if (LobbyHumansReady >= humans) break;
                         yield return new WaitForSecondsRealtime(0.1f);
