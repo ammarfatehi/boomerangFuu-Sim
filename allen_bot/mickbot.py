@@ -221,8 +221,26 @@ class MickBot:
         # incoming enemy discs (quadratic prediction with the observed per-tick velocity change)
         D = o[95:239].reshape(12, 12)
         t_hit, hit_dir, t_soon = np.inf, None, np.inf
+        recall = None  # (disc pos, unit dir of its path) of an enemy disc being recalled through us
+        epos = {e["pid"]: e["rel"] for e in ens}
         for k in range(12):
-            if D[k, 6] < 0.5 or D[k, 7] > 0.5 or D[k, 10] > 0.5:
+            if D[k, 6] < 0.5 or D[k, 7] > 0.5:
+                continue
+            if D[k, 10] > 0.5:
+                # A floor disc its owner is recalling still reads 'dropped' while it speeds up toward them,
+                # then turns lethal (replay 20261219_231808: walked into the recall line and died). Its path is
+                # the line disc -> owner: stay off it.
+                own = epos.get(int(round(D[k, 8])))
+                p = D[k, 0:2] * self.size
+                v = D[k, 2:4] * B_VEL
+                if own is not None and float(np.linalg.norm(v)) > 1.0 and float(np.dot(v, own - p)) > 0.0:
+                    seg = own - p
+                    L = float(np.linalg.norm(seg))
+                    u = seg / max(L, 1e-6)
+                    s_ = float(np.clip(np.dot(-p, u), 0.0, L))
+                    if s_ > 0.0 and float(np.linalg.norm(p + u * s_)) < PLAYER_R + DISC_R + 0.8:
+                        if recall is None or np.linalg.norm(p) < np.linalg.norm(recall[0]):
+                            recall = (p, u)
                 continue
             p = D[k, 0:2] * self.size
             v = D[k, 2:4] * B_VEL
@@ -282,6 +300,17 @@ class MickBot:
                     if self._safe_dash(o, side):
                         self.stats["dash_dodge"] += 1
                         return self._why('1. DISC DODGE') or out(side, dash=True)
+
+        # 1a. RECALL LINE: an enemy is pulling its disc back through us -> parry it when close, else step off the line
+        if recall is not None:
+            p, u = recall
+            if slash_ok and can_press and float(np.linalg.norm(p)) < 1.6:
+                self.stats["recall_parry"] = self.stats.get("recall_parry", 0) + 1
+                return self._why('1a. RECALL PARRY') or out(_n(p), slash=True)
+            perp = np.array([-u[1], u[0]], np.float32)
+            side = perp if float(np.dot(-p, perp)) >= 0.0 else -perp  # the side of the line we already are on
+            self.stats["recall_dodge"] = self.stats.get("recall_dodge", 0) + 1
+            return self._why('1a. RECALL DODGE') or out(side)
 
         # 1b. COUNTER: an enemy dashing / lunging at us will reach us -> slash at it (parries their slash, or hits them)
         if can_press:
