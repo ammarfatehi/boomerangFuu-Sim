@@ -548,6 +548,9 @@ namespace BfuBridge
                     float giveUp = Time.realtimeSinceStartup + 300f;
                     while (Time.realtimeSinceStartup < giveUp && MatchId == matchId && LobbyWaitMatchId == matchId)
                     {
+                        // A freshly booted game can still be bringing up its main menu when the lobby is
+                        // pushed, which buries the lobby: keep putting it back on top until it shows.
+                        if (ui.GetCurrentMenu() != lobby) ui.PushMenu(lobby);
                         LobbyHumansReady = lobby.uiPlayers.Count(u => u.playerType == PlayerType.Human && u.readyState == UILobbyPlayer.ReadyState.Ready);
                         if (LobbyHumansReady >= humans) break;
                         yield return new WaitForSecondsRealtime(0.1f);
