@@ -369,3 +369,14 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   hands over only when it is down 2 rounds in the match (Juker, then net). 50 matches: .94 D73, .96 D71, 1.0 Juker,
   .94 aimbot, .98 3 s switcher, .42 mirror, .46 commit:reach (Mick alone .16), .22 commit:early. FFA = Mick.
 - Validator PASS on release 18bb7ca for BPR (p95 0.69 ms) and MickBot (p95 0.45 ms).
+
+## D81 — Tournament sim is b75be9d; ship plain Mick (2026-12-20 15:05)
+
+- Release tip is `b75be9d` (not 18bb7ca); benchmarks moved to a WSL build of it (`~/bfu-b75`). Event checkout:
+  `C:\Users\Allen\src\bfu-release`, bot folder `submissions/allen`.
+- Mick 14:16 snapshot (`~/.bfu/models/mickbot_benchmarked_1435.py`), 50 first-to-3 matches on b75be9d: .92 D73, .84 D71,
+  .86 r5, 1.0 aimbot, **.98 commit:reach, .62 commit:early**; FFA kills 4.6 (4p) / 5.8 (6p).
+- BPR+ Mick-first (shift 2 -> Juker) on the same sim: .94 D73, .86 D72, 1.0 Juker, .98 switcher, .52 mirror, .98 commit:reach,
+  **.44 commit:early** (Juker rounds .05). Mick now covers commit:reach itself, so lose-shift only costs: default `shift=0`
+  (BPR == Mick) and the submission spec is `allen_bot/mickbot.py:MickBot`.
+- BPR solo fast path: check_bot p95 6.2 -> 1.4 ms.

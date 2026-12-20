@@ -84,7 +84,7 @@ class BPR:
                  half: float = 2.5, window: float = 2.5, temper: float = 0.35, w_out: float = 0.5,
                  p_juker: float = 2.0, p_juker2: float = 2.0, p_back: float = 0.6, p_net: float = 0.8,
                  p_net2: float = 0.95, net_arm: bool = False, vol_guard: bool = True, model: str | None = None,
-                 first_to: int = 3, ffa_rounds: int = 5, ffa: str = "mick", ffa_weights: str | None = None, shift: int = 2, shift_order: str = "jn") -> None:
+                 first_to: int = 3, ffa_rounds: int = 5, ffa: str = "mick", ffa_weights: str | None = None, shift: int = 0, shift_order: str = "jn") -> None:
         from allen_bot.selector import OutcomeModel
         self.bank = ExpertBank(ffa_weights or weights, seed)
         from allen_bot.mickbot import MickBot
