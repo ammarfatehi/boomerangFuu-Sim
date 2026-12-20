@@ -416,6 +416,8 @@ def main() -> None:
                                                                                                       help="ticks before the death")
     p.add_argument("--name", required=True); p.add_argument("--grace", type=int, default=45); p.add_argument("--expect", default="alive")
     p.add_argument("--note", default="")
+    p.add_argument("--rec-kw", help="MickBot kwargs (JSON) that reproduce the loss, i.e. the behaviour before the fix")
+    p.add_argument("--check-fails", action="store_true", help="also show that the scenario fails with --rec-kw")
     s = sub.add_parser("scen"); s.add_argument("name", nargs="?")
     c = sub.add_parser("cluster"); c.add_argument("losses", help="file with a LOSSES [...] line from bench")
     c.add_argument("--procs", type=int, default=4); c.add_argument("--no-search", action="store_true"); c.add_argument("--out")
@@ -463,11 +465,21 @@ def main() -> None:
                       "  ".join(f"{k}:{len(v)}" for k, v in kinds.items()) +
                       (f"  e.g. {row['ok'][:4]}" if row["ok"] else ""))
     elif a.cmd == "pin":
-        rec = load_loss(a.opp, a.seed)
+        if a.rec_kw:
+            os.environ["MICK_KW"] = a.rec_kw
+            rec = play(a.opp, a.seed, trace=True)
+            os.environ.pop("MICK_KW")
+        else:
+            rec = load_loss(a.opp, a.seed)
+        if rec["outcome"] != "loss":
+            raise SystemExit(f"not a loss: {rec['outcome']}")
         D = rec["death_tick"] or rec["ticks"]
         path = save_scenario(a.name, rec, D - a.cut, D + a.grace, a.expect, a.note)
         res = run_scenario(load_scenario(path))
         print(path, "->", check_scenario(load_scenario(path), res) or "PASS", "(stale)" if res["stale"] else "")
+        if a.rec_kw and a.check_fails:
+            os.environ["MICK_KW"] = a.rec_kw
+            print("  with", a.rec_kw, "->", check_scenario(load_scenario(path), run_scenario(load_scenario(path))) or "PASS (does not guard the fix!)")
     elif a.cmd == "cluster":
         line = next(l for l in Path(a.losses).read_text().splitlines() if l.startswith("LOSSES "))
         jobs = [(o, sd, not a.no_search) for o, sd in json.loads(line[7:])]

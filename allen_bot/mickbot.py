@@ -50,6 +50,7 @@ B_VEL = 38.4484
 P_VEL = 33.0277
 TAP_SPEED = 25.6323
 DT = 1.0 / 60.0
+CATCH_CD = 0.1 + 2 * DT  # slash cooldown after catching a disc (sim: slash_cd = 0.1, usable the tick after it clears)
 RAY_ANG = np.arange(16) * (2 * np.pi / 16)
 RAY_DIRS = np.stack([np.cos(RAY_ANG), np.sin(RAY_ANG)], axis=1).astype(np.float32)
 _PT = np.arange(1, 37, dtype=np.float32) * DT  # 0.6 s disc prediction horizon
@@ -64,12 +65,16 @@ class MickBot:
     obs_version = 2
 
     def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = False,
-                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False) -> None:
+                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True) -> None:
         self.reach = float(reach)
         self.close_reach = float(close_reach)  # centre-to-centre distance a slash surely hits (lunge + range)
         self.parry_t = float(parry_t)
         self.emergency_dash = bool(emergency_dash)
         self.reach_test, self.walk_first = bool(reach_test), bool(walk_first)
+        self.meet, self.meet_d, self.meet_age = int(meet), float(meet_d), int(meet_age)
+        self.meet_dash = float(meet_dash)
+        self.catch_cd = bool(catch_cd)
+        self.prev_armed = True
         self.dodge = dodge  # answer to a dash we can't out-swing: 'away' (dash clear), 'hold' (hold a slash at it), 'through' (dash at it)
         self.allow_throw = bool(throw)
         self.seed = seed
@@ -95,6 +100,7 @@ class MickBot:
         self.my_dash_t = -9.0
         self.e_stun_t, self.e_stun_prev = {}, {}
         self.prev_slashing = False
+        self.prev_armed = True
         self.prev_dashing = False
         self.e_slash_t: dict[int, float] = {}
         self.e_dash_t: dict[int, float] = {}
@@ -181,6 +187,11 @@ class MickBot:
         if dashing and not self.prev_dashing:
             self.my_dash_t = t
         self.prev_slashing, self.prev_dashing = slashing, dashing
+        if armed and not self.prev_armed and self.catch_cd:
+            # frozen sim: catching / picking up a disc puts the slash on a 0.1 s cooldown (mick_loop d71/100005:
+            # pressed slash into it for 6 ticks, let go on the ready tick and died)
+            self.my_ready = max(self.my_ready, t + CATCH_CD)
+        self.prev_armed = armed
         slash_left = max(0.0, self.my_ready - t)
         dash_left = max(0.0, DASH_CD - (t - self.my_dash_t))
         slash_ok = armed and slash_left <= 0.0 and not slashing and not charging and o[11] < 0.5
@@ -379,12 +390,20 @@ class MickBot:
             if not e["dashing"] or not (slash_ok or near_ready):
                 continue
             closing = -float(np.dot(e["vel"], _n(e["rel"])))
-            if closing > 8.0 and self._clear(me, me + e["rel"], SLASH_LOS_R):
+            if self.meet:
+                # a dash that ends next to us is followed by their slash (the nets dash in at an angle or along a
+                # wall, mick_loop d72/100002, 100015): have our swing out as they come out of it
+                age = int(round((t - self.e_dash_t.get(e["pid"], t)) / DT)) + 1
+                los = self._clear(me, me + e["rel"], SLASH_LOS_R) or (self.meet >= 2 and e["d"] < 2.3)
+                if e["d"] < self.meet_d and age >= self.meet_age and los and closing <= 8.0:
+                    self.stats["meet_dash_end"] = self.stats.get("meet_dash_end", 0) + 1
+                    return self._why('1c1. MEET DASH END') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True, d=e["d"])
+            if closing > 8.0 and (self._clear(me, me + e["rel"], SLASH_LOS_R) or (self.meet >= 2 and e["d"] < 2.3)):
                 aim = _n(e["rel"] + e["vel"] * 0.03)
-                if e["d"] - closing * 0.02 < MEET_DASH:
+                if e["d"] - closing * 0.02 < self.meet_dash:
                     self.stats["slash_vs_dash"] = self.stats.get("slash_vs_dash", 0) + 1
                     return self._why('1c1. SWING BACK') or out(aim, slash=True, d=e["d"])
-                if e["d"] < MEET_DASH + 3.0:
+                if e["d"] < self.meet_dash + 3.0:
                     return self._why('1c1. PRE-AIM') or out(aim)
 
         # 1d. HOLD SLASH: our slash is nearly back and an enemy is (about to be) on us. The game fires a held

@@ -304,3 +304,8 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   Same seeds, 100 x 6 opponents: 378 -> reach test 465 -> + no sidestep-first 487 (no-sidestep alone 435).
   Full benchmark 397/480: juker .98, d72 .82, d71 .85, d66 .85, juke .78, jukehyb .73, r5 .83, aimbot .77.
   Scenarios ignore_short_dash_1..3, dodge_dash_at_once (8 total).
+- Fix 4 (D79 cont.): catching a disc sets slash_cd = 0.1 s in the sim; Mick pressed slash into it and let go on
+  the ready tick. Its tracker now adds CATCH_CD on an unarmed -> armed edge. 487 -> 506/600 (84%).
+  Tried and rejected on the same seeds (base 487): earlier swing-back at a dasher (meet_dash 5.5: 450, 7.0: 416),
+  swing at a dash ending next to us regardless of approach angle (meet=1: 487, meet=2: 494, with fix 4: 502 vs
+  506) -> knobs left off. Lesson: "plan X would have won this loss" over-counts; only the all-rounds benchmark decides.
