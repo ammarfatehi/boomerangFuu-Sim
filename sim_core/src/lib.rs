@@ -824,6 +824,21 @@ impl SimCore {
         };
     }
 
+    /// Parity harness: LevelManager boundary shrink state (pd). `started` stops the sim from
+    /// picking its own sudden-death target; with `shrinking` the live bounds keep easing from
+    /// `start` to `target` (timer/duration seconds), else they stay as set by debug_set_bounds.
+    #[allow(clippy::too_many_arguments)]
+    fn debug_set_shrink(&mut self, started: bool, shrinking: bool, start: (f32, f32, f32, f32),
+                        target: (f32, f32, f32, f32), timer: f32, duration: f32) {
+        let w = &mut self.world;
+        w.sd_shrink_started = started;
+        w.sd_shrinking = shrinking;
+        w.sd_start_bounds = Bounds { min_x: start.0, max_x: start.1, min_y: start.2, max_y: start.3 };
+        w.sd_target_bounds = Bounds { min_x: target.0, max_x: target.1, min_y: target.2, max_y: target.3 };
+        w.sd_shrink_timer = timer;
+        w.sd_shrink_duration = duration;
+    }
+
     /// Parity harness: set Unity Update-phase interpolation factor and elapsed Update deltaTime
     /// for the upcoming step (reset to deterministic defaults after step()).
     /// Parity harness: TimeKeeper.timeCounter (~ recorded Time.time), whose f32 resolution

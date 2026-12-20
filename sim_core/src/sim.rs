@@ -6042,7 +6042,8 @@ impl SimWorld {
         }
         if self.sd_shrinking {
             let t = if self.sd_shrink_timer < self.sd_shrink_duration {
-                self.sd_shrink_timer += dt;
+                // LevelManager.Update: advances by Time.deltaTime (the Update clock)
+                self.sd_shrink_timer += if self.update_dt >= 0.0 { self.update_dt } else { dt };
                 Self::shrink_curve((self.sd_shrink_timer / self.sd_shrink_duration).clamp(0.0, 1.0))
             } else {
                 self.sd_shrinking = false;

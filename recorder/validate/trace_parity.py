@@ -231,6 +231,45 @@ def estimate_aim_rot_queue(hist: list[dict], i: int, slot: int, ad: dict) -> lis
     return q_dirs
 
 
+def _rect_pd(bc, bs, ad: dict) -> tuple[float, float, float, float]:
+    x0, y0 = unity_pos_to_arena_pd(float(bc[0]) - float(bs[0]) * 0.5, float(bc[1]) - float(bs[1]) * 0.5, ad, wu_per_pd=D)
+    x1, y1 = unity_pos_to_arena_pd(float(bc[0]) + float(bs[0]) * 0.5, float(bc[1]) + float(bs[1]) * 0.5, ad, wu_per_pd=D)
+    return (min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1))
+
+
+def _load_shrink_state(sim: SimCore, hist: list[dict], i: int, ad: dict, dt: float = 0.016666) -> None:
+    """LevelManager boundary shrink (LevelManager.cs:151-174, 746-792): the box eases from the
+    pre-shrink boundary to a 10x10 wu box around a random target over width/7 s. Rebuild start,
+    target and timer from the recording so a window loaded mid-shrink keeps shrinking (and one
+    loaded before it doesn't pick its own random target in the sim)."""
+    ks = next((k for k, t in enumerate(hist) if t.get("is_shrinking")), None)
+    if ks is None or ks == 0 or not hist[ks - 1].get("boundary_size"):
+        return
+    bs0, bc0 = hist[ks - 1]["boundary_size"], hist[ks - 1].get("boundary_center", [0.0, 0.0])
+    # the furthest-along recorded box pins the target: edge(t) = s + (e - s) * t, size -> 10 wu
+    kl = max((k for k, t in enumerate(hist) if t.get("boundary_size") and k >= ks), default=None)
+    if kl is None:
+        return
+    bsl, bcl = hist[kl]["boundary_size"], hist[kl].get("boundary_center", [0.0, 0.0])
+    if abs(float(bs0[0]) - 10.0) < 1e-6:
+        return
+    tl = (float(bs0[0]) - float(bsl[0])) / (float(bs0[0]) - 10.0)
+    if tl < 1e-3:
+        return
+    ce = [float(bc0[j]) + (float(bcl[j]) - float(bc0[j])) / tl for j in range(2)]
+    start = _rect_pd(bc0, bs0, ad)
+    target = _rect_pd(ce, [10.0, 10.0], ad)
+    duration = float(bs0[0]) / 7.0
+    # timer < 0 before the shrink starts: shrinkCurve is flat near 0, so the box holds still until then
+    # LevelManager.Update advances the shrink timer by Time.deltaTime from the tick after the start
+    if i >= ks:
+        timer = sum(float(hist[k].get("update_dt_sum", dt)) for k in range(ks + 1, i + 1))
+    else:
+        timer = -sum(float(hist[k].get("update_dt_sum", dt)) for k in range(i + 1, ks + 1))
+    ended = i >= ks and not hist[i].get("is_shrinking")
+    sim.debug_set_shrink(True, not ended, start, target, timer, duration)
+
+
 def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None = None, i: int = 0, ctx=None) -> list[tuple[int, int, int]]:
     """Load real tick `a` into the sim. Returns [(sim_slot, real_disc_id, owner)] for discs."""
     sim.reset(0)
@@ -241,6 +280,8 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
         x0, y0 = unity_pos_to_arena_pd(float(bc[0]) - float(bs[0]) * 0.5, float(bc[1]) - float(bs[1]) * 0.5, ad, wu_per_pd=D)
         x1, y1 = unity_pos_to_arena_pd(float(bc[0]) + float(bs[0]) * 0.5, float(bc[1]) + float(bs[1]) * 0.5, ad, wu_per_pd=D)
         sim.debug_set_bounds(min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1))
+        if hist is not None:
+            _load_shrink_state(sim, hist, i, ad)
     used = {int(p["slot"]) for p in a["players"]}
     for j in range(6):  # recordings can have fewer than 6 players: park the rest, dead, far away
         if j not in used:
