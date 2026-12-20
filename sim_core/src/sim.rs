@@ -5005,6 +5005,13 @@ impl SimWorld {
                     };
                     let b_ts = self.boomerangs[b_idx].time_scaler;
 
+                    // A resting (Dropped) disc is picked up by the PickupCollider trigger at the end
+                    // of the previous physics step, and Player.Update (Player.cs:1210) clears
+                    // IsDisarmed before this FixedUpdate walks: armed walkSpeed already this tick
+                    // (r4_LevelMaze t418, r10 t410: real - sim = -0.41 wu/s along the stick).
+                    if self.boomerangs[b_idx].state == BoomerangState::Dropped {
+                        self.players[p_idx].disarmed = false;
+                    }
                     self.boomerangs[b_idx].active = false;
                     self.boomerangs[b_idx].state = BoomerangState::Inactive;
                     self.boomerangs[b_idx].orbit_timer = 0.0;
