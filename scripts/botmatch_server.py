@@ -512,8 +512,8 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox,
         if bot_slots is not None:
             client.send({"cmd": "take_control", "slots": bot_slots, "delay_ticks": LIVE_DELAY_TICKS})
         elif human_cfg:
-            await send({"type": "status", "text": f"Waiting for {len(human_cfg)} human player(s): in the game, press A on a "
-                        "controller to join, pick a character and ready up."})
+            await send({"type": "status", "text": f"Waiting for {len(human_cfg)} human player(s): in the game, press Left Shift (keyboard) or A (controller) to "
+                        "join, pick a character and ready up."})
     client.send({"cmd": "subscribe"})
     loop.run_in_executor(None, pump)
 
