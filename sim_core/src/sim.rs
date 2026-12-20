@@ -2574,6 +2574,27 @@ impl SimWorld {
     /// (StopLunge; velocity += Reflect(velocity * 1.5, dir_to_switch)).
     /// `swing_live`: (slash, disarm) active at tick start, before this tick's melee hits. A swing
     /// started this tick isn't live yet (phase 0 < windup): its collider reaches Box2D next step.
+    /// Bit per switch whose 2x2 wu trigger box overlaps a Melee (or Disarm) polygon posed at
+    /// (x, y, facing): the same test as `step_switch_melee_triggers`. Parity loader: seeds
+    /// `slash_switch_mask` for recordings without a trigger log.
+    pub fn attack_switch_overlap_mask_at(&self, x: f32, y: f32, facing: f32, is_disarm: bool) -> u8 {
+        let verts = self.attack_polygon_world_verts_at(x, y, facing, is_disarm);
+        let skin = 0.02 / self.world_scale();
+        let mut mask = 0u8;
+        for si in 0..self.arena.switches.len().min(8) {
+            if let crate::config::ShapeKind::Obb { cx, cy, half_w, half_h, cos_a, sin_a } = &self.arena.switches[si].shape.kind {
+                let mut c = [(0.0f32, 0.0f32); 4];
+                for (k, (sx, sy)) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().enumerate() {
+                    let (dx, dy) = (sx * half_w, sy * half_h);
+                    c[k] = (cx + cos_a * dx - sin_a * dy, cy + sin_a * dx + cos_a * dy);
+                }
+                if crate::geom::convex_polygons_within(&verts, &c, skin) {
+                    mask |= 1u8 << si;
+                }
+            }
+        }
+        mask
+    }
     fn step_switch_melee_triggers(&mut self, swing_live: &[(bool, bool); NUM_PLAYERS]) {
         for idx in 0..NUM_PLAYERS {
             let (armed, disarm) = swing_live[idx];

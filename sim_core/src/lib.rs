@@ -850,6 +850,12 @@ impl SimCore {
         self.world.keeper_time = t;
     }
 
+    /// Parity harness: bit per switch overlapped by a Melee (disarm=false) or Disarm polygon posed at
+    /// (x, y, facing) in arena pd / radians. Pure query.
+    fn debug_attack_switch_mask(&self, x: f32, y: f32, facing: f32, disarm: bool) -> u8 {
+        self.world.attack_switch_overlap_mask_at(x, y, facing, disarm)
+    }
+
     #[pyo3(signature = (interp_factor, update_dt=-1.0))]
     fn debug_set_step_timing(&mut self, interp_factor: f32, update_dt: f32) {
         self.world.interp_factor = interp_factor;

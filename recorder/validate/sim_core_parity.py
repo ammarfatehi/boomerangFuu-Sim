@@ -673,6 +673,30 @@ def apply_recorded_callback_order(
         sim.debug_set_callback_order(player_order, parry_before_slash_mask, slash_before_parry_mask, disc_order)
 
 
+def pose_switch_mask(sim: Any, ticks: list[dict[str, Any]], ti: int, slot: int, arena_dict: dict[str, Any]) -> int:
+    """slash_switch_mask for slot at tick ti from geometry alone (no trigger log needed).
+
+    The sim keeps a bit while the swing's Melee/Disarm polygon overlapped the switch at its last
+    evaluation, i.e. at the previous record's pose while the same swing was already live. Dec 17
+    cross-check against the logged Switch enters: this never masks a real enter (0 of 290 bits; the
+    current record's pose would, 37 of 326). 15_r3_LevelMaze t309-318: an armed swing loaded
+    mid-overlap re-fired the FlipSwitch bounce."""
+    if ti <= 0:
+        return 0
+    cur = next((p for p in ticks[ti].get("players", []) if int(p.get("slot", -1)) == slot), None)
+    prev = next((p for p in ticks[ti - 1].get("players", []) if int(p.get("slot", -1)) == slot), None)
+    if not cur or not prev or cur.get("state") != "Alive" or prev.get("state") != "Alive":
+        return 0
+
+    def live(p: dict[str, Any]) -> bool:
+        return bool(p.get("is_attacking") or p.get("is_disarming")) and float(p.get("melee_timer", 0.0)) > 0.0
+
+    if not (live(cur) and live(prev)) or float(prev.get("melee_timer", 0.0)) <= float(cur.get("melee_timer", 0.0)) - 1e-4:
+        return 0  # not swinging, or a new swing started on this record
+    x, y = unity_pos_to_arena_pd(float(prev["pos"][0]), float(prev["pos"][1]), arena_dict, wu_per_pd=D)
+    return int(sim.debug_attack_switch_mask(x, y, facing_from_player(prev, arena_dict), bool(prev.get("is_disarming"))))
+
+
 def _melee_gap(att: dict[str, Any], c: tuple[float, float]) -> float:
     """Signed distance (wu) from point c to the attacker's MeleeCollider polygon (negative inside)."""
     a = math.radians(float(att["rot_z"]))
@@ -1074,6 +1098,11 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                                     si_ = ra_sw_names.index(bn_)
                                     if si_ < 8:
                                         smask |= 1 << si_
+                    if smask:
+                        sim.debug_set_player_fields(i_, {"slash_switch_mask": smask})
+            if ti > 0 and ra_sw_names and "triggers" not in a:
+                for i_ in range(6):
+                    smask = pose_switch_mask(sim, ticks, ti, i_, arena_dict)
                     if smask:
                         sim.debug_set_player_fields(i_, {"slash_switch_mask": smask})
             if "fire_cells" in a:
