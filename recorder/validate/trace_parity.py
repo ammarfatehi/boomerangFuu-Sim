@@ -549,6 +549,14 @@ def snap_dir_unity(pb: dict) -> tuple[float, float] | None:
     if up is None:
         return None
     a = math.atan2(up[1], up[0])
+    if pb.get("is_lunging"):
+        return (math.cos(a), math.sin(a))
+    if pb.get("is_stunned") and pb.get("can_rotate", True) and pb.get("push_dir"):
+        # A stunned player slerps toward stunnedDirection = -push_dir instead (Actor.cs:883-897;
+        # r9_LevelMaze t119).
+        pdir = pb["push_dir"]
+        if math.hypot(pdir[0], pdir[1]) > 1e-6:
+            lim = (-pdir[0], -pdir[1])
     if not lim or math.hypot(lim[0], lim[1]) < 1e-6 or not pb.get("can_rotate", True):
         return (math.cos(a), math.sin(a))
     bang = math.atan2(lim[1], lim[0])
@@ -571,7 +579,8 @@ def snap_aim_dir(pa: dict, pb: dict, pz: dict | None = None, f: float | None = N
     # A stun/pushback that starts this tick cancels a held throw (th 1 -> 0) without any throw or
     # snap, and the rotation then slerps toward stunnedDirection (r9_LevelMaze t228).
     stun_start = bool(pb.get("is_stunned")) and not bool(pa.get("is_stunned"))
-    push_restart = float(pb.get("push_timer", 0) or 0) > float(pa.get("push_timer", 0) or 0) + 1e-6
+    # pa's timer can read slightly negative at the pushback's end and clamp to 0 (r4_LevelMaze t139).
+    push_restart = float(pb.get("push_timer", 0) or 0) > max(float(pa.get("push_timer", 0) or 0), 0.0) + 1e-6
     if stun_start or push_restart:
         return None
     if not (released or detect_silent_snap(pz, pa, pb, f)):
@@ -596,10 +605,35 @@ def snap_aim_dir(pa: dict, pb: dict, pz: dict | None = None, f: float | None = N
     return snap_dir_unity(pb)
 
 
+def locked_snap_dir(pa: dict, pb: dict) -> tuple[float, float] | None:
+    """The AI also calls RotateSnapTo before a dash or throw press that Actor.Dash / ThrowDisc then
+    refuses (AI.cs:712-716, Actor.cs:2128) while the player is lunge-locked or stunned. With
+    can_rotate False nothing else turns the player, so any facing change is that snap
+    (r9_LevelMaze t363: 74.4 -> 12.5 deg, the stick direction)."""
+    if not pb.get("is_bot") or pb.get("_controlled") or pb.get("state") != "Alive" or pa.get("state") != "Alive":
+        return None
+    if pa.get("can_rotate", True) or pb.get("can_rotate", True):
+        return None
+    ua, ub = pa.get("up"), pb.get("up")
+    if not ua or not ub:
+        return None
+    dang = abs((math.atan2(ub[1], ub[0]) - math.atan2(ua[1], ua[0]) + math.pi) % (2 * math.pi) - math.pi)
+    if dang < math.radians(0.05):
+        return None
+    if (pb.get("is_dashing") and not pa.get("is_dashing")) or pb.get("inp", {}).get("af") \
+            or (pb.get("is_lunging") and not pa.get("is_lunging")) \
+            or float(pb.get("lunge_timer", 0) or 0) > float(pa.get("lunge_timer", 0) or 0) + 1e-6 \
+            or (pb.get("is_attacking") and not pa.get("is_attacking")):
+        return None
+    return (ub[0], ub[1])
+
+
 def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict, pz: dict | None = None,
                    f: float | None = None) -> None:
     """Give the sim the AI's RotateSnapTo direction for this tick (see snap_aim_dir)."""
     d = snap_aim_dir(pa, pb, pz, f)
+    if d is None:
+        d = locked_snap_dir(pa, pb)
     if d is None:
         return
     ux, uy = unity_vec_to_arena(d[0], d[1], ad, scale=1.0)

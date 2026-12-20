@@ -305,6 +305,11 @@ impl SimWorld {
         self.debug_parry_before_slash_mask = 0;
         self.debug_slash_before_parry_mask = 0;
         self.in_callback_phase = true;
+        // Switch enters run first: the clash's and the shield recoil's velocity reset erase the
+        // switch bounce (3/3 Dec 17 clash cases, r11_LevelMaze t107; r11 t106 shield break).
+        if !self.arena.switches.is_empty() {
+            self.step_switch_melee_triggers(&swing_live);
+        }
         for &i_u8 in &trigger_order {
             let i = i_u8 as usize;
             if i >= NUM_PLAYERS || !self.players[i].alive {
@@ -320,11 +325,6 @@ impl SimWorld {
                 (parry_before_slash_mask & (1u8 << i)) != 0,
                 (slash_before_parry_mask & (1u8 << i)) != 0,
             );
-        }
-        // Switch enters run before the MeleeCollider clash: the clash zeroes the switch bounce
-        // (3/3 Dec 17 Maze same-step cases, r11_LevelMaze t107).
-        if !self.arena.switches.is_empty() {
-            self.step_switch_melee_triggers(&swing_live);
         }
         self.step_melee_clashes(&swing_live, update_dt);
         self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
@@ -1571,6 +1571,14 @@ impl SimWorld {
                 }
             }
         }
+        // Projectile.cs:313-318: still against a moving wall after 3 nested pushes, the disc is
+        // Squished: velocity zeroed, no push (Disc.cs:798-812; r10_LevelMaze t149).
+        if depth > 3 && moving_hit.is_some() {
+            self.boomerangs[b_idx].vx = 0.0;
+            self.boomerangs[b_idx].vy = 0.0;
+            self.disc_squished[b_idx] = true;
+            return;
+        }
         if depth == 0 {
             if let Some((mi, nx, ny)) = moving_hit {
                 // this tick's velocity (MovingObstacle.FixedUpdate already ran), last tick's pose
@@ -2807,6 +2815,7 @@ impl SimWorld {
             let b = self.boomerangs[b_idx];
             if !b.active
                 || b.spawned_this_tick
+                || self.disc_squished[b_idx]
                 || b.state == BoomerangState::Dropped
                 || b.state == BoomerangState::Inactive
                 || b.projectile_started_dropped
@@ -3522,6 +3531,8 @@ impl SimWorld {
         let id = self.next_boomerang_id;
         self.next_boomerang_id += 1;
 
+        self.disc_squished[slot] = false;
+
         self.boomerangs[slot] = Boomerang {
             parry_tick: None,
             teleport_lock: 0,
@@ -3987,6 +3998,8 @@ impl SimWorld {
         let vx = base_vx + self.players[idx].vx;
         let vy = base_vy + self.players[idx].vy;
         let homing_r = (7.0 / d) + (7.0 / d) * aim_power;
+
+        self.disc_squished[slot] = false;
 
         self.boomerangs[slot] = Boomerang {
             parry_tick: None,
@@ -4465,6 +4478,7 @@ impl SimWorld {
             let b = self.boomerangs[b_idx];
             if !b.active
                 || b.explosive
+                || self.disc_squished[b_idx]
                 || !b.can_be_picked_up
                 || !b.can_collide_with_owner
                 || b.public_timer >= 1.0
@@ -4726,6 +4740,27 @@ impl SimWorld {
                 }
             }
 
+            // Disc.Update (Disc.cs:436-457): a Squished disc with no MovingObstacle within its
+            // 0.5 wu circle (at the interpolated pose) drops. Squished skips the state forces,
+            // spin, retrieve and Projectile.FixedUpdate below, and is neither lethal nor catchable.
+            if self.disc_squished[b_idx] {
+                let alpha = self.interp_factor.clamp(0.0, 1.0);
+                let b = &self.boomerangs[b_idx];
+                let (qx, qy) = (b.x - b.vx * dt * (1.0 - alpha), b.y - b.vy * dt * (1.0 - alpha));
+                let r = (DISC_WALL_CAST_WU + 0.01) / d;
+                let near = self.arena.moving_walls.iter().any(|m| {
+                    signed_distance_shape(qx, qy, &self.arena.solid_walls[m.wall_index]).0 <= r
+                });
+                if !near {
+                    self.disc_squished[b_idx] = false;
+                    let b = &mut self.boomerangs[b_idx];
+                    b.state = BoomerangState::Dropped;
+                    b.can_collide_with_owner = true;
+                    b.aim_power = 0.0;
+                }
+            }
+            let squished = self.disc_squished[b_idx];
+            if !squished {
             // --- 1. Disc.FixedUpdate() switch (Disc.cs:574-682) ---
             match self.boomerangs[b_idx].state {
                 BoomerangState::Inactive => {
@@ -4930,6 +4965,8 @@ impl SimWorld {
                     }
                 }
                 _ => {}
+            }
+
             }
 
             // --- 5. Projectile.MoveProjectile() (Projectile.cs:199-277) ---
@@ -5387,6 +5424,7 @@ impl SimWorld {
             let parry_sweep_only = since_parry == Some(1);
             if self.boomerangs[b_idx].can_be_picked_up
                 && !self.boomerangs[b_idx].explosive
+                && !self.disc_squished[b_idx]
                 && !self.boomerangs[b_idx].spawned_this_tick
                 && !clashed_this_tick[b_idx]
             {
@@ -5536,6 +5574,7 @@ impl SimWorld {
             // --- 7. Lethal & Shield Collision (ANY non-Dropped disc is lethal, EVEN at 0 wu/s apex!) ---
             if self.boomerangs[b_idx].state == BoomerangState::Dropped
                 || self.boomerangs[b_idx].projectile_started_dropped
+                || self.disc_squished[b_idx]
             {
                 continue;
             }

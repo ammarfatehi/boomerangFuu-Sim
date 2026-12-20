@@ -1232,6 +1232,7 @@ impl SimCore {
         }
         self.world.boomerangs[slot] = b;
         self.world.seed_disc_portal_touch(slot);
+        self.world.disc_squished[slot] = false;
         Ok(())
     }
 

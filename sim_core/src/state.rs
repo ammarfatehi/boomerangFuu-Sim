@@ -884,6 +884,8 @@ pub struct SimWorld {
     pub in_callback_phase: bool,
     /// Per disc slot: its 0.7125 wu trigger touched a Teleportal at the end of the last step.
     pub disc_portal_touch: [bool; MAX_BOOMERANGS],
+    /// Per disc slot: Movement.Squished (Disc.cs:798-812), pinned by a moving wall.
+    pub disc_squished: [bool; MAX_BOOMERANGS],
 
     /// Disc (id, vx, vy, active) at the start of the current tick, per slot: obs v2 acceleration.
     pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
@@ -975,6 +977,7 @@ impl SimWorld {
             disc_synced: false,
             in_callback_phase: false,
             disc_portal_touch: [false; MAX_BOOMERANGS],
+            disc_squished: [false; MAX_BOOMERANGS],
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
             live_bounds: live_bounds.clone(),
             interp_factor: 1.0,
