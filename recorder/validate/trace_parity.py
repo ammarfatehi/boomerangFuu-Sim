@@ -47,7 +47,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfu_sim._sim_core import SimCore  # noqa: E402
-from sim_core_parity import estimate_interp_factors, interp_of, pose_switch_mask, set_step_timing, DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, apply_recorded_callback_order, hold_input_on_death, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
+from sim_core_parity import estimate_keeper_time, estimate_interp_factors, interp_of, pose_switch_mask, set_step_timing, DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, apply_recorded_callback_order, hold_input_on_death, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd, unity_vec_to_arena  # noqa: E402
 
 BASELINE = Path(__file__).resolve().parent / "trace_parity_baseline.json"
@@ -495,6 +495,11 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             left = ctx.defl_left.get((i, int(dd["id"])), 0.0) if ctx is not None else 0.0
             df["was_just_deflected_timer"] = max(left - 0.5 * 0.016666, 0.0)
         sim.debug_set_boomerang(slot, owner, dd["movement"], df)
+        if pd_prev is not None and hasattr(sim, "debug_seed_disc_portal_touch"):
+            # Teleportal enter is enter-only: a touch that began on the loaded record still fires
+            # (13_211153_r7_LevelMaze t432 -> 433: a Returning disc teleports one tick after loading).
+            qx, qy = unity_pos_to_arena_pd(float(pd_prev["pos"][0]), float(pd_prev["pos"][1]), ad, wu_per_pd=D)
+            sim.debug_seed_disc_portal_touch(slot, qx, qy)
         discs.append((slot, int(dd["id"]), owner))
     # Projectile.cs:450-457: seed close-owner disc-clash deflect immunity from recent ticks in hist.
     if hist is not None and discs:
@@ -917,6 +922,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
             break
         ticks = hold_input_on_death([json.loads(ln) for ln in open(f) if ln.strip()])
         estimate_interp_factors(ticks)
+        estimate_keeper_time(ticks)
         ticks = [t for t in ticks if t.get("type", "tick") == "tick"]
         arena = _resolve_optional_arena(str(ticks[0].get("scene", ""))) if ticks else None
         if arena is None:

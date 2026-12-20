@@ -140,6 +140,8 @@ def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
     if "time" in tick and hasattr(sim, "debug_set_keeper_time"):
         # TimeKeeper.timeCounter ~ Time.time: its f32 resolution sets the pre-move timing
         sim.debug_set_keeper_time(float(tick["time"]))
+    elif "keeper_time_est" in tick and hasattr(sim, "debug_set_keeper_time"):
+        sim.debug_set_keeper_time(float(tick["keeper_time_est"]))
     stops = sim.debug_moving_wall_positions()
     used: set[int] = set()
     for mo in rec:
@@ -185,9 +187,10 @@ def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
             if live:
                 dur = float((arena_dict["switches"][0].get("cooldown") or 0.5))
                 timer = max(0.0, dur - min(live))
-                if "time" in tick and timer > 0.0:
+                kt = tick.get("time", tick.get("keeper_time_est"))
+                if kt is not None and timer > 0.0:
                     # the real f32 clock added each Update dt rounded to its resolution
-                    ulp = 2.0 ** (math.floor(math.log2(max(1.0, float(tick["time"])))) - 23)
+                    ulp = 2.0 ** (math.floor(math.log2(max(1.0, float(kt)))) - 23)
                     n = max(1, round(timer * 60.0))
                     timer = n * round(timer / n / ulp) * ulp
         sim.debug_set_moving_wall(i, x, y, phase, float(mo.get("move_percent", 0.0)), tuple(start), tuple(target),
@@ -467,6 +470,53 @@ def interp_of(t: dict[str, Any]) -> float | None:
     """Logged interp_factor, or the estimate from estimate_interp_factors for older recordings."""
     v = t.get("interp_factor", t.get("interp_factor_est"))
     return None if v is None else float(v)
+
+
+def estimate_keeper_time(ticks: list[dict[str, Any]]) -> None:
+    """Recordings without Time.time (before Dec 15): pick the f32 binade of TimeKeeper.timeCounter.
+    MovingObstacle leaves PreMoving when timeCounter - toggleTimestamp >= 0.2 s (12 frames), and
+    timeCounter += deltaTime rounds every frame to the counter's f32 grid: below 1024 s and above
+    2048 s a frame rounds down (13 frames, 12 records in PreMoving), in [1024, 2048) it rounds up
+    (12 frames, 11 records). The Dec 13 session shows exactly that: 11-record pre-moves in every
+    file from 00:39:49 to 00:56:19, 12 before and after. Choose the base that reproduces this file's
+    own Static -> PreMoving -> Moving durations (per-file choice + round_timer dts: 136 of 136 on
+    Dec 13, 77 of 77 on Dec 15/17) and write it as "keeper_time_est" on every tick."""
+    if not ticks or any("time" in t for t in ticks[:3]):
+        return
+    T = [t for t in ticks if t.get("moving_obstacles")]
+    if not T:
+        return
+    f32 = np.float32
+    dts = [0.016666] + [float(T[k].get("round_timer", 0.0)) - float(T[k - 1].get("round_timer", 0.0)) for k in range(1, len(T))]
+    dts = [d if 0.008 < d < 0.05 else 0.016666 for d in dts]
+    st = [t["moving_obstacles"][0].get("state") for t in T]
+    togg: list[tuple[int, int]] = []
+    for i in range(1, len(T)):
+        if st[i] == "PreMoving" and st[i - 1] == "Static":
+            j = i
+            while j < len(T) and st[j] == "PreMoving":
+                j += 1
+            if j < len(T) and st[j] == "Moving" and all(T[k]["tick"] == T[k - 1]["tick"] + 1 for k in range(i, j + 1)):
+                togg.append((i, j - i))
+
+    def pred(i: int, base: float) -> int:
+        k = f32(base)
+        ts = k  # toggleTimestamp: the counter before the toggle tick's Update is added
+        for n in range(0, 24):
+            if i + n >= len(T):
+                break
+            k = f32(k + f32(dts[i + n]))
+            if f32(k - ts) >= f32(0.2):
+                return n
+        return -1
+
+    best, score = 600.0, -1
+    for base in (600.0, 1500.0, 3000.0):
+        sc = sum(pred(i, base) == n for i, n in togg)
+        if sc > score:
+            best, score = base, sc
+    for t in ticks:
+        t["keeper_time_est"] = best
 
 
 def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -> RecordingContext:
@@ -824,6 +874,13 @@ def estimate_update_dt(pa: dict[str, Any], b: dict[str, Any]) -> float | None:
     Thresholds that sit on an exact frame count (lunge lock 0.2 s = 12 frames, aim start 0.1 s,
     out-of-bounds 3.0 s) are decided by float noise in the real dt sum: with the nominal
     0.016666 s the sim lands one tick late (13_r70_LevelMaze t407, 13_r4_LevelMaze t676)."""
+    # TimeKeeper's round timer accumulates the same Time.deltaTime in Update: its one-record change
+    # is the tick's update_dt_sum (Dec 15/17: identical to the logged sum on every tick checked,
+    # and it reproduces all 77 pre-move durations there).
+    if "round_timer" in pa and "round_timer" in b and pa.get("game_state") == "Playing" == b.get("game_state"):
+        r0, r1 = float(pa["round_timer"]), float(b["round_timer"])
+        if 0.008 < r1 - r0 < 0.05 and not (_rounded(r0) and _rounded(r1)):
+            return r1 - r0
     cand: list[float] = []
     prev = {int(p.get("slot", -1)): p for p in pa.get("players", [])}
     for p in b.get("players", []):
@@ -1055,6 +1112,17 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         fields["fire_owner"] = pid_to_slot.get(foid, -1)
 
     sim.debug_set_player_fields(i, fields)
+    # Teleportal OnTriggerEnter2D is enter-only: a player who already overlapped a portal trigger on
+    # the previous record (standing at the exit portal) must not be teleported again on load
+    # (13_r61_LevelMaze t432: sim-only jump one tick after loading).
+    if ti > 0 and hasattr(sim, "debug_player_touches_portal"):
+        pp_ = ctx.by_tick[ti - 1].get(i)
+        if pp_ and pp_.get("state") == "Alive":
+            x0_, y0_ = unity_pos_to_arena_pd(float(pp_["pos"][0]), float(pp_["pos"][1]), arena_dict, wu_per_pd=D)
+            x1_, y1_ = unity_pos_to_arena_pd(float(pa["pos"][0]), float(pa["pos"][1]), arena_dict, wu_per_pd=D)
+            if sim.debug_player_touches_portal(x0_, y0_) and sim.debug_player_touches_portal(x1_, y1_):
+                sim.debug_set_player_fields(i, {"portal_touch": True})
+
 
 
 def run(files: list[str], dump: str | None = None, only_tick: int | None = None) -> dict[str, Any]:
@@ -1072,6 +1140,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
     for f in files:
         ticks = hold_input_on_death([json.loads(ln) for ln in open(f, encoding="utf-8") if ln.strip()])
         estimate_interp_factors(ticks)
+        estimate_keeper_time(ticks)
         if len(ticks) < 2:
             continue
         scene = str(ticks[0].get("scene", ""))
@@ -1207,6 +1276,9 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         "was_just_deflected_timer": max(defl_left.get((ti, int(dd["id"])), 0.0) - 0.5 * DT, 0.0),
                     },
                 )
+                if prev_d_ is not None and ti > 0 and hasattr(sim, "debug_seed_disc_portal_touch"):
+                    qx_, qy_ = unity_pos_to_arena_pd(float(prev_d_["pos"][0]), float(prev_d_["pos"][1]), arena_dict, wu_per_pd=D)
+                    sim.debug_seed_disc_portal_touch(slot, qx_, qy_)
                 disc_slots.append(int(dd["id"]))
 
             if only_tick is not None:

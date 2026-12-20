@@ -2760,6 +2760,10 @@ impl SimWorld {
         self.arena.teleportals.iter().position(|tp| signed_distance_shape(x, y, &tp.shape).0 - r <= TRIGGER_SKIN_PD)
     }
 
+    pub fn player_touches_portal(&self, x: f32, y: f32) -> bool {
+        self.touched_portal(x, y, self.constants.movement.player_radius).is_some()
+    }
+
     fn try_teleport_player(&mut self, idx: usize, dt: f32) {
         let r = self.constants.movement.player_radius;
         let d = self.world_scale();
@@ -2802,6 +2806,16 @@ impl SimWorld {
         let r = DISC_TRIGGER_R_WU / self.world_scale();
         let (x, y) = (self.boomerangs[b_idx].x, self.boomerangs[b_idx].y);
         self.disc_portal_touch[b_idx] = self.touched_portal(x, y, r).is_some();
+    }
+
+    pub fn seed_disc_portal_touch_from(&mut self, b_idx: usize, prev_x: f32, prev_y: f32) {
+        if b_idx >= self.boomerangs.len() {
+            return;
+        }
+        let r = DISC_TRIGGER_R_WU / self.world_scale();
+        let (x, y) = (self.boomerangs[b_idx].x, self.boomerangs[b_idx].y);
+        self.disc_portal_touch[b_idx] =
+            self.touched_portal(x, y, r).is_some() && self.touched_portal(prev_x, prev_y, r).is_some();
     }
 
     fn try_teleport_disc(&mut self, b_idx: usize, mx: f32, my: f32, dt: f32) -> bool {

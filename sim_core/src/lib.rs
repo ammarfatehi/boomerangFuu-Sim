@@ -777,6 +777,7 @@ impl SimCore {
                 "last_input_y" | "last_input_move_y" => p.last_input_y = v.extract()?,
                 "last_rot_x" | "last_rotation_x" => p.last_rot_x = v.extract()?,
                 "last_rot_y" | "last_rotation_y" => p.last_rot_y = v.extract()?,
+                "portal_touch" => p.portal_touch = v.extract()?,
                 "aim_rot_queue" => {
                     let dirs: Vec<(f32, f32)> = v.extract()?;
                     p.clear_aim_queue();
@@ -861,6 +862,19 @@ impl SimCore {
     /// (x, y, facing) in arena pd / radians. Pure query.
     fn debug_attack_switch_mask(&self, x: f32, y: f32, facing: f32, disarm: bool) -> u8 {
         self.world.attack_switch_overlap_mask_at(x, y, facing, disarm)
+    }
+
+    /// Parity harness: a loaded disc only counts as already touching a teleportal (no new
+    /// OnTriggerEnter2D) when it also touched one at its previous recorded pose (arena pd); a touch
+    /// that began on the loaded record itself still teleports on the next step.
+    fn debug_seed_disc_portal_touch(&mut self, slot: usize, prev_x: f32, prev_y: f32) {
+        self.world.seed_disc_portal_touch_from(slot, prev_x, prev_y);
+    }
+
+    /// Parity harness: does a player circle at (x, y) arena pd touch a teleportal trigger? Used to
+    /// seed Player.portal_touch (OnTriggerEnter2D is enter-only) when loading a recorded tick.
+    fn debug_player_touches_portal(&self, x: f32, y: f32) -> bool {
+        self.world.player_touches_portal(x, y)
     }
 
     /// Parity harness: load active CellManager fire cells `[(x_pd, y_pd, remaining_s, owner_slot)]`.
