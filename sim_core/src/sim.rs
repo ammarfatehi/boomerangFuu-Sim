@@ -305,6 +305,7 @@ impl SimWorld {
         self.debug_parry_before_slash_mask = 0;
         self.debug_slash_before_parry_mask = 0;
         self.in_callback_phase = true;
+        self.tick_shield_push = [None; NUM_PLAYERS];
         // Switch enters run first: the clash's and the shield recoil's velocity reset erase the
         // switch bounce (3/3 Dec 17 clash cases, r11_LevelMaze t107; r11 t106 shield break).
         if !self.arena.switches.is_empty() {
@@ -3246,6 +3247,23 @@ impl SimWorld {
                 } else {
                     self.players[idx].slash_touch_mask &= !(1u8 << target_idx);
                 }
+                // Actor.OnMeleeColliderTriggered (Actor.cs:1785, 1836-1847): the MeleeCollider entering
+                // an invulnerable actor's DamageCollider, with no obstacle between the attacker and it,
+                // ends the lunge thrust without the velocity cut (StopLunge(reduceVelocity: false)).
+                // 13_r23_LevelMaze(004228) t525-526, 13_r81 t247-248, 13_r8(003734) t717-718:
+                // lunge_timer 0.0958 -> 0 after one tick next to a spawn-invulnerable player.
+                if touch_now
+                    && !touched_before
+                    && (invuln_at_start[target_idx] || self.players[target_idx].invuln_timer > 0.0)
+                    && !self.segment_blocked_by_wall(
+                        self.players[idx].x,
+                        self.players[idx].y,
+                        self.players[target_idx].x,
+                        self.players[target_idx].y,
+                    )
+                {
+                    self.stop_lunge(idx, false);
+                }
                 if self.players[idx].deflected_player_timers[target_idx] > 0 {
                     continue;
                 }
@@ -3309,6 +3327,7 @@ impl SimWorld {
                             0.3,
                             stun_t,
                         );
+                        self.tick_shield_push[target_idx] = Some((vdx / vl * 60.0 * num2, vdy / vl * 60.0 * num2));
                         // Attacker bounces back from ShieldCollider (Actor.cs:1896-1924)
                         self.players[idx].deflected_player_timers[target_idx] = DEFLECT_PHYSICS_FRAMES;
                         self.players[idx].slashing = false;
@@ -3531,6 +3550,15 @@ impl SimWorld {
                     self.players[i].vx = 0.0;
                     self.players[i].vy = 0.0;
                     self.start_pushback(i, push_x, push_y, 0.4, 0.4);
+                    // A lunger whose shield the other slash also hit this step: the game runs its
+                    // MeleeCollider clash first and Player.OnShieldColliderTriggered after it, so
+                    // the shield pushback (60, 0.3 s, no new stun: already stunned, Player.cs:2447)
+                    // is the one that stays (13_r28_LevelMaze(004339) t471: push 0.3 s / 30000).
+                    if let Some((sx, sy)) = self.tick_shield_push[i] {
+                        self.players[i].vx = 0.0;
+                        self.players[i].vy = 0.0;
+                        self.start_pushback(i, sx, sy, 0.3, 0.0);
+                    }
                     clashed[i][j] = true;
                 }
             }

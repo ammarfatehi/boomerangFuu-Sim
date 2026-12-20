@@ -592,7 +592,11 @@ def snap_aim_dir(pa: dict, pb: dict, pz: dict | None = None, f: float | None = N
     # pa's timer can read slightly negative at the pushback's end and clamp to 0 (r4_LevelMaze t139).
     push_restart = float(pb.get("push_timer", 0) or 0) > max(float(pa.get("push_timer", 0) or 0), 0.0) + 1e-6
     if stun_start or push_restart:
-        return None
+        # ...unless the AI pressed throw in that same frame: its RotateSnapTo ran in Update before
+        # the hit's callbacks, and the forgotten interpolation shows in the step (13_r38_LevelMaze
+        # t573: shield broken on the press tick, step = vel*dt - (1 - f) * previous step).
+        if not (inp.get("tr") and detect_silent_snap(pz, pa, pb, f)):
+            return None
     if not (released or detect_silent_snap(pz, pa, pb, f)):
         return None
     ld = pb.get("_launch_dir")

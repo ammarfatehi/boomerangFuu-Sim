@@ -434,7 +434,14 @@ def estimate_interp_factors(ticks: list[dict[str, Any]], dt: float = 0.016666) -
             pz, pa, pb = z["players"][s_], a["players"][s_], b["players"][s_]
             if not (pz.get("state") == pa.get("state") == pb.get("state") == "Alive"):
                 continue
-            if pa.get("is_dashing") or pb.get("is_dashing"):
+            # A bot's dash start is always a RotateSnapTo (AI.cs:712-716) and obeys the same rule
+            # (Dec 15/17: 466 of 478 dash starts give the logged f within 5e-3), also when the
+            # residual is small (f near 1: 13_r11_LevelMaze(001843) t84, 0.0026 wu). A zero residual
+            # is no event (13_r79_LevelMaze: it contradicts the neighbouring events). Mid-dash
+            # steps never qualify.
+            dash_start = bool(pb.get("is_dashing")) and not pa.get("is_dashing") \
+                and bool(pb.get("is_bot")) and not pb.get("_controlled")
+            if (pa.get("is_dashing") or pb.get("is_dashing")) and not dash_start:
                 continue
             px, py = pa["pos"][0] - pz["pos"][0], pa["pos"][1] - pz["pos"][1]
             pl = math.hypot(px, py)
@@ -442,7 +449,7 @@ def estimate_interp_factors(ticks: list[dict[str, Any]], dt: float = 0.016666) -
                 continue
             rx = pb["pos"][0] - pa["pos"][0] - pb["vel"][0] * dt
             ry = pb["pos"][1] - pa["pos"][1] - pb["vel"][1] * dt
-            if math.hypot(rx, ry) < 3e-3:
+            if math.hypot(rx, ry) < (1e-3 if dash_start else 3e-3):
                 continue
             k = -(rx * px + ry * py) / (pl * pl)
             if abs(rx * py - ry * px) / pl < 3e-5 and 0.0 < k <= 1.001:
@@ -451,10 +458,46 @@ def estimate_interp_factors(ticks: list[dict[str, Any]], dt: float = 0.016666) -
         return
     idx = sorted(ev)
     val = [sorted(ev[i])[len(ev[i]) // 2] for i in idx]
+
+    # Between events f follows the frame clock exactly: one fixed step (0.016666 s) per record and
+    # round_timer advancing by the frame's deltaTime give f_n = f_m + ((round_timer_n -
+    # round_timer_m) - (n - m) * dt) / dt. Dec 15/17 (logged f): max error 0.003-0.0075 over whole
+    # rounds, including the jumps at frame hitches; on Dec 12/13 all events of a file agree within
+    # 0.002 (12_r5_LevelRooms: 35 events while f goes 0.135 -> 0.375). Carry f from the nearest
+    # event (least clock drift). Linear interpolation cannot follow a hitch or the 0/1 wrap
+    # (13_r79_LevelMaze t475: f = 0 at a lunge start 28 records before the next event).
+    def _phase(t: dict[str, Any]) -> float | None:
+        if "round_timer" not in t or "tick" not in t or t.get("game_state") != "Playing":
+            return None
+        return (float(t["round_timer"]) - int(t["tick"]) * dt) / dt
+
+    def _cdist(a: float, b: float) -> float:
+        return abs((a - b + 0.5) % 1.0 - 0.5)
+
+    anchors = [(i, v, ph) for i, v in zip(idx, val) if (ph := _phase(ticks[i])) is not None]
+    c_med = min(((v - ph) % 1.0 for _, v, ph in anchors),
+                key=lambda c: sum(_cdist(c, (v - ph) % 1.0) for _, v, ph in anchors)) if anchors else None
+    # events whose constant disagrees with the round's are not forgets (bogus residuals)
+    anchors = [(i, v, ph) for i, v, ph in anchors if _cdist((v - ph) % 1.0, c_med) < 0.02]
+    ja = 0
     j = 0
     for i, t in enumerate(ticks):
         while j + 1 < len(idx) and idx[j + 1] <= i:
             j += 1
+        ph = _phase(t)
+        if anchors and ph is not None:
+            while ja + 1 < len(anchors) and abs(anchors[ja + 1][0] - i) <= abs(anchors[ja][0] - i):
+                ja += 1
+            va = anchors[ja][1]
+            f = (va + ph - anchors[ja][2]) % 1.0
+            # The carried value is good to about 0.005: within that of the 0/1 wrap take the side
+            # the event itself is on (a frame-locked round sits at the wrap for long stretches).
+            if f > 0.99 and va < 0.5:
+                f = 0.0
+            elif f < 0.01 and va > 0.5:
+                f = 1.0
+            t["interp_factor_est"] = f
+            continue
         if i <= idx[0]:
             f = val[0]
         elif i >= idx[-1]:
@@ -917,7 +960,12 @@ def set_step_timing(sim: Any, pa: dict[str, Any], b: dict[str, Any]) -> None:
     f = interp_of(b)
     est = estimate_update_dt(pa, b)
     if f is not None or est is not None:
-        sim.debug_set_step_timing(1.0 if f is None else f, -1.0 if est is None else float(est), est is not None)
+        # A round_timer delta is the real Update dt sum (as good as a logged update_dt_sum), so the
+        # sim can use its exact Update-clock paths (stun cooldown); a timer-median guess cannot.
+        exact = est is not None and "round_timer" in pa and "round_timer" in b \
+            and pa.get("game_state") == "Playing" == b.get("game_state") \
+            and float(est) == float(b["round_timer"]) - float(pa["round_timer"])
+        sim.debug_set_step_timing(1.0 if f is None else f, -1.0 if est is None else float(est), est is not None and not exact)
 
 
 def _melee_gap(att: dict[str, Any], c: tuple[float, float]) -> float:
