@@ -26,10 +26,10 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 
 from trace_parity import (  # noqa: E402
-    REPO, SimCore, action_for, adopt_bot_throws, apply_recorded_callback_order, apply_snap_aim,
-    detect_homing_enabled, is_tap_throw, load_window_state, match_discs, owner_slots,
+    REPO, SimCore, unity_vec_to_arena, action_for, adopt_bot_throws, apply_recorded_callback_order, apply_snap_aim,
+    detect_homing_enabled, homing_setting, is_tap_throw, load_window_state, match_discs, owner_slots,
 )
-from sim_core_parity import D, _resolve_optional_arena, hold_input_on_death, recording_context  # noqa: E402
+from sim_core_parity import D, _resolve_optional_arena, double_level, hold_input_on_death, recording_context  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd  # noqa: E402
 
 WALL_TOL_WU = 0.05
@@ -50,6 +50,10 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=240)
     ap.add_argument("--stride", type=int, default=120)
     ap.add_argument("-v", action="store_true", help="print every divergence")
+    ap.add_argument("--all-levels", action="store_true", help="also run levels without moving walls/switches")
+    ap.add_argument("--lunge", action="store_true", help="report sim facing vs recorded lunge_dir at every lunge start")
+    ap.add_argument("--drift", type=float, default=0.0,
+                    help="also stop at the first tick a player/disc is off by more than this many wu")
     ap.add_argument("--trace", default=None, help="SLOT:TICK0:TICK1 print real vs sim for one player")
     a = ap.parse_args()
     consts = (REPO / "data/game_constants.json").read_text()
@@ -57,17 +61,22 @@ def main() -> None:
     counts = Counter()
     examples: dict[str, list[str]] = {}
     windows = clean = 0
+    lunge_errs: list[float] = []
+    shield_errs: list[float] = []
     for f in sorted(a.files):
         ticks = hold_input_on_death([json.loads(ln) for ln in open(f) if ln.strip()])
         ticks = [t for t in ticks if t.get("type", "tick") == "tick"]
         arena = _resolve_optional_arena(str(ticks[0].get("scene", ""))) if ticks else None
-        if arena is None or not ticks[0].get("moving_obstacles") and not ticks[0].get("switches"):
+        if arena is None or (not a.all_levels and not ticks[0].get("moving_obstacles") and not ticks[0].get("switches")):
             continue
         ad = load_arena_dict(arena)
+        if double_level(ticks, ad):
+            print(f"skip {Path(f).name}: stale second Level loaded (ghost moving walls)", file=sys.stderr)
+            continue
         ctx = recording_context(ticks, ad)
         grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
         sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
-        sim.set_homing_enabled(detect_homing_enabled(ticks))
+        homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
         for i in range(max(grant_i, 0), len(ticks) - a.n - 1, a.stride):
             t0 = ticks[i]
@@ -94,7 +103,8 @@ def main() -> None:
                     act[p["slot"]] = action_for(pa_p, p, ad)
                     if is_tap_throw(pa_p, p):
                         sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
-                    apply_snap_aim(sim, pa_p, p, ad)
+                    apply_snap_aim(sim, pa_p, p, ad, ticks[i + k - 1]["players"][p["slot"]] if i + k >= 1 else None,
+                                   b.get("interp_factor"))
                 snap_pre = sim.get_snapshot()
                 ids_before = {int(x["id"]) for x in snap_pre["boomerangs"]}
                 if "interp_factor" in b:
@@ -107,16 +117,74 @@ def main() -> None:
                 adopt_bot_throws(sim, pa, b, ids_before, ad)
                 snap = sim.get_snapshot()
                 pdrift = 0.0
+                pworst = None
                 for p_ in b["players"]:
                     if p_["state"] == "Alive" and snap["players"][p_["slot"]]["alive"]:
                         rx_, ry_ = unity_pos_to_arena_pd(p_["pos"][0], p_["pos"][1], ad, wu_per_pd=D)
                         sp_ = snap["players"][p_["slot"]]
-                        pdrift = max(pdrift, math.hypot(sp_["x"] - rx_, sp_["y"] - ry_) * D)
+                        dd_ = math.hypot(sp_["x"] - rx_, sp_["y"] - ry_) * D
+                        if dd_ > pdrift:
+                            pdrift, pworst = dd_, p_
                 prs, _ = match_discs(b.get("discs", []), snap["boomerangs"], ad, owner_slots(b))
                 ddrift = max((math.hypot(*(np.subtract(unity_pos_to_arena_pd(r_["pos"][0], r_["pos"][1], ad, wu_per_pd=D),
                                                        (s_["x"], s_["y"])))) * D for r_, s_ in prs), default=0.0)
                 tag = (f"{Path(f).name} t{b['tick']} (k={k + 1}) [maxdrift player {pdrift:.2f} disc {ddrift:.2f} "
                        f"n={len(b.get('discs', []))}/{len(snap['boomerangs'])}]")
+                if a.lunge:
+                    for p_ in b["players"]:
+                        pp_ = pa["players"][p_["slot"]]
+                        sp_ = snap["players"][p_["slot"]]
+                        if p_.get("is_lunging") and not pp_.get("is_lunging") and sp_["alive"] and p_.get("lunge_dir"):
+                            lx_, ly_ = unity_vec_to_arena(p_["lunge_dir"][0], p_["lunge_dir"][1], ad, scale=1.0)
+                            if math.hypot(lx_, ly_) > 1e-6:
+                                da_ = math.degrees(abs((math.atan2(ly_, lx_) - sp_["facing"] + math.pi) % (2 * math.pi) - math.pi))
+                                lunge_errs.append(da_)
+                                if da_ > 1.0:
+                                    q_ = pp_
+                                    print(f"  [lunge] {tag} slot{p_['slot']} off {da_:.1f} deg bot={p_.get('is_bot')} "
+                                          f"prev_lim={[round(v, 3) for v in (q_.get('last_input_move') or [])]} "
+                                          f"lim={[round(v, 3) for v in (p_.get('last_input_move') or [])]} "
+                                          f"inp_prev=({q_['inp'].get('mx', 0):.3f},{q_['inp'].get('my', 0):.3f}) "
+                                          f"inp=({p_['inp'].get('mx', 0):.3f},{p_['inp'].get('my', 0):.3f}) "
+                                          f"can_walk_prev={q_.get('can_walk')} a={p_['inp'].get('a')}/{p_['inp'].get('af')} "
+                                          f"dash={p_.get('is_dashing')} stun_prev={q_.get('is_stunned')}")
+                if a.lunge:
+                    for p_ in b["players"]:
+                        pp_ = pa["players"][p_["slot"]]
+                        sp_ = snap["players"][p_["slot"]]
+                        restart = float(p_.get("push_timer", 0) or 0) > float(pp_.get("push_timer", 0) or 0) + 1e-6
+                        if restart and abs(float(p_.get("push_duration", 0) or 0) - 0.3) < 1e-4 and sp_["alive"]:
+                            rvx_, rvy_ = unity_vec_to_arena(p_["vel"][0], p_["vel"][1], ad, scale=1.0)
+                            da_ = math.degrees(abs((math.atan2(rvy_, rvx_) - math.atan2(sp_["vy"], sp_["vx"]) + math.pi) % (2 * math.pi) - math.pi))
+                            shield_errs.append(da_)
+                            if da_ > 0.5:
+                                print(f"  [shield] {tag} slot{p_['slot']} vel dir off {da_:.2f} deg real |v| "
+                                      f"{math.hypot(*p_['vel']) / D:.2f} sim |v| {math.hypot(sp_['vx'], sp_['vy']):.2f}")
+                fdrift, fworst = 0.0, None
+                if a.drift > 0:
+                    for p_ in b["players"]:
+                        sp_ = snap["players"][p_["slot"]]
+                        if p_["state"] == "Alive" and sp_["alive"] and "up" in p_:
+                            ux_, uy_ = unity_vec_to_arena(p_["up"][0], p_["up"][1], ad, scale=1.0)
+                            da_ = abs((math.atan2(uy_, ux_) - sp_["facing"] + math.pi) % (2 * math.pi) - math.pi)
+                            if math.degrees(da_) > fdrift:
+                                fdrift, fworst = math.degrees(da_), p_
+                if a.drift > 0 and fdrift > 2.0 and not (pdrift > a.drift or ddrift > a.drift):
+                    q_ = fworst
+                    found.append(("drift_facing", f"{tag} slot{q_['slot']} off {fdrift:.1f} deg dash={q_.get('is_dashing')}"
+                                  f" lunge={q_.get('is_lunging')} atk={q_.get('is_attacking')} stun={q_.get('is_stunned')}"
+                                  f" aim={q_.get('is_aiming')} bot={q_.get('is_bot')}"))
+                    break
+                if a.drift > 0 and (pdrift > a.drift or ddrift > a.drift):
+                    what = "player" if pdrift > a.drift else "disc"
+                    extra = ""
+                    if pworst is not None and what == "player":
+                        q_ = pworst
+                        extra = (f" slot{q_['slot']} dash={q_.get('is_dashing')} lunge={q_.get('is_lunging')}"
+                                 f" atk={q_.get('is_attacking')} stun={q_.get('is_stunned')} disc={q_.get('has_discs')}"
+                                 f" walls={[m['state'][:3] for m in (b.get('moving_obstacles') or [])]}")
+                    found.append((f"drift_{what}", f"{tag}{extra}"))
+                    break
                 # walls
                 rw = real_walls(b, ad)
                 for j, w in enumerate(snap.get("moving_walls") or []):
@@ -188,6 +256,12 @@ def main() -> None:
                               f"inp={p.get('inp')} | sim slash={sp.get('slashing')} st={sp.get('slash_timer')} face={sp['facing']:.3f}"
                               f" swcd={[round(c_, 2) for c_ in snap.get('switch_cooldowns') or []]}"
                               f" real swcd={[round(float(x_['cooldown']), 2) for x_ in b.get('switches') or []]}")
+                        if os.environ.get("MP_DUMP"):
+                            print("      sim player:", {k_: (round(v_, 3) if isinstance(v_, float) else v_) for k_, v_ in sp.items()
+                                                       if k_ not in ("x", "y", "vx", "vy")})
+                            for bb_ in snap["boomerangs"]:
+                                print("      sim disc:", {k_: (round(v_, 3) if isinstance(v_, float) else v_) for k_, v_ in bb_.items()
+                                                         if k_ in ("id", "owner", "owner_id", "state", "x", "y", "vx", "vy")})
                 prev_sim = {p["id"]: (p["x"], p["y"]) for p in snap["players"]}
                 if found:
                     break  # first divergence only: after it the worlds differ anyway
@@ -202,6 +276,12 @@ def main() -> None:
             if a.v:
                 for c, m in found:
                     print(f"  [{c}] {m}")
+    if shield_errs:
+        se = sorted(shield_errs)
+        print(f"shield hits {len(se)}: >0.5deg {sum(x > 0.5 for x in se)}, median {se[len(se)//2]:.3f}, max {se[-1]:.1f}")
+    if lunge_errs:
+        le = sorted(lunge_errs)
+        print(f"lunge starts {len(le)}: >1deg {sum(x > 1 for x in le)}, median {le[len(le)//2]:.3f}, max {le[-1]:.1f}")
     print(f"windows {windows}, clean {clean} ({100 * clean / max(1, windows):.1f}%)")
     print("first divergence per window:", dict(first))
     for c, ms in examples.items():

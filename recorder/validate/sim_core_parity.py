@@ -47,7 +47,56 @@ def hold_input_on_death(ticks: list[dict[str, Any]]) -> list[dict[str, Any]]:
             q = prev.get(p["slot"])
             if q is not None and q.get("state") == "Alive" and p.get("state") != "Alive" and "inp" in q:
                 p["inp"] = dict(q["inp"], tr=0, d=0, a=0, df=0, af=0, tf=0)
+    mark_throw_sources(ticks)
     return ticks
+
+
+def double_level(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -> bool:
+    """A round whose first tick already has a moving wall away from its start slot was recorded
+    with a stale second Level instance loaded: the recorder logs one copy of each MovingObstacle
+    while the other (always in the complementary slot) still collides. Discs and players bounce
+    off walls the recording doesn't contain (Dec 17 Maze r6, r9, r11-r17), so these rounds can't
+    be replayed exactly."""
+    mws = arena_dict.get("moving_walls", [])
+    t0 = next((t for t in ticks if t.get("moving_obstacles")), None)
+    if t0 is None or not mws:
+        return False
+    for mw, mo in zip(mws, t0["moving_obstacles"]):
+        x, y = unity_pos_to_arena_pd(float(mo["pos"][0]), float(mo["pos"][1]), arena_dict, wu_per_pd=D)
+        p0 = mw["positions"][0]
+        if math.hypot(x - p0["x"], y - p0["y"]) > 0.05:
+            return True
+    return False
+
+
+def mark_throw_sources(ticks: list[dict[str, Any]]) -> None:
+    """Annotate players for the harness (keys start with '_'):
+    - '_controlled': a slot driven through PlayerInput (bridge bots record is_bot=True too) owns a
+      ThrowDisc_Controlled disc somewhere in the file. Those never call PlayerAI's RotateSnapTo.
+    - '_launch_dir': on the tick a ThrowDisc_AI disc spawns without bouncing, its recorded
+      throw_dir (Unity frame) is the exact direction PlayerAI snapped to (or the facing, no snap)."""
+    controlled: set[int] = set()
+    for t in ticks:
+        for d in t.get("discs", []) or []:
+            if d.get("spawn_source") == "ThrowDisc_Controlled":
+                controlled.add(int(d["owner_id"]))
+    for j, t in enumerate(ticks):
+        by_id = {int(p["id"]): p for p in t.get("players", []) if "id" in p}
+        prev_by_id = {int(p["id"]): p for p in ticks[j - 1].get("players", []) if "id" in p} if j > 0 else {}
+        for pid, p in by_id.items():
+            if pid in controlled:
+                p["_controlled"] = True
+        for d in t.get("discs", []) or []:
+            if d.get("spawn_source") != "ThrowDisc_AI" or d.get("spawn_tick") != t.get("tick"):
+                continue
+            p, q = by_id.get(int(d["owner_id"])), prev_by_id.get(int(d["owner_id"]))
+            td = d.get("throw_dir")
+            if p is None or q is None or not td:
+                continue
+            rvx, rvy = d["vel"][0] - q["vel"][0], d["vel"][1] - q["vel"][1]
+            rl = math.hypot(rvx, rvy)
+            if rl > 1e-6 and (rvx * td[0] + rvy * td[1]) / rl > 0.98:  # not reflected on its first tick
+                p["_launch_dir"] = (float(td[0]), float(td[1]))
 
 
 def apply_broken_props(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str, Any]) -> None:
@@ -108,7 +157,13 @@ def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
             start = target = st[near]
             idx = near
         timer = 0.0
-        if phase == "PreMoving" and len(st) > 1:
+        reverse = False
+        if phase == "PreMoving" and len(st) > 1 and float(mo.get("move_percent", 0.0)) >= 1.0:
+            # Toggled again while PreMoving (MovingObstacle.ToggleTargetPosition, MovingObstacle.cs:
+            # 388-427): posIndex stepped back, reverse, movePercent = 1 - 0 = 1, so when the pre-move
+            # ends it snaps to its own stop and goes Static (r10_LevelMaze t118-129).
+            reverse = True
+        elif phase == "PreMoving" and len(st) > 1:
             # Toggle already advanced posIndex: still at the old stop, heading for the next one.
             idx = (near + 1) % len(st)
             target = st[idx]
@@ -126,7 +181,7 @@ def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
                     n = max(1, round(timer * 60.0))
                     timer = n * round(timer / n / ulp) * ulp
         sim.debug_set_moving_wall(i, x, y, phase, float(mo.get("move_percent", 0.0)), tuple(start), tuple(target),
-                                  idx, False, timer, (vx, vy))
+                                  idx, reverse, timer, (vx, vy))
     for k, sw in enumerate(tick.get("switches") or []):
         sim.debug_set_switch_cooldown(k, float(sw.get("cooldown", 0.0)))
 
@@ -660,6 +715,8 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
     has_discs = int(pa.get("has_discs", 0))
     atk_left = int(pa.get("attacks_left", has_discs))
     dis_left = int(pa.get("disarms_left", 1 if has_discs == 0 else 0))
+    dash_locked = (not pa.get("can_walk", True) and float(pa.get("dash_cd", 0.0)) > 0.0
+                   and not pa.get("is_lunging", False))
     fields: dict[str, Any] = {
         "dashing": bool(pa.get("is_dashing", False)),
         "dash_timer": float(pa.get("dash_timer", 0.2)),
@@ -672,8 +729,10 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         # them (pa=False -> pb=True), seed True; if an action on tick b locked them (pa=True ->
         # pb=False), keep True so tick b's own Attack()/Dash() sets False rather than stranding
         # can_walk=False when pa.is_lunging is False.
-        "can_walk": bool(pa.get("can_walk", True) or pb.get("can_walk", True)),
-        "can_rotate": bool(pa.get("can_rotate", True) or pb.get("can_rotate", True)),
+        # A dash-cooldown lock is lifted by CooldownDash in FixedUpdate, after this tick's walk
+        # (Actor.cs:2202-2223): keep the recorded False (r2_LevelMaze t408: pb=True, no walk).
+        "can_walk": bool(pa.get("can_walk", True) or (pb.get("can_walk", True) and not dash_locked)),
+        "can_rotate": bool(pa.get("can_rotate", True) or (pb.get("can_rotate", True) and not dash_locked)),
         "stun_timer": stun_left[ti][i],
         "retrieve_charge": float(pa.get("retrieve_charge", 0.0)),
         "prev_throw_hold": bool(pa.get("inp", {}).get("th", 0)),
@@ -746,6 +805,18 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
             px0, py0 = unity_pos_to_arena_pd(float(pp["pos"][0]), float(pp["pos"][1]), arena_dict, wu_per_pd=D)
             fields["prev_x"] = px0
             fields["prev_y"] = py0
+            fields["prev_facing"] = facing_from_player(pp, arena_dict)
+            # A snap on the loaded tick itself (RotateSnapTo -> ForgetPreviousTransforms) restarts
+            # the render interpolation from the post-snap pose: prev = pos - vel*dt, facing = snap.
+            from trace_parity import snap_aim_dir  # noqa: PLC0415 (circular)
+            pz = ctx.by_tick[ti - 2].get(i) if ti > 1 else None
+            sd = snap_aim_dir(pp, pa, pz, ticks[ti].get("interp_factor"))
+            if sd is not None:
+                fields["prev_x"], fields["prev_y"] = unity_pos_to_arena_pd(
+                    float(pa["pos"][0]) - float(pa["vel"][0]) * 0.016666,
+                    float(pa["pos"][1]) - float(pa["vel"][1]) * 0.016666, arena_dict, wu_per_pd=D)
+                sx, sy = unity_vec_to_arena(sd[0], sd[1], arena_dict, scale=1.0)
+                fields["prev_facing"] = math.atan2(sy, sx)
     if "is_out_of_bounds" in pa:
         if pa["is_out_of_bounds"]:
             oob_dur = float(pa.get("oob_duration", 3.0))

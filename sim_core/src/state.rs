@@ -120,6 +120,8 @@ pub struct Player {
     pub y: f32,
     /// Previous FixedUpdate position (pd) for InterpolatedTransform replay when interp_factor < 1.
     pub prev_x: f32,
+    /// Facing at the previous InterpolatedTransform sample (Update-time render pose = slerp).
+    pub prev_facing: f32,
     pub prev_y: f32,
     pub vx: f32,
     pub vy: f32,
@@ -216,6 +218,9 @@ pub struct Player {
     /// collider touched a teleportal trigger at the end of the last tick (OnTriggerEnter2D fires
     /// only when the touch begins: staying at an exit portal never sends the player back)
     pub portal_touch: bool,
+    /// Set when a teleport this tick called interpolatedTransform.ForgetPreviousTransforms()
+    /// (Actor.cs:1384): the next tick interpolates from the portal exit, not the entry.
+    pub teleport_forget: Option<(f32, f32)>,
     /// Per-player 10 physics-frame melee/shield deflect immunity (`Actor.deflectedColliders`).
     pub deflected_player_timers: [u8; NUM_PLAYERS],
     /// Player.IsDisarmed: set when own disc goes freeform while holding none (Disc.StartFreeform);
@@ -271,6 +276,7 @@ impl Player {
             x,
             y,
             prev_x: x,
+            prev_facing: 0.0,
             prev_y: y,
             vx: 0.0,
             vy: 0.0,
@@ -345,6 +351,7 @@ impl Player {
             teleport_lock: 0,
             slash_switch_mask: 0,
             portal_touch: false,
+            teleport_forget: None,
             deflected_player_timers: [0; NUM_PLAYERS],
             disarmed: false,
             oob_timer: 0.0,
@@ -596,6 +603,9 @@ pub struct Boomerang {
     pub was_just_deflected: bool,
     pub was_just_deflected_timer: f32,
     pub teleport_lock: u8,
+    /// SimWorld.tick of the last melee parry (Projectile.DisableColliderForOneFrame, ~0.02 s):
+    /// no owner catch on the parry tick, a swept-only catch the tick after, none the next.
+    pub parry_tick: Option<u32>,
     pub spawned_this_tick: bool,
     pub time_scaler: f32,
     pub public_timer: f32,
@@ -652,6 +662,7 @@ impl Boomerang {
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
             teleport_lock: 0,
+            parry_tick: None,
             spawned_this_tick: false,
             time_scaler: 1.0,
             public_timer: 0.0,
@@ -857,6 +868,8 @@ pub struct SimWorld {
     /// resolution (6.1e-5 s between 512 and 1024 s) decides when PreMoving walls start: a 1/60 s
     /// frame adds 0.0166626, so 12 frames fall short of preMoveDur 0.2.
     pub keeper_time: f32,
+    /// A disc squish pushed this tick: Physics2D.SyncTransforms ran (post-move wall poses).
+    pub disc_synced: bool,
 
     /// Disc (id, vx, vy, active) at the start of the current tick, per slot: obs v2 acceleration.
     pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
@@ -945,6 +958,7 @@ impl SimWorld {
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),
             keeper_time: 600.0,
+            disc_synced: false,
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
             live_bounds: live_bounds.clone(),
             interp_factor: 1.0,
