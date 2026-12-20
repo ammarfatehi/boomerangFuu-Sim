@@ -34,7 +34,7 @@
   "disc_vel@60_mean": 0.593,
   "disc_vel@60_p90": 0.257,
   "disc_vel@90_mean": 0.728,
-  "disc_vel@90_p90": 0.237,
+  "disc_vel@90_p90": 0.242,
   "disc_existence_mismatch_per_window": 2.583,
   "alive_mismatch_per_window": 0.055,
   "median_ticks_to_diverge": 91
