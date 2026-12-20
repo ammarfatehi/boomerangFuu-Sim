@@ -100,7 +100,13 @@ def adopt_bot_throws(sim: SimCore, pa: dict, b: dict, snap_before_ids: set[int],
         owner = slot_of[int(d["owner_id"])]
         fresh = [s for s in snap["boomerangs"] if int(s["owner_id"]) == owner and int(s["id"]) not in snap_before_ids]
         if fresh:
-            sim.debug_set_boomerang(int(fresh[0]["slot"]), owner, "Throwing", disc_fields(d, ad))
+            df = disc_fields(d, ad)
+            # canHome is not recorded and debug_set_boomerang resets it: keep the sim's own value
+            # (set by the throw; the damage/shield trigger rule clears it from the next step on).
+            # 13_r47_LevelMaze(002612) t408: the owner moves away, the disc never enters its
+            # DamageCollider (1.754 wu > 1.71) and homes on four ticks.
+            df["can_home"] = bool(sim.get_boomerang_state(int(fresh[0]["slot"])).get("can_home", False))
+            sim.debug_set_boomerang(int(fresh[0]["slot"]), owner, "Throwing", df)
     # Projectile.cs:450-457: if a bot's freshly adopted disc clashed immediately on spawn with an
     # enemy disc (both flipped just_deflected=True on tick b), seed close-owner deflect immunity.
     prev_defl = {int(x["id"]): bool(x.get("just_deflected")) for x in pa.get("discs", [])}

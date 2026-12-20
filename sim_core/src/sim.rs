@@ -2821,7 +2821,12 @@ impl SimWorld {
 
     fn try_teleport_disc(&mut self, b_idx: usize, mx: f32, my: f32, dt: f32) -> bool {
         let b = &self.boomerangs[b_idx];
-        if b.teleport_lock > 0 {
+        // EnableTeleportalCollisionAfterFrames (Projectile.cs:668-675) yields null twice. A
+        // coroutine started in the fixed phase first resumes in the NEXT frame's Update, so
+        // canUseTeleportal is still false for the casts of the next two FixedUpdates (lock 3, 2)
+        // and for the trigger callbacks of this and the next two physics steps (lock 3, 2, 1;
+        // see step_boomerangs).
+        if b.teleport_lock >= 2 {
             return false;
         }
         let r = DISC_WALL_CAST_WU / self.world_scale();
@@ -2829,7 +2834,7 @@ impl SimWorld {
             let b = &mut self.boomerangs[b_idx];
             b.x = tx;
             b.y = ty;
-            b.teleport_lock = 2;
+            b.teleport_lock = 4;
             return true;
         }
         false
@@ -4819,6 +4824,10 @@ impl SimWorld {
             // began touching a portal in the last physics step, so the disc is already at the exit
             // when this FixedUpdate computes its force (r1_LevelMaze t2482: return force aims from
             // the exit). Fast discs still teleport through this tick's cast (try_teleport_disc).
+            // That callback ran right after the physics step, before the next Update: a disc
+            // teleported up to three FixedUpdates earlier still has canUseTeleportal = false and
+            // flies on through the portal (13_r41_LevelMaze(002452) t124-128: out of the exit,
+            // off a shield and back through the same portal without teleporting).
             if !self.arena.teleportals.is_empty() {
                 let st = self.boomerangs[b_idx].state;
                 if matches!(st, BoomerangState::Throwing | BoomerangState::Returning | BoomerangState::Free) {
@@ -4834,7 +4843,7 @@ impl SimWorld {
                             let (tx, ty) = (tp.exit.0 + tp.exit_up.0 * k, tp.exit.1 + tp.exit_up.1 * k);
                             self.boomerangs[b_idx].x = tx;
                             self.boomerangs[b_idx].y = ty;
-                            self.boomerangs[b_idx].teleport_lock = 2;
+                            self.boomerangs[b_idx].teleport_lock = 4;
                             cast_start[b_idx] = (tx, ty);
                             self.disc_portal_touch[b_idx] = self.touched_portal(tx, ty, r_trig).is_some();
                         }

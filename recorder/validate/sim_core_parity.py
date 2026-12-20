@@ -531,7 +531,7 @@ def estimate_keeper_time(ticks: list[dict[str, Any]]) -> None:
         return
     f32 = np.float32
     dts = [0.016666] + [float(T[k].get("round_timer", 0.0)) - float(T[k - 1].get("round_timer", 0.0)) for k in range(1, len(T))]
-    dts = [d if 0.008 < d < 0.05 else 0.016666 for d in dts]
+    dts = [d if 0.0 <= d < 0.05 else 0.016666 for d in dts]
     st = [t["moving_obstacles"][0].get("state") for t in T]
     togg: list[tuple[int, int]] = []
     for i in range(1, len(T)):
@@ -923,7 +923,9 @@ def estimate_update_dt(pa: dict[str, Any], b: dict[str, Any]) -> float | None:
     rt: float | None = None
     if "round_timer" in pa and "round_timer" in b and pa.get("game_state") == "Playing" == b.get("game_state"):
         r0, r1 = float(pa["round_timer"]), float(b["round_timer"])
-        if 0.008 < r1 - r0 < 0.05 and not (_rounded(r0) and _rounded(r1)):
+        # A zero change is real too: a hitch frame runs two FixedUpdates with no Update between them
+        # (13_r50_LevelMaze(003456) t116: 0 then 0.028214; switch cooldown and wall pre-move agree).
+        if 0.0 <= r1 - r0 < 0.05 and not (_rounded(r0) and _rounded(r1)):
             rt = r1 - r0
     cand: list[float] = []
     prev = {int(p.get("slot", -1)): p for p in pa.get("players", [])}
