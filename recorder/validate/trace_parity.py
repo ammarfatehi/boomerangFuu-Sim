@@ -270,6 +270,28 @@ def _load_shrink_state(sim: SimCore, hist: list[dict], i: int, ad: dict, dt: flo
     sim.debug_set_shrink(True, not ended, start, target, timer, duration)
 
 
+def stunned_dir_at(hist: list[dict], i: int, slot: int) -> tuple[float, float] | None:
+    """Actor.stunnedDirection for a player stunned at hist[i] (the rotation slerps toward it at 0.2
+    per tick). At the stun start it is -push_dir; mid-stun, infer it from the last two rotations
+    (1216/1255 Dec 15/17 Maze stunned ticks exact; -push_dir alone 909/1297)."""
+    p1 = hist[i]["players"][slot] if slot < len(hist[i]["players"]) else None
+    if p1 is None or not p1.get("is_stunned") or "up" not in p1 or "push_dir" not in p1 or i < 1 \
+            or slot >= len(hist[i - 1]["players"]):
+        return None
+    p0 = hist[i - 1]["players"][slot]
+    if "up" not in p0:
+        return None
+    start = (not p0.get("is_stunned") or p1["stun_timer"] < p0["stun_timer"]
+             or p1.get("push_stun_duration") != p0.get("push_stun_duration"))
+    if start:
+        return (-p1["push_dir"][0], -p1["push_dir"][1])
+    wrap = lambda x: (x + math.pi) % (2 * math.pi) - math.pi
+    a0 = math.atan2(p0["up"][1], p0["up"][0])
+    a1 = math.atan2(p1["up"][1], p1["up"][0])
+    tg = a0 + wrap(a1 - a0) / 0.2
+    return (math.cos(tg), math.sin(tg))
+
+
 def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None = None, i: int = 0, ctx=None) -> list[tuple[int, int, int]]:
     """Load real tick `a` into the sim. Returns [(sim_slot, real_disc_id, owner)] for discs."""
     sim.reset(0)
@@ -292,6 +314,10 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             # Same loader as the single-tick check: also rebuilds in-progress pushback, stun,
             # lunge lock, invulnerability, disarm and dash-start state from the recording.
             load_player(sim, ctx, hist, i, s, ad)
+            sd = stunned_dir_at(hist, i, s)
+            if sd is not None:
+                sdx, sdy = unity_vec_to_arena(sd[0], sd[1], ad, scale=1.0)
+                sim.debug_set_player_fields(s, {"stunned_dir_x": sdx, "stunned_dir_y": sdy})
             if "aim_move_lag" not in p:
                 sim.debug_set_player_fields(s, {"aim_move_lag": estimate_aim_move_lag(hist, i, s)})
             if "is_out_of_bounds" not in p:
@@ -766,7 +792,9 @@ def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
     if pb.get("is_dashing") and not pa.get("is_dashing"):
         mx, my = unity_vec_to_arena(pb["dash_dir"][0], pb["dash_dir"][1], ad, scale=1.0)
         dash = 1.0
-    if (pb.get("is_lunging") and not pa.get("is_lunging")) or (pb.get("is_attacking") and not pa.get("is_attacking")):
+    # inp.af marks every recorded attack start (556/556 Dec 15/17 Maze); the is_lunging edge misses a
+    # disarm started while the previous lunge flag is still set (r4_LevelMaze t108).
+    if inp.get("af") or (pb.get("is_lunging") and not pa.get("is_lunging")) or (pb.get("is_attacking") and not pa.get("is_attacking")):
         mx, my = unity_vec_to_arena(pb["lunge_dir"][0], pb["lunge_dir"][1], ad, scale=1.0)
         atk = 1.0
     th = float(inp.get("th", 0))

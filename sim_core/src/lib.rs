@@ -1229,6 +1229,7 @@ impl SimCore {
             b.vs_y = b.vy;
         }
         self.world.boomerangs[slot] = b;
+        self.world.seed_disc_portal_touch(slot);
         Ok(())
     }
 

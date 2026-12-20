@@ -25,6 +25,11 @@ const DISC_MASS: f32 = 0.6; // Disc.prefab Rigidbody2D mass
 const DISC_DRAG: f32 = 2.8; // Disc.prefab drag
 const DISC_WALL_CAST_WU: f32 = 0.5; // Projectile.projectileColliderRadius = 0.5f wu
 const CAST_CATCH_PRE_VS: bool = true;
+// Projectile.cs:570 normalizes in 3D (disc and player 0.5 wu apart in z): 18/22 Dec 15/17 Maze
+// parries exact with 0.5, but it worsens the older-recording trace check (disc_pos@60 p90
+// 0.082 -> 0.105), so it stays 0 until that is understood.
+const PARRY_DZ_WU: f32 = 0.0;
+const RETURN_DZ_WU: f32 = 0.5;
 const TRIGGER_PARRY_BLOCK: u32 = 3;
 const DISC_TRIGGER_R_WU: f32 = 0.7125; // Disc.prefab CircleCollider2D.m_Radius
 /// Box2D b2TimeOfImpact (3 - 0.25) * b2_linearSlop (b2_linearSlop = 0.005 wu) reduction applied to
@@ -313,12 +318,14 @@ impl SimWorld {
                 (slash_before_parry_mask & (1u8 << i)) != 0,
             );
         }
-        self.step_melee_clashes(&swing_live, update_dt);
-        self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
-        self.step_owner_catch_triggers(update_dt);
+        // Switch enters run before the MeleeCollider clash: the clash zeroes the switch bounce
+        // (3/3 Dec 17 Maze same-step cases, r11_LevelMaze t107).
         if !self.arena.switches.is_empty() {
             self.step_switch_melee_triggers(&swing_live);
         }
+        self.step_melee_clashes(&swing_live, update_dt);
+        self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
+        self.step_owner_catch_triggers(update_dt);
 
         // Snapshot Update-phase InterpolatedTransform positions (InterpolatedTransform.cs:87)
         // before step 2 action triggers (Attack/Dash call RotateSnapTo -> ForgetPreviousTransforms).
@@ -474,6 +481,7 @@ impl SimWorld {
                 }
                 p.is_lunging = false;
             }
+            // Actor.CooldownStun
             // Actor.CooldownStun
             if p.stun_timer > 0.0 {
                 p.stun_timer = (p.stun_timer - dt * ts).max(0.0);
@@ -2559,10 +2567,10 @@ impl SimWorld {
                 // Switch.cs:169 activates (cooldown and its own raycast permitting). The player's
                 // Player.FlipSwitch bounce comes only from an armed MeleeCollider: all 5 Dec 17 Maze
                 // flips by a DisarmCollider left the player's lunge untouched (r4 t956, r10 t117/155).
+                // Player.OnMeleeColliderTriggered -> FlipSwitch on every armed enter, with no
+                // cooldown or LOS check (r5_LevelMaze t553: lunge stops, walls stay Static).
                 if self.switch_cd[si] <= 0.0 && self.switch_line_of_sight(si, px, py) {
                     self.activate_switch(si, Some(idx as u8));
-                } else {
-                    continue;
                 }
                 if !armed {
                     continue;
@@ -2716,6 +2724,13 @@ impl SimWorld {
         } else {
             self.players[idx].portal_touch = touching.is_some();
         }
+    }
+
+    /// A loaded disc already touching a portal does not re-fire OnTriggerEnter2D.
+    pub fn seed_disc_portal_touch(&mut self, b_idx: usize) {
+        let r = DISC_TRIGGER_R_WU / self.world_scale();
+        let (x, y) = (self.boomerangs[b_idx].x, self.boomerangs[b_idx].y);
+        self.disc_portal_touch[b_idx] = self.touched_portal(x, y, r).is_some();
     }
 
     fn try_teleport_disc(&mut self, b_idx: usize, mx: f32, my: f32, dt: f32) -> bool {
@@ -3033,6 +3048,10 @@ impl SimWorld {
                     continue;
                 }
                 if b.owner_id == idx as u8 && !b.can_collide_with_owner {
+                    continue;
+                }
+                // Projectile.cs:559 / Disc.cs:1185: a public (ownerless) disc isn't parried or knocked.
+                if b.public_timer >= 1.0 {
                     continue;
                 }
                 if !self.segment_blocked_by_wall(
@@ -3549,11 +3568,13 @@ impl SimWorld {
             self.boomerangs[boom_idx].can_collide_with_owner = true;
         }
 
-        // Deflection normal = normalize(disc.pos - parrier.pos) (Projectile.cs:570)
+        // Deflection normal = (disc.pos - parrier.pos).normalized in 3D, then truncated to 2D
+        // (Projectile.cs:570): disc and player sit 0.5 wu apart in z (22 parries, 18 exact).
+        let dz2 = (PARRY_DZ_WU / d).powi(2);
         let mut nx = bx - px;
         let mut ny = by - py;
-        let nlen = (nx * nx + ny * ny).sqrt();
-        if nlen > 1e-5 {
+        let nlen = (nx * nx + ny * ny + dz2).sqrt();
+        if (nx * nx + ny * ny).sqrt() > 1e-5 {
             nx /= nlen;
             ny /= nlen;
         } else {
@@ -3594,7 +3615,7 @@ impl SimWorld {
         if owner_idx < NUM_PLAYERS {
             let ox = self.players[owner_idx].x - bx;
             let oy = self.players[owner_idx].y - by;
-            let ol = (ox * ox + oy * oy).sqrt();
+            let ol = (ox * ox + oy * oy + dz2).sqrt();
             if ol > 1e-5 {
                 let (rx, ry) = refl_dir(vin_x, vin_y, nx, ny);
                 if rx * (ox / ol) + ry * (oy / ol) > 0.9 {
@@ -3607,7 +3628,7 @@ impl SimWorld {
         {
             let pax = px - bx;
             let pay = py - by;
-            let pal = (pax * pax + pay * pay).sqrt();
+            let pal = (pax * pax + pay * pay + dz2).sqrt();
             if pal > 1e-5 {
                 let (rx, ry) = refl_dir(vin_x, vin_y, nx, ny);
                 if rx * (pax / pal) + ry * (pay / pal) > 0.9 {
@@ -4634,6 +4655,35 @@ impl SimWorld {
                 }
             }
 
+            // Projectile.OnTriggerEnter2D(Teleportal) (Projectile.cs:541-556): the 0.7125 wu trigger
+            // began touching a portal in the last physics step, so the disc is already at the exit
+            // when this FixedUpdate computes its force (r1_LevelMaze t2482: return force aims from
+            // the exit). Fast discs still teleport through this tick's cast (try_teleport_disc).
+            if !self.arena.teleportals.is_empty() {
+                let st = self.boomerangs[b_idx].state;
+                if matches!(st, BoomerangState::Throwing | BoomerangState::Returning | BoomerangState::Free) {
+                    let r_trig = DISC_TRIGGER_R_WU / d;
+                    let (tbx, tby) = (self.boomerangs[b_idx].x, self.boomerangs[b_idx].y);
+                    let touching = self.touched_portal(tbx, tby, r_trig);
+                    let began = touching.is_some() && !self.disc_portal_touch[b_idx];
+                    self.disc_portal_touch[b_idx] = touching.is_some();
+                    if let (Some(ti), true) = (touching, began) {
+                        if self.boomerangs[b_idx].teleport_lock == 0 && !self.boomerangs[b_idx].spawned_this_tick {
+                            let tp = &self.arena.teleportals[ti];
+                            let k = disc_cast_r + tp.exit_thickness / d;
+                            let (tx, ty) = (tp.exit.0 + tp.exit_up.0 * k, tp.exit.1 + tp.exit_up.1 * k);
+                            self.boomerangs[b_idx].x = tx;
+                            self.boomerangs[b_idx].y = ty;
+                            self.boomerangs[b_idx].teleport_lock = 2;
+                            cast_start[b_idx] = (tx, ty);
+                            self.disc_portal_touch[b_idx] = self.touched_portal(tx, ty, r_trig).is_some();
+                        }
+                    }
+                } else {
+                    self.disc_portal_touch[b_idx] = false;
+                }
+            }
+
             // --- 1. Disc.FixedUpdate() switch (Disc.cs:574-682) ---
             match self.boomerangs[b_idx].state {
                 BoomerangState::Inactive => {
@@ -4651,8 +4701,11 @@ impl SimWorld {
                         let dx = owner_x - b.x;
                         let dy = owner_y - b.y;
                         let dist = (dx * dx + dy * dy).sqrt();
+                        // Disc.CalculateReturn (Disc.cs:1016) normalizes the Vector3 difference, then
+                        // drops z: disc and owner are 0.5 wu apart in z (1351/1402 returning ticks exact).
+                        let dist3 = (dx * dx + dy * dy + (RETURN_DZ_WU / d).powi(2)).sqrt();
                         let (tox, toy) = if dist > 1e-5 {
-                            (dx / dist, dy / dist)
+                            (dx / dist3, dy / dist3)
                         } else {
                             (0.0, 0.0)
                         };
@@ -5149,6 +5202,7 @@ impl SimWorld {
                             && ((qx - sx).powi(2) + (qy - sy).powi(2)).sqrt() <= disc_lethal_r;
                         if from_front
                             && !behind_lethal
+                            && self.boomerangs[b_idx].public_timer < 1.0
                             && self.is_in_melee_polygon_at(sx, sy, b2_facing, qx, qy, cast_r)
                             && !self.segment_blocked_by_wall(sx, sy, qx, qy)
                         {

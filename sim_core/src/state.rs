@@ -877,6 +877,8 @@ pub struct SimWorld {
     pub keeper_time: f32,
     /// A disc squish pushed this tick: Physics2D.SyncTransforms ran (post-move wall poses).
     pub disc_synced: bool,
+    /// Per disc slot: its 0.7125 wu trigger touched a Teleportal at the end of the last step.
+    pub disc_portal_touch: [bool; MAX_BOOMERANGS],
 
     /// Disc (id, vx, vy, active) at the start of the current tick, per slot: obs v2 acceleration.
     pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
@@ -966,6 +968,7 @@ impl SimWorld {
             switch_cd: Vec::new(),
             keeper_time: 600.0,
             disc_synced: false,
+            disc_portal_touch: [false; MAX_BOOMERANGS],
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
             live_bounds: live_bounds.clone(),
             interp_factor: 1.0,
