@@ -82,8 +82,8 @@ class BPR:
     def __init__(self, weights: str | None = None, seed: int = 0, midround: bool = True, forget: bool = True,
                  half: float = 2.5, window: float = 2.5, temper: float = 0.35, w_out: float = 0.5,
                  p_juker: float = 0.9, p_juker2: float = 0.98, p_back: float = 0.6, p_net: float = 0.8,
-                 p_net2: float = 0.95, net_arm: bool = True, model: str | None = None,
-                 first_to: int = 3, ffa_rounds: int = 5, ffa: str = "net", ffa_weights: str | None = None) -> None:
+                 p_net2: float = 0.95, net_arm: bool = True, vol_guard: bool = True, model: str | None = None,
+                 first_to: int = 3, ffa_rounds: int = 5, ffa: str = "mick", ffa_weights: str | None = None) -> None:
         from allen_bot.selector import OutcomeModel
         self.bank = ExpertBank(ffa_weights or weights, seed)
         self.sm = StyleModel(model or MODEL)
@@ -95,6 +95,7 @@ class BPR:
         self.temper, self.w_out = float(temper), float(w_out)
         self.p_juker, self.p_juker2, self.p_back = float(p_juker), float(p_juker2), float(p_back)
         self.p_net, self.p_net2, self.net_arm = float(p_net), float(p_net2), bool(net_arm)
+        self.vol_guard = bool(vol_guard)
         self.first_to, self.ffa_rounds = int(first_to), int(ffa_rounds)
         self.ffa = EXPERTS.index(ffa)
         self.size = np.array([32.0, 32.0], np.float32)
@@ -116,6 +117,8 @@ class BPR:
         self.resets = 0
         self.vetoes = 0
         self.vetoes_net = 0
+        self.flips = 0  # confident MAP type changes this match (volatility guard)
+        self.map_t = None
 
     def _round_reset(self):
         self.n_acts = 0
@@ -138,14 +141,29 @@ class BPR:
     def want_net(self, b) -> bool:
         """Mick-type opponents (incl. whiffing committers): the net beats Mick there (.52 vs .46 vs Mick,
         .56 vs .25 vs commit:early). Never while a juker-type is plausible (net .07 vs Juker)."""
+        if self.volatile():
+            return False
         if not self.net_arm or self.vetoes_net >= 2 or b[3] > 0.5:
             return False
         bk = b[:3] / max(b[:3].sum(), 1e-9)
         thr = self.p_net if self.vetoes_net == 0 else self.p_net2
         return bk[1] >= thr and bk[2] < 0.1
 
+    def volatile(self) -> bool:
+        """The opponent changes style (2+ confident type flips or change-detection resets this match):
+        play Mick, the maximin expert, for the rest of the match (D79: a 3 s style-cycler beat BPR+ .49 vs Mick .89)."""
+        return self.vol_guard and (self.flips + self.resets) >= 2
+
+    def _track_flips(self, b):
+        bk = b[:3] / max(b[:3].sum(), 1e-9)
+        m = int(np.argmax(bk))
+        if bk[m] >= 0.85:
+            if self.map_t is not None and m != self.map_t:
+                self.flips += 1
+            self.map_t = m
+
     def choose(self, b, cur):
-        if b[3] > 0.5:
+        if b[3] > 0.5 or self.volatile():
             return MICK
         bk = b[:3] / max(b[:3].sum(), 1e-9)
         if self.vetoes < 2:
@@ -179,6 +197,7 @@ class BPR:
                 self.miss = 0
                 self.resets += 1
             self.Lb = LOG_PRIOR + self.lam * (self.Lb - LOG_PRIOR) + self.temper * lp
+            self._track_flips(self.belief())
         else:
             lp, _ = self.sm.evidence(_wfeats(e, S[0]), obs_name)
             self.win_ev = self.temper * 2.0 * lp
