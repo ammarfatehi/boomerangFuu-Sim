@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import math
 import sys
 from collections import Counter
@@ -28,7 +27,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 
 from trace_parity import (  # noqa: E402
     REPO, SimCore, unity_vec_to_arena, action_for, adopt_bot_throws, apply_recorded_callback_order, apply_snap_aim,
-    detect_homing_enabled, is_tap_throw, load_window_state, match_discs, owner_slots,
+    detect_homing_enabled, homing_setting, is_tap_throw, load_window_state, match_discs, owner_slots,
 )
 from sim_core_parity import D, _resolve_optional_arena, hold_input_on_death, recording_context  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd  # noqa: E402
@@ -74,7 +73,7 @@ def main() -> None:
         ctx = recording_context(ticks, ad)
         grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
         sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
-        sim.set_homing_enabled(detect_homing_enabled(ticks))
+        homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
         for i in range(max(grant_i, 0), len(ticks) - a.n - 1, a.stride):
             t0 = ticks[i]

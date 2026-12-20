@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 
 from trace_parity import (  # noqa: E402
-    REPO, SimCore, action_for, apply_snap_aim, detect_homing_enabled, is_tap_throw, load_window_state, owner_slots,
+    REPO, SimCore, action_for, apply_snap_aim, detect_homing_enabled, homing_setting, is_tap_throw, load_window_state, owner_slots,
     unity_vec_to_arena,
 )
 from sim_core_parity import D, _resolve_optional_arena, hold_input_on_death, recording_context  # noqa: E402
@@ -181,7 +181,7 @@ def main() -> None:
         ctx = recording_context(ticks, ad)
         geo = geometry(ad)
         sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
-        sim.set_homing_enabled(detect_homing_enabled(ticks))
+        homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
         for i in range(1, len(ticks) - 1, a.stride):
             pa_t, b_t = ticks[i], ticks[i + 1]

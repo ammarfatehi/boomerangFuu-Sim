@@ -524,10 +524,47 @@ def is_tap_throw(pa_p: dict, pb_p: dict) -> bool:
     )
 
 
-def detect_homing_enabled(ticks: list[dict]) -> bool:
+def _homing_blockers(ad: dict | None) -> list[dict]:
+    """Shapes on the obstacle layer for ApplyHoming's line-of-sight Raycast (arena pd): solid walls
+    (every stop of a moving wall, conservatively) and breakable props."""
+    if ad is None:
+        return []
+    out = [w.get("shape", w) for w in ad.get("solid_walls", [])]
+    out += [p_.get("shape", p_) for p_ in ad.get("breakable_props", [])]
+    for mw in ad.get("moving_walls", []):
+        base = ad["solid_walls"][mw["wall_index"]]
+        base = base.get("shape", base)
+        for pos in mw["positions"]:
+            sh = dict(base)
+            if sh.get("type") == "polygon":
+                cx = sum(v["x"] for v in sh["vertices"]) / len(sh["vertices"])
+                cy = sum(v["y"] for v in sh["vertices"]) / len(sh["vertices"])
+                sh["vertices"] = [{"x": v["x"] - cx + pos["x"], "y": v["y"] - cy + pos["y"]} for v in sh["vertices"]]
+            else:
+                sh["cx"], sh["cy"] = pos["x"], pos["y"]
+            out.append(sh)
+    return out
+
+
+def _los_blocked(a_u: list, b_u: list, ad: dict, blockers: list[dict]) -> bool:
+    from bfu_sim.spawn_jitter import _dist_to_shape  # noqa: PLC0415
+    ax, ay = unity_pos_to_arena_pd(float(a_u[0]), float(a_u[1]), ad, wu_per_pd=D)
+    bx, by = unity_pos_to_arena_pd(float(b_u[0]), float(b_u[1]), ad, wu_per_pd=D)
+    n = max(2, int(math.hypot(bx - ax, by - ay) / 0.05))
+    for k in range(1, n):
+        x, y = ax + (bx - ax) * k / n, ay + (by - ay) * k / n
+        if any(_dist_to_shape(x, y, sh) <= 0.0 for sh in blockers):
+            return True
+    return False
+
+
+def detect_homing_enabled(ticks: list[dict], ad: dict | None = None) -> bool:
     """Infer MatchSettings.homingEnabled from unbounced, non-spinning Throwing discs passing
     within homingRadius of an enemy in the dot > 0.75 homing cone (Disc.cs:942-979).
+    ApplyHoming only pushes with a clear Raycast to the target (Disc.cs:972), so with the arena
+    given, a straight flight past a target behind a wall is no evidence (r2_LevelMaze t109).
     Scripted scenarios (physics_tests.py, director.py) record with homing=False."""
+    blockers = _homing_blockers(ad)
     homing_votes = 0
     straight_votes = 0
     first_td: dict[int, list[float]] = {}
@@ -555,6 +592,7 @@ def detect_homing_enabled(ticks: list[dict]) -> bool:
             ux, uy = vx / sp, vy / sp
             ap = float(d.get("aim_power", 0.0))
             best = None
+            best_pos = None
             for p in a.get("players", []):
                 if p.get("state") != "Alive" or p["id"] == d["owner_id"] or p.get("is_dashing"):
                     continue
@@ -565,15 +603,77 @@ def detect_homing_enabled(ticks: list[dict]) -> bool:
                     lat = (rx * (-uy) + ry * ux) / dist
                     if proj > 0.78 and abs(lat) > 0.15 and (best is None or dist < best[0]):
                         best = (dist, 1.0 if lat > 0 else -1.0)
+                        best_pos = p["pos"]
             if best is not None:
                 turn = (vnx * (-uy) + vny * ux) / spn * best[1]
                 if turn > 0.015:
                     homing_votes += 1
-                elif abs(turn) < 0.005:
+                elif abs(turn) < 0.005 and not (blockers and _los_blocked(d["pos"], best_pos, ad, blockers)):
                     straight_votes += 1
     if homing_votes + straight_votes == 0:
         return True
     return homing_votes >= straight_votes
+
+
+def detect_homing_by_sim(sim: SimCore, ticks: list[dict], ad: dict, ctx, max_tests: int = 40) -> bool:
+    """MatchSettings.homingEnabled, decided by replaying disc launch ticks one tick each with
+    homing on and off: a homed first FixedUpdate (Disc.ApplyHoming, Disc.cs:942-979) is exact
+    only with the right setting. The trajectory vote (detect_homing_enabled) misses most homing:
+    Disc velocity is clamped back to its old magnitude, and AI throws aim straight at the target.
+    With no launch telling them apart: on (the game's default). Leaves the sim's setting unchanged."""
+    on_votes = off_votes = tests = 0
+    for i in range(1, len(ticks) - 1):
+        if tests >= max_tests:
+            break
+        a, b = ticks[i], ticks[i + 1]
+        if a.get("game_state") != "Playing" or b["tick"] != a["tick"] + 1 or "interp_factor" not in b:
+            continue
+        prev_ids = {d["id"] for d in a.get("discs", [])}
+        launches = [d for d in b.get("discs", []) if d["id"] not in prev_ids
+                    and str(d.get("spawn_source", "")).startswith("ThrowDisc") and d.get("spawn_tick") == b["tick"]]
+        if not launches:
+            continue
+        tests += 1
+        errs = {}
+        for hom in (True, False):
+            sim.set_homing_enabled(hom)
+            loaded = load_window_state(sim, a, ad, ticks, i, ctx)
+            act = np.zeros((6, 5), dtype=np.float32)
+            for pb in b["players"]:
+                pa_p = a["players"][pb["slot"]]
+                act[pb["slot"]] = action_for(pa_p, pb, ad)
+                if is_tap_throw(pa_p, pb):
+                    sim.debug_set_player_fields(pb["slot"], {"prev_throw_hold": True})
+                apply_snap_aim(sim, pa_p, pb, ad, ticks[i - 1]["players"][pb["slot"]], b.get("interp_factor"))
+            sim.debug_set_step_timing(float(b["interp_factor"]), float(b.get("update_dt_sum", -1.0)))
+            sim.step(act)
+            snap = sim.get_snapshot()
+            known = {slot_ + 1 for slot_, _, _ in loaded}
+            slots = owner_slots(b)
+            e = 0.0
+            for rb in launches:
+                ow = slots.get(int(rb["owner_id"]))
+                cand = [x for x in snap["boomerangs"] if x["id"] not in known and x["owner_id"] == ow]
+                if not cand:
+                    e += 99.0
+                    continue
+                rvx, rvy = unity_vec_to_arena(rb["vel"][0], rb["vel"][1], ad, scale=1.0 / D)
+                e += min(math.hypot(x["vx"] - rvx, x["vy"] - rvy) * D for x in cand)
+            errs[hom] = e
+        if errs[True] < 0.01 and errs[False] > 0.05:
+            on_votes += 1
+        elif errs[False] < 0.01 and errs[True] > 0.05:
+            off_votes += 1
+    # Dec 15/17 recordings: 112 launches decide "on", 6 "off" (noise); none decide a file "off".
+    return on_votes >= off_votes
+
+
+def homing_setting(sim: SimCore, ticks: list[dict], ad: dict, ctx) -> bool:
+    """Set and return the recording's homing setting (see detect_homing_by_sim)."""
+    hom = detect_homing_by_sim(sim, ticks, ad, ctx) if len(ticks) > 2 and "interp_factor" in ticks[1] \
+        else detect_homing_enabled(ticks, ad)
+    sim.set_homing_enabled(hom)
+    return hom
 
 
 def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
@@ -668,7 +768,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
         ctx = recording_context(ticks, ad)
         grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
         sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
-        sim.set_homing_enabled(detect_homing_enabled(ticks))
+        homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
         for i in range(0, len(ticks) - n - 1, stride):
             if windows >= max_windows:
