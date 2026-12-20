@@ -6436,7 +6436,10 @@ impl SimWorld {
         if idx >= NUM_PLAYERS {
             return false;
         }
-        let r = self.constants.movement.player_radius;
+        // Box2D contacts rest up to 3 * linearSlop (0.015 wu) inside the polygon skin: the TOI cast
+        // stops there (toi_cast_shape) and CheckForSquishing only pushes out past R. Count only
+        // penetration deeper than that as overlap.
+        let r = self.constants.movement.player_radius - 0.015 / self.world_scale();
         self.overlaps_any_solid_wall(self.players[idx].x, self.players[idx].y, r)
     }
 
