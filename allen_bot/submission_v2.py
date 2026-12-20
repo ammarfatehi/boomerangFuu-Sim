@@ -128,6 +128,7 @@ class AllenBotV2:
         frame_skip: int = 2,
         greedy: bool = True,
         seed: int = 0,
+        temperature: float = 1.0,
     ) -> None:
         self.w: dict[str, np.ndarray] = {}
         with np.load(weights_path) as w:
@@ -137,6 +138,7 @@ class AllenBotV2:
                 self.w[k] = np.ascontiguousarray(v.T) if k.endswith(".weight") and v.ndim == 2 else np.ascontiguousarray(v)
         self.frame_skip = int(frame_skip)
         self.greedy = bool(greedy)
+        self.temperature = max(float(temperature), 1e-3)  # D74: sampled play (greedy=False) at this temperature
         self.seed = int(seed)
 
         # Static arena cache keyed by arena_id so repeated rounds compile ArenaWalls once
@@ -341,7 +343,8 @@ class AllenBotV2:
             if self.greedy:
                 out.append(int(np.argmax(lg)))
             else:
-                p = np.exp(lg - lg.max())
+                z = lg / self.temperature
+                p = np.exp(z - z.max())
                 cdf = np.cumsum(p)
                 out.append(min(int(np.searchsorted(cdf, self.rng.random() * cdf[-1], side="right")), n - 1))
         a = np.zeros(5, dtype=np.float32)
