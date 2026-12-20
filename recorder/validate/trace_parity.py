@@ -452,6 +452,12 @@ def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict, pz: dict | None =
         return
     inp = pb.get("inp", {})
     released = bool(inp.get("tr")) or (bool(pa.get("inp", {}).get("th")) and not inp.get("th"))
+    # A stun/pushback that starts this tick cancels a held throw (th 1 -> 0) without any throw or
+    # snap, and the rotation then slerps toward stunnedDirection (r9_LevelMaze t228).
+    stun_start = bool(pb.get("is_stunned")) and not bool(pa.get("is_stunned"))
+    push_restart = float(pb.get("push_timer", 0) or 0) > float(pa.get("push_timer", 0) or 0) + 1e-6
+    if stun_start or push_restart:
+        return
     if not (released or detect_silent_snap(pz, pa, pb, f)):
         return
     d = snap_dir_unity(pb)

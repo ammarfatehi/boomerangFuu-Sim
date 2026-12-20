@@ -2946,12 +2946,16 @@ impl SimWorld {
                         let ts_t = self.players[target_idx].time_scaler;
                         let num2 = ((1.0 / ts_t) * ts_a).max((1.0 / ts_a) * ts_t);
                         let stun_t = if self.players[target_idx].stun_timer > 0.0 { 0.0 } else { 0.325 };
+                        // Player.cs:2447: the victim is pushed away from the attacker's MeleeCollider
+                        // transform (0.3192 wu along its up), not its centre (r9_LevelMaze t228 exact).
+                        let (vdx, vdy) = (tx - mc_x, ty - mc_y);
+                        let vl = (vdx * vdx + vdy * vdy).sqrt().max(1e-5);
                         self.break_shield_with_pushback(
                             target_idx,
                             Some(idx as u8),
                             "slash",
-                            ux * 60.0 * num2,
-                            uy * 60.0 * num2,
+                            vdx / vl * 60.0 * num2,
+                            vdy / vl * 60.0 * num2,
                             0.3,
                             stun_t,
                         );
