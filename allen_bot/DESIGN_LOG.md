@@ -317,3 +317,8 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   (attacker dashes in from 3-6 wu and slashes on tick k): a swing within 2 ticks never dies, later ones do.
   But in play 510 -> 405 (end within 3.0) / 487 (2.2): the nets also dash WITHOUT slashing, the early swing
   whiffs on the invulnerable dasher and is punished. Removed. The dash-slash mixup is ~60% of what is left.
+- Set 2 (D79 cont.): 1000 fresh rounds (seeds 200000.., 125 x 8 opponents): 841 W / 154 L / 5 D.
+  juker .98, d72 .90, d71 .82, d66 .78, juke .86, jukehyb .82, r5 .86, aimbot .71 (26 boomerang deaths).
+- Fix 6: disc incoming and the slash can't be back before it lands -> Mick stood still "pre-aiming" a parry.
+  Now sidestep off the disc line, and dash off it when it is < 0.2 s away (disc_dodge=2). Sidestep alone does
+  nothing (homing): aimbot 89 -> 90 -> 106/125, boomerang deaths 26 -> 25 -> 7; d66 / juke unchanged.

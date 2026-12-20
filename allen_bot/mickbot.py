@@ -65,7 +65,7 @@ class MickBot:
     obs_version = 2
 
     def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = False,
-                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True, edge: float = 3.0) -> None:
+                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True, edge: float = 3.0, disc_dodge: int = 2) -> None:
         self.reach = float(reach)
         self.close_reach = float(close_reach)  # centre-to-centre distance a slash surely hits (lunge + range)
         self.parry_t = float(parry_t)
@@ -76,6 +76,7 @@ class MickBot:
         self.catch_cd = bool(catch_cd)
         self.prev_armed = True
         self.edge = float(edge)  # keep this much clear floor behind us when an enemy is near (0 = off)
+        self.disc_dodge = int(disc_dodge)  # slash can't be back before a disc lands: 1 = walk off its line, 2 = + dash when late
         self.dodge = dodge  # answer to a dash we can't out-swing: 'away' (dash clear), 'hold' (hold a slash at it), 'through' (dash at it)
         self.allow_throw = bool(throw)
         self.seed = seed
@@ -240,6 +241,7 @@ class MickBot:
         # incoming enemy discs (quadratic prediction with the observed per-tick velocity change)
         D = o[95:239].reshape(12, 12)
         t_hit, hit_dir, t_soon = np.inf, None, np.inf
+        hit_p = hit_v = None
         recall = None  # (disc pos, unit dir of its path) of an enemy disc being recalled through us
         epos = {e["pid"]: e["rel"] for e in ens}
         for k in range(12):
@@ -273,6 +275,7 @@ class MickBot:
                 tt = float(_PT[near[0]])
                 if tt < t_hit:
                     t_hit, hit_dir = tt, traj[max(near[0] - 3, 0)]
+                    hit_p, hit_v = p, v
             if float(dist.min()) < 6.0:
                 t_soon = min(t_soon, float(_PT[int(np.argmin(dist))]))
 
@@ -314,6 +317,19 @@ class MickBot:
 
         # 1. PARRY / DODGE
         can_press = armed and not charging and o[11] < 0.5
+        if hit_dir is not None and t_hit < 0.6 and self.disc_dodge and not slashing and (not armed or slash_left > t_hit - DT):
+            # our slash can't be back before the disc lands (mick_loop aimbot/200010: stood still pre-aiming a parry
+            # that could not happen). Get off its line, toward the side we are already on.
+            uv = _n(hit_v)
+            perp = np.array([-uv[1], uv[0]], np.float32)
+            side = perp if float(np.dot(-hit_p, perp)) >= 0.0 else -perp
+            if self.disc_dodge >= 2 and dash_ok and not dashing and o[11] < 0.5 and t_hit < 0.2:
+                for sd in (side, -side):
+                    if self._safe_dash(o, sd):
+                        self.stats["dash_dodge"] += 1
+                        return self._why('1. DISC DASH') or out(sd, dash=True)
+            self.stats["disc_walk"] = self.stats.get("disc_walk", 0) + 1
+            return self._why('1. DISC SIDESTEP') or out(self._repel(o, side))
         if hit_dir is not None and t_hit < 0.45:
             if slash_ok or (can_press and t_hit <= self.parry_t):
                 if t_hit <= self.parry_t:
