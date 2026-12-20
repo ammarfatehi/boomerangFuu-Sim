@@ -32,6 +32,8 @@ DASH_RANGE = 8.5  # an enemy dash (6.6) plus a little: farther than this it can'
 DODGE_WALL = 3.5  # enough room to get off the dasher's line; 6.8 made dodging impossible in the maze (replay 020434)
 HOLD_WIN = 0.25  # start holding slash this long before we think it's back
 STUN_S = 0.35  # clash stun seen in replay: 21 ticks
+AIM_COS = 0.94  # default aim tolerance for a slash (20 deg); out() widens it by distance
+DASH_LOCK_TICKS = 35  # frozen sim: first tick after a dash press on which a slash follows the stick again
 DASH_LOCK = 0.55  # sim CooldownDash: no turning / walking until the dash cooldown ends (measured 34 ticks)
 SLASH_LOS_R = 0.1  # thin line check for slashes: the arc passes gaps a body-wide cast would clip
 STANDOFF = 4.0  # hold this far from an armed enemy that has no opening (their slash reach is ~2.9)
@@ -59,11 +61,12 @@ class MickBot:
     obs_version = 2
 
     def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = False,
-                 throw: bool = False, seed: int = 0) -> None:
+                 throw: bool = False, seed: int = 0, dodge: str = "through") -> None:
         self.reach = float(reach)
         self.close_reach = float(close_reach)  # centre-to-centre distance a slash surely hits (lunge + range)
         self.parry_t = float(parry_t)
         self.emergency_dash = bool(emergency_dash)
+        self.dodge = dodge  # answer to a dash we can't out-swing: 'away' (dash clear), 'hold' (hold a slash at it), 'through' (dash at it)
         self.allow_throw = bool(throw)
         self.seed = seed
         self._nav_cache: dict = {}
@@ -259,20 +262,27 @@ class MickBot:
 
         act = np.zeros(5, np.float32)
 
-        def out(stick, throw=False, dash=False, slash=False):
+        def out(stick, throw=False, dash=False, slash=False, d=None):
+            """d: distance to the enemy this slash is for. The swing is wide up close (frozen sim, idle or
+            strafing target: hits up to 65 deg off-aim at d <= 2.0, 35 deg at 2.5, 25 deg at 3.0), so a
+            point-blank swing must not wait a tick for a perfect aim (mick_loop d72/100001: died waiting)."""
             stick = np.asarray(stick, np.float32)
             self.intent_slash = bool(slash)  # before the aim/lock checks may drop it (hybrid wrappers read this)
             if slash and float(np.linalg.norm(stick)) > 1e-6:
+                tol = AIM_COS if d is None else (0.50 if d <= 2.0 else 0.82 if d <= 2.5 else 0.906 if d <= 3.0 else AIM_COS)
+                # ticks since our dash press, counting this one (my_dash_t is the tick after the press)
+                since_dash = int(round((t - self.my_dash_t) / DT)) + 1
+                # right after our dash the game locks turning and the slash goes where we FACE (frozen sim: a slash
+                # pressed up to 34 ticks after the dash press lunges along the dash; from tick 35 it follows the
+                # stick of the tick before, and that aim tick may be the last locked one).
+                if since_dash < DASH_LOCK_TICKS:
+                    if float(np.dot(o[4:6], _n(stick))) < tol:
+                        slash = False
+                        self.stats["face_wait"] = self.stats.get("face_wait", 0) + 1
                 # the lunge goes along LAST tick's stick: aim one tick first, swing on the next
-                if float(np.dot(_n(self.last_stick), _n(stick))) < 0.94:
+                elif float(np.dot(_n(self.last_stick), _n(stick))) < tol:
                     slash = False
                     self.stats["aim_wait"] = self.stats.get("aim_wait", 0) + 1
-                # right after our dash the game locks turning and the slash goes where we FACE: check facing
-                # (replay 014102: aimed on the last locked tick -> the game dropped the aim -> slashed backwards).
-                # Our aim tick must be after the lock (35 ticks from the press); until then only swing if facing is on target.
-                elif t - DT - self.my_dash_t < DASH_LOCK + DT and float(np.dot(o[4:6], _n(stick))) < 0.94:
-                    slash = False
-                    self.stats["face_wait"] = self.stats.get("face_wait", 0) + 1
             if float(np.linalg.norm(stick)) > 1e-6:
                 self.last_stick = stick.copy()
             act[0:2] = np.clip(stick, -1, 1)
@@ -320,7 +330,7 @@ class MickBot:
                 closing = -float(np.dot(e["vel"], _n(e["rel"])))
                 if closing > 4.0 and e["d"] - closing * 0.1 < self.reach and self._clear(me, me + e["rel"], SLASH_LOS_R):
                     self.stats["slash_counter"] = self.stats.get("slash_counter", 0) + 1
-                    return self._why('1b. COUNTER') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
+                    return self._why('1b. COUNTER') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True, d=e["d"])
 
         # 1c0. DASH BEATS OUR SLASH: their dash will body-slam (stun) us before our slash is back -> swinging
         # back can't work, dash out of its line (replays 012939 / 013652). Only where no wall is within a dash.
@@ -340,6 +350,12 @@ class MickBot:
                         continue  # close + slash (nearly) ready: swing back (1c1), held, instead of burning our dash
                     # dodge to where we end up FARTHEST from their dash's end point: they recover first (they dashed
                     # first), so we must be out of their next dash's reach by then (replays 015312, 020221)
+                    if self.dodge == "hold" and armed and not charging and not slashing:
+                        self.stats["hold_vs_dash"] = self.stats.get("hold_vs_dash", 0) + 1
+                        return self._why('1c0. HOLD VS DASH') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True, d=e["d"])
+                    if self.dodge == "through" or (self.dodge == "hold" and not armed):
+                        self.stats["dash_dodge"] += 1
+                        return self._why('1c0. DASH THROUGH') or out(_n(e["rel"]), dash=True)
                     their_end = e["rel"] + _n(e["vel"]) * max(0.0, (0.2 - (t - self.e_dash_t.get(e["pid"], t))) * DASH_SPEED)
                     best, best_sep = None, -1.0
                     for side in (perp, -perp, _n(perp + away), _n(-perp + away), _n(perp + 2 * away), _n(-perp + 2 * away)):
@@ -361,7 +377,7 @@ class MickBot:
                 aim = _n(e["rel"] + e["vel"] * 0.03)
                 if e["d"] - closing * 0.02 < MEET_DASH:
                     self.stats["slash_vs_dash"] = self.stats.get("slash_vs_dash", 0) + 1
-                    return self._why('1c1. SWING BACK') or out(aim, slash=True)
+                    return self._why('1c1. SWING BACK') or out(aim, slash=True, d=e["d"])
                 if e["d"] < MEET_DASH + 3.0:
                     return self._why('1c1. PRE-AIM') or out(aim)
 
@@ -373,7 +389,7 @@ class MickBot:
                 threat = (not e["dashing"]) and e["d"] < self.reach  # a dasher is invulnerable: a held swing whiffs
                 if threat and self._clear(me, me + e["rel"], SLASH_LOS_R):
                     self.stats["hold_slash"] = self.stats.get("hold_slash", 0) + 1
-                    return self._why('1d. HOLD SLASH') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True)
+                    return self._why('1d. HOLD SLASH') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True, d=e["d"])
 
         # 1c. DASH DODGE: an enemy dash will stun us before our slash is back -> dash out of its line (invulnerable)
         for e in ens:
@@ -507,7 +523,7 @@ class MickBot:
             if slash_ok and self._clear(me, me + e["rel"], SLASH_LOS_R):
                 # meet it: our swing clashes theirs (both survive) or hits them; never worse than running
                 self.stats["slash_meet"] = self.stats.get("slash_meet", 0) + 1
-                return self._why('5. MEET SWING') or out(_n(e["rel"]), slash=True)
+                return self._why('5. MEET SWING') or out(_n(e["rel"]), slash=True, d=e["d"])
             away = sum(-_n(e["rel"]) for e in live_slash)
             return self._why('5. DODGE SWING') or out(self._repel(o, _n(away)))
         if slash_ok and not keep_parry:  # punish: an enemy in slash recovery (or unarmed) -> close in for the kill

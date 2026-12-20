@@ -271,3 +271,29 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   Tests pass: Manager(fixed=X) == plain X action-for-action (3 experts x 3 maps); tapped Mick == standalone
   MickBot fed the executed actions under random switching; determinism. Latency: validator mean 2.02 /
   p95 4.45 / p99 5.4 ms (PASS, thin p95 margin); in-game (nice 19, shared core) mean 3.97, p95 8.8 ms.
+
+## D79 — Mickbot loss loop on the frozen release sim (mick_loop.py, mick_scenarios/) (2026-12-20)
+- Why: hypothesis that scripted Mick can be the best bot if each loss is traced to a cause and fixed. Loop:
+  bench -> cluster losses -> triage one -> fix the rule -> pin a replayable scenario -> bench again.
+- Setup: sim = release/2026-12-20 (fingerprint MATCH) in a separate checkout; event settings as SimBackend
+  (rooms/maze/enclosed, no powerups, combat delay 1.2 s, spawn jitter 1.5, 5400 ticks). One (opponent, seed)
+  fixes arena + seat; all bots deterministic, losses replay exactly. Benchmark: seeds 100000.., 60 rounds x
+  8 opponents (juker d72 d71 d66 juke jukehyb r5 aimbot).
+- Baseline 295/480 round wins: juker .98, d72 .42, d71 .50, d66 .53, juke .58, jukehyb .58, r5 .60, aimbot .72.
+  182 losses: 87 die ~36 ticks after Mick's own 1c0 DASH DODGE (turn-locked next to the enemy), 28 with a
+  ready slash that waited a tick for aim, ~25 stunned, 16 boomerang (10 vs aimbot), 7 out_of_bounds, 3 squished.
+- Measured on the release sim: after a dash press a slash follows the dash direction for 34 ticks, the stick
+  again from tick 35; kill cone of a slash vs distance: <=2.0 wu hits up to 65 deg off-aim, 2.5 -> 35-45 deg,
+  3.0 -> 25-35 deg, 3.4-3.8 -> 15-25 deg (target idle or strafing).
+- Fix 1: out() aim tolerance widens with distance (cos .50 / .82 / .906 at d <= 2.0 / 2.5 / 3.0) and the
+  post-dash lock is counted in ticks (35). 295 -> 304 (within noise on its own).
+- Fix 2: branching 76 lost rounds at the dodge tick against the LIVE opponent: dash toward the dasher wins 29,
+  hold-slash 30, the old away/sideways dodge 0. All rounds, same seeds, 100 x 6 opponents: away 385/600,
+  hold 383, through 416 -> MickBot(dodge="through") is the default ('away' / 'hold' kept as options).
+- After both: 325/480 (juker .98, d72 .63, d71 .58, d66 .70, juke .67, jukehyb .55, r5 .55, aimbot .75).
+- Regression: allen_bot/mick_scenarios/*.npz (seed + both seats' actions; Mick shadows to the cut, then plays
+  live vs the opponent's logged actions; state hash at the cut -> a sim change skips as stale).
+  test_mick_scenarios.py, 4 scenarios, < 1 s. With dodge="away" 2 of the 3 dash scenarios fail (checked).
+  Caveat: the opponent is open-loop after the cut, so a scenario guards the rule, not the round result.
+- Tool notes: actions must be stored float32 (float16 changes the replay); pin from the saved loss record
+  (mick_scenarios/_losses, untracked) because the fixed bot no longer reproduces the loss.
