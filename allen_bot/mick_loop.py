@@ -64,6 +64,9 @@ def make_bot(bot_id: str):
             def act(self, o):
                 return self.b.act(adapt_obs_277(o[None], self.wh), self.wh)[0]
         return _Aim()
+    if bot_id.startswith("commit:"):  # whiffing-committer MickBot variants (allen_bot/committers.py)
+        from allen_bot.committers import make
+        return make(bot_id)
     e = _registry().get(bot_id)
     if e is None:
         raise KeyError(f"unknown bot {bot_id!r} (not in ~/.bfu/bots.json)")
@@ -103,13 +106,15 @@ def layout(seed: int) -> tuple[str, int]:
 class Round:
     """A duel round stepped tick by tick. Seats without a live agent take actions from `script`."""
 
-    def __init__(self, seed: int, agents: dict[int, object], script: np.ndarray | None = None):
+    def __init__(self, seed: int, agents: dict[int, object], script: np.ndarray | None = None, arena: str | None = None):
         from bfu_sim.env import BoomerangFuEnv
         from tournament.backends import call_round_start, wants_map_state
 
         self._wants = wants_map_state
         self.seed = seed
         self.arena, self.seat = layout(seed)
+        if arena is not None:  # match mode: the caller picks the arena and seats
+            self.arena = arena
         self.env = BoomerangFuEnv(arena_id=self.arena, active_players=2, powerups_enabled=False,
                                   combat_delay_at_start_s=1.2)
         self.env.reset(seed=seed, options={"arena_id": self.arena, "active_players": 2, "powerups_enabled": False,
@@ -204,6 +209,31 @@ def play(opp: str, seed: int, trace: bool = False) -> dict:
                 cause=death[3] if death else None, death_tick=death[0] if death else None,
                 mick_kills=sum(1 for k in r.kills if k[1] == seat and k[2] != seat),
                 actions=np.asarray(r.log, np.float32) if trace else None, why=why if trace else None)
+
+
+def play_match(job) -> dict:
+    """A duel match as the tournament runs it (runner.play_match): one arena, the same two bot instances for every
+    round (so a bot that adapts over a match, like BPR+, gets to), seats swapped each round, first to 3 round wins,
+    at most 9 rounds. -> round wins and who took the match."""
+    opp, seed = job
+    arena, _ = layout(seed)
+    bots = {"mick": make_bot("mick"), "opp": make_bot(opp)}
+    w = {"mick": 0, "opp": 0}
+    rows = []
+    for k in range(9):
+        seat = k % 2
+        r = Round(seed + 1009 * k, {seat: bots["mick"], 1 - seat: bots["opp"]}, arena=arena)
+        r.seat = seat
+        while not r.done:
+            r.step(r.acts())
+        out = r.outcome()
+        rows.append(out)
+        if out != "draw":
+            w["mick" if out == "win" else "opp"] += 1
+        if max(w.values()) >= 3:
+            break
+    return dict(opp=opp, seed=seed, arena=arena, rounds=rows, mick=w["mick"], opp_w=w["opp"],
+                match="win" if w["mick"] > w["opp"] else "loss" if w["opp"] > w["mick"] else "draw")
 
 
 def save_loss(rec: dict) -> Path:
@@ -409,6 +439,9 @@ def main() -> None:
     f.add_argument("--all", action="store_true", help="list every loss in the range instead of stopping at the first")
     b = sub.add_parser("bench"); b.add_argument("--opps", default=",".join(DEFAULT_OPPS)); b.add_argument("--n", type=int, default=60)
     b.add_argument("--procs", type=int, default=4); b.add_argument("--start", type=int, default=100000)
+    m = sub.add_parser("match", help="whole matches (first to 3, same bot instances all match)")
+    m.add_argument("--opps", default="bpr"); m.add_argument("--n", type=int, default=40)
+    m.add_argument("--procs", type=int, default=4); m.add_argument("--start", type=int, default=400000)
     t = sub.add_parser("triage"); t.add_argument("opp"); t.add_argument("seed", type=int); t.add_argument("--last", type=int, default=45)
     t.add_argument("--no-search", action="store_true")
     t.add_argument("--saved", action="store_true", help="use the saved loss record (an older MickBot) instead of replaying now")
@@ -450,6 +483,17 @@ def main() -> None:
                   f"({c['win'] / max(len(rs), 1):.2f})  loss causes {causes}", flush=True)
         print("LOSSES", json.dumps([(r["opp"], r["seed"]) for r in R if r["outcome"] == "loss"]))
         print("BENCH", json.dumps(tot))
+    elif a.cmd == "match":
+        for o in a.opps.split(","):
+            with _pool(a.procs) as pool:
+                R = pool.map(play_match, [(o, a.start + i) for i in range(a.n)], chunksize=1)
+            mw, ml_ = sum(r["match"] == "win" for r in R), sum(r["match"] == "loss" for r in R)
+            rw, rl = sum(r["mick"] for r in R), sum(r["opp_w"] for r in R)
+            # round win rate by round number: an opponent that adapts shows up as a falling line
+            by = [(sum(r["rounds"][k] == "win" for r in R if len(r["rounds"]) > k), sum(len(r["rounds"]) > k for r in R)) for k in range(9)]
+            print(f"{o:8s} matches {mw}-{ml_} of {len(R)}  rounds {rw}-{rl} ({rw / max(rw + rl, 1):.2f})  "
+                  f"by round {' '.join(f'{w}/{n}' for w, n in by if n)}", flush=True)
+            print("MATCH LOSSES", json.dumps([(r["opp"], r["seed"], r["arena"], r["rounds"]) for r in R if r["match"] != "win"]))
     elif a.cmd == "triage":
         rec = load_loss(a.opp, a.seed) if a.saved else play(a.opp, a.seed, trace=True)
         if rec["outcome"] == "loss":

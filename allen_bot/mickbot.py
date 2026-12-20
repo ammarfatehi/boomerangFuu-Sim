@@ -50,6 +50,7 @@ B_VEL = 38.4484
 P_VEL = 33.0277
 TAP_SPEED = 25.6323
 DT = 1.0 / 60.0
+WORLD_SCALE = 1.7556  # world units per arena unit (player diameter)
 CATCH_CD = 0.1 + 2 * DT  # slash cooldown after catching a disc (sim: slash_cd = 0.1, usable the tick after it clears)
 RAY_ANG = np.arange(16) * (2 * np.pi / 16)
 RAY_DIRS = np.stack([np.cos(RAY_ANG), np.sin(RAY_ANG)], axis=1).astype(np.float32)
@@ -65,7 +66,7 @@ class MickBot:
     obs_version = 2
 
     def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = False,
-                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True, edge: float = 3.0, disc_dodge: int = 2, edge_cone: int = 1, edge_d: float = 8.0) -> None:
+                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True, edge: float = 3.0, disc_dodge: int = 2, edge_cone: int = 1, edge_d: float = 8.0, portal: int = 2, zone_m: float = 2.0, evade: str = "", evade_d: float = 4.2, evade_dash: float = 1.5, swing_reach: float = 0.5, zone_slam: int = 0) -> None:
         self.reach = float(reach)
         self.close_reach = float(close_reach)  # centre-to-centre distance a slash surely hits (lunge + range)
         self.parry_t = float(parry_t)
@@ -78,6 +79,16 @@ class MickBot:
         self.edge = float(edge)  # keep this much clear floor behind us when an enemy is near (0 = off)
         self.disc_dodge = int(disc_dodge)  # slash can't be back before a disc lands: 1 = walk off its line, 2 = + dash when late
         self.edge_cone, self.edge_d = int(edge_cone), float(edge_d)
+        # teleportals (Maze): 1 = see a dash / disc that is about to come out of a portal as coming from that portal,
+        # 2 = + walk through a portal when that is the short way to the target, 0 = off
+        self.portal = int(portal)
+        self.zone_slam = int(zone_slam)
+        self.swing_reach = float(swing_reach)  # sudden death, >= 0: only swing back at a dash whose line passes within SLAM_R + this
+        self.evade, self.evade_d = str(evade), float(evade_d)
+        self.evade_dash = float(evade_dash)  # not a swing within this long after their dash: a dash-slash reaches us (nets)
+        self.zone_m = float(zone_m)  # sudden death: stay this far inside the shrinking boundary (0 = off)
+        self.portals: list = []
+        self._ghosts: list = []
         self.dodge = dodge  # answer to a dash we can't out-swing: 'away' (dash clear), 'hold' (hold a slash at it), 'through' (dash at it)
         self.allow_throw = bool(throw)
         self.seed = seed
@@ -106,6 +117,7 @@ class MickBot:
         self.prev_armed = True
         self.prev_dashing = False
         self.e_slash_t: dict[int, float] = {}
+        self.e_slash_d: dict[int, float] = {}  # distance at which their current swing started
         self.e_dash_t: dict[int, float] = {}
         self.e_prev: dict[int, tuple[bool, bool]] = {}
         self.throw_phase = 0  # 0 idle, 1 holding (release next tick)
@@ -127,6 +139,23 @@ class MickBot:
             self._grid_cache[aid] = MapGrid([map_info])
             self._walls_cache[aid] = ArenaWalls.from_map_info(map_info)
         self.nav, self.grid, self.walls = self._nav_cache[aid], self._grid_cache[aid], self._walls_cache[aid]
+        self.portals = []
+        for tp in (map_info.get("teleportals") or []) if self.portal else []:
+            sh = tp.get("shape") or {}
+            if sh.get("type") != "obb":
+                continue
+            # frozen sim: a body / disc that moves into the portal face jumps to exit + up * (r + thickness) and keeps
+            # its velocity; the way in is along the exit's `up` (Maze: in at the right moving +x, out at the left moving +x)
+            n = _n(np.array([tp["exit_up_x"], tp["exit_up_y"]], np.float32))
+            ang = float(sh.get("angle_rad", 0.0))
+            ax = np.array([np.cos(ang), np.sin(ang)], np.float32)
+            hw, hh = float(sh["half_w"]), float(sh["half_h"])
+            if abs(float(np.dot(ax, n))) > 0.7:  # the long side must lie across the way in
+                ax, hw, hh = np.array([-ax[1], ax[0]], np.float32), hh, hw
+            c = np.array([sh["cx"], sh["cy"]], np.float32)
+            ex = np.array([tp["exit_x"], tp["exit_y"]], np.float32)
+            self.portals.append(dict(c=c, n=n, ax=ax, hw=hw, hh=hh,
+                                     X=ex + n * (PLAYER_R + float(tp.get("exit_thickness", 0.55)) / WORLD_SCALE)))
         self.map_state = None
         self.reset()
 
@@ -154,9 +183,48 @@ class MickBot:
         f, _, _ = self.nav.biased_feats(np.zeros(1, np.int64), raw[None], pb=pb[None], mw=mw[None])
         return f[0]
 
+    def _portal_hit(self, q: np.ndarray, u: np.ndarray, r: float, reach: float):
+        """A circle of radius r at q moving along unit u: the first portal it enters within `reach` ->
+        (travel to the portal, portal), else None."""
+        best = None
+        for tp in self.portals:
+            un = float(np.dot(u, tp["n"]))
+            if un < 0.2:
+                continue
+            e0 = tp["c"] - tp["n"] * (tp["hh"] + r)
+            s_ = float(np.dot(e0 - q, tp["n"])) / un
+            if s_ < -0.05 or s_ > reach:
+                continue
+            if abs(float(np.dot(q + u * s_ - e0, tp["ax"]))) > tp["hw"] + 0.5 * r:
+                continue
+            if best is None or s_ < best[0]:
+                best = (max(s_, 0.0), tp)
+        return best
+
+    def _portal_route(self, me: np.ndarray, q: np.ndarray, d: float, margin: float = 3.0):
+        """Walking direction into a portal when me -> portal + exit -> q (both in clear sight) is shorter than the
+        straight line to q by `margin`; else None."""
+        best, best_len = None, d - margin
+        for tp in self.portals:
+            e0 = tp["c"] - tp["n"] * (tp["hh"] + PLAYER_R)
+            if float(np.dot(e0 - me, tp["n"])) < 0.0:
+                continue  # behind its face
+            # line up in front of the face first (the opening is only ~0.6 wider than a body), then walk in
+            off = float(np.dot(me - e0, tp["ax"]))
+            front = e0 - tp["n"] * 1.2
+            lined = abs(off) < 0.35
+            total = float(np.linalg.norm(e0 - me) + np.linalg.norm(q - tp["X"]))
+            if total < best_len and (lined or self._clear(me, front, PLAYER_R)) and self._clear(tp["X"], q, PLAYER_R):
+                best, best_len = (tp["n"] - tp["ax"] * off if lined else _n(front - me)), total
+        return best
+
     def _clear(self, a: np.ndarray, b: np.ndarray, radius: float) -> bool:
         if self.walls is None:
             return True
+        for g, X in self._ghosts:  # b is the image of something coming out of a portal: the sight line is exit -> us
+            if float(np.linalg.norm(b - g)) < 1.0:
+                a, b = X, a
+                break
         d = b - a
         L = float(np.linalg.norm(d))
         if L < 1e-4:
@@ -203,6 +271,7 @@ class MickBot:
         # enemies
         E = o[15:95].reshape(5, 16)
         ens = []
+        self._ghosts = []
         for k in range(5):
             if E[k, 4] < 0.5:
                 continue
@@ -211,6 +280,7 @@ class MickBot:
             ps, pd = self.e_prev.get(pid, (False, False))
             if sl and not ps:
                 self.e_slash_t[pid] = t
+                self.e_slash_d[pid] = float(np.linalg.norm(E[k, 0:2] * self.size))
                 near_me = float(np.linalg.norm(E[k, 0:2] * self.size)) < self.reach + 2.5 and armed
                 self.e_ready[pid] = t + (CLASH_CD if near_me else SLASH_CD)
             if ps and not sl and t - self.e_slash_t.get(pid, -9.0) < SLASH_FULL:
@@ -227,6 +297,18 @@ class MickBot:
             e_slash_left = max(0.0, self.e_ready.get(pid, -9.0) - t)
             e_dash_left = max(0.0, DASH_CD - (t - self.e_dash_t.get(pid, -9.0)))
             e_armed = E[k, 7] > 0.5
+            if da and self.portals and float(np.linalg.norm(vel)) > 8.0:
+                # its dash runs into a portal: it comes out of the exit with the same velocity. Stand it where the
+                # same straight run would start from, behind the exit, so every dash rule below sees the real threat
+                n_ = int(round((t - self.e_dash_t.get(pid, t)) / DT)) + 1
+                rem = float(DASH_CUM[-1] - DASH_CUM[min(n_, len(DASH_CUM) - 1)])
+                u_ = _n(vel)
+                ph = self._portal_hit(me + rel, u_, PLAYER_R, rem)
+                if ph is not None:
+                    g = ph[1]["X"] - u_ * ph[0]
+                    self._ghosts.append((g, ph[1]["X"]))
+                    rel = (g - me).astype(np.float32)
+                    self.stats["portal_dash"] = self.stats.get("portal_dash", 0) + 1
             ens.append(dict(face=E[k, 5:7].copy(), rel=rel, vel=vel, d=float(np.linalg.norm(rel)), armed=e_armed,
                             charging=E[k, 8] > 0.5, slashing=sl, dashing=da, stunned=E[k, 12] > 0.5,
                             sl_left=e_slash_left, da_left=e_dash_left, pid=pid,
@@ -270,6 +352,14 @@ class MickBot:
                 continue
             a = D[k, 4:6] * B_VEL * 60.0
             traj = p[None] + v[None] * _PT[:, None] + 0.5 * a[None] * (_PT[:, None] ** 2)
+            if self.portals:
+                # a disc keeps its velocity through a portal: past the face its path continues from the exit
+                sp = float(np.linalg.norm(v))
+                ph = self._portal_hit(me + p, v / sp, DISC_R, sp * float(_PT[-1]))
+                if ph is not None:
+                    after = _PT > ph[0] / sp
+                    traj = np.where(after[:, None], traj + (ph[1]["X"] - (me + p + v / sp * ph[0]))[None], traj)
+                    self.stats["portal_disc"] = self.stats.get("portal_disc", 0) + 1
             dist = np.linalg.norm(traj, axis=1)
             near = np.nonzero(dist < PLAYER_R + DISC_R + 0.45)[0]
             if near.size:
@@ -303,6 +393,8 @@ class MickBot:
                 elif float(np.dot(_n(self.last_stick), _n(stick))) < tol:
                     slash = False
                     self.stats["aim_wait"] = self.stats.get("aim_wait", 0) + 1
+            if not self.intent_slash and self.zone_m > 0.0:  # not on the aim tick of a swing either
+                stick = self._in_zone(o, stick)
             if float(np.linalg.norm(stick)) > 1e-6:
                 self.last_stick = stick.copy()
             act[0:2] = np.clip(stick, -1, 1)
@@ -354,6 +446,59 @@ class MickBot:
             side = perp if float(np.dot(-p, perp)) >= 0.0 else -perp  # the side of the line we already are on
             self.stats["recall_dodge"] = self.stats.get("recall_dodge", 0) + 1
             return self._why('1a. RECALL DODGE') or out(side)
+
+        # 0z. DASH INTO THE BOX: sudden death, we are outside the boundary and an armed enemy holds it. Walking in
+        # runs into their swing; the clash knocks us ~2.6 back out, again and again, until the out-of-bounds
+        # timer kills us (mick_loop commit:reach/600001, 43 of 53 losses). A dash can't be slashed: land inside.
+        if self.zone_m > 0.0 and dash_ok and not dashing and o[11] < 0.5 and not slashing:
+            lo_, hi_ = o[271:273] * half, o[273:275] * half
+            pos_ = o[0:2] * half
+            shrunk = o[275] > 0.5 or float(np.min((hi_ - lo_) / self.size)) < 0.97
+            outside = bool(np.any(pos_ < lo_) or np.any(pos_ > hi_))
+            if shrunk and outside and any(e["armed"] and e["d"] < 8.0 for e in ens):
+                diag_ = float(np.hypot(*self.size))
+                best, best_s, best_pid = None, -1e9, -1
+                cands = [(RAY_DIRS[k], k, -1) for k in range(16)]
+                if self.zone_slam:  # through the gatekeeper: a body-slam stuns it for longer than our own lock
+                    cands += [(_n(e["rel"]), int(np.argmax(RAY_DIRS @ _n(e["rel"]))), e["pid"]) for e in ens if e["armed"] and 1.2 < e["d"] < 5.0]
+                for dr, k, spid in cands:
+                    travel = min(float(DASH_CUM[-1]), float(o[239 + 2 * k]) * diag_ - PLAYER_R - 0.05)
+                    if float(o[240 + 2 * k]) * diag_ < travel + 1.0:
+                        continue  # water / pit on the way
+                    land = pos_ + dr * travel
+                    inm = float(np.min(np.minimum(land - lo_, hi_ - land)))  # how far inside the box we land
+                    if inm < 0.4:
+                        continue
+                    sep = min(float(np.linalg.norm(e["rel"] - dr * travel)) for e in ens)
+                    sc = min(inm, 1.5) + 0.3 * min(sep, 4.0) + (10.0 if spid >= 0 else 0.0)
+                    if self.zone_slam >= 2 and spid < 0:
+                        continue  # slam or nothing: walk on
+                    if sc > best_s:
+                        best, best_s, best_pid = dr.copy(), sc, spid
+                if best is not None:
+                    self.stats["zone_dash"] = self.stats.get("zone_dash", 0) + 1
+                    if best_pid >= 0:
+                        self.slam_until, self.slam_pid = t + 0.3 + SLAM_STUN, best_pid
+                    return self._why('0z. DASH INTO THE BOX') or out(best, dash=True)
+
+        # 1b0. EVADE: a swing STARTED from beyond evade_d falls short if we back off (one started inside ~3.6 can't
+        # be walked out of: evading those lost 99 of 100 to commit:early). Step out
+        # of it and punish the recovery (0.66 s) instead of clashing with it (clash -> both back off -> repeat
+        # until sudden death: mick_loop commit:early/600001)
+        if self.evade:
+            for e in ens:
+                age = t - self.e_slash_t.get(e["pid"], -9.0)
+                if e["slashing"] and not e["dashing"] and age < 0.24 and e["d"] < 5.5 \
+                        and self.e_slash_d.get(e["pid"], 0.0) > self.evade_d \
+                        and self.e_slash_t.get(e["pid"], 0.0) - self.e_dash_t.get(e["pid"], -9.0) > self.evade_dash \
+                        and float(np.dot(e["face"], -_n(e["rel"]))) > 0.5:
+                    back = -_n(e["rel"])
+                    perp = np.array([-back[1], back[0]], np.float32)
+                    if float(np.dot(perp, self.last_stick)) < 0:
+                        perp = -perp
+                    dirn = back if self.evade == "back" else perp if self.evade == "side" else _n(back + perp)
+                    self.stats["evade"] = self.stats.get("evade", 0) + 1
+                    return self._why('1b0. EVADE') or out(self._repel(o, dirn))
 
         # 1b. COUNTER: an enemy dashing / lunging at us will reach us -> slash at it (parries their slash, or hits them)
         if can_press:
@@ -416,6 +561,13 @@ class MickBot:
                 if e["d"] < self.meet_d and age >= self.meet_age and los and closing <= 8.0:
                     self.stats["meet_dash_end"] = self.stats.get("meet_dash_end", 0) + 1
                     return self._why('1c1. MEET DASH END') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True, d=e["d"])
+            # a dash that passes us by (e.g. into the sudden-death box) can't be hit and leaves us on cooldown for
+            # their follow-up (box.py: 13 of 41 box losses to commit:early, 17 of 43 to commit:reach)
+            # Only in sudden death: everywhere else a near-miss dash is a net's dash-slash and must be met
+            # (gating it always: 417 -> 360 of 500 vs the nets).
+            if self.swing_reach >= 0.0 and (o[275] > 0.5 or float(np.min((o[273:275] - o[271:273]) * 0.5)) < 0.97) \
+                    and not self._dash_reaches(e, t, margin=self.swing_reach):
+                continue
             if closing > 8.0 and (self._clear(me, me + e["rel"], SLASH_LOS_R) or (self.meet >= 2 and e["d"] < 2.3)):
                 aim = _n(e["rel"] + e["vel"] * 0.03)
                 if e["d"] - closing * 0.02 < self.meet_dash:
@@ -608,8 +760,38 @@ class MickBot:
                     return self._why('5. STANDOFF') or out(self._repel(o, -want))
             # slash ready: step in; the kill-slash rule swings as soon as they are in sure reach
             return self._why('5. ENGAGE') or out(self._repel(o, want, soft=True))
+        if self.portal >= 2 and tgt is not None and self.portals and not zone_run:
+            via = self._portal_route(me, me + tgt["rel"], tgt["d"])
+            if via is not None:
+                self.stats["portal_route"] = self.stats.get("portal_route", 0) + 1
+                return self._why('5. PORTAL') or out(self._repel(o, via, soft=True))
         d = _n(r[1:3]) if float(np.linalg.norm(r[1:3])) > 1e-6 else (self._route_dir(o, tgt))
         return self._why('5. MOVE') or out(self._repel(o, d, soft=True))
+
+    def _in_zone(self, o: np.ndarray, stick: np.ndarray) -> np.ndarray:
+        """Sudden death: the boundary box shrinks to ~5.7 wide and kills whoever is outside. Backing off from a
+        fight ignored it (mick_loop commit:early/600001: retreated out of the box after every clash and died
+        there, 53 of 60 losses). Once the shrink has started the nav knows the final box: while our body is not
+        inside it, every move that is not a swing follows the walking route into it. Inside, a move within
+        zone_m of the live edge gets its component across that edge turned inward."""
+        half = self.size * 0.5
+        lo, hi = o[271:273] * half, o[273:275] * half
+        if o[275] < 0.5 and float(np.min((hi - lo) / self.size)) > 0.97:
+            return stick
+        r = self._route(o)
+        if r[0] > 0.5 and r[3] > 1e-4 and float(np.linalg.norm(r[1:3])) > 1e-6:
+            self.stats["zone_route"] = self.stats.get("zone_route", 0) + 1
+            return _n(r[1:3])
+        pos = o[0:2] * half
+        m = np.minimum(self.zone_m if o[275] > 0.5 else 0.6 * self.zone_m, 0.3 * (hi - lo))
+        s = np.array(stick, np.float32)
+        hit = False
+        for k in (0, 1):
+            if pos[k] < lo[k] + m[k]:
+                s[k], hit = 1.0, True
+            elif pos[k] > hi[k] - m[k]:
+                s[k], hit = -1.0, True
+        return _n(s) if hit else stick
 
     def _why(self, w):
         self.why = w

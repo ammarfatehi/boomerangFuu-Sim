@@ -380,3 +380,28 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   **.44 commit:early** (Juker rounds .05). Mick now covers commit:reach itself, so lose-shift only costs: default `shift=0`
   (BPR == Mick) and the submission spec is `allen_bot/mickbot.py:MickBot`.
 - BPR solo fast path: check_bot p95 6.2 -> 1.4 ms.
+
+## D80 (2026-12-20) MickBot: portals, sudden death, committers, BPR+ / FFA checks (frozen release sim)
+
+- **Portals (Maze only), `portal` knob (default 2).** A dash / disc heading into a portal is seen as coming out of the
+  exit (velocity is kept); MickBot walks through a portal when me->portal + exit->target is 3+ shorter than the
+  straight line. Direct sim tests (test_mick_scenarios.py `test_portal_*`): route reaches the enemy in ~45 ticks
+  instead of ~95; a charged throw through the portal that killed a standing MickBot is parried. Benchmarks flat
+  (teleports in 17 of 328 Maze rounds): d72/d71/juke x200 portal 0/1/2 = 497/494/495.
+- **Sudden death, `zone_m`.** The "5:1" loss to commit:early / commit:reach was not combat: clash -> both back off ~9
+  -> repeat until the boundary shrinks, and MickBot backed out of the box (53 of 60 losses). Now: once the shrink
+  starts every non-swing move follows the nav route into the final box (`_in_zone`); outside the box with an armed
+  enemy holding it, dash in (`0z. DASH INTO THE BOX`: a clash at the edge knocked us back out until the OOB timer
+  killed us, 43 of 53 losses to commit:reach); in sudden death don't swing back at a dash that passes us by
+  (`swing_reach`; gating it everywhere cost 417 -> 360 of 500 vs the nets).
+- **Rejected.** `evade` (back off from a swing started beyond evade_d): 93% vs commit:reach but only because its long
+  swings are badly aimed; -17/500 vs the nets, 1/100 vs commit:early below 3.7, and a human's swing first seen at
+  4.15 killed the retreating bot (replay 20261220_143340_rooms). Off by default. `close_in` (swing first at a walker
+  inside 3.6): no change, removed. `zone_slam` (dash into the gatekeeper): no change, off.
+- **State.** commit:early 35W/60L/5D -> ~50/45/5, commit:reach 35/62/3 -> ~40/55/5 (the commit bots subclass MickBot,
+  so they get every fix: a near mirror). tools_mick/box.py: 41 of 44 remaining slash losses are in the final box;
+  after `swing_reach` they are our own dash into the box being punished in its 22-tick lock (26) and lost
+  ready-vs-ready exchanges (11). Set 2 (1000 rounds): 858 -> 856 (3 Juker wins became draws).
+- **BPR+.** MickBot beat BPR+ 33-7 in first-to-3 matches (`mick_loop match`), 161/200 single rounds (before the other
+  session's later BPR+ changes; 103/84/13 after). FFA (tools_mick/ffa.py, 60 matches x 5 rounds): BPR+'s FFA expert is
+  MickBot, identical results with the same fillers (1.14 vs 1.13 kills/round at 4p, 1.15 at 6p).
