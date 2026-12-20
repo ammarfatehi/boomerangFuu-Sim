@@ -40,7 +40,8 @@ TYPES = ("net", "mick", "juker")  # bpr_fit.TYPES order; index 3 = unknown
 NT = 4
 # P(round win | expert, type): D77 sel_eval matrix (450-750 rounds per cell); net type = mean of d71/d64/d66.
 #            type: net    mick   juker
-PERF = {"net": (0.521, 0.520, 0.227), "mick": (0.501, 0.485, 0.992), "juker": (0.802, 0.024, 0.501)}
+# 2026-12-20 re-measured with the loss-loop Mick (e021835) and the D73 net (league r3 final), 100 first-to-3 matches/cell
+PERF = {"net": (0.540, 0.240, 0.200), "mick": (0.770, 0.500, 0.984), "juker": (0.800, 0.016, 0.501)}
 PERF_M = np.array([PERF[e] for e in EXPERTS])  # (NE, 3)
 LOG_PRIOR = np.log(np.array([0.4, 0.25, 0.25, 0.1]))
 STEP = 30
@@ -81,9 +82,9 @@ class BPR:
 
     def __init__(self, weights: str | None = None, seed: int = 0, midround: bool = True, forget: bool = True,
                  half: float = 2.5, window: float = 2.5, temper: float = 0.35, w_out: float = 0.5,
-                 p_juker: float = 0.9, p_juker2: float = 0.98, p_back: float = 0.6, p_net: float = 0.8,
-                 p_net2: float = 0.95, net_arm: bool = True, vol_guard: bool = True, model: str | None = None,
-                 first_to: int = 3, ffa_rounds: int = 5, ffa: str = "mick", ffa_weights: str | None = None) -> None:
+                 p_juker: float = 2.0, p_juker2: float = 2.0, p_back: float = 0.6, p_net: float = 0.8,
+                 p_net2: float = 0.95, net_arm: bool = False, vol_guard: bool = True, model: str | None = None,
+                 first_to: int = 3, ffa_rounds: int = 5, ffa: str = "mick", ffa_weights: str | None = None, shift: int = 2, shift_order: str = "jn") -> None:
         from allen_bot.selector import OutcomeModel
         self.bank = ExpertBank(ffa_weights or weights, seed)
         self.sm = StyleModel(model or MODEL)
@@ -96,6 +97,8 @@ class BPR:
         self.p_juker, self.p_juker2, self.p_back = float(p_juker), float(p_juker2), float(p_back)
         self.p_net, self.p_net2, self.net_arm = float(p_net), float(p_net2), bool(net_arm)
         self.vol_guard = bool(vol_guard)
+        self.shift_order = [{"n": NET, "j": JUKER, "m": MICK}[c] for c in ("m" + shift_order)]
+        self.shift = int(shift)  # lose-shift: an arm down by this many rounds in the match hands over (0 = off)
         self.first_to, self.ffa_rounds = int(first_to), int(ffa_rounds)
         self.ffa = EXPERTS.index(ffa)
         self.size = np.array([32.0, 32.0], np.float32)
@@ -117,6 +120,8 @@ class BPR:
         self.resets = 0
         self.vetoes = 0
         self.vetoes_net = 0
+        self.arm_bal = [0, 0, 0]  # rounds won - lost per controlling expert, this match
+        self.forced = None
         self.flips = 0  # confident MAP type changes this match (volatility guard)
         self.map_t = None
 
@@ -141,6 +146,8 @@ class BPR:
     def want_net(self, b) -> bool:
         """Mick-type opponents (incl. whiffing committers): the net beats Mick there (.52 vs .46 vs Mick,
         .56 vs .25 vs commit:early). Never while a juker-type is plausible (net .07 vs Juker)."""
+        if self.forced is not None:
+            return self.forced == NET
         if self.volatile():
             return False
         if not self.net_arm or self.vetoes_net >= 2 or b[3] > 0.5:
@@ -163,6 +170,8 @@ class BPR:
             self.map_t = m
 
     def choose(self, b, cur):
+        if self.forced is not None:
+            return MICK if (self.forced == NET and self.net_fed < 12) else self.forced
         if b[3] > 0.5 or self.volatile():
             return MICK
         bk = b[:3] / max(b[:3].sum(), 1e-9)
@@ -238,6 +247,10 @@ class BPR:
                         self.vetoes_net += 1
                 else:
                     self.W += 1
+                self.arm_bal[e] += -1 if p_died >= 0.5 else 1
+                if self.shift and self.arm_bal[e] <= -self.shift and (self.forced is None or self.forced == e):
+                    order = [x for x in self.shift_order if x != e]
+                    self.forced = max(order, key=lambda x: self.arm_bal[x])  # ties -> Mick, net, Juker
         self.m_rounds += 1
         self.log.append((self.matches, self.usage.astype(int).tolist(), round(float(r), 3), self.switches,
                          [round(float(x), 2) for x in self.belief()], self.vetoes))

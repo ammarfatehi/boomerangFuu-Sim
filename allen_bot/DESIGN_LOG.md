@@ -357,3 +357,15 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   build p95 3.36). In-game act() means under load: 1.1-3.4 ms, spikes to ~70 ms.
 - Known gaps: vs commit:reach / short-reach Mick it plays the net (.61/.69) while Juker (.97) / Mick (.89) would be
   better: the type model cannot separate committers Juker beats from ones it loses to (commit:early, Juker .00).
+
+## D80 — BPR+ becomes Mick-first after the loss-loop Mick (2026-12-20)
+
+- League r3 final = D73 (`~/.bfu/models/d73.npz`): first-to-3 .74 vs old Mick, .60 vs D72, .08 vs Juker; FFA kills 3.30 (4p) / 3.92 (6p).
+- Loss-loop Mick (snapshot benchmarked 13:05, saved `~/.bfu/models/mickbot_benchmarked_1305.py`), 100 matches: .90 vs D73, .93 D71,
+  .94 D72, .81 r5, 1.00 Juker, .90 aimbot; **.18 commit:early, .16 commit:reach**; FFA kills 4.58 (4p) / 5.72 (6p).
+- Style model refit on new-Mick/D73 games (LOSO .91-.94 from 2 s), PERF re-measured. Classifier-driven arms now hurt:
+  net hand-over vs Mick-type loses to new Mick (BPR .20 mirror) and D73 is .15/round vs commit:early.
+- Final defaults: Juker arm off (`p_juker=2`), `net_arm=False`, new `shift=2, shift_order="jn"`: the controlling expert
+  hands over only when it is down 2 rounds in the match (Juker, then net). 50 matches: .94 D73, .96 D71, 1.0 Juker,
+  .94 aimbot, .98 3 s switcher, .42 mirror, .46 commit:reach (Mick alone .16), .22 commit:early. FFA = Mick.
+- Validator PASS on release 18bb7ca for BPR (p95 0.69 ms) and MickBot (p95 0.45 ms).
