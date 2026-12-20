@@ -65,7 +65,7 @@ class MickBot:
     obs_version = 2
 
     def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = False,
-                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True) -> None:
+                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True, edge: float = 3.0) -> None:
         self.reach = float(reach)
         self.close_reach = float(close_reach)  # centre-to-centre distance a slash surely hits (lunge + range)
         self.parry_t = float(parry_t)
@@ -75,6 +75,7 @@ class MickBot:
         self.meet_dash = float(meet_dash)
         self.catch_cd = bool(catch_cd)
         self.prev_armed = True
+        self.edge = float(edge)  # keep this much clear floor behind us when an enemy is near (0 = off)
         self.dodge = dodge  # answer to a dash we can't out-swing: 'away' (dash clear), 'hold' (hold a slash at it), 'through' (dash at it)
         self.allow_throw = bool(throw)
         self.seed = seed
@@ -575,6 +576,12 @@ class MickBot:
                 want = _n(r[1:3]) if float(np.linalg.norm(r[1:3])) > 0 else want
             # their dash is ready: inside ~6 a body-slam can't be walked out of (sim) and dodging costs our dash +
             # a 0.55 s lock they punish (replays 014353, 015312). Stay out; slam them once their dash is spent.
+            # a clash stuns us and knocks us ~2 wu straight back: with water / a pit right behind that is a death
+            # (mick_loop d72/100086, 100095, d71/100014 ...). Slide along the edge to the side with more floor.
+            if self.edge > 0.0 and tgt["d"] < 8.0:
+                side = self._off_edge(o, -_n(tgt["rel"]))
+                if side is not None:
+                    return self._why('5. OFF THE EDGE') or out(side)
             their_dash_ready = DASH_LOCK - (t - self.e_dash_t.get(tgt["pid"], -9.0)) <= 0.05
             # only while our slash is cooling (always-on made it run all game: replay 015650)
             if their_dash_ready and not tgt["stunned"] and tgt["d"] < KEEP_OUT and slash_left > 0.15:
@@ -628,6 +635,23 @@ class MickBot:
         u = _n(e["vel"])
         s_ = float(np.clip(np.dot(-e["rel"], u), 0.0, rem))
         return float(np.linalg.norm(e["rel"] + u * s_)) < SLAM_R + margin
+
+    def _off_edge(self, o: np.ndarray, back: np.ndarray):
+        """If a hazard is within self.edge behind us (rays around `back`), the walking direction that gets us
+        floor behind again: the side (perpendicular, leaning forward) whose rays have the most clearance."""
+        diag = float(np.hypot(*self.size))
+        haz = o[240:271:2] * diag
+        kb = int(np.argmax(RAY_DIRS @ back))
+        if min(haz[(kb - 1) % 16], haz[kb], haz[(kb + 1) % 16]) > self.edge:
+            return None
+        best, best_c = None, -1.0
+        for sgn in (1.0, -1.0):
+            d = _n(np.array([-back[1], back[0]], np.float32) * sgn - 0.5 * back)
+            k = int(np.argmax(RAY_DIRS @ d))
+            c = float(min(haz[(k - 1) % 16], haz[k], haz[(k + 1) % 16]))
+            if c > best_c:
+                best, best_c = d, c
+        return best if best_c > 1.5 else None
 
     def _safe_dash(self, o: np.ndarray, d: np.ndarray, length: float = 6.8, wall_min: float = WALL_DASH) -> bool:
         """No water/pit within a dash length along d (nearest of the 16 rays and its neighbours)."""

@@ -309,3 +309,11 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   Tried and rejected on the same seeds (base 487): earlier swing-back at a dasher (meet_dash 5.5: 450, 7.0: 416),
   swing at a dash ending next to us regardless of approach angle (meet=1: 487, meet=2: 494, with fix 4: 502 vs
   506) -> knobs left off. Lesson: "plan X would have won this loss" over-counts; only the all-rounds benchmark decides.
+- Fix 5 (D79 cont.): 14 of 94 losses were water deaths in Rooms: a clash stuns Mick and knocks it ~2 wu straight
+  back, into water it was standing in front of. `_off_edge` (edge=3.0): with an enemy within 8 and a hazard
+  within 3 wu behind, slide along the edge toward the side with more floor. 506 -> 510/600, water 14 -> 10
+  (the rest: one narrow spot near (-6.6, 0) in Rooms). Scenarios water_behind_1, water_behind_3.
+- Rejected: "answer a dash on the first tick by where it ends" (swing if ready, else dash). Controlled sim test
+  (attacker dashes in from 3-6 wu and slashes on tick k): a swing within 2 ticks never dies, later ones do.
+  But in play 510 -> 405 (end within 3.0) / 487 (2.2): the nets also dash WITHOUT slashing, the early swing
+  whiffs on the invulnerable dasher and is punished. Removed. The dash-slash mixup is ~60% of what is left.
