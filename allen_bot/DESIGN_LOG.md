@@ -322,3 +322,12 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - Fix 6: disc incoming and the slash can't be back before it lands -> Mick stood still "pre-aiming" a parry.
   Now sidestep off the disc line, and dash off it when it is < 0.2 s away (disc_dodge=2). Sidestep alone does
   nothing (homing): aimbot 89 -> 90 -> 106/125, boomerang deaths 26 -> 25 -> 7; d66 / juke unchanged.
+- State after set 2 (D79 cont.): set 1 417/480 (.87; baseline 295 = .61): juker .98, d72 .80, d71 .83, d66 .85,
+  juke .90, jukehyb .82, r5 .88, aimbot .88. Set 2 858/1000 (was 841): juker .98, d72 .90, d71 .82, d66 .78,
+  juke .86, jukehyb .82, r5 .86, aimbot .85. 13 scenarios in test_mick_scenarios.py.
+- Set 2 leftovers, looked at and not fixed: (a) ~70 slash deaths in the nets' dash / dash-slash mixup (Mick
+  ready or on cooldown, rule 1b/1c) - every timing rule tried lost on the full benchmark; (b) 13 water deaths,
+  all Rooms at |x| 6-7.7, y ~ 0 in front of the two pools (clash knockback); wider `_off_edge` (cone 2-3,
+  edge 3.5-4.5) did not reduce them (420 -> 410 / 417 on 4 opponents); (c) ~10 body-slams with both Mick's
+  dash and slash on cooldown; (d) ~8 deaths unarmed after a disarm; (e) jukehyb x5: Mick whiffs at d 1.3
+  (wall between?) and then stands next to it for its whole cooldown - STANDOFF does not fire there (next to try).

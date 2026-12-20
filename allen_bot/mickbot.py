@@ -65,7 +65,7 @@ class MickBot:
     obs_version = 2
 
     def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = False,
-                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True, edge: float = 3.0, disc_dodge: int = 2) -> None:
+                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True, edge: float = 3.0, disc_dodge: int = 2, edge_cone: int = 1, edge_d: float = 8.0) -> None:
         self.reach = float(reach)
         self.close_reach = float(close_reach)  # centre-to-centre distance a slash surely hits (lunge + range)
         self.parry_t = float(parry_t)
@@ -77,6 +77,7 @@ class MickBot:
         self.prev_armed = True
         self.edge = float(edge)  # keep this much clear floor behind us when an enemy is near (0 = off)
         self.disc_dodge = int(disc_dodge)  # slash can't be back before a disc lands: 1 = walk off its line, 2 = + dash when late
+        self.edge_cone, self.edge_d = int(edge_cone), float(edge_d)
         self.dodge = dodge  # answer to a dash we can't out-swing: 'away' (dash clear), 'hold' (hold a slash at it), 'through' (dash at it)
         self.allow_throw = bool(throw)
         self.seed = seed
@@ -594,7 +595,7 @@ class MickBot:
             # a 0.55 s lock they punish (replays 014353, 015312). Stay out; slam them once their dash is spent.
             # a clash stuns us and knocks us ~2 wu straight back: with water / a pit right behind that is a death
             # (mick_loop d72/100086, 100095, d71/100014 ...). Slide along the edge to the side with more floor.
-            if self.edge > 0.0 and tgt["d"] < 8.0:
+            if self.edge > 0.0 and tgt["d"] < self.edge_d:
                 side = self._off_edge(o, -_n(tgt["rel"]))
                 if side is not None:
                     return self._why('5. OFF THE EDGE') or out(side)
@@ -658,7 +659,7 @@ class MickBot:
         diag = float(np.hypot(*self.size))
         haz = o[240:271:2] * diag
         kb = int(np.argmax(RAY_DIRS @ back))
-        if min(haz[(kb - 1) % 16], haz[kb], haz[(kb + 1) % 16]) > self.edge:
+        if min(haz[(kb + i) % 16] for i in range(-self.edge_cone, self.edge_cone + 1)) > self.edge:
             return None
         best, best_c = None, -1.0
         for sgn in (1.0, -1.0):
