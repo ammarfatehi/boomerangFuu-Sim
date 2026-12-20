@@ -26,7 +26,7 @@ from allen_bot.mickbot import DASH_CD, MickBot, P_VEL
 from allen_bot.style import N_STATS, StyleTracker
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_NET = "C:/Users/Allen/.bfu/models/d73.npz"
+DEFAULT_NET = str(HERE / "d73.npz")  # league r3 final, shipped with the package
 DEFAULT_POLICY = HERE / "manager.npz"
 EXPERTS = ("net", "mick", "juker")
 NE = len(EXPERTS)
