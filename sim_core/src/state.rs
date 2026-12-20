@@ -216,6 +216,9 @@ pub struct Player {
     /// collider touched a teleportal trigger at the end of the last tick (OnTriggerEnter2D fires
     /// only when the touch begins: staying at an exit portal never sends the player back)
     pub portal_touch: bool,
+    /// Set when a teleport this tick called interpolatedTransform.ForgetPreviousTransforms()
+    /// (Actor.cs:1384): the next tick interpolates from the portal exit, not the entry.
+    pub teleport_forget: Option<(f32, f32)>,
     /// Per-player 10 physics-frame melee/shield deflect immunity (`Actor.deflectedColliders`).
     pub deflected_player_timers: [u8; NUM_PLAYERS],
     /// Player.IsDisarmed: set when own disc goes freeform while holding none (Disc.StartFreeform);
@@ -345,6 +348,7 @@ impl Player {
             teleport_lock: 0,
             slash_switch_mask: 0,
             portal_touch: false,
+            teleport_forget: None,
             deflected_player_timers: [0; NUM_PLAYERS],
             disarmed: false,
             oob_timer: 0.0,

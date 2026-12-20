@@ -406,8 +406,9 @@ impl SimWorld {
         // Save previous FixedUpdate positions for next tick's InterpolatedTransform replay and
         // reset per-step replay timing overrides to deterministic defaults.
         for i in 0..NUM_PLAYERS {
-            self.players[i].prev_x = post_update_pos[i].0;
-            self.players[i].prev_y = post_update_pos[i].1;
+            let (px, py) = self.players[i].teleport_forget.take().unwrap_or(post_update_pos[i]);
+            self.players[i].prev_x = px;
+            self.players[i].prev_y = py;
         }
         self.interp_factor = 1.0;
         self.update_dt = -1.0;
@@ -2498,6 +2499,7 @@ impl SimWorld {
             p.y = ty;
             p.teleport_lock = 2;
             p.portal_touch = now;
+            p.teleport_forget = Some((tx, ty));
         } else {
             self.players[idx].portal_touch = touching.is_some();
         }
