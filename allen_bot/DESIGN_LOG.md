@@ -331,3 +331,29 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   edge 3.5-4.5) did not reduce them (420 -> 410 / 417 on 4 opponents); (c) ~10 body-slams with both Mick's
   dash and slash on cooldown; (d) ~8 deaths unarmed after a disarm; (e) jukehyb x5: Mick whiffs at d 1.3
   (wall between?) and then stands next to it for its whole cooldown - STANDOFF does not fire there (next to try).
+- D78 outcome: PPO manager abandoned after 14 iterations (Fable audit: output bias still ~log(prior); interrupt mask
+  blocked 79% of decision ticks while the net played; kill reward far too sparse for 0.1 s decisions). Interim
+  (it14, 30 matches): d71 .33, d64 .67, d66 .50, lg68r2 .47. Artifacts in WSL ~/mgr/m1.
+
+## D79 — BPR+ selector (allen_bot/bpr.py) (2026-12-20/21)
+- Belief over opponent type {net, mick, juker, unknown}, reset per match (D77 boundaries). Style evidence every
+  0.5 s of combat: logistic regression on StyleTracker features of a 2.5 s window (bpr_fit.py; LOSO acc .92 at 2 s),
+  tempered 0.35; exponential forgetting, half-life 2.5 s; change detection (confident MAP called unlikely twice ->
+  reset to prior). Outcome evidence at round end from the D77 round-win table, also decayed.
+- Arms (duels): Mick default. Juker iff P(net type) >= .9 (veto: a lost round under Juker raises it to .98, two ->
+  banned). D71 net iff P(mick type) >= .8 and P(juker) < .1 (same veto): the net beats Mick vs Mick-like
+  committers (commit:early .56 vs .21, commit:reach .69 vs .17). Net fed lazily (only once it may be chosen).
+  Volatility guard: 2+ confident type flips / resets in a match -> Mick for the rest of it (3 s style-cycler:
+  .49 -> .79). Mid-round handover at 0.5 s checkpoints unless we are dashing/slashing. FFA: Mick (kills / 5-round
+  game, 60 games: 4p Mick 4.35 vs D71 2.90 vs D72 3.13; 6p Mick 5.35 vs D71 4.37 vs D72 4.25).
+- Unknown-type density check never fires (aimbot looks in-distribution); outcome evidence handles aimbot.
+- Eval (first-to-3, 150 matches/cell, sel_eval, 3 maps), final code (bprG): d71 .83 d64 .83 d66 .81 lg68r2 .87
+  mick .59 juker 1.0 aimbot1.0 .87 | held-out: mick(reach3.2) .69 juker(band7.6) 1.0 d64@1.2 .93 aimbot.8 .85 r5 .87
+  commit:reach .61 commit:early .49 commit:delay 1.0 chaser .91 spammer .97 random 1.0 -> mean .84, worst .49.
+  Same 17 opps (no lg68r2): BPR+ .84/.49; D77 bandit .82/.13; Mick .70/.17; Juker .71/.00; D71 .63/.03;
+  oracle-per-opp .91/.52. Round-start-only BPR (no mid-round handover): worst .37 (commit:early), d71 .79.
+  Switchers (BPR+ / no forgetting / Mick alone): per-round .83/.65/.81, every 3 s .79/.68/.89, bait .96/.95/.90.
+- Validator PASS (final: mean 0.29 / p95 0.50 ms on its random obs, mostly the FFA/Mick path; previous duel-heavy
+  build p95 3.36). In-game act() means under load: 1.1-3.4 ms, spikes to ~70 ms.
+- Known gaps: vs commit:reach / short-reach Mick it plays the net (.61/.69) while Juker (.97) / Mick (.89) would be
+  better: the type model cannot separate committers Juker beats from ones it loses to (commit:early, Juker .00).
