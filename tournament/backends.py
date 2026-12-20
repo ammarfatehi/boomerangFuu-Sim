@@ -106,6 +106,7 @@ class SimBackend:
         infer_max = [0.0] * n
         winner: int | None = None
         ticks = 0
+        sim_timeout = False
         while env.agents and ticks < self.max_ticks:
             need_state = any(wants_map_state(a) for a in agents)
             map_state = env.get_map_state(map_info) if need_state else None
@@ -118,14 +119,16 @@ class SimBackend:
                 o = obs[aid]
                 v = agent_obs_version(agent)
                 if v != 1:
-                    by_version.setdefault(v, env.get_observations_version(v))
+                    if v not in by_version:
+                        by_version[v] = env.get_observations_version(v)
                     o = by_version[v][aid]
+                t0 = time.perf_counter()
                 if map_state is not None and wants_map_state(agent):
                     agent.observe_map(map_state)
-                t0 = time.perf_counter()
                 actions[aid] = _clean_action(agent.act(np.asarray(o, dtype=np.float32)))
                 infer_max[seat] = max(infer_max[seat], (time.perf_counter() - t0) * 1e3)
             obs, _, terms, truncs, infos = env.step(actions)
+            sim_timeout = any(truncs.values())
             ticks += 1
             snap = env.get_snapshot()
             for ev in snap.get("events", []):
@@ -152,7 +155,7 @@ class SimBackend:
             alive_at_end=survivors,
             kills=kills,
             ticks=ticks,
-            timed_out=ticks >= self.max_ticks,
+            timed_out=sim_timeout or (ticks >= self.max_ticks and len(survivors) > 1),
             infer_ms_max=[round(x, 3) for x in infer_max],
             replay=env.get_replay_dict() if self.record_replays else None,
         )

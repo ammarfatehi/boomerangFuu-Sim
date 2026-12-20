@@ -234,7 +234,7 @@ def _elo(results: list[dict], names: list[str], k: float = 32.0) -> dict[str, fl
 
 
 def standings(mode: str, results: list[dict], names: list[str]) -> list[dict]:
-    rows = {n: {"name": n, "matches": 0, "match_wins": 0, "rounds": 0, "round_wins": 0,
+    rows = {n: {"name": n, "matches": 0, "match_wins": 0, "rounds": 0, "round_wins": 0, "round_losses": 0,
                 "points": 0, "kills": 0, "place_sum": 0, "game_points": 0} for n in names}
     for m in results:
         for p in m["players"]:
@@ -247,12 +247,13 @@ def standings(mode: str, results: list[dict], names: list[str]) -> list[dict]:
             r["game_points"] += int(m.get("game_scores", {}).get(p, 0))
             for rd in m["rounds"]:
                 r["rounds"] += 1
+                if rd["winner"] is not None and rd["winner"] != p:
+                    r["round_losses"] += 1
                 r["place_sum"] += rd["placements"][p]
     elo = _elo(results, names) if mode != "ffa" else {}
     out = []
     for r in rows.values():
         r["avg_place"] = round(r["place_sum"] / r["rounds"], 2) if r["rounds"] else None
-        r["round_losses"] = r["rounds"] - r["round_wins"]
         if elo:
             r["elo"] = elo[r["name"]]
         del r["place_sum"]
@@ -349,8 +350,10 @@ def run(args: Any) -> dict:
     bracket_rounds: list[list[dict]] = []
 
     def do(sched: dict, k: int) -> dict:
-        if sched["id"] in log.done and log.done[sched["id"]]["players"] == sched["players"]:
-            return log.done[sched["id"]]
+        previous = log.done.get(sched["id"])
+        if (previous and previous.get("backend") == backend_name
+                and previous["players"] == sched["players"] and previous["arena"] == sched["arena"]):
+            return previous
         print(f"> {sched['id']}: {' vs '.join(sched['players'])} on {sched['arena']}", flush=True)
         m = play_match(backend, sched, entrants, mode, mode_cfg, seed + 7919 * (k + 1), replay_dir)
         m["backend"] = backend_name

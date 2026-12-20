@@ -70,7 +70,7 @@ def _worker(conn: Any, spec: str, slot: int, extra_paths: list[str]) -> None:
             if conv is not None:
                 obs = conv.build_obs(arg, slot, obs_version=version)
                 if wants_map_state(agent):
-                    agent.observe_map(map_state_from_bridge_tick(arg, map_info, conv, float(obs[178] if version == 1 else 1.0)))
+                    agent.observe_map(map_state_from_bridge_tick(arg, map_info, conv, conv.last_zone_radius_norm))
                 raw = np.asarray(agent.act(obs), dtype=np.float32).reshape(-1)
                 if raw.shape[0] == 5:
                     act = np.clip(np.nan_to_num(raw, nan=0.0, posinf=1.0, neginf=-1.0), ACTION_LOW, ACTION_HIGH)
