@@ -564,7 +564,12 @@ def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
     if (pb.get("is_lunging") and not pa.get("is_lunging")) or (pb.get("is_attacking") and not pa.get("is_attacking")):
         mx, my = unity_vec_to_arena(pb["lunge_dir"][0], pb["lunge_dir"][1], ad, scale=1.0)
         atk = 1.0
-    return [mx, my, float(inp.get("th", 0)), dash, atk]
+    th = float(inp.get("th", 0))
+    if inp.get("tf") and inp.get("tr") and th:
+        # Released and re-pressed within one frame (bots): the throw fired this tick (tf) although
+        # th still reads held. Present the release to the sim; the re-press shows on the next tick.
+        th = 0.0
+    return [mx, my, th, dash, atk]
 
 
 def match_discs(real: list[dict], sim: list[dict], ad: dict, slot_of: dict[int, int]) -> tuple[list[tuple[dict, dict]], int]:

@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 
 from trace_parity import (  # noqa: E402
-    REPO, SimCore, action_for, apply_snap_aim, detect_homing_enabled, is_tap_throw, load_window_state,
+    REPO, SimCore, action_for, apply_snap_aim, detect_homing_enabled, is_tap_throw, load_window_state, owner_slots,
     unity_vec_to_arena,
 )
 from sim_core_parity import D, _resolve_optional_arena, hold_input_on_death, recording_context  # noqa: E402
@@ -70,25 +70,36 @@ BUTTONS = ("a", "d", "tr", "th", "df", "af", "tf")
 FLAGS = ("is_dashing", "is_lunging", "is_attacking", "is_disarming", "is_stunned", "is_aiming", "is_spawning")
 
 
+THROW_BTNS = ("th", "tr", "tf")
+OTHER_BTNS = ("a", "d", "df", "af")
+
+
 def tier_of(pa: dict, pb: dict, tick_a: dict, tick_b: dict, ad: dict, geo) -> str | None:
-    """Feature tier of one player's tick pa -> pb (real data), or None if not comparable."""
+    """Feature tier of one player's tick pa -> pb (real data), or None if not comparable.
+
+    Base tier walk / wall / mwall (by geometry), optionally prefixed by the extra mechanic in
+    play: throw (aiming, throw buttons, a throw this tick) or recall (retrieve charge)."""
     if pa["state"] != "Alive" or pb["state"] != "Alive":
         return None
-    busy = any(pa.get(f) or pb.get(f) for f in FLAGS)
-    busy |= any(pb["inp"].get(b) for b in BUTTONS) or any(pa["inp"].get(b) for b in BUTTONS)
+    busy = any(pa.get(f) or pb.get(f) for f in FLAGS if f != "is_aiming")
+    busy |= any(q["inp"].get(b) for q in (pa, pb) for b in OTHER_BTNS)
     busy |= float(pa.get("push_timer", 0) or 0) > 0 or float(pb.get("push_timer", 0) or 0) > 0
-    busy |= (pa.get("has_discs") or 0) != (pb.get("has_discs") or 0)
+    busy |= (pb.get("has_discs") or 0) > (pa.get("has_discs") or 0)  # catch / pickup
     busy |= bool(pa.get("is_disarmed")) != bool(pb.get("is_disarmed"))  # a disc event changes walk speed
-    busy |= float(pb.get("retrieve_charge", 0) or 0) > 0
     busy |= bool(pa.get("is_out_of_bounds") or pb.get("is_out_of_bounds"))
     if busy:
         return "other"
+    recall = float(pa.get("retrieve_charge", 0) or 0) > 0 or float(pb.get("retrieve_charge", 0) or 0) > 0
+    throwish = (any(q["inp"].get(b) for q in (pa, pb) for b in THROW_BTNS)
+                or bool(pa.get("is_aiming") or pb.get("is_aiming"))
+                or (pb.get("has_discs") or 0) < (pa.get("has_discs") or 0))
     # neighbours: other players / discs close enough to interact this tick
     for q in tick_b["players"]:
         if q["slot"] != pb["slot"] and q["state"] == "Alive" and math.dist(q["pos"], pb["pos"]) < 2.5:
             return "other"
     for d in tick_a.get("discs", []) + tick_b.get("discs", []):
-        if math.dist(d["pos"], pb["pos"]) < 4.0:
+        if math.dist(d["pos"], pb["pos"]) < 4.0 and not ((recall or throwish)
+                                                         and owner_slots(tick_b).get(int(d["owner_id"])) == pb["slot"]):
             return "other"
     step = np.subtract(pb["pos"], pa["pos"])
     if float(np.hypot(*step)) > 1.0:
@@ -98,9 +109,11 @@ def tier_of(pa: dict, pb: dict, tick_a: dict, tick_b: dict, ad: dict, geo) -> st
     clipped = float(np.hypot(*(step - free))) > 2e-4
     pts = [unity_pos_to_arena_pd(q["pos"][0], q["pos"][1], ad, wu_per_pd=D) for q in (pa, pb)]
     if any(near_moving(x, y, geo) for x, y in pts):
-        return "mwall"
-    near = any(near_geometry(x, y, geo) for x, y in pts)
-    return "wall" if clipped or near else "walk"
+        base = "mwall"
+    else:
+        base = "wall" if clipped or any(near_geometry(x, y, geo) for x, y in pts) else "walk"
+    prefix = "recall" if recall else "throw" if throwish else ""
+    return base if not prefix else prefix if base == "walk" else f"{prefix}_{base}"
 
 
 DISC_NEAR_PD = (0.5 + 0.8) / 1.7556  # disc cast radius + a fast one-tick move
@@ -108,7 +121,8 @@ DISC_NEAR_PD = (0.5 + 0.8) / 1.7556  # disc cast radius + a fast one-tick move
 
 def disc_tier(da: dict, db: dict, tick_a: dict, tick_b: dict, ad: dict, geo) -> str | None:
     """Feature tier of one disc's tick da -> db (same id, real data)."""
-    owner = next((p for p in tick_b["players"] if p["slot"] == db["owner_id"]), None)
+    oslot = owner_slots(tick_b).get(int(db["owner_id"]))
+    owner = next((p for p in tick_b["players"] if p["slot"] == oslot), None)
     if da.get("just_deflected") or db.get("just_deflected"):
         return "other"
     for q in tick_a["players"] + tick_b["players"]:
@@ -131,7 +145,10 @@ def disc_tier(da: dict, db: dict, tick_a: dict, tick_b: dict, ad: dict, geo) -> 
     step = np.subtract(db["pos"], da["pos"])
     clipped = float(np.hypot(*(step - np.multiply(db["vel"], DT)))) > 2e-4
     shapes, b, mv = geo
-    shapes = shapes + mv
+    for q in (da, db):
+        x, y = unity_pos_to_arena_pd(q["pos"][0], q["pos"][1], ad, wu_per_pd=D)
+        if any(_dist_to_shape(x, y, sh) < DISC_NEAR_PD + 1.0 for sh in mv):
+            return "d_mwall"
     near = False
     for q in (da, db):
         x, y = unity_pos_to_arena_pd(q["pos"][0], q["pos"][1], ad, wu_per_pd=D)
@@ -182,7 +199,10 @@ def main() -> None:
                     t_ = disc_tier(da_by[db["id"]], db, pa_t, b_t, ad, geo)
                     if t_ and t_ != "other":
                         dtiers[db["id"]] = t_
-            if (not tiers or all(v == "other" for v in tiers.values())) and not dtiers:
+            oslots = owner_slots(b_t)
+            launches = [d for d in b_t.get("discs", []) if d["id"] not in da_by
+                        and str(tiers.get(oslots.get(int(d["owner_id"])), "other")).startswith("throw")]
+            if (not tiers or all(v == "other" for v in tiers.values())) and not dtiers and not launches:
                 continue
             loaded = load_window_state(sim, pa_t, ad, ticks, i, ctx)
             sim_of = {rid: slot_ + 1 for slot_, rid, _ in loaded}
@@ -210,6 +230,19 @@ def main() -> None:
                 ep = math.hypot(sd["x"] - rx, sd["y"] - ry) * D
                 ev = math.hypot(sd["vx"] - rvx, sd["vy"] - rvy) * D
                 stats[t_].append((ep, ev, f"{Path(f).name} t{b_t['tick']} disc {rid} {pa_t['discs'] and da_by[rid]['movement']}->{rb['movement']} sim={sd['state']}"))
+            known = set(sim_of.values())
+            for rb in launches:
+                ow_ = oslots.get(int(rb["owner_id"]))
+                cand = [b_ for b_ in snap["boomerangs"] if b_["id"] not in known and b_["owner_id"] == ow_]
+                t_ = "d_launch"
+                if not cand:
+                    stats[t_].append((99.0, 99.0, f"{Path(f).name} t{b_t['tick']} disc {rb['id']} launch missing in sim"))
+                    continue
+                sd = cand[0]
+                rx, ry = unity_pos_to_arena_pd(rb["pos"][0], rb["pos"][1], ad, wu_per_pd=D)
+                rvx, rvy = unity_vec_to_arena(rb["vel"][0], rb["vel"][1], ad, scale=1.0 / D)
+                stats[t_].append((math.hypot(sd["x"] - rx, sd["y"] - ry) * D, math.hypot(sd["vx"] - rvx, sd["vy"] - rvy) * D,
+                                  f"{Path(f).name} t{b_t['tick']} disc {rb['id']} {rb.get('spawn_source')} slot {ow_} bot={b_t['players'][ow_].get('is_bot')} {'tap' if not pa_t['players'][ow_]['inp'].get('th') else 'held'}"))
             for slot, t_ in tiers.items():
                 if t_ == "other":
                     continue
