@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import math
 import sys
 from collections import Counter
@@ -253,6 +254,12 @@ def main() -> None:
                               f"inp={p.get('inp')} | sim slash={sp.get('slashing')} st={sp.get('slash_timer')} face={sp['facing']:.3f}"
                               f" swcd={[round(c_, 2) for c_ in snap.get('switch_cooldowns') or []]}"
                               f" real swcd={[round(float(x_['cooldown']), 2) for x_ in b.get('switches') or []]}")
+                        if os.environ.get("MP_DUMP"):
+                            print("      sim player:", {k_: (round(v_, 3) if isinstance(v_, float) else v_) for k_, v_ in sp.items()
+                                                       if k_ not in ("x", "y", "vx", "vy")})
+                            for bb_ in snap["boomerangs"]:
+                                print("      sim disc:", {k_: (round(v_, 3) if isinstance(v_, float) else v_) for k_, v_ in bb_.items()
+                                                         if k_ in ("id", "owner", "owner_id", "state", "x", "y", "vx", "vy")})
                 prev_sim = {p["id"]: (p["x"], p["y"]) for p in snap["players"]}
                 if found:
                     break  # first divergence only: after it the worlds differ anyway

@@ -2503,10 +2503,10 @@ impl SimWorld {
         }
     }
 
-    fn try_teleport_disc(&mut self, b_idx: usize, mx: f32, my: f32, dt: f32) {
+    fn try_teleport_disc(&mut self, b_idx: usize, mx: f32, my: f32, dt: f32) -> bool {
         let b = &self.boomerangs[b_idx];
         if b.teleport_lock > 0 {
-            return;
+            return false;
         }
         let r = DISC_WALL_CAST_WU / self.world_scale();
         if let Some((tx, ty)) = self.teleport_target(b.x, b.y, r, mx * dt, my * dt) {
@@ -2514,7 +2514,9 @@ impl SimWorld {
             b.x = tx;
             b.y = ty;
             b.teleport_lock = 2;
+            return true;
         }
+        false
     }
 
     /// Box2D OnTriggerEnter2D(Projectile.projectileCollider, Actor.damageCollider) from tick t-1
@@ -4187,6 +4189,10 @@ impl SimWorld {
         for i in 0..MAX_BOOMERANGS {
             start_pos[i] = (self.boomerangs[i].x, self.boomerangs[i].y);
         }
+        // Where this tick's Projectile.CheckForCollisions CircleCast starts: the tick-start
+        // transform, or the exit portal after a teleport (r10_LevelMaze t779: sweeping from the
+        // entry portal across the arena hit a far-away shield).
+        let mut cast_start = start_pos;
 
         let mut disc_order: [usize; MAX_BOOMERANGS] = core::array::from_fn(|i| i);
         if let Some(id_order) = self.debug_disc_fixed_order.take() {
@@ -4487,7 +4493,9 @@ impl SimWorld {
             let mut mv_x = vel_in_x;
             let mut mv_y = vel_in_y;
             if !self.arena.teleportals.is_empty() && vel_in_mag > 1e-5 {
-                self.try_teleport_disc(b_idx, mv_x, mv_y, dt);
+                if self.try_teleport_disc(b_idx, mv_x, mv_y, dt) {
+                    cast_start[b_idx] = (self.boomerangs[b_idx].x, self.boomerangs[b_idx].y);
+                }
             }
 
             // 5a. Obstacle + Breakable Prop CircleCast (Projectile.cs:227-248, 479-488, Disc.cs:1156)
@@ -4978,7 +4986,7 @@ impl SimWorld {
                         // the disc's own CircleCast along the kicked direction, which ignores a
                         // collider it starts inside (53 recorded parries: start > R, closest <= R).
                         let r_cast = (0.5 + 1.463 - DISC_CLASH_BOX2D_SLOP_WU) / d;
-                        let (sx0, sy0) = start_pos[b_idx];
+                        let (sx0, sy0) = cast_start[b_idx];
                         let (ex, ey) = (bx - sx0, by - sy0);
                         let el2 = (ex * ex + ey * ey).max(1e-12);
                         let tq = (((owner_x - sx0) * ex + (owner_y - sy0) * ey) / el2).clamp(0.0, 1.0);
@@ -5156,7 +5164,7 @@ impl SimWorld {
                     {
                         let px = self.players[p_idx].x;
                         let py = self.players[p_idx].y;
-                        let (sbx, sby) = start_pos[b_idx];
+                        let (sbx, sby) = cast_start[b_idx];
                         let start_inside = ((sbx - px).powi(2) + (sby - py).powi(2)).sqrt() <= shield_cast_r;
                         let seg_x = bx - sbx;
                         let seg_y = by - sby;
@@ -5200,7 +5208,7 @@ impl SimWorld {
                 // at 1.8620 + 0.50 - 0.01375 = 2.34825 wu). Tick-start 2.5745 wu Box2D overlaps
                 // are handled in step_disc_damage_triggers.
                 if self.players[p_idx].has_powerup(PowerUpKind::Shield) {
-                    let (sbx, sby) = start_pos[b_idx];
+                    let (sbx, sby) = cast_start[b_idx];
                     // Unity Physics2DSettings.queriesStartInColliders = false on every tick.
                     let start_inside = ((sbx - px).powi(2) + (sby - py).powi(2)).sqrt() <= shield_cast_r;
                     // Closest distance along the swept move segment [start_pos, (bx, by)]
@@ -5237,7 +5245,7 @@ impl SimWorld {
                 // e.g. spawn tick or tick TemporaryInvulnerability ends — Rooms r14 t198),
                 // CircleCastNonAlloc ignores the collider; OnTriggerEnter2D/Stay handles it next tick.
                 let start_inside = {
-                    let (sx, sy) = start_pos[b_idx];
+                    let (sx, sy) = cast_start[b_idx];
                     ((sx - px).powi(2) + (sy - py).powi(2)).sqrt() <= disc_lethal_r
                 };
                 if dist <= disc_lethal_r && !start_inside {
