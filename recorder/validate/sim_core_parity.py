@@ -920,10 +920,11 @@ def estimate_update_dt(pa: dict[str, Any], b: dict[str, Any]) -> float | None:
     # TimeKeeper's round timer accumulates the same Time.deltaTime in Update: its one-record change
     # is the tick's update_dt_sum (Dec 15/17: identical to the logged sum on every tick checked,
     # and it reproduces all 77 pre-move durations there).
+    rt: float | None = None
     if "round_timer" in pa and "round_timer" in b and pa.get("game_state") == "Playing" == b.get("game_state"):
         r0, r1 = float(pa["round_timer"]), float(b["round_timer"])
         if 0.008 < r1 - r0 < 0.05 and not (_rounded(r0) and _rounded(r1)):
-            return r1 - r0
+            rt = r1 - r0
     cand: list[float] = []
     prev = {int(p.get("slot", -1)): p for p in pa.get("players", [])}
     for p in b.get("players", []):
@@ -933,12 +934,32 @@ def estimate_update_dt(pa: dict[str, Any], b: dict[str, Any]) -> float | None:
         for key, sgn in _UPDATE_TIMERS:
             v0, v1 = float(q.get(key, 0.0) or 0.0), float(p.get(key, 0.0) or 0.0)
             d = (v1 - v0) * sgn
-            if v0 > 0.02 and v1 > 0.02 and 0.012 < d < 0.021 and not (_rounded(v0) and _rounded(v1)):
+            # A countdown needs both values clear of its clamp at 0; a count-up (stun) only v0 > 0.
+            lo = 0.02 if sgn < 0 else 1e-4
+            if v0 > lo and v1 > 0.02 and 0.012 < d < 0.021 and not (_rounded(v0) and _rounded(v1)):
                 cand.append(d)
+        # A stun started by a physics callback has counted exactly this frame's dt (v1 = 0 + dt).
+        s0, s1 = float(q.get("stun_timer", 0.0) or 0.0), float(p.get("stun_timer", 0.0) or 0.0)
+        if p.get("is_stunned") and 0.012 < s1 < 0.021 and (s0 > s1 or s0 < 1e-6) and not _rounded(s1):
+            cand.append(s1)
+        # A timer set in this tick's Update has already taken the frame's dt off its start value
+        # (lunge lock / lunge cooldown 0.5 s, melee 0.2 s): the only precise dt for the start tick,
+        # and the 12-frame lock sum needs it (13_r64_LevelMaze t516: lock ends on -2.5e-7).
+        for key, start in _START_TIMERS:
+            v0, v1 = float(q.get(key, 0.0) or 0.0), float(p.get(key, 0.0) or 0.0)
+            if v0 <= 1e-6 and 0.012 < start - v1 < 0.021 and not _rounded(v1):
+                cand.append(start - v1)
     if not cand:
-        return None
+        return rt
     cand.sort()
-    return cand[len(cand) // 2]
+    med = cand[len(cand) // 2]
+    # A running player timer (below 1 s: f32 step <= 6e-8) holds the frame's dt far more precisely
+    # than the round timer (f32 step 1e-6 to 4e-6 at 8-64 s), and a threshold that sits on an exact
+    # frame count needs that (lunge lock 12 frames: 13_r25_LevelMaze t242, 13_r36 t710; stun 9
+    # frames: 13_r18 t396 sums to 0.150001). Use it when it agrees with the round timer.
+    if rt is None or (abs(med - rt) < 8e-6):
+        return med
+    return rt
 
 
 def _rounded(v: float) -> bool:
@@ -947,8 +968,13 @@ def _rounded(v: float) -> bool:
     return abs(v * 1e5 - round(v * 1e5)) < 1e-3
 
 
-_UPDATE_TIMERS = (("aim_timer", 1.0), ("attack_cd", -1.0), ("lunge_cd", -1.0), ("dash_cd", -1.0),
-                  ("lunge_lock_timer", -1.0))
+# Timers that Actor.Update steps by Time.deltaTime. dash_cd, push_timer, lunge_timer and dash_timer
+# are NOT among them: they step by the fixed 0.016666 s (12 Dec 13 Maze files: dash_cd 90 of 90
+# deltas, push_timer 412 of 412, lunge_timer 105 of 105 equal 0.016666 within 1.2e-7, against
+# about 9% of the Update timers' deltas).
+_START_TIMERS = (("lunge_lock_timer", 0.5), ("lunge_cd", 0.5), ("melee_timer", 0.2))
+_UPDATE_TIMERS = (("aim_timer", 1.0), ("attack_cd", -1.0), ("lunge_cd", -1.0), ("lunge_lock_timer", -1.0),
+                  ("stun_timer", 1.0), ("melee_timer", -1.0))
 
 
 def set_step_timing(sim: Any, pa: dict[str, Any], b: dict[str, Any]) -> None:
@@ -964,7 +990,7 @@ def set_step_timing(sim: Any, pa: dict[str, Any], b: dict[str, Any]) -> None:
         # sim can use its exact Update-clock paths (stun cooldown); a timer-median guess cannot.
         exact = est is not None and "round_timer" in pa and "round_timer" in b \
             and pa.get("game_state") == "Playing" == b.get("game_state") \
-            and float(est) == float(b["round_timer"]) - float(pa["round_timer"])
+            and abs(float(est) - (float(b["round_timer"]) - float(pa["round_timer"]))) < 8e-6
         sim.debug_set_step_timing(1.0 if f is None else f, -1.0 if est is None else float(est), est is not None and not exact)
 
 

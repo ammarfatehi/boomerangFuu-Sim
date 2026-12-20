@@ -3041,7 +3041,9 @@ impl SimWorld {
         let damage_r = PLAYER_DAMAGE_R_WU / d;
         // Box2D PolygonCollider2D skin radius (b2_polygonRadius = 0.01 wu): matches recorded melee edge kills.
         let melee_damage_r = (PLAYER_DAMAGE_R_WU + 0.01) / d;
-        let shield_r = PLAYER_SHIELD_R_WU / d;
+        // Same polygon skin on the shield circle (13_r36_LevelMaze(004559) t761: gap 1.8634 wu vs
+        // radius 1.862, shield broken on that step).
+        let shield_r = (PLAYER_SHIELD_R_WU + 0.01) / d;
         let disc_trig_r = DISC_TRIGGER_R_WU / d;
         let melee_disc_r = (DISC_TRIGGER_R_WU + 0.01) / d;
 
@@ -3692,6 +3694,7 @@ impl SimWorld {
     /// `owner.DeflectColliderImmediately(meleeCollider)`.
     fn parry_boomerang(&mut self, player_idx: usize, boom_idx: usize) -> Option<usize> {
         self.boomerangs[boom_idx].parry_tick = Some(self.tick);
+        self.disc_parry_in_callback[boom_idx] = self.in_callback_phase;
         let mut deflect_owner: Option<usize> = None;
         let d = self.world_scale();
         let px = self.players[player_idx].x;
@@ -4580,7 +4583,16 @@ impl SimWorld {
             }
             if let Some(t) = b.parry_tick {
                 // Projectile.DisableColliderForOneFrame after a parry (Projectile.cs:700-705).
-                if self.tick.saturating_sub(t) <= TRIGGER_PARRY_BLOCK {
+                // The collider comes back after WaitForSecondsRealtime(0.02 s), i.e. in the second
+                // frame after the parry. A parry made by a Box2D callback happened one physics
+                // step before the tick the sim books it on, so its block ends one tick sooner
+                // (13_r6_LevelMaze(001749): slash parry t412, owner catch + knockback t415).
+                let block = if self.disc_parry_in_callback[b_idx] {
+                    TRIGGER_PARRY_BLOCK - 1
+                } else {
+                    TRIGGER_PARRY_BLOCK
+                };
+                if self.tick.saturating_sub(t) <= block {
                     continue;
                 }
             }

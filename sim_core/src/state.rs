@@ -882,6 +882,9 @@ pub struct SimWorld {
     pub disc_synced: bool,
     /// Inside the phase-1c Box2D callback passes (they land before this tick's Update).
     pub in_callback_phase: bool,
+    /// Per disc slot: its last parry came from a Box2D callback (the previous physics step), not
+    /// from the disc's own FixedUpdate cast.
+    pub disc_parry_in_callback: [bool; MAX_BOOMERANGS],
     /// Shield-hit pushback (direction * 60) a slash gave each player in this tick's callback phase;
     /// a melee clash later in the same phase re-applies it (the shield callback runs after it).
     pub tick_shield_push: [Option<(f32, f32)>; NUM_PLAYERS],
@@ -982,6 +985,7 @@ impl SimWorld {
             keeper_time: 600.0,
             disc_synced: false,
             in_callback_phase: false,
+            disc_parry_in_callback: [false; MAX_BOOMERANGS],
             tick_shield_push: [None; NUM_PLAYERS],
             disc_portal_touch: [false; MAX_BOOMERANGS],
             disc_squished: [false; MAX_BOOMERANGS],

@@ -626,6 +626,17 @@ def locked_snap_dir(pa: dict, pb: dict) -> tuple[float, float] | None:
     (r9_LevelMaze t363: 74.4 -> 12.5 deg, the stick direction)."""
     if not pb.get("is_bot") or pb.get("_controlled") or pb.get("state") != "Alive" or pa.get("state") != "Alive":
         return None
+    inp = pb.get("inp", {})
+    if pb.get("is_stunned") and pa.get("is_stunned") and inp.get("d") and not pa.get("inp", {}).get("d") \
+            and pb.get("can_dash", True) and not pb.get("is_dashing"):
+        # A stunned bot keeps canDash: AI.Dash (AI.cs:712-716) passes IsDashSafe, snaps to the dash
+        # direction and writes it to inputMove (a unit vector, unlike the pathing stick) before
+        # Actor.Dash refuses. The stun slerp then turns back, so the facing barely moves
+        # (17_r7_LevelMaze t371: 297.13 -> 297.00 deg between steps of -9 and -7 deg).
+        m = (float(inp.get("mx", 0.0) or 0.0), float(inp.get("my", 0.0) or 0.0))
+        ml = math.hypot(*m)
+        if abs(ml - 1.0) < 2e-3:
+            return (m[0] / ml, m[1] / ml)
     if pa.get("can_rotate", True) or pb.get("can_rotate", True):
         return None
     ua, ub = pa.get("up"), pb.get("up")
