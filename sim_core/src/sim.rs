@@ -3,7 +3,7 @@ use std::f32::consts::FRAC_PI_2;
 use rand::Rng;
 
 use crate::config::Shape;
-use crate::geom::{
+use crate::geom::{toi_cast_shape, 
     circle_cast_circle, circle_cast_shape, circle_intersects_polygon, circle_shape_mtv,
     clamp_magnitude, overlap_circle_shape, point_in_shape, ray_bounds_dist_inv, ray_shape_dist,
     signed_distance_shape, wrap_angle, CircleCastHit,
@@ -1355,10 +1355,11 @@ impl SimWorld {
         let mut moving_hit: Option<(usize, f32, f32)> = None;
         for (wi_iter, wall) in self.arena.solid_walls.iter().enumerate() {
             let a = wall.aabb;
-            if px + check_r < a.min_x
-                || px - check_r > a.max_x
-                || py + check_r < a.min_y
-                || py - check_r > a.max_y
+            // cull with the 0.01 wu polygon skin included (r2_LevelMaze t2099: 0.0035 wu overlap missed)
+            if px + check_r + skin < a.min_x
+                || px - check_r - skin > a.max_x
+                || py + check_r + skin < a.min_y
+                || py - check_r - skin > a.max_y
             {
                 continue;
             }
@@ -1409,10 +1410,11 @@ impl SimWorld {
                     continue;
                 }
                 let a = prop.shape.aabb;
-                if px + check_r < a.min_x
-                    || px - check_r > a.max_x
-                    || py + check_r < a.min_y
-                    || py - check_r > a.max_y
+                // cull with the 0.01 wu polygon skin included (r2_LevelMaze t2099: 0.0035 wu overlap missed)
+                if px + check_r + skin < a.min_x
+                    || px - check_r - skin > a.max_x
+                    || py + check_r + skin < a.min_y
+                    || py - check_r - skin > a.max_y
                 {
                     continue;
                 }
@@ -1431,7 +1433,7 @@ impl SimWorld {
             if mag > 1e-6 {
                 let ux = v4x / mag;
                 let uy = v4y / mag;
-                let cast = self.circle_cast_obstacles_only(px, py, check_r, ux, uy, mag);
+                let cast = self.toi_cast_obstacles_only(px, py, check_r, ux, uy, mag);
                 let (v5x, v5y) = if let Some(hit) = cast {
                     let d = v4x * hit.normal_x + v4y * hit.normal_y;
                     (v4x - hit.normal_x * d, v4y - hit.normal_y * d)
@@ -1448,6 +1450,30 @@ impl SimWorld {
     }
 
     /// Swept CircleCast against solid walls + unbroken movement-blocking props (`queriesStartInColliders = false`).
+    /// Physics2D.CircleCast against walls and intact props, Box2D TOI semantics (CheckForSquishing).
+    pub fn toi_cast_obstacles_only(&self, ox: f32, oy: f32, r: f32, dx: f32, dy: f32, max_dist: f32) -> Option<CircleCastHit> {
+        let wu_per = self.world_scale();
+        let mut best: Option<CircleCastHit> = None;
+        for wall in &self.arena.solid_walls {
+            if let Some(h) = toi_cast_shape(ox, oy, r, dx, dy, max_dist, wall, wu_per) {
+                if best.map_or(true, |b| h.dist < b.dist) {
+                    best = Some(h);
+                }
+            }
+        }
+        for (prop_idx, prop) in self.arena.breakable_props.iter().enumerate() {
+            if self.prop_broken[prop_idx] || !prop.blocks_movement {
+                continue;
+            }
+            if let Some(h) = toi_cast_shape(ox, oy, r, dx, dy, max_dist, &prop.shape, wu_per) {
+                if best.map_or(true, |b| h.dist < b.dist) {
+                    best = Some(h);
+                }
+            }
+        }
+        best
+    }
+
     pub fn circle_cast_obstacles_only(
         &self,
         ox: f32,
@@ -1514,15 +1540,14 @@ impl SimWorld {
         // Box2D b2TimeOfImpact only reports a hit once the sweep end is past the face by more than
         // 0.5 * b2_linearSlop (0.0025 wu): a move ending 0.0018 wu inside a wall is not blocked
         // (r3_LevelMaze t113, slot0 sliding over the top of a stone wall; teleportal casts agree).
-        let tol = 0.0025 / self.world_scale();
-        let pierces = |h: &CircleCastHit| {
-            h.dist == 0.0 || (max_dist - h.dist) * (-(dir_x * h.normal_x + dir_y * h.normal_y)) > tol
-        };
+        // Unity Physics2D.CircleCast == Box2D b2TimeOfImpact (geom::toi_cast_shape): a move may
+        // sink up to 0.00375 wu into a face unreported; CheckForSquishing resolves it next tick.
+        let wu_per = self.world_scale();
         for wall in &self.arena.solid_walls {
             if is_phasing && !wall.is_oob {
                 continue;
             }
-            if let Some(h) = circle_cast_shape(px, py, r, dir_x, dir_y, max_dist, wall, false).filter(|h| pierces(h)) {
+            if let Some(h) = toi_cast_shape(px, py, r, dir_x, dir_y, max_dist, wall, wu_per) {
                 if best.map_or(true, |(b, _)| h.dist < b.dist) {
                     best = Some((h, HitKind::Wall(wall.is_oob)));
                 }
@@ -1533,9 +1558,7 @@ impl SimWorld {
                 if self.prop_broken[prop_idx] || !prop.blocks_movement {
                     continue;
                 }
-                if let Some(h) =
-                    circle_cast_shape(px, py, r, dir_x, dir_y, max_dist, &prop.shape, false).filter(|h| pierces(h))
-                {
+                if let Some(h) = toi_cast_shape(px, py, r, dir_x, dir_y, max_dist, &prop.shape, wu_per) {
                     if best.map_or(true, |(b, _)| h.dist < b.dist) {
                         best = Some((h, HitKind::Prop(prop_idx)));
                     }

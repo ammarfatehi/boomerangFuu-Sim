@@ -1075,3 +1075,225 @@ pub fn convex_polygons_within(a: &[(f32, f32)], b: &[(f32, f32)], margin: f32) -
     }
     false
 }
+
+// ---------------------------------------------------------------------------------------------
+// Box2D b2TimeOfImpact (as used by Unity Physics2D.CircleCast) for a moving circle vs a static
+// shape. Port of recorder/validate/emu.py (fits 12998/13006 real near-wall player ticks):
+// target = max(slop, rA + rB - 3*slop), tolerance = 0.25*slop; conservative advancement with a
+// separating axis from the closest feature (vertex axis or edge normal), bisection/secant root
+// finding. An already-overlapping start (core distance 0) is not a hit (CheckForSquishing runs
+// first). Polygons/OBBs carry the 0.01 wu polygon radius; circles their own radius.
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+enum Feat {
+    Vert,
+    Edge(usize, usize),
+}
+
+fn toi_proxy(shape: &Shape, poly_r: f64) -> (Vec<(f64, f64)>, f64) {
+    match &shape.kind {
+        ShapeKind::Circle { cx, cy, radius } => (vec![(*cx as f64, *cy as f64)], *radius as f64),
+        ShapeKind::Obb { cx, cy, half_w, half_h, cos_a, sin_a } => {
+            let (cx, cy, hw, hh, c, s) =
+                (*cx as f64, *cy as f64, *half_w as f64, *half_h as f64, *cos_a as f64, *sin_a as f64);
+            let v = [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)]
+                .iter()
+                .map(|&(lx, ly)| (cx + lx * c - ly * s, cy + lx * s + ly * c))
+                .collect();
+            (v, poly_r)
+        }
+        ShapeKind::Polygon { vertices, .. } => {
+            (vertices.iter().map(|&(x, y)| (x as f64, y as f64)).collect(), poly_r)
+        }
+    }
+}
+
+/// Core distance from P to the convex proxy (0 inside), closest point, feature.
+fn toi_closest(px: f64, py: f64, v: &[(f64, f64)]) -> (f64, (f64, f64), Feat) {
+    let n = v.len();
+    if n == 1 {
+        return (((px - v[0].0).powi(2) + (py - v[0].1).powi(2)).sqrt(), v[0], Feat::Vert);
+    }
+    let mut best = (f64::INFINITY, (0.0, 0.0), Feat::Vert);
+    let mut area = 0.0;
+    for j in 0..n {
+        let a = v[j];
+        let b = v[(j + 1) % n];
+        area += a.0 * b.1 - b.0 * a.1;
+        let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+        let tt = ((px - a.0) * ex + (py - a.1) * ey) / (ex * ex + ey * ey);
+        let (q, f) = if tt <= 0.0 {
+            (a, Feat::Vert)
+        } else if tt >= 1.0 {
+            (b, Feat::Vert)
+        } else {
+            ((a.0 + ex * tt, a.1 + ey * tt), Feat::Edge(j, (j + 1) % n))
+        };
+        let d = ((px - q.0).powi(2) + (py - q.1).powi(2)).sqrt();
+        if d < best.0 {
+            best = (d, q, f);
+        }
+    }
+    let orient = if area > 0.0 { 1.0 } else { -1.0 };
+    let inside = (0..n).all(|j| {
+        let a = v[j];
+        let b = v[(j + 1) % n];
+        orient * ((b.0 - a.0) * (py - a.1) - (b.1 - a.1) * (px - a.0)) >= 0.0
+    });
+    if inside {
+        return (0.0, (px, py), best.2);
+    }
+    best
+}
+
+/// Returns the hit fraction t in [0, 1] of the translation (tx, ty), or None.
+fn b2_toi(px: f64, py: f64, r_a: f64, tx: f64, ty: f64, v: &[(f64, f64)], r_b: f64, slop: f64) -> Option<f64> {
+    let total = r_a + r_b;
+    let target = slop.max(total - 3.0 * slop);
+    let tol = 0.25 * slop;
+    let pos = |t: f64| (px + tx * t, py + ty * t);
+    let mut t1 = 0.0f64;
+    for _iter in 0..20 {
+        let a = pos(t1);
+        let (dist, q, f) = toi_closest(a.0, a.1, v);
+        if dist <= 0.0 {
+            return None; // overlapped
+        }
+        if dist < target + tol {
+            return Some(t1);
+        }
+        // Separation function: (kind, axis, point)
+        enum Sep {
+            Pts(f64, f64),
+            Face(f64, f64, f64, f64),
+        }
+        let sep = match f {
+            Feat::Vert => Sep::Pts((q.0 - a.0) / dist, (q.1 - a.1) / dist),
+            Feat::Edge(i, j) => {
+                let (b1, b2) = (v[i], v[j]);
+                let (ex, ey) = (b2.0 - b1.0, b2.1 - b1.1);
+                let l = (ex * ex + ey * ey).sqrt();
+                let (mut nx, mut ny) = (ey / l, -ex / l);
+                let mid = ((b1.0 + b2.0) * 0.5, (b1.1 + b2.1) * 0.5);
+                if (a.0 - mid.0) * nx + (a.1 - mid.1) * ny < 0.0 {
+                    nx = -nx;
+                    ny = -ny;
+                }
+                Sep::Face(nx, ny, mid.0, mid.1)
+            }
+        };
+        let find_min = |t: f64| -> (f64, usize) {
+            let x = pos(t);
+            match sep {
+                Sep::Pts(ax, ay) => {
+                    let mut k = 0;
+                    let mut best = f64::INFINITY;
+                    for (j, p) in v.iter().enumerate() {
+                        let s = p.0 * ax + p.1 * ay;
+                        if s < best {
+                            best = s;
+                            k = j;
+                        }
+                    }
+                    ((v[k].0 - x.0) * ax + (v[k].1 - x.1) * ay, k)
+                }
+                Sep::Face(nx, ny, mx, my) => ((x.0 - mx) * nx + (x.1 - my) * ny, 0),
+            }
+        };
+        let eval = |k: usize, t: f64| -> f64 {
+            let x = pos(t);
+            match sep {
+                Sep::Pts(ax, ay) => (v[k].0 - x.0) * ax + (v[k].1 - x.1) * ay,
+                Sep::Face(nx, ny, mx, my) => (x.0 - mx) * nx + (x.1 - my) * ny,
+            }
+        };
+        let mut t2 = 1.0f64;
+        let mut push_back = 0;
+        loop {
+            let (mut s2, k) = find_min(t2);
+            if s2 > target + tol {
+                return None; // separated
+            }
+            if s2 > target - tol {
+                t1 = t2;
+                break;
+            }
+            let mut s1 = eval(k, t1);
+            if s1 < target - tol {
+                return None; // failed
+            }
+            if s1 <= target + tol {
+                return Some(t1);
+            }
+            let (mut a1, mut a2) = (t1, t2);
+            for rc in 0..50 {
+                let t = if rc & 1 == 1 { a1 + (target - s1) * (a2 - a1) / (s2 - s1) } else { 0.5 * (a1 + a2) };
+                let sv = eval(k, t);
+                if (sv - target).abs() < tol {
+                    t2 = t;
+                    break;
+                }
+                if sv > target {
+                    a1 = t;
+                    s1 = sv;
+                } else {
+                    a2 = t;
+                    s2 = sv;
+                }
+            }
+            push_back += 1;
+            if push_back == 8 {
+                break;
+            }
+        }
+    }
+    None
+}
+
+/// Unity Physics2D.CircleCast vs one static shape via b2TimeOfImpact. `scale` = wu per unit of
+/// the coordinates (1.7556 for pd); the Box2D constants are in wu.
+pub fn toi_cast_shape(
+    ox: f32,
+    oy: f32,
+    r: f32,
+    dx: f32,
+    dy: f32,
+    max_dist: f32,
+    shape: &Shape,
+    scale: f32,
+) -> Option<CircleCastHit> {
+    if max_dist <= 1e-7 {
+        return None;
+    }
+    let s = scale as f64;
+    let ex = ox + dx * max_dist;
+    let ey = oy + dy * max_dist;
+    if !aabb_overlaps_swept_segment(shape.aabb, ox, oy, ex, ey, r + 0.05 / scale) {
+        return None;
+    }
+    // work in wu so the Box2D constants apply directly
+    let (verts, rb) = toi_proxy(shape, 0.01 / s);
+    let verts: Vec<(f64, f64)> = verts.iter().map(|&(x, y)| (x * s, y * s)).collect();
+    let (px, py) = (ox as f64 * s, oy as f64 * s);
+    let (tx, ty) = (dx as f64 * max_dist as f64 * s, dy as f64 * max_dist as f64 * s);
+    let t = b2_toi(px, py, r as f64 * s, tx, ty, &verts, rb * s, 0.005)?;
+    if t <= 0.0 {
+        // queriesStartInColliders = false: a shape the cast starts in (touching at fraction 0) is
+        // ignored. Matters for CheckForSquishing's push cast out of a MovingObstacle (it would
+        // otherwise zero the push and squish the player); move casts never start that deep.
+        return None;
+    }
+    let c = (px + tx * t, py + ty * t);
+    let (dd, q, _) = toi_closest(c.0, c.1, &verts);
+    let (nx, ny) = if dd > 1e-12 { ((c.0 - q.0) / dd, (c.1 - q.1) / dd) } else { (0.0, 0.0) };
+    Some(CircleCastHit {
+        dist: (t * max_dist as f64) as f32,
+        centroid_x: (c.0 / s) as f32,
+        centroid_y: (c.1 / s) as f32,
+        point_x: (q.0 / s) as f32,
+        point_y: (q.1 / s) as f32,
+        normal_x: nx as f32,
+        normal_y: ny as f32,
+    })
+}

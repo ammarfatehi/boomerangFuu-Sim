@@ -34,10 +34,12 @@ from bfu_sim.spawn_jitter import _dist_to_shape  # noqa: E402
 NEAR_PD = 0.5 + 0.45  # player radius + a generous one-tick move: closer counts as "wall"
 
 
-def geometry(ad: dict) -> tuple[list[dict], dict]:
-    shapes = [w.get("shape", w) for w in ad.get("solid_walls", [])]
+def geometry(ad: dict) -> tuple[list[dict], dict, list[dict]]:
+    moving_idx = {mw["wall_index"] for mw in ad.get("moving_walls", [])}
+    shapes = [w.get("shape", w) for i, w in enumerate(ad.get("solid_walls", [])) if i not in moving_idx]
     shapes += [p.get("shape", p) for p in ad.get("breakable_props", [])]
     shapes += [t["shape"] for t in ad.get("teleportals", [])]
+    moving: list[dict] = []
     for mw in ad.get("moving_walls", []):  # the wall's shape at every stop
         base = ad["solid_walls"][mw["wall_index"]]
         base = base.get("shape", base)
@@ -49,12 +51,16 @@ def geometry(ad: dict) -> tuple[list[dict], dict]:
                 sh["vertices"] = [{"x": v["x"] - cx + pos["x"], "y": v["y"] - cy + pos["y"]} for v in sh["vertices"]]
             else:
                 sh["cx"], sh["cy"] = pos["x"], pos["y"]
-            shapes.append(sh)
-    return shapes, ad["bounds"]
+            moving.append(sh)
+    return shapes, ad["bounds"], moving
 
 
-def near_geometry(x: float, y: float, geo: tuple[list[dict], dict]) -> bool:
-    shapes, b = geo
+def near_moving(x: float, y: float, geo) -> bool:
+    return any(_dist_to_shape(x, y, sh) < NEAR_PD + 1.0 for sh in geo[2])
+
+
+def near_geometry(x: float, y: float, geo) -> bool:
+    shapes, b, _ = geo
     if min(x - b["min_x"], b["max_x"] - x, y - b["min_y"], b["max_y"] - y) < NEAR_PD:
         return True
     return any(_dist_to_shape(x, y, sh) < NEAR_PD for sh in shapes)
@@ -90,8 +96,49 @@ def tier_of(pa: dict, pb: dict, tick_a: dict, tick_b: dict, ad: dict, geo) -> st
     # Unity moves transform by velocity*dt unless the cast clipped it
     free = np.multiply(pb["vel"], DT)
     clipped = float(np.hypot(*(step - free))) > 2e-4
-    near = any(near_geometry(*unity_pos_to_arena_pd(q["pos"][0], q["pos"][1], ad, wu_per_pd=D), geo) for q in (pa, pb))
+    pts = [unity_pos_to_arena_pd(q["pos"][0], q["pos"][1], ad, wu_per_pd=D) for q in (pa, pb)]
+    if any(near_moving(x, y, geo) for x, y in pts):
+        return "mwall"
+    near = any(near_geometry(x, y, geo) for x, y in pts)
     return "wall" if clipped or near else "walk"
+
+
+DISC_NEAR_PD = (0.5 + 0.8) / 1.7556  # disc cast radius + a fast one-tick move
+
+
+def disc_tier(da: dict, db: dict, tick_a: dict, tick_b: dict, ad: dict, geo) -> str | None:
+    """Feature tier of one disc's tick da -> db (same id, real data)."""
+    owner = next((p for p in tick_b["players"] if p["slot"] == db["owner_id"]), None)
+    if da.get("just_deflected") or db.get("just_deflected"):
+        return "other"
+    for q in tick_a["players"] + tick_b["players"]:
+        if q["state"] == "Alive" and math.dist(q["pos"], db["pos"]) < 3.5:
+            return "other"  # catch / hit / shield / parry range
+    for d in tick_a.get("discs", []) + tick_b.get("discs", []):
+        if d["id"] != db["id"] and math.dist(d["pos"], db["pos"]) < 2.0:
+            return "other"
+    if float(np.hypot(*np.subtract(db["pos"], da["pos"]))) > 2.0:
+        return "other"  # teleport
+    if owner is not None and (float(owner.get("retrieve_charge", 0) or 0) > 0
+                              or float(next(p for p in tick_a["players"] if p["slot"] == owner["slot"]).get("retrieve_charge", 0) or 0) > 0):
+        return "d_recall"
+    if da["movement"] != db["movement"]:
+        return "d_trans"
+    if db["movement"] in ("Free", "Dropped"):
+        return "d_rest"
+    if db["movement"] not in ("Throwing", "Returning"):
+        return "other"
+    step = np.subtract(db["pos"], da["pos"])
+    clipped = float(np.hypot(*(step - np.multiply(db["vel"], DT)))) > 2e-4
+    shapes, b, mv = geo
+    shapes = shapes + mv
+    near = False
+    for q in (da, db):
+        x, y = unity_pos_to_arena_pd(q["pos"][0], q["pos"][1], ad, wu_per_pd=D)
+        if min(x - b["min_x"], b["max_x"] - x, y - b["min_y"], b["max_y"] - y) < DISC_NEAR_PD or any(
+                _dist_to_shape(x, y, sh) < DISC_NEAR_PD for sh in shapes):
+            near = True
+    return "d_wall" if clipped or near else "d_flight"
 
 
 def main() -> None:
@@ -128,9 +175,17 @@ def main() -> None:
                 t_ = tier_of(pa_t["players"][pb["slot"]], pb, pa_t, b_t, ad, geo)
                 if t_:
                     tiers[pb["slot"]] = t_
-            if not tiers or all(v == "other" for v in tiers.values()):
+            dtiers = {}
+            da_by = {d["id"]: d for d in pa_t.get("discs", [])}
+            for db in b_t.get("discs", []):
+                if db["id"] in da_by:
+                    t_ = disc_tier(da_by[db["id"]], db, pa_t, b_t, ad, geo)
+                    if t_ and t_ != "other":
+                        dtiers[db["id"]] = t_
+            if (not tiers or all(v == "other" for v in tiers.values())) and not dtiers:
                 continue
-            load_window_state(sim, pa_t, ad, ticks, i, ctx)
+            loaded = load_window_state(sim, pa_t, ad, ticks, i, ctx)
+            sim_of = {rid: slot_ + 1 for slot_, rid, _ in loaded}
             act = np.zeros((6, 5), dtype=np.float32)
             for pb in b_t["players"]:
                 pa_p = pa_t["players"][pb["slot"]]
@@ -142,6 +197,19 @@ def main() -> None:
                                       float(b_t["update_dt_sum"]) if "update_dt_sum" in b_t else -1.0)
             sim.step(act)
             snap = sim.get_snapshot()
+            sb = {b_["id"]: b_ for b_ in snap["boomerangs"]}
+            db_by = {d["id"]: d for d in b_t.get("discs", [])}
+            for rid, t_ in dtiers.items():
+                sd = sb.get(sim_of.get(rid))
+                rb = db_by[rid]
+                if sd is None:
+                    stats[t_].append((99.0, 99.0, f"{Path(f).name} t{b_t['tick']} disc {rid} missing in sim"))
+                    continue
+                rx, ry = unity_pos_to_arena_pd(rb["pos"][0], rb["pos"][1], ad, wu_per_pd=D)
+                rvx, rvy = unity_vec_to_arena(rb["vel"][0], rb["vel"][1], ad, scale=1.0 / D)
+                ep = math.hypot(sd["x"] - rx, sd["y"] - ry) * D
+                ev = math.hypot(sd["vx"] - rvx, sd["vy"] - rvy) * D
+                stats[t_].append((ep, ev, f"{Path(f).name} t{b_t['tick']} disc {rid} {pa_t['discs'] and da_by[rid]['movement']}->{rb['movement']} sim={sd['state']}"))
             for slot, t_ in tiers.items():
                 if t_ == "other":
                     continue

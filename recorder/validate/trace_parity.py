@@ -362,6 +362,23 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
                 df["public_timer"] = dead_ticks * (1.0 / 60.0)
         if int(dd["id"]) in knocked_free:
             df["projectile_started_dropped"] = True
+        if hist is not None and dd["movement"] == "Free":
+            # freeStrength is not recorded: StartFreeform sets |velocity| * bounciness (0.8) on the
+            # tick the disc went Free/Dropped, then CalculateFreeform lerps it toward 0 by 20*dt twice
+            # per FixedUpdate (Disc.cs:587 + Projectile.FixedUpdate). Without it a fresh Free disc
+            # lost ~0.85 wu/s on its next tick.
+            k0 = i
+            while k0 > 0:
+                prev_d = next((x for x in hist[k0 - 1].get("discs", []) if int(x["id"]) == int(dd["id"])), None)
+                if prev_d is None or prev_d.get("movement") != dd["movement"]:
+                    break
+                k0 -= 1
+            d0 = next(x for x in hist[k0].get("discs", []) if int(x["id"]) == int(dd["id"]))
+            v0 = math.hypot(float(d0["vel"][0]), float(d0["vel"][1]))
+            # A parry kick (StartFreeform(2000)) adds its impulse after setting freeStrength, so the
+            # recorded speed overstates it: leave those (and windows starting on the kick) unseeded.
+            if v0 <= float(d0.get("speed_limit", 45.0)) * 1.001 and k0 > 0:
+                df["free_strength"] = v0 * 0.8 * (1.0 - 20.0 / 60.0) ** (2 * (i - k0)) / D
         pd_prev = prev_discs_win.get(int(dd["id"]))
         if pd_prev is not None and pd_prev.get("movement") in ("Throwing", "Returning", "Free"):
             pdx, pdy = float(pd_prev["pos"][0]), float(pd_prev["pos"][1])
