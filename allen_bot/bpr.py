@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 
 from allen_bot.manager import EXPERTS, NE, ExpertBank, TIMEOUT_TICKS
-from allen_bot.recog import OBSERVERS
+OBSERVERS = ["d71", "mick", "juker"]  # = allen_bot.recog.OBSERVERS (inlined: recog is eval-only, not shipped)
 from allen_bot.style import N_STATS, PRIOR as SPRIOR, STATS, StyleTracker
 
 HERE = Path(__file__).resolve().parent
@@ -87,6 +87,9 @@ class BPR:
                  first_to: int = 3, ffa_rounds: int = 5, ffa: str = "mick", ffa_weights: str | None = None, shift: int = 2, shift_order: str = "jn") -> None:
         from allen_bot.selector import OutcomeModel
         self.bank = ExpertBank(ffa_weights or weights, seed)
+        from allen_bot.mickbot import MickBot
+        self.solo = MickBot(seed=seed)  # plain Mick for rounds where no other expert can be chosen (fast path)
+        self.solo_round = False
         self.sm = StyleModel(model or MODEL)
         self.om = OutcomeModel()
         self.style = StyleTracker()
@@ -276,9 +279,15 @@ class BPR:
         self.cur_name = EXPERTS[self.cur]
 
     # ------------------------------------------------------------------ hooks
+    def _solo_ok(self) -> bool:
+        """Only Mick can play this round: classifier arms off, FFA expert is Mick, no lose-shift hand-over pending."""
+        return (self.p_juker > 1.0 and not self.net_arm and self.ffa == MICK and self.forced in (None, MICK))
+
     def reset(self, seed: int | None = None) -> None:
         self._close_round()
         self.bank.reset(seed)
+        self.solo.reset(seed)
+        self.solo_round = self._solo_ok()
         self._round_reset()
 
     def on_round_start(self, map_info: dict) -> None:
@@ -291,9 +300,14 @@ class BPR:
                 aid = zlib.crc32(repr((map_info.get("bounds"), len(map_info.get("solid_walls") or []))).encode())
             self.arena_key = aid
         self.bank.on_round_start(map_info)
+        self.solo.on_round_start(map_info)
+        self.solo_round = self._solo_ok()
 
     def observe_map(self, map_state: dict) -> None:
-        self.bank.observe_map(map_state)
+        if self.solo_round:
+            self.solo.observe_map(map_state)
+        else:
+            self.bank.observe_map(map_state)
 
     def act(self, obs: np.ndarray) -> np.ndarray:
         o = np.nan_to_num(np.asarray(obs, np.float32).reshape(-1))
@@ -302,6 +316,10 @@ class BPR:
         self.n_acts += 1
         self.prev, self.last = self.last, o
         duel = self.n_opp0 == 1
+        if self.solo_round:
+            self.cur, self.cur_name = MICK, "mick"
+            self.usage[MICK] += 1
+            return np.clip(np.nan_to_num(np.asarray(self.solo.act(o), np.float32).reshape(-1)), [-1, -1, 0, 0, 0], 1).astype(np.float32)
         if duel:
             self.style.update(o, self.size, self.n_acts / 60.0)
             if not self.net_fed and self.want_net(self.belief()):
