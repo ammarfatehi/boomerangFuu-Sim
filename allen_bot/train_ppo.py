@@ -417,6 +417,7 @@ def main() -> None:
     ap.add_argument("--rehearse-free-move", type=float, default=0.0, help="D63: no rehearsal KL on the move head when the route distance exceeds this (pd)")
     ap.add_argument("--route-throw-far", type=float, default=0.0, help="D64: imitation pulls throw-hold to 0 beyond this route distance (pd)")
     ap.add_argument("--route-far", type=float, default=6.0, help="D62: route imitation only when the route distance exceeds this (pd)")
+    ap.add_argument("--force-script", default=None, help="D75: e.g. juker:0.3 = that share of 1v1 games vs that scripted pool member")
     ap.add_argument("--bait-whiff", type=float, default=0.0, help="D70: reward when an enemy's slash ends within 7 of us and we're unhurt")
     ap.add_argument("--bait-punish", type=float, default=0.0, help="D70: extra reward per kill of an enemy on cooldown")
     ap.add_argument("--vuln-death", type=float, default=0.0, help="D67: extra reward on death while own slash/dash is on cooldown (e.g. -0.1)")
@@ -498,6 +499,7 @@ def main() -> None:
         slash_bonus=args.slash_bonus,
         vuln_death=args.vuln_death,
         bait_whiff=args.bait_whiff,
+        force_script=args.force_script,
         bait_punish=args.bait_punish,
         arena_jsons=((scenario_jsons(args.scenarios) if args.scenarios else [])
                      + (zone_drill_jsons(args.zone_drills) if args.zone_drills else [])) or None,

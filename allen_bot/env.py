@@ -77,6 +77,7 @@ class AllenVecEnv:
         slash_bonus: float = 0.0,
         vuln_death: float = 0.0,
         bait_whiff: float = 0.0,
+        force_script: str | None = None,
         bait_punish: float = 0.0,
         arena_jsons: list[str] | None = None,
     ) -> None:
@@ -111,6 +112,8 @@ class AllenVecEnv:
         self.path_feats = False
         self.zone_shaping = float(zone_shaping)
         self.bias_dir = (os.environ.get("ALLEN_BIAS_DIR") == "1") if bias_dir is None else bool(bias_dir)  # D61: path vector = route to zone in SD, else to nearest enemy
+        fk, _, fp = (force_script or "").partition(":")  # D75 e.g. "juker:0.3": that share of 1v1 games vs that scripted bot
+        self.force_kind, self.force_p = (fk or None), float(fp or 0.0)
         self.bait_whiff = float(bait_whiff)  # D70 bait exploiter: enemy slash ends near us and we're unhurt
         self.bait_punish = float(bait_punish)  # D70: extra per kill of an enemy whose slash/dash was on cooldown
         self.ep_baits = np.zeros((num_envs, learner_seats), dtype=np.int64)
@@ -205,9 +208,13 @@ class AllenVecEnv:
             self.script_idx[e, s] = -1
             if self.mick is not None:
                 self.mick.clear(e, s)
-            self.is_snap[e, s] = use_pool and self.rng.random() < self.snapshot_prob
+            forced = -1
+            if use_pool and self.force_kind and self.active_players == 2 and self.rng.random() < self.force_p:
+                _fn = getattr(self.pool, "nets", None) or []
+                forced = next((i for i, x in enumerate(_fn) if getattr(x, "kind", None) == self.force_kind), -1)
+            self.is_snap[e, s] = use_pool and (forced >= 0 or self.rng.random() < self.snapshot_prob)
             if self.is_snap[e, s]:
-                k = self.pool.sample_index()
+                k = forced if forced >= 0 else self.pool.sample_index()
                 _nets = getattr(self.pool, "nets", None)
                 m = _nets[k] if _nets is not None and 0 <= k < len(_nets) else None
                 if getattr(m, "kind", None) in ("mick", "juker"):  # D69 scripted seat (mick_pool.SCRIPT_KINDS)
