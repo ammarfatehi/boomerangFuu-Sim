@@ -111,6 +111,33 @@ http://127.0.0.1:8765/?mode=botmatch. Your bot is in every seat's list there:
 - **Watch** plays a match;
 - **Batch** plays 1000 games against the built-ins.
 
+## Party / event day (one command)
+
+Everyone pushes bots to `entries/<yourname>/<botname>/` on the release branch (see RELEASE.md). The
+organiser writes a list file with one primary bot per line (`zed/v3`; `zed` if the folder is the bot),
+then runs, from the release checkout:
+
+```
+python scripts/party_sync.py --list party.txt --extra juker
+```
+
+It pulls, rebuilds the sim if the fingerprint does not match, builds the viewer if needed, copies only
+the listed bots into `submissions/`, runs `check_bot.py` on each in parallel (pass/fail table), and
+starts Bot Match on http://127.0.0.1:8790/?mode=botmatch with only the built-ins, the `--extra`
+registry bots and the listed primaries. Your own `~/.bfu/bots.json` is untouched (the server reads
+`~/.bfu/party_bots.json`). Someone pushed a fix late? Run the same command again.
+
+### Recap deck (after the tournament)
+
+```
+python scripts/party_recap.py --list party.txt            # round-robin in the sim: stats + clips, ~1 min per pair
+python scripts/party_recap_deck.py replays/recap/<date>   # writes roasts.template.json the first time
+```
+
+Fill `replays/recap/<date>/roasts.json` (shape in `party_recap_deck.py`'s docstring), rebuild the deck, and open
+http://127.0.0.1:8790/replays/recap/<date>/index.html while the party server runs (clips play in the 3D viewer).
+Keys: right/space next, left back, P pause, F fullscreen. Stop other CPU-heavy jobs first: think times are measured live.
+
 ## Organiser runbook
 
 1. Copy each submission folder into `submissions/` (gitignored). Then build and check the config:

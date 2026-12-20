@@ -40,6 +40,12 @@ Only **critical fixes**, each as a reviewed pull request into `release/2026-12-2
 - a sim-vs-real-game physics bug, **only before the freeze date below** and only with the organisers'
   agreement, because it changes how everyone's bots play.
 
+**Exception: your bots.** For the party, push your bots straight to `entries/<yourname>/<botname>/`
+on this branch (no PR). Each bot folder is a normal submission folder (a `bot.json`, or one model or
+`.py` file; see [docs/TOURNAMENT.md](docs/TOURNAMENT.md)). Run `python scripts/check_bot.py
+entries/<yourname>/<botname>` first; it must print `ALL PASS`. Touch only your own folder, keep files
+under 100 MB (GitHub's limit), and pull before you push.
+
 Never on this branch: new observation fields, changed scaling or ordering, new actions, new hooks,
 retuned constants, new maps, refactors, features. Those go to `main` for the next release.
 

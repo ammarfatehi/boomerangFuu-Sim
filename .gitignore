@@ -50,3 +50,5 @@ replays/played/
 replays/tournaments/
 bots.local.json
 submissions/
+party_server_*.log
+replays/recap/
