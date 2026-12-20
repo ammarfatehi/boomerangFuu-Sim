@@ -8,6 +8,8 @@ as an anchor against forgetting. Actions are greedy.
 
 from __future__ import annotations
 
+import os
+
 import copy
 
 import numpy as np
@@ -89,7 +91,8 @@ class SnapshotPool:
 
     def live_weights(self) -> np.ndarray:
         p = np.asarray(self.p_win, dtype=np.float64)
-        return np.maximum(self.live_floor, (1.0 - p) ** 2)
+        exp = float(os.environ.get("ALLEN_PFSP_EXP", "2"))  # D76: 4 = sharper (AlphaStar-style hard PFSP)
+        return np.maximum(self.live_floor, (1.0 - p) ** exp)
 
     def sample_index(self) -> int:
         n = len(self.nets)
