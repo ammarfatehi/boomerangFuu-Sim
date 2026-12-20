@@ -3318,23 +3318,33 @@ impl SimWorld {
             }
         }
         if active_count < 2 {
+            for p in self.players.iter_mut() {
+                p.melee_touch_mask = 0;
+            }
             return;
         }
         let mut clashed = [[false; NUM_PLAYERS]; NUM_PLAYERS];
         for i in 0..NUM_PLAYERS {
             if !swing_live[i].0 || !self.players[i].alive {
+                self.players[i].melee_touch_mask = 0;
                 continue;
             }
             let ix = self.players[i].x;
             let iy = self.players[i].y;
             for j in 0..NUM_PLAYERS {
-                if j == i || !swing_live[j].0 {
+                let bit = 1u8 << j;
+                if j == i || !swing_live[j].0 || !crate::geom::convex_polygons_overlap(&polys[i], &polys[j]) {
+                    self.players[i].melee_touch_mask &= !bit;
+                    continue;
+                }
+                // MeleeCollider only has OnTriggerEnter2D (MeleeCollider.cs:19-26): the LOS raycast
+                // and clash run once, on the tick the colliders start overlapping (r1_LevelMaze t1333).
+                let entered = self.players[i].melee_touch_mask & bit == 0;
+                self.players[i].melee_touch_mask |= bit;
+                if !entered {
                     continue;
                 }
                 if self.players[i].deflected_player_timers[j] > 0 {
-                    continue;
-                }
-                if !crate::geom::convex_polygons_overlap(&polys[i], &polys[j]) {
                     continue;
                 }
                 let (mc_jx, mc_jy) = mc_pos[j];
@@ -6436,7 +6446,10 @@ impl SimWorld {
         if idx >= NUM_PLAYERS {
             return false;
         }
-        let r = self.constants.movement.player_radius;
+        // Box2D contacts rest up to 3 * linearSlop (0.015 wu) inside the polygon skin: the TOI cast
+        // stops there (toi_cast_shape) and CheckForSquishing only pushes out past R. Count only
+        // penetration deeper than that as overlap.
+        let r = self.constants.movement.player_radius - 0.015 / self.world_scale();
         self.overlaps_any_solid_wall(self.players[idx].x, self.players[idx].y, r)
     }
 

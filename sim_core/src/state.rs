@@ -122,6 +122,8 @@ pub struct Player {
     pub prev_x: f32,
     /// Facing at the previous InterpolatedTransform sample (Update-time render pose = slerp).
     pub prev_facing: f32,
+    /// Bit j: this player's MeleeCollider already overlaps player j's (OnTriggerEnter2D only fires once).
+    pub melee_touch_mask: u8,
     pub prev_y: f32,
     pub vx: f32,
     pub vy: f32,
@@ -277,6 +279,7 @@ impl Player {
             y,
             prev_x: x,
             prev_facing: 0.0,
+            melee_touch_mask: 0,
             prev_y: y,
             vx: 0.0,
             vy: 0.0,
