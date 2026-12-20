@@ -1454,6 +1454,95 @@ impl SimWorld {
         }
     }
 
+    /// Projectile.CheckForSquishing (Projectile.cs:279-331), run in MoveProjectile after drag and the
+    /// speed clamp: OverlapCircle(r 0.5 - 0.01) against obstacles; Collider2D.Distance is measured
+    /// with the 0.7125 wu trigger circle, so the disc is pushed out to a 0.7125 wu gap (skin incl.),
+    /// projected off whatever a CircleCast(0.49) along the push hits; vel += push / dt-scaled.
+    /// A MovingObstacle in Moving state adds its velocity (normal-clamped) at depth 0.
+    fn check_disc_squish(&mut self, b_idx: usize, depth: u8) {
+        if depth > 5 {
+            return;
+        }
+        let d = self.world_scale();
+        let skin = 0.01 / d;
+        let check_r = (DISC_WALL_CAST_WU - 0.01) / d;
+        let trig_r = DISC_TRIGGER_R_WU / d;
+        let (bx, by) = (self.boomerangs[b_idx].x, self.boomerangs[b_idx].y);
+        let mut push: Option<(f32, f32)> = None;
+        let mut moving_hit: Option<(usize, f32, f32)> = None;
+        for (wi, wall) in self.arena.solid_walls.iter().enumerate() {
+            let a = wall.aabb;
+            if bx + check_r + skin < a.min_x || bx - check_r - skin > a.max_x
+                || by + check_r + skin < a.min_y || by - check_r - skin > a.max_y
+            {
+                continue;
+            }
+            let (sdist, _, _, nx, ny) = signed_distance_shape(bx, by, wall);
+            let pskin = if matches!(wall.kind, crate::config::ShapeKind::Circle { .. }) { 0.0 } else { skin };
+            if sdist < check_r + pskin {
+                if let Some(mi) = self.moving_wall_index_of(wi) {
+                    if self.moving_walls[mi].phase == crate::state::WallPhase::Moving && moving_hit.is_none() {
+                        moving_hit = Some((mi, nx, ny));
+                    }
+                }
+                let pen = trig_r + pskin - sdist;
+                push = Some((nx * pen, ny * pen));
+                break;
+            }
+        }
+        if push.is_none() {
+            for (prop_idx, prop) in self.arena.breakable_props.iter().enumerate() {
+                if self.prop_broken[prop_idx] || !prop.blocks_boomerang {
+                    continue;
+                }
+                let a = prop.shape.aabb;
+                if bx + check_r + skin < a.min_x || bx - check_r - skin > a.max_x
+                    || by + check_r + skin < a.min_y || by - check_r - skin > a.max_y
+                {
+                    continue;
+                }
+                let (sdist, _, _, nx, ny) = signed_distance_shape(bx, by, &prop.shape);
+                let pskin = if matches!(prop.shape.kind, crate::config::ShapeKind::Circle { .. }) { 0.0 } else { skin };
+                if sdist < check_r + pskin {
+                    let pen = trig_r + pskin - sdist;
+                    push = Some((nx * pen, ny * pen));
+                    break;
+                }
+            }
+        }
+        if depth == 0 {
+            if let Some((mi, nx, ny)) = moving_hit {
+                let (wvx, wvy) = self.moving_walls[mi].vel;
+                let m = (wvx * wvx + wvy * wvy).sqrt();
+                if m > 1e-6 {
+                    let k = ((wvx / m) * nx + (wvy / m) * ny).clamp(0.0, 1.0);
+                    self.boomerangs[b_idx].vx += wvx * k;
+                    self.boomerangs[b_idx].vy += wvy * k;
+                }
+            }
+        }
+        if let Some((v4x, v4y)) = push {
+            let mag = (v4x * v4x + v4y * v4y).sqrt();
+            if mag > 1e-6 {
+                let (ux, uy) = (v4x / mag, v4y / mag);
+                let (v5x, v5y) = match self.toi_cast_obstacles_only(bx, by, check_r, ux, uy, mag) {
+                    Some(hit) => {
+                        let dd = v4x * hit.normal_x + v4y * hit.normal_y;
+                        (v4x - hit.normal_x * dd, v4y - hit.normal_y * dd)
+                    }
+                    None => (v4x, v4y),
+                };
+                let dt = self.dt;
+                let b = &mut self.boomerangs[b_idx];
+                b.x += v5x;
+                b.y += v5y;
+                b.vx += v5x * dt;
+                b.vy += v5y * dt;
+                self.check_disc_squish(b_idx, depth + 1);
+            }
+        }
+    }
+
     /// Swept CircleCast against solid walls + unbroken movement-blocking props (`queriesStartInColliders = false`).
     /// Physics2D.CircleCast against walls and intact props, Box2D TOI semantics (CheckForSquishing).
     pub fn toi_cast_obstacles_only(&self, ox: f32, oy: f32, r: f32, dx: f32, dy: f32, max_dist: f32) -> Option<CircleCastHit> {
@@ -4526,6 +4615,7 @@ impl SimWorld {
                 }
                 clamp_magnitude(&mut b.vx, &mut b.vy, b.speed_limit);
             }
+            self.check_disc_squish(b_idx, 0);
 
             let vel_in_x = self.boomerangs[b_idx].vx;
             let vel_in_y = self.boomerangs[b_idx].vy;

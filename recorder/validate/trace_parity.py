@@ -513,6 +513,8 @@ def is_tap_throw(pa_p: dict, pb_p: dict) -> bool:
     so check post-cooldown state on pb_p (and allow attacks_left > 0 on either pa_p or pb_p since a
     same-tick throw decrements pb_p.attacks_left to 0)."""
     inp = pb_p.get("inp", {})
+    if inp.get("tr") and inp.get("th") and inp.get("tf") and not pa_p.get("inp", {}).get("th"):
+        return True  # tap and re-press within one frame (r2_LevelMaze t1173); action_for drops th
     if not (inp.get("tr") and not inp.get("th")):
         return False
     if "tf" in inp:
