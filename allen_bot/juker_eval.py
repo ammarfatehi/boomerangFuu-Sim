@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from multiprocessing import Pool
 
 import numpy as np
@@ -42,6 +43,19 @@ def _jitter(env, radius: float, seed: int) -> None:
         env._sim.set_player_state(int(p["id"]), {"x": float(x), "y": float(y)})
 
 
+def _death_kind(c: str, trace: list) -> str:
+    """Coarse death story from the last 0.6 s: was the killer's slash set up by its dash (and did it slam /
+    stun us first), and were we frozen by our own dash / slash lock?"""
+    if c != "slash":
+        return c
+    w = trace[-36:]
+    their_dash = any("D" in (x[4][0][1] if x[4] else "") for x in w)
+    stunned = any("s" in x[3] for x in w)
+    my_lock = any("D" in x[3] for x in trace[-34:]) or any("S" in x[3] for x in trace[-30:])
+    k = ("dash-slam+slash" if stunned else "dash+slash") if their_dash else ("slash (stunned)" if stunned else "slash")
+    return k + (" / we were locked" if my_lock else "")
+
+
 def _arenas():
     return [a for a in os.environ.get("ALLEN_ARENAS", "rooms,maze,enclosed").split(",") if a]
 
@@ -66,7 +80,7 @@ def play(args):
         b.reset()
         call_round_start(b, mi)
     kills, died, winner, ticks = 0, False, None, 0
-    cause, trace, tr_out = None, [], None
+    cause, trace, tr_out, kind, act_ms = None, [], None, None, []
     while env.agents and ticks < 6000:
         ms = env.get_map_state(mi)
         ob = env.get_observations_version(2)
@@ -77,7 +91,10 @@ def play(args):
                 continue
             if wants_map_state(b):
                 b.observe_map(ms)
+            t0 = time.perf_counter()
             acts[aid] = np.clip(np.nan_to_num(np.asarray(b.act(ob[aid]), np.float32)), [-1, -1, 0, 0, 0], 1)
+            if s == me:
+                act_ms.append((time.perf_counter() - t0) * 1000.0)
         snap0 = env.get_snapshot()
         P = snap0["players"]
         mine = P[me]
@@ -113,6 +130,7 @@ def play(args):
                         kst = "".join(c for c, f in zip("DS", (kp.get("dashing"), kp.get("slashing"))) if f) or "-"
                     cause = f"{ev.get('cause')}|{last[1]}|k:{kst}"
                     tr_out = trace[-24:]
+                    kind = _death_kind(str(ev.get("cause")), trace)
         alive = [int(p.get("id", -1)) for p in snap.get("players", [])[:n] if p.get("alive", True)]
         if me not in alive:
             died = True
@@ -121,7 +139,7 @@ def play(args):
             break
     if died and cause is None:
         cause = "other"
-    return dict(arena=arena, win=(winner == me) and not died, k=kills, d=died, cause=cause, ticks=ticks,
+    return dict(arena=arena, win=(winner == me) and not died, k=kills, d=died, cause=cause, kind=kind, ticks=ticks, ms=act_ms,
                 st=dict(getattr(m, "stats", {})), tr=tr_out, seed=seed)
 
 
@@ -134,6 +152,10 @@ if __name__ == "__main__":
     for r in R:
         if r["d"]:
             c[r["cause"]] = c.get(r["cause"], 0) + 1
+    kinds: dict = {}
+    for r in R:
+        if r["d"]:
+            kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
     st: dict = {}
     for r in R:
         for k, v in r["st"].items():
@@ -146,7 +168,9 @@ if __name__ == "__main__":
     out = dict(agent=agent, opp=opp.split("/")[-1], n=N, win=round(float(np.mean([r["win"] for r in R])), 3),
                kills=round(float(np.mean([r["k"] for r in R])), 3), deaths=round(float(np.mean([r["d"] for r in R])), 3),
                timeouts=int(sum(1 for r in R if not r["d"] and not r["win"])), ticks=int(np.mean([r["ticks"] for r in R])),
-               per_arena=per, causes=dict(sorted(c.items(), key=lambda x: -x[1])),
+               act_ms_mean=round(float(np.mean(np.concatenate([r["ms"] for r in R]))), 3),
+               act_ms_p95=round(float(np.percentile(np.concatenate([r["ms"] for r in R]), 95)), 3),
+               per_arena=per, death_kinds=dict(sorted(kinds.items(), key=lambda x: -x[1])), causes=dict(sorted(c.items(), key=lambda x: -x[1])),
                per_game={k: round(v / N, 2) for k, v in st.items()})
     print("RESULT", json.dumps(out), flush=True)
     if os.environ.get("TRACE"):

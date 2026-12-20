@@ -180,6 +180,8 @@ class Juker(MickBot):
                     s -= 12.0  # keep our dash unless walking can't make it
                     if front[-1] and dist[-1] < SLASH_HIT + 0.5:
                         s -= 30.0
+                    # our dash locks us ~3 ticks longer than theirs: end beyond their next dash or we get slammed
+                    s -= 4.0 * max(0.0, 7.0 - float(dist[-1]))
                 end = me + mine[-1]
                 out = float(np.max(np.concatenate([lo_r + 0.6 - end, end - hi_r + 0.6])))
                 if out > 0:

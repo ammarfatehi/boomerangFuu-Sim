@@ -31,6 +31,8 @@ def pool_member(ck: str, **kw):
         return ScriptOpp(ck)
     if ck == "mickbot":  # scripted mickbot seat (allen_bot/mick_pool.py)
         return ScriptOpp("mick:1")
+    if ck == "juker":  # scripted bait-and-punish seat (allen_bot/juker.py, driven by mick_pool's driver)
+        return ScriptOpp("juker:1")
     from allen_bot.policy import AllenPolicy
     return AllenPolicy.from_checkpoint(ck, actor_only=True, **kw)
 

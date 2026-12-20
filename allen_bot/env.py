@@ -208,15 +208,16 @@ class AllenVecEnv:
             self.is_snap[e, s] = use_pool and self.rng.random() < self.snapshot_prob
             if self.is_snap[e, s]:
                 k = self.pool.sample_index()
-                m = self.pool.nets[k]
-                if getattr(m, "kind", None) == "mick":  # D69 scripted mickbot seat
+                _nets = getattr(self.pool, "nets", None)
+                m = _nets[k] if _nets is not None and 0 <= k < len(_nets) else None
+                if getattr(m, "kind", None) in ("mick", "juker"):  # D69 scripted seat (mick_pool.SCRIPT_KINDS)
                     if self.mick is None:
                         from allen_bot.mick_pool import MickDriver
                         self.mick = MickDriver(self)
                     self.is_snap[e, s] = False
                     self.script_idx[e, s] = k
                     self.bot_types[e, s] = OPP_AIMBOT  # python-driven seat; excluded from the aimbot path below
-                    self.mick.new_round(e, s)
+                    self.mick.new_round(e, s, m.kind)
                     continue
                 if getattr(m, "kind", None) == "aimbot":  # D68 scripted pool member: env-driven aimbot
                     self.is_snap[e, s] = False

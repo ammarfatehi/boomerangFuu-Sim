@@ -6,6 +6,9 @@ seats from the aimbot path and calls `driver.act_into(acts)` every 60 Hz tick.
 
 The driver keeps one MickBot per (env, seat) and feeds it the latest raw obs v2 (277) row plus the env's
 shared ZoneNav / walls / live gates + crates, so no per-seat map setup is needed.
+
+Any MickBot-based scripted bot can ride the same driver: `new_round(e, s, kind)` picks the class from
+SCRIPT_KINDS (pool member `ScriptOpp("<kind>:1")`), so one driver / one env mask serves every scripted seat.
 """
 
 from __future__ import annotations
@@ -17,11 +20,21 @@ from allen_bot.mickbot import MickBot
 MICK_SPEC = "mickbot"
 
 
+def _juker():
+    from allen_bot.juker import Juker
+    return Juker()
+
+
+SCRIPT_KINDS = {"mick": MickBot, "juker": _juker}  # ScriptOpp.kind -> bot factory
+
+
 class MickDriver:
+    default_kind = "mick"
+
     def __init__(self, env) -> None:
         self.env = env
         if env.zonenav is None or env.raw277 is None:
-            raise ValueError("mickbot pool seats need the env built with grid_feats + path_feats (zonenav, raw277)")
+            raise ValueError("scripted pool seats need the env built with grid_feats + path_feats (zonenav, raw277)")
         self.bots: dict[tuple[int, int], MickBot] = {}
         self.mask = np.zeros((env.N, 6), dtype=bool)
         self._dyn = None
@@ -35,13 +48,15 @@ class MickDriver:
         mw, pb = self._dyn
         return mw[e], pb[e]
 
-    def new_round(self, e: int, s: int) -> None:
+    def new_round(self, e: int, s: int, kind: str | None = None) -> None:
         env = self.env
+        kind = kind or self.default_kind
         a = int(env.get_arena_indices()[e])
         mi = env.arena_infos[a]
         bot = self.bots.get((e, s))
-        if bot is None:
-            bot = MickBot()
+        if bot is None or getattr(bot, "_script_kind", None) != kind:
+            bot = SCRIPT_KINDS[kind]()
+            bot._script_kind = kind
             self.bots[(e, s)] = bot
         bot.bind_env(env.zonenav, a, env.arena_walls[a], mi["size"], mi["center"], lambda e=e: self._dyn_rows(e))
         self.mask[e, s] = True
@@ -50,7 +65,7 @@ class MickDriver:
         self.mask[e, s] = False
 
     def act_into(self, acts: np.ndarray) -> None:
-        """acts (N, 6, 5): fill every mick seat for this tick."""
+        """acts (N, 6, 5): fill every scripted seat for this tick."""
         self._tick += 1
         if not self.mask.any():
             return
