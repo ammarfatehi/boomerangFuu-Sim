@@ -249,3 +249,25 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   juker min ~.27-.36, without juker mean ~.65 < juker's .68. Needs behaviour info (phase 2 GRU).
 - Phase 1 real (120 matches, MixPrior + mick opening): d71 .79, juker .96, mick .29, aimbot .80, d64 .76, d66 .73
   (min .29, mean .72). {net,mick} variant: d71 .39, juker .97, mick .50 (rest pending; paused for CPU).
+
+## D78 — Moment-to-moment expert manager (PPO MLP over net / mick / juker every 0.1 s) (2026-12-20)
+- Why: D77's per-round bandit worst case is .29 (vs mick): it only learns from outcomes and probing costs rounds.
+  Plan (Fable-reviewed): MLP manager picks an expert every 6 ticks, min hold 15 ticks, no switch mid-slash /
+  mid-dash / throw wind-up (action masks), kill reward only, privileged critic, per-enemy style stats as obs.
+- Step 1, recognizability (allen_bot/recog.py, 975 duel rounds cut at 6 s; observer d71/mick/juker x 13 style-
+  labelled opponents incl. perturbed mick/juker variants and d64@1.2; style.StyleTracker round-cumulative feats,
+  logistic regression, leave-one-opponent-spec-out = held-out variants). LOSO accuracy by round time
+  (combat starts at 1.2 s): 0.5 s .21, 1.0 s .53 (pre-combat: chance), 1.5 s .85, 2.0 s .92, 3 s .93, 6 s .96.
+  Separable ~0.3-0.8 s into combat -> in-round switching is viable. Weak spot: observer d71 (.76-.85; mick/juker
+  observers .98). Aimbot is not one of the 3 styles (splits net/juker).
+- Step 2 (allen_bot/manager.py, style.py, test_manager.py): Mick is tapped out of Juker (Juker runs MickBot's
+  decision on its own state first), so 2 expert evaluations per tick, not 3. Self-output state: Mick's
+  `last_stick` (slash lunges along last tick's stick) and `slam_until` (planned slam -> follow-up slash) are
+  corrected to the executed action when the net plays; when Juker plays nothing is touched (keeps plain-Juker
+  equivalence; a slam Mick planned that Juker's evade overrode stays, as in plain Juker). The net has no
+  self-output state. Net has no value head in the npz -> intents use policy entropy / max-prob only.
+  Obs 77 dims: geometry 18, style EMAs (fast/slow/evidence x 9 stats) 27, per-expert usage-weighted outcomes 6,
+  intents 14, current expert + hold + mask 5, FFA 5, score diff + opponents 2.
+  Tests pass: Manager(fixed=X) == plain X action-for-action (3 experts x 3 maps); tapped Mick == standalone
+  MickBot fed the executed actions under random switching; determinism. Latency: validator mean 2.02 /
+  p95 4.45 / p99 5.4 ms (PASS, thin p95 margin); in-game (nice 19, shared core) mean 3.97, p95 8.8 ms.
