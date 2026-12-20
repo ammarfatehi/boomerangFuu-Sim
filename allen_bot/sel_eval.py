@@ -27,7 +27,8 @@ import numpy as np
 from allen_bot.juker_eval import _arenas, _jitter
 
 D = os.path.expanduser("~/juker")
-NETS = {"d71": f"{D}/d71.npz", "d66": f"{D}/d66.npz", "d64": f"{D}/d64.npz", "lg68r2": f"{D}/lg68r2.npz"}
+NETS = {"d71": f"{D}/d71.npz", "d66": f"{D}/d66.npz", "d64": f"{D}/d64.npz", "lg68r2": f"{D}/lg68r2.npz",
+        "r5": os.path.expanduser("~/mgr/r5.npz"), "d72": os.path.expanduser("~/mgr/d72.npz")}
 
 
 class AimAdapter:
@@ -72,6 +73,21 @@ def make(spec: str, seed: int):
     if name in ("sel", "selector"):
         from allen_bot.selector import Selector
         return Selector(seed=seed, **_kw(rest))
+    if name == "commit":
+        from allen_bot.committers import make as make_committer
+        return make_committer(spec, seed)
+    if name == "bot":  # release-tree builtins (scripts/run_tournament.py), obs v1
+        from bfu_sim import bots as B
+        return {"chaser": B.ChaserBot, "spammer": B.BoomerangSpammerBot, "random": B.RandomBot}[rest](seed=seed)
+    if name == "bpr":
+        from allen_bot.bpr import BPR
+        return BPR(seed=seed, **_kw(rest))
+    if name == "switch":
+        from allen_bot.bpr import Switcher
+        return Switcher(seed=seed, **_kw(rest))
+    if name == "mgr":
+        from allen_bot.manager import Manager
+        return Manager(seed=seed, **_kw(rest))
     if name == "juker":
         from allen_bot.juker import Juker
         return Juker(seed=seed, **_kw(rest))

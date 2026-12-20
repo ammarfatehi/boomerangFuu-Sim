@@ -115,12 +115,14 @@ class ExpertBank:
         self.net.observe_map(ms)
         self.juk.observe_map(ms)
 
-    def step(self, o):
-        """Every expert acts on this tick's obs; returns the proposals."""
+    def step(self, o, net: bool = True, juk: bool = True):
+        """The selected experts act on this tick's obs (juk -> Juker and the Mick tapped out of it)."""
         self._slam0 = (self.juk.slam_until, self.juk.slam_pid)
-        self.prop["juker"] = _clip(self.juk.act(o))
-        self.prop["mick"] = _clip(self.juk.mick_a)
-        self.prop["net"] = _clip(self.net.act(o))
+        if juk:
+            self.prop["juker"] = _clip(self.juk.act(o))
+            self.prop["mick"] = _clip(self.juk.mick_a)
+        if net:
+            self.prop["net"] = _clip(self.net.act(o))
         return self.prop
 
     def commit(self, a, chosen: str):
@@ -146,6 +148,7 @@ MICK_PARRY = {"1. PARRY / DODGE", "1b. COUNTER", "1c1. SWING BACK", "1d. HOLD SL
 JUKER_MODES = ("J. EVADE", "J. RETREAT", "J. PUNISH", "J. BAIT", "J. HOLD")
 GEO_DIM, STYLE_DIM, OUT_DIM, INT_DIM, CUR_DIM, FFA_DIM, CTX_DIM = 18, 3 * N_STATS, 2 * NE, 2 + len(JUKER_MODES) + 1 + 3 + NE, NE + 2, 5, 2
 OBS_DIM = GEO_DIM + STYLE_DIM + OUT_DIM + INT_DIM + CUR_DIM + FFA_DIM + CTX_DIM
+CUR_START = GEO_DIM + STYLE_DIM + OUT_DIM + INT_DIM  # current-expert one-hot inside the obs
 
 
 def _n(v):
@@ -240,7 +243,10 @@ class MLP:
         while f"W{i + 1}" in w:
             h = np.tanh(h @ w[f"W{i}"] + w[f"b{i}"])
             i += 1
-        return h @ w[f"W{i}"] + w[f"b{i}"]
+        out = h @ w[f"W{i}"] + w[f"b{i}"]
+        if "stick" in w:  # learned bonus for keeping the current expert
+            out = out + w["stick"] * x[CUR_START:CUR_START + NE]
+        return out
 
 
 def masked(logits, cur, can_switch):
