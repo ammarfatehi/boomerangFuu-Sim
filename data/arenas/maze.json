@@ -838,6 +838,163 @@
       "tag": "stone_wall",
       "is_interactive": false,
       "is_oob": false
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 19.868136249715192,
+          "y": 12.337776258828889
+        },
+        {
+          "x": 18.4047619047619,
+          "y": 12.727842333105489
+        },
+        {
+          "x": 17.826441102756892,
+          "y": 11.165242652084757
+        },
+        {
+          "x": 19.894452039188877,
+          "y": 10.27887901572112
+        },
+        {
+          "x": 20.499202551834127,
+          "y": 11.276144907723854
+        }
+      ],
+      "tag": "oob_obstacle",
+      "is_interactive": false,
+      "is_oob": false,
+      "name": "Mountain_Cliff_03"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": -2.756322624743677,
+          "y": 19.18922305764411
+        },
+        {
+          "x": -3.9176349965823647,
+          "y": 18.866826156299837
+        },
+        {
+          "x": -4.758885850991113,
+          "y": 18.0612326270221
+        },
+        {
+          "x": -4.808783321941216,
+          "y": 17.06185919343814
+        },
+        {
+          "x": -4.012816131237184,
+          "y": 16.229038505354293
+        },
+        {
+          "x": -1.9772157666894508,
+          "y": 16.790783777625883
+        },
+        {
+          "x": -1.8785030758714967,
+          "y": 18.53691045796309
+        }
+      ],
+      "tag": "oob_obstacle",
+      "is_interactive": false,
+      "is_oob": false,
+      "name": "Mountain_Cliff_Round_02 (1)"
+    },
+    {
+      "type": "polygon",
+      "vertices": [
+        {
+          "x": 20.116940077466392,
+          "y": -5.801207564365458
+        },
+        {
+          "x": 19.898951925267713,
+          "y": -4.302460697197539
+        },
+        {
+          "x": 18.234905445431757,
+          "y": -4.386477557530188
+        },
+        {
+          "x": 18.234905445431757,
+          "y": -6.636477557530188
+        },
+        {
+          "x": 19.389724310776938,
+          "y": -6.799498746867168
+        }
+      ],
+      "tag": "oob_obstacle",
+      "is_interactive": false,
+      "is_oob": false,
+      "name": "Mountain_Cliff_03 (1)"
+    },
+    {
+      "type": "obb",
+      "cx": -20.505809979494188,
+      "cy": -3.4745955798587373,
+      "half_w": 0.7974481658692184,
+      "half_h": 0.683526999316473,
+      "angle_rad": 2.9098129289249464,
+      "tag": "oob_obstacle",
+      "is_interactive": false,
+      "is_oob": false,
+      "name": "Rock_Slab_04"
+    },
+    {
+      "type": "circle",
+      "cx": 14.371155160628843,
+      "cy": 14.411027568922306,
+      "radius": 0.6060606060606061,
+      "tag": "oob_interactive",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Birchtree_01"
+    },
+    {
+      "type": "circle",
+      "cx": -18.648894964684438,
+      "cy": 7.518796992481202,
+      "radius": 0.683526999316473,
+      "tag": "oob_interactive",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Birchtree_01 (1)"
+    },
+    {
+      "type": "circle",
+      "cx": 18.996354522670313,
+      "cy": 6.299840510366826,
+      "radius": 0.5696058327637274,
+      "tag": "oob_interactive",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Birchtree_01 (2)"
+    },
+    {
+      "type": "circle",
+      "cx": -15.521758942811573,
+      "cy": -14.040783777625881,
+      "radius": 0.5240373661426293,
+      "tag": "oob_interactive",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Birchtree_01 (3)"
+    },
+    {
+      "type": "circle",
+      "cx": -20.579858737753476,
+      "cy": -10.025062656641603,
+      "radius": 0.5468215994531783,
+      "tag": "oob_interactive",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Birchtree_01 (4)"
     }
   ],
   "breakable_props": [],

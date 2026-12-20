@@ -104,8 +104,51 @@ def main() -> None:
         for v, (qx, qy) in zip(mw["positions"], best[1]):
             v["x"], v["y"] = qx, qy
         changed += 1
+    if "--add-missing" in sys.argv:
+        added = add_missing(dump, arena, P, rot0)
+        print(f"{arena_path.name}: added {added} dump obstacles the arena lacked")
     arena_path.write_text(json.dumps(arena, indent=2) + "\n")
     print(f"{arena_path.name}: refined {changed} shapes, {unmatched} unmatched (left as is)")
+
+
+def _centre(sh: dict) -> tuple[float, float]:
+    if "cx" in sh:
+        return sh["cx"], sh["cy"]
+    vs = sh.get("vertices", [])
+    return sum(v["x"] for v in vs) / max(len(vs), 1), sum(v["y"] for v in vs) / max(len(vs), 1)
+
+
+def add_missing(dump: dict, arena: dict, P, rot0: float) -> int:
+    """--add-missing: append non-trigger Obstacle-layer colliders the arena dropped. The extractor's
+    bounds filter (scripts/extract/extract_all.py) skipped colliders outside the level box, but a
+    player out of bounds still collides with them (r2_LevelMaze t529: Mountain_Cliff_Round_02 (1))."""
+    have = [_centre(w.get("shape", w)) for w in arena["solid_walls"]]
+    have += [_centre(p.get("shape", p)) for p in arena.get("breakable_props", [])]
+    added = 0
+    for o in dump["obstacles"]:
+        if o["is_trigger"] or o.get("is_moving") or o.get("layer") != "Obstacle":
+            continue
+        if o["shape"] == "box":
+            c = P(o["cx"], o["cy"])
+            sh = {"type": "obb", "cx": c[0], "cy": c[1], "half_w": o["w"] / 2 / D, "half_h": o["h"] / 2 / D,
+                  "angle_rad": math.radians(o.get("rot_z", 0.0) - rot0)}
+        elif o["shape"] == "circle":
+            c = P(o["cx"], o["cy"])
+            sh = {"type": "circle", "cx": c[0], "cy": c[1], "radius": o["r"] / D}
+        elif o["shape"] == "polygon" and len(o.get("paths", [])) == 1:
+            pts = [P(x, y) for x, y in o["paths"][0]]
+            sh = {"type": "polygon", "vertices": [{"x": x, "y": y} for x, y in pts]}
+        else:
+            continue
+        cx, cy = _centre(sh)
+        if any(math.hypot(cx - hx, cy - hy) < 0.05 for hx, hy in have):
+            continue
+        sh.update(tag="oob_obstacle" if not o.get("is_interactive") else "oob_interactive",
+                  is_interactive=bool(o.get("is_interactive")), is_oob=False, name=o["name"])
+        arena["solid_walls"].append(sh)
+        have.append((cx, cy))
+        added += 1
+    return added
 
 
 if __name__ == "__main__":
