@@ -35,6 +35,8 @@ def pool_member(ck: str, **kw):
         return ScriptOpp("mick:1")
     if ck == "juker":  # scripted bait-and-punish seat (allen_bot/juker.py, driven by mick_pool's driver)
         return ScriptOpp("juker:1")
+    if ck.startswith("commit:"):  # whiffing-committer MickBot variants (allen_bot/committers.py)
+        return ScriptOpp(ck.replace(":", "_", 1) + ":1")
     from allen_bot.policy import AllenPolicy
     return AllenPolicy.from_checkpoint(ck, actor_only=True, **kw)
 

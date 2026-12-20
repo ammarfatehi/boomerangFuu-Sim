@@ -25,7 +25,9 @@ def _juker():
     return Juker()
 
 
-SCRIPT_KINDS = {"mick": MickBot, "juker": _juker}  # ScriptOpp.kind -> bot factory
+from allen_bot.committers import KINDS as _COMMIT_KINDS  # noqa: E402
+
+SCRIPT_KINDS = {"mick": MickBot, "juker": _juker, **_COMMIT_KINDS}  # ScriptOpp.kind -> bot factory
 
 
 class MickDriver:

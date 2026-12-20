@@ -25,6 +25,9 @@ def make(spec: str, seed: int):
     if spec == "mick":
         from allen_bot.mickbot import MickBot
         return MickBot(seed=seed)
+    if spec.startswith("commit:"):  # whiffing-committer MickBot variants (allen_bot/committers.py)
+        from allen_bot.committers import make as make_committer
+        return make_committer(spec, seed)
     from allen_bot.submission_v2 import AllenBotV2
     if "@" in spec:  # D74: path.npz@T = sampled play at temperature T
         path, t = spec.rsplit("@", 1)

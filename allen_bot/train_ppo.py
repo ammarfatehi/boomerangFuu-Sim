@@ -574,7 +574,7 @@ def main() -> None:
             env.set_pool(pool, {"ckpts": list(args.pool_ckpts), "weights": list(args.pool_weights) or None,
                                 "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
                                 "window": args.pool_live_window, "prob": args.snapshot_prob,
-                                "max_size": args.snapshot_max})
+                                "max_size": args.snapshot_max, "tmpl_ckpt": args.init})
         else:
             env.pool, env.snapshot_prob = pool, args.snapshot_prob
         next_snap = args.snapshot_every
