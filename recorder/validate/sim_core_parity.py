@@ -660,6 +660,8 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
     has_discs = int(pa.get("has_discs", 0))
     atk_left = int(pa.get("attacks_left", has_discs))
     dis_left = int(pa.get("disarms_left", 1 if has_discs == 0 else 0))
+    dash_locked = (not pa.get("can_walk", True) and float(pa.get("dash_cd", 0.0)) > 0.0
+                   and not pa.get("is_lunging", False))
     fields: dict[str, Any] = {
         "dashing": bool(pa.get("is_dashing", False)),
         "dash_timer": float(pa.get("dash_timer", 0.2)),
@@ -672,8 +674,10 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         # them (pa=False -> pb=True), seed True; if an action on tick b locked them (pa=True ->
         # pb=False), keep True so tick b's own Attack()/Dash() sets False rather than stranding
         # can_walk=False when pa.is_lunging is False.
-        "can_walk": bool(pa.get("can_walk", True) or pb.get("can_walk", True)),
-        "can_rotate": bool(pa.get("can_rotate", True) or pb.get("can_rotate", True)),
+        # A dash-cooldown lock is lifted by CooldownDash in FixedUpdate, after this tick's walk
+        # (Actor.cs:2202-2223): keep the recorded False (r2_LevelMaze t408: pb=True, no walk).
+        "can_walk": bool(pa.get("can_walk", True) or (pb.get("can_walk", True) and not dash_locked)),
+        "can_rotate": bool(pa.get("can_rotate", True) or (pb.get("can_rotate", True) and not dash_locked)),
         "stun_timer": stun_left[ti][i],
         "retrieve_charge": float(pa.get("retrieve_charge", 0.0)),
         "prev_throw_hold": bool(pa.get("inp", {}).get("th", 0)),
