@@ -423,23 +423,42 @@ def detect_silent_snap(pz: dict | None, pa: dict, pb: dict, f: float | None, dt:
     return math.hypot(*res) > 2e-3 and math.hypot(res[0] - exp[0], res[1] - exp[1]) < 2e-4
 
 
+def snap_dir_unity(pb: dict) -> tuple[float, float] | None:
+    """Direction the AI snapped to this tick (Unity frame). Player.FixedUpdate then slerps the
+    rotation k = fixedDeltaTime * 12 (0.19999) of the way back toward lastInputMove (the stick), so
+    invert that: pre = a + (a - b) * k / (1 - k). Matches the thrown disc's throw_dir exactly
+    (r1_LevelMaze t141: 132.4 deg, while the post-tick lastInputMove points 19 deg away)."""
+    up, lim = pb.get("up"), pb.get("last_input_move")
+    if up is None:
+        return None
+    a = math.atan2(up[1], up[0])
+    if not lim or math.hypot(lim[0], lim[1]) < 1e-6 or not pb.get("can_rotate", True):
+        return (math.cos(a), math.sin(a))
+    bang = math.atan2(lim[1], lim[0])
+    k = 0.016666 * 12.0 * float(pb.get("time_scaler", 1.0) or 1.0)
+    dlt = (a - bang + math.pi) % (2 * math.pi) - math.pi
+    pre = a + dlt * k / (1.0 - k)
+    return (math.cos(pre), math.sin(pre))
+
+
 def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict, pz: dict | None = None,
                    f: float | None = None) -> None:
     """The game's bots aim a throw with PlayerAI -> RotateSnapTo(target), which sets lastInputMove
-    directly; the throw then flies along lastInputMove (Player.cs:1670), not the stick. On a throw
-    release tick, give the sim the post-tick lastInputMove the real throw used. Controlled players
-    never call RotateSnapTo before ThrowDisc, so keep their facing intact for spawn offset (Player.cs:1663)."""
+    and the rotation directly; the throw then flies along that direction (Player.cs:1670). On a
+    throw release tick (or a refused throw attempt, detect_silent_snap), give the sim the snapped
+    direction recovered from the recorded rotation. Controlled players never call RotateSnapTo
+    before ThrowDisc, so keep their facing intact for spawn offset (Player.cs:1663)."""
     if not pb.get("is_bot"):
-        return
-    if detect_silent_snap(pz, pa, pb, f) and "up" in pb:
-        ux, uy = unity_vec_to_arena(pb["up"][0], pb["up"][1], ad, scale=1.0)
-        sim.debug_set_player_fields(int(pb["slot"]), {"snap_aim_x": ux, "snap_aim_y": uy})
         return
     inp = pb.get("inp", {})
     released = bool(inp.get("tr")) or (bool(pa.get("inp", {}).get("th")) and not inp.get("th"))
-    if released and "last_input_move" in pb:
-        lx, ly = unity_vec_to_arena(pb["last_input_move"][0], pb["last_input_move"][1], ad, scale=1.0)
-        sim.debug_set_player_fields(int(pb["slot"]), {"snap_aim_x": lx, "snap_aim_y": ly})
+    if not (released or detect_silent_snap(pz, pa, pb, f)):
+        return
+    d = snap_dir_unity(pb)
+    if d is None:
+        return
+    ux, uy = unity_vec_to_arena(d[0], d[1], ad, scale=1.0)
+    sim.debug_set_player_fields(int(pb["slot"]), {"snap_aim_x": ux, "snap_aim_y": uy})
 
 
 def is_tap_throw(pa_p: dict, pb_p: dict) -> bool:

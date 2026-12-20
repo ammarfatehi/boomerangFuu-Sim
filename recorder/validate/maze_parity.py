@@ -26,7 +26,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 
 from trace_parity import (  # noqa: E402
-    REPO, SimCore, action_for, adopt_bot_throws, apply_recorded_callback_order, apply_snap_aim,
+    REPO, SimCore, unity_vec_to_arena, action_for, adopt_bot_throws, apply_recorded_callback_order, apply_snap_aim,
     detect_homing_enabled, is_tap_throw, load_window_state, match_discs, owner_slots,
 )
 from sim_core_parity import D, _resolve_optional_arena, hold_input_on_death, recording_context  # noqa: E402
@@ -123,6 +123,21 @@ def main() -> None:
                                                        (s_["x"], s_["y"])))) * D for r_, s_ in prs), default=0.0)
                 tag = (f"{Path(f).name} t{b['tick']} (k={k + 1}) [maxdrift player {pdrift:.2f} disc {ddrift:.2f} "
                        f"n={len(b.get('discs', []))}/{len(snap['boomerangs'])}]")
+                fdrift, fworst = 0.0, None
+                if a.drift > 0:
+                    for p_ in b["players"]:
+                        sp_ = snap["players"][p_["slot"]]
+                        if p_["state"] == "Alive" and sp_["alive"] and "up" in p_:
+                            ux_, uy_ = unity_vec_to_arena(p_["up"][0], p_["up"][1], ad, scale=1.0)
+                            da_ = abs((math.atan2(uy_, ux_) - sp_["facing"] + math.pi) % (2 * math.pi) - math.pi)
+                            if math.degrees(da_) > fdrift:
+                                fdrift, fworst = math.degrees(da_), p_
+                if a.drift > 0 and fdrift > 2.0 and not (pdrift > a.drift or ddrift > a.drift):
+                    q_ = fworst
+                    found.append(("drift_facing", f"{tag} slot{q_['slot']} off {fdrift:.1f} deg dash={q_.get('is_dashing')}"
+                                  f" lunge={q_.get('is_lunging')} atk={q_.get('is_attacking')} stun={q_.get('is_stunned')}"
+                                  f" aim={q_.get('is_aiming')} bot={q_.get('is_bot')}"))
+                    break
                 if a.drift > 0 and (pdrift > a.drift or ddrift > a.drift):
                     what = "player" if pdrift > a.drift else "disc"
                     extra = ""

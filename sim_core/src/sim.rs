@@ -3028,8 +3028,12 @@ impl SimWorld {
                 if self.is_in_disarm_polygon(idx, tx, ty, damage_r)
                     && !self.segment_blocked_by_wall(tx, ty, dc_x, dc_y)
                 {
-                    let ddx = tx - ax;
-                    let ddy = ty - ay;
+                    // Actor.cs:1728: disarmDirection = -(DisarmCollider.transform.position - pos): away
+                    // from the collider (0.2527 wu along the attacker's up), not its centre. Fits all
+                    // 178 recorded disarms within 0.01 deg (centre: median 2.3, max 15 deg).
+                    let _ = (ax, ay);
+                    let ddx = tx - dc_x;
+                    let ddy = ty - dc_y;
                     let dl = (ddx * ddx + ddy * ddy).sqrt().max(1e-5);
                     let ux = ddx / dl;
                     let uy = ddy / dl;
