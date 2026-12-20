@@ -28,7 +28,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 
 from trace_parity import (  # noqa: E402
     REPO, SimCore, unity_vec_to_arena, action_for, adopt_bot_throws, apply_recorded_callback_order, apply_snap_aim,
-    detect_homing_enabled, homing_setting, is_tap_throw, load_window_state, match_discs, owner_slots,
+    detect_homing_enabled, homing_setting, is_tap_throw, is_tap_repress, load_window_state, match_discs, owner_slots,
 )
 from sim_core_parity import D, _resolve_optional_arena, double_level, hold_input_on_death, recording_context  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd  # noqa: E402
@@ -103,7 +103,7 @@ def main() -> None:
                     pa_p = pa["players"][p["slot"]]
                     act[p["slot"]] = action_for(pa_p, p, ad)
                     if is_tap_throw(pa_p, p):
-                        sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
+                        sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True, "tap_repress": is_tap_repress(pa_p, p)})
                     apply_snap_aim(sim, pa_p, p, ad, ticks[i + k - 1]["players"][p["slot"]] if i + k >= 1 else None,
                                    b.get("interp_factor"))
                 snap_pre = sim.get_snapshot()

@@ -124,6 +124,9 @@ pub struct Player {
     pub prev_facing: f32,
     /// Bit j: this player's MeleeCollider already overlaps player j's (OnTriggerEnter2D only fires once).
     pub melee_touch_mask: u8,
+    /// Parity input: this tick's release is a tap re-pressed within the same frame, so the
+    /// game never runs StopAiming and aimTimer stays nonzero (no telekinetic retrieve while held).
+    pub tap_repress: bool,
     pub prev_y: f32,
     pub vx: f32,
     pub vy: f32,
@@ -280,6 +283,7 @@ impl Player {
             prev_x: x,
             prev_facing: 0.0,
             melee_touch_mask: 0,
+            tap_repress: false,
             prev_y: y,
             vx: 0.0,
             vy: 0.0,

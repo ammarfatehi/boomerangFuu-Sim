@@ -739,6 +739,7 @@ impl SimCore {
                 }
                 "invuln_timer" => p.invuln_timer = v.extract()?,
                 "prev_throw_hold" => p.prev_throw_hold = v.extract()?,
+                "tap_repress" => p.tap_repress = v.extract()?,
                 "input_throw_blocked" => p.input_throw_blocked = v.extract()?,
                 "disarmed" => p.disarmed = v.extract()?,
                 "dash_hazard_from" => {}

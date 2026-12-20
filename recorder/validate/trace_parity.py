@@ -458,6 +458,11 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
                         dmg_mask |= 1 << ps_i
             if dmg_mask:
                 df["damage_touch_mask"] = dmg_mask
+        if dd.get("just_deflected"):
+            # Projectile.wasJustDeflected drives the owner's catch kick (Player.cs:2610): r8_LevelMaze t187.
+            df["was_just_deflected"] = True
+            left = ctx.defl_left.get((i, int(dd["id"])), 0.0) if ctx is not None else 0.0
+            df["was_just_deflected_timer"] = max(left - 0.5 * 0.016666, 0.0)
         sim.debug_set_boomerang(slot, owner, dd["movement"], df)
         discs.append((slot, int(dd["id"]), owner))
     # Projectile.cs:450-457: seed close-owner disc-clash deflect immunity from recent ticks in hist.
@@ -575,6 +580,12 @@ def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict, pz: dict | None =
     sim.debug_set_player_fields(int(pb["slot"]), {"snap_aim_x": ux, "snap_aim_y": uy})
 
 
+def is_tap_repress(pa_p: dict, pb_p: dict) -> bool:
+    """A throw released and re-pressed within one frame ('tr', 'th' and 'tf' all set); action_for drops th."""
+    inp = pb_p.get("inp", {})
+    return bool(inp.get("tr") and inp.get("th") and inp.get("tf"))
+
+
 def is_tap_throw(pa_p: dict, pb_p: dict) -> bool:
     """True when a 1-tick 'tr' pulse (without 'th') represents a real tap-throw rather than a
     stale inputThrowReleased edge rejected by Player.ThrowDisc() (Player.cs:1651, PlayerInput.cs:123).
@@ -582,7 +593,7 @@ def is_tap_throw(pa_p: dict, pb_p: dict) -> bool:
     so check post-cooldown state on pb_p (and allow attacks_left > 0 on either pa_p or pb_p since a
     same-tick throw decrements pb_p.attacks_left to 0)."""
     inp = pb_p.get("inp", {})
-    if inp.get("tr") and inp.get("th") and inp.get("tf") and not pa_p.get("inp", {}).get("th"):
+    if is_tap_repress(pa_p, pb_p):
         return True  # tap and re-press within one frame (r2_LevelMaze t1173); action_for drops th
     if not (inp.get("tr") and not inp.get("th")):
         return False
@@ -714,7 +725,7 @@ def detect_homing_by_sim(sim: SimCore, ticks: list[dict], ad: dict, ctx, max_tes
                 pa_p = a["players"][pb["slot"]]
                 act[pb["slot"]] = action_for(pa_p, pb, ad)
                 if is_tap_throw(pa_p, pb):
-                    sim.debug_set_player_fields(pb["slot"], {"prev_throw_hold": True})
+                    sim.debug_set_player_fields(pb["slot"], {"prev_throw_hold": True, "tap_repress": is_tap_repress(pa_p, pb)})
                 apply_snap_aim(sim, pa_p, pb, ad, ticks[i - 1]["players"][pb["slot"]], b.get("interp_factor"))
             sim.debug_set_step_timing(float(b["interp_factor"]), float(b.get("update_dt_sum", -1.0)))
             sim.step(act)
@@ -866,7 +877,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                     # "tr" pulse with "th" never set. Mark throw as held on the previous tick so
                     # the sim sees the release this tick, with no charge (aim_power 0).
                     if is_tap_throw(pa_p, p):
-                        sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
+                        sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True, "tap_repress": is_tap_repress(pa_p, p)})
                     apply_snap_aim(sim, pa_p, p, ad, ticks[i + k - 1]["players"][p["slot"]] if i + k >= 1 else None,
                                    b.get("interp_factor"))
                 snap_pre = sim.get_snapshot()

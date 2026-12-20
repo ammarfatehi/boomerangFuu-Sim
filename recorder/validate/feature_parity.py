@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 
 from trace_parity import (  # noqa: E402
-    REPO, SimCore, action_for, apply_snap_aim, detect_homing_enabled, homing_setting, is_tap_throw, load_window_state, owner_slots,
+    REPO, SimCore, action_for, apply_snap_aim, detect_homing_enabled, homing_setting, is_tap_throw, is_tap_repress, load_window_state, owner_slots,
     unity_vec_to_arena,
 )
 from sim_core_parity import D, _resolve_optional_arena, double_level, hold_input_on_death, recording_context  # noqa: E402
@@ -214,7 +214,7 @@ def main() -> None:
                 pa_p = pa_t["players"][pb["slot"]]
                 act[pb["slot"]] = action_for(pa_p, pb, ad)
                 if is_tap_throw(pa_p, pb):
-                    sim.debug_set_player_fields(pb["slot"], {"prev_throw_hold": True})
+                    sim.debug_set_player_fields(pb["slot"], {"prev_throw_hold": True, "tap_repress": is_tap_repress(pa_p, pb)})
                 apply_snap_aim(sim, pa_p, pb, ad, ticks[i - 1]["players"][pb["slot"]], b_t.get("interp_factor"))
             sim.debug_set_step_timing(float(b_t["interp_factor"]),
                                       float(b_t["update_dt_sum"]) if "update_dt_sum" in b_t else -1.0)

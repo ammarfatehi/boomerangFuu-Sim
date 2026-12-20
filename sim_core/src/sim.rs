@@ -24,6 +24,8 @@ const LUNGE_DURATION: f32 = 0.1125; // Actor.lungeDuration = 0.1125f
 const DISC_MASS: f32 = 0.6; // Disc.prefab Rigidbody2D mass
 const DISC_DRAG: f32 = 2.8; // Disc.prefab drag
 const DISC_WALL_CAST_WU: f32 = 0.5; // Projectile.projectileColliderRadius = 0.5f wu
+const CAST_CATCH_PRE_VS: bool = true;
+const TRIGGER_PARRY_BLOCK: u32 = 3;
 const DISC_TRIGGER_R_WU: f32 = 0.7125; // Disc.prefab CircleCollider2D.m_Radius
 /// Box2D b2TimeOfImpact (3 - 0.25) * b2_linearSlop (b2_linearSlop = 0.005 wu) reduction applied to
 /// circle-vs-circle CircleCast sum of radii: (0.5 + 0.7125) - 0.01375 = 1.19875 wu.
@@ -313,6 +315,7 @@ impl SimWorld {
         }
         self.step_melee_clashes(&swing_live, update_dt);
         self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
+        self.step_owner_catch_triggers(update_dt);
         if !self.arena.switches.is_empty() {
             self.step_switch_melee_triggers(&swing_live);
         }
@@ -968,8 +971,17 @@ impl SimWorld {
                 } else {
                     self.players[idx].input_throw_blocked = false;
                 }
+                // PlayerInput.Update (PlayerInput.cs:123-145): a tap re-pressed in the same frame
+                // runs Aim() after ThrowDisc with HasDiscs == 0, so aimTimer keeps its value and the
+                // held button does not start a retrieve (r2_LevelMaze t648-649).
+                let keep = self.players[idx].tap_repress;
+                let ct = self.players[idx].charge_timer;
                 self.stop_aiming(idx, move_mag, false);
+                if keep {
+                    self.players[idx].charge_timer = ct.max(1e-6);
+                }
             }
+            self.players[idx].tap_repress = false;
 
             if act.throw_hold && !self.players[idx].input_throw_blocked {
                 let held = self.players[idx].boomerangs_held;
@@ -2540,14 +2552,21 @@ impl SimWorld {
                     self.players[idx].slash_switch_mask &= !bit;
                     continue;
                 }
-                if touched_before || self.switch_cd[si] > 0.0 {
+                if touched_before {
                     continue;
                 }
                 let (px, py) = (self.players[idx].x, self.players[idx].y);
-                if !self.switch_line_of_sight(si, px, py) {
+                // Switch.cs:169 activates (cooldown and its own raycast permitting). The player's
+                // Player.FlipSwitch bounce comes only from an armed MeleeCollider: all 5 Dec 17 Maze
+                // flips by a DisarmCollider left the player's lunge untouched (r4 t956, r10 t117/155).
+                if self.switch_cd[si] <= 0.0 && self.switch_line_of_sight(si, px, py) {
+                    self.activate_switch(si, Some(idx as u8));
+                } else {
                     continue;
                 }
-                self.activate_switch(si, Some(idx as u8));
+                if !armed {
+                    continue;
+                }
                 // Player.FlipSwitch -> StopLunge() with its default reduceVelocity = true
                 // (r50_LevelMaze t107: 39.6 wu/s lunge -> 5.5 wu/s after the flip).
                 self.stop_lunge(idx, true);
@@ -4372,6 +4391,117 @@ impl SimWorld {
     }
 
     /// Exact `Disc.FixedUpdate()` + `Projectile.FixedUpdate()` + `MoveProjectile()` + `CheckForCollisions()`.
+    /// Box2D PickupCollider Enter/Stay after the previous physics step (PickupCollider.cs:31-51,
+    /// Player.cs:2544-2560): an owner overlapping their catchable disc at tick start catches it
+    /// before this tick's Update timers run (the cooldown shows one Update decrement) and the
+    /// kick uses the disc's tick-start velocityStored. 431 Dec 15/17 Maze owner catches: every
+    /// tick-start overlap <= 2.1755 wu is caught here; the rest are this tick's disc cast.
+    fn step_owner_catch_triggers(&mut self, update_dt: f32) {
+        let pickup_r = (PLAYER_PICKUP_R_WU + DISC_TRIGGER_R_WU) / self.world_scale();
+        for b_idx in 0..MAX_BOOMERANGS {
+            let b = self.boomerangs[b_idx];
+            if !b.active
+                || b.explosive
+                || !b.can_be_picked_up
+                || !b.can_collide_with_owner
+                || b.public_timer >= 1.0
+                || b.state == BoomerangState::Inactive
+            {
+                continue;
+            }
+            if let Some(t) = b.parry_tick {
+                // Projectile.DisableColliderForOneFrame after a parry (Projectile.cs:700-705).
+                if self.tick.saturating_sub(t) <= TRIGGER_PARRY_BLOCK {
+                    continue;
+                }
+            }
+            let o = b.owner_id as usize;
+            if o >= NUM_PLAYERS || !self.players[o].alive {
+                continue;
+            }
+            let pl = &self.players[o];
+            if pl.is_falling && pl.fall_timer > FALL_AFFORDANCE_S {
+                continue;
+            }
+            if pl.boomerangs_held + pl.pending_discs >= pl.max_boomerangs.max(2) {
+                continue;
+            }
+            let dist = ((pl.x - b.x).powi(2) + (pl.y - b.y).powi(2)).sqrt();
+            if dist <= pickup_r {
+                // The same physics step's Switch trigger still sees the disc (Maze r1 t1560).
+                if !self.arena.switches.is_empty() && !b.spawned_this_tick {
+                    self.check_disc_switch_trigger(b_idx, b.x, b.y, b.vs_x, b.vs_y);
+                }
+                self.apply_disc_catch(b_idx, o, true, b.vs_x, b.vs_y);
+                // The callback ran before this tick's Update, which the sim already stepped in
+                // phase 1: apply its CooldownAttack decrement and Player.Update's IsDisarmed clear.
+                let p = &mut self.players[o];
+                p.disarmed = false;
+                if update_dt > 0.0 {
+                    p.slash_cd -= update_dt * p.time_scaler;
+                }
+            }
+        }
+    }
+
+    /// Player.OnPickupColliderTriggered (Player.cs:2481-2653): take the disc, set the attack
+    /// cooldown and apply the owner's catch knockback from the disc velocity `b_vs`.
+    fn apply_disc_catch(&mut self, b_idx: usize, p_idx: usize, is_owner: bool, b_vs_x: f32, b_vs_y: f32) {
+        let d = self.world_scale();
+        let bx = self.boomerangs[b_idx].x;
+        let by = self.boomerangs[b_idx].y;
+        let was_def = self.boomerangs[b_idx].was_just_deflected;
+        let b_aim = self.boomerangs[b_idx].aim_power;
+        let b_ts = self.boomerangs[b_idx].time_scaler;
+
+        // A resting (Dropped) disc is picked up by the PickupCollider trigger at the end
+        // of the previous physics step, and Player.Update (Player.cs:1210) clears
+        // IsDisarmed before this FixedUpdate walks: armed walkSpeed already this tick
+        // (r4_LevelMaze t418, r10 t410: real - sim = -0.41 wu/s along the stick).
+        if self.boomerangs[b_idx].state == BoomerangState::Dropped {
+            self.players[p_idx].disarmed = false;
+        }
+        self.boomerangs[b_idx].active = false;
+        self.boomerangs[b_idx].state = BoomerangState::Inactive;
+        self.boomerangs[b_idx].orbit_timer = 0.0;
+        self.boomerangs[b_idx].orbit_is_charged = false;
+
+        let caff = self.players[p_idx].has_powerup(PowerUpKind::Caffeinated);
+        let had_discs = self.players[p_idx].boomerangs_held;
+        self.players[p_idx].is_cooling_attack = true;
+        self.players[p_idx].slash_cd = if caff || had_discs > 0 { 0.05 } else { 0.10 };
+        self.players[p_idx].boomerangs_held = (self.players[p_idx].boomerangs_held + 1)
+            .min(self.players[p_idx].max_boomerangs.max(2));
+
+        // Catch knockback (Player.cs:2610-2629)
+        if is_owner {
+            let p_vs_x = self.players[p_idx].vs_x;
+            let p_vs_y = self.players[p_idx].vs_y;
+            let p_ts = self.players[p_idx].time_scaler;
+            let num = ((1.0 / p_ts) * b_ts).max((1.0 / b_ts) * p_ts);
+            let dx = self.players[p_idx].x - bx;
+            let dy = self.players[p_idx].y - by;
+            let dl = (dx * dx + dy * dy).sqrt().max(1e-5);
+            if was_def {
+                let mut kb_x = -(p_vs_x - b_vs_x) * 1.2 * num * d;
+                let mut kb_y = -(p_vs_y - b_vs_y) * 1.2 * num * d;
+                if (kb_x * kb_x + kb_y * kb_y).sqrt() < 1.0 {
+                    kb_x = (dx / dl) * 50.0;
+                    kb_y = (dy / dl) * 50.0;
+                }
+                self.start_pushback(p_idx, kb_x, kb_y, 0.1, 0.15);
+            } else if b_aim > 0.15 {
+                let mut kb_x = -(p_vs_x - b_vs_x) * num * d;
+                let mut kb_y = -(p_vs_y - b_vs_y) * num * d;
+                if (kb_x * kb_x + kb_y * kb_y).sqrt() < 1.0 {
+                    kb_x = (dx / dl) * 50.0;
+                    kb_y = (dy / dl) * 50.0;
+                }
+                self.start_pushback(p_idx, kb_x, kb_y, 0.02, 0.0);
+            }
+        }
+    }
+
     fn step_boomerangs(
         &mut self,
         dt: f32,
@@ -4407,6 +4537,7 @@ impl SimWorld {
         // Discs that clashed this tick: the owner's pickup trigger only sees them next tick
         // (real recordings: 5/5 clash-then-catch cases catch one tick after the clash, none same tick).
         let mut clashed_this_tick = [false; MAX_BOOMERANGS];
+        let mut defl_at_start = [false; MAX_BOOMERANGS];
 
         // Snapshot tick-start disc positions for Physics2D queries.
         // Unity Physics2D.autoSyncTransforms is false: during FixedUpdate(), Transform.position
@@ -4455,7 +4586,9 @@ impl SimWorld {
                     (self.boomerangs[b_idx].parry_grace_timer - dt).max(0.0);
             }
 
-            // Projectile.Update: wasJustDeflectedTimer
+            // Projectile.Update: wasJustDeflectedTimer. Update runs after this tick's FixedUpdate,
+            // so this tick's cast catch still sees the flag (r8_LevelMaze t187 catch kick).
+            defl_at_start[b_idx] = self.boomerangs[b_idx].was_just_deflected;
             if self.boomerangs[b_idx].was_just_deflected {
                 if self.boomerangs[b_idx].was_just_deflected_timer > 0.0 {
                     self.boomerangs[b_idx].was_just_deflected_timer -= dt;
@@ -5204,70 +5337,37 @@ impl SimWorld {
                         if start_d > r_cast && closest <= r_cast {
                             picked_by = Some(owner_idx);
                         }
-                    } else if dist <= pickup_r {
-                        picked_by = Some(owner_idx);
+                    } else {
+                        // Projectile.CheckForCollisions (Projectile.cs:246-262): this tick's
+                        // CircleCast hits the owner's PickupCollider where Box2D last synced it
+                        // (tick start). Overlaps the cast starts inside are the Box2D trigger's
+                        // job: step_owner_catch_triggers, next tick.
+                        let _ = dist;
+                        let (ox0, oy0) = pre_update_pos[owner_idx];
+                        let r_cast = (0.5 + 1.463 - DISC_CLASH_BOX2D_SLOP_WU) / d;
+                        let (sx0, sy0) = cast_start[b_idx];
+                        let (ex, ey) = (bx - sx0, by - sy0);
+                        let el2 = (ex * ex + ey * ey).max(1e-12);
+                        let tq = (((ox0 - sx0) * ex + (oy0 - sy0) * ey) / el2).clamp(0.0, 1.0);
+                        let closest = ((sx0 + ex * tq - ox0).powi(2) + (sy0 + ey * tq - oy0).powi(2)).sqrt();
+                        let start_d = ((sx0 - ox0).powi(2) + (sy0 - oy0).powi(2)).sqrt();
+                        if start_d > r_cast && closest <= r_cast {
+                            picked_by = Some(owner_idx);
+                        }
                     }
                 }
 
                 if let Some(p_idx) = picked_by {
                     let is_owner = !is_public_now && p_idx == owner_idx;
-                    let was_def = self.boomerangs[b_idx].was_just_deflected;
-                    let b_aim = self.boomerangs[b_idx].aim_power;
-                    // The post-parry sweep catch happens inside the disc's cast, before this tick's
-                    // velocityStored update: the catch kick uses the stale unclamped parry kick.
-                    let (b_vs_x, b_vs_y) = if parry_sweep_only {
+                    // A cast catch happens inside the disc's CircleCast, before this tick's
+                    // velocityStored update: the catch kick uses the tick-start velocity.
+                    let (b_vs_x, b_vs_y) = if parry_sweep_only || (is_owner && CAST_CATCH_PRE_VS) {
                         (pre_vs_x, pre_vs_y)
                     } else {
                         (self.boomerangs[b_idx].vs_x, self.boomerangs[b_idx].vs_y)
                     };
-                    let b_ts = self.boomerangs[b_idx].time_scaler;
-
-                    // A resting (Dropped) disc is picked up by the PickupCollider trigger at the end
-                    // of the previous physics step, and Player.Update (Player.cs:1210) clears
-                    // IsDisarmed before this FixedUpdate walks: armed walkSpeed already this tick
-                    // (r4_LevelMaze t418, r10 t410: real - sim = -0.41 wu/s along the stick).
-                    if self.boomerangs[b_idx].state == BoomerangState::Dropped {
-                        self.players[p_idx].disarmed = false;
-                    }
-                    self.boomerangs[b_idx].active = false;
-                    self.boomerangs[b_idx].state = BoomerangState::Inactive;
-                    self.boomerangs[b_idx].orbit_timer = 0.0;
-                    self.boomerangs[b_idx].orbit_is_charged = false;
-
-                    let caff = self.players[p_idx].has_powerup(PowerUpKind::Caffeinated);
-                    let had_discs = self.players[p_idx].boomerangs_held;
-                    self.players[p_idx].is_cooling_attack = true;
-                    self.players[p_idx].slash_cd = if caff || had_discs > 0 { 0.05 } else { 0.10 };
-                    self.players[p_idx].boomerangs_held = (self.players[p_idx].boomerangs_held + 1)
-                        .min(self.players[p_idx].max_boomerangs.max(2));
-
-                    // Catch knockback (Player.cs:2610-2629)
-                    if is_owner {
-                        let p_vs_x = self.players[p_idx].vs_x;
-                        let p_vs_y = self.players[p_idx].vs_y;
-                        let p_ts = self.players[p_idx].time_scaler;
-                        let num = ((1.0 / p_ts) * b_ts).max((1.0 / b_ts) * p_ts);
-                        let dx = self.players[p_idx].x - bx;
-                        let dy = self.players[p_idx].y - by;
-                        let dl = (dx * dx + dy * dy).sqrt().max(1e-5);
-                        if was_def {
-                            let mut kb_x = -(p_vs_x - b_vs_x) * 1.2 * num * d;
-                            let mut kb_y = -(p_vs_y - b_vs_y) * 1.2 * num * d;
-                            if (kb_x * kb_x + kb_y * kb_y).sqrt() < 1.0 {
-                                kb_x = (dx / dl) * 50.0;
-                                kb_y = (dy / dl) * 50.0;
-                            }
-                            self.start_pushback(p_idx, kb_x, kb_y, 0.1, 0.15);
-                        } else if b_aim > 0.15 {
-                            let mut kb_x = -(p_vs_x - b_vs_x) * num * d;
-                            let mut kb_y = -(p_vs_y - b_vs_y) * num * d;
-                            if (kb_x * kb_x + kb_y * kb_y).sqrt() < 1.0 {
-                                kb_x = (dx / dl) * 50.0;
-                                kb_y = (dy / dl) * 50.0;
-                            }
-                            self.start_pushback(p_idx, kb_x, kb_y, 0.02, 0.0);
-                        }
-                    }
+                    self.boomerangs[b_idx].was_just_deflected |= defl_at_start[b_idx];
+                    self.apply_disc_catch(b_idx, p_idx, is_owner, b_vs_x, b_vs_y);
                     continue;
                 }
             }
