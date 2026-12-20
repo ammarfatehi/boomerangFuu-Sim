@@ -138,3 +138,68 @@ def test_mock_round_reset_discards_held_and_delayed_input(monkeypatch):
     )
     assert applied[:5] == pytest.approx([0, 0, 0, 1, 1])
     assert applied[5:9] == pytest.approx([0, 0, 0, -1])
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_live_worker_tracks_shrinking_zone(monkeypatch, version):
+    from training.live_agents import _worker
+
+    agent = Observer(version)
+    monkeypatch.setattr("training.agents.load_agent", lambda spec: agent)
+    conv = BridgeObsConverter(load_arena_dict("rooms"))
+    radius = conv.raycaster.zone_initial_radius * conv.wu_per_pd
+    conn = Mock()
+    conn.recv.side_effect = [
+        ("arena", "rooms"),
+        ("reset", 13),
+        ("act", dict(tick(0), zone_radius=radius)),
+        ("act", dict(tick(1), zone_radius=radius / 2, is_shrinking=True)),
+        ("close", None),
+    ]
+    _worker(conn, "observer", 0, [])
+    assert agent.zones == pytest.approx([1, 0.5])
+
+
+def test_checker_times_map_hook_and_action(monkeypatch):
+    from scripts import check_bot
+
+    clock = [0.0]
+
+    class SlowMapBot:
+        def observe_map(self, state):
+            clock[0] += 0.006
+
+        def act(self, obs):
+            clock[0] += 0.001
+            return np.zeros(5, dtype=np.float32)
+
+    monkeypatch.setattr(check_bot.time, "perf_counter", lambda: clock[0])
+    spy = check_bot.Spy(SlowMapBot())
+    for _ in range(2):
+        spy.observe_map({})
+        spy.act(np.zeros(179, dtype=np.float32))
+    assert spy.times == pytest.approx([7, 7])
+
+
+def test_checker_uses_competition_maps():
+    import json
+    from scripts import check_bot
+
+    config = check_bot.REPO_ROOT / "tournament" / "example_config.json"
+    arenas = tuple(json.loads(config.read_text(encoding="utf-8"))["arenas"])
+    assert check_bot.MATCH_ARENAS == check_bot.LIVE_ARENAS == arenas
+
+
+def test_spammer_seeded_reset_ignores_previous_round():
+    from bfu_sim.bots import BoomerangSpammerBot
+
+    bot = BoomerangSpammerBot(seed=7)
+    obs = np.zeros(179, dtype=np.float32)
+    obs[15], obs[19] = 0.5, 1.0  # visible opponent to the right
+    obs[146:178] = 1.0  # clear movement rays
+    bot.reset(seed=23)
+    first = bot.act(obs)
+    for _ in range(39):  # cross the first strafe reversal
+        bot.act(obs)
+    bot.reset(seed=23)
+    np.testing.assert_array_equal(bot.act(obs), first)

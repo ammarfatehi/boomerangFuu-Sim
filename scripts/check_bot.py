@@ -28,8 +28,7 @@ if str(REPO_ROOT) not in sys.path:
 from training.agents import ACTION_DIM, ACTION_HIGH, ACTION_LOW, OBS_DIMS  # noqa: E402
 
 ALLOWED_OBS = (1, 2)
-LIVE_ARENAS = ("rooms", "square", "maze")
-MATCH_ARENAS = ("rooms", "square", "temple")
+LIVE_ARENAS = MATCH_ARENAS = ("rooms", "maze", "enclosed")
 OBS_TOL = 2e-3
 
 
@@ -75,12 +74,14 @@ class Spy:
         self.problems: list[str] = []
         self.acts = 0
         self.times: list[float] = []
+        self.map_seconds = 0.0
 
     def _note(self, msg: str) -> None:
         if len(self.problems) < 20 and msg not in self.problems:
             self.problems.append(msg)
 
     def reset(self, seed: int | None = None) -> None:
+        self.map_seconds = 0.0
         fn = getattr(self.bot, "reset", None)
         if callable(fn):
             try:
@@ -96,7 +97,9 @@ class Spy:
     def observe_map(self, map_state: dict[str, Any]) -> None:
         fn = getattr(self.bot, "observe_map", None)
         if callable(fn):
+            start = time.perf_counter()
             fn(map_state)
+            self.map_seconds = time.perf_counter() - start
 
     def act(self, obs: np.ndarray) -> np.ndarray:
         want = OBS_DIMS[int(self.obs_version)]
@@ -104,7 +107,8 @@ class Spy:
             self._note(f"harness gave obs of shape {obs.shape}, bot declares v{self.obs_version} ({want})")
         t0 = time.perf_counter()
         raw = self.bot.act(obs)
-        self.times.append((time.perf_counter() - t0) * 1e3)
+        self.times.append((time.perf_counter() - t0 + self.map_seconds) * 1e3)
+        self.map_seconds = 0.0
         self.acts += 1
         p = action_problem(raw)
         if p:
@@ -207,7 +211,7 @@ def rollout(bot: Any, rep: Report) -> None:
     rep.add("match", True, f"{len(results)} sim rounds vs built-ins without errors; won {wins}")
     t = np.asarray(spy.times) if spy.times else np.zeros(1)
     mean, p95 = float(t.mean()), float(np.percentile(t, 95))
-    rep.add("speed", mean < 5.0 and p95 < 5.0, f"act() in real rounds: mean {mean:.2f} ms, p95 {p95:.2f} ms (limit 5 ms)",
+    rep.add("speed", mean < 5.0 and p95 < 5.0, f"observe_map + act in sim rounds: mean {mean:.2f} ms, p95 {p95:.2f} ms (limit 5 ms)",
             warn="max %.1f ms" % float(t.max()) if t.max() > 12 else "")
 
     # -- live inputs: the same game states through the real-game converter must give the same obs
@@ -228,6 +232,7 @@ def rollout(bot: Any, rep: Report) -> None:
             Spy(b).reset(seed=1)
             Spy(b).on_round_start(info)
         other = load_agent("bot:chaser")
+        other.reset(seed=5)
         for t_ in range(400):
             if "player_0" not in env.agents:
                 break
@@ -243,7 +248,7 @@ def rollout(bot: Any, rep: Report) -> None:
                 worst, worst_at = float(d.max()), f"{arena} tick {t_} index {int(np.argmax(d))}"
             try:
                 if callable(getattr(a_live, "observe_map", None)):
-                    a_live.observe_map(map_state_from_bridge_tick(tick, info, conv, float(o_live[178 if v == 1 else 265])))
+                    a_live.observe_map(map_state_from_bridge_tick(tick, info, conv, conv.last_zone_radius_norm))
                 if callable(getattr(a_sim, "observe_map", None)):
                     a_sim.observe_map(env.get_map_state(info))
             except Exception as exc:  # noqa: BLE001
