@@ -120,6 +120,8 @@ pub struct Player {
     pub y: f32,
     /// Previous FixedUpdate position (pd) for InterpolatedTransform replay when interp_factor < 1.
     pub prev_x: f32,
+    /// Facing at the previous InterpolatedTransform sample (Update-time render pose = slerp).
+    pub prev_facing: f32,
     pub prev_y: f32,
     pub vx: f32,
     pub vy: f32,
@@ -274,6 +276,7 @@ impl Player {
             x,
             y,
             prev_x: x,
+            prev_facing: 0.0,
             prev_y: y,
             vx: 0.0,
             vy: 0.0,

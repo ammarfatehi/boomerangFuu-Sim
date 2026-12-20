@@ -47,7 +47,38 @@ def hold_input_on_death(ticks: list[dict[str, Any]]) -> list[dict[str, Any]]:
             q = prev.get(p["slot"])
             if q is not None and q.get("state") == "Alive" and p.get("state") != "Alive" and "inp" in q:
                 p["inp"] = dict(q["inp"], tr=0, d=0, a=0, df=0, af=0, tf=0)
+    mark_throw_sources(ticks)
     return ticks
+
+
+def mark_throw_sources(ticks: list[dict[str, Any]]) -> None:
+    """Annotate players for the harness (keys start with '_'):
+    - '_controlled': a slot driven through PlayerInput (bridge bots record is_bot=True too) owns a
+      ThrowDisc_Controlled disc somewhere in the file. Those never call PlayerAI's RotateSnapTo.
+    - '_launch_dir': on the tick a ThrowDisc_AI disc spawns without bouncing, its recorded
+      throw_dir (Unity frame) is the exact direction PlayerAI snapped to (or the facing, no snap)."""
+    controlled: set[int] = set()
+    for t in ticks:
+        for d in t.get("discs", []) or []:
+            if d.get("spawn_source") == "ThrowDisc_Controlled":
+                controlled.add(int(d["owner_id"]))
+    for j, t in enumerate(ticks):
+        by_id = {int(p["id"]): p for p in t.get("players", []) if "id" in p}
+        prev_by_id = {int(p["id"]): p for p in ticks[j - 1].get("players", []) if "id" in p} if j > 0 else {}
+        for pid, p in by_id.items():
+            if pid in controlled:
+                p["_controlled"] = True
+        for d in t.get("discs", []) or []:
+            if d.get("spawn_source") != "ThrowDisc_AI" or d.get("spawn_tick") != t.get("tick"):
+                continue
+            p, q = by_id.get(int(d["owner_id"])), prev_by_id.get(int(d["owner_id"]))
+            td = d.get("throw_dir")
+            if p is None or q is None or not td:
+                continue
+            rvx, rvy = d["vel"][0] - q["vel"][0], d["vel"][1] - q["vel"][1]
+            rl = math.hypot(rvx, rvy)
+            if rl > 1e-6 and (rvx * td[0] + rvy * td[1]) / rl > 0.98:  # not reflected on its first tick
+                p["_launch_dir"] = (float(td[0]), float(td[1]))
 
 
 def apply_broken_props(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str, Any]) -> None:
@@ -750,6 +781,18 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
             px0, py0 = unity_pos_to_arena_pd(float(pp["pos"][0]), float(pp["pos"][1]), arena_dict, wu_per_pd=D)
             fields["prev_x"] = px0
             fields["prev_y"] = py0
+            fields["prev_facing"] = facing_from_player(pp, arena_dict)
+            # A snap on the loaded tick itself (RotateSnapTo -> ForgetPreviousTransforms) restarts
+            # the render interpolation from the post-snap pose: prev = pos - vel*dt, facing = snap.
+            from trace_parity import snap_aim_dir  # noqa: PLC0415 (circular)
+            pz = ctx.by_tick[ti - 2].get(i) if ti > 1 else None
+            sd = snap_aim_dir(pp, pa, pz, ticks[ti].get("interp_factor"))
+            if sd is not None:
+                fields["prev_x"], fields["prev_y"] = unity_pos_to_arena_pd(
+                    float(pa["pos"][0]) - float(pa["vel"][0]) * 0.016666,
+                    float(pa["pos"][1]) - float(pa["vel"][1]) * 0.016666, arena_dict, wu_per_pd=D)
+                sx, sy = unity_vec_to_arena(sd[0], sd[1], arena_dict, scale=1.0)
+                fields["prev_facing"] = math.atan2(sy, sx)
     if "is_out_of_bounds" in pa:
         if pa["is_out_of_bounds"]:
             oob_dur = float(pa.get("oob_duration", 3.0))

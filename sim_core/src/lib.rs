@@ -551,6 +551,7 @@ impl SimCore {
         let p = &mut self.world.players[player_id];
         p.prev_x = x;
         p.prev_y = y;
+        p.prev_facing = facing;
         p.vx = vx;
         p.vy = vy;
         p.vs_x = vx;
@@ -759,6 +760,7 @@ impl SimCore {
                 "oob_timer" => p.oob_timer = v.extract()?,
                 "oob_duration" => p.oob_duration = v.extract()?,
                 "prev_x" => p.prev_x = v.extract()?,
+                "prev_facing" => p.prev_facing = v.extract()?,
                 "prev_y" => p.prev_y = v.extract()?,
                 "last_input_x" | "last_input_move_x" => p.last_input_x = v.extract()?,
                 "snap_aim_x" => {

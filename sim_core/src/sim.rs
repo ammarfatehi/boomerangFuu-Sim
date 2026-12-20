@@ -347,8 +347,10 @@ impl SimWorld {
         }
         // Position entering this FixedUpdate (either pos_{t-1} or ForgetPreviousTransforms snap).
         let mut post_update_pos = [(0.0f32, 0.0f32); NUM_PLAYERS];
+        let mut post_update_facing = [0.0f32; NUM_PLAYERS];
         for i in 0..NUM_PLAYERS {
             post_update_pos[i] = (self.players[i].x, self.players[i].y);
+            post_update_facing[i] = self.players[i].facing;
         }
 
         // Advance melee/disarm phase timers AFTER step 2 so swings started in Update() reach
@@ -409,6 +411,7 @@ impl SimWorld {
             let (px, py) = self.players[i].teleport_forget.take().unwrap_or(post_update_pos[i]);
             self.players[i].prev_x = px;
             self.players[i].prev_y = py;
+            self.players[i].prev_facing = post_update_facing[i];
         }
         self.interp_factor = 1.0;
         self.update_dt = -1.0;
@@ -580,6 +583,7 @@ impl SimWorld {
         p.last_input_x = ux;
         p.last_input_y = uy;
         p.facing = uy.atan2(ux);
+        p.prev_facing = p.facing; // RotateSnapTo -> ForgetPreviousTransforms
     }
 
     /// Actor.StopAiming + Player.StopAiming (Actor.cs:2548-2563, Player.cs:1850-1875).
@@ -933,6 +937,7 @@ impl SimWorld {
                 self.players[idx].last_input_y = sy / sl;
                 self.players[idx].facing = sy.atan2(sx);
             }
+            self.players[idx].prev_facing = self.players[idx].facing;
         }
         let prev_hold = self.players[idx].prev_throw_hold;
         let throw_pressed = act.throw_hold && !prev_hold;
@@ -3650,17 +3655,26 @@ impl SimWorld {
 
         // (AI RotateSnapTo before the throw: applied in step_player_input_actions, see snap_aim.)
         // Spawn offset = 0.75 wu along transform.up with wall CircleCast (Player.cs:1663-1668)
-        let facing = self.players[idx].facing;
+        // ThrowDisc runs in PlayerInput.Update: transform is the InterpolatedTransform render pose,
+        // lerp/slerp(previous fixed pose, current, interp_factor) (372 controlled launches).
+        let (px, py, facing) = {
+            let p = &self.players[idx];
+            if self.interp_factor < 1.0 {
+                let a = self.interp_factor.clamp(0.0, 1.0);
+                let dfc = wrap_angle(p.facing - p.prev_facing);
+                (p.prev_x + (p.x - p.prev_x) * a, p.prev_y + (p.y - p.prev_y) * a, p.prev_facing + dfc * a)
+            } else {
+                (p.x, p.y, p.facing)
+            }
+        };
         let up_x = facing.cos();
         let up_y = facing.sin();
-        let px = self.players[idx].x;
-        let py = self.players[idx].y;
         let spawn_dist = DISC_SPAWN_DIST_WU / d;
         let mut bx = px + up_x * spawn_dist;
         let mut by = py + up_y * spawn_dist;
         let cast_ox = px - up_x * (0.1 / d);
         let cast_oy = py - up_y * (0.1 / d);
-        if let Some(hit) = self.circle_cast_obstacles_only(
+        if let Some(hit) = self.toi_cast_obstacles_only(
             cast_ox,
             cast_oy,
             DISC_TRIGGER_R_WU / d,
@@ -3668,8 +3682,9 @@ impl SimWorld {
             up_y,
             spawn_dist * 2.0,
         ) {
-            let tdx = hit.point_x - px;
-            let tdy = hit.point_y - py;
+            // RaycastHit2D.point sits midway between the 0.01 wu skin and the circle (~core + 0.0025 wu)
+            let tdx = hit.point_x + hit.normal_x * (0.0025 / d) - px;
+            let tdy = hit.point_y + hit.normal_y * (0.0025 / d) - py;
             let tdl = (tdx * tdx + tdy * tdy).sqrt();
             if tdl > 1e-5 {
                 bx = hit.centroid_x - (tdx / tdl) * (0.1 / d);
@@ -4537,19 +4552,9 @@ impl SimWorld {
                     Prop(usize, bool), // prop_idx, is_interactive
                 }
                 let mut best: Option<(CircleCastHit, DiscObsHit)> = None;
-                // Box2D b2TimeOfImpact target = totalRadius - 2.75 * b2_linearSlop (0.01375 wu):
-                // - Circle-vs-circle: 0.50 - 0.01375 = 0.48625 wu (no b2_polygonRadius).
-                // - Circle-vs-polygon/OBB: 0.50 + b2_polygonRadius(0.01) - 0.01375 = 0.49625 wu.
-                let disc_circle_obs_cast_r = (DISC_WALL_CAST_WU - DISC_CLASH_BOX2D_SLOP_WU) / d;
-                let disc_poly_obs_cast_r = (DISC_WALL_CAST_WU + 0.01 - DISC_CLASH_BOX2D_SLOP_WU) / d;
                 for wall in &self.arena.solid_walls {
-                    let eff_r = match wall.kind {
-                        crate::config::ShapeKind::Circle { .. } => disc_circle_obs_cast_r,
-                        _ => disc_poly_obs_cast_r,
-                    };
-                    if let Some(h) =
-                        circle_cast_shape(bx, by, eff_r, vdx, vdy, cast_dist, wall, false)
-                    {
+                    // Box2D b2TimeOfImpact (geom::toi_cast_shape), same as the player casts.
+                    if let Some(h) = toi_cast_shape(bx, by, DISC_WALL_CAST_WU / d, vdx, vdy, cast_dist, wall, d) {
                         if best.map_or(true, |(bh, _)| h.dist < bh.dist) {
                             best = Some((h, DiscObsHit::Wall(wall.is_interactive)));
                         }
@@ -4559,20 +4564,7 @@ impl SimWorld {
                     if self.prop_broken[prop_idx] || !prop.blocks_boomerang {
                         continue;
                     }
-                    let eff_r = match prop.shape.kind {
-                        crate::config::ShapeKind::Circle { .. } => disc_circle_obs_cast_r,
-                        _ => disc_cast_r,
-                    };
-                    if let Some(h) = circle_cast_shape(
-                        bx,
-                        by,
-                        eff_r,
-                        vdx,
-                        vdy,
-                        cast_dist,
-                        &prop.shape,
-                        false,
-                    ) {
+                    if let Some(h) = toi_cast_shape(bx, by, DISC_WALL_CAST_WU / d, vdx, vdy, cast_dist, &prop.shape, d) {
                         if best.map_or(true, |(bh, _)| h.dist < bh.dist) {
                             best = Some((h, DiscObsHit::Prop(prop_idx, prop.shape.is_interactive)));
                         }

@@ -458,15 +458,14 @@ def snap_dir_unity(pb: dict) -> tuple[float, float] | None:
     return (math.cos(pre), math.sin(pre))
 
 
-def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict, pz: dict | None = None,
-                   f: float | None = None) -> None:
+def snap_aim_dir(pa: dict, pb: dict, pz: dict | None = None, f: float | None = None) -> tuple[float, float] | None:
     """The game's bots aim a throw with PlayerAI -> RotateSnapTo(target), which sets lastInputMove
-    and the rotation directly; the throw then flies along that direction (Player.cs:1670). On a
-    throw release tick (or a refused throw attempt, detect_silent_snap), give the sim the snapped
-    direction recovered from the recorded rotation. Controlled players never call RotateSnapTo
-    before ThrowDisc, so keep their facing intact for spawn offset (Player.cs:1663)."""
-    if not pb.get("is_bot"):
-        return
+    and the rotation directly and forgets the interpolated transform; the throw then flies along
+    that direction (Player.cs:1670). On a throw release tick (or a refused throw attempt,
+    detect_silent_snap), return the snapped direction (Unity frame), else None. Controlled players
+    (PlayerInput-driven, '_controlled') never call RotateSnapTo before ThrowDisc."""
+    if not pb.get("is_bot") or pb.get("_controlled"):
+        return None
     inp = pb.get("inp", {})
     released = bool(inp.get("tr")) or (bool(pa.get("inp", {}).get("th")) and not inp.get("th"))
     # A stun/pushback that starts this tick cancels a held throw (th 1 -> 0) without any throw or
@@ -474,10 +473,33 @@ def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict, pz: dict | None =
     stun_start = bool(pb.get("is_stunned")) and not bool(pa.get("is_stunned"))
     push_restart = float(pb.get("push_timer", 0) or 0) > float(pa.get("push_timer", 0) or 0) + 1e-6
     if stun_start or push_restart:
-        return
+        return None
     if not (released or detect_silent_snap(pz, pa, pb, f)):
-        return
-    d = snap_dir_unity(pb)
+        return None
+    ld = pb.get("_launch_dir")
+    if released and ld is not None:
+        # The spawned disc's throw_dir is the snap direction exactly; equal to the previous
+        # lastInputMove means the accuracy roll failed and nothing snapped (PlayerAI.cs:1653).
+        lim = pa.get("last_input_move")
+        if lim and math.hypot(*lim) > 1e-6:
+            ll = math.hypot(*lim)
+            if abs(lim[0] / ll - ld[0]) < 1e-5 and abs(lim[1] / ll - ld[1]) < 1e-5:
+                return None
+        return ld
+    if released and pz is not None and f is not None and f < 0.98 and pz.get("state") == "Alive":
+        # On a failed accuracy roll PlayerAI.Throw throws along the current facing, no snap. A
+        # moving player whose step is exactly vel*dt had no forget, so no snap.
+        prev = (pa["pos"][0] - pz["pos"][0], pa["pos"][1] - pz["pos"][1])
+        res = (pb["pos"][0] - pa["pos"][0] - pb["vel"][0] * 0.016666, pb["pos"][1] - pa["pos"][1] - pb["vel"][1] * 0.016666)
+        if math.hypot(*prev) >= 0.02 and math.hypot(*res) < 2e-4:
+            return None
+    return snap_dir_unity(pb)
+
+
+def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict, pz: dict | None = None,
+                   f: float | None = None) -> None:
+    """Give the sim the AI's RotateSnapTo direction for this tick (see snap_aim_dir)."""
+    d = snap_aim_dir(pa, pb, pz, f)
     if d is None:
         return
     ux, uy = unity_vec_to_arena(d[0], d[1], ad, scale=1.0)
