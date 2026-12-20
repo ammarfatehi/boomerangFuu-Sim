@@ -3224,6 +3224,7 @@ impl SimWorld {
         self.next_boomerang_id += 1;
 
         self.boomerangs[slot] = Boomerang {
+            parry_tick: None,
             teleport_lock: 0,
             active: true,
             id,
@@ -3288,6 +3289,7 @@ impl SimWorld {
     /// Returns `Some(owner_idx)` when `Projectile.cs:608-611` requests
     /// `owner.DeflectColliderImmediately(meleeCollider)`.
     fn parry_boomerang(&mut self, player_idx: usize, boom_idx: usize) -> Option<usize> {
+        self.boomerangs[boom_idx].parry_tick = Some(self.tick);
         let mut deflect_owner: Option<usize> = None;
         let d = self.world_scale();
         let px = self.players[player_idx].x;
@@ -3676,6 +3678,7 @@ impl SimWorld {
         let homing_r = (7.0 / d) + (7.0 / d) * aim_power;
 
         self.boomerangs[slot] = Boomerang {
+            parry_tick: None,
             teleport_lock: 0,
             active: true,
             id,
@@ -4814,6 +4817,10 @@ impl SimWorld {
                         }
                     }
                     if self.boomerangs[b_idx].active {
+                        // Projectile.cs:265 reflects off (pos - MeleeCollider.transform.position):
+                        // the collider sits 0.3192 wu along the slasher's up, not at its centre.
+                        let _ = (sx, sy);
+                        let (sx, sy) = self.attack_collider_pos(p_idx, false);
                         let (nx, ny) = {
                             let (dx, dy) = (bx0 - sx, by0 - sy);
                             let l = (dx * dx + dy * dy).sqrt().max(1e-6);
@@ -4923,6 +4930,10 @@ impl SimWorld {
             // (even after a point-blank wall bounce: Enclosed r5 t390 stays active, catches at t391).
             let bx = self.boomerangs[b_idx].x;
             let by = self.boomerangs[b_idx].y;
+            // Projectile.DisableColliderForOneFrame after a parry (Projectile.cs:700-705)
+            let since_parry = self.boomerangs[b_idx].parry_tick.map(|t| self.tick.saturating_sub(t));
+            let parry_catch_ok = !matches!(since_parry, Some(0) | Some(2));
+            let parry_sweep_only = since_parry == Some(1);
             if self.boomerangs[b_idx].can_be_picked_up
                 && !self.boomerangs[b_idx].explosive
                 && !self.boomerangs[b_idx].spawned_this_tick
@@ -4954,6 +4965,7 @@ impl SimWorld {
                     }
                 } else if owner_alive
                     && !is_public_now
+                    && parry_catch_ok
                     && self.boomerangs[b_idx].can_collide_with_owner
                     && !(self.players[owner_idx].is_falling
                         && self.players[owner_idx].fall_timer > FALL_AFFORDANCE_S)
@@ -4961,7 +4973,21 @@ impl SimWorld {
                         < self.players[owner_idx].max_boomerangs.max(2)
                 {
                     let dist = ((owner_x - bx).powi(2) + (owner_y - by).powi(2)).sqrt();
-                    if dist <= pickup_r {
+                    if parry_sweep_only {
+                        // The tick after a parry the PickupCollider only sees the disc through
+                        // the disc's own CircleCast along the kicked direction, which ignores a
+                        // collider it starts inside (53 recorded parries: start > R, closest <= R).
+                        let r_cast = (0.5 + 1.463 - DISC_CLASH_BOX2D_SLOP_WU) / d;
+                        let (sx0, sy0) = start_pos[b_idx];
+                        let (ex, ey) = (bx - sx0, by - sy0);
+                        let el2 = (ex * ex + ey * ey).max(1e-12);
+                        let tq = (((owner_x - sx0) * ex + (owner_y - sy0) * ey) / el2).clamp(0.0, 1.0);
+                        let closest = ((sx0 + ex * tq - owner_x).powi(2) + (sy0 + ey * tq - owner_y).powi(2)).sqrt();
+                        let start_d = ((sx0 - owner_x).powi(2) + (sy0 - owner_y).powi(2)).sqrt();
+                        if start_d > r_cast && closest <= r_cast {
+                            picked_by = Some(owner_idx);
+                        }
+                    } else if dist <= pickup_r {
                         picked_by = Some(owner_idx);
                     }
                 }
@@ -4970,8 +4996,13 @@ impl SimWorld {
                     let is_owner = !is_public_now && p_idx == owner_idx;
                     let was_def = self.boomerangs[b_idx].was_just_deflected;
                     let b_aim = self.boomerangs[b_idx].aim_power;
-                    let b_vs_x = self.boomerangs[b_idx].vs_x;
-                    let b_vs_y = self.boomerangs[b_idx].vs_y;
+                    // The post-parry sweep catch happens inside the disc's cast, before this tick's
+                    // velocityStored update: the catch kick uses the stale unclamped parry kick.
+                    let (b_vs_x, b_vs_y) = if parry_sweep_only {
+                        (pre_vs_x, pre_vs_y)
+                    } else {
+                        (self.boomerangs[b_idx].vs_x, self.boomerangs[b_idx].vs_y)
+                    };
                     let b_ts = self.boomerangs[b_idx].time_scaler;
 
                     self.boomerangs[b_idx].active = false;

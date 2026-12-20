@@ -1239,6 +1239,7 @@ impl SimCore {
         let speed_limit = spd.max(45.0 / d_scale);
         let fuse_s = self.world.constants.powerups.explosive.fuse_after_impact_s;
         self.world.boomerangs[slot] = Boomerang {
+            parry_tick: None,
             teleport_lock: 0,
             active: true,
             id,

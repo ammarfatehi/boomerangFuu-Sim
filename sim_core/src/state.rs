@@ -596,6 +596,9 @@ pub struct Boomerang {
     pub was_just_deflected: bool,
     pub was_just_deflected_timer: f32,
     pub teleport_lock: u8,
+    /// SimWorld.tick of the last melee parry (Projectile.DisableColliderForOneFrame, ~0.02 s):
+    /// no owner catch on the parry tick, a swept-only catch the tick after, none the next.
+    pub parry_tick: Option<u32>,
     pub spawned_this_tick: bool,
     pub time_scaler: f32,
     pub public_timer: f32,
@@ -652,6 +655,7 @@ impl Boomerang {
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
             teleport_lock: 0,
+            parry_tick: None,
             spawned_this_tick: false,
             time_scaler: 1.0,
             public_timer: 0.0,

@@ -608,6 +608,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
     alive_cases: list[dict] = []  # one-sided deaths, for --deaths
     diverge_at: list[int] = []
     worst: list[tuple[float, str, int, str]] = []
+    win_disc60: dict[str, list[float]] = {}  # per-window disc velocity errors at k=60 (for --json diffs)
     windows = 0
     for f in files:
         if windows >= max_windows:
@@ -706,6 +707,8 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                     rvx, rvy = unity_vec_to_arena(r["vel"][0], r["vel"][1], ad, scale=1.0 / D)
                     err["disc_pos"][k].append(e)
                     err["disc_vel"][k].append(math.hypot(s["vx"] - rvx, s["vy"] - rvy) * D)
+                    if k == 59:
+                        win_disc60.setdefault(f"{Path(f).name}:{a['tick']}", []).append(round(err["disc_vel"][k][-1], 3))
                     if e > worst_here[0]:
                         worst_here = (e, f"disc owner {r['owner_id']} ({r['movement']})")
                     if first_div is None and e > DIVERGE_WU:
@@ -729,6 +732,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
     summary["metrics"]["alive_mismatch_per_window"] = round(sum(alive_miss) / max(1, windows), 3)
     summary["metrics"]["median_ticks_to_diverge"] = q(diverge_at, 0.5) if diverge_at else None
     summary["alive_cases"] = alive_cases
+    summary["window_disc_vel60"] = win_disc60
     summary["worst"] = [
         {"err_wu": round(e, 2), "file": fn, "tick": t, "what": w} for e, fn, t, w in sorted(worst, reverse=True)[:15]
     ]
