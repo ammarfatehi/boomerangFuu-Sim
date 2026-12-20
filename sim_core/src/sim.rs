@@ -29,6 +29,7 @@ const CAST_CATCH_PRE_VS: bool = true;
 // exact). The older-recording trace windows that looked worse had a 0.05 wu parrier pose error
 // that cancelled at dz 0 (Fable P17).
 const PARRY_DZ_WU: f32 = 0.5;
+const MELEE_PARRY_DZ_WU: f32 = 0.48;
 const RETURN_DZ_WU: f32 = 0.5;
 const RETRIEVE_DZ_WU: f32 = 0.5;
 const TRIGGER_PARRY_BLOCK: u32 = 3;
@@ -2486,7 +2487,7 @@ impl SimWorld {
         }
         let Some((ox, oy)) = self.arena.solid_walls[m.wall_index].center() else { return (0.0, 0.0) };
         let (nx, ny) = if st.move_percent < 1.0 {
-            let t = (st.move_percent + dt / m.move_dur).clamp(0.0, 1.0);
+            let t = ((st.move_percent as f64 + dt as f64 / m.move_dur as f64) as f32).clamp(0.0, 1.0);
             let e = if st.reverse { 1.0 - (std::f32::consts::FRAC_PI_2 * t).cos() } else { (std::f32::consts::FRAC_PI_2 * t).sin() };
             (st.start.0 + (st.target.0 - st.start.0) * e, st.start.1 + (st.target.1 - st.start.1) * e)
         } else {
@@ -2533,7 +2534,9 @@ impl SimWorld {
             let Some((ox, oy)) = self.arena.solid_walls[wi].center() else { continue };
             let (nx, ny);
             if st.move_percent < 1.0 {
-                st.move_percent += dt / move_dur;
+                // MovingObstacle.cs:277 adds fixedDeltaTime / moveDur in double, then stores f32
+                // (r3_LevelMaze t232: 0.99999994, one more Moving tick, not 1.0).
+                st.move_percent = (st.move_percent as f64 + dt as f64 / move_dur as f64) as f32;
                 let t = st.move_percent.clamp(0.0, 1.0);
                 let e = if st.reverse {
                     1.0 - (std::f32::consts::FRAC_PI_2 * t).cos() // Easing.EaseIn
@@ -5267,8 +5270,11 @@ impl SimWorld {
                         let _ = (sx, sy);
                         let (sx, sy) = self.attack_collider_pos(p_idx, false);
                         let (nx, ny) = {
+                            // Normalized in 3D (Projectile.cs:270): best fit dz 0.48 wu over the
+                            // 10 Dec 17 in-step parries (post-parry pos error 0.023 -> 0.0007 wu).
                             let (dx, dy) = (bx0 - sx, by0 - sy);
-                            let l = (dx * dx + dy * dy).sqrt().max(1e-6);
+                            let dzm = MELEE_PARRY_DZ_WU / d;
+                            let l = (dx * dx + dy * dy + dzm * dzm).sqrt().max(1e-6);
                             (dx / l, dy / l)
                         };
                         let k = 2.0 * (vx0 * nx + vy0 * ny);

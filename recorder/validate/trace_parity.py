@@ -537,7 +537,7 @@ def detect_silent_snap(pz: dict | None, pa: dict, pb: dict, f: float | None, dt:
         return False
     res = (pb["pos"][0] - pa["pos"][0] - pb["vel"][0] * dt, pb["pos"][1] - pa["pos"][1] - pb["vel"][1] * dt)
     exp = (-(1.0 - f) * prev[0], -(1.0 - f) * prev[1])
-    return math.hypot(*res) > 2e-3 and math.hypot(res[0] - exp[0], res[1] - exp[1]) < 2e-4
+    return math.hypot(*res) > 2e-3 and math.hypot(res[0] - exp[0], res[1] - exp[1]) < 2e-5
 
 
 def snap_dir_unity(pb: dict) -> tuple[float, float] | None:
@@ -785,6 +785,13 @@ def homing_setting(sim: SimCore, ticks: list[dict], ad: dict, ctx) -> bool:
     return hom
 
 
+def recording_powerups(ticks: list[dict]) -> bool:
+    """Powerup books on? Recordings that log `books` and never show one ran without them; the sim
+    must not spawn its own (r5_LevelMaze t199: a sim-only dash_through_walls book)."""
+    logged = [t["books"] for t in ticks if "books" in t]
+    return bool(any(logged)) if logged else True
+
+
 def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
     inp = pb.get("inp", {})
     mx, my = unity_vec_to_arena(float(inp.get("mx", 0.0)), float(inp.get("my", 0.0)), ad, scale=1.0)
@@ -878,7 +885,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
         zones = moving_wall_zones(ad)
         ctx = recording_context(ticks, ad)
         grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
-        sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
+        sim = SimCore(consts, json.dumps(ad), 0, 6, powerups_enabled=recording_powerups(ticks), merged_dash_slash=False)
         homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
         for i in range(0, len(ticks) - n - 1, stride):
