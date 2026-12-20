@@ -895,6 +895,9 @@ pub struct SimWorld {
     /// and Update deltaTime sum (default -1.0 = use FixedUpdate dt) for exact replay parity.
     pub interp_factor: f32,
     pub update_dt: f32,
+    /// `update_dt` is an estimate from recorded timer deltas (recordings without `update_dt_sum`):
+    /// Update-clock timers use it, the stun countdown keeps the legacy path.
+    pub update_dt_estimated: bool,
     /// LevelManager sudden-death boundary shrink state (LevelManager.cs:33-65, 151-174, 746-792).
     pub sd_shrinking: bool,
     pub sd_shrink_started: bool,
@@ -982,6 +985,7 @@ impl SimWorld {
             live_bounds: live_bounds.clone(),
             interp_factor: 1.0,
             update_dt: -1.0,
+            update_dt_estimated: false,
             sd_shrinking: false,
             sd_shrink_started: false,
             sd_shrink_timer: 0.0,

@@ -429,6 +429,7 @@ impl SimWorld {
         }
         self.interp_factor = 1.0;
         self.update_dt = -1.0;
+        self.update_dt_estimated = false;
 
         // 11. Round end check
         let mut alive_count = 0usize;
@@ -486,7 +487,7 @@ impl SimWorld {
     }
 
     fn step_player_timers_and_respawns(&mut self, idx: usize, dt: f32) {
-        let legacy_dt = self.update_dt < 0.0;
+        let legacy_dt = self.update_dt < 0.0 || self.update_dt_estimated;
         let p = &mut self.players[idx];
         let ts = p.time_scaler;
         if dt > 0.0 {
@@ -584,9 +585,9 @@ impl SimWorld {
             p.stun_over = false;
             // A stun from a Box2D callback (phase 1c) starts before this tick's Update, whose
             // CooldownStun the sim already ran: apply it now (melee clash, disarm, trigger catch).
-            if self.in_callback_phase && self.update_dt >= 0.0 {
+            if self.in_callback_phase && self.update_dt >= 0.0 && !self.update_dt_estimated {
                 let step = (if self.update_dt >= 0.0 { self.update_dt } else { self.dt }) * p.time_scaler;
-                let legacy_dt = self.update_dt < 0.0;
+                let legacy_dt = self.update_dt < 0.0 || self.update_dt_estimated;
                 Self::cooldown_stun(p, step, legacy_dt);
             }
         }
@@ -2595,6 +2596,7 @@ impl SimWorld {
         }
         mask
     }
+
     fn step_switch_melee_triggers(&mut self, swing_live: &[(bool, bool); NUM_PLAYERS]) {
         for idx in 0..NUM_PLAYERS {
             let (armed, disarm) = swing_live[idx];
@@ -2862,13 +2864,32 @@ impl SimWorld {
                         self.boomerangs[b_idx].can_home = false;
                     }
                 }
-                if p_idx == b_owner as usize && !self.constants.combat.self_boomerang_can_kill {
-                    continue;
-                }
                 let (px, py) = pre_update_pos[p_idx];
                 let dx = b.x - px;
                 let dy = b.y - py;
                 let dist = (dx * dx + dy * dy).sqrt();
+                // Actor.OnDamageColliderStay (Actor.cs:1772-1776) runs for ANY collider staying in the
+                // DamageCollider, the owner's own thrown disc included, before OnDamageColliderTriggered
+                // applies its dash / deflect / owner gates: the latched justBecomeVulernable is consumed
+                // by the first such stay (Dec 17 trigger logs: own throws repeat `dmg` when still within
+                // 1.71 wu a step later, and no later disarm re-fires).
+                let touching = dist <= disc_trigger_kill_r && !self.players[p_idx].has_powerup(PowerUpKind::Shield);
+                let touched_before = prev_touch & (1u8 << p_idx) != 0;
+                if touching {
+                    new_touch |= 1u8 << p_idx;
+                }
+                let mut stay_refire = false;
+                if touching
+                    && touched_before
+                    && self.players[p_idx].just_vulnerable > 0
+                    && !invuln_at_start[p_idx]
+                {
+                    self.players[p_idx].just_vulnerable = 0;
+                    stay_refire = true;
+                }
+                if p_idx == b_owner as usize && !self.constants.combat.self_boomerang_can_kill {
+                    continue;
+                }
                 // Tick-start Box2D OnTriggerEnter2D(ShieldCollider) at 1.862 + 0.7125 = 2.5745 wu
                 // (Player.cs:2386-2434, Projectile.cs:559-630). Runs before this tick's
                 // Disc.FixedUpdate() so the bounced velocity integrates on this tick.
@@ -2903,8 +2924,6 @@ impl SimWorld {
                 if dist > disc_trigger_kill_r {
                     continue;
                 }
-                new_touch |= 1u8 << p_idx;
-                let touched_before = prev_touch & (1u8 << p_idx) != 0;
                 if self.players[p_idx].deflected_disc_timers[b_idx] > 0 {
                     continue;
                 }
@@ -2919,7 +2938,7 @@ impl SimWorld {
                 // Box2D OnTriggerEnter2D fires once on entry; OnDamageColliderStay only re-triggers
                 // when latched justBecomeVulernable is set after TemporaryInvulnerability ends
                 // (Actor.cs:1624, 1772-1776), NOT after Dash ends (Enclosed r8 t120-122).
-                let mut damage_check = !touched_before;
+                let mut damage_check = !touched_before || stay_refire;
                 if touched_before && self.players[p_idx].just_vulnerable > 0 {
                     self.players[p_idx].just_vulnerable = 0;
                     damage_check = true;
@@ -3329,11 +3348,21 @@ impl SimWorld {
                 if !self.players[idx].alive {
                     break;
                 }
-                if target_idx == idx
-                    || !self.players[target_idx].alive
-                    || self.players[idx].slash_hit_players_mask & (1 << target_idx) != 0
-                {
+                if target_idx == idx || !self.players[target_idx].alive {
                     continue;
+                }
+                if self.players[idx].slash_hit_players_mask & (1 << target_idx) != 0 {
+                    // Actor.OnDamageColliderStay (Actor.cs:1772-1776): a DisarmCollider still inside the
+                    // victim's DamageCollider on a later step consumes the latched justBecomeVulernable
+                    // and calls OnDamageColliderTriggered again: a second GetDisarmed (velocity zeroed,
+                    // pushback restarted from the new direction; 17_r7_LevelMaze t233->234 exact).
+                    if self.players[target_idx].just_vulnerable == 0
+                        || invuln_at_start[target_idx]
+                        || !self.is_in_disarm_polygon(idx, self.players[target_idx].x, self.players[target_idx].y, damage_r)
+                    {
+                        continue;
+                    }
+                    self.players[target_idx].just_vulnerable = 0;
                 }
                 if self.players[target_idx].dashing
                     || invuln_at_start[target_idx]

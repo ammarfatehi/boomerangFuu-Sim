@@ -409,6 +409,66 @@ class RecordingContext:
     player_defl: list
 
 
+def estimate_interp_factors(ticks: list[dict[str, Any]], dt: float = 0.016666) -> None:
+    """Recordings before Dec 15 do not log interp_factor (render interpolation phase of the frame's
+    Update, (Time.time - Time.fixedTime) / fixedDeltaTime). Recover it from the recording: every
+    Actor.ForgetPreviousTransforms on a moving player (RotateSnapTo at a bot's lunge / throw / silent
+    snap) moves the body back by (1 - f) of its previous step, so that tick's residual
+    pos_b - pos_a - vel_b * dt is exactly -(1 - f) * (pos_a - pos_z). On the Dec 15/17 files (logged f)
+    1463 of 1486 such residuals give the logged value within 2e-3. Writes "interp_factor_est" on every
+    tick that lacks "interp_factor": the event's own value on event ticks, circular-linear
+    interpolation between neighbouring events elsewhere (f drifts slowly; 12_r5_LevelRooms t639)."""
+    if not ticks or any("interp_factor" in t for t in ticks[:3]):
+        return
+    ev: dict[int, list[float]] = {}
+    for i in range(2, len(ticks)):
+        z, a, b = ticks[i - 2], ticks[i - 1], ticks[i]
+        if "players" not in b or "players" not in a or "players" not in z:
+            continue
+        if b.get("tick") != a.get("tick", -9) + 1 or a.get("tick") != z.get("tick", -9) + 1:
+            continue
+        for s_ in range(min(len(z["players"]), len(a["players"]), len(b["players"]))):
+            pz, pa, pb = z["players"][s_], a["players"][s_], b["players"][s_]
+            if not (pz.get("state") == pa.get("state") == pb.get("state") == "Alive"):
+                continue
+            if pa.get("is_dashing") or pb.get("is_dashing"):
+                continue
+            px, py = pa["pos"][0] - pz["pos"][0], pa["pos"][1] - pz["pos"][1]
+            pl = math.hypot(px, py)
+            if pl < 0.05:
+                continue
+            rx = pb["pos"][0] - pa["pos"][0] - pb["vel"][0] * dt
+            ry = pb["pos"][1] - pa["pos"][1] - pb["vel"][1] * dt
+            if math.hypot(rx, ry) < 3e-3:
+                continue
+            k = -(rx * px + ry * py) / (pl * pl)
+            if abs(rx * py - ry * px) / pl < 3e-5 and 0.0 < k <= 1.001:
+                ev.setdefault(i, []).append(min(1.0, max(0.0, 1.0 - k)))
+    if not ev:
+        return
+    idx = sorted(ev)
+    val = [sorted(ev[i])[len(ev[i]) // 2] for i in idx]
+    j = 0
+    for i, t in enumerate(ticks):
+        while j + 1 < len(idx) and idx[j + 1] <= i:
+            j += 1
+        if i <= idx[0]:
+            f = val[0]
+        elif i >= idx[-1]:
+            f = val[-1]
+        else:
+            i0, i1, f0, f1 = idx[j], idx[j + 1], val[j], val[j + 1]
+            d = (f1 - f0 + 0.5) % 1.0 - 0.5  # shortest way round: f wraps at 1
+            f = (f0 + d * (i - i0) / (i1 - i0)) % 1.0
+        t["interp_factor_est"] = f
+
+
+def interp_of(t: dict[str, Any]) -> float | None:
+    """Logged interp_factor, or the estimate from estimate_interp_factors for older recordings."""
+    v = t.get("interp_factor", t.get("interp_factor_est"))
+    return None if v is None else float(v)
+
+
 def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -> RecordingContext:
     # Game timers that are counted in Update (frame time) or count UP don't map onto
     # sim_core's count-down timers; derive the remaining time by look-ahead instead.
@@ -504,6 +564,25 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
     # until consumed by OnDamageColliderStay (Actor.cs:1772-1776, Player.cs:3167).
     just_vuln: list[list[bool]] = [[False] * 6 for _ in ticks]
     jv = [False] * 6
+    # The latch is consumed by ANY collider that stays in the DamageCollider for a second physics
+    # step (OnDamageColliderStay is not tag-filtered): an armed MeleeCollider, a DisarmCollider, or a
+    # Throwing/Returning/Free disc, the player's own throw included. With `triggers` logged, a stay
+    # re-fire is a `dmg` pair repeated on consecutive records; a Melee/Disarm repeat with no known
+    # latch means it was set before the recording started (17_r7_LevelMaze t370/371).
+    has_trig_ = any("triggers" in tk_ for tk_ in ticks[:3])
+    jv_known = [False] * 6
+    life0 = [0] * 6
+    # Only a TemporaryInvulnerability coroutine sets the latch (Actor.cs:2787-2798, Player.cs:3136-3168:
+    # shield break 0.85 s, respawn 1.5 s). The round-start SpawnIn() clears IsInvulnerable directly
+    # (Player.cs:1019-1022), so an invulnerability that was already on at the first record of a life
+    # leaves no latch (r11_LevelRooms t167, 15_r4_LevelMaze t259, 15_r6_LevelMaze t392: single disarm).
+    inv_spawn = [False] * 6
+    pid_slot_ = _pid_to_slot_map(ticks[0].get("players", [])) if ticks else {}
+
+    def _dmg_pairs(tk_: dict[str, Any], slot_: int) -> set:
+        return {(e_.get("bt"), e_.get("b")) for e_ in (tk_.get("triggers") or [])
+                if e_.get("k") == "dmg" and int(e_.get("a", -1)) == slot_}
+
     for ti_ in range(len(ticks)):
         cur_p = by_tick[ti_]
         prev_p = by_tick[ti_ - 1] if ti_ > 0 else {}
@@ -512,9 +591,25 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
             pp_ = prev_p.get(i_)
             if p_ is None or p_.get("state") != "Alive":
                 jv[i_] = False
+                jv_known[i_] = False
+                life0[i_] = ti_ + 1
                 continue
+            if p_.get("is_invulnerable") and (pp_ is None or pp_.get("state") != "Alive" or ti_ == life0[i_]
+                                               or (p_.get("is_spawning") and not pp_.get("is_invulnerable"))):
+                inv_spawn[i_] = True
             if pp_ is not None and pp_.get("is_invulnerable") and not p_.get("is_invulnerable"):
-                jv[i_] = True
+                if not inv_spawn[i_]:
+                    jv[i_] = True
+                    jv_known[i_] = True
+                inv_spawn[i_] = False
+            if has_trig_ and ti_ > 0:
+                rep_ = _dmg_pairs(ticks[ti_], i_) & _dmg_pairs(ticks[ti_ - 1], i_)
+                if rep_:
+                    if not jv[i_] and not jv_known[i_] and any(bt_ in ("DisarmCollider", "MeleeCollider") for bt_, _ in rep_):
+                        for tk_ in range(life0[i_], ti_):
+                            just_vuln[tk_][i_] = True
+                    jv[i_] = False
+                    jv_known[i_] = True
             just_vuln[ti_][i_] = jv[i_]
             # Consume on any unshielded stay tick inside an active melee collider (matches OnDamageColliderStay)
             if jv[i_] and not p_.get("is_shielded") and ti_ > 0:
@@ -529,7 +624,31 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
                             and float(patt_.get("melee_timer", 0.0)) > 0.0 and not patt_.get("is_disarming"):
                         if _melee_gap(att_, (px_, py_)) <= 1.0075 and _melee_gap(patt_, (ppx_, ppy_)) <= 1.0075:
                             jv[i_] = False
+                            jv_known[i_] = True
                             break
+            if jv[i_] and not has_trig_ and not p_.get("is_shielded") and ti_ > 0 and pp_ is not None:
+                # Disc stay: within DamageCollider + disc trigger reach (0.9975 + 0.7125) on this record
+                # and the previous one (enter on step ti-1, stay on step ti).
+                r_ = float(p_.get("damage_r", 0.9975)) + 0.7125
+                prev_d_ = {int(d_["id"]): d_ for d_ in ticks[ti_ - 1].get("discs", [])}
+                for d_ in ticks[ti_].get("discs", []):
+                    d0_ = prev_d_.get(int(d_["id"]))
+                    if d0_ is None or d_.get("movement") not in ("Throwing", "Returning", "Free") \
+                            or d0_.get("movement") not in ("Throwing", "Returning", "Free"):
+                        continue
+                    if math.hypot(float(d_["pos"][0]) - float(p_["pos"][0]), float(d_["pos"][1]) - float(p_["pos"][1])) <= r_ \
+                            and math.hypot(float(d0_["pos"][0]) - float(pp_["pos"][0]), float(d0_["pos"][1]) - float(pp_["pos"][1])) <= r_:
+                        jv[i_] = False
+                        jv_known[i_] = True
+                        break
+                # Disarm stay: a GetDisarmed pushback (duration 0.5) started on this record while the
+                # disarming attacker's collider is still live: the stay on step ti consumes the latch.
+                if jv[i_] and abs(float(p_.get("push_duration", 0.0)) - 0.5) < 1e-4 \
+                        and float(p_.get("push_timer", 0.0)) > float(pp_.get("push_timer", 0.0)) + 1e-6 \
+                        and any(j_ != i_ and q_.get("state") == "Alive" and q_.get("is_disarming")
+                                and float(q_.get("melee_timer", 0.0)) > 0.0 for j_, q_ in cur_p.items()):
+                    jv[i_] = False
+                    jv_known[i_] = True
     # Actor.deflectedColliders for MeleeCollider clashes (Actor.cs:1895-1950): when an armed
     # attacker clashes with another armed attacker's MeleeCollider, it is stunned (0.4s pushback,
     # meleeTimer = 0) and ignores that attacker's MeleeCollider for 10 physics frames.
@@ -697,6 +816,53 @@ def pose_switch_mask(sim: Any, ticks: list[dict[str, Any]], ti: int, slot: int, 
     return int(sim.debug_attack_switch_mask(x, y, facing_from_player(prev, arena_dict), bool(prev.get("is_disarming"))))
 
 
+def estimate_update_dt(pa: dict[str, Any], b: dict[str, Any]) -> float | None:
+    """Per-tick Update() dt for recordings without `update_dt_sum` (Dec 12-14): the median one-record
+    change of any running Update-clock timer (Time.deltaTime * timeScaler; timeScaler 1 assumed).
+    Returns None when no player has such a timer running across both records.
+
+    Thresholds that sit on an exact frame count (lunge lock 0.2 s = 12 frames, aim start 0.1 s,
+    out-of-bounds 3.0 s) are decided by float noise in the real dt sum: with the nominal
+    0.016666 s the sim lands one tick late (13_r70_LevelMaze t407, 13_r4_LevelMaze t676)."""
+    cand: list[float] = []
+    prev = {int(p.get("slot", -1)): p for p in pa.get("players", [])}
+    for p in b.get("players", []):
+        q = prev.get(int(p.get("slot", -1)))
+        if q is None or p.get("state") != "Alive" or q.get("state") != "Alive":
+            continue
+        for key, sgn in _UPDATE_TIMERS:
+            v0, v1 = float(q.get(key, 0.0) or 0.0), float(p.get(key, 0.0) or 0.0)
+            d = (v1 - v0) * sgn
+            if v0 > 0.02 and v1 > 0.02 and 0.012 < d < 0.021 and not (_rounded(v0) and _rounded(v1)):
+                cand.append(d)
+    if not cand:
+        return None
+    cand.sort()
+    return cand[len(cand) // 2]
+
+
+def _rounded(v: float) -> bool:
+    """True for a timer logged with <= 5 decimals (Dec 12 recorder): its deltas are quantised to
+    1e-5 s, too coarse to place a threshold crossing, so such files keep the nominal dt."""
+    return abs(v * 1e5 - round(v * 1e5)) < 1e-3
+
+
+_UPDATE_TIMERS = (("aim_timer", 1.0), ("attack_cd", -1.0), ("lunge_cd", -1.0), ("dash_cd", -1.0),
+                  ("lunge_lock_timer", -1.0))
+
+
+def set_step_timing(sim: Any, pa: dict[str, Any], b: dict[str, Any]) -> None:
+    """debug_set_step_timing for the step pa -> b: recorded values when present, otherwise the
+    estimated interp_factor (estimate_interp_factors) and the estimated Update dt."""
+    if "interp_factor" in b:
+        sim.debug_set_step_timing(float(b["interp_factor"]), float(b["update_dt_sum"]) if "update_dt_sum" in b else -1.0)
+        return
+    f = interp_of(b)
+    est = estimate_update_dt(pa, b)
+    if f is not None or est is not None:
+        sim.debug_set_step_timing(1.0 if f is None else f, -1.0 if est is None else float(est), est is not None)
+
+
 def _melee_gap(att: dict[str, Any], c: tuple[float, float]) -> float:
     """Signed distance (wu) from point c to the attacker's MeleeCollider polygon (negative inside)."""
     a = math.radians(float(att["rot_z"]))
@@ -854,7 +1020,7 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
             # the render interpolation from the post-snap pose: prev = pos - vel*dt, facing = snap.
             from trace_parity import snap_aim_dir  # noqa: PLC0415 (circular)
             pz = ctx.by_tick[ti - 2].get(i) if ti > 1 else None
-            sd = snap_aim_dir(pp, pa, pz, ticks[ti].get("interp_factor"))
+            sd = snap_aim_dir(pp, pa, pz, interp_of(ticks[ti]))
             if sd is not None:
                 fields["prev_x"], fields["prev_y"] = unity_pos_to_arena_pd(
                     float(pa["pos"][0]) - float(pa["vel"][0]) * 0.016666,
@@ -905,6 +1071,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
 
     for f in files:
         ticks = hold_input_on_death([json.loads(ln) for ln in open(f, encoding="utf-8") if ln.strip()])
+        estimate_interp_factors(ticks)
         if len(ticks) < 2:
             continue
         scene = str(ticks[0].get("scene", ""))
@@ -1112,11 +1279,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                     fx, fy = unity_pos_to_arena_pd(float(fc["pos"][0]), float(fc["pos"][1]), arena_dict, wu_per_pd=D)
                     fcs.append((fx, fy, float(fc.get("remaining", 0.0)), pid_to_slot.get(int(fc.get("owner_id", -1)), -1)))
                 sim.debug_set_fire_cells(fcs)
-            if "interp_factor" in b:
-                sim.debug_set_step_timing(
-                    float(b["interp_factor"]),
-                    float(b["update_dt_sum"]) if "update_dt_sum" in b else -1.0,
-                )
+            set_step_timing(sim, a, b)
             if "triggers" in b or "disc_fixed_order" in b:
                 snap_pre = sim.get_snapshot()
                 slot_to_sim_id = {int(bb["slot"]): int(bb["id"]) for bb in snap_pre["boomerangs"]}

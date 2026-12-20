@@ -47,7 +47,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfu_sim._sim_core import SimCore  # noqa: E402
-from sim_core_parity import pose_switch_mask, DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, apply_recorded_callback_order, hold_input_on_death, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
+from sim_core_parity import estimate_interp_factors, interp_of, pose_switch_mask, set_step_timing, DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, apply_recorded_callback_order, hold_input_on_death, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd, unity_vec_to_arena  # noqa: E402
 
 BASELINE = Path(__file__).resolve().parent / "trace_parity_baseline.json"
@@ -916,6 +916,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
         if windows >= max_windows:
             break
         ticks = hold_input_on_death([json.loads(ln) for ln in open(f) if ln.strip()])
+        estimate_interp_factors(ticks)
         ticks = [t for t in ticks if t.get("type", "tick") == "tick"]
         arena = _resolve_optional_arena(str(ticks[0].get("scene", ""))) if ticks else None
         if arena is None:
@@ -953,14 +954,10 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                     if is_tap_throw(pa_p, p):
                         sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True, "tap_repress": is_tap_repress(pa_p, p)})
                     apply_snap_aim(sim, pa_p, p, ad, ticks[i + k - 1]["players"][p["slot"]] if i + k >= 1 else None,
-                                   b.get("interp_factor"))
+                                   interp_of(b))
                 snap_pre = sim.get_snapshot()
                 ids_before = {int(x["id"]) for x in snap_pre["boomerangs"]}
-                if "interp_factor" in b:
-                    sim.debug_set_step_timing(
-                        float(b["interp_factor"]),
-                        float(b["update_dt_sum"]) if "update_dt_sum" in b else -1.0,
-                    )
+                set_step_timing(sim, pa, b)
                 if "triggers" in b or "disc_fixed_order" in b:
                     pairs_pre, _ = match_discs(pa.get("discs", []), snap_pre["boomerangs"], ad, owner_slots(pa))
                     rec_to_sim = {int(r["id"]): int(s["id"]) for r, s in pairs_pre}
