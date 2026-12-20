@@ -767,6 +767,20 @@ namespace BfuBridge
                 _currentSceneName = GetActiveLevelName();
                 if (!LevelMatchesCurrentScene())
                     Log.LogError($"Level mismatch: playing on {Singleton<LevelManager>.Instance.level.gameObject.scene.path} but current scene is {Singleton<LevelManager>.Instance.currentScene}");
+                // A round's level can finish loading before the previous copy of the same map is
+                // unloaded, leaving two of it in play (duplicate walls, switches and moving walls).
+                // Keep only the scene that holds the Level the game is using.
+                var lvl = Singleton<LevelManager>.Instance?.level;
+                if (lvl != null)
+                {
+                    var keep = lvl.gameObject.scene;
+                    foreach (var sc in LoadedLevelScenes())
+                    {
+                        if (sc.handle == keep.handle) continue;
+                        Log.LogWarning($"Unloading duplicate level scene at round start: {sc.path}");
+                        SceneManager.UnloadSceneAsync(sc);
+                    }
+                }
                 SyncControlledComponents();
                 foreach (int slot in ControlledSlots) ResetSlotQueues(slot);
                 StateSnapshot.ResetTickState(Singleton<LevelManager>.Instance?.level);
