@@ -27,7 +27,7 @@ from trace_parity import (  # noqa: E402
     REPO, SimCore, action_for, apply_snap_aim, detect_homing_enabled, homing_setting, is_tap_throw, load_window_state, owner_slots,
     unity_vec_to_arena,
 )
-from sim_core_parity import D, _resolve_optional_arena, hold_input_on_death, recording_context  # noqa: E402
+from sim_core_parity import D, _resolve_optional_arena, double_level, hold_input_on_death, recording_context  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd  # noqa: E402
 from bfu_sim.spawn_jitter import _dist_to_shape  # noqa: E402
 
@@ -178,6 +178,9 @@ def main() -> None:
         if arena is None:
             continue
         ad = load_arena_dict(arena)
+        if double_level(ticks, ad):
+            print(f"skip {Path(f).name}: stale second Level loaded (ghost moving walls)", file=sys.stderr)
+            continue
         ctx = recording_context(ticks, ad)
         geo = geometry(ad)
         sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)

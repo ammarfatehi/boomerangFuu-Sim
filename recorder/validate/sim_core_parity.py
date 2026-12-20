@@ -51,6 +51,24 @@ def hold_input_on_death(ticks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return ticks
 
 
+def double_level(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -> bool:
+    """A round whose first tick already has a moving wall away from its start slot was recorded
+    with a stale second Level instance loaded: the recorder logs one copy of each MovingObstacle
+    while the other (always in the complementary slot) still collides. Discs and players bounce
+    off walls the recording doesn't contain (Dec 17 Maze r6, r9, r11-r17), so these rounds can't
+    be replayed exactly."""
+    mws = arena_dict.get("moving_walls", [])
+    t0 = next((t for t in ticks if t.get("moving_obstacles")), None)
+    if t0 is None or not mws:
+        return False
+    for mw, mo in zip(mws, t0["moving_obstacles"]):
+        x, y = unity_pos_to_arena_pd(float(mo["pos"][0]), float(mo["pos"][1]), arena_dict, wu_per_pd=D)
+        p0 = mw["positions"][0]
+        if math.hypot(x - p0["x"], y - p0["y"]) > 0.05:
+            return True
+    return False
+
+
 def mark_throw_sources(ticks: list[dict[str, Any]]) -> None:
     """Annotate players for the harness (keys start with '_'):
     - '_controlled': a slot driven through PlayerInput (bridge bots record is_bot=True too) owns a

@@ -377,7 +377,14 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             v0 = math.hypot(float(d0["vel"][0]), float(d0["vel"][1]))
             # A parry kick (StartFreeform(2000)) adds its impulse after setting freeStrength, so the
             # recorded speed overstates it: leave those (and windows starting on the kick) unseeded.
-            if v0 <= float(d0.get("speed_limit", 45.0)) * 1.001 and k0 > 0:
+            dm = next((x for x in hist[k0 - 1].get("discs", []) if int(x["id"]) == int(dd["id"])), None) if k0 > 0 else None
+            owner0 = next((p for p in hist[k0].get("players", []) if int(p["id"]) == int(dd["owner_id"])), None)
+            if dm is not None and dm.get("movement") == "Returning" and owner0 is not None and owner0.get("state") != "Alive":
+                # Disc.Update (Disc.cs:327-330): the owner died, StartFreeform(-10) runs in Update
+                # before tick k0's FixedUpdate, from the previous tick's velocity: one more decay tick.
+                vm = math.hypot(float(dm["vel"][0]), float(dm["vel"][1]))
+                df["free_strength"] = vm * 0.8 * (1.0 - 20.0 / 60.0) ** (2 * (i - k0 + 1)) / D
+            elif v0 <= float(d0.get("speed_limit", 45.0)) * 1.001 and k0 > 0:
                 df["free_strength"] = v0 * 0.8 * (1.0 - 20.0 / 60.0) ** (2 * (i - k0)) / D
         pd_prev = prev_discs_win.get(int(dd["id"]))
         if pd_prev is not None and pd_prev.get("movement") in ("Throwing", "Returning", "Free"):

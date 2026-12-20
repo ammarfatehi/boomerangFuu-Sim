@@ -29,7 +29,7 @@ from trace_parity import (  # noqa: E402
     REPO, SimCore, unity_vec_to_arena, action_for, adopt_bot_throws, apply_recorded_callback_order, apply_snap_aim,
     detect_homing_enabled, homing_setting, is_tap_throw, load_window_state, match_discs, owner_slots,
 )
-from sim_core_parity import D, _resolve_optional_arena, hold_input_on_death, recording_context  # noqa: E402
+from sim_core_parity import D, _resolve_optional_arena, double_level, hold_input_on_death, recording_context  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd  # noqa: E402
 
 WALL_TOL_WU = 0.05
@@ -70,6 +70,9 @@ def main() -> None:
         if arena is None or (not a.all_levels and not ticks[0].get("moving_obstacles") and not ticks[0].get("switches")):
             continue
         ad = load_arena_dict(arena)
+        if double_level(ticks, ad):
+            print(f"skip {Path(f).name}: stale second Level loaded (ghost moving walls)", file=sys.stderr)
+            continue
         ctx = recording_context(ticks, ad)
         grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
         sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)

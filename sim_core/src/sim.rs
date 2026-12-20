@@ -1481,7 +1481,8 @@ impl SimWorld {
             let pskin = if matches!(wall.kind, crate::config::ShapeKind::Circle { .. }) { 0.0 } else { skin };
             if sdist < check_r + pskin {
                 if let Some(mi) = self.moving_wall_index_of(wi) {
-                    if self.moving_walls[mi].phase == crate::state::WallPhase::Moving && moving_hit.is_none() {
+                    let nv = self.moving_wall_next_vel(mi, self.dt);
+                    if (nv.0 != 0.0 || nv.1 != 0.0 || self.moving_walls[mi].phase == crate::state::WallPhase::Moving) && moving_hit.is_none() {
                         moving_hit = Some((mi, nx, ny));
                     }
                 }
@@ -1512,7 +1513,8 @@ impl SimWorld {
         }
         if depth == 0 {
             if let Some((mi, nx, ny)) = moving_hit {
-                let (wvx, wvy) = self.moving_walls[mi].vel;
+                // this tick's velocity (MovingObstacle.FixedUpdate already ran), last tick's pose
+                let (wvx, wvy) = self.moving_wall_next_vel(mi, self.dt);
                 let m = (wvx * wvx + wvy * wvy).sqrt();
                 if m > 1e-6 {
                     let k = ((wvx / m) * nx + (wvy / m) * ny).clamp(0.0, 1.0);
@@ -2359,6 +2361,31 @@ impl SimWorld {
     fn switch_line_of_sight(&self, si: usize, x: f32, y: f32) -> bool {
         let sw = &self.arena.switches[si];
         !self.segment_blocked_by_wall(sw.x, sw.y, x, y)
+    }
+
+    /// The velocity MovingObstacle.FixedUpdate will give wall `mi` this tick (it runs before the
+    /// discs' FixedUpdate in the game, after them here). Mirrors step_dynamic_geometry, no side effects.
+    fn moving_wall_next_vel(&self, mi: usize, dt: f32) -> (f32, f32) {
+        use crate::state::WallPhase;
+        let m = &self.arena.moving_walls[mi];
+        let st = &self.moving_walls[mi];
+        let upd = if self.update_dt >= 0.0 { self.update_dt } else { dt };
+        if st.phase == WallPhase::PreMoving {
+            if (self.keeper_time + upd) - st.phase_timer < m.pre_move_dur {
+                return (0.0, 0.0);
+            }
+        } else if st.phase != WallPhase::Moving {
+            return (0.0, 0.0);
+        }
+        let Some((ox, oy)) = self.arena.solid_walls[m.wall_index].center() else { return (0.0, 0.0) };
+        let (nx, ny) = if st.move_percent < 1.0 {
+            let t = (st.move_percent + dt / m.move_dur).clamp(0.0, 1.0);
+            let e = if st.reverse { 1.0 - (std::f32::consts::FRAC_PI_2 * t).cos() } else { (std::f32::consts::FRAC_PI_2 * t).sin() };
+            (st.start.0 + (st.target.0 - st.start.0) * e, st.start.1 + (st.target.1 - st.start.1) * e)
+        } else {
+            st.target
+        };
+        ((nx - ox) / dt, (ny - oy) / dt)
     }
 
     /// MovingObstacle.FixedUpdate for every wall, plus switch cooldowns and teleport locks.

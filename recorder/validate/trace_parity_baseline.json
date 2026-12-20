@@ -28,7 +28,7 @@
   "disc_pos@90_mean": 0.11,
   "disc_pos@90_p90": 0.141,
   "disc_vel@10_mean": 0.413,
-  "disc_vel@10_p90": 0.015,
+  "disc_vel@10_p90": 0.014,
   "disc_vel@30_mean": 0.164,
   "disc_vel@30_p90": 0.024,
   "disc_vel@60_mean": 0.593,
