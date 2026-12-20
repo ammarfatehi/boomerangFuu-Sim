@@ -297,3 +297,10 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   Caveat: the opponent is open-loop after the cut, so a scenario guards the rule, not the round result.
 - Tool notes: actions must be stored float32 (float16 changes the replay); pin from the saved loss record
   (mick_scenarios/_losses, untracked) because the fixed bot no longer reproduces the loss.
+- Fix 3 (D79 cont.): a dash = 13 ticks of travel (5.39 wu, DASH_CUM table) then ~22 ticks with no movement
+  and no turning; body-slam needs the dash line within ~1.4 wu. Mick was burning its dash on enemy dashes
+  that end short of it, or dashing late after a sidestep, and died locked. Now: `_dash_reaches` (remaining
+  travel from the dash-flag age) gates 1c0 / 1c, and a reachable dash is answered at once (walk_first=False).
+  Same seeds, 100 x 6 opponents: 378 -> reach test 465 -> + no sidestep-first 487 (no-sidestep alone 435).
+  Full benchmark 397/480: juker .98, d72 .82, d71 .85, d66 .85, juke .78, jukehyb .73, r5 .83, aimbot .77.
+  Scenarios ignore_short_dash_1..3, dodge_dash_at_once (8 total).

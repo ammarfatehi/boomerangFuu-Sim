@@ -32,6 +32,9 @@ DASH_RANGE = 8.5  # an enemy dash (6.6) plus a little: farther than this it can'
 DODGE_WALL = 3.5  # enough room to get off the dasher's line; 6.8 made dodging impossible in the maze (replay 020434)
 HOLD_WIN = 0.25  # start holding slash this long before we think it's back
 STUN_S = 0.35  # clash stun seen in replay: 21 ticks
+# frozen sim: distance covered n ticks after a dash press while the dash flag is up (13 ticks, then a 0.9 wu slide)
+DASH_CUM = (0.0, 0.55, 1.08, 1.6, 2.11, 2.59, 3.05, 3.49, 3.9, 4.28, 4.62, 4.92, 5.18, 5.39)
+SLAM_R = 1.4  # frozen sim: a dash passing within 1.3 wu (centre line to centre) body-slams, 1.5 misses
 AIM_COS = 0.94  # default aim tolerance for a slash (20 deg); out() widens it by distance
 DASH_LOCK_TICKS = 35  # frozen sim: first tick after a dash press on which a slash follows the stick again
 DASH_LOCK = 0.55  # sim CooldownDash: no turning / walking until the dash cooldown ends (measured 34 ticks)
@@ -61,11 +64,12 @@ class MickBot:
     obs_version = 2
 
     def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = False,
-                 throw: bool = False, seed: int = 0, dodge: str = "through") -> None:
+                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False) -> None:
         self.reach = float(reach)
         self.close_reach = float(close_reach)  # centre-to-centre distance a slash surely hits (lunge + range)
         self.parry_t = float(parry_t)
         self.emergency_dash = bool(emergency_dash)
+        self.reach_test, self.walk_first = bool(reach_test), bool(walk_first)
         self.dodge = dodge  # answer to a dash we can't out-swing: 'away' (dash clear), 'hold' (hold a slash at it), 'through' (dash at it)
         self.allow_throw = bool(throw)
         self.seed = seed
@@ -341,9 +345,11 @@ class MickBot:
                 closing = -float(np.dot(e["vel"], _n(e["rel"])))
                 t_contact = (e["d"] - 1.0) / max(closing, 1e-3)
                 if closing > 8.0 and t_contact < 0.3:
+                    if self.reach_test and not self._dash_reaches(e, t):
+                        continue
                     perp = _n(np.array([-e["vel"][1], e["vel"][0]], np.float32))
                     away = -_n(e["rel"])
-                    if e["d"] > WALK_DODGE:  # still far: walking sideways escapes it and keeps our dash for the slam
+                    if e["d"] > WALK_DODGE and self.walk_first:  # still far: walking sideways escapes it and keeps our dash for the slam
                         side = perp if float(np.dot(perp, -e["rel"])) >= 0 else -perp
                         return self._why('1c0. SIDESTEP DASH') or out(self._repel(o, side))
                     if slash_ok or slash_left < NEAR_READY:
@@ -353,7 +359,7 @@ class MickBot:
                     if self.dodge == "hold" and armed and not charging and not slashing:
                         self.stats["hold_vs_dash"] = self.stats.get("hold_vs_dash", 0) + 1
                         return self._why('1c0. HOLD VS DASH') or out(_n(e["rel"] + e["vel"] * 0.03), slash=True, d=e["d"])
-                    if self.dodge == "through" or (self.dodge == "hold" and not armed):
+                    if (self.dodge == "through" or (self.dodge == "hold" and not armed)) and self._safe_dash(o, _n(e["rel"]), wall_min=0.0):
                         self.stats["dash_dodge"] += 1
                         return self._why('1c0. DASH THROUGH') or out(_n(e["rel"]), dash=True)
                     their_end = e["rel"] + _n(e["vel"]) * max(0.0, (0.2 - (t - self.e_dash_t.get(e["pid"], t))) * DASH_SPEED)
@@ -399,6 +405,8 @@ class MickBot:
             t_contact = (e["d"] - 1.0) / max(closing, 1e-3)
             # they dash-slash (their slash cancels the invulnerable dash): have our swing out first -> clash or kill
             if closing > 8.0 and t_contact < 0.3:
+                if self.reach_test and not self._dash_reaches(e, t):
+                    continue
                 perp = _n(np.array([-e["vel"][1], e["vel"][0]], np.float32))
                 if float(np.dot(perp, -e["rel"])) < 0:
                     perp = -perp
@@ -592,6 +600,15 @@ class MickBot:
             if float(np.linalg.norm(them - me)) < 2 * PLAYER_R + 0.15:
                 return False
         return True
+
+    def _dash_reaches(self, e: dict, t: float, margin: float = 0.5) -> bool:
+        """Can this enemy's running dash still body-slam us where we stand? Its remaining travel is known from
+        how long the dash flag has been up (mick_loop d72/100013: dodged a dash that ended 1.4 wu short)."""
+        n = int(round((t - self.e_dash_t.get(e["pid"], t)) / DT)) + 1
+        rem = DASH_CUM[-1] - DASH_CUM[min(n, len(DASH_CUM) - 1)]
+        u = _n(e["vel"])
+        s_ = float(np.clip(np.dot(-e["rel"], u), 0.0, rem))
+        return float(np.linalg.norm(e["rel"] + u * s_)) < SLAM_R + margin
 
     def _safe_dash(self, o: np.ndarray, d: np.ndarray, length: float = 6.8, wall_min: float = WALL_DASH) -> bool:
         """No water/pit within a dash length along d (nearest of the 16 rays and its neighbours)."""

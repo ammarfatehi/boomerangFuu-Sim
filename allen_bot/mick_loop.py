@@ -411,6 +411,7 @@ def main() -> None:
     b.add_argument("--procs", type=int, default=4); b.add_argument("--start", type=int, default=100000)
     t = sub.add_parser("triage"); t.add_argument("opp"); t.add_argument("seed", type=int); t.add_argument("--last", type=int, default=45)
     t.add_argument("--no-search", action="store_true")
+    t.add_argument("--saved", action="store_true", help="use the saved loss record (an older MickBot) instead of replaying now")
     p = sub.add_parser("pin"); p.add_argument("opp"); p.add_argument("seed", type=int); p.add_argument("--cut", type=int, required=True,
                                                                                                       help="ticks before the death")
     p.add_argument("--name", required=True); p.add_argument("--grace", type=int, default=45); p.add_argument("--expect", default="alive")
@@ -448,7 +449,7 @@ def main() -> None:
         print("LOSSES", json.dumps([(r["opp"], r["seed"]) for r in R if r["outcome"] == "loss"]))
         print("BENCH", json.dumps(tot))
     elif a.cmd == "triage":
-        rec = load_loss(a.opp, a.seed)
+        rec = load_loss(a.opp, a.seed) if a.saved else play(a.opp, a.seed, trace=True)
         if rec["outcome"] == "loss":
             save_loss(rec)
         print({k: v for k, v in rec.items() if k not in ("actions", "why")})
