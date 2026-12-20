@@ -202,6 +202,38 @@ def _save_round(env: Any, meta: dict[str, Any]) -> None:
     _SAVE_POOL.submit(work)
 
 
+def _save_live_round(arena: Any, aid: Any, rec: dict[str, Any], meta: dict[str, Any]) -> None:
+    """Save a real-game (live backend) round as a replay + a per-tick bot log, like sim rounds.
+
+    The replay has the bridge frames the viewer already shows; `bot_log` holds, per tick, every bot
+    slot's action and how long the policy took, so a bot standing still can be explained later."""
+    frames = rec.get("frames") or []
+    if len(frames) < 60:
+        return
+    rep = {"schema_version": 1, "hz": 60, "seed": None, "arena_id": aid, "arena": arena,
+           "frames": frames, "winner_id": meta.get("winner_id"),
+           "duration_ticks": int(frames[-1].get("tick", len(frames))),
+           "source": "live", "bot_slots": rec.get("bot_slots"), "bot_log": rec.get("bot_log", [])}
+
+    def work() -> None:
+        try:
+            from bfu_sim.replay import save_replay
+
+            PLAYED_DIR.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in "_vs_".join(meta["names"]))[:60]
+            name = f"{stamp}_{meta['arena']}_live_r{meta['round']}_{safe}.json"
+            save_replay(rep, PLAYED_DIR / name)
+            entry = {**meta, "file": f"/replays/played/{name}", "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                     "ticks": rep["duration_ticks"]}
+            with (PLAYED_DIR / "history.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry) + "\n")
+        except Exception as exc:
+            print(f"[botmatch] live save failed: {exc}")
+
+    _SAVE_POOL.submit(work)
+
+
 # ---------------------------------------------------------------------------- watched match: sim
 async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str, Any] | None:
     """Play a first-to-`score_goal` FFA in the sim at 60 Hz. Returns a new start message if the client restarted."""
@@ -503,6 +535,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox,
     play_t0: float | None = None
     last_death_at: float | None = None
     last_ping = 0.0
+    rec: dict[str, Any] = {"frames": [], "bot_log": []}  # this round's frames + bot actions (saved at round end)
     last_msg_at = time.time()
     last_continue = 0.0
     done_match = False
@@ -518,6 +551,16 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox,
     def save_session() -> None:
         if want_mid is not None and bot_slots is not None and not cfg.get("mock"):
             _save_live_session({"cfg": cfg, "match_id": want_mid, "bot_slots": bot_slots, "scores": scores})
+
+    def save_rec(winner: Any, timed_out: bool = False) -> None:
+        if cfg.get("mock"):
+            return
+        aname = (arena or {}).get("name") or str(aid)
+        _save_live_round(arena, aid, rec, {
+            "source": "live", "arena": aname, "names": list(cfg["names"]), "bot_mode": " vs ".join(cfg["names"]),
+            "round": cur_round, "winner_id": winner,
+            "winner": cfg["names"][winner] if isinstance(winner, int) and winner < len(cfg["names"]) else None,
+            "end": "timeout" if timed_out else "finished", "scores": list(scores)})
 
     async def finish_round(game_scores: list[int] | None = None) -> None:
         nonlocal in_round, done_match
@@ -556,6 +599,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox,
         leaders = [s for s in range(n) if scores[s] == top]
         champ = leaders[0] if top >= cfg["score_goal"] and len(leaders) == 1 else None
         save_session()
+        save_rec(winner)
         # in kills mode a slot's points this round are its kills (minus suicides, as the game counts)
         if cfg["victory"] == "kills":
             gained = [max(0, scores[s] - round_scores0[s]) for s in range(n)]
@@ -700,6 +744,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox,
                 elim, round_scores0, killer_of, game_kills = [], list(scores), {}, [0] * n
                 moved, spawn_pos = False, None
                 round_t0, play_t0, last_death_at = now, None, None
+                rec = {"frames": [], "bot_log": [], "bot_slots": list(bot_slots)}
                 await asyncio.to_thread((await pool_fut).reset)
                 await send({"type": "round_init", "round": r, "arena": arena,
                             "frame": bridge_tick_to_replay_frame(msg, conv), "scores": scores,
@@ -736,18 +781,24 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox,
                 ks = pd.get("killer_slot")
                 if not alive[s] and isinstance(ks, int) and 0 <= ks < n and ks != s:
                     killer_of[s] = ks  # fallback for older mods; misses melee kills
+            _t_act = time.perf_counter()
             acts = await asyncio.to_thread((await pool_fut).act, msg, [alive[s] for s in bot_slots])
+            rec["bot_log"].append({"tick": tick, "ms": round((time.perf_counter() - _t_act) * 1000, 2), "moved": moved,
+                                   "acts": [[round(float(v), 3) for v in __import__("numpy").asarray(a).ravel()] for a in acts]})
             for s, act in zip(bot_slots, acts, strict=True):
                 client.send(sim_action_to_bridge_cmd(act, slot=s, tick=tick, prev_state=prev[s],
                                                      delay_ticks=LIVE_DELAY_TICKS, box_rot_deg=conv.box_rot_deg,
                                                      # level-triggered dash/slash like sim_core: a held
                                                      # button fires when the cooldown ends
                                                      edge_trigger=False))
-            await send({"type": "frame", "frame": bridge_tick_to_replay_frame(msg, conv)})
+            _fr = bridge_tick_to_replay_frame(msg, conv)
+            rec["frames"].append(_fr)
+            await send({"type": "frame", "frame": _fr})
             if now - round_t0 > round_cap and sum(alive) > 1:
                 # past sudden death: if bots still can't finish it, call it a draw and move on
                 client.send({"cmd": "skip_round"})
                 in_round = False
+                save_rec(None, timed_out=True)
                 await send({"type": "round_end", "round": cur_round, "winner": None, "scores": list(scores),
                             "kills": [0] * n, "elimination_order": list(elim), "match_winner": None,
                             "seconds": round(now - round_t0, 1), "timed_out": True})
