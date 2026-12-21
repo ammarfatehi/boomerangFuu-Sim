@@ -29,6 +29,7 @@ def test_hooks_off_is_bit_identical():
     a = VecSimCore(const, jsons, 16, seed=5, active_players=2, powerups_enabled=False, obs_version=2)
     b = VecSimCore(const, jsons, 16, seed=5, active_players=2, powerups_enabled=False, obs_version=2)
     b.set_spawn_alts([])
+    b.set_spawn_swap(0.0)
     b.set_sd_curriculum(0.0, 0.0, 0.0)
     b.reset_all(active_players=2, powerups_enabled=False)
     a.reset_all(active_players=2, powerups_enabled=False)
@@ -68,6 +69,20 @@ def test_tournament_start_is_the_default():
         armed_at[now] = (k + 1) * 2
     assert (armed_at > 0).all()
     assert 70 <= armed_at.min() and armed_at.max() <= 76, (armed_at.min(), armed_at.max())  # 1.2 s = 72 ticks
+
+
+def test_seat_swap_gives_the_learner_both_sides():
+    sides = {}
+    for swap in (0.0, 1.0, 0.5):
+        env = AllenVecEnv(num_envs=256, learner_seats=1, active_players=2, seed=3, obs_version=2,
+                          combat_delay_s=0.0, spawn_jitter=0.0, seat_swap=swap)
+        sp, ai, pos = _spawns(env), env.get_arena_indices(), _pos(env)
+        idx = np.asarray([np.linalg.norm(pos[e][:, None] - sp[ai[e]][None], axis=-1).argmin(1) for e in range(env.N)])
+        four = np.asarray([len(sp[ai[e]]) > 3 for e in range(env.N)])
+        assert four.any()
+        sides[swap] = (idx[four, 0] >= 2).mean()
+        assert (np.abs(idx[four, 0] - idx[four, 1]) == 2).all()  # still opposite spawn points
+    assert sides[0.0] == 0.0 and sides[1.0] == 1.0 and 0.35 < sides[0.5] < 0.65, sides
 
 
 def test_alts_are_valid_start_points():

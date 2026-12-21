@@ -965,6 +965,10 @@ pub struct SimWorld {
     /// [spawn point][candidate]. Empty/absent = exact spawn points, bit-identical to the default.
     /// Candidates are precomputed in Python with bfu_sim.spawn_jitter (same rule as the tournament harness).
     pub spawn_alts: Arc<std::collections::HashMap<usize, Vec<Vec<(f32, f32)>>>>,
+    /// TRAINING ONLY (allen-bot D83): in a 2-player round, with this probability the two players trade
+    /// spawn points. The game gives player 0 points 0/1 and player 1 points 2/3; a learner that always
+    /// sits in seat 0 would otherwise never start from the other side. 0 = off.
+    pub spawn_swap_prob: f32,
     pub zone_center_x: f32,
     pub zone_center_y: f32,
     pub zone_initial_radius: f32,
@@ -1060,6 +1064,7 @@ impl SimWorld {
             sd_curriculum: (0.0, 0.0, 0.0),
             sd_start_eff: -1.0,
             spawn_alts: Arc::new(std::collections::HashMap::new()),
+            spawn_swap_prob: 0.0,
             zone_center_x: cx,
             zone_center_y: cy,
             zone_initial_radius,
@@ -1233,6 +1238,9 @@ impl SimWorld {
             if n_spawns > 3 {
                 let off = self.rng.gen_range(0..2usize);
                 spawn_indices = vec![off, off + 2];
+            }
+            if self.spawn_swap_prob > 0.0 && Self::seed_unit(seed ^ 0x5EA7_5A9) < self.spawn_swap_prob {
+                spawn_indices.swap(0, 1);
             }
         } else {
             for i in (1..n_spawns).rev() {

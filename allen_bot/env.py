@@ -84,6 +84,7 @@ class AllenVecEnv:
         combat_delay_s: float = TOURNAMENT_COMBAT_DELAY_S,
         spawn_jitter: float = TOURNAMENT_SPAWN_JITTER,
         no_slash: bool = False,
+        seat_swap: float = 0.5,
     ) -> None:
         self.active_players = int(active_players)
         const, jsons, self.arena_wh = load_world()
@@ -158,6 +159,10 @@ class AllenVecEnv:
             _re = True
         if self.spawn_jitter > 0 and arena_jsons is None:  # D83 (scenario/drill arenas keep their exact spawns)
             self.vec.set_spawn_alts(spawn_alts(jsons, self.const_dict, self.spawn_jitter))
+            _re = True
+        self.seat_swap = float(seat_swap)
+        if self.seat_swap > 0 and self.active_players == 2:  # D83: the learner (seat 0) starts from either side
+            self.vec.set_spawn_swap(self.seat_swap)
             _re = True
         if _re:
             self.vec.reset_all(active_players=self.active_players, powerups_enabled=False)  # resample 1st episodes

@@ -2177,6 +2177,13 @@ impl VecSimCore {
         }
     }
 
+    /// D83: 2-player rounds trade spawn points with probability `prob` (see SimWorld::spawn_swap_prob).
+    fn set_spawn_swap(&mut self, prob: f32) {
+        for slot in &mut self.slots {
+            slot.world.spawn_swap_prob = prob;
+        }
+    }
+
     /// D83: alternative spawn positions, `alts[arena][spawn point] = [(x, y), ...]` (arena order = the
     /// arena list passed to `new`). Each reset picks one candidate per player from the episode seed.
     /// An empty list for a spawn point keeps the exact point. Pass `[]` to turn the feature off.
