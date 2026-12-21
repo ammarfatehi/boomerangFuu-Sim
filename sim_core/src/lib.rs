@@ -1547,13 +1547,14 @@ impl EnvSlot {
         self.n_standing = n;
         let truncated = w.truncated && n > 1;
         let survivor = if n == 1 { w.players.iter().find(|p| p.alive).map(|p| p.id) } else { None };
-        let mut over = n <= 1 && w.tick - self.last_death_tick >= self.end_delay;
-        if n <= 1 && self.end_early && !over {
+        // nobody left: the match drivers' loop stops at once (no agents), and nothing can change any more
+        let mut over = n == 0 || (n == 1 && w.tick - self.last_death_tick >= self.end_delay);
+        if n == 1 && self.end_early && !over {
             over = !w.boomerangs.iter().any(|b| {
                 b.active
                     && !matches!(b.state, BoomerangState::Inactive | BoomerangState::Dropped)
                     && Some(b.owner_id) != survivor
-            }) || n == 0;
+            });
         }
         let done = truncated || over;
         (done, truncated, if done { survivor } else { None })
