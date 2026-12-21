@@ -82,7 +82,7 @@ def bar_chart(rows: list[tuple[str, float, str]], unit: str, w: int = 1100, limi
 
 def grid_chart(names: list[str], grid: dict, games: dict, short: dict[str, str]) -> str:
     n = len(names)
-    cell = min(110, 760 // max(n, 1))
+    cell = min(220, 760 // max(n, 1))
     pad = 230
     w, h = pad + cell * n + 20, pad + cell * n + 20
     out = [f'<svg viewBox="0 0 {w} {h}" class="chart grid" role="img">']
@@ -125,15 +125,20 @@ def scatter(points: list[tuple[str, float, float, str]], xl: str, yl: str, w: in
            f'<line x1="{pl}" x2="{w - pr}" y1="{h - pb}" y2="{h - pb}" class="axis"/>']
     for k in range(int(x1) + 1):
         out.append(f'<text x="{fx(k):.0f}" y="{h - pb + 30}" class="val dim" text-anchor="middle">'
-                   f'{"0" if k == 0 else fmt_int(10 ** k)}</text>')
+                   f'{"none" if k == 0 else fmt_int(10 ** k)}</text>')
     out.append(f'<text x="{(pl + w - pr) / 2:.0f}" y="{h - 12}" class="lab dim" text-anchor="middle">{E(xl)}</text>')
+    for yv in range(int(math.ceil(y0 / 50) * 50), int(y1) + 1, 50):
+        out.append(f'<line x1="{pl}" x2="{w - pr}" y1="{fy(yv):.0f}" y2="{fy(yv):.0f}" stroke="#303030"/>'
+                   f'<text x="{pl - 12}" y="{fy(yv) + 7:.0f}" class="val dim" text-anchor="end">{yv}</text>')
     out.append(f'<text x="24" y="{(pt + h - pb) / 2:.0f}" class="lab dim" text-anchor="middle" '
                f'transform="rotate(-90 24 {(pt + h - pb) / 2:.0f})">{E(yl)}</text>')
     for (lab, p, r, col), xv in zip(points, xs):
         cx, cy = fx(xv), fy(r)
+        left = cx > w - pr - 260  # near the right edge: label on the left of the dot
         out.append(f'<circle cx="{cx:.0f}" cy="{cy:.0f}" r="12" fill="{col}" stroke="#191919" stroke-width="2">'
                    f'<title>{E(lab)}: {p:,.0f} params, rating {r:.0f}</title></circle>'
-                   f'<text x="{cx + 20:.0f}" y="{cy + 8:.0f}" class="lab">{E(lab)} <tspan class="dim">{r:.0f}</tspan></text>')
+                   f'<text x="{cx - 20 if left else cx + 20:.0f}" y="{cy + 8:.0f}" class="lab" '
+                   f'text-anchor="{"end" if left else "start"}">{E(lab)} <tspan class="dim">{r:.0f}</tspan></text>')
     out.append("</svg>")
     return "".join(out)
 
@@ -174,18 +179,24 @@ def build(folder: Path) -> Path:
     total_rounds = sum(b["rounds"] for b in B.values()) // 2
 
     slides: list[tuple[int, str]] = []  # (seconds, html)
-    slides.append((8, f'''<div class="title"><div class="kicker">Christmas {E(S["meta"]["date"][:4])} · {len(B)} bots · {total_rounds:,}+ simulated rounds</div>
-<h1>{E(R.get("title", "The Bot League"))}</h1><p class="sub">{E(R.get("subtitle", "Everyone's AI, judged by a computer. Feelings were not consulted."))}</p></div>'''))
+    meta: list[dict] = []  # per slide, for the video composer
+
+    def add(secs: int, h: str, **m) -> None:
+        slides.append((secs, h))
+        meta.append(m)
+
+    add(8, f'''<div class="title"><div class="kicker">Christmas {E(S["meta"]["date"][:4])} · {len(B)} bots · {total_rounds:,} simulated rounds</div>
+<h1>{E(R.get("title", "The Bot League"))}</h1><p class="sub">{E(R.get("subtitle", "Everyone's AI, judged by a computer. Feelings were not consulted."))}</p></div>''', kind='title')
 
     rows = "".join(
         f'<tr><td class="rank">{i + 1}</td><td><span class="dot" style="background:{color[n]}"></span>{E(n)}</td>'
         f'<td class="dim">{E(owner[n])}</td><td class="num">{rating[n]:.0f}</td><td class="num">{pct(B[n]["duel"]["win_rate"])}</td>'
         f'<td class="num">{B[n]["per_round"]["kills"]:.2f}</td><td class="num">{B[n]["latency_ms"]["p99"]:.2f} ms</td>'
         f'<td class="num">{fmt_int(B[n]["params"])}</td></tr>' for i, n in enumerate(order))
-    slides.append((14, f'''<h2>Final standings <span class="dim">(sim round-robin)</span></h2>
+    add(14, f'''<h2>Final standings <span class="dim">(sim round-robin)</span></h2>
 <table class="tbl"><tr><th></th><th>Bot</th><th>Who</th><th class="num">Rating</th><th class="num">Duel win</th>
 <th class="num">Kills/round</th><th class="num">p99 think</th><th class="num">Params</th></tr>{rows}</table>
-<p class="foot">Rating: Bradley-Terry on {S["meta"]["duel_rounds_per_pair"]} duel rounds per pair, Elo scale. 1500 = average.</p>'''))
+<p class="foot">Rating: Bradley-Terry on {S["meta"]["duel_rounds_per_pair"]} duel rounds per pair, Elo scale. 1500 = average.</p>''', kind='standings')
 
     for n in reversed(order):  # worst first, champion last
         b, rb = B[n], RB.get(n, {})
@@ -195,17 +206,18 @@ def build(folder: Path) -> Path:
         facts = [("Parameters", fmt_int(b["params"])), ("Lines of code", f'{b["loc"]:,}'),
                  ("Model size", fmt_bytes(b["model_bytes"]) if b["model_bytes"] else "no model"),
                  ("Python files", str(b["py_files"])), ("Obs version", f'v{b.get("obs_version", "?")}'),
-                 ("Imports", ", ".join(b["deps"][:6]) or "nothing")]
+                 ("Imports", ", ".join([d for d in b["deps"] if d not in ("bfu_sim", "training", "tournament")][:3])
+                  + (" …" if len(b["deps"]) > 3 else "") or "nothing")]
         tiles = "".join(f'<div class="tile"><div class="tv{" small" if len(v) > 12 else ""}">{E(v)}</div><div class="tl">{E(k)}</div></div>' for k, v in facts)
-        slides.append((15, f'''<div class="who" style="--c:{color[n]}"><div class="place">#{place} of {len(order)}</div>
+        add(15, f'''<div class="who" style="--c:{color[n]}"><div class="place">#{place} of {len(order)}</div>
 <h1>{E(owner[n])}</h1><div class="botname">{E(n)}</div>
 <p class="approach">{E(rb.get("approach") or "Approach: see code. The code declined to comment.")}</p>
-<div class="tiles">{tiles}</div>{f'<p class="roast">{E(roasts[0])}</p>' if roasts else ""}</div>'''))
+<div class="tiles">{tiles}</div>{f'<p class="roast">{E(roasts[0])}</p>' if roasts else ""}</div>''', kind='who', bot=n)
 
         kc = b.get("kill_causes") or {}
-        kc_s = ", ".join(f"{v} by {k}" for k, v in sorted(kc.items(), key=lambda t: -t[1])) or "none"
+        kc_s = ", ".join(f"{v} by {k.replace('_', ' ')}" for k, v in sorted(kc.items(), key=lambda t: -t[1])) or "none"
         dc = b.get("death_causes") or {}
-        dc_s = ", ".join(f"{v} {k}" for k, v in sorted(dc.items(), key=lambda t: -t[1])) or "never died"
+        dc_s = ", ".join(f"{v} {k.replace('_', ' ').replace('self:', 'own ')}" for k, v in sorted(dc.items(), key=lambda t: -t[1])) or "never died"
         stats = [("Duel win rate", pct(b["duel"]["win_rate"])), ("Kills / round", f'{b["per_round"]["kills"]:.2f}'),
                  ("Think time median", f'{lm["median"]:.2f} ms'), ("p99 / worst", f'{lm["p99"]:.1f} / {lm["max"]:.1f} ms'),
                  ("Standing still", pct(b["idle_frac"])), ("Avg distance to enemy", f'{b["avg_enemy_dist"]:.1f}'),
@@ -217,47 +229,51 @@ def build(folder: Path) -> Path:
             c = b.get("clips", {}).get(kind)
             if not c:
                 continue
-            seat_lines = " · ".join(f'{E(nm)} = {CHARACTERS[i % 6]}' for i, nm in enumerate(c["names"]))
+            seat_lines = " · ".join(f'{E(nm)} = {CHARACTERS[S["meta"]["order"].index(nm) % 6]}' for nm in c["names"])
             cap = rb.get(kind) or (f'{n}: {c["kills"]} kill(s) on {c["arena"]}' if kind == "highlight" else
                                    f'{n}, {"self-destructing" if c["self_kill"] else "thinking very hard"} on {c["arena"]}')
             roast = roasts[1 if kind == "highlight" else 2] if len(roasts) > (1 if kind == "highlight" else 2) else ""
             side = st if kind == "highlight" else (f'<p class="roast big">{E(roast)}</p>' if roast else "")
-            slides.append((secs, f'''<div class="clipwrap"><div class="clip" data-replay="{E(c["file"])}"></div>
+            add(secs, f'''<div class="clipwrap"><div class="clip" data-replay="{E(c["file"])}"></div>
 <div class="side"><div class="kicker" style="color:{color[n]}">{E(owner[n])} · {"the tape" if kind == "highlight" else "the blooper reel"}</div>
 <h2>{E(cap)}</h2><div class="seats">{seat_lines}</div>{side}
-{f'<p class="roast">{E(roast)}</p>' if (roast and kind == "highlight") else ""}</div></div>'''))
+{f'<p class="roast">{E(roast)}</p>' if (roast and kind == "highlight") else ""}</div></div>''', kind='clip', bot=n, clip=kind, file=c['file'], meta=c)
 
     names = S["meta"]["order"]
     if len(names) >= 2:
-        slides.append((15, f'''<h2>Who beats whom <span class="dim">(row's win % vs column, duels)</span></h2>
-<div class="center">{grid_chart(order, S["duel_grid"], S["duel_games"], short)}</div>'''))
+        add(15, f'''<h2>Who beats whom <span class="dim">(row's win % vs column, duels)</span></h2>
+<div class="center">{grid_chart(order, S["duel_grid"], S["duel_games"], short)}</div>''', kind='grid')
     lat_rows = [(n, B[n]["latency_ms"]["median"], color[n]) for n in sorted(B, key=lambda k: B[k]["latency_ms"]["p99"])]
-    slides.append((14, f'''<h2>Think time per tick <span class="dim">(solid = median, faded = p99)</span></h2>
-{bar_chart(lat_rows, "ms", second={n: B[n]["latency_ms"]["p99"] for n in B}, second_label="p99", limit=5.0)}'''))
-    slides.append((14, f'''<h2>Does a bigger brain help?</h2>
-{scatter([(n, B[n]["params"], rating[n], color[n]) for n in order], "parameters (log scale)", "rating")}'''))
+    add(14, f'''<h2>Think time per tick <span class="dim">(solid = median, faded = p99)</span></h2>
+{bar_chart(lat_rows, "ms", second={n: B[n]["latency_ms"]["p99"] for n in B}, second_label="p99", limit=5.0)}''', kind='latency')
+    add(14, f'''<h2>Does a bigger brain help?</h2>
+{scatter([(n, B[n]["params"], rating[n], color[n]) for n in order], "parameters (log scale)", "rating")}''', kind='scatter')
     style_rows = "".join(
         f'<tr><td><span class="dot" style="background:{color[n]}"></span>{E(n)}</td>'
         f'<td class="num">{B[n]["per_round"]["kills"]:.2f}</td><td class="num">{B[n]["per_round"]["throws"]:.1f}</td>'
         f'<td class="num">{B[n]["per_round"]["dashes"]:.1f}</td><td class="num">{B[n]["per_round"]["slashes"]:.1f}</td>'
         f'<td class="num">{pct(B[n]["idle_frac"])}</td><td class="num">{B[n]["speed_units_s"]:.1f}</td>'
         f'<td class="num">{B[n]["avg_enemy_dist"]:.1f}</td><td class="num">{B[n]["charge_s"]["max"]:.1f}s</td></tr>' for n in order)
-    slides.append((14, f'''<h2>Play style <span class="dim">(per round)</span></h2>
+    add(14, f'''<h2>Play style <span class="dim">(per round)</span></h2>
 <table class="tbl"><tr><th>Bot</th><th class="num">Kills</th><th class="num">Throws</th><th class="num">Dashes</th>
 <th class="num">Slashes</th><th class="num">Idle</th><th class="num">Speed</th><th class="num">Enemy dist</th>
-<th class="num">Longest aim</th></tr>{style_rows}</table>'''))
+<th class="num">Longest aim</th></tr>{style_rows}</table>''', kind='style')
 
     for a in R.get("awards") or auto_awards(order, B, rating):
         if a.get("bot") not in B:
             continue
-        slides.append((8, f'''<div class="award"><div class="kicker">Award</div><h1>{E(a["award"])}</h1>
+        ak = sum(1 for m in meta if m.get("kind") == "award")
+        art_img = f'<img class="artimg" src="art/award_{ak}.png">' if (folder / "art" / f"award_{ak}.png").is_file() else '<div class="art"></div>'
+        add(8, f'''<div class="award">{art_img}<div class="kicker">Award</div><h1>{E(a["award"])}</h1>
 <div class="botname" style="color:{color[a["bot"]]}">{E(a["bot"])} <span class="dim">· {E(owner[a["bot"]])}</span></div>
-<p class="roast big">{E(a.get("line", ""))}</p></div>'''))
+<p class="roast big">{E(a.get("line", ""))}</p></div>''', kind='award', bot=a['bot'], award=a['award'], line=a.get('line', ''))
     champ = order[0]
-    slides.append((20, f'''<div class="title"><div class="kicker">Champion</div><h1 style="color:{color[champ]}">{E(owner[champ])}</h1>
-<div class="botname">{E(champ)}</div><p class="sub">{E(R.get("closing", "Congratulations. It is still just a sim."))}</p></div>'''))
+    add(20, f'''<div class="title"><div class="kicker">Champion</div><h1 style="color:{color[champ]}">{E(owner[champ])}</h1>
+<div class="botname">{E(champ)}</div><p class="sub">{E(R.get("closing", "Congratulations. It is still just a sim."))}</p></div>''', kind='champion', bot=champ)
 
     body = "".join(f'<section class="slide" data-secs="{s}">{h}</section>' for s, h in slides)
+    (folder / "slides.json").write_text(json.dumps([{**m, "secs": sec} for (sec, _), m in zip(slides, meta)], indent=1,
+                                                   default=str), encoding="utf-8")
     out = folder / "index.html"
     out.write_text(PAGE.replace("{{BODY}}", body).replace("{{TITLE}}", E(R.get("title", "Bot League recap"))), encoding="utf-8")
     return out
@@ -271,11 +287,13 @@ PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{T
 #stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:0 0}
 .slide{position:absolute;inset:0;padding:80px 110px;background:var(--bg);display:none;flex-direction:column;justify-content:center}
 .slide.on{display:flex}
-h1{font-size:120px;margin:0;line-height:1.02;letter-spacing:-2px}h2{font-size:58px;margin:0 0 36px}
+h1{font-size:120px;margin:0;line-height:1.02;letter-spacing:-2px;text-wrap:balance}h2{font-size:58px;margin:0 0 36px}
 .kicker{font-size:30px;text-transform:uppercase;letter-spacing:4px;color:var(--dim);margin-bottom:20px}
 .sub{font-size:44px;color:var(--dim);max-width:1500px}.dim{color:var(--dim);font-weight:400}
 .title,.award{text-align:center;align-items:center;display:flex;flex-direction:column}
 .title .sub,.award .roast{margin-left:auto;margin-right:auto}
+.award .art{width:520px;height:520px;margin-bottom:24px}
+.award .artimg{width:500px;height:500px;object-fit:cover;border-radius:28px;margin-bottom:28px;box-shadow:0 20px 60px rgba(0,0,0,.55)}.award h1{font-size:96px}
 .botname{font-size:52px;font-weight:600;margin-top:10px}
 .who h1{color:var(--c)}.place{font-size:34px;color:var(--dim)}
 .approach{font-size:40px;max-width:1600px;margin:34px 0}
@@ -294,7 +312,7 @@ h1{font-size:120px;margin:0;line-height:1.02;letter-spacing:-2px}h2{font-size:58
 .center{display:flex;justify-content:center}
 .chart{width:100%;max-height:800px}.chart.grid{width:auto;height:820px}
 .chart .lab{fill:var(--ink);font-size:26px}.chart .val{fill:var(--ink);font-size:22px}.chart .dim{fill:var(--dim)}.chart .in{fill:#fff;font-weight:700}
-.chart .cellv{fill:#fff;font-size:30px;font-weight:700}.chart .limit{stroke:#eb6263;stroke-width:2;stroke-dasharray:8 6}.chart .axis{stroke:#474747;stroke-width:2}
+.chart .cellv{fill:#fff;font-size:44px;font-weight:700}.chart .limit{stroke:#eb6263;stroke-width:2;stroke-dasharray:8 6}.chart .axis{stroke:#474747;stroke-width:2}
 #bar{position:fixed;left:0;bottom:0;height:5px;background:#338ced;width:0}
 #hud{position:fixed;right:16px;bottom:12px;font-size:14px;color:#666}
 </style></head><body><div id="stage">{{BODY}}</div><div id="bar"></div><div id="hud"></div>
@@ -321,7 +339,18 @@ addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' '||e.key==='Pa
  else if(e.key==='ArrowLeft'||e.key==='PageUp')show(i-1);else if(e.key==='p'||e.key==='P')paused=!paused;
  else if(e.key==='f'||e.key==='F')document.documentElement.requestFullscreen();});
 addEventListener('click',e=>{if(!e.target.closest('.clip'))show(i+1)});
-show(0);requestAnimationFrame(tick);
+const still=new URLSearchParams(location.search).get('still');
+if(new URLSearchParams(location.search).get('clear')){const st=document.createElement('style');st.textContent='html,body,.slide{background:transparent!important}';document.head.appendChild(st);}
+if(still!==null){document.getElementById('bar').style.display='none';hud.style.display='none';paused=true;
+ const k=+still;slides.forEach((s,j)=>s.classList.toggle('on',j===k));
+ const c=slides[k].querySelector('.clip');window.__clipRect=null;
+ if(c){const r=c.getBoundingClientRect(),st=stage.getBoundingClientRect(),sc=st.width/1920;
+  window.__clipRect={x:Math.round((r.left-st.left)/sc),y:Math.round((r.top-st.top)/sc),w:Math.round(r.width/sc),h:Math.round(r.height/sc)};}
+ const ab=slides[k].querySelector('.art');window.__artRect=null;
+ if(ab){const r=ab.getBoundingClientRect(),st=stage.getBoundingClientRect(),sc=st.width/1920;
+  window.__artRect={x:Math.round((r.left-st.left)/sc),y:Math.round((r.top-st.top)/sc),w:Math.round(r.width/sc),h:Math.round(r.height/sc)};}
+ window.__ready=true;}
+else{show(0);requestAnimationFrame(tick);}
 </script></body></html>"""
 
 
