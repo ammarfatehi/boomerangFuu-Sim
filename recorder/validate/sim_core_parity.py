@@ -1102,14 +1102,10 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         # decrements). Subtract DT so `run` remaining `is_lunging` ticks clear on tick `ti+run`.
         "is_lunging": bool(pa.get("is_lunging", False)),
         "lunge_lock_timer": max(lunge_left[ti][i] - DT, 0.0),
-        # Attack() needs attacksLeft>0 (armed) or disarmsLeft>0 (unarmed); both are
-        # re-armed in Update after the cooldown, so they can lag attack_cd by a frame.
-        # Use 0.001s (1 tick block, re-arms on tick +2) rather than 0.025s (3 tick block,
-        # which blocked Rooms r3 w300 s5 from attacking on t302).
-        "slash_cd": max(
-            float(pa.get("attack_cd", 0.0)),
-            0.001 if (atk_left if has_discs > 0 else dis_left) == 0 else 0.0,
-        ),
+        # Attack() needs attacksLeft>0 (armed) or disarmsLeft>0 (unarmed); both are re-armed by
+        # the first Update that finds the cooldown <= 0, i.e. on the next tick, and the sim's
+        # pre-Update gate makes them usable the tick after that (as PlayerInput.Update sees them).
+        "slash_cd": max(float(pa.get("attack_cd", 0.0)), 0.0),
         "invuln_timer": invuln_left[ti][i],
         # Actor.IsAttacking directly controls meleeCollider.enabled (Actor.cs:534):
         # both after a parry (Actor.cs:1861 sets meleeTimer=0f without clearing IsAttacking)
@@ -1243,6 +1239,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             arenas[arena] = arena_dict
             sims[arena] = SimCore(consts_text, json.dumps(arena_dict), 0, 6, merged_dash_slash=False)  # real game: separate dash / attack buttons
             sims[arena].debug_set_continue_after_done(True)
+            sims[arena].press_gate = False  # dash / attack are injected on the tick the recording accepted them
         sim = sims[arena]
         arena_dict = arenas[arena]
         mw_zones = moving_wall_zones(arena_dict)

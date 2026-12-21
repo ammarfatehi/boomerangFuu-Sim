@@ -8,7 +8,7 @@ use crate::geom::{toi_cast_shape,
     clamp_magnitude, overlap_circle_shape, point_in_shape, ray_bounds_dist_inv, ray_shape_dist,
     signed_distance_shape, wrap_angle, CircleCastHit,
 };
-use crate::state::{
+use crate::state::{INPUT_BUF_CAP, 
     Boomerang, BoomerangState, Explosion, PowerUpBook, PowerUpKind, SimEvent, SimWorld, MAX_BOOKS,
     MAX_BOOMERANGS, MAX_EXPLOSIONS, NUM_PLAYERS, OBS_DIM, OBS_DIM_V2, V2_DISC_FIELDS, V2_DISC_OFF, V2_OPP_FIELDS, V2_OPP_OFF, V2_RAY_OFF, V2_WORLD_OFF, STAT_BOOM_DEATHS, STAT_DASHES,
     STAT_DEATHS, STAT_EXPLOSION_DEATHS, STAT_FALLS_SAVED, STAT_HAZARD_DEATHS, STAT_KILLS,
@@ -33,6 +33,8 @@ const MELEE_PARRY_DZ_WU: f32 = 0.48;
 const RETURN_DZ_WU: f32 = 0.5;
 const RETRIEVE_DZ_WU: f32 = 0.5;
 const TRIGGER_PARRY_BLOCK: u32 = 3;
+const INPUT_BUF_DASH_S: f32 = 0.25; // PlayerInput.inputBufferDashDelay
+const INPUT_BUF_ATTACK_S: f32 = 0.35; // PlayerInput.inputBufferAttackDelay (attack and throw)
 const DISC_TRIGGER_R_WU: f32 = 0.7125; // Disc.prefab CircleCollider2D.m_Radius
 /// Box2D b2TimeOfImpact (3 - 0.25) * b2_linearSlop (b2_linearSlop = 0.005 wu) reduction applied to
 /// circle-vs-circle CircleCast sum of radii: (0.5 + 0.7125) - 0.01375 = 1.19875 wu.
@@ -254,6 +256,13 @@ impl SimWorld {
             if !self.players[i].alive {
                 continue;
             }
+            {
+                let p = &mut self.players[i];
+                p.gate_attacks = p.attacks_left > 0;
+                p.gate_disarms = p.disarms_left > 0;
+                p.gate_lunging = p.is_lunging;
+                p.gate_stunned = p.stun_timer > 0.0;
+            }
             self.step_player_timers_and_respawns(i, update_dt);
         }
         self.step_falling_players(update_dt, use_interp, alpha);
@@ -365,6 +374,7 @@ impl SimWorld {
         // Box2D tick-start trigger overlaps until the next physics step.
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
+                self.input_buf_clear(i);
                 continue;
             }
             self.step_player_input_actions(i, actions[i], dt, update_dt);
@@ -731,6 +741,13 @@ impl SimWorld {
     }
 
     /// Mirrors `PlayerInput.Update()`: Attack -> Dash -> ThrowDisc/StopAiming/Aim/Retrieve.
+    /// PlayerInput.Update (PlayerInput.cs:86-247): this frame's presses, then the failed-input
+    /// buffer. A press whose Attack() / ThrowDisc() / Dash() returned false is stored with the
+    /// Update-clock time (TimeKeeper.CurrentTime); any success clears the buffer. On a frame with
+    /// no new dash or attack press and the actor Alive (not Falling), the entries are retried
+    /// oldest first: dash for 0.25 s, attack and throw for 0.35 s (`TimeSince > delay` expires),
+    /// and the first success clears the buffer. A failed throw is only stored, and only retried,
+    /// while the player has no thrown disc out (thrownDiscs.Count == 0).
     fn step_player_input_actions(
         &mut self,
         idx: usize,
@@ -738,6 +755,142 @@ impl SimWorld {
         dt: f32,
         update_dt: f32,
     ) {
+        if !self.input_buffer {
+            self.players[idx].input_buf_len = 0;
+            self.players[idx].input_buf_pos = 0;
+            self.step_player_input_actions_inner(idx, act, dt, update_dt, false);
+            self.players[idx].press_accepted = false;
+            return;
+        }
+        // Entries age on the Update clock (timeCounter += Time.deltaTime, TimeKeeper.cs:50).
+        let n = self.players[idx].input_buf_len as usize;
+        for k in 0..n {
+            self.players[idx].input_buf_age[k] += update_dt.max(0.0);
+        }
+        let (attack_ok, dash_ok, throw_try) =
+            self.step_player_input_actions_inner(idx, act, dt, update_dt, false);
+        self.players[idx].press_accepted = false;
+        // PlayerInput.cs:106-175, in the game's order: attack, throw, dash.
+        if act.slash && !self.merged_dash_slash {
+            if attack_ok {
+                self.input_buf_clear(idx);
+            } else {
+                self.input_buf_add(idx, 2);
+            }
+        }
+        match throw_try {
+            Some(true) => self.input_buf_clear(idx),
+            Some(false) => {
+                if !self.has_thrown_discs(idx) {
+                    self.input_buf_add(idx, 3);
+                }
+            }
+            None => {}
+        }
+        if act.dash {
+            if dash_ok {
+                self.input_buf_clear(idx);
+            } else {
+                self.input_buf_add(idx, 1);
+            }
+        }
+        // PlayerInput.cs:216-247 (inputThrow was reset at :199, so only dash / attack block it).
+        if act.dash
+            || (act.slash && !self.merged_dash_slash)
+            || !self.players[idx].alive
+            || self.players[idx].is_falling
+        {
+            return;
+        }
+        let n = self.players[idx].input_buf_len as usize;
+        for i in 0..n {
+            // CircularBuffer indexer: (_position - Count + index) % Capacity.
+            let pos = self.players[idx].input_buf_pos as usize;
+            let slot = (pos - n + i) % INPUT_BUF_CAP;
+            let kind = self.players[idx].input_buf_kind[slot];
+            let age = self.players[idx].input_buf_age[slot];
+            let fired = match kind {
+                1 if age <= INPUT_BUF_DASH_S => {
+                    let a = ParsedAction { dash: true, slash: false, ..act };
+                    self.step_player_input_actions_inner(idx, a, dt, update_dt, true).1
+                }
+                2 if age <= INPUT_BUF_ATTACK_S && !self.merged_dash_slash => {
+                    let a = ParsedAction { dash: false, slash: true, ..act };
+                    self.step_player_input_actions_inner(idx, a, dt, update_dt, true).0
+                }
+                3 if age <= INPUT_BUF_ATTACK_S
+                    && !self.players[idx].input_throw_blocked
+                    && !self.has_thrown_discs(idx)
+                    && self.can_throw_disc(idx) =>
+                {
+                    self.throw_boomerang(idx);
+                    true
+                }
+                _ => false,
+            };
+            if fired {
+                self.input_buf_clear(idx);
+                return;
+            }
+        }
+    }
+
+    #[inline]
+    fn input_buf_clear(&mut self, idx: usize) {
+        self.players[idx].input_buf_len = 0;
+        self.players[idx].input_buf_pos = 0;
+    }
+
+    /// CircularBuffer.Add: overwrite the oldest entry once full.
+    #[inline]
+    fn input_buf_add(&mut self, idx: usize, kind: u8) {
+        let p = &mut self.players[idx];
+        let slot = p.input_buf_pos as usize % INPUT_BUF_CAP;
+        p.input_buf_kind[slot] = kind;
+        p.input_buf_age[slot] = 0.0;
+        p.input_buf_pos = p.input_buf_pos.wrapping_add(1);
+        if (p.input_buf_len as usize) < INPUT_BUF_CAP {
+            p.input_buf_len += 1;
+        }
+    }
+
+    /// Player.thrownDiscs.Count > 0: an owned disc that is out and not yet public
+    /// (Disc.cs:254 add; :629, :1228, :1363 remove on pickup / after 1 s ownerless).
+    fn has_thrown_discs(&self, idx: usize) -> bool {
+        self.boomerangs.iter().any(|b| {
+            b.active
+                && b.owner_id == idx as u8
+                && b.state != BoomerangState::Inactive
+                && b.public_timer < 1.0
+        })
+    }
+
+    /// Player.ThrowDisc's success test (Player.cs:1650).
+    #[inline]
+    fn can_throw_disc(&self, idx: usize) -> bool {
+        let p = &self.players[idx];
+        !p.is_falling
+            && p.boomerangs_held > 0
+            && p.attacks_left > 0
+            && p.stun_timer <= 0.0
+            && p.retrieve_charge == 0.0
+            && p.gate_attacks
+            && !p.gate_stunned
+    }
+
+    /// One pass over this frame's presses. Returns (attack succeeded, dash succeeded, throw
+    /// release attempted -> succeeded). With `replay` only the attack and dash triggers run.
+    fn step_player_input_actions_inner(
+        &mut self,
+        idx: usize,
+        act: ParsedAction,
+        dt: f32,
+        update_dt: f32,
+        replay: bool,
+    ) -> (bool, bool, Option<bool>) {
+        let mut attack_ok = false;
+        let mut throw_try: Option<bool> = None;
+        let gated = self.press_gate || replay;
         let d = self.world_scale();
         let speed_limit = self.actor_speed_limit();
         let caffeinated = self.players[idx].has_powerup(PowerUpKind::Caffeinated);
@@ -750,9 +903,12 @@ impl SimWorld {
             && act.slash
             && !self.players[idx].is_falling
             && self.players[idx].stun_timer <= 0.0
+            && !(gated && self.players[idx].gate_stunned)
             && !self.players[idx].is_aiming
-            && (self.players[idx].attacks_left > 0
-                || (self.players[idx].boomerangs_held == 0 && self.players[idx].disarms_left > 0))
+            && ((self.players[idx].attacks_left > 0 && (!gated || self.players[idx].gate_attacks))
+                || (self.players[idx].boomerangs_held == 0
+                    && self.players[idx].disarms_left > 0
+                    && (!gated || self.players[idx].gate_disarms)))
         {
             let blocked_in_wall = dash_through
                 && self.overlaps_any_solid_or_prop(
@@ -761,6 +917,7 @@ impl SimWorld {
                     0.3 / d,
                 );
             if !blocked_in_wall {
+                attack_ok = true;
                 let has_weapon = self.players[idx].boomerangs_held > 0;
                 if self.players[idx].dashing {
                     self.stop_dash(idx, false, false);
@@ -864,6 +1021,7 @@ impl SimWorld {
                 && self.players[idx].can_dash
                 && self.players[idx].stun_timer <= 0.0
                 && !self.players[idx].is_lunging
+                && !(gated && (self.players[idx].gate_stunned || self.players[idx].gate_lunging))
             {
                 dashed_this_tick = true;
                 if self.players[idx].is_falling {
@@ -985,6 +1143,10 @@ impl SimWorld {
             }
         }
 
+        if replay {
+            return (attack_ok, dashed_this_tick, None);
+        }
+
         // 3. Throw Release & Aim / Telekinetic Retrieve (PlayerInput.Update:123-145,195-199, Player.Aim:1801-1848)
         // Parity/debug: the game's AI calls RotateSnapTo(target) before every throw attempt, even
         // one that throws nothing (no disc in hand): it rotates and resets the interpolated
@@ -1022,8 +1184,13 @@ impl SimWorld {
                         && self.players[idx].attacks_left > 0
                         && self.players[idx].stun_timer <= 0.0
                         && self.players[idx].retrieve_charge == 0.0
+                        && (self.players[idx].press_accepted
+                            || (!self.players[idx].gate_stunned && self.players[idx].gate_attacks))
                     {
                         self.throw_boomerang(idx);
+                        throw_try = Some(true);
+                    } else {
+                        throw_try = Some(false);
                     }
                 } else {
                     self.players[idx].input_throw_blocked = false;
@@ -1115,6 +1282,7 @@ impl SimWorld {
             }
         }
         self.players[idx].prev_throw_hold = act.throw_hold;
+        (attack_ok, dashed_this_tick, throw_try)
     }
 
     /// Mirrors `Player.FixedUpdate()` -> `Actor.FixedUpdate()` -> `ApplyForces()` -> `MoveActor()`.
@@ -5658,6 +5826,17 @@ impl SimWorld {
                     };
                     self.boomerangs[b_idx].was_just_deflected |= defl_at_start[b_idx];
                     self.apply_disc_catch(b_idx, p_idx, is_owner, b_vs_x, b_vs_y);
+                    if is_public_now {
+                        // A public disc is taken by the PickupCollider trigger of the previous
+                        // physics step, before this tick's Update: apply that Update's
+                        // CooldownAttack decrement, as step_owner_catch_triggers does
+                        // (15_r4_LevelMaze(004817) t269: attack_cd 0.083 on the pickup record).
+                        let upd = if self.update_dt >= 0.0 { self.update_dt } else { dt };
+                        let p = &mut self.players[p_idx];
+                        if upd > 0.0 {
+                            p.slash_cd -= upd * p.time_scaler;
+                        }
+                    }
                     continue;
                 }
             }
@@ -8162,5 +8341,48 @@ mod tests {
         w.step(&zero);
         w.step(&zero);
         assert!(!w.players[0].alive, "burning player must die after burn_duration (2.5s)");
+    }
+
+    /// PlayerInput's failed-input buffer (PlayerInput.cs:104-175, 216-247): a throw released
+    /// while unarmed is replayed once a disc is in hand and its catch cooldown has re-armed the
+    /// player; it expires after 0.35 s; `input_buffer = false` restores the unbuffered sim.
+    #[test]
+    fn test_failed_input_buffer_replays_throw() {
+        let zero = [[0.0; 5]; NUM_PLAYERS];
+        let mut hold = zero;
+        hold[0][2] = 1.0;
+        // (grant delay in ticks, buffer on) -> thrown?
+        for (delay, buffer, expect) in [(0usize, true, true), (30, true, false), (0, false, false)] {
+            let mut w = make_world(make_arena("[]", "[]", "[]", "[]"), 2);
+            w.input_buffer = buffer;
+            place_player(&mut w, 0, 0.0, 0.0, 0.0);
+            place_player(&mut w, 1, 8.0, 0.0, std::f32::consts::PI);
+            w.players[0].boomerangs_held = 0;
+            w.players[0].attacks_left = 0;
+            w.step(&hold);
+            w.step(&zero); // release with no disc: fails, buffered (no thrown disc is out)
+            assert_eq!(w.players[0].input_buf_len, if buffer { 1 } else { 0 });
+            for _ in 0..delay {
+                w.step(&zero);
+            }
+            // disc in hand with the 0.1 s catch cooldown (Player.PickUpDisc)
+            w.players[0].boomerangs_held = 1;
+            w.players[0].slash_cd = 0.1;
+            w.players[0].is_cooling_attack = true;
+            let mut fired = None;
+            for k in 0..14 {
+                w.step(&zero);
+                if w.players[0].boomerangs_held == 0 {
+                    fired = Some(k + 1);
+                    break;
+                }
+            }
+            assert_eq!(fired.is_some(), expect, "delay {delay} buffer {buffer}: fired {fired:?}");
+            if let Some(k) = fired {
+                // cooldown runs out on the 7th Update, PlayerInput sees it re-armed on the 8th
+                assert!((7..=9).contains(&k), "buffered throw after {k} ticks");
+                assert_eq!(w.players[0].input_buf_len, 0, "a successful action clears the buffer");
+            }
+        }
     }
 }

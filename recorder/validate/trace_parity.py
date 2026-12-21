@@ -963,6 +963,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
         sim = SimCore(consts, json.dumps(ad), 0, 6, powerups_enabled=recording_powerups(ticks), merged_dash_slash=False)
         homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
+        sim.press_gate = False  # dash / attack are injected on the tick the recording accepted them
         for i in range(0, len(ticks) - n - 1, stride):
             if windows >= max_windows:
                 break

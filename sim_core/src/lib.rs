@@ -426,6 +426,29 @@ impl SimCore {
         self.world.merged_dash_slash = enabled;
     }
 
+    /// PlayerInput's failed-input buffer (PlayerInput.cs:104-175, 216-247). Default on.
+    #[getter]
+    fn input_buffer(&self) -> bool {
+        self.world.input_buffer
+    }
+
+    #[setter(input_buffer)]
+    fn set_input_buffer_prop(&mut self, enabled: bool) {
+        self.world.input_buffer = enabled;
+    }
+
+    /// Fresh dash / attack presses see the pre-Update state (PlayerInput.Update runs before
+    /// Actor.Update). Default on; parity tools replaying recorded accepted presses turn it off.
+    #[getter]
+    fn press_gate(&self) -> bool {
+        self.world.press_gate
+    }
+
+    #[setter(press_gate)]
+    fn set_press_gate_prop(&mut self, enabled: bool) {
+        self.world.press_gate = enabled;
+    }
+
     fn set_merged_dash_slash(&mut self, enabled: bool) {
         self.world.merged_dash_slash = enabled;
     }
@@ -514,6 +537,8 @@ impl SimCore {
         p.charge_timer = 0.0;
         p.prev_throw_hold = false;
         p.input_throw_blocked = false;
+        p.input_buf_len = 0;
+        p.input_buf_pos = 0;
         p.retrieve_charge = 0.0;
         p.push_timer = 0.0;
         p.push_duration = 0.0;
@@ -589,6 +614,7 @@ impl SimCore {
         let mut saw_is_cooling = false;
         let mut saw_is_disarming = false;
         let mut saw_attacks_left = false;
+        let mut saw_held = false;
         let mut saw_disarms_left = false;
         let mut saw_dash_cd = false;
         let mut saw_lunge_lock = false;
@@ -609,6 +635,7 @@ impl SimCore {
                 "boomerangs_held" => {
                     let h: u8 = v.extract()?;
                     p.boomerangs_held = h.min(p.max_boomerangs.max(2));
+                    saw_held = true;
                 }
                 "dashing" => p.dashing = v.extract()?,
                 "dash_timer" => p.dash_timer = v.extract()?,
@@ -741,7 +768,14 @@ impl SimCore {
                 }
                 "invuln_timer" => p.invuln_timer = v.extract()?,
                 "prev_throw_hold" => p.prev_throw_hold = v.extract()?,
-                "tap_repress" => p.tap_repress = v.extract()?,
+                "tap_repress" => {
+                    // Only the parity tools' tap-throw latch sends this key: the release it forces
+                    // is one the recording shows accepted, so it skips the pre-Update gate (a tick
+                    // with two Updates re-arms in its second one: 17_r4_LevelMaze(002647) t769-770).
+                    p.tap_repress = v.extract()?;
+                    p.press_accepted = true;
+                }
+                "press_accepted" => p.press_accepted = v.extract()?,
                 "input_throw_blocked" => p.input_throw_blocked = v.extract()?,
                 "disarmed" => p.disarmed = v.extract()?,
                 "dash_hazard_from" => {}
@@ -804,10 +838,14 @@ impl SimCore {
         if saw_slash_cd && !saw_is_cooling {
             p.is_cooling_attack = p.slash_cd > 0.0;
         }
-        if !saw_attacks_left {
+        // Derived only when the call changes what they derive from: a call that just latches an
+        // input flag (tap throw) must not re-arm or disarm the player (multi-disc: a catch leaves
+        // attacksLeft 1 during its cooldown, 12_r3_LevelRooms(211644) t324).
+        let derive = saw_held || saw_slash_cd || saw_is_cooling;
+        if !saw_attacks_left && derive {
             p.attacks_left = if p.is_cooling_attack { 0 } else { p.boomerangs_held };
         }
-        if !saw_disarms_left {
+        if !saw_disarms_left && derive {
             p.disarms_left = if p.is_cooling_attack || p.boomerangs_held > 0 { 0 } else { 1 };
         }
         if let Some((x, y, vx, vy)) = hazard_from {

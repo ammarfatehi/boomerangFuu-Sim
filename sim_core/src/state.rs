@@ -21,6 +21,8 @@ pub const V2_WORLD_OFF: usize = V2_RAY_OFF + 32; // 271
 pub const OBS_DIM_V2: usize = V2_WORLD_OFF + 6; // 277
 pub const ACTION_DIM: usize = 5;
 pub const AIM_ROT_QUEUE_LEN: usize = 10;
+/// PlayerInput.inputBuffer capacity (PlayerInput.cs:48).
+pub const INPUT_BUF_CAP: usize = 8;
 
 pub const TICK_STATS_DIM: usize = 15;
 pub const STAT_KILLS: usize = 0;
@@ -209,6 +211,24 @@ pub struct Player {
     pub charge_timer: f32,
     pub prev_throw_hold: bool,
     pub input_throw_blocked: bool,
+    /// PlayerInput.inputBuffer (PlayerInput.cs:48, CircularBuffer<FailedInput>(8)): dash / attack /
+    /// throw presses that failed, replayed on later Updates until one succeeds or they age out.
+    /// Kind: 1 dash, 2 attack, 3 throw. Age is the Update-clock time since the failed press.
+    pub input_buf_kind: [u8; INPUT_BUF_CAP],
+    pub input_buf_age: [f32; INPUT_BUF_CAP],
+    pub input_buf_len: u8,
+    pub input_buf_pos: u32,
+    /// State PlayerInput.Update sees: it runs before Actor.Update's cooldowns in the same frame, so
+    /// attacks, disarms, the lunge lock and the stun that this tick's Update restores are not yet
+    /// usable (Dec 15/17: 1841/1841 attacks, 777/777 dashes, 1156/1156 throws start only when the
+    /// previous record already allowed them).
+    pub gate_attacks: bool,
+    pub gate_disarms: bool,
+    pub gate_lunging: bool,
+    pub gate_stunned: bool,
+    /// One-shot (parity tools): this tick's throw release is one the recording shows accepted,
+    /// so it skips the pre-Update gate.
+    pub press_accepted: bool,
     pub retrieve_charge: f32,
     pub aim_rot_queue: [(f32, f32); AIM_ROT_QUEUE_LEN],
     pub aim_rot_head: usize,
@@ -351,6 +371,15 @@ impl Player {
             charge_timer: 0.0,
             prev_throw_hold: false,
             input_throw_blocked: false,
+            input_buf_kind: [0; INPUT_BUF_CAP],
+            input_buf_age: [0.0; INPUT_BUF_CAP],
+            input_buf_len: 0,
+            input_buf_pos: 0,
+            gate_attacks: true,
+            gate_disarms: true,
+            gate_lunging: false,
+            gate_stunned: false,
+            press_accepted: false,
             retrieve_charge: 0.0,
             aim_rot_queue: [(1.0, 0.0); AIM_ROT_QUEUE_LEN],
             aim_rot_head: 0,
@@ -863,6 +892,13 @@ pub struct SimWorld {
     pub homing_enabled: bool,
     pub powerups_enabled: bool,
     pub merged_dash_slash: bool,
+    /// PlayerInput's failed-input buffer (replay of failed dash / attack / throw presses). On by
+    /// default; parity tools that inject actions on the tick the game fired them can turn it off.
+    pub input_buffer: bool,
+    /// Fresh dash / attack presses are tested against the state PlayerInput.Update sees (before
+    /// this frame's Actor.Update cooldowns). Parity tools that inject a press on the tick the
+    /// recording shows it accepted turn this off; buffered replays and throw releases stay gated.
+    pub press_gate: bool,
     /// Replay/parity hook: when true, `step()` keeps advancing physics after `done` is set
     /// (`alive_count <= 1`), matching Unity's 1.45s `GameManager.CheckPlayersLeftStanding()`
     /// `GameState.Playing` victory outro (`GameManager.cs:2816-2878`). RL/default keeps `false`.
@@ -978,6 +1014,8 @@ impl SimWorld {
             homing_enabled: true,
             powerups_enabled: true,
             merged_dash_slash: false,
+            input_buffer: true,
+            press_gate: true,
             continue_after_done: false,
             debug_trigger_player_order: None,
             debug_parry_before_slash_mask: 0,

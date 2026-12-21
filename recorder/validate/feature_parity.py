@@ -186,6 +186,7 @@ def main() -> None:
         sim = SimCore(consts, json.dumps(ad), 0, 6, powerups_enabled=recording_powerups(ticks), merged_dash_slash=False)
         homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
+        sim.press_gate = False  # dash / attack are injected on the tick the recording accepted them
         for i in range(1, len(ticks) - 1, a.stride):
             pa_t, b_t = ticks[i], ticks[i + 1]
             if pa_t.get("game_state") != "Playing" or b_t["tick"] != pa_t["tick"] + 1:
