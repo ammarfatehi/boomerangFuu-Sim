@@ -460,3 +460,18 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - **WSL memory:** each worker holds ~675 MB; 16 workers swap under the 12 GB cap. Keep `--workers 8` on the PC.
 - `python -m allen_bot.field_eval AGENT` scores a bot against the real field (copy of the release branch's
   `submissions/` in `~/bfu-field`, never committed here) through `SimBackend` on the six event maps.
+- **PPO sweep (from-scratch exploiter vs Mick, 3 maps, single 6-minute runs, win rate in the last 400 games):**
+  Mac: T=32 e4+2 critic .11 | e1 .12 | e3 .10 | e2 .27 | e2 ent .003 .26 | e2 kl .02 .34 | **T=16 e2 .53 / .30 / .40**
+  | T=16 kl .02 .15 | T=16 kl .04 .12 | T=8 .23 | T=8 kl .02 .25.
+  PC (512 envs): T=32 mb1024 e4 .07-.09 | mb4096 .19 | e2 .20 | kl .02 .24 | **T=16 mb4096 .26 / .28** | T=16 e2 .26
+  | T=16 kl .02 .20 | T=8 kl .02 .18.
+  Run-to-run spread is about +-0.1, so only T=16 (seen on both machines, 5 runs) is trusted. `xs.sh` defaults:
+  T=16, target-kl .01, ent .01; Mac 6 workers x 64 envs, 2 epochs, no extra critic epochs; PC 8 workers x 64, 4+2.
+- **End to end (`bash allen_bot/xs.sh NAME TOTAL`):** Mac, 5M decisions in 17 min at 4,800/s: .85 vs Mick in
+  training, gate .837 vs .838 (seat 0 .87, seat 1 .80). Field (6 maps, trained on 3): Mick .675, Juker .05,
+  Ammar .15, Chiraag .075, Ian .05: it is a Mick exploiter, not a general bot. PC, 3M in 13 min at 3,700/s: .45.
+  Before D83/D84: ~650-1,200/s and a training score that did not transfer.
+- **Open speed items:** scripted Mick seat (72% of a vs-Mick step), route + grid inputs (50% of a vs-net step; a
+  Rust port or dropping them for duels), the Apple-GPU update (60% of Mac wall time), WSL 12 GB cap.
+- **Watch:** on main's sim, current Mick scores .20 vs Ammar and .21 vs Ian in `field_eval` (release sim: .57 / .45).
+  The field bots were built for the release sim; decide which sim the next event uses before tuning against them.
