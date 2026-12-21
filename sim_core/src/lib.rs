@@ -898,6 +898,23 @@ impl SimCore {
         self.world.update_dt_estimated = estimated;
     }
 
+    /// Parity harness: for the upcoming step, bit per player whose running invulnerability
+    /// (Player.TemporaryInvulnerability) ends in it (`ends`) or keeps running through it (`holds`),
+    /// read from the recorded is_invulnerable flags. No effect on a player the sim does not hold
+    /// invulnerable.
+    fn debug_set_invuln_sync(&mut self, ends: u8, holds: u8) {
+        for i in 0..NUM_PLAYERS {
+            let bit = 1u8 << i;
+            self.world.debug_invuln_sync[i] = if ends & bit != 0 {
+                1
+            } else if holds & bit != 0 {
+                -1
+            } else {
+                0
+            };
+        }
+    }
+
     /// Parity harness: bit per switch overlapped by a Melee (disarm=false) or Disarm polygon posed at
     /// (x, y, facing) in arena pd / radians. Pure query.
     fn debug_attack_switch_mask(&self, x: f32, y: f32, facing: f32, disarm: bool) -> u8 {
@@ -1029,14 +1046,16 @@ impl SimCore {
 
     /// Parity harness: replay recorded Box2D trigger callback order and Disc.FixedUpdate order
     /// for the upcoming step (consumed and cleared inside step()).
-    #[pyo3(signature = (player_order=None, parry_before_slash_mask=0, slash_before_parry_mask=0, disc_order=None))]
+    #[pyo3(signature = (player_order=None, parry_before_slash_mask=0, slash_before_parry_mask=0, disc_order=None, switch_after_clash_mask=0))]
     fn debug_set_callback_order(
         &mut self,
         player_order: Option<Vec<u8>>,
         parry_before_slash_mask: u8,
         slash_before_parry_mask: u8,
         disc_order: Option<Vec<u32>>,
+        switch_after_clash_mask: u8,
     ) {
+        self.world.debug_switch_after_clash_mask = switch_after_clash_mask;
         self.world.debug_trigger_player_order = player_order.and_then(|v| {
             if v.len() == NUM_PLAYERS {
                 let mut arr = [0u8; NUM_PLAYERS];

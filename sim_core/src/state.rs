@@ -913,6 +913,11 @@ pub struct SimWorld {
     pub debug_trigger_player_order: Option<[u8; NUM_PLAYERS]>,
     pub debug_parry_before_slash_mask: u8,
     pub debug_slash_before_parry_mask: u8,
+    /// Bit per player whose melee Switch trigger callback ran after its clash callback.
+    pub debug_switch_after_clash_mask: u8,
+    /// Per player for the upcoming step: 1 = a running invulnerability ends in it, -1 = it does
+    /// not, 0 = the sim's own timer decides. Cleared by step().
+    pub debug_invuln_sync: [i8; NUM_PLAYERS],
     pub debug_disc_fixed_order: Option<Vec<u32>>,
     pub moving_walls: Vec<MovingWallState>,
     pub switch_cd: Vec<f32>,
@@ -1026,6 +1031,8 @@ impl SimWorld {
             debug_trigger_player_order: None,
             debug_parry_before_slash_mask: 0,
             debug_slash_before_parry_mask: 0,
+            debug_switch_after_clash_mask: 0,
+            debug_invuln_sync: [0; NUM_PLAYERS],
             debug_disc_fixed_order: None,
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),

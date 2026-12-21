@@ -324,10 +324,16 @@ impl SimWorld {
         self.debug_slash_before_parry_mask = 0;
         self.in_callback_phase = true;
         self.tick_shield_push = [None; NUM_PLAYERS];
-        // Switch enters run first: the clash's and the shield recoil's velocity reset erase the
-        // switch bounce (3/3 Dec 17 clash cases, r11_LevelMaze t107; r11 t106 shield break).
+        // Switch enters run first by default: the clash's and the shield recoil's velocity reset
+        // erase the switch bounce (3/3 Dec 17 clash cases, r11_LevelMaze t107; r11 t106 shield
+        // break). The order is Box2D's contact order and differs per session: in the Dec 13 one the
+        // clash ran first and Player.FlipSwitch then added its bounce to the clash recoil (3/3:
+        // r10_LevelMaze(001832) t122 slot 3, r65_LevelMaze t148 slots 0 and 1). A recording with
+        // `triggers` replays it per player through debug_switch_after_clash_mask.
+        let switch_after_clash_mask = self.debug_switch_after_clash_mask;
+        self.debug_switch_after_clash_mask = 0;
         if !self.arena.switches.is_empty() {
-            self.step_switch_melee_triggers(&swing_live);
+            self.step_switch_melee_triggers(&swing_live, !switch_after_clash_mask);
         }
         for &i_u8 in &trigger_order {
             let i = i_u8 as usize;
@@ -346,6 +352,9 @@ impl SimWorld {
             );
         }
         self.step_melee_clashes(&swing_live, update_dt);
+        if switch_after_clash_mask != 0 && !self.arena.switches.is_empty() {
+            self.step_switch_melee_triggers(&swing_live, switch_after_clash_mask);
+        }
         self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
         self.step_owner_catch_triggers(update_dt);
         self.in_callback_phase = false;
@@ -520,6 +529,7 @@ impl SimWorld {
 
     fn step_player_timers_and_respawns(&mut self, idx: usize, dt: f32) {
         let legacy_dt = self.update_dt < 0.0 || self.update_dt_estimated;
+        let invuln_sync = std::mem::take(&mut self.debug_invuln_sync[idx]);
         let p = &mut self.players[idx];
         let ts = p.time_scaler;
         if dt > 0.0 {
@@ -551,6 +561,14 @@ impl SimWorld {
             }
             if p.invuln_timer > 0.0 {
                 p.invuln_timer = (p.invuln_timer - dt).max(0.0);
+                // Player.TemporaryInvulnerability counts Time.unscaledDeltaTime, and 0.85 s is 51
+                // frames to within float noise (51 / 60 = 0.85): which frame ends it is not
+                // derivable from the Update dt. A recording's own flag decides when given.
+                match invuln_sync {
+                    1 => p.invuln_timer = 0.0,
+                    -1 => p.invuln_timer = p.invuln_timer.max(1e-6),
+                    _ => {}
+                }
                 if p.invuln_timer == 0.0 {
                     // Actor.TemporaryInvulnerability: justBecomeVulernable = true (latched bool,
                     // cleared only inside Actor.OnDamageColliderStay).
@@ -1596,6 +1614,17 @@ impl SimWorld {
     /// Collider2D.Distance and project through CircleCast against remaining obstacles, up to depth 5.
     /// If still overlapping a MovingObstacle in Moving state at depth > 3, kills with DeathType.squished.
     fn check_for_squishing(&mut self, idx: usize, depth: u8) {
+        let (ox, oy) = (self.players[idx].x, self.players[idx].y);
+        self.check_for_squishing_from(idx, depth, ox, oy);
+    }
+
+    /// (ox, oy): the player's transform position, which stays put through the recursion: only
+    /// `newPosition` moves, and `touchingObstacles[i].Distance(physicsCollider)` (Actor.cs:1054)
+    /// measures the collider where the transform still is. So every level repeats the depth-0
+    /// push of an obstacle the start pose overlaps, projected off whatever the new cast hits, and
+    /// an obstacle only the pushed pose touches pushes nothing (13_r22_LevelMaze t142: a moving
+    /// wall shoves slot 0 past a wall corner in three projected pushes of the same 0.63 wu).
+    fn check_for_squishing_from(&mut self, idx: usize, depth: u8, ox: f32, oy: f32) {
         if depth > 5 || !self.players[idx].alive {
             return;
         }
@@ -1617,17 +1646,23 @@ impl SimWorld {
             {
                 continue;
             }
-            let (sdist, _, _, nx, ny) = signed_distance_shape(px, py, wall);
+            let (sdist_now, _, _, _, _) = signed_distance_shape(px, py, wall);
             // Box/Polygon colliders carry Box2D's 0.01 wu polygon radius: OverlapCircle(r - 0.01)
             // touches them once the bare shape is within r, and Collider2D.Distance pushes the player
             // out to r + 0.01 (real rest separation r + 0.0106 wu, r3_LevelMaze t114).
             let pskin = if matches!(wall.kind, crate::config::ShapeKind::Circle { .. }) { 0.0 } else { skin };
-            if sdist < check_r + pskin {
-                if overlap_push.is_none() {
+            if sdist_now < check_r + pskin {
+                let (sdist, _, _, nx, ny) = if depth == 0 {
+                    signed_distance_shape(px, py, wall)
+                } else {
+                    signed_distance_shape(ox, oy, wall)
+                };
+                let overlapped = depth == 0 || sdist < r + pskin;
+                if overlap_push.is_none() && overlapped {
                     let pen = r + pskin - sdist;
                     overlap_push = Some((nx * pen, ny * pen));
                 }
-                if moving_hit.is_none() {
+                if moving_hit.is_none() && overlapped {
                     if let Some(mi) = self.moving_wall_index_of(wi_iter) {
                         if self.moving_walls[mi].phase == crate::state::WallPhase::Moving {
                             moving_hit = Some((mi, nx, ny));
@@ -1679,9 +1714,17 @@ impl SimWorld {
                 {
                     continue;
                 }
-                let (sdist, _, _, nx, ny) = signed_distance_shape(px, py, &prop.shape);
+                let (sdist_now, _, _, _, _) = signed_distance_shape(px, py, &prop.shape);
                 let pskin = if matches!(prop.shape.kind, crate::config::ShapeKind::Circle { .. }) { 0.0 } else { skin };
-                if sdist < check_r + pskin {
+                if sdist_now < check_r + pskin {
+                    let (sdist, _, _, nx, ny) = if depth == 0 {
+                        signed_distance_shape(px, py, &prop.shape)
+                    } else {
+                        signed_distance_shape(ox, oy, &prop.shape)
+                    };
+                    if depth > 0 && sdist >= r + pskin {
+                        continue;
+                    }
                     let pen = r + pskin - sdist;
                     overlap_push = Some((nx * pen, ny * pen));
                     break;
@@ -1705,7 +1748,7 @@ impl SimWorld {
                 self.players[idx].y += v5y;
                 // Actor.cs:1131 recurses unconditionally up to depth > 5 so a player pinned against
                 // a static wall by a MovingObstacle reaches depth > 3 and triggers DeathType.squished.
-                self.check_for_squishing(idx, depth + 1);
+                self.check_for_squishing_from(idx, depth + 1, ox, oy);
             }
         }
     }
@@ -1977,6 +2020,17 @@ impl SimWorld {
                 player_cast_target_r,
                 false,
             ) {
+                // A cast that travels: Box2D's own root finder decides where inside its tolerance
+                // band it stops (13_r11_LevelMaze(003834) t471: bump normal 0.06 deg off with the
+                // band's upper edge, which grew to 0.3 wu after two more bumps).
+                let h = if h.dist > 0.0 {
+                    match crate::geom::toi_cast_circle(px, py, r, dir_x, dir_y, max_dist, ox, oy, r, wu_per) {
+                        Some(t) => t,
+                        None => continue,
+                    }
+                } else {
+                    h
+                };
                 if best.map_or(true, |(b, _)| h.dist < b.dist) {
                     best = Some((h, HitKind::Player(j)));
                 }
@@ -2711,9 +2765,13 @@ impl SimWorld {
 
     /// MovingObstacle.FixedUpdate for every wall, plus switch cooldowns and teleport locks.
     fn step_dynamic_geometry(&mut self, dt: f32, update_dt: f32) {
+        // Switch.Update counts cooldownTimer down in Time.deltaTime (Switch.cs:72-74), and 0.5 s is
+        // 30 frames to within float noise: 13_r22_LevelMaze t181 reads -6.6e-7 on the 30th frame
+        // and a disc entering on that physics step flips it; 30 fixed steps leave +2e-5.
+        let cd_step = if self.update_dt_estimated { dt } else { update_dt };
         for c in self.switch_cd.iter_mut() {
             if *c > 0.0 {
-                *c -= dt;
+                *c -= cd_step;
             }
         }
         for p in self.players.iter_mut() {
@@ -2801,9 +2859,12 @@ impl SimWorld {
         mask
     }
 
-    fn step_switch_melee_triggers(&mut self, swing_live: &[(bool, bool); NUM_PLAYERS]) {
+    fn step_switch_melee_triggers(&mut self, swing_live: &[(bool, bool); NUM_PLAYERS], player_mask: u8) {
         for idx in 0..NUM_PLAYERS {
             let (armed, disarm) = swing_live[idx];
+            if player_mask & (1u8 << idx) == 0 {
+                continue;
+            }
             if (!armed && !disarm) || !self.players[idx].alive {
                 continue;
             }
