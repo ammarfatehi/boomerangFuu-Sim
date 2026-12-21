@@ -504,6 +504,7 @@ class AllenVecEnv:
             died |= newly_dead
             nxt = np.where(fin[:, None, None], final_obs, obs2)[:, :L]
             end_obs = np.where(live[:, None, None], nxt, end_obs)
+            _ep_ticks = np.asarray(self.vec.get_episode_ticks()) if fin.any() else None
             for e in np.nonzero(fin)[0]:
                 if self.pool is not None and hasattr(self.pool, "record"):  # D66 live PFSP
                     _w = float(winner[e] in range(L))
@@ -514,6 +515,8 @@ class AllenVecEnv:
                             self.pool.record(int(self.script_idx[e, _s]), _w)
                 self.info_buf.append({
                     "win": float(winner[e] in range(L)),
+                    "draw": float(not (0 <= int(winner[e]) < self.active_players)),
+                    "ticks": int(_ep_ticks[e]),
                     "env": int(e),
                     "arena": int(ai_start[e * L]),  # D51: arena index the episode was played on
                     "learner_return": float(self.ep_ret[e].mean()),
