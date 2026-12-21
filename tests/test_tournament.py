@@ -41,9 +41,13 @@ def test_duel_ffa_bracket_and_resume(tmp_path):
     assert br["champion"] in {"chaser", "spammer", "random"} and br["matches"] == 2
 
 
-def test_live_backend_plays_game_scored_matches_on_mock_bridge(tmp_path):
+def test_live_backend_plays_game_scored_matches_on_mock_bridge(tmp_path, monkeypatch):
     """Real-game path (same code as the Bot Match tab) against the game-like mock bridge:
     the game's scoreboard decides the match, and FFA standings follow the game's winner."""
+    def no_real_game(*args):
+        raise AssertionError("A mock match must not start or focus the real game")
+
+    monkeypatch.setattr("scripts.real_match.ensure_game", no_real_game)
     cfg = tmp_path / "t.json"
     cfg.write_text(json.dumps({
         "name": "livemock", "seed": 3,
@@ -86,3 +90,45 @@ def test_find_submissions_manifest_single_file_and_problems(tmp_path):
     assert "carol" not in by
     assert any("carol" in p for p in problems)
     assert any("alice_bot" in p and "dan" in p for p in problems)
+
+
+def test_round_difference_excludes_draws_and_timeouts():
+    from tournament.runner import standings
+
+    players = ["a", "b"]
+    rounds = [
+        {"winner": w, "timed_out": timeout, "placements": {"a": 1, "b": 2}}
+        for w, timeout in [("a", False), (None, True), (None, False)]
+    ]
+    zero = dict.fromkeys(players, 0)
+    match = dict(players=players, winner="a", rounds=rounds, round_wins={"a": 1, "b": 0},
+                 kills=zero, points=zero)
+    a, b = standings("duel", [match], players)
+    assert (a["round_losses"], b["round_losses"]) == (0, 1)
+    assert a["rounds"] == b["rounds"] == 3
+
+
+def test_resume_does_not_reuse_another_arena(tmp_path):
+    cfg = _cfg(tmp_path)
+    out = tmp_path / "duel"
+    run(_args(cfg, out, "duel"))
+    params = json.loads(cfg.read_text())
+    params["arenas"] = ["maze"]
+    cfg.write_text(json.dumps(params))
+    run(_args(cfg, out, "duel"))
+    results = [json.loads(line) for line in (out / "matches.jsonl").read_text().splitlines()]
+    assert [m["arena"] for m in results[-3:]] == ["maze"] * 3
+
+
+def test_sim_ffa_plays_to_the_game_score_goal(tmp_path):
+    """With ffa.score_goal the sim plays the real game's match: first to the goal (bfu_sim.scoring)."""
+    raw = json.loads(_cfg(tmp_path).read_text())
+    raw["ffa"] = {"score_goal": 1}
+    raw["game"] = {"max_ticks": 1800}
+    cfg = tmp_path / "goal.json"
+    cfg.write_text(json.dumps(raw))
+    run(_args(cfg, tmp_path / "ffa_goal", "ffa"))
+    m = json.loads((tmp_path / "ffa_goal" / "matches.jsonl").read_text().splitlines()[0])
+    if m["winner"] is not None:
+        assert m["points"][m["winner"]] >= 1
+        assert sum(v >= 1 for v in m["points"].values()) == 1

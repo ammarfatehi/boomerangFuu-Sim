@@ -155,8 +155,8 @@ def map_state_from_bridge_tick(
 ) -> dict[str, Any]:
     """Per-tick dynamic map state from a live BfuBridge `tick` message.
 
-    `converter` is the round's `BridgeObsConverter`; `zone_radius_norm` is the zone field (v1[178] or v2[265])
-    (the bridge's zone conversion is stateful, so reuse the value it already computed).
+    Pass the round's `BridgeObsConverter` and its `last_zone_radius_norm` after building
+    this tick's observation. V2 exposes rectangular bounds instead of a radius field.
     """
     broken_raw = tick_msg.get("broken_props")
     if broken_raw is None:

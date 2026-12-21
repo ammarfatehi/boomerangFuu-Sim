@@ -803,9 +803,17 @@ def _calculate_freeform(disc: OracleDisc) -> np.ndarray:
     return v_norm(disc.vel) * disc.free_strength
 
 
+def _to_owner_3d(disc: OracleDisc, owner: OraclePlayer) -> np.ndarray:
+    """(owner - disc).normalized on the Vector3 positions, z dropped: the disc flies 0.5 wu below
+    the player (z -0.75 vs -0.25), so the 2D part is shorter than 1 (Disc.cs:1016, 1034)."""
+    d = owner.pos - disc.pos
+    n = math.sqrt(float(d[0]) ** 2 + float(d[1]) ** 2 + 0.25)
+    return np.array([f32(d[0] / n), f32(d[1] / n)], dtype=np.float32)
+
+
 def _calculate_return(disc: OracleDisc, owner: OraclePlayer) -> np.ndarray:
     """Disc.CalculateReturn() lines 1014-1030: evaluates EaseIn BEFORE incrementing returnTimer!"""
-    to_owner = v_norm(owner.pos - disc.pos)
+    to_owner = _to_owner_3d(disc, owner)
     disc.return_direction = v_lerp(v_norm(disc.vel), to_owner, f32(DT * f32(60.0)))
     if disc.return_timer < disc.throw_duration:
         num = lerp(f32(0.0), disc.return_strength, ease_in(f32(disc.return_timer / disc.throw_duration)))
@@ -818,7 +826,7 @@ def _calculate_return(disc: OracleDisc, owner: OraclePlayer) -> np.ndarray:
 
 def _calculate_retrieve(disc: OracleDisc, owner: OraclePlayer) -> np.ndarray:
     """Disc.CalculateRetrieve() lines 1032-1042."""
-    to_owner = v_norm(owner.pos - disc.pos)
+    to_owner = _to_owner_3d(disc, owner)
     disc.return_direction = v_lerp(v_norm(disc.vel), to_owner, f32(DT * f32(60.0)))
     num = clamp01(f32(quart_out(owner.retrieve_charge) - f32(0.2)))
     return disc.return_direction * f32(disc.return_strength * num)

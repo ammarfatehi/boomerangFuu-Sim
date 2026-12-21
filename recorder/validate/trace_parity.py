@@ -47,7 +47,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfu_sim._sim_core import SimCore  # noqa: E402
-from sim_core_parity import DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, apply_recorded_callback_order, hold_input_on_death, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
+from sim_core_parity import estimate_keeper_time, estimate_interp_factors, interp_of, pose_switch_mask, set_step_timing, DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, apply_recorded_callback_order, hold_input_on_death, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd, unity_vec_to_arena  # noqa: E402
 
 BASELINE = Path(__file__).resolve().parent / "trace_parity_baseline.json"
@@ -100,7 +100,13 @@ def adopt_bot_throws(sim: SimCore, pa: dict, b: dict, snap_before_ids: set[int],
         owner = slot_of[int(d["owner_id"])]
         fresh = [s for s in snap["boomerangs"] if int(s["owner_id"]) == owner and int(s["id"]) not in snap_before_ids]
         if fresh:
-            sim.debug_set_boomerang(int(fresh[0]["slot"]), owner, "Throwing", disc_fields(d, ad))
+            df = disc_fields(d, ad)
+            # canHome is not recorded and debug_set_boomerang resets it: keep the sim's own value
+            # (set by the throw; the damage/shield trigger rule clears it from the next step on).
+            # 13_r47_LevelMaze(002612) t408: the owner moves away, the disc never enters its
+            # DamageCollider (1.754 wu > 1.71) and homes on four ticks.
+            df["can_home"] = bool(sim.get_boomerang_state(int(fresh[0]["slot"])).get("can_home", False))
+            sim.debug_set_boomerang(int(fresh[0]["slot"]), owner, "Throwing", df)
     # Projectile.cs:450-457: if a bot's freshly adopted disc clashed immediately on spawn with an
     # enemy disc (both flipped just_deflected=True on tick b), seed close-owner deflect immunity.
     prev_defl = {int(x["id"]): bool(x.get("just_deflected")) for x in pa.get("discs", [])}
@@ -270,6 +276,28 @@ def _load_shrink_state(sim: SimCore, hist: list[dict], i: int, ad: dict, dt: flo
     sim.debug_set_shrink(True, not ended, start, target, timer, duration)
 
 
+def stunned_dir_at(hist: list[dict], i: int, slot: int) -> tuple[float, float] | None:
+    """Actor.stunnedDirection for a player stunned at hist[i] (the rotation slerps toward it at 0.2
+    per tick). At the stun start it is -push_dir; mid-stun, infer it from the last two rotations
+    (1216/1255 Dec 15/17 Maze stunned ticks exact; -push_dir alone 909/1297)."""
+    p1 = hist[i]["players"][slot] if slot < len(hist[i]["players"]) else None
+    if p1 is None or not p1.get("is_stunned") or "up" not in p1 or "push_dir" not in p1 or i < 1 \
+            or slot >= len(hist[i - 1]["players"]):
+        return None
+    p0 = hist[i - 1]["players"][slot]
+    if "up" not in p0:
+        return None
+    start = (not p0.get("is_stunned") or p1["stun_timer"] < p0["stun_timer"]
+             or p1.get("push_stun_duration") != p0.get("push_stun_duration"))
+    if start:
+        return (-p1["push_dir"][0], -p1["push_dir"][1])
+    wrap = lambda x: (x + math.pi) % (2 * math.pi) - math.pi
+    a0 = math.atan2(p0["up"][1], p0["up"][0])
+    a1 = math.atan2(p1["up"][1], p1["up"][0])
+    tg = a0 + wrap(a1 - a0) / 0.2
+    return (math.cos(tg), math.sin(tg))
+
+
 def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None = None, i: int = 0, ctx=None) -> list[tuple[int, int, int]]:
     """Load real tick `a` into the sim. Returns [(sim_slot, real_disc_id, owner)] for discs."""
     sim.reset(0)
@@ -292,6 +320,10 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             # Same loader as the single-tick check: also rebuilds in-progress pushback, stun,
             # lunge lock, invulnerability, disarm and dash-start state from the recording.
             load_player(sim, ctx, hist, i, s, ad)
+            sd = stunned_dir_at(hist, i, s)
+            if sd is not None:
+                sdx, sdy = unity_vec_to_arena(sd[0], sd[1], ad, scale=1.0)
+                sim.debug_set_player_fields(s, {"stunned_dir_x": sdx, "stunned_dir_y": sdy})
             if "aim_move_lag" not in p:
                 sim.debug_set_player_fields(s, {"aim_move_lag": estimate_aim_move_lag(hist, i, s)})
             if "is_out_of_bounds" not in p:
@@ -304,6 +336,11 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             rq = estimate_aim_rot_queue(hist, i, s, ad)
             if rq:
                 sim.debug_set_player_fields(s, {"aim_rot_queue": rq})
+            # Switch.OnTriggerEnter2D is enter-only: a swing loaded while already inside a switch
+            # must not fire the enter (FlipSwitch bounce, activation) again.
+            sm = pose_switch_mask(sim, hist, i, s, ad)
+            if sm:
+                sim.debug_set_player_fields(s, {"slash_switch_mask": sm})
             continue
         x, y = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
         vx, vy = unity_vec_to_arena(p["vel"][0], p["vel"][1], ad, scale=1.0 / D)
@@ -458,7 +495,17 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
                         dmg_mask |= 1 << ps_i
             if dmg_mask:
                 df["damage_touch_mask"] = dmg_mask
+        if dd.get("just_deflected"):
+            # Projectile.wasJustDeflected drives the owner's catch kick (Player.cs:2610): r8_LevelMaze t187.
+            df["was_just_deflected"] = True
+            left = ctx.defl_left.get((i, int(dd["id"])), 0.0) if ctx is not None else 0.0
+            df["was_just_deflected_timer"] = max(left - 0.5 * 0.016666, 0.0)
         sim.debug_set_boomerang(slot, owner, dd["movement"], df)
+        if pd_prev is not None and hasattr(sim, "debug_seed_disc_portal_touch"):
+            # Teleportal enter is enter-only: a touch that began on the loaded record still fires
+            # (13_211153_r7_LevelMaze t432 -> 433: a Returning disc teleports one tick after loading).
+            qx, qy = unity_pos_to_arena_pd(float(pd_prev["pos"][0]), float(pd_prev["pos"][1]), ad, wu_per_pd=D)
+            sim.debug_seed_disc_portal_touch(slot, qx, qy)
         discs.append((slot, int(dd["id"]), owner))
     # Projectile.cs:450-457: seed close-owner disc-clash deflect immunity from recent ticks in hist.
     if hist is not None and discs:
@@ -506,7 +553,7 @@ def detect_silent_snap(pz: dict | None, pa: dict, pb: dict, f: float | None, dt:
         return False
     res = (pb["pos"][0] - pa["pos"][0] - pb["vel"][0] * dt, pb["pos"][1] - pa["pos"][1] - pb["vel"][1] * dt)
     exp = (-(1.0 - f) * prev[0], -(1.0 - f) * prev[1])
-    return math.hypot(*res) > 2e-3 and math.hypot(res[0] - exp[0], res[1] - exp[1]) < 2e-4
+    return math.hypot(*res) > 2e-3 and math.hypot(res[0] - exp[0], res[1] - exp[1]) < 2e-5
 
 
 def snap_dir_unity(pb: dict) -> tuple[float, float] | None:
@@ -518,6 +565,14 @@ def snap_dir_unity(pb: dict) -> tuple[float, float] | None:
     if up is None:
         return None
     a = math.atan2(up[1], up[0])
+    if pb.get("is_lunging"):
+        return (math.cos(a), math.sin(a))
+    if pb.get("is_stunned") and pb.get("can_rotate", True) and pb.get("push_dir"):
+        # A stunned player slerps toward stunnedDirection = -push_dir instead (Actor.cs:883-897;
+        # r9_LevelMaze t119).
+        pdir = pb["push_dir"]
+        if math.hypot(pdir[0], pdir[1]) > 1e-6:
+            lim = (-pdir[0], -pdir[1])
     if not lim or math.hypot(lim[0], lim[1]) < 1e-6 or not pb.get("can_rotate", True):
         return (math.cos(a), math.sin(a))
     bang = math.atan2(lim[1], lim[0])
@@ -540,9 +595,14 @@ def snap_aim_dir(pa: dict, pb: dict, pz: dict | None = None, f: float | None = N
     # A stun/pushback that starts this tick cancels a held throw (th 1 -> 0) without any throw or
     # snap, and the rotation then slerps toward stunnedDirection (r9_LevelMaze t228).
     stun_start = bool(pb.get("is_stunned")) and not bool(pa.get("is_stunned"))
-    push_restart = float(pb.get("push_timer", 0) or 0) > float(pa.get("push_timer", 0) or 0) + 1e-6
+    # pa's timer can read slightly negative at the pushback's end and clamp to 0 (r4_LevelMaze t139).
+    push_restart = float(pb.get("push_timer", 0) or 0) > max(float(pa.get("push_timer", 0) or 0), 0.0) + 1e-6
     if stun_start or push_restart:
-        return None
+        # ...unless the AI pressed throw in that same frame: its RotateSnapTo ran in Update before
+        # the hit's callbacks, and the forgotten interpolation shows in the step (13_r38_LevelMaze
+        # t573: shield broken on the press tick, step = vel*dt - (1 - f) * previous step).
+        if not (inp.get("tr") and detect_silent_snap(pz, pa, pb, f)):
+            return None
     if not (released or detect_silent_snap(pz, pa, pb, f)):
         return None
     ld = pb.get("_launch_dir")
@@ -565,14 +625,64 @@ def snap_aim_dir(pa: dict, pb: dict, pz: dict | None = None, f: float | None = N
     return snap_dir_unity(pb)
 
 
+def locked_snap_dir(pa: dict, pb: dict) -> tuple[float, float] | None:
+    """The AI also calls RotateSnapTo before a dash or throw press that Actor.Dash / ThrowDisc then
+    refuses (AI.cs:712-716, Actor.cs:2128) while the player is lunge-locked or stunned. With
+    can_rotate False nothing else turns the player, so any facing change is that snap
+    (r9_LevelMaze t363: 74.4 -> 12.5 deg, the stick direction)."""
+    if not pb.get("is_bot") or pb.get("_controlled") or pb.get("state") != "Alive" or pa.get("state") != "Alive":
+        return None
+    inp = pb.get("inp", {})
+    locked = not pa.get("can_rotate", True) and not pb.get("can_rotate", True)
+    if ((pb.get("is_stunned") and pa.get("is_stunned")) or locked) and inp.get("d") and not pa.get("inp", {}).get("d") \
+            and pb.get("can_dash", True) and not pb.get("is_dashing"):
+        # A stunned bot keeps canDash: AI.Dash (AI.cs:712-716) passes IsDashSafe, snaps to the dash
+        # direction and writes it to inputMove (a unit vector, unlike the pathing stick) before
+        # Actor.Dash refuses. The stun slerp then turns back, so the facing barely moves
+        # (17_r7_LevelMaze t371: 297.13 -> 297.00 deg between steps of -9 and -7 deg). Same for a
+        # lunge-locked bot dashing along its own facing: no turn to see, but RotateSnapTo's
+        # ForgetPreviousTransforms still pins the position (13_r20_LevelMaze(002039) t150: the
+        # record sits at the f = 0.82 interpolated point, 0.073 wu back).
+        m = (float(inp.get("mx", 0.0) or 0.0), float(inp.get("my", 0.0) or 0.0))
+        ml = math.hypot(*m)
+        up = pb.get("up")
+        # Lunge-locked: nothing turns the player back, so after the snap the facing IS the dash
+        # direction; a press that AI.Dash rejected (IsDashSafe) leaves it elsewhere.
+        faces = up is not None and abs(up[0] * m[1] - up[1] * m[0]) < 0.01 * max(ml, 1e-6) and up[0] * m[0] + up[1] * m[1] > 0.0
+        if abs(ml - 1.0) < 2e-3 and (pb.get("is_stunned") or faces):
+            return (m[0] / ml, m[1] / ml)
+    if pa.get("can_rotate", True) or pb.get("can_rotate", True):
+        return None
+    ua, ub = pa.get("up"), pb.get("up")
+    if not ua or not ub:
+        return None
+    dang = abs((math.atan2(ub[1], ub[0]) - math.atan2(ua[1], ua[0]) + math.pi) % (2 * math.pi) - math.pi)
+    if dang < math.radians(0.05):
+        return None
+    if (pb.get("is_dashing") and not pa.get("is_dashing")) or pb.get("inp", {}).get("af") \
+            or (pb.get("is_lunging") and not pa.get("is_lunging")) \
+            or float(pb.get("lunge_timer", 0) or 0) > float(pa.get("lunge_timer", 0) or 0) + 1e-6 \
+            or (pb.get("is_attacking") and not pa.get("is_attacking")):
+        return None
+    return (ub[0], ub[1])
+
+
 def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict, pz: dict | None = None,
                    f: float | None = None) -> None:
     """Give the sim the AI's RotateSnapTo direction for this tick (see snap_aim_dir)."""
     d = snap_aim_dir(pa, pb, pz, f)
     if d is None:
+        d = locked_snap_dir(pa, pb)
+    if d is None:
         return
     ux, uy = unity_vec_to_arena(d[0], d[1], ad, scale=1.0)
     sim.debug_set_player_fields(int(pb["slot"]), {"snap_aim_x": ux, "snap_aim_y": uy})
+
+
+def is_tap_repress(pa_p: dict, pb_p: dict) -> bool:
+    """A throw released and re-pressed within one frame ('tr', 'th' and 'tf' all set); action_for drops th."""
+    inp = pb_p.get("inp", {})
+    return bool(inp.get("tr") and inp.get("th") and inp.get("tf"))
 
 
 def is_tap_throw(pa_p: dict, pb_p: dict) -> bool:
@@ -582,7 +692,7 @@ def is_tap_throw(pa_p: dict, pb_p: dict) -> bool:
     so check post-cooldown state on pb_p (and allow attacks_left > 0 on either pa_p or pb_p since a
     same-tick throw decrements pb_p.attacks_left to 0)."""
     inp = pb_p.get("inp", {})
-    if inp.get("tr") and inp.get("th") and inp.get("tf") and not pa_p.get("inp", {}).get("th"):
+    if is_tap_repress(pa_p, pb_p):
         return True  # tap and re-press within one frame (r2_LevelMaze t1173); action_for drops th
     if not (inp.get("tr") and not inp.get("th")):
         return False
@@ -714,7 +824,7 @@ def detect_homing_by_sim(sim: SimCore, ticks: list[dict], ad: dict, ctx, max_tes
                 pa_p = a["players"][pb["slot"]]
                 act[pb["slot"]] = action_for(pa_p, pb, ad)
                 if is_tap_throw(pa_p, pb):
-                    sim.debug_set_player_fields(pb["slot"], {"prev_throw_hold": True})
+                    sim.debug_set_player_fields(pb["slot"], {"prev_throw_hold": True, "tap_repress": is_tap_repress(pa_p, pb)})
                 apply_snap_aim(sim, pa_p, pb, ad, ticks[i - 1]["players"][pb["slot"]], b.get("interp_factor"))
             sim.debug_set_step_timing(float(b["interp_factor"]), float(b.get("update_dt_sum", -1.0)))
             sim.step(act)
@@ -748,6 +858,13 @@ def homing_setting(sim: SimCore, ticks: list[dict], ad: dict, ctx) -> bool:
     return hom
 
 
+def recording_powerups(ticks: list[dict]) -> bool:
+    """Powerup books on? Recordings that log `books` and never show one ran without them; the sim
+    must not spawn its own (r5_LevelMaze t199: a sim-only dash_through_walls book)."""
+    logged = [t["books"] for t in ticks if "books" in t]
+    return bool(any(logged)) if logged else True
+
+
 def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
     inp = pb.get("inp", {})
     mx, my = unity_vec_to_arena(float(inp.get("mx", 0.0)), float(inp.get("my", 0.0)), ad, scale=1.0)
@@ -755,7 +872,9 @@ def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
     if pb.get("is_dashing") and not pa.get("is_dashing"):
         mx, my = unity_vec_to_arena(pb["dash_dir"][0], pb["dash_dir"][1], ad, scale=1.0)
         dash = 1.0
-    if (pb.get("is_lunging") and not pa.get("is_lunging")) or (pb.get("is_attacking") and not pa.get("is_attacking")):
+    # inp.af marks every recorded attack start (556/556 Dec 15/17 Maze); the is_lunging edge misses a
+    # disarm started while the previous lunge flag is still set (r4_LevelMaze t108).
+    if inp.get("af") or (pb.get("is_lunging") and not pa.get("is_lunging")) or (pb.get("is_attacking") and not pa.get("is_attacking")):
         mx, my = unity_vec_to_arena(pb["lunge_dir"][0], pb["lunge_dir"][1], ad, scale=1.0)
         atk = 1.0
     th = float(inp.get("th", 0))
@@ -831,6 +950,8 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
         if windows >= max_windows:
             break
         ticks = hold_input_on_death([json.loads(ln) for ln in open(f) if ln.strip()])
+        estimate_interp_factors(ticks)
+        estimate_keeper_time(ticks)
         ticks = [t for t in ticks if t.get("type", "tick") == "tick"]
         arena = _resolve_optional_arena(str(ticks[0].get("scene", ""))) if ticks else None
         if arena is None:
@@ -839,9 +960,10 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
         zones = moving_wall_zones(ad)
         ctx = recording_context(ticks, ad)
         grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
-        sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
+        sim = SimCore(consts, json.dumps(ad), 0, 6, powerups_enabled=recording_powerups(ticks), merged_dash_slash=False)
         homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
+        sim.press_gate = False  # dash / attack are injected on the tick the recording accepted them
         for i in range(0, len(ticks) - n - 1, stride):
             if windows >= max_windows:
                 break
@@ -866,16 +988,12 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                     # "tr" pulse with "th" never set. Mark throw as held on the previous tick so
                     # the sim sees the release this tick, with no charge (aim_power 0).
                     if is_tap_throw(pa_p, p):
-                        sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
+                        sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True, "tap_repress": is_tap_repress(pa_p, p)})
                     apply_snap_aim(sim, pa_p, p, ad, ticks[i + k - 1]["players"][p["slot"]] if i + k >= 1 else None,
-                                   b.get("interp_factor"))
+                                   interp_of(b))
                 snap_pre = sim.get_snapshot()
                 ids_before = {int(x["id"]) for x in snap_pre["boomerangs"]}
-                if "interp_factor" in b:
-                    sim.debug_set_step_timing(
-                        float(b["interp_factor"]),
-                        float(b["update_dt_sum"]) if "update_dt_sum" in b else -1.0,
-                    )
+                set_step_timing(sim, pa, b)
                 if "triggers" in b or "disc_fixed_order" in b:
                     pairs_pre, _ = match_discs(pa.get("discs", []), snap_pre["boomerangs"], ad, owner_slots(pa))
                     rec_to_sim = {int(r["id"]): int(s["id"]) for r, s in pairs_pre}

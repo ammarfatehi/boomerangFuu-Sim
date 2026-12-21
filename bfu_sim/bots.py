@@ -250,6 +250,7 @@ class BoomerangSpammerBot:
         self._rng = np.random.default_rng(s)
         self._charge_ticks = 0
         self._target_charge = int(self._rng.integers(4, 14))
+        self._strafe_sign = 1.0 if self._rng.random() < 0.5 else -1.0
         self._recall_wait = 0
         self._strafe_timer = 40
 

@@ -28,9 +28,9 @@ sys.path.insert(0, str(HERE.parents[1]))
 
 from trace_parity import (  # noqa: E402
     REPO, SimCore, unity_vec_to_arena, action_for, adopt_bot_throws, apply_recorded_callback_order, apply_snap_aim,
-    detect_homing_enabled, homing_setting, is_tap_throw, load_window_state, match_discs, owner_slots,
+    detect_homing_enabled, homing_setting, is_tap_throw, is_tap_repress, recording_powerups, load_window_state, match_discs, owner_slots,
 )
-from sim_core_parity import D, _resolve_optional_arena, double_level, hold_input_on_death, recording_context  # noqa: E402
+from sim_core_parity import estimate_keeper_time, estimate_interp_factors, interp_of, set_step_timing, D, _resolve_optional_arena, double_level, hold_input_on_death, recording_context  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd  # noqa: E402
 
 WALL_TOL_WU = 0.05
@@ -66,6 +66,8 @@ def main() -> None:
     shield_errs: list[float] = []
     for f in sorted(a.files):
         ticks = hold_input_on_death([json.loads(ln) for ln in open(f) if ln.strip()])
+        estimate_interp_factors(ticks)
+        estimate_keeper_time(ticks)
         ticks = [t for t in ticks if t.get("type", "tick") == "tick"]
         arena = _resolve_optional_arena(str(ticks[0].get("scene", ""))) if ticks else None
         if arena is None or (not a.all_levels and not ticks[0].get("moving_obstacles") and not ticks[0].get("switches")):
@@ -76,9 +78,10 @@ def main() -> None:
             continue
         ctx = recording_context(ticks, ad)
         grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
-        sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)
+        sim = SimCore(consts, json.dumps(ad), 0, 6, powerups_enabled=recording_powerups(ticks), merged_dash_slash=False)
         homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
+        sim.press_gate = False  # dash / attack are injected on the tick the recording accepted them
         for i in range(max(grant_i, 0), len(ticks) - a.n - 1, a.stride):
             t0 = ticks[i]
             if t0.get("game_state") != "Playing" or not any(p["state"] == "Alive" for p in t0["players"]):
@@ -103,14 +106,12 @@ def main() -> None:
                     pa_p = pa["players"][p["slot"]]
                     act[p["slot"]] = action_for(pa_p, p, ad)
                     if is_tap_throw(pa_p, p):
-                        sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True})
+                        sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True, "tap_repress": is_tap_repress(pa_p, p)})
                     apply_snap_aim(sim, pa_p, p, ad, ticks[i + k - 1]["players"][p["slot"]] if i + k >= 1 else None,
-                                   b.get("interp_factor"))
+                                   interp_of(b))
                 snap_pre = sim.get_snapshot()
                 ids_before = {int(x["id"]) for x in snap_pre["boomerangs"]}
-                if "interp_factor" in b:
-                    sim.debug_set_step_timing(float(b["interp_factor"]),
-                                              float(b["update_dt_sum"]) if "update_dt_sum" in b else -1.0)
+                set_step_timing(sim, pa, b)
                 if "triggers" in b or "disc_fixed_order" in b:
                     pairs_pre, _ = match_discs(pa.get("discs", []), snap_pre["boomerangs"], ad, owner_slots(pa))
                     apply_recorded_callback_order(sim, b, {int(r["id"]): int(s["id"]) for r, s in pairs_pre})

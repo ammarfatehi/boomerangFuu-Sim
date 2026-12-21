@@ -289,7 +289,7 @@ class MockBfuBridgeServer:
                     "id": pid + 1,  # the game's Player.playerID is 1-based (slot 0 -> id 1)
                     "is_bot": pid not in controlled_slots,
                     "state": ("Falling" if p.get("is_falling", False) else "Alive") if p.get("alive", False) else "Dead",
-                    "pos": [round(px_u, 5), round(py_u, 5)],
+                    "pos": [px_u, py_u],
                     "vel": [round(vx_u, 5), round(vy_u, 5)],
                     "rot_z": round(rot_z_deg, 3),
                     "up": [round(up_x, 5), round(up_y, 5)],

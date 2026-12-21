@@ -15,7 +15,9 @@ streamed live with the game's own round flow.
 Scoring follows the real game: **a point per kill** in every FFA (sim and real game), powerups off, homing on.
 `live.victory: "survival"` switches the real game to a point for the last one standing instead.
 Sudden death starts at 45 s, the same as in the simulator. A round still going at 100 s is skipped with no points.
-Maps rotate through the arena list in the event config.
+**Maps: `rooms`, `maze` and `enclosed`** (the game's LevelRooms, LevelMaze and LevelEnclosed), in every stage,
+sim and real game. Matches rotate through them in that order. These are the maps the simulator was
+validated on against real-game recordings, so train and test on them.
 
 Between stages we run 1000-game sim batches on screen, giving win rates with 95% intervals.
 
@@ -52,6 +54,8 @@ this repo's own folders (`training`, `scripts`, `bfu_sim`, ...).
 
 ### The bot interface
 
+The full, frozen contract is [docs/BOT_INTERFACE.md](BOT_INTERFACE.md); this is the short version.
+
 ```python
 import numpy as np
 
@@ -85,7 +89,14 @@ The observation layouts and map data are in `training/README.md` §2. Buttons be
 
 ## Check your bot before sending
 
-From a checkout of this repo (`uv sync`, then `maturin develop --release`):
+From a checkout of the **`release/2026-12-20`** branch (`uv sync`, then `maturin develop --release`), first run
+the interface checker, which must print `ALL PASS` (see [BOT_INTERFACE.md](BOT_INTERFACE.md)):
+
+```
+python scripts/check_bot.py submissions/yourname
+```
+
+Then, optionally:
 
 ```
 python -m tournament.submissions --validate --builtins --out my_test.json

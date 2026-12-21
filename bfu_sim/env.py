@@ -264,6 +264,15 @@ class BoomerangFuEnv(ParallelEnv):
         if jitter > 0:
             obs_2d = self._jitter_spawns(jitter, obs_2d)
         self.agents = list(self.possible_agents[: self.active_players])
+        # Seats that sit this round out (the real game's tiebreaker round only spawns the tied
+        # leaders, GameManager.cs:1746-1751: everyone else starts Dead).
+        absent = {int(i) for i in (options or {}).get("absent_seats") or ()}
+        if absent:
+            for i in absent:
+                if 0 <= i < self.active_players:
+                    self._sim.debug_set_player_fields(i, {"alive": False, "boomerangs_held": 0})
+            self.agents = [a for a in self.agents if self._agent_to_idx[a] not in absent]
+            obs_2d = self._sim.get_observations()
 
         if self.record_replay:
             self._replay_frames = [self._sim.get_snapshot()]
@@ -271,16 +280,16 @@ class BoomerangFuEnv(ParallelEnv):
             self._replay_frames = []
 
         zero_stats = np.zeros((NUM_PLAYERS, TICK_STATS_DIM), dtype=np.int32)
-        observations = {agent: obs_2d[i] for i, agent in enumerate(self.agents)}
+        observations = {agent: obs_2d[self._agent_to_idx[agent]] for agent in self.agents}
         infos = {
             agent: {
                 "alive": True,
                 "tick": 0,
                 "arena_id": self.arena_id,
                 "winner_id": None,
-                "tick_stats": zero_stats[i],
+                "tick_stats": zero_stats[self._agent_to_idx[agent]],
             }
-            for i, agent in enumerate(self.agents)
+            for agent in self.agents
         }
         return observations, infos
 
