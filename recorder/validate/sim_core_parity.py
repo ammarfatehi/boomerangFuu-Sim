@@ -851,8 +851,18 @@ def apply_recorded_callback_order(
     player_order: list[int] | None = None
     parry_before_slash_mask = 0
     slash_before_parry_mask = 0
+    switch_after_clash_mask = 0
     if trigs:
         f_trigs = [t for t in trigs if t.get("ph") == "F"]
+        # Player.FlipSwitch adds its bounce to the current velocity and the clash / shield recoil
+        # zeroes it (Actor.cs:1908), so their order decides whether the bounce survives.
+        for att in range(6):
+            mine = [(idx, t.get("bt")) for idx, t in enumerate(f_trigs)
+                    if t.get("k") == "melee" and int(t.get("a", -1)) == att]
+            first_sw = next((idx for idx, bt in mine if bt == "Switch"), None)
+            first_clash = next((idx for idx, bt in mine if bt in ("MeleeCollider", "ShieldCollider")), None)
+            if first_sw is not None and first_clash is not None and first_clash < first_sw:
+                switch_after_clash_mask |= 1 << att
         seen_att: list[int] = []
         for t in f_trigs:
             if t.get("k") == "dmg" and t.get("bt") in ("MeleeCollider", "DisarmCollider"):
@@ -895,8 +905,10 @@ def apply_recorded_callback_order(
         if len(mapped) >= 2:
             disc_order = mapped
 
-    if player_order is not None or parry_before_slash_mask or slash_before_parry_mask or disc_order is not None:
-        sim.debug_set_callback_order(player_order, parry_before_slash_mask, slash_before_parry_mask, disc_order)
+    if (player_order is not None or parry_before_slash_mask or slash_before_parry_mask or disc_order is not None
+            or switch_after_clash_mask):
+        sim.debug_set_callback_order(player_order, parry_before_slash_mask, slash_before_parry_mask, disc_order,
+                                     switch_after_clash_mask)
 
 
 def pose_switch_mask(sim: Any, ticks: list[dict[str, Any]], ti: int, slot: int, arena_dict: dict[str, Any]) -> int:
@@ -995,7 +1007,23 @@ _UPDATE_TIMERS = (("aim_timer", 1.0), ("attack_cd", -1.0), ("lunge_cd", -1.0), (
 
 def set_step_timing(sim: Any, pa: dict[str, Any], b: dict[str, Any]) -> None:
     """debug_set_step_timing for the step pa -> b: recorded values when present, otherwise the
-    estimated interp_factor (estimate_interp_factors) and the estimated Update dt."""
+    estimated interp_factor (estimate_interp_factors) and the estimated Update dt.
+
+    Also tells the sim which recorded invulnerabilities end in this step: the game counts them in
+    Time.unscaledDeltaTime, which no recording logs, and the 0.85 s shield-break one is 51 frames to
+    within float noise, so the Update dt puts 28% of them one tick off (244 Dec 13-17 breaks)."""
+    ends = holds = 0
+    pa_by_slot = {int(p["slot"]): p for p in pa.get("players", [])}
+    for p in b.get("players", []):
+        q = pa_by_slot.get(int(p["slot"]))
+        if q is None or q.get("state") != "Alive" or p.get("state") != "Alive" or not q.get("is_invulnerable"):
+            continue
+        if p.get("is_invulnerable"):
+            holds |= 1 << int(p["slot"])
+        else:
+            ends |= 1 << int(p["slot"])
+    if ends or holds:
+        sim.debug_set_invuln_sync(ends, holds)
     if "interp_factor" in b:
         sim.debug_set_step_timing(float(b["interp_factor"]), float(b["update_dt_sum"]) if "update_dt_sum" in b else -1.0)
         return

@@ -1251,6 +1251,52 @@ fn b2_toi(px: f64, py: f64, r_a: f64, tx: f64, ty: f64, v: &[(f64, f64)], r_b: f
     None
 }
 
+/// Unity Physics2D.CircleCast vs a circle collider via b2TimeOfImpact: the root finder stops
+/// anywhere inside target +- tolerance (total radius - 3 slop +- slop / 4), so the contact
+/// distance, and with it the hit normal, depends on its iterations. Positions in `scale` wu per
+/// unit. None when the cast misses or starts touching.
+#[allow(clippy::too_many_arguments)]
+pub fn toi_cast_circle(
+    ox: f32,
+    oy: f32,
+    r: f32,
+    dx: f32,
+    dy: f32,
+    max_dist: f32,
+    cx: f32,
+    cy: f32,
+    cr: f32,
+    scale: f32,
+) -> Option<CircleCastHit> {
+    if max_dist <= 1e-7 {
+        return None;
+    }
+    let s = scale as f64;
+    let verts = [(cx as f64 * s, cy as f64 * s)];
+    let (px, py) = (ox as f64 * s, oy as f64 * s);
+    let (tx, ty) = (dx as f64 * max_dist as f64 * s, dy as f64 * max_dist as f64 * s);
+    let t = b2_toi(px, py, r as f64 * s, tx, ty, &verts, cr as f64 * s, 0.005)?;
+    if t <= 0.0 {
+        return None;
+    }
+    let c = (px + tx * t, py + ty * t);
+    let (ddx, ddy) = (c.0 - verts[0].0, c.1 - verts[0].1);
+    let dd = (ddx * ddx + ddy * ddy).sqrt();
+    if dd <= 1e-12 {
+        return None;
+    }
+    let (nx, ny) = (ddx / dd, ddy / dd);
+    Some(CircleCastHit {
+        dist: (t * max_dist as f64) as f32,
+        centroid_x: (c.0 / s) as f32,
+        centroid_y: (c.1 / s) as f32,
+        point_x: ((verts[0].0 + nx * cr as f64 * s) / s) as f32,
+        point_y: ((verts[0].1 + ny * cr as f64 * s) / s) as f32,
+        normal_x: nx as f32,
+        normal_y: ny as f32,
+    })
+}
+
 /// Unity Physics2D.CircleCast vs one static shape via b2TimeOfImpact. `scale` = wu per unit of
 /// the coordinates (1.7556 for pd); the Box2D constants are in wu.
 pub fn toi_cast_shape(
