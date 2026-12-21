@@ -24,6 +24,7 @@ from training.map_info import build_map_info
 
 TOURNAMENT_COMBAT_DELAY_S = 1.2
 TOURNAMENT_SPAWN_JITTER = 1.5
+TOURNAMENT_ROUND_END_DELAY_S = 1.45  # D86: tournament/backends.py `round_end_delay_s`
 N_ALTS = 48
 
 

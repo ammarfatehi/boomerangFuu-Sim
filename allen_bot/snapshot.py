@@ -126,7 +126,7 @@ class SnapshotPool:
         for e in self._pending:
             reset[e] = True
         self._pending.clear()
-        snap = env.is_snap[:, L:]
+        snap = env.is_snap[:, L:] & env.seat_alive[:, L:]
         ai = np.repeat(env.get_arena_indices(), K, axis=0)
         raw = env.obs[:, L:].reshape(-1, env.raw_obs_dim)
         feat = self.fe.transform(

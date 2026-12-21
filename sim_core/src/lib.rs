@@ -1524,9 +1524,41 @@ struct EnvSlot {
     base_seed: u64,
     env_idx: usize,
     last_episode_ticks: i32,
+    /// TRAINING HOOK (allen-bot D86): ticks a round goes on after the last death once <= 1 player stands
+    /// (match drivers: 1.45 s = 87, `round_end_delay_s` in bfu_sim/env.py). 0 = off: ends on that death.
+    end_delay: u32,
+    /// With `end_delay`: end the window as soon as no other player's disc is still in the air.
+    end_early: bool,
+    last_death_tick: u32,
+    n_standing: usize,
 }
 
 impl EnvSlot {
+    /// (done, truncated, winner) of the tick just stepped; same rule as `BoomerangFuEnv.step` when `end_delay` > 0.
+    fn round_state(&mut self) -> (bool, bool, Option<u8>) {
+        let w = &self.world;
+        if self.end_delay == 0 || w.active_players < 2 {
+            return (w.done, w.truncated, w.winner_id);
+        }
+        let n = w.players.iter().filter(|p| p.alive).count();
+        if n < self.n_standing {
+            self.last_death_tick = w.tick;
+        }
+        self.n_standing = n;
+        let truncated = w.truncated && n > 1;
+        let survivor = if n == 1 { w.players.iter().find(|p| p.alive).map(|p| p.id) } else { None };
+        let mut over = n <= 1 && w.tick - self.last_death_tick >= self.end_delay;
+        if n <= 1 && self.end_early && !over {
+            over = !w.boomerangs.iter().any(|b| {
+                b.active
+                    && !matches!(b.state, BoomerangState::Inactive | BoomerangState::Dropped)
+                    && Some(b.owner_id) != survivor
+            }) || n == 0;
+        }
+        let done = truncated || over;
+        (done, truncated, if done { survivor } else { None })
+    }
+
     fn refresh_bot_obs(&mut self) {
         if self.obs_dim != OBS_DIM && self.bot_types.iter().any(|&b| b != BOT_NONE) {
             self.world.write_observations(&mut self.bot_obs);
@@ -1563,6 +1595,8 @@ impl EnvSlot {
             self.world.set_arena(Arc::clone(&arenas[arena_idx]));
         }
         self.world.reset(seed);
+        self.last_death_tick = 0;
+        self.n_standing = self.world.players.iter().filter(|p| p.alive).count();
         self.reset_bots(seed);
         let od = self.obs_dim;
         self.world.write_observations_dim(&mut self.last_obs[..NUM_PLAYERS * od], od);
@@ -1665,6 +1699,10 @@ impl VecSimCore {
                 base_seed: seed,
                 env_idx,
                 last_episode_ticks: 0,
+                end_delay: 0,
+                end_early: false,
+                last_death_tick: 0,
+                n_standing: active_players,
             });
         }
 
@@ -1835,11 +1873,10 @@ impl VecSimCore {
                         .copy_from_slice(&slot.world.tick_stats[s]);
                 }
 
-                let is_done = slot.world.done;
-                let is_trunc = slot.world.truncated;
+                let (is_done, is_trunc, winner) = slot.round_state();
                 *term_out = is_done && !is_trunc;
                 *trunc_out = is_trunc;
-                *winner_out = slot.world.winner_id.map(|w| w as i32).unwrap_or(-1);
+                *winner_out = winner.map(|w| w as i32).unwrap_or(-1);
                 slot.last_episode_ticks = slot.world.tick as i32;
 
                 let od = slot.obs_dim;
@@ -2194,6 +2231,17 @@ impl VecSimCore {
     fn set_sd_curriculum(&mut self, prob: f32, lo_s: f32, hi_s: f32) {
         for slot in &mut self.slots {
             slot.world.sd_curriculum = (prob, lo_s, hi_s);
+        }
+    }
+
+    /// D86: rounds last `ticks` more after the last death once <= 1 player stands (tournament: 87); deaths in that window
+    /// count and can make it a draw. `early` ends the window once no other player's disc is in the air. 0 = off.
+    #[pyo3(signature = (ticks, early=false))]
+    fn set_round_end_delay(&mut self, ticks: u32, early: bool) {
+        for slot in &mut self.slots {
+            slot.end_delay = ticks;
+            slot.end_early = early;
+            slot.world.continue_after_done = ticks > 0;
         }
     }
 

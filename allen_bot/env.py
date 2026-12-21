@@ -27,7 +27,7 @@ from allen_bot.features import FeatureExtractor, oob_side_277
 from allen_bot.physics import ArenaWalls
 from allen_bot.privileged import PRIV_TOTAL_DIM, PrivilegedTracker, build_arena_meta
 from allen_bot.reward import RewardCfg, potential, sparse
-from allen_bot.spawns import TOURNAMENT_COMBAT_DELAY_S, TOURNAMENT_SPAWN_JITTER, spawn_alts
+from allen_bot.spawns import TOURNAMENT_COMBAT_DELAY_S, TOURNAMENT_ROUND_END_DELAY_S, TOURNAMENT_SPAWN_JITTER, spawn_alts
 
 N_DIRS = 16
 DIR_TABLE = np.concatenate(
@@ -85,6 +85,8 @@ class AllenVecEnv:
         spawn_jitter: float = TOURNAMENT_SPAWN_JITTER,
         no_slash: bool = False,
         seat_swap: float = 0.5,
+        round_end_delay_s: float = TOURNAMENT_ROUND_END_DELAY_S,
+        round_end_early: bool = False,
     ) -> None:
         self.active_players = int(active_players)
         const, jsons, self.arena_wh = load_world()
@@ -169,6 +171,9 @@ class AllenVecEnv:
         if self.spawn_jitter > 0 and arena_jsons is None:  # D83 (scenario/drill arenas keep their exact spawns)
             self.vec.set_spawn_alts(spawn_alts(jsons, self.const_dict, self.spawn_jitter))
             _re = True
+        self.round_end_delay_s = float(round_end_delay_s)  # D86: the round goes on 1.45 s after the last death
+        if self.round_end_delay_s > 0 and self.active_players >= 2:
+            self.vec.set_round_end_delay(int(round(self.round_end_delay_s * 60)), bool(round_end_early))
         self.seat_swap = float(seat_swap)
         if self.seat_swap > 0 and self.active_players == 2:  # D83: the learner (seat 0) starts from either side
             self.vec.set_spawn_swap(self.seat_swap)
@@ -202,6 +207,8 @@ class AllenVecEnv:
         self._raw277_next = self.raw277
         self.obs = self._adapt(_raw0)
         self.alive = np.ones((num_envs, learner_seats), dtype=bool)
+        self.seat_alive = np.zeros((num_envs, 6), dtype=bool)  # D86: dead opponents stop acting, as in the harness
+        self.seat_alive[:, : self.active_players] = True
         # In obs v2, cooldowns are hidden; track visible dashing/slashing rising edges for AimBot opponents.
         self._opp_dash_cd = np.zeros((num_envs, 6), dtype=np.float32)
         self._opp_slash_cd = np.zeros((num_envs, 6), dtype=np.float32)
@@ -421,6 +428,8 @@ class AllenVecEnv:
         bt[:, :L] = 0
         bt[is_aim | self.is_snap] = 0
         out = [np.asarray(x) for x in self.vec.step(acts, bt)]
+        self.seat_alive = out[2].copy()
+        self.seat_alive[out[3] | out[4], : self.active_players] = True  # auto-reset: a new round
         if self.obs_version == 2:
             self._oob_side_next = oob_side_277(out[0])
             if self.mapgrid is not None:
@@ -445,6 +454,7 @@ class AllenVecEnv:
                 q = me[m] + e[m, s, 0:2] * wh[m]
                 d = np.minimum(self.nav.path_dist(ai[m], me[m], q), cap)
                 best[m] = np.minimum(best[m], d)
+        best[~exists.any(1)] = 0.0  # D86: nobody left (the 1.45 s after a win): no pull, not "very far away"
         return best
 
     def _adapt(self, o: np.ndarray) -> np.ndarray:
@@ -477,6 +487,7 @@ class AllenVecEnv:
         ended = np.zeros(N, dtype=bool)          # match finished during this decision
         died = np.zeros((N, L), dtype=bool)
         end_obs = self.obs[:, :L].copy()
+        fin_infos: list[tuple[int, dict]] = []  # D86: their return is filled in once this decision's reward is known
         for k in range(self.frame_skip):
             live = ~ended
             was_armed = self.obs[:, :L, 6] > 0.5
@@ -543,7 +554,7 @@ class AllenVecEnv:
                     "ticks": int(_ep_ticks[e]),
                     "env": int(e),
                     "arena": int(ai_start[e * L]),  # D51: arena index the episode was played on
-                    "learner_return": float(self.ep_ret[e].mean()),
+                    "learner_return": 0.0,
                     "kills": float(self.ep_kills[e].sum()),
                     "throws": float(self.ep_throws[e].mean()),
                     "parries": float(self.ep_parries[e].mean()),
@@ -556,9 +567,9 @@ class AllenVecEnv:
                     "reached_sd": float(self.ep_sd[e]),
                     "idle_far": float(self.ep_idle[e].sum() / max(1, self.ep_alive_dec[e].sum())),
                 })
+                fin_infos.append((int(e), self.info_buf[-1]))
                 self.ep_idle[e] = 0
                 self.ep_alive_dec[e] = 0
-                self.ep_ret[e] = 0.0
                 self.ep_kills[e] = 0
                 self.ep_throws[e] = 0
                 self.ep_parries[e] = 0
@@ -612,6 +623,9 @@ class AllenVecEnv:
         truncated = np.zeros_like(terminal)
         mask = alive_start
         self.ep_ret += r
+        for e, inf in fin_infos:
+            inf["learner_return"] = float(self.ep_ret[e].mean())
+            self.ep_ret[e] = 0.0
         self.alive = np.where(ended[:, None], True, self.alive)  # matches that ended auto-reset
         if self.fe is not None:
             prev_d, prev_act = self._zone_d.copy(), self._zone_act.copy()

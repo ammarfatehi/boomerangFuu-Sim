@@ -85,5 +85,5 @@ class MickDriver:
         if not self.mask.any():
             return
         raw = self.env._raw277_next
-        for e, s in zip(*np.nonzero(self.mask)):
+        for e, s in zip(*np.nonzero(self.mask & self.env.seat_alive)):
             acts[e, s] = self.bots[(int(e), int(s))].act(raw[e, s])
