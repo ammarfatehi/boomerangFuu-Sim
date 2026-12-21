@@ -215,9 +215,10 @@ def play_match(job) -> dict:
     """A duel match as the tournament runs it (runner.play_match): one arena, the same two bot instances for every
     round (so a bot that adapts over a match, like BPR+, gets to), seats swapped each round, first to 3 round wins,
     at most 9 rounds. -> round wins and who took the match."""
-    opp, seed = job
+    opp, seed, *rest = job
+    hero = rest[0] if rest else "mick"  # the bot whose results are reported under "mick"
     arena, _ = layout(seed)
-    bots = {"mick": make_bot("mick"), "opp": make_bot(opp)}
+    bots = {"mick": make_bot(hero), "opp": make_bot(opp)}
     w = {"mick": 0, "opp": 0}
     rows = []
     for k in range(9):
@@ -440,7 +441,7 @@ def main() -> None:
     b = sub.add_parser("bench"); b.add_argument("--opps", default=",".join(DEFAULT_OPPS)); b.add_argument("--n", type=int, default=60)
     b.add_argument("--procs", type=int, default=4); b.add_argument("--start", type=int, default=100000)
     m = sub.add_parser("match", help="whole matches (first to 3, same bot instances all match)")
-    m.add_argument("--opps", default="bpr"); m.add_argument("--n", type=int, default=40)
+    m.add_argument("--opps", default="bpr"); m.add_argument("--hero", default="mick"); m.add_argument("--n", type=int, default=40)
     m.add_argument("--procs", type=int, default=4); m.add_argument("--start", type=int, default=400000)
     t = sub.add_parser("triage"); t.add_argument("opp"); t.add_argument("seed", type=int); t.add_argument("--last", type=int, default=45)
     t.add_argument("--no-search", action="store_true")
@@ -486,12 +487,12 @@ def main() -> None:
     elif a.cmd == "match":
         for o in a.opps.split(","):
             with _pool(a.procs) as pool:
-                R = pool.map(play_match, [(o, a.start + i) for i in range(a.n)], chunksize=1)
+                R = pool.map(play_match, [(o, a.start + i, a.hero) for i in range(a.n)], chunksize=1)
             mw, ml_ = sum(r["match"] == "win" for r in R), sum(r["match"] == "loss" for r in R)
             rw, rl = sum(r["mick"] for r in R), sum(r["opp_w"] for r in R)
             # round win rate by round number: an opponent that adapts shows up as a falling line
             by = [(sum(r["rounds"][k] == "win" for r in R if len(r["rounds"]) > k), sum(len(r["rounds"]) > k for r in R)) for k in range(9)]
-            print(f"{o:8s} matches {mw}-{ml_} of {len(R)}  rounds {rw}-{rl} ({rw / max(rw + rl, 1):.2f})  "
+            print(f"{a.hero} vs {o:12s} matches {mw}-{ml_} of {len(R)}  rounds {rw}-{rl} ({rw / max(rw + rl, 1):.2f})  "
                   f"by round {' '.join(f'{w}/{n}' for w, n in by if n)}", flush=True)
             print("MATCH LOSSES", json.dumps([(r["opp"], r["seed"], r["arena"], r["rounds"]) for r in R if r["match"] != "win"]))
     elif a.cmd == "triage":

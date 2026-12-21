@@ -405,3 +405,18 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
 - **BPR+.** MickBot beat BPR+ 33-7 in first-to-3 matches (`mick_loop match`), 161/200 single rounds (before the other
   session's later BPR+ changes; 103/84/13 after). FFA (tools_mick/ffa.py, 60 matches x 5 rounds): BPR+'s FFA expert is
   MickBot, identical results with the same fillers (1.14 vs 1.13 kills/round at 4p, 1.15 at 6p).
+
+## D82 (2026-12-20) MickBot: arena boundary at all times, evade back on at 4.2, match-mode hero
+
+- **Boundary (`bound_m`, default 1.0).** Rooms / Maze have floor beyond the arena boundary, which kills after 3 s
+  outside even before sudden death. A clash knocked MickBot over the line and it wandered outside until the timer:
+  22 of 83 losses to 50m / ft7 / ft5 (tools: scratch oob trace, mick_loop 50m/600019). `_in_zone` now keeps moves
+  1.0 inside the boundary always. Fresh seeds (800000.., 100 each, 50m/ft7/ft5/d73/k1): 369 -> 388, out-of-bounds
+  deaths 32 -> 3. Margins 2.0 / 3.0 were worse (294 / 283 vs 304 on 600000..). Set 2: 855 (856 before).
+- **Evade on again at `evade_d=4.2`, `evade_dash=1.5`.** commit:reach ~40% -> 96% of rounds; set 2 857 vs 856, weak nets
+  -1. At 4.2 the human replay case (swing first seen at 4.15) swings back. Risk kept in mind: a well-aimed swing
+  from beyond 4.2.
+- **Profile, 100 first-to-3 matches each (`mick_loop match --hero`), c731121:** juker 100-0, r5 98-2, v1 98-2, r3 97-3,
+  aimbot 96-4, d66 95-5, ft1 95-5, d72 91-9, juke 91-9, jukehyb 90-10, d71 89-11, k1 89-11, d73 87-13, ft5 83-17,
+  ft7 81-19, 50m 75-25, commit:early 57-43, commit:reach 46-54, commit:delay 100-0. BPR+ (shift 0) is identical on
+  every row: it is MickBot. Submission is `submissions/allen` -> `allen_bot/mickbot.py:MickBot`.

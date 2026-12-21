@@ -66,7 +66,7 @@ class MickBot:
     obs_version = 2
 
     def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = False,
-                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True, edge: float = 3.0, disc_dodge: int = 2, edge_cone: int = 1, edge_d: float = 8.0, portal: int = 2, zone_m: float = 2.0, evade: str = "", evade_d: float = 4.2, evade_dash: float = 1.5, swing_reach: float = 0.5, zone_slam: int = 0) -> None:
+                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True, edge: float = 3.0, disc_dodge: int = 2, edge_cone: int = 1, edge_d: float = 8.0, portal: int = 2, zone_m: float = 2.0, evade: str = "back", evade_d: float = 4.2, evade_dash: float = 1.5, swing_reach: float = 0.5, zone_slam: int = 0, bound_m: float = 1.0) -> None:
         self.reach = float(reach)
         self.close_reach = float(close_reach)  # centre-to-centre distance a slash surely hits (lunge + range)
         self.parry_t = float(parry_t)
@@ -83,6 +83,10 @@ class MickBot:
         # 2 = + walk through a portal when that is the short way to the target, 0 = off
         self.portal = int(portal)
         self.zone_slam = int(zone_slam)
+        # the arena boundary kills after 3 s outside it even before sudden death, and Rooms / Maze have floor beyond it
+        # (mick_loop 50m/600019: a clash knocked us over the line and we wandered outside until the timer, 22 of 83
+        # losses to 50m / ft7 / ft5): stay this far inside it at all times (0 = only in sudden death)
+        self.bound_m = float(bound_m)
         self.swing_reach = float(swing_reach)  # sudden death, >= 0: only swing back at a dash whose line passes within SLAM_R + this
         self.evade, self.evade_d = str(evade), float(evade_d)
         self.evade_dash = float(evade_dash)  # not a swing within this long after their dash: a dash-slash reaches us (nets)
@@ -776,14 +780,16 @@ class MickBot:
         zone_m of the live edge gets its component across that edge turned inward."""
         half = self.size * 0.5
         lo, hi = o[271:273] * half, o[273:275] * half
-        if o[275] < 0.5 and float(np.min((hi - lo) / self.size)) > 0.97:
+        shrunk = o[275] > 0.5 or float(np.min((hi - lo) / self.size)) < 0.97
+        if not shrunk and self.bound_m <= 0.0:
             return stick
-        r = self._route(o)
-        if r[0] > 0.5 and r[3] > 1e-4 and float(np.linalg.norm(r[1:3])) > 1e-6:
-            self.stats["zone_route"] = self.stats.get("zone_route", 0) + 1
-            return _n(r[1:3])
+        if shrunk:
+            r = self._route(o)
+            if r[0] > 0.5 and r[3] > 1e-4 and float(np.linalg.norm(r[1:3])) > 1e-6:
+                self.stats["zone_route"] = self.stats.get("zone_route", 0) + 1
+                return _n(r[1:3])
         pos = o[0:2] * half
-        m = np.minimum(self.zone_m if o[275] > 0.5 else 0.6 * self.zone_m, 0.3 * (hi - lo))
+        m = np.minimum((self.zone_m if o[275] > 0.5 else 0.6 * self.zone_m) if shrunk else self.bound_m, 0.3 * (hi - lo))
         s = np.array(stick, np.float32)
         hit = False
         for k in (0, 1):
