@@ -105,7 +105,17 @@ def adopt_bot_throws(sim: SimCore, pa: dict, b: dict, snap_before_ids: set[int],
             # (set by the throw; the damage/shield trigger rule clears it from the next step on).
             # 13_r47_LevelMaze(002612) t408: the owner moves away, the disc never enters its
             # DamageCollider (1.754 wu > 1.71) and homes on four ticks.
-            df["can_home"] = bool(sim.get_boomerang_state(int(fresh[0]["slot"])).get("can_home", False))
+            st0 = sim.get_boomerang_state(int(fresh[0]["slot"]))
+            df["can_home"] = bool(st0.get("can_home", False))
+            # A throw that clashed with another disc on its spawn tick is recorded with
+            # just_deflected already set; debug_set_boomerang clears the flag, and the owner's
+            # catch kick (wasJustDeflected) on the next tick was lost
+            # (13_r27_LevelMaze(002202) t323/t324: push 34230 on the catch).
+            if d.get("just_deflected"):
+                df["was_just_deflected"] = True
+                df["was_just_deflected_timer"] = (
+                    float(st0.get("was_just_deflected_timer", 0.0)) if st0.get("was_just_deflected") else 0.15
+                )
             sim.debug_set_boomerang(int(fresh[0]["slot"]), owner, "Throwing", df)
     # Projectile.cs:450-457: if a bot's freshly adopted disc clashed immediately on spawn with an
     # enemy disc (both flipped just_deflected=True on tick b), seed close-owner deflect immunity.

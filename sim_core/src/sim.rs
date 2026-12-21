@@ -1228,10 +1228,24 @@ impl SimWorld {
                 // PlayerInput.Update (PlayerInput.cs:123-145): a tap re-pressed in the same frame
                 // runs Aim() after ThrowDisc with HasDiscs == 0, so aimTimer keeps its value and the
                 // held button does not start a retrieve (r2_LevelMaze t648-649).
+                // The recorded aimTimer still gains this frame's dt (60/60 Dec 17 tr+th+tf frames,
+                // all with a throw): the hold was never interrupted, so Aim() counted the frame
+                // while the disc was in hand. Without it the timer runs one frame late and IsAiming
+                // (aimMoveLag = 1 on release) is missed (17_r4_LevelMaze(002647) t451-453).
                 let keep = self.players[idx].tap_repress;
+                let had_disc = self.players[idx].boomerangs_held > 0 || throw_try == Some(true);
                 let ct = self.players[idx].charge_timer;
                 self.stop_aiming(idx, move_mag, false);
                 if keep {
+                    let mut ct = ct;
+                    if had_disc && self.players[idx].retrieve_charge == 0.0 {
+                        let mult = if caffeinated {
+                            self.constants.powerups.caffeinated.charge_speed_multiplier
+                        } else {
+                            1.0
+                        };
+                        ct += update_dt * self.players[idx].time_scaler * mult;
+                    }
                     self.players[idx].charge_timer = ct.max(1e-6);
                 }
             }
@@ -3402,6 +3416,8 @@ impl SimWorld {
             // live in Box2D for all other triggers on this same physics step. OnTriggerEnter2D is
             // enter-only (tracked in slash_disc_touch_mask).
             let mut post_slash_deflect_owners: u8 = 0;
+            // Velocity a plain (not full-charge) disc parry gave this swinger in this pass.
+            let mut parry_vel: Option<(f32, f32)> = None;
             for b_idx in 0..MAX_BOOMERANGS {
                 if !self.players[idx].alive {
                     break;
@@ -3484,6 +3500,8 @@ impl SimWorld {
                         }
                     }
                     let prev_parries = self.players[idx].parries;
+                    let parry_full_charge = self.boomerangs[b_idx].aim_power >= 1.0;
+                    let parry_events_before = self.events.len();
                     if let Some(deflect_ow) = self.parry_boomerang(idx, b_idx) {
                         if parry_before_slash && !slash_before_parry && self.players[deflect_ow].alive {
                             self.players[deflect_ow].deflected_player_timers[idx] =
@@ -3495,6 +3513,11 @@ impl SimWorld {
                     // Tick t-1 Physics2D.Step() parry runs BEFORE tick t's Actor.Update()
                     // CooldownAttack(), so apply one Update frame decrement to slash_cd
                     // (Maze r33 t678: acd = 0.15 - 1/60 = 0.133).
+                    if !parry_full_charge
+                        && self.events[parry_events_before..].iter().any(|e| e.event_type == "parry")
+                    {
+                        parry_vel = Some((self.players[idx].vx, self.players[idx].vy));
+                    }
                     if self.players[idx].parries > prev_parries && update_dt > 0.0 {
                         let ts = self.players[idx].time_scaler;
                         self.players[idx].slash_cd =
@@ -3623,6 +3646,16 @@ impl SimWorld {
                         self.players[idx].vx = 0.0;
                         self.players[idx].vy = 0.0;
                         self.start_pushback(idx, -ux * 24.0 * ts_a, -uy * 24.0 * ts_a, 0.4, 0.4);
+                        // A swing that also parried a disc in this step: the game ran the shield
+                        // recoil first and the parry's `velocity = Reflect(velocityStored, n)`
+                        // (Actor.cs:1892) last in all 3 recorded cases (13_r27_LevelMaze t150,
+                        // 13_r10_LevelMaze(001832) t186, 17_r15_LevelMaze(001218) t121 whose
+                        // triggers list ShieldCollider before Disc): the recoil's push fields
+                        // stay, its velocity reset and AddForce do not.
+                        if let Some((pvx, pvy)) = parry_vel {
+                            self.players[idx].vx = pvx;
+                            self.players[idx].vy = pvy;
+                        }
                     }
                     // Player.OnDamageColliderTriggered (Player.cs:2246): shielded players never take
                     // DamageCollider hits.
@@ -3894,7 +3927,10 @@ impl SimWorld {
         let cast_ox = px - dir_x * (0.1 / d);
         let cast_oy = py - dir_y * (0.1 / d);
         let mut dist = spawn_dist;
-        if let Some(hit) = self.circle_cast_obstacles_only(
+        // Physics2D.CircleCast (Player.cs:1750), same obstacleLayer cast as ThrowDisc: the Box2D
+        // TOI centroid sits 0.005 wu deeper than geometric contact (17_r7_LevelMaze(001423) t233:
+        // spawn 0.2603 wu out, not 0.2481; the disc then stops 0.012 wu further along the wall).
+        if let Some(hit) = self.toi_cast_obstacles_only(
             cast_ox,
             cast_oy,
             DISC_TRIGGER_R_WU / d,
@@ -5028,7 +5064,12 @@ impl SimWorld {
         // entry portal across the arena hit a far-away shield).
         let mut cast_start = start_pos;
 
+        // Disc.FixedUpdate runs in spawn order (Dec 17 `disc_fixed_order`: 16392/16392 ticks
+        // with distinct spawn ticks), not pool-slot order: a throw into a freed lower slot
+        // still runs after the older discs (13_r27_LevelMaze t323: the older disc casts into
+        // the just-thrown one and keeps its pre-clash moveAmount, Projectile.cs:276).
         let mut disc_order: [usize; MAX_BOOMERANGS] = core::array::from_fn(|i| i);
+        disc_order.sort_by_key(|&i| (!self.boomerangs[i].active, self.boomerangs[i].id));
         if let Some(id_order) = self.debug_disc_fixed_order.take() {
             let mut ordered = [0usize; MAX_BOOMERANGS];
             let mut used = [false; MAX_BOOMERANGS];
@@ -5341,7 +5382,13 @@ impl SimWorld {
                         let is_exp = b.explosive;
                         b.throw_timer = b.throw_duration;
                         b.throw_strength = 0.0;
-                        if is_exp || !owner_alive {
+                        // Disc.EndThrow (Disc.cs:916-939) starts the return whether or not the owner
+                        // is alive (canReturn is only false for explosives); a dead owner's disc
+                        // goes Free in the Disc.Update after this FixedUpdate, with freeStrength
+                        // from the velocity this tick's drag leaves (the !owner_alive check at the
+                        // top of the next tick; 15_r3_LevelMaze(004801) t220-222: Throwing,
+                        // Returning, Free, added speed 0.832 not 0.873 wu/s).
+                        if is_exp || owner_idx >= NUM_PLAYERS {
                             self.start_freeform(b_idx, 0.0, false);
                         } else {
                             let bm = &mut self.boomerangs[b_idx];
