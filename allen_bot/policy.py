@@ -92,6 +92,7 @@ class GridEncoder(nn.Module):
 
 
 GRID_DIM_ = PATH_START - GRID_START
+GRID_EMB_DIM = 128 + 64  # GridEncoder.out_dim
 
 
 def ckpt_has_path(sd_or_path) -> bool:
@@ -234,8 +235,14 @@ class PrivilegedObsV2Encoder(nn.Module):
         priv_dim: int = PRIV_TOTAL_DIM,
         self_w: int = SELF_W,
         depth: int = DEPTH,
+        grid_mode: str = "own",
     ):
         super().__init__()
+        if grid_mode not in ("own", "actor", "none"):
+            raise ValueError(f"grid_mode={grid_mode!r}")
+        # D85: "own" = the critic's own conv grid encoder; "actor" = it reads the actor's grid embedding (no gradient,
+        # no conv backward for the critic); "none" = no map grid (privileged state only)
+        self.grid_mode = grid_mode
         self.obs_dim = obs_dim
         self.priv_dim = priv_dim
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
@@ -262,14 +269,16 @@ class PrivilegedObsV2Encoder(nn.Module):
         self.disc_enc = EntityEncoder(disc_in, emb)
         self.self_enc = nn.Sequential(layer(self_in, self_w), nn.GELU())
         trunk_in = self_w + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
+        self.grid = self.grid and grid_mode != "none"
         if self.grid:  # D51: grid embedding is the LAST trunk input (zero columns on warm start)
-            self.grid_enc = GridEncoder()
-            trunk_in += self.grid_enc.out_dim
+            if grid_mode == "own":
+                self.grid_enc = GridEncoder()
+            trunk_in += GRID_EMB_DIM
         if self.path:  # D58: route-to-zone vector, after the grid embedding (zero columns on warm start)
             trunk_in += PATH_DIM
         self.trunk = make_trunk(trunk_in, hidden, depth)
 
-    def forward(self, obs: torch.Tensor, priv: torch.Tensor) -> torch.Tensor:
+    def forward(self, obs: torch.Tensor, priv: torch.Tensor, grid_emb: torch.Tensor | None = None) -> torch.Tensor:
         obs = obs.float()
         priv = priv.float()
         B = obs.shape[0]
@@ -305,7 +314,7 @@ class PrivilegedObsV2Encoder(nn.Module):
         near = torch.cat([opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
         x = torch.cat([self.self_enc(me_cat), opp_pool, disc_pool, near], dim=-1)
         if self.grid:
-            x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_])], dim=-1)
+            x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_]) if self.grid_mode == "own" else grid_emb], dim=-1)
         if self.path:
             x = torch.cat([x, obs[:, PATH_START:PATH_START + PATH_DIM]], dim=-1)
         return self.trunk(x)
@@ -313,8 +322,9 @@ class PrivilegedObsV2Encoder(nn.Module):
 
 class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
-                 emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH):
+                 emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = "own"):
         super().__init__()
+        self.critic_grid = critic_grid if critic_priv_dim > 0 else "own"
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
@@ -323,7 +333,8 @@ class AllenPolicy(nn.Module):
         self.actor_enc = ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
         self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in ACTION_NVEC])
         if self.critic_priv_dim > 0:
-            self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim, **ak)
+            self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim,
+                                                                  grid_mode=self.critic_grid, **ak)
         else:
             self.critic_enc = ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
         self.critic_head = layer(hidden, 1, std=1.0)
@@ -332,7 +343,12 @@ class AllenPolicy(nn.Module):
     def from_checkpoint(cls, sd_or_path, obs_dim: int, critic_priv_dim: int = 0, device="cpu", actor_only: bool = False):
         """D50: build a policy whose width/depth match the checkpoint, then load it."""
         sd = torch.load(sd_or_path, map_location=device, weights_only=True) if isinstance(sd_or_path, (str, bytes)) or hasattr(sd_or_path, "__fspath__") else sd_or_path
-        pol = cls(obs_dim=obs_dim, critic_priv_dim=critic_priv_dim, **arch_from_state_dict(sd)).to(device)
+        cg = "own"  # D85: which map-grid input the saved critic used
+        if critic_priv_dim > 0 and "critic_enc.trunk.0.weight" in sd and "critic_enc.grid_enc.near.0.weight" not in sd \
+                and "actor_enc.grid_enc.near.0.weight" in sd:
+            same = sd["critic_enc.trunk.0.weight"].shape[1] == sd["actor_enc.trunk.0.weight"].shape[1]
+            cg = "actor" if same else "none"
+        pol = cls(obs_dim=obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=cg, **arch_from_state_dict(sd)).to(device)
         if actor_only:
             pol.load_actor_state_dict(sd)
         else:
@@ -429,7 +445,11 @@ class AllenPolicy(nn.Module):
         if self.critic_priv_dim > 0:
             if priv is None:
                 raise ValueError("Privileged critic requires `priv` tensor")
-            h = self.critic_enc(obs, priv)
+            ge = None
+            if self.critic_grid == "actor" and self.critic_enc.grid:  # D85: forward only, never trains the actor
+                with torch.no_grad():
+                    ge = self.actor_enc.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_].float())
+            h = self.critic_enc(obs, priv, ge)
         else:
             h = self.critic_enc(obs)
         return self.critic_head(h).squeeze(-1)

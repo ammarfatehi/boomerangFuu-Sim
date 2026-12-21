@@ -383,6 +383,8 @@ def main() -> None:
     ap.add_argument("--update-epochs", type=int, default=4)
     ap.add_argument("--critic-extra-epochs", type=int, default=2)
     ap.add_argument("--minibatch-size", type=int, default=4096)
+    ap.add_argument("--critic-grid", choices=("own", "actor", "none"), default="own",
+                    help="D85 critic map input: own conv encoder | the actor's grid embedding (no gradient) | none")
     ap.add_argument("--clip-coef", type=float, default=0.2)
     ap.add_argument("--ent", type=float, default=0.001)
     ap.add_argument("--gamma", type=float, default=0.998)
@@ -524,7 +526,9 @@ def main() -> None:
     else:
         arch = {"hidden": HIDDEN}
     print("arch", arch, flush=True)
-    policy = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim, **arch).to(device)
+    policy = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=args.critic_grid, **arch).to(device)
+    if torch.device(device).type == "mps":  # D85: conv backward is ~2.5x faster in this layout on Apple GPUs (same math)
+        policy.to(memory_format=torch.channels_last)
     actor_opt = torch.optim.Adam(policy.actor_parameters(), lr=args.lr, eps=1e-5)
     critic_opt = torch.optim.Adam(policy.critic_parameters(), lr=args.critic_lr, eps=1e-5)
 
