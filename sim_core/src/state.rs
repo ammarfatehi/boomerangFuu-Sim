@@ -885,6 +885,9 @@ pub struct SimWorld {
     /// Per disc slot: its last parry came from a Box2D callback (the previous physics step), not
     /// from the disc's own FixedUpdate cast.
     pub disc_parry_in_callback: [bool; MAX_BOOMERANGS],
+    /// Per player: (MeleeCollider, DisarmCollider) state a FixedUpdate-phase disc parry ended this
+    /// tick. The collider itself stays enabled until the next Update, i.e. through the physics step.
+    pub swing_kept_by_parry: [(bool, bool); NUM_PLAYERS],
     /// Shield-hit pushback (direction * 60) a slash gave each player in this tick's callback phase;
     /// a melee clash later in the same phase re-applies it (the shield callback runs after it).
     pub tick_shield_push: [Option<(f32, f32)>; NUM_PLAYERS],
@@ -986,6 +989,7 @@ impl SimWorld {
             disc_synced: false,
             in_callback_phase: false,
             disc_parry_in_callback: [false; MAX_BOOMERANGS],
+            swing_kept_by_parry: [(false, false); NUM_PLAYERS],
             tick_shield_push: [None; NUM_PLAYERS],
             disc_portal_touch: [false; MAX_BOOMERANGS],
             disc_squished: [false; MAX_BOOMERANGS],

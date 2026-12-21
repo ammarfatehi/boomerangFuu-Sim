@@ -633,15 +633,23 @@ def locked_snap_dir(pa: dict, pb: dict) -> tuple[float, float] | None:
     if not pb.get("is_bot") or pb.get("_controlled") or pb.get("state") != "Alive" or pa.get("state") != "Alive":
         return None
     inp = pb.get("inp", {})
-    if pb.get("is_stunned") and pa.get("is_stunned") and inp.get("d") and not pa.get("inp", {}).get("d") \
+    locked = not pa.get("can_rotate", True) and not pb.get("can_rotate", True)
+    if ((pb.get("is_stunned") and pa.get("is_stunned")) or locked) and inp.get("d") and not pa.get("inp", {}).get("d") \
             and pb.get("can_dash", True) and not pb.get("is_dashing"):
         # A stunned bot keeps canDash: AI.Dash (AI.cs:712-716) passes IsDashSafe, snaps to the dash
         # direction and writes it to inputMove (a unit vector, unlike the pathing stick) before
         # Actor.Dash refuses. The stun slerp then turns back, so the facing barely moves
-        # (17_r7_LevelMaze t371: 297.13 -> 297.00 deg between steps of -9 and -7 deg).
+        # (17_r7_LevelMaze t371: 297.13 -> 297.00 deg between steps of -9 and -7 deg). Same for a
+        # lunge-locked bot dashing along its own facing: no turn to see, but RotateSnapTo's
+        # ForgetPreviousTransforms still pins the position (13_r20_LevelMaze(002039) t150: the
+        # record sits at the f = 0.82 interpolated point, 0.073 wu back).
         m = (float(inp.get("mx", 0.0) or 0.0), float(inp.get("my", 0.0) or 0.0))
         ml = math.hypot(*m)
-        if abs(ml - 1.0) < 2e-3:
+        up = pb.get("up")
+        # Lunge-locked: nothing turns the player back, so after the snap the facing IS the dash
+        # direction; a press that AI.Dash rejected (IsDashSafe) leaves it elsewhere.
+        faces = up is not None and abs(up[0] * m[1] - up[1] * m[0]) < 0.01 * max(ml, 1e-6) and up[0] * m[0] + up[1] * m[1] > 0.0
+        if abs(ml - 1.0) < 2e-3 and (pb.get("is_stunned") or faces):
             return (m[0] / ml, m[1] / ml)
     if pa.get("can_rotate", True) or pb.get("can_rotate", True):
         return None

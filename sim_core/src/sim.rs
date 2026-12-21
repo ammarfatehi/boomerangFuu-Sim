@@ -283,7 +283,16 @@ impl SimWorld {
         let mut swing_live = [(false, false); NUM_PLAYERS];
         for (i, sl) in swing_live.iter_mut().enumerate() {
             *sl = (self.is_player_slash_active(i), self.is_player_disarm_active(i));
+            // A disc parried outside the callback phase (the swing's first physics step, booked by
+            // step_boomerangs) zeroes meleeTimer, but Actor.Update only disables the collider next
+            // frame: the same step's other contacts still fire (13_r15_LevelMaze(001934) t337-338:
+            // parry on the attack's first tick, Switch (3) triggered by the same swing).
+            if self.players[i].alive {
+                sl.0 |= self.swing_kept_by_parry[i].0;
+                sl.1 |= self.swing_kept_by_parry[i].1;
+            }
         }
+        self.swing_kept_by_parry = [(false, false); NUM_PLAYERS];
 
         // 1c. Trigger callbacks from the previous physics step land before this tick's Update()
         // and movement: active MeleeCollider / DisarmCollider checks (prop break, parry, shield
@@ -3391,6 +3400,17 @@ impl SimWorld {
                 if target_idx == idx || !self.players[target_idx].alive {
                     continue;
                 }
+                // Contact bookkeeping, as for the MeleeCollider: an invulnerable victim's Enter is
+                // rejected, and once it turns vulnerable inside the collider the disarm comes from
+                // OnDamageColliderStay, which consumes the latch: one GetDisarmed, not two
+                // (13_r41_LevelMaze(002452) t220-223: invulnerable to t220, single disarm t222).
+                let dis_touch_now = self.is_in_disarm_polygon(idx, self.players[target_idx].x, self.players[target_idx].y, damage_r);
+                let dis_touched_before = self.players[idx].slash_touch_mask & (1u8 << target_idx) != 0;
+                if dis_touch_now {
+                    self.players[idx].slash_touch_mask |= 1u8 << target_idx;
+                } else {
+                    self.players[idx].slash_touch_mask &= !(1u8 << target_idx);
+                }
                 if self.players[idx].slash_hit_players_mask & (1 << target_idx) != 0 {
                     // Actor.OnDamageColliderStay (Actor.cs:1772-1776): a DisarmCollider still inside the
                     // victim's DamageCollider on a later step consumes the latched justBecomeVulernable
@@ -3434,6 +3454,9 @@ impl SimWorld {
                     // speed (scripted_physics recordings, 10 of 10). Only the victim side applies, and
                     // each target is hit once per swing (OnTriggerEnter2D).
                     self.players[idx].slash_hit_players_mask |= 1 << target_idx;
+                    if dis_touched_before {
+                        self.players[target_idx].just_vulnerable = 0;
+                    }
 
                     // Target GetDisarmed (Actor.cs:1729, 2632-2655, Player.cs:2209-2222)
                     let had_weapon = self.players[target_idx].boomerangs_held > 0;
@@ -3700,6 +3723,10 @@ impl SimWorld {
     fn parry_boomerang(&mut self, player_idx: usize, boom_idx: usize) -> Option<usize> {
         self.boomerangs[boom_idx].parry_tick = Some(self.tick);
         self.disc_parry_in_callback[boom_idx] = self.in_callback_phase;
+        if !self.in_callback_phase {
+            self.swing_kept_by_parry[player_idx] =
+                (self.is_player_slash_active(player_idx), self.is_player_disarm_active(player_idx));
+        }
         let mut deflect_owner: Option<usize> = None;
         let d = self.world_scale();
         let px = self.players[player_idx].x;
@@ -5533,7 +5560,15 @@ impl SimWorld {
             let by = self.boomerangs[b_idx].y;
             // Projectile.DisableColliderForOneFrame after a parry (Projectile.cs:700-705)
             let since_parry = self.boomerangs[b_idx].parry_tick.map(|t| self.tick.saturating_sub(t));
-            let parry_catch_ok = !matches!(since_parry, Some(0) | Some(2));
+            // A parry booked by the disc's own FixedUpdate cast (not a Box2D callback) happened one
+            // physics step later than a callback parry of the same tick, and its second-tick cast
+            // catches (13_r15_LevelMaze(001934): cast parry t337, owner cast catch t339).
+            let parry_catch_ok = !matches!(since_parry, Some(0) | Some(2))
+                || (since_parry == Some(2) && !self.disc_parry_in_callback[b_idx])
+                // A callback parry belongs to the previous physics step: this tick's cast is the
+                // kicked disc's first, and it can run straight into its owner's PickupCollider
+                // (13_r33_LevelMaze(002317): parried and caught 2.4 wu away on record t434).
+                || (since_parry == Some(0) && self.disc_parry_in_callback[b_idx]);
             let parry_sweep_only = since_parry == Some(1);
             if self.boomerangs[b_idx].can_be_picked_up
                 && !self.boomerangs[b_idx].explosive
@@ -5556,9 +5591,12 @@ impl SimWorld {
                             && self.players[p_idx].boomerangs_held
                                 < self.players[p_idx].max_boomerangs.max(2)
                         {
-                            let dist = ((self.players[p_idx].x - bx).powi(2)
-                                + (self.players[p_idx].y - by).powi(2))
-                            .sqrt();
+                            // The PickupCollider trigger fired in the previous physics step, at the
+                            // tick-start position: an Update-phase RotateSnapTo pin (the AI turning
+                            // as it picks the disc up) must not move the player out of range
+                            // (13_r8_LevelMaze(001810) t337: 2.119 wu at tick start, 2.214 pinned).
+                            let (ppx, ppy) = pre_update_pos[p_idx];
+                            let dist = ((ppx - bx).powi(2) + (ppy - by).powi(2)).sqrt();
                             if dist <= pickup_r {
                                 picked_by = Some(p_idx);
                                 break;

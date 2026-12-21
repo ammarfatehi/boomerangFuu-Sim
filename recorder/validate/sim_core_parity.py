@@ -703,6 +703,20 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
                             just_vuln[tk_][i_] = True
                     jv[i_] = False
                     jv_known[i_] = True
+            if not has_trig_ and ti_ > 0 and pp_ is not None and not jv[i_] and not jv_known[i_] \
+                    and p_.get("is_stunned") and pp_.get("is_stunned") \
+                    and abs(float(p_.get("push_duration", 0.0)) - 0.5) < 1e-3 \
+                    and abs(float(pp_.get("push_duration", 0.0)) - 0.5) < 1e-3 \
+                    and float(pp_.get("push_timer", 0.0)) > 0.45 \
+                    and float(p_.get("push_timer", 0.0)) >= float(pp_.get("push_timer", 0.0)) - 1e-4 \
+                    and math.hypot(float(p_["push_dir"][0]) - float(pp_["push_dir"][0]),
+                                   float(p_["push_dir"][1]) - float(pp_["push_dir"][1])) > 1e-3:
+                # No trigger log: the stay re-fire of a DisarmCollider shows as GetDisarmed's 0.5 s
+                # pushback restarted on the very next record from a new direction, so the latch was
+                # set before the recording started (13_r51_LevelMaze(003507) t165/166).
+                for tk_ in range(life0[i_], ti_):
+                    just_vuln[tk_][i_] = True
+                jv_known[i_] = True
             just_vuln[ti_][i_] = jv[i_]
             # Consume on any unshielded stay tick inside an active melee collider (matches OnDamageColliderStay)
             if jv[i_] and not p_.get("is_shielded") and ti_ > 0:
