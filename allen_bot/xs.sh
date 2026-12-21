@@ -5,6 +5,8 @@
 #        -> field_eval.py (round win rate vs the real field). Everything lands in runs/xs/NAME/.
 # Env knobs: POOL ("ckpt.pt mickbot ..."), POOLW ("--pool-weights ..."), INIT, ENVS, WORKERS, T, MB, EPOCHS,
 #            CRITIC_EXTRA, ENT, LR, KL, ARENAS, EXTRA (extra train_ppo args), GATE_OPP, SKIP_EVAL=1.
+# Tuned 2026-12-21 (D84): T=16 (update twice as often) beat T=32 on both machines; target-kl 0.02/0.04 and
+# 1 or 4 epochs on the Mac were worse. Single 6-minute runs vary by about +-0.1 in win rate.
 # Run from the repo root with the venv active. Machine defaults: Mac = 6 workers, 2 epochs (slow GPU step,
 # fast cores); Linux/WSL = 8 workers, 4 epochs (fast GPU step, slower cores, 12 GB WSL cap).
 set -u
@@ -26,7 +28,7 @@ python -m allen_bot.train_ppo --total "$TOTAL" --out "$D" --no-resume ${INIT:+--
   --reward kill=1.0 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0.1 \
   --ent "${ENT:-0.01}" --lr "${LR:-3e-4}" --target-kl "${KL:-0.01}" --gamma 0.998 --frame-skip 2 --privileged-critic \
   --snapshot-prob 1.0 --pool-ckpts $POOL $POOLW --snapshot-every 1000000000000 \
-  --active-players 2 --learner-seats 1 --envs "$ENVS" --workers "$WORKERS" --num-steps "${T:-32}" \
+  --active-players 2 --learner-seats 1 --envs "$ENVS" --workers "$WORKERS" --num-steps "${T:-16}" \
   --minibatch-size "${MB:-1024}" --update-epochs "$EPOCHS" --critic-extra-epochs "$CRITIC_EXTRA" \
   --save-every-steps 1000000 --eval-every-steps 1000000000 ${EXTRA:-} > "$D/train.log" 2>&1
 rc=$?; echo "train rc=$rc"; [ $rc -ne 0 ] && { tail -5 "$D/train.log"; exit $rc; }
