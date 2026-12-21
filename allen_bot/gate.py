@@ -1,10 +1,13 @@
 """Correctness gate (D83): the same net vs the same opponent must score the same inside the training env
 and in the real tournament harness (`tournament.backends.SimBackend`, the code the event ran).
 
-Usage: python -m allen_bot.gate CKPT.pt OPP [--episodes 600] [--procs 8] [--greedy] [--tol 0.07]
+Usage: python -m allen_bot.gate CKPT.pt OPP [--episodes 800] [--procs 8] [--greedy] [--tol 0.07]
   OPP: mickbot | juker | another checkpoint (.pt). 1v1, maps from ALLEN_ARENAS.
-Prints one JSON line per side and a verdict. Exit code 1 when the two win rates differ by more than
-`tol` (and more than their combined 95% interval): the training env is then not measuring the real game.
+Prints one JSON line per side and a verdict. Exit code 1 when the training env is not measuring the real game:
+win rate (overall, per half of the map, per map), draw rate or round length differ by more than a floor (`tol` for
+overall / halves) and by more than sampling noise. The halves are compared separately because an average can hide a one-sided error (D83: 49% vs 21%):
+the harness's seat 0 starts at spawn points 0/1 and seat 1 at 2/3; the training learner is always player 0, so it
+plays half its games with `seat_swap=0` (points 0/1) and half with `seat_swap=1` (points 2/3).
 """
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ import numpy as np
 
 
 def _train_side(args):
-    ck, opp, episodes, seed, greedy, envs = args
+    ck, opp, episodes, seed, greedy, envs, side = args
     import torch
 
     torch.set_num_threads(1)
@@ -31,7 +34,7 @@ def _train_side(args):
 
     g, p = ckpt_has_grid(ck), ckpt_has_path(ck)
     env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2,
-                      oob_feats=True, grid_feats=g, path_feats=p)
+                      oob_feats=True, grid_feats=g, path_feats=p, seat_swap=float(side))
     env.shaping_scale = 0.0
     pa = AllenPolicy.from_checkpoint(ck, obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim, device="cpu")
     pa.eval()
@@ -40,21 +43,26 @@ def _train_side(args):
     env.pool, env.snapshot_prob = pool, 1.0
     for e in range(envs):
         env._draw_opponents(e)
-    env.pop_infos()
-    obs = env.reset(seed)
+    env._refresh_features(np.ones(env.num_agents, bool))
+    obs = env.learner_obs()
     gen = torch.Generator().manual_seed(seed)
-    infos, steps, skip = [], 0, envs  # the first episode of every env started before the pool was set
+    # A fixed number of games per env: "the first N games to finish" would over-count short games.
+    quota = math.ceil(episodes / envs)
+    done, infos, steps = np.zeros(envs, int), [], 0
     with torch.no_grad():
-        while len(infos) < episodes + skip and steps < 400000:
+        while done.min() < quota and steps < 400000:
             lg = pa.actor_logits(torch.as_tensor(obs))
             if greedy:
                 act = torch.stack([x.argmax(-1) for x in lg], -1)
             else:
                 act = torch.stack([torch.multinomial(torch.softmax(x, -1), 1, generator=gen)[:, 0] for x in lg], -1)
             obs, *_ = env.step(act.numpy())
-            infos += env.pop_infos()
+            for i in env.pop_infos():
+                if done[i["env"]] < quota:
+                    infos.append(i)
+                done[i["env"]] += 1
             steps += 1
-    return [(i["win"], i.get("draw", 0.0), i.get("ticks", 0), i["kills"], i.get("throws", 0.0), i["arena"]) for i in infos[skip:skip + episodes]]
+    return [(i["win"], i.get("draw", 0.0), i.get("ticks", 0), i["kills"], side, i["arena"], i.get("throws", 0.0)) for i in infos]
 
 
 _H: dict = {}
@@ -67,17 +75,22 @@ def _harness_side(args):
 
     if "be" not in _H:
         _H["be"] = {}
-    arena = arenas[k % len(arenas)]
-    be = _H["be"].setdefault(arena, SimBackend(record_replays=False))
-    me = AllenBotV2(weights_path=npz, seed=seed, greedy=greedy)
-    if opp == "mickbot":
-        from allen_bot.mickbot import MickBot
-        ob = MickBot(seed=seed + 101)
-    elif opp == "juker":
-        from allen_bot.juker import Juker
-        ob = Juker(seed=seed + 101)
-    else:
-        ob = AllenBotV2(weights_path=opp, seed=seed + 101)  # pool nets act greedily in training too
+    arena = arenas[(k // 2) % len(arenas)]  # both seats on every map
+    if arena not in _H["be"]:
+        _H["be"][arena] = SimBackend(record_replays=False)
+    be = _H["be"][arena]
+    if "me" not in _H:  # one build per process: map setup (0.3-0.9 s) is cached inside the bots
+        _H["me"] = AllenBotV2(weights_path=npz, greedy=greedy)
+        if opp == "mickbot":
+            from allen_bot.mickbot import MickBot
+            _H["ob"] = MickBot()
+        elif opp == "juker":
+            from allen_bot.juker import Juker
+            _H["ob"] = Juker()
+        else:
+            _H["ob"] = AllenBotV2(weights_path=opp)  # pool nets act greedily in training too
+    me, ob = _H["me"], _H["ob"]
+    me.seed, ob.seed = seed, seed + 101  # reset() at round start reseeds from this
     seat = k % 2
     agents = [me, ob] if seat == 0 else [ob, me]
     r = be.play_round(agents, arena, seed)
@@ -88,16 +101,52 @@ def _ci(p: float, n: int) -> float:
     return 1.96 * math.sqrt(max(p * (1 - p), 1e-9) / max(n, 1))
 
 
+def _row(label: str, R: list, arenas: list[str], **kw) -> dict:
+    X = np.asarray([x[:5] for x in R], float)
+    sel = lambda m: X[m, 0].mean() if m.any() else float("nan")
+    ar = np.asarray([x[5] for x in R])
+    w = X[:, 0].mean()
+    return dict(side=label, **kw, n=len(X), win=round(w, 3), ci95=round(_ci(w, len(X)), 3), draw=round(X[:, 1].mean(), 3),
+                ticks=round(X[:, 2].mean(), 1), kills=round(X[:, 3].mean(), 3),
+                win_seat0=round(sel(X[:, 4] == 0), 3), win_seat1=round(sel(X[:, 4] == 1), 3),
+                per_arena={a: round(float(sel(ar == a)), 3) for a in arenas})
+
+
+def verdict(T: list, H: list, tol: float) -> list[tuple[str, float, float, float, bool]]:
+    """(check, training value, harness value, allowed gap, ok). The noise bands are 2.6 (3 per map) standard errors of the
+    difference, because one gate run makes about ten comparisons."""
+    t, h = np.asarray([x[:5] for x in T], float), np.asarray([x[:5] for x in H], float)
+    at, ah = np.asarray([x[5] for x in T]), np.asarray([x[5] for x in H])
+    out = []
+
+    def check(name, x, y, floor, z):
+        if len(x) < 10 or len(y) < 10:
+            return
+        lim = max(floor, z * math.sqrt(x.var() / len(x) + y.var() / len(y)))
+        out.append((name, float(x.mean()), float(y.mean()), lim, bool(abs(x.mean() - y.mean()) <= lim)))
+
+    check("win", t[:, 0], h[:, 0], tol, 2.6)
+    for s in (0, 1):
+        check(f"win seat{s}", t[t[:, 4] == s, 0], h[h[:, 4] == s, 0], tol, 2.6)
+    for m in sorted(set(at) & set(ah)):
+        check(f"win {m}", t[at == m, 0], h[ah == m, 0], 0.10, 3.0)
+    check("draw", t[:, 1], h[:, 1], 0.03, 2.6)
+    check("ticks", t[:, 2], h[:, 2], 0.05 * h[:, 2].mean(), 2.6)
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("ckpt")
     ap.add_argument("opp")
-    ap.add_argument("--episodes", type=int, default=600)
+    ap.add_argument("--episodes", type=int, default=800, help="games per side (half from each half of the map)")
     ap.add_argument("--procs", type=int, default=8)
     ap.add_argument("--greedy", action="store_true")
     ap.add_argument("--tol", type=float, default=0.07)
     ap.add_argument("--seed", type=int, default=20261221)
     a = ap.parse_args()
+    os.environ.setdefault("ALLEN_BIAS_DIR", "1")  # the deployed route input (submission_v2); xs.sh trains with it
+    os.environ.setdefault("ALLEN_ARENAS", "rooms,maze,enclosed")
     from allen_bot.submission_v2 import export
 
     tmp = tempfile.mkdtemp()
@@ -107,25 +156,24 @@ def main() -> int:
     if a.opp.endswith(".pt"):
         opp_h = os.path.join(tmp, "opp.npz")
         export(a.opp, opp_h)
-    arenas = [x.strip() for x in os.environ.get("ALLEN_ARENAS", "rooms,maze,enclosed").split(",") if x.strip()]
-    per = math.ceil(a.episodes / a.procs)
+    arenas = [x.strip() for x in os.environ["ALLEN_ARENAS"].split(",") if x.strip()]
+    parts = 2 * max(1, math.ceil(a.procs / 2))
+    per = math.ceil(a.episodes / parts)
     ctx = get_context("spawn")
     with ctx.Pool(a.procs) as pool:
-        tr = [x for part in pool.map(_train_side, [(a.ckpt, a.opp, per, a.seed + 7919 * i, a.greedy, 16) for i in range(a.procs)]) for x in part]
+        tr = [x for part in pool.map(_train_side, [(a.ckpt, a.opp, per, a.seed + 7919 * i, a.greedy, 16, i % 2) for i in range(parts)], chunksize=1) for x in part]
         hr = pool.map(_harness_side, [(npz, opp_h, k, a.seed + k, a.greedy, arenas) for k in range(a.episodes)], chunksize=4)
-    T, H = np.asarray([x[:5] for x in tr], float), np.asarray([x[:5] for x in hr], float)
+    tr = [x[:5] + (arenas[x[5]],) + x[6:] for x in tr]
     name = lambda s: s.split("runs/")[-1]
-    out_t = dict(side="training_env", net=name(a.ckpt), opp=name(a.opp), n=len(T), win=round(T[:, 0].mean(), 3), ci95=round(_ci(T[:, 0].mean(), len(T)), 3),
-                 draw=round(T[:, 1].mean(), 3), ticks=round(T[:, 2].mean(), 1), kills=round(T[:, 3].mean(), 3), throws=round(T[:, 4].mean(), 2))
-    out_h = dict(side="tournament_harness", n=len(H), win=round(H[:, 0].mean(), 3), ci95=round(_ci(H[:, 0].mean(), len(H)), 3),
-                 draw=round(H[:, 1].mean(), 3), ticks=round(H[:, 2].mean(), 1), kills=round(H[:, 3].mean(), 3),
-                 win_seat0=round(H[H[:, 4] == 0, 0].mean(), 3), win_seat1=round(H[H[:, 4] == 1, 0].mean(), 3),
-                 per_arena={ar: round(float(np.mean([x[0] for x in hr if x[5] == ar])), 3) for ar in arenas})
-    print(json.dumps(out_t), flush=True)
-    print(json.dumps(out_h), flush=True)
-    gap = abs(out_t["win"] - out_h["win"])
-    ok = gap <= max(a.tol, out_t["ci95"] + out_h["ci95"])
-    print(f"GATE {'PASS' if ok else 'FAIL'}: training {out_t['win']:.3f} vs harness {out_h['win']:.3f} (gap {gap:.3f}, tol {a.tol})", flush=True)
+    print(json.dumps(_row("training_env", tr, arenas, net=name(a.ckpt), opp=name(a.opp), throws=round(float(np.mean([x[6] for x in tr])), 2))), flush=True)
+    print(json.dumps(_row("tournament_harness", hr, arenas)), flush=True)
+    V = verdict(tr, hr, a.tol)
+    ok = all(v[4] for v in V)
+    fmt = lambda v: f"{v:.0f}" if v >= 10 else f"{v:.3f}"
+    for n, x, y, lim, o in V:
+        print(f"  {'ok  ' if o else 'FAIL'} {n:14s} training {fmt(x)} vs harness {fmt(y)} (allowed gap {fmt(lim)})", flush=True)
+    print(f"GATE {'PASS' if ok else 'FAIL'}: training {V[0][1]:.3f} vs harness {V[0][2]:.3f}"
+          + ("" if ok else "; failed: " + ", ".join(v[0] for v in V if not v[4])), flush=True)
     return 0 if ok else 1
 
 

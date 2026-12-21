@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import copy
 import json
 import time
@@ -28,7 +29,7 @@ from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
 from allen_bot.drills import zone_drill_jsons
 from allen_bot.features import PATH_START, TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_PATH
-from allen_bot.policy import AllenPolicy, HIDDEN, arch_from_state_dict
+from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, arch_from_state_dict, critic_grid_of
 from allen_bot.reward import RewardCfg
 
 
@@ -78,6 +79,11 @@ def adapt_lr_for_kl(
     if approx_kl < target_kl * 0.5:
         return min(lr_max, lr * factor)
     return lr
+
+
+def _mean(xs: list) -> float:
+    """Mean of a list of scalar tensors, read from the device once."""
+    return float(torch.stack(xs).mean()) if xs else 0.0
 
 
 def ppo_update(
@@ -149,7 +155,7 @@ def ppo_update(
             v_loss.backward()
             nn.utils.clip_grad_norm_(policy.critic_parameters(), max_grad_norm)
             critic_opt.step()
-            v_losses.append(float(v_loss.item()))
+            v_losses.append(v_loss.detach())
 
             # Actor step
             if not critic_only:
@@ -163,9 +169,9 @@ def ppo_update(
                 with torch.no_grad():
                     approx_kl = ((ratio - 1.0) - logratio).mean()
                     clipfrac = ((ratio - 1.0).abs() > clip_coef).float().mean()
-                    epoch_kls.append(float(approx_kl.item()))
-                    kls.append(float(approx_kl.item()))
-                    clipfracs.append(float(clipfrac.item()))
+                    epoch_kls.append(approx_kl)
+                    kls.append(approx_kl)
+                    clipfracs.append(clipfrac)
 
                 mb_adv = adv_a[idx]
                 mb_adv = (mb_adv - mb_adv.mean()) / (mb_adv.std() + 1e-8)
@@ -177,7 +183,7 @@ def ppo_update(
                 if rehearse is not None:  # D54: keep the teacher's behaviour on recorded 6p fight states
                     reh_kl = rehearse.kl(policy)
                     loss = loss + rehearse.coef * reh_kl
-                    reh_kls.append(float(reh_kl.item()))
+                    reh_kls.append(reh_kl.detach())
                 if route_bc > 0 and mb_obs.shape[-1] == TOTAL_FEAT_DIM_PATH:  # D62: imitation of the route when far
                     pf = mb_obs[:, PATH_START:PATH_START + 5]
                     far = (pf[:, 0] > 0.5) & (pf[:, 3] * 40.0 > route_far) & ((pf[:, 1].abs() + pf[:, 2].abs()) > 0)
@@ -195,20 +201,20 @@ def ppo_update(
                             if tf.any():
                                 rbc = rbc + nn.functional.cross_entropy(logits[1][tf], torch.zeros(int(tf.sum()), dtype=torch.long, device=pf.device))
                         loss = loss + route_bc * rbc
-                        rbc_losses.append(float(rbc.item()))
-                        rbc_acc.append(float((lg0.argmax(-1) == tgt).float().mean().item()))
+                        rbc_losses.append(rbc.detach())
+                        rbc_acc.append((lg0.argmax(-1) == tgt).float().mean())
 
                 actor_opt.zero_grad(set_to_none=True)
                 loss.backward()
                 nn.utils.clip_grad_norm_(policy.actor_parameters(), max_grad_norm)
                 actor_opt.step()
 
-                pg_losses.append(float(pg_loss.item()))
-                ent_losses.append(float(ent_loss.item()))
+                pg_losses.append(pg_loss.detach())
+                ent_losses.append(ent_loss.detach())
 
         if not critic_only:
             actor_epochs_done += 1
-            if epoch_kls and float(np.mean(epoch_kls)) > target_kl * 2.5:
+            if epoch_kls and _mean(epoch_kls) > target_kl * 2.5:
                 early_stopped = True
                 break
 
@@ -226,10 +232,10 @@ def ppo_update(
             v_loss.backward()
             nn.utils.clip_grad_norm_(policy.critic_parameters(), max_grad_norm)
             critic_opt.step()
-            v_losses.append(float(v_loss.item()))
+            v_losses.append(v_loss.detach())
 
     # --- Adaptive LR targeting approx-KL
-    mean_kl = float(np.mean(kls)) if kls else 0.0
+    mean_kl = _mean(kls)
     cur_lr = float(actor_opt.param_groups[0]["lr"])
     if not critic_only and kls:
         new_lr = adapt_lr_for_kl(cur_lr, mean_kl, target_kl, lr_min=lr_min, lr_max=lr_max, factor=kl_adapt_factor)
@@ -246,17 +252,17 @@ def ppo_update(
     return {
         "alive_frac": alive_frac,
         "n_active": int(n_active),
-        "pg_loss": float(np.mean(pg_losses)) if pg_losses else 0.0,
-        "v_loss": float(np.mean(v_losses)) if v_losses else 0.0,
-        "entropy": float(np.mean(ent_losses)) if ent_losses else 0.0,
+        "pg_loss": _mean(pg_losses),
+        "v_loss": _mean(v_losses),
+        "entropy": _mean(ent_losses),
         "approx_kl": mean_kl,
-        "clipfrac": float(np.mean(clipfracs)) if clipfracs else 0.0,
+        "clipfrac": _mean(clipfracs),
         "explained_variance": ev,
         "lr": new_lr,
         "actor_epochs": float(actor_epochs_done),
-        "rehearse_kl": float(np.mean(reh_kls)) if reh_kls else 0.0,
-        "route_bc": float(np.mean(rbc_losses)) if rbc_losses else 0.0,
-        "route_acc": float(np.mean(rbc_acc)) if rbc_acc else 0.0,
+        "rehearse_kl": _mean(reh_kls),
+        "route_bc": _mean(rbc_losses),
+        "route_acc": _mean(rbc_acc),
         "critic_epochs": float(actor_epochs_done + extra_v_epochs if not critic_only else update_epochs + critic_extra_epochs),
     }
 
@@ -383,8 +389,8 @@ def main() -> None:
     ap.add_argument("--update-epochs", type=int, default=4)
     ap.add_argument("--critic-extra-epochs", type=int, default=2)
     ap.add_argument("--minibatch-size", type=int, default=4096)
-    ap.add_argument("--critic-grid", choices=("own", "small", "actor", "none"), default="own",
-                    help="D85 critic map input: own conv encoder | own, ~10x cheaper | the actor's grid embedding (no gradient) | none")
+    ap.add_argument("--critic-grid", choices=("own", "small", "actor", "none"), default=None,
+                    help="Critic map input (default: whatever --init's critic used, else 'own'). D85: own conv encoder | own, ~10x cheaper | the actor's grid embedding (no gradient) | none")
     ap.add_argument("--clip-coef", type=float, default=0.2)
     ap.add_argument("--ent", type=float, default=0.001)
     ap.add_argument("--gamma", type=float, default=0.998)
@@ -398,7 +404,8 @@ def main() -> None:
     ap.add_argument("--eval-ticks", type=int, default=4600)
     ap.add_argument("--out", default="runs/ppo_v2")
     ap.add_argument("--snapshot-prob", type=float, default=0.0, help="Per opponent seat: chance of a frozen past self (D36)")
-    ap.add_argument("--snapshot-every", type=int, default=2_000_000, help="Add the current policy to the pool every N steps")
+    ap.add_argument("--snapshot-every", type=int, default=None,
+                    help="Add the current policy to the pool every N steps (default: 2M, or never with --pool-ckpts)")
     ap.add_argument("--snapshot-max", type=int, default=8)
     ap.add_argument("--pool-ckpts", nargs="*", default=[],
                     help="Frozen opponent checkpoints for the pool (league). With these, the pool starts with ONLY them "
@@ -435,6 +442,10 @@ def main() -> None:
     ap.add_argument("--combat-delay", type=float, default=1.2, help="D83: seconds before players get their disc (tournament: 1.2)")
     ap.add_argument("--spawn-jitter", type=float, default=1.5, help="D83: start up to this far from the spawn point (tournament: 1.5)")
     ap.add_argument("--seat-swap", type=float, default=0.5, help="D83: share of duels in which the two players trade spawn points")
+    ap.add_argument("--round-end-delay", type=float, default=1.45, help="D86: seconds a round goes on after the last death (tournament: 1.45)")
+    ap.add_argument("--full-round-end", action="store_true",
+                    help="D86: always play that window out. Default: stop it once no enemy disc is in the air (saves ~100 ticks per "
+                         "duel; misses the ~0.5%% of rounds where the survivor then dies on its own)")
     ap.add_argument("--device", default=None, help="cuda / mps / cpu (default: best available)")
     ap.add_argument("--no-slash", action="store_true", help="throw-only specialist: the learner cannot slash")
     ap.add_argument("--sd-curriculum", type=float, nargs=3, default=None, metavar=("PROB", "LO_S", "HI_S"),
@@ -471,7 +482,17 @@ def main() -> None:
     if not args.no_resume and (out / "final.pt").exists():
         print(f"resume: {out}/final.pt exists, run already finished; skipping", flush=True)
         return
-    (out / "args.json").write_text(json.dumps(vars(args), indent=2))
+    if args.snapshot_every is None:
+        args.snapshot_every = 10**18 if args.pool_ckpts else 2_000_000
+    if args.pool_ckpts and args.snapshot_every < args.total:  # D86: these combinations used to do something else silently
+        if args.workers > 1 or args.worker_players:
+            raise SystemExit("--snapshot-every with --workers/--worker-players: workers never receive the new snapshots; not supported")
+        if args.pool_weights or args.pool_live:
+            raise SystemExit("--snapshot-every with --pool-weights/--pool-live: a grown pool falls back to sampling by list order; not supported")
+    args.snapshot_max = max(args.snapshot_max, len(args.pool_ckpts))  # a full pool drops members and their weights
+    env_vars = {k: v for k, v in sorted(os.environ.items()) if k.startswith("ALLEN_")}  # they change the maps and inputs
+    (out / "args.json").write_text(json.dumps({**vars(args), "env_vars": env_vars}, indent=2))
+    torch.distributions.Distribution.set_default_validate_args(False)  # validation forces a device sync per call
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
@@ -482,7 +503,7 @@ def main() -> None:
     env_extra = {}
     if args.worker_players:
         args.workers = len(args.worker_players)
-    if args.workers > 1:  # D67: rollouts in worker processes
+    if args.workers > 1 or args.worker_players:  # D67: rollouts in worker processes
         from allen_bot.parallel_env import ParallelAllenEnv
         env_cls, env_extra = ParallelAllenEnv, {"workers": args.workers, "worker_players": args.worker_players,
                                                 "worker_envs": args.worker_envs}
@@ -504,6 +525,8 @@ def main() -> None:
         spawn_jitter=args.spawn_jitter,
         no_slash=args.no_slash,
         seat_swap=args.seat_swap,
+        round_end_delay_s=args.round_end_delay,
+        round_end_early=not args.full_round_end,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
         grid_feats=args.grid_feats or args.path_feats,
         path_feats=args.path_feats,
@@ -526,7 +549,11 @@ def main() -> None:
     else:
         arch = {"hidden": HIDDEN}
     print("arch", arch, flush=True)
-    policy = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=args.critic_grid, **arch).to(device)
+    init_sd = torch.load(args.init, map_location="cpu", weights_only=True) if args.init else None
+    init_grid = critic_grid_of(init_sd) if init_sd is not None else None
+    critic_grid = args.critic_grid or init_grid or DEFAULT_CRITIC_GRID
+    print(f"critic map input: {critic_grid}", flush=True)
+    policy = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=critic_grid, **arch).to(device)
     if torch.device(device).type == "mps":  # D85: conv backward is ~2.5x faster in this layout on Apple GPUs (same math)
         policy.to(memory_format=torch.channels_last)
     actor_opt = torch.optim.Adam(policy.actor_parameters(), lr=args.lr, eps=1e-5)
@@ -548,10 +575,13 @@ def main() -> None:
         print(f"Long-lived critic {critic_init_path} not found yet; starting fresh and will save there.", flush=True)
 
     if args.init:
-        sd = torch.load(args.init, map_location=device, weights_only=True)
+        sd = init_sd
         if loaded_external_critic:
             policy.load_actor_state_dict(sd)
             print(f"Loaded actor weights from {args.init} (kept warm-started critic)", flush=True)
+        elif critic_priv_dim > 0 and init_grid is not None and init_grid != critic_grid:
+            policy.load_actor_state_dict(sd)  # D86: a strict load that fails has already copied the tensors that fit
+            print(f"Loaded actor weights from {args.init}; FRESH critic (map input {init_grid} -> {critic_grid})", flush=True)
         else:
             try:
                 policy.load_state_dict(sd, strict=True)
@@ -634,7 +664,8 @@ def main() -> None:
         torch.save({"policy": policy.state_dict(), "actor_opt": actor_opt.state_dict(),
                     "critic_opt": critic_opt.state_dict(), "global_step": global_step, "update": update,
                     "best_score": best_score, "next_eval": next_eval, "next_save": next_save,
-                    "next_resume": next_resume}, tmp)
+                    "next_resume": next_resume, "next_snap": next_snap, "elapsed": time.time() - t0,
+                    "pool_live": (list(pool.p_win), list(pool.n_games)) if pool is not None and pool.live else None}, tmp)
         tmp.replace(resume_path)  # atomic: a crash mid-write never corrupts the last good resume point
 
     if not args.no_resume and resume_path.exists():
@@ -644,6 +675,12 @@ def main() -> None:
         critic_opt.load_state_dict(rs["critic_opt"])
         global_step, update, best_score = rs["global_step"], rs["update"], rs["best_score"]
         next_eval, next_save, next_resume = rs["next_eval"], rs["next_save"], rs["next_resume"]
+        next_snap = rs.get("next_snap", next_snap)
+        t0 -= rs.get("elapsed", 0.0)  # so steps/s covers the whole run
+        if rs.get("pool_live") and pool is not None and pool.live and len(rs["pool_live"][0]) == len(pool.p_win):
+            pool.p_win, pool.n_games = list(rs["pool_live"][0]), list(rs["pool_live"][1])
+            if hasattr(env, "sync_pool"):
+                env.sync_pool()
         print(f"resume: continuing {out} from step {global_step} (update {update})", flush=True)
 
     def _save_critic(cur_step: int) -> None:
@@ -655,7 +692,18 @@ def main() -> None:
             torch.save(bundle, tmp)
             tmp.replace(critic_out_path)
 
-    with open(out / "metrics.jsonl", "a") as log_f:
+    def _policy_sd() -> dict:
+        """Weights to save. D86: with --no-slash the env hides the slash button, so bake "never slash" into the saved net;
+        otherwise the exported bot would press it."""
+        sd = policy.state_dict()
+        if args.no_slash:
+            sd = dict(sd)
+            sd["actor_heads.3.weight"] = torch.zeros_like(sd["actor_heads.3.weight"])
+            sd["actor_heads.3.bias"] = torch.tensor([20.0, -20.0], device=device)
+        return sd
+
+    evals_on = args.eval_every_steps <= args.total  # D86: a larger value means none, the final one (3-4 minutes) included
+    with open(out / "metrics.jsonl", "a" if global_step > 0 else "w") as log_f:  # a fresh run never appends to an old one
         while global_step < args.total:
             update += 1
             frac = global_step / max(args.total, 1)
@@ -795,7 +843,9 @@ def main() -> None:
                     rec["train/unarmed_death_frac"] = float(tot_ud / tot_d)
             rec["train/episodes_window"] = len(recent)
 
-            if global_step >= next_eval or global_step >= args.total:
+            if global_step >= args.total:
+                torch.save(_policy_sd(), out / "final.pt")
+            if evals_on and (global_step >= next_eval or global_step >= args.total):
                 next_eval += args.eval_every_steps
                 policy.eval()
                 for opp in ("aimbot", "chaser"):
@@ -809,11 +859,11 @@ def main() -> None:
                 policy.train()
                 score = max(rec.get("eval_aimbot/win_per_seat", 0.0), rec.get("eval_aimbot_greedy/win_per_seat", 0.0)) + \
                     0.5 * max(rec.get("eval_chaser/win_per_seat", 0.0), rec.get("eval_chaser_greedy/win_per_seat", 0.0))
-                torch.save(policy.state_dict(), out / "latest.pt")
+                torch.save(_policy_sd(), out / "latest.pt")
                 _save_critic(global_step)
                 if score > best_score:
                     best_score = score
-                    torch.save(policy.state_dict(), out / "best.pt")
+                    torch.save(_policy_sd(), out / "best.pt")
                 print(json.dumps({k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()}), flush=True)
             elif update % 5 == 0 or update == 1:
                 summary = {k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()
@@ -829,7 +879,7 @@ def main() -> None:
 
             if global_step >= next_save:
                 m_tag = int(round(global_step / 1_000_000))
-                torch.save(policy.state_dict(), out / f"ckpt_{m_tag}M.pt")
+                torch.save(_policy_sd(), out / f"ckpt_{m_tag}M.pt")
                 _save_critic(global_step)
                 next_save += args.save_every_steps
 
@@ -840,8 +890,10 @@ def main() -> None:
                 next_resume += args.resume_every_steps
                 _save_resume()
 
-    torch.save(policy.state_dict(), out / "final.pt")
+    torch.save(_policy_sd(), out / "final.pt")
     _save_critic(global_step)
+    if hasattr(env, "close"):
+        env.close()
 
 
 if __name__ == "__main__":

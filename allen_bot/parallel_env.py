@@ -25,6 +25,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
     import torch
 
     torch.set_num_threads(nt)
+    torch.distributions.Distribution.set_default_validate_args(False)
     from allen_bot.env import AllenVecEnv
 
     env = AllenVecEnv(seed=seed, **kw)
@@ -54,8 +55,9 @@ def _worker(conn, kw: dict, seed: int) -> None:
             _nets = [c for c in spec["ckpts"] if not c.startswith("aimbot:") and c not in ("mickbot", "juker")
                      and not c.startswith("commit:")]  # scripted
             # an all-scripted pool still needs a net template (shape only): the --init checkpoint
-            tmpl = AllenPolicy.from_checkpoint(_nets[0] if _nets else (spec.get("tmpl_ckpt") or spec["state"]), obs_dim=env.obs_dim,
-                                               device="cpu", actor_only=True)
+            _src = _nets[0] if _nets else (spec.get("tmpl_ckpt") or spec.get("state"))
+            tmpl = AllenPolicy.from_checkpoint(_src, obs_dim=env.obs_dim, device="cpu", actor_only=True) if _src is not None \
+                else AllenPolicy(obs_dim=env.obs_dim)  # scripted opponents only, trained from scratch: shapes are all it gives
             pool = SnapshotPool(tmpl, "cpu", max_size=spec["max_size"], seed=seed)
             if spec["ckpts"]:
                 for ck in spec["ckpts"]:

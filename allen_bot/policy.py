@@ -137,6 +137,21 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
     }
 
 
+DEFAULT_CRITIC_GRID = "own"
+
+
+def critic_grid_of(sd: dict) -> str | None:
+    """D85: which map-grid input a saved critic used (AllenPolicy.critic_grid), or None if there is no critic in `sd`."""
+    if "critic_enc.trunk.0.weight" not in sd:
+        return None
+    k = "critic_enc.grid_enc.near.0.weight"
+    if k in sd:
+        return "small" if sd[k].shape[0] == 8 else "own"
+    if "actor_enc.grid_enc.near.0.weight" not in sd:
+        return "own"  # no grid inputs at all
+    return "actor" if sd["critic_enc.trunk.0.weight"].shape[1] == sd["actor_enc.trunk.0.weight"].shape[1] else "none"
+
+
 def layer(i: int, o: int, std: float = 2.0 ** 0.5) -> nn.Linear:
     lin = nn.Linear(i, o)
     nn.init.orthogonal_(lin.weight, std)
@@ -329,9 +344,9 @@ class PrivilegedObsV2Encoder(nn.Module):
 
 class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
-                 emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = "own"):
+                 emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID):
         super().__init__()
-        self.critic_grid = critic_grid if critic_priv_dim > 0 else "own"
+        self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
@@ -350,13 +365,7 @@ class AllenPolicy(nn.Module):
     def from_checkpoint(cls, sd_or_path, obs_dim: int, critic_priv_dim: int = 0, device="cpu", actor_only: bool = False):
         """D50: build a policy whose width/depth match the checkpoint, then load it."""
         sd = torch.load(sd_or_path, map_location=device, weights_only=True) if isinstance(sd_or_path, (str, bytes)) or hasattr(sd_or_path, "__fspath__") else sd_or_path
-        cg = "own"  # D85: which map-grid input the saved critic used
-        if critic_priv_dim > 0 and "critic_enc.grid_enc.near.0.weight" in sd and sd["critic_enc.grid_enc.near.0.weight"].shape[0] == 8:
-            cg = "small"
-        if critic_priv_dim > 0 and "critic_enc.trunk.0.weight" in sd and "critic_enc.grid_enc.near.0.weight" not in sd \
-                and "actor_enc.grid_enc.near.0.weight" in sd:
-            same = sd["critic_enc.trunk.0.weight"].shape[1] == sd["actor_enc.trunk.0.weight"].shape[1]
-            cg = "actor" if same else "none"
+        cg = (critic_grid_of(sd) if critic_priv_dim > 0 else None) or DEFAULT_CRITIC_GRID
         pol = cls(obs_dim=obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=cg, **arch_from_state_dict(sd)).to(device)
         if actor_only:
             pol.load_actor_state_dict(sd)
@@ -399,6 +408,7 @@ class AllenPolicy(nn.Module):
             "arch": dict(self.arch),
             "obs_dim": self.obs_dim,
             "critic_priv_dim": self.critic_priv_dim,
+            "critic_grid": self.critic_grid,
             "steps_trained": int(steps_trained),
             "critic_enc": self.critic_enc.state_dict(),
             "critic_head": self.critic_head.state_dict(),
@@ -418,6 +428,8 @@ class AllenPolicy(nn.Module):
             b_obs = bundle.get("obs_dim", self.obs_dim)
             b_priv = bundle.get("critic_priv_dim", self.critic_priv_dim)
             b_hid = bundle.get("hidden", self.hidden_size)
+            if bundle.get("critic_grid", "own") != self.critic_grid:
+                raise ValueError(f"Critic bundle uses map input {bundle.get('critic_grid', 'own')!r}, this model {self.critic_grid!r} (--critic-grid)")
             widen = b_obs in (TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_GRID + 4) and self.obs_dim > b_obs  # D48/D51/D61 zero-pad warm start
             if widen:
                 b_obs, load_opt = self.obs_dim, False  # Adam moments no longer match the padded shapes

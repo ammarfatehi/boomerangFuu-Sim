@@ -1,7 +1,9 @@
 """Score a bot against the real tournament field in the tournament harness (D84).
 
-Usage: python -m allen_bot.field_eval AGENT [--field DIR] [--rounds 240] [--procs 8] [--greedy] [--opps a,b]
-  AGENT: checkpoint .pt (exported on the fly; sampled unless --greedy) | weights .npz | mick | juker
+Usage: python -m allen_bot.field_eval AGENT [--field DIR] [--rounds 240] [--procs 8] [--mode both] [--opps a,b]
+  AGENT: checkpoint .pt (exported on the fly) | weights .npz | mick | juker
+  --mode: how a net picks actions: sampled (as in training), greedy (AllenBotV2's own default) or both. They can score
+          very differently; the summary names the better one, which is the one to deploy.
   --field: folder of submission folders (each with bot.json), e.g. a copy of the release branch's
            submissions/. Default: $ALLEN_FIELD or ~/bfu-field. Our own Mick and Juker are always added.
 Every pairing plays `rounds` single rounds through `tournament.backends.SimBackend` (1.2 s disc delay,
@@ -35,7 +37,7 @@ def _make(spec: str, seed: int, greedy: bool):
         return AllenBotV2(weights_path=spec, seed=seed, greedy=greedy)
     path, _, bot_spec = spec.partition("|")  # a field submission: "folder|abs spec"
     if path not in sys.path:
-        sys.path.insert(0, path)
+        sys.path.append(path)  # after the repo, like the tournament runner
     from training.agents import load_agent
     return load_agent(bot_spec)
 
@@ -45,11 +47,16 @@ def _round(a):
     from tournament.backends import SimBackend
 
     arena = EVENT_DUEL_MAPS[(k // 2) % len(EVENT_DUEL_MAPS)]
-    be = _C.setdefault(("be", arena), SimBackend(record_replays=False))
-    key = ("opp", opp)
-    if key not in _C:  # field bots are built once per process, like the tournament runner does
+    if ("be", arena) not in _C:
+        _C[("be", arena)] = SimBackend(record_replays=False)
+    be = _C[("be", arena)]
+    key, mkey = ("opp", opp), ("me", me, greedy)
+    if key not in _C:  # bots are built once per process, like the tournament runner does
         _C[key] = _make(opp, seed + 101, True)
-    A, B = _make(me, seed, greedy), _C[key]
+    if mkey not in _C:
+        _C[mkey] = _make(me, seed, greedy)
+    A, B = _C[mkey], _C[key]
+    A.seed = seed  # our bots reseed from this in reset()
     seat = k % 2
     r = be.play_round([A, B] if seat == 0 else [B, A], arena, seed)
     return (float(r.winner_seat == seat), float(r.winner_seat is None), r.ticks, arena, seat, bool(r.timed_out))
@@ -61,7 +68,7 @@ def main() -> int:
     ap.add_argument("--field", default=os.environ.get("ALLEN_FIELD", os.path.expanduser("~/bfu-field")))
     ap.add_argument("--rounds", type=int, default=240)
     ap.add_argument("--procs", type=int, default=8)
-    ap.add_argument("--greedy", action="store_true")
+    ap.add_argument("--mode", choices=("sampled", "greedy", "both"), default="both")
     ap.add_argument("--opps", default="", help="comma list of opponent names to keep (default: all)")
     ap.add_argument("--seed", type=int, default=20261221)
     ap.add_argument("--out", default=None)
@@ -75,7 +82,9 @@ def main() -> int:
 
     opps = {"Mick (ours)": "mick", "Juker (ours)": "juker"}
     if Path(a.field).is_dir():
-        ents, _ = find_submissions(Path(a.field))
+        ents, problems = find_submissions(Path(a.field))
+        for p in problems:
+            print(f"field problem: {p}", flush=True)
         for e in ents:
             if e["owner"] != "allen":
                 opps[e["name"]] = f'{e["path"]}|{e["spec"]}'
@@ -84,25 +93,30 @@ def main() -> int:
     if a.opps:
         keep = {x.strip().lower() for x in a.opps.split(",")}
         opps = {n: s for n, s in opps.items() if any(k in n.lower() for k in keep)}
-    res, means = {}, []
+    modes = ["scripted"] if a.agent in ("mick", "juker") else ["sampled", "greedy"] if a.mode == "both" else [a.mode]
+    out: dict = {}
+    a.rounds = max(12, round(a.rounds / 12) * 12)  # both seats on all six maps equally often
     with get_context("spawn").Pool(a.procs) as pool:
-        for name, spec in opps.items():
-            R = pool.map(_round, [(me, spec, k, a.seed + 7 * k, a.greedy) for k in range(a.rounds)], chunksize=4)
-            n = len(R)
-            w = sum(r[0] for r in R) / n
-            row = dict(opp=name, rounds=n, win=round(w, 3), ci95=round(1.96 * math.sqrt(max(w * (1 - w), 1e-9) / n), 3),
-                       draw=round(sum(r[1] for r in R) / n, 3), timeouts=sum(r[5] for r in R),
-                       seat0=round(sum(r[0] for r in R if r[4] == 0) / max(1, sum(r[4] == 0 for r in R)), 3),
-                       seat1=round(sum(r[0] for r in R if r[4] == 1) / max(1, sum(r[4] == 1 for r in R)), 3),
-                       maps={m: round(sum(r[0] for r in R if r[3] == m) / max(1, sum(r[3] == m for r in R)), 2) for m in EVENT_DUEL_MAPS})
-            res[name] = row
-            means.append(w)
-            print(json.dumps(row), flush=True)
-    summ = dict(agent=a.agent.split("runs/")[-1], greedy=a.greedy, mean_win=round(sum(means) / max(1, len(means)), 3),
-                per_opp={n: r["win"] for n, r in res.items()})
+        for mode in modes:
+            res = {}
+            for name, spec in opps.items():
+                R = pool.map(_round, [(me, spec, k, a.seed + 7 * k, mode == "greedy") for k in range(a.rounds)], chunksize=4)
+                n = len(R)
+                w = sum(r[0] for r in R) / n
+                row = dict(opp=name, mode=mode, rounds=n, win=round(w, 3), ci95=round(1.96 * math.sqrt(max(w * (1 - w), 1e-9) / n), 3),
+                           draw=round(sum(r[1] for r in R) / n, 3), timeouts=sum(r[5] for r in R),
+                           seat0=round(sum(r[0] for r in R if r[4] == 0) / max(1, sum(r[4] == 0 for r in R)), 3),
+                           seat1=round(sum(r[0] for r in R if r[4] == 1) / max(1, sum(r[4] == 1 for r in R)), 3),
+                           maps={m: round(sum(r[0] for r in R if r[3] == m) / max(1, sum(r[3] == m for r in R)), 2) for m in EVENT_DUEL_MAPS})
+                res[name] = row
+                print(json.dumps(row), flush=True)
+            out[mode] = dict(mean_win=round(sum(r["win"] for r in res.values()) / max(1, len(res)), 3),
+                             per_opp={n: r["win"] for n, r in res.items()}, rows=res)
+    best = max(out, key=lambda m: out[m]["mean_win"])
+    summ = dict(agent=a.agent.split("runs/")[-1], best_mode=best, **{m: {k: o[k] for k in ("mean_win", "per_opp")} for m, o in out.items()})
     print("FIELD", json.dumps(summ), flush=True)
     if a.out:
-        Path(a.out).write_text(json.dumps({"summary": summ, "rows": res}, indent=1))
+        Path(a.out).write_text(json.dumps({"summary": summ, "modes": out}, indent=1))
     return 0
 
 

@@ -4,10 +4,10 @@
 set -o pipefail
 CK=$1; shift
 echo "[preflight] gate (quick) on $CK"
-GATE_QUICK=1 python -m allen_bot.gate $CK 0 0 /tmp/pf_gate.json 2>&1 | grep -E "^GATE" | tee /tmp/pf_gate.log
+python -m allen_bot.gate "$CK" mickbot --episodes 64 --tol 0.5 2>&1 | tee /tmp/pf_gate.log
 code=${PIPESTATUS[0]}
-if [ $code -ne 0 ] && [ $code -ne 3 ]; then echo "[preflight] FAIL: gate exit $code"; exit 1; fi
-grep -q "kills6p" /tmp/pf_gate.log || { echo "[preflight] FAIL: gate printed no verdict"; exit 1; }
+# only "does it run" matters here (64 games can not judge a net): exit 1 with a verdict line is fine
+grep -q "^GATE" /tmp/pf_gate.log || { echo "[preflight] FAIL: gate printed no verdict (exit $code)"; exit 1; }
 echo "[preflight] final eval + reach"
 python -m allen_bot.league_eval_v2 --ckpts $CK --envs 8 --min-episodes 8 --out /tmp/pf_eval.json > /dev/null 2>/tmp/pf_eval.err || { echo "[preflight] FAIL: league_eval_v2"; tail -5 /tmp/pf_eval.err; exit 1; }
 python -m allen_bot.reach --ckpts $CK --n 8 2>&1 | grep -q '^{' || { echo "[preflight] FAIL: reach"; exit 1; }

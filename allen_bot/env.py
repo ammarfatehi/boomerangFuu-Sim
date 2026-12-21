@@ -127,7 +127,7 @@ class AllenVecEnv:
         self.zonenav = None
         self.path_feats = False
         self.zone_shaping = float(zone_shaping)
-        self.bias_dir = (os.environ.get("ALLEN_BIAS_DIR") == "1") if bias_dir is None else bool(bias_dir)  # D61: path vector = route to zone in SD, else to nearest enemy
+        self.bias_dir = (os.environ.get("ALLEN_BIAS_DIR", "1") == "1") if bias_dir is None else bool(bias_dir)  # D61: path vector = route to zone in SD, else to nearest enemy
         fk, _, fp = (force_script or "").partition(":")  # D75 e.g. "juker:0.3": that share of 1v1 games vs that scripted bot
         self.force_kind, self.force_p = (fk or None), float(fp or 0.0)
         self.bait_whiff = float(bait_whiff)  # D70 bait exploiter: enemy slash ends near us and we're unhurt
@@ -246,6 +246,8 @@ class AllenVecEnv:
             if self.mick is not None:
                 self.mick.clear(e, s)
             forced = -1
+            if use_pool and self.force_kind and self.force_p > 0 and not any(getattr(x, "kind", None) == self.force_kind for x in self.pool.nets):
+                raise ValueError(f"--force-script {self.force_kind}: no such scripted bot in the pool")
             if use_pool and self.force_kind and self.active_players == 2 and self.rng.random() < self.force_p:
                 _fn = getattr(self.pool, "nets", None) or []
                 forced = next((i for i, x in enumerate(_fn) if getattr(x, "kind", None) == self.force_kind), -1)
