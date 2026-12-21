@@ -428,6 +428,9 @@ def main() -> None:
                     help="D51: train on N solo map-interaction scenario arenas (use --active-players 1 --learner-seats 1)")
     ap.add_argument("--oob-feats", action="store_true",
                     help="D48: append out-of-bounds inputs (787-dim obs); 770-dim checkpoints are zero-padded on load")
+    ap.add_argument("--combat-delay", type=float, default=1.2, help="D83: seconds before players get their disc (tournament: 1.2)")
+    ap.add_argument("--spawn-jitter", type=float, default=1.5, help="D83: start up to this far from the spawn point (tournament: 1.5)")
+    ap.add_argument("--no-slash", action="store_true", help="throw-only specialist: the learner cannot slash")
     ap.add_argument("--sd-curriculum", type=float, nargs=3, default=None, metavar=("PROB", "LO_S", "HI_S"),
                     help="D47: with prob PROB per episode, sudden death starts at U(LO_S, HI_S) s instead of 45 s")
     ap.add_argument("--reward", nargs="*", default=[], metavar="KEY=VAL",
@@ -491,6 +494,9 @@ def main() -> None:
         obs_version=2,
         active_players=args.active_players,
         sd_curriculum=tuple(args.sd_curriculum) if args.sd_curriculum else None,
+        combat_delay_s=args.combat_delay,
+        spawn_jitter=args.spawn_jitter,
+        no_slash=args.no_slash,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
         grid_feats=args.grid_feats or args.path_feats,
         path_feats=args.path_feats,

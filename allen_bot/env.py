@@ -27,6 +27,7 @@ from allen_bot.features import FeatureExtractor, oob_side_277
 from allen_bot.physics import ArenaWalls
 from allen_bot.privileged import PRIV_TOTAL_DIM, PrivilegedTracker, build_arena_meta
 from allen_bot.reward import RewardCfg, potential, sparse
+from allen_bot.spawns import TOURNAMENT_COMBAT_DELAY_S, TOURNAMENT_SPAWN_JITTER, spawn_alts
 
 N_DIRS = 16
 DIR_TABLE = np.concatenate(
@@ -80,6 +81,9 @@ class AllenVecEnv:
         force_script: str | None = None,
         bait_punish: float = 0.0,
         arena_jsons: list[str] | None = None,
+        combat_delay_s: float = TOURNAMENT_COMBAT_DELAY_S,
+        spawn_jitter: float = TOURNAMENT_SPAWN_JITTER,
+        no_slash: bool = False,
     ) -> None:
         self.active_players = int(active_players)
         const, jsons, self.arena_wh = load_world()
@@ -88,6 +92,12 @@ class AllenVecEnv:
             bb = [json.loads(j)["bounds"] for j in jsons]
             self.arena_wh = np.asarray([(b["max_x"] - b["min_x"], b["max_y"] - b["min_y"]) for b in bb], dtype=np.float32)
         self.const_dict = json.loads(const)
+        # D83: rounds start like the tournament harness (disc handed over after the delay, offset spawns)
+        self.combat_delay_s = float(combat_delay_s)
+        self.spawn_jitter = float(spawn_jitter)
+        self.const_dict.setdefault("competition_rules", {})["combat_delay_at_start_s"] = self.combat_delay_s
+        const = json.dumps(self.const_dict)
+        self.no_slash = bool(no_slash) or os.environ.get("ALLEN_NO_SLASH") == "1"  # throw-only specialist
         self.arena_infos = [build_map_info(json.loads(j), self.const_dict) for j in jsons]
         self.arena_walls = [ArenaWalls.from_map_info(mi) for mi in self.arena_infos]
         self.arena_centers = np.asarray([mi["center"] for mi in self.arena_infos], dtype=np.float32)
@@ -142,8 +152,14 @@ class AllenVecEnv:
             powerups_enabled=False,
             obs_version=self.obs_version,
         )
+        _re = False
         if sd_curriculum is not None and sd_curriculum[0] > 0:  # D47: early sudden death in some episodes
             self.vec.set_sd_curriculum(*map(float, sd_curriculum))
+            _re = True
+        if self.spawn_jitter > 0 and arena_jsons is None:  # D83 (scenario/drill arenas keep their exact spawns)
+            self.vec.set_spawn_alts(spawn_alts(jsons, self.const_dict, self.spawn_jitter))
+            _re = True
+        if _re:
             self.vec.reset_all(active_players=self.active_players, powerups_enabled=False)  # resample 1st episodes
         self.rng = np.random.default_rng(seed)
         self.opp_mix = np.asarray(opp_mix) / np.sum(opp_mix)
@@ -421,6 +437,8 @@ class AllenVecEnv:
         if getattr(self, "_decode_override", None) is not None:  # eval_submission: raw float actions
             a5 = self._decode_override.reshape(N, L, 5)
             self._decode_override = None
+        if self.no_slash:
+            a5[..., 4] = 0.0
         if self.is_snap.any():  # snapshot opponents decide at the same rate as the learner and hold
             self.snap_act[:] = self.pool.act_env(self)
         obs_start = self.obs[:, :L].reshape(-1, self.raw_obs_dim).copy()
