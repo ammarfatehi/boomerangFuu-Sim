@@ -42,7 +42,7 @@ def test_round_end_window_matches_the_match_drivers():
     const, jsons, _ = load_world()
     js = next(j for j in jsons if json.loads(j)["id"] == "rooms")
     v = VecSimCore(const, [js], 1, seed=0, active_players=2, powerups_enabled=False, obs_version=2)
-    v.set_auto_reset(False)
+    v.auto_reset = False
     v.set_round_end_delay(87)
     env = BoomerangFuEnv(arena_id="rooms", active_players=2, powerups_enabled=False)
     ends = 0
@@ -57,10 +57,12 @@ def test_round_end_window_matches_the_match_drivers():
                 a[0, :2, 2:] = rng.random((2, 3)) < 0.4
             out = [np.asarray(x) for x in v.step(a, np.zeros((1, 6), np.int32))]
             _, _, term, trunc, _ = env.step({k: a[0, int(k[-1])] for k in env.agents})
-            h_done = not env.agents or any(trunc.values()) or bool(term) and all(term.values()) and len(env.agents) == 0
+            h_done = not env.agents or any(trunc.values())
             done = bool(out[3][0] | out[4][0])
             assert done == h_done, (seed, t, done, h_done, env.agents)
             if done:
+                alive = [i for i in range(2) if out[2][0, i]]
+                assert int(out[5][0]) == (alive[0] if len(alive) == 1 else -1)
                 ends += 1
                 break
     assert ends >= 8
