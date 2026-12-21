@@ -324,10 +324,16 @@ impl SimWorld {
         self.debug_slash_before_parry_mask = 0;
         self.in_callback_phase = true;
         self.tick_shield_push = [None; NUM_PLAYERS];
-        // Switch enters run first: the clash's and the shield recoil's velocity reset erase the
-        // switch bounce (3/3 Dec 17 clash cases, r11_LevelMaze t107; r11 t106 shield break).
+        // Switch enters run first by default: the clash's and the shield recoil's velocity reset
+        // erase the switch bounce (3/3 Dec 17 clash cases, r11_LevelMaze t107; r11 t106 shield
+        // break). The order is Box2D's contact order and differs per session: in the Dec 13 one the
+        // clash ran first and Player.FlipSwitch then added its bounce to the clash recoil (3/3:
+        // r10_LevelMaze(001832) t122 slot 3, r65_LevelMaze t148 slots 0 and 1). A recording with
+        // `triggers` replays it per player through debug_switch_after_clash_mask.
+        let switch_after_clash_mask = self.debug_switch_after_clash_mask;
+        self.debug_switch_after_clash_mask = 0;
         if !self.arena.switches.is_empty() {
-            self.step_switch_melee_triggers(&swing_live);
+            self.step_switch_melee_triggers(&swing_live, !switch_after_clash_mask);
         }
         for &i_u8 in &trigger_order {
             let i = i_u8 as usize;
@@ -346,6 +352,9 @@ impl SimWorld {
             );
         }
         self.step_melee_clashes(&swing_live, update_dt);
+        if switch_after_clash_mask != 0 && !self.arena.switches.is_empty() {
+            self.step_switch_melee_triggers(&swing_live, switch_after_clash_mask);
+        }
         self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
         self.step_owner_catch_triggers(update_dt);
         self.in_callback_phase = false;
@@ -520,6 +529,7 @@ impl SimWorld {
 
     fn step_player_timers_and_respawns(&mut self, idx: usize, dt: f32) {
         let legacy_dt = self.update_dt < 0.0 || self.update_dt_estimated;
+        let invuln_sync = std::mem::take(&mut self.debug_invuln_sync[idx]);
         let p = &mut self.players[idx];
         let ts = p.time_scaler;
         if dt > 0.0 {
@@ -551,6 +561,14 @@ impl SimWorld {
             }
             if p.invuln_timer > 0.0 {
                 p.invuln_timer = (p.invuln_timer - dt).max(0.0);
+                // Player.TemporaryInvulnerability counts Time.unscaledDeltaTime, and 0.85 s is 51
+                // frames to within float noise (51 / 60 = 0.85): which frame ends it is not
+                // derivable from the Update dt. A recording's own flag decides when given.
+                match invuln_sync {
+                    1 => p.invuln_timer = 0.0,
+                    -1 => p.invuln_timer = p.invuln_timer.max(1e-6),
+                    _ => {}
+                }
                 if p.invuln_timer == 0.0 {
                     // Actor.TemporaryInvulnerability: justBecomeVulernable = true (latched bool,
                     // cleared only inside Actor.OnDamageColliderStay).
@@ -1210,10 +1228,24 @@ impl SimWorld {
                 // PlayerInput.Update (PlayerInput.cs:123-145): a tap re-pressed in the same frame
                 // runs Aim() after ThrowDisc with HasDiscs == 0, so aimTimer keeps its value and the
                 // held button does not start a retrieve (r2_LevelMaze t648-649).
+                // The recorded aimTimer still gains this frame's dt (60/60 Dec 17 tr+th+tf frames,
+                // all with a throw): the hold was never interrupted, so Aim() counted the frame
+                // while the disc was in hand. Without it the timer runs one frame late and IsAiming
+                // (aimMoveLag = 1 on release) is missed (17_r4_LevelMaze(002647) t451-453).
                 let keep = self.players[idx].tap_repress;
+                let had_disc = self.players[idx].boomerangs_held > 0 || throw_try == Some(true);
                 let ct = self.players[idx].charge_timer;
                 self.stop_aiming(idx, move_mag, false);
                 if keep {
+                    let mut ct = ct;
+                    if had_disc && self.players[idx].retrieve_charge == 0.0 {
+                        let mult = if caffeinated {
+                            self.constants.powerups.caffeinated.charge_speed_multiplier
+                        } else {
+                            1.0
+                        };
+                        ct += update_dt * self.players[idx].time_scaler * mult;
+                    }
                     self.players[idx].charge_timer = ct.max(1e-6);
                 }
             }
@@ -1596,6 +1628,17 @@ impl SimWorld {
     /// Collider2D.Distance and project through CircleCast against remaining obstacles, up to depth 5.
     /// If still overlapping a MovingObstacle in Moving state at depth > 3, kills with DeathType.squished.
     fn check_for_squishing(&mut self, idx: usize, depth: u8) {
+        let (ox, oy) = (self.players[idx].x, self.players[idx].y);
+        self.check_for_squishing_from(idx, depth, ox, oy);
+    }
+
+    /// (ox, oy): the player's transform position, which stays put through the recursion: only
+    /// `newPosition` moves, and `touchingObstacles[i].Distance(physicsCollider)` (Actor.cs:1054)
+    /// measures the collider where the transform still is. So every level repeats the depth-0
+    /// push of an obstacle the start pose overlaps, projected off whatever the new cast hits, and
+    /// an obstacle only the pushed pose touches pushes nothing (13_r22_LevelMaze t142: a moving
+    /// wall shoves slot 0 past a wall corner in three projected pushes of the same 0.63 wu).
+    fn check_for_squishing_from(&mut self, idx: usize, depth: u8, ox: f32, oy: f32) {
         if depth > 5 || !self.players[idx].alive {
             return;
         }
@@ -1617,17 +1660,23 @@ impl SimWorld {
             {
                 continue;
             }
-            let (sdist, _, _, nx, ny) = signed_distance_shape(px, py, wall);
+            let (sdist_now, _, _, _, _) = signed_distance_shape(px, py, wall);
             // Box/Polygon colliders carry Box2D's 0.01 wu polygon radius: OverlapCircle(r - 0.01)
             // touches them once the bare shape is within r, and Collider2D.Distance pushes the player
             // out to r + 0.01 (real rest separation r + 0.0106 wu, r3_LevelMaze t114).
             let pskin = if matches!(wall.kind, crate::config::ShapeKind::Circle { .. }) { 0.0 } else { skin };
-            if sdist < check_r + pskin {
-                if overlap_push.is_none() {
+            if sdist_now < check_r + pskin {
+                let (sdist, _, _, nx, ny) = if depth == 0 {
+                    signed_distance_shape(px, py, wall)
+                } else {
+                    signed_distance_shape(ox, oy, wall)
+                };
+                let overlapped = depth == 0 || sdist < r + pskin;
+                if overlap_push.is_none() && overlapped {
                     let pen = r + pskin - sdist;
                     overlap_push = Some((nx * pen, ny * pen));
                 }
-                if moving_hit.is_none() {
+                if moving_hit.is_none() && overlapped {
                     if let Some(mi) = self.moving_wall_index_of(wi_iter) {
                         if self.moving_walls[mi].phase == crate::state::WallPhase::Moving {
                             moving_hit = Some((mi, nx, ny));
@@ -1679,9 +1728,17 @@ impl SimWorld {
                 {
                     continue;
                 }
-                let (sdist, _, _, nx, ny) = signed_distance_shape(px, py, &prop.shape);
+                let (sdist_now, _, _, _, _) = signed_distance_shape(px, py, &prop.shape);
                 let pskin = if matches!(prop.shape.kind, crate::config::ShapeKind::Circle { .. }) { 0.0 } else { skin };
-                if sdist < check_r + pskin {
+                if sdist_now < check_r + pskin {
+                    let (sdist, _, _, nx, ny) = if depth == 0 {
+                        signed_distance_shape(px, py, &prop.shape)
+                    } else {
+                        signed_distance_shape(ox, oy, &prop.shape)
+                    };
+                    if depth > 0 && sdist >= r + pskin {
+                        continue;
+                    }
                     let pen = r + pskin - sdist;
                     overlap_push = Some((nx * pen, ny * pen));
                     break;
@@ -1705,7 +1762,7 @@ impl SimWorld {
                 self.players[idx].y += v5y;
                 // Actor.cs:1131 recurses unconditionally up to depth > 5 so a player pinned against
                 // a static wall by a MovingObstacle reaches depth > 3 and triggers DeathType.squished.
-                self.check_for_squishing(idx, depth + 1);
+                self.check_for_squishing_from(idx, depth + 1, ox, oy);
             }
         }
     }
@@ -1977,6 +2034,17 @@ impl SimWorld {
                 player_cast_target_r,
                 false,
             ) {
+                // A cast that travels: Box2D's own root finder decides where inside its tolerance
+                // band it stops (13_r11_LevelMaze(003834) t471: bump normal 0.06 deg off with the
+                // band's upper edge, which grew to 0.3 wu after two more bumps).
+                let h = if h.dist > 0.0 {
+                    match crate::geom::toi_cast_circle(px, py, r, dir_x, dir_y, max_dist, ox, oy, r, wu_per) {
+                        Some(t) => t,
+                        None => continue,
+                    }
+                } else {
+                    h
+                };
                 if best.map_or(true, |(b, _)| h.dist < b.dist) {
                     best = Some((h, HitKind::Player(j)));
                 }
@@ -2711,9 +2779,13 @@ impl SimWorld {
 
     /// MovingObstacle.FixedUpdate for every wall, plus switch cooldowns and teleport locks.
     fn step_dynamic_geometry(&mut self, dt: f32, update_dt: f32) {
+        // Switch.Update counts cooldownTimer down in Time.deltaTime (Switch.cs:72-74), and 0.5 s is
+        // 30 frames to within float noise: 13_r22_LevelMaze t181 reads -6.6e-7 on the 30th frame
+        // and a disc entering on that physics step flips it; 30 fixed steps leave +2e-5.
+        let cd_step = if self.update_dt_estimated { dt } else { update_dt };
         for c in self.switch_cd.iter_mut() {
             if *c > 0.0 {
-                *c -= dt;
+                *c -= cd_step;
             }
         }
         for p in self.players.iter_mut() {
@@ -2801,9 +2873,12 @@ impl SimWorld {
         mask
     }
 
-    fn step_switch_melee_triggers(&mut self, swing_live: &[(bool, bool); NUM_PLAYERS]) {
+    fn step_switch_melee_triggers(&mut self, swing_live: &[(bool, bool); NUM_PLAYERS], player_mask: u8) {
         for idx in 0..NUM_PLAYERS {
             let (armed, disarm) = swing_live[idx];
+            if player_mask & (1u8 << idx) == 0 {
+                continue;
+            }
             if (!armed && !disarm) || !self.players[idx].alive {
                 continue;
             }
@@ -3341,6 +3416,8 @@ impl SimWorld {
             // live in Box2D for all other triggers on this same physics step. OnTriggerEnter2D is
             // enter-only (tracked in slash_disc_touch_mask).
             let mut post_slash_deflect_owners: u8 = 0;
+            // Velocity a plain (not full-charge) disc parry gave this swinger in this pass.
+            let mut parry_vel: Option<(f32, f32)> = None;
             for b_idx in 0..MAX_BOOMERANGS {
                 if !self.players[idx].alive {
                     break;
@@ -3423,6 +3500,8 @@ impl SimWorld {
                         }
                     }
                     let prev_parries = self.players[idx].parries;
+                    let parry_full_charge = self.boomerangs[b_idx].aim_power >= 1.0;
+                    let parry_events_before = self.events.len();
                     if let Some(deflect_ow) = self.parry_boomerang(idx, b_idx) {
                         if parry_before_slash && !slash_before_parry && self.players[deflect_ow].alive {
                             self.players[deflect_ow].deflected_player_timers[idx] =
@@ -3434,6 +3513,11 @@ impl SimWorld {
                     // Tick t-1 Physics2D.Step() parry runs BEFORE tick t's Actor.Update()
                     // CooldownAttack(), so apply one Update frame decrement to slash_cd
                     // (Maze r33 t678: acd = 0.15 - 1/60 = 0.133).
+                    if !parry_full_charge
+                        && self.events[parry_events_before..].iter().any(|e| e.event_type == "parry")
+                    {
+                        parry_vel = Some((self.players[idx].vx, self.players[idx].vy));
+                    }
                     if self.players[idx].parries > prev_parries && update_dt > 0.0 {
                         let ts = self.players[idx].time_scaler;
                         self.players[idx].slash_cd =
@@ -3562,6 +3646,16 @@ impl SimWorld {
                         self.players[idx].vx = 0.0;
                         self.players[idx].vy = 0.0;
                         self.start_pushback(idx, -ux * 24.0 * ts_a, -uy * 24.0 * ts_a, 0.4, 0.4);
+                        // A swing that also parried a disc in this step: the game ran the shield
+                        // recoil first and the parry's `velocity = Reflect(velocityStored, n)`
+                        // (Actor.cs:1892) last in all 3 recorded cases (13_r27_LevelMaze t150,
+                        // 13_r10_LevelMaze(001832) t186, 17_r15_LevelMaze(001218) t121 whose
+                        // triggers list ShieldCollider before Disc): the recoil's push fields
+                        // stay, its velocity reset and AddForce do not.
+                        if let Some((pvx, pvy)) = parry_vel {
+                            self.players[idx].vx = pvx;
+                            self.players[idx].vy = pvy;
+                        }
                     }
                     // Player.OnDamageColliderTriggered (Player.cs:2246): shielded players never take
                     // DamageCollider hits.
@@ -3833,7 +3927,10 @@ impl SimWorld {
         let cast_ox = px - dir_x * (0.1 / d);
         let cast_oy = py - dir_y * (0.1 / d);
         let mut dist = spawn_dist;
-        if let Some(hit) = self.circle_cast_obstacles_only(
+        // Physics2D.CircleCast (Player.cs:1750), same obstacleLayer cast as ThrowDisc: the Box2D
+        // TOI centroid sits 0.005 wu deeper than geometric contact (17_r7_LevelMaze(001423) t233:
+        // spawn 0.2603 wu out, not 0.2481; the disc then stops 0.012 wu further along the wall).
+        if let Some(hit) = self.toi_cast_obstacles_only(
             cast_ox,
             cast_oy,
             DISC_TRIGGER_R_WU / d,
@@ -4967,7 +5064,12 @@ impl SimWorld {
         // entry portal across the arena hit a far-away shield).
         let mut cast_start = start_pos;
 
+        // Disc.FixedUpdate runs in spawn order (Dec 17 `disc_fixed_order`: 16392/16392 ticks
+        // with distinct spawn ticks), not pool-slot order: a throw into a freed lower slot
+        // still runs after the older discs (13_r27_LevelMaze t323: the older disc casts into
+        // the just-thrown one and keeps its pre-clash moveAmount, Projectile.cs:276).
         let mut disc_order: [usize; MAX_BOOMERANGS] = core::array::from_fn(|i| i);
+        disc_order.sort_by_key(|&i| (!self.boomerangs[i].active, self.boomerangs[i].id));
         if let Some(id_order) = self.debug_disc_fixed_order.take() {
             let mut ordered = [0usize; MAX_BOOMERANGS];
             let mut used = [false; MAX_BOOMERANGS];
@@ -5280,7 +5382,13 @@ impl SimWorld {
                         let is_exp = b.explosive;
                         b.throw_timer = b.throw_duration;
                         b.throw_strength = 0.0;
-                        if is_exp || !owner_alive {
+                        // Disc.EndThrow (Disc.cs:916-939) starts the return whether or not the owner
+                        // is alive (canReturn is only false for explosives); a dead owner's disc
+                        // goes Free in the Disc.Update after this FixedUpdate, with freeStrength
+                        // from the velocity this tick's drag leaves (the !owner_alive check at the
+                        // top of the next tick; 15_r3_LevelMaze(004801) t220-222: Throwing,
+                        // Returning, Free, added speed 0.832 not 0.873 wu/s).
+                        if is_exp || owner_idx >= NUM_PLAYERS {
                             self.start_freeform(b_idx, 0.0, false);
                         } else {
                             let bm = &mut self.boomerangs[b_idx];

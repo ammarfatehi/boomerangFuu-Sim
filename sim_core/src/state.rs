@@ -913,6 +913,11 @@ pub struct SimWorld {
     pub debug_trigger_player_order: Option<[u8; NUM_PLAYERS]>,
     pub debug_parry_before_slash_mask: u8,
     pub debug_slash_before_parry_mask: u8,
+    /// Bit per player whose melee Switch trigger callback ran after its clash callback.
+    pub debug_switch_after_clash_mask: u8,
+    /// Per player for the upcoming step: 1 = a running invulnerability ends in it, -1 = it does
+    /// not, 0 = the sim's own timer decides. Cleared by step().
+    pub debug_invuln_sync: [i8; NUM_PLAYERS],
     pub debug_disc_fixed_order: Option<Vec<u32>>,
     pub moving_walls: Vec<MovingWallState>,
     pub switch_cd: Vec<f32>,
@@ -1043,6 +1048,8 @@ impl SimWorld {
             debug_trigger_player_order: None,
             debug_parry_before_slash_mask: 0,
             debug_slash_before_parry_mask: 0,
+            debug_switch_after_clash_mask: 0,
+            debug_invuln_sync: [0; NUM_PLAYERS],
             debug_disc_fixed_order: None,
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),
@@ -1249,8 +1256,11 @@ impl SimWorld {
                 spawn_indices.swap(0, 1);
             }
         } else {
-            for i in (1..n_spawns).rev() {
-                let j = self.rng.gen_range(0..=i);
+            // Level.ShuffleSpawnPoints (Level.cs:376-384): only the first players.Count points are
+            // shuffled (j = Random.Range(i, players.Count)), so N players always use points 0..N-1.
+            let n = self.active_players.min(n_spawns);
+            for i in 0..n {
+                let j = self.rng.gen_range(i..n);
                 spawn_indices.swap(i, j);
             }
         }

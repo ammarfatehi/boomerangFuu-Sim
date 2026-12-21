@@ -259,6 +259,13 @@ class BoomerangFuEnv(ParallelEnv):
         else:
             self._seed = int(seed) & 0xFFFFFFFFFFFFFFFF
 
+        # GameManager.CheckPlayersLeftStanding: the round ends 0.15 + 1.3 s after the LAST death,
+        # once <= 1 is standing; deaths in that window still count (and can make it a draw).
+        # Off by default (training); match drivers pass round_end_delay_s=1.45.
+        delay = float((options or {}).get("round_end_delay_s") or 0.0)
+        self._end_delay_ticks = int(round(delay * 60.0))
+        self._sim.debug_set_continue_after_done(self._end_delay_ticks > 0)
+        self._last_death_tick = 0
         obs_2d = self._sim.reset(self._seed, self.active_players)
         jitter = float((options or {}).get("spawn_jitter") or 0.0)
         if jitter > 0:
@@ -272,6 +279,21 @@ class BoomerangFuEnv(ParallelEnv):
                 if 0 <= i < self.active_players:
                     self._sim.debug_set_player_fields(i, {"alive": False, "boomerangs_held": 0})
             self.agents = [a for a in self.agents if self._agent_to_idx[a] not in absent]
+            # Tiebreaker spawns (GameManager.cs:1737-1756): no shuffle; the tied players take points
+            # 0, 1, 2... in seat order, or offset + 2k (offset 0/1) when two are tied and the
+            # level has more than 3 spawn points.
+            arena = self._arenas_json[self.arena_id]
+            spawns = (json.loads(arena) if isinstance(arena, str) else arena).get("player_spawns") or []
+            tied = [i for i in range(self.active_players) if i not in absent]
+            if len(tied) == 2 and len(spawns) > 3:
+                off = int(np.random.default_rng(self._seed).integers(0, 2))
+                pts = [off, off + 2]
+            else:
+                pts = list(range(len(tied)))
+            for seat, k in zip(tied, pts):
+                if k < len(spawns):
+                    facing = float(self._sim.get_player_state(seat)["facing"])
+                    self._sim.debug_set_player_pose(seat, float(spawns[k]["x"]), float(spawns[k]["y"]), facing)
             obs_2d = self._sim.get_observations()
 
         if self.record_replay:
@@ -314,6 +336,14 @@ class BoomerangFuEnv(ParallelEnv):
                 self._act_buf[idx] = np.asarray(act, dtype=np.float32).reshape(ACTION_DIM)
 
         obs_2d, rew_1d, alive_1d, done, truncated, winner_id = self._sim.step(self._act_buf)
+        if self._end_delay_ticks > 0:
+            tick_now = int(self._sim.tick)
+            if any(not bool(alive_1d[self._agent_to_idx[a]]) for a in self.agents):
+                self._last_death_tick = tick_now
+            standing = [i for i in range(self.active_players) if bool(alive_1d[i])]
+            truncated = bool(truncated) and len(standing) > 1
+            done = truncated or (len(standing) <= 1 and tick_now - self._last_death_tick >= self._end_delay_ticks)
+            winner_id = standing[0] if done and len(standing) == 1 else None
         tick_stats_2d = self._sim.get_tick_stats()
 
         if self.record_replay:
