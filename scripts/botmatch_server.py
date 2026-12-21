@@ -237,7 +237,8 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
             seed = rng.randrange(2**31)
             obs, _ = env.reset(seed=seed, options={"arena_id": arena_id, "active_players": n,
                                                    "powerups_enabled": cfg["powerups"], "record_replay": True,
-                                                   "spawn_jitter": SPAWN_JITTER, "absent_seats": absent})
+                                                   "spawn_jitter": SPAWN_JITTER, "absent_seats": absent,
+                                                   "round_end_delay_s": 1.45})
             kills_at_start = list(kills)
             map_info = env.get_map_info()
             for a in agents:
