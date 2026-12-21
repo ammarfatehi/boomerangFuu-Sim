@@ -1,0 +1,87 @@
+{
+ "title": "The Boomerang Fu Bot League",
+ "subtitle": "My friends built robots to fight each other. I read all of their code.",
+ "bots": {
+  "allen-bot": {
+   "contrast": "",
+   "approach": "No neural net. Just Allen, typing if-statements.",
+   "roasts": [
+    "Twenty-seven hundred lines, footnoted with the replays where it died.",
+    "Thirteen hundred slashes, forty-eight kills. Cardio.",
+    "One parry, then a confident walk into the water."
+   ],
+   "highlight": "It drops Chiraag, then out-fences Ammar for eleven seconds.",
+   "blooper": "allen-bot against Chiraag. It lasts three seconds."
+  },
+  "Ammar": {
+   "contrast": "Allen typed rules. Ammar trained brains.",
+   "approach": "One recurrent net per map.",
+   "roasts": [
+    "Sixteen megabytes. Revision twenty.",
+    "Four million parameters, zero throws. Allen did that with one if-statement.",
+    "It ships a water guard. This is the water."
+   ],
+   "highlight": "Ammar against Allen's bot. Nobody throws.",
+   "blooper": "Ammar, on an open square, looking for the edge."
+  },
+  "Self-play A": {
+   "contrast": "Ammar's code is readable. Ian's is not.",
+   "approach": "A self-play net, fully obfuscated.",
+   "roasts": [
+    "Among friends.",
+    "It also stood still for forty-seven percent of the tournament.",
+    "Zero slashes. Zero parries. Fifty-nine of its sixty-seven deaths were to a sword."
+   ],
+   "highlight": "Nine throws, three kills, last one standing.",
+   "blooper": "Self-play A, nine hundred thousand parameters deep in thought, gets squished."
+  },
+  "Chiraag": {
+   "contrast": "Ian's net does it all. Chiraag's reads a menu.",
+   "approach": "Seven hand-written skills.",
+   "roasts": [
+    "Fourteen files. Eight never load.",
+    "The only bot that uses both weapons. Apparently that's a strategy.",
+    "It blew itself up. Twice this tournament."
+   ],
+   "highlight": "Allen's, Ian's, then Ammar's. All by sword.",
+   "blooper": "Chiraag, the smartest bot here, finds the explosives."
+  }
+ },
+ "comparison": [
+  "The line-up. One rulebook, three neural nets.",
+  "Parameters. Zero, a quarter million, one million, four million.",
+  "Thinking time. All under five milliseconds.",
+  "Duel win rate. Chiraag, sixty-four percent. Allen, thirty-five.",
+  "Verdict: the smallest network won. Four million parameters bought third."
+ ],
+ "awards": [
+  {
+   "award": "Best Defence",
+   "bot": "allen-bot",
+   "line": "A hundred forty-eight parries. Last place."
+  },
+  {
+   "award": "Lifeguard",
+   "bot": "Ammar",
+   "line": "It ships a water guard. It drowned four times."
+  },
+  {
+   "award": "Trust Issues",
+   "bot": "Self-play A",
+   "line": "He scrambled his code. I read it anyway."
+  }
+ ],
+ "closing": "Congratulations, Chiraag. Ian beat you twenty-six to fourteen, by the way.",
+ "video": {
+  "skip": [
+   "grid",
+   "latency",
+   "scatter",
+   "standings",
+   "style"
+  ],
+  "bloopers": false,
+  "max_seconds": 240,
+  "explainer_max_seconds": 22
+ }
+}

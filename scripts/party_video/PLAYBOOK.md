@@ -37,3 +37,8 @@ Re-runs are cached: editing `video_script.json`, `roasts.json` or one explainer 
 ## Voice
 Microsoft neural TTS (edge-tts), `TTS_VOICE=en-US-AvaNeural` (default). Gemini TTS: `TTS_ENGINE=gemini`
 (voice Kore) needs a billed key; the free tier allows only a few requests a day.
+
+## Callbacks to past tournaments
+Past results, roasts and explainers live in `docs/tournaments/<date>/`. Before writing roasts.json, read the
+latest one and work callbacks into the narration: rank changes ("last time, dead last"), running jokes, and
+whether last year's roasts got fixed. Reuse explainer scenes for returning architectures.

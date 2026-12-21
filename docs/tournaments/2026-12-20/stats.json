@@ -1,0 +1,680 @@
+{
+ "bots": {
+  "allen-bot": {
+   "latency_ms": {
+    "median": 0.3212000010535121,
+    "p95": 0.6105599954025818,
+    "p99": 0.8293680014321589,
+    "max": 0.9553999989293516,
+    "mean": 0.3395307302473216,
+    "ticks": 1191
+   },
+   "duel": {
+    "wins": 42,
+    "games": 120,
+    "win_rate": 0.35,
+    "by_map": {
+     "square": 0.2777777777777778,
+     "rooms": 0.25,
+     "maze": 0.4583333333333333,
+     "enclosed": 0.3888888888888889,
+     "temple": 0.3333333333333333,
+     "pinball": 0.3888888888888889
+    }
+   },
+   "ffa": {
+    "rounds": 24,
+    "wins": 3,
+    "kills": 12,
+    "win_rate": 0.125
+   },
+   "per_round": {
+    "kills": 0.3333333333333333,
+    "self_kills": 0.0,
+    "deaths": 0.6736111111111112,
+    "hazard_deaths": 0.09027777777777778,
+    "sd_deaths": 0.006944444444444444,
+    "boom_deaths": 0.3055555555555556,
+    "slash_deaths": 0.2708333333333333,
+    "explosion_deaths": 0.0,
+    "parries": 1.0277777777777777,
+    "shield_breaks": 0.013888888888888888,
+    "pickups": 0.14583333333333334,
+    "falls_saved": 0.0,
+    "throws": 0.0,
+    "dashes": 2.7291666666666665,
+    "slashes": 9.305555555555555
+   },
+   "totals": {
+    "kills": 48,
+    "self_kills": 0,
+    "deaths": 97,
+    "hazard_deaths": 13,
+    "sd_deaths": 1,
+    "boom_deaths": 44,
+    "slash_deaths": 39,
+    "explosion_deaths": 0,
+    "parries": 148,
+    "shield_breaks": 2,
+    "pickups": 21,
+    "falls_saved": 0,
+    "throws": 0,
+    "dashes": 393,
+    "slashes": 1340
+   },
+   "rounds": 144,
+   "timeouts": 2,
+   "kill_causes": {
+    "slash": 48
+   },
+   "idle_frac": 0.13490107091550216,
+   "longest_idle_s": 3.15,
+   "speed_units_s": 6.069830461900426,
+   "avg_enemy_dist": 6.7322171691456125,
+   "charge_s": {
+    "median": 0.016666666666666666,
+    "max": 0.016666666666666666
+   },
+   "first_kill_s_median": 6.766666666666667,
+   "death_causes": {
+    "water": 11,
+    "slash": 39,
+    "out_of_bounds": 2,
+    "boomerang": 44,
+    "sudden_death": 1
+   },
+   "nemesis": "Chiraag",
+   "killed_by": {
+    "Ammar": 13,
+    "Chiraag": 44,
+    "Self-play A": 26
+   },
+   "py_files": 6,
+   "loc": 2699,
+   "deps": [
+    "numpy"
+   ],
+   "model_files": [],
+   "model_bytes": 0,
+   "file_params": 0,
+   "folder_bytes": 162777,
+   "load_s": 0.016661500005284324,
+   "live_params": 0,
+   "obs_version": 2,
+   "class": "MickBot",
+   "uses_map_state": true,
+   "params": 0,
+   "owner": "allen",
+   "entry": "allen",
+   "clips": {
+    "blooper": {
+     "arena": "rooms",
+     "seed": 115031553,
+     "names": [
+      "Chiraag",
+      "allen-bot"
+     ],
+     "winner": 0,
+     "ticks": 205,
+     "seat": 1,
+     "kills": 0,
+     "self_kill": true,
+     "idle_max_s": 0.3,
+     "max_charge_s": 0.0,
+     "mode": "duel",
+     "file": "clips/allen-bot_blooper.json"
+    },
+    "highlight": {
+     "arena": "square",
+     "seed": 1420733555,
+     "names": [
+      "Ammar",
+      "allen-bot",
+      "Chiraag",
+      "Self-play A"
+     ],
+     "winner": 1,
+     "ticks": 753,
+     "seat": 1,
+     "kills": 2,
+     "self_kill": false,
+     "idle_max_s": 0.3,
+     "max_charge_s": 0.0,
+     "mode": "ffa",
+     "file": "clips/allen-bot_highlight.json"
+    }
+   }
+  },
+  "Ammar": {
+   "latency_ms": {
+    "median": 0.5022999976063147,
+    "p95": 0.6600499997148288,
+    "p99": 1.2493699925835247,
+    "max": 1.8546999926911667,
+    "mean": 0.49537903496305286,
+    "ticks": 1617
+   },
+   "duel": {
+    "wins": 50,
+    "games": 120,
+    "win_rate": 0.4166666666666667,
+    "by_map": {
+     "square": 0.3888888888888889,
+     "rooms": 0.4166666666666667,
+     "maze": 0.4583333333333333,
+     "enclosed": 0.5555555555555556,
+     "temple": 0.3888888888888889,
+     "pinball": 0.2777777777777778
+    }
+   },
+   "ffa": {
+    "rounds": 24,
+    "wins": 4,
+    "kills": 10,
+    "win_rate": 0.16666666666666666
+   },
+   "per_round": {
+    "kills": 0.3611111111111111,
+    "self_kills": 0.0,
+    "deaths": 0.6111111111111112,
+    "hazard_deaths": 0.04861111111111111,
+    "sd_deaths": 0.006944444444444444,
+    "boom_deaths": 0.25,
+    "slash_deaths": 0.3055555555555556,
+    "explosion_deaths": 0.0,
+    "parries": 0.6944444444444444,
+    "shield_breaks": 0.013888888888888888,
+    "pickups": 0.18055555555555555,
+    "falls_saved": 0.020833333333333332,
+    "throws": 0.0,
+    "dashes": 11.208333333333334,
+    "slashes": 8.57638888888889
+   },
+   "totals": {
+    "kills": 52,
+    "self_kills": 0,
+    "deaths": 88,
+    "hazard_deaths": 7,
+    "sd_deaths": 1,
+    "boom_deaths": 36,
+    "slash_deaths": 44,
+    "explosion_deaths": 0,
+    "parries": 100,
+    "shield_breaks": 2,
+    "pickups": 26,
+    "falls_saved": 3,
+    "throws": 0,
+    "dashes": 1614,
+    "slashes": 1235
+   },
+   "rounds": 144,
+   "timeouts": 2,
+   "kill_causes": {
+    "slash": 52
+   },
+   "idle_frac": 0.13018412050364014,
+   "longest_idle_s": 43.5,
+   "speed_units_s": 7.538652665642931,
+   "avg_enemy_dist": 6.9599713544020405,
+   "charge_s": {
+    "median": 0.0,
+    "max": 0.0
+   },
+   "first_kill_s_median": 5.666666666666667,
+   "death_causes": {
+    "slash": 44,
+    "water": 4,
+    "sudden_death": 1,
+    "out_of_bounds": 2,
+    "boomerang": 36,
+    "squished": 1
+   },
+   "nemesis": "Chiraag",
+   "killed_by": {
+    "allen-bot": 21,
+    "Chiraag": 39,
+    "Self-play A": 21
+   },
+   "py_files": 2,
+   "loc": 1293,
+   "deps": [
+    "numpy"
+   ],
+   "model_files": [
+    "ammar_bot/weights.npz",
+    "ammar_bot/weights_enclosed.npz",
+    "ammar_bot/weights_maze.npz",
+    "ammar_bot/weights_rooms.npz"
+   ],
+   "model_bytes": 15943336,
+   "file_params": 3981720,
+   "folder_bytes": 16003002,
+   "load_s": 0.04093740000098478,
+   "live_params": 3964160,
+   "obs_version": 2,
+   "class": "AmmarBot",
+   "uses_map_state": true,
+   "params": 3981720,
+   "owner": "ammar",
+   "entry": "ammar",
+   "clips": {
+    "highlight": {
+     "arena": "big_raft",
+     "seed": 194577438,
+     "names": [
+      "allen-bot",
+      "Chiraag",
+      "Ammar",
+      "Self-play A"
+     ],
+     "winner": 2,
+     "ticks": 968,
+     "seat": 2,
+     "kills": 2,
+     "self_kill": false,
+     "idle_max_s": 0.3,
+     "max_charge_s": 0.0,
+     "mode": "ffa",
+     "file": "clips/Ammar_highlight.json"
+    },
+    "blooper": {
+     "arena": "square",
+     "seed": 990113973,
+     "names": [
+      "Self-play A",
+      "Ammar"
+     ],
+     "winner": 0,
+     "ticks": 355,
+     "seat": 1,
+     "kills": 0,
+     "self_kill": true,
+     "idle_max_s": 0.4,
+     "max_charge_s": 0.0,
+     "mode": "duel",
+     "file": "clips/Ammar_blooper.json"
+    }
+   }
+  },
+  "Chiraag": {
+   "latency_ms": {
+    "median": 0.21049999486422166,
+    "p95": 2.2754749916202854,
+    "p99": 3.6347399967780816,
+    "max": 4.234499996528029,
+    "mean": 0.5138538626813062,
+    "ticks": 1398
+   },
+   "duel": {
+    "wins": 77,
+    "games": 120,
+    "win_rate": 0.6416666666666667,
+    "by_map": {
+     "rooms": 0.7916666666666666,
+     "enclosed": 0.5555555555555556,
+     "maze": 0.5,
+     "square": 0.7777777777777778,
+     "temple": 0.5555555555555556,
+     "pinball": 0.6666666666666666
+    }
+   },
+   "ffa": {
+    "rounds": 24,
+    "wins": 8,
+    "kills": 28,
+    "win_rate": 0.3333333333333333
+   },
+   "per_round": {
+    "kills": 0.7083333333333334,
+    "self_kills": 0.020833333333333332,
+    "deaths": 0.4097222222222222,
+    "hazard_deaths": 0.013888888888888888,
+    "sd_deaths": 0.027777777777777776,
+    "boom_deaths": 0.20833333333333334,
+    "slash_deaths": 0.14583333333333334,
+    "explosion_deaths": 0.013888888888888888,
+    "parries": 0.0625,
+    "shield_breaks": 0.006944444444444444,
+    "pickups": 0.08333333333333333,
+    "falls_saved": 0.013888888888888888,
+    "throws": 1.1944444444444444,
+    "dashes": 9.54861111111111,
+    "slashes": 1.1180555555555556
+   },
+   "totals": {
+    "kills": 102,
+    "self_kills": 3,
+    "deaths": 59,
+    "hazard_deaths": 2,
+    "sd_deaths": 4,
+    "boom_deaths": 30,
+    "slash_deaths": 21,
+    "explosion_deaths": 2,
+    "parries": 9,
+    "shield_breaks": 1,
+    "pickups": 12,
+    "falls_saved": 2,
+    "throws": 172,
+    "dashes": 1375,
+    "slashes": 161
+   },
+   "rounds": 144,
+   "timeouts": 0,
+   "kill_causes": {
+    "slash": 63,
+    "boomerang": 38,
+    "squished": 1
+   },
+   "idle_frac": 0.2572985142784321,
+   "longest_idle_s": 28.383333333333333,
+   "speed_units_s": 7.267737509823728,
+   "avg_enemy_dist": 7.38747492239693,
+   "charge_s": {
+    "median": 0.016666666666666666,
+    "max": 0.03333333333333333
+   },
+   "first_kill_s_median": 4.633333333333334,
+   "death_causes": {
+    "self:explosion": 2,
+    "slash": 21,
+    "sudden_death": 4,
+    "self:squished": 1,
+    "boomerang": 30,
+    "water": 1
+   },
+   "nemesis": "Self-play A",
+   "killed_by": {
+    "allen-bot": 9,
+    "Ammar": 12,
+    "Self-play A": 30
+   },
+   "py_files": 14,
+   "loc": 904,
+   "deps": [
+    "numpy"
+   ],
+   "model_files": [
+    "chiraag_bot/free_for_all.npz",
+    "chiraag_bot/weights.npz"
+   ],
+   "model_bytes": 1079559,
+   "file_params": 269312,
+   "folder_bytes": 1123064,
+   "load_s": 0.010894799997913651,
+   "live_params": 269824,
+   "obs_version": 2,
+   "class": "Entry",
+   "uses_map_state": true,
+   "params": 269824,
+   "owner": "chiraag",
+   "entry": "chiraag",
+   "clips": {
+    "highlight": {
+     "arena": "rooms",
+     "seed": 1963975811,
+     "names": [
+      "Chiraag",
+      "Self-play A",
+      "allen-bot",
+      "Ammar"
+     ],
+     "winner": 0,
+     "ticks": 598,
+     "seat": 0,
+     "kills": 3,
+     "self_kill": false,
+     "idle_max_s": 0.4,
+     "max_charge_s": 0.0,
+     "mode": "ffa",
+     "file": "clips/Chiraag_highlight.json"
+    },
+    "blooper": {
+     "arena": "pinball",
+     "seed": 1188820377,
+     "names": [
+      "allen-bot",
+      "Chiraag"
+     ],
+     "winner": 0,
+     "ticks": 270,
+     "seat": 1,
+     "kills": 0,
+     "self_kill": true,
+     "idle_max_s": 0.2,
+     "max_charge_s": 0.0,
+     "mode": "duel",
+     "file": "clips/Chiraag_blooper.json"
+    }
+   }
+  },
+  "Self-play A": {
+   "latency_ms": {
+    "median": 0.07490000280085951,
+    "p95": 2.5063599918212276,
+    "p99": 2.956758001964772,
+    "max": 4.891799995675683,
+    "mean": 0.724647000129658,
+    "ticks": 5400
+   },
+   "duel": {
+    "wins": 68,
+    "games": 120,
+    "win_rate": 0.5666666666666667,
+    "by_map": {
+     "maze": 0.5833333333333334,
+     "rooms": 0.5416666666666666,
+     "enclosed": 0.4444444444444444,
+     "square": 0.5,
+     "pinball": 0.6666666666666666,
+     "temple": 0.6666666666666666
+    }
+   },
+   "ffa": {
+    "rounds": 24,
+    "wins": 9,
+    "kills": 16,
+    "win_rate": 0.375
+   },
+   "per_round": {
+    "kills": 0.5347222222222222,
+    "self_kills": 0.020833333333333332,
+    "deaths": 0.4652777777777778,
+    "hazard_deaths": 0.020833333333333332,
+    "sd_deaths": 0.0,
+    "boom_deaths": 0.034722222222222224,
+    "slash_deaths": 0.4097222222222222,
+    "explosion_deaths": 0.0,
+    "parries": 0.0,
+    "shield_breaks": 0.020833333333333332,
+    "pickups": 0.0625,
+    "falls_saved": 0.006944444444444444,
+    "throws": 5.736111111111111,
+    "dashes": 5.465277777777778,
+    "slashes": 0.0
+   },
+   "totals": {
+    "kills": 77,
+    "self_kills": 3,
+    "deaths": 67,
+    "hazard_deaths": 3,
+    "sd_deaths": 0,
+    "boom_deaths": 5,
+    "slash_deaths": 59,
+    "explosion_deaths": 0,
+    "parries": 0,
+    "shield_breaks": 3,
+    "pickups": 9,
+    "falls_saved": 1,
+    "throws": 826,
+    "dashes": 787,
+    "slashes": 0
+   },
+   "rounds": 144,
+   "timeouts": 0,
+   "kill_causes": {
+    "boomerang": 77
+   },
+   "idle_frac": 0.4658397051542989,
+   "longest_idle_s": 26.983333333333334,
+   "speed_units_s": 4.468750438171718,
+   "avg_enemy_dist": 8.485869808164377,
+   "charge_s": {
+    "median": 0.016666666666666666,
+    "max": 0.16666666666666666
+   },
+   "first_kill_s_median": 4.725,
+   "death_causes": {
+    "slash": 59,
+    "self:squished": 3,
+    "boomerang": 5
+   },
+   "nemesis": "Ammar",
+   "killed_by": {
+    "allen-bot": 18,
+    "Ammar": 27,
+    "Chiraag": 19
+   },
+   "py_files": 2,
+   "loc": 1375,
+   "deps": [
+    "numpy"
+   ],
+   "model_files": [
+    "ian_bot/weights.npz"
+   ],
+   "model_bytes": 3503180,
+   "file_params": 868971,
+   "folder_bytes": 3572871,
+   "load_s": 0.04122569999890402,
+   "live_params": 951630,
+   "obs_version": 2,
+   "class": "Bot",
+   "uses_map_state": true,
+   "params": 951630,
+   "owner": "ian",
+   "entry": "ian",
+   "clips": {
+    "highlight": {
+     "arena": "square",
+     "seed": 911863078,
+     "names": [
+      "allen-bot",
+      "Ammar",
+      "Chiraag",
+      "Self-play A"
+     ],
+     "winner": 3,
+     "ticks": 610,
+     "seat": 3,
+     "kills": 3,
+     "self_kill": false,
+     "idle_max_s": 1.8,
+     "max_charge_s": 0.0,
+     "mode": "ffa",
+     "file": "clips/Self-play_A_highlight.json"
+    },
+    "blooper": {
+     "arena": "square",
+     "seed": 1447332185,
+     "names": [
+      "allen-bot",
+      "Self-play A"
+     ],
+     "winner": 0,
+     "ticks": 270,
+     "seat": 1,
+     "kills": 0,
+     "self_kill": true,
+     "idle_max_s": 1.0,
+     "max_charge_s": 0.0,
+     "mode": "duel",
+     "file": "clips/Self-play_A_blooper.json"
+    }
+   }
+  }
+ },
+ "duel_grid": {
+  "allen-bot": {
+   "Ammar": 0.5,
+   "Chiraag": 0.175,
+   "Self-play A": 0.375
+  },
+  "Ammar": {
+   "allen-bot": 0.45,
+   "Chiraag": 0.225,
+   "Self-play A": 0.575
+  },
+  "Chiraag": {
+   "allen-bot": 0.825,
+   "Ammar": 0.75,
+   "Self-play A": 0.35
+  },
+  "Self-play A": {
+   "allen-bot": 0.625,
+   "Ammar": 0.425,
+   "Chiraag": 0.65
+  }
+ },
+ "duel_games": {
+  "allen-bot": {
+   "Ammar": 40,
+   "Chiraag": 40,
+   "Self-play A": 40
+  },
+  "Ammar": {
+   "allen-bot": 40,
+   "Chiraag": 40,
+   "Self-play A": 40
+  },
+  "Chiraag": {
+   "allen-bot": 40,
+   "Ammar": 40,
+   "Self-play A": 40
+  },
+  "Self-play A": {
+   "allen-bot": 40,
+   "Ammar": 40,
+   "Chiraag": 40
+  }
+ },
+ "rating": {
+  "allen-bot": 1422.4,
+  "Ammar": 1458.8,
+  "Chiraag": 1579.8,
+  "Self-play A": 1538.9
+ },
+ "errors": [],
+ "n_errors": 0,
+ "meta": {
+  "date": "2026-12-20",
+  "duel_rounds_per_pair": 40,
+  "ffa_rounds": 24,
+  "duel_arenas": [
+   "rooms",
+   "maze",
+   "enclosed",
+   "square",
+   "temple",
+   "pinball"
+  ],
+  "ffa_arenas": [
+   "big_raft",
+   "temple",
+   "rooms",
+   "square"
+  ],
+  "seconds": 46.6,
+  "order": [
+   "allen-bot",
+   "Ammar",
+   "Chiraag",
+   "Self-play A"
+  ],
+  "owners": {
+   "allen-bot": "allen",
+   "Ammar": "ammar",
+   "Chiraag": "chiraag",
+   "Self-play A": "ian"
+  }
+ }
+}

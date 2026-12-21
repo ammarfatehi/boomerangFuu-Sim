@@ -146,8 +146,7 @@ def render_clip(server: str, recap: Path, m: dict, secs: float, rect: dict, out:
     t = key_tick(replay, seat, m["clip"])
     n = len(replay["frames"])
     end = min(n - 1, t + int(1.4 * HZ))
-    # play at SPEED when the round is long enough to fill the slide; slow down (to 0.5x) for short rounds
-    speed = max(0.5, min(SPEED, end / HZ / secs))
+    speed = SPEED  # always; a round shorter than the slide loops (see seg_from_still)
     start = max(0, end - int(secs * HZ * speed))
     tag = hashlib.sha1(f"{rel}|{start}|{end}|{rect}|{speed:.2f}|v2".encode()).hexdigest()[:10]
     mp4 = out / f"clip_{slug(Path(rel).stem)}_{tag}.mp4"
@@ -188,8 +187,8 @@ def seg_from_still(png: Path, wav: Path | None, secs: float, out: Path, clip: Pa
         filt = "[0:v]format=yuv420p[base]"
     last = "base"
     if clip is not None and rect:
-        cmd += ["-i", str(clip)]
-        filt += (f";[{idx}:v]scale={rect['w']}:{rect['h']},tpad=stop_mode=clone:stop_duration=30[c]"
+        cmd += ["-stream_loop", "-1", "-i", str(clip)]
+        filt += (f";[{idx}:v]scale={rect['w']}:{rect['h']}[c]"
                  f";[{last}][c]overlay={rect['x']}:{rect['y']}:shortest=0:eof_action=repeat[v{idx}]")
         last = f"v{idx}"
         idx += 1
@@ -235,7 +234,13 @@ def main() -> int:
     recap = a.recap.resolve()
     S = json.loads((recap / "stats.json").read_text(encoding="utf-8"))
     R = json.loads((recap / "roasts.json").read_text(encoding="utf-8")) if (recap / "roasts.json").is_file() else {}
-    slides = json.loads((recap / "slides.json").read_text(encoding="utf-8"))
+    slides_all = json.loads((recap / "slides.json").read_text(encoding="utf-8"))
+    # length budget: roasts.json "video": {"skip": [kinds], "bloopers": false}
+    vopt = R.get("video", {})
+    skip = set(vopt.get("skip", []))
+    keep = [i for i, m in enumerate(slides_all) if m["kind"] not in skip
+            and not (m["kind"] == "clip" and m["clip"] == "blooper" and not vopt.get("bloopers", True))]
+    slides = [slides_all[i] for i in keep]
     work = recap / "video"
     work.mkdir(exist_ok=True)
 
@@ -257,9 +262,16 @@ def main() -> int:
     deck_url = f"{a.server}/replays/" + str(recap).replace("\\", "/").split("/replays/", 1)[1] + "/index.html"
     stills = work / "stills"
     clear = [i for i, m in enumerate(slides) if m["kind"] in BROLL_KINDS]
-    sh(["node", str(HERE / "stills.mjs"), deck_url, str(len(slides)), str(stills), ",".join(map(str, clear))])
-    rects = json.loads((stills / "rects.json").read_text(encoding="utf-8"))
-    arts = json.loads((stills / "arts.json").read_text(encoding="utf-8")) if (stills / "arts.json").is_file() else {}
+    clear_all = [keep[i] for i in clear]
+    sh(["node", str(HERE / "stills.mjs"), deck_url, str(len(slides_all)), str(stills), ",".join(map(str, clear_all))])
+    rects_all = json.loads((stills / "rects.json").read_text(encoding="utf-8"))
+    arts_all = json.loads((stills / "arts.json").read_text(encoding="utf-8")) if (stills / "arts.json").is_file() else {}
+    rects = {str(i): rects_all.get(str(j)) for i, j in enumerate(keep)}
+    arts = {str(i): arts_all.get(str(j)) for i, j in enumerate(keep)}
+    for i, j in enumerate(keep):  # still files are numbered by deck slide; renumber to the kept order
+        src = stills / f"slide_{j:02d}.png"
+        if src.is_file():
+            src.replace(stills / f"keep_{i:02d}.png")
 
     secs = {i: max(MIN_SLIDE, PAD_IN + vo[i][1] + PAD_OUT) if i in vo else MIN_SLIDE for i in range(len(slides))}
     char_of = {n: k for k, n in enumerate(S["meta"]["order"])}  # fixed character per bot, matching the deck
@@ -285,6 +297,8 @@ def main() -> int:
             brolls[i] = f.result()
 
     print("explainers ...", flush=True)
+    import os
+    os.environ["EXPLAINER_MAX_S"] = str(vopt.get("explainer_max_seconds", 30))
     expl: dict[str, Path] = {}
     for f in sorted((recap / "explainers").glob("*.py")) if (recap / "explainers").is_dir() else []:
         bot = next((n for n in S["bots"] if slug(n) == f.stem or slug(S["bots"][n]["owner"]) == f.stem), None)
@@ -321,7 +335,7 @@ def main() -> int:
             (od / "hash").write_text(h)
             comp = next(iter(sorted(od.glob("explainer.m*"))))
         os.environ.pop("EXPLAINER_MAX_S", None)
-    first_chart = next((i for i, m in enumerate(slides) if m["kind"] in ("grid", "latency", "scatter", "style")), len(slides))
+    first_chart = next((i for i, m in enumerate(slides) if m["kind"] in ("grid", "latency", "scatter", "style", "award", "champion")), len(slides))
 
     print("segments ...", flush=True)
     segs: list[Path] = []
@@ -337,7 +351,7 @@ def main() -> int:
             segs.append(n)
         seg = work / f"seg_{i:02d}.mp4"
         art = None  # award art is part of the deck slide itself now
-        seg_from_still(stills / f"slide_{i:02d}.png", vo[i][0] if i in vo else None, secs[i], seg,
+        seg_from_still(stills / f"keep_{i:02d}.png", vo[i][0] if i in vo else None, secs[i], seg,
                        clips.get(i), rects.get(str(i)), art, arts.get(str(i)), brolls.get(i))
         segs.append(seg)
         if m["kind"] == "who" and m.get("bot") in expl:
@@ -363,6 +377,8 @@ def main() -> int:
     dur = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(final)],
                          capture_output=True, text=True, check=False).stdout.strip()
     print(f"\n{final}  ({float(dur or 0) / 60:.1f} min)")
+    if float(dur or 0) > float(vopt.get("max_seconds", 1e9)):
+        print(f"WARNING: over the {vopt['max_seconds']}s budget: trim narration or add kinds to video.skip")
     return 0
 
 

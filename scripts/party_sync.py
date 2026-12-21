@@ -114,6 +114,10 @@ def stage(primaries: list[str]) -> list[tuple[str, Path]]:
     staged, missing = [], []
     for p in primaries:
         src = ENTRIES / p
+        if not src.is_dir() and (SUBS / p).is_dir():  # bots pushed straight to submissions/<name>/: use in place
+            staged.append((p, SUBS / p))
+            print(f"  {p} (submissions/)")
+            continue
         if not src.is_dir():
             missing.append(p)
             continue
