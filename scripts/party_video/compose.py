@@ -61,26 +61,26 @@ def default_script(slides: list[dict], S: dict, R: dict) -> list[dict]:
         if k == "title":
             lines = [R.get("title", "The Bot League."), R.get("subtitle", "")]
         elif k == "standings":
-            lines = [f"{len(B)} bots. {sum(b['rounds'] for b in B.values()) // 2} simulated rounds. Here is how it went.",
-                     f"{B[order[0]]['owner'].capitalize()} finished first. {B[order[-1]]['owner'].capitalize()} finished last. "
-                     "We'll start at the bottom."]
+            lines = [f"So. {len(B)} bots, {sum(b['rounds'] for b in B.values()) // 2} rounds, and I watched every one of them.",
+                     f"{B[order[0]]['owner'].capitalize()} came first. {B[order[-1]]['owner'].capitalize()} came last. "
+                     "I'll start at the bottom, because I'm not cruel. Okay, I'm a little cruel."]
         elif k == "who":
-            lines = [r.get("approach", ""), roasts[0] if roasts else ""]
+            lines = [r.get("contrast", ""), r.get("approach", ""), roasts[0] if roasts else ""]
         elif k == "clip":
             idx = 1 if m["clip"] == "highlight" else 2
             lines = [r.get(m["clip"], ""), roasts[idx] if len(roasts) > idx else ""]
         elif k == "grid":
-            lines = ["Who beats whom. Blue means the row wins. Orange means the row should reconsider its choices."]
+            lines = ["Here's who beats whom. Blue means the row wins. Orange means the row should rethink some life choices."]
         elif k == "latency":
             fast = min(B, key=lambda x: B[x]["latency_ms"]["p99"])
             slow = max(B, key=lambda x: B[x]["latency_ms"]["p99"])
-            lines = [f"Thinking time per tick. The limit is five milliseconds. {fast} barely thinks. {slow} thinks the most."]
+            lines = [f"Thinking time, per tick. The limit is five milliseconds. {fast} barely thinks. {slow} overthinks. Relatable."]
         elif k == "scatter":
-            lines = ["Does a bigger brain help? Parameters on the bottom, rating on the side. Draw your own conclusions."]
+            lines = ["Does a bigger brain help? Parameters along the bottom, rating up the side. I'll let you draw your own conclusions. They're bad."]
         elif k == "style":
-            lines = ["Play style, per round. Kills, throws, dashes, slashes, and how much time each bot spent standing still."]
+            lines = ["And the play-style receipts. Kills, throws, dashes, slashes, and how long everyone just stood there."]
         elif k == "award":
-            lines = [f"The award for {m['award']} goes to {n}.", m.get("line", "")]
+            lines = [f"And the award for {m['award']} goes to... {n}.", m.get("line", "")]
         elif k == "champion":
             lines = [f"Your champion: {B[n]['owner'].capitalize()}, with {n}.", R.get("closing", "")]
         else:
@@ -301,9 +301,40 @@ def main() -> int:
             mp4 = next(iter(sorted(od.glob("explainer.m*"))))
         expl[bot] = mp4
 
+    comp = None
+    if R.get("comparison"):
+        print("comparison ...", flush=True)
+        od = work / "explainers" / "_comparison"
+        od.mkdir(parents=True, exist_ok=True)
+        cj = od / "compare.json"
+        cj.write_text(json.dumps({"lines": R["comparison"]}), encoding="utf-8")
+        import os
+        os.environ["STATS_JSON"] = str(recap / "stats.json")
+        os.environ["COMPARE_JSON"] = str(cj)
+        os.environ["EXPLAINER_MAX_S"] = "45"  # the head-to-head may run longer than one person's overview
+        src = HERE / "explainers" / "comparison.py"
+        h = hashlib.sha1(src.read_bytes() + cj.read_bytes() + (recap / "stats.json").read_bytes()
+                         + (HERE / "explainers" / "kit.py").read_bytes()).hexdigest()
+        comp = next(iter(sorted(od.glob("explainer.m*"))), None)
+        if comp is None or not (od / "hash").is_file() or (od / "hash").read_text() != h:
+            sh([sys.executable, str(HERE / "render_explainer.py"), str(src), str(od)])
+            (od / "hash").write_text(h)
+            comp = next(iter(sorted(od.glob("explainer.m*"))))
+        os.environ.pop("EXPLAINER_MAX_S", None)
+    first_chart = next((i for i, m in enumerate(slides) if m["kind"] in ("grid", "latency", "scatter", "style")), len(slides))
+
     print("segments ...", flush=True)
     segs: list[Path] = []
     for i, m in enumerate(slides):
+        if i == first_chart and comp is not None:
+            n = work / "seg_comparison.mp4"
+            if comp.suffix == ".mov" and pool:
+                dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
+                                            "csv=p=0", str(comp)], capture_output=True, text=True, check=False).stdout or 30)
+                over_broll(comp, render_broll(a.server, recap, pool[-1], dur, work), n)
+            else:
+                normalize(comp, n)
+            segs.append(n)
         seg = work / f"seg_{i:02d}.mp4"
         art = None  # award art is part of the deck slide itself now
         seg_from_still(stills / f"slide_{i:02d}.png", vo[i][0] if i in vo else None, secs[i], seg,
