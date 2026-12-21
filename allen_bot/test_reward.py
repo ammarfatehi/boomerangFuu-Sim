@@ -76,7 +76,7 @@ def test_d29_in_live_env():
     # Force throw-release cycles so throws and unarmed deaths actually happen
     saw_throw = False
     saw_unarmed_death = False
-    for step_i in range(400):
+    for step_i in range(2500):
         acts = np.zeros((env.num_agents, 4), dtype=np.int64)
         acts[:, 0] = env.rng.integers(0, ACTION_NVEC[0], size=env.num_agents)
         acts[:, 1] = 1 if (step_i % 6 < 3) else 0  # hold then release to throw
