@@ -1,3 +1,4 @@
+mod allen_feat;
 mod bots;
 mod config;
 mod geom;
@@ -2246,6 +2247,7 @@ impl VecSimCore {
 fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<SimCore>()?;
     m.add_class::<VecSimCore>()?;
+    m.add_class::<allen_feat::AllenFeat>()?;
     m.add("NUM_PLAYERS", NUM_PLAYERS)?;
     m.add("MAX_BOOMERANGS", MAX_BOOMERANGS)?;
     m.add("MAX_BOOKS", MAX_BOOKS)?;

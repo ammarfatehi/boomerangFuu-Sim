@@ -136,10 +136,16 @@ class AllenVecEnv:
             if self.mapgrid is None:
                 raise ValueError("path_feats / zone_shaping require grid_feats")
             from allen_bot.zonenav import PATH_DIM, ZoneNav
-            self.zonenav = ZoneNav(self.arena_infos)
+            from allen_bot import fastfeat
+            self.zonenav = (fastfeat.FastZoneNav if fastfeat.available() else ZoneNav)(self.arena_infos)
             self.path_feats = bool(path_feats)
             if path_feats:
                 self.obs_dim += PATH_DIM
+        self.fast = None  # D85: Rust grid + route inputs (ALLEN_FAST_FEATS=0 -> numpy reference)
+        if self.mapgrid is not None:
+            from allen_bot import fastfeat
+            if fastfeat.available():
+                self.fast = fastfeat.make(self.mapgrid, self.zonenav)
         self._zone_d = np.zeros((num_envs, learner_seats), np.float32)
         self._zone_act = np.zeros((num_envs, learner_seats), bool)
         self.priv_dim = PRIV_TOTAL_DIM
@@ -291,6 +297,11 @@ class AllenVecEnv:
         """D58: route-to-zone feats (N*(s1-s0), 4) and walking distance for seats [s0, s1)."""
         ai = np.repeat(self.get_arena_indices(), s1 - s0)
         raw = self.raw277[:, s0:s1].reshape(-1, self.raw277.shape[-1])
+        if self.fast is not None and getattr(self.zonenav, "_core", None) is not None:
+            mw, _, pb = self.vec.get_map_dynamic()
+            pf, zd, _ = self.fast.route(ai, np.ascontiguousarray(raw, np.float32), np.ascontiguousarray(alive, bool),
+                                        pb, mw, s1 - s0, self.bias_dir)
+            return pf, zd
         mw, _, pb = (np.repeat(np.asarray(x), s1 - s0, axis=0) for x in self.vec.get_map_dynamic())  # D61: gates/crates
         if self.bias_dir:
             pf, zd, _ = self.zonenav.biased_feats(ai, raw, alive=alive, pb=pb, mw=mw)
@@ -301,8 +312,12 @@ class AllenVecEnv:
         """D51: (N*(s1-s0), GRID_DIM) egocentric grids for seats [s0, s1) of every env."""
         K = s1 - s0
         ai = np.repeat(self.get_arena_indices(), K)
-        mw, sw, pb = (np.repeat(np.asarray(x), K, axis=0) for x in self.vec.get_map_dynamic())
         raw = self.raw277[:, s0:s1].reshape(-1, self.raw277.shape[-1])
+        if self.fast is not None:
+            mw, sw, pb = self.vec.get_map_dynamic()
+            return self.fast.grid(np.ascontiguousarray(ai, np.int64), np.ascontiguousarray(raw, np.float32), mw, sw, pb,
+                                  np.ascontiguousarray(alive, bool), K)
+        mw, sw, pb = (np.repeat(np.asarray(x), K, axis=0) for x in self.vec.get_map_dynamic())
         return self.mapgrid.build(ai, raw, mw, sw, pb, alive=alive)
 
     def learner_obs(self) -> np.ndarray:
