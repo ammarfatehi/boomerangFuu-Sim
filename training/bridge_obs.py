@@ -1574,7 +1574,7 @@ def bridge_tick_to_replay_frame(
     else:
         broken_prop_ids = []
 
-    return {
+    frame: dict[str, Any] = {
         "tick": tick,
         "zone_radius": round(zone_radius, 5),
         "players": players_out,
@@ -1583,3 +1583,31 @@ def bridge_tick_to_replay_frame(
         "broken_prop_ids": broken_prop_ids,
         "events": list(tick_msg.get("events", [])),
     }
+
+    # Sliding walls and switches, as the sim's snapshot carries them, so a live mirror shows the
+    # walls where the game has them (the game sends them in arena moving_walls order).
+    arena_mw = arena_dict.get("moving_walls") or []
+    mos = tick_msg.get("moving_obstacles") or []
+    if arena_mw and mos:
+        walls = []
+        for mw, mo in zip(arena_mw, mos):
+            pos = mo.get("pos") or (0.0, 0.0)
+            x, y = unity_pos_to_arena_pd(float(pos[0]), float(pos[1]), arena_dict, wu_per_pd=wu_per_pd,
+                                         coords_in_pd=coords_in_pd)
+            walls.append({"wall_index": int(mw["wall_index"]), "x": round(x, 5), "y": round(y, 5),
+                          "state": str(mo.get("state", "Static"))})
+        frame["moving_walls"] = walls
+    if tick_msg.get("switches"):
+        frame["switch_cooldowns"] = [round(float(sw.get("cooldown", 0.0)), 4) for sw in tick_msg["switches"]]
+
+    # Sudden death: the game's zone is the shrinking levelBoundary rectangle, not a circle.
+    bs, bc = tick_msg.get("boundary_size"), tick_msg.get("boundary_center")
+    if bs is not None and len(bs) >= 2:
+        cx, cy = (float(bc[0]), float(bc[1])) if bc is not None and len(bc) >= 2 else (0.0, 0.0)
+        hx, hy = float(bs[0]) * 0.5, float(bs[1]) * 0.5
+        c1 = unity_pos_to_arena_pd(cx - hx, cy - hy, arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)
+        c2 = unity_pos_to_arena_pd(cx + hx, cy + hy, arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)
+        frame["live_bounds"] = [round(min(c1[0], c2[0]), 5), round(min(c1[1], c2[1]), 5),
+                                round(max(c1[0], c2[0]), 5), round(max(c1[1], c2[1]), 5)]
+        frame["is_shrinking"] = bool(tick_msg.get("is_shrinking", False))
+    return frame
