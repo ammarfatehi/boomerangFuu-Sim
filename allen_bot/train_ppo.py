@@ -390,7 +390,7 @@ def main() -> None:
     ap.add_argument("--critic-extra-epochs", type=int, default=2)
     ap.add_argument("--minibatch-size", type=int, default=4096)
     ap.add_argument("--critic-grid", choices=("own", "small", "actor", "none"), default=None,
-                    help="Critic map input (default: whatever --init's critic used, else 'own'). D85: own conv encoder | own, ~10x cheaper | the actor's grid embedding (no gradient) | none")
+                    help="Critic map input (default: whatever --init's critic used, else 'small'). D85: own conv encoder | own, ~10x cheaper | the actor's grid embedding (no gradient) | none")
     ap.add_argument("--clip-coef", type=float, default=0.2)
     ap.add_argument("--ent", type=float, default=0.001)
     ap.add_argument("--gamma", type=float, default=0.998)

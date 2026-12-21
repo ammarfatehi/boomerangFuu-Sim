@@ -137,7 +137,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
     }
 
 
-DEFAULT_CRITIC_GRID = "own"
+DEFAULT_CRITIC_GRID = "small"  # D86: 3 seeds x 5M decisions: no worse than "own", ~20% faster on the Mac
 
 
 def critic_grid_of(sd: dict) -> str | None:
