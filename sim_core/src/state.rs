@@ -282,6 +282,10 @@ pub struct Player {
     pub powerup_stack: [u8; 3],
 
     pub kills: u32,
+    /// Actor.killer / killerTimer (Actor.cs:2097-2116, Player.cs:3700-3712): who gets credit if this
+    /// player dies now. Equal to own id = self (Player.RunKillerTimer resets to `this`, not null).
+    pub killer: u8,
+    pub killer_timer: f32,
     pub parries: u32,
     pub shield_breaks_dealt: u32,
     pub powerups_picked: u32,
@@ -415,6 +419,8 @@ impl Player {
             powerup_count: 0,
             powerup_stack: [0; 3],
             kills: 0,
+            killer: id,
+            killer_timer: 0.0,
             parries: 0,
             shield_breaks_dealt: 0,
             powerups_picked: 0,

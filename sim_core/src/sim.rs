@@ -393,6 +393,18 @@ impl SimWorld {
         // fixed dt 0.016666 * 12 = 0.199992 < 0.20 would hold MeleeCollider on 1 tick too long).
         if update_dt > 0.0 {
             for i in 0..NUM_PLAYERS {
+                // Player.RunKillerTimer (Player.cs:3700-3712), called from Actor.Update (Actor.cs:1971)
+                let p = &mut self.players[i];
+                if p.killer as usize != i {
+                    if p.killer_timer > 0.0 {
+                        p.killer_timer -= update_dt * p.time_scaler;
+                    } else {
+                        p.killer = i as u8;
+                        p.killer_timer = 0.0;
+                    }
+                }
+            }
+            for i in 0..NUM_PLAYERS {
                 if !self.players[i].alive {
                     continue;
                 }
@@ -1631,6 +1643,12 @@ impl SimWorld {
         // and kills with DeathType.squished when still overlapped at depth > 3 (Actor.cs:1111-1122).
         if let Some((mi, nx, ny)) = moving_hit {
             let st = self.moving_walls[mi];
+            // Actor.cs:1060-1063: a Moving obstacle credits its moveOwner for 1.5 s.
+            if let Some(o) = st.owner {
+                if (o as usize) < NUM_PLAYERS {
+                    self.set_killer(idx, o as usize, 1.5);
+                }
+            }
             if depth == 0 {
                 let (wvx, wvy) = st.vel;
                 let m = (wvx * wvx + wvy * wvy).sqrt();
@@ -1642,7 +1660,8 @@ impl SimWorld {
                 }
             }
             if depth > 3 {
-                self.apply_lethal_hit(idx, st.owner, "squished", true);
+                let k = self.credited_killer(idx);
+                self.apply_lethal_hit(idx, k, "squished", true);
                 return;
             }
         }
@@ -2055,6 +2074,13 @@ impl SimWorld {
         let b_dash = self.players[b].dashing;
         let a_ts = self.players[a].time_scaler;
         let b_ts = self.players[b].time_scaler;
+        // Actor.cs:1171-1174: bumping a player credits them for 2.5 s unless a third player holds credit.
+        for (me, other) in [(a, b), (b, a)] {
+            let k = self.players[me].killer as usize;
+            if k == me || k == other {
+                self.set_killer(me, other, 2.5);
+            }
+        }
 
         self.apply_single_player_collision(a, a_nx, a_ny, a_vs, b_vs, a_dash, b_dash, a_ts, b_ts);
         self.apply_single_player_collision(b, b_nx, b_ny, b_vs, a_vs, b_dash, a_dash, b_ts, a_ts);
@@ -3111,6 +3137,10 @@ impl SimWorld {
                                     > 0.0
                             };
                             if !front_attack {
+                                // Player.cs:2406: a disc off the ShieldCollider credits its owner for 1.5 s.
+                                if (b_owner as usize) != p_idx && (b_owner as usize) < NUM_PLAYERS {
+                                    self.set_killer(p_idx, b_owner as usize, 1.5);
+                                }
                                 let (b_vs_x, b_vs_y) = (self.boomerangs[b_idx].vs_x, self.boomerangs[b_idx].vs_y);
                                 self.apply_disc_shield_bounce(b_idx, p_idx, b.x, b.y, px, py, b_vs_x, b_vs_y);
                             }
@@ -3502,6 +3532,8 @@ impl SimWorld {
                         // transform (0.3192 wu along its up), not its centre (r9_LevelMaze t228 exact).
                         let (vdx, vdy) = (tx - mc_x, ty - mc_y);
                         let vl = (vdx * vdx + vdy * vdy).sqrt().max(1e-5);
+                        // Player.cs:2444: a sword off the ShieldCollider credits the swinger for 1.5 s.
+                        self.set_killer(target_idx, idx, 1.5);
                         self.break_shield_with_pushback(
                             target_idx,
                             Some(idx as u8),
@@ -3622,6 +3654,8 @@ impl SimWorld {
                     // speed (scripted_physics recordings, 10 of 10). Only the victim side applies, and
                     // each target is hit once per swing (OnTriggerEnter2D).
                     self.players[idx].slash_hit_players_mask |= 1 << target_idx;
+                    // Actor.cs:1727: an unarmed shove credits the shover for 2 s.
+                    self.set_killer(target_idx, idx, 2.0);
                     if dis_touched_before {
                         self.players[target_idx].just_vulnerable = 0;
                     }
@@ -6170,6 +6204,25 @@ impl SimWorld {
         });
     }
 
+    /// Actor.SetKiller (Actor.cs:2097-2102).
+    fn set_killer(&mut self, victim_idx: usize, killer_idx: usize, duration: f32) {
+        let p = &mut self.players[victim_idx];
+        p.killer = killer_idx as u8;
+        p.killer_timer = duration;
+    }
+
+    /// Who Player.Die credits (Player.cs:3382-3393) for a death with no direct attacker:
+    /// the last player who bumped / moved a wall onto the victim while their timer runs.
+    /// None = the victim's own fault (scoring treats it as a suicide, or a plain death for falls).
+    fn credited_killer(&self, victim_idx: usize) -> Option<u8> {
+        let k = self.players[victim_idx].killer;
+        if (k as usize) != victim_idx && (k as usize) < NUM_PLAYERS {
+            Some(k)
+        } else {
+            None
+        }
+    }
+
     fn apply_lethal_hit(
         &mut self,
         victim_idx: usize,
@@ -6369,7 +6422,8 @@ impl SimWorld {
             } else {
                 let cause = self.hazard_kind_at(fx, fy);
                 self.players[p_idx].is_falling = false;
-                self.apply_lethal_hit(p_idx, None, cause, !shield_blocks);
+                let k = self.credited_killer(p_idx);
+                self.apply_lethal_hit(p_idx, k, cause, !shield_blocks);
             }
         }
     }
@@ -6563,7 +6617,8 @@ impl SimWorld {
                     self.players[i].oob_duration = OOB_SHRINKING_DURATION_S;
                 }
                 if self.players[i].oob_timer >= self.players[i].oob_duration - 1e-4 {
-                    self.apply_lethal_hit(i, None, cause, true);
+                    let k = self.credited_killer(i);
+                    self.apply_lethal_hit(i, k, cause, true);
                 } else {
                     self.players[i].oob_timer += step_dt;
                 }
@@ -7423,6 +7478,66 @@ mod tests {
             }
         }
         assert!(both_stunned, "dash-vs-dash must stun both players for 0.66s");
+    }
+
+    #[test]
+    fn test_push_into_water_credits_pusher() {
+        // Actor.cs:1171-1174 + Player.Die: a body bump credits the bumper for 2.5 s, so a dash-slam
+        // into water is the dasher's kill; walking in alone credits nobody.
+        let arena = make_arena(
+            "[]",
+            r#"[{"type": "obb", "cx": -7.5, "cy": 0.0, "half_w": 7.5, "half_h": 15.0, "angle_rad": 0.0}]"#,
+            "[]",
+            r#"[{"kind": "water", "shape": {"type": "obb", "cx": 7.5, "cy": 0.0, "half_w": 7.5, "half_h": 15.0, "angle_rad": 0.0}, "kills_player": true, "blocks_boomerang": false}]"#,
+        );
+        let mut w = make_world(arena.clone(), 2);
+        place_player(&mut w, 0, -3.4, 0.0, 0.0);
+        place_player(&mut w, 1, -1.8, 0.0, std::f32::consts::PI);
+        let mut credited = false;
+        let mut kill: Option<SimEvent> = None;
+        for t in 0..120 {
+            let mut a = [[0.0; 5]; NUM_PLAYERS];
+            a[0] = [1.0, 0.0, 0.0, if t == 0 { 1.0 } else { 0.0 }, 0.0];
+            if t > 3 {
+                a[0] = [-1.0, 0.0, 0.0, 0.0, 0.0]; // dasher backs off, stays dry
+            }
+            w.step(&a);
+            if w.players[1].killer == 0 {
+                credited = true;
+            }
+            if let Some(e) = w.events.iter().find(|e| e.event_type == "kill") {
+                kill = Some(e.clone());
+                break;
+            }
+        }
+        assert!(credited, "bump must credit player 0 on player 1");
+        let k = kill.expect("victim must fall into the water");
+        assert_eq!(k.victim_id, Some(1));
+        assert_eq!(k.killer_id, Some(0), "push into water is the pusher's kill");
+        assert_eq!(w.players[0].kills, 1);
+
+        // credit expires 2.5 s after the bump (Player.RunKillerTimer resets it to self)
+        let mut we = make_world(make_arena("[]", "[]", "[]", "[]"), 2);
+        place_player(&mut we, 0, -1.6, 0.0, 0.0);
+        place_player(&mut we, 1, 0.0, 0.0, std::f32::consts::PI);
+        let mut bumped_at = None;
+        for t in 0..300 {
+            let mut a = [[0.0; 5]; NUM_PLAYERS];
+            a[0] = [1.0, 0.0, 0.0, if t == 0 { 1.0 } else { 0.0 }, 0.0];
+            if t > 3 {
+                a[0] = [-1.0, 0.0, 0.0, 0.0, 0.0];
+            }
+            we.step(&a);
+            if bumped_at.is_none() && we.players[1].killer == 0 {
+                bumped_at = Some(t);
+            }
+            if bumped_at.is_some() && we.players[1].killer == 1 {
+                let held = t - bumped_at.unwrap();
+                assert!((149..=152).contains(&held), "credit held {held} ticks, expected ~150 (2.5 s)");
+                return;
+            }
+        }
+        panic!("credit never expired");
     }
 
     #[test]

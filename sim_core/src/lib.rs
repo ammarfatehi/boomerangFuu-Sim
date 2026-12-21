@@ -793,6 +793,8 @@ impl SimCore {
                 "fall_timer" => p.fall_timer = v.extract()?,
                 "fall_duration" => p.fall_duration = v.extract()?,
                 "falls_saved" => p.falls_saved = v.extract()?,
+                "killer" => p.killer = v.extract()?,
+                "killer_timer" => p.killer_timer = v.extract()?,
                 "phasing_wall" => p.phasing_wall = v.extract()?,
                 "oob_timer" => p.oob_timer = v.extract()?,
                 "oob_duration" => p.oob_duration = v.extract()?,
@@ -997,6 +999,8 @@ impl SimCore {
         d.set_item("fall_timer", p.fall_timer)?;
         d.set_item("fall_duration", p.fall_duration)?;
         d.set_item("falls_saved", p.falls_saved)?;
+        d.set_item("killer", p.killer)?;
+        d.set_item("killer_timer", p.killer_timer)?;
         d.set_item("invuln_timer", p.invuln_timer)?;
         d.set_item("oob_timer", p.oob_timer)?;
         Ok(d)

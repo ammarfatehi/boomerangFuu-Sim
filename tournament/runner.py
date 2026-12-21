@@ -121,6 +121,25 @@ def bracket_seed_order(n: int) -> list[int]:
 
 
 # ---------------------------------------------------------------------------- matches
+class _SeatView:
+    """Presents a players-indexed DeathMatchScore to a round whose seats are rotated."""
+
+    def __init__(self, score: Any, seat_of: list[int]) -> None:
+        self.score, self.seat_of = score, seat_of
+        self.player_of = {s: i for i, s in enumerate(seat_of)}
+        self.decided = False
+
+    def process_events(self, events: list[dict], alive: list[bool], celebrate: list[bool]) -> bool:
+        def pid(x: Any) -> Any:
+            return self.player_of.get(x) if isinstance(x, int) else None
+
+        evs = [{**e, "killer_id": pid(e.get("killer_id")), "victim_id": pid(e.get("victim_id"))} for e in events]
+        a = [alive[s] for s in self.seat_of]
+        c = [celebrate[s] for s in self.seat_of]
+        self.decided = self.score.process_events(evs, a, c)
+        return self.decided
+
+
 def play_match(backend: Any, sched: dict, entrants: dict[str, Entrant], mode: str, cfg: dict,
                seed: int, replay_dir: Path | None) -> dict:
     if getattr(backend, "whole_matches", False):
@@ -132,7 +151,15 @@ def play_match(backend: Any, sched: dict, entrants: dict[str, Entrant], mode: st
     wins = {p: 0 for p in players}
     points = {p: 0 for p in players}
     kills = {p: 0 for p in players}
-    if mode == "ffa":
+    score = None
+    if mode == "ffa" and cfg.get("score_goal"):
+        # the real game's match: first to `score_goal` kills, with its tiebreaker (bfu_sim.scoring)
+        from bfu_sim.scoring import DeathMatchScore
+
+        score = DeathMatchScore(n, int(cfg["score_goal"]), str(cfg.get("victory", "kills")))
+        n_rounds = int(cfg.get("max_rounds", 60))
+        to_win = None
+    elif mode == "ffa":
         n_rounds = int(cfg.get("rounds_per_match", 5))
         to_win = None
     else:
@@ -142,8 +169,21 @@ def play_match(backend: Any, sched: dict, entrants: dict[str, Entrant], mode: st
         for r in range(n_rounds):
             # duel: swap seats every round; ffa: rotate seats
             seating = players[r % n:] + players[: r % n]
-            res: RoundResult = backend.play_round([entrants[p].agent for p in seating], arena, seed + 1009 * r)
+            absent: list[int] = []
+            if score is not None:
+                seat_of = [seating.index(p) for p in players]  # scorer is indexed by players order
+                seat_score = _SeatView(score, seat_of)
+                absent = [seat_of[i] for i in range(n) if i not in score.round_seats()]
+                res: RoundResult = backend.play_round([entrants[p].agent for p in seating], arena, seed + 1009 * r,
+                                                      scorer=seat_score, absent=absent)
+                if not seat_score.decided:
+                    ls = res.alive_at_end[0] if len(res.alive_at_end) == 1 else None
+                    score.end_round(players.index(seating[ls]) if ls is not None else None)
+            else:
+                res = backend.play_round([entrants[p].agent for p in seating], arena, seed + 1009 * r)
             places = res.placements(n)
+            for s_ in absent:  # sat out a tiebreaker round: ranks last
+                places[s_] = n
             row = {
                 "round": r + 1,
                 "seats": seating,
@@ -168,10 +208,15 @@ def play_match(backend: Any, sched: dict, entrants: dict[str, Entrant], mode: st
             print(f"  {sched['id']} {arena} round {r + 1}: {tag} ({res.ticks} ticks)", flush=True)
             if to_win is not None and max(wins.values()) >= to_win:
                 break
+            if score is not None and score.over:
+                break
     finally:
         backend.end_match()
 
     winner = None
+    if score is not None:
+        points = {p: score.net(i) for i, p in enumerate(players)}
+        winner = players[score.champion] if score.champion is not None else None
     if to_win is not None:
         top = max(wins.values())
         leaders = [p for p in players if wins[p] == top]
