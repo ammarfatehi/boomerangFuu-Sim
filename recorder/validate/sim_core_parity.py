@@ -855,12 +855,14 @@ def apply_recorded_callback_order(
     if trigs:
         f_trigs = [t for t in trigs if t.get("ph") == "F"]
         # Player.FlipSwitch adds its bounce to the current velocity and the clash / shield recoil
-        # zeroes it (Actor.cs:1908), so their order decides whether the bounce survives.
+        # zeroes it (Actor.cs:1908), so their order decides whether the bounce survives. A disc
+        # parry likewise overwrites the velocity (Actor.cs:1892): FlipSwitch after it adds
+        # Reflect(1.5 v) to the parry bounce (13_r37_LevelMaze t103, 13_r10_LevelMaze(001832) t186).
         for att in range(6):
             mine = [(idx, t.get("bt")) for idx, t in enumerate(f_trigs)
                     if t.get("k") == "melee" and int(t.get("a", -1)) == att]
             first_sw = next((idx for idx, bt in mine if bt == "Switch"), None)
-            first_clash = next((idx for idx, bt in mine if bt in ("MeleeCollider", "ShieldCollider")), None)
+            first_clash = next((idx for idx, bt in mine if bt in ("MeleeCollider", "ShieldCollider", "Disc")), None)
             if first_sw is not None and first_clash is not None and first_clash < first_sw:
                 switch_after_clash_mask |= 1 << att
         seen_att: list[int] = []
