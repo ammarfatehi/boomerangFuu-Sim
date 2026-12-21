@@ -401,6 +401,8 @@ def main() -> None:
     ap.add_argument("--pool-ckpts", nargs="*", default=[],
                     help="Frozen opponent checkpoints for the pool (league). With these, the pool starts with ONLY them "
                          "and the current policy is not added unless --snapshot-every is reached")
+    ap.add_argument("--rollout-workers", action=argparse.BooleanOptionalAction, default=True,
+                    help="D84: with --workers > 1, each worker runs the actor itself and returns whole rollouts")
     ap.add_argument("--workers", type=int, default=1, help="D67: rollout worker processes (envs split evenly)")
     ap.add_argument("--worker-players", type=int, nargs="*", default=None, help="D72: player count per worker, e.g. 2 2 3 4 6 (overrides --workers)")
     ap.add_argument("--worker-envs", type=int, nargs="*", default=None, help="D72: env count per worker (sets the game mix)")
@@ -605,6 +607,11 @@ def main() -> None:
     b_terms = torch.zeros((T, B), dtype=torch.bool, device=device)
     b_masks = torch.zeros((T, B), dtype=torch.bool, device=device)
 
+    roll_mode = bool(args.rollout_workers) and hasattr(env, "setup_rollouts")
+    infer_s = 0.0
+    if roll_mode:
+        env.setup_rollouts(T)
+        print(f"rollout workers: {args.workers} processes run the actor locally, T={T}, B={B}", flush=True)
     obs_np = env.reset(args.seed)
     priv_np = env.privileged_obs() if critic_priv_dim > 0 else None
     global_step = 0
@@ -654,7 +661,32 @@ def main() -> None:
             policy.eval()
             with torch.no_grad():
                 last_live = torch.full((B,), -1, dtype=torch.long, device=device)
-                for t in range(T):
+                if roll_mode:  # D84: workers ran the actor themselves; the parent only scores the rollout
+                    roll, infer_s = env.rollout(policy.actor_state_dict())
+                    b_obs.copy_(torch.from_numpy(roll["obs"][:T]))
+                    b_acts.copy_(torch.from_numpy(roll["act"]))
+                    b_rews.copy_(torch.from_numpy(roll["rew"]))
+                    b_terms.copy_(torch.from_numpy(roll["term"]))
+                    b_masks.copy_(torch.from_numpy(roll["mask"]))
+                    if b_priv is not None:
+                        b_priv.copy_(torch.from_numpy(roll["priv"][:T]))
+                    _fo, _fa = b_obs.reshape(T * B, -1), b_acts.reshape(T * B, -1)
+                    _fp = b_priv.reshape(T * B, -1) if b_priv is not None else None
+                    _lp, _vl = b_logp.reshape(-1), b_vals.reshape(-1)
+                    for _i in range(0, T * B, 16384):
+                        _, _lp[_i:_i + 16384], _, _vl[_i:_i + 16384] = policy.get_action_and_value(
+                            _fo[_i:_i + 16384], action=_fa[_i:_i + 16384], priv=_fp[_i:_i + 16384] if _fp is not None else None)
+                    for t in range(T):  # D68 post-death kill pay, same rule as the per-step path below
+                        _m = b_masks[t]
+                        _post = (~_m) & (b_rews[t] != 0)
+                        if bool(_post.any()):
+                            _idx = torch.nonzero(_post & (last_live >= 0)).flatten()
+                            b_rews[last_live[_idx], _idx] += b_rews[t, _idx]
+                            b_rews[t, _post] = 0.0
+                        last_live = torch.where(_m, torch.full_like(last_live, t), last_live)
+                    obs_np = roll["obs"][T]
+                    priv_np = roll["priv"][T] if b_priv is not None else None
+                for t in range(0 if roll_mode else T):
                     obs_t = torch.as_tensor(obs_np, dtype=torch.float32, device=device)
                     b_obs[t] = obs_t
                     if b_priv is not None:
@@ -744,6 +776,7 @@ def main() -> None:
                 "sps": global_step / max(time.time() - t0, 1e-6),
                 "collect_s": collect_s,
                 "update_s": update_s,
+                "infer_s": infer_s,
                 "shaping": env.shaping_scale,
                 "time": time.time() - t0,
                 **{f"loss/{k}": v for k, v in upd_stats.items()},
