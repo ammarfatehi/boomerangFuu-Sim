@@ -420,3 +420,43 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   aimbot 96-4, d66 95-5, ft1 95-5, d72 91-9, juke 91-9, jukehyb 90-10, d71 89-11, k1 89-11, d73 87-13, ft5 83-17,
   ft7 81-19, 50m 75-25, commit:early 57-43, commit:reach 46-54, commit:delay 100-0. BPR+ (shift 0) is identical on
   every row: it is MickBot. Submission is `submissions/allen` -> `allen_bot/mickbot.py:MickBot`.
+
+## D83 (2026-12-21) Tournament postmortem; training env now matches the real harness (gate.py)
+
+- **Result 12/20:** last place. Live final (first to 10 kills): Chiraag 10, Ian 3, Ammar 3, Allen 0. Sim duels .35.
+  Causes: (1) Mick swings at its 4.0 standoff then eats an uncharged throw while its slash cools (251 of 347 deaths
+  to Chiraag/Ian were boomerangs); (2) the benchmark pool was only our own bots on 3 of the 6 event maps;
+  (3) live only: the recall toggle threw the disc the moment it arrived after the 1.2 s start delay.
+- **Why nets trained here under-performed in the harness (measured, three causes, all fixed):**
+  1. No start delay in training (tournament: discs arrive after 1.2 s). `AllenVecEnv(combat_delay_s=1.2)`.
+  2. Fixed spawn points (tournament: up to 1.5 off). `allen_bot/spawns.py` + sim hook `set_spawn_alts`.
+  3. **Seat side.** In a duel the sim gives player 0 spawn points 0/1 and player 1 points 2/3. The learner was
+     always seat 0, so it never started from the other side: the Mick exploiter won .49 as seat 0 and .21 as
+     seat 1 in the harness. Sim hook `set_spawn_swap(0.5)` (`seat_swap` in the env) trades the spawn points.
+  All three are ON by default in `AllenVecEnv` / `train_ppo` (`--combat-delay`, `--spawn-jitter`, `--seat-swap`).
+- **Gate:** `python -m allen_bot.gate CKPT OPP` plays the same net vs the same opponent in the training env and
+  in `tournament.backends.SimBackend` and fails if the win rates differ. After the fixes: .350 vs .361
+  (a_mick vs Mick), .151 vs .146 (b_d73 vs D73), .389 vs .409 (D73 vs Mick). Before: .88 vs .35.
+  Run the gate whenever the env, the sim or the deployed bot changes.
+- **Sim:** the training tree is now this branch merged with `main` (f245c3c) plus three training-only hooks in
+  `sim_core` (`set_spawn_alts`, `set_spawn_swap`, `set_sd_curriculum`, and the `get_map_dynamic` getter). All
+  default to off and leave `self.rng` alone (`test_round_start.py::test_hooks_off_is_bit_identical`).
+  The old tree `~/bfu-d51` (sim 2ba2593, ~40 fixes behind) is retired; train in `~/bfu-train`.
+- Every net trained before D83 (D73 included) was trained on the wrong round start and one side only.
+
+## D84 (2026-12-21) Training speed: where the time goes, rollout workers, the Mac
+
+- **Profile (1 core, 64 duels, vs a net):** route inputs 36%, nets 28%, base features 20%, map grid 14%, Rust sim 6%.
+  **Vs Mick:** the scripted Mick driver alone is 72% (it runs per env, per sim tick, in Python: 0.43 ms a call).
+  Earlier "aimbot is 10%" readings were an artifact of profiling before the pool replaced the first opponents.
+- **Rollout workers (`--rollout-workers`, default on with `--workers > 1`):** each worker runs the actor on CPU and
+  writes whole rollouts to shared memory; the parent only computes log-probs/values and does PPO. Removes the
+  per-step round trip. `test_rollout_workers.py`.
+- **Machines:** this workload is single-thread Python, so core speed decides.
+  PC (Ryzen 5800X + RTX 3080, WSL capped at 12 GB): ~3,000-4,200 decisions/s collected, GPU step ~300k rows/s.
+  Mac (M6, 6 cores, `ssh alljiang@192.168.1.224`, `~/src/bfu-train`): ~14,400 decisions/s collected with 6 workers,
+  but the Apple GPU does only ~35k rows/s, so the PPO update is the limit there (4 epochs + 2 critic: 3.7 s per
+  12k-sample rollout vs 0.85 s to collect it).
+- **WSL memory:** each worker holds ~675 MB; 16 workers swap under the 12 GB cap. Keep `--workers 8` on the PC.
+- `python -m allen_bot.field_eval AGENT` scores a bot against the real field (copy of the release branch's
+  `submissions/` in `~/bfu-field`, never committed here) through `SimBackend` on the six event maps.
