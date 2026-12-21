@@ -709,7 +709,11 @@ class MickBot:
                         best, bd = p, dd
             if best is not None and (tgt is None or bd < 12.0):
                 return self._why('unarmed') or out(self._repel(o, _n(best)))
-            self.recall_toggle = not self.recall_toggle
+            # Recall only when a disc of ours is out. With none out (waiting for the round-start grant
+            # or a respawn), the game buffers the press for 0.35 s and throws the new disc away
+            # (PlayerInput.cs:242: buffered throw fires once thrownDiscs.Count == 0).
+            disc_out = any(D[k, 6] > 0.5 and D[k, 7] > 0.5 for k in range(12))
+            self.recall_toggle = (not self.recall_toggle) and disc_out
             if tgt is not None and tgt["d"] < 6.0:
                 return self._why('unarmed') or out(self._repel(o, -_n(tgt["rel"])), throw=self.recall_toggle)
             return self._why('unarmed') or out(self._repel(o, self._route_dir(o, tgt)), throw=self.recall_toggle)
