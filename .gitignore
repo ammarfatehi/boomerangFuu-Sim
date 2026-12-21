@@ -52,3 +52,4 @@ bots.local.json
 submissions/
 party_server_*.log
 replays/recap/
+scripts/party_video/node_modules/
