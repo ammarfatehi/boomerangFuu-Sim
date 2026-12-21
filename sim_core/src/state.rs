@@ -1208,8 +1208,11 @@ impl SimWorld {
                 spawn_indices = vec![off, off + 2];
             }
         } else {
-            for i in (1..n_spawns).rev() {
-                let j = self.rng.gen_range(0..=i);
+            // Level.ShuffleSpawnPoints (Level.cs:376-384): only the first players.Count points are
+            // shuffled (j = Random.Range(i, players.Count)), so N players always use points 0..N-1.
+            let n = self.active_players.min(n_spawns);
+            for i in 0..n {
+                let j = self.rng.gen_range(i..n);
                 spawn_indices.swap(i, j);
             }
         }
