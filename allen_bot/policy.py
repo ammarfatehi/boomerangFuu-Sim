@@ -74,8 +74,15 @@ def make_trunk(i: int, hidden: int, depth: int) -> nn.Sequential:
 class GridEncoder(nn.Module):
     """D51: near (5x15x15) + far (5x11x11) egocentric grids -> conv, conv/2, flatten, linear."""
 
-    def __init__(self, out_near: int = 128, out_far: int = 64):
+    def __init__(self, out_near: int = 128, out_far: int = 64, small: bool = False):
         super().__init__()
+        if small:  # D85 critic-only: both convs stride 2 and half the channels (~10x fewer multiplies), same output size
+            self.near = nn.Sequential(nn.Conv2d(N_CH, 8, 3, stride=2, padding=1), nn.ReLU(), nn.Conv2d(8, 16, 3, stride=2, padding=1), nn.ReLU())
+            self.far = nn.Sequential(nn.Conv2d(N_CH, 8, 3, stride=2, padding=1), nn.ReLU(), nn.Conv2d(8, 16, 3, stride=2, padding=1), nn.ReLU())
+            self.near_fc = nn.Sequential(layer(16 * 4 * 4, out_near), nn.ReLU())
+            self.far_fc = nn.Sequential(layer(16 * 3 * 3, out_far), nn.ReLU())
+            self.out_dim = out_near + out_far
+            return
         # ReLU (not GELU) in this branch: exact-erf GELU on ~8k conv activations costs ~0.4 ms in the numpy submission
         self.near = nn.Sequential(nn.Conv2d(N_CH, 16, 3, padding=1), nn.ReLU(), nn.Conv2d(16, 32, 3, stride=2, padding=1), nn.ReLU())
         self.far = nn.Sequential(nn.Conv2d(N_CH, 16, 3, padding=1), nn.ReLU(), nn.Conv2d(16, 32, 3, stride=2, padding=1), nn.ReLU())
@@ -238,9 +245,9 @@ class PrivilegedObsV2Encoder(nn.Module):
         grid_mode: str = "own",
     ):
         super().__init__()
-        if grid_mode not in ("own", "actor", "none"):
+        if grid_mode not in ("own", "small", "actor", "none"):
             raise ValueError(f"grid_mode={grid_mode!r}")
-        # D85: "own" = the critic's own conv grid encoder; "actor" = it reads the actor's grid embedding (no gradient,
+        # D85: "own" = the critic's own conv grid encoder; "small" = its own, ~10x cheaper; "actor" = it reads the actor's grid embedding (no gradient,
         # no conv backward for the critic); "none" = no map grid (privileged state only)
         self.grid_mode = grid_mode
         self.obs_dim = obs_dim
@@ -271,8 +278,8 @@ class PrivilegedObsV2Encoder(nn.Module):
         trunk_in = self_w + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
         self.grid = self.grid and grid_mode != "none"
         if self.grid:  # D51: grid embedding is the LAST trunk input (zero columns on warm start)
-            if grid_mode == "own":
-                self.grid_enc = GridEncoder()
+            if grid_mode in ("own", "small"):
+                self.grid_enc = GridEncoder(small=grid_mode == "small")
             trunk_in += GRID_EMB_DIM
         if self.path:  # D58: route-to-zone vector, after the grid embedding (zero columns on warm start)
             trunk_in += PATH_DIM
@@ -314,7 +321,7 @@ class PrivilegedObsV2Encoder(nn.Module):
         near = torch.cat([opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
         x = torch.cat([self.self_enc(me_cat), opp_pool, disc_pool, near], dim=-1)
         if self.grid:
-            x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_]) if self.grid_mode == "own" else grid_emb], dim=-1)
+            x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_]) if grid_emb is None else grid_emb], dim=-1)
         if self.path:
             x = torch.cat([x, obs[:, PATH_START:PATH_START + PATH_DIM]], dim=-1)
         return self.trunk(x)
@@ -344,6 +351,8 @@ class AllenPolicy(nn.Module):
         """D50: build a policy whose width/depth match the checkpoint, then load it."""
         sd = torch.load(sd_or_path, map_location=device, weights_only=True) if isinstance(sd_or_path, (str, bytes)) or hasattr(sd_or_path, "__fspath__") else sd_or_path
         cg = "own"  # D85: which map-grid input the saved critic used
+        if critic_priv_dim > 0 and "critic_enc.grid_enc.near.0.weight" in sd and sd["critic_enc.grid_enc.near.0.weight"].shape[0] == 8:
+            cg = "small"
         if critic_priv_dim > 0 and "critic_enc.trunk.0.weight" in sd and "critic_enc.grid_enc.near.0.weight" not in sd \
                 and "actor_enc.grid_enc.near.0.weight" in sd:
             same = sd["critic_enc.trunk.0.weight"].shape[1] == sd["actor_enc.trunk.0.weight"].shape[1]
