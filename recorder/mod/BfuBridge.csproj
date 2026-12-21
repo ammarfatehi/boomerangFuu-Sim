@@ -4,6 +4,7 @@
     <AssemblyName>BfuBridge</AssemblyName>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <BfuManagedDir Condition="'$(BfuManagedDir)' == ''">$(BFU_MANAGED_DIR)</BfuManagedDir>
     <BepInExCoreDir Condition="'$(BepInExCoreDir)' == ''">$(BEPINEX_CORE_DIR)</BepInExCoreDir>

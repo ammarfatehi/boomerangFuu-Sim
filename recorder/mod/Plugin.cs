@@ -29,6 +29,7 @@ namespace BfuBridge
 
         public bool RecordingEnabled = false;
         public bool CompetitiveMode = true;
+        public bool LabSlowMo = false; // record with the game's kill slow-motion and freeze frames on
         public int DefaultDelayTicks = 3; // 50 ms at 60 Hz
         public int CurrentTick = 0;
 
@@ -305,6 +306,59 @@ namespace BfuBridge
                     break;
                 }
 
+                case "jump_level":
+                {
+                    // Load a given map now. Only maps this copy of the game owns.
+                    var gmj = Singleton<GameManager>.Instance;
+                    var lmj = Singleton<LevelManager>.Instance;
+                    string want = msg.Value<string>("scene");
+                    int li = lmj.levelAssets.FindIndex(a => a != null
+                        && string.Equals(Path.GetFileNameWithoutExtension(a.path), want, StringComparison.OrdinalIgnoreCase));
+                    string err = li < 0 ? "unknown scene"
+                        : !gmj.IsDLCUnlocked(lmj.levelAssets[li].requiredDLC) ? "dlc not owned"
+                        : gmj.gameState != GameManager.GameState.Playing ? "not playing" : null;
+                    if (err == null)
+                    {
+                        // GameManager.JumpToLevel inserts at matchIndex, which throws once more rounds have
+                        // been played than the playlist holds; make this map the whole playlist instead.
+                        var playlist = (List<LevelAsset>)AccessTools.Field(typeof(LevelManager), "matchPlaylist").GetValue(lmj);
+                        playlist.Clear();
+                        playlist.Add(lmj.levelAssets[li]);
+                        gmj.StartCoroutine(gmj.SkipToNextLevel());
+                    }
+                    Server.SendLine(client, JsonConvert.SerializeObject(new { type = "ok", cmd = "jump_level", jumped = err == null, error = err }));
+                    break;
+                }
+
+                case "lab":
+                {
+                    // Set up a situation in the real game so a rare interaction can be recorded on purpose.
+                    var gml = Singleton<GameManager>.Instance;
+                    if (msg["seed"] != null) UnityEngine.Random.InitState(msg.Value<int>("seed"));
+                    if (msg["slowmo"] != null) LabSlowMo = msg.Value<bool>("slowmo");
+                    foreach (var tok in (msg["players"] as JArray) ?? new JArray())
+                    {
+                        int s = tok.Value<int>("slot");
+                        if (s < 0 || s >= gml.players.Count || gml.players[s] == null) continue;
+                        var p = gml.players[s];
+                        if (tok["pos"] is JArray pa)
+                        {
+                            p.transform.position = new Vector3(pa[0].Value<float>(), pa[1].Value<float>(), p.transform.position.z);
+                            p.velocity = Vector2.zero;
+                        }
+                        if (tok["face"] is JArray fa)
+                        {
+                            var d = new Vector2(fa[0].Value<float>(), fa[1].Value<float>()).normalized;
+                            p.transform.rotation = Quaternion.LookRotation(Vector3.forward, d);
+                        }
+                        p.GetComponent<InterpolatedTransform>()?.ForgetPreviousTransforms();
+                        if (tok["clear"] != null) p.ClearPowerups();
+                        if (tok["power"] != null && Enum.TryParse<PowerupType>(tok.Value<string>("power"), true, out var pw)) p.StartPowerup(pw);
+                    }
+                    Server.SendLine(client, JsonConvert.SerializeObject(new { type = "ok", cmd = "lab", tick = CurrentTick }));
+                    break;
+                }
+
                 case "stop_match":
                 {
                     LobbyWaitMatchId = -1;  // cancels a lobby still waiting for humans
@@ -426,8 +480,8 @@ namespace BfuBridge
             var sm = Singleton<SettingsManager>.Instance;
             if (sm != null && sm.GameOptions != null)
             {
-                sm.GameOptions.enableSlowMo = false;
-                sm.GameOptions.freezeFramesEnabled = false;
+                sm.GameOptions.enableSlowMo = LabSlowMo;
+                sm.GameOptions.freezeFramesEnabled = LabSlowMo;
                 sm.GameOptions.recordReplays = false;
                 sm.GameOptions.showButtonHints = false;
             }
@@ -840,6 +894,7 @@ namespace BfuBridge
         private void Update()
         {
             StateSnapshot.OnUpdateFrame();
+            FullState.OnUpdate();
             Plugin.Instance?.ProcessCommands();
         }
 

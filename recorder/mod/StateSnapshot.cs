@@ -739,7 +739,7 @@ namespace BfuBridge
             foreach (var sw in _switches)
             {
                 if (sw == null) continue;
-                list.Add(new { name = sw.gameObject.name, cooldown = F(sw.cooldownTimer), active = sw.isActive });
+                list.Add(new { name = sw.gameObject.name, pos = new[] { F(sw.transform.position.x), F(sw.transform.position.y) }, cooldown = F(sw.cooldownTimer), active = sw.isActive });
             }
             return list;
         }
@@ -762,6 +762,8 @@ namespace BfuBridge
             string ts = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fff");
             CurrentFile = Path.Combine(recordingsDir, $"round_{ts}_r{roundNumber}_{sceneName}.jsonl");
             _writer = new StreamWriter(CurrentFile, append: false);
+            try { FullState.Start(CurrentFile, Singleton<LevelManager>.Instance?.level); }
+            catch (Exception e) { Plugin.Log.LogError($"FullState start failed: {e}"); FullState.Stop(); }
             TicksInRound = 0;
         }
 
@@ -769,6 +771,8 @@ namespace BfuBridge
         {
             if (_writer == null || string.IsNullOrEmpty(jsonLine)) return;
             _writer.WriteLine(jsonLine);
+            try { FullState.Capture(Plugin.Instance.CurrentTick); }
+            catch (Exception e) { Plugin.Log.LogError($"FullState capture failed: {e}"); FullState.Stop(); }
             TicksInRound++;
             if ((TicksInRound & 31) == 0) _writer.Flush();
         }
@@ -781,6 +785,7 @@ namespace BfuBridge
                 _writer.Dispose();
                 _writer = null;
                 if (TicksInRound > 0) RecordedRounds++;
+                FullState.Stop();
             }
             CurrentFile = null;
             TicksInRound = 0;
