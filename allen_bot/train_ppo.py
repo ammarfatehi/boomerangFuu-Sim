@@ -433,6 +433,7 @@ def main() -> None:
     ap.add_argument("--combat-delay", type=float, default=1.2, help="D83: seconds before players get their disc (tournament: 1.2)")
     ap.add_argument("--spawn-jitter", type=float, default=1.5, help="D83: start up to this far from the spawn point (tournament: 1.5)")
     ap.add_argument("--seat-swap", type=float, default=0.5, help="D83: share of duels in which the two players trade spawn points")
+    ap.add_argument("--device", default=None, help="cuda / mps / cpu (default: best available)")
     ap.add_argument("--no-slash", action="store_true", help="throw-only specialist: the learner cannot slash")
     ap.add_argument("--sd-curriculum", type=float, nargs=3, default=None, metavar=("PROB", "LO_S", "HI_S"),
                     help="D47: with prob PROB per episode, sudden death starts at U(LO_S, HI_S) s instead of 45 s")
@@ -472,7 +473,7 @@ def main() -> None:
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"))
     torch.set_num_threads(2)
 
     env_cls = AllenVecEnv
