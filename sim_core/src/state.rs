@@ -956,6 +956,15 @@ pub struct SimWorld {
     pub sd_shrink_duration: f32,
     pub sd_start_bounds: Bounds,
     pub sd_target_bounds: Bounds,
+    /// TRAINING ONLY (allen-bot D47): with probability `.0` per episode, sudden death starts at
+    /// U(.1, .2) seconds instead of the configured time. (0,0,0) = off, bit-identical to the default.
+    pub sd_curriculum: (f32, f32, f32),
+    /// Effective sudden-death start of this episode when the curriculum fired, else < 0.
+    pub sd_start_eff: f32,
+    /// TRAINING ONLY (allen-bot D83): alternative spawn positions per arena (key = Arc<Arena> address),
+    /// [spawn point][candidate]. Empty/absent = exact spawn points, bit-identical to the default.
+    /// Candidates are precomputed in Python with bfu_sim.spawn_jitter (same rule as the tournament harness).
+    pub spawn_alts: Arc<std::collections::HashMap<usize, Vec<Vec<(f32, f32)>>>>,
     pub zone_center_x: f32,
     pub zone_center_y: f32,
     pub zone_initial_radius: f32,
@@ -1048,6 +1057,9 @@ impl SimWorld {
             sd_shrink_duration: 0.0,
             sd_start_bounds: live_bounds.clone(),
             sd_target_bounds: live_bounds,
+            sd_curriculum: (0.0, 0.0, 0.0),
+            sd_start_eff: -1.0,
+            spawn_alts: Arc::new(std::collections::HashMap::new()),
             zone_center_x: cx,
             zone_center_y: cy,
             zone_initial_radius,
@@ -1098,8 +1110,25 @@ impl SimWorld {
         self.sd_shrinking
             || (self.active_players > 1
                 && !self.sd_shrink_started
-                && (self.tick as f32 * self.dt)
-                    >= self.constants.competition_rules.sudden_death_start_s)
+                && (self.tick as f32 * self.dt) >= self.sd_start_s())
+    }
+
+    /// Sudden-death start of this episode: the configured time unless the training curriculum fired.
+    pub fn sd_start_s(&self) -> f32 {
+        if self.sd_start_eff >= 0.0 {
+            self.sd_start_eff
+        } else {
+            self.constants.competition_rules.sudden_death_start_s
+        }
+    }
+
+    /// splitmix64 -> [0, 1): training-only randomness derived from the episode seed, so `self.rng`
+    /// (and with it every default run) is untouched.
+    fn seed_unit(z: u64) -> f32 {
+        let mut z = z.wrapping_add(0x9E3779B97F4A7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+        (((z ^ (z >> 31)) >> 40) as f32) / ((1u64 << 24) as f32)
     }
 
     pub fn set_powerups_enabled(&mut self, enabled: bool) {
@@ -1165,6 +1194,11 @@ impl SimWorld {
         self.sd_start_bounds = self.arena.bounds.clone();
         self.sd_target_bounds = self.arena.bounds.clone();
         self.zone_radius = self.zone_initial_radius;
+        self.sd_start_eff = -1.0;
+        let (sd_prob, sd_lo, sd_hi) = self.sd_curriculum;
+        if sd_prob > 0.0 && Self::seed_unit(seed ^ 0xD47) < sd_prob {
+            self.sd_start_eff = sd_lo + Self::seed_unit(seed ^ 0xD47D47) * (sd_hi - sd_lo);
+        }
         self.done = false;
         self.truncated = false;
         self.winner_id = None;
@@ -1211,7 +1245,19 @@ impl SimWorld {
         let cy = self.zone_center_y;
         for i in 0..NUM_PLAYERS {
             let (sx, sy) = if i < spawn_indices.len() {
-                self.arena.player_spawns[spawn_indices[i]]
+                let si = spawn_indices[i];
+                let alts = self
+                    .spawn_alts
+                    .get(&(Arc::as_ptr(&self.arena) as usize))
+                    .and_then(|t| t.get(si))
+                    .filter(|c| !c.is_empty());
+                match alts {
+                    Some(c) => {
+                        let u = Self::seed_unit(seed ^ (0x5BA7_0000 + i as u64));
+                        c[((u * c.len() as f32) as usize).min(c.len() - 1)]
+                    }
+                    None => self.arena.player_spawns[si],
+                }
             } else {
                 (cx, cy)
             };

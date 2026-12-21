@@ -6644,7 +6644,7 @@ impl SimWorld {
         let elapsed_s = self.tick as f32 * dt;
         if !self.sd_shrink_started
             && alive_count > 1
-            && elapsed_s >= self.constants.competition_rules.sudden_death_start_s
+            && elapsed_s >= self.sd_start_s()
         {
             self.sd_shrink_started = true;
             self.sd_shrinking = true;

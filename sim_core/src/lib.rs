@@ -2167,6 +2167,72 @@ impl VecSimCore {
     fn set_auto_reset(&mut self, enabled: bool) {
         self.auto_reset = enabled;
     }
+
+    // ---- TRAINING-ONLY hooks (allen-bot). All default to off; none changes a default run. ----
+
+    /// D47: with probability `prob` per episode, sudden death starts at U(lo_s, hi_s) seconds.
+    fn set_sd_curriculum(&mut self, prob: f32, lo_s: f32, hi_s: f32) {
+        for slot in &mut self.slots {
+            slot.world.sd_curriculum = (prob, lo_s, hi_s);
+        }
+    }
+
+    /// D83: alternative spawn positions, `alts[arena][spawn point] = [(x, y), ...]` (arena order = the
+    /// arena list passed to `new`). Each reset picks one candidate per player from the episode seed.
+    /// An empty list for a spawn point keeps the exact point. Pass `[]` to turn the feature off.
+    fn set_spawn_alts(&mut self, alts: Vec<Vec<Vec<(f32, f32)>>>) -> PyResult<()> {
+        if !alts.is_empty() && alts.len() != self.arenas.len() {
+            return Err(PyValueError::new_err(format!(
+                "set_spawn_alts: got {} arenas, the env has {}",
+                alts.len(),
+                self.arenas.len()
+            )));
+        }
+        let mut map = std::collections::HashMap::new();
+        for (a, t) in alts.into_iter().enumerate() {
+            map.insert(Arc::as_ptr(&self.arenas[a]) as usize, t);
+        }
+        let map = Arc::new(map);
+        for slot in &mut self.slots {
+            slot.world.spawn_alts = Arc::clone(&map);
+        }
+        Ok(())
+    }
+
+    /// D51: per-env dynamic map state, padded to the max count over loaded arenas.
+    /// Returns (moving-wall centers (N, W, 2), switch cooldowns (N, S), prop broken 0/1 (N, P)).
+    #[allow(clippy::type_complexity)]
+    fn get_map_dynamic<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<(Bound<'py, PyArray3<f32>>, Bound<'py, PyArray2<f32>>, Bound<'py, PyArray2<f32>>)> {
+        let n = self.slots.len();
+        let wm = self.arenas.iter().map(|a| a.moving_walls.len()).max().unwrap_or(0).max(1);
+        let sm = self.arenas.iter().map(|a| a.switches.len()).max().unwrap_or(0).max(1);
+        let pm = self.arenas.iter().map(|a| a.breakable_props.len()).max().unwrap_or(0).max(1);
+        let mut mw = vec![0f32; n * wm * 2];
+        let mut sw = vec![0f32; n * sm];
+        let mut pb = vec![0f32; n * pm];
+        for (e, slot) in self.slots.iter().enumerate() {
+            let w = &slot.world;
+            for (i, m) in w.arena.moving_walls.iter().enumerate().take(wm) {
+                let (cx, cy) = w.arena.solid_walls[m.wall_index].center().unwrap_or((0.0, 0.0));
+                mw[(e * wm + i) * 2] = cx;
+                mw[(e * wm + i) * 2 + 1] = cy;
+            }
+            for (i, cd) in w.switch_cd.iter().enumerate().take(sm) {
+                sw[e * sm + i] = *cd;
+            }
+            for (i, b) in w.prop_broken.iter().enumerate().take(pm) {
+                pb[e * pm + i] = if *b { 1.0 } else { 0.0 };
+            }
+        }
+        Ok((
+            PyArray1::from_slice(py, &mw).reshape([n, wm, 2])?,
+            PyArray1::from_slice(py, &sw).reshape([n, sm])?,
+            PyArray1::from_slice(py, &pb).reshape([n, pm])?,
+        ))
+    }
 }
 
 #[pymodule]
