@@ -141,3 +141,57 @@ def test_env_obs_same_with_and_without_rust():
     d = np.abs(outs[0] - outs[1]).max(-1)
     print(f"env obs: rows {d.size} differ {(d > 1e-4).sum()} worst {d.max():.2e}")
     assert (d > 1e-4).mean() <= 0.002
+
+
+def test_route_through_switches_matches():
+    """The rare branch: the target can only be reached after hitting a switch. Gates are closed on purpose, and the
+    test asserts the branch really ran (a slash hint at a switch, or a route whose target is a switch)."""
+    env = _env(n=2)
+    ref = ZoneNav(env.arena_infos)
+    calls = {"n": 0}
+    orig = ref._toggled
+
+    def counted(*a):
+        calls["n"] += 1
+        return orig(*a)
+
+    ref._toggled = counted
+    rng = np.random.default_rng(3)
+    gated = [a for a in range(len(ref.gates)) if ref.gates[a] and ref.switches[a]]
+    assert gated
+    mw0, _, pb0 = (np.asarray(x) for x in env.vec.get_map_dynamic())
+    rows = bad = through = 0
+    for _ in range(60):
+        M = 64
+        ai = rng.choice(gated, M)
+        raw = np.zeros((M, 277), np.float32)
+        raw[:, 0:2] = rng.uniform(-0.95, 0.95, (M, 2))
+        raw[:, 15:17] = rng.uniform(-0.9, 0.9, (M, 2))
+        raw[:, 19] = 1.0
+        raw[:, 271:275] = (-1, -1, 1, 1)
+        mw = np.zeros((M,) + mw0.shape[1:], np.float32)
+        for m in range(M):
+            for g, gate in enumerate(ref.gates[ai[m]]):
+                mw[m, g] = gate["positions"][rng.integers(len(gate["positions"]))]
+        pb = np.zeros((M, pb0.shape[1]), np.float32)
+        for m in range(M):
+            c0 = calls["n"]
+            n, b, _ = _cmp_route(ref, env.fast, ai[m:m + 1], raw[m:m + 1], np.ones(1, bool), pb[m:m + 1], mw[m:m + 1], 1, True)
+            hit = calls["n"] > c0
+            through += hit
+            rows, bad = rows + n, bad + b
+    print(f"switch routes: rows {rows}, through a switch {through}, differ {bad}")
+    assert through >= 50, "the switch branch was not exercised"
+    assert bad <= 0.002 * rows
+
+
+def test_env_is_freed():
+    """D86: the gate callback used to keep every dropped env's route tables alive."""
+    import gc
+    import weakref
+
+    env = _env(n=2)
+    r = weakref.ref(env.zonenav)
+    del env
+    gc.collect()
+    assert r() is None

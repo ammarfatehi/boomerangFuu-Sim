@@ -308,7 +308,9 @@ class AllenBotV2:
         raw = np.asarray(obs, dtype=np.float32).reshape(-1)
         side = np.nan_to_num(oob_side_277(raw))[None, :] if self.oob else None
         obs = np.clip(
-            np.nan_to_num(adapt_obs_277(raw, self._arena_wh), nan=0.0, posinf=10.0, neginf=-10.0),
+            # D86: no arena size here. The training env (env._adapt) never passed one, so passing it gave the net
+            # different zone radius / edge / shrink-rate inputs in sudden death than it was trained on.
+            np.nan_to_num(adapt_obs_277(raw), nan=0.0, posinf=10.0, neginf=-10.0),
             -10.0,
             10.0,
         )

@@ -7,6 +7,7 @@ handed to Rust. Set ALLEN_FAST_FEATS=0 to run the numpy reference instead.
 from __future__ import annotations
 
 import os
+import weakref
 
 import numpy as np
 
@@ -67,7 +68,8 @@ def make(mapgrid, zonenav: ZoneNav | None = None):
                 [None if c is None else np.ascontiguousarray(c, bool) for c in zonenav.crates[a]],
                 [tuple(g["home"]) for g in zonenav.gates[a]], [list(g["positions"]) for g in zonenav.gates[a]],
                 [tuple(s["pt"]) for s in zonenav.switches[a]], [list(s["targets"]) for s in zonenav.switches[a]])
-        core.set_gate_cb(lambda a, g, cx, cy: np.ascontiguousarray(ZoneNav._gate_mask(zonenav, a, g, (cx, cy)), bool))
+        nav_ref = weakref.ref(zonenav)  # a strong reference would be a cycle Python can't collect (zonenav -> core -> here)
+        core.set_gate_cb(lambda a, g, cx, cy: np.ascontiguousarray(ZoneNav._gate_mask(nav_ref(), a, g, (cx, cy)), bool))
         if isinstance(zonenav, FastZoneNav):
             zonenav._core = core
     return core

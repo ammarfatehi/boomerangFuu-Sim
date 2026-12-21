@@ -961,7 +961,10 @@ pub struct SimWorld {
     pub sd_curriculum: (f32, f32, f32),
     /// Effective sudden-death start of this episode when the curriculum fired, else < 0.
     pub sd_start_eff: f32,
-    /// TRAINING ONLY (allen-bot D83): alternative spawn positions per arena (key = Arc<Arena> address),
+    /// Address of the shared arena this world was given. `arena` itself becomes a private copy (new address) as
+    /// soon as a gate moves, so lookups keyed by arena must use this (allen-bot D86).
+    pub arena_key: usize,
+    /// TRAINING ONLY (allen-bot D83): alternative spawn positions per arena (key = `arena_key`),
     /// [spawn point][candidate]. Empty/absent = exact spawn points, bit-identical to the default.
     /// Candidates are precomputed in Python with bfu_sim.spawn_jitter (same rule as the tournament harness).
     pub spawn_alts: Arc<std::collections::HashMap<usize, Vec<Vec<(f32, f32)>>>>,
@@ -1011,6 +1014,7 @@ impl SimWorld {
         let max_ticks =
             (constants.competition_rules.max_round_duration_s * constants.meta.sim_hz as f32)
                 .round() as u32;
+        let arena_key = Arc::as_ptr(&arena) as usize;
         let cx = arena.bounds.center_x();
         let cy = arena.bounds.center_y();
         let hw = arena.bounds.width() * 0.5;
@@ -1063,6 +1067,7 @@ impl SimWorld {
             sd_target_bounds: live_bounds,
             sd_curriculum: (0.0, 0.0, 0.0),
             sd_start_eff: -1.0,
+            arena_key,
             spawn_alts: Arc::new(std::collections::HashMap::new()),
             spawn_swap_prob: 0.0,
             zone_center_x: cx,
@@ -1107,6 +1112,7 @@ impl SimWorld {
         self.sd_shrink_duration = 0.0;
         self.sd_start_bounds = arena.bounds.clone();
         self.sd_target_bounds = arena.bounds.clone();
+        self.arena_key = Arc::as_ptr(&arena) as usize;
         self.arena = arena;
         self.reset_dynamic_geometry();
     }
@@ -1239,7 +1245,7 @@ impl SimWorld {
                 let off = self.rng.gen_range(0..2usize);
                 spawn_indices = vec![off, off + 2];
             }
-            if self.spawn_swap_prob > 0.0 && Self::seed_unit(seed ^ 0x5EA7_5A9) < self.spawn_swap_prob {
+            if self.spawn_swap_prob > 0.0 && spawn_indices.len() >= 2 && Self::seed_unit(seed ^ 0x5EA7_5A9) < self.spawn_swap_prob {
                 spawn_indices.swap(0, 1);
             }
         } else {
@@ -1256,7 +1262,7 @@ impl SimWorld {
                 let si = spawn_indices[i];
                 let alts = self
                     .spawn_alts
-                    .get(&(Arc::as_ptr(&self.arena) as usize))
+                    .get(&self.arena_key)
                     .and_then(|t| t.get(si))
                     .filter(|c| !c.is_empty());
                 match alts {

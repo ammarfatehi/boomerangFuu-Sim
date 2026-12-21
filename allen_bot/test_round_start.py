@@ -2,6 +2,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from bfu_sim._sim_core import VecSimCore
 from allen_bot.env import AllenVecEnv
@@ -69,6 +70,42 @@ def test_tournament_start_is_the_default():
         armed_at[now] = (k + 1) * 2
     assert (armed_at > 0).all()
     assert 70 <= armed_at.min() and armed_at.max() <= 76, (armed_at.min(), armed_at.max())  # 1.2 s = 72 ticks
+
+
+def test_offsets_survive_moving_gates():
+    """D86: a gate that moves gives its world a private copy of the map; the next rounds on that map must still start off
+    the exact spawn points. Every round here is on a gate map, so before the fix most later rounds failed."""
+    jsons = [j for j in _jsons() if json.loads(j)["id"] in ("maze", "square")]
+    if not jsons:
+        pytest.skip("no gate map in ALLEN_ARENAS")
+    const, _, _ = load_world()
+    cd = json.loads(const)
+    moved = later = exact = 0
+    for j in jsons:  # one map per sim: the same map again after every reset
+        sp = np.asarray([[p["x"], p["y"]] for p in json.loads(j)["player_spawns"]])
+        b = json.loads(j)["bounds"]
+        half = np.asarray([b["max_x"] - b["min_x"], b["max_y"] - b["min_y"]]) / 2
+        mid = np.asarray([b["max_x"] + b["min_x"], b["max_y"] + b["min_y"]]) / 2
+        v = VecSimCore(const, [j], 32, seed=9, active_players=2, powerups_enabled=False, obs_version=2)
+        v.set_spawn_alts(spawn_alts([j], cd, 1.5))
+        obs = np.asarray(v.reset_all(active_players=2, powerups_enabled=False))
+        rng = np.random.default_rng(0)
+        home = np.asarray(v.get_map_dynamic()[0]).copy()
+        for _ in range(4):
+            act = np.zeros((32, 6, 5), np.float32)
+            for _t in range(900):  # walk around slashing: hits switches
+                if _t % 20 == 0:
+                    act[:, :2, :2] = rng.uniform(-1, 1, (32, 2, 2))
+                act[:, :2, 4] = _t % 40 < 2
+                v.step(act, np.zeros((32, 6), np.int32))
+            moved += int((np.abs(np.asarray(v.get_map_dynamic()[0]) - home).max((1, 2)) > 0.1).sum())
+            obs = np.asarray(v.reset_all(active_players=2, powerups_enabled=False))
+            pos = obs[:, :2, :2] * half + mid
+            d = np.linalg.norm(pos[:, :, None] - sp[None, None], axis=-1).min(-1)
+            later += d.size
+            exact += int((d < 2e-3).sum())
+    assert moved > 5, "no gate moved: the test did not exercise the bug"
+    assert exact <= 0.02 * later, (exact, later, moved)
 
 
 def test_seat_swap_gives_the_learner_both_sides():

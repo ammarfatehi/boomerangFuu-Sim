@@ -39,6 +39,7 @@ class MickDriver:
             raise ValueError("scripted pool seats need the env built with grid_feats + path_feats (zonenav, raw277)")
         self.bots: dict[tuple[int, int], MickBot] = {}
         self.mask = np.zeros((env.N, 6), dtype=bool)
+        self._portal_cache: dict[tuple[str, int], list] = {}
         self._dyn = None
         self._dyn_tick = -1
         self._tick = 0
@@ -61,7 +62,19 @@ class MickDriver:
             bot._script_kind = kind
             self.bots[(e, s)] = bot
         bot.bind_env(env.zonenav, a, env.arena_walls[a], mi["size"], mi["center"], lambda e=e: self._dyn_rows(e))
+        bot.portals = self._portals(kind, a)
         self.mask[e, s] = True
+
+    def _portals(self, kind: str, a: int) -> list:
+        """D86: `bind_env` skips `on_round_start`, which is where these bots read the map's portals (Maze). Without this
+        the training copy ignores portals and the tournament copy uses them."""
+        if not self.env.arena_infos[a].get("teleportals"):
+            return []
+        if (kind, a) not in self._portal_cache:
+            b = SCRIPT_KINDS[kind]()
+            b.on_round_start(self.env.arena_infos[a])
+            self._portal_cache[(kind, a)] = list(getattr(b, "portals", []))
+        return self._portal_cache[(kind, a)]
 
     def clear(self, e: int, s: int) -> None:
         self.mask[e, s] = False

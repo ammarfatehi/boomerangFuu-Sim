@@ -92,6 +92,9 @@ class AllenVecEnv:
             jsons = list(arena_jsons)
             bb = [json.loads(j)["bounds"] for j in jsons]
             self.arena_wh = np.asarray([(b["max_x"] - b["min_x"], b["max_y"] - b["min_y"]) for b in bb], dtype=np.float32)
+        if any("scenario" in json.loads(j) for j in jsons):  # D86: fail instead of training on the wrong thing
+            raise NotImplementedError("scenario / zone-drill arenas need the sim's `scenario` block (early sudden death, target, "
+                                      "round end), which main's sim does not have: port it to sim_core first")
         self.const_dict = json.loads(const)
         # D83: rounds start like the tournament harness (disc handed over after the delay, offset spawns)
         self.combat_delay_s = float(combat_delay_s)
@@ -368,6 +371,7 @@ class AllenVecEnv:
         return np.asarray(self.vec.get_arena_indices(), dtype=np.int64)
 
     def reset(self, seed: int | None = None):
+        """Current observations. Does NOT restart or reseed anything: games auto-reset, and the constructor's seed counts."""
         return self.learner_obs()
 
     def _update_opp_cooldowns(self, obs_next: np.ndarray, fin: np.ndarray) -> None:
