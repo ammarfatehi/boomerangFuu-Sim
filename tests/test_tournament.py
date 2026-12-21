@@ -118,3 +118,17 @@ def test_resume_does_not_reuse_another_arena(tmp_path):
     run(_args(cfg, out, "duel"))
     results = [json.loads(line) for line in (out / "matches.jsonl").read_text().splitlines()]
     assert [m["arena"] for m in results[-3:]] == ["maze"] * 3
+
+
+def test_sim_ffa_plays_to_the_game_score_goal(tmp_path):
+    """With ffa.score_goal the sim plays the real game's match: first to the goal (bfu_sim.scoring)."""
+    raw = json.loads(_cfg(tmp_path).read_text())
+    raw["ffa"] = {"score_goal": 1}
+    raw["game"] = {"max_ticks": 1800}
+    cfg = tmp_path / "goal.json"
+    cfg.write_text(json.dumps(raw))
+    run(_args(cfg, tmp_path / "ffa_goal", "ffa"))
+    m = json.loads((tmp_path / "ffa_goal" / "matches.jsonl").read_text().splitlines()[0])
+    if m["winner"] is not None:
+        assert m["points"][m["winner"]] >= 1
+        assert sum(v >= 1 for v in m["points"].values()) == 1

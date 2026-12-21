@@ -61,17 +61,36 @@ def ping(host: str, port: int, timeout: float = 1.0) -> dict | None:
 
 
 def focus_game() -> None:
-    # the bridge only ticks reliably while the game window is in front; AppActivate alone
-    # doesn't restore a minimized window, so un-minimize it first
-    if sys.platform == "win32":
-        import ctypes
-        u32 = ctypes.windll.user32
-        h = u32.FindWindowW(None, "Boomerang Fu")
-        if h and u32.IsIconic(h):
-            u32.ShowWindow(h, 9)  # SW_RESTORE
-    subprocess.run(["powershell", "-NoProfile", "-Command",
-                    "$p=Get-Process 'Boomerang Fu' -ErrorAction SilentlyContinue; if($p){(New-Object -ComObject WScript.Shell).AppActivate($p.Id)|Out-Null}"],
-                   capture_output=True)
+    """Bring the game window to the front with keyboard focus.
+
+    Windows refuses SetForegroundWindow / AppActivate from a background process (the botmatch
+    server), so the window could come up without focus and the keyboard player couldn't join or
+    move. A synthetic Alt tap lifts that lock; AttachThreadInput covers the rest."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    u32 = ctypes.windll.user32
+    k32 = ctypes.windll.kernel32
+    h = u32.FindWindowW(None, "Boomerang Fu")
+    if not h:
+        return
+    if u32.IsIconic(h):
+        u32.ShowWindow(h, 9)  # SW_RESTORE
+    for _ in range(5):
+        if u32.GetForegroundWindow() == h:
+            return
+        fg = u32.GetForegroundWindow()
+        fg_tid = u32.GetWindowThreadProcessId(fg, None) if fg else 0
+        me = k32.GetCurrentThreadId()
+        attached = bool(fg_tid and fg_tid != me and u32.AttachThreadInput(me, fg_tid, True))
+        u32.keybd_event(0x12, 0, 0, 0)  # Alt down
+        u32.keybd_event(0x12, 0, 2, 0)  # Alt up
+        u32.BringWindowToTop(h)
+        u32.SetForegroundWindow(h)
+        u32.SetFocus(h)
+        if attached:
+            u32.AttachThreadInput(me, fg_tid, False)
+        time.sleep(0.15)
 
 
 def ensure_game(host: str, port: int, boot_timeout: float = 120.0) -> None:

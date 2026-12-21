@@ -21,6 +21,8 @@ pub const V2_WORLD_OFF: usize = V2_RAY_OFF + 32; // 271
 pub const OBS_DIM_V2: usize = V2_WORLD_OFF + 6; // 277
 pub const ACTION_DIM: usize = 5;
 pub const AIM_ROT_QUEUE_LEN: usize = 10;
+/// PlayerInput.inputBuffer capacity (PlayerInput.cs:48).
+pub const INPUT_BUF_CAP: usize = 8;
 
 pub const TICK_STATS_DIM: usize = 15;
 pub const STAT_KILLS: usize = 0;
@@ -120,6 +122,13 @@ pub struct Player {
     pub y: f32,
     /// Previous FixedUpdate position (pd) for InterpolatedTransform replay when interp_factor < 1.
     pub prev_x: f32,
+    /// Facing at the previous InterpolatedTransform sample (Update-time render pose = slerp).
+    pub prev_facing: f32,
+    /// Bit j: this player's MeleeCollider already overlaps player j's (OnTriggerEnter2D only fires once).
+    pub melee_touch_mask: u8,
+    /// Parity input: this tick's release is a tap re-pressed within the same frame, so the
+    /// game never runs StopAiming and aimTimer stays nonzero (no telekinetic retrieve while held).
+    pub tap_repress: bool,
     pub prev_y: f32,
     pub vx: f32,
     pub vy: f32,
@@ -139,6 +148,8 @@ pub struct Player {
     pub can_rotate: bool,
     pub can_dash: bool,
     pub stun_timer: f32,
+    /// Actor.CooldownStun: the stun timer reached its duration; IsStunned clears next Update.
+    pub stun_over: bool,
     pub stunned_dir_x: f32,
     pub stunned_dir_y: f32,
     pub aim_move_lag: f32,
@@ -200,6 +211,24 @@ pub struct Player {
     pub charge_timer: f32,
     pub prev_throw_hold: bool,
     pub input_throw_blocked: bool,
+    /// PlayerInput.inputBuffer (PlayerInput.cs:48, CircularBuffer<FailedInput>(8)): dash / attack /
+    /// throw presses that failed, replayed on later Updates until one succeeds or they age out.
+    /// Kind: 1 dash, 2 attack, 3 throw. Age is the Update-clock time since the failed press.
+    pub input_buf_kind: [u8; INPUT_BUF_CAP],
+    pub input_buf_age: [f32; INPUT_BUF_CAP],
+    pub input_buf_len: u8,
+    pub input_buf_pos: u32,
+    /// State PlayerInput.Update sees: it runs before Actor.Update's cooldowns in the same frame, so
+    /// attacks, disarms, the lunge lock and the stun that this tick's Update restores are not yet
+    /// usable (Dec 15/17: 1841/1841 attacks, 777/777 dashes, 1156/1156 throws start only when the
+    /// previous record already allowed them).
+    pub gate_attacks: bool,
+    pub gate_disarms: bool,
+    pub gate_lunging: bool,
+    pub gate_stunned: bool,
+    /// One-shot (parity tools): this tick's throw release is one the recording shows accepted,
+    /// so it skips the pre-Update gate.
+    pub press_accepted: bool,
     pub retrieve_charge: f32,
     pub aim_rot_queue: [(f32, f32); AIM_ROT_QUEUE_LEN],
     pub aim_rot_head: usize,
@@ -216,6 +245,9 @@ pub struct Player {
     /// collider touched a teleportal trigger at the end of the last tick (OnTriggerEnter2D fires
     /// only when the touch begins: staying at an exit portal never sends the player back)
     pub portal_touch: bool,
+    /// Set when a teleport this tick called interpolatedTransform.ForgetPreviousTransforms()
+    /// (Actor.cs:1384): the next tick interpolates from the portal exit, not the entry.
+    pub teleport_forget: Option<(f32, f32)>,
     /// Per-player 10 physics-frame melee/shield deflect immunity (`Actor.deflectedColliders`).
     pub deflected_player_timers: [u8; NUM_PLAYERS],
     /// Player.IsDisarmed: set when own disc goes freeform while holding none (Disc.StartFreeform);
@@ -250,6 +282,10 @@ pub struct Player {
     pub powerup_stack: [u8; 3],
 
     pub kills: u32,
+    /// Actor.killer / killerTimer (Actor.cs:2097-2116, Player.cs:3700-3712): who gets credit if this
+    /// player dies now. Equal to own id = self (Player.RunKillerTimer resets to `this`, not null).
+    pub killer: u8,
+    pub killer_timer: f32,
     pub parries: u32,
     pub shield_breaks_dealt: u32,
     pub powerups_picked: u32,
@@ -271,6 +307,9 @@ impl Player {
             x,
             y,
             prev_x: x,
+            prev_facing: 0.0,
+            melee_touch_mask: 0,
+            tap_repress: false,
             prev_y: y,
             vx: 0.0,
             vy: 0.0,
@@ -285,6 +324,7 @@ impl Player {
             can_rotate: true,
             can_dash: true,
             stun_timer: 0.0,
+            stun_over: false,
             stunned_dir_x: fx,
             stunned_dir_y: fy,
             aim_move_lag: 0.0,
@@ -335,6 +375,15 @@ impl Player {
             charge_timer: 0.0,
             prev_throw_hold: false,
             input_throw_blocked: false,
+            input_buf_kind: [0; INPUT_BUF_CAP],
+            input_buf_age: [0.0; INPUT_BUF_CAP],
+            input_buf_len: 0,
+            input_buf_pos: 0,
+            gate_attacks: true,
+            gate_disarms: true,
+            gate_lunging: false,
+            gate_stunned: false,
+            press_accepted: false,
             retrieve_charge: 0.0,
             aim_rot_queue: [(1.0, 0.0); AIM_ROT_QUEUE_LEN],
             aim_rot_head: 0,
@@ -345,6 +394,7 @@ impl Player {
             teleport_lock: 0,
             slash_switch_mask: 0,
             portal_touch: false,
+            teleport_forget: None,
             deflected_player_timers: [0; NUM_PLAYERS],
             disarmed: false,
             oob_timer: 0.0,
@@ -369,6 +419,8 @@ impl Player {
             powerup_count: 0,
             powerup_stack: [0; 3],
             kills: 0,
+            killer: id,
+            killer_timer: 0.0,
             parries: 0,
             shield_breaks_dealt: 0,
             powerups_picked: 0,
@@ -596,6 +648,9 @@ pub struct Boomerang {
     pub was_just_deflected: bool,
     pub was_just_deflected_timer: f32,
     pub teleport_lock: u8,
+    /// SimWorld.tick of the last melee parry (Projectile.DisableColliderForOneFrame, ~0.02 s):
+    /// no owner catch on the parry tick, a swept-only catch the tick after, none the next.
+    pub parry_tick: Option<u32>,
     pub spawned_this_tick: bool,
     pub time_scaler: f32,
     pub public_timer: f32,
@@ -652,6 +707,7 @@ impl Boomerang {
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
             teleport_lock: 0,
+            parry_tick: None,
             spawned_this_tick: false,
             time_scaler: 1.0,
             public_timer: 0.0,
@@ -842,6 +898,13 @@ pub struct SimWorld {
     pub homing_enabled: bool,
     pub powerups_enabled: bool,
     pub merged_dash_slash: bool,
+    /// PlayerInput's failed-input buffer (replay of failed dash / attack / throw presses). On by
+    /// default; parity tools that inject actions on the tick the game fired them can turn it off.
+    pub input_buffer: bool,
+    /// Fresh dash / attack presses are tested against the state PlayerInput.Update sees (before
+    /// this frame's Actor.Update cooldowns). Parity tools that inject a press on the tick the
+    /// recording shows it accepted turn this off; buffered replays and throw releases stay gated.
+    pub press_gate: bool,
     /// Replay/parity hook: when true, `step()` keeps advancing physics after `done` is set
     /// (`alive_count <= 1`), matching Unity's 1.45s `GameManager.CheckPlayersLeftStanding()`
     /// `GameState.Playing` victory outro (`GameManager.cs:2816-2878`). RL/default keeps `false`.
@@ -857,6 +920,23 @@ pub struct SimWorld {
     /// resolution (6.1e-5 s between 512 and 1024 s) decides when PreMoving walls start: a 1/60 s
     /// frame adds 0.0166626, so 12 frames fall short of preMoveDur 0.2.
     pub keeper_time: f32,
+    /// A disc squish pushed this tick: Physics2D.SyncTransforms ran (post-move wall poses).
+    pub disc_synced: bool,
+    /// Inside the phase-1c Box2D callback passes (they land before this tick's Update).
+    pub in_callback_phase: bool,
+    /// Per disc slot: its last parry came from a Box2D callback (the previous physics step), not
+    /// from the disc's own FixedUpdate cast.
+    pub disc_parry_in_callback: [bool; MAX_BOOMERANGS],
+    /// Per player: (MeleeCollider, DisarmCollider) state a FixedUpdate-phase disc parry ended this
+    /// tick. The collider itself stays enabled until the next Update, i.e. through the physics step.
+    pub swing_kept_by_parry: [(bool, bool); NUM_PLAYERS],
+    /// Shield-hit pushback (direction * 60) a slash gave each player in this tick's callback phase;
+    /// a melee clash later in the same phase re-applies it (the shield callback runs after it).
+    pub tick_shield_push: [Option<(f32, f32)>; NUM_PLAYERS],
+    /// Per disc slot: its 0.7125 wu trigger touched a Teleportal at the end of the last step.
+    pub disc_portal_touch: [bool; MAX_BOOMERANGS],
+    /// Per disc slot: Movement.Squished (Disc.cs:798-812), pinned by a moving wall.
+    pub disc_squished: [bool; MAX_BOOMERANGS],
 
     /// Disc (id, vx, vy, active) at the start of the current tick, per slot: obs v2 acceleration.
     pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
@@ -866,6 +946,9 @@ pub struct SimWorld {
     /// and Update deltaTime sum (default -1.0 = use FixedUpdate dt) for exact replay parity.
     pub interp_factor: f32,
     pub update_dt: f32,
+    /// `update_dt` is an estimate from recorded timer deltas (recordings without `update_dt_sum`):
+    /// Update-clock timers use it, the stun countdown keeps the legacy path.
+    pub update_dt_estimated: bool,
     /// LevelManager sudden-death boundary shrink state (LevelManager.cs:33-65, 151-174, 746-792).
     pub sd_shrinking: bool,
     pub sd_shrink_started: bool,
@@ -937,6 +1020,8 @@ impl SimWorld {
             homing_enabled: true,
             powerups_enabled: true,
             merged_dash_slash: false,
+            input_buffer: true,
+            press_gate: true,
             continue_after_done: false,
             debug_trigger_player_order: None,
             debug_parry_before_slash_mask: 0,
@@ -945,10 +1030,18 @@ impl SimWorld {
             moving_walls: Vec::new(),
             switch_cd: Vec::new(),
             keeper_time: 600.0,
+            disc_synced: false,
+            in_callback_phase: false,
+            disc_parry_in_callback: [false; MAX_BOOMERANGS],
+            swing_kept_by_parry: [(false, false); NUM_PLAYERS],
+            tick_shield_push: [None; NUM_PLAYERS],
+            disc_portal_touch: [false; MAX_BOOMERANGS],
+            disc_squished: [false; MAX_BOOMERANGS],
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
             live_bounds: live_bounds.clone(),
             interp_factor: 1.0,
             update_dt: -1.0,
+            update_dt_estimated: false,
             sd_shrinking: false,
             sd_shrink_started: false,
             sd_shrink_timer: 0.0,

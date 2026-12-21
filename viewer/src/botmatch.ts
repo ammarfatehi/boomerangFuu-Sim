@@ -625,7 +625,7 @@ export class BotMatchController {
     this.phase = 'scores';
     await this.showScoreboard(m, tok);
     if (tok !== this.seqToken) return;
-    if (m.match_winner !== null && m.match_winner !== undefined) {
+    if ((m.match_winner !== null && m.match_winner !== undefined) || m.match_over) {
       this.boardEl.classList.add('hidden');
       await this.showMatchEnd(this.pendingMatchEnd ?? { scores: m.scores, kills: m.kills, winner: m.match_winner });
       return;

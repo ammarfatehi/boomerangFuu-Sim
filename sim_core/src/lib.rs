@@ -426,6 +426,29 @@ impl SimCore {
         self.world.merged_dash_slash = enabled;
     }
 
+    /// PlayerInput's failed-input buffer (PlayerInput.cs:104-175, 216-247). Default on.
+    #[getter]
+    fn input_buffer(&self) -> bool {
+        self.world.input_buffer
+    }
+
+    #[setter(input_buffer)]
+    fn set_input_buffer_prop(&mut self, enabled: bool) {
+        self.world.input_buffer = enabled;
+    }
+
+    /// Fresh dash / attack presses see the pre-Update state (PlayerInput.Update runs before
+    /// Actor.Update). Default on; parity tools replaying recorded accepted presses turn it off.
+    #[getter]
+    fn press_gate(&self) -> bool {
+        self.world.press_gate
+    }
+
+    #[setter(press_gate)]
+    fn set_press_gate_prop(&mut self, enabled: bool) {
+        self.world.press_gate = enabled;
+    }
+
     fn set_merged_dash_slash(&mut self, enabled: bool) {
         self.world.merged_dash_slash = enabled;
     }
@@ -479,6 +502,7 @@ impl SimCore {
         p.can_rotate = true;
         p.can_dash = true;
         p.stun_timer = 0.0;
+        p.stun_over = false;
         p.stunned_dir_x = fx;
         p.stunned_dir_y = fy;
         p.aim_move_lag = 0.0;
@@ -513,6 +537,8 @@ impl SimCore {
         p.charge_timer = 0.0;
         p.prev_throw_hold = false;
         p.input_throw_blocked = false;
+        p.input_buf_len = 0;
+        p.input_buf_pos = 0;
         p.retrieve_charge = 0.0;
         p.push_timer = 0.0;
         p.push_duration = 0.0;
@@ -551,6 +577,7 @@ impl SimCore {
         let p = &mut self.world.players[player_id];
         p.prev_x = x;
         p.prev_y = y;
+        p.prev_facing = facing;
         p.vx = vx;
         p.vy = vy;
         p.vs_x = vx;
@@ -587,6 +614,7 @@ impl SimCore {
         let mut saw_is_cooling = false;
         let mut saw_is_disarming = false;
         let mut saw_attacks_left = false;
+        let mut saw_held = false;
         let mut saw_disarms_left = false;
         let mut saw_dash_cd = false;
         let mut saw_lunge_lock = false;
@@ -607,6 +635,7 @@ impl SimCore {
                 "boomerangs_held" => {
                     let h: u8 = v.extract()?;
                     p.boomerangs_held = h.min(p.max_boomerangs.max(2));
+                    saw_held = true;
                 }
                 "dashing" => p.dashing = v.extract()?,
                 "dash_timer" => p.dash_timer = v.extract()?,
@@ -639,6 +668,7 @@ impl SimCore {
                 "lunge_dir_y" => p.lunge_dir_y = v.extract()?,
                 "stop_lunge_on_hazards" => p.stop_lunge_on_hazards = v.extract()?,
                 "stun_timer" => p.stun_timer = v.extract()?,
+                "stun_over" => p.stun_over = v.extract()?,
                 "stunned_dir_x" => p.stunned_dir_x = v.extract()?,
                 "stunned_dir_y" => p.stunned_dir_y = v.extract()?,
                 "aim_move_lag" => p.aim_move_lag = v.extract()?,
@@ -738,6 +768,14 @@ impl SimCore {
                 }
                 "invuln_timer" => p.invuln_timer = v.extract()?,
                 "prev_throw_hold" => p.prev_throw_hold = v.extract()?,
+                "tap_repress" => {
+                    // Only the parity tools' tap-throw latch sends this key: the release it forces
+                    // is one the recording shows accepted, so it skips the pre-Update gate (a tick
+                    // with two Updates re-arms in its second one: 17_r4_LevelMaze(002647) t769-770).
+                    p.tap_repress = v.extract()?;
+                    p.press_accepted = true;
+                }
+                "press_accepted" => p.press_accepted = v.extract()?,
                 "input_throw_blocked" => p.input_throw_blocked = v.extract()?,
                 "disarmed" => p.disarmed = v.extract()?,
                 "dash_hazard_from" => {}
@@ -755,10 +793,13 @@ impl SimCore {
                 "fall_timer" => p.fall_timer = v.extract()?,
                 "fall_duration" => p.fall_duration = v.extract()?,
                 "falls_saved" => p.falls_saved = v.extract()?,
+                "killer" => p.killer = v.extract()?,
+                "killer_timer" => p.killer_timer = v.extract()?,
                 "phasing_wall" => p.phasing_wall = v.extract()?,
                 "oob_timer" => p.oob_timer = v.extract()?,
                 "oob_duration" => p.oob_duration = v.extract()?,
                 "prev_x" => p.prev_x = v.extract()?,
+                "prev_facing" => p.prev_facing = v.extract()?,
                 "prev_y" => p.prev_y = v.extract()?,
                 "last_input_x" | "last_input_move_x" => p.last_input_x = v.extract()?,
                 "snap_aim_x" => {
@@ -772,6 +813,7 @@ impl SimCore {
                 "last_input_y" | "last_input_move_y" => p.last_input_y = v.extract()?,
                 "last_rot_x" | "last_rotation_x" => p.last_rot_x = v.extract()?,
                 "last_rot_y" | "last_rotation_y" => p.last_rot_y = v.extract()?,
+                "portal_touch" => p.portal_touch = v.extract()?,
                 "aim_rot_queue" => {
                     let dirs: Vec<(f32, f32)> = v.extract()?;
                     p.clear_aim_queue();
@@ -798,10 +840,14 @@ impl SimCore {
         if saw_slash_cd && !saw_is_cooling {
             p.is_cooling_attack = p.slash_cd > 0.0;
         }
-        if !saw_attacks_left {
+        // Derived only when the call changes what they derive from: a call that just latches an
+        // input flag (tap throw) must not re-arm or disarm the player (multi-disc: a catch leaves
+        // attacksLeft 1 during its cooldown, 12_r3_LevelRooms(211644) t324).
+        let derive = saw_held || saw_slash_cd || saw_is_cooling;
+        if !saw_attacks_left && derive {
             p.attacks_left = if p.is_cooling_attack { 0 } else { p.boomerangs_held };
         }
-        if !saw_disarms_left {
+        if !saw_disarms_left && derive {
             p.disarms_left = if p.is_cooling_attack || p.boomerangs_held > 0 { 0 } else { 1 };
         }
         if let Some((x, y, vx, vy)) = hazard_from {
@@ -822,6 +868,21 @@ impl SimCore {
         };
     }
 
+    /// Parity harness: LevelManager boundary shrink state (pd). `started` stops the sim from
+    /// picking its own sudden-death target; with `shrinking` the live bounds keep easing from
+    /// `start` to `target` (timer/duration seconds), else they stay as set by debug_set_bounds.
+    #[allow(clippy::too_many_arguments)]
+    fn debug_set_shrink(&mut self, started: bool, shrinking: bool, start: (f32, f32, f32, f32),
+                        target: (f32, f32, f32, f32), timer: f32, duration: f32) {
+        let w = &mut self.world;
+        w.sd_shrink_started = started;
+        w.sd_shrinking = shrinking;
+        w.sd_start_bounds = Bounds { min_x: start.0, max_x: start.1, min_y: start.2, max_y: start.3 };
+        w.sd_target_bounds = Bounds { min_x: target.0, max_x: target.1, min_y: target.2, max_y: target.3 };
+        w.sd_shrink_timer = timer;
+        w.sd_shrink_duration = duration;
+    }
+
     /// Parity harness: set Unity Update-phase interpolation factor and elapsed Update deltaTime
     /// for the upcoming step (reset to deterministic defaults after step()).
     /// Parity harness: TimeKeeper.timeCounter (~ recorded Time.time), whose f32 resolution
@@ -830,10 +891,30 @@ impl SimCore {
         self.world.keeper_time = t;
     }
 
-    #[pyo3(signature = (interp_factor, update_dt=-1.0))]
-    fn debug_set_step_timing(&mut self, interp_factor: f32, update_dt: f32) {
+    #[pyo3(signature = (interp_factor, update_dt=-1.0, estimated=false))]
+    fn debug_set_step_timing(&mut self, interp_factor: f32, update_dt: f32, estimated: bool) {
         self.world.interp_factor = interp_factor;
         self.world.update_dt = update_dt;
+        self.world.update_dt_estimated = estimated;
+    }
+
+    /// Parity harness: bit per switch overlapped by a Melee (disarm=false) or Disarm polygon posed at
+    /// (x, y, facing) in arena pd / radians. Pure query.
+    fn debug_attack_switch_mask(&self, x: f32, y: f32, facing: f32, disarm: bool) -> u8 {
+        self.world.attack_switch_overlap_mask_at(x, y, facing, disarm)
+    }
+
+    /// Parity harness: a loaded disc only counts as already touching a teleportal (no new
+    /// OnTriggerEnter2D) when it also touched one at its previous recorded pose (arena pd); a touch
+    /// that began on the loaded record itself still teleports on the next step.
+    fn debug_seed_disc_portal_touch(&mut self, slot: usize, prev_x: f32, prev_y: f32) {
+        self.world.seed_disc_portal_touch_from(slot, prev_x, prev_y);
+    }
+
+    /// Parity harness: does a player circle at (x, y) arena pd touch a teleportal trigger? Used to
+    /// seed Player.portal_touch (OnTriggerEnter2D is enter-only) when loading a recorded tick.
+    fn debug_player_touches_portal(&self, x: f32, y: f32) -> bool {
+        self.world.player_touches_portal(x, y)
     }
 
     /// Parity harness: load active CellManager fire cells `[(x_pd, y_pd, remaining_s, owner_slot)]`.
@@ -918,6 +999,8 @@ impl SimCore {
         d.set_item("fall_timer", p.fall_timer)?;
         d.set_item("fall_duration", p.fall_duration)?;
         d.set_item("falls_saved", p.falls_saved)?;
+        d.set_item("killer", p.killer)?;
+        d.set_item("killer_timer", p.killer_timer)?;
         d.set_item("invuln_timer", p.invuln_timer)?;
         d.set_item("oob_timer", p.oob_timer)?;
         Ok(d)
@@ -1211,6 +1294,8 @@ impl SimCore {
             b.vs_y = b.vy;
         }
         self.world.boomerangs[slot] = b;
+        self.world.seed_disc_portal_touch(slot);
+        self.world.disc_squished[slot] = false;
         Ok(())
     }
 
@@ -1239,6 +1324,7 @@ impl SimCore {
         let speed_limit = spd.max(45.0 / d_scale);
         let fuse_s = self.world.constants.powerups.explosive.fuse_after_impact_s;
         self.world.boomerangs[slot] = Boomerang {
+            parry_tick: None,
             teleport_lock: 0,
             active: true,
             id,

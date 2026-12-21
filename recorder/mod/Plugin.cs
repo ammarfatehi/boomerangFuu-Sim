@@ -548,6 +548,13 @@ namespace BfuBridge
                     float giveUp = Time.realtimeSinceStartup + 300f;
                     while (Time.realtimeSinceStartup < giveUp && MatchId == matchId && LobbyWaitMatchId == matchId)
                     {
+                        // A freshly booted game can still be bringing up its main menu when the lobby is
+                        // pushed, which buries the lobby: keep putting it back on top until it shows.
+                        if (ui.GetCurrentMenu() != lobby) ui.PushMenu(lobby);
+                        // Pushing over a menu mid-transition can leave UI navigation switched off, and
+                        // UILobbyPlayer ignores every key and button until it's back on.
+                        else if (ui.eventSystem != null && !ui.eventSystem.sendNavigationEvents)
+                            ui.eventSystem.sendNavigationEvents = true;
                         LobbyHumansReady = lobby.uiPlayers.Count(u => u.playerType == PlayerType.Human && u.readyState == UILobbyPlayer.ReadyState.Ready);
                         if (LobbyHumansReady >= humans) break;
                         yield return new WaitForSecondsRealtime(0.1f);
@@ -760,6 +767,20 @@ namespace BfuBridge
                 _currentSceneName = GetActiveLevelName();
                 if (!LevelMatchesCurrentScene())
                     Log.LogError($"Level mismatch: playing on {Singleton<LevelManager>.Instance.level.gameObject.scene.path} but current scene is {Singleton<LevelManager>.Instance.currentScene}");
+                // A round's level can finish loading before the previous copy of the same map is
+                // unloaded, leaving two of it in play (duplicate walls, switches and moving walls).
+                // Keep only the scene that holds the Level the game is using.
+                var lvl = Singleton<LevelManager>.Instance?.level;
+                if (lvl != null)
+                {
+                    var keep = lvl.gameObject.scene;
+                    foreach (var sc in LoadedLevelScenes())
+                    {
+                        if (sc.handle == keep.handle) continue;
+                        Log.LogWarning($"Unloading duplicate level scene at round start: {sc.path}");
+                        SceneManager.UnloadSceneAsync(sc);
+                    }
+                }
                 SyncControlledComponents();
                 foreach (int slot in ControlledSlots) ResetSlotQueues(slot);
                 StateSnapshot.ResetTickState(Singleton<LevelManager>.Instance?.level);

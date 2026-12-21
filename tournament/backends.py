@@ -78,7 +78,10 @@ class SimBackend:
         # pairings and deterministic bots replay the same rounds (see bfu_sim.spawn_jitter). 0 = off.
         self.spawn_jitter = float(spawn_jitter)
 
-    def play_round(self, agents: list[Any], arena_id: str, seed: int) -> RoundResult:
+    def play_round(self, agents: list[Any], arena_id: str, seed: int, *, scorer: Any = None,
+                   absent: list[int] | tuple[int, ...] = ()) -> RoundResult:
+        """`scorer` (bfu_sim.scoring.DeathMatchScore, indexed by seat) scores deaths as they happen and
+        stops the round when it decides the match; `absent` seats sit the round out (tiebreaker)."""
         n = len(agents)
         if self._env is None:
             self._env = self._env_cls(arena_id=arena_id, active_players=n, powerups_enabled=self.powerups,
@@ -92,6 +95,7 @@ class SimBackend:
                 "powerups_enabled": self.powerups,
                 "record_replay": self.record_replays,
                 "spawn_jitter": self.spawn_jitter,
+                "absent_seats": list(absent),
             },
         )
         map_info = env.get_map_info()
@@ -100,9 +104,10 @@ class SimBackend:
             _reset_agent(a, int(rng.integers(0, 2**31 - 1)))
             call_round_start(a, map_info)
 
-        alive = [True] * n
+        alive = [s not in absent for s in range(n)]
         elim: list[int] = []
         kills = [0] * n
+        decided = False
         infer_max = [0.0] * n
         winner: int | None = None
         ticks = 0
@@ -135,6 +140,10 @@ class SimBackend:
                 k, v = ev.get("killer_id"), ev.get("victim_id")
                 if ev.get("type") == "kill" and isinstance(k, int) and 0 <= k < n and k != v:
                     kills[k] += 1
+            if scorer is not None:
+                pl = {int(p.get("id", -1)): p for p in snap.get("players", [])}
+                cel = [bool(pl.get(s, {}).get("alive")) and not pl.get(s, {}).get("is_falling") for s in range(n)]
+                decided = scorer.process_events(snap.get("events", []), alive, cel)
             for p in snap.get("players", []):
                 pid = int(p.get("id", -1))
                 if 0 <= pid < n and alive[pid] and not p.get("alive", False):
@@ -143,7 +152,7 @@ class SimBackend:
             for info in infos.values():
                 if isinstance(info, dict) and info.get("winner_id") is not None:
                     winner = int(info["winner_id"])
-            if all(terms.get(a, False) or truncs.get(a, False) for a in env.possible_agents[:n]):
+            if decided or all(terms.get(a, False) or truncs.get(a, False) for a in env.agents):
                 break
 
         survivors = [s for s in range(n) if alive[s]]
