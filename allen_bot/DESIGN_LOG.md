@@ -531,8 +531,8 @@ All runs: from scratch vs Mick, 5M decisions, 3 maps, Mac unless noted. The numb
 | T=64 with 96 envs | .46 .58 .68 | .57 | worse |
 | T=64, GAE lambda .985 | .19 .37 (stopped) | .28 | much worse |
 | Normal recipe, 30M | .63 at 6M, .90 at 12M, .93 at 30M | | 5M scores mostly measure how fast a seed finds the good style |
-| D89 attention, 1 layer | .54 (seed 0; plain net .60); on ent .003: .71 (plain net .90) | | behind so far; seeds 1-3 queued |
-| **D90 smaller exploration bonus** | all .003: .90 .89; buttons only .001: .88 .80 | .89 / .84 | best so far; seeds 2-3 queued |
+| D89 attention, 1 layer | on ent .003: .71 .80 (plain net, same seeds: .90 .89); with 2 s of memory: .76 | | behind vs Mick, ~20-40% slower; a duel has one enemy and two discs, so little to attend to (ANALYSIS). Next test is on mixed opponents |
+| **D90 smaller exploration bonus** | all .003: .90 .89 .86 .82; buttons only .001: .88 .80 .89 .79; all .001 (PC): .89 | .87 / .84 | **confirmed, new default for tests: `ENT=0.003`** |
 
 **D92, the cause.** `--ent 0.01` keeps the throw button random: normal nets let go of it ~6 times a second. A release throws the disc
 unless the slash is on cooldown (`attacks_left`), so nets learn to slash all the time (locked ~90% of the round) as a safety catch.
@@ -555,3 +555,23 @@ Field (240 rounds each, sampled): hold8_s0-2 mean .18-.22; nets trained on one o
 ANALYSIS (medium): throws rarely pay early against a mix, so it drops them before it finds the good timing.
 Test queued (`wide3_s*`): start from a net that already beats Mick (ent3), then train on the mix for 5M. Control (`more3_s*`): the
 from-scratch mixed net gets another 5M on the mix, so both have 10M in total.
+
+## D93 (2026-12-22): opponents were weighted by rounds, but the net trains on time
+**Symptom:** ent3_s0 (beats Mick .84) trained 5M more on the mix (wide3_s0, weights 4:1:1:1:1:1) got worse: .66 -> .37-.41 of its rounds.
+**Cause:** rounds differ in length, and PPO learns from decisions. Mick was 44% of the rounds and ~13% of the decisions.
+
+| Win rate vs (128 rounds each) | Mick | Juker | ns_s2 | hot_s1 | mid_s1 | D73 |
+|---|---|---|---|---|---|---|
+| ent3_s0 before | .84 | .08 | .54 | .43 | .48 | .20 |
+| wide3_s0 after 5M on the mix | .49 | .10 | .79 | .62 | .52 | .27 |
+| vary3_s0, mix from scratch | .20 | .08 | .79 | .70 | .55 | .29 |
+| seconds per round (ent3_s0) | 3.9 | 30 | 20 | 27 | 24 | 7.9 |
+
+- vs hot_s1 / mid_s1 most of ent3_s0's wins come without a kill (.43 win, .18 kills; .48 win, .10 kills): they die on their own, late in the
+  round. Kill-only reward gives nothing for those, so those long rounds carry little signal.
+- **Fix:** `--pool-by-time`: the weights are shares of time played (chance = weight / running average round length, per worker). A simulation of a
+  5M run gives the asked share from the second fifth on (.35, then .42-.47 for a .44 target).
+- **New logs:** `opp/win`, `opp/time_share`, `opp/seconds` per pool member in metrics.jsonl. `train/win` over a pool is not comparable between
+  weightings; compare per opponent (`opp/win`).
+- Queued: `bal_s0/1` (wide3 with time-corrected fixed weights), `mixt_s0/1` (from scratch, by time), `mixtmem_s0/1` (same + attention + memory).
+- Beating Mick does not carry over: ent3_s0/1 mean over the field .18-.21, same as the .66 nets; long_s1 (30M vs Mick only) .20.
