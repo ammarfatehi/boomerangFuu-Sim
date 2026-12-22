@@ -854,7 +854,7 @@ kbd {
 
 /* circle wipe (UICircleWipe): an iris of dark around a transparent hole */
 .bm-wipe { position: absolute; inset: 0; --r: 0px;
-  background: radial-gradient(circle at 50% 50%, transparent var(--r), #2b2f3a calc(var(--r) + 1px)); }
+  background: radial-gradient(circle at 50% 50%, transparent var(--r), #041f32 calc(var(--r) + 1px)); }
 .bm-wipe.closed { --r: 0px; }
 .bm-wipe.opening { animation: bm-open .65s cubic-bezier(.55,0,.25,1) forwards; }
 .bm-wipe.closing { animation: bm-close .55s cubic-bezier(.6,0,.85,.4) forwards; }

@@ -102,9 +102,11 @@ async function acts(r: ArenaRenderer3D, canvas: HTMLCanvasElement, wrap: HTMLEle
     squished: { at: [0.1, 0.6], f: () => ({ alive: false }), kill: 'squished' },
   };
   let tick = 0;
+  let moved = 0;
   const step = (f: P, events: unknown[] = []): void => {
+    moved = f.vy ? moved + f.vy / 60 : f.dashing === undefined && !f.vy ? 0 : moved;
     const players = chars.map((_, id) => ({
-      id, x: ((id % 6) - 2.5) * 2.6, y: id < 6 ? 1.8 : -1.8, vx: 0, vy: 0, facing: -Math.PI / 2 + (Number(q.get('turn') ?? 0) * Math.PI) / 180, alive: true, dashing: false, slashing: false,
+      id, x: ((id % 6) - 2.5) * 2.6, y: (id < 6 ? 1.8 : -1.8) + moved, vx: 0, vy: 0, facing: -Math.PI / 2 + (Number(q.get('turn') ?? 0) * Math.PI) / 180, alive: true, dashing: false, slashing: false,
       slash_timer: 0, falling: false, fall_timer: 0, charging: false, charge_level: 0, boomerangs_held: 1, shield: false, powerups: [], kills: 0, ...f,
     })) as unknown as PlayerSnapshot[];
     const frame = { tick: ++tick, players, boomerangs: [], events, broken_prop_ids: [], powerups: [] } as unknown as FrameSnapshot;
@@ -116,12 +118,29 @@ async function acts(r: ArenaRenderer3D, canvas: HTMLCanvasElement, wrap: HTMLEle
     step({});
     await new Promise((ok) => setTimeout(ok, 12));
   }
+  // ?acts=0&fx=Splatter,Explosion: the game's effects by name, twelve per picture, at three moments
+  const names = q.get('fx')?.split(',') ?? [];
+  for (let k = 0; k < names.length; k += 12) {
+    const fx = (r as unknown as { fx: import('../gameFx').GameFx }).fx;
+    names.slice(k, k + 12).forEach((n, i) => fx.play(n, ((i % 6) - 2.5) * 2.6, 0, i < 6 ? -1.8 : 1.8, { color: /Splat|Slam|Burst|Teleport|Pop|Puff|Trail|PFX|Disarm|Hit/.test(n) ? [0.9, 0.25, 0.3, 1] : undefined }));
+    for (let i = 1; i <= 60; i++) {
+      step({ boomerangs_held: 0, disguised: true } as P);
+      if (![6, 18, 42].includes(i)) continue;
+      const blob = await (await fetch(canvas.toDataURL('image/png'))).blob();
+      await fetch(`/compare-data/sim/act_fx${k / 12}_${[6, 18, 42].indexOf(i)}.png`, { method: 'POST', body: blob });
+    }
+    for (let i = 0; i < 200; i++) step({});
+  }
   for (const [name, a] of Object.entries(list)) {
     if (q.get('acts') !== '1' && !q.get('acts')!.split(',').includes(name)) continue;
     let n = 0;
     for (let i = 0; i <= Math.max(...a.at) * 60 + 1; i++) {
       const ev = i === 0 && a.kill ? chars.map((_, id) => ({ type: 'kill', event_type: 'kill', cause: a.kill, victim_id: id, killer_id: null, x: ((id % 6) - 2.5) * 2.6, y: id < 6 ? 1.8 : -1.8 })) : [];
       step(a.f(i / 60), ev);
+      if (q.has('dbg') && i < 14) {
+        const af = (r as unknown as { actorFx: Map<number, Record<string, { emitters: { parts: unknown[]; time: number; on: boolean; wait: number }[] }>> }).actorFx.get(0)!;
+        console.log(name, i, JSON.stringify(['right', 'left'].map((k) => af[k].emitters.map((e) => [e.parts.length, e.time, e.on, e.wait]))));
+      }
       if (i === Math.round(a.at[n] * 60)) {
         const blob = await (await fetch(canvas.toDataURL('image/png'))).blob();
         await fetch(`/compare-data/sim/act_${name}_${n++}.png`, { method: 'POST', body: blob });

@@ -47,6 +47,9 @@ export interface GameLook {
   group: THREE.Group;
   background: THREE.Color;
   sunDir: THREE.Vector3;
+  /** For gameFx.ts: Unity's coordinates to ours, and the map's own colours. */
+  toViewer: THREE.Matrix4;
+  colors: Record<string, readonly number[]>;
   /** The lights that reach characters, the one that casts shadows first. */
   lights: PackLight[];
   propMeshes: Map<string, THREE.Object3D>;
@@ -653,6 +656,8 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
     background: new THREE.Color().setRGB(fogColor[0], fogColor[1], fogColor[2], THREE.SRGBColorSpace),
     sunDir,
     lights,
+    toViewer: toUnity.clone().invert(),
+    colors: pack.level_colors,
     propMeshes,
     movingWallMeshes,
     switchMeshes,

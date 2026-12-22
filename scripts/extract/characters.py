@@ -218,14 +218,16 @@ def character(args: tuple[str, str, int]) -> str:
     for pair in ref(fields["animControllerGameplay"]).read().m_Clips:
         original = pair.m_OriginalClip.read()
         clip = pair.m_OverrideClip.read() if pair.m_OverrideClip.m_PathID else original
-        length, loop, tracks = sample_clip(clip.object_reader.read_typetree(), paths)
+        ct = clip.object_reader.read_typetree()
+        length, loop, tracks = sample_clip(ct, paths)
+        steps = [round(e["time"], 4) for e in ct["m_Events"] if e["functionName"] == "Footstep"]
         rows = []
         for node, prop, v in tracks:
             if np.ptp(v, axis=0).max() < 1e-5:
                 v = v[:1]
             rows.append([node, prop, len(v), len(blob)])
             blob.extend(v.astype("<f4").tobytes())
-        clips[original.m_Name] = {"len": length, "loop": loop, "tracks": rows}
+        clips[original.m_Name] = {"len": length, "loop": loop, "tracks": rows, **({"steps": steps} if steps else {})}
 
     # The pieces that fly off when the character is cut (Debris3D)
     slices = []

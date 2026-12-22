@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getCharacterDef } from './characterCatalog';
+import { GameFx, loadGameFx, type FxHandle } from './gameFx';
 import { GameCharacter, loadGameCharacter, setCharacterLights } from './gameCharacter';
 import { createDiscMesh, DISC_COLOR, DISC_PUBLIC, DiscFx, setDiscColor, SpinGlow } from './discLook';
 import { GameCamera } from './gameCamera';
@@ -20,6 +21,7 @@ import { updateVfx } from './anim/vfx';
 import {
   getCharacter,
   slotCharacterKey,
+  type ArenaShape,
   type ArenaData,
   type BoomerangSnapshot,
   type DecoySnapshot,
@@ -152,6 +154,12 @@ export class ArenaRenderer3D {
   private tpPop = new Map<number, number>();
   private loadedArenaKey = '';
   /** The map in the game's own meshes and colours, when this machine has them (gameLook.ts). */
+  /** The game's own particle effects (null = ours). `actorFx`: those a player carries around. */
+  private fx: GameFx | null = null;
+  private actorFx = new Map<number, { dash: FxHandle | null; feet: FxHandle | null; slide: FxHandle | null; right: FxHandle | null; left: FxHandle | null; dashing: boolean; slash: number; slashing: boolean; pushed: boolean; wet: boolean; slideWait: number; spawning: boolean }>();
+  private wallState: string[] = [];
+  private switchOn: boolean[] = [];
+  private switchBy: number[] = [];
   /** The game's own characters per player (null = no game data for it, use our drawing). */
   private gameChars = new Map<number, { key: string | number; char: GameCharacter | null }>();
   private look: GameLook | null = null;
@@ -375,6 +383,7 @@ export class ArenaRenderer3D {
     for (const v of this.vanishingDiscs) this.disposeBoomerangVisual(v.vis);
     this.vanishingDiscs.length = 0;
     this.discFx.clear();
+    this.fx?.clear();
 
     for (const ring of this.orbitRings.values()) {
       this.scene.remove(ring.group);
@@ -408,7 +417,7 @@ export class ArenaRenderer3D {
 
     // Spawn dash ghost afterimages
     for (const p of frame.players) {
-      if (p.alive && p.dashing && frame.tick % 2 === 0) {
+      if (!this.fx && p.alive && p.dashing && frame.tick % 2 === 0) {
         const theme = getCharacter(p.id);
         const mat = new THREE.MeshBasicMaterial({
           color: new THREE.Color(theme.accent),
@@ -430,12 +439,13 @@ export class ArenaRenderer3D {
     }
 
     // Teleportal use: a living player jumping across the map in one tick (the sim has no event for it).
-    if (this.teleportalMats.length) {
+    if (this.teleportalMats.length || this.hasPortals) {
       for (const p of frame.players) {
         const q = this.tpPrev.get(p.id);
         if (q && q.alive && p.alive && Math.hypot(p.x - q.x, p.y - q.y) > 3) {
           const col = getCharacter(p.id).accent;
-          for (const [x, y] of [[q.x, q.y], [p.x, p.y]]) {
+          this.gameCam.shake(0.25, 0.1); // Actor.CheckTeleportal
+          if (!this.fx) for (const [x, y] of [[q.x, q.y], [p.x, p.y]]) {
             this.spawnBurst(x, 0.7, -y, '#5ff3ff', 12, 3.2, false);
             this.spawnBurst(x, 0.7, -y, col, 6, 2.4, false);
             this.spawnShockwave(x, 0.06, -y, '#7df9ff', 1.8, 0.45);
@@ -451,9 +461,112 @@ export class ArenaRenderer3D {
   }
 
   /** Unity's axes to the arena's (gameCharacter.ts), and whether falling here means off a roof or into clouds. */
+  private hasPortals = false;
+  private arenaId = '';
   private mapTurn = 0;
   private cliffMap = false;
   private charLast = -1;
+  /** Character.Color, what the game tints a player's effects with. */
+  private actorColor(id: number): readonly number[] {
+    const own = this.gameChars.get(id)?.char?.color;
+    if (own) return [...own, 1];
+    const c = new THREE.Color(getCharacter(id % DECOY_ID).body).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+    return [c.r, c.g, c.b, 1];
+  }
+
+  private wetFloors: readonly ArenaShape[] = [];
+  private floors: readonly ArenaShape[] = [];
+  private movingFloor = new Set<number>();
+  private onShapes(list: readonly ArenaShape[], x: number, y: number, skip?: Set<number>): boolean {
+    return list.some((s, i) => {
+      if (skip?.has(i)) return false;
+      if (s.type === 'circle') return Math.hypot(x - s.cx, y - s.cy) <= s.radius;
+      if (s.type === 'polygon') {
+        let inside = false;
+        const v = s.vertices;
+        for (let k = 0, j = v.length - 1; k < v.length; j = k++)
+          if (v[k].y > y !== v[j].y > y && x < ((v[j].x - v[k].x) * (y - v[k].y)) / (v[j].y - v[k].y) + v[k].x) inside = !inside;
+        return inside;
+      }
+      const [dx, dy, c, n] = [x - s.cx, y - s.cy, Math.cos(s.angle_rad), Math.sin(s.angle_rad)];
+      return Math.abs(dx * c + dy * n) <= s.half_w && Math.abs(-dx * n + dy * c) <= s.half_h;
+    });
+  }
+
+  /** ColorManager.GetDustColorAtPosition (a floor that is not a still one here is a moving one). */
+  private dustAt(x: number, y: number): readonly number[] {
+    const c = this.look?.colors ?? {};
+    const still = !this.floors.length || this.onShapes(this.floors, x, y, this.movingFloor);
+    return [...((still ? c.dustColor : c.movingPlatformColor) ?? [0.7, 0.7, 0.7]), 1];
+  }
+
+  /** Dash trail, footsteps, slash arcs, splashes: what Player and its animation events start. */
+  private actorEffects(p: PlayerSnapshot, dt: number): void {
+    const fx = this.fx;
+    if (!fx) return;
+    let a = this.actorFx.get(p.id);
+    if (!a) {
+      const color = this.actorColor(p.id);
+      const part = { part: true, start: false, scale: 1.33, color };
+      a = {
+        dash: fx.play('DashTrail', 0, 0, 0, part), feet: fx.play('Footstep', 0, 0, 0, { start: false, scale: 1.33, color: fx.palette.dust }),
+        slide: fx.play('Sliding', 0, 0, 0, { start: false, scale: 1.33, color: [...(this.look?.colors.slidingColor ?? [0.72, 0.92, 0.89]), 1] }),
+        right: fx.play('MeleeRightPFX', 0, 0, 0, { ...part, color: [color[0], color[1], color[2], 0.8] }),
+        left: fx.play('MeleeLeftPFX', 0, 0, 0, { ...part, color: [color[0], color[1], color[2], 0.8] }),
+        dashing: false, slash: 0, slashing: false, pushed: false, wet: false, slideWait: 0, spawning: false,
+      };
+      this.actorFx.set(p.id, a);
+    }
+    const angle = p.facing - this.mapTurn - Math.PI / 2;
+    for (const h of [a.dash, a.feet, a.slide, a.right, a.left]) {
+      if (!h) continue;
+      fx.move(h, p.x, 0, -p.y);
+      h.angle = angle;
+    }
+    if (a.dash && p.dashing !== a.dashing) {
+      if (p.dashing) a.dash.replay();
+      else a.dash.on = false;
+    }
+    // Actor.EmitFootstep: dust in the floor's own colour, or spray on a wet floor
+    const wet = this.onShapes(this.wetFloors, p.x, p.y);
+    const kick = (n: number, max: number): void => {
+      if (wet) return a!.slide?.emit(1);
+      a!.feet?.setColor(this.dustAt(p.x, p.y));
+      a!.feet?.emit(n, max);
+    };
+    if (p.alive && a.dashing && !p.dashing) kick(3, 2);
+    a.dashing = p.dashing;
+    const pushed = !!p.stunned;
+    if (pushed && !a.pushed) kick(3, 2);
+    a.pushed = pushed;
+    if (wet && p.alive && !p.dashing) {
+      const speed = Math.hypot(p.vx, p.vy) * WU_PER_PD;
+      a.slideWait -= dt;
+      if (!a.wet) a.slide?.emit(3);
+      else if (a.slideWait <= 0 && speed > 0.1) {
+        const along = (p.vx * Math.cos(p.facing) + p.vy * Math.sin(p.facing)) / Math.max(Math.hypot(p.vx, p.vy), 1e-6);
+        a.slide?.emit(1);
+        a.slideWait = Math.max(1 / (speed * 10 * Math.max(0.25, 1 - (along * 0.5 + 0.5))), 0.0166); // Actor.FixedUpdate
+      }
+    }
+    a.wet = wet;
+    const steps = this.gameChars.get(p.id)?.char?.takeSteps() ?? 0;
+    if (steps > 0 && p.alive && !p.dashing && !p.falling) kick(steps, 1);
+    if (p.slashing && (!a.slashing || p.slash_timer > a.slash + 0.02) && !p.is_disarming) {
+      a.feet?.setColor(this.dustAt(p.x, p.y));
+      a.feet?.emit(3, 2); // Actor.Attack
+      (this.gameChars.get(p.id)?.char?.swing === -1 ? a.left : a.right)?.replay();
+    }
+    a.slashing = p.slashing;
+    a.slash = p.slash_timer;
+    if (p.spawning && !a.spawning) fx.play('SpawnBurst', p.x, 0, -p.y);
+    if (!p.spawning && a.spawning && p.alive) {
+      fx.play('GroundSlam', p.x, 0, -p.y, { color: this.actorColor(p.id) });
+      this.gameCam.shake(1.2, 0.2); // Player.SpawnIn
+    }
+    a.spawning = !!p.spawning;
+  }
+
   private killGameChar(char: GameCharacter, vid: number, ev: SimEvent, killer?: FighterRig): void {
     // OnDamageColliderTriggered: the blow travels from the disc (or the attacker) to the victim
     let from: { x: number; y: number } | null = null;
@@ -508,6 +621,15 @@ export class ArenaRenderer3D {
         const killer = ev.killer_id != null && ev.killer_id !== vid ? this.fighters.get(ev.killer_id) : undefined;
         if (own) this.killGameChar(own, vid, ev, killer);
         else this.deaths.spawn(kind, this.fighters.get(vid), wx, wz, killer ? { x: killer.root.position.x, z: killer.root.position.z } : undefined);
+        if (this.fx) {
+          const color = this.actorColor(vid);
+          if (ev.cause === 'fire') this.fx.play('FireBurst', wx, 0.5, wz);
+          else if (kind !== 'burnt') this.fx.play('Splatter', wx, 0, wz, { color });
+          if (ev.cause === 'out_of_bounds') this.fx.play('OOBBurst', wx, 0, wz, { color });
+          this.gameCam.shake(0.4, 0.4); // Actor.Die
+          if (kind !== 'burnt') this.hitstopFrames = Math.max(this.hitstopFrames, 4);
+          break;
+        }
         if (kind === 'burnt') {
           this.gameCam.shake(0.4, 0.4); // Actor: player hit
           break; // the explosion event brings its own burst
@@ -521,6 +643,13 @@ export class ArenaRenderer3D {
         break;
       }
       case 'explosion': {
+        if (this.fx) {
+          this.fx.play('Explosion', wx, 0, wz);
+          this.fx.play('ExplosionDebris', wx, 0, wz);
+          this.gameCam.shake(2, 0.75); // Explosion.Init
+          this.hitstopFrames = Math.max(this.hitstopFrames, 4);
+          break;
+        }
         this.spawnBurst(wx, 0.55, wz, '#f97316', 28, 10.5, false);
         this.spawnBurst(wx, 0.55, wz, '#fef08a', 16, 7.5, false);
         // Expanding 3D blast sphere
@@ -537,11 +666,16 @@ export class ArenaRenderer3D {
         sphere.scale.setScalar(0.4);
         this.vfxGroup.add(sphere);
         this.shockwaves.push({ mesh: sphere, maxScale: 5.5, life: 0.42, maxLife: 0.42 });
-        this.gameCam.shake(1, 0.75); // Explosion (mid size)
+        this.gameCam.shake(2, 0.75); // Explosion.Init
         this.hitstopFrames = Math.max(this.hitstopFrames, 4);
         break;
       }
       case 'shield_break': {
+        if (this.fx) {
+          this.fx.play('ShieldPop', wx, 0, wz, { color: this.actorColor(ev.victim_id ?? 0) });
+          this.gameCam.shake(0.25, 0.25); // Player.OnDamageColliderTriggered, shielded
+          break;
+        }
         this.spawnBurst(wx, 0.6, wz, '#38bdf8', 18, 6.5, true);
         this.spawnShockwave(wx, 0.5, wz, '#7dd3fc', 2.2, 0.32);
         this.gameCam.shake(0.4, 0.4);
@@ -550,7 +684,16 @@ export class ArenaRenderer3D {
       case 'parry': {
         this.spawnBurst(wx, 0.6, wz, '#fef08a', 16, 7.5, true);
         this.spawnShockwave(wx, 0.5, wz, '#38bdf8', 2.0, 0.26);
-        this.gameCam.shake(0.25, 0.25); // Player: disc parried
+        this.gameCam.shake(0.5, 1); // Actor.OnMeleeColliderTriggered: disc blocked
+        break;
+      }
+      case 'clash': {
+        this.discFx.ricochet(wx, 0.5, wz, getCharacter(ev.killer_id ?? 0).body, 90, 0, 1);
+        this.gameCam.shake(0.5, 0.4); // Player: blades meet
+        break;
+      }
+      case 'disarm': {
+        this.fx?.play('Disarm', wx, 0, wz, { color: this.actorColor(ev.killer_id ?? 0) });
         break;
       }
       case 'prop_break': {
@@ -559,6 +702,10 @@ export class ArenaRenderer3D {
         break;
       }
       case 'powerup_pickup': {
+        if (this.fx) {
+          this.fx.play('SparkleBurst', wx, 0.5, wz, { color: [0.992, 0.878, 0.278, 1] });
+          break;
+        }
         this.spawnBurst(wx, 0.6, wz, '#fde047', 12, 4.8, false);
         this.spawnShockwave(wx, 0.15, wz, '#fde047', 1.7, 0.28);
         break;
@@ -688,6 +835,7 @@ export class ArenaRenderer3D {
     }
 
     this.deaths.update(dt);
+    this.fx?.update(dt, this.camera);
 
     // Step shockwaves
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
@@ -788,6 +936,16 @@ export class ArenaRenderer3D {
     this.mapTurn = (-(arena.box_rot_deg ?? 0) * Math.PI) / 180;
     this.cliffMap = !!arena.lethal_hazards?.some((h) => h.kind === 'cliff') && !arena.lethal_hazards.some((h) => h.kind === 'water');
     setCharacterLights(null);
+    this.arenaId = arena.id;
+    this.wetFloors = arena.wet_floor_shapes ?? [];
+    this.floors = arena.floor_shapes ?? [];
+    this.movingFloor = new Set((arena.moving_floors ?? []).flatMap((m) => m.floors ?? []));
+    this.hasPortals = !!arena.teleportals?.length;
+    this.fx?.dispose();
+    this.fx = null;
+    this.actorFx.clear();
+    this.wallState = [];
+    this.switchOn = [];
 
     if (this.arenaGroup) {
       this.scene.remove(this.arenaGroup);
@@ -850,6 +1008,14 @@ export class ArenaRenderer3D {
     this.arenaDispose?.();
     this.look = look;
     setCharacterLights(look.lights);
+    void loadGameFx().then((doc) => {
+      if (!doc || this.look !== look || this.fx) return;
+      const a1 = (c: readonly number[] | undefined): number[] => [...(c ?? [0.7, 0.7, 0.7]), 1];
+      this.fx = new GameFx(doc, look.toViewer, { dust: a1(look.colors.dustColor), water: a1(look.colors.waterColor) });
+      this.fx.warm(this.renderer, this.camera);
+      this.fx.addMap(this.arenaId);
+      this.scene.add(this.fx.group);
+    });
     this.arenaGroup = look.group;
     this.arenaDispose = look.dispose;
     this.propMeshes = look.propMeshes;
@@ -967,7 +1133,7 @@ export class ArenaRenderer3D {
     el.style.top = `${this.canvas.offsetTop}px`;
     el.style.width = `${w}px`;
     el.style.height = `${h}px`;
-    el.style.background = `radial-gradient(circle at ${x}px ${y}px, transparent ${Math.max(0, r)}px, #2b2f3a ${Math.max(0, r) + 1}px)`;
+    el.style.background = `radial-gradient(circle at ${x}px ${y}px, transparent ${Math.max(0, r)}px, #041f32 ${Math.max(0, r) + 1}px)`;
   }
 
   public render(arena: ArenaData, frame: FrameSnapshot, opts: RenderOptions): void {
@@ -1020,6 +1186,8 @@ export class ArenaRenderer3D {
     for (const mw of frame.moving_walls ?? []) {
       const mesh = this.movingWallMeshes.get(mw.wall_index);
       if (mesh) mesh.position.set(mw.x, mesh.position.y, -mw.y);
+      if (this.wallState[mw.wall_index] === 'Moving' && mw.state === 'Static') this.gameCam.shake(0.2, 0.25); // MovingObstacle
+      this.wallState[mw.wall_index] = mw.state ?? '';
     }
     frame.rotators?.forEach((r, i) => {
       const pivot = this.rotatorPivots[i];
@@ -1036,7 +1204,21 @@ export class ArenaRenderer3D {
     this.switchMeshes.forEach((sw, i) => {
       // Switch.cs: Animator "Activated" is true while cooldownTimer > 0 (0.5 s), the lever glows
       const on = (cds[i] ?? 0) > 0;
-      this.look?.poseSwitch(i, on, this.animTime);
+      if (on && !this.switchOn[i]) {
+        this.gameCam.shake(0.2, 0.1); // Switch.Activate
+        const at = sw.getWorldPosition(new THREE.Vector3());
+        let best = Infinity;
+        for (const p of frame.players) {
+          // whoever stands or has a disc nearest to it
+          for (const q of [p, ...frame.boomerangs.filter((b) => b.owner_id === p.id)]) {
+            const d = Math.hypot(q.x - at.x, -q.y - at.z);
+            if (p.alive && d < best) [best, this.switchBy[i]] = [d, p.id];
+          }
+        }
+      }
+      this.switchOn[i] = on;
+      const by = this.actorColor(this.switchBy[i] ?? 0);
+      this.look?.poseSwitch(i, on, this.animTime, { r: by[0], g: by[1], b: by[2] });
       const pivot = sw.userData.pivot as THREE.Object3D | undefined;
       if (pivot) pivot.rotation.y += ((on ? -0.32 : 0.32) - pivot.rotation.y) * 0.35;
       const km = sw.userData.knobMat as THREE.MeshStandardMaterial | undefined;
@@ -1081,6 +1263,7 @@ export class ArenaRenderer3D {
       const own = this.gameChars.get(p.id)?.char;
       if (own && dropped && !own.dead) own.die('gone', null, p.facing, this.mapTurn);
       const isOwn = this.poseGameChar(p, charKey, charDt, slot < activeCount && !(p.disguised && !p.falling), opts.winnerId != null && opts.winnerId === p.id);
+      if (slot < activeCount && !p.disguised) this.actorEffects(p, charDt);
       if (slot >= activeCount || dropped) {
         rig.root.visible = false;
         this.showDisguise(p, false);
@@ -1188,6 +1371,15 @@ export class ArenaRenderer3D {
           this.fallSplashed.add(p.id);
           const wx = p.x;
           const wz = -p.y;
+          if (this.fx && this.cliffMap) {
+            this.fx.play('CloudPuff', wx, -8 / WU_PER_PD, wz, { color: [...(this.look?.colors.cloudColor ?? [1, 1, 1]), 1] });
+            continue;
+          }
+          if (this.fx) {
+            this.fx.play('Splash', wx, 0, wz);
+            this.fx.play('WaterBubbles', wx, 0, wz);
+            continue;
+          }
           this.spawnShockwave(wx, 0.05, wz, '#bae6fd', 1.6, 0.9);
           this.spawnShockwave(wx, 0.05, wz, '#e0f2fe', 2.4, 1.1);
           this.spawnBurst(wx, 0.3, wz, '#7dd3fc', 16, 4.5, true);
@@ -1222,8 +1414,8 @@ export class ArenaRenderer3D {
       const SLASH_TOTAL = 0.5; // windup 0 + active 0.2 + recovery 0.3 (data/game_constants.json)
       const slashElapsed = p.slashing ? Math.max(0, SLASH_TOTAL - p.slash_timer) : Infinity;
       const u = slashElapsed / 0.17; // the PFX lifetime; claude_real2 slash_0 is gone by ~0.17 s
-      rig.slashMesh.visible = u < 1;
-      if (u < 1) {
+      rig.slashMesh.visible = u < 1 && !this.fx;
+      if (rig.slashMesh.visible) {
         const curve =
           u < 0.406 ? (u / 0.406) * 0.428 : u < 0.694 ? 0.428 - ((u - 0.406) / 0.288) * 0.002 : 0.426 + ((u - 0.694) / 0.306) * 0.574;
         const frame = Math.min(7, Math.floor(curve * 7));

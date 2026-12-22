@@ -20,7 +20,7 @@ interface TexRef { file?: string; st: [number, number, number, number]; wrap?: [
 interface CharMaterial { name: string; shader: string; colors: Record<string, number[]>; floats: Record<string, number>; tex: Record<string, TexRef> }
 interface CharMesh { node: number; name: string; verts: number; at: number; on: boolean; cast: number; recv: boolean; tris: number[]; mats: number[]; bones?: number[] }
 interface CharNode { name: string; parent: number; p: [number, number, number]; q: [number, number, number, number]; s: [number, number, number]; on: boolean }
-interface Clip { len: number; loop: boolean; tracks: [node: number, prop: 0 | 1 | 2, frames: number, at: number][] }
+interface Clip { len: number; loop: boolean; steps?: number[]; tracks: [node: number, prop: 0 | 1 | 2, frames: number, at: number][] }
 interface Slice {
   node: number; debris: number; drag: number; speed: number; speedZ: number; gravityMod: number; bounciness: number; floorThreshold: number;
   spinSpeedStart: number; spinSpeedBounce: number; lifetimeDuration: number; vanishDuration: number; orientUpwards: number;
@@ -349,8 +349,17 @@ class Animator {
     return (st.speed * by) / Math.max(this.pack.doc.clips[st.clip]?.len ?? 1, 1e-3);
   }
 
+  /** Feet put down since the last call (Footstep events of the walk clips). */
+  steps = 0;
+
   update(dt: number): void {
+    const t0 = this.time;
     this.time += dt * this.rate(this.state);
+    const feet = this.state.startsWith('Walk') ? this.pack.doc.clips[STATES[this.state].clip] : undefined;
+    for (const s of feet?.steps ?? []) {
+      const u = s / feet!.len - this.walkOffset;
+      this.steps += Math.floor(this.time - u) - Math.floor(t0 - u);
+    }
     if (this.from) this.from.time += dt * this.rate(this.from.state);
     if (this.blendDur > 0 && (this.blendT += dt) >= this.blendDur) this.blendDur = 0;
     const st = STATES[this.state];
@@ -923,6 +932,18 @@ export class GameCharacter {
     }
     const at = this.dead ? 0.8 : 0;
     this.shadow.position.set(hip.x * at + (o[0] + so[0]) * this.tilt, hip.y * at + (o[1] + so[1]) * this.tilt, -0.03);
+  }
+
+  /** Footsteps taken since the last call. */
+  takeSteps(): number {
+    const n = this.anim.steps;
+    this.anim.steps = 0;
+    return n;
+  }
+
+  /** -1 left hand, 1 right hand: which swing the last attack was. */
+  get swing(): 1 | -1 {
+    return this.leftNext ? -1 : 1;
   }
 
   setVisible(on: boolean): void {
