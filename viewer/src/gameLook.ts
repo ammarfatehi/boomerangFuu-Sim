@@ -50,6 +50,12 @@ interface Pack {
   groups: PackGroup[];
 }
 
+let busy = false;
+THREE.DefaultLoadingManager.onStart = () => { busy = true; };
+THREE.DefaultLoadingManager.onLoad = () => { busy = false; };
+/** Are any pictures still on their way? */
+export const texturesLoading = (): boolean => busy;
+
 export interface GameLook {
   group: THREE.Group;
   background: THREE.Color;

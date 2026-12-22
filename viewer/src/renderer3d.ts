@@ -7,7 +7,7 @@ import { GameCamera } from './gameCamera';
 import * as propAnim from './anim/props';
 import { MovementAnimator } from './anim/movement';
 import { IDLE_STATE_SPEED, idleClipFor, sampleClip, walkClipFor } from './walkClip';
-import { loadGameLook, type GameLook } from './gameLook';
+import { loadGameLook, texturesLoading, type GameLook } from './gameLook';
 import {
   buildArena3D,
   createBambooCluster3D,
@@ -163,7 +163,7 @@ export class ArenaRenderer3D {
   private switchOn: boolean[] = [];
   private switchBy: number[] = [];
   /** The game's own characters per player (null = no game data for it, use our drawing). */
-  private gameChars = new Map<number, { key: string | number; char: GameCharacter | null }>();
+  private gameChars = new Map<number, { key: string | number; char: GameCharacter | null; pending: boolean }>();
   private look: GameLook | null = null;
   private fill!: THREE.DirectionalLight;
 
@@ -637,15 +637,26 @@ export class ArenaRenderer3D {
     char.die(kind, from, this.fighters.get(vid)?.root.rotation.y ?? 0, this.mapTurn);
   }
 
+  /** A new map stays covered until its art is there (4 s at most), so that no half-loaded picture shows. */
+  private stillLoading(): boolean {
+    if (!this.holdUntil) return false;
+    const wait = this.lookPending || texturesLoading() || [...this.gameChars.values()].some((c) => c.pending);
+    if (!wait || performance.now() > this.holdUntil) this.holdUntil = 0;
+    return this.holdUntil > 0;
+  }
+  private holdUntil = 0;
+  private lookPending = false;
+
   /** Draws `p` with the game's model if there is one. Returns false when our own rig has to do it. */
   private poseGameChar(p: PlayerSnapshot, key: string | number, dt: number, show: boolean, winner: boolean): boolean {
     let entry = this.gameChars.get(p.id);
     if (!entry || entry.key !== key) {
       entry?.char?.dispose();
-      const made = { key, char: null as GameCharacter | null };
+      const made = { key, char: null as GameCharacter | null, pending: true };
       entry = made;
       this.gameChars.set(p.id, made);
       void loadGameCharacter(getCharacterDef(key).id).then((pack) => {
+        made.pending = false;
         if (!pack || this.gameChars.get(p.id) !== made) return;
         made.char = new GameCharacter(pack);
         this.scene.add(made.char.root);
@@ -1054,7 +1065,10 @@ export class ArenaRenderer3D {
     this.dirLight.shadow.camera.bottom = -halfExt;
     this.dirLight.shadow.camera.updateProjectionMatrix();
 
+    this.holdUntil = performance.now() + 4000;
+    this.lookPending = true;
     void loadGameLook(arena).then((look) => {
+      if (this.loadedArenaKey === key) this.lookPending = false;
       if (!look) return;
       if (this.loadedArenaKey !== key) look.dispose(); // the map changed while this one loaded
       else this.useGameLook(look, halfExt);
@@ -1617,7 +1631,10 @@ export class ArenaRenderer3D {
       this.look.poseBoundary(boundary && sdRect ? sdRect : null, alert, propDt);
     }
     this.look?.drawDepth(this.renderer, this.scene, this.camera);
-    this.renderer.render(this.scene, this.camera);
+    if (this.stillLoading()) {
+      this.renderer.setClearColor(0x041f32); // the colour of the game's own wipe between maps
+      this.renderer.clear();
+    } else this.renderer.render(this.scene, this.camera);
     this.updateIris(opts.winnerId ?? null);
   }
 
