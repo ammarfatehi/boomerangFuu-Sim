@@ -389,7 +389,10 @@ def extract(args: tuple[str, int, str, str, str]) -> str:
     return f"{scene} -> {name}: {len(groups)} groups, {sum(g['tris'] for g in groups)} triangles, {len(mats)} materials, {len(blob) / 1e6:.1f} MB"
 
 
-def scripts(level_file: Any, data: Path) -> dict[int, tuple[str, dict[str, Any]]]:
+FIELDS_OF = ("Level", "LevelTutorial", "ScrollingUV", "Switch", "Plant", "Debris3D", "DestructableObstacle")
+
+
+def scripts(level_file: Any, data: Path, want: tuple[str, ...] = FIELDS_OF) -> dict[int, tuple[str, dict[str, Any]]]:
     """path id of each MonoBehaviour -> (class, fields)."""
     from UnityPy.helpers.TypeTreeGenerator import TypeTreeGenerator
 
@@ -405,7 +408,7 @@ def scripts(level_file: Any, data: Path) -> dict[int, tuple[str, dict[str, Any]]
     gen.load_local_dll_folder(str(data / "Managed"))
     for pid, name in names.items():
         fields: dict[str, Any] = {}
-        if name in ("Level", "LevelTutorial", "ScrollingUV", "Switch", "Plant", "Debris3D", "DestructableObstacle"):
+        if name in want:
             try:
                 nodes = gen.get_nodes_up("Assembly-CSharp", name)
                 fields = level_file.objects[pid].read_typetree(nodes)

@@ -8,7 +8,7 @@
  * into the viewer's frame. It is a reflection, which three.js handles by swapping front and back faces.
  */
 import * as THREE from 'three';
-import { AMBIENT_GLSL } from './gameLook';
+import { AMBIENT_GLSL, twin, UNDER_WATER } from './gameLook';
 import type { PlayerSnapshot } from './types';
 
 const PD = 1.7556; // world units per player diameter
@@ -458,6 +458,8 @@ export class GameCharacter {
   private anim: Animator;
   private meshOf = new Map<number, THREE.Mesh>();
   private materials: THREE.ShaderMaterial[];
+  /** The same for skinned parts. */
+  private skinned: THREE.ShaderMaterial[];
   private burntMat: THREE.ShaderMaterial | null;
   private shadow: THREE.Mesh;
   private flying: Flying[] = [];
@@ -486,7 +488,12 @@ export class GameCharacter {
     const { doc, bin } = pack;
     this.pack = pack;
     this.root.add(this.mirror);
+    // `update` places every bone itself, so the renderer's own pass over the scene (twice a frame) can skip them
+    this.root.updateMatrixWorld = (force) => {
+      if (force) THREE.Object3D.prototype.updateMatrixWorld.call(this.root, true);
+    };
     this.materials = doc.materials.map(makeMaterial);
+    this.skinned = this.materials.map(twin);
     this.nodes = doc.nodes.map((d) => {
       const o = new THREE.Bone();
       o.name = d.name;
@@ -534,7 +541,7 @@ export class GameCharacter {
           this.discMats.push(dm);
           return dm;
         }
-        return this.materials[Math.max(i, 0)];
+        return (m.bones ? this.skinned : this.materials)[Math.max(i, 0)];
       });
       let mesh: THREE.Mesh;
       if (m.bones) {
@@ -665,7 +672,7 @@ export class GameCharacter {
       for (const i of doc.body) {
         const mesh = this.meshOf.get(i);
         const src = doc.meshes.find((m) => m.node === i);
-        if (mesh && src) mesh.material = src.mats.map((k) => (on ? this.burntMat! : this.materials[Math.max(k, 0)]));
+        if (mesh && src) mesh.material = src.mats.map((k) => (src.bones ? this.skinned : this.materials)[on ? doc.burnt : Math.max(k, 0)]);
       }
     }
     for (const m of this.discMats) {
@@ -947,7 +954,14 @@ export class GameCharacter {
     }
     const at = this.dead ? 0.8 : 0;
     this.shadow.position.set(hip.x * at + (o[0] + so[0]) * this.tilt, hip.y * at + (o[1] + so[1]) * this.tilt, -0.03);
+    if (this.dead) this.root.updateMatrixWorld(true); // its pieces moved after the pass above
+    else this.shadow.updateWorldMatrix(false, false);
+    if (p.falling !== this.under) {
+      this.under = !!p.falling;
+      this.root.traverse((n) => (this.under ? n.layers.enable(UNDER_WATER) : n.layers.disable(UNDER_WATER)));
+    }
   }
+  private under = false;
 
   /** Footsteps taken since the last call. */
   takeSteps(): number {
@@ -968,7 +982,7 @@ export class GameCharacter {
   dispose(): void {
     this.root.removeFromParent();
     this.root.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
-    for (const m of [...this.materials, ...this.discMats, ...this.silhouettes]) m.dispose();
+    for (const m of [...this.materials, ...this.skinned, ...this.discMats, ...this.silhouettes]) m.dispose();
     this.face?.dispose();
     (this.shadow.material as THREE.Material).dispose();
   }

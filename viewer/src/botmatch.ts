@@ -473,7 +473,7 @@ export class BotMatchController {
     };
   }
 
-  private humanSlot = -1;
+  humanSlot = -1;
 
   stop(): void {
     this.liveActive = false;

@@ -1,8 +1,11 @@
 import * as THREE from 'three';
+import { getShapeCenterAndSize } from './meshes3d';
+import targetData from './cameraTargets.json';
 import type { ArenaData, FrameSnapshot } from './types';
 
 /**
- * Port of the game's Camera3D (LateUpdate / WeightedTargetCentroid / CalculateZoomDistance /
+ * Port of the game's Camera3D: it follows players, discs, powerup books, explosions and what `cameraTargets.json`
+ * lists per map (portals, switches, moving walls and floors; scripts/extract/camera.py) (LateUpdate / WeightedTargetCentroid / CalculateZoomDistance /
  * GetSteadiCamWiggle / GetCameraShake). All maths is done in Unity world units on the game's
  * world XY plane (the camera is world-aligned, so rotated arenas appear rotated on screen, as in
  * the game), then converted to the viewer's arena frame (x, height, -y in player diameters).
@@ -21,24 +24,39 @@ const STEADICAM_SPEED = 0.33;
 const STEADICAM_STRENGTH = 1;
 const PLAYER_SIZE = 1.7556; // physics collider bounds (radius 0.8778)
 const DISC_SIZE = 1.425; // disc trigger collider bounds (radius 0.7125)
+const BOOK_SIZE = 1.25;
+const EXPLOSION_S = 0.75; // Explosion.explosionDuration
+const SETTLE_S = 3; // StartRoundSequence: players appear one by one, then the round titles
+const KILL_HOLD_S = 0.3; // ZoomInOnKillDelayed
 
+const center = (s: ArenaData['solid_walls'][number]): { x: number; y: number } => {
+  const c = getShapeCenterAndSize(s);
+  return { x: c.cx, y: c.cy };
+};
 const easeOut = (t: number) => Math.sin((Math.min(1, Math.max(0, t)) * Math.PI) / 2);
 
 interface Target {
-  last: THREE.Vector2; // Transform position (world XY)
-  cam: THREE.Vector2; // CameraPosition
+  key: string;
+  last: THREE.Vector3; // Transform position (world, z negative = up)
+  cam: THREE.Vector3; // CameraPosition
   influence: number;
-  size: number; // collider bounds size (square)
-  // transitions (AddTargetLerp / RemoveTargetLerp / SetTargetInfluenceLerp)
+  w: number; // collider bounds size as counted when added (Size)
+  h: number;
+  /** Transitioning: AddTargetLerp or RemoveTargetLerp is running. */
   mode: 'add' | 'remove' | 'steady';
   t: number;
   dur: number;
-  from: THREE.Vector2;
+  from: THREE.Vector3;
+  // SetTargetInfluenceLerp
   inflFrom: number;
   inflTo: number;
   inflT: number;
   inflDur: number;
 }
+
+interface Scenery { kind: string; at: number[]; influence: number; size: number[]; rides?: number[] }
+/** Where something on a map is now, from where it stood in the map's data. */
+type Mover = (frame: FrameSnapshot) => { x: number; y: number } | null;
 
 // Unity Mathf.PerlinNoise (2D gradient noise in [0,1]) along one axis is all the steadicam needs.
 const PERM = (() => {
@@ -67,7 +85,15 @@ function perlin2(x: number, y: number): number {
 }
 
 export class GameCamera {
-  private targets = new Map<string, Target>();
+  private targets: Target[] = [];
+  private scenery: { key: string; def: Scenery; mover: Mover | null; x0: number; y0: number }[] = [];
+  private sceneryIn = 0; // seconds until StartRoundSequence adds them
+  private alive = new Map<number, boolean>();
+  private blasts: { key: string; left: number }[] = [];
+  private blastNo = 0;
+  /** aboutToZoomInOnKill / zoomingInOnKill: after the last kill nothing new comes into view and nothing leaves it. */
+  private killHold: 'no' | 'about' | 'yes' = 'no';
+  private killT = 0;
   private focus = new THREE.Vector3(); // world (x, y, z) with z negative = up
   private zoom = 0;
   private arenaKey = '';
@@ -93,9 +119,17 @@ export class GameCamera {
     this.shakeT = 0;
   }
 
-  private toWorld(px: number, py: number): THREE.Vector2 {
+  /** Explosion.Init: it draws the view a little while it burns. Viewer's arena axes, player diameters. */
+  explosion(x: number, y: number): void {
+    if (![...this.alive.values()].some(Boolean)) return;
+    const key = `x${this.blastNo++}`;
+    this.add(key, this.toWorld(x, y), 0.4, [0, 0], 0.25);
+    this.blasts.push({ key, left: EXPLOSION_S });
+  }
+
+  private toWorld(px: number, py: number, z = 0): THREE.Vector3 {
     const x = px * D, y = py * D;
-    return new THREE.Vector2(x * this.cos - y * this.sin + this.cx, x * this.sin + y * this.cos + this.cy);
+    return new THREE.Vector3(x * this.cos - y * this.sin + this.cx, x * this.sin + y * this.cos + this.cy, z);
   }
 
   /** world XY + height (world z, negative = up) -> viewer (x, y-up, z) in player diameters */
@@ -111,6 +145,7 @@ export class GameCamera {
     return Math.max((w / aspect) * 0.5 / t, (h * 0.5) / t);
   }
 
+  /** Camera3D.Reset, at the start of a round. */
   private reset(arena: ArenaData & { box_rot_deg?: number; box_center_wu?: [number, number] }, aspect: number): void {
     const rot = ((arena.box_rot_deg ?? 0) * Math.PI) / 180;
     this.cos = Math.cos(rot);
@@ -125,35 +160,70 @@ export class GameCamera {
     this.maxZoom = this.zoomForBox(ex * 2 + pad, ey * 2 + pad, aspect);
     this.zoom = this.maxZoom;
     this.focus.set(0, 0, 0);
-    this.targets.clear();
+    this.targets = [];
+    this.alive.clear();
+    this.blasts = [];
+    this.killHold = 'no';
+    this.shakeT = this.shakeDur = 0;
+    this.sceneryIn = 0.1;
+    this.scenery = ((targetData as Record<string, Scenery[]>)[arena.id] ?? []).map((def, i) => {
+      // tie moving ones to the arena entry that stands where they (or what they ride on) stand
+      const [wx, wy] = def.rides ?? def.at;
+      const dx = wx - this.cx, dy = wy - this.cy;
+      const at = { x: (dx * this.cos + dy * this.sin) / D, y: (-dx * this.sin + dy * this.cos) / D };
+      const lists: [{ x: number; y: number }[], (k: number) => Mover][] = [];
+      if (def.kind === 'wall') {
+        lists.push([(arena.moving_walls ?? []).map((w) => center(arena.solid_walls[w.wall_index])), (k) => (f) => f.moving_walls?.[k] ?? null]);
+        lists.push([(arena.moving_floors ?? []) as unknown as { x: number; y: number }[], (k) => (f) => f.moving_floors?.[k] ?? null]);
+      } else if (def.kind === 'floor') lists.push([(arena.moving_floors ?? []) as unknown as { x: number; y: number }[], (k) => (f) => f.moving_floors?.[k] ?? null]);
+      let best = 2.5;
+      let mover: Mover | null = null;
+      let start = at;
+      for (const [list, make] of lists) {
+        list.forEach((q, k) => {
+          const d = Math.hypot(q.x - at.x, q.y - at.y);
+          if (d < best) [best, mover, start] = [d, make(k), q];
+        });
+      }
+      return { key: `s${i}`, def, mover, x0: start.x, y0: start.y };
+    });
   }
 
-  private addTarget(key: string, pos: THREE.Vector2, influence: number, size: number, dur: number): void {
-    const t: Target = {
-      last: pos.clone(), cam: pos.clone(), influence, size: size * influence,
-      mode: dur > 0 ? 'add' : 'steady', t: 0, dur, from: new THREE.Vector2(this.focus.x, this.focus.y),
-      inflFrom: influence, inflTo: influence, inflT: 0, inflDur: 0,
-    };
-    if (dur > 0) t.cam.copy(t.from);
-    this.targets.set(key, t);
+  /** AddCameraTarget */
+  private add(key: string, pos: THREE.Vector3, influence: number, size: number[], dur: number): void {
+    if (this.killHold !== 'no' && influence < 1) return;
+    const from = new THREE.Vector3(this.focus.x, this.focus.y, 0);
+    this.targets.push({
+      key, last: pos.clone(), cam: dur > 0 ? from.clone() : pos.clone(), influence, w: size[0] * influence, h: size[1] * influence,
+      mode: dur > 0 ? 'add' : 'steady', t: 0, dur, from, inflFrom: influence, inflTo: influence, inflT: 0, inflDur: 0,
+    });
   }
 
-  private setInfluence(key: string, influence: number, dur = 2): void {
-    const t = this.targets.get(key);
-    if (!t || t.inflTo === influence) return;
-    t.inflFrom = t.influence;
-    t.inflTo = influence;
-    t.inflT = 0;
-    t.inflDur = dur;
+  private find(key: string): Target | undefined {
+    return this.targets.find((t) => t.key === key && t.mode !== 'remove');
   }
 
-  private removeTarget(key: string, dur = 1.5): void {
-    const t = this.targets.get(key);
-    if (!t || t.mode === 'remove') return;
-    t.mode = 'remove';
-    t.t = 0;
-    t.dur = dur;
-    t.from = t.last.clone();
+  /** SetCameraTargetInfluence */
+  private setInfluence(t: Target, influence: number, dur = 2): void {
+    if (t.inflTo === influence) return;
+    [t.inflFrom, t.inflTo, t.inflT, t.inflDur] = [t.influence, influence, 0, dur];
+  }
+
+  /** RemoveCameraTarget */
+  private remove(t: Target, dur = 1.5): void {
+    if (this.killHold !== 'no' && !t.key.startsWith('p')) return;
+    [t.mode, t.t, t.dur] = ['remove', 0, dur];
+  }
+
+  /** Player.Die: who falls while others still fight leaves the view; the last one does not (ZoomInOnKill). */
+  private died(id: number, standing: number, frame: FrameSnapshot): void {
+    const t = this.find(`p${id}`);
+    if (standing > 1) {
+      if (t) this.remove(t);
+    } else if (standing === 1 && this.killHold === 'no' && !this.blasts.length && !frame.moving_walls?.some((w) => w.state === 'Moving')) {
+      this.killHold = 'about';
+      this.killT = this.zoom > MIN_ZOOM * 1.1 ? KILL_HOLD_S : Infinity;
+    }
   }
 
   /** Update the camera for this frame and write it into `camera`. dt = real seconds since last call. */
@@ -164,6 +234,10 @@ export class GameCamera {
     if (key !== this.arenaKey || frame.tick < this.lastTick || frame.tick - this.lastTick > 120) {
       if (key.split(':')[0] !== this.arenaKey.split(':')[0] || frame.tick < this.lastTick) {
         this.reset(arena, aspect);
+        this.arenaKey = key;
+        this.lastTick = frame.tick;
+        // it follows everyone while they appear and the titles show, so it stands still by the time play starts
+        for (let i = 0; i < SETTLE_S * 60; i++) this.update(arena, frame, activePlayers, camera, 1 / 60);
       } else {
         this.maxZoom = this.zoomForBox(this.halfW * 2 + 15, this.halfH * 2 + 15, aspect);
       }
@@ -172,82 +246,112 @@ export class GameCamera {
     this.lastTick = frame.tick;
     const dt = Math.min(0.1, Math.max(0, dtIn));
 
-    // --- targets: every player (dead ones stay where they fell in elimination), thrown discs
-    const seen = new Set<string>();
-    for (const p of frame.players) {
-      if (p.id >= activePlayers) continue;
-      const k = `p${p.id}`;
-      seen.add(k);
-      const pos = this.toWorld(p.x, p.y);
-      const t = this.targets.get(k);
-      if (!t) this.addTarget(k, pos, 1, PLAYER_SIZE, 0);
-      else if (p.alive || p.falling) t.last.copy(pos);
+    // --- targets
+    if (this.sceneryIn > 0 && (this.sceneryIn -= dt) <= 0) {
+      for (const s of this.scenery) this.add(s.key, new THREE.Vector3(s.def.at[0], s.def.at[1], s.def.at[2]), s.def.influence, s.def.size, 2);
     }
+    for (const s of this.scenery) {
+      const now = s.mover?.(frame);
+      const t = now && this.find(s.key);
+      if (!now || !t) continue;
+      const [a, b] = [this.toWorld(now.x, now.y), this.toWorld(s.x0, s.y0)];
+      t.last.set(s.def.at[0] + a.x - b.x, s.def.at[1] + a.y - b.y, s.def.at[2]);
+    }
+    const players = frame.players.filter((p) => p.id < activePlayers);
+    const standing = players.filter((p) => p.alive).length;
+    for (const p of players) {
+      const k = `p${p.id}`;
+      const was = this.alive.get(p.id);
+      const pos = this.toWorld(p.x, p.y);
+      if (was === undefined) this.add(k, pos, 1, [PLAYER_SIZE, PLAYER_SIZE], frame.tick < 30 ? 1 : 0);
+      else if (!was && p.alive && !this.find(k)) this.add(k, pos, 1, [PLAYER_SIZE, PLAYER_SIZE], 0); // revived
+      if (was && !p.alive) this.died(p.id, standing, frame);
+      this.alive.set(p.id, p.alive);
+      if (p.alive || p.falling) for (const t of this.targets) if (t.key === k) t.last.copy(pos);
+    }
+    this.targets = this.targets.filter((t) => t.key[0] !== 'p' || players.some((p) => t.key === `p${p.id}`));
+    const seen = new Set<string>();
     for (const b of frame.boomerangs) {
       if (b.state === 'inactive') continue;
       const k = `d${b.id}`;
-      seen.add(k);
       const pos = this.toWorld(b.x, b.y);
-      if (!this.targets.has(k)) this.addTarget(k, pos, 0.66, DISC_SIZE, 0.25);
-      const t = this.targets.get(k)!;
-      if (t.mode !== 'remove') t.last.copy(pos);
-      const slow = Math.hypot(b.vx, b.vy) * D < 10;
-      if (b.state === 'dropped' || (b.state === 'flying' && slow)) this.setInfluence(k, 0.75);
+      const out = Math.abs(b.x) > this.halfW / D + 10 || Math.abs(b.y) > this.halfH / D + 10; // IsWayOutOfBounds
+      const slow = b.state === 'dropped' || (b.state === 'flying' && Math.hypot(b.vx, b.vy) * D < 10);
+      if (!(slow && out)) seen.add(k);
+      if (!this.find(k) && !(slow && out)) this.add(k, pos, b.explosive ? 1 : 0.66, [DISC_SIZE, DISC_SIZE], 0.25);
+      const t = this.find(k);
+      if (!t) continue;
+      t.last.copy(pos);
+      if (slow && standing > 1) this.setInfluence(t, 0.75);
     }
-    for (const [k, t] of this.targets) {
-      if (!seen.has(k) && k.startsWith('d')) this.removeTarget(k);
-      if (!seen.has(k) && k.startsWith('p')) this.targets.delete(k);
-      void t;
+    for (const b of frame.powerups) {
+      const k = `b${b.id}`;
+      seen.add(k);
+      if (!this.find(k)) this.add(k, this.toWorld(b.x, b.y), 0.85, [BOOK_SIZE, BOOK_SIZE], 2);
     }
+    for (const d of frame.decoys ?? []) {
+      const k = `c${d.owner_id}`;
+      seen.add(k);
+      const pos = this.toWorld(d.x, d.y);
+      if (!this.find(k)) this.add(k, pos, 1, [PLAYER_SIZE, PLAYER_SIZE], 1);
+      else this.find(k)!.last.copy(pos);
+    }
+    for (const b of this.blasts) {
+      if ((b.left -= dt) > 0) seen.add(b.key);
+    }
+    this.blasts = this.blasts.filter((b) => b.left > 0);
+    for (const t of this.targets) if (t.mode !== 'remove' && 'dbcx'.includes(t.key[0]) && !seen.has(t.key)) this.remove(t, t.key[0] === 'b' ? 0.5 : 1.5);
+    if (this.killHold === 'about' && (this.killT -= dt) <= 0) this.killHold = 'yes';
 
-    // --- UpdateTargetTransforms + coroutine lerps
-    const f2 = new THREE.Vector2(this.focus.x, this.focus.y);
-    for (const [k, t] of [...this.targets]) {
+    // --- UpdateTargetTransforms + coroutine lerps (Vector2: they run at height 0)
+    const f2 = new THREE.Vector3(this.focus.x, this.focus.y, 0);
+    for (const t of this.targets) {
       if (t.inflDur > 0 && t.inflT < t.inflDur) {
         t.inflT += dt;
         t.influence = THREE.MathUtils.lerp(t.inflFrom, t.inflTo, easeOut(t.inflT / t.inflDur));
       }
-      if (t.mode === 'add') {
-        t.t += dt;
-        t.cam.lerpVectors(t.from, t.last, easeOut(t.t / t.dur));
-        if (t.t >= t.dur) t.mode = 'steady';
-      } else if (t.mode === 'remove') {
-        t.t += dt;
-        t.cam.lerpVectors(t.from, f2, easeOut(t.t / t.dur));
-        if (t.t >= t.dur) this.targets.delete(k);
-      } else {
+      if (t.mode === 'steady') {
         t.cam.copy(t.last);
+        continue;
       }
+      t.t += dt;
+      if (t.mode === 'add') {
+        t.cam.lerpVectors(t.from, t.last, easeOut(t.t / t.dur)).setZ(0);
+        if (t.t >= t.dur || (t.influence < 1 && this.killHold !== 'no')) t.mode = 'steady';
+      } else t.cam.lerpVectors(t.last, f2, easeOut(t.t / t.dur)).setZ(0);
     }
+    this.targets = this.targets.filter((t) => t.mode !== 'remove' || t.t < t.dur);
 
     // --- WeightedTargetCentroid: midpoint of the influence-weighted bounding box, kept in the level box
-    let target = new THREE.Vector2(0, 0);
-    if (this.targets.size > 0) {
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const t of this.targets.values()) {
-        const v = new THREE.Vector2().lerpVectors(f2, t.cam, t.influence);
-        minX = Math.min(minX, v.x); maxX = Math.max(maxX, v.x);
-        minY = Math.min(minY, v.y); maxY = Math.max(maxY, v.y);
-      }
-      target.set((minX + maxX) / 2, (minY + maxY) / 2);
+    const at = this.targets.map((t) => new THREE.Vector3().lerpVectors(this.focus, t.cam, Math.min(1, t.influence)));
+    const box = new THREE.Box3().setFromPoints(at);
+    const target = at.length ? box.getCenter(new THREE.Vector3()) : new THREE.Vector3();
+    if (at.length) {
       // clamp to the level box (box frame, centred on the world origin like focusBoundary)
-      const lx = target.x * this.cos + target.y * this.sin;
-      const ly = -target.x * this.sin + target.y * this.cos;
-      const clx = THREE.MathUtils.clamp(lx, -this.halfW, this.halfW);
-      const cly = THREE.MathUtils.clamp(ly, -this.halfH, this.halfH);
-      target = new THREE.Vector2(clx * this.cos - cly * this.sin, clx * this.sin + cly * this.cos);
+      const lx = THREE.MathUtils.clamp(target.x * this.cos + target.y * this.sin, -this.halfW, this.halfW);
+      const ly = THREE.MathUtils.clamp(-target.x * this.sin + target.y * this.cos, -this.halfH, this.halfH);
+      target.set(lx * this.cos - ly * this.sin, lx * this.sin + ly * this.cos, 0); // the box is flat
     }
-    const focusTarget = new THREE.Vector3(target.x, target.y, -1);
+    const focusTarget = target.setZ(target.z - 1);
     this.focus.lerp(focusTarget, Math.min(1, dt * MOVE_SPEED));
 
     // --- CalculateZoomDistance
     let minX = this.focus.x, maxX = this.focus.x, minY = this.focus.y, maxY = this.focus.y;
-    const fNow = new THREE.Vector2(this.focus.x, this.focus.y);
-    for (const t of this.targets.values()) {
-      const c = new THREE.Vector2().lerpVectors(fNow, t.cam, t.influence);
-      const half = ((t.size * 2 + ZOOM_PADDING) * t.influence) / 2;
-      minX = Math.min(minX, c.x - half); maxX = Math.max(maxX, c.x + half);
-      minY = Math.min(minY, c.y - half); maxY = Math.max(maxY, c.y + half);
+    const grow = (x: number, y: number, w: number, h: number): void => {
+      minX = Math.min(minX, x - w); maxX = Math.max(maxX, x + w);
+      minY = Math.min(minY, y - h); maxY = Math.max(maxY, y + h);
+    };
+    for (const t of this.targets) {
+      const c = new THREE.Vector3().lerpVectors(this.focus, t.cam, Math.min(1, t.influence));
+      grow(c.x, c.y, ((t.w * 2 + ZOOM_PADDING) * t.influence) / 2, ((t.h * 2 + ZOOM_PADDING) * t.influence) / 2);
+    }
+    const lb = frame.live_bounds;
+    if (lb && Math.abs(lb[2] - lb[0] - (arena.bounds.max_x - arena.bounds.min_x)) > 0.01) {
+      // isLevelBoundaryShrinking: all of it stays in view
+      for (const [x, y] of [[lb[0], lb[1]], [lb[2], lb[1]], [lb[0], lb[3]], [lb[2], lb[3]]]) {
+        const c = this.toWorld(x, y);
+        grow(c.x, c.y, 0, 0);
+      }
     }
     const bw = maxX - minX + 8 * aspect;
     const bh = maxY - minY + 10;
@@ -257,7 +361,6 @@ export class GameCamera {
 
     // --- position: focus + angle*zoom, look at focus, then drop zoom*0.015 down-screen, + wiggle + shake
     const camW = this.focus.clone().addScaledVector(CAMERA_ANGLE, this.zoom);
-    const lookW = this.focus.clone();
     camW.y -= this.zoom * ZOOM_Y_OFFSET;
     if (!this.noiseRev && this.noise < 1000) this.noise += dt * STEADICAM_SPEED;
     else if (!this.noiseRev) this.noiseRev = true;
@@ -287,6 +390,5 @@ export class GameCamera {
     camera.position.copy(pos);
     camera.up.set(0, 1, 0);
     camera.lookAt(look);
-    void lookW;
   }
 }

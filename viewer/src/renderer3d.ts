@@ -7,7 +7,7 @@ import { GameCamera } from './gameCamera';
 import * as propAnim from './anim/props';
 import { MovementAnimator } from './anim/movement';
 import { IDLE_STATE_SPEED, idleClipFor, sampleClip, walkClipFor } from './walkClip';
-import { loadGameLook, texturesLoading, type GameLook } from './gameLook';
+import { loadGameLook, texturesLoading, UNDER_WATER, type GameLook } from './gameLook';
 import {
   buildArena3D,
   createBambooCluster3D,
@@ -233,6 +233,7 @@ export class ArenaRenderer3D {
     this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
+    this.scene.matrixAutoUpdate = false; // never moves; without this everything in it is worked out again every frame
     this.discFx = new DiscFx(this.scene);
     this.scene.background = new THREE.Color(0x99d668);
     this.scene.fog = new THREE.Fog(0x99d668, 75, 165);
@@ -261,6 +262,7 @@ export class ArenaRenderer3D {
     fill.position.set(-18, 20, -18);
     this.scene.add(fill);
     this.fill = fill;
+    for (const l of [this.hemiLight, this.dirLight, fill]) l.layers.enable(UNDER_WATER); // the same lights, the same programs
 
     // Seamless outer meadow / misty water plane (dynamically styled per arena biome)
     this.outerGroundMesh = new THREE.Mesh(
@@ -284,6 +286,7 @@ export class ArenaRenderer3D {
         transparent: true,
         opacity: 0.28,
         side: THREE.DoubleSide,
+        forceSinglePass: true, // flat, so one pass is enough
         depthWrite: false,
       }),
     );
@@ -297,6 +300,7 @@ export class ArenaRenderer3D {
         transparent: true,
         opacity: 0.9,
         side: THREE.DoubleSide,
+        forceSinglePass: true, // flat, so one pass is enough
         depthWrite: false,
       }),
     );
@@ -715,6 +719,16 @@ export class ArenaRenderer3D {
     return true;
   }
 
+  /** How hard the disc nearest to an event was thrown, 0 to 1; 0 when no disc is near. */
+  private discPower(ev: SimEvent): number {
+    let [near, power] = [3, 0];
+    for (const b of this.boomerangs.values()) {
+      const d = Math.hypot(ev.x - b.root.position.x, ev.y + b.root.position.z);
+      if (d < near) [near, power] = [d, b.aimPower];
+    }
+    return power;
+  }
+
   private spawnEventVfx(ev: SimEvent): void {
     const wx = ev.x;
     const wz = -ev.y;
@@ -725,6 +739,7 @@ export class ArenaRenderer3D {
         const theme = getCharacter(vid);
         // Death by cause (anim/deaths.ts): blade -> sliced halves, explosion -> burnt face-plant.
         const kind = deathKindForCause(ev.cause);
+        this.gameCam.shake(0.4, 0.4); // Actor.Die, whatever the cause
         if (kind === 'fall') break; // the falling branch plays the Fall clip
         const own = this.gameChars.get(vid)?.char;
         const killer = ev.killer_id != null && ev.killer_id !== vid ? this.fighters.get(ev.killer_id) : undefined;
@@ -735,27 +750,23 @@ export class ArenaRenderer3D {
           if (ev.cause === 'fire') this.fx.play('FireBurst', wx, 0.5, wz);
           else if (kind !== 'burnt') this.fx.play('Splatter', wx, 0, wz, { color });
           if (ev.cause === 'out_of_bounds') this.fx.play('OOBBurst', wx, 0, wz, { color });
-          this.gameCam.shake(0.4, 0.4); // Actor.Die
           if (kind !== 'burnt') this.hitstopFrames = Math.max(this.hitstopFrames, 4);
           break;
         }
-        if (kind === 'burnt') {
-          this.gameCam.shake(0.4, 0.4); // Actor: player hit
-          break; // the explosion event brings its own burst
-        }
+        if (kind === 'burnt') break; // the explosion event brings its own burst
         // real footage (real_disc_kill_sliced.mp4): ~30 chunks in the fighter's colours, spread wide
         this.spawnBurst(wx, 0.6, wz, theme.body, 20, 6.5, false);
         this.spawnBurst(wx, 0.6, wz, theme.accent, 10, 5.5, false);
         this.spawnShockwave(wx, 0.15, wz, theme.body, 2.8, 0.36);
-        this.gameCam.shake(0.4, 0.4); // Actor: player hit
         this.hitstopFrames = Math.max(this.hitstopFrames, 4);
         break;
       }
       case 'explosion': {
+        this.gameCam.explosion(ev.x, ev.y);
+        this.gameCam.shake(2, 0.75); // Explosion.Init
         if (this.fx) {
           this.fx.play('Explosion', wx, 0, wz);
           this.fx.play('ExplosionDebris', wx, 0, wz);
-          this.gameCam.shake(2, 0.75); // Explosion.Init
           this.hitstopFrames = Math.max(this.hitstopFrames, 4);
           break;
         }
@@ -775,25 +786,24 @@ export class ArenaRenderer3D {
         sphere.scale.setScalar(0.4);
         this.vfxGroup.add(sphere);
         this.shockwaves.push({ mesh: sphere, maxScale: 5.5, life: 0.42, maxLife: 0.42 });
-        this.gameCam.shake(2, 0.75); // Explosion.Init
         this.hitstopFrames = Math.max(this.hitstopFrames, 4);
         break;
       }
       case 'shield_break': {
+        if (this.discPower(ev) >= 1) this.gameCam.shake(0.25, 0.25); // Player.OnDamageColliderTriggered: only a full throw
         if (this.fx) {
           this.fx.play('ShieldPop', wx, 0, wz, { color: this.actorColor(ev.victim_id ?? 0) });
-          this.gameCam.shake(0.25, 0.25); // Player.OnDamageColliderTriggered, shielded
           break;
         }
         this.spawnBurst(wx, 0.6, wz, '#38bdf8', 18, 6.5, true);
         this.spawnShockwave(wx, 0.5, wz, '#7dd3fc', 2.2, 0.32);
-        this.gameCam.shake(0.4, 0.4);
         break;
       }
       case 'parry': {
         this.spawnBurst(wx, 0.6, wz, '#fef08a', 16, 7.5, true);
         this.spawnShockwave(wx, 0.5, wz, '#38bdf8', 2.0, 0.26);
-        this.gameCam.shake(0.5, 1); // Actor.OnMeleeColliderTriggered: disc blocked
+        if (this.discPower(ev) >= 1) this.gameCam.shake(1, 0.5); // Actor.OnMeleeColliderTriggered: disc blocked
+        else this.gameCam.shake(0.5, 1);
         break;
       }
       case 'clash': {
@@ -831,7 +841,6 @@ export class ArenaRenderer3D {
         this.spawnBurst(wx, 0.65, wz, '#fde047', 12, 5.4, true);
         this.spawnShockwave(wx, 0.25, wz, '#fde047', 2.5, 0.34);
         this.spawnShockwave(wx, 0.35, wz, '#38bdf8', 3.4, 0.42);
-        this.gameCam.shake(0.22, 0.22);
         break;
       }
       case 'orbiter_launch': {
@@ -839,7 +848,6 @@ export class ArenaRenderer3D {
         this.spawnBurst(wx, 0.58, wz, '#fde047', 16, 8.2, true);
         this.spawnBurst(wx, 0.58, wz, '#38bdf8', 8, 6.5, true);
         this.spawnShockwave(wx, 0.5, wz, '#fde047', 2.4, 0.28);
-        this.gameCam.shake(0.28, 0.24);
         break;
       }
       default:
@@ -904,6 +912,7 @@ export class ArenaRenderer3D {
         transparent: true,
         opacity: 0.9,
         side: THREE.DoubleSide,
+        forceSinglePass: true, // flat, so one pass is enough
         depthWrite: false,
       }),
     );
@@ -1462,7 +1471,7 @@ export class ArenaRenderer3D {
 
       // Dash hop (game DashStart + DashEnd clips): applied by this.movement below.
       trackCombat(rig.root, p, this.animTime);
-      updateVfx(rig.root, p, this.animTime);
+      updateVfx(rig.root, p, this.animTime, !this.fx);
       if (!p.falling) {
         rig.bodyGroup.visible = true;
         resetFallPose(rig);
@@ -1523,9 +1532,9 @@ export class ArenaRenderer3D {
 
       this.prevBodyY.set(p.id, rig.bodyGroup.position.y);
       if (isOwn) {
-        rig.bodyGroup.visible = false;
+        rig.bodyGroup.removeFromParent(); // hidden is not enough: three.js still updates all its parts
         if (rig.contactShadow) rig.contactShadow.visible = false;
-      }
+      } else if (!rig.bodyGroup.parent) rig.root.add(rig.bodyGroup);
 
       // Held boomerangs
       rig.heldRangs[0].visible = p.boomerangs_held >= 1;
@@ -1675,11 +1684,15 @@ export class ArenaRenderer3D {
       }
       this.look.poseBoundary(boundary && sdRect ? sdRect : null, alert, propDt);
     }
-    this.look?.drawDepth(this.renderer, this.scene, this.camera);
+    const placed = this.look?.drawDepth(this.renderer, this.scene, this.camera) ?? false;
     if (this.stillLoading()) {
       this.renderer.setClearColor(0x041f32); // the colour of the game's own wipe between maps
       this.renderer.clear();
-    } else this.renderer.render(this.scene, this.camera);
+    } else {
+      this.scene.matrixWorldAutoUpdate = !placed; // drawDepth has just done it
+      this.renderer.render(this.scene, this.camera);
+      this.scene.matrixWorldAutoUpdate = true;
+    }
     this.updateIris(opts.winnerId ?? null);
   }
 
@@ -1746,6 +1759,7 @@ export class ArenaRenderer3D {
             transparent: true,
             opacity: 0.92,
             side: THREE.DoubleSide,
+            forceSinglePass: true, // flat, so one pass is enough
             depthWrite: false,
           }),
         );
@@ -1761,6 +1775,7 @@ export class ArenaRenderer3D {
             transparent: true,
             opacity: 0.9,
             side: THREE.DoubleSide,
+            forceSinglePass: true, // flat, so one pass is enough
             depthWrite: false,
           }),
         );
@@ -1774,6 +1789,7 @@ export class ArenaRenderer3D {
             transparent: true,
             opacity: 0.45,
             side: THREE.DoubleSide,
+            forceSinglePass: true, // flat, so one pass is enough
             depthWrite: false,
           }),
         );
@@ -1977,6 +1993,7 @@ export class ArenaRenderer3D {
             transparent: true,
             opacity: 0.22,
             side: THREE.DoubleSide,
+            forceSinglePass: true, // flat, so one pass is enough
             depthWrite: false,
           }),
         );
@@ -1991,6 +2008,7 @@ export class ArenaRenderer3D {
             transparent: true,
             opacity: 0.9,
             side: THREE.DoubleSide,
+            forceSinglePass: true, // flat, so one pass is enough
             depthWrite: false,
           }),
         );

@@ -1,4 +1,5 @@
 import { BotMatchController } from './botmatch';
+import { blendFrames, LiveClock } from './liveClock';
 import { BOT_MODE_LABELS, PlaytestClient, type BotMode } from './playtest';
 import { ArenaRenderer3D, suddenDeathRect } from './renderer3d';
 import {
@@ -27,11 +28,8 @@ class SpectatorApp {
   private replay: ReplayData | null = null;
   private liveArena: ArenaData | null = null;
   private liveFrame: FrameSnapshot | null = null;
-  // Previous server frame + arrival time, used to interpolate positions between 60 Hz ticks so
-  // motion stays smooth on 120 Hz displays and when WebSocket frames arrive unevenly.
-  private livePrevFrame: FrameSnapshot | null = null;
-  private liveFrameAt = 0;
-  private liveFrameGapMs = 1000 / 60;
+  /** Smooths what the server sends; see liveClock.ts. */
+  private clock = new LiveClock();
   private liveWinner: number | null = null;
   private liveActivePlayers = 1;
   private liveBotMode: BotMode = 'solo';
@@ -186,7 +184,8 @@ class SpectatorApp {
       onInit: (arena, frame, activePlayers, botMode, powerupsEnabled) => {
         this.liveArena = arena;
         this.liveFrame = frame;
-        this.livePrevFrame = null;
+        this.clock.reset();
+        this.clock.push(frame);
         this.liveWinner = null;
         this.liveActivePlayers = activePlayers;
         this.liveBotMode = botMode;
@@ -215,14 +214,7 @@ class SpectatorApp {
             void this.refreshHistory();
           }, 800);
         }
-        const now = performance.now();
-        if (this.liveFrame) {
-          // Smoothed arrival gap; clamp so a stall doesn't freeze the blend for long.
-          const gap = Math.min(50, Math.max(8, now - this.liveFrameAt));
-          this.liveFrameGapMs += (gap - this.liveFrameGapMs) * 0.1;
-        }
-        this.livePrevFrame = this.liveFrame;
-        this.liveFrameAt = now;
+        this.clock.push(frame);
         this.liveFrame = frame;
         this.renderer.ingestFrame(frame);
         this.ingestFeedEvents(frame);
@@ -249,9 +241,12 @@ class SpectatorApp {
           this.renderer.resetEffects();
           this.clearFeed();
           this.lastRosterKey = '';
+          this.clock.reset();
+          this.clock.push(frame);
           this.renderer.ingestFrame(frame);
         },
         onFrame: (frame) => {
+          this.clock.push(frame);
           this.renderer.ingestFrame(frame);
           this.ingestFeedEvents(frame);
         },
@@ -775,18 +770,6 @@ class SpectatorApp {
     }, ms);
   }
 
-  /** Blend the last two server frames' positions by time since the newest arrived. Everything
-   *  else (state flags, events) comes from the newest frame, so gameplay reads are unchanged. */
-  private interpolatedLiveFrame(): FrameSnapshot {
-    const cur = this.liveFrame!;
-    const prev = this.livePrevFrame;
-    if (!prev || prev.tick >= cur.tick) return cur;
-    const t = Math.min(1, (performance.now() - this.liveFrameAt) / this.liveFrameGapMs);
-    // Your own fighter (P0) always shows the newest server state, so its response to
-    // input isn't delayed by the one-tick interpolation buffer.
-    return blendFrames(prev, cur, t, 0);
-  }
-
   private updateHud(
     arena: ArenaData,
     frame: FrameSnapshot,
@@ -933,7 +916,7 @@ class SpectatorApp {
       // Draw between this tick and the next by the leftover accumulator, so motion is smooth on
       // displays faster than the replay's tick rate instead of snapping tick to tick.
       const next = this.replay.frames[this.frameIdx + 1];
-      const drawn = this.playing && next ? blendFrames(frame, next, this.frameAccumulator, -1) : frame;
+      const drawn = this.playing && next ? blendFrames(frame, next, this.frameAccumulator, frame) : frame;
       this.renderer.render(this.replay.arena, drawn, {
         winnerId: this.frameIdx >= this.replay.frames.length - 1 ? this.replay.winner_id : null,
       });
@@ -941,18 +924,18 @@ class SpectatorApp {
     } else if (this.mode === 'botmatch') {
       const bm = this.botMatch;
       if (bm.arena && bm.frame && bm.sub !== 'batch') {
-        this.renderer.render(bm.arena, bm.frame, {
+        this.renderer.render(bm.arena, this.clock.at(bm.humanSlot, now) ?? bm.frame, {
           activePlayers: bm.frame.players.length,
           winnerId: bm.winnerId,
         });
         this.updateHud(bm.arena, bm.frame, 60);
       }
     } else if (this.mode === 'playtest' && this.liveArena && this.liveFrame) {
-      // Sample input right before rendering. Other players are smoothed between server frames;
+      // Sample input right before rendering. Other players are drawn between two server frames;
       // player_0 is drawn from the newest frame plus local prediction.
       this.playtest.pumpInput();
       const renderStart = performance.now();
-      this.renderer.render(this.liveArena, this.playtest.predictFrame(this.interpolatedLiveFrame()), {
+      this.renderer.render(this.liveArena, this.playtest.predictFrame(this.clock.at(0, now) ?? this.liveFrame), {
         activePlayers: this.liveActivePlayers,
         winnerId: this.liveWinner,
       });
@@ -967,38 +950,8 @@ class SpectatorApp {
   };
 }
 
-function lerpAngle(a: number, b: number, t: number): number {
-  let d = b - a;
-  while (d > Math.PI) d -= 2 * Math.PI;
-  while (d < -Math.PI) d += 2 * Math.PI;
-  return a + d * t;
-}
-
-new SpectatorApp();
-
-/** Blend positions and facing from frame a to frame b by t. Everything else (state flags,
- *  events) comes from b, so gameplay reads are unchanged. Large jumps (respawns) are not blended. */
-function blendFrames(a: FrameSnapshot, b: FrameSnapshot, t: number, keepId: number): FrameSnapshot {
-  if (t >= 1) return b;
-  if (t <= 0 && keepId < 0) return a;
-  const prevPlayers = new Map(a.players.map((p) => [p.id, p]));
-  const prevRangs = new Map(a.boomerangs.map((r) => [r.id, r]));
-  const mix = (x: number, y: number) => x + (y - x) * t;
-  return {
-    ...b,
-    players: b.players.map((p) => {
-      if (p.id === keepId) return p;
-      const q = prevPlayers.get(p.id);
-      if (!q || Math.hypot(p.x - q.x, p.y - q.y) > 3) return p;
-      return { ...p, x: mix(q.x, p.x), y: mix(q.y, p.y), facing: lerpAngle(q.facing, p.facing, t) };
-    }),
-    boomerangs: b.boomerangs.map((r) => {
-      const q = prevRangs.get(r.id);
-      if (!q || Math.hypot(r.x - q.x, r.y - q.y) > 3) return r;
-      return { ...r, x: mix(q.x, r.x), y: mix(q.y, r.y) };
-    }),
-  };
-}
+const app = new SpectatorApp();
+if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) Object.assign(window, { bfu: app }); // for the browser console and measuring scripts
 
 function escapeHtml(t: string): string {
   return t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);

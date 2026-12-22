@@ -91,8 +91,11 @@ export interface GameLook {
    * shrinks (sudden death), else null; `alert` 0 = nobody near it, 1 = someone near, 2 = someone outside.
    */
   poseBoundary(rect: number[] | null, alert: 0 | 1 | 2, dt: number): void;
-  /** Renders the scene's depth for the water shader; call before the main render. */
-  drawDepth(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void;
+  /**
+   * Renders the depth of what lies under water (things on `UNDER_WATER`) for the water shader; call before the main
+   * render. False: there is no water and nothing was done.
+   */
+  drawDepth(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): boolean;
   dispose(): void;
 }
 
@@ -101,6 +104,17 @@ interface Lever {
   on: boolean; t0: number; color: THREE.Vector4;
 }
 const WU = 1.7556; // Unity units per player diameter
+/**
+ * The same material for another use (skinned, or for drawing depth). three.js picks a material's program anew each time
+ * its use changes, several times a frame if two uses share one. The settings stay shared.
+ */
+export function twin(m: THREE.ShaderMaterial): THREE.ShaderMaterial {
+  const t = m.clone();
+  t.uniforms = m.uniforms;
+  return t;
+}
+/** Layer of all that reaches below the water: nothing else can be seen through it, so only this is drawn twice. */
+export const UNDER_WATER = 1;
 const LEVER_ON: [number, number][] = [[0, 15], [0.0833, -73.53], [0.1667, -58.6], [0.25, -65]];
 
 function curve(keys: [number, number][], t: number): number {
@@ -668,7 +682,26 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
       }
     }
     if (home !== group) home.attach(mesh);
+    else mesh.matrixAutoUpdate = false; // it never moves
   }
+  group.matrixAutoUpdate = false;
+  const top = (m: THREE.Mesh, side: 'min' | 'max'): number => {
+    m.geometry.computeBoundingBox();
+    return m.geometry.boundingBox![side].y;
+  };
+  const level = Math.max(-Infinity, ...water.map((w) => top(w, 'max'))) + 0.02;
+  const below: { mesh: THREE.Mesh; own: THREE.Material; deep: THREE.Material }[] = [];
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || water.includes(o) || !(o.material as THREE.Material).depthWrite) return;
+    let drops = false;
+    o.traverseAncestors((a) => { drops ||= a.name.includes('tile:'); });
+    if (!drops && top(o, 'min') >= level) return;
+    o.layers.enable(UNDER_WATER);
+    const own = o.material as THREE.ShaderMaterial;
+    const deep = twin(own);
+    below.push({ mesh: o, own, deep });
+    owned.push(deep);
+  });
 
   const propMeshes = new Map<string, THREE.Object3D>();
   byIndex('prop', arena.breakable_props.length).forEach((o, i) => propMeshes.set(arena.breakable_props[i].id, o));
@@ -756,7 +789,7 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
     const ref = shared.boundary.mat.tex._MainTex;
     const map = texture({ ...ref, wrap: [0, 1] });
     map.repeat.set(ref.st[0], 1);
-    line = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ map, color: 0, transparent: true, opacity: 0.102, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    line = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ map, color: 0, transparent: true, opacity: 0.102, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false }));
     line.frustumCulled = false;
     owned.push(line.geometry, line.material);
     group.add(line);
@@ -863,7 +896,7 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
       line.material.opacity += (goal - line.material.opacity) * Math.min(1, dt * 5);
     },
     drawDepth(renderer, scene, camera) {
-      if (!water.length) return;
+      if (!water.length) return false;
       renderer.getDrawingBufferSize(size);
       if (!target || target.width !== size.x || target.height !== size.y) {
         target?.dispose();
@@ -871,16 +904,17 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
         depth.value = target.depthTexture;
       }
       nearFar.value.set(camera.near, camera.far);
-      water.forEach((w) => (w.visible = false));
-      shade.visible = false;
+      camera.layers.set(UNDER_WATER);
       const auto = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
+      for (const b of below) b.mesh.material = b.deep;
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
       renderer.setRenderTarget(null);
+      for (const b of below) b.mesh.material = b.own;
       renderer.shadowMap.autoUpdate = auto;
-      water.forEach((w) => (w.visible = true));
-      shade.visible = true;
+      camera.layers.set(0);
+      return true;
     },
     dispose() {
       owned.forEach((o) => o.dispose());
