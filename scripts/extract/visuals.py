@@ -293,7 +293,8 @@ def extract(args: tuple[str, int, str, str, str]) -> str:
         if ti is None or not r.m_Enabled or not active[ti] or SKIP_GO.search(gos[go_id].m_Name):
             continue
         name = gos[go_id].m_Name
-        flags = (int(r.m_CastShadows) if r.m_CastShadows is not None else 0, int(bool(r.m_ReceiveShadows)), int(r.m_SortingOrder or 0))
+        flags = (int(r.m_CastShadows) if r.m_CastShadows is not None else 0, int(bool(r.m_ReceiveShadows)), int(r.m_SortingOrder or 0),
+                 next(((round(f["scrollSpeed"]["x"], 4), round(f["scrollSpeed"]["y"], 4), int(bool(f.get("randomizeOffset")))) for n, f in cls_of_go.get(go_id, []) if n == "ScrollingUV" and "scrollSpeed" in f), ()))
         # a part of a switch, the lever, is turned by its Animator: keep it as its own piece
         part = name if any(movers[k]["kind"] == "switch" for k in chain[ti]) else ""
         if part and (chain[ti], part) not in pivots:
@@ -356,7 +357,7 @@ def extract(args: tuple[str, int, str, str, str]) -> str:
     blob = bytearray()
     groups = []
     order = sorted(pack.groups.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2]))
-    for (ch, part, mid, sprite, cast, recv, sort), g in order:
+    for (ch, part, mid, sprite, cast, recv, sort, scroll), g in order:
         p = np.concatenate(g["p"]).astype("<f4")
         n = np.round(np.concatenate(g["n"]) * 127).astype("i1")
         n = np.hstack([n, np.zeros((len(n), 1), "i1")])
@@ -364,7 +365,7 @@ def extract(args: tuple[str, int, str, str, str]) -> str:
         c = np.round(np.clip(np.concatenate(g["c"]), 0, 1) * 255).astype("u1")
         i = np.concatenate(g["i"]).astype("<u4").reshape(-1)
         entry = {"mat": mid, "chain": list(ch), "part": part, "sprite": sprite, "cast": cast, "recv": recv, "order": sort,
-                 "verts": len(p), "tris": len(i) // 3, "at": len(blob)}
+                 "verts": len(p), "tris": len(i) // 3, "at": len(blob), **({"scroll": list(scroll)} if scroll else {})}
         for a in (p, n, u, c, i):
             blob += a.tobytes()
         groups.append(entry)

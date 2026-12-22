@@ -438,30 +438,38 @@ export class ArenaRenderer3D {
       this.spawnEventVfx(ev);
     }
 
-    // Teleportal use: a living player jumping across the map in one tick (the sim has no event for it).
-    if (this.teleportalMats.length || this.hasPortals) {
-      for (const p of frame.players) {
-        const q = this.tpPrev.get(p.id);
-        if (q && q.alive && p.alive && Math.hypot(p.x - q.x, p.y - q.y) > 3) {
-          const col = getCharacter(p.id).accent;
-          this.gameCam.shake(0.25, 0.1); // Actor.CheckTeleportal
-          if (!this.fx) for (const [x, y] of [[q.x, q.y], [p.x, p.y]]) {
-            this.spawnBurst(x, 0.7, -y, '#5ff3ff', 12, 3.2, false);
-            this.spawnBurst(x, 0.7, -y, col, 6, 2.4, false);
-            this.spawnShockwave(x, 0.06, -y, '#7df9ff', 1.8, 0.45);
-          }
-          this.portalFlash = { t0: this.animTime, color: new THREE.Color(col) };
-          this.tpPop.set(p.id, this.animTime);
-          this.gameChars.get(p.id)?.char?.teleported();
+    // A living player jumping across the map in one tick (the sim has no event for it): through a portal, or
+    // to its disc with that power (Player.Teleport).
+    for (const p of frame.players) {
+      const q = this.tpPrev.get(p.id);
+      if (!q || !q.alive || !p.alive || Math.hypot(p.x - q.x, p.y - q.y) < 1.5) continue;
+      const own = this.actorColor(p.id);
+      const col = getCharacter(p.id).accent;
+      const portal = this.portalNear(p.x, p.y) && this.portalNear(q.x, q.y);
+      if (portal) {
+        this.gameCam.shake(0.25, 0.1); // Actor.CheckTeleportal
+        this.look?.flashPortal(q.x, -q.y, own);
+        this.look?.flashPortal(p.x, -p.y, own);
+        this.portalFlash = { t0: this.animTime, color: new THREE.Color(col) };
+      } else if (this.fx) {
+        this.fx.play('Teleport', q.x, 0, -q.y, { color: own });
+        this.fx.play('TeleportExit', p.x, 0, -p.y, { color: own });
+      }
+      if (!this.fx) {
+        for (const [x, y] of [[q.x, q.y], [p.x, p.y]]) {
+          this.spawnBurst(x, 0.7, -y, '#5ff3ff', 12, 3.2, false);
+          this.spawnBurst(x, 0.7, -y, col, 6, 2.4, false);
+          this.spawnShockwave(x, 0.06, -y, '#7df9ff', 1.8, 0.45);
         }
       }
+      this.tpPop.set(p.id, this.animTime);
+      this.gameChars.get(p.id)?.char?.teleported();
     }
     this.tpPrev.clear();
     for (const p of frame.players) this.tpPrev.set(p.id, { x: p.x, y: p.y, alive: !!p.alive });
   }
 
   /** Unity's axes to the arena's (gameCharacter.ts), and whether falling here means off a roof or into clouds. */
-  private hasPortals = false;
   private arenaId = '';
   private mapTurn = 0;
   private cliffMap = false;
@@ -472,6 +480,11 @@ export class ArenaRenderer3D {
     if (own) return [...own, 1];
     const c = new THREE.Color(getCharacter(id % DECOY_ID).body).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
     return [c.r, c.g, c.b, 1];
+  }
+
+  private portals: { x: number; y: number }[] = [];
+  private portalNear(x: number, y: number): boolean {
+    return this.portals.some((q) => Math.hypot(q.x - x, q.y - y) < 2.5);
   }
 
   private wetFloors: readonly ArenaShape[] = [];
@@ -836,6 +849,7 @@ export class ArenaRenderer3D {
 
     this.deaths.update(dt);
     this.fx?.update(dt, this.camera);
+    this.look?.animate(dt);
 
     // Step shockwaves
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
@@ -937,10 +951,10 @@ export class ArenaRenderer3D {
     this.cliffMap = !!arena.lethal_hazards?.some((h) => h.kind === 'cliff') && !arena.lethal_hazards.some((h) => h.kind === 'water');
     setCharacterLights(null);
     this.arenaId = arena.id;
+    this.portals = (arena.teleportals ?? []).map((t) => ({ x: t.exit_x, y: t.exit_y }));
     this.wetFloors = arena.wet_floor_shapes ?? [];
     this.floors = arena.floor_shapes ?? [];
     this.movingFloor = new Set((arena.moving_floors ?? []).flatMap((m) => m.floors ?? []));
-    this.hasPortals = !!arena.teleportals?.length;
     this.fx?.dispose();
     this.fx = null;
     this.actorFx.clear();

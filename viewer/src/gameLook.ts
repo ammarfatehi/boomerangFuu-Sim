@@ -24,7 +24,7 @@ interface PackMaterial {
 }
 interface PackGroup {
   mat: number; chain: number[]; part: string; sprite: number; cast: number; recv: number; order: number;
-  verts: number; tris: number; at: number;
+  verts: number; tris: number; at: number; scroll?: number[];
 }
 interface Mover { kind: string; cls: string; name: string; at: [number, number, number]; axes: number[] }
 interface Common { boundary?: { mat: PackMaterial; width: number } }
@@ -47,6 +47,10 @@ export interface GameLook {
   group: THREE.Group;
   background: THREE.Color;
   sunDir: THREE.Vector3;
+  /** Drifting water edges and portals. */
+  animate(dt: number): void;
+  /** Teleportal.Flash on the portal at this place: half a second in the user's colour. */
+  flashPortal(x: number, z: number, color: readonly number[]): void;
   /** For gameFx.ts: Unity's coordinates to ours, and the map's own colours. */
   toViewer: THREE.Matrix4;
   colors: Record<string, readonly number[]>;
@@ -361,7 +365,9 @@ function recipe(name: string): { kind: number; defs: string[]; blend?: 'alpha' |
   const ramp = /^(Toon|UU\/Toon)\//.test(name) ? ['RAMP'] : [];
   switch (name) {
     case 'UU/Unlit/No_Overlay': return { kind: 1, defs: [] };
-    case 'UU/Unlit/Alpha/Cutout': return { kind: 0, defs: ['CUTOUT', 'VCOL_ALPHA'], cut: true };
+    // foam and lily pads: in the transparent queue, where Unity has no shadows
+    case 'UU/Unlit/Alpha/Cutout': return { kind: 0, defs: ['CUTOUT', 'VCOL_ALPHA', 'UNSHADED'], cut: true };
+    case 'PK/AmplifyWater':
     case 'FX/Water_DepthVignette': return { kind: 3, defs: [] };
     case 'Unlit/Transparent Cutout': return { kind: 0, defs: ['CUTOUT', 'UNSHADED'], cut: true };
     case 'Sprites/Default':
@@ -435,7 +441,7 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
 
   const v4 = (c: number[] | undefined, d: [number, number, number, number]) => new THREE.Vector4(...((c ?? d) as [number, number, number, number]));
   const materials = new Map<string, THREE.ShaderMaterial>();
-  const isWater = (p: PackMaterial) => p.shader === 'FX/Water_DepthVignette';
+  const isWater = (p: PackMaterial) => recipe(p.shader).kind === 3;
   const makeMaterial = (p: PackMaterial, sprite: boolean): THREE.ShaderMaterial => {
     const r = recipe(p.shader);
     const main = p.tex._MainTex;
@@ -515,8 +521,9 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
     tile: arena.falling?.tiles ?? [],
     prop: arena.breakable_props.map((p) => center(p.shape)),
     switch: arena.switches ?? [],
+    portal: (arena.teleportals ?? []).map((t) => center(t.shape)),
   };
-  const reach: Record<string, number> = { wall: 2.5, rotator: 2, floor: 2, tile: 1.5, prop: 1.2, switch: 1.5 };
+  const reach: Record<string, number> = { wall: 2.5, rotator: 2, floor: 2, tile: 1.5, prop: 1.2, switch: 1.5, portal: 1.5 };
   const taken = new Set<string>();
   /** What each mover is in the arena, "wall:3", or null when it never moves there. */
   const bound = pack.movers.map((mv): string | null => {
@@ -561,6 +568,8 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
 
   const water: THREE.Mesh[] = [];
   const levers = new Map<string, Lever>();
+  const scrolls: { st: THREE.Vector4; speed: number[]; at: number[]; portal: number }[] = [];
+  const doors = new Map<number, { wall: THREE.Vector4 | null; glow: THREE.Vector4 | null; own: THREE.Vector4 }>();
   for (const g of pack.groups) {
     const geo = new THREE.BufferGeometry();
     let at = g.at;
@@ -577,10 +586,23 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
     owned.push(geo);
     const pm = pack.materials[g.mat];
     const sw = g.chain.map((k) => bound[k]).find((b) => b?.startsWith('switch:')) ?? undefined;
-    const mat = materialFor(g.mat, g.sprite, sw ?? '');
+    const door = g.chain.map((k) => bound[k]).find((b) => b?.startsWith('portal:'));
+    const mat = materialFor(g.mat, g.sprite, sw ?? `${door ?? ''}${g.scroll ? `~${g.scroll}` : ''}`);
+    if (g.scroll) {
+      const from = g.scroll[2] ? [Math.random(), Math.random()] : [0, 0]; // ScrollingUV.randomizeOffset
+      const move = { st: mat.uniforms.mainST.value as THREE.Vector4, speed: g.scroll, at: from, portal: door ? Number(door.split(':')[1]) : -1 };
+      if (!scrolls.some((q) => q.st === move.st)) scrolls.push(move);
+    }
+    if (door) {
+      const d = doors.get(Number(door.split(':')[1])) ?? { wall: null, glow: null, own: new THREE.Vector4() };
+      const c = mat.uniforms.color.value as THREE.Vector4;
+      if (/BlendAdd|Alpha\/Add/.test(pm.shader)) d.glow = c;
+      else if (g.scroll) [d.wall, d.own] = [c, c.clone()];
+      doors.set(Number(door.split(':')[1]), d);
+    }
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = pm.name;
-    mesh.castShadow = !!g.cast && !mat.transparent;
+    mesh.castShadow = !!g.cast && !mat.transparent && !('VCOL_ALPHA' in mat.defines);
     mesh.receiveShadow = !!g.recv;
     // As Unity does: the faces you see are the ones that cast (three.js takes the far side by default, which
     // loses the shadow of open shells such as tree crowns)
@@ -649,6 +671,13 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
     group.add(line);
   }
 
+  const flashes = new Map<number, { left: number; color: THREE.Vector4 }>();
+  const easeOut = (t: number): number => Math.sin((Math.PI / 2) * t);
+  /** The same hue at a quarter of the brightness: the glow on the floor (Teleportal.Start). */
+  const dim = (c: THREE.Vector4): THREE.Vector4 => {
+    const k = 0.25 / Math.max(c.x, c.y, c.z, 1e-3);
+    return new THREE.Vector4(c.x * k, c.y * k, c.z * k, 1);
+  };
   let target: THREE.WebGLRenderTarget | null = null;
   const size = new THREE.Vector2();
   return {
@@ -678,8 +707,29 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
       const deg = on ? curve(LEVER_ON, dt) : dt < 0.1 ? THREE.MathUtils.lerp(-65, 15, dt / 0.1) : 15;
       l.pivot.quaternion.setFromAxisAngle(l.axis, -THREE.MathUtils.degToRad(deg - l.turn)); // mirrored frame
       // Switch.FlashColor: the user's colour while down, then 0.75 s back to its own
-      const k = on ? 0 : 1 - (1 - Math.min(1, dt / 0.75)) ** 2;
+      const k = on ? 0 : easeOut(Math.min(1, dt / 0.75));
       l.mats.forEach((mat, j) => (mat.uniforms.illumColor.value as THREE.Vector4).lerpVectors(l.color, l.rest[j], l.t0 < 0 ? 1 : k));
+    },
+    animate(dt) {
+      for (const d of flashes.values()) d.left = Math.max(0, d.left - dt);
+      for (const q of scrolls) {
+        const f = flashes.get(q.portal);
+        const k = f ? easeOut(f.left / 0.5) : 0;
+        q.at[0] = (q.at[0] + dt * (q.speed[0] + (-0.5 - q.speed[0]) * k)) % 1; // Teleportal.flashScrollSpeed
+        q.at[1] = (q.at[1] + dt * q.speed[1] * (1 - k)) % 1;
+        [q.st.z, q.st.w] = q.at;
+      }
+      for (const [i, d] of doors) {
+        const f = flashes.get(i);
+        const k = f ? easeOut(f.left / 0.5) : 0;
+        if (d.wall) d.wall.lerpVectors(d.own, f?.color ?? d.own, k);
+        d.glow?.lerpVectors(dim(d.own), f ? dim(f.color) : d.own, k);
+        if (f && f.left <= 0) flashes.delete(i);
+      }
+    },
+    flashPortal(x, z, c) {
+      const i = nearest(spots.portal, [x, 0, z], 3);
+      if (i >= 0) flashes.set(i, { left: 0.5, color: new THREE.Vector4(c[0], c[1], c[2], 1) });
     },
     poseBoundary(rect, alert, dt) {
       if (!line) return;
