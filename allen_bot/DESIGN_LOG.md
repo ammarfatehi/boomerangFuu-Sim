@@ -790,3 +790,10 @@ Allen's question: what does research say about the first lesson deciding where a
 - Dead units and rank do not explain it: the nets that kept improving have as many or more dead units and a lower rank.
 - The stuck nets can learn the better play, a bit more slowly than a fresh net (~28% more gap left after 300 steps). What sets them apart is that they are sure of the wrong button: in about
   half of the positions they give the better slash choice under 1%, so PPO almost never tries it. Habit first, some stiffness second (ANALYSIS, medium-high).
+
+## D102 (2026-12-22): merge our best nets into a fresh one (`--teach`)
+**Idea** (Kickstarting, Schmitt 2018; ITER; XLand generations; Allen: "Build the merge test"): a fresh net plays its own rounds for its own reward, and on the positions it reaches the loss
+adds coef * KL(teacher || student). It aims at both causes in D101: a fresh net is not stiff, and it starts with the good habits instead of the slash habit.
+- `teachers.py`: one teacher per pool member, chosen by measured win rate. The student is not told who it plays or who teaches. coef 1 -> 0 in a straight line over the first half
+  (`--teach-coef`, `--teach-until`), then plain PPO. The saved net is an ordinary, deployable one. Only our own nets teach (no Juker, no Mick).
+- `roll["opp"]` (pool number of the enemy per row) comes from the env and is checked against the D97 label input. Duels with rollout workers only. Tests: `test_teachers.py`.

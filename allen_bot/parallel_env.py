@@ -128,6 +128,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     _t = time.perf_counter()
                     temp = env.decision_temp()
                     roll["temp"][t] = temp
+                    roll["opp"][t] = env.enemy_index()
                     lg = actor.actor_logits(torch.from_numpy(roll_obs), torch.from_numpy(roll_priv) if actor.oracle_actor else None)
                     if (temp != 1.0).any():
                         lg = [x / torch.from_numpy(temp)[:, None] for x in lg]
@@ -252,7 +253,8 @@ class ParallelAllenEnv:
 
         B = self.num_agents
         spec = {"obs": ((T + 1, B, self.obs_dim), np.float32), "act": ((T, B, 4), np.int64),
-                "rew": ((T, B), np.float32), "temp": ((T, B), np.float32), "decided": ((T, B), np.bool_), "term": ((T, B), np.bool_), "mask": ((T, B), np.bool_),
+                "rew": ((T, B), np.float32), "temp": ((T, B), np.float32), "decided": ((T, B), np.bool_), "opp": ((T, B), np.int16),
+                "term": ((T, B), np.bool_), "mask": ((T, B), np.bool_),
                 "alive": ((1, B), np.bool_)}
         if self.priv_dim:
             spec["priv"] = ((T + 1, B, self.priv_dim), np.float32)

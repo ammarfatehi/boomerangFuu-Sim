@@ -403,6 +403,11 @@ class AllenVecEnv:
         if self.mid is not None:
             self.mid.share = float(share)
 
+    def enemy_index(self) -> np.ndarray:
+        """(num_agents,) pool number of the enemy in the first enemy seat this round, -1 if it is not from the pool (D102)."""
+        s = self.opp_seats[0]
+        return np.repeat(np.where(self.is_snap[:, s], self.snap_idx[:, s], self.script_idx[:, s]), self.L).astype(np.int16)
+
     def decision_temp(self) -> np.ndarray:
         """(num_agents,) sampling temperature for the coming decision (1 except in some mid-round starts, D87)."""
         t = np.ones(self.num_agents, np.float32)

@@ -31,6 +31,7 @@ from allen_bot.drills import zone_drill_jsons
 from allen_bot.features import PATH_START, TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_PATH
 from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, LABEL_DIM, arch_from_state_dict, critic_grid_of, is_oracle, joint_logp_entropy
 from allen_bot.reward import RewardCfg
+from allen_bot.teachers import Teachers, teach_kl
 
 
 def compute_masked_gae(
@@ -116,6 +117,8 @@ def ppo_update(
     b_temp: torch.Tensor | None = None,
     b_decided: torch.Tensor | None = None,
     button_ent: float = 1.0,
+    b_teach: torch.Tensor | None = None,
+    teach_coef: float = 0.0,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
@@ -128,6 +131,8 @@ def ppo_update(
     ret_a = b_returns.reshape(-1)[active]
     temp_a = b_temp.reshape(-1)[active] if b_temp is not None else None
     dec_a = b_decided.reshape(-1)[active] if b_decided is not None else None
+    teach_a = b_teach.reshape(-1, b_teach.shape[-1])[active] if b_teach is not None else None  # D102
+    teach_kls: list[torch.Tensor] = []
     n_active = obs_a.shape[0]
     if n_active == 0:
         return {"alive_frac": 0.0, "n_active": 0}
@@ -186,6 +191,10 @@ def ppo_update(
                 pg_loss = torch.max(pg_loss1, pg_loss2).mean()
                 ent_loss = entropy.mean()
                 loss = pg_loss - ent_coef * ent_loss
+                if teach_a is not None:  # D102: pull towards the teacher for this round's enemy
+                    t_kl = teach_kl(logits, teach_a[idx])
+                    loss = loss + teach_coef * t_kl
+                    teach_kls.append(t_kl.detach())
                 if rehearse is not None:  # D54: keep the teacher's behaviour on recorded 6p fight states
                     reh_kl = rehearse.kl(policy)
                     loss = loss + rehearse.coef * reh_kl
@@ -267,6 +276,7 @@ def ppo_update(
         "lr": new_lr,
         "actor_epochs": float(actor_epochs_done),
         "rehearse_kl": _mean(reh_kls),
+        "teach_kl": _mean(teach_kls),
         "route_bc": _mean(rbc_losses),
         "route_acc": _mean(rbc_acc),
         "critic_epochs": float(actor_epochs_done + extra_v_epochs if not critic_only else update_epochs + critic_extra_epochs),
@@ -511,6 +521,10 @@ def main() -> None:
                          "--out continues from it. A finished run (final.pt present) is skipped.")
     ap.add_argument("--rehearse", default=None,
                     help="D54: teacher ckpt for rehearsal ('init' = same as --init); adds coef*KL on recorded 6p states")
+    ap.add_argument("--teach", nargs="*", default=[], metavar="CKPT@K,K",
+                    help="D102: pull the net towards this teacher in rounds against pool members K,K; every member needs one. Duels only")
+    ap.add_argument("--teach-coef", type=float, default=1.0, help="D102: strength of the pull at the start")
+    ap.add_argument("--teach-until", type=float, default=0.5, help="D102: share of the run after which the pull is gone (falls in a straight line)")
     ap.add_argument("--rehearse-states", type=int, default=60_000)
     ap.add_argument("--rehearse-coef", type=float, default=1.0)
     ap.add_argument("--no-resume", action="store_true", help="Ignore resume.pt / final.pt and train from scratch")
@@ -689,6 +703,12 @@ def main() -> None:
         rehearse = Rehearsal(args.init if args.rehearse == "init" else args.rehearse, args.rehearse_states,
                              args.rehearse_coef, env.obs_dim, device)
         rehearse.free_move_far = args.rehearse_free_move  # D63
+
+    teachers = None
+    if args.teach:  # D102
+        if args.active_players != 2 or args.worker_players or not (args.rollout_workers and args.workers > 1):
+            raise SystemExit("--teach needs duels and rollout workers (--workers > 1)")
+        teachers = Teachers(args.teach, len(args.pool_ckpts), env.obs_dim, device, args.teach_coef, args.teach_until)
 
     T = args.num_steps
     B = env.num_agents
@@ -878,6 +898,8 @@ def main() -> None:
             b_adv, b_ret = compute_masked_gae(
                 b_rews, b_vals, b_terms, b_masks, next_val, gamma=args.gamma, gae_lambda=args.gae_lambda
             )
+            teach_coef = teachers.coef_at(frac) if teachers is not None else 0.0
+            b_teach = teachers.targets(b_obs, torch.as_tensor(np.array(roll["opp"]), device=device), b_masks) if teach_coef > 0 else None
             policy.train()
             upd_stats = ppo_update(
                 policy,
@@ -908,7 +930,10 @@ def main() -> None:
                 kl_adapt_factor=args.kl_adapt_factor,
                 critic_only=update <= args.critic_warmup_updates,
                 rehearse=rehearse,
+                b_teach=b_teach,
+                teach_coef=teach_coef,
             )
+            upd_stats["teach_coef"] = teach_coef
             update_s = time.time() - t_upd
 
             rec: dict[str, float | int] = {
@@ -978,7 +1003,7 @@ def main() -> None:
                 summary = {k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()
                            if k in ("step", "update", "sps", "train/win", "train/kills", "train/baits", "train/punish_kills", "train/learner_return",
                                     "loss/alive_frac", "loss/approx_kl", "loss/lr", "loss/entropy",
-                                    "loss/explained_variance", "loss/v_loss", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc")}
+                                    "loss/explained_variance", "loss/v_loss", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc", "loss/teach_kl", "loss/teach_coef")}
                 print(json.dumps(summary), flush=True)
                 if "opp/win" in rec and update % 100 == 0:
                     print(json.dumps({"step": global_step, **{k: v for k, v in rec.items() if k.startswith("opp/")}}), flush=True)
