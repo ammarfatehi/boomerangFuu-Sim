@@ -741,3 +741,29 @@ T=64, MB=4096 (24.6k decisions per update) instead of T=16, MB=1024 (6.1k), cont
 - Two things changed at once: rollout length (T=16 cuts the credit window of lambda .95 short, T=64 does not) and data per update. **Queued, 10M each from L15flat_s1:**
   `long1` (T=64, 96 envs, small batch), `wide1` (T=16, 1536 envs, big batch). Then `huge1` (4x bigger again, from BIG1) vs `BIG1c` (BIG1 as it was).
 - Also queued: `BIGJ` / `SAMEJ`, big and normal batches from LABctl_s0, the net that learned Juker first (field .334, Juker .31). Do the two gains add up?
+- **Result, what in the big batch helps: the data per update, not the longer rollouts** (one seed, 10M from L15flat_s1; field sampled / greedy):
+
+  | | games x steps | pool mean 6-10M | Mick | field |
+  |---|---|---|---|---|
+  | SAME1 | 384 x 16 | .58 | .71 | .277 / .295 |
+  | long1 (longer rollouts only) | 96 x 64 | .56 | .83 | .262 / .277 |
+  | wide1 (more games only) | 1536 x 16 | .60 | .88 | .348 / .363 |
+  | BIG1 (both) | 384 x 64 | .62 | .90 | .324 / .335 |
+
+  1536 x 16 is also the fastest (5,600 decisions/s vs 5,000 and 3,100), so it is the setting for late training.
+- 4x bigger again (huge1, 98k decisions per update) vs BIG1c (BIG1 unchanged), 10M more: pool mean .64-.65 vs .63-.64. Both flat, Juker stuck at .13-.15. So batch size moved the
+  ceiling from ~.57 to ~.64 and there it stops too.
+- REVmix_s0 to the end (D98): pool mean .556, field .248 / .243 (control .295 / .304). The reverse curriculum on the mix hurts.
+
+## D100 (2026-12-22): what the net learns first decides where it stalls
+**BIGJ (LABctl_s0 + 10M, big batches): field .453 sampled / .422 greedy** (Mick .90/.92, Juker .56/.42, Ammar .50/.50, Chiraag .23/.22, Self-play A .08/.05). Best before: .363.
+- It is up on the maps where it learned Juker and on the three others (Mick .88|.93, Juker .41|.57, Ammar .49|.51). Second measurement in the training env: .52 vs Juker (323 rounds).
+- **But the big batch is not the reason:** its control SAMEJ (small batches) climbs as fast, pool mean .71 and Juker .47 at 8M (BIGJ .71 / .50 at 10M). What the two share is the
+  history: ent3_s1 (Mick) -> Juker slow start 10M -> the mix, 25M -> here.
+- Pool mean / Juker per 1M: Juker-first line .39/.54 -> .53/.35 (J15_s1, 15M) -> .57/.34 (LABctl_s0) -> .71/.47 (SAMEJ). Mick-first line .57/.2 (L15flat, M30same) flat; .64/.14 with big
+  batches, flat (BIG1c, huge1, B30big_s0).
+- This also answers D97: one net of this size **can** hold both styles (Mick .90 and Juker .5 together), so net size is not the limit either.
+- Style vs Juker: BIGJ slashes 2.5 times a round and gets 72% of its kills with the disc; Mick-first nets (ent3_s0, rev_s0) slash 37-44 times a round and die with the slash spent (91-95%).
+  ANALYSIS (medium): learning Mick alone teaches slashing all the time; the mix then never unlearns it, because calmer play loses at first.
+- One line of nets so far. **Queued on other seeds:** WDJ_s0 (J15_s0 + 20M, 1536 games), and the whole recipe from ent3_s2 and ent3_s3: jramp_s2 / s3 (Juker slow start 10M), then WDJ_s2 / s3
+  (mix 20M, 1536 games). BIGJ is being re-measured on fresh rounds on the PC, with Mick himself in the same test for scale.
