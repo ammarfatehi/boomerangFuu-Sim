@@ -463,6 +463,8 @@ def main() -> None:
                          "props up ~3 pointless slashes a round, each a 0.66 s lockout")
     ap.add_argument("--attn", type=int, default=None,
                     help="D89: N transformer blocks in which me, the enemies and the discs attend to each other (default 0, or as in --init)")
+    ap.add_argument("--memory", type=int, default=0,
+                    help="D91: attention also reads the last K stored frames, one per 133 ms (16 = 2.1 s). Needs --attn")
     ap.add_argument("--no-history", action="store_true", help="D88 experiment: hide the older frames from the actor (timers stay)")
     ap.add_argument("--oracle-actor", action="store_true",
                     help="D88 experiment: the actor also sees the critic's hidden state. Can't be deployed; shows what perfect state is worth")
@@ -557,6 +559,7 @@ def main() -> None:
         mid_mix=tuple(args.mid_mix),
         mid_lag=tuple(args.mid_lag),
         mid_temp=args.mid_temp,
+        memory=args.memory,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
         grid_feats=args.grid_feats or args.path_feats,
         path_feats=args.path_feats,

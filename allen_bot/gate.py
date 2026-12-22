@@ -30,12 +30,13 @@ def _train_side(args):
     torch.set_num_threads(1)
     from allen_bot.env import AllenVecEnv
     from allen_bot.movehold import MoveHold
-    from allen_bot.policy import AllenPolicy, ckpt_has_grid, ckpt_has_path
+    from allen_bot.policy import AllenPolicy, ckpt_has_grid, ckpt_has_path, ckpt_memory
     from allen_bot.snapshot import SnapshotPool, pool_member
 
     g, p = ckpt_has_grid(ck), ckpt_has_path(ck)
     env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2,
-                      oob_feats=True, grid_feats=g, path_feats=p, seat_swap=float(side))
+                      oob_feats=True, grid_feats=g, path_feats=p, seat_swap=float(side),
+                      memory=ckpt_memory(torch.load(ck, map_location="cpu", weights_only=True)))
     env.shaping_scale = 0.0
     pa = AllenPolicy.from_checkpoint(ck, obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim, device="cpu")
     pa.eval()

@@ -16,6 +16,8 @@ from typing import Any
 
 import numpy as np
 
+from allen_bot.memory import split_memory
+
 
 def _worker(conn, kw: dict, seed: int) -> None:
     nt = int(os.environ.get("ALLEN_WORKER_THREADS", "2"))  # opponent nets run on CPU in each worker
@@ -52,12 +54,13 @@ def _worker(conn, kw: dict, seed: int) -> None:
             from allen_bot.snapshot import SnapshotPool
 
             spec = arg
+            base = split_memory(env.obs_dim)[0]
             _nets = [c for c in spec["ckpts"] if not c.startswith("aimbot:") and c not in ("mickbot", "juker")
                      and not c.startswith("commit:")]  # scripted
             # an all-scripted pool still needs a net template (shape only): the --init checkpoint
             _src = _nets[0] if _nets else (spec.get("tmpl_ckpt") or spec.get("state"))
-            tmpl = AllenPolicy.from_checkpoint(_src, obs_dim=env.obs_dim, device="cpu", actor_only=True) if _src is not None \
-                else AllenPolicy(obs_dim=env.obs_dim)  # scripted opponents only, trained from scratch: shapes are all it gives
+            tmpl = AllenPolicy.from_checkpoint(_src, obs_dim=base, device="cpu", actor_only=True) if _src is not None \
+                else AllenPolicy(obs_dim=base)  # scripted opponents only, trained from scratch: shapes are all it gives
             pool = SnapshotPool(tmpl, "cpu", max_size=spec["max_size"], seed=seed)
             if spec["ckpts"]:
                 for ck in spec["ckpts"]:

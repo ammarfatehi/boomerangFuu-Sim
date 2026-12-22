@@ -17,6 +17,7 @@ import torch
 
 from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor
+from allen_bot.memory import split_memory
 from allen_bot.movehold import MoveHold
 
 
@@ -30,6 +31,8 @@ class ScriptOpp:
 
 
 def pool_member(ck: str, **kw):
+    if "obs_dim" in kw:  # the learner's memory (D91) is not part of its opponents' inputs
+        kw["obs_dim"] = split_memory(kw["obs_dim"])[0]
     if ck.startswith("aimbot:"):
         return ScriptOpp(ck)
     if ck == "mickbot":  # scripted mickbot seat (allen_bot/mick_pool.py)
@@ -72,6 +75,8 @@ class SnapshotPool:
     def add_net(self, net) -> None:
         """D50: add an already-built net (pool members may differ in width/depth from the learner)."""
         if not isinstance(net, ScriptOpp):
+            if net.actor_enc.mem:
+                raise NotImplementedError("a pool opponent with --memory: act_env doesn't track its past frames yet")
             net.eval()
             for p in net.parameters():
                 p.requires_grad_(False)

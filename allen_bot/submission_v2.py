@@ -58,7 +58,8 @@ try:
 except Exception:  # never let a tuning tweak break the submission
     pass
 
-from allen_bot.features import GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
+from allen_bot.memory import MEM_W
+from allen_bot.features import TOTAL_FEAT_DIM_PATH, GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
 from allen_bot.features import (
     DISC_FEAT_DIM,
     DISC_SLICE_END,
@@ -166,6 +167,10 @@ class AllenBotV2:
             self.path = self.path_w in (4, 5)
         self.move_hold = int(np.ravel(self.w.get("actor_enc.move_hold", 1.0))[0])  # D88: decisions a direction is held
         self.attn = sum(k.startswith("actor_enc.attn.blocks.") and k.endswith(".qkv.weight") for k in self.w)  # D89: transformer blocks
+        self.memory = None
+        if "actor_enc.attn.mem_pos" in self.w:  # D91
+            from allen_bot.memory import FrameMemory
+            self.memory = FrameMemory(1, self.w["actor_enc.attn.mem_pos"].shape[0])
         m = self.w.get("actor_enc.obs_mask")
         self._obs_mask = m if m is not None and (m != 1.0).any() else None
         self._zonenav = None
@@ -180,6 +185,8 @@ class AllenBotV2:
         # Re-seed per episode for strict validator determinism after reset()
         self.rng = np.random.default_rng(self.seed)
         self.fe.reset_all()
+        if self.memory is not None:
+            self.memory.reset()
         self.tick = 0
         self._hold_left = self._hold_dir = 0
         self.last = np.zeros(5, dtype=np.float32)
@@ -225,6 +232,8 @@ class AllenBotV2:
         self._map_state = None
         # Ensure fresh frame stack & tracked timers for the new round
         self.fe.reset_all()
+        if self.memory is not None:
+            self.memory.reset()
         self.tick = 0
         self._hold_left = self._hold_dir = 0
         self.last = np.zeros(5, dtype=np.float32)
@@ -289,14 +298,17 @@ class AllenBotV2:
         t = t + self._lin(p + "out", (a / a.sum(-1, keepdims=True) @ v).transpose(1, 0, 2).reshape(K, d))
         return t + self._lin(p + "ff2", _gelu_exact(self._lin(p + "ff1", self._norm(p + "n2", t))))
 
-    def _attend(self, me: np.ndarray, opp: np.ndarray, opp_e: np.ndarray, disc: np.ndarray, disc_e: np.ndarray):
+    def _attend(self, me: np.ndarray, opp: np.ndarray, opp_e: np.ndarray, disc: np.ndarray, disc_e: np.ndarray, past: np.ndarray | None):
         """D89: me, enemies and discs attend to each other (allen_bot.policy.EntityAttention)."""
         a, ie, idc = "actor_enc.attn.", np.nonzero(opp_e)[0], np.nonzero(disc_e)[0]
         t = np.concatenate([self._lin(a + "me_in", me)[None], opp[ie], disc[idc]])
+        if past is not None:
+            ok = past[:, 0] > 0.5
+            t = np.concatenate([t, self._lin(a + "mem_in", past[ok]) + self.w[a + "mem_pos"][ok]])
         for i in range(self.attn):
             t = self._block(f"{a}blocks.{i}.", t)
         opp, disc = opp.copy(), disc.copy()
-        opp[ie], disc[idc] = t[1:1 + len(ie)], t[1 + len(ie):]
+        opp[ie], disc[idc] = t[1:1 + len(ie)], t[1 + len(ie):1 + len(ie) + len(idc)]
         return me + self._lin(a + "me_out", t[0]), opp, disc
 
     @staticmethod
@@ -322,7 +334,8 @@ class AllenBotV2:
         opp_h, disc_h = self._embed("actor_enc.opp_enc", opp, opp_e), self._embed("actor_enc.disc_enc", disc, disc_e)
         me_h = _gelu_exact(self._lin("actor_enc.self_enc.0", me_env))
         if self.attn:
-            me_h, opp_h, disc_h = self._attend(me_h, opp_h, opp_e, disc_h, disc_e)
+            me_h, opp_h, disc_h = self._attend(me_h, opp_h, opp_e, disc_h, disc_e,
+                                              feat[TOTAL_FEAT_DIM_PATH:].reshape(-1, MEM_W) if self.memory else None)
         x = np.concatenate(
             [me_h, self._pool(opp_h, opp_e), self._pool(disc_h, disc_e), opp_h[:NEAR_OPP].reshape(-1), disc_h[:NEAR_DISC].reshape(-1)]
         )
@@ -373,6 +386,8 @@ class AllenBotV2:
                 else:
                     pf = self._zonenav.feats(np.zeros(1, np.int64), r1)[0][0][:4]
             feat = np.concatenate([feat, pf])
+        if self.memory is not None:
+            feat = np.concatenate([feat, self.memory.update(obs[None])[0]])
         return self.logits_from_features(feat)
 
     def _decide(self, obs: np.ndarray) -> np.ndarray:

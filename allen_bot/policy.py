@@ -50,6 +50,7 @@ from allen_bot.features import (
     OOB_SELF_START,
     OOB_OPP_START,
 )
+from allen_bot.memory import MEM_W, split_memory
 from allen_bot.privileged import (
     PRIV_DISC_DIM,
     PRIV_DISC_END,
@@ -125,8 +126,14 @@ def ckpt_obs_dim(sd_or_path) -> int:
     """Feature width a checkpoint expects (oob / grid / path)."""
     sd = torch.load(sd_or_path, map_location="cpu", weights_only=True) if isinstance(sd_or_path, str) else sd_or_path
     if ckpt_has_path(sd):
-        return TOTAL_FEAT_DIM_PATH
+        return TOTAL_FEAT_DIM_PATH + MEM_W * ckpt_memory(sd)
     return TOTAL_FEAT_DIM_GRID if ckpt_has_grid(sd) else TOTAL_FEAT_DIM_OOB
+
+
+def ckpt_memory(sd: dict) -> int:
+    """D91: how many past frames this net looks back over (0 = none)."""
+    k = "actor_enc.attn.mem_pos"
+    return int(sd[k].shape[0]) if k in sd else 0
 
 
 def ckpt_has_grid(sd_or_path) -> bool:
@@ -237,35 +244,47 @@ class AttnBlock(nn.Module):
 
 class EntityAttention(nn.Module):
     """D89 (--attn N): N transformer blocks over [me, 5 enemies, 12 discs], so each one's embedding can depend on the others
-    before they are pooled. Untrained it returns its inputs unchanged; the trunk's input size stays the same."""
+    before they are pooled. Untrained it returns its inputs unchanged; the trunk's input size stays the same.
+    D91 (--memory K): the K past frames of allen_bot.memory join the same token list."""
 
-    def __init__(self, self_w: int, emb: int, layers: int):
+    def __init__(self, self_w: int, emb: int, layers: int, memory: int = 0):
         super().__init__()
+        if memory:
+            self.mem_in, self.mem_pos = layer(MEM_W, emb, 1.0), nn.Parameter(torch.randn(memory, emb) * 0.02)
         self.me_in, self.me_out = layer(self_w, emb, 1.0), nn.Linear(emb, self_w)
         nn.init.zeros_(self.me_out.weight), nn.init.zeros_(self.me_out.bias)
         self.blocks = nn.ModuleList([AttnBlock(emb) for _ in range(layers)])
 
-    def forward(self, me: torch.Tensor, opp: torch.Tensor, opp_e: torch.Tensor, disc: torch.Tensor, disc_e: torch.Tensor):
+    def forward(self, me: torch.Tensor, opp: torch.Tensor, opp_e: torch.Tensor, disc: torch.Tensor, disc_e: torch.Tensor,
+                past: torch.Tensor | None = None):
         if opp.device.type == "cpu":  # rollouts: skip the slots that are empty in every row (a duel uses 3 of 17)
             no, nd = (int(e.any(0).nonzero().max()) + 1 if e.any() else 0 for e in (opp_e, disc_e))
         else:
             no, nd = opp.shape[1], disc.shape[1]
         ex = torch.cat([torch.ones_like(opp_e[:, :1]), opp_e[:, :no], disc_e[:, :nd]], 1)
         t = torch.cat([self.me_in(me)[:, None], opp[:, :no], disc[:, :nd]], 1)
+        if past is not None:
+            t, ex = torch.cat([t, self.mem_in(past) + self.mem_pos], 1), torch.cat([ex, past[:, :, 0] > 0.5], 1)
         for b in self.blocks:
             t = b(t, ex)
         t = t * ex.unsqueeze(-1)
-        return (me + self.me_out(t[:, 0]), torch.cat([t[:, 1:1 + no], opp[:, no:]], 1), torch.cat([t[:, 1 + no:], disc[:, nd:]], 1))
+        return (me + self.me_out(t[:, 0]), torch.cat([t[:, 1:1 + no], opp[:, no:]], 1), torch.cat([t[:, 1 + no:1 + no + nd], disc[:, nd:]], 1))
 
 
 class EntityTrunk(nn.Module):
     """The part both encoders share: embed me / enemies / discs, let them attend to each other (optional), pool."""
 
-    def entities(self, me, opp, opp_e, disc, disc_e) -> torch.Tensor:
+    def add_attention(self, self_w: int, emb: int, attn: int) -> None:
+        if self.mem and not attn:
+            raise ValueError("--memory needs --attn: the past frames are only read by attention")
+        self.attn = EntityAttention(self_w, emb, attn, self.mem) if attn else None
+
+    def entities(self, me, opp, opp_e, disc, disc_e, obs) -> torch.Tensor:
         B = me.shape[0]
+        past = obs[:, self.base_dim:].reshape(B, self.mem, MEM_W) if self.mem else None
         me_h, opp_h, disc_h = self.self_enc(me), self.opp_enc.embed(opp, opp_e), self.disc_enc.embed(disc, disc_e)
         if self.attn is not None:
-            me_h, opp_h, disc_h = self.attn(me_h, opp_h, opp_e, disc_h, disc_e)
+            me_h, opp_h, disc_h = self.attn(me_h, opp_h, opp_e, disc_h, disc_e, past)
         return torch.cat([me_h, EntityEncoder.pool(opp_h, opp_e), EntityEncoder.pool(disc_h, disc_e),
                           opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
 
@@ -277,6 +296,8 @@ class ObsV2Encoder(EntityTrunk):
                  self_w: int = SELF_W, depth: int = DEPTH, attn: int = 0):
         super().__init__()
         self.obs_dim = obs_dim
+        obs_dim, self.mem = split_memory(obs_dim)  # D91: past frames come last
+        self.base_dim = obs_dim
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
         self.oob = False
         self.grid = False
@@ -298,7 +319,7 @@ class ObsV2Encoder(EntityTrunk):
         self.opp_enc = EntityEncoder(opp_in, emb)
         self.disc_enc = EntityEncoder(disc_in, emb)
         self.self_enc = nn.Sequential(layer(self_in, self_w), nn.GELU())
-        self.attn = EntityAttention(self_w, emb, attn) if attn else None
+        self.add_attention(self_w, emb, attn)
         trunk_in = self_w + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
         if self.grid:  # D51: grid embedding is the LAST trunk input (zero columns on warm start)
             self.grid_enc = GridEncoder()
@@ -332,7 +353,7 @@ class ObsV2Encoder(EntityTrunk):
                 me_env = torch.cat([me_env, obs[:, OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]], dim=-1)
                 opp = torch.cat([opp, obs[:, OOB_OPP_START:TOTAL_FEAT_DIM_OOB].reshape(B, N_OPP, OOB_OPP_W)], dim=-1)
 
-        x = self.entities(me_env, opp, opp_exists, disc, disc_exists)
+        x = self.entities(me_env, opp, opp_exists, disc, disc_exists, obs)
         if self.grid:
             x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_])], dim=-1)
         if self.path:
@@ -364,6 +385,8 @@ class PrivilegedObsV2Encoder(EntityTrunk):
         # no conv backward for the critic); "none" = no map grid (privileged state only)
         self.grid_mode = grid_mode
         self.obs_dim = obs_dim
+        obs_dim, self.mem = split_memory(obs_dim)
+        self.base_dim = obs_dim
         self.priv_dim = priv_dim
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
         self.oob = False
@@ -388,7 +411,7 @@ class PrivilegedObsV2Encoder(EntityTrunk):
         self.opp_enc = EntityEncoder(opp_in, emb)
         self.disc_enc = EntityEncoder(disc_in, emb)
         self.self_enc = nn.Sequential(layer(self_in, self_w), nn.GELU())
-        self.attn = EntityAttention(self_w, emb, attn) if attn else None
+        self.add_attention(self_w, emb, attn)
         trunk_in = self_w + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
         self.grid = self.grid and grid_mode != "none"
         if self.grid:  # D51: grid embedding is the LAST trunk input (zero columns on warm start)
@@ -430,7 +453,7 @@ class PrivilegedObsV2Encoder(EntityTrunk):
             me_cat = torch.cat([me_cat, obs[:, OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]], dim=-1)
             opp_cat = torch.cat([opp_cat, obs[:, OOB_OPP_START:TOTAL_FEAT_DIM_OOB].reshape(B, N_OPP, OOB_OPP_W)], dim=-1)
 
-        x = self.entities(me_cat, opp_cat, opp_exists, disc_cat, disc_exists)
+        x = self.entities(me_cat, opp_cat, opp_exists, disc_cat, disc_exists, obs)
         if self.grid:
             x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_]) if grid_emb is None else grid_emb], dim=-1)
         if self.path:

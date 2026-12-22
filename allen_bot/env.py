@@ -91,6 +91,7 @@ class AllenVecEnv:
         mid_mix: tuple[float, float, float] = (0.5, 0.2, 0.3),
         mid_lag: tuple[float, float] = (0.3, 2.0),
         mid_temp: float = 1.0,
+        memory: int = 0,
     ) -> None:
         self.active_players = int(active_players)
         const, jsons, self.arena_wh = load_world()
@@ -150,6 +151,13 @@ class AllenVecEnv:
             self.path_feats = bool(path_feats)
             if path_feats:
                 self.obs_dim += PATH_DIM
+        self.memory = None
+        if memory:  # D91: K past frames, after everything else
+            if not path_feats or mid_starts > 0:
+                raise ValueError("memory needs path_feats, and doesn't know the past of a round that starts midway (mid_starts)")
+            from allen_bot.memory import MEM_W, FrameMemory
+            self.memory = FrameMemory(self.num_agents, memory)
+            self.obs_dim += memory * MEM_W
         self.fast = None  # D85: Rust grid + route inputs (ALLEN_FAST_FEATS=0 -> numpy reference)
         if self.mapgrid is not None:
             from allen_bot import fastfeat
@@ -312,6 +320,10 @@ class AllenVecEnv:
             self._zone_act = ((pf[:, 0] > 0.5) & (d != 0.0)).reshape(self.N, self.L) if self.bias_dir else (pf[:, 0] > 0.5).reshape(self.N, self.L)
             if self.path_feats:
                 self._feat_obs = np.concatenate([self._feat_obs, pf], -1)
+        if self.memory is not None:
+            if reset_mask is not None:
+                self.memory.reset(reset_mask)
+            self._feat_obs = np.concatenate([self._feat_obs, self.memory.update(raw, self.alive.reshape(-1))], -1)
         return self._feat_obs
 
     def path_for(self, s0: int, s1: int, alive: np.ndarray):

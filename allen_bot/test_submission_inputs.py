@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 
 from allen_bot.policy import AllenPolicy
@@ -24,18 +25,20 @@ def _map_state(env, e: int, dyn) -> dict:
             "broken_prop_ids": [p["id"] for i, p in enumerate(mi.get("breakable_props", [])) if pb[i] > 0.5]}
 
 
-def test_all_inputs_match_training_env(monkeypatch):
+@pytest.mark.parametrize("memory", [0, 16])  # D91: with and without the past frames
+def test_all_inputs_match_training_env(monkeypatch, memory):
     monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
     from allen_bot.env import AllenVecEnv
 
     N = 12
     env = AllenVecEnv(num_envs=N, learner_seats=1, active_players=2, seed=21, obs_version=2, frame_skip=2, oob_feats=True,
-                      grid_feats=True, path_feats=True, bias_dir=True, sd_curriculum=(0.7, 1.0, 5.0))
+                      grid_feats=True, path_feats=True, bias_dir=True, sd_curriculum=(0.7, 1.0, 5.0), memory=memory)
     with tempfile.TemporaryDirectory() as td:
         pt, npz = Path(td) / "a.pt", Path(td) / "a.npz"
-        torch.save(AllenPolicy(obs_dim=env.obs_dim).state_dict(), pt)
+        torch.save(AllenPolicy(obs_dim=env.obs_dim, attn=int(memory > 0)).state_dict(), pt)
         export(str(pt), str(npz))
         bots = [AllenBotV2(weights_path=npz) for _ in range(N)]
+    assert (bots[0].memory is not None) == bool(memory) and env.obs_dim == 2522 + memory * 49
     seen: dict = {}
 
     def grab(self, feat):
