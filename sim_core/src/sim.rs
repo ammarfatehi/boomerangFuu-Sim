@@ -8859,7 +8859,7 @@ mod tests {
         let mut we = make_world(make_arena("[]", "[]", "[]", "[]"), 2);
         place_player(&mut we, 0, -10.0, 0.0, 0.0);
         place_player(&mut we, 1, -2.5, 0.0, 0.0);
-        we.books[0] = PowerUpBook {
+        we.books[0] = crate::state::PowerUpBook {
             active: true,
             id: 1,
             x: 2.0,
