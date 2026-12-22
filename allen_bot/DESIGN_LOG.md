@@ -619,3 +619,32 @@ from-scratch mixed net gets another 5M on the mix, so both have 10M in total.
 - dsolo_s0 (D73 only) field .216 / .200; mixtmore_s0 (mix from scratch, 10M) .180 / .193; balmem_s1 vs the pool: Mick .82, other five .43.
 - Queued, 15M each, six maps, time shares Mick 27%, Juker 27%, D73 27%, older nets 6.7% each: L15ramp_s0, L15flat_s0 (no ramp),
   L15mem_s0 (ramp + attention + memory). ramp_s1 was stopped early and mixr_s0 dropped to make room.
+
+## D95 (2026-12-22): the slow start is not reliable; more maps and longer runs are what moved the field score
+- **Slow start, second seed failed.** jramp_s1 (Juker only, 5M from ent3_s1): .12 in training, .09 at full speed in a separate test (231 rounds);
+  jramp_s0 in the same test: .55 (251 rounds). So one of two seeds.
+- **Why:** beating a slowed Juker is not the same skill. Win rate by how late Juker acts (3 trained maps, 173-254 rounds each):
+
+  | Net | 15 ticks | 5 ticks | full speed |
+  |---|---|---|---|
+  | jramp_s0 | .72 | .71 | .55 |
+  | jramp_s1 | .75 | .51 | .09 |
+
+  s1 threw 1-2 times a round and died unarmed in 53% of its losses at 5 ticks; that style stops paying at full speed. s0 kept its disc and won 95% by
+  slash. s1 ended at 3.9 ticks late, s0 at 1.0, so s1 may only be slower: jramp_s1b (5M more, starting 5 ticks late) decides.
+- **What jramp_s0 learned is tied to the map** (field test, both modes): Juker .77 rooms, .52 enclosed, .50 temple, .32 pinball, .28 maze, .07 square.
+- **In the 15M six-map mix the slow start is a trade, not a gain:**
+
+  | Run | Field sampled / greedy | Mick | Juker | Ammar | Chiraag | Self-play A |
+  |---|---|---|---|---|---|---|
+  | L15flat_s0 (no slow start) | .294 / .311 | .75/.78 | .14/.13 | .29/.30 | .17/.23 | .12/.12 |
+  | L15ramp_s0 (slow start) | .284 / .300 | .62/.65 | .22/.26 | .33/.29 | .08/.16 | .16/.13 |
+  | bal6_s0 (no slow start, 5M) | .263 / .291 | .74/.78 | .12/.15 | .20/.25 | .14/.20 | .10/.09 |
+
+  240 rounds per opponent and mode, so about +-.012 on a mean from round luck alone, plus seed differences (~.02 between earlier pairs). L15flat and
+  L15ramp are a tie. One seed each.
+- **What moved the field score so far:** three maps -> six (+.04 to +.06), 5M -> 15M (+.02 to +.03, within noise for one seed). Win rates in the pool were
+  still rising slowly at 15M for Mick (.70 -> .73) and D73 (.34 -> .35) without the slow start; Juker stayed at ~.20.
+- `lose.py` had silently played all default maps when `ALLEN_ARENAS` was unset (jramp_s0 .22 instead of .55); it now refuses to run without it.
+- Queued: M30same_s0 (L15flat_s0 + 15M, same pool) against M30var_s0 (same, but the three old nets replaced by L15flat, L15ramp, jramp_s0 and
+  mixtmore_s0 at 40% of the time): more practice or more variety? Then jramp_s1b and L15flat_s1 (second seed).
