@@ -767,3 +767,26 @@ T=64, MB=4096 (24.6k decisions per update) instead of T=16, MB=1024 (6.1k), cont
   ANALYSIS (medium): learning Mick alone teaches slashing all the time; the mix then never unlearns it, because calmer play loses at first.
 - One line of nets so far. **Queued on other seeds:** WDJ_s0 (J15_s0 + 20M, 1536 games), and the whole recipe from ent3_s2 and ent3_s3: jramp_s2 / s3 (Juker slow start 10M), then WDJ_s2 / s3
   (mix 20M, 1536 games). BIGJ is being re-measured on fresh rounds on the PC, with Mick himself in the same test for scale.
+- **Re-measured on fresh rounds (PC, seed 777001, sampled): BIGJ .394** (Mick .89, Juker .45, Ammar .43, Chiraag .14, Self-play A .06), LABctl_s0 .303. So the .453 was a lucky draw;
+  two draws average .42. SAMEJ (small batches): .421 / .408, pool mean .739 at 10M (BIGJ .687). Mick-first with big batches: BIG1c .337 / .365, huge1 .339 / .332.
+- **Second line works too:** WDJ_s0 (from J15_s0) at 13M: Mick .88, Juker .26 -> .48, still running. It still slashed 21 times a round when it started, so a calm style is not required, the
+  Juker lesson is. The slow start has now worked on all four seeds (jramp_s2 .40 at 8M, jramp_s3 .71 at 6M, running).
+
+## D101 (2026-12-22): stuck in a habit, or unable to learn?
+Allen's question: what does research say about the first lesson deciding where a net stalls? Two different problems are described:
+- **The net gets stiff** (primacy bias, Nikishin 2022; plasticity loss, for PPO Juliani & Ash 2024). Fixes: reset layers, pull weights towards their start, or teach a fresh copy (ITER, Igl 2021;
+  generations in XLand, DeepMind 2021).
+- **The net is stuck in a good-enough strategy.** Fixes: a population or league of opponents (AlphaStar, Quake CTF, Blade & Soul with three styles), rewarding new strategies (RSPO).
+
+**Probe** (`plast.py`, `heads.py` on the Mac; 4,021 positions of SAMEJ vs Mick and Juker; a copy of each net learns to act like SAMEJ, only as a probe):
+
+| | dead units | feature rank | gap after 100 / 300 steps | gives SAMEJ's slash choice < 1% |
+|---|---|---|---|---|
+| fresh net | 4% | 232 | 1.57 / .91 | |
+| ent3_s1 (Mick only, 5M) | 8% | 212 | 1.52 / .90 | 25% |
+| stuck: M30same_s0, BIG1c, huge1 | 15-19% | 167-193 | 1.69-1.91 / 1.16-1.17 | 40-52% |
+| Juker-first, before it took off: J15_s0, LABctl_s0 | 16-23% | 121-154 | 2.24, 1.19 / 1.22, .83 | 1-5% |
+
+- Dead units and rank do not explain it: the nets that kept improving have as many or more dead units and a lower rank.
+- The stuck nets can learn the better play, a bit more slowly than a fresh net (~28% more gap left after 300 steps). What sets them apart is that they are sure of the wrong button: in about
+  half of the positions they give the better slash choice under 1%, so PPO almost never tries it. Habit first, some stiffness second (ANALYSIS, medium-high).
