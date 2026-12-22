@@ -133,7 +133,11 @@
       ],
       "tag": "perimeter_pot",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pivot": [
+        14.883790545339751,
+        -14.832530496877407
+      ]
     },
     {
       "type": "polygon",

@@ -70,7 +70,11 @@
       ],
       "tag": "crate",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pivot": [
+        11.4604541421178,
+        -8.914320747131065
+      ]
     },
     {
       "type": "polygon",
@@ -110,7 +114,11 @@
       ],
       "tag": "pot",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pivot": [
+        13.471160651740949,
+        -0.5525094301716273
+      ]
     },
     {
       "type": "polygon",
@@ -150,7 +158,11 @@
       ],
       "tag": "pot",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pivot": [
+        -13.869883741775734,
+        4.659374767568711
+      ]
     },
     {
       "type": "polygon",

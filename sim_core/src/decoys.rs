@@ -297,8 +297,8 @@ impl SimWorld {
         let p = &self.decoys[o].body;
         let a = self.interp_factor.clamp(0.0, 1.0);
         let (x, y) = (p.prev_x + (p.x - p.prev_x) * a, p.prev_y + (p.y - p.prev_y) * a);
-        let out = !(self.arena.allow_oob && !self.sd_shrink_started) && (x <= b.min_x || x >= b.max_x || y <= b.min_y || y >= b.max_y);
-        let shrinking = self.sd_shrinking;
+        let out = !(self.arena.allow_oob && !self.shrink_begun()) && (x <= b.min_x || x >= b.max_x || y <= b.min_y || y >= b.max_y);
+        let shrinking = self.sd_shrinking && self.shrink_begun();
         let p = &mut self.decoys[o].body;
         if !out {
             p.oob_timer = 0.0;

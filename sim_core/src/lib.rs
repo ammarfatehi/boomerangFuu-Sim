@@ -800,7 +800,16 @@ impl SimCore {
                 "lunge_dir_x" => p.lunge_dir_x = v.extract()?,
                 "lunge_dir_y" => p.lunge_dir_y = v.extract()?,
                 "stop_lunge_on_hazards" => p.stop_lunge_on_hazards = v.extract()?,
-                "stun_timer" => p.stun_timer = v.extract()?,
+                "stun_timer" => {
+                    p.stun_timer = v.extract()?;
+                    (p.stun_elapsed, p.stun_total) = (0.0, p.stun_timer);
+                }
+                "stun_clock" => {
+                    // (stunTimer, pushStunDuration) as the game holds them
+                    (p.stun_elapsed, p.stun_total) = v.extract()?;
+                    p.stun_timer = (p.stun_total - p.stun_elapsed).max(1e-7);
+                    p.stun_over = p.stun_elapsed >= p.stun_total;
+                }
                 "stun_over" => p.stun_over = v.extract()?,
                 "stunned_dir_x" => p.stunned_dir_x = v.extract()?,
                 "stunned_dir_y" => p.stunned_dir_y = v.extract()?,
@@ -972,6 +981,10 @@ impl SimCore {
                 "teleport_lock" => p.teleport_lock = v.extract()?,
                 "late_attack" => p.late_attack = v.extract()?,
                 "input_mag" => p.input_mag = v.extract()?,
+                "fixed_move" => {
+                    p.fixed_move = v.extract()?;
+                    p.input_mag = p.fixed_move.0.hypot(p.fixed_move.1);
+                }
                 "is_disguised" => p.is_disguised = v.extract()?,
                 "disguise_timer" => p.disguise_timer = v.extract()?,
                 "aim_rot_queue" => {
@@ -1215,7 +1228,7 @@ impl SimCore {
 
     /// Parity harness: replay recorded Box2D trigger callback order and Disc.FixedUpdate order
     /// for the upcoming step (consumed and cleared inside step()).
-    #[pyo3(signature = (player_order=None, parry_before_slash_mask=0, slash_before_parry_mask=0, disc_order=None, switch_after_clash_mask=0))]
+    #[pyo3(signature = (player_order=None, parry_before_slash_mask=0, slash_before_parry_mask=0, disc_order=None, switch_after_clash_mask=0, parry_before_dmg_mask=0, catch_before_parry_mask=0, catch_before_death_mask=0, charge_before_parry_mask=0))]
     fn debug_set_callback_order(
         &mut self,
         player_order: Option<Vec<u8>>,
@@ -1223,8 +1236,16 @@ impl SimCore {
         slash_before_parry_mask: u8,
         disc_order: Option<Vec<u32>>,
         switch_after_clash_mask: u8,
+        parry_before_dmg_mask: u8,
+        catch_before_parry_mask: u8,
+        catch_before_death_mask: u8,
+        charge_before_parry_mask: u8,
     ) {
         self.world.debug_switch_after_clash_mask = switch_after_clash_mask;
+        self.world.debug_parry_before_dmg_mask = parry_before_dmg_mask;
+        self.world.debug_catch_before_parry_mask = catch_before_parry_mask;
+        self.world.debug_catch_before_death_mask = catch_before_death_mask;
+        self.world.debug_charge_before_parry_mask = charge_before_parry_mask;
         self.world.debug_trigger_player_order = player_order.and_then(|v| {
             if v.len() == NUM_PLAYERS {
                 let mut arr = [0u8; NUM_PLAYERS];
@@ -1545,6 +1566,7 @@ impl SimCore {
                     b.throw_strength = v.extract()?;
                     saw_throw_strength = true;
                 }
+                "dz_wu" => b.dz_wu = v.extract()?,
                 "homing_radius" => {
                     b.homing_radius = v.extract()?;
                     saw_homing_radius = true;
@@ -1621,7 +1643,9 @@ impl SimCore {
         self.world.boomerangs[slot] = Boomerang {
             floor: None,
             floor_touch: 0,
+            floor_order: crate::movers::NO_FLOORS,
             parry_tick: None,
+            dz_wu: crate::state::DISC_DZ_THROWN_WU,
             teleport_lock: 0,
             active: true,
             id,

@@ -71,6 +71,16 @@ export type BiomeId =
   | 'volcano'
   | (string & {});
 
+/** A floor that moves or drops, with the arena indices of everything riding on it. */
+export interface FloorParts {
+  floors: number[];
+  walls: number[];
+  props: number[];
+  portals?: number[];
+  x: number;
+  y: number;
+}
+
 export interface ArenaData {
   id: string;
   name: string;
@@ -90,6 +100,10 @@ export interface ArenaData {
   biome?: BiomeId;
   /** Sliding walls: `wall_index` into solid_walls; the frame's `moving_walls` gives each one's live centre. */
   moving_walls?: { wall_index: number; positions: Point2D[] }[];
+  /** Turning walls (whisk, turnstile, washer) and the point they turn about. */
+  rotators?: { wall_index: number; cx: number; cy: number }[];
+  moving_floors?: FloorParts[];
+  falling?: { tiles: FloorParts[] };
   /** Pressure switches (hit by a slash or disc) that toggle the moving walls. */
   switches?: { x: number; y: number; up_x: number; up_y: number; shape: ArenaShape; cooldown: number; targets: number[] }[];
   /** Teleportal gates: entering one shape puts you at the other's exit. */
@@ -177,6 +191,22 @@ export interface PlayerSnapshot {
   shield: boolean;
   powerups: string[];
   kills: number;
+  /** Disguise powerup: shown as a piece of scenery. */
+  disguised?: boolean;
+}
+
+/** The running copy the Decoy powerup leaves behind. */
+export interface DecoySnapshot {
+  owner_id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: number;
+  dashing: boolean;
+  is_falling: boolean;
+  fall_timer: number;
+  boomerangs_held: number;
 }
 
 export interface BoomerangSnapshot {
@@ -239,6 +269,12 @@ export interface FrameSnapshot {
   events: SimEvent[];
   /** Live centre of each sliding wall (same order as arena.moving_walls). */
   moving_walls?: { wall_index: number; x: number; y: number; state?: string }[];
+  /** Pose of each arena.rotators / moving_floors entry; `angle` is radians since the stored pose. */
+  rotators?: { wall_index: number; x: number; y: number; angle: number }[];
+  moving_floors?: { x: number; y: number; angle: number }[];
+  /** [phase, seconds in it] per arena.falling.tiles entry: 0 still, 1 shaking, 2 dropping, 3 gone. */
+  falling_tiles?: [number, number][];
+  decoys?: DecoySnapshot[];
   /** Seconds left on each switch's re-trigger cooldown (> 0 right after it was hit). */
   switch_cooldowns?: number[];
 }

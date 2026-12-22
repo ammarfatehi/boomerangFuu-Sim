@@ -153,7 +153,9 @@ pub struct Player {
     pub late_attack: bool,
     /// Parity: this frame's swing started in a physics callback: its collider is not in this tick's casts yet.
     pub callback_swing: bool,
-    /// |PlayerInput.inputMove| of the last Update.
+    /// Actor.inputMove: the stick as of the player's last FixedUpdate (Player.cs:1106), and its length. A dash
+    /// or a throw release in the next Update goes by this one, not by that frame's stick.
+    pub fixed_move: (f32, f32),
     pub input_mag: f32,
     /// Extra factor on the walking force (a decoy of a MoveFaster player).
     pub walk_mult: f32,
@@ -184,6 +186,9 @@ pub struct Player {
     pub stun_timer: f32,
     /// Actor.CooldownStun: the stun timer reached its duration; IsStunned clears next Update.
     pub stun_over: bool,
+    /// The game's own stunTimer (counts up) and pushStunDuration; stun_timer is what is left of them.
+    pub stun_elapsed: f32,
+    pub stun_total: f32,
     pub stunned_dir_x: f32,
     pub stunned_dir_y: f32,
     pub aim_move_lag: f32,
@@ -287,6 +292,8 @@ pub struct Player {
     pub floor: Option<u8>,
     /// Moving floors touched in the last physics step: OnTriggerStay2D starts one step after the touch.
     pub floor_touch: u16,
+    /// The same floors in the order they were first touched (u8::MAX: none).
+    pub floor_order: [u8; 8],
     /// switches already flipped by the current slash (OnTriggerEnter fires once)
     pub slash_switch_mask: u8,
     /// collider touched a teleportal trigger at the end of the last tick (OnTriggerEnter2D fires
@@ -363,6 +370,7 @@ impl Player {
             refused_press: false,
             late_attack: false,
             callback_swing: false,
+            fixed_move: (0.0, 0.0),
             input_mag: 0.0,
             walk_mult: 1.0,
             is_disguised: false,
@@ -382,6 +390,8 @@ impl Player {
             can_rotate: true,
             can_dash: true,
             stun_timer: 0.0,
+            stun_elapsed: 0.0,
+            stun_total: 0.0,
             stun_over: false,
             stunned_dir_x: fx,
             stunned_dir_y: fy,
@@ -457,6 +467,7 @@ impl Player {
             teleport_lock: 0,
             floor: None,
             floor_touch: 0,
+            floor_order: crate::movers::NO_FLOORS,
             slash_switch_mask: 0,
             portal_touch: false,
             teleport_forget: None,
@@ -624,6 +635,9 @@ impl BoomerangState {
     }
 }
 
+pub const DISC_DZ_THROWN_WU: f32 = 0.5;
+pub const DISC_DZ_DROPPED_WU: f32 = 0.75;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Boomerang {
     pub active: bool,
@@ -677,9 +691,14 @@ pub struct Boomerang {
     pub floor: Option<u8>,
     /// Moving floors touched in the last physics step: OnTriggerStay2D starts one step after the touch.
     pub floor_touch: u16,
+    /// The same floors in the order they were first touched (u8::MAX: none).
+    pub floor_order: [u8; 8],
     /// SimWorld.tick of the last melee parry (Projectile.DisableColliderForOneFrame, ~0.02 s):
     /// no owner catch on the parry tick, a swept-only catch the tick after, none the next.
     pub parry_tick: Option<u32>,
+    /// Height between this disc and a player (wu). A thrown disc lies at z -0.75, a dropped one at -1.0
+    /// (DropDisc adds the player's own -0.25): directions normalized in 3D differ (r62_LevelMaze t212).
+    pub dz_wu: f32,
     pub spawned_this_tick: bool,
     pub time_scaler: f32,
     pub public_timer: f32,
@@ -740,7 +759,9 @@ impl Boomerang {
             teleport_lock: 0,
             floor: None,
             floor_touch: 0,
+            floor_order: crate::movers::NO_FLOORS,
             parry_tick: None,
+            dz_wu: DISC_DZ_THROWN_WU,
             spawned_this_tick: false,
             time_scaler: 1.0,
             public_timer: 0.0,
@@ -1003,6 +1024,14 @@ pub struct SimWorld {
     /// Parity-only per-step Box2D callback / Disc.FixedUpdate order overrides (cleared each step).
     pub debug_trigger_player_order: Option<[u8; NUM_PLAYERS]>,
     pub debug_parry_before_slash_mask: u8,
+    /// Recorded this step: the player's sword met the disc before the disc met the player.
+    pub debug_parry_before_dmg_mask: u8,
+    /// Swordsmen whose shield touched the disc first, which let its owner catch it before the sword got to it.
+    pub debug_catch_before_parry_mask: u8,
+    /// Owners who caught their disc before a sword killed them in the same step.
+    pub debug_catch_before_death_mask: u8,
+    /// Swordsmen whose own disc was charged by the touch before their parry looked at it.
+    pub debug_charge_before_parry_mask: u8,
     pub debug_slash_before_parry_mask: u8,
     /// Bit per player whose melee Switch trigger callback ran after its clash callback.
     pub debug_switch_after_clash_mask: u8,
@@ -1027,6 +1056,8 @@ pub struct SimWorld {
     pub keeper_time: f32,
     /// A disc squish pushed this tick: Physics2D.SyncTransforms ran (post-move wall poses).
     pub disc_synced: bool,
+    /// Collider position of a disc pushed out of a wall by Projectile.Init, until its first own step (sim.rs disc_init_squish).
+    pub disc_col: [Option<(f32, f32)>; MAX_BOOMERANGS],
     /// Inside the phase-1c Box2D callback passes (they land before this tick's Update).
     pub in_callback_phase: bool,
     /// Running the FixedUpdate part of a step, after that frame's Update.
@@ -1047,6 +1078,8 @@ pub struct SimWorld {
     pub disc_portal_touch: [bool; MAX_BOOMERANGS],
     /// Per disc slot: Movement.Squished (Disc.cs:798-812), pinned by a moving wall.
     pub disc_squished: [bool; MAX_BOOMERANGS],
+    /// Discs that had no owner when the tick began (pickup triggers of the last physics step).
+    pub disc_public_at_start: [bool; MAX_BOOMERANGS],
     /// Per disc slot: players whose ShieldCollider its trigger touched at the end of the last step.
     pub disc_shield_touch: [u8; MAX_BOOMERANGS],
     /// Shields each disc's last swept cast hit (Projectile.collisionsThisFrame).
@@ -1149,6 +1182,10 @@ impl SimWorld {
             continue_after_done: false,
             debug_trigger_player_order: None,
             debug_parry_before_slash_mask: 0,
+            debug_parry_before_dmg_mask: 0,
+            debug_catch_before_parry_mask: 0,
+            debug_catch_before_death_mask: 0,
+            debug_charge_before_parry_mask: 0,
             debug_slash_before_parry_mask: 0,
             debug_switch_after_clash_mask: 0,
             debug_invuln_sync: [0; NUM_PLAYERS],
@@ -1163,6 +1200,7 @@ impl SimWorld {
             switch_cd: Vec::new(),
             keeper_time: 600.0,
             disc_synced: false,
+            disc_col: [None; MAX_BOOMERANGS],
             in_callback_phase: false,
             in_fixed_phase: false,
             disc_parry_in_callback: [false; MAX_BOOMERANGS],
@@ -1172,6 +1210,7 @@ impl SimWorld {
             debug_prop_hint: [(0.0, 0.0); NUM_PLAYERS],
             disc_portal_touch: [false; MAX_BOOMERANGS],
             disc_squished: [false; MAX_BOOMERANGS],
+            disc_public_at_start: [false; MAX_BOOMERANGS],
             disc_shield_touch: [0; MAX_BOOMERANGS],
             disc_cast_shield: [0; MAX_BOOMERANGS],
             debug_stale_return_dirs: Vec::new(),

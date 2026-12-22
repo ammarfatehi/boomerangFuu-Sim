@@ -263,7 +263,7 @@ def bridge_moving_walls(
         if k in spin:
             continue
         pos = m.get("pos", (0.0, 0.0))
-        x, y = converter._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd)
+        x, y = live_geometry.wall_center(converter.arena_dict, k, *converter._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd))
         moving.append(
             {
                 "wall_index": _nearest_moving_wall(map_info, x, y),

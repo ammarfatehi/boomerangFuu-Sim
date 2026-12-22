@@ -418,7 +418,7 @@
       "type": "circle",
       "cx": 14.980633401686033,
       "cy": 21.588061061745268,
-      "radius": 0.7659918277226381,
+      "radius": 0.8662994588744588,
       "tag": "stone_wall",
       "is_interactive": true,
       "is_oob": false,
@@ -910,5 +910,6 @@
     }
   ],
   "allow_oob": true,
-  "is_cloud": true
+  "is_cloud": true,
+  "parent_creep": 6.45e-07
 }

@@ -42,6 +42,8 @@ pub struct FloorState {
     pub move_dur: f32,
     pub new_move_dur: f32,
     pub vel: (f32, f32),
+    /// How far this step turned it (rad).
+    pub turn: f32,
     pub moving: bool,
 }
 
@@ -62,6 +64,8 @@ pub struct FallingState {
     pub timer: f32,
     /// Level.isFallingApart: cleared once at most one player stands.
     pub active: bool,
+    /// Every other frame a warning tile jumps to a new random spot (FallingFloor.shakeTimer).
+    pub shake_odd: bool,
 }
 
 /// Seconds from GameManager.PrepareRound (floors start) to GO: fixed part + per spawning player.
@@ -70,6 +74,8 @@ pub const PRE_GO_PER_PLAYER_S: f32 = 0.4;
 
 const TILE_WARNING_S: f32 = 2.0;
 const TILE_FALL_S: f32 = 0.75;
+/// FallingFloor.Update: a warning tile, with the walls and crates on it, sits up to this far off (wu, each axis).
+const TILE_SHAKE_WU: f32 = 0.2;
 /// Level.Update stops dropping tiles when this few are left.
 const TILES_KEPT: usize = 6;
 
@@ -122,6 +128,28 @@ pub enum MoverRef {
     Rotate(usize),
 }
 
+/// No floors touched, for `floor_order`.
+pub const NO_FLOORS: [u8; 8] = [u8::MAX; 8];
+
+/// Keep the floors of `keep` in the order they were first touched and add those of `add` at the end.
+fn touch_order(order: &mut [u8; 8], keep: u16, add: u16) {
+    let mut out = NO_FLOORS;
+    let mut n = 0;
+    for &k in order.iter().filter(|&&k| k != u8::MAX) {
+        if keep & (1 << k) != 0 {
+            out[n] = k;
+            n += 1;
+        }
+    }
+    for k in 0..16u8 {
+        if add & (1 << k) != 0 && !out[..n].contains(&k) && n < out.len() {
+            out[n] = k;
+            n += 1;
+        }
+    }
+    *order = out;
+}
+
 impl SimWorld {
     // ------------------------------------------------------------------ setup
     /// Level load: every moving part back at the pose the level loads with.
@@ -154,6 +182,7 @@ impl SimWorld {
                 move_dur: f.dur_min,
                 new_move_dur: f.dur_min,
                 vel: (0.0, 0.0),
+                turn: 0.0,
                 moving: false,
             })
             .collect();
@@ -177,6 +206,7 @@ impl SimWorld {
                 playlist: order,
                 timer: fall.interval,
                 active: true,
+                shake_odd: false,
             };
         }
         // Undo last round's poses and fallen tiles.
@@ -230,6 +260,17 @@ impl SimWorld {
             return Some(MoverRef::Slide(i));
         }
         self.arena.rotators.iter().position(|r| r.wall_index == wi).map(MoverRef::Rotate)
+    }
+
+    /// How fast wall `wi` travels. Box2D takes a collider out of its tree and puts it back as it moves, and a
+    /// query lists the latest arrival first: of two walls at one height the faster comes first (r58_LevelIsland t503, t539).
+    pub fn wall_speed(&self, wi: usize) -> f32 {
+        match self.mover_of_wall(wi) {
+            Some(MoverRef::Slide(i)) if self.moving_walls[i].phase == crate::state::WallPhase::Moving => {
+                self.moving_walls[i].vel.0.hypot(self.moving_walls[i].vel.1)
+            }
+            _ => 0.0,
+        }
     }
 
     // ------------------------------------------------------------------ spinning obstacles
@@ -407,6 +448,7 @@ impl SimWorld {
             let st = &mut self.floors[i];
             st.vel = ((st.x - ox) / dt, (st.y - oy) / dt);
             let (nx, ny, turn) = (st.x, st.y, (st.rot - orot).to_radians());
+            st.turn = turn;
             let (sn, cs) = turn.sin_cos();
             let carry = |x: f32, y: f32| -> (f32, f32) {
                 if turn == 0.0 {
@@ -514,6 +556,13 @@ impl SimWorld {
                 }
             }
             self.players[idx].floor_touch = mask;
+            // which touch is older isn't recorded: the floor a player rides is normally the first
+            let mut order = NO_FLOORS;
+            let ride = self.players[idx].floor;
+            for k in ride.into_iter().chain((0..self.floors.len() as u8).filter(|&k| Some(k) != ride)) {
+                touch_order(&mut order, mask, 1 << k);
+            }
+            self.players[idx].floor_order = order;
         }
         for b in &mut self.boomerangs {
             b.floor_touch = u16::MAX;
@@ -537,24 +586,26 @@ impl SimWorld {
             let (x, y) = (self.players[idx].x, self.players[idx].y);
             let before = self.players[idx].floor_touch;
             self.players[idx].floor_touch = self.floors_touched(x, y, pr + skin);
-            match self.players[idx].floor {
-                Some(f) => {
-                    if signed_distance_shape(x, y, self.floor_shape(f as usize)).0 >= pr + skin {
-                        self.players[idx].floor = None;
-                    }
-                }
-                None => {
-                    for i in 0..self.floors.len() {
-                        let s = self.floor_shape(i);
-                        if before & self.players[idx].floor_touch & (1 << i) != 0
-                            && (point_in_shape(x, y, s) || self.hazard_contact_points(x, y, pr * 0.95, true) > 4)
-                        {
-                            self.players[idx].floor = Some(i as u8);
-                            break;
-                        }
-                    }
+            // Actor.OnTriggerExit2D does not ask which floor was left: leaving a neighbour of the floor it rides
+            // also drops the player off (Split r86 t557). A step's callbacks run oldest contact first (13 of 14
+            // recorded changes): off the older floor and onto the newer one in one step, but off the newer one
+            // leaves the player loose until the next step's OnTriggerStay2D (Split r86 t588, r88 t547).
+            let now = self.players[idx].floor_touch;
+            let mut order = self.players[idx].floor_order;
+            let ride = self.players[idx].floor.map_or(0, |f| 1 << f);
+            touch_order(&mut order, before | ride, before | ride); // state set from outside
+            for k in order.into_iter().take_while(|&k| k != u8::MAX) {
+                let i = k as usize;
+                if now & (1 << i) == 0 {
+                    self.players[idx].floor = None;
+                } else if self.players[idx].floor.is_none()
+                    && (point_in_shape(x, y, self.floor_shape(i)) || self.hazard_contact_points(x, y, pr * 0.95, true) > 4)
+                {
+                    self.players[idx].floor = Some(k);
                 }
             }
+            touch_order(&mut order, now, now);
+            self.players[idx].floor_order = order;
         }
         let dr = 0.7125 / self.world_scale();
         for k in 0..self.boomerangs.len() {
@@ -563,17 +614,24 @@ impl SimWorld {
                 continue;
             }
             let touch = self.floors_touched(b.x, b.y, dr + skin);
-            let stay = b.floor_touch & touch;
-            self.boomerangs[k].floor_touch = touch;
-            let b = self.boomerangs[k];
-            for i in 0..self.floors.len() {
-                let s = self.floor_shape(i);
-                if b.state == BoomerangState::Dropped && stay & (1 << i) != 0 && point_in_shape(b.x, b.y, s) {
-                    self.boomerangs[k].floor = Some(i as u8);
-                } else if b.floor == Some(i as u8) && signed_distance_shape(b.x, b.y, s).0 >= dr + skin {
-                    self.boomerangs[k].floor = None;
+            // u16::MAX: the touches before a loaded state are not known
+            let before = if b.floor_touch == u16::MAX { touch | b.floor.map_or(0, |f| 1 << f) } else { b.floor_touch };
+            let mut order = if b.floor_touch == u16::MAX { NO_FLOORS } else { b.floor_order };
+            touch_order(&mut order, before, before);
+            let mut floor = b.floor;
+            for i in order.into_iter().take_while(|&i| i != u8::MAX) {
+                if touch & (1 << i) == 0 {
+                    floor = None; // Projectile.OnTriggerExit2D, any floor
+                } else if b.state == BoomerangState::Dropped && point_in_shape(b.x, b.y, self.floor_shape(i as usize)) {
+                    floor = Some(i);
                 }
             }
+            if floor.is_some_and(|f| touch & (1 << f) == 0) {
+                floor = None;
+            }
+            touch_order(&mut order, touch, touch);
+            let b = &mut self.boomerangs[k];
+            (b.floor, b.floor_touch, b.floor_order) = (floor, touch, order);
         }
     }
 
@@ -657,6 +715,7 @@ impl SimWorld {
         if standing <= 1 {
             self.falling.active = false;
         }
+        self.falling.shake_odd = !self.falling.shake_odd;
         for t in 0..self.falling.tiles.len() {
             let (phase, timer) = self.falling.tiles[t];
             match phase {
@@ -664,11 +723,18 @@ impl SimWorld {
                     let timer = timer + update_dt;
                     let drop = self.falling.active && timer >= TILE_WARNING_S;
                     self.falling.tiles[t] = if drop { (TilePhase::Falling, 0.0) } else { (TilePhase::Warning, timer) };
+                    // Recordings feed the tile state but not the random shake: replays keep tiles still.
+                    if self.falling.active && self.update_dt < 0.0 && self.falling.shake_odd {
+                        self.shake_tile(t, false);
+                    }
                     if drop {
                         self.apply_tile_phase(t);
                     }
                 }
                 TilePhase::Falling => {
+                    if timer == 0.0 && self.update_dt < 0.0 {
+                        self.shake_tile(t, true); // sinks straight down from its own place
+                    }
                     let timer = timer + update_dt;
                     self.falling.tiles[t] = (if timer >= TILE_FALL_S { TilePhase::Fallen } else { TilePhase::Falling }, timer);
                     if timer >= TILE_FALL_S {
@@ -677,6 +743,26 @@ impl SimWorld {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// Move what stands on tile `t` to a random spot around its place, or back to it. The floor's own collider
+    /// is on the parent object and stays put.
+    fn shake_tile(&mut self, t: usize, home_pose: bool) {
+        let Some(home) = self.home_arena.clone() else { return };
+        let Some(fall) = &home.falling else { return };
+        let tile = &fall.tiles[t];
+        if tile.walls.is_empty() && tile.props.is_empty() {
+            return;
+        }
+        let r = if home_pose { 0.0 } else { TILE_SHAKE_WU / self.world_scale() };
+        let (dx, dy) = (self.rng.gen_range(-1.0f32..=1.0) * r, self.rng.gen_range(-1.0f32..=1.0) * r);
+        let m = Arc::make_mut(&mut self.arena);
+        for &i in &tile.walls {
+            m.solid_walls[i] = home.solid_walls[i].posed(0.0, 0.0, dx, dy, 1.0, 0.0);
+        }
+        for &i in &tile.props {
+            m.breakable_props[i].shape = home.breakable_props[i].shape.posed(0.0, 0.0, dx, dy, 1.0, 0.0);
         }
     }
 

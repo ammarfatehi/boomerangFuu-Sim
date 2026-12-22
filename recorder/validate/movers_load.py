@@ -15,6 +15,7 @@ from typing import Any
 import powerup_load
 from fullstate import FullState, of_class
 from training.bridge_obs import unity_pos_to_arena_pd, unity_vec_to_arena
+from training.live_geometry import rest_pos, wall_center
 
 D = 1.7556
 _PHASE = {"Idle": 0, "Warning": 1, "Falling": 2, "Fallen": 3}
@@ -48,6 +49,19 @@ def _turned(a: dict[str, Any], b: dict[str, Any], q: dict[str, Any]) -> bool:
     return abs(want) < 3.1 and abs(turn(was, b["up"][:2]) - want * k) > math.radians(0.5)
 
 
+def _rider_step_forgot(a: dict[str, Any], b: dict[str, Any], q: dict[str, Any], f: float | None) -> bool | None:
+    """_step_forgot for a player on a moving floor: compare its own step (the floor's carry taken out) with moveAmount."""
+    c = b.get("_carried")
+    if c is None:
+        return None
+    own = b["_own"] = (b["pos"][0] - c[0], b["pos"][1] - c[1])
+    was = a.get("_own")
+    if was is None or f is None or (1.0 - f) * math.hypot(*was) < 2e-4:
+        return None
+    lost = math.dist(own, [v * 0.016666 for v in q["moveAmount"]]) / ((1.0 - f) * math.hypot(*was))
+    return False if lost < 0.1 else True if 0.9 < lost < 1.1 else None
+
+
 def _forgot_before_update(p0: Any, p1: Any, q: dict[str, Any], up: list[Any]) -> bool:
     """Actor.Update noted the player at its fixed-step position instead of the interpolated one: a physics
     callback (PlayerAI.Block on a thrown disc) had already called RotateSnapTo that frame."""
@@ -58,6 +72,33 @@ def _forgot_before_update(p0: Any, p1: Any, q: dict[str, Any], up: list[Any]) ->
         return False
     lerp = [u + (v - u) * up[0][4] for u, v in zip(a, b)]
     return math.dist(seen, b) < 0.1 * math.dist(seen, lerp)
+
+
+def _step_forgot(a: list[float], q: dict[str, Any]) -> bool | None:
+    """Where this tick's move started from: the interpolated position Actor.Update saw (something called
+    ForgetPreviousTransforms) or the last fixed step's. None when the two are too close to tell."""
+    a, b, seen, mv = a[:2], q["_p"][:2], q["positionLastFrame"][:2], q["moveAmount"]
+    if not 2e-3 < math.dist(a, seen) < 3.0:
+        return None
+    start = [u - v * 0.016666 for u, v in zip(b, mv)]
+    return True if math.dist(start, seen) < 3e-4 else False if math.dist(start, a) < 3e-4 else None
+
+
+def _place_broken(ticks: list[dict[str, Any]], ad: dict[str, Any], floors_at: list[list[float]]) -> None:
+    """Older recordings don't say which moving floor a broken crate stood on: find it from where the floors were."""
+    to_pos = lambda x, y: unity_pos_to_arena_pd(x, y, ad, wu_per_pd=D)  # noqa: E731
+    props = [p["shape"] for p in ad.get("breakable_props", [])]
+    known: dict[tuple[float, ...], int] = {}
+    for bp in (b for t in ticks for b in t.get("broken_props") or [] if floors_at and "floor" not in b):
+        key = tuple(bp["pos"])
+        if key not in known:
+            best = (0.05, -1)
+            for k, f in enumerate(ad.get("moving_floors", [])):
+                x, y = rest_pos(ad, {**bp, "floor": k, "floor_at": floors_at[k]}, to_pos)
+                best = min([best, *((math.hypot(props[i]["cx"] - x, props[i]["cy"] - y), k) for i in f["props"])])
+            known[key] = best[1]
+        if known[key] >= 0:
+            bp["floor"], bp["floor_at"] = known[key], floors_at[known[key]]
 
 
 def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool:
@@ -75,7 +116,11 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
     before: list[Any] = [None] * len(pids)
     last_tick = -9
     last_poses: list[Any] | None = None
+    floors_at: list[list[float]] | None = None
     for tick, o in fs:
+        if floors_at is None:
+            floors_at = [[*f["_p"][:2], _deg(f["_q"])] for f in of_class(o, "MovingFloor").values() if f["_on"]]
+            _place_broken(ticks, ad, floors_at)
         t = by_tick.get(tick)
         if t is None:
             continue
@@ -100,7 +145,7 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
             k0 = (k1 + (1 if rev else -1)) % n  # ToggleTargetPosition: startPos is the stop it was heading for
             stop = lambda k: (wd["positions"][k]["x"], wd["positions"][k]["y"])  # noqa: E731, B023
             state = ("Static", "Moving", "PreMoving", "SpringPausing")[w["movementState"]]
-            mv["slide"].append(dict(pos=pd(w["_p"]), state=state, pct=w["movePercent"], start=stop(k0), target=stop(k1), k=k1, rev=rev,
+            mv["slide"].append(dict(pos=wall_center(ad, int(wd["mo"]), *pd(w["_p"])), state=state, pct=w["movePercent"], start=stop(k0), target=stop(k1), k=k1, rev=rev,
                                     since=f32(now) - f32(w["toggleTimestamp"]), vel=unity_vec_to_arena(*w["velocity"], ad, scale=1.0 / D),
                                     back=bool(w["isSpringingBack"]), owner=slot_of.get(w["moveOwner"])))
         mv["floor"] = []
@@ -172,6 +217,10 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
         if prev_t is not None:
             for s, p in enumerate(pids):
                 if s < len(t["players"]) and s < len(prev_t["players"]) and p in o:
+                    if mv["ride"][s] < 0:
+                        t["players"][s]["_step_forgot"] = _step_forgot(prev_t["players"][s]["pos"], o[p])
+                    else:
+                        t["players"][s]["_rider_lost"] = _rider_step_forgot(prev_t["players"][s], t["players"][s], o[p], t.get("interp_factor"))
                     t["players"][s]["_target"] = o[p]["lastRotation"]
                     t["players"][s]["_turned"] = _turned(prev_t["players"][s], t["players"][s], o[p])
     # the order tiles will drop in: known only by looking ahead
@@ -208,7 +257,7 @@ PLAYER_FIELDS = {
 }
 
 
-_PLAYER_LOAD = ("pushDuration", "pushDirection", "stunTimer", "pushStunDuration", "_isStunned", "stunnedDirection", "lastInputMove",
+_PLAYER_LOAD = ("stopDashOnHazards", "pushDuration", "pushDirection", "stunTimer", "pushStunDuration", "_isStunned", "stunnedDirection", "lastInputMove",
                 "lastRotation", "meleeTimer", "canUseTeleportal", "currentDashAmt", "_isAiming", "velocityStored", "killer", "killerTimer",
                 "fallTimer", "fallDuration", "justBecomeVulernable", *powerup_load.PLAYER_KEYS)
 _DISC_LOAD = ("_velocityStored", "freeStrength", "throwStrength", "throwTimer", "returnTimer", "returnDirection",
@@ -235,12 +284,12 @@ def load_exact(sim: Any, mv: dict[str, Any], ad: dict[str, Any], disc_slots: dic
         q["falls_saved"] = int(f["fallsSaved"])
         q["just_vulnerable"] = int(f["justBecomeVulernable"])
         if f["_isStunned"]:
-            left = f32(f["pushStunDuration"]) - f32(f["stunTimer"])
-            q["stun_timer"], q["stun_over"] = (left, False) if left > 0 else (1e-7, True)
+            q["stun_clock"] = (f["stunTimer"], f["pushStunDuration"])
             q["stunned_dir_x"], q["stunned_dir_y"] = vec(f["stunnedDirection"])
         if f["_state"] == 2:
             q["is_falling"], q["fall_timer"], q["fall_duration"] = True, f["fallTimer"], f["fallDuration"]
         q["input_mag"] = mv["mag"][s]
+        q["stop_dash_on_hazards"] = bool(f["stopDashOnHazards"])
         # slash_cd alone would derive attacksLeft = 0 for a player cooling with a swing left (two discs)
         q["attacks_left"], q["disarms_left"] = int(f["attacksLeft"]), int(f["disarmsLeft"])
         sim.debug_set_player_fields(s, q)

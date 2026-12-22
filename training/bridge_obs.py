@@ -619,13 +619,8 @@ class ArenaRaycaster:
                     continue
                 pos = item.get("pos")
                 if isinstance(pos, (list, tuple)) and len(pos) >= 2:
-                    px, py = unity_pos_to_arena_pd(
-                        float(pos[0]),
-                        float(pos[1]),
-                        self.arena_dict,
-                        wu_per_pd=wu_per_pd,
-                        coords_in_pd=coords_in_pd,
-                    )
+                    to_pos = lambda x, y: unity_pos_to_arena_pd(x, y, self.arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)  # noqa: E731
+                    px, py = live_geometry.rest_pos(self.arena_dict, item, to_pos)
                     best_i = -1
                     best_d2 = 0.25  # within 0.5 pd tolerance
                     for idx, (_, pcx, pcy, _) in enumerate(self._prop_entries):
@@ -671,13 +666,8 @@ class ArenaRaycaster:
                     continue
                 pos = item.get("pos")
                 if isinstance(pos, (list, tuple)) and len(pos) >= 2 and self._all_prop_entries:
-                    px, py = unity_pos_to_arena_pd(
-                        float(pos[0]),
-                        float(pos[1]),
-                        self.arena_dict,
-                        wu_per_pd=wu_per_pd,
-                        coords_in_pd=coords_in_pd,
-                    )
+                    to_pos = lambda x, y: unity_pos_to_arena_pd(x, y, self.arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)  # noqa: E731
+                    px, py = live_geometry.rest_pos(self.arena_dict, item, to_pos)
                     best_i = -1
                     best_d2 = 0.25  # within 0.5 pd tolerance
                     for idx, (_, pcx, pcy) in enumerate(self._all_prop_entries):
@@ -936,7 +926,7 @@ class BridgeObsConverter:
             pos = live[k].get("pos")
             if pos is None:
                 continue
-            x, y = self._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd)
+            x, y = live_geometry.wall_center(self.arena_dict, k, *self._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd))
             wi = int(mw["wall_index"])
             base = self.raycaster._solid_wall_shapes[wi] if wi < len(self.raycaster._solid_wall_shapes) else {}
             if "cx" in base and math.hypot(x - float(base["cx"]), y - float(base["cy"])) < 0.02:
@@ -1621,6 +1611,7 @@ def bridge_tick_to_replay_frame(
             pos = mo.get("pos") or (0.0, 0.0)
             x, y = unity_pos_to_arena_pd(float(pos[0]), float(pos[1]), arena_dict, wu_per_pd=wu_per_pd,
                                          coords_in_pd=coords_in_pd)
+            x, y = live_geometry.wall_center(arena_dict, k, x, y)
             walls.append({"wall_index": int(mw["wall_index"]), "x": round(x, 5), "y": round(y, 5),
                           "state": str(mo.get("state", "Static"))})
         frame["moving_walls"] = walls

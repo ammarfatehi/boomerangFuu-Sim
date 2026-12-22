@@ -654,6 +654,10 @@
             "y": -13.686621439963545
           }
         ]
+      ],
+      "pivot": [
+        -15.7097288676236,
+        -13.949646844383686
       ]
     },
     {
@@ -3153,6 +3157,19 @@
       "is_oob": false,
       "name": "Birchtree_01_Red (3)",
       "pos_z": 0.200004518
+    },
+    {
+      "type": "obb",
+      "cx": 15.52745500113921,
+      "cy": 12.969924812030076,
+      "half_w": 2.392344502610031,
+      "half_h": 2.425855165701288,
+      "angle_rad": 0.8117588747807526,
+      "tag": "stone_wall",
+      "is_interactive": false,
+      "is_oob": false,
+      "name": "Mountain_Cliff_01 (19)",
+      "pos_z": 1.43
     }
   ],
   "breakable_props": [

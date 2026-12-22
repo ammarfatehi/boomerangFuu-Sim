@@ -32,6 +32,29 @@ def posed(shape: dict[str, Any], px: float, py: float, x: float, y: float, turn:
     return out
 
 
+def wall_center(arena: dict[str, Any], k: int, x: float, y: float) -> tuple[float, float]:
+    """Collider centre of `moving_obstacles[k]` at arena position (x, y): LevelMist's wall hangs 0.1 wu
+    off its transform, and the arena's stops are collider centres."""
+    for j, m in enumerate(arena.get("moving_walls") or []):
+        if "pivot_off" in m and int(m.get("mo", j)) == k:
+            return x + m["pivot_off"][0], y + m["pivot_off"][1]
+    return x, y
+
+
+def rest_pos(arena: dict[str, Any], item: dict[str, Any], to_pos: Pos) -> tuple[float, float]:
+    """Arena position a `broken_props` entry has in the stored map. Its `pos` was taken at round start, when a
+    crate on a moving floor had already drifted: `floor` is that floor, `floor_at` its [x, y, rot_z] then."""
+    x, y = to_pos(float(item["pos"][0]), float(item["pos"][1]))
+    k, floors = item.get("floor", -1), arena.get("moving_floors") or []
+    if not 0 <= k < len(floors):
+        return x, y
+    f = floors[k]
+    ax, ay = to_pos(float(item["floor_at"][0]), float(item["floor_at"][1]))
+    back = -math.radians(float(item["floor_at"][2]) - float(f["rot_deg"]))
+    c, s, dx, dy = math.cos(back), math.sin(back), x - ax, y - ay
+    return float(f["x"]) + dx * c - dy * s, float(f["y"]) + dx * s + dy * c
+
+
 def rotators(tick: dict[str, Any], arena: dict[str, Any]) -> list[dict[str, Any]]:
     """[{wall_index, x, y, angle}] with `angle` = radians turned since the arena's stored pose."""
     live = tick.get("moving_obstacles") or []

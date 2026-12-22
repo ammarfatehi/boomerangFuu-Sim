@@ -27,6 +27,8 @@ sys.path.insert(0, str(REPO))
 from training.bridge_obs import unity_pos_to_arena_pd, unity_vec_to_arena  # noqa: E402
 
 D = 1.7556
+# Position growth per tick of a player parented to a tilted floor (config.rs parent_creep), from the full-state recordings.
+PARENT_CREEP = {"wheel": 6.45e-07}
 MATCH = 0.02  # pd: an arena entry and a dump collider this close are the same thing
 
 
@@ -122,6 +124,8 @@ class Importer:
         if c["type"] == "CircleCollider2D":
             m = self.dump.mat(c["tr"])
             r = c["radius"] * max(math.hypot(m[0][0], m[1][0]), math.hypot(m[0][1], m[1][1])) / D
+            if c.get("shapes") and abs(c["shapes"]["list"][0]["radius"] / D - r) > 1e-4:
+                r = c["shapes"]["list"][0]["radius"] / D  # a tree tilted in 3D keeps its full radius
             x, y = w(0, 0)
             return [{"type": "circle", "cx": x, "cy": y, "radius": r}] if r > 1e-4 else []
         if c["type"] == "PolygonCollider2D":
@@ -200,6 +204,42 @@ class Importer:
             for p in old["vertices"]:
                 p.update(min(new["vertices"], key=lambda q: math.hypot(q["x"] - p["x"], q["y"] - p["y"])))
 
+    def set_pivot(self, e: dict, c: dict, is_prop: bool) -> bool:
+        """Note the object's own position where it is not the middle of its collider: hitting an interactive
+        obstacle or a prop pushes the player away from that point (Actor.cs:1786-1825)."""
+        e.pop("pivot", None)
+        if not (is_prop or e.get("is_interactive")):
+            return False
+        m = self.dump.mat(c["tr"])
+        at = self.pd(m[0][3], m[1][3])
+        vs = e.get("vertices")
+        mid = (sum(v["x"] for v in vs) / len(vs), sum(v["y"] for v in vs) / len(vs)) if vs else (e["cx"], e["cy"])
+        if math.dist(at, mid) < 1e-4:
+            return False
+        e["pivot"] = list(at)
+        return True
+
+    def pivots(self) -> tuple[int, int, float]:
+        """Only refresh the pivots of an arena whose shapes are already right."""
+        a, dump, n, miss, far = self.arena, self.dump, 0, 0, 0.0
+        on = [c for c in dump.d["colliders"] if c["enabled"] and dump.t[c["tr"]]["on"]
+              and dump.t[c["tr"]]["layer"] in ("Obstacle", "Destructables")]
+        items = [(sh, c) for c in on for sh in self.shapes(c)]
+        todo = [(w, False) for w in a["solid_walls"]] + [(p["shape"], True) for p in a["breakable_props"]]
+        for e, is_prop in todo:
+            if not (is_prop or e.get("is_interactive")):
+                continue
+            d, i = min(((self.dist(e, sh), i) for i, (sh, _) in enumerate(items)), default=(math.inf, -1))
+            if d >= MATCH:
+                miss += 1
+                continue
+            if self.set_pivot(e, items[i][1], is_prop):
+                n += 1
+                vs = e.get("vertices")
+                mid = (sum(v["x"] for v in vs) / len(vs), sum(v["y"] for v in vs) / len(vs)) if vs else (e["cx"], e["cy"])
+                far = max(far, math.dist(mid, e["pivot"]) * D)
+        return n, miss, far
+
     def run(self) -> dict:
         a, dump, level = self.arena, self.dump, self.dump.d["level"]
         rep = {"walls_new": 0, "walls_dropped": 0, "props_new": 0, "props_dropped": 0, "max_shift": 0.0}
@@ -211,7 +251,8 @@ class Importer:
         # --- obstacles -------------------------------------------------------------------------
         items = []  # (shape, collider, is_prop)
         for c in on:
-            if lay(c) not in ("Obstacle", "Destructables") or c["trigger"]:
+            # The game's casts hit triggers too, so one on the Obstacle layer is a wall (LevelPinball has one).
+            if lay(c) not in ("Obstacle", "Destructables") or (c["trigger"] and lay(c) != "Obstacle"):
                 continue
             is_prop = any(s["cls"] == "DestructableObstacle" for s in dump.scripts.get(c["tr"], []))
             items += [(sh, c, is_prop) for sh in self.shapes(c)]
@@ -263,9 +304,7 @@ class Importer:
             for i, (e, c) in enumerate(out):
                 e = e if kind == "wall" else e["shape"]
                 e["pos_z"] = dump.mat(c["tr"])[2][3]
-                e.pop("pivot", None)
-                if math.hypot(*c["offset"]) > 1e-3 and "is_interactive" in e and e["is_interactive"]:
-                    e["pivot"] = list(self.pd(dump.mat(c["tr"])[0][3], dump.mat(c["tr"])[1][3]))
+                self.set_pivot(e, c, kind == "prop")
                 m = dump.ancestor(c["tr"], moving)
                 if m:
                     movers.setdefault(m["id"], []).append((kind, i))
@@ -330,6 +369,11 @@ class Importer:
             if "cx" in w:
                 w["cx"] += pts[0][0] - here[0]
                 w["cy"] += pts[0][1] - here[1]
+                # the stops are where the collider's centre goes, not the transform (LevelMist: 0.1 wu apart)
+                ox, oy = w["cx"] - pts[0][0], w["cy"] - pts[0][1]
+                if math.hypot(ox, oy) > 1e-3:
+                    m["positions"] = [{"x": x + ox, "y": y + oy} for x, y in pts]
+                    m["pivot_off"] = [ox, oy]
 
         a["switches"] = []
         for r in level.get("allSwitches") or []:
@@ -399,6 +443,8 @@ class Importer:
                 a.pop(k)
         a["allow_oob"] = bool(level.get("allowPlayersOutOfBounds"))
         a["is_cloud"] = bool(level.get("isCloudLevel"))
+        if a["id"] in PARENT_CREEP:
+            a["parent_creep"] = PARENT_CREEP[a["id"]]
         # spawn points keep the scene's order from the static extraction (the live list is shuffled); the
         # simple dump next to this one says whether they are the right points
         simple = json.loads((Path(str(dump.path).replace(".full.json", ".json"))).read_text(encoding="utf-8"))
@@ -442,6 +488,21 @@ def rigid(src: list[dict], dst: list[dict]):
     return best
 
 
+def borrow_pivots(known: list[dict], arena: dict) -> int:
+    """For a level that was never dumped: the same pot stands in dumped ones, so take the pivot from there."""
+    n = 0
+    for w in arena["solid_walls"]:
+        if w["type"] != "polygon" or not w.get("is_interactive"):
+            continue
+        fits = [(*rigid(k["vertices"], w["vertices"]), k) for k in known if len(k["vertices"]) == len(w["vertices"])]
+        err, move, k = min(fits, key=lambda f: f[0], default=(math.inf, None, None))
+        if err < 1e-3:
+            at = move({"x": k["pivot"][0], "y": k["pivot"][1]})
+            w["pivot"] = [at["x"], at["y"]]
+            n += 1
+    return n
+
+
 def add_pieces(dump: Dump, arena: dict) -> tuple[int, int]:
     """Only copy the real convex pieces onto an arena that is already imported (a dump taken at another
     moment has its moving parts elsewhere, so whatever doesn't match in place is matched by outline)."""
@@ -475,12 +536,14 @@ def main() -> None:
     ap.add_argument("--maps", default="C:/Users/Allen/bfu-data/maps")
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--pieces-only", action="store_true", help="only add the convex collision pieces to the arenas")
+    ap.add_argument("--pivots-only", action="store_true", help="only note where each obstacle pushes from")
     ap.add_argument("names", nargs="*")
     args = ap.parse_args()
     arenas = {}
     for p in sorted((REPO / "data/arenas").glob("*.json")):
         d = json.loads(p.read_text(encoding="utf-8"))
         arenas[Path(d["source_scene"]).stem] = (p, d)
+    known, dumped = [], set()
     for f in sorted(Path(args.maps).glob("*.full.json")):
         scene = f.name[: -len(".full.json")]
         if scene not in arenas:
@@ -495,10 +558,26 @@ def main() -> None:
             if args.write and done:
                 p.write_text(json.dumps(arena, indent=2) + "\n", encoding="utf-8")
             continue
+        if args.pivots_only:
+            before = json.dumps(arena)
+            n, miss, far = Importer(Dump(f), arena).pivots()
+            dumped.add(scene)
+            known += [w for w in arena["solid_walls"] if w["type"] == "polygon" and "pivot" in w]
+            print(f"{arena['id']:18s} pivots={n} unmatched={miss} furthest={far:.3f} wu")
+            if args.write and json.dumps(arena) != before:
+                p.write_text(json.dumps(arena, indent=2) + "\n", encoding="utf-8")
+            continue
         rep = Importer(Dump(f), arena).run()
         print(f"{arena['id']:14s}", " ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}" for k, v in rep.items() if v))
         if args.write:
             p.write_text(json.dumps(arena, indent=2) + "\n", encoding="utf-8")
+    if args.pivots_only and not args.names:
+        for scene, (p, arena) in arenas.items():
+            n = 0 if scene in dumped else borrow_pivots(known, arena)
+            if n:
+                print(f"{arena['id']:18s} pivots={n} borrowed from dumped levels")
+                if args.write:
+                    p.write_text(json.dumps(arena, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

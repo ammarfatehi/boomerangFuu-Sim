@@ -32,6 +32,7 @@ from trace_parity import (  # noqa: E402
 )
 from sim_core_parity import estimate_keeper_time, estimate_interp_factors, interp_of, set_step_timing, D, _resolve_optional_arena, double_level, hold_input_on_death, recording_context  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd  # noqa: E402
+from training.live_geometry import wall_center  # noqa: E402
 import movers_load  # noqa: E402
 import powerup_load  # noqa: E402
 
@@ -41,8 +42,8 @@ JUMP_WU = 1.5
 
 def real_walls(tick: dict, ad: dict) -> list[tuple[float, float, str]]:
     out = []
-    for mo in tick.get("moving_obstacles") or []:
-        x, y = unity_pos_to_arena_pd(mo["pos"][0], mo["pos"][1], ad, wu_per_pd=D)
+    for k, mo in enumerate(tick.get("moving_obstacles") or []):
+        x, y = wall_center(ad, k, *unity_pos_to_arena_pd(mo["pos"][0], mo["pos"][1], ad, wu_per_pd=D))
         out.append((x, y, str(mo.get("state"))))
     return out
 
@@ -167,7 +168,7 @@ def main() -> None:
                 pdrift = 0.0
                 pworst = None
                 for p_ in b["players"]:
-                    if p_["state"] == "Alive" and snap["players"][p_["slot"]]["alive"]:
+                    if p_["state"] in ("Alive", "Falling") and snap["players"][p_["slot"]]["alive"]:
                         rx_, ry_ = unity_pos_to_arena_pd(p_["pos"][0], p_["pos"][1], ad, wu_per_pd=D)
                         sp_ = snap["players"][p_["slot"]]
                         dd_ = math.hypot(sp_["x"] - rx_, sp_["y"] - ry_) * D
@@ -178,7 +179,7 @@ def main() -> None:
                                                        (s_["x"], s_["y"])))) * D for r_, s_ in prs), default=0.0)
                 if a.fields:
                     alive_ = [(f"slot{p_['slot']} pos", p_["pos"], snap["players"][p_["slot"]]) for p_ in b["players"]
-                              if p_["state"] == "Alive" and snap["players"][p_["slot"]]["alive"]]
+                              if p_["state"] in ("Alive", "Falling") and snap["players"][p_["slot"]]["alive"]]
                     for q, rp_, s_ in alive_ + [(f"disc{r_['id']} pos", r_["pos"], s_) for r_, s_ in prs]:
                         ax_, ay_ = unity_pos_to_arena_pd(rp_[0], rp_[1], ad, wu_per_pd=D)
                         e_ = ((s_["x"] - ax_) * D, (s_["y"] - ay_) * D)

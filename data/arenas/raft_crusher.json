@@ -70,7 +70,11 @@
       ],
       "tag": "pot",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pivot": [
+        14.371151772961571,
+        -8.521309349641893
+      ]
     },
     {
       "type": "polygon",
@@ -110,7 +114,11 @@
       ],
       "tag": "pot",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pivot": [
+        -5.969477913094157,
+        5.456818027847914
+      ]
     },
     {
       "type": "polygon",

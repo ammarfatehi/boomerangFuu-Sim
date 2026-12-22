@@ -47,7 +47,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfu_sim._sim_core import SimCore  # noqa: E402
-from sim_core_parity import estimate_keeper_time, estimate_interp_factors, interp_of, pose_switch_mask, set_step_timing, DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, apply_recorded_callback_order, hold_input_on_death, load_player, shield_touch_mask, no_sim_books, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
+from sim_core_parity import estimate_keeper_time, estimate_interp_factors, interp_of, pose_switch_mask, set_step_timing, DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, apply_recorded_callback_order, hold_input_on_death, load_player, shield_touch_mask, seed_slash_disc_touch, no_sim_books, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd, unity_vec_to_arena  # noqa: E402
 
 BASELINE = Path(__file__).resolve().parent / "trace_parity_baseline.json"
@@ -533,8 +533,9 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
         if dd.get("just_deflected"):
             # Projectile.wasJustDeflected drives the owner's catch kick (Player.cs:2610): r8_LevelMaze t187.
             df["was_just_deflected"] = True
-            left = ctx.defl_left.get((i, int(dd["id"])), 0.0) if ctx is not None else 0.0
-            df["was_just_deflected_timer"] = max(left - 0.5 * 0.016666, 0.0)
+            df["was_just_deflected_timer"] = ctx.defl_left.get((i, int(dd["id"])), 0.0) if ctx is not None else 0.0
+        if dd.get("pos_z") is not None:
+            df["dz_wu"] = -0.25 - float(dd["pos_z"])  # players lie at z -0.25
         sim.debug_set_boomerang(slot, owner, dd["movement"], df)
         sim.debug_set_disc_shield_touch(slot, shield_touch_mask(pd_prev, prev_players_win))
         if pd_prev is not None and hasattr(sim, "debug_seed_disc_portal_touch"):
@@ -543,6 +544,9 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             qx, qy = unity_pos_to_arena_pd(float(pd_prev["pos"][0]), float(pd_prev["pos"][1]), ad, wu_per_pd=D)
             sim.debug_seed_disc_portal_touch(slot, qx, qy)
         discs.append((slot, int(dd["id"]), owner))
+    if hist is not None and i > 0:
+        seed_slash_disc_touch(sim, {int(p["slot"]): p for p in hist[i - 1]["players"]},
+                              {int(x["id"]): x for x in hist[i - 1].get("discs", [])}, {sl_: did_ for sl_, did_, _ in discs})
     # Projectile.cs:450-457: seed close-owner disc-clash deflect immunity from recent ticks in hist.
     if hist is not None and discs:
         rec_to_slot = {did_: sl_ for sl_, did_, _ in discs}
@@ -608,6 +612,9 @@ def detect_silent_snap(pz: dict | None, pa: dict, pb: dict, f: float | None, dt:
     when PlayerAI.PushButtonDown then refuses the press (PlayerAI.cs:1638-1676, 2063-2067), so no
     input is logged. Its signature in the recording: this tick's step is vel*dt minus
     (1 - interp_factor) of the previous step (r9_LevelMaze t338, exact to ~1e-6 wu)."""
+    if pb.get("_step_forgot") is not None and pb.get("is_bot") and "Dead" not in (pa.get("state"), pb.get("state")):
+        starts = any(pb.get(k_) and not pa.get(k_) for k_ in ("is_dashing", "is_lunging")) or pb.get("inp", {}).get("af")
+        return bool(pb["_step_forgot"]) and not starts
     if f is None or pz is None or not pb.get("is_bot") or pb.get("state") != "Alive" or pa.get("state") != "Alive":
         return False
     if pb.get("_forgot") is False:
@@ -623,6 +630,14 @@ def detect_silent_snap(pz: dict | None, pa: dict, pb: dict, f: float | None, dt:
     if math.hypot(*exp) < 4e-4:  # lost in the recording's rounding
         return False
     return math.hypot(*res) > 2e-4 and math.hypot(res[0] - exp[0], res[1] - exp[1]) < 2e-5
+
+
+def _slerp_step(diff: float, t: float) -> float:
+    """slerp_step in geom.rs."""
+    h = abs(diff) * 0.5
+    if math.cos(h) < 0.95:
+        return diff * t
+    return math.copysign(2.0 * math.atan2(t * math.sin(h), (1.0 - t) + t * math.cos(h)), diff)
 
 
 def snap_dir_unity(pb: dict) -> tuple[float, float] | None:
@@ -647,7 +662,10 @@ def snap_dir_unity(pb: dict) -> tuple[float, float] | None:
     bang = math.atan2(lim[1], lim[0])
     k = 0.016666 * 12.0 * float(pb.get("time_scaler", 1.0) or 1.0)
     dlt = (a - bang + math.pi) % (2 * math.pi) - math.pi
-    pre = a + dlt * k / (1.0 - k)
+    full = dlt / (1.0 - k)
+    for _ in range(12):  # Quaternion.Slerp turns a little less than k of the way at small angles
+        full = dlt + _slerp_step(full, k)
+    pre = a + full - dlt
     return (math.cos(pre), math.sin(pre))
 
 
@@ -677,7 +695,7 @@ def snap_aim_dir(pa: dict, pb: dict, pz: dict | None = None, f: float | None = N
         # the hit's callbacks, and the forgotten interpolation shows in the step (13_r38_LevelMaze
         # t573: shield broken on the press tick, step = vel*dt - (1 - f) * previous step).
         # (a refused dash press snaps the same way: r44_LevelRooms t192).
-        if not ((inp.get("tr") or inp.get("d")) and detect_silent_snap(pz, pa, pb, f)):
+        if not ((inp.get("tr") or inp.get("d") or pb.get("_step_forgot")) and detect_silent_snap(pz, pa, pb, f)):
             return None
     if not (released or detect_silent_snap(pz, pa, pb, f)):
         return None
@@ -750,7 +768,13 @@ def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict, pz: dict | None =
         # A dash or attack press the game refused still keeps the input buffer from retrying this
         # frame (PlayerInput.cs:220; r31_LevelWasher t1130).
         sim.debug_set_player_fields(int(pb["slot"]), {"refused_press": True})
-    if pb.get("is_bot") and (pb.get("_cb_snap") or full_step(pz, pa, pb, f)):
+    if pb.get("is_dashing") and not pa.get("is_dashing"):
+        # Actor.inputMove at the dash: the last FixedUpdate's stick, or what the game's AI put there itself.
+        dx, dy = unity_vec_to_arena(pb["dash_dir"][0], pb["dash_dir"][1], ad, scale=1.0)
+        # a stick below 1e-5 normalizes to zero but still counts as input
+        sim.debug_set_player_fields(int(pb["slot"]), {"fixed_move": (dx if dx or dy else 1e-7, dy)})
+    lost = pb.get("_step_forgot", pb.get("_rider_lost"))
+    if pb.get("is_bot") and (not lost if lost is not None else pb.get("_cb_snap") or full_step(pz, pa, pb, f)):
         # A snap from a trigger callback (AI.Block, AI.Dash) finds the transform at its fixed-step pose: no step lost.
         sim.debug_set_player_fields(int(pb["slot"]), {"snap_raw": True})
     d = snap_aim_dir(pa, pb, pz, f)
@@ -953,10 +977,7 @@ def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
     mx, my = unity_vec_to_arena(float(inp.get("mx", 0.0)), float(inp.get("my", 0.0)), ad, scale=1.0)
     dash = atk = 0.0
     if pb.get("is_dashing") and not pa.get("is_dashing"):
-        mx, my = unity_vec_to_arena(pb["dash_dir"][0], pb["dash_dir"][1], ad, scale=1.0)
-        if mx == my == 0.0:
-            mx = 1e-7  # a stick below 1e-5 normalizes to zero but still counts as input
-        dash = 1.0
+        dash = 1.0  # apply_snap_aim gives the direction
     # inp.af marks every recorded attack start (556/556 Dec 15/17 Maze); the is_lunging edge misses a
     # disarm started while the previous lunge flag is still set (r4_LevelMaze t108).
     if inp.get("af") or (pb.get("is_lunging") and not pa.get("is_lunging")) or (pb.get("is_attacking") and not pa.get("is_attacking")):
@@ -966,6 +987,9 @@ def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
     if inp.get("tf") and inp.get("tr") and th:
         # Released and re-pressed within one frame (bots): the throw fired this tick (tf) although
         # th still reads held. Present the release to the sim; the re-press shows on the next tick.
+        th = 0.0
+    elif inp.get("tr") and th and pa.get("retrieve_charge", 0) > 0 and pb.get("retrieve_charge", 0) == 0:
+        # Held in the tick's first frame, let go in its second: the pull is already over (r62_LevelMaze t443).
         th = 0.0
     return [mx, my, th, dash, atk]
 

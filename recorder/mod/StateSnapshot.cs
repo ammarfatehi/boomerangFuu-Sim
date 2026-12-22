@@ -92,6 +92,8 @@ namespace BfuBridge
             public string name;
             public float x;
             public float y;
+            public int floor;        // index into moving_floors of the floor it stands on, else -1
+            public float[] floorAt;  // that floor's x, y, rot_z when x and y were read
         }
 
         private static readonly List<TrackedProp> _trackedProps = new List<TrackedProp>();
@@ -319,12 +321,16 @@ namespace BfuBridge
                 var d = destructables[i];
                 if (d == null || !d.gameObject.activeInHierarchy) continue;
                 var pos = d.transform.position;
+                var fl = d.GetComponentInParent<MovingFloor>();
+                int floor = fl != null && level.allMovingFloors != null ? Array.IndexOf(level.allMovingFloors, fl) : -1;
                 _trackedProps.Add(new TrackedProp
                 {
                     comp = d,
                     name = d.gameObject.name,
                     x = F(pos.x),
-                    y = F(pos.y)
+                    y = F(pos.y),
+                    floor = floor,
+                    floorAt = floor >= 0 ? new[] { F(fl.transform.position.x), F(fl.transform.position.y), F(fl.transform.eulerAngles.z) } : null
                 });
             }
         }
@@ -564,7 +570,9 @@ namespace BfuBridge
                 {
                     brokenProps.Add(new {
                         name = tp.name,
-                        pos = new[] { tp.x, tp.y }
+                        pos = new[] { tp.x, tp.y },
+                        floor = tp.floor,
+                        floor_at = tp.floorAt
                     });
                 }
             }

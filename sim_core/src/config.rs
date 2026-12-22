@@ -413,6 +413,11 @@ pub struct ArenaDef {
     /// Level.isCloudLevel: every fall is a cliff fall. None = take the kind from lethal_hazards.
     #[serde(default)]
     pub is_cloud: Option<bool>,
+    /// A tilted floor parents the players on it (Actor.cs:1232) and its rotation isn't exactly
+    /// normalized, so storing a position in its frame and reading it back stretches it by this much
+    /// of itself every tick, away from the arena origin (LevelWheel; floor_shapes[0]).
+    #[serde(default)]
+    pub parent_creep: f32,
 }
 
 /// MovingObstacle with isRotatingObstacle: `solid_walls[wall_index]` spins about (cx, cy).
@@ -1426,6 +1431,8 @@ pub struct Arena {
     /// (cos, sin) of -box_rot_deg: turns a Unity world direction into the arena's axes.
     pub unity_axes: (f32, f32),
     pub solid_walls: Vec<Shape>,
+    /// The order Physics2D.OverlapCircle lists walls in: lowest z first, then the one created last.
+    pub wall_overlap_order: Vec<usize>,
     pub breakable_props: Vec<BreakableProp>,
     pub lethal_hazards: Vec<LethalHazard>,
     pub floor_shapes: Vec<Shape>,
@@ -1442,6 +1449,7 @@ pub struct Arena {
     pub base: MoverBase,
     pub allow_oob: bool,
     pub is_cloud: Option<bool>,
+    pub parent_creep: f32,
 }
 
 impl Arena {
@@ -1623,6 +1631,11 @@ impl Arena {
                 let (s, c) = (-(def.box_rot_deg as f64)).to_radians().sin_cos();
                 (c as f32, s as f32)
             },
+            wall_overlap_order: {
+                let mut o: Vec<usize> = (0..solid_walls.len()).rev().collect();
+                o.sort_by(|&a, &b| solid_walls[a].pos_z.total_cmp(&solid_walls[b].pos_z));
+                o
+            },
             solid_walls,
             breakable_props,
             lethal_hazards,
@@ -1640,6 +1653,7 @@ impl Arena {
             base,
             allow_oob: def.allow_oob,
             is_cloud: def.is_cloud,
+            parent_creep: def.parent_creep,
         }
     }
 }

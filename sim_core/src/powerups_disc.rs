@@ -505,7 +505,7 @@ impl SimWorld {
                 {
                     self.cells_extinguish(CELL_FIRE, px, py, 1);
                 } else if self.players[idx].has_powerup(PowerUpKind::Shield) {
-                    self.stop_aiming(idx, self.players[idx].input_mag, false);
+                    self.stop_aiming(idx, self.players[idx].input_mag, self.players[idx].prev_throw_hold);
                     self.players[idx].vx = 0.0;
                     self.players[idx].vy = 0.0;
                     self.break_shield_with_pushback(idx, owner, "fire", 0.0, 0.0, 0.15, 0.0);
@@ -1029,6 +1029,7 @@ impl SimWorld {
                 has_fire: child_pw & pt::FIRE_DISC != 0,
                 floor: None,
                 dp,
+                dz_wu: parent.dz_wu,
                 ..Boomerang::empty()
             };
         }

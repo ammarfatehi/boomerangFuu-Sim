@@ -144,8 +144,7 @@ def load_decoys(sim: Any, t: dict[str, Any], prev: dict[str, Any] | None, ad: di
                      ("stopDashOnHazards", "stop_dash_on_hazards")):
             q[k] = bool(d[r])
         if d["_isStunned"]:
-            left = float(d["pushStunDuration"]) - float(d["stunTimer"])
-            q["stun_timer"], q["stun_over"] = (left, False) if left > 0 else (1e-7, True)
+            q["stun_clock"] = (float(d["stunTimer"]), float(d["pushStunDuration"]))
             q["stunned_dir_x"], q["stunned_dir_y"] = vec(d["stunnedDirection"])
         if d["actorState"] == 2:
             q["is_falling"], q["fall_timer"], q["fall_duration"] = True, float(d["fallTimer"]), float(d["fallDuration"])

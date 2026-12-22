@@ -11,10 +11,12 @@ import {
 import { createDiscMesh, DISC_COLOR, HELD_SCALE } from './discLook';
 import {
   POWERUP_META,
+  type ArenaBounds,
   type ArenaData,
   type ArenaShape,
   type BreakableProp,
   type CharacterMeshOptions,
+  type FloorParts,
   type LethalHazard,
 } from './types';
 
@@ -447,6 +449,28 @@ function buildExtrudedShapeGeometry(shape: ArenaShape, height: number, bevel = 0
   return geo;
 }
 
+/** One floor piece for maps whose floors move: a slab with its top at y = 0, textured like the deck. */
+function buildFloorSlab(shape: ArenaShape, b: ArenaBounds, top: THREE.Material, side: THREE.Material): THREE.Mesh {
+  const depth = 0.9;
+  const geo = buildExtrudedShapeGeometry(shape, depth, 0);
+  const isObb = shape.type === 'obb';
+  const ang = isObb ? shape.angle_rad : 0;
+  const [ox, oy] = shape.type === 'polygon' ? [0, 0] : [shape.cx, shape.cy];
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const [lx, ly] = [pos.getX(i), -pos.getZ(i)];
+    const x = ox + lx * Math.cos(ang) - ly * Math.sin(ang);
+    const y = oy + lx * Math.sin(ang) + ly * Math.cos(ang);
+    uv.setXY(i, (x - b.min_x) / (b.max_x - b.min_x), (y - b.min_y) / (b.max_y - b.min_y));
+  }
+  const mesh = new THREE.Mesh(geo, shape.type === 'circle' ? top : [top, side]);
+  mesh.position.set(ox, -depth, -oy);
+  mesh.rotation.y = ang;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 function createInsetGrassCap(shape: ArenaShape, height: number, grassMat: THREE.Material): THREE.Mesh | null {
   const capH = 0.14;
   if (shape.type === 'obb') {
@@ -501,7 +525,7 @@ function createInsetGrassCap(shape: ArenaShape, height: number, grassMat: THREE.
   return null;
 }
 
-function createBambooCluster3D(radius: number): THREE.Group {
+export function createBambooCluster3D(radius: number): THREE.Group {
   const g = new THREE.Group();
   const stalkMat = new THREE.MeshStandardMaterial({ color: 0x59ab4d, roughness: 0.48 });
   const nodeMat = new THREE.MeshStandardMaterial({ color: 0x86dc6c, roughness: 0.45 });
@@ -638,6 +662,10 @@ export function buildArena3D(arena: ArenaData): {
   switchMeshes: THREE.Object3D[];
   /** Glowing teleportal gate materials, pulsed by the renderer. */
   teleportalMats: THREE.MeshStandardMaterial[];
+  /** Pivots holding everything that turns or moves together, in arena.rotators / moving_floors / falling.tiles order. */
+  rotatorPivots: THREE.Object3D[];
+  floorPivots: THREE.Object3D[];
+  tilePivots: THREE.Object3D[];
   dispose: () => void;
 } {
   const biome = getArenaBiome(arena, arena.biome);
@@ -647,7 +675,14 @@ export function buildArena3D(arena: ArenaData): {
   const movingWallMeshes = new Map<number, THREE.Object3D>();
   const switchMeshes: THREE.Object3D[] = [];
   const teleportalMats: THREE.MeshStandardMaterial[] = [];
-  const movingIdx = new Set((arena.moving_walls ?? []).map((mw) => mw.wall_index));
+  const movingIdx = new Set([...(arena.moving_walls ?? []), ...(arena.rotators ?? [])].map((mw) => mw.wall_index));
+  const slidingIdx = new Set((arena.moving_walls ?? []).map((mw) => mw.wall_index));
+  const tiles = arena.falling?.tiles ?? [];
+  // Floors that move or drop need real slabs over open water; other maps keep the painted deck.
+  const looseFloors = (arena.moving_floors ?? []).length > 0 || tiles.length > 0;
+  const floorObjs: THREE.Object3D[] = [];
+  const wallObjs: THREE.Object3D[][] = arena.solid_walls.map(() => []);
+  const gateObjs: THREE.Object3D[] = [];
   const disposableTex: THREE.Texture[] = [];
 
   const w = arena.bounds.max_x - arena.bounds.min_x;
@@ -660,7 +695,23 @@ export function buildArena3D(arena: ArenaData): {
   disposableTex.push(floorTex);
 
   const isElevated = biome.isElevatedPlatform ?? (biome.kind !== 'meadow' && biome.kind !== 'red_forest');
-  if (!isElevated) {
+  if (looseFloors) {
+    const topMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.88 });
+    const sideMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(biome.rimHex), roughness: 0.75 });
+    for (const f of arena.floor_shapes ?? []) {
+      const slab = buildFloorSlab(f, arena.bounds, topMat, sideMat);
+      floorObjs.push(slab);
+      group.add(slab);
+    }
+    const water = new THREE.Mesh(
+      new THREE.PlaneGeometry(w + 60, h + 60),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(biome.waterHex), roughness: 0.2, metalness: 0.1 }),
+    );
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(midX, -0.7, -midY);
+    water.receiveShadow = true;
+    group.add(water);
+  } else if (!isElevated) {
     // Seamless sunlit meadow / autumn forest flush with outer ground
     const deck = new THREE.Mesh(
       new THREE.PlaneGeometry(w, h),
@@ -749,6 +800,10 @@ export function buildArena3D(arena: ArenaData): {
   const tuftMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(biome.tuftHex), roughness: 0.7 });
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x8b6f5c, roughness: 0.65 });
 
+  const addWall = (i: number, obj: THREE.Object3D) => {
+    group.add(obj);
+    wallObjs[i].push(obj);
+  };
   for (const [wallIdx, wall] of arena.solid_walls.entries()) {
     // Sliding walls look like the arena's other walls (the sim moves them; see renderer3d).
     const isMoving = movingIdx.has(wallIdx);
@@ -774,7 +829,7 @@ export function buildArena3D(arena: ArenaData): {
       });
       obj.position.set(cs.cx, 0, -cs.cy);
       obj.rotation.y = cs.angle;
-      group.add(obj);
+      addWall(wallIdx, obj);
       continue;
     }
 
@@ -793,14 +848,14 @@ export function buildArena3D(arena: ArenaData): {
       });
       obj.position.set(cs.cx, 0, -cs.cy);
       obj.rotation.y = cs.angle;
-      group.add(obj);
+      addWall(wallIdx, obj);
       continue;
     }
 
     if (kind === 'bamboo') {
       const b = createBambooCluster3D(Math.max(0.5, cs.r));
       b.position.set(cs.cx, 0, -cs.cy);
-      group.add(b);
+      addWall(wallIdx, b);
       continue;
     }
 
@@ -816,7 +871,7 @@ export function buildArena3D(arena: ArenaData): {
               : '#de604c';
       const t = createBlossomTree3D(col, r);
       t.position.set(cs.cx, 0, -cs.cy);
-      group.add(t);
+      addWall(wallIdx, t);
       continue;
     }
 
@@ -831,7 +886,7 @@ export function buildArena3D(arena: ArenaData): {
       const b2 = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.62, 0), bushMat);
       b2.position.set(r * 0.35, r * 0.78, -r * 0.25);
       bg.add(b2);
-      group.add(bg);
+      addWall(wallIdx, bg);
       continue;
     }
 
@@ -839,7 +894,7 @@ export function buildArena3D(arena: ArenaData): {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 2.2, 8), poleMat);
       pole.position.set(cs.cx, 1.1, -cs.cy);
       pole.castShadow = true;
-      group.add(pole);
+      addWall(wallIdx, pole);
       continue;
     }
 
@@ -880,11 +935,11 @@ export function buildArena3D(arena: ArenaData): {
       }
     } else if (isMesa) {
       const cap = createInsetGrassCap(wall, wallHeight, grassCapMat);
-      if (cap) group.add(cap);
+      if (cap) addWall(wallIdx, cap);
     }
 
-    group.add(mesh);
-    if (isMoving && wall.type === 'obb') movingWallMeshes.set(wallIdx, mesh);
+    addWall(wallIdx, mesh);
+    if (slidingIdx.has(wallIdx) && wall.type === 'obb') movingWallMeshes.set(wallIdx, mesh);
   }
 
   // 2b. Switches: the game's wall lever (Switch.cs: "LeverSwitch/Lever"). A tan block on the wall face,
@@ -956,6 +1011,7 @@ export function buildArena3D(arena: ArenaData): {
     glow.position.y = 0.8;
     gate.add(glow);
     group.add(gate);
+    gateObjs.push(gate);
     teleportalMats.push(boltMat);
   }
 
@@ -978,15 +1034,38 @@ export function buildArena3D(arena: ArenaData): {
   }
 
   // 4. Lethal hazards (turquoise water, mountain clouds, canals, lava, ice, or chasm)
-  for (const haz of arena.lethal_hazards) {
+  for (const haz of looseFloors ? [] : arena.lethal_hazards) {
     const obj = buildHazard3D(haz, biome);
     group.add(obj.root);
     if (obj.waterMesh) waterMeshes.push(obj.waterMesh);
   }
 
+  // 5. Pivots: `attach` keeps each piece where the arena stores it, then it follows its pivot.
+  const pivotAt = (x: number, y: number, parts: (THREE.Object3D | undefined)[]) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, 0, -y);
+    group.add(pivot);
+    for (const o of parts) if (o) pivot.attach(o);
+    return pivot;
+  };
+  const propObjs = arena.breakable_props.map((p) => propMeshes.get(p.id));
+  const rotatorPivots = (arena.rotators ?? []).map((r) => pivotAt(r.cx, r.cy, wallObjs[r.wall_index] ?? []));
+  const carried = (f: FloorParts) =>
+    pivotAt(f.x, f.y, [
+      ...f.floors.map((i) => floorObjs[i]),
+      ...f.walls.flatMap((i) => wallObjs[i] ?? []),
+      ...f.props.map((i) => propObjs[i]),
+      ...(f.portals ?? []).map((i) => gateObjs[i]),
+    ]);
+  const floorPivots = (arena.moving_floors ?? []).map(carried);
+  const tilePivots = tiles.map(carried);
+
   return {
     group,
     biome,
+    rotatorPivots,
+    floorPivots,
+    tilePivots,
     propMeshes,
     waterMeshes,
     movingWallMeshes,

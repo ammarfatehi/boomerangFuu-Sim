@@ -6,6 +6,7 @@ import { MovementAnimator } from './anim/movement';
 import { IDLE_STATE_SPEED, idleClipFor, sampleClip, walkClipFor } from './walkClip';
 import {
   buildArena3D,
+  createBambooCluster3D,
   createFighterRig,
   createPowerupBookMesh,
   type FighterRig,
@@ -18,6 +19,7 @@ import {
   slotCharacterKey,
   type ArenaData,
   type BoomerangSnapshot,
+  type DecoySnapshot,
   type FrameSnapshot,
   type PlayerSnapshot,
   type SimEvent,
@@ -100,6 +102,20 @@ export function suddenDeathRect(
   return shrunk ? lb : null;
 }
 
+/** Decoys use the fighter rigs under id DECOY_ID + owner. */
+const DECOY_ID = 100;
+
+/** A decoy drawn as its owner: same character, nothing else going on. */
+function decoyAsPlayer(d: DecoySnapshot, players: PlayerSnapshot[]): PlayerSnapshot {
+  const owner = players.find((p) => p.id === d.owner_id);
+  return {
+    id: DECOY_ID + d.owner_id, x: d.x, y: d.y, vx: d.vx, vy: d.vy, facing: d.facing, alive: true,
+    dashing: d.dashing, slashing: false, slash_timer: 0, falling: d.is_falling, fall_timer: d.fall_timer,
+    fall_duration: owner?.fall_duration, charging: false, charge_level: 0,
+    boomerangs_held: d.boomerangs_held, shield: false, powerups: [], kills: 0,
+  };
+}
+
 export class ArenaRenderer3D {
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer;
@@ -121,6 +137,12 @@ export class ArenaRenderer3D {
   private movingWallMeshes: Map<number, THREE.Object3D> = new Map();
   private switchMeshes: THREE.Object3D[] = [];
   private teleportalMats: THREE.MeshStandardMaterial[] = [];
+  private rotatorPivots: THREE.Object3D[] = [];
+  private floorPivots: THREE.Object3D[] = [];
+  private tilePivots: THREE.Object3D[] = [];
+  /** animTime at which each falling tile let go */
+  private tileDropT = new Map<number, number>();
+  private disguises = new Map<number, THREE.Object3D>();
   /** Teleportal.Flash: both portals take the user's colour for 0.5 s after a teleport. */
   private portalFlash: { t0: number; color: THREE.Color } | null = null;
   private tpPrev = new Map<number, { x: number; y: number; alive: boolean }>();
@@ -664,6 +686,45 @@ export class ArenaRenderer3D {
     }
   }
 
+  /** A falling tile: shakes as a warning, then drops out of sight with whatever stands on it. */
+  private poseTile(i: number, phase: number): void {
+    const pivot = this.tilePivots[i];
+    if (!pivot) return;
+    if (phase !== 2) this.tileDropT.delete(i);
+    else if (!this.tileDropT.has(i)) this.tileDropT.set(i, this.animTime);
+    pivot.visible = phase !== 3;
+    const t = phase === 2 ? this.animTime - (this.tileDropT.get(i) ?? this.animTime) : 0;
+    pivot.position.y = phase === 1 ? Math.sin(this.animTime * 55 + i) * 0.05 : -9 * t * t;
+  }
+
+  /** A disguised player looks like the nearest crate or pot (Player.TurnOnDisguise picks nearby scenery). */
+  private showDisguise(p: PlayerSnapshot, on: boolean): void {
+    let g = this.disguises.get(p.id);
+    if (!on) {
+      if (g) this.scene.remove(g);
+      this.disguises.delete(p.id);
+      return;
+    }
+    if (!g) {
+      const at = new THREE.Vector3(p.x, 0, -p.y);
+      const pos = new THREE.Vector3();
+      let best: THREE.Object3D | null = null;
+      let bestD = Infinity;
+      for (const m of this.propMeshes.values()) {
+        const d = m.getWorldPosition(pos).distanceTo(at);
+        if (d < bestD) [best, bestD] = [m, d];
+      }
+      g = new THREE.Group();
+      const body = best ? (best as THREE.Object3D).clone() : createBambooCluster3D(0.6);
+      body.position.set(0, 0, 0);
+      body.visible = true;
+      g.add(body);
+      this.scene.add(g);
+      this.disguises.set(p.id, g);
+    }
+    g.position.set(p.x, 0, -p.y);
+  }
+
   private ensureArenaLoaded(arena: ArenaData): void {
     const key = `${arena.id}:${arena.biome ?? ''}:${arena.solid_walls.length}:${arena.breakable_props.length}:${arena.lethal_hazards.length}`;
     if (key === this.loadedArenaKey) return;
@@ -681,6 +742,12 @@ export class ArenaRenderer3D {
     this.movingWallMeshes = built.movingWallMeshes;
     this.switchMeshes = built.switchMeshes;
     this.teleportalMats = built.teleportalMats;
+    this.rotatorPivots = built.rotatorPivots;
+    this.floorPivots = built.floorPivots;
+    this.tilePivots = built.tilePivots;
+    this.tileDropT.clear();
+    for (const g of this.disguises.values()) this.scene.remove(g);
+    this.disguises.clear();
     this.scene.add(this.arenaGroup);
 
     // Apply biome-specific sky, fog, lighting, and seamless outer meadow / misty water / clouds
@@ -851,6 +918,17 @@ export class ArenaRenderer3D {
       const mesh = this.movingWallMeshes.get(mw.wall_index);
       if (mesh) mesh.position.set(mw.x, mesh.position.y, -mw.y);
     }
+    frame.rotators?.forEach((r, i) => {
+      const pivot = this.rotatorPivots[i];
+      if (pivot) pivot.rotation.y = r.angle;
+    });
+    frame.moving_floors?.forEach((f, i) => {
+      const pivot = this.floorPivots[i];
+      if (!pivot) return;
+      pivot.position.set(f.x, 0, -f.y);
+      pivot.rotation.y = f.angle;
+    });
+    frame.falling_tiles?.forEach(([phase], i) => this.poseTile(i, phase));
     const cds = frame.switch_cooldowns ?? [];
     this.switchMeshes.forEach((sw, i) => {
       // Switch.cs: Animator "Activated" is true while cooldownTimer > 0 (0.5 s), the lever glows
@@ -864,16 +942,18 @@ export class ArenaRenderer3D {
     // 2. Update fighters
     const activeCount = opts.activePlayers ?? frame.players.length;
     const seenPlayers = new Set<number>();
-    for (const p of frame.players) {
+    const decoys = (frame.decoys ?? []).map((d) => decoyAsPlayer(d, frame.players));
+    for (const p of [...frame.players, ...decoys]) {
       seenPlayers.add(p.id);
       let rig = this.fighters.get(p.id);
-      const charKey = slotCharacterKey(p.id);
+      const slot = p.id % DECOY_ID;
+      const charKey = slotCharacterKey(slot);
       if (rig && rig.root.userData.slotCharKey !== undefined && rig.root.userData.slotCharKey !== charKey) {
         // the slot's character was changed (Bot Match picker): rebuild its model
         this.scene.remove(rig.root);
         this.fighters.delete(p.id);
         rig = undefined;
-      } else if (rig && rig.root.userData.slotCharKey === undefined && charKey !== p.id) {
+      } else if (rig && rig.root.userData.slotCharKey === undefined && charKey !== slot) {
         this.scene.remove(rig.root);
         this.fighters.delete(p.id);
         rig = undefined;
@@ -890,7 +970,14 @@ export class ArenaRenderer3D {
       const fallT0 = this.fallStartTime.get(p.id);
       const fallDur = p.fall_duration && p.fall_duration > 0 ? p.fall_duration : 0.7;
       const stillDropping = !!p.falling && (fallT0 === undefined || this.animTime - fallT0 < fallDur);
-      if (p.id >= activeCount || (!p.alive && !stillDropping)) {
+      if (slot >= activeCount || (!p.alive && !stillDropping)) {
+        rig.root.visible = false;
+        this.showDisguise(p, false);
+        continue;
+      }
+      const hidden = !!p.disguised && !p.falling;
+      this.showDisguise(p, hidden);
+      if (hidden) {
         rig.root.visible = false;
         continue;
       }
