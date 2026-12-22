@@ -886,6 +886,7 @@ pub struct FireCell {
     pub owner_id: Option<u8>,
 }
 
+#[derive(Clone)]
 pub struct SimWorld {
     pub constants: Arc<GameConstants>,
     pub arena: Arc<Arena>,

@@ -1,0 +1,187 @@
+"""D87: start some training rounds from saved moments instead of the spawn points.
+
+Close fights are ~28% of a round's decisions but ~57% of what surprises the critic. While rounds are played, the env
+keeps complete copies of the last ~2 s. When something worth practising happens, the copy from a bit before (or right
+after) goes into a small buffer, and a share of the new rounds starts from there:
+
+    death    0.3 - 2.0 s before the learner died   (early enough that dying is still avoidable)
+    before   0.2 - 0.8 s before a parry, by either player
+    after    right after a parry                   (the punish)
+
+A moment keeps being practised while its outcome is open: it is drawn in proportion to p(1-p) of the learner's win rate
+from it, and dropped once it is always won, always lost, or used up. Everything a decision depends on is saved: the sim
+world, the learner's and a pool net's frame history, the critic's trackers and a scripted bot's memory
+(`test_midstart.py` replays a restored round and checks it is identical).
+"""
+from __future__ import annotations
+
+from collections import deque
+
+import numpy as np
+
+KINDS = ("death", "before", "after")
+LAG_S = {"death": (0.3, 2.0), "before": (0.2, 0.8)}
+MAX_USES, MIN_USES = 12, 4
+_ENV_ROWS = ("obs", "raw277", "oob_side", "alive",  # raw277 / oob_side are the same arrays as their `_next` twins here
+              "seat_alive", "_opp_dash_cd", "_opp_slash_cd",
+             "_opp_prev_dash", "_opp_prev_slash", "bot_types", "is_snap", "snap_idx", "script_idx", "aimbot_bucket", "snap_act")
+# what a scripted bot gets from the env it sits in (rebuilt by MickDriver.new_round), not from the round
+_BOT_SKIP = {"nav", "walls", "grid", "_nav_cache", "_grid_cache", "_walls_cache", "portals", "_dyn_fn", "_ai", "size", "center", "_script_kind"}
+
+
+def _copy(v):
+    if isinstance(v, np.ndarray):
+        return v.copy()
+    if isinstance(v, (dict, list, set, deque)):
+        return v.copy()
+    return v
+
+
+def _rows(obj, m: int, skip=()) -> dict[str, np.ndarray]:
+    return {k: v for k, v in vars(obj).items() if isinstance(v, np.ndarray) and v.ndim and v.shape[0] == m and k not in skip}
+
+
+class MidStarts:
+    def __init__(self, env, share: float, mix=(0.5, 0.2, 0.3), every: int = 3, seconds: float = 2.2, cap: int = 256, seed: int = 0) -> None:
+        if env.L != 1:
+            raise ValueError("mid-round starts support one learner seat per match")
+        self.env, self.share = env, float(share)
+        self.mix = dict(zip(KINDS, (float(x) for x in mix)))
+        self.every = int(every)
+        self.dt = env.frame_skip / 60.0
+        self.ring: deque = deque(maxlen=int(np.ceil(seconds / self.dt / self.every)) + 1)
+        self.buf: dict[str, list[dict]] = {k: [] for k in KINDS}
+        self.cap = int(cap)
+        self.rng = np.random.default_rng(seed + 87)
+        self.t = 0
+        self.round = np.zeros(env.N, np.int64)  # round counter per env: a copy is only used for the round it is from
+        self.want_after = np.zeros(env.N, bool)
+        self.cur: list[dict | None] = [None] * env.N  # the moment this env's round started from
+
+    # ---- copies ------------------------------------------------------------------------------------------------
+    def _bots(self, e: int) -> dict:
+        d = self.env.mick
+        if d is None:
+            return {}
+        return {s: (b._script_kind, {k: _copy(v) for k, v in vars(b).items() if k not in _BOT_SKIP})
+                for (ee, s), b in d.bots.items() if ee == e and d.mask[e, s]}
+
+    def snapshot(self) -> dict:
+        """Everything the next decision depends on. Call right before `_refresh_features` (the learner's frame history
+        then does not contain the current obs yet, exactly as when a restored round calls it)."""
+        env = self.env
+        pfe = getattr(env.pool, "fe", None)
+        return {
+            "t": self.t, "round": self.round.copy(), "sim": env.vec.save_states(),
+            "env": {k: getattr(env, k).copy() for k in _ENV_ROWS if getattr(env, k, None) is not None},
+            "fe": {k: v.copy() for k, v in _rows(env.fe, env.fe.M).items()},
+            "priv": {k: v.copy() for k, v in _rows(env.priv, env.N, skip=("arena_meta",)).items()},
+            "pfe": {k: v.copy() for k, v in _rows(pfe, pfe.M).items()} if pfe is not None and env.is_snap.any() else None,
+            "bots": [self._bots(e) for e in range(env.N)],
+        }
+
+    def _cut(self, snap: dict, e: int) -> dict:
+        """One env's part of a snapshot (so the rest can be freed)."""
+        K = 6 - self.env.L
+        return {"sim": snap["sim"].pick(e), "env": {k: v[e].copy() for k, v in snap["env"].items()},
+                "fe": {k: v[e].copy() for k, v in snap["fe"].items()}, "priv": {k: v[e].copy() for k, v in snap["priv"].items()},
+                "pfe": {k: v[e * K:(e + 1) * K].copy() for k, v in snap["pfe"].items()} if snap["pfe"] is not None else None,
+                "bots": snap["bots"][e], "uses": 0, "wins": 0}
+
+    def restore(self, e: int, m: dict) -> None:
+        env, K = self.env, 6 - self.env.L
+        env.start_tick[e] = env.vec.load_state(e, m["sim"], 0)
+        for k, v in m["env"].items():
+            getattr(env, k)[e] = v
+        for k, v in m["fe"].items():
+            getattr(env.fe, k)[e] = v
+        for k, v in m["priv"].items():
+            getattr(env.priv, k)[e] = v
+        pfe = getattr(env.pool, "fe", None)
+        if m["pfe"] is not None and pfe is not None:
+            for k, v in m["pfe"].items():
+                getattr(pfe, k)[e * K:(e + 1) * K] = v
+            env.pool._pending.discard(e)
+        if env.mick is not None:
+            for s in range(6):
+                env.mick.clear(e, s)
+            for s, (kind, state) in m["bots"].items():
+                env.mick.new_round(e, s, kind)
+                b = env.mick.bots[(e, s)]
+                for k, v in state.items():
+                    setattr(b, k, _copy(v))
+
+    # ---- picking moments -----------------------------------------------------------------------------------------
+    def _add(self, kind: str, m: dict) -> None:
+        b = self.buf[kind]
+        m["kind"] = kind
+        b.append(m)
+        if len(b) > self.cap:
+            b.pop(0)
+
+    def _pick_before(self, kind: str, e: int) -> None:
+        lo, hi = LAG_S[kind]
+        lag = self.rng.uniform(lo, hi) / self.dt
+        best = None
+        for s in self.ring:
+            age = self.t - s["t"]
+            if s["round"][e] != self.round[e] or not s["env"]["alive"][e, 0] or not s["env"]["seat_alive"][e, 1:].any() or age * self.dt < lo:
+                continue
+            if best is None or abs(age - lag) < abs(self.t - best["t"] - lag):
+                best = s
+        if best is not None:
+            self._add(kind, self._cut(best, e))
+
+    def after_step(self, died: np.ndarray, parried: np.ndarray, ended: np.ndarray) -> np.ndarray:
+        """End of one decision, before the features are refreshed. died / parried / ended: (N,) this decision.
+        -> (N,) bool: envs whose new round was replaced by a saved moment."""
+        env = self.env
+        self.t += 1
+        for e in np.nonzero(died)[0]:
+            self._pick_before("death", int(e))
+        for e in np.nonzero(parried)[0]:
+            self._pick_before("before", int(e))
+        self.want_after |= parried
+        self.want_after[ended | died] = False
+        self.round[ended] += 1
+        out = np.zeros(env.N, bool)
+        for e in np.nonzero(ended)[0]:
+            self.cur[e] = None
+            if self.rng.random() < self.share:
+                m = self._draw()
+                if m is not None:
+                    self.restore(int(e), m)
+                    self.cur[e], out[e] = m, True
+        if self.t % self.every == 0:
+            s = self.snapshot()
+            self.ring.append(s)
+            for e in np.nonzero(self.want_after)[0]:
+                if env.alive[e, 0] and env.seat_alive[e, 1:].any():
+                    self._add("after", self._cut(s, int(e)))
+            self.want_after[:] = False
+        return out
+
+    def _draw(self) -> dict | None:
+        ks = [k for k in KINDS if self.buf[k] and self.mix[k] > 0]
+        if not ks:
+            return None
+        w = np.asarray([self.mix[k] for k in ks])
+        b = self.buf[ks[int(self.rng.choice(len(ks), p=w / w.sum()))]]
+        p = np.asarray([(m["wins"] + 1) / (m["uses"] + 2) for m in b])
+        q = p * (1 - p)
+        return b[int(self.rng.choice(len(b), p=q / q.sum()))]
+
+    def finished(self, e: int, won: bool) -> str | None:
+        """Round over: score the moment it started from. -> its kind, or None for a full round."""
+        m = self.cur[e]
+        if m is None:
+            return None
+        m["uses"] += 1
+        m["wins"] += bool(won)
+        if m["uses"] >= MAX_USES or (m["uses"] >= MIN_USES and m["wins"] in (0, m["uses"])):
+            b = self.buf[m["kind"]]
+            for i, x in enumerate(b):
+                if x is m:
+                    del b[i]
+                    break
+        return m["kind"]

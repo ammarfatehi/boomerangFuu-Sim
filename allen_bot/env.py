@@ -87,6 +87,8 @@ class AllenVecEnv:
         seat_swap: float = 0.5,
         round_end_delay_s: float = TOURNAMENT_ROUND_END_DELAY_S,
         round_end_early: bool = False,
+        mid_starts: float = 0.0,
+        mid_mix: tuple[float, float, float] = (0.5, 0.2, 0.3),
     ) -> None:
         self.active_players = int(active_players)
         const, jsons, self.arena_wh = load_world()
@@ -227,6 +229,7 @@ class AllenVecEnv:
         self.ep_idle = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.ep_alive_dec = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.info_buf: list[dict] = []
+        self.start_tick = np.zeros(num_envs, dtype=np.int64)  # D87: sim tick this round started from (0 = a full round)
         self.nav = None
         if self.cfg.w_nav > 0 or self.cfg.idle_pen > 0 or track_nav:
             from allen_bot.nav import NavTable
@@ -234,6 +237,10 @@ class AllenVecEnv:
         self._feat_obs: np.ndarray | None = None
         if self.fe is not None:
             self._refresh_features(reset_mask=np.ones(self.num_agents, dtype=bool))
+        self.mid = None  # D87: this share of rounds starts from a saved moment (before a death, around a parry)
+        if mid_starts > 0:
+            from allen_bot.midstart import MidStarts
+            self.mid = MidStarts(self, mid_starts, mid_mix, seed=seed)
 
     # ------------------------------------------------------------------
     def _draw_opponents(self, e: int) -> None:
@@ -491,6 +498,7 @@ class AllenVecEnv:
         died = np.zeros((N, L), dtype=bool)
         end_obs = self.obs[:, :L].copy()
         held = np.zeros(N, dtype=bool)  # D86: new round, waiting for the next decision to start
+        mid_died, mid_parry = np.zeros(N, dtype=bool), np.zeros(N, dtype=bool)
         fin_infos: list[tuple[int, dict]] = []  # D86: their return is filled in once this decision's reward is known
         for k in range(self.frame_skip):
             live = ~ended
@@ -527,6 +535,8 @@ class AllenVecEnv:
             if self.vuln_death:
                 sparse_r += self.vuln_death * (tick_died & was_vuln)
             self.ep_deaths += tick_died.astype(np.int64)
+            mid_died |= tick_died.any(1)
+            mid_parry |= live & (stats[:, : self.active_players, 8] > 0).any(1)
             if self.bait_whiff or self.bait_punish:  # D70 bait exploiter terms
                 _wh = wh[:, None, :] * 0.5
                 pos = obs2[:, :, 0:2] * _wh
@@ -548,7 +558,8 @@ class AllenVecEnv:
             end_obs = np.where(live[:, None, None], nxt, end_obs)
             _ep_ticks = np.asarray(self.vec.get_episode_ticks()) if fin.any() else None
             for e in np.nonzero(fin)[0]:
-                if self.pool is not None and hasattr(self.pool, "record"):  # D66 live PFSP
+                mid_kind = self.mid.finished(int(e), winner[e] in range(L)) if self.mid is not None else None
+                if mid_kind is None and self.pool is not None and hasattr(self.pool, "record"):  # D66 live PFSP
                     _w = float(winner[e] in range(L))
                     for _s in self.opp_seats:
                         if self.is_snap[e, _s]:
@@ -559,6 +570,8 @@ class AllenVecEnv:
                     "win": float(winner[e] in range(L)),
                     "draw": float(not (0 <= int(winner[e]) < self.active_players)),
                     "ticks": int(_ep_ticks[e]),
+                    "start_tick": int(self.start_tick[e]),
+                    "mid": mid_kind or "",  # D87: "" = a full round; else what kind of saved moment it started from
                     "env": int(e),
                     "arena": int(ai_start[e * L]),  # D51: arena index the episode was played on
                     "learner_return": 0.0,
@@ -575,6 +588,7 @@ class AllenVecEnv:
                     "idle_far": float(self.ep_idle[e].sum() / max(1, self.ep_alive_dec[e].sum())),
                 })
                 fin_infos.append((int(e), self.info_buf[-1]))
+                self.start_tick[e] = 0
                 self.ep_idle[e] = 0
                 self.ep_alive_dec[e] = 0
                 self.ep_kills[e] = 0
@@ -636,7 +650,10 @@ class AllenVecEnv:
         self.alive = np.where(ended[:, None], True, self.alive)  # matches that ended auto-reset
         if self.fe is not None:
             prev_d, prev_act = self._zone_d.copy(), self._zone_act.copy()
-            self._refresh_features(reset_mask=np.repeat(ended, L))
+            fresh = ended
+            if self.mid is not None:
+                fresh = ended & ~self.mid.after_step(mid_died, mid_parry, ended)
+            self._refresh_features(reset_mask=np.repeat(fresh, L))
             if self.zone_shaping:  # D58: potential shaping on walking distance to the live zone
                 cap = 40.0
                 ok = prev_act & self._zone_act & alive_start & ~ended[:, None] & self.alive

@@ -446,6 +446,10 @@ def main() -> None:
     ap.add_argument("--full-round-end", action="store_true",
                     help="D86: always play that window out. Default: stop it once no enemy disc is in the air (saves ~100 ticks per "
                          "duel; misses the ~0.5%% of rounds where the survivor then dies on its own)")
+    ap.add_argument("--mid-starts", type=float, default=0.0,
+                    help="D87: share of rounds that start from a saved moment (before a death, around a parry); 0 = off. train/win counts full rounds only")
+    ap.add_argument("--mid-mix", type=float, nargs=3, default=[0.5, 0.2, 0.3], metavar=("DEATH", "BEFORE", "AFTER"),
+                    help="D87: how often each kind of moment is drawn: before a death, before a parry, after a parry")
     ap.add_argument("--device", default=None, help="cuda / mps / cpu (default: best available)")
     ap.add_argument("--no-slash", action="store_true", help="throw-only specialist: the learner cannot slash")
     ap.add_argument("--sd-curriculum", type=float, nargs=3, default=None, metavar=("PROB", "LO_S", "HI_S"),
@@ -527,6 +531,8 @@ def main() -> None:
         seat_swap=args.seat_swap,
         round_end_delay_s=args.round_end_delay,
         round_end_early=not args.full_round_end,
+        mid_starts=args.mid_starts,
+        mid_mix=tuple(args.mid_mix),
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
         grid_feats=args.grid_feats or args.path_feats,
         path_feats=args.path_feats,
@@ -655,6 +661,8 @@ def main() -> None:
     next_eval = args.eval_every_steps
     next_save = args.save_every_steps if args.save_every_steps > 0 else float("inf")
     recent: list[dict] = []
+    recent_mid: list[dict] = []  # D87: rounds that started from a saved moment, kept out of every train/* number
+    mid_ticks = all_ticks = 0
     t0 = time.time()
     resume_path = out / "resume.pt"
     next_resume = args.resume_every_steps if args.resume_every_steps > 0 else float("inf")
@@ -785,8 +793,12 @@ def main() -> None:
             infos = env.pop_infos()
             if hasattr(env, "sync_pool"):
                 env.sync_pool()
-            recent.extend(infos)
+            recent.extend(i for i in infos if not i.get("mid"))
             recent = recent[-400:]
+            recent_mid.extend(i for i in infos if i.get("mid"))
+            recent_mid = recent_mid[-400:]
+            mid_ticks += sum(i["ticks"] - i["start_tick"] for i in infos if i.get("mid"))
+            all_ticks += sum(i["ticks"] - i["start_tick"] for i in infos)
 
             # --- Masked GAE + PPO update
             t_upd = time.time()
@@ -842,6 +854,11 @@ def main() -> None:
                 if tot_d > 0:
                     rec["train/unarmed_death_frac"] = float(tot_ud / tot_d)
             rec["train/episodes_window"] = len(recent)
+            if recent_mid:
+                rec["mid/time_share"] = mid_ticks / max(all_ticks, 1)
+                for k in ("death", "before", "after"):
+                    w = [r["win"] for r in recent_mid if r["mid"] == k]
+                    rec[f"mid/win_{k}"], rec[f"mid/n_{k}"] = (float(np.mean(w)) if w else 0.0), len(w)
 
             if global_step >= args.total:
                 torch.save(_policy_sd(), out / "final.pt")

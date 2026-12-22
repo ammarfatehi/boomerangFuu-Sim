@@ -1509,6 +1509,7 @@ fn compute_default_rewards(world: &SimWorld, out: &mut [f32; NUM_PLAYERS]) {
     }
 }
 
+#[derive(Clone)]
 struct EnvSlot {
     world: SimWorld,
     arena_idx: usize,
@@ -1604,6 +1605,25 @@ impl EnvSlot {
         let od = self.obs_dim;
         self.world.write_observations_dim(&mut self.last_obs[..NUM_PLAYERS * od], od);
         self.refresh_bot_obs();
+    }
+}
+
+/// Complete copies of some worlds of a `VecSimCore` (allen-bot D87: rounds that start from a saved moment).
+#[pyclass]
+pub struct SavedStates {
+    slots: Vec<EnvSlot>,
+}
+
+#[pymethods]
+impl SavedStates {
+    fn __len__(&self) -> usize {
+        self.slots.len()
+    }
+
+    /// A new `SavedStates` holding only entry `i`, so the rest can be freed.
+    fn pick(&self, i: usize) -> PyResult<SavedStates> {
+        let s = self.slots.get(i).ok_or_else(|| PyValueError::new_err("SavedStates.pick: index out of range"))?;
+        Ok(SavedStates { slots: vec![s.clone()] })
     }
 }
 
@@ -2262,6 +2282,30 @@ impl VecSimCore {
         }
     }
 
+    /// D87: copy every world exactly as it is now.
+    fn save_states(&self) -> SavedStates {
+        SavedStates { slots: self.slots.clone() }
+    }
+
+    /// D87: env `e` continues from entry `i` of `saved` (same arena list). Its episode seeds stay its own, so the round
+    /// after this one is a normal new round. Returns the round tick it continues from.
+    fn load_state(&mut self, e: usize, saved: &SavedStates, i: usize) -> PyResult<u32> {
+        let src = saved.slots.get(i).ok_or_else(|| PyValueError::new_err("load_state: no such saved state"))?;
+        let n = self.slots.len();
+        let slot = self.slots.get_mut(e).ok_or_else(|| PyValueError::new_err(format!("load_state: env {e} out of range 0..{n}")))?;
+        if src.obs_dim != slot.obs_dim || src.arena_idx >= self.arenas.len() || src.world.arena_key != Arc::as_ptr(&self.arenas[src.arena_idx]) as usize {
+            return Err(PyValueError::new_err("load_state: the state was saved by a different VecSimCore"));
+        }
+        let (meta_rng, ep_counter, base_seed, env_idx) = (slot.meta_rng.clone(), slot.ep_counter, slot.base_seed, slot.env_idx);
+        *slot = src.clone();
+        slot.meta_rng = meta_rng;
+        slot.ep_counter = ep_counter;
+        slot.base_seed = base_seed;
+        slot.env_idx = env_idx;
+        slot.hold = false;
+        Ok(slot.world.tick)
+    }
+
     /// D86: the next `step` call skips these envs (nothing moves, nothing is counted). An env that decides every 2 ticks
     /// uses it when a round ends on the first of them, so the next round starts on a decision, as in the match drivers.
     fn hold_next(&mut self, envs: Vec<usize>) -> PyResult<()> {
@@ -2342,6 +2386,7 @@ fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<SimCore>()?;
     m.add_class::<VecSimCore>()?;
     m.add_class::<allen_feat::AllenFeat>()?;
+    m.add_class::<SavedStates>()?;
     m.add("NUM_PLAYERS", NUM_PLAYERS)?;
     m.add("MAX_BOOMERANGS", MAX_BOOMERANGS)?;
     m.add("MAX_BOOKS", MAX_BOOKS)?;
