@@ -268,6 +268,7 @@ impl SimWorld {
         let update_dt = if self.update_dt >= 0.0 { self.update_dt } else { dt };
         let use_interp = self.interp_factor < 1.0;
         let alpha = self.interp_factor.clamp(0.0, 1.0);
+        self.step_public_discs(update_dt);
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
@@ -288,14 +289,6 @@ impl SimWorld {
         for i in 0..NUM_PLAYERS {
             if self.players[i].boomerangs_held > 0 {
                 self.players[i].disarmed = false;
-            }
-        }
-        for b in self.boomerangs.iter() {
-            if b.active && b.state == BoomerangState::Free && !b.projectile_started_dropped {
-                let o = b.owner_id as usize;
-                if o < NUM_PLAYERS && self.players[o].boomerangs_held == 0 {
-                    self.players[o].disarmed = true;
-                }
             }
         }
 
@@ -340,6 +333,7 @@ impl SimWorld {
         self.debug_parry_before_slash_mask = 0;
         self.debug_slash_before_parry_mask = 0;
         self.in_callback_phase = true;
+        self.in_fixed_phase = false;
         self.update_floor_riders();
         self.contact_pushes.clear();
         // Switch enters run first by default: the clash's and the shield recoil's velocity reset
@@ -380,6 +374,7 @@ impl SimWorld {
             self.step_portal_triggers();
         }
         self.in_callback_phase = false;
+        self.in_fixed_phase = true;
 
         // Snapshot Update-phase InterpolatedTransform positions (InterpolatedTransform.cs:87)
         // before step 2 action triggers (Attack/Dash call RotateSnapTo -> ForgetPreviousTransforms).
@@ -678,6 +673,12 @@ impl SimWorld {
                 Self::cooldown_stun(p, step, legacy_dt);
             }
         }
+    }
+
+    /// IsStunned as a push sees it. A physics callback runs before this frame's CooldownStun, which the sim
+    /// has already stepped: a stun ending this very tick still counts (r147_LevelRing t177).
+    fn stunned_for_push(&self, idx: usize) -> bool {
+        self.players[idx].stun_timer > 0.0 || (self.in_callback_phase && self.players[idx].gate_stunned)
     }
 
     /// Actor.CalculatePushback (Actor.cs:738, 1476-1488), applied as `velocity += AddForce(pushback) * slideFactor`.
@@ -3392,11 +3393,14 @@ impl SimWorld {
                 || b.projectile_started_dropped
             {
                 self.boomerangs[b_idx].damage_touch_mask = 0;
+                self.disc_shield_touch[b_idx] = 0;
                 continue;
             }
             let b_owner = b.owner_id;
             let prev_touch = b.damage_touch_mask;
             let mut new_touch = 0u8;
+            let prev_shield = self.disc_shield_touch[b_idx];
+            self.disc_shield_touch[b_idx] = 0;
             for p_idx in 0..NUM_PLAYERS {
                 if !self.players[p_idx].alive {
                     continue;
@@ -3421,7 +3425,7 @@ impl SimWorld {
                 // applies its dash / deflect / owner gates: the latched justBecomeVulernable is consumed
                 // by the first such stay (Dec 17 trigger logs: own throws repeat `dmg` when still within
                 // 1.71 wu a step later, and no later disarm re-fires).
-                let touching = dist <= disc_trigger_kill_r && !self.players[p_idx].has_powerup(PowerUpKind::Shield);
+                let touching = dist <= disc_trigger_kill_r;
                 let touched_before = prev_touch & (1u8 << p_idx) != 0;
                 if touching {
                     new_touch |= 1u8 << p_idx;
@@ -3429,6 +3433,7 @@ impl SimWorld {
                 let mut stay_refire = false;
                 if touching
                     && touched_before
+                    && !self.players[p_idx].has_powerup(PowerUpKind::Shield)
                     && self.players[p_idx].just_vulnerable > 0
                     && !invuln_at_start[p_idx]
                 {
@@ -3442,7 +3447,13 @@ impl SimWorld {
                 // (Player.cs:2386-2434, Projectile.cs:559-630). Runs before this tick's
                 // Disc.FixedUpdate() so the bounced velocity integrates on this tick.
                 if self.players[p_idx].has_powerup(PowerUpKind::Shield) {
+                    // Enter only: a disc that first touched the shield mid-dash (rejected) does nothing
+                    // when the dash ends with it still inside (r69_LevelWheel t223, r178_LevelTemple t198).
+                    let entered = prev_shield & (1u8 << p_idx) == 0;
                     if dist <= shield_trigger_r {
+                        self.disc_shield_touch[b_idx] |= 1u8 << p_idx;
+                    }
+                    if dist <= shield_trigger_r && entered {
                         // A disc on the player's deflectedColliders list (e.g. just after a disc clash)
                         // doesn't bounce (Projectile.cs:562), but still hits the shield: Player.cs:2385
                         // checks neither that list nor invulnerability (r80_LevelMoving t100, r95_LevelRing t129).
@@ -3551,8 +3562,9 @@ impl SimWorld {
 
     #[inline]
     fn is_in_disarm_polygon(&self, attacker_idx: usize, tx: f32, ty: f32, target_radius: f32) -> bool {
+        // Box2D's polygon skin, as for the MeleeCollider: all 419 recorded disarms are within 0.0057 wu.
         let verts = self.attack_polygon_world_verts(attacker_idx, true);
-        circle_intersects_polygon(tx, ty, target_radius, &verts)
+        circle_intersects_polygon(tx, ty, target_radius + 0.01 / self.world_scale(), &verts)
     }
 
     #[inline]
@@ -4013,7 +4025,7 @@ impl SimWorld {
                     // Target GetDisarmed (Actor.cs:1729, 2632-2655, Player.cs:2209-2222)
                     let had_weapon = self.players[target_idx].boomerangs_held > 0;
                     let ts_t = self.players[target_idx].time_scaler;
-                    let stun_dur = if self.players[target_idx].stun_timer > 0.0 {
+                    let stun_dur = if self.stunned_for_push(target_idx) {
                         0.0
                     } else if had_weapon {
                         0.8
@@ -4074,7 +4086,7 @@ impl SimWorld {
             && (mc.0 - tx) * self.players[target].facing.cos() + (mc.1 - ty) * self.players[target].facing.sin() > 0.0;
         if !self.players[target].dashing && !swinging_at_it {
             let num2 = (ts_a / ts_t).max(ts_t / ts_a);
-            let stun = if self.players[target].stun_timer > 0.0 { 0.0 } else { 0.325 };
+            let stun = if self.stunned_for_push(target) { 0.0 } else { 0.325 };
             // Player.cs:2447: the victim is pushed away from the attacker's MeleeCollider
             // transform (0.3192 wu along its up), not its centre (r9_LevelMaze t228 exact).
             let (vdx, vdy) = (tx - mc.0, ty - mc.1);
@@ -4298,6 +4310,43 @@ impl SimWorld {
         }
     }
 
+    /// Disc.BecomePublic (Disc.cs:1332-1368), started by the owner's Die: `yield return null`, then
+    /// WaitForSeconds(1), both counted in frames. A death in a physics callback comes before that
+    /// frame's Update and one in FixedUpdate after the previous frame's, hence dead_wait 1 or 2
+    /// (all steady recordings: 61 or 62 records after the first dead one, 62 or 63).
+    fn step_public_discs(&mut self, update_dt: f32) {
+        self.in_fixed_phase = false;
+        if update_dt <= 0.0 {
+            return;
+        }
+        for i in 0..NUM_PLAYERS {
+            let p = &mut self.players[i];
+            if p.alive {
+                continue;
+            }
+            if p.dead_wait > 0 {
+                p.dead_wait -= 1;
+                continue;
+            }
+            p.dead_time += update_dt as f64;
+            if p.dead_time >= 1.0 {
+                for b in self.boomerangs.iter_mut().filter(|b| b.active && b.owner_id as usize == i) {
+                    b.public_timer = b.public_timer.max(1.0);
+                }
+            }
+        }
+    }
+
+    /// Discs are pooled and nothing resets returnDirection, so a thrown disc starts with the one its
+    /// previous flight left. It matters in one tick: a wall hit in the same FixedUpdate as EndThrow
+    /// compares against it (Disc.cs:1141). The pool holds 72 discs, so in a round they are all fresh.
+    fn next_stale_return_dir(&mut self) -> (f32, f32) {
+        if self.debug_stale_return_dirs.is_empty() {
+            return (0.0, 0.0);
+        }
+        self.debug_stale_return_dirs.remove(0)
+    }
+
     /// Player.DropDisc (Player.cs:1731-1770) on unarmed Disarm hit: drops 1 disc in `drop_dir`.
     fn drop_disc_on_disarm(&mut self, idx: usize, dir_x: f32, dir_y: f32) {
         if self.players[idx].boomerangs_held == 0 {
@@ -4340,6 +4389,8 @@ impl SimWorld {
         self.next_boomerang_id += 1;
 
         self.disc_squished[slot] = false;
+        self.disc_shield_touch[slot] = 0;
+        let stale_dir = self.next_stale_return_dir();
 
         self.boomerangs[slot] = Boomerang {
             floor: None,
@@ -4366,8 +4417,8 @@ impl SimWorld {
             throw_duration: 0.45,
             throw_strength: throw_force,
             return_timer: 0.0,
-            return_dir_x: 0.0,
-            return_dir_y: 0.0,
+            return_dir_x: stale_dir.0,
+            return_dir_y: stale_dir.1,
             free_strength: spd * self.constants.boomerang.wall_bounce_restitution,
             speed_limit: self.disc_base_speed_limit(),
             aim_power: 0.0,
@@ -4831,6 +4882,8 @@ impl SimWorld {
         let homing_r = (7.0 / d) + (7.0 / d) * aim_power;
 
         self.disc_squished[slot] = false;
+        self.disc_shield_touch[slot] = 0;
+        let stale_dir = self.next_stale_return_dir();
 
         self.boomerangs[slot] = Boomerang {
             floor: None,
@@ -4854,8 +4907,8 @@ impl SimWorld {
             throw_duration,
             throw_strength,
             return_timer: 0.0,
-            return_dir_x: 0.0,
-            return_dir_y: 0.0,
+            return_dir_x: stale_dir.0,
+            return_dir_y: stale_dir.1,
             free_strength: 0.0,
             speed_limit,
             aim_power,
@@ -5400,7 +5453,8 @@ impl SimWorld {
             let num = ((1.0 / p_ts) * b_ts).max((1.0 / b_ts) * p_ts);
             let dx = self.players[p_idx].x - bx;
             let dy = self.players[p_idx].y - by;
-            let dl = (dx * dx + dy * dy).sqrt().max(1e-5);
+            // Normalized in 3D: the disc lies 0.5 wu off the player's plane (r69_LevelWheel t634).
+            let dl = (dx * dx + dy * dy + (DISC_PLAYER_DZ_WU / d).powi(2)).sqrt();
             if was_def {
                 let mut kb_x = -(p_vs_x - b_vs_x) * 1.2 * num * d;
                 let mut kb_y = -(p_vs_y - b_vs_y) * 1.2 * num * d;
@@ -5452,6 +5506,18 @@ impl SimWorld {
             .boomerang
             .orbit_shield_duration_s
             .max(orbit_dur + 1e-4);
+
+        // Disc.Update (Disc.cs:327-331): a returning disc whose owner is dead goes Free. An owner killed
+        // later in this FixedUpdate still gets this tick's return force (r80_LevelPools t492).
+        if self.update_dt != 0.0 {
+            for b_idx in 0..MAX_BOOMERANGS {
+                let b = &self.boomerangs[b_idx];
+                let o = b.owner_id as usize;
+                if b.active && b.state == BoomerangState::Returning && (o >= NUM_PLAYERS || !self.players[o].alive) {
+                    self.start_freeform(b_idx, -10.0 / d, false);
+                }
+            }
+        }
 
         // Where along its own cast a disc clashed this tick, and whether its owner could catch it before
         // (real recordings: 5/5 clash-then-catch cases catch one tick after the clash, none same tick).
@@ -5550,14 +5616,6 @@ impl SimWorld {
                 0.0
             };
 
-            if !owner_alive {
-                self.boomerangs[b_idx].public_timer += dt;
-                // Disc.Update:327-331: Returning disc with dead owner goes Freeform
-                if self.boomerangs[b_idx].state == BoomerangState::Returning {
-                    self.start_freeform(b_idx, -10.0 / d, false);
-                }
-            }
-
             // Projectile.OnTriggerEnter2D(Teleportal) (Projectile.cs:541-556): the 0.7125 wu trigger
             // began touching a portal in the last physics step, so the disc is already at the exit
             // when this FixedUpdate computes its force (r1_LevelMaze t2482: return force aims from
@@ -5624,7 +5682,7 @@ impl SimWorld {
                     }
                 }
                 BoomerangState::Returning => {
-                    if owner_alive {
+                    if owner_idx < NUM_PLAYERS {
                         let b = &mut self.boomerangs[b_idx];
                         let dx = owner_x - b.x;
                         let dy = owner_y - b.y;
@@ -6649,7 +6707,7 @@ impl SimWorld {
             self.players[p_idx].vx += p_vs_x - 2.0 * dot_r * nx;
             self.players[p_idx].vy += p_vs_y - 2.0 * dot_r * ny;
         } else {
-            let stun_t = if self.players[p_idx].stun_timer > 0.0 {
+            let stun_t = if self.stunned_for_push(p_idx) {
                 0.0
             } else {
                 0.2
@@ -6793,8 +6851,11 @@ impl SimWorld {
             return;
         }
 
+        let fixed_phase = self.in_fixed_phase;
         let p = &mut self.players[victim_idx];
         p.alive = false;
+        p.dead_time = 0.0;
+        p.dead_wait = if fixed_phase { 2 } else { 1 };
         p.vx = 0.0;
         p.vy = 0.0;
         p.dashing = false;

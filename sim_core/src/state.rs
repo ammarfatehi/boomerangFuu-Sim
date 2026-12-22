@@ -233,6 +233,9 @@ pub struct Player {
     pub slash_interactive_mask: u64,
     /// 2 on the step TemporaryInvulnerability ends, 1 on the next: justBecomeVulernable re-runs the damage check once.
     pub just_vulnerable: u8,
+    /// Once dead: frames until Disc.BecomePublic starts its one-second wait, and that wait so far.
+    pub dead_wait: u8,
+    pub dead_time: f64,
     pub slash_parried_boomerangs_mask: u16,
     #[allow(dead_code)]
     pub dual_slash_used: bool,
@@ -415,6 +418,8 @@ impl Player {
             slash_disc_touch_mask: 0,
             slash_interactive_mask: 0,
             just_vulnerable: 0,
+            dead_wait: 0,
+            dead_time: 0.0,
             slash_parried_boomerangs_mask: 0,
             dual_slash_used: false,
             charging: false,
@@ -957,6 +962,8 @@ pub struct SimWorld {
     pub disc_synced: bool,
     /// Inside the phase-1c Box2D callback passes (they land before this tick's Update).
     pub in_callback_phase: bool,
+    /// Running the FixedUpdate part of a step, after that frame's Update.
+    pub in_fixed_phase: bool,
     /// Per disc slot: its last parry came from a Box2D callback (the previous physics step), not
     /// from the disc's own FixedUpdate cast.
     pub disc_parry_in_callback: [bool; MAX_BOOMERANGS],
@@ -973,6 +980,10 @@ pub struct SimWorld {
     pub disc_portal_touch: [bool; MAX_BOOMERANGS],
     /// Per disc slot: Movement.Squished (Disc.cs:798-812), pinned by a moving wall.
     pub disc_squished: [bool; MAX_BOOMERANGS],
+    /// Per disc slot: players whose ShieldCollider its trigger touched at the end of the last step.
+    pub disc_shield_touch: [u8; MAX_BOOMERANGS],
+    /// Parity: returnDirection the next spawned discs still carry from their previous flight.
+    pub debug_stale_return_dirs: Vec<(f32, f32)>,
 
     /// Disc (id, vx, vy, active) at the start of the current tick, per slot: obs v2 acceleration.
     pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
@@ -1079,6 +1090,7 @@ impl SimWorld {
             keeper_time: 600.0,
             disc_synced: false,
             in_callback_phase: false,
+            in_fixed_phase: false,
             disc_parry_in_callback: [false; MAX_BOOMERANGS],
             swing_kept_by_parry: [(false, false); NUM_PLAYERS],
             contact_pushes: Vec::new(),
@@ -1086,6 +1098,8 @@ impl SimWorld {
             debug_prop_hint: [(0.0, 0.0); NUM_PLAYERS],
             disc_portal_touch: [false; MAX_BOOMERANGS],
             disc_squished: [false; MAX_BOOMERANGS],
+            disc_shield_touch: [0; MAX_BOOMERANGS],
+            debug_stale_return_dirs: Vec::new(),
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
             live_bounds: live_bounds.clone(),
             interp_factor: 1.0,

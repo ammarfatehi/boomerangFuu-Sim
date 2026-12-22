@@ -816,6 +816,8 @@ impl SimCore {
                 "slash_disc_touch_mask" => p.slash_disc_touch_mask = v.extract()?,
                 "slash_switch_mask" => p.slash_switch_mask = v.extract()?,
                 "just_vulnerable" => p.just_vulnerable = v.extract()?,
+                "dead_wait" => p.dead_wait = v.extract()?,
+                "dead_time" => p.dead_time = v.extract()?,
                 "slash_hit_players_mask" => p.slash_hit_players_mask = v.extract()?,
                 "slash_cd" => {
                     p.slash_cd = v.extract()?;
@@ -1328,6 +1330,16 @@ impl SimCore {
         }
     }
 
+    /// returnDirection of the discs the next step spawns, left over from their previous flight.
+    fn debug_set_stale_return_dirs(&mut self, dirs: Vec<(f32, f32)>) {
+        self.world.debug_stale_return_dirs = dirs;
+    }
+
+    /// Players whose ShieldCollider this disc's trigger already touched one step before the loaded state.
+    fn debug_set_disc_shield_touch(&mut self, slot: usize, mask: u8) {
+        self.world.disc_shield_touch[slot] = mask;
+    }
+
     /// Overwrite some fields of a disc loaded by debug_set_boomerang, leaving the rest alone.
     fn debug_patch_boomerang(&mut self, slot: usize, fields: &Bound<'_, PyDict>) -> PyResult<()> {
         if slot >= self.world.boomerangs.len() {
@@ -1545,6 +1557,9 @@ impl SimCore {
         };
         if self.world.players[owner_id].boomerangs_held > 0 {
             self.world.players[owner_id].boomerangs_held -= 1;
+        }
+        if self.world.players[owner_id].boomerangs_held == 0 {
+            self.world.players[owner_id].disarmed = true; // Disc.StartFreeform (Disc.cs:1117)
         }
         Ok(id)
     }

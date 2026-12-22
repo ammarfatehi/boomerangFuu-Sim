@@ -32,6 +32,33 @@ def has_movers(ad: dict[str, Any]) -> bool:
     return bool(ad.get("rotators") or ad.get("moving_floors") or ad.get("falling"))
 
 
+def _turned(a: dict[str, Any], b: dict[str, Any], q: dict[str, Any]) -> bool:
+    """The facing moved by something other than RotateSmoothlyTo (a fifth of the way to lastRotation per
+    step): the only other thing that turns a player is RotateSnapTo."""
+    if a["state"] != "Alive" or b["state"] != "Alive" or not q["canRotate"] or q["isLunging"] or b.get("is_dashing") != a.get("is_dashing"):
+        return False
+    turn = lambda u, v: math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])  # noqa: E731
+    was = a["up"][:2]
+    if "_carried" in b:
+        sn, cs = b["_carried"][2:]
+        was = (was[0] * cs - was[1] * sn, was[0] * sn + was[1] * cs)
+    k = 0.016666 * 12.0 * float(b.get("time_scaler", 1.0) or 1.0)
+    want = turn(was, q["lastRotation"])
+    return abs(want) < 3.1 and abs(turn(was, b["up"][:2]) - want * k) > math.radians(0.5)
+
+
+def _forgot_before_update(p0: Any, p1: Any, q: dict[str, Any], up: list[Any]) -> bool:
+    """Actor.Update noted the player at its fixed-step position instead of the interpolated one: a physics
+    callback (PlayerAI.Block on a thrown disc) had already called RotateSnapTo that frame."""
+    if p0 is None or len(up) != 1 or up[0][4] is None or up[0][4] > 0.97 or q["actorState"] != 0:
+        return False
+    a, b, seen = p0[3][:2], p1[3][:2], q["positionLastFrame"][:2]
+    if not 1e-4 < math.dist(a, b) < 3.0:
+        return False
+    lerp = [u + (v - u) * up[0][4] for u, v in zip(a, b)]
+    return math.dist(seen, b) < 0.1 * math.dist(seen, lerp)
+
+
 def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool:
     """False when the arena needs a full-state file and this recording has none."""
     fs_path = path[: -len(".jsonl")] + ".fs.jsonl.gz"
@@ -44,6 +71,7 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
     rot0 = ad.get("box_rot_deg", 0.0)
     pids = fs.player_ids
     last_p: list[Any] = [None] * len(pids)
+    before: list[Any] = [None] * len(pids)
     last_tick = -9
     last_poses: list[Any] | None = None
     for tick, o in fs:
@@ -102,8 +130,8 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
         mv["disc_ride"] = {int(i): par.get(d["_par"], -1) for i, d in of_class(o, "Disc").items()}
         t["_mv"] = mv
         # Actor.RotateSnapTo: InterpolatedTransform's index flips every fixed step, and going 1 -> 1
-        # means ForgetPreviousTransforms reset it in between. With the stick at rest nothing but a
-        # snap (or a dash / lunge, which the sim does itself) changes lastInputMove.
+        # means ForgetPreviousTransforms reset it in between. Nothing but a snap (or a dash / lunge,
+        # which the sim does itself) sets lastInputMove to anything other than the stick.
         if "it" not in order:
             tr_it = {o[i]["_tr"]: i for i in of_class(o, "InterpolatedTransform")}
             order["it"] = [tr_it.get(o[p]["_tr"], "") if p in o else "" for p in pids]
@@ -117,11 +145,13 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
                 # a teleport forgets the transforms too (Actor.cs:1384): that is no RotateSnapTo
                 row["_forgot"] = is_[0] == 1 and math.dist(was[3][:2], is_[3][:2]) < 3.0
             row["_rides"] = mv["ride"][s] >= 0
+            row["_cb_snap"] = mv["ride"][s] < 0 and is_[0] == 1 and _forgot_before_update(before[s], was, o[pids[s]], fs.row["up"])
             q = o[pids[s]]
-            busy = row.get("is_dashing") or row.get("is_lunging") or row.get("inp", {}).get("af")
-            if q["inputMove"][0] == 0 and q["inputMove"][1] == 0 and is_[1] != was[1] and not busy and math.hypot(*is_[1]) > 0.5:
+            dash_start = q["dashTimer"] < 0.02 if row.get("is_dashing") else False
+            busy = dash_start or row.get("is_lunging") or row.get("inp", {}).get("af")
+            if math.dist(q["inputMove"], is_[1]) > 1e-5 and is_[1] != was[1] and not busy and math.hypot(*is_[1]) > 0.5:
                 row["_snap"] = tuple(is_[1])
-        last_p, last_tick = now_p, tick
+        before, last_p, last_tick = last_p, now_p, tick
         # What the floor underfoot did to each rider this tick, in wu: detect_silent_snap needs the rest.
         poses = [(o[i]["_p"][0], o[i]["_p"][1], _deg(o[i]["_q"])) if i in o else None for i in order["floor"]]
         prev_t = by_tick.get(tick - 1)
@@ -135,6 +165,11 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
                 dx, dy = px - ox, py - oy
                 t["players"][s]["_carried"] = (nx + dx * cs - dy * sn, ny + dx * sn + dy * cs, sn, cs)
         last_poses = poses
+        if prev_t is not None:
+            for s, p in enumerate(pids):
+                if s < len(t["players"]) and s < len(prev_t["players"]) and p in o:
+                    t["players"][s]["_target"] = o[p]["lastRotation"]
+                    t["players"][s]["_turned"] = _turned(prev_t["players"][s], t["players"][s], o[p])
     # the order tiles will drop in: known only by looking ahead
     if ad.get("falling"):
         seq: list[int] = []
@@ -171,7 +206,7 @@ PLAYER_FIELDS = {
 
 _PLAYER_LOAD = ("pushDuration", "pushDirection", "stunTimer", "pushStunDuration", "_isStunned", "stunnedDirection", "lastInputMove",
                 "lastRotation", "meleeTimer", "canUseTeleportal", "currentDashAmt", "_isAiming", "velocityStored", "killer", "killerTimer",
-                "fallTimer", "fallDuration")
+                "fallTimer", "fallDuration", "justBecomeVulernable")
 _DISC_LOAD = ("_velocityStored", "freeStrength", "throwStrength", "throwTimer", "returnTimer", "returnDirection",
               "homingRadius", "canHome", "canBePickedUp", "canCollideWithOwner", "projectileStartedDropped", "wasJustDeflected",
               "wasJustDeflectedTimer", "orbitTimer", "orbitIsCharged", "canUseTeleportal")
@@ -194,6 +229,7 @@ def load_exact(sim: Any, mv: dict[str, Any], ad: dict[str, Any], disc_slots: dic
         q["vs_x"], q["vs_y"] = vec(f["velocityStored"], 1.0 / D)
         q["current_dash_amt"] = f["currentDashAmt"] / D
         q["falls_saved"] = int(f["fallsSaved"])
+        q["just_vulnerable"] = int(f["justBecomeVulernable"])
         if f["_isStunned"]:
             left = f32(f["pushStunDuration"]) - f32(f["stunTimer"])
             q["stun_timer"], q["stun_over"] = (left, False) if left > 0 else (1e-7, True)
@@ -216,6 +252,16 @@ def load_exact(sim: Any, mv: dict[str, Any], ad: dict[str, Any], disc_slots: dic
         q["vs_x"], q["vs_y"] = vec(d["_velocityStored"], 1.0 / D)
         q["return_dir_x"], q["return_dir_y"] = vec(d["returnDirection"])
         sim.debug_patch_boomerang(slot, q)
+
+
+def feed_stale_dirs(sim: Any, a: dict[str, Any], b: dict[str, Any], ad: dict[str, Any]) -> None:
+    """A pooled disc starts with the returnDirection of its previous flight: pass on that of each new disc."""
+    if "_mv" not in b or "_mv" not in a:
+        return
+    new = [i for i in b["_mv"]["df"] if i not in a["_mv"]["df"]]
+    own = {int(d["id"]): int(d.get("owner_id", -1)) for d in b.get("discs", [])}
+    sim.debug_set_stale_return_dirs([tuple(unity_vec_to_arena(*b["_mv"]["df"][i]["returnDirection"], ad, scale=1.0))
+                                     for i in sorted(new, key=lambda i: own.get(i, 99))])
 
 
 def field_diffs(sim: Any, t: dict[str, Any]) -> list[str]:

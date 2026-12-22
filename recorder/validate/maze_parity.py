@@ -129,6 +129,7 @@ def main() -> None:
                     sim.debug_set_player_fields(s_, {"late_attack": True})
                 snap_pre = sim.get_snapshot()
                 ids_before = {int(x["id"]) for x in snap_pre["boomerangs"]}
+                movers_load.feed_stale_dirs(sim, pa, b, ad)
                 set_step_timing(sim, pa, b)
                 if "triggers" in b or "disc_fixed_order" in b:
                     pairs_pre, _ = match_discs(pa.get("discs", []), snap_pre["boomerangs"], ad, owner_slots(pa))

@@ -1041,6 +1041,14 @@ _UPDATE_TIMERS = (("aim_timer", 1.0), ("attack_cd", -1.0), ("lunge_cd", -1.0), (
                   ("stun_timer", 1.0), ("melee_timer", -1.0))
 
 
+def shield_touch_mask(disc: dict[str, Any] | None, players: dict[int, dict[str, Any]]) -> int:
+    """Shielded players this disc's trigger touched in the physics step after the given record."""
+    if disc is None or disc.get("movement") not in ("Throwing", "Returning", "Free"):
+        return 0
+    return sum(1 << s for s, p in players.items() if 0 <= s < 6 and p.get("state") == "Alive" and p.get("is_shielded")
+               and math.dist(disc["pos"][:2], p["pos"][:2]) <= 1.862 + 0.7125)
+
+
 def set_step_timing(sim: Any, pa: dict[str, Any], b: dict[str, Any]) -> None:
     """debug_set_step_timing for the step pa -> b: recorded values when present, otherwise the
     estimated interp_factor (estimate_interp_factors) and the estimated Update dt.
@@ -1428,6 +1436,8 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         "was_just_deflected_timer": max(defl_left.get((ti, int(dd["id"])), 0.0) - 0.5 * DT, 0.0),
                     },
                 )
+                if ti > 0:
+                    sim.debug_set_disc_shield_touch(slot, shield_touch_mask(prev_d_, ctx.by_tick[ti - 1]))
                 if prev_d_ is not None and ti > 0 and hasattr(sim, "debug_seed_disc_portal_touch"):
                     qx_, qy_ = unity_pos_to_arena_pd(float(prev_d_["pos"][0]), float(prev_d_["pos"][1]), arena_dict, wu_per_pd=D)
                     sim.debug_seed_disc_portal_touch(slot, qx_, qy_)
