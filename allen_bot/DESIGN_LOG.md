@@ -575,3 +575,13 @@ from-scratch mixed net gets another 5M on the mix, so both have 10M in total.
   weightings; compare per opponent (`opp/win`).
 - Queued: `bal_s0/1` (wide3 with time-corrected fixed weights), `mixt_s0/1` (from scratch, by time), `mixtmem_s0/1` (same + attention + memory).
 - Beating Mick does not carry over: ent3_s0/1 mean over the field .18-.21, same as the .66 nets; long_s1 (30M vs Mick only) .20.
+- **First result, bal_s0 (ent3_s0 + 5M on the mix, same shares but of time):** Mick .83, Juker .10, ns .77, hot .63, mid .48, D73 .29. It keeps
+  Mick (wide3_s0: .49) and gains the same elsewhere. One seed; bal_s1 / wide3_s1 running.
+- **From scratch on the mix still fails even by time** (mixt_s0: Mick .22 with 45% of the time, throws .06 a round): it stops throwing like
+  vary3. So the order matters: one opponent first, then the mix. Equal-length control: `mixtmore_s0`.
+- **Field, 240 rounds per opponent, sampled (mean | Mick, Juker, Ammar, Chiraag, Self-play A):** ent3_s0 .181 | .60 .10 .10 .05 .06;
+  wide3_s0 .207 | .48 .09 .21 .17 .08; bal_s0 .223 | .57 .11 .25 .11 .07. The three never trained on: .07 -> .15 / .14.
+- **Maps are not why the field beats us:** over 13 nets, trained maps vs the other three: Mick .73 vs .36, but Ammar .19 / .16, Chiraag .11 / .11,
+  Self-play A .09 / .06, Juker .08 / .07. Training on 3 maps does cost a lot vs Mick (Square .21), so real runs need all six.
+- Queued: juk_s0 and dsolo_s0 (can the recipe beat Juker / D73 alone?), bal6_s0 (six maps), balmem_s0/1 (schedule on the attention + memory nets).
+- Attention on ent .003, seeds 0-2: .71 .80 .69 (plain .90 .89 .86). Attention + memory: .76 .81.
