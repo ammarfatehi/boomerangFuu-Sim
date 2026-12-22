@@ -1,7 +1,10 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["UnityPy>=1.22", "TypeTreeGeneratorAPI", "pillow", "numpy"]
+# ///
 """Export the game's particle effects, so that the web viewer can play the real ones.
 
-    pip install UnityPy numpy pillow TypeTreeGeneratorAPI
-    python scripts/extract/effects.py
+    uv run --no-project scripts/extract/effects.py
 
 Reads the player's own copy of the game and writes, next to what visuals.py makes (never into the repo):
 

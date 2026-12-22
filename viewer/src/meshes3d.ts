@@ -951,7 +951,7 @@ export function buildArena3D(arena: ArenaData): {
     const lever = new THREE.Group();
     lever.position.set(sw.x, 0, -sw.y);
     lever.rotation.y = Math.atan2(sw.up_y ?? 0, sw.up_x ?? 1); // local +X = up
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.8, 0.78), leverBoxMat);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.75, 1.03), leverBoxMat);
     box.position.set(0.12, 0.62, 0);
     box.castShadow = true;
     lever.add(box);
@@ -972,7 +972,7 @@ export function buildArena3D(arena: ArenaData): {
     pivot.add(knob);
     pivot.rotation.y = 0.32; // rest pose: angled to one side; flips while activated
     lever.add(pivot);
-    lever.scale.setScalar(1.5); // real lever block is about as tall as the wall
+    lever.scale.setScalar(1.05); // the game's: block 0.58 x 1.08, 1.1 high, stick reaching 1.2 out
     lever.userData.pivot = pivot;
     lever.userData.knobMat = knobMat;
     group.add(lever);
