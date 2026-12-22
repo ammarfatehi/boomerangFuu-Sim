@@ -538,6 +538,7 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox,
     cur_round = None
     in_round = False
     alive = [True] * n
+    states = ["Alive"] * n  # latest actor state per slot ("Alive" | "Falling" | "Dead")
     elim: list[int] = []
     killer_of: dict[int, int] = {}  # victim slot -> killer slot, this round
     game_kills = [0] * n  # max kills_this_round seen per slot, this round
@@ -579,6 +580,11 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox,
     async def finish_round(game_scores: list[int] | None = None) -> None:
         nonlocal in_round, done_match
         in_round = False
+        if sum(alive) > 1:
+            # the game ended the round and stopped ticking before a last fall turned into "Dead"
+            for s in range(n):
+                if states[s] == "Falling":
+                    alive[s] = False
         for s in range(n):
             if not alive[s] and s not in elim:
                 elim.append(s)
@@ -783,7 +789,9 @@ async def _live_match(cfg: dict[str, Any], send: Any, inbox: _Inbox,
                     client.send({"cmd": "continue_round"})
                     last_continue = now
             for s in range(n):
-                if alive[s] and states[s] in ("Dead", "Falling"):
+                # "Falling" is not death: a player over water/a pit can still dash out (the game's
+                # Actor.FallSaved) and only becomes "Dead" when the fall finishes
+                if alive[s] and states[s] == "Dead":
                     alive[s] = False
                     elim.append(s)
                     last_death_at = now

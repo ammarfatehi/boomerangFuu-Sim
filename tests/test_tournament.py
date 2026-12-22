@@ -66,6 +66,57 @@ def test_live_backend_plays_game_scored_matches_on_mock_bridge(tmp_path, monkeyp
         assert out["standings"][0]["match_wins"] >= 1
 
 
+def test_live_match_does_not_count_a_dash_over_water_as_a_death(monkeypatch):
+    """The game reports "Falling" while a player is over water, and they can still dash out. Counting that
+    as a death ended the round early and left the last two bots standing still until sudden death."""
+    import asyncio
+
+    from scripts import botmatch_server as bm
+    from scripts.run_live_game import MockBfuBridgeServer
+
+    truth: dict[int, str] = {}
+    fell = set()
+    real_tick = MockBfuBridgeServer._snapshot_to_bridge_tick
+
+    def tick_with_splash(self, *args, **kwargs):
+        msg = real_tick(self, *args, **kwargs)
+        for p in msg["players"]:
+            truth[p["slot"]] = p["state"]
+            if p["slot"] in (1, 2) and p["state"] == "Alive" and 20 <= seen.setdefault(msg["round"], 0) < 60:
+                p["state"] = "Falling"
+                fell.add(p["slot"])
+        seen[msg["round"]] = seen.get(msg["round"], 0) + 1
+        return msg
+
+    seen: dict[int, int] = {}
+    monkeypatch.setattr(MockBfuBridgeServer, "_snapshot_to_bridge_tick", tick_with_splash)
+    wrong, rounds = [], []
+
+    async def send(m):
+        if m.get("type") == "round_end" and not m.get("timed_out"):
+            rounds.append(m)
+            wrong.extend((m["round"], s) for s in m["elimination_order"] if truth.get(s) == "Alive")
+
+    class NoInbox:
+        def poll(self):
+            return None
+
+        async def wait_for(self, *types):
+            return None
+
+    server = MockBfuBridgeServer(seed=3)
+    server.start()
+    try:
+        cfg = {"players": ["bot:chaser", "bot:spammer", "bot:chaser"], "names": ["a", "b", "c"], "arenas": ["rooms"],
+               "score_goal": 1, "backend": "live", "powerups": False, "victory": "survival", "mock": True,
+               "bridge_host": server.host, "bridge_port": server.port, "round_cap": 20}
+        asyncio.run(asyncio.wait_for(bm._live_match(cfg, send, NoInbox()), 120))
+    finally:
+        server.stop()
+    assert fell == {1, 2} and rounds
+    assert not wrong, f"players counted dead while alive (round, slot): {wrong}"
+
+
 def test_find_submissions_manifest_single_file_and_problems(tmp_path):
     from tournament.submissions import find_submissions
 
