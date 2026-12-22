@@ -715,3 +715,29 @@ fixed 0.3-2 s before our own *deaths*.
   L15flat_s0 + 10M on the full mix; control M30same_s0). The first pair asks whether it finds a skill the net can't reach, the second whether it breaks the plateau.
 - **Gamma:** .998 per decision (30 a second): a kill 10 / 20 / 30 s away counts .55 / .30 / .17. G999_s0 tries .999 (.74 / .55 / .41) from L15flat_s0, control M30same_s0. The credit window
   is far shorter than either: with lambda .95 it halves every 0.43 s (lambda .985 with T=64 was much worse in D87-D92).
+- **Results, Juker only (5M, win rate at full speed, 236-536 rounds):** rev_s0 .19 (juk_s0 .12), rev_s1 .14 (juk_s1 .07). Better than nothing, far below the slow start (jramp_s0 .55,
+  jramp_s1 .63 after 10M). juk_s1, the control, gave up fighting: .8 slashes a round, 51 s rounds, every death by the map.
+- **Results, the mix (pool mean of full rounds):** worse than the controls. REVmix_s0 .564 / .526 at 0-3 / 3-6M (M30same_s0 .569 / .589), REVmix_s1 .549 / .541 (SAME1 .557 / .575).
+  REVmix_s1 stopped at 4-5M; REVmix_s0 runs on to 10M.
+- **Why:** the frontier got all the way back (6-9 s before the kill, kill rate .5-.8 there) while full rounds stayed at .11-.17. `revwhy.py` on the final nets:
+  - practice came mostly from one map (rev_s1: 78% rooms, none on enclosed, where it never kills; rev_s0: 63% maze);
+  - starts from >= 2.7 s back went back to only 3-6 different kills in a one-minute sample;
+  - even moments taken only from full rounds, 6-9 s before the kill, are won .30-.36 against .09-.13 from the spawn points: a round that ends in our kill was already going well.
+  So practice teaches finishing good situations, and how to get into one from the start of a round is never practised. The slow start keeps the real start and weakens the enemy.
+- Differs from the paper: it grows starts by random moves around good ones; I walked back along rounds we won. Random moves do not undo a fight (spent dash, thrown disc), so I do not
+  expect that version to fix it (ANALYSIS, medium).
+- **Gamma .999 (G999_s0, 10M): no difference.** Pool mean .568 / .577 / .590 / .580 vs .569 / .589 / .579 / .581; field .312/.326 vs .322/.301 (5M) and .295/.304 (15M). Stays at .998.
+
+## D99 (2026-12-22): bigger batches late in training help, two seeds; why?
+T=64, MB=4096 (24.6k decisions per update) instead of T=16, MB=1024 (6.1k), continuing a stalled net on the six-map mix.
+
+| | pool mean at 10M | Mick | Juker | D73 | field sampled / greedy |
+|---|---|---|---|---|---|
+| seed 0: B30big_s0 (20M) vs M30same_s0 (15M) | .615 vs .564 | .85 vs .74 | .24 vs .19 | .49 vs .40 | .320/.317 vs .295/.304 |
+| seed 1: BIG1 vs SAME1 (10M each) | .635 vs .581, still rising | .90 vs .71 | .15 vs .12 | .55 vs .51 | .324/.335 vs .277/.295 |
+
+- Corrects D96: at 5M it looked like the control; the gap opens later. Smaller steps alone (PLkl_s0, KL .0025) did not do it, so it is not just slower learning.
+- Early in training the opposite holds (D84, D87: T=64 worse from scratch). Juker does not move either way.
+- Two things changed at once: rollout length (T=16 cuts the credit window of lambda .95 short, T=64 does not) and data per update. **Queued, 10M each from L15flat_s1:**
+  `long1` (T=64, 96 envs, small batch), `wide1` (T=16, 1536 envs, big batch). Then `huge1` (4x bigger again, from BIG1) vs `BIG1c` (BIG1 as it was).
+- Also queued: `BIGJ` / `SAMEJ`, big and normal batches from LABctl_s0, the net that learned Juker first (field .334, Juker .31). Do the two gains add up?
