@@ -813,3 +813,7 @@ adds coef * KL(teacher || student). It aims at both causes in D101: a fresh net 
   MG1_s0 (fresh, SAMEJ for all: does a fresh start alone help?), SAMEJc (the control: SAMEJ simply continued).
 - **Decided beforehand:** the merge is worth it if MG3 beats SAMEJc by more than .03 in pool mean at 15M on both seeds, and the field score does not contradict it.
   MG3 = MG1 > SAMEJc: the fresh start is what helps. MG3 > MG1: the extra teachers help. All equal: keep training the best net, no merge.
+- **D100, second Juker-first line finished:** WDJ_s0 (J15_s0 + 20M, 1536 games): field .377 / .373 (Mick .92/.89, Juker .35/.34, Ammar .33/.33, Chiraag .17/.17, Self-play A .12/.14), pool mean
+  .590 -> .650, Juker .28 -> .41. Better vs Juker than any Mick-first net (.12-.18), but the field mean is only level with the best of those (wide1 .348/.363) and below SAMEJ (.421/.408).
+  So the order reliably fixes Juker; how far the line gets beyond that differs a lot between seeds.
+- The slow start has now worked on 4 of 4 seeds: jramp_s2 .53 and jramp_s3 .82 vs Juker at full speed after 10M (three maps).
