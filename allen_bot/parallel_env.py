@@ -98,14 +98,17 @@ def _worker(conn, kw: dict, seed: int) -> None:
             roll_obs = env.reset(None)
             roll_priv = env.privileged_obs() if env.priv_dim else None
             actor = None
+            hold = None
             torch.manual_seed(seed)
             conn.send(None)
         elif cmd == "rollout":  # D84: run T decisions with a local copy of the actor; results go to shared memory
+            from allen_bot.movehold import MoveHold
             from allen_bot.policy import AllenPolicy
             sd = {k: torch.from_numpy(v) for k, v in arg["actor"].items()}
             if actor is None:
                 actor = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True)
                 actor.eval()
+                hold = MoveHold(env.num_agents, actor.hold)
             else:
                 actor.load_actor_state_dict(sd)
             if "shaping" in arg:
@@ -120,16 +123,18 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     _t = time.perf_counter()
                     temp = env.decision_temp()
                     roll["temp"][t] = temp
-                    lg = actor.actor_logits(torch.from_numpy(roll_obs))
+                    lg = actor.actor_logits(torch.from_numpy(roll_obs), torch.from_numpy(roll_priv) if actor.oracle_actor else None)
                     if (temp != 1.0).any():
                         lg = [x / torch.from_numpy(temp)[:, None] for x in lg]
                     a = torch.stack([torch.distributions.Categorical(logits=x).sample() for x in lg], -1).numpy()
+                    a[:, 0], roll["decided"][t] = hold.apply(a[:, 0])
                     t_inf += time.perf_counter() - _t
                     roll["act"][t] = a
                     roll_obs, r, term, _trunc, mask = env.step(a)
                     if roll_priv is not None:
                         roll_priv = env.privileged_obs()
                     roll["rew"][t], roll["term"][t], roll["mask"][t] = r, term, mask
+                    hold.reset(np.repeat(env.ended, env.L))
             roll["obs"][T] = roll_obs
             if roll_priv is not None:
                 roll["priv"][T] = roll_priv
@@ -242,7 +247,7 @@ class ParallelAllenEnv:
 
         B = self.num_agents
         spec = {"obs": ((T + 1, B, self.obs_dim), np.float32), "act": ((T, B, 4), np.int64),
-                "rew": ((T, B), np.float32), "temp": ((T, B), np.float32), "term": ((T, B), np.bool_), "mask": ((T, B), np.bool_),
+                "rew": ((T, B), np.float32), "temp": ((T, B), np.float32), "decided": ((T, B), np.bool_), "term": ((T, B), np.bool_), "mask": ((T, B), np.bool_),
                 "alive": ((1, B), np.bool_)}
         if self.priv_dim:
             spec["priv"] = ((T + 1, B, self.priv_dim), np.float32)

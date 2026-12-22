@@ -163,6 +163,9 @@ class AllenBotV2:
                     + self.w["actor_enc.grid_enc.near_fc.0.weight"].shape[1] + self.w["actor_enc.grid_enc.far_fc.0.weight"].shape[1])
             self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base)  # 4: zone route (D58), 5: biased route + slash hint (D61)
             self.path = self.path_w in (4, 5)
+        self.move_hold = int(np.ravel(self.w.get("actor_enc.move_hold", 1.0))[0])  # D88: decisions a direction is held
+        m = self.w.get("actor_enc.obs_mask")
+        self._obs_mask = m if m is not None and (m != 1.0).any() else None
         self._zonenav = None
         self._zone_cache: dict = {}
         self._mapgrid = None
@@ -176,6 +179,7 @@ class AllenBotV2:
         self.rng = np.random.default_rng(self.seed)
         self.fe.reset_all()
         self.tick = 0
+        self._hold_left = self._hold_dir = 0
         self.last = np.zeros(5, dtype=np.float32)
 
     def on_round_start(self, map_info: dict) -> None:
@@ -220,6 +224,7 @@ class AllenBotV2:
         # Ensure fresh frame stack & tracked timers for the new round
         self.fe.reset_all()
         self.tick = 0
+        self._hold_left = self._hold_dir = 0
         self.last = np.zeros(5, dtype=np.float32)
 
     def observe_map(self, map_state: dict) -> None:
@@ -301,6 +306,8 @@ class AllenBotV2:
         return x.astype(np.float32, copy=False)
 
     def logits_from_features(self, feat: np.ndarray) -> list[np.ndarray]:
+        if self._obs_mask is not None:
+            feat = feat * self._obs_mask
         hid = self._encode_features(feat)
         return [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
 
@@ -349,6 +356,10 @@ class AllenBotV2:
                 p = np.exp(z - z.max())
                 cdf = np.cumsum(p)
                 out.append(min(int(np.searchsorted(cdf, self.rng.random() * cdf[-1], side="right")), n - 1))
+        if self._hold_left > 0:
+            out[0], self._hold_left = self._hold_dir, self._hold_left - 1
+        else:
+            self._hold_dir, self._hold_left = out[0], self.move_hold - 1
         a = np.zeros(5, dtype=np.float32)
         a[0:2] = DIRS[out[0]]
         a[2:5] = out[1:4]
@@ -366,6 +377,8 @@ def export(ckpt: str, out: str) -> None:
     import torch
 
     sd = torch.load(ckpt, map_location="cpu", weights_only=True)
+    if sd["actor_enc.self_enc.0.weight"].shape[1] > SELF_ENV_DIM + OOB_SELF_W:
+        raise ValueError(f"{ckpt} is an oracle actor (D88): it reads hidden sim state and can't play a real match")
     actor_arrays = {
         k: v.detach().cpu().numpy().astype(np.float32)
         for k, v in sd.items()

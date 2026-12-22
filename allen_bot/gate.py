@@ -29,6 +29,7 @@ def _train_side(args):
 
     torch.set_num_threads(1)
     from allen_bot.env import AllenVecEnv
+    from allen_bot.movehold import MoveHold
     from allen_bot.policy import AllenPolicy, ckpt_has_grid, ckpt_has_path
     from allen_bot.snapshot import SnapshotPool, pool_member
 
@@ -48,7 +49,7 @@ def _train_side(args):
     gen = torch.Generator().manual_seed(seed)
     # A fixed number of games per env: "the first N games to finish" would over-count short games.
     quota = math.ceil(episodes / envs)
-    done, infos, steps = np.zeros(envs, int), [], 0
+    done, infos, steps, hold = np.zeros(envs, int), [], 0, MoveHold(envs, pa.hold)
     with torch.no_grad():
         while done.min() < quota and steps < 400000:
             lg = pa.actor_logits(torch.as_tensor(obs))
@@ -56,7 +57,10 @@ def _train_side(args):
                 act = torch.stack([x.argmax(-1) for x in lg], -1)
             else:
                 act = torch.stack([torch.multinomial(torch.softmax(x, -1), 1, generator=gen)[:, 0] for x in lg], -1)
-            obs, *_ = env.step(act.numpy())
+            act = act.numpy()
+            act[:, 0], _ = hold.apply(act[:, 0])
+            obs, *_ = env.step(act)
+            hold.reset(env.ended)
             for i in env.pop_infos():
                 if done[i["env"]] < quota:
                     infos.append(i)

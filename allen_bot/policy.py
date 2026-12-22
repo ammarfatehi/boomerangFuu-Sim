@@ -15,6 +15,7 @@ Heads: MultiDiscrete [17, 2, 2, 2] logits + scalar value.
 
 from __future__ import annotations
 
+import numpy as np
 import torch
 import torch.nn as nn
 from torch.distributions import Categorical
@@ -22,10 +23,17 @@ from torch.distributions import Categorical
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2
 from allen_bot.mapgrid import FAR_N, N_CH, NEAR_N
 from allen_bot.features import (
+    DISC_BASE_W,
+    DISC_ENG_W,
     DISC_FEAT_DIM,
+    DISC_HIST_W,
     DISC_SLICE_END,
     DISC_SLICE_START,
+    OPP_BASE_W,
+    OPP_ENG_W,
     OPP_FEAT_DIM,
+    OPP_HIST_W,
+    OPP_TRACK_W,
     OPP_SLICE_END,
     OPP_SLICE_START,
     SELF_ENV_DIM,
@@ -137,6 +145,31 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
     }
 
 
+def joint_logp_entropy(dists: list, action: torch.Tensor, decided: torch.Tensor | None = None):
+    """Log-prob and entropy of one decision; the direction (head 0) only counts where it was chosen."""
+    lp, en = [d.log_prob(action[:, i]) for i, d in enumerate(dists)], [d.entropy() for d in dists]
+    if decided is not None:
+        lp[0], en[0] = lp[0] * decided, en[0] * decided
+    return sum(lp), sum(en)
+
+
+def history_inputs() -> np.ndarray:
+    """Indices of the older frames (t-1 .. t-3) in the feature vector: own state, enemies, discs. Timers stay."""
+    ix = list(range(SELF_RAW_W, 4 * SELF_RAW_W))
+    for s in range(N_OPP):
+        o = OPP_SLICE_START + s * OPP_FEAT_DIM + OPP_BASE_W + OPP_ENG_W + OPP_TRACK_W
+        ix += range(o, o + OPP_HIST_W)
+    for s in range(N_DISC):
+        o = DISC_SLICE_START + s * DISC_FEAT_DIM + DISC_BASE_W + DISC_ENG_W
+        ix += range(o, o + DISC_HIST_W)
+    return np.asarray(ix, np.int64)
+
+
+def is_oracle(sd: dict) -> bool:
+    k = "actor_enc.self_enc.0.weight"
+    return k in sd and sd[k].shape[1] >= SELF_ENV_DIM + PRIV_SELF_DIM
+
+
 DEFAULT_CRITIC_GRID = "small"  # D86: 3 seeds x 5M decisions: no worse than "own", ~20% faster on the Mac
 
 
@@ -209,9 +242,12 @@ class ObsV2Encoder(nn.Module):
         if self.path:  # D58: route-to-zone vector, after the grid embedding (zero columns on warm start)
             trunk_in += PATH_DIM
         self.trunk = make_trunk(trunk_in, hidden, depth)
+        self.masked = False  # D88: True once `obs_mask` hides something (set by AllenPolicy)
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         obs = obs.float()
+        if self.masked:
+            obs = obs * self.obs_mask
         B = obs.shape[0]
         if self.is_raw_v2:
             me_env = torch.cat([obs[:, 0:13], obs[:, 233:268], obs[:, 268:269] * (1.0 / 6.0)], dim=-1)
@@ -344,15 +380,22 @@ class PrivilegedObsV2Encoder(nn.Module):
 
 class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
-                 emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID):
+                 emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
+                 oracle_actor: bool = False):
         super().__init__()
+        self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
         self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth}
         ak = {"emb": emb, "self_w": self_w, "depth": depth}
-        self.actor_enc = ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
+        # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
+        # better state (or memory) could ever buy.
+        self.actor_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=PRIV_TOTAL_DIM, **ak) if oracle_actor \
+            else ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
+        self.actor_enc.register_buffer("move_hold", torch.tensor(1.0))  # decisions a direction is held (movehold.py)
+        self.actor_enc.register_buffer("obs_mask", torch.ones(obs_dim))  # inputs the actor may see
         self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in ACTION_NVEC])
         if self.critic_priv_dim > 0:
             self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim,
@@ -360,13 +403,15 @@ class AllenPolicy(nn.Module):
         else:
             self.critic_enc = ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
         self.critic_head = layer(hidden, 1, std=1.0)
+        self._sync_options()
 
     @classmethod
     def from_checkpoint(cls, sd_or_path, obs_dim: int, critic_priv_dim: int = 0, device="cpu", actor_only: bool = False):
         """D50: build a policy whose width/depth match the checkpoint, then load it."""
         sd = torch.load(sd_or_path, map_location=device, weights_only=True) if isinstance(sd_or_path, (str, bytes)) or hasattr(sd_or_path, "__fspath__") else sd_or_path
         cg = (critic_grid_of(sd) if critic_priv_dim > 0 else None) or DEFAULT_CRITIC_GRID
-        pol = cls(obs_dim=obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=cg, **arch_from_state_dict(sd)).to(device)
+        pol = cls(obs_dim=obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=cg, oracle_actor=is_oracle(sd),
+                  **arch_from_state_dict(sd)).to(device)
         if actor_only:
             pol.load_actor_state_dict(sd)
         else:
@@ -387,7 +432,25 @@ class AllenPolicy(nn.Module):
 
     def load_state_dict(self, state_dict, strict: bool = True, assign: bool = False):
         """D48: transparently zero-pad 770-input checkpoints into an OOB-input (787) policy."""
-        return super().load_state_dict(widen_state_dict_oob(dict(state_dict), self), strict=strict, assign=assign)
+        sd = widen_state_dict_oob(dict(state_dict), self)
+        for k in ("move_hold", "obs_mask"):  # D88: checkpoints from before these existed
+            sd.setdefault(f"actor_enc.{k}", getattr(self.actor_enc, k))
+        out = super().load_state_dict(sd, strict=strict, assign=assign)
+        self._sync_options()
+        return out
+
+    def _sync_options(self) -> None:
+        self.hold = int(self.actor_enc.move_hold.item())
+        if not self.oracle_actor:
+            self.actor_enc.masked = bool((self.actor_enc.obs_mask != 1.0).any())
+
+    def set_options(self, move_hold: int | None = None, hide_history: bool = False) -> None:
+        """D88 training options that travel inside the checkpoint."""
+        if move_hold is not None:
+            self.actor_enc.move_hold.fill_(float(move_hold))
+        if hide_history:
+            self.actor_enc.obs_mask[torch.as_tensor(history_inputs(), device=self.actor_enc.obs_mask.device)] = 0.0
+        self._sync_options()
 
     def load_actor_state_dict(self, sd: dict[str, torch.Tensor]) -> None:
         """Load actor weights from either an actor-only dict or a full AllenPolicy state_dict."""
@@ -458,8 +521,13 @@ class AllenPolicy(nn.Module):
             raise RuntimeError(f"Critic load mismatch: missing={bad_missing}, unexpected={unexpected}")
         return 0
 
-    def actor_logits(self, obs: torch.Tensor) -> list[torch.Tensor]:
-        h = self.actor_enc(obs)
+    def actor_logits(self, obs: torch.Tensor, priv: torch.Tensor | None = None) -> list[torch.Tensor]:
+        if self.oracle_actor:
+            if priv is None:
+                raise ValueError("an oracle actor needs the privileged state: it only runs inside the training env")
+            h = self.actor_enc(obs, priv)
+        else:
+            h = self.actor_enc(obs)
         return [head(h) for head in self.actor_heads]
 
     def get_value(self, obs: torch.Tensor, priv: torch.Tensor | None = None) -> torch.Tensor:
@@ -482,9 +550,11 @@ class AllenPolicy(nn.Module):
         greedy: bool = False,
         priv: torch.Tensor | None = None,
         temp: torch.Tensor | None = None,
+        decided: torch.Tensor | None = None,
     ):
-        """temp (B,): sampling temperature per row (D87); log-probs and entropy are those of the tempered policy."""
-        logits = self.actor_logits(obs)
+        """temp (B,): sampling temperature per row (D87); log-probs and entropy are those of the tempered policy.
+        decided (B,): False where the direction was held (D88), so it was not this decision's choice."""
+        logits = self.actor_logits(obs, priv)
         if temp is not None:
             logits = [lg / temp[:, None] for lg in logits]
         dists = [Categorical(logits=lg) for lg in logits]
@@ -493,13 +563,12 @@ class AllenPolicy(nn.Module):
                 action = torch.stack([lg.argmax(dim=-1) for lg in logits], dim=-1)
             else:
                 action = torch.stack([d.sample() for d in dists], dim=-1)
-        log_prob = sum(d.log_prob(action[:, i]) for i, d in enumerate(dists))
-        entropy = sum(d.entropy() for d in dists)
+        log_prob, entropy = joint_logp_entropy(dists, action, decided)
         value = self.get_value(obs, priv=priv)
         return action, log_prob, entropy, value
 
     def forward(self, obs: torch.Tensor, priv: torch.Tensor | None = None):
-        return self.actor_logits(obs), self.get_value(obs, priv=priv)
+        return self.actor_logits(obs, priv), self.get_value(obs, priv=priv)
 
 
 def widen_state_dict_oob(sd: dict, model: nn.Module) -> dict:

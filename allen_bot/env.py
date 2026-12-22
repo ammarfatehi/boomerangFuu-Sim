@@ -662,6 +662,7 @@ class AllenVecEnv:
             inf["learner_return"] = float(self.ep_ret[e].mean())
             self.ep_ret[e] = 0.0
         self.alive = np.where(ended[:, None], True, self.alive)  # matches that ended auto-reset
+        self.ended = ended  # D88: (N,) matches whose next decision is the first of a new round
         if self.fe is not None:
             prev_d, prev_act = self._zone_d.copy(), self._zone_act.copy()
             fresh = ended

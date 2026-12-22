@@ -29,7 +29,7 @@ from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
 from allen_bot.drills import zone_drill_jsons
 from allen_bot.features import PATH_START, TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_PATH
-from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, arch_from_state_dict, critic_grid_of
+from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, arch_from_state_dict, critic_grid_of, is_oracle, joint_logp_entropy
 from allen_bot.reward import RewardCfg
 
 
@@ -114,6 +114,7 @@ def ppo_update(
     route_far: float = 6.0,
     route_throw_far: float = 0.0,
     b_temp: torch.Tensor | None = None,
+    b_decided: torch.Tensor | None = None,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
@@ -125,6 +126,7 @@ def ppo_update(
     adv_a = b_advantages.reshape(-1)[active]
     ret_a = b_returns.reshape(-1)[active]
     temp_a = b_temp.reshape(-1)[active] if b_temp is not None else None
+    dec_a = b_decided.reshape(-1)[active] if b_decided is not None else None
     n_active = obs_a.shape[0]
     if n_active == 0:
         return {"alive_frac": 0.0, "n_active": 0}
@@ -161,12 +163,11 @@ def ppo_update(
 
             # Actor step
             if not critic_only:
-                logits = policy.actor_logits(mb_obs)
+                logits = policy.actor_logits(mb_obs, mb_priv)
                 if temp_a is not None:  # D87: same temperature as when these actions were sampled, so ratios start at 1
                     logits = [lg / temp_a[idx][:, None] for lg in logits]
                 dists = [torch.distributions.Categorical(logits=lg) for lg in logits]
-                new_logp = sum(d.log_prob(mb_act[:, i]) for i, d in enumerate(dists))
-                entropy = sum(d.entropy() for d in dists)
+                new_logp, entropy = joint_logp_entropy(dists, mb_act, dec_a[idx] if dec_a is not None else None)
 
                 logratio = new_logp - mb_old_logp
                 ratio = logratio.exp()
@@ -454,6 +455,11 @@ def main() -> None:
                     help="D87: share of rounds that start from a saved moment (before a death, around a parry); 0 = off. train/win counts full rounds only")
     ap.add_argument("--mid-mix", type=float, nargs=3, default=[0.5, 0.2, 0.3], metavar=("DEATH", "BEFORE", "AFTER"),
                     help="D87: how often each kind of moment is drawn: before a death, before a parry, after a parry")
+    ap.add_argument("--move-hold", type=int, default=None,
+                    help="D88: hold each walking direction for N decisions (33 ms each); buttons stay free. Saved in the checkpoint")
+    ap.add_argument("--no-history", action="store_true", help="D88 experiment: hide the older frames from the actor (timers stay)")
+    ap.add_argument("--oracle-actor", action="store_true",
+                    help="D88 experiment: the actor also sees the critic's hidden state. Can't be deployed; shows what perfect state is worth")
     ap.add_argument("--mid-window", type=float, nargs=2, default=[0.0, 1.0], metavar=("FROM", "TO"),
                     help="D87: use --mid-starts only in this part of training, e.g. 0 0.3 = drills first, 0.7 1 = drills last")
     ap.add_argument("--mid-lag", type=float, nargs=2, default=[0.3, 2.0], metavar=("LO_S", "HI_S"),
@@ -571,7 +577,10 @@ def main() -> None:
     init_grid = critic_grid_of(init_sd) if init_sd is not None else None
     critic_grid = args.critic_grid or init_grid or DEFAULT_CRITIC_GRID
     print(f"critic map input: {critic_grid}", flush=True)
-    policy = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=critic_grid, **arch).to(device)
+    policy = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=critic_grid,
+                         oracle_actor=args.oracle_actor or (init_sd is not None and is_oracle(init_sd)), **arch).to(device)
+    if args.move_hold is not None or args.no_history:
+        policy.set_options(args.move_hold, args.no_history)
     if torch.device(device).type == "mps":  # D85: conv backward is ~2.5x faster in this layout on Apple GPUs (same math)
         policy.to(memory_format=torch.channels_last)
     actor_opt = torch.optim.Adam(policy.actor_parameters(), lr=args.lr, eps=1e-5)
@@ -593,7 +602,8 @@ def main() -> None:
         print(f"Long-lived critic {critic_init_path} not found yet; starting fresh and will save there.", flush=True)
 
     if args.init:
-        sd = init_sd
+        sd = {**init_sd, **{f"actor_enc.{k}": getattr(policy.actor_enc, k).cpu() for k in ("move_hold", "obs_mask")
+                            if (args.move_hold is not None if k == "move_hold" else args.no_history)}}  # flags win over the checkpoint
         if loaded_external_critic:
             policy.load_actor_state_dict(sd)
             print(f"Loaded actor weights from {args.init} (kept warm-started critic)", flush=True)
@@ -654,6 +664,7 @@ def main() -> None:
     b_obs = torch.zeros((T, B, env.obs_dim), dtype=torch.float32, device=device)
     b_priv = torch.zeros((T, B, critic_priv_dim), dtype=torch.float32, device=device) if critic_priv_dim > 0 else None
     b_acts = torch.zeros((T, B, n_heads), dtype=torch.int64, device=device)
+    b_decided = torch.ones((T, B), dtype=torch.bool, device=device) if policy.hold > 1 else None
     b_temp = torch.ones((T, B), dtype=torch.float32, device=device) if args.mid_starts > 0 and args.mid_temp != 1.0 else None
     b_logp = torch.zeros((T, B), dtype=torch.float32, device=device)
     b_vals = torch.zeros((T, B), dtype=torch.float32, device=device)
@@ -747,6 +758,9 @@ def main() -> None:
                     if b_temp is not None:
                         b_temp.copy_(torch.from_numpy(roll["temp"]))
                     _ft = b_temp.reshape(T * B) if b_temp is not None else None
+                    if b_decided is not None:
+                        b_decided.copy_(torch.from_numpy(roll["decided"]))
+                    _fd = b_decided.reshape(T * B) if b_decided is not None else None
                     if b_priv is not None:
                         b_priv.copy_(torch.from_numpy(roll["priv"][:T]))
                     _fo, _fa = b_obs.reshape(T * B, -1), b_acts.reshape(T * B, -1)
@@ -755,7 +769,8 @@ def main() -> None:
                     for _i in range(0, T * B, 16384):
                         _, _lp[_i:_i + 16384], _, _vl[_i:_i + 16384] = policy.get_action_and_value(
                             _fo[_i:_i + 16384], action=_fa[_i:_i + 16384], priv=_fp[_i:_i + 16384] if _fp is not None else None,
-                            temp=_ft[_i:_i + 16384] if _ft is not None else None)
+                            temp=_ft[_i:_i + 16384] if _ft is not None else None,
+                            decided=_fd[_i:_i + 16384] if _fd is not None else None)
                     for t in range(T):  # D68 post-death kill pay, same rule as the per-step path below
                         _m = b_masks[t]
                         _post = (~_m) & (b_rews[t] != 0)
@@ -766,6 +781,8 @@ def main() -> None:
                         last_live = torch.where(_m, torch.full_like(last_live, t), last_live)
                     obs_np = roll["obs"][T]
                     priv_np = roll["priv"][T] if b_priv is not None else None
+                if not roll_mode and policy.hold > 1:
+                    raise SystemExit("--move-hold needs --workers > 1 (rollout workers)")
                 for t in range(0 if roll_mode else T):
                     obs_t = torch.as_tensor(obs_np, dtype=torch.float32, device=device)
                     b_obs[t] = obs_t
@@ -839,6 +856,7 @@ def main() -> None:
                 b_masks,
                 b_priv=b_priv,
                 b_temp=b_temp,
+                b_decided=b_decided,
                 update_epochs=args.update_epochs,
                 critic_extra_epochs=args.critic_extra_epochs,
                 minibatch_size=args.minibatch_size,

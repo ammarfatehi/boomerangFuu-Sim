@@ -17,6 +17,7 @@ import torch
 
 from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor
+from allen_bot.movehold import MoveHold
 
 
 class ScriptOpp:
@@ -51,6 +52,7 @@ class SnapshotPool:
         self.rng = np.random.default_rng(seed)
         self.fe: FeatureExtractor | None = None
         self._pending: set[int] = set()
+        self.mv: MoveHold | None = None
         self.fixed_weights: list[float] | None = None  # PFSP: per-net sampling weights (league)
         # D66 live PFSP: running learner win rate per pool net (EMA over ~window games), weight max(floor, (1-p)^2)
         self.live = False
@@ -126,6 +128,9 @@ class SnapshotPool:
         for e in self._pending:
             reset[e] = True
         self._pending.clear()
+        if self.mv is None or len(self.mv.left) != N * K:
+            self.mv = MoveHold(N * K, 1)
+        self.mv.reset(reset.reshape(-1))
         snap = env.is_snap[:, L:] & env.seat_alive[:, L:]
         ai = np.repeat(env.get_arena_indices(), K, axis=0)
         raw = env.obs[:, L:].reshape(-1, env.raw_obs_dim)
@@ -151,6 +156,8 @@ class SnapshotPool:
             r = rows[idx == k]
             logits = self.nets[k].actor_logits(torch.as_tensor(feat[r], device=self.device))
             a = torch.stack([lg.argmax(-1) for lg in logits], -1).cpu().numpy()
+            self.mv.hold = getattr(self.nets[k], "hold", 1)  # D88: opponents walk the way they were trained to
+            a[:, 0], _ = self.mv.apply(a[:, 0], r)
             sub[r] = decode_actions(a)
         out[:, L:] = sub.reshape(N, K, 5)
         return out
