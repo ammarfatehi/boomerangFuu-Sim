@@ -797,3 +797,19 @@ adds coef * KL(teacher || student). It aims at both causes in D101: a fresh net 
 - `teachers.py`: one teacher per pool member, chosen by measured win rate. The student is not told who it plays or who teaches. coef 1 -> 0 in a straight line over the first half
   (`--teach-coef`, `--teach-until`), then plain PPO. The saved net is an ordinary, deployable one. Only our own nets teach (no Juker, no Mick).
 - `roll["opp"]` (pool number of the enemy per row) comes from the env and is checked against the D97 label input. Duels with rollout workers only. Tests: `test_teachers.py`.
+- **Teachers, measured** (six maps, sampled, 96 rounds per cell, +-.05):
+
+  | | Mick | Juker | ns_s2 | hot_s1 | mid_s1 | D73 | mean |
+  |---|---|---|---|---|---|---|---|
+  | SAMEJ | .89 | .49 | .79 | .67 | .76 | .70 | .72 |
+  | huge1 | .92 | .14 | .83 | .77 | .59 | .62 | .65 |
+  | WDJ_s0 (14M) | .89 | .45 | .74 | .67 | .51 | .43 | .62 |
+  | jramp_s3 (8M) | .01 | .57 | .56 | .46 | .40 | .18 | .36 |
+  | dsolo_s0 / ent3_s0 | .55 / .68 | .06 / .10 | .59 / .54 | .53 / .51 | .45 / .44 | .40 / .11 | .43 / .40 |
+
+  Best per enemy gives .76, so the teachers' skills can add ~.04 over SAMEJ at most; anything beyond has to come from the net improving further.
+- **Trial** (400k decisions): KL to the teachers 3.6 -> 1.7, no jump when the pull ends.
+- **Queued, 15M each, same mix and small batches as SAMEJ:** MG3_s0 / MG3_s1 (fresh, three teachers: huge1 for Mick, ns_s2, hot_s1; jramp_s3 for Juker; SAMEJ for mid_s1, D73),
+  MG1_s0 (fresh, SAMEJ for all: does a fresh start alone help?), SAMEJc (the control: SAMEJ simply continued).
+- **Decided beforehand:** the merge is worth it if MG3 beats SAMEJc by more than .03 in pool mean at 15M on both seeds, and the field score does not contradict it.
+  MG3 = MG1 > SAMEJc: the fresh start is what helps. MG3 > MG1: the extra teachers help. All equal: keep training the best net, no merge.
