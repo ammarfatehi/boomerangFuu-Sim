@@ -648,3 +648,24 @@ from-scratch mixed net gets another 5M on the mix, so both have 10M in total.
 - `lose.py` had silently played all default maps when `ALLEN_ARENAS` was unset (jramp_s0 .22 instead of .55); it now refuses to run without it.
 - Queued: M30same_s0 (L15flat_s0 + 15M, same pool) against M30var_s0 (same, but the three old nets replaced by L15flat, L15ramp, jramp_s0 and
   mixtmore_s0 at 40% of the time): more practice or more variety? Then jramp_s1b and L15flat_s1 (second seed).
+- **Correction: the second seed was slower, not broken.** jramp_s1b (jramp_s1 + 5M): .63 vs Juker at full speed (343 rounds), 99% of its kills by slash.
+  So the slow start got both seeds past Juker (.55 after 5M, .63 after 10M); without it one seed stayed at .12 for 5M. Both specialists forgot Mick (.19, .12).
+
+## D96 (2026-12-22): the mix stalls at about .30; is it the step size?
+- **More practice did nothing, more variety did nothing** (both start at L15flat_s0, +15M, six maps, one seed each):
+
+  | Run | Field sampled / greedy | Mick | Juker | Ammar | Chiraag | Self-play A |
+  |---|---|---|---|---|---|---|
+  | L15flat_s0 (start) | .294 / .311 | .75/.78 | .14/.13 | .29/.30 | .17/.23 | .12/.12 |
+  | M30same_s0 (same pool) | .295 / .304 | .71/.78 | .25/.20 | .30/.32 | .14/.14 | .08/.09 |
+  | M30var_s0 (four other nets for the three old ones) | .269 / .302 | .68/.76 | .18/.17 | .28/.33 | .14/.16 | .06/.09 |
+
+  Win rates in the pool were flat for all 15M, and M30var_s0 won only .45-.51 against its own starting net the whole way.
+- **Attention + memory lost on the long recipe:** L15mem_s0 .225 / .237 against L15ramp_s0 .284 / .300 (both with the slow start). It fell behind on Mick
+  (.45 in training) and Mick never got back to full speed for it (~3 ticks late). The small gain on three maps did not hold. One seed; it also started
+  from a different net (mem16e3_s0).
+- **It is not lack of time per opponent:** the mix had ~8M decisions vs Juker over 30M and stayed at ~.2; the specialists passed .5 in 5-10M with the slow start.
+- **Suspects (ANALYSIS, not proven):** (1) the learning rate follows a fixed KL of .01 per update on ~6,100 decisions, so the net keeps moving equally far when
+  the signal is weak, i.e. it wanders at the plateau; (2) opponents that need opposite styles pull against each other.
+- **Tests, 5M each from L15flat_s0, control = first 5M of M30same_s0:** PLkl_s0 (KL .0025), PLbig_s0 (T=64, MB=4096: four times the data per update),
+  PLent_s0 (ENT .001; on the PC, vs Mick only, .001 gave .89 .88 .96 against .81 .81 for .003). For (2): J15_s0/s1, the Juker specialists put on the mix for 15M.
