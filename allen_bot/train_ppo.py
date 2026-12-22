@@ -429,6 +429,9 @@ def main() -> None:
     ap.add_argument("--pool-by-time", action="store_true",
                     help="D93: pool weights are shares of time played, not of rounds. By rounds, 44%% Mick was 13%% of the training data "
                          "because his rounds are short, and a net that beat him forgot how")
+    ap.add_argument("--opp-ramp", type=int, default=0, metavar="TICKS",
+                    help="D94: every pool opponent starts out acting this many ticks late (12 = 0.2 s) and speeds up as we win; 25%% of the "
+                         "rounds are always at full speed, and train/* and opp/win count only those")
     ap.add_argument("--active-players", type=int, default=6, help="Players per match (2 = 1v1 duels)")
     ap.add_argument("--grid-feats", action="store_true", help="D51: egocentric map grids (implies --oob-feats)")
     ap.add_argument("--zone-drills", type=int, default=0, help="D60: N solo zone drills on the real maps")
@@ -647,7 +650,7 @@ def main() -> None:
                 assert len(args.pool_weights) == len(args.pool_ckpts), "one weight per pool ckpt"
                 pool.fixed_weights = list(args.pool_weights)
                 print(f"pool weights {pool.fixed_weights}", flush=True)
-            pool.by_time = args.pool_by_time
+            pool.by_time, pool.ramp_start = args.pool_by_time, args.opp_ramp
             if args.pool_live:  # D66: init p_win from the measured weights (w = (1-p)^2), then update every game
                 init = [1.0 - min(1.0, max(0.0, w)) ** 0.5 for w in args.pool_weights] if args.pool_weights else None
                 pool.enable_live(init, window=args.pool_live_window)
@@ -660,7 +663,7 @@ def main() -> None:
         if args.workers > 1:
             assert args.pool_ckpts, "--workers > 1 needs --pool-ckpts (workers rebuild the pool from checkpoints)"
             env.set_pool(pool, {"ckpts": list(args.pool_ckpts), "weights": list(args.pool_weights) or None,
-                                "by_time": args.pool_by_time, "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
+                                "by_time": args.pool_by_time, "ramp": args.opp_ramp, "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
                                 "window": args.pool_live_window, "prob": args.snapshot_prob,
                                 "max_size": args.snapshot_max, "tmpl_ckpt": args.init})
         else:
@@ -701,7 +704,7 @@ def main() -> None:
     next_save = args.save_every_steps if args.save_every_steps > 0 else float("inf")
     recent: list[dict] = []
     recent_mid: list[dict] = []  # D87: rounds that started from a saved moment, kept out of every train/* number
-    recent_opp: list[tuple[int, float, int]] = []  # D93: (pool member, win, ticks) of the last rounds
+    recent_opp: list[tuple[int, float, int, int]] = []  # D93: (pool member, win, ticks, delay) of the last rounds
     mid_ticks = all_ticks = 0
     t0 = time.time()
     resume_path = out / "resume.pt"
@@ -847,9 +850,9 @@ def main() -> None:
             infos = env.pop_infos()
             if hasattr(env, "sync_pool"):
                 env.sync_pool()
-            recent.extend(i for i in infos if not i.get("mid"))
+            recent.extend(i for i in infos if not i.get("mid") and not i.get("opp_delay"))
             recent = recent[-400:]
-            recent_opp.extend((i["opp"], i["win"], i["ticks"] - i["start_tick"]) for i in infos if not i.get("mid") and i.get("opp", -1) >= 0)
+            recent_opp.extend((i["opp"], i["win"], i["ticks"] - i["start_tick"], i["opp_delay"]) for i in infos if not i.get("mid") and i.get("opp", -1) >= 0)
             recent_opp = recent_opp[-3000:]
             recent_mid.extend(i for i in infos if i.get("mid"))
             recent_mid = recent_mid[-400:]
@@ -913,10 +916,15 @@ def main() -> None:
                 if tot_d > 0:
                     rec["train/unarmed_death_frac"] = float(tot_ud / tot_d)
             rec["train/episodes_window"] = len(recent)
-            if recent_opp and len(args.pool_ckpts) > 1:  # D93: who we play, for how long, and how it goes
+            if recent_opp and (len(args.pool_ckpts) > 1 or args.opp_ramp):  # D93: who we play, for how long, and how it goes
                 _o = np.array(recent_opp, dtype=np.float64)
                 _m = [_o[_o[:, 0] == k] for k in range(len(args.pool_ckpts))]
-                rec["opp/win"] = [round(float(x[:, 1].mean()), 3) if len(x) else None for x in _m]
+                _full = [x[x[:, 3] == 0] for x in _m]  # D94: at full speed
+                rec["opp/win"] = [round(float(x[:, 1].mean()), 3) if len(x) else None for x in _full]
+                if args.opp_ramp:  # mean delay of each member's last 100 slowed rounds, and how those went
+                    _slow = [x[x[:, 3] > 0][-100:] for x in _m]
+                    rec["opp/delay"] = [round(float(x[:, 3].mean()), 1) if len(x) else 0.0 for x in _slow]
+                    rec["opp/win_slow"] = [round(float(x[:, 1].mean()), 3) if len(x) else None for x in _slow]
                 rec["opp/time_share"] = [round(float(x[:, 2].sum() / max(_o[:, 2].sum(), 1.0)), 3) for x in _m]
                 rec["opp/seconds"] = [round(float(x[:, 2].mean()) / 60, 1) if len(x) else None for x in _m]
             if recent_mid:

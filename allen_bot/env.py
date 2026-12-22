@@ -239,6 +239,9 @@ class AllenVecEnv:
         self.ep_idle = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.ep_alive_dec = np.zeros((num_envs, learner_seats), dtype=np.int64)
         self.info_buf: list[dict] = []
+        self.opp_delay = np.zeros((num_envs, 6), dtype=np.int64)  # D94: ticks each enemy seat acts late this round
+        self._late: np.ndarray | None = None  # its last decisions, a ring over ticks (only with a ramp)
+        self._late_t = 0
         self.start_tick = np.zeros(num_envs, dtype=np.int64)  # D87: sim tick this round started from (0 = a full round)
         self.nav = None
         if self.cfg.w_nav > 0 or self.cfg.idle_pen > 0 or track_nav:
@@ -254,6 +257,25 @@ class AllenVecEnv:
 
     # ------------------------------------------------------------------
     def _draw_opponents(self, e: int) -> None:
+        self._draw_members(e)
+        if getattr(self.pool, "ramp_start", 0) > 0:  # D94
+            if self._late is None:
+                self._late = np.zeros((self.pool.RAMP_MAX + 1, self.N, 6, 5), np.float32)
+            self._late[:, e] = 0.0
+            for s in self.opp_seats:
+                k = int(self.snap_idx[e, s] if self.is_snap[e, s] else self.script_idx[e, s])
+                self.opp_delay[e, s] = self.pool.round_delay(k) if k >= 0 else 0
+
+    def _slow_opponents(self, acts: np.ndarray) -> np.ndarray:
+        """D94: every enemy seat does what it decided `opp_delay` ticks ago (nothing before the round began)."""
+        h = self._late
+        self._late_t = (self._late_t + 1) % len(h)
+        h[self._late_t] = acts
+        e, s = np.nonzero(self.opp_delay)
+        acts[e, s] = h[(self._late_t - self.opp_delay[e, s]) % len(h), e, s]
+        return acts
+
+    def _draw_members(self, e: int) -> None:
         use_pool = self.pool is not None and len(self.pool) > 0
         if use_pool:
             self.pool.ensure_state(self.N)
@@ -460,6 +482,8 @@ class AllenVecEnv:
                     acts[e_idx, s_idx] = bot.act(self.obs[e_idx, s_idx], wh[e_idx])
         if self.mick is not None:
             self.mick.act_into(acts, held)
+        if self._late is not None:
+            acts = self._slow_opponents(acts)
         bt = self.bot_types.copy()
         bt[:, :L] = 0
         bt[is_aim | self.is_snap] = 0
@@ -590,6 +614,10 @@ class AllenVecEnv:
                     for _k in opp_ids:
                         if _k >= 0:
                             self.pool.note_ticks(_k, int(_ep_ticks[e]) - int(self.start_tick[e]))
+                if self._late is not None and mid_kind is None:  # D94
+                    for _k, _s in zip(opp_ids, self.opp_seats):
+                        if _k >= 0:
+                            self.pool.note_ramp(_k, float(winner[e] in range(L)), int(self.opp_delay[e, _s]))
                 if mid_kind is None and self.pool is not None and hasattr(self.pool, "record"):  # D66 live PFSP
                     _w = float(winner[e] in range(L))
                     for _s in self.opp_seats:
@@ -605,6 +633,7 @@ class AllenVecEnv:
                     "mid": mid_kind or "",  # D87: "" = a full round; else what kind of saved moment it started from
                     "env": int(e),
                     "opp": opp_ids[0] if opp_ids else -1,  # D93: pool member in the first enemy seat (-1: not from the pool)
+                    "opp_delay": int(self.opp_delay[e].max()),  # D94: 0 = the enemy played at full speed
                     "arena": int(ai_start[e * L]),  # D51: arena index the episode was played on
                     "learner_return": 0.0,
                     "kills": float(self.ep_kills[e].sum()),

@@ -68,6 +68,32 @@ class SnapshotPool:
         self.by_time = False
         self.avg_ticks: list[float] = []
         self.n_timed: list[int] = []
+        # D94: an opponent we never beat teaches nothing. With a ramp each member starts out reacting late and gets
+        # faster as we win: {member: [delay in ticks, wins, rounds at this delay]}.
+        self.ramp_start = 0
+        self.ramp: dict[int, list[int]] = {}
+
+    RAMP_FULL = 0.25  # share of rounds at full speed whatever the ramp says: keeps the logged win rates honest
+    RAMP_ROUNDS = 25  # rounds per step
+    RAMP_MAX = 30  # half a second
+
+    def round_delay(self, idx: int) -> int:
+        """D94: how many ticks late this member acts in the round that starts now (0 = full speed)."""
+        if self.ramp_start <= 0:
+            return 0
+        d = self.ramp.setdefault(idx, [min(self.ramp_start, self.RAMP_MAX), 0, 0])[0]
+        return 0 if d == 0 or self.rng.random() < self.RAMP_FULL else d
+
+    def note_ramp(self, idx: int, win: float, delay: int) -> None:
+        """D94: win over 60% of a block of slowed rounds -> one tick faster (two over 80%); under 35% -> one tick slower."""
+        r = self.ramp.get(idx)
+        if r is None or delay != r[0] or delay == 0:
+            return
+        r[1], r[2] = r[1] + (win > 0.5), r[2] + 1
+        if r[2] >= self.RAMP_ROUNDS:
+            p = r[1] / r[2]
+            step = -2 if p > 0.8 else -1 if p > 0.6 else 1 if p < 0.35 else 0
+            r[:] = [int(np.clip(r[0] + step, 0, self.RAMP_MAX)), 0, 0]
 
     def __len__(self):
         return len(self.nets)
