@@ -891,6 +891,7 @@ class BridgeObsConverter:
         self.arena_dict = arena_dict
         self.constants = constants_dict if constants_dict is not None else load_game_constants()
         self.raycaster = ArenaRaycaster(arena_dict)
+        self._crates = live_geometry.BrokenCrates(arena_dict)
 
         meta = self.constants.get("meta", {})
         self.wu_per_pd = float(meta.get("player_diameter_world_units", PLAYER_DIAMETER_WU))
@@ -933,6 +934,14 @@ class BridgeObsConverter:
                 continue  # at rest where the map has it: keep the exact map geometry
             out.append((wi, round(x, 3), round(y, 3)))
         return tuple(out)
+
+    def broken_props(self, tick_msg: dict[str, Any], coords_in_pd: bool = False) -> list[Any] | None:
+        """The tick's broken crates, each with the moving floor it stood on. Call it on every tick of a round:
+        the first one tells where the floors were when the mod noted the crates' positions."""
+        raw = tick_msg.get("broken_props")
+        if raw is None:
+            raw = tick_msg.get("broken_prop_ids")
+        return self._crates.place(tick_msg, raw, lambda x, y: self._to_arena_pos(x, y, coords_in_pd))
 
     def _to_arena_pos(self, x: float, y: float, coords_in_pd: bool) -> tuple[float, float]:
         if coords_in_pd:
@@ -1143,11 +1152,8 @@ class BridgeObsConverter:
             obs[off + 2] = _POWERUP_NORM.get(kind, 0.0)
 
         # 5. Environment: 16 rays * (wall_dist_norm, hazard_dist_norm) + zone_radius_norm (146..179)
-        broken_raw = tick_msg.get("broken_props")
-        if broken_raw is None:
-            broken_raw = tick_msg.get("broken_prop_ids")
         broken_indices = rc.resolve_broken_indices(
-            broken_raw,
+            self.broken_props(tick_msg, coords_in_pd),
             wu_per_pd=self.wu_per_pd,
             coords_in_pd=coords_in_pd,
         )
@@ -1574,9 +1580,12 @@ def bridge_tick_to_replay_frame(
             }
         )
 
-    broken_raw = tick_msg.get("broken_props")
-    if broken_raw is None:
-        broken_raw = tick_msg.get("broken_prop_ids")
+    if isinstance(arena_or_converter, BridgeObsConverter):
+        broken_raw = arena_or_converter.broken_props(tick_msg, coords_in_pd)
+    else:
+        broken_raw = tick_msg.get("broken_props")
+        if broken_raw is None:
+            broken_raw = tick_msg.get("broken_prop_ids")
     if broken_raw:
         rc_for_props = raycaster if raycaster is not None else ArenaRaycaster(arena_dict)
         broken_prop_ids = rc_for_props.resolve_broken_prop_ids(

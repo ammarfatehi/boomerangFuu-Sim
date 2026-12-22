@@ -55,6 +55,70 @@ def rest_pos(arena: dict[str, Any], item: dict[str, Any], to_pos: Pos) -> tuple[
     return float(f["x"]) + dx * c - dy * s, float(f["y"]) + dx * s + dy * c
 
 
+class BrokenCrates:
+    """Says which moving floor each broken crate stood on, for ticks from a mod that doesn't (no `floor`).
+
+    The mod reports a broken crate where it was when the round loaded. The floors are where they were then
+    on the round's first tick (0), so remember that pose and take the floor that puts the crate back in its
+    place. When the first tick seen is a later one, go back from it at the floors' speed."""
+
+    def __init__(self, arena: dict[str, Any]) -> None:
+        self.arena = arena
+        self._round: Any = None
+        self._tick = -1
+        self._first = 0
+        self._start: list[list[float]] = []
+        self._known: dict[tuple[float, float], int] = {}
+
+    def see(self, tick: dict[str, Any]) -> None:
+        """Remember the floors' pose on the first tick of each round."""
+        live, now = tick.get("moving_floors"), int(tick.get("tick") or 0)
+        if not self.arena.get("moving_floors") or not live:
+            return
+        pose = [[float(m["pos"][0]), float(m["pos"][1]), float(m.get("rot_z", 0.0))] for m in live]
+        if not self._start or tick.get("round") != self._round or now < self._tick:
+            self._start, self._round, self._first, self._known = pose, tick.get("round"), now, {}
+        elif self._first > 0 and now > self._first:
+            back = self._first / (now - self._first)
+            self._start = [[a[0] - (b[0] - a[0]) * back, a[1] - (b[1] - a[1]) * back,
+                            a[2] - math.remainder(b[2] - a[2], 360.0) * back] for a, b in zip(self._start, pose, strict=True)]
+            self._first, self._known = 0, {}
+        self._tick = now
+
+    def place(self, tick: dict[str, Any], items: list[Any] | None, to_pos: Pos) -> list[Any] | None:
+        """`items` (the tick's `broken_props`) with `floor` and `floor_at` filled in where they are missing."""
+        self.see(tick)
+        if not items or not self._start:
+            return items
+        out = []
+        for item in items:
+            if isinstance(item, dict) and "floor" not in item and item.get("id") is None and item.get("pos"):
+                key = (float(item["pos"][0]), float(item["pos"][1]))
+                if key not in self._known:
+                    self._known[key] = self._floor_of(item, to_pos)
+                k = self._known[key]
+                if k >= 0:
+                    item = {**item, "floor": k, "floor_at": self._start[k]}
+            out.append(item)
+        return out
+
+    def _floor_of(self, item: dict[str, Any], to_pos: Pos) -> int:
+        props = self.arena.get("breakable_props", [])
+        floors = self.arena["moving_floors"]
+        riding = {i for f in floors for i in f["props"]}
+
+        def off(i: int, at: tuple[float, float]) -> float:
+            shape = props[i].get("shape", {})
+            return math.hypot(shape["cx"] - at[0], shape["cy"] - at[1]) if "cx" in shape else FAR
+
+        here = rest_pos(self.arena, {"pos": item["pos"]}, to_pos)
+        best = min([(0.5, -1), *((off(i, here), -1) for i in range(len(props)) if i not in riding)])
+        for k in range(min(len(floors), len(self._start))):
+            at = rest_pos(self.arena, {**item, "floor": k, "floor_at": self._start[k]}, to_pos)
+            best = min([best, *((off(i, at), k) for i in floors[k]["props"])])
+        return best[1]
+
+
 def rotators(tick: dict[str, Any], arena: dict[str, Any]) -> list[dict[str, Any]]:
     """[{wall_index, x, y, angle}] with `angle` = radians turned since the arena's stored pose."""
     live = tick.get("moving_obstacles") or []

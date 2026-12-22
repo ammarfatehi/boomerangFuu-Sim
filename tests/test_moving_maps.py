@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from bfu_sim.env import BoomerangFuEnv
+from training.bridge_obs import BridgeObsConverter
 from training.live_geometry import rest_pos, wall_center
 
 ARENAS = Path(__file__).resolve().parents[1] / "data" / "arenas"
@@ -32,6 +33,33 @@ def test_rest_pos_undoes_a_drifted_floor() -> None:
 def test_rest_pos_leaves_other_crates_alone() -> None:
     for item in ({"pos": [5.0, 6.0]}, {"pos": [5.0, 6.0], "floor": -1, "floor_at": [0, 0, 0]}):
         assert rest_pos({"moving_floors": []}, item, _same) == (5.0, 6.0)
+
+
+def _drift_ticks() -> list[dict]:
+    """Ticks as an older mod sends them: drift's first floor glides by, a crate it carries breaks later on.
+    The crate is reported where it was at tick 0, without the floor it stood on."""
+    arena = _arena("drift")
+    f, g = arena["moving_floors"]
+    crate = arena["breakable_props"][f["props"][0]]["shape"]
+    at = lambda t: (f["x"] - 2.0 + 0.01 * t, f["y"] + 1.5)  # noqa: E731
+    pos = [crate["cx"] + at(0)[0] - f["x"], crate["cy"] + at(0)[1] - f["y"]]
+    return [{"tick": t, "round": 1, "players": [],
+             "moving_floors": [{"pos": list(at(t)), "rot_z": f["rot_deg"]}, {"pos": [g["x"], g["y"]], "rot_z": g["rot_deg"]}],
+             "broken_props": [{"name": "Crate", "pos": pos}] if t > 90 else []} for t in range(100)]
+
+
+@pytest.mark.parametrize("first", [0, 40])
+def test_broken_crate_on_a_moving_floor_is_found_without_the_mods_help(first: int) -> None:
+    arena = _arena("drift")
+    want = arena["breakable_props"][arena["moving_floors"][0]["props"][0]]["id"]
+    conv = BridgeObsConverter(arena)
+    found = []
+    for t in _drift_ticks()[first:]:
+        found = conv.raycaster.resolve_broken_prop_ids(conv.broken_props(t, coords_in_pd=True), coords_in_pd=True)
+        assert found == ([want] if t["tick"] > 90 else [])
+    # the next round starts over, with the floor somewhere else
+    again = {**_drift_ticks()[0], "round": 2}
+    assert conv.broken_props(again, coords_in_pd=True) == []
 
 
 def test_mist_wall_is_drawn_and_hit_at_its_collider() -> None:

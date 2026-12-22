@@ -284,10 +284,7 @@ def map_state_from_bridge_tick(
     Pass the round's `BridgeObsConverter` and its `last_zone_radius_norm` after building
     this tick's observation. V2 exposes rectangular bounds instead of a radius field.
     """
-    broken_raw = tick_msg.get("broken_props")
-    if broken_raw is None:
-        broken_raw = tick_msg.get("broken_prop_ids")
-    broken_ids = converter.raycaster.resolve_broken_prop_ids(broken_raw, wu_per_pd=converter.wu_per_pd)
+    broken_ids = converter.raycaster.resolve_broken_prop_ids(converter.broken_props(tick_msg), wu_per_pd=converter.wu_per_pd)
     moving = bridge_moving_walls(tick_msg, map_info, converter)
     zr_norm = float(zone_radius_norm)
     return {
