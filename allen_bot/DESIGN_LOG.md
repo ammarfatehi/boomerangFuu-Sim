@@ -609,3 +609,13 @@ from-scratch mixed net gets another 5M on the mix, so both have 10M in total.
   below 35%. 25% of rounds are always at full speed; `train/*` and `opp/win` count only those. `opp/delay`, `opp/win_slow` show the ramp. Each
   worker moves its own ramp. Gate, field_eval and the submission are untouched. Tests: `test_ramp.py`.
 - Queued: jramp_s0/1 (Juker only, vs juk_s0), ramp_s0/1 (mix, vs bal_s0/1), mixr_s0 (mix from scratch, vs mixt_s0).
+- **Result, Juker only (5M from ent3_s0, full speed, 322 rounds): .56 with the ramp, .12 without.** The delay went 15 -> 8 (1M) -> 3 (3M) -> 1 (5M); the
+  full-speed win rate only rose at the end (.13 at 3M, .21 at 4M, .42 at 5M). It wins by slash (94%), dashes 1.5 times a round (was 5.7) and dies
+  with a spent dash 13% of the time (was 64%). One seed; jramp_s1 running.
+- **In the mix, 5M is too short** (ramp_s0): Mick reached full speed at 3M, the others were still 7-11 ticks late at the end and their
+  full-speed win rates had not moved (Juker .04, D73 .20). They only got ~10% of the time each.
+- **Six maps, bal6_s0: best field so far, .263 sampled / .291 greedy** (Mick .74/.78, Juker .12/.15, Ammar .20/.25, Chiraag .14/.20,
+  Self-play A .10/.09); same recipe on three maps: .223 / .231. One seed.
+- dsolo_s0 (D73 only) field .216 / .200; mixtmore_s0 (mix from scratch, 10M) .180 / .193; balmem_s1 vs the pool: Mick .82, other five .43.
+- Queued, 15M each, six maps, time shares Mick 27%, Juker 27%, D73 27%, older nets 6.7% each: L15ramp_s0, L15flat_s0 (no ramp),
+  L15mem_s0 (ramp + attention + memory). ramp_s1 was stopped early and mixr_s0 dropped to make room.
