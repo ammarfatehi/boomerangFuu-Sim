@@ -1,9 +1,12 @@
 import * as THREE from 'three';
+import { getCharacterDef } from './characterCatalog';
+import { GameCharacter, loadGameCharacter, setCharacterLights } from './gameCharacter';
 import { createDiscMesh, DISC_COLOR, DISC_PUBLIC, DiscFx, setDiscColor, SpinGlow } from './discLook';
 import { GameCamera } from './gameCamera';
 import * as propAnim from './anim/props';
 import { MovementAnimator } from './anim/movement';
 import { IDLE_STATE_SPEED, idleClipFor, sampleClip, walkClipFor } from './walkClip';
+import { loadGameLook, type GameLook } from './gameLook';
 import {
   buildArena3D,
   createBambooCluster3D,
@@ -148,6 +151,11 @@ export class ArenaRenderer3D {
   private tpPrev = new Map<number, { x: number; y: number; alive: boolean }>();
   private tpPop = new Map<number, number>();
   private loadedArenaKey = '';
+  /** The map in the game's own meshes and colours, when this machine has them (gameLook.ts). */
+  /** The game's own characters per player (null = no game data for it, use our drawing). */
+  private gameChars = new Map<number, { key: string | number; char: GameCharacter | null }>();
+  private look: GameLook | null = null;
+  private fill!: THREE.DirectionalLight;
 
   private fighters: Map<number, FighterRig> = new Map();
   private boomerangs: Map<number, BoomerangVisual> = new Map();
@@ -202,6 +210,7 @@ export class ArenaRenderer3D {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
+      stencil: true, // character silhouettes behind walls (gameCharacter.ts)
       alpha: false,
       powerPreference: 'high-performance',
     });
@@ -240,6 +249,7 @@ export class ArenaRenderer3D {
     const fill = new THREE.DirectionalLight(0xe0f2fe, 0.35);
     fill.position.set(-18, 20, -18);
     this.scene.add(fill);
+    this.fill = fill;
 
     // Seamless outer meadow / misty water plane (dynamically styled per arena biome)
     this.outerGroundMesh = new THREE.Mesh(
@@ -432,11 +442,55 @@ export class ArenaRenderer3D {
           }
           this.portalFlash = { t0: this.animTime, color: new THREE.Color(col) };
           this.tpPop.set(p.id, this.animTime);
+          this.gameChars.get(p.id)?.char?.teleported();
         }
       }
     }
     this.tpPrev.clear();
     for (const p of frame.players) this.tpPrev.set(p.id, { x: p.x, y: p.y, alive: !!p.alive });
+  }
+
+  /** Unity's axes to the arena's (gameCharacter.ts), and whether falling here means off a roof or into clouds. */
+  private mapTurn = 0;
+  private cliffMap = false;
+  private charLast = -1;
+  private killGameChar(char: GameCharacter, vid: number, ev: SimEvent, killer?: FighterRig): void {
+    // OnDamageColliderTriggered: the blow travels from the disc (or the attacker) to the victim
+    let from: { x: number; y: number } | null = null;
+    if (ev.cause === 'boomerang') {
+      let best = 4;
+      for (const b of this.boomerangs.values()) {
+        const d = Math.hypot(ev.x - b.root.position.x, ev.y + b.root.position.z);
+        if (b.ownerId !== vid && d < best) [best, from] = [d, { x: ev.x - b.root.position.x, y: ev.y + b.root.position.z }];
+      }
+    }
+    if (!from && killer) from = { x: ev.x - killer.root.position.x, y: ev.y + killer.root.position.z };
+    const kind = ev.cause === 'explosion' || ev.cause === 'explosive' || ev.cause === 'fire' ? 'burnt'
+      : ev.cause === 'squished' || ev.cause === 'moving_wall' ? 'squished' : ev.cause === 'out_of_bounds' ? 'gone' : 'sliced';
+    char.die(kind, from, this.fighters.get(vid)?.root.rotation.y ?? 0, this.mapTurn);
+  }
+
+  /** Draws `p` with the game's model if there is one. Returns false when our own rig has to do it. */
+  private poseGameChar(p: PlayerSnapshot, key: string | number, dt: number, show: boolean, winner: boolean): boolean {
+    let entry = this.gameChars.get(p.id);
+    if (!entry || entry.key !== key) {
+      entry?.char?.dispose();
+      const made = { key, char: null as GameCharacter | null };
+      entry = made;
+      this.gameChars.set(p.id, made);
+      void loadGameCharacter(getCharacterDef(key).id).then((pack) => {
+        if (!pack || this.gameChars.get(p.id) !== made) return;
+        made.char = new GameCharacter(pack);
+        this.scene.add(made.char.root);
+      });
+    }
+    const c = entry.char;
+    if (!c) return false;
+    if (p.alive && c.dead) c.reset();
+    c.setVisible(show);
+    c.root.position.set(p.x, 0, -p.y);
+    c.update(p, { dt, winner, mapTurn: this.mapTurn, cliff: this.cliffMap });
+    return true;
   }
 
   private spawnEventVfx(ev: SimEvent): void {
@@ -450,8 +504,10 @@ export class ArenaRenderer3D {
         // Death by cause (anim/deaths.ts): blade -> sliced halves, explosion -> burnt face-plant.
         const kind = deathKindForCause(ev.cause);
         if (kind === 'fall') break; // the falling branch plays the Fall clip
+        const own = this.gameChars.get(vid)?.char;
         const killer = ev.killer_id != null && ev.killer_id !== vid ? this.fighters.get(ev.killer_id) : undefined;
-        this.deaths.spawn(kind, this.fighters.get(vid), wx, wz, killer ? { x: killer.root.position.x, z: killer.root.position.z } : undefined);
+        if (own) this.killGameChar(own, vid, ev, killer);
+        else this.deaths.spawn(kind, this.fighters.get(vid), wx, wz, killer ? { x: killer.root.position.x, z: killer.root.position.z } : undefined);
         if (kind === 'burnt') {
           this.gameCam.shake(0.4, 0.4); // Actor: player hit
           break; // the explosion event brings its own burst
@@ -729,11 +785,19 @@ export class ArenaRenderer3D {
     const key = `${arena.id}:${arena.biome ?? ''}:${arena.solid_walls.length}:${arena.breakable_props.length}:${arena.lethal_hazards.length}`;
     if (key === this.loadedArenaKey) return;
     this.loadedArenaKey = key;
+    this.mapTurn = (-(arena.box_rot_deg ?? 0) * Math.PI) / 180;
+    this.cliffMap = !!arena.lethal_hazards?.some((h) => h.kind === 'cliff') && !arena.lethal_hazards.some((h) => h.kind === 'water');
+    setCharacterLights(null);
 
     if (this.arenaGroup) {
       this.scene.remove(this.arenaGroup);
       this.arenaDispose?.();
     }
+    this.look = null;
+    this.fill.visible = true;
+    this.outerGroundMesh.visible = true;
+    this.dirLight.position.set(16, 38, 18);
+    this.dirLight.target.position.set(0, 0, 0);
     const built = buildArena3D(arena);
     this.arenaGroup = built.group;
     this.arenaDispose = built.dispose;
@@ -771,6 +835,45 @@ export class ArenaRenderer3D {
     this.dirLight.shadow.camera.right = halfExt;
     this.dirLight.shadow.camera.top = halfExt;
     this.dirLight.shadow.camera.bottom = -halfExt;
+    this.dirLight.shadow.camera.updateProjectionMatrix();
+
+    void loadGameLook(arena).then((look) => {
+      if (!look) return;
+      if (this.loadedArenaKey !== key) look.dispose(); // the map changed while this one loaded
+      else this.useGameLook(look, halfExt);
+    });
+  }
+
+  /** Swap our drawing of the map for the game's. */
+  private useGameLook(look: GameLook, halfExt: number): void {
+    if (this.arenaGroup) this.scene.remove(this.arenaGroup);
+    this.arenaDispose?.();
+    this.look = look;
+    setCharacterLights(look.lights);
+    this.arenaGroup = look.group;
+    this.arenaDispose = look.dispose;
+    this.propMeshes = look.propMeshes;
+    this.movingWallMeshes = look.movingWallMeshes;
+    this.switchMeshes = look.switchMeshes;
+    this.rotatorPivots = look.rotatorPivots;
+    this.floorPivots = look.floorPivots;
+    this.tilePivots = look.tilePivots;
+    this.waterMeshes = [];
+    this.teleportalMats = [];
+    this.scene.add(look.group);
+    this.scene.background = look.background;
+    this.scene.fog = null;
+    this.outerGroundMesh.visible = false;
+    this.fill.visible = false;
+    this.dirLight.target.position.set(0, 0, 0);
+    this.dirLight.position.copy(look.sunDir).multiplyScalar(-60);
+    this.dirLight.shadow.camera.near = 1;
+    this.dirLight.shadow.camera.far = 120;
+    this.dirLight.shadow.mapSize.set(4096, 4096);
+    this.dirLight.shadow.map?.dispose();
+    this.dirLight.shadow.map = null;
+    const s = halfExt + 6;
+    Object.assign(this.dirLight.shadow.camera, { left: -s, right: s, top: s, bottom: -s });
     this.dirLight.shadow.camera.updateProjectionMatrix();
   }
 
@@ -933,6 +1036,7 @@ export class ArenaRenderer3D {
     this.switchMeshes.forEach((sw, i) => {
       // Switch.cs: Animator "Activated" is true while cooldownTimer > 0 (0.5 s), the lever glows
       const on = (cds[i] ?? 0) > 0;
+      this.look?.poseSwitch(i, on, this.animTime);
       const pivot = sw.userData.pivot as THREE.Object3D | undefined;
       if (pivot) pivot.rotation.y += ((on ? -0.32 : 0.32) - pivot.rotation.y) * 0.35;
       const km = sw.userData.knobMat as THREE.MeshStandardMaterial | undefined;
@@ -940,6 +1044,8 @@ export class ArenaRenderer3D {
     });
 
     // 2. Update fighters
+    const charDt = this.charLast < 0 ? 0 : Math.max(0, Math.min(0.1, this.animTime - this.charLast));
+    this.charLast = this.animTime;
     const activeCount = opts.activePlayers ?? frame.players.length;
     const seenPlayers = new Set<number>();
     const decoys = (frame.decoys ?? []).map((d) => decoyAsPlayer(d, frame.players));
@@ -970,7 +1076,12 @@ export class ArenaRenderer3D {
       const fallT0 = this.fallStartTime.get(p.id);
       const fallDur = p.fall_duration && p.fall_duration > 0 ? p.fall_duration : 0.7;
       const stillDropping = !!p.falling && (fallT0 === undefined || this.animTime - fallT0 < fallDur);
-      if (slot >= activeCount || (!p.alive && !stillDropping)) {
+      // the game's own model, if there is one: it also plays its own deaths and leaves the body lying there
+      const dropped = !p.alive && !stillDropping;
+      const own = this.gameChars.get(p.id)?.char;
+      if (own && dropped && !own.dead) own.die('gone', null, p.facing, this.mapTurn);
+      const isOwn = this.poseGameChar(p, charKey, charDt, slot < activeCount && !(p.disguised && !p.falling), opts.winnerId != null && opts.winnerId === p.id);
+      if (slot >= activeCount || dropped) {
         rig.root.visible = false;
         this.showDisguise(p, false);
         continue;
@@ -1095,6 +1206,10 @@ export class ArenaRenderer3D {
       });
 
       this.prevBodyY.set(p.id, rig.bodyGroup.position.y);
+      if (isOwn) {
+        rig.bodyGroup.visible = false;
+        if (rig.contactShadow) rig.contactShadow.visible = false;
+      }
 
       // Held boomerangs
       rig.heldRangs[0].visible = p.boomerangs_held >= 1;
@@ -1152,6 +1267,7 @@ export class ArenaRenderer3D {
     for (const [id, rig] of this.fighters.entries()) {
       if (!seenPlayers.has(id)) rig.root.visible = false;
     }
+    for (const [id, e] of this.gameChars) if (!seenPlayers.has(id)) e.char?.setVisible(false);
 
     // 3. Update boomerangs, velocity arc trails, & owner ground orbit-charge rings
     this.syncBoomerangs(frame.boomerangs, frame.players);
@@ -1231,6 +1347,19 @@ export class ArenaRenderer3D {
       this.suddenDeathGroup.visible = false;
     }
 
+    if (this.look) {
+      this.suddenDeathRectFloor.visible = false; // the game's dashed line stands in for it
+      const b = sdRect ?? [arena.bounds.min_x, arena.bounds.min_y, arena.bounds.max_x, arena.bounds.max_y];
+      let alert: 0 | 1 | 2 = 0;
+      for (const p of frame.players) {
+        if (!p.alive || p.id >= activeCount) continue;
+        const d = Math.min(p.x - b[0], b[2] - p.x, p.y - b[1], b[3] - p.y);
+        if (d < 0) alert = 2;
+        else if (d < 2.3 && alert < 1) alert = 1; // LevelManager.IsCloseToBoundaryEdge
+      }
+      this.look.poseBoundary(boundary && sdRect ? sdRect : null, alert, propDt);
+    }
+    this.look?.drawDepth(this.renderer, this.scene, this.camera);
     this.renderer.render(this.scene, this.camera);
     this.updateIris(opts.winnerId ?? null);
   }

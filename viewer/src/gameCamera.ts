@@ -10,9 +10,9 @@ import type { ArenaData, FrameSnapshot } from './types';
 
 const D = 1.7556; // world units per player diameter
 const FOV = 16; // Camera3D.ResetFOV
-const CAMERA_ANGLE = new THREE.Vector3(0, -0.4, -0.7); // Unity XY = ground, -Z = up
+const CAMERA_ANGLE = new THREE.Vector3(0, -0.425, -0.625); // GameScene's Camera3D (not the code default). Unity XY = ground, -Z = up
 const MIN_ZOOM = 75;
-const ZOOM_Y_OFFSET = 0.015;
+const ZOOM_Y_OFFSET = 0.008; // likewise from the scene
 const ZOOM_PADDING = 15;
 const MOVE_SPEED = 5;
 const ZOOM_IN_SPEED = 2;

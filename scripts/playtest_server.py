@@ -44,6 +44,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 VIEWER_DIST = REPO_ROOT / "viewer" / "dist"
+VISUALS_DIR = Path(os.environ.get("BFU_VISUALS") or Path.home() / ".bfu" / "visuals")
 REPLAYS_DIR = REPO_ROOT / "replays"
 ARENAS_DIR = REPO_ROOT / "data" / "arenas"
 
@@ -272,6 +273,17 @@ async def serve_http(
             writer.write(_build_http_response("200 OK", file_path.read_bytes(), ctype))
         else:
             writer.write(_build_http_response("404 Not Found", b"Replay not found"))
+        await writer.drain()
+        return
+
+    if path.startswith("/visuals/"):
+        # map visuals read from this machine's copy of the game (scripts/extract/visuals.py); optional
+        file_path = _safe_join(VISUALS_DIR, path[len("/visuals/"):])
+        if file_path and file_path.is_file():
+            ctype = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+            writer.write(_build_http_response("200 OK", file_path.read_bytes(), ctype, head_only=head_only))
+        else:
+            writer.write(_build_http_response("404 Not Found", b"No visuals", head_only=head_only))
         await writer.drain()
         return
 

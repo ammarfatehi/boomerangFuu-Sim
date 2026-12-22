@@ -1,0 +1,134 @@
+/// <reference types="vite/client" />
+/**
+ * Dev page that draws maps the way a photo of the real game shows them, to hold the two side by side.
+ *
+ *   BFU_COMPARE=<dir> npm run dev      then /compare.html[?maps=LevelSquare,LevelMaze][&plain=1]
+ *
+ * <dir>/real/<Scene>.json is a bridge tick (players, moving parts) saved with a photo of the game and
+ * <dir>/real/index.json lists [{scene, w, h}]; each map is written to <dir>/sim/<Scene>.png.
+ */
+import { ArenaRenderer3D } from '../renderer3d';
+import { setSlotCharacters } from '../types';
+import type { ArenaData, FrameSnapshot, PlayerSnapshot } from '../types';
+
+const q = new URLSearchParams(location.search);
+const arenas = import.meta.glob<{ default: ArenaData }>('../../../data/arenas/*.json');
+const D = 1.7556;
+interface Spot { pos: [number, number]; rot_z: number; state?: string; character?: string; boomerangs_held?: number }
+interface Tick { scene: string; players: Spot[]; moving_obstacles?: Spot[]; moving_floors?: Spot[] }
+
+async function main(): Promise<void> {
+  const wrap = document.getElementById('w') as HTMLElement;
+  const canvas = document.getElementById('c') as HTMLCanvasElement;
+  const list = (await (await fetch('/compare-data/real/index.json')).json()) as { scene: string; w: number; h: number }[];
+  const want = q.get('maps')?.split(',');
+  const byScene = new Map<string, ArenaData>();
+  for (const load of Object.values(arenas)) {
+    const a = (await load()).default;
+    byScene.set(String(a.source_scene).split('/').pop()!.replace('.unity', ''), a);
+  }
+  const r = new ArenaRenderer3D(canvas);
+  Object.assign(window, { r });
+  if (q.has('acts')) return acts(r, canvas, wrap, byScene.get(q.get('maps') ?? 'LevelMoving')!);
+  let tick = 0;
+  for (const it of list) {
+    const arena = byScene.get(it.scene);
+    if (!arena || (want && !want.includes(it.scene))) continue;
+    wrap.style.width = `${it.w}px`;
+    wrap.style.height = `${it.h}px`;
+    const t = (await (await fetch(`/compare-data/real/${it.scene}.json`)).json()) as Tick;
+    const rot = ((arena.box_rot_deg ?? 0) * Math.PI) / 180;
+    const [cx, cy] = arena.box_center_wu ?? [0, 0];
+    const spot = (s: Spot) => {
+      const [dx, dy] = [s.pos[0] - cx, s.pos[1] - cy];
+      return { x: (dx * Math.cos(rot) + dy * Math.sin(rot)) / D, y: (-dx * Math.sin(rot) + dy * Math.cos(rot)) / D, a: (s.rot_z * Math.PI) / 180 - rot };
+    };
+    const ids: Record<string, string> = { PaddlePop: 'ice_cream', Icecream: 'ice_cream', IceCream: 'ice_cream' };
+    setSlotCharacters(t.players.map((p) => ids[p.character ?? ''] ?? (p.character ?? 'avocado').toLowerCase()));
+    const players = t.players.map((p, id) => {
+      const s = spot(p);
+      return {
+        id, x: s.x, y: s.y, vx: 0, vy: 0, facing: s.a + Math.PI / 2, alive: p.state !== 'Dead', dashing: false, slashing: false, slash_timer: 0,
+        falling: false, fall_timer: 0, charging: false, charge_level: 0, boomerangs_held: p.boomerangs_held ?? 1, shield: false, powerups: [], kills: 0,
+      } as unknown as PlayerSnapshot;
+    });
+    const floors = (t.moving_floors ?? []).map((f) => {
+      const s = spot(f);
+      return { x: s.x, y: s.y, angle: s.a };
+    });
+    const frame = {
+      tick: 0, players, boomerangs: [], events: [], broken_prop_ids: [], powerups: [],
+      moving_floors: floors.length === arena.moving_floors?.length ? floors : undefined,
+    } as unknown as FrameSnapshot;
+    tick += 1000;
+    const draw = (): void => {
+      frame.tick = ++tick;
+      r.stepVfx(1 / 60);
+      r.render(arena, frame, { activePlayers: players.length } as Parameters<typeof r.render>[2]);
+    };
+    const until = performance.now() + Number(q.get('ms') ?? 2500);
+    while (performance.now() < until) {
+      draw();
+      await new Promise((ok) => setTimeout(ok, 12));
+    }
+    draw();
+    const blob = await (await fetch(canvas.toDataURL('image/png'))).blob();
+    await fetch(`/compare-data/sim/${it.scene}.png`, { method: 'POST', body: blob });
+    document.title = it.scene;
+  }
+  document.title = 'done';
+  await fetch('/compare-data/sim/done.png', { method: 'POST', body: 'done' });
+}
+
+/** ?acts=1: the twelve characters going through each action, one picture per moment (<dir>/sim/act_<name>_<n>.png). */
+async function acts(r: ArenaRenderer3D, canvas: HTMLCanvasElement, wrap: HTMLElement, arena: ArenaData): Promise<void> {
+  const chars = ['avocado', 'coffee', 'bacon', 'donut', 'sushi', 'eggplant', 'banana', 'milk', 'watermelon', 'ice_cream', 'bread', 'carrot'];
+  setSlotCharacters(chars);
+  wrap.style.width = '1600px';
+  wrap.style.height = '700px';
+  type P = Partial<PlayerSnapshot>;
+  // each action: what the sim says at time t, when to take pictures, and the kill that starts it (if any)
+  const list: Record<string, { at: number[]; f: (t: number) => P; kill?: string }> = {
+    idle: { at: [0.5, 1.1], f: () => ({}) },
+    walk: { at: [0.4, 0.55, 0.7], f: () => ({ vx: 0, vy: -6 }) },
+    dash: { at: [0.05, 0.15, 0.3], f: (t) => ({ dashing: t < 0.2, vy: t < 0.2 ? -18 : 0 }) },
+    slash: { at: [0.05, 0.12, 0.25], f: (t) => ({ slashing: t < 0.5, slash_timer: Math.max(0, 0.5 - t) }) },
+    aim: { at: [0.1, 0.6], f: () => ({ is_aiming: true, charging: true, charge_level: 0.5 }) },
+    throw: { at: [0.35, 0.45], f: (t) => ({ is_aiming: t < 0.3, boomerangs_held: t < 0.3 ? 1 : 0 }) },
+    stunned: { at: [0.2, 0.5], f: () => ({ stunned: true }) },
+    fall: { at: [0.2, 0.45, 0.6], f: (t) => ({ falling: true, fall_timer: t, fall_duration: 0.74, alive: t < 0.4 }) },
+    sliced: { at: [0.1, 0.4, 2], f: () => ({ alive: false }), kill: 'slash' },
+    burnt: { at: [0.2, 1.2], f: () => ({ alive: false }), kill: 'explosion' },
+    squished: { at: [0.1, 0.6], f: () => ({ alive: false }), kill: 'squished' },
+  };
+  let tick = 0;
+  const step = (f: P, events: unknown[] = []): void => {
+    const players = chars.map((_, id) => ({
+      id, x: ((id % 6) - 2.5) * 2.6, y: id < 6 ? 1.8 : -1.8, vx: 0, vy: 0, facing: -Math.PI / 2 + (Number(q.get('turn') ?? 0) * Math.PI) / 180, alive: true, dashing: false, slashing: false,
+      slash_timer: 0, falling: false, fall_timer: 0, charging: false, charge_level: 0, boomerangs_held: 1, shield: false, powerups: [], kills: 0, ...f,
+    })) as unknown as PlayerSnapshot[];
+    const frame = { tick: ++tick, players, boomerangs: [], events, broken_prop_ids: [], powerups: [] } as unknown as FrameSnapshot;
+    r.ingestFrame(frame);
+    r.stepVfx(1 / 60);
+    r.render(arena, frame, { activePlayers: 12 } as Parameters<typeof r.render>[2]);
+  };
+  for (let i = 0; i < 150; i++) {
+    step({});
+    await new Promise((ok) => setTimeout(ok, 12));
+  }
+  for (const [name, a] of Object.entries(list)) {
+    if (q.get('acts') !== '1' && !q.get('acts')!.split(',').includes(name)) continue;
+    let n = 0;
+    for (let i = 0; i <= Math.max(...a.at) * 60 + 1; i++) {
+      const ev = i === 0 && a.kill ? chars.map((_, id) => ({ type: 'kill', event_type: 'kill', cause: a.kill, victim_id: id, killer_id: null, x: ((id % 6) - 2.5) * 2.6, y: id < 6 ? 1.8 : -1.8 })) : [];
+      step(a.f(i / 60), ev);
+      if (i === Math.round(a.at[n] * 60)) {
+        const blob = await (await fetch(canvas.toDataURL('image/png'))).blob();
+        await fetch(`/compare-data/sim/act_${name}_${n++}.png`, { method: 'POST', body: blob });
+      }
+    }
+    for (let i = 0; i < 40; i++) step({});
+  }
+  await fetch('/compare-data/sim/done.png', { method: 'POST', body: 'done' });
+}
+void main();

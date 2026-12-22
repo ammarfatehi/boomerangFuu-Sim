@@ -620,7 +620,7 @@ function createBlossomTree3D(canopyHex: string, scale = 1.0): THREE.Group {
   return tree;
 }
 
-function getShapeCenterAndSize(shape: ArenaShape): { cx: number; cy: number; w: number; d: number; r: number; angle: number } {
+export function getShapeCenterAndSize(shape: ArenaShape): { cx: number; cy: number; w: number; d: number; r: number; angle: number } {
   if (shape.type === 'obb') {
     const w = shape.half_w * 2;
     const d = shape.half_h * 2;
