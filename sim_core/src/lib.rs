@@ -397,6 +397,10 @@ impl SimCore {
             bd.set_item("drilling", b.dp.is_drilling)?;
             bd.set_item("burning", b.is_burning)?;
             bd.set_item("sliming", b.dp.is_sliming)?;
+            // for the viewer's sounds: walls and discs hit so far, Disc.aimPower, and the speed it can reach
+            bd.set_item("bounces", b.bounces)?;
+            bd.set_item("aim_power", b.aim_power)?;
+            bd.set_item("speed_limit", b.speed_limit)?;
             booms_list.append(bd)?;
         }
         frame.set_item("boomerangs", booms_list)?;

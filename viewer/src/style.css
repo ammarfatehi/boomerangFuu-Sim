@@ -104,6 +104,15 @@ body {
   box-shadow: 0 2px 8px rgba(255, 122, 61, 0.35);
 }
 
+.sound-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sound-box input {
+  width: 84px;
+}
+
 .topbar-actions {
   display: flex;
   align-items: center;

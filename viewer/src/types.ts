@@ -99,7 +99,7 @@ export interface ArenaData {
   /** Optional runtime-attached biome hint from data/arenas/manifest.json */
   biome?: BiomeId;
   /** Sliding walls: `wall_index` into solid_walls; the frame's `moving_walls` gives each one's live centre. */
-  moving_walls?: { wall_index: number; positions: Point2D[] }[];
+  moving_walls?: { wall_index: number; positions: Point2D[]; move_dur?: number }[];
   /** Turning walls (whisk, turnstile, washer) and the point they turn about. */
   rotators?: { wall_index: number; cx: number; cy: number }[];
   moving_floors?: FloorParts[];
@@ -193,6 +193,9 @@ export interface PlayerSnapshot {
   kills: number;
   /** Disguise powerup: shown as a piece of scenery. */
   disguised?: boolean;
+  on_fire?: boolean;
+  frozen?: boolean;
+  out_of_bounds?: boolean;
 }
 
 /** The running copy the Decoy powerup leaves behind. */
@@ -224,6 +227,15 @@ export interface BoomerangSnapshot {
   orbit_charged?: boolean;
   /** Normalized 0..1 progress toward Stage 2 free orbit Shield (0.5 = Stage 1 charged, 1.0 = Shield). */
   orbit_progress?: number;
+  /** Disc.movement by name: throwing, returning, free, dropped, controlled. */
+  movement?: string;
+  is_mini?: boolean;
+  drilling?: boolean;
+  sliming?: boolean;
+  /** Times it has bounced off a wall, a disc, a blade or a shield so far; absent in old replays. */
+  bounces?: number;
+  aim_power?: number;
+  speed_limit?: number;
 }
 
 export interface PowerupBookSnapshot {
@@ -231,6 +243,8 @@ export interface PowerupBookSnapshot {
   x: number;
   y: number;
   kind: string;
+  /** Picked up; it is on its way to the player. */
+  collected?: boolean;
 }
 
 export interface SimEvent {
@@ -268,7 +282,7 @@ export interface FrameSnapshot {
   broken_prop_ids: string[];
   events: SimEvent[];
   /** Live centre of each sliding wall (same order as arena.moving_walls). */
-  moving_walls?: { wall_index: number; x: number; y: number; state?: string }[];
+  moving_walls?: { wall_index: number; x: number; y: number; state?: string; move_percent?: number }[];
   /** Pose of each arena.rotators / moving_floors entry; `angle` is radians since the stored pose. */
   rotators?: { wall_index: number; x: number; y: number; angle: number }[];
   moving_floors?: { x: number; y: number; angle: number }[];
@@ -277,6 +291,11 @@ export interface FrameSnapshot {
   decoys?: DecoySnapshot[];
   /** Seconds left on each switch's re-trigger cooldown (> 0 right after it was hit). */
   switch_cooldowns?: number[];
+  /** The rectangle is closing in. */
+  boundary_shrinking?: boolean;
+  explosions?: { x: number; y: number; radius: number; kind: string }[];
+  /** Burning and frozen floor: x, y, 1 fire or 2 ice, seconds left, owner. */
+  cells?: number[][];
 }
 
 export interface ReplayData {

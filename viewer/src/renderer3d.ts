@@ -18,6 +18,7 @@ import {
 import { DeathEffects, applyFallPose, deathKindForCause, fallDy, resetFallPose } from './anim/deaths';
 import { applyCombatPose, trackCombat } from './anim/combat';
 import { updateVfx } from './anim/vfx';
+import { GameSound } from './gameSound';
 import {
   getCharacter,
   slotCharacterKey,
@@ -196,6 +197,7 @@ export class ArenaRenderer3D {
 
   private shakeMagnitude = 0;
   private gameCam = new GameCamera();
+  readonly sound = new GameSound();
   private lastRenderMs = 0;
   private hitstopFrames = 0;
   private animTime = 0;
@@ -238,6 +240,7 @@ export class ArenaRenderer3D {
     this.scene.background = new THREE.Color(0x99d668);
     this.scene.fog = new THREE.Fog(0x99d668, 75, 165);
 
+    this.sound.cues.character = (slot) => getCharacterDef(slotCharacterKey(slot)).id;
     this.camera = new THREE.PerspectiveCamera(38, 16 / 10, 0.5, 240);
     this.camera.position.copy(this.baseCamPos);
     this.camera.lookAt(this.baseCamLook);
@@ -365,6 +368,7 @@ export class ArenaRenderer3D {
   }
 
   public resetEffects(): void {
+    this.sound.reset();
     for (const p of this.particles) this.vfxGroup.remove(p.mesh);
     this.deaths.reset();
     for (const s of this.shockwaves) this.vfxGroup.remove(s.mesh);
@@ -406,6 +410,12 @@ export class ArenaRenderer3D {
     this.lastTick = -1;
   }
 
+  /** Once per drawn frame, also when nothing is drawn: `on` is whether play goes on. */
+  public updateSound(on: boolean): void {
+    this.sound.paused = !on;
+    this.sound.update(this.camera);
+  }
+
   public isHitstopped(): boolean {
     if (this.hitstopFrames > 0) {
       this.hitstopFrames--;
@@ -421,6 +431,7 @@ export class ArenaRenderer3D {
     const isNewTick = frame.tick !== this.lastTick;
     this.lastTick = frame.tick;
     if (!isNewTick) return;
+    this.sound.cues.tick(frame);
 
     // Spawn dash ghost afterimages
     for (const p of frame.players) {
@@ -547,7 +558,10 @@ export class ArenaRenderer3D {
     const effect = this.look?.smash(id, push, {
       floor: (x, y) => this.onFloor(x, y),
       wall: (x, y) => this.onShapes(this.arenaNow?.solid_walls ?? [], x, y),
-      fell: (x, y) => this.fx?.play(this.cliffMap ? 'CloudPuffMini' : 'SplashMini', x, 0, -y),
+      fell: (x, y) => {
+        this.fx?.play(this.cliffMap ? 'CloudPuffMini' : 'SplashMini', x, 0, -y);
+        this.sound.play(this.cliffMap ? 'environment/cloud_puff_mini' : 'environment/splash_small', { x, y });
+      },
     });
     if (effect) this.fx?.play(effect, p.x, 0, p.z);
   }
@@ -610,7 +624,10 @@ export class ArenaRenderer3D {
     }
     a.wet = wet;
     const steps = this.gameChars.get(p.id)?.char?.takeSteps() ?? 0;
-    if (steps > 0 && p.alive && !p.dashing && !p.falling) kick(steps, 1);
+    if (steps > 0 && p.alive && !p.dashing && !p.falling) {
+      kick(steps, 1);
+      this.sound.cues.footstep(p);
+    }
     if (p.slashing && (!a.slashing || p.slash_timer > a.slash + 0.02) && !p.is_disarming) {
       a.feet?.setColor(this.dustAt(p.x, p.y));
       a.feet?.emit(3, 2); // Actor.Attack
@@ -1061,6 +1078,7 @@ export class ArenaRenderer3D {
     this.wetFloors = arena.wet_floor_shapes ?? [];
     this.floors = arena.floor_shapes ?? [];
     this.arenaNow = arena;
+    this.sound.cues.setArena(arena);
     this.propGone.clear();
     this.loose = new Set([...(arena.moving_floors ?? []), ...(arena.falling?.tiles ?? [])].flatMap((m) => m.floors ?? []));
     this.movingFloor = new Set((arena.moving_floors ?? []).flatMap((m) => m.floors ?? []));
@@ -1504,6 +1522,7 @@ export class ArenaRenderer3D {
           this.fallSplashed.add(p.id);
           const wx = p.x;
           const wz = -p.y;
+          this.sound.play(this.cliffMap ? 'environment/cloud_puff' : 'death/splash_medium', { x: p.x, y: p.y });
           if (this.fx && this.cliffMap) {
             this.fx.play('CloudPuff', wx, -8 / WU_PER_PD, wz, { color: [...(this.look?.colors.cloudColor ?? [1, 1, 1]), 1] });
             continue;

@@ -151,6 +151,9 @@ class SpectatorApp {
   private dropOverlayEl = document.getElementById('drop-overlay') as HTMLDivElement;
   private statusToastEl = document.getElementById('status-toast') as HTMLDivElement;
 
+  private soundBox = document.getElementById('sound-box') as HTMLDivElement;
+  private btnSound = document.getElementById('btn-sound') as HTMLButtonElement;
+  private soundLevel = document.getElementById('sound-level') as HTMLInputElement;
   private arenaSelect = document.getElementById('arena-select') as HTMLSelectElement;
   private botModeSelect = document.getElementById('bot-mode-select') as HTMLSelectElement;
   private botModelSelect = document.getElementById('bot-model-select') as HTMLSelectElement;
@@ -256,6 +259,7 @@ class SpectatorApp {
       document.querySelector('aside.sidebar') as HTMLElement,
     );
     this.bindEvents();
+    this.bindSound();
     void this.bootstrap();
     requestAnimationFrame(this.loop);
   }
@@ -599,6 +603,28 @@ class SpectatorApp {
     }
   }
 
+  /** Speaker button and volume; both appear only if the game's sounds have been exported. */
+  private bindSound(): void {
+    const s = this.renderer.sound;
+    const show = (): void => {
+      this.soundBox.classList.toggle('hidden', !s.available);
+      this.btnSound.textContent = s.muted || s.volume === 0 ? '🔇' : '🔊';
+      this.btnSound.setAttribute('aria-pressed', String(s.muted));
+      this.soundLevel.value = String(Math.round(s.volume * 100));
+    };
+    s.onChange = show;
+    let started = false;
+    for (const press of ['pointerdown', 'keydown'] as const) this.btnSound.addEventListener(press, (e) => (started = !s.muted && e.timeStamp === s.wokenBy));
+    this.btnSound.addEventListener('click', () => {
+      if (!started) s.set(s.volume || 0.7, !s.muted);
+      started = false;
+      this.btnSound.blur(); // the keyboard goes on driving the fighter
+    });
+    this.soundLevel.addEventListener('input', () => s.set(Number(this.soundLevel.value) / 100, false));
+    this.soundLevel.addEventListener('change', () => this.soundLevel.blur());
+    show();
+  }
+
   private setPlaying(val: boolean): void {
     this.playing = val;
     this.btnPlay.textContent = val ? '⏸' : '▶';
@@ -887,6 +913,8 @@ class SpectatorApp {
     this.lastRafTime = now;
 
     this.renderer.stepVfx(dt);
+    const bmOn = this.mode === 'botmatch' && !!this.botMatch.arena && this.botMatch.sub !== 'batch';
+    this.renderer.updateSound(bmOn || (this.mode === 'playtest' && !!this.liveArena) || (this.mode === 'replay' && this.playing));
 
     if (this.mode === 'replay' && this.replay && this.replay.frames.length > 0) {
       const hz = this.replay.hz || 60;

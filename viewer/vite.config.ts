@@ -38,6 +38,9 @@ const visuals = (): Plugin => ({
   },
 });
 
+/** The playtest server the dev page talks to. */
+const SERVER = process.env.BFU_SERVER ?? '127.0.0.1:8765';
+
 export default defineConfig({
   base: './',
   plugins: [visuals()],
@@ -45,10 +48,10 @@ export default defineConfig({
     fs: { allow: ['..'] },
     port: 5173,
     proxy: {
-      '/api': 'http://127.0.0.1:8765',
-      '/replays': 'http://127.0.0.1:8765',
+      '/api': `http://${SERVER}`,
+      '/replays': `http://${SERVER}`,
       '/ws': {
-        target: 'ws://127.0.0.1:8765',
+        target: `ws://${SERVER}`,
         ws: true,
       },
     },
