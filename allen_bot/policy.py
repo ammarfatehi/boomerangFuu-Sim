@@ -481,8 +481,12 @@ class AllenPolicy(nn.Module):
         action: torch.Tensor | None = None,
         greedy: bool = False,
         priv: torch.Tensor | None = None,
+        temp: torch.Tensor | None = None,
     ):
+        """temp (B,): sampling temperature per row (D87); log-probs and entropy are those of the tempered policy."""
         logits = self.actor_logits(obs)
+        if temp is not None:
+            logits = [lg / temp[:, None] for lg in logits]
         dists = [Categorical(logits=lg) for lg in logits]
         if action is None:
             if greedy:

@@ -89,6 +89,8 @@ class AllenVecEnv:
         round_end_early: bool = False,
         mid_starts: float = 0.0,
         mid_mix: tuple[float, float, float] = (0.5, 0.2, 0.3),
+        mid_lag: tuple[float, float] = (0.3, 2.0),
+        mid_temp: float = 1.0,
     ) -> None:
         self.active_players = int(active_players)
         const, jsons, self.arena_wh = load_world()
@@ -240,7 +242,7 @@ class AllenVecEnv:
         self.mid = None  # D87: this share of rounds starts from a saved moment (before a death, around a parry)
         if mid_starts > 0:
             from allen_bot.midstart import MidStarts
-            self.mid = MidStarts(self, mid_starts, mid_mix, seed=seed)
+            self.mid = MidStarts(self, mid_starts, mid_mix, seed=seed, death_lag=mid_lag, temp=mid_temp)
 
     # ------------------------------------------------------------------
     def _draw_opponents(self, e: int) -> None:
@@ -346,6 +348,13 @@ class AllenVecEnv:
         o = self.obs[:, : self.L].reshape(-1, self.raw_obs_dim).copy()
         o[~self.alive.reshape(-1)] = 0.0
         return o
+
+    def decision_temp(self) -> np.ndarray:
+        """(num_agents,) sampling temperature for the coming decision (1 except in some mid-round starts, D87)."""
+        t = np.ones(self.num_agents, np.float32)
+        if self.mid is not None and self.mid.temp != 1.0:
+            t[np.repeat(self.mid.hot > 0, self.L)] = self.mid.temp
+        return t
 
     def raw_learner_obs(self) -> np.ndarray:
         """Raw (num_agents, raw_obs_dim) obs for the learner seats (used by AimBot teacher in BC/DAgger)."""

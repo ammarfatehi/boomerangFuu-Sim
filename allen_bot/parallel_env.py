@@ -115,7 +115,11 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     if roll_priv is not None:
                         roll["priv"][t] = roll_priv
                     _t = time.perf_counter()
+                    temp = env.decision_temp()
+                    roll["temp"][t] = temp
                     lg = actor.actor_logits(torch.from_numpy(roll_obs))
+                    if (temp != 1.0).any():
+                        lg = [x / torch.from_numpy(temp)[:, None] for x in lg]
                     a = torch.stack([torch.distributions.Categorical(logits=x).sample() for x in lg], -1).numpy()
                     t_inf += time.perf_counter() - _t
                     roll["act"][t] = a
@@ -230,7 +234,7 @@ class ParallelAllenEnv:
 
         B = self.num_agents
         spec = {"obs": ((T + 1, B, self.obs_dim), np.float32), "act": ((T, B, 4), np.int64),
-                "rew": ((T, B), np.float32), "term": ((T, B), np.bool_), "mask": ((T, B), np.bool_),
+                "rew": ((T, B), np.float32), "temp": ((T, B), np.float32), "term": ((T, B), np.bool_), "mask": ((T, B), np.bool_),
                 "alive": ((1, B), np.bool_)}
         if self.priv_dim:
             spec["priv"] = ((T + 1, B, self.priv_dim), np.float32)

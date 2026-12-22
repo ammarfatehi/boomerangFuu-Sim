@@ -42,12 +42,21 @@ def _rows(obj, m: int, skip=()) -> dict[str, np.ndarray]:
 
 
 class MidStarts:
-    def __init__(self, env, share: float, mix=(0.5, 0.2, 0.3), every: int = 3, seconds: float = 2.2, cap: int = 256, seed: int = 0) -> None:
+    def __init__(self, env, share: float, mix=(0.5, 0.2, 0.3), every: int = 3, seconds: float | None = None, cap: int = 256, seed: int = 0,
+                 death_lag: tuple[float, float] = LAG_S["death"], temp: float = 1.0, temp_lag: float = 1.25) -> None:
         if env.L != 1:
             raise ValueError("mid-round starts support one learner seat per match")
         self.env, self.share = env, float(share)
         self.mix = dict(zip(KINDS, (float(x) for x in mix)))
         self.every = int(every)
+        self.lag = {**LAG_S, "death": (float(death_lag[0]), float(death_lag[1]))}
+        seconds = max(hi for _, hi in self.lag.values()) + 0.2 if seconds is None else seconds
+        # Extra exploration: rounds that start at most `temp_lag` s before a death are played at this temperature until the
+        # moment the learner originally died. Measured on 40 real deaths: 1.5 finds more escapes from 0.5 - 1 s before
+        # (36% -> 44% at 1 s) and none from 2 - 3 s, where it only costs kills. The update uses the same temperature
+        # (train_ppo), so it stays on-policy.
+        self.temp, self.temp_lag = float(temp), float(temp_lag)
+        self.hot = np.zeros(env.N, np.int64)  # decisions left at that temperature
         self.dt = env.frame_skip / 60.0
         self.ring: deque = deque(maxlen=int(np.ceil(seconds / self.dt / self.every)) + 1)
         self.buf: dict[str, list[dict]] = {k: [] for k in KINDS}
@@ -122,7 +131,7 @@ class MidStarts:
             b.pop(0)
 
     def _pick_before(self, kind: str, e: int) -> None:
-        lo, hi = LAG_S[kind]
+        lo, hi = self.lag[kind]
         lag = self.rng.uniform(lo, hi) / self.dt
         best = None
         for s in self.ring:
@@ -134,7 +143,9 @@ class MidStarts:
             if best is None or abs(age - lag) < abs(self.t - best["t"] - lag):
                 best = s
         if best is not None:
-            self._add(kind, self._cut(best, e))
+            m = self._cut(best, e)
+            m["lag"] = (self.t - best["t"]) * self.dt
+            self._add(kind, m)
 
     def after_step(self, died: np.ndarray, parried: np.ndarray, ended: np.ndarray) -> np.ndarray:
         """End of one decision, before the features are refreshed. died / parried / ended: (N,) this decision.
@@ -148,6 +159,7 @@ class MidStarts:
         self.want_after |= parried
         self.want_after[ended | died] = False
         self.round[ended] += 1
+        self.hot = np.where(ended, 0, np.maximum(self.hot - 1, 0))
         out = np.zeros(env.N, bool)
         for e in np.nonzero(ended)[0]:
             self.cur[e] = None
@@ -156,6 +168,8 @@ class MidStarts:
                 if m is not None:
                     self.restore(int(e), m)
                     self.cur[e], out[e] = m, True
+                    if self.temp != 1.0 and m["kind"] == "death" and m["lag"] <= self.temp_lag:
+                        self.hot[e] = int(round(m["lag"] / self.dt))
         if self.t % self.every == 0:
             s = self.snapshot()
             self.ring.append(s)

@@ -108,3 +108,47 @@ def test_off_by_default_changes_nothing():
         x, y = a.step(_acts(r1, 8)), b.step(_acts(r2, 8))
         for u, v in zip(x, y):
             np.testing.assert_array_equal(u, v)
+
+
+def test_temperature_is_applied_where_asked_and_stays_on_policy():
+    """Hot rows are sampled, scored and updated at the same temperature: with unchanged weights the update sees zero KL."""
+    from allen_bot.parallel_env import ParallelAllenEnv
+    from allen_bot.train_ppo import ppo_update
+
+    kw = dict(learner_seats=1, active_players=2, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True,
+              mid_starts=0.9, mid_mix=(1.0, 0.0, 0.0), mid_lag=(0.5, 1.2), mid_temp=2.0)
+    T, env = 300, ParallelAllenEnv(workers=2, num_envs=24, seed=5, **kw)
+    try:
+        torch.manual_seed(0)
+        pol = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim).eval()
+        with torch.no_grad():
+            for h in pol.actor_heads:
+                h.weight.mul_(60.0)  # a peaked policy, so a wrong temperature shows
+        env.setup_rollouts(T)
+        for _ in range(3):
+            roll, _t = env.rollout(pol.actor_state_dict())
+        hot = roll["temp"] == 2.0
+        assert set(np.unique(roll["temp"])) == {1.0, 2.0} and 0.005 < hot.mean() < 0.7, hot.mean()
+        f = {k: torch.from_numpy(np.array(roll[k][:T])) for k in ("obs", "priv", "act", "temp", "mask")}
+        B = env.num_agents
+        flat = lambda x: x.reshape((T * B,) + tuple(x.shape[2:]))
+        with torch.no_grad():
+            _, lp, _, v = pol.get_action_and_value(flat(f["obs"]), action=flat(f["act"]), priv=flat(f["priv"]), temp=flat(f["temp"]))
+        opts = lambda: (torch.optim.SGD(pol.actor_parameters(), lr=0.0), torch.optim.SGD(pol.critic_parameters(), lr=0.0))
+        run = lambda t: ppo_update(pol, *opts(), f["obs"], f["act"], lp.reshape(T, B), torch.randn(T, B), v.reshape(T, B), f["mask"],
+                                   b_priv=f["priv"], update_epochs=1, critic_extra_epochs=0, b_temp=t)["approx_kl"]
+        assert abs(run(f["temp"])) < 1e-6
+        assert run(None) > 1e-4, "ignoring the temperature must show up as KL"
+    finally:
+        env.close()
+
+
+def test_death_starts_respect_the_lag_window():
+    env = _env("mickbot", 24, mid_starts=0.5, mid_lag=(1.0, 2.0))
+    rng = np.random.default_rng(1)
+    lags = []
+    for _ in range(1200):
+        env.step(_acts(rng, 24))
+        lags += [m["lag"] for m in env.mid.buf["death"]]
+    assert len(lags) > 50 and min(lags) >= 1.0 - 1e-6 and max(lags) <= 2.0 + 0.11
+    assert (env.decision_temp() == 1.0).all(), "no temperature unless asked for"

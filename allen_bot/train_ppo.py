@@ -113,6 +113,7 @@ def ppo_update(
     route_bc: float = 0.0,
     route_far: float = 6.0,
     route_throw_far: float = 0.0,
+    b_temp: torch.Tensor | None = None,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
@@ -123,6 +124,7 @@ def ppo_update(
     logp_a = b_logprobs.reshape(-1)[active]
     adv_a = b_advantages.reshape(-1)[active]
     ret_a = b_returns.reshape(-1)[active]
+    temp_a = b_temp.reshape(-1)[active] if b_temp is not None else None
     n_active = obs_a.shape[0]
     if n_active == 0:
         return {"alive_frac": 0.0, "n_active": 0}
@@ -160,6 +162,8 @@ def ppo_update(
             # Actor step
             if not critic_only:
                 logits = policy.actor_logits(mb_obs)
+                if temp_a is not None:  # D87: same temperature as when these actions were sampled, so ratios start at 1
+                    logits = [lg / temp_a[idx][:, None] for lg in logits]
                 dists = [torch.distributions.Categorical(logits=lg) for lg in logits]
                 new_logp = sum(d.log_prob(mb_act[:, i]) for i, d in enumerate(dists))
                 entropy = sum(d.entropy() for d in dists)
@@ -450,6 +454,10 @@ def main() -> None:
                     help="D87: share of rounds that start from a saved moment (before a death, around a parry); 0 = off. train/win counts full rounds only")
     ap.add_argument("--mid-mix", type=float, nargs=3, default=[0.5, 0.2, 0.3], metavar=("DEATH", "BEFORE", "AFTER"),
                     help="D87: how often each kind of moment is drawn: before a death, before a parry, after a parry")
+    ap.add_argument("--mid-lag", type=float, nargs=2, default=[0.3, 2.0], metavar=("LO_S", "HI_S"),
+                    help="D87: how long before a death those rounds start")
+    ap.add_argument("--mid-temp", type=float, default=1.0,
+                    help="D87: sampling temperature in rounds that start <= 1.25 s before a death, until the time of that death")
     ap.add_argument("--device", default=None, help="cuda / mps / cpu (default: best available)")
     ap.add_argument("--no-slash", action="store_true", help="throw-only specialist: the learner cannot slash")
     ap.add_argument("--sd-curriculum", type=float, nargs=3, default=None, metavar=("PROB", "LO_S", "HI_S"),
@@ -533,6 +541,8 @@ def main() -> None:
         round_end_early=not args.full_round_end,
         mid_starts=args.mid_starts,
         mid_mix=tuple(args.mid_mix),
+        mid_lag=tuple(args.mid_lag),
+        mid_temp=args.mid_temp,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
         grid_feats=args.grid_feats or args.path_feats,
         path_feats=args.path_feats,
@@ -642,6 +652,7 @@ def main() -> None:
     b_obs = torch.zeros((T, B, env.obs_dim), dtype=torch.float32, device=device)
     b_priv = torch.zeros((T, B, critic_priv_dim), dtype=torch.float32, device=device) if critic_priv_dim > 0 else None
     b_acts = torch.zeros((T, B, n_heads), dtype=torch.int64, device=device)
+    b_temp = torch.ones((T, B), dtype=torch.float32, device=device) if args.mid_starts > 0 and args.mid_temp != 1.0 else None
     b_logp = torch.zeros((T, B), dtype=torch.float32, device=device)
     b_vals = torch.zeros((T, B), dtype=torch.float32, device=device)
     b_rews = torch.zeros((T, B), dtype=torch.float32, device=device)
@@ -729,6 +740,9 @@ def main() -> None:
                     b_rews.copy_(torch.from_numpy(roll["rew"]))
                     b_terms.copy_(torch.from_numpy(roll["term"]))
                     b_masks.copy_(torch.from_numpy(roll["mask"]))
+                    if b_temp is not None:
+                        b_temp.copy_(torch.from_numpy(roll["temp"]))
+                    _ft = b_temp.reshape(T * B) if b_temp is not None else None
                     if b_priv is not None:
                         b_priv.copy_(torch.from_numpy(roll["priv"][:T]))
                     _fo, _fa = b_obs.reshape(T * B, -1), b_acts.reshape(T * B, -1)
@@ -736,7 +750,8 @@ def main() -> None:
                     _lp, _vl = b_logp.reshape(-1), b_vals.reshape(-1)
                     for _i in range(0, T * B, 16384):
                         _, _lp[_i:_i + 16384], _, _vl[_i:_i + 16384] = policy.get_action_and_value(
-                            _fo[_i:_i + 16384], action=_fa[_i:_i + 16384], priv=_fp[_i:_i + 16384] if _fp is not None else None)
+                            _fo[_i:_i + 16384], action=_fa[_i:_i + 16384], priv=_fp[_i:_i + 16384] if _fp is not None else None,
+                            temp=_ft[_i:_i + 16384] if _ft is not None else None)
                     for t in range(T):  # D68 post-death kill pay, same rule as the per-step path below
                         _m = b_masks[t]
                         _post = (~_m) & (b_rews[t] != 0)
@@ -755,7 +770,9 @@ def main() -> None:
                         b_priv[t] = priv_t
                     else:
                         priv_t = None
-                    act_t, logp_t, _ent, val_t = policy.get_action_and_value(obs_t, priv=priv_t)
+                    if b_temp is not None:
+                        b_temp[t] = torch.as_tensor(env.decision_temp(), device=device)
+                    act_t, logp_t, _ent, val_t = policy.get_action_and_value(obs_t, priv=priv_t, temp=b_temp[t] if b_temp is not None else None)
                     b_acts[t] = act_t
                     b_logp[t] = logp_t
                     b_vals[t] = val_t
@@ -817,6 +834,7 @@ def main() -> None:
                 b_ret,
                 b_masks,
                 b_priv=b_priv,
+                b_temp=b_temp,
                 update_epochs=args.update_epochs,
                 critic_extra_epochs=args.critic_extra_epochs,
                 minibatch_size=args.minibatch_size,
@@ -856,6 +874,7 @@ def main() -> None:
             rec["train/episodes_window"] = len(recent)
             if recent_mid:
                 rec["mid/time_share"] = mid_ticks / max(all_ticks, 1)
+                rec["mid/hot_share"] = float((b_temp != 1.0).float().mean()) if b_temp is not None else 0.0
                 for k in ("death", "before", "after"):
                     w = [r["win"] for r in recent_mid if r["mid"] == k]
                     rec[f"mid/win_{k}"], rec[f"mid/n_{k}"] = (float(np.mean(w)) if w else 0.0), len(w)
