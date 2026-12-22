@@ -40,8 +40,10 @@ MOVERS = {
     "MovingObstacle": "wall", "MovingObstacleButter": "wall", "MovingObstacleBezier": "wall", "MovingObstacleCycling": "wall",
     "MovingObstacleRotating": "rotator", "MovingObstacleRollingPin": "wall", "RotatingObstacleController": "rotator",
     "MovingFloor": "floor", "MovingFloorReactive": "floor", "MovingFloorAnimationCurve": "floor", "MovingFloorRollingPin": "floor",
-    "FallingFloor": "tile", "DestructableObstacle": "prop", "Switch": "switch", "Teleportal": "portal", "Manhole": "manhole",
+    "FallingFloor": "tile", "DestructableObstacle": "prop", "Debris3D": "chunk", "Switch": "switch", "Teleportal": "portal", "Manhole": "manhole",
 }
+PROP_FX = {11: "LeafBurst", 15: "CrateSmash", 39: "ChairSmash"}  # PFXType
+FLY = ("speed", "speedZ", "gravityMod", "bounciness", "floorThreshold", "speedLimit", "spinSpeedStart", "spinSpeedBounce", "lifetimeDuration", "vanishDuration")
 SKIP_GO = re.compile(r"PlayerSpawn|DiscSpawn|SpawnPoint|PowerupSpawn", re.I)
 
 
@@ -242,9 +244,17 @@ def extract(args: tuple[str, int, str, str, str]) -> str:
         active[i] = active[i] and bool(go.m_IsActive) and go_id not in night
         for name, fields in cls_of_go.get(go_id, []):
             if name in MOVERS and active[i]:
-                m = pack.M @ world[i]
+                m, more = pack.M @ world[i], {}
+                if name == "Debris3D":  # a piece that is hidden until its crate or pot breaks, turning about its `debris` child
+                    child = trs.get((fields.get("debris") or {}).get("m_PathID"))
+                    if child is not None and child.m_Father.m_PathID == i:
+                        m = m @ local_matrix(child)
+                    rb = objs.get((fields.get("rb") or {}).get("m_PathID"))
+                    more["fly"] = {**{k: round(fields[k], 4) for k in FLY if k in fields}, "drag": round(getattr(rb.read(), "m_LinearDrag", 0.0), 4) if rb else 0.0}
+                elif name == "DestructableObstacle":
+                    more["fx"] = PROP_FX.get(fields.get("particleEffect"), "")
                 movers.append({"kind": MOVERS[name], "cls": name, "name": go.m_Name, "at": [round(float(v), 5) for v in m[:3, 3]],
-                               "axes": [round(float(v), 5) for v in m[:3, :3].T.reshape(-1)]})
+                               "axes": [round(float(v), 5) for v in m[:3, :3].T.reshape(-1)], **more})
                 chain[i] = (*chain[i], len(movers) - 1)
 
     for i in trs:
@@ -395,7 +405,7 @@ def scripts(level_file: Any, data: Path) -> dict[int, tuple[str, dict[str, Any]]
     gen.load_local_dll_folder(str(data / "Managed"))
     for pid, name in names.items():
         fields: dict[str, Any] = {}
-        if name in ("Level", "LevelTutorial", "ScrollingUV", "Switch", "Plant"):
+        if name in ("Level", "LevelTutorial", "ScrollingUV", "Switch", "Plant", "Debris3D", "DestructableObstacle"):
             try:
                 nodes = gen.get_nodes_up("Assembly-CSharp", name)
                 fields = level_file.objects[pid].read_typetree(nodes)

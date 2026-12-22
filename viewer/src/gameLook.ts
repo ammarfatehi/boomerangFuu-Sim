@@ -26,7 +26,14 @@ interface PackGroup {
   mat: number; chain: number[]; part: string; sprite: number; cast: number; recv: number; order: number;
   verts: number; tris: number; at: number; scroll?: number[];
 }
-interface Mover { kind: string; cls: string; name: string; at: [number, number, number]; axes: number[] }
+/** Debris3D's numbers, in Unity units. */
+interface Fly {
+  speed: number; speedZ: number; gravityMod: number; bounciness: number; floorThreshold: number; speedLimit: number; drag: number;
+  spinSpeedStart: number; spinSpeedBounce: number; lifetimeDuration: number; vanishDuration: number;
+}
+interface Mover { kind: string; cls: string; name: string; at: [number, number, number]; axes: number[]; fly?: Fly; fx?: string }
+/** What stands where, for the pieces that fly about (arena coordinates). */
+export interface Ground { floor(x: number, y: number): boolean; wall(x: number, y: number): boolean; fell(x: number, y: number): void }
 interface Common { boundary?: { mat: PackMaterial; width: number } }
 interface PackLight { dir: [number, number, number]; color: [number, number, number]; shadow: number }
 interface Pack {
@@ -51,6 +58,13 @@ export interface GameLook {
   animate(dt: number): void;
   /** Teleportal.Flash on the portal at this place: half a second in the user's colour. */
   flashPortal(x: number, z: number, color: readonly number[]): void;
+  /**
+   * DestructableObstacle.TakeDamage: the prop's planks or shards fly off, away from its middle and along `push`
+   * (arena x, y). Returns the name of the particle effect that goes with it, '' for none.
+   */
+  smash(propId: string, push: [number, number], ground: Ground): string;
+  /** Puts a prop's pieces back (new round). */
+  mend(propId: string): void;
   /** For gameFx.ts: Unity's coordinates to ours, and the map's own colours. */
   toViewer: THREE.Matrix4;
   colors: Record<string, readonly number[]>;
@@ -80,6 +94,7 @@ interface Lever {
   pivot: THREE.Object3D; axis: THREE.Vector3; turn: number; mats: THREE.ShaderMaterial[]; rest: THREE.Vector4[];
   on: boolean; t0: number; color: THREE.Vector4;
 }
+const WU = 1.7556; // Unity units per player diameter
 const LEVER_ON: [number, number][] = [[0, 15], [0.0833, -73.53], [0.1667, -58.6], [0.25, -65]];
 
 function curve(keys: [number, number][], t: number): number {
@@ -522,11 +537,13 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
     prop: arena.breakable_props.map((p) => center(p.shape)),
     switch: arena.switches ?? [],
     portal: (arena.teleportals ?? []).map((t) => center(t.shape)),
+    chunk: pack.movers.map((m) => ({ x: m.at[0], y: -m.at[2] })),
   };
   const reach: Record<string, number> = { wall: 2.5, rotator: 2, floor: 2, tile: 1.5, prop: 1.2, switch: 1.5, portal: 1.5 };
   const taken = new Set<string>();
   /** What each mover is in the arena, "wall:3", or null when it never moves there. */
-  const bound = pack.movers.map((mv): string | null => {
+  const bound = pack.movers.map((mv, self): string | null => {
+    if (mv.kind === 'chunk') return `chunk:${self}`;
     const find = (kind: string): string | null => {
       const free = (spots[kind] ?? []).map((s, i) => (taken.has(`${kind}:${i}`) ? { x: Infinity, y: Infinity } : s));
       const i = nearest(free, mv.at, reach[kind]);
@@ -552,7 +569,8 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
       const s = spots[kind][Number(i)];
       o = new THREE.Group();
       o.name = key;
-      o.position.set(s.x, 0, -s.y);
+      o.position.set(s.x, kind === 'chunk' ? pack.movers[Number(i)].at[1] : 0, -s.y);
+      o.visible = kind !== 'chunk';
       group.add(o);
       carrier(links.slice(0, -1)).attach(o);
       pivots.set(key, o);
@@ -648,6 +666,73 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
 
   const propMeshes = new Map<string, THREE.Object3D>();
   byIndex('prop', arena.breakable_props.length).forEach((o, i) => propMeshes.set(arena.breakable_props[i].id, o));
+  // Pieces of the props: a chunk's chain ends "... prop:3 chunk:17"
+  interface Chunk { o: THREE.Object3D; home: THREE.Object3D; at: THREE.Vector3; fly: Fly; vel: THREE.Vector3; axis: THREE.Vector3; spin: number; bounces: number; ready: boolean; landed: boolean; rest: number; ground: Ground }
+  const chunks = new Map<string, Chunk[]>();
+  const effect = new Map<string, string>();
+  bound.forEach((b, k) => {
+    if (b?.startsWith('prop:')) effect.set(arena.breakable_props[Number(b.split(':')[1])].id, pack.movers[k].fx ?? '');
+  });
+  for (const [key, o] of pivots) {
+    const m = /prop:(\d+) chunk:(\d+)$/.exec(key);
+    const fly = m && pack.movers[Number(m[2])].fly;
+    if (!m || !fly || !o.parent) continue;
+    const id = arena.breakable_props[Number(m[1])].id;
+    const c: Chunk = { o, home: o.parent, at: o.position.clone(), fly, vel: new THREE.Vector3(), axis: new THREE.Vector3(1, 0, 0), spin: 0, bounces: 0, ready: false, landed: false, rest: 0, ground: { floor: () => true, wall: () => false, fell: () => {} } };
+    chunks.set(id, [...(chunks.get(id) ?? []), c]);
+  }
+  const flying = new Set<Chunk>();
+  const putBack = (c: Chunk): void => {
+    flying.delete(c);
+    c.o.visible = false;
+    c.home.add(c.o);
+    c.o.position.copy(c.at);
+    c.o.quaternion.identity();
+    c.o.scale.setScalar(1);
+  };
+  const up = new THREE.Vector3(0, 1, 0);
+  /** Debris3D.Update, speeds in Unity units. */
+  const flyOn = (c: Chunk, dt: number): void => {
+    const { o, fly, vel } = c;
+    const low = -fly.floorThreshold / WU; // height at which it touches the ground
+    if (!c.landed) {
+      if (!c.ready && o.position.y < low) c.ready = true;
+      if (o.position.y >= low) vel.y -= 9.82 * fly.gravityMod * dt;
+      else {
+        if (!c.ground.floor(o.position.x, -o.position.z)) {
+          c.ground.fell(o.position.x, -o.position.z);
+          putBack(c);
+          return;
+        }
+        if (c.ready && vel.y < 0) {
+          vel.y = -vel.y * fly.bounciness;
+          c.bounces++;
+        }
+      }
+      vel.y *= Math.max(0, 1 - fly.drag * dt);
+      o.position.y += (vel.y * dt) / WU;
+      const flat = Math.hypot(vel.x, vel.z);
+      if ((Math.abs(o.position.y - low) < 0.2 / WU || flat < 0.1) && Math.abs(vel.y) < 1) {
+        vel.y = 0;
+        c.landed = true;
+        c.rest = -Math.random() * 0.5;
+      }
+    } else c.rest += dt;
+    const k = Math.max(0, 1 - fly.drag * dt);
+    const [nx, nz] = [o.position.x + (vel.x * dt) / WU, o.position.z + (vel.z * dt) / WU];
+    if (c.ground.wall(nx, -nz)) [vel.x, vel.z] = [-vel.x * 0.3, -vel.z * 0.3];
+    else [o.position.x, o.position.z] = [nx, nz];
+    vel.x *= k;
+    vel.z *= k;
+    const spin = c.bounces > 0 ? fly.spinSpeedBounce * vel.length() : c.spin;
+    if (Math.abs(spin) > 15) o.rotateOnWorldAxis(c.axis, THREE.MathUtils.degToRad(spin * dt));
+    const over = c.rest - fly.lifetimeDuration;
+    if (over > 0) {
+      const u = Math.max(0, fly.vanishDuration - over / fly.vanishDuration); // as written in the game
+      o.scale.setScalar(1 - (1 - u) ** 3);
+      if (over >= fly.vanishDuration) putBack(c);
+    }
+  };
   const movingWallMeshes = new Map<number, THREE.Object3D>();
   byIndex('wall', walls.length).forEach((o, i) => movingWallMeshes.set(walls[i].wall_index, o));
   const switchMeshes = byIndex('switch', arena.switches?.length ?? 0);
@@ -710,7 +795,33 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
       const k = on ? 0 : easeOut(Math.min(1, dt / 0.75));
       l.mats.forEach((mat, j) => (mat.uniforms.illumColor.value as THREE.Vector4).lerpVectors(l.color, l.rest[j], l.t0 < 0 ? 1 : k));
     },
+    smash(id, push, ground) {
+      const middle = propMeshes.get(id)?.getWorldPosition(new THREE.Vector3());
+      for (const c of chunks.get(id) ?? []) {
+        if (!middle || flying.has(c)) continue;
+        group.attach(c.o);
+        c.o.visible = true;
+        const dir = new THREE.Vector3(c.o.position.x - middle.x, 0, c.o.position.z - middle.z);
+        // the game asks for a full-length direction and takes a random one for rounding misses too: half of them
+        if (dir.lengthSq() < 1e-6 || Math.random() < 0.5) {
+          const [a, r] = [Math.random() * 2 * Math.PI, Math.sqrt(Math.random())];
+          dir.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+        } else dir.normalize();
+        dir.x += push[0];
+        dir.z -= push[1];
+        dir.normalize();
+        c.vel.copy(dir).multiplyScalar(c.fly.speed).setY(c.fly.speedZ);
+        c.axis.crossVectors(up, dir).normalize();
+        Object.assign(c, { spin: c.fly.spinSpeedStart, bounces: 0, ready: false, landed: false, rest: 0, ground });
+        flying.add(c);
+      }
+      return effect.get(id) ?? '';
+    },
+    mend(id) {
+      chunks.get(id)?.forEach(putBack);
+    },
     animate(dt) {
+      for (const c of [...flying]) flyOn(c, dt);
       for (const d of flashes.values()) d.left = Math.max(0, d.left - dt);
       for (const q of scrolls) {
         const f = flashes.get(q.portal);

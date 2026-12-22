@@ -205,7 +205,7 @@ def tree(tr: Any, sink: Sink, top: bool = True) -> dict[str, Any] | None:
     return n if "rend" in n or kids or top else None
 
 
-def shared(game: str, out: Path) -> tuple[dict[str, Any], Sink]:
+def shared(game: str, out: Path) -> tuple[dict[str, Any], Sink, dict[str, Any]]:
     """The effects every map uses: ParticleManager's list, and those on the player and disc prefabs."""
     import UnityPy
     from UnityPy.classes import PPtr
@@ -232,7 +232,7 @@ def shared(game: str, out: Path) -> tuple[dict[str, Any], Sink]:
                     continue
 
     def root(f: Any, p: dict[str, int]) -> Any:
-        return PPtr(m_FileID=p["m_FileID"], m_PathID=p["m_PathID"], assetsfile=f).read().m_GameObject.read().m_Component[0].component.read()
+        return PPtr(m_FileID=p["m_FileID"], m_PathID=p["m_PathID"], assetsfile=f).deref().read(check_read=False).m_GameObject.read().m_Component[0].component.read()
 
     kinds = enum_names("PFXType")
     for _, t in fields(scene, "ParticleManager"):
@@ -253,10 +253,33 @@ def shared(game: str, out: Path) -> tuple[dict[str, Any], Sink]:
         for key, field in (("Footstep", "dustTrailPrefab"), ("Sliding", "slidingPFXPrefab")):
             effects[key] = {"offset": [0, 0, 0], "all": False, "tint": 0, "root": tree(root(assets, t[field]), sink)}
         break
-    for o, _ in fields(assets, "Disc"):
+    disc: dict[str, Any] = {}
+    for o, t in fields(assets, "Disc"):
         named(o.read(check_read=False).m_GameObject.read().m_Component[0].component.read(), DISC, "Disc_")
+        disc = disc_shape(PPtr(m_FileID=t["discRenderer"]["m_FileID"], m_PathID=t["discRenderer"]["m_PathID"], assetsfile=assets).read(), o.read(check_read=False).m_GameObject.m_PathID)
         break
-    return effects, sink
+    for _, t in fields(scene, "GameManager"):
+        effects["VFXRico"] = {"offset": [0, 0, 0], "all": False, "tint": 0, "root": tree(root(scene, t["VFXRico"]), sink)}
+    return effects, sink, disc
+
+
+def disc_shape(r: Any, top: int) -> dict[str, Any]:
+    """The thrown disc's mesh, placed as Disc.prefab has it."""
+    go = r.m_GameObject.read()
+    comps = [c.component.deref() for c in go.m_Component]
+    a = mesh_arrays(next(c for c in comps if c.type.name == "MeshFilter").read().m_Mesh.read())
+    m, tr = np.eye(4), next(c for c in comps if c.type.name == "Transform").read()
+    chain = []
+    while tr.m_GameObject.m_PathID != top:
+        m = local_matrix(tr) @ m
+        chain.append(tr.m_GameObject.read().m_Name)
+        tr = tr.m_Father.read()
+    p = a[0] @ m[:3, :3].T + m[:3, 3]
+    n = a[1] @ np.linalg.inv(m[:3, :3])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    print("disc:", " < ".join(chain), "size", np.round(np.ptp(p, axis=0), 3), "middle", np.round((p.max(0) + p.min(0)) / 2, 3))
+    return {"p": [r4(x) for x in p.reshape(-1)], "n": [r4(x) for x in n.reshape(-1)], "u": [r4(x) for x in a[2].reshape(-1)],
+            "c": [r4(x) for x in a[3].reshape(-1)], "i": [int(x) for x in np.concatenate(a[4]).reshape(-1)]}
 
 
 def enum_names(name: str) -> dict[int, str]:
@@ -324,8 +347,8 @@ def main() -> int:
             jobs.append((scene, index[scene], a.game, str(f), a.out))
     with ProcessPoolExecutor(6) as ex:
         maps = ex.map(of_map, jobs)
-        effects, sink = shared(a.game, out)
-        doc: dict[str, Any] = {"version": 1, "effects": effects, "maps": {}, "materials": sink.materials, "meshes": sink.meshes}
+        effects, sink, disc = shared(a.game, out)
+        doc: dict[str, Any] = {"version": 1, "effects": effects, "disc": disc, "maps": {}, "materials": sink.materials, "meshes": sink.meshes}
         ids: dict[str, int] = {json.dumps(m): i for i, m in enumerate(sink.materials)}
         shapes: dict[str, int] = {json.dumps(m): i for i, m in enumerate(sink.meshes)}
         for name, nodes, mats, meshes in maps:

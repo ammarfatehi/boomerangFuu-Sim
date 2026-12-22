@@ -604,6 +604,19 @@ export class GameCharacter {
   }
   private pack: CharPack;
 
+  get discColor(): [number, number, number] {
+    return this.pack.doc.disc_color;
+  }
+
+  /** The disc's own material, in this character's colour, for one that is thrown. */
+  discMaterial(): THREE.ShaderMaterial {
+    const { doc } = this.pack;
+    const m = makeMaterial(doc.materials[doc.shared.Disc_DIFF]);
+    (m.uniforms.color.value as THREE.Vector4).set(...doc.disc_color, 1);
+    m.stencilWrite = false;
+    return m;
+  }
+
   get color(): [number, number, number] {
     return this.pack.doc.color;
   }

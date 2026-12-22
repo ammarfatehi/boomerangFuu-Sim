@@ -30,6 +30,8 @@ export interface FxDoc {
   version: number;
   effects: Record<string, { offset: number[]; all: boolean; tint: number; root: FxNode | null }>;
   maps: Record<string, FxNode[]>;
+  /** The thrown disc's mesh, in Unity units about the point it spins round. */
+  disc?: { p: number[]; n: number[]; u: number[]; c: number[]; i: number[] };
   materials: FxMaterial[];
   meshes: { name: string; p: number[]; u: number[]; c: number[]; i: number[] }[];
 }
@@ -105,7 +107,7 @@ class Emitter {
   private wait = 0;
   private carry = 0;
   private far = 0;
-  private last: THREE.Vector3 | null = null;
+  last: THREE.Vector3 | null = null;
   override: number[] | null = null;
   on = true;
 
@@ -196,10 +198,19 @@ class Emitter {
       if (e) {
         this.carry += num(e.rate, (t0 % ps.dur) / ps.dur, 0.5) * dt;
         if (this.last) this.far += this.last.distanceTo(this.pos) * num(e.dist, 0, 0.5);
-        const n = Math.floor(this.carry) + Math.min(Math.floor(this.far), 60);
+        const n = Math.floor(this.carry);
+        const along = Math.min(Math.floor(this.far), 60);
         this.carry -= Math.floor(this.carry);
         this.far -= Math.floor(this.far);
         if (n > 0) this.emit(n);
+        if (along > 0 && this.last) { // "rate over distance": spread along the way since the last frame
+          const here = this.pos.clone();
+          for (let i = 1; i <= along; i++) {
+            this.pos.lerpVectors(this.last, here, i / along);
+            this.emit(1);
+          }
+          this.pos.copy(here);
+        }
         const base = ps.loop ? Math.floor(t0 / ps.dur) * ps.dur : 0;
         for (const wrap of ps.loop ? [0, ps.dur] : [0]) {
           for (const b of e.bursts) {
@@ -485,6 +496,36 @@ export class GameFx {
     const g = new THREE.PlaneGeometry(1, 1);
     g.setAttribute('vcol', new THREE.BufferAttribute(new Float32Array(16).fill(1), 4));
     this.quad = g;
+  }
+
+  /** The thrown disc's shape in our axes, middle at height 0, spinning round (0, 0). */
+  private disc: THREE.BufferGeometry | null = null;
+  discGeometry(): THREE.BufferGeometry | null {
+    if (this.disc) return this.disc;
+    const d = this.doc.disc;
+    if (!d) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(d.p), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(d.n), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(d.u), 2));
+    g.setAttribute('vcol', new THREE.BufferAttribute(new Float32Array(d.c), 4));
+    g.setIndex(d.i);
+    const m = new THREE.Matrix4().copy(this.toViewer).setPosition(0, 0, 0);
+    g.applyMatrix4(m);
+    const n = g.getAttribute('normal') as THREE.BufferAttribute;
+    for (let i = 0; i < n.count; i++) {
+      t1.fromBufferAttribute(n, i).normalize();
+      n.setXYZ(i, t1.x, t1.y, t1.z);
+    }
+    g.computeBoundingBox();
+    g.translate(0, -(g.boundingBox!.min.y + g.boundingBox!.max.y) / 2, 0);
+    return (this.disc = g);
+  }
+
+  /** Our direction (x, z on the floor) as an angle for `play`, 0 = Unity's up. */
+  angleOf(x: number, z: number): number {
+    const d = t1.set(x, 0, z).transformDirection(this.toUnity);
+    return Math.atan2(d.y, d.x) - Math.PI / 2;
   }
 
   /** Loads every picture and shader now, so that nothing is missing or stutters the first time it is used. */

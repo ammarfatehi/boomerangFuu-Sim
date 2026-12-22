@@ -103,13 +103,14 @@ async function acts(r: ArenaRenderer3D, canvas: HTMLCanvasElement, wrap: HTMLEle
   };
   let tick = 0;
   let moved = 0;
+  let more: Partial<FrameSnapshot> = {};
   const step = (f: P, events: unknown[] = []): void => {
     moved = f.vy ? moved + f.vy / 60 : f.dashing === undefined && !f.vy ? 0 : moved;
     const players = chars.map((_, id) => ({
       id, x: ((id % 6) - 2.5) * 2.6, y: (id < 6 ? 1.8 : -1.8) + moved, vx: 0, vy: 0, facing: -Math.PI / 2 + (Number(q.get('turn') ?? 0) * Math.PI) / 180, alive: true, dashing: false, slashing: false,
       slash_timer: 0, falling: false, fall_timer: 0, charging: false, charge_level: 0, boomerangs_held: 1, shield: false, powerups: [], kills: 0, ...f,
     })) as unknown as PlayerSnapshot[];
-    const frame = { tick: ++tick, players, boomerangs: [], events, broken_prop_ids: [], powerups: [] } as unknown as FrameSnapshot;
+    const frame = { tick: ++tick, players, boomerangs: [], events, broken_prop_ids: [], powerups: [], ...more } as unknown as FrameSnapshot;
     r.ingestFrame(frame);
     r.stepVfx(1 / 60);
     r.render(arena, frame, { activePlayers: 12 } as Parameters<typeof r.render>[2]);
@@ -130,6 +131,31 @@ async function acts(r: ArenaRenderer3D, canvas: HTMLCanvasElement, wrap: HTMLEle
       await fetch(`/compare-data/sim/act_fx${k / 12}_${[6, 18, 42].indexOf(i)}.png`, { method: 'POST', body: blob });
     }
     for (let i = 0; i < 200; i++) step({});
+  }
+  // ?acts=0&discs=1: discs flying, bouncing, pulled back, lying and floating; at 0.5 s every prop breaks
+  if (q.has('discs')) {
+    const b0 = arena.bounds;
+    const shots = [3, 12, 24, 27, 33, 39, 48, 60, 90];
+    for (let i = 0; i <= 90; i++) {
+      const t = i / 60;
+      const d = (id: number, x: number, y: number, vx: number, vy: number, state: string) => ({ id, owner_id: id, x, y, vx, vy, state, spin_angle: 0, explosive: false, returning: state === 'returning' });
+      const v = 25.6;
+      const hit = 0.3;
+      more = {
+        boomerangs: [
+          t < hit ? d(0, -5 + v * t, 0, v, 0, 'flying') : d(0, -5 + v * hit - v * 0.6 * (t - hit), -v * 0.5 * (t - hit), -v * 0.6, -v * 0.5, 'flying'),
+          d(1, -2, 3.4, 0, 0, 'dropped'), d(2, 2, 3.4, 0, 0, 'dropped'), d(3, (b0.min_x + b0.max_x) / 2, b0.max_y - 0.5, 0, 0, 'dropped'),
+          d(4, 5 - 10 * t, -3.4, -10, 0, 'returning'),
+        ],
+        broken_prop_ids: t < 0.4 ? [] : arena.breakable_props.map((p) => p.id),
+      } as Partial<FrameSnapshot>;
+      step({ boomerangs_held: 0, ...({ retrieving: i > 40 } as P) });
+      if (shots.includes(i)) {
+        const blob = await (await fetch(canvas.toDataURL('image/png'))).blob();
+        await fetch(`/compare-data/sim/act_discs_${shots.indexOf(i)}.png`, { method: 'POST', body: blob });
+      }
+    }
+    more = {};
   }
   for (const [name, a] of Object.entries(list)) {
     if (q.get('acts') !== '1' && !q.get('acts')!.split(',').includes(name)) continue;

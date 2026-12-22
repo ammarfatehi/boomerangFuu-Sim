@@ -85,6 +85,8 @@ interface BoomerangVisual {
   lastPuff: THREE.Vector3 | null;
   nextRetrieveRing: number;
   nextRetrieveGlow: number;
+  /** The game's own mesh and particle effects, once they are loaded. */
+  own?: { fx: GameFx; mat: THREE.ShaderMaterial; spin: FxHandle | null; trail: FxHandle | null; pull: FxHandle | null; float: FxHandle | null; aim: number; grey: boolean };
 }
 
 const WU_PER_PD = 1.7556;
@@ -506,6 +508,45 @@ export class ArenaRenderer3D {
     });
   }
 
+  /** Is there ground here right now, moving platforms and falling tiles included? */
+  private onFloor(x: number, y: number): boolean {
+    if (!this.floors.length || this.onShapes(this.floors, x, y, this.loose)) return true;
+    const a = this.arenaNow;
+    const under = (part: { x: number; y: number; floors?: number[] }, at: { x: number; y: number; angle?: number }): boolean => {
+      const [dx, dy, c, s] = [x - at.x, y - at.y, Math.cos(at.angle ?? 0), Math.sin(at.angle ?? 0)];
+      return this.onShapes((part.floors ?? []).map((i) => this.floors[i]).filter(Boolean), part.x + dx * c + dy * s, part.y - dx * s + dy * c);
+    };
+    return (a?.moving_floors ?? []).some((m, i) => under(m, this.floorsNow?.[i] ?? m)) ||
+      (a?.falling?.tiles ?? []).some((t, i) => (this.tilesNow?.[i]?.[0] ?? 0) < 2 && under(t, t));
+  }
+  private arenaNow: ArenaData | null = null;
+  private floorsNow: FrameSnapshot['moving_floors'];
+  private tilesNow: FrameSnapshot['falling_tiles'];
+  private loose = new Set<number>();
+  private propGone = new Map<string, boolean>();
+
+  /** DestructableObstacle: planks and shards fly off along the blow. */
+  private breakProp(id: string, mesh: THREE.Object3D, frame: FrameSnapshot): void {
+    const p = mesh.getWorldPosition(new THREE.Vector3());
+    let push: [number, number] = [0, 0];
+    let best = 2.5;
+    for (const b of frame.boomerangs) {
+      const d = Math.hypot(b.x - p.x, b.y + p.z);
+      const v = Math.hypot(b.vx, b.vy);
+      if (d < best && v > 1) [best, push] = [d, [b.vx / v, b.vy / v]];
+    }
+    for (const q of frame.players) {
+      const d = Math.hypot(q.x - p.x, q.y + p.z);
+      if (q.alive && d < best && d > 1e-3) [best, push] = [d, [(p.x - q.x) / d, (-p.z - q.y) / d]];
+    }
+    const effect = this.look?.smash(id, push, {
+      floor: (x, y) => this.onFloor(x, y),
+      wall: (x, y) => this.onShapes(this.arenaNow?.solid_walls ?? [], x, y),
+      fell: (x, y) => this.fx?.play(this.cliffMap ? 'CloudPuffMini' : 'SplashMini', x, 0, -y),
+    });
+    if (effect) this.fx?.play(effect, p.x, 0, p.z);
+  }
+
   /** ColorManager.GetDustColorAtPosition (a floor that is not a still one here is a moving one). */
   private dustAt(x: number, y: number): readonly number[] {
     const c = this.look?.colors ?? {};
@@ -710,6 +751,7 @@ export class ArenaRenderer3D {
         break;
       }
       case 'prop_break': {
+        if (this.look) break; // breakProp does it
         this.spawnBurst(wx, 0.5, wz, '#b45309', 14, 5.5, true);
         this.spawnBurst(wx, 0.5, wz, '#d97706', 8, 4.2, true);
         break;
@@ -954,6 +996,9 @@ export class ArenaRenderer3D {
     this.portals = (arena.teleportals ?? []).map((t) => ({ x: t.exit_x, y: t.exit_y }));
     this.wetFloors = arena.wet_floor_shapes ?? [];
     this.floors = arena.floor_shapes ?? [];
+    this.arenaNow = arena;
+    this.propGone.clear();
+    this.loose = new Set([...(arena.moving_floors ?? []), ...(arena.falling?.tiles ?? [])].flatMap((m) => m.floors ?? []));
     this.movingFloor = new Set((arena.moving_floors ?? []).flatMap((m) => m.floors ?? []));
     this.fx?.dispose();
     this.fx = null;
@@ -1192,8 +1237,14 @@ export class ArenaRenderer3D {
     const brokenSet = new Set(frame.broken_prop_ids);
 
     // 1. Update breakable prop visibility
+    [this.floorsNow, this.tilesNow] = [frame.moving_floors, frame.falling_tiles];
     for (const [id, mesh] of this.propMeshes.entries()) {
-      mesh.visible = !brokenSet.has(id);
+      const gone = brokenSet.has(id);
+      const was = this.propGone.get(id);
+      if (gone && was === false) this.breakProp(id, mesh, frame);
+      if (!gone && was) this.look?.mend(id);
+      this.propGone.set(id, gone);
+      mesh.visible = !gone;
     }
 
     // 1b. Sliding walls follow the sim; switches sink while their cooldown runs (just hit).
@@ -1691,6 +1742,7 @@ export class ArenaRenderer3D {
         this.boomerangs.set(b.id, vis);
       }
 
+      if (this.fx && !b.explosive && vis.own?.fx !== this.fx) this.dressDisc(vis);
       const speed = Math.hypot(b.vx, b.vy);
       const speedWu = speed * WU_PER_PD;
       const prevSpeed = Math.hypot(vis.prevVx, vis.prevVy);
@@ -1708,7 +1760,8 @@ export class ArenaRenderer3D {
         const dot = (b.vx * vis.prevVx + b.vy * vis.prevVy) / (speed * prevSpeed);
         if (dot < 0.25) {
           const nx = b.vx / speed - vis.prevVx / prevSpeed, nz = -(b.vy / speed - vis.prevVy / prevSpeed);
-          this.discFx.ricochet(b.x, vis.root.position.y, -b.y, vis.hex, prevSpeed * WU_PER_PD, nx, nz);
+          if (this.fx && vis.own) this.sparks(vis, b.x, -b.y, prevSpeed * WU_PER_PD, nx, nz);
+          else this.discFx.ricochet(b.x, vis.root.position.y, -b.y, vis.hex, prevSpeed * WU_PER_PD, nx, nz);
         }
       }
       vis.prevVx = b.vx;
@@ -1722,8 +1775,9 @@ export class ArenaRenderer3D {
           vis.root.userData.ownerDeadT ??= this.animTime;
           if (this.animTime - vis.root.userData.ownerDeadT >= 1.0 && isDropped) {
             vis.isPublic = true;
-            setDiscColor(vis.bladeMesh, DISC_PUBLIC);
-            this.discFx.goPublic(vis.root.position.x, vis.root.position.y, vis.root.position.z);
+            if (vis.own) this.fx?.play('DiscSpawn', vis.root.position.x, 0, vis.root.position.z, { color: [0.1, 0.1, 0.1, 1] });
+            else setDiscColor(vis.bladeMesh, DISC_PUBLIC);
+            if (!vis.own) this.discFx.goPublic(vis.root.position.x, vis.root.position.y, vis.root.position.z);
           }
         } else vis.root.userData.ownerDeadT = undefined;
       }
@@ -1732,12 +1786,14 @@ export class ArenaRenderer3D {
       const spinSpeed = propAnim.discSpinSpeed(isDropped, vis.aimPower, speedWu, 45 * (1 + 0.5 * vis.aimPower));
       propAnim.animateDisc(vis.root, vis.blade, discSt, b.x, -b.y, isDropped, this.animTime, spinSpeed);
 
+      if (vis.own) this.discEffects(vis, b, isDropped, !!(owner?.retrieving && owner.alive && !vis.isPublic));
+
       // pfx_DiscSpin while thrown or returning; off once dropped
-      vis.spinGlow.group.visible = !isDropped && !b.explosive;
+      vis.spinGlow.group.visible = !isDropped && !b.explosive && !vis.own;
       if (vis.spinGlow.group.visible) vis.spinGlow.update(this.animTime, vis.hex, vis.aimPower);
 
       // DiscTrail: a darker shadow-like smear on the floor along the flight path
-      if (!isDropped && !b.explosive && speed > 1.2) {
+      if (!vis.own && !isDropped && !b.explosive && speed > 1.2) {
         const spacing = 0.18;
         const p = vis.root.position;
         if (!vis.lastPuff || vis.lastPuff.distanceTo(p) >= spacing) {
@@ -1747,7 +1803,7 @@ export class ArenaRenderer3D {
       } else vis.lastPuff = null;
 
       // RetrievePFX while the owner pulls its discs back
-      if (owner?.retrieving && owner.alive && !vis.isPublic) {
+      if (!vis.own && owner?.retrieving && owner.alive && !vis.isPublic) {
         if (this.animTime >= vis.nextRetrieveRing) {
           this.discFx.retrieveRing(vis.root, vis.hex);
           vis.nextRetrieveRing = this.animTime + 0.4;
@@ -1805,6 +1861,7 @@ export class ArenaRenderer3D {
     for (const [id, vis] of [...this.boomerangs.entries()]) {
       if (!activeIds.has(id)) {
         this.boomerangs.delete(id);
+        this.undressDisc(vis);
         // Caught: the disc goes straight into the owner's hand (no vanish anim). The sim's
         // pickup radius is ~1.24 Unity units; allow a little slack for one tick of travel.
         const owner = players.find((p) => p.id === vis.ownerId);
@@ -1920,6 +1977,93 @@ export class ArenaRenderer3D {
         vis.group.visible = false;
       }
     }
+  }
+
+  /** Gives a disc the game's mesh and its own effects (Disc.prefab, Disc.cs). */
+  private dressDisc(vis: BoomerangVisual): void {
+    const char = this.gameChars.get(vis.ownerId % DECOY_ID)?.char;
+    const geo = char && this.fx?.discGeometry();
+    if (!this.fx || !char || !geo) return;
+    this.undressDisc(vis);
+    vis.blade.remove(vis.bladeMesh);
+    const mat = char.discMaterial();
+    vis.bladeMesh = new THREE.Mesh(geo, mat);
+    vis.bladeMesh.castShadow = true;
+    vis.blade.add(vis.bladeMesh);
+    const [r, g, b] = char.discColor;
+    const color = [r, g, b, 1];
+    const hidden = { start: false, color } as const;
+    vis.own = {
+      fx: this.fx, mat, aim: -1, grey: false,
+      spin: this.fx.play('Disc_pfx_DiscSpin', 0, 0, 0, { ...hidden, part: true }),
+      trail: this.fx.play('DiscTrail', 0, 0, 0, hidden),
+      pull: this.fx.play('Disc_RetrievePFX', 0, 0, 0, { ...hidden, part: true }),
+      float: null,
+    };
+  }
+
+  private undressDisc(vis: BoomerangVisual): void {
+    const o = vis.own;
+    if (!o) return;
+    for (const h of [o.spin, o.trail, o.pull, o.float]) o.fx.drop(h);
+    for (const h of [o.spin, o.pull]) h?.emitters.forEach((e) => (e.parts.length = 0)); // these sit on the disc itself
+    vis.own = undefined;
+  }
+
+  private discEffects(vis: BoomerangVisual, b: BoomerangSnapshot, dropped: boolean, pulled: boolean): void {
+    const o = vis.own;
+    if (!o) return;
+    const { x, y, z } = vis.root.position;
+    vis.blade.scale.setScalar(1);
+    const low = y - 0.55 / WU_PER_PD; // the mesh hangs 0.55 above the object it belongs to
+    const c = vis.isPublic ? [0.7, 0.7, 0.7] : (o.mat.uniforms.color.value as THREE.Vector4).toArray();
+    if (vis.isPublic && !o.grey) {
+      o.grey = true;
+      (o.mat.uniforms.color.value as THREE.Vector4).set(0.7, 0.7, 0.7, 1); // Disc.discColorPublic
+    }
+    if (o.aim !== vis.aimPower) { // Disc.SetDiscColors
+      o.aim = vis.aimPower;
+      o.spin?.setColor([c[0], c[1], c[2], Math.min(1, o.aim) * 0.5 + 0.1]);
+      o.trail?.setColor([c[0], c[1], c[2], o.aim >= 1 ? 0.55 : 0.15]);
+      o.pull?.setColor([c[0], c[1], c[2], 1], false);
+    }
+    const flying = !dropped;
+    if (o.spin) {
+      o.fx.move(o.spin, x, low, z);
+      o.spin.on = flying;
+      if (!flying) o.spin.emitters.forEach((e) => (e.parts.length = 0)); // SetActive(false)
+    }
+    if (o.trail) {
+      o.fx.move(o.trail, x, low + 0.4 / WU_PER_PD, z);
+      if (!flying) o.trail.emitters.forEach((e) => (e.last = null));
+      o.trail.on = flying;
+    }
+    if (o.pull) {
+      o.fx.move(o.pull, x, low, z);
+      o.pull.on = pulled;
+      if (!pulled) o.pull.emitters.forEach((e) => (e.parts.length = 0));
+    }
+    const wet = dropped && !this.onFloor(b.x, b.y); // Disc.IsDroppedInHazard
+    if (wet && !o.float) {
+      const tint = this.look?.colors[this.cliffMap ? 'cloudColor' : 'waterColor'];
+      o.float = o.fx.play(this.cliffMap ? 'DiscFloatingOnClouds' : 'DiscFloatingOnWater', x, 0, z, tint ? { color: [...tint, 1] } : {});
+    } else if (!wet && o.float) {
+      o.fx.drop(o.float);
+      o.float = null;
+    }
+  }
+
+  /** VFXRico.Emit: sparks off a wall in the disc's colour, more the faster it was. */
+  private sparks(vis: BoomerangVisual, x: number, z: number, speed: number, nx: number, nz: number): void {
+    const s = Math.min(speed, 80);
+    if (!this.fx || !vis.own || s < 20) return;
+    const c = (vis.own.mat.uniforms.color.value as THREE.Vector4).toArray();
+    const h = this.fx.play('VFXRico', x, 0.05 / WU_PER_PD, z, { start: false, angle: this.fx.angleOf(nx, nz), color: c });
+    if (!h) return;
+    h.setColor(c);
+    h.place();
+    h.emitters[1]?.emit(Math.round(12 * (1 - Math.cos((s / 90) * (Math.PI / 2))))); // Easing.EaseIn
+    this.fx.drop(h);
   }
 
   private disposeBoomerangVisual(vis: BoomerangVisual): void {
