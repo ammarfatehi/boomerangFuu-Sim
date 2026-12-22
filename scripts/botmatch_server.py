@@ -352,7 +352,7 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                 if delay > 0:
                     await _precise_sleep(delay)
                 else:
-                    next_t = time.perf_counter()
+                    next_t = max(next_t, time.perf_counter() - 0.05)  # catch up if only a little late
                     await asyncio.sleep(0)
             survivors = [i for i in range(n) if alive[i]]
             if winner is None and len(survivors) == 1:

@@ -815,7 +815,8 @@ async def handle_ws_playtest(
             if sleep_for > 0:
                 await precise_sleep(sleep_for)
             else:
-                next_tick_time = time.perf_counter()
+                # a little late: catch up over the next ticks; far behind (a slow bot): carry on from now
+                next_tick_time = max(next_tick_time, time.perf_counter() - 0.05)
                 await asyncio.sleep(0)
     except (ConnectionResetError, BrokenPipeError):
         pass
