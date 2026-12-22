@@ -475,3 +475,44 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   Rust port or dropping them for duels), the Apple-GPU update (60% of Mac wall time), WSL 12 GB cap.
 - **Watch:** on main's sim, current Mick scores .20 vs Ammar and .21 vs Ian in `field_eval` (release sim: .57 / .45).
   The field bots were built for the release sim; decide which sim the next event uses before tuning against them.
+
+
+## D85-D86 (2026-12-21): Rust inputs, small critic, and an infrastructure review
+- **D85 Rust inputs:** route + map-grid inputs moved to `sim_core/src/allen_feat.rs` (`allen_bot/fastfeat.py` wires them in;
+  the submission keeps numpy; `ALLEN_FAST_FEATS=0` runs the numpy reference). Same values bit for bit with numpy 2; with numpy 1
+  8 of 57k rows pick a different, equally short waypoint (float32 vs float64 tie). Both now ~3% of a step (was ~50% vs a net).
+- **D85 Mac learning step:** conv weights in `channels_last` make the Apple-GPU update 2.0x faster (0.77 -> 0.38 s);
+  gradients match the CPU (`test_d86.py`).
+- **D86 critic map input (`--critic-grid`):** default is now `small` (critic-only conv encoder, ~10x fewer multiplies).
+  Mac, vs Mick, 5M decisions, seeds 0/1/2, last-400-game win rate: small .69 / .63 / .76, own .55 / .60 / .64;
+  9.1-9.8k vs 7.7-7.9k decisions/s. `actor` (share the actor's embedding) and `none` were also no worse in short runs.
+- **D86 review: what was wrong and is fixed** (two independent reviewers plus replaying the same rounds in both systems)
+  | Problem | Effect |
+  |---|---|
+  | spawn offsets keyed by the arena's address; a moved gate gives a world its own copy | 74% of repeat-Maze and 30% of repeat-Square rounds started on the exact spawn points |
+  | `submission_v2` passed the arena size to `adapt_obs_277`, the env never did | deployed net saw different zone radius / edge / shrink rate in every sudden-death tick |
+  | training Mick / Juker never read the map's portals | weaker opponent on Maze than in the tournament |
+  | main ends a round 1.45 s after the last death; training ended it at once | trades (~1% of duels) counted as wins |
+  | a round that ended mid-decision let the next one start one tick late | 60% of training rounds, and they were easier (.668 vs .640) |
+  | gate kept the first N episodes to finish, compared one average, tied seat to map on 6 maps | long rounds dropped; one-sided or per-map errors passed |
+  | `xs.sh` hid gate failures, PC default minibatch was 1024 (worst in the D84 sweep) | |
+  | every run ended with a 3-4 minute 6-player eval | now only with `--eval-every-steps` <= `--total` |
+  | logged episode return (also a critic input) was shifted by one episode | |
+  | `--snapshot-every` with workers, `--force-script` without that bot, pools > 8, scenario / drill arenas on main's sim | silently did something else; now errors (scenario support must be ported to sim_core before use) |
+  | `--no-slash` nets slashed when deployed; critic of another `--critic-grid` half-loaded from `--init`; reruns appended to old metrics; resume lost pool win rates | |
+- **D86 round end in training:** the 1.45 s window stops early once no enemy disc is in the air (`--full-round-end` plays it out).
+  The full window costs ~100 ticks per duel and changes ~0.5% of rounds. The gate always uses the full rule.
+- **Seat gaps are real, not a bug:** training shows the same per-seat win rates as the harness once it plays both halves.
+- **How the last gap was found:** one net kept scoring ~4 points higher in training. Replaying the same start in both systems gave
+  identical obs and actions tick by tick (greedy and sampled, first and later rounds), fresh spawn tables and reused sims changed
+  nothing; splitting training rounds by start tick showed it. After the fix, 19,200 games a side: .586 vs .584, seats .642/.638
+  and .531/.529, every map within .005.
+- **Rerun exploiters (from scratch, 5M decisions, before the start-tick fix; gate training vs harness):** vs Mick .60 / .61;
+  vs Mick without slashing .81 / .80; vs D73 .22 / .23. Field means (sampled / greedy): .17/.21, .17/.17, .09/.09: single-target
+  exploiters stay specialists. D73 is barely exploitable from scratch in 5M.
+- **End to end (`xs.sh final_check 5000000`, Mac, all fixes):** 13.4 minutes: 9.4 train (8,900/s, .60 vs Mick), gate .625 vs .594 PASS,
+  field .16 sampled / .15 greedy.
+- **Where the learning signal is** (final_check vs Mick, share of |TD error|): opening 27% of decisions / 12%; far apart 45% / 31%;
+  close or enemy disc flying 28% / 57%. Top 20% of decisions hold 71%. Argues for starting some games from saved mid-round states.
+- **Main's sim vs the release sim:** the same Mick scores .575 vs Ammar on the release sim and .20 on main's (Temple .68 -> .05);
+  Ian .36 -> .21, Chiraag .12 -> .14. It is the sim, not `field_eval`. The field was tuned on the release sim.
