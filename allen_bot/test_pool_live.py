@@ -20,6 +20,50 @@ def test_live_pfsp():
     assert picks[1] > 0.7 and picks[0] < 0.06, picks
 
 
+def test_by_time_shares_time_not_rounds():
+    length, want = [240.0, 1800.0, 480.0], np.array([4.0, 1.0, 1.0]) / 6
+    for by_time in (False, True):
+        pool = SnapshotPool(nn.Linear(2, 2), "cpu", max_size=8, seed=0)
+        for _ in range(3):
+            pool.add_net(nn.Linear(2, 2))
+        pool.fixed_weights, pool.by_time = [4.0, 1.0, 1.0], by_time
+        played, rng = np.zeros(3), np.random.default_rng(1)
+        for g in range(12000):
+            k = pool.sample_index()
+            t = length[k] * rng.uniform(0.5, 1.5)
+            pool.note_ticks(k, t)
+            played[k] += t * (g > 500)
+        share = played / played.sum()
+        assert (np.abs(share - want).max() < 0.03) == by_time, (by_time, share)
+
+
+def test_env_reports_opponent_and_round_length(monkeypatch):
+    from allen_bot.env import AllenVecEnv
+    from allen_bot.snapshot import pool_member
+
+    monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed")
+    env = AllenVecEnv(num_envs=12, learner_seats=1, active_players=2, seed=3, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True)
+    pool = SnapshotPool(None, "cpu", seed=1)
+    pool.add_net(pool_member("mickbot"))
+    pool.add_net(pool_member("mickbot"))  # two of him: Juker never ends a round against someone standing still
+    pool.fixed_weights, pool.by_time = [1.0, 1.0], True
+    env.pool, env.snapshot_prob = pool, 1.0
+    for e in range(env.N):
+        env._draw_opponents(e)
+    now, infos = env.script_idx[:, 1].copy(), []
+    for _ in range(500):  # stand still: the enemy comes and ends it
+        env.step(np.tile([16, 0, 0, 0], (12, 1)))
+        for i in env.pop_infos():
+            assert i["opp"] == now[i["env"]], "the round is credited to the opponent that played it"
+            infos.append(i)
+        now = env.script_idx[:, 1].copy()
+    assert len(infos) > 20 and pool.n_timed == [sum(i["opp"] == k for i in infos) for k in (0, 1)]
+    for k in (0, 1):  # the average starts at 10 s
+        t = [i["ticks"] for i in infos if i["opp"] == k]
+        assert min(t) <= pool.avg_ticks[k] <= max(t + [600])
+
+
 if __name__ == "__main__":
     test_live_pfsp()
+    test_by_time_shares_time_not_rounds()
     print("test_pool_live OK")

@@ -585,6 +585,11 @@ class AllenVecEnv:
             _ep_ticks = np.asarray(self.vec.get_episode_ticks()) if fin.any() else None
             for e in np.nonzero(fin)[0]:
                 mid_kind = self.mid.finished(int(e), winner[e] in range(L)) if self.mid is not None else None
+                opp_ids = [int(self.snap_idx[e, _s] if self.is_snap[e, _s] else self.script_idx[e, _s]) for _s in self.opp_seats]
+                if self.pool is not None and hasattr(self.pool, "note_ticks"):  # D93
+                    for _k in opp_ids:
+                        if _k >= 0:
+                            self.pool.note_ticks(_k, int(_ep_ticks[e]) - int(self.start_tick[e]))
                 if mid_kind is None and self.pool is not None and hasattr(self.pool, "record"):  # D66 live PFSP
                     _w = float(winner[e] in range(L))
                     for _s in self.opp_seats:
@@ -599,6 +604,7 @@ class AllenVecEnv:
                     "start_tick": int(self.start_tick[e]),
                     "mid": mid_kind or "",  # D87: "" = a full round; else what kind of saved moment it started from
                     "env": int(e),
+                    "opp": opp_ids[0] if opp_ids else -1,  # D93: pool member in the first enemy seat (-1: not from the pool)
                     "arena": int(ai_start[e * L]),  # D51: arena index the episode was played on
                     "learner_return": 0.0,
                     "kills": float(self.ep_kills[e].sum()),

@@ -70,6 +70,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
                 pool.add_net(tmpl)
             if spec.get("weights"):
                 pool.fixed_weights = list(spec["weights"])
+            pool.by_time = bool(spec.get("by_time"))  # D93: each worker tracks its own round lengths
             if spec.get("live"):
                 pool.enable_live(spec.get("p_win"), window=spec.get("window", 200.0))
 

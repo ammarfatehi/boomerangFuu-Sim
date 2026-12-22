@@ -63,6 +63,11 @@ class SnapshotPool:
         self.live_floor = 0.05
         self.p_win: list[float] = []
         self.n_games: list[int] = []
+        # D93: the learner trains on decisions, not rounds. by_time: the weights are shares of time played, so the
+        # chance to be drawn is weight / average round length (4 s vs Mick, 20-30 s vs a net that hides).
+        self.by_time = False
+        self.avg_ticks: list[float] = []
+        self.n_timed: list[int] = []
 
     def __len__(self):
         return len(self.nets)
@@ -75,7 +80,7 @@ class SnapshotPool:
     def add_net(self, net) -> None:
         """D50: add an already-built net (pool members may differ in width/depth from the learner)."""
         if not isinstance(net, ScriptOpp):
-            if net.actor_enc.mem:
+            if getattr(getattr(net, "actor_enc", None), "mem", 0):
                 raise NotImplementedError("a pool opponent with --memory: act_env doesn't track its past frames yet")
             net.eval()
             for p in net.parameters():
@@ -98,6 +103,20 @@ class SnapshotPool:
         self.p_win[idx] += a * (float(win) - self.p_win[idx])
         self.n_games[idx] += 1
 
+    def note_ticks(self, idx: int, ticks: float) -> None:
+        """D93: running average round length (sim ticks) per pool member, over ~100 rounds; starts at 10 s."""
+        while len(self.avg_ticks) <= idx:
+            self.avg_ticks.append(600.0)
+            self.n_timed.append(0)
+        self.avg_ticks[idx] += (max(1.0, float(ticks)) - self.avg_ticks[idx]) / min(100.0, self.n_timed[idx] + 5.0)
+        self.n_timed[idx] += 1
+
+    def _per_round(self, w: np.ndarray) -> np.ndarray:
+        """Weights -> chance that the next round is against each member."""
+        if self.by_time:
+            w = w / np.asarray(self.avg_ticks + [600.0] * (len(w) - len(self.avg_ticks)))
+        return w / w.sum()
+
     def live_weights(self) -> np.ndarray:
         p = np.asarray(self.p_win, dtype=np.float64)
         exp = float(os.environ.get("ALLEN_PFSP_EXP", "2"))  # D76: 4 = sharper (AlphaStar-style hard PFSP)
@@ -106,11 +125,9 @@ class SnapshotPool:
     def sample_index(self) -> int:
         n = len(self.nets)
         if self.live and len(self.p_win) == n:
-            w = self.live_weights()
-            return int(self.rng.choice(n, p=w / w.sum()))
+            return int(self.rng.choice(n, p=self._per_round(self.live_weights())))
         if self.fixed_weights is not None and len(self.fixed_weights) == n:
-            w = np.asarray(self.fixed_weights, dtype=np.float64) + 1e-6
-            return int(self.rng.choice(n, p=w / w.sum()))
+            return int(self.rng.choice(n, p=self._per_round(np.asarray(self.fixed_weights, dtype=np.float64) + 1e-6)))
         w = np.arange(1, n + 1, dtype=np.float64) ** self.recency
         return int(self.rng.choice(n, p=w / w.sum()))
 
