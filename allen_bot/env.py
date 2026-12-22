@@ -402,8 +402,9 @@ class AllenVecEnv:
             self._opp_prev_dash[fin] = False
             self._opp_prev_slash[fin] = False
 
-    def _tick(self, learner_acts5: np.ndarray, wh: np.ndarray):
-        """Advance every match one 60 Hz tick. learner_acts5: (N, L, 5) float sim actions."""
+    def _tick(self, learner_acts5: np.ndarray, wh: np.ndarray, held: np.ndarray | None = None):
+        """Advance every match one 60 Hz tick. learner_acts5: (N, L, 5) float sim actions. held (N,): matches that stand
+        still this tick, so their scripted bots must not see it either."""
         N, L = self.N, self.L
         acts = np.zeros((N, 6, 5), dtype=np.float32)
         acts[:, :L] = learner_acts5
@@ -425,7 +426,7 @@ class AllenVecEnv:
                 else:
                     acts[e_idx, s_idx] = bot.act(self.obs[e_idx, s_idx], wh[e_idx])
         if self.mick is not None:
-            self.mick.act_into(acts)
+            self.mick.act_into(acts, held)
         bt = self.bot_types.copy()
         bt[:, :L] = 0
         bt[is_aim | self.is_snap] = 0
@@ -489,6 +490,7 @@ class AllenVecEnv:
         ended = np.zeros(N, dtype=bool)          # match finished during this decision
         died = np.zeros((N, L), dtype=bool)
         end_obs = self.obs[:, :L].copy()
+        held = np.zeros(N, dtype=bool)  # D86: new round, waiting for the next decision to start
         fin_infos: list[tuple[int, dict]] = []  # D86: their return is filled in once this decision's reward is known
         for k in range(self.frame_skip):
             live = ~ended
@@ -498,7 +500,10 @@ class AllenVecEnv:
             opp_vuln0 = (self._opp_slash_cd > 0.0) | (self._opp_dash_cd > 0.0)
             was_oob = self.oob_side[:, :L, 5] > 0.5  # D57: outside the live zone just before this tick
             was_sd = self.oob_side[:, 0, 4] > 0.5  # sudden death shrinking
-            obs2, _r, alive2, done, trunc, winner, stats, final_obs = self._tick(a5 * live[:, None, None], wh)
+            if ended.any():  # D86: the new round starts on a decision (tick 0), as in the harness, not halfway through this one
+                held = ended.copy()
+                self.vec.hold_next(np.nonzero(held)[0].tolist())
+            obs2, _r, alive2, done, trunc, winner, stats, final_obs = self._tick(a5 * live[:, None, None], wh, held)
             fin = (done | trunc) & live
             won = (winner[:, None] == np.arange(L)[None]) & fin[:, None]
             tick_r = sparse(

@@ -1531,6 +1531,8 @@ struct EnvSlot {
     end_early: bool,
     last_death_tick: u32,
     n_standing: usize,
+    /// TRAINING HOOK (allen-bot D86): the next `step` leaves this world untouched (see `VecSimCore::hold_next`).
+    hold: bool,
 }
 
 impl EnvSlot {
@@ -1704,6 +1706,7 @@ impl VecSimCore {
                 end_early: false,
                 last_death_tick: 0,
                 n_standing: active_players,
+                hold: false,
             });
         }
 
@@ -1844,6 +1847,19 @@ impl VecSimCore {
                 &mut i32,
                 &mut [i32],
             )| {
+                if std::mem::take(&mut slot.hold) {
+                    rew_out.fill(0.0);
+                    stats_out.fill(0);
+                    for s in 0..NUM_PLAYERS {
+                        alive_out[s] = slot.world.players[s].alive;
+                    }
+                    *term_out = false;
+                    *trunc_out = false;
+                    *winner_out = -1;
+                    final_obs_out.fill(0.0);
+                    obs_out.copy_from_slice(&slot.last_obs[..obs_stride]);
+                    return;
+                }
                 let mut act_arr = [[0.0f32; ACTION_DIM]; NUM_PLAYERS];
                 let merged = slot.world.merged_dash_slash;
                 for s in 0..NUM_PLAYERS {
@@ -2244,6 +2260,16 @@ impl VecSimCore {
             slot.end_early = early;
             slot.world.continue_after_done = ticks > 0;
         }
+    }
+
+    /// D86: the next `step` call skips these envs (nothing moves, nothing is counted). An env that decides every 2 ticks
+    /// uses it when a round ends on the first of them, so the next round starts on a decision, as in the match drivers.
+    fn hold_next(&mut self, envs: Vec<usize>) -> PyResult<()> {
+        for e in envs {
+            let n = self.slots.len();
+            self.slots.get_mut(e).ok_or_else(|| PyValueError::new_err(format!("hold_next: env {e} out of range 0..{n}")))?.hold = true;
+        }
+        Ok(())
     }
 
     /// D83: 2-player rounds trade spawn points with probability `prob` (see SimWorld::spawn_swap_prob).

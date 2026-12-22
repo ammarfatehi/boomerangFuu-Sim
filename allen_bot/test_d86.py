@@ -75,6 +75,21 @@ def test_early_window_only_skips_dead_time():
     assert len(_run(off, 400)) >= 1
 
 
+def test_every_round_starts_on_a_decision():
+    """A round that ends on the first tick of a two-tick decision must not let the next one start on the second: rounds
+    shifted by a tick were measurably easier for a trained net (.668 vs .640) and never happen in a match."""
+    env = _env(16)
+    rng, steps, odd = np.random.default_rng(3), np.zeros(16, int), 0
+    for _ in range(2500):
+        env.step(_acts(rng, 16))
+        steps += 1
+        for i in env.pop_infos():
+            assert steps[i["env"]] == (i["ticks"] + 1) // 2, i
+            odd += i["ticks"] % 2
+            steps[i["env"]] = 0
+    assert odd >= 5, "no round ended mid-decision: the test did not exercise the case"
+
+
 def test_episode_return_is_that_episodes_reward():
     infos = _run(_env(), 1500)
     assert len(infos) > 20

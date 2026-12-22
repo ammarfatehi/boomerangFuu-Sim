@@ -79,11 +79,14 @@ class MickDriver:
     def clear(self, e: int, s: int) -> None:
         self.mask[e, s] = False
 
-    def act_into(self, acts: np.ndarray) -> None:
+    def act_into(self, acts: np.ndarray, held: np.ndarray | None = None) -> None:
         """acts (N, 6, 5): fill every scripted seat for this tick."""
         self._tick += 1
         if not self.mask.any():
             return
         raw = self.env._raw277_next
-        for e, s in zip(*np.nonzero(self.mask & self.env.seat_alive)):
+        on = self.mask & self.env.seat_alive
+        if held is not None:
+            on[held] = False
+        for e, s in zip(*np.nonzero(on)):
             acts[e, s] = self.bots[(int(e), int(s))].act(raw[e, s])
