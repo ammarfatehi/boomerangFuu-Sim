@@ -490,6 +490,30 @@ impl SimWorld {
         &self.arena.floor_shapes[self.arena.moving_floors[i].floors[0]]
     }
 
+    fn floors_touched(&self, x: f32, y: f32, reach: f32) -> u16 {
+        (0..self.floors.len()).filter(|&i| signed_distance_shape(x, y, self.floor_shape(i)).0 < reach).fold(0, |m, i| m | 1 << i)
+    }
+
+    /// Parity windows: the touches of the step before the loaded one.
+    pub fn seed_floor_touch(&mut self, prev: &[Option<(f32, f32)>]) {
+        let reach = self.constants.movement.player_radius + 0.01 / self.world_scale();
+        for (idx, p) in prev.iter().enumerate().take(NUM_PLAYERS) {
+            let Some((x, y)) = *p else { continue };
+            let mut mask = 0;
+            for i in 0..self.floors.len() {
+                // the floor has moved one step since: shift the point along instead
+                let (vx, vy) = self.floors[i].vel;
+                if signed_distance_shape(x + vx * self.dt, y + vy * self.dt, self.floor_shape(i)).0 < reach {
+                    mask |= 1 << i;
+                }
+            }
+            self.players[idx].floor_touch = mask;
+        }
+        for b in &mut self.boomerangs {
+            b.floor_touch = u16::MAX;
+        }
+    }
+
     /// Trigger callbacks between a body and the moving floors, on the poses the last physics step saw:
     /// Actor.OnTriggerStay2D / OnTriggerExit2D (Actor.cs:1227, 1282), Projectile.cs:648-666. Only the
     /// player's body circle and the disc's trigger circle collide with the MovingFloor layer.
@@ -505,6 +529,8 @@ impl SimWorld {
                 continue;
             }
             let (x, y) = (self.players[idx].x, self.players[idx].y);
+            let before = self.players[idx].floor_touch;
+            self.players[idx].floor_touch = self.floors_touched(x, y, pr + skin);
             match self.players[idx].floor {
                 Some(f) => {
                     if signed_distance_shape(x, y, self.floor_shape(f as usize)).0 >= pr + skin {
@@ -514,7 +540,7 @@ impl SimWorld {
                 None => {
                     for i in 0..self.floors.len() {
                         let s = self.floor_shape(i);
-                        if signed_distance_shape(x, y, s).0 < pr + skin
+                        if before & self.players[idx].floor_touch & (1 << i) != 0
                             && (point_in_shape(x, y, s) || self.hazard_contact_points(x, y, pr * 0.95, true) > 4)
                         {
                             self.players[idx].floor = Some(i as u8);
@@ -530,9 +556,13 @@ impl SimWorld {
             if !b.active {
                 continue;
             }
+            let touch = self.floors_touched(b.x, b.y, dr + skin);
+            let stay = b.floor_touch & touch;
+            self.boomerangs[k].floor_touch = touch;
+            let b = self.boomerangs[k];
             for i in 0..self.floors.len() {
                 let s = self.floor_shape(i);
-                if b.state == BoomerangState::Dropped && point_in_shape(b.x, b.y, s) {
+                if b.state == BoomerangState::Dropped && stay & (1 << i) != 0 && point_in_shape(b.x, b.y, s) {
                     self.boomerangs[k].floor = Some(i as u8);
                 } else if b.floor == Some(i as u8) && signed_distance_shape(b.x, b.y, s).0 >= dr + skin {
                     self.boomerangs[k].floor = None;

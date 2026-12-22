@@ -1320,8 +1320,14 @@ impl SimCore {
         self.world.pw_debug_query(what, x, y)
     }
 
-    /// Parity harness: overwrite boomerang slot `slot` with a recorded disc state
-    /// (player-diameter units). `state` is the game's Projectile.Movement name.
+    /// DisableColliderForOneFrame waits 0.02 s of wall-clock time: a recording that shows the parried
+    /// disc touching something again says when it was over.
+    fn debug_disc_collider_back(&mut self, disc_id: u32) {
+        for b in self.world.boomerangs.iter_mut().filter(|b| b.active && b.id as u32 == disc_id) {
+            b.parry_tick = None;
+        }
+    }
+
     /// Overwrite some fields of a disc loaded by debug_set_boomerang, leaving the rest alone.
     fn debug_patch_boomerang(&mut self, slot: usize, fields: &Bound<'_, PyDict>) -> PyResult<()> {
         if slot >= self.world.boomerangs.len() {
@@ -1355,6 +1361,8 @@ impl SimCore {
         Ok(())
     }
 
+    /// Parity harness: overwrite boomerang slot `slot` with a recorded disc state
+    /// (player-diameter units). `state` is the game's Projectile.Movement name.
     #[pyo3(signature = (slot, owner_id, state, fields))]
     fn debug_set_boomerang(&mut self, slot: usize, owner_id: usize, state: &str, fields: &Bound<'_, PyDict>) -> PyResult<()> {
         if slot >= self.world.boomerangs.len() || owner_id >= NUM_PLAYERS {
@@ -1482,6 +1490,7 @@ impl SimCore {
         let fuse_s = self.world.constants.powerups.explosive.fuse_after_impact_s;
         self.world.boomerangs[slot] = Boomerang {
             floor: None,
+            floor_touch: 0,
             parry_tick: None,
             teleport_lock: 0,
             active: true,
@@ -1640,6 +1649,11 @@ impl SimCore {
     }
 
     /// Which moving floor (-1 none) the disc in `slot` rides.
+    /// Which moving floors each player touched one step before the loaded state: `prev` = where they were.
+    fn debug_seed_floor_touch(&mut self, prev: Vec<Option<(f32, f32)>>) {
+        self.world.seed_floor_touch(&prev);
+    }
+
     fn debug_set_boomerang_floor(&mut self, slot: usize, floor: i32) {
         if slot < MAX_BOOMERANGS {
             self.world.boomerangs[slot].floor = u8::try_from(floor).ok();

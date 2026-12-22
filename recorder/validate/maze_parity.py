@@ -99,7 +99,7 @@ def main() -> None:
             if a.steady >= 0 and sum(t.get("update_count", 1) != 1 for t in ticks[i + 1 : i + a.n + 1]) > a.steady:
                 continue
             disc_slots = {rid: slot for slot, rid, _ in load_window_state(sim, t0, ad, ticks, i, ctx)}
-            movers_load.load(sim, t0, ad, disc_slots)
+            movers_load.load(sim, t0, ad, disc_slots, ticks[i - 1] if i > 0 else None)
             snap = sim.get_snapshot()
             # sim wall j <-> recorded wall: nearest at window start
             rw0 = real_walls(t0, ad)

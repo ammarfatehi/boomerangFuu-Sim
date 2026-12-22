@@ -144,9 +144,10 @@ class Importer:
             return []
         a, b, tx, d, e, ty = c["shapes"]["m"]
         live, m = self.dump.t[c["tr"]], self.dump.mat(c["tr"])
-        turn = math.atan2(m[1][0], m[0][0]) - 2 * math.atan2(live["q"][2], live["q"][3])
+        flip = math.pi if m[0][0] * m[1][1] - m[0][1] * m[1][0] < 0 and live["ls"][0] < 0 else 0.0
+        turn = math.atan2(m[1][0], m[0][0]) - flip - 2 * math.atan2(live["q"][2], live["q"][3])
         turn = (turn + math.pi) % (2 * math.pi) - math.pi
-        moved = abs(turn) > 1e-5 or math.hypot(m[0][3] - live["p"][0], m[1][3] - live["p"][1]) > 1e-4
+        moved = self.dump.ancestor(c["tr"], ("MovingFloor",)) is not None  # the only ones Dump puts back
         co, si = math.cos(turn), math.sin(turn)
         out = []
         for s in c["shapes"]["list"]:
@@ -460,6 +461,11 @@ def add_pieces(dump: Dump, arena: dict) -> tuple[int, int]:
             if err > 1e-3:
                 continue
             old["parts"] = [[move(p) for p in piece] for piece in n["parts"]]
+        for k in "xy":
+            for f in (min, max):
+                a, b = f(p[k] for p in old["vertices"]), f(p[k] for q in old["parts"] for p in q)
+                if abs(a - b) > 5e-3:
+                    raise SystemExit(f"{arena['id']}: pieces reach {k}={b}, the outline {a}")
         done += 1
     return done, len(olds)
 

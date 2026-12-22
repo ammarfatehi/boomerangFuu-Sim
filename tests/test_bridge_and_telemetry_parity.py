@@ -152,6 +152,11 @@ def test_bridge_obs_vs_sim_core_parity_across_arenas(arena_id: str) -> None:
             for slot in range(active_players):
                 if not snap["players"][slot]["alive"]:
                     continue
+                # Mirrored spawn points: two opponents exactly as far away sort by float rounding.
+                me = snap["players"][slot]
+                d2 = sorted((q["x"] - me["x"]) ** 2 + (q["y"] - me["y"]) ** 2 for q in snap["players"] if q["alive"] and q is not me)
+                if any(b - a < 1e-3 for a, b in zip(d2, d2[1:])):
+                    continue
                 bridge_obs = converter.build_obs(tick_msg, slot)
                 diff = np.abs(bridge_obs - sim_obs[slot])
                 max_diff = float(np.max(diff))

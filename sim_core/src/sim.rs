@@ -376,6 +376,9 @@ impl SimWorld {
         }
         self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
         self.step_owner_catch_triggers(update_dt);
+        if !self.arena.teleportals.is_empty() {
+            self.step_portal_triggers();
+        }
         self.in_callback_phase = false;
 
         // Snapshot Update-phase InterpolatedTransform positions (InterpolatedTransform.cs:87)
@@ -1123,7 +1126,8 @@ impl SimWorld {
         let mut dashed_this_tick = false;
         if act.dash {
             let can_save_fall = if self.players[idx].is_falling {
-                self.players[idx].fall_timer <= FALL_AFFORDANCE_S && self.players[idx].falls_saved == 0
+                // PlayerInput runs before Actor.Update adds this frame to fallTimer (r8_LevelDrift t323)
+                self.players[idx].fall_timer - self.players[idx].fall_step <= FALL_AFFORDANCE_S && self.players[idx].falls_saved == 0
             } else {
                 true
             };
@@ -2192,6 +2196,24 @@ impl SimWorld {
                     });
                     return (mv_x, mv_y);
                 }
+                // Actor.CollisionEnter2D (Actor.cs:1145-1154): a stunned player shoved into a crate or a
+                // pot at speed breaks it. The slide below then no longer meets it.
+                let p = &self.players[idx];
+                if p.stun_timer > 0.0 && p.vx.hypot(p.vy) > self.actor_speed_limit() * 0.66 {
+                    let (cx, cy, _) = self.arena.breakable_props[prop_idx].shape.center_and_radius();
+                    self.prop_broken[prop_idx] = true;
+                    self.players[idx].vx *= 0.5;
+                    self.players[idx].vy *= 0.5;
+                    self.events.push(SimEvent {
+                        event_type: "prop_break",
+                        tick: self.tick,
+                        killer_id: Some(idx as u8),
+                        victim_id: None,
+                        cause: Some("shove"),
+                        x: cx,
+                        y: cy,
+                    });
+                }
                 let out = if depth < 2 {
                     let vn = mv_x * hit.normal_x + mv_y * hit.normal_y;
                     let sx = mv_x - hit.normal_x * vn - dir_x * collide_eps;
@@ -3256,43 +3278,55 @@ impl SimWorld {
         self.touched_portal(x, y, self.constants.movement.player_radius).is_some()
     }
 
-    fn try_teleport_player(&mut self, idx: usize, dt: f32) {
+    /// Box2D OnTriggerEnter2D (Actor.cs:1250) fires when the last physics step STARTED a touch with a
+    /// portal trigger: the player is teleported before this tick's Update, whose RotateSnapTo can
+    /// therefore no longer pull it back out of reach (r71_LevelClouds t109). Recordings: a move
+    /// ending flush (or 0.005 pd off, sliding along the face) teleports on the next tick, which the
+    /// CircleCast alone never does. No new event while the touch continues, so a player standing at
+    /// the exit portal is not sent back once canUseTeleportal returns.
+    fn step_portal_triggers(&mut self) {
         let r = self.constants.movement.player_radius;
         let d = self.world_scale();
-        let (px, py, pvx, pvy) = { let p = &self.players[idx]; (p.x, p.y, p.vx, p.vy) };
-        let touching = self.touched_portal(px, py, r);
+        for idx in 0..NUM_PLAYERS {
+            if !self.players[idx].alive {
+                continue;
+            }
+            let touching = self.touched_portal(self.players[idx].x, self.players[idx].y, r);
+            let p = &mut self.players[idx];
+            let began = touching.is_some() && !p.portal_touch;
+            p.portal_touch = touching.is_some();
+            if !began || p.teleport_lock > 0 || p.is_falling {
+                continue;
+            }
+            let tp = &self.arena.teleportals[touching.unwrap_or(0)];
+            let k = r + tp.exit_thickness / d;
+            let (tx, ty) = (tp.exit.0 + tp.exit_up.0 * k, tp.exit.1 + tp.exit_up.1 * k);
+            let now = self.touched_portal(tx, ty, r).is_some();
+            let p = &mut self.players[idx];
+            (p.x, p.y, p.prev_x, p.prev_y, p.prev_ride) = (tx, ty, tx, ty, (tx, ty));
+            // EnableTeleportalCollisionAfterFrames yields twice, starting with this frame's Update;
+            // step_dynamic_geometry takes one off before this tick's move.
+            p.teleport_lock = 3;
+            p.portal_touch = now;
+        }
+    }
+
+    /// The portal CircleCast of this tick's own move (Actor.cs:941).
+    fn try_teleport_player(&mut self, idx: usize, dt: f32) {
+        let r = self.constants.movement.player_radius;
         let p = &self.players[idx];
-        // Box2D OnTriggerEnter2D (Actor.cs:1250) fires when the last physics step STARTED a touch
-        // with a portal trigger: the player is teleported before this tick's move. Recordings: a
-        // move ending flush (or 0.005 pd off, sliding along the face) teleports on the next tick,
-        // which the CircleCast alone never does. No new event while the touch continues, so a
-        // player standing at the exit portal is not sent back once canUseTeleportal returns.
-        let began = touching.is_some() && !p.portal_touch;
         if p.teleport_lock > 0 || p.is_falling {
-            self.players[idx].portal_touch = touching.is_some();
             return;
         }
-        let by_trigger = began;
-        let target = match touching {
-            Some(ti) if began => {
-                let tp = &self.arena.teleportals[ti];
-                let k = r + tp.exit_thickness / d;
-                Some((tp.exit.0 + tp.exit_up.0 * k, tp.exit.1 + tp.exit_up.1 * k))
-            }
-            _ => self.teleport_target(px, py, r, pvx * dt, pvy * dt),
-        };
-        if let Some((tx, ty)) = target {
+        if let Some((tx, ty)) = self.teleport_target(p.x, p.y, r, p.vx * dt, p.vy * dt) {
             let now = self.touched_portal(tx, ty, r).is_some();
             let p = &mut self.players[idx];
             p.x = tx;
             p.y = ty;
-            // EnableTeleportalCollisionAfterFrames yields twice, starting with the next frame. A
-            // trigger teleport happened in last tick's physics step, so its first frame is over.
-            p.teleport_lock = if by_trigger { 2 } else { 3 };
+            // EnableTeleportalCollisionAfterFrames yields twice, starting with the next frame.
+            p.teleport_lock = 3;
             p.portal_touch = now;
             p.teleport_forget = Some((tx, ty));
-        } else {
-            self.players[idx].portal_touch = touching.is_some();
         }
     }
 
@@ -3408,18 +3442,18 @@ impl SimWorld {
                 // (Player.cs:2386-2434, Projectile.cs:559-630). Runs before this tick's
                 // Disc.FixedUpdate() so the bounced velocity integrates on this tick.
                 if self.players[p_idx].has_powerup(PowerUpKind::Shield) {
-                    if dist <= shield_trigger_r
-                        && self.players[p_idx].deflected_disc_timers[b_idx] == 0
-                    {
+                    if dist <= shield_trigger_r {
+                        // A disc on the player's deflectedColliders list (e.g. just after a disc clash)
+                        // doesn't bounce (Projectile.cs:562), but still hits the shield: Player.cs:2385
+                        // checks neither that list nor invulnerability (r80_LevelMoving t100, r95_LevelRing t129).
+                        let deflected = self.players[p_idx].deflected_disc_timers[b_idx] > 0;
                         // Projectile.cs:566-569: ShieldCollider sets canCollideWithOwner = true even
                         // when the shielded opponent is dashing (only Bounce & ShieldTakesDamage check !IsDashing).
-                        if !b.projectile_started_dropped && !b.explosive {
+                        if !b.projectile_started_dropped && !b.explosive && !deflected {
                             self.boomerangs[b_idx].can_collide_with_owner = true;
                         }
                         if !dashing_at_start[p_idx]
                             && !self.players[p_idx].dashing
-                            && !invuln_at_start[p_idx]
-                            && self.players[p_idx].invuln_timer <= 0.0
                             && !self.segment_blocked_by_wall(px, py, b.x, b.y)
                         {
                             let front_attack = swing_live[p_idx].0 && dist > 1e-5 && {
@@ -3433,7 +3467,7 @@ impl SimWorld {
                                     self.set_killer(p_idx, b_owner as usize, 1.5);
                                 }
                                 let (b_vs_x, b_vs_y) = (self.boomerangs[b_idx].vs_x, self.boomerangs[b_idx].vs_y);
-                                self.apply_disc_shield_bounce(b_idx, p_idx, b.x, b.y, px, py, b_vs_x, b_vs_y);
+                                self.apply_disc_shield_bounce(b_idx, p_idx, b.x, b.y, px, py, b_vs_x, b_vs_y, !deflected);
                             }
                         }
                     }
@@ -4309,6 +4343,7 @@ impl SimWorld {
 
         self.boomerangs[slot] = Boomerang {
             floor: None,
+            floor_touch: 0,
             parry_tick: None,
             teleport_lock: 0,
             active: true,
@@ -4799,6 +4834,7 @@ impl SimWorld {
 
         self.boomerangs[slot] = Boomerang {
             floor: None,
+            floor_touch: 0,
             parry_tick: None,
             teleport_lock: 0,
             active: true,
@@ -5417,9 +5453,9 @@ impl SimWorld {
             .orbit_shield_duration_s
             .max(orbit_dur + 1e-4);
 
-        // Discs that clashed this tick: the owner's pickup trigger only sees them next tick
+        // Where along its own cast a disc clashed this tick, and whether its owner could catch it before
         // (real recordings: 5/5 clash-then-catch cases catch one tick after the clash, none same tick).
-        let mut clashed_this_tick = [false; MAX_BOOMERANGS];
+        let mut clashed_at: [Option<(f32, bool)>; MAX_BOOMERANGS] = [None; MAX_BOOMERANGS];
         let mut defl_at_start = [false; MAX_BOOMERANGS];
 
         // Snapshot tick-start disc positions for Physics2D queries.
@@ -5950,9 +5986,9 @@ impl SimWorld {
                             ocy,
                             disc_clash_target_r,
                             false,
-                        )
-                        .is_some();
-                        if hit_clash {
+                        );
+                        if let Some(clash) = hit_clash {
+                            let cco_before = self.boomerangs[b_idx].can_collide_with_owner;
                             // Contact normal uses live Transform.position (Projectile.cs:534):
                             // other.OnTriggerEnter2D runs first (normal = self.pos - other.pos),
                             // then self.OnTriggerEnter2D (normal = other.pos - self.pos).
@@ -5990,8 +6026,12 @@ impl SimWorld {
                                 self.boomerangs[b_idx].can_collide_with_owner = true;
                             }
                             self.disc_bounce(b_idx, rel_vx, rel_vy, nx, ny, false);
-                            clashed_this_tick[b_idx] = true;
-                            clashed_this_tick[other_idx] = true;
+                            // Only the casting disc: one that is hit before its own FixedUpdate then
+                            // casts along its new velocity and can reach its owner's PickupCollider
+                            // (r29_LevelWasher t133).
+                            if clashed_at[b_idx].is_none() {
+                                clashed_at[b_idx] = Some((clash.dist, cco_before));
+                            }
 
                             // Close-owner deflect immunity for both discs (Projectile.cs:450-457)
                             if ob.owner_id != self.boomerangs[b_idx].owner_id {
@@ -6255,7 +6295,6 @@ impl SimWorld {
                 && !self.boomerangs[b_idx].explosive
                 && !self.disc_squished[b_idx]
                 && !self.boomerangs[b_idx].spawned_this_tick
-                && !clashed_this_tick[b_idx]
             {
                 let mut picked_by: Option<usize> = None;
                 let is_public_now = self.boomerangs[b_idx].public_timer >= 1.0;
@@ -6322,7 +6361,16 @@ impl SimWorld {
                         let tq = (((ox0 - sx0) * ex + (oy0 - sy0) * ey) / el2).clamp(0.0, 1.0);
                         let closest = ((sx0 + ex * tq - ox0).powi(2) + (sy0 + ey * tq - oy0).powi(2)).sqrt();
                         let start_d = ((sx0 - ox0).powi(2) + (sy0 - oy0).powi(2)).sqrt();
-                        if start_d > r_cast && closest <= r_cast {
+                        // The cast's hits run in order: after a clash (which sets canCollideWithOwner) the
+                        // disc is still caught if it meets the PickupCollider further along the same
+                        // cast (r40_LevelSquare t209).
+                        let el = el2.sqrt();
+                        let reachable = clashed_at[b_idx].is_none_or(|(at, cco_before)| {
+                            cco_before
+                                || circle_cast_circle(sx0, sy0, r_cast, ex / el, ey / el, el, ox0, oy0, 0.0, false)
+                                    .is_some_and(|h| h.dist > at)
+                        });
+                        if start_d > r_cast && closest <= r_cast && reachable {
                             picked_by = Some(owner_idx);
                         }
                     }
@@ -6430,7 +6478,9 @@ impl SimWorld {
                 if p_idx == b_owner as usize && !self.constants.combat.self_boomerang_can_kill {
                     continue;
                 }
-                if self.players[p_idx].deflected_disc_timers[b_idx] > 0 {
+                let shielded = self.players[p_idx].has_powerup(PowerUpKind::Shield);
+                let deflected = self.players[p_idx].deflected_disc_timers[b_idx] > 0;
+                if deflected && !shielded {
                     continue;
                 }
 
@@ -6449,7 +6499,8 @@ impl SimWorld {
                 if self.players[p_idx].dashing {
                     // Projectile.cs:566-569: CircleCastNonAlloc hitting a dashing opponent's ShieldCollider
                     // still sets canCollideWithOwner = true even though Bounce is skipped (Rooms r12 t186).
-                    if self.players[p_idx].has_powerup(PowerUpKind::Shield)
+                    if shielded
+                        && !deflected
                         && !self.boomerangs[b_idx].can_collide_with_owner
                         && !self.boomerangs[b_idx].projectile_started_dropped
                         && !self.boomerangs[b_idx].explosive
@@ -6473,7 +6524,7 @@ impl SimWorld {
                     }
                     continue;
                 }
-                if self.players[p_idx].invuln_timer > 0.0 {
+                if self.players[p_idx].invuln_timer > 0.0 && !shielded {
                     continue;
                 }
                 let px = self.players[p_idx].x;
@@ -6499,7 +6550,7 @@ impl SimWorld {
                 // ShieldCollider check during Disc.FixedUpdate (Projectile.cs:249 CircleCastNonAlloc
                 // at 1.8620 + 0.50 - 0.01375 = 2.34825 wu). Tick-start 2.5745 wu Box2D overlaps
                 // are handled in step_disc_damage_triggers.
-                if self.players[p_idx].has_powerup(PowerUpKind::Shield) {
+                if shielded {
                     let (sbx, sby) = cast_start[b_idx];
                     // Unity Physics2DSettings.queriesStartInColliders = false on every tick.
                     let start_inside = ((sbx - px).powi(2) + (sby - py).powi(2)).sqrt() <= shield_cast_r;
@@ -6520,7 +6571,7 @@ impl SimWorld {
                         // normal and pre-step velocityStored to Player.OnShieldColliderTriggered,
                         // then line 217 stores the bounced velocity into velocityStored.
                         self.apply_disc_shield_bounce(
-                            b_idx, p_idx, sbx, sby, px, py, pre_vs_x, pre_vs_y,
+                            b_idx, p_idx, sbx, sby, px, py, pre_vs_x, pre_vs_y, !deflected,
                         );
                         self.boomerangs[b_idx].vs_x = self.boomerangs[b_idx].vx;
                         self.boomerangs[b_idx].vs_y = self.boomerangs[b_idx].vy;
@@ -6564,6 +6615,7 @@ impl SimWorld {
         py: f32,
         b_vs_x: f32,
         b_vs_y: f32,
+        disc_bounces: bool,
     ) {
         let d = self.world_scale();
         let b_owner = self.boomerangs[b_idx].owner_id;
@@ -6584,8 +6636,6 @@ impl SimWorld {
         };
         if b_aim >= 1.0 {
             let dot_r = p_vs_x * nx + p_vs_y * ny;
-            self.players[p_idx].vx = p_vs_x - 2.0 * dot_r * nx;
-            self.players[p_idx].vy = p_vs_y - 2.0 * dot_r * ny;
             self.break_shield_with_pushback(
                 p_idx,
                 Some(b_owner),
@@ -6595,6 +6645,9 @@ impl SimWorld {
                 0.2,
                 0.75,
             );
+            // Player.cs:2420: the push adds to the reflected velocity, not to zero.
+            self.players[p_idx].vx += p_vs_x - 2.0 * dot_r * nx;
+            self.players[p_idx].vy += p_vs_y - 2.0 * dot_r * ny;
         } else {
             let stun_t = if self.players[p_idx].stun_timer > 0.0 {
                 0.0
@@ -6610,6 +6663,9 @@ impl SimWorld {
                 0.4,
                 stun_t,
             );
+        }
+        if !disc_bounces {
+            return;
         }
         // Bounce disc off ShieldCollider (Projectile.cs:566-584, 627-630)
         if !self.boomerangs[b_idx].projectile_started_dropped
@@ -6822,6 +6878,7 @@ impl SimWorld {
                     continue;
                 }
                 self.players[p_idx].fall_timer += dt * ts;
+                self.players[p_idx].fall_step = dt * ts;
             } else {
                 let cause = self.hazard_kind_at(fx, fy);
                 self.players[p_idx].is_falling = false;

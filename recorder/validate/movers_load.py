@@ -114,7 +114,8 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
             if was is None or is_ is None or row is None or last_tick != tick - 1:
                 continue
             if was[0] == 1:
-                row["_forgot"] = is_[0] == 1
+                # a teleport forgets the transforms too (Actor.cs:1384): that is no RotateSnapTo
+                row["_forgot"] = is_[0] == 1 and math.dist(was[3][:2], is_[3][:2]) < 3.0
             row["_rides"] = mv["ride"][s] >= 0
             q = o[pids[s]]
             busy = row.get("is_dashing") or row.get("is_lunging") or row.get("inp", {}).get("af")
@@ -169,7 +170,8 @@ PLAYER_FIELDS = {
 
 
 _PLAYER_LOAD = ("pushDuration", "pushDirection", "stunTimer", "pushStunDuration", "_isStunned", "stunnedDirection", "lastInputMove",
-                "lastRotation", "meleeTimer", "canUseTeleportal", "currentDashAmt", "_isAiming", "velocityStored", "killer", "killerTimer")
+                "lastRotation", "meleeTimer", "canUseTeleportal", "currentDashAmt", "_isAiming", "velocityStored", "killer", "killerTimer",
+                "fallTimer", "fallDuration")
 _DISC_LOAD = ("_velocityStored", "freeStrength", "throwStrength", "throwTimer", "returnTimer", "returnDirection",
               "homingRadius", "canHome", "canBePickedUp", "canCollideWithOwner", "projectileStartedDropped", "wasJustDeflected",
               "wasJustDeflectedTimer", "orbitTimer", "orbitIsCharged", "canUseTeleportal")
@@ -179,7 +181,7 @@ def load_exact(sim: Any, mv: dict[str, Any], ad: dict[str, Any], disc_slots: dic
     """Replace what the window loader had to estimate from the plain recording with the recorded values."""
     vec = lambda v, k=1.0: unity_vec_to_arena(v[0], v[1], ad, scale=k)  # noqa: E731
     for s, f in enumerate(mv["pf"]):
-        if f is None or f["_state"] != 0:
+        if f is None or f["_state"] == 1:  # ActorState.Dead
             continue
         q: dict[str, Any] = {k: float(f[r]) for r, k in (
             ("lungeCooldownTimer", "lunge_lock_timer"), ("attackCooldownTimer", "slash_cd"), ("lungeTimer", "lunge_timer"),
@@ -196,6 +198,8 @@ def load_exact(sim: Any, mv: dict[str, Any], ad: dict[str, Any], disc_slots: dic
             left = f32(f["pushStunDuration"]) - f32(f["stunTimer"])
             q["stun_timer"], q["stun_over"] = (left, False) if left > 0 else (1e-7, True)
             q["stunned_dir_x"], q["stunned_dir_y"] = vec(f["stunnedDirection"])
+        if f["_state"] == 2:
+            q["is_falling"], q["fall_timer"], q["fall_duration"] = True, f["fallTimer"], f["fallDuration"]
         q["input_mag"] = mv["mag"][s]
         # slash_cd alone would derive attacksLeft = 0 for a player cooling with a swing left (two discs)
         q["attacks_left"], q["disarms_left"] = int(f["attacksLeft"]), int(f["disarmsLeft"])
@@ -244,7 +248,8 @@ def rotator_refs(ad: dict[str, Any]) -> list[float]:
     return [r.get("rot_deg", 0.0) for r in ad.get("rotators", [])]
 
 
-def load(sim: Any, t: dict[str, Any], ad: dict[str, Any], disc_slots: dict[int, int] | None = None) -> None:
+def load(sim: Any, t: dict[str, Any], ad: dict[str, Any], disc_slots: dict[int, int] | None = None,
+         prev: dict[str, Any] | None = None) -> None:
     mv = t.get("_mv")
     if mv is None:
         return
@@ -265,6 +270,10 @@ def load(sim: Any, t: dict[str, Any], ad: dict[str, Any], disc_slots: dict[int, 
             sim.debug_set_player_fields(s, {"floor": r})
         for did, slot in (disc_slots or {}).items():
             sim.debug_set_boomerang_floor(slot, mv["disc_ride"].get(did, -1))
+        at: list[tuple[float, float] | None] = [None] * 6
+        for p in (prev or t)["players"]:
+            at[int(p["slot"])] = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
+        sim.debug_seed_floor_touch(at)
 
 
 def sync_draws(sim: Any, t: dict[str, Any]) -> None:

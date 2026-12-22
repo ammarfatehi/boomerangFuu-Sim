@@ -308,6 +308,16 @@ def stunned_dir_at(hist: list[dict], i: int, slot: int) -> tuple[float, float] |
     return (math.cos(tg), math.sin(tg))
 
 
+def _fall_fields(hist: list[dict] | None, i: int, slot: int) -> dict:
+    """Actor.StartFall state of a player who is falling at hist[i] (the full-state file, when there is
+    one, replaces the timer and duration with the recorded ones)."""
+    n = 0
+    while hist is not None and i - n >= 0 and any(
+            int(q["slot"]) == slot and q["state"] == "Falling" for q in hist[i - n].get("players", [])):
+        n += 1
+    return {"is_falling": True, "fall_timer": n * 0.016666, "fall_duration": 0.74}
+
+
 def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None = None, i: int = 0, ctx=None) -> list[tuple[int, int, int]]:
     """Load real tick `a` into the sim. Returns [(sim_slot, real_disc_id, owner)] for discs."""
     sim.reset(0)
@@ -327,7 +337,7 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             sim.debug_set_player_kinematics(j, 1000.0 + 3 * j, 1000.0, 0, 0, 0.0, 0, False, False)
     for p in a["players"]:
         s = p["slot"]
-        if ctx is not None and hist is not None and p["state"] == "Alive" and i + 1 < len(hist):
+        if ctx is not None and hist is not None and p["state"] != "Dead" and i + 1 < len(hist):
             # Same loader as the single-tick check: also rebuilds in-progress pushback, stun,
             # lunge lock, invulnerability, disarm and dash-start state from the recording.
             load_player(sim, ctx, hist, i, s, ad)
@@ -352,10 +362,12 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             sm = pose_switch_mask(sim, hist, i, s, ad)
             if sm:
                 sim.debug_set_player_fields(s, {"slash_switch_mask": sm})
+            if p["state"] == "Falling":
+                sim.debug_set_player_fields(s, _fall_fields(hist, i, s))
             continue
         x, y = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
         vx, vy = unity_vec_to_arena(p["vel"][0], p["vel"][1], ad, scale=1.0 / D)
-        alive = p["state"] == "Alive"
+        alive = p["state"] != "Dead"
         held = int(p.get("has_discs", 0))
         sim.debug_set_player_kinematics(s, x, y, vx, vy, facing_from_player(p, ad), held, alive, bool(p.get("is_disarmed", False)))
         f: dict = {
@@ -381,6 +393,8 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             f["last_input_move_x"], f["last_input_move_y"] = lmx, lmy
         if "vel_stored" in p:
             f["vs_x"], f["vs_y"] = unity_vec_to_arena(p["vel_stored"][0], p["vel_stored"][1], ad, scale=1.0 / D)
+        if p["state"] == "Falling":
+            f |= _fall_fields(hist, i, s)
         sim.debug_set_player_fields(s, f)
     apply_broken_props(sim, a, ad)
     apply_moving_walls(sim, a, ad)
@@ -418,7 +432,8 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
     discs = []
     # Unowned dropped discs (the game clears the owner when it dies) go to a dead player's slot:
     # the sim keeps the owner on a death drop, and a dead owner behaves the same for pickup.
-    dead = [p["slot"] for p in a.get("players", []) if p["state"] != "Alive"]
+    # A falling player still owns its disc.
+    dead = [p["slot"] for p in a.get("players", []) if p["state"] == "Dead"]
     prev_discs_win = {int(x["id"]): x for x in hist[i - 1].get("discs", [])} if (hist is not None and i > 0) else {}
     prev_players_win = {int(p["slot"]): p for p in hist[i - 1].get("players", [])} if (hist is not None and i > 0) else {}
     for dd in a.get("discs", []):
@@ -444,7 +459,7 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             dead_ticks = 0
             for j_ in range(i, -1, -1):
                 op_ = next((q for q in hist[j_]["players"] if int(q["slot"]) == owner), None)
-                if op_ is None or op_.get("state") == "Alive":
+                if op_ is None or op_.get("state") != "Dead":
                     break
                 dead_ticks += 1
             if dead_ticks > 0:

@@ -33,6 +33,9 @@ pub fn point_in_shape(px: f32, py: f32, shape: &Shape) -> bool {
     if px < a.min_x || px > a.max_x || py < a.min_y || py > a.max_y {
         return false;
     }
+    if !shape.parts.is_empty() {
+        return shape.parts.iter().any(|p| point_in_shape(px, py, p));
+    }
     match &shape.kind {
         ShapeKind::Obb {
             cx,
@@ -526,6 +529,16 @@ fn aabb_overlaps_swept_segment(a: Aabb, ox: f32, oy: f32, ex: f32, ey: f32, pad:
 /// `signed_dist < 0` when `(px, py)` is strictly inside the shape.
 #[inline]
 pub fn signed_distance_shape(px: f32, py: f32, shape: &Shape) -> (f32, f32, f32, f32, f32) {
+    if !shape.parts.is_empty() {
+        let mut best = (f32::INFINITY, px, py, 0.0, 1.0);
+        for p in &shape.parts {
+            let d = signed_distance_shape(px, py, p);
+            if d.0 < best.0 {
+                best = d;
+            }
+        }
+        return best;
+    }
     match &shape.kind {
         ShapeKind::Circle { cx, cy, radius } => {
             let dx = px - cx;

@@ -336,6 +336,10 @@ pub enum ShapeDef {
     },
     Polygon {
         vertices: Vec<Point2D>,
+        /// The convex pieces Box2D collides with (dumped from the game: Unity splits a concave outline
+        /// itself and drops slivers). Without them the outline is split here.
+        #[serde(default)]
+        parts: Option<Vec<Vec<Point2D>>>,
         #[serde(default)]
         tag: Option<String>,
         #[serde(default)]
@@ -850,6 +854,7 @@ impl Shape {
             }
             ShapeDef::Polygon {
                 vertices,
+                parts,
                 tag,
                 is_interactive,
                 is_oob,
@@ -890,7 +895,9 @@ impl Shape {
                     .map(|t| t.starts_with("perimeter_"))
                     .unwrap_or(false);
                 let is_perim = touches_edge || tag_is_perimeter;
-                let pieces = crate::geom::convex_pieces(&verts);
+                let given = parts.as_ref().map(|ps| ps.iter().map(|p| p.iter().map(|q| (q.x, q.y)).collect()).collect::<Vec<Vec<_>>>());
+                let exact = given.is_some();
+                let pieces = given.unwrap_or_else(|| crate::geom::convex_pieces(&verts));
                 let whole = Shape {
                     kind: ShapeKind::Polygon {
                         vertices: verts,
@@ -906,7 +913,7 @@ impl Shape {
                     pivot: pivot.map(|p| (p[0], p[1])),
                     parts: Vec::new(),
                 };
-                if pieces.len() < 2 {
+                if pieces.len() < 2 && !exact {
                     return whole;
                 }
                 let parts = pieces.into_iter().map(|v| whole.convex_part(v)).collect();

@@ -181,6 +181,8 @@ pub struct Player {
     pub stunned_dir_y: f32,
     pub aim_move_lag: f32,
     pub is_falling: bool,
+    /// What the last Update added to `fall_timer`.
+    pub fall_step: f32,
     pub fall_timer: f32,
     pub fall_duration: f32,
     pub falls_saved: u8,
@@ -273,6 +275,8 @@ pub struct Player {
     pub teleport_lock: u8,
     /// Moving floor this rides (transform.parent), index into arena.moving_floors.
     pub floor: Option<u8>,
+    /// Moving floors touched in the last physics step: OnTriggerStay2D starts one step after the touch.
+    pub floor_touch: u16,
     /// switches already flipped by the current slash (OnTriggerEnter fires once)
     pub slash_switch_mask: u8,
     /// collider touched a teleportal trigger at the end of the last tick (OnTriggerEnter2D fires
@@ -369,6 +373,7 @@ impl Player {
             stunned_dir_y: fy,
             aim_move_lag: 0.0,
             is_falling: false,
+            fall_step: 0.0,
             fall_timer: 0.0,
             fall_duration: 0.66,
             falls_saved: 0,
@@ -435,6 +440,7 @@ impl Player {
             deflected_disc_timers: [0; MAX_BOOMERANGS],
             teleport_lock: 0,
             floor: None,
+            floor_touch: 0,
             slash_switch_mask: 0,
             portal_touch: false,
             teleport_forget: None,
@@ -651,6 +657,8 @@ pub struct Boomerang {
     pub teleport_lock: u8,
     /// Moving floor this rides (transform.parent), index into arena.moving_floors.
     pub floor: Option<u8>,
+    /// Moving floors touched in the last physics step: OnTriggerStay2D starts one step after the touch.
+    pub floor_touch: u16,
     /// SimWorld.tick of the last melee parry (Projectile.DisableColliderForOneFrame, ~0.02 s):
     /// no owner catch on the parry tick, a swept-only catch the tick after, none the next.
     pub parry_tick: Option<u32>,
@@ -711,6 +719,7 @@ impl Boomerang {
             was_just_deflected_timer: 0.0,
             teleport_lock: 0,
             floor: None,
+            floor_touch: 0,
             parry_tick: None,
             spawned_this_tick: false,
             time_scaler: 1.0,

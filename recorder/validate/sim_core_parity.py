@@ -874,6 +874,13 @@ def apply_recorded_callback_order(
                  ("melee", "InteractiveObstacle"): 4}
         contacts = [(kinds[key], int(t["a"]), 255 if key[1] in ("Disc", "InteractiveObstacle") else int(t["b"])) for t in f_trigs
                     if (key := (t.get("k"), t.get("bt"))) in kinds and 0 <= int(t.get("a", -1)) < 6]
+        # A parried disc's collider comes back after 0.02 s of wall-clock time (Projectile.cs:700), i.e.
+        # on the 2nd or 3rd physics step after the parry depending on the PC, not on the game state.
+        for t in f_trigs:
+            did = t.get("b") if t.get("bt") == "Disc" else t.get("a") if t.get("k") == "proj" else None
+            sid = (rec_id_to_sim_id or {}).get(int(did)) if did is not None else None
+            if sid is not None and t.get("bt") != "MeleeCollider" and t.get("k") != "melee":
+                sim.debug_disc_collider_back(sid)
         if len(contacts) > 1 and hasattr(sim, "debug_set_contact_order"):
             sim.debug_set_contact_order([c for c in contacts if 0 <= c[2] < 256])
         if arena_dict is not None and hasattr(sim, "debug_set_prop_hint"):
