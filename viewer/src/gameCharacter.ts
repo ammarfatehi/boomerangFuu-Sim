@@ -67,6 +67,8 @@ export function loadGameCharacter(id: string): Promise<CharPack | null> {
 }
 
 const textures = new Map<string, THREE.Texture>();
+/** Every picture of every character so far, to be sent to the graphics card ahead of use. */
+export const characterTextures = (): Iterable<THREE.Texture> => textures.values();
 const WHITE = (() => {
   const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   t.needsUpdate = true;

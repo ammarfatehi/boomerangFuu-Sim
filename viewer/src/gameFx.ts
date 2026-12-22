@@ -528,21 +528,26 @@ export class GameFx {
     return Math.atan2(d.y, d.x) - Math.PI / 2;
   }
 
-  /** Loads every picture and shader now, so that nothing is missing or stutters the first time it is used. */
-  warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
-    const scene = new THREE.Scene();
-    const seen = new Set<string>();
+  /**
+   * One invisible particle of every material. Drawing it once, while the map is still covered, loads all pictures
+   * and compiles all programs; keeping it keeps them, so that nothing stutters the first time it is used.
+   */
+  warm(): THREE.Group {
+    const group = new THREE.Group();
+    const bare = this.quad.clone();
+    bare.deleteAttribute('normal'); // the game's particle meshes have none, which makes for another program
     for (const m of this.doc.materials) {
-      const mat = makeMaterial(m);
-      const key = `${mat.defines.KIND}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const g = this.quad.clone();
-      g.setAttribute('iColor', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
-      g.setAttribute('iUv', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
-      scene.add(new THREE.InstancedMesh(g, mat, 1));
+      for (const base of [this.quad, bare]) {
+        const g = base.clone();
+        g.setAttribute('iColor', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+        g.setAttribute('iUv', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+        const mesh = new THREE.InstancedMesh(g, makeMaterial(m), 1);
+        mesh.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0));
+        mesh.frustumCulled = false;
+        group.add(mesh);
+      }
     }
-    renderer.compile(scene, camera);
+    return group;
   }
 
   has(name: string): boolean {

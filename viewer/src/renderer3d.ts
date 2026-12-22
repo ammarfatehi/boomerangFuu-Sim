@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { getCharacterDef } from './characterCatalog';
 import { GameFx, loadGameFx, type FxHandle } from './gameFx';
-import { GameCharacter, loadGameCharacter, setCharacterLights } from './gameCharacter';
+import { characterTextures, GameCharacter, loadGameCharacter, setCharacterLights } from './gameCharacter';
 import { createDiscMesh, DISC_COLOR, DISC_PUBLIC, DiscFx, setDiscColor, SpinGlow } from './discLook';
 import { GameCamera } from './gameCamera';
 import * as propAnim from './anim/props';
@@ -224,6 +224,7 @@ export class ArenaRenderer3D {
       alpha: false,
       powerPreference: 'high-performance',
     });
+    this.renderer.debug.checkShaderErrors = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV; // asking costs time
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.localClippingEnabled = true; // sliced-death halves (anim/deaths.ts)
@@ -641,9 +642,48 @@ export class ArenaRenderer3D {
   private stillLoading(): boolean {
     if (!this.holdUntil) return false;
     const wait = this.lookPending || texturesLoading() || [...this.gameChars.values()].some((c) => c.pending);
-    if (!wait || performance.now() > this.holdUntil) this.holdUntil = 0;
-    return this.holdUntil > 0;
+    if (wait && performance.now() < this.holdUntil) return true;
+    this.holdUntil = 0;
+    // one frame drawn in full, with a sample of all that can turn up later, and covered again
+    for (const t of characterTextures()) if (t.image) this.renderer.initTexture(t);
+    if (!this.keepers) this.setKeepers(new THREE.Group());
+    this.keepers!.visible = true;
+    this.look?.drawDepth(this.renderer, this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera);
+    this.keepers!.visible = false;
+    return true;
   }
+
+  /** Samples of the materials that come and go; as long as they exist their programs stay compiled. */
+  private setKeepers(fx: THREE.Group): void {
+    if (this.keepers) {
+      this.scene.remove(this.keepers);
+      this.keepers.traverse((o) => { if (o instanceof THREE.Mesh) { (o.material as THREE.Material).dispose(); o.geometry.dispose(); } });
+    }
+    const map = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    map.needsUpdate = true;
+    const flat = { transparent: true, depthWrite: false };
+    const kinds: THREE.Material[] = [
+      ...[true, false].flatMap((toneMapped) => [THREE.FrontSide, THREE.DoubleSide].flatMap((side) => [
+        new THREE.MeshBasicMaterial({ ...flat, side, toneMapped }),
+        new THREE.MeshBasicMaterial({ ...flat, side, toneMapped, map }),
+      ])),
+      new THREE.MeshBasicMaterial(),
+      new THREE.MeshStandardMaterial(),
+      new THREE.MeshStandardMaterial({ transparent: true }),
+      new THREE.MeshToonMaterial({ gradientMap: map }),
+    ];
+    for (const m of kinds) {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m);
+      mesh.scale.setScalar(1e-6);
+      mesh.frustumCulled = false;
+      fx.add(mesh);
+    }
+    fx.visible = false;
+    this.keepers = fx;
+    this.scene.add(fx);
+  }
+  private keepers: THREE.Group | null = null;
   private holdUntil = 0;
   private lookPending = false;
 
@@ -1068,7 +1108,7 @@ export class ArenaRenderer3D {
     this.holdUntil = performance.now() + 4000;
     this.lookPending = true;
     void loadGameLook(arena).then((look) => {
-      if (this.loadedArenaKey === key) this.lookPending = false;
+      if (!look && this.loadedArenaKey === key) this.lookPending = false;
       if (!look) return;
       if (this.loadedArenaKey !== key) look.dispose(); // the map changed while this one loaded
       else this.useGameLook(look, halfExt);
@@ -1082,10 +1122,11 @@ export class ArenaRenderer3D {
     this.look = look;
     setCharacterLights(look.lights);
     void loadGameFx().then((doc) => {
+      if (this.look === look) this.lookPending = false;
       if (!doc || this.look !== look || this.fx) return;
       const a1 = (c: readonly number[] | undefined): number[] => [...(c ?? [0.7, 0.7, 0.7]), 1];
       this.fx = new GameFx(doc, look.toViewer, { dust: a1(look.colors.dustColor), water: a1(look.colors.waterColor) });
-      this.fx.warm(this.renderer, this.camera);
+      this.setKeepers(this.fx.warm());
       this.fx.addMap(this.arenaId);
       this.scene.add(this.fx.group);
     });
