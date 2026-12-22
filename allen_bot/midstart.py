@@ -129,6 +129,8 @@ class MidStarts:
             age = self.t - s["t"]
             if s["round"][e] != self.round[e] or not s["env"]["alive"][e, 0] or not s["env"]["seat_alive"][e, 1:].any() or age * self.dt < lo:
                 continue
+            if s["priv"]["round_tick"][e] <= 0:  # the round's very start: that is a full round, not a moment
+                continue
             if best is None or abs(age - lag) < abs(self.t - best["t"] - lag):
                 best = s
         if best is not None:

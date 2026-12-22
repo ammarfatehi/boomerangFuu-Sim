@@ -10,6 +10,12 @@ from allen_bot.policy import AllenPolicy
 from allen_bot.snapshot import SnapshotPool, pool_member
 
 
+@pytest.fixture(autouse=True)
+def _maps(monkeypatch):
+    # the event maps: on many of the other 73 a random player dies within a second or two and there is little to replay
+    monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
+
+
 def _env(opp, n=12, seed=5, **kw):
     env = AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2, oob_feats=True,
                       grid_feats=True, path_feats=True, **kw)
@@ -88,7 +94,8 @@ def test_moments_are_collected_and_used():
     full = [i for i in infos if not i["mid"]]
     assert len(mid) > 30 and len(full) > 10
     assert {i["mid"] for i in mid} >= {"death"}
-    assert all(i["start_tick"] > 0 for i in mid) and all(i["start_tick"] == 0 for i in full)
+    assert not [i for i in mid if i["start_tick"] <= 0]
+    assert not [i for i in full if i["start_tick"] != 0]
     d = [m for m in env.mid.buf["death"]]
     assert all(m["uses"] < 12 and not (m["uses"] >= 4 and m["wins"] in (0, m["uses"])) for m in d)
     assert np.mean([i["ticks"] - i["start_tick"] for i in mid]) < np.mean([i["ticks"] for i in full])

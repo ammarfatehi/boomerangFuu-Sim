@@ -454,7 +454,7 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   per-step round trip. `test_rollout_workers.py`.
 - **Machines:** this workload is single-thread Python, so core speed decides.
   PC (Ryzen 5800X + RTX 3080, WSL capped at 12 GB): ~3,000-4,200 decisions/s collected, GPU step ~300k rows/s.
-  Mac (M6, 6 cores, `ssh alljiang@192.168.1.224`, `~/src/bfu-train`): ~14,400 decisions/s collected with 6 workers,
+  Mac (M6, 6 cores, `ssh laptop`, `~/src/bfu-train`): ~14,400 decisions/s collected with 6 workers,
   but the Apple GPU does only ~35k rows/s, so the PPO update is the limit there (4 epochs + 2 critic: 3.7 s per
   12k-sample rollout vs 0.85 s to collect it).
 - **WSL memory:** each worker holds ~675 MB; 16 workers swap under the 12 GB cap. Keep `--workers 8` on the PC.
