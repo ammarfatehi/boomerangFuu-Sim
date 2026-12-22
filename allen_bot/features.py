@@ -68,6 +68,10 @@ DISC_FEAT_DIM = DISC_BASE_W + DISC_ENG_W + DISC_HIST_W + DISC_PHYS_W  # 29 + 8 =
 
 OPP_SLICE_START = SELF_ENV_DIM
 OPP_SLICE_END = OPP_SLICE_START + N_ENEMY * OPP_FEAT_DIM
+# D97 experiment (--opp-label, duels only): the enemy's pool index, one-hot, in the last enemy slot, which is empty in a duel.
+# It sits after that slot's "exists" (4), so every net still sees the slot as empty.
+LABEL_DIM = 8
+LABEL_START = OPP_SLICE_END - OPP_FEAT_DIM + 5
 DISC_SLICE_START = OPP_SLICE_END
 DISC_SLICE_END = DISC_SLICE_START + N_DISC * DISC_FEAT_DIM
 TOTAL_FEAT_DIM = DISC_SLICE_END  # 106 + 220 + 444 = 770

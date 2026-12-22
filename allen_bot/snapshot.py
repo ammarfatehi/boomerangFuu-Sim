@@ -108,6 +108,8 @@ class SnapshotPool:
         if not isinstance(net, ScriptOpp):
             if getattr(getattr(net, "actor_enc", None), "mem", 0):
                 raise NotImplementedError("a pool opponent with --memory: act_env doesn't track its past frames yet")
+            if getattr(getattr(net, "actor_enc", None), "label_in", None) is not None:
+                raise NotImplementedError("a pool opponent trained with --opp-label: nobody tells it who it plays")
             net.eval()
             for p in net.parameters():
                 p.requires_grad_(False)

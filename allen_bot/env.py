@@ -23,7 +23,7 @@ from bfu_sim._sim_core import VecSimCore
 from training.map_info import build_map_info
 from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
-from allen_bot.features import FeatureExtractor, oob_side_277
+from allen_bot.features import LABEL_DIM, LABEL_START, FeatureExtractor, oob_side_277
 from allen_bot.physics import ArenaWalls
 from allen_bot.privileged import PRIV_TOTAL_DIM, PrivilegedTracker, build_arena_meta
 from allen_bot.reward import RewardCfg, potential, sparse
@@ -92,8 +92,12 @@ class AllenVecEnv:
         mid_lag: tuple[float, float] = (0.3, 2.0),
         mid_temp: float = 1.0,
         memory: int = 0,
+        opp_label: bool = False,
     ) -> None:
         self.active_players = int(active_players)
+        self.opp_label = bool(opp_label)  # D97 experiment: tell the net which pool member it plays
+        if self.opp_label and self.active_players != 2:
+            raise ValueError("opp_label is for duels: it uses an enemy slot that is empty there")
         const, jsons, self.arena_wh = load_world()
         if arena_jsons is not None:  # D51: e.g. solo scenario arenas
             jsons = list(arena_jsons)
@@ -378,7 +382,12 @@ class AllenVecEnv:
     def learner_obs(self) -> np.ndarray:
         if self.fe is not None:
             assert self._feat_obs is not None
-            return self._feat_obs.copy()
+            o = self._feat_obs.copy()
+            if self.opp_label:
+                s = self.opp_seats[0]
+                k = np.repeat(np.where(self.is_snap[:, s], self.snap_idx[:, s], self.script_idx[:, s]), self.L)
+                o[:, LABEL_START:LABEL_START + LABEL_DIM] = (k[:, None] == np.arange(LABEL_DIM)) & self.alive.reshape(-1, 1)
+            return o
         o = self.obs[:, : self.L].reshape(-1, self.raw_obs_dim).copy()
         o[~self.alive.reshape(-1)] = 0.0
         return o

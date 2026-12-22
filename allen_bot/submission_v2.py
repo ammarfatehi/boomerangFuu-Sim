@@ -423,6 +423,8 @@ def export(ckpt: str, out: str) -> None:
     sd = torch.load(ckpt, map_location="cpu", weights_only=True)
     if sd["actor_enc.self_enc.0.weight"].shape[1] > SELF_ENV_DIM + OOB_SELF_W:
         raise ValueError(f"{ckpt} is an oracle actor (D88): it reads hidden sim state and can't play a real match")
+    if "actor_enc.label_in.weight" in sd:
+        raise ValueError(f"{ckpt} was told who it plays (--opp-label, D97) and can't play a real match")
     actor_arrays = {
         k: v.detach().cpu().numpy().astype(np.float32)
         for k, v in sd.items()

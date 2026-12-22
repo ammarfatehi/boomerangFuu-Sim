@@ -669,3 +669,27 @@ from-scratch mixed net gets another 5M on the mix, so both have 10M in total.
   the signal is weak, i.e. it wanders at the plateau; (2) opponents that need opposite styles pull against each other.
 - **Tests, 5M each from L15flat_s0, control = first 5M of M30same_s0:** PLkl_s0 (KL .0025), PLbig_s0 (T=64, MB=4096: four times the data per update),
   PLent_s0 (ENT .001; on the PC, vs Mick only, .001 gave .89 .88 .96 against .81 .81 for .003). For (2): J15_s0/s1, the Juker specialists put on the mix for 15M.
+- **Results: the step size is not it.** 5M each from L15flat_s0; the matched control is M30same_s0 at 5M (same start, seed and practice):
+
+  | Run | Field sampled / greedy | vs L15flat_s0 head to head (640 rounds, +-.02) | Pool win rate, last 1.7M |
+  |---|---|---|---|
+  | control, 5M | .322 / .301 | .49 | .597 |
+  | control, 15M | .295 / .304 | .53 | - |
+  | PLkl (KL .0025) | .307 / .312 | .53 | .585 |
+  | PLbig (4x data per update) | .323 / .322 | .49 | .612 |
+  | PLent (ENT .001) | .313 / .324 | .53 | .579 |
+
+  Against the old numbers (.294 / .311) all three looked like small gains; the control is just as high. A single field score moves by about +-.015
+  between checkpoints of one run, so differences below ~.03 need a matched control or more seeds. B30big_s0 (PLbig + 15M) is flat too so far (.615 at 4.5M).
+- **The best recipe repeats:** L15flat_s1 .287 / .288 (s0: .294 / .311).
+- **Specialist first, then the mix** (J15_s0/s1, at 10M of 15M): Juker .25 / .32 instead of ~.2, Mick .52 / .60 instead of ~.7, pool mean .51 / .53 against
+  .54 for L15flat_s0. Same total, different split: a trade again.
+
+## D97 (2026-12-22): does the net need to know who it plays? (`--opp-label`, experiment only)
+- Every recipe trades Mick against Juker at about the same total, while specialists reach .90 (Mick) and .63 (Juker). Either one net can't recognise which style is
+  needed, or it can't hold both.
+- **Test:** tell actor and critic the enemy's pool index (one-hot in the last enemy slot, empty in duels; a zero-initialised layer adds it to the own-state embedding,
+  so an older net first plays exactly as before). Can't be deployed: export and pool refuse such a net. Tests: `test_opp_label.py`.
+- Queued, 10M each, six maps, same pool: LAB_s0 (label) and LABctl_s0 (no label), both from J15_s1; LAB_s1 from L15flat_s0 (control: M30same_s0).
+- Reading: Mick and Juker both up means recognising the enemy during the round is worth building; no change means the net can't hold both styles,
+  so look at its size or at separate specialists.

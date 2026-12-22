@@ -29,7 +29,7 @@ from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
 from allen_bot.drills import zone_drill_jsons
 from allen_bot.features import PATH_START, TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_PATH
-from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, arch_from_state_dict, critic_grid_of, is_oracle, joint_logp_entropy
+from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, LABEL_DIM, arch_from_state_dict, critic_grid_of, is_oracle, joint_logp_entropy
 from allen_bot.reward import RewardCfg
 
 
@@ -471,6 +471,8 @@ def main() -> None:
                     help="D89: N transformer blocks in which me, the enemies and the discs attend to each other (default 0, or as in --init)")
     ap.add_argument("--memory", type=int, default=0,
                     help="D91: attention also reads the last K stored frames, one per 133 ms (16 = 2.1 s). Needs --attn")
+    ap.add_argument("--opp-label", action="store_true",
+                    help="D97 experiment, duels only: tell actor and critic which pool member they play. Can't be deployed; shows what knowing the enemy is worth")
     ap.add_argument("--no-history", action="store_true", help="D88 experiment: hide the older frames from the actor (timers stay)")
     ap.add_argument("--oracle-actor", action="store_true",
                     help="D88 experiment: the actor also sees the critic's hidden state. Can't be deployed; shows what perfect state is worth")
@@ -566,6 +568,7 @@ def main() -> None:
         mid_lag=tuple(args.mid_lag),
         mid_temp=args.mid_temp,
         memory=args.memory,
+        opp_label=args.opp_label,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
         grid_feats=args.grid_feats or args.path_feats,
         path_feats=args.path_feats,
@@ -589,6 +592,11 @@ def main() -> None:
         arch = {"hidden": HIDDEN}
     if args.attn is not None:
         arch["attn"] = args.attn
+    if arch.get("label") and not args.opp_label:
+        raise SystemExit("--init was trained with --opp-label: pass it again")
+    arch["label"] = args.opp_label
+    if args.opp_label and len(args.pool_ckpts) > LABEL_DIM:
+        raise SystemExit(f"--opp-label tells at most {LABEL_DIM} pool members apart")
     print("arch", arch, flush=True)
     init_sd = torch.load(args.init, map_location="cpu", weights_only=True) if args.init else None
     init_grid = critic_grid_of(init_sd) if init_sd is not None else None

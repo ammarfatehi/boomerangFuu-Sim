@@ -30,6 +30,8 @@ from allen_bot.features import (
     DISC_HIST_W,
     DISC_SLICE_END,
     DISC_SLICE_START,
+    LABEL_DIM,
+    LABEL_START,
     OPP_BASE_W,
     OPP_ENG_W,
     OPP_FEAT_DIM,
@@ -151,6 +153,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "self_w": int(sd[prefix + "self_enc.0.weight"].shape[0]),
         "depth": int(depth),
         "attn": sum(1 for k in sd if k.startswith(prefix + "attn.blocks.") and k.endswith(".qkv.weight")),
+        "label": prefix + "label_in.weight" in sd,
     }
 
 
@@ -278,11 +281,19 @@ class EntityTrunk(nn.Module):
         if self.mem and not attn:
             raise ValueError("--memory needs --attn: the past frames are only read by attention")
         self.attn = EntityAttention(self_w, emb, attn, self.mem) if attn else None
+        self.label_in = None  # D97: see add_label
+
+    def add_label(self, self_w: int) -> None:
+        """D97: read the enemy's pool index. Starts at zero, so an older net first plays exactly as before."""
+        self.label_in = nn.Linear(LABEL_DIM, self_w, bias=False)
+        nn.init.zeros_(self.label_in.weight)
 
     def entities(self, me, opp, opp_e, disc, disc_e, obs) -> torch.Tensor:
         B = me.shape[0]
         past = obs[:, self.base_dim:].reshape(B, self.mem, MEM_W) if self.mem else None
         me_h, opp_h, disc_h = self.self_enc(me), self.opp_enc.embed(opp, opp_e), self.disc_enc.embed(disc, disc_e)
+        if self.label_in is not None:
+            me_h = me_h + self.label_in(obs[:, LABEL_START:LABEL_START + LABEL_DIM])
         if self.attn is not None:
             me_h, opp_h, disc_h = self.attn(me_h, opp_h, opp_e, disc_h, disc_e, past)
         return torch.cat([me_h, EntityEncoder.pool(opp_h, opp_e), EntityEncoder.pool(disc_h, disc_e),
@@ -464,14 +475,14 @@ class PrivilegedObsV2Encoder(EntityTrunk):
 class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
-                 oracle_actor: bool = False, attn: int = 0):
+                 oracle_actor: bool = False, attn: int = 0, label: bool = False):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -486,6 +497,9 @@ class AllenPolicy(nn.Module):
         else:
             self.critic_enc = ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
         self.critic_head = layer(hidden, 1, std=1.0)
+        if label:
+            self.actor_enc.add_label(self_w)
+            self.critic_enc.add_label(self_w)
         self._sync_options()
 
     @classmethod
@@ -674,4 +688,6 @@ def widen_state_dict_oob(sd: dict, model: nn.Module) -> dict:
         for k, v in tgt.items():
             if ".attn." in k:
                 out[k] = v
+    if not any("label_in." in k for k in sd):  # D97: same for the enemy label
+        out.update({k: v for k, v in tgt.items() if "label_in." in k})
     return out
