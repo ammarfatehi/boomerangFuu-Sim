@@ -151,6 +151,8 @@ pub struct Player {
     pub refused_press: bool,
     /// Parity: this tick's injected attack came from the input buffer, after Aim().
     pub late_attack: bool,
+    /// Parity: this frame's swing started in a physics callback: its collider is not in this tick's casts yet.
+    pub callback_swing: bool,
     /// |PlayerInput.inputMove| of the last Update.
     pub input_mag: f32,
     pub prev_y: f32,
@@ -355,6 +357,7 @@ impl Player {
             tap_repress: false,
             refused_press: false,
             late_attack: false,
+            callback_swing: false,
             input_mag: 0.0,
             prev_y: y,
             vx: 0.0,
@@ -597,6 +600,8 @@ pub enum BoomerangState {
     Returning,
     Free,
     Dropped,
+    /// `Movement.Controlled` (ControlledDisc: steered by the owner's stick while they hold retrieve).
+    Controlled,
 }
 
 impl BoomerangState {
@@ -604,7 +609,7 @@ impl BoomerangState {
     pub fn as_str(self) -> &'static str {
         match self {
             BoomerangState::Inactive => "inactive",
-            BoomerangState::Throwing | BoomerangState::Free => "flying",
+            BoomerangState::Throwing | BoomerangState::Free | BoomerangState::Controlled => "flying",
             BoomerangState::Returning => "returning",
             BoomerangState::Dropped => "dropped",
         }
@@ -682,6 +687,8 @@ pub struct Boomerang {
     pub parry_grace_timer: f32,
     pub orbit_timer: f32,
     pub orbit_is_charged: bool,
+    /// Disc-powerup state (discPowerup flags, drilling, controlled, slime trail): powerups_disc.rs.
+    pub dp: crate::sim::powerups_disc::DiscPw,
 }
 
 impl Boomerang {
@@ -740,9 +747,24 @@ impl Boomerang {
             parry_grace_timer: 0.0,
             orbit_timer: 0.0,
             orbit_is_charged: false,
+            dp: crate::sim::powerups_disc::DiscPw::new(),
         }
     }
 }
+
+/// ExplosionFire.prefab radiusCurve at k/18 (k = 0..18), recorded radius / 12.
+pub const EXPLOSION_FIRE_CURVE: [f32; 19] = [
+    0.0, 0.151375, 0.30275, 0.454117, 0.605492, 0.738492, 0.798825, 0.839042, 0.870142, 0.8956,
+    0.917017, 0.935292, 0.950958, 0.964342, 0.97565, 0.984958, 0.992267, 0.997642, 1.0,
+];
+/// ExplosionFreeze.prefab radiusCurve at k/36 (k = 0..36), recorded radius / 17. Entry 1 is
+/// extrapolated (the recorded round had no rendered frame there).
+pub const EXPLOSION_FREEZE_CURVE: [f32; 37] = [
+    0.0, 0.2052, 0.353235, 0.502312, 0.6503, 0.798276, 0.830618, 0.859276, 0.884465, 0.906418,
+    0.925353, 0.941382, 0.954971, 0.9662, 0.975312, 0.982512, 0.988029, 0.991312, 0.991818,
+    0.992371, 0.992953, 0.993565, 0.994194, 0.994824, 0.995453, 0.996076, 0.996682, 0.997265,
+    0.997812, 0.998312, 0.998765, 0.999165, 0.999494, 0.999747, 0.999918, 0.999994, 1.0,
+];
 
 #[derive(Debug, Clone, Copy)]
 pub struct Explosion {
@@ -755,6 +777,11 @@ pub struct Explosion {
     pub duration: f32,
     pub lethal_duration: f32,
     pub radius_final: f32,
+    /// 0 = Explosion, 1 = ExplosionFire, 2 = ExplosionFreeze (Grenade.Explode by disc powerup).
+    pub kind: u8,
+    /// Explosion.hasSpawnedFireCells
+    pub fire_spawned: bool,
+    pub is_mini: bool,
 }
 
 impl Explosion {
@@ -769,6 +796,9 @@ impl Explosion {
             duration: 0.8,
             lethal_duration: 0.7,
             radius_final: 6.8353,
+            kind: 0,
+            fire_spawned: false,
+            is_mini: false,
         }
     }
 
@@ -835,8 +865,37 @@ impl Explosion {
 
     #[inline]
     pub fn current_radius(&self) -> f32 {
-        let t = (self.timer / self.duration.max(1e-4)).clamp(0.0, 1.0);
-        self.radius_final * Self::evaluate_radius_curve(t)
+        if self.timer <= 0.0 {
+            return 0.0;
+        }
+        let t = (self.timer / self.duration_nominal().max(1e-4)).clamp(0.0, 1.0);
+        match self.kind {
+            1 => self.radius_final * Self::table_curve(&EXPLOSION_FIRE_CURVE, t),
+            2 => self.radius_final * Self::table_curve(&EXPLOSION_FREEZE_CURVE, t),
+            _ => self.radius_final * Self::evaluate_radius_curve(t),
+        }
+    }
+
+    /// Explosion.explosionDuration of the prefab (full-state recordings: Explosion 0.8,
+    /// ExplosionFire 0.3, ExplosionFreeze 0.6).
+    #[inline]
+    pub fn duration_nominal(&self) -> f32 {
+        match self.kind {
+            1 => 0.3,
+            2 => 0.6,
+            _ => 0.8,
+        }
+    }
+
+    /// radiusCurve of the fire / freeze prefabs, sampled once per 60 Hz frame from full-state
+    /// recordings (radius / targetRadius at frame k, entry k of the table), linear in between.
+    #[inline]
+    fn table_curve(tab: &[f32], t_norm: f32) -> f32 {
+        let n = (tab.len() - 1) as f32;
+        let x = (t_norm * n).clamp(0.0, n);
+        let i = (x.floor() as usize).min(tab.len() - 2);
+        let f = x - i as f32;
+        tab[i] + (tab[i + 1] - tab[i]) * f
     }
 }
 
@@ -982,6 +1041,8 @@ pub struct SimWorld {
     pub disc_squished: [bool; MAX_BOOMERANGS],
     /// Per disc slot: players whose ShieldCollider its trigger touched at the end of the last step.
     pub disc_shield_touch: [u8; MAX_BOOMERANGS],
+    /// Shields each disc's last swept cast hit (Projectile.collisionsThisFrame).
+    pub disc_cast_shield: [u8; MAX_BOOMERANGS],
     /// Parity: returnDirection the next spawned discs still carry from their previous flight.
     pub debug_stale_return_dirs: Vec<(f32, f32)>,
 
@@ -1018,6 +1079,8 @@ pub struct SimWorld {
     pub book_spawn_timer: f32,
     /// LevelManager's powerup state: match-level counters, pool, this round's spawn bookkeeping.
     pub pm: crate::sim::powerups::PowerupMatch,
+    /// CellManager static grid (fire and ice cells), powerups_disc.rs.
+    pub cells: crate::sim::powerups_disc::CellGrid,
     pub next_boomerang_id: u32,
     pub next_book_id: u32,
 
@@ -1099,6 +1162,7 @@ impl SimWorld {
             disc_portal_touch: [false; MAX_BOOMERANGS],
             disc_squished: [false; MAX_BOOMERANGS],
             disc_shield_touch: [0; MAX_BOOMERANGS],
+            disc_cast_shield: [0; MAX_BOOMERANGS],
             debug_stale_return_dirs: Vec::new(),
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
             live_bounds: live_bounds.clone(),
@@ -1123,6 +1187,7 @@ impl SimWorld {
             prop_broken,
             book_spawn_timer: 0.0,
             pm: crate::sim::powerups::PowerupMatch::new(),
+            cells: crate::sim::powerups_disc::CellGrid::new(),
             next_boomerang_id: 1,
             next_book_id: 1,
             events: Vec::with_capacity(32),
@@ -1253,6 +1318,7 @@ impl SimWorld {
             *ex = Explosion::empty();
         }
         self.fire_cells.clear();
+        self.cells.clear();
         for broken in &mut self.prop_broken {
             *broken = false;
         }

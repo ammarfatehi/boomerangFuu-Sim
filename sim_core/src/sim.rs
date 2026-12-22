@@ -10,7 +10,7 @@ use crate::geom::{toi_cast_shape,
 };
 use crate::movers::MoverRef;
 use crate::state::{ContactPush, INPUT_BUF_CAP, 
-    Boomerang, BoomerangState, Explosion, PowerUpBook, PowerUpKind, SimEvent, SimWorld, MAX_BOOKS,
+    Boomerang, BoomerangState, Explosion, PowerUpKind, SimEvent, SimWorld, MAX_BOOKS,
     MAX_BOOMERANGS, MAX_EXPLOSIONS, NUM_PLAYERS, OBS_DIM, OBS_DIM_V2, V2_DISC_FIELDS, V2_DISC_OFF, V2_OPP_FIELDS, V2_OPP_OFF, V2_RAY_OFF, V2_WORLD_OFF, STAT_BOOM_DEATHS, STAT_DASHES,
     STAT_DEATHS, STAT_EXPLOSION_DEATHS, STAT_FALLS_SAVED, STAT_HAZARD_DEATHS, STAT_KILLS,
     STAT_PARRIES, STAT_PICKUPS, STAT_SD_DEATHS, STAT_SELF_KILLS, STAT_SHIELD_BREAKS,
@@ -22,6 +22,8 @@ const RAY_COUNT: usize = 16;
 /// The powerup system (books, pickup roll, per-player and match-level powerup state).
 #[path = "powerups.rs"]
 pub mod powerups;
+#[path = "powerups_disc.rs"]
+pub mod powerups_disc;
 
 // Ground-truth Boomerang Fu physics constants from Assembly-CSharp.dll (Actor.cs, Player.cs, Disc.cs, Projectile.cs)
 const AIM_MOVE_LAG_DUR: f32 = 0.5; // Actor.aimMoveLagDuration = 0.5f
@@ -56,6 +58,7 @@ const DEFLECT_PHYSICS_FRAMES: u8 = 10; // Actor.DeflectCollider physicsFrameDela
 const MIN_DIST_FROM_OWNER_WU: f32 = 4.5; // Projectile.minDistanceFromOwner = 4.5f wu
 const RELIFT_SPEED_WU: f32 = 22.5; // Disc.cs:638 relift threshold wu/s
 const INTERACTIVE_DAMP_SPEED_WU: f32 = 15.0; // Projectile.cs:484 InteractiveObstacle speed threshold
+const PWD_BOUNCE_KEEPS_HOMING: bool = true;
 const PLAYER_DAMAGE_R_WU: f32 = 0.75 * 1.33; // Player/DamageCollider = 0.9975 wu
 const PLAYER_PICKUP_R_WU: f32 = 1.10 * 1.33; // Player/PickupCollider = 1.4630 wu
 const PLAYER_SHIELD_R_WU: f32 = 1.40 * 1.33; // Player/ShieldCollider = 1.8620 wu
@@ -269,6 +272,15 @@ impl SimWorld {
         let use_interp = self.interp_factor < 1.0;
         let alpha = self.interp_factor.clamp(0.0, 1.0);
         self.step_public_discs(update_dt);
+        // Explosion.Update -> RunTimers -> KillPlayersInRange (Explosion.cs:316-333): the blast
+        // grows and hits in the Update phase, against where players stood after the previous
+        // physics step (full-state recording: a player 9.78 wu away dies in the record whose
+        // radius first covers that distance, not one step later). The curve runs on frame time.
+        // It runs before the players' own Update timers: a shield pushback started by a blast is
+        // already one frame old at its first physics step.
+        // CellManager.Update first: a cell dropped by a blast in this frame is not aged by it.
+        self.cells_update(update_dt);
+        self.step_explosions(update_dt);
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
@@ -334,6 +346,7 @@ impl SimWorld {
         self.debug_slash_before_parry_mask = 0;
         self.in_callback_phase = true;
         self.in_fixed_phase = false;
+        let dead_before_callbacks = (0..NUM_PLAYERS).fold(0u8, |m, i| m | (u8::from(!self.players[i].alive) << i));
         self.update_floor_riders();
         self.contact_pushes.clear();
         // Switch enters run first by default: the clash's and the shield recoil's velocity reset
@@ -375,6 +388,9 @@ impl SimWorld {
         }
         self.in_callback_phase = false;
         self.in_fixed_phase = true;
+        if self.update_dt != 0.0 {
+            self.free_orphan_discs(dead_before_callbacks); // a death in the callbacks comes before this frame's Update
+        }
 
         // Snapshot Update-phase InterpolatedTransform positions (InterpolatedTransform.cs:87)
         // before step 2 action triggers (Attack/Dash call RotateSnapTo -> ForgetPreviousTransforms).
@@ -405,6 +421,7 @@ impl SimWorld {
             }
             let act_u = self.pw_update_act(i, actions[i]);
             self.step_player_input_actions(i, act_u, dt, update_dt);
+            self.pwd_update_late(i, update_dt);
         }
         // Position entering this FixedUpdate (either pos_{t-1} or ForgetPreviousTransforms snap).
         let mut post_update_pos = [(0.0f32, 0.0f32); NUM_PLAYERS];
@@ -474,8 +491,7 @@ impl SimWorld {
         self.sync_floors();
 
 
-        // 6. Advance Wall-Occluded Expanding Explosions (Explosion.prefab)
-        self.step_explosions(dt);
+        // 6. Explosions advance in the Update phase (see above).
 
         // 6b. CellManager fire grid & Actor burn countdown (CellManager.cs, Actor.cs:740-788, 2025-2056)
         self.step_fire(dt, &post_update_pos);
@@ -833,14 +849,22 @@ impl SimWorld {
         update_dt: f32,
     ) {
         self.players[idx].input_mag = stick_magnitude(&act);
+        self.players[idx].callback_swing = false;
         if self.players[idx].late_attack && act.slash {
             // Parity: a recorded attack that fired from the input buffer, after this frame's Aim()
             let first = ParsedAction { slash: false, ..act };
             self.step_player_input_actions_inner(idx, first, dt, update_dt, false);
+            if stick_magnitude(&act) > 0.99 {
+                // the recorded lunge direction: a bot that attacks from a callback snapped to it first
+                let p = &mut self.players[idx];
+                (p.last_input_x, p.last_input_y) = (act.move_x, act.move_y);
+                (p.last_rot_x, p.last_rot_y) = (act.move_x, act.move_y);
+            }
             let retry = ParsedAction { dash: false, ..act };
             self.step_player_input_actions_inner(idx, retry, dt, update_dt, true);
             self.players[idx].late_attack = false;
             self.players[idx].press_accepted = false;
+            self.players[idx].callback_swing = true;
             return;
         }
         self.players[idx].late_attack = false;
@@ -964,6 +988,7 @@ impl SimWorld {
             && p.attacks_left > 0
             && p.stun_timer <= 0.0
             && p.retrieve_charge == 0.0
+            && !p.pw.ice.frozen
             && p.gate_attacks
             && !p.gate_stunned
     }
@@ -980,6 +1005,9 @@ impl SimWorld {
     ) -> (bool, bool, Option<bool>) {
         let mut attack_ok = false;
         let mut throw_try: Option<bool> = None;
+        // Frozen: attack presses chip at the ice (powerups_disc.rs)
+        let (act, chipped) = self.pwd_frozen_input(idx, act);
+        attack_ok |= chipped;
         let gated = self.press_gate || (replay && !self.players[idx].late_attack);
         let d = self.world_scale();
         let speed_limit = self.actor_speed_limit();
@@ -1125,6 +1153,19 @@ impl SimWorld {
 
         // 2. Dash Trigger (Actor.Dash:2119-2169, Player.Dash:1375-1425)
         let mut dashed_this_tick = false;
+        // Player.Dash: Teleport() comes first (TeleportDisc); Actor.Dash: a frozen actor chips instead.
+        if act.dash
+            && (self.players[idx].pw.ice.force_teleport || !(gated && (self.players[idx].gate_stunned || self.players[idx].gate_lunging)))
+            && self.pwd_try_teleport(idx)
+        {
+            return (attack_ok, true, throw_try);
+        }
+        if act.dash && self.pwd_is_frozen(idx) {
+            if !(self.players[idx].is_falling && self.players[idx].fall_timer > FALL_AFFORDANCE_S) {
+                self.pwd_chip(idx);
+            }
+            return (attack_ok, false, throw_try);
+        }
         if act.dash {
             let can_save_fall = if self.players[idx].is_falling {
                 // PlayerInput runs before Actor.Update adds this frame to fallTimer (r8_LevelDrift t323)
@@ -1184,6 +1225,9 @@ impl SimWorld {
                     p.can_dash = false;
                     p.dash_timer = 0.0;
                     p.dash_cd = self.constants.dash.cooldown_s;
+                    if p.pw.ice.slimed {
+                        p.dash_cd *= 1.5; // Actor.cs:2157
+                    }
                     p.dash_force = base_dash_force * phase_spd_mult;
                     p.stop_dash_on_hazards = stop_on_haz;
                     p.dashing = true;
@@ -1310,7 +1354,7 @@ impl SimWorld {
                 } else {
                     1.0
                 };
-                if held > 0 && self.players[idx].retrieve_charge == 0.0 {
+                if held > 0 && self.players[idx].retrieve_charge == 0.0 && !self.pwd_is_frozen(idx) {
                     let aim_start = self.constants.boomerang.min_charge_time_s;
                     let p = &mut self.players[idx];
                     p.charging = true;
@@ -1402,6 +1446,7 @@ impl SimWorld {
             && p.attacks_left > 0
             && p.stun_timer <= 0.0
             && p.retrieve_charge == 0.0
+            && !p.pw.ice.frozen
             && (p.press_accepted || (!p.gate_stunned && p.gate_attacks))
     }
 
@@ -1453,6 +1498,10 @@ impl SimWorld {
 
         // 3. Pushback Force (Actor.cs:738)
         self.apply_pushback(idx, dt);
+        // 3b. Frozen drag, fire / ice cells under the actor (Actor.cs:719-834, powerups_disc.rs)
+        self.pwd_actor_fixed(idx, dt);
+        let pwd_walk = self.pwd_walk_factor(idx);
+        let pwd_lunge = self.pwd_lunge_factor(idx);
 
         // 4. ApplyForces() (Actor.cs:871-897)
         // 4a. CalculateWalk (Actor.cs:1404-1422, Player.cs:1335-1373)
@@ -1487,7 +1536,7 @@ impl SimWorld {
                 if p.retrieve_charge > 0.0 {
                     move_force = 0.0;
                 }
-                move_force *= p.time_scaler.clamp(1.0, 1.75);
+                move_force *= pwd_walk * p.time_scaler.clamp(1.0, 1.75);
                 let scale = dt * p.time_scaler * p.slide_factor;
                 p.vx += act.move_x * move_force * scale;
                 p.vy += act.move_y * move_force * scale;
@@ -1599,7 +1648,7 @@ impl SimWorld {
         if self.players[idx].lunge_timer > 0.0 {
             let p = &mut self.players[idx];
             let u = (p.lunge_timer / LUNGE_DURATION).clamp(0.0, 1.0);
-            let lunge_force = (800.0 / d) * (u * u * u);
+            let lunge_force = (800.0 / d) * (u * u * u) * pwd_lunge;
             p.lunge_timer -= dt * p.time_scaler;
             let scale = dt * p.time_scaler * p.slide_factor;
             p.vx += p.lunge_dir_x * lunge_force * scale;
@@ -1618,6 +1667,7 @@ impl SimWorld {
         if self.players[idx].can_rotate
             && !self.players[idx].is_lunging
             && !self.players[idx].is_falling
+            && !self.pwd_is_frozen(idx)
         {
             let turn_rate = self.constants.movement.turn_rate_rad_s;
             let (ux, uy) = self.arena.unity_axes;
@@ -2215,6 +2265,7 @@ impl SimWorld {
                         y: cy,
                     });
                 }
+                self.pwd_on_obstacle_hit(idx);
                 let out = if depth < 2 {
                     let vn = mv_x * hit.normal_x + mv_y * hit.normal_y;
                     let sx = mv_x - hit.normal_x * vn - dir_x * collide_eps;
@@ -2232,6 +2283,7 @@ impl SimWorld {
                     self.reverse_dash(idx);
                     return (self.players[idx].vx, self.players[idx].vy);
                 }
+                self.pwd_on_obstacle_hit(idx);
                 let out = if depth < 2 {
                     let vn = mv_x * hit.normal_x + mv_y * hit.normal_y;
                     let sx = mv_x - hit.normal_x * vn - dir_x * collide_eps;
@@ -2270,6 +2322,7 @@ impl SimWorld {
             if k == me || k == other {
                 self.set_killer(me, other, 2.5);
             }
+            self.pwd_on_player_touch(me, other);
         }
 
         self.apply_single_player_collision(a, a_nx, a_ny, a_vs, b_vs, a_dash, b_dash, a_ts, b_ts);
@@ -3245,10 +3298,10 @@ impl SimWorld {
 
     /// Teleportal: CircleCast along this tick's move; on a hit, jump to
     /// exit + exit.up * (radius + exit.thickness) and keep moving from there.
-    fn teleport_target(&self, x: f32, y: f32, r: f32, mx: f32, my: f32) -> Option<(f32, f32)> {
+    fn teleport_target(&self, x: f32, y: f32, r: f32, mx: f32, my: f32) -> Option<(usize, f32, f32)> {
         let len = (mx * mx + my * my).sqrt();
         let d = self.world_scale();
-        for tp in &self.arena.teleportals {
+        for (i, tp) in self.arena.teleportals.iter().enumerate() {
             // Actor.CheckForCollisions (Actor.cs:941): a CircleCast along the move, only when moving,
             // with Physics2D.queriesStartInColliders = false (a start overlap is not a hit)
             // Box2D's shape cast reports a hit only once the swept circle gets within
@@ -3262,7 +3315,7 @@ impl SimWorld {
                     .is_some_and(|h| (len - h.dist) * -(ux * h.normal_x + uy * h.normal_y) > CAST_TOL_PD);
             if hit {
                 let k = r + tp.exit_thickness / d;
-                return Some((tp.exit.0 + tp.exit_up.0 * k, tp.exit.1 + tp.exit_up.1 * k));
+                return Some((i, tp.exit.0 + tp.exit_up.0 * k, tp.exit.1 + tp.exit_up.1 * k));
             }
         }
         None
@@ -3273,6 +3326,20 @@ impl SimWorld {
     fn touched_portal(&self, x: f32, y: f32, r: f32) -> Option<usize> {
         const TRIGGER_SKIN_PD: f32 = 0.01 / 1.7556;
         self.arena.teleportals.iter().position(|tp| signed_distance_shape(x, y, &tp.shape).0 - r <= TRIGGER_SKIN_PD)
+    }
+
+    /// Player.OnTriggerEnter2D (Player.cs:1607-1614): a DashThroughWalls player passes a portal it meets
+    /// from behind or is not moving into.
+    fn passes_portal(&self, idx: usize, portal: usize) -> bool {
+        let p = &self.players[idx];
+        if !p.has_powerup(PowerUpKind::DashThroughWalls) {
+            return false;
+        }
+        let Some(from) = self.arena.teleportals.iter().find(|t| t.exit_index == Some(portal)) else {
+            return false;
+        };
+        let ((ox, oy), (ux, uy)) = (from.exit, from.exit_up);
+        (p.x - ox) * ux + (p.y - oy) * uy < 0.0 || p.vx * ux + p.vy * uy >= 0.0
     }
 
     pub fn player_touches_portal(&self, x: f32, y: f32) -> bool {
@@ -3296,7 +3363,7 @@ impl SimWorld {
             let p = &mut self.players[idx];
             let began = touching.is_some() && !p.portal_touch;
             p.portal_touch = touching.is_some();
-            if !began || p.teleport_lock > 0 || p.is_falling {
+            if !began || p.teleport_lock > 0 || p.is_falling || self.passes_portal(idx, touching.unwrap_or(0)) {
                 continue;
             }
             let tp = &self.arena.teleportals[touching.unwrap_or(0)];
@@ -3319,7 +3386,10 @@ impl SimWorld {
         if p.teleport_lock > 0 || p.is_falling {
             return;
         }
-        if let Some((tx, ty)) = self.teleport_target(p.x, p.y, r, p.vx * dt, p.vy * dt) {
+        if let Some((portal, tx, ty)) = self.teleport_target(p.x, p.y, r, p.vx * dt, p.vy * dt) {
+            if self.passes_portal(idx, portal) {
+                return;
+            }
             let now = self.touched_portal(tx, ty, r).is_some();
             let p = &mut self.players[idx];
             p.x = tx;
@@ -3359,7 +3429,7 @@ impl SimWorld {
             return false;
         }
         let r = DISC_WALL_CAST_WU / self.world_scale();
-        if let Some((tx, ty)) = self.teleport_target(b.x, b.y, r, mx * dt, my * dt) {
+        if let Some((_, tx, ty)) = self.teleport_target(b.x, b.y, r, mx * dt, my * dt) {
             let b = &mut self.boomerangs[b_idx];
             b.x = tx;
             b.y = ty;
@@ -3463,23 +3533,26 @@ impl SimWorld {
                         if !b.projectile_started_dropped && !b.explosive && !deflected {
                             self.boomerangs[b_idx].can_collide_with_owner = true;
                         }
-                        if !dashing_at_start[p_idx]
-                            && !self.players[p_idx].dashing
-                            && !self.segment_blocked_by_wall(px, py, b.x, b.y)
-                        {
+                        // Projectile.collisionsThisFrame still holds a shield its last cast hit (cleared in
+                        // Disc.FixedUpdate): no second bounce now (r200_LevelSlideTraps t189).
+                        let seen = self.disc_cast_shield[b_idx] & (1u8 << p_idx) != 0;
+                        if !dashing_at_start[p_idx] && !self.players[p_idx].dashing {
+                            let blocked = self.segment_blocked_by_wall(px, py, b.x, b.y);
                             let front_attack = swing_live[p_idx].0 && dist > 1e-5 && {
                                 (dx / dist) * self.players[p_idx].facing.cos()
                                     + (dy / dist) * self.players[p_idx].facing.sin()
                                     > 0.0
                             };
-                            if !front_attack {
-                                // Player.cs:2406: a disc off the ShieldCollider credits its owner for 1.5 s.
-                                if (b_owner as usize) != p_idx && (b_owner as usize) < NUM_PLAYERS {
-                                    self.set_killer(p_idx, b_owner as usize, 1.5);
-                                }
-                                let (b_vs_x, b_vs_y) = (self.boomerangs[b_idx].vs_x, self.boomerangs[b_idx].vs_y);
-                                self.apply_disc_shield_bounce(b_idx, p_idx, b.x, b.y, px, py, b_vs_x, b_vs_y, !deflected);
+                            // Only the player's side checks for a wall (ShieldCollider.cs:25) and for its own
+                            // attack facing the disc (Player.cs:2392): the disc bounces off the unharmed shield
+                            // all the same (r15_LevelTurnstile t619, r121_LevelPier t410).
+                            let hurts = !blocked && !front_attack;
+                            // Player.cs:2406: a disc off the ShieldCollider credits its owner for 1.5 s.
+                            if hurts && (b_owner as usize) != p_idx && (b_owner as usize) < NUM_PLAYERS {
+                                self.set_killer(p_idx, b_owner as usize, 1.5);
                             }
+                            let (b_vs_x, b_vs_y) = (self.boomerangs[b_idx].vs_x, self.boomerangs[b_idx].vs_y);
+                            self.apply_disc_shield_bounce(b_idx, p_idx, b.x, b.y, px, py, b_vs_x, b_vs_y, !deflected && !seen, hurts);
                         }
                     }
                     continue;
@@ -4310,6 +4383,22 @@ impl SimWorld {
         }
     }
 
+    /// Disc.Update (Disc.cs:327-331): a returning disc whose owner is dead goes Free. Discs update before
+    /// players, so an owner who dies in Player.Update (fall, burn) or later still pulls it this tick
+    /// (r80_LevelPools t492, 230758 r4_LevelRooms t160). `spare`: owners who died in this frame's Update.
+    fn free_orphan_discs(&mut self, spare: u8) {
+        let drop = -10.0 / self.world_scale();
+        for b_idx in 0..MAX_BOOMERANGS {
+            let b = &self.boomerangs[b_idx];
+            let o = b.owner_id as usize;
+            if b.active && b.state == BoomerangState::Returning && (o >= NUM_PLAYERS || (!self.players[o].alive && spare & (1 << o) == 0)) {
+                self.start_freeform(b_idx, drop, false);
+                self.boomerangs[b_idx].dp.can_be_controlled = false;
+                self.boomerangs[b_idx].dp.disable_drill_free = true;
+            }
+        }
+    }
+
     /// Disc.BecomePublic (Disc.cs:1332-1368), started by the owner's Die: `yield return null`, then
     /// WaitForSeconds(1), both counted in frames. A death in a physics callback comes before that
     /// frame's Update and one in FixedUpdate after the previous frame's, hence dead_wait 1 or 2
@@ -4319,6 +4408,7 @@ impl SimWorld {
         if update_dt <= 0.0 {
             return;
         }
+        self.free_orphan_discs(0);
         for i in 0..NUM_PLAYERS {
             let p = &mut self.players[i];
             if p.alive {
@@ -4329,6 +4419,13 @@ impl SimWorld {
                 continue;
             }
             p.dead_time += update_dt as f64;
+            if p.dead_time >= 0.5 {
+                // a mini disc vanishes instead, unless it is one of an ExplosiveDisc burst
+                for b in self.boomerangs.iter_mut().filter(|b| b.active && b.is_mini && !b.explosive && b.owner_id as usize == i) {
+                    b.active = false;
+                    b.state = BoomerangState::Inactive;
+                }
+            }
             if p.dead_time >= 1.0 {
                 for b in self.boomerangs.iter_mut().filter(|b| b.active && b.owner_id as usize == i) {
                     b.public_timer = b.public_timer.max(1.0);
@@ -4449,9 +4546,11 @@ impl SimWorld {
             parry_grace_timer: 0.0,
             orbit_timer: 0.0,
             orbit_is_charged: false,
+            dp: Default::default(),
         };
         // Player.cs:1760-1767: DropDisc calls disc.Init(isDropped: true) -> StartFreeform() BEFORE
         // `HasDiscs--`, so Disc.cs:1117 (`HasDiscs == 0`) is false and DropDisc never sets IsDisarmed.
+        self.pwd_on_drop(slot, idx);
         self.players[idx].boomerangs_held = self.players[idx].boomerangs_held.saturating_sub(1);
     }
 
@@ -4615,6 +4714,7 @@ impl SimWorld {
         // Actor.OnMeleeColliderTriggered(Disc) lines 1857-1895: per-collider 10-tick deflect immunity!
         self.players[player_idx].deflected_disc_timers[boom_idx] = DEFLECT_PHYSICS_FRAMES;
         if actor_ignores_parry {
+            self.pwd_on_parry(boom_idx);
             return deflect_owner;
         }
 
@@ -4669,6 +4769,7 @@ impl SimWorld {
             x: bx,
             y: by,
         });
+        self.pwd_on_parry(boom_idx);
         deflect_owner
     }
 
@@ -4939,8 +5040,10 @@ impl SimWorld {
             parry_grace_timer: 0.0,
             orbit_timer: 0.0,
             orbit_is_charged: false,
+            dp: Default::default(),
         };
 
+        self.pwd_on_throw(slot, idx);
         let p = &mut self.players[idx];
         p.attacks_left = p.attacks_left.saturating_sub(1);
         p.boomerangs_held = p.boomerangs_held.saturating_sub(1);
@@ -5032,8 +5135,10 @@ impl SimWorld {
             return;
         }
         let b = self.boomerangs[b_idx];
-        let bx = b.x;
-        let by = b.y;
+        // Grenade.Explode runs in Update and uses transform.position: the disc's
+        // InterpolatedTransform render pose (full-state recordings: blast centre =
+        // lerp(previous pose, pose, interpolation factor) to 1e-4 wu, 2 of 2).
+        let (bx, by) = self.pwd_render_pos(&b);
         let owner_id = b.owner_id;
         let killer = b.deflected_by.or(Some(owner_id));
         let blast_r = self.constants.powerups.explosive.blast_radius;
@@ -5042,7 +5147,8 @@ impl SimWorld {
         self.boomerangs[b_idx].state = BoomerangState::Inactive;
 
         // Schedule owner's explosive boomerang respawn after 1.75s (Grenade.cs:77,135)
-        if self.players[owner_id as usize].alive {
+        // Disc.Explode: a mini disc does not bring a new disc (Disc.cs:1277-1281)
+        if self.players[owner_id as usize].alive && !b.is_mini {
             self.players[owner_id as usize].schedule_disc_respawn(EXPLOSIVE_RESPAWN_S);
         }
 
@@ -5058,7 +5164,11 @@ impl SimWorld {
                 duration: EXPLOSION_DURATION_S,
                 lethal_duration: EXPLOSION_LETHAL_S,
                 radius_final: blast_r,
+                kind: 0,
+                fire_spawned: false,
+                is_mini: false,
             };
+            self.pwd_on_detonate(ex_slot, &b);
         }
 
         self.events.push(SimEvent {
@@ -5120,7 +5230,8 @@ impl SimWorld {
                 self.explosions[ex_idx].active = false;
                 continue;
             }
-            if ex.timer > ex.lethal_duration {
+            self.pwd_explosion_tick(ex_idx);
+            if ex.timer <= 0.0 || ex.timer > ex.lethal_duration {
                 continue;
             }
             let cur_r = ex.current_radius();
@@ -5160,7 +5271,12 @@ impl SimWorld {
                         let dx = px - ex.x;
                         let dy = py - ex.y;
                         let dl = (dx * dx + dy * dy).sqrt().max(1e-5);
-                        let ts = self.players[p_idx].time_scaler;
+                        // (player - blast).normalized is a Vector3 and the blast sits about
+                        // 1.8 wu above the player (z -2.0..-2.15 against -0.25 in full-state
+                        // recordings), so the 2D push is shorter than 40: pushStrength
+                        // 19457 = 500 * 38.9 at 7.36 wu.
+                        let h = dl * d;
+                        let ts = self.players[p_idx].time_scaler * h / (h * h + 1.8 * 1.8).sqrt();
                         self.break_shield_with_pushback(
                             p_idx,
                             ex.killer_id,
@@ -5170,7 +5286,7 @@ impl SimWorld {
                             0.5,
                             0.6,
                         );
-                    } else {
+                    } else if !self.pwd_explosion_hit(ex_idx, p_idx) {
                         self.apply_lethal_hit(p_idx, ex.killer_id, "explosion", false);
                     }
                 }
@@ -5219,6 +5335,7 @@ impl SimWorld {
         let vdy = b.vy / vmag;
         let mut best_dist = b.homing_radius;
         let mut target: Option<usize> = None;
+        let dz = RETRIEVE_DZ_WU / self.world_scale();
 
         for p_idx in 0..NUM_PLAYERS {
             let p = &self.players[p_idx];
@@ -5227,7 +5344,8 @@ impl SimWorld {
             }
             let dx = p.x - b.x;
             let dy = p.y - b.y;
-            let dist = (dx * dx + dy * dy).sqrt();
+            // distance and direction are 3D here (r75_LevelPools 20261222 t307: 0.7493, not 0.7617)
+            let dist = (dx * dx + dy * dy + dz * dz).sqrt();
             if dist < best_dist && dist > 1e-5 {
                 let dot = (dx / dist) * vdx + (dy / dist) * vdy;
                 if dot > 0.75 {
@@ -5329,6 +5447,7 @@ impl SimWorld {
                 }
             }
             b.is_spinning = false;
+            b.dp.controlled_factor = 0.0;
         }
 
         if trigger_freeform {
@@ -5404,13 +5523,17 @@ impl SimWorld {
                 if !self.arena.switches.is_empty() && !b.spawned_this_tick {
                     self.check_disc_switch_trigger(b_idx, b.x, b.y, b.vs_x, b.vs_y);
                 }
+                let held_before = self.players[o].boomerangs_held;
                 self.apply_disc_catch(b_idx, o, true, b.vs_x, b.vs_y);
                 // The callback ran before this tick's Update, which the sim already stepped in
                 // phase 1: apply its CooldownAttack decrement and Player.Update's IsDisarmed clear.
+                // A mini disc that is not the last of its burst gives nothing (PickUpMiniDisc).
                 let p = &mut self.players[o];
-                p.disarmed = false;
-                if update_dt > 0.0 {
-                    p.slash_cd -= update_dt * p.time_scaler;
+                if !b.is_mini || p.boomerangs_held > held_before {
+                    p.disarmed = false;
+                    if update_dt > 0.0 {
+                        p.slash_cd -= update_dt * p.time_scaler;
+                    }
                 }
             }
         }
@@ -5425,6 +5548,10 @@ impl SimWorld {
         let was_def = self.boomerangs[b_idx].was_just_deflected;
         let b_aim = self.boomerangs[b_idx].aim_power;
         let b_ts = self.boomerangs[b_idx].time_scaler;
+        // Player.PickUpMiniDisc: only the last mini disc of a burst gives the disc back
+        if self.boomerangs[b_idx].is_mini && !self.pwd_pick_mini(b_idx, p_idx) {
+            return;
+        }
 
         // A resting (Dropped) disc is picked up by the PickupCollider trigger at the end
         // of the previous physics step, and Player.Update (Player.cs:1210) clears
@@ -5507,17 +5634,7 @@ impl SimWorld {
             .orbit_shield_duration_s
             .max(orbit_dur + 1e-4);
 
-        // Disc.Update (Disc.cs:327-331): a returning disc whose owner is dead goes Free. An owner killed
-        // later in this FixedUpdate still gets this tick's return force (r80_LevelPools t492).
-        if self.update_dt != 0.0 {
-            for b_idx in 0..MAX_BOOMERANGS {
-                let b = &self.boomerangs[b_idx];
-                let o = b.owner_id as usize;
-                if b.active && b.state == BoomerangState::Returning && (o >= NUM_PLAYERS || !self.players[o].alive) {
-                    self.start_freeform(b_idx, -10.0 / d, false);
-                }
-            }
-        }
+        self.disc_cast_shield = [0; MAX_BOOMERANGS]; // collisionsThisFrame.Clear() in each Disc.FixedUpdate
 
         // Where along its own cast a disc clashed this tick, and whether its owner could catch it before
         // (real recordings: 5/5 clash-then-catch cases catch one tick after the clash, none same tick).
@@ -5567,7 +5684,7 @@ impl SimWorld {
         }
 
         for &b_idx in &disc_order {
-            if !self.boomerangs[b_idx].active {
+            if !self.boomerangs[b_idx].active || self.boomerangs[b_idx].dp.skip_fixed {
                 continue;
             }
             self.boomerangs[b_idx].age += dt;
@@ -5589,14 +5706,24 @@ impl SimWorld {
             }
 
             // Explosive grenade countdown fuse (Grenade.prefab: 1.33s)
-            if self.boomerangs[b_idx].explosive {
-                self.boomerangs[b_idx].fuse_timer -= dt;
-                if self.boomerangs[b_idx].fuse_timer <= 0.0 {
+            // Grenade.Update (Grenade.cs:57-69): count down on the Update clock while the timer is
+            // above zero, starting the frame after the throw; the blast comes in the Update AFTER
+            // the one that used it up (old recordings: an explosive disc thrown before tick N is
+            // still there in record N+80 and gone in N+81, 5 of 5; the sim used to drop it at N+79).
+            if self.boomerangs[b_idx].explosive && !self.boomerangs[b_idx].spawned_this_tick {
+                if self.boomerangs[b_idx].fuse_timer > 0.0 {
+                    let upd = if self.update_dt >= 0.0 { self.update_dt } else { dt };
+                    self.boomerangs[b_idx].fuse_timer -= upd;
+                } else {
                     self.detonate_boomerang(b_idx);
                     continue;
                 }
             }
 
+            // Disc.Update for the disc powerups (mini disc of a dead owner, ControlledDisc)
+            if self.pwd_disc_update(b_idx) {
+                continue;
+            }
             let owner_idx = self.boomerangs[b_idx].owner_id as usize;
             let owner_alive = owner_idx < NUM_PLAYERS && self.players[owner_idx].alive;
             let owner_x = if owner_idx < NUM_PLAYERS {
@@ -5626,7 +5753,7 @@ impl SimWorld {
             // off a shield and back through the same portal without teleporting).
             if !self.arena.teleportals.is_empty() {
                 let st = self.boomerangs[b_idx].state;
-                if matches!(st, BoomerangState::Throwing | BoomerangState::Returning | BoomerangState::Free) {
+                if matches!(st, BoomerangState::Throwing | BoomerangState::Returning | BoomerangState::Free | BoomerangState::Controlled) {
                     let r_trig = DISC_TRIGGER_R_WU / d;
                     let (tbx, tby) = (self.boomerangs[b_idx].x, self.boomerangs[b_idx].y);
                     let touching = self.touched_portal(tbx, tby, r_trig);
@@ -5730,12 +5857,16 @@ impl SimWorld {
                         b.vy += (b.vy / spd) * dv;
                     }
                     let new_spd = (b.vx * b.vx + b.vy * b.vy).sqrt();
-                    if new_spd < drop_spd * b.time_scaler {
+                    if new_spd < drop_spd * b.time_scaler && !b.dp.is_drilling {
                         b.aim_power = 0.0;
                         b.state = BoomerangState::Dropped;
                         b.can_collide_with_owner = true;
                         // Do NOT zero velocity: Dropped disc coasts under drag = 2.8!
+                        self.pwd_on_free_drop(b_idx);
                     }
+                }
+                BoomerangState::Controlled => {
+                    self.pwd_controlled_force(b_idx, dt);
                 }
                 BoomerangState::Dropped => {
                     let b = &mut self.boomerangs[b_idx];
@@ -5803,6 +5934,7 @@ impl SimWorld {
                 && !self.boomerangs[b_idx].explosive
                 && owner_retrieve > 0.0
                 && !self.boomerangs[b_idx].was_just_deflected
+                && self.boomerangs[b_idx].state != BoomerangState::Controlled
             {
                 let b = &mut self.boomerangs[b_idx];
                 let dx = owner_x - b.x;
@@ -5831,6 +5963,9 @@ impl SimWorld {
                 b.vy += b.return_dir_y * dv;
             }
 
+            // Disc.FixedUpdate isBurning / isSliming (Disc.cs:692-717)
+            self.pwd_trail_flags(b_idx);
+
             // --- 4. base.FixedUpdate() -> Projectile.FixedUpdate() (Projectile.cs:170-190) ---
             match self.boomerangs[b_idx].state {
                 BoomerangState::Throwing => {
@@ -5845,6 +5980,11 @@ impl SimWorld {
                         b.vy += b.throw_dir_y * dv;
                     } else {
                         let is_exp = b.explosive;
+                        // Disc.EndThrow: a MultiDisc disc bursts into mini discs here (Disc.cs:923-927)
+                        if !is_exp && self.pwd_end_throw_multi(b_idx) {
+                            continue;
+                        }
+                        let b = &mut self.boomerangs[b_idx];
                         b.throw_timer = b.throw_duration;
                         b.throw_strength = 0.0;
                         // Disc.EndThrow (Disc.cs:916-939) starts the return whether or not the owner
@@ -5874,7 +6014,7 @@ impl SimWorld {
                         b.vy += (b.vy / spd) * dv;
                     }
                     let new_spd = (b.vx * b.vx + b.vy * b.vy).sqrt();
-                    if new_spd < drop_spd {
+                    if new_spd < drop_spd && !b.dp.is_drilling {
                         b.state = BoomerangState::Dropped;
                         b.can_collide_with_owner = true;
                     }
@@ -5885,6 +6025,8 @@ impl SimWorld {
             }
 
             // --- 5. Projectile.MoveProjectile() (Projectile.cs:199-277) ---
+            // Disc.MoveProjectile: DrillDisc drilling state and minimum speed (Disc.cs:731-751)
+            let (can_drill, drill_k) = self.pwd_drill_pre(b_idx);
             {
                 let b = &mut self.boomerangs[b_idx];
                 let spd = (b.vx * b.vx + b.vy * b.vy).sqrt();
@@ -5896,11 +6038,14 @@ impl SimWorld {
                 clamp_magnitude(&mut b.vx, &mut b.vy, b.speed_limit);
             }
             self.disc_synced = false;
-            self.check_disc_squish(b_idx, 0);
+            if !can_drill {
+                self.check_disc_squish(b_idx, 0);
+            }
             let synced = self.disc_synced;
 
-            let vel_in_x = self.boomerangs[b_idx].vx;
-            let vel_in_y = self.boomerangs[b_idx].vy;
+            // Projectile.cs:211-214: a drilling disc moves at drillSpeedModifier x velocity
+            let vel_in_x = self.boomerangs[b_idx].vx * drill_k;
+            let vel_in_y = self.boomerangs[b_idx].vy * drill_k;
             let vel_in_mag = (vel_in_x * vel_in_x + vel_in_y * vel_in_y).sqrt();
             let mut mv_x = vel_in_x;
             let mut mv_y = vel_in_y;
@@ -5982,18 +6127,31 @@ impl SimWorld {
                         coll_vy *= 0.8;
                     }
 
+                    // A drill disc goes through obstacles: no canCollideWithOwner, no Bounce, the
+                    // move is not cut (Projectile.cs:236-239, 513, Disc.cs:1136-1138).
+                    let drill_now = self.pwd_can_drill(b_idx);
                     if !self.boomerangs[b_idx].can_collide_with_owner
                         && !self.boomerangs[b_idx].explosive
                         && !self.boomerangs[b_idx].projectile_started_dropped
+                        && !drill_now
                     {
                         self.boomerangs[b_idx].can_collide_with_owner = true;
                     }
-                    self.boomerangs[b_idx].can_home = false;
-                    self.disc_bounce(b_idx, coll_vx, coll_vy, hit.normal_x, hit.normal_y, true);
+                    // Disc.CollisionEnter2D returns at `collisionsThisFrame.Contains(collider)`
+                    // (the base call just added it, Disc.cs:1160-1163), so its `canHome = false`
+                    // never runs: a disc still homes after a wall bounce (full-state recording:
+                    // a mini disc with canHome 1 after its bounce picks a target 14 ticks later).
+                    if !PWD_BOUNCE_KEEPS_HOMING {
+                        self.boomerangs[b_idx].can_home = false;
+                    }
+                    if !drill_now {
+                        self.boomerangs[b_idx].dp.controlled_factor = 0.0;
+                        self.disc_bounce(b_idx, coll_vx, coll_vy, hit.normal_x, hit.normal_y, true);
 
-                    // Exact Projectile.cs:242 dt-scaled stall: moveAmount = centroid - pos - dir * 0.001 wu
-                    mv_x = hit.centroid_x - bx - vdx * (0.001 / d);
-                    mv_y = hit.centroid_y - by - vdy * (0.001 / d);
+                        // Exact Projectile.cs:242 dt-scaled stall: moveAmount = centroid - pos - dir * 0.001 wu
+                        mv_x = hit.centroid_x - bx - vdx * (0.001 / d);
+                        mv_y = hit.centroid_y - by - vdy * (0.001 / d);
+                    }
                 }
             }
 
@@ -6017,7 +6175,10 @@ impl SimWorld {
                 // discs' Box2D CircleCollider2D at their tick-start positions (start_pos), with Box2D TOI
                 // effective radius sum (0.5 + 0.7125 - 2.75 * 0.005 = 1.19875 wu). Discs starting already
                 // overlapped (< 1.19875 wu) are ignored by CircleCastNonAlloc and pass through each other.
-                if sweep_dist > 1e-5 && !self.boomerangs[b_idx].is_mini {
+                // A mini disc's cast still knocks a full disc away, but the mini itself flies on
+                // (Disc.OnTriggerEnter2D returns early for it), and nothing reacts to touching a mini.
+                let self_mini = self.boomerangs[b_idx].is_mini;
+                if sweep_dist > 1e-5 {
                     for other_idx in 0..MAX_BOOMERANGS {
                         if other_idx == b_idx || !self.boomerangs[other_idx].active {
                             continue;
@@ -6075,25 +6236,27 @@ impl SimWorld {
                             }
                             self.disc_bounce(other_idx, other_rel_vx, other_rel_vy, -nx, -ny, false);
 
-                            self.boomerangs[b_idx].was_just_deflected = true;
-                            self.boomerangs[b_idx].was_just_deflected_timer = DISC_DEFLECTED_DUR_S;
-                            if !self.boomerangs[b_idx].can_collide_with_owner
-                                && !self.boomerangs[b_idx].explosive
-                                && !self.boomerangs[b_idx].projectile_started_dropped
-                            {
-                                self.boomerangs[b_idx].can_collide_with_owner = true;
+                            if !self_mini {
+                                self.boomerangs[b_idx].was_just_deflected = true;
+                                self.boomerangs[b_idx].was_just_deflected_timer = DISC_DEFLECTED_DUR_S;
+                                if !self.boomerangs[b_idx].can_collide_with_owner
+                                    && !self.boomerangs[b_idx].explosive
+                                    && !self.boomerangs[b_idx].projectile_started_dropped
+                                {
+                                    self.boomerangs[b_idx].can_collide_with_owner = true;
+                                }
+                                self.disc_bounce(b_idx, rel_vx, rel_vy, nx, ny, false);
                             }
-                            self.disc_bounce(b_idx, rel_vx, rel_vy, nx, ny, false);
                             // Only the casting disc: one that is hit before its own FixedUpdate then
                             // casts along its new velocity and can reach its owner's PickupCollider
                             // (r29_LevelWasher t133).
-                            if clashed_at[b_idx].is_none() {
+                            if !self_mini && clashed_at[b_idx].is_none() {
                                 clashed_at[b_idx] = Some((clash.dist, cco_before));
                             }
 
                             // Close-owner deflect immunity for both discs (Projectile.cs:450-457)
                             if ob.owner_id != self.boomerangs[b_idx].owner_id {
-                                if owner_alive {
+                                if owner_alive && !self_mini {
                                     let d_self = ((bx - owner_x).powi(2) + (by - owner_y).powi(2)).sqrt();
                                     let d_other = ((ob.x - owner_x).powi(2) + (ob.y - owner_y).powi(2)).sqrt();
                                     if d_self < min_owner_dist * 2.0 && d_self < d_other {
@@ -6176,6 +6339,9 @@ impl SimWorld {
                         let (sx, sy) = pre_update_pos[p_idx];
                         if !self.players[p_idx].alive
                             || !self.is_player_slash_active(p_idx)
+                            // a swing whose turn is not synced yet touches nothing (r62_LevelPools t468,
+                            // r15_LevelTurnstile t290); one without a turn does (r20_LevelEnclosed t133)
+                            || (self.players[p_idx].callback_swing && self.players[p_idx].facing != b2_facing)
                             || self.players[p_idx].deflected_disc_timers[b_idx] > 0
                             || (p_idx == owner && !cco)
                             // Unity Physics2DSettings.queriesStartInColliders = false: a disc
@@ -6253,62 +6419,8 @@ impl SimWorld {
                 b.spin_angle =
                     (b.spin_angle + (14.0 + spd * 0.85) * dt) % std::f32::consts::TAU;
             }
-            // Disc.FixedUpdate isBurning toggle (`Disc.cs:692-703`) + Disc.MoveProjectile fire trail (`Disc.cs:753-775`):
-            // only ignite trail once past safe distance `num` from owner and speed > 9 wu/s, and stop if <= num or Dropped.
-            if self.boomerangs[b_idx].has_fire
-                && !self.boomerangs[b_idx].explosive
-                && self.boomerangs[b_idx].state != BoomerangState::Inactive
-            {
-                let bx = self.boomerangs[b_idx].x;
-                let by = self.boomerangs[b_idx].y;
-                let b_spd_wu = (self.boomerangs[b_idx].vx.powi(2) + self.boomerangs[b_idx].vy.powi(2)).sqrt() * d;
-                let owner_idx = self.boomerangs[b_idx].owner_id as usize;
-                let mut dist_owner_wu = 1e6f32;
-                let mut safe_num_wu = 4.0f32; // minDistanceFromOwner (2.0 wu) * 2.0
-                if owner_idx < NUM_PLAYERS {
-                    let op = &self.players[owner_idx];
-                    let rx = (bx - op.x) * d;
-                    let ry = (by - op.y) * d;
-                    dist_owner_wu = (rx * rx + ry * ry).sqrt();
-                    let ovx = op.vx * d;
-                    let ovy = op.vy * d;
-                    let ov_mag = (ovx * ovx + ovy * ovy).sqrt();
-                    let dot = if ov_mag > 1e-5 && dist_owner_wu > 1e-5 {
-                        (ovx / ov_mag) * (rx / dist_owner_wu) + (ovy / ov_mag) * (ry / dist_owner_wu)
-                    } else {
-                        0.0
-                    };
-                    let slimit_wu = self.actor_speed_limit() * d;
-                    safe_num_wu = min_owner_dist * d * 2.0 + dot * (ov_mag / slimit_wu.max(1e-4)) * 10.0;
-                }
-                let st = self.boomerangs[b_idx].state;
-                let active_flight = matches!(st, BoomerangState::Throwing | BoomerangState::Returning)
-                    || self.boomerangs[b_idx].orbit_is_charged;
-                if active_flight && dist_owner_wu > safe_num_wu && b_spd_wu > 9.0 {
-                    self.boomerangs[b_idx].is_burning = true;
-                } else if st == BoomerangState::Dropped || dist_owner_wu <= safe_num_wu {
-                    self.boomerangs[b_idx].is_burning = false;
-                }
-
-                let step_pd = (mv_x * mv_x + mv_y * mv_y).sqrt() * dt;
-                let step_wu = step_pd * d;
-                self.boomerangs[b_idx].fire_distance += step_wu;
-                if self.boomerangs[b_idx].is_burning && self.boomerangs[b_idx].fire_distance > 0.4 {
-                    let ow = Some(self.boomerangs[b_idx].owner_id);
-                    self.register_fire_cell(bx, by, 1.25, ow);
-                    self.boomerangs[b_idx].fire_distance = 0.0;
-                    if step_wu > 0.8 && step_pd > 1e-6 {
-                        let ux = (mv_x * dt) / step_pd;
-                        let uy = (mv_y * dt) / step_pd;
-                        let mut dist_wu = 0.4f32;
-                        while dist_wu < step_wu {
-                            let off_pd = dist_wu / d;
-                            self.register_fire_cell(bx - ux * off_pd, by - uy * off_pd, 1.25, ow);
-                            dist_wu += 0.4;
-                        }
-                    }
-                }
-            }
+            // Disc.MoveProjectile fire / ice trail (Disc.cs:753-790, powerups_disc.rs)
+            self.pwd_trail(b_idx, mv_x, mv_y, dt);
             if !self.arena.switches.is_empty() {
                 // A disc thrown already overlapping a switch gets its enter on the next step.
                 if !self.boomerangs[b_idx].spawned_this_tick {
@@ -6557,12 +6669,7 @@ impl SimWorld {
                 if self.players[p_idx].dashing {
                     // Projectile.cs:566-569: CircleCastNonAlloc hitting a dashing opponent's ShieldCollider
                     // still sets canCollideWithOwner = true even though Bounce is skipped (Rooms r12 t186).
-                    if shielded
-                        && !deflected
-                        && !self.boomerangs[b_idx].can_collide_with_owner
-                        && !self.boomerangs[b_idx].projectile_started_dropped
-                        && !self.boomerangs[b_idx].explosive
-                    {
+                    if shielded && !deflected {
                         let px = self.players[p_idx].x;
                         let py = self.players[p_idx].y;
                         let (sbx, sby) = cast_start[b_idx];
@@ -6577,7 +6684,10 @@ impl SimWorld {
                         };
                         let sd = ((sbx + seg_x * t_c - px).powi(2) + (sby + seg_y * t_c - py).powi(2)).sqrt();
                         if sd <= shield_cast_r && !start_inside {
-                            self.boomerangs[b_idx].can_collide_with_owner = true;
+                            self.disc_cast_shield[b_idx] |= 1u8 << p_idx;
+                            if !self.boomerangs[b_idx].projectile_started_dropped && !self.boomerangs[b_idx].explosive {
+                                self.boomerangs[b_idx].can_collide_with_owner = true;
+                            }
                         }
                     }
                     continue;
@@ -6592,8 +6702,12 @@ impl SimWorld {
                 let dist = (dx * dx + dy * dy).sqrt();
 
                 // Wall LOS raycast (DamageCollider.cs:29, ShieldCollider.cs:25)
+                let mut shield_hurts = true;
                 if self.segment_blocked_by_wall(px, py, bx, by) {
-                    continue;
+                    if !shielded {
+                        continue;
+                    }
+                    shield_hurts = false;
                 }
 
                 // Ignore damage/shield if actively slashing toward incoming disc (Actor.cs:1636, Player.cs:2392)
@@ -6601,7 +6715,10 @@ impl SimWorld {
                     let dot_fwd = (dx / dist) * self.players[p_idx].facing.cos()
                         + (dy / dist) * self.players[p_idx].facing.sin();
                     if dot_fwd > 0.0 {
-                        continue;
+                        if !shielded {
+                            continue;
+                        }
+                        shield_hurts = false;
                     }
                 }
 
@@ -6628,9 +6745,19 @@ impl SimWorld {
                         // Projectile.cs:266-267, 570: CheckForCollisions passes pre-move pos for
                         // normal and pre-step velocityStored to Player.OnShieldColliderTriggered,
                         // then line 217 stores the bounced velocity into velocityStored.
+                        // Player.cs:2406: the same OnShieldColliderTriggered credits the disc's
+                        // owner for 1.5 s (lab recording: shield broken by a disc, fall into
+                        // water 52 ticks later, kill counted for the thrower).
+                        {
+                            let o = self.boomerangs[b_idx].owner_id as usize;
+                            if o != p_idx && o < NUM_PLAYERS {
+                                self.set_killer(p_idx, o, 1.5);
+                            }
+                        }
                         self.apply_disc_shield_bounce(
-                            b_idx, p_idx, sbx, sby, px, py, pre_vs_x, pre_vs_y, !deflected,
+                            b_idx, p_idx, sbx, sby, px, py, pre_vs_x, pre_vs_y, !deflected, shield_hurts,
                         );
+                        self.disc_cast_shield[b_idx] |= 1u8 << p_idx;
                         self.boomerangs[b_idx].vs_x = self.boomerangs[b_idx].vx;
                         self.boomerangs[b_idx].vs_y = self.boomerangs[b_idx].vy;
                         continue;
@@ -6656,6 +6783,7 @@ impl SimWorld {
         }
         for b in &mut self.boomerangs {
             b.spawned_this_tick = false;
+            b.dp.skip_fixed = false;
         }
     }
 
@@ -6674,6 +6802,7 @@ impl SimWorld {
         b_vs_x: f32,
         b_vs_y: f32,
         disc_bounces: bool,
+        shield_hurts: bool,
     ) {
         let d = self.world_scale();
         let b_owner = self.boomerangs[b_idx].owner_id;
@@ -6692,7 +6821,8 @@ impl SimWorld {
         } else {
             (1.0, 0.0)
         };
-        if b_aim >= 1.0 {
+        if !shield_hurts {
+        } else if b_aim >= 1.0 {
             let dot_r = p_vs_x * nx + p_vs_y * ny;
             self.break_shield_with_pushback(
                 p_idx,
@@ -6970,140 +7100,64 @@ impl SimWorld {
 
     /// CellManager.RegisterCell (`CellManager.cs:50, 96-121, 173-198`): snap to 1.2 wu grid.
     fn register_fire_cell(&mut self, x: f32, y: f32, duration: f32, owner_id: Option<u8>) {
-        let d = self.world_scale();
-        let cell_pd = 1.2 / d;
-        let cx = (x / cell_pd).round() * cell_pd;
-        let cy = (y / cell_pd).round() * cell_pd;
-        if self.is_point_on_hazard(cx, cy) || self.overlaps_any_solid_wall(cx, cy, 0.1 / d) {
-            return;
-        }
-        let tol = 0.15 * cell_pd;
-        for fc in &mut self.fire_cells {
-            if (fc.x - cx).abs() <= tol && (fc.y - cy).abs() <= tol {
-                fc.remaining = duration;
-                fc.owner_id = owner_id;
-                return;
-            }
-        }
-        if self.fire_cells.len() < 256 {
-            self.fire_cells.push(crate::state::FireCell {
-                x: cx,
-                y: cy,
-                remaining: duration,
-                owner_id,
-            });
-        }
+        self.cells_register(powerups_disc::CELL_FIRE, x, y, duration, owner_id);
     }
 
-    /// CellManager.IsPositionTouchingCellType (`CellManager.cs:517-544, 582-663`): 5-cell `+` neighborhood.
-    fn touching_fire_cell(&self, x: f32, y: f32) -> Option<Option<u8>> {
-        if self.fire_cells.is_empty() {
-            return None;
-        }
-        let cell_pd = 1.2 / self.world_scale();
-        let half = 0.5 * cell_pd;
-        let reach = 1.5 * cell_pd;
-        for fc in &self.fire_cells {
-            let dx = (x - fc.x).abs();
-            let dy = (y - fc.y).abs();
-            if (dx <= reach && dy <= half) || (dy <= reach && dx <= half) {
-                return Some(fc.owner_id);
-            }
-        }
-        None
-    }
-
-    /// CellManager.DeregisterCellsNear (`CellManager.cs:555-580`): extinguish 5-cell `+` neighborhood.
-    fn extinguish_fire_cells_near(&mut self, x: f32, y: f32) {
-        if self.fire_cells.is_empty() {
-            return;
-        }
-        let cell_pd = 1.2 / self.world_scale();
-        let half = 0.5 * cell_pd;
-        let reach = 1.5 * cell_pd;
-        self.fire_cells.retain(|fc| {
-            let dx = (x - fc.x).abs();
-            let dy = (y - fc.y).abs();
-            !((dx <= reach && dy <= half) || (dy <= reach && dx <= half))
-        });
-    }
-
-    /// CellManager.Update + Actor fire touch/trail/burn (`CellManager.cs:709-712`,
-    /// `Actor.cs:740-788, 2025-2056`, `Player.cs:1228-1315`).
+    /// Actor burn trail, extinguish-by-running and burn countdown (`Actor.cs:773-776, 2025-2056`,
+    /// `Player.cs:1228-1315`). The cells themselves (CellManager grid, expiry, the fire / ice
+    /// touch in Actor.FixedUpdate) are in powerups_disc.rs.
     fn step_fire(&mut self, dt: f32, prev_pos: &[(f32, f32); NUM_PLAYERS]) {
-        let has_any_burning = self.players.iter().any(|p| p.alive && p.is_on_fire);
-        if self.fire_cells.is_empty() && !has_any_burning {
-            return;
-        }
-        let step_dt = if self.update_dt >= 0.0 { self.update_dt } else { dt };
+        let _ = dt;
         let d = self.world_scale();
-
-        // 1. Expire fire cells (`CellManager.cs:709-712`)
-        if step_dt > 0.0 {
-            for fc in &mut self.fire_cells {
-                fc.remaining -= step_dt;
-            }
-            self.fire_cells.retain(|fc| fc.remaining > 0.0);
-        }
-
-        // 2. Per-player fire touch, trail, extinguish, and burn countdown
         for i in 0..NUM_PLAYERS {
             if !self.players[i].alive {
                 continue;
             }
             let px = self.players[i].x;
             let py = self.players[i].y;
-
-            if !self.players[i].is_on_fire {
-                if let Some(owner) = self.touching_fire_cell(px, py) {
-                    if self.players[i].dashing
-                        || self.players[i].invuln_timer > 0.0
-                        || self.players[i].is_on_wet_floor
-                    {
-                        self.extinguish_fire_cells_near(px, py);
-                    } else if self.players[i].has_powerup(PowerUpKind::Shield) {
-                        self.stop_aiming(i, self.players[i].input_mag, false);
-                        self.players[i].vx = 0.0;
-                        self.players[i].vy = 0.0;
-                        self.break_shield_with_pushback(i, owner, "fire", 0.0, 0.0, 0.15, 0.0);
-                        self.extinguish_fire_cells_near(px, py);
-                    } else {
-                        let p = &mut self.players[i];
-                        p.is_on_fire = true;
-                        p.burn_timer = 0.0;
-                        p.extinguish_amount = 0.0;
-                        p.fire_owner = owner;
-                    }
-                }
-            }
-
+            let moved_wu = ((px - prev_pos[i].0).powi(2) + (py - prev_pos[i].1).powi(2)).sqrt() * d;
+            // Actor.MoveActor (Actor.cs:851-853) adds `moveAmount` before this step's value is
+            // assigned: the PREVIOUS step's move (full-state recording: a burning player
+            // slowing against a wall drops its next cell one step before this step's own move
+            // would). The cell itself is dropped at the top of the next Actor.FixedUpdate.
+            let prev_move = self.players[i].pw.ice.last_move_wu;
+            self.players[i].pw.ice.last_move_wu = moved_wu;
             if self.players[i].is_on_fire {
-                let moved_wu = ((px - prev_pos[i].0).powi(2) + (py - prev_pos[i].1).powi(2)).sqrt() * d;
-                self.players[i].fire_distance += moved_wu;
-                if self.players[i].fire_distance > 0.5 {
-                    self.players[i].fire_distance = 0.0;
-                    self.register_fire_cell(px, py, 0.66, Some(i as u8));
-                }
+                self.players[i].fire_distance += prev_move;
                 // Player.cs:1315: extinguishAmount += moveDist / dashDistance(11.06) * 0.24
                 self.players[i].extinguish_amount += moved_wu / 11.06 * 0.24;
+            }
+        }
+    }
 
-                if step_dt > 0.0 {
-                    if self.players[i].burn_timer < self.players[i].burn_duration {
-                        let ts = self.players[i].time_scaler;
-                        self.players[i].burn_timer += step_dt * ts;
-                        if self.players[i].is_on_wet_floor || self.players[i].extinguish_amount >= 1.0 {
-                            self.players[i].is_on_fire = false;
-                            self.players[i].burn_timer = 0.0;
-                            self.players[i].extinguish_amount = 0.0;
-                        }
-                    } else {
-                        let killer = self.players[i].fire_owner;
-                        self.apply_lethal_hit(i, killer, "fire", false);
-                        self.players[i].is_on_fire = false;
-                        self.players[i].burn_timer = 0.0;
-                        self.players[i].extinguish_amount = 0.0;
-                    }
+    /// Actor.Update burn countdown (Actor.cs:2024-2051), in the Update phase: a player set
+    /// alight in FixedUpdate N has burnTimer 0 in record N and dies in record N + 151
+    /// (full-state recording), one record later than counting from the same step.
+    pub(crate) fn step_burn_update(&mut self, step_dt: f32) {
+        if step_dt <= 0.0 {
+            return;
+        }
+        for i in 0..NUM_PLAYERS {
+            if !self.players[i].alive || !self.players[i].is_on_fire {
+                continue;
+            }
+            if self.players[i].burn_timer < self.players[i].burn_duration - self.pwd_frame_eps() {
+                let ts = self.players[i].time_scaler;
+                self.players[i].burn_timer += step_dt * ts;
+                if self.players[i].is_on_wet_floor
+                    || self.players[i].pw.ice.slime_timing
+                    || self.players[i].extinguish_amount >= 1.0
+                {
+                    self.players[i].is_on_fire = false;
+                    self.players[i].burn_timer = 0.0;
+                    self.players[i].extinguish_amount = 0.0;
                 }
+            } else {
+                let killer = self.players[i].fire_owner;
+                self.apply_lethal_hit(i, killer, "fire", false);
+                self.players[i].is_on_fire = false;
+                self.players[i].burn_timer = 0.0;
+                self.players[i].extinguish_amount = 0.0;
             }
         }
     }
@@ -7128,11 +7182,16 @@ impl SimWorld {
             if !self.players[i].alive {
                 continue;
             }
-            let (x, y) = if use_interp {
+            let (mut x, mut y) = if use_interp {
                 oob_check_pos[i]
             } else {
                 (self.players[i].x, self.players[i].y)
             };
+            // A TeleportDisc jump happened earlier in this same Update: the check sees the new place.
+            if let Some(tp) = self.players[i].pw.ice.tp_pos.take() {
+                x = tp.0;
+                y = tp.1;
+            }
             // LevelManager.IsInBounds: everywhere is in bounds on allowPlayersOutOfBounds levels until
             // StartShrinkingLevelBoundary turns that off.
             let free = self.arena.allow_oob && !self.sd_shrink_started;
@@ -8789,6 +8848,7 @@ mod tests {
             duration: 0.8,
             lethal_duration: 0.7,
             radius_final: 6.8353,
+            ..Explosion::empty()
         };
         let zero = [[0.0; 5]; NUM_PLAYERS];
         wf.step(&zero);
@@ -8817,6 +8877,7 @@ mod tests {
             duration: 0.8,
             lethal_duration: 0.7,
             radius_final: 6.8353,
+            ..Explosion::empty()
         };
         let mut dash = [[0.0; 5]; NUM_PLAYERS];
         dash[1] = [1.0, 0.0, 0.0, 1.0, 0.0];
@@ -8997,7 +9058,8 @@ mod tests {
         assert!(w.players[0].is_on_fire, "unshielded player on fire cell must ignite");
         assert!(!w.players[1].is_on_fire, "shielded player breaks shield instead of igniting");
         assert!(!w.players[1].has_powerup(PowerUpKind::Shield), "fire cell must break shield");
-        // Burn duration = 2.5s = 150 ticks -> dies on tick 151 (check burnTimer < burnDuration then else Die)
+        // Burn duration = 2.5s = 150 frames, counted from the Update after the ignition step:
+        // dead in the snapshot 151 steps after the one that shows the ignition (recorded).
         for _ in 0..149 {
             w.step(&zero);
         }

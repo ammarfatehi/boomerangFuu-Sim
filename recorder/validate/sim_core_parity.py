@@ -327,7 +327,7 @@ def stun_fields(p: dict[str, Any], left: float) -> dict[str, Any]:
     return {"stun_timer": left, "stun_over": False}
 
 
-DISC_STATES = ("Throwing", "Returning", "Free", "Dropped")
+DISC_STATES = ("Throwing", "Returning", "Free", "Dropped", "Controlled")
 DISC_THROW_FORCE = 190.0 / D
 WALK, UNARMED, DRAG_K = 200.0, 230.0, 1.0 - 11.0 * DT
 

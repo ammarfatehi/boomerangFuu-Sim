@@ -33,6 +33,7 @@ from trace_parity import (  # noqa: E402
 from sim_core_parity import estimate_keeper_time, estimate_interp_factors, interp_of, set_step_timing, D, _resolve_optional_arena, double_level, hold_input_on_death, recording_context  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd  # noqa: E402
 import movers_load  # noqa: E402
+import powerup_load  # noqa: E402
 
 WALL_TOL_WU = 0.05
 JUMP_WU = 1.5
@@ -86,20 +87,28 @@ def main() -> None:
             continue
         ctx = recording_context(ticks, ad)
         grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
-        sim = SimCore(consts, json.dumps(ad), 0, 6, powerups_enabled=recording_powerups(ticks), merged_dash_slash=False)
+        sim = SimCore(consts, json.dumps(ad), 0, 6, powerups_enabled=recording_powerups(ticks) or powerup_load.used(ticks), merged_dash_slash=False)
         no_sim_books(sim)
         homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
         sim.clamp_move = False  # the game's bots push the stick past 1
         sim.press_gate = False  # dash / attack are injected on the tick the recording accepted them
-        for i in range(max(grant_i, 0), len(ticks) - a.n - 1, a.stride):
+        has_powers = powerup_load.used(ticks)
+        ended: tuple[int, bool] | None = None  # tick index the last window reached, and whether it was clean
+        for i in powerup_load.starts(ticks, range(max(grant_i, 0), len(ticks) - a.n - 1, a.stride), a.n):
             t0 = ticks[i]
             if t0.get("game_state") != "Playing" or not any(p["state"] == "Alive" for p in t0["players"]):
                 continue
             if a.steady >= 0 and sum(t.get("update_count", 1) != 1 for t in ticks[i + 1 : i + a.n + 1]) > a.steady:
                 continue
-            disc_slots = {rid: slot for slot, rid, _ in load_window_state(sim, t0, ad, ticks, i, ctx)}
+            if has_powers and not powerup_load.cells_known(ended, ticks, i):
+                continue
+            cells = sim.get_cells() if ended == (i, True) else []
+            loaded = load_window_state(sim, t0, ad, ticks, i, ctx)
+            disc_slots = {rid: slot for slot, rid, _ in loaded}
             movers_load.load(sim, t0, ad, disc_slots, ticks[i - 1] if i > 0 else None)
+            if has_powers:
+                powerup_load.load(sim, t0, loaded, cells)
             snap = sim.get_snapshot()
             # sim wall j <-> recorded wall: nearest at window start
             rw0 = real_walls(t0, ad)
@@ -134,9 +143,13 @@ def main() -> None:
                 if "triggers" in b or "disc_fixed_order" in b:
                     pairs_pre, _ = match_discs(pa.get("discs", []), snap_pre["boomerangs"], ad, owner_slots(pa))
                     apply_recorded_callback_order(sim, b, {int(r["id"]): int(s["id"]) for r, s in pairs_pre}, ad)
+                if has_powers:
+                    powerup_load.feed(sim, pa, b, act)
                 sim.step(act)
                 adopt_bot_throws(sim, pa, b, ids_before, ad)
                 snap = sim.get_snapshot()
+                if has_powers:
+                    powerup_load.adopt_minis(sim, pa, b, snap["boomerangs"], lambda v: unity_vec_to_arena(v[0], v[1], ad, scale=1 / D))
                 bad_movers = movers_load.compare(snap, b, ad)
                 if a.watch:
                     ws, wf, w0, w1 = a.watch.split(":")
@@ -309,6 +322,7 @@ def main() -> None:
                 prev_sim = {p["id"]: (p["x"], p["y"]) for p in snap["players"]}
                 if found:
                     break  # first divergence only: after it the worlds differ anyway
+            ended = (i + a.n, not found)
             if not found:
                 clean += 1
                 continue

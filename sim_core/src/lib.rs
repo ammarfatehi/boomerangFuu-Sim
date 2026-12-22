@@ -285,6 +285,11 @@ impl SimCore {
             pd.set_item("active_powerups", p.pw_active_names())?;
             pd.set_item("reverse_inputs_s", if p.pw.has(crate::sim::powerups::pt::REVERSE_INPUTS) { p.pw.timer.max(0.0) } else { 0.0 })?;
             pd.set_item("kills", p.kills)?;
+            // Slime / freeze (SlimeDisc), powerups_disc.rs
+            pd.set_item("slimed", p.pw.ice.slimed)?;
+            pd.set_item("frozen", p.pw.ice.frozen)?;
+            pd.set_item("frozen_s", if p.pw.ice.frozen { (7.0 - p.pw.ice.freeze_timer).max(0.0) } else { 0.0 })?;
+            pd.set_item("on_fire", p.is_on_fire)?;
             players_list.append(pd)?;
         }
         frame.set_item("players", players_list)?;
@@ -366,6 +371,13 @@ impl SimCore {
                 0.0
             };
             bd.set_item("orbit_progress", orbit_progress)?;
+            // Disc powerups (powerups_disc.rs): Disc.movement by name, mini disc, discPowerup
+            bd.set_item("movement", SimWorld::pwd_movement_name(b))?;
+            bd.set_item("is_mini", b.is_mini)?;
+            bd.set_item("disc_powerups", crate::sim::powerups::pt_names_of_mask(b.dp.pw))?;
+            bd.set_item("drilling", b.dp.is_drilling)?;
+            bd.set_item("burning", b.is_burning)?;
+            bd.set_item("sliming", b.dp.is_sliming)?;
             booms_list.append(bd)?;
         }
         frame.set_item("boomerangs", booms_list)?;
@@ -387,6 +399,19 @@ impl SimCore {
         frame.set_item("powerups", powerups_list)?;
         // LevelManager.levelBoundaryOwner: who started a ShrinkingBounds shrink this round (kill credit).
         frame.set_item("boundary_owner", self.world.pm.boundary_owner)?;
+        // CellManager fire / ice cells: (x, y, type 1 fire 2 ice, remaining_s, owner or -1)
+        frame.set_item("cells", self.world.cells_list())?;
+        let ex_list = PyList::empty(py);
+        for ex in self.world.explosions.iter().filter(|e| e.active) {
+            let ed = PyDict::new(py);
+            ed.set_item("x", ex.x)?;
+            ed.set_item("y", ex.y)?;
+            ed.set_item("radius", ex.current_radius())?;
+            ed.set_item("kind", ["normal", "fire", "freeze"][ex.kind.min(2) as usize])?;
+            ed.set_item("owner_id", ex.owner_id)?;
+            ex_list.append(ed)?;
+        }
+        frame.set_item("explosions", ex_list)?;
 
         let broken_list = PyList::empty(py);
         for (i, &is_broken) in self.world.prop_broken.iter().enumerate() {
@@ -765,6 +790,15 @@ impl SimCore {
                 "is_on_fire" => p.is_on_fire = v.extract()?,
                 "burn_timer" => p.burn_timer = v.extract()?,
                 "burn_duration" => p.burn_duration = v.extract()?,
+                "slime_timing" => p.pw.ice.slime_timing = v.extract()?,
+                "slime_timer" => p.pw.ice.slime_timer = v.extract()?,
+                "slimed" => p.pw.ice.slimed = v.extract()?,
+                "frozen" => p.pw.ice.frozen = v.extract()?,
+                "freeze_timer" => p.pw.ice.freeze_timer = v.extract()?,
+                "chip_timer" => p.pw.ice.chip_timer = v.extract()?,
+                "minis_collected" => p.pw.ice.minis_collected = v.extract()?,
+                "minis_required" => p.pw.ice.minis_required = v.extract()?,
+                "force_teleport" => p.pw.ice.force_teleport = v.extract()?,
                 "fire_owner" => {
                     let ow: i32 = v.extract()?;
                     p.fire_owner = if ow >= 0 && (ow as usize) < NUM_PLAYERS {
@@ -1006,21 +1040,30 @@ impl SimCore {
 
     /// Parity harness: load active CellManager fire cells `[(x_pd, y_pd, remaining_s, owner_slot)]`.
     fn debug_set_fire_cells(&mut self, cells: Vec<(f32, f32, f32, i32)>) {
-        self.world.fire_cells.clear();
-        for (x, y, remaining, owner_slot) in cells {
-            if remaining > 0.0 {
-                self.world.fire_cells.push(crate::state::FireCell {
-                    x,
-                    y,
-                    remaining,
-                    owner_id: if owner_slot >= 0 && (owner_slot as usize) < NUM_PLAYERS {
-                        Some(owner_slot as u8)
-                    } else {
-                        None
-                    },
-                });
+        self.debug_set_cells(cells, 1);
+    }
+
+    /// Load CellManager cells of one type (1 = fire, 2 = ice), replacing the ones of that type:
+    /// `[(x_pd, y_pd, remaining_s, owner_slot)]`.
+    fn debug_set_cells(&mut self, cells: Vec<(f32, f32, f32, i32)>, cell_type: u8) {
+        let old: Vec<(f32, f32, u8, f32, i8)> = self.world.cells_list();
+        self.world.cells.clear();
+        for (x, y, ty, rem, ow) in old {
+            if ty != cell_type {
+                self.world.cells_load(ty, x, y, rem, if ow >= 0 { Some(ow as u8) } else { None });
             }
         }
+        for (x, y, remaining, owner_slot) in cells {
+            if remaining > 0.0 {
+                let ow = if owner_slot >= 0 && (owner_slot as usize) < NUM_PLAYERS { Some(owner_slot as u8) } else { None };
+                self.world.cells_load(cell_type, x, y, remaining, ow);
+            }
+        }
+    }
+
+    /// CellManager cells: `[(x_pd, y_pd, type (1 fire, 2 ice), remaining_s, owner_slot or -1)]`.
+    fn get_cells(&self) -> Vec<(f32, f32, u8, f32, i8)> {
+        self.world.cells_list()
     }
 
     /// Parity hook: read full player state dictionary (pd units).
@@ -1191,6 +1234,7 @@ impl SimCore {
                         "returning" => BoomerangState::Returning,
                         "free" => BoomerangState::Free,
                         "dropped" => BoomerangState::Dropped,
+                        "controlled" => BoomerangState::Controlled,
                         other => {
                             return Err(PyValueError::new_err(format!(
                                 "unknown boomerang state {other}"
@@ -1230,6 +1274,15 @@ impl SimCore {
                 "explosive" => b.explosive = v.extract()?,
                 "fuse_timer" => b.fuse_timer = v.extract()?,
                 "has_fire" => b.has_fire = v.extract()?,
+                "disc_powerup" => b.dp.pw = v.extract()?,
+                "can_be_controlled" => b.dp.can_be_controlled = v.extract()?,
+                "controlled_factor" => b.dp.controlled_factor = v.extract()?,
+                "is_drilling" => b.dp.is_drilling = v.extract()?,
+                "disable_drill_free" => b.dp.disable_drill_free = v.extract()?,
+                "is_burning" => b.is_burning = v.extract()?,
+                "is_sliming" => b.dp.is_sliming = v.extract()?,
+                "fire_distance" => b.fire_distance = v.extract()?,
+                "slime_distance" => b.dp.slime_distance = v.extract()?,
                 "parry_grace_timer" => b.parry_grace_timer = v.extract()?,
                 "orbit_timer" => b.orbit_timer = v.extract()?,
                 "orbit_is_charged" | "orbit_charged" => b.orbit_is_charged = v.extract()?,
@@ -1384,6 +1437,7 @@ impl SimCore {
             "Throwing" => BoomerangState::Throwing,
             "Returning" => BoomerangState::Returning,
             "Free" => BoomerangState::Free,
+            "Controlled" => BoomerangState::Controlled,
             "Dropped" => BoomerangState::Dropped,
             other => return Err(PyValueError::new_err(format!("unknown state {other}"))),
         };
@@ -1391,6 +1445,14 @@ impl SimCore {
         self.world.next_boomerang_id += 1;
         let d_scale = self.world.constants.meta.player_diameter_world_units.max(1e-3);
         let mut b = Boomerang::empty();
+        let old = &self.world.boomerangs[slot];
+        if old.active && old.owner_id as usize == owner_id {
+            // replacing a disc the owner just threw keeps the powers it left with
+            b.dp = old.dp;
+            b.explosive = old.explosive;
+            b.fuse_timer = old.fuse_timer;
+            b.has_fire = old.has_fire;
+        }
         b.active = true;
         b.id = id;
         b.owner_id = owner_id as u8;
@@ -1554,6 +1616,7 @@ impl SimCore {
             parry_grace_timer: 0.0,
             orbit_timer: 0.0,
             orbit_is_charged: false,
+            dp: Default::default(),
         };
         if self.world.players[owner_id].boomerangs_held > 0 {
             self.world.players[owner_id].boomerangs_held -= 1;

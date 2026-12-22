@@ -12,6 +12,7 @@ import os
 import struct
 from typing import Any
 
+import powerup_load
 from fullstate import FullState, of_class
 from training.bridge_obs import unity_pos_to_arena_pd, unity_vec_to_arena
 
@@ -121,7 +122,8 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
                 tiles.append((int(st), o[i]["warningTimer"] if st == 1 else o[i]["fallTimer"]))
             mv["fall"] = dict(active=bool(lv["isFallingApart"]), timer=lv["fallingApartTimer"], tiles=tiles)
         mv["pf"] = [{r: o[p][r] for r in (*PLAYER_FIELDS, *_PLAYER_LOAD) if r in o[p]} | {"_state": o[p]["actorState"]} if p in o else None for p in pids]
-        mv["df"] = {int(i): {r: d[r] for r in _DISC_LOAD} for i, d in of_class(o, "Disc").items() if d["_on"]}
+        mv["df"] = {int(i): {r: d[r] for r in _DISC_LOAD if r in d} for i, d in of_class(o, "Disc").items() if d["_on"]}
+        mv["rng"] = fs.row.get("rng")
         mv["late_af"] = [s for s, q in enumerate(t["players"]) if q.get("inp", {}).get("af") and fs.row["up"]
                          and not any(u[5][s] and int(u[5][s][2]) & 2 for u in fs.row["up"])]
         mv["mag"] = [math.hypot(*q["inputMove"]) if q else 0.0 for q in (o.get(p) for p in pids)]
@@ -206,10 +208,10 @@ PLAYER_FIELDS = {
 
 _PLAYER_LOAD = ("pushDuration", "pushDirection", "stunTimer", "pushStunDuration", "_isStunned", "stunnedDirection", "lastInputMove",
                 "lastRotation", "meleeTimer", "canUseTeleportal", "currentDashAmt", "_isAiming", "velocityStored", "killer", "killerTimer",
-                "fallTimer", "fallDuration", "justBecomeVulernable")
+                "fallTimer", "fallDuration", "justBecomeVulernable", *powerup_load.PLAYER_KEYS)
 _DISC_LOAD = ("_velocityStored", "freeStrength", "throwStrength", "throwTimer", "returnTimer", "returnDirection",
               "homingRadius", "canHome", "canBePickedUp", "canCollideWithOwner", "projectileStartedDropped", "wasJustDeflected",
-              "wasJustDeflectedTimer", "orbitTimer", "orbitIsCharged", "canUseTeleportal")
+              "wasJustDeflectedTimer", "orbitTimer", "orbitIsCharged", "canUseTeleportal", *powerup_load.DISC_KEYS)
 
 
 def load_exact(sim: Any, mv: dict[str, Any], ad: dict[str, Any], disc_slots: dict[int, int]) -> None:
@@ -258,7 +260,8 @@ def feed_stale_dirs(sim: Any, a: dict[str, Any], b: dict[str, Any], ad: dict[str
     """A pooled disc starts with the returnDirection of its previous flight: pass on that of each new disc."""
     if "_mv" not in b or "_mv" not in a:
         return
-    new = [i for i in b["_mv"]["df"] if i not in a["_mv"]["df"]]
+    minis = {int(d["id"]) for d in b.get("discs", []) if d.get("is_mini")}  # powerup_load.adopt_minis
+    new = [i for i in b["_mv"]["df"] if i not in a["_mv"]["df"] and i not in minis]
     own = {int(d["id"]): int(d.get("owner_id", -1)) for d in b.get("discs", [])}
     sim.debug_set_stale_return_dirs([tuple(unity_vec_to_arena(*b["_mv"]["df"][i]["returnDirection"], ad, scale=1.0))
                                      for i in sorted(new, key=lambda i: own.get(i, 99))])

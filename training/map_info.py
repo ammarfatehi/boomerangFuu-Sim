@@ -106,6 +106,9 @@ POWERUP_FLAGS: dict[str, int] = {
 }
 
 
+_CELL_KINDS = {1: "fire", 2: "ice"}
+
+
 def _powerups_from_sim_snapshot(snap: dict[str, Any]) -> dict[str, Any]:
     """Powerup state that obs v1/v2 do not carry: every player's active powerups (game names, pickup
     order first) and the books on the map. A book has no power until someone picks it up."""
@@ -120,11 +123,39 @@ def _powerups_from_sim_snapshot(snap: dict[str, Any]) -> dict[str, Any]:
                 "id": int(p["id"]),
                 "active": [str(n) for n in p.get("active_powerups", [])],
                 "reverse_inputs_s": float(p.get("reverse_inputs_s", 0.0)),
+                # SlimeDisc: iced over (cannot move; dash / attack presses chip the ice) and how
+                # long until it thaws; slimed = walked through ice lately, the next touch freezes
+                "frozen_s": float(p.get("frozen_s", 0.0)),
+                "slimed": bool(p.get("slimed", False)),
+                "on_fire": bool(p.get("on_fire", False)),
             }
             for p in snap.get("players", [])
         ],
         # who started a ShrinkingBounds shrink this round: unclaimed deaths are credited to them
         "boundary_owner": snap.get("boundary_owner"),
+        # burning / iced floor cells (1.2 wu grid): a player within one cell (plus shape) of one
+        # catches fire or slides / freezes
+        "cells": [
+            {
+                "x": float(c[0]),
+                "y": float(c[1]),
+                "kind": _CELL_KINDS.get(int(c[2]), "fire"),
+                "remaining_s": float(c[3]),
+                "owner": int(c[4]) if int(c[4]) >= 0 else None,
+            }
+            for c in snap.get("cells", [])
+        ],
+        # what each disc in the air carries; same order as the snapshot's boomerangs
+        "discs": [
+            {
+                "owner": int(b.get("owner_id", -1)),
+                "is_mini": bool(b.get("is_mini", False)),
+                "movement": str(b.get("movement", "")),
+                "powerups": [str(n) for n in b.get("disc_powerups", [])],
+                "drilling": bool(b.get("drilling", False)),
+            }
+            for b in snap.get("boomerangs", [])
+        ],
     }
 
 
@@ -142,8 +173,41 @@ def _powerups_from_bridge_tick(tick_msg: dict[str, Any], converter: Any) -> dict
             "active": [n for n, bit in POWERUP_FLAGS.items() if mask & bit],
             # the bridge does not send Player.powerupTimer; 0 unless the flag is up
             "reverse_inputs_s": 6.0 if mask & POWERUP_FLAGS["ReverseInputs"] else 0.0,
+            # frozen shows as Actor.drag == 2 (the bridge sends no freeze timer: 7 s assumed);
+            # the slimed flag is not sent
+            "frozen_s": 7.0 if abs(float(p.get("drag", 0.0)) - 2.0) < 1e-6 else 0.0,
+            "slimed": False,
+            "on_fire": bool(p.get("is_on_fire", False)),
         })
-    return {"books": books, "players": players, "boundary_owner": None}
+    # discs and cells name their owner by Unity playerID, players by slot
+    pid_to_slot = {
+        int(p["id"]): int(p.get("slot", i))
+        for i, p in enumerate(tick_msg.get("players") or [])
+        if p.get("id") is not None
+    }
+    cells = []
+    for c in tick_msg.get("fire_cells") or []:  # ice cells are not sent by the bridge
+        pos = c.get("pos", (0.0, 0.0))
+        x, y = converter._to_arena_pos(float(pos[0]), float(pos[1]), False)
+        owner = c.get("owner_id")
+        cells.append({
+            "x": x,
+            "y": y,
+            "kind": "fire",
+            "remaining_s": float(c.get("remaining", 0.0)),
+            "owner": pid_to_slot.get(int(owner)) if owner is not None else None,
+        })
+    discs = []
+    for d in tick_msg.get("discs") or []:
+        mask = int(d.get("disc_powerup_mask", 0))  # not sent by today's bridge: stays empty
+        discs.append({
+            "owner": pid_to_slot.get(int(d.get("owner_id", -1)), -1),
+            "is_mini": bool(d.get("is_mini", False)),
+            "movement": str(d.get("movement", "")),
+            "powerups": [n for n, bit in POWERUP_FLAGS.items() if mask & bit],
+            "drilling": bool(d.get("is_drilling", False)),
+        })
+    return {"books": books, "players": players, "boundary_owner": None, "cells": cells, "discs": discs}
 
 
 def map_state_from_sim_snapshot(snap: dict[str, Any], map_info: dict[str, Any]) -> dict[str, Any]:

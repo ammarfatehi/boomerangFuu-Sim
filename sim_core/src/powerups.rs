@@ -201,6 +201,8 @@ pub struct PlayerPowerups {
     /// ReverseInputs as of this player's last FixedUpdate: Actor.inputMove keeps the sign it got
     /// there (Player.cs:1106, 1327-1331), which is what the next Update's dash / aim read.
     pub rev_prev: bool,
+    /// Slime / freeze state and mini-disc counters (powerups_disc.rs).
+    pub ice: super::powerups_disc::PlayerIce,
     /// Last synced values of the legacy mirror fields (Shield, MoveFaster, ExtraDisc, Explosive,
     /// DashThroughWalls, Fire), so a direct write to them by older code is noticed and adopted.
     seen: [bool; 6],
@@ -688,6 +690,7 @@ impl SimWorld {
                 self.players[i].pw_run_reverse_timer(update_dt);
             }
         }
+        self.pwd_update_phase(update_dt);
         if !self.powerups_enabled {
             return;
         }
@@ -803,9 +806,19 @@ impl SimWorld {
         let d = self.world_scale();
         let who = self.pw_player_with_most_powerups();
         let (cax, cay) = self.pw_box_center_arena_wu();
-        let wx = self.players[who].x * d + cax;
-        let wy = self.players[who].y * d + cay;
-        let mag = (wx * wx + wy * wy).sqrt();
+        // transform.position in an Update is the InterpolatedTransform pose, and `.normalized`
+        // is 3-D with the player at z = -0.25 (full-state recordings: 7 round-start books to
+        // 3e-6 wu with z, 5e-4..2e-3 without; a mid-round book sits at lerp factor 0.57).
+        let p = &self.players[who];
+        let (ix, iy) = if self.interp_factor < 1.0 {
+            let a = self.interp_factor.clamp(0.0, 1.0);
+            (p.prev_x + (p.x - p.prev_x) * a, p.prev_y + (p.y - p.prev_y) * a)
+        } else {
+            (p.x, p.y)
+        };
+        let wx = ix * d + cax;
+        let wy = iy * d + cay;
+        let mag = (wx * wx + wy * wy + 0.25 * 0.25).sqrt();
         let (vx, vy) = if mag > 1e-5 { (-wx / mag, -wy / mag) } else { (0.0, 0.0) };
         let lb = self.live_bounds.clone();
         let (size_x, size_y) = (lb.width() * d, lb.height() * d);
@@ -967,6 +980,7 @@ impl SimWorld {
     /// Player.Die: StopTemporaryPowerups (Player.cs:3504).
     pub fn pw_on_death(&mut self, victim_idx: usize) {
         self.players[victim_idx].pw_stop_temporary();
+        self.pwd_on_death(victim_idx);
     }
 
     /// Player.CalculateWalk (Player.cs:1325-1333) flips Actor.inputMove in FixedUpdate.
@@ -982,7 +996,10 @@ impl SimWorld {
 
     /// Update-phase readers of Actor.inputMove (dash direction, aim) see the value the previous
     /// FixedUpdate left there.
-    pub fn pw_update_act(&self, idx: usize, mut act: ParsedAction) -> ParsedAction {
+    pub fn pw_update_act(&mut self, idx: usize, mut act: ParsedAction) -> ParsedAction {
+        // PlayerInput.inputMove (raw stick): what a controlled disc follows
+        self.players[idx].pw.ice.in_x = act.move_x;
+        self.players[idx].pw.ice.in_y = act.move_y;
         if self.players[idx].pw.rev_prev {
             act.move_x = -act.move_x;
             act.move_y = -act.move_y;
