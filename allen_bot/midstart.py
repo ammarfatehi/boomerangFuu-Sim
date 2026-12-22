@@ -108,6 +108,8 @@ class MidStarts:
             for s, (kind, state) in m["bots"].items():
                 env.mick.new_round(e, s, kind)
                 b = env.mick.bots[(e, s)]
+                for k in [k for k in vars(b) if k not in _BOT_SKIP and k not in state]:
+                    delattr(b, k)  # set later in that bot's life than the saved moment
                 for k, v in state.items():
                     setattr(b, k, _copy(v))
 
