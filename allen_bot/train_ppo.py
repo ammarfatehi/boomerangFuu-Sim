@@ -115,6 +115,7 @@ def ppo_update(
     route_throw_far: float = 0.0,
     b_temp: torch.Tensor | None = None,
     b_decided: torch.Tensor | None = None,
+    button_ent: float = 1.0,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
@@ -167,7 +168,7 @@ def ppo_update(
                 if temp_a is not None:  # D87: same temperature as when these actions were sampled, so ratios start at 1
                     logits = [lg / temp_a[idx][:, None] for lg in logits]
                 dists = [torch.distributions.Categorical(logits=lg) for lg in logits]
-                new_logp, entropy = joint_logp_entropy(dists, mb_act, dec_a[idx] if dec_a is not None else None)
+                new_logp, entropy = joint_logp_entropy(dists, mb_act, dec_a[idx] if dec_a is not None else None, button_ent)
 
                 logratio = new_logp - mb_old_logp
                 ratio = logratio.exp()
@@ -457,6 +458,9 @@ def main() -> None:
                     help="D87: how often each kind of moment is drawn: before a death, before a parry, after a parry")
     ap.add_argument("--move-hold", type=int, default=None,
                     help="D88: hold each walking direction for N decisions (33 ms each); buttons stay free. Saved in the checkpoint")
+    ap.add_argument("--ent-buttons", type=float, default=None,
+                    help="D90: exploration bonus for throw / dash / slash only (default: same as --ent, which must be > 0). At 0.01 it "
+                         "props up ~3 pointless slashes a round, each a 0.66 s lockout")
     ap.add_argument("--attn", type=int, default=None,
                     help="D89: N transformer blocks in which me, the enemies and the discs attend to each other (default 0, or as in --init)")
     ap.add_argument("--no-history", action="store_true", help="D88 experiment: hide the older frames from the actor (timers stay)")
@@ -866,6 +870,7 @@ def main() -> None:
                 minibatch_size=args.minibatch_size,
                 clip_coef=args.clip_coef,
                 ent_coef=args.ent,
+                button_ent=1.0 if args.ent_buttons is None else args.ent_buttons / args.ent,
                 max_grad_norm=args.max_grad_norm,
                 target_kl=args.target_kl,
                 route_bc=args.route_bc,

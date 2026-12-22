@@ -147,12 +147,13 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
     }
 
 
-def joint_logp_entropy(dists: list, action: torch.Tensor, decided: torch.Tensor | None = None):
-    """Log-prob and entropy of one decision; the direction (head 0) only counts where it was chosen."""
+def joint_logp_entropy(dists: list, action: torch.Tensor, decided: torch.Tensor | None = None, button_ent: float = 1.0):
+    """Log-prob and entropy of one decision; the direction (head 0) only counts where it was chosen. button_ent (D90):
+    weight of the throw / dash / slash entropies next to the direction's."""
     lp, en = [d.log_prob(action[:, i]) for i, d in enumerate(dists)], [d.entropy() for d in dists]
     if decided is not None:
         lp[0], en[0] = lp[0] * decided, en[0] * decided
-    return sum(lp), sum(en)
+    return sum(lp), en[0] + button_ent * sum(en[1:])
 
 
 def history_inputs() -> np.ndarray:

@@ -111,3 +111,14 @@ def test_oracle_cannot_be_deployed(tmp_path):
     torch.save(p.state_dict(), tmp_path / "o.pt")
     with pytest.raises(ValueError, match="oracle"):
         export(str(tmp_path / "o.pt"), str(tmp_path / "o.npz"))
+
+
+def test_button_entropy_weight_leaves_direction_and_logp_alone():
+    from torch.distributions import Categorical
+    from allen_bot.policy import joint_logp_entropy
+
+    torch.manual_seed(0)
+    d = [Categorical(logits=torch.randn(5, n)) for n in (17, 2, 2, 2)]
+    a = torch.stack([x.sample() for x in d], -1)
+    (l1, e1), (l0, e0) = joint_logp_entropy(d, a), joint_logp_entropy(d, a, button_ent=0.0)
+    assert torch.equal(l1, l0) and torch.allclose(e0, d[0].entropy()) and torch.allclose(e1, sum(x.entropy() for x in d))
