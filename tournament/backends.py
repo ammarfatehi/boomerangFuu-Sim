@@ -96,6 +96,7 @@ class SimBackend:
                 "record_replay": self.record_replays,
                 "spawn_jitter": self.spawn_jitter,
                 "absent_seats": list(absent),
+                "shield_seats": scorer.shielded_seats() if scorer is not None else [],
                 "round_end_delay_s": 1.45,  # the game ends a round 1.45 s after the last death
             },
         )

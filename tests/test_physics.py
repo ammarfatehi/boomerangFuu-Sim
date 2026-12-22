@@ -59,6 +59,8 @@ def test_real_movement_unarmed_boost_and_charge_foot_plant() -> None:
     sim.debug_set_player_pose(0, -10.0, 0.0, 0.0)
     sim.debug_set_player_pose(1, -10.0, -2.5, 0.0)
     sim.debug_spawn_boomerang(1, 0.0, -2.5, 0.0, 0.0, False)
+    # Player.IsDisarmed is set when the own disc goes freeform (Disc.StartFreeform), not by empty hands
+    sim.debug_set_player_fields(1, {"disarmed": True})
 
     # Walk east for 25 ticks -> unarmed player should run ~15% faster than armed player
     act = _zero_actions()

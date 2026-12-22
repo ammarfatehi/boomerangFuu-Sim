@@ -169,7 +169,11 @@
       ],
       "tag": "crate",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pivot": [
+        -3.679657123862876,
+        -6.117571436636606
+      ]
     },
     {
       "type": "polygon",

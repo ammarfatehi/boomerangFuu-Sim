@@ -31,6 +31,7 @@ from training.bridge_obs import (
     unity_pos_to_arena_pd,
     unity_vec_to_arena,
 )
+from training.live_geometry import rest_pos, wall_center  # noqa: E402
 
 D = 1.7556  # real units per player diameter
 DT = 0.016666  # exact TimeManager.asset Fixed Timestep
@@ -71,8 +72,8 @@ def double_level(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -> boo
     t0 = next((t for t in ticks if t.get("moving_obstacles")), None)
     if t0 is None or not mws:
         return False
-    for mw, mo in zip(mws, t0["moving_obstacles"]):
-        x, y = unity_pos_to_arena_pd(float(mo["pos"][0]), float(mo["pos"][1]), arena_dict, wu_per_pd=D)
+    for k, (mw, mo) in enumerate(zip(mws, t0["moving_obstacles"])):
+        x, y = wall_center(arena_dict, k, *unity_pos_to_arena_pd(float(mo["pos"][0]), float(mo["pos"][1]), arena_dict, wu_per_pd=D))
         p0 = mw["positions"][0]
         if math.hypot(x - p0["x"], y - p0["y"]) > 0.05:
             return True
@@ -105,8 +106,30 @@ def mark_throw_sources(ticks: list[dict[str, Any]]) -> None:
                 continue
             rvx, rvy = d["vel"][0] - q["vel"][0], d["vel"][1] - q["vel"][1]
             rl = math.hypot(rvx, rvy)
+            sp, f = d.get("spawn_pos"), d.get("spawn_interp_factor")
+            z = {int(x["id"]): x for x in ticks[j - 2].get("players", []) if "id" in x}.get(int(d["owner_id"])) if j > 1 else None
+            if sp and f is not None and z is not None:
+                # The disc spawns straight ahead of the drawn player. A throw_dir far off that line is
+                # a bounce off a wall right in front of the player (r70_LevelHenge t600).
+                ox, oy = (sp[k] - z["pos"][k] - (q["pos"][k] - z["pos"][k]) * f for k in (0, 1))
+                if ox * td[0] + oy * td[1] < 0.5 * math.hypot(ox, oy):
+                    continue
+                step = math.dist(d["pos"], sp)
+                if int(d.get("fixed_steps", 1)) == 1 and step < 0.5 * math.hypot(*d["vel"]) * 0.016666:
+                    continue  # stopped by a wall in its first step (r44_LevelFalling t399)
             if rl > 1e-6 and (rvx * td[0] + rvy * td[1]) / rl > 0.98:  # not reflected on its first tick
                 p["_launch_dir"] = (float(td[0]), float(td[1]))
+
+
+def seed_slash_disc_touch(sim: SimCore, prev_players: dict[int, dict], prev_discs: dict[int, dict], disc_ids: dict[int, int]) -> None:
+    """Mark the discs (sim slot -> recorded id) already inside each MeleeCollider one tick before the load."""
+    for s, p in prev_players.items():
+        if p.get("state") != "Alive" or not p.get("is_attacking") or float(p.get("melee_timer", 0.0)) <= 0.0 or p.get("is_disarming"):
+            continue
+        mask = sum(1 << slot for slot, did in disc_ids.items()
+                   if did in prev_discs and _melee_gap(p, tuple(map(float, prev_discs[did]["pos"][:2]))) <= 0.7125)
+        if mask:
+            sim.debug_set_player_fields(s, {"slash_disc_touch_mask": mask})
 
 
 def apply_broken_props(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str, Any]) -> None:
@@ -115,7 +138,7 @@ def apply_broken_props(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
     props = arena_dict.get("breakable_props", [])
     ids = []
     for bp in tick.get("broken_props", []) or []:
-        x, y = unity_pos_to_arena_pd(float(bp["pos"][0]), float(bp["pos"][1]), arena_dict, wu_per_pd=D)
+        x, y = rest_pos(arena_dict, bp, lambda u, v: unity_pos_to_arena_pd(u, v, arena_dict, wu_per_pd=D))
         best = None
         for pr in props:
             sh = pr["shape"]
@@ -144,8 +167,8 @@ def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
         sim.debug_set_keeper_time(float(tick["keeper_time_est"]))
     stops = sim.debug_moving_wall_positions()
     used: set[int] = set()
-    for mo in rec:
-        x, y = unity_pos_to_arena_pd(float(mo["pos"][0]), float(mo["pos"][1]), arena_dict, wu_per_pd=D)
+    for k, mo in enumerate(rec):
+        x, y = wall_center(arena_dict, k, *unity_pos_to_arena_pd(float(mo["pos"][0]), float(mo["pos"][1]), arena_dict, wu_per_pd=D))
         best = None
         for i, st in enumerate(stops):
             if i in used or not st:
@@ -314,12 +337,16 @@ def stun_fields(p: dict[str, Any], left: float) -> dict[str, Any]:
     timer already reached the duration (IsStunned clears on the next Update). Recordings without
     push_stun_duration fall back to the recorded flag's remaining run."""
     if p.get("is_stunned") and "push_stun_duration" in p and "stun_timer" in p:
-        r = float(p["push_stun_duration"]) - float(p["stun_timer"])
-        return {"stun_timer": r, "stun_over": False} if r > 0.0 else {"stun_timer": 1e-7, "stun_over": True}
+        return {"stun_clock": (float(p["stun_timer"]), float(p["push_stun_duration"]))}
+    if p.get("is_stunned") and "stun_timer" in p and _rounded(float(p["stun_timer"])) and float(p["stun_timer"]) > 0.0:
+        # Dec 12: no frame times, so the sim counts 60 fps frames by the game's rule, where the flag goes
+        # one frame after the timer fills up. `left` runs until the flag goes.
+        left -= DT
+        return {"stun_timer": max(left, 1e-7), "stun_over": left <= 0.0}
     return {"stun_timer": left, "stun_over": False}
 
 
-DISC_STATES = ("Throwing", "Returning", "Free", "Dropped")
+DISC_STATES = ("Throwing", "Returning", "Free", "Dropped", "Controlled")
 DISC_THROW_FORCE = 190.0 / D
 WALK, UNARMED, DRAG_K = 200.0, 230.0, 1.0 - 11.0 * DT
 
@@ -562,6 +589,13 @@ def estimate_keeper_time(ticks: list[dict[str, Any]]) -> None:
         t["keeper_time_est"] = best
 
 
+def no_sim_books(sim: SimCore) -> SimCore:
+    """Window replays load each player's powerups from the recording; the sim must not add books of
+    its own (its spawner follows the game's rule and would put one near the players right away)."""
+    sim.set_powerup_state_json(json.dumps({"persist": False, "available": []}))
+    return sim
+
+
 def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -> RecordingContext:
     # Game timers that are counted in Update (frame time) or count UP don't map onto
     # sim_core's count-down timers; derive the remaining time by look-ahead instead.
@@ -586,13 +620,22 @@ def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -
                 and math.dist(q["pos"], d["pos"]) < 5.0
             })
             defl_start[(ti_, int(d["id"]))] = (ti_, who)
-    # Disc wasJustDeflected: remaining time = how long the recorded flag stays on (look-ahead).
+    # Disc wasJustDeflectedTimer (Projectile.Update): from the record where the flag is seen to go off when the
+    # disc is still there, else 0.15 s minus the frame times since the deflection.
     defl_left: dict[tuple[int, int], float] = {}
-    for ti_ in range(len(ticks) - 1, -1, -1):
-        for d in ticks[ti_].get("discs", []):
-            if d.get("just_deflected"):
-                nxt = defl_left.get((ti_ + 1, int(d["id"])), 0.0)
-                defl_left[(ti_, int(d["id"]))] = nxt + DT
+    upd_ = [float(tk.get("update_dt_sum", 1.0 / 60.0)) for tk in ticks]
+    on_ = [{int(d["id"]): bool(d.get("just_deflected")) for d in tk.get("discs", [])} for tk in ticks]
+    for (ti_, did), (t0, _) in defl_start.items():
+        end = ti_ + 1
+        while end < len(ticks) and on_[end].get(did):
+            end += 1
+        if end < len(ticks) and did in on_[end]:
+            defl_left[(ti_, did)] = sum(upd_[ti_ + 1 : end]) - 0.5 / 60.0 if end > ti_ + 1 else 0.0
+            continue
+        # A parry comes from a trigger callback, ahead of that frame's Update; a disc clash from Disc.FixedUpdate, after it.
+        clash = any(t.get("ph") == "D" and t.get("bt") == "Disc" and t.get("a") == did for t in ticks[t0].get("triggers") or [])
+        first = t0 + 1 if clash or not defl_start[(ti_, did)][1] else t0
+        defl_left[(ti_, did)] = max(0.15 - sum(upd_[first : ti_ + 1]), 0.0)
 
     # Dash start (pos, pre-dash velocity) for each dashing tick: the game decides
     # stopDashOnHazards from these in Dash().
@@ -840,6 +883,7 @@ def apply_recorded_callback_order(
     sim: Any,
     b: dict[str, Any],
     rec_id_to_sim_id: dict[int, int] | None = None,
+    arena_dict: dict[str, Any] | None = None,
 ) -> None:
     """When a recording logs Box2D trigger callback order (`triggers`) and/or `disc_fixed_order`,
     replay that exact execution order in the upcoming `sim.step()` (no-op on older recordings)."""
@@ -852,17 +896,45 @@ def apply_recorded_callback_order(
     parry_before_slash_mask = 0
     slash_before_parry_mask = 0
     switch_after_clash_mask = 0
+    parry_before_dmg_mask = 0
+    catch_before_parry_mask = 0
+    catch_before_death_mask = 0
+    charge_before_parry_mask = 0
     if trigs:
         f_trigs = [t for t in trigs if t.get("ph") == "F"]
+        kinds = {("melee", "ShieldCollider"): 0, ("melee", "Disc"): 1, ("melee", "MeleeCollider"): 2, ("shield", "MeleeCollider"): 3,
+                 ("melee", "InteractiveObstacle"): 4}
+        contacts = [(kinds[key], int(t["a"]), 255 if key[1] in ("Disc", "InteractiveObstacle") else int(t["b"])) for t in f_trigs
+                    if (key := (t.get("k"), t.get("bt"))) in kinds and 0 <= int(t.get("a", -1)) < 6]
+        # A parried disc's collider comes back after 0.02 s of wall-clock time (Projectile.cs:700), i.e.
+        # on the 2nd or 3rd physics step after the parry depending on the PC, not on the game state.
+        for t in f_trigs:
+            did = t.get("b") if t.get("bt") == "Disc" else t.get("a") if t.get("k") == "proj" else None
+            sid = (rec_id_to_sim_id or {}).get(int(did)) if did is not None else None
+            if sid is not None and t.get("bt") != "MeleeCollider" and t.get("k") != "melee":
+                sim.debug_disc_collider_back(sid)
+        if len(contacts) > 1 and hasattr(sim, "debug_set_contact_order"):
+            sim.debug_set_contact_order([c for c in contacts if 0 <= c[2] < 256])
+        if arena_dict is not None and hasattr(sim, "debug_set_prop_hint"):
+            for q in b.get("players", []):
+                s_ = int(q["slot"])
+                if q.get("push_dir") and any(c[0] == 4 and c[1] == s_ for c in contacts):
+                    sim.debug_set_prop_hint(s_, *unity_vec_to_arena(float(q["push_dir"][0]), float(q["push_dir"][1]), arena_dict, scale=1.0))
+        # The sword on an invulnerable player's DamageCollider ends the lunge without the speed cut (Actor.cs:1843), so a
+        # switch touched after it bounces the player at full speed (r69_LevelMaze t939).
         # Player.FlipSwitch adds its bounce to the current velocity and the clash / shield recoil
         # zeroes it (Actor.cs:1908), so their order decides whether the bounce survives. A disc
         # parry likewise overwrites the velocity (Actor.cs:1892): FlipSwitch after it adds
         # Reflect(1.5 v) to the parry bounce (13_r37_LevelMaze t103, 13_r10_LevelMaze(001832) t186).
+        # A player whose shield was hit this step only became invulnerable by it (r68_LevelMaze t1969).
+        vulnerable = {int(p.get("slot", -1)) for p in b.get("players", []) if not p.get("is_invulnerable")}
+        vulnerable |= {int(t.get("a", -1)) for t in f_trigs if t.get("k") == "shield"}
         for att in range(6):
             mine = [(idx, t.get("bt")) for idx, t in enumerate(f_trigs)
                     if t.get("k") == "melee" and int(t.get("a", -1)) == att]
             first_sw = next((idx for idx, bt in mine if bt == "Switch"), None)
-            first_clash = next((idx for idx, bt in mine if bt in ("MeleeCollider", "ShieldCollider", "Disc")), None)
+            first_clash = next((idx for idx, bt in mine if bt in ("MeleeCollider", "ShieldCollider", "Disc")
+                                or bt == "DamageCollider" and int(f_trigs[idx].get("b", -1)) not in vulnerable), None)
             if first_sw is not None and first_clash is not None and first_clash < first_sw:
                 switch_after_clash_mask |= 1 << att
         seen_att: list[int] = []
@@ -877,7 +949,22 @@ def apply_recorded_callback_order(
                     seen_att.append(s)
             player_order = seen_att
 
+        for n, t in enumerate(f_trigs):
+            if t.get("k") == "melee" and t.get("bt") == "Disc" and 0 <= int(t.get("a", -1)) < 6 and any(
+                    u.get("k") == "proj" and u.get("bt") == "MeleeCollider" and u.get("a") == t.get("b") and u.get("b") == t["a"] for u in f_trigs[:n]):
+                charge_before_parry_mask |= 1 << int(t["a"])
+            if t.get("k") == "die" and t.get("bt") == "melee" and 0 <= int(t.get("a", -1)) < 6 and any(
+                    u.get("k") == "pickup" and u.get("bt") == "Disc" and u.get("a") == t["a"] for u in f_trigs[:n]):
+                catch_before_death_mask |= 1 << int(t["a"])
+        seq = [(t.get("k"), int(t.get("a", -1)), t.get("b")) for t in f_trigs if t.get("bt") == "Disc"]
         for att in range(6):
+            if any(k == "melee" and a == att and ("dmg", att, d) in seq[n:] for n, (k, a, d) in enumerate(seq)):
+                parry_before_dmg_mask |= 1 << att
+            # The shield's touch makes a disc catchable, and its owner took it before the sword did (r69_LevelWheel t118).
+            if any(k == "shield" and a == att and any(("pickup", o, d) in seq[n:m] for o in range(6) if o != att)
+                   for m, (k2, a2, d2) in enumerate(seq) if (k2, a2) == ("melee", att)
+                   for n, (k, a, d) in enumerate(seq[:m]) if d == d2):
+                catch_before_parry_mask |= 1 << att
             first_proj_mc = next(
                 (idx for idx, t in enumerate(f_trigs)
                  if t.get("k") == "proj" and t.get("bt") == "MeleeCollider" and int(t.get("b", -1)) == att),
@@ -896,9 +983,9 @@ def apply_recorded_callback_order(
             if first_dmg_mc is not None:
                 if first_proj_mc is not None and first_proj_mc < first_dmg_mc:
                     parry_before_slash_mask |= 1 << att
-                elif (first_proj_mc is not None and first_dmg_mc < first_proj_mc) or (
-                    first_dmg_disc is not None and first_dmg_mc < first_dmg_disc
-                ):
+                elif first_dmg_disc is not None and first_dmg_disc < first_dmg_mc:
+                    pass  # the disc reached the slasher first: its owner may already be spared (Actor.cs:1639)
+                elif first_proj_mc is not None or first_dmg_disc is not None:
                     slash_before_parry_mask |= 1 << att
 
     disc_order: list[int] | None = None
@@ -908,9 +995,10 @@ def apply_recorded_callback_order(
             disc_order = mapped
 
     if (player_order is not None or parry_before_slash_mask or slash_before_parry_mask or disc_order is not None
-            or switch_after_clash_mask):
+            or switch_after_clash_mask or parry_before_dmg_mask or catch_before_parry_mask
+            or catch_before_death_mask or charge_before_parry_mask):
         sim.debug_set_callback_order(player_order, parry_before_slash_mask, slash_before_parry_mask, disc_order,
-                                     switch_after_clash_mask)
+                                     switch_after_clash_mask, parry_before_dmg_mask, catch_before_parry_mask, catch_before_death_mask, charge_before_parry_mask)
 
 
 def pose_switch_mask(sim: Any, ticks: list[dict[str, Any]], ti: int, slot: int, arena_dict: dict[str, Any]) -> int:
@@ -1005,6 +1093,14 @@ def _rounded(v: float) -> bool:
 _START_TIMERS = (("lunge_lock_timer", 0.5), ("lunge_cd", 0.5), ("melee_timer", 0.2))
 _UPDATE_TIMERS = (("aim_timer", 1.0), ("attack_cd", -1.0), ("lunge_cd", -1.0), ("lunge_lock_timer", -1.0),
                   ("stun_timer", 1.0), ("melee_timer", -1.0))
+
+
+def shield_touch_mask(disc: dict[str, Any] | None, players: dict[int, dict[str, Any]]) -> int:
+    """Shielded players this disc's trigger touched in the physics step after the given record."""
+    if disc is None or disc.get("movement") not in ("Throwing", "Returning", "Free"):
+        return 0
+    return sum(1 << s for s, p in players.items() if 0 <= s < 6 and p.get("state") == "Alive" and p.get("is_shielded")
+               and math.dist(disc["pos"][:2], p["pos"][:2]) <= 1.862 + 0.7125)
 
 
 def set_step_timing(sim: Any, pa: dict[str, Any], b: dict[str, Any]) -> None:
@@ -1176,6 +1272,8 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
         fields["charging"] = bool(pa["is_aiming"])
     if "aim_timer" in pa:
         fields["charge_timer"] = float(pa["aim_timer"])
+    inp = pa.get("inp", {})
+    fields["fixed_move"] = unity_vec_to_arena(float(inp.get("mx", 0.0)), float(inp.get("my", 0.0)), arena_dict, scale=1.0)
     if "last_input_move" in pa:
         lmx, lmy = unity_vec_to_arena(
             float(pa["last_input_move"][0]), float(pa["last_input_move"][1]), arena_dict, scale=1.0
@@ -1200,6 +1298,16 @@ def load_player(sim: SimCore, ctx: RecordingContext, ticks: list[dict[str, Any]]
                     float(pa["pos"][1]) - float(pa["vel"][1]) * 0.016666, arena_dict, wu_per_pd=D)
                 sx, sy = unity_vec_to_arena(sd[0], sd[1], arena_dict, scale=1.0)
                 fields["prev_facing"] = math.atan2(sy, sx)
+            if "_carried" in pa:
+                # Where the moving floor had taken the player before their own move: the render interpolation
+                # only covers the own move (r2_LevelDrift t314 started 0.02 wu behind without this).
+                cx, cy = pa["_carried"][:2]
+                own = fields["prev_x"], fields["prev_y"]
+                carried = unity_pos_to_arena_pd(float(cx), float(cy), arena_dict, wu_per_pd=D)
+                if sd is not None:
+                    fields["prev_x"] += px0 - carried[0]
+                    fields["prev_y"] += py0 - carried[1]
+                fields["prev_ride"] = carried if sd is None else own
     if "is_out_of_bounds" in pa:
         if pa["is_out_of_bounds"]:
             oob_dur = float(pa.get("oob_duration", 3.0))
@@ -1269,6 +1377,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             arenas[arena] = arena_dict
             sims[arena] = SimCore(consts_text, json.dumps(arena_dict), 0, 6, merged_dash_slash=False)  # real game: separate dash / attack buttons
             sims[arena].debug_set_continue_after_done(True)
+            no_sim_books(sims[arena])
             sims[arena].press_gate = False  # dash / attack are injected on the tick the recording accepted them
         sim = sims[arena]
         arena_dict = arenas[arena]
@@ -1333,7 +1442,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                 mx, my = unity_vec_to_arena(float(inp.get("mx", 0.0)), float(inp.get("my", 0.0)), arena_dict, scale=1.0)
                 dash = 0.0
                 if pb.get("is_dashing") and not pa.get("is_dashing"):
-                    mx, my = unity_vec_to_arena(float(pb["dash_dir"][0]), float(pb["dash_dir"][1]), arena_dict, scale=1.0)
+                    sim.debug_set_player_fields(i, {"fixed_move": unity_vec_to_arena(float(pb["dash_dir"][0]), float(pb["dash_dir"][1]), arena_dict, scale=1.0)})
                     dash = 1.0
                 atk = 0.0
                 if pb.get("is_lunging") and not pa.get("is_lunging"):
@@ -1373,6 +1482,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         "y": by,
                         "vx": bvx,
                         "vy": bvy,
+                        "dz_wu": -0.25 - float(dd["pos_z"]) if dd.get("pos_z") is not None else 0.5,
                         "throw_dir_x": tdx,
                         "throw_dir_y": tdy,
                         "throw_timer": float(dd["throw_timer"]),
@@ -1390,9 +1500,11 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                         "is_mini": bool(dd.get("is_mini", False)),
                         "switch_touch": switch_touch_mask(prev_discs.get(int(dd["id"])), arena_dict),
                         "damage_touch_mask": dmg_mask,
-                        "was_just_deflected_timer": max(defl_left.get((ti, int(dd["id"])), 0.0) - 0.5 * DT, 0.0),
+                        "was_just_deflected_timer": defl_left.get((ti, int(dd["id"])), 0.0),
                     },
                 )
+                if ti > 0:
+                    sim.debug_set_disc_shield_touch(slot, shield_touch_mask(prev_d_, ctx.by_tick[ti - 1]))
                 if prev_d_ is not None and ti > 0 and hasattr(sim, "debug_seed_disc_portal_touch"):
                     qx_, qy_ = unity_pos_to_arena_pd(float(prev_d_["pos"][0]), float(prev_d_["pos"][1]), arena_dict, wu_per_pd=D)
                     sim.debug_seed_disc_portal_touch(slot, qx_, qy_)
@@ -1412,19 +1524,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                 sim.debug_set_player_fields(who_, {"deflected_disc_frames": lst_})
             # Seed slash_disc_touch_mask from tick ti-1 (MeleeCollider.OnTriggerEnter2D is enter-only).
             if ti > 0 and disc_slots:
-                prev_p = ctx.by_tick[ti - 1]
-                for i_ in range(6):
-                    patt_ = prev_p.get(i_)
-                    if not patt_ or patt_.get("state") != "Alive" or not patt_.get("is_attacking") \
-                            or float(patt_.get("melee_timer", 0.0)) <= 0.0 or patt_.get("is_disarming"):
-                        continue
-                    dmask = 0
-                    for slot_, did_ in enumerate(disc_slots):
-                        pd_ = prev_discs.get(did_)
-                        if pd_ is not None and _melee_gap(patt_, (float(pd_["pos"][0]), float(pd_["pos"][1]))) <= 0.7125:
-                            dmask |= 1 << slot_
-                    if dmask:
-                        sim.debug_set_player_fields(i_, {"slash_disc_touch_mask": dmask})
+                seed_slash_disc_touch(sim, ctx.by_tick[ti - 1], prev_discs, dict(enumerate(disc_slots)))
             # Seed slash_switch_mask from earlier ticks of the same swing when `triggers` is logged
             # (Switch.OnTriggerEnter2D is enter-only, even when entering while cooldown > 0, Maze r4 t449->451..461).
             ra_sw_names = [sw_.get("name") for sw_ in (a.get("switches") or [])]
@@ -1473,7 +1573,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                 snap_pre = sim.get_snapshot()
                 slot_to_sim_id = {int(bb["slot"]): int(bb["id"]) for bb in snap_pre["boomerangs"]}
                 rec_to_sim = {did_: slot_to_sim_id[slot_] for slot_, did_ in enumerate(disc_slots) if slot_ in slot_to_sim_id}
-                apply_recorded_callback_order(sim, b, rec_to_sim)
+                apply_recorded_callback_order(sim, b, rec_to_sim, arena_dict)
             sim.step(act)
             full = sim.get_snapshot()
             # Deflect audit, split by cause, ticks where a disc was newly deflected:

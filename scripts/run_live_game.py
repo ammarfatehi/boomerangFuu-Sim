@@ -248,6 +248,28 @@ class MockBfuBridgeServer:
         n = len(verts)
         return sum(float(v["x"]) for v in verts) / n, sum(float(v["y"]) for v in verts) / n
 
+    @staticmethod
+    def _obstacles_payload(snap: dict[str, Any], arena_dict: dict[str, Any], wu: float) -> list[dict[str, Any]]:
+        """MovingObstacles in the level's order: sliding and spinning ones share one list."""
+        out: dict[int, dict[str, Any]] = {}
+        defs = arena_dict.get("moving_walls") or []
+        for j, m in enumerate(snap.get("moving_walls", [])):
+            out[int(defs[j].get("mo", j)) if j < len(defs) else j] = {
+                "name": f"moving_wall_{m['wall_index']}",
+                "pos": [round(v, 5) for v in arena_pos_to_unity_wu(float(m["x"]), float(m["y"]), arena_dict, wu_per_pd=wu)],
+                "state": str(m.get("state", "")),
+                "move_percent": round(float(m.get("move_percent", 0.0)), 5),
+            }
+        for j, (d, r) in enumerate(zip(arena_dict.get("rotators") or [], snap.get("rotators", []), strict=False)):
+            out[int(d.get("mo", j))] = {
+                "name": f"rotator_{d['wall_index']}",
+                "pos": list(arena_pos_to_unity_wu(float(d["cx"]), float(d["cy"]), arena_dict, wu_per_pd=wu)),
+                "rot_z": float(d.get("rot_deg", 0.0)) + math.degrees(float(r["angle"])),
+                "state": "Moving",
+                "move_percent": 0.0,
+            }
+        return [out[k] for k in sorted(out)]
+
     @classmethod
     def snapshot_to_bridge_tick(
         cls,
@@ -383,18 +405,13 @@ class MockBfuBridgeServer:
             "discs": discs_payload,
             "books": books_payload,
             "broken_props": broken_props_payload,
-            "moving_obstacles": [
-                {
-                    "name": f"moving_wall_{m['wall_index']}",
-                    "pos": [
-                        round(v, 5)
-                        for v in arena_pos_to_unity_wu(float(m["x"]), float(m["y"]), arena_dict, wu_per_pd=wu)
-                    ],
-                    "state": str(m.get("state", "")),
-                    "move_percent": round(float(m.get("move_percent", 0.0)), 5),
-                }
-                for m in snap.get("moving_walls", [])
+            "moving_obstacles": cls._obstacles_payload(snap, arena_dict, wu),
+            "moving_floors": [
+                {"pos": list(arena_pos_to_unity_wu(float(m["x"]), float(m["y"]), arena_dict, wu_per_pd=wu)),
+                 "rot_z": float(f["rot_deg"]) + math.degrees(float(m["angle"]))}
+                for f, m in zip(arena_dict.get("moving_floors") or [], snap.get("moving_floors", []), strict=False)
             ],
+            "falling_floors": [int(t[0]) for t in snap.get("falling_tiles", [])],
             "switches": [{"cooldown": round(float(c), 5)} for c in snap.get("switch_cooldowns", [])],
             "events": list(snap.get("events", [])),
         }

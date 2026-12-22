@@ -257,6 +257,9 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
     env = BoomerangFuEnv(arena_id=cfg["arenas"][0], active_players=n, powerups_enabled=cfg["powerups"],
                          combat_delay_at_start_s=1.2)  # match the real game: disc in hand 1.2 s after GO
     round_no = 0
+    # LevelManager's match-level powerup state (matchIndex, pickups so far, the cycling pool, each
+    # player's powerups) lives for the whole match: "new" for round 1, then whatever the last round left.
+    powerup_match: Any = "new"
     try:
         while not score.over:
             round_no += 1
@@ -270,7 +273,9 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
             obs, _ = env.reset(seed=seed, options={"arena_id": arena_id, "active_players": n,
                                                    "powerups_enabled": cfg["powerups"], "record_replay": True,
                                                    "spawn_jitter": SPAWN_JITTER, "absent_seats": absent,
-                                                   "round_end_delay_s": 1.45})
+                                                   "round_end_delay_s": 1.45,
+                                                   "shield_seats": score.shielded_seats(),
+                                                   "powerup_match": powerup_match})
             kills_at_start = list(kills)
             map_info = env.get_map_info()
             for a in agents:
@@ -356,6 +361,7 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                 score.end_round(winner if len(survivors) == 1 else None)
             scores = score.scores
             champ = score.champion
+            powerup_match = env.powerup_match_state()
             _save_round(env, {"source": "botmatch", "arena": arena_id, "names": list(cfg["names"]),
                               "bot_mode": " vs ".join(cfg["names"]), "round": round_no, "winner_id": winner,
                               "winner": cfg["names"][winner] if winner is not None else None, "human_won": False,

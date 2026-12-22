@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 
 from trace_parity import (  # noqa: E402
-    REPO, SimCore, action_for, apply_snap_aim, detect_homing_enabled, homing_setting, is_tap_throw, is_tap_repress, recording_powerups, load_window_state, owner_slots,
+    REPO, SimCore, action_for, apply_snap_aim, detect_homing_enabled, homing_setting, is_tap_throw, is_tap_repress, recording_powerups, no_sim_books, load_window_state, owner_slots,
     unity_vec_to_arena,
 )
 from sim_core_parity import D, _resolve_optional_arena, double_level, hold_input_on_death, recording_context  # noqa: E402
@@ -184,6 +184,7 @@ def main() -> None:
         ctx = recording_context(ticks, ad)
         geo = geometry(ad)
         sim = SimCore(consts, json.dumps(ad), 0, 6, powerups_enabled=recording_powerups(ticks), merged_dash_slash=False)
+        no_sim_books(sim)
         homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
         sim.press_gate = False  # dash / attack are injected on the tick the recording accepted them

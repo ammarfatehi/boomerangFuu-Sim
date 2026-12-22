@@ -59,7 +59,7 @@ class YourBot:
 | 0 | `move_x` | -1..1 | Stick x in the arena frame (+x right). |
 | 1 | `move_y` | -1..1 | Stick y in the arena frame (+y up). The vector is clamped to length 1. |
 | 2 | `throw_hold` | 0..1 | **Level**: ≥ 0.5 = held. Holding aims/charges; going from held to not held throws. |
-| 3 | `dash` | 0..1 | ≥ 0.5 = pressed. Holding it fires again as soon as the cooldown allows. |
+| 3 | `dash` | 0..1 | ≥ 0.5 = pressed. Holding it fires again as soon as the cooldown allows. A dash goes where the stick pointed on the **previous** step, as in the real game: turn first, press one step later. |
 | 4 | `slash` | 0..1 | ≥ 0.5 = pressed. Same repeat rule as dash. |
 
 The harness cleans every action before use: wrong length → all zeros; NaN → 0; ±inf → ±1; then clipped

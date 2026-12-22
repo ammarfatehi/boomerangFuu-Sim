@@ -39,6 +39,9 @@ VALID_POWERUP_NAMES = frozenset(
     }
 )
 
+# A book on the map has no power yet: the game rolls it at pickup (Powerup.GetCollected).
+VALID_BOOK_KINDS = VALID_POWERUP_NAMES | {"random", "none"}
+
 VALID_BOOMERANG_STATES = frozenset({"flying", "returning", "dropped"})
 
 REQUIRED_TOP_KEYS = {
@@ -219,7 +222,7 @@ def validate_replay_dict(replay: dict[str, Any]) -> list[str]:
             if missing_k:
                 errors.append(f"frames[{fi}].powerups[{ki}] missing keys: {sorted(missing_k)}")
                 break
-            if bk["kind"] not in VALID_POWERUP_NAMES:
+            if bk["kind"] not in VALID_BOOK_KINDS:
                 errors.append(f"frames[{fi}].powerups[{ki}].kind invalid: {bk['kind']!r}")
 
         for ei, ev in enumerate(frame["events"]):
