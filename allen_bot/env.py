@@ -91,6 +91,7 @@ class AllenVecEnv:
         mid_mix: tuple[float, float, float] = (0.5, 0.2, 0.3),
         mid_lag: tuple[float, float] = (0.3, 2.0),
         mid_temp: float = 1.0,
+        reverse: float = 0.0,
         memory: int = 0,
         opp_label: bool = False,
     ) -> None:
@@ -157,7 +158,7 @@ class AllenVecEnv:
                 self.obs_dim += PATH_DIM
         self.memory = None
         if memory:  # D91: K past frames, after everything else
-            if not path_feats or mid_starts > 0:
+            if not path_feats or mid_starts > 0 or reverse > 0:
                 raise ValueError("memory needs path_feats, and doesn't know the past of a round that starts midway (mid_starts)")
             from allen_bot.memory import MEM_W, FrameMemory
             self.memory = FrameMemory(self.num_agents, memory)
@@ -258,6 +259,11 @@ class AllenVecEnv:
         if mid_starts > 0:
             from allen_bot.midstart import MidStarts
             self.mid = MidStarts(self, mid_starts, mid_mix, seed=seed, death_lag=mid_lag, temp=mid_temp)
+        if reverse > 0:  # D98: ... or from a while before one of our kills
+            if self.mid is not None:
+                raise ValueError("reverse and mid_starts both choose where a round starts: use one")
+            from allen_bot.reverse import ReverseStarts
+            self.mid = ReverseStarts(self, reverse, seed=seed)
 
     # ------------------------------------------------------------------
     def _draw_opponents(self, e: int) -> None:
@@ -557,7 +563,7 @@ class AllenVecEnv:
         died = np.zeros((N, L), dtype=bool)
         end_obs = self.obs[:, :L].copy()
         held = np.zeros(N, dtype=bool)  # D86: new round, waiting for the next decision to start
-        mid_died, mid_parry = np.zeros(N, dtype=bool), np.zeros(N, dtype=bool)
+        mid_died, mid_parry, mid_kill = np.zeros(N, dtype=bool), np.zeros(N, dtype=bool), np.zeros(N, dtype=bool)
         fin_infos: list[tuple[int, dict]] = []  # D86: their return is filled in once this decision's reward is known
         for k in range(self.frame_skip):
             live = ~ended
@@ -596,6 +602,7 @@ class AllenVecEnv:
             self.ep_deaths += tick_died.astype(np.int64)
             mid_died |= tick_died.any(1)
             mid_parry |= live & (stats[:, : self.active_players, 8] > 0).any(1)
+            mid_kill |= live & (stats[:, :L, 0] > 0).any(1)
             if self.bait_whiff or self.bait_punish:  # D70 bait exploiter terms
                 _wh = wh[:, None, :] * 0.5
                 pos = obs2[:, :, 0:2] * _wh
@@ -617,7 +624,7 @@ class AllenVecEnv:
             end_obs = np.where(live[:, None, None], nxt, end_obs)
             _ep_ticks = np.asarray(self.vec.get_episode_ticks()) if fin.any() else None
             for e in np.nonzero(fin)[0]:
-                mid_kind = self.mid.finished(int(e), winner[e] in range(L)) if self.mid is not None else None
+                mid_kind = self.mid.finished(int(e), winner[e] in range(L), self.ep_kills[e].sum() > 0) if self.mid is not None else None
                 opp_ids = [int(self.snap_idx[e, _s] if self.is_snap[e, _s] else self.script_idx[e, _s]) for _s in self.opp_seats]
                 if self.pool is not None and hasattr(self.pool, "note_ticks"):  # D93
                     for _k in opp_ids:
@@ -640,6 +647,7 @@ class AllenVecEnv:
                     "ticks": int(_ep_ticks[e]),
                     "start_tick": int(self.start_tick[e]),
                     "mid": mid_kind or "",  # D87: "" = a full round; else what kind of saved moment it started from
+                    "mid_front": self.mid.front_s(opp_ids[0]) if mid_kind == "kill" else 0.0,  # D98
                     "env": int(e),
                     "opp": opp_ids[0] if opp_ids else -1,  # D93: pool member in the first enemy seat (-1: not from the pool)
                     "opp_delay": int(self.opp_delay[e].max()),  # D94: 0 = the enemy played at full speed
@@ -723,7 +731,7 @@ class AllenVecEnv:
             prev_d, prev_act = self._zone_d.copy(), self._zone_act.copy()
             fresh = ended
             if self.mid is not None:
-                fresh = ended & ~self.mid.after_step(mid_died, mid_parry, ended)
+                fresh = ended & ~self.mid.after_step(mid_died, mid_parry, ended, mid_kill)
             self._refresh_features(reset_mask=np.repeat(fresh, L))
             if self.zone_shaping:  # D58: potential shaping on walking distance to the live zone
                 cap = 40.0

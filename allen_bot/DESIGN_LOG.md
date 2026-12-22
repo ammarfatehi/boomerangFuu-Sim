@@ -693,3 +693,25 @@ from-scratch mixed net gets another 5M on the mix, so both have 10M in total.
 - Queued, 10M each, six maps, same pool: LAB_s0 (label) and LABctl_s0 (no label), both from J15_s1; LAB_s1 from L15flat_s0 (control: M30same_s0).
 - Reading: Mick and Juker both up means recognising the enemy during the round is worth building; no change means the net can't hold both styles,
   so look at its size or at separate specialists.
+- **Result: knowing the enemy does not help.** Pool mean at 9-12M .574 with the label vs .561 without (from J15_s1); .54 vs .562 (from L15flat_s0). Mick and Juker are the
+  same too (.65/.32 vs .66/.31; .73/.15 vs .71/.18). The label was used: its weights grew to .4-1.2 per enemy (normal inputs: ~2). So building in-round
+  recognition is not worth it now.
+- **Field (sampled / greedy):** J15_s0 .297/.320, J15_s1 .281/.281, B30big_s0 .320/.317, LABctl_s0 .334/.313 (Juker first, then 25M on the mix; Juker .31, Ammar .41).
+- B30big_s0 (batches 4x as large, 20M after L15flat_s0) has the best pool mean, .60-.615, Mick .85, D73 .48; M30same_s0 .56-.59. Second seed with its own control
+  running: BIG1 / SAME1 (from L15flat_s1, seed 21, 10M).
+- PC, vs Mick only, three seeds each: exploration bonus .001: .89 .88 .955, .003: .81 .81 .785. Smaller is better against one enemy; in the mix (PLent_s0) no difference.
+
+## D98 (2026-12-22): reverse curriculum (`--reverse SHARE`), and a longer horizon
+**Idea** (Allen; Florensa et al. 2017): when kills are too rare to learn from, start next to one and move the start back as the net keeps up. D87 was not this: it started at a
+fixed 0.3-2 s before our own *deaths*.
+- `reverse.py`: goal = the learner's own kills (no demonstrations). Each kill leaves one copy of the round per distance bin (0.2-0.5, .8, 1.2, 1.8, 2.7, 4, 6, 9 s before).
+  Per enemy: 20 practice rounds at the frontier with >= 60% kills -> one bin further back, <= 25% -> closer. 70% of practice starts at the frontier, the rest closer.
+- SHARE is a share of the games running at any time, so of the data; practice rounds are short, and a share of rounds would repeat the D93 mistake.
+- `train/*` and `opp/win` count full rounds only; `rev/front_s` and `rev/kill` show the curriculum per pool member. Not with `--opp-ramp`, `--mid-starts` or `--memory`. Duels only.
+  Tests: `test_reverse.py` (replaying the same buttons from a copy gives the kill after exactly the saved time).
+- **Check on frozen nets first** (Juker, 3 maps, small samples): kill rate from < 0.8 s before is ~.85, from 0.8-4 s ~.4, from 4-9 s ~.05, full rounds .10-.13 (ent3_s0,
+  L15flat_s0). So there is a slope to climb. ent3_s1 gets only 2 kills in 90 rounds, so its curriculum starts nearly empty.
+- **Queued:** rev_s0 / rev_s1 (Juker only, 5M, from ent3_s0 / s1; compare juk_s0 .12, jramp_s0 .55, jramp_s1 .09, and juk_s1, the missing control) and REVmix_s0 (the stalled net
+  L15flat_s0 + 10M on the full mix; control M30same_s0). The first pair asks whether it finds a skill the net can't reach, the second whether it breaks the plateau.
+- **Gamma:** .998 per decision (30 a second): a kill 10 / 20 / 30 s away counts .55 / .30 / .17. G999_s0 tries .999 (.74 / .55 / .41) from L15flat_s0, control M30same_s0. The credit window
+  is far shorter than either: with lambda .95 it halves every 0.43 s (lambda .985 with T=64 was much worse in D87-D92).

@@ -147,7 +147,10 @@ class MidStarts:
             m["lag"] = (self.t - best["t"]) * self.dt
             self._add(kind, m)
 
-    def after_step(self, died: np.ndarray, parried: np.ndarray, ended: np.ndarray) -> np.ndarray:
+    def _start_midway(self, e: int) -> bool:
+        return self.rng.random() < self.share
+
+    def after_step(self, died: np.ndarray, parried: np.ndarray, ended: np.ndarray, killed: np.ndarray | None = None) -> np.ndarray:
         """End of one decision, before the features are refreshed. died / parried / ended: (N,) this decision.
         -> (N,) bool: envs whose new round was replaced by a saved moment."""
         env = self.env
@@ -163,8 +166,8 @@ class MidStarts:
         out = np.zeros(env.N, bool)
         for e in np.nonzero(ended)[0]:
             self.cur[e] = None
-            if self.rng.random() < self.share:
-                m = self._draw()
+            if self._start_midway(int(e)):
+                m = self._draw(int(e))
                 if m is not None:
                     self.restore(int(e), m)
                     self.cur[e], out[e] = m, True
@@ -182,7 +185,7 @@ class MidStarts:
             self.want_after[:] = False
         return out
 
-    def _draw(self) -> dict | None:
+    def _draw(self, e: int) -> dict | None:
         ks = [k for k in KINDS if self.buf[k] and self.mix[k] > 0]
         if not ks:
             return None
@@ -192,7 +195,7 @@ class MidStarts:
         q = p * (1 - p)
         return b[int(self.rng.choice(len(b), p=q / q.sum()))]
 
-    def finished(self, e: int, won: bool) -> str | None:
+    def finished(self, e: int, won: bool, killed: bool = False) -> str | None:
         """Round over: score the moment it started from. -> its kind, or None for a full round."""
         m = self.cur[e]
         if m is None:

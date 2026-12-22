@@ -462,6 +462,9 @@ def main() -> None:
                     help="D87: share of rounds that start from a saved moment (before a death, around a parry); 0 = off. train/win counts full rounds only")
     ap.add_argument("--mid-mix", type=float, nargs=3, default=[0.5, 0.2, 0.3], metavar=("DEATH", "BEFORE", "AFTER"),
                     help="D87: how often each kind of moment is drawn: before a death, before a parry, after a parry")
+    ap.add_argument("--reverse", type=float, default=0.0, metavar="SHARE",
+                    help="D98 reverse curriculum: this share of the games practises from just before one of our own kills, starting further "
+                         "back as it succeeds (per opponent). train/* and opp/win count full rounds only")
     ap.add_argument("--move-hold", type=int, default=None,
                     help="D88: hold each walking direction for N decisions (33 ms each); buttons stay free. Saved in the checkpoint")
     ap.add_argument("--ent-buttons", type=float, default=None,
@@ -525,6 +528,8 @@ def main() -> None:
             raise SystemExit("--snapshot-every with --workers/--worker-players: workers never receive the new snapshots; not supported")
         if args.pool_weights or args.pool_live:
             raise SystemExit("--snapshot-every with --pool-weights/--pool-live: a grown pool falls back to sampling by list order; not supported")
+    if args.reverse and args.opp_ramp:
+        raise SystemExit("--reverse with --opp-ramp: a saved moment does not hold the slowed enemy's last decisions; not supported")
     args.snapshot_max = max(args.snapshot_max, len(args.pool_ckpts))  # a full pool drops members and their weights
     env_vars = {k: v for k, v in sorted(os.environ.items()) if k.startswith("ALLEN_")}  # they change the maps and inputs
     (out / "args.json").write_text(json.dumps({**vars(args), "env_vars": env_vars}, indent=2))
@@ -567,6 +572,7 @@ def main() -> None:
         mid_mix=tuple(args.mid_mix),
         mid_lag=tuple(args.mid_lag),
         mid_temp=args.mid_temp,
+        reverse=args.reverse,
         memory=args.memory,
         opp_label=args.opp_label,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
@@ -938,7 +944,11 @@ def main() -> None:
             if recent_mid:
                 rec["mid/time_share"] = mid_ticks / max(all_ticks, 1)
                 rec["mid/hot_share"] = float((b_temp != 1.0).float().mean()) if b_temp is not None else 0.0
-                for k in ("death", "before", "after"):
+                if args.reverse:  # D98, per pool member: seconds before the kill practice starts at, and how often it gets the kill
+                    _r = [[r for r in recent_mid if r["opp"] == k] for k in range(len(args.pool_ckpts))]
+                    rec["rev/front_s"] = [round(float(np.mean([r["mid_front"] for r in x[-60:]])), 2) if x else 0.0 for x in _r]
+                    rec["rev/kill"] = [round(float(np.mean([r["kills"] > 0 for r in x])), 3) if x else None for x in _r]
+                for k in () if args.reverse else ("death", "before", "after"):
                     w = [r["win"] for r in recent_mid if r["mid"] == k]
                     rec[f"mid/win_{k}"], rec[f"mid/n_{k}"] = (float(np.mean(w)) if w else 0.0), len(w)
 
