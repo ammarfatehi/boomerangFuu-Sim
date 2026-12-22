@@ -459,8 +459,8 @@ def main() -> None:
     ap.add_argument("--move-hold", type=int, default=None,
                     help="D88: hold each walking direction for N decisions (33 ms each); buttons stay free. Saved in the checkpoint")
     ap.add_argument("--ent-buttons", type=float, default=None,
-                    help="D90: exploration bonus for throw / dash / slash only (default: same as --ent, which must be > 0). At 0.01 it "
-                         "props up ~3 pointless slashes a round, each a 0.66 s lockout")
+                    help="D90: exploration bonus for throw / dash / slash only (default: same as --ent, which must be > 0). At 0.01 the "
+                         "throw button flickers ~6x a second and nets slash to keep the disc in hand (D92)")
     ap.add_argument("--attn", type=int, default=None,
                     help="D89: N transformer blocks in which me, the enemies and the discs attend to each other (default 0, or as in --init)")
     ap.add_argument("--memory", type=int, default=0,

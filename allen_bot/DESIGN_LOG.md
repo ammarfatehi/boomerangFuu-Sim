@@ -516,3 +516,36 @@ Legend: KEEP / MAYBE / TOSS / LATER (A/B test after baseline).
   close or enemy disc flying 28% / 57%. Top 20% of decisions hold 71%. Argues for starting some games from saved mid-round states.
 - **Main's sim vs the release sim:** the same Mick scores .575 vs Ammar on the release sim and .20 on main's (Temple .68 -> .05);
   Ian .36 -> .21, Chiraag .12 -> .14. It is the sim, not `field_eval`. The field was tuned on the release sim.
+
+## D87-D92 (2026-12-22): why some seeds win and most don't
+All runs: from scratch vs Mick, 5M decisions, 3 maps, Mac unless noted. The number is the training win rate at 5M. One seed swings
++-0.1, so read averages.
+
+| Idea | Seeds | Average | Verdict |
+|---|---|---|---|
+| Normal recipe | .63 .74 .65 (PC .67 .61) | .66 | baseline |
+| D87 drills: start from saved moments | .48 to .65 | | no gain |
+| D88 perfect information (oracle actor) | .63 .93 .63 | .73 | one lucky seed; hidden state is not the limit |
+| D88 older frames hidden | .71 .63 .84 | .73 | not worse: the 4-frame stack is not needed vs Mick |
+| D88 direction held 132 / 264 ms | .76 .65 .72 / .77 .70 .76 | .71 / .74 | maybe a little; 66 ms (.45, one seed) and 495 ms (.58) worse; reason unknown |
+| T=64 with 96 envs | .46 .58 .68 | .57 | worse |
+| T=64, GAE lambda .985 | .19 .37 (stopped) | .28 | much worse |
+| Normal recipe, 30M | .63 at 6M, .90 at 12M, .93 at 30M | | 5M scores mostly measure how fast a seed finds the good style |
+| D89 attention, 1 layer | .54 | | one seed, old recipe; rerunning on ent .003 |
+| **D90 smaller exploration bonus** | buttons .001: .88; all .003: .90 | | best so far, one seed each; seeds 1-3 queued |
+
+**D92, the cause.** `--ent 0.01` keeps the throw button random: normal nets let go of it ~6 times a second. A release throws the disc
+unless the slash is on cooldown (`attacks_left`), so nets learn to slash all the time (locked ~90% of the round) as a safety catch.
+- Releases that threw: 75-90% with the slash free, 1-4% while locked (sl_s1, final_check).
+- Slash button blocked at play time: throws go from ~1 to 5-6 a round, ~5% hit, win .15 to .32 (3 nets).
+- The two lucky seeds (oracle_s1 .94, nohist_s2 .81) instead hold the button steadily (~1.2-1.5 releases a second) and slash 0.6-0.8 times
+  a round. ent3_s0: 3.9 releases a second; norm_s0: 6.7.
+- Good play vs Mick is the same in every net: 86-98% of throws leave while Mick's slash is on cooldown and those hit 70-94%; throws
+  while his slash is ready hit 0-12%.
+- Forcing the calm style on a net that never trained it does not work (.15 to .44), so it has to be learned.
+- Wrong guess on the way: "stray slashes from the bonus". Dropping unsure slashes changed nothing; the slashes are on purpose.
+- Nets trained on mixed opponents (varied_s0-2, .13-.15 vs Mick) flicker the same way (~7 a second). vary3_s* reruns them on ent .003.
+
+**D89 attention / D91 memory** (`--attn N`, `--memory K`): transformer blocks over me + enemies + discs, plus K stored frames (133 ms apart).
+Same maths in the submission. Test coverage: `test_attention.py`, `test_memory.py`. Costs ~20% speed. No result on the new recipe yet.
+Field (240 rounds each, sampled): hold8_s0-2 mean .18-.22; nets trained on one opponent stay specialists.
