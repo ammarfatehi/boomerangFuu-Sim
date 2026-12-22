@@ -531,8 +531,8 @@ All runs: from scratch vs Mick, 5M decisions, 3 maps, Mac unless noted. The numb
 | T=64 with 96 envs | .46 .58 .68 | .57 | worse |
 | T=64, GAE lambda .985 | .19 .37 (stopped) | .28 | much worse |
 | Normal recipe, 30M | .63 at 6M, .90 at 12M, .93 at 30M | | 5M scores mostly measure how fast a seed finds the good style |
-| D89 attention, 1 layer | .54 | | one seed, old recipe; rerunning on ent .003 |
-| **D90 smaller exploration bonus** | buttons .001: .88; all .003: .90 | | best so far, one seed each; seeds 1-3 queued |
+| D89 attention, 1 layer | .54 (seed 0; plain net .60); on ent .003: .71 (plain net .90) | | behind so far; seeds 1-3 queued |
+| **D90 smaller exploration bonus** | all .003: .90 .89; buttons only .001: .88 .80 | .89 / .84 | best so far; seeds 2-3 queued |
 
 **D92, the cause.** `--ent 0.01` keeps the throw button random: normal nets let go of it ~6 times a second. A release throws the disc
 unless the slash is on cooldown (`attacks_left`), so nets learn to slash all the time (locked ~90% of the round) as a safety catch.
@@ -549,3 +549,9 @@ unless the slash is on cooldown (`attacks_left`), so nets learn to slash all the
 **D89 attention / D91 memory** (`--attn N`, `--memory K`): transformer blocks over me + enemies + discs, plus K stored frames (133 ms apart).
 Same maths in the submission. Test coverage: `test_attention.py`, `test_memory.py`. Costs ~20% speed. No result on the new recipe yet.
 Field (240 rounds each, sampled): hold8_s0-2 mean .18-.22; nets trained on one opponent stay specialists.
+
+**Mixed opponents fail for another reason.** vary3_s0 (Mick 4 : Juker, 3 older nets, D73 1 each; ent .003) still ends at .32 over the mix and
+.18 vs Mick. Its throw button is calm, but it stopped throwing: 1.6 throws a round at 1M, .37 at 2M, .18 at 3M, and none of the few vs Mick hit.
+ANALYSIS (medium): throws rarely pay early against a mix, so it drops them before it finds the good timing.
+Test queued (`wide3_s*`): start from a net that already beats Mick (ent3), then train on the mix for 5M. Control (`more3_s*`): the
+from-scratch mixed net gets another 5M on the mix, so both have 10M in total.
