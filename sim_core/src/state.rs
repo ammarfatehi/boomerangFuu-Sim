@@ -155,6 +155,11 @@ pub struct Player {
     pub callback_swing: bool,
     /// |PlayerInput.inputMove| of the last Update.
     pub input_mag: f32,
+    /// Extra factor on the walking force (a decoy of a MoveFaster player).
+    pub walk_mult: f32,
+    /// Player.IsDisguised and disguiseTimer (decoys.rs).
+    pub is_disguised: bool,
+    pub disguise_timer: f32,
     pub prev_y: f32,
     pub vx: f32,
     pub vy: f32,
@@ -359,6 +364,9 @@ impl Player {
             late_attack: false,
             callback_swing: false,
             input_mag: 0.0,
+            walk_mult: 1.0,
+            is_disguised: false,
+            disguise_timer: 0.0,
             prev_y: y,
             vx: 0.0,
             vy: 0.0,
@@ -1070,6 +1078,9 @@ pub struct SimWorld {
     pub zone_radius: f32,
 
     pub players: [Player; NUM_PLAYERS],
+    /// Each player's decoy, and whose turn it is in `players` right now (decoys.rs).
+    pub decoys: [crate::sim::decoys::Decoy; NUM_PLAYERS],
+    pub decoy_turn: Option<u8>,
     pub boomerangs: [Boomerang; MAX_BOOMERANGS],
     pub books: [PowerUpBook; MAX_BOOKS],
     pub explosions: [Explosion; MAX_EXPLOSIONS],
@@ -1180,6 +1191,8 @@ impl SimWorld {
             zone_initial_radius,
             zone_radius: zone_initial_radius,
             players,
+            decoys: std::array::from_fn(crate::sim::decoys::Decoy::none),
+            decoy_turn: None,
             boomerangs: [Boomerang::empty(); MAX_BOOMERANGS],
             books: [PowerUpBook::empty(); MAX_BOOKS],
             explosions: [Explosion::empty(); MAX_EXPLOSIONS],
@@ -1323,6 +1336,7 @@ impl SimWorld {
             *broken = false;
         }
 
+        self.decoys = std::array::from_fn(crate::sim::decoys::Decoy::none);
         let pw_carry = self.pw_stash_players();
         let n_spawns = self.arena.player_spawns.len();
         let mut spawn_indices: Vec<usize> = (0..n_spawns).collect();

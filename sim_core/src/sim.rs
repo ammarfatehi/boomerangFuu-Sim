@@ -24,6 +24,8 @@ const RAY_COUNT: usize = 16;
 pub mod powerups;
 #[path = "powerups_disc.rs"]
 pub mod powerups_disc;
+#[path = "decoys.rs"]
+pub mod decoys;
 
 // Ground-truth Boomerang Fu physics constants from Assembly-CSharp.dll (Actor.cs, Player.cs, Disc.cs, Projectile.cs)
 const AIM_MOVE_LAG_DUR: f32 = 0.5; // Actor.aimMoveLagDuration = 0.5f
@@ -382,6 +384,7 @@ impl SimWorld {
             self.step_switch_melee_triggers(&swing_live, switch_after_clash_mask);
         }
         self.step_disc_damage_triggers(&swing_live, &invuln_at_start, &dashing_at_start, &pre_update_pos);
+        self.decoys_callbacks(&swing_live);
         self.step_owner_catch_triggers(update_dt);
         if !self.arena.teleportals.is_empty() {
             self.step_portal_triggers();
@@ -422,7 +425,10 @@ impl SimWorld {
             let act_u = self.pw_update_act(i, actions[i]);
             self.step_player_input_actions(i, act_u, dt, update_dt);
             self.pwd_update_late(i, update_dt);
+            let busy = actions[i].throw_hold || actions[i].slash;
+            self.step_disguise(i, busy, update_dt);
         }
+        self.decoys_update(update_dt);
         // Position entering this FixedUpdate (either pos_{t-1} or ForgetPreviousTransforms snap).
         let mut post_update_pos = [(0.0f32, 0.0f32); NUM_PLAYERS];
         let mut post_update_facing = [0.0f32; NUM_PLAYERS];
@@ -487,6 +493,7 @@ impl SimWorld {
             let act_f = self.pw_fixed_act(i, actions[i]);
             self.step_player_fixed_update(i, act_f, dt);
         }
+        self.decoys_fixed(dt);
         self.step_rotators(dt, true);
         self.sync_floors();
 
@@ -1153,11 +1160,16 @@ impl SimWorld {
 
         // 2. Dash Trigger (Actor.Dash:2119-2169, Player.Dash:1375-1425)
         let mut dashed_this_tick = false;
+        // a game bot that calls Player.Teleport itself makes no decoy
+        let self_called = self.players[idx].pw.ice.force_teleport;
         // Player.Dash: Teleport() comes first (TeleportDisc); Actor.Dash: a frozen actor chips instead.
         if act.dash
             && (self.players[idx].pw.ice.force_teleport || !(gated && (self.players[idx].gate_stunned || self.players[idx].gate_lunging)))
             && self.pwd_try_teleport(idx)
         {
+            if !self_called {
+                self.decoy_try_create(idx);
+            }
             return (attack_ok, true, throw_try);
         }
         if act.dash && self.pwd_is_frozen(idx) {
@@ -1284,6 +1296,7 @@ impl SimWorld {
                     x: px,
                     y: py,
                 });
+                self.decoy_try_create(idx);
                 if self.merged_dash_slash && self.players[idx].slashing {
                     self.tick_stats[idx][STAT_SLASHES] += 1;
                     self.events.push(SimEvent {
@@ -1525,6 +1538,7 @@ impl SimWorld {
                 if caffeinated {
                     move_force *= caff_mult;
                 }
+                move_force *= p.walk_mult;
                 if p.is_aiming {
                     move_force *= aim_spd_mult; // 0.0
                 } else if p.aim_move_lag > 0.0 {
@@ -1775,6 +1789,9 @@ impl SimWorld {
     fn check_for_squishing_from(&mut self, idx: usize, depth: u8, ox: f32, oy: f32) {
         if depth > 5 || !self.players[idx].alive {
             return;
+        }
+        if self.decoy_turn.is_some() {
+            return self.decoy_squished(idx);
         }
         let r = self.constants.movement.player_radius;
         let skin = 0.01 / self.world_scale();
@@ -2135,6 +2152,8 @@ impl SimWorld {
             Wall(bool), // is_oob
             Prop(usize),
             Player(usize),
+            /// The decoy of player j.
+            Decoy(usize),
         }
 
         let mut best: Option<(CircleCastHit, HitKind)> = None;
@@ -2170,12 +2189,27 @@ impl SimWorld {
 
         // Box2D b2TimeOfImpact circle-vs-circle cast subtracts 2.75 * b2_linearSlop (0.01375 wu).
         let player_cast_target_r = (r - DISC_CLASH_BOX2D_SLOP_WU / self.world_scale()).max(0.0);
-        for j in 0..NUM_PLAYERS {
-            if j == idx || !self.players[j].alive {
+        // Decoy.Init: a decoy's own casts look for obstacles only. So do a falling actor's (Actor.cs:980).
+        let n_bodies = match self.decoy_turn {
+            Some(_) => 0,
+            None if self.players[idx].is_falling => 0,
+            None if self.any_decoy() => 2 * NUM_PLAYERS,
+            None => NUM_PLAYERS,
+        };
+        for j in 0..n_bodies {
+            if j == idx {
                 continue;
             }
-            let ox = self.players[j].x;
-            let oy = self.players[j].y;
+            let (body, kind) = if j < NUM_PLAYERS {
+                (&self.players[j], HitKind::Player(j))
+            } else {
+                (&self.decoys[j - NUM_PLAYERS].body, HitKind::Decoy(j - NUM_PLAYERS))
+            };
+            if !body.alive {
+                continue;
+            }
+            let ox = body.x;
+            let oy = body.y;
             if let Some(h) = circle_cast_circle(
                 px,
                 py,
@@ -2200,7 +2234,7 @@ impl SimWorld {
                     h
                 };
                 if best.map_or(true, |(b, _)| h.dist < b.dist) {
-                    best = Some((h, HitKind::Player(j)));
+                    best = Some((h, kind));
                 }
             }
         }
@@ -2228,6 +2262,13 @@ impl SimWorld {
                     hit.centroid_x - px - dir_x * collide_eps,
                     hit.centroid_y - py - dir_y * collide_eps,
                 )
+            }
+            // Actor.cs:997: the whole move goes through, past anything behind the decoy too
+            Some((_, HitKind::Decoy(k))) => {
+                let (ddx, ddy) = (self.decoys[k].body.x - px, self.decoys[k].body.y - py);
+                let dl = ddx.hypot(ddy).max(1e-6);
+                self.decoy_bumped(k, idx, ddx / dl, ddy / dl);
+                (mv_x, mv_y)
             }
             Some((hit, HitKind::Prop(prop_idx))) => {
                 if self.players[idx].dashing && self.arena.breakable_props[prop_idx].breaks_on_dash
@@ -3021,7 +3062,7 @@ impl SimWorld {
         }
         // (counted in rendered frames: a physics step without one before it doesn't advance them)
         if self.update_dt_estimated || update_dt > 0.0 {
-            for p in self.players.iter_mut() {
+            for p in self.players.iter_mut().chain(self.decoys.iter_mut().map(|d| &mut d.body)) {
                 p.teleport_lock = p.teleport_lock.saturating_sub(1);
             }
             for b in self.boomerangs.iter_mut() {
@@ -3353,30 +3394,37 @@ impl SimWorld {
     /// CircleCast alone never does. No new event while the touch continues, so a player standing at
     /// the exit portal is not sent back once canUseTeleportal returns.
     fn step_portal_triggers(&mut self) {
+        for idx in 0..NUM_PLAYERS {
+            self.step_portal_trigger(idx);
+            if self.decoys[idx].body.alive {
+                self.as_decoy(idx, |w| w.step_portal_trigger(idx));
+            }
+        }
+    }
+
+    fn step_portal_trigger(&mut self, idx: usize) {
         let r = self.constants.movement.player_radius;
         let d = self.world_scale();
-        for idx in 0..NUM_PLAYERS {
-            if !self.players[idx].alive {
-                continue;
-            }
-            let touching = self.touched_portal(self.players[idx].x, self.players[idx].y, r);
-            let p = &mut self.players[idx];
-            let began = touching.is_some() && !p.portal_touch;
-            p.portal_touch = touching.is_some();
-            if !began || p.teleport_lock > 0 || p.is_falling || self.passes_portal(idx, touching.unwrap_or(0)) {
-                continue;
-            }
-            let tp = &self.arena.teleportals[touching.unwrap_or(0)];
-            let k = r + tp.exit_thickness / d;
-            let (tx, ty) = (tp.exit.0 + tp.exit_up.0 * k, tp.exit.1 + tp.exit_up.1 * k);
-            let now = self.touched_portal(tx, ty, r).is_some();
-            let p = &mut self.players[idx];
-            (p.x, p.y, p.prev_x, p.prev_y, p.prev_ride) = (tx, ty, tx, ty, (tx, ty));
-            // EnableTeleportalCollisionAfterFrames yields twice, starting with this frame's Update;
-            // step_dynamic_geometry takes one off before this tick's move.
-            p.teleport_lock = 3;
-            p.portal_touch = now;
+        if !self.players[idx].alive {
+            return;
         }
+        let touching = self.touched_portal(self.players[idx].x, self.players[idx].y, r);
+        let p = &mut self.players[idx];
+        let began = touching.is_some() && !p.portal_touch;
+        p.portal_touch = touching.is_some();
+        if !began || p.teleport_lock > 0 || p.is_falling || self.passes_portal(idx, touching.unwrap_or(0)) {
+            return;
+        }
+        let tp = &self.arena.teleportals[touching.unwrap_or(0)];
+        let k = r + tp.exit_thickness / d;
+        let (tx, ty) = (tp.exit.0 + tp.exit_up.0 * k, tp.exit.1 + tp.exit_up.1 * k);
+        let now = self.touched_portal(tx, ty, r).is_some();
+        let p = &mut self.players[idx];
+        (p.x, p.y, p.prev_x, p.prev_y, p.prev_ride) = (tx, ty, tx, ty, (tx, ty));
+        // EnableTeleportalCollisionAfterFrames yields twice, starting with this frame's Update;
+        // step_dynamic_geometry takes one off before this tick's move.
+        p.teleport_lock = 3;
+        p.portal_touch = now;
     }
 
     /// The portal CircleCast of this tick's own move (Actor.cs:941).
@@ -5249,6 +5297,17 @@ impl SimWorld {
                 }
             }
 
+            for k in 0..NUM_PLAYERS {
+                let q = &self.decoys[k].body;
+                if q.alive
+                    && !q.dashing
+                    && (q.x - ex.x).hypot(q.y - ex.y) <= cur_r + damage_r
+                    && !self.segment_blocked_by_wall(ex.x, ex.y, q.x, q.y)
+                {
+                    self.decoys[k].body.alive = false;
+                }
+            }
+
             // Players: continuous stay check EVERY tick (no permanent hit_players_mask!)
             for p_idx in 0..NUM_PLAYERS {
                 if !self.players[p_idx].alive
@@ -5354,13 +5413,20 @@ impl SimWorld {
                 }
             }
         }
-        let target_idx = match target {
-            Some(ti) => ti,
-            None => return,
-        };
+        // Every decoy is an opponent of every disc, its owner's own included (Disc.cs:942, AreOpponents)
+        let mut at = target.map(|i| (self.players[i].x, self.players[i].y));
+        for q in self.decoys.iter().map(|q| &q.body).filter(|q| q.alive && !q.dashing) {
+            let (dx, dy) = (q.x - b.x, q.y - b.y);
+            let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+            if dist < best_dist && dist > 1e-5 && (dx / dist) * vdx + (dy / dist) * vdy > 0.75 {
+                best_dist = dist;
+                at = Some((q.x, q.y));
+            }
+        }
+        let Some((tx, ty)) = at else { return };
 
-        let mut lhs_x = self.players[target_idx].x - b.x;
-        let mut lhs_y = self.players[target_idx].y - b.y;
+        let mut lhs_x = tx - b.x;
+        let mut lhs_y = ty - b.y;
         let mut lhs_mag = (lhs_x * lhs_x + lhs_y * lhs_y).sqrt();
         if lhs_mag <= b.homing_radius && lhs_mag > 1e-5 {
             let lhs_dx = lhs_x / lhs_mag;
@@ -6956,6 +7022,10 @@ impl SimWorld {
         if !self.players[victim_idx].alive {
             return;
         }
+        if self.decoy_turn == Some(victim_idx as u8) {
+            self.players[victim_idx].alive = false;
+            return;
+        }
         if !bypass_shield_and_invuln
             && (self.players[victim_idx].dashing || self.players[victim_idx].invuln_timer > 0.0)
         {
@@ -7041,41 +7111,42 @@ impl SimWorld {
 
     /// Actor.Update fall timer (Actor.cs:1973-2000): 0.33s affordance save, dies at 0.66s water / 0.74s cliff.
     fn step_falling_players(&mut self, dt: f32, use_interp: bool, alpha: f32) {
-        if !self.constants.combat.water_kills_player || dt <= 0.0 {
+        for p_idx in 0..NUM_PLAYERS {
+            self.step_falling_player(p_idx, dt, use_interp, alpha);
+        }
+    }
+
+    fn step_falling_player(&mut self, p_idx: usize, dt: f32, use_interp: bool, alpha: f32) {
+        if !self.constants.combat.water_kills_player || dt <= 0.0 || !self.players[p_idx].alive || !self.players[p_idx].is_falling {
             return;
         }
         let shield_blocks = self.constants.powerups.shield.blocks_water;
-        for p_idx in 0..NUM_PLAYERS {
-            if !self.players[p_idx].alive || !self.players[p_idx].is_falling {
-                continue;
-            }
-            let ts = self.players[p_idx].time_scaler;
-            let (fx, fy) = if use_interp {
-                let p = &self.players[p_idx];
-                (p.prev_x + (p.x - p.prev_x) * alpha, p.prev_y + (p.y - p.prev_y) * alpha)
-            } else {
-                (self.players[p_idx].x, self.players[p_idx].y)
-            };
-            if self.players[p_idx].fall_timer < self.players[p_idx].fall_duration {
-                if ts == 1.0
-                    && self.players[p_idx].fall_timer < FALL_AFFORDANCE_S
-                    && self.players[p_idx].falls_saved == 0
-                    && !self.is_position_over_hazard(fx, fy)
-                {
-                    self.players[p_idx].is_falling = false;
-                    self.players[p_idx].falls_saved =
-                        self.players[p_idx].falls_saved.saturating_add(1);
-                    self.tick_stats[p_idx][STAT_FALLS_SAVED] += 1;
-                    continue;
-                }
-                self.players[p_idx].fall_timer += dt * ts;
-                self.players[p_idx].fall_step = dt * ts;
-            } else {
-                let cause = self.hazard_kind_at(fx, fy);
+        let ts = self.players[p_idx].time_scaler;
+        let (fx, fy) = if use_interp {
+            let p = &self.players[p_idx];
+            (p.prev_x + (p.x - p.prev_x) * alpha, p.prev_y + (p.y - p.prev_y) * alpha)
+        } else {
+            (self.players[p_idx].x, self.players[p_idx].y)
+        };
+        if self.players[p_idx].fall_timer < self.players[p_idx].fall_duration {
+            if ts == 1.0
+                && self.players[p_idx].fall_timer < FALL_AFFORDANCE_S
+                && self.players[p_idx].falls_saved == 0
+                && !self.is_position_over_hazard(fx, fy)
+            {
                 self.players[p_idx].is_falling = false;
-                let k = self.credited_killer(p_idx);
-                self.apply_lethal_hit(p_idx, k, cause, !shield_blocks);
+                self.players[p_idx].falls_saved =
+                    self.players[p_idx].falls_saved.saturating_add(1);
+                self.tick_stats[p_idx][STAT_FALLS_SAVED] += 1;
+                return;
             }
+            self.players[p_idx].fall_timer += dt * ts;
+            self.players[p_idx].fall_step = dt * ts;
+        } else {
+            let cause = self.hazard_kind_at(fx, fy);
+            self.players[p_idx].is_falling = false;
+            let k = self.credited_killer(p_idx);
+            self.apply_lethal_hit(p_idx, k, cause, !shield_blocks);
         }
     }
 

@@ -7,6 +7,8 @@ import json
 import math
 from typing import Any
 
+from training.bridge_obs import unity_pos_to_arena_pd, unity_vec_to_arena
+
 NAMES = {0x2: "MoveFaster", 0x4: "DashThroughWalls", 0x8: "ReverseInputs", 0x10: "Shield", 0x20: "ExplosiveDisc",
          0x40: "MultiDisc", 0x80: "TeleportDisc", 0x100: "FireDisc", 0x200: "ExtraDisc", 0x400: "SlimeDisc",
          0x800: "Disguise", 0x1000: "TimeImmune", 0x2000: "ControlledDisc", 0x4000: "ShrinkingBounds",
@@ -14,7 +16,13 @@ NAMES = {0x2: "MoveFaster", 0x4: "DashThroughWalls", 0x8: "ReverseInputs", 0x10:
 WALLS, D = 0x4, 1.7556  # D: wu per pd
 SHIELD, EXPLOSIVE, TELEPORT, FIRE, SLIME, REVERSE = 0x10, 0x20, 0x80, 0x100, 0x400, 0x8
 PLAYER_KEYS = ("activePowerup", "powerupTimer", "miniDiscsCollected", "miniDiscsRequired", "isOnFire", "burnTimer", "burnDuration",
-               "_isSlimed", "isSlimeTiming", "slimeTimer", "_isFrozen", "freezeTimer", "chipTimer", "pendingDiscs", "dashForce", "_colOn")
+               "_isSlimed", "isSlimeTiming", "slimeTimer", "_isFrozen", "freezeTimer", "chipTimer", "pendingDiscs", "dashForce", "_colOn",
+               "hasCreatedDecoy", "_isDisguised", "disguiseTimer")
+DECOY_KEYS = ("_p", "_q", "velocity", "velocityStored", "actorState", "_isStunned", "stunTimer", "pushStunDuration", "stunnedDirection",
+              "canWalk", "canDash", "canRotate", "_isDashing", "fallTimer", "fallDuration", "slideFactor", "drag", "inputMove",
+              "lastInputMove", "lastRotation", "dashTimer", "dashDuration", "dashCooldownTimer", "dashForce", "dashDirection",
+              "currentDashAmt", "stopDashOnHazards", "pushDuration", "pushDirection", "pushTimer", "pushStrength", "isOutOfBounds",
+              "outOfBoundsTimer", "activePowerup", "timeScaler")
 DISC_KEYS = ("discPowerup", "canBeControlled", "controlledFactor", "isDrilling", "disableDrillingInFreeMovement", "isBurning",
              "isSliming", "fireDistance", "slimeDistance")
 CLEAR_TICKS = 75  # an explosion and its frame-timed blast are over by then
@@ -80,6 +88,8 @@ def load(sim: Any, t: dict[str, Any], discs: list[tuple[int, int, int]], cells: 
             # _colOn 0x80: the insidesCollider, on for the length of a DashThroughWalls dash
             sim.debug_set_player_fields(s, {"dash_force": float(f["dashForce"]) / D,
                                             "phasing_wall": bool(m & WALLS and int(f["_colOn"]) & 0x80)})
+        if "_isDisguised" in f:
+            sim.debug_set_player_fields(s, {"is_disguised": bool(f["_isDisguised"]), "disguise_timer": float(f["disguiseTimer"])})
         if "slimeTimer" in f:
             sim.debug_set_player_fields(s, {
                 "slimed": bool(f["_isSlimed"]), "slime_timing": bool(f["isSlimeTiming"]), "slime_timer": float(f["slimeTimer"]),
@@ -101,6 +111,80 @@ def load(sim: Any, t: dict[str, Any], discs: list[tuple[int, int, int]], cells: 
         if recorded.get(rid, {}).get("movement") == "Controlled":
             q["state"] = "controlled"
         sim.set_boomerang_state(slot, q)
+
+
+def load_decoys(sim: Any, t: dict[str, Any], prev: dict[str, Any] | None, ad: dict[str, Any]) -> None:
+    mv = t.get("_mv") or {}
+    if "decoys" not in mv:
+        return
+    vec = lambda v, k=1.0: unity_vec_to_arena(v[0], v[1], ad, scale=k)  # noqa: E731
+    pos = lambda v: unity_pos_to_arena_pd(v[0], v[1], ad, wu_per_pd=D)  # noqa: E731
+    before = ((prev or {}).get("_mv") or {}).get("decoys") or {}
+    for s, f in enumerate(mv["pf"]):
+        d = mv["decoys"].get(s)
+        made = bool((f or {}).get("hasCreatedDecoy"))
+        if d is None:
+            sim.debug_set_decoy(s, made)
+            continue
+        turn = 2.0 * math.atan2(d["_q"][2], d["_q"][3])
+        up = vec((-math.sin(turn), math.cos(turn)))
+        x, y = pos(d["_p"])
+        px, py = pos(before[s]["_p"]) if s in before else (x, y)
+        q: dict[str, Any] = {"x": x, "y": y, "prev_x": px, "prev_y": py, "prev_ride": (px, py), "facing": math.atan2(up[1], up[0]),
+                             "time_scaler": float(d["timeScaler"]), "boomerangs_held": 0}
+        for r, k, v in (("velocity", "v", 1 / D), ("velocityStored", "vs_", 1 / D), ("lastInputMove", "last_input_", 1.0),
+                        ("lastRotation", "last_rot_", 1.0), ("dashDirection", "dash_dir_", 1.0), ("pushDirection", "push_dir_", 1.0)):
+            q[k + "x"], q[k + "y"] = vec(d[r], v)
+        for r, k, v in (("dashTimer", "dash_timer", 1.0), ("dashDuration", "dash_total_duration", 1.0), ("dashCooldownTimer", "dash_cd", 1.0),
+                        ("dashForce", "dash_force", 1 / D), ("currentDashAmt", "current_dash_amt", 1 / D), ("slideFactor", "slide_factor", 1.0),
+                        ("drag", "drag", 1.0), ("pushDuration", "push_duration", 1.0), ("pushTimer", "push_timer", 1.0),
+                        ("pushStrength", "push_strength", 1 / D)):
+            q[k] = float(d[r]) * v
+        for r, k in (("_isDashing", "dashing"), ("canWalk", "can_walk"), ("canRotate", "can_rotate"), ("canDash", "can_dash"),
+                     ("stopDashOnHazards", "stop_dash_on_hazards")):
+            q[k] = bool(d[r])
+        if d["_isStunned"]:
+            left = float(d["pushStunDuration"]) - float(d["stunTimer"])
+            q["stun_timer"], q["stun_over"] = (left, False) if left > 0 else (1e-7, True)
+            q["stunned_dir_x"], q["stunned_dir_y"] = vec(d["stunnedDirection"])
+        if d["actorState"] == 2:
+            q["is_falling"], q["fall_timer"], q["fall_duration"] = True, float(d["fallTimer"]), float(d["fallDuration"])
+        if d["isOutOfBounds"]:
+            q["oob_timer"] = 3.0 - float(d["outOfBoundsTimer"])
+        sim.debug_set_decoy(s, True, bool(int(d["activePowerup"]) & 0x2), q)
+
+
+def feed_decoys(sim: Any, ticks: list[dict[str, Any]], i: int, ad: dict[str, Any]) -> None:
+    """Before the step to ticks[i]. The decoy's walk is its bot's choice: its stick and its dashes come from the
+    recording. So does the frame its owner's death takes it: 0.333 s of the PC's clock are 20 to 22 frames."""
+    b = ticks[i]
+    for s, d in ((b.get("_mv") or {}).get("decoys") or {}).items():
+        new = d["_isDashing"] and float(d["dashTimer"]) < 0.0168
+        dash = unity_vec_to_arena(*d["dashDirection"], ad, scale=1.0) if new else None
+        dead_s = None if b["players"][s]["state"] == "Alive" or ticks[i - 1]["players"][s]["state"] == "Alive" else 0.0
+        sim.debug_feed_decoy(s, *unity_vec_to_arena(*d["inputMove"], ad, scale=1.0), dash, dead_s)
+    for s in set((ticks[i - 1].get("_mv") or {}).get("decoys") or {}) - set((b.get("_mv") or {}).get("decoys") or {}):
+        if all(t["players"][s]["state"] == "Dead" for t in ticks[max(0, i - 19) : i]):
+            sim.debug_feed_decoy(s, 0.0, 0.0, None, 1.0)
+
+
+def compare(snap: dict[str, Any], b: dict[str, Any], ad: dict[str, Any], tol_wu: float = 0.05) -> list[tuple[str, str]]:
+    mv = b.get("_mv") or {}
+    if "decoys" not in mv:
+        return []
+    out = []
+    mine = {int(d["owner_id"]): d for d in snap.get("decoys", [])}
+    for s in sorted(set(mine) ^ set(mv["decoys"])):
+        out.append(("decoy_life", f"decoy of slot{s}: {'only in the sim' if s in mine else 'gone from the sim'}"))
+    for s in sorted(set(mine) & set(mv["decoys"])):
+        x, y = unity_pos_to_arena_pd(*mv["decoys"][s]["_p"][:2], ad, wu_per_pd=D)
+        off = math.dist((x, y), (mine[s]["x"], mine[s]["y"])) * D
+        if off > tol_wu:
+            out.append(("decoy_pos", f"decoy of slot{s} off {off:.3f} wu"))
+    for s, f in enumerate(mv["pf"]):
+        if f and f["_state"] == 0 and snap["players"][s]["alive"] and "_isDisguised" in f and bool(f["_isDisguised"]) != snap["players"][s]["disguised"]:
+            out.append(("disguise", f"slot{s} real {bool(f['_isDisguised'])}"))
+    return out
 
 
 def feed(sim: Any, pa: dict[str, Any], b: dict[str, Any], act: Any) -> None:

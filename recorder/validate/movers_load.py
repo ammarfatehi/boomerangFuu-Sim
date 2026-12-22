@@ -124,6 +124,8 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
         mv["pf"] = [{r: o[p][r] for r in (*PLAYER_FIELDS, *_PLAYER_LOAD) if r in o[p]} | {"_state": o[p]["actorState"]} if p in o else None for p in pids]
         mv["df"] = {int(i): {r: d[r] for r in _DISC_LOAD if r in d} for i, d in of_class(o, "Disc").items() if d["_on"]}
         mv["rng"] = fs.row.get("rng")
+        mv["decoys"] = {slot_of.get(d["owner"]): {k: d[k] for k in powerup_load.DECOY_KEYS} for d in of_class(o, "Decoy").values()
+                        if d["_on"] and d["actorState"] != 1}
         mv["late_af"] = [s for s, q in enumerate(t["players"]) if q.get("inp", {}).get("af") and fs.row["up"]
                          and not any(u[5][s] and int(u[5][s][2]) & 2 for u in fs.row["up"])]
         mv["mag"] = [math.hypot(*q["inputMove"]) if q else 0.0 for q in (o.get(p) for p in pids)]

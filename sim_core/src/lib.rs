@@ -290,9 +290,28 @@ impl SimCore {
             pd.set_item("frozen", p.pw.ice.frozen)?;
             pd.set_item("frozen_s", if p.pw.ice.frozen { (7.0 - p.pw.ice.freeze_timer).max(0.0) } else { 0.0 })?;
             pd.set_item("on_fire", p.is_on_fire)?;
+            pd.set_item("disguised", p.is_disguised)?;
             players_list.append(pd)?;
         }
         frame.set_item("players", players_list)?;
+        if self.world.any_decoy() {
+            let l = PyList::empty(py);
+            for (o, q) in self.world.decoys.iter().enumerate().filter(|(_, q)| q.body.alive) {
+                let d = PyDict::new(py);
+                d.set_item("owner_id", o)?;
+                d.set_item("x", q.body.x)?;
+                d.set_item("y", q.body.y)?;
+                d.set_item("vx", q.body.vx)?;
+                d.set_item("vy", q.body.vy)?;
+                d.set_item("facing", q.body.facing)?;
+                d.set_item("dashing", q.body.dashing)?;
+                d.set_item("is_falling", q.body.is_falling)?;
+                d.set_item("fall_timer", q.body.fall_timer)?;
+                d.set_item("boomerangs_held", q.discs)?;
+                l.append(d)?;
+            }
+            frame.set_item("decoys", l)?;
+        }
         if !self.world.moving_walls.is_empty() {
             let mw = PyList::empty(py);
             for (i, st) in self.world.moving_walls.iter().enumerate() {
@@ -674,6 +693,41 @@ impl SimCore {
         self.set_player_state(player_id, fields)
     }
 
+    /// Parity: player `owner`'s decoy as recorded (`fields` as in set_player_state), or none, and
+    /// whether this round's one has been made.
+    #[pyo3(signature = (owner, created, fast=false, fields=None))]
+    fn debug_set_decoy(&mut self, owner: usize, created: bool, fast: bool, fields: Option<&Bound<'_, PyDict>>) -> PyResult<()> {
+        if owner >= NUM_PLAYERS {
+            return Err(PyValueError::new_err("Invalid owner"));
+        }
+        let mut d = crate::sim::decoys::Decoy::none(owner);
+        (d.created, d.fast, d.age, d.discs) = (created, fast, 1, 1);
+        self.world.decoys[owner] = d;
+        if let Some(f) = fields {
+            self.world.decoys[owner].body.alive = true;
+            let mut res = Ok(());
+            std::mem::swap(&mut self.world.players[owner], &mut self.world.decoys[owner].body);
+            if let Err(e) = self.set_player_state(owner, f) {
+                res = Err(e);
+            }
+            std::mem::swap(&mut self.world.players[owner], &mut self.world.decoys[owner].body);
+            return res;
+        }
+        Ok(())
+    }
+
+    /// Parity: the stick (and dash direction) the game's decoy AI gave for the next step.
+    /// `dead_s`: how long its owner has been gone, for the wall-clock wait that ends in 0.333 s.
+    #[pyo3(signature = (owner, mx, my, dash=None, dead_s=None))]
+    fn debug_feed_decoy(&mut self, owner: usize, mx: f32, my: f32, dash: Option<(f32, f32)>, dead_s: Option<f32>) {
+        if owner < NUM_PLAYERS {
+            self.world.decoys[owner].feed = Some(crate::sim::decoys::DecoyFeed { mv: (mx, my), dash });
+            if let Some(s) = dead_s {
+                (self.world.decoys[owner].owner_dead_s, self.world.decoys[owner].owner_was_dead) = (s, true);
+            }
+        }
+    }
+
     /// Parity hook: set arbitrary player state fields from a Python dict (pd units).
     fn set_player_state(&mut self, player_id: usize, fields: &Bound<'_, PyDict>) -> PyResult<()> {
         if player_id >= NUM_PLAYERS {
@@ -918,6 +972,8 @@ impl SimCore {
                 "teleport_lock" => p.teleport_lock = v.extract()?,
                 "late_attack" => p.late_attack = v.extract()?,
                 "input_mag" => p.input_mag = v.extract()?,
+                "is_disguised" => p.is_disguised = v.extract()?,
+                "disguise_timer" => p.disguise_timer = v.extract()?,
                 "aim_rot_queue" => {
                     let dirs: Vec<(f32, f32)> = v.extract()?;
                     p.clear_aim_queue();
@@ -1763,6 +1819,12 @@ impl SimCore {
         for (i, prop) in self.world.arena.breakable_props.iter().enumerate() {
             self.world.prop_broken[i] = ids.iter().any(|n| *n == prop.id);
         }
+    }
+
+    /// Tests: put a powerup book at (x, y).
+    fn debug_place_book(&mut self, x: f32, y: f32) {
+        self.world.pw_destroy_book(0);
+        self.world.books[0] = crate::state::PowerUpBook { active: true, id: 999, x, y, ..crate::state::PowerUpBook::empty() };
     }
 
     fn debug_count_books(&self) -> usize {

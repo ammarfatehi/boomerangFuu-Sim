@@ -498,6 +498,10 @@ pub struct PowerupMatch {
     pub book_destroy_timer: [f32; MAX_BOOKS],
     /// Bit i: player i's PickupCollider overlapped the book at the previous physics step.
     pub book_touch: [u8; MAX_BOOKS],
+    /// Moving walls each book touched last step (bit k: k-th sliding wall, then the spinners), and the
+    /// moving floor it rides.
+    pub book_wall_touch: [u64; MAX_BOOKS],
+    pub book_floor: [Option<u8>; MAX_BOOKS],
     pub rng: UnityRng,
 }
 
@@ -527,6 +531,8 @@ impl PowerupMatch {
             book_collected: [false; MAX_BOOKS],
             book_destroy_timer: [0.0; MAX_BOOKS],
             book_touch: [0; MAX_BOOKS],
+            book_wall_touch: [0; MAX_BOOKS],
+            book_floor: [None; MAX_BOOKS],
             rng: UnityRng::from_seed(1),
         };
         m.start_match(false);
@@ -581,6 +587,8 @@ impl PowerupMatch {
         self.book_collected = [false; MAX_BOOKS];
         self.book_destroy_timer = [0.0; MAX_BOOKS];
         self.book_touch = [0; MAX_BOOKS];
+        self.book_wall_touch = [0; MAX_BOOKS];
+        self.book_floor = [None; MAX_BOOKS];
     }
 
     /// LevelManager.CyclePossiblePowerups (LevelManager.cs:1299-1310). A power that is not in the
@@ -728,6 +736,45 @@ impl SimWorld {
         self.pm.book_collected[k] = false;
         self.pm.book_destroy_timer[k] = 0.0;
         self.pm.book_touch[k] = 0;
+        self.pm.book_wall_touch[k] = 0;
+        self.pm.book_floor[k] = None;
+    }
+
+    /// Powerup.OnTriggerEnter2D / OnTriggerStay2D: a wall sliding towards the book or a spinner that
+    /// reaches it breaks it; one lying on a moving floor rides along.
+    fn pw_book_movers(&mut self, k: usize) {
+        let (x, y) = (self.books[k].x, self.books[k].y);
+        self.pm.book_floor[k] = (0..self.floors.len())
+            .find(|&i| {
+                let first = self.arena.moving_floors[i].floors[0];
+                crate::geom::point_in_shape(x, y, &self.arena.floor_shapes[first])
+            })
+            .map(|i| i as u8);
+        let reach = (BOOK_RADIUS_WU + 0.01) / self.world_scale();
+        let touches = |w: usize| signed_distance_shape(x, y, &self.arena.solid_walls[w]).0 < reach;
+        let (mut now, mut broken) = (0u64, false);
+        let before = self.pm.book_wall_touch[k];
+        for (m, st) in self.moving_walls.iter().enumerate() {
+            let w = self.arena.moving_walls[m].wall_index;
+            if touches(w) {
+                now |= 1 << m;
+                let (cx, cy) = self.arena.solid_walls[w].center().unwrap_or((x, y));
+                broken |= before & (1 << m) == 0
+                    && st.phase == crate::state::WallPhase::Moving
+                    && st.vel.0 * (x - cx) + st.vel.1 * (y - cy) > 0.0;
+            }
+        }
+        for (r, def) in self.arena.rotators.iter().enumerate() {
+            if touches(def.wall_index) {
+                let bit = 1u64 << (self.moving_walls.len() + r);
+                now |= bit;
+                broken |= before & bit == 0;
+            }
+        }
+        self.pm.book_wall_touch[k] = now;
+        if broken {
+            self.pw_destroy_book(k);
+        }
     }
 
     /// LevelManager.AttemptToSpawnPowerup (LevelManager.cs:1080-1112).
@@ -1022,6 +1069,12 @@ impl SimWorld {
             if !self.books[k].active || self.pm.book_collected[k] {
                 self.pm.book_touch[k] = 0;
                 continue;
+            }
+            if !(self.moving_walls.is_empty() && self.rotators.is_empty() && self.floors.is_empty()) {
+                self.pw_book_movers(k);
+                if !self.books[k].active {
+                    continue;
+                }
             }
             let (bx, by) = (self.books[k].x, self.books[k].y);
             let before = self.pm.book_touch[k];

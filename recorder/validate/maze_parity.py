@@ -109,6 +109,7 @@ def main() -> None:
             movers_load.load(sim, t0, ad, disc_slots, ticks[i - 1] if i > 0 else None)
             if has_powers:
                 powerup_load.load(sim, t0, loaded, cells)
+                powerup_load.load_decoys(sim, t0, ticks[i - 1] if i > 0 else None, ad)
             snap = sim.get_snapshot()
             # sim wall j <-> recorded wall: nearest at window start
             rw0 = real_walls(t0, ad)
@@ -145,12 +146,13 @@ def main() -> None:
                     apply_recorded_callback_order(sim, b, {int(r["id"]): int(s["id"]) for r, s in pairs_pre}, ad)
                 if has_powers:
                     powerup_load.feed(sim, pa, b, act)
+                    powerup_load.feed_decoys(sim, ticks, i + k + 1, ad)
                 sim.step(act)
                 adopt_bot_throws(sim, pa, b, ids_before, ad)
                 snap = sim.get_snapshot()
                 if has_powers:
                     powerup_load.adopt_minis(sim, pa, b, snap["boomerangs"], lambda v: unity_vec_to_arena(v[0], v[1], ad, scale=1 / D))
-                bad_movers = movers_load.compare(snap, b, ad)
+                bad_movers = movers_load.compare(snap, b, ad) + (powerup_load.compare(snap, b, ad) if has_powers else [])
                 if a.watch:
                     ws, wf, w0, w1 = a.watch.split(":")
                     if int(w0) <= b["tick"] <= int(w1) and (b.get("_mv") or {}).get("pf"):

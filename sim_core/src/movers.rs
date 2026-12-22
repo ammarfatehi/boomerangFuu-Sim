@@ -415,13 +415,19 @@ impl SimWorld {
                 let (dx, dy) = (x - ox, y - oy);
                 (nx + dx * cs - dy * sn, ny + dx * sn + dy * cs)
             };
-            for p in self.players.iter_mut().filter(|p| p.alive && p.floor == Some(i as u8)) {
+            let bodies = self.players.iter_mut().chain(self.decoys.iter_mut().map(|d| &mut d.body));
+            for p in bodies.filter(|p| p.alive && p.floor == Some(i as u8)) {
                 p.prev_ride = carry(p.x, p.y);
                 (p.x, p.y) = p.prev_ride;
                 p.facing = crate::geom::wrap_angle(p.facing + turn);
             }
             for b in self.boomerangs.iter_mut().filter(|b| b.active && b.floor == Some(i as u8)) {
                 (b.x, b.y) = carry(b.x, b.y);
+            }
+            for (b, f) in self.books.iter_mut().zip(self.pm.book_floor) {
+                if b.active && f == Some(i as u8) {
+                    (b.x, b.y) = carry(b.x, b.y);
+                }
             }
             self.floors_stale = true;
         }
