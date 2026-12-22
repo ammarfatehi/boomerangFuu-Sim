@@ -89,6 +89,7 @@ NVEC = (17, 2, 2, 2)
 OBS_DIM_V2 = 269
 N_OPP, N_DISC = 5, 12
 NEAR_OPP, NEAR_DISC = 2, 3
+ATTN_HEADS = 4  # allen_bot.policy.ATTN_HEADS
 DEFAULT_WEIGHTS = Path(__file__).with_name("weights_v2.npz")
 
 
@@ -164,6 +165,7 @@ class AllenBotV2:
             self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base)  # 4: zone route (D58), 5: biased route + slash hint (D61)
             self.path = self.path_w in (4, 5)
         self.move_hold = int(np.ravel(self.w.get("actor_enc.move_hold", 1.0))[0])  # D88: decisions a direction is held
+        self.attn = sum(k.startswith("actor_enc.attn.blocks.") and k.endswith(".qkv.weight") for k in self.w)  # D89: transformer blocks
         m = self.w.get("actor_enc.obs_mask")
         self._obs_mask = m if m is not None and (m != 1.0).any() else None
         self._zonenav = None
@@ -270,16 +272,42 @@ class AllenBotV2:
     def _lin(self, name: str, x: np.ndarray) -> np.ndarray:
         return x @ self.w[name + ".weight"] + self.w[name + ".bias"]
 
-    def _entity(self, prefix: str, x: np.ndarray, exists: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def _embed(self, prefix: str, x: np.ndarray, exists: np.ndarray) -> np.ndarray:
         h = _gelu_exact(self._lin(prefix + ".net.0", x))
-        h = _gelu_exact(self._lin(prefix + ".net.2", h)) * exists[:, None]
+        return _gelu_exact(self._lin(prefix + ".net.2", h)) * exists[:, None]
+
+    def _norm(self, name: str, x: np.ndarray) -> np.ndarray:
+        x = x - x.mean(-1, keepdims=True)
+        return x / np.sqrt((x * x).mean(-1, keepdims=True) + 1e-5) * self.w[name + ".weight"] + self.w[name + ".bias"]
+
+    def _block(self, p: str, t: np.ndarray) -> np.ndarray:
+        """One transformer block over the tokens that exist, (K, d) -> (K, d) (allen_bot.policy.AttnBlock)."""
+        K, d = t.shape
+        q, k, v = self._lin(p + "qkv", self._norm(p + "n1", t)).reshape(K, 3, ATTN_HEADS, d // ATTN_HEADS).transpose(1, 2, 0, 3)
+        a = q @ k.transpose(0, 2, 1) / np.float32((d // ATTN_HEADS) ** 0.5)
+        a = np.exp(a - a.max(-1, keepdims=True))
+        t = t + self._lin(p + "out", (a / a.sum(-1, keepdims=True) @ v).transpose(1, 0, 2).reshape(K, d))
+        return t + self._lin(p + "ff2", _gelu_exact(self._lin(p + "ff1", self._norm(p + "n2", t))))
+
+    def _attend(self, me: np.ndarray, opp: np.ndarray, opp_e: np.ndarray, disc: np.ndarray, disc_e: np.ndarray):
+        """D89: me, enemies and discs attend to each other (allen_bot.policy.EntityAttention)."""
+        a, ie, idc = "actor_enc.attn.", np.nonzero(opp_e)[0], np.nonzero(disc_e)[0]
+        t = np.concatenate([self._lin(a + "me_in", me)[None], opp[ie], disc[idc]])
+        for i in range(self.attn):
+            t = self._block(f"{a}blocks.{i}.", t)
+        opp, disc = opp.copy(), disc.copy()
+        opp[ie], disc[idc] = t[1:1 + len(ie)], t[1 + len(ie):]
+        return me + self._lin(a + "me_out", t[0]), opp, disc
+
+    @staticmethod
+    def _pool(h: np.ndarray, exists: np.ndarray) -> np.ndarray:
         cnt = max(float(exists.sum()), 1.0)
         mean = h.sum(axis=0) / np.float32(cnt)
         if exists.any():
             mx = np.where(exists[:, None] > 0.0, h, np.float32(-1e4)).max(axis=0)
         else:
             mx = np.zeros(h.shape[1], dtype=np.float32)
-        return np.concatenate([mean, mx]), h
+        return np.concatenate([mean, mx])
 
     def _encode_features(self, feat: np.ndarray) -> np.ndarray:
         me_env = feat[:SELF_ENV_DIM]
@@ -291,11 +319,12 @@ class AllenBotV2:
             me_env = np.concatenate([me_env, feat[OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]])
             opp = np.concatenate([opp, feat[OOB_OPP_START:TOTAL_FEAT_DIM_OOB].reshape(N_OPP, OOB_OPP_W)], axis=-1)
 
-        opp_pool, opp_h = self._entity("actor_enc.opp_enc", opp, opp_e)
-        disc_pool, disc_h = self._entity("actor_enc.disc_enc", disc, disc_e)
+        opp_h, disc_h = self._embed("actor_enc.opp_enc", opp, opp_e), self._embed("actor_enc.disc_enc", disc, disc_e)
         me_h = _gelu_exact(self._lin("actor_enc.self_enc.0", me_env))
+        if self.attn:
+            me_h, opp_h, disc_h = self._attend(me_h, opp_h, opp_e, disc_h, disc_e)
         x = np.concatenate(
-            [me_h, opp_pool, disc_pool, opp_h[:NEAR_OPP].reshape(-1), disc_h[:NEAR_DISC].reshape(-1)]
+            [me_h, self._pool(opp_h, opp_e), self._pool(disc_h, disc_e), opp_h[:NEAR_OPP].reshape(-1), disc_h[:NEAR_DISC].reshape(-1)]
         )
         if self.grid:
             x = np.concatenate([x, self._grid_embed(feat[GRID_START:PATH_START])])

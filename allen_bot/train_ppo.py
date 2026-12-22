@@ -457,6 +457,8 @@ def main() -> None:
                     help="D87: how often each kind of moment is drawn: before a death, before a parry, after a parry")
     ap.add_argument("--move-hold", type=int, default=None,
                     help="D88: hold each walking direction for N decisions (33 ms each); buttons stay free. Saved in the checkpoint")
+    ap.add_argument("--attn", type=int, default=None,
+                    help="D89: N transformer blocks in which me, the enemies and the discs attend to each other (default 0, or as in --init)")
     ap.add_argument("--no-history", action="store_true", help="D88 experiment: hide the older frames from the actor (timers stay)")
     ap.add_argument("--oracle-actor", action="store_true",
                     help="D88 experiment: the actor also sees the critic's hidden state. Can't be deployed; shows what perfect state is worth")
@@ -572,6 +574,8 @@ def main() -> None:
         arch = arch_from_state_dict(torch.load(args.init, map_location="cpu", weights_only=True))
     else:
         arch = {"hidden": HIDDEN}
+    if args.attn is not None:
+        arch["attn"] = args.attn
     print("arch", arch, flush=True)
     init_sd = torch.load(args.init, map_location="cpu", weights_only=True) if args.init else None
     init_grid = critic_grid_of(init_sd) if init_sd is not None else None

@@ -18,6 +18,7 @@ from __future__ import annotations
 import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from torch.distributions import Categorical
 
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2
@@ -142,6 +143,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "emb": int(sd[prefix + "opp_enc.net.0.weight"].shape[0]),
         "self_w": int(sd[prefix + "self_enc.0.weight"].shape[0]),
         "depth": int(depth),
+        "attn": sum(1 for k in sd if k.startswith(prefix + "attn.blocks.") and k.endswith(".qkv.weight")),
     }
 
 
@@ -197,21 +199,81 @@ class EntityEncoder(nn.Module):
         super().__init__()
         self.net = nn.Sequential(layer(in_dim, emb), nn.GELU(), layer(emb, emb), nn.GELU())
 
-    def forward(self, x: torch.Tensor, exists: torch.Tensor):
-        """x (B, K, in), exists (B, K) bool -> pooled (B, 2*emb), per-slot (B, K, emb)."""
-        h = self.net(x) * exists.unsqueeze(-1)
+    def embed(self, x: torch.Tensor, exists: torch.Tensor) -> torch.Tensor:
+        """x (B, K, in), exists (B, K) bool -> per-slot (B, K, emb), zeros where nothing exists."""
+        return self.net(x) * exists.unsqueeze(-1)
+
+    @staticmethod
+    def pool(h: torch.Tensor, exists: torch.Tensor) -> torch.Tensor:
+        """Per-slot (B, K, emb) -> mean and max over the existing slots (B, 2*emb)."""
         cnt = exists.sum(1, keepdim=True).clamp(min=1)
         mean = h.sum(1) / cnt
         mx = h.masked_fill(~exists.unsqueeze(-1), -1e4).max(1).values
         mx = torch.where(exists.any(1, keepdim=True), mx, torch.zeros_like(mx))
-        return torch.cat([mean, mx], -1), h
+        return torch.cat([mean, mx], -1)
 
 
-class ObsV2Encoder(nn.Module):
+ATTN_HEADS = 4
+
+
+class AttnBlock(nn.Module):
+    """D89: one pre-norm transformer block. Both output layers start at zero, so a new block changes nothing until trained."""
+
+    def __init__(self, d: int):
+        super().__init__()
+        self.n1, self.qkv, self.out = nn.LayerNorm(d), layer(d, 3 * d, 1.0), nn.Linear(d, d)
+        self.n2, self.ff1, self.ff2 = nn.LayerNorm(d), layer(d, 2 * d), nn.Linear(2 * d, d)
+        for m in (self.out, self.ff2):
+            nn.init.zeros_(m.weight), nn.init.zeros_(m.bias)
+
+    def forward(self, x: torch.Tensor, exists: torch.Tensor) -> torch.Tensor:
+        B, K, d = x.shape
+        q, k, v = self.qkv(self.n1(x)).reshape(B, K, 3, ATTN_HEADS, d // ATTN_HEADS).permute(2, 0, 3, 1, 4).unbind(0)
+        a = F.scaled_dot_product_attention(q, k, v, attn_mask=exists[:, None, None, :])
+        x = x + self.out(a.transpose(1, 2).reshape(B, K, d))
+        return x + self.ff2(F.gelu(self.ff1(self.n2(x))))
+
+
+class EntityAttention(nn.Module):
+    """D89 (--attn N): N transformer blocks over [me, 5 enemies, 12 discs], so each one's embedding can depend on the others
+    before they are pooled. Untrained it returns its inputs unchanged; the trunk's input size stays the same."""
+
+    def __init__(self, self_w: int, emb: int, layers: int):
+        super().__init__()
+        self.me_in, self.me_out = layer(self_w, emb, 1.0), nn.Linear(emb, self_w)
+        nn.init.zeros_(self.me_out.weight), nn.init.zeros_(self.me_out.bias)
+        self.blocks = nn.ModuleList([AttnBlock(emb) for _ in range(layers)])
+
+    def forward(self, me: torch.Tensor, opp: torch.Tensor, opp_e: torch.Tensor, disc: torch.Tensor, disc_e: torch.Tensor):
+        if opp.device.type == "cpu":  # rollouts: skip the slots that are empty in every row (a duel uses 3 of 17)
+            no, nd = (int(e.any(0).nonzero().max()) + 1 if e.any() else 0 for e in (opp_e, disc_e))
+        else:
+            no, nd = opp.shape[1], disc.shape[1]
+        ex = torch.cat([torch.ones_like(opp_e[:, :1]), opp_e[:, :no], disc_e[:, :nd]], 1)
+        t = torch.cat([self.me_in(me)[:, None], opp[:, :no], disc[:, :nd]], 1)
+        for b in self.blocks:
+            t = b(t, ex)
+        t = t * ex.unsqueeze(-1)
+        return (me + self.me_out(t[:, 0]), torch.cat([t[:, 1:1 + no], opp[:, no:]], 1), torch.cat([t[:, 1 + no:], disc[:, nd:]], 1))
+
+
+class EntityTrunk(nn.Module):
+    """The part both encoders share: embed me / enemies / discs, let them attend to each other (optional), pool."""
+
+    def entities(self, me, opp, opp_e, disc, disc_e) -> torch.Tensor:
+        B = me.shape[0]
+        me_h, opp_h, disc_h = self.self_enc(me), self.opp_enc.embed(opp, opp_e), self.disc_enc.embed(disc, disc_e)
+        if self.attn is not None:
+            me_h, opp_h, disc_h = self.attn(me_h, opp_h, opp_e, disc_h, disc_e)
+        return torch.cat([me_h, EntityEncoder.pool(opp_h, opp_e), EntityEncoder.pool(disc_h, disc_e),
+                          opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
+
+
+class ObsV2Encoder(EntityTrunk):
     """Entity-MLP encoder supporting both stacked engineered features (default) and raw obs v2 (269)."""
 
     def __init__(self, hidden: int = HIDDEN, emb: int = EMB, obs_dim: int = TOTAL_FEAT_DIM,
-                 self_w: int = SELF_W, depth: int = DEPTH):
+                 self_w: int = SELF_W, depth: int = DEPTH, attn: int = 0):
         super().__init__()
         self.obs_dim = obs_dim
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
@@ -235,6 +297,7 @@ class ObsV2Encoder(nn.Module):
         self.opp_enc = EntityEncoder(opp_in, emb)
         self.disc_enc = EntityEncoder(disc_in, emb)
         self.self_enc = nn.Sequential(layer(self_in, self_w), nn.GELU())
+        self.attn = EntityAttention(self_w, emb, attn) if attn else None
         trunk_in = self_w + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
         if self.grid:  # D51: grid embedding is the LAST trunk input (zero columns on warm start)
             self.grid_enc = GridEncoder()
@@ -268,10 +331,7 @@ class ObsV2Encoder(nn.Module):
                 me_env = torch.cat([me_env, obs[:, OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]], dim=-1)
                 opp = torch.cat([opp, obs[:, OOB_OPP_START:TOTAL_FEAT_DIM_OOB].reshape(B, N_OPP, OOB_OPP_W)], dim=-1)
 
-        opp_pool, opp_h = self.opp_enc(opp, opp_exists)
-        disc_pool, disc_h = self.disc_enc(disc, disc_exists)
-        near = torch.cat([opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
-        x = torch.cat([self.self_enc(me_env), opp_pool, disc_pool, near], dim=-1)
+        x = self.entities(me_env, opp, opp_exists, disc, disc_exists)
         if self.grid:
             x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_])], dim=-1)
         if self.path:
@@ -279,7 +339,7 @@ class ObsV2Encoder(nn.Module):
         return self.trunk(x)
 
 
-class PrivilegedObsV2Encoder(nn.Module):
+class PrivilegedObsV2Encoder(EntityTrunk):
     """Training-only critic encoder fusing actor obs (stacked+physics) with privileged full-sim state.
 
     Never used by the actor and never exported to tournament submissions.
@@ -293,6 +353,7 @@ class PrivilegedObsV2Encoder(nn.Module):
         priv_dim: int = PRIV_TOTAL_DIM,
         self_w: int = SELF_W,
         depth: int = DEPTH,
+        attn: int = 0,
         grid_mode: str = "own",
     ):
         super().__init__()
@@ -326,6 +387,7 @@ class PrivilegedObsV2Encoder(nn.Module):
         self.opp_enc = EntityEncoder(opp_in, emb)
         self.disc_enc = EntityEncoder(disc_in, emb)
         self.self_enc = nn.Sequential(layer(self_in, self_w), nn.GELU())
+        self.attn = EntityAttention(self_w, emb, attn) if attn else None
         trunk_in = self_w + 2 * emb * 2 + emb * (NEAR_OPP + NEAR_DISC)
         self.grid = self.grid and grid_mode != "none"
         if self.grid:  # D51: grid embedding is the LAST trunk input (zero columns on warm start)
@@ -367,10 +429,7 @@ class PrivilegedObsV2Encoder(nn.Module):
             me_cat = torch.cat([me_cat, obs[:, OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]], dim=-1)
             opp_cat = torch.cat([opp_cat, obs[:, OOB_OPP_START:TOTAL_FEAT_DIM_OOB].reshape(B, N_OPP, OOB_OPP_W)], dim=-1)
 
-        opp_pool, opp_h = self.opp_enc(opp_cat, opp_exists)
-        disc_pool, disc_h = self.disc_enc(disc_cat, disc_exists)
-        near = torch.cat([opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
-        x = torch.cat([self.self_enc(me_cat), opp_pool, disc_pool, near], dim=-1)
+        x = self.entities(me_cat, opp_cat, opp_exists, disc_cat, disc_exists)
         if self.grid:
             x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_]) if grid_emb is None else grid_emb], dim=-1)
         if self.path:
@@ -381,15 +440,15 @@ class PrivilegedObsV2Encoder(nn.Module):
 class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
-                 oracle_actor: bool = False):
+                 oracle_actor: bool = False, attn: int = 0):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth}
-        ak = {"emb": emb, "self_w": self_w, "depth": depth}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
+        ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
         self.actor_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=PRIV_TOTAL_DIM, **ak) if oracle_actor \
@@ -586,5 +645,9 @@ def widen_state_dict_oob(sd: dict, model: nn.Module) -> dict:
     if not any("grid_enc." in k for k in sd):  # D51: grid-less checkpoint -> keep the model's fresh grid encoder
         for k, v in tgt.items():
             if "grid_enc." in k and k not in out:
+                out[k] = v
+    if not any(".attn." in k for k in sd):  # D89: attention added to an older net starts out changing nothing
+        for k, v in tgt.items():
+            if ".attn." in k:
                 out[k] = v
     return out
