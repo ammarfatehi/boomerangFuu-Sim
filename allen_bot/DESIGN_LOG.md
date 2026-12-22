@@ -585,3 +585,27 @@ from-scratch mixed net gets another 5M on the mix, so both have 10M in total.
   Self-play A .09 / .06, Juker .08 / .07. Training on 3 maps does cost a lot vs Mick (Square .21), so real runs need all six.
 - Queued: juk_s0 and dsolo_s0 (can the recipe beat Juker / D73 alone?), bal6_s0 (six maps), balmem_s0/1 (schedule on the attention + memory nets).
 - Attention on ent .003, seeds 0-2: .71 .80 .69 (plain .90 .89 .86). Attention + memory: .76 .81.
+- **Second seed, correction:** sharing by time is a trade-off, not a free gain. It keeps Mick better in both seeds, the rest is equal or lower, and
+  the field mean is the same.
+
+  | 5M on the mix after ent3 | Mick | mean of the other five | field mean (sampled) |
+  |---|---|---|---|
+  | by rounds, wide3_s0 / s1 | .49 / .76 | .46 / .46 | .207 / .216 |
+  | by time, bal_s0 / s1 | .83 / .95 | .45 / .40 | .223 / .203 |
+  | by time + attention + memory, balmem_s0 | .79 | .47 | .246 (best so far, one seed) |
+  | by time, six maps, bal6_s0 (win rates over six maps) | .73 | .49 | pending |
+  | from scratch by time, 10M (mixt + mixtmore_s0) | .35 | .51 | .165 at 5M |
+- The gain on bots never trained on (Ammar, Chiraag, Self-play A: ent3 .07 / .11, any mix .11-.16) comes from mixing at all, not from the weighting.
+- Attention vs Mick, all four seeds: .71 .80 .69 .88, mean .77 (plain .87).
+
+## D94 (2026-12-22): opponents we never beat teach nothing; slow them down first
+- **juk_s0 (ent3_s0 + 5M vs Juker only): .12, never moved**, return negative, rounds grew to 47 s, and it forgot Mick (.02). **dsolo_s0 (D73 only):**
+  .20 -> .52, still rising. So D73 is learnable and only starved of time in the mix; Juker is not learnable as is. Mick beats Juker 100-0,
+  so the game allows it.
+- **How we lose to Juker** (`ent3_s0`): 44 slashes a round, slash spent in 95% of our deaths, 0.33 throws a round. Juker waits just outside reach
+  and punishes a spent slash or dash.
+- **Difficulty knob:** let the opponent act N ticks late. ent3_s0 vs Juker at 0 / 6 / 12 / 18 / 30 ticks: .07 .24 .65 .67 .85 (112-211 rounds).
+- **`--opp-ramp N`:** every pool member starts N ticks late; after 25 slowed rounds it gets 1 tick faster above 60% wins (2 above 80%), 1 slower
+  below 35%. 25% of rounds are always at full speed; `train/*` and `opp/win` count only those. `opp/delay`, `opp/win_slow` show the ramp. Each
+  worker moves its own ramp. Gate, field_eval and the submission are untouched. Tests: `test_ramp.py`.
+- Queued: jramp_s0/1 (Juker only, vs juk_s0), ramp_s0/1 (mix, vs bal_s0/1), mixr_s0 (mix from scratch, vs mixt_s0).
