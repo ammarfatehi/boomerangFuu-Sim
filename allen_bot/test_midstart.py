@@ -50,7 +50,7 @@ def test_restored_moment_replays_bit_for_bit(opp):
     env.step(_acts(rng, n))
     env._refresh_features = orig
     acts, first, first_priv = [_acts(rng, n) for _ in range(T)], env.learner_obs().copy(), env.privileged_obs().copy()
-    ref, over = [], np.zeros(n, bool)
+    ref, over = [], ~env.alive[:, 0]  # already dead at the snapshot: that round is as good as over
     for a in acts:
         o, r, term, _, mask = env.step(a)
         over |= term
