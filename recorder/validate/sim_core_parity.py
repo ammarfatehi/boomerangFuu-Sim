@@ -105,6 +105,14 @@ def mark_throw_sources(ticks: list[dict[str, Any]]) -> None:
                 continue
             rvx, rvy = d["vel"][0] - q["vel"][0], d["vel"][1] - q["vel"][1]
             rl = math.hypot(rvx, rvy)
+            sp, f = d.get("spawn_pos"), d.get("spawn_interp_factor")
+            z = {int(x["id"]): x for x in ticks[j - 2].get("players", []) if "id" in x}.get(int(d["owner_id"])) if j > 1 else None
+            if sp and f is not None and z is not None:
+                # The disc spawns straight ahead of the drawn player. A throw_dir far off that line is
+                # a bounce off a wall right in front of the player (r70_LevelHenge t600).
+                ox, oy = (sp[k] - z["pos"][k] - (q["pos"][k] - z["pos"][k]) * f for k in (0, 1))
+                if ox * td[0] + oy * td[1] < 0.5 * math.hypot(ox, oy):
+                    continue
             if rl > 1e-6 and (rvx * td[0] + rvy * td[1]) / rl > 0.98:  # not reflected on its first tick
                 p["_launch_dir"] = (float(td[0]), float(td[1]))
 
@@ -562,6 +570,13 @@ def estimate_keeper_time(ticks: list[dict[str, Any]]) -> None:
         t["keeper_time_est"] = best
 
 
+def no_sim_books(sim: SimCore) -> SimCore:
+    """Window replays load each player's powerups from the recording; the sim must not add books of
+    its own (its spawner follows the game's rule and would put one near the players right away)."""
+    sim.set_powerup_state_json(json.dumps({"persist": False, "available": []}))
+    return sim
+
+
 def recording_context(ticks: list[dict[str, Any]], arena_dict: dict[str, Any]) -> RecordingContext:
     # Game timers that are counted in Update (frame time) or count UP don't map onto
     # sim_core's count-down timers; derive the remaining time by look-ahead instead.
@@ -840,6 +855,7 @@ def apply_recorded_callback_order(
     sim: Any,
     b: dict[str, Any],
     rec_id_to_sim_id: dict[int, int] | None = None,
+    arena_dict: dict[str, Any] | None = None,
 ) -> None:
     """When a recording logs Box2D trigger callback order (`triggers`) and/or `disc_fixed_order`,
     replay that exact execution order in the upcoming `sim.step()` (no-op on older recordings)."""
@@ -854,6 +870,17 @@ def apply_recorded_callback_order(
     switch_after_clash_mask = 0
     if trigs:
         f_trigs = [t for t in trigs if t.get("ph") == "F"]
+        kinds = {("melee", "ShieldCollider"): 0, ("melee", "Disc"): 1, ("melee", "MeleeCollider"): 2, ("shield", "MeleeCollider"): 3,
+                 ("melee", "InteractiveObstacle"): 4}
+        contacts = [(kinds[key], int(t["a"]), 255 if key[1] in ("Disc", "InteractiveObstacle") else int(t["b"])) for t in f_trigs
+                    if (key := (t.get("k"), t.get("bt"))) in kinds and 0 <= int(t.get("a", -1)) < 6]
+        if len(contacts) > 1 and hasattr(sim, "debug_set_contact_order"):
+            sim.debug_set_contact_order([c for c in contacts if 0 <= c[2] < 256])
+        if arena_dict is not None and hasattr(sim, "debug_set_prop_hint"):
+            for q in b.get("players", []):
+                s_ = int(q["slot"])
+                if q.get("push_dir") and any(c[0] == 4 and c[1] == s_ for c in contacts):
+                    sim.debug_set_prop_hint(s_, *unity_vec_to_arena(float(q["push_dir"][0]), float(q["push_dir"][1]), arena_dict, scale=1.0))
         # Player.FlipSwitch adds its bounce to the current velocity and the clash / shield recoil
         # zeroes it (Actor.cs:1908), so their order decides whether the bounce survives. A disc
         # parry likewise overwrites the velocity (Actor.cs:1892): FlipSwitch after it adds
@@ -1269,6 +1296,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
             arenas[arena] = arena_dict
             sims[arena] = SimCore(consts_text, json.dumps(arena_dict), 0, 6, merged_dash_slash=False)  # real game: separate dash / attack buttons
             sims[arena].debug_set_continue_after_done(True)
+            no_sim_books(sims[arena])
             sims[arena].press_gate = False  # dash / attack are injected on the tick the recording accepted them
         sim = sims[arena]
         arena_dict = arenas[arena]
@@ -1473,7 +1501,7 @@ def run(files: list[str], dump: str | None = None, only_tick: int | None = None)
                 snap_pre = sim.get_snapshot()
                 slot_to_sim_id = {int(bb["slot"]): int(bb["id"]) for bb in snap_pre["boomerangs"]}
                 rec_to_sim = {did_: slot_to_sim_id[slot_] for slot_, did_ in enumerate(disc_slots) if slot_ in slot_to_sim_id}
-                apply_recorded_callback_order(sim, b, rec_to_sim)
+                apply_recorded_callback_order(sim, b, rec_to_sim, arena_dict)
             sim.step(act)
             full = sim.get_snapshot()
             # Deflect audit, split by cause, ticks where a disc was newly deflected:

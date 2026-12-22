@@ -1,0 +1,84 @@
+"""Where an arena's moving parts are right now, from a live bridge tick: spinning walls, moving floors,
+fallen floor tiles. (Sliding walls have their own path in bridge_obs / map_info.)
+
+The mod lists `moving_obstacles`, `moving_floors` and `falling_floors` in the level's own component order;
+arena entries carry their index in `moving_obstacles` as "mo", the other two lists line up one to one.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any, Callable
+
+Pos = Callable[[float, float], tuple[float, float]]
+FAR = 1.0e6
+
+
+def posed(shape: dict[str, Any], px: float, py: float, x: float, y: float, turn: float) -> dict[str, Any]:
+    """`shape` after its pivot (px, py) moves to (x, y) and it turns by `turn` radians about it."""
+    c, s = math.cos(turn), math.sin(turn)
+
+    def tf(ax: float, ay: float) -> tuple[float, float]:
+        dx, dy = ax - px, ay - py
+        return x + dx * c - dy * s, y + dx * s + dy * c
+
+    out = dict(shape)
+    if "vertices" in shape:
+        out["vertices"] = [dict(zip("xy", tf(float(v["x"]), float(v["y"])))) for v in shape["vertices"]]
+    else:
+        out["cx"], out["cy"] = tf(float(shape["cx"]), float(shape["cy"]))
+        if "angle_rad" in shape:
+            out["angle_rad"] = float(shape["angle_rad"]) + turn
+    return out
+
+
+def rotators(tick: dict[str, Any], arena: dict[str, Any]) -> list[dict[str, Any]]:
+    """[{wall_index, x, y, angle}] with `angle` = radians turned since the arena's stored pose."""
+    live = tick.get("moving_obstacles") or []
+    out = []
+    for i, r in enumerate(arena.get("rotators") or []):
+        k = int(r.get("mo", i))
+        if k < len(live):
+            d = math.radians(float(live[k].get("rot_z", 0.0)) - float(r.get("rot_deg", 0.0)))
+            out.append({"wall_index": int(r["wall_index"]), "x": float(r["cx"]), "y": float(r["cy"]),
+                        "angle": math.atan2(math.sin(d), math.cos(d))})
+    return out
+
+
+def moving_floors(tick: dict[str, Any], arena: dict[str, Any], to_pos: Pos) -> list[dict[str, Any]]:
+    """[{x, y, angle}] per arena moving floor, `angle` since the stored pose."""
+    out = []
+    for f, m in zip(arena.get("moving_floors") or [], tick.get("moving_floors") or [], strict=False):
+        x, y = to_pos(float(m["pos"][0]), float(m["pos"][1]))
+        d = math.radians(float(m.get("rot_z", 0.0)) - float(f["rot_deg"]))
+        out.append({"x": x, "y": y, "angle": math.atan2(math.sin(d), math.cos(d))})
+    return out
+
+
+def overrides(tick: dict[str, Any], arena: dict[str, Any], to_pos: Pos) -> tuple[dict[int, dict], dict[int, dict], dict[str, dict]]:
+    """(solid_walls index -> live shape, floor_shapes index -> live shape, prop id -> live shape)
+    for everything off its stored pose."""
+    walls: dict[int, dict] = {}
+    floors: dict[int, dict] = {}
+    props: dict[str, dict] = {}
+    ws, fs, ps = arena.get("solid_walls", []), arena.get("floor_shapes", []), arena.get("breakable_props", [])
+    for r in rotators(tick, arena):
+        walls[r["wall_index"]] = posed(ws[r["wall_index"]], r["x"], r["y"], r["x"], r["y"], r["angle"])
+    for f, m in zip(arena.get("moving_floors") or [], moving_floors(tick, arena, to_pos), strict=False):
+        for i in f["walls"]:
+            walls[i] = posed(ws[i], f["x"], f["y"], m["x"], m["y"], m["angle"])
+        for i in f["floors"]:
+            floors[i] = posed(fs[i], f["x"], f["y"], m["x"], m["y"], m["angle"])
+        for i in f["props"]:
+            props[str(ps[i]["id"])] = posed(ps[i]["shape"], f["x"], f["y"], m["x"], m["y"], m["angle"])
+    tiles = (arena.get("falling") or {}).get("tiles", [])
+    for t, state in zip(tiles, tick.get("falling_floors") or [], strict=False):
+        if int(state) >= 2:  # Falling: no longer floor
+            for i in t["floors"]:
+                floors[i] = posed(fs[i], 0.0, 0.0, FAR, FAR, 0.0)
+        if int(state) >= 3:  # Fallen: what stood on it is gone too
+            for i in t["walls"]:
+                walls[i] = posed(ws[i], 0.0, 0.0, FAR, FAR, 0.0)
+            for i in t["props"]:
+                props[str(ps[i]["id"])] = posed(ps[i]["shape"], 0.0, 0.0, FAR, FAR, 0.0)
+    return walls, floors, props

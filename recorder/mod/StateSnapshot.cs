@@ -616,6 +616,9 @@ namespace BfuBridge
                 broken_props = brokenProps,
                 moving_obstacles = CaptureMovingObstacles(),
                 switches = CaptureSwitches(),
+                moving_floors = CaptureMovingFloors(lm),
+                falling_floors = lm != null && lm.level != null && lm.level.allFallingFloors != null
+                    ? Array.ConvertAll(lm.level.allFallingFloors, f => f != null ? (int)f.fallState : 3) : new int[0],
                 disc_fixed_order = new List<int>(DiscFixedOrder),
                 triggers = new List<object>(TriggerEvents)
             };
@@ -729,6 +732,19 @@ namespace BfuBridge
                     state = m.movementState.ToString(),
                     move_percent = F(F_MovePercent != null ? (float)F_MovePercent.GetValue(m) : 0f)
                 });
+            }
+            return list;
+        }
+
+        private static List<object> CaptureMovingFloors(LevelManager lm)
+        {
+            var list = new List<object>();
+            if (lm == null || lm.level == null || lm.level.allMovingFloors == null) return list;
+            foreach (var m in lm.level.allMovingFloors)
+            {
+                if (m == null) continue;
+                var t = m.transform;
+                list.Add(new { pos = new[] { F(t.position.x), F(t.position.y) }, rot_z = F(t.eulerAngles.z), vel = new[] { F(m.velocity.x), F(m.velocity.y) } });
             }
             return list;
         }

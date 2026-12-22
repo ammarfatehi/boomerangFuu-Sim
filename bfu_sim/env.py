@@ -240,6 +240,7 @@ class BoomerangFuEnv(ParallelEnv):
                 raise ValueError(f"Unknown arena_id {new_aid!r}. Available: {sorted(self._arenas_json)}")
             if new_aid != self.arena_id:
                 self.arena_id = new_aid
+                carried = self.powerup_match_state()
                 self._sim = SimCore(
                     self._constants_json,
                     self._arenas_json[self.arena_id],
@@ -249,6 +250,14 @@ class BoomerangFuEnv(ParallelEnv):
                     self._merged_dash_slash,
                     obs_version=self.obs_version,
                 )
+                if carried["persist"]:  # the match goes on in the new arena
+                    self.set_powerup_match(carried)
+
+        # Powerup match state (sim_core/src/powerups.rs). Absent: keep the current mode. None: the
+        # default, every reset is a typical mid-match round with clean players. "new": this reset
+        # is round 1 of a fresh match. A dict from powerup_match_state(): the round after that state.
+        if options and "powerup_match" in options:
+            self.set_powerup_match(options["powerup_match"])
 
         if options and "record_replay" in options:
             self.record_replay = bool(options["record_replay"])
@@ -271,6 +280,12 @@ class BoomerangFuEnv(ParallelEnv):
         if jitter > 0:
             obs_2d = self._jitter_spawns(jitter, obs_2d)
         self.agents = list(self.possible_agents[: self.active_players])
+        # Catch-up shields (DeathMatchScore.shielded_seats)
+        shielded = [int(i) for i in (options or {}).get("shield_seats") or ()]
+        for i in shielded:
+            self._sim.debug_grant_powerup(i, "shield")
+        if shielded:
+            obs_2d = self._sim.get_observations()
         # Seats that sit this round out (the real game's tiebreaker round only spawns the tied
         # leaders, GameManager.cs:1746-1751: everyone else starts Dead).
         absent = {int(i) for i in (options or {}).get("absent_seats") or ()}
@@ -408,6 +423,32 @@ class BoomerangFuEnv(ParallelEnv):
         """Current-tick observations of obs `version` (1 or 2) for every live agent, whatever `obs_version` is."""
         arr = np.asarray(self._sim.get_observations_version(int(version)), dtype=np.float32)
         return {a: arr[self._agent_to_idx[a]] for a in self.agents}
+
+    _POWERUP_MATCH_KEYS = ("persist", "available", "frequency", "match_index",
+                           "last_match_index_before_powerups_spawn", "collected_so_far",
+                           "possible", "removed", "players")
+
+    def powerup_match_state(self) -> dict[str, Any]:
+        """What the game's powerup system carries from round to round: LevelManager.matchIndex,
+        pickups so far, the cycling pool, and each player's powerups (they survive a round).
+        Pass it back as reset(options={"powerup_match": state}) to play the next round of that match."""
+        st = json.loads(self._sim.powerup_state_json())
+        return {k: st[k] for k in self._POWERUP_MATCH_KEYS}
+
+    def powerup_state(self) -> dict[str, Any]:
+        """Match state plus this round's spawn bookkeeping ("round") for debugging and parity."""
+        return json.loads(self._sim.powerup_state_json())
+
+    def set_powerup_match(self, state: dict[str, Any] | str | None) -> None:
+        """None: default mode. "new" (or "rematch"): the next reset starts a match. dict: continue it."""
+        if state is None:
+            self._sim.set_powerup_state_json("null")
+        elif isinstance(state, str):
+            if state not in ("new", "rematch"):
+                raise ValueError(f"powerup_match must be None, 'new', 'rematch' or a dict, got {state!r}")
+            self._sim.set_powerup_state_json(json.dumps({"new_match": True, "rematch": state == "rematch"}))
+        else:
+            self._sim.set_powerup_state_json(json.dumps({**state, "persist": True}))
 
     def get_map_info(self) -> dict[str, Any]:
         """Static raw map data for the current arena (see `training/map_info.py`)."""

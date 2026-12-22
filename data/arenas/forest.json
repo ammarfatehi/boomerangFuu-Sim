@@ -16,290 +16,601 @@
   "solid_walls": [
     {
       "type": "circle",
-      "cx": -1.3694,
-      "cy": 11.1165,
-      "radius": 0.5696,
+      "cx": -1.3694249316473,
+      "cy": 11.11651150603782,
+      "radius": 0.5696064072681654,
       "tag": "tree_autumn",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.346
     },
     {
       "type": "circle",
-      "cx": -11.9221,
-      "cy": -4.4305,
-      "radius": 0.4557,
+      "cx": -11.92205513784461,
+      "cy": -4.430494987468672,
+      "radius": 0.4556846335518048,
       "tag": "tree_autumn",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.346
     },
     {
       "type": "circle",
-      "cx": -11.8818,
-      "cy": 8.579,
-      "radius": 0.614,
+      "cx": -11.881778309409887,
+      "cy": 8.579046878560035,
+      "radius": 0.6139605381706476,
       "tag": "tree_autumn",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.13606
     },
     {
       "type": "circle",
-      "cx": 11.0504,
-      "cy": -13.6193,
-      "radius": 0.6061,
+      "cx": 11.050353155616312,
+      "cy": -13.619275461380724,
+      "radius": 0.6060606248204008,
       "tag": "perimeter_tree_autumn",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.346
     },
     {
       "type": "circle",
-      "cx": -0.4833,
-      "cy": 2.1911,
-      "radius": 0.6835,
+      "cx": -0.48332683982683977,
+      "cy": 2.191080320118478,
+      "radius": 0.6835270423125792,
       "tag": "tree_birch",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.346
     },
     {
       "type": "circle",
-      "cx": 3.7458,
-      "cy": -7.9346,
-      "radius": 0.6835,
+      "cx": 3.7457813112326264,
+      "cy": -7.934611073137388,
+      "radius": 0.6835270099895431,
       "tag": "tree_birch",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": -20.3349,
-      "cy": 2.4493,
-      "radius": 0.638,
+      "cx": -20.33492822966507,
+      "cy": 2.4493050808840278,
+      "radius": 0.6379585420761712,
       "tag": "perimeter_tree_autumn",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.346
     },
     {
       "type": "circle",
-      "cx": 2.0944,
-      "cy": -0.9425,
-      "radius": 0.5696,
+      "cx": 2.0944151401230346,
+      "cy": -0.9424868022328547,
+      "radius": 0.5696063385370311,
       "tag": "tree_autumn",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": -2.6202,
-      "cy": -12.8731,
-      "radius": 0.638,
+      "cx": -2.620186830713146,
+      "cy": -12.87309182046024,
+      "radius": 0.6379585420761712,
       "tag": "tree_autumn",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.346
     },
     {
       "type": "circle",
-      "cx": 14.3387,
-      "cy": -0.9667,
-      "radius": 0.7974,
+      "cx": 14.33869002050581,
+      "cy": -0.9666531613123717,
+      "radius": 0.7974486870195515,
       "tag": "tree_autumn",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": -8.7804,
-      "cy": 13.9359,
-      "radius": 0.6835,
+      "cx": -8.780432046024151,
+      "cy": 13.935916324903166,
+      "radius": 0.6835270468402342,
       "tag": "perimeter_tree_autumn",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.346
     },
     {
       "type": "circle",
-      "cx": -15.0376,
-      "cy": -11.3352,
-      "radius": 0.6835,
+      "cx": -15.037593984962404,
+      "cy": -11.335156071998176,
+      "radius": 0.6835270454171736,
       "tag": "tree_autumn",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": 14.3387,
-      "cy": -0.9667,
-      "radius": 0.2278,
+      "cx": 14.338689444335124,
+      "cy": -0.9666537374827902,
+      "radius": 0.2278425874966554,
       "tag": "tree_autumn",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": -20.5628,
-      "cy": 10.1959,
-      "radius": 0.7356,
+      "cx": -20.562770562770563,
+      "cy": 10.195944406470721,
+      "radius": 0.7355655384447614,
       "tag": "perimeter_tree_birch",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.346
     },
     {
       "type": "circle",
-      "cx": 11.3139,
-      "cy": 7.842,
-      "radius": 0.5696,
+      "cx": 11.313871496924127,
+      "cy": 7.8419738550922755,
+      "radius": 0.5696062951320938,
       "tag": "tree_birch",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "polygon",
       "vertices": [
         {
-          "x": -18.663,
-          "y": 7.374
+          "x": -18.663034298974726,
+          "y": 7.3739898979942575
         },
         {
-          "x": -20.0689,
-          "y": 7.3688
+          "x": -20.068918912029027,
+          "y": 7.368800395320592
         },
         {
-          "x": -20.4065,
-          "y": 6.2259
+          "x": -20.406509576783034,
+          "y": 6.225893018074627
         },
         {
-          "x": -19.7913,
-          "y": 4.6777
+          "x": -19.791263086992586,
+          "y": 4.677684339458989
         },
         {
-          "x": -18.2997,
-          "y": 4.6523
+          "x": -18.29970980797384,
+          "y": 4.652274967091072
         },
         {
-          "x": -18.0783,
-          "y": 6.5888
+          "x": -18.078258590292705,
+          "y": 6.588829813622757
         }
       ],
       "tag": "perimeter_cliff_rim",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -1.23
     },
     {
       "type": "polygon",
       "vertices": [
         {
-          "x": 18.869,
-          "y": 5.4887
+          "x": 18.868984679251042,
+          "y": 5.488659628882475
         },
         {
-          "x": 18.3085,
-          "y": 3.9756
+          "x": 18.308490672355262,
+          "y": 3.9756163937935027
         },
         {
-          "x": 18.9724,
-          "y": 3.1655
+          "x": 18.97235134582712,
+          "y": 3.1654965933164285
         },
         {
-          "x": 20.302,
-          "y": 3.2208
+          "x": 20.30200416647344,
+          "y": 3.2208465145781098
         },
         {
-          "x": 20.9183,
-          "y": 4.814
+          "x": 20.91827358556088,
+          "y": 4.813989358184131
         },
         {
-          "x": 19.6528,
-          "y": 5.8099
+          "x": 19.652753046001376,
+          "y": 5.809884904595735
         }
       ],
       "tag": "perimeter_cliff_rim",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.48
     },
     {
       "type": "obb",
-      "cx": 19.8166,
-      "cy": 6.015,
-      "half_w": 1.8015,
-      "half_h": 1.6318,
-      "angle_rad": -1.5729,
+      "cx": 19.816585269993162,
+      "cy": 6.015036226930963,
+      "half_w": 1.801505396742515,
+      "half_h": 1.6317528741778,
+      "angle_rad": -1.572930569021302,
       "tag": "perimeter_cliff_rim",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -1.01
     },
     {
       "type": "obb",
-      "cx": -21.0185,
-      "cy": 12.987,
-      "half_w": 0.5696,
-      "half_h": 1.424,
-      "angle_rad": 0.8639,
+      "cx": -21.018455228981544,
+      "cy": 12.987012987012985,
+      "half_w": 0.5696058359805806,
+      "half_h": 1.4240145899514505,
+      "angle_rad": 0.8639379018920953,
       "tag": "perimeter_fallenlog_short",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "obb",
-      "cx": 17.1451,
-      "cy": 13.1009,
-      "half_w": 0.5696,
-      "half_h": 1.9913,
-      "angle_rad": -2.5988,
+      "cx": 17.1451355661882,
+      "cy": 13.100934153565731,
+      "half_w": 0.5696061990419399,
+      "half_h": 1.9913432278314729,
+      "angle_rad": -2.598795158752224,
       "tag": "perimeter_fallenlog_long_2",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "obb",
-      "cx": 9.4555,
-      "cy": -5.753,
-      "half_w": 0.5696,
-      "half_h": 1.9913,
-      "angle_rad": -0.8465,
+      "cx": 9.455456823877876,
+      "cy": -5.753018910913648,
+      "half_w": 0.5696059757241382,
+      "half_h": 1.991342013209502,
+      "angle_rad": -0.8464847087483108,
       "tag": "fallenlog_long_1",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "obb",
-      "cx": -9.5124,
-      "cy": 0.5696,
-      "half_w": 0.5696,
-      "half_h": 2.6202,
-      "angle_rad": -2.7297,
+      "cx": -9.512417407154247,
+      "cy": 0.5696058327637274,
+      "half_w": 0.5696058158836766,
+      "half_h": 2.6201867530649157,
+      "angle_rad": -2.72969465841576,
       "tag": "fallenlog_long",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "obb",
-      "cx": 20.5058,
-      "cy": 8.601,
-      "half_w": 2.335,
-      "half_h": 0.7242,
-      "angle_rad": -3.1246,
+      "cx": 20.505809979494188,
+      "cy": 8.601048074732285,
+      "half_w": 2.3350214312943742,
+      "half_h": 0.7241508327932452,
+      "angle_rad": -3.1245997028615524,
       "tag": "perimeter_cliff_rim",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.5
     },
     {
       "type": "obb",
-      "cx": -19.828,
-      "cy": 5.7701,
-      "half_w": 0.9333,
-      "half_h": 2.039,
-      "angle_rad": -3.1063,
+      "cx": -19.827977671451357,
+      "cy": 5.7701070858965595,
+      "half_w": 0.9333101893737271,
+      "half_h": 2.0389666770815076,
+      "angle_rad": -3.1062642278649784,
       "tag": "perimeter_cliff_rim",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.58
     },
     {
       "type": "obb",
-      "cx": -19.002,
-      "cy": 7.3992,
-      "half_w": 0.5911,
-      "half_h": 0.8738,
-      "angle_rad": 1.7762,
+      "cx": -19.00204659375712,
+      "cy": 7.399180166324902,
+      "half_w": 0.5911155464284567,
+      "half_h": 0.8738264228826039,
+      "angle_rad": 1.7762280020295547,
       "tag": "perimeter_cliff_rim",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -1.49
+    },
+    {
+      "type": "circle",
+      "cx": 17.464114832535884,
+      "cy": 22.63043973570289,
+      "radius": 0.8544087491455912,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_01",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 24.379129642287534,
+      "cy": 18.85395306447938,
+      "radius": 0.8544087491455912,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_02",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 18.13624971519708,
+      "cy": 25.28480291638186,
+      "radius": 0.8544087491455912,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_03",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 14.29710640236956,
+      "cy": 24.98860788334472,
+      "radius": 0.7120072937510501,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_Stump_01",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 20.921622237411707,
+      "cy": 19.822282980177715,
+      "radius": 0.8544087499664165,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_Stump_02",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 11.59717475506949,
+      "cy": 27.870813397129183,
+      "radius": 0.854408794610801,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_02 (1)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": -29.380268853953062,
+      "cy": 16.564137616769194,
+      "radius": 0.8544087465849687,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_01 (1)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": -7.940305593529277,
+      "cy": 27.927773980405558,
+      "radius": 0.8544087451837934,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_02 (2)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": -29.11255411255411,
+      "cy": 1.253132997265892,
+      "radius": 0.8544087668447173,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_03 (1)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": -30.838459785828203,
+      "cy": 11.454773296878558,
+      "radius": 0.8544088483644745,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_02 (3)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": -28.844839371155157,
+      "cy": 14.200273410799726,
+      "radius": 0.7120073157722665,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_Stump_02 (1)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": -21.610845295055817,
+      "cy": 21.320346320346317,
+      "radius": 0.8544087491455912,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_02 (4)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": -32.49031670084301,
+      "cy": -7.957393084985189,
+      "radius": 0.854408765988771,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_01 (2)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": -30.895420369104578,
+      "cy": -5.565048701298701,
+      "radius": 1.0680109213747655,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_Stump_02 (2)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 34.72317156527683,
+      "cy": 13.174983538391432,
+      "radius": 0.8900091171826094,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_Stump_02 (3)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 35.4066985645933,
+      "cy": 18.871041239462294,
+      "radius": 1.0680109960773199,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_02 (5)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 31.24857598541809,
+      "cy": -9.039643939393939,
+      "radius": 2.5632262173060787,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_02 (6)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 27.85372522214627,
+      "cy": -14.986329460013668,
+      "radius": 2.563226315590403,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_01 (3)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 28.508771929824558,
+      "cy": -6.527682843472317,
+      "radius": 0.7120072937510501,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_Stump_01 (1)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 30.45112781954887,
+      "cy": -2.9448619275461376,
+      "radius": 2.5632264011021313,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_01 (4)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": -26.34996582365003,
+      "cy": -16.541352813852814,
+      "radius": 0.8544087488921182,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "BirchTrunk_02 (7)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": -22.555240373661423,
+      "cy": -9.183205741626795,
+      "radius": 0.683527012663085,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Birchtree_03_Red",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 21.789974937343356,
+      "cy": 3.649114502164502,
+      "radius": 0.5696066929247031,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Birchtree_02_Red (1)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 22.837179710640235,
+      "cy": -10.721794884939621,
+      "radius": 0.6835269993155817,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Birchtree_02_Red",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 5.980861244019138,
+      "cy": 16.34768740031898,
+      "radius": 0.735563927917278,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Birchtree_02_Red",
+      "pos_z": -0.346
+    },
+    {
+      "type": "circle",
+      "cx": 23.182957393483708,
+      "cy": 10.252904989747094,
+      "radius": 0.6379585420761712,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Birchtree_02_Red (1)",
+      "pos_z": -0.346
     }
   ],
   "breakable_props": [],
@@ -309,36 +620,37 @@
       "type": "obb",
       "cx": 0.0,
       "cy": 0.0,
-      "half_w": 56.9606,
-      "half_h": 34.1763,
-      "angle_rad": 0.0
+      "half_w": 56.960583276372745,
+      "half_h": 34.17634996582365,
+      "angle_rad": 0.0,
+      "pos_z": 0.0
     }
   ],
   "wet_floor_shapes": [],
   "player_spawns": [
     {
-      "x": -15.3794,
-      "y": 9.2846
+      "x": -15.379357484620641,
+      "y": 9.284575074048758
     },
     {
-      "x": -16.8034,
-      "y": -7.6327
+      "x": -16.80337206652996,
+      "y": -7.632718159033948
     },
     {
-      "x": 13.6136,
-      "y": -9.3415
+      "x": 13.613579403053086,
+      "y": -9.34153565732513
     },
     {
-      "x": 9.0567,
-      "y": 12.4174
+      "x": 9.056732740943266,
+      "y": 12.41740715424926
     },
     {
-      "x": -6.6644,
-      "y": 0.7405
+      "x": -6.664388243335611,
+      "y": 0.7404875825928458
     },
     {
-      "x": 8.2593,
-      "y": -1.8227
+      "x": 8.259284575074048,
+      "y": -1.8227386648439279
     }
   ],
   "powerup_spawns": [
@@ -374,5 +686,43 @@
       "x": 15.1895,
       "y": 10.025
     }
-  ]
+  ],
+  "moving_walls": [],
+  "switches": [],
+  "teleportals": [
+    {
+      "shape": {
+        "type": "obb",
+        "cx": 18.113465475824505,
+        "cy": 6.265664154338975,
+        "half_w": 1.0822511398403478,
+        "half_h": 0.19936205207585395,
+        "angle_rad": 1.5707963800073745
+      },
+      "exit_x": -18.170426065162903,
+      "exit_y": 5.582137161084529,
+      "exit_up_x": 1.0000000532124802,
+      "exit_up_y": -5.3212480199960055e-08,
+      "exit_thickness": 0.55,
+      "exit": 1
+    },
+    {
+      "shape": {
+        "type": "obb",
+        "cx": -18.05650489254813,
+        "cy": 5.582137155022501,
+        "half_w": 1.0822511398403478,
+        "half_h": 0.19936205207585395,
+        "angle_rad": -1.570796380007373
+      },
+      "exit_x": 18.22738664843928,
+      "exit_y": 6.265664160401002,
+      "exit_up_x": -1.0000000532124802,
+      "exit_up_y": -5.3212480199960055e-08,
+      "exit_thickness": 0.55,
+      "exit": 0
+    }
+  ],
+  "allow_oob": false,
+  "is_cloud": false
 }

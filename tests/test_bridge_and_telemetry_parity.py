@@ -105,7 +105,7 @@ def test_action_edge_trigger_vs_level_trigger() -> None:
 
 @pytest.mark.parametrize(
     "arena_id",
-    ["rooms", "pinball", "big_raft", "bridges", "mist", "turnstile", "trap_maze_2", "square"],
+    ["rooms", "pinball", "big_raft", "bridges", "mist", "turnstile", "trap_maze_2", "square", "washer", "whisk", "spin", "drift", "split", "falling_2"],
 )
 def test_bridge_obs_vs_sim_core_parity_across_arenas(arena_id: str) -> None:
     """BridgeObsConverter.build_obs() matches SimCore.get_observations() on standard, rotated, offset, and floor-hazard arenas."""

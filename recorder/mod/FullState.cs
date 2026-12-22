@@ -210,6 +210,7 @@ namespace BfuBridge
                 if (p == null) continue;
                 One(p, ref first);
                 One(p.playerInput, ref first);
+                One(p.interpolatedTransform, ref first);
             }
             foreach (var d in gm.activeDiscs) One(d, ref first);
             foreach (var d in gm.activeDecoys) One(d, ref first);

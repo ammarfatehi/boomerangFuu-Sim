@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from typing import Iterable, Sequence
 
+AUTOBALANCE_POINTS = 4
 FALL_CAUSES = frozenset({"water", "cliff"})
 
 
@@ -50,6 +51,13 @@ class DeathMatchScore:
     def round_seats(self) -> list[int]:
         """Seats that play the next round (only the tied leaders in a tiebreaker)."""
         return sorted(self.winners) if self.tiebreaker else list(range(self.n))
+
+    def shielded_seats(self) -> list[int]:
+        """Seats that start the next round with a shield: MatchSettings.autoBalance (on by default)
+        gives one to anyone 4+ points behind the leader (GameManager.cs:3730, Player.SpawnIn), with
+        powerups on or off."""
+        top = max(self.scores, default=0)
+        return [i for i in self.round_seats() if self.net(i) <= top - AUTOBALANCE_POINTS]
 
     @property
     def champion(self) -> int | None:

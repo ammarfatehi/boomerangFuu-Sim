@@ -1,6 +1,7 @@
 mod bots;
 mod config;
 mod geom;
+mod movers;
 mod sim;
 mod state;
 
@@ -280,6 +281,9 @@ impl SimCore {
             pd.set_item("boomerangs_held", p.boomerangs_held)?;
             pd.set_item("shield", p.has_powerup(PowerUpKind::Shield))?;
             pd.set_item("powerups", p.active_powerup_names())?;
+            // Every active PowerupType by its game name, pickup order first (powerups.rs).
+            pd.set_item("active_powerups", p.pw_active_names())?;
+            pd.set_item("reverse_inputs_s", if p.pw.has(crate::sim::powerups::pt::REVERSE_INPUTS) { p.pw.timer.max(0.0) } else { 0.0 })?;
             pd.set_item("kills", p.kills)?;
             players_list.append(pd)?;
         }
@@ -299,7 +303,41 @@ impl SimCore {
                 mw.append(d)?;
             }
             frame.set_item("moving_walls", mw)?;
+        }
+        if !self.world.switch_cd.is_empty() {
             frame.set_item("switch_cooldowns", self.world.switch_cd.clone())?;
+        }
+        if !self.world.rotators.is_empty() {
+            let l = PyList::empty(py);
+            for (r, st) in self.world.arena.rotators.iter().zip(&self.world.rotators) {
+                let d = PyDict::new(py);
+                d.set_item("wall_index", r.wall_index)?;
+                d.set_item("x", r.cx)?;
+                d.set_item("y", r.cy)?;
+                d.set_item("angle", 2.0 * st.q.0.atan2(st.q.1))?;
+                d.set_item("dur", st.dur)?;
+                d.set_item("clockwise", st.clockwise)?;
+                l.append(d)?;
+            }
+            frame.set_item("rotators", l)?;
+        }
+        if !self.world.floors.is_empty() {
+            let l = PyList::empty(py);
+            for (f, st) in self.world.arena.moving_floors.iter().zip(&self.world.floors) {
+                let d = PyDict::new(py);
+                d.set_item("x", st.x)?;
+                d.set_item("y", st.y)?;
+                d.set_item("angle", (st.rot - f.rot_deg).to_radians())?;
+                d.set_item("move_percent", st.move_percent)?;
+                d.set_item("vx", st.vel.0)?;
+                d.set_item("vy", st.vel.1)?;
+                l.append(d)?;
+            }
+            frame.set_item("moving_floors", l)?;
+        }
+        if !self.world.falling.tiles.is_empty() {
+            let l: Vec<(u8, f32)> = self.world.falling.tiles.iter().map(|&(p, t)| (p as u8, t)).collect();
+            frame.set_item("falling_tiles", l)?;
         }
 
         let orbit_shield_dur = self.world.constants.boomerang.orbit_shield_duration_s.max(1e-4);
@@ -333,7 +371,7 @@ impl SimCore {
         frame.set_item("boomerangs", booms_list)?;
 
         let powerups_list = PyList::empty(py);
-        for bk in &self.world.books {
+        for (bi, bk) in self.world.books.iter().enumerate() {
             if !bk.active {
                 continue;
             }
@@ -341,10 +379,14 @@ impl SimCore {
             kd.set_item("id", bk.id)?;
             kd.set_item("x", bk.x)?;
             kd.set_item("y", bk.y)?;
-            kd.set_item("kind", bk.kind.as_str())?;
+            // A book's power is rolled when it is picked up (Powerup.GetCollected), not before.
+            kd.set_item("kind", "random")?;
+            kd.set_item("collected", self.world.pm.book_collected[bi])?;
             powerups_list.append(kd)?;
         }
         frame.set_item("powerups", powerups_list)?;
+        // LevelManager.levelBoundaryOwner: who started a ShrinkingBounds shrink this round (kill credit).
+        frame.set_item("boundary_owner", self.world.pm.boundary_owner)?;
 
         let broken_list = PyList::empty(py);
         for (i, &is_broken) in self.world.prop_broken.iter().enumerate() {
@@ -435,6 +477,17 @@ impl SimCore {
     #[setter(input_buffer)]
     fn set_input_buffer_prop(&mut self, enabled: bool) {
         self.world.input_buffer = enabled;
+    }
+
+    /// Limit the stick to length 1 (default). The game's own bots exceed it; replays of them turn it off.
+    #[getter]
+    fn clamp_move(&self) -> bool {
+        self.world.clamp_move
+    }
+
+    #[setter(clamp_move)]
+    fn set_clamp_move_prop(&mut self, enabled: bool) {
+        self.world.clamp_move = enabled;
     }
 
     /// Fresh dash / attack presses see the pre-Update state (PlayerInput.Update runs before
@@ -577,6 +630,7 @@ impl SimCore {
         let p = &mut self.world.players[player_id];
         p.prev_x = x;
         p.prev_y = y;
+        p.prev_ride = (x, y);
         p.prev_facing = facing;
         p.vx = vx;
         p.vy = vy;
@@ -758,6 +812,7 @@ impl SimCore {
                 "slash_phase_timer" => p.slash_phase_timer = v.extract()?,
                 "slash_total_duration" => p.slash_total_duration = v.extract()?,
                 "slash_touch_mask" => p.slash_touch_mask = v.extract()?,
+                "slash_shield_mask" => p.slash_shield_mask = v.extract()?,
                 "slash_disc_touch_mask" => p.slash_disc_touch_mask = v.extract()?,
                 "slash_switch_mask" => p.slash_switch_mask = v.extract()?,
                 "just_vulnerable" => p.just_vulnerable = v.extract()?,
@@ -768,6 +823,7 @@ impl SimCore {
                 }
                 "invuln_timer" => p.invuln_timer = v.extract()?,
                 "prev_throw_hold" => p.prev_throw_hold = v.extract()?,
+                "refused_press" => p.refused_press = v.extract()?,
                 "tap_repress" => {
                     // Only the parity tools' tap-throw latch sends this key: the release it forces
                     // is one the recording shows accepted, so it skips the pre-Update gate (a tick
@@ -794,14 +850,23 @@ impl SimCore {
                 "fall_duration" => p.fall_duration = v.extract()?,
                 "falls_saved" => p.falls_saved = v.extract()?,
                 "killer" => p.killer = v.extract()?,
+                "floor" => p.floor = u8::try_from(v.extract::<i32>()?).ok(),
                 "killer_timer" => p.killer_timer = v.extract()?,
                 "phasing_wall" => p.phasing_wall = v.extract()?,
                 "oob_timer" => p.oob_timer = v.extract()?,
                 "oob_duration" => p.oob_duration = v.extract()?,
-                "prev_x" => p.prev_x = v.extract()?,
+                "prev_x" => {
+                    p.prev_x = v.extract()?;
+                    p.prev_ride.0 = p.prev_x;
+                }
                 "prev_facing" => p.prev_facing = v.extract()?,
-                "prev_y" => p.prev_y = v.extract()?,
+                "prev_y" => {
+                    p.prev_y = v.extract()?;
+                    p.prev_ride.1 = p.prev_y;
+                }
+                "prev_ride" => p.prev_ride = v.extract()?,
                 "last_input_x" | "last_input_move_x" => p.last_input_x = v.extract()?,
+                "snap_raw" => p.snap_raw = v.extract()?,
                 "snap_aim_x" => {
                     let y = p.snap_aim.map(|a| a.1).unwrap_or(0.0);
                     p.snap_aim = Some((v.extract()?, y));
@@ -814,6 +879,9 @@ impl SimCore {
                 "last_rot_x" | "last_rotation_x" => p.last_rot_x = v.extract()?,
                 "last_rot_y" | "last_rotation_y" => p.last_rot_y = v.extract()?,
                 "portal_touch" => p.portal_touch = v.extract()?,
+                "teleport_lock" => p.teleport_lock = v.extract()?,
+                "late_attack" => p.late_attack = v.extract()?,
+                "input_mag" => p.input_mag = v.extract()?,
                 "aim_rot_queue" => {
                     let dirs: Vec<(f32, f32)> = v.extract()?;
                     p.clear_aim_queue();
@@ -1070,6 +1138,25 @@ impl SimCore {
         self.world.debug_disc_fixed_order = disc_order;
     }
 
+    /// Parity: seed the enter-only contacts of a player loaded in the middle of a swing.
+    fn debug_seed_swing_contacts(&mut self, player_id: usize, x: f32, y: f32, facing: f32, others: Vec<(usize, f32, f32)>) {
+        if player_id < NUM_PLAYERS {
+            self.world.seed_swing_contacts(player_id, x, y, facing, &others);
+        }
+    }
+
+    /// Parity: the recorded order of this step's sword and shield callbacks, (kind, who, other) as in ContactPush.
+    fn debug_set_contact_order(&mut self, order: Vec<(u8, u8, u8)>) {
+        self.world.debug_contact_order = order;
+    }
+
+    /// Parity: direction of the recorded prop bounce, used only to pick which touched prop came last.
+    fn debug_set_prop_hint(&mut self, player_id: usize, x: f32, y: f32) {
+        if player_id < NUM_PLAYERS {
+            self.world.debug_prop_hint[player_id] = (x, y);
+        }
+    }
+
     /// Toggle powerup book spawning on/off (clears uncollected books when disabled).
     fn set_powerups_enabled(&mut self, enabled: bool) {
         self.world.set_powerups_enabled(enabled);
@@ -1208,15 +1295,66 @@ impl SimCore {
         if player_id >= NUM_PLAYERS {
             return Err(PyValueError::new_err("Invalid player_id"));
         }
-        let k = PowerUpKind::from_name(kind)
+        // Player.StartPowerup with any PowerupType (game name or the older snake_case name).
+        let bit = crate::sim::powerups::pt_from_name(kind)
             .ok_or_else(|| PyValueError::new_err(format!("Unknown powerup kind: {kind}")))?;
-        let max_stacked = self.world.constants.powerups.max_stacked;
-        let extra_max = self.world.constants.powerups.extra_boomerang.max_boomerangs;
-        Ok(self.world.players[player_id].grant_powerup(k, max_stacked, extra_max))
+        let had = self.world.players[player_id].pw.has(bit);
+        self.world.pw_start_powerup(player_id, bit);
+        Ok(!had)
+    }
+
+    /// Powerup system state as JSON: match-level (matchIndex, pickups so far, pool, each player's
+    /// powerups) plus this round's LevelManager bookkeeping under "round". See powerups.rs.
+    fn powerup_state_json(&self) -> String {
+        self.world.pw_state_json()
+    }
+
+    /// Apply the keys present in `text`; "" or "null" restores the default (each reset is a
+    /// typical mid-match round), an object makes following resets the next rounds of one match.
+    fn set_powerup_state_json(&mut self, text: &str) -> PyResult<()> {
+        self.world.pw_apply_state_json(text).map_err(PyValueError::new_err)
+    }
+
+    /// Parity / debugging probes of the powerup module ("spawn_clear", "hazard_points", "obstacle_close").
+    fn debug_powerup_query(&self, what: &str, x: f32, y: f32) -> f32 {
+        self.world.pw_debug_query(what, x, y)
     }
 
     /// Parity harness: overwrite boomerang slot `slot` with a recorded disc state
     /// (player-diameter units). `state` is the game's Projectile.Movement name.
+    /// Overwrite some fields of a disc loaded by debug_set_boomerang, leaving the rest alone.
+    fn debug_patch_boomerang(&mut self, slot: usize, fields: &Bound<'_, PyDict>) -> PyResult<()> {
+        if slot >= self.world.boomerangs.len() {
+            return Err(PyValueError::new_err("bad slot"));
+        }
+        let b = &mut self.world.boomerangs[slot];
+        for (k, v) in fields.iter() {
+            let key: String = k.extract()?;
+            match key.as_str() {
+                "vs_x" => b.vs_x = v.extract()?,
+                "vs_y" => b.vs_y = v.extract()?,
+                "free_strength" => b.free_strength = v.extract()?,
+                "throw_strength" => b.throw_strength = v.extract()?,
+                "throw_timer" => b.throw_timer = v.extract()?,
+                "return_timer" => b.return_timer = v.extract()?,
+                "return_dir_x" => b.return_dir_x = v.extract()?,
+                "return_dir_y" => b.return_dir_y = v.extract()?,
+                "homing_radius" => b.homing_radius = v.extract()?,
+                "can_home" => b.can_home = v.extract()?,
+                "can_be_picked_up" => b.can_be_picked_up = v.extract()?,
+                "can_collide_with_owner" => b.can_collide_with_owner = v.extract()?,
+                "projectile_started_dropped" => b.projectile_started_dropped = v.extract()?,
+                "was_just_deflected" => b.was_just_deflected = v.extract()?,
+                "was_just_deflected_timer" => b.was_just_deflected_timer = v.extract()?,
+                "orbit_timer" => b.orbit_timer = v.extract()?,
+                "orbit_is_charged" => b.orbit_is_charged = v.extract()?,
+                "teleport_lock" => b.teleport_lock = v.extract()?,
+                other => return Err(PyValueError::new_err(format!("unknown field {other}"))),
+            }
+        }
+        Ok(())
+    }
+
     #[pyo3(signature = (slot, owner_id, state, fields))]
     fn debug_set_boomerang(&mut self, slot: usize, owner_id: usize, state: &str, fields: &Bound<'_, PyDict>) -> PyResult<()> {
         if slot >= self.world.boomerangs.len() || owner_id >= NUM_PLAYERS {
@@ -1343,6 +1481,7 @@ impl SimCore {
         let speed_limit = spd.max(45.0 / d_scale);
         let fuse_s = self.world.constants.powerups.explosive.fuse_after_impact_s;
         self.world.boomerangs[slot] = Boomerang {
+            floor: None,
             parry_tick: None,
             teleport_lock: 0,
             active: true,
@@ -1441,6 +1580,7 @@ impl SimCore {
             st.phase = match phase {
                 "Moving" => WallPhase::Moving,
                 "PreMoving" => WallPhase::PreMoving,
+                "SpringPausing" => WallPhase::SpringPausing,
                 _ => WallPhase::Static,
             };
             st.move_percent = move_percent;
@@ -1453,6 +1593,66 @@ impl SimCore {
         }
         let arena = std::sync::Arc::make_mut(&mut self.world.arena);
         arena.solid_walls[wi].set_center(x, y);
+    }
+
+    /// Load one spinning obstacle: `q` = (z, w) turn since the arena's stored pose.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (i, q, dur, dur_vel, pos_index, clockwise, owner=None))]
+    fn debug_set_rotator(&mut self, i: usize, q: (f32, f32), dur: f32, dur_vel: f32, pos_index: usize, clockwise: bool, owner: Option<u8>) {
+        if i < self.world.rotators.len() {
+            self.world.set_rotator_pose(i, q);
+            let st = &mut self.world.rotators[i];
+            (st.dur, st.dur_vel, st.pos_index, st.clockwise, st.owner, st.moving) = (dur, dur_vel, pos_index, clockwise, owner, true);
+        }
+    }
+
+    /// Load one moving floor. `pose`, `start`, `target` = [x, y, degrees].
+    #[allow(clippy::too_many_arguments)]
+    fn debug_set_floor(&mut self, i: usize, pose: [f32; 3], pos_index: usize, start: [f32; 3], target: [f32; 3], move_percent: f32, move_dur: f32, new_move_dur: f32, vel: (f32, f32)) {
+        if i < self.world.floors.len() {
+            let st = &mut self.world.floors[i];
+            (st.x, st.y, st.rot) = (pose[0], pose[1], pose[2]);
+            (st.pos_index, st.start, st.target) = (pos_index, start, target);
+            (st.move_percent, st.move_dur, st.new_move_dur, st.vel, st.moving) = (move_percent, move_dur, new_move_dur, vel, true);
+            self.world.floors_stale = true;
+            self.world.sync_floors();
+        }
+    }
+
+    /// The travel time a floor drew at random for its current leg.
+    fn debug_set_floor_dur(&mut self, i: usize, new_move_dur: f32) {
+        if i < self.world.floors.len() {
+            self.world.floors[i].new_move_dur = new_move_dur;
+        }
+    }
+
+    /// Load the falling floors: `tiles` = (phase 0 Idle / 1 Warning / 2 Falling / 3 Fallen, timer),
+    /// `playlist` = tiles still to drop, next one last. Empty `tiles` keeps their state.
+    fn debug_set_falling(&mut self, active: bool, timer: f32, playlist: Vec<usize>, tiles: Vec<(u8, f32)>) {
+        use crate::movers::TilePhase;
+        let f = &mut self.world.falling;
+        (f.active, f.timer, f.playlist) = (active, timer, playlist);
+        for (t, (ph, tm)) in tiles.into_iter().enumerate().take(self.world.falling.tiles.len()) {
+            let phase = [TilePhase::Idle, TilePhase::Warning, TilePhase::Falling, TilePhase::Fallen][ph.min(3) as usize];
+            self.world.falling.tiles[t] = (phase, tm);
+            self.world.apply_tile_phase(t);
+        }
+    }
+
+    /// Which moving floor (-1 none) the disc in `slot` rides.
+    fn debug_set_boomerang_floor(&mut self, slot: usize, floor: i32) {
+        if slot < MAX_BOOMERANGS {
+            self.world.boomerangs[slot].floor = u8::try_from(floor).ok();
+        }
+    }
+
+    /// (is it springing back, who owns the move) for a sliding wall loaded by debug_set_moving_wall.
+    #[pyo3(signature = (i, springing_back, owner=None))]
+    fn debug_set_wall_spring(&mut self, i: usize, springing_back: bool, owner: Option<u8>) {
+        if i < self.world.moving_walls.len() {
+            self.world.moving_walls[i].springing_back = springing_back;
+            self.world.moving_walls[i].owner = owner;
+        }
     }
 
     /// Arena positions of each moving wall's stops (for matching recorded walls).

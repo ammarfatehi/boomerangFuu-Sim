@@ -324,6 +324,8 @@ namespace BfuBridge
                         var playlist = (List<LevelAsset>)AccessTools.Field(typeof(LevelManager), "matchPlaylist").GetValue(lmj);
                         playlist.Clear();
                         playlist.Add(lmj.levelAssets[li]);
+                        // a round-end sequence already under way would load the next level too: two copies
+                        gmj.StopAllCoroutines();
                         gmj.StartCoroutine(gmj.SkipToNextLevel());
                     }
                     Server.SendLine(client, JsonConvert.SerializeObject(new { type = "ok", cmd = "jump_level", jumped = err == null, error = err }));

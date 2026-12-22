@@ -641,6 +641,74 @@ pub fn signed_distance_shape(px: f32, py: f32, shape: &Shape) -> (f32, f32, f32,
     }
 }
 
+/// Cut a simple polygon into convex pieces of at most 8 corners (b2_maxPolygonVertices): ears, then
+/// merge neighbours while the result stays convex. A convex polygon comes back as one piece.
+pub fn convex_pieces(poly: &[(f32, f32)]) -> Vec<Vec<(f32, f32)>> {
+    let cross = |a: (f32, f32), b: (f32, f32), c: (f32, f32)| {
+        (b.0 as f64 - a.0 as f64) * (c.1 as f64 - b.1 as f64) - (b.1 as f64 - a.1 as f64) * (c.0 as f64 - b.0 as f64)
+    };
+    let n = poly.len();
+    if n < 4 {
+        return vec![poly.to_vec()];
+    }
+    let area: f64 = (0..n).map(|i| {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        a.0 as f64 * b.1 as f64 - b.0 as f64 * a.1 as f64
+    }).sum();
+    let mut idx: Vec<usize> = if area >= 0.0 { (0..n).collect() } else { (0..n).rev().collect() };
+    let convex = |p: &[usize]| (0..p.len()).all(|i| cross(poly[p[i]], poly[p[(i + 1) % p.len()]], poly[p[(i + 2) % p.len()]]) >= -1e-7);
+    if convex(&idx) {
+        return vec![poly.to_vec()];
+    }
+    let mut pieces: Vec<Vec<usize>> = Vec::new();
+    while idx.len() > 3 {
+        let m = idx.len();
+        let ear = (0..m).find(|&i| {
+            let (a, b, c) = (idx[(i + m - 1) % m], idx[i], idx[(i + 1) % m]);
+            cross(poly[a], poly[b], poly[c]) > 1e-9
+                && !idx.iter().any(|&k| {
+                    k != a && k != b && k != c
+                        && cross(poly[a], poly[b], poly[k]) >= 0.0
+                        && cross(poly[b], poly[c], poly[k]) >= 0.0
+                        && cross(poly[c], poly[a], poly[k]) >= 0.0
+                })
+        });
+        // no proper ear left: drop a corner that adds no area
+        let i = ear.unwrap_or_else(|| {
+            let turn = |i: usize| cross(poly[idx[(i + m - 1) % m]], poly[idx[i]], poly[idx[(i + 1) % m]]).abs();
+            (0..m).min_by(|&p, &q| turn(p).total_cmp(&turn(q))).unwrap()
+        });
+        if ear.is_some() {
+            pieces.push(vec![idx[(i + m - 1) % m], idx[i], idx[(i + 1) % m]]);
+        }
+        idx.remove(i);
+    }
+    pieces.push(idx);
+    'merge: loop {
+        for p in 0..pieces.len() {
+            for q in p + 1..pieces.len() {
+                let (a, b) = (&pieces[p], &pieces[q]);
+                if a.len() + b.len() - 2 > 8 {
+                    continue;
+                }
+                for i in 0..a.len() {
+                    let (u, v) = (a[i], a[(i + 1) % a.len()]);
+                    let Some(j) = (0..b.len()).find(|&j| b[j] == v && b[(j + 1) % b.len()] == u) else { continue };
+                    let mut joined: Vec<usize> = (0..a.len()).map(|k| a[(i + 1 + k) % a.len()]).collect(); // v .. u
+                    joined.extend((2..b.len()).map(|k| b[(j + k) % b.len()]));
+                    if convex(&joined) {
+                        pieces[p] = joined;
+                        pieces.remove(q);
+                        continue 'merge;
+                    }
+                }
+            }
+        }
+        break;
+    }
+    pieces.into_iter().map(|p| p.into_iter().map(|i| poly[i]).collect()).collect()
+}
+
 /// Fast circle-vs-shape overlap check (Unity `Physics2D.OverlapCircle`).
 #[inline]
 pub fn overlap_circle_shape(px: f32, py: f32, r: f32, shape: &Shape) -> bool {
@@ -869,6 +937,10 @@ pub fn circle_cast_shape(
     if !aabb_overlaps_swept_segment(shape.aabb, ox, oy, ex, ey, r + 1e-3) {
         return None;
     }
+    if !shape.parts.is_empty() {
+        let hits = shape.parts.iter().filter_map(|p| circle_cast_shape(ox, oy, r, dx, dy, max_dist, p, start_in_colliders));
+        return hits.min_by(|a, b| a.dist.total_cmp(&b.dist));
+    }
 
     // Check starting overlap (`queriesStartInColliders = false` ignores colliders already
     // deeply penetrated by > 1e-4, while preserving flush-wall hits at `sdist ≈ r`).
@@ -1035,6 +1107,45 @@ pub fn convex_polygons_overlap(a: &[(f32, f32)], b: &[(f32, f32)]) -> bool {
         }
     }
     true
+}
+
+/// Corners of a box or polygon; None for a circle.
+pub fn shape_vertices(s: &Shape) -> Option<Vec<(f32, f32)>> {
+    match &s.kind {
+        ShapeKind::Obb { cx, cy, half_w, half_h, cos_a, sin_a } => Some(
+            [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                .iter()
+                .map(|(sx, sy)| {
+                    let (dx, dy) = (sx * half_w, sy * half_h);
+                    (cx + cos_a * dx - sin_a * dy, cy + sin_a * dx + cos_a * dy)
+                })
+                .collect(),
+        ),
+        ShapeKind::Polygon { vertices, .. } => Some(vertices.clone()),
+        ShapeKind::Circle { .. } => None,
+    }
+}
+
+/// Whether two shapes overlap or come within `margin` (concave polygons piece by piece).
+pub fn shapes_overlap(a: &Shape, b: &Shape, margin: f32) -> bool {
+    let (p, q) = (a.aabb, b.aabb);
+    if p.min_x > q.max_x + margin || q.min_x > p.max_x + margin || p.min_y > q.max_y + margin || q.min_y > p.max_y + margin {
+        return false;
+    }
+    if !a.parts.is_empty() {
+        return a.parts.iter().any(|p| shapes_overlap(p, b, margin));
+    }
+    if !b.parts.is_empty() {
+        return b.parts.iter().any(|p| shapes_overlap(a, p, margin));
+    }
+    match (&a.kind, &b.kind) {
+        (_, ShapeKind::Circle { cx, cy, radius }) => signed_distance_shape(*cx, *cy, a).0 < radius + margin,
+        (ShapeKind::Circle { cx, cy, radius }, _) => signed_distance_shape(*cx, *cy, b).0 < radius + margin,
+        _ => match (shape_vertices(a), shape_vertices(b)) {
+            (Some(va), Some(vb)) => convex_polygons_within(&va, &vb, margin),
+            _ => false,
+        },
+    }
 }
 
 /// True if two convex polygons overlap or come within Euclidean distance `margin`
@@ -1317,6 +1428,10 @@ pub fn toi_cast_shape(
     let ey = oy + dy * max_dist;
     if !aabb_overlaps_swept_segment(shape.aabb, ox, oy, ex, ey, r + 0.05 / scale) {
         return None;
+    }
+    if !shape.parts.is_empty() {
+        let hits = shape.parts.iter().filter_map(|p| toi_cast_shape(ox, oy, r, dx, dy, max_dist, p, scale));
+        return hits.min_by(|a, b| a.dist.total_cmp(&b.dist));
     }
     // work in wu so the Box2D constants apply directly
     let (verts, rb) = toi_proxy(shape, 0.01 / s);

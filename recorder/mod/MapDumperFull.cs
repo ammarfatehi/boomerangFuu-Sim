@@ -58,6 +58,8 @@ namespace BfuBridge
                     o["paths"] = paths;
                 }
                 else if (c is EdgeCollider2D e) o["points"] = new JArray(e.points.Select(p => V(p.x, p.y)).ToArray());
+                var shapes = Shapes(c);
+                if (shapes != null) o["shapes"] = shapes;
                 cols.Add(o);
             }
 
@@ -78,6 +80,31 @@ namespace BfuBridge
                 ["level"] = Reflect(level, 1), ["level_manager"] = Reflect(Singleton<LevelManager>.Instance, 0),
                 ["transforms"] = transforms, ["colliders"] = cols, ["scripts"] = scripts
             };
+        }
+
+        /// <summary>
+        /// The convex shapes Box2D really collides with. Unity splits a concave outline itself and drops
+        /// slivers, so these differ from the authored path by up to a few thousandths of a unit.
+        /// Vertices are in the space of `m` (row-major 2x3, to world).
+        /// </summary>
+        private static JObject Shapes(Collider2D c)
+        {
+            var group = new PhysicsShapeGroup2D();
+            if (!c.isActiveAndEnabled || c.GetShapes(group) == 0) return null;
+            var list = new JArray();
+            for (int i = 0; i < group.shapeCount; i++)
+            {
+                var s = group.GetShape(i);
+                var v = new JArray();
+                for (int k = 0; k < s.vertexCount; k++)
+                {
+                    var p = group.GetShapeVertex(i, k);
+                    v.Add(V(p.x, p.y));
+                }
+                list.Add(new JObject { ["type"] = s.shapeType.ToString(), ["radius"] = Num(s.radius), ["v"] = v });
+            }
+            var m = group.localToWorldMatrix;
+            return new JObject { ["m"] = V(m.m00, m.m01, m.m03, m.m10, m.m11, m.m13), ["list"] = list };
         }
 
         /// <summary>All instance fields as JSON: numbers, enums (by name), vectors, curves, references, arrays.</summary>

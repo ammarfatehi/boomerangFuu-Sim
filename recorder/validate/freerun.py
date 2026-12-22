@@ -34,7 +34,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfu_sim._sim_core import SimCore  # noqa: E402
-from sim_core_parity import DISC_STATES, D, _resolve_optional_arena, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
+from sim_core_parity import DISC_STATES, D, _resolve_optional_arena, facing_from_player, in_zone, moving_wall_zones, no_sim_books  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd, unity_vec_to_arena  # noqa: E402
 
 FAR = 1000.0
@@ -90,6 +90,7 @@ def main() -> None:
         ad = load_arena_dict(arena)
         zones = moving_wall_zones(ad)
         sim = SimCore(consts, json.dumps(ad), 0, 6, merged_dash_slash=False)  # real game: separate buttons
+        no_sim_books(sim)
         for i, s in starts(args.kind, ticks, args.n):
             if tested >= args.max or i + args.n + 1 >= len(ticks):
                 break

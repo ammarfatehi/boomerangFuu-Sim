@@ -28,10 +28,11 @@ sys.path.insert(0, str(HERE.parents[1]))
 
 from trace_parity import (  # noqa: E402
     REPO, SimCore, unity_vec_to_arena, action_for, adopt_bot_throws, apply_recorded_callback_order, apply_snap_aim,
-    detect_homing_enabled, homing_setting, is_tap_throw, is_tap_repress, recording_powerups, load_window_state, match_discs, owner_slots,
+    detect_homing_enabled, homing_setting, is_tap_throw, is_tap_repress, recording_powerups, no_sim_books, load_window_state, match_discs, owner_slots,
 )
 from sim_core_parity import estimate_keeper_time, estimate_interp_factors, interp_of, set_step_timing, D, _resolve_optional_arena, double_level, hold_input_on_death, recording_context  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd  # noqa: E402
+import movers_load  # noqa: E402
 
 WALL_TOL_WU = 0.05
 JUMP_WU = 1.5
@@ -56,6 +57,10 @@ def main() -> None:
     ap.add_argument("--drift", type=float, default=0.0,
                     help="also stop at the first tick a player/disc is off by more than this many wu")
     ap.add_argument("--trace", default=None, help="SLOT:TICK0:TICK1 print real vs sim for one player")
+    ap.add_argument("--steady", type=int, default=-1, metavar="N",
+                    help="skip windows with more than N physics steps that didn't have exactly one rendered frame")
+    ap.add_argument("--watch", default="", metavar="SLOT:FIELD:T0:T1", help="print one internal field, real vs sim, every tick")
+    ap.add_argument("--fields", action="store_true", help="with --drift: also print the first tick an internal timer/flag disagreed")
     a = ap.parse_args()
     consts = (REPO / "data/game_constants.json").read_text()
     first = Counter()  # category of the first divergence per window
@@ -73,20 +78,28 @@ def main() -> None:
         if arena is None or (not a.all_levels and not ticks[0].get("moving_obstacles") and not ticks[0].get("switches")):
             continue
         ad = load_arena_dict(arena)
+        if not movers_load.annotate(ticks, str(f), ad):
+            print(f"skip {Path(f).name}: no full-state file for a level with spinning/moving/falling parts", file=sys.stderr)
+            continue
         if double_level(ticks, ad):
             print(f"skip {Path(f).name}: stale second Level loaded (ghost moving walls)", file=sys.stderr)
             continue
         ctx = recording_context(ticks, ad)
         grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
         sim = SimCore(consts, json.dumps(ad), 0, 6, powerups_enabled=recording_powerups(ticks), merged_dash_slash=False)
+        no_sim_books(sim)
         homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
+        sim.clamp_move = False  # the game's bots push the stick past 1
         sim.press_gate = False  # dash / attack are injected on the tick the recording accepted them
         for i in range(max(grant_i, 0), len(ticks) - a.n - 1, a.stride):
             t0 = ticks[i]
             if t0.get("game_state") != "Playing" or not any(p["state"] == "Alive" for p in t0["players"]):
                 continue
-            load_window_state(sim, t0, ad, ticks, i, ctx)
+            if a.steady >= 0 and sum(t.get("update_count", 1) != 1 for t in ticks[i + 1 : i + a.n + 1]) > a.steady:
+                continue
+            disc_slots = {rid: slot for slot, rid, _ in load_window_state(sim, t0, ad, ticks, i, ctx)}
+            movers_load.load(sim, t0, ad, disc_slots)
             snap = sim.get_snapshot()
             # sim wall j <-> recorded wall: nearest at window start
             rw0 = real_walls(t0, ad)
@@ -97,6 +110,9 @@ def main() -> None:
                     pair[j] = min(range(len(rw0)), key=lambda q: math.hypot(rw0[q][0] - w["x"], rw0[q][1] - w["y"]))
             windows += 1
             found: list[tuple[str, str]] = []
+            since: dict[str, tuple[int, str]] = {}  # "slotN field" -> (tick it first disagreed, real sim)
+            errs: dict[str, tuple[float, float]] = {}  # position error (wu) of each player / disc last tick
+            onset: dict[str, tuple[int, str]] = {}  # first tick that error moved by more than 0.003 wu
             prev_sim = {p["id"]: (p["x"], p["y"]) for p in snap["players"]}
             prev_cd_sim = list(snap.get("switch_cooldowns") or [])
             for k in range(a.n):
@@ -109,15 +125,29 @@ def main() -> None:
                         sim.debug_set_player_fields(p["slot"], {"prev_throw_hold": True, "tap_repress": is_tap_repress(pa_p, p)})
                     apply_snap_aim(sim, pa_p, p, ad, ticks[i + k - 1]["players"][p["slot"]] if i + k >= 1 else None,
                                    interp_of(b))
+                for s_ in (b.get("_mv") or {}).get("late_af", ()):
+                    sim.debug_set_player_fields(s_, {"late_attack": True})
                 snap_pre = sim.get_snapshot()
                 ids_before = {int(x["id"]) for x in snap_pre["boomerangs"]}
                 set_step_timing(sim, pa, b)
                 if "triggers" in b or "disc_fixed_order" in b:
                     pairs_pre, _ = match_discs(pa.get("discs", []), snap_pre["boomerangs"], ad, owner_slots(pa))
-                    apply_recorded_callback_order(sim, b, {int(r["id"]): int(s["id"]) for r, s in pairs_pre})
+                    apply_recorded_callback_order(sim, b, {int(r["id"]): int(s["id"]) for r, s in pairs_pre}, ad)
                 sim.step(act)
                 adopt_bot_throws(sim, pa, b, ids_before, ad)
                 snap = sim.get_snapshot()
+                bad_movers = movers_load.compare(snap, b, ad)
+                if a.watch:
+                    ws, wf, w0, w1 = a.watch.split(":")
+                    if int(w0) <= b["tick"] <= int(w1) and (b.get("_mv") or {}).get("pf"):
+                        rk, rs, _ = movers_load.PLAYER_FIELDS[wf]
+                        rf = b["_mv"]["pf"][int(ws)] or {}
+                        print(f"   w t{b['tick']} k{k + 1} {wf} real {float(rf.get(wf, float('nan'))) * rs:.6f} "
+                              f"sim {float(sim.get_player_state(int(ws))[rk]):.6f} dt {b.get('update_dt_sum', 0):.6f} n{b.get('update_count')}")
+                if a.fields:
+                    now = {" ".join(x.split()[:2]): x.split(" ", 2)[2] for x in movers_load.field_diffs(sim, b)}
+                    since = {q: since.get(q, (b["tick"], v)) for q, v in now.items() if "disarmsLeft" not in q}
+                movers_load.sync_draws(sim, b)
                 pdrift = 0.0
                 pworst = None
                 for p_ in b["players"]:
@@ -130,6 +160,16 @@ def main() -> None:
                 prs, _ = match_discs(b.get("discs", []), snap["boomerangs"], ad, owner_slots(b))
                 ddrift = max((math.hypot(*(np.subtract(unity_pos_to_arena_pd(r_["pos"][0], r_["pos"][1], ad, wu_per_pd=D),
                                                        (s_["x"], s_["y"])))) * D for r_, s_ in prs), default=0.0)
+                if a.fields:
+                    alive_ = [(f"slot{p_['slot']} pos", p_["pos"], snap["players"][p_["slot"]]) for p_ in b["players"]
+                              if p_["state"] == "Alive" and snap["players"][p_["slot"]]["alive"]]
+                    for q, rp_, s_ in alive_ + [(f"disc{r_['id']} pos", r_["pos"], s_) for r_, s_ in prs]:
+                        ax_, ay_ = unity_pos_to_arena_pd(rp_[0], rp_[1], ad, wu_per_pd=D)
+                        e_ = ((s_["x"] - ax_) * D, (s_["y"] - ay_) * D)
+                        e0_ = errs.get(q, (0.0, 0.0))
+                        if q not in onset and math.dist(e_, e0_) > 0.003:
+                            onset[q] = (b["tick"], f"err {math.hypot(*e0_):.4f} -> {math.hypot(*e_):.4f} wu")
+                        errs[q] = e_
                 tag = (f"{Path(f).name} t{b['tick']} (k={k + 1}) [maxdrift player {pdrift:.2f} disc {ddrift:.2f} "
                        f"n={len(b.get('discs', []))}/{len(snap['boomerangs'])}]")
                 if a.lunge:
@@ -187,6 +227,7 @@ def main() -> None:
                                  f" walls={[m['state'][:3] for m in (b.get('moving_obstacles') or [])]}")
                     found.append((f"drift_{what}", f"{tag}{extra}"))
                     break
+                found += [(c_, f"{tag} {m_}") for c_, m_ in bad_movers]
                 # walls
                 rw = real_walls(b, ad)
                 for j, w in enumerate(snap.get("moving_walls") or []):
@@ -278,6 +319,11 @@ def main() -> None:
             if a.v:
                 for c, m in found:
                     print(f"  [{c}] {m}")
+                if a.fields:
+                    for q, (t_, v_) in sorted(since.items(), key=lambda e: e[1][0])[:8]:
+                        print(f"      since t{t_}: {q} real/sim {v_}")
+                    for q, (t_, v_) in sorted(onset.items(), key=lambda e: e[1][0])[:4]:
+                        print(f"      onset t{t_}: {q} {v_}")
     if shield_errs:
         se = sorted(shield_errs)
         print(f"shield hits {len(se)}: >0.5deg {sum(x > 0.5 for x in se)}, median {se[len(se)//2]:.3f}, max {se[-1]:.1f}")

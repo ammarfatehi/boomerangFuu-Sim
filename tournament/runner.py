@@ -129,6 +129,9 @@ class _SeatView:
         self.player_of = {s: i for i, s in enumerate(seat_of)}
         self.decided = False
 
+    def shielded_seats(self) -> list[int]:
+        return [self.seat_of[i] for i in self.score.shielded_seats()]
+
     def process_events(self, events: list[dict], alive: list[bool], celebrate: list[bool]) -> bool:
         def pid(x: Any) -> Any:
             return self.player_of.get(x) if isinstance(x, int) else None
