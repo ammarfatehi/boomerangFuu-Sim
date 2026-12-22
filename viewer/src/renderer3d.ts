@@ -648,8 +648,12 @@ export class ArenaRenderer3D {
     for (const t of characterTextures()) if (t.image) this.renderer.initTexture(t);
     if (!this.keepers) this.setKeepers(new THREE.Group());
     this.keepers!.visible = true;
+    const hidden: THREE.Object3D[] = []; // e.g. the face a character gets when it dies
+    for (const c of this.gameChars.values()) c.char?.root.traverse((o) => { if (!o.visible) hidden.push(o); });
+    for (const o of hidden) o.visible = true;
     this.look?.drawDepth(this.renderer, this.scene, this.camera);
     this.renderer.render(this.scene, this.camera);
+    for (const o of hidden) o.visible = false;
     this.keepers!.visible = false;
     return true;
   }
