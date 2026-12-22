@@ -84,6 +84,9 @@ def _worker(conn, kw: dict, seed: int) -> None:
             if pool is not None and pool.live:
                 pool.p_win = list(arg)
             conn.send(None)
+        elif cmd == "mid_share":
+            env.set_mid_share(arg)
+            conn.send(None)
         elif cmd == "attr":
             conn.send(getattr(env, arg))
         elif cmd == "shm":  # D84: attach the shared rollout buffers; this worker owns rows [lo, hi)
@@ -191,6 +194,11 @@ class ParallelAllenEnv:
     def shaping_scale(self, v: float) -> None:
         self._shaping = float(v)
         self._all("shaping", v)
+
+    def set_mid_share(self, share: float) -> None:
+        if share != getattr(self, "_mid_share", None):
+            self._mid_share = share
+            self._all("mid_share", share)
 
     def set_pool(self, master_pool, spec: dict) -> None:
         """spec: ckpts, weights, live, p_win, window, prob, max_size (state used when ckpts is empty)."""

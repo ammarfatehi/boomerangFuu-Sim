@@ -170,7 +170,10 @@ class MidStarts:
                     self.cur[e], out[e] = m, True
                     if self.temp != 1.0 and m["kind"] == "death" and m["lag"] <= self.temp_lag:
                         self.hot[e] = int(round(m["lag"] / self.dt))
-        if self.t % self.every == 0:
+        if self.share <= 0.0:  # switched off for now (--mid-window): no copies either
+            self.want_after[:] = False
+            self.ring.clear()
+        elif self.t % self.every == 0:
             s = self.snapshot()
             self.ring.append(s)
             for e in np.nonzero(self.want_after)[0]:

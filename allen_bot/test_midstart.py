@@ -152,3 +152,19 @@ def test_death_starts_respect_the_lag_window():
         lags += [m["lag"] for m in env.mid.buf["death"]]
     assert len(lags) > 50 and min(lags) >= 1.0 - 1e-6 and max(lags) <= 2.0 + 0.11
     assert (env.decision_temp() == 1.0).all(), "no temperature unless asked for"
+
+
+def test_drills_can_be_switched_on_and_off():
+    env = _env("mickbot", 24, mid_starts=0.8)
+    rng, seen = np.random.default_rng(1), []
+    for share in (0.0, 0.8, 0.0):
+        env.set_mid_share(share)
+        for _ in range(150):  # rounds that started before the switch finish first
+            env.step(_acts(rng, 24))
+        env.pop_infos()
+        started = 0
+        for _ in range(500):
+            env.step(_acts(rng, 24))
+            started += sum(bool(i["mid"]) for i in env.pop_infos())
+        seen.append(started)
+    assert seen[0] == 0 and seen[1] > 10 and seen[2] <= 2, seen

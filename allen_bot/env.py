@@ -349,6 +349,11 @@ class AllenVecEnv:
         o[~self.alive.reshape(-1)] = 0.0
         return o
 
+    def set_mid_share(self, share: float) -> None:
+        """D87: change the share of rounds that start from a saved moment (training schedules)."""
+        if self.mid is not None:
+            self.mid.share = float(share)
+
     def decision_temp(self) -> np.ndarray:
         """(num_agents,) sampling temperature for the coming decision (1 except in some mid-round starts, D87)."""
         t = np.ones(self.num_agents, np.float32)

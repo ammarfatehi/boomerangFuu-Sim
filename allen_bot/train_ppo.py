@@ -454,6 +454,8 @@ def main() -> None:
                     help="D87: share of rounds that start from a saved moment (before a death, around a parry); 0 = off. train/win counts full rounds only")
     ap.add_argument("--mid-mix", type=float, nargs=3, default=[0.5, 0.2, 0.3], metavar=("DEATH", "BEFORE", "AFTER"),
                     help="D87: how often each kind of moment is drawn: before a death, before a parry, after a parry")
+    ap.add_argument("--mid-window", type=float, nargs=2, default=[0.0, 1.0], metavar=("FROM", "TO"),
+                    help="D87: use --mid-starts only in this part of training, e.g. 0 0.3 = drills first, 0.7 1 = drills last")
     ap.add_argument("--mid-lag", type=float, nargs=2, default=[0.3, 2.0], metavar=("LO_S", "HI_S"),
                     help="D87: how long before a death those rounds start")
     ap.add_argument("--mid-temp", type=float, default=1.0,
@@ -727,6 +729,8 @@ def main() -> None:
             update += 1
             frac = global_step / max(args.total, 1)
             env.shaping_scale = max(args.shaping_floor, 1.0 - frac / max(args.shaping_anneal, 1e-6))
+            if args.mid_starts > 0:
+                env.set_mid_share(args.mid_starts if args.mid_window[0] <= frac < args.mid_window[1] else 0.0)
 
             # --- Collect rollout
             t_col = time.time()
