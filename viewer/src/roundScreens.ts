@@ -238,7 +238,7 @@ interface Row { el: HTMLElement; pips: HTMLElement[]; box: HTMLElement; crown: H
 interface EndCard { el: HTMLElement; char: GameCharacter | null; size: number; pose: (() => { s: number; r: number }) | null }
 
 const CLOSE_S = 0.25; // of a wipe the game does not have: it is still in its menu then
-const READ_SCORES_S = 3; // the game waits for its Continue button here
+// const READ_SCORES_S = 3; // the game waits for its Continue button here
 const LEFT = Symbol('left the screens');
 
 export class RoundScreens {
@@ -805,22 +805,23 @@ export class RoundScreens {
     if (token !== this.token) throw LEFT;
   }
 
-  /** On to the next round by itself: a line like the two beside the trophy closes in on its middle. A press goes on at once. */
-  private async goOn(ui: Element, token: number): Promise<void> {
-    this.hurry = false;
-    const bar = make('rs-next', ui);
-    const cream = [1, 0.9804, 0.9647];
-    slab(make('rs-fill', bar), 'button', css(cream, 0.2));
-    const left = slab(make('rs-fill', bar), 'button', css(cream, 0.8));
-    fade(bar, 0, 1, 0.2);
-    play(left, READ_SCORES_S, (t) => ({ clipPath: `inset(0 ${50 * t}% round 8px)` }));
-    this.pressed = () => {
-      this.pressed = null;
-      for (const w of this.wake.splice(0)) w();
-    };
-    await this.wait(READ_SCORES_S, token);
-    this.pressed = null;
-  }
+  // Off for now: the next round starts as soon as the points are counted.
+  // /** On to the next round by itself: a line like the two beside the trophy closes in on its middle. A press goes on at once. */
+  // private async goOn(ui: Element, token: number): Promise<void> {
+  //   this.hurry = false;
+  //   const bar = make('rs-next', ui);
+  //   const cream = [1, 0.9804, 0.9647];
+  //   slab(make('rs-fill', bar), 'button', css(cream, 0.2));
+  //   const left = slab(make('rs-fill', bar), 'button', css(cream, 0.8));
+  //   fade(bar, 0, 1, 0.2);
+  //   play(left, READ_SCORES_S, (t) => ({ clipPath: `inset(0 ${50 * t}% round 8px)` }));
+  //   this.pressed = () => {
+  //     this.pressed = null;
+  //     for (const w of this.wake.splice(0)) w();
+  //   };
+  //   await this.wait(READ_SCORES_S, token);
+  //   this.pressed = null;
+  // }
 
   private label(seat: number): string {
     const r = this.round!;
@@ -877,7 +878,8 @@ export class RoundScreens {
         await this.wait(0.6, token);
       }
     }
-    await this.goOn(ui, token);
+    // await this.goOn(ui, token); // off for now: straight on to the next round
+    this.hurry = false;
   }
 
   private row(parent: Element, i: number, r: RoundStart): Row {

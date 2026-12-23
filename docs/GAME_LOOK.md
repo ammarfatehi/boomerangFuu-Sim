@@ -61,4 +61,4 @@ playtest: Restart is in the pause menu, and still on R.
 Start button, so its textures and shaders are ready, and the server loads the chosen bots in the background.
 
 On purpose not like the game: the bots' names stand next to the rows and in the win circles, the score screen has
-no Continue button (a closing line shows the 3 seconds until it goes on by itself; Esc holds it), Enter skips ahead, and there is no costume or progress bar on the win screen.
+no Continue button (it goes on as soon as the points are counted; Esc holds it), Enter skips ahead, and there is no costume or progress bar on the win screen.
