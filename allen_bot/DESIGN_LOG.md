@@ -837,3 +837,19 @@ adds coef * KL(teacher || student). It aims at both causes in D101: a fresh net 
 SAMEJc gains on the pool, Ammar and Juker but scores .05 vs Self-play A (weaker nets get .10-.14), so it may be fitting our six training opponents. EXP_s0 starts as a copy of SAMEJc and trains
 5M only against the frozen SAMEJc on the six maps. **Decided beforehand:** >= .70 at 5M = a learnable hole, the bot joins the pool in a league run whose control is SAMEJd (SAMEJc + 15M, queued).
 < .60 = no cheap hole, a league of this kind has little to teach. In between: repeat with a second seed.
+- **D102, finished:** the SAMEJc score held on new rounds (seed 777001): .475 / .453 (Mick .93, Juker .64, Ammar .59, Chiraag .17, Self-play A .05). MG1_s0 (fresh, one teacher) kept improving after
+  the pull ended: pool .722 -> .754, field **.451 / .426** (.91 .50 .51 .25 .08). It did pass its teacher (.421 / .408), but not the control. So: 15M from nothing with one teacher = about as good
+  as another 15M on the teacher itself. Use it to move skill into a different net, not to break a plateau.
+- **WDJ_s3** (third 1536-game line): pool .583 at 20M, Juker .58, Mick only .46 (it started at .03). Field test running.
+- **D103 result: yes, there is a hole.** EXP_s0 beats SAMEJc .56 -> .76 over 5M, .78 on 192+ separate rounds (a copy of SAMEJc gets .51). Bar was .70.
+  | how | hunter vs SAMEJc | SAMEJc vs itself |
+  |---|---|---|
+  | round length / distance | 8.0 s / 11.9 | 16.6 s / 9.8 |
+  | own throws / slashes per round | 3.6 / 0.2 | 4.5 / 1.5 |
+  | kills by disc | 89% | 60% |
+
+  It keeps its distance and throws. It also beats nets it never met: MG1_s0 .72, huge1 .71, WDJ_s0 .61; 74-90% of those deaths are discs. So the hole is general: none of our nets handles a good
+  thrower at range, and no training opponent plays that way. The hunter is no better bot itself (Mick .64, Juker .36, D73 .63).
+- **League runs:** LG_s0 / LG_s1 (SAMEJc + 15M, the six opponents plus EXP_s0 at weight 2) against SAMEJd / SAMEJd_s1 (same without the hunter, same seeds 51 / 52). EXP_s1 repeats the hunter with
+  seed 62. After each run a new hunter gets 5M against it (EXL_*, EXD_*).
+  **Decided beforehand:** the league is worth it if the field mean is > .03 above the control on both seeds, or if new hunters end below .65 against LG while they reach .75 against the control.
