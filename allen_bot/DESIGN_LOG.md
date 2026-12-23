@@ -977,3 +977,18 @@ The one early thrower we train on hardly ever hits, so ignoring discs costs noth
 - **How predictable is the enemy?** (Mick, Chiraag, L2_s0 as the enemy) Median miss of "keeps walking like this": .1 at .1 s, .45 at .2 s, 1.3 at .35 s, 2.3 at .5 s. In a dash or lunge "slows down with drag"
   is far better than "keeps going" (.85 vs 2.4 at .2 s). So hits beyond ~.35 s are a maybe, and the preview needs the enemy's reach next to the miss distance.
 **Next:** the per-direction rows, in Rust for speed with this file as the reference, then the practice test (step 2).
+
+## D109 (2026-12-22): the aimed thrower in the pool (D107 results)
+| | trained on (Mick, Juker) | unseen mean | Ammar / Chiraag / Self-play A | vs aimbot, last update |
+|---|---|---|---|---|
+| AB_s0 (with aimbot) | .839 | **.385** | .65 .33 .17 | .57 (start .27) |
+| SAMEJe_s1 (control) | .908 | .276 | .58 .18 .06 | not trained on it |
+| AB_s1 (with aimbot) | .863 | **.299** | .52 .26 .12 | .47 |
+| SAMEJe_s0 (control) | .825 | .242 | .43 .24 .05 | not trained on it |
+
+- **Bar:** unseen > .03 above the control in both pairs: met (+.109, +.057). Trained-on bots down at most .05: **missed in pair 0** (-.069, all Juker .86 -> .70), fine in pair 1 (+.038). So not adopted yet.
+- **Cause check, half right.** We win more against throwers and die to fewer of Chiraag's discs (.46 -> .33 and .39 -> .35 per throw), but parries stayed at 0-1% of throws. It learned to stay out of the way, not to
+  parry. Self-play A's discs are about as deadly as before (.13 -> .13, .18 -> .15 per throw; 120 rounds each).
+- **Next, decided now, before the results:** AB_s2 / AB_s3 = SAMEJc + 15M with the aimbot, seeds 51 / 52, against the existing SAMEJd / SAMEJd_s1. This is a new rule because single pairs are noisy: the aimbot joins the
+  recipe if, averaged over all four pairs, the unseen mean gains > .03 and the trained-on bots lose at most .05. AB_s0 and its control are also scored again on fresh rounds (seed 777001).
+- **Do the two gains add up?** ABH_s0 = AB_s0 + 15M with aimbot and hunter EXP_s0, control ABc_s0 = the same with the aimbot only (seed 91). Second seed if ABH_s0 is > .03 above on the unseen mean.
