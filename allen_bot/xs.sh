@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # One command: train a duel net against a fixed opponent pool, then check it (D84).
 #   bash allen_bot/xs.sh NAME TOTAL_DECISIONS
-# Steps: train_ppo (rollout workers) -> gate.py (training env vs tournament harness must agree)
+# Steps: preflight.py (before and during, D126) -> train_ppo (rollout workers) -> gate.py (training env vs tournament harness must agree)
 #        -> field_eval.py (round win rate vs the real field). Everything lands in runs/xs/NAME/.
 # Env knobs: POOL ("ckpt.pt mickbot ..."), POOLW ("--pool-weights ..."), INIT, ENVS, WORKERS, T, MB, EPOCHS,
-#            CRITIC_EXTRA, ENT, LR, KL, ARENAS, EXTRA (extra train_ppo args), GATE_OPP, SKIP_EVAL=1, GATE_N, GATE_WARN=1.
+#            CRITIC_EXTRA, ENT, LR, KL, ARENAS, EXTRA (extra train_ppo args), GATE_OPP, SKIP_EVAL=1, GATE_N, GATE_WARN=1, PREFLIGHT.
+# A stopped run has STOPPED.txt and no final.pt: a script that waits for a run must look for both. Exit 3 = stopped, 4 = never started.
 # Tuned 2026-12-21 (D84): T=16 (update twice as often) beat T=32 on both machines; target-kl 0.02/0.04 and
 # 1 or 4 epochs on the Mac were worse. Single 6-minute runs vary by about +-0.1 in win rate.
 # Run from the repo root with the venv active. Machine defaults: Mac = 6 workers, 2 epochs (slow GPU step,
@@ -23,16 +24,32 @@ export ALLEN_ARENAS="${ARENAS:-rooms,maze,enclosed,square,temple,pinball}"
 D=runs/xs/$NAME; mkdir -p "$D"
 { echo "commit $(git rev-parse --short HEAD) dirty=$(git status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
   echo "host $(hostname) $(uname -sm)"; echo "arenas $ALLEN_ARENAS"; echo "pool $POOL $POOLW"; date; } > "$D/manifest.txt"
-# shellcheck disable=SC2086
-python -m allen_bot.train_ppo --total "$TOTAL" --out "$D" --no-resume ${INIT:+--init $INIT} --path-feats \
+rm -f "$D/STOPPED.txt" "$D/preflight.txt"
+# shellcheck disable=SC2206
+ARGS=(--total "$TOTAL" --out "$D" --no-resume ${INIT:+--init $INIT} --path-feats \
   --reward kill=1.0 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0.1 \
   --ent "${ENT:-0.01}" --lr "${LR:-3e-4}" --target-kl "${KL:-0.01}" --gamma 0.998 --frame-skip 2 --privileged-critic \
   --snapshot-prob 1.0 --pool-ckpts $POOL $POOLW --snapshot-every 1000000000000 \
   --active-players 2 --learner-seats 1 --envs "$ENVS" --workers "$WORKERS" --num-steps "${T:-16}" \
   --minibatch-size "$MB" --update-epochs "$EPOCHS" --critic-extra-epochs "$CRITIC_EXTRA" \
-  --save-every-steps 1000000 --eval-every-steps 1000000000 ${EXTRA:-} > "$D/train.log" 2>&1
-rc=$?; echo "train rc=$rc"; [ $rc -ne 0 ] && { tail -5 "$D/train.log"; exit $rc; }
-[ "${SKIP_EVAL:-0}" = "1" ] && exit 0
+  --save-every-steps 1000000 --eval-every-steps 1000000000 ${EXTRA:-})
+# D126: PREFLIGHT=stop (default) | warn (say it, go on: for a control that is meant to do badly) | off
+: "${PREFLIGHT:=stop}"
+if [ "$PREFLIGHT" != off ]; then
+  OMP_NUM_THREADS=1 python -m allen_bot.preflight before "$D" --procs 4 -- "${ARGS[@]}"; rc=$?
+  if [ $rc -ne 0 ] && [ "$PREFLIGHT" = stop ]; then echo "preflight before the run: exit $rc" > "$D/STOPPED.txt"; exit 4; fi
+fi
+python -m allen_bot.train_ppo "${ARGS[@]}" > "$D/train.log" 2>&1 &
+pid=$!
+[ "$PREFLIGHT" != off ] && { OMP_NUM_THREADS=1 python -m allen_bot.preflight watch "$D" --pid $pid --mode "$PREFLIGHT" > "$D/watch.log" 2>&1 & }
+wait $pid; rc=$?; echo "train rc=$rc"
+[ -f "$D/STOPPED.txt" ] && { echo "stopped by the preflight: $(cat "$D/STOPPED.txt")"; exit 3; }
+[ $rc -ne 0 ] && { tail -5 "$D/train.log"; exit $rc; }
+if [ "${SKIP_EVAL:-0}" = "1" ]; then  # the finished net against the real match, always (D126); here it only reports
+  [ "$PREFLIGHT" = off ] || { OMP_NUM_THREADS=1 python -m allen_bot.gate "$D/final.pt" mickbot --episodes 400 --procs 3 > "$D/gate.txt" 2> "$D/gate.err"
+    { grep '^GATE' "$D/gate.txt" || echo "GATE ERROR: no verdict, see gate.err"; } >> "$D/preflight.txt"; }
+  exit 0
+fi
 export OMP_NUM_THREADS=1
 # A failed gate means the training score is not real: stop there and exit non-zero (GATE_WARN=1 goes on regardless).
 python -m allen_bot.gate "$D/final.pt" "$GATE_OPP" --episodes "${GATE_N:-800}" --procs "$WORKERS" 2>"$D/gate.err" | tee "$D/gate.txt"

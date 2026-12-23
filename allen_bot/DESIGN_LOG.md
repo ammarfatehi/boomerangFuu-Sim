@@ -1334,3 +1334,46 @@ Rounds alone give about ±.026 (95%) on each of these unseen differences, and th
 - **Bar, set before the first score:** unseen more than .03 above TF_s0, TF_s1, trained-on at most .05 below. Cause check: blanking the button inputs moves the choice by at least 1%, as in RI. Two changes at once on purpose: if it passes, split them; if the inputs are used and it still does not win more, the inputs are not what limits us.
 - The inputs stay in the recipe for fresh nets either way unless FI is clearly worse: the net should know what its own button is doing.
 - LN2_s0, LN2_s1 (second 15M of the normalised nets) are cancelled to make room: normalisation missed its bar (D122).
+
+## D125 (2026-12-23): a light teacher pull to the end passes, clearly; next question is whether a net can be its own teacher
+**D123 result** (fresh nets taught by ABc_s0, 15M; the only difference is that the pull stays at .2 instead of ending at 7.5M):
+
+| | trained-on | unseen, first rounds | unseen, second rounds | Ammar / Chiraag / Self-play A |
+|---|---|---|---|---|
+| TF_s0, TF_s1 (pull ends) | .794, .768 | .473, .440 | .480, .440 | .58 / .36 / .44 |
+| **TK_s0, TK_s1 (pull stays)** | **.894, .892** | .486, .480 | .479, .480 | .60 / .43 / .41 |
+| Difference | **+.11** | +.03 | +.02 | |
+| The teacher ABc_s0 | .856 | .444 (two sets) | | .57 / .40 / .37 |
+
+- **Passes by the first bar** (trained-on more than .03 above, unseen not below). Joins the recipe. The gain on unseen bots is small (+.023) and close to the noise. The two best nets so far on the trained-on bots.
+- Cause check passes: win rate in training .865-.887 over 8-15M against .85-.86 at 6-7M; the controls fell to .80-.83.
+- They end above their teacher on both (+.04, +.04), so a pull of .2 does not hold a net at its teacher's level.
+- **It is not randomness.** The controls keep the same entropy after the pull ends (.85-1.19 against .99-1.04) and still play worse. What helps is staying near a good net.
+- `throwuse.py` against Juker, six maps: win .86, .88 (controls .66, .69), throws 4.0-4.4 a minute (6.0-6.1), real recalls 3.9-5.1 (5.5-8.2).
+**Runs** (`g8.sh`, second generation: TK_s0, TK_s1 + 15M, pull .2 all the way):
+- **GN_s0, GN_s1:** pulled towards its own start, so the teacher moves forward. **GO_s0, GO_s1:** still pulled towards ABc_s0. Same start, seeds and pool.
+- **Bar, set before the runs:** GN against GO by the usual bar (unseen more than .03 above, trained-on at most .05 below). And for "generations work at all": unseen of GN more than .03 above its own start TK, trained-on at most .02 below. If GO does as well as GN, it is the extra steps and not the new teacher.
+- They replace AN and TF2 (D123): anchoring to TF_s0/s1, nets we now know had got worse, answers a less useful question.
+
+## D126 (2026-12-23): preflight: find it before the long run (Allen: "shift left")
+Four problems were found late: inputs that nobody used (four full runs), a practice opponent that did not do its job, nets that got worse for 8M steps, and a training env that was not the real match (after the tournament). `preflight.py` looks for each of them, and `xs.sh` runs it on every run.
+
+| When | Check | Limit, and where it comes from |
+|---|---|---|
+| Before | Every opponent does what it is in the pool for (`ROLES`). A new scripted one without an entry is refused | Mick and Juker slash, the aimed thrower throws, the recalling one recalls at least 20% of the time |
+| Before | Training env = real match (`gate.py`, 400 rounds, six maps). Repeated on other seeds before it counts as failed; a pass is remembered until the code or the net changes | as in D83 |
+| Before | A new `--x-feats` input needs a use check (`GROUPS`) | |
+| 1M steps | Blank each new input: the net's movement choices have to change | .3%. From birth (RI, FI) .66-2.2%; added late (IN, IR) .04-.06% |
+| Every 1M | Win rate over the pool against the run's own best 1M | warn .04 below; stop .05 below twice in a row, from 5M on |
+| Every update | A loss that is not a number | |
+| After | `gate.py` on the finished net, also with `SKIP_EVAL=1` (all mix runs skipped it until now) | reported |
+
+- `PREFLIGHT=stop` (default), `warn` for a control that is meant to do badly, `off`. A stopped run leaves `STOPPED.txt` and no `final.pt`; scripts that wait for a run must look for both. A check that crashes is exit 2 and never a pass.
+- **Stop rule on 77 old runs of 8M+ steps** (`preflight.py backtest`): stops 7. Six never got back to their best (LN_s0, M30same_s0, REVmix_s0, TF_s0, TNattn_s0, TNplain_s0); one did (DE_s1, .789 -> .812, which failed its own test anyway). A simpler rule (.04 twice, any time) would have stopped HP_s1, which passed D122. Warm starts dip early, hence "from 5M on".
+- What it does not see: a net that is simply not good enough, and slow starts such as RT_s0.
+
+**It found one at once: the "recalling" thrower hardly recalled.** D121 measured 55% of the time against an enemy that stands around at random. Against our nets it was 16-19% in the training env, and 14% by the simulator's own flag in the match code. It held the button for half of the time, but 37% of the time that button was dead: it pressed again in the very instant of the throw, and then the game does not start a recall until the button is let go (`sim.rs`, tap_repress).
+- Fixed in `aimbot.py` (only `:recall`): it lets go once when the button is dead. Now 37-40% in the training env, 22% in the match code, dead 1%. Self-play A: 62%. Our own-button tracker agrees with the simulator (22.1% against 21.7%).
+- **So D124's second "why" is weaker than written there.** IR practised against an opponent that recalled 16-19% of the time. "Practice against a recalling opponent does not carry over to Self-play A" is not shown yet. FI_s0, FI_s1 run with the old thrower too; they still answer whether inputs from birth are used and pay.
+
+**Proof on a real launch:** the run that failed this morning (IN_s1's start and pool, recall inputs added to a grown net) was started again with 3M steps. The checks before it took under 100 s, real-match gate included. It was stopped at 1.1M: blanking the inputs changed .06% of the movement choices.

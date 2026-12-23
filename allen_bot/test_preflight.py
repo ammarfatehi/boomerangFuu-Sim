@@ -1,0 +1,84 @@
+"""D126: the preflight says yes to what works, no to what does not, and never takes its own crash for a pass."""
+import json
+import subprocess
+import sys
+
+import pytest
+
+from allen_bot import preflight as p
+
+
+def test_opponent_must_do_its_job():
+    idle, busy = dict(throws=0.0, slashes=0.0, recalling=0.0), dict(throws=45.0, slashes=20.0, recalling=0.37)
+    for s in ("mickbot", "juker", "aimbot:1.0", "aimbot:1.0:recall", "runs/x/final.pt"):
+        assert p.judge_opponent(s, idle) and not p.judge_opponent(s, busy), s
+    assert p.judge_opponent("aimbot:1.0:recall", {**busy, "recalling": 0.0})  # D121: threw well, never recalled
+    assert "ROLES" in p.judge_opponent("commit:early", busy)[0]  # nobody said what it is for
+
+
+def _win(*v):
+    return [(i + 1, x) for i, x in enumerate(v)]
+
+
+def test_drop_rule():
+    good = [.2, .6, .7, .75, .8, .85]
+    assert p.drop_verdict(_win(*good))[0] == "ok"
+    assert p.drop_verdict(_win(*good, .805))[0] == "warn"
+    assert p.drop_verdict(_win(*good, .79))[0] == "warn"  # once is not enough to stop
+    assert p.drop_verdict(_win(*good, .79, .78))[0] == "stop"
+    assert p.drop_verdict(_win(*good, .79, .84))[0] == "ok"
+    assert p.drop_verdict(_win(.7, .6, .6))[0] == "warn"  # HP_s1: warm starts dip early and come back
+    assert p.drop_verdict(_win(.7))[0] == "ok"
+
+
+def test_windows_use_pool_shares_and_skip_the_unfinished_one():
+    r = [dict(step=int(i * 5e4), **{"opp/win": [1.0, 0.0]}) for i in range(50)]  # to 2.45M
+    w = p.by_million(r, [3.0, 1.0])
+    assert [m for m, _ in w] == [1, 2] and all(abs(v - .75) < 1e-9 for _, v in w)
+
+
+def test_command_line():
+    c = p.parse_train("--init a.pt --recall-feats --path-feats --smell-feats --pool-ckpts mickbot b.pt --pool-weights 2 0.5 --teach c.pt@0,1 --seed 3".split())
+    assert c == dict(pool=["mickbot", "b.pt"], weights=[2.0, .5], init="a.pt", teach=["c.pt"], inputs=["--recall-feats", "--smell-feats"])
+
+
+def test_before_refuses_and_says_why(tmp_path, monkeypatch):
+    monkeypatch.delenv("ALLEN_ARENAS", raising=False)
+    a = "--init nope.pt --smell-feats --pool-ckpts mickbot commit:early --pool-weights 1".split()
+    assert p.before(tmp_path, a, 1) == 1
+    t = (tmp_path / "preflight.txt").read_text()
+    for x in ("ALLEN_ARENAS", "--smell-feats", "commit:early", "2 opponents but 1 weights", "nope.pt", "PREFLIGHT FAIL"):
+        assert x in t, x
+
+
+def _run(tmp_path, wins, mode, recall=False, nan=False):
+    """A stand-in trainer that writes metrics and then keeps running."""
+    trainer = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    (tmp_path / "args.json").write_text(json.dumps(dict(pool_weights=[1.0], recall_feats=recall)))
+    rec = [{"step": int((m + i / 25) * 1e6), "train/win": w, "loss/v_loss": float("nan") if nan else 0.1} for m, w in enumerate(wins) for i in range(25)]
+    (tmp_path / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rec) + '{"step": 99')  # half a line
+    w = subprocess.Popen([sys.executable, "-m", "allen_bot.preflight", "watch", str(tmp_path), "--pid", str(trainer.pid), "--mode", mode, "--every", "0.2"])
+    try:
+        rc = w.wait(25)
+    except subprocess.TimeoutExpired:
+        rc = None
+    dead = trainer.poll() is not None
+    for q in (w, trainer):
+        q.kill(); q.wait()
+    return rc, dead, (tmp_path / "preflight.txt").read_text() if (tmp_path / "preflight.txt").exists() else ""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="signals and pgrep")
+@pytest.mark.parametrize("case", ["collapse", "nan", "warn"])
+def test_watch_stops_the_trainer(tmp_path, case):
+    wins = [.3, .7, .8, .85, .86, .86, .78, .77, .77]
+    rc, dead, t = _run(tmp_path, [.5, .5] if case == "nan" else wins, "warn" if case == "warn" else "stop", nan=case == "nan")
+    if case == "warn":
+        assert rc is None and not dead and "would stop" in t and not (tmp_path / "STOPPED.txt").exists()
+    else:
+        assert rc == 1 and dead and (tmp_path / "STOPPED.txt").exists(), t
+
+
+def test_a_broken_check_is_not_a_pass(tmp_path):
+    r = subprocess.run([sys.executable, "-m", "allen_bot.preflight", "before", str(tmp_path), "--", "--pool-ckpts", "mickbot"], capture_output=True, text=True)
+    assert r.returncode == 2 and "not a pass" in (tmp_path / "preflight.txt").read_text()

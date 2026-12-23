@@ -1,0 +1,405 @@
+"""D126: find the problem before the long run, not after it. xs.sh calls all three parts for every run.
+
+  python -m allen_bot.preflight before OUT -- <the exact train_ppo arguments>
+      1. every opponent in the pool does what it is in the pool for (ROLES), measured in the training env
+      2. the training env still agrees with the tournament harness (gate.py; remembered until the code changes)
+      3. every new input has a use check (GROUPS), so step "watch" can see whether the net takes it up
+  python -m allen_bot.preflight watch OUT --pid TRAINER [--mode stop|warn]
+      1. at 1M steps: blank each new input; stop if the net's choices do not change
+      2. win rate over the pool against the run's own best 1M: warn at -.04, stop at -.05 twice in a row (from 5M on)
+      3. a loss that is not a number: stop
+  python -m allen_bot.preflight backtest [RUN ..]     what rule 2 would have done to past runs
+
+Exit codes: 0 fine, 1 a check failed, 2 the preflight itself broke (never read that as a pass). A stopped run leaves
+OUT/STOPPED.txt; whoever waits for a run has to look for that file as well as for final.pt.
+Why these numbers: DESIGN_LOG D126.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+import traceback
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+USE_AT, USE_MIN = 1_000_000, 0.003  # share of movement choices that change when the input is blanked
+DROP_WARN, DROP_STOP, DROP_FROM = 0.04, 0.05, 5  # win rate below the run's best 1M; stop only from this many M on
+OLD_INPUTS = {"--path-feats", "--grid-feats", "--oob-feats"}  # in every net since D58, proven long ago
+GROUPS = {"--recall-feats": "button"}  # new-input flag -> the group that has to be used (see input_use)
+
+# What each opponent is in the pool for: (what is measured, at least this much). A new scripted one has to be added here.
+ROLES = {
+    "mickbot": [("slashes", 3.0)],
+    "juker": [("slashes", 3.0)],  # never throws, by design
+    "aimbot:recall": [("throws", 3.0), ("recalling", 0.20)],
+    "aimbot": [("throws", 3.0)],
+    "net": [("throws+slashes", 1.0)],  # it plays at all
+}
+
+
+def role_of(spec: str) -> str | None:
+    if spec.endswith(".pt"):
+        return "net"
+    if spec.startswith("aimbot:"):
+        return "aimbot:recall" if spec.endswith(":recall") else ("aimbot" if spec.count(":") == 1 else None)
+    return spec if spec in ROLES else None
+
+
+def judge_opponent(spec: str, m: dict) -> list[str]:
+    """Measured behaviour -> what is wrong with it."""
+    r = role_of(spec)
+    if r is None:
+        return [f"{spec}: nobody wrote down what it is for. Add it to ROLES in preflight.py with something to measure"]
+    val = {**m, "throws+slashes": m["throws"] + m["slashes"]}
+    return [f"{spec}: {k} {val[k]:.2f}, needs at least {lo:g}" for k, lo in ROLES[r] if not val[k] >= lo]
+
+
+def measure_opponent(a) -> dict:
+    """The opponent against `net` in the training env: throws, slashes and dashes per minute alive, share of time its button pulls a disc."""
+    spec, net, steps, N = a
+    import torch
+    torch.set_num_threads(1); torch.manual_seed(3); torch.distributions.Distribution.set_default_validate_args(False)
+    from allen_bot.recall import RecallTracker
+    env, p = _duel(net, spec, N)
+    tr, c = RecallTracker(N, 1 / 60), dict(throws=0, slashes=0, dashes=0, recalling=0, alive=0)
+    was, wh = np.zeros((N, 2), bool), np.full((N, 2), 32, np.float32)
+
+    last, tick = [np.zeros(N, bool)], env._tick
+
+    def look(acts):  # what every seat is about to do this tick (the hook D94 uses to delay opponents)
+        last[0] = acts[:, 1, 2] > 0.5
+        return acts
+
+    def ticked(*a, **k):
+        live = env.seat_alive[:, 1].copy() if hasattr(env, "seat_alive") else np.ones(N, bool)
+        out = tick(*a, **k)
+        o, new = out[0][:, 1], np.asarray(out[3]) | np.asarray(out[4])  # new: a new round has begun
+        tr.update(o, last[0], wh, live & ~new)
+        tr.reset(new | ~live)
+        now = np.stack([o[:, 10] > 0.5, o[:, 9] > 0.5], -1) & live[:, None]
+        c["throws"] += int(out[6][live, 1, 12].sum())  # the simulator's own count
+        c["slashes"] += int((now[:, 0] & ~was[:, 0]).sum())
+        c["dashes"] += int((now[:, 1] & ~was[:, 1]).sum())
+        c["recalling"] += int((tr.t_rec > 0.22).sum())  # nothing is pulled before that
+        c["alive"] += int(live.sum())
+        was[:] = now
+        return out
+
+    env._late, env._slow_opponents, env._tick = True, look, ticked
+    W = _play(env, p, steps)
+    per_min = 3600 / max(c["alive"], 1)
+    return dict(spec=spec, throws=c["throws"] * per_min, slashes=c["slashes"] * per_min, dashes=c["dashes"] * per_min,
+                recalling=c["recalling"] / max(c["alive"], 1), rounds=len(W), win=float(np.mean(W)) if W else float("nan"))
+
+
+def _duel(net: str, opp: str, N: int):
+    import torch
+    from allen_bot.env import AllenVecEnv
+    from allen_bot.policy import AllenPolicy, ckpt_has_rec, ckpt_has_toggle, ckpt_memory
+    from allen_bot.snapshot import SnapshotPool, pool_member
+    sd = torch.load(net, map_location="cpu", weights_only=True)
+    env = AllenVecEnv(num_envs=N, learner_seats=1, active_players=2, seed=9, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True,
+                      path_feats=True, round_end_early=True, memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd))
+    env.shaping_scale = 0.0
+    p = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True).eval()
+    p.set_options(press_min=0.0)
+    pool = SnapshotPool(None, "cpu", seed=1)
+    pool.add_net(pool_member(opp, obs_dim=env.obs_dim, device="cpu"))
+    env.pool, env.snapshot_prob = pool, 1.0
+    for e in range(N):
+        env._draw_opponents(e)
+    env._refresh_features(np.ones(N, bool))
+    return env, p
+
+
+def _play(env, p, steps: int, each=None) -> list[float]:
+    import torch
+    W = []
+    with torch.no_grad():
+        for t in range(steps):
+            o = torch.from_numpy(np.array(env.learner_obs()))
+            P = [torch.softmax(x, -1) for x in p.actor_logits(o)]
+            if each is not None:
+                each(t, o, P)
+            env.step(np.stack([torch.multinomial(x, 1)[:, 0].numpy() for x in P], -1))
+            W += [i["win"] for i in env.pop_infos()]
+    return W
+
+
+def input_use(net: str, flag: str, opp: str = "mickbot", N: int = 48, steps: int = 300) -> float:
+    """Blank the group behind `flag`: average change in the net's movement choice (total variation, 0-1)."""
+    import torch
+    torch.set_num_threads(1); torch.manual_seed(3); torch.distributions.Distribution.set_default_validate_args(False)
+    env, p = _duel(net, opp, N)
+    from allen_bot.recall import REC_ME, REC_W
+    if GROUPS[flag] != "button" or not env.obs_dim > REC_W:
+        raise RuntimeError(f"no blanking rule for {flag}")
+    from allen_bot.recall import split_rec
+    if not split_rec(env.obs_dim)[1]:
+        raise RuntimeError(f"{net} has no {flag} inputs")
+    i, j, tv = env.obs_dim - REC_W, env.obs_dim - REC_W + REC_ME, []
+
+    def each(t, o, P):
+        if t % 5 == 0:
+            q = o.clone(); q[:, i:j] = 0
+            tv.append((P[0] - torch.softmax(p.actor_logits(q)[0], -1)).abs().sum(-1).numpy()[env.alive[:, 0]] / 2)
+
+    _play(env, p, steps, each)
+    return float(np.concatenate(tv).mean())
+
+
+# --- the win rate against the run's own best
+
+def pool_win(rec: dict, weights: list[float] | None) -> float | None:
+    """Win rate over all opponents at their pool shares; the plain win rate for a pool of one."""
+    w = rec.get("opp/win")
+    if not w:
+        return rec.get("train/win")
+    if any(v is None or v != v for v in w):
+        return None
+    k = weights if weights and len(weights) == len(w) else [1.0] * len(w)
+    return float(np.dot(k, w) / sum(k))
+
+
+def by_million(recs: list[dict], weights: list[float] | None) -> list[tuple[int, float]]:
+    """(end of the window in M, mean win rate) for every finished 1M window."""
+    W: dict[int, list[float]] = {}
+    for r in recs:
+        v = pool_win(r, weights)
+        if v is not None:
+            W.setdefault(int(r["step"] // 1_000_000), []).append(v)
+    last = int(recs[-1]["step"] // 1_000_000) if recs else 0
+    return [(k + 1, float(np.mean(v))) for k, v in sorted(W.items()) if len(v) >= 20 and (k < last)]
+
+
+def drop_verdict(win: list[tuple[int, float]]) -> tuple[str, str]:
+    """('ok' | 'warn' | 'stop', text) for the newest window."""
+    if len(win) < 2:
+        return "ok", ""
+    drop = lambda i: max(v for _, v in win[:i]) - win[i][1]
+    bm, bv = max(win[:-1], key=lambda x: x[1])
+    d, m = drop(len(win) - 1), win[-1][0]
+    text = f"win rate {win[-1][1]:.3f} at {m}M, {d:.3f} below its best ({bv:.3f} at {bm}M; ckpt_{bm}M.pt)"
+    if len(win) >= 3 and win[-2][0] >= DROP_FROM and d > DROP_STOP and drop(len(win) - 2) > DROP_STOP:
+        return "stop", text
+    return ("warn" if d > DROP_WARN else "ok"), text
+
+
+# --- before
+
+def parse_train(args: list[str]) -> dict:
+    """The parts of a train_ppo command line that the checks need."""
+    def many(flag):
+        if flag not in args:
+            return []
+        i = args.index(flag) + 1; j = i
+        while j < len(args) and not args[j].startswith("--"):
+            j += 1
+        return args[i:j]
+    return dict(pool=many("--pool-ckpts"), weights=[float(x) for x in many("--pool-weights")], init=(many("--init") or [None])[0],
+                teach=[x.rsplit("@", 1)[0] for x in many("--teach")],
+                inputs=sorted({a for a in args if re.fullmatch(r"--[a-z-]+-feats", a)} - OLD_INPUTS))
+
+
+def gate_key(net: str, arenas: str) -> str:
+    """Changes whenever something that could make training differ from the real match changes."""
+    h = hashlib.md5(arenas.encode())
+    files = [f for f in sorted(HERE.glob("*.py")) if not f.name.startswith("test_") and f.name not in ("preflight.py", "train_ppo.py")]
+    files += sorted((HERE.parent / "bfu_sim").glob("_sim_core*.so")) + sorted((HERE.parent / "tournament").glob("*.py")) + [Path(net)]
+    for f in files:
+        h.update(f.name.encode()); h.update(f.read_bytes())
+    return h.hexdigest()
+
+
+def run_gate(net: str, opp: str, procs: int, episodes: int, log: Path) -> tuple[bool, str]:
+    """gate.py, and once more on other seeds if it fails: ten comparisons at 2.6 standard errors fail by luck now and then.
+    Failed = the same comparison fails twice."""
+    failed: set[str] | None = None
+    for k in range(2):
+        r = subprocess.run([sys.executable, "-m", "allen_bot.gate", net, opp, "--episodes", str(episodes), "--procs", str(procs), "--seed", str(20261221 + 50000 * k)],
+                           capture_output=True, text=True)
+        with open(log, "a") as f:
+            f.write(r.stdout + r.stderr)
+        line = next((x for x in r.stdout.splitlines() if x.startswith("GATE")), None)
+        if line is None:
+            raise RuntimeError(f"gate.py printed no verdict (exit {r.returncode}): {r.stderr.strip()[-300:]}")
+        if r.returncode == 0:
+            return True, line
+        now = {x.split()[1] + " " + " ".join(x.split()[2:3]) for x in r.stdout.splitlines() if x.strip().startswith("FAIL")}
+        failed = now if failed is None else failed & now
+        if not failed:
+            return True, line + " (first try and second try failed on different comparisons: luck)"
+    return False, line + f" (twice: {', '.join(sorted(failed))})"
+
+
+def before(out: Path, train_args: list[str], procs: int) -> int:
+    from multiprocessing import get_context
+    c, bad = parse_train(train_args), []
+    log = out / "preflight.txt"
+    say = lambda s: (print("[preflight] " + s, flush=True), open(log, "a").write(s + "\n"))
+    net = c["init"] or (c["teach"] or [x for x in c["pool"] if x.endswith(".pt")] or [None])[0]
+    if net is None:
+        raise RuntimeError("no net to test with: the run has no --init, no --teach and no net in its pool")
+    arenas = os.environ.get("ALLEN_ARENAS")
+    if not arenas:
+        bad.append("ALLEN_ARENAS is not set: the simulator would use its own map list")
+    if c["weights"] and len(c["weights"]) != len(c["pool"]):
+        bad.append(f"{len(c['pool'])} opponents but {len(c['weights'])} weights")
+    bad += [f"{f}: new input without a use check. Add it to GROUPS and input_use in preflight.py" for f in c["inputs"] if f not in GROUPS]
+    bad += [f"missing file {x}" for x in [c["init"], *c["teach"], *c["pool"]] if x and x.endswith(".pt") and not Path(x).exists()]
+    known = [s for s in dict.fromkeys(c["pool"]) if role_of(s)]
+    bad += [judge_opponent(s, {})[0] for s in dict.fromkeys(c["pool"]) if not role_of(s)]
+    if not bad:
+        with get_context("spawn").Pool(min(procs, len(known))) as P:
+            for m in P.imap(measure_opponent, [(s, net, 450, 32) for s in known], chunksize=1):
+                b = judge_opponent(m["spec"], m)
+                bad += b
+                say(f"{'FAIL' if b else 'ok  '} opponent {m['spec']}: per minute {m['throws']:.1f} throws, {m['slashes']:.1f} slashes, {m['dashes']:.1f} dashes; "
+                    f"recalling {m['recalling']:.0%} of the time; {m['rounds']} rounds")
+        key, cache = gate_key(net, arenas), out.parent / "preflight_gate.json"
+        seen = json.loads(cache.read_text()) if cache.exists() else {}
+        if key in seen:
+            say(f"ok   training = real match: already checked with this code and net ({seen[key]})")
+        else:
+            ok, line = run_gate(net, "mickbot", procs, 400, out / "preflight_gate.log")
+            say(f"{'ok  ' if ok else 'FAIL'} training = real match: {line}")
+            if ok:
+                seen[key] = line
+                tmp = cache.with_suffix(f".{os.getpid()}"); tmp.write_text(json.dumps(seen, indent=1)); tmp.replace(cache)
+            else:
+                bad.append("the training env does not match the real match")
+    for b in bad:
+        say("FAIL " + b)
+    say("PREFLIGHT " + ("FAIL" if bad else "PASS"))
+    return 1 if bad else 0
+
+
+# --- during
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _stop(pid: int) -> None:
+    """The trainer and its workers, nothing else."""
+    kids = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for q in [pid, *map(int, kids)]:
+            try:
+                os.kill(q, sig)
+            except OSError:
+                pass
+        time.sleep(3)
+
+
+def watch(out: Path, pid: int, mode: str, every: float) -> int:
+    t0, a = time.time() - 5, None
+    ours = lambda f: f.exists() and f.stat().st_mtime > t0  # not left over from an earlier run in the same folder
+    log, recs, pos, used, done_m, tail = out / "preflight.txt", [], 0, False, 0, ""
+    say = lambda s: open(log, "a").write(s + "\n")
+
+    def act(why: str) -> bool:
+        if mode == "stop":
+            say("STOP " + why)
+            (out / "STOPPED.txt").write_text(why + "\n")
+            _stop(pid)
+            return True
+        say("WARN (would stop) " + why)
+        return False
+
+    while True:
+        live = _alive(pid)
+        a = a or (json.loads((out / "args.json").read_text()) if ours(out / "args.json") else None)
+        f = out / "metrics.jsonl"
+        if a and ours(f):
+            with open(f) as h:
+                h.seek(pos); tail += h.read(); pos = h.tell()
+            *lines, tail = tail.split("\n")  # the last piece may be half written
+            new = [json.loads(x) for x in lines if x.strip()]
+            recs += new
+            nan = next((k for r in new for k, v in r.items() if k.startswith("loss/") and isinstance(v, float) and not math.isfinite(v)), None)
+            if nan and act(f"{nan} is not a number"):
+                return 1
+            ck = out / f"ckpt_{USE_AT // 1_000_000}M.pt"
+            if not used and ours(ck) and recs and recs[-1]["step"] > USE_AT + 50_000:  # the file is complete by then
+                used = True
+                for flag in GROUPS:
+                    if not a.get(flag[2:].replace("-", "_")):
+                        continue
+                    u = input_use(str(ck), flag)
+                    t = f"{flag}: blanking it changes {u:.2%} of the movement choices at {USE_AT // 1_000_000}M (needs {USE_MIN:.1%})"
+                    if u >= USE_MIN:
+                        say("ok   " + t)
+                    elif act(t + ": the net ignores this input"):
+                        return 1
+            win = by_million(recs, a.get("pool_weights"))
+            for i in range(done_m, len(win)):
+                v, t = drop_verdict(win[:i + 1])
+                if v == "warn":
+                    say("WARN " + t)
+                elif v == "stop" and act(t):
+                    return 1
+            done_m = len(win)
+        if not live:
+            say(f"watch: trainer ended, {len(recs)} updates seen")
+            return 0
+        time.sleep(every)
+
+
+def backtest(runs: list[str]) -> int:
+    n = 0
+    for f in [Path(r) / "metrics.jsonl" for r in runs] if runs else sorted(Path("runs/xs").glob("*/metrics.jsonl")):
+        try:
+            recs, a = [json.loads(x) for x in open(f)], json.loads((f.parent / "args.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if not recs or recs[-1]["step"] < 8e6:
+            continue
+        n += 1
+        win = by_million(recs, a.get("pool_weights")); V = [(win[i][0], *drop_verdict(win[:i + 1])) for i in range(len(win))]
+        st = next((v for v in V if v[1] == "stop"), None)
+        if st:
+            best, after = max(v for m, v in win if m < st[0]), [v for m, v in win if m > st[0]]
+            print(f"stop {f.parent.name:14s} {st[2]} | best afterwards {max(after) if after else float('nan'):.3f}: {'CAME BACK' if after and max(after) > best else 'never came back'}")
+        elif any(v[1] == "warn" for v in V):
+            print(f"warn {f.parent.name:14s} at " + ", ".join(f"{v[0]}M" for v in V if v[1] == "warn"))
+    print(f"{n} runs of 8M steps or more")
+    return 0
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    train = argv[argv.index("--") + 1:] if "--" in argv else []
+    ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest="cmd", required=True)
+    b = sp.add_parser("before"); b.add_argument("out", type=Path); b.add_argument("--procs", type=int, default=4)
+    w = sp.add_parser("watch"); w.add_argument("out", type=Path); w.add_argument("--pid", type=int, required=True)
+    w.add_argument("--mode", choices=("stop", "warn"), default="stop"); w.add_argument("--every", type=float, default=30.0)
+    t = sp.add_parser("backtest"); t.add_argument("runs", nargs="*")
+    a = ap.parse_args(argv[:argv.index("--")] if "--" in argv else argv)
+    try:
+        if a.cmd == "before":
+            return before(a.out, train, a.procs)
+        return watch(a.out, a.pid, a.mode, a.every) if a.cmd == "watch" else backtest(a.runs)
+    except Exception:
+        traceback.print_exc()
+        if a.cmd != "backtest":
+            open(a.out / "preflight.txt", "a").write("PREFLIGHT ERROR (the check itself broke, this is not a pass)\n" + traceback.format_exc())
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -233,7 +233,11 @@ class AimBot:
         stick[fetch] = _norm(d_pos[rows, fi][fetch])
         if self.recall:
             out = (d_exists & d_mine).any(1)
-            self.recalling = recall = ~decided & ~armed & out
+            recall = ~decided & ~armed & out
+            # D126: a held button can be dead until it is let go: pressed again in the instant of the throw (it goes on
+            # "charging" with an empty hand, sim.rs tap_repress), or held into a dash or stun. Let go, press again next tick.
+            recall &= ~((obs[:, 7] > 0.5) | (obs[:, 9] > 0.5) | (obs[:, 11] > 0.5))
+            self.recalling = recall
             fetch &= ~recall
             throw |= recall
             if recalled is not None:  # caught it: the button is dead until it is let go once
