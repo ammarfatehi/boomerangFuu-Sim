@@ -1204,3 +1204,20 @@ Gains sit in the last 1.3 s before the death; from further back forced presses a
 **Runs.** Fresh nets against Mick, 5M steps, three maps, seeds 0-3: RI_s* = inputs, RT_s* = inputs and toggle. Control = ent3_s0..3 from D90: today's code repeats ent3_s0 number for number (first 12 updates), so they still count.
 - **Bar, set before the runs:** average win rate against Mick over the four seeds more than .05 above the control, same 400-round gate. RT is also compared with RI. Second reading, no bar: throws and real recalls a minute (`throwuse.py`; control 11-17 throws, 0-.4 recalls).
 - **What this cannot show:** whether the toggle keeps throws alive. In the 5M controls only 1-8% of the chances are below 1 in 10,000; the freeze comes later (ABd_s0: 83-89%). If the runs are level or better, the same nets go on for 15M on the mix and that is read there.
+
+## D120 (2026-12-23): a duel death at -1 does not pay; the 15M baselines are sound
+**Result: fails the bar of D115** (DE_s1, DE_s3; 15M from AB_s1 / AB_s3, only the death reward differs).
+
+| | unseen | trained-on | Juker, 600 sampled rounds |
+|---|---|---|---|
+| ABc_s1 -> DE_s1 | .356 -> .380 | .837 -> .771 | .73 -> .67 |
+| ABc_s3 -> DE_s3 | .411 -> .375 | .855 -> .740 | .73 -> .57 |
+| average change | **-.006** (bar +.03) | **-.09** (bar -.05) | -.11 (±.04 from rounds alone, 95%) |
+
+- The 240 rounds of the field test overstate the Juker loss; 360 more on new seeds give -.07 on average. With both, the trained-on change is about -.06: still over the limit, and nothing gained on unseen bots either way.
+- Where: pinball against Juker, .79 / .81 -> .51 / .43 (100 rounds each), in both runs. Not on every map: DE_s1 is better on rooms.
+- Dodging did not come back: dash below 1 in 10,000 at any time 96% (controls 95-97%). Fits D114: with almost no trades, -1 mostly stretches the scale.
+- ANALYSIS, low confidence: entropy ended higher (1.06, .93 against .71, .56), so the policy is less settled after the same steps. Not tested as the cause.
+- **Keep -.15.** The FFA version stays open for when FFA training resumes.
+**Check on the controls.** The first weight-decay run is down against Juker too (WD_s3 about .60; trained-on .76, unseen .39, against .86 / .41), so I doubted the controls. Today's code repeats ABc_s3 number for number (first 14 updates): the comparison holds.
+**Note:** `gate.py` plays three maps unless `ALLEN_ARENAS` is set; use six for nets trained on the mix.
