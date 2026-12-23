@@ -75,6 +75,23 @@ SELF_W = 128
 DEPTH = 2
 
 
+class _ClampIn(torch.autograd.Function):
+    """D117: clamp to [-c, c]. Outside, only gradients that lead back in are passed on, so a score neither runs away
+    further nor gets stuck out there (a plain clamp has no gradient outside at all)."""
+
+    @staticmethod
+    def forward(ctx, x, c):
+        ctx.save_for_backward(x)
+        ctx.c = c
+        return x.clamp(-c, c)
+
+    @staticmethod
+    def backward(ctx, g):
+        x, = ctx.saved_tensors
+        out = ((x > ctx.c) & (g < 0)) | ((x < -ctx.c) & (g > 0))  # descent moves x against g
+        return g.masked_fill(out, 0.0), None
+
+
 class NormLinear(nn.Linear):
     """D116: a Linear whose output is brought to mean 0 and size 1 for every row (LayerNorm without weights of its own),
     so the hidden layers cannot grow with training. The numpy bot does the same (submission_v2)."""
@@ -499,6 +516,8 @@ class AllenPolicy(nn.Module):
             else ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
         self.actor_enc.register_buffer("move_hold", torch.tensor(1.0))  # decisions a direction is held (movehold.py)
         self.actor_enc.register_buffer("obs_mask", torch.ones(obs_dim))  # inputs the actor may see
+        self.actor_enc.register_buffer("press_min", torch.tensor(0.0))  # D117, training only: the numpy bot ignores it
+        self.press_c = 0.0
         if norm:  # D116, actor only; the buffer is how a checkpoint says so
             self.actor_enc.register_buffer("trunk_norm", torch.tensor(1.0))
             for m in self.actor_enc.trunk:
@@ -544,7 +563,7 @@ class AllenPolicy(nn.Module):
     def load_state_dict(self, state_dict, strict: bool = True, assign: bool = False):
         """D48: transparently zero-pad 770-input checkpoints into an OOB-input (787) policy."""
         sd = widen_state_dict_oob(dict(state_dict), self)
-        for k in ("move_hold", "obs_mask"):  # D88: checkpoints from before these existed
+        for k in ("move_hold", "obs_mask", "press_min"):  # D88: checkpoints from before these existed
             sd.setdefault(f"actor_enc.{k}", getattr(self.actor_enc, k))
         out = super().load_state_dict(sd, strict=strict, assign=assign)
         self._sync_options()
@@ -552,13 +571,17 @@ class AllenPolicy(nn.Module):
 
     def _sync_options(self) -> None:
         self.hold = int(self.actor_enc.move_hold.item())
+        pm = float(self.actor_enc.press_min.item())
+        self.press_c = float(np.log((1.0 - pm) / pm)) if pm > 0 else 0.0
         if not self.oracle_actor:
             self.actor_enc.masked = bool((self.actor_enc.obs_mask != 1.0).any())
 
-    def set_options(self, move_hold: int | None = None, hide_history: bool = False) -> None:
+    def set_options(self, move_hold: int | None = None, hide_history: bool = False, press_min: float | None = None) -> None:
         """D88 training options that travel inside the checkpoint."""
         if move_hold is not None:
             self.actor_enc.move_hold.fill_(float(move_hold))
+        if press_min is not None:
+            self.actor_enc.press_min.fill_(float(press_min))
         if hide_history:
             self.actor_enc.obs_mask[torch.as_tensor(history_inputs(), device=self.actor_enc.obs_mask.device)] = 0.0
         self._sync_options()
@@ -639,7 +662,12 @@ class AllenPolicy(nn.Module):
             h = self.actor_enc(obs, priv)
         else:
             h = self.actor_enc(obs)
-        return [head(h) for head in self.actor_heads]
+        out = [head(h) for head in self.actor_heads]
+        if self.press_c > 0:  # D117: dash and slash
+            for k in (2, 3):
+                gap = _ClampIn.apply(out[k][:, 1] - out[k][:, 0], self.press_c)
+                out[k] = torch.stack([torch.zeros_like(gap), gap], -1)
+        return out
 
     def get_value(self, obs: torch.Tensor, priv: torch.Tensor | None = None) -> torch.Tensor:
         if self.critic_priv_dim > 0:

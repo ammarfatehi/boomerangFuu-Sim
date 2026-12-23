@@ -1138,3 +1138,26 @@ Both aim at the growth found in D115; the floor (FL) aims at the zero chance its
 - **Q-learning instead?** (Allen) Firoiu et al. 2017, Smash Bros Melee (arXiv 1702.06230), tried both: Q-learners "did not perform well when learning from self-play, or in general when playing against other networks that are
   themselves training". They describe our failure for policy learners too ("once the policy is deterministic, different actions are no longer explored") and answer it with an entropy term, the one that fades near zero here.
   Not now: it would replace the whole learner to fix what a floor may fix. If FL, WD and LN all fail to bring the dash back, PQN (arXiv 2407.04811: Q-learning on many parallel games, normalised layers) is the version to try.
+
+## D117 (2026-12-23): longer training pays; the first floor broke the net, a gentler one replaces it
+**D112 settled: more time with the aimbot pays.** Bar (> .03 unseen on average, trained-on at most .05 down) met.
+
+| | unseen: start -> +15M | trained-on: start -> +15M |
+|---|---|---|
+| ABc_s1 | .299 -> .356 | .863 -> .837 |
+| ABc_s3 | .352 -> .411 | .780 -> .855 |
+| ABd_s0 (now 45M with the aimbot) | .457 -> **.478** (Ammar .57, Chiraag .44, Self-play A .43) | .856 -> .864 |
+| Mean gain | **+.046** | +.019 |
+
+ABd_s0 is the best net so far. The gain is smaller from 30M to 45M than from 15M to 30M, on one lineage only. Fresh rounds: ABc_s0 .431, ABH_s0 .416.
+
+**D115's floor (log barrier, 1%, coef .01): stopped at 2M.** It did what it should: at deadly discs the share with dash below 1% went from 57% to 0%, slash from 98% below 1 in 10,000 to 2%. But the win rate in training fell from .81 (control
+ABc_s3 at the same step) to .22 and did not recover between 1M and 2M; the chance to dash at any time went to 18-23%, not 1%. Causes:
+- **1% is too often.** At 30 decisions a second it means a random dash about every 3 s, and a slash too. `pressnoise.py`, ABc_s3 unchanged but for that noise (384 rounds): .818 -> .633 at 1% (Juker .75 -> .40), .773 at .2%.
+- **The pull went through the whole net.** Lifting scores from -60 to -5 in nearly every state gives one large push in the same direction, through layers the other actions share (ANALYSIS, fits the entropy 0.6 -> 3.4, more than two buttons can hold).
+- My miss: the unit test had one button and no shared layers, so it could not show this. `pressnoise.py` takes minutes and should have come first.
+
+**Replacement, `--press-min .002`:** the score of dash and slash is clamped so that pressing and not pressing keep at least that chance while training. Nothing else moves, the greedy choice is the same, the numpy bot plays without the noise.
+Outside the bounds only gradients that lead back in are passed on, so a dead button returns if pressing pays and stays dead if not (`test_press_min.py`), and the score cannot run off further. The barrier code is removed.
+- **Runs:** PM_s3, PM_s1 (AB_s3, AB_s1 + 15M; controls ABc_s3 .411 / .855 and ABc_s1 .356 / .837). Same bar as D115. Early check at 3M: win rate in training within .1 of the control, and the dash and slash scores at deadly discs move up.
+- **Open doubt:** scores start at -20 to -60 there and must climb to about -6 before play changes; rare tries may be too slow for that. If so, the place for it is a fresh net, whose scores never got that far.
