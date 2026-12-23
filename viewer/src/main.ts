@@ -355,7 +355,7 @@ class SpectatorApp {
       }
       if (this.mode === 'botmatch') {
         // all other keys belong to whoever plays (humanInput.ts), never to the replay hotkeys
-        if (this.botMatch.humanSlot < 0 || e.repeat || e.ctrlKey || e.metaKey) return;
+        if (!this.botMatch.humans.running || e.repeat || e.ctrlKey || e.metaKey) return;
         if (e.code === 'KeyR') this.botMatch.restart();
         if (e.code === 'KeyP') this.togglePerfHud();
         return;
@@ -720,7 +720,7 @@ class SpectatorApp {
     this.perfRenderMs += renderMs;
     const span = now - this.perfWindowStart;
     if (span < 500) return;
-    const lat = this.botMatch.human.latencyReport();
+    const lat = this.botMatch.humans.latencyReport();
     this.perfEl.textContent =
       `${((this.perfFrames * 1000) / span).toFixed(0)} fps · render ${(this.perfRenderMs / this.perfFrames).toFixed(1)}ms · worst gap ${this.perfMaxGap.toFixed(0)}ms\n` +
       `input→draw p50 ${lat.p50.toFixed(1)}ms p90 ${lat.p90.toFixed(1)}ms · ${lat.source}`;
@@ -759,7 +759,7 @@ class SpectatorApp {
     this.renderer.stepVfx(this.screens.held ? 0 : dt * this.screens.timeScale);
     const bm = this.botMatch;
     const bmOn = this.mode === 'botmatch' && bm.running && !bm.inMenu;
-    this.perfEl?.classList.toggle('hidden', !this.perfVisible || !bmOn || bm.humanSlot < 0);
+    this.perfEl?.classList.toggle('hidden', !this.perfVisible || !bmOn || !bm.humans.running);
     document.getElementById('hud-overlay-top')!.classList.toggle('hidden', this.mode === 'botmatch' ? bm.inMenu : this.replay === null);
     this.renderer.updateSound(!this.screens.held && (bmOn || (this.mode === 'replay' && this.playing)));
 
@@ -800,11 +800,11 @@ class SpectatorApp {
       // behind the menu the first map gets ready, and is not drawn any longer once it is
       this.renderer.patient = bm.inMenu && !bm.running;
       if (bm.arena && bm.frame && !bm.inStats && (!bm.inMenu || this.settling())) {
-        const me = bm.human;
+        const me = bm.humans;
         me.pump(); // right before drawing
         const from = performance.now();
         this.drawRound(bm.arena, () => {
-          const f = this.clock.at(bm.humanSlot, now);
+          const f = this.clock.at(me.seats, now);
           return f && me.predict(f);
         }, bm.frame, bm.frame.players.length, dt);
         if (me.running) {

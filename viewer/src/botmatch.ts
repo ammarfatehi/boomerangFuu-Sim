@@ -7,7 +7,8 @@ import type { ArenaData, FrameSnapshot } from './types';
 import { getCharacter, setSlotCharacters } from './types';
 import { SELECTABLE_CHARACTERS } from './characterCatalog';
 import { firstBots, GameMenu, HUMAN, MAIN_MAPS, type BotInfo, type MapInfo, type Setup } from './gameMenu';
-import { HumanInput } from './humanInput';
+import { type Device, padAt } from './gamepad';
+import { Humans } from './humanInput';
 import type { RoundResult, RoundScreens } from './roundScreens';
 
 export interface BotMatchHost {
@@ -47,11 +48,14 @@ const STORE = 'bfu.botmatch';
 export class BotMatchController {
   arena: ArenaData | null = null;
   frame: FrameSnapshot | null = null;
-  /** Who of the players is at this keyboard or controller; -1: nobody. */
-  humanSlot = -1;
-  readonly human = new HumanInput(
+  /** The players that people at this screen steer. */
+  readonly humans = new Humans(
     (msg) => { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg)); },
     (start) => { if (!this.host.screens.press(start) && start) this.host.screens.toggle(); },
+    (seat) => {
+      if (this.host.screens.canHold && !this.host.screens.held) this.host.screens.toggle();
+      this.host.toast(`Player ${seat + 1}: the controller is gone. Turn it on, or press a button on another one`, 6000);
+    },
   );
 
   readonly setup: Setup = { seats: [{ bot: HUMAN, char: 'avocado' }, { bot: '', char: 'coffee' }], maps: [...MAIN_MAPS], goal: 5, survival: false, powerups: false };
@@ -109,7 +113,7 @@ export class BotMatchController {
       const old = JSON.parse(localStorage.getItem(STORE) ?? 'null');
       if (!old) return;
       const s = this.setup;
-      if (Array.isArray(old.seats) && old.seats.length) s.seats = old.seats.slice(0, 6).map((x: any) => ({ bot: String(x.bot), char: String(x.char) }));
+      if (Array.isArray(old.seats) && old.seats.length) s.seats = old.seats.slice(0, 6).map((x: any) => ({ bot: String(x.bot), char: String(x.char), ...(x.by === 'keys' || typeof x.by === 'number' ? { by: x.by as Device } : {}) }));
       else if (Array.isArray(old.picks)) { // as the side panel kept it
         const n = Math.min(6, Math.max(2, Number(old.n) || 2));
         s.seats = old.picks.slice(0, n).map((bot: string, i: number) => ({ bot, char: String(old.chars?.[i] ?? '') }));
@@ -135,20 +139,29 @@ export class BotMatchController {
     if (powerups !== null) s.powerups = powerups;
   }
 
-  /** Leaves only what there is: known bots and maps, one human, and a different character for everybody. */
+  /** Leaves only what there is: known bots and maps, a device of their own for each human, and a different character for everybody. */
   private tidy(): void {
     const s = this.setup;
     if (this.bots.length) {
       const first = firstBots(this.bots);
-      let humans = 0;
       s.seats.forEach((x) => {
-        if (x.bot === HUMAN && !humans++) return;
+        if (x.bot === HUMAN) return;
         if (!this.bots.some((b) => b.spec === x.bot)) x.bot = (first.find((b) => !s.seats.some((o) => o.bot === b.spec)) ?? first[0] ?? this.bots[0]).spec;
       });
     }
     if (this.maps.length) {
       s.maps = [...new Set(s.maps)].filter((id) => this.maps.some((m) => m.id === id));
       if (!s.maps.length) s.maps = MAIN_MAPS.filter((id) => this.maps.some((m) => m.id === id));
+    }
+    const taken: Device[] = [];
+    for (const x of s.seats) {
+      if (x.bot !== HUMAN) {
+        delete x.by;
+        continue;
+      }
+      if (x.by === undefined && !taken.includes('keys')) x.by = 'keys';
+      if (x.by === undefined || taken.includes(x.by)) x.by = null;
+      if (x.by !== null) taken.push(x.by);
     }
     const ids = SELECTABLE_CHARACTERS.map((c) => c.id);
     const used = new Set<string>();
@@ -287,6 +300,9 @@ export class BotMatchController {
     if (!this.bots.length) return this.menu.error('No server', 'Start it with: python scripts/playtest_server.py');
     if (seats.length < 2 && (kind !== 'sim' || human < 0)) return this.menu.error('Too few players', 'Add at least one more.');
     if (kind === 'stats' && human >= 0) return this.menu.error('Only for bots', 'Give your place to a bot to run stats.');
+    const people = seats.flatMap((x, seat) => (x.bot === HUMAN ? [{ seat, by: x.by ?? null }] : []));
+    const without = people.length > 1 && kind === 'sim' ? people.find((p) => p.by === null || (typeof p.by === 'number' && !padAt(p.by))) : null;
+    if (without && this.menu.shown) return this.menu.error(`Player ${without.seat + 1} has no controller`, 'Press a button on it, or click the player to change it.');
     if (kind === 'live') {
       const own = maps.filter((id) => !this.maps.find((m) => m.id === id)?.pack);
       if (!own.length) return this.menu.error('Not in the real game', 'All the maps you picked are from packs. Pick an original one too.');
@@ -299,12 +315,11 @@ export class BotMatchController {
     this.kind = kind;
     this.applyChars();
     const msg = this.startMsg(seats, maps);
-    this.humanSlot = kind === 'sim' ? human : -1;
     if (kind === 'sim') {
       msg.first = this.first;
       this.host.screens.close();
       void this.host.screens.closed().then(() => { if (this.running) this.menu.close(); });
-      if (human >= 0) this.human.start(human);
+      this.humans.start(people);
     } else if (kind === 'live') {
       this.host.screens.leave(true);
       this.menu.waiting('Getting the game ready…');
@@ -365,8 +380,7 @@ export class BotMatchController {
   private disconnect(): void {
     this.liveActive = false;
     this.stopLive.classList.add('hidden');
-    this.human.stop();
-    this.humanSlot = -1;
+    this.humans.stop();
     const { ws } = this;
     this.ws = null;
     if (ws) {
@@ -397,12 +411,12 @@ export class BotMatchController {
         else this.host.toast(m.text, 8000);
         break;
       case 'frame':
-        this.human.frame(m.frame, m.input_seq, m.pad_seq);
+        this.humans.frame(m.frame, m.input_seq, m.pad_seq);
         this.frame = m.frame;
         this.host.onFrame(m.frame);
         break;
       case 'pad':
-        this.human.pad(m);
+        this.humans.pad(m);
         break;
       case 'pad_restart':
         if (!this.host.screens.press(true)) this.host.screens.toggle();
@@ -450,7 +464,7 @@ export class BotMatchController {
     this.frame = m.frame;
     if (m.round <= 1) this.tally = { points: [], suicides: [] };
     this.host.onRoundInit(m.arena, m.frame);
-    this.human.round(m.frame, Number(m.arena?.box_rot_deg ?? 0) || 0);
+    this.humans.round(m.frame, Number(m.arena?.box_rot_deg ?? 0) || 0);
     const { screens } = this.host;
     if ((await screens.begin({ ...m, ...this.sheet(m), names: m.names, humans: m.humans ?? [], mirror: live })) && !live) {
       this.host.onGo();

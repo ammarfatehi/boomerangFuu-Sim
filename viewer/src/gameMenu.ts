@@ -5,16 +5,18 @@
  */
 import { SELECTABLE_CHARACTERS, getCharacterDef } from './characterCatalog';
 import { loadGameCharacter, type GameCharacter } from './gameCharacter';
-import { GamepadController } from './gamepad';
+import { type Device, GamepadController, padAt, pads } from './gamepad';
 import { clamp, css, fade, fileOf, make, mix, outBack, outSine, pack, picture, play, ready, say, scaleTo, shape, tint, type Rgb } from './gameUi';
 import { showMap } from './mapPicture';
 import { ScreenCharacters, type Actor } from './screenCharacters';
 
 export interface BotInfo { name: string; spec: string; source: string }
 export interface MapInfo { id: string; name: string; pack: string; biome: string }
+/** `by`: what a human plays with; one who plays alone may use anything, and this is what they used last. */
+export interface Seat { bot: string; char: string; by?: Device }
 export interface Setup {
   /** Who plays: "human" or a bot, and as which character (all different). */
-  seats: { bot: string; char: string }[];
+  seats: Seat[];
   maps: string[];
   goal: number;
   survival: boolean;
@@ -36,6 +38,7 @@ export const MAIN_MAPS = ['enclosed', 'rooms', 'maze'];
 export const HUMAN = 'human';
 const DUMMY = 'bot:still';
 const MOST = 6;
+const SAME_PRESS_MS = 60;
 
 /** The bots to offer first: each owner's entry ("Name: bot"), whatever is in the submissions, and Mickbot. */
 export function firstBots(bots: BotInfo[]): BotInfo[] {
@@ -58,8 +61,7 @@ export class GameMenu {
   private stage3d = new ScreenCharacters();
   private chars = new Map<string, { char: GameCharacter | null; since: number }>();
   private colors = new Map<string, Rgb>();
-  private pad = new GamepadController();
-  private padWas = { confirm: true, back: true, dir: '', next: 0 };
+  private pads = new Map<number, { c: GamepadController; confirm: boolean; back: boolean; dir: string; next: number }>();
 
   private seats: { el: Item; disc: HTMLElement; face: HTMLElement; name: HTMLElement; tag: HTMLElement; x: HTMLElement }[] = [];
   private fightBtn!: Item;
@@ -279,6 +281,11 @@ export class GameMenu {
     const t = e.target as HTMLElement | null;
     if (t instanceof HTMLInputElement && !['checkbox', 'button', 'radio'].includes(t.type)) return; // a field, or the volume
     const dir = ({ ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0], ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1] } as Record<string, [number, number]>)[e.code];
+    const one = this.alone();
+    if (one && one.by !== 'keys' && e.code !== 'Escape') {
+      one.by = 'keys';
+      this.showWho();
+    }
     if (dir) this.move(...dir);
     else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') { if (!e.repeat && this.at) this.press(this.at); }
     else if (e.code === 'Escape' || e.code === 'Backspace') { if (!e.repeat) this.goBack(); }
@@ -287,26 +294,102 @@ export class GameMenu {
     e.stopImmediatePropagation();
   };
 
+  /** The controllers: those that somebody plays with steer the menu, a press on another one joins. */
   private steer(now: number): void {
-    const p = this.pad.poll();
-    const was = this.padWas;
-    const [x, y] = [p.stickActive ? p.stickX : p.dpadX, -(p.stickActive ? p.stickY : p.dpadY)];
-    const dir = Math.max(Math.abs(x), Math.abs(y)) < 0.5 ? '' : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'r' : 'l') : y > 0 ? 'd' : 'u';
-    if (dir && (dir !== was.dir || now > was.next)) {
-      was.next = now + (dir === was.dir ? 130 : 380);
-      this.move(dir === 'r' ? 1 : dir === 'l' ? -1 : 0, dir === 'd' ? 1 : dir === 'u' ? -1 : 0);
+    const here = pads();
+    const known = here.map((g) => g.index).join();
+    if (known !== this.padsWere) {
+      this.padsWere = known;
+      for (const [i, p] of this.pads) if (!here.some((g) => g.index === i)) {
+        p.c.dispose();
+        this.pads.delete(i);
+      }
+      this.showWho();
     }
-    if (p.confirmHeld && !was.confirm && this.at) this.press(this.at);
-    if (p.backHeld && !was.back) this.goBack();
-    if (p.restartPressed && this.layer === 'lobby') this.press(this.fightBtn);
-    Object.assign(was, { dir, confirm: p.confirmHeld, back: p.backHeld });
-    if (p.connected !== this.padOn) {
-      this.padOn = p.connected;
-      this.showSeats();
-      if (this.layer === 'seat') this.showPick();
+    for (const { index } of here) {
+      const { seats } = this.host.setup;
+      const people = seats.filter((s) => s.bot === HUMAN);
+      const held = !people.length || people.some((s) => s.by === index);
+      let was = this.pads.get(index);
+      // the press that made the browser show it is no command from somebody who already plays, but does join
+      if (!was) this.pads.set(index, (was = { c: new GamepadController(() => padAt(index)), confirm: held, back: true, dir: '', next: 0 }));
+      const p = was.c.poll();
+      const [x, y] = [p.stickActive ? p.stickX : p.dpadX, -(p.stickActive ? p.stickY : p.dpadY)];
+      const dir = Math.max(Math.abs(x), Math.abs(y)) < 0.5 ? '' : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'r' : 'l') : y > 0 ? 'd' : 'u';
+      const pressed = (p.confirmHeld && !was.confirm) || p.restartPressed;
+      const { back, next, dir: from } = was;
+      Object.assign(was, { dir, confirm: p.confirmHeld, back: p.backHeld });
+      const one = this.alone();
+      if (!held && dir && one && this.device(one) === 'keys') { // the only one here picks up a controller
+        one.by = index;
+        this.host.changed();
+        this.showWho();
+      } else if (!held) {
+        if (pressed && !this.joining) this.joining = { index, at: now };
+        continue;
+      }
+      if (pressed || (p.backHeld && !back)) this.heldAt = now;
+      if (dir && (dir !== from || now > next)) {
+        was.next = now + (dir === from ? 130 : 380);
+        this.move(dir === 'r' ? 1 : dir === 'l' ? -1 : 0, dir === 'd' ? 1 : dir === 'u' ? -1 : 0);
+      }
+      if (p.restartPressed && this.layer === 'lobby') this.press(this.fightBtn);
+      else if (pressed && !p.restartPressed && this.at) this.press(this.at);
+      if (p.backHeld && !back) this.goBack();
+    }
+    // Some controllers show up twice (once by themselves, once through a helper program) and press everything twice:
+    // whatever presses together with one that plays already is that one.
+    if (this.joining && now - this.joining.at > SAME_PRESS_MS) {
+      const { index, at } = this.joining;
+      this.joining = null;
+      if (Math.abs(this.heldAt - at) > SAME_PRESS_MS && padAt(index)) this.join(index);
     }
   }
-  private padOn = false;
+  private padsWere = '';
+  private joining: { index: number; at: number } | null = null;
+  private heldAt = -1e9;
+
+  /** Somebody pressed a button on a controller that nobody plays with. */
+  private join(index: number): void {
+    const { seats } = this.host.setup;
+    const one = this.alone();
+    let i = seats.findIndex((s) => s.bot === HUMAN && (s === one ? this.device(s) === 'keys' : this.device(s) === null));
+    if (i < 0) {
+      if (this.layer !== 'lobby') return; // not while somebody is busy with a player or the maps
+      if (seats.length < MOST) i = seats.push({ bot: HUMAN, char: this.freeChar() }) - 1;
+      else i = seats.map((s) => s.bot !== HUMAN).lastIndexOf(true);
+      if (i < 0) return this.error('No place left', 'Six people play already.');
+    }
+    Object.assign(seats[i], { bot: HUMAN, by: index });
+    this.host.sound('ui/join', i);
+    this.changed();
+    this.showWho();
+    this.chars.get(seats[i].char)?.char?.wave();
+    scaleTo(this.seats[i].el, 0.5, 1, 0.2, outBack);
+  }
+
+  /** The one human, if there is only one. */
+  private alone(): Seat | null {
+    const people = this.host.setup.seats.filter((s) => s.bot === HUMAN);
+    return people.length === 1 ? people[0] : null;
+  }
+
+  /** What a human plays with as things are; null: a controller that is not there. */
+  private device(s: Seat): Device {
+    const by = s.by ?? null;
+    if (by === 'keys' || (by !== null && padAt(by))) return by;
+    return this.alone() ? 'keys' : null;
+  }
+
+  private freeChar(): string {
+    return SELECTABLE_CHARACTERS.find((c) => !this.host.setup.seats.some((s) => s.char === c.id))!.id;
+  }
+
+  /** Someone came, went, or took up another device. */
+  private showWho(): void {
+    this.showSeats();
+    if (this.layer === 'seat') this.refill();
+  }
   private since = 0;
 
   /** Once per picture. */
@@ -389,8 +472,7 @@ export class GameMenu {
       v.el.classList.toggle('later', i > seats.length);
       v.x.classList.toggle('hidden', !s || seats.length <= 1);
       v.name.textContent = s ? this.botName(s.bot).replace(/ \(.*\)$/, '') : '';
-      v.tag.textContent = s ? this.kind(s.bot) : '';
-      v.tag.classList.toggle('human', s?.bot === HUMAN);
+      this.tag(v.tag, s ?? null);
       v.face.replaceChildren();
       if (!s) {
         shape(v.disc, pack ? 'dashed' : 'circle', 'var(--dash)');
@@ -451,8 +533,9 @@ export class GameMenu {
   }
 
   private showHint(): void {
-    const plays = this.host.setup.seats.some((s) => s.bot === HUMAN);
-    const keys = this.padOn
+    const people = this.host.setup.seats.filter((s) => s.bot === HUMAN).map((s) => this.device(s));
+    const plays = people.length > 0;
+    const keys = !people.includes('keys')
       ? [['Stick', 'move'], ['A', 'throw'], ['B', 'dash'], ['Y', 'slash'], ['+', 'pause']]
       : [['WASD', 'move'], ['Space', 'throw'], ['Shift', 'dash'], ['E', 'slash'], ['Esc', 'pause']];
     this.hint.replaceChildren();
@@ -461,12 +544,26 @@ export class GameMenu {
       make('gm-key', p, k);
       p.append(does);
     }
+    if (plays) {
+      const p = make('gm-prompt join', this.hint);
+      make('gm-key', p, 'A');
+      p.append(pads().length > 0 && !(people.length === 1 && people[0] === 'keys') ? 'on another controller joins' : 'on a controller to play with it');
+    }
     else this.hint.textContent = 'Click a player to change it, or to play yourself';
   }
 
   /** What is behind a player: what the human holds, or that it is a bot. */
-  private kind(spec: string): string {
-    return spec !== HUMAN ? say('ui_bot') : this.padOn ? 'Controller' : 'Keyboard';
+  private kind(spec: string, by: Device = null): string {
+    if (spec !== HUMAN) return say('ui_bot');
+    return by === 'keys' ? 'Keyboard' : by === null ? 'No controller' : pads().length > 1 ? `Controller ${by + 1}` : 'Controller';
+  }
+
+  private tag(el: HTMLElement, s: Seat | null): void {
+    const human = s?.bot === HUMAN;
+    const by = human ? this.device(s) : null;
+    el.textContent = s ? this.kind(s.bot, by) : '';
+    el.classList.toggle('human', human);
+    el.classList.toggle('gone', human && by === null);
   }
 
   private botName(spec: string): string {
@@ -480,7 +577,7 @@ export class GameMenu {
       if (seats.length >= MOST) return;
       const first = firstBots(this.host.bots);
       const bot = first.find((b) => !seats.some((s) => s.bot === b.spec)) ?? first[0];
-      const char = SELECTABLE_CHARACTERS.find((c) => !seats.some((s) => s.char === c.id))!.id;
+      const char = this.freeChar();
       i = seats.length;
       seats.push({ bot: bot?.spec ?? 'bot:chaser', char });
       this.host.sound('ui/add_bot');
@@ -547,11 +644,14 @@ export class GameMenu {
     find.spellcheck = false;
     page.append(find);
     const list = make('gm-bots', page);
-    let bots: { b: Item; spec: string }[] = [];
-    const offer = (spec: string, text: string): void => {
+    let bots: { b: Item; spec: string; by: Device }[] = [];
+    const offer = (spec: string, text: string, by: Device): void => {
       const b = this.button(list, 'gm-bot', '', () => {
-        if (spec === HUMAN) for (const s of seats) if (s !== me && s.bot === HUMAN) s.bot = me.bot; // one person plays
+        // whoever had this device gets what was here
+        const other = spec === HUMAN && seats.find((s) => s !== me && s.bot === HUMAN && this.device(s) === by);
+        if (other) Object.assign(other, { bot: me.bot, by: me.bot === HUMAN ? this.device(me) : undefined });
         me.bot = spec;
+        me.by = spec === HUMAN ? by : undefined;
         this.host.sound('ui/ready', this.seat);
         this.host.sound('ui/on');
         this.changed();
@@ -560,9 +660,9 @@ export class GameMenu {
         scaleTo(b, 0.9, 1, 0.2, outBack);
       });
       make(text.length > 21 ? 'gm-bot-name long' : 'gm-bot-name', b, text);
-      const tag = make('gm-kind', b, this.kind(spec));
+      const tag = make('gm-kind', b, this.kind(spec, by));
       tag.classList.toggle('human', spec === HUMAN);
-      bots.push({ b, spec });
+      bots.push({ b, spec, by });
     };
     const first = firstBots(this.host.bots);
     const rest = this.host.bots.filter((b) => !first.includes(b) && b.spec !== DUMMY && b.spec !== 'bot:random');
@@ -573,13 +673,14 @@ export class GameMenu {
       list.scrollTop = 0;
       bots = [];
       const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
-      const all = [{ spec: HUMAN, name: 'Human' }, ...first, { spec: DUMMY, name: 'Practice dummy' }, ...rest];
+      const mine: Device[] = ['keys', ...pads().map((g) => g.index)];
+      const all: { spec: string; name: string; by?: Device }[] = [...mine.map((by) => ({ spec: HUMAN, name: 'Human', by })), ...first, { spec: DUMMY, name: 'Practice dummy' }, ...rest];
       if (words.length) {
-        const hits = all.filter((b) => words.every((w) => `${b.name} ${this.kind(b.spec)}`.toLowerCase().includes(w)));
-        for (const b of hits) offer(b.spec, this.botName(b.spec));
+        const hits = all.filter((b) => words.every((w) => `${b.name} ${this.kind(b.spec, b.by)}`.toLowerCase().includes(w)));
+        for (const b of hits) offer(b.spec, this.botName(b.spec), b.by ?? null);
         if (!hits.length) make('gm-nobody', list, 'No bot by that name');
       } else {
-        for (const b of all.slice(0, this.moreBots ? undefined : first.length + 2)) offer(b.spec, this.botName(b.spec));
+        for (const b of all.slice(0, this.moreBots ? undefined : mine.length + first.length + 1)) offer(b.spec, this.botName(b.spec), b.by ?? null);
         if (rest.length && !this.moreBots) this.button(list, 'gm-bot gm-more', `More bots (${rest.length})`, () => {
           this.moreBots = true;
           const at = list.children.length - 1;
@@ -587,7 +688,7 @@ export class GameMenu {
           this.focus(list.children[at] as Item);
         });
       }
-      this.showPick();
+      show();
     };
     find.addEventListener('input', () => fill());
     find.addEventListener('focus', () => this.focus(null));
@@ -618,20 +719,25 @@ export class GameMenu {
       if (this.chars.get(me.char)?.char) stand.replaceChildren();
       else this.stand(stand, me.char);
       name.textContent = this.botName(me.bot);
-      kind.textContent = this.kind(me.bot);
-      kind.classList.toggle('human', me.bot === HUMAN);
+      this.tag(kind, me);
       for (const { cell, id, tag } of cells) {
         const owner = seats.findIndex((s) => s.char === id);
         cell.classList.toggle('picked', owner === this.seat);
         cell.style.setProperty('--own', owner >= 0 ? css(this.colorOf(id)) : '');
         tag.textContent = owner >= 0 ? `P${owner + 1}` : '';
       }
-      for (const { b, spec } of bots) b.classList.toggle('picked', spec === me.bot);
+      for (const { b, spec, by } of bots) b.classList.toggle('picked', spec === me.bot && (spec !== HUMAN || by === this.device(me)));
     };
-    this.showPick = show;
+    this.refill = () => {
+      const on = this.at && list.contains(this.at) ? [...list.children].indexOf(this.at) : -1;
+      const top = list.scrollTop;
+      fill();
+      list.scrollTop = top;
+      if (on >= 0) this.focus((list.children[on] ?? list.lastElementChild) as Item, true);
+    };
     fill();
   }
-  private showPick: () => void = () => {};
+  private refill: () => void = () => {};
 
   // --------------------------------------------------------------------------------------------------------- the maps
 

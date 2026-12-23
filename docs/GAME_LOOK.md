@@ -58,6 +58,9 @@ moves like the game's own lobby, match settings and map selection (`UILobbyPlaye
 the browser. `botmatch.ts` acts on it: **Fight!**, **Play in real game**, or **Run stats** (many fast rounds, bots only).
 
 - "Human" is one of the players (tagged Keyboard or Controller; the others are tagged Bot), there is no separate playtest any more; alone you practise, round after round without a score.
+- Up to six people play at one screen, each with a device of their own: a press on A joins with another controller, and a click on
+  a player chooses the device by hand (one of them can have the keyboard). Whoever plays alone may use the keyboard and any
+  controller. When a controller goes, the match pauses. Check it with `npm run check-pads` (made-up controllers).
   "Practice dummy" stands still. `?mode=playtest` opens the menu with you in it; `?arena=rooms` and `?powerups=1` set those.
 - **Before pushing a change to the menu or the screens**: build, start `scripts/playtest_server.py`, run
   `npm run check-ui -- http://localhost:8765` in `viewer/`, and look at the pictures it saves. It hovers and presses everything

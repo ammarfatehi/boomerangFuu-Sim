@@ -62,7 +62,7 @@ const LOOK = `window.look = (hovered) => {
     const f = getComputedStyle(e, '::before'), bottom = R(e).top + (parseFloat(f.top) + parseFloat(f.height)) * u;
     if (box(e.querySelector('.gm-map-name')).top < bottom - 5 * u) bad.push('frame over the name: ' + name(e));
   }
-  for (const seat of page.querySelectorAll('.gm-seat:not(.empty)')) if (!/^(bot|keyboard|controller)$/i.test(seat.querySelector('.gm-kind').textContent)) bad.push('human or bot? ' + name(seat));
+  for (const seat of page.querySelectorAll('.gm-seat:not(.empty)')) if (!/^(bot|keyboard|controller( \\d)?|no controller)$/i.test(seat.querySelector('.gm-kind').textContent)) bad.push('human or bot? ' + name(seat));
   return bad;
 };
 window.STOPS = []; window.SHOTS = []; // taking a picture stops the page too: not its fault

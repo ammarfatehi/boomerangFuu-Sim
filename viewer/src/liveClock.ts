@@ -39,8 +39,8 @@ export class LiveClock {
     this.delay += (TICK + late - this.delay) * 0.05;
   }
 
-  /** What to draw now. `own`: the player to show at the present, -1 for none. */
-  at(own: number, now = performance.now()): FrameSnapshot | null {
+  /** What to draw now. `own`: the players to show at the present, because somebody here steers them. */
+  at(own: number[], now = performance.now()): FrameSnapshot | null {
     const n = this.frames.length;
     if (!n || this.off === null) return null;
     const newest = this.frames[n - 1];
@@ -53,7 +53,7 @@ export class LiveClock {
     const t = b.tick > a.tick ? Math.min(1, Math.max(0, (then - a.tick) / (b.tick - a.tick))) : 1;
     const drawn = blendFrames(a, b, t, newest);
     const ahead = Math.min(1.75, Math.max(0, present - newest.tick)) / 60;
-    if (own >= 0) drawn.players = drawn.players.map((p, k) => (p.id === own ? carryOn(newest.players[k], ahead) : p));
+    if (own.length) drawn.players = drawn.players.map((p, k) => (own.includes(p.id) ? carryOn(newest.players[k], ahead) : p));
     return drawn;
   }
 }

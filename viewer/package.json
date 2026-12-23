@@ -7,7 +7,8 @@
     "dev": "vite --port 5173",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173",
-    "check-ui": "node --experimental-websocket scripts/check-ui.mjs"
+    "check-ui": "node --experimental-websocket scripts/check-ui.mjs",
+    "check-pads": "node --experimental-websocket scripts/check-pads.mjs"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",

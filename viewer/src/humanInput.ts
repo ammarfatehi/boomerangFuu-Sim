@@ -5,7 +5,7 @@
  * What is pressed goes out the moment it changes, and the own fighter is drawn ahead by what the server has not
  * answered yet, so playing feels immediate.
  */
-import { GamepadController } from './gamepad';
+import { type Device, GamepadController, padAt, padInUse, pads } from './gamepad';
 import type { FrameSnapshot } from './types';
 
 const INPUT_POLL_MS = 4;
@@ -47,9 +47,77 @@ function normalizeAngle(rad: number): number {
   return a;
 }
 
-export class HumanInput {
-  /** Whom it steers; -1: nobody. */
-  private seat = -1;
+type Send = (msg: { type: 'input'; seat: number; seq: number; action: number[] }) => void;
+
+/**
+ * Everybody who plays at this screen. One alone may use the keyboard and any controller, as they like; several have
+ * one device each.
+ */
+export class Humans {
+  private list: HumanInput[] = [];
+
+  /** `lost`: a controller somebody plays with has gone. */
+  constructor(private send: Send, private press: (start: boolean) => void, private lost: (seat: number) => void) {}
+
+  get running(): boolean {
+    return this.list.length > 0;
+  }
+
+  get seats(): number[] {
+    return this.list.map((h) => h.seat);
+  }
+
+  start(who: { seat: number; by: Device }[]): void {
+    this.stop();
+    const alone = who.length === 1;
+    this.list = who.map(({ seat, by }) => new HumanInput(seat, by, alone, this.send, this.press, () => this.lost(seat)));
+    for (const h of this.list) h.start();
+  }
+
+  stop(): void {
+    for (const h of this.list) h.stop();
+    this.list = [];
+  }
+
+  round(frame: FrameSnapshot, boxRotDeg: number): void {
+    for (const h of this.list) h.round(frame, boxRotDeg);
+  }
+
+  /** Each frame of the match, and the newest inputs that went into it. */
+  frame(frame: FrameSnapshot, inputSeq?: Record<string, number>, padSeq?: number): void {
+    for (const h of this.list) h.frame(frame, inputSeq?.[h.seat], padSeq);
+  }
+
+  /** What a controller does that the server reads by itself; it only does for one player alone. */
+  pad(msg: Parameters<HumanInput['pad']>[0]): void {
+    this.list[0]?.pad(msg);
+  }
+
+  pump(): void {
+    // whoever lost their controller goes on with the next one that nobody has
+    const without = this.list.find((h) => h.missing);
+    if (without) {
+      const free = pads().find((g) => !this.list.some((h) => h.by === g.index) && g.buttons.some((b) => b.pressed));
+      if (free) without.by = free.index;
+    }
+    for (const h of this.list) h.pump();
+  }
+
+  predict(frame: FrameSnapshot): FrameSnapshot {
+    return this.list.reduce((f, h) => h.predict(f), frame);
+  }
+
+  noteRendered(now: number): void {
+    for (const h of this.list) h.noteRendered(now);
+  }
+
+  latencyReport(): ReturnType<HumanInput['latencyReport']> {
+    return this.list[0].latencyReport();
+  }
+}
+
+class HumanInput {
+  private on = false;
   private sendTimer: number | null = null;
 
   private keys = new Set<string>();
@@ -85,23 +153,32 @@ export class HumanInput {
   private latencySamples: number[] = [];
 
   // Switch Pro Controller / standard W3C Gamepad API support
-  private gamepad = new GamepadController();
+  private gamepad: GamepadController;
+  private hadPad = false;
   private lastHapticTick = -1;
 
   /**
    * `press`: a controller button that also works the screens around a round; true for + or Start, which pauses otherwise.
    */
-  constructor(private send: (msg: { type: 'input'; seq: number; action: number[] }) => void, private press: (start: boolean) => void) {}
-
-  get running(): boolean {
-    return this.seat >= 0;
+  constructor(readonly seat: number, public by: Device, private alone: boolean, private send: Send, private press: (start: boolean) => void, private lost: () => void) {
+    this.gamepad = new GamepadController(() => (this.alone ? padInUse() : typeof this.by === 'number' ? padAt(this.by) : null));
   }
 
-  start(seat: number): void {
-    this.stop();
-    this.seat = seat;
-    window.addEventListener('keydown', this.onDown);
-    window.addEventListener('keyup', this.onUp);
+  /** Has no device to play with. */
+  get missing(): boolean {
+    return !this.alone && (this.by === null || (typeof this.by === 'number' && !padAt(this.by)));
+  }
+
+  private get running(): boolean {
+    return this.on;
+  }
+
+  start(): void {
+    this.on = true;
+    if (this.alone || this.by === 'keys') {
+      window.addEventListener('keydown', this.onDown);
+      window.addEventListener('keyup', this.onUp);
+    }
     window.addEventListener('blur', this.onBlur);
     (document.activeElement as HTMLElement | null)?.blur?.();
     // Poll as fast as the browser allows (~4 ms) and transmit immediately on change instead
@@ -115,7 +192,8 @@ export class HumanInput {
     window.removeEventListener('keydown', this.onDown);
     window.removeEventListener('keyup', this.onUp);
     window.removeEventListener('blur', this.onBlur);
-    this.seat = -1;
+    this.on = false;
+    this.gamepad.dispose();
     this.keys.clear();
     this.dashLatch = this.slashLatch = false;
     this.padActive = false;
@@ -259,6 +337,8 @@ export class HumanInput {
     // When the server streams the controller natively, don't double-read it via the
     // (16 ms sampled) browser Gamepad API.
     const gp = this.padActive ? NO_PAD : this.gamepad.poll();
+    if (this.hadPad && !gp.connected && !this.padActive) this.lost();
+    this.hadPad = gp.connected;
     if (gp.restartPressed) this.press(true);
     if (!this.padActive) this.padThrow(gp.throwHold);
 
@@ -340,7 +420,7 @@ export class HumanInput {
     this.inputHistory.push({ seq, t: now, mx, my });
     if (this.inputHistory.length > 256) this.inputHistory.splice(0, this.inputHistory.length - 256);
 
-    this.send({ type: 'input', seq, action: [mx, my, throwHold, dash, slash] });
+    this.send({ type: 'input', seat: this.seat, seq, action: [mx, my, throwHold, dash, slash] });
   }
 
   /** Call right after rendering a frame. */

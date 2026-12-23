@@ -56,7 +56,7 @@ const WIN_WIPE = curve([[0, 0, 9.7559], [0.2495, 0.888, 0], [0.9507, 0.8875, 0],
 const WIN_WIPE_COLOR = curve([[0, 0, 1.2571], [0.2003, 0.2519, 0], [0.9499, 0.2516, 0], [1, 1, 14.9428]]);
 
 const CLOSE_S = 0.25; // of a wipe the game does not have: it is still in its menu then
-// const READ_SCORES_S = 3; // the game waits for its Continue button here
+const READ_SCORES_S = 1; // the game waits for its Continue button here
 const LEFT = Symbol('left the screens');
 
 export class RoundScreens {
@@ -702,7 +702,8 @@ export class RoundScreens {
         await this.wait(0.6, token);
       }
     }
-    // await this.goOn(ui, token); // off for now: straight on to the next round
+    // await this.goOn(ui, token); // off for now: on to the next round by itself, after a moment to read the scores
+    if (!r.mirror) await this.wait(READ_SCORES_S, token);
     this.hurry = false;
   }
 

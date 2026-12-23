@@ -39,7 +39,8 @@ def test_map_file_only_gives_maps():
 def test_who_may_play():
     assert server._parse_start(start("human"))["players"] == ["human"]
     assert server._parse_start(start("human", "bot:still"))["players"] == ["human", "bot:still"]
-    for players, more in [(["bot:still"], {}), (["human"], {"backend": "live"}), (["human", "human"], {}), ([], {}),
+    assert server._parse_start(start("human", "human", "bot:still"))["players"].count("human") == 2
+    for players, more in [(["bot:still"], {}), (["human"], {"backend": "live"}), ([], {}),
                           (["bot:still"] * 7, {})]:
         with pytest.raises(ValueError):
             server._parse_start(start(*players, **more))
@@ -48,7 +49,7 @@ def test_who_may_play():
 class Page:
     """What the page would send: it wanders until it falls, and asks for round after round until it has seen enough."""
 
-    human, sticky, pad, seq = [1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0], None, 7
+    humans, pad = [], None
 
     def __init__(self, rounds: int) -> None:
         self.rounds, self.got, self.saved = rounds, [], []
@@ -70,7 +71,12 @@ class Page:
     def poll(self) -> None:
         return None
 
-    def human_action(self) -> list[float]:
+    def forget(self) -> None:
+        return None
+
+    def human_action(self, seat: int) -> list[float]:
+        if seat != self.humans[0]:
+            return [0.0] * 5
         # one way for a while, then another: straight on ends at a wall from some of the starting places
         self.steps += 1
         assert self.steps < 60 * 60 * 10, 'never fell off the map'
@@ -79,8 +85,8 @@ class Page:
             self.walk = [math.cos(a), math.sin(a)]
         return [*self.walk, 0.0, 0.0, 0.0]
 
-    def applied(self) -> dict[str, int]:
-        return {"input_seq": self.seq, "pad_seq": -1}
+    def applied(self) -> dict[str, Any]:
+        return {"input_seq": {str(s): 7 for s in self.humans}, "pad_seq": -1}
 
 
 class NoPace:
@@ -104,7 +110,7 @@ def test_practice_alone_goes_on_without_a_score(monkeypatch):
     ends = page.of("round_end")
     assert len(ends) == 3 and len(page.of("round_init")) == 3
     assert not any(e["match_over"] for e in ends) and not page.of("match_end")
-    assert all(f["input_seq"] == 7 for f in page.of("frame"))
+    assert all(f["input_seq"] == {"0": 7} for f in page.of("frame"))
     assert all(m["human"] == 0 and not m["human_won"] for m in page.saved)
 
 
@@ -113,3 +119,30 @@ def test_playing_a_dummy_ends_the_match(monkeypatch):
     last = page.of("round_end")[-1]
     assert last["match_over"] and last["match_winner"] == 1  # it never moved, the human fell into the abyss
     assert page.of("round_init")[0]["humans"] == [0]
+
+
+def test_two_people_play_each_with_their_own_input(monkeypatch):
+    page = play(monkeypatch, start("human", "human", victory="survival"), rounds=9)
+    last = page.of("round_end")[-1]
+    assert last["match_over"] and last["match_winner"] == 1  # only the first one moves, and falls
+    assert page.of("round_init")[0]["humans"] == [0, 1]
+    assert page.of("frame")[0]["input_seq"] == {"0": 7, "1": 7}
+
+
+def test_inputs_reach_the_seat_they_are_for():
+    async def go() -> None:
+        async def never(_: Any) -> None:
+            await asyncio.sleep(3600)
+
+        inbox = server._Inbox(None, never)  # type: ignore[arg-type]
+        inbox.humans = [0, 2]
+        inbox._take_input({"seat": 2, "seq": 5, "action": [0, 1, 0, 1, 0]})
+        inbox._take_input({"seat": 2, "seq": 6, "action": [0, 1, 0, 0, 0]})  # a dash shorter than a tick still counts
+        inbox._take_input({"seat": 1, "seq": 9, "action": [1, 1, 1, 1, 1]})  # a bot's seat
+        inbox._take_input({"seq": 3, "action": [-1, 0, 0, 0, 0]})  # a page that knows one human
+        assert inbox.human_action(2) == [0, 1, 0, 1, 0] and inbox.human_action(2) == [0, 1, 0, 0, 0]
+        assert inbox.human_action(0) == [-1, 0, 0, 0, 0]
+        assert inbox.applied()["input_seq"] == {"2": 6, "0": 3}
+        inbox.cancel()
+
+    asyncio.run(go())

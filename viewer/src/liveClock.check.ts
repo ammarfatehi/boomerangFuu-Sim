@@ -18,7 +18,7 @@ let prev: number[] | null = null;
 let worst = 0;
 for (let now = 5000; now < 14000; now += 1000 / 164) {
   while (next < arrivals.length && arrivals[next].at <= now) clock.push(frame(arrivals[next].k), arrivals[next++].at);
-  const f = clock.at(0, now);
+  const f = clock.at([0], now);
   if (!f) continue;
   const x = f.players.map((p) => p.x);
   if (prev && now > 6000) for (const i of [0, 1]) steps[i].push((x[i] - prev[i]) / (V / 164));
@@ -38,7 +38,7 @@ for (let k = 0; k < 40; k++) {
   c2.push(f, 100 + k * TICK);
 }
 for (let d = 0; d < 60; d += 3) {
-  const x = c2.at(0, 100 + 29 * TICK + d)!.players[1].x;
+  const x = c2.at([], 100 + 29 * TICK + d)!.players[1].x;
   if (x > 4.5 && x < 12.5) throw new Error(`slid through a portal: ${x}`);
 }
 console.log('ok');
