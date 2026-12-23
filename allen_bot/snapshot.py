@@ -18,6 +18,7 @@ import torch
 from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor
 from allen_bot.memory import split_memory
+from allen_bot.recall import split_rec
 from allen_bot.movehold import MoveHold
 
 
@@ -31,8 +32,8 @@ class ScriptOpp:
 
 
 def pool_member(ck: str, **kw):
-    if "obs_dim" in kw:  # the learner's memory (D91) is not part of its opponents' inputs
-        kw["obs_dim"] = split_memory(kw["obs_dim"])[0]
+    if "obs_dim" in kw:  # the learner's memory (D91) and recall inputs (D119) are not part of its opponents' inputs
+        kw["obs_dim"] = split_rec(split_memory(kw["obs_dim"])[0])[0]
     if ck.startswith("aimbot:"):
         return ScriptOpp(ck)
     if ck == "mickbot":  # scripted mickbot seat (allen_bot/mick_pool.py)
@@ -108,6 +109,8 @@ class SnapshotPool:
         if not isinstance(net, ScriptOpp):
             if getattr(getattr(net, "actor_enc", None), "mem", 0):
                 raise NotImplementedError("a pool opponent with --memory: act_env doesn't track its past frames yet")
+            if getattr(getattr(net, "actor_enc", None), "rec", False):
+                raise NotImplementedError("a pool opponent with --recall-feats: act_env doesn't track its button yet")
             if getattr(getattr(net, "actor_enc", None), "label_in", None) is not None:
                 raise NotImplementedError("a pool opponent trained with --opp-label: nobody tells it who it plays")
             net.eval()

@@ -32,8 +32,8 @@ class Teachers:
         self.nets, self.who = [], torch.full((n_pool,), -1, dtype=torch.long, device=device)
         for i, (ck, ks) in enumerate(parse(specs, n_pool)):
             net = AllenPolicy.from_checkpoint(ck, obs_dim=obs_dim, device=device, actor_only=True).eval()
-            if net.hold > 1 or net.oracle_actor or net.arch.get("label"):
-                raise SystemExit(f"--teach {ck}: held movement, hidden state or an opponent label can't be taught to a plain net")
+            if net.hold > 1 or net.oracle_actor or net.arch.get("label") or net.toggle:
+                raise SystemExit(f"--teach {ck}: held movement, hidden state, a throw toggle or an opponent label can't be taught to a plain net")
             for p in net.parameters():
                 p.requires_grad_(False)
             self.nets.append(net)

@@ -53,6 +53,7 @@ from allen_bot.features import (
     OOB_OPP_START,
 )
 from allen_bot.memory import MEM_W, split_memory
+from allen_bot.recall import REC_DISC, REC_ME, REC_OPP, REC_W, split_rec
 from allen_bot.privileged import (
     PRIV_DISC_DIM,
     PRIV_DISC_END,
@@ -149,6 +150,20 @@ GRID_DIM_ = PATH_START - GRID_START
 GRID_EMB_DIM = 128 + 64  # GridEncoder.out_dim
 
 
+TOGGLE_PRIOR = (-1.1, -1.1)  # D119 --throw-toggle: a fresh net switches the button 25% of the time: charges as often as a hold net (2%/10% threw 13x less)
+
+
+def ckpt_has_rec(sd: dict) -> bool:
+    """D119: does this checkpoint read the button and recall inputs (allen_bot.recall)?"""
+    k = "actor_enc.self_enc.0.weight"
+    return k in sd and sd[k].shape[1] == SELF_ENV_DIM + OOB_SELF_W + REC_ME
+
+
+def ckpt_has_toggle(sd: dict) -> bool:
+    """D119: is its throw output "switch the button" instead of "hold it"?"""
+    return "actor_enc.throw_toggle" in sd
+
+
 def ckpt_has_path(sd_or_path) -> bool:
     """D58: does this checkpoint take the route-to-zone vector (trunk input 4 wider than a grid net)?"""
     sd = torch.load(sd_or_path, map_location="cpu", weights_only=True) if isinstance(sd_or_path, str) else sd_or_path
@@ -163,7 +178,7 @@ def ckpt_obs_dim(sd_or_path) -> int:
     """Feature width a checkpoint expects (oob / grid / path)."""
     sd = torch.load(sd_or_path, map_location="cpu", weights_only=True) if isinstance(sd_or_path, str) else sd_or_path
     if ckpt_has_path(sd):
-        return TOTAL_FEAT_DIM_PATH + MEM_W * ckpt_memory(sd)
+        return TOTAL_FEAT_DIM_PATH + MEM_W * ckpt_memory(sd) + REC_W * ckpt_has_rec(sd)
     return TOTAL_FEAT_DIM_GRID if ckpt_has_grid(sd) else TOTAL_FEAT_DIM_OOB
 
 
@@ -190,6 +205,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "attn": sum(1 for k in sd if k.startswith(prefix + "attn.blocks.") and k.endswith(".qkv.weight")),
         "label": prefix + "label_in.weight" in sd,
         "norm": prefix + "trunk_norm" in sd,
+        "toggle": prefix + "throw_toggle" in sd,
     }
 
 
@@ -324,6 +340,15 @@ class EntityTrunk(nn.Module):
         self.label_in = nn.Linear(LABEL_DIM, self_w, bias=False)
         nn.init.zeros_(self.label_in.weight)
 
+    def with_rec(self, me, opp, disc, obs):
+        """D119: button and recall inputs, last on each part (so older nets load with zero columns)."""
+        if not self.rec:
+            return me, opp, disc
+        r, B = obs[:, TOTAL_FEAT_DIM_PATH:], obs.shape[0]
+        a, b = REC_ME, REC_ME + N_OPP * REC_OPP
+        return (torch.cat([me, r[:, :a]], -1), torch.cat([opp, r[:, a:b].reshape(B, N_OPP, REC_OPP)], -1),
+                torch.cat([disc, r[:, b:].reshape(B, N_DISC, REC_DISC)], -1))
+
     def entities(self, me, opp, opp_e, disc, disc_e, obs) -> torch.Tensor:
         B = me.shape[0]
         past = obs[:, self.base_dim:].reshape(B, self.mem, MEM_W) if self.mem else None
@@ -344,6 +369,7 @@ class ObsV2Encoder(EntityTrunk):
         super().__init__()
         self.obs_dim = obs_dim
         obs_dim, self.mem = split_memory(obs_dim)  # D91: past frames come last
+        obs_dim, self.rec = split_rec(obs_dim)
         self.base_dim = obs_dim
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
         self.oob = False
@@ -363,6 +389,8 @@ class ObsV2Encoder(EntityTrunk):
             opp_in = OPP_FEAT_DIM + (OOB_OPP_W if self.oob else 0)
             disc_in = DISC_FEAT_DIM
 
+        if self.rec:
+            self_in, opp_in, disc_in = self_in + REC_ME, opp_in + REC_OPP, disc_in + REC_DISC
         self.opp_enc = EntityEncoder(opp_in, emb)
         self.disc_enc = EntityEncoder(disc_in, emb)
         self.self_enc = nn.Sequential(layer(self_in, self_w), nn.GELU())
@@ -400,6 +428,7 @@ class ObsV2Encoder(EntityTrunk):
                 me_env = torch.cat([me_env, obs[:, OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]], dim=-1)
                 opp = torch.cat([opp, obs[:, OOB_OPP_START:TOTAL_FEAT_DIM_OOB].reshape(B, N_OPP, OOB_OPP_W)], dim=-1)
 
+        me_env, opp, disc = self.with_rec(me_env, opp, disc, obs)
         x = self.entities(me_env, opp, opp_exists, disc, disc_exists, obs)
         if self.grid:
             x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_])], dim=-1)
@@ -433,6 +462,7 @@ class PrivilegedObsV2Encoder(EntityTrunk):
         self.grid_mode = grid_mode
         self.obs_dim = obs_dim
         obs_dim, self.mem = split_memory(obs_dim)
+        obs_dim, self.rec = split_rec(obs_dim)
         self.base_dim = obs_dim
         self.priv_dim = priv_dim
         self.is_raw_v2 = obs_dim == OBS_DIM_V2
@@ -455,6 +485,8 @@ class PrivilegedObsV2Encoder(EntityTrunk):
             opp_in = OPP_FEAT_DIM + PRIV_OPP_DIM + (OOB_OPP_W if self.oob else 0)
             disc_in = DISC_FEAT_DIM + PRIV_DISC_DIM
 
+        if self.rec:
+            self_in, opp_in, disc_in = self_in + REC_ME, opp_in + REC_OPP, disc_in + REC_DISC
         self.opp_enc = EntityEncoder(opp_in, emb)
         self.disc_enc = EntityEncoder(disc_in, emb)
         self.self_enc = nn.Sequential(layer(self_in, self_w), nn.GELU())
@@ -500,6 +532,7 @@ class PrivilegedObsV2Encoder(EntityTrunk):
             me_cat = torch.cat([me_cat, obs[:, OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]], dim=-1)
             opp_cat = torch.cat([opp_cat, obs[:, OOB_OPP_START:TOTAL_FEAT_DIM_OOB].reshape(B, N_OPP, OOB_OPP_W)], dim=-1)
 
+        me_cat, opp_cat, disc_cat = self.with_rec(me_cat, opp_cat, disc_cat, obs)
         x = self.entities(me_cat, opp_cat, opp_exists, disc_cat, disc_exists, obs)
         if self.grid:
             x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_]) if grid_emb is None else grid_emb], dim=-1)
@@ -511,14 +544,14 @@ class PrivilegedObsV2Encoder(EntityTrunk):
 class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
-                 oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False):
+                 oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm)}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -533,6 +566,11 @@ class AllenPolicy(nn.Module):
             for m in self.actor_enc.trunk:
                 if isinstance(m, nn.Linear):
                     m.__class__ = NormLinear
+        self.toggle = bool(toggle)
+        if toggle:  # D119: throw output = [leave the button as it is, switch it]
+            if not split_rec(obs_dim)[1]:
+                raise ValueError("--throw-toggle needs --recall-feats: the net must see whether the button is held")
+            self.actor_enc.register_buffer("throw_toggle", torch.tensor(TOGGLE_PRIOR))
         self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in ACTION_NVEC])
         if self.critic_priv_dim > 0:
             self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim,
@@ -673,6 +711,9 @@ class AllenPolicy(nn.Module):
         else:
             h = self.actor_enc(obs)
         out = [head(h) for head in self.actor_heads]
+        if self.toggle:
+            t, held = self.actor_enc.throw_toggle, obs[:, TOTAL_FEAT_DIM_PATH]
+            out[1] = out[1] + torch.stack([torch.zeros_like(held), t[0] + (t[1] - t[0]) * held], -1)
         if self.press_c > 0:  # D117: dash and slash
             for k in (2, 3):
                 gap = _ClampIn.apply(out[k][:, 1] - out[k][:, 0], self.press_c)
@@ -734,6 +775,8 @@ def widen_state_dict_oob(sd: dict, model: nn.Module) -> dict:
                 and tgt[k].shape[1] > v.shape[1]:
             pad = torch.zeros(v.shape[0], tgt[k].shape[1] - v.shape[1], dtype=v.dtype, device=v.device)
             out[k] = torch.cat([v, pad], dim=1)
+        elif k.endswith("obs_mask") and k in tgt and tgt[k].shape[0] > v.shape[0]:  # D119: new inputs are visible
+            out[k] = torch.cat([v, torch.ones(tgt[k].shape[0] - v.shape[0], dtype=v.dtype, device=v.device)])
         else:
             out[k] = v
     if not any("grid_enc." in k for k in sd):  # D51: grid-less checkpoint -> keep the model's fresh grid encoder

@@ -59,6 +59,7 @@ except Exception:  # never let a tuning tweak break the submission
     pass
 
 from allen_bot.memory import MEM_W
+from allen_bot.recall import REC_DISC, REC_ME, REC_OPP, RecallTracker
 from allen_bot.features import TOTAL_FEAT_DIM_PATH, GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
 from allen_bot.features import (
     DISC_FEAT_DIM,
@@ -150,7 +151,10 @@ class AllenBotV2:
         self._arena_walls: ArenaWalls | None = None
 
         # D48: OOB-input weights have a wider self encoder (SELF_ENV_DIM + OOB_SELF_W rows after transpose)
-        self.oob = self.w["actor_enc.self_enc.0.weight"].shape[0] == SELF_ENV_DIM + OOB_SELF_W
+        self.oob = self.w["actor_enc.self_enc.0.weight"].shape[0] in (SELF_ENV_DIM + OOB_SELF_W, SELF_ENV_DIM + OOB_SELF_W + REC_ME)
+        self.rec = (RecallTracker(1, int(frame_skip) / 60.0)  # D119: button and recall inputs
+                    if self.w["actor_enc.self_enc.0.weight"].shape[0] == SELF_ENV_DIM + OOB_SELF_W + REC_ME else None)
+        self.toggle = self.w.get("actor_enc.throw_toggle")  # D119: the throw output switches the button
         self._trunk = sorted({k[:-7] for k in self.w if k.startswith("actor_enc.trunk.") and k.endswith(".weight")},
                              key=lambda n: int(n.rsplit(".", 1)[1]))
         self.trunk_norm = "actor_enc.trunk_norm" in self.w  # D116
@@ -188,6 +192,8 @@ class AllenBotV2:
         self.fe.reset_all()
         if self.memory is not None:
             self.memory.reset()
+        if self.rec is not None:
+            self.rec.reset()
         self.tick = 0
         self._hold_left = self._hold_dir = 0
         self.last = np.zeros(5, dtype=np.float32)
@@ -235,6 +241,8 @@ class AllenBotV2:
         self.fe.reset_all()
         if self.memory is not None:
             self.memory.reset()
+        if self.rec is not None:
+            self.rec.reset()
         self.tick = 0
         self._hold_left = self._hold_dir = 0
         self.last = np.zeros(5, dtype=np.float32)
@@ -331,6 +339,11 @@ class AllenBotV2:
         if self.oob:
             me_env = np.concatenate([me_env, feat[OOB_SELF_START:OOB_SELF_START + OOB_SELF_W]])
             opp = np.concatenate([opp, feat[OOB_OPP_START:TOTAL_FEAT_DIM_OOB].reshape(N_OPP, OOB_OPP_W)], axis=-1)
+        if self.rec is not None:
+            r, a, b = feat[TOTAL_FEAT_DIM_PATH:], REC_ME, REC_ME + N_OPP * REC_OPP
+            me_env = np.concatenate([me_env, r[:a]])
+            opp = np.concatenate([opp, r[a:b].reshape(N_OPP, REC_OPP)], axis=-1)
+            disc = np.concatenate([disc, r[b:].reshape(N_DISC, REC_DISC)], axis=-1)
 
         opp_h, disc_h = self._embed("actor_enc.opp_enc", opp, opp_e), self._embed("actor_enc.disc_enc", disc, disc_e)
         me_h = _gelu_exact(self._lin("actor_enc.self_enc.0", me_env))
@@ -356,7 +369,10 @@ class AllenBotV2:
         if self._obs_mask is not None:
             feat = feat * self._obs_mask
         hid = self._encode_features(feat)
-        return [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
+        out = [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
+        if self.toggle is not None:
+            out[1] = out[1] + np.array([0.0, self.toggle[int(feat[TOTAL_FEAT_DIM_PATH] > 0.5)]], np.float32)
+        return out
 
     def logits(self, obs: np.ndarray) -> list[np.ndarray]:
         raw = np.asarray(obs, dtype=np.float32).reshape(-1)
@@ -393,6 +409,8 @@ class AllenBotV2:
             feat = np.concatenate([feat, pf])
         if self.memory is not None:
             feat = np.concatenate([feat, self.memory.update(obs[None])[0]])
+        if self.rec is not None:
+            feat = np.concatenate([feat, self.rec.update(obs[None], self.last[2:3] > 0.5, self._arena_wh)[0]])
         return self.logits_from_features(feat)
 
     def _decide(self, obs: np.ndarray) -> np.ndarray:
@@ -409,6 +427,8 @@ class AllenBotV2:
             out[0], self._hold_left = self._hold_dir, self._hold_left - 1
         else:
             self._hold_dir, self._hold_left = out[0], self.move_hold - 1
+        if self.toggle is not None:
+            out[1] ^= int(self.last[2] > 0.5)
         a = np.zeros(5, dtype=np.float32)
         a[0:2] = DIRS[out[0]]
         a[2:5] = out[1:4]
@@ -426,7 +446,7 @@ def export(ckpt: str, out: str) -> None:
     import torch
 
     sd = torch.load(ckpt, map_location="cpu", weights_only=True)
-    if sd["actor_enc.self_enc.0.weight"].shape[1] > SELF_ENV_DIM + OOB_SELF_W:
+    if sd["actor_enc.self_enc.0.weight"].shape[1] > SELF_ENV_DIM + OOB_SELF_W + REC_ME:
         raise ValueError(f"{ckpt} is an oracle actor (D88): it reads hidden sim state and can't play a real match")
     if "actor_enc.label_in.weight" in sd:
         raise ValueError(f"{ckpt} was told who it plays (--opp-label, D97) and can't play a real match")

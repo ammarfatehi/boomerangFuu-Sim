@@ -86,6 +86,7 @@ class MidStarts:
             "env": {k: getattr(env, k).copy() for k in _ENV_ROWS if getattr(env, k, None) is not None},
             "fe": {k: v.copy() for k, v in _rows(env.fe, env.fe.M).items()},
             "priv": {k: v.copy() for k, v in _rows(env.priv, env.N, skip=("arena_meta",)).items()},
+            "rec": {k: v.copy() for k, v in _rows(env.rec, env.N).items()} if env.rec is not None else {}, "held": env.throw_held.copy(),
             "pfe": {k: v.copy() for k, v in _rows(pfe, pfe.M).items()} if pfe is not None and env.is_snap.any() else None,
             "bots": [self._bots(e) for e in range(env.N)],
         }
@@ -95,6 +96,7 @@ class MidStarts:
         K = 6 - self.env.L
         return {"sim": snap["sim"].pick(e), "env": {k: v[e].copy() for k, v in snap["env"].items()},
                 "fe": {k: v[e].copy() for k, v in snap["fe"].items()}, "priv": {k: v[e].copy() for k, v in snap["priv"].items()},
+                "rec": {k: v[e].copy() for k, v in snap["rec"].items()}, "held": bool(snap["held"][e]),
                 "pfe": {k: v[e * K:(e + 1) * K].copy() for k, v in snap["pfe"].items()} if snap["pfe"] is not None else None,
                 "bots": snap["bots"][e], "uses": 0, "wins": 0}
 
@@ -107,6 +109,9 @@ class MidStarts:
             getattr(env.fe, k)[e] = v
         for k, v in m["priv"].items():
             getattr(env.priv, k)[e] = v
+        for k, v in m["rec"].items():
+            getattr(env.rec, k)[e] = v
+        env.throw_held[e] = m["held"]
         pfe = getattr(env.pool, "fe", None)
         if m["pfe"] is not None and pfe is not None:
             for k, v in m["pfe"].items():

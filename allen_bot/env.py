@@ -94,6 +94,8 @@ class AllenVecEnv:
         mid_press: float = 0.0,
         reverse: float = 0.0,
         memory: int = 0,
+        recall_feats: bool = False,
+        throw_toggle: bool = False,
         opp_label: bool = False,
     ) -> None:
         self.active_players = int(active_players)
@@ -164,6 +166,17 @@ class AllenVecEnv:
             from allen_bot.memory import MEM_W, FrameMemory
             self.memory = FrameMemory(self.num_agents, memory)
             self.obs_dim += memory * MEM_W
+        self.throw_toggle = bool(throw_toggle)
+        self.throw_held = np.zeros(self.num_agents, bool)  # D119: is the learner holding the throw button
+        self.rec = None
+        if recall_feats:  # D119: that button, and who is recalling which disc
+            if not path_feats or memory:
+                raise ValueError("recall_feats needs path_feats and does not go with memory")
+            from allen_bot.recall import REC_W, RecallTracker
+            self.rec = RecallTracker(self.num_agents, frame_skip / 60.0)
+            self.obs_dim += REC_W
+        elif throw_toggle:
+            raise ValueError("throw_toggle needs recall_feats")
         self.fast = None  # D85: Rust grid + route inputs (ALLEN_FAST_FEATS=0 -> numpy reference)
         if self.mapgrid is not None:
             from allen_bot import fastfeat
@@ -357,6 +370,12 @@ class AllenVecEnv:
             if reset_mask is not None:
                 self.memory.reset(reset_mask)
             self._feat_obs = np.concatenate([self._feat_obs, self.memory.update(raw, self.alive.reshape(-1))], -1)
+        if reset_mask is not None:
+            self.throw_held[reset_mask] = False
+        if self.rec is not None:
+            if reset_mask is not None:
+                self.rec.reset(reset_mask)
+            self._feat_obs = np.concatenate([self._feat_obs, self.rec.update(raw, self.throw_held, wh_rep, self.alive.reshape(-1))], -1)
         return self._feat_obs
 
     def path_for(self, s0: int, s1: int, alive: np.ndarray):
@@ -555,6 +574,10 @@ class AllenVecEnv:
         decision (gamma_decision * Phi(s_end) - Phi(s_start)) so it still telescopes exactly."""
         N, L = self.N, self.L
         wh = self.arena_wh[self.get_arena_indices()]
+        learner_actions = np.array(learner_actions).reshape(N * L, -1)
+        if self.throw_toggle:  # D119: the net said whether to switch the button
+            learner_actions[:, 1] = self.throw_held ^ (learner_actions[:, 1] > 0)
+        self.throw_held = learner_actions[:, 1] > 0
         a5 = decode_actions(learner_actions).reshape(N, L, 5)
         if getattr(self, "_decode_override", None) is not None:  # eval_submission: raw float actions
             a5 = self._decode_override.reshape(N, L, 5)

@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 
 from allen_bot.memory import split_memory
+from allen_bot.recall import split_rec
 
 
 def _worker(conn, kw: dict, seed: int) -> None:
@@ -54,7 +55,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
             from allen_bot.snapshot import SnapshotPool
 
             spec = arg
-            base = split_memory(env.obs_dim)[0]
+            base = split_rec(split_memory(env.obs_dim)[0])[0]
             _nets = [c for c in spec["ckpts"] if not c.startswith("aimbot:") and c not in ("mickbot", "juker")
                      and not c.startswith("commit:")]  # scripted
             # an all-scripted pool still needs a net template (shape only): the --init checkpoint

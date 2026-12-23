@@ -1,8 +1,10 @@
 # Restart rounds .3-2 s before real deaths and replay each with different randomness until the time of that death. Which kind finds ways out?
-# escape.py CKPT MOMENTS opp ...   (2 processes per opponent)
-import sys, numpy as np, torch
+# escape.py CKPT MOMENTS opp ...   (2 processes per opponent); MOVES=1: whole throws and recalls (button held .1-.5 s) instead of the first list (D119)
+import os, sys, numpy as np, torch
 from multiprocessing import get_context
 ARM = [("as it plays", 1., 0.), ("temperature 1.5", 1.5, 0.), ("temperature 3", 3., 0.), ("press at least 1%", 1., .01), ("press at least 3%", 1., .03), ("press at least 10%", 1., .1)]; REP = 8
+MV = [0.] * len(ARM)  # per setting: chance per decision to start a whole throw (disc in hand) or recall (disc out)
+if os.environ.get("MOVES"): ARM = [("as it plays", 1., 0.), ("as it plays, again", 1., 0.), ("dash, slash 3%", 1., .03), ("throw or recall 3%", 1., 0.), ("throw or recall 10%", 1., 0.), ("all of them 3%", 1., .03)]; MV = [0., 0., 0., .03, .1, .03]
 def go(a):
     ck, want, opp, seed = a; K = len(ARM); B = 3; N = K * REP * B
     torch.set_num_threads(1); torch.distributions.Distribution.set_default_validate_args(False); torch.manual_seed(seed)
@@ -23,11 +25,13 @@ def go(a):
     T, F = torch.tensor([x[1] for x in ARM])[arm][:, None].float(), torch.tensor([x[2] for x in ARM])[arm].float(); out = []
     for b in range(0, len(M), B):
         for i in range(N): env.mid.restore(i, M[b + i // (K * REP)])
-        env.mid.cur = [None] * N; env._refresh_features(np.zeros(N, bool)); hot = np.repeat([round(M[b + j]["lag"] / env.mid.dt) for j in range(B)], K * REP); on = np.ones(N, bool); win = np.zeros(N); surv = np.ones(N)
+        env.mid.cur = [None] * N; env._refresh_features(np.zeros(N, bool)); left = np.zeros(N, int); mv = np.array(MV)[arm]; rng = np.random.default_rng(b); hot = np.repeat([round(M[b + j]["lag"] / env.mid.dt) for j in range(B)], K * REP); on = np.ones(N, bool); win = np.zeros(N); surv = np.ones(N)
         for t in range(450):
             L = think(); h = torch.from_numpy(hot > t); P = [torch.softmax(torch.where(h[:, None], x / T, x), -1) for x in L]
             for k in (2, 3): q = torch.where(h, P[k][:, 1].clamp(min=F).clamp(max=1 - F), P[k][:, 1]); P[k] = torch.stack([1 - q, q], -1)
-            _, _, term, _, _ = env.step(draw(P))
+            x = draw(P); go_ = (left == 0) & (hot > t) & (rng.random(N) < mv); left = np.where(go_, rng.integers(3, 16, N), np.maximum(left - 1, 0)); hand = env.obs[:, 0, 6] > .5
+            x[:, 1] = np.where(left > 0, 1, x[:, 1]); was = hand if t == 0 else was; left[was != hand] = 0; was = hand
+            _, _, term, _, _ = env.step(x)
             for i in env.pop_infos():
                 if on[i["env"]]: win[i["env"]] = i["win"]; on[i["env"]] = i["win"] < 0
             surv[term & (win == 0) & (t < hot + 15)] = 0; on &= ~(term & (win == 0))

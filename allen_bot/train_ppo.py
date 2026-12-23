@@ -500,6 +500,10 @@ def main() -> None:
                     help="D117: while training, dash and slash are pressed (and not pressed) with at least this chance per decision (0 = off)")
     ap.add_argument("--attn", type=int, default=None,
                     help="D89: N transformer blocks in which me, the enemies and the discs attend to each other (default 0, or as in --init)")
+    ap.add_argument("--recall-feats", action="store_true",
+                    help="D119: inputs for the throw button (held, how long, pulling) and for who is recalling which disc; works with an older --init")
+    ap.add_argument("--throw-toggle", action="store_true",
+                    help="D119: the throw output says whether to SWITCH the button instead of whether to hold it (needs --recall-feats)")
     ap.add_argument("--memory", type=int, default=0,
                     help="D91: attention also reads the last K stored frames, one per 133 ms (16 = 2.1 s). Needs --attn")
     ap.add_argument("--opp-label", action="store_true",
@@ -609,6 +613,8 @@ def main() -> None:
         mid_press=args.mid_press,
         reverse=args.reverse,
         memory=args.memory,
+        recall_feats=args.recall_feats,
+        throw_toggle=args.throw_toggle,
         opp_label=args.opp_label,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
         grid_feats=args.grid_feats or args.path_feats,
@@ -637,6 +643,9 @@ def main() -> None:
         if args.init and not arch.get("norm"):
             raise SystemExit("--trunk-norm: --init was trained without it")
         arch["norm"] = True
+    if args.init and bool(arch.get("toggle")) != args.throw_toggle:
+        raise SystemExit("--throw-toggle: the --init net was trained the other way, its throw output means something else")
+    arch["toggle"] = args.throw_toggle
     if arch.get("label") and not args.opp_label:
         raise SystemExit("--init was trained with --opp-label: pass it again")
     arch["label"] = args.opp_label
