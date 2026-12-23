@@ -1265,3 +1265,15 @@ Rounds alone give about ±.026 (95%) on each of these unseen differences, and th
 - **Normalisation** holds the layer size at 1 and the button scores are smaller, but the dash at any time is as dead as without it (95-96% against 88-95%). So the growth was not what killed the dash. This follows D116's rule for a level result: both arms go on for 15M without the teacher (LN2, TF2; `g5.sh`), as the growth should hurt later, not in the first 15M.
 - **Taught fresh nets are as good as the long lineage on unseen bots after 15M** (TF .457, LN .487; ABc_s0, their teacher, .444 over two field tests), but worse on Juker. Against Juker in training they reach .77-.81 while the teacher pulls and fall to .62-.68 after it is gone at 7.5M. Being checked: the 7M checkpoints in the field test.
 - **HP: which half did it?** By D118's rule the same runs go again without forced presses (HR_s1, HR_s3; `g3.sh hr`). `mid/win_death` stays at .29 through both runs; that says little, because the replayed moments change as the net does and the hardest are dropped.
+- **Gentler floor (D117, `--press-min .002`): fails.** PM_s1, PM_s3: unseen .385, .417 against .356, .411 (**+.018**, bar more than .03); trained-on .747, .790 against .837, .855 (**-.08**, limit .05).
+  It did its job: the buttons are alive again (`dashhist.py`, same frozen moments, noise off). It just does not win more.
+
+| | dash at any time: below 1 in 10,000 | dash at any time: average chance | deadly disc: average dash chance | deadly disc: slash below 1 in 10,000 |
+|---|---|---|---|---|
+| ABc_s1, ABc_s3 (control) | 97%, 95% | 2.2%, 3.9% | .43, .83 | 99%, 99% |
+| PM_s1, PM_s3 (floor everywhere) | 1%, 0% | 1.8%, 1.8% | .77, .81 | 23%, 10% |
+| HP_s1, HP_s3 (forced only before a death) | 41%, 40% | 1.5%, 1.8% | .78, .84 | 33%, 15% |
+
+  - **So a dead button was not what holds the win rate down.** ABc_s3 already dashes at 83% of these deadly moments with a dash that is dead everywhere else, and where a revived net could now try more, it dashes no more often overall.
+  - HP brings back about the same dash and slash at deadly discs and keeps its Juker score; the floor everywhere costs .08. ANALYSIS, medium confidence: random presses in quiet moments get punished (`pressnoise.py`, D117: .2% costs .045 at once, most against Juker), and the net spends training playing around its own noise. Extra tries belong where the round is already going wrong.
+  - Not going on with a floor on the whole game. PQN (D116) was for the case that floor, WD and LN all fail to bring the dash back; the floor did bring it back, so that reason is gone.
