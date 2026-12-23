@@ -928,3 +928,23 @@ From here on the bar is the **unseen mean** (3 bots x 240 rounds x 2 modes); tra
 
   When the disc kills us our slash and dash are ready in ~95% of the rounds: the net does not use them. Mick's deaths are the opposite (slash spent in 82%). Mick scores .23 / .12 / .24 there.
   L2_s0 (three hunters in training) throws 3x as often and wins .12 / .28 / .52. ANALYSIS: Mick and Juker never punish a slow start or a disc you ignore, so nothing in the old pool teaches it.
+- **D105, wider net:** TNwide_s0 (512/128/256) field .469 / .448, unseen .302 vs .308 for the same shape: misses its bar. Bigger, attention and memory are now all closed: the shape is not what holds us back.
+- **D106 results** (both modes pooled; control SAMEJe_s1 trained .908, unseen .276): SP_s0 (strong nets 20% of the time) .883 / **.291**. SPh_s0 (50%) .714 / **.332**, Juker .86 -> .51. Bar was .34 unseen
+  with the trained bots down at most .05: both miss. SPh_s0 beats the frozen strong nets .39 -> .90 within 15M: against a fixed net it learns that net's habits.
+
+## D107 (2026-12-22): nothing in our pool throws early and well
+**Why the unseen score is stuck** (`fprof.py`, harness, 72 rounds each, SAMEJe_s1 playing):
+
+| opponent | our win | their first throw | their throws per round | die per throw | we parry |
+|---|---|---|---|---|---|
+| Self-play A (unseen) | .08 | 1.4 s | 4.1 | .23 | 1% |
+| Chiraag (unseen) | .17 | 1.4 s | 1.4 | .44 | 2% |
+| Mick, Juker (pool) | .97 .86 | never | 0 | - | - |
+| ns_s2 (pool) | .82 | 1.4 s | 7.8 | .01 | 1% |
+| hot_s1, mid_s1, D73 (pool) | .96 .78 .76 | 2.9-4.2 s | .3-.5 | .03 .10 .45 | 0-5% |
+
+The one early thrower we train on hardly ever hits, so ignoring discs costs nothing in training. Hunters and strong nets throw later (2.4-7.3 s).
+**The scripted aimed thrower from D16 (`aimbot:1.0`, already a legal pool member) beats SAMEJd_s1 .68 and L2_s0 .70** (192+ rounds, training env); 72-83% of our deaths are discs. No net was ever trained on it since the new recipe.
+- **AB_s0** (SAMEJd_s1 + 15M, seed 81, control SAMEJe_s1) and **AB_s1** (SAMEJd + 15M, seed 82, control SAMEJe_s0): the six opponents plus `aimbot:1.0` at weight 2, the share the hunter had in LG_*.
+  **Decided beforehand:** it joins the recipe if the unseen mean is > .03 above the control in both pairs and the trained-on bots lose at most .05. Checks on the cause: win rate against the
+  aimbot and the share of throws we parry should rise; if they rise and the unseen score does not, the explanation above is wrong.
