@@ -740,15 +740,21 @@ impl SimWorld {
         self.pm.book_floor[k] = None;
     }
 
+    /// The floor under these books is gone (Powerup.FallInHazard).
+    pub fn pw_books_fall(&mut self, floor: &crate::config::Shape) {
+        for k in 0..MAX_BOOKS {
+            if self.books[k].active && crate::geom::point_in_shape(self.books[k].x, self.books[k].y, floor) {
+                self.pw_destroy_book(k);
+            }
+        }
+    }
+
     /// Powerup.OnTriggerEnter2D / OnTriggerStay2D: a wall sliding towards the book or a spinner that
     /// reaches it breaks it; one lying on a moving floor rides along.
     fn pw_book_movers(&mut self, k: usize) {
         let (x, y) = (self.books[k].x, self.books[k].y);
         self.pm.book_floor[k] = (0..self.floors.len())
-            .find(|&i| {
-                let first = self.arena.moving_floors[i].floors[0];
-                crate::geom::point_in_shape(x, y, &self.arena.floor_shapes[first])
-            })
+            .find(|&i| self.on_floor(i, x, y))
             .map(|i| i as u8);
         let reach = (BOOK_RADIUS_WU + 0.01) / self.world_scale();
         let touches = |w: usize| signed_distance_shape(x, y, &self.arena.solid_walls[w]).0 < reach;
@@ -769,6 +775,14 @@ impl SimWorld {
                 let bit = 1u64 << (self.moving_walls.len() + r);
                 now |= bit;
                 broken |= before & bit == 0;
+            }
+        }
+        for (i, def) in self.arena.path_movers.iter().enumerate() {
+            if touches(def.wall_index) {
+                let bit = 1u64 << (self.moving_walls.len() + self.arena.rotators.len() + i);
+                now |= bit;
+                let st = &self.paths[i];
+                broken |= before & bit == 0 && st.vel.0 * (x - st.x) + st.vel.1 * (y - st.y) > 0.0;
             }
         }
         self.pm.book_wall_touch[k] = now;
@@ -1070,7 +1084,7 @@ impl SimWorld {
                 self.pm.book_touch[k] = 0;
                 continue;
             }
-            if !(self.moving_walls.is_empty() && self.rotators.is_empty() && self.floors.is_empty()) {
+            if !(self.moving_walls.is_empty() && self.rotators.is_empty() && self.floors.is_empty() && self.paths.is_empty() && self.turntables.is_empty()) {
                 self.pw_book_movers(k);
                 if !self.books[k].active {
                     continue;
@@ -1080,7 +1094,7 @@ impl SimWorld {
             let before = self.pm.book_touch[k];
             let mut now = 0u8;
             for p_idx in 0..NUM_PLAYERS {
-                if !self.players[p_idx].alive {
+                if !self.players[p_idx].alive || self.players[p_idx].no_body() {
                     continue;
                 }
                 let (dx, dy) = (self.players[p_idx].x - bx, self.players[p_idx].y - by);

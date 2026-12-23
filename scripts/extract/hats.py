@@ -22,7 +22,8 @@ from typing import Any
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from characters import BASE, trs  # noqa: E402
+from characters import NAMES as CHARACTERS, trs  # noqa: E402
+from owned import owned  # noqa: E402
 from visuals import GAMES, Textures, material, mesh_arrays  # noqa: E402
 
 # HatType.cs, in order from 1
@@ -68,7 +69,7 @@ def main() -> int:
     textures, blob = Textures(out), bytearray()
     mats: list[dict[str, Any]] = []
     mat_ids: dict[tuple[str, int], int] = {}
-    made = []
+    made, mine = [], owned(a.game)
 
     def debris(ref: dict[str, int]) -> dict[str, float] | None:
         """How it flies when its wearer is cut (Debris3D)."""
@@ -82,7 +83,7 @@ def main() -> int:
 
     for h in hats:
         kind, dlc = h["hatType"], h["dlcID"]
-        if not kind or dlc or not h["hatPrefab"]["m_PathID"]:  # like everywhere here: nothing of the DLCs
+        if not kind or dlc not in mine or not h["hatPrefab"]["m_PathID"]:
             continue
         nodes: list[dict[str, Any]] = []
         meshes: list[dict[str, Any]] = []
@@ -118,7 +119,7 @@ def main() -> int:
 
         go = PPtr(m_FileID=h["hatPrefab"]["m_FileID"], m_PathID=h["hatPrefab"]["m_PathID"], assetsfile=f).read()
         visit(go.m_Component[0].component.read(), -1)
-        made.append({"id": NAMES[kind - 1], "face": h["hatAttachment"] == 1, "tall": bool(h["isTall"]), "banned": [BASE[c] for c in h["bannedCharacters"] if c in BASE],
+        made.append({"id": NAMES[kind - 1], "face": h["hatAttachment"] == 1, "tall": bool(h["isTall"]), "banned": [CHARACTERS[c] for c in h["bannedCharacters"] if c in CHARACTERS],
                      "debris": debris(h["hatDebrisPrefab"]),
                      "nodes": nodes, "meshes": meshes})
         print(f"{NAMES[kind - 1]}: {len(meshes)} meshes, {sum(sum(m['tris']) for m in meshes)} triangles, not for {', '.join(made[-1]['banned']) or 'nobody'}")

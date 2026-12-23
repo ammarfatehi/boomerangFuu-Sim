@@ -42,7 +42,7 @@ ONCE: dict[str, tuple[int, list[dict[str, float]]]] = {
         f"combat/{e}": (n, [{}])
         for e, n in dict(
             block_disc=5, block_melee=5, catch=6, dash=6, dash_end=5, dash_slam=5, disarm=5, disarm_hit=5, disc_spawn=4,
-            drill_impact=4, faceplant=4, fire_extinguish=3, fire_ignite=3, hop=5, melee=6, spawnin_land=5, spawnin_whoosh=5, tram_hit=3,
+            drill_impact=4, faceplant=4, fire_extinguish=3, fire_ignite=3, hop=5, melee=6, spawnin_land=5, spawnin_whoosh=5, tram_hit=3, footstep_bull=4,
         ).items()
     },
     "combat/throw": (4, [{"aimPower": v / 4} for v in range(5)]),
@@ -54,7 +54,7 @@ ONCE: dict[str, tuple[int, list[dict[str, float]]]] = {
         f"environment/{e}": (n, [{}])
         for e, n in dict(
             break_chair=3, break_crate=4, break_vase=4, cloud_puff=3, cloud_puff_mini=3, firecell_start=2, floor_sink=4, floor_rise=4,
-            manhole_enter=3, manhole_exit=3, moving_obstacle_stop=4, splash_small=4, switch=4, teleportal=4, teleportal_disc=4,
+            manhole_enter=3, manhole_exit=3, moving_obstacle_stop=4, splash_small=4, switch=4, teleportal=4, teleportal_disc=4, gondola_sink=3, bull_snort=3, tram_bell=3, gong=3,
         ).items()
     },
     **{
@@ -88,8 +88,10 @@ LOOPS: dict[str, list[dict[str, float]]] = {
     "combat/drill": [{}],
     "combat/telekinesis": [{"pitch": p * 1.5 + 0.25, "velocity": v} for p in PLAYERS for v in (0.0, 0.5, 1.0)],
     "environment/wet_floor": [{"velocity": v} for v in (0.0, 0.25, 0.5, 0.75, 1.0)],
-    "environment/moving_floor": [{"velocity": v} for v in (0.2, 0.3)],
-    "environment/moving_obstacle": [{"velocity": v} for v in (0.0, 0.05, 0.1, 0.2, 0.4)],
+    **{f"environment/moving_floor{e}": [{"velocity": v} for v in (0.2, 0.3)] for e in ("",)},
+    "environment/moving_floor_tram": [{}],  # the trams' sounds take no speed
+    "environment/moving_obstacle_tram": [{}],
+    **{f"environment/moving_obstacle{e}": [{"velocity": v} for v in (0.0, 0.05, 0.1, 0.2, 0.4)] for e in ("", "_butter")},
     "environment/floor_cracking": [{}],
     "environment/icecell_loop": [{}],
     "environment/firecell_loop": [{"intensity": v} for v in (0.0, 0.5, 1.0)],
@@ -139,7 +141,7 @@ def looped(y: np.ndarray, a: int, b: int, n: int) -> np.ndarray:
 
 
 def perform(events: list[str], data: str, headroom: float) -> tuple[np.ndarray, list[tuple[str, dict[str, Any], tuple[int, int]]], dict[str, int | None]]:
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         p = Player(Path(data), Path(tmp) / "all.wav", headroom)
         plan: list[tuple[str, dict[str, Any], tuple[int, int]]] = []
         for e in events:

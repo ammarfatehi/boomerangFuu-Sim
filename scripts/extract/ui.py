@@ -23,7 +23,8 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from characters import BASE  # noqa: E402
+from characters import may_read  # noqa: E402
+from owned import owned  # noqa: E402
 from visuals import GAMES  # noqa: E402
 
 # name in the viewer -> name of the sprite in the game
@@ -104,6 +105,7 @@ def main() -> int:
         return {"file": f"{name}.png", "w": img.size[0], "h": img.size[1]}
 
     sprites, chars, font = {}, {}, False
+    names, mine = may_read(str(data.parent)), owned(str(data.parent))
     wanted = {v: k for k, v in SPRITES.items()}
     for g in files.values():
         for o in g.objects.values():
@@ -124,12 +126,14 @@ def main() -> int:
             if not cls.startswith("Character"):
                 continue
             t = o.read_typetree(gen.get_nodes_up("Assembly-CSharp", cls))
-            name = BASE[t["characterType"]]
-        except Exception:  # noqa: BLE001 - not one of the base characters
+            name = names[t["characterType"]]
+        except Exception:  # noqa: BLE001 - not one of those
             continue
         p = t["scoresSpriteIdle"]
         portrait = save(PPtr(m_FileID=p["m_FileID"], m_PathID=p["m_PathID"], assetsfile=f).read(), f"portrait_{name}")
         chars[name] = {"portrait": portrait, "slam": round(t["groundSlamDelayOnSpawn"], 4)}
+    catalog = json.loads((Path(__file__).resolve().parents[2] / "data" / "catalog" / "maps.json").read_text(encoding="utf-8"))
+    ids = {Path(m["rawExtractedScene"]).stem: m["id"] for m in (catalog["maps"] if isinstance(catalog, dict) else catalog) if m.get("rawExtractedScene")}
     maps = {}
     for o in f.objects.values():
         if o.type.name != "MonoBehaviour":
@@ -141,9 +145,9 @@ def main() -> int:
             continue
         t = o.read_typetree(gen.get_nodes_up("Assembly-CSharp", "LevelAsset"))
         p = t["mapSprite"]
-        if t["requiredDLC"] or not p["m_PathID"]:
+        if t["requiredDLC"] not in mine or not p["m_PathID"]:
             continue  # the viewer has drawings of its own for those
-        name = re.sub(r"(?<=[a-z])(?=[A-Z0-9])", "_", t["m_Name"].removeprefix("Level")).lower()
+        name = ids.get(t["m_Name"]) or re.sub(r"(?<=[a-z])(?=[A-Z0-9])", "_", t["m_Name"].removeprefix("Level")).lower()
         maps[name] = save(PPtr(m_FileID=p["m_FileID"], m_PathID=p["m_PathID"], assetsfile=f).read(), f"map_{name}")
     powers = {}
     scene = next(iter(UnityPy.load(str(data / "level1")).files.values()))

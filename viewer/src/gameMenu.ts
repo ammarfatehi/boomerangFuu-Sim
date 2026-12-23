@@ -4,10 +4,10 @@
  * What cannot be the game's own (bots to choose from, running statistics) is made of the same parts.
  */
 import { SELECTABLE_CHARACTERS, getCharacterDef } from './characterCatalog';
-import { BASE_CHARACTERS, loadGameCharacter, type GameCharacter } from './gameCharacter';
+import { loadGameCharacter, type GameCharacter } from './gameCharacter';
 import { hatsFor } from './types';
 import { type Device, GamepadController, padAt, pads } from './gamepad';
-import { clamp, css, fade, fileOf, make, mix, outBack, outSine, pack, picture, play, ready, say, scaleTo, shape, tint, type Rgb } from './gameUi';
+import { clamp, css, fade, fileOf, hasCharacter, make, ownsMap, mix, outBack, outSine, pack, picture, play, ready, say, scaleTo, shape, tint, type Rgb } from './gameUi';
 import { showMap } from './mapPicture';
 import { ScreenCharacters, type Actor } from './screenCharacters';
 
@@ -399,7 +399,8 @@ export class GameMenu {
   private charFor(spec: string): string {
     const own = botChar(this.host.bots, spec);
     if (own) return own;
-    const free = BASE_CHARACTERS.filter((c) => !this.host.setup.seats.some((s) => s.char === c));
+    const all = SELECTABLE_CHARACTERS.map((c) => c.id);
+    const free = (all.some(hasCharacter) ? all.filter(hasCharacter) : all).filter((c) => !this.host.setup.seats.some((s) => s.char === c));
     return free[Math.floor(Math.random() * free.length)];
   }
 
@@ -841,7 +842,7 @@ export class GameMenu {
     const ids = now.maps.map((m) => m.id);
     this.button(tools, 'gm-tool', 'All', () => pick([...new Set([...s.maps, ...ids])], 'ui/on'));
     this.button(tools, 'gm-tool', say('ui_none'), () => pick(s.maps.filter((id) => !ids.includes(id)), 'ui/off'));
-    if (now.pack) make('gm-note', tools, 'Only here: the real game needs this pack');
+    if (now.pack && !now.maps.some((m) => ownsMap(m.id))) make('gm-note', tools, 'Only here: the real game needs this pack');
 
     const scroll = make('gm-scroll', page);
     const groups = now.key === '' ? [...new Set(now.maps.map((m) => m.biome))] : [null];

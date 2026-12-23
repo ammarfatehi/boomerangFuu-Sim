@@ -118,6 +118,7 @@ def adopt_bot_throws(sim: SimCore, pa: dict, b: dict, snap_before_ids: set[int],
                     float(st0.get("was_just_deflected_timer", 0.0)) if st0.get("was_just_deflected") else 0.15
                 )
             sim.debug_set_boomerang(int(fresh[0]["slot"]), owner, "Throwing", df)
+            sim.debug_seed_disc_portal_touch(int(fresh[0]["slot"]), 1e4, 1e4)  # thrown this tick: touched nothing before
     # Projectile.cs:450-457: if a bot's freshly adopted disc clashed immediately on spawn with an
     # enemy disc (both flipped just_deflected=True on tick b), seed close-owner deflect immunity.
     prev_defl = {int(x["id"]): bool(x.get("just_deflected")) for x in pa.get("discs", [])}
@@ -675,7 +676,7 @@ def snap_aim_dir(pa: dict, pb: dict, pz: dict | None = None, f: float | None = N
     that direction (Player.cs:1670). On a throw release tick (or a refused throw attempt,
     detect_silent_snap), return the snapped direction (Unity frame), else None. Controlled players
     (PlayerInput-driven, '_controlled') never call RotateSnapTo before ThrowDisc."""
-    if not pb.get("is_bot") or pb.get("_controlled"):
+    if not pb.get("is_bot") or pb.get("_controlled") or pb.get("_sinking"):
         return None
     if "_snap" in pb:
         return pb["_snap"]
@@ -777,6 +778,8 @@ def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict, pz: dict | None =
     if pb.get("is_bot") and (not lost if lost is not None else pb.get("_cb_snap") or full_step(pz, pa, pb, f)):
         # A snap from a trigger callback (AI.Block, AI.Dash) finds the transform at its fixed-step pose: no step lost.
         sim.debug_set_player_fields(int(pb["slot"]), {"snap_raw": True})
+    if pb.get("_sinking"):
+        return
     d = snap_aim_dir(pa, pb, pz, f)
     if d is None:
         d = None if full_step(pz, pa, pb, f) and pb.get("is_stunned") else locked_snap_dir(pa, pb)

@@ -664,8 +664,11 @@ export function buildArena3D(arena: ArenaData): {
   teleportalMats: THREE.MeshStandardMaterial[];
   /** Pivots holding everything that turns or moves together, in arena.rotators / moving_floors / falling.tiles order. */
   rotatorPivots: THREE.Object3D[];
+  turnPivots: THREE.Object3D[];
   floorPivots: THREE.Object3D[];
   tilePivots: THREE.Object3D[];
+  trapPivots: THREE.Object3D[];
+  pathPivots: THREE.Object3D[];
   dispose: () => void;
 } {
   const biome = getArenaBiome(arena, arena.biome);
@@ -675,11 +678,12 @@ export function buildArena3D(arena: ArenaData): {
   const movingWallMeshes = new Map<number, THREE.Object3D>();
   const switchMeshes: THREE.Object3D[] = [];
   const teleportalMats: THREE.MeshStandardMaterial[] = [];
-  const movingIdx = new Set([...(arena.moving_walls ?? []), ...(arena.rotators ?? [])].map((mw) => mw.wall_index));
+  const movingIdx = new Set([...(arena.moving_walls ?? []), ...(arena.rotators ?? []), ...(arena.path_movers ?? [])].map((mw) => mw.wall_index));
   const slidingIdx = new Set((arena.moving_walls ?? []).map((mw) => mw.wall_index));
   const tiles = arena.falling?.tiles ?? [];
   // Floors that move or drop need real slabs over open water; other maps keep the painted deck.
-  const looseFloors = (arena.moving_floors ?? []).length > 0 || tiles.length > 0;
+  const traps = arena.trap_floors ?? [];
+  const looseFloors = (arena.moving_floors ?? []).length > 0 || tiles.length > 0 || traps.length > 0;
   const floorObjs: THREE.Object3D[] = [];
   const wallObjs: THREE.Object3D[][] = arena.solid_walls.map(() => []);
   const gateObjs: THREE.Object3D[] = [];
@@ -1050,22 +1054,32 @@ export function buildArena3D(arena: ArenaData): {
   };
   const propObjs = arena.breakable_props.map((p) => propMeshes.get(p.id));
   const rotatorPivots = (arena.rotators ?? []).map((r) => pivotAt(r.cx, r.cy, wallObjs[r.wall_index] ?? []));
+  const turnPivots = (arena.turntables ?? []).map((t) => pivotAt(t.x, t.y, [...t.walls.flatMap((i) => wallObjs[i] ?? []), ...t.portals.map((i) => gateObjs[i])]));
   const carried = (f: FloorParts) =>
     pivotAt(f.x, f.y, [
       ...f.floors.map((i) => floorObjs[i]),
       ...f.walls.flatMap((i) => wallObjs[i] ?? []),
       ...f.props.map((i) => propObjs[i]),
       ...(f.portals ?? []).map((i) => gateObjs[i]),
+      ...(f.switches ?? []).map((i) => switchMeshes[i]),
     ]);
   const floorPivots = (arena.moving_floors ?? []).map(carried);
   const tilePivots = tiles.map(carried);
+  const trapPivots = traps.map((t) => {
+    const { cx, cy } = getShapeCenterAndSize(arena.floor_shapes![t.floor]);
+    return pivotAt(cx, cy, [floorObjs[t.floor]]);
+  });
+  const pathPivots = (arena.path_movers ?? []).map((p) => pivotAt(p.x, p.y, wallObjs[p.wall_index] ?? []));
 
   return {
     group,
     biome,
     rotatorPivots,
+    turnPivots,
     floorPivots,
     tilePivots,
+    trapPivots,
+    pathPivots,
     propMeshes,
     waterMeshes,
     movingWallMeshes,

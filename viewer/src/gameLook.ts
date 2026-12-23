@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { picture } from './picture';
 import { letGo } from './keepPrograms';
 import type { ArenaData, ArenaShape } from './types';
 import { getShapeCenterAndSize } from './meshes3d';
+import { SWAY_VERT, Sways, type SwayData } from './sway';
 
 /**
  * Draws a map with the real game's own meshes and materials.
@@ -25,14 +27,21 @@ interface PackMaterial {
 }
 interface PackGroup {
   mat: number; chain: number[]; part: string; sprite: number; cast: number; recv: number; order: number;
-  verts: number; tris: number; at: number; scroll?: number[];
+  verts: number; tris: number; at: number; scroll?: number[]; sway?: number;
 }
 /** Debris3D's numbers, in Unity units. */
 interface Fly {
   speed: number; speedZ: number; gravityMod: number; bounciness: number; floorThreshold: number; speedLimit: number; drag: number;
   spinSpeedStart: number; spinSpeedBounce: number; lifetimeDuration: number; vanishDuration: number;
 }
-interface Mover { kind: string; cls: string; name: string; at: [number, number, number]; axes: number[]; fly?: Fly; fx?: string }
+interface Mover { kind: string; cls: string; name: string; at: [number, number, number]; axes: number[]; fly?: Fly; fx?: string; spin?: Spin; wobble?: Wobble; roll?: Roll; swing?: Swing }
+/** AutoRotate (degrees a second), WobbleGround (degrees about each of its own axes) and MovingFloorRollingPin. */
+interface Spin { axis: Vec3; speed: number }
+/** A gong's clip: degrees about `axis`, 60 a second; `from` and `up` are the place and facing of what gets struck. */
+interface Swing { axis: Vec3; deg: number[]; from: Vec3; up: Vec3 }
+interface Wobble { size: Vec3; speed: number }
+interface Roll { axis: Vec3; right: Vec3; factor: number; floor: Vec3 }
+type Vec3 = [number, number, number]
 /** What stands where, for the pieces that fly about (arena coordinates). */
 export interface Ground { floor(x: number, y: number): boolean; wall(x: number, y: number): boolean; fell(x: number, y: number): void }
 interface Common { boundary?: { mat: PackMaterial; width: number } }
@@ -47,6 +56,7 @@ interface Pack {
   to_viewer: number[];
   materials: PackMaterial[];
   movers: Mover[];
+  sways?: SwayData[];
   parts: { chain: number[]; part: string; turn: number; at: [number, number, number]; axes: number[] }[];
   groups: PackGroup[];
 }
@@ -58,12 +68,17 @@ THREE.DefaultLoadingManager.onLoad = () => { busy = false; };
 /** Are any pictures still on their way? */
 export const texturesLoading = (): boolean => busy;
 
+/** Movers that are nothing in the arena: each has a pivot of its own. */
+const OWN = new Set(['chunk', 'spin', 'wobble', 'roll', 'swing']);
+
 export interface GameLook {
   group: THREE.Group;
   background: THREE.Color;
   sunDir: THREE.Vector3;
   /** Drifting water edges and portals. */
-  animate(dt: number): void;
+  /** Plants and poles that lean when something hits them: tell it every frame of the match. */
+  sways: Sways | null;
+  animate(dt: number, floors?: readonly { vx?: number; vy?: number }[]): void;
   /** Teleportal.Flash on the portal at this place: half a second in the user's colour. */
   flashPortal(x: number, z: number, color: readonly number[]): void;
   /**
@@ -82,8 +97,17 @@ export interface GameLook {
   movingWallMeshes: Map<number, THREE.Object3D>;
   switchMeshes: THREE.Object3D[];
   rotatorPivots: THREE.Object3D[];
+  /** arena.turntables: at rotation 0 they stand as in the game's scene, whatever pose the arena stores. */
+  turnPivots: THREE.Object3D[];
   floorPivots: THREE.Object3D[];
   tilePivots: THREE.Object3D[];
+  /** arena.trap_floors, path_movers, sink_floors and manholes, in their order. */
+  trapPivots: THREE.Object3D[];
+  pathPivots: THREE.Object3D[];
+  sinkPivots: THREE.Object3D[];
+  manholePivots: THREE.Object3D[];
+  /** FallingFloor / TrapFloor: how much of its `_FlashColor` the tile shows, 0 to 0.5. */
+  flashTile(kind: 'tile' | 'trap', i: number, amount: number): void;
   /** Water surfaces: they need the depth of what lies under them (see `drawDepth`). */
   water: THREE.Mesh[];
   /** Switch.cs: lever angle and glow. `color` = whoever hit it, needed when `on` turns true. */
@@ -227,6 +251,7 @@ const VERT = /* glsl */ `
 #include <common>
 #include <shadowmap_pars_vertex>
 attribute vec4 vcol;
+${SWAY_VERT}
 uniform vec4 mainST;
 uniform mat4 toUnity;
 varying vec2 vUv0;
@@ -238,12 +263,17 @@ varying vec3 vWorld;
 void main() {
   vUv0 = uv * mainST.xy + mainST.zw;
   vCol = vcol;
-  vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+  vec3 at = position;
+  vec3 objectNormal = normal;
+  #ifdef SWAY
+  at = swayed(at);
+  if (sway > 0.5) objectNormal = leaning(objectNormal);
+  #endif
+  vec4 worldPosition = modelMatrix * vec4(at, 1.0);
   vUnity = (toUnity * worldPosition).xyz;
   vWorld = worldPosition.xyz;
-  vec3 objectNormal = normal;
   vec3 transformedNormal = normalMatrix * objectNormal;
-  vN = normalize(mat3(modelMatrix) * normal);
+  vN = normalize(mat3(modelMatrix) * objectNormal);
   gl_Position = projectionMatrix * viewMatrix * worldPosition;
   vClip = gl_Position;
   #include <shadowmap_vertex>
@@ -447,7 +477,6 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
   const group = new THREE.Group();
   const owned: { dispose(): void }[] = [];
   const textures = new Map<string, THREE.Texture>();
-  const loader = new THREE.TextureLoader();
 
   const texture = (ref: TexRef | undefined): THREE.Texture => {
     if (!ref?.file) return WHITE;
@@ -455,7 +484,7 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
     const key = `${ref.file}:${wrap}`;
     let t = textures.get(key);
     if (!t) {
-      t = loader.load(`/visuals/tex/${ref.file}`);
+      t = picture(`/visuals/tex/${ref.file}`);
       t.colorSpace = THREE.NoColorSpace; // the game works on the raw values
       [t.wrapS, t.wrapT] = [WRAPS[wrap[0]] ?? THREE.RepeatWrapping, WRAPS[wrap[1]] ?? THREE.RepeatWrapping];
       if (ref.filter === 0) t.magFilter = THREE.NearestFilter;
@@ -554,27 +583,62 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
   const spots: Record<string, { x: number; y: number }[]> = {
     wall: walls.map((w) => center(arena.solid_walls[w.wall_index])),
     rotator: (arena.rotators ?? []).map((r) => ({ x: r.cx, y: r.cy })),
+    turn: arena.turntables ?? [],
     floor: arena.moving_floors ?? [],
     tile: arena.falling?.tiles ?? [],
     prop: arena.breakable_props.map((p) => center(p.shape)),
     switch: arena.switches ?? [],
-    portal: (arena.teleportals ?? []).map((t) => center(t.shape)),
-    chunk: pack.movers.map((m) => ({ x: m.at[0], y: -m.at[2] })),
+    portal: (arena.teleportals ?? []).map((t, i) => {
+      const [c, on] = [center(t.shape), arena.turntables?.find((q) => q.portals.includes(i))];
+      if (!on) return c;
+      const [dx, dy, a] = [c.x - on.x, c.y - on.y, THREE.MathUtils.degToRad(-on.angle_deg)];
+      return { x: on.x + dx * Math.cos(a) - dy * Math.sin(a), y: on.y + dx * Math.sin(a) + dy * Math.cos(a) };
+    }),
+    trap: (arena.trap_floors ?? []).map((t) => center(arena.floor_shapes![t.floor])),
+    sink: (arena.sink_floors ?? []).map((t) => center(arena.floor_shapes![t.floor])),
+    manhole: arena.manholes ?? [],
+    path: [],
+    ...Object.fromEntries([...OWN].map((k) => [k, pack.movers.map((m) => ({ x: m.at[0], y: -m.at[2] }))])),
   };
-  const reach: Record<string, number> = { wall: 2.5, rotator: 2, floor: 2, tile: 1.5, prop: 1.2, switch: 1.5, portal: 1.5 };
+  const reach: Record<string, number> = { wall: 2.5, rotator: 2, turn: 2, floor: 2, tile: 1.5, prop: 1.2, switch: 1.5, portal: 1.5, trap: 1.5, sink: 2, manhole: 1.5 };
   const taken = new Set<string>();
+  /** From the pose a tram is drawn in to the pose its wall is stored in. */
+  const pathTurn: number[] = [];
+  /** A tram may be anywhere on its line when the round starts: the line it stands on, facing the same way. */
+  const yawOf = (axes: number[]): number => Math.atan2(-axes[2], axes[0]);
+  const onLine = (at: number[], axes: number[]): number => {
+    let [best, score] = [-1, 3];
+    (arena.path_movers ?? []).forEach((p, i) => {
+      if (taken.has(`path:${i}`)) return;
+      for (const [x, y, deg] of p.bull ? [[p.bull.x, p.bull.y, NaN]] : (p.path!.length > 2 ? p.path! : Array.from({ length: 65 }, (_, k) => p.path![0].map((v, j) => v + ((p.path![1][j] - v) * k) / 64)))) {
+        const off = Number.isNaN(deg) ? 0 : 1 - Math.cos(yawOf(axes) - THREE.MathUtils.degToRad(deg));
+        const d = Math.hypot(x - at[0], y + at[2]) + off * 4;
+        if (d < score) [best, score] = [i, d];
+      }
+    });
+    return best;
+  };
   /** What each mover is in the arena, "wall:3", or null when it never moves there. */
   const bound = pack.movers.map((mv, self): string | null => {
-    if (mv.kind === 'chunk') return `chunk:${self}`;
     const find = (kind: string): string | null => {
       const free = (spots[kind] ?? []).map((s, i) => (taken.has(`${kind}:${i}`) ? { x: Infinity, y: Infinity } : s));
       const i = nearest(free, mv.at, reach[kind]);
       return i < 0 ? null : `${kind}:${i}`;
     };
+    if (OWN.has(mv.kind)) return (mv.spin && find('turn')) || `${mv.kind}:${self}`;
     const hit = find(mv.kind);
     if (hit) {
       if (mv.kind !== 'rotator') taken.add(hit);
       return hit;
+    }
+    if (mv.kind === 'wall' && arena.path_movers?.length) {
+      const i = onLine(mv.at, mv.axes);
+      if (i >= 0) {
+        taken.add(`path:${i}`);
+        spots.path[i] = { x: mv.at[0], y: -mv.at[2] };
+        pathTurn[i] = THREE.MathUtils.degToRad(arena.path_movers[i].rot_deg) - yawOf(mv.axes);
+        return `path:${i}`;
+      }
     }
     // washer and turnstile: several rings, each a MovingObstacle, that the sim turns as one
     return mv.kind === 'wall' ? find('rotator') : null;
@@ -591,10 +655,11 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
       const s = spots[kind][Number(i)];
       o = new THREE.Group();
       o.name = key;
-      o.position.set(s.x, kind === 'chunk' ? pack.movers[Number(i)].at[1] : 0, -s.y);
+      o.position.set(s.x, OWN.has(kind) ? pack.movers[Number(i)].at[1] : 0, -s.y);
       o.visible = kind !== 'chunk';
       group.add(o);
       carrier(links.slice(0, -1)).attach(o);
+      o.userData.home = o.position.clone();
       pivots.set(key, o);
     }
     return o;
@@ -608,8 +673,15 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
 
   const water: THREE.Mesh[] = [];
   const levers = new Map<string, Lever>();
+  const flash = new Map<string, Set<THREE.Vector4>>();
   const scrolls: { st: THREE.Vector4; speed: number[]; at: number[]; portal: number }[] = [];
   const doors = new Map<number, { wall: THREE.Vector4 | null; glow: THREE.Vector4 | null; own: THREE.Vector4 }>();
+  const gong = pack.movers.find((mv) => mv.swing)?.swing;
+  const struck = { at: -9, side: 1 };
+  const hitGong = (side: number): void => {
+    if (clock - struck.at >= 0.2) [struck.at, struck.side] = [clock, side];
+  };
+  const sways = pack.sways?.length || gong ? new Sways(pack.sways ?? [], (pack.sways ?? []).map((s) => (chainOf(s.chain).length ? carrier(chainOf(s.chain)) : null)), arena.solid_walls, gong ? [{ ...gong, hit: hitGong }] : []) : null;
   for (const g of pack.groups) {
     const geo = new THREE.BufferGeometry();
     let at = g.at;
@@ -627,7 +699,21 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
     const pm = pack.materials[g.mat];
     const sw = g.chain.map((k) => bound[k]).find((b) => b?.startsWith('switch:')) ?? undefined;
     const door = g.chain.map((k) => bound[k]).find((b) => b?.startsWith('portal:'));
-    const mat = materialFor(g.mat, g.sprite, sw ?? `${door ?? ''}${g.scroll ? `~${g.scroll}` : ''}`);
+    // a tile that lights up before it drops has a material of its own
+    const drops = /Flash$/.test(pm.shader) ? g.chain.map((k) => bound[k]).find((b) => b?.startsWith('tile:') || b?.startsWith('trap:')) : undefined;
+    const mat = materialFor(g.mat, g.sprite, sw ?? drops ?? `${door ?? ''}${g.scroll ? `~${g.scroll}` : ''}${g.sway ? '~sway' : ''}`);
+    if (g.sway && sways) {
+      const n = geo.getAttribute('normal').array;
+      geo.setAttribute('sway', new THREE.BufferAttribute(Uint8Array.from({ length: g.verts }, (_, i) => n[i * 4 + 3]), 1));
+      mat.defines.SWAY = sways.count;
+      Object.assign(mat.uniforms, sways.uniforms);
+    }
+    if (drops) {
+      const [r, gr, b] = pm.colors._FlashColor ?? [0, 0, 0];
+      const c = mat.uniforms.flashColor.value as THREE.Vector4;
+      c.set(r, gr, b, 0);
+      flash.set(drops, (flash.get(drops) ?? new Set()).add(c));
+    }
     if (g.scroll) {
       const from = g.scroll[2] ? [Math.random(), Math.random()] : [0, 0]; // ScrollingUV.randomizeOffset
       const move = { st: mat.uniforms.mainST.value as THREE.Vector4, speed: g.scroll, at: from, portal: door ? Number(door.split(':')[1]) : -1 };
@@ -654,6 +740,15 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
       Object.assign(mat, { map: mat.uniforms.mainTex.value });
       mesh.customDepthMaterial = dm;
       owned.push(dm);
+    }
+    if (g.sway && sways && mesh.castShadow) {
+      const dm = (mesh.customDepthMaterial ??= new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })) as THREE.MeshDepthMaterial;
+      dm.onBeforeCompile = (s) => {
+        Object.assign(s.uniforms, sways.uniforms);
+        s.vertexShader = `#define SWAY ${sways.count}\n${SWAY_VERT}\n${s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = swayed(position);')}`;
+      };
+      dm.customProgramCacheKey = () => `sway${sways.count}`;
+      if (!owned.includes(dm)) owned.push(dm);
     }
     // Unity draws opaque, then cut-out, then blended things; sprites on the floor go by sorting order
     mesh.renderOrder = g.order + (mat.transparent ? 1 : 0);
@@ -683,7 +778,14 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
         continue;
       }
     }
-    if (home !== group) home.attach(mesh);
+    if (home !== group) {
+      let on = home;
+      if (/ManholeLid/.test(pm.name) && home.name.includes('manhole:')) {
+        // the lid turns over about its own middle, the rim stays
+        on = home.userData.lid ??= home.add(new THREE.Group()).children.at(-1);
+      }
+      on.attach(mesh);
+    }
     else mesh.matrixAutoUpdate = false; // it never moves
   }
   group.matrixAutoUpdate = false;
@@ -696,7 +798,7 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
   group.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || water.includes(o) || !(o.material as THREE.Material).depthWrite) return;
     let drops = false;
-    o.traverseAncestors((a) => { drops ||= a.name.includes('tile:'); });
+    o.traverseAncestors((a) => { drops ||= /tile:|trap:/.test(a.name); });
     if (!drops && top(o, 'min') >= level) return;
     o.layers.enable(UNDER_WATER);
     const own = o.material as THREE.ShaderMaterial;
@@ -805,9 +907,51 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
     return new THREE.Vector4(c.x * k, c.y * k, c.z * k, 1);
   };
   let target: THREE.WebGLRenderTarget | null = null;
+  // Parts that turn by themselves, just to look at
+  let clock = 0;
+  const portalPivots = byIndex('portal', arena.teleportals?.length ?? 0);
+  const turning = pack.movers.flatMap((mv, i): ((dt: number, floors?: readonly { vx?: number; vy?: number }[]) => void)[] => {
+    const o = bound[i] === `${mv.kind}:${i}` ? byIndex(mv.kind, i + 1)[i] : null;
+    if (!o?.parent) return [];
+    const about = (v: ArrayLike<number>, at = 0): THREE.Vector3 => new THREE.Vector3(v[at], v[at + 1], v[at + 2]).normalize();
+    if (mv.spin) {
+      const [axis, speed] = [about(mv.spin.axis), THREE.MathUtils.degToRad(mv.spin.speed)];
+      return [() => void o.quaternion.setFromAxisAngle(axis, (clock * speed) % (2 * Math.PI))];
+    }
+    if (mv.roll) {
+      const [r, axis, on] = [mv.roll, about(mv.roll.axis), nearest(spots.floor, mv.roll.floor, 3)];
+      const wu = 1.7556; // Unity units per arena unit
+      return [(dt, floors) => {
+        const f = floors?.[on];
+        if (f) o.rotateOnAxis(axis, THREE.MathUtils.degToRad(r.factor * dt * wu * ((f.vx ?? 0) * r.right[0] - (f.vy ?? 0) * r.right[2])));
+      }];
+    }
+    if (mv.swing) {
+      const [w, axis] = [mv.swing, about(mv.swing.axis)];
+      return [() => {
+        const i = (clock - struck.at) * 60;
+        const [a, b] = [w.deg[Math.floor(i)] ?? 0, w.deg[Math.floor(i) + 1] ?? 0];
+        o.quaternion.setFromAxisAngle(axis, THREE.MathUtils.degToRad((a + (b - a) * (i % 1)) * struck.side));
+      }];
+    }
+    if (mv.wobble) {
+      const [w, phase, q] = [mv.wobble, Math.random(), new THREE.Quaternion()];
+      return [() => {
+        o.quaternion.identity();
+        for (const k of [1, 0, 2]) {
+          // Quaternion.Euler: y, x, z from the outside in
+          const [t, p] = [clock * w.speed, (phase + 0.3 * k) * 2 * Math.PI];
+          const deg = (w.size[k] * (Math.sin(t + p) + 0.5 * Math.sin(t * 2.3 + p))) / 1.5;
+          o.quaternion.multiply(q.setFromAxisAngle(about(mv.axes, k * 3), THREE.MathUtils.degToRad(deg)));
+        }
+      }];
+    }
+    return [];
+  });
   const size = new THREE.Vector2();
   return {
     group,
+    sways,
     background: new THREE.Color().setRGB(fogColor[0], fogColor[1], fogColor[2], THREE.SRGBColorSpace),
     sunDir,
     lights,
@@ -817,8 +961,16 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
     movingWallMeshes,
     switchMeshes,
     rotatorPivots: byIndex('rotator', arena.rotators?.length ?? 0),
+    turnPivots: byIndex('turn', arena.turntables?.length ?? 0),
     floorPivots: byIndex('floor', arena.moving_floors?.length ?? 0),
     tilePivots: byIndex('tile', arena.falling?.tiles.length ?? 0),
+    trapPivots: byIndex('trap', arena.trap_floors?.length ?? 0),
+    pathPivots: byIndex('path', arena.path_movers?.length ?? 0).map((o, i) => Object.assign(o, { userData: { turn: pathTurn[i] ?? 0 } })),
+    sinkPivots: byIndex('sink', arena.sink_floors?.length ?? 0),
+    manholePivots: byIndex('manhole', arena.manholes?.length ?? 0),
+    flashTile(kind, i, amount) {
+      flash.get(`${kind}:${i}`)?.forEach((c) => (c.w = amount));
+    },
     water,
     poseSwitch(i, on, t, color) {
       const l = levers.get(`switch:${i}`);
@@ -861,7 +1013,10 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
     mend(id) {
       chunks.get(id)?.forEach(putBack);
     },
-    animate(dt) {
+    animate(dt, floors) {
+      clock += dt;
+      sways?.update(dt);
+      for (const turn of turning) turn(dt, floors);
       for (const c of [...flying]) flyOn(c, dt);
       for (const d of flashes.values()) d.left = Math.max(0, d.left - dt);
       for (const q of scrolls) {
@@ -880,7 +1035,8 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
       }
     },
     flashPortal(x, z, c) {
-      const i = nearest(spots.portal, [x, 0, z], 3);
+      const now = portalPivots.map((o) => o.getWorldPosition(new THREE.Vector3())).map((v) => ({ x: v.x, y: -v.z }));
+      const i = nearest(now, [x, 0, z], 3);
       if (i >= 0) flashes.set(i, { left: 0.5, color: new THREE.Vector4(c[0], c[1], c[2], 1) });
     },
     poseBoundary(rect, alert, dt) {

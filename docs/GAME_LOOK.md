@@ -5,17 +5,18 @@ sound effects. None of that is in this repo and must never be committed or share
 Boomerang Fu. Without it the viewer falls back to its simpler hand-made look and is silent. How the game plays is the same either way.
 
 ```bash
-uv run --no-project scripts/extract/visuals.py      # 37 maps, about half a minute
-uv run --no-project scripts/extract/characters.py   # the 12 base characters
+uv run --no-project scripts/extract/visuals.py      # every map you own (79 with all DLC), about a minute
+uv run --no-project scripts/extract/characters.py   # the characters you own (24 with all DLC)
 uv run --no-project scripts/extract/hats.py         # their hats
 uv run --no-project scripts/extract/effects.py      # particle effects and the boomerang
-uv run --no-project --with numpy --with soundfile scripts/extract/sounds.py   # 111 sounds and 8 songs, about a minute (Windows only)
+uv run --no-project --with numpy --with soundfile scripts/extract/sounds.py   # 131 sounds and 8 songs, about a minute (Windows only)
 uv run --no-project scripts/extract/ui.py           # the game's typeface, wording and pictures for the start, score and win screens
 ```
 
 - The result goes to `~/.bfu/visuals` (`BFU_VISUALS` overrides it); `--game DIR` if Steam is not in the usual place.
 - `scripts/playtest_server.py` and the Vite dev server serve that folder as `/visuals/`. Reload the page after exporting.
-- DLC maps and DLC characters are not exported; they keep the hand-made look.
+- The scripts ask Steam which DLC you own (so keep it running) and read only that, like the game itself. Maps and
+  characters of a pack you do not own keep the hand-made look. After buying one, run them all again.
 - `viewer/compare.html` (dev server only) renders maps, actions and effects to pictures for comparing with screenshots.
 
 | Exported file | Read by |
@@ -27,6 +28,14 @@ uv run --no-project scripts/extract/ui.py           # the game's typeface, wordi
 | `ui/*` | `viewer/src/roundScreens.ts` |
 
 Not shown yet: the random night version of maps, and the grenade model of explosive boomerangs.
+
+## Things that move
+
+- Falling floors and trap tiles flash white before they drop (`gameLook.ts`; timing from the simulator).
+- Plants and trees lean when a boomerang, blade, dash or blast hits them or someone brushes past (`sway.ts`, the
+  game's WobblyObstacle). A gong (Clouds, Island) swings and rings; trams ring their bell at the crossing.
+- Sections that turn (Turn Teleportals), rollers, clouds and lids follow the simulator or, when only decoration, the clock.
+- A picture that fails to load is asked for again up to five times (`picture.ts`), while the map stays covered.
 
 ## Sound
 
@@ -70,8 +79,8 @@ the browser. `botmatch.ts` acts on it: **Fight!**, **Play in real game**, or **R
   at three window sizes and fails on highlights that do not fit, text that is cut off, pages that stop, and keys that do not arrive.
 - Nothing may stop the page: a new map is compiled side by side and first used in small steps (`ArenaRenderer3D.warmUp`).
 - The bots offered first are the entries named `Name: bot` in `~/.bfu/bots.json`, those in `submissions/`, and Mickbot.
-- `ui.py` exports the game's pictures of its 36 maps. Without them, and for the maps of the two packs, `mapPicture.ts` draws
-  one from `data/arenas/`. Maps from packs are for the sim only: the real game needs to own them.
+- `ui.py` exports the game's pictures of the maps you own. Without them `mapPicture.ts` draws one from `data/arenas/`. Everyone
+  can play the maps of the packs in the sim; **Play in real game** offers those whose picture is there.
 
 ## Start, score and win screens
 

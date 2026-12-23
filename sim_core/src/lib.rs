@@ -1,4 +1,5 @@
 mod bots;
+mod city;
 mod config;
 mod geom;
 mod movers;
@@ -291,6 +292,10 @@ impl SimCore {
             pd.set_item("frozen_s", if p.pw.ice.frozen { (7.0 - p.pw.ice.freeze_timer).max(0.0) } else { 0.0 })?;
             pd.set_item("on_fire", p.is_on_fire)?;
             pd.set_item("disguised", p.is_disguised)?;
+            if p.in_manhole() {
+                // [1 going down / 2 coming up, seconds, which one]
+                pd.set_item("manhole", (p.manhole, p.manhole_timer, p.manhole_id))?;
+            }
             players_list.append(pd)?;
         }
         frame.set_item("players", players_list)?;
@@ -355,9 +360,34 @@ impl SimCore {
                 d.set_item("move_percent", st.move_percent)?;
                 d.set_item("vx", st.vel.0)?;
                 d.set_item("vy", st.vel.1)?;
+                if f.reactive.is_some() {
+                    d.set_item("state", format!("{:?}", st.phase))?;
+                }
                 l.append(d)?;
             }
             frame.set_item("moving_floors", l)?;
+        }
+        if !self.world.paths.is_empty() {
+            let l = PyList::empty(py);
+            for (p, st) in self.world.arena.path_movers.iter().zip(&self.world.paths) {
+                let d = PyDict::new(py);
+                d.set_item("wall_index", p.wall_index)?;
+                d.set_item("x", st.x)?;
+                d.set_item("y", st.y)?;
+                d.set_item("angle", (st.rot - p.rot_deg).to_radians())?;
+                d.set_item("vx", st.vel.0)?;
+                d.set_item("vy", st.vel.1)?;
+                l.append(d)?;
+            }
+            frame.set_item("path_movers", l)?;
+        }
+        if !self.world.turntables.is_empty() {
+            // AutoRotate.angle in degrees: 0 is the pose the scene is drawn in
+            frame.set_item("turntables", self.world.turntables.clone())?;
+        }
+        if !self.world.traps.is_empty() {
+            let l: Vec<(u8, f32)> = self.world.traps.iter().map(|t| (t.phase as u8, t.timer)).collect();
+            frame.set_item("trap_floors", l)?;
         }
         if !self.world.falling.tiles.is_empty() {
             let l: Vec<(u8, f32)> = self.world.falling.tiles.iter().map(|&(p, t)| (p as u8, t)).collect();
@@ -953,6 +983,8 @@ impl SimCore {
                 "fall_duration" => p.fall_duration = v.extract()?,
                 "falls_saved" => p.falls_saved = v.extract()?,
                 "killer" => p.killer = v.extract()?,
+                "manhole" => (p.manhole, p.manhole_id, p.manhole_timer) = v.extract()?,
+                "manhole_draw" => p.manhole_draw = v.extract()?,
                 "floor" => p.floor = u8::try_from(v.extract::<i32>()?).ok(),
                 "killer_timer" => p.killer_timer = v.extract()?,
                 "phasing_wall" => p.phasing_wall = v.extract()?,
@@ -1777,6 +1809,15 @@ impl SimCore {
         }
     }
 
+    /// Load the turntables: AutoRotate.angle of each, degrees.
+    fn debug_set_turntables(&mut self, angles: Vec<f32>) {
+        if angles.len() == self.world.turntables.len() {
+            self.world.turntables = angles;
+            self.world.floors_stale = true;
+            self.world.sync_floors();
+        }
+    }
+
     /// Load one moving floor. `pose`, `start`, `target` = [x, y, degrees].
     #[allow(clippy::too_many_arguments)]
     fn debug_set_floor(&mut self, i: usize, pose: [f32; 3], pos_index: usize, start: [f32; 3], target: [f32; 3], move_percent: f32, move_dur: f32, new_move_dur: f32, vel: (f32, f32)) {
@@ -1787,6 +1828,53 @@ impl SimCore {
             (st.move_percent, st.move_dur, st.new_move_dur, st.vel, st.moving) = (move_percent, move_dur, new_move_dur, vel, true);
             self.world.floors_stale = true;
             self.world.sync_floors();
+        }
+    }
+
+    /// The waiting state of a floor that a switch moves, after debug_set_floor. `since`: seconds since its toggle.
+    #[pyo3(signature = (i, state, reverse, springing_back, since, owner=None))]
+    fn debug_set_floor_switch(&mut self, i: usize, state: usize, reverse: bool, springing_back: bool, since: f32, owner: Option<u8>) {
+        use crate::state::WallPhase;
+        if i < self.world.floors.len() {
+            let st = &mut self.world.floors[i];
+            st.phase = [WallPhase::Static, WallPhase::Moving, WallPhase::PreMoving, WallPhase::SpringPausing][state.min(3)];
+            (st.reverse, st.springing_back, st.phase_timer, st.owner) = (reverse, springing_back, self.world.keeper_time - since, owner);
+        }
+    }
+
+    /// A tram, cart or bull: pose, how far along, velocity, and for the bull (speedSlowdown, targetTurn, desiredTurn, turnVelocity, directionTimer).
+    #[pyo3(signature = (i, pose, t, vel, bull=None))]
+    fn debug_set_path_mover(&mut self, i: usize, pose: [f32; 3], t: f32, vel: (f32, f32), bull: Option<[f32; 5]>) {
+        if i < self.world.paths.len() {
+            let st = &mut self.world.paths[i];
+            ([st.x, st.y, st.rot], st.t, st.vel) = (pose, t, vel);
+            if let Some(b) = bull {
+                [st.slow, st.turn, st.want, st.turn_vel, st.dir_timer] = b;
+            }
+            self.world.place_paths(false);
+        }
+    }
+
+    /// The turn the bull draws at its next change of direction.
+    fn debug_set_bull_draw(&mut self, i: usize, want: f32) {
+        if i < self.world.paths.len() {
+            self.world.paths[i].draw = Some(want);
+        }
+    }
+
+    /// Trap floors as (phase 0 Idle / 1 Warning / 2 Falling / 3 Respawning / 4 Rising, timer, solid).
+    fn debug_set_trap_floors(&mut self, tiles: Vec<(u8, f32, bool)>) {
+        use crate::city::{TrapPhase, TrapState};
+        for (t, (ph, timer, solid)) in tiles.into_iter().enumerate().take(self.world.traps.len()) {
+            let phase = [TrapPhase::Idle, TrapPhase::Warning, TrapPhase::Falling, TrapPhase::Respawning, TrapPhase::Rising][ph.min(4) as usize];
+            self.world.set_trap(t, TrapState { phase, timer, solid });
+        }
+    }
+
+    /// Seconds since each manhole was last gone into and come out of.
+    fn debug_set_manholes(&mut self, since: Vec<(f32, f32)>) {
+        for (c, (a, b)) in self.world.manhole_clock.iter_mut().zip(since) {
+            *c = (self.world.keeper_time - a, self.world.keeper_time - b);
         }
     }
 
@@ -1814,6 +1902,7 @@ impl SimCore {
     /// Which moving floors each player touched one step before the loaded state: `prev` = where they were.
     fn debug_seed_floor_touch(&mut self, prev: Vec<Option<(f32, f32)>>) {
         self.world.seed_floor_touch(&prev);
+        self.world.seed_trap_touch(&prev);
     }
 
     fn debug_set_boomerang_floor(&mut self, slot: usize, floor: i32) {

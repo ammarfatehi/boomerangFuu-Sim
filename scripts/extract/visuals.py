@@ -9,7 +9,7 @@ so the viewer can draw the maps as the game does.
 
 The result is the game's own artwork: it stays on this machine, outside the repo, and must not be
 committed or shared. Without it the viewer falls back to its own drawings. Maps from DLC you do not own are
-not read: they are listed in the game's level list with the DLC they need, and are skipped here.
+not read (owned.py asks Steam).
 
 One pack per arena:
   <arena>.json  materials, sun, fog, and "groups": triangles that share a material and move together
@@ -25,6 +25,7 @@ import json
 import math
 import re
 import sys
+import zlib
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -38,9 +39,10 @@ D = 1.7556  # world units per player diameter
 # Components whose object moves on its own; everything below such an object moves with it.
 MOVERS = {
     "MovingObstacle": "wall", "MovingObstacleButter": "wall", "MovingObstacleBezier": "wall", "MovingObstacleCycling": "wall",
-    "MovingObstacleRotating": "rotator", "MovingObstacleRollingPin": "wall", "RotatingObstacleController": "rotator",
-    "MovingFloor": "floor", "MovingFloorReactive": "floor", "MovingFloorAnimationCurve": "floor", "MovingFloorRollingPin": "floor",
-    "FallingFloor": "tile", "DestructableObstacle": "prop", "Debris3D": "chunk", "Switch": "switch", "Teleportal": "portal", "Manhole": "manhole",
+    "MovingObstacleBull": "wall", "MovingObstacleRotating": "rotator", "MovingObstacleRollingPin": "wall", "RotatingObstacleController": "rotator",
+    "MovingFloor": "floor", "MovingFloorReactive": "floor", "MovingFloorAnimationCurve": "floor",
+    "FallingFloor": "tile", "TrapFloor": "trap", "SinkWhenStoodOn": "sink", "DestructableObstacle": "prop", "Debris3D": "chunk", "Switch": "switch", "Teleportal": "portal", "Manhole": "manhole",
+    "AutoRotate": "spin", "WobbleGround": "wobble", "MovingFloorRollingPin.roller": "roll", "AnimatedObstacle.part": "swing",
 }
 PROP_FX = {11: "LeafBurst", 15: "CrateSmash", 39: "ChairSmash"}  # PFXType
 FLY = ("speed", "speedZ", "gravityMod", "bounciness", "floorThreshold", "speedLimit", "spinSpeedStart", "spinSpeedBounce", "lifetimeDuration", "vanishDuration")
@@ -60,6 +62,33 @@ def local_matrix(t: Any) -> np.ndarray:
     m[:3, :3] = quat_mat(t.m_LocalRotation) * np.array([s.x, s.y, s.z])
     m[:3, 3] = [p.x, p.y, p.z]
     return m
+
+
+def vec(v: Any) -> np.ndarray:
+    return np.array([v["x"], v["y"], v["z"]] if isinstance(v, dict) else [v.x, v.y, v.z], dtype=float)
+
+
+def euler_mat(x: float, y: float, z: float) -> np.ndarray:
+    """Quaternion.Euler: about z, then x, then y."""
+    def turn(a: float, i: int, j: int) -> np.ndarray:
+        m, a = np.eye(3), math.radians(a)
+        m[i, i] = m[j, j] = math.cos(a)
+        m[i, j], m[j, i] = -math.sin(a), math.sin(a)
+        return m
+    return turn(y, 2, 0) @ turn(x, 1, 2) @ turn(z, 0, 1)
+
+
+def spin_axis(f: dict[str, Any], local: np.ndarray) -> np.ndarray | None:
+    """AutoRotate: what it turns about in its parent's axes. It counts up one of three Euler angles."""
+    ways = [k for k in "XYZ" if f.get(f"rotate{k}")]
+    if len(ways) != 1:
+        return None
+    r = local / np.linalg.norm(local, axis=0)
+    ex, ey = math.asin(max(-1.0, min(1.0, -r[1, 2]))), math.atan2(r[0, 2], r[2, 2])
+    if ways == ["Y"]:
+        return np.array([0.0, 1.0, 0.0])
+    # Euler angles are applied z, x, y: the later ones carry the axis along
+    return euler_mat(0, math.degrees(ey), 0)[:, 0] if ways == ["X"] else euler_mat(math.degrees(ex), math.degrees(ey), 0)[:, 2]
 
 
 def rgba(c: Any) -> list[float]:
@@ -162,7 +191,7 @@ class Pack:
         self.M = np.array([[c, -s, 0.0, -(c * cx - s * cy)], [0.0, 0.0, -1.0 / D, 0.0], [-s, -c, 0.0, s * cx + c * cy], [0, 0, 0, 1.0]])
         self.groups: dict[tuple, dict[str, Any]] = {}
 
-    def add(self, key: tuple, world: np.ndarray, arrays: tuple, tri: np.ndarray, tint: list[float] | None = None) -> None:
+    def add(self, key: tuple, world: np.ndarray, arrays: tuple, tri: np.ndarray, sway: int, tint: list[float] | None = None) -> None:
         pos, nor, uv, col, _ = arrays
         used, inv = np.unique(tri, return_inverse=True)
         if not len(used):
@@ -176,11 +205,12 @@ class Pack:
         t = inv.reshape(-1, 3)
         if np.linalg.det(world[:3, :3]) > 0:  # the viewer frame is a mirror image of Unity's
             t = t[:, ::-1]
-        g = self.groups.setdefault(key, {"p": [], "n": [], "u": [], "c": [], "i": [], "count": 0})
+        g = self.groups.setdefault(key, {"p": [], "n": [], "s": [], "u": [], "c": [], "i": [], "count": 0})
         g["i"].append(t + g["count"])
         g["count"] += len(used)
         g["p"].append(p)
         g["n"].append(nn)
+        g["s"].append(np.full((len(used), 1), sway, "i1"))
         g["u"].append(uv[used])
         g["c"].append(c)
 
@@ -197,6 +227,27 @@ def level_files(data: Path) -> dict[str, int]:
                 out[Path(s).stem.lower()] = i
             return out
     raise SystemExit("no scene list in globalgamemanagers")
+
+
+def swing_of(anim: Any, trs: dict[int, Any]) -> list[tuple[int, list[float]]]:
+    """The gong's "Hit" clip: for each part, how far it swings about its own x axis (degrees, 60 a second).
+    "HitBack" is the same the other way round."""
+    from characters import sample_clip
+
+    paths: dict[int, int] = {}
+
+    def walk(t: Any, path: str) -> None:
+        for c in t.m_Children:
+            n = trs[c.m_PathID].m_GameObject.read().m_Name
+            paths[zlib.crc32(f"{path}{n}".encode())] = c.m_PathID
+            walk(trs[c.m_PathID], f"{path}{n}/")
+
+    walk(anim.m_GameObject.read().m_Transform.read(), "")
+    clip = next((c for c in anim.m_Controller.read().m_AnimationClips if c.read().m_Name.endswith("_Hit")), None)
+    if clip is None:
+        return []
+    _, _, tracks = sample_clip(clip.deref().read_typetree(), paths)
+    return [(node, [round(math.degrees(2 * math.atan2(q[0], q[3])), 2) for q in v]) for node, what, v in tracks if what == 1]
 
 
 def extract(args: tuple[str, int, str, str, str]) -> str:
@@ -225,6 +276,14 @@ def extract(args: tuple[str, int, str, str, str]) -> str:
     for pid, (name, fields) in script.items():
         go = objs[pid].read(check_read=False).m_GameObject.m_PathID
         cls_of_go.setdefault(go, []).append((name, fields))
+    for go, found in list(cls_of_go.items()):
+        for name, f in list(found):
+            roller = trs.get((f.get("roller") or {}).get("m_PathID")) if name == "MovingFloorRollingPin" else None
+            if roller is not None:
+                cls_of_go.setdefault(roller.m_GameObject.m_PathID, []).append((f"{name}.roller", {**f, "on": tr_of_go[go]}))
+            if name == "AnimatedObstacle" and (f.get("anim") or {}).get("m_PathID") in objs:
+                for node, deg in swing_of(objs[f["anim"]["m_PathID"]].read(), trs):
+                    cls_of_go.setdefault(trs[node].m_GameObject.m_PathID, []).append(("AnimatedObstacle.part", {"deg": deg, "on": tr_of_go[go]}))
     night = {f["lightingRigNight"]["m_PathID"] for _, f in script.values() if isinstance(f.get("lightingRigNight"), dict)}
 
     def visit(i: int) -> None:
@@ -242,9 +301,35 @@ def extract(args: tuple[str, int, str, str, str]) -> str:
             world[i], active[i], chain[i] = local_matrix(t), True, ()
         go = gos[go_id]
         active[i] = active[i] and bool(go.m_IsActive) and go_id not in night
-        for name, fields in cls_of_go.get(go_id, []):
+        for name, fields in list({n: (n, f) for n, f in reversed(cls_of_go.get(go_id, []))}.values())[::-1]:
             if name in MOVERS and active[i]:
                 m, more = pack.M @ world[i], {}
+                hand = np.sign(np.linalg.det(m[:3, :3]))  # a mirrored frame turns the other way round
+                if name == "AutoRotate":
+                    axis = spin_axis(fields, local_matrix(t)[:3, :3])
+                    if axis is None:
+                        continue
+                    up = pack.M[:3, :3] @ (world[parent][:3, :3] if parent in world else np.eye(3))
+                    axis = up @ axis * np.sign(np.linalg.det(up))
+                    more["spin"] = {"axis": [round(float(v), 5) for v in axis / np.linalg.norm(axis)], "speed": fields["speed"]}
+                elif name == "WobbleGround":
+                    more["wobble"] = {"size": [round(float(v), 4) for v in vec(fields["wobbleAmplitude"]) * hand], "speed": fields["wobbleSpeed"]}
+                elif name == "AnimatedObstacle.part":
+                    visit(fields["on"])
+                    at, up = pack.M @ world[fields["on"]][:, 3], pack.M[:3, :3] @ world[fields["on"]][:3, 1]
+                    axis = m[:3, 0] * hand
+                    more["swing"] = {"axis": [round(float(v), 5) for v in axis / np.linalg.norm(axis)], "deg": fields["deg"],
+                                     "from": [round(float(v), 4) for v in at], "up": [round(float(v), 4) for v in up / np.linalg.norm(up)]}
+                elif name == "MovingFloorRollingPin.roller":
+                    floor = objs.get((fields.get("pairedMovingFloor") or {}).get("m_PathID"))
+                    if floor is None:
+                        continue
+                    ftr = tr_of_go[floor.read(check_read=False).m_GameObject.m_PathID]
+                    for q in (ftr, fields["on"]):
+                        visit(q)
+                    axis, right = m[:3, 2] * hand, pack.M[:3, :3] @ world[fields["on"]][:3, 0]
+                    more["roll"] = {"axis": [round(float(v), 5) for v in axis / np.linalg.norm(axis)], "right": [round(float(v), 5) for v in right / np.linalg.norm(right)],
+                                    "factor": fields["spinFactor"], "floor": [round(float(v), 4) for v in (pack.M @ world[ftr])[:3, 3]]}
                 if name == "Debris3D":  # a piece that is hidden until its crate or pot breaks, turning about its `debris` child
                     child = trs.get((fields.get("debris") or {}).get("m_PathID"))
                     if child is not None and child.m_Father.m_PathID == i:
@@ -259,6 +344,45 @@ def extract(args: tuple[str, int, str, str, str]) -> str:
 
     for i in trs:
         visit(i)
+
+    # WobblyObstacle: plants, poles and trees that lean when something hits them, everything below `root` about it.
+    # `rest` is where the spring that pulls it upright sits, from the root; `at` its collider's place.
+    sways: list[dict[str, Any]] = []
+    leans: dict[int, int] = {}
+    pts = lambda q: [round(float(v), 5) for v in (pack.M @ world[q])[:3, 3]]  # noqa: E731
+    brushed = {f["wobblyObstacle"]["m_PathID"]: pid for pid, (n, f) in script.items() if n == "ShrubWobbleCollider" and f.get("wobblyObstacle")}
+    for pid, (n, f) in script.items():
+        if n != "WobblyObstacle" or not f:
+            continue
+        ti, root = tr_of_go[objs[pid].read(check_read=False).m_GameObject.m_PathID], f["root"]["m_PathID"]
+        rb = objs.get(f["spring"]["m_PathID"])
+        if root not in trs or rb is None or not active[ti] or len(sways) == 127:
+            continue
+        rb = rb.read()
+        spring = tr_of_go[rb.m_GameObject.m_PathID]
+        if not trs[spring].m_Children:
+            continue
+        home = pts(trs[spring].m_Children[0].m_PathID)
+        up = (pack.M @ world[ti])[:3, 1]
+        e = {"chain": list(chain[root]), "root": pts(root), "rest": [round(a - b, 5) for a, b in zip(home, pts(root))], "at": pts(ti),
+             "mass": rb.m_Mass, "damp": getattr(rb, "m_LinearDamping", None) or getattr(rb, "m_Drag", 0.0), "drag": f["drag"], "pull": f["springForce"],
+             "reach": f["maxSpringDistance"], "give": f["inputForceModifier"]}
+        if f["restrictSpringToYAxis"]:
+            e["along"] = [round(float(v), 5) for v in up / np.linalg.norm(up)]
+        if pid in brushed:
+            go = objs[brushed[pid]].read(check_read=False).m_GameObject.m_PathID
+            col = next((o.read() for o in objs.values() if o.type.name == "CircleCollider2D" and o.read().m_GameObject.m_PathID == go), None)
+            if col is not None and col.m_Enabled and active[tr_of_go[go]]:
+                e["brush"] = [*pts(tr_of_go[go]), round(float(col.m_Radius * np.linalg.norm(world[tr_of_go[go]][:3, 0]) / D), 4)]
+        sways.append(e)
+        leans[root] = len(sways)
+
+    def sway_of(i: int) -> int:
+        while i in trs:
+            if i in leans:
+                return leans[i]
+            i = trs[i].m_Father.m_PathID
+        return 0
 
     mats: list[dict[str, Any]] = []
     mat_ids: dict[Any, int] = {}
@@ -322,7 +446,7 @@ def extract(args: tuple[str, int, str, str, str]) -> str:
                 mid = mat_id(r.m_Materials[0], tex)
                 if mid is not None:
                     for tri in arrays[4]:
-                        pack.add((chain[ti], part, mid, 1, *flags), w, arrays, tri, rgba(r.m_Color))
+                        pack.add((chain[ti], part, mid, 1, *flags), w, arrays, tri, 0, rgba(r.m_Color))
                 continue
             if go_id in plants:
                 filters[go_id], flags = plants[go_id], (1, *flags[1:])
@@ -343,7 +467,7 @@ def extract(args: tuple[str, int, str, str, str]) -> str:
             for k, mptr in enumerate(r.m_Materials):
                 mid = mat_id(mptr)
                 if mid is not None and subs:
-                    pack.add((chain[ti], part, mid, 0, *flags), w, arrays, subs[min(first + k, len(subs) - 1)])
+                    pack.add((chain[ti], part, mid, 0, *flags), w, arrays, subs[min(first + k, len(subs) - 1)], sway_of(ti))
         except Exception as exc:  # noqa: BLE001
             print(f"  {scene}: {kind} {name}: {exc!r}", file=sys.stderr)
 
@@ -370,18 +494,18 @@ def extract(args: tuple[str, int, str, str, str]) -> str:
     for (ch, part, mid, sprite, cast, recv, sort, scroll), g in order:
         p = np.concatenate(g["p"]).astype("<f4")
         n = np.round(np.concatenate(g["n"]) * 127).astype("i1")
-        n = np.hstack([n, np.zeros((len(n), 1), "i1")])
+        n = np.hstack([n, np.concatenate(g["s"])])  # the spare byte says which swaying thing it belongs to, from 1
         u = np.concatenate(g["u"]).astype("<f4")
         c = np.round(np.clip(np.concatenate(g["c"]), 0, 1) * 255).astype("u1")
         i = np.concatenate(g["i"]).astype("<u4").reshape(-1)
-        entry = {"mat": mid, "chain": list(ch), "part": part, "sprite": sprite, "cast": cast, "recv": recv, "order": sort,
+        entry = {"mat": mid, "chain": list(ch), "part": part, "sprite": sprite, **({"sway": 1} if n[:, 3].any() else {}), "cast": cast, "recv": recv, "order": sort,
                  "verts": len(p), "tris": len(i) // 3, "at": len(blob), **({"scroll": list(scroll)} if scroll else {})}
         for a in (p, n, u, c, i):
             blob += a.tobytes()
         groups.append(entry)
     to_viewer = [round(float(v), 7) for v in pack.M[:3].reshape(-1)]
     doc = {"version": 1, "scene": scene, "sun": sun, "lights": lights, "level_colors": colors, "fog": {"on": bool(rs.get("m_Fog")), "color": col(rs["m_FogColor"]) if rs else None},
-           "cloud": bool(lvl.get("isCloudLevel")), "hide_bounds": bool(lvl.get("hideBounds")), "to_viewer": to_viewer, "materials": mats, "movers": movers,
+           "cloud": bool(lvl.get("isCloudLevel")), "hide_bounds": bool(lvl.get("hideBounds")), "to_viewer": to_viewer, "materials": mats, "movers": movers, "sways": sways,
            "parts": [{"chain": list(k[0]), "part": k[1], **v} for k, v in pivots.items()], "groups": groups}
     name = Path(arena_path).stem
     (out / f"{name}.dat").write_bytes(bytes(blob))
@@ -389,7 +513,8 @@ def extract(args: tuple[str, int, str, str, str]) -> str:
     return f"{scene} -> {name}: {len(groups)} groups, {sum(g['tris'] for g in groups)} triangles, {len(mats)} materials, {len(blob) / 1e6:.1f} MB"
 
 
-FIELDS_OF = ("Level", "LevelTutorial", "ScrollingUV", "Switch", "Plant", "Debris3D", "DestructableObstacle")
+FIELDS_OF = ("WobblyObstacle", "ShrubWobbleCollider", "AutoRotate", "WobbleGround", "MovingFloorRollingPin", "AnimatedObstacle", "Level", "LevelTutorial", "ScrollingUV", "Switch", "Plant", "Debris3D",
+             "DestructableObstacle")
 
 
 def scripts(level_file: Any, data: Path, want: tuple[str, ...] = FIELDS_OF) -> dict[int, tuple[str, dict[str, Any]]]:
@@ -437,8 +562,10 @@ def common(game: str, out_dir: str) -> str:
 
 
 def main() -> int:
+    from owned import owned_arenas
+
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("levels", nargs="*", help="arena ids or scene names (default: every map without DLC)")
+    ap.add_argument("levels", nargs="*", help="arena ids or scene names (default: every map you own)")
     ap.add_argument("--game", default=next((g for g in GAMES if Path(g).is_dir()), GAMES[0]))
     ap.add_argument("--out", default=str(Path.home() / ".bfu" / "visuals"))
     ap.add_argument("--jobs", type=int, default=6)
@@ -448,12 +575,11 @@ def main() -> int:
         raise SystemExit(f"no game at {a.game}; pass --game")
     index = level_files(data)
     want = {w.lower() for w in a.levels}
-    jobs = []
+    jobs, mine = [], owned_arenas(a.game)
     for f in sorted((REPO / "data" / "arenas").glob("*.json")):
         arena = json.loads(f.read_text(encoding="utf-8"))
         scene = Path(str(arena.get("source_scene") or "")).stem.lower()
-        # the base game's scenes come first in the build; DLC scenes start at LevelBigRaft
-        if scene not in index or index[scene] >= index.get("levelbigraft", 1 << 30):
+        if scene not in index or f.stem not in mine:
             continue
         if want and not want & {f.stem, scene}:
             continue

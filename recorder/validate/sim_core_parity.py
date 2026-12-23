@@ -157,6 +157,8 @@ def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
     """Load recorded MovingObstacle state (newer recordings) and switch cooldowns. Each recorded
     wall is matched to the sim wall with the nearest stop; a moving wall targets the stop ahead
     along its velocity and starts from the stop behind it."""
+    for k, sw in enumerate(tick.get("switches") or []):
+        sim.debug_set_switch_cooldown(k, float(sw.get("cooldown", 0.0)))
     rec = [] if __import__("os").environ.get("NOMW") else (tick.get("moving_obstacles") or [])
     if not rec:
         return
@@ -218,8 +220,6 @@ def apply_moving_walls(sim: SimCore, tick: dict[str, Any], arena_dict: dict[str,
                     timer = n * round(timer / n / ulp) * ulp
         sim.debug_set_moving_wall(i, x, y, phase, float(mo.get("move_percent", 0.0)), tuple(start), tuple(target),
                                   idx, reverse, timer, (vx, vy))
-    for k, sw in enumerate(tick.get("switches") or []):
-        sim.debug_set_switch_cooldown(k, float(sw.get("cooldown", 0.0)))
 
 
 DISC_SWITCH_R_WU = 0.7125 + 0.01  # sim check_disc_switch_trigger: trigger radius + Box2D skin
@@ -227,7 +227,7 @@ DISC_SWITCH_R_WU = 0.7125 + 0.01  # sim check_disc_switch_trigger: trigger radiu
 
 def switch_touch_mask(disc: dict[str, Any] | None, arena_dict: dict[str, Any]) -> int:
     """Bit per switch whose trigger box this recorded disc overlaps (sim Boomerang.switch_touch)."""
-    if disc is None:
+    if disc is None or disc.get("movement") == "Dropped":
         return 0
     x, y = unity_pos_to_arena_pd(float(disc["pos"][0]), float(disc["pos"][1]), arena_dict, wu_per_pd=D)
     mask = 0

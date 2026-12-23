@@ -841,7 +841,7 @@ export class RoundScreens {
 
   private charName(seat: number): string {
     const c = getCharacterDef(slotCharacterKey(seat));
-    const key = c.id === 'ice_cream' ? 'icecream' : c.id;
+    const key = c.id === 'ice_cream' ? 'icecream' : fileOf(c.id);
     return pack?.text[`character_${key}`] ?? c.name;
   }
 

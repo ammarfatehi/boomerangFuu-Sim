@@ -407,6 +407,17 @@ pub struct ArenaDef {
     pub moving_floors: Vec<MovingFloorDef>,
     #[serde(default)]
     pub falling: Option<FallingDef>,
+    #[serde(default)]
+    pub path_movers: Vec<PathMoverDef>,
+    #[serde(default)]
+    pub trap_floors: Vec<TrapFloorDef>,
+    #[serde(default)]
+    pub turntables: Vec<TurntableDef>,
+    /// DestructableObstacleDestroyer: walls that smash whatever crate or pot they lie on.
+    #[serde(default)]
+    pub crushers: Vec<usize>,
+    #[serde(default)]
+    pub manholes: Vec<ManholeDef>,
     /// Level.allowPlayersOutOfBounds: the level box doesn't kill until sudden death starts.
     #[serde(default)]
     pub allow_oob: bool,
@@ -438,6 +449,81 @@ pub struct RotatorDef {
     pub late: bool,
 }
 
+/// AutoRotate with colliders on it: walls and teleportals that turn about (x, y) for as long as the level runs.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TurntableDef {
+    pub x: f32,
+    pub y: f32,
+    /// AutoRotate.angle in the pose the shapes are stored in, which is the one the round starts with.
+    pub angle_deg: f32,
+    pub deg_per_s: f32,
+    pub walls: Vec<usize>,
+    pub portals: Vec<usize>,
+}
+
+/// A wall that keeps going by itself: a tram or cart along `path` (MovingObstacleBezier, MovingObstacleCycling), or the bull.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PathMoverDef {
+    pub wall_index: usize,
+    /// The pose the wall's shape is stored in.
+    pub x: f32,
+    pub y: f32,
+    pub rot_deg: f32,
+    /// bouncePlayer: throws players out of its way.
+    #[serde(default)]
+    pub bounce: bool,
+    /// [x, y, degrees] at equal steps of the lap.
+    #[serde(default)]
+    pub path: Vec<[f32; 3]>,
+    #[serde(default = "one")]
+    pub lap_s: f32,
+    /// How far along it was when the round started.
+    #[serde(default)]
+    pub at_dump: f32,
+    #[serde(default)]
+    pub bull: Option<BullDef>,
+}
+fn one() -> f32 {
+    1.0
+}
+
+/// MovingObstacleBull: wanders about (x, y), never looking further out than `radius`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct BullDef {
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+    pub speed: f32,
+    pub turning_speed: f32,
+    pub speed_up_rate: f32,
+    pub look_ahead: f32,
+    pub interval: f32,
+    pub smooth: f32,
+    pub curve: Vec<[f32; 4]>,
+}
+
+/// TrapFloor: `floor_shapes[floor]` drops away a while after somebody steps on it, and comes back.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TrapFloorDef {
+    pub floor: usize,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ManholeDef {
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+}
+
+/// MovingFloorReactive: stands still until a switch sends it to its next stop.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct ReactiveDef {
+    pub pre_move_dur: f32,
+    pub is_spring: bool,
+    pub spring_pause_dur: f32,
+    pub spring_wind_back_dur: f32,
+}
+
 /// MovingFloor: colliders that travel (and turn) through `stops`, carrying whoever stands on them.
 #[derive(Debug, Clone, Deserialize)]
 pub struct MovingFloorDef {
@@ -451,6 +537,9 @@ pub struct MovingFloorDef {
     /// Teleportals mounted on it.
     #[serde(default)]
     pub portals: Vec<usize>,
+    /// Switches mounted on it.
+    #[serde(default)]
+    pub switches: Vec<usize>,
     /// The pose the shapes above are stored in, which is the pose the level loads with.
     pub x: f32,
     pub y: f32,
@@ -468,6 +557,11 @@ pub struct MovingFloorDef {
     pub dur_max: f32,
     #[serde(default)]
     pub skip_last: bool,
+    #[serde(default)]
+    pub reactive: Option<ReactiveDef>,
+    /// MovingFloorAnimationCurve.rotationCurve: how far it has turned, over the trip.
+    #[serde(default)]
+    pub rot_curve: Vec<[f32; 4]>,
     /// Player spawn points that ride this floor.
     #[serde(default)]
     pub spawns: Vec<usize>,
@@ -521,6 +615,9 @@ pub struct MovingWallDef {
     pub spring_pause_dur: f32,
     #[serde(default)]
     pub spring_wind_back_dur: f32,
+    /// randomizedStart: half the rounds start with it at stop 1.
+    #[serde(default)]
+    pub random_start: bool,
 }
 fn default_move_dur() -> f32 {
     0.2
@@ -543,6 +640,9 @@ pub struct SwitchDef {
     /// Indices into rotators.
     #[serde(default)]
     pub rot_targets: Vec<usize>,
+    /// Indices into moving_floors.
+    #[serde(default)]
+    pub floor_targets: Vec<usize>,
     #[serde(default)]
     pub one_shot: bool,
 }
@@ -576,6 +676,7 @@ pub struct MovingWall {
     pub is_spring: bool,
     pub spring_pause_dur: f32,
     pub spring_wind_back_dur: f32,
+    pub random_start: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -588,12 +689,14 @@ pub struct SwitchZone {
     pub targets: Vec<usize>,
     pub z: f32,
     pub rot_targets: Vec<usize>,
+    pub floor_targets: Vec<usize>,
     pub one_shot: bool,
 }
 
 /// The untouched shapes of everything that moves other than by sliding, to pose from each tick.
 #[derive(Debug, Clone, Default)]
 pub struct MoverBase {
+    pub paths: Vec<Shape>,
     pub rotators: Vec<Shape>,
     pub floors: Vec<Shape>,
     pub walls: Vec<Shape>,
@@ -1446,6 +1549,11 @@ pub struct Arena {
     pub rotators: Vec<RotatorDef>,
     pub moving_floors: Vec<MovingFloorDef>,
     pub falling: Option<FallingDef>,
+    pub path_movers: Vec<PathMoverDef>,
+    pub trap_floors: Vec<TrapFloorDef>,
+    pub turntables: Vec<TurntableDef>,
+    pub crushers: Vec<usize>,
+    pub manholes: Vec<ManholeDef>,
     pub base: MoverBase,
     pub allow_oob: bool,
     pub is_cloud: Option<bool>,
@@ -1455,7 +1563,7 @@ pub struct Arena {
 impl Arena {
     /// Floors that move or fall: anything precomputed from the floor layout is wrong here.
     pub fn has_dynamic_floor(&self) -> bool {
-        !self.moving_floors.is_empty() || self.falling.is_some()
+        !self.moving_floors.is_empty() || self.falling.is_some() || !self.trap_floors.is_empty()
     }
 
     pub fn from_def(def: ArenaDef) -> Self {
@@ -1523,6 +1631,7 @@ impl Arena {
                 is_spring: m.is_spring,
                 spring_pause_dur: m.spring_pause_dur,
                 spring_wind_back_dur: m.spring_wind_back_dur.max(1e-3),
+                random_start: m.random_start,
             })
             .collect();
         let switches = def
@@ -1537,6 +1646,7 @@ impl Arena {
                 targets: sw.targets.clone(),
                 z: sw.z,
                 rot_targets: sw.rot_targets.clone(),
+                floor_targets: sw.floor_targets.clone(),
                 one_shot: sw.one_shot,
             })
             .collect();
@@ -1567,14 +1677,30 @@ impl Arena {
             }
             w.aabb = a;
         }
-        for r in &def.rotators {
+        let turned = def.turntables.iter().flat_map(|t| t.walls.iter().map(|&w| (w, t.x, t.y)));
+        for (wall, cx, cy) in def.rotators.iter().map(|r| (r.wall_index, r.cx, r.cy)).chain(turned) {
             // every cell of the disc its farthest corner sweeps
-            let w = &mut grid_walls[r.wall_index];
+            let w = &mut grid_walls[wall];
             let a = w.aabb;
             let reach = [(a.min_x, a.min_y), (a.min_x, a.max_y), (a.max_x, a.min_y), (a.max_x, a.max_y)]
                 .iter()
-                .fold(0.0f32, |m, &(x, y)| m.max(((x - r.cx).powi(2) + (y - r.cy).powi(2)).sqrt()));
-            w.aabb = Aabb { min_x: r.cx - reach, max_x: r.cx + reach, min_y: r.cy - reach, max_y: r.cy + reach };
+                .fold(0.0f32, |m, &(x, y)| m.max(((x - cx).powi(2) + (y - cy).powi(2)).sqrt()));
+            w.aabb = Aabb { min_x: cx - reach, max_x: cx + reach, min_y: cy - reach, max_y: cy + reach };
+        }
+        for p in &def.path_movers {
+            // every cell along the way, with room for its farthest corner; the bull can get anywhere
+            let w = &mut grid_walls[p.wall_index];
+            let a = w.aabb;
+            let reach = [(a.min_x, a.min_y), (a.min_x, a.max_y), (a.max_x, a.min_y), (a.max_x, a.max_y)]
+                .iter()
+                .fold(0.0f32, |m, &(x, y)| m.max((x - p.x).hypot(y - p.y)));
+            if let Some(b) = &p.bull {
+                let r = reach + 2.0 * b.radius;
+                w.aabb = Aabb { min_x: b.x - r, max_x: b.x + r, min_y: b.y - r, max_y: b.y + r };
+            }
+            for q in &p.path {
+                w.aabb = w.aabb.union(Aabb { min_x: q[0] - reach, max_x: q[0] + reach, min_y: q[1] - reach, max_y: q[1] + reach });
+            }
         }
         // and everything riding a moving floor in every cell its trip can take it through
         let mut grid_props = breakable_props.clone();
@@ -1608,6 +1734,7 @@ impl Arena {
         let all = |f: fn(&MovingFloorDef) -> &Vec<usize>| -> Vec<usize> { def.moving_floors.iter().flat_map(|m| f(m).clone()).collect() };
         let prop_shapes: Vec<Shape> = breakable_props.iter().map(|p| p.shape.clone()).collect();
         let base = MoverBase {
+            paths: def.path_movers.iter().map(|p| solid_walls[p.wall_index].clone()).collect(),
             rotators: def.rotators.iter().map(|r| solid_walls[r.wall_index].clone()).collect(),
             floors: pick(&floor_shapes, &all(|m| &m.floors)),
             walls: pick(&solid_walls, &all(|m| &m.walls)),
@@ -1650,6 +1777,11 @@ impl Arena {
             rotators: def.rotators,
             moving_floors: def.moving_floors,
             falling: def.falling,
+            path_movers: def.path_movers,
+            trap_floors: def.trap_floors,
+            turntables: def.turntables,
+            crushers: def.crushers,
+            manholes: def.manholes,
             base,
             allow_oob: def.allow_oob,
             is_cloud: def.is_cloud,

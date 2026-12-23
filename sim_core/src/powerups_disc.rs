@@ -190,6 +190,11 @@ impl SimWorld {
         ((lx * c - ly * s) / d, (lx * s + ly * c) / d)
     }
 
+    /// The middle of a cell, in the arena.
+    fn cell_middle(&self, ix: i32, iy: i32) -> (f32, f32) {
+        self.cell_arena_pd((ix - GRID_N / 2) as f32 * CELL_SIZE_WU, (iy - GRID_N / 2) as f32 * CELL_SIZE_WU)
+    }
+
     /// CellManager.GetCoordinatesOnGrid
     fn cell_coords(&self, x: f32, y: f32, force_on_grid: bool) -> Option<(i32, i32)> {
         let (wx, wy) = self.cell_world_wu(x, y);
@@ -324,6 +329,30 @@ impl SimWorld {
         for k in ks {
             if self.cells.cells[k].ty == ty {
                 self.cells.deregister(k);
+            }
+        }
+    }
+
+    /// CellManager.ExtinguishCellsTouchingCollider2D: every cell whose middle is inside the shape.
+    pub fn cells_extinguish_under(&mut self, shape: &crate::config::Shape) {
+        if self.cells.is_empty() {
+            return;
+        }
+        let a = shape.aabb;
+        let d = self.world_scale();
+        let step = CELL_SIZE_WU / d * 0.5;
+        let (nx, ny) = (((a.max_x - a.min_x) / step) as i32 + 1, ((a.max_y - a.min_y) / step) as i32 + 1);
+        for i in 0..=nx {
+            for j in 0..=ny {
+                let Some((ix, iy)) = self.cell_coords(a.min_x + i as f32 * step, a.min_y + j as f32 * step, false) else { continue };
+                let Some(k) = Self::cell_k(ix, iy) else { continue };
+                if self.cells.cells[k].ty == CELL_NONE {
+                    continue;
+                }
+                let (x, y) = self.cell_middle(ix, iy);
+                if crate::geom::point_in_shape(x, y, shape) {
+                    self.cells.deregister(k);
+                }
             }
         }
     }
@@ -480,7 +509,7 @@ impl SimWorld {
             return (act, false);
         }
         let p = &self.players[idx];
-        if act.slash && p.stun_timer <= 0.0 && !p.is_aiming {
+        if act.slash && !p.is_held() && !p.is_aiming {
             self.pwd_chip(idx);
             attack_consumed = true;
         }
@@ -1170,7 +1199,7 @@ impl SimWorld {
         }
         {
             let p = &self.players[idx];
-            if (p.is_falling && p.fall_timer > FALL_AFFORDANCE_S) || p.stun_timer > 0.0 || p.is_lunging {
+            if (p.is_falling && p.fall_timer > FALL_AFFORDANCE_S) || p.is_held() || p.is_lunging {
                 return false;
             }
         }
@@ -1218,7 +1247,7 @@ impl SimWorld {
 
         // telefrag: OverlapCircle(disc, r + 0.01 wu) against the players' physics circles
         for v in 0..NUM_PLAYERS {
-            if v == idx || !self.players[v].alive {
+            if v == idx || !self.players[v].alive || self.players[v].no_body() {
                 continue;
             }
             let dist = ((self.players[v].x - bx).powi(2) + (self.players[v].y - by).powi(2)).sqrt();

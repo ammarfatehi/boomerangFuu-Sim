@@ -4,6 +4,7 @@
  * plain shapes and English stand in. Lengths are in the game's 1920 x 1080 units.
  */
 import * as THREE from 'three';
+import { fileOf } from './gameCharacter';
 import { POWERUP_META } from './types';
 
 // ------------------------------------------------------------------------------------------------ the game's data
@@ -62,7 +63,11 @@ export function powerLook(kind: string): { color: Rgb; name: string; icon: strin
   return { color: m ? (new THREE.Color(m.color).convertLinearToSRGB().toArray() as Rgb) : [0.8, 0.74, 0], name: m?.label ?? kind.replace(/_/g, ' '), icon: null };
 }
 
-export const fileOf = (id: string): string => (id === 'ice_cream' ? 'paddlepop' : id);
+export { fileOf };
+/** Did this computer's copy of the game have the character? */
+export const hasCharacter = (id: string): boolean => !!pack?.chars[fileOf(id)];
+/** ui.py exports the pictures of the maps this PC's game may play, and no others. */
+export const ownsMap = (id: string): boolean => !!pack?.maps?.[id];
 export const slamOf = (id: string): number => pack?.chars[fileOf(id)]?.slam ?? 0.4333;
 
 // ------------------------------------------------------------------------------------------------------- colours

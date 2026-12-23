@@ -8,6 +8,7 @@
  * into the viewer's frame. It is a reflection, which three.js handles by swapping front and back faces.
  */
 import * as THREE from 'three';
+import { picture } from './picture';
 import { letGo } from './keepPrograms';
 import { AMBIENT_GLSL, twin, UNDER_WATER } from './gameLook';
 import type { PlayerSnapshot } from './types';
@@ -46,9 +47,13 @@ export interface HatPack { hat: HatDef; materials: CharMaterial[]; bin: ArrayBuf
 const FILES: Record<string, string> = {
   avocado: 'avocado', coffee: 'coffee', bacon: 'bacon', donut: 'donut', sushi: 'sushi', eggplant: 'eggplant',
   banana: 'banana', milk: 'milk', watermelon: 'watermelon', ice_cream: 'paddlepop', bread: 'bread', carrot: 'carrot',
+  burger: 'burger', hot_sauce: 'hotsauce',
+  // these come with the game's DLC packs; without the pack there is no file and the simple model stands in
+  ramen: 'ramen', pineapple: 'pineapple', boba_tea: 'bubbletea', fries: 'chips',
+  chocolate: 'chocolate', jello: 'jelly', grapes: 'grapes', salt_and_pepper: 'saltandpepper', fish: 'fish', coconut: 'coconut',
 };
-/** Those the viewer can have a model of. */
-export const BASE_CHARACTERS = Object.keys(FILES);
+/** The viewer's name for a character -> the game's. */
+export const fileOf = (id: string): string => FILES[id] ?? id;
 const packs = new Map<string, Promise<CharPack | null>>();
 
 export function loadGameCharacter(id: string): Promise<CharPack | null> {
@@ -101,7 +106,7 @@ function texture(ref: TexRef | undefined): THREE.Texture {
   if (!ref?.file) return WHITE;
   let t = textures.get(ref.file);
   if (!t) {
-    t = new THREE.TextureLoader().load(`/visuals/tex/${ref.file}`);
+    t = picture(`/visuals/tex/${ref.file}`);
     t.colorSpace = THREE.NoColorSpace; // the game works on the raw values
     t.wrapS = ref.wrap?.[0] === 1 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
     t.wrapT = ref.wrap?.[1] === 1 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
@@ -380,6 +385,7 @@ const STATES: Record<string, State> = {
   DeathSliced: { clip: 'DeathSliced', speed: 1 },
   DeathBurnt: { clip: 'DeathBurnt', speed: 1 },
   Appear: { clip: 'Appear', speed: 1, exit: 0.9, to: 'idle', dur: 0.1, rel: true },
+  EnterManhole: { clip: 'EnterManhole', speed: 1 },
   Hero: { clip: 'Hero', speed: 1, exit: 0.9, to: 'idle', dur: 0.1, rel: true },
   Wave: { clip: 'Wave', speed: 1, exit: 0.9, to: 'idle', dur: 0.1, rel: true },
 };
@@ -918,6 +924,9 @@ export class GameCharacter {
     else if (!p.dashing && a.state === 'Dash') a.go('DashEnd', 0.125 * (this.pack.doc.clips.Dash?.len ?? 0.23));
     this.wasDash = p.dashing;
 
+    const down = p.manhole?.[0] === 1;
+    if (down && a.state !== 'EnterManhole') a.go('EnterManhole');
+    else if (!down && a.state === 'EnterManhole') a.go('idle', 0.05);
     if (p.stunned && a.state !== 'Stunned') a.go('Stunned');
     else if (!p.stunned && a.state === 'Stunned') a.go('idle', 0.2);
 
@@ -1089,6 +1098,9 @@ export class GameCharacter {
     const lean = new THREE.Quaternion().setFromAxisAngle(this.tmp.set(1, 0, 0), (25 * this.tilt * Math.PI) / 180);
     this.body.quaternion.setFromAxisAngle(this.tmp.set(0, 0, 1), angle - Math.PI).premultiply(lean);
     this.body.scale.setScalar(BODY_SCALE);
+    // Actor.Update: gone after a fifth of a second (Easing.ExpoIn), back at full size
+    const sunk = p.manhole?.[0] === 1 ? Math.min(1, 1024 ** (p.manhole[1] * 5 - 1)) : 0;
+    if (sunk) this.body.scale.set(BODY_SCALE * Math.max(1e-3, 1 - sunk), BODY_SCALE * Math.max(1e-3, 1 - sunk), BODY_SCALE);
 
     if (this.squishT >= 0) {
       const k = Math.min(1, (this.squishT += f.dt) / 0.25) - 1; // DOScale(0.8, 0.25), OutBack
@@ -1107,7 +1119,7 @@ export class GameCharacter {
     } else {
       const lift = Math.min(1, Math.max(0, (-hip.z - HIP_REST) / 8));
       const pour = this.dead && doc.name === 'coffee';
-      this.shadow.scale.setScalar(Math.max(1e-3, pour ? 0 : 1.5 * (1 - lift) * doc.shadow_scale * BODY_SCALE));
+      this.shadow.scale.setScalar(Math.max(1e-3, pour ? 0 : (1 - sunk) * 1.5 * (1 - lift) * doc.shadow_scale * BODY_SCALE));
     }
     const at = this.dead ? 0.8 : 0;
     this.shadow.position.set(hip.x * at + (o[0] + so[0]) * this.tilt, hip.y * at + (o[1] + so[1]) * this.tilt, -0.03);

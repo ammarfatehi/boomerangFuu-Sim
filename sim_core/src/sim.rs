@@ -284,15 +284,17 @@ impl SimWorld {
                 p.gate_disarms = p.disarms_left > 0;
                 p.gate_lunging = p.is_lunging;
                 p.gate_stunned = p.stun_timer > 0.0;
+                p.gate_manhole = p.in_manhole();
             }
             self.step_player_timers_and_respawns(i, update_dt);
+            self.step_manhole_timers(i, update_dt);
         }
         self.step_falling_players(update_dt, use_interp, alpha);
         self.pw_update_phase(update_dt);
 
         // 1b. Player.IsDisarmed bookkeeping (sticky; see Player::disarmed)
         for i in 0..NUM_PLAYERS {
-            if self.players[i].boomerangs_held > 0 {
+            if self.players[i].boomerangs_held > 0 && update_dt > 0.0 {
                 self.players[i].disarmed = false;
             }
         }
@@ -341,6 +343,8 @@ impl SimWorld {
         self.in_fixed_phase = false;
         let dead_before_callbacks = (0..NUM_PLAYERS).fold(0u8, |m, i| m | (u8::from(!self.players[i].alive) << i));
         self.update_floor_riders();
+        self.step_trap_triggers();
+        self.step_manhole_triggers();
         self.contact_pushes.clear();
         let shielded_at_start: [bool; NUM_PLAYERS] = std::array::from_fn(|i| self.players[i].has_powerup(PowerUpKind::Shield));
         // Switch enters run first by default: the clash's and the shield recoil's velocity reset
@@ -480,9 +484,15 @@ impl SimWorld {
         // 2b. Level.Update / FallingFloor.Update (order 0, after the players' Update), then
         // MovingFloor.FixedUpdate (-13), which carries its riders before discs and players run.
         self.step_falling_floors(update_dt);
+        self.step_trap_floors(update_dt);
+        self.step_turntables(update_dt);
+        if update_dt > 0.0 {
+            self.crush();
+        }
         for (i, p) in self.players.iter_mut().enumerate() {
             p.prev_ride = post_update_pos[i];
         }
+        self.step_paths(dt);
         self.step_moving_floors(dt);
 
         // 3. Disc.FixedUpdate (-10) BEFORE Player.FixedUpdate (-2) matching Unity Script Execution Order!
@@ -752,7 +762,7 @@ impl SimWorld {
     }
 
     #[inline]
-    fn rotate_snap_to(&mut self, idx: usize, dx: f32, dy: f32) {
+    pub(crate) fn rotate_snap_to(&mut self, idx: usize, dx: f32, dy: f32) {
         // Actor.RotateSnapTo(direction): a zero direction still sets lastRotation/lastInputMove to
         // zero and the rotation to Atan2(0,0) - 90 = -90 deg, i.e. facing the world's +x (real
         // r11_LevelMaze t237: a bot's slash with a ~1e-9 stick, normalized to zero, snapped to rot 270).
@@ -838,7 +848,7 @@ impl SimWorld {
     }
 
     /// Actor.StopLunge (Actor.cs:2471-2482).
-    fn stop_lunge(&mut self, idx: usize, reduce_velocity: bool) {
+    pub(crate) fn stop_lunge(&mut self, idx: usize, reduce_velocity: bool) {
         let speed_limit = self.actor_speed_limit();
         let p = &mut self.players[idx];
         if p.lunge_timer > 0.0 {
@@ -1006,11 +1016,12 @@ impl SimWorld {
         !p.is_falling
             && p.boomerangs_held > 0
             && p.attacks_left > 0
-            && p.stun_timer <= 0.0
+            && !p.is_held()
             && p.retrieve_charge == 0.0
             && !p.pw.ice.frozen
             && p.gate_attacks
             && !p.gate_stunned
+            && !p.gate_manhole
     }
 
     /// One pass over this frame's presses. Returns (attack succeeded, dash succeeded, throw
@@ -1061,8 +1072,8 @@ impl SimWorld {
         if !self.merged_dash_slash
             && act.slash
             && !self.players[idx].is_falling
-            && self.players[idx].stun_timer <= 0.0
-            && !(gated && self.players[idx].gate_stunned)
+            && !self.players[idx].is_held()
+            && !(gated && (self.players[idx].gate_stunned || self.players[idx].gate_manhole))
             && !self.players[idx].is_aiming
             && ((self.players[idx].attacks_left > 0 && (!gated || self.players[idx].gate_attacks))
                 || (self.players[idx].boomerangs_held == 0
@@ -1184,7 +1195,7 @@ impl SimWorld {
         let self_called = self.players[idx].pw.ice.force_teleport;
         // Player.Dash: Teleport() comes first (TeleportDisc); Actor.Dash: a frozen actor chips instead.
         if act.dash
-            && (self.players[idx].pw.ice.force_teleport || !(gated && (self.players[idx].gate_stunned || self.players[idx].gate_lunging)))
+            && (self.players[idx].pw.ice.force_teleport || !(gated && (self.players[idx].gate_stunned || self.players[idx].gate_manhole || self.players[idx].gate_lunging)))
             && self.pwd_try_teleport(idx)
         {
             if !self_called {
@@ -1207,9 +1218,9 @@ impl SimWorld {
             };
             if can_save_fall
                 && self.players[idx].can_dash
-                && self.players[idx].stun_timer <= 0.0
+                && !self.players[idx].is_held()
                 && !self.players[idx].is_lunging
-                && !(gated && (self.players[idx].gate_stunned || self.players[idx].gate_lunging))
+                && !(gated && (self.players[idx].gate_stunned || self.players[idx].gate_manhole || self.players[idx].gate_lunging))
             {
                 dashed_this_tick = true;
                 if self.players[idx].is_falling {
@@ -1360,7 +1371,7 @@ impl SimWorld {
             // (works even while unarmed!).
             if throw_pressed
                 && !self.players[idx].input_throw_blocked
-                && self.players[idx].stun_timer <= 0.0
+                && !self.players[idx].is_held()
                 && self.try_trigger_orbiter(idx)
             {
                 self.players[idx].input_throw_blocked = true;
@@ -1451,6 +1462,7 @@ impl SimWorld {
                         || (self.players[idx].boomerangs_held + self.players[idx].pending_discs)
                             >= 2)
                         && self.players[idx].retrieve_charge > 0.0
+                        && update_dt > 0.0
                     {
                         self.players[idx].retrieve_charge = 0.0;
                         self.players[idx].input_throw_blocked = true;
@@ -1477,10 +1489,10 @@ impl SimWorld {
         let p = &self.players[idx];
         p.boomerangs_held > 0
             && p.attacks_left > 0
-            && p.stun_timer <= 0.0
+            && !p.is_held()
             && p.retrieve_charge == 0.0
             && !p.pw.ice.frozen
-            && (p.press_accepted || (!p.gate_stunned && p.gate_attacks))
+            && (p.press_accepted || (!p.gate_stunned && !p.gate_manhole && p.gate_attacks))
     }
 
     /// Mirrors `Player.FixedUpdate()` -> `Actor.FixedUpdate()` -> `ApplyForces()` -> `MoveActor()`.
@@ -1493,6 +1505,10 @@ impl SimWorld {
         let move_mag = stick_magnitude(&act);
         self.players[idx].fixed_move = (act.move_x, act.move_y);
         self.players[idx].input_mag = move_mag;
+        if self.players[idx].no_body() {
+            self.sink_into_manhole(idx, dt);
+            return;
+        }
 
         // Strict invariant: phasing_wall may ONLY be active while holding DashThroughWalls
         if !dash_through {
@@ -1555,7 +1571,7 @@ impl SimWorld {
                     p.aim_move_lag = 0.0;
                 }
             }
-            if p.can_walk && p.stun_timer <= 0.0 && !p.is_lunging && !p.is_falling {
+            if p.can_walk && !p.is_held() && !p.is_lunging && !p.is_falling {
                 let mut move_force = if p.disarmed { walk_unarmed } else { walk_armed };
                 if caffeinated {
                     move_force *= caff_mult;
@@ -1625,6 +1641,9 @@ impl SimWorld {
                     && !self.is_position_over_hazard(self.players[idx].x, self.players[idx].y)
                 {
                     self.players[idx].falls_saved = 0;
+                }
+                if !self.arena.manholes.is_empty() {
+                    self.manhole_after_dash(idx);
                 }
             }
         }
@@ -1763,6 +1782,9 @@ impl SimWorld {
         if !self.arena.teleportals.is_empty() {
             self.try_teleport_player(idx, dt);
         }
+        if !self.arena.manholes.is_empty() {
+            self.cast_into_manhole(idx, dt);
+        }
         let mut mv_x = self.players[idx].vx;
         let mut mv_y = self.players[idx].vy;
         if mv_x * mv_x + mv_y * mv_y > 0.0 {
@@ -1876,6 +1898,7 @@ impl SimWorld {
             let owner = match mref {
                 MoverRef::Slide(mi) => self.moving_walls[mi].owner,
                 MoverRef::Rotate(ri) => self.rotators[ri].owner,
+                MoverRef::Path(_) => None,
             };
             // Actor.cs:1060-1063: a Moving obstacle credits its moveOwner for 1.5 s.
             if let Some(o) = owner {
@@ -1896,6 +1919,17 @@ impl SimWorld {
                     let p = &mut self.players[idx];
                     p.vx += wvx * k;
                     p.vy += wvy * k;
+                }
+            }
+            if let (MoverRef::Path(i), 0) = (mref, depth) {
+                let (wvx, wvy) = self.paths[i].vel;
+                let m = (wvx * wvx + wvy * wvy).sqrt();
+                if m > 1e-6 {
+                    let k = ((wvx / m) * nx + (wvy / m) * ny).clamp(0.0, 1.0);
+                    let p = &mut self.players[idx];
+                    p.vx += wvx * k;
+                    p.vy += wvy * k;
+                    self.bounce_off_path(idx, i, ox, oy, nx, ny);
                 }
             }
             if depth > 3 {
@@ -2050,6 +2084,15 @@ impl SimWorld {
                     self.boomerangs[b_idx].vx += wvx * k;
                     self.boomerangs[b_idx].vy += wvy * k;
                 }
+            }
+        }
+        if let (0, Some((MoverRef::Path(i), nx, ny, _))) = (depth, moving_hit) {
+            let (wvx, wvy) = self.paths[i].vel;
+            let m = (wvx * wvx + wvy * wvy).sqrt();
+            if m > 1e-6 {
+                let k = ((wvx / m) * nx + (wvy / m) * ny).clamp(0.0, 1.0);
+                self.boomerangs[b_idx].vx += wvx * k;
+                self.boomerangs[b_idx].vy += wvy * k;
             }
         }
         if let Some((v4x, v4y)) = push {
@@ -2229,7 +2272,7 @@ impl SimWorld {
             } else {
                 (&self.decoys[j - NUM_PLAYERS].body, HitKind::Decoy(j - NUM_PLAYERS))
             };
-            if !body.alive {
+            if !body.alive || body.no_body() {
                 continue;
             }
             let ox = body.x;
@@ -2469,6 +2512,18 @@ impl SimWorld {
                 .iter()
                 .any(|h| h.kills_player && point_in_shape(px, py, &h.shape))
         }
+    }
+
+    /// LevelManager.IsPointOnSolidGround: some point of the body is over floor that is no trap floor.
+    pub fn on_solid_ground(&self, px: f32, py: f32, radius: f32) -> bool {
+        let diag = radius * std::f32::consts::FRAC_1_SQRT_2;
+        let around = [(0.0, 0.0), (0.0, radius * 1.25), (diag, diag), (radius, 0.0), (diag, -diag), (0.0, -radius), (-diag, -diag), (-radius, 0.0), (-diag, diag)];
+        around.iter().any(|&(x, y)| {
+            let (dx, dy) = self.from_unity(x, y);
+            // OverlapPoint gives the floor with the lowest z
+            let top = self.arena.floor_shapes.iter().enumerate().filter(|(_, s)| point_in_shape(px + dx, py + dy, s)).min_by(|a, b| a.1.pos_z.total_cmp(&b.1.pos_z));
+            top.is_some_and(|(i, _)| !self.arena.trap_floors.iter().any(|t| t.floor == i))
+        })
     }
 
     #[inline]
@@ -3013,6 +3068,9 @@ impl SimWorld {
         for ri in self.arena.switches[si].rot_targets.clone() {
             self.toggle_rotator(ri, owner);
         }
+        for fi in self.arena.switches[si].floor_targets.clone() {
+            self.toggle_reactive_floor(fi, owner);
+        }
         self.switch_used[si] = self.arena.switches[si].one_shot;
         self.switch_cd[si] = self.arena.switches[si].cooldown;
     }
@@ -3029,6 +3087,9 @@ impl SimWorld {
         if synced {
             if let Some(ri) = self.arena.rotators.iter().position(|r| r.wall_index == wi) {
                 return std::borrow::Cow::Owned(self.rotator_synced_shape(ri));
+            }
+            if let Some(i) = self.arena.path_movers.iter().position(|p| p.wall_index == wi) {
+                return std::borrow::Cow::Owned(self.path_shape(i));
             }
             if let Some(mi) = self.moving_wall_index_of(wi) {
                 let (vx, vy) = self.moving_wall_next_vel(mi, self.dt);
@@ -3165,13 +3226,14 @@ impl SimWorld {
                 arena.solid_walls[wi].set_center(nx, ny);
             }
         }
+        self.place_paths(true);
         self.step_rotators(dt, false);
     }
 
     /// MovingObstacle.FixedUpdate: Interact() with every InteractiveObstacle its collider overlaps, which
     /// breaks crates and pots in a sliding wall's path. The overlap test sees the pose before this
     /// step's move (transforms aren't synced yet).
-    fn break_props_under_walls(&mut self, moves: &[(usize, f32, f32)]) {
+    pub(crate) fn break_props_under_walls(&mut self, moves: &[(usize, f32, f32)]) {
         let skin = 0.02 / self.world_scale();
         for &(wi, _, _) in moves {
             for pi in 0..self.arena.breakable_props.len() {
@@ -3322,7 +3384,9 @@ impl SimWorld {
         b.x = px;
         b.y = py;
         let prev = b.switch_touch;
-        let touch = self.switch_touch_at(b.x, b.y);
+        // One lying on the ground is on the Collectables layer, which switches don't see: called back from
+        // beside a switch it enters it anew (LevelCircleMaze r2 t458).
+        let touch = if b.state == BoomerangState::Dropped { 0 } else { self.switch_touch_at(b.x, b.y) };
         self.boomerangs[b_idx].switch_touch = touch;
         // Discs that were knocked loose (never thrown since landing) don't flip switches.
         if !matches!(b.state, BoomerangState::Throwing | BoomerangState::Returning | BoomerangState::Free)
@@ -3544,7 +3608,7 @@ impl SimWorld {
             let prev_shield = self.disc_shield_touch[b_idx];
             self.disc_shield_touch[b_idx] = 0;
             for p_idx in 0..NUM_PLAYERS {
-                if !self.players[p_idx].alive {
+                if !self.players[p_idx].can_be_hit() {
                     continue;
                 }
                 {
@@ -3882,6 +3946,32 @@ impl SimWorld {
                 }
             }
 
+            // A3. The bull (Actor.cs:1826-1836): the same recoil, and it stops short. Its bit is the top one.
+            for i in 0..self.arena.path_movers.len() {
+                if self.arena.path_movers[i].bull.is_none() {
+                    continue;
+                }
+                let wall = &self.arena.solid_walls[self.arena.path_movers[i].wall_index];
+                let bit = 1u64 << 63;
+                let touch_now = self.melee_touches_shape(idx, wall);
+                let touched_before = self.players[idx].slash_interactive_mask & bit != 0;
+                let (cx, cy) = wall.position();
+                let dz = (-0.25 - wall.pos_z) / d;
+                if !touch_now {
+                    self.players[idx].slash_interactive_mask &= !bit;
+                    continue;
+                }
+                self.players[idx].slash_interactive_mask |= bit;
+                if !touched_before {
+                    self.bull_bounced(i);
+                    self.events.push(SimEvent { event_type: "bull_hit", tick: self.tick, killer_id: Some(idx as u8), victim_id: None, cause: None, x: cx, y: cy });
+                    self.stop_lunge(idx, false);
+                    let (dx, dy) = (self.players[idx].x - cx, self.players[idx].y - cy);
+                    let dl = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-5);
+                    self.push_off_prop(idx, ((dx / dl) * 12.0, (dy / dl) * 12.0));
+                }
+            }
+
             // B. Mid-air & Dropped disc parry/knock in MeleeCollider polygon (exact radius, no +0.3!)
             // Actor.OnMeleeColliderTriggered(Disc) only sets meleeTimer = 0f; MeleeCollider stays
             // live in Box2D for all other triggers on this same physics step. OnTriggerEnter2D is
@@ -4034,7 +4124,7 @@ impl SimWorld {
                 if !self.players[idx].alive {
                     break;
                 }
-                if target_idx == idx || !self.players[target_idx].alive {
+                if target_idx == idx || !self.players[target_idx].can_be_hit() {
                     self.players[idx].slash_touch_mask &= !(1u8 << target_idx);
                     continue;
                 }
@@ -4131,7 +4221,7 @@ impl SimWorld {
                 if !self.players[idx].alive {
                     break;
                 }
-                if target_idx == idx || !self.players[target_idx].alive {
+                if target_idx == idx || !self.players[target_idx].can_be_hit() {
                     continue;
                 }
                 // Contact bookkeeping, as for the MeleeCollider: an invulnerable victim's Enter is
@@ -4971,7 +5061,7 @@ impl SimWorld {
         self.segment_blocked_by_wall(ax, ay, ax + (bx - ax) * k, ay + (by - ay) * k)
     }
 
-    fn segment_blocked_by_wall(&self, ax: f32, ay: f32, bx: f32, by: f32) -> bool {
+    pub(crate) fn segment_blocked_by_wall(&self, ax: f32, ay: f32, bx: f32, by: f32) -> bool {
         let dx = bx - ax;
         let dy = by - ay;
         let dist = (dx * dx + dy * dy).sqrt();
@@ -5370,7 +5460,7 @@ impl SimWorld {
 
             // Players: continuous stay check EVERY tick (no permanent hit_players_mask!)
             for p_idx in 0..NUM_PLAYERS {
-                if !self.players[p_idx].alive
+                if !self.players[p_idx].can_be_hit()
                     || self.players[p_idx].dashing
                     || self.players[p_idx].invuln_timer > 0.0
                 {
@@ -5633,7 +5723,7 @@ impl SimWorld {
                 }
             }
             let o = b.owner_id as usize;
-            if o >= NUM_PLAYERS || owners & (1u8 << o) == 0 || !self.players[o].alive {
+            if o >= NUM_PLAYERS || owners & (1u8 << o) == 0 || !self.players[o].alive || self.players[o].no_body() {
                 continue;
             }
             let pl = &self.players[o];
@@ -5674,8 +5764,8 @@ impl SimWorld {
                 // A mini disc that is not the last of its burst gives nothing (PickUpMiniDisc).
                 let p = &mut self.players[o];
                 if !b.is_mini || p.boomerangs_held > held_before {
-                    p.disarmed = false;
                     if update_dt > 0.0 {
+                        p.disarmed = false;
                         p.slash_cd -= update_dt * p.time_scaler;
                     }
                 }
@@ -5904,9 +5994,11 @@ impl SimWorld {
                     let (tbx, tby) = (self.boomerangs[b_idx].x, self.boomerangs[b_idx].y);
                     let touching = self.touched_portal(tbx, tby, r_trig);
                     let began = touching.is_some() && !self.disc_portal_touch[b_idx];
-                    self.disc_portal_touch[b_idx] = touching.is_some();
-                    if let (Some(ti), true) = (touching, began) {
-                        if self.boomerangs[b_idx].teleport_lock == 0 && !self.boomerangs[b_idx].spawned_this_tick {
+                    // a disc thrown while inside a portal only starts touching it with the next physics step
+                    let born = self.boomerangs[b_idx].spawned_this_tick;
+                    self.disc_portal_touch[b_idx] = touching.is_some() && !born;
+                    if let (Some(ti), true) = (touching, began && !born) {
+                        if self.boomerangs[b_idx].teleport_lock == 0 {
                             let tp = &self.arena.teleportals[ti];
                             let k = disc_cast_r + tp.exit_thickness / d;
                             let (tx, ty) = (tp.exit.0 + tp.exit_up.0 * k, tp.exit.1 + tp.exit_up.1 * k);
@@ -6624,6 +6716,7 @@ impl SimWorld {
                     // public (DiscOwner == null) Dropped disc, even without ExtraBoomerang.
                     for p_idx in 0..NUM_PLAYERS {
                         if self.players[p_idx].alive
+                            && !self.players[p_idx].no_body()
                             && !(self.players[p_idx].is_falling
                                 && self.players[p_idx].fall_timer > FALL_AFFORDANCE_S)
                             && self.players[p_idx].boomerangs_held
@@ -6645,6 +6738,7 @@ impl SimWorld {
                     && !is_public_now
                     && parry_catch_ok
                     && self.boomerangs[b_idx].can_collide_with_owner
+                    && !self.players[owner_idx].no_body()
                     && !(self.players[owner_idx].is_falling
                         && self.players[owner_idx].fall_timer > FALL_AFFORDANCE_S)
                     && (self.players[owner_idx].boomerangs_held + self.players[owner_idx].pending_discs)
@@ -6788,7 +6882,7 @@ impl SimWorld {
             }
             let b_owner = self.boomerangs[b_idx].owner_id;
             for p_idx in 0..NUM_PLAYERS {
-                if !self.players[p_idx].alive {
+                if !self.players[p_idx].can_be_hit() {
                     continue;
                 }
                 // The casts meet the colliders where the last sync left them: before this frame's snap and before
@@ -7082,7 +7176,7 @@ impl SimWorld {
     }
 
     /// Actor.SetKiller (Actor.cs:2097-2102).
-    fn set_killer(&mut self, victim_idx: usize, killer_idx: usize, duration: f32) {
+    pub(crate) fn set_killer(&mut self, victim_idx: usize, killer_idx: usize, duration: f32) {
         let p = &mut self.players[victim_idx];
         p.killer = killer_idx as u8;
         p.killer_timer = duration;
@@ -7354,7 +7448,7 @@ impl SimWorld {
             // LevelManager.IsInBounds: everywhere is in bounds on allowPlayersOutOfBounds levels until
             // StartShrinkingLevelBoundary turns that off.
             let free = self.arena.allow_oob && !self.shrink_begun();
-            if !free && (x <= b.min_x || x >= b.max_x || y <= b.min_y || y >= b.max_y) {
+            if !self.players[i].in_manhole() && !free && (x <= b.min_x || x >= b.max_x || y <= b.min_y || y >= b.max_y) {
                 if self.players[i].oob_timer <= 0.0 && self.sd_shrinking && self.shrink_begun() {
                     self.players[i].oob_duration = OOB_SHRINKING_DURATION_S;
                 }

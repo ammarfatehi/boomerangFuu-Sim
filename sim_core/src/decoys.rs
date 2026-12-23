@@ -365,7 +365,7 @@ impl SimWorld {
             return;
         }
         let v = p.vx.hypot(p.vy) * d;
-        let still = v < DISGUISE_KEEP_WU && p.stun_timer <= 0.0 && !p.dashing && !p.is_lunging && !frozen && p.can_walk && !p.is_falling;
+        let still = v < DISGUISE_KEEP_WU && !p.is_held() && !p.dashing && !p.is_lunging && !frozen && p.can_walk && !p.is_falling;
         if !still || busy || p.is_on_fire || p.pw.ice.slimed || p.invuln_timer > 0.0 {
             (p.is_disguised, p.disguise_timer) = (false, 0.0);
         } else if !p.is_disguised && v < DISGUISE_START_WU {

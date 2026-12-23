@@ -9,6 +9,7 @@ import { getCharacter, setSlotCharacters, slotHat } from './types';
 import { SELECTABLE_CHARACTERS } from './characterCatalog';
 import { botChar, firstBots, GameMenu, HUMAN, MAIN_MAPS, type BotInfo, type MapInfo, type Setup } from './gameMenu';
 import { type Device, padAt } from './gamepad';
+import { ownsMap } from './gameUi';
 import { Humans } from './humanInput';
 import type { RoundResult, RoundScreens } from './roundScreens';
 
@@ -304,9 +305,9 @@ export class BotMatchController {
     const without = people.length > 1 && kind === 'sim' ? people.find((p) => p.by === null || (typeof p.by === 'number' && !padAt(p.by))) : null;
     if (without && this.menu.shown) return this.menu.error(`Player ${without.seat + 1} has no controller`, 'Press a button on it, or click the player to change it.');
     if (kind === 'live') {
-      const own = maps.filter((id) => !this.maps.find((m) => m.id === id)?.pack);
-      if (!own.length) return this.menu.error('Not in the real game', 'All the maps you picked are from packs. Pick an original one too.');
-      if (own.length < maps.length) this.host.toast(`Playing the ${own.length} original map${own.length > 1 ? 's' : ''}: the others need packs`, 6000);
+      const own = maps.filter((id) => !this.maps.find((m) => m.id === id)?.pack || ownsMap(id));
+      if (!own.length) return this.menu.error('Not in the real game', 'All the maps you picked are from packs this PC does not have. Pick another one too.');
+      if (own.length < maps.length) this.host.toast(`Playing ${own.length} of the maps: the others need packs this PC does not have`, 6000);
       maps = own;
     }
     this.disconnect();

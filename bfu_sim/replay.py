@@ -26,6 +26,8 @@ VALID_EVENT_TYPES = frozenset(
         "orbit_charged",
         "orbit_shield",
         "orbiter_launch",
+        "tram_hit",
+        "bull_hit",
     }
 )
 

@@ -28,6 +28,9 @@ interface MapSounds {
   breaks?: string | Record<string, string>;
   props?: string | Record<string, string>;
   floors?: string;
+  trams?: string;
+  /** AnimatedObstacle: walls that ring when struck. */
+  gongs?: number[];
 }
 const MAPS = soundMap as Record<string, MapSounds>;
 
@@ -99,6 +102,45 @@ export class SoundCues {
     this.discs.clear();
     this.extra.clear();
     this.rotor = [];
+    this.rung.clear();
+    this.waiting.clear();
+  }
+
+  /** When each gong and tram bell last rang, and who stands in front of each tram. */
+  private rung = new Map<string, number>();
+  private waiting = new Map<number, Set<number>>();
+  private ring(key: string, event: string, every: number, x: number, y: number): void {
+    const now = this.now?.tick ?? 0;
+    if ((now - (this.rung.get(key) ?? -1e9)) * TICK_S < every) return;
+    this.rung.set(key, now);
+    this.play(event, x, y);
+  }
+
+  private gong(x: number, y: number, reach: number, every = 0.2): void {
+    for (const k of this.map?.gongs ?? []) {
+      const w = this.arena?.solid_walls[k];
+      if (w && gapTo(w, x, y) <= reach) this.ring(`gong${k}`, 'environment/gong', every, x, y);
+    }
+  }
+
+  /** TramBellDetector: somebody steps into the zone ahead of a tram. */
+  private tramBells(f: FrameSnapshot): void {
+    f.path_movers?.forEach((m, i) => {
+      const d = this.arena?.path_movers?.[i];
+      if (!d?.bell) return;
+      const a = m.angle; // how far it has turned since the pose the map was read in
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      const was = this.waiting.get(i) ?? new Set();
+      const inside = new Set<number>();
+      for (const q of f.players) {
+        if (!q.alive) continue;
+        const [x, y] = [q.x - m.x, q.y - m.y];
+        if (gapTo(d.bell, d.x + x * c + y * s, d.y - x * s + y * c) > 0.5) continue;
+        inside.add(q.id);
+        if (!was.has(q.id)) this.ring(`tram${i}`, 'environment/tram_bell', 6, m.x, m.y);
+      }
+      this.waiting.set(i, inside);
+    });
   }
 
   private play(event: string, x: number, y: number, rest: Partial<Cue> = {}): void {
@@ -134,6 +176,12 @@ export class SoundCues {
         }
         case 'parry':
           this.play('combat/block_disc', ...at); // Actor.OnMeleeColliderTriggered
+          break;
+        case 'tram_hit':
+          this.play('combat/tram_hit', ev.x, ev.y);
+          break;
+        case 'bull_hit':
+          this.play('environment/bull_snort', ev.x, ev.y);
           break;
         case 'clash':
           this.play('combat/block_melee', ...at);
@@ -277,11 +325,13 @@ export class SoundCues {
 
   /** Actor.OnMeleeColliderTriggered: a blade makes bamboo, trees and poles ring at full strength. */
   private slashScenery(a: PlayerSnapshot, q: PlayerSnapshot, e: PlayerExtra): void {
+    if (a.dashing) this.gong(a.x, a.y, 0.56, 0.5); // one ring a dash
     if (!a.slashing || a.is_disarming) return void e.hit.clear();
     if (!q.slashing || a.slash_timer > q.slash_timer + 0.02) e.hit.clear();
     const walls = this.arena?.solid_walls ?? [];
     const wobbly = this.map?.wobbly === 'all' ? Object.keys(this.map.walls ?? {}).map(Number) : this.map?.wobbly ?? [];
     const [cx, cy] = [a.x + Math.cos(a.facing) * 0.85, a.y + Math.sin(a.facing) * 0.85];
+    this.gong(cx, cy, 1.05);
     for (const k of wobbly) {
       if (e.hit.has(k) || !walls[k] || gapTo(walls[k], cx, cy) > 1.05) continue;
       e.hit.add(k);
@@ -302,6 +352,17 @@ export class SoundCues {
     const pulse = 0.5 + Math.sin(4.712389 + (e.oobFor * 0.8 - e.oob) * (3 + k * 17)) * 0.5;
     if (pulse > 0.8 && e.danger <= 0.8) this.play('death/outofbounds_warning', a.x, a.y, { value: k });
     e.danger = pulse;
+  }
+
+  private dipped: boolean[] = [];
+  private hoof = 0;
+  private floorAt(i = -1): { x: number; y: number } {
+    const s = this.arena?.floor_shapes?.[i];
+    if (!s) return { x: 0, y: 0 };
+    if ('cx' in s) return { x: s.cx, y: s.cy };
+    const v = 'vertices' in s ? s.vertices : [];
+    const mid = (k: 'x' | 'y'): number => (Math.min(...v.map((q) => q[k])) + Math.max(...v.map((q) => q[k]))) / 2;
+    return { x: mid('x'), y: mid('y') };
   }
 
   /** What the thing nearest to a boomerang is made of (InteractiveObstacle.obstacleMaterial). */
@@ -344,6 +405,7 @@ export class SoundCues {
       d.drilling = !!b.drilling;
     }
     for (const { b, before } of struck) {
+      this.gong(b.x, b.y, 0.45 + Math.hypot(before.vx, before.vy) * TICK_S);
       // a blade or a shield turned it: those have their own sound
       if (f.events.some((ev) => (ev.type === 'parry' || ev.type === 'shield_break') && Math.hypot(ev.x - b.x, ev.y - b.y) < 2.5)) continue;
       const limit = b.speed_limit || (45 / WU) * (1 + 0.5 * (b.aim_power ?? 0));
@@ -380,6 +442,7 @@ export class SoundCues {
   }
 
   private world(f: FrameSnapshot, p: FrameSnapshot | null): void {
+    this.tramBells(f);
     if (!p) return;
     const a = this.arena;
     f.switch_cooldowns?.forEach((cd, i) => {
@@ -398,6 +461,34 @@ export class SoundCues {
       const t = a?.falling?.tiles[i];
       const was = p.falling_tiles?.[i]?.[0] ?? phase;
       if (t && phase === 2 && was !== 2) this.play('environment/floor_sink', t.x, t.y); // FallingFloor
+    });
+    f.trap_floors?.forEach(([phase], i) => {
+      const was = p.trap_floors?.[i]?.[0] ?? phase;
+      if (phase === was) return;
+      const t = this.floorAt(a?.trap_floors?.[i]?.floor);
+      if (phase === 2) this.play('environment/floor_sink', t.x, t.y); // TrapFloor
+      if (phase === 4) this.play('environment/floor_rise', t.x, t.y);
+    });
+    f.moving_floors?.forEach((m, i) => {
+      const [was, now] = [p.moving_floors?.[i]?.state, m.state]; // MovingFloorReactive, as a sliding wall
+      if (now && was !== now && (now === 'PreMoving' || now === 'SpringPausing' || now === 'Static')) this.play('environment/moving_obstacle_stop', m.x, m.y);
+    });
+    for (const q of f.players) {
+      const was = p.players.find((o) => o.id === q.id)?.manhole?.[0] ?? 0;
+      const hole = a?.manholes?.[q.manhole?.[2] ?? -1];
+      if (hole && q.manhole![0] !== was) this.play(q.manhole![0] === 1 ? 'environment/manhole_enter' : 'environment/manhole_exit', hole.x, hole.y);
+    }
+    a?.sink_floors?.forEach((s, i) => {
+      const shape = a.floor_shapes?.[s.floor];
+      const on = !!shape && f.players.some((q) => q.alive && !q.falling && !q.dashing && gapTo(shape, q.x, q.y) <= 0);
+      if (on && !this.dipped[i]) this.play('environment/gondola_sink', this.floorAt(s.floor).x, this.floorAt(s.floor).y); // SinkWhenStoodOn
+      this.dipped[i] = on;
+    });
+    f.path_movers?.forEach((m, i) => {
+      if (!a?.path_movers?.[i]?.bull || f.tick === p.tick) return;
+      this.hoof += (f.tick - p.tick) * TICK_S * 3; // MovingObstacleBull.bounceRate
+      if (this.hoof >= 1) this.play('combat/footstep_bull', m.x, m.y);
+      this.hoof %= 1;
     });
     const broken = new Set(p.broken_prop_ids);
     for (const id of f.broken_prop_ids) {
@@ -465,6 +556,10 @@ export class SoundCues {
       keep.loop(`turn${i}`, 'environment/moving_obstacle', { x: r.x, y: r.y, value: n * (1 + Math.cos(r.angle)) });
     });
     if (this.map?.floors) f.moving_floors?.forEach((m, i) => keep.loop(`floor${i}`, this.map!.floors!, { x: m.x, y: m.y, value: 0.2 }));
+    if (this.map?.trams) f.path_movers?.forEach((m, i) => keep.loop(`tram${i}`, this.map!.trams!, { x: m.x, y: m.y, value: 0.2 }));
+    f.trap_floors?.forEach(([phase], i) => {
+      if (phase === 1) keep.loop(`trap${i}`, 'environment/floor_cracking', this.floorAt(a.trap_floors?.[i]?.floor));
+    });
     f.falling_tiles?.forEach(([phase], i) => {
       const t = a.falling?.tiles[i];
       if (t && phase === 1) keep.loop(`crack${i}`, 'environment/floor_cracking', t);

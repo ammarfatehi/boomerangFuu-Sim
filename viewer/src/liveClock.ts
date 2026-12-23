@@ -96,6 +96,8 @@ export function blendFrames(a: FrameSnapshot, b: FrameSnapshot, t: number, base 
     boomerangs: base.boomerangs.map((r) => place(r, ra.get(r.id), rb.get(r.id))),
     moving_walls: base.moving_walls?.map((w, i) => place(w, a.moving_walls?.[i], b.moving_walls?.[i])),
     rotators: turned(base.rotators, a.rotators, b.rotators),
+    path_movers: turned(base.path_movers, a.path_movers, b.path_movers),
+    turntables: base.turntables?.map((d, i) => (a.turntables && b.turntables ? a.turntables[i] + (b.turntables[i] - a.turntables[i]) * t : d)),
     moving_floors: turned(base.moving_floors, a.moving_floors, b.moving_floors),
   };
 }

@@ -11,7 +11,7 @@ import { MovementAnimator } from './anim/movement';
 import { IDLE_STATE_SPEED, idleClipFor, sampleClip, walkClipFor } from './walkClip';
 import { loadGameLook, texturesLoading, UNDER_WATER, type GameLook } from './gameLook';
 import {
-  buildArena3D,
+  buildArena3D, getShapeCenterAndSize,
   createBambooCluster3D,
   createFighterRig,
   createPowerupBookMesh,
@@ -118,6 +118,23 @@ export function suddenDeathRect(
 }
 
 /** Decoys use the fighter rigs under id DECOY_ID + owner. */
+/** Unity AnimationCurves of the game as [time, value, slope in, slope out]. */
+type Curve = [number, number, number, number][];
+const LID_HOP: Curve = [[0, 0, 4.8618, 4.5743], [0.75, 0, -5.2464, 1.673], [0.93005, 0, -2.0265, 1.9345], [1, 0, -1.7973, -1.7973]];
+const LID_TURN: Curve = [[0, 0, 1.5377, 1.5377], [0.7493, 1.15218, 1.5377, -1.177], [0.93, 0.93949, -1.1867, 1.4469], [1, 1, 0, 0]];
+const BULL_HOP: Curve = [[0, 0, 3.4977, 3.4977], [0.5, 1.05, 0, 0], [1, 0, -3.7427, -3.7427]];
+const BULL_FLAT: Curve = [[0, 1, -1.1515, -1.1515], [0.2, 0.875, 0, 0], [0.6, 1.04, 0, 0], [1, 1, 0, 0]];
+const BULL_TALL: Curve = [[0, 1, 1.9351, 1.9351], [0.2, 1.185, 0, 0], [0.6, 0.97, 0, 0], [1, 1, 0, 0]];
+function curveAt(c: Curve, t: number): number {
+  if (t <= c[0][0]) return c[0][1];
+  const i = c.findIndex((k) => k[0] > t);
+  if (i < 0) return c[c.length - 1][1];
+  const [t0, v0, , m0] = c[i - 1];
+  const [t1, v1, m1] = c[i];
+  const d = t1 - t0;
+  const u = (t - t0) / d;
+  return (2 * u ** 3 - 3 * u * u + 1) * v0 + (u ** 3 - 2 * u * u + u) * d * m0 + (3 * u * u - 2 * u ** 3) * v1 + (u ** 3 - u * u) * d * m1;
+}
 const DECOY_ID = 100;
 
 /** A decoy drawn as its owner: same character, nothing else going on. */
@@ -155,10 +172,20 @@ export class ArenaRenderer3D {
   private switchMeshes: THREE.Object3D[] = [];
   private teleportalMats: THREE.MeshStandardMaterial[] = [];
   private rotatorPivots: THREE.Object3D[] = [];
+  private turnPivots: THREE.Object3D[] = [];
   private floorPivots: THREE.Object3D[] = [];
   private tilePivots: THREE.Object3D[] = [];
-  /** animTime at which each falling tile let go */
-  private tileDropT = new Map<number, number>();
+  private trapPivots: THREE.Object3D[] = [];
+  private pathPivots: THREE.Object3D[] = [];
+  private sinkPivots: THREE.Object3D[] = [];
+  private manholePivots: THREE.Object3D[] = [];
+  private trapsNow: FrameSnapshot['trap_floors'];
+  /** Last phase and height of each tile, 'tile3' or 'trap3'. */
+  private tileWas = new Map<string, { phase: number; y: number; t: number }>();
+  private dips: { down: boolean; from: number; t: number; depth: number }[] = [];
+  private lids: { t0: number; axis: THREE.Vector3; from: THREE.Quaternion }[] = [];
+  private inHole = new Map<number, number>();
+  private bullJiggle = -9;
   private disguises = new Map<number, THREE.Object3D>();
   /** Teleportal.Flash: both portals take the user's colour for 0.5 s after a teleport. */
   private portalFlash: { t0: number; color: THREE.Color } | null = null;
@@ -471,10 +498,10 @@ export class ArenaRenderer3D {
     // to its disc with that power (Player.Teleport).
     for (const p of frame.players) {
       const q = this.tpPrev.get(p.id);
-      if (!q || !q.alive || !p.alive || Math.hypot(p.x - q.x, p.y - q.y) < 1.5) continue;
+      if (!q || !q.alive || !p.alive || Math.hypot(p.x - q.x, p.y - q.y) < 1.5 || p.manhole) continue;
       const own = this.actorColor(p.id);
       const col = getCharacter(p.id).accent;
-      const portal = this.portalNear(p.x, p.y) && this.portalNear(q.x, q.y);
+      const portal = this.portalNear(p.x, p.y, frame) && this.portalNear(q.x, q.y, frame);
       if (portal) {
         this.gameCam.shake(0.25, 0.1); // Actor.CheckTeleportal
         this.look?.flashPortal(q.x, -q.y, own);
@@ -512,8 +539,18 @@ export class ArenaRenderer3D {
   }
 
   private portals: { x: number; y: number }[] = [];
-  private portalNear(x: number, y: number): boolean {
-    return this.portals.some((q) => Math.hypot(q.x - x, q.y - y) < 2.5);
+  private portalNear(x: number, y: number, frame: FrameSnapshot): boolean {
+    return this.portals.some((q, i) => {
+      let [dx, dy] = [q.x - x, q.y - y];
+      const k = this.arenaNow?.turntables?.findIndex((t) => t.portals.includes(i)) ?? -1;
+      if (k >= 0 && frame.turntables) {
+        const t = this.arenaNow!.turntables![k];
+        const a = THREE.MathUtils.degToRad(frame.turntables[k] - t.angle_deg);
+        const [rx, ry] = [q.x - t.x, q.y - t.y];
+        [dx, dy] = [t.x + rx * Math.cos(a) - ry * Math.sin(a) - x, t.y + rx * Math.sin(a) + ry * Math.cos(a) - y];
+      }
+      return Math.hypot(dx, dy) < 2.5;
+    });
   }
 
   private wetFloors: readonly ArenaShape[] = [];
@@ -544,7 +581,8 @@ export class ArenaRenderer3D {
       return this.onShapes((part.floors ?? []).map((i) => this.floors[i]).filter(Boolean), part.x + dx * c + dy * s, part.y - dx * s + dy * c);
     };
     return (a?.moving_floors ?? []).some((m, i) => under(m, this.floorsNow?.[i] ?? m)) ||
-      (a?.falling?.tiles ?? []).some((t, i) => (this.tilesNow?.[i]?.[0] ?? 0) < 2 && under(t, t));
+      (a?.falling?.tiles ?? []).some((t, i) => (this.tilesNow?.[i]?.[0] ?? 0) < 2 && under(t, t)) ||
+      (a?.trap_floors ?? []).some((t, i) => [0, 1, 4].includes(this.trapsNow?.[i]?.[0] ?? 0) && this.onShapes([this.floors[t.floor]], x, y));
   }
   private arenaNow: ArenaData | null = null;
   private floorsNow: FrameSnapshot['moving_floors'];
@@ -952,6 +990,14 @@ export class ArenaRenderer3D {
         this.gameCam.shake(0.5, 0.4); // Player: blades meet
         break;
       }
+      case 'tram_hit': {
+        this.fx?.play('HitByObstacle', wx, 0, wz, { color: this.actorColor(ev.victim_id ?? 0) });
+        break;
+      }
+      case 'bull_hit': {
+        if (this.animTime - this.bullJiggle > 1) this.bullJiggle = this.animTime; // MovingObstacleBull.Jiggle
+        break;
+      }
       case 'disarm': {
         this.fx?.play('Disarm', wx, 0, wz, { color: this.actorColor(ev.killer_id ?? 0) });
         break;
@@ -1097,7 +1143,7 @@ export class ArenaRenderer3D {
 
     this.deaths.update(dt);
     this.fx?.update(dt, this.camera);
-    this.look?.animate(dt);
+    this.look?.animate(dt, this.floorsNow);
 
     // Step shockwaves
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
@@ -1152,15 +1198,94 @@ export class ArenaRenderer3D {
     }
   }
 
-  /** A falling tile: shakes as a warning, then drops out of sight with whatever stands on it. */
-  private poseTile(i: number, phase: number): void {
-    const pivot = this.tilePivots[i];
+  /**
+   * FallingFloor.Update and TrapFloor.Update: the tile shivers and lights up, drops out of sight with whatever
+   * stands on it, and a trap floor comes back up. `t`: seconds in this phase.
+   */
+  private poseTile(kind: 'tile' | 'trap', i: number, phase: number, t: number): void {
+    const pivot = (kind === 'tile' ? this.tilePivots : this.trapPivots)[i];
     if (!pivot) return;
-    if (phase !== 2) this.tileDropT.delete(i);
-    else if (!this.tileDropT.has(i)) this.tileDropT.set(i, this.animTime);
+    const key = `${kind}${i}`;
+    const was = this.tileWas.get(key);
+    if (!phase && !was) return; // most tiles, most of the time
+    const rest = (pivot.userData.rest ??= pivot.position.clone()) as THREE.Vector3;
+    const trap = kind === 'trap';
+    const ease = (k: number): number => Math.sin((Math.PI / 2) * Math.min(1, Math.max(0, k)));
+    const drop = (trap ? 5 : 6) / WU_PER_PD;
+    const [warn, fall] = trap ? [2.5, 1] : [2, 0.75];
+    let [y, glow, shake] = [0, 0, 0];
+    if (phase === 1) {
+      const k = Math.min(1, t / warn);
+      glow = trap ? k ** 3 : k;
+      shake = trap ? 0.25 * (0.25 + 0.75 * k) : 0.2;
+    } else if (phase === 2) [y, glow] = [-drop * ease(t / fall), 1];
+    else if (phase === 3) [y, glow] = [-drop, trap ? 1 - Math.min(1, t / 4) : 1];
+    else if (phase === 4) y = -drop * (1 - ease(t / 0.5));
+    // The game picks a new spot every 10 ms or so and is there the next frame
+    const jump = (): number => ((Math.random() * 2 - 1) * shake) / WU_PER_PD;
+    pivot.position.set(rest.x + jump(), rest.y + y, rest.z + jump());
     pivot.visible = phase !== 3;
-    const t = phase === 2 ? this.animTime - (this.tileDropT.get(i) ?? this.animTime) : 0;
-    pivot.position.y = phase === 1 ? Math.sin(this.animTime * 55 + i) * 0.05 : -9 * t * t;
+    this.look?.flashTile(kind, i, glow * 0.5);
+    if (trap && was && phase === 2 && was.y > -1 / WU_PER_PD && y <= -1 / WU_PER_PD) {
+      const size = ['TileSplash', 'TileSplashMedium', 'TileSplashLarge'][this.arenaNow?.trap_floors?.[i]?.size ?? 0];
+      this.fx?.play(size, rest.x, 0, rest.z);
+    }
+    if (phase) this.tileWas.set(key, { phase, y, t });
+    else this.tileWas.delete(key);
+  }
+
+  /** A tram or cart where the sim has it; the bull also hops along (MovingObstacleBull). */
+  private posePath(i: number, m: { x: number; y: number; angle: number }): void {
+    const pivot = this.pathPivots[i];
+    if (!pivot) return;
+    pivot.position.set(m.x, 0, -m.y);
+    pivot.rotation.y = m.angle + ((pivot.userData.turn as number | undefined) ?? 0);
+    if (!this.arenaNow?.path_movers?.[i]?.bull) return;
+    const hop = (this.animTime * 3) % 1;
+    pivot.position.y = Math.max(0, curveAt(BULL_HOP, hop)) / WU_PER_PD;
+    const t = this.animTime - this.bullJiggle;
+    const [flat, tall] = t < 1 ? [curveAt(BULL_FLAT, t), curveAt(BULL_TALL, t)] : [1, 1];
+    pivot.scale.set(flat, tall, flat);
+  }
+
+  /** SinkWhenStoodOn: a gondola dips under whoever stands in it. */
+  private poseSinks(frame: FrameSnapshot): void {
+    this.arenaNow?.sink_floors?.forEach((s, i) => {
+      const pivot = this.sinkPivots[i];
+      if (!pivot) return;
+      const down = frame.players.some((p) => p.alive && !p.falling && !p.dashing && this.onShapes([this.floors[s.floor]], p.x, p.y));
+      const d = (this.dips[i] ??= { down: false, from: 0, t: -9, depth: 0 });
+      if (down !== d.down) this.dips[i] = { down, from: d.depth, t: this.animTime, depth: d.depth };
+      const now = this.dips[i];
+      const k = Math.min(1, (this.animTime - now.t) / (down ? s.down : s.up));
+      now.depth = now.from + ((down ? 1 : 0) - now.from) * Math.sin((Math.PI / 2) * k);
+      pivot.position.y = (-s.depth * now.depth) / WU_PER_PD;
+    });
+  }
+
+  /** Manhole.SpinCoroutine: the lid jumps up and turns over when someone goes in or comes out. */
+  private poseManholes(frame: FrameSnapshot): void {
+    for (const p of frame.players) {
+      const [way, , hole] = p.manhole ?? [0, 0, 0];
+      if (way && way !== this.inHole.get(p.id)) {
+        const at = this.arenaNow?.manholes?.[hole];
+        const lid = this.manholePivots[hole]?.userData.lid as THREE.Object3D | undefined;
+        // the axis lies across the way in, or out
+        const [dx, dy] = way === 1 && at ? [at.x - p.x, at.y - p.y] : [Math.cos(p.facing), Math.sin(p.facing)];
+        const l = Math.hypot(dx, dy) || 1;
+        if (lid) this.lids[hole] = { t0: this.animTime, axis: new THREE.Vector3(-dy / l, 0, -dx / l), from: lid.quaternion.clone() };
+        if (way === 2) this.fx?.play('ExitManhole', p.x, 0, -p.y, { color: this.actorColor(p.id) });
+      }
+      this.inHole.set(p.id, way);
+    }
+    this.lids.forEach((l, i) => {
+      const lid = this.manholePivots[i]?.userData.lid as THREE.Object3D | undefined;
+      if (!lid) return;
+      const k = Math.min(1, (this.animTime - l.t0) / 0.5);
+      lid.quaternion.setFromAxisAngle(l.axis, curveAt(LID_TURN, k) * Math.PI).multiply(l.from);
+      lid.position.y = (Math.max(0, curveAt(LID_HOP, k)) * 1.6) / WU_PER_PD;
+      if (k >= 1) delete this.lids[i];
+    });
   }
 
   /** A disguised player looks like the nearest crate or pot (Player.TurnOnDisguise picks nearby scenery). */
@@ -1199,13 +1324,17 @@ export class ArenaRenderer3D {
     this.cliffMap = !!arena.lethal_hazards?.some((h) => h.kind === 'cliff') && !arena.lethal_hazards.some((h) => h.kind === 'water');
     setCharacterLights(null);
     this.arenaId = arena.id;
-    this.portals = (arena.teleportals ?? []).map((t) => ({ x: t.exit_x, y: t.exit_y }));
+    this.portals = (arena.teleportals ?? []).map(({ shape }) => {
+      const c = getShapeCenterAndSize(shape);
+      return { x: c.cx, y: c.cy };
+    });
     this.wetFloors = arena.wet_floor_shapes ?? [];
     this.floors = arena.floor_shapes ?? [];
     this.arenaNow = arena;
     this.sound.cues.setArena(arena);
     this.propGone.clear();
     this.loose = new Set([...(arena.moving_floors ?? []), ...(arena.falling?.tiles ?? [])].flatMap((m) => m.floors ?? []));
+    for (const t of arena.trap_floors ?? []) this.loose.add(t.floor);
     this.movingFloor = new Set((arena.moving_floors ?? []).flatMap((m) => m.floors ?? []));
     this.fx?.dispose();
     this.fx = null;
@@ -1231,9 +1360,15 @@ export class ArenaRenderer3D {
     this.switchMeshes = built.switchMeshes;
     this.teleportalMats = built.teleportalMats;
     this.rotatorPivots = built.rotatorPivots;
+    this.turnPivots = built.turnPivots;
     this.floorPivots = built.floorPivots;
     this.tilePivots = built.tilePivots;
-    this.tileDropT.clear();
+    this.trapPivots = built.trapPivots;
+    this.pathPivots = built.pathPivots;
+    [this.sinkPivots, this.manholePivots] = [[], []];
+    this.tileWas.clear();
+    [this.dips, this.lids] = [[], []];
+    this.inHole.clear();
     for (const g of this.disguises.values()) this.scene.remove(g);
     this.disguises.clear();
     this.scene.add(this.arenaGroup);
@@ -1296,8 +1431,13 @@ export class ArenaRenderer3D {
     this.movingWallMeshes = look.movingWallMeshes;
     this.switchMeshes = look.switchMeshes;
     this.rotatorPivots = look.rotatorPivots;
+    this.turnPivots = look.turnPivots;
     this.floorPivots = look.floorPivots;
     this.tilePivots = look.tilePivots;
+    this.trapPivots = look.trapPivots;
+    this.pathPivots = look.pathPivots;
+    this.sinkPivots = look.sinkPivots;
+    this.manholePivots = look.manholePivots;
     this.waterMeshes = [];
     this.teleportalMats = [];
     this.scene.add(look.group);
@@ -1430,7 +1570,8 @@ export class ArenaRenderer3D {
     const brokenSet = new Set(frame.broken_prop_ids);
 
     // 1. Update breakable prop visibility
-    [this.floorsNow, this.tilesNow] = [frame.moving_floors, frame.falling_tiles];
+    this.look?.sways?.touch(frame);
+    [this.floorsNow, this.tilesNow, this.trapsNow] = [frame.moving_floors, frame.falling_tiles, frame.trap_floors];
     for (const [id, mesh] of this.propMeshes.entries()) {
       const gone = brokenSet.has(id);
       const was = this.propGone.get(id);
@@ -1451,13 +1592,21 @@ export class ArenaRenderer3D {
       const pivot = this.rotatorPivots[i];
       if (pivot) pivot.rotation.y = r.angle;
     });
+    frame.turntables?.forEach((deg, i) => {
+      const pivot = this.turnPivots[i];
+      if (pivot) pivot.rotation.y = THREE.MathUtils.degToRad(deg - (this.look ? 0 : this.arenaNow!.turntables![i].angle_deg));
+    });
     frame.moving_floors?.forEach((f, i) => {
       const pivot = this.floorPivots[i];
       if (!pivot) return;
       pivot.position.set(f.x, 0, -f.y);
       pivot.rotation.y = f.angle;
     });
-    frame.falling_tiles?.forEach(([phase], i) => this.poseTile(i, phase));
+    frame.falling_tiles?.forEach(([phase, t], i) => this.poseTile('tile', i, phase, t));
+    frame.trap_floors?.forEach(([phase, t], i) => this.poseTile('trap', i, phase, t));
+    frame.path_movers?.forEach((m, i) => this.posePath(i, m));
+    this.poseSinks(frame);
+    this.poseManholes(frame);
     const cds = frame.switch_cooldowns ?? [];
     this.switchMeshes.forEach((sw, i) => {
       // Switch.cs: Animator "Activated" is true while cooldownTimer > 0 (0.5 s), the lever glows

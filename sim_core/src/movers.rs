@@ -6,9 +6,9 @@
 //! FixedUpdate reaches physics queries only at the next Physics2D.SyncTransforms, which is the first
 //! Actor.MoveActor of the step (or a disc's squish push).
 
-use crate::config::{FloorMovement, Shape};
+use crate::config::{FloorMovement, Shape, Teleportal};
 use crate::geom::{overlap_circle_shape, point_in_shape, signed_distance_shape};
-use crate::state::{BoomerangState, SimWorld, NUM_PLAYERS};
+use crate::state::{BoomerangState, SimWorld, WallPhase, NUM_PLAYERS};
 use rand::Rng;
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
@@ -45,6 +45,12 @@ pub struct FloorState {
     /// How far this step turned it (rad).
     pub turn: f32,
     pub moving: bool,
+    // MovingFloorReactive, as MovingWallState
+    pub phase: WallPhase,
+    pub phase_timer: f32,
+    pub reverse: bool,
+    pub springing_back: bool,
+    pub owner: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,7 +111,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 }
 
 /// Mathf.SmoothDamp with maxSpeed = infinity.
-fn smooth_damp(current: f32, target: f32, vel: &mut f32, smooth_time: f32, dt: f32) -> f32 {
+pub fn smooth_damp(current: f32, target: f32, vel: &mut f32, smooth_time: f32, dt: f32) -> f32 {
     let st = smooth_time.max(0.0001);
     let omega = 2.0 / st;
     let x = omega * dt;
@@ -126,6 +132,8 @@ fn smooth_damp(current: f32, target: f32, vel: &mut f32, smooth_time: f32, dt: f
 pub enum MoverRef {
     Slide(usize),
     Rotate(usize),
+    /// A tram or cart, or the bull (city.rs)
+    Path(usize),
 }
 
 /// No floors touched, for `floor_order`.
@@ -148,6 +156,19 @@ fn touch_order(order: &mut [u8; 8], keep: u16, add: u16) {
         }
     }
     *order = out;
+}
+
+/// Carry teleportals `ids` along with what they are mounted on: from the stored pose at `from` to `to`, turned.
+fn pose_portals(now: &mut [Teleportal], home: &[Teleportal], ids: &[usize], from: (f32, f32), to: (f32, f32), (cs, sn): (f32, f32)) {
+    for &i in ids {
+        now[i].shape = home[i].shape.posed(from.0, from.1, to.0, to.1, cs, sn);
+        // and the way out of every portal that leads here
+        for (t, h) in now.iter_mut().zip(home).filter(|(_, h)| h.exit_index == Some(i)) {
+            let (dx, dy) = (h.exit.0 - from.0, h.exit.1 - from.1);
+            t.exit = (to.0 + dx * cs - dy * sn, to.1 + dx * sn + dy * cs);
+            t.exit_up = (h.exit_up.0 * cs - h.exit_up.1 * sn, h.exit_up.0 * sn + h.exit_up.1 * cs);
+        }
+    }
 }
 
 impl SimWorld {
@@ -184,10 +205,17 @@ impl SimWorld {
                 vel: (0.0, 0.0),
                 turn: 0.0,
                 moving: false,
+                phase: WallPhase::Static,
+                phase_timer: 0.0,
+                reverse: false,
+                springing_back: false,
+                owner: None,
             })
             .collect();
+        self.reset_city();
         self.falling = FallingState::default();
         self.floors_stale = false;
+        self.turntables = a.turntables.iter().map(|t| t.angle_deg).collect();
         if let Some(fall) = &a.falling {
             // Level.Init: tiles sorted by distance to a random point, dropped from the far end.
             let world = (
@@ -210,12 +238,18 @@ impl SimWorld {
             };
         }
         // Undo last round's poses and fallen tiles.
-        if !a.rotators.is_empty() || a.has_dynamic_floor() {
+        if !a.rotators.is_empty() || !a.turntables.is_empty() || a.has_dynamic_floor() {
             let home = self.home_arena.get_or_insert_with(|| a.clone()).clone();
             drop(a);
             let m = Arc::make_mut(&mut self.arena);
             for r in &home.rotators {
                 m.solid_walls[r.wall_index] = home.solid_walls[r.wall_index].clone();
+            }
+            for t in &home.turntables {
+                for &i in &t.walls {
+                    m.solid_walls[i] = home.solid_walls[i].clone();
+                }
+                m.teleportals = home.teleportals.clone();
             }
             if home.has_dynamic_floor() {
                 m.floor_shapes = home.floor_shapes.clone();
@@ -240,7 +274,9 @@ impl SimWorld {
             return;
         }
         for i in 0..self.floors.len() {
-            self.toggle_floor(i);
+            if self.arena.moving_floors[i].reactive.is_none() {
+                self.toggle_floor(i);
+            }
         }
         // the first contact only counts as a touch, the next one takes them along (OnTriggerEnter, then Stay)
         self.update_floor_riders();
@@ -261,6 +297,9 @@ impl SimWorld {
         if let Some(i) = self.arena.moving_walls.iter().position(|m| m.wall_index == wi) {
             return Some(MoverRef::Slide(i));
         }
+        if let Some(i) = self.arena.path_movers.iter().position(|p| p.wall_index == wi) {
+            return Some(MoverRef::Path(i));
+        }
         self.arena.rotators.iter().position(|r| r.wall_index == wi).map(MoverRef::Rotate)
     }
 
@@ -271,6 +310,7 @@ impl SimWorld {
             Some(MoverRef::Slide(i)) if self.moving_walls[i].phase == crate::state::WallPhase::Moving => {
                 self.moving_walls[i].vel.0.hypot(self.moving_walls[i].vel.1)
             }
+            Some(MoverRef::Path(i)) => self.paths[i].vel.0.hypot(self.paths[i].vel.1),
             _ => 0.0,
         }
     }
@@ -385,7 +425,10 @@ impl SimWorld {
         st.pos_index = (st.pos_index + 1) % f.stops.len();
         st.target = f.stops[st.pos_index];
         if f.use_rotations {
-            let z = st.rot.rem_euclid(360.0);
+            let mut z = st.rot.rem_euclid(360.0);
+            if z > 359.999 && st.start[2] == 0.0 {
+                z = 0.0; // stored a hair below 0
+            }
             if st.target[2] == 0.0 && z > 180.0 && !f.counter_clockwise {
                 st.target[2] = 360.0;
             }
@@ -405,7 +448,14 @@ impl SimWorld {
     /// MovingFloor.FixedUpdate for every floor, carrying the players and discs parented to it.
     pub fn step_moving_floors(&mut self, dt: f32) {
         for i in 0..self.floors.len() {
-            if !self.floors[i].moving {
+            let curved = !self.arena.moving_floors[i].rot_curve.is_empty();
+            let reactive = self.arena.moving_floors[i].reactive;
+            if let Some(r) = reactive {
+                if !self.reactive_floor_runs(i, r) {
+                    self.floors[i].turn = 0.0;
+                    continue;
+                }
+            } else if !self.floors[i].moving {
                 continue;
             }
             let (movement, use_rot) = {
@@ -413,11 +463,21 @@ impl SimWorld {
                 (f.movement, f.use_rotations)
             };
             let (ox, oy, orot) = (self.floors[i].x, self.floors[i].y, self.floors[i].rot);
-            if self.floors[i].move_percent < 1.0 {
+            if curved {
+                // MovingFloorAnimationCurve counts first and looks at the end after
+                let st = &mut self.floors[i];
+                st.move_dur = lerp(st.move_dur, st.new_move_dur, dt);
+                st.move_percent = (st.move_percent as f64 + dt as f64 / st.move_dur as f64) as f32;
+            }
+            if let Some(r) = reactive {
+                self.move_reactive_floor(i, r, dt);
+            } else if self.floors[i].move_percent < 1.0 {
                 let (p, s, t, even) = {
                     let st = &mut self.floors[i];
-                    st.move_dur = lerp(st.move_dur, st.new_move_dur, dt);
-                    st.move_percent = (st.move_percent as f64 + dt as f64 / st.move_dur as f64) as f32;
+                    if !curved {
+                        st.move_dur = lerp(st.move_dur, st.new_move_dur, dt);
+                        st.move_percent = (st.move_percent as f64 + dt as f64 / st.move_dur as f64) as f32;
+                    }
                     (st.move_percent, st.start, st.target, st.pos_index % 2 == 0)
                 };
                 let (x, y) = match movement {
@@ -437,7 +497,8 @@ impl SimWorld {
                 self.floors[i].x = x;
                 self.floors[i].y = y;
                 if use_rot {
-                    self.floors[i].rot = lerp(s[2], t[2], p);
+                    let k = if curved { crate::city::eval_curve(&self.arena.moving_floors[i].rot_curve, p) } else { p };
+                    self.floors[i].rot = lerp(s[2], t[2], k);
                 }
             } else {
                 let st = &mut self.floors[i];
@@ -446,10 +507,14 @@ impl SimWorld {
                     st.rot = st.target[2];
                 }
                 self.toggle_floor(i);
+                if curved {
+                    let st = &mut self.floors[i];
+                    st.move_percent = (st.move_percent as f64 + dt as f64 / st.move_dur as f64 * 0.5) as f32;
+                }
             }
             let st = &mut self.floors[i];
             st.vel = ((st.x - ox) / dt, (st.y - oy) / dt);
-            let (nx, ny, turn) = (st.x, st.y, (st.rot - orot).to_radians());
+            let (nx, ny, turn) = (st.x, st.y, crate::geom::wrap_angle((st.rot - orot).to_radians()));
             st.turn = turn;
             let (sn, cs) = turn.sin_cos();
             let carry = |x: f32, y: f32| -> (f32, f32) {
@@ -477,6 +542,88 @@ impl SimWorld {
         }
     }
 
+    /// MovingFloorReactive.ToggleTargetPosition: as toggle_moving_wall.
+    pub fn toggle_reactive_floor(&mut self, i: usize, owner: Option<u8>) {
+        if self.arena.moving_floors[i].reactive.is_none() {
+            return;
+        }
+        let now = self.keeper_time;
+        let f = &self.arena.moving_floors[i];
+        let n = f.stops.len();
+        let st = &mut self.floors[i];
+        st.phase_timer = now;
+        st.owner = owner;
+        if st.phase == WallPhase::SpringPausing {
+            st.phase = WallPhase::Moving;
+            st.springing_back = false;
+            return;
+        }
+        st.start = f.stops[st.pos_index];
+        let in_motion = matches!(st.phase, WallPhase::Moving | WallPhase::PreMoving);
+        if in_motion && !st.reverse && n > 1 {
+            st.pos_index = (st.pos_index + n - 1) % n;
+            st.reverse = true;
+        } else {
+            st.pos_index = (st.pos_index + 1) % n;
+            st.reverse = false;
+        }
+        st.target = f.stops[st.pos_index];
+        st.move_percent = if in_motion && n > 1 { 1.0 - st.move_percent } else { 0.0 };
+        st.phase = WallPhase::PreMoving;
+        st.springing_back = false;
+    }
+
+    /// The waiting part of MovingFloorReactive.FixedUpdate: false while it stands still.
+    fn reactive_floor_runs(&mut self, i: usize, r: crate::config::ReactiveDef) -> bool {
+        // TimeKeeper.CurrentTime of this frame's Update; keeper_time catches up in step_dynamic_geometry
+        let now = self.keeper_time + self.frame_dt();
+        let st = &mut self.floors[i];
+        let wait = match st.phase {
+            WallPhase::Static => return false,
+            WallPhase::Moving => return true,
+            WallPhase::PreMoving => r.pre_move_dur,
+            WallPhase::SpringPausing => r.spring_pause_dur,
+        };
+        if now - st.phase_timer < wait {
+            st.vel = (0.0, 0.0);
+            return false;
+        }
+        st.phase = WallPhase::Moving;
+        true
+    }
+
+    fn move_reactive_floor(&mut self, i: usize, r: crate::config::ReactiveDef, dt: f32) {
+        let now = self.keeper_time + self.frame_dt();
+        let f = self.arena.moving_floors[i].clone();
+        let st = &mut self.floors[i];
+        if st.move_percent < 1.0 {
+            let dur = if st.springing_back { r.spring_wind_back_dur } else { f.dur_min };
+            st.move_percent = (st.move_percent as f64 + dt as f64 / dur as f64) as f32;
+            let p = st.move_percent.clamp(0.0, 1.0);
+            let e = if st.reverse { ease_in(p) } else { ease_out(p) };
+            (st.x, st.y) = (lerp(st.start[0], st.target[0], e), lerp(st.start[1], st.target[1], e));
+            if f.use_rotations {
+                st.rot = crate::city::lerp_angle(st.start[2], st.target[2], ease_in_out(p));
+            }
+            return;
+        }
+        (st.x, st.y) = (st.target[0], st.target[1]);
+        if f.use_rotations {
+            st.rot = st.target[2];
+        }
+        st.phase = WallPhase::Static;
+        if r.is_spring && !st.springing_back && st.pos_index == 1 {
+            st.start = f.stops[1];
+            st.pos_index = (st.pos_index + 1) % f.stops.len();
+            st.target = f.stops[st.pos_index];
+            st.move_percent = 0.0;
+            st.phase = WallPhase::SpringPausing;
+            st.phase_timer = now;
+            st.springing_back = true;
+        }
+        st.reverse = false;
+    }
+
     /// Lerp with a different easing on each of the parent transform's axes.
     fn circular_lerp(&self, i: usize, s: [f32; 3], t: [f32; 3], ex: f32, ey: f32) -> (f32, f32) {
         let rot = self.arena.moving_floors[i].axis_deg;
@@ -490,7 +637,34 @@ impl SimWorld {
         (w.0 * cs - w.1 * sn, w.0 * sn + w.1 * cs)
     }
 
-    /// Physics2D.SyncTransforms for the moving floors.
+    /// AutoRotate.Update
+    pub fn step_turntables(&mut self, update_dt: f32) {
+        if self.turntables.is_empty() || update_dt <= 0.0 {
+            return;
+        }
+        for (a, t) in self.turntables.iter_mut().zip(&self.arena.turntables) {
+            *a += update_dt * t.deg_per_s;
+        }
+        self.floors_stale = true;
+    }
+
+    /// DestructableObstacleDestroyer.Update: rollers smash the crates and pots under them, and decoys.
+    pub fn crush(&mut self) {
+        if self.arena.crushers.is_empty() {
+            return;
+        }
+        let under: Vec<(usize, f32, f32)> = self.arena.crushers.iter().map(|&w| (w, 0.0, 0.0)).collect();
+        self.break_props_under_walls(&under);
+        let reach = self.constants.movement.player_radius + 0.01 / self.world_scale();
+        for d in self.decoys.iter_mut().filter(|d| d.body.alive) {
+            let (x, y) = (d.body.x, d.body.y);
+            if self.arena.crushers.iter().any(|&w| signed_distance_shape(x, y, &self.arena.solid_walls[w]).0 < reach) {
+                d.body.alive = false;
+            }
+        }
+    }
+
+    /// Physics2D.SyncTransforms for the moving floors and turntables.
     pub fn sync_floors(&mut self) {
         if !self.floors_stale {
             return;
@@ -522,26 +696,35 @@ impl SimWorld {
                 m.wet_floor_shapes[i] = pose(&a.base.wet[nt]);
                 nt += 1;
             }
-            if !f.portals.is_empty() {
-                for &i in &f.portals {
-                    m.teleportals[i].shape = pose(&a.teleportals[i].shape);
-                    // and the way out of every portal that leads here
-                    for (t, h) in m.teleportals.iter_mut().zip(&a.teleportals).filter(|(_, h)| h.exit_index == Some(i)) {
-                        let (dx, dy) = (h.exit.0 - f.x, h.exit.1 - f.y);
-                        t.exit = (st.x + dx * cs - dy * sn, st.y + dx * sn + dy * cs);
-                        t.exit_up = (h.exit_up.0 * cs - h.exit_up.1 * sn, h.exit_up.0 * sn + h.exit_up.1 * cs);
-                    }
-                }
+            pose_portals(&mut m.teleportals, &a.teleportals, &f.portals, (f.x, f.y), (st.x, st.y), (cs, sn));
+            for &i in &f.switches {
+                let (home, now) = (&a.switches[i], &mut m.switches[i]);
+                let (dx, dy) = (home.x - f.x, home.y - f.y);
+                now.shape = pose(&home.shape);
+                (now.x, now.y) = (st.x + dx * cs - dy * sn, st.y + dx * sn + dy * cs);
+                now.up = (home.up.0 * cs - home.up.1 * sn, home.up.0 * sn + home.up.1 * cs);
             }
+        }
+        for (t, &angle) in a.turntables.iter().zip(&self.turntables) {
+            let (sn, cs) = (angle - t.angle_deg).to_radians().sin_cos();
+            for &i in &t.walls {
+                m.solid_walls[i] = a.solid_walls[i].posed(t.x, t.y, t.x, t.y, cs, sn);
+            }
+            pose_portals(&mut m.teleportals, &a.teleportals, &t.portals, (t.x, t.y), (t.x, t.y), (cs, sn));
         }
     }
 
-    fn floor_shape(&self, i: usize) -> &Shape {
-        &self.arena.floor_shapes[self.arena.moving_floors[i].floors[0]]
+    /// Distance to the edge of a moving floor (negative inside); a ring is stored as two halves.
+    fn floor_gap(&self, i: usize, x: f32, y: f32) -> f32 {
+        self.arena.moving_floors[i].floors.iter().map(|&k| signed_distance_shape(x, y, &self.arena.floor_shapes[k]).0).fold(f32::INFINITY, f32::min)
+    }
+
+    pub fn on_floor(&self, i: usize, x: f32, y: f32) -> bool {
+        self.arena.moving_floors[i].floors.iter().any(|&k| point_in_shape(x, y, &self.arena.floor_shapes[k]))
     }
 
     fn floors_touched(&self, x: f32, y: f32, reach: f32) -> u16 {
-        (0..self.floors.len()).filter(|&i| signed_distance_shape(x, y, self.floor_shape(i)).0 < reach).fold(0, |m, i| m | 1 << i)
+        (0..self.floors.len()).filter(|&i| self.floor_gap(i, x, y) < reach).fold(0, |m, i| m | 1 << i)
     }
 
     /// Parity windows: the touches of the step before the loaded one.
@@ -553,7 +736,7 @@ impl SimWorld {
             for i in 0..self.floors.len() {
                 // the floor has moved one step since: shift the point along instead
                 let (vx, vy) = self.floors[i].vel;
-                if signed_distance_shape(x + vx * self.dt, y + vy * self.dt, self.floor_shape(i)).0 < reach {
+                if self.floor_gap(i, x + vx * self.dt, y + vy * self.dt) < reach {
                     mask |= 1 << i;
                 }
             }
@@ -601,7 +784,7 @@ impl SimWorld {
                 if now & (1 << i) == 0 {
                     self.players[idx].floor = None;
                 } else if self.players[idx].floor.is_none()
-                    && (point_in_shape(x, y, self.floor_shape(i)) || self.hazard_contact_points(x, y, pr * 0.95, true) > 4)
+                    && (self.on_floor(i, x, y) || self.hazard_contact_points(x, y, pr * 0.95, true) > 4)
                 {
                     self.players[idx].floor = Some(k);
                 }
@@ -624,7 +807,7 @@ impl SimWorld {
             for i in order.into_iter().take_while(|&i| i != u8::MAX) {
                 if touch & (1 << i) == 0 {
                     floor = None; // Projectile.OnTriggerExit2D, any floor
-                } else if b.state == BoomerangState::Dropped && point_in_shape(b.x, b.y, self.floor_shape(i as usize)) {
+                } else if b.state == BoomerangState::Dropped && self.on_floor(i as usize, b.x, b.y) {
                     floor = Some(i);
                 }
             }

@@ -2,13 +2,13 @@
 # requires-python = ">=3.10"
 # dependencies = ["UnityPy>=1.22", "TypeTreeGeneratorAPI", "pillow", "numpy"]
 # ///
-"""Read the 12 base characters (skeleton, meshes, textures, faces, animations) out of YOUR installed copy of
+"""Read the characters (skeleton, meshes, textures, faces, animations) out of YOUR installed copy of
 Boomerang Fu, so the viewer can draw the fighters as the game does.
 
     uv run scripts/extract/characters.py [--game DIR] [--out ~/.bfu/visuals]
 
 Like visuals.py: the result is the game's own artwork, it stays on this machine and must not be committed or
-shared. DLC characters are not read. Everything is kept in Unity's own numbers; the viewer mirrors the frame.
+shared. Characters from DLC you do not own are not read (owned.py). Everything is kept in Unity's own numbers; the viewer mirrors the frame.
 
   chars/<name>.json  nodes (the prefab's transforms), meshes, materials, clips
   chars/<name>.dat   per mesh: pos f32x3, normal f32x3, uv f32x2, colour u8x4[, bone u8x4, weight f32x4]
@@ -30,10 +30,20 @@ from typing import Any
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from owned import owned  # noqa: E402
 from visuals import GAMES, Textures, material, mesh_arrays  # noqa: E402
 
 BASE = {1: "eggplant", 2: "avocado", 4: "banana", 8: "milk", 16: "watermelon", 32: "donut", 64: "coffee",
-        128: "paddlepop", 256: "bacon", 512: "bread", 1024: "carrot", 2048: "sushi"}
+        128: "paddlepop", 256: "bacon", 512: "bread", 1024: "carrot", 2048: "sushi", 4096: "burger", 8192: "hotsauce"}
+DLC = {1: {16384: "ramen", 32768: "pineapple", 65536: "bubbletea", 131072: "chips"},
+       2: {262144: "chocolate", 524288: "jelly", 1048576: "grapes", 2097152: "saltandpepper"}, 3: {4194304: "fish", 8388608: "coconut"}}
+NAMES = {**BASE, **{k: v for d in DLC.values() for k, v in d.items()}}
+
+
+def may_read(game: str) -> dict[int, str]:
+    """CharacterType -> file name, of those this copy of the game has."""
+    return {**BASE, **{k: v for p in owned(game) if p for k, v in DLC[p].items()}}
+
 FPS = 60
 
 
@@ -129,7 +139,7 @@ def character(args: tuple[str, str, int]) -> str:
     gen.load_local_dll_folder(str(data / "Managed"))
     comp = f.objects[pid].read(check_read=False)
     fields = f.objects[pid].read_typetree(gen.get_nodes_up("Assembly-CSharp", comp.m_Script.read().m_ClassName))
-    name = BASE[fields["characterType"]]
+    name = NAMES[fields["characterType"]]
     ref = lambda p: PPtr(m_FileID=p["m_FileID"], m_PathID=p["m_PathID"], assetsfile=f)  # noqa: E731
 
     textures = Textures(out)
@@ -278,7 +288,8 @@ def character(args: tuple[str, str, int]) -> str:
 
 
 def find(game: str) -> list[int]:
-    """Path ids of the base characters' Character* components."""
+    """Path ids of the Character* components."""
+    names = may_read(game)
     import UnityPy
     from UnityPy.helpers.TypeTreeGenerator import TypeTreeGenerator
 
@@ -292,7 +303,7 @@ def find(game: str) -> list[int]:
             continue
         try:
             cls = o.read(check_read=False).m_Script.read().m_ClassName
-            if cls.startswith("Character") and o.read_typetree(gen.get_nodes_up("Assembly-CSharp", cls)).get("characterType") in BASE:
+            if cls.startswith("Character") and o.read_typetree(gen.get_nodes_up("Assembly-CSharp", cls)).get("characterType") in names:
                 out.append(o.path_id)
         except Exception:  # noqa: BLE001 - not a character prefab
             continue

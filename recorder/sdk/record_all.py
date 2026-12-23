@@ -117,16 +117,25 @@ def main() -> None:
             time.sleep(0.15)
         return None
 
-    ctl.call({"cmd": "start_match", "bots": a.slots, "difficulty": "hard", "map": maps[0], "powerups": a.powerups,
-              "score_goal": 999, "record": True, "showcase": False, "sudden_death": 30.0})
-    if until(lambda s: s["game_state"] == "Playing", 60) is None:
+    def start(scene: str) -> bool:
+        ctl.call({"cmd": "start_match", "bots": a.slots, "difficulty": "hard", "map": scene, "powerups": a.powerups,
+                  "score_goal": 999, "record": True, "showcase": False, "sudden_death": 30.0})
+        return until(lambda s: s["game_state"] == "Playing", 60) is not None
+
+    if not start(maps[0]):
         raise SystemExit("match did not start")
     done = 0
     for scene in maps:
         for k in range(a.ai_rounds + a.drive_rounds):
             driving = k >= a.ai_rounds
             for _ in range(30):
-                until(lambda s: s["game_state"] == "Playing", 30)
+                if until(lambda s: s["game_state"] == "Playing", 20) is None:  # a jump can cut a round change short for good
+                    print(f"{scene}: stuck between rounds, new match", flush=True)
+                    drive["on"] = False
+                    ctl.call({"cmd": "release_control", "slots": []})
+                    ctl.call({"cmd": "stop_match"})
+                    time.sleep(4)
+                    start(scene)
                 r = ctl.call({"cmd": "jump_level", "scene": scene})
                 if r["jumped"] or r["error"] != "not playing":
                     break

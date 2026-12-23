@@ -375,6 +375,8 @@ def of_map(args: tuple[str, int, str, str, str]) -> tuple[str, list[dict[str, An
 
 
 def main() -> int:
+    from owned import owned_arenas
+
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--game", default=next((g for g in GAMES if Path(g).is_dir()), GAMES[0]))
     ap.add_argument("--out", default=str(Path.home() / ".bfu" / "visuals"))
@@ -383,10 +385,10 @@ def main() -> int:
     if not data.is_dir():
         raise SystemExit(f"no game at {a.game}; pass --game")
     index = level_files(data)
-    jobs = []
+    jobs, mine = [], owned_arenas(a.game)
     for f in sorted((REPO / "data" / "arenas").glob("*.json")):
         scene = Path(str(json.loads(f.read_text(encoding="utf-8")).get("source_scene") or "")).stem.lower()
-        if scene in index and index[scene] < index.get("levelbigraft", 1 << 30):
+        if scene in index and f.stem in mine:
             jobs.append((scene, index[scene], a.game, str(f), a.out))
     with ProcessPoolExecutor(6) as ex:
         maps = ex.map(of_map, jobs)

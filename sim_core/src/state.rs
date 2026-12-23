@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rand::SeedableRng;
+use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 use crate::config::{Arena, Bounds, GameConstants};
@@ -274,6 +274,14 @@ pub struct Player {
     pub gate_disarms: bool,
     pub gate_lunging: bool,
     pub gate_stunned: bool,
+    pub gate_manhole: bool,
+    /// 0, 1 going down a manhole, 2 coming up (Actor.isEnteringManhole / isExitingManhole).
+    pub manhole: u8,
+    pub manhole_id: u8,
+    pub manhole_timer: f32,
+    pub manhole_touch: u16,
+    /// Parity: the manhole the game drew.
+    pub manhole_draw: Option<u8>,
     /// One-shot (parity tools): this tick's throw release is one the recording shows accepted,
     /// so it skips the pre-Update gate.
     pub press_accepted: bool,
@@ -294,6 +302,8 @@ pub struct Player {
     pub floor_touch: u16,
     /// The same floors in the order they were first touched (u8::MAX: none).
     pub floor_order: [u8; 8],
+    /// Trap floors touched in the last physics step (one bit each): they too go off one step after the touch.
+    pub trap_touch: u128,
     /// switches already flipped by the current slash (OnTriggerEnter fires once)
     pub slash_switch_mask: u8,
     /// collider touched a teleportal trigger at the end of the last tick (OnTriggerEnter2D fires
@@ -456,6 +466,12 @@ impl Player {
             gate_disarms: true,
             gate_lunging: false,
             gate_stunned: false,
+            gate_manhole: false,
+            manhole: 0,
+            manhole_id: 0,
+            manhole_timer: 0.0,
+            manhole_touch: 0,
+            manhole_draw: None,
             press_accepted: false,
             retrieve_charge: 0.0,
             aim_rot_queue: [(1.0, 0.0); AIM_ROT_QUEUE_LEN],
@@ -468,6 +484,7 @@ impl Player {
             floor: None,
             floor_touch: 0,
             floor_order: crate::movers::NO_FLOORS,
+            trap_touch: 0,
             slash_switch_mask: 0,
             portal_touch: false,
             teleport_forget: None,
@@ -1045,9 +1062,15 @@ pub struct SimWorld {
     pub switch_used: Vec<bool>,
     pub rotators: Vec<crate::movers::RotatorState>,
     pub floors: Vec<crate::movers::FloorState>,
+    pub paths: Vec<crate::city::PathState>,
+    pub traps: Vec<crate::city::TrapState>,
+    /// When somebody last went into and came out of each manhole (TimeKeeper time).
+    pub manhole_clock: Vec<(f32, f32)>,
     pub falling: crate::movers::FallingState,
     /// Moving floors moved this step but physics queries still see the old pose (no SyncTransforms yet).
     pub floors_stale: bool,
+    /// AutoRotate.angle of each turntable, degrees.
+    pub turntables: Vec<f32>,
     /// The arena as loaded, to restore moved and fallen parts from.
     pub home_arena: Option<Arc<Arena>>,
     /// TimeKeeper.timeCounter: f32 sum of Update deltaTime since the game started. Its float32
@@ -1194,8 +1217,12 @@ impl SimWorld {
             switch_used: Vec::new(),
             rotators: Vec::new(),
             floors: Vec::new(),
+            paths: Vec::new(),
+            traps: Vec::new(),
+            manhole_clock: Vec::new(),
             falling: Default::default(),
             floors_stale: false,
+            turntables: Vec::new(),
             home_arena: None,
             switch_cd: Vec::new(),
             keeper_time: 600.0,
@@ -1328,6 +1355,14 @@ impl SimWorld {
                 springing_back: false,
             })
             .collect();
+        for i in 0..n {
+            if self.arena.moving_walls[i].random_start && self.arena.moving_walls[i].positions.len() > 1 && self.rng.gen_range(0.0f32..1.0) < 0.5 {
+                let (wi, at) = (self.arena.moving_walls[i].wall_index, self.arena.moving_walls[i].positions[1]);
+                Arc::make_mut(&mut self.arena).solid_walls[wi].set_center(at.0, at.1);
+                let st = &mut self.moving_walls[i];
+                (st.pos_index, st.start, st.target) = (1, at, at);
+            }
+        }
         self.switch_cd = vec![0.0; self.arena.switches.len()];
         self.switch_used = vec![false; self.arena.switches.len()];
         self.reset_movers();
@@ -1425,6 +1460,9 @@ impl SimWorld {
                 p.kills = 0;
             }
             self.players[i] = p;
+        }
+        if !self.paths.is_empty() {
+            self.run_paths_before_go(crate::movers::PRE_GO_BASE_S + crate::movers::PRE_GO_PER_PLAYER_S * self.active_players as f32);
         }
         if !self.floors.is_empty() {
             // Spawn-in (one player after another) and the round titles; see run_floors_before_go.

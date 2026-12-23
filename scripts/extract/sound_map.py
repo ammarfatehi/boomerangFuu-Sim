@@ -21,6 +21,7 @@ from visuals import GAMES, MOVERS, REPO, level_files, local_matrix, scripts  # n
 PD = 1.7556  # world units per player diameter
 MATERIALS = ("stone", "wood", "bamboo", "tree", "shrub", "metal", "metal_hollow")  # InteractiveObstacle.ObstacleMaterial
 INTERACTIVE = 20027
+PATHS = ("MovingObstacleBezier", "MovingObstacleCycling", "MovingObstacleBull")
 OBSTACLES = ("InteractiveObstacle", "WobblyObstacle", "AnimatedObstacle", "ExpressiveObstacle", "DestructableObstacle")
 WANT = ("Level", "LevelTutorial", *OBSTACLES, *MOVERS)
 
@@ -84,6 +85,8 @@ def level(args: tuple[str, int, str]) -> tuple[str, dict[str, Any], str]:
             out["ambient"] = str(fields.get("ambientSound") or "").removeprefix("event:/")
         if cls in MOVERS and fields.get("movingSoundEventName") and MOVERS[cls] == "floor":
             out["floors"] = str(fields["movingSoundEventName"]).removeprefix("event:/")
+        if cls in PATHS and fields.get("movingSoundEventName"):
+            out["trams"] = str(fields["movingSoundEventName"]).removeprefix("event:/")
         if cls not in OBSTACLES:
             continue
         go = f.objects[pid].read(check_read=False).m_GameObject.m_PathID
@@ -102,6 +105,8 @@ def level(args: tuple[str, int, str]) -> tuple[str, dict[str, Any], str]:
             seen, missed = seen + 1, missed + (gap > 0.3)
             if gap <= 0.3 and fields["obstacleMaterial"]:
                 out["walls"][str(k)] = MATERIALS[fields["obstacleMaterial"]]
+                if cls == "AnimatedObstacle" and fields.get("soundEvent"):
+                    out.setdefault("gongs", []).append(k)
                 if cls == "WobblyObstacle":  # these also sound when a blade hits them
                     out["wobbly"].append(k)
     kinds = {m: list(out["walls"].values()).count(m) for m in set(out["walls"].values())}
@@ -116,12 +121,14 @@ def level(args: tuple[str, int, str]) -> tuple[str, dict[str, Any], str]:
 
 
 def main() -> int:
+    from owned import owned_arenas
+
     game = next((g for g in GAMES if Path(g).is_dir()), GAMES[0])
     index = level_files(Path(game) / "Boomerang Fu_Data")
-    jobs = []
+    jobs, mine = [], owned_arenas(game)
     for p in sorted((REPO / "data" / "arenas").glob("*.json")):
         scene = Path(str(json.loads(p.read_text(encoding="utf-8")).get("source_scene") or "")).stem.lower()
-        if index.get(scene, 1 << 30) < index["levelbigraft"]:  # DLC scenes come after the base game's
+        if scene in index and p.stem in mine:
             jobs.append((p.stem, index[scene], game))
     lines = []
     with ProcessPoolExecutor(8) as ex:

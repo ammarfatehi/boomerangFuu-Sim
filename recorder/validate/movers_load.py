@@ -21,6 +21,10 @@ D = 1.7556
 _PHASE = {"Idle": 0, "Warning": 1, "Falling": 2, "Fallen": 3}
 
 
+_PATHS = ("MovingObstacleBezier", "MovingObstacleCycling", "MovingObstacleBull")
+_FLOORS = ("MovingFloor", "MovingFloorReactive", "MovingFloorAnimationCurve")
+
+
 def f32(x: float) -> float:
     """The exact float32 behind a shortest-round-trip decimal."""
     return struct.unpack("f", struct.pack("f", x))[0]
@@ -31,7 +35,7 @@ def _deg(q: list[float]) -> float:
 
 
 def has_movers(ad: dict[str, Any]) -> bool:
-    return bool(ad.get("rotators") or ad.get("moving_floors") or ad.get("falling"))
+    return bool(ad.get("rotators") or ad.get("moving_floors") or ad.get("falling") or ad.get("path_movers") or ad.get("trap_floors") or ad.get("manholes") or ad.get("turntables"))
 
 
 def _turned(a: dict[str, Any], b: dict[str, Any], q: dict[str, Any]) -> bool:
@@ -119,7 +123,12 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
     floors_at: list[list[float]] | None = None
     for tick, o in fs:
         if floors_at is None:
-            floors_at = [[*f["_p"][:2], _deg(f["_q"])] for f in of_class(o, "MovingFloor").values() if f["_on"]]
+            # smashed before the first recorded tick (the bull runs from the moment the level loads): never reported
+            gone = [{"name": b["_name"], "pos": b["_p"][:2], "floor": -1, "floor_at": None}
+                    for b in of_class(o, "DestructableObstacle").values() if b["hitsLeft"] <= 0 and not b["movingFloor"]]
+            for t in ticks if gone else []:
+                t["broken_props"] = [*(t.get("broken_props") or []), *gone]
+            floors_at = [[*f["_p"][:2], _deg(f["_q"])] for f in of_class(o, *_FLOORS).values() if f["_on"]]
             _place_broken(ticks, ad, floors_at)
         t = by_tick.get(tick)
         if t is None:
@@ -128,8 +137,11 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
             order["mo"] = list(of_class(o, "MovingObstacle", "MovingObstacleRollingPin"))
             order["rot"] = [i for i in order["mo"] if o[i]["isRotatingObstacle"] and o[i]["_on"]]
             order["slide"] = [i for i in order["mo"] if not o[i]["isRotatingObstacle"] and o[i]["_on"]]
+            order["path"] = [i for i in of_class(o, *_PATHS) if o[i]["_on"]]
+            order["trap"] = _by_place(of_class(o, "TrapFloor"), [_middle(ad["floor_shapes"][f["floor"]]) for f in ad.get("trap_floors", [])], pd)
+            order["hole"] = _by_place(of_class(o, "Manhole"), [(m["x"], m["y"]) for m in ad.get("manholes", [])], pd)
             order["tk"] = list(of_class(o, "TimeKeeper"))
-            order["floor"] = [i for i in of_class(o, "MovingFloor") if o[i]["_on"]]
+            order["floor"] = [i for i in of_class(o, *_FLOORS) if o[i]["_on"]]
             order["tile"] = [i for i in of_class(o, "FallingFloor") if o[i]["_on"]]
             order["level"] = list(of_class(o, "Level", "LevelTutorial"))
             order["tr_floor"] = [o[i]["_tr"] for i in order["floor"]]
@@ -154,11 +166,34 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
             # startPos/targetPos are in the parent's frame; the stops give the same points in arena units
             n = len(fd["stops"])
             k1 = f["posIndex"]
-            k0 = (k1 - 1) % n
+            react = fd.get("reactive")
+            k0 = (k1 + (1 if react and f["reverse"] else -1)) % n
             s, e = list(fd["stops"][k0]), list(fd["stops"][k1])
-            s[2], e[2] = f["startRot"], f["targetRot"]
-            mv["floor"].append(dict(pose=[*pd(f["_p"]), _deg(f["_q"]) if fd["use_rotations"] else fd["rot_deg"]], pos=k1, start=s, target=e, pct=f["movePercent"], dur=f["moveDur"],
-                                    new=f["newMoveDur"], vel=unity_vec_to_arena(*f["velocity"], ad, scale=1.0 / D)))
+            if not react or fd["use_rotations"]:
+                s[2], e[2] = f["startRot"], f["targetRot"]
+            mv["floor"].append(dict(pose=[*pd(f["_p"]), _deg(f["_q"]) - fd.get("parent_deg", 0.0) if fd["use_rotations"] else fd["rot_deg"]], pos=k1, start=s, target=e, pct=f["movePercent"], dur=f["moveDur"],
+                                    new=f["newMoveDur"], vel=unity_vec_to_arena(*f["velocity"], ad, scale=1.0 / D),
+                                    switch=(f["movementState"], bool(f["reverse"]), bool(f["isSpringingBack"]), f32(now) - f32(f["toggleTimestamp"]),
+                                            slot_of.get(f["moveOwner"])) if react else None))
+        mv["path"] = []
+        for i, p in zip(order["path"], ad.get("path_movers", [])):
+            m = o[i]
+            bull = [m["speedSlowdown"], m["targetTurn"], m["desiredTurn"], m["turnVelocity"], m["directionTimer"]] if p.get("bull") else None
+            mv["path"].append(dict(pose=[*pd(m["_p"]), _deg(m["_q"]) - rot0], t=m.get("t", m["movePercent"]) or 0.0,
+                                   vel=unity_vec_to_arena(*m["velocity"], ad, scale=1.0 / D), bull=bull))
+        mv["turn"] = [next(v["angle"][2] for v in of_class(o, "AutoRotate").values() if math.dist(pd(v["_p"]), (f["x"], f["y"])) < 0.05)
+                      for f in ad.get("turntables", [])]
+        mv["trap"] = [(int(v["fallState"]), float(v[("fallTimer", "warningTimer", "fallTimer", "respawnTimer", "risingTimer")[v["fallState"]]]),
+                       v["fallState"] in (0, 1) or (v["fallState"] == 4 and bool(v["risingSolidThresholdReached"]))) for v in (o[i] for i in order["trap"])]
+        mv["hole"] = [(f32(now) - f32(o[i]["entryTimestamp"]), f32(now) - f32(o[i]["exitTimestamp"])) for i in order["hole"]]
+        if order["hole"]:
+            at = {int(i): k for k, i in enumerate(order["hole"])}
+            holes = [o[i]["_p"][:2] for i in order["hole"]]
+            # the game has already forgotten which one a player came out of: it is the one next to them
+            near = lambda q: min(range(len(holes)), key=lambda k: math.dist(holes[k], q["_p"][:2]))  # noqa: E731, B023
+            mv["in_hole"] = [(1, at.get(q["enteredManhole"], 0), q["enteringManholeTimer"]) if q and q["isEnteringManhole"]
+                             else (2, near(q), q["exitingManholeTimer"]) if q and q["isExitingManhole"] else (0, 0, 0.0)
+                             for q in (o.get(p) for p in pids)]
         if ad.get("falling") and order["level"]:
             lv = o[order["level"][0]]
             tiles = []
@@ -200,6 +235,9 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
             busy = dash_start or row.get("is_lunging") or row.get("inp", {}).get("af")
             if math.dist(q["inputMove"], is_[1]) > 1e-5 and is_[1] != was[1] and not busy and math.hypot(*is_[1]) > 0.5:
                 row["_snap"] = tuple(is_[1])
+        for s, h in enumerate(mv.get("in_hole", [])):
+            if h and h[0] == 1 and s < len(t["players"]):
+                t["players"][s]["_sinking"] = True  # drawn into a manhole: neither a step nor a snap (Actor.cs:672)
         before, last_p, last_tick = last_p, now_p, tick
         # What the floor underfoot did to each rider this tick, in wu: detect_silent_snap needs the rest.
         poses = [(o[i]["_p"][0], o[i]["_p"][1], _deg(o[i]["_q"])) if i in o else None for i in order["floor"]]
@@ -223,6 +261,9 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
                         t["players"][s]["_rider_lost"] = _rider_step_forgot(prev_t["players"][s], t["players"][s], o[p], t.get("interp_factor"))
                     t["players"][s]["_target"] = o[p]["lastRotation"]
                     t["players"][s]["_turned"] = _turned(prev_t["players"][s], t["players"][s], o[p])
+    for t, u in zip(ticks, ticks[1:]):
+        if "_mv" in t and "_mv" in u:
+            t["_mv"]["next"] = {k: u["_mv"][k] for k in ("path", "in_hole") if k in u["_mv"]}
     # the order tiles will drop in: known only by looking ahead
     if ad.get("falling"):
         seq: list[int] = []
@@ -245,6 +286,26 @@ def annotate(ticks: list[dict[str, Any]], path: str, ad: dict[str, Any]) -> bool
     return True
 
 
+def _middle(s: dict[str, Any]) -> tuple[float, float]:
+    if "cx" in s:
+        return s["cx"], s["cy"]
+    p = [(q["x"], q["y"]) if isinstance(q, dict) else q for q in s["points"]]
+    return (min(q[0] for q in p) + max(q[0] for q in p)) / 2, (min(q[1] for q in p) + max(q[1] for q in p)) / 2
+
+
+def _by_place(objs: dict[str, dict[str, Any]], places: list[tuple[float, float]], pd: Any) -> list[str]:
+    """The recorded object standing at each of the arena's places."""
+    out = []
+    for at in places:
+        if not objs:
+            raise SystemExit("recorded before the map had loaded")
+        d, k = min((math.dist(pd(o["_p"]), at), k) for k, o in objs.items())
+        if d > 0.3:
+            raise SystemExit(f"nothing recorded at {at} (nearest {d:.2f} off)")
+        out.append(k)
+    return out
+
+
 # recorded field -> (sim get_player_state key, scale real -> sim, tolerance)
 PLAYER_FIELDS = {
     "lungeCooldownTimer": ("lunge_lock_timer", 1.0, 2e-4), "attackCooldownTimer": ("slash_cd", 1.0, 2e-4),
@@ -257,7 +318,7 @@ PLAYER_FIELDS = {
 }
 
 
-_PLAYER_LOAD = ("stopDashOnHazards", "pushDuration", "pushDirection", "stunTimer", "pushStunDuration", "_isStunned", "stunnedDirection", "lastInputMove",
+_PLAYER_LOAD = ("stopDashOnHazards", "stopLungeOnHazards", "pushDuration", "pushDirection", "stunTimer", "pushStunDuration", "_isStunned", "stunnedDirection", "lastInputMove",
                 "lastRotation", "meleeTimer", "canUseTeleportal", "currentDashAmt", "_isAiming", "velocityStored", "killer", "killerTimer",
                 "fallTimer", "fallDuration", "justBecomeVulernable", *powerup_load.PLAYER_KEYS)
 _DISC_LOAD = ("_velocityStored", "freeStrength", "throwStrength", "throwTimer", "returnTimer", "returnDirection",
@@ -290,6 +351,7 @@ def load_exact(sim: Any, mv: dict[str, Any], ad: dict[str, Any], disc_slots: dic
             q["is_falling"], q["fall_timer"], q["fall_duration"] = True, f["fallTimer"], f["fallDuration"]
         q["input_mag"] = mv["mag"][s]
         q["stop_dash_on_hazards"] = bool(f["stopDashOnHazards"])
+        q["stop_lunge_on_hazards"] = bool(f["stopLungeOnHazards"])
         # slash_cd alone would derive attacksLeft = 0 for a player cooling with a swing left (two discs)
         q["attacks_left"], q["disarms_left"] = int(f["attacksLeft"]), int(f["disarmsLeft"])
         sim.debug_set_player_fields(s, q)
@@ -362,6 +424,19 @@ def load(sim: Any, t: dict[str, Any], ad: dict[str, Any], disc_slots: dict[int, 
         sim.debug_set_wall_spring(i, w["back"], w["owner"])
     for i, f in enumerate(mv["floor"]):
         sim.debug_set_floor(i, f["pose"], f["pos"], f["start"], f["target"], f["pct"], f["dur"], f["new"], f["vel"])
+        if f["switch"]:
+            sim.debug_set_floor_switch(i, *f["switch"])
+    for i, p in enumerate(mv["path"]):
+        sim.debug_set_path_mover(i, p["pose"], p["t"], p["vel"], p["bull"])
+    if mv["turn"]:
+        sim.debug_set_turntables(mv["turn"])
+    if mv["trap"]:
+        sim.debug_set_trap_floors(mv["trap"])
+    if mv["hole"]:
+        sim.debug_set_manholes(mv["hole"])
+        for s, h in enumerate(mv["in_hole"]):
+            sim.debug_set_player_fields(s, {"manhole": h})
+    _next_draws(sim, mv)
     if "fall" in mv:
         f = mv["fall"]
         sim.debug_set_falling(f["active"], f["timer"], f["playlist"], f["tiles"])
@@ -370,10 +445,30 @@ def load(sim: Any, t: dict[str, Any], ad: dict[str, Any], disc_slots: dict[int, 
             sim.debug_set_player_fields(s, {"floor": r})
         for did, slot in (disc_slots or {}).items():
             sim.debug_set_boomerang_floor(slot, mv["disc_ride"].get(did, -1))
+    if mv["floor"] or mv["trap"]:
         at: list[tuple[float, float] | None] = [None] * 6
         for p in (prev or t)["players"]:
             at[int(p["slot"])] = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
         sim.debug_seed_floor_touch(at)
+
+
+def _bull_draw(a: list[float], b: list[float], smooth: float = 0.5, dt: float = 0.016666) -> float:
+    """The turn the bull drew during a -> b. When it is near the edge the game overwrites the draw in the same
+    step, but SmoothDamp had already used it: solve its velocity for the target."""
+    w = 2.0 / smooth
+    x = w * dt
+    e = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x**3)
+    return max(-1.0, min(1.0, a[1] - ((a[3] - b[3] / e) / (w * dt) - a[3]) / w))
+
+
+def _next_draws(sim: Any, mv: dict[str, Any]) -> None:
+    """What the game draws at random during the next tick: the bull's new turn, the manhole a player comes up."""
+    nxt = mv.get("next") or {}
+    for i, p in enumerate(nxt.get("path", [])):
+        if p["bull"]:
+            sim.debug_set_bull_draw(i, _bull_draw(mv["path"][i]["bull"], p["bull"]))
+    for s, h in enumerate(nxt.get("in_hole", [])):
+        sim.debug_set_player_fields(s, {"manhole_draw": h[1] if h[0] == 2 else None})
 
 
 def sync_draws(sim: Any, t: dict[str, Any]) -> None:
@@ -383,6 +478,7 @@ def sync_draws(sim: Any, t: dict[str, Any]) -> None:
         return
     for i, f in enumerate(mv["floor"]):
         sim.debug_set_floor_dur(i, f["new"])
+    _next_draws(sim, mv)
     if "fall" in mv:
         f = mv["fall"]
         sim.debug_set_falling(f["active"], f["timer"], f["playlist"], [])
@@ -407,6 +503,22 @@ def compare(snap: dict[str, Any], t: dict[str, Any], ad: dict[str, Any], tol_wu:
         a = (a + math.pi) % (2 * math.pi) - math.pi
         if d > tol_wu or abs(a) > 1e-3:
             out.append(("floor", f"floor{i} off {d:.3f} wu, {math.degrees(a):.3f} deg"))
+    for i, (r, s) in enumerate(zip(mv["path"], snap.get("path_movers", []))):
+        d = math.hypot(s["x"] - r["pose"][0], s["y"] - r["pose"][1]) * D
+        a = (s["angle"] - math.radians(r["pose"][2] - ad["path_movers"][i]["rot_deg"]) + math.pi) % (2 * math.pi) - math.pi
+        if d > tol_wu or abs(a) > 1e-3:
+            out.append(("path", f"path{i} off {d:.4f} wu, {math.degrees(a):.3f} deg"))
+    for k, (r, s) in enumerate(zip(mv["turn"], snap.get("turntables", []))):
+        if abs(r - s) > 5e-3:
+            out.append(("turn", f"turntable{k} real {r:.4f} sim {s:.4f}"))
+    for k, (r, s) in enumerate(zip(mv["trap"], snap.get("trap_floors", []))):
+        if r[0] != s[0] or abs(r[1] - s[1]) > 2e-3:
+            out.append(("trap", f"trap{k} real {r} sim {s}"))
+            break
+    for s, h in enumerate(mv.get("in_hole", [])):
+        g = snap["players"][s].get("manhole", (0, 0.0, 0))
+        if h[0] != g[0] or (h[0] and h[1] != g[2]):
+            out.append(("manhole", f"slot{s} real {h} sim {g}"))
     if "fall" in mv:
         for k, (r, s) in enumerate(zip(mv["fall"]["tiles"], snap["falling_tiles"])):
             if r[0] != s[0]:

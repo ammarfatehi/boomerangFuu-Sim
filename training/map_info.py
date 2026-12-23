@@ -39,6 +39,9 @@ _STATIC_KEYS = (
     "teleportals",
     "rotators",
     "moving_floors",
+    "path_movers",  # trams, carts, the bull
+    "trap_floors",  # floors that drop a moment after someone steps on them, and come back
+    "manholes",
 )
 
 
@@ -234,6 +237,9 @@ def map_state_from_sim_snapshot(snap: dict[str, Any], map_info: dict[str, Any]) 
         "rotators": [{k: r[k] for k in ("wall_index", "x", "y", "angle")} for r in snap.get("rotators", [])],
         "moving_floors": [{k: f[k] for k in ("x", "y", "angle")} for f in snap.get("moving_floors", [])],
         "falling_tiles": [int(t[0]) for t in snap.get("falling_tiles", [])],
+        # DLC maps; the real game's mod does not report these two, so they are missing there
+        **({"path_movers": [{k: m[k] for k in ("wall_index", "x", "y", "angle")} for m in snap["path_movers"]]} if snap.get("path_movers") else {}),
+        **({"trap_floors": [int(t[0]) for t in snap["trap_floors"]]} if snap.get("trap_floors") else {}),
         "powerups": _powerups_from_sim_snapshot(snap),
     }
 

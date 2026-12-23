@@ -8,6 +8,7 @@ transform tree of the loaded level). Target: data/arenas/<id>.json. What changes
   prop id; colliders the arena lacked are appended; entries the game doesn't have are dropped.
 - floor_shapes, wet_floor_shapes: exact, one entry per collider.
 - moving_walls (sliding, springs included), rotators, moving_floors, falling, switches, teleportals.
+- path_movers: trams on rails or a straight line, the bull. trap_floors, manholes, sink_floors (looks only).
 - allow_oob (players may leave the level box until sudden death), is_cloud (falls are cliff falls).
 
 Positions become arena units (pd) with the transform the parity harness uses (training.bridge_obs).
@@ -21,6 +22,8 @@ import json
 import math
 import sys
 from pathlib import Path
+
+import numpy as np
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
@@ -85,6 +88,13 @@ class Dump:
     def up(self, tid: int) -> tuple[float, float]:
         x, y, z, w = self.t[tid]["q"]
         return 2 * (x * y - z * w), 1 - 2 * (x * x + z * z)
+
+    def above(self, tid: int) -> list[int]:
+        out = []
+        while tid:
+            out.append(tid)
+            tid = self.t[tid]["parent"]
+        return out
 
     def ancestor(self, tid: int, classes: tuple[str, ...]):
         while tid:
@@ -240,11 +250,62 @@ class Importer:
                 far = max(far, math.dist(mid, e["pivot"]) * D)
         return n, miss, far
 
+    def baked_path(self, f: dict) -> list[tuple[float, float, float]]:
+        """MovingObstacleBezier.BakePath. The dump stops every list at 512 entries and long routes have more, so the
+        route's cubic pieces are worked out from the points it does hold, and checked against its table of distances."""
+        curve = next(s["f"] for s in self.dump.d["scripts"] if s["id"] == f["spline"]["ref"])
+        dist, ts, total, n = curve["arcDistances"], curve["arcTValues"], curve["TotalLength"], f["bakedSampleCount"]
+        pieces = (len(curve["controlPoints"]) - 1) // 3
+        weights = lambda u: np.stack([(1 - u) ** 3, 3 * (1 - u) ** 2 * u, 3 * (1 - u) * u * u, u**3], -1)  # noqa: E731
+        t = np.interp(np.arange(n + 1) / n * total, dist, ts) * pieces
+        at = np.minimum(t.astype(int), pieces - 1)
+        known = np.array(f["bakedPositions"])[:, :2]
+        ctrl = []
+        for c in range(pieces):
+            i = np.nonzero(at[: len(known)] == c)[0]
+            assert len(i) >= 8, "too little of this piece of the route in the dump"
+            ctrl.append(np.linalg.lstsq(weights(t[i] - c), known[i], rcond=None)[0])
+        ctrl = np.array(ctrl)
+        point = lambda t, c: np.einsum("ni,nij->nj", weights(t - c), ctrl[c])  # noqa: E731
+        out = point(t, at)
+        s = np.array(ts) * pieces
+        table = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(point(s, np.minimum(s.astype(int), pieces - 1)), axis=0), axis=1))])
+        assert np.abs(table - dist).max() < 5e-3 and np.abs(out[: len(known)] - known).max() < 1e-3, "route differs from the dump"
+        u, leg = (t - at)[:, None], np.diff(ctrl, axis=1)[at]
+        tan = (1 - u) ** 2 * leg[:, 0] + 2 * (1 - u) * u * leg[:, 1] + u * u * leg[:, 2]
+        return [(float(x), float(y), math.degrees(math.atan2(ty, tx))) for (x, y), (tx, ty) in zip(out, tan)]
+
+    def path_mover(self, s: dict, wall: int, mo: int) -> dict:
+        """What moves by itself from the moment the level loads. The wall's shape is stored where the dump caught it:
+        x, y, rot_deg is that pose."""
+        dump, f = self.dump, s["f"]
+        turn = lambda q: math.degrees(2 * math.atan2(q[2], q[3])) - self.arena.get("box_rot_deg", 0.0)  # noqa: E731
+        x, y = self.pd(*dump.world(s["tr"], 0, 0))
+        m = {"wall_index": wall, "mo": mo, "x": x, "y": y, "rot_deg": turn(dump.t[s["tr"]]["q"]), "bounce": f["bouncePlayer"]}
+        if s["cls"] == "MovingObstacleBull":
+            sx, sy = self.pd(*f["startPosition"][:2])
+            m["bull"] = {"x": sx, "y": sy, "radius": f["maximumRadius"] / D, "speed": f["speed"] / D, "turning_speed": f["turningSpeed"],
+                         "speed_up_rate": f["speedUpRate"], "look_ahead": f["lookAheadTime"], "interval": f["directionChangeInterval"],
+                         "smooth": f["turnSmoothTime"], "curve": [k[:4] for k in f["turningSpeedCurve"]["curve"]]}
+        elif s["cls"] == "MovingObstacleBezier":
+            m["path"] = [[*self.pd(x, y), deg - self.arena.get("box_rot_deg", 0.0)] for x, y, deg in self.baked_path(f)]
+            m["lap_s"], m["start"] = f["splineLength"] / f["speed"], f["movePercent"]
+            m["at_dump"] = f["t"]
+        else:
+            par = dump.t[s["tr"]]["parent"]
+            m["path"] = [[*self.pd(*dump.world(par, *p)), m["rot_deg"]] for p in f["positions"][:2]]
+            m["lap_s"], m["at_dump"] = f["moveDur"], f["movePercent"]
+        for c in dump.d["colliders"]:
+            if any(q["cls"] == "TramBellDetector" for q in dump.scripts.get(c["tr"], [])) and s["tr"] in dump.above(c["tr"]):
+                m["bell"] = self.shapes(c)[0]  # it rings when somebody gets in there; in the stored pose, like the wall
+        return m
+
     def run(self) -> dict:
         a, dump, level = self.arena, self.dump, self.dump.d["level"]
         rep = {"walls_new": 0, "walls_dropped": 0, "props_new": 0, "props_dropped": 0, "max_shift": 0.0}
         on = [c for c in dump.d["colliders"] if c["enabled"] and dump.t[c["tr"]]["on"]]
         lay = lambda c: dump.t[c["tr"]]["layer"]  # noqa: E731
+        floor_of: dict[int, int] = {}  # collider id -> index in floor_shapes
         movers: dict[int, list] = {}  # script id -> [("wall"|"floor"|"prop"|"wet", index)]
         moving = ("MovingObstacle", "MovingFloor", "FallingFloor")
 
@@ -325,6 +386,8 @@ class Importer:
                     if m:
                         movers.setdefault(m["id"], []).append((kind, len(out)))
                     sh["pos_z"] = dump.mat(c["tr"])[2][3]
+                    if kind == "floor":
+                        floor_of[c["id"]] = len(out)
                     out.append(sh)
             return out
 
@@ -337,7 +400,7 @@ class Importer:
 
         ob_ids = [r["ref"] for r in level.get("allMovingObstacles") or [] if r]
         slide, rot = {}, {}
-        a["moving_walls"], a["rotators"] = [], []
+        a["moving_walls"], a["rotators"], a["path_movers"] = [], [], []
         for mo, sid in enumerate(ob_ids):
             s, f = dump.by_id[sid], dump.by_id[sid]["f"]
             wall = of(sid, "wall")
@@ -345,6 +408,9 @@ class Importer:
                 continue
             if len(wall) != 1:
                 raise SystemExit(f"{a['id']}: mover {dump.t[s['tr']]['name']} has {len(wall)} colliders")
+            if s["cls"] in ("MovingObstacleBezier", "MovingObstacleCycling", "MovingObstacleBull"):
+                a["path_movers"].append(self.path_mover(s, wall[0], mo))
+                continue
             if f["isRotatingObstacle"]:
                 x, y = self.pd(*dump.world(s["tr"], 0, 0))
                 r = {"wall_index": wall[0], "mo": mo, "cx": x, "cy": y, "dur": f["rotatingDur"], "durations": f.get("rotatingDurations") or [],
@@ -361,6 +427,8 @@ class Importer:
             m = {"wall_index": wall[0], "mo": mo, "positions": [{"x": x, "y": y} for x, y in pts], "move_dur": f["moveDur"], "pre_move_dur": f["preMoveDur"]}
             if f["isSpring"]:
                 m.update(is_spring=True, spring_pause_dur=f["springPauseDur"], spring_wind_back_dur=f["springWindBackDur"])
+            if f["randomizedStart"]:
+                m["random_start"] = True
             slide[sid] = len(a["moving_walls"])
             a["moving_walls"].append(m)
             # the arena stores every mover at its first stop
@@ -375,7 +443,9 @@ class Importer:
                     m["positions"] = [{"x": x + ox, "y": y + oy} for x, y in pts]
                     m["pivot_off"] = [ox, oy]
 
+        floor_no = {r["ref"]: i for i, r in enumerate(level.get("allMovingFloors") or [])}
         a["switches"] = []
+        sw_ids = []
         for r in level.get("allSwitches") or []:
             s = dump.by_id[r["ref"]]
             col = [c for c in on if c["tr"] == s["tr"] or dump.ancestor(c["tr"], ("Switch",)) is s]
@@ -388,9 +458,12 @@ class Importer:
                   "targets": [slide[i] for i in refs if i in slide]}
             if any(i in rot for i in refs):
                 sw["rot_targets"] = [rot[i] for i in refs if i in rot]
+            if fl := [floor_no[x["ref"]] for x in s["f"].get("movingFloors") or [] if x]:
+                sw["floor_targets"] = fl
             if s["f"].get("oneShotOnly"):
                 sw["one_shot"] = True
             a["switches"].append(sw)
+            sw_ids.append(s["id"])
 
         a["teleportals"] = []
         tp_ids = [r["ref"] for r in level.get("allTeleportals") or []]
@@ -409,10 +482,12 @@ class Importer:
             s, f = dump.by_id[r["ref"]], dump.by_id[r["ref"]]["f"]
             par = dump.t[s["tr"]]["parent"]
             pm = dump.mat(par) if par else trs([0, 0, 0], [0, 0, 0, 1], [1, 1, 1])
-            pts = [(pm[0][0] * p[0] + pm[0][1] * p[1] + pm[0][3], pm[1][0] * p[0] + pm[1][1] * p[1] + pm[1][3]) for p in f["positionRotations"]]
+            stops = f["positions"] if s["cls"] == "MovingFloorReactive" else f["positionRotations"]
+            pts = [(pm[0][0] * p[0] + pm[0][1] * p[1] + pm[0][3], pm[1][0] * p[0] + pm[1][1] * p[1] + pm[1][3]) for p in stops]
             ox, oy = self.pd(*f["originalPosition"][:2])
             q0 = f["originalRotation"]
             rot0 = math.degrees(2 * math.atan2(q0[2], q0[3]))
+            par_deg = math.degrees(math.atan2(pm[1][0], pm[0][0]))  # the stops' angles are in the parent's frame
             # where the dump caught it, for the spawn points that rode along
             (lx, ly), q = self.pd(*dump.live[s["tr"]][0][:2]), dump.live[s["tr"]][1]
             turn = math.radians(rot0) - 2 * math.atan2(q[2], q[3])
@@ -425,10 +500,53 @@ class Importer:
             a["moving_floors"].append({
                 "floors": of(s["id"], "floor"), "walls": of(s["id"], "wall"), "props": of(s["id"], "prop"), "wet": of(s["id"], "wet"),
                 "portals": [k for k, i in enumerate(tp_ids) if dump.ancestor(dump.by_id[i]["tr"], ("MovingFloor",)) is s],
-                "x": ox, "y": oy, "rot_deg": rot0, "axis_deg": math.degrees(math.atan2(pm[1][0], pm[0][0])) - a.get("box_rot_deg", 0.0),
-                "stops": [[*self.pd(*p), pr[2]] for p, pr in zip(pts, f["positionRotations"])],
+                **({"switches": on_it} if (on_it := [k for k, i in enumerate(sw_ids) if dump.ancestor(dump.by_id[i]["tr"], (s["cls"],)) is s]) else {}),
+                "x": ox, "y": oy, "rot_deg": rot0 - (par_deg if f["useRotations"] else 0.0), "axis_deg": math.degrees(math.atan2(pm[1][0], pm[0][0])) - a.get("box_rot_deg", 0.0),
+                "stops": [[*self.pd(*p), pr[2]] for p, pr in zip(pts, stops)],
                 "use_rotations": f["useRotations"], "counter_clockwise": f["counterClockwise"], "movement": f["movementType"],
                 "dur_min": f["moveDurMin"], "dur_max": f["moveDurMax"], "skip_last": f["skipLastPos"]})
+            if f["useRotations"] and abs(par_deg) > 1e-3:
+                a["moving_floors"][-1]["parent_deg"] = par_deg
+            if s["cls"] == "MovingFloorReactive":  # stands still until a switch sends it to its next stop
+                a["moving_floors"][-1]["reactive"] = {"pre_move_dur": f["preMoveDur"], "is_spring": f["isSpring"],
+                                                      "spring_pause_dur": f["springPauseDur"], "spring_wind_back_dur": f["springWindBackDur"]}
+            if s["cls"] == "MovingFloorAnimationCurve":
+                a["moving_floors"][-1]["rot_curve"] = [k[:4] for k in f["rotationCurve"]["curve"]]
+
+        # DestructableObstacleDestroyer on something that sees obstacles (layer 14; the tram archways' don't): rollers
+        # that smash the crates they lie on. The bull does it as it moves.
+        a["crushers"] = [i for i, (_, c) in enumerate(walls) for s in dump.scripts.get(c["tr"], [])
+                         if s["cls"] == "DestructableObstacleDestroyer" and s["f"]["collisionLayer"] >> 14 & 1
+                         and not any(o["cls"] == "MovingObstacleBull" for o in dump.scripts[c["tr"]])]
+        a["turntables"] = []
+        for tr in dict.fromkeys(s["tr"] for s in dump.d["scripts"] if s["cls"] == "AutoRotate" and s["enabled"]):
+            under = [i for i, (_, c) in enumerate(walls) if tr in dump.above(c["tr"])]
+            doors = [k for k, i in enumerate(tp_ids) if tr in dump.above(dump.by_id[i]["tr"])]
+            f = next(s for s in dump.scripts[tr] if s["cls"] == "AutoRotate")["f"]
+            # most only turn something to look at; with a MovingObstacle too, that one turns the wall
+            if not doors or not f["rotateZ"] or f["rotateX"] or f["rotateY"]:
+                if under and not any(i in under for r in a["rotators"] for i in [r["wall_index"]]):
+                    raise SystemExit(f"{a['id']}: {dump.t[tr]['name']} turns walls in a way the sim doesn't")
+                continue
+            x, y = self.pd(*dump.world(tr, 0, 0))
+            a["turntables"].append({"x": x, "y": y, "angle_deg": f["angle"][2], "deg_per_s": f["speed"], "walls": under, "portals": doors})
+
+        traps, sinks = [], []
+        for c in on:
+            if c["id"] not in floor_of:
+                continue
+            for s in dump.scripts.get(c["tr"], []):
+                if s["cls"] == "TrapFloor":
+                    traps.append({"floor": floor_of[c["id"]], "size": s["f"]["tileSize"]})
+                elif s["cls"] == "SinkWhenStoodOn":
+                    f = s["f"]
+                    sinks.append({"floor": floor_of[c["id"]], "depth": f["sinkZ"] / D, "down": f["sinkDuration"], "up": f["riseDuration"]})
+        a["trap_floors"], a["sink_floors"], a["manholes"] = traps, sinks, []
+        for r in level.get("allManholes") or []:
+            s = dump.by_id[r["ref"]]
+            col = next(c for c in on if c["id"] == s["f"]["collider"]["ref"])
+            sh = self.shapes(col)[0]
+            a["manholes"].append({"x": sh["cx"], "y": sh["cy"], "radius": sh["radius"]})
 
         a.pop("falling", None)
         fl = [dump.by_id[r["ref"]] for r in level.get("allFallingFloors") or [] if r]
@@ -438,7 +556,7 @@ class Importer:
             a["falling"] = {"interval": level["fallingApartDuration"], "box": [size[0] / D, size[1] / D], "tiles": [
                 {"floors": of(s["id"], "floor"), "walls": of(s["id"], "wall"), "props": of(s["id"], "prop"),
                  "x": self.pd(*dump.world(s["tr"], 0, 0))[0], "y": self.pd(*dump.world(s["tr"], 0, 0))[1]} for s in fl]}
-        for k in ("rotators", "moving_floors", "wet_floor_shapes"):
+        for k in ("rotators", "turntables", "moving_floors", "path_movers", "trap_floors", "sink_floors", "manholes", "wet_floor_shapes"):
             if not a[k] and k != "wet_floor_shapes":
                 a.pop(k)
         a["allow_oob"] = bool(level.get("allowPlayersOutOfBounds"))
@@ -469,6 +587,7 @@ class Importer:
             rep["spawn_count"] = f"{len(a['player_spawns'])}!={len(live)}"
         rep.update(walls=len(walls), props=len(props), floors=len(a["floor_shapes"]), slide=len(a["moving_walls"]), rot=len(rot),
                    mfloors=len(a.get("moving_floors", [])), falling=len(a.get("falling", {}).get("tiles", [])), sw=len(a["switches"]),
+                   path=len(a.get("path_movers", [])), trap=len(a.get("trap_floors", [])), sink=len(a.get("sink_floors", [])), manhole=len(a.get("manholes", [])),
                    tp=len(a["teleportals"]), oob=a["allow_oob"], cloud=a["is_cloud"])
         return rep
 

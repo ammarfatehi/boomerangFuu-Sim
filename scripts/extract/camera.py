@@ -107,12 +107,14 @@ def level(args: tuple[str, int, str]) -> tuple[str, list[dict[str, Any]]]:
 
 
 def main() -> int:
+    from owned import owned_arenas
+
     game = next((g for g in GAMES if Path(g).is_dir()), GAMES[0])
     index = level_files(Path(game) / "Boomerang Fu_Data")
-    jobs = []
+    jobs, mine = [], owned_arenas(game)
     for p in sorted((REPO / "data" / "arenas").glob("*.json")):
         scene = Path(str(json.loads(p.read_text(encoding="utf-8")).get("source_scene") or "")).stem.lower()
-        if index.get(scene, 1 << 30) < index["levelbigraft"]:  # DLC scenes come after the base game's
+        if scene in index and p.stem in mine:
             jobs.append((p.stem, index[scene], game))
     with ProcessPoolExecutor(8) as ex:
         found = dict(ex.map(level, jobs))

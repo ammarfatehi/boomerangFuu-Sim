@@ -6,6 +6,7 @@
  * particle of all effects that share a material and a shape is drawn in one go.
  */
 import * as THREE from 'three';
+import { picture } from './picture';
 import type { BookShape } from './gameBook';
 import { letGo } from './keepPrograms';
 
@@ -446,7 +447,7 @@ function texture(ref: TexRef | undefined): THREE.Texture {
   if (!ref?.file) return WHITE;
   let t = files.get(ref.file);
   if (!t) {
-    t = new THREE.TextureLoader().load(`/visuals/tex/${ref.file}`);
+    t = picture(`/visuals/tex/${ref.file}`);
     t.colorSpace = THREE.NoColorSpace;
     t.wrapS = ref.wrap?.[0] === 1 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
     t.wrapT = ref.wrap?.[1] === 1 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
