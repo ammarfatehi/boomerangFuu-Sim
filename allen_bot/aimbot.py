@@ -10,7 +10,9 @@ Behaviour priority per seat:
   2. MELEE  - an enemy is inside slash reach -> face them and slash.
   3. SHOOT  - holding a disc -> lead-aim at the best enemy (intercept solve), short charge, release
               once facing is on target.
-  4. FETCH  - unarmed -> walk to own disc lying on the floor, else tap throw to recall it.
+  4. FETCH  - unarmed -> walk to own disc lying on the floor, else tap throw to recall it. (The taps never pull: a recall
+              does nothing for its first 0.22 s. `recall=True` (D121, pool name aimbot:1.0:recall) holds the button instead,
+              whenever the disc is out and no enemy or disc is close.)
   5. Steer away from walls / hazards using the obs rays.
 
 `skill` in [0, 1] scales reaction (parry/melee trigger probability) and aim noise, for curriculum.
@@ -59,6 +61,7 @@ class AimBot:
         engage_range: float = 14.0,
         melee_range: float = 4.5,
         seed: int | None = None,
+        recall: bool = False,
     ) -> None:
         self.skill = float(skill)
         self.charge_s = float(charge_s)
@@ -66,6 +69,8 @@ class AimBot:
         self.engage_range = float(engage_range)
         self.melee_range = float(melee_range)  # slash lunges ~19 u/s, so reach >> slash.range
         self.rng = np.random.default_rng(seed)
+        self.recall = bool(recall)
+        self.recalling = np.zeros(0, dtype=bool)  # rows of the last act() that held the button to recall
         self._recall_toggle: np.ndarray | None = None
 
     def reset(self) -> None:
@@ -77,8 +82,10 @@ class AimBot:
         arena_wh: np.ndarray,
         dash_ready: np.ndarray | None = None,
         slash_ready: np.ndarray | None = None,
+        recalled: np.ndarray | None = None,
     ) -> np.ndarray:
-        """obs: (M, 179) or (M, 269) float32, arena_wh: (M, 2) arena width/height -> (M, 5)."""
+        """obs: (M, 179) or (M, 269) float32, arena_wh: (M, 2) arena width/height -> (M, 5).
+        recalled (M,): `recalling` of the tick before, for the same rows (only with recall=True)."""
         obs = np.asarray(obs, dtype=np.float32)
         M = obs.shape[0]
         wh = np.asarray(arena_wh, dtype=np.float32).reshape(M, 1, 2)
@@ -224,9 +231,17 @@ class AimBot:
         has_floor = np.isfinite(fd[rows, fi])
         fetch = ~decided & ~armed & has_floor
         stick[fetch] = _norm(d_pos[rows, fi][fetch])
-        recall = ~decided & ~armed & ~has_floor
-        self._recall_toggle = np.where(recall, ~self._recall_toggle, False)
-        throw |= recall & self._recall_toggle  # tap: press/release alternating ticks
+        if self.recall:
+            out = (d_exists & d_mine).any(1)
+            self.recalling = recall = ~decided & ~armed & out
+            fetch &= ~recall
+            throw |= recall
+            if recalled is not None:  # caught it: the button is dead until it is let go once
+                throw &= ~(armed & np.asarray(recalled, dtype=bool))
+        else:
+            recall = ~decided & ~armed & ~has_floor
+            self._recall_toggle = np.where(recall, ~self._recall_toggle, False)
+            throw |= recall & self._recall_toggle  # tap: press/release alternating ticks
         # walk toward nearest enemy otherwise (or kite to mid range when armed)
         idle = ~decided & ~fetch
         has_e = np.isfinite(n_dist)

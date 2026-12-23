@@ -1222,3 +1222,31 @@ Gains sit in the last 1.3 s before the death; from further back forced presses a
 - **Keep -.15.** The FFA version stays open for when FFA training resumes.
 **Check on the controls.** The first weight-decay run is down against Juker too (WD_s3 about .60; trained-on .76, unseen .39, against .86 / .41), so I doubted the controls. Today's code repeats ABc_s3 number for number (first 14 updates): the comparison holds.
 **Note:** `gate.py` plays three maps unless `ALLEN_ARENAS` is set; use six for nets trained on the mix.
+
+## D121 (2026-12-23): D119's runs: the inputs are level, the toggle fails; and nobody in training recalls, so we never practise against it
+**D119 result** (fresh nets, 5M vs Mick, same 400-round gate, seeds 0-3):
+
+| | s0 | s1 | s2 | s3 | average | bar |
+|---|---|---|---|---|---|---|
+| Control (ent3) | .833 | .875 | .805 | .795 | .827 | |
+| Inputs (RI) | .932 | .818 | .777 | .863 | .848 | +.02: under +.05, level |
+| Inputs + toggle (RT) | .445 | .855 | .823 | .953 | .769 | -.06: fails |
+
+- **Toggle: dropped.** The average is one bad seed; the other three are .877. RT_s0 did not freeze, it learned slowly (win .19 at half time, .42 at the end, still rising) and threw .29-.37 times a round for most of the run, others .55-1.3. ANALYSIS, medium confidence: a fresh toggle net throws less (3.9 against 6.5 a minute, D119), so an unlucky seed can settle on few throws. It also shows no sign of what it was for: throw chances below 1 in 10,000 are 0-17% of moments (RI 1-21%, control 1-8%). By D119's rule it does not go on to 15M, because it is not level.
+- Throws and recalls a minute: RI 12.5-15.5 / .1-.5, RT 10-15.7 / 0-.1, control 11-17 / 0-.4. Seeing the button did not start recalls against Mick.
+- **The button inputs are used, the enemy ones are not** (`recuse.py`: blank a group, average change in the choice). Button: 1-5% of the direction, 1-3% of the throw; RT_s3, the best net, 14% and 9%. Enemy recalling: exactly 0, because Mick never recalls. Those runs could not have taught it.
+
+**Who recalls** (share of the time over .22 s): Mick 0, Juker 0, aimed thrower .4%, D73 .5%, our three old nets .7-2.9%. So the 15M mix has almost none either.
+**Does it matter?** `recdeath.py`, simulator truth, ABc_s1 + ABc_s3 + ABd_s0, 180 rounds each, sampled:
+
+| Held-out bot | We win | It recalls | How we lose |
+|---|---|---|---|
+| Ammar | 52% | 0% of the time | 76 of 80 while it slashes |
+| Chiraag | 38% | 15% | 54 of 105 to a thrown disc, none recalled at the end; 38 while it slashes |
+| Self-play A | 33% | 62% | 110 of 116 with its disc on us; it was recalling in 94 (81% of the losses) |
+
+Part of the 81% is only that it recalls so often. Still, the way it kills us is one that no main training opponent uses.
+**The aimed thrower never recalled, by mistake.** It taps the button every other tick, and a recall pulls nothing for its first .22 s. New pool member `aimbot:1.0:recall` holds the button whenever its disc is out and nothing is close (55% of the time over .22 s), and lets go once after the catch. `aimbot:1.0` is unchanged: ABc_s3 repeats number for number with the new code (10 updates). Our nets do worse against it: ABc_s1 .60 -> .48, ABc_s3 .82 -> .70, ABd_s0 .86 -> .81 (105-143 rounds each, so ±.09).
+**Held-out bots stay held out:** the new opponent is our own script with one bug fixed, nothing in it is copied from or tuned to Self-play A. But the reason to build it came from looking at that bot, so a gain there counts for less than one on Ammar or Chiraag.
+**Runs** (`g4.sh`, 15M on the mix from AB_s1 / AB_s3): IN_s1, IN_s3 = + recall inputs. IR_s1, IR_s3 = + inputs, and the thrower recalls (same share of time). Controls ABc_s1, ABc_s3: same start, seed, pool.
+- **Bar, set before the runs:** unseen more than .03 above the controls on average, trained-on at most .05 below. IN against control = the inputs; IR against IN = the opponent. No bar, but expected if the reasoning is right: IR gains most on Self-play A, and blanking the enemy-recall inputs changes IR's choices.

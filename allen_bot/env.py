@@ -220,6 +220,9 @@ class AllenVecEnv:
         self.opp_seats = list(range(learner_seats, self.active_players))
         self.bot_types = np.zeros((num_envs, 6), dtype=np.int32)
         self.aimbots = [AimBot(skill=s, seed=seed + i) for i, s in enumerate(np.linspace(*aimbot_skill, 4))]
+        self.n_skills = len(self.aimbots)
+        self.aimbots.append(AimBot(skill=1.0, seed=seed + 4, recall=True))  # D121: only as pool member aimbot:1.0:recall
+        self._aim_rec = np.zeros((num_envs, 6), dtype=bool)  # it was recalling last tick
         self.aimbot_skills = np.asarray([b.skill for b in self.aimbots], dtype=np.float32)
         self.aimbot_bucket = np.zeros((num_envs, 6), dtype=np.int64)  # which skill bucket drives the seat
         self.pool = snapshot_pool
@@ -332,14 +335,14 @@ class AllenVecEnv:
                     self.is_snap[e, s] = False
                     self.script_idx[e, s] = k
                     self.bot_types[e, s] = OPP_AIMBOT
-                    self.aimbot_bucket[e, s] = int(np.argmin(np.abs(self.aimbot_skills - m.skill)))
+                    self.aimbot_bucket[e, s] = self.n_skills if m.recall else int(np.argmin(np.abs(self.aimbot_skills[:self.n_skills] - m.skill)))
                     continue
                 self.bot_types[e, s] = OPP_AIMBOT  # code 0 = python-driven seat
                 self.snap_idx[e, s] = k
                 continue
             kind = self.rng.choice(3, p=self.opp_mix)
             self.bot_types[e, s] = (OPP_AIMBOT, OPP_CHASER, OPP_SPAMMER)[kind]
-            self.aimbot_bucket[e, s] = self.rng.integers(len(self.aimbots))
+            self.aimbot_bucket[e, s] = self.rng.integers(self.n_skills)
 
     def _refresh_features(self, reset_mask: np.ndarray | None = None) -> np.ndarray:
         assert self.fe is not None
@@ -524,9 +527,11 @@ class AllenVecEnv:
                 if self.obs_version == 2:
                     dr = self._opp_dash_cd[e_idx, s_idx] <= 0.01
                     sr = self._opp_slash_cd[e_idx, s_idx] <= 0.01
-                    acts[e_idx, s_idx] = bot.act(self.obs[e_idx, s_idx], wh[e_idx], dash_ready=dr, slash_ready=sr)
+                    acts[e_idx, s_idx] = bot.act(self.obs[e_idx, s_idx], wh[e_idx], dash_ready=dr, slash_ready=sr, recalled=self._aim_rec[e_idx, s_idx])
                 else:
-                    acts[e_idx, s_idx] = bot.act(self.obs[e_idx, s_idx], wh[e_idx])
+                    acts[e_idx, s_idx] = bot.act(self.obs[e_idx, s_idx], wh[e_idx], recalled=self._aim_rec[e_idx, s_idx])
+                if bot.recall:
+                    self._aim_rec[e_idx, s_idx] = bot.recalling
         if self.mick is not None:
             self.mick.act_into(acts, held)
         if self._late is not None:

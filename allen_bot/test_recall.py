@@ -183,3 +183,32 @@ def test_saved_moment_keeps_the_button():
                 assert abs(env.rec.t_held[e] - want) < 1e-5
                 seen += 1
     assert seen > 3
+
+
+def test_recalling_thrower_pulls_its_disc_back(monkeypatch):
+    """D121: aimbot:1.0:recall really recalls and keeps throwing; aimbot:1.0 never does. The enemy-recall input sees it."""
+    from allen_bot.snapshot import SnapshotPool, pool_member
+    monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed")
+    share, throws = {}, {}
+    for spec in ("aimbot:1.0", "aimbot:1.0:recall"):
+        env = _env(recall_feats=True)
+        pool = SnapshotPool(None, "cpu", seed=1)
+        pool.add_net(pool_member(spec))
+        env.pool, env.snapshot_prob = pool, 1.0
+        for e in range(env.N):
+            env._draw_opponents(e)
+        rng, seen, thrown, live, had = np.random.default_rng(0), 0, 0, 0, None
+        for _ in range(900):
+            a = np.stack([rng.integers(0, 17, env.N), *np.zeros((3, env.N), int)], -1)
+            env.step(a)
+            f = env.learner_obs()[:, TOTAL_FEAT_DIM_PATH:]
+            ok = env.alive[:, 0]
+            seen, live = seen + int((f[ok, REC_ME + 1] > 0.22).sum()), live + int(ok.sum())
+            armed = env.obs[:, 1, 6] > 0.5
+            if had is not None:
+                thrown += int((had & ~armed & ~env.ended).sum())
+            had = armed
+        share[spec], throws[spec] = seen / live, thrown / live * 1800
+    print("recalling over .22 s", share, "discs leaving its hand a minute", throws)
+    assert share["aimbot:1.0:recall"] > 0.05 > 0.01 > share["aimbot:1.0"], share
+    assert throws["aimbot:1.0:recall"] > 0.7 * throws["aimbot:1.0"], throws

@@ -28,7 +28,10 @@ class ScriptOpp:
     def __init__(self, spec: str):
         self.spec = spec
         self.kind, _, sk = spec.partition(":")
-        self.skill = float(sk or 1.0)
+        sk, _, how = sk.partition(":")  # D121: 'aimbot:1.0:recall' holds the button to pull its disc back
+        if how not in ("", "recall") or (how and float(sk) != 1.0):
+            raise ValueError(f"unknown scripted opponent {spec}")
+        self.skill, self.recall = float(sk or 1.0), how == "recall"
 
 
 def pool_member(ck: str, **kw):
