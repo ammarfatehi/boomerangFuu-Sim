@@ -24,6 +24,22 @@ const ENGLISH: Record<string, string> = {
   ui_continue: 'Continue', ui_rematch: 'Rematch', ui_quit: 'Quit', ui_suffix_wins: 'wins!', ui_title_draw: "It's a draw!",
   alert_doublekill: 'Double kill', alert_triplekill: 'Triple kill', alert_killingspree: 'Killing spree',
 };
+const AWARDS: Record<string, string> = {
+  accuratethrows: 'Good aim', closesecond: 'So close', doublekill: 'Two at once', goodcatch: 'Safe hands', inaccuratethrows: 'Wild throws',
+  lastplayerstanding: 'Last one left', leastdisarmed: 'Firm grip', leastunitsmoved: 'Homebody', longestkilldistance: 'Long shot',
+  mostbamboozled: 'Most confused', mostblocks: 'Best blocker', mostcontrolledkills: 'Remote control', mostdashes: 'Most dashes',
+  mostdashesoverhazards: 'Risky dashes', mostdeaths: 'Most deaths', mostdisarmedbyplayers: 'Butterfingers', mostdiscsstolen: 'Disc thief',
+  mostdodges: 'Best dodger', mostefficient: 'No throw wasted', mostexplosivekills: 'Bomb expert', mostexplosivesuicides: 'Own bomb',
+  mostfallsuicides: 'Fell the most', mostfirekills: 'Fire starter', mostfiresextinguished: 'Fire fighter', mostflippedswitches: 'Switch flipper',
+  mostfrozenkills: 'Ice breaker', mostkills: 'Most kills', mostkillsafterdeath: 'Late revenge', mostkillswhilebamboozled: 'Confused killer',
+  mostkillswhiledisarmed: 'Unarmed killer', mostonfire: 'Most on fire', mostorbitalthrows: 'In orbit', mostoutofboundssuicides: 'Out of bounds',
+  mostplayersdisarmed: 'Disarmer', mostpowerupscollected: 'Collector', mostpushes: 'Most pushes', mostpushkills: 'Deadly pushes',
+  mostsquishdeaths: 'Squashed', mostsquishkills: 'Squasher', mostteleportdeaths: 'Bad teleport', mostteleportkills: 'Teleport kills',
+  mostthrowkills: 'Best thrower', mosttimeaiming: 'Slow aimer', mosttimedisguised: 'Best disguise', mosttimeinplants: 'In the bushes',
+  mosttimeoutofbounds: 'Rule bender', mosttimeslimed: 'Most slimed', mostunarmed: 'Empty handed', mostunitsmoved: 'Long distance',
+  needlessviolence: 'Beats the dead', noaward: 'Took part', nodashes: 'No dashes', nokills: 'No kills', onlymeleekills: 'Only slashes',
+  onlythrowkills: 'Only throws', pacifist: 'Peaceful', shortestkilldistance: 'Point blank', swordsmanship: 'Best blade', triplekill: 'Three at once',
+};
 let pack: UiPack | null = null;
 const ready = (async () => {
   try {
@@ -40,7 +56,7 @@ const ready = (async () => {
     pack = p;
   } catch { /* plain shapes */ }
 })();
-const say = (key: string): string => pack?.text[key] ?? ENGLISH[key] ?? key;
+const say = (key: string): string => pack?.text[key] ?? ENGLISH[key] ?? AWARDS[key.replace('matchaward_', '')] ?? key;
 
 const fileOf = (id: string): string => (id === 'ice_cream' ? 'paddlepop' : id);
 const slamOf = (id: string): number => pack?.chars[fileOf(id)]?.slam ?? 0.4333;
