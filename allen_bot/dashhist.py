@@ -26,7 +26,7 @@ def collect(a):
     return np.array(T, np.float32), np.array(A, np.float32)
 def score(ck):
     torch.set_num_threads(1); from allen_bot.policy import AllenPolicy
-    z = np.load('/tmp/dashhist.npz'); p = AllenPolicy.from_checkpoint(torch.load(ck, map_location='cpu', weights_only=True), obs_dim=z['T'].shape[1], device='cpu', actor_only=True).eval(); out = []
+    z = np.load('/tmp/dashhist.npz'); p = AllenPolicy.from_checkpoint(torch.load(ck, map_location='cpu', weights_only=True), obs_dim=z['T'].shape[1], device='cpu', actor_only=True).eval(); p.set_options(press_min=0.0); out = []
     with torch.no_grad():
         for s in 'TA':
             L = p.actor_logits(torch.from_numpy(z[s])); g = [(L[h][:, 1] - L[h][:, 0]).numpy() for h in (2, 3)]; q = [1 / (1 + np.exp(-x)) for x in g]; out.append((np.median(g[0]), (q[0] < 1e-4).mean(), (q[0] < .01).mean(), (q[0] > .5).mean(), q[0].mean(), np.median(g[1]), (q[1] < 1e-4).mean(), q[1].mean()))
