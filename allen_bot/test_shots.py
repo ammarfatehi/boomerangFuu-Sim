@@ -99,3 +99,47 @@ def test_charge_curve_and_reach():
     assert pos[:, 1, 0].max() > pos[:, 0, 0].max() > 8.0  # a full charge flies further
     assert (state[-1] == 1).all() and (pos[-1, :, 0] < pos[:, :, 0].max(0)).all()  # both turned back without a recall
     assert bounces.max() == 0
+
+
+def test_rust_preview_matches_numpy():
+    import os
+    import time
+
+    from allen_bot.shots import PREVIEW_DIM, fast_preview, preview
+
+    old = os.environ.get("ALLEN_ARENAS")
+    os.environ["ALLEN_ARENAS"] = "rooms,maze,enclosed,square,temple,pinball"
+    try:
+        from allen_bot.env import AllenVecEnv
+        env = AllenVecEnv(num_envs=24, learner_seats=1, active_players=2, seed=5, obs_version=2, frame_skip=2)
+    finally:
+        os.environ.pop("ALLEN_ARENAS") if old is None else os.environ.__setitem__("ALLEN_ARENAS", old)
+    fast = fast_preview(env.arena_walls)
+    if fast is None:
+        pytest.skip("_sim_core built without AllenShots")
+    env.reset()
+    rng = np.random.default_rng(0)
+    raws, aids = [], []
+    act = np.zeros((24, 4), np.int64)
+    for step in range(400):
+        turn = rng.random(24) < 0.1
+        act[turn] = np.stack([rng.integers(0, 17, 24), rng.random(24) < 0.6, rng.random(24) < 0.05, rng.random(24) < 0.05], 1)[turn]
+        env.step(act)
+        if step % 8 == 7:
+            raws.append(env.raw_learner_obs())
+            aids.append(env.get_arena_indices().copy())
+    raw, aid = np.concatenate(raws), np.concatenate(aids)
+    wh, ce = env.arena_wh[aid].astype(np.float64), env.arena_centers[aid].astype(np.float64)
+    ang = rng.uniform(0, 2 * np.pi, len(raw))
+    aim = np.stack([np.cos(ang), np.sin(ang)], -1) * (rng.random(len(raw)) < 0.7)[:, None]
+    a = np.concatenate([preview(raw[i:i + 60], wh[i:i + 60], ce[i:i + 60], env.arena_walls, aid[i:i + 60], aim[i:i + 60]) for i in range(0, len(raw), 60)])
+    t0 = time.perf_counter()
+    b = fast(raw, wh, ce, aid, aim)
+    us = 1e6 * (time.perf_counter() - t0) / len(raw)
+    assert a.shape == b.shape == (len(raw), PREVIEW_DIM)
+    d = np.abs(a - b)
+    assert np.abs(preview(raw[:60], wh[:60], ce[:60], env.arena_walls, aid[:60]) - fast(raw[:60], wh[:60], ce[:60], aid[:60])).max() < 0.05
+    armed, out = (a[:, :80] > 0).any(1), (a[:, 80:] > 0).any(1)
+    print(f"rows {len(raw)}, armed {armed.mean():.2f}, disc out {out.mean():.2f}, values off by > 0.01: {(d > 0.01).mean():.5f}, {us:.0f} us per row")
+    assert armed.mean() > 0.2 and out.mean() > 0.05
+    assert (d > 0.01).mean() < 0.002  # a path that just grazes a corner may bounce in one and pass in the other (float32 walls)
