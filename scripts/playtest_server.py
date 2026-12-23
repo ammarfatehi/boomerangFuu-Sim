@@ -253,7 +253,8 @@ async def serve_http(
     if path == "/api/bots":
         from scripts import botmatch_server
 
-        body = json.dumps({"bots": botmatch_server.list_bots(), "arenas": botmatch_server.list_arenas()}).encode("utf-8")
+        body = json.dumps({"bots": botmatch_server.list_bots(), "arenas": botmatch_server.list_arenas(),
+                           "maps": botmatch_server.list_maps()}).encode("utf-8")
         writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
         await writer.drain()
         return
@@ -264,8 +265,19 @@ async def serve_http(
         q = parse_qs(urlparse(target).query)
         picks = [[x for x in q.get(k, [""])[0].split("|") if x] for k in ("bots", "arenas")]
         n = q.get("n", ["4"])[0]
-        out = await botmatch_server.prepare(picks[0], picks[1], min(6, max(2, int(n) if n.isdigit() else 4)))
+        out = await botmatch_server.prepare(picks[0], picks[1], min(6, max(1, int(n) if n.isdigit() else 4)))
         writer.write(_build_http_response("200 OK", json.dumps(out).encode("utf-8"), "application/json; charset=utf-8"))
+        await writer.drain()
+        return
+
+    if path == "/api/map":
+        from scripts import botmatch_server
+
+        file_path = botmatch_server.map_file(parse_qs(parsed.query).get("id", [""])[0])
+        if file_path is None:
+            writer.write(_build_http_response("404 Not Found", b"No such map"))
+        else:
+            writer.write(_build_http_response("200 OK", await asyncio.to_thread(file_path.read_bytes), "application/json; charset=utf-8"))
         await writer.drain()
         return
 

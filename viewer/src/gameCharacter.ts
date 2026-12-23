@@ -359,6 +359,7 @@ const STATES: Record<string, State> = {
   DeathBurnt: { clip: 'DeathBurnt', speed: 1 },
   Appear: { clip: 'Appear', speed: 1, exit: 0.9, to: 'idle', dur: 0.1, rel: true },
   Hero: { clip: 'Hero', speed: 1, exit: 0.9, to: 'idle', dur: 0.1, rel: true },
+  Wave: { clip: 'Wave', speed: 1, exit: 0.9, to: 'idle', dur: 0.1, rel: true },
 };
 
 class Animator {
@@ -1039,6 +1040,13 @@ export class GameCharacter {
     this.mood = mood;
     this.faceT = 0;
     if (hero) this.anim.go('Hero', 0.1);
+  }
+
+  /** UILobbyPlayer, once its player is ready. */
+  wave(): void {
+    this.feel('happy');
+    this.anim.go('Wave', 0.1);
+    window.setTimeout(() => this.mood === 'happy' && this.feel('content'), 1500);
   }
 
   updateOnScreen(dt: number): void {

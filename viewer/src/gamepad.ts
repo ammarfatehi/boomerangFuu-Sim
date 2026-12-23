@@ -13,6 +13,9 @@ export interface GamepadSample {
   slashHeld: boolean;
   slashPressed: boolean;
   restartPressed: boolean;
+  /** In a menu: the button at the bottom confirms and the right one goes back; the other way round on Nintendo's. */
+  confirmHeld: boolean;
+  backHeld: boolean;
 }
 
 interface DualRumbleActuator {
@@ -165,6 +168,8 @@ export class GamepadController {
         slashHeld: false,
         slashPressed: false,
         restartPressed: false,
+        confirmHeld: false,
+        backHeld: false,
       };
     }
 
@@ -243,6 +248,8 @@ export class GamepadController {
       slashHeld,
       slashPressed,
       restartPressed,
+      confirmHeld: isButtonActive(gp, isSwitchPro ? 1 : 0),
+      backHeld: isButtonActive(gp, isSwitchPro ? 0 : 1),
     };
   }
 

@@ -87,6 +87,13 @@ def _nearest_powerup(obs: np.ndarray) -> tuple[float, float, float] | None:
     return dx, dy, math.hypot(dx, dy)
 
 
+class StillBot:
+    """Practice dummy: stands where it is."""
+
+    def act(self, obs: np.ndarray) -> np.ndarray:
+        return np.zeros(5, dtype=np.float32)
+
+
 class RandomBot:
     """Smooth random-walk bot that occasionally throws, recalls, dashes, and slashes."""
 

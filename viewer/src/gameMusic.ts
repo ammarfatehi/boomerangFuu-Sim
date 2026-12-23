@@ -120,6 +120,11 @@ export class GameMusic {
     void this.play(song);
   }
 
+  /** The menu: goes on with its theme if the win screen has it playing. */
+  menu(): void {
+    if (this.pack && this.wanted !== this.pack.menu) void this.play(this.pack.menu);
+  }
+
   /** The win screen. */
   victory(): void {
     if (this.pack) void this.play(this.pack.menu);

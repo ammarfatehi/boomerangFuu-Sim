@@ -2,14 +2,14 @@
 # requires-python = ">=3.10"
 # dependencies = ["UnityPy>=1.22", "TypeTreeGeneratorAPI", "pillow", "numpy"]
 # ///
-"""Export what the game's round start, score and victory screens are drawn with, for the web viewer.
+"""Export what the game's menus and its round start, score and victory screens are drawn with, for the web viewer.
 
     uv run --no-project scripts/extract/ui.py
 
 Reads the player's own copy of the game and writes, next to what visuals.py makes (never into the repo):
 
   ~/.bfu/visuals/ui/index.json   {sprites: {name: {file, w, h}}, chars: {bread: {name, portrait, slam}}, text: {...}, font,
-                                  powers: {fire_disc: {icon, color, name}}}
+                                  powers: {fire_disc: {icon, color, name}}, maps: {rooms: picture}}
   ~/.bfu/visuals/ui/*.png, font.dat (the game's typeface; a neutral name, because download managers snatch font files)
 """
 from __future__ import annotations
@@ -30,6 +30,7 @@ from visuals import GAMES  # noqa: E402
 SPRITES = {
     "trophy": "TrophyIcon", "disc": "Disc", "crown": "CrownIcon",
     "skull": "SkullIcon", "circle": "UILobbyPlayerCircleFilled", "ribbon": "Ribbon", "vignette": "UI_Vignette",
+    "dashed": "UILobbyPlayerCircleDashed", "corner": "Decorative_CornerPiece", "padlock": "Padlock", "arrow": "UIArrow", "tick": "Tick", "cross": "Cross",
 }
 # PowerupType -> the sim's name (sim_core/src/powerups.rs), and the key of its name on screen (Powerup.GetPowerupNameString)
 POWERS = {
@@ -129,6 +130,21 @@ def main() -> int:
         p = t["scoresSpriteIdle"]
         portrait = save(PPtr(m_FileID=p["m_FileID"], m_PathID=p["m_PathID"], assetsfile=f).read(), f"portrait_{name}")
         chars[name] = {"portrait": portrait, "slam": round(t["groundSlamDelayOnSpawn"], 4)}
+    maps = {}
+    for o in f.objects.values():
+        if o.type.name != "MonoBehaviour":
+            continue
+        try:
+            if o.read(check_read=False).m_Script.read().m_ClassName != "LevelAsset":
+                continue
+        except Exception:  # noqa: BLE001 - a script of some library
+            continue
+        t = o.read_typetree(gen.get_nodes_up("Assembly-CSharp", "LevelAsset"))
+        p = t["mapSprite"]
+        if t["requiredDLC"] or not p["m_PathID"]:
+            continue  # the viewer has drawings of its own for those
+        name = re.sub(r"(?<=[a-z])(?=[A-Z0-9])", "_", t["m_Name"].removeprefix("Level")).lower()
+        maps[name] = save(PPtr(m_FileID=p["m_FileID"], m_PathID=p["m_PathID"], assetsfile=f).read(), f"map_{name}")
     powers = {}
     scene = next(iter(UnityPy.load(str(data / "level1")).files.values()))
     for o in scene.objects.values():
@@ -143,13 +159,13 @@ def main() -> int:
             name, key = POWERS[p["powerupType"]]
             s = PPtr(m_FileID=p["sprite"]["m_FileID"], m_PathID=p["sprite"]["m_PathID"], assetsfile=scene).read()
             powers[name] = {"icon": save(s, f"power_{name}"), "color": [round(p["color"][k], 4) for k in "rgb"], "name": said[f"powerup_{key}"]}
-    if missing := [*(["powers"] if len(powers) != len(POWERS) else []), *(set(SPRITES) - set(sprites)), *([] if font else ["font"])]:
+    if missing := [*(["powers"] if len(powers) != len(POWERS) else []), *([] if maps else ["maps"]), *(set(SPRITES) - set(sprites)), *([] if font else ["font"])]:
         raise SystemExit(f"not found in the game: {', '.join(missing)}")
-    keep = re.compile(r"matchaward_|title_|character_|alert_|ui_(bot|p|wins?|draw|continue|rematch|quit|.*(wins|draw|player_).*|paused|resume|quit_match)$")
+    keep = re.compile(r"matchaward_|title_|character_|alert_|ui_(bot|p|wins?|draw|continue|rematch|quit|.*(wins|draw|player_).*|paused|resume|quit_match|heading_lobby|join|add_bot|back|fight|custom_maps.*|label_victorycondition|powerups|on|off|none|confirm|dlc_title_[bc]|selectedmaps_.*)$")
     text = {k: v for k, v in sorted(said.items()) if keep.match(k) and len(v) < 60}
-    index = {"version": 1, "font": "font.dat", "sprites": sprites, "chars": chars, "text": text, "powers": powers}
+    index = {"version": 1, "font": "font.dat", "sprites": sprites, "chars": chars, "text": text, "powers": powers, "maps": maps}
     (out / "index.json").write_text(json.dumps(index, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
-    print(f"{len(sprites)} sprites, {len(chars)} characters, {len(powers)} powers, {len(text)} texts -> {out}")
+    print(f"{len(sprites)} sprites, {len(chars)} characters, {len(powers)} powers, {len(maps)} maps, {len(text)} texts -> {out}")
     return 0
 
 

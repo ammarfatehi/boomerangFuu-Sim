@@ -76,6 +76,9 @@ ONCE: dict[str, tuple[int, list[dict[str, float]]]] = {
             "roundtitle_ready", "show", "show_alert", "winning_point",
         )
     },
+    # the menus
+    "ui/join": (1, [{"playerID": float(p)} for p in PLAYERS]),
+    **{f"ui/{e}": (2, [{}]) for e in ("add_bot", "back", "fight", "nope", "off", "on", "remove_bot", "select", "shake", "slider", "submit")},
     "music/sting_victory": (1, [{}]),
 }
 FLAT = ("atmos/", "ui/", "music/")  # in stereo as they are; everything else is placed by the viewer

@@ -21,7 +21,7 @@ import { DeathEffects, applyFallPose, deathKindForCause, fallDy, resetFallPose }
 import { applyCombatPose, trackCombat } from './anim/combat';
 import { updateVfx } from './anim/vfx';
 import { GameSound } from './gameSound';
-import { powerLook } from './roundScreens';
+import { powerLook } from './gameUi';
 import {
   getCharacter,
   slotCharacterKey,

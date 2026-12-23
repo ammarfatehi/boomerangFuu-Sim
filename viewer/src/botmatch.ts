@@ -1,22 +1,14 @@
-// Bot Match tab: pick 2-6 players and a bot for each, then
-//  - Watch (sim): a first-to-N FFA streamed from the sim, with the real game's start, score and win screens
-//    (roundScreens.ts, docs/real_game_match_flow.md).
-//  - Real game: the same, but the Steam game (BfuBridge) plays it; the viewer mirrors it.
-//  - Batch: many fast sim rounds on every CPU core, with a win/placement distribution.
+// Bot Match tab: its menu (gameMenu.ts) picks 1-6 players, maps and rules, then
+//  - Fight: a first-to-N FFA streamed from the sim, with the real game's start, score and win screens
+//    (roundScreens.ts, docs/real_game_match_flow.md). You can be one of the players, or practise alone.
+//  - Play in real game: the same, but the Steam game (BfuBridge) plays it; the viewer mirrors it.
+//  - Run stats: many fast sim rounds on every CPU core, with a win/placement distribution.
 import type { ArenaData, FrameSnapshot } from './types';
 import { getCharacter, setSlotCharacters } from './types';
 import { SELECTABLE_CHARACTERS } from './characterCatalog';
+import { firstBots, GameMenu, HUMAN, MAIN_MAPS, type BotInfo, type MapInfo, type Setup } from './gameMenu';
 import { HumanInput } from './humanInput';
 import type { RoundResult, RoundScreens } from './roundScreens';
-
-export interface BotInfo {
-  name: string;
-  spec: string;
-  source: string;
-}
-
-// (the old 'live' tab is gone: Watch's "Play in real game" button does the same)
-type Sub = 'watch' | 'batch';
 
 export interface BotMatchHost {
   onRoundInit(arena: ArenaData, frame: FrameSnapshot): void;
@@ -26,6 +18,7 @@ export interface BotMatchHost {
   toast(msg: string, ms?: number): void;
   /** Play begins: frames come from here on. */
   onGo(): void;
+  sound(event: string, value?: number): void;
   screens: RoundScreens;
 }
 
@@ -35,13 +28,6 @@ export interface BotMatchHost {
 const SERIES = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'];
 // Ordinal blue ramp for placements (1st = lightest = most prominent on the dark surface).
 const PLACE_RAMP = ['#84b9f3', '#519ced', '#338ced', '#257de0', '#1b64be', '#1757ac'];
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (html) e.innerHTML = html;
-  return e;
-}
 
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -56,351 +42,203 @@ function gameCharToId(name: string): string {
   return GAME_CHAR_IDS[k] ?? SELECTABLE_CHARACTERS.find((c) => c.id.replace(/_/g, '') === k)?.id ?? k;
 }
 
-const MAIN_MAPS = ['enclosed', 'rooms', 'maze'];
+const STORE = 'bfu.botmatch';
 
 export class BotMatchController {
-  public arena: ArenaData | null = null;
-  public frame: FrameSnapshot | null = null;
-  public sub: Sub = 'watch';
+  arena: ArenaData | null = null;
+  frame: FrameSnapshot | null = null;
+  /** Who of the players is at this keyboard or controller; -1: nobody. */
+  humanSlot = -1;
+  readonly human = new HumanInput(
+    (msg) => { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg)); },
+    (start) => { if (!this.host.screens.press(start) && start) this.host.screens.toggle(); },
+  );
 
-  private bots: BotInfo[] = [];
-  private arenas: string[] = [];
-  private nPlayers = 2;
-  private picks: string[] = ['bot:chaser', 'bot:spammer', 'bot:chaser', 'bot:spammer', 'bot:chaser', 'bot:spammer'];
-  /** Maps in the playlist (empty = every map). */
-  /** The tournament's 3 main maps (the sim's validated levels: LevelEnclosed, LevelRooms, LevelMaze). */
-  private mapPicks: string[] = [...MAIN_MAPS];
-  // character per slot (catalog ids); always unique among the active slots
-  private chars: string[] = SELECTABLE_CHARACTERS.slice(0, 6).map((c) => c.id);
+  readonly setup: Setup = { seats: [{ bot: HUMAN, char: 'avocado' }, { bot: '', char: 'coffee' }], maps: [...MAIN_MAPS], goal: 5, survival: false, powerups: false };
+  bots: BotInfo[] = [];
+  maps: MapInfo[] = [];
+  private readonly menu: GameMenu;
   private ws: WebSocket | null = null;
-  private names: string[] = [];
-  private scoreGoal = 5;
+  /** What the connection is for. */
+  private kind: 'sim' | 'live' | 'stats' = 'sim';
 
-  // DOM
-  readonly sidebar = el('div', 'sidebar-group bm-sidebar hidden');
-  private readonly batchView = el('div', 'bm-batch hidden');
-  private readonly statusEl = el('div', 'bm-status');
-  private playersEl!: HTMLDivElement;
-  private startBtn!: HTMLButtonElement;
-  private realBtn!: HTMLButtonElement;
-  /** Watch tab's "Play in real game": run this setup in Boomerang Fu instead of the sim */
-  private runLive = false;
-  private human = new HumanInput((a) => {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'input', action: a }));
-  }, (start) => {
-    if (!this.host.screens.press(start) && start) this.host.screens.toggle();
-  });
+  private readonly statsView = document.createElement('div');
+  private readonly statsBar = document.createElement('div');
+  private readonly statsBody = document.createElement('div');
+  private readonly stopLive = document.createElement('button');
+  private rounds = 1000;
 
-  private isLive(): boolean {
-    return this.sub === 'watch' && this.runLive;
-  }
-  private stopBtn!: HTMLButtonElement;
-
-  constructor(
-    private host: BotMatchHost,
-    canvasWrap: HTMLElement,
-    aside: HTMLElement,
-  ) {
-    canvasWrap.append(this.batchView);
-    aside.prepend(this.sidebar);
-    try {
-      const saved = JSON.parse(localStorage.getItem('bfu.botmatch') ?? 'null');
-      if (saved) {
-        if (Array.isArray(saved.picks)) saved.picks.forEach((p: string, i: number) => (this.picks[i] = p));
-        if (Array.isArray(saved.chars)) saved.chars.slice(0, 6).forEach((c: string, i: number) => (this.chars[i] = c));
-        if (saved.sub === 'watch' || saved.sub === 'batch') this.sub = saved.sub;
-        if (saved.goal) this.scoreGoal = saved.goal;
-        if (Array.isArray(saved.maps) && saved.maps.length) this.mapPicks = saved.maps.map(String);
-      }
-    } catch {
-      /* ignore */
-    }
-    this.buildSidebar();
-  }
-
-  // ------------------------------------------------------------------ sidebar
-  private buildSidebar(): void {
-    const p = el('div', 'panel bm-panel');
-    p.innerHTML = `
-      <div class="panel-header"><h2>Bot Match</h2><span class="hint">1v1 · FFA</span></div>
-      <div class="bm-subtabs" role="tablist">
-        <button data-sub="watch" class="subtab-btn">👀 Watch (sim)</button>
-        <button data-sub="batch" class="subtab-btn">📊 Batch</button>
-      </div>
-      <div class="bm-sub-hint"></div>
-      <label class="field-label">Players</label>
-      <div class="bm-players"></div>
-      <button class="btn btn-secondary bm-add">＋ Add player</button>
-      <div class="bm-maps-head"><label class="field-label">Maps <span class="bm-maps-count"></span></label>
-        <span class="bm-maps-tools"><button class="bm-link" data-maps="main">main 3</button> · <button class="bm-link" data-maps="all">all</button> · <button class="bm-link" data-maps="none">none</button></span></div>
-      <div class="bm-maps"></div>
-      <div class="bm-row">
-        <div class="bm-goal-wrap"><label class="field-label" for="bm-goal">First to</label><input id="bm-goal" type="number" min="1" max="20" class="select-input"></div>
-        <div class="bm-games-wrap hidden"><label class="field-label" for="bm-games">Games</label><input id="bm-games" type="number" min="10" max="100000" step="100" value="1000" class="select-input"></div>
-      </div>
-      <div class="bm-row bm-victory-wrap"><div><label class="field-label" for="bm-victory">Points for</label>
-        <select id="bm-victory" class="select-input"><option value="kills">Each kill (game default)</option><option value="survival">Last one standing</option></select></div></div>
-      <label class="bm-check"><input id="bm-powerups" type="checkbox"> Powerups</label>
-      <div class="bm-actions"><button class="btn btn-accent bm-start">▶ Start</button><button class="btn btn-accent bm-real" title="Run this setup in Boomerang Fu (needs the game running with the BfuBridge mod)">🎮 Play in real game</button><button class="btn btn-secondary bm-stop" disabled>■ Stop</button></div>`;
-    p.append(this.statusEl);
-    this.sidebar.append(p);
-    this.playersEl = p.querySelector('.bm-players') as HTMLDivElement;
-    this.startBtn = p.querySelector('.bm-start') as HTMLButtonElement;
-    this.realBtn = p.querySelector('.bm-real') as HTMLButtonElement;
-    this.stopBtn = p.querySelector('.bm-stop') as HTMLButtonElement;
-    const goal = p.querySelector('#bm-goal') as HTMLInputElement;
-    goal.value = String(this.scoreGoal);
-    goal.addEventListener('change', () => {
-      this.scoreGoal = Math.max(1, Math.min(20, Number(goal.value) || 5));
-      this.save();
-    });
-    p.querySelectorAll<HTMLButtonElement>('.bm-subtabs button').forEach((b) =>
-      b.addEventListener('click', () => this.setSub(b.dataset.sub as Sub)),
-    );
-    (p.querySelector('.bm-add') as HTMLButtonElement).addEventListener('click', () => {
-      if (this.nPlayers >= 6) return;
-      this.nPlayers++;
-      this.save();
-      this.renderPlayers();
-    });
-    p.querySelectorAll<HTMLButtonElement>('[data-maps]').forEach((b) =>
-      b.addEventListener('click', () => {
-        this.mapPicks = b.dataset.maps === 'all' ? [...this.arenas] : b.dataset.maps === 'main' ? [...MAIN_MAPS] : [];
+  constructor(private host: BotMatchHost, wrap: HTMLElement) {
+    this.restore();
+    this.menu = new GameMenu(wrap, {
+      setup: this.setup,
+      bots: this.bots,
+      maps: this.maps,
+      changed: () => {
         this.save();
-        this.renderArenaSelect();
+        this.applyChars();
         this.prepare();
-      }),
-    );
-    this.startBtn.addEventListener('click', () => {
-      this.runLive = false;
-      this.start();
+      },
+      fight: () => this.start('sim'),
+      playReal: () => this.start('live'),
+      runStats: () => this.start('stats'),
+      stop: () => this.quit(),
+      sound: host.sound,
     });
-    this.realBtn.addEventListener('click', () => {
-      this.runLive = true;
-      this.start();
+    this.statsView.className = 'bm-batch hidden';
+    this.statsBar.className = 'bm-b-bar-top';
+    this.statsBar.innerHTML = `<button class="btn btn-secondary" data-do="back">← Back to menu</button>
+      <label>Rounds <input type="number" min="10" max="100000" step="100" value="${this.rounds}" class="select-input"></label>
+      <button class="btn btn-accent" data-do="run">Run again</button><button class="btn btn-secondary" data-do="stop">■ Stop</button>`;
+    this.statsBar.addEventListener('click', (e) => {
+      const what = (e.target as HTMLElement).closest('button')?.dataset.do;
+      if (what === 'back') this.quit();
+      if (what === 'run') this.start('stats');
+      if (what === 'stop') this.disconnect();
     });
-    this.stopBtn.addEventListener('click', () => this.quit());
-    this.setSub(this.sub);
+    this.statsView.append(this.statsBar, this.statsBody);
+    this.stopLive.className = 'btn btn-secondary bm-live hidden';
+    this.stopLive.textContent = '■ Stop the match';
+    this.stopLive.addEventListener('click', () => this.quit());
+    wrap.append(this.statsView, this.stopLive);
+  }
+
+  // ------------------------------------------------------------------ the setup
+  private restore(): void {
+    try {
+      const old = JSON.parse(localStorage.getItem(STORE) ?? 'null');
+      if (!old) return;
+      const s = this.setup;
+      if (Array.isArray(old.seats) && old.seats.length) s.seats = old.seats.slice(0, 6).map((x: any) => ({ bot: String(x.bot), char: String(x.char) }));
+      else if (Array.isArray(old.picks)) { // as the side panel kept it
+        const n = Math.min(6, Math.max(2, Number(old.n) || 2));
+        s.seats = old.picks.slice(0, n).map((bot: string, i: number) => ({ bot, char: String(old.chars?.[i] ?? '') }));
+      }
+      if (Array.isArray(old.maps) && old.maps.length) s.maps = old.maps.map(String);
+      if (old.goal) s.goal = Math.max(1, Math.min(20, Number(old.goal) || 5));
+      s.survival = !!old.survival;
+      s.powerups = !!old.powerups;
+    } catch { /* no storage, or nonsense in it */ }
   }
 
   private save(): void {
     try {
-      localStorage.setItem('bfu.botmatch', JSON.stringify({ n: this.nPlayers, picks: this.picks, chars: this.chars, sub: this.sub, goal: this.scoreGoal, maps: this.mapPicks }));
-    } catch {
-      /* ignore */
-    }
+      localStorage.setItem(STORE, JSON.stringify(this.setup));
+    } catch { /* storage blocked */ }
   }
 
-  private setSub(sub: Sub): void {
-    if (this.ws) this.stop();
-    this.sub = sub;
-    this.save();
-    this.sidebar.querySelectorAll<HTMLButtonElement>('.bm-subtabs button').forEach((b) =>
-      b.classList.toggle('active', b.dataset.sub === sub),
-    );
-    this.realBtn?.classList.toggle('hidden', sub !== 'watch');
-    // e.g. Batch has no human seat (only once the roster is loaded: an empty one would reset the picks)
-    if (this.playersEl && this.bots.length) this.renderPlayers();
-    const hint = this.sidebar.querySelector('.bm-sub-hint') as HTMLDivElement;
-    hint.textContent =
-      sub === 'watch'
-        ? 'A full match in the sim, with the game’s round flow: scores, next map, spawn, READY/GO.'
-        : 'Runs lots of single rounds in the sim on every CPU core and shows who wins how often.';
-    (this.sidebar.querySelector('.bm-goal-wrap') as HTMLElement).classList.toggle('hidden', sub === 'batch');
-    (this.sidebar.querySelector('.bm-victory-wrap') as HTMLElement).classList.toggle('hidden', sub === 'batch');
-    (this.sidebar.querySelector('.bm-games-wrap') as HTMLElement).classList.toggle('hidden', sub !== 'batch');
-    this.batchView.classList.toggle('hidden', sub !== 'batch');
-    this.renderArenaSelect();
-    this.prepare();
+  /** From the address: one plays, on this map, with powerups or without. */
+  ask(play: boolean, map: string | null, powerups: boolean | null): void {
+    const s = this.setup;
+    if (play && !s.seats.some((x) => x.bot === HUMAN)) s.seats[0].bot = HUMAN;
+    if (map) s.maps = [map];
+    if (powerups !== null) s.powerups = powerups;
   }
 
-  /** Map checklist: tick the maps the playlist uses (none ticked = every map). */
-  private renderArenaSelect(): void {
-    const box = this.sidebar.querySelector('.bm-maps') as HTMLDivElement;
-    this.mapPicks = this.mapPicks.filter((m) => !this.arenas.length || this.arenas.includes(m));
-    box.innerHTML = this.arenas
-      .map((a) => `<label class="bm-map"><input type="checkbox" value="${esc(a)}"${this.mapPicks.includes(a) ? ' checked' : ''}> ${esc(a.replace(/_/g, ' '))}</label>`)
-      .join('');
-    box.querySelectorAll<HTMLInputElement>('input').forEach((cb) =>
-      cb.addEventListener('change', () => {
-        this.mapPicks = [...box.querySelectorAll<HTMLInputElement>('input:checked')].map((x) => x.value);
-        this.save();
-        this.updateMapCount();
-        this.prepare();
-      }),
-    );
-    this.updateMapCount();
-  }
-
-  private updateMapCount(): void {
-    const n = this.mapPicks.length;
-    (this.sidebar.querySelector('.bm-maps-count') as HTMLElement).textContent =
-      n === 0 ? '(none ticked: all maps)' : n === 1 ? '(1 map)' : `(${n} maps, random order)`;
-  }
-
-  private renderPlayers(): void {
-    (this.sidebar.querySelector('.bm-add') as HTMLButtonElement).classList.toggle('hidden', this.nPlayers >= 6);
-    // one human seat for now: only the first human slot keeps the option
-    const humanAt = this.sub === 'batch' ? -1 : this.picks.slice(0, this.nPlayers).indexOf('human');
-    const opts = (cur: string, i: number): string =>
-      (this.sub !== 'batch' && (humanAt < 0 || humanAt === i)
-        ? `<option value="human"${cur === 'human' ? ' selected' : ''}>🧑 Human (keyboard / controller)</option>`
-        : '') +
-      this.pickable()
-        .map((b) => `<option value="${esc(b.spec)}"${b.spec === cur ? ' selected' : ''}>${esc(b.name)}</option>`)
-        .join('');
-    this.fixChars();
-    this.playersEl.innerHTML = '';
-    for (let i = 0; i < this.nPlayers; i++) {
-      const bots = this.pickable();
-      if (!bots.some((b) => b.spec === this.picks[i]) && !(this.picks[i] === 'human' && humanAt === i)) this.picks[i] = bots[i % Math.max(1, bots.length)]?.spec ?? 'bot:chaser';
-      const ch = getCharacter(i);
-      const row = el('div', 'bm-player');
-      row.innerHTML = `<button class="bm-chip bm-chip-btn" title="${esc(ch.name)}: click to change character" style="background:${ch.body}">${ch.emoji}</button><span class="bm-pname">P${i + 1}</span><select class="select-input bm-bot">${opts(this.picks[i], i)}</select><button class="bm-del" title="Remove player"${this.nPlayers <= 2 ? ' disabled' : ''}>✕</button>`;
-      (row.querySelector('.bm-del') as HTMLButtonElement).addEventListener('click', () => this.removePlayer(i));
-      const s = row.querySelector('.bm-bot') as HTMLSelectElement;
-      s.addEventListener('change', () => {
-        this.picks[i] = s.value;
-        this.save();
-        this.renderPlayers(); // the Human option comes and goes on the other rows
-      });
-      const chip = row.querySelector('.bm-chip-btn') as HTMLButtonElement;
-      chip.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        this.openCharGrid(i, chip);
-      });
-      this.playersEl.append(row);
-    }
-    this.prepare();
-  }
-
-  /** Bots offered in the player menus: the trained models plus Chaser/Spammer (Random is just noise). */
-  private pickable(): BotInfo[] {
-    return this.bots.filter((b) => b.spec !== 'bot:random');
-  }
-
-  private removePlayer(i: number): void {
-    if (this.nPlayers <= 2) return;
-    const [p] = this.picks.splice(i, 1);
-    const [c] = this.chars.splice(i, 1);
-    this.picks.push(p);
-    this.chars.push(c);
-    this.nPlayers--;
-    this.save();
-    this.renderPlayers();
-  }
-
-  async activate(): Promise<void> {
+  /** Leaves only what there is: known bots and maps, one human, and a different character for everybody. */
+  private tidy(): void {
+    const s = this.setup;
     if (this.bots.length) {
-      this.fixChars();
-      this.prepare(true);
-      return;
+      const first = firstBots(this.bots);
+      let humans = 0;
+      s.seats.forEach((x) => {
+        if (x.bot === HUMAN && !humans++) return;
+        if (!this.bots.some((b) => b.spec === x.bot)) x.bot = (first.find((b) => !s.seats.some((o) => o.bot === b.spec)) ?? first[0] ?? this.bots[0]).spec;
+      });
     }
+    if (this.maps.length) {
+      s.maps = [...new Set(s.maps)].filter((id) => this.maps.some((m) => m.id === id));
+      if (!s.maps.length) s.maps = MAIN_MAPS.filter((id) => this.maps.some((m) => m.id === id));
+    }
+    const ids = SELECTABLE_CHARACTERS.map((c) => c.id);
+    const used = new Set<string>();
+    for (const x of s.seats) {
+      if (!ids.includes(x.char) || used.has(x.char)) x.char = ids.find((c) => !used.has(c) && !s.seats.some((o) => o.char === c)) ?? ids.find((c) => !used.has(c))!;
+      used.add(x.char);
+    }
+  }
+
+  private applyChars(): void {
+    setSlotCharacters(this.setup.seats.map((x) => x.char));
+  }
+
+  // ------------------------------------------------------------------ the tab
+  async activate(): Promise<void> {
+    this.tidy();
+    this.applyChars();
+    this.toMenu();
+    if (this.bots.length) return;
     try {
-      const r = await fetch('/api/bots');
-      const j = await r.json();
-      this.bots = j.bots ?? [];
-      this.arenas = j.arenas ?? [];
+      const j = (await (await fetch('/api/bots')).json()) as { bots: BotInfo[]; maps: MapInfo[] };
+      this.bots.push(...j.bots);
+      this.maps.push(...j.maps);
+      this.tidy();
+      this.applyChars();
+      this.menu.refresh();
+      this.prepare(true);
     } catch {
-      this.statusEl.textContent = 'Could not reach the server (python scripts/playtest_server.py).';
+      this.menu.error('No server', 'Start it with: python scripts/playtest_server.py');
     }
-    this.renderArenaSelect();
-    this.renderPlayers();
   }
 
   deactivate(): void {
-    this.stop();
+    this.disconnect();
+    this.host.screens.leave();
+    this.menu.close();
+    this.statsView.classList.add('hidden');
     window.clearTimeout(this.prepareTimer);
     this.prepareNo++;
     setSlotCharacters(null);
   }
 
-  /** Keep the active slots' characters unique (fills clashes/unknowns with unused ones) and apply them. */
-  private fixChars(): void {
-    const ids = SELECTABLE_CHARACTERS.map((c) => c.id);
-    const used = new Set<string>();
-    for (let i = 0; i < 6; i++) {
-      let c = this.chars[i];
-      if (!ids.includes(c) || used.has(c)) c = ids.find((x) => !used.has(x) && !this.chars.slice(i + 1).includes(x)) ?? ids.find((x) => !used.has(x))!;
-      this.chars[i] = c;
-      used.add(c);
-    }
-    setSlotCharacters(this.chars.slice(0, this.nPlayers));
+  private toMenu(): void {
+    this.host.screens.leave(true);
+    this.statsView.classList.add('hidden');
+    this.applyChars(); // a real-game match may have shown the game's own characters
+    this.menu.open();
   }
 
-  /** Grid of every character under a player's icon; click one to pick it (a taken one swaps). */
-  private openCharGrid(i: number, anchor: HTMLElement): void {
-    const open = document.querySelector('.bm-char-grid');
-    const same = open && (open as HTMLElement).dataset.slot === String(i);
-    open?.remove();
-    if (same) return;
-    const grid = el('div', 'bm-char-grid');
-    grid.dataset.slot = String(i);
-    const active = this.chars.slice(0, this.nPlayers);
-    for (const c of SELECTABLE_CHARACTERS) {
-      const owner = active.indexOf(c.id);
-      const b = el('button', 'bm-char-cell' + (c.id === this.chars[i] ? ' current' : owner >= 0 ? ' taken' : ''), c.emoji);
-      b.title = owner >= 0 && owner !== i ? `${c.name} (P${owner + 1}: swaps)` : c.name;
-      if (owner >= 0 && owner !== i) b.append(el('span', 'bm-char-tag', `P${owner + 1}`));
-      b.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        grid.remove();
-        this.pickChar(i, c.id);
-      });
-      grid.append(b);
-    }
-    const r = anchor.getBoundingClientRect();
-    grid.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 260))}px`;
-    grid.style.top = `${r.bottom + 6}px`;
-    document.body.append(grid);
-    const close = (ev: Event): void => {
-      if (ev instanceof KeyboardEvent && ev.key !== 'Escape') return;
-      if (ev.type === 'mousedown' && grid.contains(ev.target as Node)) return;
-      grid.remove();
-      document.removeEventListener('mousedown', close, true);
-      document.removeEventListener('keydown', close, true);
-    };
-    document.addEventListener('mousedown', close, true);
-    document.addEventListener('keydown', close, true);
+  /** Ends the match and goes back to the menu. */
+  quit(): void {
+    this.disconnect();
+    this.toMenu();
+    this.prepare(true);
   }
 
-  /** Choosing a character another player has swaps the two. */
-  private pickChar(i: number, id: string): void {
-    const j = this.chars.indexOf(id);
-    if (j >= 0 && j !== i) this.chars[j] = this.chars[i];
-    this.chars[i] = id;
-    this.save();
-    this.renderPlayers();
+  get inMenu(): boolean {
+    return this.menu.shown;
   }
 
-  private botName(spec: string): string {
-    if (spec === 'human') return 'You';
-    return this.bots.find((b) => b.spec === spec)?.name ?? spec;
+  /** A match is on, or about to be. */
+  get running(): boolean {
+    return !!this.ws && this.kind !== 'stats';
+  }
+
+  /** The results of many rounds cover the stage. */
+  get inStats(): boolean {
+    return !this.statsView.classList.contains('hidden');
+  }
+
+  updateMenu(dt: number, now: number): void {
+    this.menu.update(dt, now);
   }
 
   // ------------------------------------------------------------------ connection
-  private startMsg(): Record<string, unknown> {
-    const players = this.picks.slice(0, this.nPlayers);
+  private startMsg(seats: Setup['seats'], maps: string[]): Record<string, unknown> {
     // Bots repeat across seats: suffix duplicates so every scoreboard row is distinct.
-    const seen: Record<string, number> = {};
-    const names = players.map((s) => {
-      const base = this.botName(s);
-      seen[base] = (seen[base] ?? 0) + 1;
-      return base;
-    });
-    const counter: Record<string, number> = {};
-    const finalNames = names.map((b) => (seen[b] > 1 ? `${b} ${(counter[b] = (counter[b] ?? 0) + 1)}` : b));
+    const base = seats.map((x) => (x.bot === HUMAN ? 'You' : this.bots.find((b) => b.spec === x.bot)?.name ?? x.bot));
+    const s = this.setup;
     return {
       type: 'start',
-      players,
-      characters: this.chars.slice(0, this.nPlayers),
-      names: finalNames,
-      arenas: [...this.mapPicks],
-      score_goal: this.scoreGoal,
-      backend: this.isLive() ? 'live' : 'sim',
-      powerups: (this.sidebar.querySelector('#bm-powerups') as HTMLInputElement).checked,
-      victory: (this.sidebar.querySelector('#bm-victory') as HTMLSelectElement).value,
-      games: Number((this.sidebar.querySelector('#bm-games') as HTMLInputElement).value) || 1000,
+      players: seats.map((x) => x.bot),
+      characters: seats.map((x) => x.char),
+      names: base.map((b, i) => (base.filter((o) => o === b).length > 1 ? `${b} ${base.slice(0, i + 1).filter((o) => o === b).length}` : b)),
+      arenas: maps,
+      score_goal: s.goal,
+      backend: this.kind === 'live' ? 'live' : 'sim',
+      powerups: s.powerups,
+      victory: s.survival ? 'survival' : 'kills',
+      games: this.rounds,
     };
   }
 
@@ -410,73 +248,76 @@ export class BotMatchController {
   private prepareNo = 0;
   private prepareTimer = 0;
 
-  /** Before Start is pressed: the server loads the chosen bots, and the first map is shown (and so loaded and compiled). */
+  /** While the menu is up: the server loads the chosen bots, and the first map is loaded and compiled out of sight. */
   private prepare(again = false): void {
     window.clearTimeout(this.prepareTimer);
-    if (this.sub === 'batch' || !this.bots.length || this.ws) return;
-    const bots = [...new Set(this.picks.slice(0, this.nPlayers))].filter((s) => s !== 'human');
-    const key = JSON.stringify([bots, this.nPlayers, this.mapPicks]);
+    if (!this.bots.length || this.ws) return;
+    const { seats, maps } = this.setup;
+    const bots = [...new Set(seats.map((x) => x.bot))].filter((b) => b !== HUMAN);
+    const key = JSON.stringify([bots, seats.length, maps]);
     if (key === this.prepareKey && !again) return;
     this.prepareKey = key;
+    this.first = null;
     const no = ++this.prepareNo;
     this.prepareTimer = window.setTimeout(async () => {
       try {
-        const q = new URLSearchParams({ n: String(this.nPlayers), bots: bots.join('|'), arenas: this.mapPicks.join('|') });
+        const q = new URLSearchParams({ n: String(seats.length), bots: bots.join('|'), arenas: maps.join('|') });
         const j = (await (await fetch(`/api/prepare?${q}`)).json()) as { arena: ArenaData; frame: FrameSnapshot };
         if (no !== this.prepareNo || this.ws) return;
         [this.arena, this.frame, this.first] = [j.arena, j.frame, j.arena.id];
         this.host.onPreview(j.frame);
-      } catch { /* an older server: the match loads when it starts */ }
+      } catch { /* the match loads when it starts */ }
     }, 200);
-  }
-
-  /** A match is on, or about to be. */
-  get running(): boolean {
-    return !!this.ws && this.sub !== 'batch';
   }
 
   hold(on: boolean): void {
     this.send({ type: on ? 'pause' : 'resume' });
   }
 
-  /** Ends the match and gets the next one ready. */
-  quit(): void {
-    this.stop();
-    this.prepare(true);
+  /** The same again, from the start. */
+  restart(): void {
+    if (this.running && this.kind === 'sim') this.start('sim');
   }
 
-  private start(): void {
-    this.stop();
+  private start(kind: 'sim' | 'live' | 'stats'): void {
+    let { seats, maps } = this.setup;
+    const human = seats.findIndex((x) => x.bot === HUMAN);
+    if (!this.bots.length) return this.menu.error('No server', 'Start it with: python scripts/playtest_server.py');
+    if (seats.length < 2 && (kind !== 'sim' || human < 0)) return this.menu.error('Too few players', 'Add at least one more.');
+    if (kind === 'stats' && human >= 0) return this.menu.error('Only for bots', 'Give your place to a bot to run stats.');
+    if (kind === 'live') {
+      const own = maps.filter((id) => !this.maps.find((m) => m.id === id)?.pack);
+      if (!own.length) return this.menu.error('Not in the real game', 'All the maps you picked are from packs. Pick an original one too.');
+      if (own.length < maps.length) this.host.toast(`Playing the ${own.length} original map${own.length > 1 ? 's' : ''}: the others need packs`, 6000);
+      maps = own;
+    }
+    this.disconnect();
     window.clearTimeout(this.prepareTimer);
     this.prepareNo++;
-    this.fixChars(); // a previous real-game match may have shown the game's own characters
-    const msg = this.startMsg();
-    const players = msg.players as string[];
-    const nh = players.filter((s) => s === 'human').length;
-    const err =
-      nh === players.length ? 'Add at least one bot.'
-      : msg.backend === 'sim' && nh > 1 ? 'The sim takes one human player (keyboard or controller).'
-      : nh > 4 ? 'At most 4 humans.'
-      : '';
-    if (err) {
-      this.statusEl.textContent = `⚠ ${err}`;
-      this.host.toast(err, 5000);
-      return;
-    }
-    this.humanSlot = msg.backend === 'sim' ? players.indexOf('human') : -1;
-    if (msg.backend === 'sim' && this.sub !== 'batch') {
+    this.kind = kind;
+    this.applyChars();
+    const msg = this.startMsg(seats, maps);
+    this.humanSlot = kind === 'sim' ? human : -1;
+    if (kind === 'sim') {
       msg.first = this.first;
       this.host.screens.close();
+      void this.host.screens.closed().then(() => { if (this.running) this.menu.close(); });
+      if (human >= 0) this.human.start(human);
+    } else if (kind === 'live') {
+      this.host.screens.leave(true);
+      this.menu.waiting('Getting the game ready…');
+      this.liveActive = true;
+    } else {
+      this.rounds = Math.max(10, Math.min(100000, Math.round(Number(this.statsBar.querySelector('input')!.value)) || 1000));
+      msg.games = this.rounds;
+      this.host.screens.leave();
+      this.menu.close();
+      this.statsView.classList.remove('hidden');
+      this.renderStats(null);
     }
     this.first = null;
-    if (this.humanSlot >= 0) this.human.start();
-    this.startBtn.disabled = true;
-    this.stopBtn.disabled = false;
-    this.statusEl.textContent = 'Connecting…';
-    this.liveActive = this.sub !== 'batch' && msg.backend === 'live';
     this.resumeDeadline = 0;
     this.openSocket(msg);
-    if (this.sub === 'batch') this.renderBatch(null);
   }
 
   /** A real-game match is running: if the server drops us (restart), reconnect and resume it. */
@@ -485,10 +326,11 @@ export class BotMatchController {
 
   private openSocket(first: Record<string, unknown>): void {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${location.host}/ws/${this.sub === 'batch' ? 'batch' : 'botmatch'}`);
+    const ws = new WebSocket(`${proto}//${location.host}/ws/${this.kind === 'stats' ? 'batch' : 'botmatch'}`);
     this.ws = ws;
     ws.onopen = () => ws.send(JSON.stringify(first));
     ws.onmessage = (ev) => {
+      if (this.ws !== ws) return;
       this.resumeDeadline = 0; // the server is back
       this.onMessage(JSON.parse(ev.data));
     };
@@ -500,74 +342,68 @@ export class BotMatchController {
         // to reconnect for a minute and ask the new server to take it back over.
         if (!this.resumeDeadline) this.resumeDeadline = Date.now() + 60_000;
         if (Date.now() < this.resumeDeadline) {
-          this.statusEl.textContent = 'Lost the server, reconnecting to resume the match…';
+          this.host.toast('Lost the server, reconnecting to resume the match…', 3000);
           window.setTimeout(() => {
             if (this.liveActive && !this.ws) this.openSocket({ type: 'resume' });
           }, 1500);
           return;
         }
-        this.liveActive = false;
-        this.statusEl.textContent = '⚠ Lost the server and could not reconnect.';
       }
-      if (this.host.screens.phase === 'starting') this.host.screens.leave();
-      this.startBtn.disabled = false;
-      this.stopBtn.disabled = true;
+      if (this.kind === 'stats') this.showRunning(false);
+      // a finished match stays on show; anything else cannot go on
+      else if (this.host.screens.phase !== 'end') this.failed('Lost the server', 'It may have been restarted. Try again.');
     };
   }
 
-  humanSlot = -1;
+  private failed(title: string, text: string): void {
+    this.quit();
+    this.menu.error(title, text);
+  }
 
-  stop(): void {
+  private disconnect(): void {
     this.liveActive = false;
-    this.host.screens.leave();
+    this.stopLive.classList.add('hidden');
     this.human.stop();
-    if (this.ws) {
-      try {
-        this.ws.send(JSON.stringify({ type: 'stop' }));
-      } catch {
-        /* closed */
-      }
-      this.ws.close();
-      this.ws = null;
+    this.humanSlot = -1;
+    const { ws } = this;
+    this.ws = null;
+    if (ws) {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'stop' }));
+      ws.close();
     }
-    this.startBtn && (this.startBtn.disabled = false);
-    this.stopBtn && (this.stopBtn.disabled = true);
+    if (this.kind === 'stats') this.showRunning(false);
   }
 
   private send(o: Record<string, unknown>): void {
-    this.ws?.send(JSON.stringify(o));
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(o));
   }
 
   // ------------------------------------------------------------------ messages
   private onMessage(m: any): void {
     switch (m.type) {
-      case 'hello':
-        this.statusEl.textContent = this.sub === 'batch' ? 'Running…' : 'Starting match…';
-        break;
       case 'error':
-        this.liveActive = false;
-        this.host.screens.leave();
-        this.statusEl.textContent = `⚠ ${m.message}`;
-        this.host.toast(m.message, 6000);
-        this.startBtn.disabled = false;
+        if (this.kind === 'stats') {
+          this.disconnect();
+          this.host.toast(m.message, 6000);
+        } else this.failed('That did not work', m.message);
         break;
       case 'round_init':
         void this.roundStart(m);
         break;
       case 'status':
-        this.statusEl.textContent = m.text;
-        this.host.toast(m.text, 8000);
+        if (this.menu.shown) this.menu.waiting(m.text);
+        else this.host.toast(m.text, 8000);
         break;
       case 'frame':
-        if (this.humanSlot >= 0) {
-          const me = m.frame.players.find((p: any) => p.id === this.humanSlot);
-          if (me) {
-            this.human.facing = me.facing;
-            this.human.discs = me.boomerangs_held;
-          }
-        }
+        this.human.frame(m.frame, m.input_seq, m.pad_seq);
         this.frame = m.frame;
         this.host.onFrame(m.frame);
+        break;
+      case 'pad':
+        this.human.pad(m);
+        break;
+      case 'pad_restart':
+        if (!this.host.screens.press(true)) this.host.screens.toggle();
         break;
       case 'round_end':
         // the server saved this round to the shared game history; refresh the list once it's written
@@ -578,7 +414,7 @@ export class BotMatchController {
         this.liveActive = false; // the last round_end already said who won
         break;
       case 'progress':
-        this.renderBatch(m);
+        this.renderStats(m);
         break;
     }
   }
@@ -602,18 +438,17 @@ export class BotMatchController {
     const { ws } = this;
     await this.host.screens.closed();
     if (this.ws !== ws) return;
-    this.human.boxRotDeg = Number(m.arena?.box_rot_deg ?? 0) || 0;
+    this.menu.close();
+    this.stopLive.classList.toggle('hidden', !live);
     if (Array.isArray(m.characters) && m.characters.some((c: unknown) => c)) {
       // real game: show the characters the game actually gave each slot (humans pick their own)
-      setSlotCharacters(m.characters.map((c: string | null, i: number) => (c ? gameCharToId(c) : this.chars[i])));
+      setSlotCharacters(m.characters.map((c: string | null, i: number) => (c ? gameCharToId(c) : this.setup.seats[i]?.char)));
     }
-    this.names = m.names;
-    this.scoreGoal = m.score_goal;
     this.arena = m.arena;
     this.frame = m.frame;
-    this.statusEl.textContent = `Round ${m.round} · ${m.arena.name ?? m.arena.id ?? ''}`;
     if (m.round <= 1) this.tally = { points: [], suicides: [] };
     this.host.onRoundInit(m.arena, m.frame);
+    this.human.round(m.frame, Number(m.arena?.box_rot_deg ?? 0) || 0);
     const { screens } = this.host;
     if ((await screens.begin({ ...m, ...this.sheet(m), names: m.names, humans: m.humans ?? [], mirror: live })) && !live) {
       this.host.onGo();
@@ -626,15 +461,21 @@ export class BotMatchController {
     const end: RoundResult = { ...m, ...this.sheet(m) };
     if (!(await screens.finish(end))) return;
     if (m.match_over || (m.match_winner !== null && m.match_winner !== undefined)) {
-      this.statusEl.textContent = m.match_winner != null ? `Match over · ${this.names[m.match_winner]} wins` : 'Match over · draw';
-      if (await screens.matchEnd(end, () => this.quit())) this.start();
-    } else if (!this.isLive()) this.send({ type: 'next' });
+      this.stopLive.classList.add('hidden');
+      if (await screens.matchEnd(end, () => this.quit())) this.start(this.kind);
+    } else if (this.kind === 'sim') this.send({ type: 'next' });
   }
 
-  // ------------------------------------------------------------------ batch view
-  private renderBatch(p: any): void {
+  // ------------------------------------------------------------------ many rounds
+  private showRunning(on: boolean): void {
+    this.statsBar.querySelector<HTMLButtonElement>('[data-do=run]')!.disabled = on;
+    this.statsBar.querySelector<HTMLButtonElement>('[data-do=stop]')!.disabled = !on;
+  }
+
+  private renderStats(p: any): void {
     if (!p) {
-      this.batchView.innerHTML = `<div class="bm-b-head"><h2>Batch</h2><div class="bm-b-sub">Starting workers…</div></div>`;
+      this.showRunning(true);
+      this.statsBody.innerHTML = `<div class="bm-b-head"><h2>Stats</h2><div class="bm-b-sub">Starting workers…</div></div>`;
       return;
     }
     const n = p.names.length;
@@ -703,9 +544,9 @@ export class BotMatchController {
       .join('');
 
     const kpg = (i: number): string => (p.kills[i] / g).toFixed(2);
-    this.batchView.innerHTML = `
+    this.statsBody.innerHTML = `
       <div class="bm-b-head">
-        <h2>Batch · ${p.games.toLocaleString()} / ${p.total.toLocaleString()} rounds</h2>
+        <h2>Stats · ${p.games.toLocaleString()} / ${p.total.toLocaleString()} rounds</h2>
         <div class="bm-b-sub">${p.done ? 'Done' : `${rate.toFixed(1)} rounds/s · ~${Math.ceil(eta)} s left`} · ${p.elapsed.toFixed(0)} s · ${n === 2 ? "1v1" : `${n}-player FFA`} · ${p.draws} draws · avg ${(p.ticks_sum / g / 60).toFixed(1)} s per round</div>
         <div class="bm-b-progress"><div style="width:${(p.games / p.total) * 100}%"></div></div>
       </div>
@@ -718,13 +559,7 @@ export class BotMatchController {
           ${order.map((i) => `<tr><td>${esc(p.names[i])}</td><td class="num">${p.wins[i]}</td><td class="num">${kpg(i)}</td></tr>`).join('')}</table></div>
         <div><h3>Win rate by map</h3><table class="bm-b-table"><tr><th>Map</th><th class="num">Rounds</th>${p.names.map((nm: string) => `<th class="num">${esc(nm)}</th>`).join('')}</tr>${arenaRows}</table></div>
       </section>`;
-    if (p.done) {
-      this.statusEl.textContent = `Batch done: ${p.games} rounds in ${p.elapsed.toFixed(0)} s`;
-      this.startBtn.disabled = false;
-      this.stopBtn.disabled = true;
-    } else {
-      this.statusEl.textContent = `Running… ${p.games}/${p.total}`;
-    }
+    this.showRunning(!p.done);
   }
 }
 

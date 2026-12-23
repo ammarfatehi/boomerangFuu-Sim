@@ -50,19 +50,32 @@ Not played: night ambience.
 the popup with a power's name, colour and icon comes from `ui/`. **After pulling this, run `effects.py` and `ui.py` once more**;
 without that the older, simpler book is shown.
 
+## The menu
+
+`viewer/src/gameMenu.ts` is the first thing on the page: players, maps and rules, over the whole stage. It is laid out and
+moves like the game's own lobby, match settings and map selection (`UILobbyPlayer`, `UISliderButton`, `UIMapToggle`,
+`UIButtonStyle`). Mouse, keyboard (arrows or WASD, Enter, Esc) and controller all work it. It remembers the last setup in
+the browser. `botmatch.ts` acts on it: **Fight!**, **Play in real game**, or **Run stats** (many fast rounds, bots only).
+
+- "You" is one of the players, there is no separate playtest any more; alone you practise, round after round without a score.
+  "Practice dummy" stands still. `?mode=playtest` opens the menu with you in it; `?arena=rooms` and `?powerups=1` set those.
+- The bots offered first are the entries named `Name: bot` in `~/.bfu/bots.json`, those in `submissions/`, and Mickbot.
+- `ui.py` exports the game's pictures of its 36 maps. Without them, and for the maps of the two packs, `mapPicture.ts` draws
+  one from `data/arenas/`. Maps from packs are for the sim only: the real game needs to own them.
+
 ## Start, score and win screens
 
-`viewer/src/roundScreens.ts` draws them for Bot Match and Live Playtest, with the times, sizes and curves described in
+`viewer/src/roundScreens.ts` draws them, with the times, sizes and curves described in
 [real_game_match_flow.md](real_game_match_flow.md). `matchStats.ts` counts what the awards and the multi-kill alert need
 (`npx tsx src/matchStats.check.ts` checks it). The server keeps the points (`bfu_sim/scoring.py`) and waits: a round only
 runs once the page says GO, and the next one only comes after the score screen.
 
 **Pause**: Esc, the button at the bottom right, or Start on a controller, from the first player dropping in to the end of the score screen. The
-page sends `pause` and `resume`, and the server stops the simulation in between. A controller's Start no longer restarts a
-playtest: Restart is in the pause menu, and still on R.
+page sends `pause` and `resume`, and the server stops the simulation in between. Restart and Quit match are there too, and
+R restarts a match you play in.
 
-**Starting quickly**: while a match is being set up, the page asks `/api/prepare` for the first map and shows it behind the
-Start button, so its textures and shaders are ready, and the server loads the chosen bots in the background.
+**Starting quickly**: while the menu is up, the page asks `/api/prepare` for the first map and draws it out of sight
+behind the menu, so its textures and shaders are ready, and the server loads the chosen bots in the background.
 
 On purpose not like the game: the bots' names stand next to the rows and in the win circles, the score screen has
 no Continue button (it goes on as soon as the points are counted; Esc holds it), Enter skips ahead, and there is no costume or progress bar on the win screen.
