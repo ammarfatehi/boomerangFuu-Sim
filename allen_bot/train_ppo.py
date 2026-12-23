@@ -87,6 +87,16 @@ def _mean(xs: list) -> float:
     return float(torch.stack(xs).mean()) if xs else 0.0
 
 
+def button_floor(logits: list, floor: float) -> tuple[torch.Tensor, torch.Tensor]:
+    """D115 log barrier on the dash and slash buttons (heads 2, 3), only below `floor`: how far log p is under log(floor).
+    Unlike the entropy bonus, its pull does not fade as p goes to 0, so an action that is never sampled comes back.
+    -> loss, share of rows where pressing is below the floor (dash, slash)."""
+    lps = [torch.log_softmax(logits[h], -1) for h in (2, 3)]
+    lo = math.log(floor)
+    loss = sum(torch.relu(lo - lp).sum(-1).mean() for lp in lps)
+    return loss, torch.stack([(lp[:, 1] < lo).float().mean() for lp in lps]).detach()
+
+
 def ppo_update(
     policy: AllenPolicy,
     actor_opt: torch.optim.Optimizer,
@@ -119,6 +129,8 @@ def ppo_update(
     button_ent: float = 1.0,
     b_teach: torch.Tensor | None = None,
     teach_coef: float = 0.0,
+    floor: float = 0.0,
+    floor_coef: float = 0.0,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
@@ -141,6 +153,7 @@ def ppo_update(
     pg_losses, v_losses, ent_losses, kls, clipfracs = [], [], [], [], []
     rbc_losses, rbc_acc = [], []
     reh_kls: list[float] = []
+    low: list[torch.Tensor] = []
     actor_epochs_done = 0
     early_stopped = False
 
@@ -195,6 +208,10 @@ def ppo_update(
                     t_kl = teach_kl(logits, teach_a[idx])
                     loss = loss + teach_coef * t_kl
                     teach_kls.append(t_kl.detach())
+                if floor_coef > 0:  # D115: keep dash and slash worth sampling
+                    fl, lw = button_floor(logits, floor)
+                    loss = loss + floor_coef * fl
+                    low.append(lw)
                 if rehearse is not None:  # D54: keep the teacher's behaviour on recorded 6p fight states
                     reh_kl = rehearse.kl(policy)
                     loss = loss + rehearse.coef * reh_kl
@@ -273,6 +290,7 @@ def ppo_update(
         "approx_kl": mean_kl,
         "clipfrac": _mean(clipfracs),
         "explained_variance": ev,
+        **({"low_dash": float(torch.stack(low)[:, 0].mean()), "low_slash": float(torch.stack(low)[:, 1].mean())} if low else {}),
         "lr": new_lr,
         "actor_epochs": float(actor_epochs_done),
         "rehearse_kl": _mean(reh_kls),
@@ -480,6 +498,9 @@ def main() -> None:
     ap.add_argument("--ent-buttons", type=float, default=None,
                     help="D90: exploration bonus for throw / dash / slash only (default: same as --ent, which must be > 0). At 0.01 the "
                          "throw button flickers ~6x a second and nets slash to keep the disc in hand (D92)")
+    ap.add_argument("--button-floor", type=float, default=0.01,
+                    help="D115: with --floor-coef > 0, pull the chance to press (and not to press) dash / slash back up to this")
+    ap.add_argument("--floor-coef", type=float, default=0.0, help="D115: weight of that pull (0 = off)")
     ap.add_argument("--attn", type=int, default=None,
                     help="D89: N transformer blocks in which me, the enemies and the discs attend to each other (default 0, or as in --init)")
     ap.add_argument("--memory", type=int, default=0,
@@ -932,6 +953,8 @@ def main() -> None:
                 rehearse=rehearse,
                 b_teach=b_teach,
                 teach_coef=teach_coef,
+                floor=args.button_floor,
+                floor_coef=args.floor_coef,
             )
             upd_stats["teach_coef"] = teach_coef
             update_s = time.time() - t_upd
@@ -1003,7 +1026,7 @@ def main() -> None:
                 summary = {k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()
                            if k in ("step", "update", "sps", "train/win", "train/kills", "train/baits", "train/punish_kills", "train/learner_return",
                                     "loss/alive_frac", "loss/approx_kl", "loss/lr", "loss/entropy",
-                                    "loss/explained_variance", "loss/v_loss", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc", "loss/teach_kl", "loss/teach_coef")}
+                                    "loss/explained_variance", "loss/v_loss", "loss/low_dash", "loss/low_slash", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc", "loss/teach_kl", "loss/teach_coef")}
                 print(json.dumps(summary), flush=True)
                 if "opp/win" in rec and update % 100 == 0:
                     print(json.dumps({"step": global_step, **{k: v for k, v in rec.items() if k.startswith("opp/")}}), flush=True)
