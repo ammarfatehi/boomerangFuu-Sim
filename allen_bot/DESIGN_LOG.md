@@ -1030,3 +1030,17 @@ Better if, averaged over both pairs, the unseen mean is > .03 above AB and the t
 - **D110 corrected:** holding the disc is not why we lose. SAMEJd threw 7.3 times a round at Self-play A and won 6%; ABH_s0 threw 0.9 times and won 40% (72 rounds). The "did nothing" share did not fall in AB_s2 / AB_s3
   either (the two controls are lower, partly because they threw more), so the aimbot alone does not reliably teach defence.
 - **Next:** ABH_s1 vs ABc_s1 (from AB_s1, seed 92) and ABH_s0 on fresh rounds (seed 777001). The hunter joins the aimbot recipe if the unseen mean is > .03 above the control in both ABH pairs, trained-on at most .05 below on average.
+
+## D112 (2026-12-23): not the hunter: more time against the aimed thrower is what taught defence
+| | unseen mean | trained-on mean | Ammar / Chiraag / Self-play A | "did nothing" in deaths by Self-play A's disc (72 rounds) |
+|---|---|---|---|---|
+| AB_s0 (start of both) | .385 | .839 | .65 .33 .17 | 86% (120 rounds) |
+| ABH_s0: +15M, aimbot and hunter | .440 | .786 | .59 .41 .32 | 49% (slashes and dashes) |
+| **ABc_s0: +15M, aimbot only (control)** | **.457** | **.856** | .58 .42 .38 | 30% (dashes in 68%) |
+
+- **Hunter on top of the aimbot: no gain** (-.017 unseen, -.070 trained-on), so D111's bar (> +.03 in both pairs) can't be met. ABH_s1 stopped at 6M for that reason. Recipe: aimbot, no hunter.
+- **Thrower at 44% instead of 21%** (TH vs AB): .342 / .281 (+.061) and .334 / .352 (-.018), mean +.022, under the .03 bar; trained-on +.027 and +.005. Not adopted.
+  Cause check also negative: "did nothing" 86% and 75%, against 84% and 91% in AB. A bigger share is not a substitute for more steps.
+- Reading: both 30M nets defend, the five 15M nets with the aimbot mostly don't. One lineage only, so this needs the other seeds.
+- **Next, decided now:** ABc_s1 (AB_s1 + 15M), ABc_s3 (AB_s3 + 15M, seed 93), ABd_s0 (ABc_s0 + 15M, seed 94). More time pays if the unseen mean rises > .03 on average over the three, trained-on at most .05 below their
+  starts. If ABc_s1 and ABc_s3 rise and ABd_s0 does not, the gain levels off after about 30M. Cause check: the "did nothing" share falls in ABc_s1 and ABc_s3. ABc_s0 and ABH_s0 also get fresh rounds (seed 777001).
