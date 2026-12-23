@@ -1216,6 +1216,7 @@ Gains sit in the last 1.3 s before the death; from further back forced presses a
 
 - The 240 rounds of the field test overstate the Juker loss; 360 more on new seeds give -.07 on average. With both, the trained-on change is about -.06: still over the limit, and nothing gained on unseen bots either way.
 - Where: pinball against Juker, .79 / .81 -> .51 / .43 (100 rounds each), in both runs. Not on every map: DE_s1 is better on rooms.
+- How those pinball rounds end (`trades.py`, 192 more rounds each in the training env): clean wins 75 / 81% -> 59 / 42%; killed by Juker 23 / 19% -> 38 / 46%; own fault 2 / 0% -> 2 / 11%. So it is shot more, not falling more in both runs. Why on this map: open.
 - Dodging did not come back: dash below 1 in 10,000 at any time 96% (controls 95-97%). Fits D114: with almost no trades, -1 mostly stretches the scale.
 - ANALYSIS, low confidence: entropy ended higher (1.06, .93 against .71, .56), so the policy is less settled after the same steps. Not tested as the cause.
 - **Keep -.15.** The FFA version stays open for when FFA training resumes.
