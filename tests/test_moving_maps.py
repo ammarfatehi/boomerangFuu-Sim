@@ -88,3 +88,22 @@ def test_wheel_carries_a_standing_player_outwards() -> None:
 def test_pinball_has_the_trigger_cliff() -> None:
     """The game's casts hit this trigger collider, so it stops discs and players like any wall."""
     assert any(w.get("name") == "Mountain_Cliff_01 (19)" for w in _arena("pinball")["solid_walls"])
+
+
+MOVING = sorted(p.stem for p in ARENAS.glob("*.json") if json.loads(p.read_text(encoding="utf-8")).get("moving_floors"))
+
+
+@pytest.mark.parametrize("arena_id", MOVING)
+def test_nobody_spawns_beside_a_moving_floor(arena_id):
+    """The floors have been moving for a while by GO, and the players with them: whoever does nothing stays on."""
+    env = BoomerangFuEnv(arena_id=arena_id, active_players=6, powerups_enabled=False, combat_delay_at_start_s=1.2)
+    still = np.zeros(5, dtype=np.float32)
+    for seed in range(12):
+        for options in ({}, {"spawn_jitter": 1.5}, {"absent_seats": [0, 3, 4, 5]}):
+            env.reset(seed=seed, options={"arena_id": arena_id, "active_players": 6, "round_end_delay_s": 1.45, **options})
+            absent = options.get("absent_seats", [])
+            for _ in range(45):
+                env.step({a: still for a in env.agents})
+            for p in env.get_snapshot()["players"]:
+                assert p["id"] in absent or (p["alive"] and not p["falling"]), (seed, options, p["id"], p["x"], p["y"])
+    env.close()

@@ -242,6 +242,8 @@ impl SimWorld {
         for i in 0..self.floors.len() {
             self.toggle_floor(i);
         }
+        // the first contact only counts as a touch, the next one takes them along (OnTriggerEnter, then Stay)
+        self.update_floor_riders();
         self.update_floor_riders();
         let dt = self.dt;
         for _ in 0..(seconds / dt).round() as u32 {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any, ClassVar
@@ -305,10 +306,13 @@ class BoomerangFuEnv(ParallelEnv):
                 pts = [off, off + 2]
             else:
                 pts = list(range(len(tied)))
+            carried = {k: move for f, move in self._floor_moves() for k in f.get("spawns", ())}
             for seat, k in zip(tied, pts):
                 if k < len(spawns):
                     facing = float(self._sim.get_player_state(seat)["facing"])
-                    self._sim.debug_set_player_pose(seat, float(spawns[k]["x"]), float(spawns[k]["y"]), facing)
+                    x, y = float(spawns[k]["x"]), float(spawns[k]["y"])
+                    x, y = carried[k](x, y) if k in carried else (x, y)
+                    self._sim.debug_set_player_pose(seat, x, y, facing)
             obs_2d = self._sim.get_observations()
 
         if self.record_replay:
@@ -403,13 +407,46 @@ class BoomerangFuEnv(ParallelEnv):
         """Return a deep copy of the active arena JSON dictionary."""
         return copy.deepcopy(self._arenas_dict[self.arena_id])
 
+    def _floor_moves(self) -> list[tuple[dict[str, Any], Any]]:
+        """Each moving floor, and where a point that lay on it at rest is now (they move before GO already)."""
+        out = []
+        now = self._sim.get_snapshot().get("moving_floors") or []
+        for f, m in zip(self._arenas_dict[self.arena_id].get("moving_floors") or [], now, strict=True):
+            c, s = math.cos(m["angle"]), math.sin(m["angle"])
+
+            def move(x: float, y: float, f: Any = f, m: Any = m, c: float = c, s: float = s) -> tuple[float, float]:
+                dx, dy = x - f["x"], y - f["y"]
+                return m["x"] + dx * c - dy * s, m["y"] + dx * s + dy * c
+
+            out.append(({**f, "angle": m["angle"]}, move))
+        return out
+
+    def _arena_as_it_is(self) -> dict[str, Any]:
+        """The arena with its moving floors, and all that rides on them, where they are now."""
+        moves = self._floor_moves()
+        if not moves:
+            return self._arenas_dict[self.arena_id]
+        arena = self.get_arena_dict()
+        for f, move in moves:
+            for key, ids in (("floor_shapes", f["floors"]), ("solid_walls", f.get("walls", ())), ("breakable_props", f.get("props", ()))):
+                for i in ids:
+                    sh = arena[key][i].get("shape", arena[key][i])
+                    if "cx" in sh:
+                        sh["cx"], sh["cy"] = move(sh["cx"], sh["cy"])
+                    if "angle_rad" in sh:
+                        sh["angle_rad"] += f["angle"]
+                    for part in [sh.get("vertices") or [], *(sh.get("parts") or [])]:
+                        for v in part:
+                            v["x"], v["y"] = move(v["x"], v["y"])
+        return arena
+
     def _jitter_spawns(self, radius: float, obs_2d: np.ndarray) -> np.ndarray:
         """Move each live player up to `radius` units from its spawn point (see bfu_sim.spawn_jitter).
         Seeded from the reset seed, so a seed still reproduces its round exactly."""
         from bfu_sim.spawn_jitter import jitter_spawns
         from training.map_info import build_map_info
 
-        info = build_map_info(self._arenas_dict[self.arena_id], self._constants_dict)
+        info = build_map_info(self._arena_as_it_is(), self._constants_dict)
         players = [p for p in self._sim.get_snapshot().get("players", []) if p.get("alive")]
         if not players:
             return obs_2d
