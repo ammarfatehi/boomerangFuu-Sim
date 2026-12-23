@@ -897,3 +897,24 @@ Then a new hunter gets 5M against each. EXL_s1 (made against LG_s1) is never tra
 D102 showed one teacher moves skill into a fresh net in ~5M. Attention lost before (D89), but always from scratch, where it learns slower. Now every net gets the same teacher (SAMEJd_s1), 15M, seed 81:
 TNplain_s0 (same shape), TNattn_s0 (`--attn 1`), TNwide_s0 (`--arch 512 128 256 2`). SAMEJe_s1 = the teacher itself + 15M.
 **Decided beforehand:** a shape earns a second seed if its field mean is > .03 above TNplain_s0; otherwise that shape is closed.
+- **D105, first two:** TNattn_s0 .492 / .484 vs TNplain_s0 .505 / .491: attention misses its bar (needed > .03 above), closed. It also runs 14% slower. TNwide_s0 still training.
+- **SAMEJe_s1 (teacher + 15M):** field .526 / .532 vs .523 / .526. The whole change is Juker (.75 -> .86); Ammar, Chiraag and Self-play A fell (.61 .21 .09 -> .58 .18 .06). Pool mean .83 -> .86.
+
+## D106 (2026-12-22): the field mean hid what matters; stronger opponents instead of old ones
+**Correction to D103-D105.** The field mean averages five bots, but we train on two of them (Mick, Juker). Split (both modes pooled):
+
+| | trained on (Mick, Juker) | never trained on (Ammar, Chiraag, Self-play A) |
+|---|---|---|
+| SAMEJ | .657 | .252 |
+| SAMEJc (+15M) | .756 | .280 (re-test .264) |
+| SAMEJd / SAMEJd_s1 (+15M) | .758 / .849 | .276 / .308 |
+| SAMEJe_s1 (+15M) | .908 | .276 |
+| LG_s0 / LG_s1 (SAMEJc + 15M with a hunter) | .797 / .778 | .274 / .315 |
+| L2_s0 / L2c_s0 (LG_s0 + 15M with hunters) | .816 / .802 | .337 / .335 |
+
+So "training longer adds ~.03 per 15M" is mostly Mick and Juker: 45M more took them from .66 to .91 and the unseen bots from .25 to .28. And the hunter line may help on unseen bots after 30M
+(.336 vs .276). That is seen after the fact with one seed on each side, so it gets a proper second pair. Self-play A never moved: .05-.15 for every net so far.
+From here on the bar is the **unseen mean** (3 bots x 240 rounds x 2 modes); trained-on bots only must not fall by more than .05.
+- **SP_s0:** SAMEJd_s1 + 15M, seed 81, the three old nets (we beat them .78-.91) replaced by L2_s0, LG_s1, SAMEJd_s1 at the same share (20% of the time). **SPh_s0:** the same six opponents, equal shares (50%
+  on our strong nets). Control: SAMEJe_s1 (same start, seed, length). **Decided before any result:** second seed if the unseen mean is >= .34 (> .03 above both the control .276 and the start .308).
+- **L2c_s1 vs SAMEJe_s0** (LG_s1 / SAMEJd + 15M, seed 82; with / without the hunter EXP_s0). **Decided beforehand:** hunters go back into the recipe if L2c_s1 is > .03 above SAMEJe_s0 on the unseen mean.
