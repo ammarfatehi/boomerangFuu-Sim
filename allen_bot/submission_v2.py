@@ -153,6 +153,7 @@ class AllenBotV2:
         self.oob = self.w["actor_enc.self_enc.0.weight"].shape[0] == SELF_ENV_DIM + OOB_SELF_W
         self._trunk = sorted({k[:-7] for k in self.w if k.startswith("actor_enc.trunk.") and k.endswith(".weight")},
                              key=lambda n: int(n.rsplit(".", 1)[1]))
+        self.trunk_norm = "actor_enc.trunk_norm" in self.w  # D116
         self.fe = FeatureExtractor(num_agents=1, frame_skip=self.frame_skip, oob=self.oob)
         # D51: egocentric grid inputs (conv weights kept 4D in the npz; pre-reshaped to im2col matrices here)
         self.grid = "actor_enc.grid_enc.near.0.weight" in self.w
@@ -344,7 +345,11 @@ class AllenBotV2:
         if self.path:
             x = np.concatenate([x, feat[PATH_START:PATH_START + self.path_w]])
         for name in self._trunk:  # D50: any depth
-            x = _gelu_exact(self._lin(name, x))
+            x = self._lin(name, x)
+            if self.trunk_norm:  # D116: as torch's layer_norm
+                x = x - x.mean()
+                x = x / np.sqrt((x * x).mean() + 1e-5)
+            x = _gelu_exact(x)
         return x.astype(np.float32, copy=False)
 
     def logits_from_features(self, feat: np.ndarray) -> list[np.ndarray]:

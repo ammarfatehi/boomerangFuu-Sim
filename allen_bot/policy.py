@@ -75,6 +75,14 @@ SELF_W = 128
 DEPTH = 2
 
 
+class NormLinear(nn.Linear):
+    """D116: a Linear whose output is brought to mean 0 and size 1 for every row (LayerNorm without weights of its own),
+    so the hidden layers cannot grow with training. The numpy bot does the same (submission_v2)."""
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return nn.functional.layer_norm(super().forward(x), (self.out_features,))
+
+
 def make_trunk(i: int, hidden: int, depth: int) -> nn.Sequential:
     """depth x (Linear, GELU); keys trunk.0, trunk.2, ... so depth-2 checkpoints load unchanged (D50)."""
     mods: list[nn.Module] = []
@@ -154,6 +162,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "depth": int(depth),
         "attn": sum(1 for k in sd if k.startswith(prefix + "attn.blocks.") and k.endswith(".qkv.weight")),
         "label": prefix + "label_in.weight" in sd,
+        "norm": prefix + "trunk_norm" in sd,
     }
 
 
@@ -475,14 +484,14 @@ class PrivilegedObsV2Encoder(EntityTrunk):
 class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
-                 oracle_actor: bool = False, attn: int = 0, label: bool = False):
+                 oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label)}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -490,6 +499,11 @@ class AllenPolicy(nn.Module):
             else ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
         self.actor_enc.register_buffer("move_hold", torch.tensor(1.0))  # decisions a direction is held (movehold.py)
         self.actor_enc.register_buffer("obs_mask", torch.ones(obs_dim))  # inputs the actor may see
+        if norm:  # D116, actor only; the buffer is how a checkpoint says so
+            self.actor_enc.register_buffer("trunk_norm", torch.tensor(1.0))
+            for m in self.actor_enc.trunk:
+                if isinstance(m, nn.Linear):
+                    m.__class__ = NormLinear
         self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in ACTION_NVEC])
         if self.critic_priv_dim > 0:
             self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim,

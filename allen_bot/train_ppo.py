@@ -87,6 +87,14 @@ def _mean(xs: list) -> float:
     return float(torch.stack(xs).mean()) if xs else 0.0
 
 
+def make_actor_opt(policy: AllenPolicy, lr: float, wd: float) -> torch.optim.Optimizer:
+    if wd <= 0:
+        return torch.optim.Adam(policy.actor_parameters(), lr=lr, eps=1e-5)
+    ps = policy.actor_parameters()  # D116: decoupled decay on matrices only
+    return torch.optim.AdamW([{"params": [p for p in ps if p.ndim > 1], "weight_decay": wd},
+                              {"params": [p for p in ps if p.ndim <= 1], "weight_decay": 0.0}], lr=lr, eps=1e-5)
+
+
 def button_floor(logits: list, floor: float) -> tuple[torch.Tensor, torch.Tensor]:
     """D115 log barrier on the dash and slash buttons (heads 2, 3), only below `floor`: how far log p is under log(floor).
     Unlike the entropy bonus, its pull does not fade as p goes to 0, so an action that is never sampled comes back.
@@ -271,7 +279,8 @@ def ppo_update(
     cur_lr = float(actor_opt.param_groups[0]["lr"])
     if not critic_only and kls:
         new_lr = adapt_lr_for_kl(cur_lr, mean_kl, target_kl, lr_min=lr_min, lr_max=lr_max, factor=kl_adapt_factor)
-        actor_opt.param_groups[0]["lr"] = new_lr
+        for g in actor_opt.param_groups:
+            g["lr"] = new_lr
     else:
         new_lr = cur_lr
 
@@ -498,6 +507,9 @@ def main() -> None:
     ap.add_argument("--ent-buttons", type=float, default=None,
                     help="D90: exploration bonus for throw / dash / slash only (default: same as --ent, which must be > 0). At 0.01 the "
                          "throw button flickers ~6x a second and nets slash to keep the disc in hand (D92)")
+    ap.add_argument("--trunk-norm", action="store_true",
+                    help="D116: normalise the actor's hidden layers. For a net from scratch (one trained without it cannot switch)")
+    ap.add_argument("--actor-wd", type=float, default=0.0, help="D116: weight decay on the actor's weight matrices (AdamW, biases left alone)")
     ap.add_argument("--button-floor", type=float, default=0.01,
                     help="D115: with --floor-coef > 0, pull the chance to press (and not to press) dash / slash back up to this")
     ap.add_argument("--floor-coef", type=float, default=0.0, help="D115: weight of that pull (0 = off)")
@@ -633,6 +645,10 @@ def main() -> None:
         arch = {"hidden": HIDDEN}
     if args.attn is not None:
         arch["attn"] = args.attn
+    if args.trunk_norm:
+        if args.init and not arch.get("norm"):
+            raise SystemExit("--trunk-norm: --init was trained without it")
+        arch["norm"] = True
     if arch.get("label") and not args.opp_label:
         raise SystemExit("--init was trained with --opp-label: pass it again")
     arch["label"] = args.opp_label
@@ -649,7 +665,7 @@ def main() -> None:
         policy.set_options(args.move_hold, args.no_history)
     if torch.device(device).type == "mps":  # D85: conv backward is ~2.5x faster in this layout on Apple GPUs (same math)
         policy.to(memory_format=torch.channels_last)
-    actor_opt = torch.optim.Adam(policy.actor_parameters(), lr=args.lr, eps=1e-5)
+    actor_opt = make_actor_opt(policy, args.lr, args.actor_wd)
     critic_opt = torch.optim.Adam(policy.critic_parameters(), lr=args.critic_lr, eps=1e-5)
 
     critic_steps_prior = 0

@@ -1121,3 +1121,20 @@ Allen: below 1 in 10,000 makes no sense; why, and what is the proper fix? **It i
 - **Runs, decided now** (15M, same start, seed and pool as the controls ABc_s1 and ABc_s3): **FL_s1, FL_s3** = floor; **DE_s1, DE_s3** = duel death -1 however it happens (Allen's go, D114; falls and zone were -.30; 20 critic-only updates first).
   Each idea joins the recipe if the unseen mean is > .03 above its controls on average, trained-on at most .05 below. Cause check for the floor: the share of moments with dash and slash below 1% falls well under the controls'
   (dash 52% for ABc_s1, slash about 99%).
+
+## D116 (2026-12-23): normalisation and weight decay, tested apart (Allen: "test the normalization and weight decay as well separately")
+Both aim at the growth found in D115; the floor (FL) aims at the zero chance itself. One change per run, 15M each, the mix + aimbot, on top of nothing else.
+
+| Test | What changes | Runs | Compared with |
+|---|---|---|---|
+| Weight decay | `--actor-wd 0.1` (AdamW, the actor's matrices, not the critic) | WD_s1, WD_s3 (from AB_s1, AB_s3) | ABc_s1, ABc_s3: same start, seed, pool |
+| Normalisation | `--trunk-norm`: both hidden layers of the actor brought to mean 0, size 1 per row, no weights of its own | LN_s0, LN_s1, fresh nets | TF_s0, TF_s1: same fresh net, seed, pool and teacher without it |
+
+- Why fresh nets for normalisation: a trained net plays differently the moment its layers are rescaled, so it cannot switch. ABc_s0 teaches both arms over the first half (D102, D105), as fresh nets on the mix do not get far alone.
+- 0.1 because the usual .01 would shrink an unused weight by only ~12% over 15M at our learning rate (.00045, about 29k steps); .1 gives ~70%.
+- **Decided before any result:** adopt if the unseen mean is > .03 above its controls on average, trained-on at most .05 below. Cause check (`logitgrow.py`, `dashhist.py`): size after layer 2, size of the button scores, share of deadly
+  moments with dash below 1%. If the growth stops but the win rate is level, both arms get +15M without the teacher, since the growth hurts over long training, not in the first 15M (TNplain_s0: rms 3.2 after 15M, no growth yet).
+- Tests: `test_norm_wd.py` (saved net and numpy bot play the same as the trained one; decay on matrices only). Off by default.
+- **Q-learning instead?** (Allen) Firoiu et al. 2017, Smash Bros Melee (arXiv 1702.06230), tried both: Q-learners "did not perform well when learning from self-play, or in general when playing against other networks that are
+  themselves training". They describe our failure for policy learners too ("once the policy is deterministic, different actions are no longer explored") and answer it with an entropy term, the one that fades near zero here.
+  Not now: it would replace the whole learner to fix what a floor may fix. If FL, WD and LN all fail to bring the dash back, PQN (arXiv 2407.04811: Q-learning on many parallel games, normalised layers) is the version to try.
