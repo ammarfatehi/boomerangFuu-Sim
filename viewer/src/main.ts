@@ -212,7 +212,7 @@ class SpectatorApp {
         else if (await this.screens.matchEnd(end)) this.restartLive();
       },
       onButton: (start) => {
-        if (!this.screens.press(start) && start) this.restartLive();
+        if (!this.screens.press(start) && start) this.screens.toggle();
       },
       onModels: (models, selected) => {
         this.botModelSelect.innerHTML = models
@@ -259,16 +259,37 @@ class SpectatorApp {
           this.screens.frame(frame);
         },
         onGo: () => this.clock.reset(),
+        onPreview: (frame) => {
+          this.renderer.resetEffects();
+          this.clearFeed();
+          this.lastRosterKey = '';
+          this.clock.reset();
+          this.clock.push(frame);
+        },
         screens: this.screens,
         toast: (msg, ms) => this.showToast(msg, ms),
       },
       document.getElementById('canvas-wrap') as HTMLElement,
       document.querySelector('aside.sidebar') as HTMLElement,
     );
+    this.screens.onHold = (on) => {
+      this.frozen = null;
+      this.clock.reset(); // the time it stood still is no delay
+      if (this.liveNow) this.clock.push(this.liveNow);
+      if (this.mode === 'playtest') this.playtest.hold(on);
+      else this.botMatch.hold(on);
+    };
+    this.screens.other = () => (this.mode === 'playtest' ? ['ui_restart', () => this.restartLive()] : ['ui_quit_match', () => this.botMatch.quit()]);
     this.bindEvents();
     this.bindSound();
     void this.bootstrap();
     requestAnimationFrame(this.loop);
+  }
+
+  /** What was on screen when the game was paused. */
+  private frozen: FrameSnapshot | null = null;
+  private get liveNow(): FrameSnapshot | null {
+    return this.mode === 'playtest' ? this.liveFrame : this.botMatch.frame;
   }
 
   private async bootstrap(): Promise<void> {
@@ -468,6 +489,10 @@ class SpectatorApp {
       const typing =
         target instanceof HTMLInputElement && !['checkbox', 'range', 'button', 'radio'].includes(target.type);
       if (typing) return;
+      if (this.mode !== 'replay' && e.code === 'Escape' && !e.repeat && !document.querySelector('.bm-char-grid')) {
+        this.screens.toggle();
+        return;
+      }
       // the screens around a round: Enter skips ahead or presses the button on show, Space only presses it
       if (this.mode !== 'replay' && !e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && this.screens.press(e.code !== 'Space')) {
         e.preventDefault();
@@ -921,7 +946,9 @@ class SpectatorApp {
   private drawRound(arena: ArenaData, smooth: () => FrameSnapshot | null, frame: FrameSnapshot, activePlayers: number, dt: number): void {
     const { screens } = this;
     if (!screens.covers) {
-      const now = screens.phase === 'intro' ? screens.cast(frame) : smooth() ?? frame;
+      let now = this.frozen;
+      if (!now || !screens.held) now = screens.phase === 'intro' ? screens.cast(frame) : smooth() ?? frame;
+      if (screens.held) this.frozen = now;
       this.renderer.render(arena, now, { activePlayers, winnerId: screens.happy, hidden: screens.hidden() });
       screens.drawn();
     }
@@ -933,9 +960,9 @@ class SpectatorApp {
     const dt = Math.min(0.1, (now - this.lastRafTime) / 1000);
     this.lastRafTime = now;
 
-    this.renderer.stepVfx(dt * this.screens.timeScale);
-    const bmOn = this.mode === 'botmatch' && !!this.botMatch.arena && this.botMatch.sub !== 'batch';
-    this.renderer.updateSound(bmOn || (this.mode === 'playtest' && !!this.liveArena) || (this.mode === 'replay' && this.playing));
+    this.renderer.stepVfx(this.screens.held ? 0 : dt * this.screens.timeScale);
+    const bmOn = this.mode === 'botmatch' && this.botMatch.running;
+    this.renderer.updateSound(!this.screens.held && (bmOn || (this.mode === 'playtest' && !!this.liveArena) || (this.mode === 'replay' && this.playing)));
 
     if (this.mode === 'replay' && this.replay && this.replay.frames.length > 0) {
       const hz = this.replay.hz || 60;
@@ -975,7 +1002,7 @@ class SpectatorApp {
       if (bm.arena && bm.frame && bm.sub !== 'batch') {
         this.drawRound(bm.arena, () => this.clock.at(bm.humanSlot, now), bm.frame, bm.frame.players.length, dt);
         this.updateHud(bm.arena, bm.frame, 60);
-      }
+      } else this.screens.update(dt);
     } else if (this.mode === 'playtest' && this.liveArena && this.liveFrame) {
       // Sample input right before rendering. Other players are drawn between two server frames;
       // player_0 is drawn from the newest frame plus local prediction.

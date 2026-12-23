@@ -8,7 +8,8 @@
 
 Reads the player's own copy of the game and writes, next to what visuals.py makes (never into the repo):
 
-  ~/.bfu/visuals/ui/index.json   {sprites: {name: {file, w, h}}, chars: {bread: {name, portrait, slam}}, text: {...}, font}
+  ~/.bfu/visuals/ui/index.json   {sprites: {name: {file, w, h}}, chars: {bread: {name, portrait, slam}}, text: {...}, font,
+                                  powers: {fire_disc: {icon, color, name}}}
   ~/.bfu/visuals/ui/*.png, font.dat (the game's typeface; a neutral name, because download managers snatch font files)
 """
 from __future__ import annotations
@@ -29,6 +30,13 @@ from visuals import GAMES  # noqa: E402
 SPRITES = {
     "trophy": "TrophyIcon", "disc": "Disc", "crown": "CrownIcon",
     "skull": "SkullIcon", "circle": "UILobbyPlayerCircleFilled", "ribbon": "Ribbon", "vignette": "UI_Vignette",
+}
+# PowerupType -> the sim's name (sim_core/src/powerups.rs), and the key of its name on screen (Powerup.GetPowerupNameString)
+POWERS = {
+    2: ("caffeinated", "movefaster"), 4: ("dash_through_walls", "dashthroughwalls"), 8: ("reverse_inputs", "reverseinputs"),
+    16: ("shield", "shield"), 32: ("explosive", "explosivedisc"), 64: ("multi_disc", "multidisc"), 128: ("teleport_disc", "teleportdisc"),
+    256: ("fire_disc", "firedisc"), 512: ("extra_boomerang", "extradisc"), 1024: ("slime_disc", "icedisc"), 2048: ("disguise", "disguise"),
+    8192: ("controlled_disc", "controlleddisc"), 16384: ("shrinking_bounds", "shrinkingbounds"), 32768: ("decoy", "decoy"), 65536: ("drill_disc", "drilldisc"),
 }
 WORDS = re.compile(rb"[a-z][a-z0-9_]{2,60}")
 
@@ -121,13 +129,27 @@ def main() -> int:
         p = t["scoresSpriteIdle"]
         portrait = save(PPtr(m_FileID=p["m_FileID"], m_PathID=p["m_PathID"], assetsfile=f).read(), f"portrait_{name}")
         chars[name] = {"portrait": portrait, "slam": round(t["groundSlamDelayOnSpawn"], 4)}
-    if missing := [*(set(SPRITES) - set(sprites)), *([] if font else ["font"])]:
+    powers = {}
+    scene = next(iter(UnityPy.load(str(data / "level1")).files.values()))
+    for o in scene.objects.values():
+        if o.type.name != "MonoBehaviour" or powers:
+            continue
+        try:
+            if o.read(check_read=False).m_Script.read().m_ClassName != "AlertBar":
+                continue
+        except Exception:  # noqa: BLE001 - a script of some library
+            continue
+        for p in o.read_typetree(gen.get_nodes_up("Assembly-CSharp", "AlertBar"))["powerupColors"]:
+            name, key = POWERS[p["powerupType"]]
+            s = PPtr(m_FileID=p["sprite"]["m_FileID"], m_PathID=p["sprite"]["m_PathID"], assetsfile=scene).read()
+            powers[name] = {"icon": save(s, f"power_{name}"), "color": [round(p["color"][k], 4) for k in "rgb"], "name": said[f"powerup_{key}"]}
+    if missing := [*(["powers"] if len(powers) != len(POWERS) else []), *(set(SPRITES) - set(sprites)), *([] if font else ["font"])]:
         raise SystemExit(f"not found in the game: {', '.join(missing)}")
-    keep = re.compile(r"matchaward_|title_|character_|alert_|ui_(bot|p|wins?|draw|continue|rematch|quit|.*(wins|draw|player_).*)$")
+    keep = re.compile(r"matchaward_|title_|character_|alert_|ui_(bot|p|wins?|draw|continue|rematch|quit|.*(wins|draw|player_).*|paused|resume|quit_match)$")
     text = {k: v for k, v in sorted(said.items()) if keep.match(k) and len(v) < 60}
-    index = {"version": 1, "font": "font.dat", "sprites": sprites, "chars": chars, "text": text}
+    index = {"version": 1, "font": "font.dat", "sprites": sprites, "chars": chars, "text": text, "powers": powers}
     (out / "index.json").write_text(json.dumps(index, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
-    print(f"{len(sprites)} sprites, {len(chars)} characters, {len(text)} texts -> {out}")
+    print(f"{len(sprites)} sprites, {len(chars)} characters, {len(powers)} powers, {len(text)} texts -> {out}")
     return 0
 
 

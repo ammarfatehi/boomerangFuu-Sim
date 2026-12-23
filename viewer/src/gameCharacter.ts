@@ -18,7 +18,7 @@ const HIP_REST = 0.889; // Character.hipJointPosZ
 const BURNT_DISC = new THREE.Vector4(0.55147, 0.55147, 0.55147, 1); // ColorManager.burntDiscColor
 
 interface TexRef { file?: string; st: [number, number, number, number]; wrap?: [number, number]; filter?: number }
-interface CharMaterial { name: string; shader: string; colors: Record<string, number[]>; floats: Record<string, number>; tex: Record<string, TexRef> }
+export interface CharMaterial { name: string; shader: string; colors: Record<string, number[]>; floats: Record<string, number>; tex: Record<string, TexRef> }
 interface CharMesh { node: number; name: string; verts: number; at: number; on: boolean; cast: number; recv: boolean; tris: number[]; mats: number[]; bones?: number[] }
 interface CharNode { name: string; parent: number; p: [number, number, number]; q: [number, number, number, number]; s: [number, number, number]; on: boolean }
 interface Clip { len: number; loop: boolean; steps?: number[]; tracks: [node: number, prop: 0 | 1 | 2, frames: number, at: number][] }
@@ -161,6 +161,12 @@ varying vec4 vCol;
 varying vec3 vN;
 varying vec3 vWorld;
 #if KIND == 0
+uniform float cutoff;
+#ifdef CUTOUT
+#define RAMP_AT(x) (x)
+#else
+#define RAMP_AT(x) ((x) * 0.5 + 0.5)
+#endif
 uniform vec4 hColor;
 uniform vec4 sColor;
 uniform vec4 specColor;
@@ -177,6 +183,9 @@ ${AMBIENT_GLSL}
 void main() {
   vec4 t = texture2D(mainTex, vUv0) * color;
 #if KIND == 0 // Toony Colors Pro 2/User/Characters and /Disc
+#ifdef CUTOUT // .../MobileWithAlphaCutout
+  if (t.a < cutoff) discard;
+#endif
   float shadow = getShadowMask();
   vec3 n = normalize(vN), l = -litDir[0], e = normalize(cameraPosition - vWorld);
   float rim = band(rimK.x, rimK.y, 1.0 - clamp(dot(e, n), 0.0, 1.0));
@@ -184,7 +193,7 @@ void main() {
   vec3 base = mix(t.rgb, snowColor.rgb, snow * snowColor.a);
   vec4 sh = mix(sColor, snowShadow, snow);
   vec3 dark = mix(hColor.rgb, sh.rgb, sh.a);
-  vec3 ramp = mix(dark, hColor.rgb, texture2D(rampTex, vec2(max(dot(n, l) * 0.5 + 0.5, 0.0), 0.5)).rgb * shadow);
+  vec3 ramp = mix(dark, hColor.rgb, texture2D(rampTex, vec2(max(RAMP_AT(dot(n, l)), 0.0), 0.5)).rgb * shadow);
   float spec = pow(max(dot(n, normalize(l + e)), 0.0), specK.x * 128.0);
   spec = band(0.5 - specK.y * 0.5, 0.5 + specK.y * 0.5, spec * 2.0) * shadow;
   vec3 col = base * litCol[0] * ramp + spec * litCol[0] * specColor.rgb + base * ambient(n)
@@ -204,12 +213,12 @@ function makeMaterial(m: CharMaterial): THREE.ShaderMaterial {
   const v = (n: string, d: number[]) => new THREE.Vector4(...((m.colors[n] ?? d) as [number, number, number, number]));
   const f = (n: string, d: number) => m.floats[n] ?? d;
   const toon = m.shader.startsWith('Toony') || m.shader === 'Standard';
-  const disc = m.shader.endsWith('/Disc') || m.shader.endsWith('/Mobile') || m.shader === 'Standard';
+  const disc = m.shader.endsWith('/Disc') || /\/Mobile/.test(m.shader) || m.shader === 'Standard';
   const kind = toon ? 0 : /Cutout/.test(m.shader) ? 1 : /Particles|Sprites/.test(m.shader) ? 2 : 3;
   const main = m.tex._MainTex;
   const mat = new THREE.ShaderMaterial({
     name: `${m.name} (${m.shader})`,
-    defines: { KIND: kind },
+    defines: { KIND: kind, ...(toon && /WithAlphaCutout$/.test(m.shader) ? { CUTOUT: 1 } : {}) },
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
       mainTex: { value: texture(main) },
@@ -218,6 +227,7 @@ function makeMaterial(m: CharMaterial): THREE.ShaderMaterial {
       // unlit cut-outs have a _Color left over from another shader; they do not use it
       color: { value: kind === 1 || kind === 2 ? new THREE.Vector4(1, 1, 1, 1) : v('_Color', [1, 1, 1, 1]) },
       emission: { value: new THREE.Vector3() },
+      cutoff: { value: f('_Cutoff', 0.5) },
       hColor: { value: v('_HColor', [0.785, 0.785, 0.785, 1]) },
       sColor: { value: v('_SColor', [0.195, 0.195, 0.195, 1]) },
       specColor: { value: disc ? new THREE.Vector4() : v('_SpecColor', [0, 0, 0, 1]) },
@@ -247,6 +257,48 @@ function makeMaterial(m: CharMaterial): THREE.ShaderMaterial {
     mat.depthWrite = kind !== 2;
   }
   return mat;
+}
+
+/** The game's look for a thing that is not part of a character. */
+export function propMaterial(m: CharMaterial): THREE.ShaderMaterial {
+  const mat = makeMaterial(m);
+  mat.stencilWrite = false;
+  mat.transparent = false;
+  mat.depthWrite = true;
+  return mat;
+}
+
+/** The outline pass of Toony Colors Pro 2/User/MobileWithAlphaCutout: the mesh once more, `width` larger all round and added to
+ *  what is behind, before the thing itself is drawn over it. */
+export function outlineMaterial(m: CharMaterial, width: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    name: `${m.name} (outline)`,
+    uniforms: { color: { value: new THREE.Vector4(...((m.colors._OutlineColor ?? [0, 0, 0, 1]) as [number, number, number, number])) }, width: { value: width } },
+    vertexShader: 'uniform float width; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normal * width, 1.0); }',
+    fragmentShader: 'uniform vec4 color; void main() { gl_FragColor = color; }',
+    depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcColorFactor, blendDst: THREE.OneFactor, // _SrcBlendOutline 3, _DstBlendOutline 1
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+  });
+}
+
+/** The soft disc under something, multiplied onto the ground: 1 x 1, in the plane of the ground. */
+export function groundShadow(m: CharMaterial | undefined): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.ShaderMaterial({
+      uniforms: { map: { value: texture(m?.tex._MainTex) } },
+      vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      // Legacy Shaders/Particles/Multiply
+      fragmentShader: 'uniform sampler2D map; varying vec2 v; void main() { vec4 t = texture2D(map, v); gl_FragColor = vec4(mix(vec3(1.0), t.rgb, t.a), 1.0); }',
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+    }),
+  );
+  mesh.renderOrder = 2;
+  return mesh;
 }
 
 /** Shader tag XRay = ColoredOverlay: a faint tint, `_OccludedColor`, where something stands in front. */
@@ -591,21 +643,7 @@ export class GameCharacter {
     }
 
     // The soft disc under the feet (Actor.shadow), multiplied onto the ground
-    const sm = doc.materials[doc.shared.ShadowCircle];
-    this.shadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1),
-      new THREE.ShaderMaterial({
-        uniforms: { map: { value: texture(sm?.tex._MainTex) } },
-        vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        // Legacy Shaders/Particles/Multiply
-        fragmentShader: 'uniform sampler2D map; varying vec2 v; void main() { vec4 t = texture2D(map, v); gl_FragColor = vec4(mix(vec3(1.0), t.rgb, t.a), 1.0); }',
-        transparent: true, depthWrite: false, side: THREE.DoubleSide,
-        blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
-        blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
-      }),
-    );
-    this.shadow.renderOrder = 2;
+    this.shadow = groundShadow(doc.materials[doc.shared.ShadowCircle]);
     this.mirror.add(this.shadow);
 
     this.anim = new Animator(pack, this.nodes);

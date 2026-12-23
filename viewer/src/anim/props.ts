@@ -69,7 +69,7 @@ export function animateBook(group: THREE.Group, age: number, collectAge = -1): b
     // PowerupSpawn: rises 1.5 Unity units into the idle pose, linear (from above, ANALYSIS).
     const drop = 1.5 * UNITY_TO_VIEWER * (1 - spawnU);
     book.position.y = BOOK_REST_Y + bobPP * k + drop;
-    book.rotation.y = 0; // no spin in the game
+    book.rotation.y = (age * Math.PI) / 3; // Powerup.Update: 60 degrees a second
     book.scale.setScalar(s);
   }
   if (shadow) shadow.scale.setScalar(s * (1 - (1 - T.bookShadowMin) * k));

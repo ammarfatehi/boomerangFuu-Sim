@@ -21,6 +21,8 @@ type Sub = 'watch' | 'batch';
 export interface BotMatchHost {
   onRoundInit(arena: ArenaData, frame: FrameSnapshot): void;
   onFrame(frame: FrameSnapshot): void;
+  /** A map to look at before the match starts. */
+  onPreview(frame: FrameSnapshot): void;
   toast(msg: string, ms?: number): void;
   /** Play begins: frames come from here on. */
   onGo(): void;
@@ -87,7 +89,9 @@ export class BotMatchController {
   private runLive = false;
   private human = new HumanInput((a) => {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'input', action: a }));
-  }, (skip) => this.host.screens.press(skip));
+  }, (start) => {
+    if (!this.host.screens.press(start) && start) this.host.screens.toggle();
+  });
 
   private isLive(): boolean {
     return this.sub === 'watch' && this.runLive;
@@ -166,6 +170,7 @@ export class BotMatchController {
         this.mapPicks = b.dataset.maps === 'all' ? [...this.arenas] : b.dataset.maps === 'main' ? [...MAIN_MAPS] : [];
         this.save();
         this.renderArenaSelect();
+        this.prepare();
       }),
     );
     this.startBtn.addEventListener('click', () => {
@@ -176,7 +181,7 @@ export class BotMatchController {
       this.runLive = true;
       this.start();
     });
-    this.stopBtn.addEventListener('click', () => this.stop());
+    this.stopBtn.addEventListener('click', () => this.quit());
     this.setSub(this.sub);
   }
 
@@ -208,6 +213,7 @@ export class BotMatchController {
     (this.sidebar.querySelector('.bm-games-wrap') as HTMLElement).classList.toggle('hidden', sub !== 'batch');
     this.batchView.classList.toggle('hidden', sub !== 'batch');
     this.renderArenaSelect();
+    this.prepare();
   }
 
   /** Map checklist: tick the maps the playlist uses (none ticked = every map). */
@@ -222,6 +228,7 @@ export class BotMatchController {
         this.mapPicks = [...box.querySelectorAll<HTMLInputElement>('input:checked')].map((x) => x.value);
         this.save();
         this.updateMapCount();
+        this.prepare();
       }),
     );
     this.updateMapCount();
@@ -266,6 +273,7 @@ export class BotMatchController {
       });
       this.playersEl.append(row);
     }
+    this.prepare();
   }
 
   /** Bots offered in the player menus: the trained models plus Chaser/Spammer (Random is just noise). */
@@ -287,6 +295,7 @@ export class BotMatchController {
   async activate(): Promise<void> {
     if (this.bots.length) {
       this.fixChars();
+      this.prepare(true);
       return;
     }
     try {
@@ -303,6 +312,8 @@ export class BotMatchController {
 
   deactivate(): void {
     this.stop();
+    window.clearTimeout(this.prepareTimer);
+    this.prepareNo++;
     setSlotCharacters(null);
   }
 
@@ -395,8 +406,51 @@ export class BotMatchController {
     };
   }
 
+  // ------------------------------------------------------------------ getting ready
+  private first: string | null = null;
+  private prepareKey = '';
+  private prepareNo = 0;
+  private prepareTimer = 0;
+
+  /** Before Start is pressed: the server loads the chosen bots, and the first map is shown (and so loaded and compiled). */
+  private prepare(again = false): void {
+    window.clearTimeout(this.prepareTimer);
+    if (this.sub === 'batch' || !this.bots.length || this.ws) return;
+    const bots = [...new Set(this.picks.slice(0, this.nPlayers))].filter((s) => s !== 'human');
+    const key = JSON.stringify([bots, this.nPlayers, this.mapPicks]);
+    if (key === this.prepareKey && !again) return;
+    this.prepareKey = key;
+    const no = ++this.prepareNo;
+    this.prepareTimer = window.setTimeout(async () => {
+      try {
+        const q = new URLSearchParams({ n: String(this.nPlayers), bots: bots.join('|'), arenas: this.mapPicks.join('|') });
+        const j = (await (await fetch(`/api/prepare?${q}`)).json()) as { arena: ArenaData; frame: FrameSnapshot };
+        if (no !== this.prepareNo || this.ws) return;
+        [this.arena, this.frame, this.first] = [j.arena, j.frame, j.arena.id];
+        this.host.onPreview(j.frame);
+      } catch { /* an older server: the match loads when it starts */ }
+    }, 200);
+  }
+
+  /** A match is on, or about to be. */
+  get running(): boolean {
+    return !!this.ws && this.sub !== 'batch';
+  }
+
+  hold(on: boolean): void {
+    this.send({ type: on ? 'pause' : 'resume' });
+  }
+
+  /** Ends the match and gets the next one ready. */
+  quit(): void {
+    this.stop();
+    this.prepare(true);
+  }
+
   private start(): void {
     this.stop();
+    window.clearTimeout(this.prepareTimer);
+    this.prepareNo++;
     this.fixChars(); // a previous real-game match may have shown the game's own characters
     const msg = this.startMsg();
     const players = msg.players as string[];
@@ -412,6 +466,11 @@ export class BotMatchController {
       return;
     }
     this.humanSlot = msg.backend === 'sim' ? players.indexOf('human') : -1;
+    if (msg.backend === 'sim' && this.sub !== 'batch') {
+      msg.first = this.first;
+      this.host.screens.close();
+    }
+    this.first = null;
     if (this.humanSlot >= 0) this.human.start();
     this.startBtn.disabled = true;
     this.stopBtn.disabled = false;
@@ -452,6 +511,7 @@ export class BotMatchController {
         this.liveActive = false;
         this.statusEl.textContent = '⚠ Lost the server and could not reconnect.';
       }
+      if (this.host.screens.phase === 'starting') this.host.screens.leave();
       this.startBtn.disabled = false;
       this.stopBtn.disabled = true;
     };
@@ -488,6 +548,7 @@ export class BotMatchController {
         break;
       case 'error':
         this.liveActive = false;
+        this.host.screens.leave();
         this.statusEl.textContent = `⚠ ${m.message}`;
         this.host.toast(m.message, 6000);
         this.startBtn.disabled = false;
@@ -540,6 +601,9 @@ export class BotMatchController {
 
   private async roundStart(m: any): Promise<void> {
     const live = m.backend === 'live';
+    const { ws } = this;
+    await this.host.screens.closed();
+    if (this.ws !== ws) return;
     this.human.boxRotDeg = Number(m.arena?.box_rot_deg ?? 0) || 0;
     if (Array.isArray(m.characters) && m.characters.some((c: unknown) => c)) {
       // real game: show the characters the game actually gave each slot (humans pick their own)
@@ -566,7 +630,7 @@ export class BotMatchController {
     if (!(await screens.finish(end))) return;
     if (m.match_over || (m.match_winner !== null && m.match_winner !== undefined)) {
       this.statusEl.textContent = m.match_winner != null ? `Match over · ${this.names[m.match_winner]} wins` : 'Match over · draw';
-      if (await screens.matchEnd(end, () => this.stop())) this.start();
+      if (await screens.matchEnd(end, () => this.quit())) this.start();
     } else if (!this.isLive()) this.send({ type: 'next' });
   }
 

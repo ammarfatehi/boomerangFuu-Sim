@@ -36,6 +36,8 @@ export class GameSound implements Speaker {
   readonly cues = new SoundCues(this);
   /** Nothing plays while a replay stands still or no arena is on screen. */
   paused = false;
+  /** The round is over: the field is silent until the next one. */
+  private over = false;
   private pack: Pack | null = null;
   private files = new Map<string, Int16Array | Promise<void>>();
   private buffers = new Map<Clip, AudioBuffer>();
@@ -175,7 +177,7 @@ export class GameSound implements Speaker {
 
   play(event: string, cue: Cue): void {
     const info = this.pack?.events[event];
-    if (!info || !this.ctx || this.off || this.paused || this.ctx.state !== 'running' || this.voices.size >= MAX_VOICES || document.hidden) return;
+    if (!info || !this.ctx || this.off || this.paused || this.over || this.ctx.state !== 'running' || this.voices.size >= MAX_VOICES || document.hidden) return;
     const list = this.choose(info, cue);
     // not the same recording twice running
     const fresh = list.length > 1 ? list.filter((c) => c !== this.lastClip.get(event)) : list;
@@ -312,15 +314,29 @@ export class GameSound implements Speaker {
     this.right.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
     this.ear.setFromMatrixPosition(camera.matrixWorld).addScaledVector(this.ahead, EAR_AHEAD / WU);
     for (const l of this.loops.values()) l.wanted = false;
-    if (!this.paused && !document.hidden) this.cues.hold();
+    if (!this.paused && !this.over && !document.hidden) this.cues.hold();
     for (const [key, l] of this.loops) {
       if (!l.wanted) this.stop(key, l);
       else if (l.pan) l.gain.gain.setTargetAtTime(this.place(l), this.ctx.currentTime, 0.015);
     }
   }
 
+  /** AudioManager.StopAllWorldSounds: the round is over, whatever goes on (a disc being called back, fire) fades out.
+   *  `ring`: let single sounds ring out. */
+  stopWorld(ring = false): void {
+    this.over = true;
+    if (!this.ctx) return;
+    for (const [key, l] of this.loops) this.stop(key, l);
+    if (ring) return;
+    for (const v of this.voices) {
+      v.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
+      v.source.stop(this.ctx.currentTime + 0.15);
+    }
+  }
+
   /** A new round or a jump in a replay: what is still sounding from before is cut. */
   reset(): void {
+    this.over = false;
     this.cues.reset();
     for (const v of this.voices) v.source.stop();
     for (const [key, l] of this.loops) if (key !== 'ambient') this.stop(key, l);

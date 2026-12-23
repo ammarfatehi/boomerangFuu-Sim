@@ -6,6 +6,7 @@
  * particle of all effects that share a material and a shape is drawn in one go.
  */
 import * as THREE from 'three';
+import type { BookShape } from './gameBook';
 import { letGo } from './keepPrograms';
 
 type Num = number | { r: [number, number] } | { c: number[]; d?: number[] };
@@ -33,6 +34,7 @@ export interface FxDoc {
   maps: Record<string, FxNode[]>;
   /** The thrown disc's mesh, in Unity units about the point it spins round. */
   disc?: { p: number[]; n: number[]; u: number[]; c: number[]; i: number[] };
+  book?: BookShape;
   materials: FxMaterial[];
   meshes: { name: string; p: number[]; u: number[]; c: number[]; i: number[] }[];
 }
@@ -312,6 +314,8 @@ export class FxHandle {
   angle = 0;
   scale = 1;
   keep = false;
+  /** Where the topmost node is just now, for one that moves within its thing. */
+  own: { p: THREE.Vector3; q: THREE.Quaternion } | null = null;
   private wp: THREE.Vector3[] = [];
   private wq: THREE.Quaternion[] = [];
   private ws: THREE.Vector3[] = [];
@@ -340,7 +344,10 @@ export class FxHandle {
           s.set(n.s[0], n.s[1], n.s[2]).multiplyScalar(this.scale);
           q.set(n.q[0], n.q[1], n.q[2], n.q[3]);
           p.copy(this.pos);
-          if (this.part) {
+          if (this.own) {
+            p.add(this.own.p);
+            q.copy(this.own.q);
+          } else if (this.part) {
             p.add(t1.set(n.p[0], n.p[1], n.p[2]).multiplyScalar(this.scale).applyQuaternion(tq));
             q.premultiply(tq);
           }
@@ -579,6 +586,15 @@ export class GameFx {
     }
     this.live.push(h);
     return h;
+  }
+
+  /** From Unity's axes and lengths, about a point given in ours, to ours. */
+  frameAt(x: number, y: number, z: number): THREE.Matrix4 {
+    return this.mat4.copy(this.toViewer).setPosition(x, y, z);
+  }
+
+  get book(): BookShape | null {
+    return this.doc.book?.p ? this.doc.book : null;
   }
 
   move(h: FxHandle, x: number, y: number, z: number): void {

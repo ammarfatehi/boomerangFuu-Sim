@@ -208,7 +208,7 @@ def tree(tr: Any, sink: Sink, top: bool = True) -> dict[str, Any] | None:
     return n if "rend" in n or kids or top else None
 
 
-def shared(game: str, out: Path) -> tuple[dict[str, Any], Sink, dict[str, Any]]:
+def shared(game: str, out: Path) -> tuple[dict[str, Any], Sink, dict[str, Any], dict[str, Any]]:
     """The effects every map uses: ParticleManager's list, and those on the player and disc prefabs."""
     import UnityPy
     from UnityPy.classes import PPtr
@@ -261,9 +261,49 @@ def shared(game: str, out: Path) -> tuple[dict[str, Any], Sink, dict[str, Any]]:
         named(o.read(check_read=False).m_GameObject.read().m_Component[0].component.read(), DISC, "Disc_")
         disc = disc_shape(PPtr(m_FileID=t["discRenderer"]["m_FileID"], m_PathID=t["discRenderer"]["m_PathID"], assetsfile=assets).read(), o.read(check_read=False).m_GameObject.m_PathID)
         break
+    book: dict[str, Any] = {}
+    for o, _t in fields(assets, "Powerup"):
+        go = o.read(check_read=False).m_GameObject.read()
+        top = go.m_Component[0].component.read()
+        parts = {c.read().m_GameObject.read().m_Name: c.read() for c in top.m_Children}
+        anim = next(c.component.read() for c in go.m_Component if c.component.deref().type.name == "Animator")
+        book = book_shape(top, parts, anim, sink.textures)
+        for key, part in (("BookGlow", "BookTransform"), ("BookSparkles", "Sparkles")):
+            effects[key] = {"offset": [0, 0, 0], "all": False, "tint": 0, "root": tree(parts[part], sink)}
+        break
     for _, t in fields(scene, "GameManager"):
         effects["VFXRico"] = {"offset": [0, 0, 0], "all": False, "tint": 0, "root": tree(root(scene, t["VFXRico"]), sink)}
-    return effects, sink, disc
+    return effects, sink, disc, book
+
+
+def book_shape(top: Any, parts: dict[str, Any], anim: Any, textures: Textures) -> dict[str, Any]:
+    """The powerup book of Powerup.prefab: its mesh as it lies in BookTransform, its looks, and the curves of its three clips
+    [start time, cubic coefficients a b c d]. Spawn: x y z, scale x y z. Glow: x y z, shadow scale x y z, emission r g b.
+    Collect: scale x y z."""
+    from characters import streamed
+
+    def looks(tr: Any) -> tuple[Any, Any]:
+        comps = [c.component.deref() for c in tr.m_GameObject.read().m_Component]
+        return next(c for c in comps if c.type.name == "MeshFilter").read().m_Mesh.read(), next(c for c in comps if c.type.name == "MeshRenderer").read()
+
+    tr = next(c.read() for c in parts["BookTransform"].m_Children)
+    mesh, r = looks(tr)
+    a, m = mesh_arrays(mesh), local_matrix(tr)
+    p = a[0] @ m[:3, :3].T + m[:3, 3]
+    n = a[1] @ np.linalg.inv(m[:3, :3])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    print("book:", len(p), "points, size", np.round(np.ptp(p, axis=0), 3))
+    clips = {}
+    for c in anim.m_Controller.read().m_AnimationClips:
+        t = c.read().object_reader.read_typetree()
+        clips[t["m_Name"].removeprefix("Powerup").lower()] = {"len": t["m_MuscleClip"]["m_StopTime"], "curves": streamed(t["m_MuscleClip"]["m_Clip"]["data"]["m_StreamedClip"])}
+    v = lambda q, ks="xyz": [r4(getattr(q, k)) for k in ks]
+    bt, sh = parts["BookTransform"], parts["Shadow"]
+    return {"p": [r4(x) for x in p.reshape(-1)], "n": [r4(x) for x in n.reshape(-1)], "u": [r4(x) for x in a[2].reshape(-1)],
+            "c": [r4(x) for x in a[3].reshape(-1)], "i": [int(x) for x in np.concatenate(a[4]).reshape(-1)],
+            "scale": r4(top.m_LocalScale.x), "at": v(bt.m_LocalPosition), "q": v(bt.m_LocalRotation, "xyzw"), "cast": int(r.m_CastShadows), "recv": bool(r.m_ReceiveShadows),
+            "mat": material(r.m_Materials[0].read(), textures), "shadow": {"p": v(sh.m_LocalPosition), "s": r4(sh.m_LocalScale.x), "mat": material(looks(sh)[1].m_Materials[0].read(), textures)},
+            "clips": clips}
 
 
 def disc_shape(r: Any, top: int) -> dict[str, Any]:
@@ -350,8 +390,8 @@ def main() -> int:
             jobs.append((scene, index[scene], a.game, str(f), a.out))
     with ProcessPoolExecutor(6) as ex:
         maps = ex.map(of_map, jobs)
-        effects, sink, disc = shared(a.game, out)
-        doc: dict[str, Any] = {"version": 1, "effects": effects, "disc": disc, "maps": {}, "materials": sink.materials, "meshes": sink.meshes}
+        effects, sink, disc, book = shared(a.game, out)
+        doc: dict[str, Any] = {"version": 1, "effects": effects, "disc": disc, "book": book, "maps": {}, "materials": sink.materials, "meshes": sink.meshes}
         ids: dict[str, int] = {json.dumps(m): i for i, m in enumerate(sink.materials)}
         shapes: dict[str, int] = {json.dumps(m): i for i, m in enumerate(sink.meshes)}
         for name, nodes, mats, meshes in maps:

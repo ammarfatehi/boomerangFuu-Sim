@@ -6,6 +6,7 @@ Serves:
   - /replays/*           (Replay JSON v1 files)
   - /api/arenas          (list of available arena IDs in data/arenas/*.json)
   - /api/bots            (bot match roster and arenas)
+  - /api/prepare         (loads the bots of a bot match before it starts, and picks its first map)
   - /health              (liveness check)
   - /ws/playtest         (60 Hz live match via bfu_sim where human controls player_0 vs 5 bots)
 
@@ -257,6 +258,17 @@ async def serve_http(
         await writer.drain()
         return
 
+    if path == "/api/prepare":
+        from scripts import botmatch_server
+
+        q = parse_qs(urlparse(target).query)
+        picks = [[x for x in q.get(k, [""])[0].split("|") if x] for k in ("bots", "arenas")]
+        n = q.get("n", ["4"])[0]
+        out = await botmatch_server.prepare(picks[0], picks[1], min(6, max(2, int(n) if n.isdigit() else 4)))
+        writer.write(_build_http_response("200 OK", json.dumps(out).encode("utf-8"), "application/json; charset=utf-8"))
+        await writer.drain()
+        return
+
     if path == "/api/arenas":
         body = json.dumps({"arenas": discover_arenas()}).encode("utf-8")
         writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
@@ -438,6 +450,7 @@ async def handle_ws_playtest(
     # a page with a map's art to load and a READY/GO to show asks for its rounds to wait until it says "ready"
     waits = _parse_bool_param(qs.get("wait", ["0"])[0], default=False)
     hold_until = 0.0
+    paused = False
     bot_models = _discover_models()
     bot_model = qs.get("bot_model", [""])[0]
     if bot_model not in bot_models:
@@ -576,7 +589,7 @@ async def handle_ws_playtest(
         _SAVE_POOL.submit(save_played_game, env_obj, meta)
 
     async def recv_loop() -> None:
-        nonlocal closed, latest_action, latest_seq, hold_until
+        nonlocal closed, latest_action, latest_seq, hold_until, paused
         while not closed:
             msg = await read_ws_message(reader)
             if msg is None:
@@ -617,6 +630,9 @@ async def handle_ws_playtest(
                             latest_seq = seq
                 elif mtype == "ready":
                     hold_until = 0.0
+                elif mtype in ("pause", "resume"):
+                    paused = mtype == "pause"
+                    sticky_press[:] = [0.0, 0.0]  # what is pressed in the pause menu is not for the fighter
                 elif mtype == "next":  # the score screen's Continue
                     restart_req["fresh"] = False
                     restart_req["pending"] = True
@@ -736,6 +752,7 @@ async def handle_ws_playtest(
             if restart_req["pending"]:
                 restart_req["pending"] = False
                 settings_req["pending"] = False
+                paused = False
                 arena_id = restart_req["arena"]
                 req_mode = restart_req["bot_mode"]
                 req_powerups = bool(restart_req["powerups_enabled"])
@@ -785,6 +802,12 @@ async def handle_ws_playtest(
                     },
                 )
 
+            if paused:
+                if hold_until:
+                    hold_until = time.perf_counter() + HOLD_S
+                await pace.next()
+                sticky_press[:] = [0.0, 0.0]
+                continue
             if hold_until > time.perf_counter() or not bots_task.done():
                 await pace.next()
                 continue
@@ -819,7 +842,7 @@ async def handle_ws_playtest(
                             actions[agent_name] = np.zeros(5, dtype=np.float32)
 
             await pace.next()
-            if restart_req["pending"] or closed:
+            if restart_req["pending"] or paused or closed:
                 continue
 
             if not match_done:

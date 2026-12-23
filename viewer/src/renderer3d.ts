@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { keepProgramsOf, letGo } from './keepPrograms';
 import { getCharacterDef } from './characterCatalog';
+import { GameBook } from './gameBook';
 import { GameFx, loadGameFx, type FxHandle } from './gameFx';
 import { characterTextures, GameCharacter, loadGameCharacter, setCharacterLights } from './gameCharacter';
 import { createDiscMesh, DISC_COLOR, DISC_PUBLIC, DiscFx, setDiscColor, SpinGlow } from './discLook';
@@ -20,6 +21,7 @@ import { DeathEffects, applyFallPose, deathKindForCause, fallDy, resetFallPose }
 import { applyCombatPose, trackCombat } from './anim/combat';
 import { updateVfx } from './anim/vfx';
 import { GameSound } from './gameSound';
+import { powerLook } from './roundScreens';
 import {
   getCharacter,
   slotCharacterKey,
@@ -174,8 +176,9 @@ export class ArenaRenderer3D {
   private fighters: Map<number, FighterRig> = new Map();
   private boomerangs: Map<number, BoomerangVisual> = new Map();
   private orbitRings: Map<number, OrbitRingVisual> = new Map();
-  private powerupBooks: Map<number, { mesh: THREE.Group; kind: string; spawnT: number }> = new Map();
-  private collectingBooks: { mesh: THREE.Group; spawnT: number; t: number }[] = [];
+  private powerupBooks: Map<number, { mesh: THREE.Group; own: GameBook | null; kind: string; spawnT: number }> = new Map();
+  private pickups: { x: number; y: number }[] = [];
+  private collectingBooks: { mesh: THREE.Group; own: GameBook | null; spawnT: number; t: number }[] = [];
   private vanishingDiscs: { vis: BoomerangVisual; t: number }[] = [];
   private discFx!: DiscFx;
   private boundaryAnim = propAnim.newBoundaryState();
@@ -389,11 +392,11 @@ export class ArenaRenderer3D {
     }
     this.boomerangs.clear();
 
-    for (const bk of this.powerupBooks.values()) {
+    for (const bk of [...this.powerupBooks.values(), ...this.collectingBooks]) {
       this.scene.remove(bk.mesh);
+      bk.own?.dispose();
     }
     this.powerupBooks.clear();
-    for (const bk of this.collectingBooks) this.scene.remove(bk.mesh);
     this.collectingBooks.length = 0;
     for (const v of this.vanishingDiscs) this.disposeBoomerangVisual(v.vis);
     this.vanishingDiscs.length = 0;
@@ -673,6 +676,15 @@ export class ArenaRenderer3D {
     if (!this.holdUntil) return false;
     const wait = this.lookPending || texturesLoading() || [...this.gameChars.values()].some((c) => c.pending);
     if (wait && performance.now() < this.holdUntil) return true;
+    if (!this.compiled) {
+      this.compiled = 'busy';
+      const key = this.loadedArenaKey;
+      const done = (): void => { if (this.loadedArenaKey === key) this.compiled = 'done'; };
+      if (!this.keepers) this.setKeepers(new THREE.Group());
+      this.renderer.compileAsync(this.scene, this.camera).then(done, done); // side by side, while the page goes on
+      return true;
+    }
+    if (this.compiled === 'busy' && performance.now() < this.holdUntil) return true;
     this.holdUntil = 0;
     // one frame drawn in full, with a sample of all that can turn up later, and covered again
     for (const t of characterTextures()) if (t.image) this.renderer.initTexture(t);
@@ -693,6 +705,8 @@ export class ArenaRenderer3D {
     this.keepers!.visible = false;
     return true;
   }
+
+  private compiled: 'busy' | 'done' | null = null;
 
   /** Samples of the materials that come and go; as long as they exist their programs stay compiled. */
   private setKeepers(fx: THREE.Group): void {
@@ -854,8 +868,9 @@ export class ArenaRenderer3D {
         break;
       }
       case 'powerup_pickup': {
+        this.pickups.push(ev);
         if (this.fx) {
-          this.fx.play('SparkleBurst', wx, 0.5, wz, { color: [0.992, 0.878, 0.278, 1] });
+          this.fx.play('SparkleBurst', wx, 0, wz, { color: [...powerLook(ev.cause ?? '').color, 1] });
           break;
         }
         this.spawnBurst(wx, 0.6, wz, '#fde047', 12, 4.8, false);
@@ -1153,6 +1168,7 @@ export class ArenaRenderer3D {
 
     this.holdUntil = performance.now() + 10000;
     this.lookPending = true;
+    this.compiled = null;
     void loadGameLook(arena).then((look) => {
       if (!look && this.loadedArenaKey === key) this.lookPending = false;
       if (!look) return;
@@ -1172,7 +1188,9 @@ export class ArenaRenderer3D {
       if (!doc || this.look !== look || this.fx) return;
       const a1 = (c: readonly number[] | undefined): number[] => [...(c ?? [0.7, 0.7, 0.7]), 1];
       this.fx = new GameFx(doc, look.toViewer, { dust: a1(look.colors.dustColor), water: a1(look.colors.waterColor) });
-      this.setKeepers(this.fx.warm());
+      const warm = this.fx.warm();
+      if (this.fx.book) warm.add(...GameBook.samples(this.fx.book));
+      this.setKeepers(warm);
       this.fx.addMap(this.arenaId);
       this.scene.add(this.fx.group);
     });
@@ -1253,6 +1271,10 @@ export class ArenaRenderer3D {
     }
   }
 
+  /** While the game is paused the camera rests and stands back a little (UIMenuPause: 17.5 degrees for 16, in 0.15 s). */
+  public still = false;
+  private standBack = 0;
+
   /** The round starts: the camera moves in from the whole map, as in the game. */
   public openCamera(): void {
     this.gameCam.open();
@@ -1293,7 +1315,13 @@ export class ArenaRenderer3D {
         this.camera.updateProjectionMatrix();
         this.fitCamera(arena, width, height); // no fighters: frame the whole arena
       } else {
-        this.gameCam.update(arena, frame, opts.activePlayers ?? frame.players.length, this.camera, camDt);
+        this.gameCam.update(arena, frame, opts.activePlayers ?? frame.players.length, this.camera, this.still ? 0 : camDt);
+        const back = Math.min(1, Math.max(0, this.standBack + (this.still ? camDt : -camDt) / 0.15));
+        if (back !== this.standBack || this.camera.zoom !== 1) {
+          this.standBack = back;
+          this.camera.zoom = 1 / (1 + (back * (2 - back)) * (Math.tan((8.75 * Math.PI) / 180) / Math.tan((8 * Math.PI) / 180) - 1));
+          this.camera.updateProjectionMatrix();
+        }
       }
       // fog band follows the (much farther) game camera so the arena itself stays clear
       if (this.scene.fog instanceof THREE.Fog) {
@@ -1606,29 +1634,50 @@ export class ArenaRenderer3D {
     this.propAnimLast = this.animTime;
     const seenBooks = new Set<number>();
     for (const bk of frame.powerups) {
+      if (bk.collected) continue;
       seenBooks.add(bk.id);
       let entry = this.powerupBooks.get(bk.id);
-      if (!entry || entry.kind !== bk.kind) {
-        if (entry) this.scene.remove(entry.mesh);
-        const mesh = createPowerupBookMesh(bk.kind);
+      const shape = this.fx?.book;
+      if (!entry || entry.kind !== bk.kind || (shape && entry.own?.fx !== this.fx)) {
+        if (entry) {
+          this.scene.remove(entry.mesh);
+          entry.own?.dispose();
+        }
+        const own = shape ? new GameBook(shape, this.fx!, bk.x, bk.y) : null;
+        const mesh = own?.root ?? createPowerupBookMesh(bk.kind);
         this.scene.add(mesh);
-        entry = { mesh, kind: bk.kind, spawnT: this.animTime };
+        entry = { mesh, own, kind: bk.kind, spawnT: entry?.spawnT ?? this.animTime };
         this.powerupBooks.set(bk.id, entry);
+      }
+      if (entry.own) {
+        entry.own.move(bk.x, bk.y);
+        entry.own.pose(this.animTime - entry.spawnT);
+        continue;
       }
       entry.mesh.position.set(bk.x, 0, -bk.y);
       propAnim.animateBook(entry.mesh, this.animTime - entry.spawnT);
     }
     for (const [id, entry] of [...this.powerupBooks.entries()]) {
       if (!seenBooks.has(id)) {
-        this.collectingBooks.push({ mesh: entry.mesh, spawnT: entry.spawnT, t: 0 });
         this.powerupBooks.delete(id);
+        const [x, y] = entry.own ? entry.own.at : [0, 0];
+        if (entry.own && !this.pickups.some((p) => Math.hypot(p.x - x, p.y - y) < 4)) {
+          // fell in, left the map, blown up or run over by a wall: gone in the same blue burst whatever is in it
+          this.fx?.play('SparkleBurst', x, 0, -y, { color: [0.1, 0.7318, 1, 1] });
+          this.scene.remove(entry.mesh);
+          entry.own.dispose();
+          continue;
+        }
+        this.collectingBooks.push({ mesh: entry.mesh, own: entry.own, spawnT: entry.spawnT, t: 0 });
       }
     }
+    this.pickups.length = 0;
     for (let i = this.collectingBooks.length - 1; i >= 0; i--) {
       const cb = this.collectingBooks[i];
       cb.t += propDt;
-      if (propAnim.animateBook(cb.mesh, this.animTime - cb.spawnT, cb.t)) {
+      if (cb.own ? cb.own.pose(this.animTime - cb.spawnT, cb.t) : propAnim.animateBook(cb.mesh, this.animTime - cb.spawnT, cb.t)) {
         this.scene.remove(cb.mesh);
+        cb.own?.dispose();
         this.collectingBooks.splice(i, 1);
       }
     }

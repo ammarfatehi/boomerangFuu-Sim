@@ -178,7 +178,7 @@ export class PlaytestClient {
       el.textContent = `🎮 ${label || 'Pro Controller'}`;
       el.className = 'pill pill-good';
       el.style.opacity = '1';
-      el.title = `${fullId || label} — Stick: 360° Move/Aim | A/X/R/ZR: Throw/Charge | B/ZL: Dash | Y/L: Slash | +: Restart`;
+      el.title = `${fullId || label} — Stick: 360° Move/Aim | A/X/R/ZR: Throw/Charge | B/ZL: Dash | Y/L: Slash | +: Pause`;
     } else {
       // Nothing to show without a controller (the browser only reports one after a button press).
       el.textContent = '';
@@ -359,6 +359,10 @@ export class PlaytestClient {
         powerups_enabled: powerupsEnabled,
       }),
     );
+  }
+
+  public hold(on: boolean): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(on ? '{"type":"pause"}' : '{"type":"resume"}');
   }
 
   /** On to the next round of the match. */

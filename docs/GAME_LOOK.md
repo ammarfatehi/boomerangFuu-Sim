@@ -40,12 +40,25 @@ Not shown yet: the random night version of maps, and the grenade model of explos
 
 Not played: background and menu music, and night ambience.
 
+## Powerup books
+
+`viewer/src/gameBook.ts` draws the book of `Powerup.prefab` with its own mesh, curves, outline and sparkles from `fx.json`, and
+the popup with a power's name, colour and icon comes from `ui/`. **After pulling this, run `effects.py` and `ui.py` once more**;
+without that the older, simpler book is shown.
+
 ## Start, score and win screens
 
 `viewer/src/roundScreens.ts` draws them for Bot Match and Live Playtest, with the times, sizes and curves described in
 [real_game_match_flow.md](real_game_match_flow.md). `matchStats.ts` counts what the awards and the multi-kill alert need
 (`npx tsx src/matchStats.check.ts` checks it). The server keeps the points (`bfu_sim/scoring.py`) and waits: a round only
 runs once the page says GO, and the next one only comes after the score screen.
+
+**Pause**: Esc, the button at the bottom right, or Start on a controller, from the first player dropping in to the last kill. The
+page sends `pause` and `resume`, and the server stops the simulation in between. A controller's Start no longer restarts a
+playtest: Restart is in the pause menu, and still on R.
+
+**Starting quickly**: while a match is being set up, the page asks `/api/prepare` for the first map and shows it behind the
+Start button, so its textures and shaders are ready, and the server loads the chosen bots in the background.
 
 On purpose not like the game: the bots' names stand next to the rows and in the win circles, the score screen goes on by
 itself when no person plays, Enter skips ahead, and there is no costume or progress bar on the win screen.
