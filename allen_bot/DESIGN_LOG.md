@@ -1250,3 +1250,18 @@ Part of the 81% is only that it recalls so often. Still, the way it kills us is 
 **Held-out bots stay held out:** the new opponent is our own script with one bug fixed, nothing in it is copied from or tuned to Self-play A. But the reason to build it came from looking at that bot, so a gain there counts for less than one on Ammar or Chiraag.
 **Runs** (`g4.sh`, 15M on the mix from AB_s1 / AB_s3): IN_s1, IN_s3 = + recall inputs. IR_s1, IR_s3 = + inputs, and the thrower recalls (same share of time). Controls ABc_s1, ABc_s3: same start, seed, pool.
 - **Bar, set before the runs:** unseen more than .03 above the controls on average, trained-on at most .05 below. IN against control = the inputs; IR against IN = the opponent. No bar, but expected if the reasoning is right: IR gains most on Self-play A, and blanking the enemy-recall inputs changes IR's choices.
+
+## D122 (2026-12-23): weight decay fails, normalisation lands on the bar, replayed deaths with forced presses just pass
+Field test, 240 rounds per opponent and mode:
+
+| Run | unseen, against its control | trained-on, against its control | verdict |
+|---|---|---|---|
+| WD_s1, WD_s3 (weight decay) | .397, .390 against .356, .411: **+.010** | .691, .754 against .837, .855: **-.12** | fails both |
+| LN_s0, LN_s1 (normalised) | .475, .498 against TF .473, .440: **+.030** | .763, .798 against .794, .768: **0** | on the bar (needs more than .03), not over it |
+| HP_s1, HP_s3 (deaths replayed, 3% presses) | .409, .433 against .356, .411: **+.038** | .820, .859 against .837, .855: **-.007** | passes, narrowly |
+
+Rounds alone give about ±.026 (95%) on each of these unseen differences, and there are two seeds per arm. So LN and HP get a second set of 240 rounds per unseen bot and mode on a new seed, and so do their controls. **The verdict is then the average of both sets, same bar** (decided before seeing the second set).
+- **Why weight decay fails.** It did stop the growth: the usual dash score is -11, not -34. But the policy stays undecided (entropy about 1.55 against .55-.9) and training win rates slide for the whole run: Mick .97 -> .89, Juker .7 -> .55-.58. Only the aimed thrower gets better (.77 against .60-.67). ANALYSIS, medium confidence: .1 pulls the scores down as fast as PPO builds them, so what the net already did well fades. It did not revive the dash either: at any time still below 1 in 10,000 in 81-85% of moments (controls 95-97%). A weaker decay is not worth a run while normalisation is ahead.
+- **Normalisation** holds the layer size at 1 and the button scores are smaller, but the dash at any time is as dead as without it (95-96% against 88-95%). So the growth was not what killed the dash. This follows D116's rule for a level result: both arms go on for 15M without the teacher (LN2, TF2; `g5.sh`), as the growth should hurt later, not in the first 15M.
+- **Taught fresh nets are as good as the long lineage on unseen bots after 15M** (TF .457, LN .487; ABc_s0, their teacher, .444 over two field tests), but worse on Juker. Against Juker in training they reach .77-.81 while the teacher pulls and fall to .62-.68 after it is gone at 7.5M. Being checked: the 7M checkpoints in the field test.
+- **HP: which half did it?** By D118's rule the same runs go again without forced presses (HR_s1, HR_s3; `g3.sh hr`). `mid/win_death` stays at .29 through both runs; that says little, because the replayed moments change as the net does and the hardest are dropped.
