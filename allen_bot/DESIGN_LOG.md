@@ -918,3 +918,13 @@ From here on the bar is the **unseen mean** (3 bots x 240 rounds x 2 modes); tra
 - **SP_s0:** SAMEJd_s1 + 15M, seed 81, the three old nets (we beat them .78-.91) replaced by L2_s0, LG_s1, SAMEJd_s1 at the same share (20% of the time). **SPh_s0:** the same six opponents, equal shares (50%
   on our strong nets). Control: SAMEJe_s1 (same start, seed, length). **Decided before any result:** second seed if the unseen mean is >= .34 (> .03 above both the control .276 and the start .308).
 - **L2c_s1 vs SAMEJe_s0** (LG_s1 / SAMEJd + 15M, seed 82; with / without the hunter EXP_s0). **Decided beforehand:** hunters go back into the recipe if L2c_s1 is > .03 above SAMEJe_s0 on the unseen mean.
+- **How we lose to the unseen bots** (`fwhy.py` on the Mac, harness, 120 rounds each, sampled; diagnosis only, they stay out of training):
+
+  | SAMEJe_s1 against | win | how we die | lethal disc | first throw us / them | throws per round us / them |
+  |---|---|---|---|---|---|
+  | Self-play A | .07 | 96% disc | .31 s after the throw, from 8.9 away | 3.1 s / 1.4 s | 1.0 / 6.7 |
+  | Chiraag | .15 | 73% disc, 22% slash | .25 s, from 8.1 | 3.8 s / 1.4 s | .6 / 1.3 |
+  | Ammar | .64 | 91% slash | - | - | 1.1 / 0 |
+
+  When the disc kills us our slash and dash are ready in ~95% of the rounds: the net does not use them. Mick's deaths are the opposite (slash spent in 82%). Mick scores .23 / .12 / .24 there.
+  L2_s0 (three hunters in training) throws 3x as often and wins .12 / .28 / .52. ANALYSIS: Mick and Juker never punish a slow start or a disc you ignore, so nothing in the old pool teaches it.
