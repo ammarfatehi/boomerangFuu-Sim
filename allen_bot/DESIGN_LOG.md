@@ -817,3 +817,23 @@ adds coef * KL(teacher || student). It aims at both causes in D101: a fresh net 
   .590 -> .650, Juker .28 -> .41. Better vs Juker than any Mick-first net (.12-.18), but the field mean is only level with the best of those (wide1 .348/.363) and below SAMEJ (.421/.408).
   So the order reliably fixes Juker; how far the line gets beyond that differs a lot between seeds.
 - The slow start has now worked on 4 of 4 seeds: jramp_s2 .53 and jramp_s3 .82 vs Juker at full speed after 10M (three maps).
+- **D102 result: three teachers fail, plain training wins.** Field (sampled / greedy; Mick, Juker, Ammar, Chiraag, Self-play A):
+
+  | | pool mean at 15M | field | sampled per bot |
+  |---|---|---|---|
+  | MG3_s0 (fresh, three teachers) | .562 | .269 / .274 | .63 .07 .33 .19 .12 |
+  | **SAMEJc (control, SAMEJ + 15M)** | **.794** | **.467 / .474** (best so far; re-test on seed 777001 running) | .92 .60 .58 .17 .05 |
+  | MG1_s0 (fresh, SAMEJ teaches all), at 9.4M | .700 (.726 at 3-6M) | running | |
+
+  MG3_s1 stopped at 6.3M: the bar needed both seeds, s0 missed it by .23, and s1 followed the same curve (.386 .480 .505 vs .387 .476 .507).
+- **Why (probe `mgwhy.py`, 24k positions from MG3_s0 at 6M):** the teachers want opposite things on the same position. Chance to slash: huge1 .56, jramp_s3 .69, SAMEJ .08. A fresh net fitted to
+  them offline ends .56 from one teacher, 1.91 from the three when the enemy is unknown, .96 when it is told. So ~70% of the extra gap is not knowing the enemy, the rest is that three styles
+  are harder to learn. The slash-heavy teachers also covered two thirds of the training time, and the student kept that habit after the pull ended (slash .47): the plateau of D101.
+  My mistake: picking teachers by win rate alone. Check first that they agree (chance to slash / throw on shared positions).
+- **What does work:** one teacher. A fresh net goes from nothing to .726 in 3-6M decisions (SAMEJ itself: .739). So skill can be moved into a new net (other size, other inputs) in ~5M.
+  After the pull ends it does not pass SAMEJ so far, so a fresh start alone does not break the plateau.
+
+## D103 (2026-12-22): does the best net have a hole a bot can learn to use? (`EXP_s0`)
+SAMEJc gains on the pool, Ammar and Juker but scores .05 vs Self-play A (weaker nets get .10-.14), so it may be fitting our six training opponents. EXP_s0 starts as a copy of SAMEJc and trains
+5M only against the frozen SAMEJc on the six maps. **Decided beforehand:** >= .70 at 5M = a learnable hole, the bot joins the pool in a league run whose control is SAMEJd (SAMEJc + 15M, queued).
+< .60 = no cheap hole, a league of this kind has little to teach. In between: repeat with a second seed.
