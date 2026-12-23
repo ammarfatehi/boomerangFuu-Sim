@@ -1044,3 +1044,35 @@ Better if, averaged over both pairs, the unseen mean is > .03 above AB and the t
 - Reading: both 30M nets defend, the five 15M nets with the aimbot mostly don't. One lineage only, so this needs the other seeds.
 - **Next, decided now:** ABc_s1 (AB_s1 + 15M), ABc_s3 (AB_s3 + 15M, seed 93), ABd_s0 (ABc_s0 + 15M, seed 94). More time pays if the unseen mean rises > .03 on average over the three, trained-on at most .05 below their
   starts. If ABc_s1 and ABc_s3 rise and ABd_s0 does not, the gain levels off after about 30M. Cause check: the "did nothing" share falls in ABc_s1 and ABc_s3. ABc_s0 and ABH_s0 also get fresh rounds (seed 777001).
+
+## D113 (2026-12-23): why dodging is learned so slowly: the nets almost never try it
+Question (Allen): are the rewards wrong, or is the value function buggy? Neither, as far as these checks reach.
+
+`dodgewhy.py`: 96 moments per net against aimbot:1.0 (enemy disc .1-.3 s from hitting, nothing in between, dash and slash ready). Each moment is
+restored and replayed with a forced first action; the net plays on afterwards ("no dash, no slash" is held for .3 s).
+
+| First action | AB_s3 (rarely dodges): alive .6 s later / wins round / PPO advantage | ABc_s0 (dodges): same |
+|---|---|---|
+| no dash, no slash | 18% / 11% / -.087 | 13% / 9% / -.454 |
+| dash sideways (left, right) | 94, 94% / 51, 52% / +.173, +.175 | 99, 99% / 76, 78% / -.017, -.009 |
+| dash, net's own direction | 85% / 49% / +.194 | 97% / 82% / +.028 |
+| slash at the disc | 64% / 40% / +.101 | 70% / 58% / -.116 |
+| net's own choice | 43% / 28% / +.036 | 96% / 79% / +.026 |
+
+- **Reward: fine.** In AB_s3 a sideways dash is worth +.29 / +.35 real return over doing nothing (+-.03-.04).
+- **Value function: no bug found.** GAE, masking and the value loss read correctly. The critic says .03 where .09 follows (AB_s3, correlation .65) and .47 where .52 follows (ABc_s0).
+  PPO's advantage puts the dash .26 above doing nothing, 2.5x the usual size of an advantage (.10): when a dodge is sampled, the push is right and strong.
+- **Exploration: this is the gap.** `dashprob.py`, 90 moments per net, chance to dash in that decision:
+
+| | SAMEJd_s1 | AB_s1 | AB_s3 | TH_s2 | AB_s0 | ABc_s0 |
+|---|---|---|---|---|---|---|
+| below 1 in 10,000 | 97% | 79% | 69% | 56% | 54% | 12% |
+| above 50% | 3% | 18% | 29% | 42% | 42% | 86% |
+
+  Slash is below 1 in 10,000 in 99-100% of the moments in every net, although a slash at the disc survives 64-70%. These moments are also rare: 1.3-1.5 per 1000 decisions.
+- Reading (ANALYSIS, about 80%): the buttons became near-certain before the net met good throwers. PPO only learns from actions it samples, so it has to widen the few cases where it still dashes; that is why 15M more steps helped.
+- **Limits:** one opponent, one instant per disc, moments .1-.3 s out only. That low chance *causes* the slow learning is shown only once a run with more tries learns faster.
+- **Not the fix:** a higher entropy bonus everywhere (the throw button flickers at .01, D92; its pull also vanishes when a button is near-certain), nor mixing random presses into the
+  sampling alone (the gradient scales with the policy's own chance, so it is about zero as well).
+- **Proposal, waits for Allen:** a floor of about 1% on the dash and slash chance while the button is ready, as a loss term that only acts below the floor and keeps its pull there. Not a reward, says nothing about when to press.
+- Fresh rounds (seed 777001): ABc_s0 .432 unseen, ABH_s0 .417 (were .457 and .440).
