@@ -992,3 +992,24 @@ The one early thrower we train on hardly ever hits, so ignoring discs costs noth
 - **Next, decided now, before the results:** AB_s2 / AB_s3 = SAMEJc + 15M with the aimbot, seeds 51 / 52, against the existing SAMEJd / SAMEJd_s1. This is a new rule because single pairs are noisy: the aimbot joins the
   recipe if, averaged over all four pairs, the unseen mean gains > .03 and the trained-on bots lose at most .05. AB_s0 and its control are also scored again on fresh rounds (seed 777001).
 - **Do the two gains add up?** ABH_s0 = AB_s0 + 15M with aimbot and hunter EXP_s0, control ABc_s0 = the same with the aimbot only (seed 91). Second seed if ABH_s0 is > .03 above on the unseen mean.
+- AB_s0 on fresh rounds (seed 777001): unseen mean .382 (first test .385), control SAMEJe_s1 .272 (.276). The gain in pair 0 is not eval luck.
+
+## D110 (2026-12-23): the shot preview works, but aim is not what we lack; we stand still while discs come at us
+**Preview built** (`shots.preview`: 16 throw directions + leave/recall, 5 time slices, 90 numbers; Rust version 33 us per row, equal to numpy). Checked before any training:
+| Check | Result |
+|---|---|
+| Net's own throws (AB_s0, 520): kill share when the preview says hit (< .5) / clear miss (> 3) | 79% / 1% |
+| Ranking of kills (AUC): preview / plain straight-line miss | .91 / .93: no better on the throws we already make |
+| Net keeps its timing, only the aim is replaced (600 rounds per arm): net / preview / straight at the enemy | win .510 / .515 / .512, kills per throw 30 / 29 / 28% |
+| Throw forced whenever the preview promises a hit: open line / enemy behind a wall | 15% / 7% kill (the net's own throws: ~30%) |
+| Kills per throw at an enemy behind a wall, any side (120 rounds per opponent) | ours 0-2%, Chiraag 6%, Self-play A 5% |
+
+**Verdict:** the preview is parked, not trained with. Better aim does not win rounds, and shots at an enemy behind a wall rarely kill for anybody. Not tested: whether a net that has the preview would pick other moments to throw.
+**What decides a throw is whether the target can still escape.** Our kills per throw if the target slashed or dashed in the last .4 s, against if not: Ammar 32 / 0%, Chiraag 32 / 3%, Mick 81 / 0%.
+Self-play A rarely spends its escapes first (21 of 157 throws), and our throws at it kill 1%.
+**Why we lose to it** (120 rounds each; AB_s0, control SAMEJe_s1 in brackets):
+- We hold our disc 80% of the time and throw 1.3 times a round; it holds its disc 12% and throws 5.2 times.
+- Killed by its disc: in 86% (94%) of cases we neither dashed, slashed nor threw in the last .5 s, though the disc flew .28 s (median). Against Chiraag 76% (95%).
+- So the aimed thrower in training did what it should (more dodging), but only a little. ANALYSIS: Mick and Juker taught the net to wait for an opening and gave it no reason to dodge.
+**Next, decided now:** TH_s2 / TH_s3 = same as AB_s2 / AB_s3 (SAMEJc + 15M, seeds 51 / 52) with the aimed thrower at weight 6 instead of 2 (44% of the time instead of 21%).
+Better if, averaged over both pairs, the unseen mean is > .03 above AB and the trained-on bots at most .05 below. Cause check: the "did nothing" share of disc deaths (`hitby.py`) must fall.
