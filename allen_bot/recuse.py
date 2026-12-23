@@ -1,4 +1,4 @@
-# D119: (use) how much a net's choices change when each group of the new inputs is blanked; (who) how often each opponent looks like it recalls. recuse.py
+# D119: (use) how much a net's choices change when each group of the new inputs is blanked; (who) how often each opponent looks like it recalls. recuse.py [OPP CK [CK ..]]
 import sys, numpy as np, torch
 from multiprocessing import get_context
 A6="rooms,maze,enclosed"
@@ -30,6 +30,7 @@ def go(a):
 if __name__ == "__main__":
     R = "runs/xs"; J = [("use", f"{R}/{a}_s{s}/final.pt", "mickbot") for a in ("RI", "RT") for s in range(4)]
     J += [("who", f"{R}/RI_s0/final.pt", o) for o in ("mickbot", "juker", "aimbot:1.0", "ckpt/d73.pt", f"{R}/ns_s2/final.pt", f"{R}/hot_s1/final.pt", f"{R}/mid_s1/final.pt")]
+    if len(sys.argv) > 2: J = [("use", c, sys.argv[1]) for c in sys.argv[2:]]
     with get_context("spawn").Pool(4) as P:
         for k, c, o, l, f, d in P.imap(go, J):
             print(f"{k} {c:7s} vs {o:26s} looks recalling {l:5.1%}, over .22 s {f:5.1%}", " ".join(f"| {g}: dir {v[0]:.3f} thr {v[1]:.3f} dash {v[2]:.3f} slash {v[3]:.3f}" for g, v in d.items()), flush=True)

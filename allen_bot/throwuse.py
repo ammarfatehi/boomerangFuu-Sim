@@ -1,5 +1,5 @@
 # D119: how much a net uses the throw button: throws and recalls long enough to pull (> .22 s), per minute alive, and whether they are still tried. throwuse.py OPP CK [CK ..]
-import sys, numpy as np, torch
+import os, sys, numpy as np, torch
 from multiprocessing import get_context
 def go(a):
     ck, opp = a; N = 48; torch.set_num_threads(1); torch.distributions.Distribution.set_default_validate_args(False); torch.manual_seed(3)
@@ -14,7 +14,7 @@ def go(a):
     for e in range(N): env._draw_opponents(e)
     env._refresh_features(np.ones(N, bool)); tr = RecallTracker(N, 1 / 30); wh = np.full((N, 2), 32, np.float32); W, thr, n_rec, alive, dead = [], 0., 0, 0, {"throw": [], "recall": []}; was = np.zeros(N, bool)
     with torch.no_grad():
-        for _ in range(700):
+        for _ in range(int(os.environ.get("STEPS", 700))):
             P = [torch.softmax(l, -1) for l in p.actor_logits(torch.from_numpy(env.learner_obs()))]; hand, live, held = env.obs[:, 0, 6] > .5, env.alive[:, 0], env.throw_held.copy()
             for k, m in (("throw", hand & ~held & live), ("recall", ~hand & ~held & live)): dead[k] += P[1][:, 1].numpy()[m].tolist()
             env.step(np.stack([torch.multinomial(x, 1)[:, 0].numpy() for x in P], -1)); tr.reset(env.ended); tr.update(env.obs[:, 0], env.throw_held, wh, env.alive[:, 0])

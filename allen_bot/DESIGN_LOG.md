@@ -1306,3 +1306,31 @@ Rounds alone give about ±.026 (95%) on each of these unseen differences, and th
 - **AN_s0, AN_s1:** TF_s0, TF_s1 + 15M, pulled at .2 towards their own starting point. Control: TF2_s0, TF2_s1, the same without a pull. This is the version that can be repeated, generation after generation.
 - **Bar, set before the runs:** adopt if trained-on is more than .03 above the control and unseen at most .02 below, or by the usual bar (unseen more than .03 above, trained-on at most .05 below). Cause check: the win rate in training over 8-15M is not below that of 6-7M.
 - **What could go wrong:** a pull that never ends may hold the net at its teacher's level. Then TK stays level with ABc_s0 on every opponent, and the answer is a pull towards a copy that moves forward.
+
+## D124 (2026-12-23): recall inputs added to a grown net are hardly used; give them to a net from birth
+**D121 result** (15M on the mix; controls ABc_s1, ABc_s3; field test, 240 rounds per opponent and mode):
+
+| | unseen | against control | trained-on | against control | verdict |
+|---|---|---|---|---|---|
+| Control (ABc_s1, _s3) | .356, .411 | | .837, .855 | | |
+| Inputs (IN_s1, _s3) | .354, .339 | **-.037** | .883, .804 | 0 | fails |
+| Inputs + recalling thrower (IR_s1, _s3) | .324, .455 | **+.006** | .852, .848 | 0 | fails; level |
+
+**Why, 1: the inputs arrive too late.** They are added at zero effect to a net whose policy has settled (entropy .5-.8 for all 15M; a fresh net starts at 4.9).
+- They stay small: average input weight .5-.75, old inputs 2.1-2.6. In nets that had them from birth (RI_s0..3, D119) both are 1.4-2.1.
+- They are hardly used (`recuse.py`: blank a group, average change in the choice; against the recalling thrower, six maps):
+
+| | button: direction / throw | enemy recalling: direction / throw | per disc: direction / throw |
+|---|---|---|---|
+| Added late (IN, IR) | 0-.3% / 0-.2% | 5.4-6.6% / .1-.2% | 1.5-4.2% / .1-.2% |
+| From birth (RI) | 1.2-5.0% / .6-1.5% | 2.4-5.1% / .9-3.2% | 5.9-7.6% / 2.5-4.0% |
+
+- RI never met a recalling enemy, so its use of the enemy inputs is a side effect and not a skill.
+
+**Why, 2: practice against the recalling thrower teaches that thrower only.** Win rate against it (`throwuse.py`, six maps, 258-450 rounds each): control .49, .70; IN .50, .53; IR **.62, .76** (+.10 over the control). Against Self-play A nothing changes (`recdeath.py`, 360 rounds per pair of nets, sampled): win 21% -> 18% (IN), 21% (IR); its disc was being recalled in the last moment of 80% / 82% / 86% of the losses.
+- So the prediction of D121 (IR gains most on Self-play A) is wrong for these nets. The IR_s3 gain in the field test is on Chiraag (.33 -> .46), who hardly recalls, and IR_s1 does not repeat it.
+**Note:** `throwuse.py` and `recuse.py` play the simulator's default map list unless `ALLEN_ARENAS` is set. On that list the same nets win .30 and .41, on the six maps .49 and .70. Always set it.
+**Runs** (`g7.sh`): **FI_s0, FI_s1** = TF_s0, TF_s1 (fresh net, taught by ABc_s0, same seeds, pool, 15M) + recall inputs from birth + the thrower that recalls. The teacher does not have the inputs; its pull ends at 7.5M.
+- **Bar, set before the first score:** unseen more than .03 above TF_s0, TF_s1, trained-on at most .05 below. Cause check: blanking the button inputs moves the choice by at least 1%, as in RI. Two changes at once on purpose: if it passes, split them; if the inputs are used and it still does not win more, the inputs are not what limits us.
+- The inputs stay in the recipe for fresh nets either way unless FI is clearly worse: the net should know what its own button is doing.
+- LN2_s0, LN2_s1 (second 15M of the normalised nets) are cancelled to make room: normalisation missed its bar (D122).
