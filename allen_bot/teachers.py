@@ -3,6 +3,7 @@
 Kickstarting (Schmitt et al. 2018) with one teacher per opponent. The student plays every round itself; on the positions it
 reaches, the loss gets `coef * KL(teacher || student)`, where the teacher is the net listed for the enemy of that round.
 `coef` falls in a straight line to 0 at `until` (share of the run); from there on it is plain PPO, so it can pass its teachers.
+D123: with `floor` the pull stops falling there and stays to the end: without it four of four nets got worse the moment it was gone.
 The student is never told who it plays or which teacher is speaking, and the saved net is an ordinary one.
 """
 from __future__ import annotations
@@ -27,8 +28,8 @@ def parse(specs: list[str], n_pool: int) -> list[tuple[str, list[int]]]:
 
 
 class Teachers:
-    def __init__(self, specs: list[str], n_pool: int, obs_dim: int, device, coef: float = 1.0, until: float = 0.5) -> None:
-        self.coef, self.until = float(coef), float(until)
+    def __init__(self, specs: list[str], n_pool: int, obs_dim: int, device, coef: float = 1.0, until: float = 0.5, floor: float = 0.0) -> None:
+        self.coef, self.until, self.floor = float(coef), float(until), float(floor)
         self.nets, self.who = [], torch.full((n_pool,), -1, dtype=torch.long, device=device)
         for i, (ck, ks) in enumerate(parse(specs, n_pool)):
             net = AllenPolicy.from_checkpoint(ck, obs_dim=obs_dim, device=device, actor_only=True).eval()
@@ -41,7 +42,7 @@ class Teachers:
             print(f"teacher {ck} for pool members {ks}", flush=True)
 
     def coef_at(self, frac: float) -> float:
-        return self.coef * max(0.0, 1.0 - frac / self.until) if self.until > 0 else 0.0
+        return max(self.floor, self.coef * max(0.0, 1.0 - frac / self.until) if self.until > 0 else 0.0)
 
     @torch.no_grad()
     def targets(self, obs: torch.Tensor, opp: torch.Tensor, mask: torch.Tensor, chunk: int = 16384) -> torch.Tensor:

@@ -549,6 +549,7 @@ def main() -> None:
                     help="D102: pull the net towards this teacher in rounds against pool members K,K; every member needs one. Duels only")
     ap.add_argument("--teach-coef", type=float, default=1.0, help="D102: strength of the pull at the start")
     ap.add_argument("--teach-until", type=float, default=0.5, help="D102: share of the run after which the pull is gone (falls in a straight line)")
+    ap.add_argument("--teach-floor", type=float, default=0.0, help="D123: the pull never falls below this, to the end of the run")
     ap.add_argument("--rehearse-states", type=int, default=60_000)
     ap.add_argument("--rehearse-coef", type=float, default=1.0)
     ap.add_argument("--no-resume", action="store_true", help="Ignore resume.pt / final.pt and train from scratch")
@@ -744,7 +745,7 @@ def main() -> None:
     if args.teach:  # D102
         if args.active_players != 2 or args.worker_players or not (args.rollout_workers and args.workers > 1):
             raise SystemExit("--teach needs duels and rollout workers (--workers > 1)")
-        teachers = Teachers(args.teach, len(args.pool_ckpts), env.obs_dim, device, args.teach_coef, args.teach_until)
+        teachers = Teachers(args.teach, len(args.pool_ckpts), env.obs_dim, device, args.teach_coef, args.teach_until, args.teach_floor)
 
     T = args.num_steps
     B = env.num_agents

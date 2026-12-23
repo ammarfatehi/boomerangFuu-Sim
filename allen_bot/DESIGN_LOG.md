@@ -1277,3 +1277,32 @@ Rounds alone give about ±.026 (95%) on each of these unseen differences, and th
   - **So a dead button was not what holds the win rate down.** ABc_s3 already dashes at 83% of these deadly moments with a dash that is dead everywhere else, and where a revived net could now try more, it dashes no more often overall.
   - HP brings back about the same dash and slash at deadly discs and keeps its Juker score; the floor everywhere costs .08. ANALYSIS, medium confidence: random presses in quiet moments get punished (`pressnoise.py`, D117: .2% costs .045 at once, most against Juker), and the net spends training playing around its own noise. Extra tries belong where the round is already going wrong.
   - Not going on with a floor on the whole game. PQN (D116) was for the case that floor, WD and LN all fail to bring the dash back; the floor did bring it back, so that reason is gone.
+- **Second set of rounds** (seed 888001, 240 per unseen bot and mode; both sets averaged):
+
+| | s-a | s-b | average | final verdict |
+|---|---|---|---|---|
+| HP against ABc (AB_s1, AB_s3) | .411 against .358 | .430 against .417 | **+.033** | **passes** (more than .03), joins the recipe |
+| LN against TF (seeds 81, 82) | .463 against .477 | .493 against .440 | **+.019** | fails; level |
+
+  HP gains on Self-play A (.15 -> .30, .27 -> .35), not on Ammar (.61 -> .57, .62 -> .60); Chiraag .31 -> .36, .36 -> .34. The margin over the bar is far smaller than the noise (±.018 from rounds, and two seeds), so treat it as "helps a little, costs nothing".
+
+## D123 (2026-12-23): nets get worse the moment the teacher is gone; keep a light pull
+**Found while checking D122.** TF_s0/s1 and LN_s0/s1 are pulled towards ABc_s0 with a strength that falls from 1 to 0 at 7.5M. Win rate in training, all seven opponents at their pool shares:
+
+| | teacher | 5-6M (pull .27) | 6-7M (pull .13) | 8-9M (none) | 14-15M (none) |
+|---|---|---|---|---|---|
+| TF_s0 | ABc_s0: .866 | .847 | .861 | .805 | .829 |
+| TF_s1 | | .861 | .861 | .823 | .822 |
+| LN_s0 | | .872 | .859 | .814 | .831 |
+| LN_s1 | | .869 | .866 | .833 | .847 |
+
+- Four of four fall by .03-.06 within 1.5M of the pull ending, and are still below it 6M later. Juker falls most (.77-.82 -> .67-.71), Mick .95-.96 -> .89-.94. Only the aimed thrower goes on improving.
+- **The field test says the same**, 7M checkpoints against the finished nets: trained-on .859 -> .780, unseen .468 -> .469. So the last 8M steps cost 8 points and bought nothing. At 7M the students already equal their teacher (.856 / .444) after 7M of their own steps.
+- **So plain PPO here makes a good net worse at its own goal.** It is not a trade against unseen bots. ANALYSIS, medium confidence: each update is 6k decisions, too few to tell small differences between good moves apart, so noise walks the net away from what works; the pull is what kept it in place. That also fits D99 (4x the data per update helps late in training) and ABc_s1/ABc_s3, which sat at .75-.80 for 12M of their 15M.
+- Precedent: DeepNash (Perolat et al. 2022) keeps a pull towards an older copy of the policy during all of training and moves that copy forward from time to time.
+**Built:** `--teach-floor F`: the pull stops falling at F. Default 0, as before.
+**Runs** (15M, `g6.sh`), F = .2, inside the range where all four nets were at their best (.13-.27):
+- **TK_s0, TK_s1:** as TF_s0, TF_s1 (seed, pool, teacher), but the pull never ends. Control: TF_s0, TF_s1.
+- **AN_s0, AN_s1:** TF_s0, TF_s1 + 15M, pulled at .2 towards their own starting point. Control: TF2_s0, TF2_s1, the same without a pull. This is the version that can be repeated, generation after generation.
+- **Bar, set before the runs:** adopt if trained-on is more than .03 above the control and unseen at most .02 below, or by the usual bar (unseen more than .03 above, trained-on at most .05 below). Cause check: the win rate in training over 8-15M is not below that of 6-7M.
+- **What could go wrong:** a pull that never ends may hold the net at its teacher's level. Then TK stays level with ABc_s0 on every opponent, and the answer is a pull towards a copy that moves forward.

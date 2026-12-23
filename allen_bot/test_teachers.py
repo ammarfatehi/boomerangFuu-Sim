@@ -32,6 +32,13 @@ def test_every_member_needs_exactly_one_teacher():
             parse(bad, 2)
 
 
+def test_the_pull_falls_to_its_floor_and_stays():
+    kw = dict(specs=[], n_pool=0, obs_dim=1, device="cpu", coef=1.0, until=0.5)
+    gone, stays = Teachers(**kw), Teachers(**kw, floor=0.2)
+    assert [round(gone.coef_at(x), 3) for x in (0, 0.25, 0.45, 0.5, 1)] == [1, 0.5, 0.1, 0, 0]
+    assert [round(stays.coef_at(x), 3) for x in (0, 0.25, 0.45, 0.5, 1)] == [1, 0.5, 0.2, 0.2, 0.2]
+
+
 def test_rollouts_name_the_enemy_of_every_row():
     """The label input (D97) is the same fact from another route: it must agree with roll["opp"] on every live row."""
     from allen_bot.features import LABEL_DIM, LABEL_START
