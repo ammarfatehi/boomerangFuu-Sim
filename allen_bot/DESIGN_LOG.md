@@ -1096,3 +1096,28 @@ restored and replayed with a forced first action; the net plays on afterwards ("
   already in the return (a dead seat earns nothing more), so adding them to the penalty would count them twice.
 - **Bigger than that has a cost:** in 6-player games death -.5 at kill .35 scored 4.28, -.15 at kill .333 scored 4.61, 0 scored 4.52 (D41-D44; the win reward stayed at 1).
 - **Proposal, waits for Allen:** duel death = -1 however it happens; FFA `opp_kill` = -1/(n-1), zone or own explosion -1. Tested apart from D113's floor, from AB_s1 and AB_s3 with ABc_s1 / ABc_s3 as the controls.
+
+## D115 (2026-12-23): why the dash chance is zero, and the fix from the literature
+Allen: below 1 in 10,000 makes no sense; why, and what is the proper fix? **It is worse than that:** the logits ran off to tens and hundreds, so the chance is zero for any practical purpose.
+
+`dashhist.py`: the same 260 frozen moments (deadly disc .1-.3 s away, dash ready) shown to every checkpoint in the nets' history. Dash logit = score of pressing minus not pressing, median.
+
+| Net, in training order | trained on | dash above 50% | below 1 in 10,000 | dash logit | any-time dash logit | rms after layer 2 |
+|---|---|---|---|---|---|---|
+| ent3_s1 (5M) | Mick, from scratch | 86% | 0% | +8.8 | +1.4 | 3.7 |
+| jramp_s1 (+5M) | Juker, slowed down at first | 5% | 35% | -7.6 | -8.2 | 8.0 |
+| J15_s1 (+20M) | the mix | 9% | 83% | -20 | -15 | 21 |
+| SAMEJc (+35M) | the mix | 5% | 95% | -79 | -51 | 28 |
+| AB_s1, AB_s3 (+15M) | mix + aimbot | 28%, 42% | 70%, 55% | -30, -20 | -31, -43 | 26 (AB_s3) |
+| ABc_s0 (30M with the aimbot) | mix + aimbot | 87% | 12% | +164 | -32 | 31 |
+
+- **1. It could dodge, then unlearned it.** Dashing was common in the first nets and fell away in the Juker stage, at dodge moments and everywhere else alike. Juker lives off spent dashes, so "don't dash" paid there (ANALYSIS).
+- **2. The scores never stopped growing.** Outputs of the last hidden layer grew 8x (3.7 to 31), weights of every layer up to about 2x (`logitgrow.py`). Nothing holds them: no normalisation layer in the trunk, no weight decay.
+  Known in PPO: Moalla et al. 2024 (arXiv 2405.00662) saw the same steady growth of the policy's pre-activations in all their games, and that PPO's clipping does not stop the collapse that follows.
+- **3. Near zero there is no way back.** PPO learns only from sampled actions, and the entropy bonus's own pull fades with p. Agarwal et al. (arXiv 1908.00261) use a log barrier for this reason: gradients
+  become "vanishingly small at suboptimal near-deterministic policies", and entropy is "far less aggressive in penalizing small probabilities". Same purpose in practice: DreamerV3 (2301.04104) mixes 1% uniform into every categorical, the actor included.
+- **Fix under test:** `--floor-coef .01 --button-floor .01`: a log barrier on dash and slash that acts only below 1%. `test_button_floor.py`: from a logit of -40 the entropy bonus leaves the button dead, the floor brings it back.
+  The throw button is left out (random releases throw the disc away, D92). For the next net from scratch also: something that stops the growth (normalisation or weight decay), tested on its own.
+- **Runs, decided now** (15M, same start, seed and pool as the controls ABc_s1 and ABc_s3): **FL_s1, FL_s3** = floor; **DE_s1, DE_s3** = duel death -1 however it happens (Allen's go, D114; falls and zone were -.30; 20 critic-only updates first).
+  Each idea joins the recipe if the unseen mean is > .03 above its controls on average, trained-on at most .05 below. Cause check for the floor: the share of moments with dash and slash below 1% falls well under the controls'
+  (dash 52% for ABc_s1, slash about 99%).
