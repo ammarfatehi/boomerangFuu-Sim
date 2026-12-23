@@ -1076,3 +1076,23 @@ restored and replayed with a forced first action; the net plays on afterwards ("
   sampling alone (the gradient scales with the policy's own chance, so it is about zero as well).
 - **Proposal, waits for Allen:** a floor of about 1% on the dash and slash chance while the button is ready, as a loss term that only acts below the floor and keeps its pull there. Not a reward, says nothing about when to press.
 - Fresh rounds (seed 777001): ABc_s0 .432 unseen, ABH_s0 .417 (were .457 and .440).
+
+## D114 (2026-12-23): what should a death cost? (Allen: at least -1, maybe by number of players)
+**What the game charges** (`bfu_sim/scoring.py`, from GameManager.cs): killed = the killer gets +1, nothing is taken from us. Pushed into water or the zone = the pusher's kill, for 2.5 s after a body bump
+(2 s after an unarmed shove, 1.5 s for a moving wall). A fall with nobody credited costs nothing; the zone or our own explosion costs us 1. Sim duels go by rounds won, so there every death loses the round.
+
+**What we charge now:** kill +1, death -.15, falls and zone another -.15. So a trade pays .85, almost a clean win, where a duel says it is worth 0.
+
+**How rounds end** (`trades.py`, 256 rounds each):
+
+| | clean win | trade | killed | died by own fault | enemy's own fault |
+|---|---|---|---|---|---|
+| AB_s3 vs aimbot / Mick / Juker | 46 / 95 / 57% | 0 / 0 / 0% | 43 / 5 / 39% | 7 / 0 / 2% | 3 / 0 / 3% |
+| ABc_s0 vs aimbot / Mick / Juker | 70 / 98 / 77% | 1 / 0 / 0% | 21 / 2 / 20% | 3 / 0 / 1% | 6 / 0 / 2% |
+
+- **Duel: -1 is the right number** (their point is our loss). Expect little from it: with trades at 0-1% nearly every round is a win or a loss, so going from -.15 to -1 mostly stretches the scale, and PPO
+  normalises advantages per minibatch. It does not make an untried dodge get tried (D113). D113's "reward: fine" holds for dodging; the price of a trade was wrong.
+- **FFA with n players:** what matters is our score against the others', so each point by any rival costs 1/(n-1): 1 in a duel, .2 with 6, .11 with 10. The kills we miss by being dead are on top and are
+  already in the return (a dead seat earns nothing more), so adding them to the penalty would count them twice.
+- **Bigger than that has a cost:** in 6-player games death -.5 at kill .35 scored 4.28, -.15 at kill .333 scored 4.61, 0 scored 4.52 (D41-D44; the win reward stayed at 1).
+- **Proposal, waits for Allen:** duel death = -1 however it happens; FFA `opp_kill` = -1/(n-1), zone or own explosion -1. Tested apart from D113's floor, from AB_s1 and AB_s3 with ABc_s1 / ABc_s3 as the controls.
