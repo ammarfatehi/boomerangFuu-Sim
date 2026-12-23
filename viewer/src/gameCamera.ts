@@ -112,6 +112,12 @@ export class GameCamera {
   private halfH = 10;
   private maxZoom = 350;
 
+  private live = false;
+  /** Starts the round's view over, this time seen moving: the wipe opens on it (otherwise it starts out settled). */
+  open(): void {
+    this.live = true;
+  }
+
   /** Camera3D.Shake(intensity, duration) */
   shake(intensity: number, duration: number): void {
     this.shakeI = intensity;
@@ -230,6 +236,12 @@ export class GameCamera {
   update(arena: ArenaData, frame: FrameSnapshot, activePlayers: number, camera: THREE.PerspectiveCamera, dtIn: number): void {
     const aspect = camera.aspect;
     const key = `${arena.id}:${aspect.toFixed(3)}`;
+    if (this.live) {
+      this.live = false;
+      this.reset(arena, aspect);
+      this.arenaKey = key;
+      this.lastTick = frame.tick;
+    }
     // new arena, or the replay jumped backwards / a new round started: snap like Camera3D.Reset
     if (key !== this.arenaKey || frame.tick < this.lastTick || frame.tick - this.lastTick > 120) {
       if (key.split(':')[0] !== this.arenaKey.split(':')[0] || frame.tick < this.lastTick) {

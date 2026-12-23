@@ -8,7 +8,8 @@ Boomerang Fu. Without it the viewer falls back to its simpler hand-made look and
 uv run --no-project scripts/extract/visuals.py      # 37 maps, about half a minute
 uv run --no-project scripts/extract/characters.py   # the 12 base characters
 uv run --no-project scripts/extract/effects.py      # particle effects and the boomerang
-uv run --no-project --with numpy scripts/extract/sounds.py   # 93 sounds, about 20 seconds (Windows only)
+uv run --no-project --with numpy scripts/extract/sounds.py   # 111 sounds, about 20 seconds (Windows only)
+uv run --no-project scripts/extract/ui.py           # the game's typeface, wording and pictures for the start, score and win screens
 ```
 
 - The result goes to `~/.bfu/visuals` (`BFU_VISUALS` overrides it); `--game DIR` if Steam is not in the usual place.
@@ -22,6 +23,7 @@ uv run --no-project --with numpy scripts/extract/sounds.py   # 93 sounds, about 
 | `chars/*` | `viewer/src/gameCharacter.ts` |
 | `fx.json` | `viewer/src/gameFx.ts` |
 | `sounds/*` | `viewer/src/gameSound.ts` |
+| `ui/*` | `viewer/src/roundScreens.ts` |
 
 Not shown yet: the random night version of maps, and the grenade model of explosive boomerangs.
 
@@ -36,5 +38,14 @@ Not shown yet: the random night version of maps, and the grenade model of explos
 - A browser stays silent until the first click or key press. The speaker button and volume are at the top right.
 - `npx tsx src/gameSound.check.ts` (in `viewer/`) checks placing and triggers against measured values.
 
-Not played: music, round titles and menu sounds, the multi-kill alert, night ambience, and the whoosh and landing of
-players appearing (the simulator starts rounds with everyone already standing).
+Not played: background and menu music, and night ambience.
+
+## Start, score and win screens
+
+`viewer/src/roundScreens.ts` draws them for Bot Match and Live Playtest, with the times, sizes and curves described in
+[real_game_match_flow.md](real_game_match_flow.md). `matchStats.ts` counts what the awards and the multi-kill alert need
+(`npx tsx src/matchStats.check.ts` checks it). The server keeps the points (`bfu_sim/scoring.py`) and waits: a round only
+runs once the page says GO, and the next one only comes after the score screen.
+
+On purpose not like the game: the bots' names stand next to the rows and in the win circles, the score screen goes on by
+itself when no person plays, Enter skips ahead, and there is no costume or progress bar on the win screen.

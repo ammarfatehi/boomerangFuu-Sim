@@ -65,7 +65,19 @@ ONCE: dict[str, tuple[int, list[dict[str, float]]]] = {
         )
     },
     "powerups/grenade_blink": (1, [{"counter": float(c)} for c in range(13)]),
+    # the screens between rounds; these have no place in the arena
+    "ui/add_point": (1, [{"playerID": float(p)} for p in PLAYERS]),
+    **{
+        f"ui/{e}": (2, [{}])
+        for e in (
+            "circlewipe_victory", "crown_move", "doublekill", "matchend_show_award_loser", "matchend_show_award_winner", "matchend_show_player",
+            "matchend_show_winner", "matchend_victory", "matchend_victory_whoosh", "remove_point", "roundtitle_go", "roundtitle_other",
+            "roundtitle_ready", "show", "show_alert", "winning_point",
+        )
+    },
+    "music/sting_victory": (1, [{}]),
 }
+FLAT = ("atmos/", "ui/", "music/")  # in stereo as they are; everything else is placed by the viewer
 # event -> settings recorded as layers that start together; the viewer blends between neighbours
 LOOPS: dict[str, list[dict[str, float]]] = {
     "combat/fire_loop": [{}],
@@ -131,7 +143,7 @@ def perform(events: list[str], data: str, headroom: float) -> tuple[np.ndarray, 
                 takes, settings = ONCE[e]
                 for s in settings:
                     for _ in range(takes):
-                        plan.append((e, {"params": s}, p.play(f"event:/{e}", **s)))
+                        plan.append((e, {"params": s}, p.play(f"event:/{e}", **({"seconds": 20.0} if e.startswith("music/") else {}), **s)))
             elif e == "combat/retrieve":
                 for i in PLAYERS:
                     s = {"pitch": i * 1.5 + 0.25}
@@ -158,7 +170,7 @@ def render(args: tuple[list[str], str, str]) -> list[dict[str, Any]]:
     full, plan, _ = perform(events, data, 1.0)
     made = []
     for e in events:
-        flat = e.startswith("atmos/")
+        flat = e.startswith(FLAT)
         clips, sound, at, fade = [], [], 0, None
         for (name, info, (a, b)), (_, _, (a_low, b_low)) in zip(plan, plan_low):
             if name != e:

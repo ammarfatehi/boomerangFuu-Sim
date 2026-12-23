@@ -2,6 +2,7 @@ import { BotMatchController } from './botmatch';
 import { blendFrames, LiveClock } from './liveClock';
 import { BOT_MODE_LABELS, PlaytestClient, type BotMode } from './playtest';
 import { ArenaRenderer3D, suddenDeathRect } from './renderer3d';
+import { RoundScreens } from './roundScreens';
 import {
   getCharacter,
   POWERUP_META,
@@ -23,6 +24,8 @@ type AppMode = 'replay' | 'playtest' | 'botmatch';
 class SpectatorApp {
   private canvas3d = document.getElementById('arena-canvas-3d') as HTMLCanvasElement;
   private renderer: ArenaRenderer3D;
+  /** The game's start, score and win screens. */
+  private screens: RoundScreens;
 
   private mode: AppMode = 'replay';
   private replay: ReplayData | null = null;
@@ -30,9 +33,7 @@ class SpectatorApp {
   private liveFrame: FrameSnapshot | null = null;
   /** Smooths what the server sends; see liveClock.ts. */
   private clock = new LiveClock();
-  private liveWinner: number | null = null;
   private liveActivePlayers = 1;
-  private liveBotMode: BotMode = 'solo';
   private livePowerupsEnabled = false;
 
   private frameIdx = 0;
@@ -165,6 +166,7 @@ class SpectatorApp {
   constructor() {
     // WebGL is required (the 2D canvas fallback was removed: it lagged far behind the 3D view).
     this.renderer = new ArenaRenderer3D(this.canvas3d);
+    this.screens = new RoundScreens(document.getElementById('canvas-wrap') as HTMLElement, this.canvas3d, this.renderer);
     this.botModeSelect.innerHTML = (Object.keys(BOT_MODE_LABELS) as BotMode[])
       .map((m) => `<option value="${m}">${BOT_MODE_LABELS[m]}</option>`)
       .join('');
@@ -184,21 +186,33 @@ class SpectatorApp {
           }, 1000);
         }
       },
-      onInit: (arena, frame, activePlayers, botMode, powerupsEnabled) => {
+      onInit: (arena, frame, activePlayers, botMode, powerupsEnabled, round) => {
         this.liveArena = arena;
         this.liveFrame = frame;
         this.clock.reset();
         this.clock.push(frame);
-        this.liveWinner = null;
         this.liveActivePlayers = activePlayers;
-        this.liveBotMode = botMode;
         this.syncPowerupsUI(powerupsEnabled);
         this.lastRosterKey = '';
         this.renderer.resetEffects();
         this.clearFeed();
         this.winnerBannerEl.classList.add('hidden');
         const puSuffix = powerupsEnabled ? '' : ' · Powerups Off';
-        this.showToast(`Live match (${BOT_MODE_LABELS[botMode] ?? botMode}${puSuffix}) on ${arena.name}`);
+        if (round.round <= 1) this.showToast(`Live match (${BOT_MODE_LABELS[botMode] ?? botMode}${puSuffix}) on ${arena.name}`);
+        this.screens.auto = null;
+        void this.screens.begin({ ...round, frame, humans: [0] }).then((go) => {
+          if (!go) return;
+          this.playtest.ready();
+          this.clock.reset();
+        });
+      },
+      onRoundEnd: async (end) => {
+        if (!(await this.screens.finish(end))) return;
+        if (!end.match_over || this.liveActivePlayers < 2) this.playtest.next();
+        else if (await this.screens.matchEnd(end)) this.restartLive();
+      },
+      onButton: (start) => {
+        if (!this.screens.press(start) && start) this.restartLive();
       },
       onModels: (models, selected) => {
         this.botModelSelect.innerHTML = models
@@ -209,7 +223,7 @@ class SpectatorApp {
         this.syncPowerupsUI(powerupsEnabled);
         this.showToast(`Powerups ${powerupsEnabled ? 'enabled' : 'disabled'}`, 1800);
       },
-      onFrame: (frame, winnerId, done) => {
+      onFrame: (frame, _winner, done) => {
         if (done && !this.historyRefreshPending) {
           this.historyRefreshPending = true;
           setTimeout(() => {
@@ -221,17 +235,7 @@ class SpectatorApp {
         this.liveFrame = frame;
         this.renderer.ingestFrame(frame);
         this.ingestFeedEvents(frame);
-        if (done) {
-          this.liveWinner = winnerId;
-          const subtitle =
-            this.liveBotMode === 'solo'
-              ? 'Solo run ended — press R to respawn!'
-              : 'Press R for instant rematch!';
-          this.showWinner(winnerId, subtitle);
-        } else if (this.liveWinner !== null || !this.winnerBannerEl.classList.contains('hidden')) {
-          this.liveWinner = null;
-          this.winnerBannerEl.classList.add('hidden');
-        }
+        this.screens.frame(frame);
       },
       onError: (msg) => {
         this.showToast(msg, 5000);
@@ -252,9 +256,11 @@ class SpectatorApp {
           this.clock.push(frame);
           this.renderer.ingestFrame(frame);
           this.ingestFeedEvents(frame);
+          this.screens.frame(frame);
         },
+        onGo: () => this.clock.reset(),
+        screens: this.screens,
         toast: (msg, ms) => this.showToast(msg, ms),
-        covered: () => this.renderer.covered,
       },
       document.getElementById('canvas-wrap') as HTMLElement,
       document.querySelector('aside.sidebar') as HTMLElement,
@@ -316,12 +322,8 @@ class SpectatorApp {
     this.btnStepBack.addEventListener('click', () => this.stepFrame(-1));
     this.btnStepFwd.addEventListener('click', () => this.stepFrame(1));
     this.btnReplayAgain.addEventListener('click', () => {
-      if (this.mode === 'playtest') {
-        this.restartLive();
-      } else {
-        this.seekTo(0);
-        this.setPlaying(true);
-      }
+      this.seekTo(0);
+      this.setPlaying(true);
     });
 
     document.querySelectorAll<HTMLButtonElement>('.speed-btn').forEach((btn) => {
@@ -466,6 +468,11 @@ class SpectatorApp {
       const typing =
         target instanceof HTMLInputElement && !['checkbox', 'range', 'button', 'radio'].includes(target.type);
       if (typing) return;
+      // the screens around a round: Enter skips ahead or presses the button on show, Space only presses it
+      if (this.mode !== 'replay' && !e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && this.screens.press(e.code !== 'Space')) {
+        e.preventDefault();
+        if (e.code !== 'Space') return;
+      }
       // Bot Match: keys belong to a human seat (humanInput.ts), never to the replay hotkeys
       if (this.mode === 'botmatch') return;
       // In Live Playtest the keyboard always drives the fighter: a dropdown, toggle or button
@@ -561,14 +568,15 @@ class SpectatorApp {
     this.syncReplayEmpty();
     this.perfEl?.classList.toggle('hidden', next !== 'playtest' || !this.perfVisible);
 
+    this.screens.leave();
     if (next !== 'playtest') {
       this.playtest.disconnect();
     }
     if (next !== 'botmatch') {
       this.botMatch.deactivate();
-      document.querySelectorAll('.bm-stage, .bm-batch').forEach((e) => e.classList.add('hidden'));
+      document.querySelector('.bm-batch')?.classList.add('hidden');
     } else {
-      document.querySelector(this.botMatch.sub === 'batch' ? '.bm-batch' : '.bm-stage')?.classList.remove('hidden');
+      document.querySelector('.bm-batch')?.classList.toggle('hidden', this.botMatch.sub !== 'batch');
       await this.botMatch.activate();
     }
     if (next === 'playtest') {
@@ -784,7 +792,7 @@ class SpectatorApp {
       this.winnerTitleEl.style.color = '#f8fafc';
     }
     this.winnerSubEl.textContent = subText;
-    this.btnReplayAgain.textContent = this.mode === 'playtest' ? '↻ Rematch [R]' : '↻ Watch again';
+    this.btnReplayAgain.textContent = '↻ Watch again';
     this.winnerBannerEl.classList.remove('hidden');
   }
 
@@ -909,12 +917,23 @@ class SpectatorApp {
     this.perfWindowStart = now;
   }
 
+  /** One picture of a match, with the screens around it. */
+  private drawRound(arena: ArenaData, smooth: () => FrameSnapshot | null, frame: FrameSnapshot, activePlayers: number, dt: number): void {
+    const { screens } = this;
+    if (!screens.covers) {
+      const now = screens.phase === 'intro' ? screens.cast(frame) : smooth() ?? frame;
+      this.renderer.render(arena, now, { activePlayers, winnerId: screens.happy, hidden: screens.hidden() });
+      screens.drawn();
+    }
+    screens.update(dt);
+  }
+
   private loop = (now: number): void => {
     requestAnimationFrame(this.loop); // first, so that an error in one picture does not stop all the others
     const dt = Math.min(0.1, (now - this.lastRafTime) / 1000);
     this.lastRafTime = now;
 
-    this.renderer.stepVfx(dt);
+    this.renderer.stepVfx(dt * this.screens.timeScale);
     const bmOn = this.mode === 'botmatch' && !!this.botMatch.arena && this.botMatch.sub !== 'batch';
     this.renderer.updateSound(bmOn || (this.mode === 'playtest' && !!this.liveArena) || (this.mode === 'replay' && this.playing));
 
@@ -954,10 +973,7 @@ class SpectatorApp {
     } else if (this.mode === 'botmatch') {
       const bm = this.botMatch;
       if (bm.arena && bm.frame && bm.sub !== 'batch') {
-        this.renderer.render(bm.arena, this.clock.at(bm.humanSlot, now) ?? bm.frame, {
-          activePlayers: bm.frame.players.length,
-          winnerId: bm.winnerId,
-        });
+        this.drawRound(bm.arena, () => this.clock.at(bm.humanSlot, now), bm.frame, bm.frame.players.length, dt);
         this.updateHud(bm.arena, bm.frame, 60);
       }
     } else if (this.mode === 'playtest' && this.liveArena && this.liveFrame) {
@@ -965,12 +981,8 @@ class SpectatorApp {
       // player_0 is drawn from the newest frame plus local prediction.
       this.playtest.pumpInput();
       const renderStart = performance.now();
-      this.renderer.render(this.liveArena, this.playtest.predictFrame(this.clock.at(0, now) ?? this.liveFrame), {
-        activePlayers: this.liveActivePlayers,
-        winnerId: this.liveWinner,
-      });
+      this.drawRound(this.liveArena, () => this.playtest.predictFrame(this.clock.at(0, now) ?? this.liveFrame!), this.liveFrame, this.liveActivePlayers, dt);
       const renderEnd = performance.now();
-      if (!this.renderer.covered && this.playtest.ready()) this.clock.reset();
       this.playtest.noteRendered(renderEnd);
       this.updatePerfHud(now, renderEnd - renderStart);
       this.updateHud(this.liveArena, this.liveFrame, 60, this.liveActivePlayers);

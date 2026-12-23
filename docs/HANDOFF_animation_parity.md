@@ -13,7 +13,7 @@ Goal: make every viewer animation and effect match the real Boomerang Fu, checke
 | Water fall arm flapping | real_fall_into_water | anim/deaths.ts `applyFallPose` |
 | Sliced kill: top half flies 1.8 away from killer, 30-chunk burst, corpse stays until round end | real_disc_kill_sliced, real_disc_landing_close | anim/deaths.ts, renderer3d.ts kill case |
 | No spawn pop at round start | real_spawn_round_start | anim/movement.ts |
-| Round-end circle wipe, then banner | real_victory_pose | renderer3d.ts `updateIris`, style.css |
+| Round-end circle wipe, then banner | real_victory_pose | roundScreens.ts |
 | Dropped disc: white flash, then grey, no ground ring | real_disc_landing_close | renderer3d.ts disc block |
 
 Checks: `cd viewer && npx tsc --noEmit && npx tsx src/anim/combat.check.ts && npx tsx src/anim/movement.check.ts && npx tsx src/anim/vfx.check.ts && npx tsx scripts/check-deaths.ts`

@@ -54,7 +54,7 @@ have to be measured from footage or ripped assets. This is the spec for the view
 - Players appear one by one (scale from 0.5, OutBack 0.2 s, punch 2–4°, fade in 0.15 s); the winner reveal has its own
   sound; then award tiles pop in one at a time, 0.2 s apart.
 
-## Still to measure from footage
-Circle-wipe in/out durations and curves, the scoreboard's on-screen layout and pip sizes, and the exact spawn-in animation.
-Record them with the game window in the foreground: Unity stops sending ticks when the window loses focus. To record,
+## In the viewer
+`viewer/src/roundScreens.ts` implements all of this; the prefab values it needs (wipe curves, layout, sizes, spawn-in
+times) are written there and were checked against a filmed match. To film the real game again, record it with the game window in the foreground: Unity stops sending ticks when the window loses focus. To record,
 drive `start_match {"showcase": false}` and press Continue with `continue_round` (see `recorder/scenarios/director.py`).

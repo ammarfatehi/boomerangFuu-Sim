@@ -417,6 +417,10 @@ def _compute_winner(frame: dict[str, Any], active_players: int = 6) -> int | Non
     return alive[0] if len(alive) == 1 else None
 
 
+PLAYTEST_GOAL = 5  # the game's default
+HOLD_S = 25.0  # at most this long for a page to load the map and play its READY/GO
+
+
 async def handle_ws_playtest(
     target: str,
     reader: asyncio.StreamReader,
@@ -431,7 +435,7 @@ async def handle_ws_playtest(
     bot_mode, active_players, passive_dummies = _resolve_bot_mode(qs.get("bot_mode", ["solo"])[0])
     raw_powerups = qs.get("powerups_enabled", qs.get("powerups", [None]))[0]
     powerups_enabled = _parse_bool_param(raw_powerups, default=False)
-    # a page that has a map's art to load asks for its matches to wait until it says "ready"
+    # a page with a map's art to load and a READY/GO to show asks for its rounds to wait until it says "ready"
     waits = _parse_bool_param(qs.get("wait", ["0"])[0], default=False)
     hold_until = 0.0
     bot_models = _discover_models()
@@ -446,6 +450,8 @@ async def handle_ws_playtest(
         await writer.drain()
         return
 
+    from bfu_sim.scoring import DeathMatchScore
+
     bot_classes = bots_or_err
     latest_action = [0.0, 0.0, 0.0, 0.0, 0.0]
     # Low-latency input path: the client streams inputs as soon as they change (up to
@@ -457,6 +463,7 @@ async def handle_ws_playtest(
     latest_seq = -1
     restart_req: dict[str, Any] = {
         "pending": False,
+        "fresh": True,
         "arena": arena_id,
         "bot_mode": bot_mode,
         "bot_model": bot_model,
@@ -476,6 +483,14 @@ async def handle_ws_playtest(
     # Bots already loaded on this connection, by model. Some take a third of a second to get to know a map, and
     # remember it; between matches they are only reset, as in a tournament.
     loaded: dict[str, tuple[list[Any], int, list[Any]]] = {}
+
+    # The match goes on over several rounds, scored as the real game does; "restart" begins a new one.
+    match: dict[str, Any] = {"score": None, "powerups": "new", "round": 0, "key": None}
+
+    def round_info() -> dict[str, Any]:
+        score = match["score"]
+        return {**score.sheet(), "round": match["round"], "leader": score.leader(), "tiebreaker": score.tiebreaker,
+                "seats": score.round_seats(), "shields": score.shielded_seats()}
 
     def create_match(
         selected_arena: str,
@@ -509,9 +524,19 @@ async def handle_ws_playtest(
             record_replay=True,
             active_players=n_active,
             powerups_enabled=selected_powerups,
+            combat_delay_at_start_s=1.2,  # as in Bot Match: disc in hand 1.2 s after GO
             **({"obs_version": obs_version} if obs_version != 1 else {}),
         )
-        obs, _infos = env.reset(seed=seed)
+        score = match["score"]
+        if restart_req["fresh"] or score is None or score.over or match["key"] != (selected_mode, restart_req["bot_model"]):
+            score = DeathMatchScore(n_active, PLAYTEST_GOAL)
+            match.update(score=score, powerups="new", round=0, key=(selected_mode, restart_req["bot_model"]))
+        restart_req["fresh"] = True
+        match["round"] += 1
+        seats = score.round_seats()
+        obs, _infos = env.reset(seed=seed, options={
+            **({"round_end_delay_s": 1.45} if n_active > 1 else {}), "powerup_match": match["powerups"], "shield_seats": score.shielded_seats(),
+            "absent_seats": [i for i in range(n_active) if i not in seats]})
         resolved_powerups = bool(getattr(env, "powerups_enabled", selected_powerups))
         env._play_map_info = env.get_map_info()
 
@@ -592,7 +617,11 @@ async def handle_ws_playtest(
                             latest_seq = seq
                 elif mtype == "ready":
                     hold_until = 0.0
+                elif mtype == "next":  # the score screen's Continue
+                    restart_req["fresh"] = False
+                    restart_req["pending"] = True
                 elif mtype == "restart":
+                    restart_req["fresh"] = True
                     req_arena = data.get("arena_id") or data.get("arena")
                     if isinstance(req_arena, str) and req_arena:
                         restart_req["arena"] = req_arena
@@ -661,8 +690,9 @@ async def handle_ws_playtest(
                 sticky_press[0] = 1.0
             if st.slash and not pad_prev["slash"]:
                 sticky_press[1] = 1.0
-            if st.restart and not pad_prev["restart"]:
-                restart_req["pending"] = True
+            if st.restart and not pad_prev["restart"]:  # the page decides what it means on the screen it shows
+                with contextlib.suppress(Exception):
+                    writer.write(encode_ws_frame(b'{"type":"pad_restart"}', opcode=0x1))
             pad_prev.update(dash=st.dash, slash=st.slash, restart=st.restart)
             _push_pad(st)
         loop.call_soon_threadsafe(apply)
@@ -682,7 +712,7 @@ async def handle_ws_playtest(
         _update_input_rot(arena_dict)
         if pad is not None:
             _push_pad(pad.state())
-        snapshot = env.get_snapshot()
+        snapshot = last = env.get_snapshot()
         await send_ws_json(
             writer,
             {
@@ -694,11 +724,12 @@ async def handle_ws_playtest(
                 "bot_model": restart_req["bot_model"],
                 "active_players": active_players,
                 "powerups_enabled": powerups_enabled,
+                **round_info(),
             },
         )
         match_done = False
 
-        hold_until = time.perf_counter() + 12.0 if waits else 0.0
+        hold_until = time.perf_counter() + HOLD_S if waits else 0.0
         pace = Pace()
 
         while not closed:
@@ -722,7 +753,7 @@ async def handle_ws_playtest(
                 sticky_press[1] = 0.0
                 if pad is not None:
                     _push_pad(pad.state())
-                snapshot = env.get_snapshot()
+                snapshot = last = env.get_snapshot()
                 match_done = False
                 await send_ws_json(
                     writer,
@@ -735,9 +766,10 @@ async def handle_ws_playtest(
                         "bot_model": restart_req["bot_model"],
                         "active_players": active_players,
                         "powerups_enabled": powerups_enabled,
+                        **round_info(),
                     },
                 )
-                hold_until = time.perf_counter() + 12.0 if waits else 0.0
+                hold_until = time.perf_counter() + HOLD_S if waits else 0.0
                 pace = Pace()
             elif settings_req["pending"]:
                 settings_req["pending"] = False
@@ -821,8 +853,21 @@ async def handle_ws_playtest(
                     or (bool(terms) and all(terms.values()))
                     or (bool(truncs) and all(truncs.values()))
                 )
-                winner_id = _compute_winner(snapshot, active_players) if done else None
+                score = match["score"]
+                before = {p["id"]: p for p in last["players"]}
+                now = {p["id"]: p for p in snapshot["players"]}
+                decided = score.process_events(
+                    snapshot.get("events", []),
+                    [bool(before[i]["alive"]) for i in range(active_players)],
+                    [bool(now[i]["alive"]) and not now[i]["is_falling"] and not now[i]["on_fire"] for i in range(active_players)],
+                )
+                last = snapshot
+                done = done or decided
+                winner_id = (score.champion if decided else _compute_winner(snapshot, active_players)) if done else None
                 if done:
+                    if not decided:
+                        score.end_round(winner_id)
+                    match["powerups"] = env.powerup_match_state()
                     match_done = True
                     _save(env, winner_id, "finished")
 
@@ -837,6 +882,19 @@ async def handle_ws_playtest(
                         "winner_id": winner_id,
                     },
                 )
+                if done:
+                    await send_ws_json(
+                        writer,
+                        {
+                            "type": "round_end",
+                            "winner": winner_id,
+                            "decided": decided,
+                            "match_winner": score.champion,
+                            "match_over": score.over,
+                            "tiebreaker_next": score.tiebreaker and not score.over,
+                            **score.sheet(),
+                        },
+                    )
     except (ConnectionResetError, BrokenPipeError):
         pass
     except (ImportError, RuntimeError, ValueError, KeyError, TypeError, OSError) as exc:

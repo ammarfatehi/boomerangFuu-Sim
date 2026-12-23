@@ -1,4 +1,5 @@
 import { GamepadController } from './gamepad';
+import type { RoundResult } from './roundScreens';
 import type { ArenaData, FrameSnapshot } from './types';
 
 export type BotMode = 'solo' | 'dummies' | '1bot' | '3bots' | '5bots';
@@ -12,6 +13,19 @@ export const BOT_MODE_LABELS: Record<BotMode, string> = {
   '5bots': '5 bots (full match)',
 };
 
+/** Where the match stands as a round begins (bfu_sim/scoring.py). */
+export interface RoundInfo {
+  round: number;
+  points: number[];
+  suicides: number[];
+  score_goal: number;
+  survival: boolean;
+  leader: number | null;
+  tiebreaker: boolean;
+  seats: number[];
+  shields: number[];
+}
+
 export interface PlaytestCallbacks {
   onStatus: (state: 'disconnected' | 'connecting' | 'connected' | 'error', text: string) => void;
   onInit: (
@@ -20,7 +34,11 @@ export interface PlaytestCallbacks {
     activePlayers: number,
     botMode: BotMode,
     powerupsEnabled: boolean,
+    round: RoundInfo,
   ) => void;
+  onRoundEnd: (end: RoundResult) => void;
+  /** A controller button that also works the screens between rounds; `start`: + or Start, which begins a new match otherwise. */
+  onButton: (start: boolean) => void;
   onModels?: (models: string[], selected: string) => void;
   onSettings?: (powerupsEnabled: boolean) => void;
   onFrame: (frame: FrameSnapshot, winnerId: number | null, done: boolean) => void;
@@ -273,7 +291,7 @@ export class PlaytestClient {
           if (msg.bot_models) this.cb.onModels?.(msg.bot_models, msg.bot_model ?? '');
           if (msg.bot_model) this.botModel = msg.bot_model;
           this.waiting = true;
-          this.cb.onInit(msg.arena, msg.frame, activePlayers, resolvedMode, resolvedPowerups);
+          this.cb.onInit(msg.arena, msg.frame, activePlayers, resolvedMode, resolvedPowerups, msg as unknown as RoundInfo);
           // Re-send any held keys rotated for the new arena's box_rot_deg immediately
           this.pumpInput();
           return;
@@ -285,6 +303,14 @@ export class PlaytestClient {
             this.formatLiveStatus(this.currentArenaId, this.currentBotMode, this.currentPowerupsEnabled),
           );
           this.cb.onSettings?.(msg.powerups_enabled);
+          return;
+        }
+        if (msg.type === 'round_end') {
+          this.cb.onRoundEnd(msg as unknown as RoundResult);
+          return;
+        }
+        if (msg.type === 'pad_restart') {
+          this.cb.onButton(true);
           return;
         }
         if (msg.type === 'pad') {
@@ -333,6 +359,17 @@ export class PlaytestClient {
         powerups_enabled: powerupsEnabled,
       }),
     );
+  }
+
+  /** On to the next round of the match. */
+  public next(): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send('{"type":"next"}');
+  }
+
+  private threw = false;
+  private padThrow(held: boolean): void {
+    if (held && !this.threw) this.cb.onButton(false);
+    this.threw = held;
   }
 
   /** Rotate a screen-space direction (+X right, +Y up) into arena-local sim coordinates. */
@@ -472,9 +509,8 @@ export class PlaytestClient {
       // When the server streams the controller natively, don't double-read it via the
       // (16 ms sampled) browser Gamepad API.
       const gp = this.padActive ? NO_PAD : this.gamepad.poll();
-      if (gp.restartPressed) {
-        this.restart();
-      }
+      if (gp.restartPressed) this.cb.onButton(true);
+      if (!this.padActive) this.padThrow(gp.throwHold);
 
       const leftHeld = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
       const rightHeld = this.keys.has('KeyD') || this.keys.has('ArrowRight');
@@ -565,12 +601,10 @@ export class PlaytestClient {
   }
 
   private waiting = false;
-  /** The map is on show: the server may start the match it is holding. True the first time after a new match. */
-  public ready(): boolean {
-    if (!this.waiting || this.ws?.readyState !== WebSocket.OPEN) return false;
+  /** GO: the server may start the round it is holding. */
+  public ready(): void {
+    if (this.waiting && this.ws?.readyState === WebSocket.OPEN) this.ws.send('{"type":"ready"}');
     this.waiting = false;
-    this.ws.send('{"type":"ready"}');
-    return true;
   }
 
   /** Call right after rendering a frame. */
@@ -619,6 +653,7 @@ export class PlaytestClient {
     if (seq === this.padSeq) return;
     this.padSeq = seq;
     const a = msg.action ?? [0, 0];
+    this.padThrow((a[2] ?? 0) > 0.5);
     const t = performance.now();
     if (typeof msg.hz === 'number' && msg.hz > 0) this.padHz = msg.hz;
     if (this.pendingInputAt === null) this.pendingInputAt = t;

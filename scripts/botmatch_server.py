@@ -284,11 +284,11 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                         call_round_start(a, map_info)
                 settle_memory("bots " + " ".join(sorted(set(cfg["players"]))))
 
-            leader = max(range(n), key=lambda i: scores[i]) if max(scores) > 0 else None
             await send({"type": "round_init", "round": round_no, "arena": env.get_arena_dict(),
-                        "frame": env.get_snapshot(), "scores": scores, "names": cfg["names"],
-                        "score_goal": cfg["score_goal"], "leader": leader, "backend": "sim",
-                        "tiebreaker": score.tiebreaker})
+                        "frame": env.get_snapshot(), "names": cfg["names"], **score.sheet(),
+                        "leader": score.leader(), "backend": "sim", "tiebreaker": score.tiebreaker,
+                        "humans": [i for i, s in enumerate(cfg["players"]) if s == "human"],
+                        "seats": seats, "shields": score.shielded_seats()})
             ready = asyncio.create_task(asyncio.to_thread(get_ready))  # while the page opens on the new map
             m = await inbox.wait_for("go")
             await ready
@@ -365,16 +365,15 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                               "winner": cfg["names"][winner] if winner is not None else None, "human_won": False,
                               "end": "finished" if winner is not None else "draw",
                               "round_kills": [kills[i] - kills_at_start[i] for i in range(n)]})
-            await send({"type": "round_end", "round": round_no, "winner": winner, "scores": scores,
+            await send({"type": "round_end", "round": round_no, "winner": winner, **score.sheet(),
                         "kills": kills, "elimination_order": elim, "match_winner": champ,
-                        "match_over": score.over, "tiebreaker_next": score.tiebreaker and not score.over})
+                        "decided": match_decided, "match_over": score.over, "tiebreaker_next": score.tiebreaker and not score.over})
             if score.over:
                 break
             m = await inbox.wait_for("next")
             if m is None or m.get("type") in ("stop", "start"):
                 return m
-        await send({"type": "match_end", "scores": scores, "kills": kills, "winner": score.champion,
-                    "winners": list(score.winners)})
+        await send({"type": "match_end", **score.sheet(), "kills": kills, "winner": score.champion})
         return await inbox.wait_for("start")
     finally:
         env.close()

@@ -95,8 +95,10 @@ const WU_PER_PD = 1.7556;
 
 export interface RenderOptions {
   activePlayers?: number;
-  /** Round winner once the round has ended (plays the Hero victory clip). */
+  /** Who looks pleased: the round's winner, or the leader as the round starts. */
   winnerId?: number | null;
+  /** Seats that have not dropped in yet. */
+  hidden?: Set<number>;
 }
 
 /** Sudden-death rectangle if it has shrunk inside the arena bounds, else null. */
@@ -1251,47 +1253,15 @@ export class ArenaRenderer3D {
     }
   }
 
-  // Round-end circle wipe (real game, captures/real_victory_pose.mp4): ~1.0 s after the win a
-  // circle closes onto the winner over ~0.5 s, then the screen goes dark.
-  private irisEl: HTMLDivElement | null = null;
-  private irisT0: number | null = null;
-  private updateIris(winnerId: number | null): void {
-    if (!this.irisEl) {
-      const el = document.createElement('div');
-      el.style.cssText = 'position:absolute;pointer-events:none;display:none;z-index:1;';
-      this.canvas.parentElement?.appendChild(el);
-      if (this.canvas.parentElement && getComputedStyle(this.canvas.parentElement).position === 'static')
-        this.canvas.parentElement.style.position = 'relative';
-      this.irisEl = el;
-    }
-    const el = this.irisEl;
-    const rig = winnerId != null ? this.fighters.get(winnerId) : undefined;
-    if (winnerId == null || !rig) {
-      this.irisT0 = null;
-      el.style.display = 'none';
-      return;
-    }
-    this.irisT0 ??= this.animTime;
-    const t = this.animTime - this.irisT0;
-    const u = Math.min(1, Math.max(0, (t - 1.0) / 0.5));
-    if (u <= 0) {
-      el.style.display = 'none';
-      return;
-    }
-    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-    const v = new THREE.Vector3();
-    rig.root.getWorldPosition(v);
-    v.project(this.camera);
-    const x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h;
-    // ease-in close, pausing briefly around the winner (~0.25 of the height) before going dark
-    const r0 = Math.hypot(w, h), rHold = 0.25 * h;
-    const r = u < 0.7 ? r0 + (rHold - r0) * (1 - Math.pow(1 - u / 0.7, 2)) : rHold * (1 - (u - 0.7) / 0.3);
-    el.style.display = 'block';
-    el.style.left = `${this.canvas.offsetLeft}px`;
-    el.style.top = `${this.canvas.offsetTop}px`;
-    el.style.width = `${w}px`;
-    el.style.height = `${h}px`;
-    el.style.background = `radial-gradient(circle at ${x}px ${y}px, transparent ${Math.max(0, r)}px, #041f32 ${Math.max(0, r) + 1}px)`;
+  /** The round starts: the camera moves in from the whole map, as in the game. */
+  public openCamera(): void {
+    this.gameCam.open();
+  }
+
+  /** Where a point of the arena is on the canvas, in CSS pixels; `up` in the game's own units. */
+  public toScreen(x: number, y: number, up: number): { x: number; y: number } {
+    const v = new THREE.Vector3(x, up / WU_PER_PD, -y).project(this.camera);
+    return { x: (v.x * 0.5 + 0.5) * this.canvas.clientWidth, y: (-v.y * 0.5 + 0.5) * this.canvas.clientHeight };
   }
 
   public render(arena: ArenaData, frame: FrameSnapshot, opts: RenderOptions): void {
@@ -1426,9 +1396,10 @@ export class ArenaRenderer3D {
       const dropped = !p.alive && !stillDropping;
       const own = this.gameChars.get(p.id)?.char;
       if (own && dropped && !own.dead) own.die('gone', null, p.facing, this.mapTurn);
-      const isOwn = this.poseGameChar(p, charKey, charDt, slot < activeCount && !(p.disguised && !p.falling), opts.winnerId != null && opts.winnerId === p.id);
-      if (slot < activeCount && !p.disguised) this.actorEffects(p, charDt);
-      if (slot >= activeCount || dropped) {
+      const absent = slot >= activeCount || !!opts.hidden?.has(slot);
+      const isOwn = this.poseGameChar(p, charKey, charDt, !absent && !(p.disguised && !p.falling), opts.winnerId != null && opts.winnerId === p.id);
+      if (!absent && !p.disguised) this.actorEffects(p, charDt);
+      if (absent || dropped) {
         rig.root.visible = false;
         this.showDisguise(p, false);
         continue;
@@ -1719,14 +1690,13 @@ export class ArenaRenderer3D {
     const covered = this.stillLoading();
     const placed = !covered && (this.look?.drawDepth(this.renderer, this.scene, this.camera) ?? false);
     if (covered) {
-      this.renderer.setClearColor(0x041f32); // the colour of the game's own wipe between maps
+      this.renderer.setClearColor(0x2c333b); // the colour of the game's own wipe between maps
       this.renderer.clear();
     } else {
       this.scene.matrixWorldAutoUpdate = !placed; // drawDepth has just done it
       this.renderer.render(this.scene, this.camera);
       this.scene.matrixWorldAutoUpdate = true;
     }
-    this.updateIris(opts.winnerId ?? null);
   }
 
   private updateRibbonGeometry(mesh: THREE.Mesh, pts: THREE.Vector3[], maxHalfW: number): void {

@@ -20,7 +20,10 @@ export class HumanInput {
   discs = 1;
   boxRotDeg = 0;
 
-  constructor(private send: (action: number[]) => void) {}
+  private padThrow = false;
+
+  /** `press`: a controller button that also works the screens between rounds; true for the one that skips ahead. */
+  constructor(private send: (action: number[]) => void, private press: (skip: boolean) => void = () => {}) {}
 
   private onDown = (e: KeyboardEvent): void => {
     const t = e.target as HTMLElement | null;
@@ -77,6 +80,9 @@ export class HumanInput {
   private pump(): void {
     const now = performance.now();
     const gp = this.pad.poll();
+    if (gp.restartPressed) this.press(true);
+    if (gp.throwHold && !this.padThrow) this.press(false);
+    this.padThrow = gp.throwHold;
     const k = (...c: string[]): boolean => c.some((x) => this.keys.has(x));
     let sx = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
     let sy = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0);

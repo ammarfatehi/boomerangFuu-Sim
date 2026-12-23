@@ -110,6 +110,14 @@ export function setCharacterLights(lights: { dir: readonly number[]; color: read
 }
 setCharacterLights(null);
 
+/** Runs `draw` with the map's light as it falls on a character shown on a screen, not standing on the ground. */
+export function lightScreen(draw: () => void): void {
+  const kept = LIGHT.dir.value.map((d) => d.clone());
+  for (const d of LIGHT.dir.value) d.set(d.x, -d.z, d.y);
+  draw();
+  LIGHT.dir.value.forEach((d, i) => d.copy(kept[i]));
+}
+
 const VERT = /* glsl */ `
 #include <common>
 #include <skinning_pars_vertex>
@@ -298,6 +306,7 @@ const STATES: Record<string, State> = {
   DeathSliced: { clip: 'DeathSliced', speed: 1 },
   DeathBurnt: { clip: 'DeathBurnt', speed: 1 },
   Appear: { clip: 'Appear', speed: 1, exit: 0.9, to: 'idle', dur: 0.1, rel: true },
+  Hero: { clip: 'Hero', speed: 1, exit: 0.9, to: 'idle', dur: 0.1, rel: true },
 };
 
 class Animator {
@@ -430,7 +439,7 @@ class Animator {
 // -------------------------------------------------------------------------------------------------- character
 
 /** FacialExpression.cs */
-const FACE = { content: 0, aggressive: 1, panic: 2, hurt: 3, bamboozled: 4, focus: 5, happy: 6, worried: 7, retrieving: 8, dead: 9 };
+const FACE = { content: 0, aggressive: 1, panic: 2, hurt: 3, bamboozled: 4, focus: 5, happy: 6, worried: 7, retrieving: 8, dead: 9, sad: 10, blinkSad: 12 };
 
 interface Flying {
   def: Slice; node: THREE.Object3D; debris: THREE.Object3D; home: THREE.Object3D; rest: THREE.Matrix4; debrisRest: THREE.Matrix4;
@@ -963,6 +972,48 @@ export class GameCharacter {
     }
   }
   private under = false;
+
+  // ------------------------------------------------------------------------------- on a screen (CharacterMode.UI)
+
+  /** Stands on a screen seen by a camera without perspective: 1 = 1 unit of the character, y up, z towards the viewer. */
+  onScreen(): void {
+    for (const m of this.meshOf.values()) for (const c of m.children) if (this.silhouettes.includes((c as THREE.Mesh).material as THREE.ShaderMaterial)) c.visible = false;
+    this.setDiscs(0);
+    this.mirror.matrixAutoUpdate = false;
+    this.mirror.matrix.makeScale(1, 1, -1);
+    this.body.position.set(0, 0, 0);
+    // Quaternion.Euler(80, 0, 90): Unity turns about z, then x
+    this.body.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), (80 * Math.PI) / 180)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2));
+    this.body.scale.setScalar(1);
+    this.body.add(this.shadow);
+    this.shadow.material = new THREE.ShaderMaterial({ // the multiplying one needs ground beneath it
+      uniforms: { map: { value: texture(this.pack.doc.materials[this.pack.doc.shared.ShadowCircle]?.tex._MainTex) } },
+      vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform sampler2D map; varying vec2 v; void main() { vec4 t = texture2D(map, v); gl_FragColor = vec4(0.0, 0.0, 0.0, (1.0 - t.r) * t.a); }',
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    });
+    this.anim.time = Math.random() * 0.99;
+  }
+  private mood: 'content' | 'happy' | 'sad' = 'content';
+
+  feel(mood: 'content' | 'happy' | 'sad', hero = false): void {
+    this.mood = mood;
+    this.faceT = 0;
+    if (hero) this.anim.go('Hero', 0.1);
+  }
+
+  updateOnScreen(dt: number): void {
+    const blink = (this.faceT -= dt) <= 0 && this.mood !== 'happy' && this.faceNow === FACE[this.mood] && Math.random() < 1 - Math.pow(1 - 0.002, dt * 60);
+    if (blink) this.faceT = 0.07 + Math.random() * 0.03;
+    if (blink || this.faceT <= 0) this.setFace(blink ? (this.mood === 'sad' ? FACE.blinkSad : this.pack.doc.faces.blinkFace) : FACE[this.mood]);
+    this.anim.update(dt);
+    this.anim.apply();
+    const { shadow_offset: so, shadow_scale } = this.pack.doc;
+    this.shadow.scale.setScalar(1.5 * shadow_scale);
+    this.shadow.position.set(so[0], so[1], -0.03);
+    this.root.updateMatrixWorld(true);
+  }
 
   /** Footsteps taken since the last call. */
   takeSteps(): number {

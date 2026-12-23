@@ -111,7 +111,7 @@ export class GameSound implements Speaker {
       this.out.connect(this.ctx.destination);
       // what every round needs first, the rest after it, so that nothing is late the first time it is heard
       const names = Object.keys(this.pack.events);
-      const first = (n: string): number => (/^combat|^death/.test(n) ? 0 : /^environment|^wall/.test(n) ? 1 : /^atmos/.test(n) ? 3 : 2);
+      const first = (n: string): number => (/^combat|^death|^ui/.test(n) ? 0 : /^environment|^wall/.test(n) ? 1 : /^atmos|^music/.test(n) ? 3 : 2);
       const queue = names.sort((a, b) => first(a) - first(b));
       const next = async (): Promise<void> => {
         for (let n = queue.shift(); n; n = queue.shift()) if (!n.startsWith('atmos')) await this.load(this.pack!.events[n].file);
@@ -202,6 +202,44 @@ export class GameSound implements Speaker {
     }
     this.voices.add(v);
     source.start(this.ctx.currentTime + (cue.delay ?? 0));
+  }
+
+  /** A sound of the screens between rounds: in stereo as it is, wherever the camera looks. Returns how to fade it out. */
+  screen(event: string, value?: number): () => void {
+    const info = this.pack?.events[event];
+    if (!info || !this.ctx || this.off || this.ctx.state !== 'running' || document.hidden) return () => {};
+    const list = this.choose(info, { x: 0, y: 0, value });
+    const clip = list[Math.floor(Math.random() * list.length)];
+    const buffer = this.buffer(info, clip, 2);
+    if (!buffer) return () => {};
+    if (info.most) for (const s of [...this.screenVoices].filter((o) => o.event === event).slice(0, -info.most + 1 || undefined)) s.end(0.03);
+    const ctx = this.ctx;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.value = clip.gain;
+    source.connect(gain).connect(this.out!);
+    const voice = {
+      event,
+      end: (s: number): void => {
+        gain.gain.setTargetAtTime(0, ctx.currentTime, s / 3);
+        source.stop(ctx.currentTime + s * 2);
+        this.screenVoices.delete(voice);
+      },
+    };
+    source.onended = () => {
+      this.screenVoices.delete(voice);
+      gain.disconnect();
+    };
+    this.screenVoices.add(voice);
+    source.start();
+    return () => { if (this.screenVoices.has(voice)) voice.end(0.15); };
+  }
+  private screenVoices = new Set<{ event: string; end: (s: number) => void }>();
+
+  /** Leaving the screens: whatever still rings fades. */
+  quietScreens(): void {
+    for (const v of [...this.screenVoices]) v.end(0.3);
   }
 
   loop(key: string, event: string, cue: Cue | null): void {
