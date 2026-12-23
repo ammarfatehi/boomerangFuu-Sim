@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { letGo } from './keepPrograms';
 import type { ArenaData, ArenaShape } from './types';
 import { getShapeCenterAndSize } from './meshes3d';
 
@@ -50,6 +51,7 @@ interface Pack {
   groups: PackGroup[];
 }
 
+THREE.Cache.enabled = true; // maps share many pictures; reloading the page still fetches them anew
 let busy = false;
 THREE.DefaultLoadingManager.onStart = () => { busy = true; };
 THREE.DefaultLoadingManager.onLoad = () => { busy = false; };
@@ -917,7 +919,7 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
       return true;
     },
     dispose() {
-      owned.forEach((o) => o.dispose());
+      owned.forEach((o) => (o instanceof THREE.Material ? letGo(o) : o.dispose()));
       target?.depthTexture?.dispose();
       target?.dispose();
     },

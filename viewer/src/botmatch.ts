@@ -23,6 +23,8 @@ export interface BotMatchHost {
   onRoundInit(arena: ArenaData, frame: FrameSnapshot): void;
   onFrame(frame: FrameSnapshot): void;
   toast(msg: string, ms?: number): void;
+  /** Is the map's art still loading? */
+  covered(): boolean;
 }
 
 // Dark-mode categorical slots 1-6 of the validated default palette (dataviz skill), checked against
@@ -581,7 +583,10 @@ export class BotMatchController {
       this.wipeEl.classList.add('hidden');
       return; // the real game runs its own intro; we just mirror ticks
     }
-    // iris opens from the centre
+    // iris opens from the centre, once there is something to see
+    do await sleep(50);
+    while (tok === this.seqToken && this.host.covered());
+    if (tok !== this.seqToken) return;
     await this.wipe('open');
     if (tok !== this.seqToken) return;
     // spawn one at a time, score leader first

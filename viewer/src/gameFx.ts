@@ -6,6 +6,7 @@
  * particle of all effects that share a material and a shape is drawn in one go.
  */
 import * as THREE from 'three';
+import { letGo } from './keepPrograms';
 
 type Num = number | { r: [number, number] } | { c: number[]; d?: number[] };
 type RGBA = number[];
@@ -778,7 +779,7 @@ export class GameFx {
       b.mesh.geometry.dispose();
       b.mesh.dispose();
       b.geo.dispose();
-      b.mat.dispose();
+      letGo(b.mat);
     }
     this.quad.dispose();
     this.batches.clear();

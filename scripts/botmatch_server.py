@@ -31,6 +31,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.live_pace import Pace, settle_memory
+
 LIVE_DELAY_TICKS = 1
 
 
@@ -160,11 +162,6 @@ class _Inbox:
         self._task.cancel()
 
 
-async def _precise_sleep(seconds: float) -> None:
-    """asyncio.sleep wakes in ~15.6 ms steps on Windows; time.sleep on a thread is precise."""
-    await asyncio.to_thread(time.sleep, seconds)
-
-
 # ---------------------------------------------------------------------------- shared game history
 _SAVE_POOL = cf.ThreadPoolExecutor(max_workers=1, thread_name_prefix="botmatch-save")
 PLAYED_DIR = REPO_ROOT / "replays" / "played"  # same folder + history.jsonl as the live playtest
@@ -278,17 +275,23 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                                                    "powerup_match": powerup_match})
             kills_at_start = list(kills)
             map_info = env.get_map_info()
-            for a in agents:
-                if a is None:
-                    continue
-                _reset_agent(a, rng.randrange(2**31))
-                call_round_start(a, map_info)
+            seeds = [rng.randrange(2**31) for _ in agents]
+
+            def get_ready(seeds: list[int] = seeds, map_info: Any = map_info) -> None:
+                for a, sd in zip(agents, seeds, strict=True):
+                    if a is not None:
+                        _reset_agent(a, sd)
+                        call_round_start(a, map_info)
+                settle_memory("bots " + " ".join(sorted(set(cfg["players"]))))
+
             leader = max(range(n), key=lambda i: scores[i]) if max(scores) > 0 else None
             await send({"type": "round_init", "round": round_no, "arena": env.get_arena_dict(),
                         "frame": env.get_snapshot(), "scores": scores, "names": cfg["names"],
                         "score_goal": cfg["score_goal"], "leader": leader, "backend": "sim",
                         "tiebreaker": score.tiebreaker})
+            ready = asyncio.create_task(asyncio.to_thread(get_ready))  # while the page opens on the new map
             m = await inbox.wait_for("go")
+            await ready
             if m is None or m.get("type") in ("stop", "start"):
                 return m
 
@@ -296,8 +299,7 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
             elim: list[int] = []
             winner: int | None = None
             match_decided = False
-            tick_dt = 1 / 60
-            next_t = time.perf_counter()
+            pace = Pace()
             ticks = 0
             while env.agents and ticks < 60 * 90:
                 ctl = inbox.poll()
@@ -314,8 +316,7 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                     if aid not in env.agents:
                         continue
                     if a is None:
-                        actions[aid] = np.asarray(inbox.human_action(), dtype=np.float32)
-                        continue
+                        continue  # read last, below
                     o = obs[aid]
                     v = agent_obs_version(a)
                     if v != 1:
@@ -324,6 +325,10 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                     if map_state is not None and wants_map_state(a):
                         a.observe_map(map_state)
                     actions[aid] = _clean_action(a.act(np.asarray(o, dtype=np.float32)))
+                await pace.next()
+                for s, a in enumerate(agents):
+                    if a is None and f"player_{s}" in env.agents:
+                        actions[f"player_{s}"] = np.asarray(inbox.human_action(), dtype=np.float32)
                 obs, _, terms, truncs, infos = env.step(actions)
                 ticks += 1
                 snap = env.get_snapshot()
@@ -347,13 +352,6 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                 await send({"type": "frame", "frame": snap})
                 if done or match_decided:
                     break
-                next_t += tick_dt
-                delay = next_t - time.perf_counter()
-                if delay > 0:
-                    await _precise_sleep(delay)
-                else:
-                    next_t = max(next_t, time.perf_counter() - 0.05)  # catch up if only a little late
-                    await asyncio.sleep(0)
             survivors = [i for i in range(n) if alive[i]]
             if winner is None and len(survivors) == 1:
                 winner = survivors[0]

@@ -8,6 +8,7 @@
  * into the viewer's frame. It is a reflection, which three.js handles by swapping front and back faces.
  */
 import * as THREE from 'three';
+import { letGo } from './keepPrograms';
 import { AMBIENT_GLSL, twin, UNDER_WATER } from './gameLook';
 import type { PlayerSnapshot } from './types';
 
@@ -982,7 +983,7 @@ export class GameCharacter {
   dispose(): void {
     this.root.removeFromParent();
     this.root.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
-    for (const m of [...this.materials, ...this.skinned, ...this.discMats, ...this.silhouettes]) m.dispose();
+    for (const m of [...this.materials, ...this.skinned, ...this.discMats, ...this.silhouettes]) letGo(m);
     this.face?.dispose();
     (this.shadow.material as THREE.Material).dispose();
   }

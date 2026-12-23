@@ -254,6 +254,7 @@ class SpectatorApp {
           this.ingestFeedEvents(frame);
         },
         toast: (msg, ms) => this.showToast(msg, ms),
+        covered: () => this.renderer.covered,
       },
       document.getElementById('canvas-wrap') as HTMLElement,
       document.querySelector('aside.sidebar') as HTMLElement,
@@ -909,6 +910,7 @@ class SpectatorApp {
   }
 
   private loop = (now: number): void => {
+    requestAnimationFrame(this.loop); // first, so that an error in one picture does not stop all the others
     const dt = Math.min(0.1, (now - this.lastRafTime) / 1000);
     this.lastRafTime = now;
 
@@ -968,13 +970,13 @@ class SpectatorApp {
         winnerId: this.liveWinner,
       });
       const renderEnd = performance.now();
+      if (!this.renderer.covered && this.playtest.ready()) this.clock.reset();
       this.playtest.noteRendered(renderEnd);
       this.updatePerfHud(now, renderEnd - renderStart);
       this.updateHud(this.liveArena, this.liveFrame, 60, this.liveActivePlayers);
     }
 
     this.renderFeedDom();
-    requestAnimationFrame(this.loop);
   };
 }
 

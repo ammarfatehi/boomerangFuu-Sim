@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { keepProgramsOf, letGo } from './keepPrograms';
 import { getCharacterDef } from './characterCatalog';
 import { GameFx, loadGameFx, type FxHandle } from './gameFx';
 import { characterTextures, GameCharacter, loadGameCharacter, setCharacterLights } from './gameCharacter';
@@ -227,6 +228,7 @@ export class ArenaRenderer3D {
       powerPreference: 'high-performance',
     });
     this.renderer.debug.checkShaderErrors = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV; // asking costs time
+    keepProgramsOf(this.renderer);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.localClippingEnabled = true; // sliced-death halves (anim/deaths.ts)
@@ -659,7 +661,12 @@ export class ArenaRenderer3D {
     char.die(kind, from, this.fighters.get(vid)?.root.rotation.y ?? 0, this.mapTurn);
   }
 
-  /** A new map stays covered until its art is there (4 s at most), so that no half-loaded picture shows. */
+  /** Is the map still covered? Its match should wait (at most as long as `holdUntil` allows). */
+  public get covered(): boolean {
+    return this.holdUntil > 0;
+  }
+
+  /** A new map stays covered until its art is there (10 s at most), so that no half-loaded picture shows. */
   private stillLoading(): boolean {
     if (!this.holdUntil) return false;
     const wait = this.lookPending || texturesLoading() || [...this.gameChars.values()].some((c) => c.pending);
@@ -672,7 +679,13 @@ export class ArenaRenderer3D {
     const hidden: THREE.Object3D[] = []; // e.g. the face a character gets when it dies
     for (const c of this.gameChars.values()) c.char?.root.traverse((o) => { if (!o.visible) hidden.push(o); });
     for (const o of hidden) o.visible = true;
+    this.renderer.compile(this.scene, this.camera); // asks for all programs at once: they are compiled side by side
+    // whoever falls into the water is drawn into its depth picture too, which takes programs of its own
+    const dry: THREE.Object3D[] = [];
+    for (const c of this.gameChars.values()) c.char?.root.traverse((o) => { if (!o.layers.isEnabled(UNDER_WATER)) dry.push(o); });
+    for (const o of dry) o.layers.enable(UNDER_WATER);
     this.look?.drawDepth(this.renderer, this.scene, this.camera);
+    for (const o of dry) o.layers.disable(UNDER_WATER);
     this.renderer.render(this.scene, this.camera);
     for (const o of hidden) o.visible = false;
     this.keepers!.visible = false;
@@ -683,7 +696,7 @@ export class ArenaRenderer3D {
   private setKeepers(fx: THREE.Group): void {
     if (this.keepers) {
       this.scene.remove(this.keepers);
-      this.keepers.traverse((o) => { if (o instanceof THREE.Mesh) { (o.material as THREE.Material).dispose(); o.geometry.dispose(); } });
+      this.keepers.traverse((o) => { if (o instanceof THREE.Mesh) { letGo(o.material as THREE.Material); o.geometry.dispose(); } });
     }
     const map = new THREE.DataTexture(new Uint8Array(4), 1, 1);
     map.needsUpdate = true;
@@ -1136,7 +1149,7 @@ export class ArenaRenderer3D {
     this.dirLight.shadow.camera.bottom = -halfExt;
     this.dirLight.shadow.camera.updateProjectionMatrix();
 
-    this.holdUntil = performance.now() + 4000;
+    this.holdUntil = performance.now() + 10000;
     this.lookPending = true;
     void loadGameLook(arena).then((look) => {
       if (!look && this.loadedArenaKey === key) this.lookPending = false;
@@ -1703,8 +1716,9 @@ export class ArenaRenderer3D {
       }
       this.look.poseBoundary(boundary && sdRect ? sdRect : null, alert, propDt);
     }
-    const placed = this.look?.drawDepth(this.renderer, this.scene, this.camera) ?? false;
-    if (this.stillLoading()) {
+    const covered = this.stillLoading();
+    const placed = !covered && (this.look?.drawDepth(this.renderer, this.scene, this.camera) ?? false);
+    if (covered) {
       this.renderer.setClearColor(0x041f32); // the colour of the game's own wipe between maps
       this.renderer.clear();
     } else {

@@ -197,7 +197,7 @@ export class PlaytestClient {
       `${proto}//${host}/ws/playtest?arena=${encodeURIComponent(arenaId)}` +
       `&bot_mode=${encodeURIComponent(botMode)}` +
       (this.botModel ? `&bot_model=${encodeURIComponent(this.botModel)}` : '') +
-      `&powerups_enabled=${powerupsEnabled ? '1' : '0'}`;
+      `&powerups_enabled=${powerupsEnabled ? '1' : '0'}&wait=1`;
 
     this.cb.onStatus('connecting', 'Connecting...');
     const ws = new WebSocket(wsUrl);
@@ -272,6 +272,7 @@ export class PlaytestClient {
           );
           if (msg.bot_models) this.cb.onModels?.(msg.bot_models, msg.bot_model ?? '');
           if (msg.bot_model) this.botModel = msg.bot_model;
+          this.waiting = true;
           this.cb.onInit(msg.arena, msg.frame, activePlayers, resolvedMode, resolvedPowerups);
           // Re-send any held keys rotated for the new arena's box_rot_deg immediately
           this.pumpInput();
@@ -561,6 +562,15 @@ export class PlaytestClient {
         }),
       );
     }
+  }
+
+  private waiting = false;
+  /** The map is on show: the server may start the match it is holding. True the first time after a new match. */
+  public ready(): boolean {
+    if (!this.waiting || this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.waiting = false;
+    this.ws.send('{"type":"ready"}');
+    return true;
   }
 
   /** Call right after rendering a frame. */
