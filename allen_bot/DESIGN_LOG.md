@@ -1377,3 +1377,20 @@ Four problems were found late: inputs that nobody used (four full runs), a pract
 - **So D124's second "why" is weaker than written there.** IR practised against an opponent that recalled 16-19% of the time. "Practice against a recalling opponent does not carry over to Self-play A" is not shown yet. FI_s0, FI_s1 run with the old thrower too; they still answer whether inputs from birth are used and pay.
 
 **Proof on a real launch:** the run that failed this morning (IN_s1's start and pool, recall inputs added to a grown net) was started again with 3M steps. The checks before it took under 100 s, real-match gate included. It was stopped at 1.1M: blanking the inputs changed .06% of the movement choices.
+
+## D127 (2026-12-23): replayed deaths help only together with the forced presses
+**D122's open question.** HR_s1, HR_s3 = HP without the 3% forced presses (deaths replayed, nothing forced). 480 rounds per unseen bot and mode over two sets:
+
+| | unseen, first set | unseen, second set | average | trained-on |
+|---|---|---|---|---|
+| ABc_s1, _s3 (control) | .356, .411 | .360, .423 | .388 | .837, .855 |
+| HR_s1, _s3 (replays only) | .360, .403 | .369, .417 | **.388: 0** | .844, .874 |
+| HP_s1, _s3 (replays + presses) | .409, .433 | .412, .427 | **.421: +.033** | .820, .859 |
+
+- **Cause check** (`dashhist.py`, same frozen moments): without presses the buttons stay dead. Dash at any time below 1 in 10,000: HR 89%, 96% (control 97%, 95%; HP 41%, 40%). Slash at a deadly disc: HR 100%, 99% (control 99%, 99%; HP 33%, 15%).
+- So seeing the moment more often teaches nothing when the net never tries the other answer. This is the same story as D117. It is also not enough that the buttons are alive: the floor on the whole game (PM, D122) revived them too and did not pay. What pays is trying things in the seconds before a death.
+- HP stays in the recipe as one piece. Two seeds, a margin close to the noise (±.018 from rounds), so "helps a little".
+- The buttons of the taught nets are dead as well: TK dash 88-89%, slash 91-97%. So HP has something to add there.
+**Runs** (`g9.sh`): **TP_s0, TP_s1** = TK_s0, TK_s1 (D125: pull stays at .2) + HP's replays and presses. Controls: TK_s0, TK_s1. The two changes that passed, put together.
+- **Bar, set before the runs:** the usual one (unseen more than .03 above, trained-on at most .05 below), unseen judged on both sets of rounds. Cause check: slash at a deadly disc no longer below 1 in 10,000 in most moments.
+- **What could go wrong:** the teacher never presses there either, so the pull may undo what the presses teach. Then TP is level with TK and its buttons are dead again.
