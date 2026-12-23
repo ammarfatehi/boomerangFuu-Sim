@@ -879,3 +879,21 @@ SAMEJc gains on the pool, Ammar and Juker but scores .05 vs Self-play A (weaker 
 L2_s0 = LG_s0 + 15M with three hunters (EXP_s0, EXD_s0, EXL_s0 at .4 / .4 / 1.2). Control L2c_s0 = LG_s0 + 15M with EXP_s0 alone at weight 2: same total hunter share and seed, only the variety differs.
 Then a new hunter gets 5M against each. EXL_s1 (made against LG_s1) is never trained on and serves as the unseen hunter.
 **Decided beforehand:** rounds of hunters work if the new hunter ends <= .75 against L2_s0 and at least .10 lower than against L2c_s0, with the field not more than .03 below the control. Otherwise stop adding hunters this way.
+- **D103 second seed, and a correction.** Field: LG_s1 .502 / .498, SAMEJd_s1 (control) **.523 / .526** (.94 .76 .59 .23 .10). Over both seeds: control .497, league .491. The hunter gives no field gain.
+  New hunters reach .96 against either. "The field stays at ~.47, plain training only fits the pool" (above) was one seed and does not hold: SAMEJc .467 -> SAMEJd .469 / SAMEJd_s1 .525.
+- **D104 result: stop adding hunters this way.**
+
+  | | field | new hunter after 5M | vs EXP_s1 / EXL_s1 (unseen) |
+  |---|---|---|---|
+  | L2_s0 (three hunters) | .525 / .532 | .92 (needed <= .75) | .62 / .29 |
+  | L2c_s0 (one hunter) | .517 / .526 | .91 | .60 / .14 |
+
+  Variety helps a little against an unseen hunter (.29 vs .14, one seed); a hunter made for the net wins as often as before. Hunters get stronger with every round (.76 .79, then .86-.96, then .91-.92 after 5M).
+- **Why:** not predictability. L2_s0 sampling at temperature 1 / 1.5 / 2.5 wins .06 / .11 / .11 against its hunter. The later hunters rush: 3.7-3.9 s rounds, 55-75% slash kills, and L2_s0 gets off 0.06
+  throws per round (1.08 vs Mick). ANALYSIS: a fixed net always leaves something open that 5M of focused training finds, so exploitability is a poor target here; the field score is what counts.
+- Best nets by field: L2_s0 .529, SAMEJd_s1 .525, L2c_s0 .522. All within noise of each other. Training longer still adds ~.03 per 15M (SAMEJc .467, 15M later .494 over four nets, 30M later .525 over two).
+
+## D105 (2026-12-22): is another network better once it does not have to start over?
+D102 showed one teacher moves skill into a fresh net in ~5M. Attention lost before (D89), but always from scratch, where it learns slower. Now every net gets the same teacher (SAMEJd_s1), 15M, seed 81:
+TNplain_s0 (same shape), TNattn_s0 (`--attn 1`), TNwide_s0 (`--arch 512 128 256 2`). SAMEJe_s1 = the teacher itself + 15M.
+**Decided beforehand:** a shape earns a second seed if its field mean is > .03 above TNplain_s0; otherwise that shape is closed.
