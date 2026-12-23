@@ -1181,3 +1181,26 @@ Gains sit in the last 1.3 s before the death; from further back forced presses a
 - **Runs:** HP_s3, HP_s1 (AB_s3, AB_s1 + 15M, 30% of rounds restarted, deaths only, 3%). Controls ABc_s3 .411 / .855, ABc_s1 .356 / .837. Bar: unseen > .03 above on average, trained-on at most .05 below.
 - **If it passes:** the same without forced presses (`g3.sh hr`), to see whether the restarts or the presses did it. **If it fails:** compare `mid/win_death` over training and `dashhist.py`: replays won more but not full rounds = it does not carry over; replays not won more = the presses do not teach.
 - **Known weak spot:** a moment is dropped after 4 straight losses, so about a third of the deaths won 1 time in 4 go unlearned.
+
+## D119 (2026-12-23): the net sees its own throw button and who is recalling; and a throw output that switches the button (Allen's ideas)
+**Why.** Allen asked why D117's floor covers only dash and slash. It turns out the throw button is just as stuck in our long-trained nets (`throwstuck.py`; ABd_s0, ABc_s1, ABc_s3): the chance is below 1 in 10,000 in 94-97% of the moments it could start a throw, 84-90% for a recall.
+- **A floor on single presses does not help here.** A recall pulls nothing for the first .22 s and ends when the button is let go, and the net lets go at once after 95-100% of random presses (`holdlen.py`). ABd_s0 wins .822 as it plays; at least 1% on the whole button .703, on recalls only .793, recalls held .5 s 3% of the time .785 (each ±.022). Never recalling: .789.
+- **Whole random throws and recalls, held .1-.5 s, do rescue deaths** (`MOVES=1 escape.py`, 54 deaths each, 8 tries; standard error of a difference about 3-4 points):
+
+| Until the time of that death | wins vs aimbot | wins vs Juker |
+|---|---|---|
+| As it plays (again) | 36% | 38% |
+| Dash, slash 3% | 48% | 42% |
+| Throw or recall 3% | 39% | 41% |
+| Throw or recall 10% | 44% | 50% |
+| All of them 3% | 48% | 42% |
+
+- **The net was partly blind.** Its inputs had no held button, no "I am recalling", no "that enemy is recalling". It saw a held button only through the charge of a disc in hand.
+**Built.**
+- `--recall-feats` (`recall.py`, 39 inputs). Button: held, how long, pull strength, recalling, dead until let go. Per enemy: recalling, how long. Per disc: its owner is recalling it, its acceleration towards the owner. Older nets load with these at zero effect. Not for pool opponents, and not together with `--memory`.
+- Checked against the simulator's own flag: own recall 98% right and 99% found. The official input does not say that an enemy is recalling, so that one is inferred: disc out, none in hand, not steering (only drag slows them, exactly .667 per decision). Against real bots: Chiraag 85% right / 89% found, Self-play A 94% / 82%. A player who just stands there looks the same (65% right against random walkers).
+- `--throw-toggle`: the throw output says "switch the button" instead of "hold it". Dash and slash stay as they are: they are taps, so a toggle changes nothing. Starting odds 25% / 25%: a first version (2% / 10%) threw 13 times less than a hold net before any training (.5 against 6.5 a minute); this one charges as often (32%) and throws 3.9 a minute.
+- Tests (`test_recall.py`): toggle and hold play the identical game, numpy bot equals the net with both options, saved moments keep the button.
+**Runs.** Fresh nets against Mick, 5M steps, three maps, seeds 0-3: RI_s* = inputs, RT_s* = inputs and toggle. Control = ent3_s0..3 from D90: today's code repeats ent3_s0 number for number (first 12 updates), so they still count.
+- **Bar, set before the runs:** average win rate against Mick over the four seeds more than .05 above the control, same 400-round gate. RT is also compared with RI. Second reading, no bar: throws and real recalls a minute (`throwuse.py`; control 11-17 throws, 0-.4 recalls).
+- **What this cannot show:** whether the toggle keeps throws alive. In the 5M controls only 1-8% of the chances are below 1 in 10,000; the freeze comes later (ABd_s0: 83-89%). If the runs are level or better, the same nets go on for 15M on the mix and that is read there.
