@@ -1394,3 +1394,19 @@ Four problems were found late: inputs that nobody used (four full runs), a pract
 **Runs** (`g9.sh`): **TP_s0, TP_s1** = TK_s0, TK_s1 (D125: pull stays at .2) + HP's replays and presses. Controls: TK_s0, TK_s1. The two changes that passed, put together.
 - **Bar, set before the runs:** the usual one (unseen more than .03 above, trained-on at most .05 below), unseen judged on both sets of rounds. Cause check: slash at a deadly disc no longer below 1 in 10,000 in most moments.
 - **What could go wrong:** the teacher never presses there either, so the pull may undo what the presses teach. Then TP is level with TK and its buttons are dead again.
+
+## D128 (2026-12-23): recall inputs from birth are level too; knowing the own button is worth nothing at present
+**D124's result** (fresh nets, taught by ABc_s0, 15M; FI = TF + recall inputs + the old recalling thrower):
+
+| | unseen, first set | unseen, second set | average | trained-on |
+|---|---|---|---|---|
+| TF_s0, TF_s1 | .473, .440 | .480, .440 | .459 | .794, .768 |
+| FI_s0, FI_s1 | .439, .455 | .455, .471 | **.455: 0** | .739, .769 (**-.03**) |
+
+- **Fails the bar; level.** Cause check fails as well: blanking the button inputs moves .3% / .5% of the movement choices at the end (needed 1%; it was .7-.9% at 1M). ANALYSIS, medium confidence: the teacher does not have the inputs, so its pull teaches the net to ignore them.
+- **Is the information worth anything?** (`deadbtn.py`: same nets, but a dead button is let go for them; 600-900 decisions, 48 games at a time, two seeds.) The nets press a dead button in .1-4.6% of moments. Letting go for them: against the recalling thrower +.02, +.02 (TK), +.01, +.01 (FI); against Juker 0, -.02 (TK), -.01, -.03 (FI). On average 0 (±.03 or so). **So the own-button inputs cannot pay much now, however well they are learned.**
+- FI wastes the button about as much as TF (.8-1.0% against .1-3.9%): no clear effect there either.
+- FI does not beat the repaired recalling thrower more often than TF (.77, .78 against .79, .77). It practised against the old one, which hardly recalled (D126).
+- **The inputs stay in the recipe for fresh nets** (Allen: the net has to know). They cost nothing measurable. But they are not the reason we lose.
+**What is still open is the enemy's recall**, which is how Self-play A gets 80% of its kills on us. Fair test, now that the practice opponent works (`g10.sh`): **RK_s0, RK_s1** = TK_s0, TK_s1 (pull stays at .2) + recall inputs + the repaired thrower. Controls TK_s0, TK_s1.
+- **Bar, set before the runs:** the usual one, both sets of rounds. Expected if practice carries over: Self-play A up from .41, its share of kills with a recalled disc down from 80%. If RK beats the thrower more often and Self-play A no more often, then practising against one scripted recaller is a dead end.
