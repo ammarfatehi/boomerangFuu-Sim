@@ -1013,3 +1013,20 @@ Self-play A rarely spends its escapes first (21 of 157 throws), and our throws a
 - So the aimed thrower in training did what it should (more dodging), but only a little. ANALYSIS: Mick and Juker taught the net to wait for an opening and gave it no reason to dodge.
 **Next, decided now:** TH_s2 / TH_s3 = same as AB_s2 / AB_s3 (SAMEJc + 15M, seeds 51 / 52) with the aimed thrower at weight 6 instead of 2 (44% of the time instead of 21%).
 Better if, averaged over both pairs, the unseen mean is > .03 above AB and the trained-on bots at most .05 below. Cause check: the "did nothing" share of disc deaths (`hitby.py`) must fall.
+
+## D111 (2026-12-23): the aimed thrower joins the recipe; thrower + hunter gives the best net so far
+| Pair | unseen mean, aimbot / control | trained-on mean, aimbot / control |
+|---|---|---|
+| AB_s0 / SAMEJe_s1 | .385 / .276 (+.109) | .839 / .908 (-.069) |
+| AB_s1 / SAMEJe_s0 | .299 / .242 (+.057) | .863 / .825 (+.038) |
+| AB_s2 / SAMEJd | .281 / .276 (+.005) | .727 / .758 (-.031) |
+| AB_s3 / SAMEJd_s1 | .352 / .308 (+.044) | .780 / .849 (-.069) |
+| **Mean of 4** | **+.054** | **-.033** |
+
+- D109's rule (gain > .03, loss at most .05, averaged over four pairs) is met: **aimbot:1.0 is in.** The gain varies a lot by pair (+.005 to +.109), and Juker pays for it.
+- **ABH_s0** (AB_s0 + 15M with aimbot and hunter): unseen .440 (Ammar .59, Chiraag .41, Self-play A .32), trained .786. Best unseen score so far; its control ABc_s0 is still training, so not yet a result.
+- **What changed in ABH_s0** (`hitby.py`, 72 rounds per opponent): in deaths by Self-play A's disc it had done nothing in 49% (AB_s0 86%; AB_s2 84%, AB_s3 91%, controls SAMEJd 64%, SAMEJd_s1 72%).
+  It slashed in the last .5 s in 26% of them, where every other net was at 0-2%.
+- **D110 corrected:** holding the disc is not why we lose. SAMEJd threw 7.3 times a round at Self-play A and won 6%; ABH_s0 threw 0.9 times and won 40% (72 rounds). The "did nothing" share did not fall in AB_s2 / AB_s3
+  either (the two controls are lower, partly because they threw more), so the aimbot alone does not reliably teach defence.
+- **Next:** ABH_s1 vs ABc_s1 (from AB_s1, seed 92) and ABH_s0 on fresh rounds (seed 777001). The hunter joins the aimbot recipe if the unseen mean is > .03 above the control in both ABH pairs, trained-on at most .05 below on average.
