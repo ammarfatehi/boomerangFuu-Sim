@@ -29,7 +29,7 @@ from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
 from allen_bot.drills import zone_drill_jsons
 from allen_bot.features import PATH_START, TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_PATH
-from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, LABEL_DIM, arch_from_state_dict, critic_grid_of, is_oracle, joint_logp_entropy
+from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, LABEL_DIM, arch_from_state_dict, critic_grid_of, is_oracle, force_press, joint_logp_entropy
 from allen_bot.reward import RewardCfg
 from allen_bot.teachers import Teachers, teach_kl
 
@@ -123,6 +123,7 @@ def ppo_update(
     route_far: float = 6.0,
     route_throw_far: float = 0.0,
     b_temp: torch.Tensor | None = None,
+    b_press: torch.Tensor | None = None,
     b_decided: torch.Tensor | None = None,
     button_ent: float = 1.0,
     b_teach: torch.Tensor | None = None,
@@ -138,6 +139,7 @@ def ppo_update(
     adv_a = b_advantages.reshape(-1)[active]
     ret_a = b_returns.reshape(-1)[active]
     temp_a = b_temp.reshape(-1)[active] if b_temp is not None else None
+    press_a = b_press.reshape(-1)[active] if b_press is not None else None  # D118
     dec_a = b_decided.reshape(-1)[active] if b_decided is not None else None
     teach_a = b_teach.reshape(-1, b_teach.shape[-1])[active] if b_teach is not None else None  # D102
     teach_kls: list[torch.Tensor] = []
@@ -180,6 +182,8 @@ def ppo_update(
                 logits = policy.actor_logits(mb_obs, mb_priv)
                 if temp_a is not None:  # D87: same temperature as when these actions were sampled, so ratios start at 1
                     logits = [lg / temp_a[idx][:, None] for lg in logits]
+                if press_a is not None:
+                    logits = force_press(logits, press_a[idx])
                 dists = [torch.distributions.Categorical(logits=lg) for lg in logits]
                 new_logp, entropy = joint_logp_entropy(dists, mb_act, dec_a[idx] if dec_a is not None else None, button_ent)
 
@@ -509,6 +513,8 @@ def main() -> None:
                     help="D87: how long before a death those rounds start")
     ap.add_argument("--mid-temp", type=float, default=1.0,
                     help="D87: sampling temperature in rounds that start <= 1.25 s before a death, until the time of that death")
+    ap.add_argument("--mid-press", type=float, default=0.0, metavar="P",
+                    help="D118: in those same decisions (rounds restarted <= 1.25 s before a death) dash and slash keep at least chance P")
     ap.add_argument("--device", default=None, help="cuda / mps / cpu (default: best available)")
     ap.add_argument("--no-slash", action="store_true", help="throw-only specialist: the learner cannot slash")
     ap.add_argument("--sd-curriculum", type=float, nargs=3, default=None, metavar=("PROB", "LO_S", "HI_S"),
@@ -600,6 +606,7 @@ def main() -> None:
         mid_mix=tuple(args.mid_mix),
         mid_lag=tuple(args.mid_lag),
         mid_temp=args.mid_temp,
+        mid_press=args.mid_press,
         reverse=args.reverse,
         memory=args.memory,
         opp_label=args.opp_label,
@@ -738,6 +745,7 @@ def main() -> None:
     b_acts = torch.zeros((T, B, n_heads), dtype=torch.int64, device=device)
     b_decided = torch.ones((T, B), dtype=torch.bool, device=device) if policy.hold > 1 else None
     b_temp = torch.ones((T, B), dtype=torch.float32, device=device) if args.mid_starts > 0 and args.mid_temp != 1.0 else None
+    b_press = torch.zeros((T, B), dtype=torch.float32, device=device) if args.mid_starts > 0 and args.mid_press > 0 else None
     b_logp = torch.zeros((T, B), dtype=torch.float32, device=device)
     b_vals = torch.zeros((T, B), dtype=torch.float32, device=device)
     b_rews = torch.zeros((T, B), dtype=torch.float32, device=device)
@@ -831,6 +839,9 @@ def main() -> None:
                     if b_temp is not None:
                         b_temp.copy_(torch.from_numpy(roll["temp"]))
                     _ft = b_temp.reshape(T * B) if b_temp is not None else None
+                    if b_press is not None:
+                        b_press.copy_(torch.from_numpy(roll["press"]))
+                    _fr = b_press.reshape(T * B) if b_press is not None else None
                     if b_decided is not None:
                         b_decided.copy_(torch.from_numpy(roll["decided"]))
                     _fd = b_decided.reshape(T * B) if b_decided is not None else None
@@ -843,6 +854,7 @@ def main() -> None:
                         _, _lp[_i:_i + 16384], _, _vl[_i:_i + 16384] = policy.get_action_and_value(
                             _fo[_i:_i + 16384], action=_fa[_i:_i + 16384], priv=_fp[_i:_i + 16384] if _fp is not None else None,
                             temp=_ft[_i:_i + 16384] if _ft is not None else None,
+                            press=_fr[_i:_i + 16384] if _fr is not None else None,
                             decided=_fd[_i:_i + 16384] if _fd is not None else None)
                     for t in range(T):  # D68 post-death kill pay, same rule as the per-step path below
                         _m = b_masks[t]
@@ -866,7 +878,10 @@ def main() -> None:
                         priv_t = None
                     if b_temp is not None:
                         b_temp[t] = torch.as_tensor(env.decision_temp(), device=device)
-                    act_t, logp_t, _ent, val_t = policy.get_action_and_value(obs_t, priv=priv_t, temp=b_temp[t] if b_temp is not None else None)
+                    if b_press is not None:
+                        b_press[t] = torch.as_tensor(env.decision_press(), device=device)
+                    act_t, logp_t, _ent, val_t = policy.get_action_and_value(obs_t, priv=priv_t, temp=b_temp[t] if b_temp is not None else None,
+                                                                             press=b_press[t] if b_press is not None else None)
                     b_acts[t] = act_t
                     b_logp[t] = logp_t
                     b_vals[t] = val_t
@@ -933,6 +948,7 @@ def main() -> None:
                 b_masks,
                 b_priv=b_priv,
                 b_temp=b_temp,
+                b_press=b_press,
                 b_decided=b_decided,
                 update_epochs=args.update_epochs,
                 critic_extra_epochs=args.critic_extra_epochs,
@@ -988,6 +1004,8 @@ def main() -> None:
                 rec["opp/seconds"] = [round(float(x[:, 2].mean()) / 60, 1) if len(x) else None for x in _m]
             if recent_mid:
                 rec["mid/time_share"] = mid_ticks / max(all_ticks, 1)
+                if b_press is not None:  # D118
+                    rec["mid/press_share"] = float((b_press > 0).float().mean())
                 rec["mid/hot_share"] = float((b_temp != 1.0).float().mean()) if b_temp is not None else 0.0
                 if args.reverse:  # D98, per pool member: seconds before the kill practice starts at, and how often it gets the kill
                     _r = [[r for r in recent_mid if r["opp"] == k] for k in range(len(args.pool_ckpts))]

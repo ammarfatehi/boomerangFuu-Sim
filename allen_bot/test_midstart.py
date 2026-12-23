@@ -143,6 +143,42 @@ def test_temperature_is_applied_where_asked_and_stays_on_policy():
         env.close()
 
 
+def test_forced_presses_only_before_a_replayed_death_and_on_policy():
+    """D118: a net that never dashes or slashes does so in the marked decisions only, at about the forced chance, and the
+    update scores them the same way (unchanged weights: zero KL)."""
+    from allen_bot.parallel_env import ParallelAllenEnv
+    from allen_bot.train_ppo import ppo_update
+
+    kw = dict(learner_seats=1, active_players=2, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True,
+              mid_starts=0.9, mid_mix=(1.0, 0.0, 0.0), mid_lag=(0.5, 1.2), mid_press=0.1)
+    T, env = 300, ParallelAllenEnv(workers=2, num_envs=24, seed=5, **kw)
+    try:
+        torch.manual_seed(0)
+        pol = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim).eval()
+        with torch.no_grad():
+            for k in (2, 3):
+                pol.actor_heads[k].bias.copy_(torch.tensor([30.0, -30.0]))
+        env.setup_rollouts(T)
+        for _ in range(3):
+            roll, _t = env.rollout(pol.actor_state_dict())
+        f = {k: torch.from_numpy(np.array(roll[k][:T])) for k in ("obs", "priv", "act", "press", "mask")}
+        hot, act = roll["press"][:T] > 0, np.array(roll["act"][:T])
+        assert set(np.unique(roll["press"])) == {0.0, np.float32(0.1)} and 0.005 < hot.mean() < 0.7, hot.mean()
+        assert act[~hot][:, 2:].sum() == 0
+        assert 0.05 < act[hot][:, 2:].mean() < 0.15, act[hot][:, 2:].mean()
+        B = env.num_agents
+        flat = lambda x: x.reshape((T * B,) + tuple(x.shape[2:]))
+        with torch.no_grad():
+            _, lp, _, v = pol.get_action_and_value(flat(f["obs"]), action=flat(f["act"]), priv=flat(f["priv"]), press=flat(f["press"]))
+        opts = lambda: (torch.optim.SGD(pol.actor_parameters(), lr=0.0), torch.optim.SGD(pol.critic_parameters(), lr=0.0))
+        run = lambda p: ppo_update(pol, *opts(), f["obs"], f["act"], lp.reshape(T, B), torch.randn(T, B), v.reshape(T, B), f["mask"],
+                                   b_priv=f["priv"], update_epochs=1, critic_extra_epochs=0, b_press=p)["approx_kl"]
+        assert abs(run(f["press"])) < 1e-6
+        assert run(None) > 1e-4, "ignoring the forced presses must show up as KL"
+    finally:
+        env.close()
+
+
 def test_death_starts_respect_the_lag_window():
     env = _env("mickbot", 24, mid_starts=0.5, mid_lag=(1.0, 2.0))
     rng = np.random.default_rng(1)

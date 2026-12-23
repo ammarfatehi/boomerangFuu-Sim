@@ -43,7 +43,7 @@ def _rows(obj, m: int, skip=()) -> dict[str, np.ndarray]:
 
 class MidStarts:
     def __init__(self, env, share: float, mix=(0.5, 0.2, 0.3), every: int = 3, seconds: float | None = None, cap: int = 256, seed: int = 0,
-                 death_lag: tuple[float, float] = LAG_S["death"], temp: float = 1.0, temp_lag: float = 1.25) -> None:
+                 death_lag: tuple[float, float] = LAG_S["death"], temp: float = 1.0, temp_lag: float = 1.25, press: float = 0.0) -> None:
         if env.L != 1:
             raise ValueError("mid-round starts support one learner seat per match")
         self.env, self.share = env, float(share)
@@ -56,7 +56,8 @@ class MidStarts:
         # (36% -> 44% at 1 s) and none from 2 - 3 s, where it only costs kills. The update uses the same temperature
         # (train_ppo), so it stays on-policy.
         self.temp, self.temp_lag = float(temp), float(temp_lag)
-        self.hot = np.zeros(env.N, np.int64)  # decisions left at that temperature
+        self.press = float(press)  # D118: forced minimum chance of dash and slash in those same decisions
+        self.hot = np.zeros(env.N, np.int64)  # decisions left with that extra exploration
         self.dt = env.frame_skip / 60.0
         self.ring: deque = deque(maxlen=int(np.ceil(seconds / self.dt / self.every)) + 1)
         self.buf: dict[str, list[dict]] = {k: [] for k in KINDS}
@@ -171,7 +172,7 @@ class MidStarts:
                 if m is not None:
                     self.restore(int(e), m)
                     self.cur[e], out[e] = m, True
-                    if self.temp != 1.0 and m["kind"] == "death" and m["lag"] <= self.temp_lag:
+                    if (self.temp != 1.0 or self.press > 0) and m["kind"] == "death" and m["lag"] <= self.temp_lag:
                         self.hot[e] = int(round(m["lag"] / self.dt))
         if self.share <= 0.0:  # switched off for now (--mid-window): no copies either
             self.want_after[:] = False

@@ -1161,3 +1161,23 @@ ABc_s3 at the same step) to .22 and did not recover between 1M and 2M; the chanc
 Outside the bounds only gradients that lead back in are passed on, so a dead button returns if pressing pays and stays dead if not (`test_press_min.py`), and the score cannot run off further. The barrier code is removed.
 - **Runs:** PM_s3, PM_s1 (AB_s3, AB_s1 + 15M; controls ABc_s3 .411 / .855 and ABc_s1 .356 / .837). Same bar as D115. Early check at 3M: win rate in training within .1 of the control, and the dash and slash scores at deadly discs move up.
 - **Open doubt:** scores start at -20 to -60 there and must climb to about -6 before play changes; rare tries may be too slow for that. If so, the place for it is a fresh net, whose scores never got that far.
+
+## D118 (2026-12-23): replay the seconds before a death, now with forced dashes and slashes (Allen's idea)
+D87 already restarted rounds from before a death, and hot_s1 added temperature 1.5 there: no gain, on fresh nets against Mick. Temperature cannot help our present nets: it divides a dash score of -60 to -40, still never (D115).
+**Check first (`escape.py`, ABd_s0, 36 deaths each against aimbot and Juker, restarted .3-2 s before, 8 tries per setting, the setting on until the time of the death):**
+
+| Until the time of that death | wins vs aimbot | wins vs Juker | deaths never won as it plays (8 and 7 of 36): wins per try |
+|---|---|---|---|
+| As it plays | 38% | 36% | 0% / 0% (by selection) |
+| Temperature 1.5 | 40% | 35% | 8% / 0% |
+| Temperature 3 | 44% | 39% | 13% / 2% |
+| Dash and slash at least 1% | 45% | 32% | 9% / 9% |
+| **at least 3%** | **51%** | **41%** | 27% / 25% |
+| at least 10% | 53% | 39% | 45% / 36% |
+
+Standard error of a difference from "as it plays": 4-6 points. So 3% is a real gain against the aimbot and within the noise against Juker. The never-won column is picked on zero wins and few deaths; the temperature 1.5 row shows how little of it is luck.
+Gains sit in the last 1.3 s before the death; from further back forced presses add nothing. That matches the 1.25 s window the code already had.
+- **Built:** `--mid-press P`. In rounds restarted at most 1.25 s before a death, dash and slash keep at least chance P until the time of that death, with D117's one-way clamp. Sampling, old and new log-probs use the same bound, so it stays on-policy (`test_midstart.py`: zero KL with unchanged weights, no presses outside the marked decisions). Trial run: 12% of play time in replays, 4% of decisions with forced presses.
+- **Runs:** HP_s3, HP_s1 (AB_s3, AB_s1 + 15M, 30% of rounds restarted, deaths only, 3%). Controls ABc_s3 .411 / .855, ABc_s1 .356 / .837. Bar: unseen > .03 above on average, trained-on at most .05 below.
+- **If it passes:** the same without forced presses (`g3.sh hr`), to see whether the restarts or the presses did it. **If it fails:** compare `mid/win_death` over training and `dashhist.py`: replays won more but not full rounds = it does not carry over; replays not won more = the presses do not teach.
+- **Known weak spot:** a moment is dropped after 4 straight losses, so about a third of the deaths won 1 time in 4 go unlearned.

@@ -91,6 +91,7 @@ class AllenVecEnv:
         mid_mix: tuple[float, float, float] = (0.5, 0.2, 0.3),
         mid_lag: tuple[float, float] = (0.3, 2.0),
         mid_temp: float = 1.0,
+        mid_press: float = 0.0,
         reverse: float = 0.0,
         memory: int = 0,
         opp_label: bool = False,
@@ -258,7 +259,7 @@ class AllenVecEnv:
         self.mid = None  # D87: this share of rounds starts from a saved moment (before a death, around a parry)
         if mid_starts > 0:
             from allen_bot.midstart import MidStarts
-            self.mid = MidStarts(self, mid_starts, mid_mix, seed=seed, death_lag=mid_lag, temp=mid_temp)
+            self.mid = MidStarts(self, mid_starts, mid_mix, seed=seed, death_lag=mid_lag, temp=mid_temp, press=mid_press)
         if reverse > 0:  # D98: ... or from a while before one of our kills
             if self.mid is not None:
                 raise ValueError("reverse and mid_starts both choose where a round starts: use one")
@@ -414,6 +415,13 @@ class AllenVecEnv:
         if self.mid is not None and self.mid.temp != 1.0:
             t[np.repeat(self.mid.hot > 0, self.L)] = self.mid.temp
         return t
+
+    def decision_press(self) -> np.ndarray:
+        """(num_agents,) forced minimum chance of dash and slash for the coming decision (0 except in some mid-round starts, D118)."""
+        p = np.zeros(self.num_agents, np.float32)
+        if self.mid is not None and self.mid.press > 0:
+            p[np.repeat(self.mid.hot > 0, self.L)] = self.mid.press
+        return p
 
     def raw_learner_obs(self) -> np.ndarray:
         """Raw (num_agents, raw_obs_dim) obs for the learner seats (used by AimBot teacher in BC/DAgger)."""

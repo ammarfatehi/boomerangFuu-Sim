@@ -108,7 +108,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
             conn.send(None)
         elif cmd == "rollout":  # D84: run T decisions with a local copy of the actor; results go to shared memory
             from allen_bot.movehold import MoveHold
-            from allen_bot.policy import AllenPolicy
+            from allen_bot.policy import AllenPolicy, force_press
             sd = {k: torch.from_numpy(v) for k, v in arg["actor"].items()}
             if actor is None:
                 actor = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True)
@@ -128,10 +128,13 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     _t = time.perf_counter()
                     temp = env.decision_temp()
                     roll["temp"][t] = temp
+                    press = roll["press"][t] = env.decision_press()
                     roll["opp"][t] = env.enemy_index()
                     lg = actor.actor_logits(torch.from_numpy(roll_obs), torch.from_numpy(roll_priv) if actor.oracle_actor else None)
                     if (temp != 1.0).any():
                         lg = [x / torch.from_numpy(temp)[:, None] for x in lg]
+                    if press.any():
+                        lg = force_press(lg, torch.from_numpy(press))
                     a = torch.stack([torch.distributions.Categorical(logits=x).sample() for x in lg], -1).numpy()
                     a[:, 0], roll["decided"][t] = hold.apply(a[:, 0])
                     t_inf += time.perf_counter() - _t
@@ -253,7 +256,7 @@ class ParallelAllenEnv:
 
         B = self.num_agents
         spec = {"obs": ((T + 1, B, self.obs_dim), np.float32), "act": ((T, B, 4), np.int64),
-                "rew": ((T, B), np.float32), "temp": ((T, B), np.float32), "decided": ((T, B), np.bool_), "opp": ((T, B), np.int16),
+                "rew": ((T, B), np.float32), "temp": ((T, B), np.float32), "press": ((T, B), np.float32), "decided": ((T, B), np.bool_), "opp": ((T, B), np.int16),
                 "term": ((T, B), np.bool_), "mask": ((T, B), np.bool_),
                 "alive": ((1, B), np.bool_)}
         if self.priv_dim:

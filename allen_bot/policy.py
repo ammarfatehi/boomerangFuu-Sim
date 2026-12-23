@@ -83,13 +83,23 @@ class _ClampIn(torch.autograd.Function):
     def forward(ctx, x, c):
         ctx.save_for_backward(x)
         ctx.c = c
-        return x.clamp(-c, c)
+        return x.clamp(-c, c)  # c: a number, or one per row
 
     @staticmethod
     def backward(ctx, g):
         x, = ctx.saved_tensors
         out = ((x > ctx.c) & (g < 0)) | ((x < -ctx.c) & (g > 0))  # descent moves x against g
         return g.masked_fill(out, 0.0), None
+
+
+def force_press(logits: list[torch.Tensor], press: torch.Tensor) -> list[torch.Tensor]:
+    """D118: per row, dash and slash keep at least chance press (B,) of being pressed, and of not being pressed; 0 = as they are."""
+    c = torch.log((1.0 - press) / press)  # press 0 -> inf: no bound
+    out = list(logits)
+    for k in (2, 3):
+        gap = _ClampIn.apply(out[k][:, 1] - out[k][:, 0], c)
+        out[k] = torch.stack([torch.zeros_like(gap), gap], -1)
+    return out
 
 
 class NormLinear(nn.Linear):
@@ -690,12 +700,16 @@ class AllenPolicy(nn.Module):
         priv: torch.Tensor | None = None,
         temp: torch.Tensor | None = None,
         decided: torch.Tensor | None = None,
+        press: torch.Tensor | None = None,
     ):
-        """temp (B,): sampling temperature per row (D87); log-probs and entropy are those of the tempered policy.
+        """press (B,): forced minimum chance of dash and slash per row (D118).
+        temp (B,): sampling temperature per row (D87); log-probs and entropy are those of the tempered policy.
         decided (B,): False where the direction was held (D88), so it was not this decision's choice."""
         logits = self.actor_logits(obs, priv)
         if temp is not None:
             logits = [lg / temp[:, None] for lg in logits]
+        if press is not None:
+            logits = force_press(logits, press)
         dists = [Categorical(logits=lg) for lg in logits]
         if action is None:
             if greedy:
