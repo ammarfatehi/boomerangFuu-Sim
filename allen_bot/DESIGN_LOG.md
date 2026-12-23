@@ -965,3 +965,15 @@ The one early thrower we train on hardly ever hits, so ignoring discs costs noth
   Chiraag, 29 kills: .18 / .72 / .98 s. So a 2 s recall kill does not happen in this field, and a preview of about 1 s covers them.
 - **Preview design (proposal, not built):** for a throw or recall made now, the disc's distance to the enemy at several times up to ~1 s, next to how far the enemy could have moved by then
   (certain hit / possible / unlikely). Recomputed every decision, critic sees it too. Second step if that is not enough: an extra training target "where is the enemy in .25 / .5 / 1 s".
+- **Hunters back in the recipe (second pair, D106 bar met).** Unseen mean L2c_s1 .304 vs SAMEJe_s0 .242; first pair .335 vs .276. That is +.06 in both, with the trained-on bots at .83 vs .83 and .80 vs .91.
+  D104's "stop adding hunters" was judged on the mixed field mean and is withdrawn; one hunter is enough so far (three did not beat one: .337 vs .335).
+
+## D108 (2026-12-22): shot preview, step 1: can we predict where our disc goes?
+`shots.py` traces a throw or recall tick by tick from map and player positions; `test_shots.py` compares it with real throws in the harness. Median error after .1 / .3 / .5 s: .00 / .0-.3 / .1-.4 units
+(a hit needs ~.9), bounced and curved throws included; the 90% case is .4-.5 / .7-1.3 / 1.8-9.6 (moving props, gates, portals are left out). Rules that surprised me:
+- **The disc leaves along the stick of the tick before the release**, not the facing and not the stick of the release itself. A net that turns and lets go in one decision throws the old way.
+- **Homing:** a thrown disc bends to an enemy within 4 units (8 at full charge) and a ~41 degree cone, until its first bounce, and never to a dashing enemy. That is why 16 directions are enough up close.
+- Every throw turns back by itself after .30-.45 s; a held recall pulls harder only slowly (4 s to full strength). Turning within the last 10 ticks before release curves the throw.
+- **How predictable is the enemy?** (Mick, Chiraag, L2_s0 as the enemy) Median miss of "keeps walking like this": .1 at .1 s, .45 at .2 s, 1.3 at .35 s, 2.3 at .5 s. In a dash or lunge "slows down with drag"
+  is far better than "keeps going" (.85 vs 2.4 at .2 s). So hits beyond ~.35 s are a maybe, and the preview needs the enemy's reach next to the miss distance.
+**Next:** the per-direction rows, in Rust for speed with this file as the reference, then the practice test (step 2).
