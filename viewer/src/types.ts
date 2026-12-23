@@ -389,6 +389,7 @@ export const POWERUP_META: Record<
 
 // Optional per-slot character choice (Bot Match): slot -> catalog id/index. null = slot i is character i.
 let slotChars: (string | number)[] | null = null;
+let slotHats: (string | null)[] = [];
 const themeCache = new Map<string, CharacterTheme>();
 let themeFromCatalog: ((idOrIndex: string | number) => Omit<CharacterTheme, 'id'>) | null = null;
 
@@ -399,6 +400,27 @@ export function registerCatalogTheme(fn: (idOrIndex: string | number) => Omit<Ch
 
 export function setSlotCharacters(chars: (string | number)[] | null): void {
   slotChars = chars && chars.length ? [...chars] : null;
+  slotHats = hatsFor(slotChars ?? []);
+}
+
+/** The hats that tell players with the same character apart: six of the base game's that all its characters may wear. */
+export const HATS = ['top_hat', 'sombrero', 'wizard', 'hard_hat', 'fez', 'halo'];
+
+/** Who wears which: the first of a kind goes without, every later one has a hat of its own. */
+export function hatsFor(chars: (string | number)[]): (string | null)[] {
+  return chars.map((c, i) => {
+    const before = chars.slice(0, i).filter((o) => o === c).length;
+    return before ? HATS[(before - 1) % HATS.length] : null;
+  });
+}
+
+export function slotHat(id: number): string | null {
+  return slotHats[id] ?? null;
+}
+
+/** Everything that decides how the player of slot `id` looks. */
+export function slotLook(id: number): string {
+  return `${slotCharacterKey(id)}|${slotHat(id) ?? ''}`;
 }
 
 /** What the 3D rig should be built from for player slot `id` (catalog id, or the slot index). */

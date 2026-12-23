@@ -1,6 +1,6 @@
 /** The game's characters on a page without a field: its win screen, and the circles of its menu. */
 import * as THREE from 'three';
-import { GameCharacter, lightScreen, loadGameCharacter } from './gameCharacter';
+import { GameCharacter, lightScreen, loadGameCharacter, loadHat } from './gameCharacter';
 
 export interface Actor {
   char: GameCharacter;
@@ -25,8 +25,8 @@ export class ScreenCharacters {
   }
 
   /** Ready to be drawn; null for those whose model has not been exported. */
-  async load(ids: string[]): Promise<(GameCharacter | null)[]> {
-    const packs = await Promise.all(ids.map((id) => loadGameCharacter(id)));
+  async load(ids: string[], hats: (string | null)[] = []): Promise<(GameCharacter | null)[]> {
+    const [packs, worn] = await Promise.all([Promise.all(ids.map((id) => loadGameCharacter(id))), Promise.all(ids.map((_, i) => loadHat(hats[i] ?? null)))]);
     if (!packs.some(Boolean)) return packs.map(() => null);
     const made: GameCharacter[] = [];
     try {
@@ -40,9 +40,9 @@ export class ScreenCharacters {
         this.stage = { gl, camera, scene: new THREE.Scene() };
       }
       const { gl, camera, scene } = this.stage;
-      const chars = packs.map((p) => {
+      const chars = packs.map((p, i) => {
         if (!p) return null;
-        const c = new GameCharacter(p);
+        const c = new GameCharacter(p, worn[i]);
         made.push(c);
         c.onScreen();
         c.root.visible = false; // the others go on being drawn meanwhile: this one would stop the page until it is compiled

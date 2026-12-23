@@ -3,7 +3,7 @@
 
 A submission is a folder under `submissions/` (gitignored) holding a `bot.json`:
 
-    {"name": "Allen v2", "owner": "allen", "spec": "submission_v2.py:AllenBotV2"}
+    {"name": "Allen v2", "owner": "allen", "spec": "submission_v2.py:AllenBotV2", "character": "carrot"}
 
 `spec` is relative to the folder (anything `training.agents.load_agent` takes: .onnx, .pt, .npz,
 file.py[:Class]). The folder itself goes on sys.path, so a bot script can import its own helper
@@ -28,7 +28,16 @@ LOCAL_BOTS = REPO_ROOT / "bots.local.json"  # legacy; used only when the central
 # Central bot registry shared by every checkout (Bot Match, tournaments, real_match, playtest servers).
 REGISTRY = Path(os.environ.get("BFU_BOTS") or Path.home() / ".bfu" / "bots.json")
 MODEL_EXTS = {".onnx", ".npz", ".pt", ".pth", ".ts"}
+# What a bot can look like in a match (viewer ids); the first twelve are the base game's.
+CHARACTERS = ("avocado", "coffee", "bacon", "donut", "sushi", "eggplant", "banana", "milk", "watermelon", "ice_cream", "bread", "carrot",
+              "burger", "hot_sauce", "boba_tea", "fries", "pineapple", "ramen", "chocolate", "jello", "grapes", "salt_and_pepper", "fish", "coconut")
 BUILTINS = [("Chaser", "bot:chaser"), ("Spammer", "bot:spammer"), ("Random", "bot:random")]
+
+
+def character_of(entry: dict) -> str | None:
+    """The character its maker chose for a bot, or None: then it gets a random one."""
+    c = str(entry.get("character") or "").strip().lower().replace(" ", "_").replace("-", "_")
+    return c if c in CHARACTERS else None
 
 
 def _abs_spec(folder: Path, spec: str) -> str:
@@ -54,8 +63,11 @@ def find_submissions(root: Path = SUBMISSIONS_DIR) -> tuple[list[dict[str, str]]
         if manifest.is_file():
             try:
                 m = json.loads(manifest.read_text(encoding="utf-8"))
+                char = character_of(m)
+                if m.get("character") and not char:
+                    problems.append(f"{d.name}/bot.json: no character {m['character']!r}; there are {', '.join(CHARACTERS)}")
                 out.append({"name": str(m.get("name") or d.name), "owner": str(m.get("owner") or d.name),
-                            "spec": _abs_spec(d, str(m["spec"])), "path": str(d).replace("\\", "/")})
+                            "spec": _abs_spec(d, str(m["spec"])), "path": str(d).replace("\\", "/"), **({"character": char} if char else {})})
             except (OSError, ValueError, KeyError) as exc:
                 problems.append(f"{d.name}/bot.json: {exc}")
             continue
@@ -88,7 +100,7 @@ def find_submissions(root: Path = SUBMISSIONS_DIR) -> tuple[list[dict[str, str]]
 def registry_bots() -> list[dict]:
     """Raw entries of the central registry (else legacy bots.local.json).
 
-    Entry: {"id", "name", "spec", "path"?, "kwargs"?, "note"?}. `id` defaults to `name`.
+    Entry: {"id", "name", "spec", "path"?, "kwargs"?, "note"?, "character"?}. `id` defaults to `name`.
     """
     for f in (REGISTRY, LOCAL_BOTS):
         if f.is_file():
@@ -112,7 +124,8 @@ def registry_entry(key: str) -> dict | None:
 def local_entries() -> list[dict[str, str]]:
     # exposed as reg:<id> specs so kwargs (e.g. weights) travel with the bot everywhere it's loaded
     return [{"name": str(e["name"]), "owner": str(e.get("owner", "local")), "spec": f"reg:{e['id']}",
-             **({"path": str(e["path"])} if e.get("path") else {})} for e in registry_bots()]
+             **({"path": str(e["path"])} if e.get("path") else {}),
+             **({"character": c} if (c := character_of(e)) else {})} for e in registry_bots()]
 
 
 def all_bots(*, builtins: bool = True, local: bool = True) -> list[dict[str, str]]:

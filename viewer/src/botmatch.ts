@@ -4,9 +4,10 @@
 //  - Play in real game: the same, but the Steam game (BfuBridge) plays it; the viewer mirrors it.
 //  - Run stats: many fast sim rounds on every CPU core, with a win/placement distribution.
 import type { ArenaData, FrameSnapshot } from './types';
-import { getCharacter, setSlotCharacters } from './types';
+import { drawHats, hatImg } from './hatPicture';
+import { getCharacter, setSlotCharacters, slotHat } from './types';
 import { SELECTABLE_CHARACTERS } from './characterCatalog';
-import { firstBots, GameMenu, HUMAN, MAIN_MAPS, type BotInfo, type MapInfo, type Setup } from './gameMenu';
+import { botChar, firstBots, GameMenu, HUMAN, MAIN_MAPS, type BotInfo, type MapInfo, type Setup } from './gameMenu';
 import { type Device, padAt } from './gamepad';
 import { Humans } from './humanInput';
 import type { RoundResult, RoundScreens } from './roundScreens';
@@ -139,14 +140,16 @@ export class BotMatchController {
     if (powerups !== null) s.powerups = powerups;
   }
 
-  /** Leaves only what there is: known bots and maps, a device of their own for each human, and a different character for everybody. */
+  /** Leaves only what there is: known bots and maps, a device of their own for each human, and characters that exist. */
   private tidy(): void {
     const s = this.setup;
     if (this.bots.length) {
       const first = firstBots(this.bots);
       s.seats.forEach((x) => {
         if (x.bot === HUMAN) return;
-        if (!this.bots.some((b) => b.spec === x.bot)) x.bot = (first.find((b) => !s.seats.some((o) => o.bot === b.spec)) ?? first[0] ?? this.bots[0]).spec;
+        if (this.bots.some((b) => b.spec === x.bot)) return;
+        x.bot = (first.find((b) => !s.seats.some((o) => o.bot === b.spec)) ?? first[0] ?? this.bots[0]).spec;
+        x.char = botChar(this.bots, x.bot) ?? x.char;
       });
     }
     if (this.maps.length) {
@@ -164,15 +167,12 @@ export class BotMatchController {
       if (x.by !== null) taken.push(x.by);
     }
     const ids = SELECTABLE_CHARACTERS.map((c) => c.id);
-    const used = new Set<string>();
-    for (const x of s.seats) {
-      if (!ids.includes(x.char) || used.has(x.char)) x.char = ids.find((c) => !used.has(c) && !s.seats.some((o) => o.char === c)) ?? ids.find((c) => !used.has(c))!;
-      used.add(x.char);
-    }
+    for (const x of s.seats) if (!ids.includes(x.char)) x.char = ids.find((c) => !s.seats.some((o) => o.char === c))!;
   }
 
   private applyChars(): void {
     setSlotCharacters(this.setup.seats.map((x) => x.char));
+    if (this.setup.seats.some((_, i) => slotHat(i))) void drawHats();
   }
 
   // ------------------------------------------------------------------ the tab
@@ -518,7 +518,7 @@ export class BotMatchController {
         const ch = getCharacter(i);
         const tip = `${esc(p.names[i])}: ${p.wins[i]} wins / ${p.games} games = ${pct(r)} (95% CI ${pct(lo)}–${pct(hi)})`;
         return `<div class="bm-b-row" title="${tip}">
-          <div class="bm-b-label"><span class="bm-chip sm" style="background:${ch.body}">${ch.emoji}</span>${esc(p.names[i])}</div>
+          <div class="bm-b-label"><span class="bm-chip sm" style="background:${ch.body}">${ch.emoji}</span>${hatImg(i)}${esc(p.names[i])}</div>
           <div class="bm-b-track">
             <div class="bm-b-bar" style="width:${(r / maxRate) * 100}%;background:${SERIES[i]}"></div>
             ${p.games > 0 ? `<div class="bm-b-ci" style="left:${(lo / maxRate) * 100}%;width:${((hi - lo) / maxRate) * 100}%"></div>` : ''}

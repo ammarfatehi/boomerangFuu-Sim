@@ -35,8 +35,12 @@ yourname/
 ```
 
 ```json
-{"name": "Your Bot Name", "owner": "yourname", "spec": "yourname_bot/agent.py:MyBot"}
+{"name": "Your Bot Name", "owner": "yourname", "spec": "yourname_bot/agent.py:MyBot", "character": "carrot"}
 ```
+
+`character` is what your bot plays as in the viewer when somebody picks it: `avocado`, `coffee`, `bacon`, `donut`, `sushi`,
+`eggplant`, `banana`, `milk`, `watermelon`, `ice_cream`, `bread` or `carrot`. Leave it out and it gets a random one. If two
+players have the same character, the later ones wear hats.
 
 `spec` is relative to the folder, and can be:
 - `policy.onnx` (ONNX Runtime 1.32, CPU)

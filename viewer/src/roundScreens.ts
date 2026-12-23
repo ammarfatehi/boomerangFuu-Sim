@@ -14,7 +14,8 @@ import { clamp, css, curve, DARK, dashes, fade, fileOf, fitText, inBack, inExpo,
 import { MatchStats, ranks } from './matchStats';
 import type { ArenaRenderer3D } from './renderer3d';
 import { ScreenCharacters } from './screenCharacters';
-import { slotCharacterKey, type FrameSnapshot } from './types';
+import { hatUrl } from './hatPicture';
+import { slotCharacterKey, slotHat, type FrameSnapshot } from './types';
 
 // ---------------------------------------------------------------------------------------------------- the screens
 
@@ -721,6 +722,7 @@ export class RoundScreens {
     const face = make('rs-face', box);
     face.style.background = css(light);
     picture(fileOf(this.id(i)), face, 'rs-fill', getCharacterDef(slotCharacterKey(i)).emoji);
+    if (hatUrl(i)) make('rs-hat', face).style.backgroundImage = `url(${hatUrl(i)})`;
     const crown = picture('crown', face, 'rs-crown', '👑');
     crown.classList.toggle('hidden', !this.shown.crowns.has(i));
     const row: Row = { el, box, crown, light, dark, pips: [] };
@@ -928,7 +930,7 @@ export class RoundScreens {
   private async prepare(n: number, size: number, parent: Element): Promise<void> {
     this.cards = Array.from({ length: n }, () => ({ el: this.end, char: null, size, pose: null }));
     const cards = this.cards;
-    const chars = await this.stage3d.load(cards.map((_, i) => this.id(i)));
+    const chars = await this.stage3d.load(cards.map((_, i) => this.id(i)), cards.map((_, i) => slotHat(i)));
     if (cards !== this.cards) for (const c of chars) c?.dispose();
     else if (chars.some(Boolean)) {
       chars.forEach((c, i) => (cards[i].char = c));

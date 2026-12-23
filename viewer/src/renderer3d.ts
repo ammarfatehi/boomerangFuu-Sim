@@ -3,7 +3,7 @@ import { keepProgramsOf, letGo } from './keepPrograms';
 import { getCharacterDef } from './characterCatalog';
 import { GameBook } from './gameBook';
 import { GameFx, loadGameFx, type FxHandle } from './gameFx';
-import { characterTextures, GameCharacter, loadGameCharacter, setCharacterLights } from './gameCharacter';
+import { characterTextures, GameCharacter, loadGameCharacter, loadHat, setCharacterLights } from './gameCharacter';
 import { createDiscMesh, DISC_COLOR, DISC_PUBLIC, DiscFx, setDiscColor, SpinGlow } from './discLook';
 import { GameCamera } from './gameCamera';
 import * as propAnim from './anim/props';
@@ -25,6 +25,8 @@ import { powerLook } from './gameUi';
 import {
   getCharacter,
   slotCharacterKey,
+  slotHat,
+  slotLook,
   type ArenaShape,
   type ArenaData,
   type BoomerangSnapshot,
@@ -835,15 +837,17 @@ export class ArenaRenderer3D {
   /** Draws `p` with the game's model if there is one. Returns false when our own rig has to do it. */
   private poseGameChar(p: PlayerSnapshot, key: string | number, dt: number, show: boolean, winner: boolean): boolean {
     let entry = this.gameChars.get(p.id);
-    if (!entry || entry.key !== key) {
+    const slot = p.id % DECOY_ID;
+    const look = slotLook(slot);
+    if (!entry || entry.key !== look) {
       entry?.char?.dispose();
-      const made = { key, char: null as GameCharacter | null, pending: true };
+      const made = { key: look, char: null as GameCharacter | null, pending: true };
       entry = made;
       this.gameChars.set(p.id, made);
-      void loadGameCharacter(getCharacterDef(key).id).then((pack) => {
+      void Promise.all([loadGameCharacter(getCharacterDef(key).id), loadHat(slotHat(slot))]).then(([pack, hat]) => {
         made.pending = false;
         if (!pack || this.gameChars.get(p.id) !== made) return;
-        made.char = new GameCharacter(pack);
+        made.char = new GameCharacter(pack, hat);
         this.scene.add(made.char.root);
       });
     }
@@ -1490,7 +1494,8 @@ export class ArenaRenderer3D {
       let rig = this.fighters.get(p.id);
       const slot = p.id % DECOY_ID;
       const charKey = slotCharacterKey(slot);
-      if (rig && rig.root.userData.slotCharKey !== undefined && rig.root.userData.slotCharKey !== charKey) {
+      const look = slotLook(slot);
+      if (rig && rig.root.userData.slotCharKey !== undefined && rig.root.userData.slotCharKey !== look) {
         // the slot's character was changed (Bot Match picker): rebuild its model
         this.scene.remove(rig.root);
         this.fighters.delete(p.id);
@@ -1501,8 +1506,8 @@ export class ArenaRenderer3D {
         rig = undefined;
       }
       if (!rig) {
-        rig = createFighterRig(charKey);
-        rig.root.userData.slotCharKey = charKey;
+        rig = createFighterRig(charKey, { hatId: slotHat(slot) ?? 'none' });
+        rig.root.userData.slotCharKey = look;
         this.scene.add(rig.root);
         this.fighters.set(p.id, rig);
       }

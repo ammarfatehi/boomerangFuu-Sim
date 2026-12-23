@@ -4,18 +4,19 @@
  * What cannot be the game's own (bots to choose from, running statistics) is made of the same parts.
  */
 import { SELECTABLE_CHARACTERS, getCharacterDef } from './characterCatalog';
-import { loadGameCharacter, type GameCharacter } from './gameCharacter';
+import { BASE_CHARACTERS, loadGameCharacter, type GameCharacter } from './gameCharacter';
+import { hatsFor } from './types';
 import { type Device, GamepadController, padAt, pads } from './gamepad';
 import { clamp, css, fade, fileOf, make, mix, outBack, outSine, pack, picture, play, ready, say, scaleTo, shape, tint, type Rgb } from './gameUi';
 import { showMap } from './mapPicture';
 import { ScreenCharacters, type Actor } from './screenCharacters';
 
-export interface BotInfo { name: string; spec: string; source: string }
+export interface BotInfo { name: string; spec: string; source: string; character?: string }
 export interface MapInfo { id: string; name: string; pack: string; biome: string }
 /** `by`: what a human plays with; one who plays alone may use anything, and this is what they used last. */
 export interface Seat { bot: string; char: string; by?: Device }
 export interface Setup {
-  /** Who plays: "human" or a bot, and as which character (all different). */
+  /** Who plays: "human" or a bot, and as which character. Those who share one are told apart by hats. */
   seats: Seat[];
   maps: string[];
   goal: number;
@@ -46,6 +47,12 @@ export function firstBots(bots: BotInfo[]): BotInfo[] {
   return first.length ? first : bots.filter((b) => b.source === 'built-in' && b.spec !== DUMMY);
 }
 
+/** The character the maker of a bot chose for it (`character` in bots.json or bot.json). */
+export function botChar(bots: BotInfo[], spec: string): string | null {
+  const c = bots.find((b) => b.spec === spec)?.character;
+  return c && SELECTABLE_CHARACTERS.some((x) => x.id === c) ? c : null;
+}
+
 type Layer = 'lobby' | 'seat' | 'maps' | 'waiting';
 type Item = HTMLElement & { act?: () => void; adjust?: (by: number) => void; delay?: boolean };
 
@@ -59,6 +66,7 @@ export class GameMenu {
   private height = 1080;
 
   private stage3d = new ScreenCharacters();
+  /** By `look`. */
   private chars = new Map<string, { char: GameCharacter | null; since: number }>();
   private colors = new Map<string, Rgb>();
   private pads = new Map<number, { c: GamepadController; confirm: boolean; back: boolean; dir: string; next: number }>();
@@ -364,7 +372,7 @@ export class GameMenu {
     this.host.sound('ui/join', i);
     this.changed();
     this.showWho();
-    this.chars.get(seats[i].char)?.char?.wave();
+    this.chars.get(this.look(i))?.char?.wave();
     scaleTo(this.seats[i].el, 0.5, 1, 0.2, outBack);
   }
 
@@ -379,6 +387,20 @@ export class GameMenu {
     const by = s.by ?? null;
     if (by === 'keys' || (by !== null && padAt(by))) return by;
     return this.alone() ? 'keys' : null;
+  }
+
+  /** A character with the hat that goes with it. */
+  private look(i: number): string {
+    const chars = this.host.setup.seats.map((s) => s.char);
+    return `${chars[i]}|${hatsFor(chars)[i] ?? ''}`;
+  }
+
+  /** What a bot plays as: what its maker chose, or anything, if possible what nobody else has. */
+  private charFor(spec: string): string {
+    const own = botChar(this.host.bots, spec);
+    if (own) return own;
+    const free = BASE_CHARACTERS.filter((c) => !this.host.setup.seats.some((s) => s.char === c));
+    return free[Math.floor(Math.random() * free.length)];
   }
 
   private freeChar(): string {
@@ -407,8 +429,8 @@ export class GameMenu {
       const c = this.chars.get(id);
       if (c?.char) actors.push({ char: c.char, el, size: el.offsetWidth, feet: el.offsetWidth * 0.78, s: mix(0.5, 1, outBack(clamp((now - c.since) / 200))), r: 0 });
     };
-    if (this.layer === 'lobby') seats.forEach((s, i) => add(s.char, this.seats[i].disc));
-    else if (seats[this.seat] && this.seatDisc) add(seats[this.seat].char, this.seatDisc);
+    if (this.layer === 'lobby') seats.forEach((_, i) => add(this.look(i), this.seats[i].disc));
+    else if (seats[this.seat] && this.seatDisc) add(this.look(this.seat), this.seatDisc);
     for (const c of this.chars.values()) if (c.char) c.char.root.visible = false;
     if (actors.length) this.stage3d.draw(step, this.width, this.height, actors);
     else this.stage3d.clear();
@@ -462,7 +484,7 @@ export class GameMenu {
   private showSeats(): void {
     const { seats } = this.host.setup;
     for (const id of [...this.chars.keys()]) {
-      if (seats.some((s) => s.char === id)) continue;
+      if (seats.some((_, i) => this.look(i) === id)) continue;
       this.chars.get(id)!.char?.dispose();
       this.chars.delete(id);
     }
@@ -481,8 +503,8 @@ export class GameMenu {
         return;
       }
       this.wear(v.disc, s.char);
-      this.load(s.char);
-      if (!this.chars.get(s.char)?.char) this.stand(v.face, s.char);
+      this.load(this.look(i));
+      if (!this.chars.get(this.look(i))?.char) this.stand(v.face, s.char);
     });
     this.showHint();
   }
@@ -513,10 +535,11 @@ export class GameMenu {
   }
 
   private load(id: string): void {
+    const [who, hat] = id.split('|');
     if (this.chars.has(id)) return;
     const entry = { char: null as GameCharacter | null, since: performance.now() };
     this.chars.set(id, entry);
-    void this.stage3d.load([id]).then(([char]) => {
+    void this.stage3d.load([who], [hat || null]).then(([char]) => {
       if (!char) return;
       if (this.chars.get(id) !== entry) return char.dispose();
       entry.char = char;
@@ -528,7 +551,7 @@ export class GameMenu {
       }
       this.stage3d.canvas!.classList.toggle('hidden', this.layer !== 'lobby' && this.layer !== 'seat');
       this.showSeats();
-      if (this.seatDisc && this.host.setup.seats[this.seat]?.char === id) this.seatDisc.nextElementSibling?.replaceChildren();
+      if (this.seatDisc && this.look(this.seat) === id) this.seatDisc.nextElementSibling?.replaceChildren();
     });
   }
 
@@ -577,9 +600,9 @@ export class GameMenu {
       if (seats.length >= MOST) return;
       const first = firstBots(this.host.bots);
       const bot = first.find((b) => !seats.some((s) => s.bot === b.spec)) ?? first[0];
-      const char = this.freeChar();
+      const spec = bot?.spec ?? 'bot:chaser';
       i = seats.length;
-      seats.push({ bot: bot?.spec ?? 'bot:chaser', char });
+      seats.push({ bot: spec, char: this.charFor(spec) });
       this.host.sound('ui/add_bot');
       this.changed();
       const v = this.seats[i];
@@ -621,13 +644,11 @@ export class GameMenu {
     const grid = make('gm-chars', page);
     const cells = SELECTABLE_CHARACTERS.map((c) => {
       const cell = this.item('button', 'gm-char', grid, () => {
-        const other = seats.find((s) => s.char === c.id && s !== me);
-        if (other) other.char = me.char; // the two swap
         me.char = c.id;
         this.host.sound('ui/join', this.seat);
         this.changed();
         show();
-        const m = this.chars.get(c.id);
+        const m = this.chars.get(this.look(this.seat));
         if (m) m.since = performance.now();
         m?.char?.wave();
         scaleTo(cell, 0.7, 1, 0.2, outBack);
@@ -645,20 +666,31 @@ export class GameMenu {
     page.append(find);
     const list = make('gm-bots', page);
     let bots: { b: Item; spec: string; by: Device }[] = [];
+    const badge = (b: Element, spec: string): void => {
+      const own = botChar(this.host.bots, spec);
+      if (spec === HUMAN) return;
+      const face = make(own ? 'gm-bot-face' : 'gm-bot-face any', b);
+      face.title = own ? getCharacterDef(own).name : 'A random character';
+      if (!own) return void (face.textContent = '?');
+      face.style.background = css(this.colorOf(own));
+      picture(fileOf(own), face, 'gm-stand', getCharacterDef(own).emoji);
+    };
     const offer = (spec: string, text: string, by: Device): void => {
       const b = this.button(list, 'gm-bot', '', () => {
         // whoever had this device gets what was here
         const other = spec === HUMAN && seats.find((s) => s !== me && s.bot === HUMAN && this.device(s) === by);
         if (other) Object.assign(other, { bot: me.bot, by: me.bot === HUMAN ? this.device(me) : undefined });
+        if (spec !== HUMAN && spec !== me.bot) me.char = this.charFor(spec);
         me.bot = spec;
         me.by = spec === HUMAN ? by : undefined;
         this.host.sound('ui/ready', this.seat);
         this.host.sound('ui/on');
         this.changed();
         show();
-        this.chars.get(me.char)?.char?.wave();
+        this.chars.get(this.look(this.seat))?.char?.wave();
         scaleTo(b, 0.9, 1, 0.2, outBack);
       });
+      badge(b, spec);
       make(text.length > 21 ? 'gm-bot-name long' : 'gm-bot-name', b, text);
       const tag = make('gm-kind', b, this.kind(spec, by));
       tag.classList.toggle('human', spec === HUMAN);
@@ -716,15 +748,15 @@ export class GameMenu {
 
     const show = (): void => {
       this.wear(this.seatDisc!, me.char);
-      if (this.chars.get(me.char)?.char) stand.replaceChildren();
+      if (this.chars.get(this.look(this.seat))?.char) stand.replaceChildren();
       else this.stand(stand, me.char);
       name.textContent = this.botName(me.bot);
       this.tag(kind, me);
       for (const { cell, id, tag } of cells) {
-        const owner = seats.findIndex((s) => s.char === id);
-        cell.classList.toggle('picked', owner === this.seat);
-        cell.style.setProperty('--own', owner >= 0 ? css(this.colorOf(id)) : '');
-        tag.textContent = owner >= 0 ? `P${owner + 1}` : '';
+        const owners = seats.flatMap((s, i) => (s.char === id ? [i] : []));
+        cell.classList.toggle('picked', me.char === id);
+        cell.style.setProperty('--own', owners.length ? css(this.colorOf(id)) : '');
+        tag.textContent = !owners.length ? '' : owners.length > 2 ? `×${owners.length}` : `P${owners.map((i) => i + 1).join('+')}`;
       }
       for (const { b, spec, by } of bots) b.classList.toggle('picked', spec === me.bot && (spec !== HUMAN || by === this.device(me)));
     };

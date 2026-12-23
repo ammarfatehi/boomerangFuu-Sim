@@ -178,10 +178,6 @@ body {
   font-size: 11px;
 }
 
-.file-label {
-  margin: 0;
-}
-
 .workspace {
   display: grid;
   grid-template-columns: 1fr 290px;
@@ -359,24 +355,6 @@ body {
   font-size: 14px;
   color: var(--muted);
   margin-bottom: 10px;
-}
-
-.drop-overlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(13, 21, 32, 0.85);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 20;
-}
-
-.drop-box {
-  border: 2px dashed var(--accent);
-  border-radius: 16px;
-  padding: 36px 48px;
-  text-align: center;
-  background: rgba(27, 34, 46, 0.92);
 }
 
 /* Replay tab with nothing loaded */
@@ -746,6 +724,8 @@ body {
 .rs-box { display: flex; align-items: center; gap: 25px; padding: 7px 30px 7px 7px; }
 .rs-face { width: 74px; height: 74px; }
 .rs-crown { left: 51px; top: -21px; width: 44px; height: 44px; }
+.rs-hat { left: -20px; top: -27px; width: 58px; height: 58px; rotate: -16deg; background: center / contain no-repeat; }
+.hat-img { width: 18px; height: 18px; margin: 0 2px; object-fit: contain; vertical-align: middle; }
 .rs-pip { width: 30px; height: 30px; }
 .rs-note { left: calc(100% + 18px); white-space: nowrap; font-size: 24px; color: #fffaf6; opacity: 0.55; }
 .rs-next { left: 50%; bottom: 120px; width: 550px; height: 10px; margin-left: -275px; }
@@ -852,7 +832,10 @@ body {
 .gm-find::placeholder { color: #bab8b6; }
 .gm-nobody { left: 20px; right: 20px; top: 30px; text-align: center; font-size: 26px; text-transform: none; color: #a6a3a1; }
 .gm-bots { left: 1320px; top: 250px; width: 500px; height: 590px; padding: 10px 20px; display: flex; flex-direction: column; gap: 11px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: #d9d4ce transparent; }
-.gm .gm-bot { width: 100%; height: 62px; font-size: 28px; text-transform: none; background: #d9d4ce; color: #736e6c; display: flex; justify-content: space-between; gap: 14px; padding: 0 16px 0 24px; }
+.gm .gm-bot { width: 100%; height: 62px; font-size: 28px; text-transform: none; background: #d9d4ce; color: #736e6c; display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 0 16px 0 24px; }
+.gm .gm-bot-face { position: relative; flex: none; width: 44px; height: 44px; margin-left: -14px; border-radius: 50%; font-size: 26px; line-height: 44px; }
+.gm .gm-bot-face.any { background: #a6a3a1; color: #fff; text-align: center; }
+.gm .gm-bot-face + .gm-bot-name { flex: 1; }
 .gm .gm-bot-name { position: relative; text-align: left; }
 .gm .gm-bot-name.long { font-size: 22px; line-height: 25px; white-space: normal; }
 .gm .gm-bot .gm-kind { position: relative; flex: none; left: 0; top: 0; translate: none; text-transform: uppercase; }

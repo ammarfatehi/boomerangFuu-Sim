@@ -146,3 +146,22 @@ def test_inputs_reach_the_seat_they_are_for():
         inbox.cancel()
 
     asyncio.run(go())
+
+
+def test_players_may_share_a_character_except_in_the_real_game():
+    msg = {**start("bot:still", "bot:chaser", "bot:spammer"), "characters": ["carrot", "carrot", "avocado"]}
+    assert server._parse_start(msg)["characters"] == ["carrot", "carrot", "avocado"]
+    real = server._parse_start({**msg, "backend": "live"})["characters"]
+    assert real[0] == "carrot" and real[2] == "avocado" and len(set(real)) == 3
+
+
+def test_a_bot_has_the_character_its_maker_chose(tmp_path):
+    from tournament.submissions import find_submissions
+
+    for name, char in (("ann", "Ice Cream"), ("bob", None), ("cat", "teapot")):
+        (tmp_path / name).mkdir()
+        entry = {"name": name, "owner": name, "spec": "a.onnx", **({"character": char} if char else {})}
+        (tmp_path / name / "bot.json").write_text(json.dumps(entry))
+    bots, problems = find_submissions(tmp_path)
+    assert [b.get("character") for b in bots] == ["ice_cream", None, None]
+    assert len(problems) == 1 and "teapot" in problems[0]

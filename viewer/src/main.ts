@@ -1,3 +1,4 @@
+import { hatImg } from './hatPicture';
 import { BotMatchController } from './botmatch';
 import { blendFrames, LiveClock } from './liveClock';
 import { ArenaRenderer3D, suddenDeathRect } from './renderer3d';
@@ -9,7 +10,7 @@ import {
   type FrameSnapshot,
   type ReplayData,
   type SimEvent,
-  slotCharacterKey } from './types';
+  slotLook } from './types';
 
 interface FeedItem {
   id: number;
@@ -53,7 +54,6 @@ class SpectatorApp {
   private btnStepBack = document.getElementById('btn-step-back') as HTMLButtonElement;
   private btnStepFwd = document.getElementById('btn-step-fwd') as HTMLButtonElement;
   private btnReplayAgain = document.getElementById('btn-replay-again') as HTMLButtonElement;
-  private fileInput = document.getElementById('file-input') as HTMLInputElement;
 
   private historyList = document.getElementById('history-list') as HTMLDivElement;
   private historyCount = document.getElementById('history-count') as HTMLSpanElement;
@@ -138,7 +138,6 @@ class SpectatorApp {
   private winnerBannerEl = document.getElementById('winner-banner') as HTMLDivElement;
   private winnerTitleEl = document.getElementById('winner-title') as HTMLDivElement;
   private winnerSubEl = document.getElementById('winner-sub') as HTMLDivElement;
-  private dropOverlayEl = document.getElementById('drop-overlay') as HTMLDivElement;
   private statusToastEl = document.getElementById('status-toast') as HTMLDivElement;
 
   private soundBox = document.getElementById('sound-box') as HTMLDivElement;
@@ -170,7 +169,7 @@ class SpectatorApp {
         onGo: () => this.clock.reset(),
         onPreview: (frame) => {
           // the same players on the same map have nothing left to load
-          const key = [this.botMatch.arena?.id, ...frame.players.map((p) => slotCharacterKey(p.id))].join();
+          const key = [this.botMatch.arena?.id, ...frame.players.map((p) => slotLook(p.id))].join();
           if (key !== this.readyFor) this.renderer.cover();
           this.readyFor = key;
           this.settled = 0;
@@ -223,7 +222,7 @@ class SpectatorApp {
       const ok = await this.loadReplayFromUrl(replayUrl);
       if (ok) return;
     }
-    // Replay tab with nothing loaded: pick a game from history, Open Replay, or drop a file.
+    // Replay tab with nothing loaded: pick a game from the history.
     await this.setMode('replay');
   }
 
@@ -255,14 +254,6 @@ class SpectatorApp {
     this.scrubber.addEventListener('input', () => {
       this.setPlaying(false);
       this.seekTo(Number(this.scrubber.value));
-    });
-
-    this.fileInput.addEventListener('change', async () => {
-      const file = this.fileInput.files?.[0];
-      if (!file) return;
-      await this.setMode('replay');
-      await this.loadReplayFile(file);
-      this.fileInput.value = '';
     });
 
     void this.refreshHistory();
@@ -311,27 +302,6 @@ class SpectatorApp {
       void this.setMode('replay');
       void this.loadReplayFromUrl(url);
     });
-    // Drag & drop a replay JSON onto the stage
-    const wrap = document.getElementById('canvas-wrap') as HTMLDivElement;
-    wrap.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      this.dropOverlayEl.classList.remove('hidden');
-    });
-    wrap.addEventListener('dragleave', (e) => {
-      if (e.target === this.dropOverlayEl) {
-        this.dropOverlayEl.classList.add('hidden');
-      }
-    });
-    wrap.addEventListener('drop', async (e) => {
-      e.preventDefault();
-      this.dropOverlayEl.classList.add('hidden');
-      const file = e.dataTransfer?.files?.[0];
-      if (file) {
-        await this.setMode('replay');
-        await this.loadReplayFile(file);
-      }
-    });
-
     // Never leave a clicked button focused: Space/Enter would re-trigger it mid-game.
     document.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement | null)?.closest('button');
@@ -473,17 +443,6 @@ class SpectatorApp {
   }
 
 
-  private async loadReplayFile(file: File): Promise<void> {
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as ReplayData;
-      this.validateReplay(parsed);
-      this.setReplay(parsed, `Loaded ${file.name}`);
-    } catch (err) {
-      this.showToast(`Failed to load replay: ${String(err)}`, 4500);
-    }
-  }
-
   private async loadReplayFromUrl(url: string): Promise<boolean> {
     try {
       const resp = await fetch(url);
@@ -546,6 +505,7 @@ class SpectatorApp {
     const killer = ev.killer_id !== null ? getCharacter(ev.killer_id) : null;
     const victim = ev.victim_id !== null ? getCharacter(ev.victim_id) : null;
 
+    const hat = (id: number | null): string => (id === null ? '' : hatImg(id));
     if (ev.type === 'kill' && victim) {
       const causeIcon =
         ev.cause === 'slash'
@@ -558,7 +518,7 @@ class SpectatorApp {
                 ? '⚡'
                 : '🪃';
       if (killer) {
-        return `<span style="color:${killer.accent}">${killer.emoji} ${killer.name}</span> ${causeIcon} <span style="color:${victim.accent}">${victim.emoji} ${victim.name}</span>`;
+        return `<span style="color:${killer.accent}">${killer.emoji}${hat(ev.killer_id)} ${killer.name}</span> ${causeIcon} <span style="color:${victim.accent}">${victim.emoji}${hat(ev.victim_id)} ${victim.name}</span>`;
       }
       return `${causeIcon} <span style="color:${victim.accent}">${victim.emoji} ${victim.name}</span> eliminated (${ev.cause ?? 'hazard'})`;
     }
@@ -765,7 +725,7 @@ class SpectatorApp {
 
     if (this.mode === 'replay' && this.replay && this.replay.frames.length > 0) {
       const hz = this.replay.hz || 60;
-      if (this.playing) {
+      if (this.playing && !this.renderer.covered) { // a map that is still loading would hide the first seconds
         if (!this.renderer.isHitstopped()) {
           this.frameAccumulator += dt * hz * this.speed;
           while (this.frameAccumulator >= 1) {

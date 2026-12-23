@@ -1,7 +1,7 @@
 """Bot Match tab backend: bot list, watched FFA matches (sim or real game), and big batch sim runs.
 
 Endpoints (wired up in scripts/playtest_server.py):
-  GET /api/bots          -> {"bots": [{"name", "spec", "source"}], "arenas": [...], "maps": [{"id", "name", "pack", "biome"}]}
+  GET /api/bots          -> {"bots": [{"name", "spec", "source", "character"?}], "arenas": [...], "maps": [{"id", "name", "pack", "biome"}]}
   GET /api/map?id=...    -> one map's data, which the menu draws a picture from if there is none of the game's own
   GET /api/prepare       -> loads the bots about to play in the background, and picks a first map to show and get ready
   WS  /ws/botmatch       -> one watched match. Client sends {"type":"start", players:[spec..], arenas:[..]|[],
@@ -47,7 +47,8 @@ LIVE_DELAY_TICKS = 1
 def list_bots() -> list[dict[str, str]]:
     from tournament.submissions import all_bots
 
-    bots = [{"name": b["name"], "spec": b["spec"], "source": b["source"]} for b in all_bots()]
+    bots = [{"name": b["name"], "spec": b["spec"], "source": b["source"],
+             **({"character": b["character"]} if b.get("character") else {})} for b in all_bots()]
     return [*bots, {"name": "Practice dummy", "spec": "bot:still", "source": "built-in"}]
 
 
@@ -104,10 +105,15 @@ def _parse_start(msg: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("pick 2 to 6 players")
     # default: the tournament's 3 main maps (the sim's validated levels)
     arenas = [a for a in msg.get("arenas", []) if a] or [a for a in MAIN_ARENAS if a in list_arenas()] or list_arenas()
-    # per-slot character ids (viewer catalog ids, e.g. "avocado"); must be unique
+    # per-slot character ids (viewer catalog ids, e.g. "avocado"). In the sim several may share one and
+    # wear hats; the real game gives each a character of its own, so there the later ones get another
     chars = [str(c) for c in (msg.get("characters") or [])][: len(players)]
-    if chars and len(set(chars)) != len(chars):
-        raise ValueError("each player needs a different character")
+    if live:
+        from tournament.submissions import CHARACTERS
+
+        for i, c in enumerate(chars):
+            if c in chars[:i]:
+                chars[i] = next(o for o in CHARACTERS if o not in chars)
     return {
         "characters": chars,
         "players": players,

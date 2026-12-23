@@ -30,12 +30,15 @@ interface CharDoc {
   version: number; name: string; color: [number, number, number]; disc_color: [number, number, number];
   offset: [number, number, number]; shadow_offset: [number, number, number]; shadow_scale: number;
   faces: { idleFace: number; blinkFace: number };
-  animator: number; hip: number; discs: [number, number]; faceplate: number;
+  animator: number; hip: number; hat: number; face_joint: number; discs: [number, number]; faceplate: number;
   normal: number[]; sliced: number[]; squishable: number[]; squished: number; body: number[]; burnt: number;
   slices: Slice[]; slice_vectors: [number, number][]; shared: Record<string, number>;
   nodes: CharNode[]; meshes: CharMesh[]; materials: CharMaterial[]; clips: Record<string, Clip>;
 }
 export interface CharPack { doc: CharDoc; bin: ArrayBuffer }
+/** scripts/extract/hats.py */
+interface HatDef { id: string; face: boolean; tall: boolean; banned: string[]; nodes: CharNode[]; meshes: CharMesh[]; debris: Omit<Slice, 'node' | 'debris' | 'orientUpwards'> | null }
+export interface HatPack { hat: HatDef; materials: CharMaterial[]; bin: ArrayBuffer }
 
 // ---------------------------------------------------------------------------------------------------- loading
 
@@ -44,6 +47,8 @@ const FILES: Record<string, string> = {
   avocado: 'avocado', coffee: 'coffee', bacon: 'bacon', donut: 'donut', sushi: 'sushi', eggplant: 'eggplant',
   banana: 'banana', milk: 'milk', watermelon: 'watermelon', ice_cream: 'paddlepop', bread: 'bread', carrot: 'carrot',
 };
+/** Those the viewer can have a model of. */
+export const BASE_CHARACTERS = Object.keys(FILES);
 const packs = new Map<string, Promise<CharPack | null>>();
 
 export function loadGameCharacter(id: string): Promise<CharPack | null> {
@@ -65,6 +70,23 @@ export function loadGameCharacter(id: string): Promise<CharPack | null> {
     packs.set(file, p);
   }
   return p;
+}
+
+let hats: Promise<{ hats: HatDef[]; materials: CharMaterial[]; bin: ArrayBuffer } | null> | null = null;
+export async function loadHat(id: string | null): Promise<HatPack | null> {
+  if (!id) return null;
+  hats ??= (async () => {
+    try {
+      const [j, b] = await Promise.all([fetch('/visuals/chars/hats.json'), fetch('/visuals/chars/hats.dat')]);
+      if (!j.ok || !b.ok || !(j.headers.get('content-type') ?? '').includes('json')) return null;
+      return { ...(await j.json()), bin: await b.arrayBuffer() };
+    } catch {
+      return null;
+    }
+  })();
+  const all = await hats;
+  const hat = all?.hats.find((h) => h.id === id);
+  return all && hat ? { hat, materials: all.materials, bin: all.bin } : null;
 }
 
 const textures = new Map<string, THREE.Texture>();
@@ -212,8 +234,8 @@ void main() {
 function makeMaterial(m: CharMaterial): THREE.ShaderMaterial {
   const v = (n: string, d: number[]) => new THREE.Vector4(...((m.colors[n] ?? d) as [number, number, number, number]));
   const f = (n: string, d: number) => m.floats[n] ?? d;
-  const toon = m.shader.startsWith('Toony') || m.shader === 'Standard';
-  const disc = m.shader.endsWith('/Disc') || /\/Mobile/.test(m.shader) || m.shader === 'Standard';
+  const toon = /Toony/.test(m.shader) || m.shader === 'Standard';
+  const disc = m.shader.endsWith('/Disc') || /\/Mobile$/.test(m.shader) || m.shader === 'Standard';
   const kind = toon ? 0 : /Cutout/.test(m.shader) ? 1 : /Particles|Sprites/.test(m.shader) ? 2 : 3;
   const main = m.tex._MainTex;
   const mat = new THREE.ShaderMaterial({
@@ -547,7 +569,9 @@ export class GameCharacter {
   private tmp = new THREE.Vector3();
   private m4 = new THREE.Matrix4();
 
-  constructor(pack: CharPack) {
+  private hat: { node: THREE.Object3D; mats: THREE.ShaderMaterial[]; pack: HatPack; fly: Flying | null } | null = null;
+
+  constructor(pack: CharPack, hat: HatPack | null = null) {
     const { doc, bin } = pack;
     this.pack = pack;
     this.root.add(this.mirror);
@@ -648,6 +672,7 @@ export class GameCharacter {
     this.mirror.add(this.shadow);
 
     this.anim = new Animator(pack, this.nodes);
+    if (hat) this.putOn(hat);
     for (const def of doc.slices) {
       const node = this.nodes[def.node];
       const debris = this.nodes[def.debris];
@@ -661,6 +686,76 @@ export class GameCharacter {
     this.reset();
   }
   private pack: CharPack;
+
+  /** Character.AddHat. */
+  private putOn(pack: HatPack): void {
+    const { doc } = this.pack;
+    const joint = this.nodes[pack.hat.face ? doc.face_joint : doc.hat];
+    if (!joint) return;
+    const mats = pack.materials.map(makeMaterial);
+    const nodes = pack.hat.nodes.map((d) => {
+      const o = new THREE.Group();
+      o.position.set(...d.p);
+      o.quaternion.set(...d.q);
+      o.scale.set(...d.s);
+      o.visible = d.on;
+      return o;
+    });
+    pack.hat.nodes.forEach((d, i) => d.parent >= 0 && nodes[d.parent].add(nodes[i]));
+    for (const m of pack.hat.meshes) {
+      const n = m.verts;
+      const geo = new THREE.BufferGeometry();
+      const f32 = (at: number, k: number) => new THREE.BufferAttribute(new Float32Array(pack.bin.slice(at, at + n * k * 4)), k);
+      geo.setAttribute('position', f32(m.at, 3));
+      geo.setAttribute('normal', f32(m.at + n * 12, 3));
+      geo.setAttribute('uv', f32(m.at + n * 24, 2));
+      geo.setAttribute('vcol', new THREE.BufferAttribute(new Uint8Array(pack.bin.slice(m.at + n * 32, m.at + n * 36)), 4, true));
+      const total = m.tris.reduce((a, b) => a + b, 0) * 3;
+      geo.setIndex(new THREE.BufferAttribute(new Uint32Array(pack.bin.slice(m.at + n * 36, m.at + n * 36 + total * 4)), 1));
+      let first = 0;
+      m.tris.forEach((t, i) => {
+        geo.addGroup(first, t * 3, i);
+        first += t * 3;
+      });
+      const mesh = new THREE.Mesh(geo, m.mats.map((i) => mats[i]));
+      mesh.castShadow = m.cast > 0;
+      mesh.receiveShadow = m.recv;
+      mesh.visible = m.on;
+      mesh.renderOrder = 1;
+      mesh.frustumCulled = false;
+      nodes[m.node].add(mesh);
+    }
+    const node = nodes[0];
+    joint.add(node);
+    node.updateMatrix();
+    const { debris } = pack.hat;
+    const fly = debris && {
+      def: { ...debris, node: -1, debris: -1, orientUpwards: 0 }, node, debris: node, home: joint, rest: node.matrix.clone(), debrisRest: node.matrix.clone(),
+      v: new THREE.Vector2(), vz: 0, axis: new THREE.Vector3(1, 0, 0), spin: 0, ready: false, bounced: false, bounces: 0, landed: false, age: 0,
+    };
+    this.hat = { node, mats, pack, fly };
+  }
+
+  /** Shows nothing but the hat, and returns its meshes. */
+  onlyHat(): THREE.Mesh[] {
+    const mine: THREE.Mesh[] = [];
+    this.hat?.node.traverse((o) => (o as THREE.Mesh).isMesh && mine.push(o as THREE.Mesh));
+    this.root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && !mine.includes(o as THREE.Mesh)) o.visible = false;
+    });
+    return mine;
+  }
+
+  hatReady(): boolean {
+    return !this.hat || this.hat.mats.every((m) => ['mainTex', 'rampTex'].every((k) => (m.uniforms[k].value as THREE.Texture).image));
+  }
+
+  /** Character.LoseCurrentHat. */
+  private loseHat(d: THREE.Vector2 | null): void {
+    if (!this.hat) return;
+    if (d && this.hat.fly) this.launch(this.hat.fly, d);
+    else this.hat.node.visible = false;
+  }
 
   get discColor(): [number, number, number] {
     return this.pack.doc.disc_color;
@@ -704,6 +799,14 @@ export class GameCharacter {
       f.rest.decompose(f.node.position, f.node.quaternion, f.node.scale);
       f.debrisRest.decompose(f.debris.position, f.debris.quaternion, f.debris.scale);
       f.node.visible = false;
+    }
+    if (this.hat) {
+      const { node, fly } = this.hat;
+      if (fly) {
+        fly.home.add(node);
+        fly.rest.decompose(node.position, node.quaternion, node.scale);
+      }
+      node.visible = true;
     }
     // CharacterCoffee keeps its pile of pieces under one node that only shows once it breaks
     const wreck = this.nodes[doc.nodes.findIndex((n) => n.name === 'CoffeeCup_Death')];
@@ -841,10 +944,13 @@ export class GameCharacter {
     }
     if (kind === 'burnt') {
       this.setBurnt(true);
+      const a = from ? Math.atan2(from.y, from.x) - mapTurn : Math.random() * 2 * Math.PI;
+      this.loseHat(new THREE.Vector2(Math.cos(a), Math.sin(a)));
       this.anim.go('DeathBurnt');
       return;
     }
     if (kind === 'squished') {
+      this.loseHat(null);
       for (const i of doc.squishable) this.nodes[i].visible = false;
       this.nodes[doc.squished].visible = true;
       const m = this.meshOf.get(doc.nodes.findIndex((n) => n.parent === doc.squished && n.name === 'Squished'));
@@ -868,6 +974,7 @@ export class GameCharacter {
     // Avocado: the stone always pops out of its front (deathSlice.Slice(actor.transform.up))
     if (doc.name === 'avocado') dir = new THREE.Vector2(Math.cos(world), Math.sin(world));
     this.mirror.updateMatrixWorld(true);
+    this.loseHat(dir.clone());
     const swing = Math.random() < 0.5 ? 5 : -5;
     this.flying.forEach((fl, i) => {
       const main = doc.nodes[fl.def.node].name === 'DeathSlice';
@@ -990,6 +1097,7 @@ export class GameCharacter {
 
     this.root.updateMatrixWorld(true);
     for (const fl of this.flying) this.fly(fl, f.dt);
+    if (this.dead && this.hat?.fly) this.fly(this.hat.fly, f.dt);
 
     // Shadow: shrinks as the hips rise, slides under a body lying down
     const hip = this.tmp.setFromMatrixPosition(this.m4.copy(this.mirror.matrixWorld).invert().multiply(this.nodes[doc.hip].matrixWorld));
@@ -1080,7 +1188,7 @@ export class GameCharacter {
   dispose(): void {
     this.root.removeFromParent();
     this.root.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
-    for (const m of [...this.materials, ...this.skinned, ...this.discMats, ...this.silhouettes]) letGo(m);
+    for (const m of [...(this.hat?.mats ?? []), ...this.materials, ...this.skinned, ...this.discMats, ...this.silhouettes]) letGo(m);
     this.face?.dispose();
     (this.shadow.material as THREE.Material).dispose();
   }
