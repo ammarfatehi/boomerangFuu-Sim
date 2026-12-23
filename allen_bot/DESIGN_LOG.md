@@ -853,3 +853,29 @@ SAMEJc gains on the pool, Ammar and Juker but scores .05 vs Self-play A (weaker 
 - **League runs:** LG_s0 / LG_s1 (SAMEJc + 15M, the six opponents plus EXP_s0 at weight 2) against SAMEJd / SAMEJd_s1 (same without the hunter, same seeds 51 / 52). EXP_s1 repeats the hunter with
   seed 62. After each run a new hunter gets 5M against it (EXL_*, EXD_*).
   **Decided beforehand:** the league is worth it if the field mean is > .03 above the control on both seeds, or if new hunters end below .65 against LG while they reach .75 against the control.
+- **D100 third seed:** WDJ_s3 field .341 / .351 (Mick .55, Juker .57). The three 1536-game Juker-first lines: .375, .389, .346. All beat Juker (.31-.57), none reaches SAMEJ (.41): the lead of that line
+  is partly luck of the seed.
+- **D103, first pair** (sampled / greedy; Mick, Juker, Ammar, Chiraag, Self-play A sampled):
+
+  | | pool mean | field | per bot | new hunter after 5M |
+  |---|---|---|---|---|
+  | SAMEJd (control) | .831 | .458 / .480 | .95 .58 .52 .19 .05 | .89 |
+  | LG_s0 (with the hunter) | .810 | .483 / .482 | .93 .66 .44 .29 .10 | .86 |
+
+  **Neither bar is met on seed 0:** field +.014 (needed > .03), new hunter .86 (needed < .65). Seed 1 is still running, but the field bar needed both seeds.
+- **What the league did teach** (win rate against hunters, 192 rounds; only EXP_s0 was in training):
+
+  | | EXP_s0 | EXP_s1 (unseen) | EXD_s0 (unseen) | EXL_s0 (made against LG_s0) |
+  |---|---|---|---|---|
+  | SAMEJc | .22 | .17 | .18 | .18 |
+  | SAMEJd (15M more, no hunter) | .24 | .14 | .07 | .12 |
+  | LG_s0 | .64 | .60 | .68 | .08 |
+  | LG_s1 | .58 | .61 | .59 | .12 |
+
+  One hunter teaches handling throwers in general, not just that one. Plain training teaches nothing about it: the pool mean rises .77 -> .83 while the field stays at ~.47, so it now fits the pool.
+- **Why a new hunter still wins:** EXL_s0 plays differently (49% disc, 44% slash kills, 4.7 s rounds; EXD_s0 95% disc). Closing one hole opens or leaves the next.
+
+## D104 (2026-12-22): does the hole shrink when hunters are added in rounds?
+L2_s0 = LG_s0 + 15M with three hunters (EXP_s0, EXD_s0, EXL_s0 at .4 / .4 / 1.2). Control L2c_s0 = LG_s0 + 15M with EXP_s0 alone at weight 2: same total hunter share and seed, only the variety differs.
+Then a new hunter gets 5M against each. EXL_s1 (made against LG_s1) is never trained on and serves as the unseen hunter.
+**Decided beforehand:** rounds of hunters work if the new hunter ends <= .75 against L2_s0 and at least .10 lower than against L2c_s0, with the field not more than .03 below the control. Otherwise stop adding hunters this way.
