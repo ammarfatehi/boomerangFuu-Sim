@@ -1,6 +1,6 @@
-"""The game's sound effects, played by its own FMOD library and written out for the viewer.
+"""The game's sound effects and music, played by its own FMOD library and written out for the viewer.
 
-    uv run --no-project --with numpy scripts/extract/sounds.py        # Windows, about half a minute
+    uv run --no-project --with numpy --with soundfile scripts/extract/sounds.py        # Windows, about a minute
 
 Reads your own installed copy of Boomerang Fu; the result goes to ~/.bfu/visuals/sounds and must not be shared or
 committed. Each event is played several times, because the game picks and detunes its samples at random. Events are
@@ -13,6 +13,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,7 @@ from typing import Any
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from fmod_offline import BLOCK, RATE, Player  # noqa: E402
+from fmod_offline import BLOCK, RATE, STOPPED, Player  # noqa: E402
 
 GAMES = [Path(d) / "SteamLibrary/steamapps/common/Boomerang Fu" for d in ("C:/", "D:/", "E:/", "F:/")]
 GAMES.append(Path("C:/Program Files (x86)/Steam/steamapps/common/Boomerang Fu"))
@@ -204,6 +205,75 @@ def render(args: tuple[list[str], str, str]) -> list[dict[str, Any]]:
     return made
 
 
+# AudioManager.gameplayMusicPlaylist; its "roundEnd", "sting" and "timeScale" settings do nothing to them in the shipped game
+SONGS = ("skulls", "trap", "stepup", "flutey", "shuffle", "jungle", "surf")
+
+
+def tape(path: str, data: str, **params: float) -> tuple[np.ndarray, float, float, float]:
+    """A song from its start until it has begun to repeat: the sound, when it jumped back, by how much, and its fade when stopped."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        p = Player(Path(data), Path(tmp) / "song.wav", 0.4)
+        i = p.start(path, **params)
+        a, last, back = p.n, 0, None
+        while back is None or (p.n - a) * BLOCK / RATE < back[0] + 8:
+            p.update()
+            if p.n - a < 12:
+                time.sleep(0.05)  # it comes from the disk, in real time
+            here, t = p.position(i), (p.n - a) * BLOCK / RATE
+            if back is None and last - here > 60_000 and t > (last - here) / 1000:
+                back = (t, (last - here) / 1000)
+            last = here
+            if t > 400:
+                raise SystemExit(f"{path} does not repeat")
+        end = p.n
+        p.stop(i)
+        while p.state(i) != STOPPED:
+            p.update()
+        fade = (p.n - end) * BLOCK / RATE
+        return p.close()[a * BLOCK : end * BLOCK], *back, round(fade, 2)
+
+
+def shift(a: np.ndarray, b: np.ndarray, most: int) -> int:
+    """By how many samples b is later than a."""
+    n = 1 << int(np.ceil(np.log2(len(a) + most)))
+    c = np.fft.irfft(np.conj(np.fft.rfft(a.mean(1), n)) * np.fft.rfft(b.mean(1), n), n)
+    c[most + 1 : n - most] = -np.inf
+    k = int(c.argmax())
+    return k - n if k > n // 2 else k
+
+
+def song(args: tuple[str, str, str]) -> tuple[str, dict[str, Any]]:
+    import soundfile
+
+    name, data, out = args
+    path, params = ("event:/music/menu", {"musicSection": 1.0}) if name == "menu" else (f"event:/music/gameplay_{name}", {})
+    # songs are streamed from the disk while they play; one that came too late leaves a gap, so two takes must agree
+    y, jump, length, fade = tape(path, data, **params)
+    for _ in range(4):
+        z, jump2, length2, _ = tape(path, data, **params)
+        k = shift(y[RATE : 6 * RATE], z[RATE : 6 * RATE], RATE)
+        u, v = y[max(0, -k) :], z[max(0, k) :]
+        n = min(len(u), len(v))
+        if np.abs(u[RATE // 2 : n] - v[RATE // 2 : n]).max() < 0.01:
+            break
+        y, jump, length = z, jump2, length2
+    else:
+        raise SystemExit(f"{path}: no two takes are alike")
+    # the exact length of the loop: what comes after the jump is what came one loop earlier
+    guess, at = int(length * RATE), int((jump + 2) * RATE)
+    loop = guess + shift(y[at - guess : at - guess + 4 * RATE], y[at : at + 4 * RATE], RATE // 5)
+    off = float(np.abs(y[at : at + 4 * RATE] - y[at - loop : at - loop + 4 * RATE]).max())
+    if off > 0.02:
+        raise SystemExit(f"{path}: the loop does not close ({off:.3f})")
+    y = y[: at + RATE]
+    peak = float(np.abs(y).max())
+    file = f"music_{name}.dat"
+    with soundfile.SoundFile(Path(out) / file, "w", RATE, 2, format="OGG", subtype="VORBIS", compression_level=0.4) as f:
+        for i in range(0, len(y), RATE):  # libsndfile crashes on long pieces
+            f.write(y[i : i + RATE] / peak * 0.9)
+    return name, {"file": file, "gain": round(peak / 0.9, 4), "loop": [round((at - loop) / RATE, 6), round(at / RATE, 6)], "fade": fade}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--game", type=Path, default=next((g for g in GAMES if g.is_dir()), None))
@@ -217,7 +287,10 @@ def main() -> None:
     jobs = 4
     with ProcessPoolExecutor(jobs) as ex:
         made = [m for part in ex.map(render, [(events[i::jobs], data, str(a.out)) for i in range(jobs)]) for m in part]
+    with ProcessPoolExecutor(jobs) as ex:
+        songs = dict(ex.map(song, [(n, data, str(a.out)) for n in (*SONGS, "menu")]))
     index = {
+        "music": {"songs": [songs[n] for n in SONGS], "menu": songs["menu"]},
         "rate": RATE,
         "near": NEAR,
         "far": FAR,
@@ -225,7 +298,7 @@ def main() -> None:
     }
     (a.out / "index.json").write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")
     size = sum(f.stat().st_size for f in a.out.glob("*.dat")) / 1e6
-    print(f"{len(events)} sounds, {sum(len(m['clips']) for m in made)} recordings, {size:.0f} MB -> {a.out}")
+    print(f"{len(songs)} songs, {len(events)} sounds, {sum(len(m['clips']) for m in made)} recordings, {size:.0f} MB -> {a.out}")
 
 
 if __name__ == "__main__":

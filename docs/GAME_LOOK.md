@@ -8,7 +8,7 @@ Boomerang Fu. Without it the viewer falls back to its simpler hand-made look and
 uv run --no-project scripts/extract/visuals.py      # 37 maps, about half a minute
 uv run --no-project scripts/extract/characters.py   # the 12 base characters
 uv run --no-project scripts/extract/effects.py      # particle effects and the boomerang
-uv run --no-project --with numpy scripts/extract/sounds.py   # 111 sounds, about 20 seconds (Windows only)
+uv run --no-project --with numpy --with soundfile scripts/extract/sounds.py   # 111 sounds and 8 songs, about a minute (Windows only)
 uv run --no-project scripts/extract/ui.py           # the game's typeface, wording and pictures for the start, score and win screens
 ```
 
@@ -38,7 +38,11 @@ Not shown yet: the random night version of maps, and the grenade model of explos
 - A browser stays silent until the first click or key press. The speaker button and volume are at the top right.
 - `npx tsx src/gameSound.check.ts` (in `viewer/`) checks placing and triggers against measured values.
 
-Not played: background and menu music, and night ambience.
+`viewer/src/gameMusic.ts` plays the music as the game does: the next of seven shuffled songs for every match, muffled while
+paused, faded out by a win, and the menu theme on the win screen. The button beside the speaker turns it off. **After
+pulling this, run `sounds.py` once more** to get the songs. Unlike in the game, there is no music while a match is set up.
+
+Not played: night ambience.
 
 ## Powerup books
 

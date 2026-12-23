@@ -107,6 +107,16 @@ class Player:
         self.ok("FMOD_Studio_EventInstance_GetPlaybackState", i, byref(q))
         return q.value
 
+    def position(self, i: c_void_p) -> int:
+        """Milliseconds along its timeline."""
+        q = c_int()
+        self.ok("FMOD_Studio_EventInstance_GetTimelinePosition", i, byref(q))
+        return q.value
+
+    def stop(self, i: c_void_p) -> None:
+        """With its fade."""
+        self.ok("FMOD_Studio_EventInstance_Stop", i, c_int(0))
+
     def running(self, i: c_void_p) -> bool:
         return self.state(i) != STOPPED
 

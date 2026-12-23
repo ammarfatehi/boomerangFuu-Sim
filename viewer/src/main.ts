@@ -154,6 +154,7 @@ class SpectatorApp {
 
   private soundBox = document.getElementById('sound-box') as HTMLDivElement;
   private btnSound = document.getElementById('btn-sound') as HTMLButtonElement;
+  private btnMusic = document.getElementById('btn-music') as HTMLButtonElement;
   private soundLevel = document.getElementById('sound-level') as HTMLInputElement;
   private arenaSelect = document.getElementById('arena-select') as HTMLSelectElement;
   private botModeSelect = document.getElementById('bot-mode-select') as HTMLSelectElement;
@@ -644,6 +645,8 @@ class SpectatorApp {
       this.btnSound.textContent = s.muted || s.volume === 0 ? '🔇' : '🔊';
       this.btnSound.setAttribute('aria-pressed', String(s.muted));
       this.soundLevel.value = String(Math.round(s.volume * 100));
+      this.btnMusic.classList.toggle('hidden', !s.music.available);
+      this.btnMusic.setAttribute('aria-pressed', String(s.music.muted));
     };
     s.onChange = show;
     let started = false;
@@ -652,6 +655,11 @@ class SpectatorApp {
       if (!started) s.set(s.volume || 0.7, !s.muted);
       started = false;
       this.btnSound.blur(); // the keyboard goes on driving the fighter
+    });
+    this.btnMusic.addEventListener('click', () => {
+      s.music.mute(!s.music.muted);
+      show();
+      this.btnMusic.blur();
     });
     this.soundLevel.addEventListener('input', () => s.set(Number(this.soundLevel.value) / 100, false));
     this.soundLevel.addEventListener('change', () => this.soundLevel.blur());

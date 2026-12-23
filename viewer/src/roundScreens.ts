@@ -387,6 +387,7 @@ export class RoundScreens {
   private hold(on: boolean): void {
     if (on === this.held) return;
     this.renderer.still = on;
+    this.renderer.sound.music.muffle(on);
     this.canvas.classList.toggle('blurred', on);
     this.root.classList.toggle('held', on);
     this.pauseEl.classList.toggle('hidden', !on);
@@ -474,6 +475,7 @@ export class RoundScreens {
     this.root.classList.add('hidden');
     this.renderer.sound.quietScreens();
     this.renderer.sound.reset();
+    this.renderer.sound.music.stop();
   }
 
   private clear(): void {
@@ -540,6 +542,7 @@ export class RoundScreens {
         this.stats = new MatchStats(n);
         this.shown = { points: [...r.points], suicides: [...r.suicides], total: r.points.map((p, i) => p - r.suicides[i]), crowns: new Set() };
         this.won = false;
+        if (!r.mirror) this.renderer.sound.music.match(n < 2); // practice is one long match
       }
       this.stats.newRound();
       this.round = r;
@@ -759,7 +762,10 @@ export class RoundScreens {
   }
 
   private winMatch(): void {
-    if (!this.won) this.sound('music/sting_victory');
+    if (!this.won) {
+      this.sound('music/sting_victory');
+      this.renderer.sound.music.stop(true);
+    }
     this.won = true;
   }
 
@@ -998,6 +1004,7 @@ export class RoundScreens {
       this.sound('ui/matchend_victory_whoosh');
       play(top, 0.5, (t) => ({ translate: `0 ${drop * (1 - inOutExpo(t))}px` }));
       await this.wait(0.35, token);
+      if (!r.mirror) this.renderer.sound.music.victory();
       await made;
       if (token !== this.token) throw LEFT;
 

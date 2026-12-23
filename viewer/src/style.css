@@ -109,6 +109,10 @@ body {
   align-items: center;
   gap: 6px;
 }
+#btn-music[aria-pressed='true'] {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
 .sound-box input {
   width: 84px;
 }

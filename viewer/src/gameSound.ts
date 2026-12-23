@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GameMusic, type MusicPack } from './gameMusic';
 import { SoundCues, type Cue, type Speaker } from './soundCues';
 
 /**
@@ -18,7 +19,7 @@ const MAX_VOICES = 48;
 
 interface Clip { at: number; len: number; gain: number; params?: Record<string, number>; loop?: [number, number] }
 interface EventInfo { file: string; clips: Clip[]; fade?: number; /** This many at once; the oldest gives way. */ most?: number }
-interface Pack { rate: number; near: number; far: number; events: Record<string, EventInfo> }
+interface Pack { rate: number; near: number; far: number; events: Record<string, EventInfo>; music?: MusicPack }
 interface Voice { gain: GainNode; pan: StereoPannerNode | null; x: number; y: number }
 interface Layer { value: number; gain: GainNode; source: AudioBufferSourceNode }
 interface Loop extends Voice { layers: Layer[]; fade: number; wanted: boolean }
@@ -34,6 +35,7 @@ export function placeSound(right: number, ahead: number, d: number, near = 5, fa
 
 export class GameSound implements Speaker {
   readonly cues = new SoundCues(this);
+  readonly music = new GameMusic();
   /** Nothing plays while a replay stands still or no arena is on screen. */
   paused = false;
   /** The round is over: the field is silent until the next one. */
@@ -69,6 +71,7 @@ export class GameSound implements Speaker {
       const r = await fetch('/visuals/sounds/index.json');
       if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) return;
       this.pack = (await r.json()) as Pack;
+      if (this.pack.music) this.music.open(this.pack.music);
     } catch {
       return;
     }
@@ -79,6 +82,8 @@ export class GameSound implements Speaker {
       this.wake();
     };
     for (const e of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(e, wake, { capture: true, passive: true });
+    // nobody wants to hear a tab they have left
+    document.addEventListener('visibilitychange', () => void (document.hidden ? this.ctx?.suspend() : this.ctx?.resume()));
   }
 
   /** The press that started the sound. On the speaker button it must not also mute it. */
@@ -111,6 +116,7 @@ export class GameSound implements Speaker {
       this.out = this.ctx.createGain();
       this.out.gain.value = this.level;
       this.out.connect(this.ctx.destination);
+      this.music.attach(this.ctx, this.out);
       // what every round needs first, the rest after it, so that nothing is late the first time it is heard
       const names = Object.keys(this.pack.events);
       const first = (n: string): number => (/^combat|^death|^ui/.test(n) ? 0 : /^environment|^wall/.test(n) ? 1 : /^atmos|^music/.test(n) ? 3 : 2);
