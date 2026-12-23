@@ -948,3 +948,16 @@ The one early thrower we train on hardly ever hits, so ignoring discs costs noth
 - **AB_s0** (SAMEJd_s1 + 15M, seed 81, control SAMEJe_s1) and **AB_s1** (SAMEJd + 15M, seed 82, control SAMEJe_s0): the six opponents plus `aimbot:1.0` at weight 2, the share the hunter had in LG_*.
   **Decided beforehand:** it joins the recipe if the unseen mean is > .03 above the control in both pairs and the trained-on bots lose at most .05. Checks on the cause: win rate against the
   aimbot and the share of throws we parry should rise; if they rise and the unseen score does not, the explanation above is wrong.
+- **Bank shots (Allen's question), measured before building anything** (`bank.py`, harness, 480 rounds; bounce = sharp turn in the disc's path before it returns):
+
+  | disc kills by | n | straight | off a wall | on the way back |
+  |---|---|---|---|---|
+  | Self-play A | 102 | 71% | 9% | 21% |
+  | Chiraag | 59 | 80% | 8% | 12% |
+  | SAMEJd_s1 | 81 | 98% | 1% | 1% |
+  | L2_s0 | 92 | 89% | 5% | 5% |
+
+  The net sees one-bounce predictions for discs in flight (threats to itself), nothing about where its own throw would go. Idea: a "shot preview" input: per stick direction, how close a throw passes to the
+  enemy straight / after one bounce, and when. The net still chooses. New input, so it needs Allen's yes.
+- **Checked and rejected: coarse aim.** Half our throws lie within 1 degree of the 16 stick directions (chance 9%), but `aimbot:1.0` limited to the same 16 directions stays as strong
+  (our win .32 free, .35 at 16, .34 at 48, .31 at 80 directions). It waits until a direction lines up. So timing, not finer aim, is what our nets lack.
