@@ -9,7 +9,7 @@ import {
   type FrameSnapshot,
   type ReplayData,
   type SimEvent,
-} from './types';
+  slotCharacterKey } from './types';
 
 interface FeedItem {
   id: number;
@@ -153,6 +153,7 @@ class SpectatorApp {
     this.botMatch = new BotMatchController(
       {
         onRoundInit: (_arena, frame) => {
+          this.readyFor = '';
           this.renderer.resetEffects();
           this.clearFeed();
           this.lastRosterKey = '';
@@ -168,6 +169,10 @@ class SpectatorApp {
         },
         onGo: () => this.clock.reset(),
         onPreview: (frame) => {
+          // the same players on the same map have nothing left to load
+          const key = [this.botMatch.arena?.id, ...frame.players.map((p) => slotCharacterKey(p.id))].join();
+          if (key !== this.readyFor) this.renderer.cover();
+          this.readyFor = key;
           this.settled = 0;
           this.renderer.resetEffects();
           this.clearFeed();
@@ -726,6 +731,7 @@ class SpectatorApp {
   }
 
   private settled = 0;
+  private readyFor = '';
   /** A map that is not on show still needs drawing until all it takes is loaded, and a few pictures more. */
   private settling(): boolean {
     this.settled = this.renderer.covered || this.screens.phase !== 'off' ? 0 : this.settled + 1;
@@ -792,6 +798,7 @@ class SpectatorApp {
       this.updateHud(this.replay.arena, frame, hz);
     } else if (this.mode === 'botmatch') {
       // behind the menu the first map gets ready, and is not drawn any longer once it is
+      this.renderer.patient = bm.inMenu && !bm.running;
       if (bm.arena && bm.frame && !bm.inStats && (!bm.inMenu || this.settling())) {
         const me = bm.human;
         me.pump(); // right before drawing
@@ -805,7 +812,7 @@ class SpectatorApp {
           me.noteRendered(to);
           this.updatePerfHud(now, to - from);
         }
-        this.updateHud(bm.arena, bm.frame, 60);
+        if (!bm.inMenu) this.updateHud(bm.arena, bm.frame, 60);
       } else this.screens.update(dt);
       bm.updateMenu(dt, now);
     }

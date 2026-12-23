@@ -129,6 +129,8 @@ function decoyAsPlayer(d: DecoySnapshot, players: PlayerSnapshot[]): PlayerSnaps
   };
 }
 
+const WARM = 30; // layer for drawing single things ahead of time (see warmUp)
+
 export class ArenaRenderer3D {
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer;
@@ -237,7 +239,7 @@ export class ArenaRenderer3D {
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.localClippingEnabled = true; // sliced-death halves (anim/deaths.ts)
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoft no longer exists: three.js swaps it at the first picture, and all programs compiled until then are for nothing
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
 
@@ -685,25 +687,114 @@ export class ArenaRenderer3D {
       return true;
     }
     if (this.compiled === 'busy' && performance.now() < this.holdUntil) return true;
-    this.holdUntil = 0;
-    // one frame drawn in full, with a sample of all that can turn up later, and covered again
-    for (const t of characterTextures()) if (t.image) this.renderer.initTexture(t);
-    if (!this.keepers) this.setKeepers(new THREE.Group());
-    this.keepers!.visible = true;
-    const hidden: THREE.Object3D[] = []; // e.g. the face a character gets when it dies
-    for (const c of this.gameChars.values()) c.char?.root.traverse((o) => { if (!o.visible) hidden.push(o); });
-    for (const o of hidden) o.visible = true;
-    this.renderer.compile(this.scene, this.camera); // asks for all programs at once: they are compiled side by side
-    // whoever falls into the water is drawn into its depth picture too, which takes programs of its own
-    const dry: THREE.Object3D[] = [];
-    for (const c of this.gameChars.values()) c.char?.root.traverse((o) => { if (!o.layers.isEnabled(UNDER_WATER)) dry.push(o); });
-    for (const o of dry) o.layers.enable(UNDER_WATER);
-    this.look?.drawDepth(this.renderer, this.scene, this.camera);
-    for (const o of dry) o.layers.disable(UNDER_WATER);
-    this.renderer.render(this.scene, this.camera);
-    for (const o of hidden) o.visible = false;
-    this.keepers!.visible = false;
+    // every program and picture stops the page when it is first used: they are used here, a few at a time
+    this.warming ??= this.warmUp();
+    const until = performance.now() + (this.patient ? 5 : 60);
+    let step: IteratorResult<'wait' | void>;
+    do step = this.warming.next();
+    while (!step.done && step.value !== 'wait' && performance.now() < until);
+    if (step.done) {
+      this.warming = null;
+      this.holdUntil = 0;
+    }
     return true;
+  }
+
+  /** Others are to play on this map: they get ready like the map did, bit by bit. */
+  public cover(): void {
+    this.holdUntil = performance.now() + 10000;
+    this.compiled = null;
+    this.warming = null;
+  }
+
+  /** The map gets ready behind the menu, which must stay smooth meanwhile. */
+  public patient = false;
+  private warming: Generator<'wait' | void> | null = null;
+
+  /** Uses all that the map and what can turn up in it will need, one thing per step. */
+  private *warmUp(): Generator<'wait' | void> {
+    const { renderer, scene, camera } = this;
+    if (!this.keepers) this.setKeepers(new THREE.Group());
+    const meshes: THREE.Mesh[] = [];
+    scene.traverse((o) => { if ((o as THREE.Mesh).isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) meshes.push(o as THREE.Mesh); });
+    const materials = (o: THREE.Mesh): THREE.Material[] => (Array.isArray(o.material) ? o.material : [o.material]);
+
+    const pictures = new Set<THREE.Texture>(characterTextures());
+    for (const o of meshes) for (const m of materials(o)) {
+      for (const v of [...Object.values(m), ...Object.values((m as THREE.ShaderMaterial).uniforms ?? {}).map((u) => u?.value)]) if (v instanceof THREE.Texture) pictures.add(v);
+    }
+    for (const t of pictures) {
+      if (!t.image || t.isRenderTargetTexture || (t as THREE.DepthTexture).isDepthTexture) continue;
+      renderer.initTexture(t);
+      yield;
+    }
+
+    /** Draws only these, though they or what they hang on may be hidden. */
+    const only = (list: THREE.Object3D[], draw: () => void): void => {
+      const hidden: THREE.Object3D[] = [];
+      for (const o of list) {
+        o.layers.enable(WARM);
+        for (let up: THREE.Object3D | null = o; up; up = up.parent) if (!up.visible) (up.visible = true), hidden.push(up);
+      }
+      const mask = camera.layers.mask;
+      camera.layers.set(WARM);
+      draw();
+      camera.layers.mask = mask;
+      for (const o of list) o.layers.disable(WARM);
+      for (const o of hidden) o.visible = false;
+    };
+    const inScene = (o: THREE.Object3D): boolean => {
+      for (let up: THREE.Object3D | null = o; up; up = up.parent) if (up === scene) return true;
+      return false;
+    };
+    const lights: THREE.Object3D[] = [];
+    scene.traverseVisible((o) => { if ((o as THREE.Light).isLight) lights.push(o); }); // others would make for other programs
+    const seen = new Set<unknown>();
+    /** The first with each material, one by one; then all with shapes that are new, in handfuls. */
+    const each = function* (list: THREE.Mesh[], of: (o: THREE.Mesh) => THREE.Material[], draw: () => void): Generator<void> {
+      const rest: THREE.Mesh[] = [];
+      for (const o of list) {
+        if (of(o).every((m) => seen.has(m))) {
+          if (!seen.has(o.geometry)) rest.push(o);
+          continue;
+        }
+        for (const m of of(o)) seen.add(m);
+        seen.add(o.geometry);
+        if (inScene(o)) only([...lights, o], draw);
+        yield;
+      }
+      for (let k = 0; k < rest.length; k += 12) {
+        only([...lights, ...rest.slice(k, k + 12).filter(inScene)], draw);
+        yield;
+      }
+    };
+    // what lies under water, or falls into it, is drawn into its depth picture too, which takes programs of its own
+    const wet = meshes.filter((o) => o.layers.isEnabled(UNDER_WATER));
+    for (const c of this.gameChars.values()) c.char?.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) wet.push(o as THREE.Mesh); });
+    const deep = !!this.look?.water.length;
+    if (deep) this.look!.drawDepth(renderer, scene, camera, () => {
+      const some = new THREE.Group();
+      some.traverse = (f) => wet.forEach(f);
+      renderer.compile(some, camera, scene);
+    });
+    // the graphics card's side builds them, all at once, while the page goes on
+    for (const from = performance.now(); performance.now() < from + 4000 && !renderer.info.programs!.every((p) => (p as unknown as { isReady(): boolean }).isReady());) yield 'wait';
+
+    yield* each(meshes, materials, () => renderer.render(scene, camera));
+    if (deep) {
+      seen.clear();
+      const depth = (): void => void this.look?.drawDepth(renderer, scene, camera, () => {
+        camera.layers.set(WARM);
+        renderer.render(scene, camera);
+      });
+      yield* each([...new Set(wet)], materials, depth);
+    }
+
+    // and once all together
+    this.keepers!.visible = true;
+    this.look?.drawDepth(renderer, scene, camera);
+    renderer.render(scene, camera);
+    this.keepers!.visible = false;
   }
 
   private compiled: 'busy' | 'done' | null = null;
@@ -1169,6 +1260,7 @@ export class ArenaRenderer3D {
     this.holdUntil = performance.now() + 10000;
     this.lookPending = true;
     this.compiled = null;
+    this.warming = null;
     void loadGameLook(arena).then((look) => {
       if (!look && this.loadedArenaKey === key) this.lookPending = false;
       if (!look) return;

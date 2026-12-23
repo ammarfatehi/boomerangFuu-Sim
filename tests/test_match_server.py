@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
+import random
 import sys
 from pathlib import Path
 from typing import Any
@@ -44,12 +46,13 @@ def test_who_may_play():
 
 
 class Page:
-    """What the page would send: it walks one way, and asks for round after round until it has seen enough."""
+    """What the page would send: it wanders until it falls, and asks for round after round until it has seen enough."""
 
     human, sticky, pad, seq = [1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0], None, 7
 
     def __init__(self, rounds: int) -> None:
         self.rounds, self.got, self.saved = rounds, [], []
+        self.rng, self.walk, self.steps = random.Random(1), [1.0, 0.0], 0
         self.q: asyncio.Queue[Any] = asyncio.Queue()
         self._task: asyncio.Future[Any] = asyncio.Future(loop=asyncio.new_event_loop())
 
@@ -68,7 +71,13 @@ class Page:
         return None
 
     def human_action(self) -> list[float]:
-        return [1.0, 0.0, 0.0, 0.0, 0.0]
+        # one way for a while, then another: straight on ends at a wall from some of the starting places
+        self.steps += 1
+        assert self.steps < 60 * 60 * 10, 'never fell off the map'
+        if self.steps % 45 == 0:
+            a = self.rng.uniform(0, 2 * math.pi)
+            self.walk = [math.cos(a), math.sin(a)]
+        return [*self.walk, 0.0, 0.0, 0.0]
 
     def applied(self) -> dict[str, int]:
         return {"input_seq": self.seq, "pad_seq": -1}
@@ -91,7 +100,7 @@ def play(monkeypatch, msg: dict[str, Any], rounds: int) -> Page:
 
 
 def test_practice_alone_goes_on_without_a_score(monkeypatch):
-    page = play(monkeypatch, start("human"), rounds=3)  # walks off the bridge every time
+    page = play(monkeypatch, start("human"), rounds=3)  # falls off the bridges every time
     ends = page.of("round_end")
     assert len(ends) == 3 and len(page.of("round_init")) == 3
     assert not any(e["match_over"] for e in ends) and not page.of("match_end")
@@ -102,5 +111,5 @@ def test_practice_alone_goes_on_without_a_score(monkeypatch):
 def test_playing_a_dummy_ends_the_match(monkeypatch):
     page = play(monkeypatch, start("human", "bot:still", victory="survival"), rounds=9)
     last = page.of("round_end")[-1]
-    assert last["match_over"] and last["match_winner"] == 1  # it never moved, the human walked into the abyss
+    assert last["match_over"] and last["match_winner"] == 1  # it never moved, the human fell into the abyss
     assert page.of("round_init")[0]["humans"] == [0]

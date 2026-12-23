@@ -76,9 +76,10 @@ export class GameSound implements Speaker {
       return;
     }
     this.onChange();
+    this.start(); // making it stops the page for up to half a second: better now than at the first click
     // browsers allow sound only after a click or a key
     const wake = (e: Event): void => {
-      if (!this.ctx) this.wokenBy = e.timeStamp;
+      if (this.ctx?.state !== 'running') this.wokenBy = e.timeStamp;
       this.wake();
     };
     for (const e of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(e, wake, { capture: true, passive: true });
@@ -110,6 +111,11 @@ export class GameSound implements Speaker {
   }
 
   private wake(): void {
+    this.start();
+    if (this.ctx?.state === 'suspended' && !this.off) void this.ctx.resume();
+  }
+
+  private start(): void {
     if (!this.pack || this.off) return;
     if (!this.ctx) {
       this.ctx = new AudioContext({ sampleRate: this.pack.rate, latencyHint: 'interactive' });
@@ -126,7 +132,6 @@ export class GameSound implements Speaker {
       };
       for (let i = 0; i < 4; i++) void next();
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
 
   /** The samples of a file once they are here. */

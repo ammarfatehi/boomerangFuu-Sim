@@ -95,9 +95,9 @@ export interface GameLook {
   poseBoundary(rect: number[] | null, alert: 0 | 1 | 2, dt: number): void;
   /**
    * Renders the depth of what lies under water (things on `UNDER_WATER`) for the water shader; call before the main
-   * render. False: there is no water and nothing was done.
+   * render. False: there is no water and nothing was done. `by`: does the drawing, if not all of that layer is wanted.
    */
-  drawDepth(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): boolean;
+  drawDepth(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, by?: () => void): boolean;
   dispose(): void;
 }
 
@@ -897,7 +897,7 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
       const goal = rect || alert === 2 ? 0.8 : alert === 1 ? 0.298 : 0.102; // colorOutside / Near / Normal
       line.material.opacity += (goal - line.material.opacity) * Math.min(1, dt * 5);
     },
-    drawDepth(renderer, scene, camera) {
+    drawDepth(renderer, scene, camera, by) {
       if (!water.length) return false;
       renderer.getDrawingBufferSize(size);
       if (!target || target.width !== size.x || target.height !== size.y) {
@@ -911,7 +911,8 @@ export async function loadGameLook(arena: ArenaData): Promise<GameLook | null> {
       renderer.shadowMap.autoUpdate = false;
       for (const b of below) b.mesh.material = b.deep;
       renderer.setRenderTarget(target);
-      renderer.render(scene, camera);
+      if (by) by();
+      else renderer.render(scene, camera);
       renderer.setRenderTarget(null);
       for (const b of below) b.mesh.material = b.own;
       renderer.shadowMap.autoUpdate = auto;

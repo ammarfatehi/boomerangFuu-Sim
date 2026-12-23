@@ -226,7 +226,7 @@ export class BotMatchController {
   // ------------------------------------------------------------------ connection
   private startMsg(seats: Setup['seats'], maps: string[]): Record<string, unknown> {
     // Bots repeat across seats: suffix duplicates so every scoreboard row is distinct.
-    const base = seats.map((x) => (x.bot === HUMAN ? 'You' : this.bots.find((b) => b.spec === x.bot)?.name ?? x.bot));
+    const base = seats.map((x) => (x.bot === HUMAN ? 'Human' : this.bots.find((b) => b.spec === x.bot)?.name ?? x.bot));
     const s = this.setup;
     return {
       type: 'start',
@@ -261,13 +261,15 @@ export class BotMatchController {
     const no = ++this.prepareNo;
     this.prepareTimer = window.setTimeout(async () => {
       try {
-        const q = new URLSearchParams({ n: String(seats.length), bots: bots.join('|'), arenas: maps.join('|') });
+        // the map that is already there stays the first one for as long as it is among those picked
+        const have = this.arena && maps.includes(this.arena.id) ? [this.arena.id] : maps;
+        const q = new URLSearchParams({ n: String(seats.length), bots: bots.join('|'), arenas: have.join('|') });
         const j = (await (await fetch(`/api/prepare?${q}`)).json()) as { arena: ArenaData; frame: FrameSnapshot };
         if (no !== this.prepareNo || this.ws) return;
         [this.arena, this.frame, this.first] = [j.arena, j.frame, j.arena.id];
         this.host.onPreview(j.frame);
       } catch { /* the match loads when it starts */ }
-    }, 200);
+    }, again ? 0 : 500);
   }
 
   hold(on: boolean): void {

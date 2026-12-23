@@ -57,8 +57,12 @@ moves like the game's own lobby, match settings and map selection (`UILobbyPlaye
 `UIButtonStyle`). Mouse, keyboard (arrows or WASD, Enter, Esc) and controller all work it. It remembers the last setup in
 the browser. `botmatch.ts` acts on it: **Fight!**, **Play in real game**, or **Run stats** (many fast rounds, bots only).
 
-- "You" is one of the players, there is no separate playtest any more; alone you practise, round after round without a score.
+- "Human" is one of the players (tagged Keyboard or Controller; the others are tagged Bot), there is no separate playtest any more; alone you practise, round after round without a score.
   "Practice dummy" stands still. `?mode=playtest` opens the menu with you in it; `?arena=rooms` and `?powerups=1` set those.
+- **Before pushing a change to the menu or the screens**: build, start `scripts/playtest_server.py`, run
+  `npm run check-ui -- http://localhost:8765` in `viewer/`, and look at the pictures it saves. It hovers and presses everything
+  at three window sizes and fails on highlights that do not fit, text that is cut off, pages that stop, and keys that do not arrive.
+- Nothing may stop the page: a new map is compiled side by side and first used in small steps (`ArenaRenderer3D.warmUp`).
 - The bots offered first are the entries named `Name: bot` in `~/.bfu/bots.json`, those in `submissions/`, and Mickbot.
 - `ui.py` exports the game's pictures of its 36 maps. Without them, and for the maps of the two packs, `mapPicture.ts` draws
   one from `data/arenas/`. Maps from packs are for the sim only: the real game needs to own them.

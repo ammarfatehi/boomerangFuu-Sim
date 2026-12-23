@@ -45,12 +45,11 @@ export class ScreenCharacters {
         const c = new GameCharacter(p);
         made.push(c);
         c.onScreen();
-        c.root.position.z = -1e5; // out of sight, as it has to be visible to be compiled
+        c.root.visible = false; // the others go on being drawn meanwhile: this one would stop the page until it is compiled
         scene.add(c.root);
         return c;
       });
       await gl.compileAsync(scene, camera);
-      for (const c of made) c.root.visible = false;
       return chars;
     } catch (err) {
       console.warn('characters on the screens:', err);

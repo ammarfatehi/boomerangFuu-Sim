@@ -18,25 +18,34 @@ const PAINT = {
   city: { ground: '#eae3d6', floor: '#d3c8bb', wall: ['#e0705c', '#8d4a5c'], abyss: '#b9b4cf' },
 };
 const WATER = '#6da3b1';
-const drawn = new Map<string, Promise<string>>();
+const drawn = new Map<string, Promise<HTMLCanvasElement>>();
+let queue: Promise<unknown> = Promise.resolve(); // one per picture on the screen, so that a whole tab of them does not stop it
 
 /** Fills an element with the picture of a map. */
 export function showMap(el: HTMLElement, id: string, biome: string): void {
   const own = pack?.maps?.[id];
-  const put = (url: string): void => void (el.style.background = `url('${url}') center / cover no-repeat`);
-  if (own) return put(`/visuals/ui/${own.file}`);
+  if (own) return void (el.style.background = `url('/visuals/ui/${own.file}') center / cover no-repeat`);
   let p = drawn.get(id);
   if (!p) {
     p = fetch(`/api/map?id=${encodeURIComponent(id)}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(id))))
-      .then((d: MapData) => draw(d, biome));
+      .then((d: MapData) => {
+        const mine = queue.then(() => new Promise(requestAnimationFrame)).then(() => draw(d, biome));
+        queue = mine.catch(() => {});
+        return mine;
+      });
     p.catch(() => drawn.delete(id));
     drawn.set(id, p);
   }
-  p.then(put, () => {});
+  p.then((c) => {
+    const copy = document.createElement('canvas');
+    [copy.width, copy.height] = [W, H];
+    copy.getContext('2d')!.drawImage(c, 0, 0);
+    el.replaceChildren(copy);
+  }, () => {});
 }
 
-function draw(d: MapData, biome: string): string {
+function draw(d: MapData, biome: string): HTMLCanvasElement {
   const c = document.createElement('canvas');
   [c.width, c.height] = [W, H];
   const g = c.getContext('2d')!;
@@ -102,5 +111,5 @@ function draw(d: MapData, biome: string): string {
   shade.addColorStop(1, 'rgba(20,30,60,0.28)');
   g.fillStyle = shade;
   g.fillRect(0, 0, W, H);
-  return c.toDataURL('image/png');
+  return c;
 }

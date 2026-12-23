@@ -61,7 +61,7 @@ export class GameMenu {
   private pad = new GamepadController();
   private padWas = { confirm: true, back: true, dir: '', next: 0 };
 
-  private seats: { el: Item; disc: HTMLElement; face: HTMLElement; name: HTMLElement; x: HTMLElement }[] = [];
+  private seats: { el: Item; disc: HTMLElement; face: HTMLElement; name: HTMLElement; tag: HTMLElement; x: HTMLElement }[] = [];
   private fightBtn!: Item;
   private mapCard!: Item;
   private rules: (() => void)[] = [];
@@ -144,7 +144,7 @@ export class GameMenu {
     const page = this.layers[layer];
     if (layer === 'seat') this.buildSeat();
     if (layer === 'maps') this.buildMaps();
-    play(page.parentElement!, 0.3, (t) => ({ opacity: mix(0.2, 1, outSine(t)) }));
+    play(page.parentElement!, 0.16, (t) => ({ opacity: mix(0.2, 1, outSine(t)) }));
     play(page, 0.1, (t) => ({ scale: String(mix(0.9, 1, outSine(t))) }));
     if (this.stage3d.canvas) {
       this.stage3d.canvas.classList.toggle('hidden', layer !== 'lobby' && layer !== 'seat');
@@ -239,7 +239,7 @@ export class GameMenu {
       window.setTimeout(() => {
         this.busy = false;
         if (this.shown) el.act!();
-      }, 200);
+      }, 90);
     } else el.act();
   }
 
@@ -302,16 +302,22 @@ export class GameMenu {
     Object.assign(was, { dir, confirm: p.confirmHeld, back: p.backHeld });
     if (p.connected !== this.padOn) {
       this.padOn = p.connected;
-      this.showHint();
+      this.showSeats();
+      if (this.layer === 'seat') this.showPick();
     }
   }
   private padOn = false;
+  private since = 0;
 
   /** Once per picture. */
   update(dt: number, now: number): void {
     if (!this.shown || !this.built) return;
     this.steer(now);
     if (!this.shown || (this.layer !== 'lobby' && this.layer !== 'seat')) return;
+    this.since += dt;
+    if (this.since < 0.011) return; // 60 to 90 pictures a second are plenty here
+    const step = Math.min(0.1, this.since);
+    this.since = 0;
     const { seats } = this.host.setup;
     const actors: Actor[] = [];
     const add = (id: string, el: HTMLElement): void => {
@@ -321,7 +327,7 @@ export class GameMenu {
     if (this.layer === 'lobby') seats.forEach((s, i) => add(s.char, this.seats[i].disc));
     else if (seats[this.seat] && this.seatDisc) add(seats[this.seat].char, this.seatDisc);
     for (const c of this.chars.values()) if (c.char) c.char.root.visible = false;
-    if (actors.length) this.stage3d.draw(dt, this.width, this.height, actors);
+    if (actors.length) this.stage3d.draw(step, this.width, this.height, actors);
     else this.stage3d.clear();
   }
 
@@ -333,16 +339,18 @@ export class GameMenu {
     const row = make('gm-seats', page);
     for (let i = 0; i < MOST; i++) {
       const el = this.item('div', 'gm-seat', row, () => this.pickSeat(i));
+      shape(make('gm-ring', el), 'circle', '#f5362a');
       const disc = make('gm-disc', el);
       const face = make('gm-face', el);
       const name = make('gm-name', el);
+      const tag = make('gm-kind', el);
       const x = make('gm-x', el, '✕');
       x.title = 'Remove';
       x.addEventListener('click', (e) => {
         e.stopPropagation();
         this.remove(i);
       });
-      this.seats.push({ el, disc, face, name, x });
+      this.seats.push({ el, disc, face, name, tag, x });
     }
     this.mapCard = this.item('button', 'gm-card', page, () => this.leaveFor('maps', this.mapCard), true);
     const rules = make('gm-rules', page);
@@ -381,9 +389,11 @@ export class GameMenu {
       v.el.classList.toggle('later', i > seats.length);
       v.x.classList.toggle('hidden', !s || seats.length <= 1);
       v.name.textContent = s ? this.botName(s.bot).replace(/ \(.*\)$/, '') : '';
+      v.tag.textContent = s ? this.kind(s.bot) : '';
+      v.tag.classList.toggle('human', s?.bot === HUMAN);
       v.face.replaceChildren();
       if (!s) {
-        shape(v.disc, pack ? 'dashed' : 'circle', css([0.85, 0.85, 0.85]));
+        shape(v.disc, pack ? 'dashed' : 'circle', 'var(--dash)');
         make('gm-plus', v.face, i === seats.length ? '+' : '');
         make('gm-join', v.face, i === seats.length ? 'Add' : '');
         return;
@@ -454,9 +464,14 @@ export class GameMenu {
     else this.hint.textContent = 'Click a player to change it, or to play yourself';
   }
 
+  /** What is behind a player: what the human holds, or that it is a bot. */
+  private kind(spec: string): string {
+    return spec !== HUMAN ? say('ui_bot') : this.padOn ? 'Controller' : 'Keyboard';
+  }
+
   private botName(spec: string): string {
     // "Ammar: Ammar" says it twice
-    return spec === HUMAN ? 'You' : (this.host.bots.find((b) => b.spec === spec)?.name ?? spec).replace(/^(.+): \1$/, '$1');
+    return spec === HUMAN ? 'Human' : (this.host.bots.find((b) => b.spec === spec)?.name ?? spec).replace(/^(.+): \1$/, '$1');
   }
 
   private pickSeat(i: number): void {
@@ -504,6 +519,7 @@ export class GameMenu {
     this.seatDisc = make('gm-disc big', page);
     const stand = make('gm-face big', page);
     const name = make('gm-name big', page);
+    const kind = make('gm-kind big', page);
 
     const grid = make('gm-chars', page);
     const cells = SELECTABLE_CHARACTERS.map((c) => {
@@ -524,10 +540,16 @@ export class GameMenu {
       return { cell, id: c.id, tag: make('gm-tag', cell) };
     });
 
+    const find = document.createElement('input');
+    find.className = 'gm-find';
+    find.type = 'search';
+    find.placeholder = 'Search bots';
+    find.spellcheck = false;
+    page.append(find);
     const list = make('gm-bots', page);
-    const bots: { b: Item; spec: string }[] = [];
+    let bots: { b: Item; spec: string }[] = [];
     const offer = (spec: string, text: string): void => {
-      const b = this.button(list, 'gm-bot', text, () => {
+      const b = this.button(list, 'gm-bot', '', () => {
         if (spec === HUMAN) for (const s of seats) if (s !== me && s.bot === HUMAN) s.bot = me.bot; // one person plays
         me.bot = spec;
         this.host.sound('ui/ready', this.seat);
@@ -537,23 +559,53 @@ export class GameMenu {
         this.chars.get(me.char)?.char?.wave();
         scaleTo(b, 0.9, 1, 0.2, outBack);
       });
+      make(text.length > 21 ? 'gm-bot-name long' : 'gm-bot-name', b, text);
+      const tag = make('gm-kind', b, this.kind(spec));
+      tag.classList.toggle('human', spec === HUMAN);
       bots.push({ b, spec });
     };
     const first = firstBots(this.host.bots);
     const rest = this.host.bots.filter((b) => !first.includes(b) && b.spec !== DUMMY && b.spec !== 'bot:random');
-    offer(HUMAN, 'You');
-    for (const b of first) offer(b.spec, this.botName(b.spec));
-    offer(DUMMY, 'Practice dummy');
     if (rest.some((b) => b.spec === me.bot)) this.moreBots = true;
-    if (rest.length) {
-      if (this.moreBots) for (const b of rest) offer(b.spec, b.name);
-      else this.button(list, 'gm-bot gm-more', `More bots (${rest.length})`, () => {
-        this.moreBots = true;
-        const at = list.children.length - 1;
-        this.buildSeat();
-        this.focus(this.layers.seat.querySelector('.gm-bots')!.children[at] as Item);
-      });
-    }
+    const fill = (): void => {
+      if (this.at && list.contains(this.at)) this.at = null;
+      list.replaceChildren();
+      list.scrollTop = 0;
+      bots = [];
+      const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const all = [{ spec: HUMAN, name: 'Human' }, ...first, { spec: DUMMY, name: 'Practice dummy' }, ...rest];
+      if (words.length) {
+        const hits = all.filter((b) => words.every((w) => `${b.name} ${this.kind(b.spec)}`.toLowerCase().includes(w)));
+        for (const b of hits) offer(b.spec, this.botName(b.spec));
+        if (!hits.length) make('gm-nobody', list, 'No bot by that name');
+      } else {
+        for (const b of all.slice(0, this.moreBots ? undefined : first.length + 2)) offer(b.spec, this.botName(b.spec));
+        if (rest.length && !this.moreBots) this.button(list, 'gm-bot gm-more', `More bots (${rest.length})`, () => {
+          this.moreBots = true;
+          const at = list.children.length - 1;
+          fill();
+          this.focus(list.children[at] as Item);
+        });
+      }
+      this.showPick();
+    };
+    find.addEventListener('input', () => fill());
+    find.addEventListener('focus', () => this.focus(null));
+    find.addEventListener('keydown', (e) => {
+      const to = bots[0]?.b;
+      if (e.key === 'Escape' && find.value) {
+        find.value = '';
+        fill();
+      } else if (e.key === 'Escape') {
+        find.blur();
+        this.focus(to ?? null);
+      } else if ((e.key === 'Enter' || e.key === 'ArrowDown') && to) {
+        find.blur();
+        this.focus(to);
+        if (e.key === 'Enter') this.press(to);
+      } else return;
+      e.preventDefault();
+    });
     if (seats.length > 1) this.button(page, 'gm-small left', 'Remove', () => {
       this.back = null;
       this.show('lobby');
@@ -566,6 +618,8 @@ export class GameMenu {
       if (this.chars.get(me.char)?.char) stand.replaceChildren();
       else this.stand(stand, me.char);
       name.textContent = this.botName(me.bot);
+      kind.textContent = this.kind(me.bot);
+      kind.classList.toggle('human', me.bot === HUMAN);
       for (const { cell, id, tag } of cells) {
         const owner = seats.findIndex((s) => s.char === id);
         cell.classList.toggle('picked', owner === this.seat);
@@ -574,8 +628,10 @@ export class GameMenu {
       }
       for (const { b, spec } of bots) b.classList.toggle('picked', spec === me.bot);
     };
-    show();
+    this.showPick = show;
+    fill();
   }
+  private showPick: () => void = () => {};
 
   // --------------------------------------------------------------------------------------------------------- the maps
 
