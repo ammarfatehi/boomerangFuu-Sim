@@ -961,3 +961,7 @@ The one early thrower we train on hardly ever hits, so ignoring discs costs noth
   enemy straight / after one bounce, and when. The net still chooses. New input, so it needs Allen's yes.
 - **Checked and rejected: coarse aim.** Half our throws lie within 1 degree of the 16 stick directions (chance 9%), but `aimbot:1.0` limited to the same 16 directions stays as strong
   (our win .32 free, .35 at 16, .34 at 48, .31 at 80 directions). It waits until a direction lines up. So timing, not finer aim, is what our nets lack.
+- **How long do recall kills take?** (`ret.py`, harness, 384 rounds against SAMEJd_s1 / L2_s0; from the tick the disc turns back to the kill) Self-play A, 63 kills: median .18 s, 90% under .55 s, longest 1.00 s.
+  Chiraag, 29 kills: .18 / .72 / .98 s. So a 2 s recall kill does not happen in this field, and a preview of about 1 s covers them.
+- **Preview design (proposal, not built):** for a throw or recall made now, the disc's distance to the enemy at several times up to ~1 s, next to how far the enemy could have moved by then
+  (certain hit / possible / unlikely). Recomputed every decision, critic sees it too. Second step if that is not enough: an extra training target "where is the enemy in .25 / .5 / 1 s".
