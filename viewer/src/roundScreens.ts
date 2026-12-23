@@ -21,7 +21,7 @@ interface UiPack { sprites: Record<string, Sprite>; chars: Record<string, { port
 
 const ENGLISH: Record<string, string> = {
   title_ready: 'Ready', title_go: 'Go', title_tiebreaker: 'Tie-breaker', title_firstkillwins: 'First kill wins', ui_bot: 'Bot', ui_player_prefix: 'P',
-  ui_continue: 'Continue', ui_rematch: 'Rematch', ui_quit: 'Quit', ui_suffix_wins: 'wins!', ui_title_draw: "It's a draw!",
+  ui_rematch: 'Rematch', ui_quit: 'Quit', ui_suffix_wins: 'wins!', ui_title_draw: "It's a draw!",
   ui_paused: 'Paused', ui_resume: 'Resume', ui_quit_match: 'Quit match', ui_restart: 'Restart',
   alert_doublekill: 'Double kill', alert_triplekill: 'Triple kill', alert_killingspree: 'Killing spree',
 };
@@ -238,6 +238,7 @@ interface Row { el: HTMLElement; pips: HTMLElement[]; box: HTMLElement; crown: H
 interface EndCard { el: HTMLElement; char: GameCharacter | null; size: number; pose: (() => { s: number; r: number }) | null }
 
 const CLOSE_S = 0.25; // of a wipe the game does not have: it is still in its menu then
+const READ_SCORES_S = 3; // the game waits for its Continue button here
 const LEFT = Symbol('left the screens');
 
 export class RoundScreens {
@@ -246,8 +247,6 @@ export class RoundScreens {
   timeScale = 1;
   /** Who is to look pleased on the field. */
   happy: number | null = null;
-  /** Continue by itself after this many seconds (nobody is at the controls). */
-  auto: number | null = null;
 
   private root = make('rs-stage hidden');
   private tagLayer = make('rs-tags', this.root);
@@ -374,9 +373,9 @@ export class RoundScreens {
     return this.heldAt > 0;
   }
 
-  /** As in the game: while the players drop in and during play, not on the score screen. */
+  /** As in the game, while the players drop in and during play; here on the score screen too, as that goes on by itself. */
   get canHold(): boolean {
-    return (this.phase === 'intro' || this.phase === 'playing') && !this.round?.mirror;
+    return (this.phase === 'intro' || this.phase === 'playing' || this.phase === 'scores') && !this.round?.mirror;
   }
 
   toggle(): void {
@@ -801,10 +800,26 @@ export class RoundScreens {
         done();
       };
       this.wake.push(done);
-      if (this.auto !== null) this.later(() => token === this.token && this.pressed?.(), this.auto * 1000);
     });
     this.wake = [];
     if (token !== this.token) throw LEFT;
+  }
+
+  /** On to the next round by itself: a line like the two beside the trophy closes in on its middle. A press goes on at once. */
+  private async goOn(ui: Element, token: number): Promise<void> {
+    this.hurry = false;
+    const bar = make('rs-next', ui);
+    const cream = [1, 0.9804, 0.9647];
+    slab(make('rs-fill', bar), 'button', css(cream, 0.2));
+    const left = slab(make('rs-fill', bar), 'button', css(cream, 0.8));
+    fade(bar, 0, 1, 0.2);
+    play(left, READ_SCORES_S, (t) => ({ clipPath: `inset(0 ${50 * t}% round 8px)` }));
+    this.pressed = () => {
+      this.pressed = null;
+      for (const w of this.wake.splice(0)) w();
+    };
+    await this.wait(READ_SCORES_S, token);
+    this.pressed = null;
   }
 
   private label(seat: number): string {
@@ -822,7 +837,6 @@ export class RoundScreens {
     const pic = this.backdrop(board);
     const ui = make('rs-ui', board);
     const list = make('rs-rows', ui);
-    const foot = make('rs-foot', ui);
     const rows: Row[] = [];
     if (!r.tiebreaker) {
       const head = make('rs-head', list);
@@ -863,7 +877,7 @@ export class RoundScreens {
         await this.wait(0.6, token);
       }
     }
-    await this.answer(foot, 'ui_continue', token);
+    await this.goOn(ui, token);
   }
 
   private row(parent: Element, i: number, r: RoundStart): Row {
@@ -991,13 +1005,7 @@ export class RoundScreens {
       await this.wait(0.6, token);
       if (quit) this.button(foot, 'ui_quit', quit);
       await this.wait(0.2, token);
-      const auto = this.auto;
-      this.auto = null; // a finished match stays on show
-      try {
-        await this.answer(foot, 'ui_rematch', token);
-      } finally {
-        this.auto = auto;
-      }
+      await this.answer(foot, 'ui_rematch', token); // a finished match stays on show
     });
   }
 

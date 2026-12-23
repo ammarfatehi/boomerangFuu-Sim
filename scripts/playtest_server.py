@@ -633,7 +633,7 @@ async def handle_ws_playtest(
                 elif mtype in ("pause", "resume"):
                     paused = mtype == "pause"
                     sticky_press[:] = [0.0, 0.0]  # what is pressed in the pause menu is not for the fighter
-                elif mtype == "next":  # the score screen's Continue
+                elif mtype == "next":  # the score screen is through
                     restart_req["fresh"] = False
                     restart_req["pending"] = True
                 elif mtype == "restart":

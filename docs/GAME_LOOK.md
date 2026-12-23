@@ -53,12 +53,12 @@ without that the older, simpler book is shown.
 (`npx tsx src/matchStats.check.ts` checks it). The server keeps the points (`bfu_sim/scoring.py`) and waits: a round only
 runs once the page says GO, and the next one only comes after the score screen.
 
-**Pause**: Esc, the button at the bottom right, or Start on a controller, from the first player dropping in to the last kill. The
+**Pause**: Esc, the button at the bottom right, or Start on a controller, from the first player dropping in to the end of the score screen. The
 page sends `pause` and `resume`, and the server stops the simulation in between. A controller's Start no longer restarts a
 playtest: Restart is in the pause menu, and still on R.
 
 **Starting quickly**: while a match is being set up, the page asks `/api/prepare` for the first map and shows it behind the
 Start button, so its textures and shaders are ready, and the server loads the chosen bots in the background.
 
-On purpose not like the game: the bots' names stand next to the rows and in the win circles, the score screen goes on by
-itself when no person plays, Enter skips ahead, and there is no costume or progress bar on the win screen.
+On purpose not like the game: the bots' names stand next to the rows and in the win circles, the score screen has
+no Continue button (a closing line shows the 3 seconds until it goes on by itself; Esc holds it), Enter skips ahead, and there is no costume or progress bar on the win screen.

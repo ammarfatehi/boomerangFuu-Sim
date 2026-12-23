@@ -36,8 +36,6 @@ const SERIES = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'
 // Ordinal blue ramp for placements (1st = lightest = most prominent on the dark surface).
 const PLACE_RAMP = ['#84b9f3', '#519ced', '#338ced', '#257de0', '#1b64be', '#1757ac'];
 
-const READ_SCORES_S = 2.5; // with nobody at the controls the match goes on by itself
-
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -617,7 +615,6 @@ export class BotMatchController {
     if (m.round <= 1) this.tally = { points: [], suicides: [] };
     this.host.onRoundInit(m.arena, m.frame);
     const { screens } = this.host;
-    screens.auto = this.humanSlot >= 0 ? null : READ_SCORES_S;
     if ((await screens.begin({ ...m, ...this.sheet(m), names: m.names, humans: m.humans ?? [], mirror: live })) && !live) {
       this.host.onGo();
       this.send({ type: 'go' });

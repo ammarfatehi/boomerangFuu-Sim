@@ -199,7 +199,6 @@ class SpectatorApp {
         this.winnerBannerEl.classList.add('hidden');
         const puSuffix = powerupsEnabled ? '' : ' · Powerups Off';
         if (round.round <= 1) this.showToast(`Live match (${BOT_MODE_LABELS[botMode] ?? botMode}${puSuffix}) on ${arena.name}`);
-        this.screens.auto = null;
         void this.screens.begin({ ...round, frame, humans: [0] }).then((go) => {
           if (!go) return;
           this.playtest.ready();

@@ -868,6 +868,7 @@ kbd {
 .rs-emoji { display: flex; align-items: center; justify-content: center; font-size: 48px; }
 
 .stage-canvas.blurred { filter: blur(5px); }
+.rs-stage.held .rs-screen:not(.rs-pause) { filter: blur(5px); }
 .rs-stage.held .rs-tags { visibility: hidden; }
 .rs-pause-title { left: 200px; right: 200px; top: 175px; translate: 0 -50%; text-align: center; font-size: 120px; line-height: 1; letter-spacing: -0.02em; color: #fffaf6; }
 .rs-pause-foot { right: calc(50% - 560px); top: calc(50% + 211.8px); translate: 0 -50%; display: flex; flex-direction: column; align-items: flex-end; gap: 20px; }
@@ -897,6 +898,7 @@ kbd {
 .rs-crown { left: 51px; top: -21px; width: 44px; height: 44px; }
 .rs-pip { width: 30px; height: 30px; }
 .rs-note { left: calc(100% + 18px); white-space: nowrap; font-size: 24px; color: #fffaf6; opacity: 0.55; }
+.rs-next { left: 50%; bottom: 120px; width: 550px; height: 10px; margin-left: -275px; }
 .rs-stage .rs-foot { left: 130px; right: 130px; bottom: 90px; display: flex; flex-direction: column; align-items: flex-end; gap: 20px; }
 .rs-stage .rs-foot.end { bottom: 81px; }
 .rs-stage .rs-btn { position: relative; pointer-events: auto; cursor: pointer; border: 0; padding: 0 20px; background: none; white-space: nowrap;
