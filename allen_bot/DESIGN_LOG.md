@@ -1551,3 +1551,23 @@ nothing ended on the same tick with the same winner as the round itself.
 Evidence: D131 (three frozen nets .54 -> .85 and nothing else moved), SPh_s0 (D106) the same, the table above, and the hunters (one habit beats them and hurts everywhere else).
 It also explains why inputs, live buttons, a vote and longer training did not move the score.
 **What follows:** the lever is how many *different* opponents are met, not how strong they are. Prediction to test: opponents whose style is drawn anew every round raise the score on opponents never met.
+
+### D132, part 3: GH, the prediction held
+Six hunters half of the time (D131's test; both runs survived the Mac's sleep, 15M steps each, both sets of rounds):
+
+| | unseen | trained-on |
+|---|---|---|
+| GN_s0, GN_s1 (control) | .498, .483 = .491 | .928, .916 = .922 |
+| GH_s0, GH_s1 | .473, .493 = **.483 (-.008)** | .899, .922 = .911 (-.011) |
+
+- **Fails the bar** (more than .03 above), as predicted in part 1 before the runs ended.
+- **The cause check passes:** hunters it never met (`huntm.py`, 144 rounds each, +-.08):
+
+| | EXD_s1 | EXL2c_s0 | mean |
+|---|---|---|---|
+| GN_s0, GN_s1 | .20, .19 | .36, .22 | .24 |
+| GH_s0, GH_s1 | .60, .32 | .38, .40 | **.43 (+.18, bar .15)** |
+
+- So D131's reading ("then it has learned habits again") was too narrow. The net did learn something that carries over, but only to opponents of the **same kind**. It does not reach the tournament bots.
+- The root cause gets more precise: what is learned carries over within a family of opponents, not beyond it.
+- **For the next test:** opponents never met must come from another family than the ones in training. Held-out members of the same family would show a gain that means nothing for the unseen score (this run is the example).
