@@ -1668,6 +1668,14 @@ From D133: the one opponent that clearly helped was scripted and not made agains
 - AF .80 or more and AP at least .06 lower: the pull holds it where it was. Both .80 or more: it can learn, but not among ten opponents at once.
 - Both under .75: this training cannot get past the ambusher even with nothing else to do. Then exploration or reward is the problem, not the choice of opponents.
 
+**Learning test (AP_s0, AF_s0: TK_s0 against the ambusher only, 5M, seed 83).** Win rate per million steps:
+| | 1M | 2M | 3M | 4M | 5M |
+|---|---|---|---|---|---|
+| AP (pull to its start) | .655 | .679 | .682 | .699 | **.708** |
+| AF (no pull) | .628 | .677 | .751 | .745 | **.769** |
+
+None of the three outcomes set beforehand (AF >= .80 with AP .06 lower; both >= .80; both < .75), so no verdict. Direction, one seed: the pull costs about .06, and even alone against one opponent learning is slow (+.05 to +.14 in 5M).
+
 ## D135 (2026-12-24): what papers say about training that stalls (Allen: "we need more research papers")
 Checked in the papers' own text unless marked (agent).
 - **Beukman et al. 2026, "Preventing Learning Stagnation in PPO by Scaling to 1 Million Parallel Environments" (2603.06009).** PPO stalls when the policy changes too much per update for how noisy its data are. More games at the same time fixes it;
