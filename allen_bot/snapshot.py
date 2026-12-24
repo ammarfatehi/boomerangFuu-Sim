@@ -20,6 +20,7 @@ from allen_bot.features import FeatureExtractor
 from allen_bot.memory import split_memory
 from allen_bot.recall import split_rec
 from allen_bot.movehold import MoveHold
+from allen_bot.styles import Styles
 
 
 class ScriptOpp:
@@ -46,7 +47,10 @@ def pool_member(ck: str, **kw):
     if ck.startswith("commit:"):  # whiffing-committer MickBot variants (allen_bot/committers.py)
         return ScriptOpp(ck.replace(":", "_", 1) + ":1")
     from allen_bot.policy import AllenPolicy
-    return AllenPolicy.from_checkpoint(ck, actor_only=True, **kw)
+    styled = ck.startswith("style:")  # D133: a net that plays a new style every round (allen_bot/styles.py)
+    net = AllenPolicy.from_checkpoint(ck.removeprefix("style:"), actor_only=True, **kw)
+    net.styled = styled
+    return net
 
 
 class SnapshotPool:
@@ -60,6 +64,8 @@ class SnapshotPool:
         self.fe: FeatureExtractor | None = None
         self._pending: set[int] = set()
         self.mv: MoveHold | None = None
+        self.styles: Styles | None = None  # D133
+        self.seed = seed
         self.fixed_weights: list[float] | None = None  # PFSP: per-net sampling weights (league)
         # D66 live PFSP: running learner win rate per pool net (EMA over ~window games), weight max(floor, (1-p)^2)
         self.live = False
@@ -187,6 +193,12 @@ class SnapshotPool:
         if self.mv is None or len(self.mv.left) != N * K:
             self.mv = MoveHold(N * K, 1)
         self.mv.reset(reset.reshape(-1))
+        styled = [bool(getattr(n, "styled", False)) for n in self.nets]
+        if any(styled):  # D133
+            if self.styles is None or self.styles.m != N * K:
+                self.styles = Styles(N * K, seed=self.seed + 7919)
+            if reset.any():
+                self.styles.draw(np.nonzero(reset.reshape(-1))[0])
         snap = env.is_snap[:, L:] & env.seat_alive[:, L:]
         ai = np.repeat(env.get_arena_indices(), K, axis=0)
         raw = env.obs[:, L:].reshape(-1, env.raw_obs_dim)
@@ -212,8 +224,21 @@ class SnapshotPool:
             r = rows[idx == k]
             logits = self.nets[k].actor_logits(torch.as_tensor(feat[r], device=self.device))
             a = torch.stack([lg.argmax(-1) for lg in logits], -1).cpu().numpy()
+            if styled[k]:
+                a = self._styled(env, r, a, logits, L, K)
             self.mv.hold = getattr(self.nets[k], "hold", 1)  # D88: opponents walk the way they were trained to
             a[:, 0], _ = self.mv.apply(a[:, 0], r)
             sub[r] = decode_actions(a)
         out[:, L:] = sub.reshape(N, K, 5)
         return out
+
+    def _styled(self, env, r: np.ndarray, a: np.ndarray, logits: list, L: int, K: int) -> np.ndarray:
+        """D133: the net's choices a (n, 4) for rows r, played in each row's style of this round."""
+        st, e, s = self.styles, r // K, r % K + L
+        T = st.temps(r)
+        hot = np.nonzero(T > 0)[0]
+        if len(hot):
+            z = [lg.cpu().numpy()[hot] / T[hot, None] for lg in logits]
+            a[hot] = np.stack([(q + st.rng.gumbel(size=q.shape)).argmax(-1) for q in z], -1)
+        wh = env.arena_wh[env.get_arena_indices()[e]] * 0.5
+        return st.apply(r, a, env.obs[e, s, :2] * wh, env.obs[e, 0, :2] * wh, env.obs[e, s, 6] > 0.5, env.alive[e, 0])

@@ -1571,3 +1571,21 @@ Six hunters half of the time (D131's test; both runs survived the Mac's sleep, 1
 - So D131's reading ("then it has learned habits again") was too narrow. The net did learn something that carries over, but only to opponents of the **same kind**. It does not reach the tournament bots.
 - The root cause gets more precise: what is learned carries over within a family of opponents, not beyond it.
 - **For the next test:** opponents never met must come from another family than the ones in training. Held-out members of the same family would show a gain that means nothing for the unseen score (this run is the example).
+
+## D133 (2026-12-23): opponents with many playstyles
+Allen: training should keep making new playstyles and try to cover everything. That follows from D132; the question is how to make styles that are worth playing.
+**Try 1: a style drawn anew every round on top of one of our nets** (`styles.py`, pool member `style:PATH.pt`: distance it likes, throw rate / range / charge / aim, slash and dash habits, recalls, randomness, slow hands).
+Checked before any training, GN_s0 playing in the training env:
+
+| Net underneath | GN_s0 wins against it plain | with a random style | toughest tenth of 288 fixed styles (picked on half the rounds, scored on the other) |
+|---|---|---|---|
+| d73, ns_s2, hot_s1, mid_s1 | .93 .96 .96 .84 | .88 .93 .92 .88 | - |
+| TK_s1 | .42 | .83 | .66 +-.10 |
+| LN_s1 | .32 | .80 | .63 +-.09 |
+| EXP_s1 | .35 | .79 | .56 +-.11 |
+
+- **Fails, no training spent.** On the strong nets every style makes the opponent weaker, the toughest ones included. A habit forced on a net from outside is a handicap, not a playstyle. `styles.py` stays as a tool, not in the recipe.
+**Try 2: opponents that learn a style** (`g13_styles.sh`): 5M steps each from nets that have only ever met Mick (ent3_s0/s1), against GN_s0, TK_s1, Mick and the aimed thrower, with opponents slowed at first (ramp). Each has another goal:
+thrower (cannot slash), slasher (a throw costs .5), rusher (dying costs nothing), careful (dying costs 1), spammer (.05 for every throw), nodash (dashing costs .05 per decision). Rewards of opponents only; our own net's reward is unchanged.
+- **Bar, set before the runs:** a style is used if GN_s0 wins less than .75 against it, and the set only if they behave differently (throws, slashes, dashes per minute, distance).
+- **Then the test of the idea:** two runs from ent3_s0/s1 without Juker, one with today's fixed opponents and one with the styles. Judge: Juker, whom neither has met (D132: he does about as well against the unseen bots as we do).

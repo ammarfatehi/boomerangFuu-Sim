@@ -256,7 +256,7 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
     if c["weights"] and len(c["weights"]) != len(c["pool"]):
         bad.append(f"{len(c['pool'])} opponents but {len(c['weights'])} weights")
     bad += [f"{f}: new input without a use check. Add it to GROUPS and input_use in preflight.py" for f in c["inputs"] if f not in GROUPS]
-    bad += [f"missing file {x}" for x in [c["init"], *c["teach"], *c["pool"]] if x and x.endswith(".pt") and not Path(x).exists()]
+    bad += [f"missing file {x}" for x in [c["init"], *c["teach"], *c["pool"]] if x and x.endswith(".pt") and not Path(x.removeprefix("style:")).exists()]
     known = [s for s in dict.fromkeys(c["pool"]) if role_of(s)]
     bad += [judge_opponent(s, {})[0] for s in dict.fromkeys(c["pool"]) if not role_of(s)]
     if not bad:
