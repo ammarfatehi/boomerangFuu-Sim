@@ -1858,3 +1858,24 @@ Tests (`test_selfplay.py`): the opponent seat presses what the match bot would i
 - Passes if the average is more than .05 above ML and both seeds are above their own control. Between .02 and .05, or one seed below: two more pairs, same bar. Otherwise dropped.
 - New best net only if it also beats GN (.496).
 - Check of the reason, not part of the bar: SP should beat its own ML twin and the GN nets head to head more often than ML does (`huntm.py`). If it does and the unseen score does not move, it learned to beat its own kind (D132 part 3).
+
+**Result: does not pass, dropped as it stands.** 240 rounds x 2 modes per opponent; "seed" columns are unseen.
+
+| | seed 1 / 2 | mean | Ammar | Chiraag | Self-play A | Mick | Juker |
+|---|---|---|---|---|---|---|---|
+| ML (control) | .414 / .481 | .447 | .76 | .36 | .22 | .97 | .78 |
+| **SP** | .485 / .418 | **.451** | .68 | .45 | .22 | .93 | .61 |
+
+- +.004 on average: seed 1 is .071 above its control, seed 2 is .063 below. Below GN (.496) too.
+- **On the bar:** its text says "one seed below: two more pairs, same bar". Not run: the same bar wants every seed above its own control, and seed 2 already is not, so more pairs could not make it pass. This is a decision made after seeing the result, and it leaves a small gain or loss open: two seeds this far apart cannot show one.
+- **The reason check came out as feared.** Head to head (240 rounds, win / lose):
+
+| | its ML twin | GN_s0 | GN_s1 |
+|---|---|---|---|
+| SP_s1 | .71 / .20 | .74 / .21 | .72 / .22 |
+| SP_s2 | .65 / .34 | .78 / .17 | .72 / .21 |
+| ML_s1 / ML_s2 (D141) | | .51 / .56 win | .50 / .65 win |
+
+  So it did get much better at beating nets of our own kind, including the GN nets it never met, and that did not carry over to the unseen bots. Juker fell to .40 for seed 1 (.82 for seed 2).
+- Self-play A has not moved (.22), and nothing in the practice mix, past selves included, is known to fight the way it does. ANALYSIS, not checked.
+- **Not checked yet:** gate.py for the two SP nets, their time shares at the end of the run, and how they die to Self-play A. The nets are only on the Mac, which went offline just after the runs ended.
