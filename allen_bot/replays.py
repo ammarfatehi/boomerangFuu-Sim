@@ -6,6 +6,7 @@ Per moment (taken at random while the net plays, never because of how it ended):
   3. fresh rounds the pick has never seen: the pick 48, the net 48, a random other move 24
   python -m allen_bot.replays run OUT.pkl NET.pt OPP SEED [MOMENTS=12] [N=48]
   python -m allen_bot.replays label OUT.npz NET.pt OPP SEED SECONDS
+  python -m allen_bot.replays table OUT.npz NET.pt OPP SEED [MOMENTS=6]
   python -m allen_bot.replays show FILE.pkl ...
 """
 from __future__ import annotations
@@ -166,6 +167,17 @@ def label(out, net, opp, seed, secs, M=12, N=48) -> None:
         print(f"{opp} {time.time() - t0:.0f} s: {looked} moments, {len(fresh)} looked better (fresh rounds {np.mean(fresh or [0]):+.3f}), {len(set(X['group']))} confirmed, {len(X['obs'])} positions", flush=True)
 
 
+def table(out, net, opp, seed, M=6, N=48, half=12) -> None:
+    """Every move from every moment, two independent halves: do they agree on what is best, and how many moves are about as good?"""
+    env, p = _env(net, [(opp, 1.0)], seed, N)
+    q, rng = Queue(env), np.random.default_rng(seed + 9)
+    env.mid = q
+    got = find(env, p, q, rng, M)
+    r = q.play(p, [((k, mv, h), m, mv) for h in (0, 1) for k, m in enumerate(got) for mv in [OWN] + list(range(len(KINDS))) for _ in range(half)])
+    T = np.array([[[np.mean(r[(k, mv, h)]) for h in (0, 1)] for mv in [OWN] + list(range(len(KINDS)))] for k in range(M)])  # (moment, own + 23 moves, half)
+    np.savez(out, win=T, obs=np.stack([m["obs"] for m in got]), k0=[m["k0"] for m in got], d=[m["d"] for m in got], half=half)
+
+
 CONFIRM = 0.10  # and it has to win this much more again in 24 fresh rounds each
 LABEL = 0.15  # a moment would be used for teaching if the pick looked at least this much better
 
@@ -190,6 +202,8 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[0] == "label":
         label(a[1], a[2], a[3], int(a[4]), float(a[5]))
+    elif a[0] == "table":
+        table(a[1], a[2], a[3], int(a[4]), *(int(x) for x in a[5:6]))
     elif a[0] == "show":
         show(a[1:])
     else:

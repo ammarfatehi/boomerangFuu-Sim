@@ -1763,3 +1763,28 @@ Check of the tool: the net's own replays must win about as often as the rounds t
 - The gain is for one move against one known opponent, with the net playing on by itself. It does not say that a net can learn it from what it sees, or that it carries over to other opponents. That is the training test.
 
 **Label maker** (`replays.py label`): 2 rounds per move, 4 more for the best 8, 12 more for the best 3, then 24 fresh for what looks .15 better; kept only if it is still .10 better. Labels are what the net saw during the move, with the buttons. Whole moments are held out for checking. Opponents: GN_s0, GN_s1, D73, ns_s2, Juker, aimed thrower; none of the held-out field.
+
+**Labels made, pilot fails (2026-12-24).** 45 minutes on the Mac: 251 confirmed moments for GN_s0, 279 for GN_s1 (candidates gained +.21 / +.23 in rounds that had no say in choosing them). 1M decisions from GN_s0 with labels at .03, .1, .3: the taught moments are learned by heart (cross-entropy 14 -> .2 / .05 / .02), held-out moments get no better (11.2 -> 11.7, 10.5 -> 12.0, 10.3 -> 13.7; the net still gives the better move under 1% in 80-89%). The long runs were not started.
+- Not a bug: the label's direction to the enemy is right in 48 of 48 replays and the inputs are the saved ones.
+- Supervised only (`labelcurve.py`, 5 folds, held-out cross-entropy, best step): 60 / 120 / 240 / 480 taught moments: 6.9 / 5.7 / 5.0 / 4.5-4.7 (GN_s0), 7.6 / 6.2 / 5.4 / 4.9 (GN_s1). Always guessing the average label: 4.2-4.3. More labels help, but nothing about the situation is learned yet.
+- Written as "one of 23 moves relative to the enemy", the average guess scores 3.13, so 1.1 of the 4.2 is only the compass direction. A linear fit on relative features gains .03 +- .02.
+- **Why "the best move" is a poor label** (84 moments, every move 2 x 12 rounds): the two halves agree well on how good each move is (correlation .82, real spread .22), but in the median moment 13 of 23 moves are within 10 points of the best, and the halves name the same winner in 40%. Which of the equals wins is luck. **The whole table is a good label, the winner is not.** One fixed move for every moment loses .036, so the situation does matter.
+
+## D139 (2026-12-24): how Ian's and Chiraag's submitted bots are built (Allen asked)
+Read: the submitted folders of the release only, not their policy branches. Ian's names are scrambled, so what a part is *for* is ANALYSIS; shapes and the forward pass are read from the code. How either was trained is unknown.
+
+| | Ours | Chiraag | Ian |
+|---|---|---|---|
+| Numbers in the file | ~1M with critic | 135k (duel) | 869k, many small nets |
+| Output | 17 compass directions, throw held, dash, slash: independent | **one of 7 whole moves**: close in, evade, rush, dodge, slash, throw, recall | **one of 21 whole moves**, plus direction (10) and aim (13) |
+| Direction | compass | enemy-relative, scripted aim with lead, scripted escape, path finding | **relative to the enemy**, 3 of the aims are computed leads / counter-aims |
+| Moves that cannot work now | allowed | masked | masked |
+| A throw | hold, then let go on a later decision | one choice, script finishes it | one choice, 3 ticks |
+| Inputs | world compass, engineered, 4 frames | the raw 277 | rotated so that the enemy is always "ahead" |
+| Memory | 4 frames | 2 recurrent layers, 128 | recurrent, 64 |
+| Second look | no | no | small nets that score ~26 other whole moves and only replace the pick if one is clearly better; another estimates two chances per move and shifts the choice |
+
+- **In common, and not in ours:** whole moves, seen from the enemy, impossible ones masked. That matches D138: whole moves forced on our net win +.31, and it gives them under 1%, since they need several buttons right for several decisions in a row.
+- Size, attention and memory were tried on our net and did not help (D89, D105), always with our buttons. The frame (D4: not rotated) and the whole-move output were never tested.
+- ANALYSIS (medium): the output and the frame are the difference worth testing, not size or memory. Not shown by reading: other causes (training opponents, amount) are possible too.
+- The idea now comes from looking at held-out bots. No code or numbers are copied, but a gain on them counts for a bit less than before.
