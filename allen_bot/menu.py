@@ -12,6 +12,8 @@ Everything is worked out from the net's own input vector, so training and the nu
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 from allen_bot.features import DISC_FEAT_DIM, DISC_SLICE_START, OPP_SLICE_START, SELF_RAW_W, PATH_START, TOTAL_FEAT_DIM_PATH
@@ -29,6 +31,7 @@ READY = 0.07  # cooldown inputs run from 1 to 0
 _CD, _O, _D, _R = 52 + 36 + 7, OPP_SLICE_START, DISC_SLICE_START, TOTAL_FEAT_DIM_PATH
 _RAYS = 52
 N_REL_DISC = 3
+NO_BLOCK = os.environ.get("ALLEN_MENU_OPEN") == "1"  # measurement only (D141): nothing is blocked, in training and in the match bot
 REL_W = 12 + 4 * N_REL_DISC + 32
 
 
@@ -98,10 +101,14 @@ def rel_inputs(f):
 
 
 def block_np(logits: np.ndarray, f: np.ndarray) -> np.ndarray:
+    if NO_BLOCK:
+        return logits
     return np.where(np.stack(open_kinds(f), -1)[:, KIND], logits, np.float32(-1e8))
 
 
 def block(logits, f):
+    if NO_BLOCK:
+        return logits
     import torch
     ok = torch.stack(open_kinds(f), -1)[:, torch.as_tensor(KIND, device=f.device)]
     return logits.masked_fill(~ok, -1e8)

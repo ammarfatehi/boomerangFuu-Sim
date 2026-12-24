@@ -1804,3 +1804,23 @@ Tests (`test_menu.py`): match bot and training press the same buttons in 16,458 
 - The menu wins if M beats B by more than .05 on average, both M seeds beat both B seeds, and M is not worse than B against Mick and Juker.
 - It is the menu, not the turned inputs, if M also beats BR by more than .03 on average.
 - Between .02 and .05, or seeds that overlap: two more seeds of M and B, same bar, then decide. Otherwise dropped.
+
+**Change before any result (2026-12-24):** the preflight stopped the first menu run at 1.3M because blanking the button inputs changed only .03% of its choices. That rule is for runs that test those inputs; here every arm has them and they are needed for the blocking. All six runs restarted with `PREFLIGHT=warn`, same seeds, same bar.
+
+**Result: the menu wins, far past the bar.** Win rate, sampled and greedy pooled, 480 rounds per opponent and seed; gates pass for all six.
+
+| 10M from scratch | unseen, seed 1 / 2 | Ammar | Chiraag | Self-play A | Mick | Juker |
+|---|---|---|---|---|---|---|
+| B buttons | .154 / .161 | .20 | .11 | .16 | .26 | .14 |
+| BR + turned inputs | .164 / .159 | .24 | .14 | .10 | .33 | .13 |
+| MB menu + turned inputs | **.409 / .435** | .74 | .35 | .18 | .96 | .73 |
+
+- MB beats B by .264 and BR by .260: it is the menu (moves plus blocking), not the turned inputs.
+- The buttons did what D93 said: they nearly stop throwing and stay near .3 in training. The menu keeps throwing (1.0 to 1.6 a round).
+- Still climbing: the same two nets at 5M had .318 / .338 unseen.
+- Not yet better than our best net (GN: .496 unseen after 15M + 15M and teachers). Ammar .74 is above any net of ours (best .66), Self-play A .18 is far below (.41 to .44).
+
+## D141 (2026-12-24): the menu for longer, and which half of it helps
+Written before the runs. Mac, one after the other, same mix as D140.
+- **ML_s1, ML_s2:** MB_s1 / MB_s2 go on for 20M (30M in all, no teacher). Compared with GN_s0/s1 (.496). New base if the two average more than .516 unseen and neither is below .496. Between .45 and .516: level, next is the light pull to its own start (D125). Below .45: it stalls, look for the reason against Self-play A first.
+- **NB_s1, NB_s2:** like MB (seeds 101/102, 10M from scratch) but nothing is blocked (`ALLEN_MENU_OPEN=1`). Blocking matters if NB is more than .05 below MB (.422); whole moves help without it if NB is more than .05 above B (.158).
