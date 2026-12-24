@@ -1467,6 +1467,8 @@ Four problems were found late: inputs that nobody used (four full runs), a pract
 - ANALYSIS, medium confidence: our nets are all alike (1.4-2.4 throws a minute, long careful rounds), nothing like the unseen three. Stronger was not the point; **different** is, which is what the aimed thrower was in D107.
 **Cheap test, no training** (`field_eval.py A.pt+B.pt+..`): TK_s0, TK_s1, GN_s0, GN_s1 see the same moment and the chances of each button are averaged. Check: a net that votes with a copy of itself scores exactly what it scores alone (24 rounds per bot and mode).
 - **Bar, set before the scores:** the vote is worth using as a teacher if unseen is more than .03 above the average of its four members (.486) over both sets of rounds, and trained-on not below theirs (.908).
+- **Vote: fails.** Unseen .484 and .500, average .492 against .486 (**+.006**); trained-on .910. So the four nets do not make different mistakes that average out; they share the same holes.
+- **GS, both sets of rounds: fails.** Unseen .469, .462 against .498, .483 (**-.025**).
 - **Our best net has holes our own practice never shows** (`huntm.py`, real match code, 72 rounds each, ±.11). Hunters are nets trained 5M steps to beat one older, much weaker net of ours (D103, D104). GN_s0 was never trained on any of them:
 
   | Hunter | GN_s0 wins | loses | how we die |
