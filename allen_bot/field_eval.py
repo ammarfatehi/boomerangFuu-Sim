@@ -21,6 +21,8 @@ import tempfile
 from multiprocessing import get_context
 from pathlib import Path
 
+import numpy as np
+
 EVENT_DUEL_MAPS = ["rooms", "maze", "enclosed", "square", "temple", "pinball"]
 _C: dict = {}
 
@@ -34,12 +36,25 @@ def _make(spec: str, seed: int, greedy: bool):
         return Juker(seed=seed)
     if spec.endswith(".npz"):
         from allen_bot.submission_v2 import AllenBotV2
-        return AllenBotV2(weights_path=spec, seed=seed, greedy=greedy)
+        bots = [AllenBotV2(weights_path=x, seed=seed, greedy=greedy) for x in spec.split("+")]
+        if len(bots) > 1:  # D131: several nets vote; each button's chances are averaged. Same inputs only (no toggle, no recall inputs)
+            assert all(b.rec is None and b.toggle is None and b.memory is None for b in bots), "a vote needs nets with the same inputs"
+            fs = [b.logits_from_features for b in bots]
+            bots[0].logits_from_features = lambda f: _vote([g(f) for g in fs])
+        return bots[0]
     path, _, bot_spec = spec.partition("|")  # a field submission: "folder|abs spec"
     if path not in sys.path:
         sys.path.append(path)  # after the repo, like the tournament runner
     from training.agents import load_agent
     return load_agent(bot_spec)
+
+
+def _vote(ls: list) -> list[np.ndarray]:
+    """Logits per net and button -> logits of the averaged chances."""
+    def soft(z):
+        e = np.exp(z - z.max())
+        return e / e.sum()
+    return [np.log(np.mean([soft(z[k]) for z in ls], 0) + 1e-12) for k in range(len(ls[0]))]
 
 
 def _round(a):
@@ -76,8 +91,10 @@ def main() -> int:
     me = a.agent
     if me.endswith(".pt"):
         from allen_bot.submission_v2 import export
-        me = os.path.join(tempfile.mkdtemp(), "me.npz")
-        export(a.agent, me)
+        d = tempfile.mkdtemp()
+        me = "+".join(os.path.join(d, f"me{i}.npz") for i in range(len(a.agent.split("+"))))
+        for ck, out_npz in zip(a.agent.split("+"), me.split("+")):
+            export(ck, out_npz)
     from tournament.submissions import find_submissions
 
     opps = {"Mick (ours)": "mick", "Juker (ours)": "juker"}

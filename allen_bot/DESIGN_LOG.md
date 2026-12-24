@@ -1453,3 +1453,17 @@ Four problems were found late: inputs that nobody used (four full runs), a pract
 - **So dead buttons are not what limits these nets.** They can now slash at a deadly disc, they try it, and it does not win more rounds. Same story as the gentle floor (PM, D122). HP's +.033 without a pull was close to the noise, or made up for something the pull also gives.
 - Together with D128 and D129: inputs, live buttons and a better teacher each do what they were built for and leave the unseen score at .46-.49. What has moved that score so far is who we practise against (D107 aimed thrower, D106 strong nets).
 **RK_s1, first half of D128's test** (first set only): unseen .459 against TK_s1 .480, trained-on .888 against .892. Self-play A .38 against .42. Against the repaired recalling thrower .76 against .70 (142 and 136 rounds, ±.07). No sign of a gain yet; RK_s0 is training on the PC.
+
+## D131 (2026-12-23): fixed strong opponents fail; do our nets play better when they vote?
+**D129's test, first set of rounds** (GS = GN with TK_s0, TK_s1 and LN_s1 as opponents half of the time):
+
+| | unseen | trained-on | Juker |
+|---|---|---|---|
+| GN_s0, GN_s1 (control) | .501, .490 | .928, .916 | .88, .86 |
+| GS_s0, GS_s1 | .465, .451 (**-.038**) | .887, .866 (-.045) | .81, .80 |
+
+- **It learned three nets, not to play better.** Win rate in training against TK_s0 .54 -> .85, TK_s1 .52 -> .80, LN_s1 .37 -> .72; against every other opponent it stood still. This is what D129 warned of, and SPh_s0 (D106) did the same.
+- The pull did its part: Juker .81 where SPh_s0 fell to .51.
+- ANALYSIS, medium confidence: our nets are all alike (1.4-2.4 throws a minute, long careful rounds), nothing like the unseen three. Stronger was not the point; **different** is, which is what the aimed thrower was in D107.
+**Cheap test, no training** (`field_eval.py A.pt+B.pt+..`): TK_s0, TK_s1, GN_s0, GN_s1 see the same moment and the chances of each button are averaged. Check: a net that votes with a copy of itself scores exactly what it scores alone (24 rounds per bot and mode).
+- **Bar, set before the scores:** the vote is worth using as a teacher if unseen is more than .03 above the average of its four members (.486) over both sets of rounds, and trained-on not below theirs (.908).
