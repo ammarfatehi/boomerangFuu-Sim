@@ -1652,3 +1652,18 @@ From D133: the one opponent that clearly helped was scripted and not made agains
 - GN_s0 / GN_s1 are not quite strangers: they grew out of TK_s0 / TK_s1, and TK_s0 was on the practice panel.
 **Runs** (`g15_fighters.sh`): **FT_s0, FT_s1** = GN_s0, GN_s1 plus the three, weight 2 each (39% of the time). The bar for training stands unchanged.
 - Not tested here, from the literature: the same fighters at several strengths (slowed, `--opp-ramp`). One idea per run; it is the next test if this one passes or comes close.
+
+**Result: fails.**
+
+| | unseen, first rounds | second rounds | trained-on (Mick, Juker) |
+|---|---|---|---|
+| GN_s0 -> FT_s0 | .501 -> .458 (-.043) | .496 -> .464 (-.032) | .928 -> .907 |
+| GN_s1 -> FT_s1 | .490 -> .486 (-.004) | .477 -> .499 (+.022) | .916 -> .898 |
+
+- Mean unseen -.014 (noise about .018 either way): no gain. The bar was more than +.03. The fighters do not join the recipe. Both runs passed the preflight and the real-match gate.
+- **What stands out:** it hardly learned to beat the fighters it did play. First to last sixth of the run: ambusher .66 -> .68 and .65 -> .68, counter .73 -> .78 and .76 -> .78, gunner .70 -> .79 and .69 -> .80.
+  If training cannot move the score against an opponent in the pool, adding opponents cannot teach much, whatever their style. That would also explain GS, GH and this run ending at about .48 alike (ANALYSIS, medium).
+**Next, to find out why** (`g16_onefoe.sh`): TK_s0 against the ambusher alone, 5M steps, seed 83. In FT it got about 14% of the time, so about 2M steps.
+**AP_s0** with the pull to its own start (as in FT), **AF_s0** without. Decided before the runs, win rate in training over the last 1M:
+- AF .80 or more and AP at least .06 lower: the pull holds it where it was. Both .80 or more: it can learn, but not among ten opponents at once.
+- Both under .75: this training cannot get past the ambusher even with nothing else to do. Then exploration or reward is the problem, not the choice of opponents.
