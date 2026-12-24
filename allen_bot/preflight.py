@@ -172,10 +172,17 @@ def pool_win(rec: dict, weights: list[float] | None) -> float | None:
     w = rec.get("opp/win")
     if not w:
         return rec.get("train/win")
-    if any(v is None or v != v for v in w):
-        return None
     k = weights if weights and len(weights) == len(w) else [1.0] * len(w)
-    return float(np.dot(k, w) / sum(k))
+    if any(v is None or v != v for v, q in zip(w, k) if q > 0):
+        return None
+    return float(sum(q * v for v, q in zip(w, k) if q > 0) / sum(k))
+
+
+def fixed_weights(a: dict) -> list[float] | None:
+    """The run's pool weights without its past selves: they get better with it, so winning less against them is no warning (D142)."""
+    w = a.get("pool_weights")
+    pool = a.get("pool_ckpts") or []
+    return [0.0 if c == "self" else q for c, q in zip(pool, w)] if w and len(w) == len(pool) and any(c != "self" for c in pool) else w
 
 
 def by_million(recs: list[dict], weights: list[float] | None) -> list[tuple[int, float]]:
@@ -264,6 +271,7 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
         bad.append(f"{len(c['pool'])} opponents but {len(c['weights'])} weights")
     bad += [f"{f}: new input without a use check. Add it to GROUPS and input_use in preflight.py" for f in c["inputs"] if f not in GROUPS]
     bad += [f"missing file {x}" for x in [c["init"], *c["teach"], *c["pool"]] if x and x.endswith(".pt") and not Path(x.removeprefix("style:")).exists()]
+    c["pool"] = [x for x in ((c["init"] if x == "self" else x) for x in c["pool"]) if x]  # D142: a run starts against its own start; from scratch there is nothing to measure
     known = [s for s in dict.fromkeys(c["pool"]) if role_of(s)]
     bad += [judge_opponent(s, {})[0] for s in dict.fromkeys(c["pool"]) if not role_of(s)]
     if not bad:
@@ -353,7 +361,7 @@ def watch(out: Path, pid: int, mode: str, every: float) -> int:
                         say("ok   " + t)
                     elif act(t + ": the net ignores this input"):
                         return 1
-            win = by_million(recs, a.get("pool_weights"))
+            win = by_million(recs, fixed_weights(a))
             for i in range(done_m, len(win)):
                 v, t = drop_verdict(win[:i + 1])
                 if v == "warn":
@@ -377,7 +385,7 @@ def backtest(runs: list[str]) -> int:
         if not recs or recs[-1]["step"] < 8e6:
             continue
         n += 1
-        win = by_million(recs, a.get("pool_weights")); V = [(win[i][0], *drop_verdict(win[:i + 1])) for i in range(len(win))]
+        win = by_million(recs, fixed_weights(a)); V = [(win[i][0], *drop_verdict(win[:i + 1])) for i in range(len(win))]
         st = next((v for v in V if v[1] == "stop"), None)
         if st:
             best, after = max(v for m, v in win if m < st[0]), [v for m, v in win if m > st[0]]

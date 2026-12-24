@@ -56,7 +56,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
 
             spec = arg
             base = split_rec(split_memory(env.obs_dim)[0])[0]
-            _nets = [c for c in spec["ckpts"] if not c.startswith(("aimbot:", "fighter:")) and c not in ("mickbot", "juker")
+            _nets = [c for c in spec["ckpts"] if not c.startswith(("aimbot:", "fighter:")) and c not in ("mickbot", "juker", "self")
                      and not c.startswith("commit:")]  # scripted
             # an all-scripted pool still needs a net template (shape only): the --init checkpoint
             _src = _nets[0] if _nets else (spec.get("tmpl_ckpt") or spec.get("state"))
@@ -65,8 +65,8 @@ def _worker(conn, kw: dict, seed: int) -> None:
             pool = SnapshotPool(tmpl, "cpu", max_size=spec["max_size"], seed=seed)
             if spec["ckpts"]:
                 for ck in spec["ckpts"]:
-                    from allen_bot.snapshot import pool_member
-                    pool.add_net(pool_member(ck, obs_dim=env.obs_dim, device="cpu"))
+                    from allen_bot.snapshot import pool_member, self_net
+                    pool.add_net(self_net(spec["self_sd"], env.obs_dim) if ck == "self" else pool_member(ck, obs_dim=env.obs_dim, device="cpu"))
             else:
                 pool.add_net(tmpl)
             if spec.get("weights"):
@@ -89,6 +89,10 @@ def _worker(conn, kw: dict, seed: int) -> None:
         elif cmd == "p_win":
             if pool is not None and pool.live:
                 pool.p_win = list(arg)
+            conn.send(None)
+        elif cmd == "selves":  # D142: {pool index: weights}
+            for i, sd in arg.items():
+                pool.nets[i].load_actor_state_dict({k: torch.from_numpy(v) for k, v in sd.items()})
             conn.send(None)
         elif cmd == "mid_share":
             env.set_mid_share(arg)
@@ -223,6 +227,9 @@ class ParallelAllenEnv:
     def sync_pool(self) -> None:
         if self.master_pool is not None and getattr(self.master_pool, "live", False):
             self._all("p_win", list(self.master_pool.p_win))
+
+    def set_selves(self, sds: dict[int, dict]) -> None:
+        self._all("selves", sds)
 
     def reset(self, seed: int | None = None) -> np.ndarray:
         out = self._all("reset", seed)

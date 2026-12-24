@@ -1848,3 +1848,13 @@ Written before the runs. Mac, one after the other, same mix as D140.
 - The menu nets beat both GN nets head to head although neither has met the other, while GN does better on the unseen bots. So no single order of strength.
 - **Self-play A** (`fwhy.py`, 144 rounds): ML_s1 / ML_s2 throw .1 / .4 times a round (GN 2.5, 2.2), 94% and 100% of their deaths are its disc, median 1.0 s after the throw. That fits a disc being pulled back (D121), which no practice opponent does; not checked here per kill.
 - **Next, proposed (a recipe change, so Allen decides):** practise against its own past selves next to the fixed opponents. It was tried with buttons (D37, no gain), when nets could not learn from scratch on the mix. Needs code: pool opponents with recall inputs, and workers that receive new members.
+
+## D142 (2026-12-24): the menu net also plays its own past versions (Allen: "Yes we can run the self play stuff")
+**Why:** D141: the seven fixed opponents are used up at .88 to .94. Past selves get better as the net does.
+**Built:** pool member `self` (`snapshot.py`, `--self-every`, 1M). Eight slots: the four newest saved versions and four spread evenly over all older ones; they draw their moves like the learner does. Opponents can now have recall inputs and the menu.
+Tests (`test_selfplay.py`): the opponent seat presses what the match bot would in 5,864 of 5,864 decisions (menu) and 5,694 of 5,694 (buttons with recall inputs); a net against itself scores .48 of 702 rounds; new weights reach the workers.
+**Test:** SP_s1, SP_s2 = ML_s1, ML_s2 (same start MB_s1/MB_s2, same seeds 111/112, 20M), but half of the time against past selves; the seven fixed opponents share the other half as before. Controls: ML, already run.
+**Bar, written before the runs** (unseen = Ammar, Chiraag, Self-play A, 240 rounds x sampled and greedy; controls .414 / .481 = .447):
+- Passes if the average is more than .05 above ML and both seeds are above their own control. Between .02 and .05, or one seed below: two more pairs, same bar. Otherwise dropped.
+- New best net only if it also beats GN (.496).
+- Check of the reason, not part of the bar: SP should beat its own ML twin and the GN nets head to head more often than ML does (`huntm.py`). If it does and the unseen score does not move, it learned to beat its own kind (D132 part 3).

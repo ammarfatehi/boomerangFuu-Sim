@@ -606,7 +606,10 @@ class AllenVecEnv:
             if seq is not None:
                 seq[..., 4] = 0.0
         if self.is_snap.any():  # snapshot opponents decide at the same rate as the learner and hold
-            self.snap_act[:] = self.pool.act_env(self)
+            snap_seq = np.asarray(self.pool.act_env(self))
+            snap_seq = snap_seq if snap_seq.ndim == 4 else np.broadcast_to(snap_seq, (self.frame_skip, *snap_seq.shape))
+        else:
+            snap_seq = None
         obs_start = self.obs[:, :L].reshape(-1, self.raw_obs_dim).copy()
         if self.slash_bonus and self.path_feats and self._feat_obs is not None:
             from allen_bot.features import PATH_START
@@ -633,6 +636,8 @@ class AllenVecEnv:
             if ended.any():  # D86: the new round starts on a decision (tick 0), as in the harness, not halfway through this one
                 held = ended.copy()
                 self.vec.hold_next(np.nonzero(held)[0].tolist())
+            if snap_seq is not None:  # D142: a menu opponent presses and lets go within one decision
+                self.snap_act[:] = snap_seq[k]
             obs2, _r, alive2, done, trunc, winner, stats, final_obs = self._tick((a5 if seq is None else seq[k]) * live[:, None, None], wh, held)
             fin = (done | trunc) & live
             won = (winner[:, None] == np.arange(L)[None]) & fin[:, None]

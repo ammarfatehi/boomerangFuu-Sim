@@ -401,6 +401,11 @@ def evaluate_vs(
     }
 
 
+def _weights(policy) -> dict:
+    """The actor as numpy copies (D142)."""
+    return {k: v.detach().cpu().numpy().copy() for k, v in policy.actor_state_dict().items()}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--total", type=int, default=2_000_000)
@@ -435,6 +440,8 @@ def main() -> None:
     ap.add_argument("--snapshot-prob", type=float, default=0.0, help="Per opponent seat: chance of a frozen past self (D36)")
     ap.add_argument("--snapshot-every", type=int, default=None,
                     help="Add the current policy to the pool every N steps (default: 2M, or never with --pool-ckpts)")
+    ap.add_argument("--self-every", type=int, default=1_000_000,
+                    help="D142: pool members called 'self' are past versions of this net; a new version is saved every N decisions")
     ap.add_argument("--snapshot-max", type=int, default=8)
     ap.add_argument("--pool-ckpts", nargs="*", default=[],
                     help="Frozen opponent checkpoints for the pool (league). With these, the pool starts with ONLY them "
@@ -573,6 +580,8 @@ def main() -> None:
             raise SystemExit("--snapshot-every with --pool-weights/--pool-live: a grown pool falls back to sampling by list order; not supported")
     if args.reverse and args.opp_ramp:
         raise SystemExit("--reverse with --opp-ramp: a saved moment does not hold the slowed enemy's last decisions; not supported")
+    if "self" in args.pool_ckpts and not (args.rollout_workers and args.workers > 1 and args.no_resume and not args.pool_live):
+        raise SystemExit("pool member 'self' needs rollout workers and --no-resume (the saved versions are not in resume.pt), and no --pool-live")
     args.snapshot_max = max(args.snapshot_max, len(args.pool_ckpts))  # a full pool drops members and their weights
     env_vars = {k: v for k, v in sorted(os.environ.items()) if k.startswith("ALLEN_")}  # they change the maps and inputs
     (out / "args.json").write_text(json.dumps({**vars(args), "env_vars": env_vars}, indent=2))
@@ -708,6 +717,9 @@ def main() -> None:
 
     policy.set_options(press_min=args.press_min)  # D117: this run's setting, whatever the checkpoint had
 
+    self_slots = [i for i, c in enumerate(args.pool_ckpts) if c == "self"]
+    selves = [_weights(policy)] if self_slots else []
+    next_self = args.self_every if self_slots else float("inf")
     pool = None
     next_snap = float("inf")
     if args.snapshot_prob > 0:
@@ -715,8 +727,9 @@ def main() -> None:
         pool = SnapshotPool(copy.deepcopy(policy), device, max_size=args.snapshot_max, seed=args.seed)
         if args.pool_ckpts:
             for ck in args.pool_ckpts:
-                from allen_bot.snapshot import pool_member
-                tmp = pool_member(ck, obs_dim=env.obs_dim, device=device)  # D50; D68 'aimbot:1.0' = scripted member
+                from allen_bot.snapshot import pool_member, self_net
+                tmp = self_net(policy.actor_state_dict(), env.obs_dim, device) if ck == "self" else \
+                    pool_member(ck, obs_dim=env.obs_dim, device=device)  # D50; D68 'aimbot:1.0' = scripted member
                 pool.add_net(tmp)
                 print(f"pool: frozen opponent {ck}", flush=True)
             if args.pool_weights:
@@ -738,7 +751,7 @@ def main() -> None:
             env.set_pool(pool, {"ckpts": list(args.pool_ckpts), "weights": list(args.pool_weights) or None,
                                 "by_time": args.pool_by_time, "ramp": args.opp_ramp, "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
                                 "window": args.pool_live_window, "prob": args.snapshot_prob,
-                                "max_size": args.snapshot_max, "tmpl_ckpt": args.init})
+                                "max_size": args.snapshot_max, "tmpl_ckpt": args.init, "self_sd": _weights(policy) if "self" in args.pool_ckpts else None})
         else:
             env.pool, env.snapshot_prob = pool, args.snapshot_prob
         next_snap = args.snapshot_every
@@ -933,6 +946,13 @@ def main() -> None:
                 )
 
             global_step += T * B
+            if global_step >= next_self:  # D142
+                from allen_bot.snapshot import pick_selves
+                next_self += args.self_every
+                selves.append(_weights(policy))
+                who = pick_selves(len(selves), len(self_slots))
+                env.set_selves({s: selves[w] for s, w in zip(self_slots, who)})
+                print(f"past selves at {global_step}: versions {who} of {len(selves)}", flush=True)
             if pool is not None and global_step >= next_snap:
                 pool.add(policy.state_dict())
                 next_snap += args.snapshot_every

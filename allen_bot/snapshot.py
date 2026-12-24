@@ -18,8 +18,10 @@ import torch
 from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor
 from allen_bot.memory import split_memory
-from allen_bot.recall import split_rec
+from allen_bot.menu import decode as decode_menu
+from allen_bot.recall import REC_W, RecallTracker, split_rec
 from allen_bot.movehold import MoveHold
+from allen_bot.reward import V2_ENEMY_OFF
 from allen_bot.styles import Styles
 
 
@@ -33,6 +35,24 @@ class ScriptOpp:
         if how not in ("", "recall") or (how and float(sk) != 1.0):
             raise ValueError(f"unknown scripted opponent {spec}")
         self.skill, self.recall = float(sk or 1.0), how == "recall"
+
+
+SELF = "self"  # D142, pool member: a past version of the net in training. The trainer hands out the weights (train_ppo, SelfPlay)
+
+
+def self_net(sd: dict, obs_dim: int, device="cpu"):
+    """A past self: full inputs, and it draws its moves like the learner does instead of always taking the likeliest."""
+    from allen_bot.policy import AllenPolicy
+    net = AllenPolicy.from_checkpoint({k: torch.as_tensor(v) for k, v in sd.items()}, obs_dim=obs_dim, device=device, actor_only=True)
+    net.draws = True
+    return net
+
+
+def pick_selves(n: int, slots: int) -> list[int]:
+    """Which of n saved versions (0 = oldest) play: half the slots the newest ones, the rest spread evenly over all before them."""
+    new = (slots + 1) // 2
+    late = [max(0, n - 1 - i) for i in range(new)]
+    return late + [int(round(x)) for x in np.linspace(0, max(0, n - 1 - new), slots - new)]
 
 
 def pool_member(ck: str, **kw):
@@ -53,6 +73,9 @@ def pool_member(ck: str, **kw):
         return ScriptOpp(f"f_{ck[8:]}:1")
     from allen_bot.policy import AllenPolicy
     styled = ck.startswith("style:")  # D133: a net that plays a new style every round (allen_bot/styles.py)
+    from allen_bot.policy import ckpt_has_rec
+    if "obs_dim" in kw and ckpt_has_rec(torch.load(ck.removeprefix("style:"), map_location="cpu", weights_only=True)):  # D142
+        kw["obs_dim"] += REC_W
     net = AllenPolicy.from_checkpoint(ck.removeprefix("style:"), actor_only=True, **kw)
     net.styled = styled
     return net
@@ -71,6 +94,8 @@ class SnapshotPool:
         self.mv: MoveHold | None = None
         self.styles: Styles | None = None  # D133
         self.seed = seed
+        self.rec: RecallTracker | None = None  # D142: opponents with recall inputs, and which seats hold the throw button
+        self.held = np.zeros(0, bool)
         self.fixed_weights: list[float] | None = None  # PFSP: per-net sampling weights (league)
         # D66 live PFSP: running learner win rate per pool net (EMA over ~window games), weight max(floor, (1-p)^2)
         self.live = False
@@ -123,8 +148,8 @@ class SnapshotPool:
         if not isinstance(net, ScriptOpp):
             if getattr(getattr(net, "actor_enc", None), "mem", 0):
                 raise NotImplementedError("a pool opponent with --memory: act_env doesn't track its past frames yet")
-            if getattr(getattr(net, "actor_enc", None), "rec", False):
-                raise NotImplementedError("a pool opponent with --recall-feats: act_env doesn't track its button yet")
+            if getattr(net, "toggle", False):
+                raise NotImplementedError("a pool opponent with --throw-toggle: act_env doesn't switch its button")
             if getattr(getattr(net, "actor_enc", None), "label_in", None) is not None:
                 raise NotImplementedError("a pool opponent trained with --opp-label: nobody tells it who it plays")
             net.eval()
@@ -184,7 +209,7 @@ class SnapshotPool:
 
     @torch.no_grad()
     def act_env(self, env) -> np.ndarray:
-        """Greedy (N, 6, 5) sim actions for every snapshot-driven seat of `env` (other rows are zeros)."""
+        """(ticks, N, 6, 5) sim actions for every snapshot-driven seat of `env` (other rows are zeros). Greedy, except past selves."""
         N, L = env.N, env.L
         K = 6 - L
         if self.fe is None or self.fe.M != N * K:
@@ -221,20 +246,38 @@ class SnapshotPool:
             feat = np.concatenate([feat, env.grid_for(L, 6, snap.reshape(-1))], -1)
         if getattr(env, "zonenav", None) is not None and getattr(env, "path_feats", False):  # D58
             feat = np.concatenate([feat, env.path_for(L, 6, snap.reshape(-1))[0]], -1)
-        out = np.zeros((N, 6, 5), np.float32)
-        sub = np.zeros((N * K, 5), np.float32)
+        base = feat.shape[1]
+        if any(getattr(n, "obs_dim", base) > base for n in self.nets):  # D142
+            if self.rec is None or self.rec.M != N * K:
+                self.rec, self.held = RecallTracker(N * K, env.frame_skip / 60.0), np.zeros(N * K, bool)
+            self.rec.reset(reset.reshape(-1))
+            self.held[reset.reshape(-1)] = False
+            feat = np.concatenate([feat, self.rec.update(raw, self.held, env.arena_wh[ai], snap.reshape(-1))], -1)
+        out = np.zeros((env.frame_skip, N, 6, 5), np.float32)
+        sub = np.zeros((env.frame_skip, N * K, 5), np.float32)
         rows = np.nonzero(snap.reshape(-1))[0]
         idx = env.snap_idx[:, L:].reshape(-1)[rows]
         for k in np.unique(idx):
             r = rows[idx == k]
-            logits = self.nets[k].actor_logits(torch.as_tensor(feat[r], device=self.device))
+            net = self.nets[k]
+            logits = net.actor_logits(torch.as_tensor(feat[r] if getattr(net, "obs_dim", base) > base else feat[r, :base], device=self.device))
+            if getattr(net, "draws", False):
+                logits = [lg + torch.as_tensor(self.rng.gumbel(size=tuple(lg.shape)), dtype=lg.dtype, device=lg.device) for lg in logits]
             a = torch.stack([lg.argmax(-1) for lg in logits], -1).cpu().numpy()
+            if getattr(net, "menu", False):  # D142
+                e = raw[r, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
+                sub[:, r], held = decode_menu(a[:, 0], e[:, :2] * env.arena_wh[ai[r]] * (e[:, 4:5] > 0.5), env.frame_skip)
+                if self.rec is not None:
+                    self.held[r] = held
+                continue
             if styled[k]:
                 a = self._styled(env, r, a, logits, L, K)
             self.mv.hold = getattr(self.nets[k], "hold", 1)  # D88: opponents walk the way they were trained to
             a[:, 0], _ = self.mv.apply(a[:, 0], r)
-            sub[r] = decode_actions(a)
-        out[:, L:] = sub.reshape(N, K, 5)
+            sub[:, r] = decode_actions(a)
+            if self.rec is not None:
+                self.held[r] = a[:, 1] > 0
+        out[:, :, L:] = sub.reshape(-1, N, K, 5)
         return out
 
     def _styled(self, env, r: np.ndarray, a: np.ndarray, logits: list, L: int, K: int) -> np.ndarray:
