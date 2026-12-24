@@ -1,0 +1,162 @@
+"""D140: whole moves. The buttons the simulator gets are the ones the match bot would press, and each move does what its name says."""
+import tempfile
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+from allen_bot import menu as M
+from allen_bot.policy import AllenPolicy, arch_from_state_dict, ckpt_has_menu, ckpt_has_path, ckpt_has_rec, ckpt_obs_dim
+from allen_bot.submission_v2 import AllenBotV2, export
+from allen_bot.test_submission_inputs import _map_state
+
+
+def _env(N=12, seed=21, **kw):
+    from allen_bot.env import AllenVecEnv
+    return AllenVecEnv(num_envs=N, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2, oob_feats=True,
+                       grid_feats=True, path_feats=True, bias_dir=True, recall_feats=True, menu=True, **kw)
+
+
+def _open(env):
+    f = env.learner_obs()
+    return np.stack(M.open_kinds(f), -1)
+
+
+@pytest.mark.parametrize("menu,rel", [(True, True), (True, False), (False, True)])
+def test_the_match_bot_presses_the_same_buttons(monkeypatch, menu, rel):
+    monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
+    torch.manual_seed(3)
+    env = _env()
+    env.menu = menu
+    net = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=rel)
+    with torch.no_grad():
+        for h in net.actor_heads:
+            h.weight.mul_(150.0)  # a fresh net is undecided; this one has opinions
+    with tempfile.TemporaryDirectory() as td:
+        pt, npz = Path(td) / "a.pt", Path(td) / "a.npz"
+        torch.save(net.state_dict(), pt)
+        export(str(pt), str(npz))
+        sd = torch.load(pt, weights_only=True)
+        assert ckpt_has_menu(sd) == menu and ckpt_has_path(sd) and ckpt_has_rec(sd) and ckpt_obs_dim(sd) == env.obs_dim
+        a = arch_from_state_dict(sd)
+        assert (a["menu"], a["rel"]) == (menu, rel)
+        AllenPolicy.from_checkpoint(str(pt), obs_dim=env.obs_dim)
+        bots = [AllenBotV2(weights_path=npz) for _ in range(env.N)]
+    sent, tick = [], env._tick
+    monkeypatch.setattr(env, "_tick", lambda a5, *r: (sent.append(a5[:, 0].copy()), tick(a5, *r))[1])
+    fresh, rows, bad, moves = np.ones(env.N, bool), 0, 0, set()
+    for _ in range(500):
+        dyn = tuple(np.asarray(x) for x in env.vec.get_map_dynamic())
+        mine = {}
+        for e in range(env.N):
+            if fresh[e]:
+                bots[e].reset()
+                bots[e].on_round_start(env.arena_infos[int(env.get_arena_indices()[e])])
+            if env.alive[e, 0]:
+                bots[e].observe_map(_map_state(env, e, dyn))
+                mine[e] = [bots[e].act(env.raw277[e, 0]) for _ in range(2)]
+        with torch.no_grad():
+            act = torch.stack([x.argmax(-1) for x in net.actor_logits(torch.from_numpy(env.learner_obs()))], -1).numpy()
+        sent.clear()
+        env.step(act)
+        fresh = np.zeros(env.N, bool)
+        for i in env.pop_infos():
+            fresh[i["env"]] = True
+        for e, two in mine.items():
+            if fresh[e]:
+                continue
+            rows += 1
+            moves.add(int(act[e, 0]))
+            bad += not all(np.allclose(two[k], sent[k][e], atol=1e-3) for k in range(2))
+    print(f"{rows} decisions, {bad} different, {len(moves)} different moves")
+    assert rows > 3000 and len(moves) >= 8 and bad <= rows * 0.002
+
+
+def test_moves_do_what_they_say(monkeypatch):
+    monkeypatch.setenv("ALLEN_ARENAS", "square")
+    env = _env(32, 5)
+    first = {k: int(np.nonzero(M.KIND == k)[0][0]) for k in range(7)}
+    rng = np.random.default_rng(0)
+    tried, worked = np.zeros(7, int), np.zeros(7, int)
+    released, steady = 0, np.zeros(32, int)  # decisions since the hand last changed
+    was = env.obs[:, 0, 6].copy()
+    for t in range(900):
+        ok = _open(env)
+        live = env.alive[:, 0].copy()
+        o = env.obs[:, 0].copy()
+        held = env.throw_held.copy()
+        steady = np.where(o[:, 6] == was, steady + 1, 0)
+        was = o[:, 6].copy()
+        busy = held & ok[:, M.THROW]
+        assert ok[live].any(1).all() and not ok[busy][:, [M.WALK, M.STAND, M.SLASH, M.RECALL]].any()
+        kind = np.array([rng.choice(np.nonzero(k)[0]) if k.any() else 0 for k in ok])
+        thr = env.ep_throws[:, 0].copy()
+        env.step(np.stack([[first[k] for k in kind]] + [[0] * env.N] * 3, -1))
+        env.pop_infos()
+        n = env.obs[:, 0]
+        good = live & env.alive[:, 0] & ~env.ended & ~(o[:, 11] > .5) & ~(n[:, 11] > .5) & (n[:, 12] < .5)
+        done = {M.DASH: n[:, 9] > .5, M.SLASH: n[:, 10] > .5, M.THROW: env.ep_throws[:, 0] > thr,
+                M.CHARGE: env.throw_held & (n[:, 6] > .5), M.RECALL: env.throw_held}
+        for k, d in done.items():
+            m = good & (kind == k) & ((steady >= 8) | (k not in (M.THROW, M.SLASH)))  # see calm in menu.py
+            tried[k] += m.sum()
+            worked[k] += (m & d).sum()
+        released += int((good & busy & (kind == M.THROW) & done[M.THROW]).sum())
+    share = {n: (int(tried[k]), round(worked[k] / max(tried[k], 1), 3)) for n, k in (("dash", 2), ("slash", 3), ("throw", 4), ("charge", 5), ("recall", 6))}
+    print(share, "throws after charging", released)
+    assert all(a > 60 and b > 0.95 for a, b in share.values()) and released > 30
+
+
+def test_turning_the_world_changes_nothing_the_net_sees():
+    rng = np.random.default_rng(1)
+    f = rng.normal(size=(40, M._R + 100)).astype(np.float32)
+    ang = rng.random(40) * 2 * np.pi
+    f[:, M._O + 15], f[:, M._O + 16] = np.cos(ang), np.sin(ang)
+    a = M.rel_inputs_np(f)
+    assert a.shape[1] == M.REL_W and np.allclose(a, M.rel_inputs(torch.from_numpy(f)).numpy(), atol=1e-4)
+    k = 5  # turn everything by 5 rays
+    g, c, s = f.copy(), np.cos(k * np.pi / 8), np.sin(k * np.pi / 8)
+    pairs = [(2, 3), (4, 5), (M._O + 15, M._O + 16), (M._O + 2, M._O + 3), (M._O + 5, M._O + 6), (M.PATH_START + 1, M.PATH_START + 2)]
+    for d in range(M.N_REL_DISC):
+        o = M._D + d * M.DISC_FEAT_DIM
+        pairs += [(o + 11, o + 12), (o + 2, o + 3)]
+    for i, j in pairs:
+        g[:, i], g[:, j] = c * f[:, i] - s * f[:, j], s * f[:, i] + c * f[:, j]
+    g[:, 52:84] = np.roll(f[:, 52:84].reshape(-1, 16, 2), k, 1).reshape(-1, 32)
+    b = M.rel_inputs_np(g)
+    assert np.allclose(a[:, 2:], b[:, 2:], atol=2e-3)
+
+
+def test_attacks_go_where_the_menu_points():
+    """The buttons of decode(), in the simulator: a throw, a slash and a dash leave at the asked angle within one decision."""
+    import bfu_sim.env as B
+    d = B._resolve_default_data_dir()
+    const, _ = B._load_constants_cached(d / "game_constants.json")
+    arena = B._load_arenas_cached(d / "arenas")[0]["square"]
+    to_enemy = np.array([[3.0, 4.0]], np.float32)
+    ang = lambda x, y: np.arctan2(y, x)
+    for i, (name, rel) in enumerate(M.MOVES):
+        if name not in ("throw", "slash", "dash"):
+            continue
+        s = B.SimCore(const, arena, 1, 2, False, False, obs_version=2)
+        s.reset(1)
+        z = np.zeros((6, 5), np.float32)
+        for _ in range(200):
+            s.step(z)
+        s.debug_set_player_kinematics(0, -5.0, 0.0, 0.0, 0.0, 0.0, 1)
+        s.set_player_state(0, {"slash_cd": 0.0, "dash_cd": 0.0})
+        s.step(z)
+        for a in M.decode(np.array([i]), to_enemy)[0]:
+            z[0] = a[0]
+            s.step(z)
+        p = s.get_player_state(0)
+        if name == "throw":
+            mine = [b for b in map(s.get_boomerang_state, range(12)) if b["active"] and b["owner_id"] == 0]
+            assert len(mine) == 1
+            got = ang(mine[0]["vx"], mine[0]["vy"])
+        else:
+            assert p["slashing"] if name == "slash" else p["dashing"]
+            got = ang(p["lunge_dir_x"], p["lunge_dir_y"]) if name == "slash" else ang(p["dash_dir_x"], p["dash_dir_y"])
+        off = np.degrees(np.angle(np.exp(1j * (got - ang(3.0, 4.0) - rel))))
+        assert abs(off) < 1.0, (name, rel, off)

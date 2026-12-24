@@ -23,6 +23,8 @@ from bfu_sim._sim_core import VecSimCore
 from training.map_info import build_map_info
 from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
+from allen_bot.aimbot import V2_ENEMY_OFF
+from allen_bot.menu import decode as decode_menu
 from allen_bot.features import LABEL_DIM, LABEL_START, FeatureExtractor, oob_side_277
 from allen_bot.physics import ArenaWalls
 from allen_bot.privileged import PRIV_TOTAL_DIM, PrivilegedTracker, build_arena_meta
@@ -96,6 +98,7 @@ class AllenVecEnv:
         memory: int = 0,
         recall_feats: bool = False,
         throw_toggle: bool = False,
+        menu: bool = False,
         opp_label: bool = False,
     ) -> None:
         self.active_players = int(active_players)
@@ -167,6 +170,9 @@ class AllenVecEnv:
             self.memory = FrameMemory(self.num_agents, memory)
             self.obs_dim += memory * MEM_W
         self.throw_toggle = bool(throw_toggle)
+        self.menu = bool(menu)  # D140: actions are whole moves relative to the enemy (menu.py)
+        if self.menu and (throw_toggle or not recall_feats):
+            raise ValueError("menu needs recall_feats and does not go with throw_toggle")
         self.throw_held = np.zeros(self.num_agents, bool)  # D119: is the learner holding the throw button
         self.rec = None
         if recall_feats:  # D119: that button, and who is recalling which disc
@@ -582,13 +588,23 @@ class AllenVecEnv:
         learner_actions = np.array(learner_actions).reshape(N * L, -1)
         if self.throw_toggle:  # D119: the net said whether to switch the button
             learner_actions[:, 1] = self.throw_held ^ (learner_actions[:, 1] > 0)
-        self.throw_held = learner_actions[:, 1] > 0
-        a5 = decode_actions(learner_actions).reshape(N, L, 5)
+        if self.menu:  # D140
+            o = self.obs[:, :L].reshape(N * L, -1)
+            e = o[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
+            seq, self.throw_held = decode_menu(learner_actions[:, 0], e[:, :2] * np.repeat(wh, L, 0) * (e[:, 4:5] > 0.5), self.frame_skip)
+            seq = seq.reshape(-1, N, L, 5)
+            a5 = seq[0]
+        else:
+            self.throw_held = learner_actions[:, 1] > 0
+            a5 = decode_actions(learner_actions).reshape(N, L, 5)
+            seq = None
         if getattr(self, "_decode_override", None) is not None:  # eval_submission: raw float actions
             a5 = self._decode_override.reshape(N, L, 5)
-            self._decode_override = None
+            self._decode_override = seq = None
         if self.no_slash:
             a5[..., 4] = 0.0
+            if seq is not None:
+                seq[..., 4] = 0.0
         if self.is_snap.any():  # snapshot opponents decide at the same rate as the learner and hold
             self.snap_act[:] = self.pool.act_env(self)
         obs_start = self.obs[:, :L].reshape(-1, self.raw_obs_dim).copy()
@@ -617,7 +633,7 @@ class AllenVecEnv:
             if ended.any():  # D86: the new round starts on a decision (tick 0), as in the harness, not halfway through this one
                 held = ended.copy()
                 self.vec.hold_next(np.nonzero(held)[0].tolist())
-            obs2, _r, alive2, done, trunc, winner, stats, final_obs = self._tick(a5 * live[:, None, None], wh, held)
+            obs2, _r, alive2, done, trunc, winner, stats, final_obs = self._tick((a5 if seq is None else seq[k]) * live[:, None, None], wh, held)
             fin = (done | trunc) & live
             won = (winner[:, None] == np.arange(L)[None]) & fin[:, None]
             tick_r = sparse(

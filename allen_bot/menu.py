@@ -1,0 +1,135 @@
+"""D140: the net picks one whole move, seen from the enemy, instead of a compass direction and three buttons (--menu).
+
+One output with 53 choices. Angles are relative to the straight line to the nearest enemy, counter-clockwise; the net picks the
+move, the angle and the moment. Nothing is aimed or dodged for it.
+  walk (16 ways) | stand | dash (8) | slash (8) | throw (18 aims) | charge: keep holding | recall: hold without a disc
+A throw is one choice: hold on the first tick of the decision, let go on the second, charged or not. A slash points first, then swings.
+Choices that cannot work now are blocked: on cooldown, stunned, no disc, a dead button. While charging only charge, throw and dash are open,
+because anything else would let the disc go by accident.
+
+REL (--rel-inputs): the main inputs once more, turned so that the enemy is straight ahead.
+Everything is worked out from the net's own input vector, so training and the numpy bot cannot disagree. numpy and torch use the same code.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from allen_bot.features import DISC_FEAT_DIM, DISC_SLICE_START, OPP_SLICE_START, SELF_RAW_W, PATH_START, TOTAL_FEAT_DIM_PATH
+
+THROW_AIMS = [0.0] + [s * a for a in (0.07, 0.14, 0.25, 0.39, 0.79, 1.18, 1.57, 2.36) for s in (1, -1)] + [np.pi]
+MOVES = ([("walk", i * np.pi / 8) for i in range(16)] + [("stand", 0.0)] + [("dash", i * np.pi / 4) for i in range(8)]
+         + [("slash", i * np.pi / 4) for i in range(8)] + [("throw", a) for a in THROW_AIMS] + [("charge", 0.0), ("recall", 0.0)])
+N_MOVES = len(MOVES)
+MENU_NVEC = (N_MOVES, 1, 1, 1)  # the three other outputs stay, with nothing to choose, so the trainer needs no change
+KIND = np.array([("walk", "stand", "dash", "slash", "throw", "charge", "recall").index(k) for k, _ in MOVES])
+WALK, STAND, DASH, SLASH, THROW, CHARGE, RECALL = range(7)
+COS, SIN = np.cos([a for _, a in MOVES]).astype(np.float32), np.sin([a for _, a in MOVES]).astype(np.float32)
+READY = 0.07  # cooldown inputs run from 1 to 0
+
+_CD, _O, _D, _R = 52 + 36 + 7, OPP_SLICE_START, DISC_SLICE_START, TOTAL_FEAT_DIM_PATH
+_RAYS = 52
+N_REL_DISC = 3
+REL_W = 12 + 4 * N_REL_DISC + 32
+
+
+def open_kinds(f) -> list:
+    """(B, inputs) -> 7 columns of bool: is this kind of move open now."""
+    on = lambda i: f[:, i] > 0.5
+    armed, dashing, slashing, stun, fall, held, dead = on(6), on(9), on(10), on(11), on(12), on(_R), on(_R + 4)
+    out = f[:, 0] != f[:, 0]  # False: is a disc of ours lying or flying somewhere
+    for k in range(12):
+        o = _D + k * DISC_FEAT_DIM
+        out = out | (on(o + 6) & on(o + 7))
+    # The game queues attacks made too early: they would come late, aimed at the past. So no attack before the cooldown is
+    # over, nor in the first 3 decisions with a new disc (0.1 s) or the first one after a throw: our last 4 frames show both.
+    # Not covered: a disc that bounced straight back after one decision can block attacks for up to 7 decisions.
+    calm = (f[:, _CD + 1] <= 0) & ((armed & on(3 * SELF_RAW_W + 6)) | (~armed & ~on(SELF_RAW_W + 6)))
+    throw = armed & calm & ~dashing & ~slashing & ~stun & ~fall & ~dead
+    busy = held & armed & ~dead & ~dashing & ~stun & ~fall  # charging: letting go would throw
+    dash = (f[:, _CD] < READY) & ~dashing & ~slashing & ~stun
+    slash = calm & ~slashing & ~stun & ~fall & ~busy
+    recall = out & ~armed & ~dashing & ~slashing & ~stun & ~fall & ~dead
+    return [~busy, ~busy, dash, slash, throw | busy, throw | busy, recall]
+
+
+def _turn(x, y, c, s):
+    """(x, y) seen by someone who looks along (c, s)."""
+    return [c * x + s * y, c * y - s * x]
+
+
+def rel_columns(f, xp) -> list:
+    c, s = f[:, _O + 15], f[:, _O + 16]
+    none = (c == 0) & (s == 0)
+    c = xp.where(none, xp.ones_like(c), c)
+    out = [c, s]
+    out += _turn(f[:, 2], f[:, 3], c, s) + _turn(f[:, 4], f[:, 5], c, s)
+    out += _turn(f[:, _O + 2], f[:, _O + 3], c, s) + _turn(f[:, _O + 5], f[:, _O + 6], c, s)
+    out += _turn(f[:, PATH_START + 1], f[:, PATH_START + 2], c, s)
+    for k in range(N_REL_DISC):
+        o = _D + k * DISC_FEAT_DIM
+        d = f[:, o + 10]
+        x, y = _turn(f[:, o + 11], f[:, o + 12], c, s)
+        out += [d * x, d * y] + _turn(f[:, o + 2], f[:, o + 3], c, s)
+    ang = (xp.arctan2(s, c) * (8.0 / np.pi)) % 16.0
+    lo = xp.floor(ang)
+    fr = ang - lo
+    return out, lo, fr
+
+
+def rel_inputs_np(f: np.ndarray) -> np.ndarray:
+    cols, lo, fr = rel_columns(f, np)
+    B = len(f)
+    rays = f[:, _RAYS:_RAYS + 32].reshape(B, 16, 2)
+    i = (lo.astype(np.int64)[:, None] + np.arange(16)) % 16
+    r = np.arange(B)[:, None]
+    fr = fr[:, None, None]
+    return np.concatenate([np.stack(cols, -1), ((1 - fr) * rays[r, i] + fr * rays[r, (i + 1) % 16]).reshape(B, 32)], -1).astype(np.float32)
+
+
+def rel_inputs(f):
+    import torch
+    cols, lo, fr = rel_columns(f, torch)
+    B = f.shape[0]
+    rays = f[:, _RAYS:_RAYS + 32].reshape(B, 16, 2)
+    i = (lo.long()[:, None] + torch.arange(16, device=f.device)) % 16
+    r = torch.arange(B, device=f.device)[:, None]
+    fr = fr[:, None, None]
+    return torch.cat([torch.stack(cols, -1), ((1 - fr) * rays[r, i] + fr * rays[r, (i + 1) % 16]).reshape(B, 32)], -1)
+
+
+def block_np(logits: np.ndarray, f: np.ndarray) -> np.ndarray:
+    return np.where(np.stack(open_kinds(f), -1)[:, KIND], logits, np.float32(-1e8))
+
+
+def block(logits, f):
+    import torch
+    ok = torch.stack(open_kinds(f), -1)[:, torch.as_tensor(KIND, device=f.device)]
+    return logits.masked_fill(~ok, -1e8)
+
+
+def decode(move: np.ndarray, to_enemy: np.ndarray, ticks: int = 2) -> tuple[np.ndarray, np.ndarray]:
+    """move (M,), to_enemy (M, 2) in metres (0 = nobody there)
+    -> buttons (ticks, M, 5) and whether the throw button is down afterwards (M,)."""
+    if ticks < 2:
+        raise ValueError("a throw needs two ticks: press and let go")
+    move = np.asarray(move, np.int64)
+    k = KIND[move]
+    n = np.linalg.norm(to_enemy, axis=-1, keepdims=True)
+    u = np.where(n > 1e-5, to_enemy / np.maximum(n, 1e-5), np.array([1.0, 0.0], np.float32))
+    a = np.zeros((ticks, len(move), 5), np.float32)
+    x, y = u[:, 0] * COS[move] - u[:, 1] * SIN[move], u[:, 1] * COS[move] + u[:, 0] * SIN[move]
+    a[:, :, 0], a[:, :, 1] = np.where(k == STAND, 0.0, x), np.where(k == STAND, 0.0, y)
+    hold = (k == CHARGE) | (k == RECALL)
+    a[:, :, 2] = hold
+    a[0, :, 2] = hold | (k == THROW)
+    a[:, :, 3] = k == DASH
+    a[1:, :, 4] = k == SLASH  # a slash goes where the stick pointed the tick before (measured in the sim), so point first
+    return a, hold
+
+
+def ckpt_has_menu(sd: dict) -> bool:
+    return "actor_enc.menu" in sd
+
+
+def ckpt_has_rel(sd: dict) -> bool:
+    return "actor_enc.rel" in sd

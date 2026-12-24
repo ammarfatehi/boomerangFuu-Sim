@@ -1788,3 +1788,19 @@ Read: the submitted folders of the release only, not their policy branches. Ian'
 - Size, attention and memory were tried on our net and did not help (D89, D105), always with our buttons. The frame (D4: not rotated) and the whole-move output were never tested.
 - ANALYSIS (medium): the output and the frame are the difference worth testing, not size or memory. Not shown by reading: other causes (training opponents, amount) are possible too.
 - The idea now comes from looking at held-out bots. No code or numbers are copied, but a gain on them counts for a bit less than before.
+
+## D140 (2026-12-24): one menu of whole moves instead of a direction and three buttons (Allen: "Build and test it")
+`menu.py`, `--menu`, `--rel-inputs` (both need `--recall-feats`). One output with 53 choices, angles relative to the straight line to the nearest enemy: walk (16), stand, dash (8), slash (8), throw (18 aims), keep charging, recall. The net picks the move, the angle and the moment; nothing is aimed, led or dodged for it. Moves that cannot work now are blocked. `--rel-inputs` gives the main inputs once more, turned so that the enemy is straight ahead (56 numbers).
+
+**Found while testing in the sim (true for our button nets too):**
+- A throw needs one tick of holding, then leaves exactly where the stick points. A dash goes where the stick points now.
+- **A slash goes where the stick pointed the tick before.** Pressed together with a new direction it swings the old way. The menu points first, then swings.
+- After catching a disc no attack works for 7 ticks; attacks pressed too early are queued up to .35 s and come out late, aimed at the past. The menu blocks attacks until the cooldown is over and for 3 decisions after a catch. Left over: a disc that bounces straight back after one decision can block attacks for 7 decisions.
+
+Tests (`test_menu.py`): match bot and training press the same buttons in 16,458 of 16,458 decisions (menu + turned inputs, menu only, turned inputs only); every throw, slash and dash leaves within 1 degree of the asked angle; allowed moves work (dash 100%, slash 98.8%, throw 97.6%, charge 97.9%, recall 100%).
+
+**Test, all from scratch, 10M decisions, six maps, the usual mix (Mick, Juker, three old nets, D73, aimed thrower), same seeds, all with `--recall-feats`:** B = buttons, BR = buttons + turned inputs, M = menu + turned inputs; two seeds each. Buttons from scratch on this mix are a known failure (D93: they stop throwing).
+**Bar, set before the runs** (unseen = Ammar, Chiraag, Self-play A; 240 rounds each, sampled and greedy):
+- The menu wins if M beats B by more than .05 on average, both M seeds beat both B seeds, and M is not worse than B against Mick and Juker.
+- It is the menu, not the turned inputs, if M also beats BR by more than .03 on average.
+- Between .02 and .05, or seeds that overlap: two more seeds of M and B, same bar, then decide. Otherwise dropped.

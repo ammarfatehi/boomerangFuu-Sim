@@ -53,6 +53,7 @@ from allen_bot.features import (
     OOB_OPP_START,
 )
 from allen_bot.memory import MEM_W, split_memory
+from allen_bot.menu import MENU_NVEC, REL_W, block, ckpt_has_menu, ckpt_has_rel, rel_inputs
 from allen_bot.recall import REC_DISC, REC_ME, REC_OPP, REC_W, split_rec
 from allen_bot.privileged import (
     PRIV_DISC_DIM,
@@ -171,6 +172,7 @@ def ckpt_has_path(sd_or_path) -> bool:
         return False
     a = arch_from_state_dict(sd)
     base = a["self_w"] + 4 * a["emb"] + a["emb"] * (NEAR_OPP + NEAR_DISC) + GridEncoder().out_dim
+    base += REL_W * ckpt_has_rel(sd)
     return int(sd["actor_enc.trunk.0.weight"].shape[1]) in (base + 4, base + PATH_DIM)  # D61: 4 = zone-only D58/D60
 
 
@@ -206,6 +208,8 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "label": prefix + "label_in.weight" in sd,
         "norm": prefix + "trunk_norm" in sd,
         "toggle": prefix + "throw_toggle" in sd,
+        "menu": prefix + "menu" in sd,
+        "rel": prefix + "rel" in sd,
     }
 
 
@@ -434,6 +438,8 @@ class ObsV2Encoder(EntityTrunk):
             x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_])], dim=-1)
         if self.path:
             x = torch.cat([x, obs[:, PATH_START:PATH_START + PATH_DIM]], dim=-1)
+        if hasattr(self, "rel"):  # D140
+            x = torch.cat([x, rel_inputs(obs)], dim=-1)
         return self.trunk(x)
 
 
@@ -544,14 +550,15 @@ class PrivilegedObsV2Encoder(EntityTrunk):
 class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
-                 oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False):
+                 oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
+                 menu: bool = False, rel: bool = False):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle)}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -571,7 +578,17 @@ class AllenPolicy(nn.Module):
             if not split_rec(obs_dim)[1]:
                 raise ValueError("--throw-toggle needs --recall-feats: the net must see whether the button is held")
             self.actor_enc.register_buffer("throw_toggle", torch.tensor(TOGGLE_PRIOR))
-        self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in ACTION_NVEC])
+        self.menu, self.rel = bool(menu), bool(rel)
+        if (menu or rel) and (not split_rec(obs_dim)[1] or toggle or oracle_actor):
+            raise ValueError("--menu / --rel-inputs need --recall-feats, and do not go with --throw-toggle or an oracle actor")
+        if menu:  # D140: one whole move instead of a direction and three buttons
+            self.actor_enc.register_buffer("menu", torch.tensor(1.0))
+        if rel:
+            self.actor_enc.register_buffer("rel", torch.tensor(1.0))
+            old = self.actor_enc.trunk[0]
+            self.actor_enc.trunk[0] = new = layer(old.in_features + REL_W, old.out_features)
+            new.__class__ = old.__class__
+        self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in (MENU_NVEC if menu else ACTION_NVEC)])
         if self.critic_priv_dim > 0:
             self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim,
                                                                   grid_mode=self.critic_grid, **ak)
@@ -711,6 +728,8 @@ class AllenPolicy(nn.Module):
         else:
             h = self.actor_enc(obs)
         out = [head(h) for head in self.actor_heads]
+        if self.menu:  # D140: only moves that can work now
+            out[0] = block(out[0], obs.float())
         if self.toggle:
             t, held = self.actor_enc.throw_toggle, obs[:, TOTAL_FEAT_DIM_PATH]
             out[1] = out[1] + torch.stack([torch.zeros_like(held), t[0] + (t[1] - t[0]) * held], -1)

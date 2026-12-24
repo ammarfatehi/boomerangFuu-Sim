@@ -59,6 +59,8 @@ except Exception:  # never let a tuning tweak break the submission
     pass
 
 from allen_bot.memory import MEM_W
+from allen_bot.aimbot import V2_ENEMY_OFF
+from allen_bot.menu import MENU_NVEC, REL_W, block_np, decode as decode_menu, rel_inputs_np
 from allen_bot.recall import REC_DISC, REC_ME, REC_OPP, RecallTracker
 from allen_bot.features import TOTAL_FEAT_DIM_PATH, GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
 from allen_bot.features import (
@@ -154,6 +156,8 @@ class AllenBotV2:
         self.oob = self.w["actor_enc.self_enc.0.weight"].shape[0] in (SELF_ENV_DIM + OOB_SELF_W, SELF_ENV_DIM + OOB_SELF_W + REC_ME)
         self.rec = (RecallTracker(1, int(frame_skip) / 60.0)  # D119: button and recall inputs
                     if self.w["actor_enc.self_enc.0.weight"].shape[0] == SELF_ENV_DIM + OOB_SELF_W + REC_ME else None)
+        self.menu, self.rel = "actor_enc.menu" in self.w, "actor_enc.rel" in self.w  # D140
+        self.nvec = MENU_NVEC if self.menu else NVEC
         self.toggle = self.w.get("actor_enc.throw_toggle")  # D119: the throw output switches the button
         self._trunk = sorted({k[:-7] for k in self.w if k.startswith("actor_enc.trunk.") and k.endswith(".weight")},
                              key=lambda n: int(n.rsplit(".", 1)[1]))
@@ -168,7 +172,7 @@ class AllenBotV2:
             emb = self.w["actor_enc.opp_enc.net.0.weight"].shape[1]
             base = (self.w["actor_enc.self_enc.0.weight"].shape[1] + 4 * emb + emb * (NEAR_OPP + NEAR_DISC)
                     + self.w["actor_enc.grid_enc.near_fc.0.weight"].shape[1] + self.w["actor_enc.grid_enc.far_fc.0.weight"].shape[1])
-            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base)  # 4: zone route (D58), 5: biased route + slash hint (D61)
+            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base - REL_W * self.rel)  # 4: zone route (D58), 5: biased route + slash hint (D61)
             self.path = self.path_w in (4, 5)
         self.move_hold = int(np.ravel(self.w.get("actor_enc.move_hold", 1.0))[0])  # D88: decisions a direction is held
         self.attn = sum(k.startswith("actor_enc.attn.blocks.") and k.endswith(".qkv.weight") for k in self.w)  # D89: transformer blocks
@@ -196,6 +200,7 @@ class AllenBotV2:
             self.rec.reset()
         self.tick = 0
         self._hold_left = self._hold_dir = 0
+        self._held = False  # D140: is the throw button down
         self.last = np.zeros(5, dtype=np.float32)
 
     def on_round_start(self, map_info: dict) -> None:
@@ -245,6 +250,7 @@ class AllenBotV2:
             self.rec.reset()
         self.tick = 0
         self._hold_left = self._hold_dir = 0
+        self._held = False  # D140: is the throw button down
         self.last = np.zeros(5, dtype=np.float32)
 
     def observe_map(self, map_state: dict) -> None:
@@ -357,6 +363,8 @@ class AllenBotV2:
             x = np.concatenate([x, self._grid_embed(feat[GRID_START:PATH_START])])
         if self.path:
             x = np.concatenate([x, feat[PATH_START:PATH_START + self.path_w]])
+        if self.rel:
+            x = np.concatenate([x, rel_inputs_np(feat[None])[0]])
         for name in self._trunk:  # D50: any depth
             x = self._lin(name, x)
             if self.trunk_norm:  # D116: as torch's layer_norm
@@ -370,6 +378,8 @@ class AllenBotV2:
             feat = feat * self._obs_mask
         hid = self._encode_features(feat)
         out = [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
+        if self.menu:
+            out[0] = block_np(out[0][None], feat[None])[0]
         if self.toggle is not None:
             out[1] = out[1] + np.array([0.0, self.toggle[int(feat[TOTAL_FEAT_DIM_PATH] > 0.5)]], np.float32)
         return out
@@ -410,12 +420,12 @@ class AllenBotV2:
         if self.memory is not None:
             feat = np.concatenate([feat, self.memory.update(obs[None])[0]])
         if self.rec is not None:
-            feat = np.concatenate([feat, self.rec.update(obs[None], self.last[2:3] > 0.5, self._arena_wh)[0]])
+            feat = np.concatenate([feat, self.rec.update(obs[None], np.array([self._held]) if self.menu else self.last[2:3] > 0.5, self._arena_wh)[0]])
         return self.logits_from_features(feat)
 
     def _decide(self, obs: np.ndarray) -> np.ndarray:
         out: list[int] = []
-        for lg, n in zip(self.logits(obs), NVEC):
+        for lg, n in zip(self.logits(obs), self.nvec):
             if self.greedy:
                 out.append(int(np.argmax(lg)))
             else:
@@ -427,6 +437,12 @@ class AllenBotV2:
             out[0], self._hold_left = self._hold_dir, self._hold_left - 1
         else:
             self._hold_dir, self._hold_left = out[0], self.move_hold - 1
+        if self.menu:
+            o = adapt_obs_277(np.nan_to_num(np.asarray(obs, np.float32).reshape(-1)))[None]
+            e = o[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
+            self._seq, held = decode_menu(np.array(out[:1]), e[:, :2] * self._arena_wh * (e[:, 4:5] > 0.5), self.frame_skip)
+            self._held = bool(held[0])
+            return self._seq[0, 0].copy()
         if self.toggle is not None:
             out[1] ^= int(self.last[2] > 0.5)
         a = np.zeros(5, dtype=np.float32)
@@ -437,6 +453,8 @@ class AllenBotV2:
     def act(self, obs: np.ndarray) -> np.ndarray:
         if self.tick % self.frame_skip == 0:
             self.last = self._decide(obs)
+        elif self.menu:  # D140: a throw presses on the first tick and lets go on the second
+            self.last = self._seq[self.tick % self.frame_skip, 0].copy()
         self.tick += 1
         return self.last.copy()
 
