@@ -17,6 +17,7 @@ import time
 
 import numpy as np
 
+from bfu_sim import _sim_core
 from allen_bot.env import DIR_TABLE, decode_actions
 from allen_bot.mickroot import OPTS, move
 
@@ -24,11 +25,16 @@ H, EVERY = 36, 6  # ticks looked ahead, ticks between looks
 W = float(os.environ.get("LOOK_W", 3.0))  # a death weighs three kills
 MARGIN = float(os.environ.get("LOOK_MARGIN", 0.1))  # this much better than the net's own move, or it is left alone
 ATTACK = os.environ.get("LOOK_ATTACK", "1") == "1"  # also look for kills; 0 = only step in when the net's own move can get it killed
+FAST = os.environ.get("LOOK_FAST", "1") == "1" and hasattr(_sim_core.SavedStates, "try_out")  # the same try-outs, all inside Rust
 KINDS = [("walk", 2 * i) for i in range(8)] + [("dash", 2 * i) for i in range(8)] + [("slash", 4 * i) for i in range(4)] + [("walk slash", 0), ("stand", 0), ("throw", 0)]
 ATT = {i for i, k in enumerate(KINDS) if k in (("dash", 0), ("slash", 0), ("walk slash", 0), ("throw", 0))}
 _ix = lambda k, deg, d=0: next(i for i, (a, b, c) in enumerate(OPTS) if a == k and round(np.degrees(b)) == deg and c == d)
 HIS = [_ix("walk", 0), _ix("stand", 0), _ix("walk", 90), _ix("walk", 270), _ix("dash", 0), _ix("dash", 0, 6), _ix("slash", 0), _ix("slash", 0, 6), _ix("slash", 0, 12),
        _ix("dash+slash", 0), _ix("dash+slash", 45), _ix("dash+slash", 315), _ix("throw", 0), _ix("throw", 15), _ix("throw", -15)]
+DODGES = [_ix("walk", 180)] + [_ix("dash", a, d) for a in (90, 180, 270) for d in (0, 6)]
+if os.environ.get("LOOK_DODGE", "1") == "1":  # an enemy that never dodges makes every attack look deadly
+    HIS += DODGES
+SURE = os.environ.get("LOOK_KILL", "sure") == "sure"  # a kill only counts if at most one of the enemy's moves escapes it
 NOWHERE = int(np.argmin(np.linalg.norm(DIR_TABLE, axis=1)))
 _COMPASS = [i for i in range(len(DIR_TABLE)) if i != NOWHERE]
 _COMPASS.sort(key=lambda i: float(np.arctan2(DIR_TABLE[i][1], DIR_TABLE[i][0])) % (2 * np.pi))
@@ -55,6 +61,11 @@ class Search:
         self.his = {}
 
     def _try(self, S, jobs, res) -> None:
+        if FAST and jobs:
+            dead = S.try_out([j[0] for j in jobs], np.stack([j[2] for j in jobs]).astype(np.float32), np.stack([j[3] for j in jobs]).astype(np.float32))
+            for (e, i, *_r), (me, en) in zip(jobs, dead):
+                res.setdefault((e, i), []).append((me, en and not me))
+            return
         v, N = self.env.vec, self.N
         for b in range(0, len(jobs), N):
             J = jobs[b:b + N]
@@ -112,6 +123,8 @@ class Search:
         for e, (_M, _h, d, k0) in cand.items():
             dead = {i: float(np.mean([m for m, _ in res[(e, i)]])) for i in range(len(KINDS) + 1) if (e, i) in res}
             kill = {i: float(np.mean([k for _, k in res[(e, i)]])) for i in dead}
+            if SURE:
+                kill = {i: float(sum(not k for _, k in res[(e, i)]) <= 1) for i in dead}
             val = {i: (kill[i] if ATTACK else 0.0) - W * dead[i] for i in dead}
             top = max(val.values())
             x = dict(own=val[0], top=top, own_dead=dead[0], min_dead=min(dead.values()), d=d, move=None)
@@ -134,7 +147,7 @@ def _env(net: str, opps: list[tuple[str, float]], seed: int, N: int):
     from allen_bot import preflight as F
     from allen_bot.snapshot import SnapshotPool, pool_member
     torch.manual_seed(seed); np.random.seed(seed)
-    env, p = F._duel(net, opps[0][0], N)
+    env, p = F._duel(net, opps[0][0], N, seed)
     if env.throw_toggle:
         raise SystemExit("a throw-toggle net does not press the button the way these answers are written")
     if len(opps) > 1:

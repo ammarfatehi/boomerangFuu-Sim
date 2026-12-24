@@ -109,13 +109,13 @@ def measure_opponent(a) -> dict:
                 recalling=c["recalling"] / max(c["alive"], 1), rounds=len(W), win=float(np.mean(W)) if W else float("nan"))
 
 
-def _duel(net: str, opp: str, N: int):
+def _duel(net: str, opp: str, N: int, seed: int = 9):
     import torch
     from allen_bot.env import AllenVecEnv
     from allen_bot.policy import AllenPolicy, ckpt_has_rec, ckpt_has_toggle, ckpt_memory
     from allen_bot.snapshot import SnapshotPool, pool_member
     sd = torch.load(net, map_location="cpu", weights_only=True)
-    env = AllenVecEnv(num_envs=N, learner_seats=1, active_players=2, seed=9, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True,
+    env = AllenVecEnv(num_envs=N, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True,
                       path_feats=True, round_end_early=True, memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd))
     env.shaping_scale = 0.0
     p = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True).eval()

@@ -29,6 +29,25 @@ def test_looking_changes_nothing():
         assert np.array_equal(o1, o2) and np.array_equal(a1, a2), f"decision {t} differs"
 
 
+def test_fast_tryouts_are_the_same(monkeypatch):
+    """Every number of every answer: all try-outs inside Rust against stepping the env itself."""
+    from allen_bot import lookahead as L
+    if not L.FAST:
+        pytest.skip("module without SavedStates.try_out")
+    out = {}
+    for fast in (True, False):
+        monkeypatch.setattr(L, "FAST", fast)
+        env, p = L._env(NET, [("mickbot", 1.0), (NET, 1.0)], 5, 6)
+        S, out[fast] = L.Search(env), []
+        for t in range(90):
+            _, a, lp = L._ask(p, env)
+            if t % 5 == 4:
+                out[fast].append({e: {k: np.asarray(v).tolist() for k, v in x.items()} for e, x in S.best(a, lp).items()})
+            env.step(a)
+    assert out[True] == out[False]
+    assert any(x["own_dead"] > 0 for r in out[True] for x in r.values()), "no danger seen: the test would show little"
+
+
 def test_answers_are_the_nets_own_controls():
     from allen_bot.lookahead import KINDS, NOWHERE, _COMPASS, ints, towards
     from allen_bot.env import DIR_TABLE, decode_actions

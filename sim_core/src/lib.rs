@@ -1627,6 +1627,41 @@ impl SavedStates {
         let s = self.slots.get(i).ok_or_else(|| PyValueError::new_err("SavedStates.pick: index out of range"))?;
         Ok(SavedStates { slots: vec![s.clone()] })
     }
+
+    /// D137: what if? Try-out `j` goes on from entry `idx[j]`, seat 0 pressing `mine[j]` and seat 1 `his[j]` (tick, 5) blindly,
+    /// the others nothing. The saved entries stay as they are. -> (jobs, 2) bool: did seat 0 / seat 1 die before the round was over.
+    fn try_out<'py>(&self, py: Python<'py>, idx: Vec<usize>, mine: PyReadonlyArray3<'py, f32>, his: PyReadonlyArray3<'py, f32>) -> PyResult<Bound<'py, PyArray2<bool>>> {
+        let (m, h) = (mine.as_array(), his.as_array());
+        let (n, ticks) = (idx.len(), m.shape()[1]);
+        if m.shape() != [n, ticks, ACTION_DIM] || h.shape() != [n, ticks, ACTION_DIM] {
+            return Err(PyValueError::new_err("try_out: mine and his must both be (jobs, ticks, 5)"));
+        }
+        if idx.iter().any(|&i| i >= self.slots.len()) {
+            return Err(PyValueError::new_err("try_out: no such saved state"));
+        }
+        let mut out = vec![[false; 2]; n];
+        py.allow_threads(|| {
+            out.par_iter_mut().enumerate().for_each(|(j, dead)| {
+                let mut slot = self.slots[idx[j]].clone();
+                for t in 0..ticks {
+                    let mut act = [[0.0f32; ACTION_DIM]; NUM_PLAYERS];
+                    for k in 0..ACTION_DIM {
+                        act[0][k] = m[[j, t, k]];
+                        act[1][k] = h[[j, t, k]];
+                    }
+                    slot.world.step(&act);
+                    for s in 0..2 {
+                        dead[s] |= slot.world.tick_stats[s][state::STAT_DEATHS] > 0;
+                    }
+                    if (dead[0] && dead[1]) || slot.round_state().0 {
+                        break;
+                    }
+                }
+            });
+        });
+        let flat: Vec<bool> = out.into_iter().flatten().collect();
+        Ok(PyArray1::from_vec(py, flat).reshape([n, 2])?)
+    }
 }
 
 /// Rust-native Rayon-parallel batched simulator with shared `Arc<Arena>` pool,

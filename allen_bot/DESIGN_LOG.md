@@ -1687,3 +1687,43 @@ Checked in the papers' own text unless marked (agent).
 - **Firoiu 2017, Smash Bros Melee (1702.06230) (agent):** self-play alone left a blind spot; a mixed pool closed it.
 - **Entropy (agent):** these papers use .05-.2 or start at .05; we use .003. D92 is why (the throw button flickers at .01), so not copied.
 **Next:** `g17_moregames.sh`: **MG_s0, MG_s1** = GN_s0, GN_s1 (same start, seed, pool, pull, 15M) with 1536 games instead of 384 and minibatches of 4096 instead of 1024. Usual bar on the unseen bots, both sets; and trained-on at most .05 below. Starts when AP and AF are done.
+
+**Result: fails, no gain at all.** 4x the games per update, same start, seed, opponents and pull:
+
+| | unseen, first rounds | second rounds | trained-on |
+|---|---|---|---|
+| GN_s0 -> MG_s0 | .501 -> .501 | .496 -> .499 | .928 -> .920 |
+| GN_s1 -> MG_s1 | .490 -> .489 | .477 -> .476 | .916 -> .926 |
+
+So the stall of the TK / GN nets is not too few games per update. The gain in D99 was on weaker nets (field .28).
+
+## D136 (2026-12-24): could Mick defend against everything, and kill when it is certain? (Allen)
+`mickroot.py` (exact rewinds; "change nothing" dies on the same tick in 95-100%), 34 of Mick's deaths against GN_s0, Juker and the aimed thrower; 61 other moves tried before each, the enemy reacts; the best few replayed 6 more times:
+
+| before the death | another move saves him, again in 5 of 6 | share of the 61 moves that do |
+|---|---|---|
+| 1.0 s | .97 | .65 |
+| .5 s | .85 | .39 |
+| .3 s | .47 | .19 |
+| .1 s | .29 | .09 |
+
+- The last .3 s are too late in half of the deaths: parrying what arrives is not enough. "Saved" means alive .5 s after the original death, not that he wins.
+- One blind move against one blind move (65 x 65, .9 s): no certain kill for Mick in 96 random moments, for the enemy in 7%. .2 s before Mick's deaths: 50%. Before Mick's own kills on Juker: none of 18, the enemy could still have escaped.
+
+**Mick with a perfect look ahead** (`mickguard.py`: every .1 s his move and 22 others against 15 enemy moves in the simulator). Bar set before the full run: at least half the rounds against both GN nets.
+
+| | plain (128 rounds) | defence only | defence and attack |
+|---|---|---|---|
+| GN_s0 | .008 | .45 (29) | .53 (30) |
+| GN_s1 | .000 | .48 (31) | .44 (27) |
+| Juker | .953 | | **.33** (21) |
+| aimed thrower | .805 | | .75 (32) |
+
+- **Fails the bar** (GN_s1 .44), and it ruins him against Juker. Still, 0-1% -> about 48% against nets that beat him every time is real.
+- **My mistake:** the first trial said 8 of 11; and the "seeds" of the full run were the same rounds three times, because `_duel` always built the env with seed 9. Counts above are distinct rounds. `_duel` now takes a seed.
+
+## D137 (2026-12-24): the look-ahead as a teacher for our net (Allen: "yeah, build the hybrid test if it holds up")
+Built (`lookahead.py`, `--labels`, `test_lookahead.py`, `SavedStates.try_out` in Rust), **not trained with**, because it did not hold up. Condition for training, before anything else: the look-ahead on top of our own net has to win more than the net alone. If it cannot win with it, there is nothing to teach.
+- First version, GN_s0 with it against GN_s0: .33-.40 in five settings (14-32 rounds each) against .37 without (159 rounds). No help.
+- **Suspected cause:** 15 enemy moves, none of them a dodge. Every attack looks deadly, which fits the loss against Juker, who baits. Fix under test: 7 dodges added; a kill counts only if at most one of the 22 enemy moves escapes it.
+- Mick and Juker in Rust (`allen_mick.rs`, `ALLEN_RUST_BOTS=1`, off by default): 984,261 bot ticks in real rounds without a difference, 250 of 250 rounds end on the same tick, one process 1.6x faster (measured by the agent that wrote it).

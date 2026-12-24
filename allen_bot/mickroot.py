@@ -64,7 +64,7 @@ def setup(opp, seed, N):
     from allen_bot import preflight as F
     from allen_bot.mick_pool import MickDriver
     torch.manual_seed(seed); np.random.seed(seed)
-    env, _ = F._duel("runs/xs/TK_s0/final.pt", opp, N)
+    env, _ = F._duel("runs/xs/TK_s0/final.pt", opp, N, seed)
     env.rng = np.random.default_rng(seed)
     if env.mick is None:
         env.mick = MickDriver(env)
