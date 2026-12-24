@@ -5,6 +5,7 @@ Per moment (taken at random while the net plays, never because of how it ended):
   1. 23 moves and "the net as it is", 6 rounds each   2. the best 4 and the net, 18 more   -> the pick
   3. fresh rounds the pick has never seen: the pick 48, the net 48, a random other move 24
   python -m allen_bot.replays run OUT.pkl NET.pt OPP SEED [MOMENTS=12] [N=48]
+  python -m allen_bot.replays label OUT.npz NET.pt OPP SEED SECONDS
   python -m allen_bot.replays show FILE.pkl ...
 """
 from __future__ import annotations
@@ -27,7 +28,7 @@ class Queue(MidStarts):
 
     def __init__(self, env) -> None:
         super().__init__(env, 1.0, every=1, seconds=0.1)
-        self.jobs, self.res, self.job, self.age, self.keep = [], {}, [None] * env.N, np.zeros(env.N, int), False
+        self.jobs, self.res, self.job, self.age, self.tape = [], {}, [None] * env.N, np.zeros(env.N, int), None
 
     def _pick_before(self, kind, e):
         pass
@@ -58,28 +59,31 @@ class Queue(MidStarts):
                 self.restore(e, self._draw(e))
         env._refresh_features(None)
         while sum(map(len, self.res.values())) < n:
-            _, a, _ = _ask(p, env)
+            o, a, _ = _ask(p, env)
             for e in range(env.N):
                 if self.job[e] is not None:
-                    _, mv, k0 = self.job[e]
+                    key, mv, k0 = self.job[e]
                     if mv != OWN and self.age[e] < HOLD[KINDS[mv][0]]:
                         a[e] = ints(mv, k0, 2 * int(self.age[e]))
+                        if self.tape is not None and env.alive[e, 0]:  # what the net sees while it makes this move, twice per move
+                            rows = self.tape.setdefault(key, [])
+                            if sum(1 for x in rows if x[2] == self.age[e]) < 2:
+                                rows.append((o[e].astype(np.float16), a[e].copy(), int(self.age[e])))
                     self.age[e] += 1
             env.step(a)
             env.pop_infos()
         return self.res
 
 
-def run(net, opp, seed, M=12, N=48) -> dict:
-    env, p = _env(net, [(opp, 1.0)], seed, N)
-    q, rng, t0 = Queue(env), np.random.default_rng(seed + 9), time.time()
-    env.mid = q
+def find(env, p, q, rng, M) -> list[dict]:
+    """M moments at random while the net plays, each with how its round really ended."""
     sizes = [np.asarray(i["size"], np.float32) for i in env.arena_infos]
+    q.share, q.jobs, q.job = 1.0, [], [None] * env.N
     got, t = [], 0
     while len(got) < M or any(m["won"] is None for m in got):
         o, a, lp = _ask(p, env)
         if len(got) < M and t > 60 and t % 11 == 0 and q.ring:
-            s, e = q.ring[-1], int(rng.integers(N))
+            s, e = q.ring[-1], int(rng.integers(env.N))
             r = env.raw277[e, 0]
             E = r[15:95].reshape(5, 16); E = E[E[:, 4] > .5]
             if env.alive[e, 0] and len(E) and s["round"][e] == q.round[e] and s["priv"]["round_tick"][e] > 90:
@@ -96,6 +100,14 @@ def run(net, opp, seed, M=12, N=48) -> dict:
                 if m["won"] is None and m["slot"] == i["env"]:
                     m["won"] = bool(i["win"])
         t += 1
+    return got
+
+
+def run(net, opp, seed, M=12, N=48) -> dict:
+    env, p = _env(net, [(opp, 1.0)], seed, N)
+    q, rng, t0 = Queue(env), np.random.default_rng(seed + 9), time.time()
+    env.mid = q
+    got = find(env, p, q, rng, M)
     t1 = time.time()
     moves = [OWN] + list(range(len(KINDS)))
     r1 = q.play(p, [((k, mv), m, mv) for k, m in enumerate(got) for mv in moves for _ in range(6)])
@@ -114,6 +126,47 @@ def run(net, opp, seed, M=12, N=48) -> dict:
     return dict(rows=out, rounds=n, secs=time.time() - t1)
 
 
+def label(out, net, opp, seed, secs, M=12, N=48) -> None:
+    """Moments with a move that wins at least LABEL more, for `--labels`. 132 rounds a moment instead of 234: poor moves are dropped early.
+    What looks LABEL better is played 24 more rounds against the net's own play and has to be CONFIRM better there too. Saved after every batch."""
+    env, p = _env(net, [(opp, 1.0)], seed, N)
+    q, rng, t0 = Queue(env), np.random.default_rng(seed + 9), time.time()
+    env.mid = q
+    X = dict(obs=[], act=[], group=[], gain=[], like=[], move=[])
+    looked, fresh = 0, []
+    while time.time() - t0 < secs:
+        got = find(env, p, q, rng, M)
+        r1 = q.play(p, [((k, mv), m, mv) for k, m in enumerate(got) for mv in range(len(KINDS)) for _ in range(2)])
+        best = lambda r, k, c, n: sorted(c, key=lambda mv: -np.mean(r[(k, mv)]) + 1e-6 * rng.random())[:n]
+        top8 = {k: best(r1, k, range(len(KINDS)), 8) for k in range(M)}
+        r2 = q.play(p, [((k, mv), m, mv) for k, m in enumerate(got) for mv in top8[k] for _ in range(4)])
+        r12 = {x: r1[x] + r2[x] for x in r2}
+        top3 = {k: best(r12, k, top8[k], 3) for k in range(M)}
+        q.tape = {}
+        r3 = q.play(p, [((k, mv), m, mv) for k, m in enumerate(got) for mv, n in [(v, 12) for v in top3[k]] + [(OWN, 18)] for _ in range(n)])
+        tape, q.tape = q.tape, None
+        looked0, looked = looked, looked + M
+        cand = {}
+        for k in range(M):
+            mv = best(r3, k, top3[k], 1)[0]
+            if np.mean(r3[(k, mv)]) - np.mean(r3[(k, OWN)]) >= LABEL:
+                cand[k] = mv
+        r4 = q.play(p, [((k, v), got[k], v) for k, mv in cand.items() for v in (mv, OWN) for _ in range(24)]) if cand else {}
+        for k, mv in cand.items():  # rounds that had no say in the choice: an honest gain, and lucky picks are thrown out
+            m, gain = got[k], float(np.mean(r4[(k, mv)]) - np.mean(r4[(k, OWN)]))
+            fresh.append(gain)
+            if gain < CONFIRM:
+                continue
+            for o, act, _age in tape[(k, mv)]:
+                for n, v in (("obs", o), ("act", act), ("group", seed * 100000 + looked0 + k), ("gain", gain), ("move", mv),
+                             ("like", sum(x[c] for x, c in zip(m["lp"], ints(mv, m["k0"], 0))))):
+                    X[n].append(v)
+        if X["obs"]:
+            np.savez(out, **{n: np.asarray(v) for n, v in X.items()}, looked=looked, fresh=np.asarray(fresh))
+        print(f"{opp} {time.time() - t0:.0f} s: {looked} moments, {len(fresh)} looked better (fresh rounds {np.mean(fresh or [0]):+.3f}), {len(set(X['group']))} confirmed, {len(X['obs'])} positions", flush=True)
+
+
+CONFIRM = 0.10  # and it has to win this much more again in 24 fresh rounds each
 LABEL = 0.15  # a moment would be used for teaching if the pick looked at least this much better
 
 
@@ -135,7 +188,9 @@ def show(files) -> None:
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if a[0] == "show":
+    if a[0] == "label":
+        label(a[1], a[2], a[3], int(a[4]), float(a[5]))
+    elif a[0] == "show":
         show(a[1:])
     else:
         r = run(a[2], a[3], int(a[4]), *(int(x) for x in a[5:7]))

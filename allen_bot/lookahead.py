@@ -227,13 +227,16 @@ class Labels:
         import torch
         Z = [np.load(f) for f in files]
         obs, act = np.concatenate([z["obs"] for z in Z]), np.concatenate([z["act"] for z in Z])
-        n = len(obs)
-        keep = np.random.default_rng(0).permutation(n)
-        k = int(n * hold_out)
+        g = np.concatenate([z["group"] for z in Z]) if "group" in Z[0].files else np.arange(len(obs))
+        ids, inv, cnt = np.unique(g, return_inverse=True, return_counts=True)
+        out = np.random.default_rng(0).permutation(len(ids)) < int(len(ids) * hold_out)  # whole moments are held out, not single positions of one
+        keep = np.concatenate([np.nonzero(out[inv])[0], np.nonzero(~out[inv])[0]])
+        n, k = len(obs), int(out[inv].sum())
         T = lambda x, i: torch.as_tensor(x[i], device=device)
         self.test, self.obs, self.act = (T(obs, keep[:k]), T(act, keep[:k]).long()), T(obs, keep[k:]), T(act, keep[k:]).long()
+        self.p = torch.as_tensor(1.0 / cnt[inv][keep[k:]], device=device, dtype=torch.float32)  # every moment counts the same, however long its move
         self.coef, self.batch = float(coef), int(batch)
-        print(f"labels: {n - k} positions with a better move ({k} more held out) from {len(files)} files, coef {coef}", flush=True)
+        print(f"labels: {n - k} positions with a better move ({k} more held out) of {len(ids)} moments from {len(files)} files, coef {coef}", flush=True)
 
     @staticmethod
     def _ce(policy, obs, act):
@@ -243,7 +246,7 @@ class Labels:
 
     def kl(self, policy):
         import torch
-        i = torch.randint(0, self.obs.shape[0], (self.batch,), device=self.obs.device)
+        i = torch.multinomial(self.p, self.batch, replacement=True)
         return self._ce(policy, self.obs[i], self.act[i]).mean()
 
     def held_out(self, policy) -> dict:

@@ -1748,3 +1748,18 @@ Built (`lookahead.py`, `--labels`, `test_lookahead.py`, `SavedStates.try_out` in
 `replays.py`: from a moment taken at random while GN_s0 plays, force one of 23 moves, then both real bots play the round out. 6 rounds per move, 18 more for the best four, then **fresh** rounds for the pick (48), the net as it is (48) and a random other move (24).
 **Bar, set before the runs:** among moments where the pick looked at least .15 better (the ones that would be used for teaching), it wins more than .05 more in the fresh rounds on average, with the 95% interval above 0, and it is not negative against any of the four opponents (Juker, aimed thrower, GN_s1, D73).
 Check of the tool: the net's own replays must win about as often as the rounds the moments came from.
+
+**Result: passes.** 144 random moments, 51,000 rounds played out (Mac, 5 minutes). Tool check: the net's replays win .685, the rounds they came from .715 +- .074.
+
+| against | moments | would teach | gain in fresh rounds (95%) |
+|---|---|---|---|
+| aimed thrower | 36 | 12 | +.168 +- .129 |
+| D73 | 36 | 14 | +.421 +- .132 |
+| Juker | 36 | 12 | +.148 +- .062 |
+| GN_s1 | 36 | 29 | +.375 +- .108 |
+| all | 144 | 67 (47%) | **+.307 +- .065** |
+
+- 85% of the picks gain in fresh rounds; a random other move costs .076. In 90% of the taught moments the net gives the better move under 1% (median 3 in 100 million), so training by its own tries will practically never find it.
+- The gain is for one move against one known opponent, with the net playing on by itself. It does not say that a net can learn it from what it sees, or that it carries over to other opponents. That is the training test.
+
+**Label maker** (`replays.py label`): 2 rounds per move, 4 more for the best 8, 12 more for the best 3, then 24 fresh for what looks .15 better; kept only if it is still .10 better. Labels are what the net saw during the move, with the buttons. Whole moments are held out for checking. Opponents: GN_s0, GN_s1, D73, ns_s2, Juker, aimed thrower; none of the held-out field.

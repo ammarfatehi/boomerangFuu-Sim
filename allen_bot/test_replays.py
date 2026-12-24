@@ -41,3 +41,24 @@ def test_every_job_starts_from_its_moment_and_plays_its_move():
         assert np.array_equal(raw, got[k]["env"]["raw277"][0]), "did not start from its moment"
         if mv != OWN:
             assert np.array_equal(act, ints(mv, 5, 0))
+
+
+def test_labels_say_what_was_pressed(tmp_path):
+    """Every stored position goes with the buttons its move presses, and a moment is held out as a whole."""
+    from allen_bot.lookahead import KINDS, Labels, ints
+    from allen_bot.replays import CONFIRM, HOLD, label
+    f = str(tmp_path / "l.npz")
+    label(f, NET, "juker", 3, 1, M=6, N=48)
+    z = np.load(f)
+    assert len(z["obs"]) == len(z["act"]) == len(z["group"]) and (z["gain"] >= CONFIRM).all()
+    for g in np.unique(z["group"]):
+        i = z["group"] == g
+        mv = int(z["move"][i][0])
+        assert (z["move"][i] == mv).all() and i.sum() <= 2 * HOLD[KINDS[mv][0]]
+        may = {tuple(ints(mv, k0, 2 * q)) for k0 in range(16) for q in range(HOLD[KINDS[mv][0]])}
+        assert all(tuple(a) in may for a in z["act"][i])
+    n = len(z["obs"])
+    np.savez(f, obs=np.arange(100, dtype=np.float16)[:, None], act=np.zeros((100, 4), int), group=np.arange(100) // 5)
+    L = Labels([f], 1.0, "cpu")
+    a, b = {int(x) // 5 for x in L.test[0][:, 0]}, {int(x) // 5 for x in L.obs[:, 0]}
+    assert len(a) == 2 and not a & b and n > 0
