@@ -1467,3 +1467,18 @@ Four problems were found late: inputs that nobody used (four full runs), a pract
 - ANALYSIS, medium confidence: our nets are all alike (1.4-2.4 throws a minute, long careful rounds), nothing like the unseen three. Stronger was not the point; **different** is, which is what the aimed thrower was in D107.
 **Cheap test, no training** (`field_eval.py A.pt+B.pt+..`): TK_s0, TK_s1, GN_s0, GN_s1 see the same moment and the chances of each button are averaged. Check: a net that votes with a copy of itself scores exactly what it scores alone (24 rounds per bot and mode).
 - **Bar, set before the scores:** the vote is worth using as a teacher if unseen is more than .03 above the average of its four members (.486) over both sets of rounds, and trained-on not below theirs (.908).
+- **Our best net has holes our own practice never shows** (`huntm.py`, real match code, 72 rounds each, ±.11). Hunters are nets trained 5M steps to beat one older, much weaker net of ours (D103, D104). GN_s0 was never trained on any of them:
+
+  | Hunter | GN_s0 wins | loses | how we die |
+  |---|---|---|---|
+  | EXD_s1 | **.24** | .75 | disc 85%, slash 15% |
+  | EXL_s0 | **.26** | .72 | slash 72%, disc 15% |
+  | EXL2c_s0 | **.29** | .67 | slash 41%, disc 35% |
+  | EXP_s1, EXD_s0 | .35, .36 | .58, .60 | disc 68%, 80% |
+  | EXP_s0, EXL_s1, EXL2_s0 | .42, .50, .53 | .47, .40, .47 | mostly disc |
+
+  Compare the unseen bots (`fwhy.py`, 96 rounds each): Ammar kills us with slashes (90%), Self-play A with discs (89%; it throws 8.3 times a round and first at 1.4 s, we 2.7 times and first at 4.3 s), Chiraag with both.
+- D112 dropped the hunter because **one** (EXP_s0) added nothing to the aimed thrower. GN_s0 gets .42 against that one. The others were never tried with a teacher pull, and never together with the aimed thrower.
+**Runs** (`g12.sh`): **GH_s0, GH_s1** = GN_s0, GN_s1 (same start, seed, teacher, 15M), but the three old nets make room for six hunters (EXP_s0, EXP_s1, EXD_s0, EXL_s0, EXL_s1, EXL2_s0; half of the time together). EXD_s1 and EXL2c_s0 are never trained on.
+- **Bar, set before the runs:** GH against GN by the usual bar, unseen on both sets of rounds.
+- **Cause check:** GH has to beat the two hunters it never met more often than GN does (more than .15 on average). If it only beats the six it trains on, it has learned habits again, as in GS, and the answer is opponents that keep changing.
