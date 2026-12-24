@@ -1824,3 +1824,27 @@ Tests (`test_menu.py`): match bot and training press the same buttons in 16,458 
 Written before the runs. Mac, one after the other, same mix as D140.
 - **ML_s1, ML_s2:** MB_s1 / MB_s2 go on for 20M (30M in all, no teacher). Compared with GN_s0/s1 (.496). New base if the two average more than .516 unseen and neither is below .496. Between .45 and .516: level, next is the light pull to its own start (D125). Below .45: it stalls, look for the reason against Self-play A first.
 - **NB_s1, NB_s2:** like MB (seeds 101/102, 10M from scratch) but nothing is blocked (`ALLEN_MENU_OPEN=1`). Blocking matters if NB is more than .05 below MB (.422); whole moves help without it if NB is more than .05 above B (.158).
+
+**Result (240 rounds x 2 modes per opponent; all four gates pass):**
+
+| | unseen, seed 1 / 2 | mean | Ammar | Chiraag | Self-play A | Mick | Juker |
+|---|---|---|---|---|---|---|---|
+| MB, 10M | .409 / .435 | .422 | .74 | .35 | .18 | .96 | .73 |
+| **ML, 30M** | .414 / .481 | **.447** | .76 | .36 | .22 | .97 | .78 |
+| **NB, 10M, nothing blocked** | .460 / .308 | **.384** | .61 | .32 | .22 | .63 | .40 |
+| GN (best button nets) | .501 / .490 | .496 | .63 | .43 | .43 | .98 | .87 |
+
+- **ML fails: it stalls** (.447, just under the .45 line). Three times the training gave +.025.
+- **NB: whole moves are what helps** (+.226 over buttons without any blocking). Blocking is worth +.038 on unseen, under the bar and with seeds far apart (.460 / .308), so not shown. It stays: it costs nothing, and both NB nets are well behind on Mick and Juker.
+
+**Why ML stalls** (`huntm.py`, real match code, 240 rounds a pair, win / lose):
+
+| | its own 10M self | GN_s0 | GN_s1 |
+|---|---|---|---|
+| ML_s1 | .42 / .37 | .51 / .41 | .50 / .42 |
+| ML_s2 | .39 / .44 | .56 / .34 | .65 / .27 |
+
+- 20M more steps did not make the nets better than their own earlier selves. In training they already win .88 to .94, so the seven fixed opponents have little left to teach. Same cause as D132, reached in 10M instead of about 60M.
+- The menu nets beat both GN nets head to head although neither has met the other, while GN does better on the unseen bots. So no single order of strength.
+- **Self-play A** (`fwhy.py`, 144 rounds): ML_s1 / ML_s2 throw .1 / .4 times a round (GN 2.5, 2.2), 94% and 100% of their deaths are its disc, median 1.0 s after the throw. That fits a disc being pulled back (D121), which no practice opponent does; not checked here per kill.
+- **Next, proposed (a recipe change, so Allen decides):** practise against its own past selves next to the fixed opponents. It was tried with buttons (D37, no gain), when nets could not learn from scratch on the mix. Needs code: pool opponents with recall inputs, and workers that receive new members.
