@@ -1486,7 +1486,7 @@ Four problems were found late: inputs that nobody used (four full runs), a pract
 - **Cause check:** GH has to beat the two hunters it never met more often than GN does (more than .15 on average). If it only beats the six it trains on, it has learned habits again, as in GS, and the answer is opponents that keep changing.
 
 ## D132 (2026-12-23): root cause, part 1: the hunters beat us for another reason than the unseen bots do
-**Why:** seven recipe changes in a row (D126-D131) left the unseen score at .46-.49. No new recipe until we know what loses the rounds.
+**Why:** one recipe change after another (D128-D131: FI, GN, TP, GS, the vote) left the unseen score at .46-.49. No new recipe until we know what loses the rounds.
 **Tool 1** (`rootcause.py`): rounds against pool members are rewound to .4-6.5 s before their end and replayed many times: the net plays on, does one other thing first, or meets another opponent there.
 GN_s0 against hunters it never met (18 rounds each; ± is 95%):
 
@@ -1511,3 +1511,13 @@ the net plays as usual, but with its disc and the enemy closer than 10 it throws
 - **Prediction for GH** (six hunters in training, still running): it beats hunters it never met more often, and the unseen score does not rise. At 9M: EXD_s1 .35 / .39 (GN .20 / .19), EXL2c_s0 .33 / .35 (GN .36 / .22).
 **Tool 2** (`rootfield.py`): the same rewinding against the real bots, for diagnosis only. The process forks at the chosen moment, so every copy goes on from exactly the same state. Check: all 13 copies that changed
 nothing ended on the same tick with the same winner as the round itself.
+
+**RK, verdict on D128's test** (recall inputs + the repaired recalling thrower, PC): fails the bar.
+
+| First set of rounds | unseen | trained-on |
+|---|---|---|
+| TK_s0, TK_s1 (control) | .486, .480 | .894, .892 |
+| RK_s0, RK_s1 | .465, .459 (**-.021**) | .885, .888 |
+
+- RK_s0's second set was not played: for the average to pass (> .03 above), RK_s0 would need about .64 there. RK_s1's second set was .478 against .480.
+- The two nets agree (.006 apart), so the planned repeat of TK_s1 on the PC is not needed.

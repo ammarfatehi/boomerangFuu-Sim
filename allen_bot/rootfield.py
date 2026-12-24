@@ -57,7 +57,7 @@ def forced(o, w, d, x, armed, held):
 
 def go(a):
     me, on, opp, k, seed, parts = a
-    from tournament.backends import SimBackend, agent_obs_version, call_round_start
+    from tournament.backends import SimBackend, agent_obs_version, call_round_start, wants_map_state
     ar, s = F.EVENT_DUEL_MAPS[(k // 2) % 6], k % 2
     C = F._C
     for key, mk in ((("w", ar), lambda: SimBackend(record_replays=False)), (("o", opp), lambda: F._make(opp, seed + 101, True)), (("m", me), lambda: F._make(me, seed, False)),
@@ -77,7 +77,7 @@ def go(a):
         return x
     env.get_snapshot = snap
     if not hasattr(A, "_act0"):
-        A._act0, A._dec0 = A.act, A.logits
+        A._act0, A._dec0, A._map0 = A.act, A.logits, A.observe_map
     st = dict(t=0, moments={}, shadows={}, mode=None)
 
     def probs(obs):
@@ -86,20 +86,29 @@ def go(a):
         return lg
     A.logits = probs
 
+    def observe_map(ms):
+        A._map0(ms)
+        for n, f in st["shadows"].items():
+            if wants_map_state(f) and (not st["mode"] or st["mode"][:2] == ("sub", n)):
+                f.observe_map(ms)
+    A.observe_map = observe_map
+
     def act(obs):
         t = st["t"]
         st["t"] += 1
-        for f in st["shadows"].values():  # they watch from the start so that their memory is warm
+        for n, f in st["shadows"].items():  # they watch from the start so that their memory is warm; a copy only needs the one that plays
+            if st["mode"] and st["mode"][:2] != ("sub", n):
+                continue
             v = agent_obs_version(f)
             f._last = f.act(np.asarray(env.get_observations_version(v)[f"player_{s}"] if v != 1 else env._sim.get_observations_version(1)[s], np.float32))
         if t in st["moments"] and st["mode"] is None:
             fork_all(st["moments"][t], t, obs)
-        x = A._act0(obs)
         m = st["mode"]
-        if m is None and t in st["moments"]:  # what the net itself wanted there (its own call: a second one would shift its frame history)
-            info[st["moments"][t]]["probs"] = [np.exp(z - z.max()) / np.exp(z - z.max()).sum() for z in st["lg"]]
         if m and m[0] == "sub":
             return np.asarray(st["shadows"][m[1]]._last, np.float32)
+        x = A._act0(obs)
+        if m is None and t in st["moments"]:  # what the net itself wanted there (its own call: a second one would shift its frame history)
+            info[st["moments"][t]]["probs"] = [np.exp(z - z.max()) / np.exp(z - z.max()).sum() for z in st["lg"]]
         if m and m[0] == "opt":
             P = env._P
             d = np.array([P[1 - s]["x"] - P[s]["x"], P[1 - s]["y"] - P[s]["y"]])
