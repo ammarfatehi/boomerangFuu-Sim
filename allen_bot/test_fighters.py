@@ -66,3 +66,16 @@ def test_they_play_in_the_training_env():
     assert len(seen) >= 4 and thrown > 5, (seen, thrown)
     with pytest.raises(ValueError):
         pool_member("fighter:nobody")
+
+
+def test_a_fighter_can_come_first_in_the_pool_of_the_workers():
+    """D134: the workers take the pool's first net as their template and took the fighter for a file."""
+    import subprocess
+    import sys
+    import tempfile
+    d = tempfile.mkdtemp()
+    r = subprocess.run([sys.executable, "-m", "allen_bot.train_ppo", "--total", "1000", "--out", d, "--no-resume", "--path-feats", "--privileged-critic", "--frame-skip", "2",
+                        "--snapshot-prob", "1.0", "--pool-ckpts", "fighter:ambusher", "mickbot", "--pool-weights", "1", "1", "--snapshot-every", "1000000000000",
+                        "--active-players", "2", "--learner-seats", "1", "--envs", "16", "--workers", "2", "--num-steps", "16", "--minibatch-size", "128",
+                        "--update-epochs", "1", "--eval-every-steps", "1000000000"], capture_output=True, text=True, timeout=200)
+    assert r.returncode == 0, r.stderr[-1500:]
