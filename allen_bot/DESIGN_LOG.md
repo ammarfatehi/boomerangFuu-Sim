@@ -1605,3 +1605,16 @@ thrower (cannot slash), slasher (a throw costs .5), rusher (dying costs nothing)
 **The test** (`g14_styles_test.sh`): **FX_s0, FX_s1** (today's fixed opponents without Juker) and **SX_s0, SX_s1** (Mick, d73, aimed thrower and the three styles, equal time); same starts ent3_s0/s1, seeds 141/142, 15M, no teacher.
 - **Bar, set before the runs:** SX beats Juker more than .05 more often than FX on average over both seeds (four sets of 240 rounds per net), and in both pairs the difference is positive. The unseen bots are reported next to it with the usual bar (.03).
 - If Juker rises and the unseen bots do not, Juker is no good as a stand-in either, and that has to be said.
+
+**The test, result: fails. Stopped after the first pair** (one pair was negative, and the bar asked for both to be positive; the Mac was also down to 20% battery):
+
+| 15M steps, both sets of rounds | Juker (480 + 480 rounds) | unseen | Ammar / Chiraag / Self-play A | Mick |
+|---|---|---|---|---|
+| FX_s0, fixed opponents | .128 | **.214** | .25 / .23 / .16 | .63 |
+| SX_s0, three learned styles | .099 (**-.03**) | **.168 (-.046)** | .22 / .13 / .15 | .59 |
+
+- One pair of runs, so "styles do not help" is supported and "styles hurt" is not (seeds alone move these nets by about this much).
+- **My strength bar measured the wrong thing.** thrower and nodash beat GN_s0 .85 and .69, but SX_s0, a weak net, beats them .70 and .76 by the end, and nodash itself wins .20 against Mick and .11 against the aimed thrower in its own training.
+  They learned the habits of GN_s0 and TK_s1, the two nets they trained against, not a strong way to play. Same as the hunters. **From now on an opponent's strength is its average against opponents it did not train on.**
+- Limits: both nets are weak here (no teacher, no Juker: .12 against Juker where our usual nets get .82), so this says nothing certain about adding styles to a strong net.
+- What stands after D131-D133: opponents made by training against our own nets (frozen strong nets, hunters, goal-driven styles) have failed three times in a row to move the unseen score. The one thing that did was the aimed thrower (D111), which was not made against us.
