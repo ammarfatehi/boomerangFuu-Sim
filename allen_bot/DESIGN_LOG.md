@@ -1667,3 +1667,15 @@ From D133: the one opponent that clearly helped was scripted and not made agains
 **AP_s0** with the pull to its own start (as in FT), **AF_s0** without. Decided before the runs, win rate in training over the last 1M:
 - AF .80 or more and AP at least .06 lower: the pull holds it where it was. Both .80 or more: it can learn, but not among ten opponents at once.
 - Both under .75: this training cannot get past the ambusher even with nothing else to do. Then exploration or reward is the problem, not the choice of opponents.
+
+## D135 (2026-12-24): what papers say about training that stalls (Allen: "we need more research papers")
+Checked in the papers' own text unless marked (agent).
+- **Beukman et al. 2026, "Preventing Learning Stagnation in PPO by Scaling to 1 Million Parallel Environments" (2603.06009).** PPO stalls when the policy changes too much per update for how noisy its data are. More games at the same time fixes it;
+  "tuning the learning rate cannot counteract a poor outer step size". **We saw the same in D99:** 4x the games on a stalled net raised the pool mean .58 -> .60-.62 and the field .28 -> .33-.36, while smaller steps alone did nothing.
+  We dropped it because a net with a better first lesson (SAMEJ) climbed as well with small batches. Never tried on the nets that are stalled now (TK, GN). We use 384 games; the paper goes up to a million.
+- **Zhang et al., ICML 2024, Shukai, a bot in a real fighting game (2406.01103):** 12 GPUs and 9,000 CPU cores for 78 hours per league. Ours: a 12-core laptop for under an hour a run. Its net that was told which character it faces lost 36% on unfamiliar characters; nets without that did not. We give no such label.
+- **Generals.io 2026 (2606.23348):** plain self-play, 7 days on 4 GPUs, beats the best humans; an average of the net's recent weights plays better than the last net.
+- **EMAgnet 2026 (2606.23995) (agent):** pull towards a slowly moving average of your own weights. Ours pulls towards the frozen start.
+- **Firoiu 2017, Smash Bros Melee (1702.06230) (agent):** self-play alone left a blind spot; a mixed pool closed it.
+- **Entropy (agent):** these papers use .05-.2 or start at .05; we use .003. D92 is why (the throw button flickers at .01), so not copied.
+**Next:** `g17_moregames.sh`: **MG_s0, MG_s1** = GN_s0, GN_s1 (same start, seed, pool, pull, 15M) with 1536 games instead of 384 and minibatches of 4096 instead of 1024. Usual bar on the unseen bots, both sets; and trained-on at most .05 below. Starts when AP and AF are done.
