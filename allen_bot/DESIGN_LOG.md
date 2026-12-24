@@ -1589,3 +1589,19 @@ Checked before any training, GN_s0 playing in the training env:
 thrower (cannot slash), slasher (a throw costs .5), rusher (dying costs nothing), careful (dying costs 1), spammer (.05 for every throw), nodash (dashing costs .05 per decision). Rewards of opponents only; our own net's reward is unchanged.
 - **Bar, set before the runs:** a style is used if GN_s0 wins less than .75 against it, and the set only if they behave differently (throws, slashes, dashes per minute, distance).
 - **Then the test of the idea:** two runs from ent3_s0/s1 without Juker, one with today's fixed opponents and one with the styles. Judge: Juker, whom neither has met (D132: he does about as well against the unseen bots as we do).
+**Try 2, the opponents** (`stbeh.py`, GN_s0 playing, first three rounds of every match, about 550 rounds each):
+
+| Goal | GN_s0 wins | throws / slashes a minute | distance |
+|---|---|---|---|
+| thrower | **.15** | 10.4 / 0 | 12.2 |
+| nodash | **.31** | 2.4 / 34 | 14.6 |
+| rusher | **.74** | 2.3 / 71 | 10.3 |
+| slasher, careful | .85, .85 | .1 / 85, 1.8 / 82 | 10.1, 12.2 |
+| spammer | .90 | 24 / 6 | 9.5 |
+| for comparison: d73, Juker, TK_s1, hunter EXD_s1 | .92, .88, .44, .12 | .9 / 33, .5 / 6, .9 / 1, 8.9 / .9 | |
+
+- Three pass the bar (thrower, nodash, rusher) and are clearly different from each other. slasher and careful ended up as weaker copies of the rusher. The thrower and nodash only took off in the last third of 5M steps, so the others may have been cut off early.
+- Caution: the thrower looks like the hunter EXD_s1 (many throws, no slashes), and hunters did not help on unseen bots (D132 part 3).
+**The test** (`g14_styles_test.sh`): **FX_s0, FX_s1** (today's fixed opponents without Juker) and **SX_s0, SX_s1** (Mick, d73, aimed thrower and the three styles, equal time); same starts ent3_s0/s1, seeds 141/142, 15M, no teacher.
+- **Bar, set before the runs:** SX beats Juker more than .05 more often than FX on average over both seeds (four sets of 240 rounds per net), and in both pairs the difference is positive. The unseen bots are reported next to it with the usual bar (.03).
+- If Juker rises and the unseen bots do not, Juker is no good as a stand-in either, and that has to be said.
