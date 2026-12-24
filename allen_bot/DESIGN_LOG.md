@@ -1727,3 +1727,19 @@ Built (`lookahead.py`, `--labels`, `test_lookahead.py`, `SavedStates.try_out` in
 - First version, GN_s0 with it against GN_s0: .33-.40 in five settings (14-32 rounds each) against .37 without (159 rounds). No help.
 - **Suspected cause:** 15 enemy moves, none of them a dodge. Every attack looks deadly, which fits the loss against Juker, who baits. Fix under test: 7 dodges added; a kill counts only if at most one of the 22 enemy moves escapes it.
 - Mick and Juker in Rust (`allen_mick.rs`, `ALLEN_RUST_BOTS=1`, off by default): 984,261 bot ticks in real rounds without a difference, 250 of 250 rounds end on the same tick, one process 1.6x faster (measured by the agent that wrote it).
+
+**The fixed look-ahead on our net: worse than nothing.** GN_s0 with it (Mac, 32 matches x 3 rounds, 79-96 finished):
+
+| | against GN_s1 | against Juker |
+|---|---|---|
+| alone | .354 | **.906** |
+| first version | .448 | .196 |
+| + enemy dodges | .391 | .207 |
+| + only sure kills | .407 | .253 |
+| + steps in only when much better | .289 | .591 |
+| defence only | .255 | .440 |
+
+- Against GN_s1 nothing is outside the noise (+-.10). Against Juker every version is far worse. **No training on these labels.** The missing dodges were not the cause: adding them changed nothing against Juker.
+- ANALYSIS (medium): the search plays both sides blind for .6 s, so the enemy never answers what we do. A baiting enemy does exactly that. Moves judged that way are not better moves. Not tested directly.
+- What would be: from the same moment, force one move, then let both real bots play on, several times per move. That measures the move in the real fight. Dearer, and only against opponents we have.
+- **Rust Mick and Juker are now the default for training** (`xs.sh`). Mac build: all 10 tests of `test_rust_bots.py` pass. Real training, 200k decisions, alternating: 9,650 and 9,010 decisions/s with the Python bots, 11,530 and 11,200 with Rust = 1.2x (collecting is 1.4x faster, the update is the same).
