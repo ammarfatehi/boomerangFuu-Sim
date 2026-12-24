@@ -322,7 +322,7 @@ class AllenVecEnv:
                 k = forced if forced >= 0 else self.pool.sample_index()
                 _nets = getattr(self.pool, "nets", None)
                 m = _nets[k] if _nets is not None and 0 <= k < len(_nets) else None
-                if getattr(m, "kind", None) in ("mick", "juker") or str(getattr(m, "kind", "")).startswith("commit_"):  # D69 scripted seat (mick_pool.SCRIPT_KINDS)
+                if getattr(m, "kind", None) in ("mick", "juker") or str(getattr(m, "kind", "")).startswith(("commit_", "f_")):  # D69 scripted seat (mick_pool.SCRIPT_KINDS)
                     if self.mick is None:
                         from allen_bot.mick_pool import MickDriver
                         self.mick = MickDriver(self)

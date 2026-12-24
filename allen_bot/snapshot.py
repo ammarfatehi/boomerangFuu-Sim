@@ -46,6 +46,11 @@ def pool_member(ck: str, **kw):
         return ScriptOpp("juker:1")
     if ck.startswith("commit:"):  # whiffing-committer MickBot variants (allen_bot/committers.py)
         return ScriptOpp(ck.replace(":", "_", 1) + ":1")
+    if ck.startswith("fighter:"):  # D134: scripted, each its own way to win (allen_bot/fighters.py)
+        from allen_bot.fighters import NAMES
+        if ck[8:] not in NAMES:
+            raise ValueError(f"unknown fighter {ck}; there are {', '.join(NAMES)}")
+        return ScriptOpp(f"f_{ck[8:]}:1")
     from allen_bot.policy import AllenPolicy
     styled = ck.startswith("style:")  # D133: a net that plays a new style every round (allen_bot/styles.py)
     net = AllenPolicy.from_checkpoint(ck.removeprefix("style:"), actor_only=True, **kw)

@@ -13,6 +13,8 @@ SCRIPT_KINDS (pool member `ScriptOpp("<kind>:1")`), so one driver / one env mask
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 
 from allen_bot.mickbot import MickBot
@@ -26,8 +28,19 @@ def _juker():
 
 
 from allen_bot.committers import KINDS as _COMMIT_KINDS  # noqa: E402
+from allen_bot.fighters import NAMES as FIGHTERS  # noqa: E402
 
-SCRIPT_KINDS = {"mick": MickBot, "juker": _juker, **_COMMIT_KINDS}  # ScriptOpp.kind -> bot factory
+_seeds = itertools.count()
+
+
+def _fighter(kind: str):  # D134: allen_bot/fighters.py; every seat its own random stream
+    def make():
+        from allen_bot.fighters import KINDS
+        return KINDS[kind](seed=next(_seeds))
+    return make
+
+
+SCRIPT_KINDS = {"mick": MickBot, "juker": _juker, **_COMMIT_KINDS, **{"f_" + n: _fighter("f_" + n) for n in FIGHTERS}}  # ScriptOpp.kind -> bot factory
 
 
 class MickDriver:

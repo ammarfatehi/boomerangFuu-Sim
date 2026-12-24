@@ -1618,3 +1618,37 @@ thrower (cannot slash), slasher (a throw costs .5), rusher (dying costs nothing)
   They learned the habits of GN_s0 and TK_s1, the two nets they trained against, not a strong way to play. Same as the hunters. **From now on an opponent's strength is its average against opponents it did not train on.**
 - Limits: both nets are weak here (no teacher, no Juker: .12 against Juker where our usual nets get .82), so this says nothing certain about adding styles to a strong net.
 - What stands after D131-D133: opponents made by training against our own nets (frozen strong nets, hunters, goal-driven styles) have failed three times in a row to move the unseen score. The clearest gain came from the aimed thrower (D111, +.054 over four pairs), which was not made against us. Strong nets once gave +.056 in one early run (SPh_s0, D106) but not on today's nets (GS).
+
+## D134 (2026-12-24): hand-written fighters, each with its own way to win (Allen: "write the bots")
+From D133: the one opponent that clearly helped was scripted and not made against us. So write more of those, by game tactics, and keep the ones that are good players in general.
+**What the literature says** (read by an agent, tables checked there, not by me; none of it is a fighting game with unseen opponents):
+- For: Yu 2023 (HSP): opponents with deliberately odd habits beat other ways of adding variety on 8 of 10 tests with unseen scripted partners. Strouse 2021 (FCP): training against partners of every strength 11.2, only finished ones 6.9 (same test). Lanctot 2017: a policy loses 34-72% when it meets a stranger, 6-15% if trained against a mix. All three partly or fully co-operative games.
+- Against: McKee 2022: variety helped in 2 of 4 games and did nothing in the other 2.
+**Rules for writing them:** from the game's rules and tactics only. The code of Ammar, Chiraag and Self-play A is not opened for this, and they are not used to pick or tune: they stay the test.
+**Bar for a fighter, set before writing any:** tuned only against Mick, d73 and TK_s0. Judged once on Juker, the aimed thrower, GN_s0 and GN_s1, 120 rounds each in the match harness.
+1. Strength: mean win rate on the judges at least as high as Mick's on the same judges, and at least .15 against GN_s0 and GN_s1 together.
+2. Different: throws, slashes, dashes a minute and distance clearly unlike the others that pass; of two alike, the stronger stays.
+**Then the training test:** as GN_s0 / GN_s1 (start TK_s0 / TK_s1, same seeds, own start as teacher at .2, 15M) with the fighters added. Usual bar: unseen more than .03 above on average over both sets, trained-on at most .05 below.
+**The fighters** (`fighters.py`, pool member `fighter:<name>`; match-ups `fmatrix.py`, tuner `ftune.py`). What made them work:
+- Unarmed is when they died (first version: 80-90% of deaths). A clean throw is back in hand after 1.0 s (median) if the thrower keeps a clear line to it; running away put walls in between, the disc fell, and a pull from 6+ away mostly takes over 2.5 s. Sniper .22 -> .36 on the practice panel from that alone.
+- Tuning (8 min each, practice panel only) raised the mean on fresh rounds by .05-.17 for five of six, mostly by beating Mick; against TK_s0 the hand-set numbers were as good or better. It also turned gunner into a slasher that never throws; a test caught it, and gunner keeps its hand-set numbers.
+
+**Judged** (120 rounds each, first time against these four):
+
+| | mean | Juker | aimed thrower | GN_s0, GN_s1 | throws / slashes / dashes a minute | holds its disc |
+|---|---|---|---|---|---|---|
+| **counter** | **.50** | .88 | .76 | .17 .20 | .9 / 9 / 3 | 92% |
+| **ambusher** | .40 | .27 | .69 | **.30 .35** | 7 / 3 / 8 | 74% |
+| **gunner** | .39 | .53 | .38 | **.35 .32** | 12 / 2 / 10 | 39% |
+| slammer | .40 | .62 | .73 | .08 .14 | 0 / 21 / 22 | 91% |
+| yoyo | .36 | .48 | .42 | .24 .28 | 11 / 2 / 9 | 43% |
+| sniper | .35 | .44 | .42 | .29 .27 | 13 / 2 / 8 | 48% |
+| Mick | .46 | .98 | .82 | .01 .02 | 0 / 29 / 8 | 77% |
+| Juker | .32 | - | .67 | .16 .14 | 0 / 13 / 6 | 91% |
+| aimed thrower | .20 | .28 | - | .13 .17 | 80 / 2 / 19 | 30% |
+
+- **By the bar as written only counter passes.** The bar was badly chosen: Mick's mean comes from Juker (.98), and the two scripted opponents that train us today, the aimed thrower included, would fail it.
+- **Changed after seeing the results, so it counts for less:** in are those above Juker's and the aimed thrower's mean and at .15 or more against GN. slammer fails that (.11). Rule 2 as written: gunner, yoyo and sniper play alike, the strongest stays. **In: counter, ambusher, gunner.**
+- GN_s0 / GN_s1 are not quite strangers: they grew out of TK_s0 / TK_s1, and TK_s0 was on the practice panel.
+**Runs** (`g15_fighters.sh`): **FT_s0, FT_s1** = GN_s0, GN_s1 plus the three, weight 2 each (39% of the time). The bar for training stands unchanged.
+- Not tested here, from the literature: the same fighters at several strengths (slowed, `--opp-ramp`). One idea per run; it is the next test if this one passes or comes close.

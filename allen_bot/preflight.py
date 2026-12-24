@@ -44,6 +44,13 @@ ROLES = {
     "aimbot:recall": [("throws", 3.0), ("recalling", 0.20)],
     "aimbot": [("throws", 3.0)],
     "net": [("throws+slashes", 1.0)],  # it plays at all
+    # D134, about half of what each did in the match harness
+    "fighter:sniper": [("throws", 6.0)],
+    "fighter:gunner": [("throws", 5.0)],
+    "fighter:yoyo": [("throws", 6.0), ("recalling", 0.05)],
+    "fighter:ambusher": [("throws", 3.0), ("dashes", 5.0)],
+    "fighter:slammer": [("dashes", 15.0), ("slashes", 15.0)],
+    "fighter:counter": [("slashes", 8.0), ("throws", 0.5)],
 }
 
 
@@ -52,7 +59,7 @@ def role_of(spec: str) -> str | None:
         return "net"
     if spec.startswith("aimbot:"):
         return "aimbot:recall" if spec.endswith(":recall") else ("aimbot" if spec.count(":") == 1 else None)
-    return spec if spec in ROLES else None
+    return spec if spec in ROLES else None  # mickbot, juker, fighter:<name>
 
 
 def judge_opponent(spec: str, m: dict) -> list[str]:
