@@ -1521,3 +1521,33 @@ nothing ended on the same tick with the same winner as the round itself.
 
 - RK_s0's second set was not played: for the average to pass (> .03 above), RK_s0 would need about .64 there. RK_s1's second set was .478 against .480.
 - The two nets agree (.006 apart), so the planned repeat of TK_s1 on the PC is not needed.
+
+### D132, part 2: there is no single mistake; our nets are about level with the unseen bots
+**Rewound rounds against the real three** (TK_s0, 12 rounds each, 6,587 copies on the PC; all copies that changed nothing ended exactly like their round; ± is 95% over rounds):
+
+| Before the end | our real chance, all / lost rounds | best of 13 other moves (picked on half the copies, scored on the rest) | opponent's own bot in our seat | Mick in our seat |
+|---|---|---|---|---|
+| 1 s (n34) | .50 / .29 | +.03 ±.09 | -.03 ±.16 | -.29 ±.16 |
+| 2 s (n25) | .41 / .31 | +.07 ±.10 | +.10 ±.19 | -.17 ±.20 |
+| 4 s (n18) | .42 / .30 | +.12 ±.14 | +.02 ±.26 | -.26 ±.19 |
+
+- No move that would have saved the rounds, no clear moment at which they are lost, and the opponent's own bot does no clearly better from our spot.
+- Limits: small gains (below about .1) and plans over several seconds are not ruled out. Against Ammar 2 s before the end the best other move is worth +.24 ±.12 (8 rounds, one of nine cells: a hint, not a finding).
+**The field among itself** (`rrobin.py`, 240 rounds a pair, same rounds as `field_eval`; own pairing counted as .5):
+
+| | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| Chiraag | .73 | (.50) | .48 | **.57** |
+| Juker (ours, scripted) | .83 | .42 | .35 | **.53** |
+| TK_s0, TK_s1 | .57, .60 | .44, .42 | .44, .42 | **.48** |
+| Self-play A | .46 | .48 | (.50) | **.48** |
+| Ammar | (.50) | .15 | .52 | **.39** |
+| Mick | .23 | .18 | .21 | **.21** |
+
+- .48 is the middle of this field; the best member gets .57. Nobody beats all three.
+- Our nets beat Juker .81-.83, yet Juker does as well as they do against bots neither has met. **Beating a practice opponent measures knowing it, not strength.**
+- Room for better play exists at least against Ammar: Juker gets .83 there, we .57-.60.
+**Root cause** (ANALYSIS, medium-high confidence): the nets learn answers to the particular opponents they practise on. With 7-10 fixed opponents that is enough to win .9 in training, so nothing pushes play that works against anybody.
+Evidence: D131 (three frozen nets .54 -> .85 and nothing else moved), SPh_s0 (D106) the same, the table above, and the hunters (one habit beats them and hurts everywhere else).
+It also explains why inputs, live buttons, a vote and longer training did not move the score.
+**What follows:** the lever is how many *different* opponents are met, not how strong they are. Prediction to test: opponents whose style is drawn anew every round raise the score on opponents never met.
