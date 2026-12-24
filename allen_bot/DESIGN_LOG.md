@@ -1743,3 +1743,8 @@ Built (`lookahead.py`, `--labels`, `test_lookahead.py`, `SavedStates.try_out` in
 - ANALYSIS (medium): the search plays both sides blind for .6 s, so the enemy never answers what we do. A baiting enemy does exactly that. Moves judged that way are not better moves. Not tested directly.
 - What would be: from the same moment, force one move, then let both real bots play on, several times per move. That measures the move in the real fight. Dearer, and only against opponents we have.
 - **Rust Mick and Juker are now the default for training** (`xs.sh`). Mac build: all 10 tests of `test_rust_bots.py` pass. Real training, 200k decisions, alternating: 9,650 and 9,010 decisions/s with the Python bots, 11,530 and 11,200 with Rust = 1.2x (collecting is 1.4x faster, the update is the same).
+
+## D138 (2026-12-24): moves picked by real replays (Allen: "yeah, build the small check")
+`replays.py`: from a moment taken at random while GN_s0 plays, force one of 23 moves, then both real bots play the round out. 6 rounds per move, 18 more for the best four, then **fresh** rounds for the pick (48), the net as it is (48) and a random other move (24).
+**Bar, set before the runs:** among moments where the pick looked at least .15 better (the ones that would be used for teaching), it wins more than .05 more in the fresh rounds on average, with the 95% interval above 0, and it is not negative against any of the four opponents (Juker, aimed thrower, GN_s1, D73).
+Check of the tool: the net's own replays must win about as often as the rounds the moments came from.
