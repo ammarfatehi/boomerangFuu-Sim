@@ -1484,3 +1484,30 @@ Four problems were found late: inputs that nobody used (four full runs), a pract
 **Runs** (`g12.sh`): **GH_s0, GH_s1** = GN_s0, GN_s1 (same start, seed, teacher, 15M), but the three old nets make room for six hunters (EXP_s0, EXP_s1, EXD_s0, EXL_s0, EXL_s1, EXL2_s0; half of the time together). EXD_s1 and EXL2c_s0 are never trained on.
 - **Bar, set before the runs:** GH against GN by the usual bar, unseen on both sets of rounds.
 - **Cause check:** GH has to beat the two hunters it never met more often than GN does (more than .15 on average). If it only beats the six it trains on, it has learned habits again, as in GS, and the answer is opponents that keep changing.
+
+## D132 (2026-12-23): root cause, part 1: the hunters beat us for another reason than the unseen bots do
+**Why:** seven recipe changes in a row (D126-D131) left the unseen score at .46-.49. No new recipe until we know what loses the rounds.
+**Tool 1** (`rootcause.py`): rounds against pool members are rewound to .4-6.5 s before their end and replayed many times: the net plays on, does one other thing first, or meets another opponent there.
+GN_s0 against hunters it never met (18 rounds each; ± is 95%):
+
+| 2 s before the end | EXD_s1 | EXL_s0 | d73 (trained on) |
+|---|---|---|---|
+| Real chance to win | .08 | .26 | .94 |
+| Critic / what really followed | +.72 / -.05 | +.65 / +.10 | +.76 / +.84 |
+| d73 takes over the enemy's seat | .90 | .83 | .93 |
+
+- The positions are fine, the opponent is the problem, and the critic does not notice (its error is as large against EXL2c_s0: +.64 / +.07).
+- .8 s before the end a forced throw at the enemy is worth +.35 / +.26 against EXD_s1 / EXL_s0, -.05 against EXL2c_s0, and costs .18-.19 against d73 and TK_s1.
+**Explanation tested:** "it walks in holding its disc because nothing in practice punishes that; the unseen bots do". **Test** (`forcethrow.py`, real match code, 240 paired rounds per cell):
+the net plays as usual, but with its disc and the enemy closer than 10 it throws straight at it, at most once a second. Change in win rate:
+
+| | EXD_s1 | EXL_s0 | Ammar | Chiraag | Self-play A | Juker | Mick |
+|---|---|---|---|---|---|---|---|
+| GN_s0 | **+.68** (.13 -> .81) | **+.49** | -.28 | -.16 | -.11 | -.34 | -.46 |
+| GN_s1 | **+.61** (.21 -> .82) | **+.20** | -.27 | -.20 | -.17 | -.28 | -.50 |
+
+- **Refuted for the unseen bots.** Every one of them gets harder, all six changes outside the noise (±.08-.09). Hunters trained for 5M steps have a hole of their own that one simple habit closes; the tournament bots do not have it.
+- So losing to hunters says little about the unseen score, and D131's reading of the hunter table ("holes our own practice never shows") was too quick.
+- **Prediction for GH** (six hunters in training, still running): it beats hunters it never met more often, and the unseen score does not rise. At 9M: EXD_s1 .35 / .39 (GN .20 / .19), EXL2c_s0 .33 / .35 (GN .36 / .22).
+**Tool 2** (`rootfield.py`): the same rewinding against the real bots, for diagnosis only. The process forks at the chosen moment, so every copy goes on from exactly the same state. Check: all 13 copies that changed
+nothing ended on the same tick with the same winner as the round itself.
