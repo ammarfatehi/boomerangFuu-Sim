@@ -122,14 +122,17 @@ impl Nav {
         (clampi(px - ar.x0, ar.nx), clampi(py - ar.y0, ar.ny))
     }
 
-    fn gate_mask(&mut self, py: Python<'_>, a: usize, g: usize, qx: i64, qy: i64) -> PyResult<()> {
+    fn gate_mask(&mut self, a: usize, g: usize, qx: i64, qy: i64) -> PyResult<()> {
         if self.gmask.contains_key(&(a, g, qx, qy)) {
             return Ok(());
         }
         let cb = self.gate_cb.as_ref().ok_or_else(|| PyValueError::new_err("AllenFeat: gate callback not set"))?;
-        let res = cb.call1(py, (a, g, qx as f64 / 4.0, qy as f64 / 4.0))?;
-        let arr: PyReadonlyArray2<bool> = res.extract(py)?;
-        let v: Vec<bool> = arr.as_array().iter().cloned().collect();
+        let v = Python::with_gil(|py| -> PyResult<Vec<bool>> {
+            let res = cb.call1(py, (a, g, qx as f64 / 4.0, qy as f64 / 4.0))?;
+            let arr: PyReadonlyArray2<bool> = res.extract(py)?;
+            let v = arr.as_array().iter().cloned().collect();
+            Ok(v)
+        })?;
         let ar = &self.arenas[a];
         if v.len() != ar.nx * ar.ny {
             return Err(PyValueError::new_err("AllenFeat: gate mask has the wrong shape"));
@@ -138,14 +141,14 @@ impl Nav {
         Ok(())
     }
 
-    fn cfg(&mut self, py: Python<'_>, a: usize, gq: &[i64]) -> PyResult<usize> {
+    fn cfg(&mut self, a: usize, gq: &[i64]) -> PyResult<usize> {
         let key = (a, gq.to_vec());
         if let Some(&i) = self.cfg_ix.get(&key) {
             return Ok(i);
         }
         let mut ok = self.arenas[a].ok.clone();
         for g in 0..gq.len() / 2 {
-            self.gate_mask(py, a, g, gq[2 * g], gq[2 * g + 1])?;
+            self.gate_mask(a, g, gq[2 * g], gq[2 * g + 1])?;
             let m = &self.gmask[&(a, g, gq[2 * g], gq[2 * g + 1])];
             for (o, b) in ok.iter_mut().zip(m.iter()) {
                 *o &= !*b;
@@ -423,8 +426,8 @@ impl Nav {
     }
 
     /// -> (dx, dy, dist, hint); None when the target is on another floor island.
-    fn route(&mut self, py: Python<'_>, a: usize, px: f32, pyy: f32, gq: &[i64], bits: u64, key: TKey) -> PyResult<Option<[f64; 4]>> {
-        let ci = self.cfg(py, a, gq)?;
+    fn route(&mut self, a: usize, px: f32, pyy: f32, gq: &[i64], bits: u64, key: TKey) -> PyResult<Option<[f64; 4]>> {
+        let ci = self.cfg(a, gq)?;
         let fi = self.field(ci, key);
         let w = self.d_at(a, fi, px, pyy);
         if w.d0.is_finite() {
@@ -441,7 +444,7 @@ impl Nav {
                 continue;
             }
             let gt = self.toggled(a, gq, s);
-            let ct = self.cfg(py, a, &gt)?;
+            let ct = self.cfg(a, &gt)?;
             let ft = self.field(ct, key);
             let sp = self.arenas[a].sw_pt[s];
             let dt = self.d_at(a, ft, sp.0 as f32, sp.1 as f32).d0;
@@ -536,7 +539,7 @@ impl Nav {
 
     /// Zone route for one row -> (feats, dist); None = inactive (feats stay 0).
     #[allow(clippy::too_many_arguments)]
-    fn zone_row(&mut self, py: Python<'_>, a: usize, g: &GridData, o: ArrayView1<f32>, pb: Option<ArrayView1<f32>>,
+    fn zone_row(&mut self, a: usize, g: &GridData, o: ArrayView1<f32>, pb: Option<ArrayView1<f32>>,
                 mw: Option<ArrayView2<f32>>) -> PyResult<Option<([f32; PATH_DIM], f32)>> {
         let (c, h) = (g.centers[a], g.half[a]);
         let (px, pyy) = (o[0] * h[0] + c[0], o[1] * h[1] + c[1]);
@@ -564,7 +567,7 @@ impl Nav {
             TKey::Box(i0 as i32, i1 as i32, j0 as i32, j1 as i32, ci as i32, cj as i32)
         };
         let (gq, bits) = self.state(a, pb, mw);
-        match self.route(py, a, px, pyy, &gq, bits, key)? {
+        match self.route(a, px, pyy, &gq, bits, key)? {
             None => {
                 let qx = { let m = if tx0 > px { tx0 } else { px }; if tx1 < m { tx1 } else { m } };
                 let qy = { let m = if ty0 > pyy { ty0 } else { pyy }; if ty1 < m { ty1 } else { m } };
@@ -575,7 +578,7 @@ impl Nav {
         }
     }
 
-    fn enemy_row(&mut self, py: Python<'_>, a: usize, g: &GridData, o: ArrayView1<f32>, pb: Option<ArrayView1<f32>>,
+    fn enemy_row(&mut self, a: usize, g: &GridData, o: ArrayView1<f32>, pb: Option<ArrayView1<f32>>,
                  mw: Option<ArrayView2<f32>>) -> PyResult<Option<([f32; PATH_DIM], f32)>> {
         let (c, h) = (g.centers[a], g.half[a]);
         let (px, pyy) = (o[0] * h[0] + c[0], o[1] * h[1] + c[1]);
@@ -597,7 +600,7 @@ impl Nav {
         for &(_, qx, qy) in cands.iter().take(ENEMY_K) {
             let (qi, qj) = self.cellij(a, qx, qy);
             let key = TKey::Blk((qi / BLOCK) as i32, (qj / BLOCK) as i32);
-            if let Some(rt) = self.route(py, a, px, pyy, &gq, bits, key)? {
+            if let Some(rt) = self.route(a, px, pyy, &gq, bits, key)? {
                 if best.map_or(true, |b| rt[2] < b[2]) {
                     best = Some(rt);
                 }
@@ -646,6 +649,24 @@ fn offsets(n: usize, cell: f64) -> Vec<[f32; 2]> {
         }
     }
     v
+}
+
+impl AllenFeat {
+    /// `route(biased=True)` for one living player: the feats row only (allen_mick.rs).
+    pub(crate) fn biased_row(&mut self, a: usize, o: ArrayView1<f32>, pb: ArrayView1<f32>, mw: ArrayView2<f32>) -> PyResult<[f32; PATH_DIM]> {
+        let (g, nav) = (&self.g, &mut self.nav);
+        nav.trim();
+        if a >= nav.arenas.len() {
+            return Err(PyValueError::new_err("AllenFeat.biased_row: arena index out of range"));
+        }
+        let (hw, hh) = (0.5 * (o[273] - o[271]), 0.5 * (o[274] - o[272]));
+        if hw < 0.995 || hh < 0.995 || o[275] > 0.5 {
+            if let Some((f, _)) = nav.zone_row(a, g, o, Some(pb), Some(mw))? {
+                return Ok(f);
+            }
+        }
+        Ok(nav.enemy_row(a, g, o, Some(pb), Some(mw))?.map_or([0.0; PATH_DIM], |x| x.0))
+    }
 }
 
 #[pymethods]
@@ -852,14 +873,14 @@ impl AllenFeat {
             let hh = 0.5 * (orow[274] - orow[272]);
             let mut zone = false;
             if (hw < 0.995 || hh < 0.995 || orow[275] > 0.5) && live {
-                if let Some((f, d)) = nav.zone_row(py, a, g, orow, pbr, mwr)? {
+                if let Some((f, d)) = nav.zone_row(a, g, orow, pbr, mwr)? {
                     out[row * PATH_DIM..(row + 1) * PATH_DIM].copy_from_slice(&f);
                     zd[row] = d;
                     zone = true;
                 }
             }
             if biased && !zone && live {
-                if let Some((f, d)) = nav.enemy_row(py, a, g, orow, pbr, mwr)? {
+                if let Some((f, d)) = nav.enemy_row(a, g, orow, pbr, mwr)? {
                     out[row * PATH_DIM..(row + 1) * PATH_DIM].copy_from_slice(&f);
                     ed[row] = d;
                 }

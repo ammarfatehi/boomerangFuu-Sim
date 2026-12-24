@@ -73,8 +73,12 @@ class MidStarts:
         d = self.env.mick
         if d is None:
             return {}
-        return {s: (b._script_kind, {k: _copy(v) for k, v in vars(b).items() if k not in _BOT_SKIP})
-                for (ee, s), b in d.bots.items() if ee == e and d.mask[e, s]}
+        out = {s: (b._script_kind, {k: _copy(v) for k, v in vars(b).items() if k not in _BOT_SKIP})
+               for (ee, s), b in d.bots.items() if ee == e and d.mask[e, s]}
+        for s in np.nonzero(d.rust_mask[e] & d.mask[e])[0]:  # D136: played by the Rust copy, which hands out its own copy
+            m = d.rust.save(e, int(s))
+            out[int(s)] = (m.kind, m)
+        return out
 
     def snapshot(self) -> dict:
         """Everything the next decision depends on. Call right before `_refresh_features` (the learner's frame history
@@ -122,6 +126,9 @@ class MidStarts:
                 env.mick.clear(e, s)
             for s, (kind, state) in m["bots"].items():
                 env.mick.new_round(e, s, kind)
+                if not isinstance(state, dict):
+                    env.mick.rust.load(e, s, state)
+                    continue
                 b = env.mick.bots[(e, s)]
                 for k in [k for k in vars(b) if k not in _BOT_SKIP and k not in state]:
                     delattr(b, k)  # set later in that bot's life than the saved moment

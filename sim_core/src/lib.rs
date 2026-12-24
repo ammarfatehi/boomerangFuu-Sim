@@ -1,4 +1,5 @@
 mod allen_feat;
+mod allen_mick;
 mod allen_shots;
 mod bots;
 mod config;
@@ -2388,6 +2389,8 @@ fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VecSimCore>()?;
     m.add_class::<allen_feat::AllenFeat>()?;
     m.add_class::<allen_shots::AllenShots>()?;
+    m.add_class::<allen_mick::AllenMick>()?;
+    m.add_class::<allen_mick::AllenMickSeat>()?;
     m.add_class::<SavedStates>()?;
     m.add("NUM_PLAYERS", NUM_PLAYERS)?;
     m.add("MAX_BOOMERANGS", MAX_BOOMERANGS)?;
