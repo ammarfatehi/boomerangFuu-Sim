@@ -550,6 +550,8 @@ def main() -> None:
     ap.add_argument("--teach-coef", type=float, default=1.0, help="D102: strength of the pull at the start")
     ap.add_argument("--teach-until", type=float, default=0.5, help="D102: share of the run after which the pull is gone (falls in a straight line)")
     ap.add_argument("--teach-floor", type=float, default=0.0, help="D123: the pull never falls below this, to the end of the run")
+    ap.add_argument("--labels", nargs="*", default=[], metavar="NPZ", help="D137: positions with a better move found by lookahead.py; adds --labels-coef x cross-entropy")
+    ap.add_argument("--labels-coef", type=float, default=0.1)
     ap.add_argument("--rehearse-states", type=int, default=60_000)
     ap.add_argument("--rehearse-coef", type=float, default=1.0)
     ap.add_argument("--no-resume", action="store_true", help="Ignore resume.pt / final.pt and train from scratch")
@@ -740,6 +742,11 @@ def main() -> None:
         rehearse = Rehearsal(args.init if args.rehearse == "init" else args.rehearse, args.rehearse_states,
                              args.rehearse_coef, env.obs_dim, device)
         rehearse.free_move_far = args.rehearse_free_move  # D63
+    if args.labels:  # D137
+        if rehearse is not None:
+            raise SystemExit("--labels and --rehearse use the same place in the update: pick one")
+        from allen_bot.lookahead import Labels
+        rehearse = Labels(args.labels, args.labels_coef, device)
 
     teachers = None
     if args.teach:  # D102
@@ -980,6 +987,8 @@ def main() -> None:
                 teach_coef=teach_coef,
             )
             upd_stats["teach_coef"] = teach_coef
+            if args.labels and update % 50 == 1:  # D137: positions it never trains on
+                upd_stats.update({f"label_{k}": v for k, v in rehearse.held_out(policy).items()})
             update_s = time.time() - t_upd
 
             rec: dict[str, float | int] = {
