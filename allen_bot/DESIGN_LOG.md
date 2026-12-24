@@ -1413,3 +1413,22 @@ Four problems were found late: inputs that nobody used (four full runs), a pract
 - **2026-12-23, 14:00: RK_s1 moved to the PC.** The Mac slept from 12:41 to 13:45 (lid closed); its runs went on by themselves afterwards. RK_s1 runs on the PC with the Mac's settings (384 envs, 6 workers, 2 epochs, minibatch 1024, `pcrk.sh`), same code and nets (checksums equal); its control TK_s1 was trained on the Mac. If RK_s0 (Mac) and RK_s1 (PC) disagree by more than .05 on the unseen mean, TK_s1 is repeated on the PC before a verdict.
 - **The PC can take over now:** teacher ABc_s0, the pool nets and TK_s0/s1 are in `~/bfu-train` there.
 - **PC only: `test_recall.py::test_numpy_bot_plays_like_the_net` fails (.09, limit .002), harmless.** One of 300 steps, on Maze: two routes to the zone are equally long and env and bot pick different ones (route input `(-.64, .77)` against `(-.70, -.72)`). Inputs otherwise equal, net maths equal to 5e-7; the same steps on the Mac show no difference.
+
+## D129 (2026-12-23): a teacher that moves forward just misses its bar, and the practice opponents are used up
+**D125's second generation** (TK_s0, TK_s1 + 15M, pull .2; 240 rounds per bot and mode in each set):
+
+| | unseen, first set | unseen, second set | average | trained-on |
+|---|---|---|---|---|
+| TK_s0, TK_s1 (start) | .486, .480 | .479, .480 | .481 | .894, .892 |
+| GN (teacher = its own start) | .501, .490 | .496, .477 | **.491** | .928, .916 |
+| GO (teacher = still ABc_s0) | .440, .455 | .485, .473 | .464 | .929, .918 |
+
+- **GN against GO: +.027, bar more than .03: misses, narrowly.** The first set alone said +.048, so half of that was luck of the rounds. Trained-on level.
+- **GN against its start: +.010, bar more than .03: misses clearly.** Another 15M steps buy Mick and Juker (+.03) and nothing on unseen bots, whoever teaches.
+- Keep using the net's own start as the teacher for runs that go on from a net: never worse here, and it needs no older net.
+- **Why it does not climb:** GN wins .90 of its training rounds in the first fifth of the run and .91-.92 in the last. The pool is beaten from the first step, so there is little left in it to learn from.
+**Next: stronger opponents.** D106 had this once: SPh_s0, half of the time against our own strong nets, unseen .332 against .276, but Juker fell .86 -> .51. It had no teacher pull. The pull is what keeps old skills (D123, D125).
+**Runs** (`g11.sh`): **GS_s0, GS_s1** = GN_s0, GN_s1 (same start, seed, teacher, 15M), but the three old nets (14% of the time) make room for TK_s0, TK_s1 and LN_s1 (50%). All three are our own; the held-out bots stay out.
+- **Bar, set before the runs:** GS against GN by the usual bar (unseen more than .03 above on both sets of rounds, trained-on at most .05 below).
+- Cause check: the win rate in training starts well below .90 and rises, and Juker does not fall as it did in SPh_s0.
+- **What could go wrong:** the opponents are frozen, so the net can learn their habits only (SPh_s0 beat its three .39 -> .90). Then training wins rise and the unseen score does not, and the next step is opponents that move along.
