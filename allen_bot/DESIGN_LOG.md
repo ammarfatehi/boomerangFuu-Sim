@@ -1432,3 +1432,24 @@ Four problems were found late: inputs that nobody used (four full runs), a pract
 - **Bar, set before the runs:** GS against GN by the usual bar (unseen more than .03 above on both sets of rounds, trained-on at most .05 below).
 - Cause check: the win rate in training starts well below .90 and rises, and Juker does not fall as it did in SPh_s0.
 - **What could go wrong:** the opponents are frozen, so the net can learn their habits only (SPh_s0 beat its three .39 -> .90). Then training wins rise and the unseen score does not, and the next step is opponents that move along.
+
+## D130 (2026-12-23): forced presses keep the buttons alive but add nothing on top of the teacher pull
+**D127's combination** (TP = TK + HP's replayed deaths and 3% forced presses; 240 rounds per bot and mode in each set):
+
+| | unseen, first set | unseen, second set | average | trained-on |
+|---|---|---|---|---|
+| TK_s0, TK_s1 (control) | .486, .480 | .479, .480 | .481 | .894, .892 |
+| TP_s0, TP_s1 | .471, .432 | .471, .455 | **.457: -.024** | .873, .882 (-.015) |
+
+- **Fails the bar.** The replays and presses leave the recipe when the teacher pull is in it.
+- **Not because the pull undid them.** The cause check passes (`dashhist.py`, same frozen moments):
+
+| | slash at a deadly disc below 1 in 10,000 | dash at any time below 1 in 10,000 |
+|---|---|---|
+| ABc_s0 (the teacher) | 100% | 97% |
+| TK_s0, TK_s1 | 97%, 91% | 88%, 89% |
+| TP_s0, TP_s1 | **0%, 5%** | **43%, 56%** |
+
+- **So dead buttons are not what limits these nets.** They can now slash at a deadly disc, they try it, and it does not win more rounds. Same story as the gentle floor (PM, D122). HP's +.033 without a pull was close to the noise, or made up for something the pull also gives.
+- Together with D128 and D129: inputs, live buttons and a better teacher each do what they were built for and leave the unseen score at .46-.49. What has moved that score so far is who we practise against (D107 aimed thrower, D106 strong nets).
+**RK_s1, first half of D128's test** (first set only): unseen .459 against TK_s1 .480, trained-on .888 against .892. Self-play A .38 against .42. Against the repaired recalling thrower .76 against .70 (142 and 136 rounds, ±.07). No sign of a gain yet; RK_s0 is training on the PC.
