@@ -2005,3 +2005,30 @@ So the menu nets are already the best endgame players we have, without any pract
 **Test:** RV_s1, RV_s2 from ML_s1 / ML_s2 (seeds 131 / 132), 20M each, pool = Chiraag and Self-play A, equal time, normal reward, seat flip .5, Mac.
 
 **Bar, written before the runs** (matches, seeds 9500000+, 480 rounds a pairing, both seats): works if both nets beat the two bots at .65 or more on average (the starts are at about .50). Sampled and greedy are both shown, the comparison is sampled against sampled. Also reported: Ammar, Juker, Mick, to see what it forgets. A win here says nothing about new opponents, or about newer versions of these two bots.
+
+### D145 result: dropped
+Endgame, 240 rounds a pairing, mean of the three field bots: starts .633 / .628, controls .628 / .647, **experts .631 / .675**. That is +.022 over the starts and +.015 over the controls; the bar was .05, and SD_s1 did not beat its start. All of them were trained as player 1 only (D146). Normal rounds (five bots): starts .663 / .720, controls .679 / .777, experts .745 / .759.
+
+## D147 (2026-12-25): every input reviewed (Allen: "see what else is absolutely unnecessary and could be causing us issues")
+22,779 match decisions of ML_s1 (both seats, four opponents), and the same from training. "Use" = how much the move choice of ML_s1 / ML_s2 changes when the input is shuffled between moments (0 to 1). Scripts: `inputs_collect.py`, `inputs_use.py`, `inputs_blank.py`, `inputparity.py`.
+
+- **Training and match inputs are the same:** 23,979 decisions through both pipelines, 0 of 2,561 numbers differ by more than .001 (both seats).
+- **The player number is not among the inputs** (only used to keep track of who is who).
+- **Wrong: slash cooldown, own and enemy.** It starts at .66 s on a slash only. The game also sets it to .79 s after a parry or a clash, and .05 to .10 s after a throw or a pickup. While an attack is really on cooldown, the input says "ready" 24% (own) and 20% (enemy) of the time; .1 s or more is left in 43% and 36% of those cases, never over .3 s. The menu also uses it to decide which attacks are open. The dash cooldown is right (0% own, 2% enemy).
+- **Hardly used** (use under .015): map clock, distance to walls / zone centre / zone edge, speed, dash landing point, slash hint, disc acceleration, players alive, zone numbers. Many never change before sudden death, so this data cannot judge the zone ones.
+- **Used most:** enemy direction and distance .51, route .37, wall picture .28, enemy closing speed and facing .26, older frames .19 each.
+
+Matches with a group blanked (set to its average), ML_s1 and ML_s2, 720 rounds each against Juker, Chiraag, Self-play A (standard error about .018):
+
+| blanked | win rate |
+|---|---|
+| nothing | .586 |
+| the hardly used ones together | .592 |
+| all older frames (243 numbers) | .594 |
+| position on the map | .553 |
+| wall and hazard rays | .553 |
+| map pictures (1,730 numbers) | .546 |
+| **predictions (disc flight, dash path)** | **.406** (Chiraag .32, Self-play A .15) |
+
+Blanking shows what these nets need, not what a net trained without it would do. 690 of the 2,561 numbers never change in a duel, mostly the slots for four more enemies; they cost time, not play.
+**Next, not done:** fix the cooldown input (parry, clash, throw, pickup), and one training test without the older frames and the hardly used ones, both zone inputs kept.
