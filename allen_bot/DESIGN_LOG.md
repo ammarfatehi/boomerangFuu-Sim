@@ -2009,6 +2009,19 @@ So the menu nets are already the best endgame players we have, without any pract
 ### D145 result: dropped
 Endgame, 240 rounds a pairing, mean of the three field bots: starts .633 / .628, controls .628 / .647, **experts .631 / .675**. That is +.022 over the starts and +.015 over the controls; the bar was .05, and SD_s1 did not beat its start. All of them were trained as player 1 only (D146). Normal rounds (five bots): starts .663 / .720, controls .679 / .777, experts .745 / .759.
 
+### D146 result: the overfitted nets pass
+Bar: both at least .65 on average against Chiraag and Self-play A. 20M steps each, sampled play, 480 rounds a pairing (240 for the others), new seeds.
+
+| net | Chiraag | Self-play A | mean | Ammar | Juker | Mick | mean of those three |
+|---|---|---|---|---|---|---|---|
+| ML_s1 (start) | .57 | .44 | .507 | .78 | .58 | .93 | .765 |
+| **RV_s1** | .69 | .81 | **.751** | .64 | .48 | .73 | .617 |
+| ML_s2 (start) | .50 | .50 | .501 | .84 | .91 | .95 | .901 |
+| **RV_s2** | .80 | .78 | **.788** | .82 | .38 | .88 | .697 |
+
+Greedy play gives .734 / .771. Both lost ground against bots they no longer trained on, most against Juker (RV_s2 .91 -> .38; 46% of those rounds reach sudden death). Both gates passed. The preflight watch warned that RV_s2 ignored the recall inputs at 1M, and that RV_s1 at 16M was .045 below its 12M best; the final nets were scored, not the best checkpoints.
+There was no run from the same starts on the old opponent mix, so this shows the two bots are beatable by this net, not how much of the gain is the opponents and how much is 20M more steps with the seat flip. Chiraag and Self-play A are not held out for RV nets: never use these scores as a measure of general strength. Trained with the wrong inputs of D147.
+
 ## D147 (2026-12-25): every input reviewed (Allen: "see what else is absolutely unnecessary and could be causing us issues")
 22,779 match decisions of ML_s1 (both seats, four opponents), and the same from training. "Use" = how much the move choice of ML_s1 / ML_s2 changes when the input is shuffled between moments (0 to 1). Scripts: `inputs_collect.py`, `inputs_use.py`, `inputs_blank.py`, `inputparity.py`.
 
