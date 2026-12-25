@@ -190,7 +190,7 @@ def checked():
         e.reset(seed=900 + k, options={"arena_id": arena, "active_players": 2, "powerups_enabled": False})
         mi = e.get_map_info()
         bots, fe, lm, wh = [Wild(k, k >= 12), Wild(k + 50, k >= 12)], FeatureExtractor(1, oob=True, fix=True), LiveMap([mi], 1), np.array([mi["size"]], np.float32)
-        ids, S, F = [m["wall_index"] for m in mi.get("moving_walls", [])], [], {}
+        ids, S, F, A = [m["wall_index"] for m in mi.get("moving_walls", [])], [], {}, []
         for t in range(700):
             if len(e.agents) < 2:
                 break
@@ -203,7 +203,8 @@ def checked():
                 raw = np.clip(adapt_obs_277(np.array(ob["player_0"], np.float32)), -10, 10)[None]
                 F[t] = fe.transform(raw, wh, arena_walls=lm.sync(np.zeros(1, int), mw, pb), arena_indices=np.zeros(1, int),
                                     arena_centers=np.array([mi["center"]], np.float32))[0].copy()
-            e.step({f"player_{i}": b.act(np.array(ob[f"player_{i}"], np.float32)) for i, b in enumerate(bots)})
+            A.append([b.act(np.array(ob[f"player_{i}"], np.float32)) for i, b in enumerate(bots)])
+            e.step({f"player_{i}": a for i, a in enumerate(A[-1])})
         for t, f in F.items():
             me, he = S[t]["players"][:2]
             if not (me["alive"] and he["alive"]):
@@ -214,6 +215,8 @@ def checked():
                 n = next((i for i, p in enumerate(run) if not p[who]["dashing"]), None)
                 if not n or not run[n][who]["alive"] or any(p[who]["slashing"] or p[j]["stunned"] for p in run[:n + 1] for j in (0, 1)):
                     continue
+                if any(a[who][4] > 0.5 for a in A[t:t + n]):
+                    continue  # a slash pressed later cuts the dash short
                 dash.append(np.linalg.norm(at + f[o:o + 2] * wh[0] - (run[n][who]["x"], run[n][who]["y"])))
             for s in range(12):
                 g = f[D + s * DISC_FEAT_DIM:D + (s + 1) * DISC_FEAT_DIM]
@@ -233,9 +236,64 @@ def checked():
 
 def test_dash_landing(checked):
     d = checked[0]
-    assert len(d) > 200 and np.median(d) < 0.15 and (d > 1.0).mean() < 0.08, (len(d), np.median(d), (d > 1.0).mean())
+    assert len(d) > 200 and np.median(d) < 0.15 and (d > 1.0).mean() < 0.01, (len(d), np.median(d), (d > 1.0).mean())
 
 
 def test_disc_path(checked):
     d = checked[1]
     assert len(d) > 200 and np.median(d) < 0.3 and (d > 1.0).mean() < 0.12, (len(d), np.median(d), (d > 1.0).mean())
+
+
+def test_catch_throws_back():
+    """Who dashes into their own disc is thrown back: as sim.rs books it, a disc just knocked away stuns too."""
+    from allen_bot.dashpath import PATH, predict
+    from allen_bot.livemap import LiveMap
+    from bfu_sim.env import BoomerangFuEnv
+    e = BoomerangFuEnv(arena_id="square", active_players=2, powerups_enabled=False)
+    e.reset(seed=1)
+    lm = LiveMap([e.get_map_info()], 1)
+    walls = lm.sync(np.zeros(1, int), lm.home[:1].copy(), np.zeros((1, lm.n_pr)))
+    one = np.ones((1, 1), np.float32)
+    z2 = np.zeros((1, 1, 2), np.float32)
+    args = (z2 + [[-8.0, 0.0]], z2, z2 + [[1.0, 0.0]], one > 0, 0 * one, one > 0, one < 0, 0 * one, z2, 0 * one, 0.2 * one, np.array([[50.0, 50.0]]))
+    at = np.zeros((1, 1, PATH + 1, 2), np.float32) + [-5.5, 0.0]
+    vel = np.zeros((1, 1, PATH + 1, 2), np.float32) + [-20.0, 0.0]
+    go = {k: predict(*[np.asarray(a).copy() for a in args], walls, np.zeros(1, int), keep=2, discs=None if k == "none" else (at, vel, hot * one, aim * one, one > 0))[0][0][0, 0, 0]
+          for k, hot, aim in (("none", 0, 0), ("tap", 0, 0), ("charged", 0, 1), ("hot", 9, 1))}
+    assert go["tap"] == pytest.approx(go["none"]) and go["hot"] < go["charged"] < go["none"] - 0.1, go
+
+
+def test_recall_counts_at_once():
+    """The discs are followed with the recall as it is in this decision, not in the last one."""
+    fe, tr = FeatureExtractor(1, fix=True), RecallTracker(1, 1 / 30)
+    raw = np.zeros((1, 269), np.float32)
+    from allen_bot.aimbot import V2_DISC_OFF
+    raw[0, V2_DISC_OFF:V2_DISC_OFF + 12] = [0.2, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0.5]  # my disc, on its way back
+    wh = np.array([[30.0, 20.0]], np.float32)
+    for k in range(3):
+        fe.transform(raw, wh, recall=tr, held=np.array([True]))
+        assert fe.fix.recall[0, 0] == pytest.approx((k + 1) / 30)
+    fe.transform(raw, wh, recall=tr, held=np.array([False]))
+    assert fe.fix.recall[0, 0] == 0.0 and fe.rec_out[0, 3] == 0.0
+
+
+def test_a_row_does_not_depend_on_the_others():
+    """Many games at once must give each game what it would get alone (a long dash next door once changed where a short one slid to)."""
+    from allen_bot.dashpath import predict
+    from allen_bot.livemap import LiveMap
+    from bfu_sim.env import BoomerangFuEnv
+    e = BoomerangFuEnv(arena_id="maze", active_players=2, powerups_enabled=False)
+    e.reset(seed=1)
+    M, r = 40, np.random.default_rng(5)
+    lm = LiveMap([e.get_map_info()], M)
+    walls = lm.sync(np.zeros(M, int), np.repeat(lm.home[:1], M, 0), np.zeros((M, lm.n_pr)))
+    f = lambda *s: r.normal(size=(M, 2) + s).astype(np.float32)
+    face = f(2)
+    face /= np.linalg.norm(face, axis=-1, keepdims=True)
+    args = [f(2) * 4, f(2) * 12, face, r.random((M, 2)) < 0.6, r.random((M, 2)).astype(np.float32) * 0.2, np.ones((M, 2), bool), r.random((M, 2)) < 0.3,
+            np.abs(f()) * 300, face[:, ::-1].copy(), np.abs(f()) * 0.05, np.full((M, 2), 0.2, np.float32), f(2)[:, 0] * 4]
+    out, kept = predict(*[a.copy() for a in args], walls, np.arange(M), keep=2)
+    for i in range(M):
+        o, k = predict(*[a[i:i + 1].copy() for a in args], walls, np.arange(i, i + 1), keep=2)
+        for x, y in zip(out + kept, o + k):
+            assert np.allclose(x[i], y[0], atol=1e-5)

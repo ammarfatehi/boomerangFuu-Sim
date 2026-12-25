@@ -228,10 +228,10 @@ class FeatureExtractor:
         return np.concatenate([me, opp], axis=-1).astype(np.float32)
 
     def _dashes(self, fix, obs, walls, a_idx, wh, me_world, alive, opp_alive, opp_pos_u, opp_base, opp_pid, my_id, self_phys, opp_phys):
-        """D148: the dash inputs from dashpath.py. Returns each player's speed, where their dash ends and when (M, 6, ...), by player id."""
+        """D148: the dash inputs from dashpath.py. Returns by player id each player's speed (M, 6, 2) and what is left of their dash (M, 6), and what writes them again."""
         M, r = self.M, np.arange(self.M)
-        pos, vel, face, end = (np.zeros((M, 6, 2), np.float32) for _ in range(4))
-        dash, here, stun, left = np.zeros((M, 6), bool), np.zeros((M, 6), bool), np.zeros((M, 6), bool), np.zeros((M, 6), np.float32)
+        pos, vel, face = (np.zeros((M, 6, 2), np.float32) for _ in range(3))
+        dash, here, stun = np.zeros((M, 6), bool), np.zeros((M, 6), bool), np.zeros((M, 6), bool)
         pos[r, my_id], vel[r, my_id], face[r, my_id] = me_world, obs[:, 2:4] * P_VEL, obs[:, 4:6]
         dash[r, my_id], here[r, my_id], stun[r, my_id] = obs[:, 9] > 0.5, alive & (obs[:, 12] < 0.5), obs[:, 11] > 0.5
         m, k = np.nonzero(opp_alive & alive[:, None])
@@ -240,25 +240,34 @@ class FeatureExtractor:
         pos[m, q], vel[m, q], face[m, q] = me_world[m] + opp_pos_u[m, k], raw[:, 2:4] * P_VEL, raw[:, 5:7]
         dash[m, q], here[m, q], stun[m, q] = raw[:, 10] > 0.5, raw[:, 13] < 0.5, raw[:, 12] > 0.5
         at, cols, out = fix.dashes.update(pos, vel, face, dash, here, stun, my_id, walls, a_idx)
-        if at.size:
+        left = np.zeros((M, 6), np.float32)
+
+        def write(at, cols, out):
+            """Into the inputs of the rows `at`."""
             e, lf, when, near, wall = (np.zeros((M, 6) + x.shape[2:], x.dtype) for x in out)
             for full, x in zip((e, lf, when, near, wall), out):
                 full[np.ix_(at, cols)] = x
-            dash &= here
-            end, left = np.where(dash[..., None], e, 0.0), np.where(dash, lf, 0.0)
+            now = np.zeros(M, bool)
+            now[at] = True
+            left[at] = np.where(dash & here, lf, 0.0)[at]
             size = np.maximum(wh, 1e-4)
-            a = np.nonzero(dash[r, my_id])[0]
+            a = np.nonzero(now & (dash & here)[r, my_id])[0]
             i = my_id[a]
             self_phys[a, 0:2] = np.clip((e[a, i] - me_world[a]) / size[a], -2.0, 2.0)
             self_phys[a, 2], self_phys[a, 3] = np.clip(lf[a, i] / PHYS_DASH_DUR_S, 0.0, 1.0), wall[a, i]
-            w = dash[m, q]
+            m, k = np.nonzero(opp_alive & (alive & now)[:, None])
+            q = opp_pid[m, k]
+            w = (dash & here)[m, q]
             m, k, q = m[w], k[w], q[w]
             opp_phys[m, k, 0:2] = np.clip((e[m, q] - me_world[m]) / size[m], -2.0, 2.0)
             opp_phys[m, k, 2] = np.clip(lf[m, q] / PHYS_DASH_DUR_S, 0.0, 1.0)
             opp_phys[m, k, 3] = np.clip(when[m, q] / PHYS_DASH_DUR_S, 0.0, 1.0)
             opp_phys[m, k, 4] = np.clip(near[m, q] / 5.0, 0.0, 2.0)
             opp_phys[m, k, 5] = wall[m, q]
-        return vel, end, left
+
+        if at.size:
+            write(at, cols, out)
+        return vel, left, write
 
     def transform(
         self,
@@ -270,6 +279,8 @@ class FeatureExtractor:
         arena_indices: np.ndarray | None = None,
         arena_centers: np.ndarray | None = None,
         oob_side: np.ndarray | None = None,
+        recall=None,  # with fix: the RecallTracker, updated on the way (its inputs: self.rec_out), and whether my button was held
+        held=None,
     ) -> np.ndarray:
         """Transform raw obs v2 (M, 269) + arena_wh (M, 2) -> engineered stacked + physics features (M, TOTAL_FEAT_DIM).
 
@@ -297,6 +308,9 @@ class FeatureExtractor:
         if fix is not None:
             obs = fix.update(obs, wh, alive)
         self.raw = obs
+        if fix is not None and recall is not None:  # before the discs are followed: who is recalling now
+            self.rec_out = recall.update(obs, held, wh, alive, fix=fix)
+            fix.note_recall(recall)
         my_id = np.clip(np.rint(obs[:, 13]).astype(np.int64), 0, 5)
         me = obs[:, 0:13]  # (M, 13)
         rays = obs[:, V2_RAY_OFF : V2_RAY_OFF + 2 * N_RAYS]  # (M, 32)
@@ -538,7 +552,7 @@ class FeatureExtractor:
             me_vel_u = me[:, 2:4] * P_VEL
 
             if fix is not None:
-                p_vel, p_end, p_left = self._dashes(fix, obs, arena_walls if isinstance(arena_walls, ArenaWalls) else walls_list, a_idx, wh, me_world,
+                p_vel, p_left, write = self._dashes(fix, obs, arena_walls if isinstance(arena_walls, ArenaWalls) else walls_list, a_idx, wh, me_world,
                                                     alive, opp_alive, opp_pos_u, opp_base, opp_pid, my_id, self_phys, opp_phys)
 
             # 4a. Flying lethal disc rollouts (grouped by arena_idx)
@@ -573,9 +587,19 @@ class FeatureExtractor:
                     )
                 else:  # D148: by the disc's clock, its owner's dash and recall, and the map as it is now
                     from allen_bot.inputfix import rollout_steered
-                    owner = (d_has_o, d_opos, p_vel[dm, d_oid], p_end[dm, d_oid], p_left[dm, d_oid])
-                    pf = rollout_steered(d_wpos, d_wvel, d_wacc, fix.phase[dm, dk], fix.age[dm, dk], fix.top[dm, dk], owner, d_tgt,
-                                         w_arg, rows=aid_arg, recall=fix.recall[dm, d_oid])[0]
+                    owner = (d_has_o, d_opos, p_vel[dm, d_oid], fix.dashes.path[dm, d_oid], p_left[dm, d_oid])
+                    pf, traj = rollout_steered(d_wpos, d_wvel, d_wacc, fix.phase[dm, dk], fix.age[dm, dk], fix.top[dm, dk], owner, d_tgt,
+                                         w_arg, rows=aid_arg, recall=fix.recall[dm, d_oid], return_traj=True)
+                    # who dashes into their own disc is thrown back by it
+                    q = np.nonzero(d_has_o & (p_left[dm, d_oid] > 0) & (fix.phase[dm, dk] != 1) & (fix.aim[dm, dk] > 0.15))[0]
+                    if q.size:
+                        d_v = np.diff(traj[q], axis=1, prepend=(traj[q, 0] - d_wvel[q] / 60.0)[:, None]) * 60.0
+                        for n in range(1, d_v.shape[1]):  # a caught one stays where it is: it was as fast as before
+                            still = np.abs(d_v[:, n]).sum(-1) < 1e-3
+                            d_v[still, n] = d_v[still, n - 1]
+                        again = fix.dashes.catch(dm[q], d_oid[q], traj[q], d_v, 9.0 - fix.hit[dm, dk][q], fix.aim[dm, dk][q])
+                        if again is not None:
+                            write(*again)
                 pf[:, 6:8] = np.clip(pf[:, 6:8] / np.maximum(wh[dm], 1e-4), -2.0, 2.0)
                 disc_phys[dm, dk] = pf
 

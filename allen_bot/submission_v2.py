@@ -406,12 +406,15 @@ class AllenBotV2:
         if self._live is not None and self._mapgrid is not None:
             mw, _, pb = self._mapgrid.dyn_from_map_state(0, self._map_state)
             walls = self._live.sync(np.zeros(1, np.int64), mw[None], pb[None])
+        held = np.array([self._held]) if self.menu else self.last[2:3] > 0.5
         feat = self.fe.transform(
             obs[None, :],
             self._arena_wh,
             arena_walls=walls,
             arena_centers=self._arena_center,
             oob_side=side,
+            recall=self.rec,
+            held=held,
         )[0]
         if self.grid:
             feat = np.concatenate([feat, self._grid_obs(np.nan_to_num(raw))])
@@ -432,9 +435,7 @@ class AllenBotV2:
         if self.memory is not None:
             feat = np.concatenate([feat, self.memory.update(obs[None])[0]])
         if self.rec is not None:
-            feat = np.concatenate([feat, self.rec.update(self.fe.raw, np.array([self._held]) if self.menu else self.last[2:3] > 0.5, self._arena_wh, fix=self.fe.fix)[0]])
-            if self.fe.fix is not None:
-                self.fe.fix.note_recall(self.rec)
+            feat = np.concatenate([feat, (self.fe.rec_out if self.fe.fix is not None else self.rec.update(self.fe.raw, held, self._arena_wh))[0]])
         return self.logits_from_features(feat)
 
     def _decide(self, obs: np.ndarray) -> np.ndarray:

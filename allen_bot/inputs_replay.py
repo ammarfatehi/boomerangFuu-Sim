@@ -21,8 +21,8 @@ def replay(R):
             x=R[i]["t"][D[i][q]]; raw[i],held[i]=x[7][0],x[7][1]
             m,_,b=mg.dyn_from_map_state(ai[i],{"moving_walls":[dict(wall_index=w,x=u,y=v) for w,u,v in x[4]],"broken_prop_ids":x[7][2]}); mw[i],pb[i]=m,b
         t0=time.time(); o=np.clip(np.nan_to_num(adapt_obs_277(raw),nan=0.0,posinf=10.0,neginf=-10.0),-10.0,10.0)
-        f=fe.transform(o,wh,alive_mask=alive,arena_walls=lm.sync(ai,mw,pb),arena_indices=np.arange(M),arena_centers=c,oob_side=np.nan_to_num(oob_side_277(raw)))
-        g=rc.update(fe.raw,held,wh,alive,fix=fe.fix); fe.fix.note_recall(rc); spent+=time.time()-t0; n+=1
+        f=fe.transform(o,wh,alive_mask=alive,arena_walls=lm.sync(ai,mw,pb),arena_indices=np.arange(M),arena_centers=c,oob_side=np.nan_to_num(oob_side_277(raw)),recall=rc,held=held)
+        g=fe.rec_out; spent+=time.time()-t0; n+=1
         for i in np.nonzero(alive)[0]:
             t=D[i][q]; x=R[i]["t"][t]; y=x[0].copy(); y[:787]=f[i,:787]; y[792:792+g.shape[1]]=g[i]
             y[-225:-225+36]=np.concatenate([fe.fix.phase[i],fe.fix.age[i],fe.fix.top[i]]); R[i]["t"][t]=(y,)+tuple(x[1:])

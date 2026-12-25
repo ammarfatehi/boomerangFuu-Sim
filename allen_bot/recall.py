@@ -24,7 +24,7 @@ REC_W = REC_ME + N_ENEMY * REC_OPP + N_DISC * REC_DISC
 RAMP_S = 4.0  # config.rs default_retrieve_charge_dur
 DRAG = 11.0  # constants.movement.drag: nobody walking = only drag slows them, by the same factor every tick
 COAST_U = 0.2  # units/s off that
-SEE, SURE_S = 0.08, 0.36  # a pull this strong is one; after this long it must show
+SEE, SURE_S = 0.03, 0.36  # a pull this strong is one (.03: no more false alarms than .08, seen a tenth of a second sooner); after this long it must show
 
 
 def split_rec(obs_dim: int) -> tuple[int, bool]:

@@ -14,6 +14,9 @@ DM = 1.0 - 11.0 * DT
 PUSH = 500.0 / WORLD_SCALE  # Actor.pushSpeed
 KICK = 2.5 / WORLD_SCALE
 PART = 1.1  # the crash was up to two ticks ago
+PATH = 30  # ticks, as far as the discs are followed
+CATCH_R, CAST_CATCH_R = 2.1755 / WORLD_SCALE, 1.95 / WORLD_SCALE
+SLIDE = 9.0  # nobody walks this fast
 TOUCH = 2.0 * PLAYER_R - 0.01375 / WORLD_SCALE
 
 
@@ -34,153 +37,175 @@ def _shove(s, i, j, d, dur):
 
 
 def _touched(s, i, j, n, own, other, dash, odash):
-    """Actor.CollisionEnter2D for player j of rows i: n points from the other one to them... own, other: speeds before."""
+    """Actor.CollisionEnter2D for player j[k] of rows i[k]; n: the surface they meet; own, other: the speeds stored at the end of their last step."""
     s["v"][i, j] = _mirror(own, n)
     rel = _mirror(own - other, n)
-    both = dash & odash
-    if both.any():
-        k = np.nonzero(both)[0]
+    k = np.nonzero(dash & odash)[0]
+    if k.size:
         _shove(s, i[k], j[k], rel[k] * 0.75, 0.2)
         s["stun"][i[k], j[k]] = 0.66
-    hit = ~dash & odash
-    if hit.any():
-        k = np.nonzero(hit)[0]
+    k = np.nonzero(~dash & odash)[0]
+    if k.size:
         _shove(s, i[k], j[k], _unit(other[k]) * (330.0 / WORLD_SCALE), 0.19)
         s["stun"][i[k], j[k]] = 0.4
-    bump = ~dash & ~odash
-    if bump.any():
-        k = np.nonzero(bump)[0]
+    k = np.nonzero(~dash & ~odash)[0]
+    if k.size:
         s["v"][i[k], j[k]] += other[k]
         _shove(s, i[k], j[k], rel[k], 0.2)
-    ram = dash & ~odash
-    if ram.any():
-        k = np.nonzero(ram)[0]
+    k = np.nonzero(dash & ~odash)[0]
+    if k.size:
         s["timer"][i[k], j[k]] = np.maximum(s["timer"][i[k], j[k]], DASH_DUR_S * 0.66)
         s["v"][i[k], j[k]] = 0.0
 
 
-def _run(pos, vel, face, dashing, timer, here, stunned, push, push_dir, push_t, push_dur, me, brake, walls, rows, keep=0):
+def _catches(s, k, p, was, last, at, vel, hot, aim, on) -> None:
+    """Player.OnPickupColliderTriggered: whoever catches their own disc is thrown back by it, and stunned too if it was knocked away
+    less than .15 s ago. at (R, P, ticks, 2), vel the same: one disc per player; `on` is cleared once it is caught."""
+    k = min(k, at.shape[2] - 1)
+    hit = np.linalg.norm(p - at[:, :, k], axis=-1) <= CATCH_R
+    if k:
+        a, seg = at[:, :, k - 1], at[:, :, k] - at[:, :, k - 1]
+        al = np.clip(((was - a) * seg).sum(-1) / np.maximum((seg * seg).sum(-1), 1e-10), 0.0, 1.0)
+        hit |= np.linalg.norm(a + seg * al[..., None] - was, axis=-1) <= CAST_CATCH_R
+    i, j = np.nonzero(hit & on)
+    if i.size == 0:
+        return
+    on[i, j] = False
+    rel = vel[i, j, k] - last[i, j]
+    h = hot[i, j] > k
+    q = np.nonzero(h)[0]
+    if q.size:
+        _shove(s, i[q], j[q], rel[q] * 1.2, 0.1)
+        s["stun"][i[q], j[q]] = 0.15
+    q = np.nonzero(~h & (aim[i, j] > 0.15))[0]
+    if q.size:
+        _shove(s, i[q], j[q], rel[q], 0.02)
+
+
+def _run(pos, vel, face, dashing, timer, here, stunned, push, push_dir, push_t, push_dur, me, brake, walls, rows, keep=0, last_tick=DASH_HORIZON_TICKS, discs=None):
+    """As the game does it: one player after the other, by player id, each with their whole step (push, dash, drag, walls, whom they meet)."""
     R, P = here.shape
-    ri = np.repeat(rows, P)
     s = dict(v=vel.copy(), timer=timer.copy(), push=push.copy(), push_t=push_t.copy(), push_dur=push_dur.copy(), push_dir=push_dir.copy(), stun=np.where(stunned, 0.3, 0.0).astype(np.float32))
-    p, dash = pos.copy(), dashing.copy()
-    left = np.zeros((R, P), np.float32)
-    met = np.zeros((R, P), bool)
+    v = s["v"]
+    p, dash, last = pos.copy(), dashing.copy(), vel.copy()
+    left, met, lock = np.zeros((R, P), np.float32), np.zeros((R, P), bool), np.zeros((R, P), np.int64)
     end, done = p.copy(), ~dashing
-    me0 = me  # where I stand (R, 2)
-    best, when = np.linalg.norm(p - me0[:, None], axis=-1), np.zeros((R, P), np.float32)
+    best, when = np.linalg.norm(p - me[:, None], axis=-1), np.zeros((R, P), np.float32)  # me: where I stand (R, 2)
     kept = None
+    path, free_from = np.empty((R, P, PATH + 1, 2), np.float32), np.full(R, -1)  # where they are after each tick; the tick from which a row only slides on
+    p_free, v_free = p.copy(), v.copy()
+    path[:, :, 0], was = p, p.copy()
+    if discs is not None:
+        d_at, d_v, d_hot, d_aim, d_on = discs[0], discs[1], discs[2], discs[3], discs[4].copy()
     near = (np.linalg.norm(p[:, :, None] - p[:, None], axis=-1) < 30.0) & here[:, :, None] & here[:, None] & ~np.eye(P, dtype=bool)
     live = hasattr(walls, "through_portal")
-    lock = np.zeros((R, P), np.int64)
     walk = vel.copy()  # whoever isn't dashing goes on as they go now
-    for k in range(DASH_HORIZON_TICKS + 1):
-        v = s["v"]
-        on = dash & (s["timer"] < DASH_DUR_S - 1e-6)
-        ends = dash & ~on
-        fresh = ends & ~done
-        dash = on
-        if done.all() and k >= keep:
+    slide = np.linalg.norm(vel, axis=-1) > SLIDE  # faster than anyone walks (out of a slash or a dash): that wears off
+    for k in range(last_tick + 1):
+        if k >= keep and done.all():
             break
-        psh = s["push_t"] > 0
-        v += (s["push"] * (s["push_t"] / s["push_dur"]) * DT * DT * psh)[..., None] * s["push_dir"]
-        s["push_t"] = s["push_t"] - DT * psh
-        f = DASH_FORCE * np.cos(0.5 * np.pi * np.clip(s["timer"] / DASH_DUR_S, 0, 1)) * on
-        v += face * (f * DT)[..., None]
-        s["timer"] = np.where(on, s["timer"] + DT, s["timer"])
-        if brake is not None:
-            w = on & brake & (s["stun"] <= 0) & (s["timer"] > 0.5 * DASH_DUR_S)
-            i, j = np.nonzero(w)
-            if i.size:
-                q = walls.about_to_fall(rows[i], p[i, j], v[i, j], DT)
-                i, j = i[q], j[q]
-                n = np.linalg.norm(v[i, j], axis=-1)
-                v[i, j] *= (-0.5 * np.minimum(1.0, 0.5 * ACTOR_SPEED_LIMIT / np.maximum(n, 1e-6)))[:, None]
-                s["timer"][i, j] = DASH_DUR_S
-        free = ~dash & (s["stun"] <= 0) & ~psh & ~dashing
-        v[:] = np.where(free[..., None], walk, v * DM)
-        n = np.linalg.norm(v, axis=-1)
-        cap = ACTOR_SPEED_LIMIT * (1.0 + dash)
-        v *= np.minimum(1.0, cap / np.maximum(n, 1e-6))[..., None]
-        s["stun"] = s["stun"] - DT
-        before = v.copy()
-
-        # the walls: go up to them, then slide along
-        mv = (v * DT).reshape(-1, 2)
-        p0 = p.reshape(-1, 2).copy()
-        if live:
-            t, out = walls.through_portal(ri, p0, p0 + mv, PLAYER_R, PLAYER_R)
-            t &= here.ravel() & (lock.ravel() == 0)
-            p0[t] = out[t]
-            lock = np.where(t.reshape(R, P), 3, np.maximum(lock - 1, 0))
-        n = np.linalg.norm(mv, axis=-1)
-        go = here.ravel() & (n > 1e-6)
-        moved = mv.copy()
-        blocked = np.zeros(R * P, bool)
-        for again in range(2):
-            i = np.nonzero(go)[0]
-            if i.size == 0:
-                break
-            n = np.linalg.norm(moved[i], axis=-1)
-            u = moved[i] / np.maximum(n, 1e-6)[:, None]
-            w, d, nx, ny, _ = _batch_circle_cast(walls, ri[i], p0[i, 0], p0[i, 1], u[:, 0], u[:, 1], n, PLAYER_R)
-            go[:] = False
-            i, u, n1 = i[w], u[w], np.stack([nx[w], ny[w]], -1)
-            blocked[i] = go[i] = True
-            if again:
-                moved[i] = 0.0
-            else:
-                m = moved[i]
-                moved[i] = m - n1 * (m * n1).sum(-1, keepdims=True) - u * DASH_COLLIDE_EPS * DT
-        blocked = blocked.reshape(R, P)
-        met |= blocked & dash
-        mv = moved.reshape(R, P, 2)
-        p = p0.reshape(R, P, 2)
-        v[blocked] = mv[blocked] / DT
-
-        # the players: one after the other, as the game moves them
+        if discs is not None and d_on.any():
+            _catches(s, k, p, was, last, d_at, d_v, d_hot, d_aim, d_on)
+            was = p.copy()
         for j in range(P):
-            gone = np.ones(R, np.float32)
+            on = dash[:, j] & (s["timer"][:, j] < DASH_DUR_S - 1e-6)
+            fresh = dash[:, j] & ~on & ~done[:, j]
+            dash[:, j] = on
+            w = v[:, j].copy()
+            psh = s["push_t"][:, j] > 0
+            w += (s["push"][:, j] * (s["push_t"][:, j] / s["push_dur"][:, j]) * DT * DT * psh)[:, None] * s["push_dir"][:, j]
+            s["push_t"][:, j] -= DT * psh
+            f = DASH_FORCE * np.cos(0.5 * np.pi * np.clip(s["timer"][:, j] / DASH_DUR_S, 0, 1)) * on
+            w += face[:, j] * (f * DT)[:, None]
+            s["timer"][:, j] += DT * on
+            if brake is not None:
+                i = np.nonzero(on & brake[:, j] & (s["stun"][:, j] <= 0) & (s["timer"][:, j] > 0.5 * DASH_DUR_S))[0]
+                if i.size:
+                    i = i[walls.about_to_fall(rows[i], p[i, j], w[i], DT)]
+                    n = np.linalg.norm(w[i], axis=-1)
+                    w[i] *= (-0.5 * np.minimum(1.0, 0.5 * ACTOR_SPEED_LIMIT / np.maximum(n, 1e-6)))[:, None]
+                    s["timer"][i, j] = DASH_DUR_S
+            free = ~on & (s["stun"][:, j] <= 0) & ~psh & ~dashing[:, j]
+            w = np.where((free & ~slide[:, j])[:, None], walk[:, j], w * DM)
+            n = np.sqrt((w * w).sum(-1))
+            w *= np.minimum(1.0, ACTOR_SPEED_LIMIT * (1.0 + on) / np.maximum(n, 1e-6))[:, None]
+            s["stun"][:, j] -= DT
+
+            # the walls: go up to them, then slide along
+            at, mv = p[:, j].copy(), w * DT
+            n = np.sqrt((mv * mv).sum(-1))
+            i = np.nonzero(here[:, j] & (n > 1e-6))[0]
+            if live and i.size:
+                t, out = walls.through_portal(rows[i], at[i], at[i] + mv[i], PLAYER_R, PLAYER_R)
+                t &= lock[i, j] == 0
+                at[i[t]] = out[t]
+                lock[:, j] = np.maximum(lock[:, j] - 1, 0)
+                lock[i[t], j] = 3
+            for again in range(2):
+                if i.size == 0:
+                    break
+                n = np.sqrt((mv[i] * mv[i]).sum(-1))
+                u = mv[i] / np.maximum(n, 1e-6)[:, None]
+                h, _, nx, ny, _ = _batch_circle_cast(walls, rows[i], at[i, 0], at[i, 1], u[:, 0], u[:, 1], n, PLAYER_R)
+                i, u, n1 = i[h], u[h], np.stack([nx[h], ny[h]], -1)
+                m = mv[i]
+                mv[i] = 0.0 if again else m - n1 * (m * n1).sum(-1, keepdims=True) - u * DASH_COLLIDE_EPS * DT
+                met[i, j] |= on[i]
+                w[i] = mv[i] / DT
+            v[:, j] = w
+
+            # whom they meet
+            go = np.ones(R, np.float32)
             for o in range(P):
                 q = np.nonzero(near[:, j, o])[0]
                 if q.size == 0:
                     continue
-                rel, m = p[q, j] - p[q, o], mv[q, j]
+                rel, m = at[q] - p[q, o], mv[q]
                 a, b, c = (m * m).sum(-1), (rel * m).sum(-1), (rel * rel).sum(-1) - TOUCH * TOUCH
                 disc = b * b - a * c
-                t = np.where(c <= 0, 0.0, (-b - np.sqrt(np.maximum(disc, 0))) / np.maximum(a, 1e-9))
-                h = (b < 0) & (disc >= 0) & (t <= 1.0) & (t >= 0) & (a > 1e-9)
+                t = np.maximum((-b - np.sqrt(np.maximum(disc, 0))) / np.maximum(a, 1e-9), 0.0)
+                h = (b < 0) & (disc >= 0) & (t <= 1.0) & (a > 1e-9) & (c > -2e-4)  # two who overlap already don't meet
                 if not h.any():
                     continue
                 i, t = q[h], t[h]
-                nrm = _unit(p[i, j] + mv[i, j] * t[:, None] - p[i, o])
+                nrm = _unit(at[i] + mv[i] * t[:, None] - p[i, o])
                 J, O = np.full(i.size, j), np.full(i.size, o)
-                vj, vo, dj, do = before[i, j].copy(), before[i, o].copy(), dash[i, j].copy(), dash[i, o].copy()
+                vj, vo, dj, do = last[i, j].copy(), last[i, o].copy(), dash[i, j].copy(), dash[i, o].copy()
                 _touched(s, i, J, nrm, vj, vo, dj, do)
-                _touched(s, i, O, -nrm, vo, vj, do, dj)
-                gone[i] = np.minimum(gone[i], np.maximum(t - 1e-3, 0.0))
-            mv[:, j] *= gone[:, None]
-            at = p[:, j]
-            seg, tgt = mv[:, j], me0
-            al = np.clip(((tgt - at) * seg).sum(-1) / np.maximum((seg * seg).sum(-1), 1e-10), 0.0, 1.0)
-            m = np.linalg.norm(at + seg * al[:, None] - tgt, axis=-1)
+                _touched(s, i, O, _unit(at[i] - p[i, o]), vo, vj, do, dj)
+                go[i] = np.minimum(go[i], np.maximum(t - 1e-3, 0.0))
+            seg = mv * go[:, None]
+            al = np.clip(((me - at) * seg).sum(-1) / np.maximum((seg * seg).sum(-1), 1e-10), 0.0, 1.0)
+            m = np.linalg.norm(at + seg * al[:, None] - me, axis=-1)
             c = ~done[:, j] & (m < best[:, j])
             best[:, j], when[:, j] = np.where(c, m, best[:, j]), np.where(c, (k + al) * DT, when[:, j])
             p[:, j] = at + seg
-        end[fresh], left[fresh] = p[fresh], k * DT  # the flag goes off in this tick, which still moves them
-        done |= ends
+            last[:, j] = v[:, j]
+            end[fresh, j], left[fresh, j] = p[fresh, j], k * DT  # the flag goes off in this tick, which still moves them
+            done[:, j] |= fresh
+        if k < PATH:
+            path[:, :, k + 1] = p
+        i = np.nonzero((free_from < 0) & (k + 1 >= keep) & done.all(1))[0]  # by row: what a row gets must not depend on the others
+        free_from[i], p_free[i], v_free[i] = min(k + 1, PATH), p[i], v[i]
         if k + 1 == keep:
-            kept = (p.copy(), s["timer"].copy(), s["push"].copy(), s["push_dir"].copy(), s["push_t"].copy(), s["push_dur"].copy(), s["stun"] > 0)
+            kept = (p.copy(), s["timer"].copy(), s["push"].copy(), s["push_dir"].copy(), s["push_t"].copy(), s["push_dur"].copy(), s["stun"] > 0, v.copy(), path)
+            if last_tick < keep:
+                break
+    i = free_from < 0
+    free_from[i], p_free[i], v_free[i] = min(k + 1, PATH), p[i], v[i]
+    n = np.arange(PATH + 1) - free_from[:, None]
+    slid = DT * np.concatenate([[0.0], np.cumsum(DM ** np.arange(1, PATH + 1))])[np.maximum(n, 0)]
+    path[:] = np.where(n[:, None, :, None] > 0, p_free[:, :, None] + v_free[:, :, None] * slid[:, None, :, None], path)  # in place: `kept` holds it
     fresh = ~done
     end[fresh], left[fresh] = p[fresh], DASH_DUR_S
     return (end, left, when, best, met), kept
 
 
-def predict(pos, vel, face, dashing, timer, here, stunned, push, push_dir, push_t, push_dur, me, walls, rows, keep=0):
+def predict(pos, vel, face, dashing, timer, here, stunned, push, push_dir, push_t, push_dur, me, walls, rows, keep=0, discs=None):
     """R rows, P players: where each dash ends (R, P, 2), seconds left, when and how near it comes to where I stand, whether it meets a wall;
     and the hidden state `keep` ticks from now."""
     args = (pos, vel, face, dashing, timer, here, stunned, push, push_dir, push_t, push_dur, me)
-    out, kept = _run(*args, None, walls, rows, keep)
+    out, kept = _run(*args, None, walls, rows, keep, discs=discs)
     if hasattr(walls, "over_hazard"):
         i, j = np.nonzero(walls.has_hazard[walls.ai[rows]][:, None] & dashing)
         if i.size:  # a dash that would end over water stops short of it; one that gets across does not
@@ -190,7 +215,7 @@ def predict(pos, vel, face, dashing, timer, here, stunned, push, push_dir, push_
                 brake = np.zeros(here.shape, bool)
                 brake[i[bad], j[bad]] = True
                 r = np.unique(i[bad])
-                new, k2 = _run(*(z[r] for z in args), brake[r], walls, rows[r], keep)
+                new, k2 = _run(*(z[r] for z in args), brake[r], walls, rows[r], keep, discs=None if discs is None else tuple(z[r] for z in discs))
                 for x, y in zip(out + (kept or ()), new + (k2 or ())):
                     x[r] = y
     return out, kept
@@ -205,15 +230,35 @@ class Dashes:
         self.timer, self.push, self.push_t = (np.zeros((M, 6), np.float32) for _ in range(3))
         self.push_dur, self.push_dir = np.full((M, 6), 0.2, np.float32), np.zeros((M, 6, 2), np.float32)
         self.vel, self.stun_n = np.zeros((M, 6, 2), np.float32), np.zeros((M, 6), np.float32)
-        self.dash = np.zeros((M, 6), bool)
+        self.dash, self.seen, self.pos = np.zeros((M, 6), bool), np.zeros((M, 6), bool), np.zeros((M, 6, 2), np.float32)
+        self.path, self.call = np.zeros((M, 6, PATH + 1, 2), np.float32), None
         self.guess = None  # (rows, players, hidden state) the last prediction expects now
 
     def reset(self, m) -> None:
         self.timer[m] = self.push[m] = self.push_t[m] = self.stun_n[m] = 0.0
-        self.dash[m] = False
+        self.dash[m] = self.seen[m] = False
         self.vel[m] = 0.0
         if self.guess is not None:
             self.guess[2][m] = False
+
+    def _began(self, start, unsure, first, pos, vel, face, here, stunned, walls, rows) -> None:
+        """A dash that met something at once: play both beginnings from the last look and keep the one that ends where they are. Writes into start."""
+        a = np.nonzero(unsure.any(1))[0]
+        if a.size == 0:
+            return
+        off = []
+        for ticks in (1, 2):
+            begun = np.where(unsure[a], ticks, np.round(start[a] / DT))
+            p, v, dash, timer = self.pos[a], self.vel[a], self.dash[a], self.timer[a].copy()
+            push, way, left, dur, stun = self.push[a], self.push_dir[a], self.push_t[a], self.push_dur[a], self.stun_n[a] > 0
+            on_field = here[a] & self.seen[a]
+            for k in (2, 1):
+                new = first[a] & (begun == k)
+                dash, timer = dash | new, np.where(new, 0.0, timer).astype(np.float32)
+                _, (p, timer, push, way, left, dur, stun, v, _) = _run(p, v, face[a], dash, timer, on_field, stun, push, way, left, dur, p[:, 0], None, walls, rows[a], 1, 0)
+            off.append(np.linalg.norm(p - pos[a], axis=-1) + 0.01 * np.linalg.norm(v - vel[a], axis=-1) + 0.5 * (stun != stunned[a]))
+        i, j = np.nonzero(unsure[a])
+        start[a[i], j] = np.where(off[1][i, j] < off[0][i, j], 2.0, 1.0) * DT
 
     def update(self, pos, vel, face, dashing, here, stunned, me, walls, rows):
         """(M, 6, 2) x 3, (M, 6) x 3, me (M,) -> predict() for the rows with a dash: (which rows, which players, its outputs)."""
@@ -222,7 +267,11 @@ class Dashes:
         dashing = dashing & here
         first = dashing & ~self.dash
         start = np.full((M, 6), (T - 0.5) * DT, np.float32)
-        start[r, me] = T * DT  # mine begins with my decision
+        if T == 2:  # begun one tick ago or two (mine too: the menu turns first)? the first tick of a dash goes .55 units further than a walk
+            gone, was = ((pos - self.pos) * face).sum(-1), (self.vel * face).sum(-1)
+            start = np.where(self.seen & (gone > 0.82 + was * 1.6 * DT), 2 * DT, np.where(self.seen, DT, start)).astype(np.float32)
+            clear = np.abs(np.where(start > 1.5 * DT, 1.07, 0.585) - (gone - was * 1.6 * DT)) < 0.04
+            self._began(start, first & self.seen & ~clear, first, pos, vel, face, here, stunned, walls, rows)
         old_timer = self.timer
         timer = np.where(first, start, np.where(dashing, self.timer + T * DT, 0.0)).astype(np.float32)
         stun_n = np.where(stunned & here, np.where(self.stun_n > 0, self.stun_n + T, 0.5 * T), 0.0).astype(np.float32)
@@ -259,7 +308,11 @@ class Dashes:
         foe = gap.argmin(-1)
         apart = (vel - vel[r[:, None], foe]) * PART
         n = np.linalg.norm(apart, axis=-1)
-        new &= gap.min(-1) < 5.0
+        both = stunned[r[:, None], foe] & (gap.min(-1) < 5.0)
+        caught = new & ~both & (size > 1.0)  # not a crash: thrown back by their own disc, one or two ticks ago
+        new &= both
+        push, push_dir = np.where(caught, size / 0.24 * PUSH * WORLD_SCALE, push), np.where(caught[..., None], _unit(a), push_dir)
+        push_t, push_dur = np.where(caught, 0.1 - (0.5 + 0.5 * T) * DT, push_t), np.where(caught, 0.1, push_dur)
         push, push_dir = np.where(new, PUSH * WORLD_SCALE * 0.75 * n, push), np.where(new[..., None], _unit(apart), push_dir)
         push_t, push_dur = np.where(new, 0.2 - 1.0 * DT, push_t), np.where(new, 0.2, push_dur)
         near = np.linalg.norm(pos[:, :, None] - pos[:, None], axis=-1) + 1e3 * (~here[:, None] | np.eye(6, dtype=bool))
@@ -268,6 +321,7 @@ class Dashes:
 
         self.timer, self.push, self.push_t = timer, push.astype(np.float32), push_t.astype(np.float32)
         self.push_dir, self.push_dur, self.stun_n = push_dir.astype(np.float32), push_dur.astype(np.float32), stun_n
+        self.pos, self.seen = pos, here.copy()
         self.vel, self.dash = np.where(here[..., None], vel, 0.0).astype(np.float32), dashing
 
         at = np.nonzero(dashing.any(1))[0]
@@ -276,8 +330,30 @@ class Dashes:
             return at, np.zeros(0, np.int64), None
         cols = np.nonzero(here[at].any(0))[0]
         ix = np.ix_(at, cols)
-        out, kept = predict(pos[ix], vel[ix], face[ix], dashing[ix], timer[ix], here[ix], stunned[ix] & here[ix], self.push[ix], self.push_dir[ix],
-                            self.push_t[ix], self.push_dur[ix], pos[at, me[at]], walls, rows[at], keep=T)
-        if kept is not None:
-            self.guess = (cols, at, np.isin(r, at), kept)
+        args = (pos[ix], vel[ix], face[ix], dashing[ix], timer[ix], here[ix], stunned[ix] & here[ix], self.push[ix], self.push_dir[ix], self.push_t[ix],
+                self.push_dur[ix], pos[at, me[at]])
+        out, kept = predict(*args, walls, rows[at], keep=T)
+        self.path[ix], self.call = kept[8], (at, cols, args, walls, rows)
+        self.guess = (cols, at, np.isin(r, at), kept)
         return at, cols, out
+
+    def catch(self, i, j, at_, vel_, hot, aim):
+        """Discs that fly into the dash of their owner: K of them, of player j[k] in row i[k], where they are after each tick (K, ticks, 2), how fast,
+        ticks for which they stay hot, how far charged. Those rows again, with the catch: (rows, players, outputs) or None."""
+        near = np.linalg.norm(at_ - self.path[i, j], axis=-1).min(-1)
+        k = np.nonzero((near < CATCH_R + 0.6) & self.dash[i, j])[0]
+        if k.size == 0 or self.call is None:
+            return None
+        k = k[np.argsort(-near[k])]  # of two the nearer one is written last
+        at, cols, args, walls, rows = self.call
+        q, c = np.searchsorted(at, i[k]), np.searchsorted(cols, j[k])
+        R, P = args[5].shape
+        d = (np.full((R, P) + at_.shape[1:], 1e6, np.float32), np.zeros((R, P) + at_.shape[1:], np.float32), np.zeros((R, P), np.float32), np.zeros((R, P), np.float32), np.zeros((R, P), bool))
+        for full, x in zip(d, (at_[k], vel_[k], hot[k], aim[k], True)):
+            full[q, c] = x
+        w = np.unique(q)
+        out, kept = predict(*(z[w] for z in args), walls, rows[at[w]], keep=self.ticks, discs=tuple(z[w] for z in d))
+        self.path[np.ix_(at[w], cols)] = kept[8]
+        for x, y in zip(self.guess[3], kept):
+            x[w] = y
+        return at[w], cols, out

@@ -49,9 +49,11 @@ class ObsFix:
         self.age = np.zeros((M, N_DISC), np.float32)  # ticks in this phase
         self.top = np.zeros((M, N_DISC), np.float32)  # highest speed since the throw: how far it was charged
         self.vel = np.zeros((M, N_DISC, 2), np.float32)
+        self.hit = np.full((M, N_DISC), 99.0, np.float32)  # ticks since it was last knocked away
+        self.aim = np.zeros((M, N_DISC), np.float32)  # how far it was charged (1 after a parry, until it drops)
         self.was_dropped = np.zeros((M, N_DISC), bool)
         self.stun = np.zeros((M, 6), bool)
-        self.recall = np.zeros((M, 6), np.float32)  # by player id: seconds of recalling, as of the last decision (note_recall)
+        self.recall = np.zeros((M, 6), np.float32)  # by player id: seconds of recalling (note_recall, once per decision)
         self.pull, self.pull_ok = np.zeros((M, 6), np.float32), np.zeros((M, 6), bool)
         self.dashes = Dashes(M, self.ticks)
         self.parried = np.zeros((M, 6), bool)  # by player id, this decision: a parry or a clash
@@ -97,6 +99,9 @@ class ObsFix:
         v0 = self.vel[rows, j]
         s0 = np.linalg.norm(v0, axis=-1)
         turned = (v * v0).sum(-1) < TURN_COS * spd * s0
+        back_again = known & loose & (age > 3.5) & (age < 12.0) & (spd > 0.985 * DISC_BASE_SPEED_LIMIT)
+        loose &= ~back_again  # thrown in the very moment its owner was stunned: a disc that was knocked out slows down at once
+        phase = np.where(back_again, THROWN, phase)
         parry = known & ~loose & ~dropped & ~back & turned & (spd > FAST) & (s0 > 1.0)
         self.parried[:] = False
         if parry.any():
@@ -109,6 +114,9 @@ class ObsFix:
             phase[a, k] = np.where(again, THROWN, FREE)
             age[a, k] = 1.0
             top[a, k] = DISC_BASE_SPEED_LIMIT
+        hit = np.where(parry, 1.0, np.where(known, self.hit[rows, j] + self.ticks, 99.0))
+        aim = np.where(parry, 1.0, np.where(known & (self.aim[rows, j] == 1.0), 1.0, np.clip(2.0 * (np.sqrt(np.maximum(top / DISC_BASE_SPEED_LIMIT, 1.0)) - 1.0), 0.0, 0.999)))
+        aim = np.where(dropped, 0.0, aim)
         clash = slash & stun & ~self.stun & (slash.sum(-1, keepdims=True) > 1)
         self.parried |= clash
         self.stun = np.where(alive[:, None], stun, self.stun)
@@ -119,9 +127,10 @@ class ObsFix:
         phase, age = np.where(back, BACK, np.where(met, FREE, phase)), np.where(met, 1.0, age)
         phase = np.where(loose | dropped | (own < 0), FREE, phase).astype(np.int8)
 
+        self._see_age(d, v, spd, phase, age, top, here & ~loose, own, pos, wh, known & ~parry & ~turned)
         L = alive & True
         for name, x in (("tag", np.where(here, tag, -9.0)), ("own", np.where(here, own, -9)), ("loose", loose & here), ("phase", phase),
-                        ("age", age), ("top", top), ("vel", v), ("was_dropped", dropped)):
+                        ("age", age), ("top", top), ("vel", v), ("was_dropped", dropped), ("hit", hit), ("aim", aim)):
             getattr(self, name)[L] = x[L]
 
         self._see_pull(d, v, spd, phase, age, top, here & ~loose, own, pos, wh, dropped, known & ~parry & ~turned)
@@ -132,6 +141,20 @@ class ObsFix:
         d[:, :, 9] = np.where(lo, 0.0, d[:, :, 9])
         d[:, :, 10] = np.where(lo, 1.0, d[:, :, 10])
         return out
+
+    def _see_age(self, d, v, spd, phase, age, top, here, own, pos, wh, steady) -> None:
+        """A disc whose way back began unseen: how hard it is drawn home tells how long it has been on it. Writes into age."""
+        i, k = np.nonzero(here & (phase == BACK) & (age >= UNKNOWN) & steady & (own >= 0) & (spd < 0.97 * np.maximum(top, DISC_BASE_SPEED_LIMIT)))
+        if i.size == 0:
+            return
+        o = np.clip(own[i, k], 0, 5)
+        to = pos[i, o] - d[i, k, :2] * wh[i]
+        n = np.linalg.norm(to, axis=-1)
+        a = v[i, k] / DISC_DM - (v[i, k] - d[i, k, 4:6] * B_VEL)
+        rec = self.recall[i, o]
+        share = (a * to).sum(-1) / np.maximum(n, 1e-5) / KICK - np.where(rec > 0, pull(rec + self.ticks / 60.0), 0.0)
+        ok = (n > 1.5) & (n < 1e3) & (share < 0.95) & ((rec > 0) <= (o == self.me[i]))  # an enemy's recall is a guess: not from that
+        age[i[ok], k[ok]] = (self.throw_s(top[i, k]) / DT * 2.0 / np.pi * np.arccos(np.clip(1.0 - share, 0.0, 1.0)) + 1.0)[ok]
 
     def _see_pull(self, d, v, spd, phase, age, top, here, own, pos, wh, dropped, steady) -> None:
         """A recall pulls every disc of its owner. What is left of a disc's acceleration once drag, thrust and the way home are taken off
@@ -152,7 +175,7 @@ class ObsFix:
         lat = np.clip((a * side).sum(-1) / np.maximum(s * s, 1e-3) - home, -5.0, 5.0)
         straight = np.where(dropped, (a * to).sum(-1), (a * to).sum(-1) - home)
         whole = dropped | ((phase == BACK) & slow) | ((phase == FREE) & (age > 10.0) & slow)
-        ok = here & (own >= 0) & (n < 1e3) & (n > 1.5) & steady & (whole | (s > 0.35))
+        ok = here & (own >= 0) & (n < 1e3) & (n > 1.5) & steady & ((phase != BACK) | (age < UNKNOWN)) & (whole | (s > 0.35))
         got = np.where(whole, straight, lat) / KICK
         weight = np.where(ok, np.where(whole, 2.0, s), 0.0)
         self.pull, self.pull_ok = np.zeros((M, 6), np.float32), np.zeros((M, 6), bool)
@@ -164,7 +187,7 @@ class ObsFix:
                 self.pull[m, own[m, k]], self.pull_ok[m, own[m, k]] = got[m, k], True
 
     def note_recall(self, rec) -> None:
-        """After RecallTracker.update: who is recalling, for the next decision's predictions."""
+        """After RecallTracker.update: who is recalling, for this decision's predictions."""
         self.recall = rec.opp_t.copy()
         self.recall[np.arange(self.M), self.me] = rec.t_rec
 
@@ -180,6 +203,7 @@ class ObsFix:
 
 STEP = 2  # ticks: a wall check every step, or the way to the wall goes on behind it
 DROPPED = 3
+UNKNOWN = 90.0  # an age from here on: not seen when it began
 FREE_K = 1.0 - FREE_LERP_T  # the push of a free disc fades by this, twice a tick
 
 
@@ -187,13 +211,13 @@ def rollout_steered(pos, vel, acc, phase, age, top, owner, target, walls, rows=N
     """Where discs go in the next half second, as sim.rs moves them: thrown (straight on under thrust until the throw time is over), on their
     way back (steering to the owner), free (after a parry or a wall on the way back); a recall pulls all of them.
     Same outputs as physics.rollout_discs. pos, vel, acc (per tick), target (K, 2) in units; age (K,) ticks in that phase;
-    owner = (is there one (K,), where (K, 2), walking speed (K, 2), where a dash of his ends (K, 2), seconds until then (K,) or 0)."""
+    owner = (is there one (K,), where (K, 2), walking speed (K, 2), where a dash of theirs takes them after each tick (K, H + 1, 2), seconds until then (K,) or 0)."""
     K = len(pos)
     f = np.zeros((K, DISC_PHYS_W), np.float32)
     traj = np.zeros((K, H + 1, 2), np.float32) if return_traj else None
     if K == 0:
         return f, traj
-    has, o_pos, o_vel, o_end, o_left = owner
+    has, o_pos, o_vel, o_path, o_left = owner
     p, v = pos.astype(np.float32).copy(), vel.astype(np.float32).copy()
     st = np.where((phase != FREE) & ~has, FREE, phase).astype(np.int8)
     pull_t = np.zeros(K, np.float32) if recall is None else recall.astype(np.float32).copy()  # seconds its owner has been recalling; 0 = isn't
@@ -210,14 +234,14 @@ def rollout_steered(pos, vel, acc, phase, age, top, owner, target, walls, rows=N
     t_ca, at = np.zeros(K, np.float32), p.copy()
     met, t_wall, post = np.zeros(K, bool), np.full(K, H * DT, np.float32), np.zeros(K, bool)
     caught, lock, portal = np.zeros(K, bool), np.zeros(K, np.int64), hasattr(walls, "through_portal")
+    dash = o_left > 0
     if traj is not None:
         traj[:, 0] = p
     for k in range(STEP, H + 1, STEP):
         before = p.copy()
         for q in range(STEP):
             n = k - STEP + q + 1  # this tick
-            dash = o_left > 0
-            o_now = np.where(dash[:, None], o_pos + (o_end - o_pos) * np.minimum(n * DT / np.maximum(o_left, 1e-5), 1.0)[:, None],
+            o_now = np.where(dash[:, None], o_path[:, n],
                              o_pos + o_vel * (np.where(pulls, 4.5 * (1.0 - 0.817 ** n), n) * DT)[:, None])  # who recalls slides to a stop
             to = o_now - p
             to = to / np.sqrt((to * to).sum(-1) + DZ * DZ)[:, None]

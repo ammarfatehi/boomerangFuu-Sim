@@ -376,6 +376,10 @@ class AllenVecEnv:
         if self.live is not None:  # D148: the map as it is now
             mw, _, pb = (np.repeat(np.asarray(x), self.L, axis=0) for x in self.vec.get_map_dynamic())
             walls, w_idx = self.live.sync(ai_rep, mw, pb), np.arange(len(ai_rep))
+        if reset_mask is not None:
+            self.throw_held[reset_mask] = False
+            if self.rec is not None:
+                self.rec.reset(reset_mask)
         self._feat_obs = self.fe.transform(
             raw,
             wh_rep,
@@ -385,6 +389,8 @@ class AllenVecEnv:
             arena_indices=w_idx,
             arena_centers=c_rep,
             oob_side=self.oob_side[:, : self.L].reshape(-1, self.oob_side.shape[-1]),
+            recall=self.rec,
+            held=self.throw_held,
         )
         if self.mapgrid is not None:
             self._feat_obs = np.concatenate([self._feat_obs, self.grid_for(0, self.L, self.alive.reshape(-1))], -1)
@@ -398,14 +404,9 @@ class AllenVecEnv:
             if reset_mask is not None:
                 self.memory.reset(reset_mask)
             self._feat_obs = np.concatenate([self._feat_obs, self.memory.update(raw, self.alive.reshape(-1))], -1)
-        if reset_mask is not None:
-            self.throw_held[reset_mask] = False
         if self.rec is not None:
-            if reset_mask is not None:
-                self.rec.reset(reset_mask)
-            self._feat_obs = np.concatenate([self._feat_obs, self.rec.update(self.fe.raw, self.throw_held, wh_rep, self.alive.reshape(-1), fix=self.fe.fix)], -1)
-            if self.fe.fix is not None:
-                self.fe.fix.note_recall(self.rec)
+            out = self.fe.rec_out if self.fe.fix is not None else self.rec.update(self.fe.raw, self.throw_held, wh_rep, self.alive.reshape(-1))
+            self._feat_obs = np.concatenate([self._feat_obs, out], -1)
         return self._feat_obs
 
     def path_for(self, s0: int, s1: int, alive: np.ndarray):

@@ -2109,6 +2109,27 @@ The fixed runs were stopped; only the unfixed controls (TC) went on. The table a
 **Checked and right:** wall rays (.2% or less over .5 off, rooms, maze, square, temple; the sample had no rounds on enclosed and pinball).
 Checks: without the switch 62,784 decisions the same to the last bit; training and match bot 23,850 decisions, 0 of 2,561 inputs differ (this caught one bug: my own position was looked up wrongly while I fell); 47 tests. Cost: about 11 ms more per decision of 64 games in a worker (1.6 -> 12.9).
 
+### D148, part 3: what was still wrong after part 2 (Allen: "we need to get all of these inputs fixed")
+Every miss over 1 unit was sorted into "somebody did something later" (starts a dash, slash or recall, walks another way) or "bug". The bugs, all fixed:
+- **Catching my own disc in a dash** throws the dasher back (and stuns .15 s if the disc was knocked away less than .15 s ago). Not known before. `_catches` in `dashpath.py`.
+- **Start of a dash:** one tick ago or two is now read from how far it went; where it hit something at once, both are played and the nearer one kept.
+- **A player sliding** out of a slash or dash slows down; they were taken to go on at that speed, so crashes were foreseen that never came.
+- **Recall was one decision late** in the disc paths: the recall tracker now runs before the discs are followed.
+- **Time on the way home** of a disc whose turn was not seen was worked out and never stored.
+- **The owner's dash** in the disc paths follows its real curve, not a straight line at even speed.
+- **A disc thrown while its owner is stunned** was called nobody's: 54 -> 6 of the discs in the check.
+- **Enemy recall:** a pull of .03 counts (was .08): recalls .3 to .5 s old are seen 89% of the time (75%), with no more false alarms.
+
+| same 288 rounds, over 1 unit off | old | part 2 | now | of it unexplained |
+|---|---|---|---|---|
+| own / enemy dash landing | .323 / .155 | .069 / .042 | **.058 / .040** | 34 of 8,738 / 23 of 7,786 |
+| disc paths | .16 to .81 | .006 to .27 | **.001 to .24** | 17 of 5,991 |
+| how near it comes | .139 | .047 | **.040** | 9 of 6,152 |
+| will hit: false alarm / missed | .043 / .056 | .014 / .042 | **.014 / .038** | 2 of 5,056 / 0 of 1,096 |
+
+The small mixed group ("other", .575 / .479) is explained: every miss in it is a later choice or a guess about the enemy's recall. What stays unknowable: later choices, and an enemy recall in its first .3 s, when it pulls nothing yet. "The turn falls in it" without a recall went from .095 to .120 (23 -> 29 of 241).
+Checks: switch off, 62,784 decisions the same to the last bit; training and match bot with the switch on, 23,795 decisions, 0 of 2,561 inputs differ. That check first ran with the switch off by mistake (it used a net without the inputs), and once on it found 9 inputs that depended on the other games in the batch; fixed, with a test. 75 tests.
+
 **Test:** from scratch, 10M decisions each, the mix and settings of MB (D140) with seat flip .5, seeds 201 / 202 / 203, TI (now TF, the fully fixed inputs of part 2) = `--true-inputs`, TC = without, Mac, one after the other in mixed order.
 **Bar, written before the runs.** Score = mean win rate against Ammar, Chiraag, Self-play A (none of them trained on), sampled play, 480 rounds a pairing, both seats, final nets. Greedy, Juker and Mick are reported.
 - TI wins: +.03 or more on average over the three pairs, and ahead in at least two.
