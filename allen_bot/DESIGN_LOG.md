@@ -1984,3 +1984,24 @@ So the menu nets are already the best endgame players we have, without any pract
 
 - So Juker's dodge dashes have been leaving the wrong way on the current game. Only for the newest simulator, and `juker.py` and its Rust copy are unchanged (they are the training opponent). Against Mick still .05.
 - The submitted bots were built for the tournament simulator too, so they may carry the same handicap here. ANALYSIS, not checked.
+
+## D146 (2026-12-25): a net overfitted to Chiraag and Self-play A on purpose, and nets that only knew life as player 1
+**Asked for by Allen:** train a separate bot that specifically overfits to Chiraag's and Ian's (Self-play A) submitted bots. `rival:<owner>` is a new pool member (`rival.py`): the submission runs unchanged from `~/bfu-field`, nothing of it is copied here. Only for these nets; for all others the field stays held out.
+
+**Bug found on the way: every net so far only trained as the game's first player.** The game moves its players in player order, so bumps go differently for player 2. In 68 of 72 fights replayed with the players swapped (same actions), the two runs part, nearly always a few ticks after the first dash-slash. That order is in the game too, it is not a simulator error.
+
+| ML_s1, 600 rounds a side, matches | as player 1 | as player 2 |
+|---|---|---|
+| against Mick | .977 | .898 |
+| against Chiraag | .675 | .510 |
+
+- Not the player number as an input: renaming the players in the net's inputs gives the very same rounds. The nets don't read it.
+- `gate.py` missed it because its "seat 1" only traded the spawn points (D83) and stayed player 1. That is the likely reason for gates that failed with training above match (SP_s1 .965 / .916; SD_s1 .946 / .900 and CT_s1 .962 / .877 today).
+- Fix: `seatflip.py`, `--seat-flip` (default .5 in duels): half the envs have the learner as player 2. The gate now plays its seat 1 that way: training .905, match .898 as player 2 (1,600 rounds). Not with mid-round or reverse starts (refused).
+- D145's four runs (SD, CT) were trained without it. They still compare fairly with each other.
+
+**Check of the new opponents:** same actions as with the full map state, tick by tick (`test_rival.py`). ML_s1's gate against Self-play A: .429 / .420 (2,400 rounds; a first one with 800 failed by .005, a greedy one failed on one half by .001).
+
+**Test:** RV_s1, RV_s2 from ML_s1 / ML_s2 (seeds 131 / 132), 20M each, pool = Chiraag and Self-play A, equal time, normal reward, seat flip .5, Mac.
+
+**Bar, written before the runs** (matches, seeds 9500000+, 480 rounds a pairing, both seats): works if both nets beat the two bots at .65 or more on average (the starts are at about .50). Sampled and greedy are both shown, the comparison is sampled against sampled. Also reported: Ammar, Juker, Mick, to see what it forgets. A win here says nothing about new opponents, or about newer versions of these two bots.

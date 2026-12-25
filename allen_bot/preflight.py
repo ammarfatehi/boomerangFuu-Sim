@@ -45,6 +45,8 @@ ROLES = {
     "aimbot": [("throws", 3.0)],
     "net": [("throws+slashes", 1.0)],  # it plays at all
     # D134, about half of what each did in the match harness
+    "rival:chiraag": [("slashes", 3.0), ("throws", 1.0)],  # D146
+    "rival:ian": [("throws", 3.0), ("dashes", 5.0)],
     "fighter:sniper": [("throws", 6.0)],
     "fighter:gunner": [("throws", 5.0)],
     "fighter:yoyo": [("throws", 6.0), ("recalling", 0.05)],

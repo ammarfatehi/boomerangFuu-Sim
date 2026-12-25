@@ -87,6 +87,7 @@ class AllenVecEnv:
         spawn_jitter: float = TOURNAMENT_SPAWN_JITTER,
         no_slash: bool = False,
         seat_swap: float = 0.5,
+        seat_flip: float = 0.0,  # D146: share of the envs whose learner is the game's second player (allen_bot/seatflip.py)
         round_end_delay_s: float = TOURNAMENT_ROUND_END_DELAY_S,
         round_end_early: bool = False,
         mid_starts: float = 0.0,
@@ -217,6 +218,13 @@ class AllenVecEnv:
             _re = True
         if _re:
             self.vec.reset_all(active_players=self.active_players, powerups_enabled=False)  # resample 1st episodes
+        self.seat_flip = np.zeros(num_envs, bool)
+        if seat_flip > 0:
+            if self.active_players != 2 or learner_seats != 1 or self.obs_version != 2 or mid_starts > 0 or reverse > 0:
+                raise ValueError("seat_flip is for duels with one learner on obs v2, without mid-round or reverse starts")
+            self.seat_flip[np.random.default_rng([seed, 146]).permutation(num_envs)[:int(round(seat_flip * num_envs))]] = True
+            from allen_bot.seatflip import SeatFlip
+            self.vec = SeatFlip(self.vec, self.seat_flip)
         self.rng = np.random.default_rng(seed)
         self.opp_mix = np.asarray(opp_mix) / np.sum(opp_mix)
         self.skill_rng = aimbot_skill
@@ -328,7 +336,7 @@ class AllenVecEnv:
                 k = forced if forced >= 0 else self.pool.sample_index()
                 _nets = getattr(self.pool, "nets", None)
                 m = _nets[k] if _nets is not None and 0 <= k < len(_nets) else None
-                if getattr(m, "kind", None) in ("mick", "juker") or str(getattr(m, "kind", "")).startswith(("commit_", "f_")):  # D69 scripted seat (mick_pool.SCRIPT_KINDS)
+                if getattr(m, "kind", None) in ("mick", "juker") or str(getattr(m, "kind", "")).startswith(("commit_", "f_", "r_")):  # D69 scripted seat (mick_pool.SCRIPT_KINDS)
                     if self.mick is None:
                         from allen_bot.mick_pool import MickDriver
                         self.mick = MickDriver(self)

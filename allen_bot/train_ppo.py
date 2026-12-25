@@ -483,6 +483,8 @@ def main() -> None:
                     help="D48: append out-of-bounds inputs (787-dim obs); 770-dim checkpoints are zero-padded on load")
     ap.add_argument("--combat-delay", type=float, default=1.2, help="D83: seconds before players get their disc (tournament: 1.2)")
     ap.add_argument("--spawn-jitter", type=float, default=1.5, help="D83: start up to this far from the spawn point (tournament: 1.5)")
+    ap.add_argument("--seat-flip", type=float, default=None,
+                    help="D146: share of the envs in which the learner is the game's second player. Default 0.5 in duels, 0 where it is not supported")
     ap.add_argument("--seat-swap", type=float, default=0.5, help="D83: share of duels in which the two players trade spawn points")
     ap.add_argument("--round-end-delay", type=float, default=1.45, help="D86: seconds a round goes on after the last death (tournament: 1.45)")
     ap.add_argument("--full-round-end", action="store_true",
@@ -578,6 +580,11 @@ def main() -> None:
             raise SystemExit("--snapshot-every with --workers/--worker-players: workers never receive the new snapshots; not supported")
         if args.pool_weights or args.pool_live:
             raise SystemExit("--snapshot-every with --pool-weights/--pool-live: a grown pool falls back to sampling by list order; not supported")
+    if args.seat_flip is None:
+        ok = args.active_players == 2 and args.learner_seats == 1 and not args.mid_starts and not args.reverse
+        args.seat_flip = 0.5 if ok else 0.0
+        if not ok:
+            print("seat flip off: the learner is always the first player in this setup (D146)", flush=True)
     if args.reverse and args.opp_ramp:
         raise SystemExit("--reverse with --opp-ramp: a saved moment does not hold the slowed enemy's last decisions; not supported")
     if "self" in args.pool_ckpts and not (args.rollout_workers and args.workers > 1 and args.no_resume and not args.pool_live):
@@ -618,6 +625,7 @@ def main() -> None:
         spawn_jitter=args.spawn_jitter,
         no_slash=args.no_slash,
         seat_swap=args.seat_swap,
+        seat_flip=args.seat_flip,
         round_end_delay_s=args.round_end_delay,
         round_end_early=not args.full_round_end,
         mid_starts=args.mid_starts,

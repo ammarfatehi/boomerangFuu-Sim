@@ -147,6 +147,7 @@ class MickDriver:
         if env.zonenav is None or env.raw277 is None:
             raise ValueError("scripted pool seats need the env built with grid_feats + path_feats (zonenav, raw277)")
         self.bots: dict[tuple[int, int], MickBot] = {}
+        self.rivals: dict = {}  # (env, seat, kind) -> Rival
         self.mask = np.zeros((env.N, 6), dtype=bool)
         self._portal_cache: dict[tuple[str, int], list] = {}
         self._dyn = None
@@ -155,12 +156,14 @@ class MickDriver:
         self.rust = rust_bots(env)
         self.rust_mask = np.zeros((env.N, 6), dtype=bool)  # the seats of `mask` that the Rust copy plays
 
-    def _dyn_rows(self, e: int):
+    def _dyn_all(self, e: int):
         if self._dyn_tick != self._tick:
-            mw, _, pb = (np.asarray(x) for x in self.env.vec.get_map_dynamic())
-            self._dyn, self._dyn_tick = (mw, pb), self._tick
-        mw, pb = self._dyn
-        return mw[e], pb[e]
+            self._dyn, self._dyn_tick = tuple(np.asarray(x) for x in self.env.vec.get_map_dynamic()), self._tick
+        return tuple(x[e] for x in self._dyn)
+
+    def _dyn_rows(self, e: int):
+        mw, _, pb = self._dyn_all(e)
+        return mw, pb
 
     def new_round(self, e: int, s: int, kind: str | None = None) -> None:
         env = self.env
@@ -173,6 +176,14 @@ class MickDriver:
             self.mask[e, s] = True
             return
         mi = env.arena_infos[a]
+        if kind.startswith("r_"):  # D146: a submitted bot. Built once per seat, they are slow to load
+            from allen_bot.rival import Rival
+            bot = self.rivals.get((e, s, kind)) or self.rivals.setdefault((e, s, kind), Rival(kind, next(_seeds)))
+            bot._script_kind = kind
+            bot.start_round(mi, lambda e=e: self._dyn_all(e), flipped=bool(env.seat_flip[e]))
+            self.bots[(e, s)] = bot
+            self.mask[e, s] = True
+            return
         bot = self.bots.get((e, s))
         if bot is None or getattr(bot, "_script_kind", None) != kind:
             bot = SCRIPT_KINDS[kind]()

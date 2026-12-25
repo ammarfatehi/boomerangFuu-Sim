@@ -2,13 +2,14 @@
 and in the real tournament harness (`tournament.backends.SimBackend`, the code the event ran).
 
 Usage: python -m allen_bot.gate CKPT.pt OPP [--episodes 800] [--procs 8] [--greedy] [--tol 0.07]
-  OPP: mickbot | juker | another checkpoint (.pt). 1v1, maps from ALLEN_ARENAS.
+  OPP: mickbot | juker | rival:<owner> (D146) | another checkpoint (.pt). 1v1, maps from ALLEN_ARENAS.
 ALLEN_SD=1.5 in the environment: both sides start sudden death at 1.5 s (D145).
 Prints one JSON line per side and a verdict. Exit code 1 when the training env is not measuring the real game:
 win rate (overall, per half of the map, per map), draw rate or round length differ by more than a floor (`tol` for
 overall / halves) and by more than sampling noise. The halves are compared separately because an average can hide a one-sided error (D83: 49% vs 21%):
-the harness's seat 0 starts at spawn points 0/1 and seat 1 at 2/3; the training learner is always player 0, so it
-plays half its games with `seat_swap=0` (points 0/1) and half with `seat_swap=1` (points 2/3).
+the harness's seat 0 is player 0 from spawn points 0/1 and seat 1 is player 1 from 2/3; the training side plays half its
+games as each (`seat_flip`). Until D146 it only traded the spawn points and stayed player 0, which hid that nets are worse
+as player 1.
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ def _train_side(args):
     g, p = ckpt_has_grid(ck), ckpt_has_path(ck)
     sd = torch.load(ck, map_location="cpu", weights_only=True)
     env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2,
-                      oob_feats=True, grid_feats=g, path_feats=p, seat_swap=float(side),
+                      oob_feats=True, grid_feats=g, path_feats=p, seat_swap=0.0, seat_flip=float(side),
                       sd_curriculum=(1.0, float(os.environ["ALLEN_SD"]), float(os.environ["ALLEN_SD"])) if os.environ.get("ALLEN_SD") else None,
                       memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd), menu=ckpt_has_menu(sd))
     env.shaping_scale = 0.0
@@ -96,10 +97,15 @@ def _harness_side(args):
         elif opp == "juker":
             from allen_bot.juker import Juker
             _H["ob"] = Juker()
+        elif opp.startswith("rival:"):
+            from allen_bot.rival import load
+            _H["ob"] = load(opp[6:])
         else:
             _H["ob"] = AllenBotV2(weights_path=opp)  # pool nets act greedily in training too
     me, ob = _H["me"], _H["ob"]
-    me.seed, ob.seed = seed, seed + 101  # reset() at round start reseeds from this
+    me.seed = seed  # reset() at round start reseeds from this
+    if not opp.startswith("rival:"):
+        ob.seed = seed + 101
     seat = k % 2
     agents = [me, ob] if seat == 0 else [ob, me]
     r = be.play_round(agents, arena, seed)

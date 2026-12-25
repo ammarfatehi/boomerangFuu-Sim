@@ -71,6 +71,10 @@ def pool_member(ck: str, **kw):
         if ck[8:] not in NAMES:
             raise ValueError(f"unknown fighter {ck}; there are {', '.join(NAMES)}")
         return ScriptOpp(f"f_{ck[8:]}:1")
+    if ck.startswith("rival:"):  # D146: a submitted bot, for nets that are meant to be overfitted to it (allen_bot/rival.py)
+        from allen_bot.rival import entry
+        entry(ck[6:])
+        return ScriptOpp(f"r_{ck[6:]}:1")
     from allen_bot.policy import AllenPolicy
     styled = ck.startswith("style:")  # D133: a net that plays a new style every round (allen_bot/styles.py)
     from allen_bot.policy import ckpt_has_rec
