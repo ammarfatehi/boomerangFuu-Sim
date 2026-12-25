@@ -11,7 +11,7 @@ NEUTRAL = {"5. ENGAGE", "5. MOVE", "5. STANDOFF", "5. OUT OF DASH RANGE", "5. PO
 class X(MickBot):
     mode = "base"
     def reset(self, *a, **k):
-        super().reset(*a, **k); self.fired = 0; self.ph = 0; self.sgn = 1.; self.n = 0; self.last_thr = -9.
+        super().reset(*a, **k); self.fired = 0; self.ph = 0; self.pend = None; self.ex = np.zeros(2, np.float32); self.sgn = 1.; self.n = 0; self.last_thr = -9.
     def act(self, obs):
         m = self.mode; o = np.nan_to_num(np.asarray(obs, np.float32).reshape(-1))
         if self.ph:                                  # let go of the throw button: this throws
@@ -22,6 +22,10 @@ class X(MickBot):
             self.last_stick = self.aim.copy()
             return np.array([*self.aim, hold, 0, 0], np.float32)
         a = np.array(super().act(obs), np.float32); self.n += 1
+        if m == "aimdash":                           # D145: a dash leaves along the stick of the tick before, so point first, dash on the next tick
+            if self.pend is not None: a, self.pend = np.array([*self.pend, 0, 1, 0], np.float32), None
+            elif a[3] > .5 and float(_n(self.ex) @ _n(a[:2])) < .97: self.pend = a[:2].copy(); a[3] = a[4] = 0.; self.fired += 1
+            self.ex = a[:2].copy(); return a
         if m == "base" or o[19] < .5: return a
         w = self.why; rel = o[15:17] * self.size; d = float(np.linalg.norm(rel)); u = _n(rel); vel = o[17:19] * P_VEL
         me = self.center + o[:2] * self.size * .5; armed = o[6] > .5; perp = np.array([-u[1], u[0]], np.float32)

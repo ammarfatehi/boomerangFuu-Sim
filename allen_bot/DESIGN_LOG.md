@@ -1973,3 +1973,14 @@ So the menu nets are already the best endgame players we have, without any pract
 - Passes if the two SD nets average at least .05 above their starts and above the controls, and each beats its own start and its own control. Between .02 and .05, or one seed below: two more pairs, same bar. Otherwise dropped.
 - Not part of the bar: normal rounds (240) for the new simulator's baseline.
 - The endgame starts from the spawn points here, not from where 45 s of running away would leave the players. That gap is only tested once a runner exists.
+
+**Side check: scripts that aim one tick before they dash** (`mickcheese.py`, `aimdash`; two sets of 192 rounds a pairing on the newest simulator, seeds 8000000+ and 9300000+; tournament 96, seeds 9300000+):
+
+| mean of Ammar, Chiraag, Self-play A | as it is | aims first |
+|---|---|---|
+| **Juker**, newest | .52 / .52 | **.64 / .64** (Ammar .53 -> .79 and .52 -> .82, Chiraag .55 -> .63 and .53 -> .60, Self-play A no change) |
+| Juker, tournament simulator (dash follows the new stick there) | .54 | .50: not needed, no gain |
+| Mick, newest (first set only) | .37 | .35 |
+
+- So Juker's dodge dashes have been leaving the wrong way on the current game. Only for the newest simulator, and `juker.py` and its Rust copy are unchanged (they are the training opponent). Against Mick still .05.
+- The submitted bots were built for the tournament simulator too, so they may carry the same handicap here. ANALYSIS, not checked.
