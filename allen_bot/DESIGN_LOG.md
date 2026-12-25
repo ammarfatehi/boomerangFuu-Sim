@@ -2162,3 +2162,44 @@ The screen's +.029 was mostly luck (best of five). Wrong information is not what
 - **A press that fails is remembered by the game for .35 s** and swings by itself later: 47 of 48 such swings hit nothing. Fixed with `now` (press only when it goes off at once): against Ammar 45 -> 5 slashes into nothing.
 
 **Two new inputs (`--ready-inputs`, needs `--true-inputs`):** "a slash pressed now goes off now" and "a throw let go now flies". New to the net: the slash cooldown blocks throwing too. They sit where "fell" and "aimed" of three looks ago were (`features.READY_AT`), so the input width stays. Against the simulator's own state on 55,841 ticks: 1.1% of decisions wrong, one decision early or late at the end of the cooldown (falling not counted). Training and match bot: 23,862 decisions, 0 of 2,561 inputs differ. The nets rarely press too early (4% of their slashes fire without the button down).
+
+**What to do instead of swinging back** (`slashwhatif.py`; first version pressed dash and stick together, so every dash direction was the same one; fixed): against a dasher with a disc nothing is clearly better (122 moments: swing .32, best dodge .37, no slash .17). Against Chiraag every answer is under .22: the round is lost before that dash. Against a dasher without a disc (34) the swing buys nothing: .60, walking away .74.
+
+## D151 (2026-12-25): an input "if I slash right now it is a sure kill" (Allen)
+`surekill.py`: at moments within 5 units with a slash ready, rewind, aim one tick, slash, and let the enemy try 21 replies. Sure = he dies in all of them, I live, and he does not die without my slash. "Could add" = rounds with such a moment that were lost: the most that taking every one can win. 288 rounds each, the same rounds, a look every 4 ticks (so slightly low).
+
+| bot | won | sure kill, reply at once: could add | reply after .1 s: could add | slash pressed there |
+|---|---|---|---|---|
+| MickBot | .319 | .010 | .073 | .19 |
+| ML_s2 | .601 | .028 | .045 | .00 |
+| TF_s2 | .465 | .052 | .066 | .00 |
+
+- The strict version is not worth an input by itself: with a sure kill there, the round was mostly won anyway. The .1 s version is the one to build.
+- A slash goes where I face, not where I aim, whenever I cannot walk (during and just after a dash); a wall between us stops it. Both belong in the rule.
+- `mickcheese.py` does not know `mick:cd,...` and silently plays the plain MickBot; use `field_eval.py` for those.
+- **The rule by hand** (enemy not dashing or swinging, I face him, no wall, under 3 units): right 66%, finds 32%. **A small formula** (`killsense.py`, 18 numbers the bot sees or already works out; a wall between us = 0) does better. Fitted on rounds between our own bots it was right 74% on their unseen rounds but only 35% on Chiraag's, Ammar's and Self-play A's bots: ours are hardly ever near an enemy without a disc. Fitted on **random players** instead (`surekill.py rand`, `PLAIN=1`: until he answers he goes on as he was; 1,200 rounds, 3,599 kills):
+
+| above .5 | right | finds |
+|---|---|---|
+| random players, unseen rounds | 87% | 86% |
+| MickBot and TF_s2 against the field, never fitted | 74% | 70% |
+
+  The number is close to honest there: .55 -> .47, .76 -> .73, .93 -> .83. No round of a submitted bot is in the fit.
+- **Input `--kill-input`** (needs `--ready-inputs`): that chance, the best over the enemies, where "fell" two looks ago was (`features.KILL_AT`). Training and match bot: 23,811 decisions, all three new inputs on and in use, 0 of 2,561 differ.
+
+**Training test, bar written before it starts:** three pairs from scratch, 10M steps, recipe of D148, same code: `--true-inputs` (KC) against `--true-inputs --ready-inputs --kill-input` (KN). Score as in D148 (mean over Ammar, Chiraag, Self-play A, sampled, 480 rounds a pairing). In: +.03 or more on average and ahead in two of three. Level (-.02 to +.03): two more pairs. Below: out, and find out why. Also counted: how often each presses slash at a sure kill (today 0%).
+
+### D148, first three pairs: level so far
+TF .461 / .458 / .436 against TC .479 / .433 / .362: mean .452 against .425, **+.027**, ahead in two of three. The bar says +.03, so two more pairs (TF_s4, TF_s5, TC_s4, TC_s5) are running. Against Juker and MickBot it is the other way round (.632 against .646).
+
+### D150, MickBot: the slash fixes win
+All four shared parts + `now` (press slash only when it goes off at once) + `calm` (no swing at a dasher without a disc). The same 960 rounds a pairing; the old bot was replayed next to it and gave its old scores exactly.
+
+| against | old | parts + now | + calm |
+|---|---|---|---|
+| Ammar | .301 | .402 | .402 |
+| Chiraag | .362 | .366 | .367 |
+| Self-play A | .485 | .490 | .684 |
+| mean | .383 | .419 | **.484** |
+
+Over the bar (+.03). New rounds (seed 25000000) are running to confirm it.

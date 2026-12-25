@@ -165,17 +165,44 @@ def test_ready_inputs():
     assert (said != true).mean(0).max() < 0.08
 
 
+def test_kill_input():
+    """D151: the chance that a slash now kills: high next to somebody helpless, none through a wall, far off or without a disc."""
+    from allen_bot import killsense
+    from allen_bot.features import V2_OBS_DIM
+    fe = FeatureExtractor(1, oob=True, fix=True, ready=True, kill=True)
+    me, foe = np.zeros((1, 13), np.float32), np.zeros((1, 15), np.float32)
+    me[0, 4], me[0, 6] = 1, 1
+    foe[0, 4], foe[0, 5] = 1, 1
+    fe.can_slash = np.array([True])
+
+    class Wall:
+        def __init__(self, at):
+            self.at = at
+
+        def cast(self, rows, ox, oy, dx, dy, max_dist, radius):
+            return self.at < max_dist, np.full(len(ox), self.at, np.float32)
+
+    def now(d, wall=99.0, armed=1.0):
+        me[0, 6] = armed
+        track = np.array([[[0.9, 0.0, 0.0, 0.0]]], np.float32)  # he has just dashed
+        fe._kills(me, foe[None], np.array([[d]], np.float32), np.array([[[1.0, 0.0]]], np.float32), track, np.array([[True]]), Wall(wall), np.zeros((1, 2), np.float32))
+        return float(fe.kill_now[0])
+    assert V2_OBS_DIM == 269 and killsense.FILE.exists()
+    assert now(1.8) > 0.6 and np.allclose(fe.kill_dir, [[1, 0]])
+    assert now(1.8, wall=0.8) == 0 and now(6.0) == 0 and now(1.8, armed=0.0) == 0 and now(4.5) < now(1.8) - 0.25
+
+
 def test_flag_travels_and_pool_refuses():
     import torch
     from allen_bot.env import AllenVecEnv
-    from allen_bot.policy import AllenPolicy, arch_from_state_dict, ckpt_has_ready, ckpt_has_true
+    from allen_bot.policy import AllenPolicy, arch_from_state_dict, ckpt_has_kill, ckpt_has_ready, ckpt_has_true
     from allen_bot.snapshot import SnapshotPool
     env = AllenVecEnv(num_envs=2, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True,
-                      path_feats=True, recall_feats=True, menu=True, true_inputs=True, ready_inputs=True)
-    assert env.fe.fix is not None and env.fe.ready
-    p = AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, true=True, ready=True)
+                      path_feats=True, recall_feats=True, menu=True, true_inputs=True, ready_inputs=True, kill_input=True)
+    assert env.fe.fix is not None and env.fe.ready and env.fe.kill
+    p = AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, true=True, ready=True, kill=True)
     sd = p.actor_state_dict()
-    assert ckpt_has_true(sd) and arch_from_state_dict(sd)["true"] and ckpt_has_ready(sd) and arch_from_state_dict(sd)["ready"]
+    assert ckpt_has_true(sd) and arch_from_state_dict(sd)["true"] and ckpt_has_ready(sd) and arch_from_state_dict(sd)["ready"] and ckpt_has_kill(sd) and arch_from_state_dict(sd)["kill"]
     assert AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True).true
     with pytest.raises(NotImplementedError):
         SnapshotPool(None, "cpu").add_net(p)

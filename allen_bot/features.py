@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from allen_bot import killsense
 from allen_bot.aimbot import (
     B_VEL,
     LETHAL_SPEED,
@@ -55,6 +56,7 @@ SELF_RAW_W = 13
 READY_AT = (3 * SELF_RAW_W + 12, 3 * SELF_RAW_W + 7)  # D150: can slash now, can throw now, where "fell" and "aimed" three looks ago were (D147: hardly used)
 ENV_RAW_W = 36
 SELF_ENG_W = 14
+KILL_AT = 2 * SELF_RAW_W + 12  # D151: the chance that a slash now kills, where "fell" two looks ago was
 SELF_ENV_DIM = FRAME_STACK * SELF_RAW_W + ENV_RAW_W + SELF_ENG_W + SELF_PHYS_W  # 52 + 36 + 14 + 4 = 106
 
 OPP_BASE_W = 14
@@ -110,7 +112,7 @@ def oob_side_277(obs: np.ndarray) -> np.ndarray:
 class FeatureExtractor:
     """Stateful vectorized numpy feature extractor (M agents, works for M=1 in submission too)."""
 
-    def __init__(self, num_agents: int = 1, frame_stack: int = FRAME_STACK, frame_skip: int = 2, oob: bool = False, fix: bool = False, ready: bool = False) -> None:
+    def __init__(self, num_agents: int = 1, frame_stack: int = FRAME_STACK, frame_skip: int = 2, oob: bool = False, fix: bool = False, ready: bool = False, kill: bool = False) -> None:
         if frame_stack != FRAME_STACK:
             raise ValueError(f"FeatureExtractor expects frame_stack={FRAME_STACK}, got {frame_stack}")
         self.M = int(num_agents)
@@ -126,6 +128,10 @@ class FeatureExtractor:
         if ready and not fix:
             raise ValueError("ready inputs need the right cooldowns: fix=True")
         self.can_slash = self.can_throw = None
+        self.kill = bool(kill)  # D151: write kill_now into the inputs
+        if kill and not ready:
+            raise ValueError("the kill input needs ready=True")
+        self.want_kill, self.kill_now, self.kill_x = bool(kill), None, None  # want_kill: work it out even if it is not an input (sense.py)
         self.raw = None  # the raw obs the inputs were made from (with fix: the corrected one); the recall inputs read it too
         self.reset_all()
 
@@ -206,6 +212,24 @@ class FeatureExtractor:
         self.self_oob_dur[m] = OOB_DUR_S
         self.opp_oob_t[m] = 0.0
         self.opp_oob_dur[m] = OOB_DUR_S
+
+    def _kills(self, me, opp, dist, dirn, track, opp_alive, walls, me_world) -> None:
+        """D151: kill_now (M,) = the best chance over the enemies in reach; kill_x: the rows it was worked out for, for the fit."""
+        self.kill_now, self.kill_dir = np.zeros(self.M, np.float32), np.zeros((self.M, 2), np.float32)
+        m, k = np.nonzero(opp_alive & (dist < killsense.NEAR) & (self.can_slash & (me[:, 6] > 0.5))[:, None])
+        if m.size and me_world is not None and hasattr(walls, "cast"):  # a wall between us
+            d, u, o = dist[m, k], dirn[m, k], me_world[m]
+            hit, t = walls.cast(m, o[:, 0], o[:, 1], u[:, 0], u[:, 1], np.maximum(d - killsense.BODY, 1e-3).astype(np.float32), killsense.LINE_R)[:2]
+            free = ~(hit & (d > killsense.BODY))
+            m, k = m[free], k[free]
+        self.kill_x = None
+        if m.size:
+            x = killsense.inputs(dist[m, k], dirn[m, k], me[m], self.self_dash_cd[m], self.self_slash_elap[m], opp[m, k], track[m, k, 0], track[m, k, 1])
+            self.kill_x = m, k, x
+            if killsense.FILE.exists():
+                p = killsense.chance(x)
+                q = np.argsort(p, kind="stable")  # the best one is written last
+                self.kill_now[m[q]], self.kill_dir[m[q]] = p[q], dirn[m[q], k[q]]
 
     def _oob_tail(self, side: np.ndarray, opp_pid: np.ndarray, opp_alive: np.ndarray) -> np.ndarray:
         """side (M, 11) from `oob_side_277` -> tail (M, OOB_TAIL_DIM); advances the per-player OOB timers."""
@@ -493,6 +517,11 @@ class FeatureExtractor:
             ],
             axis=-1,
         )
+
+        if self.want_kill:
+            self._kills(me, opp_base, opp_dist_u, opp_dir, opp_track, opp_alive, arena_walls, me_world=None if arena_centers is None else arena_centers + me[:, 0:2] * wh * 0.5)
+            if self.kill:
+                self_env_out[:, KILL_AT] = self.kill_now
 
         opp_out = np.concatenate([opp_base, opp_eng, opp_track, opp_hist_prior], axis=-1)
         opp_out *= opp_alive[:, :, None]
