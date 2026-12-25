@@ -2117,7 +2117,7 @@ Every miss over 1 unit was sorted into "somebody did something later" (starts a 
 - **Recall was one decision late** in the disc paths: the recall tracker now runs before the discs are followed.
 - **Time on the way home** of a disc whose turn was not seen was worked out and never stored.
 - **The owner's dash** in the disc paths follows its real curve, not a straight line at even speed.
-- **A disc thrown while its owner is stunned** was called nobody's: 54 -> 6 of the discs in the check.
+- **A disc thrown while its owner is stunned** was called nobody's: 43 -> 6 sightings in the check.
 - **Enemy recall:** a pull of .03 counts (was .08): recalls .3 to .5 s old are seen 89% of the time (75%), with no more false alarms.
 
 | same 288 rounds, over 1 unit off | old | part 2 | now | of it unexplained |
