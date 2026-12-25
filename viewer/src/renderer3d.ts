@@ -1,11 +1,18 @@
 import * as THREE from 'three';
+import { keepProgramsOf, letGo } from './keepPrograms';
+import { getCharacterDef } from './characterCatalog';
+import { GameBook } from './gameBook';
+import { GameFx, loadGameFx, type FxHandle } from './gameFx';
+import { characterTextures, GameCharacter, loadGameCharacter, loadHat, setCharacterLights } from './gameCharacter';
 import { createDiscMesh, DISC_COLOR, DISC_PUBLIC, DiscFx, setDiscColor, SpinGlow } from './discLook';
 import { GameCamera } from './gameCamera';
 import * as propAnim from './anim/props';
 import { MovementAnimator } from './anim/movement';
 import { IDLE_STATE_SPEED, idleClipFor, sampleClip, walkClipFor } from './walkClip';
+import { loadGameLook, texturesLoading, UNDER_WATER, type GameLook } from './gameLook';
 import {
-  buildArena3D,
+  buildArena3D, getShapeCenterAndSize,
+  createBambooCluster3D,
   createFighterRig,
   createPowerupBookMesh,
   type FighterRig,
@@ -13,11 +20,17 @@ import {
 import { DeathEffects, applyFallPose, deathKindForCause, fallDy, resetFallPose } from './anim/deaths';
 import { applyCombatPose, trackCombat } from './anim/combat';
 import { updateVfx } from './anim/vfx';
+import { GameSound } from './gameSound';
+import { powerLook } from './gameUi';
 import {
   getCharacter,
   slotCharacterKey,
+  slotHat,
+  slotLook,
+  type ArenaShape,
   type ArenaData,
   type BoomerangSnapshot,
+  type DecoySnapshot,
   type FrameSnapshot,
   type PlayerSnapshot,
   type SimEvent,
@@ -78,14 +91,18 @@ interface BoomerangVisual {
   lastPuff: THREE.Vector3 | null;
   nextRetrieveRing: number;
   nextRetrieveGlow: number;
+  /** The game's own mesh and particle effects, once they are loaded. */
+  own?: { fx: GameFx; mat: THREE.ShaderMaterial; spin: FxHandle | null; trail: FxHandle | null; pull: FxHandle | null; float: FxHandle | null; aim: number; grey: boolean };
 }
 
 const WU_PER_PD = 1.7556;
 
 export interface RenderOptions {
   activePlayers?: number;
-  /** Round winner once the round has ended (plays the Hero victory clip). */
+  /** Who looks pleased: the round's winner, or the leader as the round starts. */
   winnerId?: number | null;
+  /** Seats that have not dropped in yet. */
+  hidden?: Set<number>;
 }
 
 /** Sudden-death rectangle if it has shrunk inside the arena bounds, else null. */
@@ -99,6 +116,39 @@ export function suddenDeathRect(
   const shrunk = lb[0] > b.min_x + eps || lb[1] > b.min_y + eps || lb[2] < b.max_x - eps || lb[3] < b.max_y - eps;
   return shrunk ? lb : null;
 }
+
+/** Decoys use the fighter rigs under id DECOY_ID + owner. */
+/** Unity AnimationCurves of the game as [time, value, slope in, slope out]. */
+type Curve = [number, number, number, number][];
+const LID_HOP: Curve = [[0, 0, 4.8618, 4.5743], [0.75, 0, -5.2464, 1.673], [0.93005, 0, -2.0265, 1.9345], [1, 0, -1.7973, -1.7973]];
+const LID_TURN: Curve = [[0, 0, 1.5377, 1.5377], [0.7493, 1.15218, 1.5377, -1.177], [0.93, 0.93949, -1.1867, 1.4469], [1, 1, 0, 0]];
+const BULL_HOP: Curve = [[0, 0, 3.4977, 3.4977], [0.5, 1.05, 0, 0], [1, 0, -3.7427, -3.7427]];
+const BULL_FLAT: Curve = [[0, 1, -1.1515, -1.1515], [0.2, 0.875, 0, 0], [0.6, 1.04, 0, 0], [1, 1, 0, 0]];
+const BULL_TALL: Curve = [[0, 1, 1.9351, 1.9351], [0.2, 1.185, 0, 0], [0.6, 0.97, 0, 0], [1, 1, 0, 0]];
+function curveAt(c: Curve, t: number): number {
+  if (t <= c[0][0]) return c[0][1];
+  const i = c.findIndex((k) => k[0] > t);
+  if (i < 0) return c[c.length - 1][1];
+  const [t0, v0, , m0] = c[i - 1];
+  const [t1, v1, m1] = c[i];
+  const d = t1 - t0;
+  const u = (t - t0) / d;
+  return (2 * u ** 3 - 3 * u * u + 1) * v0 + (u ** 3 - 2 * u * u + u) * d * m0 + (3 * u * u - 2 * u ** 3) * v1 + (u ** 3 - u * u) * d * m1;
+}
+const DECOY_ID = 100;
+
+/** A decoy drawn as its owner: same character, nothing else going on. */
+function decoyAsPlayer(d: DecoySnapshot, players: PlayerSnapshot[]): PlayerSnapshot {
+  const owner = players.find((p) => p.id === d.owner_id);
+  return {
+    id: DECOY_ID + d.owner_id, x: d.x, y: d.y, vx: d.vx, vy: d.vy, facing: d.facing, alive: true,
+    dashing: d.dashing, slashing: false, slash_timer: 0, falling: d.is_falling, fall_timer: d.fall_timer,
+    fall_duration: owner?.fall_duration, charging: false, charge_level: 0,
+    boomerangs_held: d.boomerangs_held, shield: false, powerups: [], kills: 0,
+  };
+}
+
+const WARM = 30; // layer for drawing single things ahead of time (see warmUp)
 
 export class ArenaRenderer3D {
   private canvas: HTMLCanvasElement;
@@ -121,17 +171,45 @@ export class ArenaRenderer3D {
   private movingWallMeshes: Map<number, THREE.Object3D> = new Map();
   private switchMeshes: THREE.Object3D[] = [];
   private teleportalMats: THREE.MeshStandardMaterial[] = [];
+  private rotatorPivots: THREE.Object3D[] = [];
+  private turnPivots: THREE.Object3D[] = [];
+  private floorPivots: THREE.Object3D[] = [];
+  private tilePivots: THREE.Object3D[] = [];
+  private trapPivots: THREE.Object3D[] = [];
+  private pathPivots: THREE.Object3D[] = [];
+  private sinkPivots: THREE.Object3D[] = [];
+  private manholePivots: THREE.Object3D[] = [];
+  private trapsNow: FrameSnapshot['trap_floors'];
+  /** Last phase and height of each tile, 'tile3' or 'trap3'. */
+  private tileWas = new Map<string, { phase: number; y: number; t: number }>();
+  private dips: { down: boolean; from: number; t: number; depth: number }[] = [];
+  private lids: { t0: number; axis: THREE.Vector3; from: THREE.Quaternion }[] = [];
+  private inHole = new Map<number, number>();
+  private bullJiggle = -9;
+  private disguises = new Map<number, THREE.Object3D>();
   /** Teleportal.Flash: both portals take the user's colour for 0.5 s after a teleport. */
   private portalFlash: { t0: number; color: THREE.Color } | null = null;
   private tpPrev = new Map<number, { x: number; y: number; alive: boolean }>();
   private tpPop = new Map<number, number>();
   private loadedArenaKey = '';
+  /** The map in the game's own meshes and colours, when this machine has them (gameLook.ts). */
+  /** The game's own particle effects (null = ours). `actorFx`: those a player carries around. */
+  private fx: GameFx | null = null;
+  private actorFx = new Map<number, { dash: FxHandle | null; feet: FxHandle | null; slide: FxHandle | null; right: FxHandle | null; left: FxHandle | null; dashing: boolean; slash: number; slashing: boolean; pushed: boolean; wet: boolean; slideWait: number; spawning: boolean }>();
+  private wallState: string[] = [];
+  private switchOn: boolean[] = [];
+  private switchBy: number[] = [];
+  /** The game's own characters per player (null = no game data for it, use our drawing). */
+  private gameChars = new Map<number, { key: string | number; char: GameCharacter | null; pending: boolean }>();
+  private look: GameLook | null = null;
+  private fill!: THREE.DirectionalLight;
 
   private fighters: Map<number, FighterRig> = new Map();
   private boomerangs: Map<number, BoomerangVisual> = new Map();
   private orbitRings: Map<number, OrbitRingVisual> = new Map();
-  private powerupBooks: Map<number, { mesh: THREE.Group; kind: string; spawnT: number }> = new Map();
-  private collectingBooks: { mesh: THREE.Group; spawnT: number; t: number }[] = [];
+  private powerupBooks: Map<number, { mesh: THREE.Group; own: GameBook | null; kind: string; spawnT: number }> = new Map();
+  private pickups: { x: number; y: number }[] = [];
+  private collectingBooks: { mesh: THREE.Group; own: GameBook | null; spawnT: number; t: number }[] = [];
   private vanishingDiscs: { vis: BoomerangVisual; t: number }[] = [];
   private discFx!: DiscFx;
   private boundaryAnim = propAnim.newBoundaryState();
@@ -156,6 +234,7 @@ export class ArenaRenderer3D {
 
   private shakeMagnitude = 0;
   private gameCam = new GameCamera();
+  readonly sound = new GameSound();
   private lastRenderMs = 0;
   private hitstopFrames = 0;
   private animTime = 0;
@@ -180,21 +259,26 @@ export class ArenaRenderer3D {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
+      stencil: true, // character silhouettes behind walls (gameCharacter.ts)
       alpha: false,
       powerPreference: 'high-performance',
     });
+    this.renderer.debug.checkShaderErrors = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV; // asking costs time
+    keepProgramsOf(this.renderer);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.localClippingEnabled = true; // sliced-death halves (anim/deaths.ts)
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoft no longer exists: three.js swaps it at the first picture, and all programs compiled until then are for nothing
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
+    this.scene.matrixAutoUpdate = false; // never moves; without this everything in it is worked out again every frame
     this.discFx = new DiscFx(this.scene);
     this.scene.background = new THREE.Color(0x99d668);
     this.scene.fog = new THREE.Fog(0x99d668, 75, 165);
 
+    this.sound.cues.character = (slot) => getCharacterDef(slotCharacterKey(slot)).id;
     this.camera = new THREE.PerspectiveCamera(38, 16 / 10, 0.5, 240);
     this.camera.position.copy(this.baseCamPos);
     this.camera.lookAt(this.baseCamLook);
@@ -218,6 +302,8 @@ export class ArenaRenderer3D {
     const fill = new THREE.DirectionalLight(0xe0f2fe, 0.35);
     fill.position.set(-18, 20, -18);
     this.scene.add(fill);
+    this.fill = fill;
+    for (const l of [this.hemiLight, this.dirLight, fill]) l.layers.enable(UNDER_WATER); // the same lights, the same programs
 
     // Seamless outer meadow / misty water plane (dynamically styled per arena biome)
     this.outerGroundMesh = new THREE.Mesh(
@@ -241,6 +327,7 @@ export class ArenaRenderer3D {
         transparent: true,
         opacity: 0.28,
         side: THREE.DoubleSide,
+        forceSinglePass: true, // flat, so one pass is enough
         depthWrite: false,
       }),
     );
@@ -254,6 +341,7 @@ export class ArenaRenderer3D {
         transparent: true,
         opacity: 0.9,
         side: THREE.DoubleSide,
+        forceSinglePass: true, // flat, so one pass is enough
         depthWrite: false,
       }),
     );
@@ -318,6 +406,7 @@ export class ArenaRenderer3D {
   }
 
   public resetEffects(): void {
+    this.sound.reset();
     for (const p of this.particles) this.vfxGroup.remove(p.mesh);
     this.deaths.reset();
     for (const s of this.shockwaves) this.vfxGroup.remove(s.mesh);
@@ -334,15 +423,16 @@ export class ArenaRenderer3D {
     }
     this.boomerangs.clear();
 
-    for (const bk of this.powerupBooks.values()) {
+    for (const bk of [...this.powerupBooks.values(), ...this.collectingBooks]) {
       this.scene.remove(bk.mesh);
+      bk.own?.dispose();
     }
     this.powerupBooks.clear();
-    for (const bk of this.collectingBooks) this.scene.remove(bk.mesh);
     this.collectingBooks.length = 0;
     for (const v of this.vanishingDiscs) this.disposeBoomerangVisual(v.vis);
     this.vanishingDiscs.length = 0;
     this.discFx.clear();
+    this.fx?.clear();
 
     for (const ring of this.orbitRings.values()) {
       this.scene.remove(ring.group);
@@ -356,6 +446,12 @@ export class ArenaRenderer3D {
     this.shakeMagnitude = 0;
     this.hitstopFrames = 0;
     this.lastTick = -1;
+  }
+
+  /** Once per drawn frame, also when nothing is drawn: `on` is whether play goes on. */
+  public updateSound(on: boolean): void {
+    this.sound.paused = !on;
+    this.sound.update(this.camera);
   }
 
   public isHitstopped(): boolean {
@@ -373,10 +469,11 @@ export class ArenaRenderer3D {
     const isNewTick = frame.tick !== this.lastTick;
     this.lastTick = frame.tick;
     if (!isNewTick) return;
+    this.sound.cues.tick(frame);
 
     // Spawn dash ghost afterimages
     for (const p of frame.players) {
-      if (p.alive && p.dashing && frame.tick % 2 === 0) {
+      if (!this.fx && p.alive && p.dashing && frame.tick % 2 === 0) {
         const theme = getCharacter(p.id);
         const mat = new THREE.MeshBasicMaterial({
           color: new THREE.Color(theme.accent),
@@ -397,24 +494,418 @@ export class ArenaRenderer3D {
       this.spawnEventVfx(ev);
     }
 
-    // Teleportal use: a living player jumping across the map in one tick (the sim has no event for it).
-    if (this.teleportalMats.length) {
-      for (const p of frame.players) {
-        const q = this.tpPrev.get(p.id);
-        if (q && q.alive && p.alive && Math.hypot(p.x - q.x, p.y - q.y) > 3) {
-          const col = getCharacter(p.id).accent;
-          for (const [x, y] of [[q.x, q.y], [p.x, p.y]]) {
-            this.spawnBurst(x, 0.7, -y, '#5ff3ff', 12, 3.2, false);
-            this.spawnBurst(x, 0.7, -y, col, 6, 2.4, false);
-            this.spawnShockwave(x, 0.06, -y, '#7df9ff', 1.8, 0.45);
-          }
-          this.portalFlash = { t0: this.animTime, color: new THREE.Color(col) };
-          this.tpPop.set(p.id, this.animTime);
+    // A living player jumping across the map in one tick (the sim has no event for it): through a portal, or
+    // to its disc with that power (Player.Teleport).
+    for (const p of frame.players) {
+      const q = this.tpPrev.get(p.id);
+      if (!q || !q.alive || !p.alive || Math.hypot(p.x - q.x, p.y - q.y) < 1.5 || p.manhole) continue;
+      const own = this.actorColor(p.id);
+      const col = getCharacter(p.id).accent;
+      const portal = this.portalNear(p.x, p.y, frame) && this.portalNear(q.x, q.y, frame);
+      if (portal) {
+        this.gameCam.shake(0.25, 0.1); // Actor.CheckTeleportal
+        this.look?.flashPortal(q.x, -q.y, own);
+        this.look?.flashPortal(p.x, -p.y, own);
+        this.portalFlash = { t0: this.animTime, color: new THREE.Color(col) };
+      } else if (this.fx) {
+        this.fx.play('Teleport', q.x, 0, -q.y, { color: own });
+        this.fx.play('TeleportExit', p.x, 0, -p.y, { color: own });
+      }
+      if (!this.fx) {
+        for (const [x, y] of [[q.x, q.y], [p.x, p.y]]) {
+          this.spawnBurst(x, 0.7, -y, '#5ff3ff', 12, 3.2, false);
+          this.spawnBurst(x, 0.7, -y, col, 6, 2.4, false);
+          this.spawnShockwave(x, 0.06, -y, '#7df9ff', 1.8, 0.45);
         }
       }
+      this.tpPop.set(p.id, this.animTime);
+      this.gameChars.get(p.id)?.char?.teleported();
     }
     this.tpPrev.clear();
     for (const p of frame.players) this.tpPrev.set(p.id, { x: p.x, y: p.y, alive: !!p.alive });
+  }
+
+  /** Unity's axes to the arena's (gameCharacter.ts), and whether falling here means off a roof or into clouds. */
+  private arenaId = '';
+  private mapTurn = 0;
+  private cliffMap = false;
+  private charLast = -1;
+  /** Character.Color, what the game tints a player's effects with. */
+  private actorColor(id: number): readonly number[] {
+    const own = this.gameChars.get(id)?.char?.color;
+    if (own) return [...own, 1];
+    const c = new THREE.Color(getCharacter(id % DECOY_ID).body).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+    return [c.r, c.g, c.b, 1];
+  }
+
+  private portals: { x: number; y: number }[] = [];
+  private portalNear(x: number, y: number, frame: FrameSnapshot): boolean {
+    return this.portals.some((q, i) => {
+      let [dx, dy] = [q.x - x, q.y - y];
+      const k = this.arenaNow?.turntables?.findIndex((t) => t.portals.includes(i)) ?? -1;
+      if (k >= 0 && frame.turntables) {
+        const t = this.arenaNow!.turntables![k];
+        const a = THREE.MathUtils.degToRad(frame.turntables[k] - t.angle_deg);
+        const [rx, ry] = [q.x - t.x, q.y - t.y];
+        [dx, dy] = [t.x + rx * Math.cos(a) - ry * Math.sin(a) - x, t.y + rx * Math.sin(a) + ry * Math.cos(a) - y];
+      }
+      return Math.hypot(dx, dy) < 2.5;
+    });
+  }
+
+  private wetFloors: readonly ArenaShape[] = [];
+  private floors: readonly ArenaShape[] = [];
+  private movingFloor = new Set<number>();
+  private onShapes(list: readonly ArenaShape[], x: number, y: number, skip?: Set<number>): boolean {
+    return list.some((s, i) => {
+      if (skip?.has(i)) return false;
+      if (s.type === 'circle') return Math.hypot(x - s.cx, y - s.cy) <= s.radius;
+      if (s.type === 'polygon') {
+        let inside = false;
+        const v = s.vertices;
+        for (let k = 0, j = v.length - 1; k < v.length; j = k++)
+          if (v[k].y > y !== v[j].y > y && x < ((v[j].x - v[k].x) * (y - v[k].y)) / (v[j].y - v[k].y) + v[k].x) inside = !inside;
+        return inside;
+      }
+      const [dx, dy, c, n] = [x - s.cx, y - s.cy, Math.cos(s.angle_rad), Math.sin(s.angle_rad)];
+      return Math.abs(dx * c + dy * n) <= s.half_w && Math.abs(-dx * n + dy * c) <= s.half_h;
+    });
+  }
+
+  /** Is there ground here right now, moving platforms and falling tiles included? */
+  private onFloor(x: number, y: number): boolean {
+    if (!this.floors.length || this.onShapes(this.floors, x, y, this.loose)) return true;
+    const a = this.arenaNow;
+    const under = (part: { x: number; y: number; floors?: number[] }, at: { x: number; y: number; angle?: number }): boolean => {
+      const [dx, dy, c, s] = [x - at.x, y - at.y, Math.cos(at.angle ?? 0), Math.sin(at.angle ?? 0)];
+      return this.onShapes((part.floors ?? []).map((i) => this.floors[i]).filter(Boolean), part.x + dx * c + dy * s, part.y - dx * s + dy * c);
+    };
+    return (a?.moving_floors ?? []).some((m, i) => under(m, this.floorsNow?.[i] ?? m)) ||
+      (a?.falling?.tiles ?? []).some((t, i) => (this.tilesNow?.[i]?.[0] ?? 0) < 2 && under(t, t)) ||
+      (a?.trap_floors ?? []).some((t, i) => [0, 1, 4].includes(this.trapsNow?.[i]?.[0] ?? 0) && this.onShapes([this.floors[t.floor]], x, y));
+  }
+  private arenaNow: ArenaData | null = null;
+  private floorsNow: FrameSnapshot['moving_floors'];
+  private tilesNow: FrameSnapshot['falling_tiles'];
+  private loose = new Set<number>();
+  private propGone = new Map<string, boolean>();
+
+  /** DestructableObstacle: planks and shards fly off along the blow. */
+  private breakProp(id: string, mesh: THREE.Object3D, frame: FrameSnapshot): void {
+    const p = mesh.getWorldPosition(new THREE.Vector3());
+    let push: [number, number] = [0, 0];
+    let best = 2.5;
+    for (const b of frame.boomerangs) {
+      const d = Math.hypot(b.x - p.x, b.y + p.z);
+      const v = Math.hypot(b.vx, b.vy);
+      if (d < best && v > 1) [best, push] = [d, [b.vx / v, b.vy / v]];
+    }
+    for (const q of frame.players) {
+      const d = Math.hypot(q.x - p.x, q.y + p.z);
+      if (q.alive && d < best && d > 1e-3) [best, push] = [d, [(p.x - q.x) / d, (-p.z - q.y) / d]];
+    }
+    const effect = this.look?.smash(id, push, {
+      floor: (x, y) => this.onFloor(x, y),
+      wall: (x, y) => this.onShapes(this.arenaNow?.solid_walls ?? [], x, y),
+      fell: (x, y) => {
+        this.fx?.play(this.cliffMap ? 'CloudPuffMini' : 'SplashMini', x, 0, -y);
+        this.sound.play(this.cliffMap ? 'environment/cloud_puff_mini' : 'environment/splash_small', { x, y });
+      },
+    });
+    if (effect) this.fx?.play(effect, p.x, 0, p.z);
+  }
+
+  /** ColorManager.GetDustColorAtPosition (a floor that is not a still one here is a moving one). */
+  private dustAt(x: number, y: number): readonly number[] {
+    const c = this.look?.colors ?? {};
+    const still = !this.floors.length || this.onShapes(this.floors, x, y, this.movingFloor);
+    return [...((still ? c.dustColor : c.movingPlatformColor) ?? [0.7, 0.7, 0.7]), 1];
+  }
+
+  /** Dash trail, footsteps, slash arcs, splashes: what Player and its animation events start. */
+  private actorEffects(p: PlayerSnapshot, dt: number): void {
+    const fx = this.fx;
+    if (!fx) return;
+    let a = this.actorFx.get(p.id);
+    if (!a) {
+      const color = this.actorColor(p.id);
+      const part = { part: true, start: false, scale: 1.33, color };
+      a = {
+        dash: fx.play('DashTrail', 0, 0, 0, part), feet: fx.play('Footstep', 0, 0, 0, { start: false, scale: 1.33, color: fx.palette.dust }),
+        slide: fx.play('Sliding', 0, 0, 0, { start: false, scale: 1.33, color: [...(this.look?.colors.slidingColor ?? [0.72, 0.92, 0.89]), 1] }),
+        right: fx.play('MeleeRightPFX', 0, 0, 0, { ...part, color: [color[0], color[1], color[2], 0.8] }),
+        left: fx.play('MeleeLeftPFX', 0, 0, 0, { ...part, color: [color[0], color[1], color[2], 0.8] }),
+        dashing: false, slash: 0, slashing: false, pushed: false, wet: false, slideWait: 0, spawning: false,
+      };
+      this.actorFx.set(p.id, a);
+    }
+    const angle = p.facing - this.mapTurn - Math.PI / 2;
+    for (const h of [a.dash, a.feet, a.slide, a.right, a.left]) {
+      if (!h) continue;
+      fx.move(h, p.x, 0, -p.y);
+      h.angle = angle;
+    }
+    if (a.dash && p.dashing !== a.dashing) {
+      if (p.dashing) a.dash.replay();
+      else a.dash.on = false;
+    }
+    // Actor.EmitFootstep: dust in the floor's own colour, or spray on a wet floor
+    const wet = this.onShapes(this.wetFloors, p.x, p.y);
+    const kick = (n: number, max: number): void => {
+      if (wet) return a!.slide?.emit(1);
+      a!.feet?.setColor(this.dustAt(p.x, p.y));
+      a!.feet?.emit(n, max);
+    };
+    if (p.alive && a.dashing && !p.dashing) kick(3, 2);
+    a.dashing = p.dashing;
+    const pushed = !!p.stunned;
+    if (pushed && !a.pushed) kick(3, 2);
+    a.pushed = pushed;
+    if (wet && p.alive && !p.dashing) {
+      const speed = Math.hypot(p.vx, p.vy) * WU_PER_PD;
+      a.slideWait -= dt;
+      if (!a.wet) a.slide?.emit(3);
+      else if (a.slideWait <= 0 && speed > 0.1) {
+        const along = (p.vx * Math.cos(p.facing) + p.vy * Math.sin(p.facing)) / Math.max(Math.hypot(p.vx, p.vy), 1e-6);
+        a.slide?.emit(1);
+        a.slideWait = Math.max(1 / (speed * 10 * Math.max(0.25, 1 - (along * 0.5 + 0.5))), 0.0166); // Actor.FixedUpdate
+      }
+    }
+    a.wet = wet;
+    const steps = this.gameChars.get(p.id)?.char?.takeSteps() ?? 0;
+    if (steps > 0 && p.alive && !p.dashing && !p.falling) {
+      kick(steps, 1);
+      this.sound.cues.footstep(p);
+    }
+    if (p.slashing && (!a.slashing || p.slash_timer > a.slash + 0.02) && !p.is_disarming) {
+      a.feet?.setColor(this.dustAt(p.x, p.y));
+      a.feet?.emit(3, 2); // Actor.Attack
+      (this.gameChars.get(p.id)?.char?.swing === -1 ? a.left : a.right)?.replay();
+    }
+    a.slashing = p.slashing;
+    a.slash = p.slash_timer;
+    if (p.spawning && !a.spawning) fx.play('SpawnBurst', p.x, 0, -p.y);
+    if (!p.spawning && a.spawning && p.alive) {
+      fx.play('GroundSlam', p.x, 0, -p.y, { color: this.actorColor(p.id) });
+      this.gameCam.shake(1.2, 0.2); // Player.SpawnIn
+    }
+    a.spawning = !!p.spawning;
+  }
+
+  private killGameChar(char: GameCharacter, vid: number, ev: SimEvent, killer?: FighterRig): void {
+    // OnDamageColliderTriggered: the blow travels from the disc (or the attacker) to the victim
+    let from: { x: number; y: number } | null = null;
+    if (ev.cause === 'boomerang') {
+      let best = 4;
+      for (const b of this.boomerangs.values()) {
+        const d = Math.hypot(ev.x - b.root.position.x, ev.y + b.root.position.z);
+        if (b.ownerId !== vid && d < best) [best, from] = [d, { x: ev.x - b.root.position.x, y: ev.y + b.root.position.z }];
+      }
+    }
+    if (!from && killer) from = { x: ev.x - killer.root.position.x, y: ev.y + killer.root.position.z };
+    const kind = ev.cause === 'explosion' || ev.cause === 'explosive' || ev.cause === 'fire' ? 'burnt'
+      : ev.cause === 'squished' || ev.cause === 'moving_wall' ? 'squished' : ev.cause === 'out_of_bounds' ? 'gone' : 'sliced';
+    char.die(kind, from, this.fighters.get(vid)?.root.rotation.y ?? 0, this.mapTurn);
+  }
+
+  /** Is the map still covered? Its match should wait (at most as long as `holdUntil` allows). */
+  public get covered(): boolean {
+    return this.holdUntil > 0;
+  }
+
+  /** A new map stays covered until its art is there (10 s at most), so that no half-loaded picture shows. */
+  private stillLoading(): boolean {
+    if (!this.holdUntil) return false;
+    const wait = this.lookPending || texturesLoading() || [...this.gameChars.values()].some((c) => c.pending);
+    if (wait && performance.now() < this.holdUntil) return true;
+    if (!this.compiled) {
+      this.compiled = 'busy';
+      const key = this.loadedArenaKey;
+      const done = (): void => { if (this.loadedArenaKey === key) this.compiled = 'done'; };
+      if (!this.keepers) this.setKeepers(new THREE.Group());
+      this.renderer.compileAsync(this.scene, this.camera).then(done, done); // side by side, while the page goes on
+      return true;
+    }
+    if (this.compiled === 'busy' && performance.now() < this.holdUntil) return true;
+    // every program and picture stops the page when it is first used: they are used here, a few at a time
+    this.warming ??= this.warmUp();
+    const until = performance.now() + (this.patient ? 5 : 60);
+    let step: IteratorResult<'wait' | void>;
+    do step = this.warming.next();
+    while (!step.done && step.value !== 'wait' && performance.now() < until);
+    if (step.done) {
+      this.warming = null;
+      this.holdUntil = 0;
+    }
+    return true;
+  }
+
+  /** Others are to play on this map: they get ready like the map did, bit by bit. */
+  public cover(): void {
+    this.holdUntil = performance.now() + 10000;
+    this.compiled = null;
+    this.warming = null;
+  }
+
+  /** The map gets ready behind the menu, which must stay smooth meanwhile. */
+  public patient = false;
+  private warming: Generator<'wait' | void> | null = null;
+
+  /** Uses all that the map and what can turn up in it will need, one thing per step. */
+  private *warmUp(): Generator<'wait' | void> {
+    const { renderer, scene, camera } = this;
+    if (!this.keepers) this.setKeepers(new THREE.Group());
+    const meshes: THREE.Mesh[] = [];
+    scene.traverse((o) => { if ((o as THREE.Mesh).isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) meshes.push(o as THREE.Mesh); });
+    const materials = (o: THREE.Mesh): THREE.Material[] => (Array.isArray(o.material) ? o.material : [o.material]);
+
+    const pictures = new Set<THREE.Texture>(characterTextures());
+    for (const o of meshes) for (const m of materials(o)) {
+      for (const v of [...Object.values(m), ...Object.values((m as THREE.ShaderMaterial).uniforms ?? {}).map((u) => u?.value)]) if (v instanceof THREE.Texture) pictures.add(v);
+    }
+    for (const t of pictures) {
+      if (!t.image || t.isRenderTargetTexture || (t as THREE.DepthTexture).isDepthTexture) continue;
+      renderer.initTexture(t);
+      yield;
+    }
+
+    /** Draws only these, though they or what they hang on may be hidden. */
+    const only = (list: THREE.Object3D[], draw: () => void): void => {
+      const hidden: THREE.Object3D[] = [];
+      for (const o of list) {
+        o.layers.enable(WARM);
+        for (let up: THREE.Object3D | null = o; up; up = up.parent) if (!up.visible) (up.visible = true), hidden.push(up);
+      }
+      const mask = camera.layers.mask;
+      camera.layers.set(WARM);
+      draw();
+      camera.layers.mask = mask;
+      for (const o of list) o.layers.disable(WARM);
+      for (const o of hidden) o.visible = false;
+    };
+    const inScene = (o: THREE.Object3D): boolean => {
+      for (let up: THREE.Object3D | null = o; up; up = up.parent) if (up === scene) return true;
+      return false;
+    };
+    const lights: THREE.Object3D[] = [];
+    scene.traverseVisible((o) => { if ((o as THREE.Light).isLight) lights.push(o); }); // others would make for other programs
+    const seen = new Set<unknown>();
+    /** The first with each material, one by one; then all with shapes that are new, in handfuls. */
+    const each = function* (list: THREE.Mesh[], of: (o: THREE.Mesh) => THREE.Material[], draw: () => void): Generator<void> {
+      const rest: THREE.Mesh[] = [];
+      for (const o of list) {
+        if (of(o).every((m) => seen.has(m))) {
+          if (!seen.has(o.geometry)) rest.push(o);
+          continue;
+        }
+        for (const m of of(o)) seen.add(m);
+        seen.add(o.geometry);
+        if (inScene(o)) only([...lights, o], draw);
+        yield;
+      }
+      for (let k = 0; k < rest.length; k += 12) {
+        only([...lights, ...rest.slice(k, k + 12).filter(inScene)], draw);
+        yield;
+      }
+    };
+    // what lies under water, or falls into it, is drawn into its depth picture too, which takes programs of its own
+    const wet = meshes.filter((o) => o.layers.isEnabled(UNDER_WATER));
+    for (const c of this.gameChars.values()) c.char?.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) wet.push(o as THREE.Mesh); });
+    const deep = !!this.look?.water.length;
+    if (deep) this.look!.drawDepth(renderer, scene, camera, () => {
+      const some = new THREE.Group();
+      some.traverse = (f) => wet.forEach(f);
+      renderer.compile(some, camera, scene);
+    });
+    // the graphics card's side builds them, all at once, while the page goes on
+    for (const from = performance.now(); performance.now() < from + 4000 && !renderer.info.programs!.every((p) => (p as unknown as { isReady(): boolean }).isReady());) yield 'wait';
+
+    yield* each(meshes, materials, () => renderer.render(scene, camera));
+    if (deep) {
+      seen.clear();
+      const depth = (): void => void this.look?.drawDepth(renderer, scene, camera, () => {
+        camera.layers.set(WARM);
+        renderer.render(scene, camera);
+      });
+      yield* each([...new Set(wet)], materials, depth);
+    }
+
+    // and once all together
+    this.keepers!.visible = true;
+    this.look?.drawDepth(renderer, scene, camera);
+    renderer.render(scene, camera);
+    this.keepers!.visible = false;
+  }
+
+  private compiled: 'busy' | 'done' | null = null;
+
+  /** Samples of the materials that come and go; as long as they exist their programs stay compiled. */
+  private setKeepers(fx: THREE.Group): void {
+    if (this.keepers) {
+      this.scene.remove(this.keepers);
+      this.keepers.traverse((o) => { if (o instanceof THREE.Mesh) { letGo(o.material as THREE.Material); o.geometry.dispose(); } });
+    }
+    const map = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    map.needsUpdate = true;
+    const flat = { transparent: true, depthWrite: false };
+    const kinds: THREE.Material[] = [
+      ...[true, false].flatMap((toneMapped) => [THREE.FrontSide, THREE.DoubleSide].flatMap((side) => [
+        new THREE.MeshBasicMaterial({ ...flat, side, toneMapped }),
+        new THREE.MeshBasicMaterial({ ...flat, side, toneMapped, map }),
+      ])),
+      new THREE.MeshBasicMaterial(),
+      new THREE.MeshStandardMaterial(),
+      new THREE.MeshStandardMaterial({ transparent: true }),
+      new THREE.MeshToonMaterial({ gradientMap: map }),
+    ];
+    for (const m of kinds) {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m);
+      mesh.scale.setScalar(1e-6);
+      mesh.frustumCulled = false;
+      fx.add(mesh);
+    }
+    fx.visible = false;
+    this.keepers = fx;
+    this.scene.add(fx);
+  }
+  private keepers: THREE.Group | null = null;
+  private holdUntil = 0;
+  private lookPending = false;
+
+  /** Draws `p` with the game's model if there is one. Returns false when our own rig has to do it. */
+  private poseGameChar(p: PlayerSnapshot, key: string | number, dt: number, show: boolean, winner: boolean): boolean {
+    let entry = this.gameChars.get(p.id);
+    const slot = p.id % DECOY_ID;
+    const look = slotLook(slot);
+    if (!entry || entry.key !== look) {
+      entry?.char?.dispose();
+      const made = { key: look, char: null as GameCharacter | null, pending: true };
+      entry = made;
+      this.gameChars.set(p.id, made);
+      void Promise.all([loadGameCharacter(getCharacterDef(key).id), loadHat(slotHat(slot))]).then(([pack, hat]) => {
+        made.pending = false;
+        if (!pack || this.gameChars.get(p.id) !== made) return;
+        made.char = new GameCharacter(pack, hat);
+        this.scene.add(made.char.root);
+      });
+    }
+    const c = entry.char;
+    if (!c) return false;
+    if (p.alive && c.dead) c.reset();
+    c.setVisible(show);
+    c.root.position.set(p.x, 0, -p.y);
+    c.update(p, { dt, winner, mapTurn: this.mapTurn, cliff: this.cliffMap });
+    return true;
+  }
+
+  /** How hard the disc nearest to an event was thrown, 0 to 1; 0 when no disc is near. */
+  private discPower(ev: SimEvent): number {
+    let [near, power] = [3, 0];
+    for (const b of this.boomerangs.values()) {
+      const d = Math.hypot(ev.x - b.root.position.x, ev.y + b.root.position.z);
+      if (d < near) [near, power] = [d, b.aimPower];
+    }
+    return power;
   }
 
   private spawnEventVfx(ev: SimEvent): void {
@@ -427,22 +918,37 @@ export class ArenaRenderer3D {
         const theme = getCharacter(vid);
         // Death by cause (anim/deaths.ts): blade -> sliced halves, explosion -> burnt face-plant.
         const kind = deathKindForCause(ev.cause);
+        this.gameCam.shake(0.4, 0.4); // Actor.Die, whatever the cause
         if (kind === 'fall') break; // the falling branch plays the Fall clip
+        const own = this.gameChars.get(vid)?.char;
         const killer = ev.killer_id != null && ev.killer_id !== vid ? this.fighters.get(ev.killer_id) : undefined;
-        this.deaths.spawn(kind, this.fighters.get(vid), wx, wz, killer ? { x: killer.root.position.x, z: killer.root.position.z } : undefined);
-        if (kind === 'burnt') {
-          this.gameCam.shake(0.4, 0.4); // Actor: player hit
-          break; // the explosion event brings its own burst
+        if (own) this.killGameChar(own, vid, ev, killer);
+        else this.deaths.spawn(kind, this.fighters.get(vid), wx, wz, killer ? { x: killer.root.position.x, z: killer.root.position.z } : undefined);
+        if (this.fx) {
+          const color = this.actorColor(vid);
+          if (ev.cause === 'fire') this.fx.play('FireBurst', wx, 0.5, wz);
+          else if (kind !== 'burnt') this.fx.play('Splatter', wx, 0, wz, { color });
+          if (ev.cause === 'out_of_bounds') this.fx.play('OOBBurst', wx, 0, wz, { color });
+          if (kind !== 'burnt') this.hitstopFrames = Math.max(this.hitstopFrames, 4);
+          break;
         }
+        if (kind === 'burnt') break; // the explosion event brings its own burst
         // real footage (real_disc_kill_sliced.mp4): ~30 chunks in the fighter's colours, spread wide
         this.spawnBurst(wx, 0.6, wz, theme.body, 20, 6.5, false);
         this.spawnBurst(wx, 0.6, wz, theme.accent, 10, 5.5, false);
         this.spawnShockwave(wx, 0.15, wz, theme.body, 2.8, 0.36);
-        this.gameCam.shake(0.4, 0.4); // Actor: player hit
         this.hitstopFrames = Math.max(this.hitstopFrames, 4);
         break;
       }
       case 'explosion': {
+        this.gameCam.explosion(ev.x, ev.y);
+        this.gameCam.shake(2, 0.75); // Explosion.Init
+        if (this.fx) {
+          this.fx.play('Explosion', wx, 0, wz);
+          this.fx.play('ExplosionDebris', wx, 0, wz);
+          this.hitstopFrames = Math.max(this.hitstopFrames, 4);
+          break;
+        }
         this.spawnBurst(wx, 0.55, wz, '#f97316', 28, 10.5, false);
         this.spawnBurst(wx, 0.55, wz, '#fef08a', 16, 7.5, false);
         // Expanding 3D blast sphere
@@ -459,28 +965,55 @@ export class ArenaRenderer3D {
         sphere.scale.setScalar(0.4);
         this.vfxGroup.add(sphere);
         this.shockwaves.push({ mesh: sphere, maxScale: 5.5, life: 0.42, maxLife: 0.42 });
-        this.gameCam.shake(1, 0.75); // Explosion (mid size)
         this.hitstopFrames = Math.max(this.hitstopFrames, 4);
         break;
       }
       case 'shield_break': {
+        if (this.discPower(ev) >= 1) this.gameCam.shake(0.25, 0.25); // Player.OnDamageColliderTriggered: only a full throw
+        if (this.fx) {
+          this.fx.play('ShieldPop', wx, 0, wz, { color: this.actorColor(ev.victim_id ?? 0) });
+          break;
+        }
         this.spawnBurst(wx, 0.6, wz, '#38bdf8', 18, 6.5, true);
         this.spawnShockwave(wx, 0.5, wz, '#7dd3fc', 2.2, 0.32);
-        this.gameCam.shake(0.4, 0.4);
         break;
       }
       case 'parry': {
         this.spawnBurst(wx, 0.6, wz, '#fef08a', 16, 7.5, true);
         this.spawnShockwave(wx, 0.5, wz, '#38bdf8', 2.0, 0.26);
-        this.gameCam.shake(0.25, 0.25); // Player: disc parried
+        if (this.discPower(ev) >= 1) this.gameCam.shake(1, 0.5); // Actor.OnMeleeColliderTriggered: disc blocked
+        else this.gameCam.shake(0.5, 1);
+        break;
+      }
+      case 'clash': {
+        this.discFx.ricochet(wx, 0.5, wz, getCharacter(ev.killer_id ?? 0).body, 90, 0, 1);
+        this.gameCam.shake(0.5, 0.4); // Player: blades meet
+        break;
+      }
+      case 'tram_hit': {
+        this.fx?.play('HitByObstacle', wx, 0, wz, { color: this.actorColor(ev.victim_id ?? 0) });
+        break;
+      }
+      case 'bull_hit': {
+        if (this.animTime - this.bullJiggle > 1) this.bullJiggle = this.animTime; // MovingObstacleBull.Jiggle
+        break;
+      }
+      case 'disarm': {
+        this.fx?.play('Disarm', wx, 0, wz, { color: this.actorColor(ev.killer_id ?? 0) });
         break;
       }
       case 'prop_break': {
+        if (this.look) break; // breakProp does it
         this.spawnBurst(wx, 0.5, wz, '#b45309', 14, 5.5, true);
         this.spawnBurst(wx, 0.5, wz, '#d97706', 8, 4.2, true);
         break;
       }
       case 'powerup_pickup': {
+        this.pickups.push(ev);
+        if (this.fx) {
+          this.fx.play('SparkleBurst', wx, 0, wz, { color: [...powerLook(ev.cause ?? '').color, 1] });
+          break;
+        }
         this.spawnBurst(wx, 0.6, wz, '#fde047', 12, 4.8, false);
         this.spawnShockwave(wx, 0.15, wz, '#fde047', 1.7, 0.28);
         break;
@@ -496,7 +1029,6 @@ export class ArenaRenderer3D {
         this.spawnBurst(wx, 0.65, wz, '#fde047', 12, 5.4, true);
         this.spawnShockwave(wx, 0.25, wz, '#fde047', 2.5, 0.34);
         this.spawnShockwave(wx, 0.35, wz, '#38bdf8', 3.4, 0.42);
-        this.gameCam.shake(0.22, 0.22);
         break;
       }
       case 'orbiter_launch': {
@@ -504,7 +1036,6 @@ export class ArenaRenderer3D {
         this.spawnBurst(wx, 0.58, wz, '#fde047', 16, 8.2, true);
         this.spawnBurst(wx, 0.58, wz, '#38bdf8', 8, 6.5, true);
         this.spawnShockwave(wx, 0.5, wz, '#fde047', 2.4, 0.28);
-        this.gameCam.shake(0.28, 0.24);
         break;
       }
       default:
@@ -569,6 +1100,7 @@ export class ArenaRenderer3D {
         transparent: true,
         opacity: 0.9,
         side: THREE.DoubleSide,
+        forceSinglePass: true, // flat, so one pass is enough
         depthWrite: false,
       }),
     );
@@ -610,6 +1142,8 @@ export class ArenaRenderer3D {
     }
 
     this.deaths.update(dt);
+    this.fx?.update(dt, this.camera);
+    this.look?.animate(dt, this.floorsNow);
 
     // Step shockwaves
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
@@ -664,15 +1198,159 @@ export class ArenaRenderer3D {
     }
   }
 
+  /**
+   * FallingFloor.Update and TrapFloor.Update: the tile shivers and lights up, drops out of sight with whatever
+   * stands on it, and a trap floor comes back up. `t`: seconds in this phase.
+   */
+  private poseTile(kind: 'tile' | 'trap', i: number, phase: number, t: number): void {
+    const pivot = (kind === 'tile' ? this.tilePivots : this.trapPivots)[i];
+    if (!pivot) return;
+    const key = `${kind}${i}`;
+    const was = this.tileWas.get(key);
+    if (!phase && !was) return; // most tiles, most of the time
+    const rest = (pivot.userData.rest ??= pivot.position.clone()) as THREE.Vector3;
+    const trap = kind === 'trap';
+    const ease = (k: number): number => Math.sin((Math.PI / 2) * Math.min(1, Math.max(0, k)));
+    const drop = (trap ? 5 : 6) / WU_PER_PD;
+    const [warn, fall] = trap ? [2.5, 1] : [2, 0.75];
+    let [y, glow, shake] = [0, 0, 0];
+    if (phase === 1) {
+      const k = Math.min(1, t / warn);
+      glow = trap ? k ** 3 : k;
+      shake = trap ? 0.25 * (0.25 + 0.75 * k) : 0.2;
+    } else if (phase === 2) [y, glow] = [-drop * ease(t / fall), 1];
+    else if (phase === 3) [y, glow] = [-drop, trap ? 1 - Math.min(1, t / 4) : 1];
+    else if (phase === 4) y = -drop * (1 - ease(t / 0.5));
+    // The game picks a new spot every 10 ms or so and is there the next frame
+    const jump = (): number => ((Math.random() * 2 - 1) * shake) / WU_PER_PD;
+    pivot.position.set(rest.x + jump(), rest.y + y, rest.z + jump());
+    pivot.visible = phase !== 3;
+    this.look?.flashTile(kind, i, glow * 0.5);
+    if (trap && was && phase === 2 && was.y > -1 / WU_PER_PD && y <= -1 / WU_PER_PD) {
+      const size = ['TileSplash', 'TileSplashMedium', 'TileSplashLarge'][this.arenaNow?.trap_floors?.[i]?.size ?? 0];
+      this.fx?.play(size, rest.x, 0, rest.z);
+    }
+    if (phase) this.tileWas.set(key, { phase, y, t });
+    else this.tileWas.delete(key);
+  }
+
+  /** A tram or cart where the sim has it; the bull also hops along (MovingObstacleBull). */
+  private posePath(i: number, m: { x: number; y: number; angle: number }): void {
+    const pivot = this.pathPivots[i];
+    if (!pivot) return;
+    pivot.position.set(m.x, 0, -m.y);
+    pivot.rotation.y = m.angle + ((pivot.userData.turn as number | undefined) ?? 0);
+    if (!this.arenaNow?.path_movers?.[i]?.bull) return;
+    const hop = (this.animTime * 3) % 1;
+    pivot.position.y = Math.max(0, curveAt(BULL_HOP, hop)) / WU_PER_PD;
+    const t = this.animTime - this.bullJiggle;
+    const [flat, tall] = t < 1 ? [curveAt(BULL_FLAT, t), curveAt(BULL_TALL, t)] : [1, 1];
+    pivot.scale.set(flat, tall, flat);
+  }
+
+  /** SinkWhenStoodOn: a gondola dips under whoever stands in it. */
+  private poseSinks(frame: FrameSnapshot): void {
+    this.arenaNow?.sink_floors?.forEach((s, i) => {
+      const pivot = this.sinkPivots[i];
+      if (!pivot) return;
+      const down = frame.players.some((p) => p.alive && !p.falling && !p.dashing && this.onShapes([this.floors[s.floor]], p.x, p.y));
+      const d = (this.dips[i] ??= { down: false, from: 0, t: -9, depth: 0 });
+      if (down !== d.down) this.dips[i] = { down, from: d.depth, t: this.animTime, depth: d.depth };
+      const now = this.dips[i];
+      const k = Math.min(1, (this.animTime - now.t) / (down ? s.down : s.up));
+      now.depth = now.from + ((down ? 1 : 0) - now.from) * Math.sin((Math.PI / 2) * k);
+      pivot.position.y = (-s.depth * now.depth) / WU_PER_PD;
+    });
+  }
+
+  /** Manhole.SpinCoroutine: the lid jumps up and turns over when someone goes in or comes out. */
+  private poseManholes(frame: FrameSnapshot): void {
+    for (const p of frame.players) {
+      const [way, , hole] = p.manhole ?? [0, 0, 0];
+      if (way && way !== this.inHole.get(p.id)) {
+        const at = this.arenaNow?.manholes?.[hole];
+        const lid = this.manholePivots[hole]?.userData.lid as THREE.Object3D | undefined;
+        // the axis lies across the way in, or out
+        const [dx, dy] = way === 1 && at ? [at.x - p.x, at.y - p.y] : [Math.cos(p.facing), Math.sin(p.facing)];
+        const l = Math.hypot(dx, dy) || 1;
+        if (lid) this.lids[hole] = { t0: this.animTime, axis: new THREE.Vector3(-dy / l, 0, -dx / l), from: lid.quaternion.clone() };
+        if (way === 2) this.fx?.play('ExitManhole', p.x, 0, -p.y, { color: this.actorColor(p.id) });
+      }
+      this.inHole.set(p.id, way);
+    }
+    this.lids.forEach((l, i) => {
+      const lid = this.manholePivots[i]?.userData.lid as THREE.Object3D | undefined;
+      if (!lid) return;
+      const k = Math.min(1, (this.animTime - l.t0) / 0.5);
+      lid.quaternion.setFromAxisAngle(l.axis, curveAt(LID_TURN, k) * Math.PI).multiply(l.from);
+      lid.position.y = (Math.max(0, curveAt(LID_HOP, k)) * 1.6) / WU_PER_PD;
+      if (k >= 1) delete this.lids[i];
+    });
+  }
+
+  /** A disguised player looks like the nearest crate or pot (Player.TurnOnDisguise picks nearby scenery). */
+  private showDisguise(p: PlayerSnapshot, on: boolean): void {
+    let g = this.disguises.get(p.id);
+    if (!on) {
+      if (g) this.scene.remove(g);
+      this.disguises.delete(p.id);
+      return;
+    }
+    if (!g) {
+      const at = new THREE.Vector3(p.x, 0, -p.y);
+      const pos = new THREE.Vector3();
+      let best: THREE.Object3D | null = null;
+      let bestD = Infinity;
+      for (const m of this.propMeshes.values()) {
+        const d = m.getWorldPosition(pos).distanceTo(at);
+        if (d < bestD) [best, bestD] = [m, d];
+      }
+      g = new THREE.Group();
+      const body = best ? (best as THREE.Object3D).clone() : createBambooCluster3D(0.6);
+      body.position.set(0, 0, 0);
+      body.visible = true;
+      g.add(body);
+      this.scene.add(g);
+      this.disguises.set(p.id, g);
+    }
+    g.position.set(p.x, 0, -p.y);
+  }
+
   private ensureArenaLoaded(arena: ArenaData): void {
     const key = `${arena.id}:${arena.biome ?? ''}:${arena.solid_walls.length}:${arena.breakable_props.length}:${arena.lethal_hazards.length}`;
     if (key === this.loadedArenaKey) return;
     this.loadedArenaKey = key;
+    this.mapTurn = (-(arena.box_rot_deg ?? 0) * Math.PI) / 180;
+    this.cliffMap = !!arena.lethal_hazards?.some((h) => h.kind === 'cliff') && !arena.lethal_hazards.some((h) => h.kind === 'water');
+    setCharacterLights(null);
+    this.arenaId = arena.id;
+    this.portals = (arena.teleportals ?? []).map(({ shape }) => {
+      const c = getShapeCenterAndSize(shape);
+      return { x: c.cx, y: c.cy };
+    });
+    this.wetFloors = arena.wet_floor_shapes ?? [];
+    this.floors = arena.floor_shapes ?? [];
+    this.arenaNow = arena;
+    this.sound.cues.setArena(arena);
+    this.propGone.clear();
+    this.loose = new Set([...(arena.moving_floors ?? []), ...(arena.falling?.tiles ?? [])].flatMap((m) => m.floors ?? []));
+    for (const t of arena.trap_floors ?? []) this.loose.add(t.floor);
+    this.movingFloor = new Set((arena.moving_floors ?? []).flatMap((m) => m.floors ?? []));
+    this.fx?.dispose();
+    this.fx = null;
+    this.actorFx.clear();
+    this.wallState = [];
+    this.switchOn = [];
 
     if (this.arenaGroup) {
       this.scene.remove(this.arenaGroup);
       this.arenaDispose?.();
     }
+    this.look = null;
+    this.fill.visible = true;
+    this.outerGroundMesh.visible = true;
+    this.dirLight.position.set(16, 38, 18);
+    this.dirLight.target.position.set(0, 0, 0);
     const built = buildArena3D(arena);
     this.arenaGroup = built.group;
     this.arenaDispose = built.dispose;
@@ -681,6 +1359,18 @@ export class ArenaRenderer3D {
     this.movingWallMeshes = built.movingWallMeshes;
     this.switchMeshes = built.switchMeshes;
     this.teleportalMats = built.teleportalMats;
+    this.rotatorPivots = built.rotatorPivots;
+    this.turnPivots = built.turnPivots;
+    this.floorPivots = built.floorPivots;
+    this.tilePivots = built.tilePivots;
+    this.trapPivots = built.trapPivots;
+    this.pathPivots = built.pathPivots;
+    [this.sinkPivots, this.manholePivots] = [[], []];
+    this.tileWas.clear();
+    [this.dips, this.lids] = [[], []];
+    this.inHole.clear();
+    for (const g of this.disguises.values()) this.scene.remove(g);
+    this.disguises.clear();
     this.scene.add(this.arenaGroup);
 
     // Apply biome-specific sky, fog, lighting, and seamless outer meadow / misty water / clouds
@@ -704,6 +1394,66 @@ export class ArenaRenderer3D {
     this.dirLight.shadow.camera.right = halfExt;
     this.dirLight.shadow.camera.top = halfExt;
     this.dirLight.shadow.camera.bottom = -halfExt;
+    this.dirLight.shadow.camera.updateProjectionMatrix();
+
+    this.holdUntil = performance.now() + 10000;
+    this.lookPending = true;
+    this.compiled = null;
+    this.warming = null;
+    void loadGameLook(arena).then((look) => {
+      if (!look && this.loadedArenaKey === key) this.lookPending = false;
+      if (!look) return;
+      if (this.loadedArenaKey !== key) look.dispose(); // the map changed while this one loaded
+      else this.useGameLook(look, halfExt);
+    });
+  }
+
+  /** Swap our drawing of the map for the game's. */
+  private useGameLook(look: GameLook, halfExt: number): void {
+    if (this.arenaGroup) this.scene.remove(this.arenaGroup);
+    this.arenaDispose?.();
+    this.look = look;
+    setCharacterLights(look.lights);
+    void loadGameFx().then((doc) => {
+      if (this.look === look) this.lookPending = false;
+      if (!doc || this.look !== look || this.fx) return;
+      const a1 = (c: readonly number[] | undefined): number[] => [...(c ?? [0.7, 0.7, 0.7]), 1];
+      this.fx = new GameFx(doc, look.toViewer, { dust: a1(look.colors.dustColor), water: a1(look.colors.waterColor) });
+      const warm = this.fx.warm();
+      if (this.fx.book) warm.add(...GameBook.samples(this.fx.book));
+      this.setKeepers(warm);
+      this.fx.addMap(this.arenaId);
+      this.scene.add(this.fx.group);
+    });
+    this.arenaGroup = look.group;
+    this.arenaDispose = look.dispose;
+    this.propMeshes = look.propMeshes;
+    this.movingWallMeshes = look.movingWallMeshes;
+    this.switchMeshes = look.switchMeshes;
+    this.rotatorPivots = look.rotatorPivots;
+    this.turnPivots = look.turnPivots;
+    this.floorPivots = look.floorPivots;
+    this.tilePivots = look.tilePivots;
+    this.trapPivots = look.trapPivots;
+    this.pathPivots = look.pathPivots;
+    this.sinkPivots = look.sinkPivots;
+    this.manholePivots = look.manholePivots;
+    this.waterMeshes = [];
+    this.teleportalMats = [];
+    this.scene.add(look.group);
+    this.scene.background = look.background;
+    this.scene.fog = null;
+    this.outerGroundMesh.visible = false;
+    this.fill.visible = false;
+    this.dirLight.target.position.set(0, 0, 0);
+    this.dirLight.position.copy(look.sunDir).multiplyScalar(-60);
+    this.dirLight.shadow.camera.near = 1;
+    this.dirLight.shadow.camera.far = 120;
+    this.dirLight.shadow.mapSize.set(4096, 4096);
+    this.dirLight.shadow.map?.dispose();
+    this.dirLight.shadow.map = null;
+    const s = halfExt + 6;
+    Object.assign(this.dirLight.shadow.camera, { left: -s, right: s, top: s, bottom: -s });
     this.dirLight.shadow.camera.updateProjectionMatrix();
   }
 
@@ -757,47 +1507,19 @@ export class ArenaRenderer3D {
     }
   }
 
-  // Round-end circle wipe (real game, captures/real_victory_pose.mp4): ~1.0 s after the win a
-  // circle closes onto the winner over ~0.5 s, then the screen goes dark.
-  private irisEl: HTMLDivElement | null = null;
-  private irisT0: number | null = null;
-  private updateIris(winnerId: number | null): void {
-    if (!this.irisEl) {
-      const el = document.createElement('div');
-      el.style.cssText = 'position:absolute;pointer-events:none;display:none;z-index:1;';
-      this.canvas.parentElement?.appendChild(el);
-      if (this.canvas.parentElement && getComputedStyle(this.canvas.parentElement).position === 'static')
-        this.canvas.parentElement.style.position = 'relative';
-      this.irisEl = el;
-    }
-    const el = this.irisEl;
-    const rig = winnerId != null ? this.fighters.get(winnerId) : undefined;
-    if (winnerId == null || !rig) {
-      this.irisT0 = null;
-      el.style.display = 'none';
-      return;
-    }
-    this.irisT0 ??= this.animTime;
-    const t = this.animTime - this.irisT0;
-    const u = Math.min(1, Math.max(0, (t - 1.0) / 0.5));
-    if (u <= 0) {
-      el.style.display = 'none';
-      return;
-    }
-    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-    const v = new THREE.Vector3();
-    rig.root.getWorldPosition(v);
-    v.project(this.camera);
-    const x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h;
-    // ease-in close, pausing briefly around the winner (~0.25 of the height) before going dark
-    const r0 = Math.hypot(w, h), rHold = 0.25 * h;
-    const r = u < 0.7 ? r0 + (rHold - r0) * (1 - Math.pow(1 - u / 0.7, 2)) : rHold * (1 - (u - 0.7) / 0.3);
-    el.style.display = 'block';
-    el.style.left = `${this.canvas.offsetLeft}px`;
-    el.style.top = `${this.canvas.offsetTop}px`;
-    el.style.width = `${w}px`;
-    el.style.height = `${h}px`;
-    el.style.background = `radial-gradient(circle at ${x}px ${y}px, transparent ${Math.max(0, r)}px, #2b2f3a ${Math.max(0, r) + 1}px)`;
+  /** While the game is paused the camera rests and stands back a little (UIMenuPause: 17.5 degrees for 16, in 0.15 s). */
+  public still = false;
+  private standBack = 0;
+
+  /** The round starts: the camera moves in from the whole map, as in the game. */
+  public openCamera(): void {
+    this.gameCam.open();
+  }
+
+  /** Where a point of the arena is on the canvas, in CSS pixels; `up` in the game's own units. */
+  public toScreen(x: number, y: number, up: number): { x: number; y: number } {
+    const v = new THREE.Vector3(x, up / WU_PER_PD, -y).project(this.camera);
+    return { x: (v.x * 0.5 + 0.5) * this.canvas.clientWidth, y: (-v.y * 0.5 + 0.5) * this.canvas.clientHeight };
   }
 
   public render(arena: ArenaData, frame: FrameSnapshot, opts: RenderOptions): void {
@@ -829,7 +1551,13 @@ export class ArenaRenderer3D {
         this.camera.updateProjectionMatrix();
         this.fitCamera(arena, width, height); // no fighters: frame the whole arena
       } else {
-        this.gameCam.update(arena, frame, opts.activePlayers ?? frame.players.length, this.camera, camDt);
+        this.gameCam.update(arena, frame, opts.activePlayers ?? frame.players.length, this.camera, this.still ? 0 : camDt);
+        const back = Math.min(1, Math.max(0, this.standBack + (this.still ? camDt : -camDt) / 0.15));
+        if (back !== this.standBack || this.camera.zoom !== 1) {
+          this.standBack = back;
+          this.camera.zoom = 1 / (1 + (back * (2 - back)) * (Math.tan((8.75 * Math.PI) / 180) / Math.tan((8 * Math.PI) / 180) - 1));
+          this.camera.updateProjectionMatrix();
+        }
       }
       // fog band follows the (much farther) game camera so the arena itself stays clear
       if (this.scene.fog instanceof THREE.Fog) {
@@ -842,19 +1570,62 @@ export class ArenaRenderer3D {
     const brokenSet = new Set(frame.broken_prop_ids);
 
     // 1. Update breakable prop visibility
+    this.look?.sways?.touch(frame);
+    [this.floorsNow, this.tilesNow, this.trapsNow] = [frame.moving_floors, frame.falling_tiles, frame.trap_floors];
     for (const [id, mesh] of this.propMeshes.entries()) {
-      mesh.visible = !brokenSet.has(id);
+      const gone = brokenSet.has(id);
+      const was = this.propGone.get(id);
+      if (gone && was === false) this.breakProp(id, mesh, frame);
+      if (!gone && was) this.look?.mend(id);
+      this.propGone.set(id, gone);
+      mesh.visible = !gone;
     }
 
     // 1b. Sliding walls follow the sim; switches sink while their cooldown runs (just hit).
     for (const mw of frame.moving_walls ?? []) {
       const mesh = this.movingWallMeshes.get(mw.wall_index);
       if (mesh) mesh.position.set(mw.x, mesh.position.y, -mw.y);
+      if (this.wallState[mw.wall_index] === 'Moving' && mw.state === 'Static') this.gameCam.shake(0.2, 0.25); // MovingObstacle
+      this.wallState[mw.wall_index] = mw.state ?? '';
     }
+    frame.rotators?.forEach((r, i) => {
+      const pivot = this.rotatorPivots[i];
+      if (pivot) pivot.rotation.y = r.angle;
+    });
+    frame.turntables?.forEach((deg, i) => {
+      const pivot = this.turnPivots[i];
+      if (pivot) pivot.rotation.y = THREE.MathUtils.degToRad(deg - (this.look ? 0 : this.arenaNow!.turntables![i].angle_deg));
+    });
+    frame.moving_floors?.forEach((f, i) => {
+      const pivot = this.floorPivots[i];
+      if (!pivot) return;
+      pivot.position.set(f.x, 0, -f.y);
+      pivot.rotation.y = f.angle;
+    });
+    frame.falling_tiles?.forEach(([phase, t], i) => this.poseTile('tile', i, phase, t));
+    frame.trap_floors?.forEach(([phase, t], i) => this.poseTile('trap', i, phase, t));
+    frame.path_movers?.forEach((m, i) => this.posePath(i, m));
+    this.poseSinks(frame);
+    this.poseManholes(frame);
     const cds = frame.switch_cooldowns ?? [];
     this.switchMeshes.forEach((sw, i) => {
       // Switch.cs: Animator "Activated" is true while cooldownTimer > 0 (0.5 s), the lever glows
       const on = (cds[i] ?? 0) > 0;
+      if (on && !this.switchOn[i]) {
+        this.gameCam.shake(0.2, 0.1); // Switch.Activate
+        const at = sw.getWorldPosition(new THREE.Vector3());
+        let best = Infinity;
+        for (const p of frame.players) {
+          // whoever stands or has a disc nearest to it
+          for (const q of [p, ...frame.boomerangs.filter((b) => b.owner_id === p.id)]) {
+            const d = Math.hypot(q.x - at.x, -q.y - at.z);
+            if (p.alive && d < best) [best, this.switchBy[i]] = [d, p.id];
+          }
+        }
+      }
+      this.switchOn[i] = on;
+      const by = this.actorColor(this.switchBy[i] ?? 0);
+      this.look?.poseSwitch(i, on, this.animTime, { r: by[0], g: by[1], b: by[2] });
       const pivot = sw.userData.pivot as THREE.Object3D | undefined;
       if (pivot) pivot.rotation.y += ((on ? -0.32 : 0.32) - pivot.rotation.y) * 0.35;
       const km = sw.userData.knobMat as THREE.MeshStandardMaterial | undefined;
@@ -862,25 +1633,30 @@ export class ArenaRenderer3D {
     });
 
     // 2. Update fighters
+    const charDt = this.charLast < 0 ? 0 : Math.max(0, Math.min(0.1, this.animTime - this.charLast));
+    this.charLast = this.animTime;
     const activeCount = opts.activePlayers ?? frame.players.length;
     const seenPlayers = new Set<number>();
-    for (const p of frame.players) {
+    const decoys = (frame.decoys ?? []).map((d) => decoyAsPlayer(d, frame.players));
+    for (const p of [...frame.players, ...decoys]) {
       seenPlayers.add(p.id);
       let rig = this.fighters.get(p.id);
-      const charKey = slotCharacterKey(p.id);
-      if (rig && rig.root.userData.slotCharKey !== undefined && rig.root.userData.slotCharKey !== charKey) {
+      const slot = p.id % DECOY_ID;
+      const charKey = slotCharacterKey(slot);
+      const look = slotLook(slot);
+      if (rig && rig.root.userData.slotCharKey !== undefined && rig.root.userData.slotCharKey !== look) {
         // the slot's character was changed (Bot Match picker): rebuild its model
         this.scene.remove(rig.root);
         this.fighters.delete(p.id);
         rig = undefined;
-      } else if (rig && rig.root.userData.slotCharKey === undefined && charKey !== p.id) {
+      } else if (rig && rig.root.userData.slotCharKey === undefined && charKey !== slot) {
         this.scene.remove(rig.root);
         this.fighters.delete(p.id);
         rig = undefined;
       }
       if (!rig) {
-        rig = createFighterRig(charKey);
-        rig.root.userData.slotCharKey = charKey;
+        rig = createFighterRig(charKey, { hatId: slotHat(slot) ?? 'none' });
+        rig.root.userData.slotCharKey = look;
         this.scene.add(rig.root);
         this.fighters.set(p.id, rig);
       }
@@ -890,7 +1666,21 @@ export class ArenaRenderer3D {
       const fallT0 = this.fallStartTime.get(p.id);
       const fallDur = p.fall_duration && p.fall_duration > 0 ? p.fall_duration : 0.7;
       const stillDropping = !!p.falling && (fallT0 === undefined || this.animTime - fallT0 < fallDur);
-      if (p.id >= activeCount || (!p.alive && !stillDropping)) {
+      // the game's own model, if there is one: it also plays its own deaths and leaves the body lying there
+      const dropped = !p.alive && !stillDropping;
+      const own = this.gameChars.get(p.id)?.char;
+      if (own && dropped && !own.dead) own.die('gone', null, p.facing, this.mapTurn);
+      const absent = slot >= activeCount || !!opts.hidden?.has(slot);
+      const isOwn = this.poseGameChar(p, charKey, charDt, !absent && !(p.disguised && !p.falling), opts.winnerId != null && opts.winnerId === p.id);
+      if (!absent && !p.disguised) this.actorEffects(p, charDt);
+      if (absent || dropped) {
+        rig.root.visible = false;
+        this.showDisguise(p, false);
+        continue;
+      }
+      const hidden = !!p.disguised && !p.falling;
+      this.showDisguise(p, hidden);
+      if (hidden) {
         rig.root.visible = false;
         continue;
       }
@@ -957,7 +1747,7 @@ export class ArenaRenderer3D {
 
       // Dash hop (game DashStart + DashEnd clips): applied by this.movement below.
       trackCombat(rig.root, p, this.animTime);
-      updateVfx(rig.root, p, this.animTime);
+      updateVfx(rig.root, p, this.animTime, !this.fx);
       if (!p.falling) {
         rig.bodyGroup.visible = true;
         resetFallPose(rig);
@@ -990,6 +1780,16 @@ export class ArenaRenderer3D {
           this.fallSplashed.add(p.id);
           const wx = p.x;
           const wz = -p.y;
+          this.sound.play(this.cliffMap ? 'environment/cloud_puff' : 'death/splash_medium', { x: p.x, y: p.y });
+          if (this.fx && this.cliffMap) {
+            this.fx.play('CloudPuff', wx, -8 / WU_PER_PD, wz, { color: [...(this.look?.colors.cloudColor ?? [1, 1, 1]), 1] });
+            continue;
+          }
+          if (this.fx) {
+            this.fx.play('Splash', wx, 0, wz);
+            this.fx.play('WaterBubbles', wx, 0, wz);
+            continue;
+          }
           this.spawnShockwave(wx, 0.05, wz, '#bae6fd', 1.6, 0.9);
           this.spawnShockwave(wx, 0.05, wz, '#e0f2fe', 2.4, 1.1);
           this.spawnBurst(wx, 0.3, wz, '#7dd3fc', 16, 4.5, true);
@@ -1008,6 +1808,10 @@ export class ArenaRenderer3D {
       });
 
       this.prevBodyY.set(p.id, rig.bodyGroup.position.y);
+      if (isOwn) {
+        rig.bodyGroup.removeFromParent(); // hidden is not enough: three.js still updates all its parts
+        if (rig.contactShadow) rig.contactShadow.visible = false;
+      } else if (!rig.bodyGroup.parent) rig.root.add(rig.bodyGroup);
 
       // Held boomerangs
       rig.heldRangs[0].visible = p.boomerangs_held >= 1;
@@ -1020,8 +1824,8 @@ export class ArenaRenderer3D {
       const SLASH_TOTAL = 0.5; // windup 0 + active 0.2 + recovery 0.3 (data/game_constants.json)
       const slashElapsed = p.slashing ? Math.max(0, SLASH_TOTAL - p.slash_timer) : Infinity;
       const u = slashElapsed / 0.17; // the PFX lifetime; claude_real2 slash_0 is gone by ~0.17 s
-      rig.slashMesh.visible = u < 1;
-      if (u < 1) {
+      rig.slashMesh.visible = u < 1 && !this.fx;
+      if (rig.slashMesh.visible) {
         const curve =
           u < 0.406 ? (u / 0.406) * 0.428 : u < 0.694 ? 0.428 - ((u - 0.406) / 0.288) * 0.002 : 0.426 + ((u - 0.694) / 0.306) * 0.574;
         const frame = Math.min(7, Math.floor(curve * 7));
@@ -1065,6 +1869,7 @@ export class ArenaRenderer3D {
     for (const [id, rig] of this.fighters.entries()) {
       if (!seenPlayers.has(id)) rig.root.visible = false;
     }
+    for (const [id, e] of this.gameChars) if (!seenPlayers.has(id)) e.char?.setVisible(false);
 
     // 3. Update boomerangs, velocity arc trails, & owner ground orbit-charge rings
     this.syncBoomerangs(frame.boomerangs, frame.players);
@@ -1075,29 +1880,50 @@ export class ArenaRenderer3D {
     this.propAnimLast = this.animTime;
     const seenBooks = new Set<number>();
     for (const bk of frame.powerups) {
+      if (bk.collected) continue;
       seenBooks.add(bk.id);
       let entry = this.powerupBooks.get(bk.id);
-      if (!entry || entry.kind !== bk.kind) {
-        if (entry) this.scene.remove(entry.mesh);
-        const mesh = createPowerupBookMesh(bk.kind);
+      const shape = this.fx?.book;
+      if (!entry || entry.kind !== bk.kind || (shape && entry.own?.fx !== this.fx)) {
+        if (entry) {
+          this.scene.remove(entry.mesh);
+          entry.own?.dispose();
+        }
+        const own = shape ? new GameBook(shape, this.fx!, bk.x, bk.y) : null;
+        const mesh = own?.root ?? createPowerupBookMesh(bk.kind);
         this.scene.add(mesh);
-        entry = { mesh, kind: bk.kind, spawnT: this.animTime };
+        entry = { mesh, own, kind: bk.kind, spawnT: entry?.spawnT ?? this.animTime };
         this.powerupBooks.set(bk.id, entry);
+      }
+      if (entry.own) {
+        entry.own.move(bk.x, bk.y);
+        entry.own.pose(this.animTime - entry.spawnT);
+        continue;
       }
       entry.mesh.position.set(bk.x, 0, -bk.y);
       propAnim.animateBook(entry.mesh, this.animTime - entry.spawnT);
     }
     for (const [id, entry] of [...this.powerupBooks.entries()]) {
       if (!seenBooks.has(id)) {
-        this.collectingBooks.push({ mesh: entry.mesh, spawnT: entry.spawnT, t: 0 });
         this.powerupBooks.delete(id);
+        const [x, y] = entry.own ? entry.own.at : [0, 0];
+        if (entry.own && !this.pickups.some((p) => Math.hypot(p.x - x, p.y - y) < 4)) {
+          // fell in, left the map, blown up or run over by a wall: gone in the same blue burst whatever is in it
+          this.fx?.play('SparkleBurst', x, 0, -y, { color: [0.1, 0.7318, 1, 1] });
+          this.scene.remove(entry.mesh);
+          entry.own.dispose();
+          continue;
+        }
+        this.collectingBooks.push({ mesh: entry.mesh, own: entry.own, spawnT: entry.spawnT, t: 0 });
       }
     }
+    this.pickups.length = 0;
     for (let i = this.collectingBooks.length - 1; i >= 0; i--) {
       const cb = this.collectingBooks[i];
       cb.t += propDt;
-      if (propAnim.animateBook(cb.mesh, this.animTime - cb.spawnT, cb.t)) {
+      if (cb.own ? cb.own.pose(this.animTime - cb.spawnT, cb.t) : propAnim.animateBook(cb.mesh, this.animTime - cb.spawnT, cb.t)) {
         this.scene.remove(cb.mesh);
+        cb.own?.dispose();
         this.collectingBooks.splice(i, 1);
       }
     }
@@ -1144,8 +1970,28 @@ export class ArenaRenderer3D {
       this.suddenDeathGroup.visible = false;
     }
 
-    this.renderer.render(this.scene, this.camera);
-    this.updateIris(opts.winnerId ?? null);
+    if (this.look) {
+      this.suddenDeathRectFloor.visible = false; // the game's dashed line stands in for it
+      const b = sdRect ?? [arena.bounds.min_x, arena.bounds.min_y, arena.bounds.max_x, arena.bounds.max_y];
+      let alert: 0 | 1 | 2 = 0;
+      for (const p of frame.players) {
+        if (!p.alive || p.id >= activeCount) continue;
+        const d = Math.min(p.x - b[0], b[2] - p.x, p.y - b[1], b[3] - p.y);
+        if (d < 0) alert = 2;
+        else if (d < 2.3 && alert < 1) alert = 1; // LevelManager.IsCloseToBoundaryEdge
+      }
+      this.look.poseBoundary(boundary && sdRect ? sdRect : null, alert, propDt);
+    }
+    const covered = this.stillLoading();
+    const placed = !covered && (this.look?.drawDepth(this.renderer, this.scene, this.camera) ?? false);
+    if (covered) {
+      this.renderer.setClearColor(0x2c333b); // the colour of the game's own wipe between maps
+      this.renderer.clear();
+    } else {
+      this.scene.matrixWorldAutoUpdate = !placed; // drawDepth has just done it
+      this.renderer.render(this.scene, this.camera);
+      this.scene.matrixWorldAutoUpdate = true;
+    }
   }
 
   private updateRibbonGeometry(mesh: THREE.Mesh, pts: THREE.Vector3[], maxHalfW: number): void {
@@ -1211,6 +2057,7 @@ export class ArenaRenderer3D {
             transparent: true,
             opacity: 0.92,
             side: THREE.DoubleSide,
+            forceSinglePass: true, // flat, so one pass is enough
             depthWrite: false,
           }),
         );
@@ -1226,6 +2073,7 @@ export class ArenaRenderer3D {
             transparent: true,
             opacity: 0.9,
             side: THREE.DoubleSide,
+            forceSinglePass: true, // flat, so one pass is enough
             depthWrite: false,
           }),
         );
@@ -1239,6 +2087,7 @@ export class ArenaRenderer3D {
             transparent: true,
             opacity: 0.45,
             side: THREE.DoubleSide,
+            forceSinglePass: true, // flat, so one pass is enough
             depthWrite: false,
           }),
         );
@@ -1269,6 +2118,7 @@ export class ArenaRenderer3D {
         this.boomerangs.set(b.id, vis);
       }
 
+      if (this.fx && !b.explosive && vis.own?.fx !== this.fx) this.dressDisc(vis);
       const speed = Math.hypot(b.vx, b.vy);
       const speedWu = speed * WU_PER_PD;
       const prevSpeed = Math.hypot(vis.prevVx, vis.prevVy);
@@ -1286,7 +2136,8 @@ export class ArenaRenderer3D {
         const dot = (b.vx * vis.prevVx + b.vy * vis.prevVy) / (speed * prevSpeed);
         if (dot < 0.25) {
           const nx = b.vx / speed - vis.prevVx / prevSpeed, nz = -(b.vy / speed - vis.prevVy / prevSpeed);
-          this.discFx.ricochet(b.x, vis.root.position.y, -b.y, vis.hex, prevSpeed * WU_PER_PD, nx, nz);
+          if (this.fx && vis.own) this.sparks(vis, b.x, -b.y, prevSpeed * WU_PER_PD, nx, nz);
+          else this.discFx.ricochet(b.x, vis.root.position.y, -b.y, vis.hex, prevSpeed * WU_PER_PD, nx, nz);
         }
       }
       vis.prevVx = b.vx;
@@ -1300,8 +2151,9 @@ export class ArenaRenderer3D {
           vis.root.userData.ownerDeadT ??= this.animTime;
           if (this.animTime - vis.root.userData.ownerDeadT >= 1.0 && isDropped) {
             vis.isPublic = true;
-            setDiscColor(vis.bladeMesh, DISC_PUBLIC);
-            this.discFx.goPublic(vis.root.position.x, vis.root.position.y, vis.root.position.z);
+            if (vis.own) this.fx?.play('DiscSpawn', vis.root.position.x, 0, vis.root.position.z, { color: [0.1, 0.1, 0.1, 1] });
+            else setDiscColor(vis.bladeMesh, DISC_PUBLIC);
+            if (!vis.own) this.discFx.goPublic(vis.root.position.x, vis.root.position.y, vis.root.position.z);
           }
         } else vis.root.userData.ownerDeadT = undefined;
       }
@@ -1310,12 +2162,14 @@ export class ArenaRenderer3D {
       const spinSpeed = propAnim.discSpinSpeed(isDropped, vis.aimPower, speedWu, 45 * (1 + 0.5 * vis.aimPower));
       propAnim.animateDisc(vis.root, vis.blade, discSt, b.x, -b.y, isDropped, this.animTime, spinSpeed);
 
+      if (vis.own) this.discEffects(vis, b, isDropped, !!(owner?.retrieving && owner.alive && !vis.isPublic));
+
       // pfx_DiscSpin while thrown or returning; off once dropped
-      vis.spinGlow.group.visible = !isDropped && !b.explosive;
+      vis.spinGlow.group.visible = !isDropped && !b.explosive && !vis.own;
       if (vis.spinGlow.group.visible) vis.spinGlow.update(this.animTime, vis.hex, vis.aimPower);
 
       // DiscTrail: a darker shadow-like smear on the floor along the flight path
-      if (!isDropped && !b.explosive && speed > 1.2) {
+      if (!vis.own && !isDropped && !b.explosive && speed > 1.2) {
         const spacing = 0.18;
         const p = vis.root.position;
         if (!vis.lastPuff || vis.lastPuff.distanceTo(p) >= spacing) {
@@ -1325,7 +2179,7 @@ export class ArenaRenderer3D {
       } else vis.lastPuff = null;
 
       // RetrievePFX while the owner pulls its discs back
-      if (owner?.retrieving && owner.alive && !vis.isPublic) {
+      if (!vis.own && owner?.retrieving && owner.alive && !vis.isPublic) {
         if (this.animTime >= vis.nextRetrieveRing) {
           this.discFx.retrieveRing(vis.root, vis.hex);
           vis.nextRetrieveRing = this.animTime + 0.4;
@@ -1383,6 +2237,7 @@ export class ArenaRenderer3D {
     for (const [id, vis] of [...this.boomerangs.entries()]) {
       if (!activeIds.has(id)) {
         this.boomerangs.delete(id);
+        this.undressDisc(vis);
         // Caught: the disc goes straight into the owner's hand (no vanish anim). The sim's
         // pickup radius is ~1.24 Unity units; allow a little slack for one tick of travel.
         const owner = players.find((p) => p.id === vis.ownerId);
@@ -1436,6 +2291,7 @@ export class ArenaRenderer3D {
             transparent: true,
             opacity: 0.22,
             side: THREE.DoubleSide,
+            forceSinglePass: true, // flat, so one pass is enough
             depthWrite: false,
           }),
         );
@@ -1450,6 +2306,7 @@ export class ArenaRenderer3D {
             transparent: true,
             opacity: 0.9,
             side: THREE.DoubleSide,
+            forceSinglePass: true, // flat, so one pass is enough
             depthWrite: false,
           }),
         );
@@ -1498,6 +2355,93 @@ export class ArenaRenderer3D {
         vis.group.visible = false;
       }
     }
+  }
+
+  /** Gives a disc the game's mesh and its own effects (Disc.prefab, Disc.cs). */
+  private dressDisc(vis: BoomerangVisual): void {
+    const char = this.gameChars.get(vis.ownerId % DECOY_ID)?.char;
+    const geo = char && this.fx?.discGeometry();
+    if (!this.fx || !char || !geo) return;
+    this.undressDisc(vis);
+    vis.blade.remove(vis.bladeMesh);
+    const mat = char.discMaterial();
+    vis.bladeMesh = new THREE.Mesh(geo, mat);
+    vis.bladeMesh.castShadow = true;
+    vis.blade.add(vis.bladeMesh);
+    const [r, g, b] = char.discColor;
+    const color = [r, g, b, 1];
+    const hidden = { start: false, color } as const;
+    vis.own = {
+      fx: this.fx, mat, aim: -1, grey: false,
+      spin: this.fx.play('Disc_pfx_DiscSpin', 0, 0, 0, { ...hidden, part: true }),
+      trail: this.fx.play('DiscTrail', 0, 0, 0, hidden),
+      pull: this.fx.play('Disc_RetrievePFX', 0, 0, 0, { ...hidden, part: true }),
+      float: null,
+    };
+  }
+
+  private undressDisc(vis: BoomerangVisual): void {
+    const o = vis.own;
+    if (!o) return;
+    for (const h of [o.spin, o.trail, o.pull, o.float]) o.fx.drop(h);
+    for (const h of [o.spin, o.pull]) h?.emitters.forEach((e) => (e.parts.length = 0)); // these sit on the disc itself
+    vis.own = undefined;
+  }
+
+  private discEffects(vis: BoomerangVisual, b: BoomerangSnapshot, dropped: boolean, pulled: boolean): void {
+    const o = vis.own;
+    if (!o) return;
+    const { x, y, z } = vis.root.position;
+    vis.blade.scale.setScalar(1);
+    const low = y - 0.55 / WU_PER_PD; // the mesh hangs 0.55 above the object it belongs to
+    const c = vis.isPublic ? [0.7, 0.7, 0.7] : (o.mat.uniforms.color.value as THREE.Vector4).toArray();
+    if (vis.isPublic && !o.grey) {
+      o.grey = true;
+      (o.mat.uniforms.color.value as THREE.Vector4).set(0.7, 0.7, 0.7, 1); // Disc.discColorPublic
+    }
+    if (o.aim !== vis.aimPower) { // Disc.SetDiscColors
+      o.aim = vis.aimPower;
+      o.spin?.setColor([c[0], c[1], c[2], Math.min(1, o.aim) * 0.5 + 0.1]);
+      o.trail?.setColor([c[0], c[1], c[2], o.aim >= 1 ? 0.55 : 0.15]);
+      o.pull?.setColor([c[0], c[1], c[2], 1], false);
+    }
+    const flying = !dropped;
+    if (o.spin) {
+      o.fx.move(o.spin, x, low, z);
+      o.spin.on = flying;
+      if (!flying) o.spin.emitters.forEach((e) => (e.parts.length = 0)); // SetActive(false)
+    }
+    if (o.trail) {
+      o.fx.move(o.trail, x, low + 0.4 / WU_PER_PD, z);
+      if (!flying) o.trail.emitters.forEach((e) => (e.last = null));
+      o.trail.on = flying;
+    }
+    if (o.pull) {
+      o.fx.move(o.pull, x, low, z);
+      o.pull.on = pulled;
+      if (!pulled) o.pull.emitters.forEach((e) => (e.parts.length = 0));
+    }
+    const wet = dropped && !this.onFloor(b.x, b.y); // Disc.IsDroppedInHazard
+    if (wet && !o.float) {
+      const tint = this.look?.colors[this.cliffMap ? 'cloudColor' : 'waterColor'];
+      o.float = o.fx.play(this.cliffMap ? 'DiscFloatingOnClouds' : 'DiscFloatingOnWater', x, 0, z, tint ? { color: [...tint, 1] } : {});
+    } else if (!wet && o.float) {
+      o.fx.drop(o.float);
+      o.float = null;
+    }
+  }
+
+  /** VFXRico.Emit: sparks off a wall in the disc's colour, more the faster it was. */
+  private sparks(vis: BoomerangVisual, x: number, z: number, speed: number, nx: number, nz: number): void {
+    const s = Math.min(speed, 80);
+    if (!this.fx || !vis.own || s < 20) return;
+    const c = (vis.own.mat.uniforms.color.value as THREE.Vector4).toArray();
+    const h = this.fx.play('VFXRico', x, 0.05 / WU_PER_PD, z, { start: false, angle: this.fx.angleOf(nx, nz), color: c });
+    if (!h) return;
+    h.setColor(c);
+    h.place();
+    h.emitters[1]?.emit(Math.round(12 * (1 - Math.cos((s / 90) * (Math.PI / 2))))); // Easing.EaseIn
+    this.fx.drop(h);
   }
 
   private disposeBoomerangVisual(vis: BoomerangVisual): void {

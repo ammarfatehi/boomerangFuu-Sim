@@ -16,345 +16,537 @@
   "solid_walls": [
     {
       "type": "circle",
-      "cx": -0.149,
-      "cy": 8.1642,
-      "radius": 0.3554,
+      "cx": -0.14902571168536494,
+      "cy": 8.164191545897369,
+      "radius": 0.3554477749737697,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": 3.2638,
-      "cy": 13.5167,
-      "radius": 0.319,
+      "cx": 3.2638414217361587,
+      "cy": 13.516746411483252,
+      "radius": 0.3189792573910454,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.25
     },
     {
       "type": "circle",
-      "cx": -0.8829,
-      "cy": 0.7918,
-      "radius": 0.4101,
+      "cx": -0.8828890407837776,
+      "cy": 0.7917521075415811,
+      "radius": 0.41011616554050934,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.95
     },
     {
       "type": "circle",
-      "cx": -7.9709,
-      "cy": -11.2575,
-      "radius": 0.3554,
+      "cx": -7.970860891950974,
+      "cy": -11.257481697684408,
+      "radius": 0.35544774763268927,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": -4.4486,
-      "cy": 6.3625,
-      "radius": 0.3418,
+      "cx": -4.448621553884712,
+      "cy": 6.362497151970835,
+      "radius": 0.34176349428129976,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.14
     },
     {
       "type": "circle",
-      "cx": -3.1044,
-      "cy": -5.8499,
-      "radius": 0.3645,
+      "cx": -3.104351788562315,
+      "cy": -5.849851902483481,
+      "radius": 0.3645477370763845,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.25
     },
     {
       "type": "circle",
-      "cx": -4.2379,
-      "cy": -6.015,
-      "radius": 0.303,
+      "cx": -4.237867395762132,
+      "cy": -6.015037593984962,
+      "radius": 0.3030302945214931,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.95
     },
     {
       "type": "circle",
-      "cx": 0.9854,
-      "cy": 9.165,
-      "radius": 0.2848,
+      "cx": 0.9854180906812485,
+      "cy": 9.164957849168374,
+      "radius": 0.2848029166710463,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.17
     },
     {
       "type": "circle",
-      "cx": -8.47,
-      "cy": 1.0082,
-      "radius": 0.2848,
+      "cx": -8.470038733196628,
+      "cy": 1.0082023239917977,
+      "radius": 0.28480292082897624,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.25
     },
     {
       "type": "circle",
-      "cx": 9.7403,
-      "cy": 10.3782,
-      "radius": 0.2848,
+      "cx": 9.74025974025974,
+      "cy": 10.378218272955113,
+      "radius": 0.2848029139280759,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.25
     },
     {
       "type": "circle",
-      "cx": 11.3579,
-      "cy": 8.4188,
-      "radius": 0.319,
+      "cx": 11.357940305308727,
+      "cy": 8.418774208247891,
+      "radius": 0.3189792695919589,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.25
     },
     {
       "type": "circle",
-      "cx": -13.6933,
-      "cy": -5.0068,
-      "radius": 0.2848,
+      "cx": -13.693324219640008,
+      "cy": -5.0068352699931635,
+      "radius": 0.2848029139280759,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.25
     },
     {
       "type": "circle",
-      "cx": 6.1119,
-      "cy": -10.4295,
-      "radius": 0.2848,
+      "cx": 6.1118705855547955,
+      "cy": -10.429482797903848,
+      "radius": 0.2848029742256079,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.95
     },
     {
       "type": "circle",
-      "cx": -7.3788,
-      "cy": 2.755,
-      "radius": 0.3554,
+      "cx": -7.378785852410459,
+      "cy": 2.754961514615392,
+      "radius": 0.35544774065495494,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": 12.7276,
-      "cy": -4.9944,
-      "radius": 0.3554,
+      "cx": 12.727600051545911,
+      "cy": -4.994374676810155,
+      "radius": 0.35544786173956605,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": -5.4397,
-      "cy": 13.0611,
-      "radius": 0.2848,
+      "cx": -5.439735702893597,
+      "cy": 13.061061745272271,
+      "radius": 0.2848029119010831,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.17
     },
     {
       "type": "circle",
-      "cx": -13.0098,
-      "cy": -9.5694,
-      "radius": 0.2848,
+      "cx": -13.009797220323534,
+      "cy": -9.569377990430622,
+      "radius": 0.2848029139280759,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.13
     },
     {
       "type": "circle",
-      "cx": 3.9189,
-      "cy": 12.4174,
-      "radius": 0.3645,
+      "cx": 3.918888129414445,
+      "cy": 12.41740715424926,
+      "radius": 0.3645477386610896,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.25
     },
     {
       "type": "circle",
-      "cx": -4.9157,
-      "cy": -7.0745,
-      "radius": 0.3418,
+      "cx": -4.915698336750968,
+      "cy": -7.074504442925495,
+      "radius": 0.3417634907107143,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.95
     },
     {
       "type": "circle",
-      "cx": 8.2593,
-      "cy": -1.9139,
-      "radius": 0.2848,
+      "cx": 8.259284575074048,
+      "cy": -1.9138755980861242,
+      "radius": 0.2848029468845276,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.25
     },
     {
       "type": "circle",
-      "cx": 3.0208,
-      "cy": 5.5985,
-      "radius": 0.3554,
+      "cx": 3.0207911390215956,
+      "cy": 5.598532935578473,
+      "radius": 0.3554477749737697,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": -15.1344,
-      "cy": -7.2739,
-      "radius": 0.3418,
+      "cx": -15.134426976532238,
+      "cy": -7.2738664843928,
+      "radius": 0.34176349965823655,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.36
     },
     {
       "type": "circle",
-      "cx": 11.8478,
-      "cy": 7.2454,
-      "radius": 0.3873,
+      "cx": 11.847801321485532,
+      "cy": 7.245386192754614,
+      "radius": 0.3873319662793347,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": 7.1827,
-      "cy": -11.7965,
-      "radius": 0.2506,
+      "cx": 7.182729551150603,
+      "cy": -11.796536796536795,
+      "radius": 0.25062656641604014,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.39
     },
     {
       "type": "circle",
-      "cx": -6.1624,
-      "cy": -7.3788,
-      "radius": 0.3554,
+      "cx": -6.162413931024175,
+      "cy": -7.378785858665363,
+      "radius": 0.35544774763268927,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": -3.0474,
-      "cy": -4.4201,
-      "radius": 0.2962,
+      "cx": -3.0473912052859418,
+      "cy": -4.420141262246525,
+      "radius": 0.29619503551049964,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.39
     },
     {
       "type": "circle",
-      "cx": -7.6768,
-      "cy": 1.6755,
-      "radius": 0.3554,
+      "cx": -7.676837243826458,
+      "cy": 1.6755321433855845,
+      "radius": 0.3554478416761794,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": -7.9547,
-      "cy": -11.8294,
-      "radius": 0.3554,
+      "cx": -7.954750004771503,
+      "cy": -11.829418155255363,
+      "radius": 0.35544774763268927,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": 9.4498,
-      "cy": -1.9651,
-      "radius": 0.3418,
+      "cx": 9.449760765550238,
+      "cy": -1.9651401230348597,
+      "radius": 0.34176350499477154,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.22
     },
     {
       "type": "circle",
-      "cx": 10.7257,
-      "cy": 9.7118,
-      "radius": 0.319,
+      "cx": 10.725677830940986,
+      "cy": 9.711779448621554,
+      "radius": 0.31897926634768736,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.39
     },
     {
       "type": "circle",
-      "cx": 7.3345,
-      "cy": -1.7359,
-      "radius": 0.3554,
+      "cx": 7.334480913683523,
+      "cy": -1.7359479670000042,
+      "radius": 0.3554477749737697,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": -13.494,
-      "cy": 5.1606,
-      "radius": 0.4557,
+      "cx": -13.493962178172705,
+      "cy": 5.160628844839371,
+      "radius": 0.45568470457920546,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.81
     },
     {
       "type": "circle",
-      "cx": 12.9048,
-      "cy": -4.358,
-      "radius": 0.4253,
+      "cx": 12.904819797803253,
+      "cy": -4.357994674365942,
+      "radius": 0.42531761885355657,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": 6.5007,
-      "cy": -1.0392,
-      "radius": 0.311,
+      "cx": 6.500742555198041,
+      "cy": -1.0391521434255893,
+      "radius": 0.3110167791786031,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": 2.3866,
-      "cy": 11.8763,
-      "radius": 0.2791,
+      "cx": 2.3866484392800182,
+      "cy": 11.876281613123718,
+      "radius": 0.2791068624123967,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 1.31
     },
     {
       "type": "circle",
-      "cx": -6.69,
-      "cy": 11.7811,
-      "radius": 0.311,
+      "cx": -6.69004548693923,
+      "cy": 11.7810854699838,
+      "radius": 0.3110167791786031,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": 0.1974,
-      "cy": 7.7695,
-      "radius": 0.311,
+      "cx": 0.19735834082543496,
+      "cy": 7.769474836358198,
+      "radius": 0.31101680310204843,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": 15.2256,
-      "cy": 4.2891,
-      "radius": 0.2592,
+      "cx": 15.225563909774435,
+      "cy": 4.289131920710868,
+      "radius": 0.259170653907496,
       "tag": "bamboo",
       "is_interactive": true,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.55
+    },
+    {
+      "type": "circle",
+      "cx": -11.107313738892685,
+      "cy": -19.138755980861244,
+      "radius": 0.27341084639001256,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Bamboo_02",
+      "pos_z": 0.66
+    },
+    {
+      "type": "circle",
+      "cx": 22.282980177717015,
+      "cy": 12.856003645477328,
+      "radius": 0.2848029357259412,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Bamboo_02 (5)",
+      "pos_z": 0.95
+    },
+    {
+      "type": "circle",
+      "cx": 21.764638869902026,
+      "cy": 14.097744360902254,
+      "radius": 0.2848029119010831,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Bamboo_02 (6)",
+      "pos_z": 0.25
+    },
+    {
+      "type": "circle",
+      "cx": -20.631094782410567,
+      "cy": 15.431610731373887,
+      "radius": 0.2848029119010831,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Bamboo_02 (7)",
+      "pos_z": 0.25
+    },
+    {
+      "type": "circle",
+      "cx": -21.557470038733193,
+      "cy": 14.746898040555934,
+      "radius": 0.2506266022274262,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Bamboo_03 (1)",
+      "pos_z": 0.39
+    },
+    {
+      "type": "circle",
+      "cx": -9.11369332421964,
+      "cy": 20.16404647983595,
+      "radius": 0.2848029119010831,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Bamboo_02 (9)",
+      "pos_z": 0.25
+    },
+    {
+      "type": "circle",
+      "cx": 23.332590841891797,
+      "cy": -2.5656585733070085,
+      "radius": 0.3554477749737697,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Bamboo_02",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 24.472436038214724,
+      "cy": -4.011610601345559,
+      "radius": 0.3554477749737697,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Bamboo_03",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 23.429256160044545,
+      "cy": -3.3148147781556108,
+      "radius": 0.31101680310204843,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Bamboo_04",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": -15.128122105704856,
+      "cy": 16.352549393766243,
+      "radius": 0.35544774763268927,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Bamboo_02 (3)",
+      "pos_z": 0.0
+    },
+    {
+      "type": "circle",
+      "cx": 21.200729095465935,
+      "cy": 6.408065618591934,
+      "radius": 0.2848029163818637,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Bamboo_02",
+      "pos_z": 0.25
+    },
+    {
+      "type": "circle",
+      "cx": 8.549783549783548,
+      "cy": 15.920485645933013,
+      "radius": 0.6835271203230968,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Tree_Fluffy_Yellow_A",
+      "pos_z": -0.346
+    },
+    {
+      "type": "circle",
+      "cx": -1.310093415356573,
+      "cy": 23.182957393483708,
+      "radius": 0.45454567781642763,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Tree_Fluffy_Yellow_A",
+      "pos_z": -0.346
+    },
+    {
+      "type": "circle",
+      "cx": -20.562770562770563,
+      "cy": 3.0758714969241283,
+      "radius": 0.4955572737586783,
+      "tag": "stone_wall",
+      "is_interactive": true,
+      "is_oob": false,
+      "name": "Tree_Fluffy_Yellow_B (1)",
+      "pos_z": -0.346
     }
   ],
   "breakable_props": [],
@@ -364,36 +556,37 @@
       "type": "obb",
       "cx": 0.0,
       "cy": 0.0,
-      "half_w": 42.7204,
-      "half_h": 42.7204,
-      "angle_rad": 0.0
+      "half_w": 42.72043745727956,
+      "half_h": 42.72043745727956,
+      "angle_rad": 0.0,
+      "pos_z": 0.0
     }
   ],
   "wet_floor_shapes": [],
   "player_spawns": [
     {
-      "x": -15.9831,
-      "y": 9.7061
+      "x": -15.98313966735019,
+      "y": 9.706083390293916
     },
     {
-      "x": -10.9592,
-      "y": -9.9339
+      "x": -10.959216222374115,
+      "y": -9.933925723399408
     },
     {
-      "x": 13.363,
-      "y": -11.3352
+      "x": 13.362952836637046,
+      "y": -11.335156071998176
     },
     {
-      "x": 15.254,
-      "y": 7.0916
+      "x": 15.254044201412622,
+      "y": 7.091592617908407
     },
     {
-      "x": -0.2165,
-      "y": -2.5461
+      "x": -0.21645021645021642,
+      "y": -2.5461380724538616
     },
     {
-      "x": -2.4379,
-      "y": 11.5573
+      "x": -2.4379129642287536,
+      "y": 11.55730234677603
     }
   ],
   "powerup_spawns": [
@@ -429,5 +622,10 @@
       "x": 8.4017,
       "y": -6.2656
     }
-  ]
+  ],
+  "moving_walls": [],
+  "switches": [],
+  "teleportals": [],
+  "allow_oob": false,
+  "is_cloud": false
 }

@@ -71,6 +71,17 @@ export type BiomeId =
   | 'volcano'
   | (string & {});
 
+/** A floor that moves or drops, with the arena indices of everything riding on it. */
+export interface FloorParts {
+  floors: number[];
+  walls: number[];
+  props: number[];
+  portals?: number[];
+  switches?: number[];
+  x: number;
+  y: number;
+}
+
 export interface ArenaData {
   id: string;
   name: string;
@@ -89,7 +100,20 @@ export interface ArenaData {
   /** Optional runtime-attached biome hint from data/arenas/manifest.json */
   biome?: BiomeId;
   /** Sliding walls: `wall_index` into solid_walls; the frame's `moving_walls` gives each one's live centre. */
-  moving_walls?: { wall_index: number; positions: Point2D[] }[];
+  moving_walls?: { wall_index: number; positions: Point2D[]; move_dur?: number }[];
+  /** Turning walls (whisk, turnstile, washer) and the point they turn about. */
+  rotators?: { wall_index: number; cx: number; cy: number }[];
+  moving_floors?: FloorParts[];
+  /** Sections that turn all the time, with the walls and teleportals on them. `angle_deg`: the pose their shapes are stored in. */
+  turntables?: { x: number; y: number; angle_deg: number; deg_per_s: number; walls: number[]; portals: number[] }[];
+  falling?: { tiles: FloorParts[] };
+  /** Trams, carts and the bull: the wall, and the pose (degrees) its shape is stored in. */
+  path_movers?: { wall_index: number; x: number; y: number; rot_deg: number; bell?: ArenaShape; path?: [number, number, number][]; bull?: { x: number; y: number } }[];
+  /** Floors that drop away after somebody steps on them and come back, `floor` into floor_shapes; size 0-2. */
+  trap_floors?: { floor: number; size?: number }[];
+  /** Floors that dip while someone stands on them: how deep (Unity units), and how fast down and up. */
+  sink_floors?: { floor: number; depth: number; down: number; up: number }[];
+  manholes?: { x: number; y: number; radius: number }[];
   /** Pressure switches (hit by a slash or disc) that toggle the moving walls. */
   switches?: { x: number; y: number; up_x: number; up_y: number; shape: ArenaShape; cooldown: number; targets: number[] }[];
   /** Teleportal gates: entering one shape puts you at the other's exit. */
@@ -177,6 +201,27 @@ export interface PlayerSnapshot {
   shield: boolean;
   powerups: string[];
   kills: number;
+  /** Disguise powerup: shown as a piece of scenery. */
+  disguised?: boolean;
+  /** Going down a manhole (1) or coming up (2), for how long, and which one. */
+  manhole?: [number, number, number];
+  on_fire?: boolean;
+  frozen?: boolean;
+  out_of_bounds?: boolean;
+}
+
+/** The running copy the Decoy powerup leaves behind. */
+export interface DecoySnapshot {
+  owner_id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: number;
+  dashing: boolean;
+  is_falling: boolean;
+  fall_timer: number;
+  boomerangs_held: number;
 }
 
 export interface BoomerangSnapshot {
@@ -194,6 +239,15 @@ export interface BoomerangSnapshot {
   orbit_charged?: boolean;
   /** Normalized 0..1 progress toward Stage 2 free orbit Shield (0.5 = Stage 1 charged, 1.0 = Shield). */
   orbit_progress?: number;
+  /** Disc.movement by name: throwing, returning, free, dropped, controlled. */
+  movement?: string;
+  is_mini?: boolean;
+  drilling?: boolean;
+  sliming?: boolean;
+  /** Times it has bounced off a wall, a disc, a blade or a shield so far; absent in old replays. */
+  bounces?: number;
+  aim_power?: number;
+  speed_limit?: number;
 }
 
 export interface PowerupBookSnapshot {
@@ -201,6 +255,8 @@ export interface PowerupBookSnapshot {
   x: number;
   y: number;
   kind: string;
+  /** Picked up; it is on its way to the player. */
+  collected?: boolean;
 }
 
 export interface SimEvent {
@@ -211,6 +267,8 @@ export interface SimEvent {
     | 'explosion'
     | 'powerup_pickup'
     | 'prop_break'
+    | 'tram_hit'
+    | 'bull_hit'
     | 'dash'
     | 'slash'
     | 'throw'
@@ -238,9 +296,26 @@ export interface FrameSnapshot {
   broken_prop_ids: string[];
   events: SimEvent[];
   /** Live centre of each sliding wall (same order as arena.moving_walls). */
-  moving_walls?: { wall_index: number; x: number; y: number; state?: string }[];
+  moving_walls?: { wall_index: number; x: number; y: number; state?: string; move_percent?: number }[];
+  /** Pose of each arena.rotators / moving_floors entry; `angle` is radians since the stored pose. */
+  rotators?: { wall_index: number; x: number; y: number; angle: number }[];
+  moving_floors?: { x: number; y: number; angle: number; vx?: number; vy?: number; state?: string }[];
+  /** Angle of each arena.turntables entry in degrees, counting on past 360; 0 is the pose the game's scene is drawn in. */
+  turntables?: number[];
+  /** [phase, seconds in it] per arena.falling.tiles entry: 0 still, 1 shaking, 2 dropping, 3 gone. */
+  falling_tiles?: [number, number][];
+  /** Pose of each arena.path_movers entry; `angle` is radians since the stored pose. */
+  path_movers?: { wall_index: number; x: number; y: number; angle: number }[];
+  /** [phase, seconds in it] per arena.trap_floors entry: 0 still, 1 about to go, 2 dropping, 3 gone, 4 coming back. */
+  trap_floors?: [number, number][];
+  decoys?: DecoySnapshot[];
   /** Seconds left on each switch's re-trigger cooldown (> 0 right after it was hit). */
   switch_cooldowns?: number[];
+  /** The rectangle is closing in. */
+  boundary_shrinking?: boolean;
+  explosions?: { x: number; y: number; radius: number; kind: string }[];
+  /** Burning and frozen floor: x, y, 1 fire or 2 ice, seconds left, owner. */
+  cells?: number[][];
 }
 
 export interface ReplayData {
@@ -334,6 +409,7 @@ export const POWERUP_META: Record<
 
 // Optional per-slot character choice (Bot Match): slot -> catalog id/index. null = slot i is character i.
 let slotChars: (string | number)[] | null = null;
+let slotHats: (string | null)[] = [];
 const themeCache = new Map<string, CharacterTheme>();
 let themeFromCatalog: ((idOrIndex: string | number) => Omit<CharacterTheme, 'id'>) | null = null;
 
@@ -344,6 +420,31 @@ export function registerCatalogTheme(fn: (idOrIndex: string | number) => Omit<Ch
 
 export function setSlotCharacters(chars: (string | number)[] | null): void {
   slotChars = chars && chars.length ? [...chars] : null;
+  slotHats = hatsFor(slotChars ?? []);
+}
+
+/** The hats that tell players with the same character apart: six of the base game's that all its characters may wear. */
+export const HATS = ['top_hat', 'sombrero', 'wizard', 'hard_hat', 'fez', 'halo'];
+
+/** Hats the game does not let a character wear (its art would clip), of those above. */
+const NOT_FOR: Record<string, string[]> = { grapes: ['sombrero'], fish: ['sombrero'], coconut: ['wizard'], ramen: ['hard_hat'], hot_sauce: ['fez'], boba_tea: ['fez'] };
+
+/** Who wears which: the first of a kind goes without, every later one has a hat of its own. */
+export function hatsFor(chars: (string | number)[]): (string | null)[] {
+  return chars.map((c, i) => {
+    const before = chars.slice(0, i).filter((o) => o === c).length;
+    const own = HATS.filter((h) => !NOT_FOR[c]?.includes(h));
+    return before ? own[(before - 1) % own.length] : null;
+  });
+}
+
+export function slotHat(id: number): string | null {
+  return slotHats[id] ?? null;
+}
+
+/** Everything that decides how the player of slot `id` looks. */
+export function slotLook(id: number): string {
+  return `${slotCharacterKey(id)}|${slotHat(id) ?? ''}`;
 }
 
 /** What the 3D rig should be built from for player slot `id` (catalog id, or the slot index). */

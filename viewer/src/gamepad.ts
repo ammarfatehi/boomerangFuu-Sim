@@ -13,6 +13,9 @@ export interface GamepadSample {
   slashHeld: boolean;
   slashPressed: boolean;
   restartPressed: boolean;
+  /** In a menu: the button at the bottom confirms and the right one goes back; the other way round on Nintendo's. */
+  confirmHeld: boolean;
+  backHeld: boolean;
 }
 
 interface DualRumbleActuator {
@@ -39,6 +42,28 @@ function isButtonActive(gp: Gamepad, idx: number, threshold = TRIGGER_THRESHOLD)
   if (idx < 0 || idx >= gp.buttons.length) return false;
   const btn = gp.buttons[idx];
   return Boolean(btn && (btn.pressed || btn.value > threshold));
+}
+
+/** What a person plays with: the keyboard, a controller by its number in the browser, or one that is not there. */
+export type Device = 'keys' | number | null;
+
+/** The controllers there are. A browser only shows one once a button on it was pressed. */
+export function pads(): Gamepad[] {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return [];
+  return [...navigator.getGamepads()].filter((g): g is Gamepad => !!g && g.connected && g.buttons.length >= 4 && g.axes.length >= 2);
+}
+
+export function padAt(i: number): Gamepad | null {
+  return pads().find((g) => g.index === i) ?? null;
+}
+
+const busy = (g: Gamepad): boolean => g.buttons.some((b) => b.pressed) || Math.hypot(g.axes[0], g.axes[1]) > 0.5;
+let lastUsed = -1;
+/** For somebody who plays alone: whichever controller was touched last. */
+export function padInUse(): Gamepad | null {
+  const now = pads().find(busy);
+  if (now) lastUsed = now.index;
+  return padAt(lastUsed) ?? selectActiveGamepad();
 }
 
 function selectActiveGamepad(): Gamepad | null {
@@ -104,7 +129,8 @@ export class GamepadController {
   private boundConnected: (e: GamepadEvent) => void;
   private boundDisconnected: (e: GamepadEvent) => void;
 
-  constructor(onConnectionChange?: (connected: boolean, label: string, fullId: string) => void) {
+  /** `pick`: the controller it reads. */
+  constructor(private pick: () => Gamepad | null = selectActiveGamepad, onConnectionChange?: (connected: boolean, label: string, fullId: string) => void) {
     this.onConnectionChange = onConnectionChange;
     this.boundConnected = () => this.refreshConnectionState();
     this.boundDisconnected = () => this.refreshConnectionState();
@@ -124,7 +150,7 @@ export class GamepadController {
   }
 
   public refreshConnectionState(): { connected: boolean; label: string; fullId: string } {
-    const gp = selectActiveGamepad();
+    const gp = this.pick();
     const connected = Boolean(gp);
     const isSwitchPro = gp ? SWITCH_PRO_RE.test(gp.id) : false;
     const label = !gp ? '' : isSwitchPro ? 'Pro Controller' : 'Gamepad';
@@ -144,7 +170,7 @@ export class GamepadController {
   }
 
   public poll(): GamepadSample {
-    const gp = selectActiveGamepad();
+    const gp = this.pick();
     if (!gp) {
       if (this.lastConnected) this.refreshConnectionState();
       this.prevDash = false;
@@ -165,6 +191,8 @@ export class GamepadController {
         slashHeld: false,
         slashPressed: false,
         restartPressed: false,
+        confirmHeld: false,
+        backHeld: false,
       };
     }
 
@@ -243,6 +271,8 @@ export class GamepadController {
       slashHeld,
       slashPressed,
       restartPressed,
+      confirmHeld: isButtonActive(gp, isSwitchPro ? 1 : 0),
+      backHeld: isButtonActive(gp, isSwitchPro ? 0 : 1),
     };
   }
 
@@ -254,7 +284,7 @@ export class GamepadController {
   ): void {
     const now = performance.now();
     if (!priority && now - this.lastRumbleAt < 45) return;
-    const gp = selectActiveGamepad() as GamepadWithHaptics | null;
+    const gp = this.pick() as GamepadWithHaptics | null;
     const actuator = gp?.vibrationActuator;
     if (!actuator || typeof actuator.playEffect !== 'function') return;
     this.lastRumbleAt = now;

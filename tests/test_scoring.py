@@ -92,3 +92,37 @@ def test_survival_scores_a_point_per_round_won():
     s.end_round(0)
     s.end_round(0)
     assert s.over and s.champion == 0
+
+
+def test_four_points_behind_starts_with_a_shield():
+    s = DeathMatchScore(3, 10)
+    s.points = [5, 1, 2]
+    assert s.shielded_seats() == [1]
+
+
+def test_env_gives_the_catch_up_shield():
+    from bfu_sim.env import BoomerangFuEnv
+
+    env = BoomerangFuEnv(arena_id="rooms", active_players=3)
+    env.reset(seed=1, options={"shield_seats": [2]})
+    assert [bool(p["shield"]) for p in env.get_snapshot()["players"][:3]] == [False, False, True]
+
+
+def test_leader_drops_in_first_only_while_clearly_ahead():
+    s = DeathMatchScore(4, 5)
+    assert s.leader() is None  # nobody has scored
+    s.points = [1, 3, 3, 0]
+    assert s.leader() == 1  # two of four share the lead: the first of them
+    s.points = [3, 3, 3, 0]
+    assert s.leader() is None
+    two = DeathMatchScore(2, 5)
+    two.points = [0, 2]
+    assert two.leader() is None
+
+
+def test_sheet_keeps_points_and_suicides_apart():
+    s = DeathMatchScore(4, 5)
+    s.process_events([kill(0, 1), kill(0, 2), kill(None, 0, "out_of_bounds")], [True] * 4, [False] * 4)
+    sheet = s.sheet()
+    assert (sheet["points"][0], sheet["suicides"][0], sheet["scores"][0]) == (2, 1, 1)
+    assert sheet["score_goal"] == 5 and not sheet["survival"]

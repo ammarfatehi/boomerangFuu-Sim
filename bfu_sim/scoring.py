@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from typing import Iterable, Sequence
 
+AUTOBALANCE_POINTS = 4
 FALL_CAUSES = frozenset({"water", "cliff"})
 
 
@@ -50,6 +51,25 @@ class DeathMatchScore:
     def round_seats(self) -> list[int]:
         """Seats that play the next round (only the tied leaders in a tiebreaker)."""
         return sorted(self.winners) if self.tiebreaker else list(range(self.n))
+
+    def shielded_seats(self) -> list[int]:
+        """Seats that start the next round with a shield: MatchSettings.autoBalance (on by default)
+        gives one to anyone 4+ points behind the leader (GameManager.cs:3730, Player.SpawnIn), with
+        powerups on or off."""
+        top = max(self.scores, default=0)
+        return [i for i in self.round_seats() if self.net(i) <= top - AUTOBALANCE_POINTS]
+
+    def leader(self) -> int | None:
+        """Who drops in first and looks pleased about it: the first seat that is in the lead (GameManager.IsLeadingPlayer:
+        3+ players, a score above 0, and no more than half of them sharing it)."""
+        top = max(self.scores)
+        ahead = [i for i in range(self.n) if self.net(i) == top]
+        return ahead[0] if self.n >= 3 and top > 0 and len(ahead) <= self.n / 2 else None
+
+    def sheet(self) -> dict[str, object]:
+        """What the viewer's score screens need (UIScoreRow counts points and suicides separately)."""
+        return {"points": list(self.points), "suicides": list(self.suicides), "scores": self.scores,
+                "winners": list(self.winners), "survival": self.survival, "score_goal": self.goal}
 
     @property
     def champion(self) -> int | None:

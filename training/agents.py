@@ -433,6 +433,7 @@ def _load_builtin_bot(alias: str) -> Any:
         ) from exc
 
     mapping = {
+        "still": "StillBot",
         "random": "RandomBot",
         "randombot": "RandomBot",
         "chaser": "ChaserBot",
@@ -444,7 +445,7 @@ def _load_builtin_bot(alias: str) -> Any:
     cls_name = mapping.get(key)
     if cls_name is None:
         raise ValueError(
-            f"Unknown built-in bot '{alias}'. Choose from: random, chaser, spammer."
+            f"Unknown built-in bot '{alias}'. Choose from: random, chaser, spammer, still."
         )
     return getattr(bfu_bots, cls_name)()
 

@@ -92,6 +92,8 @@ namespace BfuBridge
             public string name;
             public float x;
             public float y;
+            public int floor;        // index into moving_floors of the floor it stands on, else -1
+            public float[] floorAt;  // that floor's x, y, rot_z when x and y were read
         }
 
         private static readonly List<TrackedProp> _trackedProps = new List<TrackedProp>();
@@ -319,12 +321,16 @@ namespace BfuBridge
                 var d = destructables[i];
                 if (d == null || !d.gameObject.activeInHierarchy) continue;
                 var pos = d.transform.position;
+                var fl = d.GetComponentInParent<MovingFloor>();
+                int floor = fl != null && level.allMovingFloors != null ? Array.IndexOf(level.allMovingFloors, fl) : -1;
                 _trackedProps.Add(new TrackedProp
                 {
                     comp = d,
                     name = d.gameObject.name,
                     x = F(pos.x),
-                    y = F(pos.y)
+                    y = F(pos.y),
+                    floor = floor,
+                    floorAt = floor >= 0 ? new[] { F(fl.transform.position.x), F(fl.transform.position.y), F(fl.transform.eulerAngles.z) } : null
                 });
             }
         }
@@ -564,7 +570,9 @@ namespace BfuBridge
                 {
                     brokenProps.Add(new {
                         name = tp.name,
-                        pos = new[] { tp.x, tp.y }
+                        pos = new[] { tp.x, tp.y },
+                        floor = tp.floor,
+                        floor_at = tp.floorAt
                     });
                 }
             }
@@ -616,6 +624,9 @@ namespace BfuBridge
                 broken_props = brokenProps,
                 moving_obstacles = CaptureMovingObstacles(),
                 switches = CaptureSwitches(),
+                moving_floors = CaptureMovingFloors(lm),
+                falling_floors = lm != null && lm.level != null && lm.level.allFallingFloors != null
+                    ? Array.ConvertAll(lm.level.allFallingFloors, f => f != null ? (int)f.fallState : 3) : new int[0],
                 disc_fixed_order = new List<int>(DiscFixedOrder),
                 triggers = new List<object>(TriggerEvents)
             };
@@ -733,13 +744,26 @@ namespace BfuBridge
             return list;
         }
 
+        private static List<object> CaptureMovingFloors(LevelManager lm)
+        {
+            var list = new List<object>();
+            if (lm == null || lm.level == null || lm.level.allMovingFloors == null) return list;
+            foreach (var m in lm.level.allMovingFloors)
+            {
+                if (m == null) continue;
+                var t = m.transform;
+                list.Add(new { pos = new[] { F(t.position.x), F(t.position.y) }, rot_z = F(t.eulerAngles.z), vel = new[] { F(m.velocity.x), F(m.velocity.y) } });
+            }
+            return list;
+        }
+
         private static List<object> CaptureSwitches()
         {
             var list = new List<object>(_switches.Length);
             foreach (var sw in _switches)
             {
                 if (sw == null) continue;
-                list.Add(new { name = sw.gameObject.name, cooldown = F(sw.cooldownTimer), active = sw.isActive });
+                list.Add(new { name = sw.gameObject.name, pos = new[] { F(sw.transform.position.x), F(sw.transform.position.y) }, cooldown = F(sw.cooldownTimer), active = sw.isActive });
             }
             return list;
         }
@@ -762,6 +786,8 @@ namespace BfuBridge
             string ts = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fff");
             CurrentFile = Path.Combine(recordingsDir, $"round_{ts}_r{roundNumber}_{sceneName}.jsonl");
             _writer = new StreamWriter(CurrentFile, append: false);
+            try { FullState.Start(CurrentFile, Singleton<LevelManager>.Instance?.level); }
+            catch (Exception e) { Plugin.Log.LogError($"FullState start failed: {e}"); FullState.Stop(); }
             TicksInRound = 0;
         }
 
@@ -769,6 +795,8 @@ namespace BfuBridge
         {
             if (_writer == null || string.IsNullOrEmpty(jsonLine)) return;
             _writer.WriteLine(jsonLine);
+            try { FullState.Capture(Plugin.Instance.CurrentTick); }
+            catch (Exception e) { Plugin.Log.LogError($"FullState capture failed: {e}"); FullState.Stop(); }
             TicksInRound++;
             if ((TicksInRound & 31) == 0) _writer.Flush();
         }
@@ -781,6 +809,7 @@ namespace BfuBridge
                 _writer.Dispose();
                 _writer = null;
                 if (TicksInRound > 0) RecordedRounds++;
+                FullState.Stop();
             }
             CurrentFile = null;
             TicksInRound = 0;

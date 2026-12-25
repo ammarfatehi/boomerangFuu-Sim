@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 
 namespace BfuBridge
 {
-    public static class MapDumper
+    public static partial class MapDumper
     {
         public static string DumpCurrentLevel(string mapsDir)
         {
@@ -187,6 +187,7 @@ namespace BfuBridge
             Directory.CreateDirectory(mapsDir);
             string outPath = Path.Combine(mapsDir, sceneName + ".json");
             File.WriteAllText(outPath, JsonConvert.SerializeObject(mapData, Formatting.Indented));
+            File.WriteAllText(Path.Combine(mapsDir, sceneName + ".full.json"), DumpFull(level, sceneName).ToString(Formatting.None));
             return outPath;
         }
 

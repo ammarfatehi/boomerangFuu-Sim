@@ -1,0 +1,328 @@
+{
+  "big_raft": [
+    {"kind": "floor", "at": [-9.899, -9.899, 0.0], "influence": 0.5, "size": [42.426, 42.426]},
+    {"kind": "still", "at": [-18.562, 18.562, -1.25], "influence": 0.75, "size": [2.828, 2.828]},
+    {"kind": "still", "at": [18.562, -18.562, -1.25], "influence": 0.75, "size": [2.828, 2.828]}
+  ],
+  "circle_maze": [
+    {"kind": "floor", "at": [0.0, 0.0, 3.0], "influence": 0.5, "size": [30.0, 30.0]},
+    {"kind": "still", "at": [30.85, 7.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "floor", "at": [-6.0, 1.0, -1.25], "influence": 0.75, "size": [2.0, 2.0], "rides": [0.0, 0.0]},
+    {"kind": "floor", "at": [5.0, -4.0, -1.25], "influence": 0.75, "size": [2.0, 2.0], "rides": [0.0, 0.0]},
+    {"kind": "still", "at": [-30.95, -7.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]}
+  ],
+  "city_bullring": [
+    {"kind": "wall", "at": [0.0, 0.0, 0.0], "influence": 0.25, "size": [3.76, 5.03]}
+  ],
+  "city_canals": [
+    {"kind": "floor", "at": [0.0, 0.0, 0.0], "influence": 0.5, "size": [16.575, 25.235]}
+  ],
+  "city_parapet": [
+    {"kind": "still", "at": [28.586, -14.137, 0.0], "influence": 0.75, "size": [2.101, 3.779]},
+    {"kind": "still", "at": [-34.784, -6.831, 0.0], "influence": 0.75, "size": [2.101, 3.779]},
+    {"kind": "still", "at": [-22.284, 11.335, 0.0], "influence": 0.75, "size": [2.101, 3.779]},
+    {"kind": "still", "at": [29.928, 20.514, 0.0], "influence": 0.75, "size": [2.101, 3.779]}
+  ],
+  "city_tramlines": [
+    {"kind": "still", "at": [27.421, 14.631, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [16.524, -26.235, 0.0], "influence": 0.55, "size": [0.6, 0.6]}
+  ],
+  "city_venice": [
+    {"kind": "still", "at": [12.314, -14.142, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [-17.324, -16.617, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [-6.864, 22.335, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [22.688, 16.617, 0.0], "influence": 0.55, "size": [0.6, 0.6]}
+  ],
+  "city_waterworks": [
+    {"kind": "still", "at": [25.0, 4.0, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [-25.0, 4.0, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [0.0, -2.0, 0.0], "influence": 0.55, "size": [0.6, 0.6]}
+  ],
+  "cloud_sweep": [
+    {"kind": "wall", "at": [3.486, -2.175, -0.8], "influence": 0.25, "size": [4.488, 5.792]},
+    {"kind": "wall", "at": [1.337, -1.106, -0.8], "influence": 0.25, "size": [4.488, 5.792]},
+    {"kind": "still", "at": [36.36, 8.98, -1.05], "influence": 0.75, "size": [2.382, 2.382]},
+    {"kind": "still", "at": [-27.149, -8.19, -0.75], "influence": 0.75, "size": [2.827, 2.827]}
+  ],
+  "clouds": [
+    {"kind": "still", "at": [33.9, 33.03, 0.0], "influence": 0.75, "size": [3.81, 1.957]},
+    {"kind": "still", "at": [33.86, -16.65, 0.0], "influence": 0.75, "size": [3.81, 1.957]},
+    {"kind": "still", "at": [10.5, -10.0, 0.0], "influence": 0.75, "size": [3.641, 2.506]},
+    {"kind": "still", "at": [-40.43, 33.74, 0.0], "influence": 0.75, "size": [3.182, 3.182]}
+  ],
+  "courtyard": [
+    {"kind": "still", "at": [0.0, 0.0, -5.0], "influence": 0.5, "size": [0.0, 0.0]}
+  ],
+  "crate_yard": [
+    {"kind": "still", "at": [0.0, 0.0, -5.0], "influence": 0.5, "size": [0.0, 0.0]}
+  ],
+  "donut": [
+    {"kind": "floor", "at": [0.0, 0.0, 0.0], "influence": 0.5, "size": [56.0, 28.0]}
+  ],
+  "drift": [
+    {"kind": "floor", "at": [0.0, 8.0, 3.0], "influence": 0.5, "size": [36.0, 16.0]},
+    {"kind": "floor", "at": [0.0, -8.0, 3.0], "influence": 0.5, "size": [36.0, 16.0]},
+    {"kind": "floor", "at": [-5.0, 9.0, 0.0], "influence": 0.75, "size": [0.7, 3.8], "rides": [0.0, 8.0]},
+    {"kind": "still", "at": [37.07, -19.11, 0.0], "influence": 0.75, "size": [0.7, 3.8]}
+  ],
+  "forest": [
+    {"kind": "still", "at": [-31.9, 9.8, 0.0], "influence": 0.75, "size": [0.7, 3.8]},
+    {"kind": "still", "at": [32.0, 11.0, 0.0], "influence": 0.75, "size": [0.7, 3.8]}
+  ],
+  "four_cogs": [
+    {"kind": "floor", "at": [10.0, -10.0, 0.0], "influence": 0.5, "size": [19.0, 19.0]},
+    {"kind": "floor", "at": [-10.0, -10.0, 0.0], "influence": 0.5, "size": [19.0, 19.0]},
+    {"kind": "floor", "at": [10.0, 10.0, 0.0], "influence": 0.5, "size": [19.0, 19.0]},
+    {"kind": "floor", "at": [-10.0, 10.0, 0.0], "influence": 0.5, "size": [19.5, 19.5]}
+  ],
+  "henge": [
+    {"kind": "still", "at": [-13.97, -10.47, -1.25], "influence": 0.75, "size": [2.732, 2.732]},
+    {"kind": "still", "at": [19.55, -1.19, -1.25], "influence": 0.75, "size": [2.732, 2.732]},
+    {"kind": "still", "at": [-6.37, 16.75, -1.25], "influence": 0.75, "size": [2.732, 2.732]},
+    {"kind": "wall", "at": [0.0, 0.0, 0.0], "influence": 0.25, "size": [16.323, 4.227]}
+  ],
+  "island": [
+    {"kind": "wall", "at": [4.838, -14.451, -1.0], "influence": 0.25, "size": [4.144, 6.309]},
+    {"kind": "wall", "at": [-9.047, 4.289, -1.0], "influence": 0.25, "size": [4.144, 6.309]},
+    {"kind": "wall", "at": [7.134, -8.908, -1.0], "influence": 0.25, "size": [4.144, 6.309]},
+    {"kind": "wall", "at": [-13.64, -6.798, -1.0], "influence": 0.25, "size": [4.144, 6.309]},
+    {"kind": "wall", "at": [-11.344, -1.255, -1.0], "influence": 0.25, "size": [4.144, 6.309]},
+    {"kind": "wall", "at": [9.43, -3.365, -1.0], "influence": 0.25, "size": [4.144, 6.309]},
+    {"kind": "still", "at": [3.483, -20.335, -1.25], "influence": 0.75, "size": [2.613, 2.613]},
+    {"kind": "still", "at": [4.574, 11.408, -1.25], "influence": 0.75, "size": [2.613, 2.613]},
+    {"kind": "still", "at": [-16.5, -12.118, -1.25], "influence": 0.75, "size": [2.613, 2.613]}
+  ],
+  "island_pair": [
+    {"kind": "floor", "at": [16.0, -5.0, 0.0], "influence": 0.5, "size": [10.0, 10.0]},
+    {"kind": "floor", "at": [-16.0, 5.0, 0.0], "influence": 0.5, "size": [10.0, 10.0]},
+    {"kind": "still", "at": [-18.0, 10.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [21.0, -7.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]}
+  ],
+  "jungle_ruins": [
+    {"kind": "still", "at": [0.0, 0.0, -5.0], "influence": 0.5, "size": [0.0, 0.0]}
+  ],
+  "manhole_circle": [
+    {"kind": "still", "at": [22.0, 1.0, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [-11.0, -17.975, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [11.0, -17.975, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [-11.0, 19.975, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [-22.0, 1.0, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [11.0, 19.975, 0.0], "influence": 0.55, "size": [0.6, 0.6]}
+  ],
+  "marketplace": [
+    {"kind": "still", "at": [0.0, 24.34, 0.0], "influence": 0.66, "size": [0.0, 0.0]}
+  ],
+  "maze": [
+    {"kind": "wall", "at": [-0.5, -15.0, 0.0], "influence": 0.25, "size": [1.0, 6.5]},
+    {"kind": "wall", "at": [2.5, 0.5, 0.0], "influence": 0.25, "size": [7.0, 1.0]},
+    {"kind": "wall", "at": [15.5, 18.5, 0.0], "influence": 0.25, "size": [7.0, 1.0]},
+    {"kind": "still", "at": [-18.0, -9.0, 0.0], "influence": 0.75, "size": [0.7, 3.8]},
+    {"kind": "still", "at": [23.0, 3.5, 0.0], "influence": 0.75, "size": [0.7, 3.8]},
+    {"kind": "still", "at": [3.0, -11.966, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [11.94, 15.5, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [-9.5, -6.016, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [-1.05, 3.5, -1.25], "influence": 0.75, "size": [2.0, 2.0]}
+  ],
+  "maze_2": [
+    {"kind": "wall", "at": [-18.0, -8.5, 0.0], "influence": 0.25, "size": [1.0, 6.0]},
+    {"kind": "wall", "at": [2.5, 6.0, 0.0], "influence": 0.25, "size": [6.0, 1.0]},
+    {"kind": "wall", "at": [-2.5, -6.0, 0.0], "influence": 0.25, "size": [6.0, 1.0]},
+    {"kind": "wall", "at": [18.0, 3.5, 0.0], "influence": 0.25, "size": [1.0, 6.0]},
+    {"kind": "still", "at": [-21.0, 5.5, 0.0], "influence": 0.75, "size": [3.8, 0.7]},
+    {"kind": "still", "at": [21.0, -6.0, 0.0], "influence": 0.75, "size": [3.8, 0.7]},
+    {"kind": "still", "at": [8.0, -21.0, 0.0], "influence": 0.75, "size": [0.7, 3.8]},
+    {"kind": "still", "at": [-8.0, 21.0, 0.0], "influence": 0.75, "size": [0.7, 3.8]},
+    {"kind": "still", "at": [6.65, 0.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [-17.35, -14.5, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [-6.65, 0.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [17.35, 14.5, -1.25], "influence": 0.75, "size": [2.0, 2.0]}
+  ],
+  "mini_island": [
+    {"kind": "wall", "at": [-10.607, 10.607, -1.5], "influence": 0.25, "size": [8.485, 8.485]},
+    {"kind": "still", "at": [-15.16, -15.251, -1.25], "influence": 0.75, "size": [2.828, 2.828]},
+    {"kind": "still", "at": [15.026, 15.026, -1.25], "influence": 0.75, "size": [2.828, 2.828]}
+  ],
+  "mist": [
+    {"kind": "wall", "at": [-13.997, -9.494, -0.88], "influence": 0.25, "size": [7.341, 7.979]},
+    {"kind": "still", "at": [-11.144, -0.727, -1.17], "influence": 0.75, "size": [2.744, 2.744]},
+    {"kind": "still", "at": [5.567, -8.222, -1.17], "influence": 0.75, "size": [2.639, 2.639]},
+    {"kind": "still", "at": [14.773, 4.522, -1.17], "influence": 0.75, "size": [2.823, 2.823]}
+  ],
+  "moving": [
+    {"kind": "wall", "at": [-24.749, -3.536, 0.0], "influence": 0.25, "size": [9.899, 9.899]},
+    {"kind": "wall", "at": [24.749, 3.536, 0.0], "influence": 0.25, "size": [9.899, 9.899]},
+    {"kind": "wall", "at": [3.536, 24.749, 0.0], "influence": 0.25, "size": [9.899, 9.899]},
+    {"kind": "wall", "at": [-3.536, -24.749, 0.0], "influence": 0.25, "size": [9.899, 9.899]},
+    {"kind": "still", "at": [-1.044, -1.143, -1.25], "influence": 0.75, "size": [2.828, 2.828]},
+    {"kind": "still", "at": [1.137, 1.038, -1.25], "influence": 0.75, "size": [2.828, 2.828]}
+  ],
+  "pincer": [
+    {"kind": "wall", "at": [35.355, -4.243, 0.0], "influence": 0.25, "size": [10.324, 10.324]},
+    {"kind": "wall", "at": [-35.355, 4.243, 0.0], "influence": 0.25, "size": [10.324, 10.324]},
+    {"kind": "still", "at": [-25.456, 22.627, -1.25], "influence": 0.75, "size": [2.828, 2.828]},
+    {"kind": "still", "at": [26.517, -17.324, -1.25], "influence": 0.75, "size": [2.828, 2.828]}
+  ],
+  "raft_crusher": [
+    {"kind": "floor", "at": [-28.23, -0.213, 3.0], "influence": 0.5, "size": [13.831, 14.913]},
+    {"kind": "floor", "at": [19.811, -20.112, 3.0], "influence": 0.5, "size": [13.831, 14.913]},
+    {"kind": "wall", "at": [-7.271, -17.554, 0.0], "influence": 0.25, "size": [14.913, 13.831]},
+    {"kind": "still", "at": [-7.271, -17.554, 0.0], "influence": 0.6, "size": [14.913, 13.831]},
+    {"kind": "floor", "at": [-30.771, 0.839, -1.25], "influence": 0.75, "size": [2.613, 2.613], "rides": [-28.23, -0.213]},
+    {"kind": "floor", "at": [21.246, -16.648, -1.25], "influence": 0.75, "size": [2.613, 2.613], "rides": [19.811, -20.112]}
+  ],
+  "raft_pair": [
+    {"kind": "floor", "at": [-14.0, 6.0, 0.0], "influence": 0.5, "size": [24.0, 12.0]},
+    {"kind": "floor", "at": [14.0, -6.0, 0.0], "influence": 0.5, "size": [24.0, 12.0]},
+    {"kind": "floor", "at": [-18.25, 4.0, -1.25], "influence": 0.75, "size": [2.0, 2.0], "rides": [-14.0, 6.0]},
+    {"kind": "floor", "at": [11.5, -4.75, -1.25], "influence": 0.75, "size": [2.0, 2.0], "rides": [14.0, -6.0]}
+  ],
+  "raft_switches": [
+    {"kind": "floor", "at": [-25.0, -10.0, 0.0], "influence": 0.5, "size": [10.0, 10.0]},
+    {"kind": "floor", "at": [15.0, -20.0, 0.0], "influence": 0.5, "size": [10.0, 10.0]},
+    {"kind": "floor", "at": [25.0, 10.0, 0.0], "influence": 0.5, "size": [10.0, 10.0]},
+    {"kind": "floor", "at": [-15.0, 20.0, 0.0], "influence": 0.5, "size": [10.0, 10.0]},
+    {"kind": "still", "at": [-20.0, 20.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [20.0, -20.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [-25.0, -15.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [25.0, 15.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]}
+  ],
+  "raft_switches_2": [
+    {"kind": "floor", "at": [-5.0, -20.0, 0.0], "influence": 0.5, "size": [10.0, 10.0]},
+    {"kind": "floor", "at": [20.0, -5.0, 0.0], "influence": 0.5, "size": [10.0, 10.0]},
+    {"kind": "floor", "at": [5.0, 20.0, 0.0], "influence": 0.5, "size": [10.0, 10.0]},
+    {"kind": "floor", "at": [-20.0, 5.0, 0.0], "influence": 0.5, "size": [10.0, 10.0]},
+    {"kind": "still", "at": [-24.85, 5.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [24.85, -5.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [-9.85, -20.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [9.85, 20.0, -1.25], "influence": 0.75, "size": [2.0, 2.0]}
+  ],
+  "ring": [
+    {"kind": "still", "at": [5.972, -4.181, 0.0], "influence": 0.75, "size": [2.753, 3.514]},
+    {"kind": "still", "at": [-6.611, 4.629, 0.0], "influence": 0.75, "size": [2.753, 3.514]}
+  ],
+  "river_crossing": [
+    {"kind": "still", "at": [-26.0, 24.0, 0.0], "influence": 0.75, "size": [3.182, 3.182]},
+    {"kind": "still", "at": [26.0, -24.0, 0.0], "influence": 0.75, "size": [3.182, 3.182]}
+  ],
+  "roller_sweep": [
+    {"kind": "wall", "at": [0.0, 0.0, 0.0], "influence": 0.25, "size": [10.733, 12.943]},
+    {"kind": "wall", "at": [0.0, 0.0, 0.0], "influence": 0.25, "size": [8.049, 9.11]},
+    {"kind": "wall", "at": [0.0, 0.0, 0.0], "influence": 0.25, "size": [8.049, 9.11]},
+    {"kind": "wall", "at": [0.0, 0.0, 0.0], "influence": 0.25, "size": [10.733, 12.943]}
+  ],
+  "rooftop_manholes": [
+    {"kind": "still", "at": [-33.249, -1.588, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [28.517, -2.608, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [-4.454, 30.285, 0.0], "influence": 0.55, "size": [0.6, 0.6]},
+    {"kind": "still", "at": [-2.108, -27.651, 0.0], "influence": 0.55, "size": [0.6, 0.6]}
+  ],
+  "shrine": [
+    {"kind": "still", "at": [-21.218, -12.25, 0.0], "influence": 0.75, "size": [2.506, 3.641]},
+    {"kind": "still", "at": [21.218, 12.25, 0.0], "influence": 0.75, "size": [2.506, 3.641]},
+    {"kind": "still", "at": [-12.25, 21.218, 0.0], "influence": 0.75, "size": [3.641, 2.506]},
+    {"kind": "still", "at": [12.25, -21.218, 0.0], "influence": 0.75, "size": [3.641, 2.506]}
+  ],
+  "slide_traps": [
+    {"kind": "wall", "at": [-14.5, 0.0, 0.0], "influence": 0.25, "size": [20.0, 4.0]},
+    {"kind": "wall", "at": [14.5, 0.0, 0.0], "influence": 0.25, "size": [20.0, 4.0]},
+    {"kind": "still", "at": [26.5, 13.6, -1.25], "influence": 0.75, "size": [2.0, 2.0]},
+    {"kind": "still", "at": [-26.618, -15.5, -1.25], "influence": 0.75, "size": [2.0, 2.0]}
+  ],
+  "spin": [
+    {"kind": "floor", "at": [0.0, 0.0, 3.0], "influence": 0.5, "size": [35.139, 34.906]}
+  ],
+  "split": [
+    {"kind": "floor", "at": [-8.485, -0.0, 3.0], "influence": 0.5, "size": [16.971, 16.971]},
+    {"kind": "floor", "at": [0.0, -8.485, 3.0], "influence": 0.5, "size": [16.971, 16.971]},
+    {"kind": "floor", "at": [8.485, 0.0, 3.0], "influence": 0.5, "size": [16.971, 16.971]},
+    {"kind": "floor", "at": [-0.0, 8.485, 3.0], "influence": 0.5, "size": [16.971, 16.971]},
+    {"kind": "still", "at": [4.497, -28.185, 0.0], "influence": 0.75, "size": [3.182, 3.182]},
+    {"kind": "still", "at": [-19.46, 13.803, 0.0], "influence": 0.75, "size": [3.182, 3.182]}
+  ],
+  "square": [
+    {"kind": "wall", "at": [10.607, 10.607, 0.0], "influence": 0.25, "size": [9.899, 9.899]},
+    {"kind": "wall", "at": [-9.899, -9.899, 0.0], "influence": 0.25, "size": [8.485, 8.485]},
+    {"kind": "wall", "at": [1.414, -1.414, 0.0], "influence": 0.25, "size": [8.485, 8.485]},
+    {"kind": "wall", "at": [-1.414, 1.414, 0.0], "influence": 0.25, "size": [8.485, 8.485]},
+    {"kind": "still", "at": [14.821, 2.107, -1.25], "influence": 0.75, "size": [2.828, 2.828]},
+    {"kind": "still", "at": [-14.637, 3.366, -1.25], "influence": 0.75, "size": [2.828, 2.828]},
+    {"kind": "still", "at": [8.096, 17.285, -1.25], "influence": 0.75, "size": [2.828, 2.828]},
+    {"kind": "still", "at": [-4.978, -14.892, -1.25], "influence": 0.75, "size": [2.828, 2.828]}
+  ],
+  "teleportals": [
+    {"kind": "still", "at": [2.121, 14.849, 0.0], "influence": 0.75, "size": [3.182, 3.182]},
+    {"kind": "still", "at": [-15.91, 2.475, 0.0], "influence": 0.75, "size": [3.182, 3.182]},
+    {"kind": "still", "at": [-10.253, -3.182, 0.0], "influence": 0.75, "size": [3.182, 3.182]},
+    {"kind": "still", "at": [-22.627, -9.899, 0.0], "influence": 0.75, "size": [3.182, 3.182]},
+    {"kind": "still", "at": [19.799, 2.121, 0.0], "influence": 0.75, "size": [3.182, 3.182]},
+    {"kind": "still", "at": [6.718, -1.768, 0.0], "influence": 0.75, "size": [3.182, 3.182]}
+  ],
+  "temple": [
+    {"kind": "still", "at": [0.0, 29.11, -6.53], "influence": 0.66, "size": [0.0, 0.0]}
+  ],
+  "toaster": [
+    {"kind": "still", "at": [17.0, -9.8, 0.0], "influence": 0.75, "size": [0.0, 0.0]},
+    {"kind": "still", "at": [-17.0, 9.6, 0.0], "influence": 0.75, "size": [0.0, 0.0]}
+  ],
+  "tracks": [
+    {"kind": "floor", "at": [10.0, -6.0, 0.0], "influence": 0.5, "size": [24.0, 12.0]},
+    {"kind": "floor", "at": [-10.0, 6.0, 0.0], "influence": 0.5, "size": [24.0, 12.0]},
+    {"kind": "still", "at": [8.5, -17.5, 0.0], "influence": 0.75, "size": [3.8, 0.7]},
+    {"kind": "still", "at": [-25.5, 6.0, 0.0], "influence": 0.75, "size": [3.8, 0.7]}
+  ],
+  "trap": [
+    {"kind": "still", "at": [0.0, 0.0, -5.0], "influence": 0.5, "size": [0.0, 0.0]}
+  ],
+  "trap_islands": [
+    {"kind": "still", "at": [0.0, 0.0, -5.0], "influence": 0.5, "size": [0.0, 0.0]}
+  ],
+  "trap_maze_2": [
+    {"kind": "still", "at": [0.0, 22.0, -5.0], "influence": 0.3, "size": [0.0, 0.0]},
+    {"kind": "still", "at": [0.0, -22.0, -5.0], "influence": 0.3, "size": [0.0, 0.0]}
+  ],
+  "turn_teleportals": [
+    {"kind": "still", "at": [-8.023, -17.216, 0.0], "influence": 0.75, "size": [3.779, 2.101]},
+    {"kind": "still", "at": [8.023, 17.216, 0.0], "influence": 0.75, "size": [3.779, 2.101]},
+    {"kind": "still", "at": [6.3, 3.8, 0.0], "influence": 0.75, "size": [3.441, 2.869]},
+    {"kind": "still", "at": [-6.3, -3.8, 0.0], "influence": 0.75, "size": [3.441, 2.869]},
+    {"kind": "still", "at": [-18.805, -8.953, 0.0], "influence": 0.75, "size": [1.19, 3.859]},
+    {"kind": "still", "at": [18.805, 8.953, 0.0], "influence": 0.75, "size": [1.19, 3.859]}
+  ],
+  "turnstile": [
+    {"kind": "wall", "at": [0.0, 0.0, 0.0], "influence": 0.25, "size": [14.798, 8.788]},
+    {"kind": "still", "at": [4.15, -13.17, -0.05], "influence": 0.75, "size": [2.0, 2.0]}
+  ],
+  "tutorial": [
+    {"kind": "still", "at": [-13.163, -6.587, -1.0], "influence": 0.75, "size": [3.536, 3.536]},
+    {"kind": "still", "at": [-21.648, 7.555, -1.0], "influence": 0.75, "size": [3.536, 3.536]},
+    {"kind": "still", "at": [0.979, -15.072, -1.0], "influence": 0.75, "size": [3.536, 3.536]},
+    {"kind": "still", "at": [6.633, 13.209, -1.0], "influence": 0.75, "size": [3.536, 3.536]},
+    {"kind": "still", "at": [-7.509, 21.694, -1.0], "influence": 0.75, "size": [3.536, 3.536]},
+    {"kind": "still", "at": [15.118, -0.933, -1.0], "influence": 0.75, "size": [3.536, 3.536]}
+  ],
+  "washer": [
+    {"kind": "wall", "at": [0.0, -1.56, 0.0], "influence": 0.25, "size": [35.658, 25.006]},
+    {"kind": "still", "at": [-13.66, 11.46, 0.0], "influence": 0.75, "size": [0.0, 0.0]},
+    {"kind": "still", "at": [13.67, -14.47, 0.0], "influence": 0.75, "size": [0.0, 0.0]}
+  ],
+  "wheel": [
+    {"kind": "still", "at": [-8.614, -11.712, 0.0], "influence": 0.75, "size": [2.979, 3.361]},
+    {"kind": "still", "at": [14.731, -2.024, 0.0], "influence": 0.75, "size": [3.864, 1.349]},
+    {"kind": "still", "at": [8.97, 11.874, 0.0], "influence": 0.75, "size": [2.979, 3.361]},
+    {"kind": "still", "at": [-14.673, 1.896, 0.0], "influence": 0.75, "size": [3.864, 1.349]},
+    {"kind": "still", "at": [10.264, 10.802, 0.0], "influence": 0.75, "size": [2.979, 3.361]},
+    {"kind": "still", "at": [-14.327, 3.458, 0.0], "influence": 0.75, "size": [3.864, 1.349]}
+  ],
+  "whisk": [
+    {"kind": "still", "at": [-31.36, 3.6, -0.75], "influence": 0.75, "size": [2.59, 2.59]},
+    {"kind": "still", "at": [32.01, 1.05, -1.05], "influence": 0.75, "size": [2.493, 2.493]},
+    {"kind": "wall", "at": [-10.5, 0.0, 0.0], "influence": 0.25, "size": [4.45, 17.236]},
+    {"kind": "wall", "at": [10.5, 0.0, 0.0], "influence": 0.25, "size": [4.45, 17.182]}
+  ],
+  "wide_canal": [
+    {"kind": "still", "at": [27.78, -24.01, 0.0], "influence": 0.75, "size": [2.506, 3.641]},
+    {"kind": "still", "at": [-29.21, 23.41, 0.0], "influence": 0.75, "size": [2.506, 3.641]},
+    {"kind": "still", "at": [22.29, 20.75, 0.0], "influence": 0.75, "size": [3.8, 0.7]},
+    {"kind": "still", "at": [-21.42, -21.09, 0.0], "influence": 0.75, "size": [3.8, 0.7]}
+  ]
+}

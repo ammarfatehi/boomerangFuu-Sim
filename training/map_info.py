@@ -22,6 +22,8 @@ import copy
 import math
 from typing import Any
 
+from training import live_geometry
+
 MAP_INFO_SCHEMA_VERSION: int = 1
 
 _STATIC_KEYS = (
@@ -35,6 +37,11 @@ _STATIC_KEYS = (
     "moving_walls",
     "switches",
     "teleportals",
+    "rotators",
+    "moving_floors",
+    "path_movers",  # trams, carts, the bull
+    "trap_floors",  # floors that drop a moment after someone steps on them, and come back
+    "manholes",
 )
 
 
@@ -84,11 +91,126 @@ def build_map_info(arena: dict[str, Any], constants: dict[str, Any]) -> dict[str
     }
     for k in _STATIC_KEYS:
         info[k] = copy.deepcopy(arena.get(k, []))
+    info["falling"] = copy.deepcopy(arena.get("falling"))  # tiles that drop during the round, or None
+    info["allow_oob"] = bool(arena.get("allow_oob", False))  # leaving the bounds is safe until sudden death
     return info
 
 
 def _zone_norm(radius: float, info_or_initial: float) -> float:
     return min(max(radius / max(info_or_initial, 1e-4), 0.0), 1.0)
+
+
+# PowerupType flags (PowerupType.cs), by the game's own names.
+POWERUP_FLAGS: dict[str, int] = {
+    "MoveFaster": 2, "DashThroughWalls": 4, "ReverseInputs": 8, "Shield": 0x10, "ExplosiveDisc": 0x20,
+    "MultiDisc": 0x40, "TeleportDisc": 0x80, "FireDisc": 0x100, "ExtraDisc": 0x200, "SlimeDisc": 0x400,
+    "Disguise": 0x800, "TimeImmune": 0x1000, "ControlledDisc": 0x2000, "ShrinkingBounds": 0x4000,
+    "Decoy": 0x8000, "DrillDisc": 0x10000,
+}
+
+
+_CELL_KINDS = {1: "fire", 2: "ice"}
+
+
+def _powerups_from_sim_snapshot(snap: dict[str, Any]) -> dict[str, Any]:
+    """Powerup state that obs v1/v2 do not carry: every player's active powerups (game names, pickup
+    order first) and the books on the map. A book has no power until someone picks it up."""
+    return {
+        "books": [
+            {"id": int(b["id"]), "x": float(b["x"]), "y": float(b["y"])}
+            for b in snap.get("powerups", [])
+            if not b.get("collected", False)
+        ],
+        "players": [
+            {
+                "id": int(p["id"]),
+                "active": [str(n) for n in p.get("active_powerups", [])],
+                "reverse_inputs_s": float(p.get("reverse_inputs_s", 0.0)),
+                # SlimeDisc: iced over (cannot move; dash / attack presses chip the ice) and how
+                # long until it thaws; slimed = walked through ice lately, the next touch freezes
+                "frozen_s": float(p.get("frozen_s", 0.0)),
+                "slimed": bool(p.get("slimed", False)),
+                "on_fire": bool(p.get("on_fire", False)),
+            }
+            for p in snap.get("players", [])
+        ],
+        # who started a ShrinkingBounds shrink this round: unclaimed deaths are credited to them
+        "boundary_owner": snap.get("boundary_owner"),
+        # burning / iced floor cells (1.2 wu grid): a player within one cell (plus shape) of one
+        # catches fire or slides / freezes
+        "cells": [
+            {
+                "x": float(c[0]),
+                "y": float(c[1]),
+                "kind": _CELL_KINDS.get(int(c[2]), "fire"),
+                "remaining_s": float(c[3]),
+                "owner": int(c[4]) if int(c[4]) >= 0 else None,
+            }
+            for c in snap.get("cells", [])
+        ],
+        # what each disc in the air carries; same order as the snapshot's boomerangs
+        "discs": [
+            {
+                "owner": int(b.get("owner_id", -1)),
+                "is_mini": bool(b.get("is_mini", False)),
+                "movement": str(b.get("movement", "")),
+                "powerups": [str(n) for n in b.get("disc_powerups", [])],
+                "drilling": bool(b.get("drilling", False)),
+            }
+            for b in snap.get("boomerangs", [])
+        ],
+    }
+
+
+def _powerups_from_bridge_tick(tick_msg: dict[str, Any], converter: Any) -> dict[str, Any]:
+    books = []
+    for i, b in enumerate(tick_msg.get("books") or []):
+        pos = b.get("pos", (0.0, 0.0))
+        x, y = converter._to_arena_pos(float(pos[0]), float(pos[1]), False)
+        books.append({"id": int(b.get("id", i)), "x": x, "y": y})
+    players = []
+    for p in tick_msg.get("players") or []:
+        mask = int(p.get("active_powerups_mask", 0))
+        players.append({
+            "id": int(p.get("slot", len(players))),
+            "active": [n for n, bit in POWERUP_FLAGS.items() if mask & bit],
+            # the bridge does not send Player.powerupTimer; 0 unless the flag is up
+            "reverse_inputs_s": 6.0 if mask & POWERUP_FLAGS["ReverseInputs"] else 0.0,
+            # frozen shows as Actor.drag == 2 (the bridge sends no freeze timer: 7 s assumed);
+            # the slimed flag is not sent
+            "frozen_s": 7.0 if abs(float(p.get("drag", 0.0)) - 2.0) < 1e-6 else 0.0,
+            "slimed": False,
+            "on_fire": bool(p.get("is_on_fire", False)),
+        })
+    # discs and cells name their owner by Unity playerID, players by slot
+    pid_to_slot = {
+        int(p["id"]): int(p.get("slot", i))
+        for i, p in enumerate(tick_msg.get("players") or [])
+        if p.get("id") is not None
+    }
+    cells = []
+    for c in tick_msg.get("fire_cells") or []:  # ice cells are not sent by the bridge
+        pos = c.get("pos", (0.0, 0.0))
+        x, y = converter._to_arena_pos(float(pos[0]), float(pos[1]), False)
+        owner = c.get("owner_id")
+        cells.append({
+            "x": x,
+            "y": y,
+            "kind": "fire",
+            "remaining_s": float(c.get("remaining", 0.0)),
+            "owner": pid_to_slot.get(int(owner)) if owner is not None else None,
+        })
+    discs = []
+    for d in tick_msg.get("discs") or []:
+        mask = int(d.get("disc_powerup_mask", 0))  # not sent by today's bridge: stays empty
+        discs.append({
+            "owner": pid_to_slot.get(int(d.get("owner_id", -1)), -1),
+            "is_mini": bool(d.get("is_mini", False)),
+            "movement": str(d.get("movement", "")),
+            "powerups": [n for n, bit in POWERUP_FLAGS.items() if mask & bit],
+            "drilling": bool(d.get("is_drilling", False)),
+        })
+    return {"books": books, "players": players, "boundary_owner": None, "cells": cells, "discs": discs}
 
 
 def map_state_from_sim_snapshot(snap: dict[str, Any], map_info: dict[str, Any]) -> dict[str, Any]:
@@ -112,6 +234,13 @@ def map_state_from_sim_snapshot(snap: dict[str, Any], map_info: dict[str, Any]) 
             for m in snap.get("moving_walls", [])
         ],
         "switch_cooldowns": [float(c) for c in snap.get("switch_cooldowns", [])],
+        "rotators": [{k: r[k] for k in ("wall_index", "x", "y", "angle")} for r in snap.get("rotators", [])],
+        "moving_floors": [{k: f[k] for k in ("x", "y", "angle")} for f in snap.get("moving_floors", [])],
+        "falling_tiles": [int(t[0]) for t in snap.get("falling_tiles", [])],
+        # DLC maps; the real game's mod does not report these two, so they are missing there
+        **({"path_movers": [{k: m[k] for k in ("wall_index", "x", "y", "angle")} for m in snap["path_movers"]]} if snap.get("path_movers") else {}),
+        **({"trap_floors": [int(t[0]) for t in snap["trap_floors"]]} if snap.get("trap_floors") else {}),
+        "powerups": _powerups_from_sim_snapshot(snap),
     }
 
 
@@ -135,9 +264,12 @@ def bridge_moving_walls(
 ) -> list[dict[str, Any]]:
     """Match live obstacle centers to arena wall paths for both map state and rays."""
     moving = []
-    for m in tick_msg.get("moving_obstacles", []) or []:
+    spin = {int(r.get("mo", -1)) for r in map_info.get("rotators", [])}
+    for k, m in enumerate(tick_msg.get("moving_obstacles", []) or []):
+        if k in spin:
+            continue
         pos = m.get("pos", (0.0, 0.0))
-        x, y = converter._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd)
+        x, y = live_geometry.wall_center(converter.arena_dict, k, *converter._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd))
         moving.append(
             {
                 "wall_index": _nearest_moving_wall(map_info, x, y),
@@ -158,10 +290,7 @@ def map_state_from_bridge_tick(
     Pass the round's `BridgeObsConverter` and its `last_zone_radius_norm` after building
     this tick's observation. V2 exposes rectangular bounds instead of a radius field.
     """
-    broken_raw = tick_msg.get("broken_props")
-    if broken_raw is None:
-        broken_raw = tick_msg.get("broken_prop_ids")
-    broken_ids = converter.raycaster.resolve_broken_prop_ids(broken_raw, wu_per_pd=converter.wu_per_pd)
+    broken_ids = converter.raycaster.resolve_broken_prop_ids(converter.broken_props(tick_msg), wu_per_pd=converter.wu_per_pd)
     moving = bridge_moving_walls(tick_msg, map_info, converter)
     zr_norm = float(zone_radius_norm)
     return {
@@ -172,7 +301,11 @@ def map_state_from_bridge_tick(
         "is_shrinking": bool(tick_msg.get("is_shrinking", False)),
         "broken_prop_ids": [str(x) for x in broken_ids],
         "moving_walls": moving,
+        "rotators": live_geometry.rotators(tick_msg, map_info),
+        "moving_floors": live_geometry.moving_floors(tick_msg, map_info, lambda x, y: converter._to_arena_pos(x, y, False)),
+        "falling_tiles": [int(s) for s in tick_msg.get("falling_floors") or []],
         "switch_cooldowns": [float(s.get("cooldown", 0.0)) for s in tick_msg.get("switches", []) or []],
+        "powerups": _powerups_from_bridge_tick(tick_msg, converter),
     }
 
 

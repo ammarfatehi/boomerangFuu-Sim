@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rand::SeedableRng;
+use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 use crate::config::{Arena, Bounds, GameConstants};
@@ -115,6 +115,21 @@ impl PowerUpKind {
     }
 }
 
+/// One callback that pushed `who`: StartPushback overwrites the push, so the last one stays.
+/// Kinds, in the default order: 0 own sword on a shield, 1 own sword parried a disc, 2 swords
+/// clashed, 3 own shield hit by a sword.
+#[derive(Debug, Clone)]
+pub struct ContactPush {
+    pub kind: u8,
+    pub who: u8,
+    pub other: u8,
+    pub dir: (f32, f32),
+    pub duration: f32,
+    pub stun: f32,
+    /// Kind 1: the player right after the parry, and whether it was a full-charge disc.
+    pub after_parry: Option<(Box<Player>, bool)>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Player {
     pub id: u8,
@@ -122,6 +137,9 @@ pub struct Player {
     pub y: f32,
     /// Previous FixedUpdate position (pd) for InterpolatedTransform replay when interp_factor < 1.
     pub prev_x: f32,
+    /// The same position carried by the moving floor underfoot: InterpolatedTransform interpolates
+    /// localPosition, so for a rider ForgetPreviousTransforms gives back only its own movement.
+    pub prev_ride: (f32, f32),
     /// Facing at the previous InterpolatedTransform sample (Update-time render pose = slerp).
     pub prev_facing: f32,
     /// Bit j: this player's MeleeCollider already overlaps player j's (OnTriggerEnter2D only fires once).
@@ -129,6 +147,21 @@ pub struct Player {
     /// Parity input: this tick's release is a tap re-pressed within the same frame, so the
     /// game never runs StopAiming and aimTimer stays nonzero (no telekinetic retrieve while held).
     pub tap_repress: bool,
+    /// Parity: this frame had a dash or attack press that the game refused.
+    pub refused_press: bool,
+    /// Parity: this tick's injected attack came from the input buffer, after Aim().
+    pub late_attack: bool,
+    /// Parity: this frame's swing started in a physics callback: its collider is not in this tick's casts yet.
+    pub callback_swing: bool,
+    /// Actor.inputMove: the stick as of the player's last FixedUpdate (Player.cs:1106), and its length. A dash
+    /// or a throw release in the next Update goes by this one, not by that frame's stick.
+    pub fixed_move: (f32, f32),
+    pub input_mag: f32,
+    /// Extra factor on the walking force (a decoy of a MoveFaster player).
+    pub walk_mult: f32,
+    /// Player.IsDisguised and disguiseTimer (decoys.rs).
+    pub is_disguised: bool,
+    pub disguise_timer: f32,
     pub prev_y: f32,
     pub vx: f32,
     pub vy: f32,
@@ -138,6 +171,9 @@ pub struct Player {
     /// transform.up) right before throwing in Update. When set, the next throw uses this
     /// direction for both. Cleared after the throw. Never set in training.
     pub snap_aim: Option<(f32, f32)>,
+    /// Parity: this tick's snap (aim, dash or slash) came from a physics callback, where the transform
+    /// holds the fixed-step pose and forgetting the interpolation costs no movement.
+    pub snap_raw: bool,
     pub last_input_y: f32,
     pub last_rot_x: f32,
     pub last_rot_y: f32,
@@ -150,10 +186,15 @@ pub struct Player {
     pub stun_timer: f32,
     /// Actor.CooldownStun: the stun timer reached its duration; IsStunned clears next Update.
     pub stun_over: bool,
+    /// The game's own stunTimer (counts up) and pushStunDuration; stun_timer is what is left of them.
+    pub stun_elapsed: f32,
+    pub stun_total: f32,
     pub stunned_dir_x: f32,
     pub stunned_dir_y: f32,
     pub aim_move_lag: f32,
     pub is_falling: bool,
+    /// What the last Update added to `fall_timer`.
+    pub fall_step: f32,
     pub fall_timer: f32,
     pub fall_duration: f32,
     pub falls_saved: u8,
@@ -194,12 +235,19 @@ pub struct Player {
     pub slash_hit_players_mask: u8,
     /// Targets whose DamageCollider was inside this player's MeleeCollider last check (OnTriggerEnter is enter-only).
     pub slash_touch_mask: u8,
+    /// Bit j: this swing already overlaps player j's ShieldCollider (OnTriggerEnter2D fires once).
+    pub slash_shield_mask: u8,
+    /// Breakable props inside this player's MeleeCollider last check (enter-only, as above).
+    pub slash_prop_mask: u128,
     /// Boomerang slots whose trigger was inside this player's MeleeCollider last check (OnTriggerEnter is enter-only).
     pub slash_disc_touch_mask: u16,
     /// Interactive solid walls inside this player's MeleeCollider last check (OnTriggerEnter is enter-only).
     pub slash_interactive_mask: u64,
     /// 2 on the step TemporaryInvulnerability ends, 1 on the next: justBecomeVulernable re-runs the damage check once.
     pub just_vulnerable: u8,
+    /// Once dead: frames until Disc.BecomePublic starts its one-second wait, and that wait so far.
+    pub dead_wait: u8,
+    pub dead_time: f64,
     pub slash_parried_boomerangs_mask: u16,
     #[allow(dead_code)]
     pub dual_slash_used: bool,
@@ -226,6 +274,14 @@ pub struct Player {
     pub gate_disarms: bool,
     pub gate_lunging: bool,
     pub gate_stunned: bool,
+    pub gate_manhole: bool,
+    /// 0, 1 going down a manhole, 2 coming up (Actor.isEnteringManhole / isExitingManhole).
+    pub manhole: u8,
+    pub manhole_id: u8,
+    pub manhole_timer: f32,
+    pub manhole_touch: u16,
+    /// Parity: the manhole the game drew.
+    pub manhole_draw: Option<u8>,
     /// One-shot (parity tools): this tick's throw release is one the recording shows accepted,
     /// so it skips the pre-Update gate.
     pub press_accepted: bool,
@@ -240,6 +296,14 @@ pub struct Player {
     pub deflected_disc_timers: [u8; MAX_BOOMERANGS],
     /// Actor.canUseTeleportal is off for a moment after a teleport
     pub teleport_lock: u8,
+    /// Moving floor this rides (transform.parent), index into arena.moving_floors.
+    pub floor: Option<u8>,
+    /// Moving floors touched in the last physics step: OnTriggerStay2D starts one step after the touch.
+    pub floor_touch: u16,
+    /// The same floors in the order they were first touched (u8::MAX: none).
+    pub floor_order: [u8; 8],
+    /// Trap floors touched in the last physics step (one bit each): they too go off one step after the touch.
+    pub trap_touch: u128,
     /// switches already flipped by the current slash (OnTriggerEnter fires once)
     pub slash_switch_mask: u8,
     /// collider touched a teleportal trigger at the end of the last tick (OnTriggerEnter2D fires
@@ -278,6 +342,8 @@ pub struct Player {
     pub disc_respawn_timers: [f32; 2],
 
     pub powerups: [bool; 5],
+    /// Game-exact Player.activePowerup / powerupHistory (powerups.rs); `powerups` mirrors it.
+    pub pw: crate::sim::powerups::PlayerPowerups,
     pub powerup_count: u8,
     pub powerup_stack: [u8; 3],
 
@@ -307,15 +373,25 @@ impl Player {
             x,
             y,
             prev_x: x,
+            prev_ride: (x, y),
             prev_facing: 0.0,
             melee_touch_mask: 0,
             tap_repress: false,
+            refused_press: false,
+            late_attack: false,
+            callback_swing: false,
+            fixed_move: (0.0, 0.0),
+            input_mag: 0.0,
+            walk_mult: 1.0,
+            is_disguised: false,
+            disguise_timer: 0.0,
             prev_y: y,
             vx: 0.0,
             vy: 0.0,
             facing,
             last_input_x: fx,
             snap_aim: None,
+            snap_raw: false,
             last_input_y: fy,
             last_rot_x: fx,
             last_rot_y: fy,
@@ -324,11 +400,14 @@ impl Player {
             can_rotate: true,
             can_dash: true,
             stun_timer: 0.0,
+            stun_elapsed: 0.0,
+            stun_total: 0.0,
             stun_over: false,
             stunned_dir_x: fx,
             stunned_dir_y: fy,
             aim_move_lag: 0.0,
             is_falling: false,
+            fall_step: 0.0,
             fall_timer: 0.0,
             fall_duration: 0.66,
             falls_saved: 0,
@@ -365,9 +444,13 @@ impl Player {
             stop_lunge_on_hazards: false,
             slash_hit_players_mask: 0,
             slash_touch_mask: 0,
+            slash_shield_mask: 0,
+            slash_prop_mask: 0,
             slash_disc_touch_mask: 0,
             slash_interactive_mask: 0,
             just_vulnerable: 0,
+            dead_wait: 0,
+            dead_time: 0.0,
             slash_parried_boomerangs_mask: 0,
             dual_slash_used: false,
             charging: false,
@@ -383,6 +466,12 @@ impl Player {
             gate_disarms: true,
             gate_lunging: false,
             gate_stunned: false,
+            gate_manhole: false,
+            manhole: 0,
+            manhole_id: 0,
+            manhole_timer: 0.0,
+            manhole_touch: 0,
+            manhole_draw: None,
             press_accepted: false,
             retrieve_charge: 0.0,
             aim_rot_queue: [(1.0, 0.0); AIM_ROT_QUEUE_LEN],
@@ -392,6 +481,10 @@ impl Player {
             pending_discs: 0,
             deflected_disc_timers: [0; MAX_BOOMERANGS],
             teleport_lock: 0,
+            floor: None,
+            floor_touch: 0,
+            floor_order: crate::movers::NO_FLOORS,
+            trap_touch: 0,
             slash_switch_mask: 0,
             portal_touch: false,
             teleport_forget: None,
@@ -416,6 +509,7 @@ impl Player {
             max_boomerangs: 1,
             disc_respawn_timers: [0.0; 2],
             powerups: [false; 5],
+            pw: Default::default(),
             powerup_count: 0,
             powerup_stack: [0; 3],
             kills: 0,
@@ -495,66 +589,23 @@ impl Player {
 
     /// Exact `Player.StartPowerup` FIFO eviction (Player.cs:2894-2986):
     /// Picking up a 4th powerup evicts the oldest powerup (`powerup_stack[0]`).
-    pub fn grant_powerup(&mut self, kind: PowerUpKind, max_stacked: u8, extra_max_booms: u8) -> bool {
-        let idx = kind as usize;
-        if self.powerups[idx] {
-            return false;
-        }
-        let cap = (max_stacked as usize).clamp(1, 3);
-        if (self.powerup_count as usize) >= cap {
-            let evicted = self.powerup_stack[0] as usize;
-            if evicted < self.powerups.len() {
-                self.powerups[evicted] = false;
-            }
-            for i in 1..(self.powerup_count as usize) {
-                self.powerup_stack[i - 1] = self.powerup_stack[i];
-            }
-            self.powerup_count = self.powerup_count.saturating_sub(1);
-        }
-        self.powerups[idx] = true;
-        self.powerup_stack[self.powerup_count as usize] = idx as u8;
-        self.powerup_count += 1;
-        if kind == PowerUpKind::ExtraBoomerang {
-            let old_max = self.max_boomerangs;
-            self.max_boomerangs = extra_max_booms;
-            if self.boomerangs_held + self.pending_discs < self.max_boomerangs && self.max_boomerangs > old_max {
-                self.boomerangs_held =
-                    (self.boomerangs_held + (self.max_boomerangs - old_max)).min(self.max_boomerangs);
-            } else if self.boomerangs_held + self.pending_discs < self.max_boomerangs {
-                self.boomerangs_held = (self.boomerangs_held + 1).min(self.max_boomerangs);
-            }
-        }
-        true
+    pub fn grant_powerup(&mut self, kind: PowerUpKind, _max_stacked: u8, extra_max_booms: u8) -> bool {
+        self.pw_start_powerup(crate::sim::powerups::pt_of_legacy(kind), extra_max_booms)
     }
 
     /// Direct `Player.StartShield()` grant (e.g. Boomerang Orbit Stage 2, Disc.cs:427):
     /// activates Shield without pushing onto or evicting any of the 3 stacked power-ups.
     pub fn grant_free_shield(&mut self) -> bool {
-        let idx = PowerUpKind::Shield as usize;
-        if self.powerups[idx] {
+        if self.powerups[PowerUpKind::Shield as usize] {
             return false;
         }
-        self.powerups[idx] = true;
+        self.pw_start_shield();
         true
     }
 
     pub fn consume_shield(&mut self) -> bool {
-        let idx = PowerUpKind::Shield as usize;
-        if !self.powerups[idx] {
-            return false;
-        }
-        self.powerups[idx] = false;
-        let mut new_count = 0u8;
-        let mut new_stack = [0u8; 3];
-        for i in 0..self.powerup_count as usize {
-            if self.powerup_stack[i] != idx as u8 {
-                new_stack[new_count as usize] = self.powerup_stack[i];
-                new_count += 1;
-            }
-        }
-        self.powerup_stack = new_stack;
-        self.powerup_count = new_count;
-        true
+        self.pw_adopt_legacy();
+        self.pw_stop_shield()
     }
 
     pub fn active_powerup_names(&self) -> Vec<&'static str> {
@@ -585,6 +636,8 @@ pub enum BoomerangState {
     Returning,
     Free,
     Dropped,
+    /// `Movement.Controlled` (ControlledDisc: steered by the owner's stick while they hold retrieve).
+    Controlled,
 }
 
 impl BoomerangState {
@@ -592,12 +645,15 @@ impl BoomerangState {
     pub fn as_str(self) -> &'static str {
         match self {
             BoomerangState::Inactive => "inactive",
-            BoomerangState::Throwing | BoomerangState::Free => "flying",
+            BoomerangState::Throwing | BoomerangState::Free | BoomerangState::Controlled => "flying",
             BoomerangState::Returning => "returning",
             BoomerangState::Dropped => "dropped",
         }
     }
 }
+
+pub const DISC_DZ_THROWN_WU: f32 = 0.5;
+pub const DISC_DZ_DROPPED_WU: f32 = 0.75;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Boomerang {
@@ -648,9 +704,18 @@ pub struct Boomerang {
     pub was_just_deflected: bool,
     pub was_just_deflected_timer: f32,
     pub teleport_lock: u8,
+    /// Moving floor this rides (transform.parent), index into arena.moving_floors.
+    pub floor: Option<u8>,
+    /// Moving floors touched in the last physics step: OnTriggerStay2D starts one step after the touch.
+    pub floor_touch: u16,
+    /// The same floors in the order they were first touched (u8::MAX: none).
+    pub floor_order: [u8; 8],
     /// SimWorld.tick of the last melee parry (Projectile.DisableColliderForOneFrame, ~0.02 s):
     /// no owner catch on the parry tick, a swept-only catch the tick after, none the next.
     pub parry_tick: Option<u32>,
+    /// Height between this disc and a player (wu). A thrown disc lies at z -0.75, a dropped one at -1.0
+    /// (DropDisc adds the player's own -0.25): directions normalized in 3D differ (r62_LevelMaze t212).
+    pub dz_wu: f32,
     pub spawned_this_tick: bool,
     pub time_scaler: f32,
     pub public_timer: f32,
@@ -666,6 +731,8 @@ pub struct Boomerang {
     pub parry_grace_timer: f32,
     pub orbit_timer: f32,
     pub orbit_is_charged: bool,
+    /// Disc-powerup state (discPowerup flags, drilling, controlled, slime trail): powerups_disc.rs.
+    pub dp: crate::sim::powerups_disc::DiscPw,
 }
 
 impl Boomerang {
@@ -707,7 +774,11 @@ impl Boomerang {
             was_just_deflected: false,
             was_just_deflected_timer: 0.0,
             teleport_lock: 0,
+            floor: None,
+            floor_touch: 0,
+            floor_order: crate::movers::NO_FLOORS,
             parry_tick: None,
+            dz_wu: DISC_DZ_THROWN_WU,
             spawned_this_tick: false,
             time_scaler: 1.0,
             public_timer: 0.0,
@@ -722,9 +793,24 @@ impl Boomerang {
             parry_grace_timer: 0.0,
             orbit_timer: 0.0,
             orbit_is_charged: false,
+            dp: crate::sim::powerups_disc::DiscPw::new(),
         }
     }
 }
+
+/// ExplosionFire.prefab radiusCurve at k/18 (k = 0..18), recorded radius / 12.
+pub const EXPLOSION_FIRE_CURVE: [f32; 19] = [
+    0.0, 0.151375, 0.30275, 0.454117, 0.605492, 0.738492, 0.798825, 0.839042, 0.870142, 0.8956,
+    0.917017, 0.935292, 0.950958, 0.964342, 0.97565, 0.984958, 0.992267, 0.997642, 1.0,
+];
+/// ExplosionFreeze.prefab radiusCurve at k/36 (k = 0..36), recorded radius / 17. Entry 1 is
+/// extrapolated (the recorded round had no rendered frame there).
+pub const EXPLOSION_FREEZE_CURVE: [f32; 37] = [
+    0.0, 0.2052, 0.353235, 0.502312, 0.6503, 0.798276, 0.830618, 0.859276, 0.884465, 0.906418,
+    0.925353, 0.941382, 0.954971, 0.9662, 0.975312, 0.982512, 0.988029, 0.991312, 0.991818,
+    0.992371, 0.992953, 0.993565, 0.994194, 0.994824, 0.995453, 0.996076, 0.996682, 0.997265,
+    0.997812, 0.998312, 0.998765, 0.999165, 0.999494, 0.999747, 0.999918, 0.999994, 1.0,
+];
 
 #[derive(Debug, Clone, Copy)]
 pub struct Explosion {
@@ -737,6 +823,11 @@ pub struct Explosion {
     pub duration: f32,
     pub lethal_duration: f32,
     pub radius_final: f32,
+    /// 0 = Explosion, 1 = ExplosionFire, 2 = ExplosionFreeze (Grenade.Explode by disc powerup).
+    pub kind: u8,
+    /// Explosion.hasSpawnedFireCells
+    pub fire_spawned: bool,
+    pub is_mini: bool,
 }
 
 impl Explosion {
@@ -751,6 +842,9 @@ impl Explosion {
             duration: 0.8,
             lethal_duration: 0.7,
             radius_final: 6.8353,
+            kind: 0,
+            fire_spawned: false,
+            is_mini: false,
         }
     }
 
@@ -817,8 +911,37 @@ impl Explosion {
 
     #[inline]
     pub fn current_radius(&self) -> f32 {
-        let t = (self.timer / self.duration.max(1e-4)).clamp(0.0, 1.0);
-        self.radius_final * Self::evaluate_radius_curve(t)
+        if self.timer <= 0.0 {
+            return 0.0;
+        }
+        let t = (self.timer / self.duration_nominal().max(1e-4)).clamp(0.0, 1.0);
+        match self.kind {
+            1 => self.radius_final * Self::table_curve(&EXPLOSION_FIRE_CURVE, t),
+            2 => self.radius_final * Self::table_curve(&EXPLOSION_FREEZE_CURVE, t),
+            _ => self.radius_final * Self::evaluate_radius_curve(t),
+        }
+    }
+
+    /// Explosion.explosionDuration of the prefab (full-state recordings: Explosion 0.8,
+    /// ExplosionFire 0.3, ExplosionFreeze 0.6).
+    #[inline]
+    pub fn duration_nominal(&self) -> f32 {
+        match self.kind {
+            1 => 0.3,
+            2 => 0.6,
+            _ => 0.8,
+        }
+    }
+
+    /// radiusCurve of the fire / freeze prefabs, sampled once per 60 Hz frame from full-state
+    /// recordings (radius / targetRadius at frame k, entry k of the table), linear in between.
+    #[inline]
+    fn table_curve(tab: &[f32], t_norm: f32) -> f32 {
+        let n = (tab.len() - 1) as f32;
+        let x = (t_norm * n).clamp(0.0, n);
+        let i = (x.floor() as usize).min(tab.len() - 2);
+        let f = x - i as f32;
+        tab[i] + (tab[i + 1] - tab[i]) * f
     }
 }
 
@@ -862,6 +985,7 @@ pub enum WallPhase {
     Static,
     PreMoving,
     Moving,
+    SpringPausing,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -876,6 +1000,8 @@ pub struct MovingWallState {
     pub phase_timer: f32,
     pub vel: (f32, f32),
     pub owner: Option<u8>,
+    /// isSpringingBack: on the slow return trip.
+    pub springing_back: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -902,6 +1028,9 @@ pub struct SimWorld {
     /// PlayerInput's failed-input buffer (replay of failed dash / attack / throw presses). On by
     /// default; parity tools that inject actions on the tick the game fired them can turn it off.
     pub input_buffer: bool,
+    /// Limit the stick to length 1. The game's own bots push it to 2-3 and get that much more force;
+    /// parity tools replaying them turn this off.
+    pub clamp_move: bool,
     /// Fresh dash / attack presses are tested against the state PlayerInput.Update sees (before
     /// this frame's Actor.Update cooldowns). Parity tools that inject a press on the tick the
     /// recording shows it accepted turn this off; buffered replays and throw releases stay gated.
@@ -913,6 +1042,14 @@ pub struct SimWorld {
     /// Parity-only per-step Box2D callback / Disc.FixedUpdate order overrides (cleared each step).
     pub debug_trigger_player_order: Option<[u8; NUM_PLAYERS]>,
     pub debug_parry_before_slash_mask: u8,
+    /// Recorded this step: the player's sword met the disc before the disc met the player.
+    pub debug_parry_before_dmg_mask: u8,
+    /// Swordsmen whose shield touched the disc first, which let its owner catch it before the sword got to it.
+    pub debug_catch_before_parry_mask: u8,
+    /// Owners who caught their disc before a sword killed them in the same step.
+    pub debug_catch_before_death_mask: u8,
+    /// Swordsmen whose own disc was charged by the touch before their parry looked at it.
+    pub debug_charge_before_parry_mask: u8,
     pub debug_slash_before_parry_mask: u8,
     /// Bit per player whose melee Switch trigger callback ran after its clash callback.
     pub debug_switch_after_clash_mask: u8,
@@ -922,27 +1059,57 @@ pub struct SimWorld {
     pub debug_disc_fixed_order: Option<Vec<u32>>,
     pub moving_walls: Vec<MovingWallState>,
     pub switch_cd: Vec<f32>,
+    /// One-shot switches already flipped.
+    pub switch_used: Vec<bool>,
+    pub rotators: Vec<crate::movers::RotatorState>,
+    pub floors: Vec<crate::movers::FloorState>,
+    pub paths: Vec<crate::city::PathState>,
+    pub traps: Vec<crate::city::TrapState>,
+    /// When somebody last went into and came out of each manhole (TimeKeeper time).
+    pub manhole_clock: Vec<(f32, f32)>,
+    pub falling: crate::movers::FallingState,
+    /// Moving floors moved this step but physics queries still see the old pose (no SyncTransforms yet).
+    pub floors_stale: bool,
+    /// AutoRotate.angle of each turntable, degrees.
+    pub turntables: Vec<f32>,
+    /// The arena as loaded, to restore moved and fallen parts from.
+    pub home_arena: Option<Arc<Arena>>,
     /// TimeKeeper.timeCounter: f32 sum of Update deltaTime since the game started. Its float32
     /// resolution (6.1e-5 s between 512 and 1024 s) decides when PreMoving walls start: a 1/60 s
     /// frame adds 0.0166626, so 12 frames fall short of preMoveDur 0.2.
     pub keeper_time: f32,
     /// A disc squish pushed this tick: Physics2D.SyncTransforms ran (post-move wall poses).
     pub disc_synced: bool,
+    /// Collider position of a disc pushed out of a wall by Projectile.Init, until its first own step (sim.rs disc_init_squish).
+    pub disc_col: [Option<(f32, f32)>; MAX_BOOMERANGS],
     /// Inside the phase-1c Box2D callback passes (they land before this tick's Update).
     pub in_callback_phase: bool,
+    /// Running the FixedUpdate part of a step, after that frame's Update.
+    pub in_fixed_phase: bool,
     /// Per disc slot: its last parry came from a Box2D callback (the previous physics step), not
     /// from the disc's own FixedUpdate cast.
     pub disc_parry_in_callback: [bool; MAX_BOOMERANGS],
     /// Per player: (MeleeCollider, DisarmCollider) state a FixedUpdate-phase disc parry ended this
     /// tick. The collider itself stays enabled until the next Update, i.e. through the physics step.
     pub swing_kept_by_parry: [(bool, bool); NUM_PLAYERS],
-    /// Shield-hit pushback (direction * 60) a slash gave each player in this tick's callback phase;
-    /// a melee clash later in the same phase re-applies it (the shield callback runs after it).
-    pub tick_shield_push: [Option<(f32, f32)>; NUM_PLAYERS],
+    /// Pushes this step's sword and shield contacts gave, in the order the sim ran them.
+    pub contact_pushes: Vec<ContactPush>,
+    /// Parity: this step's recorded callback order of those contacts, as (kind, who, other).
+    pub debug_contact_order: Vec<(u8, u8, u8)>,
+    /// Parity: per player, the direction of the recorded prop bounce, to tell which prop came last.
+    pub debug_prop_hint: [(f32, f32); NUM_PLAYERS],
     /// Per disc slot: its 0.7125 wu trigger touched a Teleportal at the end of the last step.
     pub disc_portal_touch: [bool; MAX_BOOMERANGS],
     /// Per disc slot: Movement.Squished (Disc.cs:798-812), pinned by a moving wall.
     pub disc_squished: [bool; MAX_BOOMERANGS],
+    /// Discs that had no owner when the tick began (pickup triggers of the last physics step).
+    pub disc_public_at_start: [bool; MAX_BOOMERANGS],
+    /// Per disc slot: players whose ShieldCollider its trigger touched at the end of the last step.
+    pub disc_shield_touch: [u8; MAX_BOOMERANGS],
+    /// Shields each disc's last swept cast hit (Projectile.collisionsThisFrame).
+    pub disc_cast_shield: [u8; MAX_BOOMERANGS],
+    /// Parity: returnDirection the next spawned discs still carry from their previous flight.
+    pub debug_stale_return_dirs: Vec<(f32, f32)>,
 
     /// Disc (id, vx, vy, active) at the start of the current tick, per slot: obs v2 acceleration.
     pub boom_prev: [(u32, f32, f32, bool); MAX_BOOMERANGS],
@@ -984,6 +1151,9 @@ pub struct SimWorld {
     pub zone_radius: f32,
 
     pub players: [Player; NUM_PLAYERS],
+    /// Each player's decoy, and whose turn it is in `players` right now (decoys.rs).
+    pub decoys: [crate::sim::decoys::Decoy; NUM_PLAYERS],
+    pub decoy_turn: Option<u8>,
     pub boomerangs: [Boomerang; MAX_BOOMERANGS],
     pub books: [PowerUpBook; MAX_BOOKS],
     pub explosions: [Explosion; MAX_EXPLOSIONS],
@@ -991,6 +1161,10 @@ pub struct SimWorld {
     pub prop_broken: Vec<bool>,
 
     pub book_spawn_timer: f32,
+    /// LevelManager's powerup state: match-level counters, pool, this round's spawn bookkeeping.
+    pub pm: crate::sim::powerups::PowerupMatch,
+    /// CellManager static grid (fire and ice cells), powerups_disc.rs.
+    pub cells: crate::sim::powerups_disc::CellGrid,
     pub next_boomerang_id: u32,
     pub next_book_id: u32,
 
@@ -1044,24 +1218,47 @@ impl SimWorld {
             powerups_enabled: true,
             merged_dash_slash: false,
             input_buffer: true,
+            clamp_move: true,
             press_gate: true,
             continue_after_done: false,
             debug_trigger_player_order: None,
             debug_parry_before_slash_mask: 0,
+            debug_parry_before_dmg_mask: 0,
+            debug_catch_before_parry_mask: 0,
+            debug_catch_before_death_mask: 0,
+            debug_charge_before_parry_mask: 0,
             debug_slash_before_parry_mask: 0,
             debug_switch_after_clash_mask: 0,
             debug_invuln_sync: [0; NUM_PLAYERS],
             debug_disc_fixed_order: None,
             moving_walls: Vec::new(),
+            switch_used: Vec::new(),
+            rotators: Vec::new(),
+            floors: Vec::new(),
+            paths: Vec::new(),
+            traps: Vec::new(),
+            manhole_clock: Vec::new(),
+            falling: Default::default(),
+            floors_stale: false,
+            turntables: Vec::new(),
+            home_arena: None,
             switch_cd: Vec::new(),
             keeper_time: 600.0,
             disc_synced: false,
+            disc_col: [None; MAX_BOOMERANGS],
             in_callback_phase: false,
+            in_fixed_phase: false,
             disc_parry_in_callback: [false; MAX_BOOMERANGS],
             swing_kept_by_parry: [(false, false); NUM_PLAYERS],
-            tick_shield_push: [None; NUM_PLAYERS],
+            contact_pushes: Vec::new(),
+            debug_contact_order: Vec::new(),
+            debug_prop_hint: [(0.0, 0.0); NUM_PLAYERS],
             disc_portal_touch: [false; MAX_BOOMERANGS],
             disc_squished: [false; MAX_BOOMERANGS],
+            disc_public_at_start: [false; MAX_BOOMERANGS],
+            disc_shield_touch: [0; MAX_BOOMERANGS],
+            disc_cast_shield: [0; MAX_BOOMERANGS],
+            debug_stale_return_dirs: Vec::new(),
             boom_prev: [(0, 0.0, 0.0, false); MAX_BOOMERANGS],
             live_bounds: live_bounds.clone(),
             interp_factor: 1.0,
@@ -1083,12 +1280,16 @@ impl SimWorld {
             zone_initial_radius,
             zone_radius: zone_initial_radius,
             players,
+            decoys: std::array::from_fn(crate::sim::decoys::Decoy::none),
+            decoy_turn: None,
             boomerangs: [Boomerang::empty(); MAX_BOOMERANGS],
             books: [PowerUpBook::empty(); MAX_BOOKS],
             explosions: [Explosion::empty(); MAX_EXPLOSIONS],
             fire_cells: Vec::new(),
             prop_broken,
             book_spawn_timer: 0.0,
+            pm: crate::sim::powerups::PowerupMatch::new(),
+            cells: crate::sim::powerups_disc::CellGrid::new(),
             next_boomerang_id: 1,
             next_book_id: 1,
             events: Vec::with_capacity(32),
@@ -1122,6 +1323,7 @@ impl SimWorld {
         self.sd_target_bounds = arena.bounds.clone();
         self.arena_key = Arc::as_ptr(&arena) as usize;
         self.arena = arena;
+        self.home_arena = None;
         self.reset_dynamic_geometry();
     }
 
@@ -1191,9 +1393,20 @@ impl SimWorld {
                 phase_timer: 0.0,
                 vel: (0.0, 0.0),
                 owner: None,
+                springing_back: false,
             })
             .collect();
+        for i in 0..n {
+            if self.arena.moving_walls[i].random_start && self.arena.moving_walls[i].positions.len() > 1 && self.rng.gen_range(0.0f32..1.0) < 0.5 {
+                let (wi, at) = (self.arena.moving_walls[i].wall_index, self.arena.moving_walls[i].positions[1]);
+                Arc::make_mut(&mut self.arena).solid_walls[wi].set_center(at.0, at.1);
+                let st = &mut self.moving_walls[i];
+                (st.pos_index, st.start, st.target) = (1, at, at);
+            }
+        }
         self.switch_cd = vec![0.0; self.arena.switches.len()];
+        self.switch_used = vec![false; self.arena.switches.len()];
+        self.reset_movers();
     }
 
     pub fn reset(&mut self, seed: u64) {
@@ -1238,10 +1451,13 @@ impl SimWorld {
             *ex = Explosion::empty();
         }
         self.fire_cells.clear();
+        self.cells.clear();
         for broken in &mut self.prop_broken {
             *broken = false;
         }
 
+        self.decoys = std::array::from_fn(crate::sim::decoys::Decoy::none);
+        let pw_carry = self.pw_stash_players();
         let n_spawns = self.arena.player_spawns.len();
         let mut spawn_indices: Vec<usize> = (0..n_spawns).collect();
         use rand::Rng;
@@ -1306,5 +1522,14 @@ impl SimWorld {
             }
             self.players[i] = p;
         }
+        if !self.paths.is_empty() {
+            self.run_paths_before_go(crate::movers::PRE_GO_BASE_S + crate::movers::PRE_GO_PER_PLAYER_S * self.active_players as f32);
+        }
+        if !self.floors.is_empty() {
+            // Spawn-in (one player after another) and the round titles; see run_floors_before_go.
+            let n = self.active_players as f32;
+            self.run_floors_before_go(crate::movers::PRE_GO_BASE_S + crate::movers::PRE_GO_PER_PLAYER_S * n);
+        }
+        self.pw_round_reset(pw_carry);
     }
 }

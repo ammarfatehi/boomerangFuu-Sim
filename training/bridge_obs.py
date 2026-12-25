@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 
 from training.agents import ACTION_DIM, OBS_DIM, OBS_DIM_V2, obs_dim_for_version
+from training import live_geometry
 from training.map_info import bridge_moving_walls
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -573,6 +574,23 @@ class ArenaRaycaster:
         else:
             self._hazard_grid = np.zeros((self._haz_ny, self._haz_nx), dtype=bool)
         self._has_any_hazard: bool = bool(np.any(self._hazard_grid))
+        self._floor_shapes = floor_shapes
+        self._haz_gx, self._haz_gy = gx, gy
+        self._live_walls: dict[int, dict[str, Any]] = {}
+        self._live_props: dict[str, dict[str, Any]] = {}
+        self._live_floors: dict[int, dict[str, Any]] = {}
+
+    def set_live_shapes(self, walls: dict[int, dict[str, Any]], floors: dict[int, dict[str, Any]], props: dict[str, dict[str, Any]]) -> None:
+        """Walls and floors that are away from the map's pose this tick (spinning, moving, fallen)."""
+        if walls != self._live_walls or props != self._live_props:
+            self._live_walls, self._live_props = walls, props
+            self._walls_cache.clear()
+            self._walls = _ShapeBatch([walls.get(i, w) for i, w in enumerate(self._solid_wall_shapes)] + [props.get(e[0], e[3]) for e in self._prop_entries])
+            self._walls_cache[frozenset()] = self._walls
+        if floors != self._live_floors:
+            self._live_floors = floors
+            self._hazard_grid = ~_rasterize_shapes_f32(self._haz_gx, self._haz_gy, [floors.get(i, f) for i, f in enumerate(self._floor_shapes)])
+            self._has_any_hazard = bool(np.any(self._hazard_grid))
 
     def resolve_broken_indices(
         self,
@@ -601,13 +619,8 @@ class ArenaRaycaster:
                     continue
                 pos = item.get("pos")
                 if isinstance(pos, (list, tuple)) and len(pos) >= 2:
-                    px, py = unity_pos_to_arena_pd(
-                        float(pos[0]),
-                        float(pos[1]),
-                        self.arena_dict,
-                        wu_per_pd=wu_per_pd,
-                        coords_in_pd=coords_in_pd,
-                    )
+                    to_pos = lambda x, y: unity_pos_to_arena_pd(x, y, self.arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)  # noqa: E731
+                    px, py = live_geometry.rest_pos(self.arena_dict, item, to_pos)
                     best_i = -1
                     best_d2 = 0.25  # within 0.5 pd tolerance
                     for idx, (_, pcx, pcy, _) in enumerate(self._prop_entries):
@@ -653,13 +666,8 @@ class ArenaRaycaster:
                     continue
                 pos = item.get("pos")
                 if isinstance(pos, (list, tuple)) and len(pos) >= 2 and self._all_prop_entries:
-                    px, py = unity_pos_to_arena_pd(
-                        float(pos[0]),
-                        float(pos[1]),
-                        self.arena_dict,
-                        wu_per_pd=wu_per_pd,
-                        coords_in_pd=coords_in_pd,
-                    )
+                    to_pos = lambda x, y: unity_pos_to_arena_pd(x, y, self.arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)  # noqa: E731
+                    px, py = live_geometry.rest_pos(self.arena_dict, item, to_pos)
                     best_i = -1
                     best_d2 = 0.25  # within 0.5 pd tolerance
                     for idx, (_, pcx, pcy) in enumerate(self._all_prop_entries):
@@ -683,13 +691,13 @@ class ArenaRaycaster:
         key: Any = broken_indices if not moved else (broken_indices, moved)
         batch = self._walls_cache.get(key)
         if batch is None:
-            walls = list(self._solid_wall_shapes)
+            walls = [self._live_walls.get(i, w) for i, w in enumerate(self._solid_wall_shapes)]
             for idx, mx, my in moved:
                 # a moving wall (square/island/maze switch walls) at its live centre
                 if 0 <= idx < len(walls) and "cx" in walls[idx]:
                     walls[idx] = {**walls[idx], "cx": mx, "cy": my}
             shapes = walls + [
-                entry[3]
+                self._live_props.get(entry[0], entry[3])
                 for idx, entry in enumerate(self._prop_entries)
                 if idx not in broken_indices
             ]
@@ -883,6 +891,7 @@ class BridgeObsConverter:
         self.arena_dict = arena_dict
         self.constants = constants_dict if constants_dict is not None else load_game_constants()
         self.raycaster = ArenaRaycaster(arena_dict)
+        self._crates = live_geometry.BrokenCrates(arena_dict)
 
         meta = self.constants.get("meta", {})
         self.wu_per_pd = float(meta.get("player_diameter_world_units", PLAYER_DIAMETER_WU))
@@ -911,17 +920,28 @@ class BridgeObsConverter:
         if not live or not defs:
             return ()
         out = []
-        for mw, mo in zip(defs, live, strict=False):
-            pos = mo.get("pos")
+        for j, mw in enumerate(defs):
+            k = int(mw.get("mo", j))  # the list also holds the spinning ones
+            if k >= len(live):
+                continue
+            pos = live[k].get("pos")
             if pos is None:
                 continue
-            x, y = self._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd)
+            x, y = live_geometry.wall_center(self.arena_dict, k, *self._to_arena_pos(float(pos[0]), float(pos[1]), coords_in_pd))
             wi = int(mw["wall_index"])
             base = self.raycaster._solid_wall_shapes[wi] if wi < len(self.raycaster._solid_wall_shapes) else {}
             if "cx" in base and math.hypot(x - float(base["cx"]), y - float(base["cy"])) < 0.02:
                 continue  # at rest where the map has it: keep the exact map geometry
             out.append((wi, round(x, 3), round(y, 3)))
         return tuple(out)
+
+    def broken_props(self, tick_msg: dict[str, Any], coords_in_pd: bool = False) -> list[Any] | None:
+        """The tick's broken crates, each with the moving floor it stood on. Call it on every tick of a round:
+        the first one tells where the floors were when the mod noted the crates' positions."""
+        raw = tick_msg.get("broken_props")
+        if raw is None:
+            raw = tick_msg.get("broken_prop_ids")
+        return self._crates.place(tick_msg, raw, lambda x, y: self._to_arena_pos(x, y, coords_in_pd))
 
     def _to_arena_pos(self, x: float, y: float, coords_in_pd: bool) -> tuple[float, float]:
         if coords_in_pd:
@@ -1132,15 +1152,14 @@ class BridgeObsConverter:
             obs[off + 2] = _POWERUP_NORM.get(kind, 0.0)
 
         # 5. Environment: 16 rays * (wall_dist_norm, hazard_dist_norm) + zone_radius_norm (146..179)
-        broken_raw = tick_msg.get("broken_props")
-        if broken_raw is None:
-            broken_raw = tick_msg.get("broken_prop_ids")
         broken_indices = rc.resolve_broken_indices(
-            broken_raw,
+            self.broken_props(tick_msg, coords_in_pd),
             wu_per_pd=self.wu_per_pd,
             coords_in_pd=coords_in_pd,
         )
         moved = self._moved_walls(tick_msg, coords_in_pd)
+        if any(self.arena_dict.get(k) for k in ("rotators", "moving_floors", "falling")):
+            rc.set_live_shapes(*live_geometry.overrides(tick_msg, self.arena_dict, lambda x, y: self._to_arena_pos(x, y, coords_in_pd)))
         wall_norm, haz_norm = rc.cast_16_rays(me_x, me_y, broken_indices=broken_indices, moved_walls=moved)
         obs[146:178:2] = wall_norm
         obs[147:178:2] = haz_norm
@@ -1561,9 +1580,12 @@ def bridge_tick_to_replay_frame(
             }
         )
 
-    broken_raw = tick_msg.get("broken_props")
-    if broken_raw is None:
-        broken_raw = tick_msg.get("broken_prop_ids")
+    if isinstance(arena_or_converter, BridgeObsConverter):
+        broken_raw = arena_or_converter.broken_props(tick_msg, coords_in_pd)
+    else:
+        broken_raw = tick_msg.get("broken_props")
+        if broken_raw is None:
+            broken_raw = tick_msg.get("broken_prop_ids")
     if broken_raw:
         rc_for_props = raycaster if raycaster is not None else ArenaRaycaster(arena_dict)
         broken_prop_ids = rc_for_props.resolve_broken_prop_ids(
@@ -1590,13 +1612,25 @@ def bridge_tick_to_replay_frame(
     mos = tick_msg.get("moving_obstacles") or []
     if arena_mw and mos:
         walls = []
-        for mw, mo in zip(arena_mw, mos):
+        for j, mw in enumerate(arena_mw):
+            k = int(mw.get("mo", j))
+            if k >= len(mos):
+                continue
+            mo = mos[k]
             pos = mo.get("pos") or (0.0, 0.0)
             x, y = unity_pos_to_arena_pd(float(pos[0]), float(pos[1]), arena_dict, wu_per_pd=wu_per_pd,
                                          coords_in_pd=coords_in_pd)
+            x, y = live_geometry.wall_center(arena_dict, k, x, y)
             walls.append({"wall_index": int(mw["wall_index"]), "x": round(x, 5), "y": round(y, 5),
                           "state": str(mo.get("state", "Static"))})
         frame["moving_walls"] = walls
+    to_pos = lambda x, y: unity_pos_to_arena_pd(x, y, arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)  # noqa: E731
+    if arena_dict.get("rotators"):
+        frame["rotators"] = live_geometry.rotators(tick_msg, arena_dict)
+    if arena_dict.get("moving_floors"):
+        frame["moving_floors"] = live_geometry.moving_floors(tick_msg, arena_dict, to_pos)
+    if arena_dict.get("falling"):
+        frame["falling_tiles"] = [[int(s), 0.0] for s in tick_msg.get("falling_floors") or []]
     if tick_msg.get("switches"):
         frame["switch_cooldowns"] = [round(float(sw.get("cooldown", 0.0)), 4) for sw in tick_msg["switches"]]
 
@@ -1604,10 +1638,9 @@ def bridge_tick_to_replay_frame(
     bs, bc = tick_msg.get("boundary_size"), tick_msg.get("boundary_center")
     if bs is not None and len(bs) >= 2:
         cx, cy = (float(bc[0]), float(bc[1])) if bc is not None and len(bc) >= 2 else (0.0, 0.0)
-        hx, hy = float(bs[0]) * 0.5, float(bs[1]) * 0.5
-        c1 = unity_pos_to_arena_pd(cx - hx, cy - hy, arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)
-        c2 = unity_pos_to_arena_pd(cx + hx, cy + hy, arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)
-        frame["live_bounds"] = [round(min(c1[0], c2[0]), 5), round(min(c1[1], c2[1]), 5),
-                                round(max(c1[0], c2[0]), 5), round(max(c1[1], c2[1]), 5)]
+        # the size is in the level box's own axes, which are the arena's axes (the box can be rotated)
+        ax, ay = unity_pos_to_arena_pd(cx, cy, arena_dict, wu_per_pd=wu_per_pd, coords_in_pd=coords_in_pd)
+        hx, hy = float(bs[0]) * 0.5 * scale, float(bs[1]) * 0.5 * scale
+        frame["live_bounds"] = [round(ax - hx, 5), round(ay - hy, 5), round(ax + hx, 5), round(ay + hy, 5)]
         frame["is_shrinking"] = bool(tick_msg.get("is_shrinking", False))
     return frame

@@ -13,27 +13,25 @@
           <span class="brand-logo" aria-hidden="true">🪃</span>
           <div>
             <h1>BOOMERANG FU</h1>
-            <span class="subtitle">Replays · Live play · Bot matches</span>
+            <span class="subtitle">Play · Bot matches · Replays</span>
           </div>
         </div>
 
         <nav class="mode-tabs" role="tablist" aria-label="Viewer Mode">
           <button id="tab-replay" class="tab-btn active" role="tab" aria-selected="true">
-            🎬 Replay Spectator
-          </button>
-          <button id="tab-playtest" class="tab-btn" role="tab" aria-selected="false">
-            🎮 Live Playtest
+            🎬 Replays
           </button>
           <button id="tab-botmatch" class="tab-btn" role="tab" aria-selected="false">
-            🤖 Bot Match
+            🎮 Play
           </button>
         </nav>
 
         <div class="topbar-actions">
-          <label class="btn btn-secondary file-label" title="Load Replay JSON v1 file">
-            📂 Open Replay
-            <input id="file-input" type="file" accept=".json,application/json" hidden />
-          </label>
+          <div id="sound-box" class="sound-box hidden">
+            <button id="btn-sound" class="btn btn-icon btn-secondary" title="Sound on / off" aria-label="Mute" aria-pressed="false">🔊</button>
+            <button id="btn-music" class="btn btn-icon btn-secondary hidden" title="Music on / off" aria-label="Mute music" aria-pressed="false">🎵</button>
+            <input id="sound-level" type="range" min="0" max="100" value="70" title="Volume" aria-label="Volume" />
+          </div>
         </div>
       </header>
 
@@ -42,14 +40,6 @@
           <div id="canvas-wrap" class="canvas-wrap">
             <canvas id="arena-canvas-3d" class="stage-canvas"></canvas>
 
-            <div id="drop-overlay" class="drop-overlay hidden">
-              <div class="drop-box">
-                <div class="drop-icon">🪃</div>
-                <div class="drop-title">Drop Replay JSON v1 Here</div>
-                <div class="drop-sub">Supports per-tick snapshot replays from bfu_sim</div>
-              </div>
-            </div>
-
             <div id="kill-feed" class="kill-feed" aria-live="polite"></div>
 
             <div id="winner-banner" class="winner-banner hidden">
@@ -57,7 +47,7 @@
               <div id="winner-title" class="winner-title">AVOCADO WINS!</div>
               <div id="winner-sub" class="winner-sub">Round complete</div>
               <div class="winner-actions">
-                <button id="btn-replay-again" class="btn btn-accent">↻ Rematch [R]</button>
+                <button id="btn-replay-again" class="btn btn-accent">↻ Watch again</button>
               </div>
             </div>
 
@@ -69,8 +59,8 @@
 
             <div id="replay-empty" class="replay-empty hidden">
               <div class="drop-icon">🪃</div>
-              <div class="drop-title">No replay loaded</div>
-              <div class="drop-sub">Open Replay, or drop a replay JSON file here</div>
+              <div class="drop-title">No replay open</div>
+              <div class="drop-sub">Pick a game from the Game History list</div>
             </div>
 
             <div id="status-toast" class="status-toast hidden"></div>
@@ -104,51 +94,10 @@
             </div>
           </div>
 
-          <!-- Playtest Controls Bar -->
-          <div id="playtest-controls" class="controls-bar hidden">
-            <div class="playtest-row">
-              <div class="playtest-group">
-                <label class="field-label" for="arena-select">Arena</label>
-                <select id="arena-select" class="select-input"></select>
-                <label class="field-label" for="bot-mode-select">Bot Mode</label>
-                <select id="bot-mode-select" class="select-input">
-                </select>
-                <label class="field-label" for="bot-model-select">Bot Model</label>
-                <select id="bot-model-select" class="select-input">
-                  <option value="">loading…</option>
-                </select>
-                <label
-                  class="toggle-control"
-                  for="powerups-toggle"
-                  title="Enable or disable power-up book spawns in Live Playtest"
-                >
-                  <span class="toggle-label">✨ Powerups</span>
-                  <input
-                    id="powerups-toggle"
-                    type="checkbox"
-                    class="toggle-input"
-                    aria-label="Enable powerups"
-                  />
-                  <span class="toggle-track" aria-hidden="true"></span>
-                  <span id="powerups-toggle-state" class="toggle-state">Off</span>
-                </label>
-                <button id="btn-ws-restart" class="btn btn-secondary" disabled>↻ Restart [R]</button>
-              </div>
-              <div id="ws-status" class="pill pill-warn hidden"></div>
-            </div>
-            <div class="keybinds-strip">
-              <span><kbd>WASD</kbd>/<kbd>Arrows</kbd> Move &amp; Aim</span>
-              <span><kbd>Space</kbd> Hold Charge / Throw / Recall</span>
-              <span><kbd>Shift</kbd> Dash</span>
-              <span><kbd>E</kbd>/<kbd>J</kbd> Slash</span>
-              <span><kbd>R</kbd> Restart</span>
-              <span><kbd>P</kbd> Performance readout</span>
-            </div>
-          </div>
         </section>
 
         <aside class="sidebar">
-          <!-- Replay / Playtest Sidebar Panels -->
+          <!-- Beside a replay -->
           <div id="match-sidebar" class="sidebar-group">
             <div id="roster-panel" class="panel">
               <div class="panel-header">
@@ -158,7 +107,7 @@
             </div>
           </div>
 
-          <!-- Game History: shared by Live Playtest and Bot Match (shown in every tab) -->
+          <!-- Every game that was played -->
           <div id="history-sidebar" class="sidebar-group">
             <div class="panel">
               <div class="panel-header">

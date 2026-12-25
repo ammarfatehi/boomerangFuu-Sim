@@ -20,7 +20,9 @@ def test_default_powerups_enabled_spawns_books() -> None:
     env.reset(seed=7)
     zero = {a: np.zeros(5, dtype=np.float32) for a in env.agents}
     saw_book = False
-    for _ in range(300):
+    # A spawn attempt can fail (20 random points, LevelManager.FindSuitablePowerupSpawnPoint; about
+    # 8% of attempts on rooms with two players); the next one comes 8-12 s later, up to 7 a round.
+    for _ in range(4000):
         env.step(zero)
         if env.sim.debug_count_books() > 0:
             saw_book = True

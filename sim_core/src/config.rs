@@ -316,6 +316,8 @@ pub enum ShapeDef {
         is_oob: Option<bool>,
         #[serde(default)]
         pos_z: Option<f32>,
+        #[serde(default)]
+        pivot: Option<[f32; 2]>,
     },
     Circle {
         cx: f32,
@@ -329,9 +331,15 @@ pub enum ShapeDef {
         is_oob: Option<bool>,
         #[serde(default)]
         pos_z: Option<f32>,
+        #[serde(default)]
+        pivot: Option<[f32; 2]>,
     },
     Polygon {
         vertices: Vec<Point2D>,
+        /// The convex pieces Box2D collides with (dumped from the game: Unity splits a concave outline
+        /// itself and drops slivers). Without them the outline is split here.
+        #[serde(default)]
+        parts: Option<Vec<Vec<Point2D>>>,
         #[serde(default)]
         tag: Option<String>,
         #[serde(default)]
@@ -340,6 +348,8 @@ pub enum ShapeDef {
         is_oob: Option<bool>,
         #[serde(default)]
         pos_z: Option<f32>,
+        #[serde(default)]
+        pivot: Option<[f32; 2]>,
     },
 }
 
@@ -391,6 +401,201 @@ pub struct ArenaDef {
     pub switches: Vec<SwitchDef>,
     #[serde(default)]
     pub teleportals: Vec<TeleportalDef>,
+    #[serde(default)]
+    pub rotators: Vec<RotatorDef>,
+    #[serde(default)]
+    pub moving_floors: Vec<MovingFloorDef>,
+    #[serde(default)]
+    pub falling: Option<FallingDef>,
+    #[serde(default)]
+    pub path_movers: Vec<PathMoverDef>,
+    #[serde(default)]
+    pub trap_floors: Vec<TrapFloorDef>,
+    #[serde(default)]
+    pub turntables: Vec<TurntableDef>,
+    /// DestructableObstacleDestroyer: walls that smash whatever crate or pot they lie on.
+    #[serde(default)]
+    pub crushers: Vec<usize>,
+    #[serde(default)]
+    pub manholes: Vec<ManholeDef>,
+    /// Level.allowPlayersOutOfBounds: the level box doesn't kill until sudden death starts.
+    #[serde(default)]
+    pub allow_oob: bool,
+    /// Level.isCloudLevel: every fall is a cliff fall. None = take the kind from lethal_hazards.
+    #[serde(default)]
+    pub is_cloud: Option<bool>,
+    /// A tilted floor parents the players on it (Actor.cs:1232) and its rotation isn't exactly
+    /// normalized, so storing a position in its frame and reading it back stretches it by this much
+    /// of itself every tick, away from the arena origin (LevelWheel; floor_shapes[0]).
+    #[serde(default)]
+    pub parent_creep: f32,
+}
+
+/// MovingObstacle with isRotatingObstacle: `solid_walls[wall_index]` spins about (cx, cy).
+#[derive(Debug, Clone, Deserialize)]
+pub struct RotatorDef {
+    pub wall_index: usize,
+    pub cx: f32,
+    pub cy: f32,
+    /// Seconds per turn (rotatingDur).
+    pub dur: f32,
+    /// rotatingDurations: with 2+ entries a switch steps through them instead of reversing.
+    #[serde(default)]
+    pub durations: Vec<f32>,
+    pub clockwise: bool,
+    /// MovingObstacleRollingPin: a script class of its own, so without MovingObstacle's execution
+    /// order (-15) it turns at 0, after this tick's discs and players.
+    #[serde(default)]
+    pub late: bool,
+}
+
+/// AutoRotate with colliders on it: walls and teleportals that turn about (x, y) for as long as the level runs.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TurntableDef {
+    pub x: f32,
+    pub y: f32,
+    /// AutoRotate.angle in the pose the shapes are stored in, which is the one the round starts with.
+    pub angle_deg: f32,
+    pub deg_per_s: f32,
+    pub walls: Vec<usize>,
+    pub portals: Vec<usize>,
+}
+
+/// A wall that keeps going by itself: a tram or cart along `path` (MovingObstacleBezier, MovingObstacleCycling), or the bull.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PathMoverDef {
+    pub wall_index: usize,
+    /// The pose the wall's shape is stored in.
+    pub x: f32,
+    pub y: f32,
+    pub rot_deg: f32,
+    /// bouncePlayer: throws players out of its way.
+    #[serde(default)]
+    pub bounce: bool,
+    /// [x, y, degrees] at equal steps of the lap.
+    #[serde(default)]
+    pub path: Vec<[f32; 3]>,
+    #[serde(default = "one")]
+    pub lap_s: f32,
+    /// How far along it was when the round started.
+    #[serde(default)]
+    pub at_dump: f32,
+    #[serde(default)]
+    pub bull: Option<BullDef>,
+}
+fn one() -> f32 {
+    1.0
+}
+
+/// MovingObstacleBull: wanders about (x, y), never looking further out than `radius`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct BullDef {
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+    pub speed: f32,
+    pub turning_speed: f32,
+    pub speed_up_rate: f32,
+    pub look_ahead: f32,
+    pub interval: f32,
+    pub smooth: f32,
+    pub curve: Vec<[f32; 4]>,
+}
+
+/// TrapFloor: `floor_shapes[floor]` drops away a while after somebody steps on it, and comes back.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TrapFloorDef {
+    pub floor: usize,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ManholeDef {
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+}
+
+/// MovingFloorReactive: stands still until a switch sends it to its next stop.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct ReactiveDef {
+    pub pre_move_dur: f32,
+    pub is_spring: bool,
+    pub spring_pause_dur: f32,
+    pub spring_wind_back_dur: f32,
+}
+
+/// MovingFloor: colliders that travel (and turn) through `stops`, carrying whoever stands on them.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MovingFloorDef {
+    pub floors: Vec<usize>,
+    #[serde(default)]
+    pub walls: Vec<usize>,
+    #[serde(default)]
+    pub props: Vec<usize>,
+    #[serde(default)]
+    pub wet: Vec<usize>,
+    /// Teleportals mounted on it.
+    #[serde(default)]
+    pub portals: Vec<usize>,
+    /// Switches mounted on it.
+    #[serde(default)]
+    pub switches: Vec<usize>,
+    /// The pose the shapes above are stored in, which is the pose the level loads with.
+    pub x: f32,
+    pub y: f32,
+    pub rot_deg: f32,
+    /// positionRotations as [x, y, degrees].
+    pub stops: Vec<[f32; 3]>,
+    /// Direction (degrees, arena frame) of the parent's x axis: some paths ease x and y separately.
+    #[serde(default)]
+    pub axis_deg: f32,
+    pub use_rotations: bool,
+    #[serde(default)]
+    pub counter_clockwise: bool,
+    pub movement: FloorMovement,
+    pub dur_min: f32,
+    pub dur_max: f32,
+    #[serde(default)]
+    pub skip_last: bool,
+    #[serde(default)]
+    pub reactive: Option<ReactiveDef>,
+    /// MovingFloorAnimationCurve.rotationCurve: how far it has turned, over the trip.
+    #[serde(default)]
+    pub rot_curve: Vec<[f32; 4]>,
+    /// Player spawn points that ride this floor.
+    #[serde(default)]
+    pub spawns: Vec<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FloorMovement {
+    Linear,
+    Circular,
+    Eased,
+    Supercircular,
+    Easedsoft,
+}
+
+/// Level.isFallingApart: the tiles drop one by one, farthest from a random point first.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FallingDef {
+    /// fallingApartDuration: seconds between tiles.
+    pub interval: f32,
+    /// Level.box size.
+    pub r#box: [f32; 2],
+    pub tiles: Vec<FallingTileDef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FallingTileDef {
+    pub floors: Vec<usize>,
+    #[serde(default)]
+    pub walls: Vec<usize>,
+    #[serde(default)]
+    pub props: Vec<usize>,
+    pub x: f32,
+    pub y: f32,
 }
 
 /// MovingObstacle (non-rotating): `solid_walls[wall_index]` slides between `positions`
@@ -403,6 +608,16 @@ pub struct MovingWallDef {
     pub move_dur: f32,
     #[serde(default = "default_move_dur")]
     pub pre_move_dur: f32,
+    /// isSpring: once at stop 1 it waits spring_pause_dur, then returns over spring_wind_back_dur.
+    #[serde(default)]
+    pub is_spring: bool,
+    #[serde(default)]
+    pub spring_pause_dur: f32,
+    #[serde(default)]
+    pub spring_wind_back_dur: f32,
+    /// randomizedStart: half the rounds start with it at stop 1.
+    #[serde(default)]
+    pub random_start: bool,
 }
 fn default_move_dur() -> f32 {
     0.2
@@ -419,6 +634,20 @@ pub struct SwitchDef {
     #[serde(default = "default_switch_cd")]
     pub cooldown: f32,
     pub targets: Vec<usize>,
+    /// Transform z (wu): the flip bounce is computed from a 3D direction. Maze's is 0.75.
+    #[serde(default = "default_switch_z")]
+    pub z: f32,
+    /// Indices into rotators.
+    #[serde(default)]
+    pub rot_targets: Vec<usize>,
+    /// Indices into moving_floors.
+    #[serde(default)]
+    pub floor_targets: Vec<usize>,
+    #[serde(default)]
+    pub one_shot: bool,
+}
+fn default_switch_z() -> f32 {
+    0.75
 }
 fn default_switch_cd() -> f32 {
     0.5
@@ -433,6 +662,9 @@ pub struct TeleportalDef {
     pub exit_up_x: f32,
     pub exit_up_y: f32,
     pub exit_thickness: f32,
+    /// Index of the portal this leads to.
+    #[serde(default)]
+    pub exit: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -441,6 +673,10 @@ pub struct MovingWall {
     pub positions: Vec<(f32, f32)>,
     pub move_dur: f32,
     pub pre_move_dur: f32,
+    pub is_spring: bool,
+    pub spring_pause_dur: f32,
+    pub spring_wind_back_dur: f32,
+    pub random_start: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -451,6 +687,21 @@ pub struct SwitchZone {
     pub shape: Shape,
     pub cooldown: f32,
     pub targets: Vec<usize>,
+    pub z: f32,
+    pub rot_targets: Vec<usize>,
+    pub floor_targets: Vec<usize>,
+    pub one_shot: bool,
+}
+
+/// The untouched shapes of everything that moves other than by sliding, to pose from each tick.
+#[derive(Debug, Clone, Default)]
+pub struct MoverBase {
+    pub paths: Vec<Shape>,
+    pub rotators: Vec<Shape>,
+    pub floors: Vec<Shape>,
+    pub walls: Vec<Shape>,
+    pub props: Vec<Shape>,
+    pub wet: Vec<Shape>,
 }
 
 #[derive(Debug, Clone)]
@@ -459,6 +710,13 @@ pub struct Teleportal {
     pub exit: (f32, f32),
     pub exit_up: (f32, f32),
     pub exit_thickness: f32,
+    pub exit_index: Option<usize>,
+}
+
+impl Aabb {
+    pub fn union(self, o: Aabb) -> Aabb {
+        Aabb { min_x: self.min_x.min(o.min_x), max_x: self.max_x.max(o.max_x), min_y: self.min_y.min(o.min_y), max_y: self.max_y.max(o.max_y) }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -502,9 +760,81 @@ pub struct Shape {
     pub is_oob: bool,
     /// Unity world-space Z coordinate of the collider's Transform (wu; default 0.0).
     pub pos_z: f32,
+    /// The object's own position when its collider is offset from it (fences: up to 3 wu).
+    pub pivot: Option<(f32, f32)>,
+    /// A concave polygon cut into convex pieces (empty otherwise): Box2D only has convex shapes, so
+    /// Unity casts against a PolygonCollider2D piece by piece, and touching one doesn't hide another.
+    pub parts: Vec<Shape>,
 }
 
 impl Shape {
+    /// transform.position of the object this collider belongs to.
+    pub fn position(&self) -> (f32, f32) {
+        self.pivot.unwrap_or_else(|| {
+            let (x, y, _) = self.center_and_radius();
+            (x, y)
+        })
+    }
+
+    fn convex_part(&self, vertices: Vec<(f32, f32)>) -> Shape {
+        let n = vertices.len() as f32;
+        let (cx, cy) = (vertices.iter().map(|v| v.0).sum::<f32>() / n, vertices.iter().map(|v| v.1).sum::<f32>() / n);
+        let mut a = Aabb { min_x: f32::MAX, max_x: f32::MIN, min_y: f32::MAX, max_y: f32::MIN };
+        let mut bounding_radius = 0.0f32;
+        for v in &vertices {
+            a.min_x = a.min_x.min(v.0);
+            a.max_x = a.max_x.max(v.0);
+            a.min_y = a.min_y.min(v.1);
+            a.max_y = a.max_y.max(v.1);
+            bounding_radius = bounding_radius.max((v.0 - cx).hypot(v.1 - cy));
+        }
+        Shape { kind: ShapeKind::Polygon { vertices, cx, cy, bounding_radius }, aabb: a, parts: Vec::new(), ..*self }
+    }
+
+    /// This shape after its pivot (px, py) moves to (x, y) and it turns by (cos, sin) about it.
+    pub fn posed(&self, px: f32, py: f32, x: f32, y: f32, cos: f32, sin: f32) -> Shape {
+        let tf = |ax: f32, ay: f32| {
+            let (dx, dy) = (ax - px, ay - py);
+            (x + dx * cos - dy * sin, y + dx * sin + dy * cos)
+        };
+        let mut out = self.clone();
+        out.pivot = self.pivot.map(|(x, y)| tf(x, y));
+        out.parts = self.parts.iter().map(|p| p.posed(px, py, x, y, cos, sin)).collect();
+        match &mut out.kind {
+            ShapeKind::Obb { cx, cy, half_w, half_h, cos_a, sin_a } => {
+                (*cx, *cy) = tf(*cx, *cy);
+                (*cos_a, *sin_a) = (*cos_a * cos - *sin_a * sin, *sin_a * cos + *cos_a * sin);
+                let ex = *half_w * cos_a.abs() + *half_h * sin_a.abs();
+                let ey = *half_w * sin_a.abs() + *half_h * cos_a.abs();
+                out.aabb = Aabb { min_x: *cx - ex, max_x: *cx + ex, min_y: *cy - ey, max_y: *cy + ey };
+            }
+            ShapeKind::Circle { cx, cy, radius } => {
+                (*cx, *cy) = tf(*cx, *cy);
+                out.aabb = Aabb { min_x: *cx - *radius, max_x: *cx + *radius, min_y: *cy - *radius, max_y: *cy + *radius };
+            }
+            ShapeKind::Polygon { vertices, cx, cy, .. } => {
+                (*cx, *cy) = tf(*cx, *cy);
+                let mut a = Aabb { min_x: f32::MAX, max_x: f32::MIN, min_y: f32::MAX, max_y: f32::MIN };
+                for v in vertices.iter_mut() {
+                    *v = tf(v.0, v.1);
+                    a.min_x = a.min_x.min(v.0);
+                    a.max_x = a.max_x.max(v.0);
+                    a.min_y = a.min_y.min(v.1);
+                    a.max_y = a.max_y.max(v.1);
+                }
+                out.aabb = a;
+            }
+        }
+        out
+    }
+
+    /// Take the shape out of play (a fallen floor tile and what stood on it).
+    pub fn remove(&mut self) {
+        const FAR: f32 = 1.0e6;
+        let a = self.aabb;
+        *self = self.posed(a.min_x, a.min_y, FAR, FAR, 1.0, 0.0);
+    }
+
     /// Move an OBB/circle so its centre is at (cx, cy), shifting the AABB with it.
     pub fn set_center(&mut self, nx: f32, ny: f32) {
         let (dx, dy) = match &mut self.kind {
@@ -551,6 +881,7 @@ impl Shape {
                 is_interactive,
                 is_oob,
                 pos_z,
+                pivot,
             } => {
                 let cos_a = angle_rad.cos();
                 let sin_a = angle_rad.sin();
@@ -585,6 +916,8 @@ impl Shape {
                     is_interactive: is_interactive.unwrap_or(default_interactive),
                     is_oob: is_oob.unwrap_or_else(|| default_oob_override.unwrap_or(is_perim)),
                     pos_z: pos_z.unwrap_or(0.0),
+                    pivot: pivot.map(|p| (p[0], p[1])),
+                    parts: Vec::new(),
                 }
             }
             ShapeDef::Circle {
@@ -595,6 +928,7 @@ impl Shape {
                 is_interactive,
                 is_oob,
                 pos_z,
+                pivot,
             } => {
                 let aabb = Aabb {
                     min_x: cx - radius,
@@ -622,14 +956,18 @@ impl Shape {
                     is_interactive: is_interactive.unwrap_or(default_interactive),
                     is_oob: is_oob.unwrap_or_else(|| default_oob_override.unwrap_or(is_perim)),
                     pos_z: pos_z.unwrap_or(0.0),
+                    pivot: pivot.map(|p| (p[0], p[1])),
+                    parts: Vec::new(),
                 }
             }
             ShapeDef::Polygon {
                 vertices,
+                parts,
                 tag,
                 is_interactive,
                 is_oob,
                 pos_z,
+                pivot,
             } => {
                 let verts: Vec<(f32, f32)> = vertices.iter().map(|p| (p.x, p.y)).collect();
                 let n = verts.len().max(1) as f32;
@@ -665,7 +1003,10 @@ impl Shape {
                     .map(|t| t.starts_with("perimeter_"))
                     .unwrap_or(false);
                 let is_perim = touches_edge || tag_is_perimeter;
-                Shape {
+                let given = parts.as_ref().map(|ps| ps.iter().map(|p| p.iter().map(|q| (q.x, q.y)).collect()).collect::<Vec<Vec<_>>>());
+                let exact = given.is_some();
+                let pieces = given.unwrap_or_else(|| crate::geom::convex_pieces(&verts));
+                let whole = Shape {
                     kind: ShapeKind::Polygon {
                         vertices: verts,
                         cx,
@@ -677,7 +1018,14 @@ impl Shape {
                     is_interactive: is_interactive.unwrap_or(default_interactive),
                     is_oob: is_oob.unwrap_or_else(|| default_oob_override.unwrap_or(is_perim)),
                     pos_z: pos_z.unwrap_or(0.0),
+                    pivot: pivot.map(|p| (p[0], p[1])),
+                    parts: Vec::new(),
+                };
+                if pieces.len() < 2 && !exact {
+                    return whole;
                 }
+                let parts = pieces.into_iter().map(|v| whole.convex_part(v)).collect();
+                Shape { parts, ..whole }
             }
         }
     }
@@ -756,6 +1104,29 @@ pub struct SpatialGrid {
 impl SpatialGrid {
     pub const WALL_CELL_SIZE: f32 = 2.0;
     pub const HAZ_CELL_SIZE: f32 = 0.5;
+
+    /// Re-mark the hazard cells inside `area` after floors moved or fell.
+    pub fn refresh_hazard(&mut self, area: Aabb, floor_shapes: &[Shape]) {
+        let s = self.haz_inv_cell_size;
+        let ix = |v: f32| (((v - self.min_x) * s).floor() as isize).clamp(0, self.haz_nx as isize - 1) as usize;
+        let iy = |v: f32| (((v - self.min_y) * s).floor() as isize).clamp(0, self.haz_ny as isize - 1) as usize;
+        let (x0, x1, y0, y1) = (ix(area.min_x), ix(area.max_x), iy(area.min_y), iy(area.max_y));
+        let near: Vec<&Shape> = floor_shapes
+            .iter()
+            .filter(|f| {
+                let a = f.aabb;
+                a.max_x >= area.min_x - 1.0 && a.min_x <= area.max_x + 1.0 && a.max_y >= area.min_y - 1.0 && a.min_y <= area.max_y + 1.0
+            })
+            .collect();
+        for cy in y0..=y1 {
+            let py = self.min_y + (cy as f32 + 0.5) * self.haz_cell_size;
+            for cx in x0..=x1 {
+                let px = self.min_x + (cx as f32 + 0.5) * self.haz_cell_size;
+                self.haz_cells[cy * self.haz_nx + cx] = !near.iter().any(|f| point_in_shape(px, py, f)) as u8;
+            }
+        }
+        self.has_any_hazard = true;
+    }
 
     pub fn build(
         bounds: &Bounds,
@@ -1160,7 +1531,11 @@ pub struct Arena {
     pub bounds: Bounds,
     pub box_center_wu: [f32; 2],
     pub box_rot_deg: f32,
+    /// (cos, sin) of -box_rot_deg: turns a Unity world direction into the arena's axes.
+    pub unity_axes: (f32, f32),
     pub solid_walls: Vec<Shape>,
+    /// The order Physics2D.OverlapCircle lists walls in: lowest z first, then the one created last.
+    pub wall_overlap_order: Vec<usize>,
     pub breakable_props: Vec<BreakableProp>,
     pub lethal_hazards: Vec<LethalHazard>,
     pub floor_shapes: Vec<Shape>,
@@ -1171,9 +1546,26 @@ pub struct Arena {
     pub moving_walls: Vec<MovingWall>,
     pub switches: Vec<SwitchZone>,
     pub teleportals: Vec<Teleportal>,
+    pub rotators: Vec<RotatorDef>,
+    pub moving_floors: Vec<MovingFloorDef>,
+    pub falling: Option<FallingDef>,
+    pub path_movers: Vec<PathMoverDef>,
+    pub trap_floors: Vec<TrapFloorDef>,
+    pub turntables: Vec<TurntableDef>,
+    pub crushers: Vec<usize>,
+    pub manholes: Vec<ManholeDef>,
+    pub base: MoverBase,
+    pub allow_oob: bool,
+    pub is_cloud: Option<bool>,
+    pub parent_creep: f32,
 }
 
 impl Arena {
+    /// Floors that move or fall: anything precomputed from the floor layout is wrong here.
+    pub fn has_dynamic_floor(&self) -> bool {
+        !self.moving_floors.is_empty() || self.falling.is_some() || !self.trap_floors.is_empty()
+    }
+
     pub fn from_def(def: ArenaDef) -> Self {
         let bounds = def.bounds;
         let solid_walls: Vec<Shape> = def
@@ -1220,7 +1612,7 @@ impl Arena {
             .iter()
             .map(|s| Shape::from_def(s, &bounds))
             .collect();
-        let wet_floor_shapes = def
+        let wet_floor_shapes: Vec<Shape> = def
             .wet_floor_shapes
             .iter()
             .map(|s| Shape::from_def(s, &bounds))
@@ -1236,6 +1628,10 @@ impl Arena {
                 positions: m.positions.iter().map(|p| (p.x, p.y)).collect(),
                 move_dur: m.move_dur.max(1e-3),
                 pre_move_dur: m.pre_move_dur.max(0.0),
+                is_spring: m.is_spring,
+                spring_pause_dur: m.spring_pause_dur,
+                spring_wind_back_dur: m.spring_wind_back_dur.max(1e-3),
+                random_start: m.random_start,
             })
             .collect();
         let switches = def
@@ -1248,6 +1644,10 @@ impl Arena {
                 shape: Shape::from_def(&sw.shape, &bounds),
                 cooldown: sw.cooldown,
                 targets: sw.targets.clone(),
+                z: sw.z,
+                rot_targets: sw.rot_targets.clone(),
+                floor_targets: sw.floor_targets.clone(),
+                one_shot: sw.one_shot,
             })
             .collect();
         let teleportals = def
@@ -1258,6 +1658,7 @@ impl Arena {
                 exit: (t.exit_x, t.exit_y),
                 exit_up: (t.exit_up_x, t.exit_up_y),
                 exit_thickness: t.exit_thickness,
+                exit_index: t.exit,
             })
             .collect();
         // Index each moving wall in every grid cell it can reach: grow its AABB to the union over
@@ -1276,10 +1677,74 @@ impl Arena {
             }
             w.aabb = a;
         }
+        let turned = def.turntables.iter().flat_map(|t| t.walls.iter().map(|&w| (w, t.x, t.y)));
+        for (wall, cx, cy) in def.rotators.iter().map(|r| (r.wall_index, r.cx, r.cy)).chain(turned) {
+            // every cell of the disc its farthest corner sweeps
+            let w = &mut grid_walls[wall];
+            let a = w.aabb;
+            let reach = [(a.min_x, a.min_y), (a.min_x, a.max_y), (a.max_x, a.min_y), (a.max_x, a.max_y)]
+                .iter()
+                .fold(0.0f32, |m, &(x, y)| m.max(((x - cx).powi(2) + (y - cy).powi(2)).sqrt()));
+            w.aabb = Aabb { min_x: cx - reach, max_x: cx + reach, min_y: cy - reach, max_y: cy + reach };
+        }
+        for p in &def.path_movers {
+            // every cell along the way, with room for its farthest corner; the bull can get anywhere
+            let w = &mut grid_walls[p.wall_index];
+            let a = w.aabb;
+            let reach = [(a.min_x, a.min_y), (a.min_x, a.max_y), (a.max_x, a.min_y), (a.max_x, a.max_y)]
+                .iter()
+                .fold(0.0f32, |m, &(x, y)| m.max((x - p.x).hypot(y - p.y)));
+            if let Some(b) = &p.bull {
+                let r = reach + 2.0 * b.radius;
+                w.aabb = Aabb { min_x: b.x - r, max_x: b.x + r, min_y: b.y - r, max_y: b.y + r };
+            }
+            for q in &p.path {
+                w.aabb = w.aabb.union(Aabb { min_x: q[0] - reach, max_x: q[0] + reach, min_y: q[1] - reach, max_y: q[1] + reach });
+            }
+        }
+        // and everything riding a moving floor in every cell its trip can take it through
+        let mut grid_props = breakable_props.clone();
+        for f in &def.moving_floors {
+            let swept = |a: Aabb| -> Aabb {
+                let reach = if f.use_rotations {
+                    [(a.min_x, a.min_y), (a.min_x, a.max_y), (a.max_x, a.min_y), (a.max_x, a.max_y)]
+                        .iter()
+                        .fold(0.0f32, |m, &(x, y)| m.max((x - f.x).hypot(y - f.y)))
+                } else {
+                    0.0
+                };
+                f.stops.iter().fold(a, |u, s| {
+                    let (dx, dy) = (s[0] - f.x, s[1] - f.y);
+                    let at = if reach > 0.0 {
+                        Aabb { min_x: s[0] - reach, max_x: s[0] + reach, min_y: s[1] - reach, max_y: s[1] + reach }
+                    } else {
+                        Aabb { min_x: a.min_x + dx, max_x: a.max_x + dx, min_y: a.min_y + dy, max_y: a.max_y + dy }
+                    };
+                    u.union(at)
+                })
+            };
+            for &i in &f.walls {
+                grid_walls[i].aabb = swept(grid_walls[i].aabb);
+            }
+            for &i in &f.props {
+                grid_props[i].shape.aabb = swept(grid_props[i].shape.aabb);
+            }
+        }
+        let pick = |v: &[Shape], idx: &[usize]| -> Vec<Shape> { idx.iter().map(|&i| v[i].clone()).collect() };
+        let all = |f: fn(&MovingFloorDef) -> &Vec<usize>| -> Vec<usize> { def.moving_floors.iter().flat_map(|m| f(m).clone()).collect() };
+        let prop_shapes: Vec<Shape> = breakable_props.iter().map(|p| p.shape.clone()).collect();
+        let base = MoverBase {
+            paths: def.path_movers.iter().map(|p| solid_walls[p.wall_index].clone()).collect(),
+            rotators: def.rotators.iter().map(|r| solid_walls[r.wall_index].clone()).collect(),
+            floors: pick(&floor_shapes, &all(|m| &m.floors)),
+            walls: pick(&solid_walls, &all(|m| &m.walls)),
+            props: pick(&prop_shapes, &all(|m| &m.props)),
+            wet: pick(&wet_floor_shapes, &all(|m| &m.wet)),
+        };
         let grid = SpatialGrid::build(
             &bounds,
             &grid_walls,
-            &breakable_props,
+            &grid_props,
             &floor_shapes,
             &lethal_hazards,
         );
@@ -1289,6 +1754,15 @@ impl Arena {
             bounds,
             box_center_wu: def.box_center_wu,
             box_rot_deg: def.box_rot_deg,
+            unity_axes: {
+                let (s, c) = (-(def.box_rot_deg as f64)).to_radians().sin_cos();
+                (c as f32, s as f32)
+            },
+            wall_overlap_order: {
+                let mut o: Vec<usize> = (0..solid_walls.len()).rev().collect();
+                o.sort_by(|&a, &b| solid_walls[a].pos_z.total_cmp(&solid_walls[b].pos_z));
+                o
+            },
             solid_walls,
             breakable_props,
             lethal_hazards,
@@ -1300,6 +1774,18 @@ impl Arena {
             moving_walls,
             switches,
             teleportals,
+            rotators: def.rotators,
+            moving_floors: def.moving_floors,
+            falling: def.falling,
+            path_movers: def.path_movers,
+            trap_floors: def.trap_floors,
+            turntables: def.turntables,
+            crushers: def.crushers,
+            manholes: def.manholes,
+            base,
+            allow_oob: def.allow_oob,
+            is_cloud: def.is_cloud,
+            parent_creep: def.parent_creep,
         }
     }
 }

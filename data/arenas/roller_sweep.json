@@ -16,190 +16,211 @@
   "solid_walls": [
     {
       "type": "obb",
-      "cx": 8.6579,
-      "cy": -12.3647,
-      "half_w": 1.1392,
-      "half_h": 3.7024,
-      "angle_rad": 0.6109,
-      "tag": "roller",
-      "is_interactive": false,
-      "is_oob": false
-    },
-    {
-      "type": "obb",
-      "cx": 1.8623,
-      "cy": -2.6596,
-      "half_w": 1.1392,
-      "half_h": 2.3696,
-      "angle_rad": 0.6109,
-      "tag": "roller",
-      "is_interactive": false,
-      "is_oob": false
-    },
-    {
-      "type": "obb",
-      "cx": -1.8623,
-      "cy": 2.6596,
-      "half_w": 1.1392,
-      "half_h": 2.3696,
-      "angle_rad": 0.6109,
-      "tag": "roller",
-      "is_interactive": false,
-      "is_oob": false
-    },
-    {
-      "type": "obb",
-      "cx": -8.6579,
-      "cy": 12.3647,
-      "half_w": 1.1392,
-      "half_h": 3.7024,
-      "angle_rad": 0.6109,
-      "tag": "roller",
-      "is_interactive": false,
-      "is_oob": false
-    },
-    {
-      "type": "obb",
       "cx": 0.0,
       "cy": 0.0,
-      "half_w": 1.1392,
-      "half_h": 1.1392,
+      "half_w": 1.139211665527455,
+      "half_h": 1.139211665527455,
       "angle_rad": 0.0,
       "tag": "pivot",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": 0.0
     },
     {
       "type": "obb",
-      "cx": -4.8416,
-      "cy": 4.8416,
-      "half_w": 0.7974,
-      "half_h": 1.0145,
-      "angle_rad": -0.7854,
+      "cx": -4.841649578491683,
+      "cy": 4.841649578491683,
+      "half_w": 0.797448157719462,
+      "half_h": 1.0144679777845442,
+      "angle_rad": -0.7853966565214936,
       "tag": "rock_mesa",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -1.0
     },
     {
       "type": "obb",
-      "cx": 4.8416,
-      "cy": -4.8416,
-      "half_w": 0.7974,
-      "half_h": 1.0145,
-      "angle_rad": -0.7854,
+      "cx": 4.841649578491683,
+      "cy": -4.841649578491683,
+      "half_w": 0.7974481577194621,
+      "half_h": 1.014467977784544,
+      "angle_rad": -0.7853966565214938,
       "tag": "rock_mesa",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -1.0
     },
     {
       "type": "obb",
-      "cx": -7.4049,
-      "cy": 7.4049,
-      "half_w": 0.7974,
-      "half_h": 1.0145,
-      "angle_rad": -0.7854,
+      "cx": -7.404875825928457,
+      "cy": 7.404875825928457,
+      "half_w": 0.7974481577194624,
+      "half_h": 1.0144679777845445,
+      "angle_rad": -0.7853966565214934,
       "tag": "rock_mesa",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -1.0
     },
     {
       "type": "obb",
-      "cx": 7.4049,
-      "cy": -7.4049,
-      "half_w": 0.7974,
-      "half_h": 1.0145,
-      "angle_rad": -0.7854,
+      "cx": 7.404875825928457,
+      "cy": -7.404875825928457,
+      "half_w": 0.7974481577194621,
+      "half_h": 1.0144679777845442,
+      "angle_rad": -0.7853966565214938,
       "tag": "rock_mesa",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -1.0
     },
     {
       "type": "obb",
-      "cx": 8.5441,
+      "cx": 8.544087491455912,
       "cy": 0.0,
-      "half_w": 2.5205,
-      "half_h": 1.0381,
-      "angle_rad": 3.1416,
+      "half_w": 2.5205058099794946,
+      "half_h": 1.0381066302118933,
+      "angle_rad": 3.141592653589793,
       "tag": "rock_mesa",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -1.0
     },
     {
       "type": "obb",
-      "cx": 6.5505,
-      "cy": 6.5505,
-      "half_w": 1.6803,
-      "half_h": 0.769,
-      "angle_rad": -0.7854,
+      "cx": 6.550467076782866,
+      "cy": 6.550467076782866,
+      "half_w": 1.6803371894802952,
+      "half_h": 0.7689678663723387,
+      "angle_rad": -0.7853966565214934,
       "tag": "rock_mesa",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -0.73
     },
     {
       "type": "obb",
-      "cx": -8.5441,
+      "cx": -8.544087491455912,
       "cy": 0.0,
-      "half_w": 2.5205,
-      "half_h": 0.9997,
-      "angle_rad": 0.0,
+      "half_w": 2.520505809979494,
+      "half_h": 0.9996582365003418,
+      "angle_rad": -1.9669530000069683e-06,
       "tag": "rock_mesa",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -1.0
     },
     {
       "type": "obb",
       "cx": 0.0,
-      "cy": 8.5441,
-      "half_w": 2.5205,
-      "half_h": 0.9997,
-      "angle_rad": -1.5708,
+      "cy": 8.544087491455912,
+      "half_w": 2.5205059441024305,
+      "half_h": 0.999658289694862,
+      "angle_rad": -1.5707972285356686,
       "tag": "rock_mesa",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -1.0
     },
     {
       "type": "obb",
       "cx": 0.0,
-      "cy": -8.5441,
-      "half_w": 2.5205,
-      "half_h": 1.0381,
-      "angle_rad": -1.5708,
+      "cy": -8.544087491455912,
+      "half_w": 2.52050594410243,
+      "half_h": 1.0381066854523568,
+      "angle_rad": -1.5707972285356686,
       "tag": "rock_mesa",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -1.0
     },
     {
       "type": "obb",
-      "cx": -6.5505,
-      "cy": -6.5505,
-      "half_w": 1.6803,
-      "half_h": 0.769,
-      "angle_rad": -0.7854,
+      "cx": -6.550467076782866,
+      "cy": -6.550467076782866,
+      "half_w": 1.6803371894802952,
+      "half_h": 0.768967866372338,
+      "angle_rad": -0.7853966565214937,
       "tag": "rock_mesa",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -1.0
     },
     {
       "type": "obb",
-      "cx": -16.0629,
-      "cy": 15.0946,
-      "half_w": 0.7718,
-      "half_h": 0.7376,
-      "angle_rad": 0.5235,
+      "cx": -16.062884483937115,
+      "cy": 15.094553485987694,
+      "half_w": 0.7718159142470099,
+      "half_h": 0.7376395638006474,
+      "angle_rad": 0.5234974116964262,
       "tag": "perimeter_cliff_rim",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -2.4
     },
     {
       "type": "obb",
-      "cx": -14.9123,
-      "cy": 15.6471,
-      "half_w": 1.0821,
-      "half_h": 1.0341,
-      "angle_rad": -0.2619,
+      "cx": -14.912280701754383,
+      "cy": 15.647072226019592,
+      "half_w": 1.0820633131672153,
+      "half_h": 1.0341490705177452,
+      "angle_rad": -0.2618998933256475,
       "tag": "rock_mesa",
       "is_interactive": false,
-      "is_oob": false
+      "is_oob": false,
+      "pos_z": -3.5674
+    },
+    {
+      "type": "obb",
+      "cx": 1.1264454229968734,
+      "cy": -3.045082523978895,
+      "half_w": 1.139211677605893,
+      "half_h": 2.3695602894202574,
+      "angle_rad": 0.3543120046563279,
+      "tag": "moving_wall",
+      "is_interactive": false,
+      "is_oob": false,
+      "name": "Rollers4",
+      "pos_z": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": -1.1264454229968734,
+      "cy": 3.045082523978895,
+      "half_w": 1.139211677605893,
+      "half_h": 2.369560289420257,
+      "angle_rad": 0.3543120046563276,
+      "tag": "moving_wall",
+      "is_interactive": false,
+      "is_oob": false,
+      "name": "Rollers3",
+      "pos_z": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": 5.2369831069152895,
+      "cy": -14.156962611480827,
+      "half_w": 1.1392116776058927,
+      "half_h": 3.7024379522191513,
+      "angle_rad": 0.35431200465632706,
+      "tag": "moving_wall",
+      "is_interactive": false,
+      "is_oob": false,
+      "name": "Rollers2",
+      "pos_z": 0.0
+    },
+    {
+      "type": "obb",
+      "cx": -5.2369831069152895,
+      "cy": 14.156962611480827,
+      "half_w": 1.1392116776058931,
+      "half_h": 3.702437952219152,
+      "angle_rad": 0.35431200465632784,
+      "tag": "moving_wall",
+      "is_interactive": false,
+      "is_oob": false,
+      "name": "Rollers1",
+      "pos_z": 0.0
     }
   ],
   "breakable_props": [
@@ -208,14 +229,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": -11.4434,
-        "cy": -4.779,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": -0.5236,
+        "cx": -11.443381180223284,
+        "cy": -4.778992936887674,
+        "half_w": 0.5696058307655638,
+        "half_h": 0.5696058307655644,
+        "angle_rad": -0.5235978479142777,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -229,14 +251,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": -4.0613,
-        "cy": -1.6576,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": -2.3562,
+        "cx": -4.061289587605377,
+        "cy": -1.657552973342447,
+        "half_w": 0.5696058092126909,
+        "half_h": 0.5696058092126909,
+        "angle_rad": -2.3561900238492224,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -250,14 +273,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": -5.3258,
-        "cy": -4.9841,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 2.0944,
+        "cx": -5.325814536340852,
+        "cy": -4.984051036682615,
+        "half_w": 0.5696059370187045,
+        "half_h": 0.5696059370187048,
+        "angle_rad": 2.0943911215904696,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -271,14 +295,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": 3.8676,
-        "cy": -6.2998,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 1.8326,
+        "cx": 3.8676236044657095,
+        "cy": -6.299840510366826,
+        "half_w": 0.569605859802128,
+        "half_h": 0.5696058598021279,
+        "angle_rad": 1.8325909700082539,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -292,14 +317,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": -11.6314,
-        "cy": 4.4714,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 0.7854,
+        "cx": -11.631351105035316,
+        "cy": 4.47140578719526,
+        "half_w": 0.5696058547247405,
+        "half_h": 0.5696058547247408,
+        "angle_rad": 0.7853976989319453,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -313,14 +339,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": -4.2322,
-        "cy": -11.3807,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 1.5708,
+        "cx": -4.232171337434495,
+        "cy": -11.380724538619274,
+        "half_w": 0.5696058630751517,
+        "half_h": 0.5696058630751513,
+        "angle_rad": 1.5707932687400392,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -334,14 +361,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": 4.8758,
-        "cy": 4.1353,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": -2.3562,
+        "cx": 4.875825928457507,
+        "cy": 4.135338345864661,
+        "half_w": 0.5696059224589115,
+        "half_h": 0.5696059224589121,
+        "angle_rad": -2.3561983438212777,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -355,14 +383,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": 13.6022,
-        "cy": -3.3721,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 1.0472,
+        "cx": 13.602187286397811,
+        "cy": -3.372066529961266,
+        "half_w": 0.5696058515779704,
+        "half_h": 0.5696058515779708,
+        "angle_rad": 1.0471965379645596,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -376,14 +405,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": 14.7015,
-        "cy": 3.5714,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 1.309,
+        "cx": 14.701526543631804,
+        "cy": 3.5714285714285707,
+        "half_w": 0.5696058668705608,
+        "half_h": 0.569605866870561,
+        "angle_rad": 1.3089973860995856,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -397,14 +427,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": 9.4213,
-        "cy": -1.8455,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 1.309,
+        "cx": 9.421280473912052,
+        "cy": -1.8455228981544771,
+        "half_w": 0.5696059112425478,
+        "half_h": 0.569605911242548,
+        "angle_rad": 1.3089932222075138,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -418,14 +449,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": 11.8535,
-        "cy": 4.9214,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 1.5707,
+        "cx": 11.853497379813167,
+        "cy": 4.921394395078606,
+        "half_w": 0.5696059191553366,
+        "half_h": 0.5696059191553362,
+        "angle_rad": 1.5707369839271403,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -439,14 +471,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": 6.6986,
-        "cy": 12.0415,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 1.8325,
+        "cx": 6.698564593301435,
+        "cy": 12.041467304625199,
+        "half_w": 0.569605833216188,
+        "half_h": 0.5696058332161891,
+        "angle_rad": 1.8325357896414307,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -460,14 +493,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": -1.2474,
-        "cy": 11.956,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 1.3089,
+        "cx": -1.2474367737525631,
+        "cy": 11.956026429710638,
+        "half_w": 0.5696058397058,
+        "half_h": 0.5696058397057995,
+        "angle_rad": 1.308937123426773,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -481,14 +515,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": 4.2379,
-        "cy": 7.7239,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 1.0472,
+        "cx": 4.237867395762132,
+        "cy": 7.723855092276144,
+        "half_w": 0.5696058601220383,
+        "half_h": 0.5696058601220386,
+        "angle_rad": 1.0471966159068207,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -502,14 +537,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": 11.7851,
-        "cy": -3.8278,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 0.2618,
+        "cx": 11.785144679881522,
+        "cy": -3.8277511961722483,
+        "half_w": 0.5696058348156643,
+        "half_h": 0.5696058348156643,
+        "angle_rad": 0.2617989368302231,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -523,14 +559,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": -6.9663,
-        "cy": -12.8274,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": -0.2618,
+        "cx": -6.96631920710868,
+        "cy": -12.827390009113692,
+        "half_w": 0.5696058331547519,
+        "half_h": 0.5696058331547519,
+        "angle_rad": -0.2617989541895345,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -544,14 +581,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": -14.2401,
-        "cy": 6.4821,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": -1.309,
+        "cx": -14.240145819093186,
+        "cy": 6.482114376851219,
+        "half_w": 0.5696059063070508,
+        "half_h": 0.569605906307051,
+        "angle_rad": -1.3089956399901037,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -565,14 +603,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": 13.5624,
-        "cy": 8.339,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 1.0471,
+        "cx": 13.562358054226474,
+        "cy": 8.339014923672819,
+        "half_w": 0.5696058070422634,
+        "half_h": 0.5696058070422639,
+        "angle_rad": 1.0471381301447322,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -586,14 +625,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": 3.9018,
-        "cy": 0.7234,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
+        "cx": 3.9017999544315325,
+        "cy": 0.7233994076099339,
+        "half_w": 0.5696058327637272,
+        "half_h": 0.5696058327637274,
         "angle_rad": 0.0,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -607,14 +647,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": 1.0481,
-        "cy": -15.1971,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": 1.8325,
+        "cx": 1.0480747322852586,
+        "cy": -15.197083618136249,
+        "half_w": 0.5696058332161889,
+        "half_h": 0.5696058332161889,
+        "angle_rad": 1.8325357896414305,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -628,14 +669,15 @@
       "kind": "crate",
       "shape": {
         "type": "obb",
-        "cx": -3.9189,
-        "cy": -0.1253,
-        "half_w": 0.5696,
-        "half_h": 0.5696,
-        "angle_rad": -0.2618,
+        "cx": -3.9188881294144444,
+        "cy": -0.12531328320802002,
+        "half_w": 0.569605834815664,
+        "half_h": 0.5696058348156641,
+        "angle_rad": -0.2617989368302226,
         "is_interactive": true,
         "is_oob": false,
-        "tag": "crate"
+        "tag": "crate",
+        "pos_z": 0.0
       },
       "blocks_movement": true,
       "blocks_boomerang": true,
@@ -913,75 +955,83 @@
       "type": "circle",
       "cx": 0.0,
       "cy": 0.0,
-      "radius": 17.0882
+      "radius": 17.088174982911823,
+      "pos_z": 0.0
     },
     {
       "type": "circle",
-      "cx": 19.509,
-      "cy": 3.805,
-      "radius": 1.0823
+      "cx": -15.316699419002049,
+      "cy": -13.699020904534061,
+      "radius": 1.0252904989747096,
+      "pos_z": 0.75
     },
     {
       "type": "circle",
-      "cx": -17.6293,
-      "cy": -9.9054,
-      "radius": 1.0823
+      "cx": -17.62929875825928,
+      "cy": -9.905446172248803,
+      "radius": 1.0822513333875632,
+      "pos_z": 0.75
     },
     {
       "type": "circle",
-      "cx": -15.3167,
-      "cy": -13.699,
-      "radius": 1.0253
+      "cx": 19.508999772157665,
+      "cy": 3.804966592617908,
+      "radius": 1.0822511367814729,
+      "pos_z": 0.75
     },
     {
       "type": "circle",
-      "cx": 21.0185,
-      "cy": -0.8544,
-      "radius": 0.9057
+      "cx": -18.073591706539073,
+      "cy": -13.761676919571656,
+      "radius": 0.6945021645021644,
+      "pos_z": 0.75
     },
     {
       "type": "circle",
-      "cx": -19.8223,
-      "cy": -0.6835,
-      "radius": 0.6697
+      "cx": 20.397584871269082,
+      "cy": 6.37388926862611,
+      "radius": 0.7359307359307359,
+      "pos_z": 0.75
     },
     {
       "type": "circle",
-      "cx": 20.3976,
-      "cy": 6.3739,
-      "radius": 0.7359
+      "cx": -19.822282980177715,
+      "cy": -0.6835269993164729,
+      "radius": 0.6696970276114199,
+      "pos_z": 0.75
     },
     {
       "type": "circle",
-      "cx": -18.0736,
-      "cy": -13.7617,
-      "radius": 0.6945
+      "cx": 21.01845522898154,
+      "cy": -0.8544087491455912,
+      "radius": 0.905698163223732,
+      "pos_z": 0.75
     }
   ],
   "wet_floor_shapes": [],
   "player_spawns": [
     {
-      "x": -9.1137,
-      "y": 9.1137
+      "x": -9.11369332421964,
+      "y": 9.11369332421964
     },
     {
-      "x": -9.1137,
-      "y": -9.1137
+      "x": -9.11369332421964,
+      "y": -9.11369332421964
     },
     {
-      "x": 9.1137,
-      "y": -9.1137
+      "x": 9.11369332421964,
+      "y": -9.11369332421964
     },
     {
-      "x": 9.1137,
-      "y": 9.1137
+      "x": 9.11369332421964,
+      "y": 9.11369332421964
     },
     {
-      "x": -12.5313,
+      "x": -12.531328320802004,
       "y": 0.0
     },
     {
-      "x": 12.5313,
+      "x": 12.531328320802004,
       "y": 0.0
     }
   ],
@@ -1018,5 +1068,58 @@
       "x": -7.6897,
       "y": 3.5316
     }
+  ],
+  "moving_walls": [],
+  "rotators": [
+    {
+      "wall_index": 13,
+      "mo": 0,
+      "cx": 0.0,
+      "cy": 0.0,
+      "dur": 60.0,
+      "durations": [],
+      "clockwise": true,
+      "rot_deg": 20.30057676286665
+    },
+    {
+      "wall_index": 14,
+      "mo": 1,
+      "cx": 0.0,
+      "cy": 0.0,
+      "dur": 60.0,
+      "durations": [],
+      "clockwise": true,
+      "rot_deg": 20.30057676286665
+    },
+    {
+      "wall_index": 15,
+      "mo": 2,
+      "cx": 0.0,
+      "cy": 0.0,
+      "dur": 60.0,
+      "durations": [],
+      "clockwise": true,
+      "rot_deg": 20.30057676286665
+    },
+    {
+      "wall_index": 16,
+      "mo": 3,
+      "cx": 0.0,
+      "cy": 0.0,
+      "dur": 60.0,
+      "durations": [],
+      "clockwise": true,
+      "rot_deg": 20.30057676286665
+    }
+  ],
+  "switches": [],
+  "teleportals": [],
+  "allow_oob": true,
+  "is_cloud": false,
+  "crushers": [
+    13,
+    14,
+    15,
+    16
   ]
 }

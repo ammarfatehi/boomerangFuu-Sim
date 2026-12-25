@@ -47,7 +47,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bfu_sim._sim_core import SimCore  # noqa: E402
-from sim_core_parity import estimate_keeper_time, estimate_interp_factors, interp_of, pose_switch_mask, set_step_timing, DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, apply_recorded_callback_order, hold_input_on_death, load_player, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
+from sim_core_parity import estimate_keeper_time, estimate_interp_factors, interp_of, pose_switch_mask, set_step_timing, DISC_STATES, D, _resolve_optional_arena, apply_broken_props, apply_moving_walls, apply_recorded_callback_order, hold_input_on_death, load_player, shield_touch_mask, seed_slash_disc_touch, no_sim_books, recording_context, facing_from_player, in_zone, moving_wall_zones  # noqa: E402
 from training.bridge_obs import load_arena_dict, unity_pos_to_arena_pd, unity_vec_to_arena  # noqa: E402
 
 BASELINE = Path(__file__).resolve().parent / "trace_parity_baseline.json"
@@ -107,6 +107,7 @@ def adopt_bot_throws(sim: SimCore, pa: dict, b: dict, snap_before_ids: set[int],
             # DamageCollider (1.754 wu > 1.71) and homes on four ticks.
             st0 = sim.get_boomerang_state(int(fresh[0]["slot"]))
             df["can_home"] = bool(st0.get("can_home", False))
+            df["return_dir_x"], df["return_dir_y"] = st0["return_dir_x"], st0["return_dir_y"]
             # A throw that clashed with another disc on its spawn tick is recorded with
             # just_deflected already set; debug_set_boomerang clears the flag, and the owner's
             # catch kick (wasJustDeflected) on the next tick was lost
@@ -117,6 +118,7 @@ def adopt_bot_throws(sim: SimCore, pa: dict, b: dict, snap_before_ids: set[int],
                     float(st0.get("was_just_deflected_timer", 0.0)) if st0.get("was_just_deflected") else 0.15
                 )
             sim.debug_set_boomerang(int(fresh[0]["slot"]), owner, "Throwing", df)
+            sim.debug_seed_disc_portal_touch(int(fresh[0]["slot"]), 1e4, 1e4)  # thrown this tick: touched nothing before
     # Projectile.cs:450-457: if a bot's freshly adopted disc clashed immediately on spawn with an
     # enemy disc (both flipped just_deflected=True on tick b), seed close-owner deflect immunity.
     prev_defl = {int(x["id"]): bool(x.get("just_deflected")) for x in pa.get("discs", [])}
@@ -248,9 +250,9 @@ def estimate_aim_rot_queue(hist: list[dict], i: int, slot: int, ad: dict) -> lis
 
 
 def _rect_pd(bc, bs, ad: dict) -> tuple[float, float, float, float]:
-    x0, y0 = unity_pos_to_arena_pd(float(bc[0]) - float(bs[0]) * 0.5, float(bc[1]) - float(bs[1]) * 0.5, ad, wu_per_pd=D)
-    x1, y1 = unity_pos_to_arena_pd(float(bc[0]) + float(bs[0]) * 0.5, float(bc[1]) + float(bs[1]) * 0.5, ad, wu_per_pd=D)
-    return (min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1))
+    cx, cy = unity_pos_to_arena_pd(float(bc[0]), float(bc[1]), ad, wu_per_pd=D)
+    hx, hy = float(bs[0]) * 0.5 / D, float(bs[1]) * 0.5 / D
+    return (cx - hx, cx + hx, cy - hy, cy + hy)
 
 
 def _load_shrink_state(sim: SimCore, hist: list[dict], i: int, ad: dict, dt: float = 0.016666) -> None:
@@ -308,6 +310,33 @@ def stunned_dir_at(hist: list[dict], i: int, slot: int) -> tuple[float, float] |
     return (math.cos(tg), math.sin(tg))
 
 
+def _dead_fields(hist: list[dict[str, Any]], i: int, s: int) -> dict[str, Any]:
+    """How far Disc.BecomePublic's wait (a frame, then one second) is for the discs of a player dead at tick i."""
+    j = i
+    while j > 0 and any(int(q["slot"]) == s and q["state"] == "Dead" for q in hist[j - 1]["players"]):
+        j -= 1
+    in_fixed = any(e.get("k") == "die" and int(e.get("a", -1)) == s and e.get("ph") == "D" for e in hist[j].get("triggers") or [])
+    wait, t = 2 if in_fixed else 1, 0.0
+    for h in hist[j + 1 : i + 1]:
+        if h.get("update_count", 1) == 0:
+            continue
+        if wait:
+            wait -= 1
+        else:
+            t += float(h.get("update_dt_sum", 1.0 / 60.0))
+    return {"dead_wait": wait, "dead_time": t}
+
+
+def _fall_fields(hist: list[dict] | None, i: int, slot: int) -> dict:
+    """Actor.StartFall state of a player who is falling at hist[i] (the full-state file, when there is
+    one, replaces the timer and duration with the recorded ones)."""
+    n = 0
+    while hist is not None and i - n >= 0 and any(
+            int(q["slot"]) == slot and q["state"] == "Falling" for q in hist[i - n].get("players", [])):
+        n += 1
+    return {"is_falling": True, "fall_timer": n * 0.016666, "fall_duration": 0.74}
+
+
 def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None = None, i: int = 0, ctx=None) -> list[tuple[int, int, int]]:
     """Load real tick `a` into the sim. Returns [(sim_slot, real_disc_id, owner)] for discs."""
     sim.reset(0)
@@ -315,9 +344,10 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
     bs = a.get("boundary_size")
     if bs:
         bc = a.get("boundary_center", [0.0, 0.0])
-        x0, y0 = unity_pos_to_arena_pd(float(bc[0]) - float(bs[0]) * 0.5, float(bc[1]) - float(bs[1]) * 0.5, ad, wu_per_pd=D)
-        x1, y1 = unity_pos_to_arena_pd(float(bc[0]) + float(bs[0]) * 0.5, float(bc[1]) + float(bs[1]) * 0.5, ad, wu_per_pd=D)
-        sim.debug_set_bounds(min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1))
+        # boundary_size is in the level box's own axes, which are the arena's axes
+        cx, cy = unity_pos_to_arena_pd(float(bc[0]), float(bc[1]), ad, wu_per_pd=D)
+        hx, hy = float(bs[0]) * 0.5 / D, float(bs[1]) * 0.5 / D
+        sim.debug_set_bounds(cx - hx, cx + hx, cy - hy, cy + hy)
         if hist is not None:
             _load_shrink_state(sim, hist, i, ad)
     used = {int(p["slot"]) for p in a["players"]}
@@ -326,7 +356,7 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             sim.debug_set_player_kinematics(j, 1000.0 + 3 * j, 1000.0, 0, 0, 0.0, 0, False, False)
     for p in a["players"]:
         s = p["slot"]
-        if ctx is not None and hist is not None and p["state"] == "Alive" and i + 1 < len(hist):
+        if ctx is not None and hist is not None and p["state"] != "Dead" and i + 1 < len(hist):
             # Same loader as the single-tick check: also rebuilds in-progress pushback, stun,
             # lunge lock, invulnerability, disarm and dash-start state from the recording.
             load_player(sim, ctx, hist, i, s, ad)
@@ -351,10 +381,12 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             sm = pose_switch_mask(sim, hist, i, s, ad)
             if sm:
                 sim.debug_set_player_fields(s, {"slash_switch_mask": sm})
+            if p["state"] == "Falling":
+                sim.debug_set_player_fields(s, _fall_fields(hist, i, s))
             continue
         x, y = unity_pos_to_arena_pd(p["pos"][0], p["pos"][1], ad, wu_per_pd=D)
         vx, vy = unity_vec_to_arena(p["vel"][0], p["vel"][1], ad, scale=1.0 / D)
-        alive = p["state"] == "Alive"
+        alive = p["state"] != "Dead"
         held = int(p.get("has_discs", 0))
         sim.debug_set_player_kinematics(s, x, y, vx, vy, facing_from_player(p, ad), held, alive, bool(p.get("is_disarmed", False)))
         f: dict = {
@@ -380,6 +412,8 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
             f["last_input_move_x"], f["last_input_move_y"] = lmx, lmy
         if "vel_stored" in p:
             f["vs_x"], f["vs_y"] = unity_vec_to_arena(p["vel_stored"][0], p["vel_stored"][1], ad, scale=1.0 / D)
+        if p["state"] == "Falling":
+            f |= _fall_fields(hist, i, s)
         sim.debug_set_player_fields(s, f)
     apply_broken_props(sim, a, ad)
     apply_moving_walls(sim, a, ad)
@@ -417,7 +451,8 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
     discs = []
     # Unowned dropped discs (the game clears the owner when it dies) go to a dead player's slot:
     # the sim keeps the owner on a death drop, and a dead owner behaves the same for pickup.
-    dead = [p["slot"] for p in a.get("players", []) if p["state"] != "Alive"]
+    # A falling player still owns its disc.
+    dead = [p["slot"] for p in a.get("players", []) if p["state"] == "Dead"]
     prev_discs_win = {int(x["id"]): x for x in hist[i - 1].get("discs", [])} if (hist is not None and i > 0) else {}
     prev_players_win = {int(p["slot"]): p for p in hist[i - 1].get("players", [])} if (hist is not None and i > 0) else {}
     for dd in a.get("discs", []):
@@ -438,16 +473,7 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
         if is_public:
             df["public_timer"] = 2.0
         elif hist is not None and owner in dead:
-            # Disc.cs:1360: OwnerDiedRoutine waits 1.0s after owner death before clearing DiscOwner.
-            # Seed elapsed dead ticks so discs whose owner died before window start turn public on time.
-            dead_ticks = 0
-            for j_ in range(i, -1, -1):
-                op_ = next((q for q in hist[j_]["players"] if int(q["slot"]) == owner), None)
-                if op_ is None or op_.get("state") == "Alive":
-                    break
-                dead_ticks += 1
-            if dead_ticks > 0:
-                df["public_timer"] = dead_ticks * (1.0 / 60.0)
+            sim.debug_set_player_fields(owner, _dead_fields(hist, i, owner))
         if int(dd["id"]) in knocked_free:
             df["projectile_started_dropped"] = True
         if hist is not None and dd["movement"] == "Throwing" and getattr(ctx, "homing", False):
@@ -508,15 +534,20 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
         if dd.get("just_deflected"):
             # Projectile.wasJustDeflected drives the owner's catch kick (Player.cs:2610): r8_LevelMaze t187.
             df["was_just_deflected"] = True
-            left = ctx.defl_left.get((i, int(dd["id"])), 0.0) if ctx is not None else 0.0
-            df["was_just_deflected_timer"] = max(left - 0.5 * 0.016666, 0.0)
+            df["was_just_deflected_timer"] = ctx.defl_left.get((i, int(dd["id"])), 0.0) if ctx is not None else 0.0
+        if dd.get("pos_z") is not None:
+            df["dz_wu"] = -0.25 - float(dd["pos_z"])  # players lie at z -0.25
         sim.debug_set_boomerang(slot, owner, dd["movement"], df)
+        sim.debug_set_disc_shield_touch(slot, shield_touch_mask(pd_prev, prev_players_win))
         if pd_prev is not None and hasattr(sim, "debug_seed_disc_portal_touch"):
             # Teleportal enter is enter-only: a touch that began on the loaded record still fires
             # (13_211153_r7_LevelMaze t432 -> 433: a Returning disc teleports one tick after loading).
             qx, qy = unity_pos_to_arena_pd(float(pd_prev["pos"][0]), float(pd_prev["pos"][1]), ad, wu_per_pd=D)
             sim.debug_seed_disc_portal_touch(slot, qx, qy)
         discs.append((slot, int(dd["id"]), owner))
+    if hist is not None and i > 0:
+        seed_slash_disc_touch(sim, {int(p["slot"]): p for p in hist[i - 1]["players"]},
+                              {int(x["id"]): x for x in hist[i - 1].get("discs", [])}, {sl_: did_ for sl_, did_, _ in discs})
     # Projectile.cs:450-457: seed close-owner disc-clash deflect immunity from recent ticks in hist.
     if hist is not None and discs:
         rec_to_slot = {did_: sl_ for sl_, did_, _ in discs}
@@ -546,7 +577,35 @@ def load_window_state(sim: SimCore, a: dict, ad: dict, hist: list[dict] | None =
                         blocked_d.setdefault(ow1, []).append((rec_to_slot[int(d2["id"])], frames))
         for ow_, lst_ in blocked_d.items():
             sim.debug_set_player_fields(ow_, {"deflected_disc_frames": lst_})
+    if hist is not None and i > 0 and hasattr(sim, "debug_seed_swing_contacts"):
+        was = {int(p["slot"]): p for p in hist[i - 1].get("players", []) if p.get("state") == "Alive"}
+        spots = {s_: unity_pos_to_arena_pd(float(p["pos"][0]), float(p["pos"][1]), ad, wu_per_pd=D) for s_, p in was.items()}
+        for p in a["players"]:
+            s_ = int(p["slot"])
+            left = float(p.get("melee_timer", 0) or 0)
+            swinging = all(q.get("is_attacking") or q.get("is_disarming") for q in (p, was.get(s_, {})))
+            if p["state"] == "Alive" and s_ in was and swinging and float(was[s_].get("melee_timer", 0) or 0) > left:
+                sim.debug_seed_swing_contacts(s_, *spots[s_], facing_from_player(was[s_], ad), [(k, *v) for k, v in spots.items() if k != s_])
     return discs
+
+
+def step_residual(pz: dict, pa: dict, pb: dict, dt: float = 0.016666) -> tuple[tuple[float, float], tuple[float, float]]:
+    """(the previous step, what this step has beyond vel*dt), both as the player's own movement:
+    a moving floor's carry is taken out, and its turn is applied to the previous step."""
+    base, was = pb.get("_carried") or (*pa["pos"][:2], 0.0, 1.0), pa.get("_carried") or pz["pos"]
+    own = (pa["pos"][0] - was[0], pa["pos"][1] - was[1])
+    return ((own[0] * base[3] - own[1] * base[2], own[0] * base[2] + own[1] * base[3]),
+            (pb["pos"][0] - base[0] - pb["vel"][0] * dt, pb["pos"][1] - base[1] - pb["vel"][1] * dt))
+
+
+def full_step(pz: dict | None, pa: dict, pb: dict, f: float | None) -> bool:
+    """A moving player whose step is exactly vel*dt: no frame-time ForgetPreviousTransforms cost it anything."""
+    if pz is None or f is None or f >= 0.98 or pz.get("state") != "Alive" or pa.get("state") != "Alive":
+        return False
+    prev, res = step_residual(pz, pa, pb)
+    # After a snap on pa the positions barely moved, but the step taken since that snap is still vel*dt.
+    step = max(math.hypot(*prev), math.hypot(*pa["vel"][:2]) * 0.016666)
+    return step >= 0.02 and math.hypot(*res) < 2e-4
 
 
 def detect_silent_snap(pz: dict | None, pa: dict, pb: dict, f: float | None, dt: float = 0.016666) -> bool:
@@ -554,16 +613,32 @@ def detect_silent_snap(pz: dict | None, pa: dict, pb: dict, f: float | None, dt:
     when PlayerAI.PushButtonDown then refuses the press (PlayerAI.cs:1638-1676, 2063-2067), so no
     input is logged. Its signature in the recording: this tick's step is vel*dt minus
     (1 - interp_factor) of the previous step (r9_LevelMaze t338, exact to ~1e-6 wu)."""
+    if pb.get("_step_forgot") is not None and pb.get("is_bot") and "Dead" not in (pa.get("state"), pb.get("state")):
+        starts = any(pb.get(k_) and not pa.get(k_) for k_ in ("is_dashing", "is_lunging")) or pb.get("inp", {}).get("af")
+        return bool(pb["_step_forgot"]) and not starts
     if f is None or pz is None or not pb.get("is_bot") or pb.get("state") != "Alive" or pa.get("state") != "Alive":
+        return False
+    if pb.get("_forgot") is False:
         return False
     if pz.get("state") != "Alive" or pb.get("is_dashing") or pb.get("is_lunging") or pa.get("is_lunging"):
         return False
-    prev = (pa["pos"][0] - pz["pos"][0], pa["pos"][1] - pz["pos"][1])
-    if math.hypot(*prev) < 0.02:
-        return False
-    res = (pb["pos"][0] - pa["pos"][0] - pb["vel"][0] * dt, pb["pos"][1] - pa["pos"][1] - pb["vel"][1] * dt)
+    if "_forgot" in pb:
+        return bool(pb["_forgot"])
+    if pb.get("_turned"):
+        return True
+    prev, res = step_residual(pz, pa, pb, dt)
     exp = (-(1.0 - f) * prev[0], -(1.0 - f) * prev[1])
-    return math.hypot(*res) > 2e-3 and math.hypot(res[0] - exp[0], res[1] - exp[1]) < 2e-5
+    if math.hypot(*exp) < 4e-4:  # lost in the recording's rounding
+        return False
+    return math.hypot(*res) > 2e-4 and math.hypot(res[0] - exp[0], res[1] - exp[1]) < 2e-5
+
+
+def _slerp_step(diff: float, t: float) -> float:
+    """slerp_step in geom.rs."""
+    h = abs(diff) * 0.5
+    if math.cos(h) < 0.95:
+        return diff * t
+    return math.copysign(2.0 * math.atan2(t * math.sin(h), (1.0 - t) + t * math.cos(h)), diff)
 
 
 def snap_dir_unity(pb: dict) -> tuple[float, float] | None:
@@ -571,13 +646,13 @@ def snap_dir_unity(pb: dict) -> tuple[float, float] | None:
     rotation k = fixedDeltaTime * 12 (0.19999) of the way back toward lastInputMove (the stick), so
     invert that: pre = a + (a - b) * k / (1 - k). Matches the thrown disc's throw_dir exactly
     (r1_LevelMaze t141: 132.4 deg, while the post-tick lastInputMove points 19 deg away)."""
-    up, lim = pb.get("up"), pb.get("last_input_move")
+    up, lim = pb.get("up"), pb.get("_target") or pb.get("last_input_move")
     if up is None:
         return None
     a = math.atan2(up[1], up[0])
     if pb.get("is_lunging"):
         return (math.cos(a), math.sin(a))
-    if pb.get("is_stunned") and pb.get("can_rotate", True) and pb.get("push_dir"):
+    if "_target" not in pb and pb.get("is_stunned") and pb.get("can_rotate", True) and pb.get("push_dir"):
         # A stunned player slerps toward stunnedDirection = -push_dir instead (Actor.cs:883-897;
         # r9_LevelMaze t119).
         pdir = pb["push_dir"]
@@ -588,7 +663,10 @@ def snap_dir_unity(pb: dict) -> tuple[float, float] | None:
     bang = math.atan2(lim[1], lim[0])
     k = 0.016666 * 12.0 * float(pb.get("time_scaler", 1.0) or 1.0)
     dlt = (a - bang + math.pi) % (2 * math.pi) - math.pi
-    pre = a + dlt * k / (1.0 - k)
+    full = dlt / (1.0 - k)
+    for _ in range(12):  # Quaternion.Slerp turns a little less than k of the way at small angles
+        full = dlt + _slerp_step(full, k)
+    pre = a + full - dlt
     return (math.cos(pre), math.sin(pre))
 
 
@@ -598,7 +676,13 @@ def snap_aim_dir(pa: dict, pb: dict, pz: dict | None = None, f: float | None = N
     that direction (Player.cs:1670). On a throw release tick (or a refused throw attempt,
     detect_silent_snap), return the snapped direction (Unity frame), else None. Controlled players
     (PlayerInput-driven, '_controlled') never call RotateSnapTo before ThrowDisc."""
-    if not pb.get("is_bot") or pb.get("_controlled"):
+    if not pb.get("is_bot") or pb.get("_controlled") or pb.get("_sinking"):
+        return None
+    if "_snap" in pb:
+        return pb["_snap"]
+    if pb.get("_cb_snap") and not pb.get("is_dashing") and not pb.get("is_lunging"):
+        return snap_dir_unity(pb)
+    if pb.get("_forgot") is False:
         return None
     inp = pb.get("inp", {})
     released = bool(inp.get("tr")) or (bool(pa.get("inp", {}).get("th")) and not inp.get("th"))
@@ -611,7 +695,8 @@ def snap_aim_dir(pa: dict, pb: dict, pz: dict | None = None, f: float | None = N
         # ...unless the AI pressed throw in that same frame: its RotateSnapTo ran in Update before
         # the hit's callbacks, and the forgotten interpolation shows in the step (13_r38_LevelMaze
         # t573: shield broken on the press tick, step = vel*dt - (1 - f) * previous step).
-        if not (inp.get("tr") and detect_silent_snap(pz, pa, pb, f)):
+        # (a refused dash press snaps the same way: r44_LevelRooms t192).
+        if not ((inp.get("tr") or inp.get("d") or pb.get("_step_forgot")) and detect_silent_snap(pz, pa, pb, f)):
             return None
     if not (released or detect_silent_snap(pz, pa, pb, f)):
         return None
@@ -625,13 +710,9 @@ def snap_aim_dir(pa: dict, pb: dict, pz: dict | None = None, f: float | None = N
             if abs(lim[0] / ll - ld[0]) < 1e-5 and abs(lim[1] / ll - ld[1]) < 1e-5:
                 return None
         return ld
-    if released and pz is not None and f is not None and f < 0.98 and pz.get("state") == "Alive":
-        # On a failed accuracy roll PlayerAI.Throw throws along the current facing, no snap. A
-        # moving player whose step is exactly vel*dt had no forget, so no snap.
-        prev = (pa["pos"][0] - pz["pos"][0], pa["pos"][1] - pz["pos"][1])
-        res = (pb["pos"][0] - pa["pos"][0] - pb["vel"][0] * 0.016666, pb["pos"][1] - pa["pos"][1] - pb["vel"][1] * 0.016666)
-        if math.hypot(*prev) >= 0.02 and math.hypot(*res) < 2e-4:
-            return None
+    if released and not pb.get("_forgot") and full_step(pz, pa, pb, f):
+        # On a failed accuracy roll PlayerAI.Throw throws along the current facing, no snap.
+        return None
     return snap_dir_unity(pb)
 
 
@@ -666,7 +747,10 @@ def locked_snap_dir(pa: dict, pb: dict) -> tuple[float, float] | None:
     ua, ub = pa.get("up"), pb.get("up")
     if not ua or not ub:
         return None
-    dang = abs((math.atan2(ub[1], ub[0]) - math.atan2(ua[1], ua[0]) + math.pi) % (2 * math.pi) - math.pi)
+    if pb.get("_forgot") is False:
+        return None
+    turn = math.asin(pb["_carried"][2]) if "_carried" in pb else 0.0  # a turning floor turns its riders
+    dang = abs((math.atan2(ub[1], ub[0]) - math.atan2(ua[1], ua[0]) - turn + math.pi) % (2 * math.pi) - math.pi)
     if dang < math.radians(0.05):
         return None
     if (pb.get("is_dashing") and not pa.get("is_dashing")) or pb.get("inp", {}).get("af") \
@@ -680,9 +764,25 @@ def locked_snap_dir(pa: dict, pb: dict) -> tuple[float, float] | None:
 def apply_snap_aim(sim: SimCore, pa: dict, pb: dict, ad: dict, pz: dict | None = None,
                    f: float | None = None) -> None:
     """Give the sim the AI's RotateSnapTo direction for this tick (see snap_aim_dir)."""
+    inp = pb.get("inp", {})
+    if (inp.get("d") and not (pb.get("is_dashing") and not pa.get("is_dashing"))) or (inp.get("a") and not inp.get("af")):
+        # A dash or attack press the game refused still keeps the input buffer from retrying this
+        # frame (PlayerInput.cs:220; r31_LevelWasher t1130).
+        sim.debug_set_player_fields(int(pb["slot"]), {"refused_press": True})
+    if pb.get("is_dashing") and not pa.get("is_dashing"):
+        # Actor.inputMove at the dash: the last FixedUpdate's stick, or what the game's AI put there itself.
+        dx, dy = unity_vec_to_arena(pb["dash_dir"][0], pb["dash_dir"][1], ad, scale=1.0)
+        # a stick below 1e-5 normalizes to zero but still counts as input
+        sim.debug_set_player_fields(int(pb["slot"]), {"fixed_move": (dx if dx or dy else 1e-7, dy)})
+    lost = pb.get("_step_forgot", pb.get("_rider_lost"))
+    if pb.get("is_bot") and (not lost if lost is not None else pb.get("_cb_snap") or full_step(pz, pa, pb, f)):
+        # A snap from a trigger callback (AI.Block, AI.Dash) finds the transform at its fixed-step pose: no step lost.
+        sim.debug_set_player_fields(int(pb["slot"]), {"snap_raw": True})
+    if pb.get("_sinking"):
+        return
     d = snap_aim_dir(pa, pb, pz, f)
     if d is None:
-        d = locked_snap_dir(pa, pb)
+        d = None if full_step(pz, pa, pb, f) and pb.get("is_stunned") else locked_snap_dir(pa, pb)
     if d is None:
         return
     ux, uy = unity_vec_to_arena(d[0], d[1], ad, scale=1.0)
@@ -880,8 +980,7 @@ def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
     mx, my = unity_vec_to_arena(float(inp.get("mx", 0.0)), float(inp.get("my", 0.0)), ad, scale=1.0)
     dash = atk = 0.0
     if pb.get("is_dashing") and not pa.get("is_dashing"):
-        mx, my = unity_vec_to_arena(pb["dash_dir"][0], pb["dash_dir"][1], ad, scale=1.0)
-        dash = 1.0
+        dash = 1.0  # apply_snap_aim gives the direction
     # inp.af marks every recorded attack start (556/556 Dec 15/17 Maze); the is_lunging edge misses a
     # disarm started while the previous lunge flag is still set (r4_LevelMaze t108).
     if inp.get("af") or (pb.get("is_lunging") and not pa.get("is_lunging")) or (pb.get("is_attacking") and not pa.get("is_attacking")):
@@ -891,6 +990,9 @@ def action_for(pa: dict, pb: dict, ad: dict) -> list[float]:
     if inp.get("tf") and inp.get("tr") and th:
         # Released and re-pressed within one frame (bots): the throw fired this tick (tf) although
         # th still reads held. Present the release to the sim; the re-press shows on the next tick.
+        th = 0.0
+    elif inp.get("tr") and th and pa.get("retrieve_charge", 0) > 0 and pb.get("retrieve_charge", 0) == 0:
+        # Held in the tick's first frame, let go in its second: the pull is already over (r62_LevelMaze t443).
         th = 0.0
     return [mx, my, th, dash, atk]
 
@@ -971,6 +1073,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
         ctx = recording_context(ticks, ad)
         grant_i = next((j for j, t in enumerate(ticks) if any(int(p.get("has_discs", 0)) > 0 for p in t["players"])), 0)
         sim = SimCore(consts, json.dumps(ad), 0, 6, powerups_enabled=recording_powerups(ticks), merged_dash_slash=False)
+        no_sim_books(sim)
         homing_setting(sim, ticks, ad, ctx)
         sim.debug_set_continue_after_done(True)
         sim.press_gate = False  # dash / attack are injected on the tick the recording accepted them
@@ -1007,7 +1110,7 @@ def run(files: list[str], n: int, stride: int, max_windows: int) -> dict:
                 if "triggers" in b or "disc_fixed_order" in b:
                     pairs_pre, _ = match_discs(pa.get("discs", []), snap_pre["boomerangs"], ad, owner_slots(pa))
                     rec_to_sim = {int(r["id"]): int(s["id"]) for r, s in pairs_pre}
-                    apply_recorded_callback_order(sim, b, rec_to_sim)
+                    apply_recorded_callback_order(sim, b, rec_to_sim, ad)
                 sim.step(act)
                 adopt_bot_throws(sim, pa, b, ids_before, ad)
                 snap = sim.get_snapshot()

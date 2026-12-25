@@ -6,6 +6,7 @@ Serves:
   - /replays/*           (Replay JSON v1 files)
   - /api/arenas          (list of available arena IDs in data/arenas/*.json)
   - /api/bots            (bot match roster and arenas)
+  - /api/prepare         (loads the bots of a bot match before it starts, and picks its first map)
   - /health              (liveness check)
   - /ws/playtest         (60 Hz live match via bfu_sim where human controls player_0 vs 5 bots)
 
@@ -43,7 +44,11 @@ NATIVE_GAMEPAD_ENABLED = os.environ.get("BFU_NATIVE_GAMEPAD", "1") != "0"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.live_pace import Pace, raise_priority, settle_memory
+
 VIEWER_DIST = REPO_ROOT / "viewer" / "dist"
+VISUALS_DIR = Path(os.environ.get("BFU_VISUALS") or Path.home() / ".bfu" / "visuals")
 REPLAYS_DIR = REPO_ROOT / "replays"
 ARENAS_DIR = REPO_ROOT / "data" / "arenas"
 
@@ -210,7 +215,7 @@ def _build_http_response(
         f"Content-Length: {len(body)}\r\n"
         f"Cache-Control: no-cache\r\n"
         f"{CORS_HEADERS}"
-        f"Connection: close\r\n\r\n"
+        f"Connection: keep-alive\r\n\r\n"
     ).encode("ascii")
     return headers if head_only else headers + body
 
@@ -248,8 +253,31 @@ async def serve_http(
     if path == "/api/bots":
         from scripts import botmatch_server
 
-        body = json.dumps({"bots": botmatch_server.list_bots(), "arenas": botmatch_server.list_arenas()}).encode("utf-8")
+        body = json.dumps({"bots": botmatch_server.list_bots(), "arenas": botmatch_server.list_arenas(),
+                           "maps": botmatch_server.list_maps()}).encode("utf-8")
         writer.write(_build_http_response("200 OK", body, "application/json; charset=utf-8"))
+        await writer.drain()
+        return
+
+    if path == "/api/prepare":
+        from scripts import botmatch_server
+
+        q = parse_qs(urlparse(target).query)
+        picks = [[x for x in q.get(k, [""])[0].split("|") if x] for k in ("bots", "arenas")]
+        n = q.get("n", ["4"])[0]
+        out = await botmatch_server.prepare(picks[0], picks[1], min(6, max(1, int(n) if n.isdigit() else 4)))
+        writer.write(_build_http_response("200 OK", json.dumps(out).encode("utf-8"), "application/json; charset=utf-8"))
+        await writer.drain()
+        return
+
+    if path == "/api/map":
+        from scripts import botmatch_server
+
+        file_path = botmatch_server.map_file(parse_qs(parsed.query).get("id", [""])[0])
+        if file_path is None:
+            writer.write(_build_http_response("404 Not Found", b"No such map"))
+        else:
+            writer.write(_build_http_response("200 OK", await asyncio.to_thread(file_path.read_bytes), "application/json; charset=utf-8"))
         await writer.drain()
         return
 
@@ -269,9 +297,20 @@ async def serve_http(
         file_path = _safe_join(REPLAYS_DIR, path[len("/replays/"):])
         if file_path and file_path.is_file():
             ctype = mimetypes.guess_type(str(file_path))[0] or "application/json"
-            writer.write(_build_http_response("200 OK", file_path.read_bytes(), ctype))
+            writer.write(_build_http_response("200 OK", await asyncio.to_thread(file_path.read_bytes), ctype))
         else:
             writer.write(_build_http_response("404 Not Found", b"Replay not found"))
+        await writer.drain()
+        return
+
+    if path.startswith("/visuals/"):
+        # map visuals read from this machine's copy of the game (scripts/extract/visuals.py); optional
+        file_path = _safe_join(VISUALS_DIR, path[len("/visuals/"):])
+        if file_path and file_path.is_file():
+            ctype = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+            writer.write(_build_http_response("200 OK", await asyncio.to_thread(file_path.read_bytes), ctype, head_only=head_only))
+        else:
+            writer.write(_build_http_response("404 Not Found", b"No visuals", head_only=head_only))
         await writer.drain()
         return
 
@@ -292,20 +331,13 @@ async def serve_http(
         file_path = VIEWER_DIST / "index.html"
     if file_path.is_file():
         ctype = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
-        writer.write(_build_http_response("200 OK", file_path.read_bytes(), ctype, head_only=head_only))
+        writer.write(_build_http_response("200 OK", await asyncio.to_thread(file_path.read_bytes), ctype, head_only=head_only))
     else:
         writer.write(_build_http_response("404 Not Found", b"Not Found", head_only=head_only))
     await writer.drain()
 
 
 # ---------------------------------------------------------------------------
-async def precise_sleep(seconds: float) -> None:
-    """Sleep on a worker thread. On Windows asyncio.sleep wakes in ~15.6 ms steps, which made the
-    60 Hz loop tick at ~57 Hz in alternating 15/31 ms gaps (choppy and slow); time.sleep uses a
-    high-resolution timer since Python 3.11."""
-    await asyncio.get_running_loop().run_in_executor(None, time.sleep, seconds)
-
-
 # Live 60 Hz playtest match loop
 # ---------------------------------------------------------------------------
 
@@ -409,6 +441,10 @@ def _compute_winner(frame: dict[str, Any], active_players: int = 6) -> int | Non
     return alive[0] if len(alive) == 1 else None
 
 
+PLAYTEST_GOAL = 5  # the game's default
+HOLD_S = 25.0  # at most this long for a page to load the map and play its READY/GO
+
+
 async def handle_ws_playtest(
     target: str,
     reader: asyncio.StreamReader,
@@ -423,6 +459,10 @@ async def handle_ws_playtest(
     bot_mode, active_players, passive_dummies = _resolve_bot_mode(qs.get("bot_mode", ["solo"])[0])
     raw_powerups = qs.get("powerups_enabled", qs.get("powerups", [None]))[0]
     powerups_enabled = _parse_bool_param(raw_powerups, default=False)
+    # a page with a map's art to load and a READY/GO to show asks for its rounds to wait until it says "ready"
+    waits = _parse_bool_param(qs.get("wait", ["0"])[0], default=False)
+    hold_until = 0.0
+    paused = False
     bot_models = _discover_models()
     bot_model = qs.get("bot_model", [""])[0]
     if bot_model not in bot_models:
@@ -435,6 +475,8 @@ async def handle_ws_playtest(
         await writer.drain()
         return
 
+    from bfu_sim.scoring import DeathMatchScore
+
     bot_classes = bots_or_err
     latest_action = [0.0, 0.0, 0.0, 0.0, 0.0]
     # Low-latency input path: the client streams inputs as soon as they change (up to
@@ -446,6 +488,7 @@ async def handle_ws_playtest(
     latest_seq = -1
     restart_req: dict[str, Any] = {
         "pending": False,
+        "fresh": True,
         "arena": arena_id,
         "bot_mode": bot_mode,
         "bot_model": bot_model,
@@ -462,11 +505,23 @@ async def handle_ws_playtest(
     def _update_input_rot(arena_obj: dict[str, Any]) -> None:
         input_rot["rad"] = math.radians(float(arena_obj.get("box_rot_deg") or 0.0))
 
+    # Bots already loaded on this connection, by model. Some take a third of a second to get to know a map, and
+    # remember it; between matches they are only reset, as in a tournament.
+    loaded: dict[str, tuple[list[Any], int, list[Any]]] = {}
+
+    # The match goes on over several rounds, scored as the real game does; "restart" begins a new one.
+    match: dict[str, Any] = {"score": None, "powerups": "new", "round": 0, "key": None}
+
+    def round_info() -> dict[str, Any]:
+        score = match["score"]
+        return {**score.sheet(), "round": match["round"], "leader": score.leader(), "tiebreaker": score.tiebreaker,
+                "seats": score.round_seats(), "shields": score.shielded_seats()}
+
     def create_match(
         selected_arena: str,
         selected_mode: str,
         selected_powerups: bool = False,
-    ) -> tuple[Any, dict[str, Any], dict[str, Any], str, int, bool, bool]:
+    ) -> tuple[Any, dict[str, Any], asyncio.Task[dict[str, Any]], str, int, bool, bool]:
         mode_key, n_active, is_dummies = _resolve_bot_mode(selected_mode)
         saved["done"] = False
         saved["meta"] = {
@@ -476,39 +531,57 @@ async def handle_ws_playtest(
             "powerups": bool(selected_powerups),
         }
         seed = random.randint(1, 2**31 - 1)
+        model = restart_req["bot_model"]
         if is_dummies or n_active < 2:
-            classes, obs_version = bot_classes, 1
+            classes, obs_version, crew = bot_classes, 1, []
+        elif model in loaded:
+            classes, obs_version, crew = loaded[model]
         else:
             try:
-                classes, obs_version = _model_factory(bot_models.get(restart_req["bot_model"]), bot_classes)
+                classes, obs_version = _model_factory(bot_models.get(model), bot_classes)
+                crew = []
+                loaded[model] = (classes, obs_version, crew)
             except Exception as exc:  # noqa: BLE001 - a broken registry entry falls back to the built-ins
-                print(f"[playtest_server] bot model {restart_req['bot_model']!r} failed to load: {exc}")
-                classes, obs_version = bot_classes, 1
+                print(f"[playtest_server] bot model {model!r} failed to load: {exc}")
+                classes, obs_version, crew = bot_classes, 1, []
         env = env_cls(
             arena_id=selected_arena,
             record_replay=True,
             active_players=n_active,
             powerups_enabled=selected_powerups,
+            combat_delay_at_start_s=1.2,  # as in Bot Match: disc in hand 1.2 s after GO
             **({"obs_version": obs_version} if obs_version != 1 else {}),
         )
-        obs, _infos = env.reset(seed=seed)
+        score = match["score"]
+        if restart_req["fresh"] or score is None or score.over or match["key"] != (selected_mode, restart_req["bot_model"]):
+            score = DeathMatchScore(n_active, PLAYTEST_GOAL)
+            match.update(score=score, powerups="new", round=0, key=(selected_mode, restart_req["bot_model"]))
+        restart_req["fresh"] = True
+        match["round"] += 1
+        seats = score.round_seats()
+        obs, _infos = env.reset(seed=seed, options={
+            **({"round_end_delay_s": 1.45} if n_active > 1 else {}), "powerup_match": match["powerups"], "shield_seats": score.shielded_seats(),
+            "absent_seats": [i for i in range(n_active) if i not in seats]})
         resolved_powerups = bool(getattr(env, "powerups_enabled", selected_powerups))
-        bots: dict[str, Any] = {}
-        if not is_dummies:
-            for idx in range(1, n_active):
-                agent_name = f"player_{idx}"
-                cls = classes[(idx - 1) % len(classes)]
-                bot = cls()
-                if hasattr(bot, "reset"):
-                    bot.reset()
-                bots[agent_name] = bot
-            # bots that read the map (walls, crates, routes) get it like in Bot Match / tournaments
+        env._play_map_info = env.get_map_info()
+
+        def get_bots() -> dict[str, Any]:
             from training.map_info import call_round_start
 
-            env._play_map_info = env.get_map_info()
-            for bot in bots.values():
+            bots: dict[str, Any] = {}
+            for idx in range(1, 1 if is_dummies else n_active):
+                if len(crew) < idx:
+                    crew.append(classes[(idx - 1) % len(classes)]())
+                bot = bots[f"player_{idx}"] = crew[idx - 1]
+                if hasattr(bot, "reset"):
+                    bot.reset()
+                # bots that read the map (walls, crates, routes) get it like in Bot Match / tournaments
                 call_round_start(bot, env._play_map_info)
-        return env, obs, bots, mode_key, n_active, is_dummies, resolved_powerups
+            settle_memory(f"bots {model if bots else ''}")
+            return bots
+
+        # on a thread: the page can load the new map meanwhile
+        return env, obs, asyncio.create_task(asyncio.to_thread(get_bots)), mode_key, n_active, is_dummies, resolved_powerups
 
     saved: dict[str, Any] = {"done": False, "meta": {}}
 
@@ -528,7 +601,7 @@ async def handle_ws_playtest(
         _SAVE_POOL.submit(save_played_game, env_obj, meta)
 
     async def recv_loop() -> None:
-        nonlocal closed, latest_action, latest_seq
+        nonlocal closed, latest_action, latest_seq, hold_until, paused
         while not closed:
             msg = await read_ws_message(reader)
             if msg is None:
@@ -567,7 +640,16 @@ async def handle_ws_playtest(
                         seq = data.get("seq")
                         if isinstance(seq, int):
                             latest_seq = seq
+                elif mtype == "ready":
+                    hold_until = 0.0
+                elif mtype in ("pause", "resume"):
+                    paused = mtype == "pause"
+                    sticky_press[:] = [0.0, 0.0]  # what is pressed in the pause menu is not for the fighter
+                elif mtype == "next":  # the score screen is through
+                    restart_req["fresh"] = False
+                    restart_req["pending"] = True
                 elif mtype == "restart":
+                    restart_req["fresh"] = True
                     req_arena = data.get("arena_id") or data.get("arena")
                     if isinstance(req_arena, str) and req_arena:
                         restart_req["arena"] = req_arena
@@ -636,8 +718,9 @@ async def handle_ws_playtest(
                 sticky_press[0] = 1.0
             if st.slash and not pad_prev["slash"]:
                 sticky_press[1] = 1.0
-            if st.restart and not pad_prev["restart"]:
-                restart_req["pending"] = True
+            if st.restart and not pad_prev["restart"]:  # the page decides what it means on the screen it shows
+                with contextlib.suppress(Exception):
+                    writer.write(encode_ws_frame(b'{"type":"pad_restart"}', opcode=0x1))
             pad_prev.update(dash=st.dash, slash=st.slash, restart=st.restart)
             _push_pad(st)
         loop.call_soon_threadsafe(apply)
@@ -648,7 +731,7 @@ async def handle_ws_playtest(
         pad.add_listener(_on_pad)
 
     try:
-        env, obs, bots, bot_mode, active_players, passive_dummies, powerups_enabled = create_match(
+        env, obs, bots_task, bot_mode, active_players, passive_dummies, powerups_enabled = create_match(
             arena_id,
             bot_mode,
             powerups_enabled,
@@ -657,7 +740,7 @@ async def handle_ws_playtest(
         _update_input_rot(arena_dict)
         if pad is not None:
             _push_pad(pad.state())
-        snapshot = env.get_snapshot()
+        snapshot = last = env.get_snapshot()
         await send_ws_json(
             writer,
             {
@@ -669,22 +752,25 @@ async def handle_ws_playtest(
                 "bot_model": restart_req["bot_model"],
                 "active_players": active_players,
                 "powerups_enabled": powerups_enabled,
+                **round_info(),
             },
         )
         match_done = False
 
-        tick_interval = 1.0 / 60.0
-        next_tick_time = time.perf_counter()
+        hold_until = time.perf_counter() + HOLD_S if waits else 0.0
+        pace = Pace()
 
         while not closed:
             if restart_req["pending"]:
                 restart_req["pending"] = False
                 settings_req["pending"] = False
+                paused = False
                 arena_id = restart_req["arena"]
                 req_mode = restart_req["bot_mode"]
                 req_powerups = bool(restart_req["powerups_enabled"])
                 _save(env, None, "restarted")
-                env, obs, bots, bot_mode, active_players, passive_dummies, powerups_enabled = create_match(
+                await asyncio.wait([bots_task])  # they are about to be used again
+                env, obs, bots_task, bot_mode, active_players, passive_dummies, powerups_enabled = create_match(
                     arena_id,
                     req_mode,
                     req_powerups,
@@ -696,7 +782,7 @@ async def handle_ws_playtest(
                 sticky_press[1] = 0.0
                 if pad is not None:
                     _push_pad(pad.state())
-                snapshot = env.get_snapshot()
+                snapshot = last = env.get_snapshot()
                 match_done = False
                 await send_ws_json(
                     writer,
@@ -709,9 +795,11 @@ async def handle_ws_playtest(
                         "bot_model": restart_req["bot_model"],
                         "active_players": active_players,
                         "powerups_enabled": powerups_enabled,
+                        **round_info(),
                     },
                 )
-                next_tick_time = time.perf_counter()
+                hold_until = time.perf_counter() + HOLD_S if waits else 0.0
+                pace = Pace()
             elif settings_req["pending"]:
                 settings_req["pending"] = False
                 powerups_enabled = bool(settings_req["powerups_enabled"])
@@ -726,8 +814,50 @@ async def handle_ws_playtest(
                     },
                 )
 
+            if paused:
+                if hold_until:
+                    hold_until = time.perf_counter() + HOLD_S
+                await pace.next()
+                sticky_press[:] = [0.0, 0.0]
+                continue
+            if hold_until > time.perf_counter() or not bots_task.done():
+                await pace.next()
+                continue
+            hold_until = 0.0
+            bots = bots_task.result()
+
+            actions: dict[str, Any] = {}
+            if not match_done:  # the bots know all they need since the last tick
+                active_agents = list(env.agents)
+                from training.map_info import wants_map_state
+
+                _mi = getattr(env, "_play_map_info", None)
+                _ms = env.get_map_state(_mi) if _mi is not None and any(wants_map_state(b) for b in bots.values()) else None
+                for agent_name in active_agents:
+                    if agent_name == "player_0":
+                        continue  # read last, below
+                    if passive_dummies:
+                        actions[agent_name] = np.zeros(5, dtype=np.float32)
+                    else:
+                        bot = bots.get(agent_name)
+                        agent_obs = obs.get(agent_name)
+                        if bot is not None and agent_obs is not None:
+                            if _ms is not None and wants_map_state(bot):
+                                bot.observe_map(_ms)
+                            act = np.asarray(bot.act(agent_obs), dtype=np.float32).reshape(5)
+                            actions[agent_name] = np.clip(
+                                act,
+                                np.array([-1.0, -1.0, 0.0, 0.0, 0.0], dtype=np.float32),
+                                np.array([1.0, 1.0, 1.0, 1.0, 1.0], dtype=np.float32),
+                            )
+                        else:
+                            actions[agent_name] = np.zeros(5, dtype=np.float32)
+
+            await pace.next()
+            if restart_req["pending"] or paused or closed:
+                continue
+
             if not match_done:
-                actions: dict[str, Any] = {}
                 p0_action = list(latest_action)
                 p0_action[3] = max(p0_action[3], sticky_press[0])
                 p0_action[4] = max(p0_action[4], sticky_press[1])
@@ -749,31 +879,8 @@ async def handle_ws_playtest(
                             p0_action[3] = 1.0
                         if ps.slash:
                             p0_action[4] = 1.0
-                active_agents = list(env.agents)
-                from training.map_info import wants_map_state
-
-                _mi = getattr(env, "_play_map_info", None)
-                _ms = env.get_map_state(_mi) if _mi is not None and any(wants_map_state(b) for b in bots.values()) else None
-                for agent_name in active_agents:
-                    if agent_name == "player_0":
-                        actions[agent_name] = np.array(p0_action, dtype=np.float32)
-                    elif passive_dummies:
-                        actions[agent_name] = np.zeros(5, dtype=np.float32)
-                    else:
-                        bot = bots.get(agent_name)
-                        agent_obs = obs.get(agent_name)
-                        if bot is not None and agent_obs is not None:
-                            if _ms is not None and wants_map_state(bot):
-                                bot.observe_map(_ms)
-                            act = np.asarray(bot.act(agent_obs), dtype=np.float32).reshape(5)
-                            actions[agent_name] = np.clip(
-                                act,
-                                np.array([-1.0, -1.0, 0.0, 0.0, 0.0], dtype=np.float32),
-                                np.array([1.0, 1.0, 1.0, 1.0, 1.0], dtype=np.float32),
-                            )
-                        else:
-                            actions[agent_name] = np.zeros(5, dtype=np.float32)
-
+                if "player_0" in active_agents:
+                    actions["player_0"] = np.array(p0_action, dtype=np.float32)
                 obs, _rewards, terms, truncs, _infos = env.step(actions)
                 snapshot = env.get_snapshot()
                 done = (
@@ -781,8 +888,21 @@ async def handle_ws_playtest(
                     or (bool(terms) and all(terms.values()))
                     or (bool(truncs) and all(truncs.values()))
                 )
-                winner_id = _compute_winner(snapshot, active_players) if done else None
+                score = match["score"]
+                before = {p["id"]: p for p in last["players"]}
+                now = {p["id"]: p for p in snapshot["players"]}
+                decided = score.process_events(
+                    snapshot.get("events", []),
+                    [bool(before[i]["alive"]) for i in range(active_players)],
+                    [bool(now[i]["alive"]) and not now[i]["is_falling"] and not now[i]["on_fire"] for i in range(active_players)],
+                )
+                last = snapshot
+                done = done or decided
+                winner_id = (score.champion if decided else _compute_winner(snapshot, active_players)) if done else None
                 if done:
+                    if not decided:
+                        score.end_round(winner_id)
+                    match["powerups"] = env.powerup_match_state()
                     match_done = True
                     _save(env, winner_id, "finished")
 
@@ -797,14 +917,19 @@ async def handle_ws_playtest(
                         "winner_id": winner_id,
                     },
                 )
-
-            next_tick_time += tick_interval
-            sleep_for = next_tick_time - time.perf_counter()
-            if sleep_for > 0:
-                await precise_sleep(sleep_for)
-            else:
-                next_tick_time = time.perf_counter()
-                await asyncio.sleep(0)
+                if done:
+                    await send_ws_json(
+                        writer,
+                        {
+                            "type": "round_end",
+                            "winner": winner_id,
+                            "decided": decided,
+                            "match_winner": score.champion,
+                            "match_over": score.over,
+                            "tiebreaker_next": score.tiebreaker and not score.over,
+                            **score.sheet(),
+                        },
+                    )
     except (ConnectionResetError, BrokenPipeError):
         pass
     except (ImportError, RuntimeError, ValueError, KeyError, TypeError, OSError) as exc:
@@ -828,13 +953,25 @@ async def handle_client(
     reader: asyncio.StreamReader,
     writer: asyncio.StreamWriter,
 ) -> None:
+    """One connection: a WebSocket, or one page request after another (a new connection for each of a map's many
+    pictures made loading slow)."""
+    with contextlib.suppress(ConnectionResetError, BrokenPipeError):
+        while await _handle_request(reader, writer):
+            pass
+    with contextlib.suppress(OSError, RuntimeError):
+        writer.close()
+        await writer.wait_closed()
+
+
+async def _handle_request(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bool:
+    """Answers one request. True: the connection is good for another."""
     try:
-        request_line = await asyncio.wait_for(reader.readline(), timeout=10.0)
+        request_line = await asyncio.wait_for(reader.readline(), timeout=30.0)
         if not request_line:
-            return
+            return False
         parts = request_line.decode("iso-8859-1").strip().split(" ")
         if len(parts) < 2:
-            return
+            return False
         method, target = parts[0], parts[1]
 
         headers: dict[str, str] = {}
@@ -876,18 +1013,19 @@ async def handle_client(
             await handle_ws_playtest(target, reader, writer)
         else:
             await serve_http(method, target, writer)
+            return method in ("GET", "HEAD") and parts[-1] == "HTTP/1.1" and headers.get("connection", "").lower() != "close"
     except (TimeoutError, ConnectionResetError, BrokenPipeError):
         pass
     except Exception:  # noqa: BLE001
         traceback.print_exc()
-    finally:
-        with contextlib.suppress(OSError, RuntimeError):
-            writer.close()
-            await writer.wait_closed()
+    return False
 
 
 async def run_server(host: str, port: int) -> None:
-    server = await asyncio.start_server(handle_client, host, port)
+    try:  # browsers try ::1 first for "localhost", and lose 0.2 s per connection if nobody listens there
+        server = await asyncio.start_server(handle_client, [host, "::1"] if host in ("127.0.0.1", "localhost") else host, port)
+    except OSError:
+        server = await asyncio.start_server(handle_client, host, port)
     if NATIVE_GAMEPAD_ENABLED and get_native_gamepad is not None:
         get_native_gamepad()  # start HID thread early so the pad is ready on first connect
     addrs = ", ".join(str(sock.getsockname()) for sock in (server.sockets or []))
@@ -912,6 +1050,7 @@ def main() -> None:
         help="Bind port (default: PORT env var or 8765)",
     )
     args = parser.parse_args()
+    raise_priority()
     try:
         asyncio.run(run_server(args.host, args.port))
     except KeyboardInterrupt:

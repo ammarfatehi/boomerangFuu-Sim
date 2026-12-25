@@ -35,8 +35,12 @@ yourname/
 ```
 
 ```json
-{"name": "Your Bot Name", "owner": "yourname", "spec": "yourname_bot/agent.py:MyBot"}
+{"name": "Your Bot Name", "owner": "yourname", "spec": "yourname_bot/agent.py:MyBot", "character": "carrot"}
 ```
+
+`character` is what your bot plays as in the viewer when somebody picks it: `avocado`, `coffee`, `bacon`, `donut`, `sushi`,
+`eggplant`, `banana`, `milk`, `watermelon`, `ice_cream`, `bread` or `carrot`. Leave it out and it gets a random one. If two
+players have the same character, the later ones wear hats.
 
 `spec` is relative to the folder, and can be:
 - `policy.onnx` (ONNX Runtime 1.32, CPU)
@@ -107,9 +111,9 @@ path. It checks the interface, the 256 extreme observations, determinism and the
 `ok` or `FAIL` for each bot. The second plays your bot against the built-ins.
 
 Or put your folder in `submissions/`, run `python scripts/playtest_server.py --port 8765`, and open
-http://127.0.0.1:8765/?mode=botmatch. Your bot is in every seat's list there:
-- **Watch** plays a match;
-- **Batch** plays 1000 games against the built-ins.
+http://127.0.0.1:8765/?mode=botmatch. Click a player to give it your bot, then:
+- **Fight!** plays a match;
+- **Run stats** plays 1000 rounds with the same players and maps.
 
 ## Organiser runbook
 
@@ -128,8 +132,8 @@ http://127.0.0.1:8765/?mode=botmatch. Your bot is in every seat's list there:
    Standings land in `replays/tournaments/<name>_<mode>_<backend>/standings.md`. Real-game kill counts are
    only tracked under `live.victory: "kills"` (the default).
    Real-game matches take about 40 s per round: a first-to-3 duel takes 2–4 min, a first-to-5 FFA about 6–10 min.
-4. To show a single match with the full round animation instead, use the Bot Match tab's
-   **Real game** sub-tab with the same bots.
+4. To show a single match with the full round animation instead, pick the same bots in the menu and
+   press **Play in real game**.
 
 Config knobs (`tournament/event_config.json`):
 - `arenas`, plus `live.arenas` to limit real-game maps;

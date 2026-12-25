@@ -1,12 +1,17 @@
 """Bot Match tab backend: bot list, watched FFA matches (sim or real game), and big batch sim runs.
 
 Endpoints (wired up in scripts/playtest_server.py):
-  GET /api/bots          -> {"bots": [{"name", "spec", "source"}], "arenas": [...]}
+  GET /api/bots          -> {"bots": [{"name", "spec", "source", "character"?}], "arenas": [...], "maps": [{"id", "name", "pack", "biome"}]}
+  GET /api/map?id=...    -> one map's data, which the menu draws a picture from if there is none of the game's own
+  GET /api/prepare       -> loads the bots about to play in the background, and picks a first map to show and get ready
   WS  /ws/botmatch       -> one watched match. Client sends {"type":"start", players:[spec..], arenas:[..]|[],
                             score_goal, backend:"sim"|"live", powerups}. Server sends round_init / frame / round_end
                             / match_end. In the sim the server waits for {"type":"go"} (after READY/GO) and
-                            {"type":"next"} (after the scoreboard) so the viewer can play the real game's
-                            between-round sequence. In the real game the game does that itself.
+                            {"type":"next"} (after the scoreboard), and stops between {"type":"pause"} and "resume",
+                            so the viewer can play the real game's between-round sequence. In the real game the game does that itself.
+                            Players can be "human": the page sends {"type":"input", seat, seq, action} for each, and each frame
+                            echoes the newest input_seq of every such seat (and pad_seq, for a controller read here on the server, see native_gamepad.py)
+                            that went into it. A human alone gets practice rounds without a score.
   WS  /ws/batch          -> many fast sim rounds across all CPU cores, streaming aggregate stats.
 
 Bots: built-ins, any model/script under submissions/, and entries in bots.local.json (gitignored):
@@ -19,6 +24,7 @@ import asyncio
 import concurrent.futures as cf
 import contextlib
 import json
+import math
 import os
 import random
 import socket
@@ -31,6 +37,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.browser_boost import BrowserBoost  # noqa: E402
+from scripts.live_pace import Pace, settle_memory
+
 LIVE_DELAY_TICKS = 1
 
 
@@ -38,7 +47,9 @@ LIVE_DELAY_TICKS = 1
 def list_bots() -> list[dict[str, str]]:
     from tournament.submissions import all_bots
 
-    return [{"name": b["name"], "spec": b["spec"], "source": b["source"]} for b in all_bots()]
+    bots = [{"name": b["name"], "spec": b["spec"], "source": b["source"],
+             **({"character": b["character"]} if b.get("character") else {})} for b in all_bots()]
+    return [*bots, {"name": "Practice dummy", "spec": "bot:still", "source": "built-in"}]
 
 
 def _extra_paths() -> list[str]:
@@ -67,27 +78,48 @@ def list_arenas() -> list[str]:
     return sorted(p.stem for p in (REPO_ROOT / "data" / "arenas").glob("*.json") if p.stem != "tutorial")
 
 
+def list_maps() -> list[dict[str, str]]:
+    """The maps with what the menu sorts them by: the pack they come from ("" = the game itself) and their scenery."""
+    have = set(list_arenas())
+    try:
+        maps = json.loads((REPO_ROOT / "data" / "catalog" / "maps.json").read_text(encoding="utf-8"))
+        maps = maps["maps"] if isinstance(maps, dict) else maps
+    except (OSError, ValueError, KeyError):
+        maps = []
+    out = [{"id": m["id"], "name": m["name"], "pack": "" if m["dlc"] == "base" else m["dlc"], "biome": m["wikiBiome"]}
+           for m in maps if m["id"] in have]
+    known = {m["id"] for m in out}
+    return out + [{"id": a, "name": a.replace("_", " ").title(), "pack": "", "biome": "Other"} for a in sorted(have - known)]
+
+
+def map_file(arena: str) -> Path | None:
+    return REPO_ROOT / "data" / "arenas" / f"{arena}.json" if arena in list_arenas() else None
+
+
 # ---------------------------------------------------------------------------- ws helpers
 def _parse_start(msg: dict[str, Any]) -> dict[str, Any]:
     players = [str(s) for s in msg.get("players", [])]
-    if not 2 <= len(players) <= 6:
-        raise ValueError("pick 2 to 6 players")
+    live = msg.get("backend") == "live"
     n_h = players.count("human")
-    if n_h > 1:
-        raise ValueError("one human player for now (keyboard/controller)")
-    if n_h == len(players):
-        raise ValueError("add at least one bot")
+    if not 1 <= len(players) <= 6 or (len(players) == 1 and (live or n_h == 0)):
+        raise ValueError("pick 2 to 6 players")
     # default: the tournament's 3 main maps (the sim's validated levels)
     arenas = [a for a in msg.get("arenas", []) if a] or [a for a in MAIN_ARENAS if a in list_arenas()] or list_arenas()
-    # per-slot character ids (viewer catalog ids, e.g. "avocado"); must be unique
+    # per-slot character ids (viewer catalog ids, e.g. "avocado"). In the sim several may share one and
+    # wear hats; the real game gives each a character of its own, so there the later ones get another
     chars = [str(c) for c in (msg.get("characters") or [])][: len(players)]
-    if chars and len(set(chars)) != len(chars):
-        raise ValueError("each player needs a different character")
+    if live:
+        from tournament.submissions import CHARACTERS
+
+        for i, c in enumerate(chars):
+            if c in chars[:i]:
+                chars[i] = next(o for o in CHARACTERS if o not in chars)
     return {
         "characters": chars,
         "players": players,
         "names": [str(n) for n in msg.get("names", players)],
         "arenas": arenas,
+        "first": str(msg.get("first") or ""),
         "score_goal": max(1, min(20, int(msg.get("score_goal", 5)))),
         "backend": "live" if msg.get("backend") == "live" else "sim",
         "powerups": bool(msg.get("powerups", False)),
@@ -102,9 +134,16 @@ class _Inbox:
 
     def __init__(self, reader: asyncio.StreamReader, read_ws_message: Any) -> None:
         self.q: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
-        self.human: list[float] = [0.0] * 5
-        self.sticky = [0.0, 0.0]
+        self.humans: list[int] = []  # the seats that people play
+        self.forget()
+        self.pad: _ServerPad | None = None
         self._task = asyncio.create_task(self._run(reader, read_ws_message))
+
+    def forget(self) -> None:
+        """Nothing is pressed; for the start of a round."""
+        self.held: dict[int, list[float]] = {}
+        self.sticky: dict[int, list[float]] = {}
+        self.seq: dict[int, int] = {}  # of the newest input of each
 
     async def _run(self, reader: asyncio.StreamReader, read_ws_message: Any) -> None:
         try:
@@ -132,16 +171,28 @@ class _Inbox:
         with contextlib.suppress(TypeError, ValueError):
             a = [max(-1.0, min(1.0, float(raw[0]))), max(-1.0, min(1.0, float(raw[1])))] + [
                 1.0 if float(x) >= 0.5 else 0.0 for x in raw[2:]]
-            self.human = a
+            seat = int(m.get("seat", self.humans[0] if self.humans else 0))
+            if seat not in self.humans:
+                return
+            self.held[seat] = a
             # a dash/slash tap shorter than a tick still fires (like the playtest server)
-            self.sticky[0] = max(self.sticky[0], a[3])
-            self.sticky[1] = max(self.sticky[1], a[4])
+            self.tap(seat, a[3], a[4])
+            if isinstance(m.get("seq"), int):
+                self.seq[seat] = m["seq"]
 
-    def human_action(self) -> list[float]:
-        a = list(self.human)
-        a[3], a[4] = max(a[3], self.sticky[0]), max(a[4], self.sticky[1])
-        self.sticky = [0.0, 0.0]
-        return a
+    def tap(self, seat: int, dash: float, slash: float) -> None:
+        was = self.sticky.get(seat, [0.0, 0.0])
+        self.sticky[seat] = [max(was[0], dash), max(was[1], slash)]
+
+    def human_action(self, seat: int) -> list[float]:
+        a = list(self.held.get(seat, [0.0] * 5))
+        dash, slash = self.sticky.pop(seat, [0.0, 0.0])
+        a[3], a[4] = max(a[3], dash), max(a[4], slash)
+        return self.pad.merge(a) if self.pad is not None else a
+
+    def applied(self) -> dict[str, Any]:
+        """What the next frame says about the input that went into it: the page draws its fighters ahead by the rest."""
+        return {"input_seq": {str(s): q for s, q in self.seq.items()}, "pad_seq": self.pad.seq if self.pad is not None else -1}
 
     async def wait_for(self, *types: str) -> dict[str, Any] | None:
         """Next message of one of `types` (None = closed). Other messages are dropped except 'stop'/'start'."""
@@ -160,9 +211,72 @@ class _Inbox:
         self._task.cancel()
 
 
-async def _precise_sleep(seconds: float) -> None:
-    """asyncio.sleep wakes in ~15.6 ms steps on Windows; time.sleep on a thread is precise."""
-    await asyncio.to_thread(time.sleep, seconds)
+class _ServerPad:
+    """A controller this server reads by itself (macOS only, see native_gamepad.py), which is faster than the browser.
+    The page is told what it does, so that it can draw the fighter ahead."""
+
+    def __init__(self, pad: Any, send: Any, inbox: _Inbox) -> None:
+        self.pad, self.send, self.inbox = pad, send, inbox
+        self.rot = 0.0
+        self.seq = -1
+        self.held = {"dash": False, "slash": False, "restart": False}
+        self.loop = asyncio.get_running_loop()
+        self.tasks: set[asyncio.Task[None]] = set()
+        pad.add_listener(self._heard)
+        self.tell(pad.state())
+
+    def _move(self, st: Any) -> tuple[float, float]:
+        x, y = st.move()
+        c, s = math.cos(self.rot), math.sin(self.rot)
+        return x * c + y * s, -x * s + y * c  # from the screen's directions to the map's
+
+    def merge(self, a: list[float]) -> list[float]:
+        st = self.pad.state()
+        self.seq = st.seq if st.connected else -1
+        if st.connected:
+            if any(st.move()):
+                a[0], a[1] = self._move(st)
+            a[2:] = [max(v, 1.0 if on else 0.0) for v, on in zip(a[2:], (st.throw, st.dash, st.slash), strict=True)]
+        return a
+
+    def _post(self, obj: dict[str, Any]) -> None:
+        async def go() -> None:
+            with contextlib.suppress(OSError, RuntimeError):
+                await self.send(obj)
+        task = self.loop.create_task(go())
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    def tell(self, st: Any) -> None:
+        x, y = self._move(st)
+        self._post({"type": "pad", "seq": st.seq, "connected": st.connected, "name": st.name, "hz": round(st.report_hz, 1),
+                    "action": [round(x, 4), round(y, 4), float(st.throw), float(st.dash), float(st.slash)]})
+
+    def _heard(self, st: Any) -> None:  # called on the controller's thread
+        def apply() -> None:
+            if st.dash and not self.held["dash"]:
+                self.inbox.tap(self.inbox.humans[0], 1.0, 0.0)
+            if st.slash and not self.held["slash"]:
+                self.inbox.tap(self.inbox.humans[0], 0.0, 1.0)
+            if st.restart and not self.held["restart"]:  # the page decides what it means on the screen it shows
+                self._post({"type": "pad_restart"})
+            self.held = {"dash": st.dash, "slash": st.slash, "restart": st.restart}
+            self.tell(st)
+        self.loop.call_soon_threadsafe(apply)
+
+    def close(self) -> None:
+        self.pad.remove_listener(self._heard)
+
+
+def _server_pad() -> Any | None:
+    if sys.platform != "darwin" or os.environ.get("BFU_NATIVE_GAMEPAD", "1") == "0":
+        return None
+    try:
+        from native_gamepad import get_native_gamepad  # as playtest_server.py imports it: one reader for both
+
+        return get_native_gamepad()
+    except Exception:  # noqa: BLE001 - the browser reads the controller then
+        return None
 
 
 # ---------------------------------------------------------------------------- shared game history
@@ -235,6 +349,41 @@ def _save_live_round(arena: Any, aid: Any, rec: dict[str, Any], meta: dict[str, 
     _SAVE_POOL.submit(work)
 
 
+_preparing: set[asyncio.Task[None]] = set()
+_prepared: set[str] = set()
+
+
+async def prepare(specs: list[str], arenas: list[str], n: int) -> dict[str, Any]:
+    """Before Start is pressed. The first load of a bot takes a second or more (torch, its own modules); later ones are
+    quick. Only bots on the list are loaded: any web page can ask for this address."""
+    known = {b["spec"] for b in list_bots()}
+
+    def load(todo: list[str]) -> None:
+        for s in todo:
+            with contextlib.suppress(Exception):  # it is reported when the match starts
+                load_bot(s)
+
+    if todo := [s for s in dict.fromkeys(specs) if s in known and s not in _prepared]:
+        _prepared.update(todo)
+        task = asyncio.create_task(asyncio.to_thread(load, todo))
+        _preparing.add(task)
+        task.add_done_callback(_preparing.discard)
+
+    def first_map() -> dict[str, Any]:
+        from bfu_sim.env import BoomerangFuEnv
+
+        every = list_arenas()
+        arena = random.choice([a for a in arenas if a in every] or [a for a in MAIN_ARENAS if a in every] or every)
+        env = BoomerangFuEnv(arena_id=arena, active_players=n)
+        try:
+            env.reset(seed=1, options={"arena_id": arena, "active_players": n})
+            return {"arena": env.get_arena_dict(), "frame": env.get_snapshot()}
+        finally:
+            env.close()
+
+    return await asyncio.to_thread(first_map)
+
+
 # ---------------------------------------------------------------------------- watched match: sim
 async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str, Any] | None:
     """Play a first-to-`score_goal` FFA in the sim at 60 Hz. Returns a new start message if the client restarted."""
@@ -248,7 +397,14 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
     from bfu_sim.scoring import DeathMatchScore
 
     n = len(cfg["players"])
-    agents = [None if s == "human" else load_bot(s) for s in cfg["players"]]
+    alone = n == 1  # practice: rounds go on until the player leaves, and nobody keeps a score
+    humans = inbox.humans = [i for i, s in enumerate(cfg["players"]) if s == "human"]
+    inbox.forget()
+    agents: list[Any] = []
+
+    def get_agents() -> None:
+        agents.extend(None if s == "human" else load_bot(s) for s in cfg["players"])
+
     score = DeathMatchScore(n, cfg["score_goal"], cfg["victory"])  # the real game's scoring rules
     scores = score.scores
     kills = [0] * n
@@ -257,33 +413,65 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
     env = BoomerangFuEnv(arena_id=cfg["arenas"][0], active_players=n, powerups_enabled=cfg["powerups"],
                          combat_delay_at_start_s=1.2)  # match the real game: disc in hand 1.2 s after GO
     round_no = 0
+    # LevelManager's match-level powerup state (matchIndex, pickups so far, the cycling pool, each
+    # player's powerups) lives for the whole match: "new" for round 1, then whatever the last round left.
+    powerup_match: Any = "new"
+    pad = _server_pad() if len(humans) == 1 else None  # it reads one controller; the page tells several apart
+    if pad is not None:
+        inbox.pad = _ServerPad(pad, send, inbox)
     try:
-        while not score.over:
+        while alone or not score.over:
             round_no += 1
+            if alone:
+                score = DeathMatchScore(n, cfg["score_goal"], cfg["victory"])
             seats = score.round_seats()
             absent = [i for i in range(n) if i not in seats]
             if not playlist:
                 playlist = list(cfg["arenas"])
                 rng.shuffle(playlist)
+                if round_no == 1 and cfg["first"] in playlist:  # the page has it on screen already
+                    playlist.remove(cfg["first"])
+                    playlist.append(cfg["first"])
             arena_id = playlist.pop()
             seed = rng.randrange(2**31)
             obs, _ = env.reset(seed=seed, options={"arena_id": arena_id, "active_players": n,
                                                    "powerups_enabled": cfg["powerups"], "record_replay": True,
                                                    "spawn_jitter": SPAWN_JITTER, "absent_seats": absent,
-                                                   "round_end_delay_s": 1.45})
+                                                   **({} if alone else {"round_end_delay_s": 1.45}),
+                                                   "shield_seats": score.shielded_seats(),
+                                                   "powerup_match": powerup_match})
             kills_at_start = list(kills)
+            inbox.forget()
+            if inbox.pad is not None:
+                inbox.pad.rot = math.radians(float(env.get_arena_dict().get("box_rot_deg") or 0.0))
+                inbox.pad.tell(inbox.pad.pad.state())
             map_info = env.get_map_info()
-            for a in agents:
-                if a is None:
-                    continue
-                _reset_agent(a, rng.randrange(2**31))
-                call_round_start(a, map_info)
-            leader = max(range(n), key=lambda i: scores[i]) if max(scores) > 0 else None
+            seeds = [rng.randrange(2**31) for _ in cfg["players"]]
+
+            def get_ready(seeds: list[int] = seeds, map_info: Any = map_info) -> None:
+                if not agents:
+                    get_agents()
+                for a, sd in zip(agents, seeds, strict=True):
+                    if a is not None:
+                        _reset_agent(a, sd)
+                        call_round_start(a, map_info)
+                settle_memory("bots " + " ".join(sorted(set(cfg["players"]))))
+
             await send({"type": "round_init", "round": round_no, "arena": env.get_arena_dict(),
-                        "frame": env.get_snapshot(), "scores": scores, "names": cfg["names"],
-                        "score_goal": cfg["score_goal"], "leader": leader, "backend": "sim",
-                        "tiebreaker": score.tiebreaker})
-            m = await inbox.wait_for("go")
+                        "frame": env.get_snapshot(), "names": cfg["names"], **score.sheet(),
+                        "leader": score.leader(), "backend": "sim", "tiebreaker": score.tiebreaker,
+                        "humans": humans,
+                        "seats": seats, "shields": score.shielded_seats()})
+            ready = asyncio.create_task(asyncio.to_thread(get_ready))  # while the page opens on the new map
+            go = asyncio.create_task(inbox.wait_for("go"))
+            try:
+                await asyncio.wait([go, ready], return_when=asyncio.FIRST_COMPLETED)
+                if ready.done():
+                    ready.result()  # a bot that does not load: say so at once
+                m = await go
+                await ready
+            finally:
+                go.cancel()
             if m is None or m.get("type") in ("stop", "start"):
                 return m
 
@@ -291,13 +479,19 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
             elim: list[int] = []
             winner: int | None = None
             match_decided = False
-            tick_dt = 1 / 60
-            next_t = time.perf_counter()
+            pace = Pace()
             ticks = 0
-            while env.agents and ticks < 60 * 90:
+            while env.agents and (alone or ticks < 60 * 90):
                 ctl = inbox.poll()
                 if ctl is not None and ctl.get("type") in ("stop", "start"):
                     return ctl
+                if ctl is not None and ctl.get("type") == "pause":
+                    ctl = await inbox.wait_for("resume")
+                    if ctl is None or ctl.get("type") != "resume":
+                        return ctl
+                    inbox.sticky = {}  # what was pressed in the pause menu is not for the fighter
+                    pace = Pace()
+                    continue
                 if ctl is None and inbox.q.empty() and inbox._task.done():
                     return None
                 need = any(a is not None and wants_map_state(a) for a in agents)
@@ -309,8 +503,7 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                     if aid not in env.agents:
                         continue
                     if a is None:
-                        actions[aid] = np.asarray(inbox.human_action(), dtype=np.float32)
-                        continue
+                        continue  # read last, below
                     o = obs[aid]
                     v = agent_obs_version(a)
                     if v != 1:
@@ -319,6 +512,11 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                     if map_state is not None and wants_map_state(a):
                         a.observe_map(map_state)
                     actions[aid] = _clean_action(a.act(np.asarray(o, dtype=np.float32)))
+                await pace.next()
+                for s, a in enumerate(agents):
+                    if a is None and f"player_{s}" in env.agents:
+                        actions[f"player_{s}"] = np.asarray(inbox.human_action(s), dtype=np.float32)
+                applied = inbox.applied() if humans else {}
                 obs, _, terms, truncs, infos = env.step(actions)
                 ticks += 1
                 snap = env.get_snapshot()
@@ -339,16 +537,9 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                     if isinstance(info, dict) and info.get("winner_id") is not None:
                         winner = int(info["winner_id"])
                 done = all(terms.get(a, False) or truncs.get(a, False) for a in env.possible_agents[:n])
-                await send({"type": "frame", "frame": snap})
+                await send({"type": "frame", "frame": snap, **applied})
                 if done or match_decided:
                     break
-                next_t += tick_dt
-                delay = next_t - time.perf_counter()
-                if delay > 0:
-                    await _precise_sleep(delay)
-                else:
-                    next_t = time.perf_counter()
-                    await asyncio.sleep(0)
             survivors = [i for i in range(n) if alive[i]]
             if winner is None and len(survivors) == 1:
                 winner = survivors[0]
@@ -356,24 +547,28 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                 score.end_round(winner if len(survivors) == 1 else None)
             scores = score.scores
             champ = score.champion
+            powerup_match = env.powerup_match_state()
             _save_round(env, {"source": "botmatch", "arena": arena_id, "names": list(cfg["names"]),
                               "bot_mode": " vs ".join(cfg["names"]), "round": round_no, "winner_id": winner,
-                              "winner": cfg["names"][winner] if winner is not None else None, "human_won": False,
+                              "winner": cfg["names"][winner] if winner is not None else None, "human": humans[0] if humans else None,
+                              "humans": humans, "human_won": winner in humans and not alone,
                               "end": "finished" if winner is not None else "draw",
                               "round_kills": [kills[i] - kills_at_start[i] for i in range(n)]})
-            await send({"type": "round_end", "round": round_no, "winner": winner, "scores": scores,
+            await send({"type": "round_end", "round": round_no, "winner": winner, **score.sheet(),
                         "kills": kills, "elimination_order": elim, "match_winner": champ,
-                        "match_over": score.over, "tiebreaker_next": score.tiebreaker and not score.over})
-            if score.over:
+                        "decided": match_decided, "match_over": score.over and not alone, "tiebreaker_next": score.tiebreaker and not score.over})
+            if score.over and not alone:
                 break
             m = await inbox.wait_for("next")
             if m is None or m.get("type") in ("stop", "start"):
                 return m
-        await send({"type": "match_end", "scores": scores, "kills": kills, "winner": score.champion,
-                    "winners": list(score.winners)})
+        await send({"type": "match_end", **score.sheet(), "kills": kills, "winner": score.champion})
         return await inbox.wait_for("start")
     finally:
         env.close()
+        if inbox.pad is not None:
+            inbox.pad.close()
+            inbox.pad = None
 
 
 # ---------------------------------------------------------------------------- watched match: real game
@@ -883,8 +1078,14 @@ async def handle_ws_botmatch(reader: asyncio.StreamReader, writer: asyncio.Strea
         while msg is not None and msg.get("type") == "start":
             try:
                 cfg = _parse_start(msg)
-                run = _live_match if cfg["backend"] == "live" else _sim_match
-                msg = await run(cfg, send, inbox)
+                if cfg["backend"] == "live":
+                    msg = await _live_match(cfg, send, inbox)
+                else:
+                    boost = await asyncio.to_thread(BrowserBoost, writer.get_extra_info("peername"))
+                    try:
+                        msg = await _sim_match(cfg, send, inbox)
+                    finally:
+                        boost.undo()
             except (ValueError, ImportError, ConnectionError, OSError, FileNotFoundError) as exc:
                 await send({"type": "error", "message": str(exc)})
                 msg = await inbox.wait_for("start")
@@ -955,6 +1156,8 @@ async def handle_ws_batch(reader: asyncio.StreamReader, writer: asyncio.StreamWr
         while msg is not None and msg.get("type") == "start":
             try:
                 cfg = _parse_start(msg)
+                if "human" in cfg["players"]:
+                    raise ValueError("only bots can play these")
             except ValueError as exc:
                 await send({"type": "error", "message": str(exc)})
                 msg = await inbox.wait_for("start")

@@ -21,6 +21,9 @@ import numpy as np
 # Exact Unity float32 constants
 F32 = np.float32
 DT = F32(0.016666)  # TimeManager.asset: Fixed Timestep = 0.016666
+# Time.deltaTime of a 60 fps frame. Actor.Update timers (attack, lunge cooldown, stun, fall, aim) count in
+# frames, not fixed steps: 0.2 s is 12 frames, as in the recordings.
+FRAME_DT = F32(1.0 / 60.0)
 D = F32(1.7556)  # Player diameter in Unity wu (0.66 * 1.33 * 2)
 PLAYER_R_WU = F32(0.8778)  # physicsColliderRadius = 0.66 * 1.33
 PI_F32 = F32(math.pi)
@@ -1011,30 +1014,30 @@ class PlayerOracleWorld:
             p.attacks_left = 0
         # Player.Update() calls Attack() before Actor.Update() runs CooldownAttack()
         # in the same Update frame (Actor.cs:486, 2060-2090).
-        p.attack_cooldown_timer = f32(p.attack_cooldown_timer - DT * p.time_scaler)
-        p.lunge_cooldown_timer = f32(p.lunge_cooldown_timer - DT * p.time_scaler)
+        p.attack_cooldown_timer = f32(p.attack_cooldown_timer - FRAME_DT * p.time_scaler)
+        p.lunge_cooldown_timer = f32(p.lunge_cooldown_timer - FRAME_DT * p.time_scaler)
         p.can_walk = False
         p.can_rotate = False
         return True
 
     def _update_timers(self, p: OraclePlayer) -> None:
-        """Unity Actor.Update() timers stepped at DT=0.016666s (60Hz locked)."""
+        """Unity Actor.Update() timers, one 60 fps frame per fixed step."""
         if p.attack_cooldown_timer > F32(0.0):
-            p.attack_cooldown_timer = f32(p.attack_cooldown_timer - DT * p.time_scaler)
+            p.attack_cooldown_timer = f32(p.attack_cooldown_timer - FRAME_DT * p.time_scaler)
         else:
             p.attack_cooldown_timer = F32(0.0)
             p.attacks_left = p.has_discs
             p.disarms_left = 1 if p.has_discs == 0 else 0
 
         if p.melee_timer > F32(0.0):
-            p.melee_timer = f32(p.melee_timer - DT * p.time_scaler)
+            p.melee_timer = f32(p.melee_timer - FRAME_DT * p.time_scaler)
         else:
             p.melee_timer = F32(0.0)
             p.is_attacking = False
             p.is_disarming = False
 
         if p.lunge_cooldown_timer > F32(0.0):
-            p.lunge_cooldown_timer = f32(p.lunge_cooldown_timer - DT * p.time_scaler)
+            p.lunge_cooldown_timer = f32(p.lunge_cooldown_timer - FRAME_DT * p.time_scaler)
             p.can_walk = False
             p.can_rotate = False
         else:
@@ -1045,7 +1048,7 @@ class PlayerOracleWorld:
             p.is_lunging = False
 
         if p.is_stunned and p.stun_timer < p.push_stun_duration:
-            p.stun_timer = f32(p.stun_timer + DT * p.time_scaler)
+            p.stun_timer = f32(p.stun_timer + FRAME_DT * p.time_scaler)
         elif p.is_stunned:
             p.is_stunned = False
 
@@ -1058,7 +1061,7 @@ class PlayerOracleWorld:
                     and p.actor_state == "Falling"
                 ):
                     self._fall_saved(p)
-                p.fall_timer = f32(p.fall_timer + DT * p.time_scaler)
+                p.fall_timer = f32(p.fall_timer + FRAME_DT * p.time_scaler)
             else:
                 p.is_falling = False
                 if p.actor_state == "Falling":
@@ -1070,14 +1073,14 @@ class PlayerOracleWorld:
             return
         if throw_hold:
             if p.has_discs > 0 and p.retrieve_charge == F32(0.0):
-                p.aim_timer = f32(p.aim_timer + DT * p.time_scaler)
+                p.aim_timer = f32(p.aim_timer + FRAME_DT * p.time_scaler)
                 if p.aim_timer >= AIM_START_TIME:
                     p.is_aiming = True
                     t = clamp01(f32(f32(p.aim_timer - AIM_START_TIME) / AIM_DURATION))
                     p.aim_power = clamp01(ease_in(t))
             elif p.aim_timer == F32(0.0) and not p.is_dashing and not p.is_lunging and p.thrown_discs_count > 0:
                 if float(p.retrieve_charge) < 1.4:
-                    p.retrieve_charge = f32(p.retrieve_charge + f32(DT / RETRIEVE_CHARGE_DUR) * p.time_scaler)
+                    p.retrieve_charge = f32(p.retrieve_charge + f32(FRAME_DT / RETRIEVE_CHARGE_DUR) * p.time_scaler)
         elif p.prev_throw_hold:
             self._stop_aiming(p)
         p.prev_throw_hold = throw_hold

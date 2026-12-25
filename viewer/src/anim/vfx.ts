@@ -12,7 +12,7 @@ interface Vfx { rays: THREE.Group; smear: THREE.Mesh; stunWas: boolean; stunT0?:
 
 function build(root: THREE.Object3D): Vfx {
   const rays = new THREE.Group();
-  const rayMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const rayMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true });
   for (let i = 0; i < N_RAYS; i++) {
     const g = new THREE.PlaneGeometry(1, 0.12);
     g.translate(0.5, 0, 0);
@@ -33,7 +33,8 @@ function build(root: THREE.Object3D): Vfx {
   return { rays, smear, stunWas: false, dashWas: false };
 }
 
-export function updateVfx(root: THREE.Object3D, p: PlayerSnapshot, now: number): void {
+/** `trail`: draw our own streak behind a dash (not when the game's own dash effect plays). */
+export function updateVfx(root: THREE.Object3D, p: PlayerSnapshot, now: number, trail = true): void {
   const v = (root.userData.vfx ??= build(root)) as Vfx;
   const stunned = !!p.stunned;
   if (stunned && !v.stunWas) v.stunT0 = now;
@@ -48,7 +49,7 @@ export function updateVfx(root: THREE.Object3D, p: PlayerSnapshot, now: number):
   if (p.dashing && !v.dashWas) v.dashT0 = now;
   v.dashWas = p.dashing;
   const td = v.dashT0 !== undefined ? (now - v.dashT0) / SMEAR_DUR : 1;
-  v.smear.visible = td < 1 && !p.falling;
+  v.smear.visible = trail && td < 1 && !p.falling;
   if (td < 1) {
     v.smear.scale.set(0.3 + 1.4 * Math.min(1, td * 3), 1, 1);
     (v.smear.material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - td);
