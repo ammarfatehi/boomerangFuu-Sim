@@ -1900,3 +1900,14 @@ Tests (`test_selfplay.py`): the opponent seat presses what the match bot would i
 **Counters tried** (`mickcounter.py`, wrapper around Mick, `mickbot.py` untouched; newest simulator from main): eleven variants, 96 rounds each. Best was "treat it as unarmed + keep the dash for its next throw": .60 against .43. **On new rounds it is gone: .51 against .48** (240 each, ±.045). Against others: Ammar .19 / .25, Chiraag .26 / .35, Juker .94 / .94 (72 each). No counter shown yet.
 
 **The simulator matters here:** same Mick, same bot: .12 on the Windows build of Dec 19, .23 on this branch, .43 to .48 on main's of Dec 23. This branch lacks main's simulator fixes since then, so everything measured and trained here is on the older game.
+
+**Chiraag does it after a slash clash** (Allen: "chiraags bot was slash parry throw on us"; right, and `mickparry.py` missed it because it counts only slashes that hit a disc). `mickclash.py`, 240 rounds each:
+
+| | Mick wins | clashes | Mick's disc deaths | lethal throw within 1.5 s / 2 s of a clash |
+|---|---|---|---|---|
+| Tournament simulator | .11 | 123 | 123 | 26 / **48** |
+| Newest simulator (main, Dec 23) | .33 | 54 | 109 | 14 / 14 |
+
+- A clash costs both the same: .79 s without slash or throw. So it is not a faster cooldown.
+- **It is Mick's own second slash.** In all 48 (and all 14) he slashed again after the clash, 1.12 s after it (median), missed, and the throw came .2 s later (median) with his slash on cooldown; it hit .18 s after that. His dash was free in 98 to 100% of them.
+- **Not slashing first for 2 s after a clash does not help** (192 rounds, seeds 730000+): tournament simulator .14 -> .11, newest .27 -> .27. Disc deaths fall (91 -> 58, 93 -> 69), slash deaths rise by as much (64 -> 105, 45 -> 71): he stands in slash range without slashing. The variant goes by Mick's stun and also fires on other stuns (62 times for 17 real clashes in 60 rounds), so it holds back more than intended. Two runs before it were void: the detector never fired.

@@ -16,6 +16,21 @@ class C(MickBot):
             obs = np.array(obs, np.float32).reshape(-1); real = obs[22]; obs[22] = 0.
         a = super().act(obs)
         if self.mode == "base" or self.mode == "blind": return a
+        if "hold" in self.mode:      # after a clash of two slashes: no new slash for a while unless a disc is coming
+            q = np.asarray(obs, np.float32).reshape(-1); now = q[11] > .5
+            if now and not getattr(self, "_ps", False) and self.t - self.my_slash_t < .6: self.clash_t = self.t; self.ncl = getattr(self, "ncl", 0) + 1
+            self._ps = now
+            if self.t < .05: self.clash_t = -9.
+            if self.t - getattr(self, "clash_t", -9.) < 2.0 and a[4] > .5:
+                inc = False
+                for k in range(12):
+                    D = q[95 + 12 * k:107 + 12 * k]
+                    if D[6] < .5 or D[7] > .5 or D[10] > .5: continue
+                    p, v = D[:2] * self.size, D[2:4] * B_VEL
+                    if np.linalg.norm(v) >= LETHAL and np.linalg.norm(p[None] + v[None] * _T[:, None], axis=1).min() < 1.6: inc = True
+                if not inc:
+                    a = np.array(a, np.float32); a[4] = 0.; self.fired += 1
+            if self.mode == "hold": return a
         o = np.nan_to_num(np.asarray(obs, np.float32).reshape(-1)); t = self.t
         E = o[15:31]
         if E[4] < .5: return a
@@ -51,7 +66,7 @@ class C(MickBot):
         return a
     def _d(self, q):
         self.fired += 1; return np.array([q[0], q[1], 0, 1, 0], np.float32)
-V = {"base": ({}, "base"), "emerg": (dict(emergency_dash=True), "base"), "react": ({}, "react"), "pre": ({}, "pre"), "pre+react": ({}, "pre react"), "rush": ({}, "rush"), "first": ({}, "first react"), "blind": ({}, "blind"), "blind+react": ({}, "blind react"), "blind+first": ({}, "blind first react"), "blind+rush": ({}, "blind rush react"), "saveall": ({}, "saveall react"), "savearm": ({}, "savearm react"), "savepar": ({}, "savepar react"), "blind+saveall": ({}, "blind saveall react"), "blind+savearm": ({}, "blind savearm react"), "blind+savepar": ({}, "blind savepar react"), "dbg": ({}, "zzz"), "rush+react": ({}, "rush react")}
+V = {"base": ({}, "base"), "emerg": (dict(emergency_dash=True), "base"), "react": ({}, "react"), "pre": ({}, "pre"), "pre+react": ({}, "pre react"), "rush": ({}, "rush"), "first": ({}, "first react"), "blind": ({}, "blind"), "blind+react": ({}, "blind react"), "blind+first": ({}, "blind first react"), "blind+rush": ({}, "blind rush react"), "saveall": ({}, "saveall react"), "savearm": ({}, "savearm react"), "savepar": ({}, "savepar react"), "blind+saveall": ({}, "blind saveall react"), "blind+savearm": ({}, "blind savearm react"), "blind+savepar": ({}, "blind savepar react"), "hold": ({}, "hold"), "hold+react": ({}, "hold react"), "dbg": ({}, "zzz"), "rush+react": ({}, "rush react")}
 def go(a):
     v, opp, k, seed = a
     from tournament.backends import SimBackend
