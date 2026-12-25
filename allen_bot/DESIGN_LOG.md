@@ -2032,3 +2032,18 @@ Matches with a group blanked (set to its average), ML_s1 and ML_s2, 720 rounds e
 
 Blanking shows what these nets need, not what a net trained without it would do. 690 of the 2,561 numbers never change in a duel, mostly the slots for four more enemies; they cost time, not play.
 **Next, not done:** fix the cooldown input (parry, clash, throw, pickup), and one training test without the older frames and the hardly used ones, both zone inputs kept.
+
+### D147, part 2: which inputs lie? (Allen: "We should find other inputs that could be lying to us too")
+288 real match rounds of ML_s1 / ML_s2 against Juker, Chiraag, Self-play A and Ammar, every tick, inputs next to the simulator's own state (`inputs_truth.py` records; `inputs_lies*.py` compare). Training has the same errors, because its inputs are identical.
+
+**Wrong**
+1. **"My disc", recall seconds, pull strength.** A disc knocked out of the hand (disarm) becomes ownerless once it is slower than 8 wu/s (sim.rs, `public_timer`): it cannot be recalled. The game's observation still says it is ours, and `RecallTracker` then counts up a pull that does not exist. Long recall holds (8+ decisions): **30 of 30 on a disarmed disc never pulled, 42 of 42 on a thrown one did.** Half of all ticks with the recall input on (1,177 of 2,363) had no pull. The menu offers recall there too. Probably fixable from what the bot sees (the disc appeared without a throw); not built or checked.
+2. **Slash cooldown** (part 1): "ready" in 20 to 24% of the time it is not.
+3. **Disc flight prediction does not know that a thrown disc turns round.** All do, 28 ticks after the throw (10% / 90%: 28 / 29). When the turn falls inside the predicted stretch (647 of 2,188 predictions for flying discs) the predicted spot is over 1 unit off in 55%, against 3 to 11% otherwise. These are the inputs the nets need most (blanked: .586 -> .406). Fix: count ticks since the throw.
+4. **Own dash landing point:** the dash clock starts one tick ahead (2 ticks counted when 1 has passed), .4 to .6 units off on undisturbed dashes. Small.
+5. **"Can kill" flags:** a live disc under 5.7 units/s is called harmless, but any disc that is not dropped kills. 4% of live enemy discs; 2 of 121 disc kills. Small. By the code a disarmed disc is also harmless while it still slides, and we call it deadly; not measured.
+
+**Vague, not wrong:** the slashing flag is also on during the follow-through and during an unarmed shove; a real slash is active in only 20% of the ticks it is on. It comes like that from the game's observation, for every bot.
+**An estimate:** enemy recall: 24% false alarms, 28% missed (87% of the misses while they dash, are stunned or fall).
+**Right (no errors in 62,784 decisions):** positions, has disc, dashing, stunned, falling, disc owner, dropped, returning. "Will hit where I stand": 13% false alarms, 6% missed.
+**Not shown to matter:** predictions use the walls of the round start, so moved gates and crates are ignored. Only 53 undisturbed disc predictions had a gate moved, too few to judge.
