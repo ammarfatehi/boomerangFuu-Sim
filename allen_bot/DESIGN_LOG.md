@@ -2060,3 +2060,31 @@ Blanking shows what these nets need, not what a net trained without it would do.
 **An estimate:** enemy recall: 24% false alarms, 28% missed (87% of the misses while they dash, are stunned or fall).
 **Right (no errors in 62,784 decisions):** positions, has disc, dashing, stunned, falling, disc owner, dropped, returning. "Will hit where I stand": 13% false alarms, 6% missed.
 **Not shown to matter:** predictions use the walls of the round start, so moved gates and crates are ignored. Only 53 undisturbed disc predictions had a gate moved, too few to judge.
+
+## D148 (2026-12-25): the wrong inputs put right (`--true-inputs`), and does it win more?
+Allen: "Yes" to fixing the three of D147 and training fixed against unfixed. `inputfix.py`; nets without the switch get the very same numbers as before (62,784 decisions, 0 differ).
+
+**What it does:** a disc that appears while its owner is stunned was knocked out of the hand: it becomes nobody's (mine = .5, owner -1), on the ground, harmless, so recall, the menu and the kill flags follow by themselves. Slash cooldown: .77 s after a parry or clash, .09 s after a catch (parry = a flying disc turns by 20 degrees or more at full speed). Discs in flight are rolled forward by their clock: thrust, turn at the end of the throw time, steering to the owner, a known recall pulls. With them the two small ones: any disc that is not dropped can kill, and the dash clock starts one tick later.
+
+**Before / after, 288 real rounds:**
+
+| | before | after |
+|---|---|---|
+| recall input on, nothing pulled | .498 | **.000** |
+| slash "ready" while it is not, own / enemy | .138 / .137 | **.001 / .004** |
+| disc path over 1 unit off, turn falls in it: no recall / recalled | .541 / .559 | **.127 / .171** |
+| the same, bounced on its way back: no recall / recalled | .812 / .778 | **.352 / .320** |
+| "how near it comes to me" over 1 unit off | .139 | **.078** |
+| can kill, called harmless / harmless, called deadly | .041 / .016 | **.004 / .000** |
+| own dash landing point, median units off | .67 | **.37** |
+
+Not better: a third of own dashes still land over 1 unit off (.323 both), and a small mixed group of disc paths (n 114, no recall) went from .190 to .325. The few cooldown errors that are left cannot be seen (thrown and caught between two decisions).
+Speed: 1.4 ms more per decision of 64 games in a worker (3.6 -> 5.2). A port to Rust can wait for the result.
+Checks: `test_inputfix.py`; training and match bot make the same inputs (23,852 decisions, 0 of 2,561 differ by more than .001); preflight and gate pass on a 400k smoke run.
+
+**Test:** from scratch, 10M decisions each, the mix and settings of MB (D140) with seat flip .5, seeds 201 / 202 / 203, TI = `--true-inputs`, TC = without, Mac, one after the other in mixed order.
+**Bar, written before the runs.** Score = mean win rate against Ammar, Chiraag, Self-play A (none of them trained on), sampled play, 480 rounds a pairing, both seats, final nets. Greedy, Juker and Mick are reported.
+- TI wins: +.03 or more on average over the three pairs, and ahead in at least two.
+- Between -.02 and +.03: level. Two more pairs, then the right inputs stay unless they are behind.
+- Below -.02: not used; find out why first.
+- Seeds of one recipe have been .03 to .15 apart, so three pairs only show a big effect (about .08) for certain.

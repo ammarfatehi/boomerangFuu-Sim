@@ -3,7 +3,7 @@ import sys,numpy as np
 from multiprocessing import get_context
 def one(a):
     opp,seed=a
-    import torch; torch.set_num_threads(1)
+    import os,torch; torch.set_num_threads(1); CK,NP=os.environ.get("CK","/Users/alljiang/src/bfu-train/runs/xs/ML_s1/final.pt"),os.environ.get("NP","nets/ML_s1.npz")
     import allen_bot.env as E
     from allen_bot.preflight import _duel
     from allen_bot.submission_v2 import AllenBotV2
@@ -11,8 +11,8 @@ def one(a):
     old=E.AllenVecEnv.__init__
     def init(self,*k,**w): w["seat_flip"]=.5; old(self,*k,**w)
     E.AllenVecEnv.__init__=init
-    N=12; env,p=_duel("/Users/alljiang/src/bfu-train/runs/xs/ML_s1/final.pt",opp,N,seed=seed)
-    bots=[AllenBotV2(weights_path="nets/ML_s1.npz",seed=e) for e in range(N)]; box={}
+    N=12; env,p=_duel(CK,opp,N,seed=seed)
+    bots=[AllenBotV2(weights_path=NP,seed=e) for e in range(N)]; box={}
     for e,b in enumerate(bots): b.logits_from_features=lambda f,e=e:(box.__setitem__(e,np.array(f,np.float32).reshape(-1)),[np.zeros(n,np.float32) for n in b.nvec])[1]
     fresh=np.ones(N,bool); bad={}; n=0; worst=np.zeros(env.obs_dim); worst2=[]
     with torch.no_grad():

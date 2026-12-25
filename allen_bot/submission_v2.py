@@ -162,7 +162,7 @@ class AllenBotV2:
         self._trunk = sorted({k[:-7] for k in self.w if k.startswith("actor_enc.trunk.") and k.endswith(".weight")},
                              key=lambda n: int(n.rsplit(".", 1)[1]))
         self.trunk_norm = "actor_enc.trunk_norm" in self.w  # D116
-        self.fe = FeatureExtractor(num_agents=1, frame_skip=self.frame_skip, oob=self.oob)
+        self.fe = FeatureExtractor(num_agents=1, frame_skip=self.frame_skip, oob=self.oob, fix="actor_enc.true_inputs" in self.w)
         # D51: egocentric grid inputs (conv weights kept 4D in the npz; pre-reshaped to im2col matrices here)
         self.grid = "actor_enc.grid_enc.near.0.weight" in self.w
         self._cw = {k[:-7]: np.ascontiguousarray(v.reshape(v.shape[0], -1).T) for k, v in self.w.items()
@@ -420,7 +420,9 @@ class AllenBotV2:
         if self.memory is not None:
             feat = np.concatenate([feat, self.memory.update(obs[None])[0]])
         if self.rec is not None:
-            feat = np.concatenate([feat, self.rec.update(obs[None], np.array([self._held]) if self.menu else self.last[2:3] > 0.5, self._arena_wh)[0]])
+            feat = np.concatenate([feat, self.rec.update(self.fe.raw, np.array([self._held]) if self.menu else self.last[2:3] > 0.5, self._arena_wh)[0]])
+            if self.fe.fix is not None:
+                self.fe.fix.note_recall(self.rec)
         return self.logits_from_features(feat)
 
     def _decide(self, obs: np.ndarray) -> np.ndarray:

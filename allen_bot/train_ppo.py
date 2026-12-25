@@ -512,6 +512,7 @@ def main() -> None:
     ap.add_argument("--recall-feats", action="store_true",
                     help="D119: inputs for the throw button (held, how long, pulling) and for who is recalling which disc; works with an older --init")
     ap.add_argument("--menu", action="store_true", help="D140: the net picks one whole move relative to the enemy (menu.py); needs --recall-feats")
+    ap.add_argument("--true-inputs", action="store_true", help="D148: disarmed discs, slash cooldowns and disc predictions put right (inputfix.py)")
     ap.add_argument("--rel-inputs", action="store_true", help="D140: the main inputs once more, turned so that the enemy is straight ahead")
     ap.add_argument("--throw-toggle", action="store_true",
                     help="D119: the throw output says whether to SWITCH the button instead of whether to hold it (needs --recall-feats)")
@@ -638,6 +639,7 @@ def main() -> None:
         recall_feats=args.recall_feats,
         throw_toggle=args.throw_toggle,
         menu=args.menu,
+        true_inputs=args.true_inputs,
         opp_label=args.opp_label,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
         grid_feats=args.grid_feats or args.path_feats,
@@ -672,6 +674,9 @@ def main() -> None:
     if args.init and (bool(arch.get("menu")), bool(arch.get("rel"))) != (args.menu, args.rel_inputs):
         raise SystemExit("--menu / --rel-inputs: the --init net was trained the other way")
     arch["menu"], arch["rel"] = args.menu, args.rel_inputs
+    if args.init and bool(arch.get("true")) != args.true_inputs:
+        raise SystemExit("--true-inputs: the --init net was trained the other way")
+    arch["true"] = args.true_inputs
     if arch.get("label") and not args.opp_label:
         raise SystemExit("--init was trained with --opp-label: pass it again")
     arch["label"] = args.opp_label

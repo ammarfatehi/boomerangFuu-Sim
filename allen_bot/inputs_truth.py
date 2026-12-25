@@ -1,4 +1,4 @@
-"""D147: the calculated inputs of the match bot next to what the simulator really did."""
+"""D147: the calculated inputs of the match bot next to what the simulator really did. FIX=1 (D148): the corrected inputs beside them."""
 import os,sys,pickle,numpy as np
 from multiprocessing import get_context
 H=os.path.expanduser("~/bfu-field")
@@ -16,6 +16,15 @@ def match(a):
     box=[]; old=net.logits_from_features
     def hook(f): box.append(np.array(f,np.float32).reshape(-1)); return old(f)
     net.logits_from_features=hook; out=[]
+    if os.environ.get("FIX")=="1":  # the bot plays on its own inputs; what is written down are the corrected ones
+        from allen_bot.features import FeatureExtractor
+        from allen_bot.recall import RecallTracker
+        fx,rc=FeatureExtractor(1,frame_skip=2,oob=True,fix=True),RecallTracker(1,1/30); T0,R0,U0,G0,H0=net.fe.transform,net.fe.reset_all,net.rec.update,net.rec.reset,{}
+        def tr(*k,**w): H0["f"]=fx.transform(*k,**w)[0]; return T0(*k,**w)
+        def up(raw,held,wh,*k): H0["r"]=rc.update(fx.raw,held,wh)[0]; fx.fix.note_recall(rc); return U0(raw,held,wh,*k)
+        def hook(f): g=np.array(f,np.float32).reshape(-1); g[:787]=H0["f"]; g[2522:]=H0["r"]; g[787:799],g[799:811],g[811:823]=fx.fix.phase[0],fx.fix.age[0],fx.fix.top[0]; box.append(g); return old(f)
+        net.fe.transform,net.rec.update,net.logits_from_features=tr,up,hook
+        net.fe.reset_all=lambda:(fx.reset_all(),R0())[1]; net.rec.reset=lambda *k:(rc.reset(),G0(*k))[1]
     for k in range(n):
         kk=job*n+k; arena=F.EVENT_DUEL_MAPS[(kk//2)%6]; seat=kk%2
         e=BoomerangFuEnv(arena_id=arena,active_players=2,powerups_enabled=False,combat_delay_at_start_s=1.2)
@@ -41,4 +50,4 @@ def match(a):
     return out
 if __name__=="__main__":
     with get_context("spawn").Pool(6) as P: R=[r for x in P.map(match,[(o,j,12) for j in range(6) for o in OPP],chunksize=1) for r in x]
-    pickle.dump(R,open("out/truth.pkl","wb")); print(len(R),"rounds",sum(len(r["t"]) for r in R),"ticks")
+    pickle.dump(R,open("out/truth_fix.pkl" if os.environ.get("FIX")=="1" else "out/truth.pkl","wb")); print(len(R),"rounds",sum(len(r["t"]) for r in R),"ticks")

@@ -108,7 +108,7 @@ def oob_side_277(obs: np.ndarray) -> np.ndarray:
 class FeatureExtractor:
     """Stateful vectorized numpy feature extractor (M agents, works for M=1 in submission too)."""
 
-    def __init__(self, num_agents: int = 1, frame_stack: int = FRAME_STACK, frame_skip: int = 2, oob: bool = False) -> None:
+    def __init__(self, num_agents: int = 1, frame_stack: int = FRAME_STACK, frame_skip: int = 2, oob: bool = False, fix: bool = False) -> None:
         if frame_stack != FRAME_STACK:
             raise ValueError(f"FeatureExtractor expects frame_stack={FRAME_STACK}, got {frame_stack}")
         self.M = int(num_agents)
@@ -116,10 +116,17 @@ class FeatureExtractor:
         self.dt_dec = float(frame_skip) / 60.0
         self.oob = bool(oob)
         self.total_dim = TOTAL_FEAT_DIM_OOB if self.oob else TOTAL_FEAT_DIM
+        self.fix = None
+        if fix:  # D148: discs, cooldowns and predictions put right (inputfix.py)
+            from allen_bot.inputfix import ObsFix
+            self.fix = ObsFix(self.M, self.dt_dec)
+        self.raw = None  # the raw obs the inputs were made from (with fix: the corrected one); the recall inputs read it too
         self.reset_all()
 
     def reset_all(self) -> None:
         M = self.M
+        if self.fix is not None:
+            self.fix.reset(slice(None))
         self.initialized = np.zeros(M, dtype=bool)
         self.self_hist = np.zeros((M, FRAME_STACK, SELF_RAW_W), dtype=np.float32)
         self.self_dash_cd = np.zeros(M, dtype=np.float32)
@@ -141,6 +148,7 @@ class FeatureExtractor:
         self.opp_slash_elap = np.zeros((M, 6), dtype=np.float32)
         self.opp_prev_dash = np.zeros((M, 6), dtype=bool)
         self.opp_prev_slash = np.zeros((M, 6), dtype=bool)
+        self.opp_armed = np.zeros((M, 6), dtype=bool)
 
         # Discs from previous decision (matched by disc_tag + owner_id)
         self.disc_prev_present = np.zeros((M, N_DISC), dtype=bool)
@@ -158,6 +166,8 @@ class FeatureExtractor:
         m = np.asarray(mask, dtype=bool)
         if not m.any():
             return
+        if self.fix is not None:
+            self.fix.reset(m)
         self.initialized[m] = False
         self.self_hist[m] = 0.0
         self.self_dash_cd[m] = 0.0
@@ -178,6 +188,7 @@ class FeatureExtractor:
         self.opp_slash_elap[m] = 0.0
         self.opp_prev_dash[m] = False
         self.opp_prev_slash[m] = False
+        self.opp_armed[m] = False
 
         self.disc_prev_present[m] = False
         self.disc_prev_tag[m] = -1.0
@@ -249,6 +260,11 @@ class FeatureExtractor:
         zone_init_r = np.hypot(wh[:, 0] * 0.5, wh[:, 1] * 0.5) + 1.0
         rows = np.arange(M)
 
+        fix = self.fix
+        if fix is not None:
+            obs = fix.update(obs, wh, alive)
+        self.raw = obs
+        my_id = np.clip(np.rint(obs[:, 13]).astype(np.int64), 0, 5)
         me = obs[:, 0:13]  # (M, 13)
         rays = obs[:, V2_RAY_OFF : V2_RAY_OFF + 2 * N_RAYS]  # (M, 32)
         zone_r = obs[:, V2_WORLD_OFF]  # (M,)
@@ -265,6 +281,7 @@ class FeatureExtractor:
             self.prev_self_slash[first] = me[first, 10] > 0.5
             self.initialized[first] = True
         if cont.any():
+            had_disc = self.self_hist[cont, 0, 6] > 0.5
             self.self_hist[cont, 1:] = self.self_hist[cont, :-1]
             self.self_hist[cont, 0] = me[cont]
 
@@ -278,6 +295,8 @@ class FeatureExtractor:
             self.self_slash_cd[cont] = np.maximum(self.self_slash_cd[cont] - dt / SLASH_CD_S, 0.0)
             self.self_dash_cd[cont] = np.where(dashing & ~self.prev_self_dash[cont], 1.0, self.self_dash_cd[cont])
             self.self_slash_cd[cont] = np.where(slashing & ~self.prev_self_slash[cont], 1.0, self.self_slash_cd[cont])
+            if fix is not None:
+                self.self_slash_cd[cont] = np.where(fix.parried[rows, my_id][cont], fix.PARRY, np.where(armed & ~had_disc, fix.CATCH, self.self_slash_cd[cont]))
             self.self_dash_elap[cont] = np.where(dashing, np.minimum(self.self_dash_elap[cont] + dt / DASH_DUR_S, 1.5), 0.0)
             self.self_slash_elap[cont] = np.where(slashing, np.minimum(self.self_slash_elap[cont] + dt / SLASH_DUR_S, 1.5), 0.0)
             self.self_unarmed_t[cont] = np.where(~armed, np.minimum(self.self_unarmed_t[cont] + dt / 3.0, 1.0), 0.0)
@@ -363,10 +382,14 @@ class FeatureExtractor:
                 os_ = opp_base[am_c, sl_c, 11] > 0.5
                 self.opp_dash_cd[am_c, pid_c] = np.where(od & ~self.opp_prev_dash[am_c, pid_c], 1.0, self.opp_dash_cd[am_c, pid_c])
                 self.opp_slash_cd[am_c, pid_c] = np.where(os_ & ~self.opp_prev_slash[am_c, pid_c], 1.0, self.opp_slash_cd[am_c, pid_c])
+                if fix is not None:
+                    got = (opp_base[am_c, sl_c, 7] > 0.5) & ~self.opp_armed[am_c, pid_c]
+                    self.opp_slash_cd[am_c, pid_c] = np.where(fix.parried[am_c, pid_c], fix.PARRY, np.where(got, fix.CATCH, self.opp_slash_cd[am_c, pid_c]))
                 self.opp_dash_elap[am_c, pid_c] = np.where(od, np.minimum(self.opp_dash_elap[am_c, pid_c] + self.dt_dec / DASH_DUR_S, 1.5), 0.0)
                 self.opp_slash_elap[am_c, pid_c] = np.where(os_, np.minimum(self.opp_slash_elap[am_c, pid_c] + self.dt_dec / SLASH_DUR_S, 1.5), 0.0)
                 self.opp_prev_dash[am_c, pid_c] = od
                 self.opp_prev_slash[am_c, pid_c] = os_
+            self.opp_armed[am, pids] = opp_base[am, slot, 7] > 0.5
 
         # Gather tracked features back into current nearest-first 5 slots
         opp_hist_prior = self.opp_hist[rows[:, None], opp_pid, 1:, :].reshape(M, N_ENEMY, OPP_HIST_W)
@@ -448,7 +471,7 @@ class FeatureExtractor:
         disc_spd_u = disc_spd_norm * B_VEL
         disc_dropped = disc_raw[:, :, 10] > 0.5
         disc_mine = disc_raw[:, :, 7] > 0.5
-        disc_lethal = disc_present & ~disc_dropped & (disc_spd_u > LETHAL_SPEED)
+        disc_lethal = disc_present & ~disc_dropped & ((disc_spd_u > LETHAL_SPEED) | (fix is not None))
         disc_enemy_lethal = disc_lethal & ~disc_mine
         my_face_dot_disc = (me[:, None, 4:6] * disc_dir).sum(axis=-1)
 
@@ -507,9 +530,20 @@ class FeatureExtractor:
 
                 w_arg = arena_walls if isinstance(arena_walls, ArenaWalls) else walls_list
                 aid_arg = None if isinstance(arena_walls, ArenaWalls) else d_a
-                pf, _ = rollout_discs(
-                    d_wpos, d_wvel, d_wacc, d_ret, d_opos, d_has_o, d_tgt, w_arg, arena_ids=aid_arg
-                )
+                if fix is None:
+                    pf, _ = rollout_discs(
+                        d_wpos, d_wvel, d_wacc, d_ret, d_opos, d_has_o, d_tgt, w_arg, arena_ids=aid_arg
+                    )
+                else:  # D148: discs that will turn, or are turning, by their clock; the others (parried, bounced) as before
+                    from allen_bot.inputfix import FREE, THROWN, rollout_steered
+                    pf = np.zeros((dm.size, DISC_PHYS_W), np.float32)
+                    st = (fix.phase[dm, dk] != FREE) & d_has_o
+                    a, b = np.nonzero(st)[0], np.nonzero(~st)[0]
+                    pick = lambda i: None if aid_arg is None else aid_arg[i]
+                    pf[a] = rollout_steered(d_wpos[a], d_wvel[a], fix.phase[dm, dk][a] == THROWN, fix.age[dm, dk][a], fix.top[dm, dk][a],
+                                            d_opos[a], d_tgt[a], w_arg, arena_ids=pick(a), recall=fix.recall[dm[a], d_oid[a]])[0]
+                    pf[b] = rollout_discs(d_wpos[b], d_wvel[b], d_wacc[b], np.zeros(b.size, bool), d_opos[b], d_has_o[b], d_tgt[b],
+                                          w_arg, arena_ids=pick(b))[0]
                 pf[:, 6:8] = np.clip(pf[:, 6:8] / np.maximum(wh[dm], 1e-4), -2.0, 2.0)
                 disc_phys[dm, dk] = pf
 
@@ -520,6 +554,7 @@ class FeatureExtractor:
                 sm = np.nonzero(self_dashing)[0]
                 om, ok = np.nonzero(opp_dashing)
                 n_s = sm.size
+                late = 0.0 if fix is None else 1.0 / 60.0
                 n_o = om.size
                 p_all = np.empty((n_s + n_o, 2), dtype=np.float32)
                 v_all = np.empty((n_s + n_o, 2), dtype=np.float32)
@@ -530,13 +565,13 @@ class FeatureExtractor:
                 if n_s > 0:
                     p_all[:n_s] = me_world[sm]
                     v_all[:n_s] = me_vel_u[sm]
-                    el_all[:n_s] = self.self_dash_elap[sm] * PHYS_DASH_DUR_S
+                    el_all[:n_s] = self.self_dash_elap[sm] * PHYS_DASH_DUR_S - late
                     tgt_all[:n_s] = me_world[sm]
                     ai_all[:n_s] = a_idx[sm]
                 if n_o > 0:
                     p_all[n_s:] = me_world[om] + opp_pos_u[om, ok]
                     v_all[n_s:] = opp_base[om, ok, 2:4] * P_VEL
-                    el_all[n_s:] = self.opp_dash_elap[om, opp_pid[om, ok]] * PHYS_DASH_DUR_S
+                    el_all[n_s:] = self.opp_dash_elap[om, opp_pid[om, ok]] * PHYS_DASH_DUR_S - late
                     tgt_all[n_s:] = me_world[om]
                     ai_all[n_s:] = a_idx[om]
 
