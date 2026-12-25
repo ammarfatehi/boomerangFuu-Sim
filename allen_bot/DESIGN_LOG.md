@@ -1911,3 +1911,36 @@ Tests (`test_selfplay.py`): the opponent seat presses what the match bot would i
 - A clash costs both the same: .79 s without slash or throw. So it is not a faster cooldown.
 - **It is Mick's own second slash.** In all 48 (and all 14) he slashed again after the clash, 1.12 s after it (median), missed, and the throw came .2 s later (median) with his slash on cooldown; it hit .18 s after that. His dash was free in 98 to 100% of them.
 - **Not slashing first for 2 s after a clash does not help** (192 rounds, seeds 730000+): tournament simulator .14 -> .11, newest .27 -> .27. Disc deaths fall (91 -> 58, 93 -> 69), slash deaths rise by as much (64 -> 105, 45 -> 71): he stands in slash range without slashing. The variant goes by Mick's stun and also fires on other stuns (62 times for 17 real clashes in 60 rounds), so it holds back more than intended. Two runs before it were void: the detector never fired.
+
+## D144 (2026-12-24): cheese strategies, and "run away until sudden death" (Allen's idea)
+`mickcheese.py`: MickBot or Juker with one odd habit in place of its neutral moves, against Ammar, Chiraag and Self-play A. "Newest" = main's Dec 23 simulator, "tournament" = the release one. Some 25 habits, 48 rounds a pairing, then new rounds for the best.
+
+**Juker beats the field more often than MickBot does** (mean of the three; same rounds for both):
+
+| | rounds a bot | Mick | Juker |
+|---|---|---|---|
+| Newest, screen | 48 | .34 | .52 |
+| Newest, new rounds | 120 | .43 | **.55** |
+| Tournament | 96 | .40 | **.57** (Ammar .66 -> .93, Chiraag .12 -> .36, Self-play A .41 -> .41) |
+
+- Newest per bot (120): Ammar .36 -> .49, Chiraag .39 -> .66, Self-play A .53 -> .51. So the gain is Ammar and Chiraag; nothing on Self-play A. Another 192 rounds of Juker alone: .50.
+- MickBot itself beats Juker .94 to 1.00, so this is rock-paper-scissors, not a better bot in general. These three bots are now used to choose between our scripts: they are no longer a clean test for Mick or Juker.
+- **Baiting from farther away (band 10, 12) faded:** .59 / .61 on the screen, .51 / .50 against .50 on 192 new rounds, and below Juker on the tournament simulator (.50 / .48 against .57).
+- Throwing whenever in range, against Ammar: .54 on the screen (Mick .27), .39 against .31 on 192 new rounds. Not shown.
+- Worse than plain Mick or no better: standing still, spinning, wiggling, circling, hiding behind walls, dash spam, always slamming, the other throwing rules.
+
+**Run away, then win the box** (newest):
+
+| | Ammar | Chiraag | Self-play A |
+|---|---|---|---|
+| Runner on Mick still in play at 45 s (48 rounds) | 6% | 10% | 56% |
+| Same on Juker | 4% | 12% | 54% |
+| Endgame alone (`SD=1.5`, 96 rounds): Mick | .47 | .28 | .47 |
+| Endgame alone: **Juker** | .58 | .48 | .57 |
+| Endgame alone: Mick holds the middle and body-slams | .44 | .20 | .42 |
+
+- Surviving is what fails: a fixed "walk away" rule is caught by Ammar and Chiraag in about 10 s, and also dies in water and out of bounds.
+- Against Self-play A alone, running on Mick wins .50 against .47 (newest, 144) and .49 against .39 (tournament, 96). Not shown.
+- The box closes on a random spot, not the centre. The scripted box holder is worse than plain Mick.
+- Endgame rounds were run with sudden death from 1.5 s, so players start at their spawns, not where 45 s of running would leave them.
+- ANALYSIS: with today's best endgame (.54) even a perfect runner gives about what Juker already has. The endgame has to be far better first, and its rounds are short (7 to 12 s), so that is the cheap part to train and the one to try first.
