@@ -1879,3 +1879,24 @@ Tests (`test_selfplay.py`): the opponent seat presses what the match bot would i
   So it did get much better at beating nets of our own kind, including the GN nets it never met, and that did not carry over to the unseen bots. Juker fell to .40 for seed 1 (.82 for seed 2).
 - Self-play A has not moved (.22), and nothing in the practice mix, past selves included, is known to fight the way it does. ANALYSIS, not checked.
 - **Not checked yet:** gate.py for the two SP nets, their time shares at the end of the run, and how they die to Self-play A. The nets are only on the Mac, which went offline just after the runs ended.
+
+**Added later the same day: the open checks.**
+- **How the SP nets lose to Self-play A** (`fwhy.py` 144 rounds, `recdeath.py` 180 rounds; GN_s0 for comparison): win .19 / .25 (GN .38); 96% / 91% of deaths are its disc (GN 83%), .84 / .95 s after the throw. Its disc was being recalled at the end of 79% / 48% of the losses (GN 69%), so the recall is not the whole story. Its first throw comes at 1.4 s.
+- **Gates:** SP_s2 passes against Mick and Juker. **SP_s1 fails against Mick, twice** (other seeds: training .965 against .916 in the match harness, rounds 302 against 353 ticks); against Juker it failed once on draws and passed the repeat. Cause not known. The field scores above come from the match harness, so the verdict stands.
+
+## D143 (2026-12-24): MickBot dies to the throw after his own parry (Allen's guess, and it is right for Self-play A)
+`mickparry.py`, 240 rounds per bot, Mac, this branch's simulator:
+
+| | Mick wins | deaths by disc | lethal throw within .5 s / 1 s after a Mick parry | parries a round |
+|---|---|---|---|---|
+| Self-play A | .23 | 175 of 184 | **113 / 129 of 175** | 3.5 |
+| Chiraag | .13 | 90 of 209 | 2 / 5 of 90 | .5 |
+| Ammar | .23 | 0 of 185 (172 slashes) | | 0 |
+
+- Its throws within .5 s after a parry kill 31%, all others 5%. The parry puts Mick's slash on cooldown for .79 s; the disc needs .18 s.
+- In most of those moments (39 of 52 lethal throws, newest simulator) his dash was spent as well.
+- Self-play A never slashed or parried in 240 rounds.
+
+**Counters tried** (`mickcounter.py`, wrapper around Mick, `mickbot.py` untouched; newest simulator from main): eleven variants, 96 rounds each. Best was "treat it as unarmed + keep the dash for its next throw": .60 against .43. **On new rounds it is gone: .51 against .48** (240 each, ±.045). Against others: Ammar .19 / .25, Chiraag .26 / .35, Juker .94 / .94 (72 each). No counter shown yet.
+
+**The simulator matters here:** same Mick, same bot: .12 on the Windows build of Dec 19, .23 on this branch, .43 to .48 on main's of Dec 23. This branch lacks main's simulator fixes since then, so everything measured and trained here is on the older game.
