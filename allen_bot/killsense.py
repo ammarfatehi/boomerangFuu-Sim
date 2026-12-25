@@ -1,5 +1,5 @@
-"""D151 (Allen): "if I slash right now, is it a kill?" The chance that a slash started now kills an enemy who only starts to answer .1 s later,
-whatever the answer. A small formula fitted to rewound rounds between our own bots (surekill.py makes the truth, `fit` below), from what the
+"""D151 (Allen): "if I slash right now, it is a kill unless he reacts within X seconds": X. 0 = nothing saves him, .3 = no kill even if he never
+reacts. For every waiting time in WAITS the formula gives the chance that an answer starting then comes too late; X follows from those. A small formula fitted to rewound rounds between our own bots (surekill.py makes the truth, `fit` below), from what the
 bot sees. features.py works it out for the nets and for MickBot alike."""
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ FILE = Path(__file__).with_name("killsense.npz")
 NEAR = 4.6  # units: farther off it never was one
 LINE_R, BODY = 0.1, 0.3 + 0.1 + 0.05  # the sight line ends at the enemy's body
 _W = None
+WAITS, NEVER = (0, 1, 2, 3, 4, 6, 8, 10, 13), 18  # ticks, as in surekill.py
+TENTH = WAITS.index(6)  # the column for .1 s
 
 
 def inputs(d, u, me, my_dash, my_slash_t, e, e_dash, e_slash) -> np.ndarray:
@@ -22,15 +24,22 @@ def inputs(d, u, me, my_dash, my_slash_t, e, e_dash, e_slash) -> np.ndarray:
                      my_slash_t, e[:, 10], e_dash, e_slash, e[:, 11], e[:, 12], e[:, 7], e[:, 8], dot(e[:, 5:7], u)], -1).astype(np.float32)
 
 
+def ticks_left(p: np.ndarray) -> np.ndarray:
+    """(K, 9) chances -> how many ticks he has on average (0 .. 18)."""
+    return ((1.0 - p) * np.diff((*WAITS, NEVER))).sum(-1).astype(np.float32)
+
+
 def chance(x: np.ndarray) -> np.ndarray:
+    """(K, 18) -> (K, 9): the chance that it is a kill if he only starts to answer after WAITS[j] ticks."""
     global _W
     if _W is None:
         z = np.load(FILE)
-        _W = [z[f"w{i}"] for i in range(6)]  # (N, in, 32), (N, 32), (N, 32, 32), (N, 32), (N, 32, 1), (N, 1)
+        _W = [z[f"w{i}"] for i in range(6)]  # (N, in, 32), (N, 32), (N, 32, 32), (N, 32), (N, 32, 9), (N, 9)
     a, b, c, d, e, f = _W
     h = np.tanh(np.einsum("ki,nij->nkj", x, a) + b[:, None])
     h = np.tanh(np.einsum("nki,nij->nkj", h, c) + d[:, None])
-    return (1.0 / (1.0 + np.exp(-(np.einsum("nki,nij->nkj", h, e) + f[:, None])[..., 0]))).mean(0).astype(np.float32)
+    p = (1.0 / (1.0 + np.exp(-(np.einsum("nki,nij->nkj", h, e) + f[:, None])))).mean(0)
+    return np.maximum.accumulate(p, -1).astype(np.float32)  # more time to wait never makes it less of a kill
 
 
 def _rows(a):
@@ -64,7 +73,7 @@ def _rows(a):
         x = {} if fe.kill_x is None else {int(m): v for m, v in zip(fe.kill_x[0], fe.kill_x[2])}
         for m in np.nonzero(on)[0]:
             if t in at[m]:
-                out.append((file, G[m][0], T, bool(at[m][t].get("sure")), x.get(int(m)), G[m][1]["won"], t))
+                out.append((file, G[m][0], T, at[m][t].get("x", NEVER), x.get(int(m)), G[m][1]["won"], t))
     return out
 
 
@@ -76,7 +85,8 @@ def fit(files, check) -> None:
         R = [r for q in P.map(_rows, [(f, p, 6, T) for f in files + check for p in range(6) for T in (1, 2)], chunksize=1) for r in q]
     seen = np.array([r[4] is not None for r in R])
     X = np.array([r[4] if r[4] is not None else np.zeros(18, np.float32) for r in R], np.float32)
-    y, T = np.array([r[3] for r in R]), np.array([r[2] for r in R])
+    ticks, T = np.array([r[3] for r in R]), np.array([r[2] for r in R])
+    y = ticks[:, None] <= np.array(WAITS)
     own, hold = np.array([r[0] in files for r in R]), np.array([r[1] % 4 == 0 for r in R])
 
     def train(tr, seeds):
@@ -84,13 +94,13 @@ def fit(files, check) -> None:
         a, b = torch.from_numpy(X[tr]), torch.from_numpy(y[tr].astype(np.float32))
         for sd in range(seeds):
             torch.manual_seed(sd)
-            n = torch.nn.Sequential(torch.nn.Linear(18, 32), torch.nn.Tanh(), torch.nn.Linear(32, 32), torch.nn.Tanh(), torch.nn.Linear(32, 1))
+            n = torch.nn.Sequential(torch.nn.Linear(18, 32), torch.nn.Tanh(), torch.nn.Linear(32, 32), torch.nn.Tanh(), torch.nn.Linear(32, len(WAITS)))
             o = torch.optim.AdamW(n.parameters(), 3e-3, weight_decay=3e-2)
             for i in range(1500):
                 for q in o.param_groups:
                     q["lr"] = 3e-3 * (1 - i / 1500)
                 z = torch.randint(len(a), (512,))
-                loss = torch.nn.functional.binary_cross_entropy_with_logits(n(a[z])[:, 0], b[z])
+                loss = torch.nn.functional.binary_cross_entropy_with_logits(n(a[z]), b[z])
                 o.zero_grad()
                 loss.backward()
                 o.step()
@@ -100,10 +110,15 @@ def fit(files, check) -> None:
     global _W
 
     def show(name, m):
-        p = np.where(seen[m], chance(X[m]), 0.0)
-        t = y[m]
-        print(f"  {name:44} sure {t.sum():4} of {len(t):5} |", " ".join(f">{c}: right {t[p > c].mean() if (p > c).any() else 0:.2f} finds {t[p > c].sum() / max(t.sum(), 1):.2f} |" for c in (0.3, 0.5, 0.7, 0.85)),
-              "said->true", " ".join(f"{p[q].mean():.2f}->{t[q].mean():.2f}" for lo in (0.05, 0.25, 0.45, 0.65, 0.85) for q in [(p >= lo) & (p < lo + 0.2)] if q.sum() > 10))
+        q = chance(X[m]) * seen[m][:, None]
+        print(f"  {name}: {len(q)} moments")
+        for w in (0, 3, 6, 13):
+            k = WAITS.index(w)
+            p, t = q[:, k], y[m][:, k]
+            print(f"     answers after {w / 60:.2f} s: a kill {t.sum():4} |", " ".join(f">{c}: right {t[p > c].mean() if (p > c).any() else 0:.2f} finds {t[p > c].sum() / max(t.sum(), 1):.2f} |" for c in (0.5, 0.8)),
+                  "said->true", " ".join(f"{p[z].mean():.2f}->{t[z].mean():.2f}" for lo in (0.05, 0.25, 0.45, 0.65, 0.85) for z in [(p >= lo) & (p < lo + 0.2)] if z.sum() > 10))
+        e, t = ticks_left(q), ticks[m]
+        print("     seconds, said -> true:", " ".join(f"{e[z].mean() / 60:.3f}->{t[z].mean() / 60:.3f}" for lo in (0, 3, 6, 9, 12, 15) for z in [(e >= lo) & (e < lo + 3)] if z.sum() > 10))
     _W = train(own & seen & ~hold, 5)
     for t in (1, 2):
         show(f"our bots, unseen rounds, a look every {t}", own & hold & (T == t))

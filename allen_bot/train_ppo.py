@@ -512,7 +512,8 @@ def main() -> None:
     ap.add_argument("--recall-feats", action="store_true",
                     help="D119: inputs for the throw button (held, how long, pulling) and for who is recalling which disc; works with an older --init")
     ap.add_argument("--menu", action="store_true", help="D140: the net picks one whole move relative to the enemy (menu.py); needs --recall-feats")
-    ap.add_argument("--kill-input", action="store_true", help="D151, with --ready-inputs: one input is the chance that a slash now kills (killsense.py)")
+    ap.add_argument("--kill-input", action="store_true", help="D151, with --ready-inputs: one input is the time the enemy has to react to a slash now (killsense.py)")
+    ap.add_argument("--input-scales", default=None, help="D152: npz of inputscale.py; every input of the first layers gets mean 0 and spread 1")
     ap.add_argument("--ready-inputs", action="store_true", help="D150, with --true-inputs: two inputs say whether a slash / a throw pressed now goes off at once")
     ap.add_argument("--true-inputs", action="store_true", help="D148: disarmed discs, slash cooldowns and disc predictions put right (inputfix.py)")
     ap.add_argument("--rel-inputs", action="store_true", help="D140: the main inputs once more, turned so that the enemy is straight ahead")
@@ -691,6 +692,9 @@ def main() -> None:
     if args.kill_input and not args.ready_inputs:
         raise SystemExit("--kill-input needs --ready-inputs")
     arch["kill"] = args.kill_input
+    if args.init and bool(arch.get("scale")) != bool(args.input_scales):
+        raise SystemExit("--input-scales: the --init net was trained the other way")
+    arch["scale"] = bool(args.input_scales)
     if arch.get("label") and not args.opp_label:
         raise SystemExit("--init was trained with --opp-label: pass it again")
     arch["label"] = args.opp_label
@@ -703,6 +707,8 @@ def main() -> None:
     print(f"critic map input: {critic_grid}", flush=True)
     policy = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=critic_grid,
                          oracle_actor=args.oracle_actor or (init_sd is not None and is_oracle(init_sd)), **arch).to(device)
+    if args.input_scales and not args.init:  # with --init the checkpoint brings them
+        policy.set_input_scales(np.load(args.input_scales))
     if args.move_hold is not None or args.no_history:
         policy.set_options(args.move_hold, args.no_history)
     if torch.device(device).type == "mps":  # D85: conv backward is ~2.5x faster in this layout on Apple GPUs (same math)

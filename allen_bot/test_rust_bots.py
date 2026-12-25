@@ -252,7 +252,7 @@ def test_the_ported_defaults_are_still_the_defaults():
     d = {k: v.default for k, v in inspect.signature(MickBot.__init__).parameters.items() if k != "self"}
     assert d == dict(reach=3.6, close_reach=2.6, parry_t=0.13, emergency_dash=False, throw=False, seed=0, dodge="through", reach_test=True, walk_first=False,
                      meet=0, meet_d=3.2, meet_age=4, meet_dash=4.0, catch_cd=True, edge=3.0, disc_dodge=2, edge_cone=1, edge_d=8.0, portal=2, zone_m=2.0,
-                     evade="back", evade_d=4.2, evade_dash=1.5, swing_reach=0.5, zone_slam=0, bound_m=1.0)
+                     evade="back", evade_d=4.2, evade_dash=1.5, swing_reach=0.5, zone_slam=0, bound_m=1.0, shared="")
     j = Juker()
     assert (j.band, j.band_w, j.allow_throw) == (8.4, 0.6, False)
 

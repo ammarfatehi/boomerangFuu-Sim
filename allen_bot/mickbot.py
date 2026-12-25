@@ -38,6 +38,7 @@ SLAM_R = 1.4  # frozen sim: a dash passing within 1.3 wu (centre line to centre)
 AIM_COS = 0.94  # default aim tolerance for a slash (20 deg); out() widens it by distance
 DASH_LOCK_TICKS = 35  # frozen sim: first tick after a dash press on which a slash follows the stick again
 DASH_LOCK = 0.55  # sim CooldownDash: no turning / walking until the dash cooldown ends (measured 34 ticks)
+KILL_P = 0.6  # D151: slash at this chance of a kill (sense.kill_now)
 SLASH_LOS_R = 0.1  # thin line check for slashes: the arc passes gaps a body-wide cast would clip
 STANDOFF = 4.0  # hold this far from an armed enemy that has no opening (their slash reach is ~2.9)
 CLASH_CD = 0.792  # slash.cooldown_s * 1.2 after a parry / clash
@@ -66,7 +67,16 @@ class MickBot:
     obs_version = 2
 
     def __init__(self, reach: float = 3.6, close_reach: float = 2.6, parry_t: float = 0.13, emergency_dash: bool = False,
-                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True, edge: float = 3.0, disc_dodge: int = 2, edge_cone: int = 1, edge_d: float = 8.0, portal: int = 2, zone_m: float = 2.0, evade: str = "back", evade_d: float = 4.2, evade_dash: float = 1.5, swing_reach: float = 0.5, zone_slam: int = 0, bound_m: float = 1.0) -> None:
+                 throw: bool = False, seed: int = 0, dodge: str = "through", reach_test: bool = True, walk_first: bool = False, meet: int = 0, meet_d: float = 3.2, meet_age: int = 4, meet_dash: float = MEET_DASH, catch_cd: bool = True, edge: float = 3.0, disc_dodge: int = 2, edge_cone: int = 1, edge_d: float = 8.0, portal: int = 2, zone_m: float = 2.0, evade: str = "back", evade_d: float = 4.2, evade_dash: float = 1.5, swing_reach: float = 0.5, zone_slam: int = 0, bound_m: float = 1.0, shared: str = "") -> None:
+        # D149: take these from sense.py, which the nets use too, instead of working them out here:
+        # cd = slash cooldowns, disc = where discs fly, own = whose a disc is, dash = where a dash goes
+        # kill = D151: slash whenever that is (nearly) a sure kill, before anything else
+        # calm = D150: do not swing back at the dash of an enemy without a disc
+        # now = D150: press slash only when it goes off at once. The game remembers a press that fails for .35 s and swings by itself
+        # later: 47 of 48 such swings hit nothing
+        self.shared = {x for x in shared.split(",") if x}
+        self.sense = None
+        self._held = False
         self.reach = float(reach)
         self.close_reach = float(close_reach)  # centre-to-centre distance a slash surely hits (lunge + range)
         self.parry_t = float(parry_t)
@@ -162,6 +172,12 @@ class MickBot:
                                      X=ex + n * (PLAYER_R + float(tp.get("exit_thickness", 0.55)) / WORLD_SCALE)))
         self.map_state = None
         self.reset()
+        if self.shared:
+            if self.sense is None:
+                from allen_bot.sense import Sense
+                self.sense = Sense()
+            self.sense.on_round_start(map_info)
+            self._held = False
 
     def observe_map(self, map_state: dict) -> None:
         self.map_state = map_state
@@ -169,6 +185,8 @@ class MickBot:
     # ------------------------------------------------------------------ helpers
     def bind_env(self, nav, arena_index: int, walls, size, center, dyn_fn) -> None:
         """Training-env mode (mick_pool): share the env's ZoneNav over all arenas; dyn_fn() -> (mw, pb) rows."""
+        if self.shared:
+            raise NotImplementedError("shared parts need whole rounds (on_round_start), not the training env")
         self.nav, self.walls, self.grid = nav, walls, None
         self._ai = np.array([arena_index], np.int64)
         self._dyn_fn = dyn_fn
@@ -248,6 +266,7 @@ class MickBot:
         o = np.nan_to_num(np.asarray(obs, np.float32).reshape(-1))
         self.t += DT
         t = self.t
+        sn = self.sense.update(o, self.map_state, self._held) if self.sense is not None else None
         half = self.size * 0.5
         me = self.center + o[0:2] * half
         armed = o[6] > 0.5
@@ -267,6 +286,8 @@ class MickBot:
             # pressed slash into it for 6 ticks, let go on the ready tick and died)
             self.my_ready = max(self.my_ready, t + CATCH_CD)
         self.prev_armed = armed
+        if sn is not None and "cd" in self.shared:
+            self.my_ready = t + sn.my_slash
         slash_left = max(0.0, self.my_ready - t)
         dash_left = max(0.0, DASH_CD - (t - self.my_dash_t))
         slash_ok = armed and slash_left <= 0.0 and not slashing and not charging and o[11] < 0.5
@@ -289,6 +310,8 @@ class MickBot:
                 self.e_ready[pid] = t + (CLASH_CD if near_me else SLASH_CD)
             if ps and not sl and t - self.e_slash_t.get(pid, -9.0) < SLASH_FULL:
                 self.e_ready[pid] = t + CLASH_CD  # they got parried / clashed: open for 0.79 s
+            if sn is not None and "cd" in self.shared:
+                self.e_ready[pid] = t + float(sn.slash[pid])
             if da and not pd:
                 self.e_dash_t[pid] = t
             st = E[k, 12] > 0.5
@@ -327,6 +350,11 @@ class MickBot:
 
         # incoming enemy discs (quadratic prediction with the observed per-tick velocity change)
         D = o[95:239].reshape(12, 12)
+        if sn is not None and "own" in self.shared:
+            D = D.copy()
+            D[:, 7] = np.where(sn.owner < 0, 0.0, D[:, 7])
+            D[:, 8] = np.where(sn.owner < 0, -1.0, D[:, 8])
+            D[:, 10] = np.where((sn.owner < 0) & (D[:, 6] > 0.5), 1.0, D[:, 10])
         t_hit, hit_dir, t_soon = np.inf, None, np.inf
         hit_p = hit_v = None
         recall = None  # (disc pos, unit dir of its path) of an enemy disc being recalled through us
@@ -352,11 +380,18 @@ class MickBot:
                 continue
             p = D[k, 0:2] * self.size
             v = D[k, 2:4] * B_VEL
-            if float(np.linalg.norm(v)) < LETHAL:
+            known = sn is not None and "disc" in self.shared
+            if known and k not in sn.discs:
+                continue
+            if not known and float(np.linalg.norm(v)) < LETHAL:
                 continue
             a = D[k, 4:6] * B_VEL * 60.0
-            traj = p[None] + v[None] * _PT[:, None] + 0.5 * a[None] * (_PT[:, None] ** 2)
-            if self.portals:
+            if known:
+                q = sn.discs[k]
+                traj = np.concatenate([q[1:], q[-1] + (q[-1] - q[-2]) * np.arange(1, len(_PT) - len(q) + 2)[:, None]])
+            else:
+                traj = p[None] + v[None] * _PT[:, None] + 0.5 * a[None] * (_PT[:, None] ** 2)
+            if self.portals and not known:
                 # a disc keeps its velocity through a portal: past the face its path continues from the exit
                 sp = float(np.linalg.norm(v))
                 ph = self._portal_hit(me + p, v / sp, DISC_R, sp * float(_PT[-1]))
@@ -397,12 +432,16 @@ class MickBot:
                 elif float(np.dot(_n(self.last_stick), _n(stick))) < tol:
                     slash = False
                     self.stats["aim_wait"] = self.stats.get("aim_wait", 0) + 1
+            if slash and sn is not None and "now" in self.shared and not sn.can_slash:
+                slash = False
+                self.stats["not_yet"] = self.stats.get("not_yet", 0) + 1
             if not self.intent_slash and self.zone_m > 0.0:  # not on the aim tick of a swing either
                 stick = self._in_zone(o, stick)
             if float(np.linalg.norm(stick)) > 1e-6:
                 self.last_stick = stick.copy()
             act[0:2] = np.clip(stick, -1, 1)
             act[2], act[3], act[4] = float(throw), float(dash), float(slash)
+            self._held = bool(throw)
             if throw:
                 pass
             return act
@@ -414,6 +453,9 @@ class MickBot:
 
         # 1. PARRY / DODGE
         can_press = armed and not charging and o[11] < 0.5
+        if sn is not None and "kill" in self.shared and sn.kill_now > KILL_P:
+            self.stats["sure_kill"] = self.stats.get("sure_kill", 0) + 1
+            return self._why('0. SURE KILL') or out(sn.kill_dir.copy(), slash=True)
         if hit_dir is not None and t_hit < 0.6 and self.disc_dodge and not slashing and (not armed or slash_left > t_hit - DT):
             # our slash can't be back before the disc lands (mick_loop aimbot/200010: stood still pre-aiming a parry
             # that could not happen). Get off its line, toward the side we are already on.
@@ -541,6 +583,8 @@ class MickBot:
                         self.stats["dash_dodge"] += 1
                         return self._why('1c0. DASH THROUGH') or out(_n(e["rel"]), dash=True)
                     their_end = e["rel"] + _n(e["vel"]) * max(0.0, (0.2 - (t - self.e_dash_t.get(e["pid"], t))) * DASH_SPEED)
+                    if sn is not None and "dash" in self.shared:
+                        their_end = sn.dash_path(e["pid"])[15]
                     best, best_sep = None, -1.0
                     for side in (perp, -perp, _n(perp + away), _n(-perp + away), _n(perp + 2 * away), _n(-perp + 2 * away)):
                         sep = float(np.linalg.norm(side * 6.6 - their_end))
@@ -556,6 +600,8 @@ class MickBot:
         for e in ens:
             if not e["dashing"] or not (slash_ok or near_ready):
                 continue
+            if "calm" in self.shared and not e["armed"]:
+                continue  # D150: no disc, so no dash-slash follows; the swing only leaves us open
             closing = -float(np.dot(e["vel"], _n(e["rel"])))
             if self.meet:
                 # a dash that ends next to us is followed by their slash (the nets dash in at an angle or along a
@@ -702,7 +748,9 @@ class MickBot:
         if not armed:
             best, bd = None, 1e9
             for k in range(12):
-                if D[k, 6] > 0.5 and D[k, 7] > 0.5 and D[k, 10] > 0.5:
+                # D149: a disc knocked out of a hand is nobody's once it slows down: whoever is there first takes it
+                mine = D[k, 7] > 0.5 or (sn is not None and "own" in self.shared and sn.owner[k] < 0)
+                if D[k, 6] > 0.5 and mine and D[k, 10] > 0.5:
                     p = D[k, 0:2] * self.size
                     dd = float(np.linalg.norm(p))
                     if dd < bd:
@@ -839,6 +887,8 @@ class MickBot:
     def _dash_reaches(self, e: dict, t: float, margin: float = 0.5) -> bool:
         """Can this enemy's running dash still body-slam us where we stand? Its remaining travel is known from
         how long the dash flag has been up (mick_loop d72/100013: dodged a dash that ended 1.4 wu short)."""
+        if self.sense is not None and "dash" in self.shared:
+            return float(np.linalg.norm(self.sense.dash_path(e["pid"])[:15], axis=-1).min()) < SLAM_R + margin
         n = int(round((t - self.e_dash_t.get(e["pid"], t)) / DT)) + 1
         rem = DASH_CUM[-1] - DASH_CUM[min(n, len(DASH_CUM) - 1)]
         u = _n(e["vel"])

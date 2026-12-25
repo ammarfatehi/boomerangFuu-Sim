@@ -2202,4 +2202,32 @@ All four shared parts + `now` (press slash only when it goes off at once) + `cal
 | Self-play A | .485 | .490 | .684 |
 | mean | .383 | .419 | **.484** |
 
-Over the bar (+.03). New rounds (seed 25000000) are running to confirm it.
+Over the bar (+.03), so played again on 960 new rounds (seed 25000000), and with the sure-kill rule of D151 on top (slash whenever the .1 s chance is over .6, before every other rule):
+
+| against | old | fixed | fixed + sure kill |
+|---|---|---|---|
+| Ammar | .301 | .393 | .459 |
+| Chiraag | .375 | .362 | .319 |
+| Self-play A | .457 | .659 | .666 |
+| mean | .378 | **.471** | .481 |
+
+**Confirmed: +.094.** `mick:cd,disc,own,dash,now,calm` is the MickBot to beat; plain `mick` stays the default (training opponent, fast Rust port). The sure-kill rule is not kept: +.010 on average, but .043 worse against Chiraag (limit .04).
+
+### D151, part 2: seconds instead of a chance (Allen: "it's a kill unless they react within X seconds, and X is the input")
+`surekill.py` with `TIME=1` now finds X for every moment: the first answer time (0, 1, 2, 3, 4, 6, 8, 10, 13 ticks) from which nothing saves the enemy; 18 (.3 s) = no kill even if he never answers. 13,511 moments of random players: 1,222 are sure whatever he does, 9,497 no kill. The formula gives a chance for each answer time and from those X on average. The input is X / .3 s (0 = sure kill, 1 = none); it replaces the chance of part 1.
+
+| | said -> true, seconds |
+|---|---|
+| random players, unseen rounds | .031 -> .038, .067 -> .061, .126 -> .120, .175 -> .177, .226 -> .229 |
+| MickBot, TF_s2 against the field, never fitted | .023 -> .062, .079 -> .128, .126 -> .138, .175 -> .185, .227 -> .253 |
+
+Too hopeful on the closest calls against bots it never met (under 2 units, he stands: said .98, true .53, only 15 moments). By distance it follows the truth (random players: .75 / .73 under 2 units, .17 / .15 at 4.3 to 4.6). Training and match bot: 23,858 decisions, 0 of 2,561 inputs differ.
+
+## D152 (2026-12-25): are all inputs normalized? (Allen)
+**No.** They are only kept small: biggest 2.0, but the typical spread is .16 and goes from .03 to .75 (4,029 training decisions). Already there: advantage normalization, gradient clipping, orthogonal start, a learning rate that follows the KL. Tested before: normalization inside the actor (+.030, on its bar, D122), weight decay (failed, D122). Never tested: normalizing the inputs.
+`--input-scales FILE`: every input of the first layers (me, enemies, discs; actor and critic) gets mean 0, spread 1. The numbers are measured once in play (`inputscale.py`) and fixed, so nothing drifts between playing and learning; an input that hardly moves is blown up ten times at most. `export` folds them into the weights. Not covered: map pictures (0 or 1), route and direction inputs that go straight into the trunk.
+
+**Training test, bars written before it starts (replaces the two-arm test of part 1, which never ran):** three seeds, 10M steps, the recipe and code of one folder (`~/src/bfu-rk`), after TF_s5 / TC_s5.
+- KC: `--true-inputs`. KN: KC + `--ready-inputs --kill-input`. KZ: KC + `--input-scales`.
+- KN and KZ are each judged against KC, score and bar as in part 1: +.03 on average and ahead in two of three = in; -.02 to +.03 = two more pairs; below = out, find out why.
+- Smoke runs of KN and KZ: training and match agree (.328 / .357, .333 / .280).

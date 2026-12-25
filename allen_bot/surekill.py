@@ -16,6 +16,8 @@ import numpy as np
 from allen_bot.slashaudit import _branch, _new, _what, replies
 
 LOOK, NEAR, EVERY = 18, 5.0, 4
+TIME = os.environ.get("TIME") == "1"
+WAITS, NEVER = (0, 1, 2, 3, 4, 6, 8, 10, 13), 18  # ticks
 PLAIN = os.environ.get("PLAIN") == "1"
 DELAY = int(os.environ.get("DELAY", "0"))  # ticks until the enemy answers my slash; before that he does what he did
 
@@ -89,6 +91,28 @@ def one(a):
             R, mk = replies(DELAY, (lambda i: last) if PLAIN else (lambda i: A[min(t + i, len(A) - 1)][1 - s]))
             for w in (0, 2, 4, 7):
                 R[f"slash{w}"] = mk(-u, slash_at=w)
+            if TIME:  # Allen: how long has he got? The first answer time (ticks) from which nothing saves him any more; NEVER = not even if he never answers
+                def dies(D):
+                    R, mk = replies(D, lambda i: last)
+                    for w in (0, 2, 4, 7):
+                        R[f"slash{w}"] = mk(-u, slash_at=w)
+                    for nm in sorted(R, key=lambda n: (n[:4] != "dash", n[:4] != "slas")):
+                        w = _what(_branch(ar, seed, A, t, mine, R[nm], s, LOOK), s)
+                        if w[0] != "kill" or not w[2]:
+                            return False
+                    return True
+                hold = lambda i: np.array([*u, 0, 0, 0], np.float32)
+                on = _what(_branch(ar, seed, A, t, mine, lambda i: last, s, LOOK), s)
+                lo, hi = -1, len(WAITS) - 1
+                if on[0] != "kill" or not on[2] or not dies(WAITS[-1]) or _what(_branch(ar, seed, A, t, hold, lambda i: last, s, LOOK), s)[0] == "kill":
+                    r["x"] = NEVER
+                else:
+                    while hi - lo > 1:
+                        m = (lo + hi) // 2
+                        lo, hi = (lo, m) if dies(WAITS[m]) else (m, hi)
+                    r["x"] = WAITS[hi]
+                r["sure"] = r["x"] <= 6
+                continue
             r["res"], r["sure"] = {}, True
             for nm in sorted(R, key=lambda n: (n[:4] != "dash", n[:4] != "slas")):  # the likeliest way out first; one is enough
                 w = r["res"][nm] = _what(_branch(ar, seed, A, t, mine, R[nm], s, LOOK), s)

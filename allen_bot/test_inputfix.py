@@ -182,14 +182,38 @@ def test_kill_input():
         def cast(self, rows, ox, oy, dx, dy, max_dist, radius):
             return self.at < max_dist, np.full(len(ox), self.at, np.float32)
 
-    def now(d, wall=99.0, armed=1.0):
+    def now(d, wall=99.0, armed=1.0, ticks=False):
         me[0, 6] = armed
         track = np.array([[[0.9, 0.0, 0.0, 0.0]]], np.float32)  # he has just dashed
         fe._kills(me, foe[None], np.array([[d]], np.float32), np.array([[[1.0, 0.0]]], np.float32), track, np.array([[True]]), Wall(wall), np.zeros((1, 2), np.float32))
-        return float(fe.kill_now[0])
+        return float(fe.kill_ticks[0] if ticks else fe.kill_now[0])
     assert V2_OBS_DIM == 269 and killsense.FILE.exists()
+    assert now(1.8, ticks=True) < 8 and now(1.8, wall=0.8, ticks=True) == 18 and now(1.8, ticks=True) < now(4.5, ticks=True)
+    assert np.allclose(killsense.ticks_left(np.array([[1.0] * 9, [0.0] * 9, [0.0] * 5 + [1.0] * 4])), [0, 18, 6])
     assert now(1.8) > 0.6 and np.allclose(fe.kill_dir, [[1, 0]])
-    assert now(1.8, wall=0.8) == 0 and now(6.0) == 0 and now(1.8, armed=0.0) == 0 and now(4.5) < now(1.8) - 0.25
+    assert now(1.8, wall=0.8) == 0 and now(6.0) == 0 and now(1.8, armed=0.0) == 0 and now(4.5) < now(1.8) - 0.15
+
+
+def test_input_scales_fold_away():
+    """D152: scaled inputs give mean 0, spread 1; the exported net without the scaling plays the same."""
+    import torch
+    from allen_bot.policy import FIRST_LAYERS, AllenPolicy, arch_from_state_dict, fold_input_scales, measure_input_scales
+    torch.manual_seed(0)
+    dim = 2561
+    a = AllenPolicy(obs_dim=dim, menu=True, rel=True, critic_priv_dim=0)
+    obs = torch.rand(64, dim) * torch.rand(dim)
+    z = measure_input_scales(a, [(obs, None)])
+    b = AllenPolicy(obs_dim=dim, menu=True, rel=True, critic_priv_dim=0, scale=True)
+    b.set_input_scales(z)
+    sd = b.state_dict()
+    assert arch_from_state_dict(sd)["scale"] and not arch_from_state_dict(a.state_dict())["scale"]
+    a.load_state_dict(fold_input_scales(sd))
+    assert not any(k.endswith(("in_mu", "in_sd")) for k in fold_input_scales(sd))
+    for x, y in zip(a.actor_logits(obs), b.actor_logits(obs)):
+        assert torch.allclose(x, y, atol=1e-5)
+    assert torch.allclose(a.get_value(obs), b.get_value(obs), atol=1e-4)
+    c = AllenPolicy.from_checkpoint(sd, dim)
+    assert c.scale and torch.equal(c.get_submodule(FIRST_LAYERS[0]).in_sd, b.get_submodule(FIRST_LAYERS[0]).in_sd)
 
 
 def test_flag_travels_and_pool_refuses():

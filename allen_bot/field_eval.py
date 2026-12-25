@@ -42,9 +42,9 @@ def sd_backend(be):
 
 
 def _make(spec: str, seed: int, greedy: bool):
-    if spec == "mick":
+    if spec == "mick" or spec.startswith("mick:"):  # mick:cd,disc = with these from sense.py
         from allen_bot.mickbot import MickBot
-        return MickBot(seed=seed)
+        return MickBot(seed=seed, shared=spec[5:])
     if spec == "juker":
         from allen_bot.juker import Juker
         return Juker(seed=seed)
@@ -124,7 +124,7 @@ def main() -> int:
     if a.opps:
         keep = {x.strip().lower() for x in a.opps.split(",")}
         opps = {n: s for n, s in opps.items() if any(k in n.lower() for k in keep)}
-    modes = ["scripted"] if a.agent in ("mick", "juker") else ["sampled", "greedy"] if a.mode == "both" else [a.mode]
+    modes = ["scripted"] if a.agent.split(":")[0] in ("mick", "juker") else ["sampled", "greedy"] if a.mode == "both" else [a.mode]
     out: dict = {}
     a.rounds = max(12, round(a.rounds / 12) * 12)  # both seats on all six maps equally often
     with get_context("spawn").Pool(a.procs) as pool:

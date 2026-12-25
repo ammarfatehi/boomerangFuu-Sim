@@ -45,7 +45,8 @@ class Sense:
         self.slash = self.fe.opp_slash_cd[0] * SLASH_CD_S  # the same for each player
         self.can_slash = bool(self.fe.can_slash[0])  # a press now goes off now
         self.kill_dir = self.fe.kill_dir[0]
-        self.kill_now = float(self.fe.kill_now[0])  # the chance that a slash now kills (killsense.py)
+        self.kill_now = float(self.fe.kill_now[0])  # the chance that a slash now kills if he needs .1 s to react (killsense.py)
+        self.kill_s = float(self.fe.kill_ticks[0]) / 60  # it kills unless he reacts within this time
         self.discs = {}  # slot in the observation -> where a disc that can kill is after 0 .. 30 ticks
         if fix.traj is not None:
             _, k, p = fix.traj

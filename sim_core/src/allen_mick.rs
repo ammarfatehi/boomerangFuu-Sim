@@ -17,9 +17,9 @@ use numpy::{PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3, PyReadwriteArr
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-/// sha256 of mickbot.py + juker.py with LF line ends, as ported.
+/// sha256 of mickbot.py + juker.py with LF line ends, as ported (the `shared` parts of mickbot.py, off by default, are not).
 const SOURCE_SHA256: [&str; 2] = [
-    "ef8bb917b07fa15ed047d22d84e7aa4aa0bbafd8ba59e5d3c0591c3f7497a5ec",
+    "a67304d212ed50b3a24d94f0b865dac1493dfa7fc6c816a02876ee68af192f34",
     "4cbfe658a14e22525bfb861f783490d65a6ee8bdbc747da398cac945bcaf10f4",
 ];
 

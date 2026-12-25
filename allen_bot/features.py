@@ -56,7 +56,7 @@ SELF_RAW_W = 13
 READY_AT = (3 * SELF_RAW_W + 12, 3 * SELF_RAW_W + 7)  # D150: can slash now, can throw now, where "fell" and "aimed" three looks ago were (D147: hardly used)
 ENV_RAW_W = 36
 SELF_ENG_W = 14
-KILL_AT = 2 * SELF_RAW_W + 12  # D151: the chance that a slash now kills, where "fell" two looks ago was
+KILL_AT = 2 * SELF_RAW_W + 12  # D151: a slash now kills unless he reacts within this time (0 = whatever he does, 1 = .3 s = no kill), where "fell" two looks ago was
 SELF_ENV_DIM = FRAME_STACK * SELF_RAW_W + ENV_RAW_W + SELF_ENG_W + SELF_PHYS_W  # 52 + 36 + 14 + 4 = 106
 
 OPP_BASE_W = 14
@@ -214,7 +214,8 @@ class FeatureExtractor:
         self.opp_oob_dur[m] = OOB_DUR_S
 
     def _kills(self, me, opp, dist, dirn, track, opp_alive, walls, me_world) -> None:
-        """D151: kill_now (M,) = the best chance over the enemies in reach; kill_x: the rows it was worked out for, for the fit."""
+        """D151: kill_ticks (M,): how long the enemy who has least of it has to react to a slash now (18 = no kill); kill_now: the chance that .1 s is too late; kill_x: the rows it was worked out for, for the fit."""
+        self.kill_ticks = np.full(self.M, killsense.NEVER, np.float32)
         self.kill_now, self.kill_dir = np.zeros(self.M, np.float32), np.zeros((self.M, 2), np.float32)
         m, k = np.nonzero(opp_alive & (dist < killsense.NEAR) & (self.can_slash & (me[:, 6] > 0.5))[:, None])
         if m.size and me_world is not None and hasattr(walls, "cast"):  # a wall between us
@@ -228,8 +229,9 @@ class FeatureExtractor:
             self.kill_x = m, k, x
             if killsense.FILE.exists():
                 p = killsense.chance(x)
-                q = np.argsort(p, kind="stable")  # the best one is written last
-                self.kill_now[m[q]], self.kill_dir[m[q]] = p[q], dirn[m[q], k[q]]
+                left = killsense.ticks_left(p)
+                q = np.argsort(-left, kind="stable")  # the best one is written last
+                self.kill_ticks[m[q]], self.kill_now[m[q]], self.kill_dir[m[q]] = left[q], p[q, killsense.TENTH], dirn[m[q], k[q]]
 
     def _oob_tail(self, side: np.ndarray, opp_pid: np.ndarray, opp_alive: np.ndarray) -> np.ndarray:
         """side (M, 11) from `oob_side_277` -> tail (M, OOB_TAIL_DIM); advances the per-player OOB timers."""
@@ -521,7 +523,7 @@ class FeatureExtractor:
         if self.want_kill:
             self._kills(me, opp_base, opp_dist_u, opp_dir, opp_track, opp_alive, arena_walls, me_world=None if arena_centers is None else arena_centers + me[:, 0:2] * wh * 0.5)
             if self.kill:
-                self_env_out[:, KILL_AT] = self.kill_now
+                self_env_out[:, KILL_AT] = self.kill_ticks / killsense.NEVER
 
         opp_out = np.concatenate([opp_base, opp_eng, opp_track, opp_hist_prior], axis=-1)
         opp_out *= opp_alive[:, :, None]

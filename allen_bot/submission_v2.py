@@ -483,6 +483,8 @@ def export(ckpt: str, out: str) -> None:
         raise ValueError(f"{ckpt} is an oracle actor (D88): it reads hidden sim state and can't play a real match")
     if "actor_enc.label_in.weight" in sd:
         raise ValueError(f"{ckpt} was told who it plays (--opp-label, D97) and can't play a real match")
+    from allen_bot.policy import fold_input_scales
+    sd = fold_input_scales({k: v for k, v in sd.items() if k.startswith(("actor_enc.", "actor_heads."))})  # D152
     actor_arrays = {
         k: v.detach().cpu().numpy().astype(np.float32)
         for k, v in sd.items()

@@ -112,6 +112,58 @@ class NormLinear(nn.Linear):
         return nn.functional.layer_norm(super().forward(x), (self.out_features,))
 
 
+class ScaledLinear(nn.Linear):
+    """D152: a first layer that sees every input with mean 0 and spread 1. The numbers are fixed (measured beforehand, `measure_input_scales`),
+    so nothing drifts between playing and learning; `export` folds them into the weights and the match bot needs no change."""
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return super().forward((x - self.in_mu) / self.in_sd)
+
+
+FIRST_LAYERS = [f"{e}.{l}" for e in ("actor_enc", "critic_enc") for l in ("self_enc.0", "opp_enc.net.0", "disc_enc.net.0")]
+SCALE_FLOOR = 0.1  # an input that hardly moves is not blown up more than ten times
+
+
+def measure_input_scales(policy: "AllenPolicy", batches) -> dict[str, np.ndarray]:
+    """Mean and spread of what goes into each first layer while `policy` looks at `batches` of (obs, priv); enemies and discs only where one is.
+    An input that never changes keeps mean 0, spread 1."""
+    got: dict[str, list] = {n: [] for n in FIRST_LAYERS}
+    alive = {"opp_enc.net.0": 4, "disc_enc.net.0": 6}  # the column that says somebody / something is in this slot
+
+    def hook(n):
+        def f(_m, args):
+            x = args[0].detach().reshape(-1, args[0].shape[-1])
+            c = next((v for k, v in alive.items() if n.endswith(k)), None)
+            got[n].append(x if c is None else x[x[:, c] > 0.5])
+        return f
+    hs = [policy.get_submodule(n).register_forward_pre_hook(hook(n)) for n in FIRST_LAYERS]
+    with torch.no_grad():
+        for obs, priv in batches:
+            policy.actor_logits(obs)
+            policy.get_value(obs, priv)
+    for h in hs:
+        h.remove()
+    out = {}
+    for n, xs in got.items():
+        x = torch.cat(xs).double()
+        mu, sd = x.mean(0), x.std(0)
+        still = sd < 1e-6
+        out[n + ".in_mu"] = torch.where(still, 0.0, mu).float().numpy()
+        out[n + ".in_sd"] = torch.where(still, 1.0, sd.clamp(min=SCALE_FLOOR)).float().numpy()
+    return out
+
+
+def fold_input_scales(sd: dict) -> dict:
+    """The same net without ScaledLinear: W (x - mu) / sd + b = (W / sd) x + (b - W mu / sd)."""
+    sd = dict(sd)
+    for k in [k for k in sd if k.endswith(".in_mu")]:
+        n = k[: -len(".in_mu")]
+        mu, s = sd.pop(k), sd.pop(n + ".in_sd")
+        w = sd[n + ".weight"] / s
+        sd[n + ".weight"], sd[n + ".bias"] = w, sd[n + ".bias"] - w @ mu
+    return sd
+
+
 def make_trunk(i: int, hidden: int, depth: int) -> nn.Sequential:
     """depth x (Linear, GELU); keys trunk.0, trunk.2, ... so depth-2 checkpoints load unchanged (D50)."""
     mods: list[nn.Module] = []
@@ -228,6 +280,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "true": prefix + "true_inputs" in sd,
         "ready": prefix + "ready_inputs" in sd,
         "kill": prefix + "kill_input" in sd,
+        "scale": prefix + "self_enc.0.in_mu" in sd,
     }
 
 
@@ -569,14 +622,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill)}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -625,6 +678,13 @@ class AllenPolicy(nn.Module):
         else:
             self.critic_enc = ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
         self.critic_head = layer(hidden, 1, std=1.0)
+        self.scale = bool(scale)
+        if scale:  # D152: the numbers themselves come from set_input_scales or a checkpoint
+            for n in FIRST_LAYERS:
+                m = self.get_submodule(n)
+                m.__class__ = ScaledLinear
+                m.register_buffer("in_mu", torch.zeros(m.in_features))
+                m.register_buffer("in_sd", torch.ones(m.in_features))
         if label:
             self.actor_enc.add_label(self_w)
             self.critic_enc.add_label(self_w)
@@ -663,6 +723,15 @@ class AllenPolicy(nn.Module):
         out = super().load_state_dict(sd, strict=strict, assign=assign)
         self._sync_options()
         return out
+
+    def set_input_scales(self, z) -> None:
+        for n in FIRST_LAYERS:
+            m = self.get_submodule(n)
+            for k in ("in_mu", "in_sd"):
+                v = torch.as_tensor(np.asarray(z[f"{n}.{k}"]))
+                if v.shape != getattr(m, k).shape:
+                    raise ValueError(f"input scales for {n}: {tuple(v.shape)}, the net has {tuple(getattr(m, k).shape)}")
+                getattr(m, k).copy_(v)
 
     def _sync_options(self) -> None:
         self.hold = int(self.actor_enc.move_hold.item())
