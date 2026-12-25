@@ -96,6 +96,8 @@ def test_dash_open_space_vs_sim():
 
     # Trigger dash on tick 0
     acts = np.zeros((6, 5), dtype=np.float32)
+    acts[0, :2] = dx, dy  # a dash goes where the stick pointed the tick before (D145)
+    sim.step(acts)
     acts[0] = [dx, dy, 0.0, 1.0, 0.0]
     sim.step(acts)
 
@@ -147,6 +149,8 @@ def test_dash_into_wall_vs_sim():
         acts[0] = [dx, dy, 0.0, 0.0, 0.0]
         for _ in range(20):
             sim.step(acts)
+    acts[0] = [dx, dy, 0.0, 0.0, 0.0]  # aim first (D145)
+    sim.step(acts)
 
     acts[0] = [dx, dy, 0.0, 1.0, 0.0]
     sim.step(acts)

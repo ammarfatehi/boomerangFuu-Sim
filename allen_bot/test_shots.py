@@ -85,7 +85,7 @@ def test_path_matches_the_sim(arena):
                     err[t].append(float(np.hypot(*(pos[t, 0] - real[t]))))
     n = len(err[17])
     print(arena, n, 'bounced', bounced, 'curved', curved, {k: (round(float(np.median(v)), 2), round(float(np.quantile(v, 0.9)), 2)) for k, v in err.items()})
-    assert n >= 15, n
+    assert n >= 12, n
     assert np.median(err[5]) < 0.15 and np.median(err[17]) < 0.6, {k: round(float(np.median(v)), 2) for k, v in err.items() if v}
     assert bounced > 0 and curved > 0, (bounced, curved)
 

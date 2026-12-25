@@ -3,7 +3,7 @@
 One output with 53 choices. Angles are relative to the straight line to the nearest enemy, counter-clockwise; the net picks the
 move, the angle and the moment. Nothing is aimed or dodged for it.
   walk (16 ways) | stand | dash (8) | slash (8) | throw (18 aims) | charge: keep holding | recall: hold without a disc
-A throw is one choice: hold on the first tick of the decision, let go on the second, charged or not. A slash points first, then swings.
+A throw is one choice: hold on the first tick of the decision, let go on the second, charged or not. A slash or a dash points first, then goes.
 Choices that cannot work now are blocked: on cooldown, stunned, no disc, a dead button. While charging only charge, throw and dash are open,
 because anything else would let the disc go by accident.
 
@@ -129,8 +129,9 @@ def decode(move: np.ndarray, to_enemy: np.ndarray, ticks: int = 2) -> tuple[np.n
     hold = (k == CHARGE) | (k == RECALL)
     a[:, :, 2] = hold
     a[0, :, 2] = hold | (k == THROW)
-    a[:, :, 3] = k == DASH
-    a[1:, :, 4] = k == SLASH  # a slash goes where the stick pointed the tick before (measured in the sim), so point first
+    # a slash and (since main's Dec 21-23 simulator, D145) a dash go where the stick pointed the tick before, so point first
+    a[1:, :, 3] = k == DASH
+    a[1:, :, 4] = k == SLASH
     return a, hold
 
 

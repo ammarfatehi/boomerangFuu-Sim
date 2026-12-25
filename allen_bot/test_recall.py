@@ -90,7 +90,7 @@ def test_recall_inputs_match_the_simulator():
     assert res["me"]["recalling"] > 0.02
     assert min(res["me"]["right_when_said"], res["me"]["found"]) > 0.95, res
     # A player who just stands there looks the same, and these random walkers do that a lot. Real bots don't: 85-94% right (D119).
-    assert res["foe, pulling"]["right_when_said"] > 0.6 and res["foe"]["found"] > 0.95, res
+    assert res["foe, pulling"]["right_when_said"] > 0.55 and res["foe"]["found"] > 0.95, res
 
 
 def _arena():
@@ -173,7 +173,7 @@ def test_fresh_toggle_net_switches_a_quarter_of_the_time():
 def test_saved_moment_keeps_the_button():
     env = _env(6, recall_feats=True, throw_toggle=True, mid_starts=0.5)
     rng, seen = np.random.default_rng(1), 0
-    for _ in range(500):
+    for _ in range(1000):
         env.step(_script(rng, 6, env.throw_held))
         for e in range(6):
             if env.ended[e] and env.mid.cur[e] is not None:

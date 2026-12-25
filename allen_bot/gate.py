@@ -3,6 +3,7 @@ and in the real tournament harness (`tournament.backends.SimBackend`, the code t
 
 Usage: python -m allen_bot.gate CKPT.pt OPP [--episodes 800] [--procs 8] [--greedy] [--tol 0.07]
   OPP: mickbot | juker | another checkpoint (.pt). 1v1, maps from ALLEN_ARENAS.
+ALLEN_SD=1.5 in the environment: both sides start sudden death at 1.5 s (D145).
 Prints one JSON line per side and a verdict. Exit code 1 when the training env is not measuring the real game:
 win rate (overall, per half of the map, per map), draw rate or round length differ by more than a floor (`tol` for
 overall / halves) and by more than sampling noise. The halves are compared separately because an average can hide a one-sided error (D83: 49% vs 21%):
@@ -37,6 +38,7 @@ def _train_side(args):
     sd = torch.load(ck, map_location="cpu", weights_only=True)
     env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2,
                       oob_feats=True, grid_feats=g, path_feats=p, seat_swap=float(side),
+                      sd_curriculum=(1.0, float(os.environ["ALLEN_SD"]), float(os.environ["ALLEN_SD"])) if os.environ.get("ALLEN_SD") else None,
                       memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd), menu=ckpt_has_menu(sd))
     env.shaping_scale = 0.0
     pa = AllenPolicy.from_checkpoint(ck, obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim, device="cpu")
@@ -77,13 +79,14 @@ _H: dict = {}
 def _harness_side(args):
     npz, opp, k, seed, greedy, arenas = args
     from tournament.backends import SimBackend
+    from allen_bot.field_eval import sd_backend
     from allen_bot.submission_v2 import AllenBotV2
 
     if "be" not in _H:
         _H["be"] = {}
     arena = arenas[(k // 2) % len(arenas)]  # both seats on every map
     if arena not in _H["be"]:
-        _H["be"][arena] = SimBackend(record_replays=False)
+        _H["be"][arena] = sd_backend(SimBackend(record_replays=False))
     be = _H["be"][arena]
     if "me" not in _H:  # one build per process: map setup (0.3-0.9 s) is cached inside the bots
         _H["me"] = AllenBotV2(weights_path=npz, greedy=greedy)

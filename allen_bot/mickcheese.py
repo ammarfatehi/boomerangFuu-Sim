@@ -1,5 +1,5 @@
 # Screen cheese strategies: MickBot with one odd habit each.  mickcheese.py PROCS ROUNDS OPP[,OPP] variants...  (measurement only)
-# env SEED0, FLD, SD (sudden death starts at this many seconds: the endgame alone). A habit only replaces Mick's neutral moves; his parries, kills and dodges stay.
+# env SEED0, FLD, ALLEN_SD (sudden death starts at this many seconds: the endgame alone). A variant can also be a net: x.npz (sampled) or x.npz@g (greedy). A habit only replaces Mick's neutral moves; his parries, kills and dodges stay.
 import os, sys, numpy as np
 from collections import Counter
 from multiprocessing import get_context
@@ -84,6 +84,7 @@ class XJ(X, Juker):          # the same habits on top of Juker instead of Mick
 NEUTRAL |= {"J. BAIT", "J. HOLD"}
 def make(v, seed):           # "juker" | "mode" | "J:mode" | "J:bandN[:mode]"
     if v == "juker": return F._make("juker", seed, True)
+    if ".npz" in v: return F._make(v.split("@")[0], seed, v.endswith("@g"))
     p = v.split(":")
     if p[0] != "J": b = X(seed=seed); b.mode = v; return b
     b = XJ(seed=seed); b.mode = "base"
@@ -95,15 +96,12 @@ def go(a):
     v, name, opp, k, seed = a
     from tournament.backends import SimBackend
     be = F._C.setdefault("be", None) or SimBackend(record_replays=False); F._C["be"] = be
-    if os.environ.get("SD") and be._env is None:
-        import functools, json, tempfile; from bfu_sim.env import BoomerangFuEnv
-        c = json.load(open("data/game_constants.json", encoding="utf8")); c["competition_rules"]["sudden_death_start_s"] = float(os.environ["SD"])
-        p = os.path.join(tempfile.mkdtemp(), "game_constants.json"); json.dump(c, open(p, "w")); be._env_cls = functools.partial(BoomerangFuEnv, constants_path=p)
+    F.sd_backend(be)
     ar = F.EVENT_DUEL_MAPS[(k // 2) % 6]; s = k % 2
     if ("o", opp) not in F._C: F._C[("o", opp)] = F._make(opp, seed + 101, True)
     if ("m", v) not in F._C:
         F._C[("m", v)] = make(v, seed)
-    A, B = F._C[("m", v)], F._C[("o", opp)]
+    A, B = F._C[("m", v)], F._C[("o", opp)]; A.seed = seed
     if be._env is None: be.play_round([A, B], ar, 1)
     env = be._env; ev = []
     if not hasattr(env, "_snap0"): env._snap0 = env.get_snapshot
@@ -117,7 +115,7 @@ if __name__ == "__main__":
     import json
     from tournament.submissions import find_submissions
     O = {e["name"]: f'{e["path"]}|{e["spec"]}' for e in find_submissions(Path(FIELD))[0] if e["owner"] != "allen"}
-    O["Juker"] = "juker"; opps = list(O) if sys.argv[3] == "all" else [next(n for n in O if x.lower() in n.lower()) for x in sys.argv[3].split(",")]
+    O["Juker"] = "juker"; O["Mick"] = "mick"; opps = list(O) if sys.argv[3] == "all" else [next(n for n in O if x.lower() in n.lower()) for x in sys.argv[3].split(",")]
     n = int(sys.argv[2]); G = {}; s0 = int(os.environ.get("SEED0", 51000))
     J = [(v, x, O[x], k, s0 + 7 * k) for k in range(n) for x in opps for v in sys.argv[4:]]
     with get_context("spawn").Pool(int(sys.argv[1])) as P:
@@ -127,5 +125,5 @@ if __name__ == "__main__":
         for x in opps:
             R = G[(v, x)]; w = np.mean([r[0] for r in R]); L.append(w)
             maps = {m[:4]: round(float(np.mean([r[0] for r in R if r[6] == m])), 2) for m in F.EVENT_DUEL_MAPS if any(r[6] == m for r in R)}
-            L45 = [r for r in R if r[5] > 45]; print(f"{v:14s} {x[:12]:12s} win {w:.2f} draw {np.mean([r[1] for r in R]):.2f} n{len(R)} {np.mean([r[5] for r in R]):5.1f}s fired {np.mean([r[4] for r in R]):6.1f} to45 {len(L45) / len(R):.2f} winthen {np.mean([r[0] for r in L45]) if L45 else 0:.2f} died {dict(Counter(r[2] for r in R if r[2]))} killed {dict(Counter(r[3] for r in R if r[3]))} {maps}", flush=True)
-        print(f"{v:14s} MEAN {np.mean(L):.3f}", flush=True)
+            L45 = [r for r in R if r[5] > 45]; print(f"{v[-16:]:16s} {x[:12]:12s} win {w:.2f} draw {np.mean([r[1] for r in R]):.2f} n{len(R)} {np.mean([r[5] for r in R]):5.1f}s fired {np.mean([r[4] for r in R]):6.1f} to45 {len(L45) / len(R):.2f} winthen {np.mean([r[0] for r in L45]) if L45 else 0:.2f} died {dict(Counter(r[2] for r in R if r[2]))} killed {dict(Counter(r[3] for r in R if r[3]))} {maps}", flush=True)
+        print(f"{v[-16:]:16s} MEAN {np.mean(L):.3f}", flush=True)

@@ -27,6 +27,20 @@ EVENT_DUEL_MAPS = ["rooms", "maze", "enclosed", "square", "temple", "pinball"]
 _C: dict = {}
 
 
+def sd_backend(be):
+    """ALLEN_SD=1.5: matches in `be` start sudden death at 1.5 s (D145: the endgame alone). Unset: the real 45 s."""
+    if os.environ.get("ALLEN_SD") and be._env is None:
+        import functools
+        from bfu_sim.env import BoomerangFuEnv, _load_constants_cached, _resolve_default_data_dir
+        c = json.loads(_load_constants_cached(_resolve_default_data_dir() / "game_constants.json")[0])
+        c["competition_rules"]["sudden_death_start_s"] = float(os.environ["ALLEN_SD"])
+        p = os.path.join(tempfile.mkdtemp(), "game_constants.json")
+        with open(p, "w") as f:
+            json.dump(c, f)
+        be._env_cls = functools.partial(BoomerangFuEnv, constants_path=p)
+    return be
+
+
 def _make(spec: str, seed: int, greedy: bool):
     if spec == "mick":
         from allen_bot.mickbot import MickBot
@@ -63,7 +77,7 @@ def _round(a):
 
     arena = EVENT_DUEL_MAPS[(k // 2) % len(EVENT_DUEL_MAPS)]
     if ("be", arena) not in _C:
-        _C[("be", arena)] = SimBackend(record_replays=False)
+        _C[("be", arena)] = sd_backend(SimBackend(record_replays=False))
     be = _C[("be", arena)]
     key, mkey = ("opp", opp), ("me", me, greedy)
     if key not in _C:  # bots are built once per process, like the tournament runner does

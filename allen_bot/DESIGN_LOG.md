@@ -1944,3 +1944,32 @@ Tests (`test_selfplay.py`): the opponent seat presses what the match bot would i
 - The box closes on a random spot, not the centre. The scripted box holder is worse than plain Mick.
 - Endgame rounds were run with sudden death from 1.5 s, so players start at their spawns, not where 45 s of running would leave them.
 - ANALYSIS: with today's best endgame (.54) even a perfect runner gives about what Juker already has. The endgame has to be far better first, and its rounds are short (7 to 12 s), so that is the cheap part to train and the one to try first.
+
+## D145 (2026-12-24): a sudden-death expert (Allen: "ok" to skills with their own goal, this one first)
+**Plan:** a separate net for the endgame that takes over when the box starts to shrink, so the clock does the switching. If it works, "run away until then" comes next.
+
+**First, main's newer simulator is merged into this branch** (up to `79b28b4`; the commit after it is only game art). What it changed for us:
+- **A dash now goes where the stick pointed the tick before**, like a slash. The menu dashed and turned in the same tick, so its dashes would have left the old way. `menu.decode` now points first. Button nets, MickBot and Juker still turn and dash at once: they lose the turn on this simulator (not fixed, not measured). The tournament simulator does not do this.
+- Dash length and speed are the same. Three tests had to aim before they dash, three limits were a hair too tight (`test_shots` 14 of 15 samples, `test_recall` .587 of .6 and 2 of 3 cases) and are looser now.
+- Still failing, not caused by the merge: `test_obs_v2` big_raft (plain main fails too on the Mac, passes on Windows), `test_manager` (a file that is not there), `test_submission` (no pufferlib on the Mac), `test_training_pipeline` (failed on the Mac before too, passes on main on Windows).
+- `gate.py`: ML_s2 against Juker, normal rounds: training .912, match .905. With sudden death from 1.5 s (`ALLEN_SD=1.5`, both sides), against Mick: .940 / .932. Both pass.
+
+**Where we start** (endgame alone: `ALLEN_SD=1.5`, `mickcheese.py`, 240 rounds a pairing, seeds 6000000+, nets sampled):
+
+| | mean | Ammar | Chiraag | Self-play A |
+|---|---|---|---|---|
+| **ML_s1 / ML_s2** (menu nets) | **.603 / .601** | .78 / .80 | .48 / .45 | .55 / .55 |
+| Juker | .547 | .58 | .50 | .55 |
+| GN_s0 / GN_s1 (button nets) | .521 / .521 | .70 / .66 | .40 / .42 | .46 / .48 |
+| Mick | .478 | .52 | .30 | .61 |
+
+So the menu nets are already the best endgame players we have, without any practice for it.
+
+**Test:** 10M decisions each, Mac, the usual seven opponents.
+- **SD_s1, SD_s2** from ML_s1 / ML_s2 (seeds 121 / 122): every round has sudden death from a random moment between .5 and 4 s (`--sd-curriculum 1 0.5 4`), and the only reward is winning (win = 1, everything else 0).
+- **CT_s1, CT_s2**, controls: same starts and seeds, normal rounds and the normal reward.
+
+**Bar, written before the runs** (same endgame scoring, new seeds 7000000+, 240 rounds a pairing, starts scored again on them):
+- Passes if the two SD nets average at least .05 above their starts and above the controls, and each beats its own start and its own control. Between .02 and .05, or one seed below: two more pairs, same bar. Otherwise dropped.
+- Not part of the bar: normal rounds (240) for the new simulator's baseline.
+- The endgame starts from the spawn points here, not from where 45 s of running away would leave the players. That gap is only tested once a runner exists.
