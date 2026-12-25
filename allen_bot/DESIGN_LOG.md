@@ -2136,3 +2136,29 @@ Checks: switch off, 62,784 decisions the same to the last bit; training and matc
 - Between -.02 and +.03: level. Two more pairs, then the right inputs stay unless they are behind.
 - Below -.02: not used; find out why first.
 - Seeds of one recipe have been .03 to .15 apart, so three pairs only show a big effect (about .08) for certain.
+
+## D149 (2026-12-25): MickBot takes the same corrected information as the nets (Allen: "we already solved for it, why does mickbot need to recalculate")
+`sense.py`: one place works out slash cooldowns, disc paths, whose a disc is and where a dash goes (features.py + inputfix.py, once a tick). The nets get it as inputs; `MickBot(shared="cd,disc,own,dash")` reads it instead of its own sums, each part with its own switch. Default is off.
+**Bar** (written after the first scores of `own` and `disc` were in, before `cd`, `dash` and all together): on the 480 rounds of the baseline (Ammar .277, Chiraag .319, Self-play A .448) a part goes on if it is +.02 or more over the three on average; the best one is then played on 960 new rounds per opponent, old against new on the same rounds, and is kept at +.03 or more on average with no opponent more than .04 worse.
+
+**Result: not kept as default.** Win rate, 480 screening rounds, then 960 new ones (old / all four parts / all four with the clash fix below):
+
+| against | screen old | own | disc | cd | dash | all | new rounds: old | all | all + clash fix |
+|---|---|---|---|---|---|---|---|---|---|
+| Ammar | .277 | .277 | .277 | .317 | .287 | .327 | .301 | .331 | .329 |
+| Chiraag | .319 | .327 | .306 | .362 | .312 | .348 | .362 | .367 | .366 |
+| Self-play A | .448 | .448 | .431 | .442 | .452 | .456 | .485 | .480 | .480 |
+| gain | | +.003 | -.010 | +.026 | +.002 | +.029 | | +.010 | +.009 |
+
+The screen's +.029 was mostly luck (best of five). Wrong information is not what holds MickBot back.
+
+**Found on the way: the shared slash timer missed clashes.** The slashing flag of the observation stays on after a clash, so a clash was guessed from "both swing and one is newly stunned". That missed clashes of a player who was stunned already (Ammar's dash-slash) and took a slapped-out disc or a dash into a swinging player for one. Now `ObsFix._clash`: both armed, swinging, stunned, and thrown straight apart at the same speed. On 70,867 recorded ticks the timer was off by over .05 s in .47% -> .11% (a look a tick) and 1.09% -> .48% (every other tick, the nets). TF_s1 to TF_s3 were trained before this.
+
+## D150 (2026-12-25): every slash has to be a sure kill or a sure parry (Allen), and the net is told when a press goes off
+`slashaudit.py`: every slash of MickBot, the rule that asked for it, what it hit, and a rewind in which the enemy tries 20 replies. 216 rounds, 769 slashes, rewinds repeat the real round 100%.
+- **29% hit nothing** (Chiraag 51%, Self-play A 35%, Ammar 14%); 34% were sure against every reply. With the right inputs 28%: the rules are wrong, not the inputs.
+- Against Chiraag 33 of 53 deaths came within 45 ticks of a slash that hit nothing.
+- **"Swing back at a dash"** takes every dash for a dash-slash. True for Ammar (2 of 170 miss); Chiraag (42 of 49) and Self-play A (79 of 113) dash on, and a dasher cannot be hit.
+- **A press that fails is remembered by the game for .35 s** and swings by itself later: 47 of 48 such swings hit nothing. Fixed with `now` (press only when it goes off at once): against Ammar 45 -> 5 slashes into nothing.
+
+**Two new inputs (`--ready-inputs`, needs `--true-inputs`):** "a slash pressed now goes off now" and "a throw let go now flies". New to the net: the slash cooldown blocks throwing too. They sit where "fell" and "aimed" of three looks ago were (`features.READY_AT`), so the input width stays. Against the simulator's own state on 55,841 ticks: 1.1% of decisions wrong, one decision early or late at the end of the cooldown (falling not counted). Training and match bot: 23,862 decisions, 0 of 2,561 inputs differ. The nets rarely press too early (4% of their slashes fire without the button down).

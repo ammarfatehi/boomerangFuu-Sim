@@ -16,7 +16,7 @@ import math
 
 import numpy as np
 
-from allen_bot.aimbot import B_VEL, N_DISC, N_ENEMY, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF, V2_ENEMY_W
+from allen_bot.aimbot import B_VEL, N_DISC, N_ENEMY, P_VEL, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF, V2_ENEMY_W
 from allen_bot.dashpath import Dashes
 from allen_bot.recall import pull
 from allen_bot.physics import (DISC_BASE_SPEED_LIMIT, DISC_BASE_THROW_FORCE, DISC_CAST_R, DISC_DM, DISC_DROP_SPD, 
@@ -28,6 +28,7 @@ THROW_S, FULL_CHARGE_S = 0.45, 0.15
 FAST = 0.96 * DISC_BASE_SPEED_LIMIT
 TURN_COS = math.cos(math.radians(20))
 PARRY_REACH = 5.0
+CLASH_REACH = 5.0  # units between two players whose swings met (seen: up to 3.1)
 KICK = DISC_BASE_THROW_FORCE / DISC_MASS * DT  # units/s a tick at full force
 DZ = 0.5 / WORLD_SCALE  # a disc flies that much above its owner's middle
 CATCH_R = 2.1755 / WORLD_SCALE
@@ -41,6 +42,9 @@ class ObsFix:
 
     def __init__(self, n: int, dt: float) -> None:
         self.M, self.ticks = int(n), float(dt) * 60.0
+        self.traj = None  # the discs followed in this decision: (rows, slots, where after each tick)
+        if self.ticks < 1.5:  # one look a tick: nothing is seen late
+            self.PARRY, self.CATCH = 0.785 / 0.66, 0.10 / 0.66
         M = self.M
         self.tag = np.full((M, N_DISC), -9.0, np.float32)
         self.own = np.full((M, N_DISC), -9, np.int64)
@@ -57,11 +61,13 @@ class ObsFix:
         self.pull, self.pull_ok = np.zeros((M, 6), np.float32), np.zeros((M, 6), bool)
         self.dashes = Dashes(M, self.ticks)
         self.parried = np.zeros((M, 6), bool)  # by player id, this decision: a parry or a clash
+        self.since = np.full((M, 6), 99.0, np.float32)  # ticks since then
 
     def reset(self, m: np.ndarray | slice) -> None:
         self.tag[m], self.own[m] = -9.0, -9
         self.loose[m] = self.was_dropped[m] = False
         self.stun[m] = self.parried[m] = False
+        self.since[m] = 99.0
         self.recall[m] = 0.0
         self.dashes.reset(m)
 
@@ -117,8 +123,7 @@ class ObsFix:
         hit = np.where(parry, 1.0, np.where(known, self.hit[rows, j] + self.ticks, 99.0))
         aim = np.where(parry, 1.0, np.where(known & (self.aim[rows, j] == 1.0), 1.0, np.clip(2.0 * (np.sqrt(np.maximum(top / DISC_BASE_SPEED_LIMIT, 1.0)) - 1.0), 0.0, 0.999)))
         aim = np.where(dropped, 0.0, aim)
-        clash = slash & stun & ~self.stun & (slash.sum(-1, keepdims=True) > 1)
-        self.parried |= clash
+        self.parried |= self._clash(raw, e, pos, slash & stun, r, me, mi, si, pid, alive)
         self.stun = np.where(alive[:, None], stun, self.stun)
 
         start = back & (phase != BACK)
@@ -140,6 +145,31 @@ class ObsFix:
         d[:, :, 8] = np.where(lo, -1.0, d[:, :, 8])
         d[:, :, 9] = np.where(lo, 0.0, d[:, :, 9])
         d[:, :, 10] = np.where(lo, 1.0, d[:, :, 10])
+        return out
+
+    def _clash(self, raw, e, pos, both, r, me, mi, si, pid, alive) -> np.ndarray:
+        """Two swings that meet: both armed, both stunned, thrown straight apart at the same speed. (The slashing flag stays on after it, and a
+        dash into a swinging player or an empty-handed swing stuns too, but only the one that is hit.)"""
+        vel, armed = np.zeros((self.M, 6, 2), np.float32), np.zeros((self.M, 6), bool)
+        vel[r, me], armed[r, me] = raw[:, 2:4] * P_VEL, raw[:, 6] > 0.5
+        vel[mi, pid], armed[mi, pid] = e[mi, si, 2:4] * P_VEL, e[mi, si, 7] > 0.5
+        self.since = self.since + self.ticks
+        both = both & armed
+        out = np.zeros((self.M, 6), bool)
+        for a in np.nonzero(both.sum(-1) > 1)[0]:
+            w = np.nonzero(both[a])[0]
+            for x, i in enumerate(w):
+                for j in w[x + 1:]:
+                    u = pos[a, i] - pos[a, j]
+                    n = float(np.linalg.norm(u))
+                    if n > CLASH_REACH or self.since[a, i] < 30 or self.since[a, j] < 30:  # the next swing comes .79 s after a clash at the earliest
+                        continue
+                    vi, vj = vel[a, i], vel[a, j]
+                    s = float(vi @ u) / max(n, 1e-6)
+                    out[a, i] |= (hit := s > 1.0 and np.linalg.norm(vi + vj) < 0.15 * s + 0.1 and s > 0.97 * np.linalg.norm(vi))
+                    out[a, j] |= hit
+        self.since = np.where(out | self.parried, 0.0, self.since)
+        self.since[~alive] = 99.0
         return out
 
     def _see_age(self, d, v, spd, phase, age, top, here, own, pos, wh, steady) -> None:

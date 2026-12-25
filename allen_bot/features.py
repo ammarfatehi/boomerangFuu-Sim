@@ -46,11 +46,13 @@ FRAME_STACK = 4
 DASH_CD_S = 0.55
 DASH_DUR_S = 0.20
 SLASH_CD_S = 0.66
+READY_S = {1: 0.012, 2: 0.001}  # D150: our cooldown timer from which the attack is back, by ticks per look (fitted: .3% / 1.1% of looks wrong)
 SLASH_DUR_S = 0.20
 MAX_ROUND_S = 75.0
 MELEE_LUNGE_RANGE = 4.5
 
 SELF_RAW_W = 13
+READY_AT = (3 * SELF_RAW_W + 12, 3 * SELF_RAW_W + 7)  # D150: can slash now, can throw now, where "fell" and "aimed" three looks ago were (D147: hardly used)
 ENV_RAW_W = 36
 SELF_ENG_W = 14
 SELF_ENV_DIM = FRAME_STACK * SELF_RAW_W + ENV_RAW_W + SELF_ENG_W + SELF_PHYS_W  # 52 + 36 + 14 + 4 = 106
@@ -108,7 +110,7 @@ def oob_side_277(obs: np.ndarray) -> np.ndarray:
 class FeatureExtractor:
     """Stateful vectorized numpy feature extractor (M agents, works for M=1 in submission too)."""
 
-    def __init__(self, num_agents: int = 1, frame_stack: int = FRAME_STACK, frame_skip: int = 2, oob: bool = False, fix: bool = False) -> None:
+    def __init__(self, num_agents: int = 1, frame_stack: int = FRAME_STACK, frame_skip: int = 2, oob: bool = False, fix: bool = False, ready: bool = False) -> None:
         if frame_stack != FRAME_STACK:
             raise ValueError(f"FeatureExtractor expects frame_stack={FRAME_STACK}, got {frame_stack}")
         self.M = int(num_agents)
@@ -120,6 +122,10 @@ class FeatureExtractor:
         if fix:  # D148: discs, cooldowns and predictions put right (inputfix.py)
             from allen_bot.inputfix import ObsFix
             self.fix = ObsFix(self.M, self.dt_dec)
+        self.ready = bool(ready)  # D150: write can_slash / can_throw into the inputs
+        if ready and not fix:
+            raise ValueError("ready inputs need the right cooldowns: fix=True")
+        self.can_slash = self.can_throw = None
         self.raw = None  # the raw obs the inputs were made from (with fix: the corrected one); the recall inputs read it too
         self.reset_all()
 
@@ -131,6 +137,7 @@ class FeatureExtractor:
         self.self_hist = np.zeros((M, FRAME_STACK, SELF_RAW_W), dtype=np.float32)
         self.self_dash_cd = np.zeros(M, dtype=np.float32)
         self.self_slash_cd = np.zeros(M, dtype=np.float32)
+        self.was_over = np.ones(M, dtype=bool)
         self.self_dash_elap = np.zeros(M, dtype=np.float32)
         self.self_slash_elap = np.zeros(M, dtype=np.float32)
         self.self_unarmed_t = np.zeros(M, dtype=np.float32)
@@ -172,6 +179,7 @@ class FeatureExtractor:
         self.self_hist[m] = 0.0
         self.self_dash_cd[m] = 0.0
         self.self_slash_cd[m] = 0.0
+        self.was_over[m] = True
         self.self_dash_elap[m] = 0.0
         self.self_slash_elap[m] = 0.0
         self.self_unarmed_t[m] = 0.0
@@ -350,6 +358,19 @@ class FeatureExtractor:
             self.prev_self_dash[cont] = dashing
             self.prev_self_slash[cont] = slashing
 
+        if fix is not None:
+            # D150: does a press fire now? The slash cooldown also blocks a throw (sim.rs can_throw_now: attacks_left); a press that
+            # fails is remembered by the game for .35 s and fires by itself then.
+            over = self.self_slash_cd * SLASH_CD_S <= READY_S[1 if self.dt_dec < 0.02 else 2]
+            if self.dt_dec < 0.02:  # one look a tick: the attack is back the tick after the timer runs out
+                over, self.was_over = over & self.was_over, over
+            free = alive & over & (me[:, 11] < 0.5) & (me[:, 12] < 0.5)
+            self.can_slash = free & (me[:, 7] < 0.5)  # empty-handed too: the shove
+            self.can_throw = free & (me[:, 6] > 0.5) & ~(recall.dead if recall is not None else np.zeros(M, bool))
+            if self.ready:
+                self.self_hist_out = self.self_hist.reshape(M, -1).copy()
+                self.self_hist_out[:, READY_AT[0]], self.self_hist_out[:, READY_AT[1]] = self.can_slash, self.can_throw
+
         zone_dr = np.clip((self.prev_zone_r - zone_r) * 100.0, -1.0, 1.0)
         self.prev_zone_r = np.where(alive, zone_r, self.prev_zone_r)
 
@@ -384,7 +405,7 @@ class FeatureExtractor:
 
         self_env_out = np.concatenate(
             [
-                self.self_hist.reshape(M, -1),
+                self.self_hist_out if self.ready else self.self_hist.reshape(M, -1),
                 rays,
                 zone_r[:, None],
                 zone_c,
@@ -590,6 +611,7 @@ class FeatureExtractor:
                     owner = (d_has_o, d_opos, p_vel[dm, d_oid], fix.dashes.path[dm, d_oid], p_left[dm, d_oid])
                     pf, traj = rollout_steered(d_wpos, d_wvel, d_wacc, fix.phase[dm, dk], fix.age[dm, dk], fix.top[dm, dk], owner, d_tgt,
                                          w_arg, rows=aid_arg, recall=fix.recall[dm, d_oid], return_traj=True)
+                    fix.traj = dm, dk, traj
                     # who dashes into their own disc is thrown back by it
                     q = np.nonzero(d_has_o & (p_left[dm, d_oid] > 0) & (fix.phase[dm, dk] != 1) & (fix.aim[dm, dk] > 0.15))[0]
                     if q.size:

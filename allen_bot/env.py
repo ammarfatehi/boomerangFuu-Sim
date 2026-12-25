@@ -102,6 +102,7 @@ class AllenVecEnv:
         menu: bool = False,
         opp_label: bool = False,
         true_inputs: bool = False,
+        ready_inputs: bool = False,  # D150: does a slash / a throw pressed now go off at once (with true_inputs)
     ) -> None:
         self.active_players = int(active_players)
         self.opp_label = bool(opp_label)  # D97 experiment: tell the net which pool member it plays
@@ -133,7 +134,7 @@ class AllenVecEnv:
             raise ValueError("use_features=True requires obs_version=2")
         self.N, self.L = num_envs, learner_seats
         self.num_agents = num_envs * learner_seats
-        self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats, fix=true_inputs) if self.use_features else None
+        self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats, fix=true_inputs, ready=ready_inputs) if self.use_features else None
         if true_inputs and (not self.use_features or memory or mid_starts > 0 or reverse > 0):
             raise ValueError("true_inputs needs the feature inputs, and does not go with memory, mid-round or reverse starts")
         self.live = None

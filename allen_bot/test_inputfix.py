@@ -66,6 +66,28 @@ def test_slash_cooldown(played):
         assert (np.abs(x[:, 0] - x[:, 1]) > 0.05).mean() < 0.06
 
 
+@pytest.mark.parametrize("what,counts", [("clash", True), ("stunned before it", True), ("dash hits me", False), ("empty-handed swing", False), ("same clash, next look", False)])
+def test_what_is_a_clash(what, counts):
+    """D149: two armed swings that meet throw both straight apart at the same speed; everything else that stuns a swinging player is none."""
+    from allen_bot.aimbot import P_VEL, V2_ENEMY_OFF
+    from allen_bot.inputfix import ObsFix
+    f, wh, on = ObsFix(1, 1 / 60), np.array([[32.0, 32.0]], np.float32), np.ones(1, bool)
+
+    def look(v_me, v_foe, stun_me, stun_foe, foe_armed=True):
+        o = np.zeros((1, 269), np.float32)
+        o[0, 2], o[0, 6], o[0, 10], o[0, 11] = v_me / P_VEL, 1, 1, stun_me
+        e = o[0, V2_ENEMY_OFF:]
+        e[0], e[2], e[4], e[7], e[11], e[12], e[14] = 2 / 32, v_foe / P_VEL, 1, foe_armed, 1, stun_foe, 1
+        f.update(o, wh, on)
+        return f.parried[0, :2].tolist()
+
+    look(20, -20, what == "stunned before it", 0)
+    got = look(*{"dash hits me": (-15, 6, 1, 0), "empty-handed swing": (-3, 3, 1, 1, False)}.get(what, (-3, 3, 1, 1)))
+    if what == "same clash, next look":
+        got = look(-6, 6, 1, 1)
+    assert got == [counts, counts]
+
+
 def test_disarmed_disc_is_nobodys(played):
     n = 0
     for rows in played:
@@ -110,17 +132,50 @@ def test_reset_and_recall():
     assert np.allclose(fe.fix.recall[[0, 1], [0, 3]], [0.4, 0.7])
 
 
+def test_ready_inputs():
+    """D150: "a slash / a throw pressed now goes off at once" against what the simulator would do."""
+    from bfu_sim.env import BoomerangFuEnv
+    from allen_bot.features import READY_AT
+    said, true = [], []
+    for k in range(16):
+        arena = ("rooms", "square", "temple", "maze")[k % 4]
+        e = BoomerangFuEnv(arena_id=arena, active_players=2, powerups_enabled=False, combat_delay_at_start_s=1.2)
+        e.reset(seed=300 + k, options={"arena_id": arena, "active_players": 2, "powerups_enabled": False})
+        mi, bots, held, rows = e.get_map_info(), [Wild(k, True), Wild(k + 50, True)], False, []
+        fe, rec, wh = FeatureExtractor(1, oob=True, fix=True, ready=True), RecallTracker(1, 1 / 30), np.array([mi["size"]], np.float32)
+        for t in range(700):
+            if len(e.agents) < 2:
+                break
+            ob, p = e.get_observations_version(2), e._sim.get_player_state(0)
+            free = ob["player_0"][11] < 0.5 and ob["player_0"][12] < 0.5  # neither stunned nor falling
+            rows.append((free and not p["is_aiming"] and (p["attacks_left"] > 0 or (p["boomerangs_held"] == 0 and p["disarms_left"] > 0)),
+                         free and p["attacks_left"] > 0 and p["boomerangs_held"] > 0))
+            if t % 2 == 0:
+                raw = np.clip(adapt_obs_277(np.array(ob["player_0"], np.float32)), -10, 10)[None]
+                f = fe.transform(raw, wh, recall=rec, held=np.array([held]))[0]
+                said.append(f[list(READY_AT)])
+            act = [b.act(np.array(ob[f"player_{i}"], np.float32)) for i, b in enumerate(bots)]
+            held = act[0][2] > 0.5
+            e.step({f"player_{i}": a for i, a in enumerate(act)})
+        rows.append(rows[-1])
+        true += [np.maximum(rows[i], rows[i + 1]) for i in range(0, len(rows) - 1, 2)]
+    said, true = np.array(said[:len(true)]) > 0.5, np.array(true) > 0.5
+    assert 0.1 < true[:, 0].mean() < 0.95 and 0.02 < true[:, 1].mean() < 0.95  # both happen
+    # left over (.4% / .3% in real duels): these two press at random and slash again while the flag of the last swing is still on
+    assert (said != true).mean(0).max() < 0.08
+
+
 def test_flag_travels_and_pool_refuses():
     import torch
     from allen_bot.env import AllenVecEnv
-    from allen_bot.policy import AllenPolicy, arch_from_state_dict, ckpt_has_true
+    from allen_bot.policy import AllenPolicy, arch_from_state_dict, ckpt_has_ready, ckpt_has_true
     from allen_bot.snapshot import SnapshotPool
     env = AllenVecEnv(num_envs=2, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True,
-                      path_feats=True, recall_feats=True, menu=True, true_inputs=True)
-    assert env.fe.fix is not None
-    p = AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, true=True)
+                      path_feats=True, recall_feats=True, menu=True, true_inputs=True, ready_inputs=True)
+    assert env.fe.fix is not None and env.fe.ready
+    p = AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, true=True, ready=True)
     sd = p.actor_state_dict()
-    assert ckpt_has_true(sd) and arch_from_state_dict(sd)["true"]
+    assert ckpt_has_true(sd) and arch_from_state_dict(sd)["true"] and ckpt_has_ready(sd) and arch_from_state_dict(sd)["ready"]
     assert AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True).true
     with pytest.raises(NotImplementedError):
         SnapshotPool(None, "cpu").add_net(p)

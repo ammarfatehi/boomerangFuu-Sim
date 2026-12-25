@@ -170,6 +170,11 @@ def ckpt_has_true(sd: dict) -> bool:
     return "actor_enc.true_inputs" in sd
 
 
+def ckpt_has_ready(sd: dict) -> bool:
+    """D150: is it told whether a slash / a throw pressed now goes off at once (features.READY_AT)?"""
+    return "actor_enc.ready_inputs" in sd
+
+
 def ckpt_has_path(sd_or_path) -> bool:
     """D58: does this checkpoint take the route-to-zone vector (trunk input 4 wider than a grid net)?"""
     sd = torch.load(sd_or_path, map_location="cpu", weights_only=True) if isinstance(sd_or_path, str) else sd_or_path
@@ -216,6 +221,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "menu": prefix + "menu" in sd,
         "rel": prefix + "rel" in sd,
         "true": prefix + "true_inputs" in sd,
+        "ready": prefix + "ready_inputs" in sd,
     }
 
 
@@ -557,14 +563,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true)}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -577,6 +583,11 @@ class AllenPolicy(nn.Module):
         self.true = bool(true)
         if true:  # D148: trained on the corrected inputs (inputfix.py); the buffer is how a checkpoint and the match bot know
             self.actor_enc.register_buffer("true_inputs", torch.tensor(1.0))
+        self.ready = bool(ready)
+        if ready:  # D150
+            if not true:
+                raise ValueError("--ready-inputs needs --true-inputs: they come from the right cooldowns")
+            self.actor_enc.register_buffer("ready_inputs", torch.tensor(1.0))
         if norm:  # D116, actor only; the buffer is how a checkpoint says so
             self.actor_enc.register_buffer("trunk_norm", torch.tensor(1.0))
             for m in self.actor_enc.trunk:

@@ -266,7 +266,7 @@ class Dashes:
         pos, vel, face = pos.astype(np.float32), vel.astype(np.float32), _unit(face.astype(np.float32))
         dashing = dashing & here
         first = dashing & ~self.dash
-        start = np.full((M, 6), (T - 0.5) * DT, np.float32)
+        start = np.full((M, 6), (T - 0.5 * (T > 1)) * DT, np.float32)
         if T == 2:  # begun one tick ago or two (mine too: the menu turns first)? the first tick of a dash goes .55 units further than a walk
             gone, was = ((pos - self.pos) * face).sum(-1), (self.vel * face).sum(-1)
             start = np.where(self.seen & (gone > 0.82 + was * 1.6 * DT), 2 * DT, np.where(self.seen, DT, start)).astype(np.float32)
