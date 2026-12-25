@@ -15,11 +15,11 @@ D, O = DISC_SLICE_START, OPP_SLICE_START
 class Wild:
     """Runs at the enemy, throws and slashes at random: plenty of parries, catches and disarms."""
 
-    def __init__(self, seed: int) -> None:
-        self.r, self.hold = np.random.default_rng(seed), 0
+    def __init__(self, seed: int, apart: bool = False) -> None:  # apart: circles the enemy instead, so discs fly longer
+        self.r, self.hold, self.apart = np.random.default_rng(seed), 0, apart
 
     def act(self, o: np.ndarray) -> np.ndarray:
-        d = o[15:17]
+        d = np.array([-o[16], o[15]]) if self.apart else o[15:17]
         self.hold = self.hold - 1 if self.hold > 0 else 6 * (self.r.random() < 0.05)
         return np.array([*(d / max(np.linalg.norm(d), 1e-5)), self.hold > 1, self.r.random() < 0.01, self.r.random() < 0.06], np.float32)
 
@@ -124,3 +124,118 @@ def test_flag_travels_and_pool_refuses():
     assert AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True).true
     with pytest.raises(NotImplementedError):
         SnapshotPool(None, "cpu").add_net(p)
+
+
+# --- the map as it is now, and where dashes and discs go
+def _info(arena):
+    from bfu_sim.env import BoomerangFuEnv
+    e = BoomerangFuEnv(arena_id=arena, active_players=2, powerups_enabled=False)
+    e.reset(seed=1)
+    return e.get_map_info()
+
+
+def _cast(lm, row, a, b, r=0.0):
+    a, b = np.asarray(a, np.float32), np.asarray(b, np.float32)
+    n = np.linalg.norm(b - a)
+    d = (b - a) / n
+    hit, dist, *_ = lm.cast(np.array([row]), a[:1], a[1:], d[:1], d[1:], np.array([n], np.float32), r)
+    return bool(hit[0]), float(dist[0])
+
+
+def test_live_map_gates_and_pots():
+    from allen_bot.livemap import LiveMap
+    infos = [_info("square"), _info("enclosed")]
+    lm = LiveMap(infos, 3)
+    ai, mw, pb = np.array([0, 0, 1]), np.zeros((3, lm.n_mw, 2), np.float32), np.zeros((3, lm.n_pr), np.float32)
+    mw[:] = lm.home[ai]
+    mw[1, 0] += (500.0, 0.0)  # row 1: this gate is somewhere else
+    lm.sync(ai, mw, pb)
+    g = lm.home[0, 0]
+    ray = (g + (-3.0, 0.0), g + (0.0, 0.0))
+    a, b = _cast(lm, 0, *ray), _cast(lm, 1, *ray)
+    assert a[0] and (not b[0] or b[1] > a[1] + 0.05)
+    c = infos[1]["breakable_props"][0]["shape"]
+    pot = ((c["cx"] - 1.0, c["cy"]), (c["cx"], c["cy"]))
+    hit, dist = _cast(lm, 2, *pot)
+    assert hit and abs(dist - (1.0 - c["radius"])) < 0.02
+    pb[2, 0] = 1.0
+    lm.sync(ai, mw, pb)
+    assert not _cast(lm, 2, *pot)[0]
+    lm.sync(ai, mw, np.zeros_like(pb))  # a new round: it is back
+    assert _cast(lm, 2, *pot)[0]
+
+
+def test_portal():
+    from allen_bot.livemap import LiveMap
+    mi = _info("maze")
+    lm = LiveMap([mi], 1).sync(np.zeros(1, int), LiveMap([mi], 1).home[:1], np.zeros((1, 1)))
+    t = mi["teleportals"][0]
+    c = np.array([[t["shape"]["cx"], t["shape"]["cy"]]], np.float32)
+    back = mi["teleportals"][t["exit"]]
+    up = np.array([[back["exit_up_x"], back["exit_up_y"]]], np.float32)  # out of this portal
+    hit, out = lm.through_portal(np.zeros(1, int), c + 2.0 * up, c, 0.3, 0.3)
+    assert hit[0] and np.linalg.norm(out[0] - (t["exit_x"], t["exit_y"])) < 1.0
+    assert not lm.through_portal(np.zeros(1, int), c + 3.0 * up, c + 2.0 * up, 0.3, 0.3)[0][0]
+
+
+@pytest.fixture(scope="module")
+def checked():
+    """36 rounds of two wild bots through the corrected inputs on the live map: how far off dashes and disc paths are, in units."""
+    from allen_bot.livemap import LiveMap
+    from bfu_sim.env import BoomerangFuEnv
+    dash, disc = [], []
+    for k in range(36):
+        arena = ("rooms", "square", "pinball", "maze", "enclosed", "temple")[k % 6]
+        e = BoomerangFuEnv(arena_id=arena, active_players=2, powerups_enabled=False, combat_delay_at_start_s=1.2)
+        e.reset(seed=900 + k, options={"arena_id": arena, "active_players": 2, "powerups_enabled": False})
+        mi = e.get_map_info()
+        bots, fe, lm, wh = [Wild(k, k >= 12), Wild(k + 50, k >= 12)], FeatureExtractor(1, oob=True, fix=True), LiveMap([mi], 1), np.array([mi["size"]], np.float32)
+        ids, S, F = [m["wall_index"] for m in mi.get("moving_walls", [])], [], {}
+        for t in range(700):
+            if len(e.agents) < 2:
+                break
+            ob, ms = e.get_observations_version(2), e.get_map_state(mi)
+            S.append(e.get_snapshot())
+            if t % 2 == 0:
+                mw, pb = lm.home[:1].copy(), np.array([[p["id"] in ms["broken_prop_ids"] for p in mi.get("breakable_props", [])] + [False] * lm.n_pr])[:, :lm.n_pr]
+                for m in ms["moving_walls"]:
+                    mw[0, ids.index(m["wall_index"])] = m["x"], m["y"]
+                raw = np.clip(adapt_obs_277(np.array(ob["player_0"], np.float32)), -10, 10)[None]
+                F[t] = fe.transform(raw, wh, arena_walls=lm.sync(np.zeros(1, int), mw, pb), arena_indices=np.zeros(1, int),
+                                    arena_centers=np.array([mi["center"]], np.float32))[0].copy()
+            e.step({f"player_{i}": b.act(np.array(ob[f"player_{i}"], np.float32)) for i, b in enumerate(bots)})
+        for t, f in F.items():
+            me, he = S[t]["players"][:2]
+            if not (me["alive"] and he["alive"]):
+                continue
+            at = np.array([me["x"], me["y"]])
+            for who, o in ((0, 102), (1, O + 38)):
+                run = [s["players"] for s in S[t:]]
+                n = next((i for i, p in enumerate(run) if not p[who]["dashing"]), None)
+                if not n or not run[n][who]["alive"] or any(p[who]["slashing"] or p[j]["stunned"] for p in run[:n + 1] for j in (0, 1)):
+                    continue
+                dash.append(np.linalg.norm(at + f[o:o + 2] * wh[0] - (run[n][who]["x"], run[n][who]["y"])))
+            for s in range(12):
+                g = f[D + s * DISC_FEAT_DIM:D + (s + 1) * DISC_FEAT_DIM]
+                if g[6] < 0.5 or g[14] < 0.5:
+                    continue
+                p = at + g[:2] * wh[0]
+                b = min(S[t]["boomerangs"], key=lambda b: np.hypot(b["x"] - p[0], b["y"] - p[1]))
+                n = int(round(g[29] * 30))
+                path = [next((x for x in S[t + i]["boomerangs"] if x["id"] == b["id"]), None) if t + i < len(S) else None for i in range(n + 1)]
+                w = b["owner_id"]
+                if n == 0 or any(x is None or x["just_deflected"] for x in path) or any(
+                        S[t + i]["players"][w]["retrieving"] or (S[t + i]["players"][w]["dashing"] and not S[t]["players"][w]["dashing"]) for i in range(n + 1)):
+                    continue  # met something, or its owner did something new
+                disc.append(np.linalg.norm(at + g[35:37] * wh[0] - (path[n]["x"], path[n]["y"])))
+    return np.array(dash), np.array(disc)
+
+
+def test_dash_landing(checked):
+    d = checked[0]
+    assert len(d) > 200 and np.median(d) < 0.15 and (d > 1.0).mean() < 0.08, (len(d), np.median(d), (d > 1.0).mean())
+
+
+def test_disc_path(checked):
+    d = checked[1]
+    assert len(d) > 200 and np.median(d) < 0.3 and (d > 1.0).mean() < 0.12, (len(d), np.median(d), (d > 1.0).mean())

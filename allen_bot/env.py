@@ -136,6 +136,10 @@ class AllenVecEnv:
         self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats, fix=true_inputs) if self.use_features else None
         if true_inputs and (not self.use_features or memory or mid_starts > 0 or reverse > 0):
             raise ValueError("true_inputs needs the feature inputs, and does not go with memory, mid-round or reverse starts")
+        self.live = None
+        if true_inputs and self.fe is not None:
+            from allen_bot.livemap import LiveMap
+            self.live = LiveMap(self.arena_infos, self.num_agents)
         self.obs_dim = self.fe.total_dim if self.fe is not None else self.raw_obs_dim
         self.mapgrid = None
         if grid_feats:  # D51: egocentric near/far grids appended after the OOB tail
@@ -368,13 +372,17 @@ class AllenVecEnv:
         wh_rep = self.arena_wh[ai_rep]
         c_rep = self.arena_centers[ai_rep]
         raw = self.obs[:, : self.L].reshape(-1, self.raw_obs_dim)
+        walls, w_idx = self.arena_walls, ai_rep
+        if self.live is not None:  # D148: the map as it is now
+            mw, _, pb = (np.repeat(np.asarray(x), self.L, axis=0) for x in self.vec.get_map_dynamic())
+            walls, w_idx = self.live.sync(ai_rep, mw, pb), np.arange(len(ai_rep))
         self._feat_obs = self.fe.transform(
             raw,
             wh_rep,
             alive_mask=self.alive.reshape(-1),
             reset_mask=reset_mask,
-            arena_walls=self.arena_walls,
-            arena_indices=ai_rep,
+            arena_walls=walls,
+            arena_indices=w_idx,
             arena_centers=c_rep,
             oob_side=self.oob_side[:, : self.L].reshape(-1, self.oob_side.shape[-1]),
         )
@@ -395,7 +403,7 @@ class AllenVecEnv:
         if self.rec is not None:
             if reset_mask is not None:
                 self.rec.reset(reset_mask)
-            self._feat_obs = np.concatenate([self._feat_obs, self.rec.update(self.fe.raw, self.throw_held, wh_rep, self.alive.reshape(-1))], -1)
+            self._feat_obs = np.concatenate([self._feat_obs, self.rec.update(self.fe.raw, self.throw_held, wh_rep, self.alive.reshape(-1), fix=self.fe.fix)], -1)
             if self.fe.fix is not None:
                 self.fe.fix.note_recall(self.rec)
         return self._feat_obs

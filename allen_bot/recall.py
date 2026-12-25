@@ -24,6 +24,7 @@ REC_W = REC_ME + N_ENEMY * REC_OPP + N_DISC * REC_DISC
 RAMP_S = 4.0  # config.rs default_retrieve_charge_dur
 DRAG = 11.0  # constants.movement.drag: nobody walking = only drag slows them, by the same factor every tick
 COAST_U = 0.2  # units/s off that
+SEE, SURE_S = 0.08, 0.36  # a pull this strong is one; after this long it must show
 
 
 def split_rec(obs_dim: int) -> tuple[int, bool]:
@@ -46,6 +47,7 @@ class RecallTracker:
         self.was = np.zeros((self.M, 2), bool)
         self.aimed = np.zeros(self.M, bool)  # this hold has charged a disc
         self.opp_t = np.zeros((self.M, 6), np.float32)  # by player id
+        self.no = np.zeros((self.M, 6), bool)  # D148: stands still, but its disc shows no pull
         self.opp_v = np.zeros((self.M, 6, 2), np.float32)
 
     def reset(self, mask: np.ndarray | None = None) -> None:
@@ -54,9 +56,10 @@ class RecallTracker:
         self.dead[m] = self.aimed[m] = False
         self.was[m] = False
         self.opp_t[m] = 0.0
+        self.no[m] = False
         self.opp_v[m] = 0.0
 
-    def update(self, raw: np.ndarray, held: np.ndarray, wh: np.ndarray, alive: np.ndarray | None = None) -> np.ndarray:
+    def update(self, raw: np.ndarray, held: np.ndarray, wh: np.ndarray, alive: np.ndarray | None = None, fix=None) -> np.ndarray:
         """Once per decision: raw obs (M, 269), was the button held during the last decision (M,), arena size (M, 2)."""
         M, dt = self.M, self.dt
         live = np.ones(M, bool) if alive is None else np.asarray(alive, bool)
@@ -88,6 +91,13 @@ class RecallTracker:
         still = np.where(e[:, :, 11] > 0.5, self.opp_t[rows, pid] > 0, still)  # a slash neither starts nor ends one, but it shoves them
         r = ok & has_out & still & (e[:, :, 7] < 0.5) & (e[:, :, 10] < 0.5) & (e[:, :, 12] < 0.5) & (e[:, :, 13] < 0.5)  # not dashing, stunned, falling
         t = np.where(r, self.opp_t[rows, pid] + dt, 0.0).astype(np.float32)
+        if fix is not None:  # D148: the pull on its discs shows it, also while it is shoved, stunned or slashing
+            can, p = fix.pull_ok[rows, pid] & ok & has_out, fix.pull[rows, pid]
+            yes = can & (p > SEE)
+            no = r & (self.no[rows, pid] | (can & (p < 0.5 * SEE) & (t > SURE_S)))
+            r = (r & ~no) | yes
+            t = np.where(yes, np.maximum(RAMP_S * (1.0 - np.clip(0.8 - p, 0.0, 1.0) ** 0.25), dt), np.where(r, t, 0.0)).astype(np.float32)
+            self.no[rows, pid] = no & ok & ~yes
         new = np.zeros((M, 6), np.float32)
         mi, si = np.nonzero(ok)
         new[mi, pid[mi, si]] = t[mi, si]

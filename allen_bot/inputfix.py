@@ -17,16 +17,22 @@ import math
 import numpy as np
 
 from allen_bot.aimbot import B_VEL, N_DISC, N_ENEMY, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF, V2_ENEMY_W
+from allen_bot.dashpath import Dashes
 from allen_bot.recall import pull
-from allen_bot.physics import (DISC_BASE_SPEED_LIMIT, DISC_BASE_THROW_FORCE, DISC_CAST_R, DISC_DM, DISC_DROP_SPD, DISC_HIT_MARGIN,
-                               DISC_HORIZON_TICKS, DISC_MASS, DISC_PHYS_W, DISC_RESTITUTION, DISC_WALL_STALL_EPS, DT, FREE_LERP_T,
-                               INTERACTIVE_DAMP_SPD, _batch_circle_cast, _segment_closest_approach)
+from allen_bot.physics import (DISC_BASE_SPEED_LIMIT, DISC_BASE_THROW_FORCE, DISC_CAST_R, DISC_DM, DISC_DROP_SPD, 
+                               DISC_HORIZON_TICKS, DISC_LETHAL_R, DISC_MASS, DISC_PHYS_W, DISC_RESTITUTION, DISC_WALL_STALL_EPS, DT, FREE_LERP_T,
+                               INTERACTIVE_DAMP_SPD, WORLD_SCALE, _batch_circle_cast, _segment_closest_approach)
 
 PARRY_CD_S, CATCH_CD_S = 0.77, 0.09  # .79 and .10, seen on average half a decision later
 THROW_S, FULL_CHARGE_S = 0.45, 0.15
 FAST = 0.96 * DISC_BASE_SPEED_LIMIT
 TURN_COS = math.cos(math.radians(20))
 PARRY_REACH = 5.0
+KICK = DISC_BASE_THROW_FORCE / DISC_MASS * DT  # units/s a tick at full force
+DZ = 0.5 / WORLD_SCALE  # a disc flies that much above its owner's middle
+CATCH_R = 2.1755 / WORLD_SCALE
+PORTAL_R = 0.7125 / WORLD_SCALE
+RELIFT_SPD = 22.5 / WORLD_SCALE
 FREE, THROWN, BACK = 0, 1, 2
 
 
@@ -46,6 +52,8 @@ class ObsFix:
         self.was_dropped = np.zeros((M, N_DISC), bool)
         self.stun = np.zeros((M, 6), bool)
         self.recall = np.zeros((M, 6), np.float32)  # by player id: seconds of recalling, as of the last decision (note_recall)
+        self.pull, self.pull_ok = np.zeros((M, 6), np.float32), np.zeros((M, 6), bool)
+        self.dashes = Dashes(M, self.ticks)
         self.parried = np.zeros((M, 6), bool)  # by player id, this decision: a parry or a clash
 
     def reset(self, m: np.ndarray | slice) -> None:
@@ -53,6 +61,7 @@ class ObsFix:
         self.loose[m] = self.was_dropped[m] = False
         self.stun[m] = self.parried[m] = False
         self.recall[m] = 0.0
+        self.dashes.reset(m)
 
     def update(self, raw: np.ndarray, wh: np.ndarray, alive: np.ndarray) -> np.ndarray:
         """Raw obs (M, 269) -> the same with the discs put right. Once per decision."""
@@ -106,7 +115,8 @@ class ObsFix:
 
         start = back & (phase != BACK)
         age = np.where(start, np.where(phase == THROWN, np.clip(age - self.turn_tick(top), 0.0, self.ticks), 99.0), age)
-        phase = np.where(back, BACK, np.where(phase == BACK, FREE, phase))  # back and then not: it met a wall
+        met = ~back & (phase == BACK)  # back and then not: it met a wall
+        phase, age = np.where(back, BACK, np.where(met, FREE, phase)), np.where(met, 1.0, age)
         phase = np.where(loose | dropped | (own < 0), FREE, phase).astype(np.int8)
 
         L = alive & True
@@ -114,12 +124,44 @@ class ObsFix:
                         ("age", age), ("top", top), ("vel", v), ("was_dropped", dropped)):
             getattr(self, name)[L] = x[L]
 
+        self._see_pull(d, v, spd, phase, age, top, here & ~loose, own, pos, wh, dropped, known & ~parry & ~turned)
+
         lo = loose & here
         d[:, :, 7] = np.where(lo, 0.5, d[:, :, 7])
         d[:, :, 8] = np.where(lo, -1.0, d[:, :, 8])
         d[:, :, 9] = np.where(lo, 0.0, d[:, :, 9])
         d[:, :, 10] = np.where(lo, 1.0, d[:, :, 10])
         return out
+
+    def _see_pull(self, d, v, spd, phase, age, top, here, own, pos, wh, dropped, steady) -> None:
+        """A recall pulls every disc of its owner. What is left of a disc's acceleration once drag, thrust and the way home are taken off
+        shows it: pull_ok (M, 6) whether it can be told, pull (M, 6) its strength (0 .. .8), by player id."""
+        M, r = self.M, np.arange(self.M)[:, None]
+        o = np.clip(own, 0, 5)
+        a = v / DISC_DM - (v - d[:, :, 4:6] * B_VEL)  # what pushed it in the last tick
+        to = pos[r, o] - d[:, :, :2] * wh[:, None]
+        n = np.linalg.norm(to, axis=-1)
+        to = to / np.sqrt(n * n + DZ * DZ)[..., None]
+        u = v / np.maximum(spd, 1e-5)[..., None]
+        dur = self.throw_s(top) / DT
+        home = np.where(phase == BACK, KICK * (1.0 - np.cos(0.5 * np.pi * np.clip((age - 1.0) / dur, 0.0, 1.0))), 0.0)
+        along = (to * u).sum(-1)
+        side = to - along[..., None] * u
+        s = np.linalg.norm(side, axis=-1)
+        slow = spd < 0.97 * np.maximum(top, DISC_BASE_SPEED_LIMIT)  # at the speed limit only sideways shows
+        lat = np.clip((a * side).sum(-1) / np.maximum(s * s, 1e-3) - home, -5.0, 5.0)
+        straight = np.where(dropped, (a * to).sum(-1), (a * to).sum(-1) - home)
+        whole = dropped | ((phase == BACK) & slow) | ((phase == FREE) & (age > 10.0) & slow)
+        ok = here & (own >= 0) & (n < 1e3) & (n > 1.5) & steady & (whole | (s > 0.35))
+        got = np.where(whole, straight, lat) / KICK
+        weight = np.where(ok, np.where(whole, 2.0, s), 0.0)
+        self.pull, self.pull_ok = np.zeros((M, 6), np.float32), np.zeros((M, 6), bool)
+        for k in range(N_DISC):  # the disc that shows it best
+            m = np.nonzero(ok[:, k])[0]
+            if m.size:
+                best = np.array([(weight[i] * (own[i] == own[i, k])).max() for i in m])
+                m = m[weight[m, k] >= best]
+                self.pull[m, own[m, k]], self.pull_ok[m, own[m, k]] = got[m, k], True
 
     def note_recall(self, rec) -> None:
         """After RecallTracker.update: who is recalling, for the next decision's predictions."""
@@ -136,87 +178,109 @@ class ObsFix:
         return np.rint(cls.throw_s(top) / DT) + 1.0
 
 
-STEP, CHORD = 2, 2  # ticks: a wall check every step, or the way to the wall goes on behind it
+STEP = 2  # ticks: a wall check every step, or the way to the wall goes on behind it
+DROPPED = 3
+FREE_K = 1.0 - FREE_LERP_T  # the push of a free disc fades by this, twice a tick
 
 
-def rollout_steered(pos, vel, thrown, age, top, owner_pos, target, walls, arena_ids=None, H: int = DISC_HORIZON_TICKS, return_traj=False, recall=None):
-    """Discs that are thrown or on their way back: straight on under thrust until the throw time is over, then steering to the owner.
-    Same outputs as physics.rollout_discs. pos, vel, owner_pos, target (K, 2) in units; thrown (K,) bool; age (K,) ticks in that phase."""
+def rollout_steered(pos, vel, acc, phase, age, top, owner, target, walls, rows=None, recall=None, H: int = DISC_HORIZON_TICKS, return_traj=False):
+    """Where discs go in the next half second, as sim.rs moves them: thrown (straight on under thrust until the throw time is over), on their
+    way back (steering to the owner), free (after a parry or a wall on the way back); a recall pulls all of them.
+    Same outputs as physics.rollout_discs. pos, vel, acc (per tick), target (K, 2) in units; age (K,) ticks in that phase;
+    owner = (is there one (K,), where (K, 2), walking speed (K, 2), where a dash of his ends (K, 2), seconds until then (K,) or 0)."""
     K = len(pos)
     f = np.zeros((K, DISC_PHYS_W), np.float32)
     traj = np.zeros((K, H + 1, 2), np.float32) if return_traj else None
     if K == 0:
         return f, traj
-    pull_t = np.zeros(K, np.float32) if recall is None else recall.astype(np.float32).copy()  # seconds its owner has been recalling it; 0 = isn't
-    pulls = pull_t > 0
+    has, o_pos, o_vel, o_end, o_left = owner
     p, v = pos.astype(np.float32).copy(), vel.astype(np.float32).copy()
+    st = np.where((phase != FREE) & ~has, FREE, phase).astype(np.int8)
+    pull_t = np.zeros(K, np.float32) if recall is None else recall.astype(np.float32).copy()  # seconds its owner has been recalling; 0 = isn't
+    pulls = (pull_t > 0) & has
     dur = ObsFix.throw_s(top) / DT  # ticks
-    left = np.where(thrown, np.maximum(ObsFix.turn_tick(top) - age, 0.0), 0.0)  # ticks until it turns
-    t_back = np.where(thrown, 0.0, age).astype(np.float32)
+    left = np.where(st == THROWN, np.maximum(ObsFix.turn_tick(top) - age, 0.0), 0.0)  # ticks until it turns
+    t_back = np.where(st == BACK, age, 0.0).astype(np.float32)
     charge = (THROW_S - dur * DT) / FULL_CHARGE_S
-    kick = DISC_BASE_THROW_FORCE / DISC_MASS * DT
     cap = np.maximum(top, DISC_BASE_SPEED_LIMIT)
     s = np.linalg.norm(v, axis=-1)
     head = v / np.maximum(s, 1e-5)[:, None]
-    free, fs = np.zeros(K, bool), np.zeros(K, np.float32)
+    push = np.clip(((v / DISC_DM - (v - acc)) * head).sum(-1), 0.0, 2.0) * (st == FREE)  # a free disc's own push in the last tick
     miss = np.linalg.norm(p - target, axis=-1)
     t_ca, at = np.zeros(K, np.float32), p.copy()
     met, t_wall, post = np.zeros(K, bool), np.full(K, H * DT, np.float32), np.zeros(K, bool)
-    p0, dm = p.copy(), DISC_DM
+    caught, lock, portal = np.zeros(K, bool), np.zeros(K, np.int64), hasattr(walls, "through_portal")
     if traj is not None:
         traj[:, 0] = p
     for k in range(STEP, H + 1, STEP):
         before = p.copy()
         for q in range(STEP):
             n = k - STEP + q + 1  # this tick
-            going = thrown & (n <= left)
-            to = owner_pos - p
-            to /= np.maximum(np.linalg.norm(to, axis=-1, keepdims=True), 1e-5)
+            dash = o_left > 0
+            o_now = np.where(dash[:, None], o_pos + (o_end - o_pos) * np.minimum(n * DT / np.maximum(o_left, 1e-5), 1.0)[:, None],
+                             o_pos + o_vel * (np.where(pulls, 4.5 * (1.0 - 0.817 ** n), n) * DT)[:, None])  # who recalls slides to a stop
+            to = o_now - p
+            to = to / np.sqrt((to * to).sum(-1) + DZ * DZ)[:, None]
             u = v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-5)
-            push_out = kick * (1.0 + charge) * np.cos(0.5 * np.pi * np.minimum((age + n) / dur, 1.0))
-            push_back = kick * (1.0 - np.cos(0.5 * np.pi * np.minimum(t_back / dur, 1.0)))
-            fs = fs * (1.0 - FREE_LERP_T) ** 2
-            a = np.where(free[:, None], u * (fs / DISC_MASS * DT)[:, None], np.where(going[:, None], head * push_out[:, None], to * push_back[:, None]))
+            going, back = (st == THROWN) & (n <= left), st == BACK
+            turns = (st == THROWN) & ~going
+            push = np.where(st == FREE, push * FREE_K ** 2, 0.0)
+            a = head * (KICK * (1.0 + charge) * np.cos(0.5 * np.pi * np.minimum((age + n) / dur, 1.0)) * going)[:, None]
+            a += to * (KICK * (1.0 - np.cos(0.5 * np.pi * np.minimum(t_back / dur, 1.0))) * (back | turns))[:, None] + u * push[:, None]
             if pulls.any():
-                a = a + to * (kick * pull(pull_t) * pulls)[:, None]
+                a += to * (KICK * pull(pull_t) * pulls)[:, None]
                 pull_t = pull_t + DT
-            t_back = t_back + (~going)
-            v = (v + a) * dm
+            st = np.where(turns, BACK, st)
+            t_back = t_back + (st == BACK)
+            v = v + a
+            st = np.where((st == FREE) & (np.linalg.norm(v, axis=-1) < DISC_DROP_SPD), DROPPED, st)
+            v = v * DISC_DM
             s = np.linalg.norm(v, axis=-1)
+            st = np.where((st == DROPPED) & pulls & (pull_t > 0.1) & (s > RELIFT_SPD), BACK, st)
             v *= (np.minimum(s, cap) / np.maximum(s, 1e-5))[:, None]
-            p = p + v * DT
-        if k % CHORD == 0 or k >= H:
-            c = p - p0
-            n = np.linalg.norm(c, axis=-1)
-            c = c / np.maximum(n, 1e-6)[:, None]
-            w, dist, nx, ny, inter = _batch_circle_cast(walls, arena_ids, p0[:, 0], p0[:, 1], c[:, 0], c[:, 1], n, DISC_CAST_R)
-            if w.any():
-                vi = v[w]
-                si = np.linalg.norm(vi, axis=-1)
-                vi = np.where((inter[w] & (si > INTERACTIVE_DAMP_SPD))[:, None], vi * 0.8, vi)
-                nb = np.stack([nx[w], ny[w]], -1)
-                vr = (vi - 2.0 * (vi * nb).sum(-1, keepdims=True) * nb) * DISC_RESTITUTION
-                sr = np.linalg.norm(vr, axis=-1)
-                rest = np.maximum(n[w] - dist[w], 0.0) * sr / np.maximum(si, 1e-5)  # what is left of this stretch, after the wall
-                p[w] = p0[w] + c[w] * np.maximum(dist[w] - DISC_WALL_STALL_EPS, 0.0)[:, None] + vr * (rest / np.maximum(sr, 1e-5))[:, None]
-                v[w] = vr
-                head[w] = vr / np.maximum(sr, 1e-5)[:, None]
-                t_wall = np.where(w & ~met, k * DT, t_wall)
-                met |= w
-                lands = w & ~(thrown & (k <= left))  # one on its way back falls out of its turn; a thrown one flies on
-                free |= lands
-                fs = np.where(lands, np.linalg.norm(v, axis=-1) * DISC_RESTITUTION, fs)
-            p0 = p.copy()
-        if traj is not None:
-            traj[:, k - 1], traj[:, k] = 0.5 * (before + p), p
-        kills = ~free | (np.linalg.norm(v, axis=-1) > DISC_DROP_SPD)
-        tc, m, where = _segment_closest_approach(before, p, np.full(K, (k - STEP) * DT, np.float32), np.full(K, k * DT, np.float32), target)
+            p = np.where(caught[:, None], p, p + v * DT)
+        start = before
+        if portal:
+            t, out = walls.through_portal(rows, before, p, PORTAL_R, DISC_CAST_R)
+            t &= (lock == 0) & ~caught & (st != DROPPED)
+            lock = np.where(t, 2, np.maximum(lock - 1, 0))
+            if t.any():
+                start = np.where(t[:, None], out, before)
+                p = np.where(t[:, None], out + v * DT, p)
+        c = p - start
+        n = np.linalg.norm(c, axis=-1)
+        c = c / np.maximum(n, 1e-6)[:, None]
+        w, dist, nx, ny, inter = _batch_circle_cast(walls, rows, start[:, 0], start[:, 1], c[:, 0], c[:, 1], n, DISC_CAST_R)
+        if w.any():
+            vi = v[w]
+            si = np.linalg.norm(vi, axis=-1)
+            to_w = to[w]
+            hits_back = (st[w] == BACK) & ((to_w * vi).sum(-1) > 0.01 * si)  # one still turning, moving off its owner, stays on its way back
+            vi = np.where((inter[w] & (si > INTERACTIVE_DAMP_SPD))[:, None], vi * 0.8, vi)
+            nb = np.stack([nx[w], ny[w]], -1)
+            vr = (vi - 2.0 * (vi * nb).sum(-1, keepdims=True) * nb) * DISC_RESTITUTION
+            sr = np.linalg.norm(vr, axis=-1)
+            rest = np.maximum(n[w] - dist[w], 0.0) * sr / np.maximum(si, 1e-5)  # what is left of this stretch, after the wall
+            p[w] = start[w] + c[w] * np.maximum(dist[w] - DISC_WALL_STALL_EPS, 0.0)[:, None] + vr * (rest / np.maximum(sr, 1e-5))[:, None]
+            head[w] = vr / np.maximum(sr, 1e-5)[:, None]
+            v[w] = vr - to_w * (KICK * 0.66 * (pull(pull_t[w]) + 0.2) * pulls[w])[:, None]
+            t_wall = np.where(w & ~met, k * DT, t_wall)
+            met |= w
+            left = np.where(w, left + 0.01 / DT, left)
+            i = np.nonzero(w)[0][hits_back]
+            st[i] = FREE
+            push[i] = sr[hits_back] * DISC_RESTITUTION / DISC_MASS * DT / FREE_K * (1.0 + FREE_K)  # fades at the start of the next tick
+        kills = (st != DROPPED) & ~caught
+        tc, m, where = _segment_closest_approach(start, p, np.full(K, (k - STEP) * DT, np.float32), np.full(K, k * DT, np.float32), target)
         near = kills & (m < miss)
         miss, t_ca, at = np.where(near, m, miss), np.where(near, tc, t_ca), np.where(near[:, None], where, at)
         post |= met & kills & (m < 2.0)
+        caught |= has & (met | (st == BACK) | (st == FREE)) & (np.linalg.norm(p - o_now, axis=-1) < CATCH_R)
+        if traj is not None:
+            traj[:, k - 1], traj[:, k] = 0.5 * (before + p), p
     f[:, 0] = np.clip(t_ca / (H * DT), 0.0, 1.0)
     f[:, 1] = np.clip(miss / 5.0, 0.0, 2.0)
-    f[:, 2] = miss < DISC_HIT_MARGIN
+    f[:, 2] = miss < DISC_LETHAL_R
     f[:, 3], f[:, 4], f[:, 5] = met, np.clip(t_wall / (H * DT), 0.0, 1.0), post
     f[:, 6:8] = at - target
     return f, traj

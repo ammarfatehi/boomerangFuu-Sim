@@ -715,6 +715,8 @@ def _batch_circle_cast(
     radius: float,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Dispatch circle_cast against either a single ArenaWalls or a list indexed by `arena_ids`."""
+    if hasattr(walls, "cast"):  # D148: livemap.LiveMap, arena_ids = its rows
+        return walls.cast(arena_ids, ox, oy, dx, dy, max_dist, radius)
     if isinstance(walls, ArenaWalls) or arena_ids is None:
         w = walls if isinstance(walls, ArenaWalls) else walls[0]
         return w.circle_cast(ox, oy, dx, dy, max_dist, radius)

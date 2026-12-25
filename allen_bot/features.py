@@ -227,6 +227,39 @@ class FeatureExtractor:
         me = np.concatenate([side[:, 4:5], side[:, 0:4], out_me[:, None].astype(np.float32), me_left[:, None]], axis=-1)
         return np.concatenate([me, opp], axis=-1).astype(np.float32)
 
+    def _dashes(self, fix, obs, walls, a_idx, wh, me_world, alive, opp_alive, opp_pos_u, opp_base, opp_pid, my_id, self_phys, opp_phys):
+        """D148: the dash inputs from dashpath.py. Returns each player's speed, where their dash ends and when (M, 6, ...), by player id."""
+        M, r = self.M, np.arange(self.M)
+        pos, vel, face, end = (np.zeros((M, 6, 2), np.float32) for _ in range(4))
+        dash, here, stun, left = np.zeros((M, 6), bool), np.zeros((M, 6), bool), np.zeros((M, 6), bool), np.zeros((M, 6), np.float32)
+        pos[r, my_id], vel[r, my_id], face[r, my_id] = me_world, obs[:, 2:4] * P_VEL, obs[:, 4:6]
+        dash[r, my_id], here[r, my_id], stun[r, my_id] = obs[:, 9] > 0.5, alive & (obs[:, 12] < 0.5), obs[:, 11] > 0.5
+        m, k = np.nonzero(opp_alive & alive[:, None])
+        q = opp_pid[m, k]
+        raw = obs[:, V2_ENEMY_OFF:V2_ENEMY_OFF + N_ENEMY * V2_ENEMY_W].reshape(M, N_ENEMY, V2_ENEMY_W)[m, k]
+        pos[m, q], vel[m, q], face[m, q] = me_world[m] + opp_pos_u[m, k], raw[:, 2:4] * P_VEL, raw[:, 5:7]
+        dash[m, q], here[m, q], stun[m, q] = raw[:, 10] > 0.5, raw[:, 13] < 0.5, raw[:, 12] > 0.5
+        at, cols, out = fix.dashes.update(pos, vel, face, dash, here, stun, my_id, walls, a_idx)
+        if at.size:
+            e, lf, when, near, wall = (np.zeros((M, 6) + x.shape[2:], x.dtype) for x in out)
+            for full, x in zip((e, lf, when, near, wall), out):
+                full[np.ix_(at, cols)] = x
+            dash &= here
+            end, left = np.where(dash[..., None], e, 0.0), np.where(dash, lf, 0.0)
+            size = np.maximum(wh, 1e-4)
+            a = np.nonzero(dash[r, my_id])[0]
+            i = my_id[a]
+            self_phys[a, 0:2] = np.clip((e[a, i] - me_world[a]) / size[a], -2.0, 2.0)
+            self_phys[a, 2], self_phys[a, 3] = np.clip(lf[a, i] / PHYS_DASH_DUR_S, 0.0, 1.0), wall[a, i]
+            w = dash[m, q]
+            m, k, q = m[w], k[w], q[w]
+            opp_phys[m, k, 0:2] = np.clip((e[m, q] - me_world[m]) / size[m], -2.0, 2.0)
+            opp_phys[m, k, 2] = np.clip(lf[m, q] / PHYS_DASH_DUR_S, 0.0, 1.0)
+            opp_phys[m, k, 3] = np.clip(when[m, q] / PHYS_DASH_DUR_S, 0.0, 1.0)
+            opp_phys[m, k, 4] = np.clip(near[m, q] / 5.0, 0.0, 2.0)
+            opp_phys[m, k, 5] = wall[m, q]
+        return vel, end, left
+
     def transform(
         self,
         obs: np.ndarray,
@@ -504,6 +537,10 @@ class FeatureExtractor:
             me_world = centers + me[:, 0:2] * (wh * 0.5)  # (M, 2)
             me_vel_u = me[:, 2:4] * P_VEL
 
+            if fix is not None:
+                p_vel, p_end, p_left = self._dashes(fix, obs, arena_walls if isinstance(arena_walls, ArenaWalls) else walls_list, a_idx, wh, me_world,
+                                                    alive, opp_alive, opp_pos_u, opp_base, opp_pid, my_id, self_phys, opp_phys)
+
             # 4a. Flying lethal disc rollouts (grouped by arena_idx)
             if disc_lethal.any():
                 # Build per-agent lookup of player world positions keyed by player_id 0..5 for returning discs
@@ -534,27 +571,21 @@ class FeatureExtractor:
                     pf, _ = rollout_discs(
                         d_wpos, d_wvel, d_wacc, d_ret, d_opos, d_has_o, d_tgt, w_arg, arena_ids=aid_arg
                     )
-                else:  # D148: discs that will turn, or are turning, by their clock; the others (parried, bounced) as before
-                    from allen_bot.inputfix import FREE, THROWN, rollout_steered
-                    pf = np.zeros((dm.size, DISC_PHYS_W), np.float32)
-                    st = (fix.phase[dm, dk] != FREE) & d_has_o
-                    a, b = np.nonzero(st)[0], np.nonzero(~st)[0]
-                    pick = lambda i: None if aid_arg is None else aid_arg[i]
-                    pf[a] = rollout_steered(d_wpos[a], d_wvel[a], fix.phase[dm, dk][a] == THROWN, fix.age[dm, dk][a], fix.top[dm, dk][a],
-                                            d_opos[a], d_tgt[a], w_arg, arena_ids=pick(a), recall=fix.recall[dm[a], d_oid[a]])[0]
-                    pf[b] = rollout_discs(d_wpos[b], d_wvel[b], d_wacc[b], np.zeros(b.size, bool), d_opos[b], d_has_o[b], d_tgt[b],
-                                          w_arg, arena_ids=pick(b))[0]
+                else:  # D148: by the disc's clock, its owner's dash and recall, and the map as it is now
+                    from allen_bot.inputfix import rollout_steered
+                    owner = (d_has_o, d_opos, p_vel[dm, d_oid], p_end[dm, d_oid], p_left[dm, d_oid])
+                    pf = rollout_steered(d_wpos, d_wvel, d_wacc, fix.phase[dm, dk], fix.age[dm, dk], fix.top[dm, dk], owner, d_tgt,
+                                         w_arg, rows=aid_arg, recall=fix.recall[dm, d_oid])[0]
                 pf[:, 6:8] = np.clip(pf[:, 6:8] / np.maximum(wh[dm], 1e-4), -2.0, 2.0)
                 disc_phys[dm, dk] = pf
 
             # 4b. Dashing self + opponent path rollouts (grouped by arena_idx)
             self_dashing = alive & (me[:, 9] > 0.5)
             opp_dashing = opp_alive & (opp_base[:, :, 10] > 0.5)
-            if self_dashing.any() or opp_dashing.any():
+            if fix is None and (self_dashing.any() or opp_dashing.any()):
                 sm = np.nonzero(self_dashing)[0]
                 om, ok = np.nonzero(opp_dashing)
                 n_s = sm.size
-                late = 0.0 if fix is None else 1.0 / 60.0
                 n_o = om.size
                 p_all = np.empty((n_s + n_o, 2), dtype=np.float32)
                 v_all = np.empty((n_s + n_o, 2), dtype=np.float32)
@@ -565,13 +596,13 @@ class FeatureExtractor:
                 if n_s > 0:
                     p_all[:n_s] = me_world[sm]
                     v_all[:n_s] = me_vel_u[sm]
-                    el_all[:n_s] = self.self_dash_elap[sm] * PHYS_DASH_DUR_S - late
+                    el_all[:n_s] = self.self_dash_elap[sm] * PHYS_DASH_DUR_S
                     tgt_all[:n_s] = me_world[sm]
                     ai_all[:n_s] = a_idx[sm]
                 if n_o > 0:
                     p_all[n_s:] = me_world[om] + opp_pos_u[om, ok]
                     v_all[n_s:] = opp_base[om, ok, 2:4] * P_VEL
-                    el_all[n_s:] = self.opp_dash_elap[om, opp_pid[om, ok]] * PHYS_DASH_DUR_S - late
+                    el_all[n_s:] = self.opp_dash_elap[om, opp_pid[om, ok]] * PHYS_DASH_DUR_S
                     tgt_all[n_s:] = me_world[om]
                     ai_all[n_s:] = a_idx[om]
 

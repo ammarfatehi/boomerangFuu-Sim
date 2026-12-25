@@ -185,6 +185,7 @@ class AllenBotV2:
         self._zonenav = None
         self._zone_cache: dict = {}
         self._mapgrid = None
+        self._live, self._live_cache = None, {}  # D148: gates, pots, portals and floor as they are now
         self._grid_cache: dict = {}
         self._map_state = None
         self._im2col: dict = {}
@@ -241,6 +242,13 @@ class AllenBotV2:
                     self._zonenav.warm(0)
                 if key is not None:
                     self._zone_cache[key] = self._zonenav
+        self._live = None
+        if self.fe.fix is not None:
+            from allen_bot.livemap import LiveMap
+            key = aid if isinstance(aid, str) else None
+            self._live = self._live_cache.get(key) or LiveMap([map_info], 1)
+            if key is not None:
+                self._live_cache[key] = self._live
         self._map_state = None
         # Ensure fresh frame stack & tracked timers for the new round
         self.fe.reset_all()
@@ -394,10 +402,14 @@ class AllenBotV2:
             -10.0,
             10.0,
         )
+        walls = self._arena_walls
+        if self._live is not None and self._mapgrid is not None:
+            mw, _, pb = self._mapgrid.dyn_from_map_state(0, self._map_state)
+            walls = self._live.sync(np.zeros(1, np.int64), mw[None], pb[None])
         feat = self.fe.transform(
             obs[None, :],
             self._arena_wh,
-            arena_walls=self._arena_walls,
+            arena_walls=walls,
             arena_centers=self._arena_center,
             oob_side=side,
         )[0]
@@ -420,7 +432,7 @@ class AllenBotV2:
         if self.memory is not None:
             feat = np.concatenate([feat, self.memory.update(obs[None])[0]])
         if self.rec is not None:
-            feat = np.concatenate([feat, self.rec.update(self.fe.raw, np.array([self._held]) if self.menu else self.last[2:3] > 0.5, self._arena_wh)[0]])
+            feat = np.concatenate([feat, self.rec.update(self.fe.raw, np.array([self._held]) if self.menu else self.last[2:3] > 0.5, self._arena_wh, fix=self.fe.fix)[0]])
             if self.fe.fix is not None:
                 self.fe.fix.note_recall(self.rec)
         return self.logits_from_features(feat)

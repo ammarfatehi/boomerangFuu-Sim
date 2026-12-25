@@ -2082,7 +2082,34 @@ Not better: a third of own dashes still land over 1 unit off (.323 both), and a 
 Speed: 1.4 ms more per decision of 64 games in a worker (3.6 -> 5.2). A port to Rust can wait for the result.
 Checks: `test_inputfix.py`; training and match bot make the same inputs (23,852 decisions, 0 of 2,561 differ by more than .001); preflight and gate pass on a 400k smoke run.
 
-**Test:** from scratch, 10M decisions each, the mix and settings of MB (D140) with seat flip .5, seeds 201 / 202 / 203, TI = `--true-inputs`, TC = without, Mac, one after the other in mixed order.
+### D148, part 2: the rest of the wrong inputs (Allen: "we should completely fix the input", before any training)
+The fixed runs were stopped; only the unfixed controls (TC) went on. The table above is the half-fixed version, which TI_s1 was trained with: TI_s1 does not count in the test.
+
+**Causes found and fixed**
+- **Dash landing:** half of the dashes in the recorded rounds hit the other player, and two dashes that meet stun and throw back both. The old one also took a table from a standing start. `dashpath.py` plays the dash forward tick by tick for everybody at once: real speed, crashes and their push (kept between decisions), walls, the stop before water, portals.
+- **The map:** pots were not in the predictions at all, gates stayed where they were at the start, portals were unknown. `livemap.py` keeps the map as it is now, one row per agent.
+- **Disc path:** a disc that meets a wall while still turning stays on its way back; a free disc is pushed twice a tick; recall pulls free discs too; the owner moves (also along their dash), and catches the disc.
+- **Enemy recall:** the pull on their discs shows it, also while they are stunned or slashing. Standing still without a pull is no recall.
+
+**Same 288 rounds, over 1 unit off unless it says otherwise** (`inputs_truth.py`, `inputs_replay.py`, `inputs_fixcheck.py`)
+
+| | old | now |
+|---|---|---|
+| own / enemy dash landing | .323 / .155 | **.069 / .042** |
+| disc path, turn falls in it: no recall / recalled | .541 / .559 | **.097 / .133** |
+| disc path, bounced on its way back: no recall / recalled | .812 / .778 | **.271 / .169** |
+| disc path, returning | .244 | **.091** |
+| how near it comes to me | .139 | **.047** |
+| "will hit where I stand": false alarm / missed | .043 / .056 | **.014 / .042** |
+| recall input on, nothing pulled | .498 | **.000** |
+| slash "ready" while it is not, own / enemy | .138 / .137 | **.001 / .004** |
+
+**What is left can mostly not be known.** Of 618 disc paths over 1 unit off, 269 are a recall that ends, 96 one that starts later, 115 an owner who dashes later, 62 an enemy recall not seen, 56 unexplained (about 1% of all). Of the dashes, most misses are an enemy who starts to dash later, or a slash that cuts the dash short.
+**Got no better:** the small mixed group ("other": n 44 / 189) is .568 / .487 against .190 / .454; the groups are not the same discs, because the time of the nearest approach moved. 54 of 26,954 normal discs are now called nobody's (0 before). An enemy recall under .3 s old pulls nothing yet, so it stays a guess (1,436 false, 1,466 missed of 62,784). The slashing flag still includes the follow-through.
+**Checked and right:** wall rays (.2% or less over .5 off, rooms, maze, square, temple; the sample had no rounds on enclosed and pinball).
+Checks: without the switch 62,784 decisions the same to the last bit; training and match bot 23,850 decisions, 0 of 2,561 inputs differ (this caught one bug: my own position was looked up wrongly while I fell); 47 tests. Cost: about 11 ms more per decision of 64 games in a worker (1.6 -> 12.9).
+
+**Test:** from scratch, 10M decisions each, the mix and settings of MB (D140) with seat flip .5, seeds 201 / 202 / 203, TI (now TF, the fully fixed inputs of part 2) = `--true-inputs`, TC = without, Mac, one after the other in mixed order.
 **Bar, written before the runs.** Score = mean win rate against Ammar, Chiraag, Self-play A (none of them trained on), sampled play, 480 rounds a pairing, both seats, final nets. Greedy, Juker and Mick are reported.
 - TI wins: +.03 or more on average over the three pairs, and ahead in at least two.
 - Between -.02 and +.03: level. Two more pairs, then the right inputs stay unless they are behind.
