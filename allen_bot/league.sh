@@ -3,6 +3,7 @@
 #   bash allen_bot/league.sh DIR [GENERATIONS=5] [STEPS=1000000] ["bots"]
 # One generation = every bot trains STEPS decisions against the newest version of all eight (itself too) and four older ones.
 # The help at the start (shaping) fades over the first .6 of all generations together, as in one run of that length.
+# To add generations to a finished league, pass the old number as FADE (FADE=5 ... 10), or the help comes back.
 # Kept: DIR/<bot>/gen_<g>.pt. Goes on where it stopped (a finished generation is skipped, a half one starts from its last save).
 set -u -o pipefail
 D=$1; GENS=${2:-5}; STEP=${3:-1000000}; BOTS=${4:-"thrower slasher spammer keeper rusher counter careful walker"}
@@ -42,7 +43,7 @@ PY
       fi
     fi
     # shellcheck disable=SC2086
-    nice -n 10 python -m allen_bot.train_ppo --total $((g * STEP)) --shaping-anneal "$(python -c "print(0.6 * $GENS / $g)")" --out "$O" ${HOW[@]+"${HOW[@]}"} --path-feats \
+    nice -n 10 python -m allen_bot.train_ppo --total $((g * STEP)) --shaping-anneal "$(python -c "print(0.6 * ${FADE:-$GENS} / $g)")" --out "$O" ${HOW[@]+"${HOW[@]}"} --path-feats \
       --reward kill=1.0 win=0 death=$death unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0.1 --bias $S \
       --ent 0.003 --lr 3e-4 --target-kl 0.01 --gamma 0.998 --frame-skip 2 --privileged-critic --snapshot-prob 1.0 \
       --pool-ckpts "${POOL[@]}" --pool-weights "${W[@]}" --pool-by-time --snapshot-every 1000000000000 \

@@ -2368,3 +2368,21 @@ Only the submitted folders of the release; how they were trained is not in there
 - **More steps help all four, +.06 to +.12, mean +.084.** That is more than any input or pool change gave so far. 10M was too short to compare versions; from now on 20M.
 - **More steps do not fix Self-play A:** all four end at .40 to .43, killed by his disc in nine deaths of ten. ANALYSIS, medium: nobody in today's pool plays like it, so more of the same pool does not teach it. That is what the league (D156) is for.
 - KN/KC/KZ pairs 4 and 5 at 10M are dropped. KC at 20M (.610, .484, .609 = **.568**) is the control for the league run (`lgtrain.sh`: same seeds 211 to 213, same flags, 20M).
+
+### D156 bar 1 at 5M steps a bot: varied, but too weak (2026-12-26)
+160 rounds a pair (`leaguecheck.py`, `lg1`, 40 opponents, about 2.8 hours on the Mac).
+- **1a passes, 6 of 8.** Thrower 24 disc kills per slash kill (median 2.4), slasher none, spammer 248 throws a minute (median 29), keeper further than 8 units 68% of the time (median 39%), counter 9 times the parries, walker does not dash. Not enough: rusher (closer than 4.5 for 45% of the time, median 37%), careful (1.16 deaths a kill, median 1.52).
+- **1c passes.** A single strength per bot does not explain the table (misfit 86, never by chance); real spread around it .046. Small: the keeper beats the walker .76 and loses to the counter .41.
+- **1b fails, 0 of 8.** Against KC_s1 .17 to .34, against ML_s2 .09 to .27.
+
+**Are they still getting stronger?** (`lgtrend.py`, 128 rounds a pair, mean of the eight, standard error about .015)
+
+| | 1M | 3M | 5M | KC_s1 at 5M |
+|---|---|---|---|---|
+| against KC_s1 (10M) | .223 | .293 | .269 | .29 |
+| against ML_s2 (30M) | .168 | .180 | .186 | .16 |
+
+- Up to 3M yes, from 3M to 5M not measurably. At 5M they are where our own net was at 5M; that one jumped between 5M and 10M (one net, so no promise).
+- **By the bar: train them longer.** Five more generations, to 10M a bot (`FADE=5 league.sh runs/lg1 10 1000000`: without FADE the start help would come back).
+
+**Decided before the 10M check:** same check with `--gen 10`. 1b passes: LG as planned, all 80 versions as pool. 1b fails again: no third extension. Then the league only gets half the time next to today's pool, because a pool in which nobody is good against our nets may not replace Mick, the strong opponent of today; same three seeds, control and bar 2.
