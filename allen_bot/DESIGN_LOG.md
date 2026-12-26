@@ -2486,6 +2486,15 @@ Bar before we train against it, measured with `openwhy.py` on KC_s1y and KC_s3y 
 **A practice bot that kills with the returning disc** (`--bias back_kill`; RB1 from the league's thrower, RB2 from its careful bot, 10M more against the whole league, so not against our own nets; a kill by its own disc on the way back pays 1 more, a slash kill .5 less). Reason apart from Self-play A: every disc flies back to its owner, and our opponents rarely kill with it: at most 5 or 6 rounds in 100 (careful, spammer, thrower), Self-play A 33 in 100. Nearly nobody holds the recall button.
 Same three bars as for CB (1: 55% against KC_s1y and KC_s3y, 2: away or throw gains our nets .05 on average, 3: 25% dead within a second of a crash while its disc flies back), with 1 lowered to 40%: it does not train against our nets, and a pool opponent that wins 40% teaches. The honesty note above holds here too, weaker.
 
+**RB1, RB2, result: neither passes, not trained against.** (openwhy, 160 rounds a cell, changes are for our net)
+| | wins v KC_s1y, KC_s3y (bar .40) | dash away after a crash, its disc out (bar +.05 on average) | throw instead | dead within 1 s of a crash while its disc flies back (bar 25%) |
+|---|---|---|---|---|
+| RB1 | .51, .54 | +.12, -.06 = +.03 | +.03, -.01 = +.01 | 26%, 10% |
+| RB2 | .42, .59 | -.03, +.07 = +.02 | -.01, +.08 = +.03 | 9%, 13% |
+- RB1 did learn the kill it was paid for: 26 and 13 returning-disc kills per 100 rounds (league and pool: at most 6, Self-play A 33). But not after a crash: its disc is flying back in only 0.6 of its 14 crashes a round. Pay for the kind of kill does not bring the situation. RB2 keeps its disc in hand (out 7 to 11% of the time, Self-play A 69%) and crashes 18 times a round.
+- One change is +-.08 to .10 here, so single cells say little; the bars are on averages for that reason.
+- Not done: a third pay scheme. Two (CB, RB) have failed the same two bars.
+
 ## D158 (2026-12-26): an LSTM on the menu net (Allen: "Try the LSTM.")
 Allen asked for the test although D157 found that nothing in practice punishes the habit a memory was meant to fix. So a level result says: no use *against today's opponents*. It does not say that memory is useless.
 
