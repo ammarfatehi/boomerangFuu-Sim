@@ -2281,7 +2281,8 @@ KN - KC: +.003, ahead in two of three. KZ - KC: -.004, ahead in one of three. Se
 KZ_s3 failed the training/match check once (seat 0: .924 against .810); twice again on new rounds, 1,600 a side, it passed (.900 / .890, .881 / .874): chance.
 
 ## D154 (2026-12-25): why seeds differ so much: a jump against Mick at a random time
-- **Every net sits at .5 to .7 against Mick and then jumps to .9 within 1M to 2M steps.** When differs: KN_s3 and KZ_s2 at 4M, KC_s3 at 5M, TF_s5 at 6M, KC_s1 at 7M, KN_s2 and KZ_s3 at 9M or 10M; KN_s1, KC_s2, TF_s2, TF_s3 and all five TC nets not by 10M.
+- **Most nets sit at .5 to .7 against Mick and then climb to about .9**, some within 1M to 2M steps (KN_s3 and KZ_s2 at 4M, KC_s3 at 5M, TF_s5 at 6M), some over 3M to 4M (KC_s1 from 7M, KN_s2, KZ_s1, KZ_s3 and TF_s4 only by 9M or 10M). KN_s1, KC_s2, TF_s2, TF_s3 and all five TC nets are at .68 to .79 at 10M.
+- Exception: TF_s1 had .94 against Mick at 4M but few disc kills against Ammar (.12) and a middling field score (.46): it found another way that does not carry over. Not looked into.
 - The 10M score mostly tells who has jumped. Over the nine K nets the rate of disc kills against Ammar and the mean score go together (r = .91); so do the final training win rate and the score (.90). Chiraag follows too (.74), Self-play A does not (.03).
 - **What is learnt** (`jumpwhy.py`, 150 to 240 rounds a net against Mick). Two ways to open:
 
@@ -2291,7 +2292,7 @@ KZ_s3 failed the training/match check once (seat 0: .924 against .810); twice ag
 | slash against slash | 41 to 61% | 18% | 5% | 27% (and 9% more where I die at once) | - |
 
   All nets know the dash opening early. The jump is giving up the slash trade.
-- So part of the gain of the right inputs (D148) is an earlier jump: none of five TC nets had jumped, two of five TF nets.
+- So part of the gain of the right inputs (D148) is an earlier jump: none of five TC nets was at .87 against Mick by 10M, three of five TF nets were.
 - ANALYSIS (not tested): the measure is at fault more than the inputs. A test at 10M asks "has it jumped yet".
 
 **Test, bar written before it starts:** KC_s2 and KN_s1 (no jump) and KC_s1 and KC_s3 (jumped) go on from their saved state to 20M (`cont.sh`, `xs_resume.sh` = `xs.sh` without `--no-resume`). If both stuck nets reach .87 against Mick, and the four field scores lie closer together than at 10M (spread .425 to .535 there), it is only a matter of when: from then on versions are compared at 20M or by steps to the jump. If a stuck net stays under .80, there is a real trap: find what holds it. Pairs 4 and 5 of KN, KC and KZ wait for this.
