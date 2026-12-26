@@ -2468,3 +2468,20 @@ Bar before we train against it, measured with `openwhy.py` on KC_s1y and KC_s3y 
 - They are specialists: against Ammar, Chiraag, Self-play A they get .56, .35, .18 (mean .36) and .47, .37, .16 (.33), 240 rounds each.
 - Training against bots made to beat our own nets has failed to move the unseen score three times (D131 to D133). No long run on these.
 - **Honesty note:** a practice bot shaped after Self-play A's fighting style uses the exam. Had it worked, a gain against Self-play A would no longer say anything about bots we never met.
+
+**Does practice ever punish dashing back? No.** KC_s1y against ten nets of today's pool and the league, 128 rounds each:
+
+| | our score | crashes a round, his disc in hand / out / flying back | away after a crash with his disc out | throw instead |
+|---|---|---|---|---|
+| d73, hot_s1, mid_s1, ns_s2 (pool) | .95 to .97 | .3 to .9 / .01 to .20 / .01 to .06 | -.02 to .00 | -.02 to .00 |
+| league rusher, spammer, slasher, counter | .78 to .86 | .1 to 17 / .05 to .5 / 0 to .10 | -.02 to .00 | -.02 to +.02 |
+| league careful | .68 | 12.4 / 1.85 / .18 | **-.10 +-.07** | -.01 |
+| KC_s3y (our own kind) | .50 | **38.7** / .85 / .01 | -.03 | -.01 |
+| *Self-play A, KC_s1* | *.42* | *.27 / 2.11 / .55* | ***+.12*** | ***+.10*** |
+
+- A crash is harmless in all of practice (dead within a second: about 1% with his disc in hand), so dashing back costs nothing. Two nets of ours crash 39 times a round and half of the rounds go to sudden death.
+- **So no LSTM now (Allen asked):** there is nothing in practice that memory could tell apart. D97 is the upper limit on the old net: told which opponent it plays, it was no better. Again when an opponent in training punishes the habit and our net still keeps it.
+- Not measured: Mick (.2 crashes a round, above), Juker, aimbot (not in this harness).
+
+**A practice bot that kills with the returning disc** (`--bias back_kill`; RB1 from the league's thrower, RB2 from its careful bot, 10M more against the whole league, so not against our own nets; a kill by its own disc on the way back pays 1 more, a slash kill .5 less). Reason apart from Self-play A: every disc flies back to its owner, and none of our 87 opponents makes use of it.
+Same three bars as for CB (1: 55% against KC_s1y and KC_s3y, 2: away or throw gains our nets .05 on average, 3: 25% dead within a second of a crash while its disc flies back), with 1 lowered to 40%: it does not train against our nets, and a pool opponent that wins 40% teaches. The honesty note above holds here too, weaker.

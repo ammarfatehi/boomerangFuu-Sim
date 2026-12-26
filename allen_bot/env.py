@@ -23,7 +23,7 @@ from bfu_sim._sim_core import VecSimCore
 from training.map_info import build_map_info
 from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
-from allen_bot.aimbot import V2_ENEMY_OFF
+from allen_bot.aimbot import N_DISC, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF
 from allen_bot.menu import decode as decode_menu
 from allen_bot.features import LABEL_DIM, LABEL_START, FeatureExtractor, oob_side_277
 from allen_bot.physics import ArenaWalls
@@ -44,8 +44,9 @@ OPP_AIMBOT, OPP_CHASER, OPP_SPAMMER = 0, 2, 3
 DASH_CD_S = 0.55
 SLASH_CD_S = 0.66
 # D156: pay per kill by disc / by slash, per parry, throw, dash, slash, and per second closer than BIAS_NEAR / further than BIAS_FAR;
-# combo (D157): per kill by disc of an enemy that was stunned when it hit
-BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo")
+# combo (D157): per kill by disc of an enemy that was stunned when it hit;
+# back_kill (D157): per kill by our own disc on its way back to us
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill")
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
 
 
@@ -141,6 +142,7 @@ class AllenVecEnv:
             raise ValueError("use_features=True requires obs_version=2")
         self.bias = {k: float(v) for k, v in (bias or {}).items()}
         self._was_stunned = np.zeros((num_envs, 6), bool)  # one tick ago, for bias "combo"
+        self._was_back = np.zeros((num_envs, learner_seats), bool)  # our disc was flying back one tick ago, for "back_kill"
         if set(self.bias) - set(BIASES):
             raise ValueError(f"unknown bias {sorted(set(self.bias) - set(BIASES))}; there are {', '.join(BIASES)}")
         self.N, self.L = num_envs, learner_seats
@@ -540,6 +542,11 @@ class AllenVecEnv:
             hit = (stats[:, L:self.active_players, 5] > 0) & self._was_stunned[:, L:self.active_players]
             out += b["combo"] * (killed & hit.any(1)[:, None])
             self._was_stunned = np.where(live[:, None], obs2[:, :, 11] > 0.5, self._was_stunned)
+        if "back_kill" in b:
+            out += b["back_kill"] * (killed & (stats[:, L:self.active_players, 5] > 0).any(1)[:, None] & self._was_back)
+            d = obs2[:, :L, V2_DISC_OFF:V2_DISC_OFF + N_DISC * V2_DISC_W].reshape(self.N, L, N_DISC, V2_DISC_W)
+            back = ((d[..., 6] > 0.5) & (d[..., 7] > 0.5) & (d[..., 9] > 0.5)).any(-1)
+            self._was_back = np.where(live[:, None], back, self._was_back)
         for k, col in (("parry", 8), ("throw", 12), ("dash", 13), ("slash", 14)):
             if k in b:
                 out += b[k] * stats[:, :L, col] * alive_now
