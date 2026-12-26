@@ -2338,3 +2338,19 @@ Only the submitted folders of the release; how they were trained is not in there
 
 - Dash into dash leaves both stunned, then his throw comes first (90% or more of our deaths are his disc). Dashing in is what the nets learn against Mick (D154): right against a bot that slashes, wrong against one that dashes.
 - ANALYSIS, medium: shares and win rates go together in all four, but nothing was forced, so the cause is not shown.
+
+## D156 (2026-12-26): a league of practice bots from scratch, each with its own style (Allen: "train a bunch of random bots from scratch with certain biases, and just continuously save checkpoints")
+**Why:** our pool is seven fixed opponents from two families, and skills carry over only within a family (D131, D133, D134, D142). D133's learned styles all started from nets raised on Mick. These start from nothing and never meet Mick, Juker, our own nets or a tournament bot.
+
+**Built** (`league.sh DIR GENERATIONS STEPS`; tests `test_league.py`)
+- Eight bots: thrower (a slash kill pays .25), slasher (a disc kill pays .25), spammer (.05 a throw), keeper (.03 a second further than 8 units), rusher (.1 a second closer than 4.5, .03 a dash, death costs nothing), counter (.3 a parry), careful (death -1), walker (-.1 a dash). `--bias` is for practice bots only, never for our own net.
+- One generation: each trains 1M decisions against the newest version of all eight (itself too) and four older ones; every version is kept. Five generations = 40 opponents, weak to strong. They draw their moves as in training (`past:` in the pool) and have the corrected inputs.
+- Pool opponents can now have `--true-inputs` (before: refused). Same buttons as the match bot in 11,692 of 11,692 decisions, next to old-input nets in the same pool.
+- `--pool-active K`: each worker plays K members at a time, others every 400 rounds.
+- Same recipe as KC otherwise; the start help (shaping) fades over 3M of the 5M.
+
+**Bars, written before any result**
+1. Is it varied? (a) at least 5 of the 8 final bots do what they were paid for at least 1.5 times as much (walker: at most 1/1.5) as the median bot; (b) at least 3 of the 8 win 45% or more against KC_s1 or ML_s2; (c) in the 8 x 8 table, results differ from what a single strength per bot predicts by more than chance (rock-paper-scissors). (a) fails: stronger biases. Only (b) fails: train them longer.
+2. Does it help? Our recipe with the league as pool (LG) against the same recipe with today's pool, same three seeds and length (the length comes from the 20M test, D154). Score = mean against Ammar, Chiraag and Self-play A as before (`mickcheese.py`, 480 rounds). In: +.05 or more on average and ahead in all three. Out: 0 or below. In between: two more pairs.
+
+**Queue:** after the 20M test. The 10M pairs 4 and 5 of KN/KC/KZ (D152) are put off: with nets jumping at a random time (D154) a 10M score mostly says who jumped.

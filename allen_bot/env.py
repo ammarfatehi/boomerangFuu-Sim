@@ -43,6 +43,9 @@ OBS_DIM = OBS_DIM_V2
 OPP_AIMBOT, OPP_CHASER, OPP_SPAMMER = 0, 2, 3
 DASH_CD_S = 0.55
 SLASH_CD_S = 0.66
+# D156: pay per kill by disc / by slash, per parry, throw, dash, slash, and per second closer than BIAS_NEAR / further than BIAS_FAR
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far")
+BIAS_NEAR, BIAS_FAR = 4.5, 8.0
 
 
 def decode_actions(a: np.ndarray) -> np.ndarray:
@@ -104,6 +107,7 @@ class AllenVecEnv:
         true_inputs: bool = False,
         ready_inputs: bool = False,  # D150: does a slash / a throw pressed now go off at once (with true_inputs)
         kill_input: bool = False,  # D151: how long he has to react to a slash now (with ready_inputs)
+        bias: dict | None = None,  # D156: extra pay that gives a PRACTICE opponent its own style (BIASES); never for our own net
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
     ) -> None:
         self.active_players = int(active_players)
@@ -134,6 +138,9 @@ class AllenVecEnv:
         self.use_features = (self.obs_version == 2) if use_features is None else bool(use_features)
         if self.use_features and self.obs_version != 2:
             raise ValueError("use_features=True requires obs_version=2")
+        self.bias = {k: float(v) for k, v in (bias or {}).items()}
+        if set(self.bias) - set(BIASES):
+            raise ValueError(f"unknown bias {sorted(set(self.bias) - set(BIASES))}; there are {', '.join(BIASES)}")
         self.N, self.L = num_envs, learner_seats
         self.num_agents = num_envs * learner_seats
         self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats, fix=true_inputs, ready=ready_inputs, kill=kill_input, fight=fight_inputs) if self.use_features else None
@@ -519,6 +526,24 @@ class AllenVecEnv:
         """Current observations. Does NOT restart or reseed anything: games auto-reset, and the constructor's seed counts."""
         return self.learner_obs()
 
+    def _bias_pay(self, stats, obs2, alive2, alive_now, live, wh) -> np.ndarray:
+        """(N, L) extra pay of this tick for a practice opponent's style (D156)."""
+        L, b = self.L, self.bias
+        out = np.zeros((self.N, L), np.float32)
+        killed = (stats[:, :L, 0] > 0) & live[:, None]
+        for k, col in (("disc_kill", 5), ("slash_kill", 6)):  # duels: what the enemy died of
+            if k in b:
+                out += b[k] * (killed & (stats[:, L:self.active_players, col] > 0).any(1)[:, None])
+        for k, col in (("parry", 8), ("throw", 12), ("dash", 13), ("slash", 14)):
+            if k in b:
+                out += b[k] * stats[:, :L, col] * alive_now
+        if "near" in b or "far" in b:
+            pos = obs2[:, :self.active_players, 0:2] * wh[:, None] * 0.5
+            d = np.linalg.norm(pos[:, None, L:] - pos[:, :L, None], axis=-1).min(-1)
+            ok = alive_now & alive2[:, :L] & alive2[:, L:self.active_players].any(1)[:, None]
+            out += ok * DT * (b.get("near", 0.0) * (d < BIAS_NEAR) + b.get("far", 0.0) * (d > BIAS_FAR))
+        return out
+
     def _update_opp_cooldowns(self, obs_next: np.ndarray, fin: np.ndarray) -> None:
         if self.obs_version != 2:
             return
@@ -679,6 +704,8 @@ class AllenVecEnv:
             alive_now = self.alive & live[:, None]
             # D68: kills scored after we died (boomerang still flying) still count in the game, so pay them
             sparse_r += np.where(alive_now | won, tick_r, np.where(live[:, None], self.cfg.kill * stats[:, :L, 0].astype(np.float32), 0.0))
+            if self.bias:
+                sparse_r += self._bias_pay(stats, obs2, alive2, alive_now, live, wh)
             self.ep_kills += np.where(live[:, None], stats[:, :L, 0], 0)
             self.ep_throws += np.where(alive_now, stats[:, :L, 12], 0)
             self.ep_parries += np.where(alive_now, stats[:, :L, 8], 0)

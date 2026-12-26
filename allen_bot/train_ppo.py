@@ -475,6 +475,10 @@ def main() -> None:
     ap.add_argument("--bait-punish", type=float, default=0.0, help="D70: extra reward per kill of an enemy on cooldown")
     ap.add_argument("--vuln-death", type=float, default=0.0, help="D67: extra reward on death while own slash/dash is on cooldown (e.g. -0.1)")
     ap.add_argument("--slash-bonus", type=float, default=0.0, help="D61: reward when a hinted slash breaks a crate / hits a switch")
+    ap.add_argument("--bias", nargs="*", default=[], metavar="KEY=VAL",
+                    help="D156: extra pay that gives a PRACTICE opponent its own style, e.g. slash_kill=-0.75 throw=0.05 (env.BIASES). Never for our own net")
+    ap.add_argument("--pool-active", type=int, default=0,
+                    help="D156: of a big pool only this many play at a time in each worker (a new few every 400 rounds); 0 = all")
     ap.add_argument("--dash-cost", type=float, default=0.0, help="D61: reward cost per decision with dash pressed")
     ap.add_argument("--zone-shaping", type=float, default=0.0, help="D58: reward per metre walked toward the live zone")
     ap.add_argument("--scenarios", type=int, default=0,
@@ -647,6 +651,7 @@ def main() -> None:
         ready_inputs=args.ready_inputs,
         kill_input=args.kill_input,
         fight_inputs=args.fight_inputs,
+        bias={k: float(v) for k, v in (kv.split("=") for kv in args.bias)},
         opp_label=args.opp_label,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
         grid_feats=args.grid_feats or args.path_feats,
@@ -776,7 +781,7 @@ def main() -> None:
                 assert len(args.pool_weights) == len(args.pool_ckpts), "one weight per pool ckpt"
                 pool.fixed_weights = list(args.pool_weights)
                 print(f"pool weights {pool.fixed_weights}", flush=True)
-            pool.by_time, pool.ramp_start = args.pool_by_time, args.opp_ramp
+            pool.by_time, pool.ramp_start, pool.active = args.pool_by_time, args.opp_ramp, args.pool_active
             if args.pool_live:  # D66: init p_win from the measured weights (w = (1-p)^2), then update every game
                 init = [1.0 - min(1.0, max(0.0, w)) ** 0.5 for w in args.pool_weights] if args.pool_weights else None
                 pool.enable_live(init, window=args.pool_live_window)
@@ -789,7 +794,7 @@ def main() -> None:
         if args.workers > 1:
             assert args.pool_ckpts, "--workers > 1 needs --pool-ckpts (workers rebuild the pool from checkpoints)"
             env.set_pool(pool, {"ckpts": list(args.pool_ckpts), "weights": list(args.pool_weights) or None,
-                                "by_time": args.pool_by_time, "ramp": args.opp_ramp, "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
+                                "by_time": args.pool_by_time, "active": args.pool_active, "ramp": args.opp_ramp, "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
                                 "window": args.pool_live_window, "prob": args.snapshot_prob,
                                 "max_size": args.snapshot_max, "tmpl_ckpt": args.init, "self_sd": _weights(policy) if "self" in args.pool_ckpts else None})
         else:

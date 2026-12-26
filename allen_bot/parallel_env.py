@@ -59,8 +59,8 @@ def _worker(conn, kw: dict, seed: int) -> None:
             _nets = [c for c in spec["ckpts"] if not c.startswith(("aimbot:", "fighter:", "rival:")) and c not in ("mickbot", "juker", "self")
                      and not c.startswith("commit:")]  # scripted
             # an all-scripted pool still needs a net template (shape only): the --init checkpoint
-            _src = _nets[0] if _nets else (spec.get("tmpl_ckpt") or spec.get("state"))
-            if not _nets and _src is not None and spec["ckpts"]:  # D146: the shape of --init, which may have the recall inputs
+            _src = _nets[0].removeprefix("past:").removeprefix("style:") if _nets else (spec.get("tmpl_ckpt") or spec.get("state"))
+            if _src is not None and spec["ckpts"]:  # D146, D156: the shape of that net, which may have the recall inputs
                 from allen_bot.policy import ckpt_has_rec
                 base += REC_W * ckpt_has_rec(torch.load(_src, map_location="cpu", weights_only=True) if isinstance(_src, str) else _src)
             tmpl = AllenPolicy.from_checkpoint(_src, obs_dim=base, device="cpu", actor_only=True) if _src is not None \
@@ -75,6 +75,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
             if spec.get("weights"):
                 pool.fixed_weights = list(spec["weights"])
             pool.ramp_start = int(spec.get("ramp") or 0)  # D94: each worker moves its own ramp
+            pool.active = int(spec.get("active") or 0)  # D156: each worker plays its own few
             pool.by_time = bool(spec.get("by_time"))  # D93: each worker tracks its own round lengths
             if spec.get("live"):
                 pool.enable_live(spec.get("p_win"), window=spec.get("window", 200.0))

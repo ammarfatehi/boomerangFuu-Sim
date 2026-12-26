@@ -76,12 +76,15 @@ def pool_member(ck: str, **kw):
         entry(ck[6:])
         return ScriptOpp(f"r_{ck[6:]}:1")
     from allen_bot.policy import AllenPolicy
+    past = ck.startswith("past:")  # D156: a saved net that draws its moves like in its own training, instead of always the likeliest
+    ck = ck.removeprefix("past:")
     styled = ck.startswith("style:")  # D133: a net that plays a new style every round (allen_bot/styles.py)
     from allen_bot.policy import ckpt_has_rec
     if "obs_dim" in kw and ckpt_has_rec(torch.load(ck.removeprefix("style:"), map_location="cpu", weights_only=True)):  # D142
         kw["obs_dim"] += REC_W
     net = AllenPolicy.from_checkpoint(ck.removeprefix("style:"), actor_only=True, **kw)
     net.styled = styled
+    net.draws = past
     return net
 
 
@@ -114,6 +117,15 @@ class SnapshotPool:
         self.n_timed: list[int] = []
         # D94: an opponent we never beat teaches nothing. With a ramp each member starts out reacting late and gets
         # faster as we win: {member: [delay in ticks, wins, rounds at this delay]}.
+        # D156: a big league. Only `active` members play at a time (each worker draws its own few, so small batches don't
+        # slow it down); a new few after `active_rounds` rounds.
+        self.active = 0
+        self.active_rounds = 400
+        self._few: np.ndarray | None = None
+        self._few_left = 0
+        self.fe_t: FeatureExtractor | None = None  # D156: opponents with the corrected inputs (--true-inputs) have their own
+        self.rec_t: RecallTracker | None = None
+        self.live_map = None
         self.ramp_start = 0
         self.ramp: dict[int, list[int]] = {}
 
@@ -156,8 +168,8 @@ class SnapshotPool:
                 raise NotImplementedError("a pool opponent with --throw-toggle: act_env doesn't switch its button")
             if getattr(getattr(net, "actor_enc", None), "label_in", None) is not None:
                 raise NotImplementedError("a pool opponent trained with --opp-label: nobody tells it who it plays")
-            if getattr(net, "true", False):
-                raise NotImplementedError("a pool opponent with --true-inputs: act_env gives its opponents the old inputs")
+            if getattr(net, "true", False) and any((getattr(net, "arch", None) or {}).get(k) for k in ("ready", "kill", "fight")):
+                raise NotImplementedError("a pool opponent with --ready-inputs, --kill-input or --fight-inputs: act_env knows only --true-inputs")
             net.eval()
             for p in net.parameters():
                 p.requires_grad_(False)
@@ -198,12 +210,24 @@ class SnapshotPool:
         exp = float(os.environ.get("ALLEN_PFSP_EXP", "2"))  # D76: 4 = sharper (AlphaStar-style hard PFSP)
         return np.maximum(self.live_floor, (1.0 - p) ** exp)
 
+    def _draw(self, w: np.ndarray) -> int:
+        """One member by weight; with `active`, only out of the few that play now."""
+        n = len(w)
+        if 0 < self.active < n:
+            if self._few is None or self._few_left <= 0:
+                self._few, self._few_left = self.rng.choice(n, size=self.active, replace=False, p=w / w.sum()), self.active_rounds
+            self._few_left -= 1
+            few = np.zeros(n)
+            few[self._few] = 1.0 if self.by_time else w[self._few]  # the weights already chose who plays
+            w = few
+        return int(self.rng.choice(n, p=self._per_round(w)))
+
     def sample_index(self) -> int:
         n = len(self.nets)
         if self.live and len(self.p_win) == n:
-            return int(self.rng.choice(n, p=self._per_round(self.live_weights())))
+            return self._draw(self.live_weights())
         if self.fixed_weights is not None and len(self.fixed_weights) == n:
-            return int(self.rng.choice(n, p=self._per_round(np.asarray(self.fixed_weights, dtype=np.float64) + 1e-6)))
+            return self._draw(np.asarray(self.fixed_weights, dtype=np.float64) + 1e-6)
         w = np.arange(1, n + 1, dtype=np.float64) ** self.recency
         return int(self.rng.choice(n, p=w / w.sum()))
 
@@ -217,7 +241,7 @@ class SnapshotPool:
     def act_env(self, env) -> np.ndarray:
         """(ticks, N, 6, 5) sim actions for every snapshot-driven seat of `env` (other rows are zeros). Greedy, except past selves."""
         N, L = env.N, env.L
-        K = 6 - L
+        K = max(1, env.active_players - L)  # D156: only the seats that play (was all five)
         if self.fe is None or self.fe.M != N * K:
             self.fe = FeatureExtractor(num_agents=N * K, frame_skip=env.frame_skip,
                                        oob=bool(env.fe is not None and env.fe.oob))
@@ -235,23 +259,26 @@ class SnapshotPool:
                 self.styles = Styles(N * K, seed=self.seed + 7919)
             if reset.any():
                 self.styles.draw(np.nonzero(reset.reshape(-1))[0])
-        snap = env.is_snap[:, L:] & env.seat_alive[:, L:]
+        snap = env.is_snap[:, L:L + K] & env.seat_alive[:, L:L + K]
+        is_true = np.array([bool(getattr(n, "true", False)) for n in self.nets])
+        tru = is_true[np.clip(env.snap_idx[:, L:L + K], 0, len(self.nets) - 1)] & snap  # D156
         ai = np.repeat(env.get_arena_indices(), K, axis=0)
-        raw = env.obs[:, L:].reshape(-1, env.raw_obs_dim)
-        feat = self.fe.transform(
+        raw = env.obs[:, L:L + K].reshape(-1, env.raw_obs_dim)
+        feat = np.zeros((N * K, self.fe.total_dim), np.float32) if is_true.all() else self.fe.transform(
             raw,
             env.arena_wh[ai],
-            alive_mask=snap.reshape(-1),
+            alive_mask=(snap & ~tru).reshape(-1),
             reset_mask=reset.reshape(-1),
             arena_walls=env.arena_walls,
             arena_indices=ai,
             arena_centers=env.arena_centers[ai],
-            oob_side=env.oob_side[:, L:].reshape(N * K, -1),
+            oob_side=env.oob_side[:, L:L + K].reshape(N * K, -1),
         )
+        own = feat.shape[1]  # the part the two kinds of inputs differ in; the pictures and the route after it are the same
         if getattr(env, "mapgrid", None) is not None:  # D51
-            feat = np.concatenate([feat, env.grid_for(L, 6, snap.reshape(-1))], -1)
+            feat = np.concatenate([feat, env.grid_for(L, L + K, snap.reshape(-1))], -1)
         if getattr(env, "zonenav", None) is not None and getattr(env, "path_feats", False):  # D58
-            feat = np.concatenate([feat, env.path_for(L, 6, snap.reshape(-1))[0]], -1)
+            feat = np.concatenate([feat, env.path_for(L, L + K, snap.reshape(-1))[0]], -1)
         base = feat.shape[1]
         if any(getattr(n, "obs_dim", base) > base for n in self.nets):  # D142
             if self.rec is None or self.rec.M != N * K:
@@ -259,10 +286,12 @@ class SnapshotPool:
             self.rec.reset(reset.reshape(-1))
             self.held[reset.reshape(-1)] = False
             feat = np.concatenate([feat, self.rec.update(raw, self.held, env.arena_wh[ai], snap.reshape(-1))], -1)
+        if is_true.any():
+            self._true_inputs(env, feat, own, base, raw, ai, tru.reshape(-1), reset.reshape(-1), L, K)
         out = np.zeros((env.frame_skip, N, 6, 5), np.float32)
         sub = np.zeros((env.frame_skip, N * K, 5), np.float32)
         rows = np.nonzero(snap.reshape(-1))[0]
-        idx = env.snap_idx[:, L:].reshape(-1)[rows]
+        idx = env.snap_idx[:, L:L + K].reshape(-1)[rows]
         for k in np.unique(idx):
             r = rows[idx == k]
             net = self.nets[k]
@@ -283,8 +312,26 @@ class SnapshotPool:
             sub[:, r] = decode_actions(a)
             if self.rec is not None:
                 self.held[r] = a[:, 1] > 0
-        out[:, :, L:] = sub.reshape(-1, N, K, 5)
+        out[:, :, L:L + K] = sub.reshape(-1, N, K, 5)
         return out
+
+    def _true_inputs(self, env, feat, own, base, raw, ai, tru, reset, L, K) -> None:
+        """D156: overwrite the rows of opponents trained with --true-inputs, the way AllenVecEnv._refresh_features makes them."""
+        M = len(raw)
+        if self.fe_t is None or self.fe_t.M != M:
+            from allen_bot.livemap import LiveMap
+            self.fe_t = FeatureExtractor(num_agents=M, frame_skip=env.frame_skip, oob=self.fe.oob, fix=True)
+            self.live_map = LiveMap(env.arena_infos, M)
+            self.rec_t = RecallTracker(M, env.frame_skip / 60.0)
+            reset = np.ones(M, bool)
+        mw, _, pb = (np.repeat(np.asarray(x), K, axis=0) for x in env.vec.get_map_dynamic())
+        self.rec_t.reset(reset)
+        f = self.fe_t.transform(raw, env.arena_wh[ai], alive_mask=tru, reset_mask=reset, arena_walls=self.live_map.sync(ai, mw, pb),
+                                arena_indices=np.arange(M), arena_centers=env.arena_centers[ai], oob_side=env.oob_side[:, L:L + K].reshape(M, -1),
+                                recall=self.rec_t, held=self.held)
+        feat[tru, :own] = f[tru]
+        if feat.shape[1] > base:
+            feat[tru, base:] = self.fe_t.rec_out[tru]
 
     def _styled(self, env, r: np.ndarray, a: np.ndarray, logits: list, L: int, K: int) -> np.ndarray:
         """D133: the net's choices a (n, 4) for rows r, played in each row's style of this round."""
