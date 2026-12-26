@@ -2455,3 +2455,16 @@ Bar, before the result: *longer is the lever* if both gain .05 or more on the me
 
 **A practice bot that fights like Self-play A** (`combo.sh`, new pay `--bias combo`: a disc kill on an enemy that was stunned when it hit pays 1 more, a slash kill .5 less). Two of them, from the league's thrower and careful bot at 10M, 10M more against four nets of ours (KC_s1y, KC_s3y, KC_s2x, MX_s1).
 Bar before we train against it, measured with `openwhy.py` on KC_s1y and KC_s3y (160 rounds each, thrower before this training as the comparison): it stands in for Self-play A if (1) it wins 55% or more, (2) dashing away or throwing after a crash while its disc is out gains our nets .05 or more, on average over both, (3) a crash while its disc flies back kills us within a second in 25% or more. At least one of the two bots has to pass all three.
+
+**The practice bots CB1, CB2: strong against us, but no stand-in for Self-play A. Not trained against.**
+
+| 160 rounds each | wins against KC_s1y, KC_s3y (1: 55%) | dash away / throw after a crash with its disc out gains us (2: +.05) | crash while its disc flies back, dead within 1 s (3: 25%) |
+|---|---|---|---|
+| thrower before | .47, .46 | +.01 / +.02 | .43, .13 (.1 a round) |
+| CB1 | **.79, .82** | -.01 / .00 | 0 (.02 a round) |
+| CB2 | **.76, .90** | -.03 / .00 | 0 (.02 a round) |
+
+- They found another way in 10M steps: they dash **into our slash** (59% to 78% of the first contacts; the one who slashes is stunned), then throw from about 4 units, 11 ticks of flight. In 48% to 80% of the crashes with their disc still in hand we are dead within a second.
+- They are specialists: against Ammar, Chiraag, Self-play A they get .56, .35, .18 (mean .36) and .47, .37, .16 (.33), 240 rounds each.
+- Training against bots made to beat our own nets has failed to move the unseen score three times (D131 to D133). No long run on these.
+- **Honesty note:** a practice bot shaped after Self-play A's fighting style uses the exam. Had it worked, a gain against Self-play A would no longer say anything about bots we never met.
