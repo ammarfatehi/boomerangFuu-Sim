@@ -2354,3 +2354,17 @@ Only the submitted folders of the release; how they were trained is not in there
 2. Does it help? Our recipe with the league as pool (LG) against the same recipe with today's pool, same three seeds and length (the length comes from the 20M test, D154). Score = mean against Ammar, Chiraag and Self-play A as before (`mickcheese.py`, 480 rounds). In: +.05 or more on average and ahead in all three. Out: 0 or below. In between: two more pairs.
 
 **Queue:** after the 20M test. The 10M pairs 4 and 5 of KN/KC/KZ (D152) are put off: with nets jumping at a random time (D154) a 10M score mostly says who jumped.
+
+### D154 result: 20M steps instead of 10M (2026-12-26)
+| | v Mick 10M -> 20M | Ammar | Chiraag | Self-play A | mean 10M -> 20M |
+|---|---|---|---|---|---|
+| KC_s1 (had jumped) | .95 -> .97 | .81 -> .83 | .48 -> .59 | .32 -> .41 | .535 -> **.610** |
+| KC_s3 (had jumped) | .95 -> .97 | .73 -> .84 | .46 -> .59 | .41 -> .40 | .532 -> **.609** |
+| KN_s1 (stuck) | .75 -> .96 | .59 -> .80 | .38 -> .50 | .36 -> .40 | .443 -> **.567** |
+| KC_s2 (stuck) | .74 -> .85 | .57 -> .61 | .35 -> .41 | .35 -> .43 | .425 -> **.484** |
+
+(Mick at 10M = the 11th million, in training. 480 rounds each, standard error .023 per opponent, .013 per mean.)
+- **The bar for "only a matter of when" is not met:** KC_s2 reached .85, not .87, and the scores lie as far apart as before (.484 to .610). It is not a trap by the bar either (under .80). KN_s1 did jump (at 12M to 16M). KC_s2 creeps, .01 a million, and still kills Ammar mostly by slash (150 slash, 138 disc; the other three 52 to 91 slash, 276 to 335 disc).
+- **More steps help all four, +.06 to +.12, mean +.084.** That is more than any input or pool change gave so far. 10M was too short to compare versions; from now on 20M.
+- **More steps do not fix Self-play A:** all four end at .40 to .43, killed by his disc in nine deaths of ten. ANALYSIS, medium: nobody in today's pool plays like it, so more of the same pool does not teach it. That is what the league (D156) is for.
+- KN/KC/KZ pairs 4 and 5 at 10M are dropped. KC at 20M (.610, .484, .609 = **.568**) is the control for the league run (`lgtrain.sh`: same seeds 211 to 213, same flags, 20M).
