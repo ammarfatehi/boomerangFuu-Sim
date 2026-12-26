@@ -263,7 +263,7 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
     c, bad = parse_train(train_args), []
     log = out / "preflight.txt"
     say = lambda s: (print("[preflight] " + s, flush=True), open(log, "a").write(s + "\n"))
-    net = c["init"] or (c["teach"] or [x for x in c["pool"] if x.endswith(".pt")] or [None])[0]
+    net = c["init"] or (c["teach"] or [x.removeprefix("past:") for x in c["pool"] if x.endswith(".pt")] or [None])[0]
     if net is None:
         raise RuntimeError("no net to test with: the run has no --init, no --teach and no net in its pool")
     arenas = os.environ.get("ALLEN_ARENAS")
@@ -272,7 +272,7 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
     if c["weights"] and len(c["weights"]) != len(c["pool"]):
         bad.append(f"{len(c['pool'])} opponents but {len(c['weights'])} weights")
     bad += [f"{f}: new input without a use check. Add it to GROUPS and input_use in preflight.py" for f in c["inputs"] if f not in GROUPS]
-    bad += [f"missing file {x}" for x in [c["init"], *c["teach"], *c["pool"]] if x and x.endswith(".pt") and not Path(x.removeprefix("style:")).exists()]
+    bad += [f"missing file {x}" for x in [c["init"], *c["teach"], *c["pool"]] if x and x.endswith(".pt") and not Path(x.removeprefix("past:").removeprefix("style:")).exists()]
     c["pool"] = [x for x in ((c["init"] if x == "self" else x) for x in c["pool"]) if x]  # D142: a run starts against its own start; from scratch there is nothing to measure
     known = [s for s in dict.fromkeys(c["pool"]) if role_of(s)]
     bad += [judge_opponent(s, {})[0] for s in dict.fromkeys(c["pool"]) if not role_of(s)]

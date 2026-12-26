@@ -107,3 +107,26 @@ def test_the_bias_pays_what_happened_and_nothing_else(monkeypatch):
     assert n["slash"] > 0 and n["throw"] > 50 and n["dash"] > 50
     with pytest.raises(ValueError):
         _env(bias={"dahs": 1.0})
+
+
+def test_the_variety_check_tells_strength_from_rock_paper_scissors():
+    from allen_bot.leaguecheck import odd, strength_only
+    rng, n = np.random.default_rng(3), np.full((6, 6), 256.0)
+    np.fill_diagonal(n, 0)
+    r = np.array([-1.0, -0.6, -0.1, 0.2, 0.6, 0.9])
+    fair = 1 / (1 + np.exp(-(r[:, None] - r[None])))
+    var = fair * (1 - fair) / 256
+    iu = np.triu_indices(6, 1)
+
+    def seen(p):
+        s = p.copy()
+        s[iu] += rng.normal(size=15) * np.sqrt(var[iu])
+        s.T[iu] = 1 - s[iu]
+        return s
+    assert np.abs(strength_only(fair, n) - fair).max() < 1e-3
+    chance = [odd(seen(fair), var, n, rng, draws=500)[1] for _ in range(20)]
+    assert np.mean(np.array(chance) < 0.01) <= 0.1 and 0.2 < np.mean(chance) < 0.8
+    rps = fair.copy()
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        rps[i, j], rps[j, i] = rps[i, j] + 0.15, rps[j, i] - 0.15
+    assert odd(seen(rps), var, n, rng, draws=500)[1] < 0.01
