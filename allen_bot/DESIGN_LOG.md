@@ -2333,8 +2333,8 @@ Only the submitted folders of the release; how they were trained is not in there
 
 | first contact with Ian | GN_s0 | ML_s1 | KN_s3 | Ammar |
 |---|---|---|---|---|
-| I dash into his dash: share of rounds / I win | 56% / .45 | 68% / .38 | 57% / .32 | 30% / .59 |
-| I slash at his dash: share of rounds / I win | 16% / 1.00 | 15% / .93 | 17% / .67 | 47% / .75 |
+| I dash into his dash: share of rounds / I win | 56% / .45 | 68% / .39 | 57% / .34 | 30% / .59 |
+| I slash at his dash: share of rounds / I win | 16% / 1.00 | 15% / .92 | 17% / .67 | 47% / .75 |
 
 - Dash into dash leaves both stunned, then his throw comes first (90% or more of our deaths are his disc). Dashing in is what the nets learn against Mick (D154): right against a bot that slashes, wrong against one that dashes.
 - ANALYSIS, medium: shares and win rates go together in all four, but nothing was forced, so the cause is not shown.
