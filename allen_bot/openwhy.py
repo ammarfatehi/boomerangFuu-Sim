@@ -45,7 +45,7 @@ def go(a):
     F.sd_backend(be)
     for key, spec, sd, g in ((("m", v), v, seed, False), (("o", opp), opp, seed + 101, True)):
         if key not in C:
-            C[key] = MickBot(seed=sd) if spec == "mick" else F._make(spec, sd, g)
+            C[key] = MickBot(seed=sd) if spec == "mick" else F._make(spec, sd, g and not spec.endswith(".npz"))
     A, B = C[("m", v)], C[("o", opp)]
     A.seed = seed
     ar, s = F.EVENT_DUEL_MAPS[(k // 2) % 6], k % 2
@@ -194,7 +194,7 @@ if __name__ == "__main__":
     from pathlib import Path
     from tournament.submissions import find_submissions
     opp = sys.argv[3]
-    if opp != "mick":
+    if opp != "mick" and not opp.endswith(".npz"):
         opp = next(f'{e["path"]}|{e["spec"]}' for e in find_submissions(Path(os.environ["FLD"]))[0] if opp in e["name"].lower())
     modes, nets, s0 = sys.argv[4].split(","), sys.argv[5:], int(os.environ.get("SEED0", 35000000))
     J = [(v, opp, m, k, s0 + 7 * k) for k in range(int(sys.argv[2])) for v in nets for m in modes]

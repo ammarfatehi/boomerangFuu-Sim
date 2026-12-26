@@ -2443,3 +2443,15 @@ Bar, before the result: *longer is the lever* if both gain .05 or more on the me
 - **The habit is right against the others.** Changing it always: Chiraag -.12 (throw), -.14 (away); Ammar -.14, -.33. Changing it only when his disc is out: Self-play A +.10, +.12 (+-.08), Ammar -.01, -.01, Chiraag -.07, -.05 (+-.06). So no hard rule for all: the mean of the three gains only about .01 to .02.
 - **Why no pool taught it:** against Mick there are .2 crashes a round, all with his disc in his hand. ANALYSIS, medium: the league did not help because its bots share the habit (the careful one dashes back in 89%); MX nets do it in 73% to 76%. Eight ways of being paid, one way of fighting after a crash.
 - Not measured: how often crashes with a disc in the air happen in training against each pool member, and whether dashing back pays there.
+
+**Longer, result** (480 rounds each)
+
+| 20M -> 40M | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| KC_s1 | .83 -> .89 | .59 -> .68 | .41 -> .41 | .610 -> **.657** |
+| KC_s3 | .84 -> .83 | .59 -> .65 | .40 -> .39 | .609 -> **.623** |
+
+- +.031 on average (10M to 20M: +.084). Not the lever by the bar (both +.05), more than nothing. **Self-play A: no gain at all.** Longer training makes them better at what the pool shows them.
+
+**A practice bot that fights like Self-play A** (`combo.sh`, new pay `--bias combo`: a disc kill on an enemy that was stunned when it hit pays 1 more, a slash kill .5 less). Two of them, from the league's thrower and careful bot at 10M, 10M more against four nets of ours (KC_s1y, KC_s3y, KC_s2x, MX_s1).
+Bar before we train against it, measured with `openwhy.py` on KC_s1y and KC_s3y (160 rounds each, thrower before this training as the comparison): it stands in for Self-play A if (1) it wins 55% or more, (2) dashing away or throwing after a crash while its disc is out gains our nets .05 or more, on average over both, (3) a crash while its disc flies back kills us within a second in 25% or more. At least one of the two bots has to pass all three.

@@ -81,12 +81,13 @@ def test_only_a_few_of_a_big_pool_play_at_a_time():
 def test_the_bias_pays_what_happened_and_nothing_else(monkeypatch):
     monkeypatch.setenv("ALLEN_ARENAS", MAPS)
     kw = dict(N=32, seed=5)
-    pay = dict(disc_kill=100.0, slash_kill=10.0, throw=1.0, dash=0.01)
+    pay = dict(combo=1000.0, disc_kill=100.0, slash_kill=10.0, throw=1.0, dash=0.01)
     a, b = _env(**kw), _env(bias=pay, **kw)
     a.shaping_scale = b.shaping_scale = 0.0
     seen, tick = [], b._tick
     monkeypatch.setattr(b, "_tick", lambda *r: (seen.append(tick(*r)), seen[-1])[1])
-    rng, extra, want, n = np.random.default_rng(1), 0.0, 0.0, dict(disc=0, slash=0, throw=0, dash=0)
+    rng, extra, want, n = np.random.default_rng(1), 0.0, 0.0, dict(disc=0, slash=0, throw=0, dash=0, combo=0)
+    stunned = np.zeros(32, bool)  # the enemy, one tick ago
     for _ in range(1500):
         act = np.stack([rng.integers(0, 53, 32)] + [np.zeros(32, int)] * 3, -1)
         alive = b.alive[:, 0].copy()
@@ -98,13 +99,15 @@ def test_the_bias_pays_what_happened_and_nothing_else(monkeypatch):
             st, done = o[6], o[3] | o[4]
             kill = (st[:, 0, 0] > 0) & live
             dk, sk = kill & (st[:, 1, 5] > 0), kill & (st[:, 1, 6] > 0)
-            w += 100.0 * dk + 10.0 * sk + (1.0 * st[:, 0, 12] + 0.01 * st[:, 0, 13]) * (alive & live)
+            w += 1000.0 * (dk & stunned) + 100.0 * dk + 10.0 * sk + (1.0 * st[:, 0, 12] + 0.01 * st[:, 0, 13]) * (alive & live)
             n["disc"] += dk.sum(); n["slash"] += sk.sum(); n["throw"] += (st[:, 0, 12] * (alive & live)).sum(); n["dash"] += (st[:, 0, 13] * (alive & live)).sum()
+            n["combo"] += (dk & stunned).sum()
+            stunned = np.where(live, o[0][:, 1, 11] > 0.5, stunned)
             alive = alive & o[2][:, 0]
             live = live & ~done
         assert np.allclose(got, w, atol=1e-3), (np.nonzero(~np.isclose(got, w, atol=1e-3)), got, w)
     print(n)
-    assert n["slash"] > 0 and n["throw"] > 50 and n["dash"] > 50
+    assert n["disc"] > n["combo"] > 0 and n["slash"] > 0 and n["throw"] > 50 and n["dash"] > 50
     with pytest.raises(ValueError):
         _env(bias={"dahs": 1.0})
 

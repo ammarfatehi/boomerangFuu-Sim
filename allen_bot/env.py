@@ -43,8 +43,9 @@ OBS_DIM = OBS_DIM_V2
 OPP_AIMBOT, OPP_CHASER, OPP_SPAMMER = 0, 2, 3
 DASH_CD_S = 0.55
 SLASH_CD_S = 0.66
-# D156: pay per kill by disc / by slash, per parry, throw, dash, slash, and per second closer than BIAS_NEAR / further than BIAS_FAR
-BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far")
+# D156: pay per kill by disc / by slash, per parry, throw, dash, slash, and per second closer than BIAS_NEAR / further than BIAS_FAR;
+# combo (D157): per kill by disc of an enemy that was stunned when it hit
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo")
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
 
 
@@ -139,6 +140,7 @@ class AllenVecEnv:
         if self.use_features and self.obs_version != 2:
             raise ValueError("use_features=True requires obs_version=2")
         self.bias = {k: float(v) for k, v in (bias or {}).items()}
+        self._was_stunned = np.zeros((num_envs, 6), bool)  # one tick ago, for bias "combo"
         if set(self.bias) - set(BIASES):
             raise ValueError(f"unknown bias {sorted(set(self.bias) - set(BIASES))}; there are {', '.join(BIASES)}")
         self.N, self.L = num_envs, learner_seats
@@ -534,6 +536,10 @@ class AllenVecEnv:
         for k, col in (("disc_kill", 5), ("slash_kill", 6)):  # duels: what the enemy died of
             if k in b:
                 out += b[k] * (killed & (stats[:, L:self.active_players, col] > 0).any(1)[:, None])
+        if "combo" in b:
+            hit = (stats[:, L:self.active_players, 5] > 0) & self._was_stunned[:, L:self.active_players]
+            out += b["combo"] * (killed & hit.any(1)[:, None])
+            self._was_stunned = np.where(live[:, None], obs2[:, :, 11] > 0.5, self._was_stunned)
         for k, col in (("parry", 8), ("throw", 12), ("dash", 13), ("slash", 14)):
             if k in b:
                 out += b[k] * stats[:, :L, col] * alive_now
