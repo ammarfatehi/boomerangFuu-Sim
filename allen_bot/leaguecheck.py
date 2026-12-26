@@ -74,8 +74,11 @@ def strength_only(score: np.ndarray, n: np.ndarray) -> np.ndarray:
     for _ in range(3000):
         p = 1 / (1 + np.exp(-(r[:, None] - r[None])))
         g = (n * (np.nan_to_num(score) - p)).sum(1)
-        r += g / (n * p * (1 - p)).sum(1) * 0.5
+        step = g / (n * p * (1 - p)).sum(1) * 0.5
+        r += step
         r -= r.mean()
+        if np.abs(step).max() < 1e-7:
+            break
     return 1 / (1 + np.exp(-(r[:, None] - r[None])))
 
 
