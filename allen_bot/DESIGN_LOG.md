@@ -2296,3 +2296,45 @@ KZ_s3 failed the training/match check once (seat 0: .924 against .810); twice ag
 - ANALYSIS (not tested): the measure is at fault more than the inputs. A test at 10M asks "has it jumped yet".
 
 **Test, bar written before it starts:** KC_s2 and KN_s1 (no jump) and KC_s1 and KC_s3 (jumped) go on from their saved state to 20M (`cont.sh`, `xs_resume.sh` = `xs.sh` without `--no-resume`). If both stuck nets reach .87 against Mick, and the four field scores lie closer together than at 10M (spread .425 to .535 there), it is only a matter of when: from then on versions are compared at 20M or by steps to the jump. If a stuck net stays under .80, there is a real trap: find what holds it. Pairs 4 and 5 of KN, KC and KZ wait for this.
+
+### D153 result, three pairs: out for now
+KF (KN + `--fight-inputs`) .478 / .435 / .492 = **.468** against KN .443 / .497 / .560 = .500: -.032, ahead in one of three. Under -.02 = out by the bar. Against Mick only KF_s3 got to .82, the others .79 and .69, so this may be the timing of D154 and not the inputs; to be judged again if D154 shows that 10M is too short.
+
+## D155 (2026-12-26): what makes the three tournament bots strong? (Allen: "can we figure out why they trained such better bots?")
+Only the submitted folders of the release; how they were trained is not in there and is not known. `whybetter.py` plays them with parts switched off.
+
+**Are they better?** 96 rounds a pairing (standard error .05), our nets sampled:
+
+| win rate of | Ian | Chiraag | Ammar | mean of those | Mick |
+|---|---|---|---|---|---|
+| ML_s2 (30M) | .42 | .59 | .91 | **.64** | .95 |
+| ML_s1 (30M) | .33 | .60 | .75 | .56 | .97 |
+| KN_s3 (10M) | .30 | .48 | .83 | .54 | .96 |
+| GN_s0 (buttons) | .65 | .44 | .46 | .52 | .76 |
+| Ammar | .70 | .45 | - | .58 | .75 |
+| Chiraag | .51 | - | .59 | .55 | .72 |
+| Ian | - | .43 | .34 | .39 | .53 |
+
+- They are better than Mick, which is what we entered. They are not better than our nets of today, except Ian against the menu nets. It goes round: Ammar beats Ian, our menu nets beat Ammar, Ian beats our menu nets.
+
+**Which part carries them?** Their win rate against ML_s1, GN_s0 and KC_s1, 432 rounds (standard error .024):
+
+| | as submitted | memory wiped every tick | extra parts off |
+|---|---|---|---|
+| Ian | .505 | .479 | **.616** (all correction nets off), .572 (only the move swaps off) |
+| Chiraag | .481 | .306 | .245 (its own hand-written chooser instead of the net, same seven moves) |
+| Ammar | .259 | .271 | .259 (all guards off), .241 (one net for all maps) |
+
+- It is the main net in all three, not what was built around it. Ian's correction nets make it worse against our nets (they may help against others).
+- Memory matters only to Chiraag's net. Wiping it puts a net in a state it never trained in, so the drop overstates what memory is worth. No common secret.
+- Seven scripted moves alone are weak; learning when to use them doubles the score. Ours has whole moves since D140.
+
+**Why Ian beats our menu nets** (`jumpwhy.py`, 144 rounds each): it opens with a dash.
+
+| first contact with Ian | GN_s0 | ML_s1 | KN_s3 | Ammar |
+|---|---|---|---|---|
+| I dash into his dash: share of rounds / I win | 56% / .45 | 68% / .38 | 57% / .32 | 30% / .59 |
+| I slash at his dash: share of rounds / I win | 16% / 1.00 | 15% / .93 | 17% / .67 | 47% / .75 |
+
+- Dash into dash leaves both stunned, then his throw comes first (90% or more of our deaths are his disc). Dashing in is what the nets learn against Mick (D154): right against a bot that slashes, wrong against one that dashes.
+- ANALYSIS, medium: shares and win rates go together in all four, but nothing was forced, so the cause is not shown.
