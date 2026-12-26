@@ -133,14 +133,19 @@ def _duel(net: str, opp: str, N: int, seed: int = 9):
 
 def _play(env, p, steps: int, each=None) -> list[float]:
     import torch
-    W = []
+    from allen_bot.lstm import Runner
+    W, run = [], Runner(p, env.num_agents)
     with torch.no_grad():
         for t in range(steps):
-            o = torch.from_numpy(np.array(env.learner_obs()))
-            P = [torch.softmax(x, -1) for x in p.actor_logits(o)]
+            o, was = torch.from_numpy(np.array(env.learner_obs())), run.state
+            P = [torch.softmax(x, -1) for x in run.logits(o)]
+            now = run.state
             if each is not None:
-                each(t, o, P)
+                run.state = was  # `each` may ask again with other inputs
+                each(t, o, P, run)
+                run.state = now
             env.step(np.stack([torch.multinomial(x, 1)[:, 0].numpy() for x in P], -1))
+            run.reset(env.ended)
             W += [i["win"] for i in env.pop_infos()]
     return W
 
@@ -158,10 +163,10 @@ def input_use(net: str, flag: str, opp: str = "mickbot", N: int = 48, steps: int
         raise RuntimeError(f"{net} has no {flag} inputs")
     i, j, tv = env.obs_dim - REC_W, env.obs_dim - REC_W + REC_ME, []
 
-    def each(t, o, P):
+    def each(t, o, P, run):
         if t % 5 == 0:
             q = o.clone(); q[:, i:j] = 0
-            tv.append((P[0] - torch.softmax(p.actor_logits(q)[0], -1)).abs().sum(-1).numpy()[env.alive[:, 0]] / 2)
+            tv.append((P[0] - torch.softmax(run.logits(q, peek=True)[0], -1)).abs().sum(-1).numpy()[env.alive[:, 0]] / 2)
 
     _play(env, p, steps, each)
     return float(np.concatenate(tv).mean())

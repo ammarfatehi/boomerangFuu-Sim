@@ -180,6 +180,8 @@ class AllenBotV2:
         if "actor_enc.attn.mem_pos" in self.w:  # D91
             from allen_bot.memory import FrameMemory
             self.memory = FrameMemory(1, self.w["actor_enc.attn.mem_pos"].shape[0])
+        self.core = "actor_enc.core.out.weight" in self.w  # D158: LSTM; its state lasts one round
+        self._hc = None
         m = self.w.get("actor_enc.obs_mask")
         self._obs_mask = m if m is not None and (m != 1.0).any() else None
         self._zonenav = None
@@ -202,6 +204,7 @@ class AllenBotV2:
         self.tick = 0
         self._hold_left = self._hold_dir = 0
         self._held = False  # D140: is the throw button down
+        self._hc = None
         self.last = np.zeros(5, dtype=np.float32)
 
     def on_round_start(self, map_info: dict) -> None:
@@ -259,6 +262,7 @@ class AllenBotV2:
         self.tick = 0
         self._hold_left = self._hold_dir = 0
         self._held = False  # D140: is the throw button down
+        self._hc = None
         self.last = np.zeros(5, dtype=np.float32)
 
     def observe_map(self, map_state: dict) -> None:
@@ -381,10 +385,24 @@ class AllenBotV2:
             x = _gelu_exact(x)
         return x.astype(np.float32, copy=False)
 
+    def _remember(self, x: np.ndarray) -> np.ndarray:
+        """One step of allen_bot.lstm.Core."""
+        p = "actor_enc.core."
+        n = self.w[p + "out.weight"].shape[0]
+        h, c = self._hc if self._hc is not None else (np.zeros(n, np.float32), np.zeros(n, np.float32))
+        z = (self.w[p + "lstm.weight_ih_l0"] @ x + self.w[p + "lstm.bias_ih_l0"]
+             + self.w[p + "lstm.weight_hh_l0"] @ h + self.w[p + "lstm.bias_hh_l0"])
+        i, f, o = (np.float32(1.0) / (np.float32(1.0) + np.exp(-z[k * n:(k + 1) * n])) for k in (0, 1, 3))
+        c = f * c + i * np.tanh(z[2 * n:3 * n])
+        self._hc = (o * np.tanh(c), c)
+        return x + self._lin(p + "out", self._hc[0])
+
     def logits_from_features(self, feat: np.ndarray) -> list[np.ndarray]:
         if self._obs_mask is not None:
             feat = feat * self._obs_mask
         hid = self._encode_features(feat)
+        if self.core:
+            hid = self._remember(hid)
         out = [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
         if self.menu:
             out[0] = block_np(out[0][None], feat[None])[0]

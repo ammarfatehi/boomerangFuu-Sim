@@ -2485,3 +2485,25 @@ Bar before we train against it, measured with `openwhy.py` on KC_s1y and KC_s3y 
 
 **A practice bot that kills with the returning disc** (`--bias back_kill`; RB1 from the league's thrower, RB2 from its careful bot, 10M more against the whole league, so not against our own nets; a kill by its own disc on the way back pays 1 more, a slash kill .5 less). Reason apart from Self-play A: every disc flies back to its owner, and our opponents rarely kill with it: at most 5 or 6 rounds in 100 (careful, spammer, thrower), Self-play A 33 in 100. Nearly nobody holds the recall button.
 Same three bars as for CB (1: 55% against KC_s1y and KC_s3y, 2: away or throw gains our nets .05 on average, 3: 25% dead within a second of a crash while its disc flies back), with 1 lowered to 40%: it does not train against our nets, and a pool opponent that wins 40% teaches. The honesty note above holds here too, weaker.
+
+## D158 (2026-12-26): an LSTM on the menu net (Allen: "Try the LSTM.")
+Allen asked for the test although D157 found that nothing in practice punishes the habit a memory was meant to fix. So a level result says: no use *against today's opponents*. It does not say that memory is useless.
+
+**Built** (`lstm.py`, `--lstm W --lstm-context N`, `lstmtrain.sh`, `lstmq.sh`): trunk -> LSTM 128 -> a layer that starts at zero -> added to the trunk's output -> heads. The critic is unchanged. State lasts one round. A rollout is 16 decisions (half a second), so the update replays the last 240 decisions (8 s) of the round first and the gradient runs back through them.
+
+**What the small tests found before any long run** (a game that shows left or right and asks for it 39 decisions later):
+| | right answers |
+|---|---|
+| no memory | .50 |
+| LSTM, usual start (forget bias 1), even with plain supervised learning | .50 |
+| LSTM, cells that start out holding for 1 to 256 decisions (Tallec & Ollivier 2018) | 1.00 |
+| the same, learning only through the 16 decisions of a rollout | .50 |
+- The usual start keeps 73% a decision; at 30 decisions a second everything is gone within a third of a second. An LSTM added the plain way would have failed for this reason alone.
+
+**Checks:** new code with the LSTM off = KC_s1, 12 updates, every number equal. Worker, update and match bot give the same logits. Mac GPU = CPU, gradients too (6e-6). A KC net with a noisy LSTM on top passes the gate (.960 / .968). An update takes 1.3 to 1.6 times as long.
+
+**Test:** LS_s1 to s3, seeds 211 to 213, 20M, everything else as KC (shaping ends at 6M in both). Control KC .610, .484, .609 = .568; field score as always (480 rounds, SEED0 9700000).
+**Bars, before any result**
+- *In*: mean .598 or more (+.03) and ahead in at least two of three seeds. *Out*: mean .568 or less, or ahead in at most one. In between: not seen, stays off. Seeds of the same recipe differ by about .07, so three can only show a large effect.
+- *It helps against Self-play A*: mean .46 or more there (KC .41).
+- *It really uses its memory*: wiping the state at every decision costs .03 or more on the field score. If that fails, a gain is not from memory.

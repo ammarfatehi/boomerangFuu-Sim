@@ -232,6 +232,12 @@ def ckpt_has_fight(sd: dict) -> bool:
     return "actor_enc.fight_inputs" in sd
 
 
+def ckpt_lstm(sd: dict) -> int:
+    """D158: width of its LSTM, 0 = none."""
+    k = "actor_enc.core.out.weight"
+    return int(sd[k].shape[1]) if k in sd else 0
+
+
 def ckpt_has_kill(sd: dict) -> bool:
     """D151: is it told the chance that a slash now kills (features.KILL_AT)?"""
     return "actor_enc.kill_input" in sd
@@ -287,6 +293,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "kill": prefix + "kill_input" in sd,
         "fight": prefix + "fight_inputs" in sd,
         "scale": prefix + "self_enc.0.in_mu" in sd,
+        "lstm": int(sd[prefix + "core.out.weight"].shape[1]) if prefix + "core.out.weight" in sd else 0,
     }
 
 
@@ -628,14 +635,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight)}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -681,6 +688,14 @@ class AllenPolicy(nn.Module):
             old = self.actor_enc.trunk[0]
             self.actor_enc.trunk[0] = new = layer(old.in_features + REL_W, old.out_features)
             new.__class__ = old.__class__
+        self.lstm = int(lstm)
+        if lstm:  # D158, actor only
+            if oracle_actor:
+                raise ValueError("--lstm does not go with an oracle actor")
+            from allen_bot.lstm import Core
+            rng = torch.get_rng_state()  # the rest of the net starts as it would without it
+            self.actor_enc.core = Core(hidden, lstm)
+            torch.set_rng_state(rng)
         self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in (MENU_NVEC if menu else ACTION_NVEC)])
         if self.critic_priv_dim > 0:
             self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim,
@@ -835,7 +850,13 @@ class AllenPolicy(nn.Module):
                 raise ValueError("an oracle actor needs the privileged state: it only runs inside the training env")
             h = self.actor_enc(obs, priv)
         else:
+            if self.lstm:
+                raise RuntimeError("this net has a memory: play it with allen_bot.lstm.Runner")
             h = self.actor_enc(obs)
+        return self.heads(h, obs)
+
+    def heads(self, h: torch.Tensor, obs: torch.Tensor) -> list[torch.Tensor]:
+        """From the last hidden layer to the logits of the moves."""
         out = [head(h) for head in self.actor_heads]
         if self.menu:  # D140: only moves that can work now
             out[0] = block(out[0], obs.float())
@@ -915,6 +936,8 @@ def widen_state_dict_oob(sd: dict, model: nn.Module) -> dict:
         for k, v in tgt.items():
             if ".attn." in k:
                 out[k] = v
+    if not any(".core." in k for k in sd):  # D158: same for the LSTM
+        out.update({k: v for k, v in tgt.items() if ".core." in k})
     if not any("label_in." in k for k in sd):  # D97: same for the enemy label
         out.update({k: v for k, v in tgt.items() if "label_in." in k})
     return out

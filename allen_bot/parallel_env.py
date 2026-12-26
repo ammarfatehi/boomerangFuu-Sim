@@ -113,9 +113,11 @@ def _worker(conn, kw: dict, seed: int) -> None:
             roll_priv = env.privileged_obs() if env.priv_dim else None
             actor = None
             hold = None
+            fresh = np.ones(env.num_agents, bool)  # D158: the next row is the first of a round
             torch.manual_seed(seed)
             conn.send(None)
         elif cmd == "rollout":  # D84: run T decisions with a local copy of the actor; results go to shared memory
+            from allen_bot.lstm import Runner
             from allen_bot.movehold import MoveHold
             from allen_bot.policy import AllenPolicy, force_press
             sd = {k: torch.from_numpy(v) for k, v in arg["actor"].items()}
@@ -123,15 +125,18 @@ def _worker(conn, kw: dict, seed: int) -> None:
                 actor = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True)
                 actor.eval()
                 hold = MoveHold(env.num_agents, actor.hold)
+                run = Runner(actor, env.num_agents)
             else:
                 actor.load_actor_state_dict(sd)
             if "shaping" in arg:
                 env.shaping_scale = float(arg["shaping"])
             T = roll["act"].shape[0]
             t_inf = 0.0
+            if actor.lstm:
+                roll["state"][:] = run.state.numpy()
             with torch.no_grad():
                 for t in range(T):
-                    roll["obs"][t] = roll_obs
+                    roll["obs"][t], roll["fresh"][t] = roll_obs, fresh
                     if roll_priv is not None:
                         roll["priv"][t] = roll_priv
                     _t = time.perf_counter()
@@ -139,7 +144,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     roll["temp"][t] = temp
                     press = roll["press"][t] = env.decision_press()
                     roll["opp"][t] = env.enemy_index()
-                    lg = actor.actor_logits(torch.from_numpy(roll_obs), torch.from_numpy(roll_priv) if actor.oracle_actor else None)
+                    lg = run.logits(torch.from_numpy(roll_obs), torch.from_numpy(roll_priv) if actor.oracle_actor else None)
                     if (temp != 1.0).any():
                         lg = [x / torch.from_numpy(temp)[:, None] for x in lg]
                     if press.any():
@@ -152,7 +157,9 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     if roll_priv is not None:
                         roll_priv = env.privileged_obs()
                     roll["rew"][t], roll["term"][t], roll["mask"][t] = r, term, mask
-                    hold.reset(np.repeat(env.ended, env.L))
+                    fresh = np.repeat(env.ended, env.L)
+                    hold.reset(fresh)
+                    run.reset(fresh)
             roll["obs"][T] = roll_obs
             if roll_priv is not None:
                 roll["priv"][T] = roll_priv
@@ -263,14 +270,16 @@ class ParallelAllenEnv:
         return self._priv
 
     # ---- D84: whole rollouts collected inside the workers (no per-step round trip to the parent) ----
-    def setup_rollouts(self, T: int) -> None:
+    def setup_rollouts(self, T: int, lstm: int = 0) -> None:
         from multiprocessing import shared_memory
 
         B = self.num_agents
         spec = {"obs": ((T + 1, B, self.obs_dim), np.float32), "act": ((T, B, 4), np.int64),
                 "rew": ((T, B), np.float32), "temp": ((T, B), np.float32), "press": ((T, B), np.float32), "decided": ((T, B), np.bool_), "opp": ((T, B), np.int16),
-                "term": ((T, B), np.bool_), "mask": ((T, B), np.bool_),
+                "term": ((T, B), np.bool_), "mask": ((T, B), np.bool_), "fresh": ((T, B), np.bool_),
                 "alive": ((1, B), np.bool_)}
+        if lstm:
+            spec["state"] = ((2, B, lstm), np.float32)  # D158: memory at the start of the rollout
         if self.priv_dim:
             spec["priv"] = ((T + 1, B, self.priv_dim), np.float32)
         self._shm, self.roll, bufs = [], {}, {}

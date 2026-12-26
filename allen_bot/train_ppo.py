@@ -128,6 +128,7 @@ def ppo_update(
     button_ent: float = 1.0,
     b_teach: torch.Tensor | None = None,
     teach_coef: float = 0.0,
+    rnn=None,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
@@ -152,12 +153,16 @@ def ppo_update(
     rbc_losses, rbc_acc = [], []
     reh_kls: list[float] = []
     actor_epochs_done = 0
+    if rnn is not None:  # D158: the actor learns from whole stretches of play; the critic keeps its shuffled rows
+        alive_np = b_masks.cpu().numpy()
+        row_of = (torch.cumsum(active.long(), 0) - 1).reshape(b_masks.shape)
     early_stopped = False
 
     # --- Phase 1: Joint actor + critic epochs (update_epochs, default 4)
     for _epoch in range(update_epochs):
         perm = torch.randperm(n_active, device=obs_a.device)
         epoch_kls = []
+        stretches = iter(rnn.batches(alive_np, mb)) if rnn is not None else None
         for start in range(0, n_active, mb):
             idx = perm[start : start + mb]
             if idx.numel() < 2:
@@ -178,8 +183,14 @@ def ppo_update(
             v_losses.append(v_loss.detach())
 
             # Actor step
+            if stretches is not None and not critic_only:
+                seats, picks = next(stretches, (None, None))
+                if seats is None:
+                    continue
+                idx = row_of[:, torch.as_tensor(seats, device=row_of.device)].reshape(-1)[torch.as_tensor(picks, device=row_of.device)]
+                mb_obs, mb_act, mb_old_logp = obs_a[idx], act_a[idx], logp_a[idx]
             if not critic_only:
-                logits = policy.actor_logits(mb_obs, mb_priv)
+                logits = rnn.logits(seats, picks) if rnn is not None else policy.actor_logits(mb_obs, mb_priv)
                 if temp_a is not None:  # D87: same temperature as when these actions were sampled, so ratios start at 1
                     logits = [lg / temp_a[idx][:, None] for lg in logits]
                 if press_a is not None:
@@ -520,6 +531,8 @@ def main() -> None:
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
     ap.add_argument("--input-scales", default=None, help="D152: npz of inputscale.py; every input of the first layers gets mean 0 and spread 1")
     ap.add_argument("--ready-inputs", action="store_true", help="D150, with --true-inputs: two inputs say whether a slash / a throw pressed now goes off at once")
+    ap.add_argument("--lstm", type=int, default=0, metavar="W", help="D158: an LSTM of width W between the actor's trunk and its heads")
+    ap.add_argument("--lstm-context", type=int, default=112, help="D158: how many earlier decisions of the round the update runs the LSTM over (30 a second)")
     ap.add_argument("--true-inputs", action="store_true", help="D148: disarmed discs, slash cooldowns and disc predictions put right (inputfix.py)")
     ap.add_argument("--rel-inputs", action="store_true", help="D140: the main inputs once more, turned so that the enemy is straight ahead")
     ap.add_argument("--throw-toggle", action="store_true",
@@ -707,6 +720,14 @@ def main() -> None:
     if args.init and bool(arch.get("scale")) != bool(args.input_scales):
         raise SystemExit("--input-scales: the --init net was trained the other way")
     arch["scale"] = bool(args.input_scales)
+    if args.lstm:
+        if arch.get("lstm") not in (None, 0, args.lstm):
+            raise SystemExit("--lstm: the --init net has another width")
+        if not (args.rollout_workers and args.workers > 1) or args.mid_starts > 0 or args.teach or args.rehearse or args.labels or args.route_bc or (args.move_hold or 1) > 1 or args.pool_ckpts.count("self"):
+            raise SystemExit("--lstm needs rollout workers and is not built for --mid-starts, --teach, --rehearse, --labels, --route-bc, --move-hold or past selves")
+        arch["lstm"] = args.lstm
+    elif arch.get("lstm"):
+        raise SystemExit("--init has an LSTM: pass --lstm")
     if arch.get("label") and not args.opp_label:
         raise SystemExit("--init was trained with --opp-label: pass it again")
     arch["label"] = args.opp_label
@@ -835,8 +856,12 @@ def main() -> None:
 
     roll_mode = bool(args.rollout_workers) and hasattr(env, "setup_rollouts")
     infer_s = 0.0
+    rnn = None
+    if policy.lstm:
+        from allen_bot.lstm import Replay
+        rnn = Replay(policy, T, args.lstm_context)
     if roll_mode:
-        env.setup_rollouts(T)
+        env.setup_rollouts(T, policy.lstm)
         print(f"rollout workers: {args.workers} processes run the actor locally, T={T}, B={B}", flush=True)
     obs_np = env.reset(args.seed)
     priv_np = env.privileged_obs() if critic_priv_dim > 0 else None
@@ -931,7 +956,12 @@ def main() -> None:
                     _fo, _fa = b_obs.reshape(T * B, -1), b_acts.reshape(T * B, -1)
                     _fp = b_priv.reshape(T * B, -1) if b_priv is not None else None
                     _lp, _vl = b_logp.reshape(-1), b_vals.reshape(-1)
-                    for _i in range(0, T * B, 16384):
+                    if rnn is not None:
+                        rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"]).to(device))
+                        _lp.copy_(joint_logp_entropy([torch.distributions.Categorical(logits=x) for x in rnn.behaviour()], _fa)[0])
+                        for _i in range(0, T * B, 16384):
+                            _vl[_i:_i + 16384] = policy.get_value(_fo[_i:_i + 16384], priv=_fp[_i:_i + 16384] if _fp is not None else None)
+                    for _i in range(0, T * B if rnn is None else 0, 16384):
                         _, _lp[_i:_i + 16384], _, _vl[_i:_i + 16384] = policy.get_action_and_value(
                             _fo[_i:_i + 16384], action=_fa[_i:_i + 16384], priv=_fp[_i:_i + 16384] if _fp is not None else None,
                             temp=_ft[_i:_i + 16384] if _ft is not None else None,
@@ -1056,6 +1086,7 @@ def main() -> None:
                 rehearse=rehearse,
                 b_teach=b_teach,
                 teach_coef=teach_coef,
+                rnn=rnn,
             )
             upd_stats["teach_coef"] = teach_coef
             if args.labels and update % 50 == 1:  # D137: positions it never trains on
