@@ -2406,3 +2406,40 @@ Only the submitted folders of the release; how they were trained is not in there
 | our KC_s1 / s2 / s3 | .81 / .57 / .73 | .48 / .35 / .46 | .32 / .35 / .41 | .535 / .425 / .532 |
 
 - Warning for bar 2, written while MX trains: the league alone did not teach its two best how to handle Self-play A either (375 of 389 thrower deaths there are his disc).
+
+### D156 bar 2: the league does not help. Out. (2026-12-26)
+| 20M steps, 480 rounds each | Ammar | Chiraag | Self-play A | mean | KC, same seed | v Mick in training, KC |
+|---|---|---|---|---|---|---|
+| MX_s1 (211) | .75 | .62 | .41 | .593 | .610 | .92, .97 |
+| MX_s2 (212) | .75 | .63 | .35 | .578 | .484 | .86, .85 |
+| MX_s3 (213) | .66 | .38 | .36 | .466 | .609 | .80, .97 |
+| **mean** | .72 | .54 | .37 | **.546** | **.568** | |
+
+- **-.022, ahead in one of three: out** (bar: 0 or below). The seeds lie as far apart as before, so a small effect either way can't be seen with three.
+- Self-play A .37 against .41 with today's pool: 80 more opponents did not teach what it takes there.
+- Not tested: the league alone, more than 20M steps, a stronger league.
+
+## D157 (2026-12-26): does more training still help, and why does Self-play A beat us?
+**Longer (Allen: "Should we try just training more").** KC_s1 and KC_s3 go on from 20M to 40M, nothing else changed (`long.sh`). Known: 10M to 20M gave +.084 on the mean; the 30M nets ML_s1, ML_s2 had .33, .42 against Self-play A.
+Bar, before the result: *longer is the lever* if both gain .05 or more on the mean; *against Self-play A too* if both reach .46 there. Under +.02 on the mean: 20M is enough for comparing.
+
+**Why Self-play A beats us** (`openwhy.py`: the same rounds again with one thing in our play forced; +- is 95%, paired; KC_s1 at 20M, normal score .39 to .44)
+
+*D155's guess is refuted:* dashing into his opening dash is not the mistake.
+
+| forced against Self-play A | change |
+|---|---|
+| no dash before the first contact | -.24 +-.09 |
+| no dash while his disc is out / none towards him | -.28 / -.28 +-.08 |
+| our slash never while his disc is out | -.17 +-.08 |
+| perfect slash at a disc 3 / 6 / 10 ticks away | +.03 / +.08 / -.09 +-.11 |
+| throw at him while he is unarmed (three versions) | 0, -.01, -.02 +-.11 |
+| **right after a crash: throw at him** | **+.14 +-.09**, new rounds +.12 +-.08, KC_s3 +.09 +-.08 |
+| **right after a crash: dash away** | **+.12 +-.09**, new rounds +.11 +-.07, KC_s3 +.13 +-.08 |
+| right after a crash: slash at him | +.01 +-.08 |
+
+- **How we die:** his disc is out 69% of the time. We crash (both dash, both stunned) 2.8 times a round. If his disc is flying back at that moment, we are dead within a second in 42% of the crashes (12% if it is on its way out), he in 2%. In 81% of the deaths by a returning disc we were stunned when it hit.
+- **The habit:** after a crash our nets dash straight back at him in 71% to 79% of the cases, dash away or throw in 0% to 4%.
+- **The habit is right against the others.** Changing it always: Chiraag -.12 (throw), -.14 (away); Ammar -.14, -.33. Changing it only when his disc is out: Self-play A +.10, +.12 (+-.08), Ammar -.01, -.01, Chiraag -.07, -.05 (+-.06). So no hard rule for all: the mean of the three gains only about .01 to .02.
+- **Why no pool taught it:** against Mick there are .2 crashes a round, all with his disc in his hand. ANALYSIS, medium: the league did not help because its bots share the habit (the careful one dashes back in 89%); MX nets do it in 73% to 76%. Eight ways of being paid, one way of fighting after a crash.
+- Not measured: how often crashes with a disc in the air happen in training against each pool member, and whether dashing back pays there.
