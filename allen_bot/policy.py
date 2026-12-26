@@ -227,6 +227,11 @@ def ckpt_has_ready(sd: dict) -> bool:
     return "actor_enc.ready_inputs" in sd
 
 
+def ckpt_has_fight(sd: dict) -> bool:
+    """D153: has it the stun clocks and the enemy's side of the fight (features.FIGHT_AT)?"""
+    return "actor_enc.fight_inputs" in sd
+
+
 def ckpt_has_kill(sd: dict) -> bool:
     """D151: is it told the chance that a slash now kills (features.KILL_AT)?"""
     return "actor_enc.kill_input" in sd
@@ -280,6 +285,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "true": prefix + "true_inputs" in sd,
         "ready": prefix + "ready_inputs" in sd,
         "kill": prefix + "kill_input" in sd,
+        "fight": prefix + "fight_inputs" in sd,
         "scale": prefix + "self_enc.0.in_mu" in sd,
     }
 
@@ -622,14 +628,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale)}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -651,6 +657,10 @@ class AllenPolicy(nn.Module):
             if not ready:
                 raise ValueError("--kill-input needs --ready-inputs")
             self.actor_enc.register_buffer("kill_input", torch.tensor(1.0))
+        if fight:  # D153
+            if not true:
+                raise ValueError("--fight-inputs needs --true-inputs")
+            self.actor_enc.register_buffer("fight_inputs", torch.tensor(1.0))
         if norm:  # D116, actor only; the buffer is how a checkpoint says so
             self.actor_enc.register_buffer("trunk_norm", torch.tensor(1.0))
             for m in self.actor_enc.trunk:

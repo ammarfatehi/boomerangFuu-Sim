@@ -2231,3 +2231,41 @@ Too hopeful on the closest calls against bots it never met (under 2 units, he st
 - KC: `--true-inputs`. KN: KC + `--ready-inputs --kill-input`. KZ: KC + `--input-scales`.
 - KN and KZ are each judged against KC, score and bar as in part 1: +.03 on average and ahead in two of three = in; -.02 to +.03 = two more pairs; below = out, find out why.
 - Smoke runs of KN and KZ: training and match agree (.328 / .357, .333 / .280).
+
+### D148 result, five pairs: the right inputs are IN
+Same field, 480 rounds a pairing. Pairs 4 and 5 ran after the level result of the first three, by the rule written before.
+
+| pair | 1 | 2 | 3 | 4 | 5 | mean |
+|---|---|---|---|---|---|---|
+| right inputs (TF) | .461 | .458 | .436 | .533 | .512 | **.480** |
+| old inputs (TC) | .479 | .433 | .362 | .356 | .345 | .395 |
+
+**+.085, ahead in four of five** (bar: +.03 and at least two). Pair differences spread by .085, so the size is uncertain (standard error .038). `--true-inputs` is the base recipe from now on.
+TC_s4 failed the training/match check once (seat 2: .612 against .745); twice again on new rounds, 1,600 a side, it passed (.734 / .743, .745 / .721): chance.
+
+## D153 (2026-12-25): inputs reviewed again (Allen: "review inputs again to see what we can improve / fix")
+**Right:** wall rays on all six maps, also after gates moved and crates broke (at most 1.5% over .5 units off). This closes the gap of D148 (enclosed and pinball were missing).
+
+**Missing: how long a stun lasts.** Players are stunned 19% of the time and the net saw only yes or no; dash and slash have clocks, the stun had none. The length is fixed by the cause: 48 ticks disc knocked out of the hand, 41 dash into dash, 30 shoved empty-handed, 25 run into or clash, 9 catching a hot disc. `ObsFix._stuns` starts a clock by the cause. Over 2 ticks off: me .8%, enemy 3.3% (without it the best guess is over 4 ticks off 76% of the time). `inputs_stun.py`.
+
+**Does an input carry something the net can't work out already?** `inputs_probe_play.py` records training play (2,830 rounds of TF_s5 against Mick, Juker, three TC nets), `inputs_probe.py` trains a small net to foresee "I die / I kill within .5 s" with and without the candidate: same width and start, three seeds, split by round. Points of the explainable part (has: 29.5% / 53.3%; map pictures left out):
+
+| added | death | kill |
+|---|---|---|
+| two columns of noise (control) | -.13 | -.35 |
+| can slash, can throw, seconds he has (D150, D151) | -.59 +- .62 | +.12 +- .18 |
+| he can slash | +.13 +- .11 | +.17 +- .11 |
+| that and the seconds I have to react to his slash | +.30 +- .28 | +.23 +- .12 |
+| nothing between us | -.07 +- .35 | +.59 +- .23 |
+| stun clocks | +.37 +- .13 | +.19 +- .06 |
+| all of these | **+1.45 +- .47** | **+.90 +- .07** |
+| the three older looks left out | +.50 +- .35 | +.32 +- .09 |
+| predicted places in units instead of shares of the map | -.20 +- .22 | -.05 +- .07 |
+
+- Small gains: most of what matters is in the inputs already. More inputs will not be the big step.
+- A first version read the stun's length from what followed; a death cuts a stun short, so it gave the answer away (kill +.90 instead of +.19). Candidates have to come from the past only.
+- Places as shares of the map (3 units = .12 on enclosed, .07 on temple) look wrong but cost nothing: distance and direction are there in units too. Left alone.
+- The older looks are no use for the third time (D147). They are the place to put new inputs.
+
+**`--fight-inputs`** (needs `--true-inputs`): my stun clock (`MY_STUN_AT`), and per enemy his stun clock, can he slash now, is nothing between us, how long I have to react to his slash (`FIGHT_AT`, in the place of where he was three looks ago). Input width unchanged. Checks: `test_fight_inputs`; training and match bot 23,827 decisions, all switched on, 0 of 2,561 inputs differ.
+**Training test, bar written before it starts:** KF = the flags of KN + `--fight-inputs`, same three seeds and recipe, folder `~/src/bfu-rf`, after KN, KC and KZ. Judged against KN, same score: +.03 on average and ahead in two of three = in; -.02 to +.03 = two more pairs of each; below = out, find out why.

@@ -194,6 +194,44 @@ def test_kill_input():
     assert now(1.8, wall=0.8) == 0 and now(6.0) == 0 and now(1.8, armed=0.0) == 0 and now(4.5) < now(1.8) - 0.15
 
 
+def test_fight_inputs():
+    """D153: the stun clock starts by what began the stun and runs down; his slash is a danger only if he can slash and nothing is between us."""
+    from allen_bot.inputfix import STUN_DASHED, STUN_DASHES, STUN_DISARM, ObsFix
+    wh = np.array([[30.0, 30.0]], np.float32)
+
+    def see(mine, his):
+        o = np.zeros((1, 269), np.float32)
+        o[0, 4], o[0, 6], o[0, 18], o[0, 19], o[0, 21], o[0, 28], o[0, 14] = 1, 1, 1, -1, 1, 1, 2 / 30
+        for i, v in mine.items():
+            o[0, i] = v
+        for i, v in his.items():
+            o[0, 14 + i] = v
+        o[0, 89 + 8::12] = -1
+        return o
+    for first, then, want in ((({9: 1}, {10: 1}), ({11: 1}, {12: 1}), (STUN_DASHES, STUN_DASHES)), (({}, {10: 1}), ({11: 1}, {}), (STUN_DASHED, 0)),
+                              (({10: 1}, {}), ({10: 1}, {12: 1, 7: 0}), (0, STUN_DISARM))):
+        fx = ObsFix(1, 1 / 30)
+        on = np.ones(1, bool)
+        fx.update(see(*first), wh, on)
+        fx.update(see(*then), wh, on)
+        assert np.allclose(fx.stun_left[0, :2], [w - 1 if w else 0 for w in want]), (first, fx.stun_left)
+        fx.update(see(*then), wh, on)
+        assert np.allclose(fx.stun_left[0, :2], [w - 3 if w else 0 for w in want])
+        fx.update(see({}, {}), wh, on)
+        assert not fx.stun_left.any()
+
+    fe = FeatureExtractor(1, oob=True, fix=True, fight=True)
+    f = fe.transform(see({}, {}), wh)
+    a = 106 + 34
+    assert f[0, a] == 0 and f[0, a + 1] == 1 and f[0, a + 2] == 1 and f[0, a + 3] < 0.6 and f[0, 25] == 0  # he stands before me and can slash
+    assert fe.transform(see({}, {7: 0}), wh)[0, a + 3] == 1 and fe.transform(see({}, {0: 8 / 30}), wh)[0, a + 3] == 1  # no disc in his hand; far off
+    f = fe.transform(see({11: 1}, {12: 1}), wh)
+    assert f[0, 25] > 0.4 and f[0, a] > 0.4 and f[0, a + 1] == 0 and f[0, a + 3] == 1
+    old = FeatureExtractor(1, oob=True, fix=True).transform(see({}, {}), wh)
+    new = FeatureExtractor(1, oob=True, fix=True, fight=True).transform(see({}, {}), wh)
+    assert set(np.nonzero(old != new)[1]) <= {25, a, a + 1, a + 2, a + 3}
+
+
 def test_input_scales_fold_away():
     """D152: scaled inputs give mean 0, spread 1; the exported net without the scaling plays the same."""
     import torch
@@ -222,11 +260,11 @@ def test_flag_travels_and_pool_refuses():
     from allen_bot.policy import AllenPolicy, arch_from_state_dict, ckpt_has_kill, ckpt_has_ready, ckpt_has_true
     from allen_bot.snapshot import SnapshotPool
     env = AllenVecEnv(num_envs=2, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True,
-                      path_feats=True, recall_feats=True, menu=True, true_inputs=True, ready_inputs=True, kill_input=True)
-    assert env.fe.fix is not None and env.fe.ready and env.fe.kill
-    p = AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, true=True, ready=True, kill=True)
+                      path_feats=True, recall_feats=True, menu=True, true_inputs=True, ready_inputs=True, kill_input=True, fight_inputs=True)
+    assert env.fe.fix is not None and env.fe.ready and env.fe.kill and env.fe.fight
+    p = AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, true=True, ready=True, kill=True, fight=True)
     sd = p.actor_state_dict()
-    assert ckpt_has_true(sd) and arch_from_state_dict(sd)["true"] and ckpt_has_ready(sd) and arch_from_state_dict(sd)["ready"] and ckpt_has_kill(sd) and arch_from_state_dict(sd)["kill"]
+    assert ckpt_has_true(sd) and arch_from_state_dict(sd)["true"] and ckpt_has_ready(sd) and arch_from_state_dict(sd)["ready"] and ckpt_has_kill(sd) and arch_from_state_dict(sd)["kill"] and arch_from_state_dict(sd)["fight"] and "actor_enc.fight_inputs" in sd
     assert AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True).true
     with pytest.raises(NotImplementedError):
         SnapshotPool(None, "cpu").add_net(p)

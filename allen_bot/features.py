@@ -57,6 +57,8 @@ READY_AT = (3 * SELF_RAW_W + 12, 3 * SELF_RAW_W + 7)  # D150: can slash now, can
 ENV_RAW_W = 36
 SELF_ENG_W = 14
 KILL_AT = 2 * SELF_RAW_W + 12  # D151: a slash now kills unless he reacts within this time (0 = whatever he does, 1 = .3 s = no kill), where "fell" two looks ago was
+MY_STUN_AT = 1 * SELF_RAW_W + 12  # D153: how long my stun still lasts, where "fell" one look ago was
+STUN_MAX = 48.0  # ticks, the longest stun (inputfix.py)
 SELF_ENV_DIM = FRAME_STACK * SELF_RAW_W + ENV_RAW_W + SELF_ENG_W + SELF_PHYS_W  # 52 + 36 + 14 + 4 = 106
 
 OPP_BASE_W = 14
@@ -64,6 +66,10 @@ OPP_ENG_W = 8
 OPP_TRACK_W = 4
 OPP_HIST_W = (FRAME_STACK - 1) * 4  # 12
 OPP_FEAT_DIM = OPP_BASE_W + OPP_ENG_W + OPP_TRACK_W + OPP_HIST_W + OPP_PHYS_W  # 38 + 6 = 44
+
+# D153: about each enemy, in the place of where he was three looks ago (shown to be no use): how long his stun still lasts, can he slash now,
+# is nothing between us, how long I have to react to a slash of his now (as KILL_AT: 0 = nothing saves me, 1 = no danger)
+FIGHT_AT = OPP_BASE_W + OPP_ENG_W + OPP_TRACK_W + (FRAME_STACK - 2) * 4  # 34 .. 37
 
 DISC_BASE_W = 10
 DISC_ENG_W = 7
@@ -112,7 +118,7 @@ def oob_side_277(obs: np.ndarray) -> np.ndarray:
 class FeatureExtractor:
     """Stateful vectorized numpy feature extractor (M agents, works for M=1 in submission too)."""
 
-    def __init__(self, num_agents: int = 1, frame_stack: int = FRAME_STACK, frame_skip: int = 2, oob: bool = False, fix: bool = False, ready: bool = False, kill: bool = False) -> None:
+    def __init__(self, num_agents: int = 1, frame_stack: int = FRAME_STACK, frame_skip: int = 2, oob: bool = False, fix: bool = False, ready: bool = False, kill: bool = False, fight: bool = False) -> None:
         if frame_stack != FRAME_STACK:
             raise ValueError(f"FeatureExtractor expects frame_stack={FRAME_STACK}, got {frame_stack}")
         self.M = int(num_agents)
@@ -132,6 +138,9 @@ class FeatureExtractor:
         if kill and not ready:
             raise ValueError("the kill input needs ready=True")
         self.want_kill, self.kill_now, self.kill_x = bool(kill), None, None  # want_kill: work it out even if it is not an input (sense.py)
+        self.fight = bool(fight)  # D153: write MY_STUN_AT and FIGHT_AT into the inputs
+        if fight and not fix:
+            raise ValueError("fight inputs need the stun clocks: fix=True")
         self.raw = None  # the raw obs the inputs were made from (with fix: the corrected one); the recall inputs read it too
         self.reset_all()
 
@@ -232,6 +241,27 @@ class FeatureExtractor:
                 left = killsense.ticks_left(p)
                 q = np.argsort(-left, kind="stable")  # the best one is written last
                 self.kill_ticks[m[q]], self.kill_now[m[q]], self.kill_dir[m[q]] = left[q], p[q, killsense.TENTH], dirn[m[q], k[q]]
+
+    def _fight(self, me, opp, dist, dirn, track, pid, opp_alive, walls, me_world) -> np.ndarray:
+        """D153: (M, 5, 4) for FIGHT_AT. The last one is `_kills` with the parts swapped: he slashes, I am the one who has to react."""
+        rows = np.arange(self.M)[:, None]
+        stun = self.fix.stun_left[rows, pid] / STUN_MAX
+        can = (track[:, :, 1] * SLASH_CD_S <= READY_S[1 if self.dt_dec < 0.02 else 2]) & (opp[:, :, 8] < 0.5) & (opp[:, :, 12] < 0.5) & (opp[:, :, 13] < 0.5)
+        clear = opp_alive.copy()
+        m, k = np.nonzero(opp_alive)
+        if m.size and me_world is not None and hasattr(walls, "cast"):
+            d, u, o = dist[m, k], dirn[m, k], me_world[m]
+            hit = walls.cast(m, o[:, 0], o[:, 1], u[:, 0], u[:, 1], np.maximum(d - killsense.BODY, 1e-3).astype(np.float32), killsense.LINE_R)[0]
+            clear[m, k] = ~(hit & (d > killsense.BODY))
+        left = np.full(clear.shape, killsense.NEVER, np.float32)
+        m, k = np.nonzero(clear & can & (opp[:, :, 7] > 0.5) & (dist < killsense.NEAR))
+        if m.size and killsense.FILE.exists():
+            him = np.zeros((m.size, 13), np.float32)
+            him[:, 2:6], him[:, 6:13] = opp[m, k][:, [2, 3, 5, 6]], opp[m, k, 7:14]
+            i = np.zeros((m.size, 14), np.float32)
+            i[:, 2:4], i[:, 5:7], i[:, 7:14] = me[m, 2:4], me[m, 4:6], me[m, 6:13]
+            left[m, k] = killsense.ticks_left(killsense.chance(killsense.inputs(dist[m, k], -dirn[m, k], him, track[m, k, 0], track[m, k, 3], i, self.self_dash_cd[m], self.self_slash_cd[m])))
+        return np.stack([stun, can, clear, left / killsense.NEVER], -1).astype(np.float32)
 
     def _oob_tail(self, side: np.ndarray, opp_pid: np.ndarray, opp_alive: np.ndarray) -> np.ndarray:
         """side (M, 11) from `oob_side_277` -> tail (M, OOB_TAIL_DIM); advances the per-player OOB timers."""
@@ -526,6 +556,10 @@ class FeatureExtractor:
                 self_env_out[:, KILL_AT] = self.kill_ticks / killsense.NEVER
 
         opp_out = np.concatenate([opp_base, opp_eng, opp_track, opp_hist_prior], axis=-1)
+        if self.fight:
+            opp_out[:, :, FIGHT_AT:FIGHT_AT + 4] = self._fight(me, opp_base, opp_dist_u, opp_dir, opp_track, opp_pid, opp_alive, arena_walls,
+                                                               None if arena_centers is None else arena_centers + me[:, 0:2] * wh * 0.5)
+            self_env_out[:, MY_STUN_AT] = fix.stun_left[rows, my_id] / STUN_MAX
         opp_out *= opp_alive[:, :, None]
 
         # --- 3. Discs: disc_tag-aligned 4-frame stack + spatial/lethality features

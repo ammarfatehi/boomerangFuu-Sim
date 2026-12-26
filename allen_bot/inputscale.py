@@ -17,7 +17,7 @@ from allen_bot.policy import AllenPolicy, arch_from_state_dict, measure_input_sc
 def main(net: str, out: str, flags: list[str]) -> None:
     torch.manual_seed(0)
     sd = torch.load(net, map_location="cpu", weights_only=True)
-    kw = dict(true_inputs=True, ready_inputs="--ready-inputs" in flags, kill_input="--kill-input" in flags)
+    kw = dict(true_inputs=True, ready_inputs="--ready-inputs" in flags, kill_input="--kill-input" in flags, fight_inputs="--fight-inputs" in flags)
     batches = []
     for seat, seed in ((2, 1), (2, 2)):  # it plays itself: both seats are learners, so both sides of every fight are seen
         env = AllenVecEnv(num_envs=48, learner_seats=seat, active_players=2, seed=seed, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True,

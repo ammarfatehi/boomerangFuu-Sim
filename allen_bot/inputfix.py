@@ -35,6 +35,8 @@ CATCH_R = 2.1755 / WORLD_SCALE
 PORTAL_R = 0.7125 / WORLD_SCALE
 RELIFT_SPD = 22.5 / WORLD_SCALE
 FREE, THROWN, BACK = 0, 1, 2
+# D153: how long a stun lasts, in ticks, by what began it (every stun in 288 real rounds; nothing in between)
+STUN_DISARM, STUN_DASHES, STUN_SHOVE, STUN_DASHED, STUN_CLASH, STUN_CATCH = 48.0, 41.0, 30.0, 25.0, 25.0, 9.0
 
 
 class ObsFix:
@@ -57,6 +59,8 @@ class ObsFix:
         self.aim = np.zeros((M, N_DISC), np.float32)  # how far it was charged (1 after a parry, until it drops)
         self.was_dropped = np.zeros((M, N_DISC), bool)
         self.stun = np.zeros((M, 6), bool)
+        self.stun_left = np.zeros((M, 6), np.float32)  # D153: by player id, ticks until the stun is over
+        self.was_dash, self.was_armed = np.zeros((M, 6), bool), np.zeros((M, 6), bool)  # at the last look
         self.recall = np.zeros((M, 6), np.float32)  # by player id: seconds of recalling (note_recall, once per decision)
         self.pull, self.pull_ok = np.zeros((M, 6), np.float32), np.zeros((M, 6), bool)
         self.dashes = Dashes(M, self.ticks)
@@ -66,7 +70,8 @@ class ObsFix:
     def reset(self, m: np.ndarray | slice) -> None:
         self.tag[m], self.own[m] = -9.0, -9
         self.loose[m] = self.was_dropped[m] = False
-        self.stun[m] = self.parried[m] = False
+        self.stun[m] = self.parried[m] = self.was_dash[m] = self.was_armed[m] = False
+        self.stun_left[m] = 0.0
         self.since[m] = 99.0
         self.recall[m] = 0.0
         self.dashes.reset(m)
@@ -123,7 +128,9 @@ class ObsFix:
         hit = np.where(parry, 1.0, np.where(known, self.hit[rows, j] + self.ticks, 99.0))
         aim = np.where(parry, 1.0, np.where(known & (self.aim[rows, j] == 1.0), 1.0, np.clip(2.0 * (np.sqrt(np.maximum(top / DISC_BASE_SPEED_LIMIT, 1.0)) - 1.0), 0.0, 0.999)))
         aim = np.where(dropped, 0.0, aim)
-        self.parried |= self._clash(raw, e, pos, slash & stun, r, me, mi, si, pid, alive)
+        clash = self._clash(raw, e, pos, slash & stun, r, me, mi, si, pid, alive)
+        self.parried |= clash
+        self._stuns(raw, e, stun, clash, r, me, mi, si, pid, alive)
         self.stun = np.where(alive[:, None], stun, self.stun)
 
         start = back & (phase != BACK)
@@ -146,6 +153,23 @@ class ObsFix:
         d[:, :, 9] = np.where(lo, 0.0, d[:, :, 9])
         d[:, :, 10] = np.where(lo, 1.0, d[:, :, 10])
         return out
+
+    def _stuns(self, raw, e, stun, clash, r, me, mi, si, pid, alive) -> None:
+        """D153: starts the clock of a stun by its cause, and runs it down."""
+        dash, armed = np.zeros((self.M, 6), bool), np.zeros((self.M, 6), bool)
+        dash[r, me], armed[r, me] = raw[:, 9] > 0.5, raw[:, 6] > 0.5
+        dash[mi, pid], armed[mi, pid] = e[mi, si, 10] > 0.5, e[mi, si, 7] > 0.5
+        new = stun & ~self.stun
+        both = new & (new.sum(1, keepdims=True) > 1)
+        lost, caught = self.was_armed & ~armed, armed & ~self.was_armed & self.was_dash
+        slash = np.zeros((self.M, 6), bool)
+        slash[r, me], slash[mi, pid] = raw[:, 10] > 0.5, e[mi, si, 11] > 0.5
+        swung = (slash & ~dash & ~self.was_dash).any(1, keepdims=True) & ~slash  # somebody else swings and nobody ran into me
+        n = np.where(clash, STUN_CLASH, np.where(both, STUN_DASHES, np.where(lost, STUN_DISARM, np.where(caught, STUN_CATCH, np.where(swung, STUN_SHOVE, STUN_DASHED)))))
+        left = np.where(new, n - 0.5 * self.ticks, np.maximum(self.stun_left - self.ticks, 1.0)) * stun  # seen half a look late on average
+        a = alive[:, None]
+        self.stun_left = np.where(a, left, self.stun_left).astype(np.float32)
+        self.was_dash, self.was_armed = np.where(a, dash, self.was_dash), np.where(a, armed, self.was_armed)
 
     def _clash(self, raw, e, pos, both, r, me, mi, si, pid, alive) -> np.ndarray:
         """Two swings that meet: both armed, both stunned, thrown straight apart at the same speed. (The slashing flag stays on after it, and a

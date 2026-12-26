@@ -513,6 +513,7 @@ def main() -> None:
                     help="D119: inputs for the throw button (held, how long, pulling) and for who is recalling which disc; works with an older --init")
     ap.add_argument("--menu", action="store_true", help="D140: the net picks one whole move relative to the enemy (menu.py); needs --recall-feats")
     ap.add_argument("--kill-input", action="store_true", help="D151, with --ready-inputs: one input is the time the enemy has to react to a slash now (killsense.py)")
+    ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
     ap.add_argument("--input-scales", default=None, help="D152: npz of inputscale.py; every input of the first layers gets mean 0 and spread 1")
     ap.add_argument("--ready-inputs", action="store_true", help="D150, with --true-inputs: two inputs say whether a slash / a throw pressed now goes off at once")
     ap.add_argument("--true-inputs", action="store_true", help="D148: disarmed discs, slash cooldowns and disc predictions put right (inputfix.py)")
@@ -645,6 +646,7 @@ def main() -> None:
         true_inputs=args.true_inputs,
         ready_inputs=args.ready_inputs,
         kill_input=args.kill_input,
+        fight_inputs=args.fight_inputs,
         opp_label=args.opp_label,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
         grid_feats=args.grid_feats or args.path_feats,
@@ -692,6 +694,11 @@ def main() -> None:
     if args.kill_input and not args.ready_inputs:
         raise SystemExit("--kill-input needs --ready-inputs")
     arch["kill"] = args.kill_input
+    if args.init and bool(arch.get("fight")) != args.fight_inputs:
+        raise SystemExit("--fight-inputs: the --init net was trained the other way")
+    if args.fight_inputs and (args.no_history or not args.true_inputs):
+        raise SystemExit("--fight-inputs needs --true-inputs and does not go with --no-history")
+    arch["fight"] = args.fight_inputs
     if args.init and bool(arch.get("scale")) != bool(args.input_scales):
         raise SystemExit("--input-scales: the --init net was trained the other way")
     arch["scale"] = bool(args.input_scales)
