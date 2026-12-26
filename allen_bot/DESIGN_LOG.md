@@ -2386,3 +2386,15 @@ Only the submitted folders of the release; how they were trained is not in there
 - **By the bar: train them longer.** Five more generations, to 10M a bot (`FADE=5 league.sh runs/lg1 10 1000000`: without FADE the start help would come back).
 
 **Decided before the 10M check:** same check with `--gen 10`. 1b passes: LG as planned, all 80 versions as pool. 1b fails again: no third extension. Then the league only gets half the time next to today's pool, because a pool in which nobody is good against our nets may not replace Mick, the strong opponent of today; same three seeds, control and bar 2.
+
+### D156 bar 1 at 10M steps a bot: two good ones, one short of the bar (2026-12-26)
+| 160 rounds a pair | thrower | careful | slasher | counter | spammer | walker | rusher | keeper |
+|---|---|---|---|---|---|---|---|---|
+| against KC_s1, at 5M -> 10M | .28 -> **.54** | .34 -> **.45** | .26 -> .38 | .28 -> .27 | .27 -> .26 | .17 -> .19 | .26 -> .17 | .29 -> .07 |
+| against ML_s2, at 5M -> 10M | .17 -> **.63** | .27 -> **.51** | .09 -> .16 | .19 -> .18 | .21 -> .28 | .20 -> .18 | .12 -> .16 | .24 -> .08 |
+
+- 1a passes (7 of 8; only the rusher is not close more often), 1c passes (misfit 218, spread .080, was .046). **1b fails: 2 of 8, needed 3.**
+- The thrower and the careful one got as good as our own nets without ever meeting Mick, Juker or one of our nets. So Mick is not needed to get past the 5M level; the league does it for some.
+- The three with pay for a habit (keeper: distance, rusher: closeness and dashes, spammer: throws) got worse or stood still: pay per second or per press beats winning. ANALYSIS, medium. The three best are paid only through kills and deaths.
+- **By the rule written before: half league, half today's pool** (`MIX=1 lgtrain.sh`, names MX, seeds 211 to 213, 20M, control KC .568, bar 2). Eight of 87 play at once in each worker; weights set so that today's seven get .50 of the places (simulated: drawing eight without replacement cuts the share of heavy ones, a plain 50% weight would give .41).
+- Preflight on the exact config: all 87 opponents do something, training = match (.411, .420), 4,460 decisions a second with 3 workers.
