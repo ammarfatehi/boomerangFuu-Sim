@@ -2394,7 +2394,15 @@ Only the submitted folders of the release; how they were trained is not in there
 | against ML_s2, at 5M -> 10M | .17 -> **.63** | .27 -> **.51** | .09 -> .16 | .19 -> .18 | .21 -> .28 | .20 -> .18 | .12 -> .16 | .24 -> .08 |
 
 - 1a passes (7 of 8; only the rusher is not close more often), 1c passes (misfit 218, spread .080, was .046). **1b fails: 2 of 8, needed 3.**
-- The thrower and the careful one got as good as our own nets without ever meeting Mick, Juker or one of our nets. So Mick is not needed to get past the 5M level; the league does it for some.
+- The thrower and the careful one hold their own against our nets in direct duels without ever meeting Mick, Juker or one of our nets. **Against the tournament bots they are worse than our nets** (480 rounds each, table below), so beating our nets is not the same as being good.
 - The three with pay for a habit (keeper: distance, rusher: closeness and dashes, spammer: throws) got worse or stood still: pay per second or per press beats winning. ANALYSIS, medium. The three best are paid only through kills and deaths.
 - **By the rule written before: half league, half today's pool** (`MIX=1 lgtrain.sh`, names MX, seeds 211 to 213, 20M, control KC .568, bar 2). Eight of 87 play at once in each worker; weights set so that today's seven get .50 of the places (simulated: drawing eight without replacement cuts the share of heavy ones, a plain 50% weight would give .41).
 - Preflight on the exact config: all 87 opponents do something, training = match (.411, .420), 4,460 decisions a second with 3 workers.
+
+| at 10M | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| league thrower | .70 | .32 | .19 | .401 |
+| league careful | .49 | .30 | .30 | .365 |
+| our KC_s1 / s2 / s3 | .81 / .57 / .73 | .48 / .35 / .46 | .32 / .35 / .41 | .535 / .425 / .532 |
+
+- Warning for bar 2, written while MX trains: the league alone did not teach its two best how to handle Self-play A either (375 of 389 thrower deaths there are his disc).
