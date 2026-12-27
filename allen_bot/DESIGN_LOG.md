@@ -2809,3 +2809,21 @@ Four of the seven practice opponents (ns_s2, hot_s1, mid_s1, d73) are saved nets
 **Against KC_s5 water is 24 / 46 / 24% of his deaths in Rooms** (FS_s4 / s5 / s6). 111 of 114 traced falls: both dash, they clash, he is thrown back 3 to 3.5 and water is behind him.
 **It is a gamble that pays:** forward dashes forbidden with water within 3.6 behind him and the enemy within 8 (1500 decisions, 128 matches): water deaths fall from 54 / 74 / 45 to 20 / 21 / 10, but wins fall too: .654 -> .574, .759 -> .626, .821 -> .724. So no ban. Not tested: not standing there in the first place.
 **Mistake on the way:** the death is counted about half a second after the fall starts, so "he had dashed in the last .27 s" described presses made while falling. Look back from the start of the fall.
+
+## D174 (2026-12-27): pushing each other into the water: how to teach both sides of it (Allen)
+**His habit is backwards** (`clash.py`: Rooms, 1200 decisions x 128 matches; chance per look to dash at an enemy within 6, by whose back is to the water; clash = both stunned at once within 4):
+
+| | nobody | me | him | clashes with water behind me: I fall | behind him: he falls |
+|---|---|---|---|---|---|
+| FS_s4 against KC_s5 | 38% | 56% | 7% | 48 of 153 | 4 of 39 |
+| FS_s5 | 35% | 48% | 14% | 47 of 203 | 11 of 58 |
+| FS_s6 | 32% | 29% | 24% | 24 of 120 | 13 of 38 |
+| KC_s5 against FS_s4 | 73% | 49% | 100% | 1 of 45 | 42 of 130 |
+
+- The game pays the pusher (+1 kill) already, so the reward is right. KC_s5 does it the right way round against FS_s4 (one pairing; in its own mirror match too few clashes to tell).
+- **Pressing the button is not the fix.** Always dashing when he has water behind him: .656 / .758 / .820 against .655 / .764 / .838 as it plays (1500 decisions x 128 matches each): no gain. Forbidding the dash with water behind me lost 8 to 13 points (D173). So it is about where he stands before the clash.
+- What the inputs lack: water behind ME is in the turned rays; water behind HIM is only in the map picture.
+
+**D172 result (3,444 moments, 7 opponents that draw their moves):** the best place by half of the tries is **+.109 +- .008** over own play in the other half (bar .03, passed); where it promises .15 more (44% of the moments) +.236 +- .014. Average of always going there: far from the enemy +.052, cover +.045, random place +.025, clear shot +.024, center +.010, my disc +.002, enemy -.006, switch -.038. Unarmed +.053 +- .021.
+- **Doubt:** the score is taken 2.5 s after the moment. Walking away could only put the loss off; even a random place gains. So now the same with rounds played to their end (20 s), and with two water places in Rooms: "push him to water" (a spot from which he has water behind him) and "no water behind me".
+- **Bar, before the result:** the best place by half of the tries must still be .03 or more better in rounds played out, interval above 0, and better than a random place. For the water places: the average gain over own play above 0 with its interval.
