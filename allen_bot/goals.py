@@ -1,4 +1,5 @@
 """D177 (Allen): a scorer chooses WHERE to walk, the router leads there, and he is paid for getting closer.
+His words: the AUTO ROUTER is the net that chooses the place, the NAVIGATOR leads there and pays (here: scorer, and router + pay).
 
   scorer   the net's second output: one of GOALS, chosen every HOLD decisions (half a second), or at once when the place is gone
   router   a table per arena: from every cell to every cell, the next point to walk to in a straight line

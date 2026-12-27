@@ -138,7 +138,7 @@ def ppo_update(
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
-    if goals is not None:  # D177: (log-prob of the place alone, pay for walking there, its weight)
+    if goals is not None:  # D177: (log-prob of the place alone, pay for walking there, its weight, how many times --ent for the place)
         g_logp_a, g_walk_a, g_ask_a = goals[0].reshape(-1)[active], goals[1].reshape(-1)[active] * goals[2], (b_obs[..., -GOAL_W + CHOOSE] > 0.5).reshape(-1)[active].float()
         g_ents: list[torch.Tensor] = []
     alive_frac = float(active.float().mean().item())
@@ -230,7 +230,7 @@ def ppo_update(
                     clipped = lambda lr, adv: torch.max(-adv * lr.exp(), -adv * torch.clamp(lr.exp(), 1.0 - clip_coef, 1.0 + clip_coef))
                     g_ent = (dists[1].entropy() * ask).sum() / n_ask
                     pg_loss = clipped(logratio - r_goal, mb_adv + g_walk_a[idx]).mean() + GOAL_SHARE * (clipped(r_goal, mb_adv) * ask).sum() / n_ask
-                    ent_loss = dists[0].entropy().mean() + GOAL_SHARE * g_ent
+                    ent_loss = dists[0].entropy().mean() + GOAL_SHARE * g_ent * goals[3]
                     g_ents.append(g_ent.detach())
                 loss = pg_loss - ent_coef * ent_loss
                 if teach_a is not None:  # D102: pull towards the teacher for this round's enemy
@@ -559,6 +559,7 @@ def main() -> None:
     ap.add_argument("--kill-input", action="store_true", help="D151, with --ready-inputs: one input is the time the enemy has to react to a slash now (killsense.py)")
     ap.add_argument("--goals", action="store_true", help="D177, with --menu: the net chooses where to walk (goals.py); its moves are paid for getting closer")
     ap.add_argument("--goal-pay", type=float, default=0.25, help="D177: weight of that pay next to the normalised advantage")
+    ap.add_argument("--goal-ent", type=float, default=0.003, help="D177: --ent for the choice of the place")
     ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
     ap.add_argument("--input-scales", default=None, help="D152: npz of inputscale.py; every input of the first layers gets mean 0 and spread 1")
@@ -765,6 +766,8 @@ def main() -> None:
         raise SystemExit("--goals: the --init net was trained the other way")
     if args.goals and not (args.rollout_workers and args.workers > 1 and args.learner_seats == 1):
         raise SystemExit("--goals needs rollout workers and one learner seat")
+    if args.goals and env.cfg.w_nav > 0:
+        raise SystemExit("--goals: set w_nav=0. Pay for closing in on the enemy teaches the auto router to choose nothing else (D177)")
     arch["goals"] = args.goals
     if args.init and bool(arch.get("scale")) != bool(args.input_scales):
         raise SystemExit("--input-scales: the --init net was trained the other way")
@@ -1120,7 +1123,7 @@ def main() -> None:
             goal_in = None
             if args.goals:  # D177
                 from allen_bot.goals import walk_advantage
-                goal_in = goal_logp, walk_advantage(torch.from_numpy(roll["walk"]).to(device), torch.from_numpy(roll["end"] | roll["died"]).to(device)), args.goal_pay
+                goal_in = goal_logp, walk_advantage(torch.from_numpy(roll["walk"]).to(device), torch.from_numpy(roll["end"] | roll["died"]).to(device)), args.goal_pay, args.goal_ent / max(args.ent, 1e-9)
             policy.train()
             upd_stats = ppo_update(
                 policy,

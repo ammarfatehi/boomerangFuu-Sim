@@ -27,7 +27,7 @@ D=runs/xs/$NAME; mkdir -p "$D"
 rm -f "$D/STOPPED.txt" "$D/preflight.txt"
 # shellcheck disable=SC2206
 ARGS=(--total "$TOTAL" --out "$D" --no-resume ${INIT:+--init $INIT} --path-feats \
-  --reward kill=1.0 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0.1 \
+  --reward kill=1.0 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=${NAV:-0.1} \
   --ent "${ENT:-0.01}" --lr "${LR:-3e-4}" --target-kl "${KL:-0.01}" --gamma 0.998 --frame-skip 2 --privileged-critic \
   --snapshot-prob 1.0 --pool-ckpts $POOL $POOLW --snapshot-every 1000000000000 \
   --active-players 2 --learner-seats 1 --envs "$ENVS" --workers "$WORKERS" --num-steps "${T:-16}" \

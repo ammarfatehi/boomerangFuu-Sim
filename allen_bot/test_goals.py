@@ -78,7 +78,7 @@ def test_the_scorer_is_not_paid_for_walking():
         with torch.no_grad(): d = [torch.distributions.Categorical(logits=x) for x in p.actor_logits(f)]; a = torch.stack([x.sample() for x in d], -1); lp = [x.log_prob(a[:, i]) for i, x in enumerate(d)]
         old = {k: v.clone() for k, v in p.actor_heads.state_dict().items()}; grads = []; opt = torch.optim.SGD(p.actor_parameters(), 1.0); opt.step = lambda *x, **k: grads.append([h.weight.grad.clone() for h in p.actor_heads])
         g = torch.Generator().manual_seed(5); adv, walk = torch.randn(T, B, generator=g), torch.randn(T, B, generator=g); torch.manual_seed(2)
-        ppo_update(p, opt, torch.optim.Adam(p.critic_parameters(), 0.), o, a.reshape(T, B, -1), sum(lp).reshape(T, B), adv, torch.zeros(T, B), torch.ones(T, B, dtype=torch.bool), update_epochs=1, critic_extra_epochs=0, minibatch_size=T * B, max_grad_norm=1e9, goals=(lp[1].reshape(T, B), walk, w)); out.append(grads[0])
+        ppo_update(p, opt, torch.optim.Adam(p.critic_parameters(), 0.), o, a.reshape(T, B, -1), sum(lp).reshape(T, B), adv, torch.zeros(T, B), torch.ones(T, B, dtype=torch.bool), update_epochs=1, critic_extra_epochs=0, minibatch_size=T * B, max_grad_norm=1e9, goals=(lp[1].reshape(T, B), walk, w, 1.0)); out.append(grads[0])
     assert torch.allclose(out[0][1], out[1][1], atol=1e-6) and not torch.allclose(out[0][0], out[1][0], atol=1e-3)
 
 
