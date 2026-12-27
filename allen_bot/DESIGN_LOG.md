@@ -2701,3 +2701,20 @@ Three fresh seeds (214 to 216), 20M each, exam bots, 480 rounds per opponent and
 - The gain is on Ammar and Chiraag; against Self-play A nothing changed (.42 both).
 - KC_s5's gate failed (training .734, real match .810): the net was still climbing, so the training average lagged behind; the match score is the one that counts.
 **Recipe from now on:** `--lstm 128 --lstm-context 240 --foresee 0.05`. Open: does it work without the LSTM (wiping the memory cost nothing), and do the extra guesses (`--foresee-more`) add anything.
+
+### D168, result: out as a recipe change; the reason is the practice opponents, not the holding
+| exam, 480 rounds per opponent | s4 | s5 | s6 | mean | Ammar | Chiraag | Self-play A |
+|---|---|---|---|---|---|---|---|
+| HS (recipe + `--hold`) | .632 | .639 | .614 | .628 | .80 | .66 | .42 |
+| FS (recipe) | .682 | .600 | .616 | .633 | .83 | .64 | .42 |
+-.004, ahead in 1 of 3: fails the bar (2 of 3 and +.02).
+**What he learned with it** (`~/src/bfu-hold/out/holduse.py`, `holdworth.py` on the Mac):
+- Charging is unlearned within the first million decisions (keep 48% -> 2%, never started later). Recalling is learned: 5 to 25 a minute, held .1 to .5 s; without `--hold` close to never.
+- **Against Juker the recalls win, and he learned when to stop.** Same seeds with recall blocked: .931 -> .868, .984 -> .923, .968 -> .921. Keep is 74 / 78 / 87% in the half second before a lost round, 95 / 99 / 96% otherwise. FS nets win .77 to .82 against Juker.
+- **Against nets he does not practise with (KC_s2x, KC_s5) blocking recall changes nothing** (six pairs, -.008 to +.022), and keep is as high before a lost round as otherwise.
+- So the output works and the skill can be learned, but what is learned is when to recall *against Juker*. The exam shows nothing of it. Same story as D132 and D141: the fixed practice opponents decide what he learns.
+`--hold` stays as an option (off). Worth another look when the opponents are more varied.
+
+### D165, second recording (written before it runs)
+The advice did carry over to nets that were not in the recordings (+.076), which this skill did not. So: more of it. `tc2.sh`: FS_s4 against eight more nets of four recipes (FS_s5, HS_s4 to s6, KC_s6, KC_s1y, KC_s3y, KL_s4), no scripts, because a copy also copies their dice. KC_s2x, KC_s5 and FS_s6 stay out for testing.
+**Bar:** on held-out games the order within a moment improves from .27 to .32 or more, and in real rounds against KC_s2x, KC_s5 and FS_s6 the new advice gains more than .05 over none, 95% interval above 0. If it does: exam, then teach it to the net itself. If the order does not improve with three times the moments, moments are not what is missing, and I look at what the inputs do not show.
