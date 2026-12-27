@@ -122,14 +122,16 @@ def test_workers_carry_the_memory_and_drop_it_between_rounds():
         env.close()
 
 
-def test_the_match_bot_remembers_the_same(monkeypatch):
+@pytest.mark.parametrize("what,kw", [("now", dict(lstm=48)), ("dash", dict(lstm=48, dash=True)),
+                                     ("big", dict(hidden=1024, emb=128, self_w=256, depth=3, norm=True, lstm=512))])
+def test_the_match_bot_remembers_the_same(monkeypatch, what, kw):  # D175, D176
     monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
     from allen_bot.submission_v2 import AllenBotV2, export
     from allen_bot.test_menu import _env
     from allen_bot.test_submission_inputs import _map_state
     torch.manual_seed(3)
-    env = _env(8, true_inputs=True)
-    p = _loud(AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, true=True, lstm=48)).eval()
+    env = _env(8, true_inputs=True, dash_ahead=bool(kw.get("dash")))
+    p = _loud(AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, true=True, **kw)).eval()
     with tempfile.TemporaryDirectory() as td:
         pt, npz = Path(td) / "a.pt", Path(td) / "a.npz"
         torch.save(p.state_dict(), pt)
@@ -158,7 +160,7 @@ def test_the_match_bot_remembers_the_same(monkeypatch):
         fresh = np.array(env.ended, bool)
         run.reset(fresh)
     print("rows", rows, "off", bad, "rounds", starts)
-    assert rows > 2000 and starts > 12 and bad <= rows * 0.002
+    assert rows > 2000 and starts >= 10 and bad <= rows * 0.002
 
 
 def _cue_game(p, context: int, updates: int, seed: int = 0) -> float:

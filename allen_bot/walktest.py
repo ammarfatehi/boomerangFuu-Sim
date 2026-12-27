@@ -18,8 +18,9 @@ from allen_bot.features import DISC_FEAT_DIM as W, DISC_SLICE_START as D, OPP_SL
 from allen_bot.menu import KIND, SLASH, STAND, WALK
 from allen_bot.trymoves import OWN, Duels
 
-PLACES = ("own play", "enemy", "my disc", "center", "switch", "cover", "clear shot", "far from the enemy", "random place")
-TRIES, WALKED, RATED = 4, 45, 75
+PLACES = ("own play", "enemy", "my disc", "center", "switch", "cover", "clear shot", "far from the enemy", "random place", "push him to water", "no water behind me")
+TRIES, WALKED, RATED = 4, 45, int(os.environ.get("RATED", 75))  # RATED=600: 20 s, so nearly every round is played to its end
+USE = [PLACES.index(p) for p in os.environ.get("USE", ",".join(PLACES)).split(",")]  # own play has to be the first
 SLASH0 = int(np.nonzero(KIND == SLASH)[0][0])
 HEAD = np.stack([np.cos(np.arange(16) * np.pi / 8), np.sin(np.arange(16) * np.pi / 8)], -1)
 
@@ -30,6 +31,7 @@ class Places:
         self.d, self.nav, self.rng = d, d.env.nav or NavTable.build(d.env.arena_infos), np.random.default_rng(seed); I = d.env.arena_infos; self.size = np.stack([np.asarray(i["size"], np.float32) for i in I])
         self.cells = [self.nav.origins[a] + (np.argwhere(g) + .5) * CELL for a, g in enumerate(self.nav.grids)]
         self.switch = [np.array([[s["x"], s["y"]] for s in i.get("switches") or []], np.float32).reshape(-1, 2) for i in I]; self.sees = [self._sees(a) for a in range(len(I))]
+        self.wet = [i.get("lethal_hazards") or [] for i in I]
         big = [np.isfinite(self.nav.path_dist(np.full(len(c), a), np.repeat(c[len(c) // 2][None], len(c), 0), c)) for a, c in enumerate(self.cells)]; self.mid = np.stack([c[np.where(b, np.hypot(*c.T), 99.).argmin()] for c, b in zip(self.cells, big)]).astype(np.float32)  # the exact middle can be a pit or a wall
 
     def _sees(self, a, step=.4):
@@ -39,6 +41,14 @@ class Places:
         for t in np.linspace(0, 1, int(far / step)):
             ij = np.floor((c[:, None] * (1 - t) + c[None] * t - org) / CELL).astype(int); out &= g[ij[..., 0].clip(0, g.shape[0] - 1), ij[..., 1].clip(0, g.shape[1] - 1)]
         return out
+
+    def back(self, a, p, u):
+        """(M, 2) points, (M, 2) directions -> is there water within 3.3 that way (a clash throws you 3 to 3.5)"""
+        from allen_bot.nav import _inside_shape
+        w = np.zeros(len(p), bool)
+        for b in (.5, 1.5, 2.5, 3.3):
+            for h in self.wet[a]: w |= _inside_shape(p[:, 0] + b * u[:, 0], p[:, 1] + b * u[:, 1], h.get("shape", h))
+        return w
 
     def now(self):
         """-> arena, me, enemy, my nearest disc, is there one"""
@@ -53,7 +63,9 @@ class Places:
             c = self.cells[a[e]]; full = np.full(len(c), a[e]); mine = self.nav.path_dist(full, np.repeat(me[e:e + 1], len(c), 0), c); his = self.nav.path_dist(full, np.repeat(foe[e:e + 1], len(c), 0), c)
             fc = np.hypot(*(c - foe[e]).T); see = self.sees[a[e]][fc.argmin()]; close = lambda m: np.where(m, mine, np.inf)
             sw = self.switch[a[e]]; ds = self.nav.path_dist(np.full(len(sw), a[e]), np.repeat(me[e:e + 1], len(sw), 0), sw) if len(sw) else np.array([np.inf])
-            for p, score, t in (("cover", close(~see & (mine < 8) & see[mine.argmin()]), c), ("clear shot", close(see & (fc > 6) & (fc < 9) & (mine < 8) & (mine.min() < mine)), c), ("far from the enemy", np.where((mine < 7) & np.isfinite(his), -his, np.inf), c),
+            v = foe[e] - c; u = v / np.maximum(np.hypot(*v.T), 1e-5)[:, None]; w = self.wet[a[e]]; reach = (mine < 8) & see & (fc > 1.5); here = mine.argmin()
+            push = self.back(a[e], np.repeat(foe[e:e + 1], len(c), 0), u) & reach & (fc < 5) if w else np.zeros(len(c), bool); behind = self.back(a[e], c, -u) if w else np.zeros(len(c), bool)
+            for p, score, t in (("push him to water", close(push), c), ("no water behind me", close(~behind & reach & bool(behind[here])), c), ("cover", close(~see & (mine < 8) & see[mine.argmin()]), c), ("clear shot", close(see & (fc > 6) & (fc < 9) & (mine < 8) & (mine.min() < mine)), c), ("far from the enemy", np.where((mine < 7) & np.isfinite(his), -his, np.inf), c),
                                 ("random place", np.where((mine > 2) & (mine < 8), self.rng.random(len(c)), np.inf), c), ("switch", np.where(ds < 10, ds, np.inf), sw)):
                 k = PLACES.index(p); j = int(np.argmin(score)); ok[e, k] = np.isfinite(score[j]); to[e, k] = t[j] if ok[e, k] else 0
         for p, t, m in (("enemy", foe, np.ones(N, bool)), ("my disc", disc, has & ~armed), ("center", self.mid[a], self.nav.path_dist(a, me, self.mid[a]) < 60)): k = PLACES.index(p); to[:, k], ok[:, k] = t, m
@@ -90,11 +102,11 @@ def go(d, pl, L, k, to, ok, seed):
 
 def collect(out, net, scorer, opp, seed, secs, N=64):
     from allen_bot.movescore import sees
-    d = Duels(net, scorer, opp, N, seed); pl = Places(d, seed); t0 = time.time(); R = {k: [] for k in ("x", "h", "win", "there", "ok", "left", "armed", "arena", "env", "k")}; n = 0
+    d = Duels(net, scorer, opp, N, seed); pl = Places(d, seed); t0 = time.time(); R = {k: [] for k in ("x", "h", "win", "there", "ok", "left", "armed", "arena", "env", "k", "over")}; n = 0
     while time.time() - t0 < secs:
         for _ in range(50): d.step(d.think())
-        L = d.think(); live = d.env.alive[:, 0] & (d.o[:, O + 4].numpy() > .5); to, ok = pl.pick(); ok &= live[:, None]; x, h = sees(d.o).numpy(), d.hid["h"].numpy().copy(); a, me = pl.now()[:2]; win, there = np.full((N, len(PLACES), TRIES), np.nan), np.zeros((N, len(PLACES), TRIES))
-        for k in range(len(PLACES)):
+        L = d.think(); live = d.env.alive[:, 0] & (d.o[:, O + 4].numpy() > .5); to, ok = pl.pick(); ok &= live[:, None]; ok[:, [k for k in range(len(PLACES)) if k not in USE]] = False; x, h = sees(d.o).numpy(), d.hid["h"].numpy().copy(); a, me = pl.now()[:2]; win, there = np.full((N, len(PLACES), TRIES), np.nan), np.zeros((N, len(PLACES), TRIES))
+        for k in USE:
             for r in range(TRIES):
                 rd, wr = os.pipe(); pid = os.fork()
                 if not pid:
@@ -105,9 +117,9 @@ def collect(out, net, scorer, opp, seed, secs, N=64):
                 while c := os.read(rd, 65536): b += c
                 os.close(rd); assert os.waitpid(pid, 0)[1] == 0 and len(b) == 16 * N, "a copy failed"; v = np.frombuffer(b).reshape(2, N); win[ok[:, k], k, r] = v[0][ok[:, k]]; there[:, k, r] = v[1]
         n += 1; left = np.stack([self_left(pl, a, me, to[:, k]) for k in range(len(PLACES))], 1)
-        for k, v in (("x", x), ("h", h), ("win", win), ("there", there), ("ok", ok), ("left", left), ("armed", d.o[:, 6].numpy() > .5), ("arena", a), ("env", np.arange(N)), ("k", np.full(N, n))): R[k].append(v[live].astype(np.float32))
+        for k, v in (("x", x), ("h", h), ("win", win), ("there", there), ("ok", ok), ("left", left), ("armed", d.o[:, 6].numpy() > .5), ("arena", a), ("env", np.arange(N)), ("k", np.full(N, n)), ("over", np.isin(win[:, 0], (0., .5, 1.)).mean(1))): R[k].append(v[live].astype(np.float32))
         np.savez(out + ".tmp.npz", **{k: np.concatenate(v) for k, v in R.items()}); os.replace(out + ".tmp.npz", out)
-    print(f"{opp[-26:]} seed {seed}: {sum(map(len, R['k']))} moments, {time.time() - t0:.0f} s", flush=True)
+    print(f"rated after {RATED}, {len(USE)} places, {np.mean(np.concatenate(R['over'])):.0%} of own rounds played out | {opp[-26:]} seed {seed}: {sum(map(len, R['k']))} moments, {time.time() - t0:.0f} s", flush=True)
 
 
 def self_left(pl, a, me, to): return np.minimum(pl.nav.path_dist(a, me, to), 99)

@@ -23,13 +23,13 @@ def _open(env):
     return np.stack(M.open_kinds(f), -1)
 
 
-@pytest.mark.parametrize("menu,rel,hold", [(True, True, False), (True, False, False), (False, True, False), (True, True, True)])
-def test_the_match_bot_presses_the_same_buttons(monkeypatch, menu, rel, hold):
+@pytest.mark.parametrize("menu,rel,hold,dash", [(True, True, False, False), (True, False, False, False), (False, True, False, False), (True, True, True, False), (True, True, False, True)])
+def test_the_match_bot_presses_the_same_buttons(monkeypatch, menu, rel, hold, dash):
     monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
     torch.manual_seed(3)
-    env = _env()
+    env = _env(true_inputs=dash, dash_ahead=dash)  # D175
     env.menu = menu
-    net = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=rel, keep=hold)
+    net = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=rel, keep=hold, true=dash, dash=dash)
     with torch.no_grad():
         for h in net.actor_heads:
             h.weight.mul_(150.0)  # a fresh net is undecided; this one has opinions
@@ -40,7 +40,7 @@ def test_the_match_bot_presses_the_same_buttons(monkeypatch, menu, rel, hold):
         sd = torch.load(pt, weights_only=True)
         assert ckpt_has_menu(sd) == menu and ckpt_has_path(sd) and ckpt_has_rec(sd) and ckpt_obs_dim(sd) == env.obs_dim
         a = arch_from_state_dict(sd)
-        assert (a["menu"], a["rel"], a["keep"]) == (menu, rel, hold)
+        assert (a["menu"], a["rel"], a["keep"], a["dash"]) == (menu, rel, hold, dash)
         AllenPolicy.from_checkpoint(str(pt), obs_dim=env.obs_dim)
         bots = [AllenBotV2(weights_path=npz) for _ in range(env.N)]
     sent, tick = [], env._tick

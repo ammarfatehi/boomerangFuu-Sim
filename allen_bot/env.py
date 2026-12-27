@@ -110,6 +110,7 @@ class AllenVecEnv:
         ready_inputs: bool = False,  # D150: does a slash / a throw pressed now go off at once (with true_inputs)
         kill_input: bool = False,  # D151: how long he has to react to a slash now (with ready_inputs)
         bias: dict | None = None,  # D156: extra pay that gives a PRACTICE opponent its own style (BIASES); never for our own net
+        dash_ahead: bool = False,  # D175: where each of the 8 dashes of the menu would end, and who has water behind him (with true_inputs and menu)
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
     ) -> None:
         self.active_players = int(active_players)
@@ -206,6 +207,12 @@ class AllenVecEnv:
             self.obs_dim += REC_W
         elif throw_toggle:
             raise ValueError("throw_toggle needs recall_feats")
+        self.dash_ahead = bool(dash_ahead)
+        if self.dash_ahead:
+            if not (self.menu and true_inputs):
+                raise ValueError("dash_ahead needs menu and true_inputs")
+            from allen_bot.recall import DASH_W
+            self.obs_dim += DASH_W
         self.fast = None  # D85: Rust grid + route inputs (ALLEN_FAST_FEATS=0 -> numpy reference)
         if self.mapgrid is not None:
             from allen_bot import fastfeat
@@ -422,6 +429,9 @@ class AllenVecEnv:
         if self.rec is not None:
             out = self.fe.rec_out if self.fe.fix is not None else self.rec.update(self.fe.raw, self.throw_held, wh_rep, self.alive.reshape(-1))
             self._feat_obs = np.concatenate([self._feat_obs, out], -1)
+        if self.dash_ahead:
+            from allen_bot.dashahead import inputs
+            self._feat_obs = np.concatenate([self._feat_obs, inputs(walls, self._feat_obs, raw, wh_rep, c_rep, self.alive.reshape(-1))], -1)
         return self._feat_obs
 
     def path_for(self, s0: int, s1: int, alive: np.ndarray):

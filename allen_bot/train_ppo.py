@@ -538,6 +538,7 @@ def main() -> None:
     ap.add_argument("--menu", action="store_true", help="D140: the net picks one whole move relative to the enemy (menu.py); needs --recall-feats")
     ap.add_argument("--hold", action="store_true", help="D168, with --menu: while he charges or recalls, two outputs of their own say keep holding or stop (menu.py)")
     ap.add_argument("--kill-input", action="store_true", help="D151, with --ready-inputs: one input is the time the enemy has to react to a slash now (killsense.py)")
+    ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
     ap.add_argument("--input-scales", default=None, help="D152: npz of inputscale.py; every input of the first layers gets mean 0 and spread 1")
     ap.add_argument("--ready-inputs", action="store_true", help="D150, with --true-inputs: two inputs say whether a slash / a throw pressed now goes off at once")
@@ -676,6 +677,7 @@ def main() -> None:
         ready_inputs=args.ready_inputs,
         kill_input=args.kill_input,
         fight_inputs=args.fight_inputs,
+        dash_ahead=args.dash_ahead,
         bias={k: float(v) for k, v in (kv.split("=") for kv in args.bias)},
         opp_label=args.opp_label,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
@@ -734,6 +736,9 @@ def main() -> None:
     if args.fight_inputs and (args.no_history or not args.true_inputs):
         raise SystemExit("--fight-inputs needs --true-inputs and does not go with --no-history")
     arch["fight"] = args.fight_inputs
+    if args.init and bool(arch.get("dash")) != args.dash_ahead:
+        raise SystemExit("--dash-ahead: the --init net was trained the other way")
+    arch["dash"] = args.dash_ahead
     if args.init and bool(arch.get("scale")) != bool(args.input_scales):
         raise SystemExit("--input-scales: the --init net was trained the other way")
     arch["scale"] = bool(args.input_scales)

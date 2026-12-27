@@ -27,10 +27,13 @@ COAST_U = 0.2  # units/s off that
 SEE, SURE_S = 0.03, 0.36  # a pull this strong is one (.03: no more false alarms than .08, seen a tenth of a second sooner); after this long it must show
 
 
+DASH_W = 8 * 5 + 2  # D175: after these, where each dash would end (dashahead.py)
+
+
 def split_rec(obs_dim: int) -> tuple[int, bool]:
     """Input width -> (width without these inputs, are they there)."""
     from allen_bot.features import TOTAL_FEAT_DIM_PATH
-    return (TOTAL_FEAT_DIM_PATH, True) if obs_dim == TOTAL_FEAT_DIM_PATH + REC_W else (obs_dim, False)
+    return (TOTAL_FEAT_DIM_PATH, True) if obs_dim in (TOTAL_FEAT_DIM_PATH + REC_W, TOTAL_FEAT_DIM_PATH + REC_W + DASH_W) else (obs_dim, False)
 
 
 def pull(t: np.ndarray) -> np.ndarray:
