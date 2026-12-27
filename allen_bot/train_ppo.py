@@ -153,6 +153,7 @@ def ppo_update(
     rbc_losses, rbc_acc = [], []
     reh_kls: list[float] = []
     actor_epochs_done = 0
+    auxs: list[torch.Tensor] = []
     if rnn is not None:  # D158: the actor learns from whole stretches of play; the critic keeps its shuffled rows
         alive_np = b_masks.cpu().numpy()
         row_of = (torch.cumsum(active.long(), 0) - 1).reshape(b_masks.shape)
@@ -243,9 +244,15 @@ def ppo_update(
                         rbc_acc.append((lg0.argmax(-1) == tgt).float().mean())
 
                 actor_opt.zero_grad(set_to_none=True)
+                if rnn is not None and rnn.aux is not None:  # D159
+                    rnn.head_opt.zero_grad(set_to_none=True)
+                    loss = loss + rnn.aux_loss()
+                    auxs.append(rnn.aux.detach())
                 loss.backward()
                 nn.utils.clip_grad_norm_(policy.actor_parameters(), max_grad_norm)
                 actor_opt.step()
+                if rnn is not None and rnn.aux is not None:
+                    rnn.head_opt.step()
 
                 pg_losses.append(pg_loss.detach())
                 ent_losses.append(ent_loss.detach())
@@ -301,6 +308,7 @@ def ppo_update(
         "actor_epochs": float(actor_epochs_done),
         "rehearse_kl": _mean(reh_kls),
         "teach_kl": _mean(teach_kls),
+        **({"foresee": [round(float(v), 3) for v in torch.stack(auxs).mean(0)]} if auxs else {}),
         "route_bc": _mean(rbc_losses),
         "route_acc": _mean(rbc_acc),
         "critic_epochs": float(actor_epochs_done + extra_v_epochs if not critic_only else update_epochs + critic_extra_epochs),
@@ -532,6 +540,7 @@ def main() -> None:
     ap.add_argument("--input-scales", default=None, help="D152: npz of inputscale.py; every input of the first layers gets mean 0 and spread 1")
     ap.add_argument("--ready-inputs", action="store_true", help="D150, with --true-inputs: two inputs say whether a slash / a throw pressed now goes off at once")
     ap.add_argument("--lstm", type=int, default=0, metavar="W", help="D158: an LSTM of width W between the actor's trunk and its heads")
+    ap.add_argument("--foresee", type=float, default=0.0, metavar="C", help="D159, with --lstm: also guess what happens in the next half second (foresee.py), at this weight")
     ap.add_argument("--lstm-context", type=int, default=112, help="D158: how many earlier decisions of the round the update runs the LSTM over (30 a second)")
     ap.add_argument("--true-inputs", action="store_true", help="D148: disarmed discs, slash cooldowns and disc predictions put right (inputfix.py)")
     ap.add_argument("--rel-inputs", action="store_true", help="D140: the main inputs once more, turned so that the enemy is straight ahead")
@@ -720,6 +729,8 @@ def main() -> None:
     if args.init and bool(arch.get("scale")) != bool(args.input_scales):
         raise SystemExit("--input-scales: the --init net was trained the other way")
     arch["scale"] = bool(args.input_scales)
+    if args.foresee and not (args.lstm and args.active_players == 2 and args.learner_seats == 1):
+        raise SystemExit("--foresee needs --lstm and duels")
     if args.lstm:
         if arch.get("lstm") not in (None, 0, args.lstm):
             raise SystemExit("--lstm: the --init net has another width")
@@ -859,7 +870,7 @@ def main() -> None:
     rnn = None
     if policy.lstm:
         from allen_bot.lstm import Replay
-        rnn = Replay(policy, T, args.lstm_context)
+        rnn = Replay(policy, T, args.lstm_context, args.foresee)
     if roll_mode:
         env.setup_rollouts(T, policy.lstm)
         print(f"rollout workers: {args.workers} processes run the actor locally, T={T}, B={B}", flush=True)
@@ -957,7 +968,11 @@ def main() -> None:
                     _fp = b_priv.reshape(T * B, -1) if b_priv is not None else None
                     _lp, _vl = b_logp.reshape(-1), b_vals.reshape(-1)
                     if rnn is not None:
-                        rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"]).to(device))
+                        fc = None
+                        if args.foresee:
+                            from allen_bot.foresee import facts
+                            fc = facts(*(roll[k][:T] for k in ("obs", "priv", "rew", "died", "mask", "fresh")))
+                        rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"]).to(device), fc)
                         _lp.copy_(joint_logp_entropy([torch.distributions.Categorical(logits=x) for x in rnn.behaviour()], _fa)[0])
                         for _i in range(0, T * B, 16384):
                             _vl[_i:_i + 16384] = policy.get_value(_fo[_i:_i + 16384], priv=_fp[_i:_i + 16384] if _fp is not None else None)

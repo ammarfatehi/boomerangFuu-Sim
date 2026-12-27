@@ -1,0 +1,152 @@
+"""D159: the answers about the next half second are right, belong to the right rows, and training on them reaches the memory."""
+import numpy as np
+import pytest
+import torch
+
+from allen_bot import foresee as Q
+from allen_bot.lstm import Replay, Runner
+from allen_bot.test_lstm import Toy, _loud
+
+
+def _facts(R, B, seed=0):
+    g = np.random.default_rng(seed)
+    f = np.zeros((R, B, Q.N_FACTS), np.float32)
+    f[..., :4] = np.cumsum(g.normal(0, 0.2, (R, B, 4)), 0)
+    f[..., 4] = g.random((R, B)) < 0.8
+    f[..., 5:7] = np.where(g.random((R, B, 2)) < 0.05, 1.0, 0.1)
+    f[..., 7] = np.cumsum(g.random((R, B)) < 0.03, 0) * 0.1
+    f[..., 11] = g.random((R, B)) < 0.03
+    f[..., 10], f[..., 12] = 1.0, 1.0
+    for e in range(B):  # a round is over at the step before a new one starts; sometimes I die in it, and may lie dead for a while
+        for t in np.nonzero(f[1:, e, 11])[0]:
+            f[t, e, 8 if g.random() < 0.5 else 9] = 1
+        t = int(g.integers(0, R)); f[t, e, 8] = 1; k = t + 1
+        while k < R and not f[k, e, 11]:
+            f[k, e, [10, 5, 6]] = 0; f[k, e, 8] = 0; k += 1
+    return f
+
+
+def test_answers_match_a_slow_reading_of_the_rules():
+    R, B = 200, 6
+    f = _facts(R, B)
+    yes, ok, xy, oxy = Q.answers(f)
+    n = np.zeros(Q.N_YES, int)
+    for t in range(R - Q.H):
+        for e in range(B):
+            alive = f[t, e, 10] > 0.5
+            if not alive:
+                assert not ok[t, e].any() and not oxy[t, e].any()
+                continue
+            end = next((k for k in range(t + 1, t + Q.H + 1) if f[k, e, 11] or not f[k, e, 10]), None)  # first row that is no longer this round alive
+            rows = range(t + 1, end if end else t + Q.H + 1)
+            did = [any(f[k, e, c] > f[k - 1, e, c] + by for k in rows) for c, by in ((6, 0.2), (5, 0.2), (7, 0.01))]
+            for q in range(3):
+                assert ok[t, e, q] == (did[q] or end is None), (t, e, q)
+                if ok[t, e, q]:
+                    assert yes[t, e, q] == did[q]; n[q] += did[q]
+            stop = next((k for k in range(t + 1, t + Q.H) if f[k, e, 11]), t + Q.H)
+            for q, c in ((3, 8), (4, 9)):
+                want = any(f[k, e, c] > 0.5 for k in range(t, stop))
+                assert ok[t, e, q] and yes[t, e, q] == want; n[q] += want
+            for i, (c, h) in enumerate(((0, Q.NEAR), (0, Q.H), (2, Q.NEAR), (2, Q.H))):
+                good = not any(f[k, e, 11] for k in range(t + 1, t + h + 1)) and f[t + h, e, 10] > 0.5
+                if c == 2:
+                    good = good and f[t, e, 4] > 0.5 and f[t + h, e, 4] > 0.5 and f[t, e, 7] == f[t + h, e, 7]
+                assert oxy[t, e, 2 * i] == good
+                if good:
+                    assert np.allclose(xy[t, e, 2 * i:2 * i + 2], (f[t + h, e, c:c + 2] - f[t, e, c:c + 2]) / Q.SCALE, atol=1e-5)
+    assert (n > 20).all(), n
+
+
+def test_the_questions_leave_the_moves_alone_and_reach_the_memory():
+    torch.manual_seed(1); np.random.seed(1)
+    T, B, D = 16, 40, 5
+    p = _loud(Toy(D, 12))
+    run, rep, rng, fresh = Runner(p, B), Replay(p, T, 48, 0.1), np.random.default_rng(2), np.ones(B, bool)
+    F, before = _facts(T * 8, B, 3), None
+    buf = torch.zeros(T, B, D)  # reused, as in training
+    for r in range(8):
+        buf.copy_(torch.randn(T, B, D)); fr, st, played = np.zeros((T, B), bool), run.state.clone(), []
+        for t in range(T):
+            fr[t] = fresh
+            with torch.no_grad():
+                played.append(run.logits(buf[t])[0])
+            fresh = rng.random(B) < 0.03
+            run.reset(fresh)
+        F[r * T:(r + 1) * T, :, 11] = fr
+        rep.add(buf, fr, st, F[r * T:(r + 1) * T])
+        played = torch.stack(played)
+        assert torch.allclose(rep.behaviour()[0].reshape(T, B, -1), played, atol=1e-5)
+        s, k = rep.batches(np.ones((T, B), bool), 10 * T)[0]
+        t, j = np.divmod(k, len(s))
+        assert torch.allclose(rep.logits(s, k)[0], played[t, s[j]], atol=1e-5)
+        assert (rep.aux is None) == (r == 0)
+        if r:
+            want = Q.answers(F[:(r + 1) * T])
+            for a, b in zip(rep.truth, want):
+                assert np.array_equal(a.numpy(), b[(r - 1) * T:][:T].astype(np.float32)), "an answer must belong to the rollout before"
+            p.zero_grad(); rep.aux_loss().backward()
+            assert p.head.weight.grad is None and p.actor_enc.core.lstm.weight_ih_l0.grad.abs().sum() > 0 and p.actor_enc.f.weight.grad.abs().sum() > 0
+
+
+def test_asked_of_the_rows_that_were_played():
+    """The hidden layer the questions read is the one the player had at that row: with a head that copies it, the answers come out."""
+    torch.manual_seed(4); np.random.seed(4)
+    T, B, D = 16, 12, 5
+    p = _loud(Toy(D, 12)); run, rep = Runner(p, B), Replay(p, T, 32, 0.1)
+    seen = []
+    p.head.register_forward_hook(lambda m, i, o: seen.append(i[0].detach().clone()))
+    rng, F = np.random.default_rng(0), _facts(T * 5, B, 1)
+    last, fresh = None, np.ones(B, bool)
+    for r in range(5):
+        o, fr, st, seen[:] = torch.randn(T, B, D), np.zeros((T, B), bool), run.state.clone(), []
+        for t in range(T):
+            fr[t] = fresh
+            with torch.no_grad():
+                run.logits(o[t])
+            fresh = rng.random(B) < 0.05; run.reset(fresh)
+        now = torch.stack(seen)
+        rep.add(o, fr, st, F[r * T:(r + 1) * T])
+        if r:
+            got = []
+            h = rep.head.register_forward_hook(lambda m, i, o: got.append(i[0].detach().clone()))
+            np.random.seed(r); half = np.random.permutation(T * B)[:T * B // 2]; np.random.seed(r)
+            rep.logits(np.arange(B), np.arange(T * B)); h.remove()
+            assert torch.allclose(got[0], last.reshape(T * B, -1)[half], atol=1e-5)
+        last = now
+
+
+def test_a_perfect_guess_scores_zero_and_few_rows_count_little():
+    yes, ok, xy, oxy = (torch.from_numpy(a.reshape(-1, a.shape[-1]).astype(np.float32)) for a in Q.answers(_facts(300, 20)))
+    right = torch.cat([yes * 40 - 20, xy], 1)
+    assert Q.loss(right, yes, ok, xy, oxy).max() < 1e-3
+    q = (yes * ok).sum(0) / ok.sum(0)
+    avg = torch.cat([torch.logit(q).expand(len(yes), -1), torch.zeros(len(yes), Q.N_XY)], 1)
+    want = -(q * q.log() + (1 - q) * (1 - q).log()) / torch.tensor(Q.AVERAGE[:Q.N_YES])
+    assert torch.allclose(Q.loss(avg, yes, ok, xy, oxy)[:Q.N_YES], want, atol=1e-3)
+    one = torch.zeros_like(oxy); one[0] = 1
+    assert Q.loss(avg, yes, ok, xy + 1, one)[Q.N_YES:].max() < 1.0 and Q.loss(avg, yes, ok * 0, xy, oxy * 0).abs().sum() == 0
+
+
+def test_facts_from_real_rounds():
+    from allen_bot.parallel_env import ParallelAllenEnv
+    from allen_bot.policy import AllenPolicy
+    T = 128
+    env = ParallelAllenEnv(workers=2, num_envs=12, seed=5, learner_seats=1, active_players=2, obs_version=2, frame_skip=2,
+                           oob_feats=True, grid_feats=True, path_feats=True, true_inputs=True, recall_feats=True, menu=True)
+    try:
+        torch.manual_seed(0)
+        p = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim, lstm=8, menu=True, rel=True, true=True).eval()
+        env.setup_rollouts(T, 8)
+        F = []
+        for _ in range(8):
+            r, _i = env.rollout(p.actor_state_dict())
+            F.append(Q.facts(*(r[k][:T] for k in ("obs", "priv", "rew", "died", "mask", "fresh"))))
+        F, I = np.concatenate(F), env.pop_infos()
+        deaths, over = sum(i["deaths"] for i in I), F[..., 11].sum() - 12
+        assert len(I) >= 10 and deaths <= F[..., 8].sum() <= deaths + 12, (len(I), deaths, F[..., 8].sum(), over)
+        step = np.abs(np.diff(F[..., :2], axis=0)).max(-1)
+        ok = (F[1:, :, 11] < 0.5) & (F[1:, :, 10] > 0.5) & (F[:-1, :, 10] > 0.5) & (F[1:, :, 12] > 0.5) & (F[:-1, :, 12] > 0.5)
+        assert np.quantile(step[ok], 0.99) < 1.5, "the enemy moves a little per decision, so its place is read right"
+    finally:
+        env.close()

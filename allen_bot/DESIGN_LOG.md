@@ -2516,3 +2516,25 @@ Allen asked for the test although D157 found that nothing in practice punishes t
 - *In*: mean .598 or more (+.03) and ahead in at least two of three seeds. *Out*: mean .568 or less, or ahead in at most one. In between: not seen, stays off. Seeds of the same recipe differ by about .07, so three can only show a large effect.
 - *It helps against Self-play A*: mean .46 or more there (KC .41).
 - *It really uses its memory*: wiping the state at every decision costs .03 or more on the field score. If that fails, a gain is not from memory.
+
+## D159 (2026-12-26): guess the next half second, during training only (Allen: "Should we try giving some truth inputs only during training" / "Yes")
+The critic has had the truth since D32 and explains .90 to .94 of the returns (its own measure). Truth for the actor (D88) and the enemy's name for both (D97) brought nothing certain on the old nets. New here: the truth as a *question*. For half of the rows of the rollout before, a linear layer on the hidden layer behind the LSTM has to say: does he slash / dash / throw, do I die / kill within half a second, and where he and his disc are in 1/4 and 1/2 s (`foresee.py`, `--foresee C`). The answers come from the rollout after it. Nothing of it is saved with the net or needed in a match.
+
+**Cheap check first** (`foresee_check.py`; KC_s1x against the seven opponents, 436,800 decisions, tested on games not trained on; lower is better):
+| | he slashes | he dashes | he throws | I die | I kill | he, 1/2 s | his disc, 1/2 s |
+|---|---|---|---|---|---|---|---|
+| only how often, per enemy | .394 | .513 | .177 | .040 | .294 | | |
+| linear layer on KC's own hidden layer | .537 | .573 | .215 | .036 | .220 | .306 | .306 |
+| net that sees what KC sees now | .291 | .364 | .163 | .030 | .137 | .174 | .130 |
+| the same with an LSTM | **.216** | **.302** | **.152** | .031 | .138 | .173 | .135 |
+| told who it plays, no memory | .187 | .268 | .122 | .029 | .132 | .155 | .133 |
+- **Memory makes his moves easier to guess** (slash -26%, dash -17%), about two thirds of what knowing his name gives, and that with a third of the training steps. Where things fly and who dies needs no memory.
+- **Our net does not carry this today:** read off its hidden layer it is worse than a constant per enemy.
+- Limit: easier to guess is not the same as winning more. D97 is the warning: the old net was told the name and won no more.
+
+**Checks:** answers = a slow reading of the rules; each belongs to its row; moves are unchanged by the questions; `--foresee 0` = LS_s1 for 12 updates, bit for bit. Weight .05: at .3 the questions push the trunk 4 times as hard as PPO does, at .05 about as hard, less after some updates. The two pushes are unrelated (cosine 0), so they do not fight.
+
+**Test, bars before any result:** FS_s1 to s3 = LS_s1 to s3 plus `--foresee 0.05` (`foreseeq.sh`, after them).
+- *It took:* fitted as above on its own games, a linear layer on the hidden layer of FS guesses his slash and dash at least 25% better than on that of LS.
+- *In:* field mean at least .03 above LS, ahead in two of three seeds, and at least .598 (KC + .03). *Out:* mean not above LS, or ahead in at most one.
+- *It took* but out: knowing what he will do is not what limits us, as D97 said.

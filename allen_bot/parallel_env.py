@@ -157,6 +157,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     if roll_priv is not None:
                         roll_priv = env.privileged_obs()
                     roll["rew"][t], roll["term"][t], roll["mask"][t] = r, term, mask
+                    roll["died"][t] = env.died.reshape(-1)
                     fresh = np.repeat(env.ended, env.L)
                     hold.reset(fresh)
                     run.reset(fresh)
@@ -276,7 +277,7 @@ class ParallelAllenEnv:
         B = self.num_agents
         spec = {"obs": ((T + 1, B, self.obs_dim), np.float32), "act": ((T, B, 4), np.int64),
                 "rew": ((T, B), np.float32), "temp": ((T, B), np.float32), "press": ((T, B), np.float32), "decided": ((T, B), np.bool_), "opp": ((T, B), np.int16),
-                "term": ((T, B), np.bool_), "mask": ((T, B), np.bool_), "fresh": ((T, B), np.bool_),
+                "term": ((T, B), np.bool_), "mask": ((T, B), np.bool_), "fresh": ((T, B), np.bool_), "died": ((T, B), np.bool_),
                 "alive": ((1, B), np.bool_)}
         if lstm:
             spec["state"] = ((2, B, lstm), np.float32)  # D158: memory at the start of the rollout

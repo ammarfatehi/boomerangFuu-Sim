@@ -684,6 +684,7 @@ class AllenVecEnv:
         sparse_r = np.zeros((N, L), dtype=np.float32)
         ended = np.zeros(N, dtype=bool)          # match finished during this decision
         died = np.zeros((N, L), dtype=bool)
+        gone = np.zeros((N, L), dtype=bool)
         end_obs = self.obs[:, :L].copy()
         held = np.zeros(N, dtype=bool)  # D86: new round, waiting for the next decision to start
         mid_died, mid_parry, mid_kill = np.zeros(N, dtype=bool), np.zeros(N, dtype=bool), np.zeros(N, dtype=bool)
@@ -728,6 +729,7 @@ class AllenVecEnv:
                 sparse_r += self.vuln_death * (tick_died & was_vuln)
             self.ep_deaths += tick_died.astype(np.int64)
             mid_died |= tick_died.any(1)
+            gone |= tick_died
             mid_parry |= live & (stats[:, : self.active_players, 8] > 0).any(1)
             mid_kill |= live & (stats[:, :L, 0] > 0).any(1)
             if self.bait_whiff or self.bait_punish:  # D70 bait exploiter terms
@@ -854,6 +856,7 @@ class AllenVecEnv:
             self.ep_ret[e] = 0.0
         self.alive = np.where(ended[:, None], True, self.alive)  # matches that ended auto-reset
         self.ended = ended  # D88: (N,) matches whose next decision is the first of a new round
+        self.died = gone  # D159: (N, L) learners that died in this decision, also when that ended the round
         if self.fe is not None:
             prev_d, prev_act = self._zone_d.copy(), self._zone_act.copy()
             fresh = ended

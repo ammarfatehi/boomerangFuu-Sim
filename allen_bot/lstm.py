@@ -14,6 +14,8 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+from allen_bot import foresee as Q
+
 HOLD = 256  # decisions, 8.5 seconds
 
 
@@ -61,23 +63,38 @@ class Runner:
 class Replay:
     """The parent's side: the last rounds' trunk outputs per seat, and the sequences one PPO update learns from."""
 
-    def __init__(self, policy, T: int, context: int):
+    def __init__(self, policy, T: int, context: int, foresee: float = 0.0):
         if context % T:
             raise ValueError(f"--lstm-context {context} must be a multiple of --num-steps {T}")
         self.p, self.T, self.keep = policy, T, context // T
         self.past: list[tuple] = []  # (trunk outputs, fresh, state at its start) of earlier rollouts, oldest first
+        self.obs = self.old_obs = self.facts = self.truth = self.aux = None
+        self.coef = foresee  # D159: weight of guessing what happens next (foresee.py)
+        if foresee:
+            if context < T:
+                raise ValueError("--foresee asks about the rollout before this one: --lstm-context must hold it")
+            dev = next(policy.actor_enc.parameters()).device
+            self.head = nn.Linear(policy.actor_enc.core.out.out_features, Q.N_YES + Q.N_XY).to(dev)  # not part of the policy: never saved with it
+            self.head_opt = torch.optim.Adam(self.head.parameters(), 1e-3)
 
     @torch.no_grad()
-    def add(self, obs: torch.Tensor, fresh: np.ndarray, state: torch.Tensor) -> None:
-        """A finished rollout. obs (T, B, D), fresh (T, B): this row is the first of a round, state (2, B, w) at row 0."""
+    def add(self, obs: torch.Tensor, fresh: np.ndarray, state: torch.Tensor, facts: np.ndarray | None = None) -> None:
+        """A finished rollout. obs (T, B, D), fresh (T, B): this row is the first of a round, state (2, B, w) at row 0; facts: foresee.py."""
         T, B = fresh.shape
         f = obs.reshape(T * B, -1)
         x = torch.cat([self.p.actor_enc(f[i:i + 16384]) for i in range(0, T * B, 16384)]).reshape(T, B, -1)
         self.past.append((x, fresh.copy(), state.clone()))
         self.past = self.past[-(self.keep + 1):]
+        self.truth = None
+        if self.coef:  # the answers for the rollout before this one are known now
+            if self.facts is not None:
+                self.truth = [torch.as_tensor(a.astype(np.float32), device=obs.device) for a in Q.answers(np.concatenate([self.facts, facts[:Q.H]]))]
+                self.old_obs = self.obs
+            self.facts = facts.copy()
+            obs = obs.clone()  # the caller reuses its buffer
         self.obs = obs
-        self.new = self._plan([self.past[-1]])
-        self.full = self._plan(self.past)
+        self.new = self._plan([self.past[-1]], T)
+        self.full = self._plan(self.past, T if self.truth is None else 2 * T)
 
     @torch.no_grad()
     def behaviour(self) -> list[torch.Tensor]:
@@ -86,19 +103,19 @@ class Replay:
         x = self._run(self.new, np.arange(B), self.past[-1][0])
         return self.p.heads(x.reshape(T * B, -1), self.obs.reshape(T * B, -1))
 
-    def _plan(self, rolls: list[tuple]) -> dict:
-        """Cut the last rollout into sequences that never cross the start of a round. A seat's first one begins at the start of its
-        round, or as far back as `rolls` go, with the state it had there; the others begin inside the last rollout, at zero."""
+    def _plan(self, rolls: list[tuple], rows: int) -> dict:
+        """Cut the last `rows` rows into sequences that never cross the start of a round. A seat's first one begins at the start of its
+        round, or as far back as `rolls` go, with the state it had there; the others begin inside those rows, at zero."""
         fresh = np.concatenate([r[1] for r in rolls])
         R, B = fresh.shape
-        T, W = self.T, R - self.T
+        W = R - rows
         row = np.arange(R)[:, None]
-        begin = np.maximum.accumulate(np.where(fresh, row, -1), 0)[W:]  # (T, B): where the round of each row began, -1 = before all this
-        return dict(x=torch.cat([r[0] for r in rolls[:-1]]) if W else None, state=rolls[0][2], begin=begin, W=W, R=R)
+        begin = np.maximum.accumulate(np.where(fresh, row, -1), 0)[W:]  # (rows, B): where the round of each row began, -1 = before all this
+        return dict(x=torch.cat([r[0] for r in rolls])[:W] if W else None, state=rolls[0][2], begin=begin, W=W, R=R)
 
     def _run(self, plan: dict, seats: np.ndarray, now: torch.Tensor) -> torch.Tensor:
-        """now (T, len(seats), h): trunk outputs of the last rollout, with gradient in training -> after the LSTM, same shape."""
-        T, n, dev = self.T, len(seats), now.device
+        """now (rows, len(seats), h): trunk outputs of the rows the plan is for, with gradient in training -> after the LSTM, same shape."""
+        T, n, dev = len(now), len(seats), now.device
         bg = plan["begin"][:, seats]
         x = now if plan["x"] is None else torch.cat([plan["x"][:, torch.as_tensor(seats, device=dev)], now])
         ids: dict[tuple[int, int], int] = {}
@@ -118,6 +135,10 @@ class Replay:
         pos = plan["W"] + np.arange(T)[:, None] - start[seq]
         return y[t(pos), t(seq)]
 
+    def aux_loss(self) -> torch.Tensor:
+        """Every question counts the same: its loss next to that of the best constant answer."""
+        return self.coef * self.aux.mean()
+
     def batches(self, active: np.ndarray, rows: int) -> list[tuple[np.ndarray, np.ndarray]]:
         """Seats in random order, `rows` rows at a time, and which rows count: (seats, picks into T*len(seats)). Dead rows are left out;
         drawn again from the live ones so that every batch has the same size (new sizes are slow on the Mac's GPU)."""
@@ -134,7 +155,17 @@ class Replay:
     def logits(self, seats: np.ndarray, picks: np.ndarray) -> list[torch.Tensor]:
         """Logits of those rows with the net as it is now, gradient on."""
         T, n = self.T, len(seats)
-        o = self.obs[:, torch.as_tensor(seats, device=self.obs.device)].reshape(T * n, -1)
-        x = self._run(self.full, seats, self.p.actor_enc(o).reshape(T, n, -1)).reshape(T * n, -1)
+        who = torch.as_tensor(seats, device=self.obs.device)
+        o = self.obs[:, who].reshape(T * n, -1)
+        if self.truth is None:
+            self.aux = None
+            x = self._run(self.full, seats, self.p.actor_enc(o).reshape(T, n, -1)).reshape(T * n, -1)
+        else:  # half of the rollout before goes through the encoder again and answers the questions
+            half = torch.as_tensor(np.random.permutation(T * n)[:T * n // 2], device=o.device)
+            e = self.p.actor_enc(torch.cat([o, self.old_obs[:, who].reshape(T * n, -1)[half]]))
+            old = self.past[-2][0][:, who].reshape(T * n, -1).index_put((half,), e[T * n:])
+            y = self._run(self.full, seats, torch.cat([old, e[:T * n]]).reshape(2 * T, n, -1)).reshape(2 * T * n, -1)
+            self.aux = Q.loss(self.head(y[half]), *[a[:, who].reshape(T * n, -1)[half] for a in self.truth])
+            x = y[T * n:]
         i = torch.as_tensor(picks, device=o.device)
         return self.p.heads(x[i], o[i])
