@@ -2827,3 +2827,28 @@ Four of the seven practice opponents (ns_s2, hot_s1, mid_s1, d73) are saved nets
 **D172 result (3,444 moments, 7 opponents that draw their moves):** the best place by half of the tries is **+.109 +- .008** over own play in the other half (bar .03, passed); where it promises .15 more (44% of the moments) +.236 +- .014. Average of always going there: far from the enemy +.052, cover +.045, random place +.025, clear shot +.024, center +.010, my disc +.002, enemy -.006, switch -.038. Unarmed +.053 +- .021.
 - **Doubt:** the score is taken 2.5 s after the moment. Walking away could only put the loss off; even a random place gains. So now the same with rounds played to their end (20 s), and with two water places in Rooms: "push him to water" (a spot from which he has water behind him) and "no water behind me".
 - **Bar, before the result:** the best place by half of the tries must still be .03 or more better in rounds played out, interval above 0, and better than a random place. For the water places: the average gain over own play above 0 with its interval.
+
+## D175 (2026-12-27): where would a dash end, asked before dashing (Allen); and is the map picture big enough? (Allen)
+**Dash look-ahead** (`dashahead.py`): the dash player of D148 already knew walls, the shore stop, gates and bodies, but only ran during a dash. Now for all 8 dashes of the menu before one is chosen. A dash starts with a kick of 1.5 speed limits, which had to be added.
+Against the simulator (each direction really dashed in a copy, position 16 ticks later, over 5,200 dashes each), within 1 unit / a fixed length instead:
+
+| | Rooms | six maps |
+|---|---|---|
+| all | 87% / 49% | 87% / 54% |
+| it says stop at the shore | 79% / 47% | 90% / 21% |
+| it says wall | 83% / 44% | 81% / 45% |
+| hit or clash | 44% / 12% | 57% / 19% |
+
+- Weak: who falls. Rooms: said 96, happened 73, both 39. The enemy's own next move is not known.
+- Too slow for training as it is: 160 to 220 ms for 96 matches (busy Mac). Needs a Rust port; sim.rs has the game's own `is_dash_safe_from`.
+**Plan:** inputs per dash direction: how far it gets, does it stop at the shore or a wall, does it clash; plus two for the push: if we clash now, do I land in water, does he. Then three matched runs against FS. Bar: ahead in 2 of 3 and +.02 on average, and in Rooms his forward dashes more often with water behind him than behind me.
+
+**Map picture** (`mapsize.py`, FS_s4, six maps, about 500 rounds each, +- .035). Near: 7.5 units each way (a dash is 6, a clash throws 3.5), enemy inside it about 60% of the time. Far: 22 each way, enemy inside it 98%.
+
+| won against | as it is | no near picture | no far picture | near cut to 9x9 |
+|---|---|---|---|---|
+| KC_s5 | .807 | .788 | .787 | .802 |
+| Juker | .756 | .795 | .808 | .799 |
+
+- Blanking either makes no difference that can be measured, so size is not the limit: he hardly uses the pictures. The rays, the route and his position stayed visible. This is one net.
+- So plain numbers about what a move leads to should help more than a larger picture (ANALYSIS, medium confidence).
