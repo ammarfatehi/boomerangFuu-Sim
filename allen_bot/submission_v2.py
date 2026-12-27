@@ -60,7 +60,7 @@ except Exception:  # never let a tuning tweak break the submission
 
 from allen_bot.memory import MEM_W
 from allen_bot.aimbot import V2_ENEMY_OFF
-from allen_bot.menu import MENU_NVEC, REL_W, block_np, keep_or_stop, decode as decode_menu, rel_inputs_np
+from allen_bot.menu import MENU_NVEC, REL_W, block_np, holding, keep_or_stop, decode as decode_menu, rel_inputs_np
 from allen_bot.recall import REC_DISC, REC_ME, REC_OPP, RecallTracker
 from allen_bot.features import TOTAL_FEAT_DIM_PATH, GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
 from allen_bot.features import (
@@ -405,6 +405,7 @@ class AllenBotV2:
             hid = self._remember(hid)
         out = [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
         if self.menu:
+            self._charging = holding(feat[None])[0]
             out[0] = block_np(out[0][None], feat[None])[0]
             if "actor_enc.keep" in self.w:  # D168
                 out[0] = keep_or_stop(out[0][None], feat[None], out[1][:1], out[2][:1], np)[0]
@@ -475,7 +476,7 @@ class AllenBotV2:
         if self.menu:
             o = adapt_obs_277(np.nan_to_num(np.asarray(obs, np.float32).reshape(-1)))[None]
             e = o[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
-            self._seq, held = decode_menu(np.array(out[:1]), e[:, :2] * self._arena_wh * (e[:, 4:5] > 0.5), self.frame_skip)
+            self._seq, held = decode_menu(np.array(out[:1]), e[:, :2] * self._arena_wh * (e[:, 4:5] > 0.5), self.frame_skip, self._charging)
             self._held = bool(held[0])
             return self._seq[0, 0].copy()
         if self.toggle is not None:

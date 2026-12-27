@@ -5,7 +5,7 @@ move, the angle and the moment. Nothing is aimed or dodged for it.
   walk (16 ways) | stand | dash (8) | slash (8) | throw (18 aims) | charge: keep holding | recall: hold without a disc
 A throw is one choice: hold on the first tick of the decision, let go on the second, charged or not. A slash or a dash points first, then goes.
 Choices that cannot work now are blocked: on cooldown, stunned, no disc, a dead button. While charging only charge, throw and dash are open,
-because anything else would let the disc go by accident.
+because anything else would let the disc go by accident. A dash while charging calls the charge off and keeps the disc (D170).
 
 HOLD (--hold, D168): once he is charging or recalling, the first question is "keep holding, or stop?"; only if he stops, what comes next.
 Two outputs of their own, which start at 95% keep: 0.7 s on average, 1 in 5 reaches a full charge. Without it "keep" is one choice among up to 34, 30 times a second.
@@ -139,8 +139,10 @@ def block(logits, f):
     return logits.masked_fill(~ok, -1e8)
 
 
-def decode(move: np.ndarray, to_enemy: np.ndarray, ticks: int = 2) -> tuple[np.ndarray, np.ndarray]:
+def decode(move: np.ndarray, to_enemy: np.ndarray, ticks: int = 2, charging: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """move (M,), to_enemy (M, 2) in metres (0 = nobody there)
+    charging (M,), D170: who is charging now. Their dash keeps the button down, which calls the charge off and keeps the disc (Player.Dash
+    -> StopAiming). Without it the button goes up first and the disc flies off where he dashes.
     -> buttons (ticks, M, 5) and whether the throw button is down afterwards (M,)."""
     if ticks < 2:
         raise ValueError("a throw needs two ticks: press and let go")
@@ -152,6 +154,8 @@ def decode(move: np.ndarray, to_enemy: np.ndarray, ticks: int = 2) -> tuple[np.n
     x, y = u[:, 0] * COS[move] - u[:, 1] * SIN[move], u[:, 1] * COS[move] + u[:, 0] * SIN[move]
     a[:, :, 0], a[:, :, 1] = np.where(k == STAND, 0.0, x), np.where(k == STAND, 0.0, y)
     hold = (k == CHARGE) | (k == RECALL)
+    if charging is not None:
+        hold = hold | ((k == DASH) & charging)
     a[:, :, 2] = hold
     a[0, :, 2] = hold | (k == THROW)
     # a slash and (since main's Dec 21-23 simulator, D145) a dash go where the stick pointed the tick before, so point first

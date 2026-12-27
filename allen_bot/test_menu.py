@@ -190,3 +190,13 @@ def test_a_fresh_net_holds_long_enough(monkeypatch):
     print({h: (len(v), round(v.mean() / 30, 2), round((v >= 15).mean(), 2)) for h, v in got.items()})
     assert (got[False] >= 15).mean() < .01 and (got[True] >= 15).mean() > .2
 
+
+
+def test_a_dash_calls_a_charge_off(monkeypatch):
+    """D170: out of a charge he can dash away with the disc still in his hand, and throw it again soon after."""
+    monkeypatch.setenv("ALLEN_ARENAS", "square"); env = _env(48, 5); rng = np.random.default_rng(0); dashes = [i for i, (k, _) in enumerate(M.MOVES) if k == "dash"]; n = kept = threw = 0
+    for t in range(1200):
+        ok = _open(env); ch = M.holding(env.learner_obs())[0] & env.alive[:, 0]; go = ch & ok[:, M.DASH] & (rng.random(48) < .15); was = env.ep_throws[:, 0].copy()
+        a = np.where(go, rng.choice(dashes, 48), np.where(ok[:, M.CHARGE], M.CHARGE_I, 16)); env.step(np.stack([a] + [0 * a] * 3, -1)); env.pop_infos()
+        good = go & env.alive[:, 0] & ~env.ended & ~(env.obs[:, 0, 11] > .5); n += good.sum(); kept += (good & (env.obs[:, 0, 6] > .5) & (env.obs[:, 0, 9] > .5)).sum(); threw += (good & (env.ep_throws[:, 0] > was)).sum()
+    print(n, "dashes out of a charge,", kept, "still armed,", threw, "threw"); assert n > 60 and kept > .97 * n and threw == 0

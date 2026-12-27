@@ -18,7 +18,7 @@ import torch
 from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor
 from allen_bot.memory import split_memory
-from allen_bot.menu import decode as decode_menu
+from allen_bot.menu import decode as decode_menu, holding
 from allen_bot.recall import REC_W, RecallTracker, split_rec
 from allen_bot.movehold import MoveHold
 from allen_bot.reward import V2_ENEMY_OFF
@@ -314,7 +314,7 @@ class SnapshotPool:
             a = torch.stack([lg.argmax(-1) for lg in logits], -1).cpu().numpy()
             if getattr(net, "menu", False):  # D142
                 e = raw[r, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
-                sub[:, r], held = decode_menu(a[:, 0], e[:, :2] * env.arena_wh[ai[r]] * (e[:, 4:5] > 0.5), env.frame_skip)
+                sub[:, r], held = decode_menu(a[:, 0], e[:, :2] * env.arena_wh[ai[r]] * (e[:, 4:5] > 0.5), env.frame_skip, holding(feat[r])[0])
                 if self.rec is not None:
                     self.held[r] = held
                 continue

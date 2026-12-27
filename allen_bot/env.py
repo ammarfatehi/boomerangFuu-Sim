@@ -24,7 +24,7 @@ from training.map_info import build_map_info
 from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
 from allen_bot.aimbot import N_DISC, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF
-from allen_bot.menu import decode as decode_menu
+from allen_bot.menu import decode as decode_menu, holding
 from allen_bot.features import LABEL_DIM, LABEL_START, FeatureExtractor, oob_side_277
 from allen_bot.physics import ArenaWalls
 from allen_bot.privileged import PRIV_TOTAL_DIM, PrivilegedTracker, build_arena_meta
@@ -193,6 +193,7 @@ class AllenVecEnv:
             self.obs_dim += memory * MEM_W
         self.throw_toggle = bool(throw_toggle)
         self.menu = bool(menu)  # D140: actions are whole moves relative to the enemy (menu.py)
+        self.dash_cancel = True  # D170: a dash while charging calls the charge off and keeps the disc. False: only to measure what that is worth
         if self.menu and (throw_toggle or not recall_feats):
             raise ValueError("menu needs recall_feats and does not go with throw_toggle")
         self.throw_held = np.zeros(self.num_agents, bool)  # D119: is the learner holding the throw button
@@ -654,7 +655,8 @@ class AllenVecEnv:
         if self.menu:  # D140
             o = self.obs[:, :L].reshape(N * L, -1)
             e = o[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
-            seq, self.throw_held = decode_menu(learner_actions[:, 0], e[:, :2] * np.repeat(wh, L, 0) * (e[:, 4:5] > 0.5), self.frame_skip)
+            seq, self.throw_held = decode_menu(learner_actions[:, 0], e[:, :2] * np.repeat(wh, L, 0) * (e[:, 4:5] > 0.5), self.frame_skip,
+                                                 holding(self._feat_obs)[0] if self.dash_cancel else None)
             seq = seq.reshape(-1, N, L, 5)
             a5 = seq[0]
         else:
