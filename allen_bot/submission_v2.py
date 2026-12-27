@@ -392,7 +392,7 @@ class AllenBotV2:
         h, c = self._hc if self._hc is not None else (np.zeros(n, np.float32), np.zeros(n, np.float32))
         z = (self.w[p + "lstm.weight_ih_l0"] @ x + self.w[p + "lstm.bias_ih_l0"]
              + self.w[p + "lstm.weight_hh_l0"] @ h + self.w[p + "lstm.bias_hh_l0"])
-        i, f, o = (np.float32(1.0) / (np.float32(1.0) + np.exp(-z[k * n:(k + 1) * n])) for k in (0, 1, 3))
+        i, f, o = (np.float32(1.0) / (np.float32(1.0) + np.exp(-np.clip(z[k * n:(k + 1) * n], -60.0, 60.0))) for k in (0, 1, 3))
         c = f * c + i * np.tanh(z[2 * n:3 * n])
         self._hc = (o * np.tanh(c), c)
         return x + self._lin(p + "out", self._hc[0])
