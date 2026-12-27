@@ -2690,3 +2690,14 @@ Found while checking the tool: up to D164 the scorer's last look showed the net 
 `--hold` (`menu.keep_or_stop`): while he charges or recalls, the first question is keep or stop, answered by an output of its own (the menu's unused second and third output, so no new size); only if he stops, the other moves compete as before. Starts at 95% keep: .7 s on average, 1 in 5 reaches a full charge.
 Checks: without the switch 12 updates equal in every number but the timings; torch, numpy and match bot agree (5,649 decisions, 0 different); an untaught net holds .5 s or more in over 20% of its holds, without the switch under 1%. The tests caught one bug first: the name `hold` was already an older setting, so the new rule was on in every net.
 **Test:** HS_s4 to s6 = FS_s4 to s6 (LSTM + predictions) + `--hold`, same seeds, 20M (`hsq.sh`). **Bar:** in if HS is ahead of FS in at least 2 of 3 on the exam and by .02 or more on average. Also looked at: how often he charges and recalls, and whether D167's good moments are used.
+
+## D159, round two (2026-12-27): prediction training is confirmed and becomes the recipe
+Three fresh seeds (214 to 216), 20M each, exam bots, 480 rounds per opponent and net:
+| | s4 | s5 | s6 | mean | Ammar | Chiraag | Self-play A |
+|---|---|---|---|---|---|---|---|
+| FS (LSTM + predictions) | .682 | .600 | .616 | **.633** | .83 | .64 | .42 |
+| KC (plain) | .598 | .522 | .456 | .525 | .71 | .45 | .42 |
+- **+.107, ahead in 3 of 3** (bar: 2 of 3 and +.02). Both rounds together, six seeds: .616 against .547.
+- The gain is on Ammar and Chiraag; against Self-play A nothing changed (.42 both).
+- KC_s5's gate failed (training .734, real match .810): the net was still climbing, so the training average lagged behind; the match score is the one that counts.
+**Recipe from now on:** `--lstm 128 --lstm-context 240 --foresee 0.05`. Open: does it work without the LSTM (wiping the memory cost nothing), and do the extra guesses (`--foresee-more`) add anything.
