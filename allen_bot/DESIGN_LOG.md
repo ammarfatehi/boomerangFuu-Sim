@@ -2800,3 +2800,12 @@ Four of the seven practice opponents (ns_s2, hot_s1, mid_s1, d73) are saved nets
 - How often it would shorten the way by 3 or more (FS_s4 against KC_s5, real positions, gates in their starting place, a dash priced 2.5 and a hit 1.5 walking units; `shortcuts.py`): water 0.5% of the looks at the enemy in Rooms (saves 4); switch 1.8% in Maze, **7.9% in Square (saves 8 of 14)**; to his own disc 0% (373 looks).
 - Not measured by this: water as a way to escape (he crosses, the enemy has to go round), and what a gate does to whoever stands behind it.
 - To build with the place router if D172 passes: switch as a shortcut and dash edges over water, in the Python and the Rust route. It changes an input, so it needs its own training test.
+
+## D173 (2026-12-27): does he know which map he is on, and does he fight around water? (Allen: "is the map index also an input? fighting around water should be learned in RL")
+**Inputs:** no map index. He gets the local map (near 15x15, far 11x11) with walls, boxes, switches, hazards (water) and out of bounds as layers, and 16 rays with the distance to walls and to water, also turned to the enemy's direction. The map can be read off his last hidden layer 64 to 84% of the time by a linear fit (guessing: 20 to 27%).
+**He uses the water inputs, against Juker.** Rooms only, FS_s4, two seeds each, water layers and rays hidden or not (the nearest-hazard number, his position and the route stayed visible, so this is not a full blindfold):
+- Juker: water deaths in 1.4% of the rounds with, 7.4% without; wins .848 with, .798 without.
+- KC_s5 (drawing its moves): 9.2% with, 7.0% without; wins .638 with, **.727 without**. Not explained.
+**Against KC_s5 water is 24 / 46 / 24% of his deaths in Rooms** (FS_s4 / s5 / s6). 111 of 114 traced falls: both dash, they clash, he is thrown back 3 to 3.5 and water is behind him.
+**It is a gamble that pays:** forward dashes forbidden with water within 3.6 behind him and the enemy within 8 (1500 decisions, 128 matches): water deaths fall from 54 / 74 / 45 to 20 / 21 / 10, but wins fall too: .654 -> .574, .759 -> .626, .821 -> .724. So no ban. Not tested: not standing there in the first place.
+**Mistake on the way:** the death is counted about half a second after the fall starts, so "he had dashed in the last .27 s" described presses made while falling. Look back from the start of the fall.
