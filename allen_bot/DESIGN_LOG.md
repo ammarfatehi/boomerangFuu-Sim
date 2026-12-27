@@ -2652,3 +2652,14 @@ Found while checking the tool: up to D164 the scorer's last look showed the net 
 **D164 could not see it:** it only took moments with the enemy within 12, few of them unarmed, and rated 2 s ahead, while a pull from far takes longer. "Recalling shows no gain" holds for random moments near the enemy only.
 `recalltest.py`: only moments where he is unarmed, his disc is out and recall is possible, at any distance. His own play / recall until it is back (3 s at most) / walk straight to the disc (2.5 s at most), each played out in 8 fresh rounds of up to 10 s, no scorer. Natural moments of this kind are rare (4 of 64 games at a time: 200 s of computing for 4 moments), so shortly before each one he is made to throw once in a random direction and plays on by himself for .3 to 1 s. "Between" = the enemy beside the line to the disc by less than 2; "both far" = disc over 6 and enemy over 8 away.
 **Bar, before the run:** recall is right in a situation if it wins more than .05 more than his own play there, 95% interval above 0, at least 40 moments. Same for walking to the disc.
+
+### D165, result: fails its bar as a player, helps as advice (`ratefit.py`)
+5,478 moments (50 minutes of 8 processes), 512 games, five folds with whole games held out. Ratings run from -1 to 1. "A third of what D164's picks gained" = about +.09.
+| the pick on unseen moments against his own play | |
+|---|---|
+| a random open move / always the best fixed move | -.108 / -.032 |
+| the net's pick, taught on 25% / 50% / 100% | -.011 / -.015 / **+.005 +- .014** |
+- It learns something: .037 +- .014 better than the best fixed move, orders moves within a moment at .27 (correlation; .22 with a quarter of the data). Hidden layer, inputs only, ratings .5 or 1 s ahead: no real difference.
+- **The ratings themselves are not the problem.** Two tries of the same move agree at .54 to .81, so a perfect guesser would reach .74 to .90. We reach .27. Whether that is too few moments or something the inputs do not show is open; it rises with data.
+- **As advice on top of his own odds** (odds x exp(b x rating), one move, expected over all tries): b 8 / 16 / 32: +.004 / +.012 / **+.018 +- .005**, moves changed 3 / 7 / 14%. Against nets and scripts alike.
+**Test in real rounds, bar before the run** (`ratefit.py play`; practice bots and two nets it was not taught against, no exam bots): advice at b 32 wins more than .03 more than without on average over the opponents, 95% interval above 0. Also run: b 16 and 64, to see the shape.
