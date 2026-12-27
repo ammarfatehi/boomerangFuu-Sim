@@ -53,7 +53,7 @@ from allen_bot.features import (
     OOB_OPP_START,
 )
 from allen_bot.memory import MEM_W, split_memory
-from allen_bot.menu import MENU_NVEC, REL_W, block, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
+from allen_bot.menu import CHARGE_I, MENU_NVEC, REL_W, block, holding, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
 from allen_bot.recall import REC_DISC, REC_ME, REC_OPP, REC_W, split_rec
 from allen_bot.privileged import (
     PRIV_DISC_DIM,
@@ -92,6 +92,15 @@ class _ClampIn(torch.autograd.Function):
         x, = ctx.saved_tensors
         out = ((x > ctx.c) & (g < 0)) | ((x < -ctx.c) & (g > 0))  # descent moves x against g
         return g.masked_fill(out, 0.0), None
+
+
+def charge_floor(logits: torch.Tensor, obs: torch.Tensor, c: float) -> torch.Tensor:
+    """D170, the menu's version of the minimum chance: not charging yet and charging is open -> its odds against the rest are at least exp(-c)."""
+    mine = logits[:, CHARGE_I]
+    rest = torch.cat([logits[:, :CHARGE_I], logits[:, CHARGE_I + 1:]], -1).logsumexp(-1)
+    on = (mine > -1e6) & (rest > -1e6) & ~holding(obs)[0]
+    new = torch.where(on, rest + _ClampIn.apply(mine - rest, c), mine)
+    return torch.cat([logits[:, :CHARGE_I], new[:, None], logits[:, CHARGE_I + 1:]], -1)
 
 
 def force_press(logits: list[torch.Tensor], press: torch.Tensor) -> list[torch.Tensor]:
@@ -868,6 +877,9 @@ class AllenPolicy(nn.Module):
             out[0] = block(out[0], obs.float())
             if self.keep:
                 out[0] = keep_or_stop(out[0], obs, out[1][:, 0], out[2][:, 0], torch)
+            if self.press_c > 0:  # D170: starting a charge keeps a minimum chance wherever it is open; what comes after is his own choice
+                out[0] = charge_floor(out[0], obs, self.press_c)
+            return out
         if self.toggle:
             t, held = self.actor_enc.throw_toggle, obs[:, TOTAL_FEAT_DIM_PATH]
             out[1] = out[1] + torch.stack([torch.zeros_like(held), t[0] + (t[1] - t[0]) * held], -1)

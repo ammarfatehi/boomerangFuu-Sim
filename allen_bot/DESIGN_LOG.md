@@ -2760,3 +2760,8 @@ FS_s4 against FS_s6 without advice: only 61 rounds ended in 256 matches of 40 s;
 
 ### D166, more moments: no case for a walk to the disc yet
 251 unarmed moments with a disc lying elsewhere than the enemy: walking to it .043 +- .045 better than at the enemy, .010 +- .042 than own play (was +.145 on 25). Limit: a walk is forced for .13 s only. Unarmed moments are rated about 0, armed ones next to a lying disc +.65.
+
+### D170, can he learn it? (written before the run)
+`--press-min P` now works with the menu: a charge is started with at least chance P per decision where it is open; what follows (keep, throw, dash away) is his own choice. `--press-min-until S` ends it at a share of the run, so the finished net has only what it wants. Off = the same numbers as before.
+Proof run (`pcq.sh`): HS_s4 and HS_s5, which never charge, with a fresh "keep charging" output and a fresh charge row, 4M steps, P = .005 for the first 3M: PC_s4, PC_s5.
+**Bar:** at the end, without the floor, both start at least 1 charge a minute, and with charging blocked (same seeds, five opponents, two of them not practised with) they win at least .02 less on average, 95% interval above 0. Then the full runs: HC = recipe + `--hold` + way out + floor for the first 75%, 20M, three seeds, exam bar as for D168 (ahead of FS in 2 of 3 and by .02 on average).

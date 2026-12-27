@@ -200,3 +200,20 @@ def test_a_dash_calls_a_charge_off(monkeypatch):
         a = np.where(go, rng.choice(dashes, 48), np.where(ok[:, M.CHARGE], M.CHARGE_I, 16)); env.step(np.stack([a] + [0 * a] * 3, -1)); env.pop_infos()
         good = go & env.alive[:, 0] & ~env.ended & ~(env.obs[:, 0, 11] > .5); n += good.sum(); kept += (good & (env.obs[:, 0, 6] > .5) & (env.obs[:, 0, 9] > .5)).sum(); threw += (good & (env.ep_throws[:, 0] > was)).sum()
     print(n, "dashes out of a charge,", kept, "still armed,", threw, "threw"); assert n > 60 and kept > .97 * n and threw == 0
+
+
+def test_charge_floor_only_touches_the_start(monkeypatch):
+    """D170: with --press-min a menu net starts a charge at least that often where it can; keep-or-stop, the odds among the rest and closed moves stay; a dead
+    charge comes back only if it pays; off = the same numbers as before."""
+    monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball"); torch.manual_seed(1); env = _env(48, 5); net = AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, keep=True); rng = np.random.default_rng(0); O = []
+    for _ in range(60):
+        O.append(env.learner_obs()); ok = _open(env); env.step(np.stack([np.where(ok[:, M.CHARGE] & (rng.random(48) < .7), M.CHARGE_I, rng.integers(0, 16, 48))] + [np.zeros(48, int)] * 3, -1)); env.pop_infos()
+    x = torch.from_numpy(np.concatenate(O)); x = x[x.abs().sum(1) > 0]
+    with torch.no_grad():
+        net.actor_heads[0].bias[M.CHARGE_I] = -40.; a = net.actor_logits(x)[0]; net.set_options(press_min=.005); b = net.actor_logits(x)[0]; net.set_options(press_min=0.); assert torch.equal(a, net.actor_logits(x)[0])
+    p, q = torch.softmax(a, -1), torch.softmax(b, -1); ch = torch.from_numpy(M.holding(x.numpy())[0]); start = (a[:, M.CHARGE_I] > -1e6) & ~ch; assert start.sum() > 100 and ch.sum() > 100
+    assert torch.equal(a[~start], b[~start]) and p[start, M.CHARGE_I].max() < 1e-9 and torch.allclose(q[start, M.CHARGE_I], torch.tensor(.005), atol=1e-4)
+    rest = lambda z: torch.cat([z[start, :M.CHARGE_I], z[start, M.CHARGE_I + 1:]], -1); assert torch.allclose(rest(q) / .995, rest(p), atol=1e-5)
+    net.set_options(press_min=.005)
+    for pays in (1., -1.):
+        g, = torch.autograd.grad(-(pays * torch.log_softmax(net.actor_logits(x[start])[0], -1)[:, M.CHARGE_I]).mean(), net.actor_heads[0].bias); assert (g[M.CHARGE_I] < 0) == (pays > 0)

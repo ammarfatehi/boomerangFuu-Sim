@@ -528,6 +528,7 @@ def main() -> None:
     ap.add_argument("--trunk-norm", action="store_true",
                     help="D116: normalise the actor's hidden layers. For a net from scratch (one trained without it cannot switch)")
     ap.add_argument("--actor-wd", type=float, default=0.0, help="D116: weight decay on the actor's weight matrices (AdamW, biases left alone)")
+    ap.add_argument("--press-min-until", type=float, default=1.0, help="D170: --press-min ends at this share of the run")
     ap.add_argument("--press-min", type=float, default=0.0,
                     help="D117: while training, dash and slash are pressed (and not pressed) with at least this chance per decision (0 = off)")
     ap.add_argument("--attn", type=int, default=None,
@@ -946,6 +947,8 @@ def main() -> None:
         while global_step < args.total:
             update += 1
             frac = global_step / max(args.total, 1)
+            if args.press_min > 0 and frac >= args.press_min_until and policy.press_c > 0:  # D170
+                policy.set_options(press_min=0.0)
             env.shaping_scale = max(args.shaping_floor, 1.0 - frac / max(args.shaping_anneal, 1e-6))
             if args.mid_starts > 0:
                 env.set_mid_share(args.mid_starts if args.mid_window[0] <= frac < args.mid_window[1] else 0.0)
