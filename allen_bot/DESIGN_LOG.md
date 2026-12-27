@@ -2517,6 +2517,17 @@ Allen asked for the test although D157 found that nothing in practice punishes t
 - *It helps against Self-play A*: mean .46 or more there (KC .41).
 - *It really uses its memory*: wiping the state at every decision costs .03 or more on the field score. If that fails, a gain is not from memory.
 
+**Result: out.** (each cell 480 rounds; KC -> LSTM -> LSTM with its state wiped at every decision)
+| | s1 | s2 | s3 | mean | against Self-play A |
+|---|---|---|---|---|---|
+| KC | .610 | .484 | .609 | .568 | .41 |
+| LSTM | .612 | .513 | .559 | **.561** | .36 |
+| LSTM, wiped | .630 | .526 | .574 | .577 | .38 |
+- Mean not above KC; against Self-play A nothing either (bar .46). The LSTM stays off.
+- Wiping costs nothing (the bar for "uses its memory" was -.03; it came out at +.016). It is not that the memory is idle: it changes the likeliest move in 13 to 23% of the decisions (36 rounds a net, KL .14 to .33). Those changes are simply worth nothing against these three.
+
+- Did it learn the practice bots' habits instead? (480 rounds a cell, memory -> wiped) Mick .97 -> .96, **.84 -> .71**, .97 -> .96; Juker .63 -> .58, .65 -> .68, .62 -> .64. One net of three leans on it, against one bot (5 standard errors), and the same net gains nothing from it on the field. So: mostly unused for winning; where it is used, it is for a practice bot's habit.
+
 ## D159 (2026-12-26): guess the next half second, during training only (Allen: "Should we try giving some truth inputs only during training" / "Yes")
 The critic has had the truth since D32 and explains .90 to .94 of the returns (its own measure). Truth for the actor (D88) and the enemy's name for both (D97) brought nothing certain on the old nets. New here: the truth as a *question*. For half of the rows of the rollout before, a linear layer on the hidden layer behind the LSTM has to say: does he slash / dash / throw, do I die / kill within half a second, and where he and his disc are in 1/4 and 1/2 s (`foresee.py`, `--foresee C`). The answers come from the rollout after it. Nothing of it is saved with the net or needed in a match.
 
