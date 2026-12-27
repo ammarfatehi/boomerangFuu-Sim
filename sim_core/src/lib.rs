@@ -2891,6 +2891,10 @@ impl VecSimCore {
 
 #[pymodule]
 fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    if std::env::var("BFU_SERIAL").map_or(false, |v| v == "1") {
+        // D163: no helper threads, so that os.fork() makes a working copy of a running simulator. Same results, one core.
+        let _ = rayon::ThreadPoolBuilder::new().num_threads(1).use_current_thread().build_global();
+    }
     m.add_class::<SimCore>()?;
     m.add_class::<VecSimCore>()?;
     m.add_class::<allen_feat::AllenFeat>()?;

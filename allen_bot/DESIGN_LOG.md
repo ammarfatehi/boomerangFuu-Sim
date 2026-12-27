@@ -2588,3 +2588,32 @@ The rate follows the KL, so lowering `--lr` would be undone within a few updates
 
 **Built, off by default:** `--foresee-more` (three questions; the slash has one output per angle and only the one he made is graded). Tests: answers = a slow reading of the rules, who holds a disc = the simulator's record; with the option off 12 updates are the same number for number (428 compared). Smoke run .5M: all three go down, gate passes.
 **Not started:** a training test waits for D159's second round. If guessing his moves does not hold up, these are unlikely to.
+
+## D162 (2026-12-27): a scorer that rates every move from recorded fights (after Matt Steele's Smash bot, which Allen sent)
+His demo bot is not PPO: six nets learn from 8,240 recorded matches how a move that was tried turned out (hit, punished, damage) and where things go; hand-written rules pick. Off-policy, but no Q-learning. (github.com/msteele3/super-smash-bros-rl)
+**Ours** (`movescore.py`): FS_s4 against 7 practice opponents and 6 KC nets, 1.15M decisions; does he kill / die within a second. The same small net with and without knowing the move he made, games held out:
+| recorded | kill, moment only / with the move | die, moment only / with the move |
+|---|---|---|
+| his own play | .1392 / .1398 | .0379 / .0377 |
+| both sets, 1 move in 10 random in the second | .1381 / .1387 | .1283 / .1257 |
+- It ranks *moments* well (kill .95, die .90), but his own fights say next to nothing about *moves*: one choice in 30 a second hardly shows, and only the one he made is seen. Random moves help a little (dies after a slash: ranked right .81 -> .87). Playing with this scorer's advice was therefore not tried.
+
+## D163 (2026-12-27): try every move, rate the moment it leads to (Allen: "if we know which moments are good, shouldn't we know what moves are?")
+`trymoves.py`: freeze 64 running duels, copy the process once per move (`os.fork`), make the move (walk, stand, charge, recall: 4 decisions; the rest 1), let both real bots go on for half a second, rate that moment (chance to kill minus chance to die, D162's moment scorer; a round that ended counts 1 or -1). 3 copies a move. No round is played out, so it is about 10 to 30 times cheaper than D138.
+Checks: a copy plays on exactly like the original; same seed same result. The simulator needs `BFU_SERIAL=1` for it (no helper thread, which a copy would lack): 150 steps equal bit for bit to the usual build.
+**Bar, before the run** (as D138): FS_s4 against Juker, D73, aimed thrower, KC_s4; moments at random with him within 12. Where the best move promises more than .1 over his own play, it really wins more than .05 more (8 fresh rounds each to the end or 8 s, not over = half), the 95% interval above 0, and not negative against any of the four.
+**Result: passes.** 409 random moments:
+| against | moments | his own play | best-rated move | a random move | gain where .1 or more is promised (share of moments) |
+|---|---|---|---|---|---|
+| KC_s4 | 121 | .49 | .58 | .48 | +.31, +.21 (38%) |
+| Juker | 119 | .70 | .79 | .65 | +.17, +.13 (66%) |
+| aimed thrower | 96 | .87 | .93 | .82 | +.12, +.08 (55%) |
+| D73 | 73 | .96 | .96 | .87 | +.05, -.05 (30%) |
+| all | 409 | .724 | .792 | .679 | **+.144 +- .041** (49%) |
+- D73 is about level (+.01 over both seeds): FS_s4 already wins 96% there. The two numbers are two seeds.
+- The rating promises far more (+.53) than it delivers (+.14): a kill he would have made a second later counts as won twice as early. The order of the moves is useful, the size is not.
+- The net gives 96% of those moves less than 1%. Most picks are throws (39%), walks (25%), dashes (17%).
+- Limit: a copy also copies the dice of Juker and of the aimed thrower, so a pick can fit what they were about to do. Nets throw fresh dice in every copy, and against KC_s4 the gain is the largest, so it is not only that.
+- 8 processes, 8 minutes on a busy Mac. A table for one moment costs about 3 s of one core.
+
+**Next:** record thousands of rated moments (`trymoves.py collect`), then ask whether a small net can guess the ratings of moments it has never seen. D138's pilot failed right there, with 250 moments and only "the best move" as label.

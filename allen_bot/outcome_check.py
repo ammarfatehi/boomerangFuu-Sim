@@ -1,6 +1,7 @@
 """D161, before any training run: which further questions about the next moments could teach a net something it does not know yet?
   python -m allen_bot.outcome_check collect net.pt OPP out.npz [steps]     python -m allen_bot.outcome_check lag|fit SECONDS data.npz ...
 "If I slash now, do I kill?" is asked for the very move he took (53 outputs, only that one is graded), so the angle counts too."""
+import os
 import sys
 
 import numpy as np
@@ -11,6 +12,7 @@ from allen_bot.foresee import facts
 from allen_bot.menu import DASH, KIND, N_MOVES, SLASH, THROW
 
 torch.set_num_threads(1)
+RANDOM = float(os.environ.get("RANDOM_MOVES", "0"))
 H, SLASH_W, THROW_W = 15, 8, 14  # decisions: half a second; how long a slash or a throw may take to count as the one that killed
 BY_MOVE = (("slash now: I kill", SLASH, "kill"), ("throw now: I kill", THROW, "kill"), ("slash now: I die in 1/2 s", SLASH, "die"),
            ("throw now: I die in 1/2 s", THROW, "die"), ("dash now: I die in 1/2 s", DASH, "die"))
@@ -18,11 +20,11 @@ STATE = ("his slash kills me in 1/2 s", "his disc kills me in 1/2 s", "the map k
 KS, KD, DS, DD, DM = range(5)  # events of a decision: I kill by slash, by disc; I die by his slash, a disc, anything else
 
 
-def collect(net, opp, out, steps=1300, N=48):
+def collect(net, opp, out, steps=1300, seed=77, N=48):
     from allen_bot.lstm import Runner
     from allen_bot.preflight import _duel
-    torch.distributions.Distribution.set_default_validate_args(False); torch.manual_seed(5)
-    env, p = _duel(net, opp, N, seed=77)
+    torch.distributions.Distribution.set_default_validate_args(False); torch.manual_seed(int(seed))
+    env, p = _duel(net, opp, N, seed=int(seed))
     ev, tick = np.zeros((N, 5), np.float32), env._tick
 
     def counted(*a, **k):
@@ -41,6 +43,8 @@ def collect(net, opp, out, steps=1300, N=48):
             o, v = np.array(env.learner_obs()), np.array(env.privileged_obs())
             P = run.logits(torch.from_numpy(o))
             a = np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in P], -1)
+            if RANDOM:  # now and then any move that is open, so that moves he never makes get graded too
+                i = torch.rand(N) < RANDOM; a[i.numpy(), 0] = torch.multinomial((P[0][i] > -1e6).float(), 1)[:, 0].numpy() if i.any() else 0
             ev[:] = 0
             _, r, _, _, mask = env.step(a)
             F.append(facts(o[None], v[None], r[None], env.died[:, 0][None], mask[None], fresh[None])[0])
@@ -133,4 +137,4 @@ def fit(seconds, files):
 
 if __name__ == "__main__":
     c = sys.argv[1]
-    collect(*sys.argv[2:6]) if c == "collect" else lag(sys.argv[2:]) if c == "lag" else fit(float(sys.argv[2]), sys.argv[3:])
+    collect(*sys.argv[2:7]) if c == "collect" else lag(sys.argv[2:]) if c == "lag" else fit(float(sys.argv[2]), sys.argv[3:])
