@@ -2623,3 +2623,17 @@ Checks: a copy plays on exactly like the original; same seed same result. The si
 **Test** (`trymoves.py plans`): next to all 53 single choices, 18 plans: charge .5 or 1 s then throw at 5 aims; recall .5 s, 1 s, until it is back; throw at 5 aims and pull after .2 s. A plan stops when its round ends or when what it holds stops working (caught, stunned). All are rated 2 s later, then his own play, the best single choice and the best plan are played out in 8 fresh rounds each.
 Checked: disc speed 26 without charge, 33 after .5 s, 58 after 1 s.
 **Bar, before the run:** where a plan promises more than .1 over every single choice, it really wins more than .05 more than the best single choice, 95% interval above 0. Then the menu gets them, as separate choices that last (Allen: charge half, charge full, throw; recall for .5 s, 1 s), and he may break off.
+Recalls that end early do so for reasons of the game (caught, taken or knocked away by him, stunned, round over); pulled until caught: median .3 to .9 s, 90% within 1.2 s.
+
+**Result: passes as written, but it is rare.** 407 random moments, played out:
+| | own play | best single choice | best plan | moments where a plan promises .1 more | real gain there over the best single choice |
+|---|---|---|---|---|---|
+| all | .705 | .839 | .809 | 4% (17) | **+.246 +- .089** |
+- 13 of the 17 are against Juker, whose dice a copy also copies. Against KC_s4 and D73 1 in 189. Best plan everywhere: .030 +- .019 worse than the best single choice.
+- 14 of the 17 are charges, 3 have a recall. So charging is sometimes right, and recalling shows no gain at random moments. No support here for "we lose to Self-play A because we never pull".
+- **By-product: looking 2 s ahead instead of half a second picks much better moves:** best single choice +.134 +- .021 over his own play (D163: +.068 +- .022; other moments).
+**Then (Allen):** holding as "keep holding or stop?", a separate output that starts at about 95% keep, instead of fixed times. With even odds "keep charging" is 1 choice in up to 27, 30 times a second.
+
+## D165 (2026-12-27): can a small net guess the ratings of moments it has never seen?
+Written before the data. `trymoves.py collect`: FS_s4 against 8 opponents (no exam bots), every move once per moment, rated .5, 1 and 2 s later. Then a small net from what the bot sees and its hidden layer to the whole table; matches held out.
+**Bar:** on held-out moments the move it picks is rated better than the bot's own play by at least a third of what the picks of D164 gained, and better than always taking the best fixed move, 95% intervals above 0. The rating of a pick comes from a try the net has not seen. If it holds: let it advise the bot in real rounds. If not: look at how it improves with more moments before giving up (D138 failed with 250 moments and "best move only" labels).

@@ -61,9 +61,9 @@ class Duels:
         was = self.run.state; self.think(); self.run.state = was
         return (torch.sigmoid(self.s(torch.cat([sees(self.o), self.hid["h"]], -1))[0]) * torch.tensor([1., -1.])).sum(1).numpy()
 
-    def go_on(self, L, move, steps, seed, rate):
-        """Every match makes its move, then plays on. -> (N,) rating (-1..1) after `steps`, or share won (0..1; not over = .5)."""
-        torch.manual_seed(seed); end = np.full(self.N, np.nan)
+    def go_on(self, L, move, steps, seed, rate, marks=()):
+        """Every match makes its move, then plays on. -> (N,) rating (-1..1) after `steps`, or share won (0..1; not over = .5). marks: also the ratings after so many decisions, first."""
+        torch.manual_seed(seed); end = np.full(self.N, np.nan); mid = []; now_ = lambda: np.where(np.isnan(end), self.rate(), 2 * np.nan_to_num(end) - 1)
         for t in range(steps):
             if move.ndim == 2:  # a plan ends with its round, or when what it was holding stops working (caught, stunned): then the net plays on
                 f = move[:, t] if t < move.shape[1] else np.full(self.N, OWN)
@@ -73,28 +73,29 @@ class Duels:
             else: now = np.where((move >= 0) & (t < HOLD[move]), move, OWN)
             for e, w in self.step(L, now):
                 if np.isnan(end[e]): end[e] = w
+            if t + 1 in marks: mid.append(now_())
             if not np.isnan(end).any(): break
             L = self.think()
         if rate:
-            return np.where(np.isnan(end), self.rate(), 2 * np.nan_to_num(end) - 1)
+            last = now_(); return np.concatenate(mid + [last] * (len(marks) - len(mid)) + [last]) if marks else last
         return np.where(np.isnan(end), .5, end)
 
-    def copies(self, jobs, L, steps, rate):
-        """jobs: [(moves (N,), seed)], each in a copy of this process -> (jobs, N)"""
+    def copies(self, jobs, L, steps, rate, marks=()):
+        """jobs: [(moves (N,), seed)], each in a copy of this process -> (jobs, N), with marks (jobs, marks + 1, N)"""
         out = []
         for move, seed in jobs:
             r, w = os.pipe(); pid = os.fork()
             if not pid:
                 try:
-                    os.close(r); x = self.go_on(L, move, steps, seed, rate).astype(np.float64).tobytes()
+                    os.close(r); x = self.go_on(L, move, steps, seed, rate, marks).astype(np.float64).tobytes()
                     while x: x = x[os.write(w, x):]
                     os._exit(0)
                 finally:
                     os._exit(1)
             os.close(w); b = b""
             while c := os.read(r, 65536): b += c
-            os.close(r); assert os.waitpid(pid, 0)[1] == 0 and len(b) == 8 * self.N, "a copy failed"
-            out.append(np.frombuffer(b))
+            os.close(r); assert os.waitpid(pid, 0)[1] == 0 and len(b) == 8 * self.N * (len(marks) + 1), "a copy failed"
+            out.append(np.frombuffer(b).reshape(-1, self.N) if marks else np.frombuffer(b))
         return np.stack(out)
 
     def close_by(self):
@@ -143,16 +144,21 @@ def show_plans(files):
     for k in sorted(set(b[u])): print("  ", names[k], int((b[u] == k).sum()), f"real gain over own play {(w[2] - w[0])[u & (b == k)].mean():+.2f}")
 
 
-def collect(out, net, scorer, opp, seed, secs, N=64, reps=3):
-    """Rated moments to learn from: what the net saw (inputs, hidden layer, its logits) and the mean rating of his own play and of every open move."""
+MARKS, FAR = (15, 30), 60  # rated half a second, 1 s and 2 s after the moment
+EXTRA = ("charge 0.5 s, throw 0.00", "charge 1.0 s, throw 0.00", "recall until it is back")
+
+
+def collect(out, net, scorer, opp, seed, secs, N=64):
+    """Rated moments to learn from: what the net saw (inputs, hidden layer, its logits) and T (moments, 3 times, own play + 53 moves + EXTRA), one try each: more moments teach more than more tries."""
     from allen_bot.movescore import sees
-    d = Duels(net, scorer, opp, N, seed); R, t0, k = {n: [] for n in ("x", "h", "l", "T", "env")}, time.time(), 0
+    names, P = plans(); keep = [OWN, *range(N_MOVES), *map(names.index, EXTRA)]
+    d = Duels(net, scorer, opp, N, seed); R, t0, k = {n: [] for n in ("x", "h", "l", "T", "env", "k")}, time.time(), 0
     while time.time() - t0 < secs:
         for _ in range(45): d.step(d.think())
-        L = d.think(); ok = d.close_by(); h = d.hid["h"].numpy().copy(); x = sees(d.o).numpy(); l = L[0].numpy()
-        T = np.stack([d.copies([(np.full(N, m), 1000 * k + r) for r in range(reps)], L, SHORT, True) for m in [OWN, *range(N_MOVES)]], 1).mean(0).T  # N, 1 + moves
-        T[:, 1:][l <= -1e6] = np.nan; k += 1
-        for n, v in (("x", x), ("h", h), ("l", l.clip(-1e4)), ("T", T), ("env", np.arange(N))): R[n].append(v[ok].astype(np.float32))
+        L = d.think(); ok = d.close_by(); h = d.hid["h"].numpy().copy(); x = sees(d.o).numpy(); l = L[0].numpy().copy()
+        T = d.copies([(np.repeat(P[m][None], N, 0), 1000 * k + i) for i, m in enumerate(keep)], L, FAR, True, MARKS).transpose(2, 1, 0).copy()  # N, times, 1 + moves
+        T.transpose(0, 2, 1)[:, 1:][l[:, P[keep[1:], 0]] <= -1e6] = np.nan; k += 1
+        for n, v in (("x", x), ("h", h), ("l", l.clip(-1e4)), ("T", T), ("env", np.arange(N)), ("k", np.full(N, k))): R[n].append(v[ok].astype(np.float32))
         np.savez(out + ".tmp.npz", **{n: np.concatenate(v) for n, v in R.items()}); os.replace(out + ".tmp.npz", out)
     print(f"{opp[-26:]} seed {seed}: {sum(map(len, R['T']))} moments, {time.time() - t0:.0f} s", flush=True)
 
