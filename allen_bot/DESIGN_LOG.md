@@ -2617,3 +2617,9 @@ Checks: a copy plays on exactly like the original; same seed same result. The si
 - 8 processes, 8 minutes on a busy Mac. A table for one moment costs about 3 s of one core.
 
 **Next:** record thousands of rated moments (`trymoves.py collect`), then ask whether a small net can guess the ratings of moments it has never seen. D138's pilot failed right there, with 250 moments and only "the best move" as label.
+
+## D164 (2026-12-27): charged throws and held recalls as one choice (Allen: "u sure we're capturing and representing them all properly?")
+**Found:** the menu has them only one decision at a time. A full charge is 1 s = 30 equal choices in a row, a pull until the disc is back 1 to 1.3 s. FS_s4 in about 107,000 decisions against Juker and KC_s4: charge never, recall 3 times. Neither lets him walk, so he may be right; the question is whether they would win.
+**Test** (`trymoves.py plans`): next to all 53 single choices, 18 plans: charge .5 or 1 s then throw at 5 aims; recall .5 s, 1 s, until it is back; throw at 5 aims and pull after .2 s. A plan stops when its round ends or when what it holds stops working (caught, stunned). All are rated 2 s later, then his own play, the best single choice and the best plan are played out in 8 fresh rounds each.
+Checked: disc speed 26 without charge, 33 after .5 s, 58 after 1 s.
+**Bar, before the run:** where a plan promises more than .1 over every single choice, it really wins more than .05 more than the best single choice, 95% interval above 0. Then the menu gets them, as separate choices that last (Allen: charge half, charge full, throw; recall for .5 s, 1 s), and he may break off.

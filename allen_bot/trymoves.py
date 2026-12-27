@@ -18,6 +18,19 @@ SHORT, LONG, OWN = 15, 240, -1  # decisions: half a second; 8 seconds
 HOLD = np.array([{"walk": 4, "stand": 4, "charge": 4, "recall": 4}.get(k, 1) for k, _ in MOVES])  # how long a move is forced, then the net plays
 
 
+_AIM = [next(i for i, (k, a) in enumerate(MOVES) if k == "throw" and abs(a - x) < 1e-6) for x in (0., .14, -.14, .39, -.39)]
+_C, _R = (next(i for i, (k, _) in enumerate(MOVES) if k == x) for x in ("charge", "recall"))
+
+
+def plans() -> tuple[list[str], np.ndarray]:
+    """Every menu move as a list of choices, one per decision (-1 = the net plays), then what takes many equal choices in a row (D164)."""
+    P = [(f"{k} {a:.2f}", [m] * HOLD[m]) for m, (k, a) in enumerate(MOVES)]
+    P += [(f"charge {n / 30:.1f} s, throw {MOVES[m][1]:.2f}", [_C] * n + [m]) for n in (15, 30) for m in _AIM]
+    P += [("recall 0.5 s", [_R] * 15), ("recall 1.0 s", [_R] * 30), ("recall until it is back", [_R] * 48)]  # a pull takes 1 to 1.3 s
+    P += [(f"throw {MOVES[m][1]:.2f}, recall after .2 s", [m] + [OWN] * 5 + [_R] * 48) for m in _AIM]
+    n = max(len(x) for _, x in P); return [k for k, _ in P], np.array([list(x) + [OWN] * (n - len(x)) for _, x in P] + [[OWN] * n])  # the last one, [-1], is the net's own play
+
+
 class Duels:
     def __init__(self, net, scorer, opp, N, seed):
         from allen_bot.lstm import Runner
@@ -52,7 +65,13 @@ class Duels:
         """Every match makes its move, then plays on. -> (N,) rating (-1..1) after `steps`, or share won (0..1; not over = .5)."""
         torch.manual_seed(seed); end = np.full(self.N, np.nan)
         for t in range(steps):
-            for e, w in self.step(L, np.where((move >= 0) & (t < HOLD[move]), move, OWN)):
+            if move.ndim == 2:  # a plan ends with its round, or when what it was holding stops working (caught, stunned): then the net plays on
+                f = move[:, t] if t < move.shape[1] else np.full(self.N, OWN)
+                if t == 0: done, was = np.zeros(self.N, bool), np.full(self.N, OWN)
+                blocked = (f >= 0) & (L[0].numpy()[np.arange(self.N), np.maximum(f, 0)] <= -1e6)
+                done |= ~np.isnan(end) | (blocked & (f == was)) | (blocked & (was == _C)); now = np.where(done | blocked, OWN, f); was = now
+            else: now = np.where((move >= 0) & (t < HOLD[move]), move, OWN)
+            for e, w in self.step(L, now):
                 if np.isnan(end[e]): end[e] = w
             if not np.isnan(end).any(): break
             L = self.think()
@@ -100,6 +119,30 @@ def check(out, net, scorer, opp, seed, pauses=2, N=64, reps=4, rounds=12):
         np.savez(out, T=np.stack([x["T"] for x in R]), pick=[x["pick"] for x in R], long=np.stack([x["long"] for x in R]), p=[x["p"] for x in R])
 
 
+def check_plans(out, net, scorer, opp, seed, N=64, reps=3, rounds=8, short=60):
+    """D164: do charged throws and held recalls win more than the best single choice? Everything is rated 2 s after the moment, when the longest plan is done."""
+    names, P = plans(); d = Duels(net, scorer, opp, N, seed); t0 = time.time()
+    for _ in range(75): d.step(d.think())
+    L = d.think(); ok = d.close_by(); open_ = L[0].numpy() > -1e6; n, old = len(names), N_MOVES
+    T = np.stack([d.copies([(np.repeat(P[k][None], N, 0), r) for r in range(reps)], L, short, True) for k in [OWN, *range(n)]], 1)
+    T[:, 1:][:, ~open_[:, P[:n, 0]].T] = np.nan; m = T.mean(0); m = np.where(np.isnan(m), -9., m); t1 = time.time()
+    a, b = m[1:old + 1].argmax(0), m[old + 1:].argmax(0) + old; b = np.where(m[1 + b, np.arange(N)] < -5, a, b)
+    long = np.stack([d.copies([(P[k], 50000 + r) for r in range(rounds)], L, LONG, False) for k in (np.full(N, OWN), a, b)], 1)
+    np.savez(out, T=T[:, :, ok], old=a[ok], new=b[ok], long=long[:, :, ok], names=names)
+    print(f"{opp[-26:]} seed {seed}: {ok.sum()} moments, table {t1 - t0:.0f} s, played out {time.time() - t1:.0f} s", flush=True)
+
+
+def show_plans(files):
+    ci = lambda v: 1.96 * np.std(v, ddof=1) / np.sqrt(len(v)) if len(v) > 1 else np.nan
+    D = [np.load(f) for f in files]; names = D[0]["names"]
+    print("opponent | moments | own play | best single choice | best long plan | long plan promises .1 more than any single choice: share, promised, real gain over it, over own play")
+    for name, S in [(os.path.basename(f), [d]) for f, d in zip(files, D)] + [("ALL", D)]:
+        m = np.concatenate([d["T"].mean(0) for d in S], 1); a, b = (np.concatenate([d[k] for d in S]) for k in ("old", "new")); w = np.concatenate([d["long"].mean(0) for d in S], 1); i = np.arange(len(a))
+        g = np.where(a == b, 0., m[1 + b, i] - m[1 + a, i]); u = g > .1
+        print(f"{name} | {len(a)} | {w[0].mean():.3f} | {w[1].mean():.3f} | {w[2].mean():.3f} | {u.mean():.0%}, {g[u].mean():+.2f}, {(w[2] - w[1])[u].mean():+.3f} +- {ci((w[2] - w[1])[u]):.3f}, {(w[2] - w[0])[u].mean():+.3f} +- {ci((w[2] - w[0])[u]):.3f}")
+    for k in sorted(set(b[u])): print("  ", names[k], int((b[u] == k).sum()), f"real gain over own play {(w[2] - w[0])[u & (b == k)].mean():+.2f}")
+
+
 def collect(out, net, scorer, opp, seed, secs, N=64, reps=3):
     """Rated moments to learn from: what the net saw (inputs, hidden layer, its logits) and the mean rating of his own play and of every open move."""
     from allen_bot.movescore import sees
@@ -129,4 +172,4 @@ def show(files):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    show(a[1:]) if a[0] == "show" else collect(*a[1:5], int(a[5]), float(a[6])) if a[0] == "collect" else check(*a[1:5], int(a[5]), *map(int, a[6:]))
+    show(a[1:]) if a[0] == "show" else show_plans(a[1:]) if a[0] == "show_plans" else check_plans(*a[1:5], int(a[5])) if a[0] == "plans" else collect(*a[1:5], int(a[5]), float(a[6])) if a[0] == "collect" else check(*a[1:5], int(a[5]), *map(int, a[6:]))
