@@ -29,14 +29,13 @@ from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
 from allen_bot.drills import zone_drill_jsons
 from allen_bot.features import PATH_START, TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_PATH
-from allen_bot.goals import CHOOSE, N_GOALS
+from allen_bot.goals import CHOOSE, N_GOALS, spread as goal_spread
 from allen_bot.recall import GOAL_W
 from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, LABEL_DIM, arch_from_state_dict, critic_grid_of, is_oracle, force_press, joint_logp_entropy
 from allen_bot.reward import RewardCfg
 from allen_bot.teachers import Teachers, teach_kl
 
 
-GOAL_SHARE = 0.25  # D177: weight of the place next to the moves
 
 
 def compute_masked_gae(
@@ -139,7 +138,7 @@ def ppo_update(
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
     if goals is not None:  # D177: (log-prob of the place alone, pay for walking there, its weight, how many times --ent for the place)
-        g_logp_a, g_walk_a, g_ask_a = goals[0].reshape(-1)[active], goals[1].reshape(-1)[active] * goals[2], (b_obs[..., -GOAL_W + CHOOSE] > 0.5).reshape(-1)[active].float()
+        g_logp_a, g_walk_a = goals[0].reshape(-1)[active], goals[1].reshape(-1)[active] * goals[2]
         g_ents: list[torch.Tensor] = []
     alive_frac = float(active.float().mean().item())
     obs_a = b_obs.reshape(-1, b_obs.shape[-1])[active]
@@ -224,13 +223,11 @@ def ppo_update(
                 pg_loss = torch.max(pg_loss1, pg_loss2).mean()
                 ent_loss = entropy.mean()
                 if goals is not None:  # D177: the moves are paid for the walk too, the place only by kills and deaths
-                    ask = g_ask_a[idx]
-                    n_ask = ask.sum().clamp(min=1.0)
                     r_goal = dists[1].log_prob(mb_act[:, 1]) - g_logp_a[idx]
                     clipped = lambda lr, adv: torch.max(-adv * lr.exp(), -adv * torch.clamp(lr.exp(), 1.0 - clip_coef, 1.0 + clip_coef))
-                    g_ent = (dists[1].entropy() * ask).sum() / n_ask
-                    pg_loss = clipped(logratio - r_goal, mb_adv + g_walk_a[idx]).mean() + GOAL_SHARE * (clipped(r_goal, mb_adv) * ask).sum() / n_ask
-                    ent_loss = dists[0].entropy().mean() + GOAL_SHARE * g_ent * goals[3]
+                    g_ent = goal_spread(dists[1].logits, obs_a[idx]).mean()
+                    pg_loss = clipped(logratio - r_goal, mb_adv + g_walk_a[idx]).mean() + clipped(r_goal, mb_adv).mean()
+                    ent_loss = dists[0].entropy().mean() + g_ent * goals[3]
                     g_ents.append(g_ent.detach())
                 loss = pg_loss - ent_coef * ent_loss
                 if teach_a is not None:  # D102: pull towards the teacher for this round's enemy
@@ -559,7 +556,7 @@ def main() -> None:
     ap.add_argument("--kill-input", action="store_true", help="D151, with --ready-inputs: one input is the time the enemy has to react to a slash now (killsense.py)")
     ap.add_argument("--goals", action="store_true", help="D177, with --menu: the net chooses where to walk (goals.py); its moves are paid for getting closer")
     ap.add_argument("--goal-pay", type=float, default=0.25, help="D177: weight of that pay next to the normalised advantage")
-    ap.add_argument("--goal-ent", type=float, default=0.003, help="D177: --ent for the choice of the place")
+    ap.add_argument("--goal-ent", type=float, default=0.0075, help="D177: --ent for the choice of the place")
     ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
     ap.add_argument("--input-scales", default=None, help="D152: npz of inputscale.py; every input of the first layers gets mean 0 and spread 1")
@@ -1176,9 +1173,10 @@ def main() -> None:
                 "time": time.time() - t0,
                 **{f"loss/{k}": v for k, v in upd_stats.items()},
             }
-            if args.goals:  # D177: where he wants to go when asked, and does he go there
-                _ask = (roll["obs"][:T, :, -GOAL_W + CHOOSE] > 0.5) & roll["mask"]
-                rec["goal/share"] = [round(float((roll["act"][..., 1][_ask] == g).mean()), 3) for g in range(N_GOALS)]
+            if args.goals:  # D177: where he wants to go (share of the time), how often he changes his mind, and does he go there
+                _g, _m = roll["act"][..., 1], roll["mask"] & (roll["obs"][:T, :, -GOAL_W + CHOOSE] < 0.5)
+                rec["goal/share"] = [round(float((_g[roll["mask"]] == g).mean()), 3) for g in range(N_GOALS)]
+                rec["goal/changes"] = float(1 - np.take_along_axis(roll["obs"][:T, :, -GOAL_W + 4 * N_GOALS:-GOAL_W + 5 * N_GOALS], _g[..., None].astype(np.int64), -1)[..., 0][_m].mean())
                 rec["goal/pay"] = float(roll["walk"][roll["mask"]].mean())
             if recent:
                 for k in ("win", "learner_return", "kills", "throws", "parries", "baits", "punish_kills", "vuln_deaths"):
@@ -1238,7 +1236,7 @@ def main() -> None:
                 summary = {k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()
                            if k in ("step", "update", "sps", "train/win", "train/kills", "train/baits", "train/punish_kills", "train/learner_return",
                                     "loss/alive_frac", "loss/approx_kl", "loss/lr", "loss/entropy",
-                                    "loss/explained_variance", "loss/v_loss", "goal/share", "goal/pay", "loss/goal_entropy", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc", "loss/teach_kl", "loss/teach_coef")}
+                                    "loss/explained_variance", "loss/v_loss", "goal/share", "goal/changes", "goal/pay", "loss/goal_entropy", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc", "loss/teach_kl", "loss/teach_coef")}
                 print(json.dumps(summary), flush=True)
                 if "opp/win" in rec and update % 100 == 0:
                     print(json.dumps({"step": global_step, **{k: v for k, v in rec.items() if k.startswith("opp/")}}), flush=True)

@@ -29,7 +29,7 @@ SEE, SURE_S = 0.03, 0.36  # a pull this strong is one (.03: no more false alarms
 
 DASH_W = 8 * 5 + 2  # D175: after these, where each dash would end (dashahead.py)
 
-GOAL_W = 35  # D177: last of all, the places to walk to (goals.py)
+GOAL_W = 45  # D177: last of all, the places to walk to (goals.py)
 
 
 def split_rec(obs_dim: int) -> tuple[int, bool]:

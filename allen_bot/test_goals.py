@@ -20,16 +20,18 @@ def _walk(env, choice, T=400, head=None):
     env.reset(3); log = []
     for t in range(T):
         o = env.learner_obs()[:, -GOAL_W:]; g = choice(t, o); a = np.zeros((env.N, 4), np.int64); a[:, 1] = g
-        now = np.where(env.goals.ask, g, env.goals.goal); i = np.arange(env.N); d = o[i[:, None], 4 * now[:, None] + [1, 2]] if head is None else head(i)
+        i = np.arange(env.N); now = np.where(env.goals.ask, g, env.goals.goal); d = o[i[:, None], 4 * now[:, None] + [1, 2]] if head is None else head(i)
         a[:, 0] = np.round(np.arctan2(d[:, 1], d[:, 0]) / (np.pi / 8)).astype(int) % 16; before, ask, ok = env.goals.dist[i, now].copy(), env.goals.ask.copy(), env.goals.ok[i, now].copy(); env.step(a)
         log.append((now, before, ask, ok, env.walk_pay.copy(), env.ended.copy(), env.goals.dist[i, now].copy()))
     return [np.array(x) for x in zip(*log)]
 
 
 def test_he_gets_there_and_is_paid_for_it(env):
-    for g in (G.CENTER, G.AWAY, G.COVER, G.SHOT):
+    for g in (G.CENTER, G.AWAY, G.AWAY_L, G.AWAY_R, G.COVER, G.SHOT):
         now, before, ask, ok, pay, ended, after = _walk(env, lambda t, o: np.where(o[:, 4 * g] > .5, g, G.CENTER))
-        m = (now == g) & ok & ~ended & (before > 2); away = m & (g != G.AWAY)
+        held = np.zeros(now.shape, int)
+        for t in range(1, len(now)): held[t] = np.where((now[t] == now[t - 1]) & ~ask[t], held[t - 1] + 1, 0)
+        m = (now == g) & ok & ~ended & (before > 2) & (held > 3)
         print(G.GOALS[g], "decisions", m.sum(), "pay %.2f" % pay[m].mean())
         assert m.sum() > 50 and pay[m].mean() > .6
         assert abs(pay).max() <= 1 and (pay[ended] == 0).all()
@@ -49,21 +51,32 @@ def test_going_back_and_forth_pays_nothing(env):
     now, before, ask, ok, pay, ended, _ = _walk(env, lambda t, o: np.full(env.N, G.CENTER), 200, head); print("mean pay", pay.mean()); assert abs(pay.mean()) < .12
 
 
-def test_asked_every_half_second_and_when_the_place_is_gone(env):
-    now, before, ask, ok, pay, ended, _ = _walk(env, lambda t, o: np.where(o[:, 4 * G.COVER] > .5, G.COVER, G.CENTER), 200)
-    for e in range(env.N):
-        w = 0
-        for t in range(1, 200):
-            w = 0 if ask[t, e] else w + 1; assert w < G.HOLD
-            if not ask[t, e]: assert now[t, e] == now[t - 1, e]
-    assert .06 < ask.mean() < .2 and ask[1:][ended[:-1]].all()
+def test_he_can_change_his_mind_at_any_moment(env):
+    """Every decision counts, and the pay is for the place he was shown."""
+    env.reset(3); g = np.random.default_rng(0); last = env.goals.seen.copy()
+    for t in range(150):
+        o = env.learner_obs()[:, -GOAL_W:]; one = o[:, 4 * G.N_GOALS:5 * G.N_GOALS]; none = o[:, G.CHOOSE] > .5
+        assert (one.sum(1) == ~none).all() and (one.argmax(1) == last)[~none].all() and none[last < 0].all(), t
+        a = np.zeros((env.N, 4), np.int64); a[:, 1] = (g.random((env.N, G.N_GOALS)) * env.goals.ok).argmax(1); env.step(a); assert (env.walk_pay[none] == 0).all(); last = np.where(env.ended, -1, a[:, 1])
 
 
-def test_only_places_there_are():
-    g = np.random.default_rng(0); o = np.zeros((300, GOAL_W), np.float32); o[:, 0:24:4] = g.random((300, 6)) < .5; o[:, 8] = 1; ask = g.random(300) < .5; o[:, G.CHOOSE] = ask; cur = g.integers(0, 6, 300); o[~ask, 24 + cur[~ask]] = 1
-    l = g.normal(0, 1, (300, 6)).astype(np.float32); b = G.block(l, o, np); assert np.array_equal(b, G.block(torch.from_numpy(l), torch.from_numpy(o), torch).numpy())
-    d = torch.distributions.Categorical(logits=torch.from_numpy(b)); a = d.sample().numpy(); i = np.arange(300); assert (o[i, 4 * a] > .5)[ask].all() and (a[~ask] == cur[~ask]).all()
-    assert d.log_prob(torch.from_numpy(a))[~ask].abs().max() == 0 and d.entropy()[~ask].abs().max() < 1e-5
+def test_away_is_behind_him_left_or_right(env):
+    env.reset(3); seen = np.zeros(3)
+    for t in range(120):
+        gl = env.goals; f = env._feat_obs; ai = env.get_arena_indices(); foe = f[:, G.O:G.O + 2] * env.arena_wh[ai]
+        for n, k in enumerate((G.AWAY, G.AWAY_L, G.AWAY_R)):
+            m = gl.ok[:, k] & (gl.seen != k); seen[n] += m.sum(); assert (gl.dist[m, k] > 2).all() and (gl.dist[m, k] < 7.5).all()
+        a = np.zeros((env.N, 4), np.int64); a[:, 0] = np.random.default_rng(t).integers(0, 16, env.N); a[:, 1] = G.CENTER; env.step(a)
+    print("there is one, of 2880:", seen); assert (seen > 500).all()
+
+
+def test_only_places_there_are_and_the_head_start():
+    K = G.N_GOALS; g = np.random.default_rng(0); o = np.zeros((300, GOAL_W), np.float32); o[:, 0:4 * K:4] = g.random((300, K)) < .5; o[:, 4 * G.CENTER] = 1; i = np.arange(300); none = g.random(300) < .5
+    cur = (g.random((300, K)) * o[:, 0:4 * K:4]).argmax(1); o[none, G.CHOOSE] = 1; o[~none, 4 * K + cur[~none]] = 1
+    l = g.normal(0, 1, (300, K)).astype(np.float32); b = G.block(l, o, np); assert np.array_equal(b, G.block(torch.from_numpy(l), torch.from_numpy(o), torch).numpy())
+    d = torch.distributions.Categorical(logits=torch.from_numpy(b)); a = d.sample().numpy(); assert (o[i, 4 * a] > .5).all()
+    full = o.copy(); full[:, 0:4 * K:4] = 1; p = torch.softmax(torch.from_numpy(G.block(np.zeros_like(l), full, np)), -1).numpy()[i, cur][~none]; assert np.allclose(1 - p, 1 / G.HOLD, atol=1e-3)
+    flat = torch.distributions.Categorical(logits=torch.from_numpy(np.where(full[:, 0:4 * K:4] > .5, l, -1e8))).entropy(); assert torch.allclose(G.spread(torch.log_softmax(torch.from_numpy(G.block(l, full, np)), -1), torch.from_numpy(full)), flat, atol=1e-4)
 
 
 def test_the_scorer_is_not_paid_for_walking():
@@ -73,7 +86,7 @@ def test_the_scorer_is_not_paid_for_walking():
     from allen_bot.features import TOTAL_FEAT_DIM_PATH as P
     out = []
     for w in (0., 1.):
-        torch.manual_seed(1); p = AllenPolicy(obs_dim=P + REC_W + GOAL_W, menu=True, rel=True, goals=True); T, B = 4, 64; o = torch.randn(T, B, P + REC_W + GOAL_W) * .1; o[..., -GOAL_W:] = 0; o[..., -GOAL_W:-GOAL_W + 24:4] = 1; o[..., -GOAL_W + G.CHOOSE] = 1
+        torch.manual_seed(1); p = AllenPolicy(obs_dim=P + REC_W + GOAL_W, menu=True, rel=True, goals=True); T, B = 4, 64; o = torch.randn(T, B, P + REC_W + GOAL_W) * .1; o[..., -GOAL_W:] = 0; o[..., -GOAL_W:-GOAL_W + 4 * G.N_GOALS:4] = 1; o[..., -GOAL_W + G.CHOOSE] = 1
         f = o.reshape(T * B, -1)
         with torch.no_grad(): d = [torch.distributions.Categorical(logits=x) for x in p.actor_logits(f)]; a = torch.stack([x.sample() for x in d], -1); lp = [x.log_prob(a[:, i]) for i, x in enumerate(d)]
         old = {k: v.clone() for k, v in p.actor_heads.state_dict().items()}; grads = []; opt = torch.optim.SGD(p.actor_parameters(), 1.0); opt.step = lambda *x, **k: grads.append([h.weight.grad.clone() for h in p.actor_heads])
