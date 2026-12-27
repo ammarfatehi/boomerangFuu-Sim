@@ -535,6 +535,7 @@ def main() -> None:
     ap.add_argument("--recall-feats", action="store_true",
                     help="D119: inputs for the throw button (held, how long, pulling) and for who is recalling which disc; works with an older --init")
     ap.add_argument("--menu", action="store_true", help="D140: the net picks one whole move relative to the enemy (menu.py); needs --recall-feats")
+    ap.add_argument("--hold", action="store_true", help="D168, with --menu: while he charges or recalls, two outputs of their own say keep holding or stop (menu.py)")
     ap.add_argument("--kill-input", action="store_true", help="D151, with --ready-inputs: one input is the time the enemy has to react to a slash now (killsense.py)")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
     ap.add_argument("--input-scales", default=None, help="D152: npz of inputscale.py; every input of the first layers gets mean 0 and spread 1")
@@ -709,6 +710,11 @@ def main() -> None:
     if args.init and (bool(arch.get("menu")), bool(arch.get("rel"))) != (args.menu, args.rel_inputs):
         raise SystemExit("--menu / --rel-inputs: the --init net was trained the other way")
     arch["menu"], arch["rel"] = args.menu, args.rel_inputs
+    if args.init and bool(arch.get("keep")) != args.hold:
+        raise SystemExit("--hold: the --init net was trained the other way")
+    if args.hold and not args.menu:
+        raise SystemExit("--hold needs --menu")
+    arch["keep"] = args.hold
     if args.init and bool(arch.get("true")) != args.true_inputs:
         raise SystemExit("--true-inputs: the --init net was trained the other way")
     arch["true"] = args.true_inputs

@@ -60,7 +60,7 @@ except Exception:  # never let a tuning tweak break the submission
 
 from allen_bot.memory import MEM_W
 from allen_bot.aimbot import V2_ENEMY_OFF
-from allen_bot.menu import MENU_NVEC, REL_W, block_np, decode as decode_menu, rel_inputs_np
+from allen_bot.menu import MENU_NVEC, REL_W, block_np, keep_or_stop, decode as decode_menu, rel_inputs_np
 from allen_bot.recall import REC_DISC, REC_ME, REC_OPP, RecallTracker
 from allen_bot.features import TOTAL_FEAT_DIM_PATH, GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
 from allen_bot.features import (
@@ -406,6 +406,8 @@ class AllenBotV2:
         out = [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
         if self.menu:
             out[0] = block_np(out[0][None], feat[None])[0]
+            if "actor_enc.keep" in self.w:  # D168
+                out[0] = keep_or_stop(out[0][None], feat[None], out[1][:1], out[2][:1], np)[0]
         if self.toggle is not None:
             out[1] = out[1] + np.array([0.0, self.toggle[int(feat[TOTAL_FEAT_DIM_PATH] > 0.5)]], np.float32)
         return out

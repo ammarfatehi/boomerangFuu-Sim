@@ -7,6 +7,9 @@ A throw is one choice: hold on the first tick of the decision, let go on the sec
 Choices that cannot work now are blocked: on cooldown, stunned, no disc, a dead button. While charging only charge, throw and dash are open,
 because anything else would let the disc go by accident.
 
+HOLD (--hold, D168): once he is charging or recalling, the first question is "keep holding, or stop?"; only if he stops, what comes next.
+Two outputs of their own, which start at 95% keep: 0.7 s on average, 1 in 5 reaches a full charge. Without it "keep" is one choice among up to 34, 30 times a second.
+
 REL (--rel-inputs): the main inputs once more, turned so that the enemy is straight ahead.
 Everything is worked out from the net's own input vector, so training and the numpy bot cannot disagree. numpy and torch use the same code.
 """
@@ -53,6 +56,28 @@ def open_kinds(f) -> list:
     slash = calm & ~slashing & ~stun & ~fall & ~busy
     recall = out & ~armed & ~dashing & ~slashing & ~stun & ~fall & ~dead
     return [~busy, ~busy, dash, slash, throw | busy, throw | busy, recall]
+
+
+KEEP = 3.0  # sigmoid(3) = 95%
+CHARGE_I, RECALL_I = (next(i for i, (k, _) in enumerate(MOVES) if k == x) for x in ("charge", "recall"))
+
+
+def holding(f) -> tuple:
+    """(charging now, recalling now): the button is down and doing its work, so the next decision is to go on or not."""
+    on = lambda i: f[:, i] > 0.5
+    return on(_R) & on(6) & ~on(_R + 4) & ~on(9) & ~on(11) & ~on(12), on(_R + 3)
+
+
+def keep_or_stop(logits, f, charge, recall, xp):
+    """Blocked logits (B, 53) -> the same odds among the other moves, and P(keep holding) = sigmoid(KEEP + charge or recall output)."""
+    c, r = holding(f)
+    for now, i, more in ((c, CHARGE_I, charge), (r, RECALL_I, recall)):
+        rest = xp.concatenate([logits[:, :i], logits[:, i + 1:]], -1)
+        top = rest.max(-1) if xp is np else rest.max(-1).values
+        lse = top + xp.log(xp.exp(rest - top[:, None]).sum(-1))
+        new = xp.where(now & (logits[:, i] > -1e6), KEEP + more + lse, logits[:, i])
+        logits = xp.concatenate([logits[:, :i], new[:, None], logits[:, i + 1:]], -1)
+    return logits
 
 
 def _turn(x, y, c, s):

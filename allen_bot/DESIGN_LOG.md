@@ -2663,3 +2663,30 @@ Found while checking the tool: up to D164 the scorer's last look showed the net 
 - **The ratings themselves are not the problem.** Two tries of the same move agree at .54 to .81, so a perfect guesser would reach .74 to .90. We reach .27. Whether that is too few moments or something the inputs do not show is open; it rises with data.
 - **As advice on top of his own odds** (odds x exp(b x rating), one move, expected over all tries): b 8 / 16 / 32: +.004 / +.012 / **+.018 +- .005**, moves changed 3 / 7 / 14%. Against nets and scripts alike.
 **Test in real rounds, bar before the run** (`ratefit.py play`; practice bots and two nets it was not taught against, no exam bots): advice at b 32 wins more than .03 more than without on average over the opponents, 95% interval above 0. Also run: b 16 and 64, to see the shape.
+
+### D165, advice in real rounds: passes
+`ratefit.py play`, FS_s4, odds x exp(b x rating of the move), two seeds, won (draw = half):
+| against | rounds without | b 0 | b 16 | b 32 | b 64 |
+|---|---|---|---|---|---|
+| KC_s2x (not in the recordings) | 477 | .72 | .81 | .81 | .72 |
+| KC_s5 (not in the recordings) | 608 | .77 | .75 | .83 | .77 |
+| KC_s4 | 91 | .52 | .53 | .65 | .63 |
+| KC_s1x | 39 | .50 | .71 | .73 | .77 |
+| Juker | 528 | .77 | .79 | .76 | .77 |
+| D73 | 1,569 | .93 | .94 | .91 | .88 |
+| aimed thrower | 1,170 | .90 | .91 | .88 | .90 |
+| Mick | 1,961 | .98 | .98 | .96 | .97 |
+| mean | | .760 | .804 | **.815** | .801 |
+- **b 32: +.055 +- .031 on average, over the bar.** On the two nets that were not in the recordings +.076 +- .036. Against the scripts and D73 it costs about .02; b 16 costs nothing there and gains .044.
+- Weak spots: few rounds against KC_s1x and KC_s4 (long rounds; only those that ended in 40 s count, so quick ones count too much). No exam bots yet.
+
+### D167, result: "until it is back" loses on average, but recalling is right in about 1 of 8 moments
+297 moments. Won, own play / recall until it is back / walk to the disc: enemy between (20) .47 / .34 / .23; both far (40) .53 / .45 / .53; the rest .58 / .37 / .47. In neither of Allen's two situations is it better on average (-.13 +- .23, -.08 +- .11; too few "between" for the bar).
+- **But:** in 13% of the moments recall looked .3 or more better by half of the rounds, and in the other half it really was **+.49 +- .08** (39 moments; both far .15 of them, +.42). He picks recall himself in 1%.
+- **What decides it is whether the disc comes back.** Moments where recall is .3 better (42): back within 2 s in 81%, wins 92%. Where it is .3 worse (132): back in 6%, wins 1%: he stands still and dies. Distances of disc and enemy are about the same in both groups. So a recall has to be broken off when it turns dangerous, which this test did not allow.
+- Limit: a copy also copies the dice of the scripts.
+
+## D168 (2026-12-27): "keep holding, or stop?" (Allen: "after the model decides to hold, it has a different model that says should i release or not")
+`--hold` (`menu.keep_or_stop`): while he charges or recalls, the first question is keep or stop, answered by an output of its own (the menu's unused second and third output, so no new size); only if he stops, the other moves compete as before. Starts at 95% keep: .7 s on average, 1 in 5 reaches a full charge.
+Checks: without the switch 12 updates equal in every number but the timings; torch, numpy and match bot agree (5,649 decisions, 0 different); an untaught net holds .5 s or more in over 20% of its holds, without the switch under 1%. The tests caught one bug first: the name `hold` was already an older setting, so the new rule was on in every net.
+**Test:** HS_s4 to s6 = FS_s4 to s6 (LSTM + predictions) + `--hold`, same seeds, 20M (`hsq.sh`). **Bar:** in if HS is ahead of FS in at least 2 of 3 on the exam and by .02 or more on average. Also looked at: how often he charges and recalls, and whether D167's good moments are used.

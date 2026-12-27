@@ -23,13 +23,13 @@ def _open(env):
     return np.stack(M.open_kinds(f), -1)
 
 
-@pytest.mark.parametrize("menu,rel", [(True, True), (True, False), (False, True)])
-def test_the_match_bot_presses_the_same_buttons(monkeypatch, menu, rel):
+@pytest.mark.parametrize("menu,rel,hold", [(True, True, False), (True, False, False), (False, True, False), (True, True, True)])
+def test_the_match_bot_presses_the_same_buttons(monkeypatch, menu, rel, hold):
     monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
     torch.manual_seed(3)
     env = _env()
     env.menu = menu
-    net = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=rel)
+    net = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=rel, keep=hold)
     with torch.no_grad():
         for h in net.actor_heads:
             h.weight.mul_(150.0)  # a fresh net is undecided; this one has opinions
@@ -40,7 +40,7 @@ def test_the_match_bot_presses_the_same_buttons(monkeypatch, menu, rel):
         sd = torch.load(pt, weights_only=True)
         assert ckpt_has_menu(sd) == menu and ckpt_has_path(sd) and ckpt_has_rec(sd) and ckpt_obs_dim(sd) == env.obs_dim
         a = arch_from_state_dict(sd)
-        assert (a["menu"], a["rel"]) == (menu, rel)
+        assert (a["menu"], a["rel"], a["keep"]) == (menu, rel, hold)
         AllenPolicy.from_checkpoint(str(pt), obs_dim=env.obs_dim)
         bots = [AllenBotV2(weights_path=npz) for _ in range(env.N)]
     sent, tick = [], env._tick
@@ -160,3 +160,33 @@ def test_attacks_go_where_the_menu_points():
             got = ang(p["lunge_dir_x"], p["lunge_dir_y"]) if name == "slash" else ang(p["dash_dir_x"], p["dash_dir_y"])
         off = np.degrees(np.angle(np.exp(1j * (got - ang(3.0, 4.0) - rel))))
         assert abs(off) < 1.0, (name, rel, off)
+
+
+def test_keep_holding_or_stop():
+    """D168: while he holds, P(keep) comes from its own output (95% at 0), the odds among the other moves stay; torch and numpy agree; nothing else changes."""
+    g = np.random.default_rng(0); B = 400; from allen_bot.features import TOTAL_FEAT_DIM_PATH as R
+    f = np.zeros((B, R + 5), np.float32); f[:, 6] = g.random(B) < .5; f[:, R] = g.random(B) < .7; f[:, R + 3] = (f[:, R] > .5) & (f[:, 6] < .5) & (g.random(B) < .7); f[:, R + 4] = g.random(B) < .1
+    f[:, M._D + 6] = f[:, M._D + 7] = f[:, 6] < .5
+    l = M.block_np(g.normal(0, 3, (B, M.N_MOVES)).astype(np.float32), f); c, r = g.normal(0, 2, (2, B)).astype(np.float32); p = lambda z: np.exp(z - np.logaddexp.reduce(z, -1, keepdims=True))
+    k = M.keep_or_stop(l, f, c, r, np); t = M.keep_or_stop(*map(torch.from_numpy, (l, f, c, r)), torch).numpy(); assert np.allclose(p(k), p(t), atol=1e-5)
+    ch, rc = M.holding(f); ch, rc = ch & (l[:, M.CHARGE_I] > -1e6), rc & (l[:, M.RECALL_I] > -1e6); assert ch.sum() > 30 and rc.sum() > 30 and not (ch & rc).any()
+    assert np.array_equal(k[~ch & ~rc], l[~ch & ~rc]); s = lambda x: 1 / (1 + np.exp(-x))
+    for now, i, more in ((ch, M.CHARGE_I, c), (rc, M.RECALL_I, r)):
+        assert np.allclose(p(k)[now, i], s(M.KEEP + more[now]), atol=1e-4); rest = lambda z: p(np.delete(z, i, 1)[now]); assert np.allclose(rest(k), rest(l), atol=1e-5)
+    assert abs(s(M.KEEP) - .95) < .005
+
+
+def test_a_fresh_net_holds_long_enough(monkeypatch):
+    """D168 in the simulator: with --hold an untaught net reaches long charges and pulls discs back; without it, never."""
+    monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball"); got = {}
+    from allen_bot.features import TOTAL_FEAT_DIM_PATH as R
+    for hold in (False, True):
+        torch.manual_seed(1); env = _env(48, 5); net = AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, keep=hold); long = []; was = np.zeros(48); n = 0
+        for _ in range(400):
+            o = env.learner_obs(); ch, rc = M.holding(o); now = np.where(ch | rc, was + 1, 0); long += list(was[(now == 0) & (was > 0)]); was = now
+            with torch.no_grad(): a = np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in net.actor_logits(torch.from_numpy(o))], -1)
+            env.step(a); was[env.ended] = 0; env.pop_infos()
+        got[hold] = np.array(long)
+    print({h: (len(v), round(v.mean() / 30, 2), round((v >= 15).mean(), 2)) for h, v in got.items()})
+    assert (got[False] >= 15).mean() < .01 and (got[True] >= 15).mean() > .2
+

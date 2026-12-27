@@ -53,7 +53,7 @@ from allen_bot.features import (
     OOB_OPP_START,
 )
 from allen_bot.memory import MEM_W, split_memory
-from allen_bot.menu import MENU_NVEC, REL_W, block, ckpt_has_menu, ckpt_has_rel, rel_inputs
+from allen_bot.menu import MENU_NVEC, REL_W, block, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
 from allen_bot.recall import REC_DISC, REC_ME, REC_OPP, REC_W, split_rec
 from allen_bot.privileged import (
     PRIV_DISC_DIM,
@@ -288,6 +288,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "toggle": prefix + "throw_toggle" in sd,
         "menu": prefix + "menu" in sd,
         "rel": prefix + "rel" in sd,
+        "keep": prefix + "keep" in sd,
         "true": prefix + "true_inputs" in sd,
         "ready": prefix + "ready_inputs" in sd,
         "kill": prefix + "kill_input" in sd,
@@ -635,14 +636,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm)}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -683,6 +684,11 @@ class AllenPolicy(nn.Module):
             raise ValueError("--menu / --rel-inputs need --recall-feats, and do not go with --throw-toggle or an oracle actor")
         if menu:  # D140: one whole move instead of a direction and three buttons
             self.actor_enc.register_buffer("menu", torch.tensor(1.0))
+        self.keep = bool(keep)
+        if keep:  # D168: "keep holding, or stop?" from the second and third output, which the menu leaves without a job
+            if not menu:
+                raise ValueError("--hold needs --menu")
+            self.actor_enc.register_buffer("keep", torch.tensor(1.0))
         if rel:
             self.actor_enc.register_buffer("rel", torch.tensor(1.0))
             old = self.actor_enc.trunk[0]
@@ -860,6 +866,8 @@ class AllenPolicy(nn.Module):
         out = [head(h) for head in self.actor_heads]
         if self.menu:  # D140: only moves that can work now
             out[0] = block(out[0], obs.float())
+            if self.keep:
+                out[0] = keep_or_stop(out[0], obs, out[1][:, 0], out[2][:, 0], torch)
         if self.toggle:
             t, held = self.actor_enc.throw_toggle, obs[:, TOTAL_FEAT_DIM_PATH]
             out[1] = out[1] + torch.stack([torch.zeros_like(held), t[0] + (t[1] - t[0]) * held], -1)
