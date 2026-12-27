@@ -3,6 +3,7 @@
 #   DI = recipe + --dash-ahead (where each dash would end). BG = recipe with a net 8.5 times as large (trunk 3 x 1024 with normalisation, memory 512).
 # bigq.sh [LOG WORD]: waits until WORD is in LOG. Rerun after a crash: finished runs are skipped. A failed run does not stop the others.
 set -u -o pipefail; cd "$(dirname "$0")/.."; mkdir -p out runs/xs nets; X=$HOME/src/bfu-train
+[ -n "${VIRTUAL_ENV:-}" ] || source $X/.venv/bin/activate
 if [ -n "${1:-}" ]; then for _ in $(seq 2160); do grep -q "$2" "$1" && break; sleep 20; done; grep -q "$2" "$1" || { echo "gave up waiting for $2"; exit 1; }; fi
 for s in 4 5 6; do for k in DI BG; do
   n=${k}_s$s; [ "$k" = DI ] && MORE="--dash-ahead --lstm 128" || MORE="--arch 1024 128 256 3 --trunk-norm --lstm 512"

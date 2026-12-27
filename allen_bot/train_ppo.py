@@ -29,9 +29,14 @@ from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
 from allen_bot.drills import zone_drill_jsons
 from allen_bot.features import PATH_START, TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_PATH
+from allen_bot.goals import CHOOSE, N_GOALS
+from allen_bot.recall import GOAL_W
 from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, LABEL_DIM, arch_from_state_dict, critic_grid_of, is_oracle, force_press, joint_logp_entropy
 from allen_bot.reward import RewardCfg
 from allen_bot.teachers import Teachers, teach_kl
+
+
+GOAL_SHARE = 0.25  # D177: weight of the place next to the moves
 
 
 def compute_masked_gae(
@@ -129,9 +134,13 @@ def ppo_update(
     b_teach: torch.Tensor | None = None,
     teach_coef: float = 0.0,
     rnn=None,
+    goals: tuple | None = None,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
+    if goals is not None:  # D177: (log-prob of the place alone, pay for walking there, its weight)
+        g_logp_a, g_walk_a, g_ask_a = goals[0].reshape(-1)[active], goals[1].reshape(-1)[active] * goals[2], (b_obs[..., -GOAL_W + CHOOSE] > 0.5).reshape(-1)[active].float()
+        g_ents: list[torch.Tensor] = []
     alive_frac = float(active.float().mean().item())
     obs_a = b_obs.reshape(-1, b_obs.shape[-1])[active]
     priv_a = b_priv.reshape(-1, b_priv.shape[-1])[active] if b_priv is not None else None
@@ -214,6 +223,15 @@ def ppo_update(
                 pg_loss2 = -mb_adv * torch.clamp(ratio, 1.0 - clip_coef, 1.0 + clip_coef)
                 pg_loss = torch.max(pg_loss1, pg_loss2).mean()
                 ent_loss = entropy.mean()
+                if goals is not None:  # D177: the moves are paid for the walk too, the place only by kills and deaths
+                    ask = g_ask_a[idx]
+                    n_ask = ask.sum().clamp(min=1.0)
+                    r_goal = dists[1].log_prob(mb_act[:, 1]) - g_logp_a[idx]
+                    clipped = lambda lr, adv: torch.max(-adv * lr.exp(), -adv * torch.clamp(lr.exp(), 1.0 - clip_coef, 1.0 + clip_coef))
+                    g_ent = (dists[1].entropy() * ask).sum() / n_ask
+                    pg_loss = clipped(logratio - r_goal, mb_adv + g_walk_a[idx]).mean() + GOAL_SHARE * (clipped(r_goal, mb_adv) * ask).sum() / n_ask
+                    ent_loss = dists[0].entropy().mean() + GOAL_SHARE * g_ent
+                    g_ents.append(g_ent.detach())
                 loss = pg_loss - ent_coef * ent_loss
                 if teach_a is not None:  # D102: pull towards the teacher for this round's enemy
                     t_kl = teach_kl(logits, teach_a[idx])
@@ -309,6 +327,7 @@ def ppo_update(
         "rehearse_kl": _mean(reh_kls),
         "teach_kl": _mean(teach_kls),
         **({"foresee": [round(float(v), 3) for v in torch.stack(auxs).mean(0)]} if auxs else {}),
+        **({"goal_entropy": _mean(g_ents)} if goals is not None else {}),
         "route_bc": _mean(rbc_losses),
         "route_acc": _mean(rbc_acc),
         "critic_epochs": float(actor_epochs_done + extra_v_epochs if not critic_only else update_epochs + critic_extra_epochs),
@@ -538,6 +557,8 @@ def main() -> None:
     ap.add_argument("--menu", action="store_true", help="D140: the net picks one whole move relative to the enemy (menu.py); needs --recall-feats")
     ap.add_argument("--hold", action="store_true", help="D168, with --menu: while he charges or recalls, two outputs of their own say keep holding or stop (menu.py)")
     ap.add_argument("--kill-input", action="store_true", help="D151, with --ready-inputs: one input is the time the enemy has to react to a slash now (killsense.py)")
+    ap.add_argument("--goals", action="store_true", help="D177, with --menu: the net chooses where to walk (goals.py); its moves are paid for getting closer")
+    ap.add_argument("--goal-pay", type=float, default=0.25, help="D177: weight of that pay next to the normalised advantage")
     ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
     ap.add_argument("--input-scales", default=None, help="D152: npz of inputscale.py; every input of the first layers gets mean 0 and spread 1")
@@ -678,6 +699,7 @@ def main() -> None:
         kill_input=args.kill_input,
         fight_inputs=args.fight_inputs,
         dash_ahead=args.dash_ahead,
+        goals=args.goals,
         bias={k: float(v) for k, v in (kv.split("=") for kv in args.bias)},
         opp_label=args.opp_label,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
@@ -739,6 +761,11 @@ def main() -> None:
     if args.init and bool(arch.get("dash")) != args.dash_ahead:
         raise SystemExit("--dash-ahead: the --init net was trained the other way")
     arch["dash"] = args.dash_ahead
+    if args.init and bool(arch.get("goals")) != args.goals:
+        raise SystemExit("--goals: the --init net was trained the other way")
+    if args.goals and not (args.rollout_workers and args.workers > 1 and args.learner_seats == 1):
+        raise SystemExit("--goals needs rollout workers and one learner seat")
+    arch["goals"] = args.goals
     if args.init and bool(arch.get("scale")) != bool(args.input_scales):
         raise SystemExit("--input-scales: the --init net was trained the other way")
     arch["scale"] = bool(args.input_scales)
@@ -992,7 +1019,10 @@ def main() -> None:
                             if args.foresee_more:
                                 fc = more_facts(fc, roll["obs"][:T], roll["act"][..., 0])
                         rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"]).to(device), fc)
-                        _lp.copy_(joint_logp_entropy([torch.distributions.Categorical(logits=x) for x in rnn.behaviour()], _fa)[0])
+                        _dd = [torch.distributions.Categorical(logits=x) for x in rnn.behaviour()]
+                        _lp.copy_(joint_logp_entropy(_dd, _fa)[0])
+                        if args.goals:
+                            goal_logp = _dd[1].log_prob(_fa[:, 1]).reshape(T, B)
                         for _i in range(0, T * B, 16384):
                             _vl[_i:_i + 16384] = policy.get_value(_fo[_i:_i + 16384], priv=_fp[_i:_i + 16384] if _fp is not None else None)
                     for _i in range(0, T * B if rnn is None else 0, 16384):
@@ -1087,6 +1117,10 @@ def main() -> None:
             )
             teach_coef = teachers.coef_at(frac) if teachers is not None else 0.0
             b_teach = teachers.targets(b_obs, torch.as_tensor(np.array(roll["opp"]), device=device), b_masks) if teach_coef > 0 else None
+            goal_in = None
+            if args.goals:  # D177
+                from allen_bot.goals import walk_advantage
+                goal_in = goal_logp, walk_advantage(torch.from_numpy(roll["walk"]).to(device), torch.from_numpy(roll["end"] | roll["died"]).to(device)), args.goal_pay
             policy.train()
             upd_stats = ppo_update(
                 policy,
@@ -1121,6 +1155,7 @@ def main() -> None:
                 b_teach=b_teach,
                 teach_coef=teach_coef,
                 rnn=rnn,
+                goals=goal_in,
             )
             upd_stats["teach_coef"] = teach_coef
             if args.labels and update % 50 == 1:  # D137: positions it never trains on
@@ -1138,6 +1173,10 @@ def main() -> None:
                 "time": time.time() - t0,
                 **{f"loss/{k}": v for k, v in upd_stats.items()},
             }
+            if args.goals:  # D177: where he wants to go when asked, and does he go there
+                _ask = (roll["obs"][:T, :, -GOAL_W + CHOOSE] > 0.5) & roll["mask"]
+                rec["goal/share"] = [round(float((roll["act"][..., 1][_ask] == g).mean()), 3) for g in range(N_GOALS)]
+                rec["goal/pay"] = float(roll["walk"][roll["mask"]].mean())
             if recent:
                 for k in ("win", "learner_return", "kills", "throws", "parries", "baits", "punish_kills", "vuln_deaths"):
                     rec[f"train/{k}"] = float(np.mean([r[k] for r in recent if k in r]))
@@ -1196,7 +1235,7 @@ def main() -> None:
                 summary = {k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()
                            if k in ("step", "update", "sps", "train/win", "train/kills", "train/baits", "train/punish_kills", "train/learner_return",
                                     "loss/alive_frac", "loss/approx_kl", "loss/lr", "loss/entropy",
-                                    "loss/explained_variance", "loss/v_loss", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc", "loss/teach_kl", "loss/teach_coef")}
+                                    "loss/explained_variance", "loss/v_loss", "goal/share", "goal/pay", "loss/goal_entropy", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc", "loss/teach_kl", "loss/teach_coef")}
                 print(json.dumps(summary), flush=True)
                 if "opp/win" in rec and update % 100 == 0:
                     print(json.dumps({"step": global_step, **{k: v for k, v in rec.items() if k.startswith("opp/")}}), flush=True)

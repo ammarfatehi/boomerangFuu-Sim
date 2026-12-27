@@ -110,6 +110,7 @@ class AllenVecEnv:
         ready_inputs: bool = False,  # D150: does a slash / a throw pressed now go off at once (with true_inputs)
         kill_input: bool = False,  # D151: how long he has to react to a slash now (with ready_inputs)
         bias: dict | None = None,  # D156: extra pay that gives a PRACTICE opponent its own style (BIASES); never for our own net
+        goals: bool = False,  # D177: the net chooses where to walk (goals.py)
         dash_ahead: bool = False,  # D175: where each of the 8 dashes of the menu would end, and who has water behind him (with true_inputs and menu)
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
     ) -> None:
@@ -213,6 +214,16 @@ class AllenVecEnv:
                 raise ValueError("dash_ahead needs menu and true_inputs")
             from allen_bot.recall import DASH_W
             self.obs_dim += DASH_W
+        self.goals = None
+        self.walk_pay = np.zeros(self.num_agents, np.float32)  # D177: did he come closer to the place he chose in this decision
+        if goals:
+            if not self.menu or mid_starts > 0 or reverse > 0:
+                raise ValueError("goals needs menu and does not go with mid_starts")
+            from allen_bot.goals import Goals
+            from allen_bot.nav import NavTable
+            from allen_bot.recall import GOAL_W
+            self.goals = Goals(self.arena_infos, self.num_agents, NavTable.load_or_build(self.arena_infos))
+            self.obs_dim += GOAL_W
         self.fast = None  # D85: Rust grid + route inputs (ALLEN_FAST_FEATS=0 -> numpy reference)
         if self.mapgrid is not None:
             from allen_bot import fastfeat
@@ -432,6 +443,9 @@ class AllenVecEnv:
         if self.dash_ahead:
             from allen_bot.dashahead import inputs
             self._feat_obs = np.concatenate([self._feat_obs, inputs(walls, self._feat_obs, raw, wh_rep, c_rep, self.alive.reshape(-1))], -1)
+        if self.goals is not None:
+            sd = self.oob_side[:, : self.L, 4].reshape(-1) > 0.5
+            self._feat_obs = np.concatenate([self._feat_obs, self.goals.refresh(ai_rep, self._feat_obs, wh_rep, c_rep, sd, reset_mask)], -1)
         return self._feat_obs
 
     def path_for(self, s0: int, s1: int, alive: np.ndarray):
@@ -669,6 +683,8 @@ class AllenVecEnv:
                                                  holding(self._feat_obs)[0] if self.dash_cancel else None)
             seq = seq.reshape(-1, N, L, 5)
             a5 = seq[0]
+            if self.goals is not None:
+                self.goals.choose(learner_actions[:, 1])
         else:
             self.throw_held = learner_actions[:, 1] > 0
             a5 = decode_actions(learner_actions).reshape(N, L, 5)
@@ -830,6 +846,9 @@ class AllenVecEnv:
             self._update_opp_cooldowns(obs2, fin)
             self.priv.on_tick(obs2, alive2, stats, fin, live)
         alive_end = self.alive & ~ended[:, None]
+        if self.goals is not None:
+            now = self.arena_centers[ai_start] + end_obs.reshape(-1, self.raw_obs_dim)[:, :2] * wh_rep * 0.5
+            self.walk_pay = np.where((alive_start & alive_end).reshape(-1), self.goals.pay(now), 0.0).astype(np.float32)
         phi0 = np.where(alive_start.reshape(-1), potential(obs_start, np.repeat(wh, L, 0), self.cfg), 0.0)
         phi1 = np.where(alive_end.reshape(-1), potential(end_obs.reshape(-1, self.raw_obs_dim), np.repeat(wh, L, 0), self.cfg), 0.0)
         _hold = (died & ~ended[:, None]).reshape(-1)  # D68: dying must not cash in a negative potential

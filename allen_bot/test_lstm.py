@@ -122,7 +122,7 @@ def test_workers_carry_the_memory_and_drop_it_between_rounds():
         env.close()
 
 
-@pytest.mark.parametrize("what,kw", [("now", dict(lstm=48)), ("dash", dict(lstm=48, dash=True)),
+@pytest.mark.parametrize("what,kw", [("now", dict(lstm=48)), ("dash", dict(lstm=48, dash=True)), ("goals", dict(lstm=48, goals=True)), ("both", dict(lstm=48, dash=True, goals=True)),
                                      ("big", dict(hidden=1024, emb=128, self_w=256, depth=3, norm=True, lstm=512))])
 def test_the_match_bot_remembers_the_same(monkeypatch, what, kw):  # D175, D176
     monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
@@ -130,7 +130,7 @@ def test_the_match_bot_remembers_the_same(monkeypatch, what, kw):  # D175, D176
     from allen_bot.test_menu import _env
     from allen_bot.test_submission_inputs import _map_state
     torch.manual_seed(3)
-    env = _env(8, true_inputs=True, dash_ahead=bool(kw.get("dash")))
+    env = _env(8, true_inputs=True, dash_ahead=bool(kw.get("dash")), goals=bool(kw.get("goals")))
     p = _loud(AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, true=True, **kw)).eval()
     with tempfile.TemporaryDirectory() as td:
         pt, npz = Path(td) / "a.pt", Path(td) / "a.npz"
@@ -141,18 +141,22 @@ def test_the_match_bot_remembers_the_same(monkeypatch, what, kw):  # D175, D176
     for _ in range(500):
         dyn = tuple(np.asarray(x) for x in env.vec.get_map_dynamic())
         with torch.no_grad():
-            L = run.logits(torch.from_numpy(np.array(env.learner_obs())))[0]
+            L, G = run.logits(torch.from_numpy(np.array(env.learner_obs())))[:2]
         for e in range(env.N):
             if fresh[e]:
                 bots[e].on_round_start(env.arena_infos[int(env.get_arena_indices()[e])])
                 starts += 1
             if env.alive[e, 0]:
                 bots[e].observe_map(_map_state(env, e, dyn))
-                d = np.abs(bots[e].logits(env.raw277[e, 0])[0] - L[e].numpy())
+                mine = bots[e].logits(env.raw277[e, 0])
+                d = np.abs(mine[0] - L[e].numpy())
+                if p.goals:  # D177: the same choice of places, and he goes on to the same one
+                    bad += bool(np.abs(mine[1] - G[e].numpy())[G[e].numpy() > -1e6].max() > 2e-2 or ((mine[1] > -1e6) != (G[e].numpy() > -1e6)).any())
+                    bots[e]._goals.choose(np.array([int(G[e].argmax())]))
                 a = torch.stack([L[e].argmax()] + [torch.tensor(0)] * 3)
                 rows += 1
                 bad += bool(d[np.abs(L[e].numpy()) < 1e6].max() > 2e-2)
-        act = np.stack([L.argmax(-1).numpy()] + [np.zeros(env.N, np.int64)] * 3, -1)
+        act = np.stack([L.argmax(-1).numpy(), G.argmax(-1).numpy()] + [np.zeros(env.N, np.int64)] * 2, -1)
         held = act[:, 0]
         env.step(act)
         for e in range(env.N):  # the bots choose for themselves in a match; here they are told which button is down

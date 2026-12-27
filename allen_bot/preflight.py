@@ -114,11 +114,11 @@ def measure_opponent(a) -> dict:
 def _duel(net: str, opp: str, N: int, seed: int = 9):
     import torch
     from allen_bot.env import AllenVecEnv
-    from allen_bot.policy import AllenPolicy, ckpt_has_rec, ckpt_has_menu, ckpt_has_toggle, ckpt_has_kill, ckpt_has_dash, ckpt_has_fight, ckpt_has_ready, ckpt_has_true, ckpt_memory
+    from allen_bot.policy import AllenPolicy, ckpt_has_rec, ckpt_has_menu, ckpt_has_toggle, ckpt_has_kill, ckpt_has_dash, ckpt_has_goals, ckpt_has_fight, ckpt_has_ready, ckpt_has_true, ckpt_memory
     from allen_bot.snapshot import SnapshotPool, pool_member
     sd = torch.load(net, map_location="cpu", weights_only=True)
     env = AllenVecEnv(num_envs=N, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True,
-                      path_feats=True, round_end_early=True, memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd), menu=ckpt_has_menu(sd), true_inputs=ckpt_has_true(sd), ready_inputs=ckpt_has_ready(sd), kill_input=ckpt_has_kill(sd), fight_inputs=ckpt_has_fight(sd), dash_ahead=ckpt_has_dash(sd))
+                      path_feats=True, round_end_early=True, memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd), menu=ckpt_has_menu(sd), true_inputs=ckpt_has_true(sd), ready_inputs=ckpt_has_ready(sd), kill_input=ckpt_has_kill(sd), fight_inputs=ckpt_has_fight(sd), dash_ahead=ckpt_has_dash(sd), goals=ckpt_has_goals(sd))
     env.shaping_scale = 0.0
     p = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True).eval()
     p.set_options(press_min=0.0)
@@ -155,7 +155,7 @@ def input_use(net: str, flag: str, opp: str = "mickbot", N: int = 48, steps: int
     import torch
     torch.set_num_threads(1); torch.manual_seed(3); torch.distributions.Distribution.set_default_validate_args(False)
     env, p = _duel(net, opp, N)
-    from allen_bot.recall import REC_ME, REC_W
+    from allen_bot.recall import DASH_W, REC_ME, REC_W
     if GROUPS[flag] not in ("button", "dashes") or not env.obs_dim > REC_W:
         raise RuntimeError(f"no blanking rule for {flag}")
     from allen_bot.recall import split_rec
@@ -164,7 +164,7 @@ def input_use(net: str, flag: str, opp: str = "mickbot", N: int = 48, steps: int
     from allen_bot.features import TOTAL_FEAT_DIM_PATH
     i, j, tv = TOTAL_FEAT_DIM_PATH, TOTAL_FEAT_DIM_PATH + REC_ME, []
     if GROUPS[flag] == "dashes":  # D175
-        i, j = TOTAL_FEAT_DIM_PATH + REC_W, env.obs_dim
+        i, j = TOTAL_FEAT_DIM_PATH + REC_W, TOTAL_FEAT_DIM_PATH + REC_W + DASH_W
 
     def each(t, o, P, run):
         if t % 5 == 0:

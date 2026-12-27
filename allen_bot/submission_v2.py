@@ -60,8 +60,9 @@ except Exception:  # never let a tuning tweak break the submission
 
 from allen_bot.memory import MEM_W
 from allen_bot.aimbot import V2_ENEMY_OFF
+from allen_bot.goals import N_GOALS, block as block_goals
 from allen_bot.menu import MENU_NVEC, REL_W, block_np, holding, keep_or_stop, decode as decode_menu, rel_inputs_np
-from allen_bot.recall import DASH_W, REC_DISC, REC_W, REC_ME, REC_OPP, RecallTracker
+from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_W, REC_ME, REC_OPP, RecallTracker
 from allen_bot.features import TOTAL_FEAT_DIM_PATH, GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
 from allen_bot.features import (
     DISC_FEAT_DIM,
@@ -158,7 +159,10 @@ class AllenBotV2:
                     if self.w["actor_enc.self_enc.0.weight"].shape[0] == SELF_ENV_DIM + OOB_SELF_W + REC_ME else None)
         self.menu, self.rel = "actor_enc.menu" in self.w, "actor_enc.rel" in self.w  # D140
         self.dash_ahead = "actor_enc.dash_ahead" in self.w  # D175
+        self.goals_on, self._goals = "actor_enc.goals" in self.w, None  # D177
         self.nvec = MENU_NVEC if self.menu else NVEC
+        if self.goals_on:
+            self.nvec = (MENU_NVEC[0], N_GOALS, *MENU_NVEC[2:])
         self.toggle = self.w.get("actor_enc.throw_toggle")  # D119: the throw output switches the button
         self._trunk = sorted({k[:-7] for k in self.w if k.startswith("actor_enc.trunk.") and k.endswith(".weight")},
                              key=lambda n: int(n.rsplit(".", 1)[1]))
@@ -173,7 +177,7 @@ class AllenBotV2:
             emb = self.w["actor_enc.opp_enc.net.0.weight"].shape[1]
             base = (self.w["actor_enc.self_enc.0.weight"].shape[1] + 4 * emb + emb * (NEAR_OPP + NEAR_DISC)
                     + self.w["actor_enc.grid_enc.near_fc.0.weight"].shape[1] + self.w["actor_enc.grid_enc.far_fc.0.weight"].shape[1])
-            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base - REL_W * self.rel - DASH_W * self.dash_ahead)  # 4: zone route (D58), 5: biased route + slash hint (D61)
+            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base - REL_W * self.rel - DASH_W * self.dash_ahead - GOAL_W * self.goals_on)  # 4: zone route (D58), 5: biased route + slash hint (D61)
             self.path = self.path_w in (4, 5)
         self.move_hold = int(np.ravel(self.w.get("actor_enc.move_hold", 1.0))[0])  # D88: decisions a direction is held
         self.attn = sum(k.startswith("actor_enc.attn.blocks.") and k.endswith(".qkv.weight") for k in self.w)  # D89: transformer blocks
@@ -246,6 +250,9 @@ class AllenBotV2:
                     self._zonenav.warm(0)
                 if key is not None:
                     self._zone_cache[key] = self._zonenav
+        if self.goals_on:
+            from allen_bot.goals import Goals
+            self._goals = Goals([map_info], 1)
         self._live = None
         if self.fe.fix is not None:
             from allen_bot.livemap import LiveMap
@@ -379,7 +386,9 @@ class AllenBotV2:
         if self.rel:
             x = np.concatenate([x, rel_inputs_np(feat[None])[0]])
         if self.dash_ahead:
-            x = np.concatenate([x, feat[-DASH_W:]])
+            x = np.concatenate([x, feat[TOTAL_FEAT_DIM_PATH + REC_W:TOTAL_FEAT_DIM_PATH + REC_W + DASH_W]])
+        if self.goals_on:
+            x = np.concatenate([x, feat[-GOAL_W:]])
         for name in self._trunk:  # D50: any depth
             x = self._lin(name, x)
             if self.trunk_norm:  # D116: as torch's layer_norm
@@ -412,6 +421,8 @@ class AllenBotV2:
             out[0] = block_np(out[0][None], feat[None])[0]
             if "actor_enc.keep" in self.w:  # D168
                 out[0] = keep_or_stop(out[0][None], feat[None], out[1][:1], out[2][:1], np)[0]
+        if self.goals_on:
+            out[1] = block_goals(out[1][None], feat[None], np)[0]
         if self.toggle is not None:
             out[1] = out[1] + np.array([0.0, self.toggle[int(feat[TOTAL_FEAT_DIM_PATH] > 0.5)]], np.float32)
         return out
@@ -463,6 +474,8 @@ class AllenBotV2:
         if self.dash_ahead:
             from allen_bot.dashahead import inputs
             feat = np.concatenate([feat, inputs(walls, feat[None], obs[None], self._arena_wh, self._arena_center, np.ones(1, bool))[0]])
+        if self.goals_on:
+            feat = np.concatenate([feat, self._goals.refresh(np.zeros(1, np.int64), feat[None], self._arena_wh, self._arena_center, side[:, 4] > 0.5)[0]])
         return self.logits_from_features(feat)
 
     def _decide(self, obs: np.ndarray) -> np.ndarray:
@@ -484,6 +497,8 @@ class AllenBotV2:
             e = o[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
             self._seq, held = decode_menu(np.array(out[:1]), e[:, :2] * self._arena_wh * (e[:, 4:5] > 0.5), self.frame_skip, self._charging)
             self._held = bool(held[0])
+            if self.goals_on:
+                self._goals.choose(np.array(out[1:2]))
             return self._seq[0, 0].copy()
         if self.toggle is not None:
             out[1] ^= int(self.last[2] > 0.5)

@@ -53,8 +53,9 @@ from allen_bot.features import (
     OOB_OPP_START,
 )
 from allen_bot.memory import MEM_W, split_memory
+from allen_bot.goals import N_GOALS, block as block_goals
 from allen_bot.menu import CHARGE_I, MENU_NVEC, REL_W, block, holding, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
-from allen_bot.recall import DASH_W, REC_DISC, REC_ME, REC_OPP, REC_W, split_rec
+from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_ME, REC_OPP, REC_W, split_rec
 from allen_bot.privileged import (
     PRIV_DISC_DIM,
     PRIV_DISC_END,
@@ -246,6 +247,11 @@ def ckpt_has_dash(sd: dict) -> bool:
     return "actor_enc.dash_ahead" in sd
 
 
+def ckpt_has_goals(sd: dict) -> bool:
+    """D177: does it choose where to walk (goals.py)?"""
+    return "actor_enc.goals" in sd
+
+
 def ckpt_lstm(sd: dict) -> int:
     """D158: width of its LSTM, 0 = none."""
     k = "actor_enc.core.out.weight"
@@ -264,7 +270,7 @@ def ckpt_has_path(sd_or_path) -> bool:
         return False
     a = arch_from_state_dict(sd)
     base = a["self_w"] + 4 * a["emb"] + a["emb"] * (NEAR_OPP + NEAR_DISC) + GridEncoder().out_dim
-    base += REL_W * ckpt_has_rel(sd) + DASH_W * ckpt_has_dash(sd)
+    base += REL_W * ckpt_has_rel(sd) + DASH_W * ckpt_has_dash(sd) + GOAL_W * ckpt_has_goals(sd)
     return int(sd["actor_enc.trunk.0.weight"].shape[1]) in (base + 4, base + PATH_DIM)  # D61: 4 = zone-only D58/D60
 
 
@@ -272,7 +278,7 @@ def ckpt_obs_dim(sd_or_path) -> int:
     """Feature width a checkpoint expects (oob / grid / path)."""
     sd = torch.load(sd_or_path, map_location="cpu", weights_only=True) if isinstance(sd_or_path, str) else sd_or_path
     if ckpt_has_path(sd):
-        return TOTAL_FEAT_DIM_PATH + MEM_W * ckpt_memory(sd) + REC_W * ckpt_has_rec(sd) + DASH_W * ckpt_has_dash(sd)
+        return TOTAL_FEAT_DIM_PATH + MEM_W * ckpt_memory(sd) + REC_W * ckpt_has_rec(sd) + DASH_W * ckpt_has_dash(sd) + GOAL_W * ckpt_has_goals(sd)
     return TOTAL_FEAT_DIM_GRID if ckpt_has_grid(sd) else TOTAL_FEAT_DIM_OOB
 
 
@@ -308,6 +314,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "kill": prefix + "kill_input" in sd,
         "fight": prefix + "fight_inputs" in sd,
         "dash": prefix + "dash_ahead" in sd,
+        "goals": prefix + "goals" in sd,
         "scale": prefix + "self_enc.0.in_mu" in sd,
         "lstm": int(sd[prefix + "core.out.weight"].shape[1]) if prefix + "core.out.weight" in sd else 0,
     }
@@ -541,7 +548,9 @@ class ObsV2Encoder(EntityTrunk):
         if hasattr(self, "rel"):  # D140
             x = torch.cat([x, rel_inputs(obs)], dim=-1)
         if hasattr(self, "dash_ahead"):  # D175
-            x = torch.cat([x, obs[:, -DASH_W:]], dim=-1)
+            x = torch.cat([x, obs[:, TOTAL_FEAT_DIM_PATH + REC_W:TOTAL_FEAT_DIM_PATH + REC_W + DASH_W]], dim=-1)
+        if hasattr(self, "goals"):  # D177
+            x = torch.cat([x, obs[:, -GOAL_W:]], dim=-1)
         return self.trunk(x)
 
 
@@ -646,6 +655,8 @@ class PrivilegedObsV2Encoder(EntityTrunk):
             x = torch.cat([x, self.grid_enc(obs[:, GRID_START:GRID_START + GRID_DIM_]) if grid_emb is None else grid_emb], dim=-1)
         if self.path:
             x = torch.cat([x, obs[:, PATH_START:PATH_START + PATH_DIM]], dim=-1)
+        if hasattr(self, "goals"):  # D177
+            x = torch.cat([x, obs[:, -GOAL_W:]], dim=-1)
         return self.trunk(x)
 
 
@@ -653,14 +664,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, dash: bool = False):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, dash: bool = False, goals: bool = False):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash)}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -711,14 +722,22 @@ class AllenPolicy(nn.Module):
             old = self.actor_enc.trunk[0]
             self.actor_enc.trunk[0] = new = layer(old.in_features + REL_W, old.out_features)
             new.__class__ = old.__class__
-        if dash != (obs_dim == TOTAL_FEAT_DIM_PATH + REC_W + DASH_W):
-            raise ValueError("--dash-ahead: the inputs and the net do not agree")
+        if split_rec(obs_dim)[1] and obs_dim != TOTAL_FEAT_DIM_PATH + REC_W + DASH_W * dash + GOAL_W * goals:
+            raise ValueError("--dash-ahead / --goals: the inputs and the net do not agree")
         if dash:  # D175, actor only
             if not (menu and true):
                 raise ValueError("--dash-ahead needs --menu and --true-inputs")
             self.actor_enc.register_buffer("dash_ahead", torch.tensor(1.0))
             old = self.actor_enc.trunk[0]
             self.actor_enc.trunk[0] = new = layer(old.in_features + DASH_W, old.out_features)
+            new.__class__ = old.__class__
+        self.goals = bool(goals)
+        if goals:  # D177: the second output, which the menu leaves without a job, chooses the place
+            if not menu or keep or not split_rec(obs_dim)[1]:
+                raise ValueError("--goals needs --menu and does not go with --hold")
+            self.actor_enc.register_buffer("goals", torch.tensor(1.0))
+            old = self.actor_enc.trunk[0]
+            self.actor_enc.trunk[0] = new = layer(old.in_features + GOAL_W, old.out_features)
             new.__class__ = old.__class__
         self.lstm = int(lstm)
         if lstm:  # D158, actor only
@@ -728,12 +747,16 @@ class AllenPolicy(nn.Module):
             rng = torch.get_rng_state()  # the rest of the net starts as it would without it
             self.actor_enc.core = Core(hidden, lstm)
             torch.set_rng_state(rng)
-        self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in (MENU_NVEC if menu else ACTION_NVEC)])
+        self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in ((MENU_NVEC[0], N_GOALS, *MENU_NVEC[2:]) if goals else MENU_NVEC if menu else ACTION_NVEC)])
         if self.critic_priv_dim > 0:
             self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim,
                                                                   grid_mode=self.critic_grid, **ak)
         else:
             self.critic_enc = ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
+        if goals:  # what a moment is worth depends on where he is going
+            self.critic_enc.register_buffer("goals", torch.tensor(1.0))
+            old = self.critic_enc.trunk[0]
+            self.critic_enc.trunk[0] = layer(old.in_features + GOAL_W, old.out_features)
         self.critic_head = layer(hidden, 1, std=1.0)
         self.scale = bool(scale)
         if scale:  # D152: the numbers themselves come from set_input_scales or a checkpoint
@@ -896,6 +919,8 @@ class AllenPolicy(nn.Module):
                 out[0] = keep_or_stop(out[0], obs, out[1][:, 0], out[2][:, 0], torch)
             if self.press_c > 0:  # D170: starting a charge keeps a minimum chance wherever it is open; what comes after is his own choice
                 out[0] = charge_floor(out[0], obs, self.press_c)
+            if self.goals:
+                out[1] = block_goals(out[1], obs, torch)
             return out
         if self.toggle:
             t, held = self.actor_enc.throw_toggle, obs[:, TOTAL_FEAT_DIM_PATH]
