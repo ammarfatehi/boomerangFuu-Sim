@@ -74,7 +74,7 @@ class Duels:
             for e, w in self.step(L, now):
                 if np.isnan(end[e]): end[e] = w
             if t + 1 in marks: mid.append(now_())
-            if not np.isnan(end).any(): break
+            if not np.isnan(end).any() or t + 1 == steps: break  # rate() looks at the last frame itself; the net's memory must see it once
             L = self.think()
         if rate:
             last = now_(); return np.concatenate(mid + [last] * (len(marks) - len(mid)) + [last]) if marks else last
