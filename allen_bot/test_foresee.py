@@ -5,6 +5,7 @@ import torch
 
 from allen_bot import foresee as Q
 from allen_bot.lstm import Replay, Runner
+from allen_bot.menu import MOVES
 from allen_bot.test_lstm import Toy, _loud
 
 
@@ -138,11 +139,16 @@ def test_facts_from_real_rounds():
         torch.manual_seed(0)
         p = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim, lstm=8, menu=True, rel=True, true=True).eval()
         env.setup_rollouts(T, 8)
-        F = []
+        F, M = [], []
         for _ in range(8):
             r, _i = env.rollout(p.actor_state_dict())
             F.append(Q.facts(*(r[k][:T] for k in ("obs", "priv", "rew", "died", "mask", "fresh"))))
+            M.append(Q.more_facts(F[-1], r["obs"][:T], r["act"][..., 0]))
         F, I = np.concatenate(F), env.pop_infos()
+        M = np.concatenate(M)
+        threw = np.nonzero((M[1:, :, 7] > M[:-1, :, 7] + 0.01) & (M[1:, :, 11] < 0.5) & (M[1:, :, 10] > 0.5) & (M[1:, :, 12] > 0.5))
+        assert len(threw[0]) > 5 and M[:-1][threw][:, 13].mean() > 0.9 and M[1:][threw][:, 13].mean() < 0.25, "he holds a disc until he throws it (some bounce straight back into his hand)"
+        assert (M[..., 15] >= 0).sum() > 20 and M[..., 15].max() == 7
         deaths, over = sum(i["deaths"] for i in I), F[..., 11].sum() - 12
         assert len(I) >= 10 and deaths <= F[..., 8].sum() <= deaths + 12, (len(I), deaths, F[..., 8].sum(), over)
         step = np.abs(np.diff(F[..., :2], axis=0)).max(-1)
@@ -150,3 +156,66 @@ def test_facts_from_real_rounds():
         assert np.quantile(step[ok], 0.99) < 1.5, "the enemy moves a little per decision, so its place is read right"
     finally:
         env.close()
+
+def test_more_answers_match_a_slow_reading_and_do_not_move_the_others():
+    R, B = 400, 8
+    g, f = np.random.default_rng(3), _facts(R, B, 5)
+    f[..., 9] = np.maximum(f[..., 9], g.random((R, B)) < 0.03)
+    move = g.integers(0, len(Q.KIND), (R, B))
+    obs = np.zeros((R, B, Q.OPP_SLICE_START + 16), np.float32); obs[..., 6], obs[..., Q.OPP_SLICE_START + 7] = g.random((R, B)) < 0.6, g.random((R, B)) < 0.4
+    m = Q.more_facts(f, obs, move); yes, ok = Q.more_answers(m)
+    for a, b in zip(Q.answers(m), Q.answers(f)):
+        assert np.array_equal(a, b)
+    n = np.zeros(4, int)
+    for t in range(R - Q.H):
+        for e in range(B):
+            here = lambda k: not any(f[j, e, 11] for j in range(t + 1, k + 1))  # still the same round
+            alive, end = f[t, e, 10] > 0.5, t + Q.H
+            assert (ok[t, e, :2] == (alive and f[end, e, 10] > 0.5 and here(end))).all()
+            if ok[t, e, 0]:
+                assert yes[t, e, 0] == obs[end, e, Q.OPP_SLICE_START + 7] and yes[t, e, 1] == obs[end, e, 6]; n[:2] += yes[t, e, :2].astype(int)
+            kind, angle = MOVES[move[t, e]]
+            want = [alive and kind == "slash" and abs(angle - i * np.pi / 4) < 1e-6 for i in range(8)]
+            assert (ok[t, e, 2:] == want).all()
+            if any(want):
+                kill = any(f[k, e, 9] > 0.5 and here(k) for k in range(t, t + Q.NEAR))
+                assert yes[t, e, 2:].sum() == kill; n[2] += kill; n[3] += not kill
+    assert (n > 20).all(), n
+
+
+def test_more_questions_in_an_update():
+    torch.manual_seed(1); np.random.seed(1)
+    T, B, D = 16, 40, 5
+    p = _loud(Toy(D, 12)); run, rep, g = Runner(p, B), Replay(p, T, 48, 0.1, True), np.random.default_rng(2)
+    f = _facts(T * 3, B, 3); obs = g.random((T * 3, B, Q.OPP_SLICE_START + 16)).astype(np.float32)
+    f = Q.more_facts(f, obs, g.integers(0, len(Q.KIND), (T * 3, B)))
+    for r in range(3):
+        x, st = torch.randn(T, B, D), run.state.clone()
+        with torch.no_grad():
+            for t in range(T):
+                run.logits(x[t])
+        rep.add(x, np.zeros((T, B), bool), st, f[r * T:(r + 1) * T])
+        s, k = rep.batches(np.ones((T, B), bool), B * T)[0]
+        rep.logits(s, k)
+        if r:
+            assert rep.aux.shape == (Q.N_YES + len(Q.WHERE) + len(Q.MORE),) and torch.isfinite(rep.aux).all()
+            for a, b in zip(rep.truth[4:], Q.more_answers(f[:(r + 1) * T])):
+                assert np.array_equal(a.numpy(), b[(r - 1) * T:][:T].astype(np.float32))
+            for i in range(1, 4):  # each new question alone reaches the encoder
+                p.zero_grad(); rep.aux[-i].backward(retain_graph=True); assert p.actor_enc.f.weight.grad.abs().sum() > 0
+    right = torch.cat([rep.truth[0] * 40 - 20, rep.truth[2], rep.truth[4] * 40 - 20], -1).reshape(T * B, -1)
+    assert Q.loss(right, *[a.reshape(T * B, -1) for a in rep.truth]).max() < 1e-3
+
+
+def test_who_holds_a_disc_is_what_the_simulator_says():
+    from allen_bot.env import AllenVecEnv
+    env = AllenVecEnv(num_envs=16, seed=3, learner_seats=1, active_players=2, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True,
+                      true_inputs=True, recall_feats=True, menu=True)
+    g, seen = np.random.default_rng(0), []
+    for _ in range(400):
+        o, raw = np.array(env.learner_obs()), env.obs[:, :2, 6] > 0.5
+        m = Q.more_facts(np.zeros((1, 16, Q.N_FACTS), np.float32), o[None], np.zeros((1, 16), int))[0, :, Q.N_FACTS:]
+        there = (o[:, Q.OPP_SLICE_START + 4] > 0.5) & env.alive[:, 0]
+        assert (m[there, 0] == raw[there, 1]).all() and (m[there, 1] == raw[there, 0]).all()
+        seen.append(raw[there]); env.step(np.concatenate([g.integers(0, len(Q.KIND), (16, 1)), np.zeros((16, 3), int)], -1)); env.pop_infos()
+    r = np.concatenate(seen); assert (r.mean(0) > 0.05).all() and (r.mean(0) < 0.95).all() and (r[:, 0] != r[:, 1]).mean() > 0.05, r.mean(0)

@@ -541,6 +541,7 @@ def main() -> None:
     ap.add_argument("--ready-inputs", action="store_true", help="D150, with --true-inputs: two inputs say whether a slash / a throw pressed now goes off at once")
     ap.add_argument("--lstm", type=int, default=0, metavar="W", help="D158: an LSTM of width W between the actor's trunk and its heads")
     ap.add_argument("--foresee", type=float, default=0.0, metavar="C", help="D159, with --lstm: also guess what happens in the next half second (foresee.py), at this weight")
+    ap.add_argument("--foresee-more", action="store_true", help="D161: three more guesses: he / I hold a disc in half a second, and does the slash I make now kill")
     ap.add_argument("--lstm-context", type=int, default=112, help="D158: how many earlier decisions of the round the update runs the LSTM over (30 a second)")
     ap.add_argument("--true-inputs", action="store_true", help="D148: disarmed discs, slash cooldowns and disc predictions put right (inputfix.py)")
     ap.add_argument("--rel-inputs", action="store_true", help="D140: the main inputs once more, turned so that the enemy is straight ahead")
@@ -731,6 +732,8 @@ def main() -> None:
     arch["scale"] = bool(args.input_scales)
     if args.foresee and not (args.lstm and args.active_players == 2 and args.learner_seats == 1):
         raise SystemExit("--foresee needs --lstm and duels")
+    if args.foresee_more and not (args.foresee and args.menu):
+        raise SystemExit("--foresee-more needs --foresee and --menu")
     if args.lstm:
         if arch.get("lstm") not in (None, 0, args.lstm):
             raise SystemExit("--lstm: the --init net has another width")
@@ -870,7 +873,7 @@ def main() -> None:
     rnn = None
     if policy.lstm:
         from allen_bot.lstm import Replay
-        rnn = Replay(policy, T, args.lstm_context, args.foresee)
+        rnn = Replay(policy, T, args.lstm_context, args.foresee, args.foresee_more)
     if roll_mode:
         env.setup_rollouts(T, policy.lstm)
         print(f"rollout workers: {args.workers} processes run the actor locally, T={T}, B={B}", flush=True)
@@ -970,8 +973,10 @@ def main() -> None:
                     if rnn is not None:
                         fc = None
                         if args.foresee:
-                            from allen_bot.foresee import facts
+                            from allen_bot.foresee import facts, more_facts
                             fc = facts(*(roll[k][:T] for k in ("obs", "priv", "rew", "died", "mask", "fresh")))
+                            if args.foresee_more:
+                                fc = more_facts(fc, roll["obs"][:T], roll["act"][..., 0])
                         rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"]).to(device), fc)
                         _lp.copy_(joint_logp_entropy([torch.distributions.Categorical(logits=x) for x in rnn.behaviour()], _fa)[0])
                         for _i in range(0, T * B, 16384):

@@ -63,7 +63,7 @@ class Runner:
 class Replay:
     """The parent's side: the last rounds' trunk outputs per seat, and the sequences one PPO update learns from."""
 
-    def __init__(self, policy, T: int, context: int, foresee: float = 0.0):
+    def __init__(self, policy, T: int, context: int, foresee: float = 0.0, more: bool = False):
         if context % T:
             raise ValueError(f"--lstm-context {context} must be a multiple of --num-steps {T}")
         self.p, self.T, self.keep = policy, T, context // T
@@ -74,7 +74,8 @@ class Replay:
             if context < T:
                 raise ValueError("--foresee asks about the rollout before this one: --lstm-context must hold it")
             dev = next(policy.actor_enc.parameters()).device
-            self.head = nn.Linear(policy.actor_enc.core.out.out_features, Q.N_YES + Q.N_XY).to(dev)  # not part of the policy: never saved with it
+            self.head = nn.Linear(policy.actor_enc.core.out.out_features, Q.N_YES + Q.N_XY + (Q.N_MORE if more else 0)).to(dev)  # not part of the policy: never saved with it
+            self.more = more  # D161: the facts come from more_facts
             self.head_opt = torch.optim.Adam(self.head.parameters(), 1e-3)
 
     @torch.no_grad()
@@ -88,7 +89,8 @@ class Replay:
         self.truth = None
         if self.coef:  # the answers for the rollout before this one are known now
             if self.facts is not None:
-                self.truth = [torch.as_tensor(a.astype(np.float32), device=obs.device) for a in Q.answers(np.concatenate([self.facts, facts[:Q.H]]))]
+                both = np.concatenate([self.facts, facts[:Q.H]])
+                self.truth = [torch.as_tensor(a.astype(np.float32), device=obs.device) for a in Q.answers(both) + (Q.more_answers(both) if self.more else ())]
                 self.old_obs = self.obs
             self.facts = facts.copy()
             obs = obs.clone()  # the caller reuses its buffer

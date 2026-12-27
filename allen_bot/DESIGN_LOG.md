@@ -2572,3 +2572,19 @@ The rate follows the KL, so lowering `--lr` would be undone within a few updates
 **Test:** KL_s4 to s6 = KC_s4 to s6 (seeds 214 to 216, 20M) with KL .005 (`klq.sh`, after D159's second round, same controls).
 **Bars, before any result.** *In:* field mean at least .03 above KC and ahead in at least two of three. *Out:* mean not above KC, or ahead in at most one. In between: not seen, stays off.
 *Too slow, not worse:* if it loses but its training win rate still climbs in the last quarter by more than KC's does, say so; it then had too few steps, and the thing to try is lowering the rate only late in the run.
+
+## D161 (2026-12-27): more things to guess (Allen: "probability of killing on a slash, killing on a throw", "what else should we add")
+**Cheap check first** (`outcome_check.py`; KC_s1x and FS_s4 against the seven practice opponents, 436,800 decisions each, graded on games not trained on). "Brain" = a linear layer on the net's hidden layer, "sees" = a small net on its inputs. Loss, lower is better; "if I slash now" is asked for the very move he made.
+| | asked | yes | KC: how often / brain / sees | FS: how often / brain / sees |
+|---|---|---|---|---|
+| slash now: I kill | 750 | .43 to .51 | .641 / .493 / **.316** | .666 / .396 / .355 |
+| throw now: I kill | 400 | .70 to .76 | .420 / .351 / .304 | .442 / .321 / .328 |
+| he has a disc in 1/2 s | 40000 | .68 | .575 / .447 / **.170** | .569 / .320 / **.160** |
+| I have a disc in 1/2 s | 40000 | .74 | .529 / .375 / **.109** | .564 / .281 / **.119** |
+| I die within 1/2 s of a slash / throw / dash | 750 / 400 / 2000 | .02 / .01 / .02 | too few to say | too few to say |
+- **Worth asking:** who holds a disc in half a second (both nets are far from what their inputs allow), and whether the slash kills (KC is far off, FS has most of it already from D159's questions).
+- **Not worth it:** the throw (little left to learn). A longer window is not needed either: 98% of throw kills land within 8 decisions, 97% of slash kills within 4.
+- **Deaths cannot be learned here:** FS_s4 dies in 200 of 3,458 practice rounds (6%), against Self-play A it loses about half. The practice opponents hardly ever punish it, so there is nothing to learn danger from. One net of each kind, so ANALYSIS for other seeds.
+
+**Built, off by default:** `--foresee-more` (three questions; the slash has one output per angle and only the one he made is graded). Tests: answers = a slow reading of the rules, who holds a disc = the simulator's record; with the option off 12 updates are the same number for number (428 compared). Smoke run .5M: all three go down, gate passes.
+**Not started:** a training test waits for D159's second round. If guessing his moves does not hold up, these are unlikely to.

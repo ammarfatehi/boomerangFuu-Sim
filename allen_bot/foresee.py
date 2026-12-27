@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 
 from allen_bot.features import DISC_FEAT_DIM, DISC_SLICE_START, OPP_SLICE_START
+from allen_bot.menu import KIND, SLASH
 from allen_bot.privileged import PRIV_OPP_START
 
 H = 15  # decisions, half a second
@@ -19,6 +20,10 @@ WHERE = ("he, 1/4 s", "he, 1/2 s", "his disc, 1/4 s", "his disc, 1/2 s")  # x an
 SCALE = 4.0
 N_YES, N_XY = len(YES_NO), 2 * len(WHERE)
 N_FACTS = 13
+# D161 (--foresee-more): what outcome_check.py found our nets do not know yet. The last question has one output per slash angle; only the slash he made is graded.
+MORE = ("he has a disc in 1/2 s", "I have a disc in 1/2 s", "if I slash now, I kill within 1/4 s")
+SLASHES = np.nonzero(KIND == SLASH)[0]
+N_MORE = 2 + len(SLASHES)
 _ARENA, _HE = 7 + 3 + 5, PRIV_OPP_START  # places in the critic's extra inputs (privileged.py)
 _DASH_CD, _SLASH_CD, _THROWS = _HE + 6, _HE + 7, _HE + 21
 
@@ -35,6 +40,28 @@ def facts(obs: np.ndarray, priv: np.ndarray, rew: np.ndarray, died: np.ndarray, 
     disc = me + np.take_along_axis(d, k[..., None, None], 2)[..., 0, :2] * wh
     return np.concatenate([he, disc, np.stack([his.any(-1), priv[..., _DASH_CD], priv[..., _SLASH_CD], priv[..., _THROWS], died, rew >= 0.5,
                                                mask, fresh, obs[..., OPP_SLICE_START + 4] > 0.5], -1)], -1).astype(np.float32)
+
+
+def more_facts(f: np.ndarray, obs: np.ndarray, move: np.ndarray) -> np.ndarray:
+    """facts plus: he has a disc, I have a disc, the angle of the slash I make in this row (0 to 7, -1 = no slash). move (T, B): the menu's choice."""
+    angle = np.where(KIND[move] == SLASH, move - SLASHES[0], -1)
+    return np.concatenate([f, np.stack([obs[..., OPP_SLICE_START + 7] > 0.5, obs[..., 6] > 0.5, angle], -1).astype(np.float32)], -1)
+
+
+def more_answers(f: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """more_facts of T + H rows -> for the first T: (T, B, N_MORE) yes/no and which count."""
+    T, B = f.shape[0] - H, f.shape[1]
+    live, rnd = (f[..., 10] > 0.5) & (f[..., 12] > 0.5), np.cumsum(f[..., 11] > 0.5, 0)
+    yes, ok = np.zeros((T, B, N_MORE), np.float32), np.zeros((T, B, N_MORE), bool)
+    yes[..., :2] = f[H:, :, N_FACTS:N_FACTS + 2] > 0.5
+    ok[..., :2] = (live[:T] & live[H:] & (rnd[H:] == rnd[:T]))[..., None]
+    kill = np.zeros((T, B), bool)
+    for j in range(NEAR):  # a slash that kills does it within 2 decisions (87%), at most 8
+        kill |= (f[j:j + T, :, 9] > 0.5) & (rnd[j:j + T] == rnd[:T])
+    mine = f[:T, :, N_FACTS + 2][..., None] == np.arange(len(SLASHES))
+    ok[..., 2:] = mine & live[:T, :, None]
+    yes[..., 2:] = ok[..., 2:] & kill[..., None]
+    return yes, ok
 
 
 def answers(f: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -72,11 +99,17 @@ def answers(f: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarr
 # What always giving the average answer costs, measured against the seven practice opponents (foresee_check.py): puts all questions on one scale.
 # Fixed, because in one batch a question may have only a handful of rows (a disc is out 5% of the time).
 AVERAGE = (0.39, 0.51, 0.18, 0.04, 0.29, 0.3, 0.7, 0.6, 1.2)
+AVERAGE_MORE = (0.57, 0.55, 0.65)
 FEW = 32
 
 
-def loss(out: torch.Tensor, yes: torch.Tensor, ok: torch.Tensor, xy: torch.Tensor, oxy: torch.Tensor) -> torch.Tensor:
-    """One number per question (N_YES + len(WHERE),): about 1 = no better than the average answer, 0 = always right."""
+def loss(out: torch.Tensor, yes: torch.Tensor, ok: torch.Tensor, xy: torch.Tensor, oxy: torch.Tensor, yes2: torch.Tensor | None = None, ok2: torch.Tensor | None = None) -> torch.Tensor:
+    """One number per question (N_YES + len(WHERE), + len(MORE) with the last two): about 1 = no better than the average answer, 0 = always right."""
+    if yes2 is not None:
+        m = N_YES + N_XY
+        c = F.binary_cross_entropy_with_logits(out[:, m:], yes2, reduction="none") * ok2
+        c = torch.stack([c[:, 0].sum(), c[:, 1].sum(), c[:, 2:].sum()]) / torch.stack([ok2[:, 0].sum(), ok2[:, 1].sum(), ok2[:, 2:].sum()]).clamp(min=FEW)
+        return torch.cat([loss(out[:, :m], yes, ok, xy, oxy), c / torch.tensor(AVERAGE_MORE, device=out.device)])
     b = (F.binary_cross_entropy_with_logits(out[:, :N_YES], yes, reduction="none") * ok).sum(0) / ok.sum(0).clamp(min=FEW)
     d = (((out[:, N_YES:] - xy) * oxy) ** 2).sum(0) / oxy.sum(0).clamp(min=FEW)
     return torch.cat([b, d.reshape(-1, 2).sum(1)]) / torch.tensor(AVERAGE, device=out.device)
