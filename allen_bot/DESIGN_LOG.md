@@ -2559,3 +2559,9 @@ The critic has had the truth since D32 and explains .90 to .94 of the returns (i
 - All three parts of the bar are met: +.037 over LS, ahead in two of three, .599 against .598. But against KC the whole gain is seed 2 (-.019, +.112, .000). Three seeds cannot tell "better" from "seed 2 went badly for KC and LS".
 
 **So a second round, bar before any result** (`confirmq.sh`): FS and KC on fresh seeds 214 to 216, same field rounds. *Confirmed* (becomes the recipe): on the new three alone FS is ahead in at least two and its mean is at least .02 higher. Anything else: not confirmed, stays off.
+
+**Checks on round one**
+- *It took.* Linear layer on the hidden layer, each net on its own games, mean of three (LS -> FS): he slashes .507 -> .258 (-49%), he dashes .557 -> .383 (-31%); bar was -25%.
+- *Not through memory.* FS with its state wiped at every decision: .612, .573, .621 = .602 (with it .599). If the gain is real it comes from the questions shaping what the net sees now, not from remembering. If round two confirms, the next test is the questions on the plain net, no LSTM (cheaper; `--foresee` needs `--lstm` today).
+
+**Clipping, asked by Allen (2026-12-27): is it on, should it be tighter?** On: ratio clip .2, gradient norm .5. It touches 7 to 12% of the decisions. What sets the step is the learning rate, which follows a KL of .01 (measured .008 to .012, rate .00045 to .0012): a tighter clip would mostly be answered with a higher rate. Looser (KL .02, .04) was worse in D84, on an older recipe; tighter was never tried.
