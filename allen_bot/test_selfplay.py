@@ -14,20 +14,22 @@ from allen_bot.test_menu import _env
 from allen_bot.test_submission_inputs import _map_state
 
 
-def _net(env, menu, seed=3):
+def _net(env, menu, seed=3, lstm=0):
     torch.manual_seed(seed)
-    net = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=menu)
+    net = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=menu, lstm=lstm)
     with torch.no_grad():
+        if lstm:
+            net.actor_enc.core.out.weight.normal_(0, 0.5)  # a memory that matters
         for h in net.actor_heads:
             h.weight.mul_(150.0)
     return net
 
 
-@pytest.mark.parametrize("menu", [True, False])
-def test_the_opponent_presses_what_the_match_bot_would(monkeypatch, menu):
+@pytest.mark.parametrize("menu,lstm", [(True, 0), (False, 0), (True, 32)])
+def test_the_opponent_presses_what_the_match_bot_would(monkeypatch, menu, lstm):
     monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
     env = _env()
-    net = _net(env, menu)
+    net = _net(env, menu, lstm=lstm)
     with tempfile.TemporaryDirectory() as td:
         pt, npz = Path(td) / "a.pt", Path(td) / "a.npz"
         torch.save(net.state_dict(), pt)

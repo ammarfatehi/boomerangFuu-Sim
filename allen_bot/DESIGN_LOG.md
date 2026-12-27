@@ -2718,3 +2718,16 @@ Three fresh seeds (214 to 216), 20M each, exam bots, 480 rounds per opponent and
 ### D165, second recording (written before it runs)
 The advice did carry over to nets that were not in the recordings (+.076), which this skill did not. So: more of it. `tc2.sh`: FS_s4 against eight more nets of four recipes (FS_s5, HS_s4 to s6, KC_s6, KC_s1y, KC_s3y, KL_s4), no scripts, because a copy also copies their dice. KC_s2x, KC_s5 and FS_s6 stay out for testing.
 **Bar:** on held-out games the order within a moment improves from .27 to .32 or more, and in real rounds against KC_s2x, KC_s5 and FS_s6 the new advice gains more than .05 over none, 95% interval above 0. If it does: exam, then teach it to the net itself. If the order does not improve with three times the moments, moments are not what is missing, and I look at what the inputs do not show.
+
+## D160, result (2026-12-27): half the step size (target KL .005) does not help
+| exam | s4 | s5 | s6 | mean |
+|---|---|---|---|---|
+| KL .005 | .506 | .510 | .547 | .521 |
+| KC, KL .01 | .598 | .522 | .456 | .525 |
+Not above on average, ahead in 1 of 3: out. It is not just slower either: in the last quarter of the run its training win rate climbs as little as the control's (+.008 / +.014 against +.013 / +.011). Both plateau against the same opponents.
+
+## D169 (2026-12-27): nets with a memory can be opponents
+The pool refused nets with an LSTM, so nets of the current recipe could neither be practised against nor be their own past selves. `snapshot.py` now keeps a memory per net and seat and clears it at a new round. Checked against the match bot: 5,851 decisions, 0 different; pools without such nets run the same code as before.
+
+### D161, the training test (written before it runs)
+FM_s4 to s6 = FS_s4 to s6 + `--foresee-more` (does he / do I hold a disc in half a second, does the slash I make now kill), same seeds, 20M (`fmq.sh`). **Bar:** in if ahead of FS in at least 2 of 3 and by .02 or more on average (FS: .682, .600, .616 = .633).
