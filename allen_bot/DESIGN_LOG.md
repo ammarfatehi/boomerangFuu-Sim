@@ -2549,3 +2549,13 @@ The critic has had the truth since D32 and explains .90 to .94 of the returns (i
 - *It took:* fitted as above on its own games, a linear layer on the hidden layer of FS guesses his slash and dash at least 25% better than on that of LS.
 - *In:* field mean at least .03 above LS, ahead in two of three seeds, and at least .598 (KC + .03). *Out:* mean not above LS, or ahead in at most one.
 - *It took* but out: knowing what he will do is not what limits us, as D97 said.
+
+**Result (field, 480 rounds a cell): in, by a hair.**
+| | s1 | s2 | s3 | mean | against Self-play A |
+|---|---|---|---|---|---|
+| KC (plain) | .610 | .484 | .609 | .568 | .41 |
+| LS (LSTM) | .612 | .513 | .559 | .561 | .36 |
+| FS (LSTM + questions) | .591 | .596 | .609 | **.599** | .43 |
+- All three parts of the bar are met: +.037 over LS, ahead in two of three, .599 against .598. But against KC the whole gain is seed 2 (-.019, +.112, .000). Three seeds cannot tell "better" from "seed 2 went badly for KC and LS".
+
+**So a second round, bar before any result** (`confirmq.sh`): FS and KC on fresh seeds 214 to 216, same field rounds. *Confirmed* (becomes the recipe): on the new three alone FS is ahead in at least two and its mean is at least .02 higher. Anything else: not confirmed, stays off.
