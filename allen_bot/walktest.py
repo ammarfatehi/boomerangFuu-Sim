@@ -3,11 +3,12 @@ Random moments of running duels. For up to 1.5 s he walks to one place along a r
 only its walking is replaced. Then he plays on by himself. Rated 2.5 s after the moment, or by who won if the round is over. Every try has fresh dice for both
 bots, and the opponent draws its moves ("past:"): D170 showed that a fixed opponent makes chance look like insight.
 
-  python -m allen_bot.walktest collect OUT.npz NET.pt SCORER.pt.moment OPP SEED SECONDS     python -m allen_bot.walktest show OUT.npz...
+  python -m allen_bot.walktest collect OUT.npz NET.pt SCORER.pt.moment OPP SEED SECONDS     python -m allen_bot.walktest show|known OUT.npz...
 Needs BFU_SERIAL=1 (os.fork). Limits: gates and boxes are not in the route, a hole counts as cover."""
 from __future__ import annotations
 
 import os
+import re
 import sys
 import time
 
@@ -21,6 +22,7 @@ from allen_bot.trymoves import OWN, Duels
 PLACES = ("own play", "enemy", "my disc", "center", "switch", "cover", "clear shot", "far from the enemy", "random place", "push him to water", "no water behind me")
 TRIES, WALKED, RATED = 4, 45, int(os.environ.get("RATED", 75))  # RATED=600: 20 s, so nearly every round is played to its end
 USE = [PLACES.index(p) for p in os.environ.get("USE", ",".join(PLACES)).split(",")]  # own play has to be the first
+OPP = {121: "KC_s5", 122: "KC_s6", 123: "KC_s2x", 124: "KC_s1y", 125: "KC_s3y", 126: "d73", 127: "KL_s4", 131: "KC_s5", 132: "KC_s2x", 133: "KC_s1y", 134: "d73", 135: "KC_s5", 136: "KC_s2x", 137: "KC_s1y"}  # the seeds of wt.sh, we.sh, we2.sh
 SLASH0 = int(np.nonzero(KIND == SLASH)[0][0])
 HEAD = np.stack([np.cos(np.arange(16) * np.pi / 8), np.sin(np.arange(16) * np.pi / 8)], -1)
 
@@ -140,6 +142,37 @@ def show(files):
     for name, t in (("own play", w[:, 0]),): print("noise: the halves of", name, "agree %.2f" % np.corrcoef(t[:, ::2].mean(1), t[:, 1::2].mean(1))[0, 1])
 
 
+
+def known(files):
+    """Can a small net tell which place is best from what the bot sees? Taught on the short ratings (75 ticks), tried on an opponent it was never taught on (his files are all left out),
+    and there also on the rounds played to the end. The random place is left out: nothing in the inputs says where it is."""
+    from torch import nn
+    torch.set_num_threads(4); D = [dict(np.load(f)) for f in files]; who = np.concatenate([np.full(len(d["k"]), int(re.search(r"(\d+)\.npz", f)[1])) for f, d in zip(files, D)]); who = np.array([OPP.get(w, w) for w in who]); long = np.concatenate([np.full(len(d["k"]), "over" in d) for d in D])
+    K = [k for k in range(1, len(PLACES)) if PLACES[k] != "random place"]; pad = lambda v, x: np.concatenate([v, np.full((len(v), len(PLACES) - v.shape[1], *v.shape[2:]), x, v.dtype)], 1)
+    w, ok, left = (np.concatenate([pad(d[n], x) for d in D]) for n, x in (("win", np.nan), ("ok", 0), ("left", 99))); ok = (ok > .5) & np.isfinite(w[:, :, 0]); X = np.concatenate([np.concatenate([d["x"], d["h"], np.eye(6)[d["arena"].astype(int) % 6]], 1) for d in D]); X = np.concatenate([X, ok[:, K], np.minimum(left[:, K], 30) / 10], 1).astype(np.float32)
+    y = (w.mean(2) - w[:, :1].mean(2))[:, K]; ok = ok[:, K]; y = np.where(ok, y, 0).astype(np.float32); P = np.zeros_like(y); ci = lambda v: 1.96 * v.std(ddof=1) / max(len(v), 2) ** .5 if len(v) > 5 else np.nan
+    for o in np.unique(who):
+        te, tr = who == o, np.nonzero((who != o) & ~long)[0]; mu, sd = X[tr].mean(0), X[tr].std(0) + 1e-2; Z, Y, M = torch.from_numpy(((X - mu) / sd).clip(-5, 5)), torch.from_numpy(y), torch.from_numpy(ok.astype(np.float32)); rest = np.unique(who[tr])
+        for seed in range(6):
+            torch.manual_seed(seed); va = torch.from_numpy(tr[who[tr] == rest[seed % len(rest)]]); t = tr[who[tr] != rest[seed % len(rest)]]; q = nn.Sequential(nn.Dropout(.2), nn.Linear(X.shape[1], 96), nn.ReLU(), nn.Dropout(.3), nn.Linear(96, len(K))); opt = torch.optim.AdamW(q.parameters(), 5e-4, weight_decay=.1); top, bad = (9., None), 0
+            loss = lambda i: (((q(Z[i]) - Y[i]) ** 2) * M[i]).sum() / M[i].sum()
+            for ep in range(40):
+                q.train(); pe = torch.from_numpy(np.random.default_rng(100 * seed + ep).permutation(t))
+                for j in range(0, len(pe), 128): opt.zero_grad(); loss(pe[j:j + 128]).backward(); opt.step()
+                q.eval()
+                with torch.no_grad(): l = float(loss(va))
+                if l < top[0]: top, bad = (l, {k: v.clone() for k, v in q.state_dict().items()}), 0
+                elif (bad := bad + 1) > 6: break
+            q.load_state_dict(top[1]); q.eval()
+            with torch.no_grad(): P[te] += q(Z[torch.from_numpy(np.nonzero(te)[0])]).numpy() / 6
+    P = np.where(ok, P, -9); b, i = P.argmax(1), np.arange(len(P)); g, s = y[i, b], P[i, b]
+    for name, m in (("short ratings", ~long), ("played to the end", long)):
+        if not m.any(): continue
+        print(f"{name}: {m.sum()} moments; guess and truth over all places: correlation {np.corrcoef(P[m][ok[m]], y[m][ok[m]])[0, 1]:.2f}"); r = np.argsort(-s[m])
+        for z in (.05, .1, .2, .4, 1.): u = np.nonzero(m)[0][r[:int(z * len(r))]]; print(f"   walks to the guessed best place in the surest {z:.0%}: {g[u].mean():+.3f} +- {ci(g[u]):.3f} each")
+        u = m & (s > 0); print(f"   whenever the guess is above 0 ({u.sum() / m.sum():.0%}): {g[u].mean():+.3f} +- {ci(g[u]):.3f}; by opponent " + ", ".join(f"{o}: {g[u & (who == o)].mean():+.2f}" for o in np.unique(who[u])))
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
-    show(a[1:]) if a[0] == "show" else collect(*a[1:5], int(a[5]), float(a[6]))
+    show(a[1:]) if a[0] == "show" else known(a[1:]) if a[0] == "known" else collect(*a[1:5], int(a[5]), float(a[6]))
