@@ -2852,3 +2852,17 @@ Against the simulator (each direction really dashed in a copy, position 16 ticks
 
 - Blanking either makes no difference that can be measured, so size is not the limit: he hardly uses the pictures. The rays, the route and his position stayed visible. This is one net.
 - So plain numbers about what a move leads to should help more than a larger picture (ANALYSIS, medium confidence).
+
+**D175, the input is built** (`--dash-ahead`, 42 numbers; actor only). A quicker look-ahead (`quick`, 21 to 25 ms for 96 matches, the slow one 190 to 240): 85% (six maps) and 86% (Rooms) within 1 unit in play against 87% for the slow one. With nobody near, against the simulator: 98% within 1 on Rooms, Enclosed and Temple (`test_dashahead.py`).
+Per dash direction: how far, stops at the shore, meets a wall, meets the enemy, ends in water. Then: if we clash halfway, how far is the water behind me, behind him. The match bot and training get the same numbers. Training is about 1.3 times slower.
+Runs DI_s4 to s6 in `~/src/bfu-dq` = the controls' own code plus this patch only: with the flag off, 30,720 decisions of training end in exactly the same weights. Bar as written above.
+
+**D161, end:** FM (more guesses) .644 .594 .619 = .619 against FS .633. Out.
+
+**D172, second measurement** (2,362 moments on six maps, 2,173 in Rooms). It was meant to be played to the end, but `RATED` was not read by that version, so it is 2.5 s again: the first result holds on new moments (best place by half the tries +.077 +- .010 and +.120 +- .010 over own play; bar .03). No single place is good on average (-.044 to +.043), the choice is what pays. Whether it only delays losses is still open: `we2.sh`, 20 s, prints how many rounds were played out.
+
+## D176 (2026-12-27): a much bigger net, distil later (Allen: "We could do a bigger model for now that takes long time")
+**Known:** D105 a wider net (trunk 2 x 512) missed its bar, .469 / .448 against .505 / .491; but 15M from a teacher, no memory, old inputs, no normalisation. D116/D122: normalisation alone +.030, on its bar.
+**Test:** BG_s4 to s6 = FS with trunk 3 x 1024, entity encoders 128, self encoder 256, normalisation in the trunk, memory 512: actor 7.96M weights against .93M. Same seeds, 20M (`bigq.sh`, alternating with DI). About 1.8 times slower to train. The match bot plays the same moves, median under 1 ms a tick, file 32 MB, so distilling is not needed for speed.
+**Bar:** in if ahead of FS (.682 .600 .616 = .633) in at least 2 of 3 and by .02 on average. In: train on to 60M, and one run with normalisation at the old size to see which of the two did it. Not in, but practice wins still climbing over the last 5M more than FS's did: one seed on to 60M before closing it (bigger nets may just need longer).
+**Doubt, written down before:** the practice opponents may be used up (D132, D171); then a bigger net learns the same tricks better and the exam does not move.
