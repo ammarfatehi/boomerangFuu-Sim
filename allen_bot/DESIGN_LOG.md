@@ -2738,3 +2738,25 @@ FM_s4 to s6 = FS_s4 to s6 + `--foresee-more` (does he / do I hold a disc in half
 **3. A pull starts from nothing:** its force is zero for the first .2 s and needs 4 s to the full. Breaking off and starting again loses all of it.
 **Test at every distance** (`holdtest.py`): own play / throw now / charge .5 s, 1 s / charge 1 s but on danger (scorer: over 30% to die within 1 s) dash and lose the disc, dash and keep it, or throw; 6 fresh rounds each.
 **Bar, before the run:** charging is worth teaching if moments found with half of the rounds win .1 or more over the better of own play and throwing now in the other half, 95% interval above 0, and they are at least 3% of the moments. The way out matters if "keep the disc" beats "disc flies off" with its 95% interval above 0.
+
+### D170, result: with a way out charging pays in about 1 of 12 moments
+First run (422 moments): the scorer's danger signal broke off 1% of the charges although 43% never got to the throw. It learned from games in which nobody charges, so it does not see that he stands still. **A scorer is blind in situations its games never had.** Replaced by a plain rule: enemy disc or body there within .35 s at its closing speed, or enemy nearer than 3. Second run (301 moments; FS_s4 against Mick, aimed thrower, D73, KC_s5, KC_s6, KC_s2x; `out/ht` on the Mac):
+
+| won, against his own play (.81) | throw now | charge .5 s | charge 1 s | 1 s, danger: dash, disc flies off (menu before) | 1 s, danger: dash, keeps it (now) |
+|---|---|---|---|---|---|
+| all | -.137 | -.313 | -.421 | -.197 | **-.120** +- .039 |
+| plan ended by death or loss | | 25% | 40% | 0% | 0% |
+
+- **The way out is what a charge lacked:** +.300 +- .049 for 1 s; keeping the disc over losing it +.076 +- .039. Passes.
+- **Good moments** (chosen with half of the rounds, checked with the other half, over the better of own play and throwing now): 8% of the moments, **+.21 +- .10** (without a way out 4%, +.15 +- .13). Passes.
+- Not tied to distance: 19% of the good ones are over 12 away, and on average a charge is no better there (-.20).
+- Earlier claim corrected: "charging near an enemy is bad, no recognisable good moments" was measured without a way out.
+- **So why was it unlearned?** On average a charge costs .12 even when done well, and far more with a poor aim and no way out. PPO sees the average first and has stopped trying by 1M decisions, long before he can tell the 1 in 12.
+
+### D165, second recording, result: more moments sharpen the ratings, the advice wins no more
+6,623 new moments (12,101 in all): order within a moment .30 (from .27; bar .32: **missed**), his pick on unseen games +.032 +- .008 over his own play (from +.005 +- .014), still rising with data.
+Real rounds, 4 new seeds: KC_s2x and KC_s5: no advice .750, old advice x32 .806, new x32 .780, new x64 .791. Bar (more than .05): **missed**; still above none.
+FS_s4 against FS_s6 without advice: only 61 rounds ended in 256 matches of 40 s; with advice x64 381. Two nets of the recipe wait for each other. Win shares there say little, because only short rounds are counted.
+
+### D166, more moments: no case for a walk to the disc yet
+251 unarmed moments with a disc lying elsewhere than the enemy: walking to it .043 +- .045 better than at the enemy, .010 +- .042 than own play (was +.145 on 25). Limit: a walk is forced for .13 s only. Unarmed moments are rated about 0, armed ones next to a lying disc +.65.

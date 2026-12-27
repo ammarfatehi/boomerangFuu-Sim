@@ -1,6 +1,7 @@
 """D170: when is charging right, at any distance, and does it need a way out? (Allen: "surely there's advantageous situations?")
 Random moments of running duels in which he could charge. From each: his own play / throw now / charge .5 s or 1 s and throw, come what may /
-charge up to 1 s, but as soon as the scorer sees danger: dash away, which throws the disc (our menu today) or calls the charge off and keeps it
+charge up to 1 s, but as soon as there is danger (an enemy disc or body that reaches him within .35 s at the speed it is closing in, or an
+enemy nearer than 3): dash away, which throws the disc (our menu today) or calls the charge off and keeps it
 (the real game, env.dash_cancel). Aim of the throw and direction of the dash: what his own net likes best then. Played out in fresh rounds.
 
   python -m allen_bot.holdtest run OUT.npz NET.pt SCORER.pt.moment OPP SEED SECONDS     python -m allen_bot.holdtest show OUT.npz...
@@ -14,12 +15,12 @@ import time
 import numpy as np
 import torch
 
-from allen_bot.features import OPP_SLICE_START as O
+from allen_bot.features import DISC_FEAT_DIM as W, DISC_SLICE_START as D, OPP_SLICE_START as O
 from allen_bot.menu import DASH, KIND, THROW
 from allen_bot.trymoves import OWN, _C, Duels
 
-WAYS = ("own play", "throw now", "charge .5 s", "charge 1 s", "charge 1 s, danger: dash, disc flies off", "charge 1 s, danger: dash, keep the disc", "charge 1 s, danger: throw")
-ROUNDS, STEPS, DANGER = 6, 240, .3  # 8 s, not over = half; chance to die within 1 s
+WAYS = ("own play", "throw now", "charge .5 s", "charge 1 s", "charge 1 s, danger: dash, disc flies off", "charge 1 s, danger: dash, keep the disc", "charge .5 s, danger: dash, keep the disc")
+ROUNDS, STEPS, SOON, NEAR = 6, 240, .35, 3.  # 8 s, not over = half
 
 
 def best(L, kind):
@@ -28,14 +29,15 @@ def best(L, kind):
 
 def go(d, L, way, ok, seed):
     """-> share won (N,), how his plan ended (N,): 0 not at all, 1 thrown as planned, 2 broken off, 3 dead or round over before"""
-    torch.manual_seed(seed); N = d.N; end = np.where(ok, np.nan, 0.); on = ok & (way > 0); how = np.zeros(N); d.env.dash_cancel = way == 5; n = (0, 0, 15, 30, 30, 30, 30)[way]
+    torch.manual_seed(seed); N = d.N; was = gaps(d); end = np.where(ok, np.nan, 0.); on = ok & (way > 0); how = np.zeros(N); d.env.dash_cancel = way >= 5; n = (0, 0, 15, 30, 30, 30, 15)[way]
     for t in range(STEPS):
-        f = np.full(N, OWN)
+        f = np.full(N, OWN); now = gaps(d)
         if on.any():
             aim, can = best(L, THROW); x = L[0].numpy(); lost = on & ~can; on &= can; how[lost] = 3
-            danger = on & (way >= 4) & (t > 0) & (torch.sigmoid(d.scores(False))[:, 1].numpy() > DANGER)
-            dash, free = best(L, DASH); run = danger & ((way == 6) | free); f[on] = _C; f[run] = aim[run] if way == 6 else dash[run]; how[run] = 2; on &= ~run
+            danger = on & (way >= 4) & (((now < 90) & (was < 90) & ((was - now) * 30 * SOON > now)).any(1) | (now[:, -1] < NEAR))
+            dash, free = best(L, DASH); run = danger & free; f[on] = _C; f[run] = dash[run]; how[run] = 2; on &= ~run
             if t == n: f[on] = aim[on]; how[on] = 1; on[:] = False
+        was = now
         for e, w in d.step(L, f):
             if np.isnan(end[e]):
                 end[e] = w
@@ -45,15 +47,15 @@ def go(d, L, way, ok, seed):
     return np.where(np.isnan(end), .5, end), how
 
 
-class Duel(Duels):
-    @torch.no_grad()
-    def scores(self, _):
-        from allen_bot.movescore import sees
-        return self.s(torch.cat([sees(self.o), self.hid["h"]], -1))[0]
+def gaps(d):
+    """(N, 2): distance to the nearest disc in the air that is not mine, and to the nearest enemy. 99 = none"""
+    wh = np.stack([np.asarray(i["size"], np.float32) for i in d.env.arena_infos])[np.asarray(d.env.get_arena_indices())]; o = d.o.numpy()
+    q = o[:, D:D + 12 * W].reshape(d.N, 12, W); g = np.where((q[..., 6] > .5) & (q[..., 7] < .5), np.hypot(*(q[..., :2] * wh[:, None]).transpose(2, 0, 1)), 99.).min(1)
+    return np.stack([g, np.where(o[:, O + 4] > .5, np.hypot(*(o[:, O:O + 2] * wh).T), 99.)], 1)
 
 
 def run(out, net, scorer, opp, seed, secs, N=64):
-    d = Duel(net, scorer, opp, N, seed); t0 = time.time(); R = {k: [] for k in ("win", "how", "dist", "x", "foe_armed", "foe_stun")}; n = 0
+    d = Duels(net, scorer, opp, N, seed); t0 = time.time(); R = {k: [] for k in ("win", "how", "dist", "x", "foe_armed", "foe_stun")}; n = 0
     size = np.stack([np.asarray(i["size"], np.float32) for i in d.env.arena_infos])
     from allen_bot.movescore import sees
     while time.time() - t0 < secs:
@@ -73,7 +75,7 @@ def run(out, net, scorer, opp, seed, secs, N=64):
                 os.close(rd); assert os.waitpid(pid, 0)[1] == 0 and len(b) == 16 * N, "a copy failed"; res.append(np.frombuffer(b).reshape(2, N))
         x = np.stack(res).reshape(len(WAYS), ROUNDS, 2, N)[..., ok]; n += 1
         R["win"].append(x[:, :, 0].transpose(2, 0, 1)); R["how"].append(x[:, :, 1].transpose(2, 0, 1)); R["x"].append(sees(d.o).numpy()[ok])
-        R["dist"].append(np.hypot(*(o[:, O:O + 2] * size[np.asarray(d.env.get_arena_indices())]).T)[ok]); R["foe_armed"].append(o[ok, O + 6]); R["foe_stun"].append(o[ok, O + 12])
+        R["dist"].append(np.hypot(*(o[:, O:O + 2] * size[np.asarray(d.env.get_arena_indices())]).T)[ok]); R["foe_armed"].append(o[ok, O + 7]); R["foe_stun"].append(o[ok, O + 12])
         np.savez(out + ".tmp.npz", **{k: np.concatenate(v) for k, v in R.items()}); os.replace(out + ".tmp.npz", out)
         if n == 1: print(f"{opp[-26:]}: first {ok.sum()} moments after {time.time() - t0:.0f} s", flush=True)
     print(f"{opp[-26:]} seed {seed}: {sum(map(len, R['dist']))} moments, {time.time() - t0:.0f} s", flush=True)
