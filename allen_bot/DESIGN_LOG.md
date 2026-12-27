@@ -2771,3 +2771,21 @@ PC_s4, PC_s5 after 4M steps, floor off for the last 1M (`chargeworth.py`, `holdu
 **Reading:** the floor starts charges at random moments, 11 of 12 of which are bad, so "let go now" is the right average lesson, 30 times a second. Keeping the start alive does not help if he cannot tell which moment he is in.
 **Next question, before any more training: can the good moments be recognised from his inputs at all?** `holdtest.py collect`: own play / throw now / charge 1 s / .5 s with the way out, 4 tries each, rated 2.5 s later, FS_s4 against seven nets, 25 minutes on 7 cores; `known`: a small net guesses the gain, held-out games.
 **Bar, before the result:** the 5% of moments it likes best gain .05 or more (scale 0 to 1) over his own play, 95% interval above 0. Then he gets taught those moments (supervised, a start net). If not, and more data does not raise the correlation, charging is dropped for good.
+
+### D170, result: charging is dropped; most of its good moments came from an enemy that always reacts the same way
+**Recognisable?** 3,566 moments: halves of the tries agree .77, but a net guesses the gain of unseen games with correlation .06 / .14 / .18 (a quarter / half / all of the data). Its favourite 5%: 1 s -.023 +- .042, .5 s +.039 +- .041 (scale 0 to 1). **Bar missed.** The correlation still rises, so by the bar's text more data would have been next, but first a check of the test itself:
+**A saved net in the pool always takes its likeliest move**, so in every try of one moment it reacts identically. With `DRAWS=1` the opponent draws its moves, with fresh dice in every try (KC_s2x, KC_s1y, KC_s3y, same seeds, 230 s each):
+
+| | moments | halves agree | look .3 better in one half | really (other half) |
+|---|---|---|---|---|
+| likeliest move | 399 | .68 / .71 | 8% / 9% | +.35 / +.42 +- .09 |
+| draws its moves | 395 | .32 / .28 | 4% / 4% | +.16 +- .14 / +.11 +- .16 |
+
+(charge 1 s / .5 s with the way out)
+- So the "1 in 12 moments, +.21" of `holdtest.py run` is mostly foresight of one fixed reaction. What is left is rarer, smaller and not clearly there. **Charging gets no more training time.** The way out (a dash keeps the disc) stays: it is how the game works.
+- **The same doubt falls on D163, D164 and D167** (best-rated moves, best plans, recall right in 13%): all measured with opponents of this kind or with scripts whose dice a copy also copies. Their gains are upper limits.
+
+## D171 (2026-12-27): do our nets learn tricks against opponents that always react the same way?
+Four of the seven practice opponents (ns_s2, hot_s1, mid_s1, d73) are saved nets that always play their likeliest move, and Mick and Juker are close to fixed rules. ANALYSIS, medium confidence: against such an enemy exact timing tricks pay that work on nobody else, which would fit what we keep seeing (D132, D141, D168: gains against the practice pool that the exam does not show). Never tested; league and past selves (D142, D156) drew their moves but changed the opponents too.
+**Test A, training:** DR_s4 to s6 = FS_s4 to s6 with those four drawing their moves (`past:`), nothing else changed, 20M, same seeds (`drq.sh`). **Bar:** in if ahead of FS in at least 2 of 3 and by .02 or more on average (FS .682, .600, .616 = .633).
+**Test B, ratings:** the second recording of D165 again (same eight nets, same time), but drawing their moves (`tc3.sh`). **Bar:** taught on these alone, the order within a moment on unseen games is above what the same number of moments from the fixed ones gives, and the advice in real rounds gains more than the old one's (KC_s2x and KC_s5, drawing and not).

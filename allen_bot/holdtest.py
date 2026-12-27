@@ -30,7 +30,7 @@ def best(L, kind):
 
 def go(d, L, way, ok, seed, steps=STEPS, rate=False):
     """-> share won (N,), how his plan ended (N,): 0 not at all, 1 thrown as planned, 2 broken off, 3 dead or round over before"""
-    torch.manual_seed(seed); N = d.N; was = gaps(d); end = np.where(ok, np.nan, 0.); on = ok & (way > 0); how = np.zeros(N); d.env.dash_cancel = way >= 5; n = (0, 0, 15, 30, 30, 30, 15)[way]
+    torch.manual_seed(seed); d.env.pool.rng = np.random.default_rng(seed + 5); N = d.N; was = gaps(d); end = np.where(ok, np.nan, 0.); on = ok & (way > 0); how = np.zeros(N); d.env.dash_cancel = way >= 5; n = (0, 0, 15, 30, 30, 30, 15)[way]
     for t in range(steps):
         f = np.full(N, OWN); now = gaps(d)
         if on.any():
@@ -62,7 +62,9 @@ RATED, TRIES = (0, 1, 5, 6), 4
 def collect(out, net, scorer, opp, seed, secs, N=64):
     """Many moments, cheaply: own play, throw now, charge 1 s / .5 s with the way out, rated 2.5 s later instead of played out. With what the net saw."""
     from allen_bot.movescore import sees
-    d = Duels(net, scorer, opp, N, seed); t0 = time.time(); R = {k: [] for k in ("x", "h", "win", "env", "k")}; n = 0
+    d = Duels(net, scorer, opp, N, seed); t0 = time.time()
+    if os.environ.get("DRAWS"): d.env.pool.nets[-1].draws = True  # the opponent draws its moves instead of always taking the likeliest, with fresh dice in every try
+    R = {k: [] for k in ("x", "h", "win", "env", "k")}; n = 0
     while time.time() - t0 < secs:
         for _ in range(40): d.step(d.think())
         L = d.think(); ok = (L[0].numpy()[:, _C] > -1e6) & best(L, THROW)[1] & d.env.alive[:, 0] & (d.o[:, O + 4].numpy() > .5); x, h, res = sees(d.o).numpy(), d.hid["h"].numpy().copy(), []
