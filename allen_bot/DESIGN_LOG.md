@@ -2968,10 +2968,23 @@ Old `--goals` nets no longer load (72 inputs instead of 45). Not built yet: the 
 
 ## D183 (2026-12-27): the move rater sits the exam (Allen: "something like the move rater, why aren't we using that?")
 **Why not used until now:** D165 passed its first test (+.055 in rounds against practice bots and two unseen nets); the second recording then missed a bar of +.05 (+.03 to +.056), and my plan said "exam only if it passes". So it never sat the exam. That was my rule, not a result against it.
-**My comparisons were unfair too:** DI_s4 .600 and SE_s4 .604 were called "behind" against FS_s4 .682, the luckiest of six runs of the same recipe (.591 .596 .609 .682 .600 .616, mean .616, spread .034). Both are normal scores. New runs are compared with .616; one run decides nothing; three against six can show about .05.
+**My comparisons were unfair too:** DI_s4 .600 and SE_s4 .604 were called "behind" against FS_s4 .682, the best of six runs of the same recipe (.591 .596 .609 .682 .600 .616, mean .616, spread .034). Both are normal scores. New runs are compared with .616; one run decides nothing; three against six can show about .05.
 **Test** (`raterbot.py`, numpy, same as the torch rater to 1e-6; advice x0 plays exactly like the plain bot): FS_s4 plain, with the first ratings x32, with the second x32; Ammar, Chiraag, Self-play A, 480 rounds each, new round seeds (9900000).
 **Bar, before the result:** the first ratings x32 win .03 more on average, 95% interval above 0. The rater reads the memory of FS_s4, so it advises only this net. If it passes: teach the main net to rate moves itself. If not: see against whom it loses.
 
 ## D184 (2026-12-27): one checklist for all of Allen's ideas (Allen: "that doesn't mean I don't want to finish up the previous ideas too")
 D181's list covered one design. `IDEAS.md` now has every idea from his messages with status, proof and next step; `ideas.py` checks it, `ideas.py new` shows messages not gone through, and `preflight.py` refuses a run over 3M steps that does not say which row it tests.
 Forgotten until this list: auto router with a memory, auto router trained across several bots, the judge taught on saved matches, off-policy base then imitation then league, 3 to 6 player rounds, the order of drills.
+
+### D183, result: the advice makes him worse in the exam; he dies to the map
+| won, 480 rounds each | Ammar | Chiraag | Self-play A | mean | deaths by map (zone, sudden death, water, cliff, squished) of 1,440 |
+|---|---|---|---|---|---|
+| FS_s4 | .88 | .69 | .46 | **.674** | 54 |
+| + first ratings x32 | .78 | .66 | .41 | .615 | 94 |
+| + second ratings x32 | .71 | .68 | .46 | .619 | 113 |
+Bar (+.03) missed by far: -.059 and -.055, each about +-.035.
+- **Checked:** the rater's own inputs (`movescore.sees`) leave out columns 770 to 787 (out of bounds, sudden death), the map pictures and the route. It only has the 16 rays and what the main net's memory happens to carry. Out-of-bounds deaths against Ammar: 1 -> 13 -> 26.
+- **ANALYSIS, medium confidence:** the 40 and 59 extra map deaths are .028 and .041 of the rounds, so half or more of the loss. The rest is unexplained (against Ammar also 42 -> 64 -> 72 slash deaths).
+- The practice check hid it: `ratefit.py play` counts rounds that end within 40 s, by win share, never by cause of death.
+- FS_s4 scores .674 on new rounds too: it is a better net than its five siblings, not a lucky score.
+**Next:** record moments with every input, zone and map included, some of them during sudden death; same exam, and deaths by cause as a second bar.

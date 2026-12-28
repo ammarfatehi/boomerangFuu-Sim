@@ -22,7 +22,7 @@ Read up to: 2026-12-28T03:21
 | 9 | Prediction net of its own, never starts over, feeds main net and router | running | D178 | SE_s5, SE_s6; first run .604 is a normal score |
 | 10 | More things to predict (slash or throw kills, who holds a boomerang) as homework | out | D161 | level: .619 against .616 |
 | 11 | "How much risk am I in", "does a slash kill now" as nets | running | D178 | two of the 23 answers of row 9 |
-| 12 | Move rater: score every move, pick the best | running | D183 | exam with and without advice runs now; then teach it to the net |
+| 12 | Move rater: score every move, pick the best | open | D183 | first version lost .06 in the exam: it does not see the zone or the map. Record moments with all inputs and in sudden death, then the same exam |
 | 13 | Learn a base policy off-policy, then imitate it, then fine-tune in a league | open | D165 | after row 12: train a fresh net on the rater's scores |
 | 14 | Where would a dash end, asked before dashing | running | D175 | DI_s5, DI_s6; first run .600 is a normal score |
 | 15 | Teach pushing the enemy into water and not being pushed | open | D174 | input "who falls if we clash" is in row 14; then the places "water behind him / not behind me" in row 5 |
