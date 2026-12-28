@@ -54,7 +54,7 @@ from allen_bot.features import (
 )
 from allen_bot.memory import MEM_W, split_memory
 from allen_bot.goals import N_GOALS, block as block_goals
-from allen_bot.menu import CHARGE_I, GROUPS, MENU_NVEC, two_step, REL_W, block, holding, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
+from allen_bot.menu import CHARGE_I, GROUPS, MENU_NVEC, two_step, AIM_W, REL_W, aim_inputs, block, holding, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
 from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_ME, REC_OPP, REC_W, SEER_W, split_rec
 from allen_bot.privileged import (
     PRIV_DISC_DIM,
@@ -270,7 +270,7 @@ def ckpt_has_path(sd_or_path) -> bool:
         return False
     a = arch_from_state_dict(sd)
     base = a["self_w"] + 4 * a["emb"] + a["emb"] * (NEAR_OPP + NEAR_DISC) + GridEncoder().out_dim
-    base += REL_W * ckpt_has_rel(sd) + DASH_W * ckpt_has_dash(sd) + GOAL_W * ckpt_has_goals(sd) + SEER_W * ("actor_enc.seer.b0" in sd)
+    base += REL_W * ckpt_has_rel(sd) + AIM_W * ("actor_enc.aim_lock" in sd) + DASH_W * ckpt_has_dash(sd) + GOAL_W * ckpt_has_goals(sd) + SEER_W * ("actor_enc.seer.b0" in sd)
     return int(sd["actor_enc.trunk.0.weight"].shape[1]) in (base + 4, base + PATH_DIM)  # D61: 4 = zone-only D58/D60
 
 
@@ -316,6 +316,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "dash": prefix + "dash_ahead" in sd,
         "goals": prefix + "goals" in sd,
         "lock": prefix + "lock" in sd,
+        "aim": prefix + "aim_lock" in sd,
         "no_slash": prefix + "no_slash" in sd,
         "two_step": prefix + "two_step" in sd,
         "seer": int(sd[prefix + "seer.b0"].shape[0]) if prefix + "seer.b0" in sd else 0,
@@ -553,6 +554,8 @@ class ObsV2Encoder(EntityTrunk):
             x = torch.cat([x, obs[:, PATH_START:PATH_START + PATH_DIM]], dim=-1)
         if hasattr(self, "rel"):  # D140
             x = torch.cat([x, rel_inputs(obs)], dim=-1)
+        if hasattr(self, "aim_lock"):  # D197
+            x = torch.cat([x, aim_inputs(obs, torch)], dim=-1)
         if hasattr(self, "dash_ahead"):  # D175
             x = torch.cat([x, obs[:, TOTAL_FEAT_DIM_PATH + REC_W:TOTAL_FEAT_DIM_PATH + REC_W + DASH_W]], dim=-1)
         if hasattr(self, "goals"):  # D177
@@ -672,14 +675,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, router: bool = False, router_lstm: int = 0):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, aim: bool = False, router: bool = False, router_lstm: int = 0):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock)}
+        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock), "aim": bool(aim)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -725,6 +728,14 @@ class AllenPolicy(nn.Module):
             if not menu:
                 raise ValueError("--stick-lock needs --menu")
             self.actor_enc.register_buffer("lock", torch.tensor(1.0))
+        self.aim = bool(aim)
+        if aim:  # D197: only the aim that will happen is on offer while he cannot turn
+            if not menu:
+                raise ValueError("--aim-lock needs --menu")
+            self.actor_enc.register_buffer("aim_lock", torch.tensor(1.0))
+            old = self.actor_enc.trunk[0]
+            self.actor_enc.trunk[0] = new = layer(old.in_features + AIM_W, old.out_features)
+            new.__class__ = old.__class__
         self.two_step = bool(two_step)
         if two_step:  # D192
             if not menu:
@@ -971,7 +982,7 @@ class AllenPolicy(nn.Module):
         out = [head(h) for head in self.actor_heads]
         if self.menu:  # D140: only moves that can work now
             raw, n = out[0], MENU_NVEC[0]
-            out[0] = block(raw[:, :n], obs.float(), self.lock, self.no_slash)
+            out[0] = block(raw[:, :n], obs.float(), self.lock, self.no_slash, self.aim)
             if self.two_step:
                 out[0] = two_step(torch.cat([out[0], raw[:, n:]], -1), torch)
             if self.keep:

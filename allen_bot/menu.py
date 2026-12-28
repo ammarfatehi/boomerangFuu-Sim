@@ -135,19 +135,48 @@ def rel_inputs(f):
     return torch.cat([torch.stack(cols, -1), ((1 - fr) * rays[r, i] + fr * rays[r, (i + 1) % 16]).reshape(B, 32)], -1)
 
 
-def block_np(logits: np.ndarray, f: np.ndarray, lock: bool = False, no_slash: bool = False) -> np.ndarray:
+AIM_W = 3
+
+
+def aim_inputs(f, xp):
+    """D197 (Allen: "a flag ... so that the model knows whether the joystick changes throwing direction at all"): (B, 3): he cannot turn now; and then where a
+    throw or a slash goes, seen from the line to the enemy (cos, sin; 1, 0 = straight at him). All 0 while the stick aims."""
+    c, s = f[:, _O + 15], f[:, _O + 16]
+    c = xp.where((c == 0) & (s == 0), xp.ones_like(c), c)
+    x, y = _turn(f[:, 4], f[:, 5], c, s); w = stuck(f); w = w.astype(np.float32) if xp is np else w.to(f.dtype)
+    return xp.stack([w, w * x, w * y], -1)
+
+
+def open_moves(f, lock: bool, aim: bool, xp):
+    """(B, inputs) -> (B, 53): is this move open now. aim (D197): while he cannot turn (`stuck`, most of all the third of a second after a dash) a throw and a
+    slash go where he faces, whatever the aim. Then only the aim nearest to where he faces is open: the one that says what will happen."""
+    k = KIND if xp is np else xp.as_tensor(KIND, device=f.device)
+    ok = xp.stack(open_kinds(f, lock), -1)[:, k]
+    if not aim:
+        return ok
+    c, s = f[:, _O + 15], f[:, _O + 16]
+    c = xp.where((c == 0) & (s == 0), xp.ones_like(c), c)
+    x, y = _turn(f[:, 4], f[:, 5], c, s); face = xp.arctan2(y, x)[:, None]; free = ~stuck(f)[:, None]
+    for a, b in ((25, 33), (33, 51)):
+        ang = np.array([v for _, v in MOVES[a:b]], np.float32); ang = ang if xp is np else xp.as_tensor(ang, device=f.device)
+        off = xp.abs((face - ang + np.pi) % (2 * np.pi) - np.pi); near = off.argmin(-1)[:, None] == (np.arange(b - a) if xp is np else xp.arange(b - a, device=f.device))
+        ok[:, a:b] = ok[:, a:b] & (free | near)
+    return ok
+
+
+def block_np(logits: np.ndarray, f: np.ndarray, lock: bool = False, no_slash: bool = False, aim: bool = False) -> np.ndarray:
     """no_slash (D191): a specialist that never slashes, in training, as an opponent and in a match."""
     if NO_BLOCK:
         return logits
-    ok = np.stack(open_kinds(f, lock), -1)[:, KIND]
+    ok = open_moves(f, lock, aim, np)
     return np.where(ok & (KIND != SLASH) if no_slash else ok, logits, np.float32(-1e8))
 
 
-def block(logits, f, lock: bool = False, no_slash: bool = False):
+def block(logits, f, lock: bool = False, no_slash: bool = False, aim: bool = False):
     if NO_BLOCK:
         return logits
     import torch
-    ok = torch.stack(open_kinds(f, lock), -1)[:, torch.as_tensor(KIND, device=f.device)]
+    ok = open_moves(f, lock, aim, torch)
     if no_slash:
         ok = ok & torch.as_tensor(KIND != SLASH, device=f.device)
     return logits.masked_fill(~ok, -1e8)

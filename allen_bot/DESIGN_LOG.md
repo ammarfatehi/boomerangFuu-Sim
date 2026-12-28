@@ -3372,3 +3372,29 @@ With his dash on cooldown only a slash saves him (against the disc a parry): ful
 - A throw at an unarmed enemy within 4 kills 7 times as often as his own throws, and still misses 2 of 3; after a miss we are the one without a disc, and the rounds are not won more often.
 - The last 300 rounds of four rules and the practice part were stopped: none could reach the bar any more.
 - Next (Allen: "a feature that says that it's extremely safe to throw"): `throwwhen.py`, forced taps in such moments, and what the kills have in common (stunned, dash used, speed). **Bar for an input:** a group of moments the bot can recognise in which 70% or more of the throws kill, .1 a round or more often. Then a small fitted formula like `killsense.py`, for the throw.
+
+## D197 (2026-12-28): most of our throws and slashes cannot be aimed, and the menu hid it (Allen: "y isn't it 100% whenever they're unarmed and close?")
+**Cause.** From a dash until the next one is ready (about a third of a second after it ends) he cannot turn, and the disc leaves where he FACES, whatever the stick says. Checked in the simulator in open space, 24 throws a cell:
+aim 90 or 180 degrees off the facing: the throw is off by exactly that, 100% of the time, up to 12 ticks after the dash; right again at 18. Pointing a tick earlier or holding 3 ticks does not help. After a slash there is no such error, only a later throw.
+D179 closed the walks that do nothing then. The 18 throw aims and 8 slash directions stayed on offer, and `choices.py` printed "the same as another direction" without ever failing on it. Known for slashes since D151, called harmless in D180.
+
+**How much** (FS_s5, taps at an unarmed enemy forced on it, 1.5 to 4 away; `whymiss2.py`, not kept):
+| kills | aim works | aim dead (faces elsewhere) |
+|---|---|---|
+| Self-play A, within 3.2 (two runs together) | 71% (17 of 24) | 13% (3 of 23) |
+| Self-play A, 3.2 to 4 | 53% (n=32) | 22% (n=27) |
+| practice thrower, within 3.2 | 92% (33 of 36) | 44% (n=25) |
+| practice thrower, 3.2 to 4 | 57% (n=88) | 22% (n=23) |
+- So 4 is not too far on paper, and in play it is about even; within 3.2 it is good **if he can aim**. Small counts: +- .2 for Self-play A.
+- The net's own play: 92 to 100% of its throws and 80 to 94% of its slashes are made while it cannot turn, and 90 to 96% of those go more than 20 degrees off the aim it chose. The choice of aim was graded for something it did not decide: noise, as with the walks.
+
+**Fix** (`--aim-lock`; Allen: "a flag that makes it so that the model knows whether the joystick changes throwing direction at all ... i dont want that to cause the model to never throw in the direction we're facing"):
+1. While he cannot turn, one throw and one slash stay on offer: the aim nearest to where he faces, so the choice says what will happen. Never fewer than one, so throwing where he faces stays possible at every moment it was.
+2. Three inputs (`menu.aim_inputs`): he cannot turn now, and where a throw would go, seen from the line to the enemy. All 0 while the stick aims.
+3. `choices.py` (preflight) now fails when over 20% of the offered throws or slashes do the same as another direction.
+**Risk to watch:** without `--two-step` a throw loses 17 of its 18 entries in those moments, so a fresh net tries it less often then (1 of what is open, not 18). Counted in every trial: throws a round while he cannot turn. If it falls to nothing, use it with `--two-step`, where the kind is chosen first and the number of aims does not matter.
+**Test:** AL = K2 + `--aim-lock`, same seeds. First 3M: it must still throw while it cannot turn. Then 20M, seeds 4 to 6. **Bar:** +.02 over K2 on the exam mean and ahead in 2 of 3 seeds.
+
+**Checked in random play** (553 throws, six maps): nothing within 3 of him along the throw: after a dash 0 of 71 leave more than 34 degrees off the one aim on offer, with the stick free 2% of 64. With a wall within 3 where he faces, 86% come back off it at once: that is the wall, and he sees it. My first test counted those and failed.
+`choices.py`: slash directions that do the same as another 71% -> 3%, throw aims 35% -> 0%.
+**Why 18 aims and not any direction** (Allen: "why not just allow bot to choose the direction? is limiting choices better?"): the aims are counted from the line to the enemy, so "straight at him" is exact. The nets use 2 of the 18 for 94 to 98% of their throws, and a scripted thrower held to 16 directions was as strong (we win .35 against it, .32 when it aims freely; D110). Finer aim is not what we lack. Row 53 stays out.

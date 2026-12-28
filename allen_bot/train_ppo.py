@@ -584,6 +584,7 @@ def main() -> None:
     ap.add_argument("--foresee-more", action="store_true", help="D161: three more guesses: he / I hold a disc in half a second, and does the slash I make now kill")
     ap.add_argument("--lstm-context", type=int, default=112, help="D158: how many earlier decisions of the round the update runs the LSTM over (30 a second)")
     ap.add_argument("--true-inputs", action="store_true", help="D148: disarmed discs, slash cooldowns and disc predictions put right (inputfix.py)")
+    ap.add_argument("--aim-lock", action="store_true", help="D197, with --menu: while he cannot turn, only the throw and the slash that go where he faces are on offer")
     ap.add_argument("--stick-lock", action="store_true", help="D179, with --menu: no walks on offer while the stick does nothing (after a dash, in a slash, stunned)")
     ap.add_argument("--rel-inputs", action="store_true", help="D140: the main inputs once more, turned so that the enemy is straight ahead")
     ap.add_argument("--throw-toggle", action="store_true",
@@ -773,6 +774,9 @@ def main() -> None:
     if args.init and bool(arch.get("lock")) != args.stick_lock:
         raise SystemExit("--stick-lock: the --init net was trained the other way")
     arch["lock"] = args.stick_lock
+    if args.init and bool(arch.get("aim")) != args.aim_lock:
+        raise SystemExit("--aim-lock: the --init net was trained the other way")
+    arch["aim"] = args.aim_lock
     if args.init and bool(arch.get("ready")) != args.ready_inputs:
         raise SystemExit("--ready-inputs: the --init net was trained the other way")
     if args.ready_inputs and (args.no_history or not args.true_inputs):

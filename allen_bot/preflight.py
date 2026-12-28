@@ -325,7 +325,7 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
     bad += idea(train_args, say)
     if "--menu" in train_args:
         from allen_bot.choices import check
-        bad += check("--stick-lock" in train_args, "--goals" in train_args, say=say)
+        bad += check("--stick-lock" in train_args, "--aim-lock" in train_args, "--goals" in train_args, say=say)
     for b in bad:
         say("FAIL " + b)
     say("PREFLIGHT " + ("FAIL" if bad else "PASS"))

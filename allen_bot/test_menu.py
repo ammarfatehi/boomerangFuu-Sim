@@ -29,7 +29,7 @@ def test_the_match_bot_presses_the_same_buttons(monkeypatch, menu, rel, hold, da
     torch.manual_seed(3)
     env = _env(true_inputs=dash, dash_ahead=dash)  # D175
     env.menu = menu
-    net = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=rel, keep=hold, true=dash, dash=dash, two_step=two, no_slash=two, lock=two)
+    net = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=rel, keep=hold, true=dash, dash=dash, two_step=two, no_slash=two, lock=two, aim=two)
     with torch.no_grad():
         for h in net.actor_heads:
             h.weight.mul_(150.0)  # a fresh net is undecided; this one has opinions
@@ -265,3 +265,32 @@ def test_first_the_kind_then_the_direction():
     p = np.exp(z - z.max(1, keepdims=True)); p /= p.sum(1, keepdims=True); assert ((raw[:, :M.N_MOVES] < -1e6) == (z < -1e6)).all() and (p[z < -1e6] == 0).all()
     k = np.stack([p[:, a:b].sum(1) for a, b in G], 1); w = np.where(k > 0, np.exp(raw[:, M.N_MOVES:]), 0); assert np.allclose(k, w / w.sum(1, keepdims=True), atol=1e-5)
     x = torch.from_numpy(raw).requires_grad_(); torch.log_softmax(M.two_step(x, torch), -1)[:, 3].sum().backward(); assert torch.isfinite(x.grad).all()
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_the_aims_on_offer_are_where_the_disc_goes(seed):
+    """D197: after a dash he cannot turn for a third of a second, and a throw goes where he faces. Throws are played in the simulator; those with a wall within 3
+    of him along the throw do not count, the disc comes back off it at once. Half the matches choose from the aims on offer, half as before."""
+    from allen_bot.aimbot import N_DISC, V2_DISC_OFF, V2_DISC_W
+    rng = np.random.default_rng(seed); env = _env(true_inputs=True); off = {(s, a): [] for s in (False, True) for a in (False, True)}; calm = np.zeros(env.N, int); lim = np.arange(env.N) % 2 == 0
+    for t in range(1100):
+        f = np.array(env.learner_obs()); ok = M.open_moves(f, True, True, np); old = M.open_moves(f, True, False, np); st = np.asarray(M.stuck(f)); o = env.obs[:, 0].copy(); ai = env.get_arena_indices(); wh = env.arena_wh[ai]
+        w = M.aim_inputs(f, np); assert np.allclose(w, M.aim_inputs(torch.from_numpy(f), torch).numpy(), atol=1e-6) and np.array_equal(w[:, 0] > .5, st) and not w[~st].any()
+        assert np.array_equal(ok, M.open_moves(torch.from_numpy(f), True, True, torch).numpy()) and not (ok & ~old).any() and np.array_equal(ok[~st], old[~st])
+        assert (ok[st][:, 33:51].sum(1) == old[st][:, 33:51].any(1)).all() and (ok[st][:, 25:33].sum(1) == old[st][:, 25:33].any(1)).all()  # one stays, never none
+        calm = np.where(calm > 0, calm - 1, np.where(rng.random(env.N) < .06, 25, 0)); a = np.full((env.N, 4), 0, np.int64); a[:, 0] = M.STAND_I  # now and then a while without a dash
+        for e in range(env.N):
+            can = lambda lo, hi: np.nonzero((ok if lim[e] else old)[e, lo:hi])[0] + lo
+            q = can(33, 51) if (st[e] and calm[e] == 0 or 0 < calm[e] < 4) and rng.random() < .8 else []
+            if not len(q): q = can(17, 25) if calm[e] == 0 else can(0, 16)
+            if len(q): a[e, 0] = rng.choice(q)
+        u = o[:, 14:16] * wh; want = np.arctan2(u[:, 1], u[:, 0]) + np.array([v for _, v in M.MOVES])[a[:, 0]]; go = np.where(st, np.arctan2(o[:, 5], o[:, 4]), want); me = env.arena_centers[ai] + o[:, :2] * wh * .5
+        wall = env.live.cast(np.arange(env.N), *(x.astype(np.float32) for x in (me[:, 0], me[:, 1], np.cos(go), np.sin(go), np.full(env.N, 3.0))), .35)[0]
+        env.step(a); n = env.obs[:, 0]; D = n[:, V2_DISC_OFF:V2_DISC_OFF + N_DISC * V2_DISC_W].reshape(env.N, N_DISC, V2_DISC_W)
+        for e in np.flatnonzero((M.KIND[a[:, 0]] == M.THROW) & ~wall.astype(bool) & ~env.ended & (o[:, 6] > .5) & (n[:, 6] < .5)):
+            mine = np.flatnonzero((D[e, :, 6] > .5) & (D[e, :, 7] > .5))
+            if len(mine) == 1 and np.hypot(*D[e, mine[0], 2:4]) > .1:
+                off[bool(st[e]), bool(lim[e])].append(abs((np.arctan2(D[e, mine[0], 3], D[e, mine[0], 2]) - want[e] + np.pi) % (2 * np.pi) - np.pi))
+        env.pop_infos()
+    far = {k: (round(float(np.mean(np.array(v) > .6)), 2) if v else None, len(v)) for k, v in off.items()}; print("share of the throws that go elsewhere, (cannot turn, aim lock):", far)
+    assert min(n for _, n in far.values()) >= 5 and far[True, True][0] < .1 and far[False, True][0] < .15 and far[True, False][0] > .4
