@@ -3,7 +3,8 @@
   python -m allen_bot.preflight before OUT -- <the exact train_ppo arguments>
       1. every opponent in the pool does what it is in the pool for (ROLES), measured in the training env
       2. the training env still agrees with the tournament harness (gate.py; remembered until the code changes)
-      3. every new input has a use check (GROUPS), so step "watch" can see whether the net takes it up
+      3. with --menu: every choice on offer does something (choices.py, D180: 80% of our walks did not, and nobody had looked)
+      4. every new input has a use check (GROUPS), so step "watch" can see whether the net takes it up
   python -m allen_bot.preflight watch OUT --pid TRAINER [--mode stop|warn]
       1. at 1M steps: blank each new input; stop if the net's choices do not change
       2. win rate over the pool against the run's own best 1M: warn at -.04, stop at -.05 twice in a row (from 5M on)
@@ -303,6 +304,9 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
                 tmp = cache.with_suffix(f".{os.getpid()}"); tmp.write_text(json.dumps(seen, indent=1)); tmp.replace(cache)
             else:
                 bad.append("the training env does not match the real match")
+    if "--menu" in train_args:
+        from allen_bot.choices import check
+        bad += check("--stick-lock" in train_args, "--goals" in train_args, say=say)
     for b in bad:
         say("FAIL " + b)
     say("PREFLIGHT " + ("FAIL" if bad else "PASS"))

@@ -40,12 +40,14 @@ REL_W = 12 + 4 * N_REL_DISC + 32
 
 def stuck(f):
     """(B, inputs) -> the stick does nothing for the whole of this decision (D179): from a dash until it is ready again, in the first part of a
-    slash and in a stun he can neither walk nor turn (Actor.canWalk, canRotate). Checked against the simulator, all four directions tried."""
-    return (f[:, _CD] * DASH_CD_S * 30.0 > 1.01) | (f[:, _CD + 1] * SLASH_CD_S * 30.0 > 8.01) | (f[:, 11] > 0.5)
+    slash, in a stun and in a fall he can neither walk nor turn (Actor.canWalk, canRotate). Checked against the simulator, all four directions tried."""
+    left = f[:, _CD + 1] * SLASH_CD_S * 30.0; swing = (f[:, 10] > 0.5) & ((left > 6.01) | (left <= 0))
+    return (f[:, _CD] * DASH_CD_S * 30.0 > 1.01) | swing | (left > 8.01) | (f[:, 11] > 0.5) | (f[:, 12] > 0.5)
 
 
 def open_kinds(f, lock: bool = False) -> list:
-    """(B, inputs) -> 7 columns of bool: is this kind of move open now. lock (D179): no walks while the stick does nothing."""
+    """(B, inputs) -> 7 columns of bool: is this kind of move open now. lock (D179): no walks while the stick does nothing, and no recall from a dash
+    until the next one is ready (it does not start; D180)."""
     on = lambda i: f[:, i] > 0.5
     armed, dashing, slashing, stun, fall, held, dead = on(6), on(9), on(10), on(11), on(12), on(_R), on(_R + 4)
     out = f[:, 0] != f[:, 0]  # False: is a disc of ours lying or flying somewhere
@@ -61,6 +63,8 @@ def open_kinds(f, lock: bool = False) -> list:
     dash = (f[:, _CD] < READY) & ~dashing & ~slashing & ~stun
     slash = calm & ~slashing & ~stun & ~fall & ~busy
     recall = out & ~armed & ~dashing & ~slashing & ~stun & ~fall & ~dead
+    if lock:
+        recall = recall & ~(f[:, _CD] * DASH_CD_S * 30.0 > 1.01)
     return [~busy & ~stuck(f) if lock else ~busy, ~busy, dash, slash, throw | busy, throw | busy, recall]
 
 

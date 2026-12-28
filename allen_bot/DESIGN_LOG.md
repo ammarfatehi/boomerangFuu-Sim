@@ -2928,3 +2928,13 @@ Flag off = same weights. Match bot = training on 3,651 decisions, and the test n
 **Chance plays a big part:** EV3_s5, without the change, dashes less and does follow with the stick (cosine .70, EV3_s4 .01).
 **Test:** ST_s4, ST_s5 = EV3 + `--stick-lock`, 2M. **Bar:** `goaluse.py`, now own choices .03 over random and over always the enemy, goes there above .15; and both seeds must follow (dashes and live walks against the target), since one of two did without it.
 **Why it may matter beyond the navigator:** FS itself chooses among dead walks 19 to 40% of the time, KC 97%. If ST holds up: FS + `--stick-lock`, 20M, three seeds.
+
+## D180 (2026-12-27): how the dead walks stayed hidden, and the check that finds them (Allen: "shift left ... what abstraction we should be checking")
+**We knew the fact, about the enemy.** `juker.py` (Dec 19) is built on "locked": he cannot walk or turn after a dash. D151 (Dec 25) says it of ourselves. Neither was carried over to our own menu.
+**Where it slipped through:** 1. D140 says "moves that cannot work now are blocked", but its test only counts dash, slash, throw, charge and recall; walking was never in the list. 2. Asked "are we representing the moves properly?"
+(Dec 27), the answer looked for moves that were missing, not for moves that do nothing. 3. When he did not follow, nine short runs changed pay, entropy and places before anyone measured whether the stick moved him at all.
+**The check** (`choices.py`, now part of the preflight for every `--menu` run): play one saved moment again with every move on offer; a choice that ends like standing still is dead. FAIL above 20% of a kind.
+Random play, without `--stick-lock`: walk 80 to 82% dead, recall 30%, throw 23 to 27%. FS_s4's own play: walk 26%, recall 52%, throw 8%.
+**What it found that we did not know:** recall right after a dash does not start (52 of 59 moments), and the first `stuck()` missed falls and part of the swing. Both are in `--stick-lock` now: walk 0 to 2% dead, recall 0 to 11%,
+`stuck()` finds 99% instead of 90%. ST_s4 and s5 ran with the first version.
+**Left as it is:** throws near a wall he faces come straight back (he sees that wall); 21% (FS_s4) to 70% (random play) of slashes ignore the direction because he cannot turn then: known since D151, still 8 choices for one thing.
