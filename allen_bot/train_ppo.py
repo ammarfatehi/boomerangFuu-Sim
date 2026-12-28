@@ -602,6 +602,10 @@ def main() -> None:
                     help="D87: how long before a death those rounds start")
     ap.add_argument("--mid-temp", type=float, default=1.0,
                     help="D87: sampling temperature in rounds that start <= 1.25 s before a death, until the time of that death")
+    ap.add_argument("--mid-temp-lag", type=float, default=1.25, metavar="S",
+                    help="D199: --mid-temp and --mid-press work in rounds that start at most this long before a death")
+    ap.add_argument("--mid-from-win", type=float, nargs=2, default=None, metavar=("LO", "HI"),
+                    help="D199: --mid-starts grows with the win rate in full rounds: nothing up to LO, all of it from HI on")
     ap.add_argument("--mid-press", type=float, default=0.0, metavar="P",
                     help="D118: in those same decisions (rounds restarted <= 1.25 s before a death) dash and slash keep at least chance P")
     ap.add_argument("--device", default=None, help="cuda / mps / cpu (default: best available)")
@@ -656,7 +660,7 @@ def main() -> None:
         if args.pool_weights or args.pool_live:
             raise SystemExit("--snapshot-every with --pool-weights/--pool-live: a grown pool falls back to sampling by list order; not supported")
     if args.seat_flip is None:
-        ok = args.active_players == 2 and args.learner_seats == 1 and not args.mid_starts and not args.reverse
+        ok = args.active_players == 2 and args.learner_seats == 1 and not args.reverse
         args.seat_flip = 0.5 if ok else 0.0
         if not ok:
             print("seat flip off: the learner is always the first player in this setup (D146)", flush=True)
@@ -708,6 +712,7 @@ def main() -> None:
         mid_lag=tuple(args.mid_lag),
         mid_temp=args.mid_temp,
         mid_press=args.mid_press,
+        mid_temp_lag=args.mid_temp_lag,
         reverse=args.reverse,
         memory=args.memory,
         recall_feats=args.recall_feats,
@@ -821,8 +826,8 @@ def main() -> None:
     if args.lstm:
         if arch.get("lstm") not in (None, 0, args.lstm):
             raise SystemExit("--lstm: the --init net has another width")
-        if not (args.rollout_workers and args.workers > 1) or args.mid_starts > 0 or args.teach or args.rehearse or args.labels or args.route_bc or (args.move_hold or 1) > 1 or args.pool_ckpts.count("self"):
-            raise SystemExit("--lstm needs rollout workers and is not built for --mid-starts, --teach, --rehearse, --labels, --route-bc, --move-hold or past selves")
+        if not (args.rollout_workers and args.workers > 1) or args.mid_press > 0 or args.teach or args.rehearse or args.labels or args.route_bc or (args.move_hold or 1) > 1 or args.pool_ckpts.count("self"):
+            raise SystemExit("--lstm needs rollout workers and is not built for --mid-press, --teach, --rehearse, --labels, --route-bc, --move-hold or past selves")
         arch["lstm"] = args.lstm
     elif arch.get("lstm"):
         raise SystemExit("--init has an LSTM: pass --lstm")
@@ -1053,7 +1058,11 @@ def main() -> None:
                 policy.set_options(press_min=0.0)
             env.shaping_scale = max(args.shaping_floor, 1.0 - frac / max(args.shaping_anneal, 1e-6))
             if args.mid_starts > 0:
-                env.set_mid_share(args.mid_starts if args.mid_window[0] <= frac < args.mid_window[1] else 0.0)
+                mid_share = args.mid_starts if args.mid_window[0] <= frac < args.mid_window[1] else 0.0
+                if args.mid_from_win:  # D199: the last 400 full rounds; the first ones wait until there are 100
+                    lo, hi = args.mid_from_win
+                    mid_share *= min(max((float(np.mean([i["win"] for i in recent])) - lo) / max(hi - lo, 1e-6), 0.0), 1.0) if len(recent) >= 100 else 0.0
+                env.set_mid_share(mid_share)
 
             # --- Collect rollout
             t_col = time.time()
@@ -1091,7 +1100,7 @@ def main() -> None:
                             if args.foresee_more:
                                 fc = more_facts(fc, roll["obs"][:T], roll["act"][..., 0])
                         rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"][..., :policy.lstm]).to(device), fc)
-                        _dd = [torch.distributions.Categorical(logits=x) for x in rnn.behaviour()]
+                        _dd = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in rnn.behaviour()]  # D199: at the temperature it was drawn with
                         _lp.copy_(joint_logp_entropy(_dd, _fa)[0])
                         if args.goals:
                             goal_logp = _dd[1].log_prob(_fa[:, 1]).reshape(T, B)
@@ -1283,6 +1292,7 @@ def main() -> None:
                 rec["opp/time_share"] = [round(float(x[:, 2].sum() / max(_o[:, 2].sum(), 1.0)), 3) for x in _m]
                 rec["opp/seconds"] = [round(float(x[:, 2].mean()) / 60, 1) if len(x) else None for x in _m]
             if recent_mid:
+                rec["mid/share"] = mid_share
                 rec["mid/time_share"] = mid_ticks / max(all_ticks, 1)
                 if b_press is not None:  # D118
                     rec["mid/press_share"] = float((b_press > 0).float().mean())

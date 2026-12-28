@@ -33,12 +33,15 @@ def _acts(rng, n):
     return np.stack([rng.integers(0, 17, n), rng.integers(0, 2, n), rng.random(n) < 0.1, rng.random(n) < 0.3], -1).astype(np.int64)
 
 
-@pytest.mark.parametrize("opp", ["mickbot", "juker", "net"])
-def test_restored_moment_replays_bit_for_bit(opp):
+NOW = dict(recall_feats=True, true_inputs=True, seat_flip=0.5)  # D199: the inputs and seats of today's recipe
+
+
+@pytest.mark.parametrize("opp,kw", [("mickbot", {}), ("juker", {}), ("net", {}), ("mickbot", NOW), ("juker", NOW), ("aimbot:1.0", NOW), ("net", NOW)])
+def test_restored_moment_replays_bit_for_bit(opp, kw):
     from allen_bot.midstart import MidStarts
 
     n, T0, T = 12, 90, 80
-    env = _env(opp, n, mid_starts=1e-9)
+    env = _env(opp, n, mid_starts=1e-9, **kw)
     ms: MidStarts = env.mid
     rng = np.random.default_rng(0)
     for _ in range(T0):
@@ -56,30 +59,41 @@ def test_restored_moment_replays_bit_for_bit(opp):
     env.step(_acts(rng, n))
     env._refresh_features = orig
     acts, first, first_priv = [_acts(rng, n) for _ in range(T)], env.learner_obs().copy(), env.privileged_obs().copy()
-    ref, over = [], ~env.alive[:, 0]  # already dead at the snapshot: that round is as good as over
+    dice = lambda: [(b.reset(), setattr(b, "rng", np.random.default_rng(3))) for b in env.aimbots]  # the aimed thrower's noise is one stream for all matches: same dice, same order
+    dice()
+    ref, done, over = [], [], ~env.alive[:, 0]  # already dead at the snapshot: that round is as good as over
     for a in acts:
         o, r, term, _, mask = env.step(a)
         over |= term
         ref.append((o.copy(), env.privileged_obs().copy(), r.copy(), term.copy(), mask.copy(), over.copy()))
+        done.append(env.ended.any())
     # shuffle: env e continues from the moment of env perm[e]; also dirty the state in between
     for _ in range(25):
         env.step(_acts(rng, n))
     perm = rng.permutation(n)
+    if kw:  # only into a match played from the same seat
+        for side in (False, True):
+            i = np.nonzero(env.seat_flip == side)[0]
+            perm[i] = rng.permutation(i)
+    if opp.startswith("aimbot"):
+        perm = np.arange(n)
     cuts = [ms._cut(got["s"], int(p)) for p in perm]
     env.ep_ret[:] = 0
     for e in range(n):
         ms.restore(e, cuts[e])
     env._refresh_features(reset_mask=np.zeros(n, bool))
     np.testing.assert_array_equal(env.learner_obs(), first[perm])
-    k = 0
-    for a, (o, p, r, term, mask, ov) in zip(acts, ref):
+    k = 0; dice()
+    for t, (a, (o, p, r, term, mask, ov)) in enumerate(zip(acts, ref)):
+        if opp.startswith("aimbot") and any(done[:t]):
+            break  # the round after that is another one, and draws other dice for everybody
         o2, r2, term2, _, mask2 = env.step(a[perm])
         live = ~ov[perm]  # up to the end of that round; the next round is a new one on purpose
         np.testing.assert_array_equal(o2[live], o[perm][live])
         np.testing.assert_allclose(r2[live], r[perm][live], atol=1e-6)
         np.testing.assert_array_equal(mask2[live], mask[perm][live])
         k += int(live.sum())
-    assert k > n * T * 0.5, "most rounds ended too early to prove much"
+    assert k > (100 if opp.startswith("aimbot") else n * T * 0.5), "most rounds ended too early to prove much"
 
 
 def test_moments_are_collected_and_used():
@@ -99,6 +113,18 @@ def test_moments_are_collected_and_used():
     d = [m for m in env.mid.buf["death"]]
     assert all(m["uses"] < 12 and not (m["uses"] >= 4 and m["wins"] in (0, m["uses"])) for m in d)
     assert np.mean([i["ticks"] - i["start_tick"] for i in mid]) < np.mean([i["ticks"] for i in full])
+
+
+def test_todays_recipe_starts_from_the_same_seat_only():
+    env = _env("juker", 24, mid_starts=0.7, mid_mix=(1.0, 0.0, 0.0), mid_lag=(1.0, 4.0), mid_temp=2.0, mid_temp_lag=4.0, **NOW)
+    rng, n, hot = np.random.default_rng(1), 0, 0
+    for _ in range(1500):
+        env.step(_acts(rng, 24)); hot += int((env.decision_temp() == 2.0).sum())
+        for e, m in enumerate(env.mid.cur):
+            if m is not None:
+                n += 1; assert m["flip"] == bool(env.seat_flip[e])
+    lags = [m["lag"] for m in env.mid.buf["death"]]
+    assert n > 200 and hot > 200 and min(lags) >= 1.0 - 1e-6 and {m["flip"] for m in env.mid.buf["death"]} == {False, True}
 
 
 def test_off_by_default_changes_nothing():
@@ -204,3 +230,33 @@ def test_drills_can_be_switched_on_and_off():
             started += sum(bool(i["mid"]) for i in env.pop_infos())
         seen.append(started)
     assert seen[0] == 0 and seen[1] > 10 and seen[2] <= 2, seen
+
+
+def test_a_net_with_memory_learns_from_these_starts_on_policy():
+    """D199: menu + LSTM. A round that starts midway starts with an empty memory, in the worker and in the update; hot rows are scored at the temperature they
+    were drawn with. Unchanged weights: zero KL, and leaving out the temperature shows."""
+    from allen_bot.lstm import Replay
+    from allen_bot.parallel_env import ParallelAllenEnv
+    from allen_bot.train_ppo import joint_logp_entropy, ppo_update
+
+    kw = dict(learner_seats=1, active_players=2, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True, menu=True, **NOW,
+              mid_starts=0.9, mid_mix=(1.0, 0.0, 0.0), mid_lag=(1.0, 4.0), mid_temp=2.0, mid_temp_lag=4.0)
+    T, env = 16, ParallelAllenEnv(workers=2, num_envs=24, seed=5, **kw)
+    try:
+        torch.manual_seed(0)
+        pol = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim, menu=True, rel=True, true=True, lstm=32).eval()
+        with torch.no_grad():
+            pol.actor_heads[0].weight.mul_(60.0)
+        env.setup_rollouts(T, pol.mem_w); rnn, B, hot, mid = Replay(pol, T, 48), env.num_agents, 0.0, 0
+        for i in range(90):
+            roll, _t = env.rollout(pol.actor_state_dict()); f = {k: torch.from_numpy(np.array(roll[k][:T])) for k in ("obs", "priv", "act", "temp", "mask")}
+            rnn.add(f["obs"], roll["fresh"], torch.from_numpy(np.array(roll["state"][..., :pol.lstm]))); mid += sum(bool(x["mid"]) for x in env.pop_infos())
+        hot = (f["temp"] == 2.0).float().mean().item(); flat = lambda x: x.reshape((T * B,) + tuple(x.shape[2:])); assert mid > 20 and hot > 0.05
+        lp = joint_logp_entropy([torch.distributions.Categorical(logits=x / flat(f["temp"])[:, None]) for x in rnn.behaviour()], flat(f["act"]))[0]
+        with torch.no_grad(): v = pol.get_value(flat(f["obs"]), priv=flat(f["priv"]))
+        opts = lambda: (torch.optim.SGD(pol.actor_parameters(), lr=0.0), torch.optim.SGD(pol.critic_parameters(), lr=0.0))
+        run = lambda t: ppo_update(pol, *opts(), f["obs"], f["act"], lp.reshape(T, B), torch.randn(T, B), v.reshape(T, B), f["mask"], b_priv=f["priv"], update_epochs=1,
+                                   critic_extra_epochs=0, b_temp=t, rnn=rnn)["approx_kl"]
+        a, b = run(f["temp"]), run(None); print("KL", a, b, "hot", hot, "rounds", mid); assert abs(a) < 1e-6 and b > 5e-5
+    finally:
+        env.close()

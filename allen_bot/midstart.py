@@ -24,7 +24,8 @@ LAG_S = {"death": (0.3, 2.0), "before": (0.2, 0.8)}
 MAX_USES, MIN_USES = 12, 4
 _ENV_ROWS = ("obs", "raw277", "oob_side", "alive",  # raw277 / oob_side are the same arrays as their `_next` twins here
               "seat_alive", "_opp_dash_cd", "_opp_slash_cd",
-             "_opp_prev_dash", "_opp_prev_slash", "bot_types", "is_snap", "snap_idx", "script_idx", "aimbot_bucket", "snap_act")
+             "_opp_prev_dash", "_opp_prev_slash", "bot_types", "is_snap", "snap_idx", "script_idx", "aimbot_bucket", "snap_act", "_aim_rec")
+_POOL = ("fe", "rec", "fe_t", "rec_t", "mv")  # what a pool net's seat remembers, one row per opponent seat that plays
 # what a scripted bot gets from the env it sits in (rebuilt by MickDriver.new_round), not from the round
 _BOT_SKIP = {"nav", "walls", "grid", "_nav_cache", "_grid_cache", "_walls_cache", "portals", "_dyn_fn", "_ai", "size", "center", "_script_kind"}
 
@@ -38,7 +39,26 @@ def _copy(v):
 
 
 def _rows(obj, m: int, skip=()) -> dict[str, np.ndarray]:
-    return {k: v for k, v in vars(obj).items() if isinstance(v, np.ndarray) and v.ndim and v.shape[0] == m and k not in skip}
+    """Every array with one row per seat, also those of the helpers inside (D199: the corrected inputs keep theirs in fe.fix and fe.fix.dashes): {"fix.tag": ..}"""
+    out = {}
+    for k, v in vars(obj).items():
+        if k in skip:
+            continue
+        if isinstance(v, np.ndarray):
+            if v.ndim and v.shape[0] == m:
+                out[k] = v
+        elif type(v).__module__.startswith("allen_bot.") and hasattr(v, "__dict__"):
+            out.update({f"{k}.{q}": x for q, x in _rows(v, m).items()})
+    return out
+
+
+def _put(obj, rows: dict[str, np.ndarray], at) -> None:
+    for k, v in rows.items():
+        *path, last = k.split(".")
+        o = obj
+        for x in path:
+            o = getattr(o, x)
+        getattr(o, last)[at] = v
 
 
 class MidStarts:
@@ -84,42 +104,45 @@ class MidStarts:
         """Everything the next decision depends on. Call right before `_refresh_features` (the learner's frame history
         then does not contain the current obs yet, exactly as when a restored round calls it)."""
         env = self.env
-        pfe = getattr(env.pool, "fe", None)
+        pool, pfe = env.pool, getattr(env.pool, "fe", None)
+        if any(getattr(n, "lstm", 0) for n in getattr(pool, "nets", None) or []):
+            raise ValueError("mid-round starts do not keep the memory of pool nets with an LSTM")
         return {
             "t": self.t, "round": self.round.copy(), "sim": env.vec.save_states(),
             "env": {k: getattr(env, k).copy() for k in _ENV_ROWS if getattr(env, k, None) is not None},
-            "fe": {k: v.copy() for k, v in _rows(env.fe, env.fe.M).items()},
+            # fe.raw is this decision's obs again, for the old inputs the very same memory: putting the older one back overwrote env.obs (found in D199)
+            "fe": {k: v.copy() for k, v in _rows(env.fe, env.fe.M, skip=("raw",)).items()},
             "priv": {k: v.copy() for k, v in _rows(env.priv, env.N, skip=("arena_meta",)).items()},
             "rec": {k: v.copy() for k, v in _rows(env.rec, env.N).items()} if env.rec is not None else {}, "held": env.throw_held.copy(),
-            "pfe": {k: v.copy() for k, v in _rows(pfe, pfe.M).items()} if pfe is not None and env.is_snap.any() else None,
+            "pfe": {"": {"held": pool.held.copy()} if len(getattr(pool, "held", None) if getattr(pool, "held", None) is not None else ()) == pfe.M else {},
+                    **{o: {k: v.copy() for k, v in _rows(getattr(pool, o), pfe.M, skip=("raw",)).items()} for o in _POOL if getattr(pool, o, None) is not None}}
+            if pfe is not None and env.is_snap.any() else None,
             "bots": [self._bots(e) for e in range(env.N)],
         }
 
     def _cut(self, snap: dict, e: int) -> dict:
         """One env's part of a snapshot (so the rest can be freed)."""
-        K = 6 - self.env.L
+        K = self.env.pool.fe.M // self.env.N if snap["pfe"] is not None else 0  # D156: a row per seat that plays, no longer five
         return {"sim": snap["sim"].pick(e), "env": {k: v[e].copy() for k, v in snap["env"].items()},
                 "fe": {k: v[e].copy() for k, v in snap["fe"].items()}, "priv": {k: v[e].copy() for k, v in snap["priv"].items()},
                 "rec": {k: v[e].copy() for k, v in snap["rec"].items()}, "held": bool(snap["held"][e]),
-                "pfe": {k: v[e * K:(e + 1) * K].copy() for k, v in snap["pfe"].items()} if snap["pfe"] is not None else None,
-                "bots": snap["bots"][e], "uses": 0, "wins": 0}
+                "pfe": {o: {k: v[e * K:(e + 1) * K].copy() for k, v in x.items()} for o, x in snap["pfe"].items()} if snap["pfe"] is not None else None,
+                "bots": snap["bots"][e], "uses": 0, "wins": 0, "flip": bool(self.env.seat_flip[e])}
 
     def restore(self, e: int, m: dict) -> None:
-        env, K = self.env, 6 - self.env.L
+        env = self.env
         env.start_tick[e] = env.vec.load_state(e, m["sim"], 0)
         for k, v in m["env"].items():
             getattr(env, k)[e] = v
-        for k, v in m["fe"].items():
-            getattr(env.fe, k)[e] = v
-        for k, v in m["priv"].items():
-            getattr(env.priv, k)[e] = v
-        for k, v in m["rec"].items():
-            getattr(env.rec, k)[e] = v
+        _put(env.fe, m["fe"], e)
+        _put(env.priv, m["priv"], e)
+        _put(env.rec, m["rec"], e)
         env.throw_held[e] = m["held"]
         pfe = getattr(env.pool, "fe", None)
         if m["pfe"] is not None and pfe is not None:
-            for k, v in m["pfe"].items():
-                getattr(pfe, k)[e * K:(e + 1) * K] = v
+            K = pfe.M // env.N
+            for o, x in m["pfe"].items():
+                _put(getattr(env.pool, o) if o else env.pool, x, slice(e * K, (e + 1) * K))
             env.pool._pending.discard(e)
         if env.mick is not None:
             for s in range(6):
@@ -199,11 +222,13 @@ class MidStarts:
         return out
 
     def _draw(self, e: int) -> dict | None:
-        ks = [k for k in KINDS if self.buf[k] and self.mix[k] > 0]
+        side = bool(self.env.seat_flip[e])  # D199: a moment is played on from the seat it was saved in
+        own = {k: [m for m in self.buf[k] if m["flip"] == side] for k in KINDS}
+        ks = [k for k in KINDS if own[k] and self.mix[k] > 0]
         if not ks:
             return None
         w = np.asarray([self.mix[k] for k in ks])
-        b = self.buf[ks[int(self.rng.choice(len(ks), p=w / w.sum()))]]
+        b = own[ks[int(self.rng.choice(len(ks), p=w / w.sum()))]]
         p = np.asarray([(m["wins"] + 1) / (m["uses"] + 2) for m in b])
         q = p * (1 - p)
         return b[int(self.rng.choice(len(b), p=q / q.sum()))]

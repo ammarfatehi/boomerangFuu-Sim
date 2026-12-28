@@ -100,6 +100,7 @@ class AllenVecEnv:
         mid_lag: tuple[float, float] = (0.3, 2.0),
         mid_temp: float = 1.0,
         mid_press: float = 0.0,
+        mid_temp_lag: float = 1.25,
         reverse: float = 0.0,
         memory: int = 0,
         recall_feats: bool = False,
@@ -150,8 +151,8 @@ class AllenVecEnv:
         self.N, self.L = num_envs, learner_seats
         self.num_agents = num_envs * learner_seats
         self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats, fix=true_inputs, ready=ready_inputs, kill=kill_input, fight=fight_inputs) if self.use_features else None
-        if true_inputs and (not self.use_features or memory or mid_starts > 0 or reverse > 0):
-            raise ValueError("true_inputs needs the feature inputs, and does not go with memory, mid-round or reverse starts")
+        if true_inputs and (not self.use_features or memory or reverse > 0):
+            raise ValueError("true_inputs needs the feature inputs, and does not go with memory or reverse starts")
         self.live = None
         if true_inputs and self.fe is not None:
             from allen_bot.livemap import LiveMap
@@ -259,8 +260,8 @@ class AllenVecEnv:
             self.vec.reset_all(active_players=self.active_players, powerups_enabled=False)  # resample 1st episodes
         self.seat_flip = np.zeros(num_envs, bool)
         if seat_flip > 0:
-            if self.active_players != 2 or learner_seats != 1 or self.obs_version != 2 or mid_starts > 0 or reverse > 0:
-                raise ValueError("seat_flip is for duels with one learner on obs v2, without mid-round or reverse starts")
+            if self.active_players != 2 or learner_seats != 1 or self.obs_version != 2 or reverse > 0:
+                raise ValueError("seat_flip is for duels with one learner on obs v2, without reverse starts")
             self.seat_flip[np.random.default_rng([seed, 146]).permutation(num_envs)[:int(round(seat_flip * num_envs))]] = True
             from allen_bot.seatflip import SeatFlip
             self.vec = SeatFlip(self.vec, self.seat_flip)
@@ -328,7 +329,7 @@ class AllenVecEnv:
         self.mid = None  # D87: this share of rounds starts from a saved moment (before a death, around a parry)
         if mid_starts > 0:
             from allen_bot.midstart import MidStarts
-            self.mid = MidStarts(self, mid_starts, mid_mix, seed=seed, death_lag=mid_lag, temp=mid_temp, press=mid_press)
+            self.mid = MidStarts(self, mid_starts, mid_mix, seed=seed, death_lag=mid_lag, temp=mid_temp, press=mid_press, temp_lag=mid_temp_lag)
         if reverse > 0:  # D98: ... or from a while before one of our kills
             if self.mid is not None:
                 raise ValueError("reverse and mid_starts both choose where a round starts: use one")

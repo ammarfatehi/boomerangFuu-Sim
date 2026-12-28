@@ -3435,3 +3435,12 @@ Read from D156 and D157, no new runs.
 ## D192, seed 6 on the PC (2026-12-28): two steps behind again
 Exam: K2_s6 **.724** (Ammar .90, Chiraag .75, Self-play A .52; our best average so far, the old best TH_s4 .699), TS_s6 .666. With seed 4 (.665, .622) two steps alone is behind in both pairs and cannot be ahead in 2 of 3 any more: **out by its bar.** TH (two steps + hold) goes on.
 Self-play A a second time with other rounds (`throwwhy.py`): K2_s6 .45 (379 rounds), TS_s6 .47 (386). So about even with it, not ahead.
+
+### D199, built (2026-12-28): `--mid-from-win LO HI`, and saved moments that work with today's recipe
+- `--mid-starts 0.3 --mid-from-win 0.85 0.95 --mid-mix 1 0 0 --mid-lag 1 4 --mid-temp 2 --mid-temp-lag 4`: nothing below 85% wins in full rounds, from 95% on 3 rounds in 10 start 1 to 4 s before a loss. A moment is drawn the more often the more open it is (p(1-p)),
+  so the even ones around 2 to 3 s win out by themselves, and it goes after 12 uses. More random choices (temperature 2) until the old end, scored at that temperature.
+- **Three things were not kept with a moment and are now** (`test_midstart.py` had been failing for older reasons too, unnoticed): the history of the corrected inputs (fe.fix), the rows of a pool net's seat (one row per seat since D156, the code took five), and with the old inputs env.obs was overwritten by an older one.
+  Now bit for bit the same game for Mick, Juker, the aimed thrower and nets, old and new inputs, 7 of 7. A moment goes back to the same seat only. Whether the HP runs (D118, D127) already had the last fault is not known.
+- **The net's memory starts empty** in such a round, as at the start of any round, in play and in the update (zero KL with unchanged weights, tested). lossback.py played on with its memory.
+- Trial (70k decisions from K2_s6 on the CPU): on at 92% wins, off again under 85%; 55% of 40 such rounds won.
+**Test:** LP = K2 + these flags, 20M, seeds 6, 4, 5, controls K2 (.724, .665, seed 5 open). **Bar:** +.02 on the exam mean and ahead in 2 of 3. Preflight only warns: K2 does not pass the new check for dead aims (D197), and the control had the same menu.

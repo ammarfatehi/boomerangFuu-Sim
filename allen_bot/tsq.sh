@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# D192: the menu in two steps. K2 = the recipe (LK) with the D170 dash fix, which LK lacked; TS = K2 + --two-step; TH = TS + --hold ("keep holding or stop?"). AL = K2 + --aim-lock, AT = TS + --aim-lock (D197). 20M, seeds 214 to 216.
+# D192: the menu in two steps. K2 = the recipe (LK) with the D170 dash fix, which LK lacked; TS = K2 + --two-step; TH = TS + --hold ("keep holding or stop?"). AL = K2 + --aim-lock, AT = TS + --aim-lock (D197). LP = K2 + rounds from 1 to 4 s before a loss, more of them as the win rate rises (D199). 20M, seeds 214 to 216.
 # Several of these may run side by side: each run is taken once (runs/xs/NAME.taken). A run left half done by a crash: remove its .taken by hand. SEEDS, KINDS, STEPS, TAG.
 set -u -o pipefail; cd "$(dirname "$0")/.."; mkdir -p out/av runs/xs nets/avg; X=$HOME/src/bfu-train
 [ -n "${VIRTUAL_ENV:-}" ] || source $X/.venv/bin/activate
 export ALLEN_MENU_OPEN=0
 for s in ${SEEDS:-4 5 6}; do for k in ${KINDS:-TS K2 TH}; do
   n=${TAG:-}${k}_s$s; mkdir runs/xs/$n.taken 2>/dev/null || continue
-  case $k in TS) MORE="--two-step";; TH) MORE="--two-step --hold";; AL) MORE="--aim-lock";; AT) MORE="--aim-lock --two-step";; *) MORE="";; esac
+  case $k in TS) MORE="--two-step";; TH) MORE="--two-step --hold";; AL) MORE="--aim-lock";; AT) MORE="--aim-lock --two-step";; LP) MORE="--mid-starts 0.3 --mid-from-win 0.85 0.95 --mid-mix 1 0 0 --mid-lag 1 4 --mid-temp 2 --mid-temp-lag 4";; *) MORE="";; esac
   IDEA=${IDEA:-66} WORKERS=${WORKERS:-6} ENVS=384 NAV=0.1 SKIP_EVAL=1 PREFLIGHT=${PF:-stop} ENT=0.003 ARENAS=rooms,maze,enclosed,square,temple,pinball \
    POOL="mickbot juker $X/runs/xs/ns_s2/final.pt $X/runs/xs/hot_s1/final.pt $X/runs/xs/mid_s1/final.pt $X/ckpt/d73.pt aimbot:1.0" POOLW="--pool-weights 2 2 0.5 0.5 0.5 2 2" \
    EXTRA="--seed 21$s --pool-by-time --recall-feats --menu --rel-inputs --true-inputs --stick-lock --shaping-anneal 0.3 --lstm 128 --lstm-context 240 --foresee 0.05 $MORE" nice -n 10 bash allen_bot/xs.sh $n "${STEPS:-20000000}" > out/$n.log 2>&1

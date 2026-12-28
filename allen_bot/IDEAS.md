@@ -47,7 +47,7 @@ Read up to: 2026-12-28T19:54
 | 34 | A big league of random bots with their own styles | out | D156 | |
 | 35 | Self-play against his own past | out | D142 | |
 | 36 | Overfit a bot to Ian's and Chiraag's | in | D146 | done on purpose, .79 against them; not part of the recipe |
-| 37 | Extra starts 2 s before a death, with more randomness; "as wr increases, we start adding samples of replaying at critical losing moments like 4s before losing/dying on the rounds" | open | D199 | closed by mistake with the numbers of another test; on old nets +.033 with extra tries, 0 without (D127); never on today's recipe. Checked without training: from 2 to 3 s before the end the net wins 43 to 62% of its lost rounds, so there is something to learn. Being built |
+| 37 | Extra starts 2 s before a death, with more randomness; "as wr increases, we start adding samples of replaying at critical losing moments like 4s before losing/dying on the rounds" | running | D199 | closed by mistake with the numbers of another test; on old nets +.033 with extra tries, 0 without (D127); never on today's recipe. Checked without training: from 2 to 3 s before the end the net wins 43 to 62% of its lost rounds, so there is something to learn. Built as LP, waits for a free lane |
 | 38 | Start in the middle of rounds, drills | out | D87 | |
 | 39 | Reverse curriculum | out | D98 | |
 | 40 | Class schedule (first the basics, then the weak spots) | open | D94 | only "slow opponents first" was tried; the order of drills never was |
