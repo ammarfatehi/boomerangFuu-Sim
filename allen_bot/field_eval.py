@@ -44,7 +44,7 @@ def sd_backend(be):
 def _make(spec: str, seed: int, greedy: bool):
     if spec == "mick" or spec.startswith("mick:"):  # mick:cd,disc = with these from sense.py
         from allen_bot.mickbot import MickBot
-        return MickBot(seed=seed, shared=spec[5:])
+        return MickBot(seed=seed, **({"shared": spec[5:]} if spec[5:] else {}))
     if spec == "juker":
         from allen_bot.juker import Juker
         return Juker(seed=seed)
