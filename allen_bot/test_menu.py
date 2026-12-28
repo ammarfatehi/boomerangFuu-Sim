@@ -33,6 +33,11 @@ def test_the_match_bot_presses_the_same_buttons(monkeypatch, menu, rel, hold, da
     with torch.no_grad():
         for h in net.actor_heads:
             h.weight.mul_(150.0)  # a fresh net is undecided; this one has opinions
+        if two:  # and not one favourite: every output has the same average over some moments of play
+            seen = []
+            for k in range(60):
+                seen.append(torch.from_numpy(np.array(env.learner_obs()))); env.step(np.stack([np.random.default_rng(k).integers(0, 17, env.N)] + [np.zeros(env.N, int)] * 3, -1))
+            h = []; hook = net.actor_heads[0].register_forward_hook(lambda m, i, o: h.append(o)); net.actor_logits(torch.cat(seen)); hook.remove(); net.actor_heads[0].bias.sub_(h[0].mean(0)); env.pop_infos()
     with tempfile.TemporaryDirectory() as td:
         pt, npz = Path(td) / "a.pt", Path(td) / "a.npz"
         torch.save(net.state_dict(), pt)
