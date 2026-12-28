@@ -3359,3 +3359,16 @@ With his dash on cooldown only a slash saves him (against the disc a parry): ful
 - No simple answer to the sandwich among these. A sandwich lasts .66 s a round, so even the right answer has little room.
 - Sure slashes (within 2.5): .25 times a round, 80% taken.
 
+### Rules, second set (FS_s5 against Self-play A, 600 rounds; own and throw4 900): none passes
+| rule | wins | throws by the rule a round, that kill |
+|---|---|---|
+| own play | .467 +- .032 | (own throws .37, 5%) |
+| throw at him without a disc, 2.5 to 4 away | .432 +- .032 | .32, **34%** |
+| the same up to 6 away | .479 +- .040 | 1.55, 8% |
+| the same up to 8, his dash cannot come in time | .419 +- .039 | .76, 18% |
+| slash whenever he is within 3.5 | .426 +- .039 | - |
+| **the whole combo of Self-play A (throw, slam, recall)** | **.338 +- .037** | own 1.52, 7% |
+- **Forced on our net the combo costs .13.** It is no trick that wins by itself; Self-play A's bot times it. So no bonus for it, and no script. Row 70 out in this form.
+- A throw at an unarmed enemy within 4 kills 7 times as often as his own throws, and still misses 2 of 3; after a miss we are the one without a disc, and the rounds are not won more often.
+- The last 300 rounds of four rules and the practice part were stopped: none could reach the bar any more.
+- Next (Allen: "a feature that says that it's extremely safe to throw"): `throwwhen.py`, forced taps in such moments, and what the kills have in common (stunned, dash used, speed). **Bar for an input:** a group of moments the bot can recognise in which 70% or more of the throws kill, .1 a round or more often. Then a small fitted formula like `killsense.py`, for the throw.
