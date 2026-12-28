@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # D195: does a net that learns under the taught auto router get better? 3M each, same seeds and code. Exam + practice of the last checkpoint.
-#   RF  as RT, but the pay for walking there fades like the recipe's own (--goal-pay-fade)
+#   RC  as RT with the credit for walking put right (goals.walk_advantage: average, not sum)
+#   RF  as RC, but the pay for walking there fades like the recipe's own (--goal-pay-fade)
 #   PL  the recipe as it is (pay for closing in on the enemy)     OC  places by a head of its own (as r2ORC)     RT  places by the taught router ($ROUTER), fixed
 set -u -o pipefail; cd "$(dirname "$0")/.."; mkdir -p out runs/xs; X=$HOME/src/bfu-train; SEER=${SEER:-$HOME/bfu-play/nets/seer_a.pt}; ROUTER=${ROUTER:-$HOME/src/bfu-rp/out/pf/own_1.pt}
 [ -n "${VIRTUAL_ENV:-}" ] || source $X/.venv/bin/activate

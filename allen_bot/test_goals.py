@@ -108,7 +108,14 @@ def test_widths():
 
 def test_a_dash_is_judged_by_where_it_ends():
     pay = torch.tensor([[0.], [1.], [1.], [1.], [0.]]); end = torch.zeros(5, 1, dtype=torch.bool); slid = torch.tensor([[0], [1], [1], [1], [0]]).bool()
-    a, b = G.walk_advantage(pay, end), G.walk_advantage(pay, end, slid=slid); assert abs(float((b - b[-1])[0]) - 3) < 1e-6 and float((a - a[-1])[0]) < 1
+    a, b = G.walk_advantage(pay, end), G.walk_advantage(pay, end, slid=slid); assert float((b - b[-1])[0]) > 1.4 and float((a - a[-1])[0]) < .8 * float((b - b[-1])[0])
+
+
+def test_no_move_is_paid_for_the_time_it_locks_him():
+    """D195: ground gained per decision counts. Steps at full pay, a dash at full pay and a slash that gains a third as much, 9 decisions locked each."""
+    T = 60; end = torch.zeros(T, 3, dtype=torch.bool); slid = torch.zeros(T, 3, dtype=torch.bool); slid[:, 1:] = torch.arange(T)[:, None] % 10 != 0
+    pay = torch.ones(T, 3); pay[:, 2] = .33; c = G.walk_advantage(pay, end, slid=slid)
+    step, dash, slash = (float(c[20, i]) for i in range(3)); assert abs(step - dash) < 1e-4 and step - slash > 1
 
 
 @pytest.fixture(scope="module")

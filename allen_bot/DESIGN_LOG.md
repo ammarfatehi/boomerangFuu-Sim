@@ -3295,3 +3295,12 @@ Seed 4, 3M, 1,280 rounds a bot (Ammar, Chiraag, Self-play A): RT .427 .262 .301;
 | TS (kind first, then direction) | .622 (s5: .641) | .39 | 1.7 / .1 |
 | **TH (two-step + keep-or-stop)** | **.699** | .52 | 3.0 / 4.6 |
 One seed: TH +.034 over K2 and +.077 over TS. The bars need all three seeds.
+
+### D195, root cause found in play: he was locked 80 to 86% of the time by his own dashes and slashes. My mistake in the walking pay
+Watched (`lockshare.py`, 48 games of 17 s): RT_s4 and r2ORC_s4 press a walking move in 5 to 9% of the decisions (PL_s4 62 to 66%), "stand" in 80 to 86%, and every one of those is a decision in which the stick is locked after a dash or slash, never a choice. That is also why the variety reads near 0: in a locked decision there is one move on the menu.
+**Why:** `walk_advantage` with `--stick-lock` (D179's correction) gives a dash or slash the **sum** of the pay of all decisions it locks him in, a step only its own and half of the next ones. Credit in RT_s4 against Mick: dash +1.18, **slash +.84**, step +.17, although a slash gains less ground per decision (.36 at the press, .09 while locked) than a step (.41). So slashing at nothing paid five times as much as walking.
+**Which nets have it:** all with `--goals` and `--stick-lock`: r2ORA, r2ORB, r2ORC, RT_s4. D177's try-outs (no stick lock) do not. The recipe without places does not (its pay goes through the judge). **D185 and D187 were measured on such nets:** the router's gain there may be worth something else on a net that walks.
+**Fixed:** average instead of sum, times two, so that a steady walk gets what it got before; a dash that gains as much per decision gets the same, a slash less. Test: `test_no_move_is_paid_for_the_time_it_locks_him`.
+**Test, RC:** RT with the fix, 3M, seed 4, then PL_s5 and RC_s5. RF (fading as well) only if RC shows variety but stays behind PL.
+**Bar, before the result:** the cause holds if he is locked no more than PL_s4 + 10 points and the exam gains .05 or more over RT (.330). RC goes on to full length if it is ahead of PL by .02 in both seeds.
+**Missed by:** no check looked at what a net with places does with its time. `goaluse.py` asked where he goes, never how. The preflight gets a line for it.

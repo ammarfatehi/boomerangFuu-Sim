@@ -163,12 +163,14 @@ def spread(logits, obs):
 
 
 def walk_advantage(pay, end, keep: float = 0.5, slid=None):
-    """pay, end (T, B) torch: a move is judged by the pay of this decision and, half as much each, the next ones of the same round; mean 0.
-    slid (T, B), D179: he could not steer in this decision, so its pay belongs in full to the move before (a dash is judged by where it ends)."""
+    """pay, end (T, B) torch: a move is judged by the pay per decision, of this one and, half as much each, the next ones of the same round; mean 0.
+    slid (T, B), D179: he could not steer in this decision, so it counts in full for the move before (a dash is judged by where it ends).
+    An average, not a sum (D195): with the sum a dash or a slash was paid for all the decisions it locks him in, a step for two. He dashed and
+    slashed without a break and was locked 80% of the time. Twice the average: a steady walk gets what it got before."""
     import torch
-    out, x = torch.zeros_like(pay), torch.zeros_like(pay[0])
+    out, x, w = torch.zeros_like(pay), torch.zeros_like(pay[0]), torch.zeros_like(pay[0])
     for t in reversed(range(len(pay))):
-        k = keep if slid is None or t + 1 == len(pay) else torch.where(slid[t + 1], 1.0, keep)
-        x = pay[t] + k * x * (~end[t]).float()
-        out[t] = x
+        k = (keep if slid is None or t + 1 == len(pay) else torch.where(slid[t + 1], 1.0, keep)) * (~end[t]).float()
+        x, w = pay[t] + k * x, 1.0 + k * w
+        out[t] = 2.0 * x / w
     return out - out.mean()
