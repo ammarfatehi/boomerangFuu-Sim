@@ -11,9 +11,9 @@ Read up to: 2026-12-28T05:02
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
-| 1 | Auto router as its own net, fed by the inputs and the prediction net | running | D185 | built and tested; 3M try-outs |
+| 1 | Auto router as its own net, fed by the inputs and the prediction net | running | D187 | inside the main net it passes, on its own it learned too little (D185); now taught by rated places, off-policy |
 | 2 | Auto router with an LSTM | running | D185 | built; 3M try-outs with and without memory |
-| 3 | Auto router trained across many different bots, so it works for any of them | open | | second step after row 1: practise it with several main nets |
+| 3 | Auto router trained across many different bots, so it works for any of them | running | D187 | lessons from two main nets, tested on a third |
 | 4 | Auto router learns mostly from moments near kills and deaths | running | D185 | built: only the 3 s before a kill or death; 3M try-outs |
 | 5 | Key places per map, levers, safe area as places | open | D182 | built and tested in the simulator; goes in with row 1 |
 | 6 | Navigator over the whole map: jump water, slash crates, hit levers | open | D182 | built and tested in the simulator; goes in with row 1 |

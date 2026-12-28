@@ -196,6 +196,7 @@ def noise(net, opp, seed, dices=6, N=64, steps=None):
 
 
 def collect(out, net, opp, seed, secs, N=64, place=False):
+    STEPS = 60 if place else 30  # D185: places show after 2 s
     """Rated moments to learn from offline (ratefix.py): what the net saw, its memory, the tries and their ratings, one set of dice each."""
     from allen_bot.lstm import Runner
     from allen_bot.preflight import _duel
@@ -215,7 +216,7 @@ def collect(out, net, opp, seed, secs, N=64, place=False):
                 Q[k] = earned + np.where(over, 0, v * .998 ** STEPS)
             dice(env, 1000 * seed + k_); play_on(env, run, L, M[:, k], STEPS, .998, (STEPS,), see, place)
         copies([lambda k=k: one(k) for k in range(K)])
-        use = env.alive[:, 0] & ((M >= 0).sum(1) > 1); R.append(dict(o=o.numpy()[use].astype(np.float32), st=st.numpy().transpose(1, 0, 2)[use], m=M[use], q=np.array(Q).T[use]))
+        use = env.alive[:, 0] & ((M >= 0).sum(1) > 1); R.append(dict(o=o.numpy()[use].astype(np.float32), st=st.numpy().transpose(1, 0, 2)[use], m=M[use], q=np.array(Q).T[use], l=L[int(place)].numpy()[use].clip(-1e8)))
     np.savez(out, **{k: np.concatenate([r[k] for r in R]) for k in R[0]}); print(f"{opp[-26:]} seed {seed}: {sum(len(r['m']) for r in R)} moments in {time.time() - t0:.0f} s", flush=True)
 
 

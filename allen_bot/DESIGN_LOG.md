@@ -3055,3 +3055,16 @@ Own / random / always the enemy: Mick .644 / .537 / .464, Juker .247 / .275 / .4
 - CR_s5, s6 stopped before they ran. CO_s5, s6 go on: they say what going on brings by itself.
 - **.581 -> .700 in 1.5M decisions without any change:** one snapshot says little. To find out: is it the snapshot (score more of them, and an average of the last ones' weights) or did he learn something?
 **Next, offline and in minutes** (`ratefix.py`): lessons `exp` (as built), `log` (the same goal as a distance between log odds, where luck averages out) and `pg` (GRPO's way, linear in the rating), all from the same recorded moments. Judged on moments not learned from, two opponents among them never seen: odds moved towards better-rated tries. Only a lesson that clearly gains there and does not spread his choice goes back into the training.
+
+### D185, rated places: passes by far
+ORC_s4 against Mick, Juker, KC_s5; 768 random moments; every place for 1 s, then the net's own play; real wins over own play (.439), 8 fresh rounds each:
+| rated after | everywhere | where .1 more is promised (share) |
+|---|---|---|
+| 1 s | +.062 +- .020 | +.146 +- .043 (32%) |
+| **2 s** | **+.103 +- .019** | **+.156 +- .030 (53%)** |
+| 3 s | +.102 +- .018 | +.152 +- .028 (54%) |
+Better against all three opponents. For single moves (D186) it was +.02 to +.03: where to go decides more than which button now, at least for this 3M net. Best places at 2 s: away (all three) 30%, the enemy 20%, cover 13%, the map's own spots 25%.
+
+## D187 (2026-12-28): the auto router learns apart, from recorded moments of several bots (Allen: "separate some nets so that we can train nets separately on off-policy data"; "across like a bunch of different bots")
+`PLACES=1 rewind.py collect`: every place tried from the same moment, rated 2 s later. `routerfit.py`: a router of its own learns from it how good each place is. Main nets ORC_s4 and ORA_s4 against six opponents to learn from; to test on: other seeds, KC_s6 (opponent never seen) and ORB_s4 (main net never seen).
+**Bar, before the data:** on the test its best place is rated at least a third as much better than the bot's own choice as the true best rating would suggest after luck is taken out (rated moments above: about +.10 in wins), that is **+.03 or more**, 95% interval above 0, better than "always the enemy" and than one fixed best place, and above 0 for the unseen main net too. Then it goes into the bot and plays real rounds; the exam decides, not the rating.
