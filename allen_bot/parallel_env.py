@@ -107,7 +107,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
             from multiprocessing import shared_memory
             lo, hi = arg["rows"]
             shm_keep = [shared_memory.SharedMemory(name=n) for n, _, _ in arg["bufs"].values()]
-            roll = {k: np.ndarray(shape, dtype=dt, buffer=m.buf)[:, lo:hi]
+            roll = {k: np.ndarray(shape, dtype=dt, buffer=m.buf)[(slice(None),) * (2 if k == "r_state" else 1) + (slice(lo, hi),)]
                     for (k, (_, shape, dt)), m in zip(arg["bufs"].items(), shm_keep)}
             roll_obs = env.reset(None)
             roll_priv = env.privileged_obs() if env.priv_dim else None
@@ -168,6 +168,10 @@ def _worker(conn, kw: dict, seed: int) -> None:
             roll["alive"][0] = env.current_alive()
             d, deltas = deltas, {}
             conn.send((env.pop_infos(), d, t_inf))
+        elif cmd == "rewind":  # D186
+            from allen_bot.rewind import rate_now
+            rate_now(env, run, roll_obs, roll, *arg)
+            conn.send(None)
         elif cmd == "close":
             conn.close()
             return
@@ -272,7 +276,7 @@ class ParallelAllenEnv:
         return self._priv
 
     # ---- D84: whole rollouts collected inside the workers (no per-step round trip to the parent) ----
-    def setup_rollouts(self, T: int, lstm: int = 0) -> None:
+    def setup_rollouts(self, T: int, lstm: int = 0, rewind: bool = False) -> None:
         from multiprocessing import shared_memory
 
         B = self.num_agents
@@ -284,6 +288,11 @@ class ParallelAllenEnv:
             spec["state"] = ((2, B, lstm), np.float32)  # D158: memory at the start of the rollout
         if self.priv_dim:
             spec["priv"] = ((T + 1, B, self.priv_dim), np.float32)
+        if rewind:  # D186
+            from allen_bot.rewind import buffers
+            if not lstm or not self.priv_dim or os.environ.get("BFU_SERIAL") != "1":
+                raise SystemExit("--rewind needs --lstm, the privileged critic and BFU_SERIAL=1 (a copy of the process has no helper threads)")
+            spec |= buffers(B, self.obs_dim, self.priv_dim, lstm)
         self._shm, self.roll, bufs = [], {}, {}
         for k, (shape, dt) in spec.items():
             m = shared_memory.SharedMemory(create=True, size=max(1, int(np.prod(shape)) * np.dtype(dt).itemsize))
@@ -317,6 +326,14 @@ class ParallelAllenEnv:
         self._infos.extend(infos)
         self._alive = self.roll["alive"][0].copy()
         return self.roll, t_inf / len(self.conns)
+
+    def rewind(self, seed: int, gamma: float) -> dict:
+        """D186: every worker tries other moves from where its games are now; the games themselves do not notice."""
+        for i, c in enumerate(self.conns):
+            c.send(("rewind", (seed + 1000 * i, gamma)))
+        for c in self.conns:
+            c.recv()
+        return self.roll
 
     def current_alive(self) -> np.ndarray:
         return self._alive

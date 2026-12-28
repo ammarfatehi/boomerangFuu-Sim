@@ -79,6 +79,64 @@ def copies(jobs, at_once: int = 1) -> None:
     while left: wait()
 
 
+# --- in the training (--rewind)
+STEPS, TEMP, KEEP_LAST, BATCH = 30, 0.25, 8, 64  # 1 s ahead; how much .25 in rating pulls (x e); moments of so many rewinds stay in use; rows per step
+
+
+def rate_now(env, run, obs, out: dict, seed: int, gamma: float) -> None:
+    """In a rollout worker, between two rollouts: out[..] (tries, n, ..) are shared arrays. Nothing here changes the real game or his memory."""
+    out["r_state"][0][:] = run.state.numpy()
+    with torch.no_grad():
+        L = run.logits(torch.from_numpy(obs))  # moves the memory on, as play_on expects: put back below
+    state, run.state = run.state, None
+    try:
+        M = tries(L[0].numpy(), np.random.default_rng(seed)); out["r_move"][:] = M.T; out["r_first"][0] = obs; out["r_live"][0] = env.current_alive()
+        def one(k):
+            def see(_, earned, over): out["r_obs"][k], out["r_priv"][k], out["r_rew"][k], out["r_over"][k] = env.learner_obs(), env.privileged_obs(), earned, over
+            run.state = state.clone(); dice(env, seed); play_on(env, run, L, M[:, k], STEPS, gamma, (STEPS,), see)
+        copies([lambda k=k: one(k) for k in range(TRIES)])
+    finally:
+        run.state = torch.from_numpy(out["r_state"][0].copy())
+
+
+def buffers(B: int, obs_dim: int, priv_dim: int, mem_w: int) -> dict:
+    f, k = np.float32, TRIES
+    return {"r_state": ((1, 2, B, mem_w), f), "r_first": ((1, B, obs_dim), f), "r_live": ((1, B), np.bool_), "r_move": ((k, B), np.int64), "r_obs": ((k, B, obs_dim), f),
+            "r_priv": ((k, B, priv_dim), f), "r_rew": ((k, B), f), "r_over": ((k, B), np.bool_)}
+
+
+class Rated:
+    """The moments that were rated last, and the pull: among the moves tried there, towards old odds x exp(rating / TEMP)."""
+
+    def __init__(self):
+        self.past: list[dict] = []
+
+    @torch.no_grad()
+    def add(self, policy, roll: dict, gamma: float) -> dict:
+        dev = next(policy.parameters()).device; T = lambda k: torch.from_numpy(np.array(roll[k])).to(dev); K, B = roll["r_move"].shape
+        V = torch.stack([policy.get_value(T("r_obs")[k], priv=T("r_priv")[k]) for k in range(K)])
+        q = T("r_rew") + torch.where(T("r_over"), 0., V * gamma ** STEPS); m = T("r_move"); ok = m >= 0; use = T("r_live")[0] & (ok.sum(0) > 1)
+        obs, st = T("r_first")[0], T("r_state")[0]; lp = self._among(policy.step(obs, st)[0][0], m.T, ok.T)
+        a = torch.where(ok, q, 0.).T; a = a - (lp.exp() * a).sum(1, keepdim=True); goal = torch.softmax((lp + a / TEMP).masked_fill(~ok.T, -1e9), 1)
+        even = ok.T / ok.T.sum(1, keepdim=True).clamp(min=1); best = torch.where(ok.T, a, -9.).max(1).values
+        self.past = (self.past + [dict(obs=obs[use], st=st[:, use], m=m.T[use], ok=ok.T[use], goal=goal[use])])[-KEEP_LAST:]
+        s = lambda x: float(x[use].mean()) if bool(use.any()) else 0.0
+        # on moments nobody has learned from yet: how much better the net's own odds are than even odds, and what is left to the best try
+        return {"moments": int(use.sum()), "over_even": s((-(even * a).sum(1))), "best_left": s(best), "pull": s((goal * (goal.clamp(min=1e-9).log() - lp.clamp(min=-30))).sum(1))}
+
+    @staticmethod
+    def _among(logits, m, ok):
+        return torch.log_softmax(logits.gather(1, m.clamp(min=0)).masked_fill(~ok, -1e9), 1)
+
+    def loss(self, policy):
+        n = [len(p["m"]) for p in self.past]
+        if not sum(n):
+            return None
+        p = self.past[int(torch.multinomial(torch.tensor(n, dtype=torch.float), 1))]; i = torch.randint(len(p["m"]), (BATCH,), device=p["m"].device)
+        lp = self._among(policy.step(p["obs"][i], p["st"][:, i])[0][0], p["m"][i], p["ok"][i]); g = p["goal"][i]
+        return (g * (g.clamp(min=1e-9).log() - lp).masked_fill(~p["ok"][i], 0.)).sum(1).mean()
+
+
 AT = (15, 30, 60)
 
 

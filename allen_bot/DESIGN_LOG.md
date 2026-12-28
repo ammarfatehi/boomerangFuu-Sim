@@ -3005,3 +3005,15 @@ Still open in SPEC_AUTOROUTER.md: row 19, practising the router with several mai
 **First, before any training: do the ratings pick better moves?** FS_s4 with its judge against Juker, Mick, KC_s5; three pauses of 64 duels at random moments; rated after .5, 1 and 2 s; own play and the best-rated move are played out 8 times with fresh dice.
 **Bar, before the result:** at one of the three horizons, where the best move promises .1 more than his own play it really wins .05 more, 95% interval above 0, and it is not negative over all moments. The shortest horizon that passes is used. If none does, no training trial; first find out why (D163 and D164 passed with another judge: +.144 and +.246 there).
 **Then the training trial:** moments at the start of a rollout get a pull of the main net's odds among the tried moves towards old odds x exp(rating / .25). Same seed with and without it, compared at equal time as well as at equal steps, because the rewinding costs time.
+
+### D186, the check: passes (FS_s4, 576 random moments, 8 tries each)
+| looked ahead | gain over his own play, everywhere | where the best try promises .1 more (share of moments) |
+|---|---|---|
+| .5 s | +.006 +- .013 | +.096 +- .057 (14%) |
+| **1 s** | **+.023 +- .014** | **+.108 +- .042 (23%)** |
+| 2 s | +.033 +- .013 | +.119 +- .031 (31%) |
+- .5 s passes as written, so by my own rule it would be used. **Changed on purpose:** 1 s, because over all moments it gains four times as much for twice the simulation, and .5 s gains nothing that can be told from 0 there.
+- Against Mick he already wins .948 and there is nothing to gain; the gain is from Juker and KC_s5. Juker is a script whose dice a copy also copies, so its number may be flattering.
+**Built** (`--rewind N`, `rewind.py`, `test_rewind.py`): after every N rollouts the workers rate 8 tries for each of the 384 games; the last 8 such batches stay in use, 64 moments per learning step. Tests: the real games are the same to the last number with and without it; the memory and the inputs are those of that moment; the pull ends at old odds x exp(rating / .25) and leaves untried moves alone. One rewind takes 16 s on the busy Mac, eight rollouts' worth.
+**Trial:** RW_s4 to s6 = the recipe (FS) + `--rewind 16`, on the 20M schedule but ended at 5M (`--stop-at`). Control: the 5M and 8M checkpoints of FS_s1 to s6 (8M: about the same training time). All sit the exam, 480 rounds each.
+**Bar, before the result:** the mean of the three is .03 above the six at 5M and not below the six at 8M. Then all three go on to 20M. Otherwise: look at `rewind/over_even` and `rewind/best_left` (does he choose better on moments nobody has learned from yet?) and find out why before any other try.

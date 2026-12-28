@@ -134,6 +134,7 @@ def ppo_update(
     teach_coef: float = 0.0,
     rnn=None,
     goals: tuple | None = None,
+    rated: tuple | None = None,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
@@ -162,6 +163,7 @@ def ppo_update(
     reh_kls: list[float] = []
     actor_epochs_done = 0
     auxs: list[torch.Tensor] = []
+    pulls: list[torch.Tensor] = []
     if rnn is not None:  # D158: the actor learns from whole stretches of play; the critic keeps its shuffled rows
         alive_np = b_masks.cpu().numpy()
         row_of = (torch.cumsum(active.long(), 0) - 1).reshape(b_masks.shape)
@@ -230,6 +232,9 @@ def ppo_update(
                     ent_loss = dists[0].entropy().mean() + g_ent * goals[3]
                     g_ents.append(g_ent.detach())
                 loss = pg_loss - ent_coef * ent_loss
+                if rated is not None and (r_loss := rated[0].loss(policy)) is not None:  # D186: (the rated moments, weight)
+                    loss = loss + rated[1] * r_loss
+                    pulls.append(r_loss.detach())
                 if teach_a is not None:  # D102: pull towards the teacher for this round's enemy
                     t_kl = teach_kl(logits, teach_a[idx])
                     loss = loss + teach_coef * t_kl
@@ -325,6 +330,7 @@ def ppo_update(
         "teach_kl": _mean(teach_kls),
         **({"foresee": [round(float(v), 3) for v in torch.stack(auxs).mean(0)]} if auxs else {}),
         **({"goal_entropy": _mean(g_ents)} if goals is not None else {}),
+        **({"rewind_pull": _mean(pulls)} if pulls else {}),
         "route_bc": _mean(rbc_losses),
         "route_acc": _mean(rbc_acc),
         "critic_epochs": float(actor_epochs_done + extra_v_epochs if not critic_only else update_epochs + critic_extra_epochs),
@@ -555,6 +561,9 @@ def main() -> None:
     ap.add_argument("--hold", action="store_true", help="D168, with --menu: while he charges or recalls, two outputs of their own say keep holding or stop (menu.py)")
     ap.add_argument("--kill-input", action="store_true", help="D151, with --ready-inputs: one input is the time the enemy has to react to a slash now (killsense.py)")
     ap.add_argument("--goals", action="store_true", help="D177, with --menu: the net chooses where to walk (goals.py); its moves are paid for getting closer")
+    ap.add_argument("--stop-at", type=int, default=0, metavar="N", help="end after N decisions, on the schedule of --total: comparable with a checkpoint of a full run")
+    ap.add_argument("--rewind", type=int, default=0, metavar="N", help="D186: after every N rollouts try other moves from the same moment; the critic rates where they lead (rewind.py)")
+    ap.add_argument("--rewind-coef", type=float, default=1.0)
     ap.add_argument("--own-router", action="store_true", help="D185, with --goals: the auto router is a net of its own with its own training (router.py)")
     ap.add_argument("--router-lstm", type=int, default=0, metavar="W", help="D185: give it a memory of its own")
     ap.add_argument("--goal-pay", type=float, default=0.25, help="D177: weight of that pay next to the normalised advantage")
@@ -931,6 +940,12 @@ def main() -> None:
     if policy.lstm:
         from allen_bot.lstm import Replay
         rnn = Replay(policy, T, args.lstm_context, args.foresee, args.foresee_more)
+    rated, rated_stats = None, {}
+    if args.rewind:
+        if not (roll_mode and args.menu and args.lstm):
+            raise SystemExit("--rewind needs --menu, --lstm and rollout workers")
+        from allen_bot.rewind import Rated
+        rated = Rated()
     coach, place_stats = None, {}
     if args.own_router:
         from allen_bot.router import Coach
@@ -942,7 +957,7 @@ def main() -> None:
         from allen_bot.seer import Saver
         saver = Saver(args.save_play, out.name, args.seed)
     if roll_mode:
-        env.setup_rollouts(T, policy.mem_w)
+        env.setup_rollouts(T, policy.mem_w, bool(args.rewind))
         print(f"rollout workers: {args.workers} processes run the actor locally, T={T}, B={B}", flush=True)
     obs_np = env.reset(args.seed)
     priv_np = env.privileged_obs() if critic_priv_dim > 0 else None
@@ -1004,7 +1019,7 @@ def main() -> None:
 
     evals_on = args.eval_every_steps <= args.total  # D86: a larger value means none, the final one (3-4 minutes) included
     with open(out / "metrics.jsonl", "a" if global_step > 0 else "w") as log_f:  # a fresh run never appends to an old one
-        while global_step < args.total:
+        while global_step < min(args.total, args.stop_at or args.total):
             update += 1
             frac = global_step / max(args.total, 1)
             if args.press_min > 0 and frac >= args.press_min_until and policy.press_c > 0:  # D170
@@ -1149,6 +1164,9 @@ def main() -> None:
                 _t = lambda k: torch.from_numpy(roll[k][:T]).to(device)
                 coach.add(b_obs, b_acts[..., 1], b_vals, b_rews, b_terms, b_masks, _t("died"), _t("fresh"), torch.from_numpy(roll["state"][..., policy.lstm:]).to(device))
                 place_stats = coach.update(next_val) or place_stats
+            if rated is not None and update % args.rewind == 0:  # D186
+                _t = time.time()
+                rated_stats = {**rated.add(policy, env.rewind(args.seed * 100_003 + update, args.gamma), args.gamma), "s": time.time() - _t}
             teach_coef = teachers.coef_at(frac) if teachers is not None else 0.0
             b_teach = teachers.targets(b_obs, torch.as_tensor(np.array(roll["opp"]), device=device), b_masks) if teach_coef > 0 else None
             goal_in = None
@@ -1191,6 +1209,7 @@ def main() -> None:
                 teach_coef=teach_coef,
                 rnn=rnn,
                 goals=goal_in,
+                rated=(rated, args.rewind_coef) if rated is not None else None,
             )
             upd_stats["teach_coef"] = teach_coef
             if args.labels and update % 50 == 1:  # D137: positions it never trains on
@@ -1210,6 +1229,7 @@ def main() -> None:
             }
             if args.menu:  # D179: share of the decisions in which he could choose at all
                 rec["menu/one"] = float((np.isin(roll["act"][..., 0], [16]) & roll["mask"]).sum() / max(roll["mask"].sum(), 1))
+            rec.update({f"rewind/{k}": v for k, v in rated_stats.items()})
             if args.goals:  # D177: where he wants to go (share of the time), how often he changes his mind, and does he go there
                 _g, _m = roll["act"][..., 1], roll["mask"] & (roll["obs"][:T, :, -GOAL_W + CHOOSE] < 0.5)
                 rec["goal/share"] = [round(float((_g[roll["mask"]] == g).mean()), 3) for g in range(N_GOALS)]
