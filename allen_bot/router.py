@@ -56,10 +56,11 @@ def near_the_end(event: torch.Tensor, fresh: torch.Tensor, near: int = NEAR) -> 
 class Coach:
     """The router's own training: every AHEAD decisions, on the AHEAD decisions before those, whose ends are known by now."""
 
-    def __init__(self, router: Router, T: int, gamma: float, ent: float, lr: float = 3e-4, epochs: int = 2, seats: int = 48, clip: float = 0.2, kl_stop: float = 0.03):
+    def __init__(self, router: Router, T: int, gamma: float, ent: float, lr: float = 1e-3, epochs: int = 2, seats: int = 16, clip: float = 0.2, kl: float = 0.01):
+        """kl: how far one lesson should move him; the learning rate follows it, as the main net's does. Fixed at 3e-4 he moved 60 times less than the main net."""
         if AHEAD % T:
             raise ValueError(f"--num-steps must divide {AHEAD}")
-        self.r, self.n, self.gamma, self.ent, self.epochs, self.seats, self.clip, self.kl_stop = router, AHEAD // T, gamma, ent, epochs, seats, clip, kl_stop
+        self.r, self.n, self.gamma, self.ent, self.epochs, self.seats, self.clip, self.kl = router, AHEAD // T, gamma, ent, epochs, seats, clip, kl
         seer = {id(p) for p in router.enc.seer.parameters()} if hasattr(router.enc, "seer") else set()
         self.params = [p for p in router.parameters() if id(p) not in seer]; self.opt = torch.optim.Adam(self.params, lr, eps=1e-5); self.past: list[dict] = []
 
@@ -76,7 +77,7 @@ class Coach:
     def update(self, next_val: torch.Tensor) -> dict:
         if len(self.past) < 2 * self.n:
             return {}
-        from allen_bot.train_ppo import compute_masked_gae
+        from allen_bot.train_ppo import adapt_lr_for_kl, compute_masked_gae
         P, old = self.past, self.past[:self.n]; c = lambda k, q=P: torch.cat([p[k] for p in q])
         adv = compute_masked_gae(c("rew"), c("val"), c("term"), c("mask"), next_val, gamma=self.gamma, gae_lambda=LAM)[0][:AHEAD]
         use = near_the_end(c("event"), c("fresh"))[:AHEAD] & c("mask", old); self.past = P[self.n:]
@@ -96,9 +97,11 @@ class Coach:
                 loss = (torch.max(-a * q, -a * q.clamp(1 - self.clip, 1 + self.clip)) * w).sum() - self.ent * ent
                 self.opt.zero_grad(set_to_none=True); loss.backward(); nn.utils.clip_grad_norm_(self.params, 0.5); self.opt.step()
                 kls.append((((q - 1) - lr_) * w).sum().detach()); ents.append(ent.detach())
-            if float(torch.stack(kls[-(B // self.seats):]).mean()) > self.kl_stop:
+            if float(torch.stack(kls[-(B // self.seats):]).mean()) > self.kl * 2.5:
                 break
-        return {"used": float(use.float().mean()), "kl": float(torch.stack(kls).mean()), "entropy": float(torch.stack(ents).mean())}
+        kl = float(torch.stack(kls).mean()); g = self.opt.param_groups[0]
+        g["lr"] = adapt_lr_for_kl(g["lr"], kl, self.kl, lr_min=1e-5, lr_max=3e-3, factor=1.5)
+        return {"used": float(use.float().mean()), "lr": g["lr"], "kl": kl, "entropy": float(torch.stack(ents).mean())}
 
 
 def mask_mean(m: torch.Tensor) -> torch.Tensor:
