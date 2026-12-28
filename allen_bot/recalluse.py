@@ -19,7 +19,7 @@ def go(a):
     with torch.no_grad():
         for _ in range(steps):
             L = run.logits(torch.from_numpy(np.array(env.learner_obs()))); z = L[0]; act = np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in L], -1)
-            hand, live = env.obs[:, 0, 6] > .5, env.alive[:, 0] & env.obs[:, 0].any(1)  # all zero = waiting for the next round; can = (z[:, 52] > -1e7).numpy() & live & ~hand; pick = can & (act[:, 0] == 52)
+            hand, live = env.obs[:, 0, 6] > .5, env.alive[:, 0] & env.obs[:, 0].any(1); can = (z[:, 52] > -1e7).numpy() & live & ~hand; pick = can & (act[:, 0] == 52)
             n["alive"] += live.sum(); n["unarmed"] += (live & ~hand).sum(); n["could"] += can.sum(); n["picked"] += pick.sum(); n["starts"] += (pick & ~cho).sum(); cho = pick
             odds += torch.softmax(z, -1)[:, 52].numpy()[can].tolist()
             env.step(act); end = np.array(env.ended); run.reset(env.ended); tr.reset(end); tr.update(env.obs[:, 0], env.throw_held, wh, env.alive[:, 0])

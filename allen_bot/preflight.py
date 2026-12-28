@@ -37,6 +37,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 USE_AT, USE_MIN = 1_000_000, 0.003  # share of movement choices that change when the input is blanked
+LOCK_MAX = 0.75  # D195: decisions in which the stick does nothing because of his own dash or slash. Good nets .45 to .62 at 1M, the ones with the wrong walking pay .80 to .89
 DROP_WARN, DROP_STOP, DROP_FROM = 0.04, 0.05, 5  # win rate below the run's best 1M; stop only from this many M on
 OLD_INPUTS = {"--path-feats", "--grid-feats", "--oob-feats"}  # in every net since D58, proven long ago
 GROUPS = {"--recall-feats": "button", "--dash-ahead": "dashes"}  # new-input flag -> the group that has to be used (see input_use)

@@ -3330,5 +3330,32 @@ Watched (`lockshare.py`, 48 games of 17 s): RT_s4 and r2ORC_s4 press a walking m
 - On an enemy that stands still a slam knocks him PAST a disc close behind him, and it misses: kills .01 with the disc 3 to 7 behind him, .12 with 7 to 12, against .69 and .34 for standing and recalling (`slam3.py`, scratch). So the place of the disc decides, not the combo as such.
 - Our best nets recall in 82 to 94% of the moments it is open against Self-play A (K2_s4, TH_s4), and still get 1 to 4% of their kills that way.
 
-**Test (`comborate.py`, written before the results):** real rounds of LK_s6, stopped where the combo could begin (disc out, dash ready, enemy within 5) and where our dash has just stunned him; from there own play against the forced combo, 6 real rounds each.
-**Bar to teach it:** recall after our own slam wins .03 or more over own play, 95% interval above 0, on the practice opponents. If only against Self-play A: he answers slams differently from practice, then it is a question of opponents. If nowhere: the combo needs its throw before it, and a slam bonus would pay for something that does not win.
+**The replay test (`comborate.py`) was dropped before it gave a number:** it replays 64 games to judge about 10 moments. Instead `rulewhat.py`: whole rounds with one rule switched on. **Bar for every rule:** .03 or more over own play with the 95% interval of the difference above 0, 900 rounds, against Self-play A; and not worse in practice. A rule is a measurement of what the net gets wrong, never a way to play.
+
+### Exact checks in the simulator (`probes/`)
+**I hold my disc, he does not, both slash** (84 places): .05 s ahead I kill him, 100%. In the same tick 21% kill, 79% he knocks my disc out of my hand. He ahead: my disc is gone, 98%. An unarmed slash is no parry against a slash, it disarms. **Both dash in and slash within .1 s: 80 to 98% nothing, both bounce off stunned**, disc or not. So the disc is worth everything standing and nothing in a crash.
+**Reach:** my slash with a disc about 4.4, his without one about 3.8 (one of two spots there). He is dead .02 s after the button within 2.5.
+**From how far does nothing save an unarmed enemy** (all 8 dashes, 8 walks, a slash; his dash ready; open line; 24 spots; he reacts so long after my button, for throws after the disc leaves the hand):
+| he reacts after | slash | throw, tap | throw, full charge (.7 s to load) | dash in + slash |
+|---|---|---|---|---|
+| .05 s | 3 | 3 | 4 | 2 |
+| .1 s | 3 (4: 95%) | 4 | 6 | 5 |
+| .15 s | 3 (4: 95%) | 5 | 8 | 6 |
+| .2 s | 3 (4: 95%) | 6 | 10 | 6 |
+| .3 s | 5 (of the few it reaches) | 8 | 12 | 8 |
+With his dash on cooldown only a slash saves him (against the disc a parry): full charge 12 at .2 s, tap 6. A dash is his way out in nearly all other cases. He was standing still and nothing else was going on: real enemies are moving already.
+
+### Rules, first 300 rounds each, FS_s5 (final) against Self-play A (+- .056)
+| rule | wins | crashes a round |
+|---|---|---|
+| own play | .473 | 2.28 |
+| no dash in a sandwich | .445 | 1.92 |
+| in a sandwich: stand, slash within 3 | .435 | 1.32 |
+| in a sandwich: walk off the line | .452 | 2.22 |
+| in a sandwich: walk away | .383 | 2.35 |
+| recall after our own slam | .450 | 2.31 (comes up .03 s a round: our disc is hardly ever out then) |
+| **no dash at all while his disc is out** | **.157** | .21 |
+- **Our dashes while his disc is out are what keeps us alive**, not the mistake D194 made them look like.
+- No simple answer to the sandwich among these. A sandwich lasts .66 s a round, so even the right answer has little room.
+- Sure slashes (within 2.5): .25 times a round, 80% taken.
+
