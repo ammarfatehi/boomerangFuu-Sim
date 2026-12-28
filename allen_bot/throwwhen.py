@@ -13,11 +13,12 @@ COLS = ("distance", "speed away from us", "speed sideways", "seconds until he ca
 def run(out, net, opp, seed, secs, N=32):
     import torch
     from allen_bot.aimbot import P_VEL
+    from allen_bot.aimuse import fell
     from allen_bot.lstm import Runner
     from allen_bot.menu import KIND, THROW
     from allen_bot.preflight import _duel
     torch.set_num_threads(1); torch.manual_seed(seed); torch.distributions.Distribution.set_default_validate_args(False)
-    env, p = _duel(net, opp, N, seed); go = Runner(p, N); rng = np.random.default_rng(seed); th = int(np.nonzero(KIND == THROW)[0][0]); X, Y, D, left, stop = [], [], [], [], time.time() + secs; t = rounds = 0
+    env, p = _duel(net, opp, N, seed); go = Runner(p, N); rng = np.random.default_rng(seed); th = int(np.nonzero(KIND == THROW)[0][0]); X, Y, D, left, stop = [], [], [], [], time.time() + secs; t = rounds = 0; gone = np.zeros(N, bool)
     with torch.no_grad():
         while time.time() < stop:
             t += 1; o = np.nan_to_num(env.obs[:, 0].copy()); wh = env.arena_wh[env.get_arena_indices()]; e = o[:, 14:16] * wh; far = np.maximum(np.hypot(*e.T), 1e-3); u = e / far[:, None]; w = np.stack([-u[:, 1], u[:, 0]], 1); E_ = o[:, 14:]
@@ -31,12 +32,14 @@ def run(out, net, opp, seed, secs, N=32):
                 a[j, 0] = th; left.append((j, t, len(X))); Y.append(0); D.append(0)
                 X.append([far[j], v[j] @ u[j], abs(v[j] @ w[j]), env.fe.opp_dash_cd[j, pid[j]] * .55, E_[j, 12], E_[j, 11], -(E_[j, 5:7] @ u[j]), env.fe.opp_slash_cd[j, pid[j]], np.hypot(*(o[j, 2:4] * P_VEL))])
             env.step(a); go.reset(env.ended); left = [q for q in left if t - q[1] <= 45]
-            for x in env.pop_infos():
+            infos = env.pop_infos(); d = fell(env, infos, gone)
+            for j, t0, k in left:
+                if d[j] and t - t0 <= 21: Y[k] = 1
+            for x in infos:
                 rounds += 1
                 for j, t0, k in [q for q in left if q[0] == x["env"]]:
                     if x["draw"]: continue
-                    if x["win"] > 0: Y[k] = int(t - t0 <= 21)
-                    else: D[k] = 1
+                    if x["win"] <= 0: D[k] = 1
                 left = [q for q in left if q[0] != x["env"]]
     np.savez(out, X=np.array(X, np.float32), Y=np.array(Y), D=np.array(D)); print(opp[-20:], rounds, "rounds", len(X), "throws, kill %.2f, we are dead soon %.2f" % (np.mean(Y), np.mean(D)))
 

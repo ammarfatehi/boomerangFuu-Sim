@@ -7,13 +7,23 @@ import time
 import numpy as np
 
 
+def fell(env, infos, gone):
+    """The matches in which the enemy (seat 1) died in the decision just stepped; gone (N,): already dead before, kept here. Not the end of the round: that comes up to
+    1.45 s after the death while a disc of the dead is in the air (D86), so counting ends within .7 s missed kills (D197)."""
+    now = ~np.asarray(env.seat_alive)[:, 1].astype(bool); new = now & ~gone
+    for x in infos:
+        new[x["env"]] = (x["win"] > 0 or x["draw"] > 0) and not gone[x["env"]]
+    gone[:] = now
+    return new
+
+
 def run(net, opp, seed, secs, N=32):
     import torch
     from allen_bot.lstm import Runner
     from allen_bot.menu import KIND, MOVES, SLASH, THROW, stuck
     from allen_bot.preflight import _duel
     torch.set_num_threads(1); torch.manual_seed(seed); torch.distributions.Distribution.set_default_validate_args(False)
-    env, p = _duel(net, opp, N, seed); go = Runner(p, N) if p.lstm else None; ang = np.array([a for _, a in MOVES]); rows, wins, rounds, t, stop = [], 0, 0, 0, time.time() + secs
+    env, p = _duel(net, opp, N, seed); go = Runner(p, N) if p.lstm else None; ang = np.array([a for _, a in MOVES]); rows, wins, rounds, t, stop = [], 0, 0, 0, time.time() + secs; gone = np.zeros(N, bool)
     with torch.no_grad():
         while time.time() < stop:
             t += 1; f = np.array(env.learner_obs()); o = env.obs[:, 0].copy(); u = o[:, 14:16] * env.arena_wh[env.get_arena_indices()]; x = torch.from_numpy(f)
@@ -22,12 +32,10 @@ def run(net, opp, seed, secs, N=32):
             for j in np.flatnonzero(env.alive[:, 0].astype(bool) & ((k == THROW) | (k == SLASH))): rows.append([j, t, k[j] == THROW, st[j], off[j], 0])
             env.step(a)
             if go: go.reset(env.ended)
-            for q in env.pop_infos():
-                rounds += 1; wins += q["win"] > 0
-                if q["win"] > 0 and not q["draw"]:
-                    for r in reversed(rows):
-                        if t - r[1] > 21: break
-                        if r[0] == q["env"]: r[5] = 1
+            q = env.pop_infos(); rounds += len(q); wins += sum(x["win"] > 0 for x in q); d = fell(env, q, gone)
+            for r in reversed(rows):
+                if t - r[1] > 21: break
+                if d[r[0]]: r[5] = 1
     R = np.array(rows, float).reshape(-1, 6); print(f"{net.split('/')[-1]} against {opp[-20:]}: {rounds} rounds, wins {wins / max(rounds, 1):.3f}")
     for name, w in (("throws", 1), ("slashes", 0)):
         for lab, s in (("stick free", 0), ("stick dead", 1)):

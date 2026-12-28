@@ -3455,3 +3455,15 @@ In training in the third million: .873 against .804.
 - **The bar for 3M is missed in one of three:** throws with the stick dead against Juker are 43% of the control's, the bar said at least half. By its text the run should stop. **It goes on, decided after seeing the numbers:** the bar was there to catch throws dying out, and all throws together are 79%, 85% and 111% of the control's. The 20M bar stays as it was.
 - He swings about a quarter as often while he cannot turn, and those swings kill 3 to 9 times as often against Self-play A and Juker.
 - One seed, and nets jump at a random time (D154): this says the fix does no harm early, not yet that it wins.
+
+### D197, "why is it still only at 71%?" (Allen, 2026-12-28): it is about 94%. My count was wrong
+- **Miscounted:** a kill was counted when the ROUND ended within .7 s. The round goes on up to 1.45 s after a death while the dead one's disc is in the air (D86), so those kills were missed. Now the death itself is counted (`aimuse.fell`, also used by `throwwhen.py`). The rest of the gap to 71% is the small first sample (24): counted the old way, two new samples gave 87% and 88%.
+- **Counted right** (forced taps, enemy without a disc, 1 to 3.2 away, FS_s5 and K2_s6, new rounds):
+| he dies | aim works | aim dead |
+|---|---|---|
+| Self-play A, within .27 s | **94%** (45 of 48) | 8% (3 of 36) |
+| Self-play A, within .7 s | 98% | 17% |
+| practice thrower, within .27 s | 90% (18 of 20) | 27% (n=26) |
+- **All three misses against Self-play A: he stood still with his dash ready (or .08 s off) and dashed 1 to 3 decisions after the throw.** Thrower: one dash, one still sliding out of a dash. So the input needs: my aim works, how far, his dash ready or not.
+- Distance hardly matters inside 3.2 (91%, 95%, 94%). The bar of D196 for an input (70% kills in moments the bot can recognise) is met on kills; how often such a moment comes up is still to be counted.
+- **Other numbers counted the old way are too low as well** (D196 throwwhen/rulewhat, "he dies after" in the 3M tables). Both sides of each comparison had the same fault. The 3M table again: slashes with the stick dead, K2 -> AL: Self-play A 10% -> 39%, Juker 7% -> 67%; the conclusion stands. Exam scores use the round result and are not touched.
