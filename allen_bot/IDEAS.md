@@ -7,11 +7,11 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-28T07:30
+Read up to: 2026-12-28T07:32
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
-| 1 | Auto router as its own net, fed by the inputs and the prediction net | running | D187 | inside the main net it passes, on its own it learned too little (D185); now taught by rated places, off-policy |
+| 1 | Auto router as its own net, fed by the inputs and the prediction net | running | D187 | inside the main net it passes, on its own it learned too little (D185); taught by 4-7k rated places it misses the bar too, and so does the router inside: 5x the lessons being recorded |
 | 2 | Auto router with an LSTM | running | D185 | built; 3M try-outs with and without memory |
 | 3 | Auto router trained across many different bots, so it works for any of them | running | D187 | lessons from two main nets, tested on a third |
 | 4 | Auto router learns mostly from moments near kills and deaths | running | D185 | built: only the 3 s before a kill or death; 3M try-outs |

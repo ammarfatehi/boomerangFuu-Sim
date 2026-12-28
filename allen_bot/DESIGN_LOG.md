@@ -3087,3 +3087,22 @@ CR2_s1, s5, s6 as before, but 4.5M, so the checkpoints match CO's. **Bar:** at e
 
 ### D187, added before the data (Allen: "so far the data points to training a separate net as unhelpful?")
 Three separate nets so far, none helped: the move rater (D183, exam -.06), the prediction net into the main net (D178, .608 against .616), the router on its own (D185, one seed of 3M). So the rated places must not only be given to a separate router: the **same lessons also go to a router head on the main net's own hidden layer**, tested on the same held-out moments. If the head is as good or better, the separate net is dropped and the router stays inside.
+
+### D187, first lessons: neither router passes
+Rating of the router's best place minus what the bot's own odds bring, on recordings not learned from (ORC_s4 against KC_s6, never seen, and Mick with other seeds):
+| router | lessons | gain |
+|---|---|---|
+| separate | 4,279 of ORC_s4 | +.024 +- .038 |
+| separate | 7,087, ORA_s4 too (tested on ORB_s4 too) | +.005 +- .024 |
+| separate, without the prediction net's answers | 7,087 | +.014 +- .024 |
+| inside, head on the main net | 4,279 | +.022 +- .037 |
+| inside, whole trunk learns on | 4,279 | +.008 +- .038 |
+| inside, one scorer shared by all places | 4,279, two seeds | +.016, +.009 +- .038 |
+**Bar missed by all** (+.03 with the interval above 0). They do not differ from each other: no verdict on separate against inside. Their error on held-out moments is under 1% below "every place is the same".
+- **Is it luck in the ratings? No** (`noise_places`, 5 sets of dice): one rating is 59% real (Mick), 46% (Juker). The best place picked by one set of dice is worth +.234 +- .102 and +.153 +- .082 when the others score it.
+- **Too few lessons? Perhaps:** separate -.026 / -.004 / +.024 with 1,070 / 2,140 / 4,279 (each +- .04: a hint, no proof).
+- **Not foreseeable from what he sees? Perhaps:** the copies share the opponent's hidden state (its memory, its timers), so "real" also holds what nobody on the outside can know. This also applies to the lookahead gains of D185 and D186: they are what a planner with the real game would win, an upper limit for a net.
+**Next: one bigger recording tells the two apart** (`out/pe`): about 5x the lessons and 4x the test, with the critic's inputs saved too (`pv`: the enemy's real state). Same fit with 1/4, 1/2 and all of them; once with the bot's inputs, once with `pv` added.
+- grows with the lessons, >= +.03 clear of 0: go on, router into the bot, real rounds.
+- flat with his inputs but clearly up with `pv`: he does not see what matters. That is also the ceiling test of IDEAS 65 (a teacher that sees more).
+- flat with both: places cannot be learned this way; the router is taught by results only (ORC), and lookahead stays a tool for finding mistakes.

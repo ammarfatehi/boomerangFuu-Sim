@@ -197,6 +197,32 @@ def noise(net, opp, seed, dices=6, N=64, steps=None):
     print(f"{opp[-24:]} {steps} decisions, {ok.sum()} moments: luck {luck ** .5:.3f}, real {real ** .5:.3f}, one rating is {real / (real + luck):.0%} real | tries the net gives under 2%: odds x{one_[rare].mean() / pi[rare].mean():.2f} from single ratings, x{all_[rare].mean() / pi[rare].mean():.2f} from the mean of {dices}", flush=True)
 
 
+def noise_places(net, opp, seed, dices=5, N=64, steps=60):
+    """D187: how much of a place's rating is luck, and what is the best place worth when the pick and the score come from different dice?"""
+    from allen_bot.lstm import Runner
+    from allen_bot.preflight import _duel
+    from allen_bot.policy import AllenPolicy
+    torch.set_num_threads(1); torch.distributions.Distribution.set_default_validate_args(False); torch.manual_seed(seed)
+    env, p = _duel(net, opp, N, seed); P = env.privileged_obs(); full = AllenPolicy.from_checkpoint(net, obs_dim=env.obs_dim, critic_priv_dim=P.shape[-1]).eval(); run = Runner(p, N); look = lambda: torch.from_numpy(np.array(env.learner_obs()))
+    with torch.no_grad():
+        for _ in range(75):
+            L = run.logits(look()); env.step(np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in L], -1)); run.reset(env.ended); env.pop_infos()
+        L = run.logits(look())
+    live = env.alive[:, 0].copy(); M = tries(L[1].numpy(), np.random.default_rng(seed), L[1].shape[1]); K = M.shape[1]; Q = shared((dices, K, N))
+    def one(d, k):
+        def see(_, earned, over):
+            with torch.no_grad(): v = full.get_value(look(), priv=torch.from_numpy(np.array(env.privileged_obs()))).numpy()
+            Q[d, k] = earned + np.where(over, 0, v * .998 ** steps)
+        dice(env, 77 + 13 * d); play_on(env, run, L, M[:, k], steps, .998, (steps,), see, True)
+    copies([lambda d=d, k=k: one(d, k) for d in range(dices) for k in range(K)])
+    use = live & ((M >= 0).sum(1) > 1); q = np.where((M >= 0).T[None], np.array(Q), np.nan)[:, :, use]; pi = torch.softmax(torch.from_numpy(np.where(M >= 0, np.take_along_axis(L[1].numpy(), np.maximum(M, 0), 1), -1e9)[use]), -1).numpy().T
+    a = q - np.nanmean(q, 1, keepdims=True); luck = np.nanmean(a.var(0, ddof=1)); real = max(np.nanmean(np.nanvar(a.mean(0), 0, ddof=1)) - luck / dices, 0); own = np.nansum(pi * np.nan_to_num(q), 1); n = q.shape[2]
+    def pick(on, by):  # best place by the mean of some dice, scored by the others
+        at = np.nanargmax(np.nanmean(q[by], 0), 0); g = q[on][:, at, np.arange(n)].mean(0) - own[on].mean(0); return g
+    import warnings; warnings.simplefilter("ignore", RuntimeWarning); g1 = np.mean([pick([e for e in range(dices) if e != d], [d]) for d in range(dices)], 0); g4 = np.mean([pick([d], [e for e in range(dices) if e != d]) for d in range(dices)], 0)
+    print(f"{opp[-24:]} places, {n} moments: luck {luck ** .5:.3f}, real {real ** .5:.3f}, one rating is {real / (real + luck):.0%} real | best place, picked by 1 set of dice: {g1.mean():+.3f} +- {1.96 * g1.std() / n ** .5:.3f}, by {dices - 1}: {g4.mean():+.3f} +- {1.96 * g4.std() / n ** .5:.3f}", flush=True)
+
+
 def collect(out, net, opp, seed, secs, N=64, place=False):
     STEPS = 60 if place else 30  # D185: places show after 2 s
     """Rated moments to learn from offline (ratefix.py): what the net saw, its memory, the tries and their ratings, one set of dice each."""
@@ -210,7 +236,7 @@ def collect(out, net, opp, seed, secs, N=64, place=False):
         with torch.no_grad():
             for _ in range(45):
                 L = run.logits(look()); env.step(np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in L], -1)); run.reset(env.ended); env.pop_infos()
-            o, st = look(), run.state.clone(); L = run.logits(o)
+            o, st, pv = look(), run.state.clone(), np.array(env.privileged_obs(), np.float32); L = run.logits(o)
         M = tries(L[int(place)].numpy(), rng, L[1].shape[1] if place else TRIES); K = M.shape[1]; Q = shared((K, N)); k_ += 1
         def one(k):
             def see(_, earned, over):
@@ -218,7 +244,7 @@ def collect(out, net, opp, seed, secs, N=64, place=False):
                 Q[k] = earned + np.where(over, 0, v * .998 ** STEPS)
             dice(env, 1000 * seed + k_); play_on(env, run, L, M[:, k], STEPS, .998, (STEPS,), see, place)
         copies([lambda k=k: one(k) for k in range(K)])
-        use = env.alive[:, 0] & ((M >= 0).sum(1) > 1); R.append(dict(o=o.numpy()[use].astype(np.float32), st=st.numpy().transpose(1, 0, 2)[use], m=M[use], q=np.array(Q).T[use], l=L[int(place)].numpy()[use].clip(-1e8)))
+        use = env.alive[:, 0] & ((M >= 0).sum(1) > 1); R.append(dict(o=o.numpy()[use].astype(np.float32), st=st.numpy().transpose(1, 0, 2)[use], m=M[use], q=np.array(Q).T[use], l=L[int(place)].numpy()[use].clip(-1e8), pv=pv[use]))
     np.savez(out, **{k: np.concatenate([r[k] for r in R]) for k in R[0]}); print(f"{opp[-26:]} seed {seed}: {sum(len(r['m']) for r in R)} moments in {time.time() - t0:.0f} s", flush=True)
 
 
@@ -240,4 +266,4 @@ def show(files):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    show(a[1:]) if a[0] == "show" else collect(*a[1:4], int(a[4]), float(a[5]), place=bool(os.environ.get("PLACES"))) if a[0] == "collect" else noise(*a[1:3], int(a[3]), steps=int(a[4]) if len(a) > 4 else None) if a[0] == "noise" else check(*a[1:4], int(a[4]), *map(int, a[5:]), place=bool(os.environ.get("PLACES")))
+    show(a[1:]) if a[0] == "show" else noise_places(*a[1:3], int(a[3])) if a[0] == "noise_places" else collect(*a[1:4], int(a[4]), float(a[5]), place=bool(os.environ.get("PLACES"))) if a[0] == "collect" else noise(*a[1:3], int(a[3]), steps=int(a[4]) if len(a) > 4 else None) if a[0] == "noise" else check(*a[1:4], int(a[4]), *map(int, a[5:]), place=bool(os.environ.get("PLACES")))

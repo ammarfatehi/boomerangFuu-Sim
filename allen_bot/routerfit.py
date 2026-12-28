@@ -2,7 +2,13 @@
 different bots"): the auto router, a net of its own, learns from recorded moments in which every place was tried (PLACES=1 rewind.py collect).
 It learns to say how good each place is; no odds, no luck of one's own later moves. Judged on recordings it never saw.
 
-  python -m allen_bot.routerfit fit OUT.pt NET.pt TRAIN.npz,.. TEST.npz,..     NET.pt: any net with the router's inputs (only its shape and prediction net are used)"""
+  python -m allen_bot.routerfit fit OUT.pt NET.pt TRAIN.npz,.. TEST.npz,.. [KIND]
+KIND  own      a net of its own, from nothing (of NET only the shape and the prediction net are used)
+      blind    the same without the prediction net's answers
+      head     inside: a small head on the hidden layer NET already has, NET itself stays as it is
+      inside   inside: the head and all of NET's trunk and memory learn on from where they are
+      shared   inside: NET stays as it is; one small scorer for all places, fed by the hidden layer, which place it is, which way and how far
+head, shared and inside need recordings of NET itself."""
 from __future__ import annotations
 
 import os
@@ -12,15 +18,15 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from allen_bot.goals import GOALS, N_GOALS
+from allen_bot.goals import GOAL_W, GOALS, N_GOALS
 
 
 def load(files):
     """obs, memory of the main net, rating of every place (nan = not there), the odds the bot itself gave them"""
-    O, Q, L = [], [], []
+    O, S, Q, L = [], [], [], []
     for f in files:
-        d = np.load(f); q = np.full((len(d["m"]), N_GOALS), np.nan, np.float32); i, k = np.nonzero(d["m"] >= 0); q[i, d["m"][i, k]] = d["q"][i, k]; O.append(d["o"]); Q.append(q); L.append(d["l"])
-    return tuple(torch.from_numpy(np.concatenate(x)) for x in (O, Q, L))
+        d = np.load(f); q = np.full((len(d["m"]), N_GOALS), np.nan, np.float32); i, k = np.nonzero(d["m"] >= 0); q[i, d["m"][i, k]] = d["q"][i, k]; O.append(d["o"]); S.append(d["st"][:, :, :128]); Q.append(q); L.append(d["l"])
+    return tuple(torch.from_numpy(np.concatenate(x)) for x in (O, S, Q, L))
 
 
 def fresh(net, hidden=None):
@@ -34,8 +40,51 @@ def fresh(net, hidden=None):
     return r
 
 
-def worth(r, o):
-    return r.head(r.enc(o))
+class Inside(nn.Module):
+    """The main net's trunk and memory with a head for the places on top."""
+
+    def __init__(self, net, learn: bool):
+        super().__init__(); from allen_bot.policy import AllenPolicy, ckpt_obs_dim
+        self.p = AllenPolicy.from_checkpoint(net, obs_dim=ckpt_obs_dim(net), actor_only=True); w = self.p.hidden_size; self.learn = learn
+        self.head = nn.Linear(w, N_GOALS) if learn else nn.Sequential(nn.Linear(w, 128), nn.GELU(), nn.Linear(128, N_GOALS))
+        nn.init.normal_((self.head if learn else self.head[2]).weight, std=.01)
+
+    def hid(self, o, st):
+        with torch.set_grad_enabled(self.learn and torch.is_grad_enabled()):
+            return self.p.actor_enc.core(self.p.actor_enc(o)[None], st.transpose(0, 1).contiguous())[0][0]
+
+    def score(self, h, o):
+        return self.head(h)
+
+    def lessons(self):
+        return [*self.head.parameters(), *(self.p.actor_enc.parameters() if self.learn else [])]
+
+
+class Shared(Inside):
+    def __init__(self, net):
+        super().__init__(net, False); w = self.p.hidden_size; self.squeeze = nn.Sequential(nn.Linear(w, 32), nn.GELU()); self.head = nn.Sequential(nn.Linear(32 + 4 + N_GOALS, 64), nn.GELU(), nn.Linear(64, 1))
+
+    def score(self, h, o):
+        g = o[:, -GOAL_W:][:, :4 * N_GOALS].reshape(-1, N_GOALS, 4); n = len(o)
+        return self.head(torch.cat([self.squeeze(h)[:, None].expand(-1, N_GOALS, -1), g, torch.eye(N_GOALS).expand(n, -1, -1)], -1))[..., 0]
+
+    def lessons(self):
+        return [*self.head.parameters(), *self.squeeze.parameters()]
+
+
+class Own(nn.Module):
+    def __init__(self, net, seer: bool):
+        super().__init__(); r = fresh(net); self.enc, self.head = r.enc, r.head
+        if not seer and hasattr(self.enc, "seer"): self.enc.seer.b2.fill_(0.); self.enc.seer.w2.fill_(0.)
+
+    def hid(self, o, st):
+        return self.enc(o)
+
+    def score(self, h, o):
+        return self.head(h)
+
+    def lessons(self):
+        return list(self.parameters())
 
 
 def judge(name, v, Q, L):
@@ -44,29 +93,30 @@ def judge(name, v, Q, L):
     top = torch.bincount(at, minlength=N_GOALS).float() / len(at); print(f"{name}: {g.mean():+.4f} +- {1.96 * g.std() / len(g) ** .5:.4f} | goes to " + ", ".join(f"{GOALS[i]} {top[i]:.0%}" for i in top.argsort(descending=True)[:5]), flush=True); return float(g.mean())
 
 
-def fit(out, net, train, test, epochs=30, mb=256):
+def fit(out, net, train, test, kind="own", epochs=30, mb=256):
     torch.set_num_threads(int(os.environ.get("THREADS", 4))); torch.manual_seed(int(os.environ.get("SEED", 0)))
-    O, Q, L = load(train); To, Tq, Tl = load(test); n = len(O); perm = torch.randperm(n); va, tr = perm[:n // 8], perm[n // 8:]; C = lambda q: q - torch.nanmean(q, 1, keepdim=True)
-    print(f"{n} moments to learn from, {len(To)} to test on. Rating won over the bot's own choice of place, on the test:")
+    O, S, Q, L = load(train); To, Ts, Tq, Tl = load(test); n = len(O); perm = torch.randperm(n); va, tr = perm[:n // 8], perm[n // 8:]; C = lambda q: q - torch.nanmean(q, 1, keepdim=True)
+    print(f"[{kind}] {n} moments to learn from, {len(To)} to test on. Rating won over the bot's own choice of place, on the test:")
     judge("always the enemy", torch.eye(N_GOALS)[0].expand(len(To), -1), Tq, Tl); judge("the best place on average", torch.nanmean(C(Q), 0).expand(len(To), -1), Tq, Tl); judge("its own likeliest", Tl, Tq, Tl)
-    r = fresh(net); ps = [p for p in r.parameters()]; opt = torch.optim.AdamW(ps, 3e-4, weight_decay=.05); sched = torch.optim.lr_scheduler.OneCycleLR(opt, 1e-3, total_steps=epochs * (len(tr) // mb + 1)); drop = nn.Dropout(.2); best = (9., None)
-    def loss(o, q, train=False):
-        ok = ~torch.isnan(q); t = torch.nan_to_num(C(q)); h = r.enc(o); v = r.head(drop(h) if train else h); v = v - (v * ok).sum(1, keepdim=True) / ok.sum(1, keepdim=True); return (nn.functional.smooth_l1_loss(v, t, reduction="none", beta=.3) * ok).sum() / ok.sum()
+    r = Shared(net) if kind == "shared" else Inside(net, kind == "inside") if kind in ("head", "inside") else Own(net, kind == "own"); ps = r.lessons(); top = 3e-4 if kind == "inside" else 1e-3
+    opt = torch.optim.AdamW(ps, 3e-4, weight_decay=.05); sched = torch.optim.lr_scheduler.OneCycleLR(opt, top, total_steps=epochs * (len(tr) // mb + 1)); drop = nn.Dropout(.2); best = (9., None)
+    def loss(o, s, q, train=False):
+        ok = ~torch.isnan(q); t = torch.nan_to_num(C(q)); h = r.hid(o, s); v = r.score(drop(h) if train else h, o); v = v - (v * ok).sum(1, keepdim=True) / ok.sum(1, keepdim=True); return (nn.functional.smooth_l1_loss(v, t, reduction="none", beta=.3) * ok).sum() / ok.sum()
     batched = lambda f, *x: torch.cat([f(*[y[i:i + 2048] for y in x]) for i in range(0, len(x[0]), 2048)])
     zero = float((nn.functional.smooth_l1_loss(torch.zeros_like(Q[va]), torch.nan_to_num(C(Q[va])), reduction="none", beta=.3) * ~torch.isnan(Q[va])).sum() / (~torch.isnan(Q[va])).sum())
     for e in range(epochs):
         r.train()
         for i in tr[torch.randperm(len(tr))].split(mb):
-            l = loss(O[i], Q[i], True); opt.zero_grad(); l.backward(); nn.utils.clip_grad_norm_(ps, .5); opt.step(); sched.step()
+            l = loss(O[i], S[i], Q[i], True); opt.zero_grad(); l.backward(); nn.utils.clip_grad_norm_(ps, .5); opt.step(); sched.step()
         r.eval()
-        with torch.no_grad(): l = float(loss(O[va], Q[va]))
+        with torch.no_grad(): l = float(loss(O[va], S[va], Q[va]))
         if l < best[0]: best = (l, {k: v.clone() for k, v in r.state_dict().items()}, e)
     print(f"held-out error {best[0]:.4f} (says nothing: {zero:.4f}), best after {best[2] + 1} of {epochs} rounds"); r.load_state_dict(best[1])
     with torch.no_grad():
-        v = batched(lambda o: worth(r, o), To); judge("THE ROUTER", v, Tq, Tl); i = 0
+        v = batched(lambda o, s: r.score(r.hid(o, s), o), To, Ts); judge(f"THE ROUTER ({kind})", v, Tq, Tl); i = 0
         for f in test: m = len(np.load(f)["m"]); judge("  " + os.path.basename(f), v[i:i + m], Tq[i:i + m], Tl[i:i + m]); i += m
-    torch.save({"router": r.state_dict(), "net": net}, out)
+    torch.save({"kind": kind, "router": r.state_dict(), "net": net}, out)
 
 
 if __name__ == "__main__":
-    fit(sys.argv[2], sys.argv[3], sys.argv[4].split(","), sys.argv[5].split(","))
+    fit(sys.argv[2], sys.argv[3], sys.argv[4].split(","), sys.argv[5].split(","), *sys.argv[6:7])
