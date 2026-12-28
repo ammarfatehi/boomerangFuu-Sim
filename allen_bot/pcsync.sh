@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# The PC's training folder (WSL ~/src/NAME) gets exactly the last commit, as macsync.sh does for the Mac.   bash allen_bot/pcsync.sh bfu-pc [sim]     (Windows, in the worktree)
+#   sim   also builds the simulator there (needed the first time and when sim_core changed)
+# Mick and Juker as on the Mac: mickbot.py and allen_mick.rs of 3570d78, or the pair would not be the same practice opponent (the newer pair, e7f9e90, is ported too but stronger).
+# Train there with the Mac's numbers, the defaults of xs.sh differ on Linux: EPOCHS=2 CRITIC_EXTRA=0 MB=1024. Start jobs with ~/bin/bgjob, WSL shuts down when nothing runs.
+set -eu; cd "$(dirname "$0")/.."; d=$1; T=$(cygpath -m "$(mktemp -d)")
+[ -z "$(git status --porcelain -uno -- allen_bot sim_core)" ] || { echo "commit first:"; git status --short -uno -- allen_bot sim_core; exit 1; }
+git -c core.autocrlf=false archive HEAD allen_bot bfu_sim data tournament training sim_core pyproject.toml > "$T/src.tar"
+git show 3570d78:allen_bot/mickbot.py | tr -d '\r' > "$T/mickbot.py"; git show 3570d78:sim_core/src/allen_mick.rs | tr -d '\r' > "$T/allen_mick.rs"; git rev-parse --short HEAD | tr -d '\r' > "$T/COMMIT"
+cat > "$T/in.sh" <<'I'
+set -e; T=$1; D=~/src/$2; mkdir -p "$D"; cd "$D"; tar xf "$T/src.tar"; rm -f bfu_sim/*.pyd
+find allen_bot bfu_sim tournament training sim_core \( -name '*.py' -o -name '*.sh' -o -name '*.rs' -o -name '*.toml' \) -exec sed -i 's/\r$//' {} +
+cp "$T/mickbot.py" "$T/COMMIT" allen_bot/; cp "$T/allen_mick.rs" sim_core/src/
+if [ "${3:-}" = sim ]; then W=$(mktemp -d); PATH=$HOME/.cargo/bin:$PATH ~/bfu-rustbots/.venv/bin/maturin build --release -i ~/bfu-allen-rl/.venv/bin/python -o "$W" 2>&1 | grep -i "^error\|Built"
+  python3 -c "import zipfile,glob,sys; z=zipfile.ZipFile(glob.glob(sys.argv[1]+'/*.whl')[0]); [open('bfu_sim/'+n.split('/')[-1],'wb').write(z.read(n)) for n in z.namelist() if n.endswith('.so')]" "$W"; fi
+source ~/bfu-allen-rl/.venv/bin/activate; PYTHONPATH=. python -W ignore -c "
+from bfu_sim import _sim_core as s
+from allen_bot import mick_pool as m
+print('Rust Mick and Juker usable:', s.AllenMick.source_sha256() == m._source_sha256())"
+echo "$2 = $(cat allen_bot/COMMIT)"
+I
+W=/mnt/$(echo "$T" | sed 's/^\(.\):/\L\1/'); MSYS_NO_PATHCONV=1 wsl.exe -- bash "$W/in.sh" "$W" "$d" "${2:-}" | tr -d '\0'

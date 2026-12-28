@@ -3304,3 +3304,16 @@ Watched (`lockshare.py`, 48 games of 17 s): RT_s4 and r2ORC_s4 press a walking m
 **Test, RC:** RT with the fix, 3M, seed 4, then PL_s5 and RC_s5. RF (fading as well) only if RC shows variety but stays behind PL.
 **Bar, before the result:** the cause holds if he is locked no more than PL_s4 + 10 points and the exam gains .05 or more over RT (.330). RC goes on to full length if it is ahead of PL by .02 in both seeds.
 **Missed by:** no check looked at what a net with places does with its time. `goaluse.py` asked where he goes, never how. The preflight has it now (`locked_share`, at 1M, stops above 75%): RT_s4 .89, PL_s4 .35, TH_s4 .24, K2_s4 .62 (a good net, .17 at the end, so 60% would have been too strict).
+
+### D195, RC: the fix works, .330 -> .463; level with the plain recipe, not ahead
+| 3M, seed 4 | Ammar | Chiraag | Self-play A | exam | practice | locked | walks |
+|---|---|---|---|---|---|---|---|
+| RT (wrong pay) | .427 | .262 | .301 | .330 | .415 | 80% | 9% |
+| **RC (fixed)** | .673 | .411 | .307 | **.463** (+-.015) | .590 | 42% | 51% |
+| PL (plain recipe) | .665 | .431 | .345 | **.481** (+-.015) | .579 | about 30% | 66% |
+- The cause holds: +.133 over RT, and he walks again. Locked: 42% against at most 40% asked, close.
+- Not ahead of PL (-.018 +- .021): the bar for full length (+.02 in both seeds) is missed with the first seed, so RC_s5 and PL_s5 are not run.
+- **The router itself was taught on a net that hardly walked** (r2ORC_s4, locked 86%): its ratings say what a place is worth to a bot that dashes there. Next: rate the places again with RC_s4 as the main net, fit, and let the new router choose for RC_s4. **Bar:** +.02 over RC_s4 as it is, clear of 0, on practice opponents, then the exam. If it fails, places bring nothing to a healthy net and the router goes out as a lever for strength.
+
+### Training moves to the PC (Allen, Dec 28: "Shift training to the PC for now. Pause it on the Mac after your workload")
+`pcsync.sh` fills WSL `~/src/bfu-pc` with the last commit and the simulator with the same Mick and Juker as on the Mac. K2_s5 and TH_s5 finish on the Mac, nothing new starts there (BG_s4 stays paused at 14M of 20M). The three seed-6 runs of D192 all run on the PC, so that trio stays comparable.
