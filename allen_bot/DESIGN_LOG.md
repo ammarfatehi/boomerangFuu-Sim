@@ -3220,3 +3220,15 @@ Always the enemy: -.005. The best place on average: -.003.
 - Knowing the opponent's hidden state adds .012, inside the noise: little to gain from a teacher that sees more (row 65), as far as places go.
 - Still open from the bar of D187: above 0 for a main net it never saw (this recording has one main net only).
 - It is a rating of 2 s ahead by the critic, not rounds won. **Next: into the bot and real rounds** (router chooses the place, the main net plays): bar +.02 or more in win rate over its own choice, 95% interval above 0, on practice opponents first, then the exam.
+
+### D193, result: against the practice bots a recall is mostly wrong, and the short try did not hide its worth
+366 real moments with recall open (CO_s1 and LK_s6 against Juker, LK_s6 against KC_s5), 6 real rounds per try:
+| recall held for | wins, against his own play | where rated .1 or more better (share of moments) |
+|---|---|---|
+| .13 s (as the rewinder) | -.092 +- .027 | +.223 +- .106 (6%) |
+| .5 s | -.172 +- .032 | +.099 +- .086 (7%) |
+| 1 s | -.225 +- .039 | +.192 +- .083 (11%) |
+| 1.5 s | -.260 +- .041 | +.140 +- .102 (11%) |
+- **Bar missed:** the good moments are not better with a longer hold, only about twice as many are found (11% against 6%). Row 63 is out anyway, so nothing changes in the training.
+- **So he is mostly right not to recall in practice:** it is good in about 1 of 10 moments, as in D167 (1 of 8). What a recall is worth against Self-play A was not measured here.
+- One rating agrees well with the real rounds here (r .75 to .85): standing still is a big mistake or a big gain, easy to see.
