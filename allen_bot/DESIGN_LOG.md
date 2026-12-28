@@ -3398,3 +3398,11 @@ D179 closed the walks that do nothing then. The 18 throw aims and 8 slash direct
 **Checked in random play** (553 throws, six maps): nothing within 3 of him along the throw: after a dash 0 of 71 leave more than 34 degrees off the one aim on offer, with the stick free 2% of 64. With a wall within 3 where he faces, 86% come back off it at once: that is the wall, and he sees it. My first test counted those and failed.
 `choices.py`: slash directions that do the same as another 71% -> 3%, throw aims 35% -> 0%.
 **Why 18 aims and not any direction** (Allen: "why not just allow bot to choose the direction? is limiting choices better?"): the aims are counted from the line to the enemy, so "straight at him" is exact. The nets use 2 of the 18 for 94 to 98% of their throws, and a scripted thrower held to 16 directions was as strong (we win .35 against it, .32 when it aims freely; D110). Finer aim is not what we lack. Row 53 stays out.
+
+**Control at 3M, K2_s6** (`aimuse.py`, 70 s each: Self-play A 73 rounds, Juker 74, Mick 543), measured before AL_s6 starts:
+| a round | throws, stick free | throws, stick dead (elsewhere) | slashes, stick free | slashes, stick dead (elsewhere) |
+|---|---|---|---|---|
+| Self-play A | .16 | .74 (72%) | .05 | 2.67 (96%) |
+| Juker | 2.28 | .69 (16%) | .03 | 2.89 (93%) |
+| Mick | .01 | 1.03 (3%) | .00 | .38 (93%) |
+**Bar at 3M for AL_s6:** throws with the stick dead at least half of these against each of the three, else stop it and go on with `--two-step` (AT). Queue on the PC: AL_s6, AL_s4, AL_s5 (job al1), after a lane of D192 is free.
