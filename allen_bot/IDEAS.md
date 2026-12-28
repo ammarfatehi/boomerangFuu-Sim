@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-28T09:04
+Read up to: 2026-12-28T09:15
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -76,3 +76,7 @@ Read up to: 2026-12-28T09:04
 | 63 | GRPO instead of PPO: rewind the simulator, try several moves from the same moment, the comparison is the advantage | running | D186 | first pair .556 against .700 without: luck in the ratings lifted rare moves; fixing the lesson offline (ratefix.py). Plan: as an addition to PPO: at key moments try about 8 moves live during training, judge net scores the end of each short branch; opponents with fresh dice (D170); speed first, then a small trial after row 12 |
 | 64 | "Shouldn't the main net just be the move rater?": one net whose output per move says how good the move is, softmax picks | running | D186 | no separate rater in play: at key moments rewind and rate the moves (row 63), and pull the main net's odds towards old odds x exp(rating); it already sees the zone, the map and its memory. Replaces the advice of row 12, joins rows 13 and 63. Small trial against the same run without it |
 | 65 | "teacher student model where the teacher sees like even more game data like the opponent's inputs": a teacher that sees hidden state and the enemy's buttons, a student that copies it with normal inputs | open | D88 | ceiling first: does a teacher that sees all that win clearly more than the recipe at 5M, against nets it did not practise with? D88 (hidden state only, old recipe, one opponent) gave .73 against .66 with one lucky seed. Only then the student; pull it with the teacher's advice only where the student could know it. After row 63 |
+| 66 | "reduce the number of moves we have, so that we also have a limited number of moves and separate direction and aim" | open | D190 | pick the kind of move first (about 7), then its direction or aim; measured: 1 of 8 dash directions, 2 of 18 aims, 1 of 8 slash directions carry nearly all; fresh nets, three seeds against LK (.626) |
+| 67 | "the keep holding or stop choice could be helpful. And I would bet we probably did something wrong there" | open | D168 | row 49 again: likely mistake (D190): it helped only the recall, while the throws had died out; again in the specialist of row 68, then with row 66 |
+| 68 | "a lead agent that is really good at all the throwing and recalling stuff ... has Ian's playstyle or something", so that ours learns both to do it and to play against it | open | D190 | first a specialist that cannot slash, with --hold: does it learn to throw and call back, how does it do in the exam? Then practise against it. Earlier throwers that recall (D124 to D129) only taught how to beat themselves |
+| 69 | "what's the real reason we do not throw and recall much at all" | running | D190 | throwing dies out in training and recall is a coin toss of the run (6 of 12 nets); each half alone wins nothing. To prove: a net that learns the whole loop |
