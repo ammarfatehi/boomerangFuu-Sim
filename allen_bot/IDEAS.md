@@ -11,9 +11,9 @@ Read up to: 2026-12-28T10:00
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
-| 1 | Auto router as its own net, fed by the inputs and the prediction net | running | D187 | taught by 34k rated places it wins more real rounds: practice +.061 +- .017, exam +.035 +- .016, choosing at every decision. As part of the main net; as a net of its own only shown at one choice a second (worse). Next: other main nets, then a full net |
+| 1 | Auto router as its own net, fed by the inputs and the prediction net | running | D195 | taught by 34k rated places it wins more real rounds, choosing at every decision: practice +.061 +- .017, exam +.035 +- .016 (inside the main net); as a net of its own +.043 +- .017 in practice. Now: nets that train under it from the start |
 | 2 | Auto router with an LSTM | running | D185 | built; 3M try-outs with and without memory |
-| 3 | Auto router trained across many different bots, so it works for any of them | running | D187 | lessons from two main nets, tested on a third |
+| 3 | Auto router trained across many different bots, so it works for any of them | running | D187 | taught on one main net it also helps two it never saw (+.024 +- .012 on average). Teaching it on several main nets at once is still to do |
 | 4 | Auto router learns mostly from moments near kills and deaths | running | D185 | built: only the 3 s before a kill or death; 3M try-outs |
 | 5 | Key places per map, levers, safe area as places | open | D182 | built and tested in the simulator; goes in with row 1 |
 | 6 | Navigator over the whole map: jump water, slash crates, hit levers | open | D182 | built and tested in the simulator; goes in with row 1 |
