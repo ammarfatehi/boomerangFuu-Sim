@@ -79,8 +79,20 @@ class Routes:
         self._steps(gap, pen, jumps)
         near = np.where(self.ok[:, None], np.linalg.norm(self._grid_xy()[None, :, None] - self.cells[None, None], axis=-1), np.inf)
         self.of = near.argmin(-1)  # (C, grid cells) -> nearest cell he can stand on
+        self.hits = np.stack([self._at_lever(s) for s in range(len(self.levers))]) if self.levers else np.zeros((0, n), bool)
         main = np.isfinite(self.D[0]).sum(1) > 0.5 * n
-        self.mid = int(np.where(main & self.ok[0], np.hypot(*self.cells.T), 99.0).argmin())
+        self.mid = int(np.where(main & self.ok[0], np.hypot(*self.cells.T), 99.0).argmin()); self.spots = self._spots(main)
+
+    def _spots(self, main, k: int = 3) -> list:
+        """The key spots of this map: the cells most shortest ways go through (doorways, crossings), at least 5 apart and 3 from the middle."""
+        c = np.nonzero(main & self.ok[0])[0]; g = np.random.default_rng(0); D = self.D[0].astype(np.float32); s, e = g.choice(c, min(120, len(c)), replace=False), g.choice(c, min(120, len(c)), replace=False)
+        n = np.zeros(self.n)
+        for i in s:
+            t = e[D[i, e] > 6]; n += (D[i][None] + D[:, t].T <= D[i, t][:, None] + 0.3).sum(0)
+        n[~(main & self.ok[0])] = -1; n[self.gap[self.mid] < 3] = -1; out = []
+        for _ in range(k):
+            out.append(int(n.argmax())); n[self.gap[out[-1]] < 5] = -1
+        return out
 
     def _at_lever(self, s):
         """Cells from which a slash hits it: near, and on its own side of the wall it hangs on."""

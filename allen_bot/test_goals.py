@@ -16,12 +16,17 @@ def env():
 
 
 def _walk(env, choice, T=400, head=None):
-    """Every seat walks along the given route directions with the 16 walks of the menu. choice(t, obs) -> places."""
+    """Every seat follows the route with the moves of the menu, and dashes or slashes when the inputs say so. choice(t, obs) -> places."""
+    from allen_bot import menu as M
     env.reset(3); log = []
     for t in range(T):
         o = env.learner_obs()[:, -GOAL_W:]; g = choice(t, o); a = np.zeros((env.N, 4), np.int64); a[:, 1] = g
         i = np.arange(env.N); now = np.where(env.goals.ask, g, env.goals.goal); d = o[i[:, None], 4 * now[:, None] + [1, 2]] if head is None else head(i)
-        a[:, 0] = np.round(np.arctan2(d[:, 1], d[:, 0]) / (np.pi / 8)).astype(int) % 16; before, ask, ok = env.goals.dist[i, now].copy(), env.goals.ask.copy(), env.goals.ok[i, now].copy(); env.step(a)
+        a[:, 0] = np.round(np.arctan2(d[:, 1], d[:, 0]) / (np.pi / 8)).astype(int) % 16
+        if head is None:  # the two flags are for the place he already has
+            f = env.learner_obs(); q = np.round(np.arctan2(d[:, 1], d[:, 0]) / (np.pi / 4)).astype(int) % 8; had = ~env.goals.ask & (now == env.goals.goal); k = M.open_kinds(f, True)
+            a[:, 0] = np.where(had & (o[:, G.FLAGS] > .5) & k[M.DASH], 17 + q, np.where(had & (o[:, G.FLAGS + 1] > .5) & k[M.SLASH], 25 + q, a[:, 0]))
+        before, ask, ok = env.goals.dist[i, now].copy(), env.goals.ask.copy(), env.goals.ok[i, now].copy(); env.step(a)
         log.append((now, before, ask, ok, env.walk_pay.copy(), env.ended.copy(), env.goals.dist[i, now].copy()))
     return [np.array(x) for x in zip(*log)]
 
@@ -104,3 +109,40 @@ def test_widths():
 def test_a_dash_is_judged_by_where_it_ends():
     pay = torch.tensor([[0.], [1.], [1.], [1.], [0.]]); end = torch.zeros(5, 1, dtype=torch.bool); slid = torch.tensor([[0], [1], [1], [1], [0]]).bool()
     a, b = G.walk_advantage(pay, end), G.walk_advantage(pay, end, slid=slid); assert abs(float((b - b[-1])[0]) - 3) < 1e-6 and float((a - a[-1])[0]) < 1
+
+
+@pytest.fixture(scope="module")
+def alone():
+    """The simulator with an enemy that stands still."""
+    import os
+    from allen_bot.routecheck import Still
+    def make(arena, N=16):
+        os.environ["ALLEN_ARENAS"] = arena; e = _env(N, 3, true_inputs=True, goals=True); e.vec = Still(e.vec); return e
+    yield make
+    os.environ["ALLEN_ARENAS"] = "rooms,maze,enclosed,square,temple,pinball"
+
+
+def test_spots_differ_per_map_and_he_gets_there(alone):
+    own = {}
+    for m in ("rooms", "pinball"):
+        e = alone(m); own[m] = [tuple(e.goals.t[0].cells[k].round(1)) for k in e.goals.t[0].spots]; assert len(set(own[m])) == 3
+        for g in (G.SPOT, G.SPOT + 1, G.SPOT + 2): _, before, *_ = _walk(e, lambda t, o: np.full(e.N, g), 220); assert np.median(before[120:]) < 1.5, (m, g)
+    assert own["rooms"] != own["pinball"]
+
+
+def test_a_lever_is_a_place_and_gets_hit(alone):
+    for m in ("maze", "square"):
+        e = alone(m); n = [0]; cd = np.asarray(e.vec.get_map_dynamic()[1]).copy(); paid = []
+        def pick(t, o):
+            x = np.asarray(e.vec.get_map_dynamic()[1]); n[0] += int((x > cd + 1e-3).any(1).sum()); cd[:] = x; return np.where(e.goals.ok[:, G.LEVER], G.LEVER, G.CENTER)
+        _walk(e, pick, 300); print(m, "hits", n[0]); assert n[0] >= e.N
+
+
+def test_in_bounds_when_the_arena_shrinks(alone):
+    """The place is there only then, and lies inside the area that is left at the end."""
+    e = alone("temple"); g = e.goals; M = e.N; ai = np.zeros(M, int); f = e.learner_obs(); wh, c = e.arena_wh[ai], e.arena_centers[ai]; dyn = [np.asarray(x) for x in e.vec.get_map_dynamic()]
+    assert not g.ok[:, G.ZONE].any()
+    side = np.zeros((M, 11), np.float32); side[:, :4] = (-.6, -.7, .6, .7); side[:, 4] = 1; g.refresh(ai, f, wh, c, side, dyn); k = g.ok[:, G.ZONE]; assert k.all() and not g.ok[:, [G.LEVER, G.SPOT, G.COVER]].any()
+    from allen_bot.zonenav import ZoneNav
+    zn = ZoneNav(e.arena_infos); T = zn._final_box(0, tuple(np.concatenate([c[0] - .5 * wh[0] * (.6, .7), c[0] + .5 * wh[0] * (.6, .7)]))); q = g._stays(0, g.t[0], np.array([*(c[0] - .5 * wh[0] * (.6, .7)), *(c[0] + .5 * wh[0] * (.6, .7))]))
+    x = g.t[0].cells[q]; assert len(x) and (x[:, 0] > T[0]).all() and (x[:, 0] < T[2]).all() and (x[:, 1] > T[1]).all() and (x[:, 1] < T[3]).all()

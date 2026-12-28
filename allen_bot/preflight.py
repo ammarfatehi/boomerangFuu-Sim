@@ -5,6 +5,7 @@
       2. the training env still agrees with the tournament harness (gate.py; remembered until the code changes)
       3. with --menu: every choice on offer does something (choices.py, D180: 80% of our walks did not, and nobody had looked)
       0. with --goals: everything Allen asked for is built (spec.py, D181: we had tested only what we chose to build)
+         and every long run names the idea it tests (IDEA=<row of IDEAS.md>, D184)
       4. every new input has a use check (GROUPS), so step "watch" can see whether the net takes it up
   python -m allen_bot.preflight watch OUT --pid TRAINER [--mode stop|warn]
       1. at 1M steps: blank each new input; stop if the net's choices do not change
@@ -307,6 +308,8 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
                 bad.append("the training env does not match the real match")
     from allen_bot.spec import check as asked
     bad += asked(train_args, say)
+    from allen_bot.ideas import check as idea
+    bad += idea(train_args, say)
     if "--menu" in train_args:
         from allen_bot.choices import check
         bad += check("--stick-lock" in train_args, "--goals" in train_args, say=say)

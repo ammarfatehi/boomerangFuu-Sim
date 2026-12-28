@@ -88,6 +88,9 @@ class XJ(X, Juker):          # the same habits on top of Juker instead of Mick
 NEUTRAL |= {"J. BAIT", "J. HOLD"}
 def make(v, seed):           # "juker" | "mode" | "J:mode" | "J:bandN[:mode]"
     if v == "juker": return F._make("juker", seed, True)
+    if "@r" in v:  # D183: NET.npz@rRATER.npz:32
+        from allen_bot.raterbot import advise
+        net, r = v.split("@r"); f, b = r.rsplit(":", 1); return advise(F._make(net, seed, False), f, float(b))
     if ".npz" in v: return F._make(v.split("@")[0], seed, v.endswith("@g"))
     p = v.split(":")
     if p[0] != "J": b = X(seed=seed); b.mode = v; return b

@@ -4,11 +4,12 @@ His words: the AUTO ROUTER is the net that chooses the place, the NAVIGATOR lead
   scorer   the net's second output: one of GOALS, on every decision, from the same inputs as the moves: so it can change its mind the moment a
            clash or a disc makes the old place a bad one. The current place starts with a head start of KEEP, else its first, random choices
            would change 25 times a second and lead nowhere; what it learns is added to that, so it can overrule it
-  router   a table per arena: from every cell to every cell, the next point to walk to in a straight line
+  router   routes.py (D182): the shortest way through the whole map, over water by a dash, through crates, past gates by their levers
   pay      how much closer to that point he came in a decision, in walks (-1 .. 1). It goes to the moves only (train_ppo): the scorer is
            judged by kills and deaths alone, so it gains nothing by naming easy places
 He still dashes, slashes and throws when he wants, and nothing forces him to walk there.
-Training and the match bot run this same code. Limit: gates count as where they start (the old route input, which follows them, stays)."""
+D182: more places: a lever, the area that stays in bounds in sudden death, and three key spots of the map (the doorways most routes go through).
+Training and the match bot run this same code."""
 from __future__ import annotations
 
 import os
@@ -16,114 +17,103 @@ import os
 import numpy as np
 
 from allen_bot.features import DISC_FEAT_DIM as W, DISC_SLICE_START as D, OPP_SLICE_START as O
-from allen_bot.nav import CELL, NavTable, all_pairs
 from allen_bot.recall import GOAL_W
+from allen_bot.routes import JUMP, LEVER as AT_LEVER, Gates, Routes
 
-GOALS = ("enemy", "my disc", "center", "cover", "clear shot", "away", "away left", "away right")  # left and right as seen looking at the enemy: back at an angle
+GOALS = ("enemy", "my disc", "center", "cover", "clear shot", "away", "away left", "away right", "lever", "in bounds", "spot 1", "spot 2", "spot 3")  # left and right as seen looking at the enemy: back at an angle
 N_GOALS = len(GOALS)
-ENEMY, DISC, CENTER, COVER, SHOT, AWAY, AWAY_L, AWAY_R = range(N_GOALS)
+ENEMY, DISC, CENTER, COVER, SHOT, AWAY, AWAY_L, AWAY_R, LEVER, ZONE, SPOT = range(N_GOALS - 2)
 HOLD = 15; KEEP = float(np.log((N_GOALS - 1) * (HOLD - 1)))  # a net that knows nothing keeps a place for HOLD decisions (half a second) on average
 ONE_AWAY = bool(int(os.environ.get("ALLEN_ONE_AWAY", "0")))  # for comparing: only "away", in any direction
-assert GOAL_W == 4 * N_GOALS + N_GOALS + 2 + 3  # each place: there is one, which way (seen from the line to the enemy, like the moves), how far; the chosen one; there is none yet (or it is gone), how long he has been at it; its way and distance again
+assert GOAL_W == 4 * N_GOALS + N_GOALS + 2 + 3 + 2  # each place: there is one, which way (seen from the line to the enemy, like the moves), how far; the chosen one; there is none yet (or it is gone), how long he has been at it; its way and distance again; dash now (over water), slash now (a crate or a lever)
 CHOOSE = 5 * N_GOALS  # where "none yet" is
 WALK = 0.25  # units he walks in a decision: more, as in a dash, pays no more
+FLAGS = CHOOSE + 5
 ENEMY_FREE, REACH, LOOK = 5.0, 10.0, 3.0  # no pay for closing in on the enemy inside 5; places within 10 of him; the next point is at most 3 away
 _tables: dict = {}
 
 
-class Table:
-    """One arena."""
-
-    def __init__(self, mi: dict, nav: NavTable | None = None, a: int = 0):
-        nav, a = (nav, a) if nav is not None else (NavTable.build([mi]), 0)
-        g = nav.grids[a]; at = np.argwhere(g); n = len(at)
-        self.org, self.shape = nav.origins[a].astype(np.float32), g.shape
-        self.cells = (self.org + (at + 0.5) * CELL).astype(np.float32)
-        flat = np.ravel_multi_index(at.T, g.shape); back = np.zeros(g.size, np.int64); back[flat] = np.arange(n)
-        self.of = back[nav.snap[a]]  # grid cell -> nearest walkable one
-        self.D = nav.dists[a][np.ix_(flat, flat)].astype(np.float32)
-        gap = np.linalg.norm(self.cells[:, None] - self.cells[None], axis=-1)
-        self.S = self._sight(g)
-        self.way = self._ways(g, at, gap, self.D)
-        crates = [p.get("shape", p) for p in mi.get("breakable_props") or [] if p.get("blocks_movement", True)]
-        if crates:  # round them where there is another way, whether they still stand or not
-            from allen_bot.zonenav import _mask
-            h = g.copy()
-            for c in crates:
-                h &= ~_mask(mi, c)
-            d = all_pairs(h)[np.ix_(flat, flat)].astype(np.float32); w = self._ways(h, at, gap, d); ok = np.isfinite(d)
-            self.D, self.way = np.where(ok, d, self.D), np.where(ok, w, self.way)
-        main = np.isfinite(self.D).sum(1) > 0.5 * n
-        self.mid = int(np.where(main, np.hypot(*self.cells.T), 99.0).argmin())
-
-    def _ways(self, g, at, gap, D):
-        """(n, n): the point in sight from which the whole route is shortest; of equal ones the further"""
-        n = len(at); way = np.zeros((n, n), np.int32); S = self.S if g.sum() == n else self._sight(g)
-        for i in range(n):  # a neighbour always counts: the route may squeeze through a corner
-            c = np.nonzero(((gap[i] <= LOOK) & S[i]) | (gap[i] < 1.5 * CELL))[0]
-            way[i] = c[(0.98 * gap[i, c][:, None] + D[c]).argmin(0)]
-        return way
-
-    def _sight(self, g):
-        n = len(self.cells); S, far = np.ones((n, n), bool), np.linalg.norm(self.cells[:, None] - self.cells[None], axis=-1).max()
-        for t in np.linspace(0, 1, int(far / 0.4)):
-            ij = np.floor((self.cells[:, None] * (1 - t) + self.cells[None] * t - self.org) / CELL).astype(np.int64)
-            S &= g[ij[..., 0].clip(0, g.shape[0] - 1), ij[..., 1].clip(0, g.shape[1] - 1)]
-        return S
-
-    def cell(self, p):
-        ij = np.floor((p - self.org) / CELL).astype(np.int64)
-        return self.of[ij[:, 0].clip(0, self.shape[0] - 1) * self.shape[1] + ij[:, 1].clip(0, self.shape[1] - 1)]
-
-
-def table(mi: dict, nav=None, a: int = 0) -> Table:
+def table(mi: dict) -> Routes:
     k = mi.get("arena_id")
     if k is None:
-        return Table(mi, nav, a)
+        return Routes(mi)
     if k not in _tables:
-        _tables[k] = Table(mi, nav, a)
+        _tables[k] = Routes(mi)
     return _tables[k]
 
 
 class Goals:
-    def __init__(self, arena_infos: list[dict], M: int, nav: NavTable | None = None):
-        self.t = [table(mi, nav, a) for a, mi in enumerate(arena_infos)]
-        self.M = M
+    def __init__(self, arena_infos: list[dict], M: int):
+        self.t = [table(mi) for mi in arena_infos]
+        self.box = [np.array([mi["bounds"][k] for k in ("min_x", "min_y", "max_x", "max_y")], np.float32) for mi in arena_infos]
+        self.M, self.gates, self.new = M, Gates(M), np.ones(M, bool)
         self.goal, self.held, self.seen = np.full(M, -1), np.zeros(M, np.int64), np.full(M, -1)  # seen: the place the net was shown when it chose its move
         self.me, self.next = np.zeros((M, 2), np.float32), np.zeros((M, N_GOALS, 2), np.float32)  # where he is, the next point on the way to each place
         self.ok, self.dist = np.zeros((M, N_GOALS), bool), np.zeros((M, N_GOALS), np.float32)
+        self.jump, self.lever, self.crate = np.zeros((M, N_GOALS), bool), np.full((M, N_GOALS), -1), np.zeros((M, N_GOALS), bool)  # what the first step needs
         self.ask = np.ones(M, bool)
 
-    def refresh(self, ai, feat, wh, center, sudden, reset=None) -> np.ndarray:
-        """ai (M,) arena, feat (M, ..) his other inputs, sudden (M,): the arena is shrinking -> the GOAL_W inputs"""
-        M = self.M
+    def _stays(self, a, t, rect):
+        """(cells) in bounds when the arena has shrunk; None while it cannot be told yet. rect: the live bounds now. As ZoneNav._final_box."""
+        from allen_bot.zonenav import BOX_MARGIN, FINAL_HALF
+        b = self.box[a]; full, now = b[2:] - b[:2], rect[2:] - rect[:2]; end = np.minimum(2 * FINAL_HALF, full); k = int((full - end).argmax()); f = min(float((full[k] - now[k]) / max(full[k] - end[k], 1e-6)), 1.0)
+        if f < 0.02:
+            return None
+        lo, hi = b[:2] + (rect[:2] - b[:2]) / f, b[2:] + (rect[2:] - b[2:]) / f
+        q = ((t.cells > lo + BOX_MARGIN) & (t.cells < hi - BOX_MARGIN)).all(-1)
+        return q if q.any() else None
+
+    def refresh(self, ai, feat, wh, center, side, dyn, reset=None) -> np.ndarray:
+        """ai (M,) arena, feat (M, ..) his other inputs, side (M, 5+): the live bounds and is the arena shrinking,
+        dyn: gate centres, lever cooldowns, broken crates (get_map_dynamic, a row per player) -> the GOAL_W inputs"""
+        M = self.M; mw, sw, pb = dyn; sudden = side[:, 4] > 0.5
         if reset is not None:
-            self.goal[reset], self.held[reset] = -1, 0
+            self.goal[reset], self.held[reset], self.new[reset] = -1, 0, True
         me = center + feat[:, :2] * wh * 0.5
         foe, there = me + feat[:, O:O + 2] * wh, feat[:, O + 4] > 0.5
         q = feat[:, D:D + 12 * W].reshape(M, 12, W); r = q[..., :2] * wh[:, None]
         far = np.where((q[..., 6] > 0.5) & (q[..., 7] > 0.9), np.hypot(r[..., 0], r[..., 1]), 99.0); k = far.argmin(1)
         disc = me + r[np.arange(M), k]; mine = (far.min(1) < 90) & (feat[:, 6] < 0.5)
         ok, dist, nxt = np.zeros((M, N_GOALS), bool), np.zeros((M, N_GOALS), np.float32), np.zeros((M, N_GOALS, 2), np.float32)
+        self.jump[:], self.lever[:], self.crate[:] = False, -1, False
         for a in np.unique(ai):
-            t = self.t[a]; m = np.nonzero(ai == a)[0]; i = t.cell(me[m]); f = t.cell(foe[m]); j = np.arange(len(m))
-            own, his, see = t.D[i], t.D[f], t.S[f]
+            t = self.t[a]; m = np.nonzero(ai == a)[0]; c = self.gates.update(t, m, mw, sw, self.new); i = t.cell(c, me[m]); f = t.cell(c, foe[m]); j = np.arange(len(m))
+            own, his, see = t.D[c, i], t.D[c, f], t.S[c, f]
             fc = np.linalg.norm(t.cells[None] - foe[m][:, None], axis=-1); near = own < REACH; calm = there[m] & ~sudden[m]
             to = np.full((len(m), N_GOALS), t.mid); o = np.zeros((len(m), N_GOALS), bool)
             to[:, ENEMY], o[:, ENEMY] = f, there[m]
-            to[:, DISC], o[:, DISC] = t.cell(disc[m]), mine[m]
+            to[:, DISC], o[:, DISC] = t.cell(c, disc[m]), mine[m]
             e, s_ = foe[m] - me[m], t.cells[None] - me[m][:, None]  # how far behind him and how far to the side (left +) a cell is
-            behind, side = -(s_ * e[:, None]).sum(-1), e[:, None, 0] * s_[..., 1] - e[:, None, 1] * s_[..., 0]
-            wide = np.abs(side) > 0.577 * behind; gone = [own > np.where(self.goal[m] == g, 0.7, 2.0)[:, None] for g in range(AWAY, N_GOALS)]  # chosen, it stays until he is there: in a corner it would come and go. Straight back is 30 degrees to either side, the angled ones reach from there to 90
-            back = ((AWAY, np.ones_like(wide)),) if ONE_AWAY else ((AWAY, gone[0] & (behind > 0) & ~wide), (AWAY_L, gone[1] & (behind > 0) & wide & (side > 0)), (AWAY_R, gone[2] & (behind > 0) & wide & (side < 0)))
+            behind, left = -(s_ * e[:, None]).sum(-1), e[:, None, 0] * s_[..., 1] - e[:, None, 1] * s_[..., 0]
+            wide = np.abs(left) > 0.577 * behind; gone = [own > np.where(self.goal[m] == g, 0.7, 2.0)[:, None] for g in range(AWAY, AWAY_R + 1)]  # chosen, it stays until he is there: in a corner it would come and go. Straight back is 30 degrees to either side, the angled ones reach from there to 90
+            back = ((AWAY, np.ones_like(wide)),) if ONE_AWAY else ((AWAY, gone[0] & (behind > 0) & ~wide), (AWAY_L, gone[1] & (behind > 0) & wide & (left > 0)), (AWAY_R, gone[2] & (behind > 0) & wide & (left < 0)))
             for g, s in ((COVER, np.where(near & ~see, own, np.inf)), (SHOT, np.where(near & see & (fc > 6) & (fc < 9), own, np.inf)),
                          *((g, np.where(w & (own < 7) & np.isfinite(his), -his, np.inf)) for g, w in back)):
                 to[:, g] = s.argmin(1); o[:, g] = calm & np.isfinite(s[j, to[:, g]])
+            at = t.hits.any(0)
+            if at.any():
+                to[:, LEVER] = np.where(at, own, np.inf).argmin(1); o[:, LEVER] = ~sudden[m]
+            for n in np.nonzero(sudden[m])[0]:
+                rect = np.concatenate([center[m[n]] + side[m[n], :2] * wh[m[n]] * 0.5, center[m[n]] + side[m[n], 2:4] * wh[m[n]] * 0.5]); q_ = self._stays(a, t, rect)
+                if q_ is not None:
+                    to[n, ZONE] = np.where(q_, own[n], np.inf).argmin(); o[n, ZONE] = True
+            for k, s in enumerate(t.spots):
+                to[:, SPOT + k], o[:, SPOT + k] = s, ~sudden[m]
             d = own[j[:, None], to]; o &= np.isfinite(d); o[:, CENTER] = True  # so there is always one
-            p = t.cells[t.way[i[:, None], to]].copy()
+            p = t.cells[t.way[c[:, None], i[:, None], to]].copy(); kind = t.kind[c[:, None], i[:, None], to]
+            self.jump[m] = (kind == JUMP) & o; here = np.full(len(m), -1)
+            for s in range(len(t.levers)):
+                here = np.where(t.hits[s, i], s, here)
+            lv = np.where(kind == AT_LEVER, t.lever[c, i][:, None], -1); lv[:, LEVER] = np.where(here >= 0, here, lv[:, LEVER]); lv = np.where(o, lv, -1); self.lever[m] = lv
+            for s, (q_, _) in enumerate(t.levers):
+                p[lv == s] = q_
             for g, q_ in ((ENEMY, foe[m]), (DISC, disc[m])):  # the last bit goes to the thing itself, not to the middle of its cell
-                u = d[:, g] < LOOK; p[u, g] = q_[u]
+                u = (d[:, g] < LOOK) & (kind[:, g] == 0); p[u, g] = q_[u]
+            if t.crates:
+                for g in range(N_GOALS):
+                    self.crate[m, g] = o[:, g] & ~self.jump[m, g] & t.crate_ahead(me[m], p[:, g], pb[m])
             ok[m], dist[m], nxt[m] = o, np.where(np.isfinite(d), d, 40.0), p
+        self.new[:] = False
         self.me, self.next, self.ok, self.dist = me.astype(np.float32), nxt, ok, dist
         row = np.arange(M); self.ask = (self.goal < 0) | ~ok[row, np.maximum(self.goal, 0)]; self.seen = np.where(self.ask, -1, self.goal)
         # as inputs: directions seen from the line to the enemy, as the moves are
@@ -136,20 +126,27 @@ class Goals:
         keep = np.nonzero(~self.ask)[0]
         out[keep, 4 * N_GOALS + self.goal[keep]] = 1.0
         out[:, CHOOSE], out[:, CHOOSE + 1] = self.ask, np.where(self.ask, 0.0, np.minimum(self.held / 60, 1.0))
-        out[keep, CHOOSE + 2:] = each[keep, self.goal[keep], 1:]
+        out[keep, CHOOSE + 2:CHOOSE + 5] = each[keep, self.goal[keep], 1:]; g = self.goal[keep]
+        out[keep, FLAGS], out[keep, FLAGS + 1] = self.jump[keep, g], self.crate[keep, g] | (self.lever[keep, g] >= 0)
+        self.sw, self.pb = np.array(sw), np.array(pb)
         return out
 
     def choose(self, choice: np.ndarray) -> None:
         """The net's second output."""
         self.held = np.where(choice == self.seen, self.held + 1, 0); self.goal = np.array(choice)
 
-    def pay(self, now: np.ndarray) -> np.ndarray:
+    def pay(self, now: np.ndarray, sw=None, pb=None) -> np.ndarray:
         """now (M, 2): where he is after the decision -> how much closer to the next point of the route he is, in walks, -1 .. 1.
         The route is that of the place he was shown: the move was chosen together with the new place, so it could not know it yet."""
         i = np.arange(self.M); p = self.next[i, self.seen]
         d = np.linalg.norm(self.me - p, axis=-1) - np.linalg.norm(now - p, axis=-1)
+        d = np.clip(d / WALK, -1.0, 1.0); g = np.maximum(self.seen, 0)
+        if sw is not None:  # the lever or crate the way needed: worth a full walk
+            lv = self.lever[i, g]; hit = (lv >= 0) & (sw[i, np.maximum(lv, 0)] > self.sw[i, np.maximum(lv, 0)] + 1e-3)
+            d = np.where(hit | self.crate[i, g] & (pb.sum(1) > self.pb.sum(1)), 1.0, d)
+            self.goal[hit & (self.seen == LEVER) & (self.goal == LEVER)] = -1  # done there: what next?
         off = (self.seen < 0) | (self.seen == ENEMY) & (self.dist[i, ENEMY] < ENEMY_FREE)
-        return np.where(off, 0.0, np.clip(d / WALK, -1.0, 1.0)).astype(np.float32)
+        return np.where(off, 0.0, d).astype(np.float32)
 
 
 def block(logits, obs, xp):

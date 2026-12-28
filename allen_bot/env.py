@@ -220,9 +220,8 @@ class AllenVecEnv:
             if not self.menu or mid_starts > 0 or reverse > 0:
                 raise ValueError("goals needs menu and does not go with mid_starts")
             from allen_bot.goals import Goals
-            from allen_bot.nav import NavTable
             from allen_bot.recall import GOAL_W
-            self.goals = Goals(self.arena_infos, self.num_agents, NavTable.load_or_build(self.arena_infos))
+            self.goals = Goals(self.arena_infos, self.num_agents)
             self.obs_dim += GOAL_W
         self.fast = None  # D85: Rust grid + route inputs (ALLEN_FAST_FEATS=0 -> numpy reference)
         if self.mapgrid is not None:
@@ -444,8 +443,8 @@ class AllenVecEnv:
             from allen_bot.dashahead import inputs
             self._feat_obs = np.concatenate([self._feat_obs, inputs(walls, self._feat_obs, raw, wh_rep, c_rep, self.alive.reshape(-1))], -1)
         if self.goals is not None:
-            sd = self.oob_side[:, : self.L, 4].reshape(-1) > 0.5
-            self._feat_obs = np.concatenate([self._feat_obs, self.goals.refresh(ai_rep, self._feat_obs, wh_rep, c_rep, sd, reset_mask)], -1)
+            side, dyn = self.oob_side[:, : self.L].reshape(self.num_agents, -1), [np.repeat(np.asarray(x), self.L, axis=0) for x in self.vec.get_map_dynamic()]
+            self._feat_obs = np.concatenate([self._feat_obs, self.goals.refresh(ai_rep, self._feat_obs, wh_rep, c_rep, side, dyn, reset_mask)], -1)
         return self._feat_obs
 
     def path_for(self, s0: int, s1: int, alive: np.ndarray):
@@ -848,7 +847,7 @@ class AllenVecEnv:
         alive_end = self.alive & ~ended[:, None]
         if self.goals is not None:
             now = self.arena_centers[ai_start] + end_obs.reshape(-1, self.raw_obs_dim)[:, :2] * wh_rep * 0.5
-            self.walk_pay = np.where((alive_start & alive_end).reshape(-1), self.goals.pay(now), 0.0).astype(np.float32)
+            self.walk_pay = np.where((alive_start & alive_end).reshape(-1), self.goals.pay(now, *(np.repeat(np.asarray(x), L, axis=0) for x in self.vec.get_map_dynamic()[1:])), 0.0).astype(np.float32)
         phi0 = np.where(alive_start.reshape(-1), potential(obs_start, np.repeat(wh, L, 0), self.cfg), 0.0)
         phi1 = np.where(alive_end.reshape(-1), potential(end_obs.reshape(-1, self.raw_obs_dim), np.repeat(wh, L, 0), self.cfg), 0.0)
         _hold = (died & ~ended[:, None]).reshape(-1)  # D68: dying must not cash in a negative potential

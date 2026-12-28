@@ -1,0 +1,76 @@
+# Checklist of Allen's ideas for the RL bot
+
+Every idea from Allen's messages, one row each. A new message with an idea = a new row BEFORE any work. Nothing leaves the list, only its status changes.
+`ideas.py` checks it: `python -m allen_bot.ideas` (what is open), `python -m allen_bot.ideas new` (messages not yet gone through). `preflight.py before` refuses a run of more than 3M steps that names no row (`IDEA=17`).
+
+- `in`: part of today's recipe. `running`: a test runs now. `open`: not built, or not tested enough to say. `out`: tested as planned and did not help, or Allen dropped it.
+- `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
+- **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
+
+Read up to: 2026-12-28T03:21
+
+| # | Idea | Status | Proof | Next step |
+|---|---|---|---|---|
+| 1 | Auto router as its own net, fed by the inputs and the prediction net | open | D181 | build it (SPEC_AUTOROUTER.md rows 1, 2, 8) |
+| 2 | Auto router with an LSTM | open | | build it with row 1, with and without memory |
+| 3 | Auto router trained across many different bots, so it works for any of them | open | | second step after row 1: practise it with several main nets |
+| 4 | Auto router learns mostly from moments near kills and deaths | open | D181 | with row 1 |
+| 5 | Key places per map, levers, safe area as places | open | D182 | built and tested in the simulator; goes in with row 1 |
+| 6 | Navigator over the whole map: jump water, slash crates, hit levers | open | D182 | built and tested in the simulator; goes in with row 1 |
+| 7 | Run away as a place (three directions) | open | D177 | with row 1 |
+| 8 | No extra reward for nearing the enemy once the router is there | open | D177 | with row 1 |
+| 9 | Prediction net of its own, never starts over, feeds main net and router | running | D178 | SE_s5, SE_s6; first run .604 is a normal score |
+| 10 | More things to predict (slash or throw kills, who holds a boomerang) as homework | out | D161 | level: .619 against .616 |
+| 11 | "How much risk am I in", "does a slash kill now" as nets | running | D178 | two of the 23 answers of row 9 |
+| 12 | Move rater: score every move, pick the best | running | D183 | exam with and without advice runs now; then teach it to the net |
+| 13 | Learn a base policy off-policy, then imitate it, then fine-tune in a league | open | D165 | after row 12: train a fresh net on the rater's scores |
+| 14 | Where would a dash end, asked before dashing | running | D175 | DI_s5, DI_s6; first run .600 is a normal score |
+| 15 | Teach pushing the enemy into water and not being pushed | open | D174 | input "who falls if we clash" is in row 14; then the places "water behind him / not behind me" in row 5 |
+| 16 | Much bigger net, distil later | running | D176 | BG_s4 waits until the others are done, then s5, s6 |
+| 17 | Walks that do nothing taken off the menu | running | D179 | LK_s4 to s6 |
+| 18 | LSTM | in | D159 | |
+| 19 | Guess the next half second, during training only | in | D159 | |
+| 20 | Whole moves instead of buttons | in | D140 | |
+| 21 | Fixed inputs (owner of a boomerang, cooldowns, recalling) | in | D148 | |
+| 22 | Judge net sees hidden information | in | D32 | |
+| 23 | Judge net learns from saved matches | open | D178 | D32 kept a judge between runs, today every run starts a new one: test one taught on the saved matches |
+| 24 | Practise against Mick, Juker, aimed thrower, older nets, more time on the hard ones | in | D111 | |
+| 25 | Save all matches for later learning | in | D178 | |
+| 26 | Practise for 1v1 half of the time, 3-4 players 30%, 6 players 20% | open | D83 | every run since the tournament is 1v1 only; needs a decision before the real run |
+| 27 | Death costs by number of players | open | D114 | with row 26 |
+| 28 | Death costs 1 in a duel | out | D120 | |
+| 29 | Bait and juke without being told to | open | D123 | no test shows he does it; measure with `juke_stats.py` once rows 1 to 17 are decided |
+| 30 | A run-away skill, a slash skill, a throwing skill, and something that picks | open | D145 | only the sudden-death skill was tried (+.015, out); the auto router covers running away |
+| 31 | Endgame bot: survive until sudden death, then push them out | out | D145 | |
+| 32 | Pick the best expert at every moment (mixture of experts) | out | D80 | the net and the picker lost to plain Mick; try again only with strong skills (row 30) |
+| 33 | Always train a bot, then its exploiter, then against it | out | D131 | hunters did not move the exam score; one more try is worth it once the recipe is final |
+| 34 | A big league of random bots with their own styles | out | D156 | |
+| 35 | Self-play against his own past | out | D142 | |
+| 36 | Overfit a bot to Ian's and Chiraag's | in | D146 | done on purpose, .79 against them; not part of the recipe |
+| 37 | Extra starts 2 s before a death, with more randomness | out | D171 | .629 against .616 |
+| 38 | Start in the middle of rounds, drills | out | D87 | |
+| 39 | Reverse curriculum | out | D98 | |
+| 40 | Class schedule (first the basics, then the weak spots) | open | D94 | only "slow opponents first" was tried; the order of drills never was |
+| 41 | Longer view (gamma .999) | out | D98 | one pair: no difference |
+| 42 | Lower learning rate | out | D160 | |
+| 43 | Clip more | out | D159 | not run: the step already follows its own limit, and halving that did not help (D160) |
+| 44 | Normalise all inputs | out | D152 | level |
+| 45 | Normalisation inside the net, weight decay | open | D122 | normalisation was +.030 on the old net; it is part of row 16, test it alone on today's recipe |
+| 46 | Attention, transformer | out | D105 | on the old net |
+| 47 | Q-learning | open | D116 | never run; the move rater (row 12) is the cheap form of it |
+| 48 | Charge half, charge full | out | D170 | |
+| 49 | Recall for a while, "keep holding or stop" | out | D168 | .628 against .616; worth another look with more varied opponents |
+| 50 | Recall when the enemy is in between, or both are far away | open | D167 | right in about 1 of 8 moments, he picks it in 1%; see whether row 12 brings it |
+| 51 | 6% of possible recalls are blocked by the menu | open | D166 | find the cause |
+| 52 | Unarmed: go to the boomerang | open | D166 | is a place of the auto router (row 1) |
+| 53 | Shots off a wall, finer aim, where a throw would pass | out | D110 | aim is not what we lack |
+| 54 | "If I slash now it kills, unless he reacts within X seconds" | out | D151 | level |
+| 55 | "Can slash now", "can throw now" | out | D151 | level, tested together with row 54 |
+| 56 | Forced tries of dash, slash, throw, recall | out | D130 | |
+| 57 | Output "switch the button" instead of "hold it" | out | D121 | |
+| 58 | Merge our best nets into one | out | D123 | helped at first, gone when the teacher left |
+| 59 | Search as a teacher | out | D137 | |
+| 60 | Train longer | open | D157 | with row 16: 60M if it still climbs |
+| 61 | Slashes only for a sure kill or parry (MickBot) | in | D150 | +.094 for Mick, kept as an option; pin a scenario test |
+| 62 | Everything that works in one net, trained long | open | | after the running rows: the winners together, three runs, then the real run |
+| 63 | GRPO instead of PPO: rewind the simulator, try several moves from the same moment, the comparison is the advantage | open | D163 | as an addition to PPO: at key moments try about 8 moves live during training, judge net scores the end of each short branch; opponents with fresh dice (D170); speed first, then a small trial after row 12 |

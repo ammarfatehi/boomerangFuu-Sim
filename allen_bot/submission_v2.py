@@ -486,7 +486,7 @@ class AllenBotV2:
             from allen_bot.dashahead import inputs
             feat = np.concatenate([feat, inputs(walls, feat[None], obs[None], self._arena_wh, self._arena_center, np.ones(1, bool))[0]])
         if self.goals_on:
-            feat = np.concatenate([feat, self._goals.refresh(np.zeros(1, np.int64), feat[None], self._arena_wh, self._arena_center, side[:, 4] > 0.5)[0]])
+            feat = np.concatenate([feat, self._goals.refresh(np.zeros(1, np.int64), feat[None], self._arena_wh, self._arena_center, side, [x[None] for x in self._mapgrid.dyn_from_map_state(0, self._map_state)])[0]])
         return self.logits_from_features(feat)
 
     def _decide(self, obs: np.ndarray) -> np.ndarray:
