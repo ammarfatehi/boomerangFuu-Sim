@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-28T03:21
+Read up to: 2026-12-28T03:31
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -22,7 +22,7 @@ Read up to: 2026-12-28T03:21
 | 9 | Prediction net of its own, never starts over, feeds main net and router | running | D178 | SE_s5, SE_s6; first run .604 is a normal score |
 | 10 | More things to predict (slash or throw kills, who holds a boomerang) as homework | out | D161 | level: .619 against .616 |
 | 11 | "How much risk am I in", "does a slash kill now" as nets | running | D178 | two of the 23 answers of row 9 |
-| 12 | Move rater: score every move, pick the best | open | D183 | first version lost .06 in the exam: it does not see the zone or the map. Record moments with all inputs and in sudden death, then the same exam |
+| 12 | Move rater: score every move, pick the best | open | D183 | first version lost .06 in the exam: it does not see the zone or the map. As a net of its own only if row 64 fails: record moments with all inputs and in sudden death, then the same exam |
 | 13 | Learn a base policy off-policy, then imitate it, then fine-tune in a league | open | D165 | after row 12: train a fresh net on the rater's scores |
 | 14 | Where would a dash end, asked before dashing | running | D175 | DI_s5, DI_s6; first run .600 is a normal score |
 | 15 | Teach pushing the enemy into water and not being pushed | open | D174 | input "who falls if we clash" is in row 14; then the places "water behind him / not behind me" in row 5 |
@@ -74,3 +74,4 @@ Read up to: 2026-12-28T03:21
 | 61 | Slashes only for a sure kill or parry (MickBot) | in | D150 | +.094 for Mick, kept as an option; pin a scenario test |
 | 62 | Everything that works in one net, trained long | open | | after the running rows: the winners together, three runs, then the real run |
 | 63 | GRPO instead of PPO: rewind the simulator, try several moves from the same moment, the comparison is the advantage | open | D163 | as an addition to PPO: at key moments try about 8 moves live during training, judge net scores the end of each short branch; opponents with fresh dice (D170); speed first, then a small trial after row 12 |
+| 64 | "Shouldn't the main net just be the move rater?": one net whose output per move says how good the move is, softmax picks | open | D183 | no separate rater in play: at key moments rewind and rate the moves (row 63), and pull the main net's odds towards old odds x exp(rating); it already sees the zone, the map and its memory. Replaces the advice of row 12, joins rows 13 and 63. Small trial against the same run without it |
