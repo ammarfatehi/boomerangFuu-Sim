@@ -2953,3 +2953,4 @@ GL against LK: the same, and `goaluse.py` passes.
 
 ## D175, first run (2026-12-27): where each dash would end
 DI_s4 .600 against FS_s4 .682: behind. Seeds 5 and 6 to come.
+**LK_s4 was stopped at 1.1M by our own preflight, wrongly:** `--recall-feats` changes nothing in his choices. Known since D140 (the menu needs it for blocking); the runs since then used `PREFLIGHT=warn`. The exception is now in `preflight.py`, so menu runs can use `stop`. Restarted.

@@ -369,6 +369,9 @@ def watch(out: Path, pid: int, mode: str, every: float) -> int:
                 for flag in GROUPS:
                     if not a.get(flag[2:].replace("-", "_")):
                         continue
+                    if flag == "--recall-feats" and a.get("menu"):  # the menu needs them to know what is possible (D140): not an input on trial
+                        say("ok   --recall-feats: not judged, the menu blocks moves with it")
+                        continue
                     u = input_use(str(ck), flag)
                     t = f"{flag}: blanking it changes {u:.2%} of the movement choices at {USE_AT // 1_000_000}M (needs {USE_MIN:.1%})"
                     if u >= USE_MIN:
