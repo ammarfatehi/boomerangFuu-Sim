@@ -6,6 +6,8 @@ set -eu; cd "$(dirname "$0")/.."; d=$1
 [ -z "$(git status --porcelain -uno -- allen_bot)" ] || { echo "commit first:"; git status --short -uno -- allen_bot; exit 1; }
 ssh laptop "pgrep -fl 'src/$d/|runs/xs' | grep -c 'src/$d/' || true; mkdir -p ~/src/$d"
 git -c core.autocrlf=false archive HEAD allen_bot | ssh laptop "tar -xf - -C ~/src/$d && find ~/src/$d/allen_bot -type f \( -name '*.py' -o -name '*.sh' \) -exec perl -pi -e 's/\r\$//' {} +"
+# Practice and controls use the MickBot that was ported to Rust (3570d78); the newer one (D150) would be another opponent, played by slow Python.
+git show 3570d78:allen_bot/mickbot.py | tr -d '\r' | ssh laptop "cat > ~/src/$d/allen_bot/mickbot.py"
 git rev-parse --short HEAD | tr -d '\r' | ssh laptop "cat > ~/src/$d/allen_bot/COMMIT"
 for f in $(git ls-files bfu_sim | grep '\.py$'); do echo "$(tr -d '\r' < $f | sha1sum | cut -c1-40) $f"; done > /tmp/simsum
 ssh laptop "cd ~/src/$d; tr -d '\r' | while read h f; do [ \"\$(tr -d '\r' < \$f 2>/dev/null | shasum | cut -c1-40)\" = \$h ] || echo \"sim differs: \$f\"; done" < /tmp/simsum
