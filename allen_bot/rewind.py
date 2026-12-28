@@ -107,7 +107,8 @@ def buffers(B: int, obs_dim: int, priv_dim: int, mem_w: int) -> dict:
 
 
 class Rated:
-    """The moments that were rated last, and the pull: among the moves tried there, towards old odds x exp(rating / TEMP)."""
+    """The moments that were rated last, and the pull: among the moves tried there, towards old odds x exp(rating / TEMP), as a distance between
+    log odds. One rating is mostly luck: here luck averages out; in the cross entropy of the first version it lifted rare moves (D186, ratefix.py)."""
 
     def __init__(self):
         self.past: list[dict] = []
@@ -117,13 +118,13 @@ class Rated:
         dev = next(policy.parameters()).device; T = lambda k: torch.from_numpy(np.array(roll[k])).to(dev); K, B = roll["r_move"].shape
         V = torch.stack([policy.get_value(T("r_obs")[k], priv=T("r_priv")[k]) for k in range(K)])
         q = T("r_rew") + torch.where(T("r_over"), 0., V * gamma ** STEPS); m = T("r_move"); ok = m >= 0; use = T("r_live")[0] & (ok.sum(0) > 1)
-        obs, st = T("r_first")[0], T("r_state")[0]; lp = self._among(policy.step(obs, st)[0][0], m.T, ok.T)
-        a = torch.where(ok, q, 0.).T; a = a - (lp.exp() * a).sum(1, keepdim=True); goal = torch.softmax((lp + a / TEMP).masked_fill(~ok.T, -1e9), 1)
+        obs, st = T("r_first")[0], T("r_state")[0]; z = policy.step(obs, st)[0][0]; lp = self._among(z, m.T, ok.T)
+        a = torch.where(ok, q, 0.).T; a = a - (lp.exp() * a).sum(1, keepdim=True); goal = torch.where(ok.T, z.gather(1, m.T.clamp(min=0)) + a / TEMP, 0.)
         even = ok.T / ok.T.sum(1, keepdim=True).clamp(min=1); best = torch.where(ok.T, a, -9.).max(1).values
         self.past = (self.past + [dict(obs=obs[use], st=st[:, use], m=m.T[use], ok=ok.T[use], goal=goal[use])])[-KEEP_LAST:]
         s = lambda x: float(x[use].mean()) if bool(use.any()) else 0.0
         # on moments nobody has learned from yet: how much better the net's own odds are than even odds, and what is left to the best try
-        return {"moments": int(use.sum()), "over_even": s((-(even * a).sum(1))), "best_left": s(best), "pull": s((goal * (goal.clamp(min=1e-9).log() - lp.clamp(min=-30))).sum(1))}
+        return {"moments": int(use.sum()), "over_even": s((-(even * a).sum(1))), "best_left": s(best)}
 
     @staticmethod
     def _among(logits, m, ok):
@@ -134,8 +135,9 @@ class Rated:
         if not sum(n):
             return None
         p = self.past[int(torch.multinomial(torch.tensor(n, dtype=torch.float), 1))]; i = torch.randint(len(p["m"]), (BATCH,), device=p["m"].device)
-        lp = self._among(policy.step(p["obs"][i], p["st"][:, i])[0][0], p["m"][i], p["ok"][i]); g = p["goal"][i]
-        return (g * (g.clamp(min=1e-9).log() - lp).masked_fill(~p["ok"][i], 0.)).sum(1).mean()
+        ok = p["ok"][i]; d = torch.where(ok, policy.step(p["obs"][i], p["st"][:, i])[0][0].gather(1, p["m"][i].clamp(min=0)) - p["goal"][i], 0.)
+        d = torch.where(ok, d - d.sum(1, keepdim=True) / ok.sum(1, keepdim=True), 0.)
+        return (d * d).sum(1).mean() / 2
 
 
 AT = (30, 60, 90) if os.environ.get("PLACES") else (15, 30, 60)

@@ -233,6 +233,9 @@ def ppo_update(
                     g_ents.append(g_ent.detach())
                 loss = pg_loss - ent_coef * ent_loss
                 if rated is not None and (r_loss := rated[0].loss(policy)) is not None:  # D186: (the rated moments, weight)
+                    if not pulls:  # how hard each of the two pushes the net, once per update
+                        _n = lambda l: torch.sqrt(sum((g ** 2).sum() for g in torch.autograd.grad(l, policy.actor_parameters(), retain_graph=True, allow_unused=True) if g is not None)).detach()
+                        pushes = _n(loss), _n(rated[1] * r_loss)
                     loss = loss + rated[1] * r_loss
                     pulls.append(r_loss.detach())
                 if teach_a is not None:  # D102: pull towards the teacher for this round's enemy
@@ -330,7 +333,7 @@ def ppo_update(
         "teach_kl": _mean(teach_kls),
         **({"foresee": [round(float(v), 3) for v in torch.stack(auxs).mean(0)]} if auxs else {}),
         **({"goal_entropy": _mean(g_ents)} if goals is not None else {}),
-        **({"rewind_pull": _mean(pulls)} if pulls else {}),
+        **({"rewind_pull": _mean(pulls), "push_ppo": float(pushes[0]), "push_rewind": float(pushes[1])} if pulls else {}),
         "route_bc": _mean(rbc_losses),
         "route_acc": _mean(rbc_acc),
         "critic_epochs": float(actor_epochs_done + extra_v_epochs if not critic_only else update_epochs + critic_extra_epochs),

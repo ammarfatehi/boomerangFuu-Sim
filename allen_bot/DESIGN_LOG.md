@@ -3068,3 +3068,12 @@ Better against all three opponents. For single moves (D186) it was +.02 to +.03:
 ## D187 (2026-12-28): the auto router learns apart, from recorded moments of several bots (Allen: "separate some nets so that we can train nets separately on off-policy data"; "across like a bunch of different bots")
 `PLACES=1 rewind.py collect`: every place tried from the same moment, rated 2 s later. `routerfit.py`: a router of its own learns from it how good each place is. Main nets ORC_s4 and ORA_s4 against six opponents to learn from; to test on: other seeds, KC_s6 (opponent never seen) and ORB_s4 (main net never seen).
 **Bar, before the data:** on the test its best place is rated at least a third as much better than the bot's own choice as the true best rating would suggest after luck is taken out (rated moments above: about +.10 in wins), that is **+.03 or more**, 95% interval above 0, better than "always the enemy" and than one fixed best place, and above 0 for the unseen main net too. Then it goes into the bot and plays real rounds; the exam decides, not the rating.
+
+### D186, lessons compared offline (`ratefix.py`; 5,102 moments of FS_s1 to learn from, 1,991 others to test on, 2 of the 4 test opponents never seen)
+| lesson, 8 passes | gain on moments not learned from | how far he moved (KL) | spread of his choice (.604 before) |
+|---|---|---|---|
+| exp (first trial) | +.0054 +- .0024 | .021 | **.658** |
+| **log** | **+.0052 +- .0021** | **.011** | **.606** |
+| pg (GRPO's way) | +.0040 +- .0070 | .489 | .546 |
+`log` gains the same with half the change and without spreading his choice. `pg` learns the recorded moments by heart (+.030 there). In `rewind.py` now; new test: pure luck leaves the odds alone. The gain per moment is small next to what the best try promises (+.023): a net can only guess part of it from what it sees.
+**Checked now, before the next trial:** how much the exam jumps between checkpoints of one run (CO_s1 at 1, 2, 3, 4, 4.5M), and whether the mean of the last four checkpoints' weights (`avgnet.py`) scores at least like them (CO_s1, FS_s1, s5, s6). If it does, every trial is scored by averages from now on. **Bar:** averages of FS_s1, s5, s6 not below their last checkpoints (.591, .600, .616) on the mean.

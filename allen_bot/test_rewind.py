@@ -67,4 +67,18 @@ def test_the_pull_finds_the_best_move_and_keeps_what_was_not_tried():
     roll = dict(r_state=np.zeros((1, 2, B, 4), np.float32), r_first=np.zeros((1, B, env_obs), np.float32), r_live=np.ones((1, B), bool), r_move=m, r_obs=np.repeat(worth[..., None], env_obs, 2), r_priv=np.zeros((R.TRIES, B, 2), np.float32), r_rew=np.zeros((R.TRIES, B), np.float32), r_over=np.zeros((R.TRIES, B), bool))
     s = r.add(p, roll, .998); o = torch.optim.Adam(p.parameters(), .05); assert s["moments"] == B and .5 < s["best_left"] < 1
     for _ in range(300): l = r.loss(p); o.zero_grad(); l.backward(); o.step()
-    b = p.b.detach(); odds = float((b[6] - b[3]).exp()) / float((was[6] / was[3])); print(odds, np.exp(.998 ** R.STEPS / R.TEMP)); assert abs(np.log(odds) - .998 ** R.STEPS / R.TEMP) < .2 and torch.allclose(b[R.TRIES:], torch.zeros(N_MOVES - R.TRIES))
+    b = p.b.detach(); odds = float((b[6] - b[3]).exp()) / float((was[6] / was[3])); print(odds, np.exp(.998 ** R.STEPS / R.TEMP)); assert abs(np.log(odds) - .998 ** R.STEPS / R.TEMP) < .1 and torch.allclose(b[R.TRIES:], torch.zeros(N_MOVES - R.TRIES))
+
+
+def test_luck_does_not_lift_rare_moves():
+    """No move is better than another, the ratings are pure luck: his odds stay where they were."""
+    B, D = 4000, 4
+    class Net(torch.nn.Module):
+        def __init__(s): super().__init__(); s.b = torch.nn.Parameter(torch.zeros(N_MOVES)); s.b.data[3] = 5.
+        def step(s, o, st): return [s.b.expand(len(o), -1)], st
+        def get_value(s, o, priv=None): return o[:, 0]
+    p = Net(); r = R.Rated(); g = np.random.default_rng(0); m = np.tile(np.arange(R.TRIES)[:, None], (1, B)); luck = g.normal(0, .3, (R.TRIES, B)).astype(np.float32)
+    roll = dict(r_state=np.zeros((1, 2, B, 4), np.float32), r_first=np.zeros((1, B, D), np.float32), r_live=np.ones((1, B), bool), r_move=m, r_obs=np.repeat(luck[..., None], D, 2), r_priv=np.zeros((R.TRIES, B, 2), np.float32), r_rew=np.zeros((R.TRIES, B), np.float32), r_over=np.zeros((R.TRIES, B), bool))
+    was = torch.softmax(p.b, 0)[3].item(); r.add(p, roll, .998); o = torch.optim.Adam(p.parameters(), .01)
+    for _ in range(600): l = r.loss(p); o.zero_grad(); l.backward(); o.step()
+    now = torch.softmax(p.b.detach(), 0)[3].item(); print(was, now); assert abs((1 - now) / (1 - was) - 1) < .25  # with the cross entropy the rest would have doubled
