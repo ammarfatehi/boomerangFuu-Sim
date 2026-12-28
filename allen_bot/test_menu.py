@@ -237,3 +237,14 @@ def test_the_stick_does_nothing_when_it_is_said_to():
     said, dead = np.concatenate(said), np.concatenate(dead); print("dead %.2f, said %.2f, right when said %.3f, found %.3f" % (dead.mean(), said.mean(), dead[said].mean(), said[dead].mean()))
     assert said.sum() > 300 and dead[said].mean() > .93 and said[dead].mean() > .85
 
+
+def test_a_thrower_never_slashes_and_the_rest_stays():
+    """D191: only the slashes go; torch and numpy agree; the saved net brings the rule along."""
+    from allen_bot.features import TOTAL_FEAT_DIM_PATH
+    from allen_bot.policy import arch_from_state_dict
+    g = np.random.default_rng(3); env = _env(8, 5); f = np.asarray(env.learner_obs(), np.float32); l = g.normal(0, 2, (len(f), M.N_MOVES)).astype(np.float32)
+    a, b = M.block_np(l, f), M.block_np(l, f, no_slash=True); sl = M.KIND == M.SLASH
+    assert (b[:, sl] < -1e6).all() and (a[:, ~sl] == b[:, ~sl]).all() and (a[:, sl] > -1e6).any()
+    assert np.array_equal(b, M.block(torch.from_numpy(l), torch.from_numpy(f), no_slash=True).numpy())
+    net = AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, no_slash=True)
+    assert arch_from_state_dict(net.state_dict())["no_slash"] and not arch_from_state_dict(AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True).state_dict())["no_slash"]

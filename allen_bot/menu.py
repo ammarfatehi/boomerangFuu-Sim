@@ -135,17 +135,21 @@ def rel_inputs(f):
     return torch.cat([torch.stack(cols, -1), ((1 - fr) * rays[r, i] + fr * rays[r, (i + 1) % 16]).reshape(B, 32)], -1)
 
 
-def block_np(logits: np.ndarray, f: np.ndarray, lock: bool = False) -> np.ndarray:
+def block_np(logits: np.ndarray, f: np.ndarray, lock: bool = False, no_slash: bool = False) -> np.ndarray:
+    """no_slash (D191): a specialist that never slashes, in training, as an opponent and in a match."""
     if NO_BLOCK:
         return logits
-    return np.where(np.stack(open_kinds(f, lock), -1)[:, KIND], logits, np.float32(-1e8))
+    ok = np.stack(open_kinds(f, lock), -1)[:, KIND]
+    return np.where(ok & (KIND != SLASH) if no_slash else ok, logits, np.float32(-1e8))
 
 
-def block(logits, f, lock: bool = False):
+def block(logits, f, lock: bool = False, no_slash: bool = False):
     if NO_BLOCK:
         return logits
     import torch
     ok = torch.stack(open_kinds(f, lock), -1)[:, torch.as_tensor(KIND, device=f.device)]
+    if no_slash:
+        ok = ok & torch.as_tensor(KIND != SLASH, device=f.device)
     return logits.masked_fill(~ok, -1e8)
 
 

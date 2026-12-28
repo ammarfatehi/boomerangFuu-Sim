@@ -444,7 +444,7 @@ class AllenBotV2:
         out = [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
         if self.menu:
             self._charging = holding(feat[None])[0]
-            out[0] = block_np(out[0][None], feat[None], "actor_enc.lock" in self.w)[0]
+            out[0] = block_np(out[0][None], feat[None], "actor_enc.lock" in self.w, "actor_enc.no_slash" in self.w)[0]
             if "actor_enc.keep" in self.w:  # D168
                 out[0] = keep_or_stop(out[0][None], feat[None], out[1][:1], out[2][:1], np)[0]
         if self.goals_on:

@@ -755,6 +755,10 @@ def main() -> None:
     if args.hold and not args.menu:
         raise SystemExit("--hold needs --menu")
     arch["keep"] = args.hold
+    if args.menu:  # D191: with the menu the moves themselves go, so the saved net is a thrower everywhere
+        if args.init and bool(arch.get("no_slash")) != args.no_slash:
+            raise SystemExit("--no-slash must match the --init net")
+        arch["no_slash"] = args.no_slash
     if args.init and bool(arch.get("true")) != args.true_inputs:
         raise SystemExit("--true-inputs: the --init net was trained the other way")
     arch["true"] = args.true_inputs
@@ -1017,7 +1021,7 @@ def main() -> None:
         """Weights to save. D86: with --no-slash the env hides the slash button, so bake "never slash" into the saved net;
         otherwise the exported bot would press it."""
         sd = policy.state_dict()
-        if args.no_slash:
+        if args.no_slash and not args.menu:
             sd = dict(sd)
             sd["actor_heads.3.weight"] = torch.zeros_like(sd["actor_heads.3.weight"])
             sd["actor_heads.3.bias"] = torch.tensor([20.0, -20.0], device=device)

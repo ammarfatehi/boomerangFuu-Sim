@@ -316,6 +316,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "dash": prefix + "dash_ahead" in sd,
         "goals": prefix + "goals" in sd,
         "lock": prefix + "lock" in sd,
+        "no_slash": prefix + "no_slash" in sd,
         "seer": int(sd[prefix + "seer.b0"].shape[0]) if prefix + "seer.b0" in sd else 0,
         "scale": prefix + "self_enc.0.in_mu" in sd,
         "router": prefix + "router.head.weight" in sd,
@@ -670,14 +671,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, router: bool = False, router_lstm: int = 0):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, router: bool = False, router_lstm: int = 0):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock)}
+        self.arch = {"no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -723,6 +724,11 @@ class AllenPolicy(nn.Module):
             if not menu:
                 raise ValueError("--stick-lock needs --menu")
             self.actor_enc.register_buffer("lock", torch.tensor(1.0))
+        self.no_slash = bool(no_slash)
+        if no_slash:  # D191: a thrower
+            if not menu:
+                raise ValueError("no_slash needs --menu")
+            self.actor_enc.register_buffer("no_slash", torch.tensor(1.0))
         self.keep = bool(keep)
         if keep:  # D168: "keep holding, or stop?" from the second and third output, which the menu leaves without a job
             if not menu:
@@ -958,7 +964,7 @@ class AllenPolicy(nn.Module):
         """From the last hidden layer to the logits of the moves."""
         out = [head(h) for head in self.actor_heads]
         if self.menu:  # D140: only moves that can work now
-            out[0] = block(out[0], obs.float(), self.lock)
+            out[0] = block(out[0], obs.float(), self.lock, self.no_slash)
             if self.keep:
                 out[0] = keep_or_stop(out[0], obs, out[1][:, 0], out[2][:, 0], torch)
             if self.press_c > 0:  # D170: starting a charge keeps a minimum chance wherever it is open; what comes after is his own choice

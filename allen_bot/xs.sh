@@ -22,7 +22,7 @@ fi
 export PYTHONPATH="$ROOT" ALLEN_BIAS_DIR=1 ALLEN_RUST_BOTS="${ALLEN_RUST_BOTS:-1}" ALLEN_WORKER_THREADS=1 OMP_NUM_THREADS=2
 export ALLEN_ARENAS="${ARENAS:-rooms,maze,enclosed,square,temple,pinball}"
 D=runs/xs/$NAME; mkdir -p "$D"
-{ echo "commit $(git rev-parse --short HEAD) dirty=$(git status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
+{ echo "commit $(cat allen_bot/COMMIT 2>/dev/null || git rev-parse --short HEAD) dirty=$(git status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')"
   echo "host $(hostname) $(uname -sm)"; echo "arenas $ALLEN_ARENAS"; echo "pool $POOL $POOLW"; date; } > "$D/manifest.txt"
 rm -f "$D/STOPPED.txt" "$D/preflight.txt"
 # shellcheck disable=SC2206
