@@ -61,7 +61,7 @@ except Exception:  # never let a tuning tweak break the submission
 from allen_bot.memory import MEM_W
 from allen_bot.aimbot import V2_ENEMY_OFF
 from allen_bot.goals import N_GOALS, block as block_goals
-from allen_bot.menu import MENU_NVEC, REL_W, block_np, holding, keep_or_stop, decode as decode_menu, rel_inputs_np
+from allen_bot.menu import MENU_NVEC, REL_W, block_np, holding, keep_or_stop, two_step, decode as decode_menu, rel_inputs_np
 from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_W, REC_ME, REC_OPP, SEER_W, RecallTracker
 from allen_bot.features import TOTAL_FEAT_DIM_PATH, GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
 from allen_bot.features import (
@@ -444,7 +444,10 @@ class AllenBotV2:
         out = [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
         if self.menu:
             self._charging = holding(feat[None])[0]
-            out[0] = block_np(out[0][None], feat[None], "actor_enc.lock" in self.w, "actor_enc.no_slash" in self.w)[0]
+            raw = out[0]; n = MENU_NVEC[0]
+            out[0] = block_np(raw[None, :n], feat[None], "actor_enc.lock" in self.w, "actor_enc.no_slash" in self.w)[0]
+            if "actor_enc.two_step" in self.w:  # D192
+                out[0] = two_step(np.concatenate([out[0], raw[n:]])[None], np)[0]
             if "actor_enc.keep" in self.w:  # D168
                 out[0] = keep_or_stop(out[0][None], feat[None], out[1][:1], out[2][:1], np)[0]
         if self.goals_on:

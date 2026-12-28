@@ -602,6 +602,7 @@ def main() -> None:
     ap.add_argument("--mid-press", type=float, default=0.0, metavar="P",
                     help="D118: in those same decisions (rounds restarted <= 1.25 s before a death) dash and slash keep at least chance P")
     ap.add_argument("--device", default=None, help="cuda / mps / cpu (default: best available)")
+    ap.add_argument("--two-step", action="store_true", help="D192, with --menu: first what to do (6), then its direction or aim")
     ap.add_argument("--no-slash", action="store_true", help="throw-only specialist: the learner cannot slash")
     ap.add_argument("--sd-curriculum", type=float, nargs=3, default=None, metavar=("PROB", "LO_S", "HI_S"),
                     help="D47: with prob PROB per episode, sudden death starts at U(LO_S, HI_S) s instead of 45 s")
@@ -755,6 +756,11 @@ def main() -> None:
     if args.hold and not args.menu:
         raise SystemExit("--hold needs --menu")
     arch["keep"] = args.hold
+    if args.two_step and not args.menu:
+        raise SystemExit("--two-step needs --menu")
+    if args.init and bool(arch.get("two_step")) != args.two_step:
+        raise SystemExit("--two-step must match the --init net")
+    arch["two_step"] = args.two_step
     if args.menu:  # D191: with the menu the moves themselves go, so the saved net is a thrower everywhere
         if args.init and bool(arch.get("no_slash")) != args.no_slash:
             raise SystemExit("--no-slash must match the --init net")

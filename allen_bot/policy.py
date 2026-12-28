@@ -54,7 +54,7 @@ from allen_bot.features import (
 )
 from allen_bot.memory import MEM_W, split_memory
 from allen_bot.goals import N_GOALS, block as block_goals
-from allen_bot.menu import CHARGE_I, MENU_NVEC, REL_W, block, holding, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
+from allen_bot.menu import CHARGE_I, GROUPS, MENU_NVEC, two_step, REL_W, block, holding, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
 from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_ME, REC_OPP, REC_W, SEER_W, split_rec
 from allen_bot.privileged import (
     PRIV_DISC_DIM,
@@ -317,6 +317,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "goals": prefix + "goals" in sd,
         "lock": prefix + "lock" in sd,
         "no_slash": prefix + "no_slash" in sd,
+        "two_step": prefix + "two_step" in sd,
         "seer": int(sd[prefix + "seer.b0"].shape[0]) if prefix + "seer.b0" in sd else 0,
         "scale": prefix + "self_enc.0.in_mu" in sd,
         "router": prefix + "router.head.weight" in sd,
@@ -671,14 +672,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, router: bool = False, router_lstm: int = 0):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, router: bool = False, router_lstm: int = 0):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock)}
+        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -724,6 +725,11 @@ class AllenPolicy(nn.Module):
             if not menu:
                 raise ValueError("--stick-lock needs --menu")
             self.actor_enc.register_buffer("lock", torch.tensor(1.0))
+        self.two_step = bool(two_step)
+        if two_step:  # D192
+            if not menu:
+                raise ValueError("--two-step needs --menu")
+            self.actor_enc.register_buffer("two_step", torch.tensor(1.0))
         self.no_slash = bool(no_slash)
         if no_slash:  # D191: a thrower
             if not menu:
@@ -787,7 +793,7 @@ class AllenPolicy(nn.Module):
             enc.trunk[0] = layer(self.actor_enc.trunk[0].in_features, hidden)
             self.actor_enc.router = Router(enc, hidden, router_lstm)
             torch.set_rng_state(rng)
-        self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in ((MENU_NVEC[0], N_GOALS, *MENU_NVEC[2:]) if goals else MENU_NVEC if menu else ACTION_NVEC)])
+        self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in ((MENU_NVEC[0] + len(GROUPS) * two_step, N_GOALS if goals else 1, *MENU_NVEC[2:]) if menu else ACTION_NVEC)])
         if self.critic_priv_dim > 0:
             self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim,
                                                                   grid_mode=self.critic_grid, **ak)
@@ -964,7 +970,10 @@ class AllenPolicy(nn.Module):
         """From the last hidden layer to the logits of the moves."""
         out = [head(h) for head in self.actor_heads]
         if self.menu:  # D140: only moves that can work now
-            out[0] = block(out[0], obs.float(), self.lock, self.no_slash)
+            raw, n = out[0], MENU_NVEC[0]
+            out[0] = block(raw[:, :n], obs.float(), self.lock, self.no_slash)
+            if self.two_step:
+                out[0] = two_step(torch.cat([out[0], raw[:, n:]], -1), torch)
             if self.keep:
                 out[0] = keep_or_stop(out[0], obs, out[1][:, 0], out[2][:, 0], torch)
             if self.press_c > 0:  # D170: starting a charge keeps a minimum chance wherever it is open; what comes after is his own choice

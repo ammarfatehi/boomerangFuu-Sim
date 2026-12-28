@@ -23,13 +23,13 @@ def _open(env):
     return np.stack(M.open_kinds(f), -1)
 
 
-@pytest.mark.parametrize("menu,rel,hold,dash", [(True, True, False, False), (True, False, False, False), (False, True, False, False), (True, True, True, False), (True, True, False, True)])
-def test_the_match_bot_presses_the_same_buttons(monkeypatch, menu, rel, hold, dash):
+@pytest.mark.parametrize("menu,rel,hold,dash,two", [(True, True, False, False, False), (True, False, False, False, False), (False, True, False, False, False), (True, True, True, False, False), (True, True, False, True, False), (True, True, True, False, True)])
+def test_the_match_bot_presses_the_same_buttons(monkeypatch, menu, rel, hold, dash, two):
     monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
     torch.manual_seed(3)
     env = _env(true_inputs=dash, dash_ahead=dash)  # D175
     env.menu = menu
-    net = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=rel, keep=hold, true=dash, dash=dash)
+    net = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=rel, keep=hold, true=dash, dash=dash, two_step=two, no_slash=two, lock=two)
     with torch.no_grad():
         for h in net.actor_heads:
             h.weight.mul_(150.0)  # a fresh net is undecided; this one has opinions
@@ -40,7 +40,7 @@ def test_the_match_bot_presses_the_same_buttons(monkeypatch, menu, rel, hold, da
         sd = torch.load(pt, weights_only=True)
         assert ckpt_has_menu(sd) == menu and ckpt_has_path(sd) and ckpt_has_rec(sd) and ckpt_obs_dim(sd) == env.obs_dim
         a = arch_from_state_dict(sd)
-        assert (a["menu"], a["rel"], a["keep"], a["dash"]) == (menu, rel, hold, dash)
+        assert (a["menu"], a["rel"], a["keep"], a["dash"], a["two_step"]) == (menu, rel, hold, dash, two)
         AllenPolicy.from_checkpoint(str(pt), obs_dim=env.obs_dim)
         bots = [AllenBotV2(weights_path=npz) for _ in range(env.N)]
     sent, tick = [], env._tick
@@ -248,3 +248,15 @@ def test_a_thrower_never_slashes_and_the_rest_stays():
     assert np.array_equal(b, M.block(torch.from_numpy(l), torch.from_numpy(f), no_slash=True).numpy())
     net = AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, no_slash=True)
     assert arch_from_state_dict(net.state_dict())["no_slash"] and not arch_from_state_dict(AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True).state_dict())["no_slash"]
+
+
+def test_first_the_kind_then_the_direction():
+    """D192: the kinds share the chance as their own six numbers say, each move its part of its kind; closed stays closed; torch and numpy agree."""
+    g = np.random.default_rng(4); env = _env(8, 5); f = np.asarray(env.learner_obs(), np.float32); G = M.GROUPS
+    assert [i for a, b in G for i in range(a, b)] == list(range(M.N_MOVES)) and all(len({*M.KIND[a:b]} - {M.STAND}) == 1 for a, b in G)
+    raw = np.concatenate([M.block_np(g.normal(0, 2, (len(f), M.N_MOVES)).astype(np.float32), f), g.normal(0, 1, (len(f), len(G))).astype(np.float32)], 1)
+    raw[0, 25:33] = raw[1, 33:53] = -1e8  # whole kinds closed
+    z = M.two_step(raw, np); assert np.allclose(z, M.two_step(torch.from_numpy(raw), torch).numpy(), rtol=1e-5, atol=1e-4)
+    p = np.exp(z - z.max(1, keepdims=True)); p /= p.sum(1, keepdims=True); assert ((raw[:, :M.N_MOVES] < -1e6) == (z < -1e6)).all() and (p[z < -1e6] == 0).all()
+    k = np.stack([p[:, a:b].sum(1) for a, b in G], 1); w = np.where(k > 0, np.exp(raw[:, M.N_MOVES:]), 0); assert np.allclose(k, w / w.sum(1, keepdims=True), atol=1e-5)
+    x = torch.from_numpy(raw).requires_grad_(); torch.log_softmax(M.two_step(x, torch), -1)[:, 3].sum().backward(); assert torch.isfinite(x.grad).all()

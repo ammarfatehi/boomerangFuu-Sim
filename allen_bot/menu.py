@@ -153,6 +153,21 @@ def block(logits, f, lock: bool = False, no_slash: bool = False):
     return logits.masked_fill(~ok, -1e8)
 
 
+GROUPS = [(0, 17), (17, 25), (25, 33), (33, 51), (51, 52), (52, 53)]  # D192: go (16 directions or stand), dash, slash, throw, charge, recall
+
+
+def two_step(logits, xp):
+    """D192 (--two-step): (B, 53 + 6), the 53 blocked -> (B, 53). First what to do, one of 6, then its direction or aim: P(move) = P(kind) x P(direction | kind).
+    A kind with nothing open is closed. Recall starts as one of 6 and not one of 53, and learning a direction leaves the choice of the kind alone."""
+    out = []
+    for g, (a, b) in enumerate(GROUPS):
+        x = logits[:, a:b]
+        top = x.max(-1) if xp is np else x.max(-1).values
+        lse = top + xp.log(xp.exp(x - top[:, None]).sum(-1))
+        out.append(xp.where(x > -1e6, x - lse[:, None] + logits[:, N_MOVES + g:N_MOVES + g + 1], xp.full_like(x, -1e8)))
+    return xp.concatenate(out, -1) if xp is np else xp.cat(out, -1)
+
+
 def decode(move: np.ndarray, to_enemy: np.ndarray, ticks: int = 2, charging: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """move (M,), to_enemy (M, 2) in metres (0 = nobody there)
     charging (M,), D170: who is charging now. Their dash keeps the button down, which calls the charge off and keeps the disc (Player.Dash
