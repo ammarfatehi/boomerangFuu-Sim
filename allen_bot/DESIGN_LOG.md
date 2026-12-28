@@ -2938,3 +2938,18 @@ Random play, without `--stick-lock`: walk 80 to 82% dead, recall 30%, throw 23 t
 **What it found that we did not know:** recall right after a dash does not start (52 of 59 moments), and the first `stuck()` missed falls and part of the swing. Both are in `--stick-lock` now: walk 0 to 2% dead, recall 0 to 11%,
 `stuck()` finds 99% instead of 90%. ST_s4 and s5 ran with the first version.
 **Left as it is:** throws near a wall he faces come straight back (he sees that wall); 21% (FS_s4) to 70% (random play) of slashes ignore the direction because he cannot turn then: known since D151, still 8 choices for one thing.
+
+## D179, result of the short runs (2026-12-27): with the lock both seeds follow the auto router; they do not win more yet
+Means over Mick, Juker, KC_s5, KC_s2x, 600 rounds each, 2M decisions:
+| | own | over random | over always the enemy | goes there | dashes / live walks against the target |
+|---|---|---|---|---|---|
+| EV3_s4 (no lock) | .430 | +.019 | +.006 | .06 | .55 / .01 |
+| EV3_s5 (no lock) | .521 | +.112 | +.086 | .26 | .85 / .70 |
+| ST_s4 (lock) | .437 | +.141 | +.039 | .21 | .84 / .54 |
+| ST_s5 (lock) | .438 | +.082 | +.042 | .17 | .87 / .71 |
+**Both pass the bar** (EV1 and EV3 without it: 1 of 4). But the best net is still EV3_s5, the mean is not higher (.437 against .475, two seeds each: no verdict), and .04 over always the enemy is only just past .03.
+**Next** (`lkq.sh`, in `~/src/bfu-sk`, the lock with falls, swings and recall): LK = FS + `--stick-lock`, GL = LK + the auto router, 20M, seeds 4 to 6, turn about. **Bars:** LK against FS (.682 .600 .616 = .633): ahead in at least 2 of 3 and +.02 on average.
+GL against LK: the same, and `goaluse.py` passes.
+
+## D175, first run (2026-12-27): where each dash would end
+DI_s4 .600 against FS_s4 .682: behind. Seeds 5 and 6 to come.
