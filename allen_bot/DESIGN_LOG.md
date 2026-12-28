@@ -3618,3 +3618,13 @@ AL_s6 .674 (Ammar .87, Chiraag .68, Self-play A .47) against K2_s6 .724 (.90, .7
 Recall check (row 80, `recallpunish.py`, own play, three batches each): AL_s6 he dies 17%, we die 21% (518 moments); K2_s6 13%, 18% (514). Bar: over 11% and under 16%: missed by both. Neither run was taught this.
 
 **TH_s6 (two steps + hold): .685** (Ammar .87, Chiraag .66, Self-play A .52) against TS_s6 .666; seed 4 was .699 against .622. Ahead in both so far, mean +.048 (bar +.02 over TS, ahead in 2 of 3; seed 5 waits on the Mac). Against K2 on the same seeds (.724, .665) it is level: .692 against .695.
+
+**Why is it not better at 20M?** (Allen: "the aim fix, in theory, should be better. I don't get why it would be worse.") Seed 6, single checkpoints, 120 matches against each of the three (+- .05 each); 20M is the averaged net over 480:
+| exam | 3M | 6M | 10M | 15M | 20M |
+|---|---|---|---|---|---|
+| K2_s6, without | .494 | .594 | .625 | .644 | **.724** |
+| AL_s6, with | .564 | .639 | .619 | .658 | **.674** |
+- **A head start, not a higher end:** ahead at 3M and 6M, level at 10M and 15M. Practice shows the same: .80 against .87 at 3M, .95 against .96 at 20M.
+- **The other one learned to live with it.** Slashes while it cannot turn that kill Self-play A: without the fix 10% at 3M, 62% at 20M (about 39 slashes); with it 39% and 45% (about 66). 92% of its slashes are still off the aim it "chose", but it now dashes the way it wants to hit, so where it faces is right. The fix took dead choices off the menu; it gave no move it did not have (ANALYSIS, high confidence).
+- **Is .05 behind real?** The exam itself: +- .03, so yes for these two nets. For the recipe: no. Nets of one recipe differ by .034 (six FS seeds), so two single runs differ by .048 by luck; with no true effect 1 pair in 7 comes out this far behind. ANALYSIS: nothing measured shows that the fix does harm.
+- From here it passes its bar with 5% chance if it does nothing, 15% if it is truly worth +.02. A miss will therefore not prove much; the 3M and 6M numbers are the better evidence for what it does.
