@@ -11,7 +11,7 @@ Read up to: 2026-12-28T10:00
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
-| 1 | Auto router as its own net, fed by the inputs and the prediction net | running | D187 | taught by 34k rated places it passes its bar: +.045 on its own, +.062 inside the main net. Next: into the bot, real rounds |
+| 1 | Auto router as its own net, fed by the inputs and the prediction net | running | D187 | taught by 34k rated places it wins more real rounds: practice +.061 +- .017, exam +.035 +- .016, choosing at every decision. As part of the main net; as a net of its own only shown at one choice a second (worse). Next: other main nets, then a full net |
 | 2 | Auto router with an LSTM | running | D185 | built; 3M try-outs with and without memory |
 | 3 | Auto router trained across many different bots, so it works for any of them | running | D187 | lessons from two main nets, tested on a third |
 | 4 | Auto router learns mostly from moments near kills and deaths | running | D185 | built: only the 3 s before a kill or death; 3M try-outs |

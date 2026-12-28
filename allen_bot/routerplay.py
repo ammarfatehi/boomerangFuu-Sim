@@ -19,7 +19,7 @@ def go(a):
     env, p = _duel(net, opp, N, seed); run = Runner(p, N); r = None
     if way != "own":
         f, every, *m = way.split("@"); every, m = int(every), float(m[0]) if m else 0.; d = torch.load(f, map_location="cpu", weights_only=True); k = d["kind"]
-        r = (R.Inside(net, k == "inside") if k in ("head", "inside") else R.Own(net, k == "own")).eval(); r.load_state_dict(d["router"])
+        r = (R.Inside(net, k == "inside") if k in ("head", "inside") else R.Own(d["net"], k == "own")).eval(); r.load_state_dict(d["router"])
     W, quota, done, left, keep, share, n = [], rounds // N, np.zeros(N, int), np.zeros(N, int), np.zeros(N, int), np.zeros(N_GOALS), 0; i = np.arange(N)
     with torch.no_grad():
         for _ in range(60000):

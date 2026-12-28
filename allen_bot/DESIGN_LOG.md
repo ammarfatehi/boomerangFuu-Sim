@@ -3255,3 +3255,12 @@ r2ORC_s4 (3M net, places by its own head) with its own choice, or with the taugh
 - The net underneath is weak (.35 in practice, .28 in the exam). What the router is worth for a full net is not known.
 
 ### D192, first pair of the smaller menu: behind (.622 against .665), two more pairs to come
+
+### D187, exam: the taught auto router passes (every decision, 1,920 rounds a cell, seeds 71 to 73)
+| | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| own head | .349 | .207 | .276 | .277 |
+| **taught router, every decision** | .398 | .254 | .285 | **.312 (+.035 +- .016)** |
+- Bar (+.02, clear of 0): **passed.** The gain is against Ammar and Chiraag (about +.05 each); against Self-play A +.009, not shown. He goes to the enemy in 18 to 40% of the time instead of 50 to 67%, the rest mostly "away".
+- Same main net, no training step on it: only who chooses the place changed.
+- Next: SPEC row 19 (one router for several main nets), before any long run. `own_1.pt` (a net of its own, taught on r2ORC_s4 only) chooses for r2ORC_s4 and for r2ORA_s4, r2ORB_s4, which it never saw. **Bar:** +.02 over the net's own choice on the mean of the two unseen nets, clear of 0. If not: record places from all three and fit one router.
