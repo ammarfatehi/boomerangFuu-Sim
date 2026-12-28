@@ -3022,3 +3022,9 @@ Still open in SPEC_AUTOROUTER.md: row 19, practising the router with several mai
 
 ### D185, first try-out: r2ORA_s4 (own net, no memory), 3M
 Goes there .21 (bar .15: passes). Own choices against random ones / always the enemy: Mick .508 / .508 / .484, Juker .386 / .319 / .500 (+-.039). Mean +.034 over random, -.045 over always the enemy: the bar is missed. Against Juker walking at him is still better than anything the router says. ORB and ORC decide whether that is the router's own net or simply 3M.
+
+### D186, the trial changes before it ran
+- RW_s4 to s6 never started: the preflight refused them (the old recipe still has the dead moves on the menu, D180), 30 s after I had looked. Reported as "started": wrong. A start counts only once `metrics.jsonl` grows.
+- **The bar was no good either.** The six old nets at 5M: the first three score .587, .494, .420. With a spread of .08 three runs against six show nothing below .11.
+- **New trial:** finished nets go on, so both arms start from the same net. FS_s1, s5, s6 (dead moves off the menu; not s4, on which the ratings were checked) for 3M with `--rewind 16` (CR) and 4.5M without (CO, about equal time); CO's checkpoint at 3M gives equal steps. Same seed and opponents, no pay for closing in.
+- **Bar, before the result:** exam, 480 rounds per opponent: CR ahead of CO by .02 on average and in at least 2 of 3, and not below CO at 3M. Then it joins the recipe for a run from scratch. The exam's own error is about .018 per pair, .011 for three; what training adds to that is unknown until the pairs are in: if they differ by more than .03 from each other, two more nets (s2, s3) before any verdict.
