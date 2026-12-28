@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-28T18:51
+Read up to: 2026-12-28T19:18
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -88,3 +88,4 @@ Read up to: 2026-12-28T18:51
 | 75 | "maybe we can have them as inputs, as features towards the bot"; "a feature that says that it's extremely safe to throw against the unarmed targeted enemy"; "y isn't it 100% whenever they're unarmed and close?" | running | D197 | found: for a third of a second after a dash he cannot turn, and the throw goes where he faces. With a working aim a tap within 3.2 kills 71% (Self-play A, n=24) and 92% (practice thrower, n=36); with a dead one 13% and 44%. First row 76, then this input |
 | 76 | "sometimes it's advantageous to just throw in the direction we're facing, but maybe we should also have a flag that makes it so that the model knows whether the joystick changes throwing direection at all? but i dont want that to cause the model to never throw in the direction we're facing" | running | D197 | `--aim-lock`: one throw stays on offer then, the one that goes where he faces; and the flag with where it goes. Count throws while he cannot turn |
 | 77 | "is it better to instead represent the throwing direction as just one number? and it's like how far away from the angle to the opponent should we throw? like 0 is directly at the opponent, + is to the right, - is to the left"; "and like slashing direction could be the same?" | open | D197 | the angle is already counted from the opponent, 0 = straight at him, both sides; new is one sliding number in place of 18 steps (8 for a slash). Proposal: ordered steps, so that neighbours learn together (arXiv 1901.10500), after rows 66 and 76 are judged |
+| 78 | "if we're winning so much against practice bots, should we be upgrading our practice bots with harder ones?" | open | D131 | harder was tried: strong nets of ours -.025 (D131), own past selves +.004 (D142), league of 80 -.022 (D156). Missing is a bot that throws, slams and recalls (row 68); those we trained could not aim after a dash either (D197). Why the league failed: D198. If `--aim-lock` passes: train the thrower of row 68 again with it |

@@ -3406,3 +3406,11 @@ D179 closed the walks that do nothing then. The 18 throw aims and 8 slash direct
 | Juker | 2.28 | .69 (16%) | .03 | 2.89 (93%) |
 | Mick | .01 | 1.03 (3%) | .00 | .38 (93%) |
 **Bar at 3M for AL_s6:** throws with the stick dead at least half of these against each of the three, else stop it and go on with `--two-step` (AT). Queue on the PC: AL_s6, AL_s4, AL_s5 (job al1), after a lane of D192 is free.
+
+## D198 (2026-12-28): why the league did not help (Allen: "if in theory the league should win well, whats the root cause of it not being effective?")
+Read from D156 and D157, no new runs.
+1. **Measured: eight ways of being paid, one way of fighting.** After a crash our nets dash straight back; against Self-play A that kills us within a second in 42% of the crashes in which its disc flies back. In the league and today's pool a crash with their disc in hand kills in about 1%, and theirs is rarely in the air. The habit costs nothing in practice, so the league could not remove it (MX nets keep it in 73 to 76%).
+2. **Measured: weak.** 2 of 8 bots level with our nets at 10M. And `lgtrain.sh` gives each of the 80 saved versions the same share, so a 1M beginner counts as much as the 10M bot.
+3. **By design: frozen.** Nobody in it learns against our current net. That alone is no cure: bots trained against our nets (hunters D131 to D133, CB D157) found tricks of their own that did not carry over.
+4. **ANALYSIS, medium, not tested: they all had the same broken move list.** The league ran before D179 and D197: after a dash the aim did nothing, and a recall does not start then (D180). Throw, slam, recall lives in just that moment. Paying for it (CB, RB) could not bring out a style the moves hide.
+**Test of 4:** the thrower of row 68 again with `--aim-lock`, once AL has passed; the bars of D157 for a stand-in stay.
