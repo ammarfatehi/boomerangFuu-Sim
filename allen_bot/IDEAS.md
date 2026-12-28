@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-28T21:01
+Read up to: 2026-12-28T21:13
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -90,3 +90,4 @@ Read up to: 2026-12-28T21:01
 | 77 | "is it better to instead represent the throwing direction as just one number? and it's like how far away from the angle to the opponent should we throw? like 0 is directly at the opponent, + is to the right, - is to the left"; "and like slashing direction could be the same?" | open | D197 | the angle is already counted from the opponent, 0 = straight at him, both sides; new is one sliding number in place of 18 steps (8 for a slash). Proposal: ordered steps, so that neighbours learn together (arXiv 1901.10500), after rows 66 and 76 are judged |
 | 78 | "if we're winning so much against practice bots, should we be upgrading our practice bots with harder ones?" | open | D131 | harder was tried: strong nets of ours -.025 (D131), own past selves +.004 (D142), league of 80 -.022 (D156). Missing is a bot that throws, slams and recalls (row 68); those we trained could not aim after a dash either (D197). Why the league failed: D198. If `--aim-lock` passes: train the thrower of row 68 again with it |
 | 79 | "what about a safe to slash? im imagining if they dash to escape our slash, we could throw right after?" | open | D200 | the "safe to slash" half is rows 54 and 73; goes in with the input of row 75. The slash and then the throw: checked, no: the throw is shut for .70 s after a slash and his dash is back after .55 s (3 of 50 die at 4 to 5 away, and we die in 30%). Inside 4 the slash alone kills 20 of 23. Up to 2.75 a slash is a guarantee even against a frame-perfect dash; a throw never is |
+| 80 | "for ian's bot, if he's recalling, we should be able to just walk up to him and slash and kill him cuz he gotta run and cna't recall right? only way we can go wrong here is by dashing up to him too close and he disarms us so we cant be dashing into him too close. can u check for this behavior after we train for this" | open | D201 | `recallpunish.py`: to run on every new 20M net against Self-play A. Before: he dies 11%, we die 16% of such moments. The idea holds (31%, 14%) if we also slash his returning disc away and do not slash while he dashes. No practice bot recalls like that (needs row 78) |

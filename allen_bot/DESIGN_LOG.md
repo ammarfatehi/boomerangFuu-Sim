@@ -3502,3 +3502,20 @@ Against Self-play A, FS_s5 and K2_s6 at 20M, 739 rounds, 341 moments (.46 a roun
 - Nothing is safe against a dash that starts in the SAME tick (0%): that is a guess, not a reaction. Such dashes are what we see in play: of the 17 forced slashes inside 2.75, 15 killed, and one of the two misses was a dash already under way at our next decision.
 - With his dash spent the way out left is his own slash: our slash is then sure up to 2.75 as well, and 67% at 3.25 against a perfect player.
 - He was standing still. An enemy moving away shortens every distance.
+
+## D201 (2026-12-28): punish the recall (Allen: "if he's recalling, we should be able to just walk up to him and slash and kill him ... only way we can go wrong here is by dashing up to him too close and he disarms us")
+`recallpunish.py`, whole rounds against Self-play A: he has no disc and has been recalling for .1 s, we hold ours, open line, 2 to 14 away. He recalls 37 to 43% of the time; 1.2 to 1.4 such moments a round. By lot, until somebody dies, he has his disc back, or 2 s. K2_s6 (20M) and AL_s6 (10M) together:
+| | n | he dies | we die | he knocks our disc away |
+|---|---|---|---|---|
+| the net's own play | 208 | 11% | 16% | 0% |
+| walk up, slash within 2.75 | 532 | 8% | 24% | 1% |
+| dash in, slash | 196 | 13% | 24% | 0% |
+| **walk up, no slash while he dashes, slash his disc away when it is within 3.5** | 294 | **31%** | 14% | 0% |
+- **The slash itself is as good as said:** within 2.75 while he still recalls: 113 of 131 dead at once.
+- **He does not stand there.** When we are about 3.6 away he dashes AT us (a third to half of the moments). A slash at him while he dashes killed 0 of 334, and ours is then spent for .7 s.
+- **What kills us is his returning disc,** not a disarm: it was within 4 of us in 249 of 251 deaths. We walk up the line it comes home on. Disarms: under 1% in every version, dashing in included.
+- So the idea is right with two conditions: block the disc, and keep the slash until his dash is over.
+- The rule is a measurement, not a way to play (Allen does not want scripts in the net). It counts these moments, not rounds won.
+- **What our nets do now:** 65% dash (at 5 to 9 away 77%), 11% slash within 2.75. Walking up is not in their play.
+- **Training may not teach it by itself:** such moments a round in practice: Mick 0, Juker 0, d73 .05, practice thrower .15, ns_s2 .28, against 1.3 here; and those mostly let go or dash away instead of at us. That is the missing kind of practice bot again (rows 68, 78).
+**After each 20M run** (AL, LP, later the inputs of row 75): `recallpunish run OUT NET rival:ian SEED 80 0` for two seeds. Better = he dies in more than the 11% (n=208) and we in fewer than the 16% of today's nets, with the slash within 2.75 up from 11%.
