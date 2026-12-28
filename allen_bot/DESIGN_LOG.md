@@ -3106,3 +3106,16 @@ Rating of the router's best place minus what the bot's own odds bring, on record
 - grows with the lessons, >= +.03 clear of 0: go on, router into the bot, real rounds.
 - flat with his inputs but clearly up with `pv`: he does not see what matters. That is also the ceiling test of IDEAS 65 (a teacher that sees more).
 - flat with both: places cannot be learned this way; the router is taught by results only (ORC), and lookahead stays a tool for finding mistakes.
+
+### D179, result: dead walks off the menu: .615 .626 .637, mean .626
+Recipe: .616 over six seeds, .633 for the same three. **Bar (+.02, ahead in 2 of 3) missed: no gain shown, no harm either.** It stays in: the menu is honest and the preflight asks for it. No more runs on it.
+
+### Scores of averaged checkpoints (`avgnet.py`): bar passed, narrowly
+| | last checkpoint | mean of the last four's weights |
+|---|---|---|
+| FS_s1 / s5 / s6 | .591 / .600 / .616 (mean .602) | .604 / .651 / .599 (mean **.618**) |
+| CO_s1 | .700 (4M .647, 3M .581, 2M .562) | .651 |
+Not worse on the mean, so trials are scored by averages from now on, always both sides. Averages of three seeds still lie .05 apart: it takes the luck of one snapshot out, not the difference between seeds. Three seeds do not prove that averaging makes a net better.
+**Going on without rewinding (CO, 4.5M more):** .700 .635 .599, mean .645, from .602: the 20M nets were still improving (s6 did not; ANALYSIS, medium). Averages of CO_s5, s6 follow with the second rewinding trial.
+**Rewinding, second trial, scoring fixed before the first score:** averages of 2M, 3M, 4M and the end, CR2 against CO, at equal steps. Not ahead at equal steps means out, as it also costs more time per step.
+**Luck in a place's rating against KC_s6:** 31% real; the best place picked by one set of dice +.189 +- .085 on the others.
