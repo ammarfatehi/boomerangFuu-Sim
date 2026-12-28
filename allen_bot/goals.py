@@ -16,8 +16,9 @@ import os
 
 import numpy as np
 
+from allen_bot.dashahead import FAR, reach
 from allen_bot.features import DISC_FEAT_DIM as W, DISC_SLICE_START as D, OPP_SLICE_START as O
-from allen_bot.recall import GOAL_W
+from allen_bot.recall import DASH_FIT, GOAL_W
 from allen_bot.routes import JUMP, LEVER as AT_LEVER, Gates, Routes
 
 GOALS = ("enemy", "my disc", "center", "cover", "clear shot", "away", "away left", "away right", "lever", "in bounds", "spot 1", "spot 2", "spot 3")  # left and right as seen looking at the enemy: back at an angle
@@ -25,10 +26,11 @@ N_GOALS = len(GOALS)
 ENEMY, DISC, CENTER, COVER, SHOT, AWAY, AWAY_L, AWAY_R, LEVER, ZONE, SPOT = range(N_GOALS - 2)
 HOLD = 15; KEEP = float(np.log((N_GOALS - 1) * (HOLD - 1)))  # a net that knows nothing keeps a place for HOLD decisions (half a second) on average
 ONE_AWAY = bool(int(os.environ.get("ALLEN_ONE_AWAY", "0")))  # for comparing: only "away", in any direction
-assert GOAL_W == 4 * N_GOALS + N_GOALS + 2 + 3 + 2  # each place: there is one, which way (seen from the line to the enemy, like the moves), how far; the chosen one; there is none yet (or it is gone), how long he has been at it; its way and distance again; dash now (over water), slash now (a crate or a lever)
+assert GOAL_W == 4 * N_GOALS + N_GOALS + 2 + 3 + 2 + N_GOALS * DASH_FIT  # each place: there is one, which way (seen from the line to the enemy, like the moves), how far; the chosen one; there is none yet (or it is gone), how long he has been at it; its way and distance again; dash now (over water), slash now (a crate or a lever)
 CHOOSE = 5 * N_GOALS  # where "none yet" is
 WALK = 0.25  # units he walks in a decision: more, as in a dash, pays no more
 FLAGS = CHOOSE + 5
+FIT = FLAGS + 2  # D204 (Allen: "to know if we can dash towards that point or if it would overshoot"): per place, how much further than the place a dash there takes him, in dashes: < 0 short, 0 fits, > 0 too far
 ENEMY_FREE, REACH, LOOK = 5.0, 10.0, 3.0  # no pay for closing in on the enemy inside 5; places within 10 of him; the next point is at most 3 away
 _tables: dict = {}
 
@@ -63,9 +65,9 @@ class Goals:
         q = ((t.cells > lo + BOX_MARGIN) & (t.cells < hi - BOX_MARGIN)).all(-1)
         return q if q.any() else None
 
-    def refresh(self, ai, feat, wh, center, side, dyn, reset=None) -> np.ndarray:
+    def refresh(self, ai, feat, wh, center, side, dyn, reset=None, walls=None) -> np.ndarray:
         """ai (M,) arena, feat (M, ..) his other inputs, side (M, 5+): the live bounds and is the arena shrinking,
-        dyn: gate centres, lever cooldowns, broken crates (get_map_dynamic, a row per player) -> the GOAL_W inputs"""
+        dyn: gate centres, lever cooldowns, broken crates (get_map_dynamic, a row per player), walls: LiveMap with a row per player (for FIT) -> the GOAL_W inputs"""
         M = self.M; mw, sw, pb = dyn; sudden = side[:, 4] > 0.5
         if reset is not None:
             self.goal[reset], self.held[reset], self.new[reset] = -1, 0, True
@@ -74,7 +76,7 @@ class Goals:
         q = feat[:, D:D + 12 * W].reshape(M, 12, W); r = q[..., :2] * wh[:, None]
         far = np.where((q[..., 6] > 0.5) & (q[..., 7] > 0.9), np.hypot(r[..., 0], r[..., 1]), 99.0); k = far.argmin(1)
         disc = me + r[np.arange(M), k]; mine = (far.min(1) < 90) & (feat[:, 6] < 0.5)
-        ok, dist, nxt = np.zeros((M, N_GOALS), bool), np.zeros((M, N_GOALS), np.float32), np.zeros((M, N_GOALS, 2), np.float32)
+        ok, dist, nxt = np.zeros((M, N_GOALS), bool), np.zeros((M, N_GOALS), np.float32), np.zeros((M, N_GOALS, 2), np.float32); at_ = np.zeros((M, N_GOALS, 2), np.float32)
         self.jump[:], self.lever[:], self.crate[:] = False, -1, False
         for a in np.unique(ai):
             t = self.t[a]; m = np.nonzero(ai == a)[0]; c = self.gates.update(t, m, mw, sw, self.new); i = t.cell(c, me[m]); f = t.cell(c, foe[m]); j = np.arange(len(m))
@@ -100,6 +102,7 @@ class Goals:
             for k, s in enumerate(t.spots):
                 to[:, SPOT + k], o[:, SPOT + k] = s, ~sudden[m]
             d = own[j[:, None], to]; o &= np.isfinite(d); o[:, CENTER] = True  # so there is always one
+            at_[m] = t.cells[to]; at_[m, ENEMY], at_[m, DISC] = foe[m], disc[m]
             p = t.cells[t.way[c[:, None], i[:, None], to]].copy(); kind = t.kind[c[:, None], i[:, None], to]
             self.jump[m] = (kind == JUMP) & o; here = np.full(len(m), -1)
             for s in range(len(t.levers)):
@@ -128,6 +131,10 @@ class Goals:
         out[:, CHOOSE], out[:, CHOOSE + 1] = self.ask, np.where(self.ask, 0.0, np.minimum(self.held / 60, 1.0))
         out[keep, CHOOSE + 2:CHOOSE + 5] = each[keep, self.goal[keep], 1:]; g = self.goal[keep]
         out[keep, FLAGS], out[keep, FLAGS + 1] = self.jump[keep, g], self.crate[keep, g] | (self.lever[keep, g] >= 0)
+        if DASH_FIT and walls is not None:
+            v = at_ - me[:, None]; l = np.linalg.norm(v, axis=-1); bent = dist > 1.15 * l + 1.0  # not the straight way: along the first leg, and all of the route counts
+            v = np.where(bent[..., None], nxt - me[:, None], v); l = np.where(bent, dist, l); r, g = np.nonzero(ok); q = v[r, g]; n = np.linalg.norm(q, axis=-1); fit = np.clip((FAR - l) / FAR, -1.0, 1.0).astype(np.float32); k = l[r, g] < FAR + 0.5  # further away it falls short whatever stands in the way
+            r, g, q, n = r[k], g[k], q[k], n[k]; fit[r, g] = np.clip((reach(walls, r, me[r], q / np.maximum(n, 1e-3)[:, None]) - l[r, g]) / FAR, -1.0, 1.0); out[:, FIT:] = fit * ok
         self.sw, self.pb = np.array(sw), np.array(pb)
         return out
 

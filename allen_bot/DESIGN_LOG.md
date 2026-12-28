@@ -3585,3 +3585,36 @@ The first run counted a dash that was cut short by hitting us as a miss (76% "in
 **Changes to the design, proposed:** (1) the place exists only when a walk gets there before he can move again, else the router sees "not there", like a lever on a map without one; (2) a clock with it: seconds left until he can move; (3) walk there, no dash; (4) two X when he may turn: the way he faces, and straight at us.
 **Distance:** the main net and the router already get how far each place is along the route (`goals.py`, dist / 20). Missing: does a dash there stop short, fit or overshoot. `--dash-ahead` (D175) has where each of the 8 dashes ends, not compared with the place; its first run was a normal score (.600; recipe mean .616).
 **Not built yet:** rows 20 and 21 are open, so the preflight holds router runs over 3M until they are in or Allen drops them. Test before training, in real rounds: walking to the place when it exists against the net's own play; bar: he dies at least .05 more often and we do not die more often.
+
+## D204, built and tested (2026-12-28; Allen: "yeah" to building it with the four changes)
+**The dodge spot** (`dodge.py`): X1 = he dashes the way he faces, is dashing or has just dashed; X2 = he turns and dashes straight at us; walls and shore counted; the nearest point to us from which a slash is sure (2.5 from X), 1.2 beside the path, only when a walk gets there, without being run over, before he can move again; with the clock.
+- *In the simulator it is right:* three maps, 6 spots each, he dashes 0 to 60 degrees beside us from 3.6 to 8. Told there was a spot, walking to it and slashing after his dash killed 353 of 359 and he hit us 2 times. Straight at us from 3.6 or 4.5 it says there is none, and he hits us 36 of 36.
+- *In real rounds it does not pay* (`dodgetest.py`, AL_s6 at 20M). Bar set before: he dies .05 more often than with our own play and we do not die more often.
+
+| Self-play A, what we do | n | he dies within 2 s | we die | round won |
+|---|---|---|---|---|
+| any moment with a spot: own play | 113 | 21% | 31% | 38% |
+| go to the spot for 2 s | 147 | 14% | **69%** | 22% |
+| own play without dashes | 147 | 18% | 71% | 23% |
+| he has begun a dash, no disc: own play | 22 | 86% | 0% | 95% |
+| the spot, slash his disc away, slash him | 21 | 95% | 5% | 95% |
+| straight in, slash his disc away, slash him | 19 | 95% | 5% | 95% |
+| he has no disc, 3 to 7 away: "properly" (D203) | 317 | 52% | 16% | **69%** |
+| properly, to the spot once he dashes | 308 | 54% | 12% | **71%** |
+| properly, to the spot before his dash as well | 201 | 26% | 17% | 56% |
+
+Ammar and Chiraag, going to the spot for 2 s: 52% and 28% of the rounds against 90% and 42% with own play. Once Ammar has begun a dash (disc in hand), spot and straight in both lose to own play (37%, 34%, 94%; n 19, 32, 17).
+- **Why:** (1) once he has dashed and missed he is as good as dead anyway, walking straight in does the same; and that moment came in 26% of the rounds against Self-play A. (2) Before his dash we stand and wait for one that mostly does not come (D202: he pulls his disc back instead), and give up walking in, which is what wins. (3) With his disc in hand he does not have to dash: he throws or slashes.
+- The first arm also does not slash discs away, so its 69% is partly that; the last arm does, and still loses 13 points of the round to "properly".
+- **Verdict: misses its bar, not put into the router.** Whether row 20 of SPEC_AUTOROUTER.md is left out is Allen's call. Not tested: a router that learns when to pick it. `dodge.py` stays, 180 ms for 768 players, too slow for training as it is.
+**The distance (Allen's second part) is in:** per place, how much further than the place a dash there takes us, in dashes: < 0 short, 0 fits, > 0 too far (`goals.py` FIT, `dashahead.reach`; walls and shore counted; a route that bends counts along the route). 13 more inputs for the main net and the router, 85 instead of 72. `ALLEN_DASH_FIT=0` to load a net with places from before.
+- 188 dashes really made to places: off by .04 of a dash (median), 90% within .22 (`test_goals.py`). Training and match bot give the same numbers and moves (3,730 decisions, 0 off).
+- Costs about 20 ms per decision of 95 to 109 for 192 players on the busy PC: training under the router gets up to a fifth slower. If a run shows it helps, port it to Rust.
+- No run has used it yet, so nothing says it makes the bot better.
+**A test that failed only on a busy PC:** `test_routes.py::test_levers_open_ways_that_walking_cannot` counted trips for 10 seconds; a trip that fails takes 600 decisions to count and only 333 fitted. Same failure without today's change. Now it runs 900 decisions.
+
+## D197, first 20M score (2026-12-28): `--aim-lock`, seed 6
+AL_s6 .674 (Ammar .87, Chiraag .68, Self-play A .47) against K2_s6 .724 (.90, .75, .52): .05 behind, although it was ahead at 3M. Seeds 4 and 5 are to come; the bar (+.02 on the mean, ahead in 2 of 3) now needs both of them ahead, by about .055 on average.
+Recall check (row 80, `recallpunish.py`, own play, three batches each): AL_s6 he dies 17%, we die 21% (518 moments); K2_s6 13%, 18% (514). Bar: over 11% and under 16%: missed by both. Neither run was taught this.
+
+**TH_s6 (two steps + hold): .685** (Ammar .87, Chiraag .66, Self-play A .52) against TS_s6 .666; seed 4 was .699 against .622. Ahead in both so far, mean +.048 (bar +.02 over TS, ahead in 2 of 3; seed 5 waits on the Mac). Against K2 on the same seeds (.724, .665) it is level: .692 against .695.

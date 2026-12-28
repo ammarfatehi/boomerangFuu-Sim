@@ -445,7 +445,7 @@ class AllenVecEnv:
             self._feat_obs = np.concatenate([self._feat_obs, inputs(walls, self._feat_obs, raw, wh_rep, c_rep, self.alive.reshape(-1))], -1)
         if self.goals is not None:
             side, dyn = self.oob_side[:, : self.L].reshape(self.num_agents, -1), [np.repeat(np.asarray(x), self.L, axis=0) for x in self.vec.get_map_dynamic()]
-            self._feat_obs = np.concatenate([self._feat_obs, self.goals.refresh(ai_rep, self._feat_obs, wh_rep, c_rep, side, dyn, reset_mask)], -1)
+            self._feat_obs = np.concatenate([self._feat_obs, self.goals.refresh(ai_rep, self._feat_obs, wh_rep, c_rep, side, dyn, reset_mask, walls if self.live is not None else None)], -1)
         return self._feat_obs
 
     def path_for(self, s0: int, s1: int, alive: np.ndarray):

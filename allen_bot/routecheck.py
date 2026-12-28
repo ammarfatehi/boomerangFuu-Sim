@@ -18,7 +18,7 @@ class Still:
         x = np.array(acts, copy=True); x.reshape(x.shape[0], -1, 5)[:, 1:] = 0; return self._v.step(x, *a, **k)
 
 
-def run(arena: str, secs: float, N: int = 48, seed: int = 5, walk_only: bool = False, gain: float = 3.0):
+def run(arena: str, secs: float, N: int = 48, seed: int = 5, walk_only: bool = False, gain: float = 3.0, steps: int = 0):
     os.environ["ALLEN_ARENAS"] = arena
     from allen_bot.env import AllenVecEnv
     from allen_bot.menu import KIND, DASH, READY, SLASH, STAND_I, _CD, stuck
@@ -32,7 +32,7 @@ def run(arena: str, secs: float, N: int = 48, seed: int = 5, walk_only: bool = F
         f = env._feat_obs; mw, sw, pb = (np.asarray(x) for x in env.vec.get_map_dynamic()); me = ctr + f[:, :2] * wh * .5; e = env.obs[:, 0, :]; from allen_bot.aimbot import V2_ENEMY_OFF as V
         return f, mw, sw, pb, me, e[:, V:V + 2] * wh, env.alive[:, 0].copy()
     env.reset(seed); f, mw, sw, pb, me, foe, alive = look(); t = 0; G, new, lost = Gates(N), np.ones(N, bool), []
-    while time.time() - t0 < secs:
+    while t < steps if steps else time.time() - t0 < secs:  # a trip that fails takes 600 decisions to count: on a busy PC so many do not fit in a few seconds
         c = G.update(R, np.arange(N), mw, sw, new); i = R.cell(c, me); cw = W.cfg_of(mw); iw = W.cell(cw, me); a = np.zeros((N, 4), np.int64)
         for n in range(N):
             if not alive[n]: to[n] = -1; pend[n] = None; continue

@@ -99,6 +99,16 @@ def _along_walls(walls, w, p, u):
     return np.stack(out, 1).astype(np.float32)
 
 
+def reach(walls, rows, p, u):
+    """How far a dash from p along u (R, 2) gets: walls, and the shore where he would land in water. A cheap one, for the places (D204)."""
+    p, u = p.astype(np.float32), u.astype(np.float32); at, d, t, rest, _ = _slide(walls, rows, p, u, np.full(len(rows), FAR, np.float32)); end = at + t * rest[:, None]
+    i = np.nonzero(walls.has_hazard[walls.ai[rows]])[0]; i = i[walls.over_hazard(rows[i], end[i])] if i.size else i
+    if i.size:
+        s = np.linspace(0.0, FAR, 13, dtype=np.float32)[None]; x = p[i][:, None] + u[i][:, None] * np.minimum(s, d[i, None])[..., None] + t[i][:, None] * np.clip(s - d[i, None], 0.0, rest[i, None])[..., None]
+        wet = walls.over_hazard(np.repeat(rows[i], 13), x.reshape(-1, 2)).reshape(-1, 13); end[i] = x[np.arange(len(i)), np.maximum(wet.argmax(1) - 1, 0)]
+    return np.linalg.norm(end - p, axis=-1)
+
+
 def water_behind(walls, rows, me, foe):
     """If we clash halfway between us: how far behind me, and behind him, the water is, 0 .. 1 (1 = none before a wall or within 4). (R, 2)"""
     g = foe - me; to = (g / np.maximum(np.linalg.norm(g, axis=-1), 1e-5)[:, None]).astype(np.float32); mid = 0.5 * (me + foe); n, out = len(BACK), np.ones((len(rows), 2), np.float32)

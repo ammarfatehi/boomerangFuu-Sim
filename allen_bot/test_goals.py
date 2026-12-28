@@ -75,6 +75,31 @@ def test_away_is_behind_him_left_or_right(env):
     print("there is one, of 2880:", seen); assert (seen > 500).all()
 
 
+def test_a_dash_to_a_place_falls_short_fits_or_overshoots(env):
+    """D204: the number per place against dashes really made: one that said "fits" ends near the place, short ends short of it, over ends beyond."""
+    from allen_bot import menu as M
+    env.reset(5); g = np.random.default_rng(1); live, seen = {}, []; ang = np.arange(8) * np.pi / 4
+    for t in range(700):
+        o = env.learner_obs().copy(); q = o[:, -GOAL_W:]; f = q[:, G.FIT:]; gl = env.goals; assert f.shape[1] == G.N_GOALS and (f[~gl.ok] == 0).all() and (np.abs(f) <= 1).all()
+        a = np.zeros((env.N, 4), np.int64); a[:, 0] = g.integers(0, 16, env.N); a[:, 1] = G.CENTER; k = M.open_kinds(o, True)[M.DASH]; ai = env.get_arena_indices(); foe = env._feat_obs[:, G.O:G.O + 2] * env.arena_wh[ai]; at = np.arctan2(foe[:, 1], foe[:, 0])
+        for i in range(env.N):
+            if i in live:
+                s = live[i]; s["t"] += 1; s["bad"] |= bool(env.ended[i]) or bool(env.obs[i, 0, 11] > .5)
+                if s["t"] == 8:
+                    if not s["bad"]: seen.append((s["fit"], float((gl.me[i] - s["me"]) @ s["u"] - s["l"]) / G.FAR))
+                    del live[i]
+                continue
+            if not k[i] or foe[i] @ foe[i] < 49: continue
+            for p in g.permutation(np.flatnonzero(gl.ok[i] & (gl.dist[i] > 2) & (gl.dist[i] < 9))):
+                v = gl.next[i, p] - gl.me[i]; l = np.hypot(*v)
+                d = (np.arctan2(v[1], v[0]) - at[i] - ang + np.pi) % (2 * np.pi) - np.pi; b = np.abs(d).argmin()
+                if l < 2 or abs(d[b]) > .12 or abs(l - gl.dist[i, p]) > 1.0: continue  # straight there, and one of the 8 dashes goes that way
+                a[i, 0] = 17 + b; live[i] = dict(t=0, bad=False, fit=float(f[i, p]), l=float(l), u=v / l, me=gl.me[i].copy()); break
+        env.step(a)
+    x = np.array(seen); err = np.abs(x[:, 0] - x[:, 1]); print(len(x), "dashes, off by median %.2f, 90%% %.2f of a dash" % tuple(np.percentile(err, [50, 90])), "| said over", (x[:, 0] > .25).sum(), "short", (x[:, 0] < -.1).sum())
+    assert len(x) > 60 and np.median(err) < .15 and (err < .3).mean() > .8 and (x[x[:, 0] > .25, 1] > 0).mean() > .9
+
+
 def test_only_places_there_are_and_the_head_start():
     K = G.N_GOALS; g = np.random.default_rng(0); o = np.zeros((300, GOAL_W), np.float32); o[:, 0:4 * K:4] = g.random((300, K)) < .5; o[:, 4 * G.CENTER] = 1; i = np.arange(300); none = g.random(300) < .5
     cur = (g.random((300, K)) * o[:, 0:4 * K:4]).argmax(1); o[none, G.CHOOSE] = 1; o[~none, 4 * K + cur[~none]] = 1

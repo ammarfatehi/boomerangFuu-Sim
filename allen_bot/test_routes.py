@@ -17,4 +17,4 @@ def test_he_jumps_slashes_and_hits_levers(arena, what):
 
 
 def test_levers_open_ways_that_walking_cannot():
-    new, old = run("square", 10, N=32), run("square", 10, N=32, walk_only=True); a, b = (int(re.search(r"shortcut trips: \d+, arrived (\d+)%", t)[1]) for t in (new, old)); print(new, old, sep="\n"); assert a > b + 20
+    new, old = run("square", 0, N=32, steps=900), run("square", 0, N=32, walk_only=True, steps=900); a, b = (int(re.search(r"shortcut trips: \d+, arrived (\d+)%", t)[1]) for t in (new, old)); print(new, old, sep="\n"); assert a > b + 20

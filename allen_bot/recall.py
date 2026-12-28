@@ -15,6 +15,8 @@ Per row: button (5) held, seconds held, pulling strength, recalling, dead | per 
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 from allen_bot.aimbot import B_VEL, N_DISC, N_ENEMY, P_VEL, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF, V2_ENEMY_W
@@ -30,7 +32,8 @@ SEE, SURE_S = 0.03, 0.36  # a pull this strong is one (.03: no more false alarms
 DASH_W = 8 * 5 + 2  # D175: after these, where each dash would end (dashahead.py)
 
 SEER_W = 23  # D178: what the separate net says (seer.py); not part of the inputs, the net asks it itself
-GOAL_W = 72  # D177, D182: last of all, the places to walk to (goals.py)
+DASH_FIT = bool(int(os.environ.get("ALLEN_DASH_FIT", "1")))  # D204: per place, does a dash there fall short, fit or overshoot; 0 = to load a net with places from before
+GOAL_W = 72 + 13 * DASH_FIT  # D177, D182: last of all, the places to walk to (goals.py)
 
 
 def split_rec(obs_dim: int) -> tuple[int, bool]:
