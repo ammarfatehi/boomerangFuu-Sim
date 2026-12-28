@@ -1,7 +1,7 @@
 """D201 (Allen: "if he's recalling, we should be able to just walk up to him and slash and kill him ... only way we can go wrong here is by dashing up to him too close and he disarms us"):
 what happens when the enemy recalls while we hold our disc?   python -m allen_bot.recallpunish run OUT.json NET.pt OPP SEED SECONDS [ARMS=0123]      python -m allen_bot.recallpunish show OUT.json...
 Whole rounds. A moment starts when he has no disc and has been recalling for .1 s, we hold ours, open line, 2 to 14 away. By lot, until he dies, we die, we lose the disc, he has his
-back, or 2 s: 0 the net's own play; 1 walk straight at him and slash within 2.75, no dash, no throw; 2 dash at him as soon as the dash is open, then slash; 3 as 1, but no slash while he dashes, and a slash at his disc when it comes within 3.5. ARMS=0 = only watch the net."""
+back, or 2 s: 0 the net's own play; 1 walk straight at him and slash within 2.75, no dash, no throw; 2 dash at him as soon as the dash is open, then slash; 3 as 1, but no slash while he dashes, and a slash at his disc when it comes within 3.5; 4 as 3, but it keeps 5.5 to 6.5 away, just out of his dash, steps back and aside when he dashes and slashes when that is over (dashes aside if he starts it from under 5.3). ARMS=0 = only watch the net."""
 import json
 import sys
 import time
@@ -9,7 +9,7 @@ from collections import Counter
 
 import numpy as np
 
-ARMS, CLOSE = ("own play", "walk up, slash", "dash in, slash", "walk, wait, block"), 2.75
+ARMS, CLOSE = ("own play", "walk up, slash", "dash in, slash", "walk, wait, block", "space, bait, block"), 2.75
 ENDS = ("he dies", "we die", "he knocks our disc away", "we threw", "he has his disc back", "nothing in 2 s", "both die")
 
 
@@ -48,10 +48,18 @@ def run(out, net, opp, seed, secs, arms="0123", N=32):
                 if end is not None: s["end"], s["k"] = end, k; done.append(live.pop(j)); continue
                 if al[j] and s["arm"]:
                     x = l0[j] > -1e6
-                    q = D[j]; h = np.flatnonzero((q[:, 6] > .5) & (q[:, 7] < .5) & (q[:, 10] < .5)) if s["arm"] == 3 else []; dp, dv = q[h, :2] * wh[j], q[h, 2:4] * B_VEL
+                    q = D[j]; h = np.flatnonzero((q[:, 6] > .5) & (q[:, 7] < .5) & (q[:, 10] < .5)) if s["arm"] >= 3 else []; dp, dv = q[h, :2] * wh[j], q[h, 2:4] * B_VEL
                     hot = (np.hypot(*dp.T) < 3.5) & ((dp * dv).sum(1) < -5) if len(h) else np.zeros(0, bool); near = lambda z: slashes[np.argmin(np.abs((ang[slashes] - np.arctan2(u[j, 0] * z[1] - u[j, 1] * z[0], u[j] @ z) + np.pi) % (2 * np.pi) - np.pi))]
                     if hot.any() and l0[j, slashes].max() > -1e6: b = near(dp[hot][0]); a[j, 0] = b if x[b] else s0; s["block"] = True
-                    elif far[j] < CLOSE and x[s0] and not (s["arm"] == 3 and E[j, 10] > .5): a[j, 0] = s0
+                    elif far[j] < CLOSE and x[s0] and not (s["arm"] >= 3 and E[j, 10] > .5): a[j, 0] = s0
+                    elif s["arm"] == 4:
+                        dash = E[j, 10] > .5; z = dp[0] if len(h) else -u[j]; side = -1.0 if u[j, 0] * z[1] - u[j, 1] * z[0] > 0 else 1.0; pick = lambda kk, x_: (lambda ix: ix[np.argmin(np.abs((ang[ix] - x_ + np.pi) % (2 * np.pi) - np.pi))])(np.flatnonzero(KIND == kk))
+                        if dash and not s.get("was"): s["from"] = float(far[j]); s["bait"] = s.get("bait", 0) + 1
+                        first, s["was"] = dash and not s.get("was"), dash
+                        w = pick(WALK, side * 3 * np.pi / 4) if dash else pick(WALK, np.pi) if far[j] < 5.5 else w0 if far[j] > 6.5 else STAND_I
+                        if first and far[j] < 5.3 and x[pick(DASH, side * np.pi / 2)]: a[j, 0] = pick(DASH, side * np.pi / 2)
+                        elif not dash and far[j] < 4.2 and env.fe.opp_dash_cd[j, pid[j]] > .1 and x[s0]: a[j, 0] = s0; s["late"] = True
+                        elif x[w]: a[j, 0] = w
                     elif s["arm"] == 2 and not s["dashed"] and x[d0]: a[j, 0] = d0
                     elif x[w0]: a[j, 0] = w0
                     elif x[STAND_I]: a[j, 0] = STAND_I
@@ -64,7 +72,7 @@ def run(out, net, opp, seed, secs, arms="0123", N=32):
             for j, s in list(live.items()):
                 x = over.get(j); we = us[j] or (x is not None and x["win"] <= 0 and not (d[j] and not x["draw"]))
                 if d[j] or we or x: s["end"], s["k"] = 6 if d[j] and we else 0 if d[j] or (x and x["win"] > 0) else 1, t - s["t"] + 1; done.append(live.pop(j))
-    json.dump(dict(opp=opp, net=net, rounds=rounds, seen=int(seen), rec=int(rec_t), done=done), open(out, "w")); print(net.split("/")[-2], opp[-20:], rounds, "rounds", len(done), "moments")
+    json.dump(dict(opp=opp, net=net, rounds=rounds, seen=int(seen), rec=int(rec_t), done=done), open(out, "w"), default=float); print(net.split("/")[-2], opp[-20:], rounds, "rounds", len(done), "moments")
 
 
 def show(files):

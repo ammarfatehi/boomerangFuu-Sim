@@ -3519,3 +3519,23 @@ Against Self-play A, FS_s5 and K2_s6 at 20M, 739 rounds, 341 moments (.46 a roun
 - **What our nets do now:** 65% dash (at 5 to 9 away 77%), 11% slash within 2.75. Walking up is not in their play.
 - **Training may not teach it by itself:** such moments a round in practice: Mick 0, Juker 0, d73 .05, practice thrower .15, ns_s2 .28, against 1.3 here; and those mostly let go or dash away instead of at us. That is the missing kind of practice bot again (rows 68, 78).
 **After each 20M run** (AL, LP, later the inputs of row 75): `recallpunish run OUT NET rival:ian SEED 80 0` for two seeds. Better = he dies in more than the 11% (n=208) and we in fewer than the 16% of today's nets, with the slash within 2.75 up from 11%.
+
+## D202 (2026-12-28): what beats his dash at us (Allen: "can we like walk backwards and space them out to slash them?" / "what about walking in some other direction like sideways?")
+**In the simulator** (`probes/dashatus.py`, 27 to 32 spots on six maps): he has no disc and dashes STRAIGHT at us, we answer from tick 2 (.03 s). His dash is over at about tick 13 and he is stuck until about tick 33. Hit = he knocks us, stunned. Kill = one slash at the best tick, worst case over what he does next (nothing, slash, dash again).
+| he starts from | stand: hit | walk back: hit, kill | back and aside | aside | in and aside | dash aside: hit |
+|---|---|---|---|---|---|---|
+| 3.6 | 94% | 94%, 6% | (4.0:) 93%, 7% | 94%, 6% | (4.0:) 93%, 7% | 0% |
+| 5 | 94% | 84%, 19% | 85%, 15% | 88%, 12% | 89%, 15% | 0% |
+| **5.5** | 91% | **9%, 88%** | **11%, 89%** | 81%, 19% | 89%, 11% | 0% |
+| **6** | 88% | 9%, 84% | 4%, 93% | **3%, 97%** | 81%, 19% | 0% |
+| 7 | 3%, kill 88% | 3%, 84% | - | 6%, 84% | - | 0% |
+- The slash goes off at tick 14 (.23 s after his dash began), as his dash ends. Mostly one decision wide; aside from 6 it stays open to tick 28.
+- From 5 or nearer no walk escapes: only a dash aside does, and after it we are stuck as long as he is, so nothing is won but nothing lost.
+
+**In real rounds against Self-play A** (K2_s6 and AL_s6, `recallpunish.py`, `dashcounter.py`):
+- He starts that dash from 3.6 to 4 away (median); from 5.3 or more only 9 to 21%.
+- **86% of his dashes at us (238 in 92 rounds) begin while we are locked by our own dash (83%) or slash (3%).** In 5% we could have answered. We are locked in 69% of all such moments anyway, so part of it is simply how much we dash. Own play: he dies 15%, we die 27% of the recall moments in which he dashes our way.
+- **Keeping 5.5 to 6.5 away as bait does not work against him:** he does not come (10% of the moments), pulls his disc back instead: he dies 9 of 241, we die 26.
+- **Walking in, no slash until his dash is over, and slashing his disc away works, tested twice now:** recall moments he dies 183 of 523 (35%), we die 50 (10%); own play 53 and 58 of 416 (13%, 14%). When he dashes our way (within 90 degrees, not always straight): 129 of 190 (68%), we die 10 (5%). Of those 129, 100 are the slash right after his dash.
+- `dashcounter.py` itself (57 dashes with us free to act) is too small to rank stand, back, aside; no number from it is used.
+**So:** the counter is not to be locked when he is near, without a disc and with a dash. No change to the net by hand; it needs a practice bot that does this (rows 68, 78). The simulator answers hold for a straight dash that he cannot steer.
