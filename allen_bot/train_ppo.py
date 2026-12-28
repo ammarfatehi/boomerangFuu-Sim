@@ -571,6 +571,7 @@ def main() -> None:
     ap.add_argument("--router-from", default=None, metavar="FIT.pt", help="D187, with --own-router: the auto router comes from routerfit.py (kind own), taught by rated places, and stays as it is")
     ap.add_argument("--router-lstm", type=int, default=0, metavar="W", help="D185: give it a memory of its own")
     ap.add_argument("--goal-pay", type=float, default=0.25, help="D177: weight of that pay next to the normalised advantage")
+    ap.add_argument("--goal-pay-fade", action="store_true", help="D195: that pay fades like the recipe's own walking pay (--shaping-anneal, --shaping-floor); without it, it stays in full to the end")
     ap.add_argument("--goal-ent", type=float, default=0.0075, help="D177: --ent for the choice of the place")
     ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
@@ -1195,7 +1196,7 @@ def main() -> None:
             if args.goals:  # D177
                 from allen_bot.goals import walk_advantage
                 from allen_bot.menu import KIND, STAND, stuck
-                goal_in = goal_logp, walk_advantage(torch.from_numpy(roll["walk"]).to(device), torch.from_numpy(roll["end"] | roll["died"]).to(device), slid=torch.from_numpy(np.stack([stuck(roll["obs"][t]) for t in range(T)]) & (KIND[roll["act"][..., 0]] == STAND)).to(device) if args.stick_lock else None), args.goal_pay, args.goal_ent / max(args.ent, 1e-9)
+                goal_in = goal_logp, walk_advantage(torch.from_numpy(roll["walk"]).to(device), torch.from_numpy(roll["end"] | roll["died"]).to(device), slid=torch.from_numpy(np.stack([stuck(roll["obs"][t]) for t in range(T)]) & (KIND[roll["act"][..., 0]] == STAND)).to(device) if args.stick_lock else None), args.goal_pay * (env.shaping_scale if args.goal_pay_fade else 1.0), args.goal_ent / max(args.ent, 1e-9)
             policy.train()
             upd_stats = ppo_update(
                 policy,
