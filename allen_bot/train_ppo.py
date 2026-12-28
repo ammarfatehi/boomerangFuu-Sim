@@ -568,6 +568,7 @@ def main() -> None:
     ap.add_argument("--rewind", type=int, default=0, metavar="N", help="D186: after every N rollouts try other moves from the same moment; the critic rates where they lead (rewind.py)")
     ap.add_argument("--rewind-coef", type=float, default=0.015, help="at .015 it pushes the net about half as hard as PPO does (loss/push_*)")
     ap.add_argument("--own-router", action="store_true", help="D185, with --goals: the auto router is a net of its own with its own training (router.py)")
+    ap.add_argument("--router-from", default=None, metavar="FIT.pt", help="D187, with --own-router: the auto router comes from routerfit.py (kind own), taught by rated places, and stays as it is")
     ap.add_argument("--router-lstm", type=int, default=0, metavar="W", help="D185: give it a memory of its own")
     ap.add_argument("--goal-pay", type=float, default=0.25, help="D177: weight of that pay next to the normalised advantage")
     ap.add_argument("--goal-ent", type=float, default=0.0075, help="D177: --ent for the choice of the place")
@@ -798,6 +799,8 @@ def main() -> None:
     arch["goals"] = args.goals
     if (args.own_router or args.router_lstm) and args.init or args.router_lstm and not args.own_router:
         raise SystemExit("--own-router does not go with --init, --router-lstm needs --own-router")
+    if args.router_from and (not args.own_router or args.router_lstm):
+        raise SystemExit("--router-from needs --own-router and goes without --router-lstm")
     arch["router"], arch["router_lstm"] = args.own_router, args.router_lstm
     if args.seer and args.init:
         raise SystemExit("--seer does not go with --init")
@@ -960,7 +963,10 @@ def main() -> None:
         from allen_bot.rewind import Rated
         rated = Rated()
     coach, place_stats = None, {}
-    if args.own_router:
+    if args.router_from:
+        from allen_bot.router import taught
+        taught(policy.actor_enc.router, args.router_from); print(f"auto router: taught by rated places, fixed ({args.router_from})", flush=True)
+    elif args.own_router:
         from allen_bot.router import Coach
         coach = Coach(policy.actor_enc.router, T, args.gamma, args.goal_ent)
     saver = None

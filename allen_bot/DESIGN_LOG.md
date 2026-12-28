@@ -3264,3 +3264,19 @@ r2ORC_s4 (3M net, places by its own head) with its own choice, or with the taugh
 - Bar (+.02, clear of 0): **passed.** The gain is against Ammar and Chiraag (about +.05 each); against Self-play A +.009, not shown. He goes to the enemy in 18 to 40% of the time instead of 50 to 67%, the rest mostly "away".
 - Same main net, no training step on it: only who chooses the place changed.
 - Next: SPEC row 19 (one router for several main nets), before any long run. `own_1.pt` (a net of its own, taught on r2ORC_s4 only) chooses for r2ORC_s4 and for r2ORA_s4, r2ORB_s4, which it never saw. **Bar:** +.02 over the net's own choice on the mean of the two unseen nets, clear of 0. If not: record places from all three and fit one router.
+
+### SPEC row 19: one router for several main nets works
+`own_1.pt` (its own net, taught on r2ORC_s4) chooses at every decision, 1,280 rounds a cell, seeds 81, 82, practice opponents:
+| main net | own choice | taught router | |
+|---|---|---|---|
+| r2ORA_s4 (never seen) | .328 | .359 | +.031 +- .017 |
+| r2ORB_s4 (never seen) | .351 | .369 | +.017 +- .017 |
+| r2ORC_s4 (its teacher's net) | .346 | .389 | +.043 +- .017 |
+- **Bar** (+.02 on the mean of the two unseen nets, clear of 0): +.024 +- .012, **passed, narrowly.** As a net of its own it is about as good as inside the main net (+.061 +- .017 on other rounds) once it may choose at every decision; "own net worse" above was the once-a-second choice.
+- Teaching it on several main nets at once is still open (row 19): their recordings do not exist yet.
+
+## D195 (2026-12-28): training under the taught auto router (`rtq.sh`)
+So far the router was put on finished nets that had learned to walk where another chooser sent them. Now the net learns under it: `--own-router --router-from own_1.pt`, fixed, no training of the router (its ratings times 200, so the best place nearly always wins).
+3M each, seeds 4 and 5, one code: **RT** taught router, **PL** the recipe as it is (pay for closing in on the enemy), **OC** places by a head of its own (as r2ORC).
+**Bar, before any result:** exam mean (1,280 rounds a bot) of RT over PL +.02 on the two seeds and ahead in both -> a full 20M pair. RT over OC tells whether the teaching or the places do it. If RT is not ahead of PL: places are not worth their cost in training, and the router can only be an addition on top.
+All six use the prediction net's answers as inputs (`--seer`), PL too: one difference at a time.

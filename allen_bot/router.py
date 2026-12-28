@@ -53,6 +53,19 @@ def near_the_end(event: torch.Tensor, fresh: torch.Tensor, near: int = NEAR) -> 
     return out
 
 
+def taught(router: Router, path: str, sharp: float = 200.0) -> None:
+    """D187: puts in a router that learned from rated places (routerfit.py, kind own). It says ratings, the game draws from odds: a place rated .01
+    better gets e^2 times the odds, so the best one nearly always wins, as in the rounds that were tested. No training afterwards."""
+    d = torch.load(path, map_location="cpu", weights_only=True)
+    if d["kind"] != "own":
+        raise ValueError(f"{path}: kind {d['kind']}, only a net of its own can be put into another bot")
+    router.load_state_dict(d["router"])
+    with torch.no_grad():
+        router.head.weight.mul_(sharp); router.head.bias.mul_(sharp)
+    for p in router.parameters():
+        p.requires_grad_(False)
+
+
 class Coach:
     """The router's own training: every AHEAD decisions, on the AHEAD decisions before those, whose ends are known by now."""
 

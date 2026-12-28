@@ -81,3 +81,15 @@ def test_the_workers_carry_both_memories_and_training_sees_what_was_played(monke
         assert n > 6 and np.abs(roll["state"][..., p.lstm:]).max() > .01
     finally:
         env.close()
+
+
+def test_a_taught_router_goes_in_as_it_is(tmp_path):
+    from allen_bot.router import taught
+    a, b = _net(seer=0), _net(seer=0); torch.manual_seed(3); r = a.actor_enc.router
+    with torch.no_grad(): r.head.weight.normal_(0, .02)
+    torch.save({"kind": "own", "router": r.state_dict(), "net": "x"}, tmp_path / "r.pt"); taught(b.actor_enc.router, str(tmp_path / "r.pt"))
+    o = torch.randn(64, b.obs_dim); x, y = r.head(r.enc(o)), b.actor_enc.router.head(b.actor_enc.router.enc(o))
+    assert torch.allclose(x * 200, y, rtol=1e-3, atol=1e-2) and not any(p.requires_grad for p in b.actor_enc.router.parameters())
+    torch.save({"kind": "inside", "router": {}, "net": "x"}, tmp_path / "i.pt")
+    import pytest
+    with pytest.raises(ValueError): taught(b.actor_enc.router, str(tmp_path / "i.pt"))

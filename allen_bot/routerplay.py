@@ -23,13 +23,13 @@ def go(a):
     W, quota, done, left, keep, share, n = [], rounds // N, np.zeros(N, int), np.zeros(N, int), np.zeros(N, int), np.zeros(N_GOALS), 0; i = np.arange(N)
     with torch.no_grad():
         for _ in range(60000):
-            o = torch.from_numpy(np.array(env.learner_obs())); st = run.state[:, :, :128].transpose(0, 1).clone(); L = run.logits(o); a = np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in L], -1); ok = L[1].numpy() > -1e6
+            o = torch.from_numpy(np.array(env.learner_obs())); st = run.state[:, :, :128].transpose(0, 1).clone(); L = run.logits(o); a = np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in L], -1); ok = L[1].numpy() > -1e6 if p.goals else None
             if r is not None:
                 new = (left <= 0) | ~ok[i, keep]
                 if new.any():
                     v = np.where(ok, r.score(r.hid(o, st), o).numpy(), -1e9); b = v.argmax(1); b = np.where(v[i, b] > v[i, a[:, 1]] + m, b, a[:, 1]); keep = np.where(new, b, keep); left = np.where(new, every, left)
                 left -= 1; a[:, 1] = keep
-            live = env.alive[:, 0]; share += np.bincount(a[live, 1], minlength=N_GOALS); env.step(a); run.reset(env.ended); left = np.where(env.ended, 0, left)
+            live = env.alive[:, 0]; share += np.bincount(a[live, 1], minlength=N_GOALS) if p.goals else 1; env.step(a); run.reset(env.ended); left = np.where(env.ended, 0, left)
             for x in env.pop_infos():
                 e = x["env"]
                 if done[e] < quota: W.append(.5 if x["draw"] else float(x["win"])); done[e] += 1
