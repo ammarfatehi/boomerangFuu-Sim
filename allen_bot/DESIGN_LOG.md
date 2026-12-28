@@ -3539,3 +3539,22 @@ Against Self-play A, FS_s5 and K2_s6 at 20M, 739 rounds, 341 moments (.46 a roun
 - **Walking in, no slash until his dash is over, and slashing his disc away works, tested twice now:** recall moments he dies 183 of 523 (35%), we die 50 (10%); own play 53 and 58 of 416 (13%, 14%). When he dashes our way (within 90 degrees, not always straight): 129 of 190 (68%), we die 10 (5%). Of those 129, 100 are the slash right after his dash.
 - `dashcounter.py` itself (57 dashes with us free to act) is too small to rank stand, back, aside; no number from it is used.
 **So:** the counter is not to be locked when he is near, without a disc and with a dash. No change to the net by hand; it needs a practice bot that does this (rows 68, 78). The simulator answers hold for a straight dash that he cannot steer.
+
+## D203 (2026-12-28): situations in training in which dashing in fails (Allen: "create some situations in training that we tend to fail on by dashing in, where the only fix is to do it properly and not end up stun locked?")
+`dashcost.py`, AL_s6 at 16M, whole rounds, at most one moment a round: he has no disc, we hold ours and are free to act, 3 to 7 away. By lot what we do there; then the round is played out.
+| against | rounds with such a moment | what we do | n | he dies within 2 s | we die | **round won** |
+|---|---|---|---|---|---|---|
+| Self-play A | 75% | own play (dashes in 99%) | 269 | 28% | 25% | **49% +- 6** |
+| | | properly: walk in, no slash while he dashes, slash his disc away, slash him within 2.75 | 260 | 48% | 19% | **66% +- 6** |
+| practice thrower | 44 to 48% | own play | 56 | 77% | 2% | 98% |
+| | | properly | 52 | 52% | 8% | 92% |
+| d73 (old net) | 5% | - | 11 | | | too few |
+| Mick, Juker | under 1% | - | 3 | | | never happens |
+First batch, own play / a dash at him / no dash for 1 s: Self-play A 46%, 47%, 41% (n 104 to 115); thrower 100%, 95%, 61%.
+- **Worth +.17 of the rounds with such a moment (+- .08),** the largest single thing found against Self-play A so far.
+- **Not dashing is no fix by itself** (41%): the net has no other plan. The three parts belong together.
+- **Why the net never learned it:** in practice the moment does not exist (Mick, Juker), or dashing in wins 95 to 100% (thrower). Practice pays for the mistake. Situations against today's practice bots would train it deeper; the starting place was not the missing part, the enemy in it is.
+- Also seen before: starts from saved moments alone gave nothing (D87, D127), with the same practice enemies.
+**So, yes, with an enemy that punishes it.** Bar for that enemy, before any training with it: `dashcost.py` against it, "properly" must win at least .10 more rounds than our own play. Then: a share of the rounds starts in the situation (he without a disc and recalling, we armed, 3 to 7 away, positions and maps at random), against him; the rest of practice unchanged.
+Bar for the 20M run: +.02 on the exam mean and ahead in 2 of 3 seeds; and `recallpunish.py` own play over 11% / under 16%. Self-play A's habit is known from diagnosis, so its exam score is no longer a clean one for this part; Ammar's and Chiraag's are.
+Order: the aim fix first (AL_s6 score), as the thrower with it (row 78) is the first candidate for that enemy.
