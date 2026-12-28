@@ -22,6 +22,9 @@ def test_files_hold_what_was_played(tmp_path):
     f = Q.facts(obs, np.concatenate([r["priv"][:16, :16] for r in R[:128]]), *(cat(k) for k in ("rew", "died", "mask", "fresh"))); want = (*Q.answers(f), *Q.more_answers(Q.more_facts(f, obs, cat("act")[..., 0])))
     assert all(np.array_equal(u, v) for u, v in zip(a, want)) and np.allclose(x, obs[:len(x)][..., S.COLS], atol=1e-3)
     assert S.Saver(tmp_path, "RUN", 1).k == 1
+    s.close(); assert len(list(tmp_path.iterdir())) == 1  # 48 decisions are too few to keep
+    for r in R[:10]: s.add(r)
+    s.close(); x, _, _ = S.load(str(tmp_path / "RUN_0001.npz")); assert len(x) == 13 * 16 - Q.H and s.n == 0  # the end of a run is kept too
 
 
 def test_it_learns_and_is_kept(tmp_path):

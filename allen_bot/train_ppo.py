@@ -578,7 +578,7 @@ def main() -> None:
     ap.add_argument("--lstm", type=int, default=0, metavar="W", help="D158: an LSTM of width W between the actor's trunk and its heads")
     ap.add_argument("--foresee", type=float, default=0.0, metavar="C", help="D159, with --lstm: also guess what happens in the next half second (foresee.py), at this weight")
     ap.add_argument("--seer", default=None, metavar="FILE", help="D178: the actor is told what a separate, finished net says happens next (seer.py fit)")
-    ap.add_argument("--save-play", default=None, metavar="DIR", help="D178: keep the play of 16 of the matches (1 GB per 20M decisions), so that nets of their own can learn from it later (seer.py)")
+    ap.add_argument("--save-play", default="auto", metavar="DIR", help="on by itself (~/bfu-play/train), `none` turns it off. D178: keep the play of 16 of the matches (1 GB per 20M decisions), so that nets of their own can learn from it later (seer.py)")
     ap.add_argument("--foresee-more", action="store_true", help="D161: three more guesses: he / I hold a disc in half a second, and does the slash I make now kill")
     ap.add_argument("--lstm-context", type=int, default=112, help="D158: how many earlier decisions of the round the update runs the LSTM over (30 a second)")
     ap.add_argument("--true-inputs", action="store_true", help="D148: disarmed discs, slash cooldowns and disc predictions put right (inputfix.py)")
@@ -954,7 +954,10 @@ def main() -> None:
         from allen_bot.router import Coach
         coach = Coach(policy.actor_enc.router, T, args.gamma, args.goal_ent)
     saver = None
-    if args.save_play:
+    if args.save_play == "auto":  # every run keeps its play unless told not to: as a switch it was forgotten in all but one script
+        args.save_play = "none" if not (roll_mode and args.active_players == 2 and args.learner_seats == 1 and args.recall_feats and args.menu and env.priv_dim) else str(Path.home() / "bfu-play" / "train")
+        print("[play] NOT kept: only duels with the menu, rollout workers and the privileged critic can" if args.save_play == "none" else f"[play] kept in {args.save_play}", flush=True)
+    if args.save_play and args.save_play != "none":
         if not (roll_mode and args.active_players == 2 and args.learner_seats == 1 and args.recall_feats and args.menu and env.priv_dim):
             raise SystemExit("--save-play is for duels with the menu, rollout workers and the privileged critic")
         from allen_bot.seer import Saver
@@ -1272,6 +1275,8 @@ def main() -> None:
                     rec[f"mid/win_{k}"], rec[f"mid/n_{k}"] = (float(np.mean(w)) if w else 0.0), len(w)
 
             if global_step >= args.total:
+                if saver is not None:
+                    saver.close()
                 torch.save(_policy_sd(), out / "final.pt")
             if evals_on and (global_step >= next_eval or global_step >= args.total):
                 next_eval += args.eval_every_steps
@@ -1320,6 +1325,8 @@ def main() -> None:
                 next_resume += args.resume_every_steps
                 _save_resume()
 
+    if saver is not None:
+        saver.close()
     torch.save(_policy_sd(), out / "final.pt")
     _save_critic(global_step)
     if hasattr(env, "close"):

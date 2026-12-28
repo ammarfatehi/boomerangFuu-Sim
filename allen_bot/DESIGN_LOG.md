@@ -3120,3 +3120,6 @@ Not worse on the mean, so trials are scored by averages from now on, always both
 **Rewinding, second trial, scoring fixed before the first score:** averages of 2M, 3M, 4M and the end, CR2 against CO, at equal steps. Not ahead at equal steps means out, as it also costs more time per step.
 **Luck in a place's rating against KC_s6:** 31% real; the best place picked by one set of dice +.189 +- .085 on the others.
 **Snapshots of the runs that went on (CO), all scored:** s1 .574 (1M) .562 (2M) .581 (3M) .647 (4M) .700 (end); s5 .663 (3M) .635 (end); s6 .638 (3M) .599 (end). One net moves by .03 to .05 between neighbouring snapshots: a difference that small between two single snapshots means nothing.
+
+### D178, saving play is on by itself now (Allen: "so we're recording all the games right?")
+It was not: `--save-play` was a switch and only `seq.sh` (SE runs) turned it on, so LK, CO, CR and the router try-outs kept nothing. Now every duel run keeps 16 of its 384 matches in `~/bfu-play/train`, the end of the run too, and prints when it cannot. Kept so far: 1.5 GB played by saved nets, 1.4 GB from SE_s4 to s6.

@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-28T07:32
+Read up to: 2026-12-28T08:18
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -35,7 +35,7 @@ Read up to: 2026-12-28T07:32
 | 22 | Judge net sees hidden information | in | D32 | |
 | 23 | Judge net learns from saved matches | open | D178 | D32 kept a judge between runs, today every run starts a new one: test one taught on the saved matches |
 | 24 | Practise against Mick, Juker, aimed thrower, older nets, more time on the hard ones | in | D111 | |
-| 25 | Save all matches for later learning | in | D178 | |
+| 25 | Save all matches for later learning | in | D178 | was a switch only seq.sh turned on; on by itself since Dec 28 (16 of the 384 matches of every run, 1 GB per 20M). Not in the older code of the big-net runs (bfu-dq) |
 | 26 | Practise for 1v1 half of the time, 3-4 players 30%, 6 players 20% | open | D83 | every run since the tournament is 1v1 only; needs a decision before the real run |
 | 27 | Death costs by number of players | open | D114 | with row 26 |
 | 28 | Death costs 1 in a duel | out | D120 | |

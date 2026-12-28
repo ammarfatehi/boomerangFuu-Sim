@@ -83,7 +83,7 @@ COLS_T = torch.from_numpy(COLS)
 
 
 class Saver:
-    """Training's own play: the same SEATS matches all along, in files of about ROWS decisions a match. The last, unfinished one is not kept."""
+    """Training's own play: the same SEATS matches all along, in files of about ROWS decisions a match; close() writes the last, shorter one."""
     SEATS, ROWS = 16, 2048
 
     def __init__(self, folder, run, seed):
@@ -96,6 +96,14 @@ class Saver:
     def add(self, roll):
         self.rows.append(pack(roll, slice(0, self.SEATS))); self.n += len(self.rows[-1]["x"])
         if self.n >= self.ROWS:
+            self.write()
+
+    def close(self):
+        if self.n >= 128:  # less has no half second ahead worth keeping
+            self.write()
+
+    def write(self):
+        if self.n:
             p = self.dir / f"{self.run}_{self.k:04d}.npz"
             with open(str(p) + ".part", "wb") as fh:
                 np.savez(fh, **{k: np.concatenate([r[k] for r in self.rows]) for k in ("x", "f", "a", "opp")}, who=self.run, opp_name="")
