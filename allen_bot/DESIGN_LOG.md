@@ -3486,3 +3486,19 @@ Against Self-play A, FS_s5 and K2_s6 at 20M, 739 rounds, 341 moments (.46 a roun
 - Standing until his dash is spent and then throwing looks better there (6 of 18 against 5 of 59 for a throw at once), but not clearly better than the net's own choice (10 of 48), and it wastes the sure kills inside 4. Small numbers: a hint, not a result.
 - So for the inputs (rows 54 and 75): one number for the slash (seconds he has to answer, built in D151) beside one for the throw, his dash clock in both. The net then chooses.
 - FS_s5 and K2_s6 trained without `--aim-lock`; the forced moves here only start while the stick aims.
+
+### D200, part 2: is anything guaranteed against a frame-perfect dash? (Allen: "the opponent can always just react frame perfect and just dash away?")
+`probes/frameperfect.py`, in the simulator: he has no disc, stands still, open line, 120 spots on six maps; best of 8 dashes, 8 walks and a slash, starting N ticks after our button. 1 tick = the first a perfect player can do. Share of spots where nothing saves him (of those where the move kills him if he stands):
+| his dash ready | 1.25 | 1.75 | 2.25 | 2.75 | 3.25 | 3.75 | 4.25 |
+|---|---|---|---|---|---|---|---|
+| slash, he starts after 1 tick | 100% | 100% | 100% | **97%** | 7% | 4% | 1% |
+| slash, 3 ticks (.05 s) | 100% | 100% | 100% | 99% | 96% | 11% | 5% |
+| slash, 4 ticks (.07 s) | 100% | 100% | 100% | 100% | 97% | 95% | 9% |
+| throw (tap), 1 tick | 8% | 7% | 9% | 8% | 9% | 11% | 11% |
+| throw, 3 ticks | 100% | 98% | 19% | 18% | 13% | 10% | 9% |
+| throw, 4 ticks | 100% | 100% | 97% | 19% | 18% | 11% | 9% |
+| throw, 6 ticks (.1 s) | 100% | 100% | 100% | 100% | 97% | 17% | 13% |
+- **The slash up to 2.75 is guaranteed**, frame-perfect or not: he is dead 2 ticks after the button. A tap leaves the hand only when the button comes up (2 ticks) and then has to fly, so a perfect player always gets away from it: the dash straight away.
+- Nothing is safe against a dash that starts in the SAME tick (0%): that is a guess, not a reaction. Such dashes are what we see in play: of the 17 forced slashes inside 2.75, 15 killed, and one of the two misses was a dash already under way at our next decision.
+- With his dash spent the way out left is his own slash: our slash is then sure up to 2.75 as well, and 67% at 3.25 against a perfect player.
+- He was standing still. An enemy moving away shortens every distance.
