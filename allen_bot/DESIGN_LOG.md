@@ -3044,3 +3044,14 @@ Own / random / always the enemy: Mick .644 / .537 / .464, Juker .247 / .275 / .4
 **ANALYSIS (medium):** inside the main net the choice reads what the moves have already taught the trunk to see; on its own it has to learn to see from "won or lost some seconds later", which every move in between disturbs. A longer look (lambda .99 against .95) makes that signal noisier still.
 **Way out, before any new run:** D186's trick for places. From the same moment go to each place for 1 s, same dice, and let the judge say where he ends up better: a direct comparison instead of a faint hint, and it can be learned off-policy and from several main nets (rows 3 and 13).
 **Check first** (`PLACES=1 rewind.py check`): ORC_s4 against Mick, Juker, KC_s5, 3 x 64 random moments, all places, rated after 1, 2, 3 s; own play and the best place are played out 8 times with fresh dice. **Bar, before the result:** where the best place promises .1 more than his own play it really wins .05 more, 95% interval above 0, and not negative over all moments. If it fails, places decide little for a net that follows only .20, and following comes first.
+
+### D186, first pair: rewinding as built makes him worse; luck in the ratings is why
+| FS_s1 (.591) goes on | exam | Ammar / Chiraag / Self-play A | spread of his choice, start -> end |
+|---|---|---|---|
+| CR 3M, `--rewind 16` | .556 | .75 / .54 / .37 | .53 -> .72 |
+| CO 3M | .581 | .79 / .57 / .38 | .47 -> .45 |
+| CO 4.5M (same time as CR) | **.700** | .89 / .69 / .53 | -> .45 |
+- **Measured** (`rewind.py noise`, FS_s1, the same tries rated with 6 sets of dice): against KC_s5 one rating is 35% real difference and 65% luck (spread .22 and .30), Juker 49%, Mick 81%. Old odds x exp(rating / .25) lifts moves he gives under 2% by x2.36 from single ratings, where the mean of six says x1.25. exp of zero-mean luck is above 1 on average, and every rewind adds to it. My formula, not the idea.
+- CR_s5, s6 stopped before they ran. CO_s5, s6 go on: they say what going on brings by itself.
+- **.581 -> .700 in 1.5M decisions without any change:** one snapshot says little. To find out: is it the snapshot (score more of them, and an average of the last ones' weights) or did he learn something?
+**Next, offline and in minutes** (`ratefix.py`): lessons `exp` (as built), `log` (the same goal as a distance between log odds, where luck averages out) and `pg` (GRPO's way, linear in the rating), all from the same recorded moments. Judged on moments not learned from, two opponents among them never seen: odds moved towards better-rated tries. Only a lesson that clearly gains there and does not spread his choice goes back into the training.
