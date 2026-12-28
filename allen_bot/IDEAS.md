@@ -11,10 +11,10 @@ Read up to: 2026-12-28T03:31
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
-| 1 | Auto router as its own net, fed by the inputs and the prediction net | open | D181 | build it (SPEC_AUTOROUTER.md rows 1, 2, 8) |
-| 2 | Auto router with an LSTM | open | | build it with row 1, with and without memory |
+| 1 | Auto router as its own net, fed by the inputs and the prediction net | running | D185 | built and tested; 3M try-outs |
+| 2 | Auto router with an LSTM | running | D185 | built; 3M try-outs with and without memory |
 | 3 | Auto router trained across many different bots, so it works for any of them | open | | second step after row 1: practise it with several main nets |
-| 4 | Auto router learns mostly from moments near kills and deaths | open | D181 | with row 1 |
+| 4 | Auto router learns mostly from moments near kills and deaths | running | D185 | built: only the 3 s before a kill or death; 3M try-outs |
 | 5 | Key places per map, levers, safe area as places | open | D182 | built and tested in the simulator; goes in with row 1 |
 | 6 | Navigator over the whole map: jump water, slash crates, hit levers | open | D182 | built and tested in the simulator; goes in with row 1 |
 | 7 | Run away as a place (three directions) | open | D177 | with row 1 |
@@ -27,7 +27,7 @@ Read up to: 2026-12-28T03:31
 | 14 | Where would a dash end, asked before dashing | running | D175 | DI_s5, DI_s6; first run .600 is a normal score |
 | 15 | Teach pushing the enemy into water and not being pushed | open | D174 | input "who falls if we clash" is in row 14; then the places "water behind him / not behind me" in row 5 |
 | 16 | Much bigger net, distil later | running | D176 | BG_s4 waits until the others are done, then s5, s6 |
-| 17 | Walks that do nothing taken off the menu | running | D179 | LK_s4 to s6 |
+| 17 | Walks that do nothing taken off the menu | running | D179 | LK_s4 .615, a normal score; LK_s5, s6 |
 | 18 | LSTM | in | D159 | |
 | 19 | Guess the next half second, during training only | in | D159 | |
 | 20 | Whole moves instead of buttons | in | D140 | |

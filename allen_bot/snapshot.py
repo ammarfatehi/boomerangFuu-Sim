@@ -292,8 +292,8 @@ class SnapshotPool:
         self.mem = {id(n): self.mem.get(id(n)) for n in self.nets if getattr(n, "lstm", 0)}
         for n in self.nets:  # D169: a new round forgets
             if getattr(n, "lstm", 0):
-                if self.mem[id(n)] is None or self.mem[id(n)].shape != (2, N * K, n.lstm):
-                    self.mem[id(n)] = torch.zeros(2, N * K, n.lstm, device=self.device)
+                if self.mem[id(n)] is None or self.mem[id(n)].shape != (2, N * K, n.mem_w):
+                    self.mem[id(n)] = torch.zeros(2, N * K, n.mem_w, device=self.device)
                 self.mem[id(n)][:, torch.as_tensor(reset.reshape(-1), device=self.device)] = 0.0
         out = np.zeros((env.frame_skip, N, 6, 5), np.float32)
         sub = np.zeros((env.frame_skip, N * K, 5), np.float32)
@@ -305,8 +305,7 @@ class SnapshotPool:
             x = torch.as_tensor(feat[r] if getattr(net, "obs_dim", base) > base else feat[r, :base], device=self.device)
             if getattr(net, "lstm", 0):  # D169
                 i = torch.as_tensor(r, device=self.device)
-                h, m = net.actor_enc.core(net.actor_enc(x)[None], self.mem[id(net)][:, i])
-                self.mem[id(net)][:, i], logits = m, net.heads(h[0], x)
+                logits, self.mem[id(net)][:, i] = net.step(x, self.mem[id(net)][:, i])
             else:
                 logits = net.actor_logits(x)
             if getattr(net, "draws", False):

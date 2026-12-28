@@ -318,6 +318,8 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "lock": prefix + "lock" in sd,
         "seer": int(sd[prefix + "seer.b0"].shape[0]) if prefix + "seer.b0" in sd else 0,
         "scale": prefix + "self_enc.0.in_mu" in sd,
+        "router": prefix + "router.head.weight" in sd,
+        "router_lstm": int(sd[prefix + "router.core.out.weight"].shape[1]) if prefix + "router.core.out.weight" in sd else 0,
         "lstm": int(sd[prefix + "core.out.weight"].shape[1]) if prefix + "core.out.weight" in sd else 0,
     }
 
@@ -668,14 +670,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, router: bool = False, router_lstm: int = 0):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "seer": int(seer), "lock": bool(lock)}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -764,6 +766,21 @@ class AllenPolicy(nn.Module):
             rng = torch.get_rng_state()  # the rest of the net starts as it would without it
             self.actor_enc.core = Core(hidden, lstm)
             torch.set_rng_state(rng)
+        self.router, self.mem_w = bool(router), int(lstm) + int(router_lstm)  # mem_w: width of the memory a player carries along
+        if router:  # D185: the places are chosen by a net of its own (router.py)
+            if not (goals and lstm) or norm or scale or label:
+                raise ValueError("--own-router needs --goals and --lstm, and does not go with --actor-norm, --norm-inputs or --opp-label")
+            from allen_bot.router import Router
+            rng = torch.get_rng_state()
+            enc = ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
+            for n in ("rel", "dash_ahead", "goals"):
+                if hasattr(self.actor_enc, n):
+                    enc.register_buffer(n, torch.tensor(1.0))
+            if seer:
+                enc.seer = self.actor_enc.seer  # the same finished net
+            enc.trunk[0] = layer(self.actor_enc.trunk[0].in_features, hidden)
+            self.actor_enc.router = Router(enc, hidden, router_lstm)
+            torch.set_rng_state(rng)
         self.actor_heads = nn.ModuleList([layer(hidden, n, std=0.01) for n in ((MENU_NVEC[0], N_GOALS, *MENU_NVEC[2:]) if goals else MENU_NVEC if menu else ACTION_NVEC)])
         if self.critic_priv_dim > 0:
             self.critic_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=self.critic_priv_dim,
@@ -804,7 +821,8 @@ class AllenPolicy(nn.Module):
         return pol
 
     def actor_parameters(self):
-        return list(self.actor_enc.parameters()) + list(self.actor_heads.parameters())
+        """Without the auto router's own net: that one has its own training (router.Coach)."""
+        return [p for n, p in self.actor_enc.named_parameters() if not n.startswith("router.")] + list(self.actor_heads.parameters())
 
     def critic_parameters(self):
         return list(self.critic_enc.parameters()) + list(self.critic_head.parameters())
@@ -927,6 +945,15 @@ class AllenPolicy(nn.Module):
             h = self.actor_enc(obs)
         return self.heads(h, obs)
 
+    def step(self, obs: torch.Tensor, state: torch.Tensor):
+        """One decision of a net with a memory: state (2, n, mem_w) -> logits, state."""
+        x, s = self.actor_enc.core(self.actor_enc(obs)[None], state[..., :self.lstm])
+        out = self.heads(x[0], obs)
+        if self.router:
+            out[1], r = self.actor_enc.router.step(obs, state[..., self.lstm:])
+            s = torch.cat([s, r], -1) if self.mem_w > self.lstm else s
+        return out, s
+
     def heads(self, h: torch.Tensor, obs: torch.Tensor) -> list[torch.Tensor]:
         """From the last hidden layer to the logits of the moves."""
         out = [head(h) for head in self.actor_heads]
@@ -936,8 +963,8 @@ class AllenPolicy(nn.Module):
                 out[0] = keep_or_stop(out[0], obs, out[1][:, 0], out[2][:, 0], torch)
             if self.press_c > 0:  # D170: starting a charge keeps a minimum chance wherever it is open; what comes after is his own choice
                 out[0] = charge_floor(out[0], obs, self.press_c)
-            if self.goals:
-                out[1] = block_goals(out[1], obs, torch)
+            if self.goals:  # with a router of its own the main net has no say in the place: the same for all, so it cancels out in PPO
+                out[1] = block_goals(out[1].detach() * 0 if self.router else out[1], obs, torch)
             return out
         if self.toggle:
             t, held = self.actor_enc.throw_toggle, obs[:, TOTAL_FEAT_DIM_PATH]

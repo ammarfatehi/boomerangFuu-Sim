@@ -22,6 +22,8 @@ class Toy(nn.Module):
             self.actor_enc = _Enc(d, lstm)
         self.head, self.critic = nn.Linear(32, n_act), nn.Sequential(nn.Linear(d, 32), nn.Tanh(), nn.Linear(32, 1))
 
+    router, mem_w, step = False, property(lambda self: self.lstm), AllenPolicy.step
+
     def heads(self, h, obs):
         return [self.head(h)]
 
@@ -49,6 +51,11 @@ class _Enc(nn.Module):
 
 def _loud(p):
     nn.init.normal_(p.actor_enc.core.out.weight, std=0.5)
+    if p.router:
+        r = p.actor_enc.router
+        nn.init.normal_(r.head.weight, std=0.3)
+        if r.lstm:
+            nn.init.normal_(r.core.out.weight, std=0.5)
     return p
 
 
@@ -123,7 +130,7 @@ def test_workers_carry_the_memory_and_drop_it_between_rounds():
 
 
 @pytest.mark.parametrize("what,kw", [("now", dict(lstm=48)), ("dash", dict(lstm=48, dash=True)), ("goals", dict(lstm=48, goals=True)), ("lock", dict(lstm=48, lock=True)), ("both", dict(lstm=48, dash=True, goals=True)),
-                                     ("seer", dict(lstm=48, seer=64)), ("all", dict(lstm=48, dash=True, goals=True, seer=64)), ("big", dict(hidden=1024, emb=128, self_w=256, depth=3, norm=True, lstm=512))])
+                                     ("seer", dict(lstm=48, seer=64)), ("own", dict(lstm=48, goals=True, lock=True, seer=64, router=True)), ("ownmem", dict(lstm=48, goals=True, lock=True, seer=64, router=True, router_lstm=24)), ("all", dict(lstm=48, dash=True, goals=True, seer=64)), ("big", dict(hidden=1024, emb=128, self_w=256, depth=3, norm=True, lstm=512))])
 def test_the_match_bot_remembers_the_same(monkeypatch, what, kw):  # D175, D176
     monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
     from allen_bot.submission_v2 import AllenBotV2, export

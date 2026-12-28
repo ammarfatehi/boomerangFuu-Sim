@@ -555,6 +555,8 @@ def main() -> None:
     ap.add_argument("--hold", action="store_true", help="D168, with --menu: while he charges or recalls, two outputs of their own say keep holding or stop (menu.py)")
     ap.add_argument("--kill-input", action="store_true", help="D151, with --ready-inputs: one input is the time the enemy has to react to a slash now (killsense.py)")
     ap.add_argument("--goals", action="store_true", help="D177, with --menu: the net chooses where to walk (goals.py); its moves are paid for getting closer")
+    ap.add_argument("--own-router", action="store_true", help="D185, with --goals: the auto router is a net of its own with its own training (router.py)")
+    ap.add_argument("--router-lstm", type=int, default=0, metavar="W", help="D185: give it a memory of its own")
     ap.add_argument("--goal-pay", type=float, default=0.25, help="D177: weight of that pay next to the normalised advantage")
     ap.add_argument("--goal-ent", type=float, default=0.0075, help="D177: --ent for the choice of the place")
     ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
@@ -772,6 +774,9 @@ def main() -> None:
     if args.goals and env.cfg.w_nav > 0:
         raise SystemExit("--goals: set w_nav=0. Pay for closing in on the enemy teaches the auto router to choose nothing else (D177)")
     arch["goals"] = args.goals
+    if (args.own_router or args.router_lstm) and args.init or args.router_lstm and not args.own_router:
+        raise SystemExit("--own-router does not go with --init, --router-lstm needs --own-router")
+    arch["router"], arch["router_lstm"] = args.own_router, args.router_lstm
     if args.seer and args.init:
         raise SystemExit("--seer does not go with --init")
     if args.seer:
@@ -926,6 +931,10 @@ def main() -> None:
     if policy.lstm:
         from allen_bot.lstm import Replay
         rnn = Replay(policy, T, args.lstm_context, args.foresee, args.foresee_more)
+    coach, place_stats = None, {}
+    if args.own_router:
+        from allen_bot.router import Coach
+        coach = Coach(policy.actor_enc.router, T, args.gamma, args.goal_ent)
     saver = None
     if args.save_play:
         if not (roll_mode and args.active_players == 2 and args.learner_seats == 1 and args.recall_feats and args.menu and env.priv_dim):
@@ -933,7 +942,7 @@ def main() -> None:
         from allen_bot.seer import Saver
         saver = Saver(args.save_play, out.name, args.seed)
     if roll_mode:
-        env.setup_rollouts(T, policy.lstm)
+        env.setup_rollouts(T, policy.mem_w)
         print(f"rollout workers: {args.workers} processes run the actor locally, T={T}, B={B}", flush=True)
     obs_np = env.reset(args.seed)
     priv_np = env.privileged_obs() if critic_priv_dim > 0 else None
@@ -1039,7 +1048,7 @@ def main() -> None:
                             fc = facts(*(roll[k][:T] for k in ("obs", "priv", "rew", "died", "mask", "fresh")))
                             if args.foresee_more:
                                 fc = more_facts(fc, roll["obs"][:T], roll["act"][..., 0])
-                        rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"]).to(device), fc)
+                        rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"][..., :policy.lstm]).to(device), fc)
                         _dd = [torch.distributions.Categorical(logits=x) for x in rnn.behaviour()]
                         _lp.copy_(joint_logp_entropy(_dd, _fa)[0])
                         if args.goals:
@@ -1136,6 +1145,10 @@ def main() -> None:
             b_adv, b_ret = compute_masked_gae(
                 b_rews, b_vals, b_terms, b_masks, next_val, gamma=args.gamma, gae_lambda=args.gae_lambda
             )
+            if coach is not None:  # D185: before anything learns, with the net that played
+                _t = lambda k: torch.from_numpy(roll[k][:T]).to(device)
+                coach.add(b_obs, b_acts[..., 1], b_vals, b_rews, b_terms, b_masks, _t("died"), _t("fresh"), torch.from_numpy(roll["state"][..., policy.lstm:]).to(device))
+                place_stats = coach.update(next_val) or place_stats
             teach_coef = teachers.coef_at(frac) if teachers is not None else 0.0
             b_teach = teachers.targets(b_obs, torch.as_tensor(np.array(roll["opp"]), device=device), b_masks) if teach_coef > 0 else None
             goal_in = None
@@ -1202,6 +1215,7 @@ def main() -> None:
                 rec["goal/share"] = [round(float((_g[roll["mask"]] == g).mean()), 3) for g in range(N_GOALS)]
                 rec["goal/changes"] = float(1 - np.take_along_axis(roll["obs"][:T, :, -GOAL_W + 4 * N_GOALS:-GOAL_W + 5 * N_GOALS], _g[..., None].astype(np.int64), -1)[..., 0][_m].mean())
                 rec["goal/pay"] = float(roll["walk"][roll["mask"]].mean())
+                rec.update({f"goal/own_{k}": v for k, v in place_stats.items()})
             if recent:
                 for k in ("win", "learner_return", "kills", "throws", "parries", "baits", "punish_kills", "vuln_deaths"):
                     rec[f"train/{k}"] = float(np.mean([r[k] for r in recent if k in r]))

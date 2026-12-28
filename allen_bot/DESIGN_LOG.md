@@ -2988,3 +2988,13 @@ Bar (+.03) missed by far: -.059 and -.055, each about +-.035.
 - The practice check hid it: `ratefit.py play` counts rounds that end within 40 s, by win share, never by cause of death.
 - FS_s4 scores .674 on new rounds too: it is a better net than its five siblings, not a lucky score.
 **Next:** record moments with every input, zone and map included, some of them during sudden death; same exam, and deaths by cause as a second bar.
+
+### D179, first score: LK_s4 (dead walks off the menu) .615 (.79 / .63 / .42), a normal score (recipe: mean .616, six seeds). LK_s5, s6 to come.
+
+## D185 (2026-12-27): the auto router is a net of its own (Allen: "move some of the stuff we talked about out and separate some nets")
+`router.py`, `--goals --own-router [--router-lstm W]`. Same inputs as the main net, own encoder, the prediction net (`--seer`) feeds both. The main net's second output has no job any more and its training never touches the router.
+**Its own training (Coach):** every 96 decisions, from the 96 before those, so that their ends are known; only moments up to 90 decisions (3 s) before a kill or a death of the same round, judged by kills and deaths (GAE, lambda .99), never by the pay for walking.
+**Tests** (`test_router.py`, `test_lstm.py`): the main net starts as without it; the prediction net reaches both; only the time before an end counts; it learns which place wins and nothing else moves; no end, no lesson; workers, training and match bot choose alike, with and without memory.
+**Try-outs, 3M decisions each, seed 214, prediction net on, w_nav 0:** ORA without memory, ORB with `--router-lstm 64`, ORC the router inside the main net as before.
+**Bars, before the results:** (1) runs at 75% or more of ORC's speed; (2) `goaluse.py`: goes there > .15; own choices win .03 more than random ones and than always the enemy. At 3M (2) may be too early: then the bar is that own minus random is larger than ORC's, else find out why before any long run. One seed each: this chooses what to look at, not which is better.
+Still open in SPEC_AUTOROUTER.md: row 19, practising the router with several main nets.

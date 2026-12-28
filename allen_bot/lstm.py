@@ -44,16 +44,16 @@ class Runner:
 
     def __init__(self, policy, n: int):
         self.p = policy
-        self.state = torch.zeros(2, n, policy.lstm) if policy.lstm else None
+        self.state = torch.zeros(2, n, policy.mem_w) if policy.lstm else None
 
     def logits(self, obs: torch.Tensor, priv: torch.Tensor | None = None, peek: bool = False) -> list[torch.Tensor]:
         """peek: answer without moving the memory on."""
         if self.state is None:
             return self.p.actor_logits(obs, priv)
-        x, s = self.p.actor_enc.core(self.p.actor_enc(obs)[None], self.state)
+        out, s = self.p.step(obs, self.state)
         if not peek:
             self.state = s
-        return self.p.heads(x[0], obs)
+        return out
 
     def reset(self, ended) -> None:
         if self.state is not None:

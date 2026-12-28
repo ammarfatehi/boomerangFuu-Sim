@@ -187,7 +187,10 @@ class AllenBotV2:
             from allen_bot.memory import FrameMemory
             self.memory = FrameMemory(1, self.w["actor_enc.attn.mem_pos"].shape[0])
         self.core = "actor_enc.core.out.weight" in self.w  # D158: LSTM; its state lasts one round
-        self._hc = None
+        self._hc = self._hc_place = None
+        R = "actor_enc.router."  # D185: the auto router's own net, under the names the main net has
+        name = lambda k: "actor_enc." + k[len(R):].removeprefix("enc.")
+        self._own = ({name(k): v for k, v in self.w.items() if k.startswith(R)}, {name(k): v for k, v in self._cw.items() if k.startswith(R)}) if R + "head.weight" in self.w else None
         m = self.w.get("actor_enc.obs_mask")
         self._obs_mask = m if m is not None and (m != 1.0).any() else None
         self._zonenav = None
@@ -210,7 +213,7 @@ class AllenBotV2:
         self.tick = 0
         self._hold_left = self._hold_dir = 0
         self._held = False  # D140: is the throw button down
-        self._hc = None
+        self._hc = self._hc_place = None
         self.last = np.zeros(5, dtype=np.float32)
 
     def on_round_start(self, map_info: dict) -> None:
@@ -271,7 +274,7 @@ class AllenBotV2:
         self.tick = 0
         self._hold_left = self._hold_dir = 0
         self._held = False  # D140: is the throw button down
-        self._hc = None
+        self._hc = self._hc_place = None
         self.last = np.zeros(5, dtype=np.float32)
 
     def observe_map(self, map_state: dict) -> None:
@@ -420,6 +423,18 @@ class AllenBotV2:
         self._hc = (o * np.tanh(c), c)
         return x + self._lin(p + "out", self._hc[0])
 
+    def _place(self, feat: np.ndarray) -> np.ndarray:
+        """D185: the auto router's logits, as router.Router.step."""
+        main = self.w, self._cw, self._hc
+        self.w, self._cw, self._hc = *self._own, self._hc_place
+        try:
+            h = self._encode_features(feat)
+            if "actor_enc.core.out.weight" in self.w:
+                h = self._remember(h); self._hc_place = self._hc
+            return self._lin("actor_enc.head", h)
+        finally:
+            self.w, self._cw, self._hc = main
+
     def logits_from_features(self, feat: np.ndarray) -> list[np.ndarray]:
         if self._obs_mask is not None:
             feat = feat * self._obs_mask
@@ -433,7 +448,7 @@ class AllenBotV2:
             if "actor_enc.keep" in self.w:  # D168
                 out[0] = keep_or_stop(out[0][None], feat[None], out[1][:1], out[2][:1], np)[0]
         if self.goals_on:
-            out[1] = block_goals(out[1][None], feat[None], np)[0]
+            out[1] = block_goals((self._place(feat) if self._own else out[1])[None], feat[None], np)[0]
         if self.toggle is not None:
             out[1] = out[1] + np.array([0.0, self.toggle[int(feat[TOTAL_FEAT_DIM_PATH] > 0.5)]], np.float32)
         return out
