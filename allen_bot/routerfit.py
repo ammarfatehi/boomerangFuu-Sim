@@ -8,6 +8,8 @@ KIND  own      a net of its own, from nothing (of NET only the shape and the pre
       head     inside: a small head on the hidden layer NET already has, NET itself stays as it is
       inside   inside: the head and all of NET's trunk and memory learn on from where they are
       shared   inside: NET stays as it is; one small scorer for all places, fed by the hidden layer, which place it is, which way and how far
+      pv       own + the true state of the opponent, which no bot sees in a match: how much could be known (IDEAS 65)
+FRAC, SEED, THREADS in the environment.
 head, shared and inside need recordings of NET itself."""
 from __future__ import annotations
 
@@ -21,11 +23,11 @@ import torch.nn as nn
 from allen_bot.goals import GOAL_W, GOALS, N_GOALS
 
 
-def load(files):
+def load(files, pv=False):
     """obs, memory of the main net, rating of every place (nan = not there), the odds the bot itself gave them"""
     O, S, Q, L = [], [], [], []
     for f in files:
-        d = np.load(f); q = np.full((len(d["m"]), N_GOALS), np.nan, np.float32); i, k = np.nonzero(d["m"] >= 0); q[i, d["m"][i, k]] = d["q"][i, k]; O.append(d["o"]); S.append(d["st"][:, :, :128]); Q.append(q); L.append(d["l"])
+        d = np.load(f); q = np.full((len(d["m"]), N_GOALS), np.nan, np.float32); i, k = np.nonzero(d["m"] >= 0); q[i, d["m"][i, k]] = d["q"][i, k]; O.append(np.concatenate([d["o"], d["pv"]], 1) if pv else d["o"]); S.append(d["st"][:, :, :128]); Q.append(q); L.append(d["l"])
     return tuple(torch.from_numpy(np.concatenate(x)) for x in (O, S, Q, L))
 
 
@@ -87,6 +89,17 @@ class Own(nn.Module):
         return list(self.parameters())
 
 
+class Teacher(Own):
+    """kind pv: own, and it also sees what the judge sees (the opponent's true state). Not for a match: it says how much there is to know."""
+
+    def __init__(self, net, O, w):
+        super().__init__(net, True); self.w = w; h = self.head.in_features if hasattr(self.head, "in_features") else fresh(net).head.in_features
+        self.register_buffer("mu", O[:, w:].mean(0)); self.register_buffer("sd", O[:, w:].std(0) + .05); self.more = nn.Sequential(nn.Linear(O.shape[1] - w, 256), nn.GELU(), nn.Linear(256, h))
+
+    def hid(self, o, st):
+        return self.enc(o[:, :self.w]) + self.more(((o[:, self.w:] - self.mu) / self.sd).clamp(-5, 5))
+
+
 def judge(name, v, Q, L):
     """v (n, places): what is thought of each place. -> rating of the best one against what the bot's own odds bring"""
     ok = ~torch.isnan(Q); q = torch.nan_to_num(Q); own = (torch.softmax(L.masked_fill(~ok, -1e9), 1) * q).sum(1); at = v.masked_fill(~ok, -1e9).argmax(1); g = q.gather(1, at[:, None])[:, 0] - own
@@ -95,10 +108,10 @@ def judge(name, v, Q, L):
 
 def fit(out, net, train, test, kind="own", epochs=30, mb=256):
     torch.set_num_threads(int(os.environ.get("THREADS", 4))); torch.manual_seed(int(os.environ.get("SEED", 0)))
-    O, S, Q, L = load(train); To, Ts, Tq, Tl = load(test); n = len(O); perm = torch.randperm(n); va, tr = perm[:n // 8], perm[n // 8:]; C = lambda q: q - torch.nanmean(q, 1, keepdim=True)
+    O, S, Q, L = load(train, kind == "pv"); To, Ts, Tq, Tl = load(test, kind == "pv"); n = len(O); perm = torch.randperm(n)[:int(n * float(os.environ.get("FRAC", 1)))]; n = len(perm); va, tr = perm[:n // 8], perm[n // 8:]; C = lambda q: q - torch.nanmean(q, 1, keepdim=True)
     print(f"[{kind}] {n} moments to learn from, {len(To)} to test on. Rating won over the bot's own choice of place, on the test:")
     judge("always the enemy", torch.eye(N_GOALS)[0].expand(len(To), -1), Tq, Tl); judge("the best place on average", torch.nanmean(C(Q), 0).expand(len(To), -1), Tq, Tl); judge("its own likeliest", Tl, Tq, Tl)
-    r = Shared(net) if kind == "shared" else Inside(net, kind == "inside") if kind in ("head", "inside") else Own(net, kind == "own"); ps = r.lessons(); top = 3e-4 if kind == "inside" else 1e-3
+    r = Shared(net) if kind == "shared" else Inside(net, kind == "inside") if kind in ("head", "inside") else Teacher(net, O, np.load(train[0])["o"].shape[1]) if kind == "pv" else Own(net, kind == "own"); ps = r.lessons(); top = 3e-4 if kind == "inside" else 1e-3
     opt = torch.optim.AdamW(ps, 3e-4, weight_decay=.05); sched = torch.optim.lr_scheduler.OneCycleLR(opt, top, total_steps=epochs * (len(tr) // mb + 1)); drop = nn.Dropout(.2); best = (9., None)
     def loss(o, s, q, train=False):
         ok = ~torch.isnan(q); t = torch.nan_to_num(C(q)); h = r.hid(o, s); v = r.score(drop(h) if train else h, o); v = v - (v * ok).sum(1, keepdim=True) / ok.sum(1, keepdim=True); return (nn.functional.smooth_l1_loss(v, t, reduction="none", beta=.3) * ok).sum() / ok.sum()

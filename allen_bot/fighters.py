@@ -8,6 +8,7 @@ routing) and its emergency defence; what they do with a disc, the distance they 
   counter   waits outside dash reach like Juker, throws the moment the enemy cannot parry or dash (just swung, dashed, aims, unarmed)
   slammer   opens with a body-slam from 6 away at an enemy that is ready, slashes the stunned enemy, backs out, repeats
   yoyo      throws past the enemy and pulls the disc back through it, walking until the enemy is on the line
+  rusher    throws and dashes in after it: both stunned, and the disc comes back through the enemy (D194)
   ambusher  stays behind walls and strikes when the enemy comes round the corner
 
 Rules they rely on (sim.rs): aiming longer than .1 s and holding a recall both pin the player to the spot; an aiming player
@@ -354,6 +355,32 @@ class Yoyo(Fighter):
         return self._go(o, _n(_n(off) + (-0.4 if e["d"] < 6.0 else 0.0) * _n(e["rel"])))
 
 
+class Rusher(Yoyo):
+    """D194: throws, then dashes into the enemy while the disc is still flying. Both are stunned, and the disc, which turns round by itself .45 s
+    after the throw, comes back through him. Free again, it pulls the disc or keeps him on the line."""
+    P = dict(near=(1.5, 0.0, 7.0), far=(8.0, 6.0, 14.0), charge=(0.1, 0.0, 0.4), gap=(1.6, 0.8, 3.0), patience=(3.0, 0.5, 6.0), flee=(0.0, 0.0, 9.0),
+             rush=(7.5, 4.0, 9.0), wait=(0.05, 0.0, 0.4))
+
+    def act(self, obs):
+        o = np.nan_to_num(np.asarray(obs, np.float32).reshape(-1)); d = self._my_disc(o) if o[6] < 0.5 else None
+        self.flying = d is not None and not d[2]
+        return super().act(obs)
+
+    def _evade(self, o, e, free):  # a dash at him while his disc is out is what he wants
+        return None if self.flying else super()._evade(o, e, free)
+
+    def keeps(self, why):  # no other defence than staying on the ground while it flies
+        return not self.flying or why[:1] == "0"
+
+    def unarmed(self, o, me, ens):
+        d, e = self._my_disc(o), min(ens, key=lambda x: x["d"]); u = _n(e["rel"])
+        if d is not None and not d[2] and self.t - self.thrown_t > self.wait and 1.3 < e["d"] < self.rush and self._dash_free(o) and not e["stunned"] \
+                and self._sees(me, e, PLAYER_R) and self._safe_dash(o, u, length=min(6.8, e["d"] + 1.0), wall_min=0.0):
+            self.why = "F. RUSH"
+            return self._go(o, _n(e["rel"] + e["vel"] * max(e["d"] - 1.0, 0.0) / 33.0), dash=True)
+        return super().unarmed(o, me, ens)
+
+
 class Ambusher(Fighter):
     P = dict(strike=(5.5, 3.0, 7.0), shot=(10.0, 4.0, 14.0), come=(12.0, 6.0, 20.0))
 
@@ -400,7 +427,7 @@ TUNED = {
     "f_sniper": dict(pull_slack=-0.327, run_d=10.6, esc_d=0, escape_gain=2.39, to_disc=0.456, near=11.1, far=10.7, shot=8.9, min_shot=1.83, wait=0.377, charge=0.0461),
     "f_yoyo": dict(pull_slack=0.488, run_d=11.3, esc_d=3.01, escape_gain=4.51, to_disc=0.265, near=2.02, far=6.16, charge=0.124, gap=1.6, patience=1.64, flee=7),
 }
-KINDS = {"f_sniper": Sniper, "f_gunner": Gunner, "f_counter": Counter, "f_slammer": Slammer, "f_yoyo": Yoyo, "f_ambusher": Ambusher}
+KINDS = {"f_sniper": Sniper, "f_gunner": Gunner, "f_counter": Counter, "f_slammer": Slammer, "f_yoyo": Yoyo, "f_ambusher": Ambusher, "f_rusher": Rusher}
 NAMES = tuple(k[2:] for k in KINDS)  # pool member "fighter:<name>"
 
 

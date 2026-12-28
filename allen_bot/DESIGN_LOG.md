@@ -3174,3 +3174,26 @@ Honesty: a stand-in shaped after Self-play A uses up that part of the exam; Amma
 ## D193 (2026-12-28): the rewinder lets go of a recall too early to see it (written before the results)
 `recallrate.py`: real moments in which recall is open (CO_s1, which never recalls, and LK_s6, which does; against Juker and KC_s5), recall held for .13 s (as now), .5, 1 or 1.5 s or until the disc is back; rated as in the training, then 6 real rounds each with other dice.
 **Bar for the longer hold:** where it is rated .1 or more better than his own play it wins more real rounds, 95% interval above 0, and more than the .13 s hold does there. Then the rewinder holds a recall that long. If the rating does not find the good moments, holding longer is of no use to the rewinder.
+
+### D191, result: the thrower recalls, but throws too little and is weaker; out as a sparring partner
+TC_s6 (gate pass), 30 s x 64 games each:
+| against | Self-play A | Chiraag | Ammar | Mick | Juker | aimed thrower |
+|---|---|---|---|---|---|---|
+| wins (LK_s6 before: .44 / - / - / - / .98 / -) | **.32** | .63 | .85 | .97 | .94 | .86 |
+| throws / recalls a minute | 8.2 / 7.9 | 7.5 / 6.3 | 9.5 / 4.1 | 24.7 / 2.0 | 12.1 / 6.6 | 20.4 / 11.4 |
+- Both bars missed (15 throws, .40). It picks recall in 94% of the open moments, a throw in 2%: **a net that recalls nearly always still does not throw.** So "he does not throw because the recall is missing" (D190, ANALYSIS) is not supported: with the recall there, throws went from 4.5 to 8.2 only.
+- Against our nets almost no round ends (3 to 17 in 64 games of 30 s): LK_s6 and TC_s6 slam into each other 77 times per finished round, all with the discs in the hand. Two of our nets have no reason to risk anything. Of no use for practice.
+
+## D194 (2026-12-28): what practice lacks, measured: crashes while the enemy's disc is in the air (`crashwhy.py`)
+LK_s6, 64 games of 30 s each. Crash = both begin to be stunned within .1 s, near each other.
+| opponent | we win | his disc out / coming back | crashes a round: disc in hand / out / coming back | our deaths while stunned |
+|---|---|---|---|---|
+| **Self-play A** | .43 | 66% / 23% | .41 / **1.49** / **.46** | **62%** |
+| Chiraag | .71 | 48% / 7% | 2.94 / .97 / .12 | 57% |
+| aimed thrower (pool) | .87 | 51% / 12% | .07 / .13 / .02 | 10% |
+| Juker (pool) | .96 | 13% / 0% | .52 / .07 / 0 | 25% |
+| Mick (pool) | .99 | 1% / 0% | .03 / 0 / 0 | 0% |
+| yoyo (ours, not in the pool) | .80 | 30% / 5% | .13 / .35 / .03 | 49% |
+The five nets/scripts not listed here were not measured (d73, ns_s2, hot_s1, mid_s1). Fits D157: the crash with his disc in the air is what we lose to, and practice has next to none.
+**A practice bot of our own for it: `fighter:rusher`** (throws, dashes in after it, the disc comes back through the enemy). First version: we win .87 / .89, .28 crashes with its disc out: **not good enough yet.** It gets in one rush per throw and dies early. Bar for the pool: 1 or more such crashes a round, we win .75 or less, half of our deaths while stunned.
+**No bug in the disc input:** "unarmed and no disc of ours anywhere" (55 to 64% of unarmed time) is only the 1.2 s countdown before each round. After it, 0%. All "per minute" and "share of the time" numbers of D189 and D190 include that countdown.

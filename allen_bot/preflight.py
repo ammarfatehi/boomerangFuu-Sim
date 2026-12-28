@@ -53,6 +53,7 @@ ROLES = {
     "fighter:sniper": [("throws", 6.0)],
     "fighter:gunner": [("throws", 5.0)],
     "fighter:yoyo": [("throws", 6.0), ("recalling", 0.05)],
+    "fighter:rusher": [("throws", 8.0), ("dashes", 10.0)],
     "fighter:ambusher": [("throws", 3.0), ("dashes", 5.0)],
     "fighter:slammer": [("dashes", 15.0), ("slashes", 15.0)],
     "fighter:counter": [("slashes", 8.0), ("throws", 0.5)],
