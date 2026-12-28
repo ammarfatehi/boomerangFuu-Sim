@@ -3197,3 +3197,26 @@ LK_s6, 64 games of 30 s each. Crash = both begin to be stunned within .1 s, near
 The five nets/scripts not listed here were not measured (d73, ns_s2, hot_s1, mid_s1). Fits D157: the crash with his disc in the air is what we lose to, and practice has next to none.
 **A practice bot of our own for it: `fighter:rusher`** (throws, dashes in after it, the disc comes back through the enemy). First version: we win .87 / .89, .28 crashes with its disc out: **not good enough yet.** It gets in one rush per throw and dies early. Bar for the pool: 1 or more such crashes a round, we win .75 or less, half of our deaths while stunned.
 **No bug in the disc input:** "unarmed and no disc of ours anywhere" (55 to 64% of unarmed time) is only the 1.2 s countdown before each round. After it, 0%. All "per minute" and "share of the time" numbers of D189 and D190 include that countdown.
+
+### D186, second trial, result: rewinding in the training is out
+Averages of 2M, 3M, 4M and the end, 480 rounds per exam bot:
+| | s1 | s5 | s6 | mean | Ammar | Chiraag | Self-play A |
+|---|---|---|---|---|---|---|---|
+| CR2 (rewinding) | .621 | .689 | .603 | .638 | .85 | .61 | .46 |
+| CO (going on without) | .651 | .660 | .624 | **.645** | .86 | .63 | .44 |
+Bar (+.02 and ahead in 2 of 3) missed: -.007, ahead in 1 of 3, and each step takes about three times as long. CR2_s5 won .54 against Self-play A (480 rounds, +- .045), the first of our averages above half; its partner without rewinding .48. One seed of three, so no evidence for the method.
+Lookahead stays a tool: for finding mistakes and for teaching the auto router (next).
+
+### D187, bigger recording, result: the auto router can be learned from rated places. Bar passed
+33,839 moments to learn from, 7,721 unseen ones to test on (other seeds and two unseen opponents), all from r2ORC_s4. Rating won over the bot's own choice of place:
+| | 1/4 of the lessons | 1/2 | all |
+|---|---|---|---|
+| **own net** | +.038 | +.042 | **+.045 +- .012** |
+| head on the main net's hidden layer | | | +.057 +- .012 |
+| head and trunk learn on (inside) | | | +.062 +- .012 |
+| own + the opponent's true state (`pv`, not for a match) | | | +.057 +- .012 |
+Always the enemy: -.005. The best place on average: -.003.
+- Bar (>= +.03, clear of 0): **passed**. The smaller recordings had been too small, as the learning curve said.
+- Knowing the opponent's hidden state adds .012, inside the noise: little to gain from a teacher that sees more (row 65), as far as places go.
+- Still open from the bar of D187: above 0 for a main net it never saw (this recording has one main net only).
+- It is a rating of 2 s ahead by the critic, not rounds won. **Next: into the bot and real rounds** (router chooses the place, the main net plays): bar +.02 or more in win rate over its own choice, 95% interval above 0, on practice opponents first, then the exam.
