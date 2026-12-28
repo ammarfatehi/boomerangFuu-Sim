@@ -1,7 +1,8 @@
-"""D194: does a practice bot kill the way Self-play A does (D157)? FLD=.. python -m allen_bot.crashwhy PROCS OUT.json NET.pt[,NET.pt] OPP,OPP ...
+"""D194: does a practice bot kill the way Self-play A does (D157)? FLD=.. python -m allen_bot.crashwhy PROCS OUT.json NET.pt[,NET.pt] OPP,OPP ...   SET=Rusher:near=3;far=10 tries other numbers
 Crash = both begin to be stunned within 3 decisions, close together. Counted by where HIS disc is then: in the hand, going out or lying, coming back.
 Per opponent: win rate, his throws and his recalls, crashes a round, how often we are dead within 1 s of each kind, how many deaths are his disc / with us stunned."""
 import json
+import os
 import sys
 from multiprocessing import get_context
 
@@ -16,6 +17,9 @@ def go(a):
     from allen_bot.aimbot import N_DISC, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF
     from allen_bot.lstm import Runner
     from allen_bot.preflight import _duel
+    if os.environ.get("SET"):  # Rusher:near=3;far=10 -> try other numbers for a script
+        from allen_bot import fighters
+        c, q = os.environ["SET"].split(":"); c = getattr(fighters, c); c.P = {**c.P, **{k: (float(v),) + c.P[k][1:] for k, v in (x.split("=") for x in q.split(";"))}}
     torch.set_num_threads(1); torch.manual_seed(5); torch.distributions.Distribution.set_default_validate_args(False)
     env, p = _duel(net, opp, N, 33); run = Runner(p, N); W = []; kinds = ("hand", "out", "back"); C = {k: [0, 0] for k in kinds}; open_ = []; n = deaths = by_disc = stunned = away = 0
     me0 = him0 = np.zeros(N, bool); lm = lh = np.full(N, -99); last = np.full(N, -99); was = np.zeros(N, bool); near = np.full(N, -99); st_at = np.full(N, -99); rec = 0

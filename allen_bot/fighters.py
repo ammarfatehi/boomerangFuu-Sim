@@ -8,7 +8,7 @@ routing) and its emergency defence; what they do with a disc, the distance they 
   counter   waits outside dash reach like Juker, throws the moment the enemy cannot parry or dash (just swung, dashed, aims, unarmed)
   slammer   opens with a body-slam from 6 away at an enemy that is ready, slashes the stunned enemy, backs out, repeats
   yoyo      throws past the enemy and pulls the disc back through it, walking until the enemy is on the line
-  rusher    throws and dashes in after it: both stunned, and the disc comes back through the enemy (D194)
+  rusher    throws, answers a dash with a dash: both stunned, and the disc comes back through the enemy (D194)
   ambusher  stays behind walls and strikes when the enemy comes round the corner
 
 Rules they rely on (sim.rs): aiming longer than .1 s and holding a recall both pin the player to the spot; an aiming player
@@ -356,25 +356,34 @@ class Yoyo(Fighter):
 
 
 class Rusher(Yoyo):
-    """D194: throws, then dashes into the enemy while the disc is still flying. Both are stunned, and the disc, which turns round by itself .45 s
-    after the throw, comes back through him. Free again, it pulls the disc or keeps him on the line."""
+    """D194: throws, and answers a dash at it with a dash of its own while its disc is out. Both are stunned, and the disc comes back through the
+    enemy. meet: how near the dasher has to be; rush: it dashes in by itself up to that distance (0: never); save: no throw before the dash is ready."""
     P = dict(near=(1.5, 0.0, 7.0), far=(8.0, 6.0, 14.0), charge=(0.1, 0.0, 0.4), gap=(1.6, 0.8, 3.0), patience=(3.0, 0.5, 6.0), flee=(0.0, 0.0, 9.0),
-             rush=(7.5, 4.0, 9.0), wait=(0.05, 0.0, 0.4))
+             meet=(6.0, 2.0, 9.0), rush=(0.0, 0.0, 9.0), save=(1.0, 0.0, 1.0), hold_d=(6.0, 3.0, 9.0))
 
     def act(self, obs):
         o = np.nan_to_num(np.asarray(obs, np.float32).reshape(-1)); d = self._my_disc(o) if o[6] < 0.5 else None
         self.flying = d is not None and not d[2]
         return super().act(obs)
 
-    def _evade(self, o, e, free):  # a dash at him while his disc is out is what he wants
-        return None if self.flying else super()._evade(o, e, free)
+    def _evade(self, o, e, free):
+        if self.flying and free and e["d"] < self.meet and self._safe_dash(o, _n(e["rel"]), length=min(6.8, e["d"] + 1.0), wall_min=0.0):
+            return _n(e["rel"]), True
+        return super()._evade(o, e, free)
 
-    def keeps(self, why):  # no other defence than staying on the ground while it flies
+    def keeps(self, why):
         return not self.flying or why[:1] == "0"
+
+    def plan(self, o, me, ens):
+        e = min(ens, key=lambda x: x["d"])
+        if self.save > 0.5 and self._sees(me, e) and e["d"] < self.far and not self._dash_free(o) and not self._helpless(e, e["d"] / TAP_V):
+            self.why = "F. SAVE"
+            return self._go(o, self._strafe(o, _n(e["rel"]), -1.0 if e["d"] < self.hold_d else 0.3))
+        return super().plan(o, me, ens)
 
     def unarmed(self, o, me, ens):
         d, e = self._my_disc(o), min(ens, key=lambda x: x["d"]); u = _n(e["rel"])
-        if d is not None and not d[2] and self.t - self.thrown_t > self.wait and 1.3 < e["d"] < self.rush and self._dash_free(o) and not e["stunned"] \
+        if d is not None and not d[2] and 1.3 < e["d"] < self.rush and self._dash_free(o) and not e["stunned"] \
                 and self._sees(me, e, PLAYER_R) and self._safe_dash(o, u, length=min(6.8, e["d"] + 1.0), wall_min=0.0):
             self.why = "F. RUSH"
             return self._go(o, _n(e["rel"] + e["vel"] * max(e["d"] - 1.0, 0.0) / 33.0), dash=True)

@@ -1,5 +1,7 @@
 """D187: the auto router that learned from rated places chooses, the main net plays. Real rounds, the same seeds for each way.
-  python -m allen_bot.routerplay PROCS ROUNDS NET.pt OPP,OPP WAY,WAY       WAY: own | FIT.pt@EVERY[@MARGIN] (a routerfit file; a new choice every EVERY decisions, his own place kept unless another is MARGIN better)"""
+  python -m allen_bot.routerplay PROCS ROUNDS NET.pt OPP,OPP WAY,WAY       WAY: own | FIT.pt@EVERY[@MARGIN] (a routerfit file; a new choice every EVERY decisions, his own place kept unless another is MARGIN better)
+SEEDS=41,42 in the environment: other rounds."""
+import os
 import sys
 from multiprocessing import get_context
 
@@ -38,7 +40,7 @@ def go(a):
 if __name__ == "__main__":
     procs, rounds, net, opps, ways = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4].split(","), sys.argv[5].split(","); D = {}
     with get_context("spawn").Pool(procs) as P:
-        for o, w, s, W, sh in P.imap_unordered(go, [(net, o, w, rounds // 2, s, 64) for s in (41, 42) for o in opps for w in ways]):
+        for o, w, s, W, sh in P.imap_unordered(go, [(net, o, w, rounds // len(os.environ.get("SEEDS", "41,42").split(",")), s, 64) for s in map(int, os.environ.get("SEEDS", "41,42").split(",")) for o in opps for w in ways]):
             D.setdefault((o, w), []).extend(W); print(f"  {o[-22:]} {w[-18:]} seed {s}: {np.mean(W):.3f} ({len(W)}) | {sh}", flush=True)
     for w in ways:
         g = [np.mean(D[o, w]) for o in opps]; se = [np.var(D[o, w]) / len(D[o, w]) for o in opps]; b = [np.mean(D[o, ways[0]]) for o in opps]; sb = [np.var(D[o, ways[0]]) / len(D[o, ways[0]]) for o in opps]

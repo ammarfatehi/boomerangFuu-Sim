@@ -3232,3 +3232,11 @@ Always the enemy: -.005. The best place on average: -.003.
 - **Bar missed:** the good moments are not better with a longer hold, only about twice as many are found (11% against 6%). Row 63 is out anyway, so nothing changes in the training.
 - **So he is mostly right not to recall in practice:** it is good in about 1 of 10 moments, as in D167 (1 of 8). What a recall is worth against Self-play A was not measured here.
 - One rating agrees well with the real rounds here (r .75 to .85): standing still is a big mistake or a big gain, easy to see.
+
+### D194, end: no stand-in for Self-play A; the third kind fails the bar of D157
+**I repeated part of D157 before reading it again:** that these crashes happen, that practice has none, and that two trained stand-ins (CB, RB) failed was known. New here:
+- **A crash needs both to dash, and we start it.** LK_s6 against Self-play A, a round: we dash 4.2 times while his disc is out, he 4.1 times, and 3.1 of his come within .3 s after ours. His disc has been out for .27 s (median) at the crash. In all of today's opponents nobody answers a dash with a dash.
+- `fighter:rusher`, five versions (rush in after the throw; dash saved for it; answer a dash with a dash; ranges and patience of yoyo): we win .82 to .89, crashes with its disc out .15 to .41 a round (bar 1), deaths while stunned 18 to 56%. **Fails. Not trained against.** Stays in the file as a tool.
+- **Our newest nets cannot finish rounds against each other:** LK_s6 against itself, 48 games of 43 s: 7 rounds ended, disc in hand 95% of the time, **both stunned 58% of the time**; FS_s5 against itself 15 rounds, 56%. (D157: older nets, 39 crashes a round.) They dash into each other until the zone closes.
+- No self-play run: D142 (past versions half of the time) gave +.004 on the exam and got better only against its own kind. That was the menu net without memory; not repeated on today's recipe.
+- What is left for row 68: nothing cheap. Imitating his style uses the exam anyway (honesty note, D157). Better: let the net see that a place away from the enemy is worth more at that moment, which is what the auto router learned (D187).
