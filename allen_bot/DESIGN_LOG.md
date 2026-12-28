@@ -2899,7 +2899,7 @@ Allen: "the way I was imagining this was the where to walk scorer chooses where 
 **Next if EV3 fails too:** random places for the first 1 to 2M decisions, so that he learns to go where he is sent, then the auto router starts to choose.
 **Risk, written down before:** D78's net that switched between styles never learned a preference.
 
-## D171, result (2026-12-27): extra starts before a death are out
+## D171, result (2026-12-27): practice nets that draw their moves do not help (heading corrected Dec 28: it said "extra starts before a death", which this did not test)
 DR_s4 to s6: .611 .629 .648 = .629 against FS .682 .600 .616 = .633. Ahead in 2 of 3 but not on average (bar +.02).
 
 ## D178 (2026-12-27): what happens next, from a net of its own that is kept between runs (Allen: "separate some nets so that we can train nets separately on off-policy data and not lose all this progress each time")
@@ -3414,3 +3414,24 @@ Read from D156 and D157, no new runs.
 3. **By design: frozen.** Nobody in it learns against our current net. That alone is no cure: bots trained against our nets (hunters D131 to D133, CB D157) found tricks of their own that did not carry over.
 4. **ANALYSIS, medium, not tested: they all had the same broken move list.** The league ran before D179 and D197: after a dash the aim did nothing, and a recall does not start then (D180). Throw, slam, recall lives in just that moment. Paying for it (CB, RB) could not bring out a style the moves hide.
 **Test of 4:** the thrower of row 68 again with `--aim-lock`, once AL has passed; the bars of D157 for a stand-in stay.
+
+## D199 (2026-12-28): more practice at the moments before a loss, once he wins nearly everything (Allen: "as wr increases, we start adding samples of replaying at critical losing moments like 4s before losing/dying")
+**Correction.** Row 37 was closed as out with D171's numbers (.629 against .616). D171 tested something else (practice nets that draw their moves). Extra starts before a death were tested only on old nets with separate buttons: D87 no gain (fresh nets against Mick); D127 replays alone .388 against .388, replays with 3% forced dashes and slashes .421, **+.033**, two seeds. Never on the menu, never with a memory, never only once the win rate is high. Row 37 is open again.
+**Why it could pay now.** K2_s6 wins 95% in practice, so 1 round in 20 shows a loss. A quarter of the rounds started before one shows several times as many.
+**Why it may not:** they are losses to the practice bots, not to what beats us in the exam.
+**It has to be built:** `--mid-starts` refuses the corrected inputs, and a round that starts midway has no memory (LSTM) and no path history.
+**Check first, no training:** real losses of K2_s6 to the pool, put back 1, 2, 3 and 4 s before the death, played on many times. Worth building if the net itself wins 20 to 80% of the replays from some distance: at 0 there is nothing to find, near 95% the loss was bad luck.
+
+**Check, result: worth building** (`lossback.py`, K2_s6 final, 34 real losses to Juker, the aimed thrower, d73 and mid_s1 in 688 rounds; 5 replays each way; +- is 95%)
+| put back | losses | wins as it plays | wins with more random choices (temperature 2) until the old end | never won as it plays |
+|---|---|---|---|---|
+| 1 s | 34 | .26 +- .12 | .28 | 50% |
+| 2 s | 25 | .43 +- .15 | .54 | 32% |
+| 3 s | 14 | .62 +- .18 | .64 | 14% |
+| 4 s | 7 | .74 +- .14 | .69 | 0% |
+- Between 2 and 3 s before the end it is about even: that is where a decision counts. 1 s is mostly too late, 4 s mostly still open. So starts 1.5 to 3.5 s before, not all at 4. Few rounds are old enough for 3 and 4 s.
+- More random choices: +.11 +- .13 at 2 s, not shown; they do win 29% of those the net itself never won.
+
+## D192, seed 6 on the PC (2026-12-28): two steps behind again
+Exam: K2_s6 **.724** (Ammar .90, Chiraag .75, Self-play A .52; our best average so far, the old best TH_s4 .699), TS_s6 .666. With seed 4 (.665, .622) two steps alone is behind in both pairs and cannot be ahead in 2 of 3 any more: **out by its bar.** TH (two steps + hold) goes on.
+Self-play A a second time with other rounds (`throwwhy.py`): K2_s6 .45 (379 rounds), TS_s6 .47 (386). So about even with it, not ahead.
