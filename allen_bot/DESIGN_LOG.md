@@ -3467,3 +3467,22 @@ In training in the third million: .873 against .804.
 - **All three misses against Self-play A: he stood still with his dash ready (or .08 s off) and dashed 1 to 3 decisions after the throw.** Thrower: one dash, one still sliding out of a dash. So the input needs: my aim works, how far, his dash ready or not.
 - Distance hardly matters inside 3.2 (91%, 95%, 94%). The bar of D196 for an input (70% kills in moments the bot can recognise) is met on kills; how often such a moment comes up is still to be counted.
 - **Other numbers counted the old way are too low as well** (D196 throwwhen/rulewhat, "he dies after" in the 3M tables). Both sides of each comparison had the same fault. The 3M table again: slashes with the stick dead, K2 -> AL: Self-play A 10% -> 39%, Juker 7% -> 67%; the conclusion stands. Exam scores use the round result and are not touched.
+
+## D200 (2026-12-28): slash first, and throw if he dashes away (Allen: "if they dash to escape our slash, we could throw right after?")
+`slashthrow.py`: whole rounds; at a moment with a disc in our hand, none in his, he within 5, open line, our aim working and our slash ready, one of four by lot: the net's own choice, a throw at once, a slash, a slash and then a throw at him as soon as he is still alive and the throw opens (aimed ahead of him).
+Counted: he dies within .5 s and 1 s, we die within 1.5 s, do we still hold the disc. **Worth going on with (an input, or a longer move) if** slash + throw kills .10 more than the better of slash and throw at the same distance.
+
+### D200 result (2026-12-28): the throw after a slash comes too late. Not worth going on with as a combo
+Against Self-play A, FS_s5 and K2_s6 at 20M, 739 rounds, 341 moments (.46 a round; half of the second batch only triggers inside 3.5):
+| he dies within 1 s | 1 to 4 away | 4 to 5 away | we die within 1.5 s, at 4 to 5 | we still hold the disc 1 s later, at 4 to 5 |
+|---|---|---|---|---|
+| throw | 21 of 24 | 5 of 59 | 7% | 37% |
+| slash | 20 of 23 | 5 of 56 | 14% | 95% |
+| slash, then throw | 15 of 19 | 3 of 50 | **30%** | 26% |
+| stand until he has dashed (.5 s at most), then throw (n=18, 18) | 3 of 18 | 6 of 18 | 22% | 69% |
+| the net's own choice | 22 of 26 | 10 of 48 | 12% | 97% |
+- **Why:** after a slash the throw is shut for .70 s, in the simulator as in the menu (a press any time before that lets the disc go at .73 s; n=248). His dash comes back after .55 s. The 37 throws after a slash he had dashed away from killed 16%.
+- **Up to 4 away the slash does not need the throw:** it kills as often as a throw (20 of 23, 21 of 24) and the disc stays in the hand. From 4 to 5 neither kills: he dashes within .27 s in 88 to 97% of the moments, whatever we do.
+- Standing until his dash is spent and then throwing looks better there (6 of 18 against 5 of 59 for a throw at once), but not clearly better than the net's own choice (10 of 48), and it wastes the sure kills inside 4. Small numbers: a hint, not a result.
+- So for the inputs (rows 54 and 75): one number for the slash (seconds he has to answer, built in D151) beside one for the throw, his dash clock in both. The net then chooses.
+- FS_s5 and K2_s6 trained without `--aim-lock`; the forced moves here only start while the stick aims.
