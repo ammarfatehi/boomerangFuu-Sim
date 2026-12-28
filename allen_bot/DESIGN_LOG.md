@@ -3558,3 +3558,30 @@ First batch, own play / a dash at him / no dash for 1 s: Self-play A 46%, 47%, 4
 **So, yes, with an enemy that punishes it.** Bar for that enemy, before any training with it: `dashcost.py` against it, "properly" must win at least .10 more rounds than our own play. Then: a share of the rounds starts in the situation (he without a disc and recalling, we armed, 3 to 7 away, positions and maps at random), against him; the rest of practice unchanged.
 Bar for the 20M run: +.02 on the exam mean and ahead in 2 of 3 seeds; and `recallpunish.py` own play over 11% / under 16%. Self-play A's habit is known from diagnosis, so its exam score is no longer a clean one for this part; Ammar's and Chiraag's are.
 Order: the aim fix first (AL_s6 score), as the thrower with it (row 78) is the first candidate for that enemy.
+
+## D204 (2026-12-28): a "dodge spot" for the auto router, and does a dash overshoot (Allen, IDEAS rows 83, 84; SPEC_AUTOROUTER rows 20, 21)
+Allen's design: X = where he ends if he dashes the way he faces, or is dashing now, walls counted; round X the circle from which a slash is sure; the place = the point of that circle nearest to us, outside the path of the dash. Plus: how far the place is, so that we know if a dash there overshoots.
+**Once he has started a dash STRAIGHT at us, can we still get to such a point?** (`probes/dodgespot.py`, 29 spots on five maps, 28 of them on four; he has no disc; 16 ways to walk or dash, ten slash ticks, worst case over his replies nothing, slash, dash.) Spots with any way that works:
+| he starts from | walk, we react in 2 ticks | walk, 4 ticks | dash, 2 ticks | dash, 4 ticks |
+|---|---|---|---|---|
+| 2.5 | 0 of 29 | 0 | 3 | 0 |
+| 3.6 | 0 | 0 | 3 | 5 |
+| 4.5 | 4 | 3 | 1 | 2 |
+| **5.5** | **29** | 6 | 0 | 0 |
+At 5.5 the spot is back and aside (112 to 135 degrees from the line to him), about 1 beside his path and 1.1 from him, slash at tick 14. One decision later it is mostly gone. Dashing to it does not work: we are stuck as long as he is.
+**In real rounds, the net's own play** (`dashspots.py`, AL_s6 at 16M; against Self-play A also K2_s6). A dash counts as hitting us when one of us is stunned in it or its path passes within 1.2. "In time" = we could walk to 2.75 from where it ended within .45 s of its start: a straight-line estimate, no walls.
+| | dashes a round | he faced that way just before (25 degrees) | hit us or passed over us | missed us and we could walk into range in time | and we were free to |
+|---|---|---|---|---|---|
+| Self-play A (134 rounds) | 3.1 | 69% | 63% | 22% | 10% |
+| Chiraag (57) | 5.7 | 59% | 47% | 15% | 6% |
+| Ammar (78) | 2.1 | 70% | 41% | 57% | 51% |
+| practice thrower (134) | 1.3 | 25% | 20% | 27% | 4% |
+The first run counted a dash that was cut short by hitting us as a miss (76% "in time" against Self-play A); the table is the corrected one. These rows take all dashes, also with a disc in his hand or none in ours.
+**Reading**
+- X is worth having: his facing tells the way in 6 to 7 of 10 dashes of the field, and the dash player (`dashahead.py`, D175) already knows walls, shore and bodies (85% within 1 unit in play).
+- As a dodge started after his dash began it is too late from the usual 3.6 to 4. So the place has to be shown BEFORE he dashes, every decision, and followed by walking.
+- It answers the dashes that go past us, about a fifth of Self-play A's and half of Ammar's. For the ones that go at us from near, D201's way (no slash during it, slash his disc away, slash as it ends) stays the answer.
+- Our own dash lock is again the larger loss: against Self-play A more than half of the usable ones are gone because of it.
+**Changes to the design, proposed:** (1) the place exists only when a walk gets there before he can move again, else the router sees "not there", like a lever on a map without one; (2) a clock with it: seconds left until he can move; (3) walk there, no dash; (4) two X when he may turn: the way he faces, and straight at us.
+**Distance:** the main net and the router already get how far each place is along the route (`goals.py`, dist / 20). Missing: does a dash there stop short, fit or overshoot. `--dash-ahead` (D175) has where each of the 8 dashes ends, not compared with the place; its first run was a normal score (.600; recipe mean .616).
+**Not built yet:** rows 20 and 21 are open, so the preflight holds router runs over 3M until they are in or Allen drops them. Test before training, in real rounds: walking to the place when it exists against the net's own play; bar: he dies at least .05 more often and we do not die more often.
