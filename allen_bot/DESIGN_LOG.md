@@ -3077,3 +3077,10 @@ Better against all three opponents. For single moves (D186) it was +.02 to +.03:
 | pg (GRPO's way) | +.0040 +- .0070 | .489 | .546 |
 `log` gains the same with half the change and without spreading his choice. `pg` learns the recorded moments by heart (+.030 there). In `rewind.py` now; new test: pure luck leaves the odds alone. The gain per moment is small next to what the best try promises (+.023): a net can only guess part of it from what it sees.
 **Checked now, before the next trial:** how much the exam jumps between checkpoints of one run (CO_s1 at 1, 2, 3, 4, 4.5M), and whether the mean of the last four checkpoints' weights (`avgnet.py`) scores at least like them (CO_s1, FS_s1, s5, s6). If it does, every trial is scored by averages from now on. **Bar:** averages of FS_s1, s5, s6 not below their last checkpoints (.591, .600, .616) on the mean.
+
+### D178, result: told by the prediction net, the main net is not better: .604 .603 .617, mean .608 (recipe .616, spread .034)
+Its training already makes it guess the same things (`--foresee`), so the answers tell it little new (ANALYSIS, medium). It stays off for the main net; the router's use of it is a separate question.
+
+### D186, second trial (written before it runs)
+Smoke run: `log` at weight 1 pushes the net 9 to 45 (gradient norm) where PPO pushes .3 to .65: with the clip at .5 hardly any PPO would have been left. Weight **.015**: about half of PPO's push. Both are logged every update now (`loss/push_ppo`, `loss/push_rewind`). ANALYSIS: the first trial at weight 1 may have had the same trouble next to its luck; not measured there.
+CR2_s1, s5, s6 as before, but 4.5M, so the checkpoints match CO's. **Bar:** at equal time (CR2 at 3M against CO at 4.5M) and at equal steps, scored by averages of checkpoints if those prove steadier (being checked): ahead by .02 on the mean and in 2 of 3 at equal time.

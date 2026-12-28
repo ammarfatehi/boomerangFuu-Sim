@@ -19,7 +19,7 @@ Read up to: 2026-12-28T05:02
 | 6 | Navigator over the whole map: jump water, slash crates, hit levers | open | D182 | built and tested in the simulator; goes in with row 1 |
 | 7 | Run away as a place (three directions) | open | D177 | with row 1 |
 | 8 | No extra reward for nearing the enemy once the router is there | open | D177 | with row 1 |
-| 9 | Prediction net of its own, never starts over, feeds main net and router | running | D178 | SE_s4 .604, SE_s5 .603: normal scores; SE_s6 |
+| 9 | Prediction net of its own, never starts over, feeds main net and router | open | D178 | into the main net: no gain (.604 .603 .617, mean .608 against .616). It still feeds the router: test the router with and without it |
 | 10 | More things to predict (slash or throw kills, who holds a boomerang) as homework | out | D161 | level: .619 against .616 |
 | 11 | "How much risk am I in", "does a slash kill now" as nets | running | D178 | two of the 23 answers of row 9 |
 | 12 | Move rater: score every move, pick the best | open | D183 | first version lost .06 in the exam: it does not see the zone or the map. As a net of its own only if row 64 fails: record moments with all inputs and in sudden death, then the same exam |
