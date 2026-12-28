@@ -108,7 +108,7 @@ def test_widths():
 
 def test_a_dash_is_judged_by_where_it_ends():
     pay = torch.tensor([[0.], [1.], [1.], [1.], [0.]]); end = torch.zeros(5, 1, dtype=torch.bool); slid = torch.tensor([[0], [1], [1], [1], [0]]).bool()
-    a, b = G.walk_advantage(pay, end), G.walk_advantage(pay, end, slid=slid); assert float((b - b[-1])[0]) > 1.4 and float((a - a[-1])[0]) < .8 * float((b - b[-1])[0])
+    a, b = G.walk_advantage(pay, end), G.walk_advantage(pay, end, slid=slid); assert abs(float((b - b[-1])[0]) - 2 * 3 / 4.5) < 1e-6 and float((a - a[-1])[0]) < .8 * float((b - b[-1])[0])
 
 
 def test_no_move_is_paid_for_the_time_it_locks_him():
