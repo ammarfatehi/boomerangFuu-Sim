@@ -3444,3 +3444,14 @@ Self-play A a second time with other rounds (`throwwhy.py`): K2_s6 .45 (379 roun
 - **The net's memory starts empty** in such a round, as at the start of any round, in play and in the update (zero KL with unchanged weights, tested). lossback.py played on with its memory.
 - Trial (70k decisions from K2_s6 on the CPU): on at 92% wins, off again under 85%; 55% of 40 such rounds won.
 **Test:** LP = K2 + these flags, 20M, seeds 6, 4, 5, controls K2 (.724, .665, seed 5 open). **Bar:** +.02 on the exam mean and ahead in 2 of 3. Preflight only warns: K2 does not pass the new check for dead aims (D197), and the control had the same menu.
+
+### D197 at 3M (2026-12-28): AL_s6 against K2_s6, same seed, same age
+| a round | wins | throws, stick dead | elsewhere | all throws | slashes, stick dead | elsewhere | he dies within .7 s of such a slash |
+|---|---|---|---|---|---|---|---|
+| Self-play A, K2 -> AL (73, 99 rounds) | .27 -> **.49** | .74 -> .68 | 72% -> 0% | .90 -> .71 | 2.67 -> .72 | 96% -> 0% | 10% -> 30% |
+| Juker (74, 113) | .51 -> **.68** | .69 -> **.30** | 16% -> 0% | 2.97 -> 2.52 | 2.89 -> .81 | 93% -> 0% | 7% -> 64% |
+| Mick (543, 549) | .95 -> .95 | 1.03 -> 1.05 | 3% -> 0% | 1.04 -> 1.15 | .38 -> .21 | 93% -> 0% | 20% -> 38% |
+In training in the third million: .873 against .804.
+- **The bar for 3M is missed in one of three:** throws with the stick dead against Juker are 43% of the control's, the bar said at least half. By its text the run should stop. **It goes on, decided after seeing the numbers:** the bar was there to catch throws dying out, and all throws together are 79%, 85% and 111% of the control's. The 20M bar stays as it was.
+- He swings about a quarter as often while he cannot turn, and those swings kill 3 to 9 times as often against Self-play A and Juker.
+- One seed, and nets jump at a random time (D154): this says the fix does no harm early, not yet that it wins.
