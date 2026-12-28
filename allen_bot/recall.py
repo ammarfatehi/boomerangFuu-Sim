@@ -29,6 +29,7 @@ SEE, SURE_S = 0.03, 0.36  # a pull this strong is one (.03: no more false alarms
 
 DASH_W = 8 * 5 + 2  # D175: after these, where each dash would end (dashahead.py)
 
+SEER_W = 23  # D178: what the separate net says (seer.py); not part of the inputs, the net asks it itself
 GOAL_W = 45  # D177: last of all, the places to walk to (goals.py)
 
 

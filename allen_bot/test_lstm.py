@@ -123,7 +123,7 @@ def test_workers_carry_the_memory_and_drop_it_between_rounds():
 
 
 @pytest.mark.parametrize("what,kw", [("now", dict(lstm=48)), ("dash", dict(lstm=48, dash=True)), ("goals", dict(lstm=48, goals=True)), ("both", dict(lstm=48, dash=True, goals=True)),
-                                     ("big", dict(hidden=1024, emb=128, self_w=256, depth=3, norm=True, lstm=512))])
+                                     ("seer", dict(lstm=48, seer=64)), ("all", dict(lstm=48, dash=True, goals=True, seer=64)), ("big", dict(hidden=1024, emb=128, self_w=256, depth=3, norm=True, lstm=512))])
 def test_the_match_bot_remembers_the_same(monkeypatch, what, kw):  # D175, D176
     monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
     from allen_bot.submission_v2 import AllenBotV2, export
@@ -132,6 +132,9 @@ def test_the_match_bot_remembers_the_same(monkeypatch, what, kw):  # D175, D176
     torch.manual_seed(3)
     env = _env(8, true_inputs=True, dash_ahead=bool(kw.get("dash")), goals=bool(kw.get("goals")))
     p = _loud(AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, true=True, **kw)).eval()
+    if p.actor_enc.__dict__["_modules"].get("seer") is not None:  # D178: some net that says something
+        for n, b in p.actor_enc.seer.named_buffers():
+            b.copy_(torch.ones_like(b) if n == "sd" else torch.randn_like(b) * .08)
     with tempfile.TemporaryDirectory() as td:
         pt, npz = Path(td) / "a.pt", Path(td) / "a.npz"
         torch.save(p.state_dict(), pt)

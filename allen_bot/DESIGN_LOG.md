@@ -2893,4 +2893,25 @@ Allen: "the way I was imagining this was the where to walk scorer chooses where 
 - *Pay* goes by the place he was shown: move and new place are chosen together, the move cannot know it yet.
 - *Away* is three places: straight back (30 degrees to either side) and back at an angle, left or right. Once chosen it stays until he is there: in corners it blinked on and off, and a blind walker got .54 instead of .94.
 **Test:** EV1 (only the old "away") and EV3 (three), 2M, seeds 214 and 215. **Bar as before:** own choices .03 over random ones (random now changes as often as he does), pay above .15.
+**Four times the pay** (GP_1: GA_both with `--goal-pay 1`): walks where he says (.17) and passes the old bar, own .412 / random .280 / always the enemy .400, but wins far less than with .25 (.542), and random is only that bad because he obeys. **The bar was wrong:** from now on own choices must also win .03 more than always the enemy.
+**Sent to one place all the time** (GA_both, mean of four opponents): enemy .529, my disc .552, center .544, clear shot .534, cover .486, away .448, own .542. He hardly obeys, so it hardly matters where he is sent.
+**EV1_s4** (every decision, one away): walks better (.20 at pay .25), changes his mind about once a second, but takes the enemy 81% of the time: own .400 / random .412 / enemy .403. Fails.
+**Next if EV3 fails too:** random places for the first 1 to 2M decisions, so that he learns to go where he is sent, then the auto router starts to choose.
 **Risk, written down before:** D78's net that switched between styles never learned a preference.
+
+## D171, result (2026-12-27): extra starts before a death are out
+DR_s4 to s6: .611 .629 .648 = .629 against FS .682 .600 .616 = .633. Ahead in 2 of 3 but not on average (bar +.02).
+
+## D178 (2026-12-27): what happens next, from a net of its own that is kept between runs (Allen: "separate some nets so that we can train nets separately on off-policy data and not lose all this progress each time")
+**What goes out, what stays:** questions whose answer hardly depends on who asks (who holds a disc in half a second, where he will be, do I die) stay true in old play. Which move and where to walk depend on our own bot: they stay in the main net.
+**Play is kept now:** `--save-play DIR` saves 16 of the 384 matches of a run (1 GB per 20M decisions; weights come out the same with and without). `seer.py collect` plays saved nets. First set: 24 pairings of our nets and practice bots, 1.5M decisions (`~/bfu-play/base` on the Mac), no exam bots.
+**The net** (`seer.py fit`, 100 s, 263 inputs without the map pictures, 2 x 256): D159's and D161's questions, 23 answers. Graded on a net and two opponents that are not in its data, and one that is (loss, lower is better; "main net" = best linear reading of that net's own last layer, learned on the same matches):
+| | he has a disc in 1/2 s | I have a disc | he, 1/4 s | he slashes | he dashes |
+|---|---|---|---|---|---|
+| against KC_s2x: average / main net / this net | .389 / .152 / **.052** | .389 / .155 / **.078** | .318 / .177 / **.162** | .515 / **.347** / .425 | .689 / **.368** / .484 |
+| against KC_s5 | .552 / .150 / **.041** | .547 / .206 / **.097** | .392 / .205 / **.187** | .443 / **.341** / .428 | .635 / **.206** / .355 |
+| against Mick | .682 / .199 / **.084** | .692 / .276 / **.151** | .302 / .047 / **.039** | .554 / **.114** / .202 | .100 / **.062** / .166 |
+His next slash or dash the main net knows better (it was read on that very enemy, and it remembers). "If I slash now, I kill": 32 to 53 graded slashes a file, too few to say.
+**In the main net** (`--seer FILE`): it sits inside the actor as fixed numbers, so every checkpoint and the match bot carry it; its answers join the trunk's inputs. Match bot = training on 3,770 decisions; flag off = same weights; no slower.
+**Doubt, written down before:** asking the main net the same possession questions (D161) made it no stronger. Being told is not the same as being asked, but it may turn out not to matter.
+**Test:** SE_s4 to s6 = FS + `--seer`, 20M (`seq.sh`). **Bar:** ahead of FS in at least 2 of 3 and by .02 on average. Also looked at: its practice wins at 5M against FS's, since a head start is the point.

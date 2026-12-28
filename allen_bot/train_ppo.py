@@ -563,6 +563,8 @@ def main() -> None:
     ap.add_argument("--ready-inputs", action="store_true", help="D150, with --true-inputs: two inputs say whether a slash / a throw pressed now goes off at once")
     ap.add_argument("--lstm", type=int, default=0, metavar="W", help="D158: an LSTM of width W between the actor's trunk and its heads")
     ap.add_argument("--foresee", type=float, default=0.0, metavar="C", help="D159, with --lstm: also guess what happens in the next half second (foresee.py), at this weight")
+    ap.add_argument("--seer", default=None, metavar="FILE", help="D178: the actor is told what a separate, finished net says happens next (seer.py fit)")
+    ap.add_argument("--save-play", default=None, metavar="DIR", help="D178: keep the play of 16 of the matches (1 GB per 20M decisions), so that nets of their own can learn from it later (seer.py)")
     ap.add_argument("--foresee-more", action="store_true", help="D161: three more guesses: he / I hold a disc in half a second, and does the slash I make now kill")
     ap.add_argument("--lstm-context", type=int, default=112, help="D158: how many earlier decisions of the round the update runs the LSTM over (30 a second)")
     ap.add_argument("--true-inputs", action="store_true", help="D148: disarmed discs, slash cooldowns and disc predictions put right (inputfix.py)")
@@ -766,6 +768,10 @@ def main() -> None:
     if args.goals and env.cfg.w_nav > 0:
         raise SystemExit("--goals: set w_nav=0. Pay for closing in on the enemy teaches the auto router to choose nothing else (D177)")
     arch["goals"] = args.goals
+    if args.seer and args.init:
+        raise SystemExit("--seer does not go with --init")
+    if args.seer:
+        arch["seer"] = int(torch.load(args.seer, map_location="cpu", weights_only=True)["w"])
     if args.init and bool(arch.get("scale")) != bool(args.input_scales):
         raise SystemExit("--input-scales: the --init net was trained the other way")
     arch["scale"] = bool(args.input_scales)
@@ -793,6 +799,9 @@ def main() -> None:
     print(f"critic map input: {critic_grid}", flush=True)
     policy = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=critic_grid,
                          oracle_actor=args.oracle_actor or (init_sd is not None and is_oracle(init_sd)), **arch).to(device)
+    if args.seer:
+        policy.actor_enc.seer.take(args.seer)
+        print(f"what happens next comes from {args.seer}", flush=True)
     if args.input_scales and not args.init:  # with --init the checkpoint brings them
         policy.set_input_scales(np.load(args.input_scales))
     if args.move_hold is not None or args.no_history:
@@ -913,6 +922,12 @@ def main() -> None:
     if policy.lstm:
         from allen_bot.lstm import Replay
         rnn = Replay(policy, T, args.lstm_context, args.foresee, args.foresee_more)
+    saver = None
+    if args.save_play:
+        if not (roll_mode and args.active_players == 2 and args.learner_seats == 1 and args.recall_feats and args.menu and env.priv_dim):
+            raise SystemExit("--save-play is for duels with the menu, rollout workers and the privileged critic")
+        from allen_bot.seer import Saver
+        saver = Saver(args.save_play, out.name, args.seed)
     if roll_mode:
         env.setup_rollouts(T, policy.lstm)
         print(f"rollout workers: {args.workers} processes run the actor locally, T={T}, B={B}", flush=True)
@@ -1011,6 +1026,8 @@ def main() -> None:
                     _fo, _fa = b_obs.reshape(T * B, -1), b_acts.reshape(T * B, -1)
                     _fp = b_priv.reshape(T * B, -1) if b_priv is not None else None
                     _lp, _vl = b_logp.reshape(-1), b_vals.reshape(-1)
+                    if saver is not None:
+                        saver.add(roll)
                     if rnn is not None:
                         fc = None
                         if args.foresee:

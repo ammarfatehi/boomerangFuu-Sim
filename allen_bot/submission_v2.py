@@ -62,7 +62,7 @@ from allen_bot.memory import MEM_W
 from allen_bot.aimbot import V2_ENEMY_OFF
 from allen_bot.goals import N_GOALS, block as block_goals
 from allen_bot.menu import MENU_NVEC, REL_W, block_np, holding, keep_or_stop, decode as decode_menu, rel_inputs_np
-from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_W, REC_ME, REC_OPP, RecallTracker
+from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_W, REC_ME, REC_OPP, SEER_W, RecallTracker
 from allen_bot.features import TOTAL_FEAT_DIM_PATH, GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277
 from allen_bot.features import (
     DISC_FEAT_DIM,
@@ -160,6 +160,7 @@ class AllenBotV2:
         self.menu, self.rel = "actor_enc.menu" in self.w, "actor_enc.rel" in self.w  # D140
         self.dash_ahead = "actor_enc.dash_ahead" in self.w  # D175
         self.goals_on, self._goals = "actor_enc.goals" in self.w, None  # D177
+        self.seer = {k: self.w["actor_enc.seer." + k] for k in ("mu", "sd", "w0", "b0", "w1", "b1", "w2", "b2")} if "actor_enc.seer.b0" in self.w else None  # D178
         self.nvec = MENU_NVEC if self.menu else NVEC
         if self.goals_on:
             self.nvec = (MENU_NVEC[0], N_GOALS, *MENU_NVEC[2:])
@@ -177,7 +178,7 @@ class AllenBotV2:
             emb = self.w["actor_enc.opp_enc.net.0.weight"].shape[1]
             base = (self.w["actor_enc.self_enc.0.weight"].shape[1] + 4 * emb + emb * (NEAR_OPP + NEAR_DISC)
                     + self.w["actor_enc.grid_enc.near_fc.0.weight"].shape[1] + self.w["actor_enc.grid_enc.far_fc.0.weight"].shape[1])
-            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base - REL_W * self.rel - DASH_W * self.dash_ahead - GOAL_W * self.goals_on)  # 4: zone route (D58), 5: biased route + slash hint (D61)
+            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base - REL_W * self.rel - DASH_W * self.dash_ahead - GOAL_W * self.goals_on - SEER_W * (self.seer is not None))  # 4: zone route (D58), 5: biased route + slash hint (D61)
             self.path = self.path_w in (4, 5)
         self.move_hold = int(np.ravel(self.w.get("actor_enc.move_hold", 1.0))[0])  # D88: decisions a direction is held
         self.attn = sum(k.startswith("actor_enc.attn.blocks.") and k.endswith(".qkv.weight") for k in self.w)  # D89: transformer blocks
@@ -389,6 +390,8 @@ class AllenBotV2:
             x = np.concatenate([x, feat[TOTAL_FEAT_DIM_PATH + REC_W:TOTAL_FEAT_DIM_PATH + REC_W + DASH_W]])
         if self.goals_on:
             x = np.concatenate([x, feat[-GOAL_W:]])
+        if self.seer is not None:
+            x = np.concatenate([x, self._ask(feat)])
         for name in self._trunk:  # D50: any depth
             x = self._lin(name, x)
             if self.trunk_norm:  # D116: as torch's layer_norm
@@ -396,6 +399,14 @@ class AllenBotV2:
                 x = x / np.sqrt((x * x).mean() + 1e-5)
             x = _gelu_exact(x)
         return x.astype(np.float32, copy=False)
+
+    def _ask(self, feat: np.ndarray) -> np.ndarray:
+        """D178: the separate net's answers, as Told.forward (seer.py)."""
+        s = self.seer
+        y = np.clip((np.concatenate([feat[0:150], feat[326:400], feat[TOTAL_FEAT_DIM_PATH:TOTAL_FEAT_DIM_PATH + REC_W]]) - s["mu"]) / s["sd"], -8, 8)
+        m = lambda k, v: s["w" + k] @ v + s["b" + k]
+        y = m("2", _gelu_exact(m("1", _gelu_exact(m("0", y)))))
+        return np.concatenate([1 / (1 + np.exp(-y[:5])), np.clip(y[5:13], -4, 4), 1 / (1 + np.exp(-y[13:]))]).astype(np.float32)
 
     def _remember(self, x: np.ndarray) -> np.ndarray:
         """One step of allen_bot.lstm.Core."""

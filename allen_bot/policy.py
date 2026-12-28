@@ -55,7 +55,7 @@ from allen_bot.features import (
 from allen_bot.memory import MEM_W, split_memory
 from allen_bot.goals import N_GOALS, block as block_goals
 from allen_bot.menu import CHARGE_I, MENU_NVEC, REL_W, block, holding, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
-from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_ME, REC_OPP, REC_W, split_rec
+from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_ME, REC_OPP, REC_W, SEER_W, split_rec
 from allen_bot.privileged import (
     PRIV_DISC_DIM,
     PRIV_DISC_END,
@@ -270,7 +270,7 @@ def ckpt_has_path(sd_or_path) -> bool:
         return False
     a = arch_from_state_dict(sd)
     base = a["self_w"] + 4 * a["emb"] + a["emb"] * (NEAR_OPP + NEAR_DISC) + GridEncoder().out_dim
-    base += REL_W * ckpt_has_rel(sd) + DASH_W * ckpt_has_dash(sd) + GOAL_W * ckpt_has_goals(sd)
+    base += REL_W * ckpt_has_rel(sd) + DASH_W * ckpt_has_dash(sd) + GOAL_W * ckpt_has_goals(sd) + SEER_W * ("actor_enc.seer.b0" in sd)
     return int(sd["actor_enc.trunk.0.weight"].shape[1]) in (base + 4, base + PATH_DIM)  # D61: 4 = zone-only D58/D60
 
 
@@ -315,6 +315,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "fight": prefix + "fight_inputs" in sd,
         "dash": prefix + "dash_ahead" in sd,
         "goals": prefix + "goals" in sd,
+        "seer": int(sd[prefix + "seer.b0"].shape[0]) if prefix + "seer.b0" in sd else 0,
         "scale": prefix + "self_enc.0.in_mu" in sd,
         "lstm": int(sd[prefix + "core.out.weight"].shape[1]) if prefix + "core.out.weight" in sd else 0,
     }
@@ -551,6 +552,8 @@ class ObsV2Encoder(EntityTrunk):
             x = torch.cat([x, obs[:, TOTAL_FEAT_DIM_PATH + REC_W:TOTAL_FEAT_DIM_PATH + REC_W + DASH_W]], dim=-1)
         if hasattr(self, "goals"):  # D177
             x = torch.cat([x, obs[:, -GOAL_W:]], dim=-1)
+        if hasattr(self, "seer"):  # D178: a finished net says what happens next
+            x = torch.cat([x, self.seer(obs)], dim=-1)
         return self.trunk(x)
 
 
@@ -664,14 +667,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, dash: bool = False, goals: bool = False):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, dash: bool = False, goals: bool = False, seer: int = 0):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals)}
+        self.arch = {"hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "seer": int(seer)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -738,6 +741,14 @@ class AllenPolicy(nn.Module):
             self.actor_enc.register_buffer("goals", torch.tensor(1.0))
             old = self.actor_enc.trunk[0]
             self.actor_enc.trunk[0] = new = layer(old.in_features + GOAL_W, old.out_features)
+            new.__class__ = old.__class__
+        if seer:  # D178, actor only: its answers join the trunk's inputs
+            if not split_rec(obs_dim)[1] or oracle_actor:
+                raise ValueError("--seer needs --recall-feats")
+            from allen_bot.seer import Told
+            self.actor_enc.seer = Told(seer)
+            old = self.actor_enc.trunk[0]
+            self.actor_enc.trunk[0] = new = layer(old.in_features + SEER_W, old.out_features)
             new.__class__ = old.__class__
         self.lstm = int(lstm)
         if lstm:  # D158, actor only
