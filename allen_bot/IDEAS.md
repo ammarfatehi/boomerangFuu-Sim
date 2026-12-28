@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-28T10:00
+Read up to: 2026-12-28T17:03
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -80,3 +80,4 @@ Read up to: 2026-12-28T10:00
 | 67 | "the keep holding or stop choice could be helpful. And I would bet we probably did something wrong there" | running | D192 | row 49 again: likely mistake (D190): it helped only the recall, while the throws had died out; again in the specialist of row 68, then with row 66. again as TH: two steps + hold, and with the D170 dash fix, which no recipe run had |
 | 68 | "a lead agent that is really good at all the throwing and recalling stuff ... has Ian's playstyle or something", so that ours learns both to do it and to play against it | open | D194 | trained thrower (TC_s6), CB, RB (D157) and a script (rusher, five versions) all fail the bar for a stand-in: none crashes with us while its disc is in the air. Paused; the auto router attacks the same loss from our side |
 | 69 | "what's the real reason we do not throw and recall much at all" | running | D191 | throwing dies out in training and recall is a coin toss of the run (6 of 12 nets); each half alone wins nothing. To prove: a net that learns the whole loop. a net that recalls nearly always still does not throw, so the missing recall is not the reason |
+| 70 | "Ian's bot ... learned to dash into the enemy while recalling as a way of killing ... Is there a way we can learn this behavior too? ... he rewarded his bot for like slamming into people ... it does seem like a long horizon task ... and the rewards do seem kind of sparse" | running | D196 | measured: over half of its kills on us are this (slam, then pull the disc back while we are stunned), 1 to 4% of ours. Being tested: does it pay for us, by replaying real moments |

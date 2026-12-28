@@ -3317,3 +3317,18 @@ Watched (`lockshare.py`, 48 games of 17 s): RT_s4 and r2ORC_s4 press a walking m
 
 ### Training moves to the PC (Allen, Dec 28: "Shift training to the PC for now. Pause it on the Mac after your workload")
 `pcsync.sh` fills WSL `~/src/bfu-pc` with the last commit and the simulator with the same Mick and Juker as on the Mac. K2_s5 and TH_s5 finish on the Mac, nothing new starts there (BG_s4 stays paused at 14M of 20M). The three seed-6 runs of D192 all run on the PC, so that trio stays comparable.
+
+## D196 (2026-12-28): the slam and recall combo of Self-play A (Allen: "Is there a way we can learn this behavior too?")
+**What it is, measured** (`killhow.py`, 673 rounds against TH_s4, K2_s4, TS_s4, averaged nets):
+| | returning disc | thrown disc | slash | pushed into a disc, edge |
+|---|---|---|---|---|
+| its kills on us (324) | **56 to 64%** (85 to 91% of these with a slam in the last second) | 21 to 32% | 7 to 14% | 1 to 3% |
+| our kills on it (335) | **1 to 4%** | 4 to 5% | **91 to 95%** | 0 to 1% |
+- **Order: dash first, then recall.** In its returning-disc kills the last recall begins .07 s (median) AFTER the last dash. It presses recall while still dashing, so the pull starts when the dash is over and the enemy is stunned.
+- "Recall, then dash" does not work in the simulator: a dash ends the recall (`stop_aiming`), and a button that stays down does nothing until it is let go and pressed again.
+- Our menu can play it: dash, then recall as soon as recall opens. Nothing is missing in the moves.
+- On an enemy that stands still a slam knocks him PAST a disc close behind him, and it misses: kills .01 with the disc 3 to 7 behind him, .12 with 7 to 12, against .69 and .34 for standing and recalling (`slam3.py`, scratch). So the place of the disc decides, not the combo as such.
+- Our best nets recall in 82 to 94% of the moments it is open against Self-play A (K2_s4, TH_s4), and still get 1 to 4% of their kills that way.
+
+**Test (`comborate.py`, written before the results):** real rounds of LK_s6, stopped where the combo could begin (disc out, dash ready, enemy within 5) and where our dash has just stunned him; from there own play against the forced combo, 6 real rounds each.
+**Bar to teach it:** recall after our own slam wins .03 or more over own play, 95% interval above 0, on the practice opponents. If only against Self-play A: he answers slams differently from practice, then it is a question of opponents. If nowhere: the combo needs its throw before it, and a slam bonus would pay for something that does not win.
