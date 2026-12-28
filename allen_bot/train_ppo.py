@@ -568,6 +568,7 @@ def main() -> None:
     ap.add_argument("--foresee-more", action="store_true", help="D161: three more guesses: he / I hold a disc in half a second, and does the slash I make now kill")
     ap.add_argument("--lstm-context", type=int, default=112, help="D158: how many earlier decisions of the round the update runs the LSTM over (30 a second)")
     ap.add_argument("--true-inputs", action="store_true", help="D148: disarmed discs, slash cooldowns and disc predictions put right (inputfix.py)")
+    ap.add_argument("--stick-lock", action="store_true", help="D179, with --menu: no walks on offer while the stick does nothing (after a dash, in a slash, stunned)")
     ap.add_argument("--rel-inputs", action="store_true", help="D140: the main inputs once more, turned so that the enemy is straight ahead")
     ap.add_argument("--throw-toggle", action="store_true",
                     help="D119: the throw output says whether to SWITCH the button instead of whether to hold it (needs --recall-feats)")
@@ -743,6 +744,9 @@ def main() -> None:
     if args.init and bool(arch.get("true")) != args.true_inputs:
         raise SystemExit("--true-inputs: the --init net was trained the other way")
     arch["true"] = args.true_inputs
+    if args.init and bool(arch.get("lock")) != args.stick_lock:
+        raise SystemExit("--stick-lock: the --init net was trained the other way")
+    arch["lock"] = args.stick_lock
     if args.init and bool(arch.get("ready")) != args.ready_inputs:
         raise SystemExit("--ready-inputs: the --init net was trained the other way")
     if args.ready_inputs and (args.no_history or not args.true_inputs):
@@ -1137,7 +1141,8 @@ def main() -> None:
             goal_in = None
             if args.goals:  # D177
                 from allen_bot.goals import walk_advantage
-                goal_in = goal_logp, walk_advantage(torch.from_numpy(roll["walk"]).to(device), torch.from_numpy(roll["end"] | roll["died"]).to(device)), args.goal_pay, args.goal_ent / max(args.ent, 1e-9)
+                from allen_bot.menu import KIND, STAND, stuck
+                goal_in = goal_logp, walk_advantage(torch.from_numpy(roll["walk"]).to(device), torch.from_numpy(roll["end"] | roll["died"]).to(device), slid=torch.from_numpy(np.stack([stuck(roll["obs"][t]) for t in range(T)]) & (KIND[roll["act"][..., 0]] == STAND)).to(device) if args.stick_lock else None), args.goal_pay, args.goal_ent / max(args.ent, 1e-9)
             policy.train()
             upd_stats = ppo_update(
                 policy,
@@ -1190,6 +1195,8 @@ def main() -> None:
                 "time": time.time() - t0,
                 **{f"loss/{k}": v for k, v in upd_stats.items()},
             }
+            if args.menu:  # D179: share of the decisions in which he could choose at all
+                rec["menu/one"] = float((np.isin(roll["act"][..., 0], [16]) & roll["mask"]).sum() / max(roll["mask"].sum(), 1))
             if args.goals:  # D177: where he wants to go (share of the time), how often he changes his mind, and does he go there
                 _g, _m = roll["act"][..., 1], roll["mask"] & (roll["obs"][:T, :, -GOAL_W + CHOOSE] < 0.5)
                 rec["goal/share"] = [round(float((_g[roll["mask"]] == g).mean()), 3) for g in range(N_GOALS)]

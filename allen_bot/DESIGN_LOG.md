@@ -2915,3 +2915,16 @@ His next slash or dash the main net knows better (it was read on that very enemy
 **In the main net** (`--seer FILE`): it sits inside the actor as fixed numbers, so every checkpoint and the match bot carry it; its answers join the trunk's inputs. Match bot = training on 3,770 decisions; flag off = same weights; no slower.
 **Doubt, written down before:** asking the main net the same possession questions (D161) made it no stronger. Being told is not the same as being asked, but it may turn out not to matter.
 **Test:** SE_s4 to s6 = FS + `--seer`, 20M (`seq.sh`). **Bar:** ahead of FS in at least 2 of 3 and by .02 on average. Also looked at: its practice wins at 5M against FS's, since a head start is the point.
+
+## D179 (2026-12-27): why he does not follow the auto router: most of his walks do nothing (Allen: "surely there's something we're doing wrong here")
+**First idea, thrown out:** a direct line from the target's direction to the walk outputs. Allen: a hack; find the cause.
+**It is not the inputs or the shape of the net:** told the right answer, the same net learns to point at the target (cosine .70 after 100 updates, .93 after 800, on new matches).
+**The cause:** in the game he can neither walk nor turn from a dash until the next one is ready (`dash_cd`, .55 s), in the first part of a slash, and while stunned (`can_walk`). Our menu still offered 16 walks then.
+Same moment replayed with the stick in four directions: no difference in 55% of all decisions for FS_s4 against Juker, 88% for KC_s6 against Mick, 89% for EV3_s4 against KC_s5 (with one move in ten random; `truth.py`).
+So most walks were graded for whatever the last dash was doing: noise. And the dash, which does decide where he goes, got only half the credit for each decision of its slide.
+**Checked** (EV3_s4, random directions, against Juker / Mick): a dash aimed at the target gets him 1.2 / 1.5 closer over 8 decisions; a walk with a dead stick 0.00 / 0.00 (+-.025); a walk with a live one also nothing (+-.1), because the next dash follows at once.
+**Change** (`--stick-lock`): 1. no walks on the menu while the stick is dead (`menu.stuck`; right in 99% of the cases it names, finds 90%); standing stays, so waiting is one choice, not 17. 2. The navigator's pay during the slide goes in full to the move before it (`walk_advantage(slid=)`).
+Flag off = same weights. Match bot = training on 3,651 decisions, and the test now also compares which moves are on offer.
+**Chance plays a big part:** EV3_s5, without the change, dashes less and does follow with the stick (cosine .70, EV3_s4 .01).
+**Test:** ST_s4, ST_s5 = EV3 + `--stick-lock`, 2M. **Bar:** `goaluse.py`, now own choices .03 over random and over always the enemy, goes there above .15; and both seeds must follow (dashes and live walks against the target), since one of two did without it.
+**Why it may matter beyond the navigator:** FS itself chooses among dead walks 19 to 40% of the time, KC 97%. If ST holds up: FS + `--stick-lock`, 20M, three seeds.

@@ -19,12 +19,12 @@ import os
 
 import numpy as np
 
-from allen_bot.features import DISC_FEAT_DIM, DISC_SLICE_START, OPP_SLICE_START, SELF_RAW_W, PATH_START, TOTAL_FEAT_DIM_PATH
+from allen_bot.features import DASH_CD_S, DISC_FEAT_DIM, DISC_SLICE_START, OPP_SLICE_START, SELF_RAW_W, PATH_START, SLASH_CD_S, TOTAL_FEAT_DIM_PATH
 
 THROW_AIMS = [0.0] + [s * a for a in (0.07, 0.14, 0.25, 0.39, 0.79, 1.18, 1.57, 2.36) for s in (1, -1)] + [np.pi]
 MOVES = ([("walk", i * np.pi / 8) for i in range(16)] + [("stand", 0.0)] + [("dash", i * np.pi / 4) for i in range(8)]
          + [("slash", i * np.pi / 4) for i in range(8)] + [("throw", a) for a in THROW_AIMS] + [("charge", 0.0), ("recall", 0.0)])
-N_MOVES = len(MOVES)
+N_MOVES = len(MOVES); STAND_I = 16
 MENU_NVEC = (N_MOVES, 1, 1, 1)  # the three other outputs stay, with nothing to choose, so the trainer needs no change
 KIND = np.array([("walk", "stand", "dash", "slash", "throw", "charge", "recall").index(k) for k, _ in MOVES])
 WALK, STAND, DASH, SLASH, THROW, CHARGE, RECALL = range(7)
@@ -38,8 +38,14 @@ NO_BLOCK = os.environ.get("ALLEN_MENU_OPEN") == "1"  # measurement only (D141): 
 REL_W = 12 + 4 * N_REL_DISC + 32
 
 
-def open_kinds(f) -> list:
-    """(B, inputs) -> 7 columns of bool: is this kind of move open now."""
+def stuck(f):
+    """(B, inputs) -> the stick does nothing for the whole of this decision (D179): from a dash until it is ready again, in the first part of a
+    slash and in a stun he can neither walk nor turn (Actor.canWalk, canRotate). Checked against the simulator, all four directions tried."""
+    return (f[:, _CD] * DASH_CD_S * 30.0 > 1.01) | (f[:, _CD + 1] * SLASH_CD_S * 30.0 > 8.01) | (f[:, 11] > 0.5)
+
+
+def open_kinds(f, lock: bool = False) -> list:
+    """(B, inputs) -> 7 columns of bool: is this kind of move open now. lock (D179): no walks while the stick does nothing."""
     on = lambda i: f[:, i] > 0.5
     armed, dashing, slashing, stun, fall, held, dead = on(6), on(9), on(10), on(11), on(12), on(_R), on(_R + 4)
     out = f[:, 0] != f[:, 0]  # False: is a disc of ours lying or flying somewhere
@@ -55,7 +61,7 @@ def open_kinds(f) -> list:
     dash = (f[:, _CD] < READY) & ~dashing & ~slashing & ~stun
     slash = calm & ~slashing & ~stun & ~fall & ~busy
     recall = out & ~armed & ~dashing & ~slashing & ~stun & ~fall & ~dead
-    return [~busy, ~busy, dash, slash, throw | busy, throw | busy, recall]
+    return [~busy & ~stuck(f) if lock else ~busy, ~busy, dash, slash, throw | busy, throw | busy, recall]
 
 
 KEEP = 3.0  # sigmoid(3) = 95%
@@ -125,17 +131,17 @@ def rel_inputs(f):
     return torch.cat([torch.stack(cols, -1), ((1 - fr) * rays[r, i] + fr * rays[r, (i + 1) % 16]).reshape(B, 32)], -1)
 
 
-def block_np(logits: np.ndarray, f: np.ndarray) -> np.ndarray:
+def block_np(logits: np.ndarray, f: np.ndarray, lock: bool = False) -> np.ndarray:
     if NO_BLOCK:
         return logits
-    return np.where(np.stack(open_kinds(f), -1)[:, KIND], logits, np.float32(-1e8))
+    return np.where(np.stack(open_kinds(f, lock), -1)[:, KIND], logits, np.float32(-1e8))
 
 
-def block(logits, f):
+def block(logits, f, lock: bool = False):
     if NO_BLOCK:
         return logits
     import torch
-    ok = torch.stack(open_kinds(f), -1)[:, torch.as_tensor(KIND, device=f.device)]
+    ok = torch.stack(open_kinds(f, lock), -1)[:, torch.as_tensor(KIND, device=f.device)]
     return logits.masked_fill(~ok, -1e8)
 
 

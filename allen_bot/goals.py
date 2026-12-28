@@ -165,11 +165,13 @@ def spread(logits, obs):
     return torch.distributions.Categorical(logits=logits - KEEP * g[:, 4 * N_GOALS:5 * N_GOALS]).entropy()
 
 
-def walk_advantage(pay, end, keep: float = 0.5):
-    """pay, end (T, B) torch: a move is judged by the pay of this decision and, half as much each, the next ones of the same round; mean 0."""
+def walk_advantage(pay, end, keep: float = 0.5, slid=None):
+    """pay, end (T, B) torch: a move is judged by the pay of this decision and, half as much each, the next ones of the same round; mean 0.
+    slid (T, B), D179: he could not steer in this decision, so its pay belongs in full to the move before (a dash is judged by where it ends)."""
     import torch
     out, x = torch.zeros_like(pay), torch.zeros_like(pay[0])
     for t in reversed(range(len(pay))):
-        x = pay[t] + keep * x * (~end[t]).float()
+        k = keep if slid is None or t + 1 == len(pay) else torch.where(slid[t + 1], 1.0, keep)
+        x = pay[t] + k * x * (~end[t]).float()
         out[t] = x
     return out - out.mean()

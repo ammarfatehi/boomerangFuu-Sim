@@ -122,7 +122,7 @@ def test_workers_carry_the_memory_and_drop_it_between_rounds():
         env.close()
 
 
-@pytest.mark.parametrize("what,kw", [("now", dict(lstm=48)), ("dash", dict(lstm=48, dash=True)), ("goals", dict(lstm=48, goals=True)), ("both", dict(lstm=48, dash=True, goals=True)),
+@pytest.mark.parametrize("what,kw", [("now", dict(lstm=48)), ("dash", dict(lstm=48, dash=True)), ("goals", dict(lstm=48, goals=True)), ("lock", dict(lstm=48, lock=True)), ("both", dict(lstm=48, dash=True, goals=True)),
                                      ("seer", dict(lstm=48, seer=64)), ("all", dict(lstm=48, dash=True, goals=True, seer=64)), ("big", dict(hidden=1024, emb=128, self_w=256, depth=3, norm=True, lstm=512))])
 def test_the_match_bot_remembers_the_same(monkeypatch, what, kw):  # D175, D176
     monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
@@ -153,6 +153,7 @@ def test_the_match_bot_remembers_the_same(monkeypatch, what, kw):  # D175, D176
                 bots[e].observe_map(_map_state(env, e, dyn))
                 mine = bots[e].logits(env.raw277[e, 0])
                 d = np.abs(mine[0] - L[e].numpy())
+                bad += bool(((mine[0] > -1e6) != (L[e].numpy() > -1e6)).any())  # the same moves on offer
                 if p.goals:  # D177: the same choice of places, and he goes on to the same one
                     bad += bool(np.abs(mine[1] - G[e].numpy())[G[e].numpy() > -1e6].max() > 2e-2 or ((mine[1] > -1e6) != (G[e].numpy() > -1e6)).any())
                     bots[e]._goals.choose(np.array([int(G[e].argmax())]))

@@ -217,3 +217,23 @@ def test_charge_floor_only_touches_the_start(monkeypatch):
     net.set_options(press_min=.005)
     for pays in (1., -1.):
         g, = torch.autograd.grad(-(pays * torch.log_softmax(net.actor_logits(x[start])[0], -1)[:, M.CHARGE_I]).mean(), net.actor_heads[0].bias); assert (g[M.CHARGE_I] < 0) == (pays > 0)
+
+
+def test_the_stick_does_nothing_when_it_is_said_to():
+    """D179: the same moment played with the stick in four directions: where stuck() says so he ends up the same, and it finds nearly all such moments."""
+    e = _env(24, 5, true_inputs=True); g = np.random.default_rng(1); said, dead = [], []
+    for t in range(260):
+        f = np.array(e.learner_obs()); ok = np.stack(M.open_kinds(f), -1)[:, M.KIND]; a = np.zeros((24, 4), np.int64)
+        a[:, 0] = np.where(g.random(24) < .8, g.integers(0, 16, 24), (g.random((24, M.N_MOVES)) * ok * np.isin(M.KIND, [M.DASH, M.SLASH])).argmax(1)); a[:, 0] = np.where(ok[np.arange(24), a[:, 0]], a[:, 0], M.STAND_I)
+        if t % 3 == 0:
+            S, R = e.vec.save_states(), []
+            for th in np.arange(4) * np.pi / 2:
+                b = np.zeros((24, 6, 5), np.float32); b[:, 0, 0], b[:, 0, 1] = np.cos(th), np.sin(th)
+                for _ in range(2): e.vec.step(b)
+                R.append(np.asarray(e.vec.get_observations())[:, 0, :14].copy())
+                for i in range(24): e.vec.load_state(i, S, i)
+            live = e.alive[:, 0]; said.append(np.asarray(M.stuck(f))[live]); dead.append((np.abs(np.stack(R[1:]) - R[0]).max((0, 2)) < 1e-6)[live])
+        e.step(a)
+    said, dead = np.concatenate(said), np.concatenate(dead); print("dead %.2f, said %.2f, right when said %.3f, found %.3f" % (dead.mean(), said.mean(), dead[said].mean(), said[dead].mean()))
+    assert said.sum() > 300 and dead[said].mean() > .93 and said[dead].mean() > .85
+

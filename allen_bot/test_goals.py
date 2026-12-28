@@ -99,3 +99,8 @@ def test_widths():
     from allen_bot.features import TOTAL_FEAT_DIM_PATH as P
     from allen_bot.memory import split_memory
     for x in (0, DASH_W, GOAL_W, DASH_W + GOAL_W): assert split_rec(split_memory(P + REC_W + x)[0]) == (P, True)
+
+
+def test_a_dash_is_judged_by_where_it_ends():
+    pay = torch.tensor([[0.], [1.], [1.], [1.], [0.]]); end = torch.zeros(5, 1, dtype=torch.bool); slid = torch.tensor([[0], [1], [1], [1], [0]]).bool()
+    a, b = G.walk_advantage(pay, end), G.walk_advantage(pay, end, slid=slid); assert abs(float((b - b[-1])[0]) - 3) < 1e-6 and float((a - a[-1])[0]) < 1

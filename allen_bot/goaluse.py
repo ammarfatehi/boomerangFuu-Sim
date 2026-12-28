@@ -2,7 +2,8 @@
 
   python -m allen_bot.goaluse NET.pt ROUNDS OPP...      prints wins, how he spends his choices and whether he goes there; last line PASS or FAIL
   EACH=1 python -m allen_bot.goaluse NET.pt ROUNDS OPP...   wins when he is always sent to one place, and how well he follows there
-PASS: his own choices win at least .03 more than random ones on average over the opponents, and he does walk where he said (pay above .15)."""
+PASS: his own choices win at least .03 more than random ones and than always the enemy, on average over the opponents, and he does walk where he said
+(pay above .15). Random alone is not enough: a net that obeys more loses more when sent to random places."""
 from __future__ import annotations
 
 import os
@@ -43,11 +44,11 @@ def each(net, rounds, opps):
 
 
 def main(net, rounds, opps):
-    torch.set_num_threads(1); D, P = [], []
+    torch.set_num_threads(1); D, E, P = [], [], []
     for o in opps:
-        r = {"own": play(net, o, "own", rounds)}; r |= {h: play(net, o, h, rounds, rate=r["own"][3]) for h in ("random", "enemy")}; w = {h: v[0].mean() for h, v in r.items()}; D.append(w["own"] - w["random"]); P.append(r["own"][1])
+        r = {"own": play(net, o, "own", rounds)}; r |= {h: play(net, o, h, rounds, rate=r["own"][3]) for h in ("random", "enemy")}; w = {h: v[0].mean() for h, v in r.items()}; D.append(w["own"] - w["random"]); E.append(w["own"] - w["enemy"]); P.append(r["own"][1])
         print(f"{o[-30:]}: wins own {w['own']:.3f}, random {w['random']:.3f}, always the enemy {w['enemy']:.3f} (+-{1.96 * .5 / len(r['own'][0]) ** .5:.3f}) | goes there {r['own'][1]:.2f} | changes his mind every {1 / 30 / max(r['own'][3], 1e-4):.1f} s | " + ", ".join(f"{g} {x:.0%}" for g, x in zip(GOALS, r["own"][2])), flush=True)
-    print(f"{'PASS' if np.mean(D) >= .03 and np.mean(P) > .15 else 'FAIL'}: own choices {np.mean(D):+.3f} over random ones, goes there {np.mean(P):.2f}")
+    print(f"{'PASS' if min(np.mean(D), np.mean(E)) >= .03 and np.mean(P) > .15 else 'FAIL'}: own choices {np.mean(D):+.3f} over random ones, {np.mean(E):+.3f} over always the enemy, goes there {np.mean(P):.2f}")
 
 
 if __name__ == "__main__":
