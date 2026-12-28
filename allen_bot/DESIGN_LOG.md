@@ -3033,3 +3033,14 @@ Goes there .21 (bar .15: passes). Own choices against random ones / always the e
 
 ### D185, second try-out: r2ORB_s4 (own net with memory), 3M
 Own / random / always the enemy: Mick .644 / .537 / .464, Juker .247 / .275 / .420 (+-.039). Mean +.039 over random, +.003 over always the enemy, goes there .17: bar missed. It spends 45% on "cover": right against Mick, wrong against Juker, who walks up and slashes. The one without memory went to the enemy and the center. One seed each.
+
+### D185, third try-out: the router inside the main net passes, its own net does not (3M, one seed each)
+| | own over random | own over always the enemy | goes there | wins with own choices, Mick / Juker |
+|---|---|---|---|---|
+| ORA own net | +.034 | -.045 | .21 | .51 / .39 |
+| ORB own net, memory | +.039 | +.003 | .17 | .64 / .25 |
+| **ORC inside the main net** | **+.147** | **+.066** | .20 | .66 / .38 |
+**What the logs show:** the own nets hardly move: spread of the choice stays at 2.2 of 2.56 from start to end, .001 to .003 (KL) per lesson although the learning rate sits at its ceiling.
+**ANALYSIS (medium):** inside the main net the choice reads what the moves have already taught the trunk to see; on its own it has to learn to see from "won or lost some seconds later", which every move in between disturbs. A longer look (lambda .99 against .95) makes that signal noisier still.
+**Way out, before any new run:** D186's trick for places. From the same moment go to each place for 1 s, same dice, and let the judge say where he ends up better: a direct comparison instead of a faint hint, and it can be learned off-policy and from several main nets (rows 3 and 13).
+**Check first** (`PLACES=1 rewind.py check`): ORC_s4 against Mick, Juker, KC_s5, 3 x 64 random moments, all places, rated after 1, 2, 3 s; own play and the best place are played out 8 times with fresh dice. **Bar, before the result:** where the best place promises .1 more than his own play it really wins .05 more, 95% interval above 0, and not negative over all moments. If it fails, places decide little for a net that follows only .20, and following comes first.
