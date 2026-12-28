@@ -3287,3 +3287,11 @@ Seed 4, 3M, 1,280 rounds a bot (Ammar, Chiraag, Self-play A): RT .427 .262 .301;
 **ANALYSIS (medium), why:** the pay for getting closer to the place is .25 on every decision to the end of the run, while the recipe's own walking pay (`w_nav`) fades to a tenth by .9M. It is small beside the advantage (about .15 against 1) but has no luck in it, so it adds up over thousands of decisions where the advantage averages out: it settles the move for good, and dash, slash and throw earn no such pay. Fits D177: four times the pay won .41 instead of .54.
 **Test, RF:** RT with that pay fading like `w_nav` (`--goal-pay-fade`), nothing else. Seed 4, then 5 with PL_s5.
 **Bar, before the result:** the reason holds if variety comes back to .2 or more and the exam gains .05 or more over RT. RF goes on to full length only if it is ahead of PL by .02 in both seeds. If variety comes back and the exam does not: the reason is another one (first suspect: he is sent away from the fight and learns too little of it).
+
+### D192, after five runs: hold looks good, two-step alone does not (first pair complete, TS has two seeds)
+| seed 4 | exam | Self-play A | throws / recalls a minute against it |
+|---|---|---|---|
+| K2 (control, D170 fix) | .665 | .51 | 2.7 / 4.0 |
+| TS (kind first, then direction) | .622 (s5: .641) | .39 | 1.7 / .1 |
+| **TH (two-step + keep-or-stop)** | **.699** | .52 | 3.0 / 4.6 |
+One seed: TH +.034 over K2 and +.077 over TS. The bars need all three seeds.
