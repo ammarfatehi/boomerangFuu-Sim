@@ -3084,3 +3084,6 @@ Its training already makes it guess the same things (`--foresee`), so the answer
 ### D186, second trial (written before it runs)
 Smoke run: `log` at weight 1 pushes the net 9 to 45 (gradient norm) where PPO pushes .3 to .65: with the clip at .5 hardly any PPO would have been left. Weight **.015**: about half of PPO's push. Both are logged every update now (`loss/push_ppo`, `loss/push_rewind`). ANALYSIS: the first trial at weight 1 may have had the same trouble next to its luck; not measured there.
 CR2_s1, s5, s6 as before, but 4.5M, so the checkpoints match CO's. **Bar:** at equal time (CR2 at 3M against CO at 4.5M) and at equal steps, scored by averages of checkpoints if those prove steadier (being checked): ahead by .02 on the mean and in 2 of 3 at equal time.
+
+### D187, added before the data (Allen: "so far the data points to training a separate net as unhelpful?")
+Three separate nets so far, none helped: the move rater (D183, exam -.06), the prediction net into the main net (D178, .608 against .616), the router on its own (D185, one seed of 3M). So the rated places must not only be given to a separate router: the **same lessons also go to a router head on the main net's own hidden layer**, tested on the same held-out moments. If the head is as good or better, the separate net is dropped and the router stays inside.
