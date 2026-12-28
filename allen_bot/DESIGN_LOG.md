@@ -3240,3 +3240,18 @@ Always the enemy: -.005. The best place on average: -.003.
 - **Our newest nets cannot finish rounds against each other:** LK_s6 against itself, 48 games of 43 s: 7 rounds ended, disc in hand 95% of the time, **both stunned 58% of the time**; FS_s5 against itself 15 rounds, 56%. (D157: older nets, 39 crashes a round.) They dash into each other until the zone closes.
 - No self-play run: D142 (past versions half of the time) gave +.004 on the exam and got better only against its own kind. That was the menu net without memory; not repeated on today's recipe.
 - What is left for row 68: nothing cheap. Imitating his style uses the exam anyway (honesty note, D157). Better: let the net see that a place away from the enemy is worth more at that moment, which is what the auto router learned (D187).
+
+### D187, real rounds: the auto router taught by rated places wins more rounds in practice. Passed there; exam still open
+r2ORC_s4 (3M net, places by its own head) with its own choice, or with the taught router (`inside_1.pt`) choosing (`routerplay.py`). First set, 1,280 rounds a cell, seeds 41, 42: once a second -.004, its own net once a second -.035, **three times a second +.043 +- .017**. Best of three ways, so again on fresh rounds (seeds 51, 52):
+| who chooses, how often | Mick | Juker | KC_s6 | FS_s5 | mean | over own |
+|---|---|---|---|---|---|---|
+| own head | .616 | .405 | .277 | .092 | .348 | |
+| router, 3 a second | .704 | .347 | .374 | .151 | .394 | **+.046 +- .017** |
+| router, 10 a second | .726 | .374 | .376 | .129 | .401 | +.054 +- .017 |
+| router, 30 a second (every decision) | .698 | .424 | .382 | .129 | .408 | **+.061 +- .017** |
+- Bar (+.02 on practice opponents, clear of 0): **passed twice.** Every decision is as good as any (Allen: "Why not just run the auto router every single frame?"); the three speeds do not differ for certain. Once a second is useless: the choice is out of date before he arrives.
+- KC_s6 and Juker and Mick gave lessons or tests in the recordings; FS_s5 too (test only). The rounds are new, the opponents are not.
+- **Exam, 3 a second, 640 rounds each:** Ammar .350 -> .361, Chiraag .185 -> .214, Self-play A .297 -> .283: +.009 +- .028, not shown. Again with every decision and 1,920 rounds each (`play4`): bar +.02 and clear of 0.
+- The net underneath is weak (.35 in practice, .28 in the exam). What the router is worth for a full net is not known.
+
+### D192, first pair of the smaller menu: behind (.622 against .665), two more pairs to come
