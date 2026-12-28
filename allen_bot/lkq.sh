@@ -16,7 +16,7 @@ if [ -n "${1:-}" ]; then
   [ -f "$2" ] || { echo "gave up waiting for $2"; exit 1; }
   (cd "$(dirname "$2")/../../.." && score "$2" "nets/$(basename "$(dirname "$2")").npz" "$3")
 fi
-for s in ${SEEDS:-4 5 6}; do for k in LK GL; do
+for s in ${SEEDS:-4 5 6}; do for k in ${KINDS:-LK GL}; do
   n=${TAG:-}${k}_s$s; [ $k = GL ] && MORE="--goals" NV=0 || MORE="" NV=0.1
   [ -f runs/xs/$n/final.pt ] || WORKERS=6 ENVS=384 NAV=$NV SKIP_EVAL=1 PREFLIGHT=stop ENT=0.003 ARENAS=rooms,maze,enclosed,square,temple,pinball \
    POOL="mickbot juker $X/runs/xs/ns_s2/final.pt $X/runs/xs/hot_s1/final.pt $X/runs/xs/mid_s1/final.pt $X/ckpt/d73.pt aimbot:1.0" POOLW="--pool-weights 2 2 0.5 0.5 0.5 2 2" \
