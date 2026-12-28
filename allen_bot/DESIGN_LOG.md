@@ -3028,3 +3028,8 @@ Goes there .21 (bar .15: passes). Own choices against random ones / always the e
 - **The bar was no good either.** The six old nets at 5M: the first three score .587, .494, .420. With a spread of .08 three runs against six show nothing below .11.
 - **New trial:** finished nets go on, so both arms start from the same net. FS_s1, s5, s6 (dead moves off the menu; not s4, on which the ratings were checked) for 3M with `--rewind 16` (CR) and 4.5M without (CO, about equal time); CO's checkpoint at 3M gives equal steps. Same seed and opponents, no pay for closing in.
 - **Bar, before the result:** exam, 480 rounds per opponent: CR ahead of CO by .02 on average and in at least 2 of 3, and not below CO at 3M. Then it joins the recipe for a run from scratch. The exam's own error is about .018 per pair, .011 for three; what training adds to that is unknown until the pairs are in: if they differ by more than .03 from each other, two more nets (s2, s3) before any verdict.
+
+### D179, second score: LK_s5 (dead walks off the menu) .626 (.88 / .58 / .42). With LK_s4 .615: mean .620 against the recipe's .616. No harm, no clear gain so far; s6 to come.
+
+### D185, second try-out: r2ORB_s4 (own net with memory), 3M
+Own / random / always the enemy: Mick .644 / .537 / .464, Juker .247 / .275 / .420 (+-.039). Mean +.039 over random, +.003 over always the enemy, goes there .17: bar missed. It spends 45% on "cover": right against Mick, wrong against Juker, who walks up and slashes. The one without memory went to the enemy and the center. One seed each.

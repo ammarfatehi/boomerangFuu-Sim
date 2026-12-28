@@ -27,7 +27,7 @@ Read up to: 2026-12-28T05:02
 | 14 | Where would a dash end, asked before dashing | running | D175 | DI_s5, DI_s6; first run .600 is a normal score |
 | 15 | Teach pushing the enemy into water and not being pushed | open | D174 | input "who falls if we clash" is in row 14; then the places "water behind him / not behind me" in row 5 |
 | 16 | Much bigger net, distil later | running | D176 | BG_s4 waits until the others are done, then s5, s6 |
-| 17 | Walks that do nothing taken off the menu | running | D179 | LK_s4 .615, a normal score; LK_s5, s6 |
+| 17 | Walks that do nothing taken off the menu | running | D179 | LK_s4 .615, LK_s5 .626: normal scores; LK_s6 |
 | 18 | LSTM | in | D159 | |
 | 19 | Guess the next half second, during training only | in | D159 | |
 | 20 | Whole moves instead of buttons | in | D140 | |
