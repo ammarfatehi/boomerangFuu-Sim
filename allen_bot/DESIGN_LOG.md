@@ -3303,4 +3303,4 @@ Watched (`lockshare.py`, 48 games of 17 s): RT_s4 and r2ORC_s4 press a walking m
 **Fixed:** average instead of sum, times two, so that a steady walk gets what it got before; a dash that gains as much per decision gets the same, a slash less. Test: `test_no_move_is_paid_for_the_time_it_locks_him`.
 **Test, RC:** RT with the fix, 3M, seed 4, then PL_s5 and RC_s5. RF (fading as well) only if RC shows variety but stays behind PL.
 **Bar, before the result:** the cause holds if he is locked no more than PL_s4 + 10 points and the exam gains .05 or more over RT (.330). RC goes on to full length if it is ahead of PL by .02 in both seeds.
-**Missed by:** no check looked at what a net with places does with its time. `goaluse.py` asked where he goes, never how. The preflight gets a line for it.
+**Missed by:** no check looked at what a net with places does with its time. `goaluse.py` asked where he goes, never how. The preflight has it now (`locked_share`, at 1M, stops above 75%): RT_s4 .89, PL_s4 .35, TH_s4 .24, K2_s4 .62 (a good net, .17 at the end, so 60% would have been too strict).

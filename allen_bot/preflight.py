@@ -9,6 +9,7 @@
       4. every new input has a use check (GROUPS), so step "watch" can see whether the net takes it up
   python -m allen_bot.preflight watch OUT --pid TRAINER [--mode stop|warn]
       1. at 1M steps: blank each new input; stop if the net's choices do not change
+         and with --menu: he is not locked by his own dashes and slashes most of the time (D195)
       2. win rate over the pool against the run's own best 1M: warn at -.04, stop at -.05 twice in a row (from 5M on)
       3. a loss that is not a number: stop
   python -m allen_bot.preflight backtest [RUN ..]     what rule 2 would have done to past runs
@@ -177,6 +178,16 @@ def input_use(net: str, flag: str, opp: str = "mickbot", N: int = 48, steps: int
 
     _play(env, p, steps, each)
     return float(np.concatenate(tv).mean())
+
+
+def locked_share(net: str, opp: str = "mickbot", N: int = 48, steps: int = 300) -> float:
+    """D195: share of the decisions in which his own dash or slash has locked the stick. A wrong walking pay made it .80 and nobody looked."""
+    import torch
+    from allen_bot.menu import stuck
+    torch.set_num_threads(1); torch.manual_seed(3); torch.distributions.Distribution.set_default_validate_args(False)
+    env, p = _duel(net, opp, N); S = []
+    _play(env, p, steps, lambda t, o, P, run: S.append(stuck(o.numpy())[env.alive[:, 0].astype(bool)]))
+    return float(np.concatenate(S).mean())
 
 
 # --- the win rate against the run's own best
@@ -384,6 +395,12 @@ def watch(out: Path, pid: int, mode: str, every: float) -> int:
                     if u >= USE_MIN:
                         say("ok   " + t)
                     elif act(t + ": the net ignores this input"):
+                        return 1
+                if a.get("menu"):
+                    u = locked_share(str(ck)); t = f"locked by his own dashes and slashes in {u:.0%} of the decisions at {USE_AT // 1_000_000}M (at most {LOCK_MAX:.0%})"
+                    if u <= LOCK_MAX:
+                        say("ok   " + t)
+                    elif act(t + ": something pays him for dashing or slashing at nothing"):
                         return 1
             win = by_million(recs, fixed_weights(a))
             for i in range(done_m, len(win)):
