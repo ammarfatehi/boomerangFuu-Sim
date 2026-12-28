@@ -3017,3 +3017,8 @@ Still open in SPEC_AUTOROUTER.md: row 19, practising the router with several mai
 **Built** (`--rewind N`, `rewind.py`, `test_rewind.py`): after every N rollouts the workers rate 8 tries for each of the 384 games; the last 8 such batches stay in use, 64 moments per learning step. Tests: the real games are the same to the last number with and without it; the memory and the inputs are those of that moment; the pull ends at old odds x exp(rating / .25) and leaves untried moves alone. One rewind takes 16 s on the busy Mac, eight rollouts' worth.
 **Trial:** RW_s4 to s6 = the recipe (FS) + `--rewind 16`, on the 20M schedule but ended at 5M (`--stop-at`). Control: the 5M and 8M checkpoints of FS_s1 to s6 (8M: about the same training time). All sit the exam, 480 rounds each.
 **Bar, before the result:** the mean of the three is .03 above the six at 5M and not below the six at 8M. Then all three go on to 20M. Otherwise: look at `rewind/over_even` and `rewind/best_left` (does he choose better on moments nobody has learned from yet?) and find out why before any other try.
+
+### D178, second score: SE_s5 (told by the prediction net) .603, after SE_s4 .604; the recipe's mean is .616. Two normal scores; s6 to come.
+
+### D185, first try-out: r2ORA_s4 (own net, no memory), 3M
+Goes there .21 (bar .15: passes). Own choices against random ones / always the enemy: Mick .508 / .508 / .484, Juker .386 / .319 / .500 (+-.039). Mean +.034 over random, -.045 over always the enemy: the bar is missed. Against Juker walking at him is still better than anything the router says. ORB and ORC decide whether that is the router's own net or simply 3M.
