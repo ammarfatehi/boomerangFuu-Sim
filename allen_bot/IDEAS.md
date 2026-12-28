@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-28T08:50
+Read up to: 2026-12-28T09:20
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -34,7 +34,7 @@ Read up to: 2026-12-28T08:50
 | 21 | Fixed inputs (owner of a boomerang, cooldowns, recalling) | in | D148 | |
 | 22 | Judge net sees hidden information | in | D32 | |
 | 23 | Judge net learns from saved matches | open | D178 | D32 kept a judge between runs, today every run starts a new one: test one taught on the saved matches |
-| 24 | Practise against Mick, Juker, aimed thrower, older nets, more time on the hard ones | in | D111 | nobody in it throws and calls back; next: a bot of our own that does (D188) |
+| 24 | Practise against Mick, Juker, aimed thrower, older nets, more time on the hard ones | in | D111 | nobody in it throws and calls back; a bot that does was tried three times on older nets, no gain (D124 to D129) |
 | 25 | Save all matches for later learning | in | D178 | was a switch only seq.sh turned on; on by itself since Dec 28 (16 of the 384 matches of every run, 1 GB per 20M). Not in the older code of the big-net runs (bfu-dq) |
 | 26 | Practise for 1v1 half of the time, 3-4 players 30%, 6 players 20% | open | D83 | every run since the tournament is 1v1 only, and it shows (D188): with 6 players our nets win .08 of the rounds, an even share is .17. Allen, Dec 28: "1v1 first", so this waits until 1v1 is good enough. Then: finished nets go on with this mix, against the same nets going on in 1v1; scored by `ffaexam.py` and the 1v1 exam |
 | 27 | Death costs by number of players | open | D114 | with row 26 |
@@ -60,7 +60,7 @@ Read up to: 2026-12-28T08:50
 | 47 | Q-learning | open | D116 | never run; the move rater (row 12) is the cheap form of it |
 | 48 | Charge half, charge full | out | D170 | |
 | 49 | Recall for a while, "keep holding or stop" | out | D168 | .628 against .616; worth another look with more varied opponents |
-| 50 | Recall when the enemy is in between, or both are far away | open | D167 | right in about 1 of 8 moments, he picks it in 1%; see whether row 12 brings it |
+| 50 | Recall when the enemy is in between, or both are far away | open | D167 | right in about 1 of 8 moments, he picks it in 1%; see whether row 12 brings it. D189: he never picks it, and the rewinder lets go too early to see it: hold it until the disc is back, up to 1.5 s |
 | 51 | 6% of possible recalls are blocked by the menu | open | D166 | find the cause |
 | 52 | Unarmed: go to the boomerang | open | D166 | is a place of the auto router (row 1) |
 | 53 | Shots off a wall, finer aim, where a throw would pass | out | D110 | aim is not what we lack |
