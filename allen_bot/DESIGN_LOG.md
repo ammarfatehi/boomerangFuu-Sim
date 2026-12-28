@@ -3123,3 +3123,13 @@ Not worse on the mean, so trials are scored by averages from now on, always both
 
 ### D178, saving play is on by itself now (Allen: "so we're recording all the games right?")
 It was not: `--save-play` was a switch and only `seq.sh` (SE runs) turned it on, so LK, CO, CR and the router try-outs kept nothing. Now every duel run keeps 16 of its 384 matches in `~/bfu-play/train`, the end of the run too, and prints when it cannot. Kept so far: 1.5 GB played by saved nets, 1.4 GB from SE_s4 to s6.
+
+## D188 (2026-12-28): what we missed (Allen: "anything else we missed", "whats our performance in 1v1 and in ffa")
+**1. Free for all.** Every run since the tournament practises 1v1 and no exam looked at more players. `ffaexam.py`, 240 rounds, event maps, share of rounds won (+- .05):
+| | even share | CO_s1 averaged | FS_s1 averaged | Mick in our place |
+|---|---|---|---|---|
+| 4 players (Ammar, Chiraag, Self-play A) | .25 | .19 | .24 | .24 |
+| 6 players (and Mick, Juker) | .17 | **.09** | **.08** | .23 |
+Kills a round with 6: ours .31 and .42, the fewest of all six; Chiraag 1.19 and 1.25, Mick 1.20 and 1.16. We die by slash (70% of the deaths or more), not by disc as in duels. The duel exam (.651, .604) says nothing about this. In matches with more than two players the points are kills.
+**2. No practice bot throws and calls back.** Self-play A: 36 throws a minute, recalls 27% of the time, never slashes; nine of ten of our deaths against it are its disc (D157). Practice: aimbot 37 throws but 0% recalls, everyone else 0 to 1% recalls. We win .92 to .96 in practice, .41 to .46 there. Tried before on older nets and out: strong fixed nets (D131), past selves (D142), the league (D156), the combo bots (D157). Not tried: a thrower that recalls. It must be a bot of our own, not a copy of theirs.
+**3. "in" was not always in:** saving matches (D178). All other `in` rows were checked against the arguments of LK_s6 and CR2_s5: on.
