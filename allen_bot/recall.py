@@ -49,6 +49,8 @@ def pull(t: np.ndarray) -> np.ndarray:
 
 
 class RecallTracker:
+    fast = None  # training: the same in Rust (fastinputs.py)
+
     def __init__(self, n: int, dt: float) -> None:
         self.M, self.dt = int(n), float(dt)
         self.t_held = np.zeros(self.M, np.float32)
@@ -71,6 +73,8 @@ class RecallTracker:
 
     def update(self, raw: np.ndarray, held: np.ndarray, wh: np.ndarray, alive: np.ndarray | None = None, fix=None) -> np.ndarray:
         """Once per decision: raw obs (M, 269), was the button held during the last decision (M,), arena size (M, 2)."""
+        if self.fast is not None:
+            return self.fast.update(raw, held, wh, alive)
         M, dt = self.M, self.dt
         live = np.ones(M, bool) if alive is None else np.asarray(alive, bool)
         held = np.asarray(held, bool) & live

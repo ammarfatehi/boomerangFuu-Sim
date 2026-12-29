@@ -15,6 +15,7 @@ import copy
 import numpy as np
 import torch
 
+from allen_bot import fastinputs
 from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor
 from allen_bot.memory import split_memory
@@ -246,6 +247,7 @@ class SnapshotPool:
         if self.fe is None or self.fe.M != N * K:
             self.fe = FeatureExtractor(num_agents=N * K, frame_skip=env.frame_skip,
                                        oob=bool(env.fe is not None and env.fe.oob))
+            fastinputs.attach(self.fe, walls=env.arena_walls)
             self._pending = set(range(N))
         reset = np.zeros((N, K), dtype=bool)
         for e in self._pending:
@@ -283,7 +285,7 @@ class SnapshotPool:
         base = feat.shape[1]
         if any(getattr(n, "obs_dim", base) > base for n in self.nets):  # D142
             if self.rec is None or self.rec.M != N * K:
-                self.rec, self.held = RecallTracker(N * K, env.frame_skip / 60.0), np.zeros(N * K, bool)
+                self.rec, self.held = fastinputs.attach_recall(RecallTracker(N * K, env.frame_skip / 60.0)), np.zeros(N * K, bool)
             self.rec.reset(reset.reshape(-1))
             self.held[reset.reshape(-1)] = False
             feat = np.concatenate([feat, self.rec.update(raw, self.held, env.arena_wh[ai], snap.reshape(-1))], -1)
@@ -336,6 +338,7 @@ class SnapshotPool:
             from allen_bot.fastpath import attach
             self.live_map = attach(LiveMap(env.arena_infos, M))
             self.rec_t = RecallTracker(M, env.frame_skip / 60.0)
+            fastinputs.attach(self.fe_t, self.rec_t, self.live_map)
             reset = np.ones(M, bool)
         mw, _, pb = (np.repeat(np.asarray(x), K, axis=0) for x in env.vec.get_map_dynamic())
         self.rec_t.reset(reset)

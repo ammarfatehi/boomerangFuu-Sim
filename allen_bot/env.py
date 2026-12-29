@@ -212,6 +212,10 @@ class AllenVecEnv:
             self.obs_dim += REC_W
         elif throw_toggle:
             raise ValueError("throw_toggle needs recall_feats")
+        from allen_bot import fastinputs
+        fastinputs.attach(self.fe, self.rec if true_inputs else None, self.live, self.arena_walls)  # the inputs in Rust (ALLEN_FAST_INPUTS=0 -> numpy reference)
+        if self.rec is not None and not true_inputs:
+            fastinputs.attach_recall(self.rec)
         self.dash_ahead = bool(dash_ahead)
         if self.dash_ahead:
             if not (self.menu and true_inputs):

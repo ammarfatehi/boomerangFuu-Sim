@@ -19,6 +19,7 @@ TURN = np.arange(8) * np.pi / 4
 
 def catch_call(fe):
     """Keep what the feature maker hands to its dash player each look: it holds everything needed here."""
+    fe.fast = None  # the numpy inputs: the ones in Rust don't call this
     d = fe.fix.dashes; was = d.update; box = {}
     def update(*a): box["a"] = [np.array(x) if isinstance(x, np.ndarray) else x for x in a]; return was(*a)
     d.update = update; box["d"] = d; return box

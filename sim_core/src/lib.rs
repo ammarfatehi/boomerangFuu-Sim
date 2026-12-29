@@ -1,4 +1,5 @@
 mod allen_feat;
+mod allen_inputs;
 mod allen_mick;
 mod allen_net;
 mod allen_path;
@@ -2901,6 +2902,8 @@ fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VecSimCore>()?;
     m.add_class::<allen_feat::AllenFeat>()?;
     m.add_class::<allen_path::AllenPath>()?;
+    m.add_class::<allen_inputs::AllenInputs>()?;
+    m.add_class::<allen_inputs::AllenRecall>()?;
     m.add_class::<allen_net::AllenNet>()?;
     m.add_class::<allen_shots::AllenShots>()?;
     m.add_class::<allen_mick::AllenMick>()?;

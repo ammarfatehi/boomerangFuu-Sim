@@ -117,6 +117,7 @@ def oob_side_277(obs: np.ndarray) -> np.ndarray:
 
 class FeatureExtractor:
     """Stateful vectorized numpy feature extractor (M agents, works for M=1 in submission too)."""
+    fast = None  # training: the same in Rust (fastinputs.py)
 
     def __init__(self, num_agents: int = 1, frame_stack: int = FRAME_STACK, frame_skip: int = 2, oob: bool = False, fix: bool = False, ready: bool = False, kill: bool = False, fight: bool = False) -> None:
         if frame_stack != FRAME_STACK:
@@ -221,6 +222,8 @@ class FeatureExtractor:
         self.self_oob_dur[m] = OOB_DUR_S
         self.opp_oob_t[m] = 0.0
         self.opp_oob_dur[m] = OOB_DUR_S
+        if self.fast is not None:
+            self.fast.core.reset(m)
 
     def _kills(self, me, opp, dist, dirn, track, opp_alive, walls, me_world) -> None:
         """D151: kill_ticks (M,): how long the enemy who has least of it has to react to a slash now (18 = no kill); kill_now: the chance that .1 s is too late; kill_x: the rows it was worked out for, for the fit."""
@@ -360,6 +363,8 @@ class FeatureExtractor:
 
         if reset_mask is not None:
             self.reset_mask(reset_mask)
+        if self.fast is not None:
+            return self.fast.transform(self, np.ascontiguousarray(obs), arena_wh, alive_mask, arena_indices, arena_centers, oob_side, recall, held)
 
         alive = np.ones(M, dtype=bool) if alive_mask is None else np.asarray(alive_mask, dtype=bool)
         wh = np.asarray(arena_wh, dtype=np.float32).reshape(M, 2)

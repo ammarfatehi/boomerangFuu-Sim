@@ -32,6 +32,7 @@ def test_cosine_is_numpys():
 def test_every_call_of_real_play(monkeypatch, arenas, recall, seed):
     """Two players press at random in 48 games; every question the Rust code is asked is asked of numpy too."""
     monkeypatch.setenv("ALLEN_ARENAS", arenas)
+    monkeypatch.setenv("ALLEN_FAST_INPUTS", "0")  # with all inputs in Rust (fastinputs.py) these are not called from here
     from allen_bot.env import AllenVecEnv
     from allen_bot.menu import N_MOVES
     env = AllenVecEnv(num_envs=48, learner_seats=2, active_players=2, seed=seed, oob_feats=True, path_feats=True, grid_feats=True, recall_feats=True, menu=True, true_inputs=True, opp_mix=(1, 0, 0))
