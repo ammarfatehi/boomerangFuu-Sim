@@ -4144,3 +4144,17 @@ Allen (row 106): "some bots that will be a better playstyle on different maps [.
 The practice bots put the league nets in the same order as the exam does, so they can warn us without the field. The fix was chosen from the shares of time and the practice bots, not from the exam's numbers.
 **One thing the league did teach:** Self-play A, the thrower, .66 and .60 (controls .47 and .47); lost against Ammar .51 and .51 (.85, .75), against Chiraag .55 and .43 (.60, .59).
 **Tried beside it: the mean of the weights of CT_1 and LL_2** (both began as main0). Practice 88.7, outside 35.6: it plays like CT_1 and what the league taught is gone. Not a way out.
+**Result: the bars are met, half of the time for the practice bots is in** (`--pool-keep 7 0.5`; whole rounds, 144 a pair; the exam is written down, it is no bar):
+
+| nets | 4 practice | main0 | 15 members | 5 outside | exam (mean) |
+|---|---|---|---|---|---|
+| main0 | 85.1 | 50 | | | .626 |
+| no league: CT_1, CT_2 | 88.7, 89.4 | 58, 65 | 31.8, 30.8 | 33.5, 34.4 | .641, .605 (.623) |
+| league, 11% practice: LL_1, LL_2, LL_3 | 79.0, 74.5, 71.9 | 72, 77, 66 | 54.6, 62.5, 60.2 | 48.8, 61.1, 54.4 | .572, .515, .572 (.553) |
+| **league, 50% practice: KP_1, KP_2** | 88.4, 86.3 | 79, 66 | 56.3, 50.6 | 47.2, 50.0 | .649, .588 (.619) |
+
+- Against the bars: practice 87.4 (86.1 needed), members 53.5 (50), outside 48.6 (45).
+- What it does not show: that the league makes us better against strangers. Half and half is level with no league there (.619 and .623), it only stops the loss. The members are mostly throwers, for that is what beat main0; Ammar's slash is what the league nets forgot. A sweep against a net that has learned to answer throwers should turn up the other kinds: that is what round 2 has to show.
+- **main1 = KP_1** (more than KP_2 on practice, main0 and members together, less outside; both exams were already known when I chose, and they point the same way, so this was not a blind choice). LL_2 stays in the pool as an older main.
+- **Round 2 started again 03:15** against KP_1, seeds 57 to 84, PC upwards, laptop downwards. RW_56 and RW_85, trained against LL_2 in the first try, play for a place too.
+- Bars for round 2, set now: (1) at least 5 bots join; (2) of those, at least a third win more by slashes than by discs (in round 1 the members were mostly throwers: to be counted with the same tool, for both rounds); (3) the net trained on the bigger league: practice not below 86, more members at 50 or more than KP_1 has, outside above KP_1's 47.
