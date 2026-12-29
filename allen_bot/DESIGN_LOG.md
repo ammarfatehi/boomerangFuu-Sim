@@ -4089,3 +4089,17 @@ Allen (row 106): "some bots that will be a better playstyle on different maps [.
 - **Control and repeats, on the laptop** (`~/src/bfu-loop`): CT_1, CT_2 = the same 8M with the practice bots and main0 only, seeds 371, 372; LL_2, LL_3 = the league training again, seeds 372, 373. Without the control, "better after round 1" could just be 8M more steps.
 - **Mistake found:** `tendency collect` counted no round in this round: the fast ticks look for events only when the env is made, and the tool switches them on later. `FastTick.free` now asks for `env.bias` too, the tool stops when it counted fewer rounds than were played, and a test holds both. To be run again for round 1.
 - **Quick look in the middle of the run, asked by Allen** (LL_1 at 5M of 8M, one checkpoint, not averaged; decides nothing and nothing is tuned on it): 70.1% of 144 whole rounds against main0, none drawn. Against the field, 108 rounds each, same rounds for both, new / main0: Self-play A .63 / .46, Chiraag .49 / .64 (sd of each .05), mean .56 / .55. It now kills with the disc in 25 of its 72 against Self-play A (main0 2 of 55) and 25 of 60 against Chiraag (9 of 75).
+- **Bars for "is it the league, or only 8M more steps", set at 02:07 before any of these matches** (`leaguecmp.py`, averaged nets, 144 whole rounds a pair, the seeds of `leagueloop check`): league runs LL_1, LL_2, LL_3 against controls CT_1, CT_2. The league works if the mean of its runs is 5 points or more above that of the controls both in the league and on the outside bots, and every league run is above every control on the outside mean. Better in the league only = it learned these 15 bots, not more. The exam (480 rounds a bot) is played for all of them afterwards and written down; it decides nothing.
+- **Round 2 does not wait for the last repeat:** as soon as `check` says who is main1, the sweep 56 to 85 starts (random circumstances of D216, half of the pay near a winner's), split over both computers.
+- **Result of round 1: the league works** (whole rounds won, 144 a pair, laptop, all nets averaged over 6M, 7M and the end):
+
+| net | trained against | main0 | 15 members | members at 50 or more | 5 outside |
+|---|---|---|---|---|---|
+| CT_1 | practice, main0 | 57.6 | 31.8 | 0 | 33.5 |
+| CT_2 | practice, main0 | 64.6 | 30.8 | 1 | 34.4 |
+| LL_1 | practice, main0, league | 71.5 | 54.6 | 10 | 48.8 |
+| LL_2 | practice, main0, league | 77.1 | 62.5 | 15 | 61.1 |
+
+  League above control by 27 points in the league and by 21 outside, every league run above every control on both: both bars met (LL_3 still trains). Not proven by it: PA, PK, TH_s4, RR_1 and RR_3 are nets of ours from the same family, so "outside" means outside this league, not another school of play. That is what the exam shows.
+- **main1 = LL_2**, chosen on league and outside, before its exam was known; LL_1 stays in the pool as an older main ("main1b"). The PC's own `check` of LL_1 was stopped as double work.
+- **Round 2 started 02:28** in `~/src/bfu-round2` on both computers (fa5cf9f): sweep 56 to 85 against main1, PC 56 up, laptop 85 down.
