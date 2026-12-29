@@ -66,6 +66,14 @@ def test_in_the_real_game():
     assert sum(g[k].any() for k in GRID) > 180
 
 
+def test_all_at_once_is_the_same():
+    from allen_bot.tendency import IDX
+    a, b = _one(), _one(); at = dict(me=(-7.4, 0), he=(-4.6, 0), rays={8: .6}); script = [{}] * 3 + [dict(his=("dash",))] * 4 + [{}] * 5 + [dict(my=("slash",))] * 3 + [dict(kill=True)]
+    for x in script:
+        one = _tick(a, **at, **x); o = {}; real = b.terms; b.terms = lambda obs, ar, w, k, p: (o.update(r=real(obs, ar, None, k, p)), {})[1]; _tick(b, **at, **x); b.terms = real; W, T = o["r"]
+        for g, (i, j) in zip(GRID, IDX): assert abs(one[g] - (W[0, i] if j < 0 else T[0, i, j])) < 1e-6, g
+
+
 def test_mixes_are_valid_and_the_env_takes_them():
     seeds = range(GRID_FROM, 200); like = [s for s in seeds if temper(s) == "like Allen"]; used = set()
     assert 0.3 < len(like) / len(seeds) < 0.36

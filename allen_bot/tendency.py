@@ -26,7 +26,7 @@ def play(job):
     A, B = np.zeros((N, len(WHAT)), np.float32), np.zeros((N, len(WHAT), len(WHEN)), np.float32); rows, wins, secs = [], [], []; real = ev.terms
 
     def terms(obs, arena, want, kill, parry):
-        w, t = real(obs, arena, GRID, kill, parry); A[:] += w; B[:] += t
+        w, t = real(obs, arena, None, kill, parry); A[:] += w; B[:] += t
         return {"time": w[:, WHAT.index("time")]}
     ev.terms = terms; over = env._new_round
 

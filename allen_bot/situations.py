@@ -38,6 +38,7 @@ class Situations(Events):
 
     def terms(self, obs, arena, want, kill, parry):
         """After a tick -> (N,) how much of every term of `want` happened in it (seconds or times). A kill can end the round, and then obs is the next one's: its situation is that of the tick before."""
+        full = want is None; want = GRID if full else want  # None: everything at once as two arrays, for tendency.py
         n = len(obs); me, he = obs[:, 0], obs[:, 1]; wh = self.wh[arena]; need = {w.partition("@")[2] for w in want} | {w.partition("@")[0] for w in want}
         e = self.look(obs, arena, need, kill | parry); p, q = (o[:, :2] * wh * .5 for o in (me, he)); r = q - p; d = np.maximum(np.hypot(*r.T), 1e-6); u = r / d[:, None]
         on = obs[:, :2, [9, 10, 6, 11]] > .5; up = on & ~self.was; down = ~on & self.was; self.was = on  # dashing, slashing, armed, stunned: mine, his
@@ -53,7 +54,7 @@ class Situations(Events):
                 "his_stun": on[:, 1, 3], "my_empty": e["empty"], "my_still": e["still"]}
         if "hide" in need: when["hide"] = e["hide"]
         last = self.when or when; self.when = when; out = {}
-        if want is GRID:  # everything at once, for tendency.py
+        if full:  # (N, WHAT) and (N, WHAT, WHEN)
             W, S, Z = (np.stack([x[k] for k in ks], 1).astype(np.float32) for x, ks in ((what, WHAT), (when, WHEN), (last, WHEN)))
             W[:, len(ONCE):] *= DT; T = W[:, :, None] * S[:, None]; T[:, 0] = W[:, :1] * Z; return W, T
         for w in want:
