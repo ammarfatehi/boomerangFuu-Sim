@@ -14,7 +14,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from allen_bot import foresee as Q
+from allen_bot import foresee as Q, metal_lstm
 
 HOLD = 256  # decisions, 8.5 seconds
 
@@ -70,6 +70,7 @@ class Replay:
         self.player = policy  # the net that played what `add` is given: with --overlap a copy, one update older than the one that learns
         self.past: list[tuple] = []  # (trunk outputs, fresh, state at its start) of earlier rollouts, oldest first
         self.obs = self.old_obs = self.facts = self.truth = self.aux = None
+        self.metal = metal_lstm.available(next(policy.actor_enc.parameters()).device, policy.actor_enc.core.w)  # Apple's chip: the LSTM as one job, over the rows that count
         self.coef = foresee  # D159: weight of guessing what happens next (foresee.py)
         if foresee:
             if context < T:
@@ -115,7 +116,7 @@ class Replay:
 
     def _whole(self, net, x: torch.Tensor) -> list[torch.Tensor]:
         T, B = self.past[-1][1].shape
-        x = self._run(self.new, self._sent([self._cut(self.new, np.arange(B))])[0], x, net)
+        x = self._run(self.new, self._sent([self._cut(self.new, np.arange(B), self.metal)])[0], x, net)
         return net.heads(x.reshape(T * B, -1), self.obs.reshape(T * B, -1))
 
     def _plan(self, rolls: list[tuple], rows: int) -> dict:
@@ -129,8 +130,8 @@ class Replay:
         return dict(x=torch.cat([r[0] for r in rolls])[:W] if W else None, state=rolls[0][2], begin=begin, W=W, R=R)
 
     @staticmethod
-    def _cut(plan: dict, seats: np.ndarray) -> dict[str, np.ndarray]:
-        """Which rows of these seats go into which sequence of the LSTM (all whole numbers)."""
+    def _cut(plan: dict, seats: np.ndarray, packed: bool = False) -> dict[str, np.ndarray]:
+        """Which rows of these seats go into which sequence of the LSTM (all whole numbers). packed: for metal_lstm."""
         bg = plan["begin"][:, seats]
         T, n = bg.shape
         first = np.ones((T, n), bool)  # where a round begins, seat by seat and down the rows: one sequence each
@@ -141,8 +142,15 @@ class Replay:
         m = -(-len(who) // 16) * 16  # few different sizes: a new one costs the Mac's GPU a compile
         who, b0 = np.pad(who, (0, m - len(who))), np.pad(b0, (0, m - len(b0)))
         start, L = np.maximum(b0, 0), plan["R"]
-        return dict(seats=seats, who=who, seat=seats[who], early=b0 < 0, seq=seq, pos=plan["W"] + np.arange(T)[:, None] - start[seq],
-                    at=np.minimum(start[None] + np.arange(L)[:, None], L - 1))
+        cut = dict(seats=seats, who=who, seat=seats[who], early=b0 < 0, seq=seq, pos=plan["W"] + np.arange(T)[:, None] - start[seq])
+        if not packed:
+            return cut | dict(at=np.minimum(start[None] + np.arange(L)[:, None], L - 1))
+        need = np.zeros(len(who), np.int64)  # time steps up to the last row anybody asks for
+        np.maximum.at(need, seq.reshape(-1), cut["pos"].reshape(-1) + 1)
+        lay = metal_lstm.layout(need)
+        o = lay["order"]
+        return dict(seats=seats, seat=cut["seat"][o], early=cut["early"][o], rows=(start[lay["who"]] + lay["step"]) * n + who[lay["who"]], runs=lay["seq"], prev=metal_lstm.before(lay),
+                    out=lay["first"][seq] + cut["pos"])
 
     def _sent(self, parts: list[dict[str, np.ndarray]]) -> list[dict[str, torch.Tensor]]:
         """Whole numbers to the GPU, all in one go: every transfer waits until the GPU has done all it was given before (on the Mac over half of an update)."""
@@ -157,6 +165,10 @@ class Replay:
         """now (rows, seats of the cut, h): trunk outputs of the rows the plan is for, with gradient in training -> after the LSTM, same shape."""
         x = now if plan["x"] is None else torch.cat([plan["x"][:, cut["seats"]], now])
         s0 = plan["state"][:, cut["seat"]] * cut["early"].to(torch.float32)[None, :, None]
+        if "rows" in cut:
+            core = (net or self.p).actor_enc.core
+            h = metal_lstm.run(core.lstm, x.reshape(-1, x.shape[-1])[cut["rows"]], s0[0], s0[1], cut["runs"], cut["prev"])
+            return now + core.out(h[cut["out"]])
         y, _ = (net or self.p).actor_enc.core(x[cut["at"], cut["who"][None].expand(cut["at"].shape)], s0)
         return y[cut["pos"], cut["seq"]]
 
@@ -179,7 +191,7 @@ class Replay:
 
     def prepare(self, batches: list[tuple[np.ndarray, np.ndarray]]) -> list[dict[str, torch.Tensor]]:
         """What `logits` needs for these batches, drawn and sent before the first one."""
-        return self._sent([dict(self._cut(self.full, s), picks=picks, **({} if self.truth is None else {"half": np.random.permutation(self.T * len(s))[:self.T * len(s) // 2]}))
+        return self._sent([dict(self._cut(self.full, s, self.metal), picks=picks, **({} if self.truth is None else {"half": np.random.permutation(self.T * len(s))[:self.T * len(s) // 2]}))
                            for s, picks in batches])
 
     def logits(self, cut, picks: np.ndarray | None = None) -> list[torch.Tensor]:
