@@ -3789,3 +3789,9 @@ Both sets together: Self-play A **+.135**, Chiraag -.07, Ammar -.04, mean +.009.
 **Next, two small runs** (folder `bfu-f1`, fast code, 4.5M each):
 1. **s4:** PU and PC from K2_s4, the third pair of D206.
 2. **s55:** PU_s5 and PC_s5 go on for 4.5M more, nothing changed. Question: with more time, does he learn whom to dash at? **Bar, before the result:** PU_s55 against Chiraag within .02 of PC_s55 while Self-play A stays +.08 or more ahead -> time is the cure, so 20M from scratch with PA and PK is the right run. If Chiraag stays .05 or more behind: more time does not do it; then practice needs an enemy that punishes waiting.
+
+### D206, is this overfitting to Self-play A? (Allen, 2026-12-28: "what are even these practice bots? This sounds like we're overfitting onto Ian.") Partly, yes
+- PA and PK never met Self-play A: they trained 4.5M against four nets of ours. **But their pay (disc kills on a stunned enemy) and the bar they were picked by (`dashcost.py`) come from studying how Self-play A beats us.** So its score is no longer a clean test for anything trained with them.
+- The two others were not used for it: seed 5, both sets, Ammar and Chiraag together .77 -> .71 (**-.055**). That is a shift of style towards one opponent, not a better bot.
+- Seeds 4 and 5 are not clean either: K2_s4 and K2_s5 were among the nets PA and PK trained against (PK even began as K2_s5). Seed 6 was not.
+**Stricter bar, set before seeds 6, 4 and 55 are in:** a full run needs the mean of Ammar and Chiraag no more than .01 below the control, over the seeds, on top of the bar above. A gain against Self-play A alone does not count.
