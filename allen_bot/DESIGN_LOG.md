@@ -3755,3 +3755,7 @@ One change to the reference: two walls equally near are now sorted the stable wa
 Tried, not worth it: skipping empty enemy and disc slots (other last bits on the Mac, no faster), inference mode, a shorter `--lstm-context` or no `--foresee` (PC: no faster).
 **Still open:** one, two, three runs side by side, 4 to 12 workers, more exam processes: needs a quiet machine, about 15 minutes. `python -m allen_bot.speedtest whole K2 --net NET.pt --envs 384 --copies 2 --workers 6`. Three at once do not fit in WSL's 12 GB.
 Tools: `speedtest.py` (time, hash, prof, record, learn, whole), `examtest.py`.
+
+## D207 (2026-12-28): the speed work is merged (Allen: "merge speed change. we want to make it fast.")
+Merge 5d18b21. Folder `bfu-f1` on both computers has it with the fast simulator; new runs start there. Checked after the merge: K2 rollouts equal to the old code (Mac 24,576 decisions, PC 16,384), tests fastpath, choices, goals, menu, lstm, foresee, dashahead, midstart, routes all pass on the Mac, fastpath on the PC.
+`pcsync.sh` and `macsync.sh` now say whether the fast paths are on, and so does every run's `manifest.txt`: without the new simulator a run falls back to slow numpy without a word.
