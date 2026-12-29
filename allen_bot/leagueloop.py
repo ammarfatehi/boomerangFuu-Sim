@@ -4,7 +4,7 @@ beat all of these, and then from there we just repeat it again".   The shell par
   python -m allen_bot.leagueloop join PROCS ROUND NAME=NET.pt .. every bot plays the newest main; 60% over 100 rounds or more = it joins
                                                                  (D216) or 60% in its own circumstances, out/rw/NAME.json; then our net meets it there
   python -m allen_bot.leagueloop pool                            POOL and weights for xs.sh: practice bots, all mains, all members
-  python -m allen_bot.leagueloop check PROCS ROUND NEW.pt        new and old main against everybody in the league and against bots nobody trained against (OUTSIDE); the new one takes over if it does better in the league
+  python -m allen_bot.leagueloop check PROCS ROUND NEW.pt        new and old main against everybody in the league and against bots nobody trained against (OUTSIDE); the new one takes over if it does better in the league and has not forgotten the practice bots (HOLD)
 The exam (Ammar, Chiraag, Ian) is not in here: it is written down after a round and decides nothing (Allen)."""
 import json
 import os
@@ -18,6 +18,8 @@ X = os.environ.get("BFU_TRAIN", os.path.expanduser("~/src/bfu-train"))
 PRACTICE = ["mickbot", "juker", f"{X}/runs/xs/ns_s2/final.pt", f"{X}/runs/xs/hot_s1/final.pt", f"{X}/runs/xs/mid_s1/final.pt", f"{X}/ckpt/d73.pt", "aimbot:1.0"]
 FLOOR = 0.05
 EDGE_PTS = 10.0  # D216: this many points better than our own net does from the same start
+SHARE = 0.5  # D218: the practice bots keep half of the time together. With all by (1 - win rate)^2 fifteen members, all of our own family, took 84%, the practice bots got 11% and our net forgot them, and strangers with them
+HOLD = 3.0  # and a net that lost more points than this against them, compared with the best main so far, is no new main however well it does in the league
 FIRST = 2  # rounds per place: 24 places, 3 seeds = 144 rounds a pair
 DRAWS = {}  # (name, opponent) -> % of rounds in which both killed each other or died
 
@@ -113,8 +115,8 @@ def join(procs: int, rnd: int, nets: dict[str, str]) -> int:
     save(L); print(f"round {rnd}: {new} new, {len(L['members'])} members, {len(L['mains'])} mains"); return new
 
 
-def takes_over(new: list[float], old: list[float]) -> bool:
-    return sum(new) > sum(old)
+def takes_over(new: list[float], old: list[float], practice: float = 100.0, best: float = 0.0) -> bool:
+    return sum(new) > sum(old) and practice >= best - HOLD
 
 
 def check(procs: int, rnd: int, net: str) -> None:
@@ -127,8 +129,10 @@ def check(procs: int, rnd: int, net: str) -> None:
         for who, o in g: print(f"{t:9s} {who:12s} {name} {M[name, o][0]:5.1f}% of {M[name, o][1]:4.0f}   {old['name']} {M[old['name'], o][0]:5.1f}% of {M[old['name'], o][1]:4.0f}")
         a[t], b[t] = ([M[n, o][0] for _, o in g] for n in (name, old["name"]))
         if g: print(f"MEAN {t:9s} {name} {sum(a[t]) / len(g):5.1f}%   {old['name']} {sum(b[t]) / len(g):5.1f}%", flush=True)
-    league = lambda x: [v for t in ("practice", "mains", "members") for v in x[t]]; ok = takes_over(league(a), league(b))
-    if ok: L["mains"].append({"name": name, "net": keep_copy(name, net), "round": rnd}); save(L)
+    league = lambda x: [v for t in ("practice", "mains", "members") for v in x[t]]; mean = lambda x: round(sum(x) / len(x), 1); now, best = mean(a["practice"]), max([mean(b["practice"])] + [m["practice"] for m in L["mains"] if "practice" in m])
+    ok = takes_over(league(a), league(b), now, best); held = now >= best - HOLD; print(f"PRACTICE {now} against {best} of the best main: {'held' if held else 'FORGOTTEN, no new main'}"); old["practice"] = mean(b["practice"])
+    if ok: L["mains"].append({"name": name, "net": keep_copy(name, net), "round": rnd, "practice": now})
+    save(L)
     print(f"VERDICT round {rnd}: {name if ok else old['name']} is the main; it beats {sum(v >= 50 for v in a['members'])} of {len(a['members'])} members (before {sum(v >= 50 for v in b['members'])})")
 
 
@@ -136,7 +140,7 @@ if __name__ == "__main__":
     c, a = sys.argv[1], sys.argv[2:]
     if c == "start": save({"mains": [{"name": "main0", "net": keep_copy("main0", a[0]), "round": 0}], "members": []})
     elif c == "join": sys.exit(0 if join(int(a[0]), int(a[1]), dict(x.split("=") for x in a[2:])) else 9)
-    elif c == "pool": n, w = pool(load()); print(" ".join(n)); print("--pool-weights " + " ".join(map(str, w)))
+    elif c == "pool": n, w = pool(load()); print(" ".join(n)); print("--pool-weights " + " ".join(map(str, w)) + f" --pool-keep {len(PRACTICE)} {SHARE}")
     elif c == "main": print(load()["mains"][-1]["net"])
     elif c == "check": check(int(a[0]), int(a[1]), a[2])
     else: raise SystemExit(__doc__)

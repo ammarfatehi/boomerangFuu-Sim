@@ -37,3 +37,17 @@ def test_check_takes_over_only_when_better_in_the_league(home, monkeypatch, caps
     monkeypatch.setattr(ll, "matches", lambda procs, pairs: {(n, o): ((new if n == "main1" else 40) if "pa.pt" not in o else 0, 100) for n, _, o in pairs})
     ll.check(1, 1, str(home / "b.pt")); out = capsys.readouterr().out
     assert ll.load()["mains"][-1]["name"] == main and f"beats {members} of 1" in out and "outside" in out and len(ll.load()["members"]) == 1
+
+
+@pytest.mark.parametrize("practice,main", [(90, "main1"), (88, "main1"), (80, "main0")])
+def test_who_forgot_the_practice_bots_is_no_new_main(home, monkeypatch, practice, main):
+    """D218: 30 points more against every member do not make up for it, and the bar is the best main so far, not only the last one: it must not sink 3 points a round"""
+    L = ll.load(); L["members"] = [{"name": f"x{i}", "net": f"/x{i}.pt", "win": 60.0} for i in range(9)]; L["mains"].insert(0, {"name": "mainA", "net": "/A.pt", "round": 0, "practice": 90.0}); ll.save(L)
+    monkeypatch.setattr(ll, "matches", lambda procs, pairs: {(n, o): ((practice if n == "main1" else 84.0) if o in ll.PRACTICE else 80.0 if n == "main1" else 50.0, 100) for n, _, o in pairs})
+    ll.check(1, 1, str(home / "b.pt")); assert ll.load()["mains"][-1]["name"] == main
+
+
+def test_the_practice_bots_keep_their_share(home, capsys, monkeypatch):
+    import runpy, sys
+    monkeypatch.setenv("LEAGUE", str(ll.HOME)); monkeypatch.setattr(sys, "argv", ["leagueloop", "pool"]); runpy.run_module("allen_bot.leagueloop", run_name="__main__")
+    assert capsys.readouterr().out.strip().endswith(f"--pool-keep {len(ll.PRACTICE)} 0.5")

@@ -4162,10 +4162,34 @@ Allen (row 106): "some bots that will be a better playstyle on different maps [.
 **Bars, set before the start** (mean of the two, whole rounds): practice (Mick, Juker, D73, aimbot) at most 3 points below the mean of the controls CT_1 and CT_2; members 50 or more (controls 31, league runs 59); outside 45 or more (34, 55). If practice holds and the league falls to the controls' level, half is too much; if practice falls all the same, the share is not the cause.
 | net | 4 practice bots | exam mean |
 |---|---|---|
-| main0 | 85.1 | (running) |
+| main0 (= K2_s5 without averaging) | 85.1 | .626 |
 | CT_1, CT_2 (no league) | 88.7, 89.4 | .641, .605 |
 | LL_1 | 79.0 | .572 |
 | LL_2 | 74.5 | .515 |
 
 The practice bots put the league nets in the same order as the exam does, so they can warn us without the field. The fix was chosen from the shares of time and the practice bots, not from the exam's numbers.
 **One thing the league did teach:** Self-play A, the thrower, .66 and .60 (controls .47 and .47); lost against Ammar .51 and .51 (.85, .75), against Chiraag .55 and .43 (.60, .59).
+**Tried beside it: the mean of the weights of CT_1 and LL_2** (both began as main0). Practice 88.7, outside 35.6: it plays like CT_1 and what the league taught is gone. Not a way out.
+**Result: the bars are met, half of the time for the practice bots is in** (`--pool-keep 7 0.5`; whole rounds, 144 a pair; the exam is written down, it is no bar):
+
+| nets | 4 practice | main0 | 15 members | 5 outside | exam (mean) |
+|---|---|---|---|---|---|
+| main0 | 85.1 | 50 | | | .626 |
+| no league: CT_1, CT_2 | 88.7, 89.4 | 58, 65 | 31.8, 30.8 | 33.5, 34.4 | .641, .605 (.623) |
+| league, 11% practice: LL_1, LL_2, LL_3 | 79.0, 74.5, 71.9 | 72, 77, 66 | 54.6, 62.5, 60.2 | 48.8, 61.1, 54.4 | .572, .515, .572 (.553) |
+| **league, 50% practice: KP_1, KP_2** | 88.4, 86.3 | 79, 66 | 56.3, 50.6 | 47.2, 50.0 | .649, .588 (.619) |
+
+- Against the bars: practice 87.4 (86.1 needed), members 53.5 (50), outside 48.6 (45).
+- What it does not show: that the league makes us better against strangers. Half and half is level with no league there (.619 and .623), it only stops the loss. The members are mostly throwers, for that is what beat main0; Ammar's slash is what the league nets forgot. A sweep against a net that has learned to answer throwers should turn up the other kinds: that is what round 2 has to show.
+- **main1 = KP_1** (more than KP_2 on practice, main0 and members together, less outside; both exams were already known when I chose, and they point the same way, so this was not a blind choice). LL_2 stays in the pool as an older main.
+- **Round 2 started again 03:15** against KP_1, seeds 57 to 84, PC upwards, laptop downwards. RW_56 and RW_85, trained against LL_2 in the first try, play for a place too.
+- Bars for round 2, set now: (1) at least 5 bots join; (2) of those, at least a third win more by slashes than by discs (in round 1 the members were mostly throwers: to be counted with the same tool, for both rounds); (3) the net trained on the bigger league: practice not below 86, more members at 50 or more than KP_1 has, outside above KP_1's 47.
+**Built into the loop:** `leagueloop pool` gives the practice bots half of the time; `check` lets nobody become the main who lost more than 3 points against them, measured from the best main so far (else 3 points a round would add up); `loop.sh` averages 6M, 7M and the end (it took 8M and the end, which are the same net).
+
+## D219: what round 1's fifteen do (the report of D217, redone after the counting fix)
+15 bots against main0, 3929 rounds counted (`tendency look` and `wins`; laptop `~/src/bfu-mix/out/{look1,twins1}.txt`).
+- **Ten kinds, not fifteen:** four groups of two or three bots, six alone. 344 of 1263 tendencies differ between the bots by more than luck, five axes hold 80% of that.
+- **Nothing goes with winning by more than luck** among 15 bots: the best is +.53, and the best of 344 would reach .79 by luck in one of twenty tries. So no pay may be drawn from this table; it is for telling bots apart.
+- **The usual win:** both dash, clash, both are stunned, and the disc does it: thrown right after, or already out and called back so that it comes off a wall. Of the twelve commonest strings in the wins that the table does not explain, eleven hold a dash or a throw and eight a clash.
+- **Not covered by the table yet: a lever pulled in the last 1.5 s before the kill**, 7% of those wins against 3% (z 4.0), spread over 15 bots, most in RW_36. Whether the moving part kills or only opens the way is not known.
+- For our net this says where main0 lost: after a clash. That is what the league teaches, and slash duels are not in it (Ammar).
