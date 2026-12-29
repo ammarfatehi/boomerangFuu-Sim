@@ -4377,6 +4377,19 @@ NF_1, NF_2 (D227) fall to 60.4 and 64.0 in the exam, 62.2 on average, against 67
 
 **The control for WF, started early** (the laptop is back on its charger, 13:27): WR_1, WR_2 = the bigger net with the plain recipe and no league, seeds 371, 372, laptop. WF against WR says what the three do to a big net, WR against RC what size does by itself.
 
+**Result of the first two runs each: both unclear by the bars.** All on the PC, gates pass.
+| | PC_s55 | RC (no league) | BF (main0, 15 older) | NF (only the three) | AF (all 20) | WF (the three, big net) |
+|---|---|---|---|---|---|---|
+| exam | 71.6 | 67.3, 68.1 | 68.8, 65.1 | 60.4, 64.0 | 67.7, 65.6 = **66.65** | 63.0, 65.8 = **64.4** |
+| Ammar alone | 91 | 86, 85 | 80, 79 | 70, 79 | 85, 83 | 74, 73 |
+| the three, wins in whole rounds | 7.9 | 11.6, 10.0 | -, 13.9 | 43.1, 58.3 | 22.0, 30.1 = 26 | 50.0, 59.5 = 55 |
+| ten others he never met | 47.8 | 47.1, 51.7 | -, 46.9 | 53.4, 53.1 | 49.7, 47.8 | 54.3, 55.8 |
+| Juker | 80.6 | 81.2, 83.3 | -, 79.2 | 77.8, 73.6 | 72.9, 81.9 | 79.9, 81.2 |
+- AF: .25 under its bar in the exam, over the 25% against the three by one point. The three got 1.9, 1.0 and 1.5% of the time (measured). He keeps what he had and learns little: the ten others are where RC is.
+- WF: .2 over "no help". Learns the three as well as NF or better, best of all against the ten others, and loses the same 12 points against Ammar. So the size does not stop that loss.
+- AF changes two things at once: more kinds of opponents, and less time on the three (4.4% instead of 20 to 21%). BF had its 20% on 16 others and kept the exam, so the 20% itself is not what costs.
+**Next, as fixed before:** two more seeds each, 373 and 374 (AF_3, AF_4, WF_3, WF_4). Same bars, on the average of four. If it is still between them: no more seeds, the number is the answer.
+
 **Review before the start (Allen: "review carefully to look for mistakes since that will ruin our whole experiment"):**
 - Settings of RC, BF, NF, SA, SB from their `args.json`: only the opponents differ (and seed, pay where meant). Averages are the right three checkpoints. The random pay is gone by 14M in all, also in the run that was resumed.
 - Training = real rounds: gates pass (NF_1's ran again after the crash); wins against the three at the very start of training (0 to 20%) fit the whole rounds (2 to 12%).
