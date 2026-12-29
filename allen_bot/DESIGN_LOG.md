@@ -3816,3 +3816,8 @@ Random play is not learned from and pays nothing (0 leaks in 100k decisions); th
 **Bars, before the results.**
 - *Random starts* (WS_s4, s5, s6 against PC_s4, s5, s6 of D206: same start, seed, recipe): (a) at least 10% of our kills in NORMAL rounds by a returning disc (`killhow.py`; 1 to 4% now); (b) Ammar and Chiraag together no more than .01 below the control. Into the recipe only with (b) and the exam mean +.02, ahead in 2 of 3; a gap under .03 is scored on the second set too.
 - *Random pay*: keep a bot that wins 45% against our nets and whose share of some way to kill differs by 15 points from the net it began as. Fewer than 3 of 8 kept = failed, and then the reason is looked for before anything is trained with them.
+
+### D208, found on the way: two of our own nets stand off, and never throw
+80 s of play in 48 games (`mir`, scratch), K2_s5 against K2_s4 and against itself: rounds of 53 s (median; sudden death comes at 45 s), **both armed 94 to 96% of the time, 6 to 9 apart, standing 63% of the decisions, throws 0.0%.** Against Self-play A the same net has rounds of 4 s.
+So practice against our own nets is mostly waiting. PA and PK (D205) had 14 to 25 s a round there. The first RR_3 of D208, against our nets alone, had 33 to 36 s: stopped after 1.2M. The RR bots now spend half of their time with Mick, Juker and the aimbot (`rrq.sh`), all eight the same way.
+ANALYSIS, medium: it is also a reason why plain self-play would not find the recall trick: nobody throws, so there is never a disc to call back. Random starts put discs out there.
