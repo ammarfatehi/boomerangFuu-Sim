@@ -30,6 +30,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
     torch.set_num_threads(nt)
     torch.distributions.Distribution.set_default_validate_args(False)
     from allen_bot.env import AllenVecEnv
+    from allen_bot.fastnet import attach
 
     env = AllenVecEnv(seed=seed, **kw)
     deltas: dict[int, list[float]] = {}
@@ -86,6 +87,9 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     c[1] += float(win)
 
                 pool.record = _rec
+            for n in pool.nets:
+                if isinstance(n, torch.nn.Module):
+                    attach(n)
             env.pool, env.snapshot_prob = pool, float(spec["prob"])
             for e in range(env.N):
                 env._draw_opponents(e)
@@ -97,6 +101,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
         elif cmd == "selves":  # D142: {pool index: weights}
             for i, sd in arg.items():
                 pool.nets[i].load_actor_state_dict({k: torch.from_numpy(v) for k, v in sd.items()})
+                attach(pool.nets[i])
             conn.send(None)
         elif cmd == "mid_share":
             env.set_mid_share(arg)
@@ -106,9 +111,10 @@ def _worker(conn, kw: dict, seed: int) -> None:
         elif cmd == "shm":  # D84: attach the shared rollout buffers; this worker owns rows [lo, hi)
             from multiprocessing import shared_memory
             lo, hi = arg["rows"]
-            shm_keep = [shared_memory.SharedMemory(name=n) for n, _, _ in arg["bufs"].values()]
-            roll = {k: np.ndarray(shape, dtype=dt, buffer=m.buf)[(slice(None),) * (2 if k == "r_state" else 1) + (slice(lo, hi),)]
-                    for (k, (_, shape, dt)), m in zip(arg["bufs"].items(), shm_keep)}
+            shm_keep = [[shared_memory.SharedMemory(name=n) for n, _, _ in bufs.values()] for bufs in arg["bufs"]]
+            rolls = [{k: np.ndarray(shape, dtype=dt, buffer=m.buf)[(slice(None),) * (2 if k == "r_state" else 1) + (slice(lo, hi),)]
+                      for (k, (_, shape, dt)), m in zip(bufs.items(), keep)} for bufs, keep in zip(arg["bufs"], shm_keep)]
+            roll = rolls[0]
             roll_obs = env.reset(None)
             roll_priv = env.privileged_obs() if env.priv_dim else None
             actor = None
@@ -121,6 +127,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
             from allen_bot.movehold import MoveHold
             from allen_bot.policy import AllenPolicy, force_press
             sd = {k: torch.from_numpy(v) for k, v in arg["actor"].items()}
+            roll = rolls[arg["buf"]]
             if actor is None:
                 actor = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True)
                 actor.eval()
@@ -128,6 +135,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
                 run = Runner(actor, env.num_agents)
             else:
                 actor.load_actor_state_dict(sd)
+            attach(actor)
             if "shaping" in arg:
                 env.shaping_scale = float(arg["shaping"])
             T = roll["act"].shape[0]
@@ -212,12 +220,18 @@ class ParallelAllenEnv:
         self._alive = None
         self._infos: list[dict] = []
         self.master_pool = None
+        self._busy, self._later = False, []  # a rollout is under way (--overlap); what was set meanwhile, for when it is over
 
     def _attr0(self, name: str):
         self.conns[0].send(("attr", name))
         return self.conns[0].recv()
 
     def _all(self, cmd: str, arg=None) -> list:
+        if self._busy:
+            if cmd not in ("shaping", "mid_share", "selves", "p_win"):
+                raise RuntimeError(f"{cmd!r} while the workers are playing")
+            self._later.append((cmd, arg))
+            return []
         for c in self.conns:
             c.send((cmd, arg))
         return [c.recv() for c in self.conns]
@@ -276,7 +290,8 @@ class ParallelAllenEnv:
         return self._priv
 
     # ---- D84: whole rollouts collected inside the workers (no per-step round trip to the parent) ----
-    def setup_rollouts(self, T: int, lstm: int = 0, rewind: bool = False) -> None:
+    def setup_rollouts(self, T: int, lstm: int = 0, rewind: bool = False, sets: int = 1) -> None:
+        """sets=2: the workers fill one set of buffers while the other is learned from."""
         from multiprocessing import shared_memory
 
         B = self.num_agents
@@ -293,12 +308,14 @@ class ParallelAllenEnv:
             if not lstm or not self.priv_dim or os.environ.get("BFU_SERIAL") != "1":
                 raise SystemExit("--rewind needs --lstm, the privileged critic and BFU_SERIAL=1 (a copy of the process has no helper threads)")
             spec |= buffers(B, self.obs_dim, self.priv_dim, lstm)
-        self._shm, self.roll, bufs = [], {}, {}
+        self._shm, self.rolls, bufs = [], [{} for _ in range(sets)], [{} for _ in range(sets)]
         for k, (shape, dt) in spec.items():
-            m = shared_memory.SharedMemory(create=True, size=max(1, int(np.prod(shape)) * np.dtype(dt).itemsize))
-            self._shm.append(m)
-            self.roll[k] = np.ndarray(shape, dtype=dt, buffer=m.buf)
-            bufs[k] = (m.name, shape, np.dtype(dt).str)
+            for i in range(sets):
+                m = shared_memory.SharedMemory(create=True, size=max(1, int(np.prod(shape)) * np.dtype(dt).itemsize))
+                self._shm.append(m)
+                self.rolls[i][k] = np.ndarray(shape, dtype=dt, buffer=m.buf)
+                bufs[i][k] = (m.name, shape, np.dtype(dt).str)
+        self.roll, self._next = self.rolls[0], 0
         for i, c in enumerate(self.conns):
             c.send(("shm", {"bufs": bufs, "rows": (int(self.offs[i]) * self.L, int(self.offs[i + 1]) * self.L)}))
         for c in self.conns:
@@ -307,9 +324,22 @@ class ParallelAllenEnv:
     def rollout(self, actor_sd: dict) -> tuple[dict, float]:
         """Every worker plays T decisions with these actor weights. Returns (buffers, mean inference s per worker);
         episode infos are queued for pop_infos()."""
-        arg = {"actor": {k: v.detach().cpu().numpy() for k, v in actor_sd.items()}, "shaping": self._shaping}
+        self.start_rollout(actor_sd)
+        return self.finish_rollout()
+
+    def start_rollout(self, actor_sd: dict) -> None:
+        if self._busy:
+            raise RuntimeError("the workers are still playing")
+        later, self._later = self._later, []
+        for cmd, x in later:
+            self._all(cmd, x)
+        arg = {"actor": {k: v.detach().cpu().numpy() for k, v in actor_sd.items()}, "shaping": self._shaping, "buf": self._next}
         for c in self.conns:
             c.send(("rollout", arg))
+        self._busy = True
+
+    def finish_rollout(self) -> tuple[dict, float]:
+        """Waits for the rollout that was started. Its buffers stay as they are until the one after the next starts (with two sets)."""
         infos: list[dict] = []
         t_inf = 0.0
         for i, c in enumerate(self.conns):
@@ -323,6 +353,8 @@ class ParallelAllenEnv:
                 for idx, (g, w) in d.items():
                     for k in range(int(g)):
                         self.master_pool.record(int(idx), 1.0 if k < w else 0.0)
+        self._busy = False
+        self.roll, self._next = self.rolls[self._next], (self._next + 1) % len(self.rolls)
         self._infos.extend(infos)
         self._alive = self.roll["alive"][0].copy()
         return self.roll, t_inf / len(self.conns)

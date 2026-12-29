@@ -1,0 +1,93 @@
+"""The actor net in Rust (`sim_core/src/allen_net.rs`) for the CPU side of training: rollout workers and the nets they play against. torch needs as long to start
+the layers of a net as to work out 30 rows, and an opponent gets about 4. Same answers as torch to rounding (1e-5 in a logit, `test_fastnet.py`), not the same bits:
+the parent works out the log-probs of what was played on its GPU anyway, which rounds in its own way too. ALLEN_FAST_NET=0: torch. A net with a part that is not
+ported stays on torch."""
+from __future__ import annotations
+
+import os
+import sys
+
+import numpy as np
+import torch
+import torch.nn as nn
+
+MOST = 8 if sys.platform == "darwin" else 1 << 30  # rows: above this torch is faster on the Mac (Apple's matrix unit)
+
+
+def available() -> bool:
+    if os.environ.get("ALLEN_FAST_NET", "1") == "0":
+        return False
+    try:
+        from bfu_sim import _sim_core
+    except Exception:
+        return False
+    return hasattr(_sim_core, "AllenNet")
+
+
+def _mat(m) -> tuple:
+    if type(m) not in (nn.Linear, nn.Conv2d):
+        raise NotImplementedError(type(m).__name__)
+    return tuple(np.ascontiguousarray(p.detach().numpy(), np.float32) for p in (m.weight, m.bias))
+
+
+def _act(m, kind) -> None:
+    if type(m) is not kind or (kind is nn.GELU and m.approximate != "none"):
+        raise NotImplementedError(repr(m))
+
+
+class FastNet:
+    """Reads the weights once: build a new one after they change."""
+
+    def __init__(self, p) -> None:
+        from allen_bot import features as F
+        from allen_bot.mapgrid import FAR_N, NEAR_N
+        from allen_bot.recall import REC_DISC, REC_ME, REC_OPP
+        from bfu_sim._sim_core import AllenNet
+        e = p.actor_enc
+        odd = [k for k in ("dash_ahead", "goals", "seer") if hasattr(e, k)] + [k for k, on in dict(oracle=p.oracle_actor, router=p.router, attn=e.attn is not None, label=e.label_in is not None, memory=e.mem,
+                                                                                                   no_grid=not (e.grid and e.path and e.oob), masked=e.masked).items() if on]
+        if odd:
+            raise NotImplementedError(", ".join(odd))
+        self.rel, self.aim, rec = hasattr(e, "rel"), hasattr(e, "aim_lock"), bool(e.rec)
+        ent = lambda s: (_mat(s.net[0]), _mat(s.net[2]))
+        pic = lambda c, fc, n: (_mat(c[0]), _mat(c[2]), _mat(fc[0]), n)
+        for s in (e.self_enc[1], *e.opp_enc.net[1::2], *e.disc_enc.net[1::2], *e.trunk[1::2]):
+            _act(s, nn.GELU)
+        g = e.grid_enc
+        for s in (*g.near[1::2], *g.far[1::2], g.near_fc[1], g.far_fc[1]):
+            _act(s, nn.ReLU)
+        for a, b in ((g.near[0], g.near[2]), (g.far[0], g.far[2])):
+            if (a.stride, b.stride, a.padding, b.padding) != ((1, 1), (2, 2), (1, 1), (1, 1)):
+                raise NotImplementedError("another picture net")
+        core = None
+        if p.lstm:
+            t = e.core.lstm
+            core = tuple((np.ascontiguousarray(w.detach().numpy()), np.ascontiguousarray(b.detach().numpy())) for w, b in ((t.weight_ih_l0, t.bias_ih_l0), (t.weight_hh_l0, t.bias_hh_l0))) + (_mat(e.core.out),)
+        self.most = MOST
+        self.widths = [h.out_features for h in p.actor_heads]
+        self.n_extra = int(e.trunk[0].in_features) - (e.self_enc[0].out_features + 9 * e.opp_enc.net[2].out_features + g.out_dim + F.PATH_DIM)
+        self.core = AllenNet([F.SELF_ENV_DIM, F.OPP_SLICE_START, F.OPP_FEAT_DIM, F.DISC_SLICE_START, F.DISC_FEAT_DIM, F.OOB_SELF_START, F.OOB_SELF_W, F.OOB_OPP_START, F.OOB_OPP_W, F.GRID_START,
+                              F.PATH_START, F.PATH_DIM, *((F.TOTAL_FEAT_DIM_PATH, REC_ME, REC_OPP, REC_DISC) if rec else (0, 0, 0, 0))],
+                             _mat(e.self_enc[0]), ent(e.opp_enc), ent(e.disc_enc), pic(g.near, g.near_fc, NEAR_N), pic(g.far, g.far_fc, FAR_N), [_mat(m) for m in e.trunk[0::2]], core,
+                             [_mat(m) for m in p.actor_heads], self.n_extra)
+
+    def run(self, obs: torch.Tensor, state: torch.Tensor | None = None) -> tuple[list[torch.Tensor], torch.Tensor | None]:
+        """What the heads say, before the rules of the menu; and the new memory."""
+        from allen_bot.menu import _torch_atan2, aim_inputs, rel_inputs_np
+        o = np.ascontiguousarray(obs.numpy(), np.float32)
+        x = ([rel_inputs_np(o, _torch_atan2)] if self.rel else []) + ([aim_inputs(o, np).astype(np.float32)] if self.aim else [])
+        out, s = self.core.run(o, np.concatenate(x, -1) if x else np.zeros((len(o), 0), np.float32), None if state is None else np.ascontiguousarray(state.numpy()))
+        return list(torch.from_numpy(out).split(self.widths, -1)), None if s is None else torch.from_numpy(s)
+
+
+def attach(p):
+    """Give a net on the CPU its Rust twin, or none. Call it again whenever its weights have changed."""
+    p.fast = None
+    if available() and next(p.actor_enc.parameters()).device.type == "cpu":
+        try:
+            p.fast = FastNet(p)
+        except NotImplementedError as why:
+            if not getattr(p, "_slow_said", False):
+                p._slow_said = True
+                print(f"fastnet: a net stays on torch ({why})", flush=True)
+    return p

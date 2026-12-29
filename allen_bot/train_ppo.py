@@ -135,6 +135,7 @@ def ppo_update(
     rnn=None,
     goals: tuple | None = None,
     rated: tuple | None = None,
+    b_logp_now: torch.Tensor | None = None,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows."""
     active = b_masks.reshape(-1)
@@ -146,6 +147,7 @@ def ppo_update(
     priv_a = b_priv.reshape(-1, b_priv.shape[-1])[active] if b_priv is not None else None
     act_a = b_actions.reshape(-1, b_actions.shape[-1])[active]
     logp_a = b_logprobs.reshape(-1)[active]
+    now_a = logp_a if b_logp_now is None else b_logp_now.reshape(-1)[active]  # --overlap: the net this update starts from, not the one that played
     adv_a = b_advantages.reshape(-1)[active]
     ret_a = b_returns.reshape(-1)[active]
     temp_a = b_temp.reshape(-1)[active] if b_temp is not None else None
@@ -219,7 +221,8 @@ def ppo_update(
                 logratio = new_logp - mb_old_logp
                 ratio = logratio.exp()
                 with torch.no_grad():
-                    approx_kl = ((ratio - 1.0) - logratio).mean()
+                    moved = logratio if b_logp_now is None else new_logp - now_a[idx]
+                    approx_kl = ((ratio - 1.0) - logratio).mean() if b_logp_now is None else ((moved.exp() - 1.0) - moved).mean()
                     clipfrac = ((ratio - 1.0).abs() > clip_coef).float().mean()
                     epoch_kls.append(approx_kl)
                     kls.append(approx_kl)
@@ -589,6 +592,8 @@ def main() -> None:
     ap.add_argument("--seer", default=None, metavar="FILE", help="D178: the actor is told what a separate, finished net says happens next (seer.py fit)")
     ap.add_argument("--save-play", default="auto", metavar="DIR", help="on by itself (~/bfu-play/train), `none` turns it off. D178: keep the play of 16 of the matches (1 GB per 20M decisions), so that nets of their own can learn from it later (seer.py)")
     ap.add_argument("--foresee-more", action="store_true", help="D161: three more guesses: he / I hold a disc in half a second, and does the slash I make now kill")
+    ap.add_argument("--overlap", action="store_true", help="the workers play the next rollout while the net learns from the last one: they play with weights that are one update old. "
+                    "PPO's ratios are taken against the net that played, the KL that steers the learning rate against the net each update starts from")
     ap.add_argument("--lstm-context", type=int, default=112, help="D158: how many earlier decisions of the round the update runs the LSTM over (30 a second)")
     ap.add_argument("--true-inputs", action="store_true", help="D148: disarmed discs, slash cooldowns and disc predictions put right (inputfix.py)")
     ap.add_argument("--aim-lock", action="store_true", help="D197, with --menu: while he cannot turn, only the throw and the slash that go where he faces are on offer")
@@ -974,6 +979,10 @@ def main() -> None:
         from allen_bot.lstm import Replay
         rnn = Replay(policy, T, args.lstm_context, args.foresee, args.foresee_more)
     rated, rated_stats = None, {}
+    if args.overlap:
+        if rnn is None or not roll_mode or args.rewind or args.own_router:
+            raise SystemExit("--overlap needs --lstm and --workers, and does not go with --rewind or --own-router: those ask the net that plays now")
+        rnn.player = copy.deepcopy(policy).eval()
     if args.rewind:
         if not (roll_mode and args.menu and args.lstm):
             raise SystemExit("--rewind needs --menu, --lstm and rollout workers")
@@ -996,7 +1005,7 @@ def main() -> None:
         from allen_bot.seer import Saver
         saver = Saver(args.save_play, out.name, args.seed)
     if roll_mode:
-        env.setup_rollouts(T, policy.mem_w, bool(args.rewind))
+        env.setup_rollouts(T, policy.mem_w, bool(args.rewind), 2 if args.overlap else 1)
         print(f"rollout workers: {args.workers} processes run the actor locally, T={T}, B={B}", flush=True)
     obs_np = env.reset(args.seed)
     priv_np = env.privileged_obs() if critic_priv_dim > 0 else None
@@ -1077,7 +1086,15 @@ def main() -> None:
             with torch.no_grad():
                 last_live = torch.full((B,), -1, dtype=torch.long, device=device)
                 if roll_mode:  # D84: workers ran the actor themselves; the parent only scores the rollout
-                    roll, infer_s = env.rollout(policy.actor_state_dict())
+                    if not args.overlap:
+                        roll, infer_s = env.rollout(policy.actor_state_dict())
+                    else:
+                        if not env._busy:  # the very first one
+                            env.start_rollout(policy.actor_state_dict())
+                        roll, infer_s = env.finish_rollout()
+                        wait_s = time.time() - t_col
+                        if global_step + T * B < min(args.total, args.stop_at or args.total):
+                            env.start_rollout(policy.actor_state_dict())
                     b_obs.copy_(torch.from_numpy(roll["obs"][:T]))
                     b_acts.copy_(torch.from_numpy(roll["act"]))
                     b_rews.copy_(torch.from_numpy(roll["rew"]))
@@ -1109,6 +1126,10 @@ def main() -> None:
                         rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"][..., :policy.lstm]).to(device), fc)
                         _dd = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in rnn.behaviour()]  # D199: at the temperature it was drawn with
                         _lp.copy_(joint_logp_entropy(_dd, _fa)[0])
+                        if args.overlap:
+                            _now = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in rnn.today()]
+                            logp_now = joint_logp_entropy(_now, _fa)[0].reshape(T, B)
+                            rnn.player.load_state_dict(policy.state_dict())  # the rollout under way is played with these
                         if args.goals:
                             goal_logp = _dd[1].log_prob(_fa[:, 1]).reshape(T, B)
                         for _i in range(0, T * B, 16384):
@@ -1251,6 +1272,7 @@ def main() -> None:
                 b_teach=b_teach,
                 teach_coef=teach_coef,
                 rnn=rnn,
+                b_logp_now=logp_now if args.overlap else None,
                 goals=goal_in,
                 rated=(rated, args.rewind_coef) if rated is not None else None,
             )
@@ -1266,6 +1288,7 @@ def main() -> None:
                 "collect_s": collect_s,
                 "update_s": update_s,
                 "infer_s": infer_s,
+                **({"wait_s": wait_s} if args.overlap else {}),
                 "shaping": env.shaping_scale,
                 "time": time.time() - t0,
                 **{f"loss/{k}": v for k, v in upd_stats.items()},

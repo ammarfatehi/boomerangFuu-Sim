@@ -67,6 +67,7 @@ class Replay:
         if context % T:
             raise ValueError(f"--lstm-context {context} must be a multiple of --num-steps {T}")
         self.p, self.T, self.keep = policy, T, context // T
+        self.player = policy  # the net that played what `add` is given: with --overlap a copy, one update older than the one that learns
         self.past: list[tuple] = []  # (trunk outputs, fresh, state at its start) of earlier rollouts, oldest first
         self.obs = self.old_obs = self.facts = self.truth = self.aux = None
         self.coef = foresee  # D159: weight of guessing what happens next (foresee.py)
@@ -83,7 +84,7 @@ class Replay:
         """A finished rollout. obs (T, B, D), fresh (T, B): this row is the first of a round, state (2, B, w) at row 0; facts: foresee.py."""
         T, B = fresh.shape
         f = obs.reshape(T * B, -1)
-        x = torch.cat([self.p.actor_enc(f[i:i + 16384]) for i in range(0, T * B, 16384)]).reshape(T, B, -1)
+        x = torch.cat([self.player.actor_enc(f[i:i + 16384]) for i in range(0, T * B, 16384)]).reshape(T, B, -1)
         self.past.append((x, fresh.copy(), state.clone()))
         self.past = self.past[-(self.keep + 1):]
         self.truth = None
@@ -101,9 +102,19 @@ class Replay:
     @torch.no_grad()
     def behaviour(self) -> list[torch.Tensor]:
         """Logits of every row (T*B, n) as the worker had them."""
+        return self._whole(self.player, self.past[-1][0])
+
+    @torch.no_grad()
+    def today(self) -> list[torch.Tensor]:
+        """--overlap: what the net that learns says to the same rows, before this update."""
         T, B = self.past[-1][1].shape
-        x = self._run(self.new, self._sent([self._cut(self.new, np.arange(B))])[0], self.past[-1][0])
-        return self.p.heads(x.reshape(T * B, -1), self.obs.reshape(T * B, -1))
+        f = self.obs.reshape(T * B, -1)
+        return self._whole(self.p, torch.cat([self.p.actor_enc(f[i:i + 16384]) for i in range(0, T * B, 16384)]).reshape(T, B, -1))
+
+    def _whole(self, net, x: torch.Tensor) -> list[torch.Tensor]:
+        T, B = self.past[-1][1].shape
+        x = self._run(self.new, self._sent([self._cut(self.new, np.arange(B))])[0], x, net)
+        return net.heads(x.reshape(T * B, -1), self.obs.reshape(T * B, -1))
 
     def _plan(self, rolls: list[tuple], rows: int) -> dict:
         """Cut the last `rows` rows into sequences that never cross the start of a round. A seat's first one begins at the start of its
@@ -140,11 +151,11 @@ class Replay:
             out[p][k] = t.reshape(a.shape)
         return out
 
-    def _run(self, plan: dict, cut: dict[str, torch.Tensor], now: torch.Tensor) -> torch.Tensor:
+    def _run(self, plan: dict, cut: dict[str, torch.Tensor], now: torch.Tensor, net=None) -> torch.Tensor:
         """now (rows, seats of the cut, h): trunk outputs of the rows the plan is for, with gradient in training -> after the LSTM, same shape."""
         x = now if plan["x"] is None else torch.cat([plan["x"][:, cut["seats"]], now])
         s0 = plan["state"][:, cut["seat"]] * cut["early"].to(torch.float32)[None, :, None]
-        y, _ = self.p.actor_enc.core(x[cut["at"], cut["who"][None].expand(cut["at"].shape)], s0)
+        y, _ = (net or self.p).actor_enc.core(x[cut["at"], cut["who"][None].expand(cut["at"].shape)], s0)
         return y[cut["pos"], cut["seq"]]
 
     def aux_loss(self) -> torch.Tensor:

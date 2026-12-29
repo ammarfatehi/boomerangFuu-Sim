@@ -1,0 +1,115 @@
+"""The actor net in Rust (fastnet.py) against torch: every kind of net that plays in training, rows as they come up in play, and the parts that must not matter."""
+import numpy as np
+import pytest
+import torch
+
+from allen_bot import fastnet
+from allen_bot import features as F
+from allen_bot.policy import AllenPolicy
+from allen_bot.recall import REC_W
+
+pytestmark = pytest.mark.skipif(not fastnet.available(), reason="simulator without AllenNet")
+FULL, OLD = F.TOTAL_FEAT_DIM_PATH + REC_W, F.TOTAL_FEAT_DIM_PATH
+KINDS = {"recipe": (FULL, dict(menu=True, rel=True, true=True, lock=True, lstm=128)), "aim": (FULL, dict(menu=True, rel=True, true=True, lock=True, aim=True, lstm=128)),
+         "two_step": (FULL, dict(menu=True, rel=True, lock=True, two_step=True, keep=True, lstm=128)), "old": (OLD, {}), "wide": (OLD, dict(hidden=512, emb=128, self_w=256, depth=3))}
+
+
+@pytest.fixture(autouse=True)
+def any_size(monkeypatch):
+    monkeypatch.setattr(fastnet, "MOST", 1 << 30)
+
+
+def net(kind: str, seed: int = 0):
+    torch.manual_seed(seed)
+    d, kw = KINDS[kind]
+    p = AllenPolicy(obs_dim=d, **kw).eval()
+    if p.lstm:
+        torch.nn.init.normal_(p.actor_enc.core.out.weight, std=0.1)  # starts at zero otherwise, and the LSTM would not be tested
+    return p
+
+
+def rows(n: int, d: int, seed: int = 0) -> torch.Tensor:
+    g = np.random.default_rng(seed)
+    x = (g.normal(size=(n, d)) * g.choice([0.05, 0.5, 2.0], size=(n, 1))).astype(np.float32)
+    x[:, F.GRID_START:F.PATH_START] = g.random((n, F.PATH_START - F.GRID_START)) < 0.2
+    for k in range(5):
+        x[:, F.OPP_SLICE_START + k * F.OPP_FEAT_DIM + 4] = g.random(n) < (0.8, 0.5, 0.2, 0.0, 0.1)[k]  # nobody there, a gap, all of them
+    for k in range(12):
+        x[:, F.DISC_SLICE_START + k * F.DISC_FEAT_DIM + 6] = g.random(n) < 0.3
+    return torch.from_numpy(x)
+
+
+def both(p, x, s=None):
+    with torch.no_grad():
+        p.fast = None
+        a = p.step(x, s) if p.lstm else (p.actor_logits(x), None)
+        assert fastnet.attach(p).fast is not None
+        b = p.step(x, s) if p.lstm else (p.actor_logits(x), None)
+    return a, b
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("n", [1, 5, 6, 7, 64])
+def test_same_answers_as_torch(kind, n):
+    p = net(kind, n)
+    s = torch.randn(2, n, 128) if p.lstm else None
+    for seed in range(3):
+        x = rows(n, KINDS[kind][0], seed)
+        (a, sa), (b, sb) = both(p, x, s)
+        for u, v in zip(a, b):
+            assert u.shape == v.shape and torch.equal(u < -1e6, v < -1e6)  # the same moves are open
+            assert (u - v).abs()[u > -1e6].max() < 2e-5 * max(1.0, float(u[u > -1e6].abs().max()))
+        if p.lstm:
+            assert (sa - sb).abs().max() < 5e-6
+            s = sa  # and on from there
+
+
+def test_memory_stays_together_over_a_long_round():
+    p, x = net("recipe"), [rows(8, FULL, i) for i in range(300)]
+    s = t = torch.zeros(2, 8, 128)
+    with torch.no_grad():
+        for o in x:
+            p.fast = None
+            _, s = p.step(o, s)
+            fastnet.attach(p) if o is x[0] else setattr(p, "fast", f)
+            f = p.fast
+            _, t = p.step(o, t)
+    assert (s - t).abs().max() < 1e-5
+
+
+@pytest.mark.parametrize("kind", ["recipe", "wide"])
+def test_a_row_does_not_depend_on_its_batch(kind):
+    p = fastnet.attach(net(kind))
+    x, s = rows(13, KINDS[kind][0]), torch.randn(2, 13, 128) if KINDS[kind][1].get("lstm") else None
+    all_, _ = p.fast.run(x, s)
+    for i in range(13):
+        one, _ = p.fast.run(x[i:i + 1], None if s is None else s[:, i:i + 1])
+        assert all(torch.equal(a[i:i + 1], b) for a, b in zip(all_, one))
+
+
+def test_new_weights_need_a_new_twin_and_gradients_go_through_torch():
+    p, x = net("old"), rows(4, OLD)
+    fastnet.attach(p)
+    out = p.actor_logits(x)  # gradients on: torch
+    assert out[0].requires_grad
+    with torch.no_grad():
+        before = p.actor_logits(x)[0]
+        for w in p.parameters():
+            w.mul_(1.1)
+        assert torch.equal(p.actor_logits(x)[0], before)
+        assert not torch.allclose(fastnet.attach(p).actor_logits(x)[0], before)
+
+
+def test_a_net_with_a_part_that_is_not_ported_stays_on_torch(capsys, monkeypatch):
+    p = AllenPolicy(obs_dim=OLD, attn=1)
+    assert fastnet.attach(p).fast is None and "attn" in capsys.readouterr().out
+    monkeypatch.setenv("ALLEN_FAST_NET", "0")
+    assert fastnet.attach(net("old")).fast is None
+
+
+def test_wrong_sizes_are_refused():
+    p = fastnet.attach(net("recipe"))
+    with pytest.raises(ValueError):
+        p.fast.core.run(np.zeros((2, 100), np.float32), np.zeros((2, p.fast.n_extra), np.float32), np.zeros((2, 2, 128), np.float32))
+    with pytest.raises(ValueError):
+        p.fast.run(rows(2, FULL), None)

@@ -671,6 +671,11 @@ class PrivilegedObsV2Encoder(EntityTrunk):
         return self.trunk(x)
 
 
+def _use_fast(p, obs: torch.Tensor) -> bool:
+    f = getattr(p, "fast", None)
+    return f is not None and len(obs) <= f.most and not torch.is_grad_enabled()
+
+
 class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
@@ -965,11 +970,16 @@ class AllenPolicy(nn.Module):
         else:
             if self.lstm:
                 raise RuntimeError("this net has a memory: play it with allen_bot.lstm.Runner")
+            if _use_fast(self, obs):
+                return self.rules(self.fast.run(obs)[0], obs)
             h = self.actor_enc(obs)
         return self.heads(h, obs)
 
     def step(self, obs: torch.Tensor, state: torch.Tensor):
         """One decision of a net with a memory: state (2, n, mem_w) -> logits, state."""
+        if _use_fast(self, obs):
+            out, s = self.fast.run(obs, state)
+            return self.rules(out, obs), s
         x, s = self.actor_enc.core(self.actor_enc(obs)[None], state[..., :self.lstm])
         out = self.heads(x[0], obs)
         if self.router:
@@ -979,7 +989,12 @@ class AllenPolicy(nn.Module):
 
     def heads(self, h: torch.Tensor, obs: torch.Tensor) -> list[torch.Tensor]:
         """From the last hidden layer to the logits of the moves."""
-        out = [head(h) for head in self.actor_heads]
+        return self.rules([head(h) for head in self.actor_heads], obs)
+
+    fast = None  # fastnet.py, rollout workers: the same net in Rust. It has the weights of the moment it was attached
+
+    def rules(self, out: list[torch.Tensor], obs: torch.Tensor) -> list[torch.Tensor]:
+        """From what the heads say to the logits: what is open now, the two-step menu, minimum chances."""
         if self.menu:  # D140: only moves that can work now
             raw, n = out[0], MENU_NVEC[0]
             out[0] = block(raw[:, :n], obs.float(), self.lock, self.no_slash, self.aim)
