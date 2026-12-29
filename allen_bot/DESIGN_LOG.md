@@ -3936,6 +3936,14 @@ are unchanged (PC K2 AL TH LP OC, Mac K2 LP OC). Tests: `test_quickexam.py`, `te
 both dying in sudden death. Training and the league end a round once no enemy disc is in the air (`round_end_early`, D86) and count the last one standing as the winner; in the tournament it has to live another 1.45 s.
 With the round over at the first death quickexam gives 53%. So a duel between our nets counts it as a win when the other one dies a moment earlier in sudden death. The league plays rounds out since D220: the same pair, 432 rounds, now 25% won and 27% draws there (quickexam 30% ±4 and 27%).
 
+**Does today's code train worse than 4522577?** (AURORA: PC_s5, PC_s6 trained on 4522577 with 6 workers 69.2 / 68.1; NA_s5, NA_s6 on 7b6b871 with 4 workers 65.3 / 63.8, nearly all of it against Self-play A.) **The code does not:**
+- Playing: the folders of PC_s6 and NA_s6, each with its own simulator, same net and seed, 64 matches: all a worker hands over is identical over 40,960 decisions (nets in torch; Rust nets and the card: same to rounding, Speed 2 and 4).
+- Learning: the same recorded rounds, CUDA in its repeatable mode: the same weights to the bit after 24 updates; recorded on the card the same after 8, last digits after 24.
+- KL, learning rate, entropy, wins in training and the time against each enemy are alike in PC_s6 and NA_s6.
+- What is left is luck, or 4 workers instead of 6 (not tested; no way seen how that could matter). Self-play A, % won, 480 rounds each, at 3M / 4M / 4.5M steps and the average of the three nets:
+  PC_s5 58 / 49 / 50, 54; NA_s5 44 / 52 / 50, 49; PC_s6 49 / 53 / 44, 55; NA_s6 46 / 48 / 46, 43. One run swings by up to 9 points within 1.5M steps, and the last nets are level.
+- PC_s5 was trained on the Mac, NA_s5 on the PC: that pair differs in the machine too.
+
 ## D209 (2026-12-28): how to tell two playstyles apart (Allen: KL divergence, "or is it better to just like play it against, you know, some control bots" and count what it does?)
 **Counting against control bots. KL over all moves is misleading, over the kinds of move it is a fair second check.** `playstyle.py`, eight nets, controls Mick, Juker, aimbot and TH_s4, two seeds of 400 s each, 12,800 shared situations for the KL (as Jensen-Shannon, in bits: symmetric and never infinite).
 | | throws a min | recalls | dashes | slashes | kills by thrown / returning disc / slash | win |

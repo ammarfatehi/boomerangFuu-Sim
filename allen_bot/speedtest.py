@@ -176,6 +176,8 @@ def learn(kind: str, net: str, rolls: str, n: int, warm: int, envs: int, seed: i
     d = pickle.load(open(rolls, "rb"))
 
     class Played:
+        card = None  # nobody plays here
+
         def __init__(self, **k):
             self.__dict__.update(d["env"])
             self.shaping_scale, self.k, self.ends = 1.0, 0, []
@@ -189,6 +191,7 @@ def learn(kind: str, net: str, rolls: str, n: int, warm: int, envs: int, seed: i
         def current_alive(self): return d["rolls"][self.k % len(d["rolls"])]["alive"][0]
         def pop_infos(self): return []
         def close(self): pass
+        def play_on_card(self, *a): pass
 
         def rollout(self, sd):
             self.k += 1
