@@ -194,9 +194,10 @@ class SnapshotPool:
         if len(self.nets) > self.max_size:
             self.nets.pop(1)  # keep the oldest as an anchor, drop the 2nd oldest
 
-    def enable_live(self, init_p: list[float] | None = None, window: float = 200.0, floor: float = 0.05, keep=None) -> None:
+    def enable_live(self, init_p: list[float] | None = None, window: float = 200.0, floor: float = 0.05, keep=None, keep_as=None) -> None:
         """D66: sampling weights follow the learner's CURRENT win rate vs each pool net (updated every game)."""
-        n = len(self.nets); self.keep = (int(keep[0]), float(keep[1])) if keep else None
+        n = len(self.nets); self.keep = (int(keep[0]), float(keep[1])) if keep else None; self.keep_as = None if keep_as is None else np.asarray(keep_as, np.float64)
+        assert self.keep_as is None or (self.keep and len(self.keep_as) == self.keep[0] and (self.keep_as > 0).all()), "--pool-keep-as: one weight for every one of the N"
         assert self.keep is None or 0 < self.keep[0] < n and 0 < self.keep[1] < 1, "--pool-keep N SHARE: some of the pool, some of the time"
         self.live, self.live_window, self.live_floor = True, float(window), float(floor)
         self.p_win = list(init_p) if init_p is not None and len(init_p) == n else [0.5] * n
@@ -230,7 +231,8 @@ class SnapshotPool:
         exp = float(os.environ.get("ALLEN_PFSP_EXP", "2"))  # D76: 4 = sharper (AlphaStar-style hard PFSP)
         w = np.maximum(self.live_floor, (1.0 - p) ** exp)
         if self.keep:  # D218: the first k members keep their share of the time together, however many bots join behind them
-            k, s = self.keep; w = np.concatenate([w[:k] * s / w[:k].sum(), w[k:] * (1 - s) / w[k:].sum()])
+            k, s = self.keep; w = w if self.keep_as is None else np.concatenate([self.keep_as, w[k:]])  # D222: among themselves by fixed weights, however often we beat them
+            w = np.concatenate([w[:k] * s / w[:k].sum(), w[k:] * (1 - s) / w[k:].sum()])
         return w
 
     def _draw(self, w: np.ndarray, fit: np.ndarray | None = None) -> int:

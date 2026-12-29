@@ -18,7 +18,8 @@ X = os.environ.get("BFU_TRAIN", os.path.expanduser("~/src/bfu-train"))
 PRACTICE = ["mickbot", "juker", f"{X}/runs/xs/ns_s2/final.pt", f"{X}/runs/xs/hot_s1/final.pt", f"{X}/runs/xs/mid_s1/final.pt", f"{X}/ckpt/d73.pt", "aimbot:1.0"]
 FLOOR = 0.05
 EDGE_PTS = 10.0  # D216: this many points better than our own net does from the same start
-SHARE = 0.5  # D218: the practice bots keep half of the time together. With all by (1 - win rate)^2 fifteen members, all of our own family, took 84%, the practice bots got 11% and our net forgot them, and strangers with them
+SHARE = 0.8  # D218, D223: the practice bots keep this much of the time together (half of it for the league cost 6 points against the tournament bots, a fifth nothing). With all by (1 - win rate)^2 fifteen members, all of our own family, took 84%, the practice bots got 11% and our net forgot them, and strangers with them
+RECIPE = [2, 2, .5, .5, .5, 2, 2]  # D222: how they share it, as in the recipe; by (1 - win rate)^2 the three weak ones got a third of it
 HOLD = 3.0  # and a net that lost more points than this against them, compared with the best main so far, is no new main however well it does in the league
 FIRST = 2  # rounds per place: 24 places, 3 seeds = 144 rounds a pair
 DRAWS = {}  # (name, opponent) -> % of rounds in which both killed each other or died
@@ -105,12 +106,12 @@ def join(procs: int, rnd: int, nets: dict[str, str]) -> int:
     M = matches(procs, [(n, f, mine) for n, f in nets.items()] + [(me, main["net"], f"past:{f}{W[n]}") for n, f in nets.items() if W[n]] + [(me, main["net"], mine + w) for w in starts]); new = 0
     his = lambda o: (100 - M[me, o][0] - DRAWS.get((me, o), 0), M[me, o][1])
     for n, f in nets.items():
-        w, t = M[n, mine]; ok = joins(w, t); at, gift = "", 0.0
+        w, t = M[n, mine]; ok = joins(w, t); at, gift = "", 0.0; every = f"{w:5.1f}% of {t:.0f} rounds, {DRAWS.get((n, mine), 0):.0f}% drawn"  # RW_68: its 81% on its own map was printed as its score everywhere
         if W[n]:
             v, k = his(f"past:{f}{W[n]}"); ours = his(mine + W[n])[0] if W[n] in starts else 50.0; there = joins(v, k) and v >= ours + EDGE_PTS
             print(f"      {n:9s} in its own circumstances {W[n]}: {v:5.1f}% of {k:.0f} rounds (our own net from the same start {ours:.1f}%){'  BEATS US THERE' if there else ''}")
             if there and not ok: w, t, at, ok, gift = v, k, W[n], True, round(ours - 50, 1)
-        new += ok; print(f"{'JOINS' if ok else '     '} {n:9s} beats {main['name']} in {w:5.1f}% of {t:.0f} rounds, {DRAWS.get((n, 'past:' + main['net']), 0):.0f}% drawn", flush=True)
+        new += ok; print(f"{'JOINS' if ok else '     '} {n:9s} beats {main['name']} in {every}{', joins for ' + at if at else ''}", flush=True)
         if ok: L["members"].append({"name": n, "net": keep_copy(n, f), "round": rnd, "win": round(w, 1), "against": main["name"], "where": at + (f"@{gift}" if at and gift else "")})
     save(L); print(f"round {rnd}: {new} new, {len(L['members'])} members, {len(L['mains'])} mains"); return new
 
@@ -140,7 +141,7 @@ if __name__ == "__main__":
     c, a = sys.argv[1], sys.argv[2:]
     if c == "start": save({"mains": [{"name": "main0", "net": keep_copy("main0", a[0]), "round": 0}], "members": []})
     elif c == "join": sys.exit(0 if join(int(a[0]), int(a[1]), dict(x.split("=") for x in a[2:])) else 9)
-    elif c == "pool": n, w = pool(load()); print(" ".join(n)); print("--pool-weights " + " ".join(map(str, w)) + f" --pool-keep {len(PRACTICE)} {SHARE}")
+    elif c == "pool": n, w = pool(load()); print(" ".join(n)); print("--pool-weights " + " ".join(map(str, w)) + f" --pool-keep {len(PRACTICE)} {SHARE} --pool-keep-as " + " ".join(map(str, RECIPE)))
     elif c == "main": print(load()["mains"][-1]["net"])
     elif c == "check": check(int(a[0]), int(a[1]), a[2])
     else: raise SystemExit(__doc__)

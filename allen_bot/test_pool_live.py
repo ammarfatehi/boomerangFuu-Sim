@@ -1,5 +1,6 @@
 """D66: live PFSP pool - weights follow the learner's running win rate vs each net."""
 import numpy as np
+import pytest
 import torch.nn as nn
 
 from allen_bot.snapshot import SnapshotPool
@@ -72,6 +73,15 @@ def test_env_reports_opponent_and_round_length(monkeypatch):
     for k in (0, 1):  # the average starts at 10 s
         t = [i["ticks"] for i in infos if i["opp"] == k]
         assert min(t) <= pool.avg_ticks[k] <= max(t + [600])
+
+
+def test_keep_as_shares_the_kept_time_by_fixed_weights():
+    """D222: our net beats Mick 97 to 3; by the win rates he got 7% of the time beside old nets of ours that teach little"""
+    pool = SnapshotPool(None, "cpu", seed=1); pool.nets = [object()] * 5; pool.enable_live([.97, .7, .95, .5, .3], keep=(3, .5), keep_as=[2, 2, .5]); w = pool.live_weights()
+    assert np.allclose(w[:3], np.array([2, 2, .5]) / 4.5 * .5) and np.isclose(w[3:].sum(), .5) and np.isclose(w[4] / w[3], .49 / .25)
+    pool.p_win[:3] = [.1, .1, .1]; assert np.allclose(pool.live_weights()[:3], w[:3])
+    for bad in (dict(keep=None, keep_as=[1, 1]), dict(keep=(3, .5), keep_as=[1, 1]), dict(keep=(2, .5), keep_as=[1, 0])):
+        with pytest.raises(AssertionError): pool.enable_live([.5] * 5, **bad)
 
 
 if __name__ == "__main__":

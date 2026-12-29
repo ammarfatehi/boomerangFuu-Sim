@@ -23,3 +23,12 @@ def test_long_may_fall_first():
     up = _run([(0, .5), (M // 2, .04), (2 * M, .24), (3 * M, .33), (5 * M, .55)]); assert replay(up, "long") is None and replay(up[:60], "long") is None
     assert replay(_run([(0, .5), (M, .08), (3 * M, .09)]), "long").startswith("BAD")
     assert replay(_run([(0, .5), (M, .1), (4 * M, .8)]), "long").startswith("GOOD")
+
+
+def test_who_still_climbs_gets_a_second_leg():
+    from allen_bot.earlystop import rising
+    assert rising(_run([(0, .5), (M, .6), (2 * M, .73)]))              # RW_67
+    assert not rising(_run([(0, .5), (M, .57), (2 * M, .57)]))         # RW_72: stays where it is
+    assert not rising(_run([(0, .5), (M, .3), (2 * M, .45)]))          # climbs, but loses more than it wins
+    assert rising(_run([(0, .5), (M, .1), (5 * M, .47), (6 * M, .56)]))  # RW_70
+    assert not rising(_run([(0, .5), (2 * M, .8)], rounds=100)) and not rising([])

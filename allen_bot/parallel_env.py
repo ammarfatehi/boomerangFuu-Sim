@@ -79,7 +79,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
             pool.active = int(spec.get("active") or 0)  # D156: each worker plays its own few
             pool.by_time = bool(spec.get("by_time"))  # D93: each worker tracks its own round lengths
             if spec.get("live"):
-                pool.enable_live(spec.get("p_win"), window=spec.get("window", 200.0), keep=spec.get("keep"))
+                pool.enable_live(spec.get("p_win"), window=spec.get("window", 200.0), keep=spec.get("keep"), keep_as=spec.get("keep_as"))
 
                 def _rec(idx: int, win: float, _d=deltas) -> None:  # parent owns the running win rates
                     c = deltas.setdefault(idx, [0.0, 0.0])

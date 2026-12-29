@@ -4216,3 +4216,96 @@ Training and the league stop a round as soon as nothing of the dead one flies an
 - **What our net could not learn:** in training a kill in sudden death ended the round, so dying right after it was never seen, let alone paid for.
 - **Changed:** `leagueloop.duel` (join, check, leaguecmp) and `tendency` play every round out. Round 2 is judged by this rule. Training: `--full-round-end` was there already.
 - **Test:** the next main with `--full-round-end`, and the same seed without it. Bars, set now: draws in the exam at most two thirds of the control's, exam mean and practice not lower. The reward is the same in both (kill 1, death -.15).
+
+## D221: round 2 against KP_1: two of thirty join, both from the temple map; who still climbs goes on
+Seeds 56 to 85, every match 144 whole rounds played out as in the tournament (D220). 22 ended by themselves or as good, 8 were stopped as hopeless (59, 64, 65, 66, 71, 74, 77, 84).
+- **Two join** (bar 1 of D218 was five, so it is not met): RW_81 with 63% everywhere (joins the usual way) and RW_68 with 81% on the temple map, its own. The next best have 48, 47 and 47%.
+- **Map by map** (144 rounds a cell, won/drawn by KP_1; laptop `~/src/bfu-round2/permap.py`): against RW_68 14/6 on temple, 33 to 47 elsewhere, 36/14 in all; against RW_81 24/19 on temple, 32/12 in all; against main0 67/19 and on no map below 60.
+- So the way in was a map, and only bots that lived on that map found it: Allen's own circumstances (row 106) made both members. No bot that differed in its start alone or in its second enemy alone joined.
+- **How much harder KP_1 is than main0:** by the tournament's rule 6 of round 1's 15 members have 60% against main0 (of 30 bots), here 1 of 30 has it everywhere. ANALYSIS (70% sure): most of that is the net, some of it the weaker sweep (half of the pay is random now, a third of the bots play their own map only).
+- **The clock ended bots that were still climbing:** RW_67 stood at 73% in training when its 2M were over (.62 a million before), RW_70 went from 8% to 56% in 6M. New: a bot that wins half of its rounds or more at its end and 3 points more than a million before gets a second leg of 3M, paid for kills and deaths only, in its own circumstances (`earlystop.rising`, `rwq.sh`: RW_nb; it joins as RW_n). Of round 2 RW_61 and RW_62 on the PC would have got one, and more on the laptop.
+- **Next main:** M2_1 (seed 381, PC) and M2_2 (seed 382, laptop), 8M from KP_1 against all 17 members and 3 mains, practice bots half of the time, rounds played out. Bars as set in D218 (3), all by the tournament's rule and so measured anew for KP_1: practice at most 3 below KP_1, more members at 50% or more, outside above KP_1.
+
+## D222: why tonight's nets stand at .62 and PC_s5 at .69: who is practised against, inside the practice half (running)
+**Found:** PC_s5 (D206) and CT_1, CT_2 (D217) began as the same net (K2_s5's last checkpoint) with the same settings. PC_s5: exam .694 and .685 (960 rounds a bot, two sets), again .69 when the AURORA session scored it tonight. CT_1, CT_2: .641, .605. By luck of the exam alone the gap is more than 3 sd. Steps are not it: PC_s55 went on to 9M and has .707.
+**What differs** (args.json): (a) shares. The recipe gives Mick, Juker, D73 and the aimbot 21% of the time each and three old nets of ours 5% each, by fixed weights. `--pool-live`, which came in with the league, shares by (1 - win rate)^2 with a floor: we beat all of them often, so all sit near the floor and the shares are nearly even: 9 to 13% each, the three old nets together 28 to 36%. In KP the four had 34% and the old nets 22%. (b) main0 as an enemy for 32 and 18% of the time. (c) 4.5M or 8M, averages of the last 1.5M or 2M.
+**Test, one thing at a time, seeds 371 and 372, all else as in the run it is compared with:**
+- **CF** = CT with the seven by the recipe's weights (`--pool-keep 7 0.8 --pool-keep-as 2 2 .5 .5 .5 2 2`), main0 20%.
+- **KF** = KP with the same weights inside the practice half.
+- Bars, set now: (a) is the cause if CF is .04 or more above CT in the exam mean of both seeds. If not, (b) is next (CF without main0 = PC on tonight's code, which the AURORA session is training anyway).
+- This is diagnosis: the weights are the recipe's of D197, not fitted to the exam. For the league the choice is KF against KP on the outside bots and members (at most 3 below) plus practice.
+M2_1 and M2_2 (0.6M in) were stopped: they had the same even shares.
+
+### D220, the training test: playing rounds out changes nothing in the exam
+FE = KP with `--full-round-end`, seeds 371 and 372, all else the same; 480 rounds a bot on new rounds (seed 9900000, `quickexam` of the speed session), 1440 a net.
+| | exam mean | drawn |
+|---|---|---|
+| KP_1, KP_2 (ended early) | 63.8, 57.9 (60.9) | 6.5, 7.4 (6.9) |
+| FE_1, FE_2 (played out) | 59.8, 60.2 (60.0) | 7.6, 4.0 (5.8) |
+| main0, where they began | 62.2 | 3.9 |
+Bar missed (draws at most two thirds: 84%; the mean must not fall: -.009, inside the noise). So the early end was wrong for counting and harmless for learning. Likely why (ANALYSIS): dying right after a kill costs .15 of the 1 that the kill pays, too little to change how he fights. Training stays as it was (the early end saves dead time); the league counts played-out rounds.
+
+### D222, the result: the practice shares were a cause, our own old bot as an enemy is not
+480 rounds a bot on new rounds (seed 9900000), 1440 a net, averaged nets, all 8M from main0 unless it says otherwise.
+| practice time | league | nets | exam mean | Ammar | Chiraag | Self-play A |
+|---|---|---|---|---|---|---|
+| even (live), 75% | main0 25% | CT_1, CT_2 | 62.0, 59.9 (60.9) | 78 | 61 | 43 |
+| recipe's 2 2 .5 .5 .5 2 2, 80% | main0 20% | CF_1, CF_2 | 64.8, 67.1 (66.0) | 82 | 64 | 51 |
+| recipe's, 100% | none | NB_1 (one seed) | 66.3 | 85 | 62 | 52 |
+| even, 50% | main0 + 15 | KP_1, KP_2 | 63.8, 57.9 (60.9) | 71 | 55 | 57 |
+| recipe's, 50% | main0 + 15 | KF_1, KF_2 | 62.0, 57.3 (59.7) | 68 | 56 | 55 |
+| | | main0, the start | 62.2 | 80 | 59 | 47 |
+- CF is .051 above CT, the bar was .04: the shares were a cause. The two seeds of a pair lie up to .06 apart, so .051 from two pairs is a lead with a size that is not exact.
+- main0 as an enemy costs nothing (CF 66.0, NB 66.3).
+- With half of the time in the league the shares inside practice do not help (KF 59.7, KP 60.9). That half costs about 6 points in the exam, nearly all against Ammar, who gets more draws too.
+- The old PC_s5 and PC_s6 (4.5M from K2_s5's end, code 4522577) have 69.5 and 68.1 on the same rounds, the same recipe on today's code NA_s5 65.3. The speed session looks into that; its rollouts are the same bit for bit on both.
+
+## D223 (2026-12-29): how much of the time may the league have?
+Exam mean by practice share so far: 11% .553 (three seeds), 50% .60, 80% with only main0 .66. The open point is 80% practice with all 15 members in the other 20%.
+QF_1, QF_2 = KF with `--pool-keep 7 0.8`, seeds 371 and 372, all else the same.
+Bars, set before the start: (1) exam mean of both seeds at least .64; (2) against the 15 members (rounds played out) at least 10 points above CF's mean; (3) practice at most 3 below CF's. All three: the next main trains at 80/20. Only (1) and (3): a fifth is too little to learn the league, then a longer run before a bigger share.
+Why the half league costs so much against Ammar (KF, KP against CF, CT, NB on the same rounds): kills by the disc there fall from 50% of the rounds to 31%, draws rise from 3.7% to 9.7% (nearly all in sudden death), and 11% of the rounds last longer than 25 s (2% without the league). Against Self-play A the league does what it is for: lost to his disc 36% of the rounds instead of 47%, won 56% instead of 48%. All members are children of main0 that fight close up, so the net learns their fight and gives up the throws it had.
+- **PC_s55 is our best net on every set of rounds**: 71.6 averaged, 70.1 its last step (1440 rounds, seed 9900000), 70.7 on the exam's own rounds; main0, from which round 1 and all tests of D218 to D222 start, has 62.2. It is K2_s5 + 9M of the recipe with the fixed shares.
+- BF_1, BF_2 = QF_1, QF_2 but from PC_s55 (averaged): does the better start stay ahead once the league joins? Bar: exam mean at least .03 above QF's and members no lower than QF's; then PC_s55 replaces main0 as the parent of the next main.
+- RC_1, RC_2 = the same 8M from PC_s55 with the plain recipe and no league (seeds 371, 372, PC): the control for BF. Without it nobody can say whether the league or the extra steps did it. BF counts as better only if it wins more than RC against members and the five outside bots, and its exam is at most .03 below RC's. If RC itself ends above PC_s55 (.716) by .02 in both seeds, more steps of the recipe still pay and the next main gets them too.
+- The members' level before the league, played out: CF_1 25.7, CF_2 25.8, CT 25.8, 26.4, PC_s5 28.7; after half of the time: KF 47.0, 48.0, KP 48.0, 46.9. Outside: CF 31.5, 31.2 and KF 43.8, 49.4. So bar (2) for QF is 35.8.
+
+### D223, first results, and the next main M2
+| 8M, 80% practice, 20% league | exam mean | beats Ammar by disc |
+|---|---|---|
+| QF_1, QF_2 from main0 | 63.6, 62.1 (62.8; bar 64) | 49% (no league 50%, half 31%) |
+| BF_1, BF_2 from PC_s55 | 69.2, 64.7 (67.0) | |
+| PC_s55 itself | 71.6 | 51% |
+PC_s55 against the others, played out: practice 89.8, main0 34.0, members 28.5, outside 33.6. So the best net against the tournament bots loses to our own family; it is another skill, not more of the same one.
+**M2_1, M2_2** (seeds 381 laptop, 382 PC): 20M from PC_s55, 80/20, league = 17 members and the three mains (`pool2.txt`). 20M x 20% is as many league steps (4M) as KF had. Question: is it the number of league steps that teaches the league, and does 80% practice keep the rest?
+Bars, set before the start, averaged net: exam at least .68; members at least 45 (KF 47.5); practice at least 86.8 (3 below PC_s55); outside at least 41.6 (8 above PC_s55). All four in both seeds: this is the recipe of the loop. Members and outside met but the exam not: the league itself is what costs, and more variety in it is next.
+
+### D223, the result at 8M: a fifth of the time for the league is free in the exam
+All averaged nets, exam on the same 1440 rounds; practice, members and outside with rounds played out.
+| start | league | nets | exam | practice | 15 members | 5 outside |
+|---|---|---|---|---|---|---|
+| PC_s55 | the start itself | | 71.6 | 89.8 | 28.5 | 33.6 |
+| PC_s55 | none (control) | RC_1, RC_2 | 67.6, 68.1 (67.9) | 91.5 (RC_1) | 25.7 (RC_1) | 31.2 (RC_1) |
+| PC_s55 | 20% | BF_1, BF_2 | 69.2, 64.7 (67.0) | 91.0, 89.6 | 35.5, 37.3 (36.4) | 37.5, 38.8 (38.2) |
+| main0 | main0 only | CF_1, CF_2 | 64.8, 67.1 (66.0) | 85.6, 91.7 | 25.7, 25.8 | 31.5, 31.2 |
+| main0 | 20% | QF_1, QF_2 | 63.6, 62.1 (62.8) | 91.0, 86.1 | 32.0, 37.1 (34.6) | 30.3, 43.2 (36.8) |
+| main0 | 50% | KF_1, KF_2 | 62.0, 57.3 (59.7) | 88.2, 83.0 | 47.0, 48.0 (47.5) | 43.8, 49.4 (46.6) |
+- **BF meets its bars**: .042 above QF, members no lower; against its control .009 lower in the exam (bar .03), +11 against members, +7 against outside bots.
+- **QF misses two of three bars by a little** (62.8 of 64; 34.6 of 35.8): 8M x 20% is too few league steps. M2 asks whether 20M x 20% is enough.
+- **8M more of the plain recipe gives nothing** (67.9 after, 71.6 before, .037 lower): the recipe is at its end near .68, and part of PC_s55's .716 is luck (its two exam sets gave .707 and .716, but it is the best of many nets).
+
+### M2_1 (20M, 80/20, 17 members and three mains): the league is learnt, the exam is not kept
+| | bar | M2_1 | PC_s55, its start | 8M without a league (RC) |
+|---|---|---|---|---|
+| practice | 86.8 | 88.5 | 89.8 | 91.8 |
+| members | 45 | 47.8 | 28.5 | 26.1 |
+| outside | 41.6 | 52.2 | 33.6 | 35.3 |
+| exam | 68 | **62.0** | 71.6 | 67.9 |
+- Halfway versions in the exam: 4M 63.5, 8M 64.3, 12M 60.1, 16M 63.5, 20M 62.0. So it is there within 4M and does not grow with the league steps. (First told Allen it grows: wrong.)
+- It throws more than before, not less (10 a minute against practice and family bots, before 7); the lost disc kills are only against Ammar.
+- **20 nets, what goes with the exam:** practice r = +.71, main0 -.58, members -.61, outside bots -.47. exam = 2.5 + .77 practice - .16 members, 2.6 points left over. The practice score is what to keep high; a net's score against our own family says nothing good about strangers. The five "outside" bots are family too and are no test for strangers.
+- Test without training: averages of 6 checkpoints (M2_1: 11) in place of the last 3, for seven finished runs. Bar: practice +1, exam +2, ahead in 5 of 7.
+
+## D224 (2026-12-29): round 3 of the loop, against BF_1 = main2
+Seeds 86 to 100 on the laptop, 101 to 115 on the PC, everything as in round 2 plus the second leg (D221). main2 = BF_1: trained with 80/20, practice 91.0, exam 69.2. By the loop's own rule (sum over practice, mains and members) KP_1 would stay the main; I chose BF_1 because that sum counts 20 relatives and 7 others, and the table above says relatives do not count for strangers. KP_1 stays in the league as main1.
+Questions and bars: (1) at least 5 of 30 join (round 2: 2). (2) Do they fight differently from the 17? Share of kills by the thrown disc and time close by, `playstyle` against the same four controls: another half of the style distances above the median distance among the 17.

@@ -4,7 +4,9 @@ The win rate is that of the last 400 rounds against the frozen net, compared wit
   a bot that pays for its dashes falls at first (RW_1: 4% at 0.4M, 33% at 3M), so it gets up to 6M and is looked at once a million from 2M on: it stops below 40% unless it gained 3 points in
                  the last million, and it is done at 65%
   D216: with a second enemy only the rounds against our net count (opp/first); and a bot whose rounds begin in its own situation is never stopped as good, for that situation may be a gift.
-  python -m allen_bot.earlystop RUN_DIR normal|long [GOOD]     (ends with the trainer)"""
+  D221: a bot that ends its run while it still climbs gets a second leg (rwq.sh): in round 2 RW_70 went from 8% to 56% in 6M and was still climbing, RW_67 stood at 73% when its 2M were over
+  python -m allen_bot.earlystop RUN_DIR normal|long [GOOD]     (ends with the trainer)
+  python -m allen_bot.earlystop RUN_DIR rising                 exit 0: a second leg is worth it"""
 from __future__ import annotations
 
 import json
@@ -44,11 +46,21 @@ def decide(recs: list[dict], kind: str, good: float = .65) -> str | None:
     return None
 
 
+def rising(recs: list[dict]) -> bool:
+    """Wins half of its rounds or more at the end of its run, and 3 points more than a million steps before."""
+    r = [(d["step"], *against(d)) for d in recs if "train/win" in d]
+    if not r or r[-1][2] < 400: return False
+    step, win, _ = r[-1]; old = next((w for t, w, k in reversed(r) if t <= step - M and k >= 400), None)
+    return old is not None and win >= .50 and win - old >= .03
+
+
 def replay(recs: list[dict], kind: str, good: float = .65) -> str | None:
     return next((x for x in (decide(recs[:i], kind, good) for i in range(1, len(recs) + 1)) if x), None)
 
 
 def main() -> None:
+    if sys.argv[2] == "rising":
+        d = Path(sys.argv[1]); sys.exit(0 if (d / "final.pt").exists() and not (d / "STOPPED.txt").exists() and rising([json.loads(x) for x in (d / "metrics.jsonl").read_text().splitlines() if x.endswith("}")]) else 1)
     from allen_bot.preflight import _stop
     d, kind, good = Path(sys.argv[1]), sys.argv[2], float((sys.argv[3:] or [.65])[0]); find = lambda: subprocess.run(["pgrep", "-f", f"allen_bot.train_ppo .*--out runs/xs/{d.name} "], capture_output=True, text=True).stdout.split()
     t0 = time.time(); seen = 0
