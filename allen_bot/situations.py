@@ -28,20 +28,21 @@ SAME = {("still", "my_still"), ("closing", "my_still"), ("leaving", "my_still"),
 GRID = (*WHAT, *(f"{a}@{b}" for a in WHAT for b in WHEN if (a, b) not in SAME))
 # D214, for sweeps from seed 56 on (Allen: "if they're out of bounds", "we hit a switch in the past 2 seconds", "are we representing events correctly?"). GRID above stays as it is: seeds 26 to 55 were drawn from it.
 #   new things   punch, his_punch (an attack with an empty hand), disarmed, his_disarmed (the disc was knocked out of the hand), lever, his_lever, crate (one broke), sunk (he died in water or out of bounds)
+#   D215         bounce (my flying disc bounced off something), clash (we ran into each other and both were stunned, or our blades met), throw_clash, his_throw_clash (a clash at most QUICK ticks after the throw), bank (a kill with a disc that had bounced)
 #   new moments  out, his_out (outside the area that is still in bounds), shrink (sudden death), and after_X for every event X: X happened in the last 2 s
 #   two at once  WHAT@WHEN@WHEN, so "I kill him at a wall within 2 s of his miss" is one term: kill@wall@after_whiff
-ONCE2 = (*ONCE, "punch", "his_punch", "disarmed", "his_disarmed", "lever", "his_lever", "crate", "sunk")
-LAST = ("kill", "sunk")  # they end the round, so their situation is that of the tick before
-WHAT2 = (*ONCE2, *RATE); WHEN2 = (*WHEN, "out", "his_out", "shrink", *(f"after_{x}" for x in ONCE2 if x not in LAST)); RECENT = 2.0
+ONCE2 = (*ONCE, "punch", "his_punch", "disarmed", "his_disarmed", "lever", "his_lever", "crate", "sunk", "bounce", "clash", "throw_clash", "his_throw_clash", "bank")
+LAST = ("kill", "sunk", "bank")  # they end the round, so their situation is that of the tick before
+WHAT2 = (*ONCE2, *RATE); WHEN2 = (*WHEN, "out", "his_out", "shrink", *(f"after_{x}" for x in ONCE2 if x not in LAST)); RECENT, QUICK = 2.0, 6
 GRID2 = (*WHAT2, *(f"{a}@{b}" for a in WHAT2 for b in WHEN2 if (a, b) not in SAME))
 
 
-LOG = ("dash", "slash", "throw", "punch", "disarmed", "catch", "lever")
+LOG = ("dash", "slash", "throw", "punch", "disarmed", "catch", "bounce", "clash", "bank", "lever")
 
 
 def game_log(stats, extra):
     """get_tick_stats and get_tick_extra (N, 6, ...) of a tick -> `log`"""
-    return np.concatenate([stats[:, :2][:, :, [13, 14, 12]], extra[:, :2][:, :, [0, 1, 3, 2]]], 2) > 0
+    return np.concatenate([stats[:, :2][:, :, [13, 14, 12]], extra[:, :2][:, :, [0, 1, 3, 4, 5, 6, 2]]], 2) > 0
 
 
 def valid(term: str) -> bool:
@@ -65,7 +66,7 @@ class Situations(Events):
 
     def terms(self, obs, arena, want, kill, parry, side=None, dyn=None, sunk=None, log=None):
         """After a tick -> (N,) how much of every term of `want` happened in it (seconds or times). A kill can end the round, and then obs is the next one's: its situation is that of the tick before.
-        side (N, 2+, 11): oob_side_277; dyn: get_map_dynamic; sunk (N,): he died in water or out of bounds. log (N, 2, 7, or 6 without whose lever it was): the game's own count of this tick (`LOG`).
+        side (N, 2+, 11): oob_side_277; dyn: get_map_dynamic; sunk (N,): he died in water or out of bounds. log (N, 2, 10, or 9 without whose lever it was): the game's own count of this tick (`LOG`).
         Without them (saved rounds) out, lever, crate and sunk never happen."""
         full = want is None; want = GRID2 if full else want  # None: everything at once as two arrays, for tendency.py
         n = len(obs); me, he = obs[:, 0], obs[:, 1]; wh = self.wh[arena]; need = {x for w in want for x in w.split("@")}
@@ -80,9 +81,10 @@ class Situations(Events):
         what = {"kill": kill, "slash": up[:, 0, 1] & held[:, 0], "miss": e["miss"], "dash": up[:, 0, 0], "throw": thrown[:, 0], "recall": e["recall"], "catch": up[:, 0, 2], "parry": parry, "his_slash": up[:, 1, 1] & held[:, 1],
                 "his_dash": up[:, 1, 0], "his_throw": thrown[:, 1], "whiff": e["whiff"], "graze": e["graze"], "hurt": up[:, 0, 3], "stun": up[:, 1, 3],
                 "time": np.ones(n, bool), "still": e["still"], "charge": e["charge"], "empty": e["empty"], "closing": vm > RUN, "leaving": vm < -RUN,
-                "punch": up[:, 0, 1] & ~held[:, 0], "his_punch": up[:, 1, 1] & ~held[:, 1], "disarmed": lost[:, 0] & ~thrown[:, 0], "his_disarmed": lost[:, 1] & ~thrown[:, 1], "sunk": no if sunk is None else sunk, **self._map(obs, arena, dyn, own, D, wh)}
+                "punch": up[:, 0, 1] & ~held[:, 0], "his_punch": up[:, 1, 1] & ~held[:, 1], "disarmed": lost[:, 0] & ~thrown[:, 0], "his_disarmed": lost[:, 1] & ~thrown[:, 1], "sunk": no if sunk is None else sunk, "bounce": no, "clash": no, "bank": no, **self._map(obs, arena, dyn, own, D, wh)}
         if log is not None:
             for j, k in enumerate(LOG[:log.shape[2]]): what[k], what["his_" + k] = log[:, 0, j], log[:, 1, j]  # (there is no term his_catch: nobody asks for it)
+        what["clash"] = what["clash"] | (what["hurt"] & what["stun"]); quick = lambda k: what["clash"] & (what[k] | (self.since[k] < (QUICK - .5) * DT)); what["throw_clash"], what["his_throw_clash"] = quick("throw"), quick("his_throw")
         when = {"wall": e["wall"], "back_wall": rays(me, 0)[i, away] < BACK, "edge": e["edge"], "centre": e["centre"], "near": d < 4.5, "far": d > 8, "his_wall": rays(he, 0).min(1) < WALL,
                 "his_edge": rays(he, 1).min(1) < EDGE, "early": self.t < self.t0 + EARLY, "late": self.t > self.t0 + LATE, "after_his": self.his < AFTER, "after_mine": self.my < AFTER,
                 "lull": np.minimum(self.his, self.my) > LULL, "his_empty": ~on[:, 1, 2], "his_charge": he[:, 7] > .5, "his_still": np.hypot(he[:, 2], he[:, 3]) * P_VEL < STILL, "his_coming": vh > RUN,

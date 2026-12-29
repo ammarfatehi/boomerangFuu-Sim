@@ -1170,8 +1170,9 @@ pub struct SimWorld {
 
     pub events: Vec<SimEvent>,
     pub tick_stats: [[i32; TICK_STATS_DIM]; NUM_PLAYERS],
-    /// Counted only, never read by the simulation (D214): this tick per player [attacks with an empty hand, discs knocked out of the hand, levers hit, discs caught or picked up].
-    pub tick_extra: [[i32; 4]; NUM_PLAYERS],
+    /// Counted only, never read by the simulation (D214): this tick per player [attacks with an empty hand, discs knocked out of the hand, levers hit, discs caught or picked up,
+    /// bounces of its disc, melee clashes, kills with a disc that had bounced since the throw].
+    pub tick_extra: [[i32; 7]; NUM_PLAYERS],
     pub done: bool,
     pub truncated: bool,
     pub winner_id: Option<u8>,
@@ -1296,7 +1297,7 @@ impl SimWorld {
             next_book_id: 1,
             events: Vec::with_capacity(32),
             tick_stats: [[0; TICK_STATS_DIM]; NUM_PLAYERS],
-            tick_extra: [[0; 4]; NUM_PLAYERS],
+            tick_extra: [[0; 7]; NUM_PLAYERS],
             done: false,
             truncated: false,
             winner_id: None,
@@ -1440,7 +1441,7 @@ impl SimWorld {
         self.events.clear();
         self.reset_dynamic_geometry();
         self.tick_stats = [[0; TICK_STATS_DIM]; NUM_PLAYERS];
-        self.tick_extra = [[0; 4]; NUM_PLAYERS];
+        self.tick_extra = [[0; 7]; NUM_PLAYERS];
         self.next_boomerang_id = 1;
         self.next_book_id = 1;
         self.book_spawn_timer = self.constants.powerups.book_initial_spawn_delay_s;

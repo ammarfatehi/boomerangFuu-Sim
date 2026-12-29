@@ -23,7 +23,12 @@ def go(job):
                 if f"player_{s}" in env.agents: A[f"player_{s}"]=np.array([*mv[s],*btn[s]],np.float32)
             if len(A)<2: break
             env.step(A); now=env.get_snapshot(); Q=now["players"][:2]
-            if not (Q[0]["alive"] and Q[1]["alive"]): break
+            if not (Q[0]["alive"] and Q[1]["alive"]):
+                x=np.asarray(core.get_tick_extra())
+                for i in (0,1):
+                    v=any(e["type"]=="kill" and e["killer_id"]==i and e["victim_id"]==1-i and e["cause"]=="boomerang" for e in now["events"]) and any(d["owner_id"]==i and d["bounces"]>0 and d["state"]!="dropped" for d in old["boomerangs"]); r=x[i,6]>0; C["bank","both" if v and r else "game only" if v else "ours only" if r else "-"]+=1
+                    if v!=r: bad.append(("bank","game" if v else "ours",arena,rnd,t,i,[(d["owner_id"],d["bounces"],d["state"]) for d in old["boomerangs"]],[(d["owner_id"],d["bounces"],d["state"]) for d in now["boomerangs"]]))
+                break
             o=env.get_observations_version(2); o=np.stack([np.asarray(o[f"player_{s}"],np.float32) for s in (0,1)])[None]
             side=oob_side_277(o); o=np.nan_to_num(adapt_obs_277(o)).copy()
             dyn=(np.zeros((1,1,2)),np.array([now.get("switch_cooldowns",[]) or [0.0]]),1.0*(np.arange(max(1,len(a["breakable_props"])))[None]<len(now.get("broken_prop_ids",[]))))
@@ -51,6 +56,12 @@ def go(job):
                 T["miss"]=ms; B=lambda S,w:[d for d in S["boomerangs"] if d["owner_id"]==w]; T["recall"]=any(d["returning"] for d in B(now,s)) and not any(d["returning"] for d in B(old,s))
                 gd=min([np.hypot(d["x"]-Q[s]["x"],d["y"]-Q[s]["y"]) for d in B(now,h) if d["state"]!="dropped"],default=1e9); x=sp.get((s,"g"),[1e9,False])
                 T["graze"]=x[0]<1.5 and x[0]<gd<1e8 and not x[1]; sp[s,"g"]=[gd,(x[1] and gd<1e8) or T["graze"]]
+                T["bounce"]=any(d["bounces"]>next((z["bounces"] for z in old["boomerangs"] if z["id"]==d["id"]),0) for d in B(now,s))
+                if {d["id"] for d in B(old,s)}-{d["id"] for d in B(now,s)}: T["bounce"]=None  # parried and caught in the same tick: the state does not say
+                T["clash"]=any(e["type"]=="clash" for e in now["events"]) or (T["hurt"] and T["stun"])
+                for i,k in ((s,"throw_clash"),(h,"his_throw_clash")):
+                    if ev(now,"throw",i): sp[s,k]=t
+                    T[k]=T["clash"] and t-sp.get((s,k),-99)<=6
                 T["lever"]=T["his_lever"]=None; anyl=any(x>y+1e-3 for x,y in zip(now.get("switch_cooldowns",[]),old.get("switch_cooldowns",[]))); T["lever or his_lever"]=anyl; R["lever or his_lever"]=np.maximum(R["lever"],R["his_lever"])
                 for k,v in T.items():
                     if v is None: continue
@@ -67,7 +78,7 @@ def test_every_event_is_the_games_own():
     from bfu_sim._sim_core import SimCore
     if not hasattr(SimCore,"get_tick_extra"): pytest.skip("simulator without get_tick_extra: build it from this branch")
     with get_context("spawn").Pool(3) as P: R=P.map(go,[(m,1,8) for m in MAPS],chunksize=1)
-    C=sum((r[0] for r in R),collections.Counter()); assert not [b for r in R for b in r[1]] and all(C[k,"both"] for k in dict.fromkeys(k for k,_ in C) if "disarmed" not in k and k!="parry"), C
+    C=sum((r[0] for r in R),collections.Counter()); assert not [b for r in R for b in r[1]] and all(C[k,"both"] for k in dict.fromkeys(k for k,_ in C) if "disarmed" not in k and "throw_clash" not in k and k!="parry"), C
 
 
 def test_the_counters_follow_the_swapped_seats():

@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-29T07:38
+Read up to: 2026-12-29T07:50
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -117,3 +117,8 @@ Read up to: 2026-12-29T07:38
 | 104 | "any rewards for like we hit a switch in the past 2 seconds or something like that" | open | | the next sweep: a switch as an event, and "in the 2 seconds after" for every event; built (D214) |
 | 105 | "I don't know how to represent events well if we're going to be doing like a grid search [...] are we representing events correctly?" / "Our event counts needs to be perfect." | in | D214 | slash and throw were wrong; now the simulator counts, and a test compares every event with the game tick by tick; two situations at once are possible |
 | 106 | "some bots that will be a better playstyle on different maps [...] try out each of these in like its own like environment [...] I don't know how to generalize this idea past just like a single case for like the map, because I think this might apply to other things too" | open | | the circumstances of a round (map, enemy, ...) are drawn like the pay; a bot that is strong in one of them may join too; measured (D214): RW_7 wins 51 to 81% depending on the map, the two strongest win everywhere |
+| 107 | "we need to cover all these tendencies" (a throw right before a clash; a disc that has bounced; said yes to in the AURORA talk) | in | D215 | both are terms now, exact, counted over 1434 rounds; they can be drawn from the next sweep on |
+| 108 | "Maybe we could also iteratively look through wins and see what are the tendencies that we haven't covered yet" | running | D215 | `tendency.py wins`, in every round of the loop; first pass found nothing beyond luck |
+| 109 | "Are there better groupings than like k-means?" (AURORA talk) | open | | asked there; today: average linkage, no k-means, no number of groups to choose |
+| 110 | "Let's call these bots meta bots because they are a new meta [...] we're just kind of advancing the meta" / "how each of these new meta bots perform against" Ammar, Ian and Chiraag | in | D215 | the name; 50 rounds each against the three, written down, decides nothing (row 101) |
+| 111 | "list a bunch of kills, traces, and [...] use elimination [...] every single time we name a meta technique or something, we can take them off the list, and we have remaining unnamed ones that we can look at and see, oh, are there other features we should be tracking" (AURORA talk) | open | | a list of named techniques, each a rule over the 1.5 s before a kill (`tendency.py` saves these); what no rule covers is looked at, gets a name or a new term, and so on; better than the prediction of row 108, whose first pass found nothing |

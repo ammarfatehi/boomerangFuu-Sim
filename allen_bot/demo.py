@@ -35,12 +35,14 @@ def true_rays(o, a, wh, c, W):
 
 def saved_log(F, s: int, t: int, crates: int):
     """Tick t of the saved frames F, seat s first -> what situations.terms wants of the game itself: side, dyn, sunk, log"""
-    now, old = F[t], F[t - 1] if t else None; P = [now["players"][i] for i in (s, 1 - s)]; O = [old["players"][i] for i in (s, 1 - s)] if t else P; E = now.get("events", []); log = np.zeros((1, 2, 6), bool); side = np.zeros((1, 2, 11))
+    now, old = F[t], F[t - 1] if t else None; P = [now["players"][i] for i in (s, 1 - s)]; O = [old["players"][i] for i in (s, 1 - s)] if t else P; E = now.get("events", []); log = np.zeros((1, 2, 9), bool); side = np.zeros((1, 2, 11))
     ev = lambda k, i, key="killer_id": sum(e["type"] == k and e.get(key) == i for e in E); sw = lambda f: f.get("switch_cooldowns") or [0.0]
     for j, i in enumerate((s, 1 - s)):
         p, o = P[j], O[j]; less = t > 0 and p["boomerangs_held"] < o["boomerangs_held"]; more = t > 0 and p["boomerangs_held"] > o["boomerangs_held"]
         punch = bool(p.get("is_disarming")) and (not o.get("is_disarming") or p["slash_cd"] > o["slash_cd"] + 1e-4)
-        log[0, j] = [ev("dash", i), ev("slash", i), ev("throw", i), punch, less and ev("disarm", i, "victim_id"), more and len(now["boomerangs"]) < len(old["boomerangs"]) + sum(e["type"] == "throw" for e in E)]
+        log[0, j] = [ev("dash", i), ev("slash", i), ev("throw", i), punch, less and ev("disarm", i, "victim_id"), more and len(now["boomerangs"]) < len(old["boomerangs"]) + sum(e["type"] == "throw" for e in E),
+                     any(q["owner_id"] == i and q.get("bounces", 0) > next((z.get("bounces", 0) for z in old["boomerangs"] if z["id"] == q["id"]), 0) for q in now["boomerangs"]) if t else 0, any(e["type"] == "clash" and i in (e["killer_id"], e["victim_id"]) for e in E),
+                     any(e["type"] == "kill" and e["killer_id"] == i and e.get("cause") == "boomerang" for e in E) and any(q["owner_id"] == i and q.get("bounces", 0) > 0 and q.get("state") != "dropped" for q in (old or now)["boomerangs"])]
         side[0, j, 4], side[0, j, 5] = bool(now.get("is_shrinking")), bool(p.get("out_of_bounds"))
     n = len(now.get("broken_prop_ids") or []); return side, (np.zeros((1, 1, 2)), np.array([sw(now)]), 1.0 * (np.arange(max(1, crates))[None] < n)), np.array([ev("kill", 1 - s, "victim_id") > 0 and any(e.get("cause") in ("water", "cliff", "out_of_bounds", "squished", "sudden_death") for e in E if e["type"] == "kill" and e.get("victim_id") == 1 - s)]), log
 

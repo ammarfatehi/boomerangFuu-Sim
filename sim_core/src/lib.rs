@@ -181,7 +181,7 @@ impl SimCore {
 
     /// Return the compact (6, 15) int32 per-tick event counter table for the most recent step.
     fn get_tick_extra<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<i32>>> {
-        PyArray1::from_iter(py, self.world.tick_extra.iter().flatten().copied()).reshape([NUM_PLAYERS, 4])
+        PyArray1::from_iter(py, self.world.tick_extra.iter().flatten().copied()).reshape([NUM_PLAYERS, 7])
     }
 
     fn get_tick_stats<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<i32>>> {
@@ -2013,7 +2013,7 @@ struct EnvSlot {
     /// TRAINING HOOK (allen-bot D86): the next `step` leaves this world untouched (see `VecSimCore::hold_next`).
     hold: bool,
     /// `SimWorld::tick_extra` of the last step, before a finished round was replaced by a new one (D214).
-    extra: [[i32; 4]; NUM_PLAYERS],
+    extra: [[i32; 7]; NUM_PLAYERS],
 }
 
 impl EnvSlot {
@@ -2237,7 +2237,7 @@ impl VecSimCore {
                 base_seed: seed,
                 env_idx,
                 last_episode_ticks: 0,
-                extra: [[0; 4]; NUM_PLAYERS],
+                extra: [[0; 7]; NUM_PLAYERS],
                 end_delay: 0,
                 end_early: false,
                 last_death_tick: 0,
@@ -2386,7 +2386,7 @@ impl VecSimCore {
                 if std::mem::take(&mut slot.hold) {
                     rew_out.fill(0.0);
                     stats_out.fill(0);
-                    slot.extra = [[0; 4]; NUM_PLAYERS];
+                    slot.extra = [[0; 7]; NUM_PLAYERS];
                     for s in 0..NUM_PLAYERS {
                         alive_out[s] = slot.world.players[s].alive;
                     }
@@ -2863,9 +2863,9 @@ impl VecSimCore {
         Ok(())
     }
 
-    /// D214: (N, 6, 4) of the last tick: attacks with an empty hand, discs knocked out of the hand, levers hit, discs caught or picked up; like the tick stats of `step`, also in the tick that ended a round.
+    /// D214: (N, 6, 7) of the last tick: attacks with an empty hand, discs knocked out of the hand, levers hit, discs caught or picked up, bounces of the own disc, clashes, kills with a bounced disc; like the tick stats of `step`, also in the tick that ended a round.
     fn get_tick_extra<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<i32>>> {
-        PyArray1::from_iter(py, self.slots.iter().flat_map(|s| s.extra.iter().flatten().copied())).reshape([self.slots.len(), NUM_PLAYERS, 4])
+        PyArray1::from_iter(py, self.slots.iter().flat_map(|s| s.extra.iter().flatten().copied())).reshape([self.slots.len(), NUM_PLAYERS, 7])
     }
 
     /// D51: per-env dynamic map state, padded to the max count over loaded arenas.

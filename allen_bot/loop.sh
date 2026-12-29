@@ -12,6 +12,8 @@ for r in $(seq $1 $2); do a=$((26 + 30 * (r - 1))); seeds=$(seq -s ' ' $a $((a +
   if [ $r -gt 1 ]; then for k in 1 2 3; do SEEDS="$seeds" bash allen_bot/rwq.sh $MAIN > out/loop/sweep${r}_$k.txt 2>&1 & done; wait; fi
   $LL join $PROCS $r $(finished "$seeds") $([ $r = 1 ] && echo "${MORE:-}") 2>&1 | tee out/loop/join$r.txt; rc=${PIPESTATUS[0]}
   [ $rc = 9 ] && { echo "$(date +%H:%M) LOOPEND round $r: nobody beats our net any more"; exit 0; }; [ $rc = 0 ] || { echo "LOOPFAIL join $rc"; exit 1; }
+  # D215: what the new bots do, and the wins that this does not explain, to look through (a failure here stops nothing)
+  T="env $ENVV nice -n 5 python -W ignore -m allen_bot.tendency"; $T collect $PROCS $MAIN out/loop/bots$r.npz 2400 $(finished "$seeds") > out/loop/wins$r.txt 2>&1 && $T look out/loop/bots$r.npz >> out/loop/wins$r.txt 2>&1 && $T wins out/loop/bots$r.npz >> out/loop/wins$r.txt 2>&1; echo "$(date +%H:%M) WINS out/loop/wins$r.txt"
   $LL pool > out/loop/pool$r.txt || exit 1; n=LL_$r
   IDEA=100 INIT=$MAIN WORKERS=${WORKERS:-6} ENVS=${ENVS:-384} NAV=0 SKIP_EVAL=1 PREFLIGHT=${PF:-warn} ENT=0.003 EPOCHS=2 CRITIC_EXTRA=0 MB=1024 ARENAS=rooms,maze,enclosed,square,temple,pinball \
    POOL="$(sed -n 1p out/loop/pool$r.txt)" POOLW="$(sed -n 2p out/loop/pool$r.txt)" \

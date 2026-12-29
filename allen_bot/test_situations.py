@@ -112,3 +112,17 @@ def test_mixes_are_valid_and_the_env_takes_them():
     for _ in range(40): env.step(m)
     assert set(env._paid) <= set(GRID) and env.grid
     with pytest.raises(ValueError): _env("mickbot", 4, bias={"kill@moon": 1.0, "grid": 1}, **_kw())
+
+
+def test_a_throw_just_before_we_run_into_each_other():
+    """D215: counted at the clash, at most QUICK ticks after the throw, for the one who threw; a hit that stuns only one of us is no clash. bank and bounce are the game's own count."""
+    from allen_bot.physics import ArenaWalls
+    from allen_bot.situations import LOG, QUICK, Situations
+    def play(gap, both=True, seat=0):
+        S = Situations(1, np.array([[20, 20]]), np.zeros((1, 2)), [ArenaWalls.from_map_info({"solid_walls": []})], start_s=0.0); n = np.zeros(4)
+        for t in range(40):
+            o = np.zeros((1, 2, 269), np.float32); log = np.zeros((1, 2, 10), bool); log[0, seat, LOG.index("throw")] = t == 10; log[0, 0, LOG.index("bounce")] = t == 12
+            if 10 + gap <= t < 30: o[0, 0, 11] = 1; o[0, 1, 11] = both
+            r = S.terms(o, np.zeros(1, int), ["clash", "throw_clash", "his_throw_clash", "bounce"], np.zeros(1, bool), np.zeros(1, bool), log=log); n += [r[k][0] for k in ("clash", "throw_clash", "his_throw_clash", "bounce")]
+        return n.tolist()
+    assert play(3) == [1, 1, 0, 1] and play(QUICK) == [1, 1, 0, 1] and play(0) == [1, 1, 0, 1] and play(QUICK + 1) == [1, 0, 0, 1] and play(3, seat=1) == [1, 0, 1, 1] and play(3, both=False) == [0, 0, 0, 1]

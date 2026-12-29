@@ -3927,6 +3927,7 @@ Allen: "look at the rewards [...] or it's not even rewards. I guess it's just li
 - Left out: kills, stuns, parries. They are the result, not the style.
 - **First try, 14 bots, 1331 rounds:** three axes hold 80% of the differences. The copies of our own net fall into one group by themselves (K2_s4, K2_s6, LP_s5, WS_s4, and RW_2). Apart from them: RW_4, PK, TH_s4, RW_7, RR_1 (throw and call it back); RW_3; PA; RW_1; RR_3 (runs away).
 - Over the 9 bots with 40 rounds or more: **recalling goes with winning (.93), being attacked while running away goes with losing (leaving@far -.96, his_slash@his_coming -.84).** By luck the best of 185 reaches .92 in one of twenty tries, so only the strongest are more than a hint. Nine bots, terms that hang together, and no proof of a cause.
+- **Void (D215): these rates also counted up to 1.45 s after a death, so part of "goes with winning" is the enemy being dead.** To be counted again.
 - Fits what is known: K2 hardly throws or recalls (D206, D208).
 - A hint is tested by training: a bot paid for the tendency has to beat the frozen net.
 
@@ -3972,3 +3973,35 @@ Allen: "are we representing events correctly?" and then "Our event counts needs 
 
 Yes for RW_7 (chi2 21.6, 5 df, p < .001), a hint for RW_3 (p = .02), not shown for the others. The two strongest are strong everywhere.
 **The general form, proposed, not built:** the circumstances of a bot (map, whom it meets, how a round starts) are drawn at random like its pay, and a bot may join the league if it beats our net overall or in its own circumstances. Our net stays one net: it sees the map.
+
+## D215 (2026-12-29): a throw just before a clash, a disc that bounced, and the wins the table does not explain
+Allen: "we need to cover all these tendencies. Maybe we could also iteratively look through wins and see what are the tendencies that we haven't covered yet." The two came from a replay Allen asked about in the AURORA session. Allen's name for a bot of the sweep that beats our net: **meta bot**.
+- **New in `GRID2` (1672 terms), counted by the simulator, checked like D214:** `bounce`; `bank`, a kill with a disc that had bounced since the throw (parries and other discs count as a bounce too); `clash`, both get stunned in the same tick or our blades meet; `throw_clash`, a clash at most 6 ticks after my throw. On that replay: one throw_clash, one bank, on a stunned enemy, as described. `GRID` is unchanged, so seeds 26 to 55 draw what they drew.
+- **1434 fresh rounds against K2_s5, per 100 rounds:**
+
+| bot | rounds | won | throws | clashes | throws just before a clash | bank kills | of them on a stunned enemy |
+|---|---|---|---|---|---|---|---|
+| RW_26 | 448 | 84% | 258 | 342 | 65 | 20 | 12 |
+| RW_29 | 354 | 82% | 264 | 175 | 7 | 15 | 7 |
+| RW_3 | 252 | 74% | 719 | 616 | 34 | 32 | 19 |
+| RW_4 | 187 | 64% | 216 | 1057 | 159 | 44 | 35 |
+| RW_7 | 136 | 68% | 739 | 1135 | 20 | 31 | 8 |
+| K2_s4, control | 57 | 56% | 26 | 3933 | 0 | 0 | 0 |
+
+- **RW_4 lives on it:** three of four of its throws come just before a clash, and two thirds of its kills are bounces. Our own net never does it. Nobody paid RW_4 for it: this is the kill on a stunned enemy Allen hoped would emerge (D208).
+- **Aimed or lucky?** One such throw brings a bank kill within 2 s in 25% (RW_4), 22% (RW_26) and 21% (RW_3) of cases. ANALYSIS, medium confidence: RW_4 does not aim better, it does it more often. Proof would be the same moments replayed with the throw turned.
+- **Two mistakes found in the table of D212:** it went on counting after a death, and it counted the killing blow itself ("he slashed" = our bot died), so it "predicted" 96% of the results. Now nothing counts after a death, and the prediction only sees what happened before the last 1.5 s.
+- **`tendency.py wins`:** predicts from the table who wins a round it never saw; takes the wins it held for less likely; lists what happened in the last 1.5 s before those kills, one event after another. First pass: 78% of pairs right (shuffled 48%), 358 of 891 kills held for unlikely; **no pattern stands out from luck** (best z 3.1, the best of 344 reaches 3.4 by luck). `loop.sh` now does this every round (`out/loop/winsN.txt`). A pattern that does stand out becomes a term and is counted on fresh rounds before it steers any pay.
+
+**The meta bots against the tournament bots** (Allen asked; 50 rounds per pair, 7 points of noise per cell; written down, decides nothing):
+
+| bot | against K2_s5 | Ammar | Chiraag | Self-play A | mean of the three |
+|---|---|---|---|---|---|
+| K2_s5, our net | | 80 | 60 | 54 | 65 |
+| RW_29 | 82 | 46 | 44 | 44 | 45 |
+| RW_3 | 74 | 44 | 46 | 40 | 43 |
+| RW_4 | 64 | 50 | 34 | 20 | 35 |
+| RW_7 | 68 | 50 | 28 | 26 | 35 |
+| RW_26 | 84 | 42 | 32 | 26 | 33 |
+
+They are answers to our net, not better players: they trained against it alone. So they are of use as sparring partners, and none of them should become the main bot. Whether training against them makes our net better in general is what round 1 of the loop shows (D213).
