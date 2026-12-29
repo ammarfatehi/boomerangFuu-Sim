@@ -45,7 +45,7 @@ class FastNet:
         from bfu_sim._sim_core import AllenNet
         e = p.actor_enc
         odd = [k for k in ("dash_ahead", "goals", "seer") if hasattr(e, k)] + [k for k, on in dict(oracle=p.oracle_actor, router=p.router, attn=e.attn is not None, label=e.label_in is not None, memory=e.mem,
-                                                                                                   no_grid=not (e.grid and e.path and e.oob), masked=e.masked).items() if on]
+                                                                                                   no_grid=not (e.grid and e.path and e.oob), masked=getattr(e, "masked", False)).items() if on]
         if odd:
             raise NotImplementedError(", ".join(odd))
         self.rel, self.aim, rec = hasattr(e, "rel"), hasattr(e, "aim_lock"), bool(e.rec)

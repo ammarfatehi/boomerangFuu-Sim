@@ -103,6 +103,12 @@ def test_new_weights_need_a_new_twin_and_gradients_go_through_torch():
 def test_a_net_with_a_part_that_is_not_ported_stays_on_torch(capsys, monkeypatch):
     p = AllenPolicy(obs_dim=OLD, attn=1)
     assert fastnet.attach(p).fast is None and "attn" in capsys.readouterr().out
+    from allen_bot.privileged import PRIV_TOTAL_DIM
+    others = [dict(obs_dim=OLD, critic_priv_dim=PRIV_TOTAL_DIM, oracle_actor=True), dict(obs_dim=269), dict(obs_dim=F.TOTAL_FEAT_DIM), dict(obs_dim=F.TOTAL_FEAT_DIM_GRID), dict(obs_dim=OLD, norm=True), dict(obs_dim=OLD, label=True), dict(obs_dim=OLD, scale=True)]
+    for kw in others:
+        assert fastnet.attach(AllenPolicy(**kw)).fast is None, kw
+    p = AllenPolicy(obs_dim=OLD); p.set_options(hide_history=True)
+    assert fastnet.attach(p).fast is None
     monkeypatch.setenv("ALLEN_FAST_NET", "0")
     assert fastnet.attach(net("old")).fast is None
 
