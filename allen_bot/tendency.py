@@ -19,6 +19,7 @@ IDX = [(WHAT.index(g.partition("@")[0]), WHEN.index(g.partition("@")[2]) if "@" 
 def play(job):
     name, net, frozen, seed, steps = job
     import torch
+    from allen_bot.fastnet import attach_all
     from allen_bot.lstm import Runner
     from allen_bot.preflight import _duel
     from allen_bot.situations import Situations
@@ -26,7 +27,7 @@ def play(job):
     # D215: nothing counts any more once somebody is dead (the round goes on for up to 1.45 s: a table that sees a dead enemy "knows" who won)
     ring, early = [], []; Aw, Bw = np.zeros((N, len(WHAT)), np.float32), np.zeros((N, len(WHAT), len(WHEN)), np.float32)
     dead = np.zeros(N, bool); lw, lt = np.zeros((N, len(WHAT)), np.float32), np.zeros((N, len(WHAT), len(WHEN)), np.float32); final = np.array([k in LAST for k in WHAT], np.float32)
-    since = np.zeros(N, int); env, p = _duel(net, "past:" + frozen, N, seed); run = Runner(p, N); env.grid = True; env.bias = {"time": 0.0}; ev = env.events = Situations(N, env.arena_wh, env.arena_centers, env.arena_walls, levers=[[(s["x"], s["y"]) for s in a.get("switches", [])] for a in env.arena_infos]); ev.t0 = env.combat_delay_s
+    since = np.zeros(N, int); env, p = _duel(net, "past:" + frozen, N, seed); attach_all(env, p); run = Runner(p, N); env.grid = True; env.bias = {"time": 0.0}; ev = env.events = Situations(N, env.arena_wh, env.arena_centers, env.arena_walls, levers=[[(s["x"], s["y"]) for s in a.get("switches", [])] for a in env.arena_infos]); ev.t0 = env.combat_delay_s
     A, B = np.zeros((N, len(WHAT)), np.float32), np.zeros((N, len(WHAT), len(WHEN)), np.float32); rows, wins, tails = [], [], []; real = ev.terms; past = []; tail = [""] * N; ends = [WHAT.index(k) for k in ("kill", "sunk")]; tell = [i for i, k in enumerate(WHAT) if k in ONCE and k not in ("kill", "sunk", "catch")]
 
     def before(e):  # what had happened until 1.5 s before the end: how the kill itself went says nothing about why
@@ -60,6 +61,8 @@ def collect(a):
     from multiprocessing import get_context
     procs, frozen, out, steps = int(a[0]), a[1], a[2], int(a[3]); nets = [x.split("=") for x in a[4:]]
     with get_context("spawn").Pool(procs) as P: R = P.map(play, [(n, f, frozen, s, steps) for n, f in nets for s in (21, 22)], chunksize=1)
+    for r in R:
+        if len(r[1]) != len(r[2]): raise SystemExit(f"{r[0]}: {len(r[2])} rounds played but {len(r[1])} counted")  # D217: the fast ticks had passed the counter by, and nobody noticed
     np.savez_compressed(out, name=np.concatenate([[r[0]] * len(r[1]) for r in R]), X=np.concatenate([r[1] for r in R]), win=np.concatenate([r[2] for r in R]), grid=np.array(GRID), tail=np.concatenate([r[3] for r in R]), early=np.concatenate([r[4] for r in R]))
 
 

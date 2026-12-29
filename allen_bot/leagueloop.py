@@ -65,6 +65,7 @@ def duel(job):
     name, net, opp, seed = job
     import numpy as np
     import torch
+    from allen_bot.fastnet import attach_all
     from allen_bot.lstm import Runner
     from allen_bot.preflight import _duel
     from allen_bot.snapshot import where_of
@@ -74,7 +75,7 @@ def duel(job):
     try: env, p = _duel(net, opp, N, seed)
     finally:
         if before is not None: os.environ["ALLEN_ARENAS"] = before
-    run = Runner(p, N); n = np.zeros(N, int); w = d = 0
+    attach_all(env, p); run = Runner(p, N); n = np.zeros(N, int); w = d = 0
     with torch.no_grad():
         for _ in range(STEPS):
             env.step(np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in run.logits(torch.from_numpy(np.array(env.learner_obs())))], -1)); run.reset(env.ended)

@@ -182,3 +182,15 @@ def test_the_aimbots_pictures(monkeypatch):
         same(potential(o.reshape(-1, 269), w, env.cfg), env.fast_tick.potential(o.reshape(-1, 269), w), "potential", t)
     print(kinds)
     assert (kinds > 1000).all()
+
+
+def test_a_counter_set_up_after_the_env_is_heard():
+    """D217: tendency.py switches the events on when the env is there already; the fast ticks passed it by and it counted no round at all."""
+    from allen_bot.situations import Situations
+    from allen_bot.test_midstart import _env
+    from allen_bot.test_wildstart import _kw
+    env = _env("mickbot", 8, **_kw()); assert env.fast_tick is not None and env.fast_tick.free(env)
+    env.grid = True; env.bias = {"time": 0.0}; env.events = Situations(8, env.arena_wh, env.arena_centers, env.arena_walls); seen = []; real = env._new_round; env._new_round = lambda fin: (seen.append(fin.sum()), real(fin))[1]
+    assert env.fast_tick.free(env); m = np.zeros((8, 4), np.int64); m[:, 0] = 16
+    for _ in range(400): env.step(m)
+    assert len(seen) == 800 and sum(seen) == len(env.pop_infos()) > 0

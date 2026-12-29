@@ -44,14 +44,17 @@ class FastTick:
     def __init__(self, env, sim) -> None:
         from bfu_sim._sim_core import AllenTick
         c = np.ascontiguousarray
-        self.sim, self.vec, self.cfg = sim, env.vec, dict(vars(env.cfg), vuln_death=env.vuln_death)
+        self.sim, self.vec, self.of, self.cfg = sim, env.vec, env.cfg, dict(vars(env.cfg), vuln_death=env.vuln_death)
         self.core = AllenTick(env.L, env.active_players, env.seat_flip.tolist(), self.cfg, c(env.arena_wh, np.float32), c(env.priv.arena_meta, np.float32),
                               env.aimbot_skills.tolist(), c(RAY_DIRS, np.float64))
         self.all = np.ones((env.N, 6), bool)
 
     def free(self, env) -> bool:
-        """Does nobody watch the ticks? Tools and tests put their own object around the simulator or their own function in place of _tick, and have to see every tick."""
-        return env.vec is self.vec and (self.vec is self.sim or self.vec._vec is self.sim) and "_tick" not in vars(env)
+        """Does nobody watch the ticks? Tools and tests put their own object around the simulator or their own function in place of _tick, and have to see every tick.
+        And is the env still set up in a way they know? A tool that counts events (tendency.py) sets env.bias after the env is made: that is heard, tick() tells
+        _bias_pay everything. Round 1 of the league loop counted nothing, because it was only looked at when the env was made (D217)."""
+        return (env.vec is self.vec and (self.vec is self.sim or self.vec._vec is self.sim) and "_tick" not in vars(env) and env.cfg is self.of
+                and not (env.bait_whiff or env.bait_punish or env.bias and env.vuln_death))
 
     def tick(self, env, now: dict, acts, bots, look) -> tuple[list[int], list[int]]:
         """look (N, 6): whose rays somebody needs before the decision is over (None: all, at its end). -> (matches whose round is over, who won each)"""
