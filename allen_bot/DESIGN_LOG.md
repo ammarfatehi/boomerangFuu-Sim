@@ -3902,3 +3902,9 @@ RR_1 and RR_3 of the old random pay finish; the other six are replaced by the bo
 - Go for the other four only if RW_1 (dash costs) and RW_3 (pushy, dash pays, random starts in 80%) fight at 1M: 3 rounds a minute or more against the frozen net.
 
 **D210, go at 1M** (rounds against the frozen K2_s5, 40 minutes of play, bar 3 a minute): RW_1 5.4 a minute, wins 8% (216 rounds), dashes 1 a minute and slashes 8, but keeps 16 away: it runs, it does not lie in wait yet. RW_3 3.6 a minute, wins 69% (144 rounds), throws 29 to 47 times a minute (K2 0). RW_5 (random starts 35%), 7, 4 and 2 (80%) started; no change to the pay.
+
+**D210, the sweep** (Allen: 2M each, 60% = use it, many mixes, stop early what clearly goes down). RW_3 against the frozen K2_s5: 69% at 1M (326 rounds), 71% at 2M (305).
+- `rwq.sh`: 2M, random pay gone by 1.4M, then `rwscore.py`: **60% or more = kept.** This replaces the 55% above. The profile distance of 5 (D209) still decides who counts as a new style.
+- `earlystop.py`, win rate of the last 400 rounds: stops below 40% if it lost 8 points in half a million, or from 1.2M on gained less than 3; also with under 150 rounds by 1M (stands off).
+- **Bots that pay for their dashes are looked at differently:** they fall first (RW_1: 4% at 0.4M, 17% at 1M, 24% at 2M, 33% at 3M). They get up to 6M and stop below 40% only if a whole million brought less than 5 points; done at 65%. The plain rule would have ended RW_1 at 1.4M.
+- Checked on the curves of the first five runs before use. 22 new bots: seeds 2, 4, 6 to 25, eight of them with a price on dashes.
