@@ -1,0 +1,539 @@
+"""The exam, fast: python -m allen_bot.quickexam NET[@g] [NET ...] [--vs ammar,chiraag,ian] [--rounds 48] [--procs N] [--seed S] [--json FILE]
+
+NET: a checkpoint .pt or weights .npz; it plays sampled, as in a match (@g: its best move always). --vs: submitted bots of the field folder (FLD, ~/bfu-field) by name or owner,
+mick, juker, and any of our own nets by path, so nets can also play each other. `mickcheese.py` and `field_eval.py` use this too (ALLEN_OLD_EXAM=1: their old way).
+
+The rounds are those of the tournament harness (`SimBackend.play_round`): same maps, seats, start positions, rules and dice, and a round goes on for 1.45 s after the last death,
+so two bots can still both die. The harness plays one match after the other and our bot thinks for one row at a time in numpy, which was two thirds of an exam. Here a process plays
+many matches in lock-step: the inputs of all our seats come from the Rust code training uses, in one call, and every net answers for all its seats at once. The submitted bots run
+as they are, one object a match, and are now most of what is left. Everything is loaded once and shared by forked processes. The net's answers differ from the match bot's in the last
+digits (1e-5 in a logit), so once in a great while a move, and with it the round, may fall differently; --exact plays the match bot's own net (`test_quickexam.py`)."""
+from __future__ import annotations
+
+import os
+import sys
+
+for _k, _v in dict(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", VECLIB_MAXIMUM_THREADS="1", RAYON_NUM_THREADS="1", BFU_SERIAL="1").items():
+    if __name__ == "__main__":
+        os.environ[_k] = _v
+
+import argparse
+import functools
+import json
+import math
+import pickle
+import time
+from pathlib import Path
+
+import numpy as np
+
+MAPS = ["rooms", "maze", "enclosed", "square", "temple", "pinball"]
+SLOTS = 16  # matches side by side in one process
+CAP = 5400  # ticks, as SimBackend
+F32 = np.float32
+
+
+def available() -> bool:
+    """Can this machine and this build of the simulator do it? (No on Windows: it has no fork. The old way of the exams still works there.)"""
+    from allen_bot import fastfeat
+    from bfu_sim import _sim_core
+    return hasattr(os, "fork") and hasattr(_sim_core, "exam_step") and hasattr(_sim_core, "AllenNet") and fastfeat.available()
+
+
+# ---------------------------------------------------------------------------------------------------------------- maps
+class World:
+    """What all matches share: the six maps, and one simulator environment per match and map."""
+
+    def __init__(self) -> None:
+        from tournament.backends import SimBackend
+        from training.map_info import build_map_info
+        from allen_bot.field_eval import sd_backend
+        self.be = sd_backend(SimBackend(record_replays=False))
+        self.free: dict[int, list] = {a: [] for a in range(len(MAPS))}
+        self.info = []
+        for a in range(len(MAPS)):
+            e = self._new(a)
+            self.info.append(build_map_info(e._arenas_dict[MAPS[a]], e._constants_dict))
+            self.free[a].append(e)
+        self.copy = [pickle.dumps(mi) for mi in self.info]
+        self.wh = np.asarray([[float(v) for v in mi["size"]] for mi in self.info], F32)
+        self.mid = np.asarray([[float(v) for v in mi["center"]] for mi in self.info], F32)
+
+    def _new(self, a: int):
+        return self.be._env_cls(arena_id=MAPS[a], active_players=2, powerups_enabled=False, combat_delay_at_start_s=self.be.combat_delay, obs_version=2)
+
+    def tell(self, bot, dice: int, a: int) -> None:
+        """The start of a round for a bot that plays alone, as SimBackend does it. Every bot gets its own copy of the map (pickle: a tenth of the time of deepcopy)."""
+        from tournament.backends import _reset_agent
+        _reset_agent(bot, dice)
+        if callable(getattr(bot, "on_round_start", None)):
+            bot.on_round_start(pickle.loads(self.copy[a]))
+
+    @functools.cache
+    def maps(self):
+        from allen_bot.mapgrid import MapGrid
+        return MapGrid(self.info)
+
+    @functools.cache
+    def routes(self):
+        from allen_bot import fastfeat
+        self.nav = fastfeat.FastZoneNav(self.info)
+        return fastfeat.make(self.maps(), self.nav)
+
+    def start(self, a: int, seed: int):
+        """A match at its first tick -> (env, obs (6, 277)). The options of SimBackend.play_round."""
+        e = self.free[a].pop() if self.free[a] else self._new(a)
+        e.reset(seed=seed, options={"arena_id": MAPS[a], "active_players": 2, "powerups_enabled": False, "record_replay": False, "spawn_jitter": self.be.spawn_jitter,
+                                    "absent_seats": [], "shield_seats": [], "round_end_delay_s": 1.45})
+        return e, np.asarray(e._sim.get_observations_version(2), F32)
+
+
+# ---------------------------------------------------------------------------------------------------------------- our bot, for all matches at once
+class Net:
+    """The net of one of our bots: inputs of many rows -> what it would do. One with parts that are not written here (NotImplementedError) plays as an ordinary bot."""
+
+    def __init__(self, path: str, greedy: bool, exact: bool = False) -> None:
+        from allen_bot import fastfeat, submission_v2 as S
+        b = self.b = S.AllenBotV2(path, greedy=greedy)
+        odd = [k for k in ("dash_ahead", "goals_on", "seer", "toggle", "memory", "attn", "_own", "trunk_norm") if getattr(b, k) is not None and getattr(b, k) is not False and getattr(b, k) != 0]
+        if odd or not (b.menu and b.grid and b.oob and b.path_w == 5 and b.rec is not None and b.fe.fix is not None) or not fastfeat.available():
+            raise NotImplementedError(f"{path}: {', '.join(odd) or 'older inputs'}")
+        self.flags = dict(ready=b.fe.ready, kill=b.fe.want_kill, fight=b.fe.fight)
+        self.net = None if exact else _net(b)
+        self.memory = b.w["actor_enc.core.out.weight"].shape[0] if b.core else 0
+
+    def logits(self, f: np.ndarray, state: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """f (R, inputs), state (2, R, memory) -> the 53 moves (R, 53), new state"""
+        from allen_bot.submission_v2 import MENU_NVEC, aim_inputs, block_np, keep_or_stop, rel_inputs_np, two_step
+        b = self.b
+        if self.net is None:  # the match bot's own net, row by row
+            out, state = [], state.copy()
+            for i, x in enumerate(f):
+                b._hc = (state[0, i], state[1, i]) if b.core else None
+                out.append(b.logits_from_features(x)[0])
+                if b.core:
+                    state[0, i], state[1, i] = b._hc
+            return np.stack(out), state
+        if b._obs_mask is not None:
+            f = np.ascontiguousarray(f * b._obs_mask, F32)
+        x = ([rel_inputs_np(f)] if b.rel else []) + ([aim_inputs(f, np).astype(F32)] if "actor_enc.aim_lock" in b.w else [])
+        out, new = self.net.run(f, np.concatenate(x, -1) if x else np.zeros((len(f), 0), F32), np.ascontiguousarray(state) if b.core else None)
+        n, w0 = MENU_NVEC[0], b.w["actor_heads.0.bias"].shape[0]
+        z = block_np(out[:, :n], f, "actor_enc.lock" in b.w, "actor_enc.no_slash" in b.w, "actor_enc.aim_lock" in b.w)
+        if "actor_enc.two_step" in b.w:
+            z = two_step(np.concatenate([z, out[:, n:w0]], -1), np)
+        if "actor_enc.keep" in b.w:
+            z = keep_or_stop(z, f, out[:, w0], out[:, w0 + b.w["actor_heads.1.bias"].shape[0]], np)
+        return z, state if new is None else new
+
+
+class Seats:
+    """AllenBotV2 for `n` seats at once, whichever of our nets sits there: the inputs of all of them in one call, then every net for its own rows."""
+
+    def __init__(self, world: World, n: int, flags: dict) -> None:
+        from allen_bot import fastinputs
+        from allen_bot.fastpath import attach
+        from allen_bot.features import FeatureExtractor
+        from allen_bot.livemap import LiveMap
+        from allen_bot.recall import RecallTracker
+        self.world, self.n = world, n
+        self.fe, self.rec = FeatureExtractor(num_agents=n, frame_skip=2, oob=True, fix=True, **flags), RecallTracker(n, 2 / 60.0)
+        self.live, self.fast = attach(LiveMap(world.info, n)), world.routes()
+        fastinputs.attach(self.fe, self.rec, self.live)
+        self.net: list[Net | None] = [None] * n
+        self.state: list = [None] * n  # what the net of this seat remembers
+        self.held, self.greedy, self.fresh = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, bool)
+        self.hold, self.hold_left, self.hold_dir = np.ones(n, np.int64), np.zeros(n, np.int64), np.zeros(n, np.int64)
+        self.dice, self.at = np.zeros((n, CAP // 2 + 1), F32), np.zeros(n, np.int64)
+        self.seq = np.zeros((2, n, 5), F32)
+        self.free = list(range(n))[::-1]
+
+    def start(self, net: Net, seed: int) -> int:
+        """AllenBotV2.reset and on_round_start, for a seat that is free -> its row"""
+        i = self.free.pop()
+        self.net[i], self.greedy[i], self.hold[i], self.state[i] = net, net.b.greedy, net.b.move_hold, np.zeros((2, net.memory), F32)
+        self.fresh[i], self.held[i], self.hold_left[i], self.hold_dir[i], self.at[i] = True, False, 0, 0, 0
+        if not net.b.greedy:  # four draws a decision, one per output; the last three have nothing to choose
+            self.dice[i] = np.random.default_rng(seed).random(4 * self.dice.shape[1])[::4]
+        return i
+
+    def decide(self, r: np.ndarray, ai: np.ndarray, raw: np.ndarray, mw, sw, pb) -> None:
+        """Rows r (R,) play, each on map ai (R,), sees raw (R, 277), gates mw, switches sw, broken pots pb -> self.seq, their buttons for the next two ticks."""
+        from allen_bot.features import adapt_obs_277, oob_side_277
+        from allen_bot.submission_v2 import V2_ENEMY_OFF, decode_menu, holding
+        W, n, raw = self.world, self.n, np.nan_to_num(raw)
+        seen = adapt_obs_277(raw)
+
+        def full(x):
+            y = np.zeros((n,) + x.shape[1:], x.dtype)
+            y[r] = x
+            return y
+        on = np.zeros(n, bool)
+        on[r] = True
+        if self.fresh.any():
+            self.rec.reset(self.fresh)
+        a = full(ai)
+        feat = self.fe.transform(np.clip(np.nan_to_num(full(seen), nan=0.0, posinf=10.0, neginf=-10.0), -10.0, 10.0), W.wh[a], alive_mask=on, reset_mask=self.fresh,
+                                 arena_walls=self.live.sync(a, full(mw), full(pb)), arena_indices=np.arange(n), arena_centers=W.mid[a],
+                                 oob_side=full(oob_side_277(raw)), recall=self.rec, held=self.held)
+        self.fresh = np.zeros(n, bool)
+        f = np.concatenate([feat[r], self.fast.grid(ai, raw, mw, sw, pb), self.fast.route(ai, raw, pb=pb, mw=mw)[0], self.fe.rec_out[r]], -1)
+        z, charging, groups = np.empty((len(r), 53), F32), holding(f)[0], {}
+        for j, i in enumerate(r):
+            groups.setdefault(id(self.net[i]), []).append(j)
+        for js in groups.values():
+            net = self.net[r[js[0]]]
+            z[js], new = net.logits(f if len(js) == len(r) else f[js], np.stack([self.state[r[j]] for j in js], 1))
+            for k, j in enumerate(js):
+                self.state[r[j]] = new[:, k]
+        # AllenBotV2._decide
+        cdf = np.cumsum(np.exp(z - z.max(-1, keepdims=True)), -1)
+        move = np.minimum((cdf <= (self.dice[r, self.at[r]] * cdf[:, -1])[:, None]).sum(-1), z.shape[1] - 1)
+        self.at[r] += 1
+        move = np.where(self.greedy[r], z.argmax(-1), move)
+        going = self.hold_left[r] > 0
+        move = np.where(going, self.hold_dir[r], move)
+        self.hold_dir[r], self.hold_left[r] = move, np.where(going, self.hold_left[r] - 1, self.hold[r] - 1)
+        e = seen[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
+        self.seq[:, r], self.held[r] = decode_menu(move, e[:, :2] * W.wh[ai] * (e[:, 4:5] > 0.5), 2, charging)
+
+
+def _net(b):
+    """`fastnet.FastNet` from the arrays of a match bot, without torch."""
+    from allen_bot import features as F
+    from allen_bot.mapgrid import FAR_N, NEAR_N
+    from allen_bot.recall import REC_DISC, REC_ME, REC_OPP
+    from bfu_sim._sim_core import AllenNet
+    c = lambda x: np.ascontiguousarray(x, F32)
+    raw = lambda k: b.w[k + ".weight"].T if b.w[k + ".weight"].ndim == 2 and not k.endswith("lstm") else b.w[k + ".weight"]  # the match bot keeps them turned round
+    mat = lambda k: (c(raw(k)), c(b.w[k + ".bias"]))
+    e = "actor_enc."
+    pic = lambda s, n: (mat(f"{e}grid_enc.{s}.0"), mat(f"{e}grid_enc.{s}.2"), mat(f"{e}grid_enc.{s}_fc.0"), n)
+    core = tuple((c(b.w[f"{e}core.lstm.weight_{k}_l0"]), c(b.w[f"{e}core.lstm.bias_{k}_l0"])) for k in ("ih", "hh")) + (mat(e + "core.out"),) if b.core else None
+    me, opp, disc = mat(e + "self_enc.0"), [mat(f"{e}opp_enc.net.{k}") for k in (0, 2)], [mat(f"{e}disc_enc.net.{k}") for k in (0, 2)]
+    near, far, trunk = pic("near", NEAR_N), pic("far", FAR_N), [mat(k) for k in b._trunk]
+    extra = trunk[0][0].shape[1] - (me[0].shape[0] + 9 * opp[1][0].shape[0] + near[2][0].shape[0] + far[2][0].shape[0] + F.PATH_DIM)
+    return AllenNet([F.SELF_ENV_DIM, F.OPP_SLICE_START, F.OPP_FEAT_DIM, F.DISC_SLICE_START, F.DISC_FEAT_DIM, F.OOB_SELF_START, F.OOB_SELF_W, F.OOB_OPP_START, F.OOB_OPP_W, F.GRID_START,
+                     F.PATH_START, F.PATH_DIM, F.TOTAL_FEAT_DIM_PATH, REC_ME, REC_OPP, REC_DISC], me, tuple(opp), tuple(disc), near, far, trunk, core,
+                    [mat(f"actor_heads.{k}") for k in range(4)], int(extra))
+
+
+# ---------------------------------------------------------------------------------------------------------------- the matches
+class Slot:
+    __slots__ = ("job", "env", "obs", "map", "seats", "alive", "ticks", "last_death", "cause", "winner", "bots", "rows")
+
+
+class Table:
+    """Plays matches side by side in this process. who: {name: ("net", npz, greedy) | ("bot", spec)}."""
+
+    def __init__(self, who: dict, slots: int = SLOTS, exact: bool = False) -> None:
+        self.who, self.n, self.exact = who, slots, exact
+        self.world = World()
+        self.nets: dict[str, Net | None] = {}
+        self.all: Seats | None = None  # the seats our nets play from
+        self.shelf: dict[str, list] = {}  # bots whose match is over, for the next one
+
+    def _net(self, name: str) -> Net | None:
+        """None: this one plays alone, one row at a time."""
+        if name not in self.nets:
+            kind, spec, *greedy = self.who[name]
+            q = None
+            if kind == "net":
+                try:
+                    q = Net(spec, bool(greedy and greedy[0]), self.exact)
+                    if self.all is None:
+                        self.flags, self.all = q.flags, Seats(self.world, 2 * self.n, q.flags)
+                    if q.flags != self.flags:
+                        raise NotImplementedError(f"{name}: other inputs than the first net")
+                except NotImplementedError as why:
+                    print(f"quickexam: plays one row at a time ({why})", flush=True)
+                    q = None
+            self.nets[name] = q
+        return self.nets[name]
+
+    def _bot(self, name: str, seed: int):
+        from allen_bot import field_eval
+        if self.shelf.get(name):
+            return self.shelf[name].pop()
+        kind, spec, *greedy = self.who[name]
+        if kind == "net":
+            from allen_bot.fastpath import whole_process
+            whole_process()
+        return field_eval._make(spec, seed, bool(greedy and greedy[0]))
+
+    def warm(self, jobs: list) -> None:
+        """Before the processes part: our nets' inputs, and each submitted bot made and shown the maps."""
+        for name in dict.fromkeys(x for j in jobs for x in j[:2]):
+            if self._net(name) is None:
+                bot = self._bot(name, 1)
+                for a in range(len(MAPS)):
+                    self.world.tell(bot, 1, a)
+                self.shelf.setdefault(name, []).append(bot)
+
+    def _start(self, i: int, job) -> Slot:
+        a, b, k, seed = job
+        s = Slot()
+        s.job, s.map, s.ticks, s.last_death, s.cause, s.winner = job, (k // 2) % len(MAPS), 0, 0, [None, None], None
+        s.seats, s.alive = ((a, b) if k % 2 == 0 else (b, a)), [True, True]
+        s.env, s.obs = self.world.start(s.map, seed)
+        s.bots, s.rows = [None, None], [None, None]
+        rng = np.random.default_rng(seed + 17)
+        for seat, name in enumerate(s.seats):
+            dice, own = int(rng.integers(0, 2**31 - 1)), seed if seat == k % 2 else seed + 101
+            q = self._net(name)
+            if q is None:
+                bot = s.bots[seat] = self._bot(name, own)
+                if self.who[name][0] == "net":
+                    bot.seed = own
+                self.world.tell(bot, dice, s.map)
+            else:
+                s.rows[seat] = self.all.start(q, own)
+        return s
+
+    def play(self, take):
+        """take() -> the next job (a, b, k, seed) or None. Yields (job, winner's seat or None, cause of death per seat, ticks)."""
+        from bfu_sim._sim_core import ACTION_DIM, NUM_PLAYERS, exam_look, exam_step
+        from training.map_info import MAP_INFO_SCHEMA_VERSION, map_state_from_sim_snapshot
+        n, info = self.n, self.world.info
+        zone0 = [float(mi["zone"]["initial_radius"]) for mi in info]
+        slots: list[Slot | None] = [None] * n
+        more, t = True, 0
+        ai, obs, alive = np.zeros(n, np.int64), np.zeros((n, NUM_PLAYERS, 277), F32), np.zeros((n, 2), bool)
+        G = self.world.maps()
+        while True:
+            if t % 2 == 0 and more:  # our bots decide every second tick of a match: all matches begin on an even one
+                for i in range(n):
+                    if slots[i] is None and more:
+                        job = take()
+                        if job is None:
+                            more = False
+                        else:
+                            s = slots[i] = self._start(i, job)
+                            ai[i], obs[i], alive[i] = s.map, s.obs, True
+            busy = [i for i in range(n) if slots[i] is not None]
+            if not busy:
+                return
+            sims = [slots[i].env._sim for i in busy]
+            mw, sw, pb = G.mw_home[ai], np.empty((n, G.n_sw), F32), np.empty((n, G.n_pr), F32)
+            sw[:], pb[:] = 0.0, 0.0
+            want = [any(b is not None for b in slots[i].bots) for i in busy]
+            states = dict(zip(busy, exam_look(sims, busy, want, [zone0[ai[i]] for i in busy], MAP_INFO_SCHEMA_VERSION, mw, sw, pb)))
+            act = np.zeros((n, NUM_PLAYERS, ACTION_DIM), F32)
+            at = [(i, seat, slots[i].rows[seat]) for i in busy for seat in (0, 1) if slots[i].rows[seat] is not None and slots[i].alive[seat]]
+            if at:
+                i, seat, row = np.array(at).T
+                if t % 2 == 0:
+                    self.all.decide(row, ai[i], obs[i, seat], mw[i], sw[i], pb[i])
+                act[i, seat] = self.all.seq[t % 2, row]
+            for i, w in zip(busy, want):
+                if not w:
+                    continue
+                s = slots[i]
+                now = states[i] or map_state_from_sim_snapshot(s.env._sim.get_snapshot(), info[s.map])
+                for seat in (0, 1):
+                    bot = s.bots[seat]
+                    if bot is not None and s.alive[seat]:
+                        if hasattr(bot, "observe_map"):
+                            bot.observe_map(now)
+                        x = np.asarray(bot.act(obs[i, seat]), F32).reshape(-1)
+                        if x.shape[0] == 5:
+                            act[i, seat] = x
+            obs, alive, cut, deaths = exam_step(sims, busy, act)  # a new array every tick: a bot may keep what it was shown
+            for i, who, why in deaths:
+                if slots[i].cause[who] is None:
+                    slots[i].cause[who] = why
+            for i, up, late in zip(busy, alive[busy].tolist(), cut[busy].tolist()):
+                s = slots[i]
+                s.ticks += 1
+                if (all(up) and not late and s.ticks < CAP) or not self._over(s, up, late):
+                    continue
+                yield s.job, s.winner, s.cause, s.ticks
+                self.world.free[s.map].append(s.env)
+                for seat in (0, 1):
+                    if s.bots[seat] is not None:
+                        self.shelf.setdefault(s.seats[seat], []).append(s.bots[seat])
+                    else:
+                        self.all.free.append(s.rows[seat])
+                slots[i] = None
+            t += 1
+
+    @staticmethod
+    def _over(s: Slot, live: list, cut: bool) -> bool:
+        """The end of a round as BoomerangFuEnv.step and SimBackend.play_round have it: 1.45 s after the last death once one is left, or nobody is, or time is up."""
+        if any(was and not is_ for was, is_ in zip(s.alive, live)):
+            s.last_death = s.ticks
+        s.alive = live
+        up = sum(live)
+        over = (cut and up > 1) or (up <= 1 and s.ticks - s.last_death >= s.env._end_delay_ticks) or up == 0 or s.ticks >= CAP
+        if over and up == 1:
+            s.winner = live.index(True)
+        return over
+
+
+# ---------------------------------------------------------------------------------------------------------------- the command
+def read_pt(path: str) -> dict[str, np.ndarray]:
+    """A state dict saved with torch.save, without torch (loading that takes longer than an exam's set-up)."""
+    import zipfile
+    from collections import OrderedDict
+    kind = dict(FloatStorage="f4", DoubleStorage="f8", HalfStorage="f2", LongStorage="i8", IntStorage="i4", ShortStorage="i2", CharStorage="i1", ByteStorage="u1", BoolStorage="?")
+    with zipfile.ZipFile(path) as z:
+        root = next(n for n in z.namelist() if n.endswith("/data.pkl"))[: -len("data.pkl")]
+
+        def tensor(store, offset, size, stride, *_):
+            a = np.lib.stride_tricks.as_strided(store[offset:], size, [s * store.itemsize for s in stride]) if len(size) else store[offset:offset + 1].reshape(())
+            return np.array(a)
+
+        class U(pickle.Unpickler):
+            def find_class(self, mod, name):
+                if (mod, name) == ("torch._utils", "_rebuild_tensor_v2"):
+                    return tensor
+                if (mod, name) == ("torch._utils", "_rebuild_parameter"):
+                    return lambda x, *_: x
+                if mod == "torch" and name in kind:
+                    return kind[name]
+                if (mod, name) == ("collections", "OrderedDict"):
+                    return OrderedDict
+                raise pickle.UnpicklingError(f"{mod}.{name}")
+
+            def persistent_load(self, pid):
+                return np.frombuffer(z.read(f"{root}data/{pid[2]}"), kind[pid[1]] if pid[1] in kind else pid[1])
+        with z.open(root + "data.pkl") as f:
+            return dict(U(f).load())
+
+
+def as_npz(path: str, folder: str) -> str:
+    """The weights a match bot reads, as `submission_v2.export` writes them."""
+    if path.endswith(".npz"):
+        return path
+    from allen_bot.features import OOB_SELF_W, SELF_ENV_DIM
+    from allen_bot.recall import REC_ME
+    sd = {k: v for k, v in read_pt(path).items() if k.startswith(("actor_enc.", "actor_heads."))}
+    if sd["actor_enc.self_enc.0.weight"].shape[1] > SELF_ENV_DIM + OOB_SELF_W + REC_ME or "actor_enc.label_in.weight" in sd:
+        raise ValueError(f"{path} reads what a real match does not show (D88, D97): it can't play one")
+    for k in [k[: -len(".in_mu")] for k in sd if k.endswith(".in_mu")]:  # policy.fold_input_scales
+        mu, w = sd.pop(k + ".in_mu"), sd[k + ".weight"] / sd.pop(k + ".in_sd")
+        sd[k + ".weight"], sd[k + ".bias"] = w, sd[k + ".bias"] - w @ mu
+    out = os.path.join(folder, f"{len(os.listdir(folder))}.npz")
+    np.savez(out, **{k: np.asarray(v, F32) for k, v in sd.items()})
+    return out
+
+
+def players(nets: list[str], vs: list[str], field: str, folder: str) -> tuple[dict, list[str], list[str]]:
+    """-> (who, names under test, names of opponents)"""
+    from tournament.submissions import find_submissions
+    who: dict[str, tuple] = {}
+    subs = [e for e in find_submissions(Path(field))[0] if e["owner"] != "allen"] if any(not v.split("@")[0].endswith((".pt", ".npz")) for v in vs) else []
+
+    def add(x: str) -> str:
+        path, _, how = x.partition("@")
+        if path.endswith((".pt", ".npz")):
+            if not os.path.isfile(path):
+                raise SystemExit(f"no such net: {path}")
+            q = Path(path).resolve()
+            name = (f"{q.parent.name}/{q.stem}" if q.stem in ("final", "best", "last", "me") else q.stem) + (f"@{how}" if how else "")
+            spec = ("net", str(q), how == "g")
+            while name in who and who[name][1:] != spec[1:]:
+                name += "'"
+        elif x in ("mick", "juker"):
+            name, spec = x, ("bot", x)
+        else:
+            hit = [e for e in subs if x.lower() in e["name"].lower() or x.lower() in e["owner"].lower()]
+            if len(hit) != 1:
+                raise SystemExit(f"{x!r}: {len(hit)} bots of that name in {field}; there are {', '.join(e['name'] + ' (' + e['owner'] + ')' for e in subs)}")
+            name, spec = hit[0]["name"], ("bot", f'{hit[0]["path"]}|{hit[0]["spec"]}')
+        who[name] = spec
+        return name
+    a, b = [add(x) for x in nets], [add(x) for x in vs]
+    return {k: (v[0], as_npz(v[1], folder), v[2]) if v[0] == "net" else v for k, v in who.items()}, list(dict.fromkeys(a)), list(dict.fromkeys(b))
+
+
+_T: dict = {}  # what a forked process finds ready: the table, the matches, the number of the next one
+
+
+def _work(_) -> list:
+    jobs, nxt = _T["jobs"], _T["next"]
+
+    def take():
+        with nxt.get_lock():
+            i = nxt.value
+            nxt.value += 1
+        return jobs[i] if i < len(jobs) else None
+    return list(_T["table"].play(take))
+
+
+def exam(who: dict, jobs: list, procs: int = 1, slots: int = SLOTS, exact: bool = False) -> list:
+    """jobs: (a, b, k, seed) -> [(job, winner's seat or None, cause of death per seat, ticks)], in the order of the jobs"""
+    from multiprocessing import get_context
+    procs = max(1, min(procs, len(jobs)))
+    _T.update(jobs=jobs, table=Table(who, max(2, min(slots, math.ceil(len(jobs) / procs))), exact))
+    _T["table"].warm(jobs)
+    ctx = get_context("fork")  # everything is loaded and prepared once, and shared
+    _T["next"] = ctx.Value("i", 0)
+    if procs == 1:
+        out = _work(0)
+    else:
+        with ctx.Pool(procs) as pool:
+            out = [r for part in pool.imap_unordered(_work, range(procs)) for r in part]
+    at = {j: i for i, j in enumerate(jobs)}
+    if len(out) != len(jobs):
+        raise RuntimeError(f"{len(jobs)} rounds asked for, {len(out)} played")
+    return sorted(out, key=lambda r: at[r[0]])
+
+
+def table(rows: list, mine: list[str], vs: list[str]) -> tuple[str, dict]:
+    """The rounds -> what to print, and the same as numbers"""
+    got: dict = {}
+    for (a, b, k, seed), w, cause, ticks in rows:
+        s = k % 2
+        got.setdefault((a, b), []).append(dict(k=k, seed=seed, map=MAPS[(k // 2) % len(MAPS)], win=w == s, draw=w is None, my_death=cause[s], their_death=cause[1 - s], seconds=round(ticks / 60, 2)))
+    W, V = max(len(x) for x in [*mine, "won"]) + 2, [max(len(v), 20) + 2 for v in vs]
+    text, num = ["won".ljust(W) + "".join(v.rjust(n) for v, n in zip(vs, V)) + ("     mean" if len(vs) > 1 else "")], {}
+    for a in mine:
+        line, L = a.ljust(W), []
+        for b, n in zip(vs, V):
+            R = got.get((a, b))
+            if not R:
+                line += "-".rjust(n)
+                continue
+            p, N = float(np.mean([r["win"] for r in R])), len(R)
+            L.append(p)
+            half = 1.96 * math.sqrt(max(p * (1 - p), 0.25 / N) / N)
+            both = float(np.mean([r["draw"] for r in R]))
+            line += (f"{p * 100:.0f}% ±{half * 100:.0f}" + (f" (draw {both * 100:.0f}%)" if both >= 0.05 else "")).rjust(n)
+            num[f"{a} vs {b}"] = dict(rounds=N, win=round(p, 4), half=round(half, 4), draw=round(float(np.mean([r["draw"] for r in R])), 4), seconds=round(float(np.mean([r["seconds"] for r in R])), 1),
+                                      maps={m: round(float(np.mean([r["win"] for r in R if r["map"] == m])), 3) for m in MAPS if any(r["map"] == m for r in R)}, games=R)
+        text.append(line + (f"{np.mean(L) * 100:8.1f}%" if len(vs) > 1 and L else ""))
+    return "\n".join(text), num
+
+
+def main() -> int:
+    t0 = time.perf_counter()
+    ap = argparse.ArgumentParser(prog="python -m allen_bot.quickexam")
+    ap.add_argument("nets", nargs="+")
+    ap.add_argument("--vs", default="ammar,chiraag,ian")
+    ap.add_argument("--rounds", type=int, default=48, help="per pairing; multiples of 12 play all six maps from both sides")
+    ap.add_argument("--procs", type=int, default=0, help="default: the cores nobody uses, 4 to 12")
+    ap.add_argument("--seed", type=int, default=9700000)
+    ap.add_argument("--field", default=os.environ.get("FLD") or os.environ.get("ALLEN_FIELD") or os.path.expanduser("~/bfu-field"))
+    ap.add_argument("--exact", action="store_true", help="the match bot's own numpy net: slower, the very same rounds as the tournament harness")
+    ap.add_argument("--slots", type=int, default=8)
+    ap.add_argument("--json", default=None)
+    a = ap.parse_args()
+    if not available():
+        raise SystemExit("quickexam needs Linux or a Mac, and a simulator built from this branch (maturin develop --release)")
+    import tempfile
+    procs = a.procs or int(min(12, max(4, (os.cpu_count() or 4) - os.getloadavg()[0])))
+    with tempfile.TemporaryDirectory() as d:
+        who, mine, vs = players(a.nets, [v for v in a.vs.split(",") if v], a.field, d)
+        jobs = [(m, v, k, a.seed + 7 * k) for m in mine for k in range(a.rounds) for v in vs if m != v]
+        rows = exam(who, jobs, procs, a.slots, a.exact)
+    text, num = table(rows, mine, vs)
+    print(text)
+    print(f"{len(rows)} rounds, {a.rounds} a pairing, in {time.perf_counter() - t0:.1f} s with {procs} processes", flush=True)
+    if a.json:
+        Path(a.json).write_text(json.dumps(num, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

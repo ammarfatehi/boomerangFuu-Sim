@@ -3910,6 +3910,32 @@ random pay terms; the whole test suite on the Mac (what fails there, failed befo
 like C (100 rounds instead of 400 to 650, 97 clashes a round). So one or two bots per kind do not tell A from B; at 5.5 min a bot more seeds are cheap now.
 **Tried, not taken:** more rounds per place in `leagueloop.duel`, so that fewer finished matches wait: 13% less time for the same rounds.
 
+## Speed 6 (2026-12-29): exams in seconds (Allen: "figure out why it takes so long to eval, because it should be easy to run these games really quickly"; "completely optimized so I don't have to wait so long")
+**`python -m allen_bot.quickexam NET [NET ...] [--vs ammar,chiraag,ian,OTHER_NET.pt] [--rounds 48]`** (WSL or the Mac). `mickcheese` and `field_eval`, and with them all the scripts, go the same way now (`ALLEN_OLD_EXAM=1`: as before).
+
+**Why it was slow:** not the games. The harness plays one match after the other, and our bot thought in numpy for one row at a time: 65 to 72% of an exam. The submitted bots took 9 to 10%, the simulator 2%, the
+rest was a snapshot of the whole game every tick, copies and bookkeeping. Every process also loaded everything again: 3.2 to 3.5 s on the PC, 1.25 s on the Mac.
+| | before | now |
+|---|---|---|
+| a net against the three bots, 144 rounds, 8 processes, PC, one after the other | 43 s | 12 s |
+| the same, PC less busy, 11 to 12 processes / Mac, 8 | | 9 s / 5.5 s |
+| `field_eval` both modes, 24 rounds each, 8 processes, PC | 132 s | 25 s |
+| net against net, one process, 36 rounds, PC | 308 s | 14.6 s |
+| one tick of a match against a submitted bot, Mac, one process | 1.2 ms | .13 ms |
+1. **Many matches in lock-step** in every process; the inputs of all our seats in one Rust call (those of training), every net once for all its seats. The submitted bots run as they are, one object a match.
+2. **`exam_look`, `exam_step`** (`allen_exam.rs`): a tick, and what a bot is told about the map, without the snapshot. Same dictionary, key for key.
+3. **Loaded once:** the processes are forked when nets, maps and bots are ready. A `.pt` is read without torch.
+4. **The net skips zeros** (`allen_net.rs`): the map pictures are 92% empty and stay so through the convolutions. Same bits; a row 60 -> 30 us on the Mac, 40 -> 33 on the PC. Training's CPU nets have it too.
+
+**Same rounds:** 72 of 72 (PC) and 36 of 36 (Mac) against the three bots, 36 of 36 net against net, winner, length and causes of death; `mickcheese` and `field_eval` print the same numbers both ways. The training digests
+are unchanged (PC K2 AL TH LP OC, Mac K2 LP OC). Tests: `test_quickexam.py`, `test_fastnet.py`. In principle a round can still fall differently, the net's last digits differ from numpy's; `--exact` rules that out.
+
+**What is left** is the submitted bots' own Python: 61% of an exam on the Mac. That is the floor as long as they are not changed; more speed means more cores.
+
+**Found on the way: the league's duels have another round end than the tournament.** PC_s6 against CR_A1, 432 rounds: `leagueloop.matches` 46% won, 2% draws; the harness 30% won, 27% draws. 91 of those 118 draws are
+both dying in sudden death. Training and the league end a round once no enemy disc is in the air (`round_end_early`, D86) and count the last one standing as the winner; in the tournament it has to live another 1.45 s.
+With the round over at the first death quickexam gives 53%. So a duel between our nets counts it as a win when the other one dies a moment earlier in sudden death. Not changed here.
+
 ## D209 (2026-12-28): how to tell two playstyles apart (Allen: KL divergence, "or is it better to just like play it against, you know, some control bots" and count what it does?)
 **Counting against control bots. KL over all moves is misleading, over the kinds of move it is a fair second check.** `playstyle.py`, eight nets, controls Mick, Juker, aimbot and TH_s4, two seeds of 400 s each, 12,800 shared situations for the KL (as Jensen-Shannon, in bits: symmetric and never infinite).
 | | throws a min | recalls | dashes | slashes | kills by thrown / returning disc / slash | win |

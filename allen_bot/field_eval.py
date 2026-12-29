@@ -13,6 +13,7 @@ per opponent and a summary line with the mean round win rate.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -127,11 +128,18 @@ def main() -> int:
     modes = ["scripted"] if a.agent.split(":")[0] in ("mick", "juker") else ["sampled", "greedy"] if a.mode == "both" else [a.mode]
     out: dict = {}
     a.rounds = max(12, round(a.rounds / 12) * 12)  # both seats on all six maps equally often
-    with get_context("spawn").Pool(a.procs) as pool:
+    from allen_bot.quickexam import available, exam
+    quick = me.endswith(".npz") and "+" not in me and os.environ.get("ALLEN_OLD_EXAM") != "1" and available()  # the same rounds, side by side: a fifth of the time
+    if quick:
+        got: dict = {}
+        for (m, o, k, _), w, why, t in exam({**{m: ("net", me, m == "greedy") for m in modes}, **{o: ("bot", spec) for o, spec in opps.items()}},
+                                            [(m, o, k, a.seed + 7 * k) for m in modes for k in range(a.rounds) for o in opps], a.procs, 8):
+            got.setdefault((m, o), []).append((float(w == k % 2), float(w is None), t, EVENT_DUEL_MAPS[(k // 2) % len(EVENT_DUEL_MAPS)], k % 2, w is None and why == [None, None]))
+    with contextlib.nullcontext() if quick else get_context("spawn").Pool(a.procs) as pool:
         for mode in modes:
             res = {}
             for name, spec in opps.items():
-                R = pool.map(_round, [(me, spec, k, a.seed + 7 * k, mode == "greedy") for k in range(a.rounds)], chunksize=4)
+                R = got[mode, name] if quick else pool.map(_round, [(me, spec, k, a.seed + 7 * k, mode == "greedy") for k in range(a.rounds)], chunksize=4)
                 n = len(R)
                 w = sum(r[0] for r in R) / n
                 row = dict(opp=name, mode=mode, rounds=n, win=round(w, 3), ci95=round(1.96 * math.sqrt(max(w * (1 - w), 1e-9) / n), 3),

@@ -77,6 +77,107 @@ impl Linear {
     }
 }
 
+/// y = x W^T + b for inputs that are mostly zero: the map pictures (8% filled) and what a ReLU leaves of them (5 to 9%). Only what is not zero is multiplied. It is
+/// added in the order of the inputs, so the bits are those of a plain sum in that order.
+struct Few {
+    i: usize,
+    o: usize,
+    wide: usize, // o, filled up to whole strips
+    w: Vec<f32>, // for every input its `wide` weights side by side
+    b: Vec<f32>,
+}
+
+impl Few {
+    fn new(w: &[f32], b: &[f32], i: usize) -> Self {
+        let o = b.len();
+        let wide = o.div_ceil(NR) * NR;
+        let mut p = vec![0.0; i * wide];
+        for r in 0..o {
+            for c in 0..i {
+                p[c * wide + r] = w[r * i + c];
+            }
+        }
+        let mut bb = b.to_vec();
+        bb.resize(wide, 0.0);
+        Few { i, o, wide, w: p, b: bb }
+    }
+
+    /// The numbers `at` of x stand at the inputs from + at: add their share to `to` (`wide` long).
+    #[inline(always)]
+    fn add(&self, from: usize, x: &[f32], at: &[u32], to: &mut [f32]) {
+        let n = self.wide / NR;
+        let mut s = 0;
+        while s < n {
+            let g = 4.min(n - s);
+            match g {
+                4 => self.strips::<4>(from, s, x, at, to),
+                3 => self.strips::<3>(from, s, x, at, to),
+                2 => self.strips::<2>(from, s, x, at, to),
+                _ => self.strips::<1>(from, s, x, at, to),
+            }
+            s += g;
+        }
+    }
+
+    #[inline(always)]
+    fn strips<const G: usize>(&self, from: usize, s: usize, x: &[f32], at: &[u32], to: &mut [f32]) {
+        let to = &mut to[s * NR..(s + G) * NR];
+        let mut t = [[0.0f32; NR]; G]; // stays in registers
+        for (t, to) in t.iter_mut().zip(to.chunks_exact(NR)) {
+            t.copy_from_slice(to);
+        }
+        for &k in at {
+            let v = x[k as usize];
+            let w = &self.w[(from + k as usize) * self.wide + s * NR..][..G * NR];
+            // G x NR numbers, as the line above checked
+            let w = unsafe { &*(w.as_ptr() as *const [[f32; NR]; G]) };
+            for g in 0..G {
+                for j in 0..NR {
+                    t[g][j] = w[g][j].mul_add(v, t[g][j]);
+                }
+            }
+        }
+        for (t, to) in t.iter().zip(to.chunks_exact_mut(NR)) {
+            to.copy_from_slice(t);
+        }
+    }
+
+    /// x: n rows of `i` -> out: n rows of `o`.
+    #[inline(always)]
+    fn run(&self, x: &[f32], n: usize, at: &mut Vec<u32>, row: &mut Vec<f32>, out: &mut Vec<f32>) {
+        out.clear();
+        for x in x[..n * self.i].chunks_exact(self.i) {
+            let at = filled(x, at);
+            row.clear();
+            row.extend_from_slice(&self.b);
+            self.add(0, x, at, row);
+            out.extend_from_slice(&row[..self.o]);
+        }
+    }
+}
+
+/// The places in `x` that are not zero, in order.
+#[inline(always)]
+fn filled<'a>(x: &[f32], at: &'a mut Vec<u32>) -> &'a [u32] {
+    if at.len() < x.len() {
+        at.resize(x.len(), 0);
+    }
+    let mut n = 0;
+    for (i, v) in x.chunks(NR).enumerate() {
+        let mut any = 0u32;
+        for a in v {
+            any |= a.to_bits() << 1; // -0 counts as zero
+        }
+        if any != 0 {
+            for (j, a) in v.iter().enumerate() {
+                at[n] = (i * NR + j) as u32;
+                n += (*a != 0.0) as usize;
+            }
+        }
+    }
+    &at[..n]
+}
+
 #[inline(always)]
 fn kernel<const M: usize>(strip: &[f32], rows: &[f32], stride: usize, k0: usize, acc: &mut [[f32; NR]; MR]) {
     let kc = strip.len() / NR;
@@ -154,16 +255,20 @@ fn tanh(x: f32) -> f32 {
     1.0 - 2.0 / (1.0 + exp(2.0 * x))
 }
 
-/// A 3x3 convolution with a border of one zero, as a matrix product over its windows. Pictures lie channel last inside.
+/// A 3x3 convolution with a border of one zero, for pictures that are mostly zero. Pictures lie channel last inside.
 struct Conv {
     ch: usize,
-    stride: usize,
-    lin: Linear,
+    side: usize,
+    new: usize,
+    few: Few, // from the 9 x ch numbers of a window
+    /// for every pixel the places of the new picture that see it, and where it stands in their window; those of pixel p: see[first[p]..first[p + 1]]
+    see: Vec<(u32, u32)>,
+    first: Vec<u32>,
 }
 
 impl Conv {
     /// w: (out, in, 3, 3) as torch keeps it.
-    fn new(w: &[f32], b: &[f32], ch: usize, stride: usize) -> Self {
+    fn new(w: &[f32], b: &[f32], ch: usize, stride: usize, side: usize) -> Self {
         let o = b.len();
         let mut m = vec![0.0; o * 9 * ch];
         for r in 0..o {
@@ -173,41 +278,50 @@ impl Conv {
                 }
             }
         }
-        Conv { ch, stride, lin: Linear::new(&m, b, 9 * ch) }
-    }
-
-    /// img: side x side x ch -> (side + stride - 1) / stride squared x out; `win` is scratch space.
-    #[inline(always)]
-    fn run(&self, img: &[f32], side: usize, win: &mut Vec<f32>, out: &mut Vec<f32>) -> usize {
-        let (c, new) = (self.ch, side.div_ceil(self.stride));
-        win.clear();
-        win.resize(new * new * 9 * c, 0.0);
-        for y in 0..new {
-            for x in 0..new {
-                let to = &mut win[(y * new + x) * 9 * c..][..9 * c];
-                let (cy, cx) = (y * self.stride, x * self.stride);
-                let (x0, x1) = (cx.max(1) - 1, (cx + 2).min(side));
-                for dy in 0..3 {
-                    let yy = cy + dy;
-                    if yy == 0 || yy > side {
-                        continue;
-                    }
-                    let from = &img[((yy - 1) * side + x0) * c..((yy - 1) * side + x1) * c];
-                    let at = (dy * 3 + (x0 + 1 - cx)) * c;
-                    to[at..at + from.len()].copy_from_slice(from);
+        let new = side.div_ceil(stride);
+        let (mut see, mut first) = (vec![], vec![0]);
+        for p in 0..side * side {
+            for q in 0..new * new {
+                let (dy, dx) = ((p / side + 1).wrapping_sub(q / new * stride), (p % side + 1).wrapping_sub(q % new * stride));
+                if dy < 3 && dx < 3 {
+                    see.push((q as u32, (dy * 3 + dx) as u32));
                 }
             }
+            first.push(see.len() as u32);
         }
-        self.lin.run(win, new * new, out);
-        new
+        Conv { ch, side, new, few: Few::new(&m, b, 9 * ch), see, first }
+    }
+
+    /// img: side x side x ch -> new x new x out. Pixel after pixel, so every place adds up its window in the window's own order.
+    #[inline(always)]
+    fn run(&self, img: &[f32], at: &mut Vec<u32>, out: &mut Vec<f32>) {
+        let f = &self.few;
+        out.clear();
+        for _ in 0..self.new * self.new {
+            out.extend_from_slice(&f.b);
+        }
+        for (px, x) in img[..self.side * self.side * self.ch].chunks_exact(self.ch).enumerate() {
+            if x.iter().fold(0u32, |a, v| a | v.to_bits() << 1) == 0 {
+                continue;
+            }
+            let at = filled(x, at);
+            for &(q, k) in &self.see[self.first[px] as usize..self.first[px + 1] as usize] {
+                f.add(k as usize * self.ch, x, at, &mut out[q as usize * f.wide..][..f.wide]);
+            }
+        }
+        if f.wide != f.o {
+            for q in 0..self.new * self.new {
+                out.copy_within(q * f.wide..q * f.wide + f.o, q * f.o);
+            }
+            out.truncate(self.new * self.new * f.o);
+        }
     }
 }
 
 struct Picture {
     c1: Conv,
     c2: Conv,
-    fc: Linear,
-    side: usize,
+    fc: Few,
 }
 
 struct Lstm {
@@ -247,9 +361,9 @@ struct Scratch {
     a: Vec<f32>,
     b: Vec<f32>,
     c: Vec<f32>,
-    win: Vec<f32>,
     pic: Vec<f32>,
     trunk: Vec<f32>,
+    at: Vec<u32>,
 }
 
 #[pyclass]
@@ -269,20 +383,30 @@ pub struct AllenNet {
 type Mat<'py> = (PyReadonlyArray2<'py, f32>, PyReadonlyArray1<'py, f32>);
 type Ker<'py> = (PyReadonlyArray4<'py, f32>, PyReadonlyArray1<'py, f32>);
 
-fn lin(m: &Mat) -> PyResult<Linear> {
+fn fits(m: &Mat) -> PyResult<usize> {
     let (o, i) = m.0.as_array().dim();
     if m.1.as_array().len() != o {
         return Err(PyValueError::new_err("weights and bias do not fit"));
     }
+    Ok(i)
+}
+
+fn lin(m: &Mat) -> PyResult<Linear> {
+    let i = fits(m)?;
     Ok(Linear::new(m.0.as_slice()?, m.1.as_slice()?, i))
 }
 
-fn conv(m: &Ker, stride: usize) -> PyResult<Conv> {
+fn few(m: &Mat) -> PyResult<Few> {
+    let i = fits(m)?;
+    Ok(Few::new(m.0.as_slice()?, m.1.as_slice()?, i))
+}
+
+fn conv(m: &Ker, stride: usize, side: usize) -> PyResult<Conv> {
     let (o, c, h, w) = m.0.as_array().dim();
     if (h, w) != (3, 3) || m.1.as_array().len() != o {
         return Err(PyValueError::new_err("a 3x3 convolution is expected"));
     }
-    Ok(Conv::new(m.0.as_slice()?, m.1.as_slice()?, c, stride))
+    Ok(Conv::new(m.0.as_slice()?, m.1.as_slice()?, c, stride, side))
 }
 
 impl AllenNet {
@@ -382,7 +506,7 @@ impl AllenNet {
         // the map pictures
         let (mut from, mut to) = (at.grid, pic);
         for p in &self.pics {
-            let (ch, side) = (p.c1.ch, p.side);
+            let (ch, side) = (p.c1.ch, p.c1.side);
             let flat = p.fc.i;
             s.pic.clear();
             s.pic.resize(n * flat, 0.0);
@@ -395,11 +519,11 @@ impl AllenNet {
                         s.a[i * ch + c] = *v;
                     }
                 }
-                let mid = p.c1.run(&s.a, side, &mut s.win, &mut s.b);
+                p.c1.run(&s.a, &mut s.at, &mut s.b);
                 relu(&mut s.b);
-                let end = p.c2.run(&s.b, mid, &mut s.win, &mut s.c);
+                p.c2.run(&s.b, &mut s.at, &mut s.c);
                 relu(&mut s.c);
-                let (o, cells) = (p.c2.lin.o, end * end);
+                let (o, cells) = (p.c2.few.o, p.c2.new * p.c2.new);
                 let f = &mut s.pic[r * flat..(r + 1) * flat];
                 for i in 0..cells {
                     for c in 0..o {
@@ -407,7 +531,7 @@ impl AllenNet {
                     }
                 }
             }
-            p.fc.run(&s.pic, n, &mut s.b);
+            p.fc.run(&s.pic, n, &mut s.at, &mut s.c, &mut s.b);
             relu(&mut s.b);
             let o = p.fc.o;
             for r in 0..n {
@@ -482,7 +606,7 @@ impl AllenNet {
         if !(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")) {
             return Err(PyValueError::new_err("this CPU has no AVX2"));
         }
-        let picture = |p: &(Ker, Ker, Mat, usize)| -> PyResult<Picture> { Ok(Picture { c1: conv(&p.0, 1)?, c2: conv(&p.1, 2)?, fc: lin(&p.2)?, side: p.3 }) };
+        let picture = |p: &(Ker, Ker, Mat, usize)| -> PyResult<Picture> { Ok(Picture { c1: conv(&p.0, 1, p.3)?, c2: conv(&p.1, 2, p.3)?, fc: few(&p.2)? }) };
         let [m, o, ow, di, dw, om, omw, oo, oow, g, p, pw, r, rm, ro, rd] = at;
         let net = AllenNet {
             at: At { me: m, opp: o, opp_w: ow, disc: di, disc_w: dw, oob_me: om, oob_me_w: omw, oob_opp: oo, oob_opp_w: oow, grid: g, path: p, path_w: pw, rec: r, rec_me: rm, rec_opp: ro, rec_disc: rd },
@@ -505,10 +629,7 @@ impl AllenNet {
             && net.opp[0].i == a.opp_w + a.oob_opp_w + a.rec_opp
             && net.disc[0].i == a.disc_w + a.rec_disc
             && net.opp[1].i == net.opp[0].o && net.disc[1].i == net.disc[0].o && net.disc[1].o == emb
-            && net.pics.iter().all(|p| {
-                let e = p.side.div_ceil(2);
-                p.c2.ch == p.c1.lin.o && p.fc.i == e * e * p.c2.lin.o
-            })
+            && net.pics.iter().all(|p| p.c2.ch == p.c1.few.o && p.fc.i == p.c2.new * p.c2.new * p.c2.few.o)
             && !net.trunk.is_empty()
             && net.trunk[0].i == net.me.o + emb * (4 + NEAR_OPP + NEAR_DISC) + net.pics[0].fc.o + net.pics[1].fc.o + a.path_w + extra
             && net.trunk.windows(2).all(|w| w[1].i == w[0].o)
@@ -530,7 +651,7 @@ impl AllenNet {
     ) -> PyResult<(Bound<'py, PyArray2<f32>>, Option<Bound<'py, PyArray3<f32>>>)> {
         let (n, d) = obs.as_array().dim();
         let a = self.at;
-        let pics: usize = self.pics.iter().map(|p| p.c1.ch * p.side * p.side).sum();
+        let pics: usize = self.pics.iter().map(|p| p.c1.ch * p.c1.side * p.c1.side).sum();
         let need = [a.opp + N_OPP * a.opp_w, a.disc + N_DISC * a.disc_w, a.oob_opp + N_OPP * a.oob_opp_w, a.grid + pics, a.path + a.path_w, a.rec + a.rec_me + N_OPP * a.rec_opp + N_DISC * a.rec_disc];
         if need.iter().any(|x| *x > d) || extra.as_array().dim() != (n, self.extra) {
             return Err(PyValueError::new_err(format!("inputs {n} x {d}, extra {:?}: not what this net reads", extra.as_array().dim())));

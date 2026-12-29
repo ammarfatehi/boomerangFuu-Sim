@@ -1,0 +1,156 @@
+"""The fast exam (quickexam.py) against the tournament harness: the same rounds, whoever plays, and the pieces it does in its own way."""
+import json
+import os
+import sys
+
+import numpy as np
+import pytest
+import torch
+
+from allen_bot import fastfeat, fastnet
+from allen_bot import features as F
+from allen_bot import quickexam as Q
+from allen_bot import submission_v2 as S
+from allen_bot.policy import AllenPolicy
+from allen_bot.recall import REC_W
+
+pytestmark = pytest.mark.skipif(not fastnet.available() or not fastfeat.available(), reason="simulator without the Rust inputs or net")
+FULL = F.TOTAL_FEAT_DIM_PATH + REC_W
+RECIPE = dict(menu=True, rel=True, true=True, lock=True, two_step=True, keep=True, lstm=128)
+
+
+def save(folder, name: str, seed: int, **kw) -> str:
+    """A net that has learned nothing, but with a memory that counts and clear wishes, so that its rounds are not all alike."""
+    torch.manual_seed(seed)
+    p = AllenPolicy(obs_dim=FULL, **{**RECIPE, **kw}).eval()
+    with torch.no_grad():
+        if p.lstm:
+            torch.nn.init.normal_(p.actor_enc.core.out.weight, std=0.1)
+        for h in p.actor_heads:
+            h.weight.normal_(std=0.3)
+    path = str(folder / f"{name}.pt")
+    torch.save(p.state_dict(), path)
+    return path
+
+
+@pytest.fixture(scope="module")
+def nets(tmp_path_factory):
+    d = tmp_path_factory.mktemp("nets")
+    out = {}
+    for name, seed, kw in (("a", 1, {}), ("b", 2, dict(aim=True, no_slash=True)), ("alone", 3, dict(lstm=0, attn=1))):
+        out[name] = str(d / f"{name}.npz")
+        S.export(save(d, name, seed, **kw), out[name])
+    return out
+
+
+def by_harness(who: dict, jobs: list) -> dict:
+    from allen_bot import field_eval
+    from tournament.backends import SimBackend
+    be, bots, out = SimBackend(record_replays=False), {}, {}
+    for a, b, k, seed in jobs:
+        pair = []
+        for side, (x, s) in enumerate(((a, seed), (b, seed + 101))):
+            if (side, x) not in bots:
+                bots[side, x] = field_eval._make(who[x][1], s, bool(who[x][2:] and who[x][2]))
+            pair.append(bots[side, x])
+            pair[-1].seed = s
+        r = be.play_round(pair if k % 2 == 0 else pair[::-1], Q.MAPS[(k // 2) % 6], seed)
+        out[a, b, k, seed] = (r.winner_seat, r.ticks)
+    return out
+
+
+def quick(who: dict, jobs: list, slots: int, exact: bool = False) -> dict:
+    it = iter(jobs)
+    return {j: (w, t) for j, w, _, t in Q.Table(who, slots, exact).play(lambda: next(it, None))}
+
+
+@pytest.fixture(scope="module")
+def harness(nets):
+    who = {"a": ("net", nets["a"], False), "b": ("net", nets["b"], False), "a@g": ("net", nets["a"], True), "mick": ("bot", "mick"), "juker": ("bot", "juker")}
+    pairs = [("a", "b"), ("a", "mick"), ("b", "juker"), ("a@g", "mick"), ("a", "a")]
+    jobs = [(a, b, k, 4000 + 7 * k + 100 * p) for p, (a, b) in enumerate(pairs) for k in range(p, 12, 3)]  # 4 rounds a pair, over the pairs all maps from both seats
+    return who, jobs, by_harness(who, jobs)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_the_rounds_are_those_of_the_harness(harness, exact):
+    who, jobs, old = harness
+    assert len({t for _, t in old.values()}) > 12 and {w for w, _ in old.values()} >= {0, 1}  # rounds of all kinds
+    assert quick(who, jobs, 7, exact) == old
+
+
+def test_a_net_with_a_part_that_is_not_ported_plays_alone(nets, capsys):
+    who = {"a": ("net", nets["a"], False), "alone": ("net", nets["alone"], False)}
+    jobs = [("alone", "a", k, 900 + k) for k in range(2)]
+    assert quick(who, jobs, 3) == by_harness(who, jobs)
+    assert "one row at a time" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(not Q.available(), reason="no fork here")
+def test_the_old_commands_say_the_same(nets, tmp_path):
+    """mickcheese by the fast way and by its old one; only the order inside the lists of deaths is left to chance."""
+    import subprocess
+    out = []
+    for old in "10":
+        env = {**os.environ, "ALLEN_OLD_EXAM": old, "FLD": str(tmp_path), "SEED0": "9700000", "PYTHONPATH": os.getcwd()}
+        r = subprocess.run([sys.executable, "-m", "allen_bot.mickcheese", "3", "12", "Mick,Juker", nets["a"]], env=env, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        out.append(sorted("".join(c if c.isalnum() or c in "._" else " " for c in r.stdout).split()))
+    assert out[0] == out[1] and len(out[0]) > 20
+
+
+@pytest.mark.skipif(not Q.available(), reason="no fork here")
+def test_any_number_of_processes_and_places(nets):
+    who = {"a": ("net", nets["a"], False), "mick": ("bot", "mick")}
+    jobs = [("a", "mick", k, 50 + 3 * k) for k in range(24)]
+    one = Q.exam(who, jobs, 1, 2)
+    assert [r[0] for r in one] == jobs
+    assert Q.exam(who, jobs, 1, 16) == one and Q.exam(who, jobs, 3, 5) == one
+
+
+def test_the_look_of_a_map_is_the_snapshots():
+    from bfu_sim._sim_core import ACTION_DIM, NUM_PLAYERS, exam_look, exam_step
+    from training.map_info import MAP_INFO_SCHEMA_VERSION, map_state_from_sim_snapshot
+    W = Q.World()
+    G, rng, seen = W.maps(), np.random.default_rng(0), 0
+    for a in range(6):
+        for seed in range(3):
+            e, _ = W.start(a, 10 * a + seed)
+            for t in range(1200 if seed else 3300):  # one of them into sudden death, where the zone closes
+                mw, sw, pb = G.mw_home[[a]].copy(), np.zeros((1, G.n_sw), np.float32), np.zeros((1, G.n_pr), np.float32)
+                if t % 25 == 0:
+                    new = exam_look([e._sim], [0], [True], [float(W.info[a]["zone"]["initial_radius"])], MAP_INFO_SCHEMA_VERSION, mw, sw, pb)[0]
+                    if new is not None:
+                        old = map_state_from_sim_snapshot(e._sim.get_snapshot(), W.info[a])
+                        assert json.dumps(new) == json.dumps(old)  # the order of the keys too
+                        seen += 1
+                act = np.zeros((1, NUM_PLAYERS, ACTION_DIM), np.float32)
+                act[0, :2] = rng.uniform(-1, 1, (2, ACTION_DIM))
+                _, alive, cut, _ = exam_step([e._sim], [0], act)
+                if cut[0] or not alive[0].any():
+                    break
+    assert seen > 200
+
+
+def test_weights_are_read_without_torch(tmp_path):
+    for name, kw in (("x", {}), ("y", dict(lstm=0, scale=True))):
+        pt = save(tmp_path, name, 5, **kw)
+        for k, v in torch.load(pt, map_location="cpu").items():
+            assert np.array_equal(Q.read_pt(pt)[k], v.numpy()), k
+        S.export(pt, str(tmp_path / "old.npz"))
+        (tmp_path / name).mkdir()
+        old, new = np.load(tmp_path / "old.npz"), np.load(Q.as_npz(pt, str(tmp_path / name)))
+        assert set(old.files) == set(new.files)
+        for k in old.files:
+            assert old[k].dtype == new[k].dtype and np.allclose(old[k], new[k], rtol=1e-6, atol=0), k
+
+
+def test_players_and_table(nets, tmp_path):
+    who, mine, vs = Q.players([nets["a"], nets["a"] + "@g"], ["mick", nets["b"]], str(tmp_path), str(tmp_path))
+    assert mine == ["a", "a@g"] and vs == ["mick", "b"] and who["a@g"][2] is True and who["mick"] == ("bot", "mick")
+    rows = [(("a", "mick", k, k), (k % 2, None, 1 - k % 2)[k % 3], [None, None], 60 * (k + 1)) for k in range(12)]
+    text, num = Q.table(rows, ["a"], ["mick"])
+    got = num["a vs mick"]
+    assert got["rounds"] == 12 and got["win"] == round(4 / 12, 4) and got["draw"] == round(4 / 12, 4) and got["seconds"] == 6.5 and "33%" in text
+    with pytest.raises(SystemExit):
+        Q.players(["nowhere.pt"], ["mick"], str(tmp_path), str(tmp_path))

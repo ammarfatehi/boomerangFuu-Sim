@@ -126,8 +126,13 @@ if __name__ == "__main__":
     O["Juker"] = "juker"; O["Mick"] = "mick"; opps = list(O) if sys.argv[3] == "all" else [next(n for n in O if x.lower() in n.lower()) for x in sys.argv[3].split(",")]
     n = int(sys.argv[2]); G = {}; s0 = int(os.environ.get("SEED0", 51000))
     J = [(v, x, O[x], k, s0 + 7 * k) for k in range(n) for x in opps for v in sys.argv[4:]]
-    with get_context("spawn").Pool(int(sys.argv[1])) as P:
-        for r in P.imap_unordered(go, J, chunksize=4): G.setdefault(r[:2], []).append(r[2:])
+    from allen_bot.quickexam import available, exam  # the same rounds, side by side: a quarter of the time
+    if available() and all(v.split("@")[0].endswith(".npz") and "@r" not in v and "+" not in v for v in sys.argv[4:]) and os.environ.get("ALLEN_OLD_EXAM") != "1":
+        for (v, x, k, _), w, why, t in exam({**{v: ("net", v.split("@")[0], v.endswith("@g")) for v in sys.argv[4:]}, **{x: ("bot", O[x]) for x in opps}}, [(j[0], j[1], j[3], j[4]) for j in J], int(sys.argv[1]), 8):
+            s = k % 2; G.setdefault((v, x), []).append((w == s, w is None, why[s], why[1 - s], 0, t / 60, F.EVENT_DUEL_MAPS[(k // 2) % 6]))
+    else:
+        with get_context("spawn").Pool(int(sys.argv[1])) as P:
+            for r in P.imap_unordered(go, J, chunksize=4): G.setdefault(r[:2], []).append(r[2:])
     for v in sys.argv[4:]:
         L = []
         for x in opps:

@@ -28,10 +28,10 @@ def net(kind: str, seed: int = 0):
     return p
 
 
-def rows(n: int, d: int, seed: int = 0) -> torch.Tensor:
+def rows(n: int, d: int, seed: int = 0, filled: float = 0.2) -> torch.Tensor:
     g = np.random.default_rng(seed)
     x = (g.normal(size=(n, d)) * g.choice([0.05, 0.5, 2.0], size=(n, 1))).astype(np.float32)
-    x[:, F.GRID_START:F.PATH_START] = g.random((n, F.PATH_START - F.GRID_START)) < 0.2
+    x[:, F.GRID_START:F.PATH_START] = g.random((n, F.PATH_START - F.GRID_START)) < filled
     for k in range(5):
         x[:, F.OPP_SLICE_START + k * F.OPP_FEAT_DIM + 4] = g.random(n) < (0.8, 0.5, 0.2, 0.0, 0.1)[k]  # nobody there, a gap, all of them
     for k in range(12):
@@ -62,6 +62,17 @@ def test_same_answers_as_torch(kind, n):
         if p.lstm:
             assert (sa - sb).abs().max() < 5e-6
             s = sa  # and on from there
+
+
+@pytest.mark.parametrize("filled", [0.0, 0.003, 0.05, 0.6, 1.0])
+def test_map_pictures_from_empty_to_full(filled):
+    """Only what is not zero in a picture is multiplied."""
+    p, x = net("recipe", 3), rows(9, FULL, 4, filled)
+    x[:, F.GRID_START:F.PATH_START] *= torch.randn(9, F.PATH_START - F.GRID_START)
+    x[0, F.GRID_START:F.PATH_START] = -0.0
+    (a, _), (b, _) = both(p, x, torch.zeros(2, 9, 128))
+    for u, v in zip(a, b):
+        assert (u - v).abs()[u > -1e6].max() < 2e-5 * max(1.0, float(u[u > -1e6].abs().max()))
 
 
 def test_memory_stays_together_over_a_long_round():
