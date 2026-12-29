@@ -49,8 +49,9 @@ class FastTick:
         self.all = np.ones((env.N, 6), bool)
 
     def free(self, env) -> bool:
-        """Does nobody watch the ticks? Tools and tests put their own object around the simulator or their own function in place of _tick, and have to see every tick."""
-        return env.vec is self.vec and (self.vec is self.sim or self.vec._vec is self.sim) and "_tick" not in vars(env)
+        """Does nobody watch the ticks? Tools and tests put their own object around the simulator or their own function in place of _tick, and have to see every tick.
+        A tool that counts events (tendency.py) sets env.bias after the env is made: round 1 of the league loop then counted nothing (D217)."""
+        return not env.bias and env.vec is self.vec and (self.vec is self.sim or self.vec._vec is self.sim) and "_tick" not in vars(env)
 
     def tick(self, env, now: dict, acts, bots, look) -> tuple[list[int], list[int]]:
         """look (N, 6): whose rays somebody needs before the decision is over (None: all, at its end). -> (matches whose round is over, who won each)"""

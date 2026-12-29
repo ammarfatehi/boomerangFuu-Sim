@@ -60,6 +60,8 @@ def collect(a):
     from multiprocessing import get_context
     procs, frozen, out, steps = int(a[0]), a[1], a[2], int(a[3]); nets = [x.split("=") for x in a[4:]]
     with get_context("spawn").Pool(procs) as P: R = P.map(play, [(n, f, frozen, s, steps) for n, f in nets for s in (21, 22)], chunksize=1)
+    for r in R:
+        if len(r[1]) != len(r[2]): raise SystemExit(f"{r[0]}: {len(r[2])} rounds played but {len(r[1])} counted")  # D217: the fast ticks had passed the counter by, and nobody noticed
     np.savez_compressed(out, name=np.concatenate([[r[0]] * len(r[1]) for r in R]), X=np.concatenate([r[1] for r in R]), win=np.concatenate([r[2] for r in R]), grid=np.array(GRID), tail=np.concatenate([r[3] for r in R]), early=np.concatenate([r[4] for r in R]))
 
 
