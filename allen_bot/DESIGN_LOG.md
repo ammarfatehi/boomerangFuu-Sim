@@ -3779,3 +3779,13 @@ Bar (+.02 and ahead in 2 of 3) missed: -.034, behind in 3 of 3 on the first roun
 (n 47 to 139 a cell, +- .08 to .14.)
 - It learned the point against the two (bar 2: +.25 and +.37; dashing 80 to 85%, just short of "under 80%").
 - **Against Chiraag dashing in is right,** and PU does it less and worse. So "properly" is no rule for all, as D157 found for the crash: which one is right depends on the enemy. ANALYSIS, medium: he became more careful against everyone; what is missing is telling them apart (the LSTM could), and practice enemies that punish waiting.
+
+### D206, seed 5 on new rounds: the gain against Self-play A holds
+| 960 rounds a bot each | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| PC_s5, first / new rounds | .86 / .87 | .70 / .64 | .52 / .55 | .694 / .685 |
+| PU_s5, first / new rounds | .83 / .82 | .59 / .61 | **.67 / .67** | .695 / .701 |
+Both sets together: Self-play A **+.135**, Chiraag -.07, Ammar -.04, mean +.009. So one part of the exam moves a lot and the others pay for it.
+**Next, two small runs** (folder `bfu-f1`, fast code, 4.5M each):
+1. **s4:** PU and PC from K2_s4, the third pair of D206.
+2. **s55:** PU_s5 and PC_s5 go on for 4.5M more, nothing changed. Question: with more time, does he learn whom to dash at? **Bar, before the result:** PU_s55 against Chiraag within .02 of PC_s55 while Self-play A stays +.08 or more ahead -> time is the cure, so 20M from scratch with PA and PK is the right run. If Chiraag stays .05 or more behind: more time does not do it; then practice needs an enemy that punishes waiting.
