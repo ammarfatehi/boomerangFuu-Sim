@@ -915,8 +915,6 @@ def main() -> None:
         policy.set_input_scales(np.load(args.input_scales))
     if args.move_hold is not None or args.no_history:
         policy.set_options(args.move_hold, args.no_history)
-    if torch.device(device).type == "mps":  # D85: conv backward is ~2.5x faster in this layout on Apple GPUs (same math)
-        policy.to(memory_format=torch.channels_last)
     actor_opt = make_actor_opt(policy, args.lr, args.actor_wd)
     critic_opt = torch.optim.Adam(policy.critic_parameters(), lr=args.critic_lr, eps=1e-5, **fused(policy.critic_parameters()))
 

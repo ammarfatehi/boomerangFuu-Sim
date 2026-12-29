@@ -213,8 +213,10 @@ class GridEncoder(nn.Module):
     def forward(self, g: torch.Tensor) -> torch.Tensor:
         B = g.shape[0]
         nn_ = N_CH * NEAR_N * NEAR_N
-        n = g[:, :nn_].reshape(B, N_CH, NEAR_N, NEAR_N)
-        f = g[:, nn_:].reshape(B, N_CH, FAR_N, FAR_N)
+        # copied out of the long rows first: over a view with gaps the backward pass of a convolution takes four times as long on Apple's chip. This is faster than the
+        # channels_last layout that got around it before (D85): 30 against 45 ms for the actor's trunk (Speed 8)
+        n = g[:, :nn_].contiguous().reshape(B, N_CH, NEAR_N, NEAR_N)
+        f = g[:, nn_:].contiguous().reshape(B, N_CH, FAR_N, FAR_N)
         return torch.cat([self.near_fc(self.near(n).flatten(1)), self.far_fc(self.far(f).flatten(1))], -1)
 
 

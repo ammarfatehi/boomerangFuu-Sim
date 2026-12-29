@@ -4355,3 +4355,18 @@ job are 2e-7 apart, a rate 1% off in the recording is 2e-3 or more, and the limi
 **Where it stands (PC):** a worker needs about 21 ms a decision for 96 matches: 6 waiting for the card, 5.5 the game step, 5 the inputs, 2 the opponents. Learning is .12 of .45 s.
 **The laptop:** its graphics chip is the limit, not the workers: 1.5 of 2.4 s is learning. Half precision gives no dependable gain, MLX none, the LSTM on the processor is slower. Four trainings at once make 10,800 decisions/s together
 (20M every 31 min), one alone about 6,000: keep running several there.
+
+## Speed 8 (2026-12-29): the learning step in Apple's way (Allen: "let's learn how to optimize for the laptop ... conform, I guess, to the Apple architecture")
+Whole updates of K2 (384 matches, 5 workers) on the laptop, old and new in turns, with four or five other trainings running there: 2.32 / 2.38 -> 1.81 / 1.80 s an update (learning 1.43 -> .92 s, playing the same), 20M 127 -> 98 min.
+(A first pair, 3.42 -> 2.57 s, ran while another test of mine was on the chip.) The learning part alone, with two epochs for the actor: 1.98 / 2.04 -> .88 s beside the others.
+
+1. **The map pictures are copied out before their convolutions** (`GridEncoder.forward`, `.contiguous()`). They were a view into the long input rows, with gaps; on Apple's chip the backward pass of a convolution over
+   such a view takes about four times as long (actor's trunk with backward, 1536 rows: 80-90 against 26-33 ms). D85 had got around it with the `channels_last` layout (45 ms); copying alone is faster still (30), both together are not (41),
+   so the layout is gone. On the PC (card and processor) outputs and gradients are the same to the bit.
+2. **The LSTM as one job** (`metal_lstm.py`, on by default on a Mac; `ALLEN_METAL_LSTM=0`: torch's own). torch's sends two small jobs a time step, and runs every sequence to the longest one's length though only a third of those steps
+   count. Alone on the chip the gain is small (14.5 -> 11.5 ms); beside other trainings, where each small job can wait in line, it is 33-47 -> 22-28 ms.
+
+**Checks.** The weights after 18 updates moved 3.92; old and new are .005 apart, and so are old and copying only: rounding, and the LSTM adds nothing to it. Tests on the laptop: `test_metal_lstm.py`
+(against nn.LSTM in double precision, the Metal programs, whole batches), `test_ppo.py`, `test_fastpath.py`, `test_lstm.py` (`test_graphed.py` is for the NVIDIA card and skips there). No long training was compared for its exam.
+**Tried, no gain:** `torch.compile` for the critic and the trunk (with backward 21.5 against 21.7 and 85 against 88 ms), the first convolution as a matrix product (3x slower), the critic on the processor (21 ms on 4 threads against 10.5 on the chip).
+**Lesson:** a theory from reading the source ("a thousand small jobs are the brake") was wrong on a free chip. Timing the parts of the trunk one by one found the real brake in minutes: backward 12 times the forward pass, where 2 is normal.

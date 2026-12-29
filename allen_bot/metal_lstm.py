@@ -1,13 +1,14 @@
 """The LSTM of the learning step as one job for Apple's graphics chip (Speed 8).
 
-torch's own LSTM on MPS sends two small jobs for every time step, forward and backward, each waiting for the one before: about 1,000 a step of learning, and most of the
-time is the waiting. It also runs every sequence to the length of the longest, though in real play only a third of those time steps belong to a round. Here all rows that
+torch's own LSTM on MPS sends two small jobs for every time step, forward and backward, each waiting for the one before: about 1,000 a step of learning. Alone on the chip
+that is fine (14.5 ms against 11.5 here), but beside other trainings every one of them can wait in line (33 to 47 ms against 22 to 28). It also runs every sequence to the length
+of the longest, though in real play only a third of those time steps belong to a round. Here all rows that
 count lie one after the other (sequence by sequence), the input part of the gates and the gradients of the weights are one matrix product each over all of them, and only
 what must go step by step (h -> gates -> h) is a program of its own: one job forward, one backward. Eight sequences of similar length share a threadgroup, thread i does
 cell i of all eight, and a group stops when its longest sequence ends. The same sums as nn.LSTM (weights, gate order, gradients), in another order: other last digits.
 
 `run` is for one layer, one direction, batch-second, without dropout. `reference` does the same with plain torch, on any device, slowly: the tests compare both with nn.LSTM.
-Off until it has been checked and timed on the laptop: ALLEN_METAL_LSTM=1 turns it on."""
+ALLEN_METAL_LSTM=0: torch's own."""
 from __future__ import annotations
 
 import os
@@ -162,7 +163,7 @@ _lib: dict = {}  # cells -> the compiled programs
 
 
 def available(device, w: int) -> bool:
-    return torch.device(device).type == "mps" and w <= WIDEST and w % 4 == 0 and os.environ.get("ALLEN_METAL_LSTM", "0") != "0" and hasattr(torch.mps, "compile_shader")
+    return torch.device(device).type == "mps" and w <= WIDEST and w % 4 == 0 and os.environ.get("ALLEN_METAL_LSTM", "1") != "0" and hasattr(torch.mps, "compile_shader")
 
 
 def layout(length: np.ndarray, even: int = 1024) -> dict[str, np.ndarray]:
