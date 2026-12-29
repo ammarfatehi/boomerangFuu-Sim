@@ -1,4 +1,5 @@
 mod allen_feat;
+mod allen_clip;
 mod allen_inputs;
 mod allen_mick;
 mod allen_net;
@@ -2947,6 +2948,7 @@ fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<allen_net::AllenNet>()?;
     m.add_class::<allen_shots::AllenShots>()?;
     m.add_class::<allen_tick::AllenTick>()?;
+    m.add_class::<allen_clip::AllenClip>()?;
     m.add_class::<allen_mick::AllenMick>()?;
     m.add_class::<allen_mick::AllenMickSeat>()?;
     m.add_class::<SavedStates>()?;
