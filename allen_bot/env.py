@@ -45,8 +45,8 @@ DASH_CD_S = 0.55
 SLASH_CD_S = 0.66
 # D156: pay per kill by disc / by slash, per parry, throw, dash, slash, and per second closer than BIAS_NEAR / further than BIAS_FAR;
 # combo (D157): per kill by disc of an enemy that was stunned when it hit;
-# back_kill (D157): per kill by our own disc on its way back to us
-BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill")
+# back_kill (D157): per kill by our own disc on its way back to us; stun (D208): each time the enemy gets stunned, by whatever
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", "stun")
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
 
 
@@ -102,6 +102,7 @@ class AllenVecEnv:
         mid_press: float = 0.0,
         mid_temp_lag: float = 1.25,
         reverse: float = 0.0,
+        wild_starts: float = 0.0,  # D208: share of the rounds that begin with random play of both (wildstart.py)
         memory: int = 0,
         recall_feats: bool = False,
         throw_toggle: bool = False,
@@ -145,6 +146,7 @@ class AllenVecEnv:
             raise ValueError("use_features=True requires obs_version=2")
         self.bias = {k: float(v) for k, v in (bias or {}).items()}
         self._was_stunned = np.zeros((num_envs, 6), bool)  # one tick ago, for bias "combo"
+        self._stun0 = np.zeros((num_envs, self.active_players - learner_seats), bool)
         self._was_back = np.zeros((num_envs, learner_seats), bool)  # our disc was flying back one tick ago, for "back_kill"
         if set(self.bias) - set(BIASES):
             raise ValueError(f"unknown bias {sorted(set(self.bias) - set(BIASES))}; there are {', '.join(BIASES)}")
@@ -336,6 +338,12 @@ class AllenVecEnv:
                 raise ValueError("reverse and mid_starts both choose where a round starts: use one")
             from allen_bot.reverse import ReverseStarts
             self.mid = ReverseStarts(self, reverse, seed=seed)
+        self.wild = self._wild_acts = None
+        if wild_starts > 0:
+            if self.mid is not None:
+                raise ValueError("wild_starts, reverse and mid_starts all choose how a round starts: use one")
+            from allen_bot.wildstart import WildStarts
+            self.wild = WildStarts(self, wild_starts, seed=seed)
 
     # ------------------------------------------------------------------
     def _draw_opponents(self, e: int) -> None:
@@ -576,6 +584,10 @@ class AllenVecEnv:
         for k, col in (("parry", 8), ("throw", 12), ("dash", 13), ("slash", 14)):
             if k in b:
                 out += b[k] * stats[:, :L, col] * alive_now
+        if "stun" in b:
+            s = obs2[:, L:self.active_players, 11] > 0.5
+            out += b["stun"] * (s & ~self._stun0).any(1)[:, None] * alive_now
+            self._stun0 = s
         if "near" in b or "far" in b:
             pos = obs2[:, :self.active_players, 0:2] * wh[:, None] * 0.5
             d = np.linalg.norm(pos[:, None, L:] - pos[:, :L, None], axis=-1).min(-1)
@@ -634,6 +646,10 @@ class AllenVecEnv:
         bt = self.bot_types.copy()
         bt[:, :L] = 0
         bt[is_aim | self.is_snap] = 0
+        if self._wild_acts is not None:
+            (e, a), (k, live) = self._wild_acts, self._wild_k
+            acts[e, 1] = a[k][e] * live[e, None]
+            bt[e, 1] = 0
         out = [np.asarray(x) for x in self.vec.step(acts, bt)]
         self.seat_alive = out[2].copy()
         self.seat_alive[out[3] | out[4], : self.active_players] = True  # auto-reset: a new round
@@ -677,6 +693,11 @@ class AllenVecEnv:
         learner_actions = np.array(learner_actions).reshape(N * L, -1)
         if self.throw_toggle:  # D119: the net said whether to switch the button
             learner_actions[:, 1] = self.throw_held ^ (learner_actions[:, 1] > 0)
+        wild = self.wild.left > 0 if self.wild is not None else None  # D208
+        if wild is not None and wild.any():
+            _wm = self.wild.moves(wh)
+            learner_actions[wild, 0] = _wm[wild, 0]
+            self._wild_acts = (np.flatnonzero(wild), self.wild.enemy(_wm[:, 1], wh))
         if self.menu:  # D140
             o = self.obs[:, :L].reshape(N * L, -1)
             e = o[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
@@ -731,6 +752,7 @@ class AllenVecEnv:
                 self.vec.hold_next(np.nonzero(held)[0].tolist())
             if snap_seq is not None:  # D142: a menu opponent presses and lets go within one decision
                 self.snap_act[:] = snap_seq[k]
+            self._wild_k = k, live
             obs2, _r, alive2, done, trunc, winner, stats, final_obs = self._tick((a5 if seq is None else seq[k]) * live[:, None, None], wh, held)
             fin = (done | trunc) & live
             won = (winner[:, None] == np.arange(L)[None]) & fin[:, None]
@@ -783,6 +805,8 @@ class AllenVecEnv:
             _ep_ticks = np.asarray(self.vec.get_episode_ticks()) if fin.any() else None
             for e in np.nonzero(fin)[0]:
                 mid_kind = self.mid.finished(int(e), winner[e] in range(L), self.ep_kills[e].sum() > 0) if self.mid is not None else None
+                if self.wild is not None and self.wild.on[e]:
+                    mid_kind = "wild" if not wild[e] else "wild_early"  # early: over before the handover
                 opp_ids = [int(self.snap_idx[e, _s] if self.is_snap[e, _s] else self.script_idx[e, _s]) for _s in self.opp_seats]
                 if self.pool is not None and hasattr(self.pool, "note_ticks"):  # D93
                     for _k in opp_ids:
@@ -882,6 +906,11 @@ class AllenVecEnv:
         terminal = alive_start & (died | ended[:, None])
         truncated = np.zeros_like(terminal)
         mask = alive_start
+        if wild is not None:  # D208: random play teaches nothing and earns nothing
+            mask = mask & ~wild[:, None]
+            r = np.where(wild[:, None], 0.0, r)
+            self._wild_acts = None
+            self.wild.over(wild, ended)
         self.ep_ret += r
         for e, inf in fin_infos:
             inf["learner_return"] = float(self.ep_ret[e].mean())

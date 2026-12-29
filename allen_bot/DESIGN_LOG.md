@@ -3796,6 +3796,44 @@ Both sets together: Self-play A **+.135**, Chiraag -.07, Ammar -.04, mean +.009.
 - Seeds 4 and 5 are not clean either: K2_s4 and K2_s5 were among the nets PA and PK trained against (PK even began as K2_s5). Seed 6 was not.
 **Stricter bar, set before seeds 6, 4 and 55 are in:** a full run needs the mean of Ammar and Chiraag no more than .01 below the control, over the seeds, on top of the bar above. A gain against Self-play A alone does not count.
 
+## D208: discover tricks instead of paying for them: random starts and random pay (Allen, 2026-12-28: "I'd rather explore and discover these behaviors"; "lets do both random starts and random rewards")
+**Asked for, in the words Allen said yes to** (no direct pay for "a boomerang kill on a stunned enemy", for our bot or for a practice bot):
+| | what | state |
+|---|---|---|
+| 1 | practice rounds start in random situations: "Boomerangs in the air or on the ground, players near or far, and sometimes someone already stunned" | built: `--wild-starts SHARE`, `wildstart.py` |
+| 2 | paid only as always, no pay for a trick | yes |
+| 3 | practice bots whose pay is random over simple events, no combinations | built: `randpay.py` (kill, dying, stun, parry, throw, dash, slash, near, far) |
+| 4 | about 8 of them, 4.5M each, random starts on; keep those that win often enough and get their kills in different ways | runs now (`rrq.sh`) |
+| 5 | use them as opponents for the main bot | after 4 |
+| 6 | use them as starting points: back to the normal pay and on, so a trick that wins stays | after 4 |
+
+**Random starts, how.** Nothing is placed by hand: in such a round both players press random buttons for .3 to 4 s after GO, then the real ones take over. So every situation is one the game can reach, and inputs, LSTM and critic saw it happen. A stun lasts a fraction of a second, a random moment never caught one (0 of 159); so in half of these rounds the two run and dash at each other and the handover comes 1 to 3 decisions after either is stunned, whoever it is.
+Handovers in 90 s of play per opponent (Mick / Juker / aimbot, n = 94 / 82 / 91): we stunned 20 / 23 / 31%, he 26 / 21 / 31%, a disc in the air 47 / 43 / 47%, on the ground 46 / 40 / 25%, distance 3 to 18 m (quartiles). We win 78 to 86% of these rounds against 95 to 98% of normal ones: harder practice.
+Random play is not learned from and pays nothing (0 leaks in 100k decisions); those rounds do not count in train/win or in how often an opponent is drawn. Tests: `test_wildstart.py` (6), and with the option off every bit is as before. Cost: about 25% of the decisions at SHARE .35 against weak opponents, so WS learns from FEWER decisions than its control at the same 4.5M.
+
+**Random pay, how.** kill .3 to 1.5, dying 0 to -1, seven simple events. Dealt in groups of eight: each event is liked by two, disliked by two, left out by four (free coin flips had made the first six all dislike throwing). They start from four nets of ours by turns and practise against those four. The field is in no part of it.
+
+**Bars, before the results.**
+- *Random starts* (WS_s4, s5, s6 against PC_s4, s5, s6 of D206: same start, seed, recipe): (a) at least 10% of our kills in NORMAL rounds by a returning disc (`killhow.py`; 1 to 4% now); (b) Ammar and Chiraag together no more than .01 below the control. Into the recipe only with (b) and the exam mean +.02, ahead in 2 of 3; a gap under .03 is scored on the second set too.
+- *Random pay*: keep a bot that wins 45% against our nets and whose share of some way to kill differs by 15 points from the net it began as. Fewer than 3 of 8 kept = failed, and then the reason is looked for before anything is trained with them.
+
+### D208, found on the way: two of our own nets stand off, and never throw
+80 s of play in 48 games (`mir`, scratch), K2_s5 against K2_s4 and against itself: rounds of 53 s (median; sudden death comes at 45 s), **both armed 94 to 96% of the time, 6 to 9 apart, standing 63% of the decisions, throws 0.0%.** Against Self-play A the same net has rounds of 4 s.
+So practice against our own nets is mostly waiting. PA and PK (D205) had 14 to 25 s a round there. The first RR_3 of D208, against our nets alone, had 33 to 36 s: stopped after 1.2M. The RR bots now spend half of their time with Mick, Juker and the aimbot (`rrq.sh`), all eight the same way.
+ANALYSIS, medium: it is also a reason why plain self-play would not find the recall trick: nobody throws, so there is never a disc to call back. Random starts put discs out there.
+
+### D206 closed: out. The two hand-paid practice bots make a specialist
+960 rounds a bot, first rounds, without / with PA and PK in practice:
+| | Ammar | Chiraag | Self-play A | mean | Ammar and Chiraag |
+|---|---|---|---|---|---|
+| s4 | .86 / .82 | .64 / .64 | .45 / .68 | .650 / .717 | .75 / .73 |
+| s5 | .86 / .83 | .70 / .59 | .52 / .67 | .694 / .695 | .78 / .71 |
+| s6 (the clean one) | .86 / .76 | .69 / .58 | .53 / .64 | .694 / .661 | .775 / .67 |
+| s5, 4.5M more | not in yet / .82 | / .51 | / .65 | / .659 | / .665 |
+- Self-play A +.11 to +.23 in all three, the other two together -.02, -.07, -.105. **Bar (no more than .01 down) missed in 3 of 3;** the mean is +.012 over the three and -.033 on the only seed whose start PA and PK had never met.
+- More time does not cure it: against Chiraag .59 -> .51 after 4.5M more.
+- So no full run with PA and PK. What they showed stays true: practice against an enemy that does something new moves the score against such enemies a lot in 4.5M. It needs many different ones, not two of a kind: D208.
+
 ## Speed 2 (2026-12-28): under an hour (Allen: "do both. Build it, and then let's also get this down to sub 60")
 **Result:** 20M on the PC: 143 min this morning, 84 with what learns the same, **55 with `--overlap`**, which still has to show that it learns as well (OV against K2, seeds 4 to 6). Short timings (16 updates), beside another run and an exam; no full run yet.
 

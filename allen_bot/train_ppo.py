@@ -555,6 +555,8 @@ def main() -> None:
     ap.add_argument("--reverse", type=float, default=0.0, metavar="SHARE",
                     help="D98 reverse curriculum: this share of the games practises from just before one of our own kills, starting further "
                          "back as it succeeds (per opponent). train/* and opp/win count full rounds only")
+    ap.add_argument("--wild-starts", type=float, default=0.0, metavar="SHARE",
+                    help="D208: this share of the rounds begins with 0.3 to 4 s of random play of both players; only what comes after is learned from. train/* and opp/win count full rounds only")
     ap.add_argument("--move-hold", type=int, default=None,
                     help="D88: hold each walking direction for N decisions (33 ms each); buttons stay free. Saved in the checkpoint")
     ap.add_argument("--ent-buttons", type=float, default=None,
@@ -726,6 +728,7 @@ def main() -> None:
         mid_press=args.mid_press,
         mid_temp_lag=args.mid_temp_lag,
         reverse=args.reverse,
+        wild_starts=args.wild_starts,
         memory=args.memory,
         recall_feats=args.recall_feats,
         throw_toggle=args.throw_toggle,
@@ -1322,7 +1325,7 @@ def main() -> None:
                 rec["opp/time_share"] = [round(float(x[:, 2].sum() / max(_o[:, 2].sum(), 1.0)), 3) for x in _m]
                 rec["opp/seconds"] = [round(float(x[:, 2].mean()) / 60, 1) if len(x) else None for x in _m]
             if recent_mid:
-                rec["mid/share"] = mid_share
+                rec["mid/share"] = args.wild_starts or mid_share
                 rec["mid/time_share"] = mid_ticks / max(all_ticks, 1)
                 if b_press is not None:  # D118
                     rec["mid/press_share"] = float((b_press > 0).float().mean())
@@ -1331,7 +1334,7 @@ def main() -> None:
                     _r = [[r for r in recent_mid if r["opp"] == k] for k in range(len(args.pool_ckpts))]
                     rec["rev/front_s"] = [round(float(np.mean([r["mid_front"] for r in x[-60:]])), 2) if x else 0.0 for x in _r]
                     rec["rev/kill"] = [round(float(np.mean([r["kills"] > 0 for r in x])), 3) if x else None for x in _r]
-                for k in () if args.reverse else ("death", "before", "after"):
+                for k in () if args.reverse else ("wild", "wild_early") if args.wild_starts else ("death", "before", "after"):
                     w = [r["win"] for r in recent_mid if r["mid"] == k]
                     rec[f"mid/win_{k}"], rec[f"mid/n_{k}"] = (float(np.mean(w)) if w else 0.0), len(w)
 
