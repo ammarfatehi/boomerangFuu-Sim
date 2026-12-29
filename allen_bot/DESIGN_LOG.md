@@ -4328,6 +4328,13 @@ Round 3 was stopped after 5 of 30 at 10:10 (Mac time), when Allen changed the pl
 2. Strangers: their style distance (`playstyle`) to PC_s55 is above the median distance among the 17 members.
 3. Row 118, "a strong opponent that simply crushes your meta development": yes if SA is 5 points or more below SB against the practice bots in 3 of 4 pairs, or if the four SA play more alike than the four SB (mean distance among them more than 20% smaller). No if neither. A gain if SA wins 5 points more against PC_s55 than SB.
 Who passes 1 and 2 joins; then our bot trains against them at 80/20 with BF as the control (exam 67.0, practice 90.3).
+The laptop went offline at 9:30 (PC time; Allen: PC only from now on), so 118 and 119 continue on the PC from the states of 10M and 9M (`resume.sh` in ~/src/bfu-round3).
+**First pair, 116** (144 rounds an opponent):
+| | practice | Mick | Juker | main0 | PC_s55 | 17 members | outside | throws a round |
+|---|---|---|---|---|---|---|---|---|
+| SA_116, with our main bot | 73.8 | 82 | 54 | 23.6 | **27.8** | 22.2 | 33.8 | .05 |
+| SB_116, without | **85.1** | 90 | 82 | 5.6 | 5.6 | 23.5 | 28.2 | .01 |
+Neither is near 45% against PC_s55. With him the bot learns something against him (+22) and less against the scripts (-11). One pair.
 
 ## Speed 7 (2026-12-29): the league at full speed on the PC, and what the laptop can still give (Allen: "I would like to do this PC stuff", "curious to see how much faster it can be on the laptop too")
 Measured with M2_2's league (27 members, 24 of them nets), 384 matches, whole updates, old and new in turns, other jobs on the machine:
