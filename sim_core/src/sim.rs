@@ -7748,6 +7748,11 @@ impl SimWorld {
     /// Obs v2: only what a human sees on screen (no cooldowns, timers, power-ups or clock).
     /// Layout documented in training/README.md; Python mirror in training/bridge_obs.py.
     pub fn write_observations_v2(&self, out: &mut [f32]) {
+        self.write_observations_v2_for(out, !0);
+    }
+
+    /// The same; the rays only for the players whose bit is set (zeros for the others): more than half of a tick's work (allen-bot, training).
+    pub fn write_observations_v2_for(&self, out: &mut [f32], rays: u8) {
         debug_assert!(out.len() >= NUM_PLAYERS * OBS_DIM_V2);
         let bounds = &self.arena.bounds;
         let arena_w = bounds.width();
@@ -7880,7 +7885,7 @@ impl SimWorld {
             // Rays [233:265]
             let ox = me.x;
             let oy = me.y;
-            for k in 0..RAY_COUNT {
+            for k in 0..if rays >> agent_idx & 1 == 1 { RAY_COUNT } else { 0 } {
                 let (rdx, rdy, inv_dx, inv_dy) = RAY_DIRS_INV[k];
                 let init_wall_d = ray_bounds_dist_inv(ox, oy, rdx, rdy, inv_dx, inv_dy, diag, bounds);
                 let wall_d = grid.raycast_wall_and_props(

@@ -280,6 +280,7 @@ class AllenVecEnv:
         self.shaping_scale = 1.0
         self.opp_seats = list(range(learner_seats, self.active_players))
         self.bot_types = np.zeros((num_envs, 6), dtype=np.int32)
+        self.fast_tick = None
         self.aimbots = [AimBot(skill=s, seed=seed + i) for i, s in enumerate(np.linspace(*aimbot_skill, 4))]
         self.n_skills = len(self.aimbots)
         self.aimbots.append(AimBot(skill=1.0, seed=seed + 4, recall=True))  # D121: only as pool member aimbot:1.0:recall
@@ -348,6 +349,8 @@ class AllenVecEnv:
                 raise ValueError("wild_starts, reverse and mid_starts all choose how a round starts: use one")
             from allen_bot.wildstart import WildStarts
             self.wild = WildStarts(self, wild_starts, seed=seed)
+        from allen_bot import fasttick
+        self.fast_tick = fasttick.make(self)  # the ticks in Rust (ALLEN_FAST_TICK=0 -> numpy reference)
 
     # ------------------------------------------------------------------
     def _draw_opponents(self, e: int) -> None:
@@ -539,6 +542,8 @@ class AllenVecEnv:
 
     def privileged_obs(self) -> np.ndarray:
         """Build training-only (num_agents, priv_dim) privileged critic state vector."""
+        if self.fast_tick is not None:
+            return self.fast_tick.critic(self)
         ai = self.get_arena_indices()
         wh = self.arena_wh[ai]
         raw_l = self.obs[:, : self.L].reshape(-1, self.raw_obs_dim)
@@ -621,6 +626,20 @@ class AllenVecEnv:
     def _tick(self, learner_acts5: np.ndarray, wh: np.ndarray, held: np.ndarray | None = None):
         """Advance every match one 60 Hz tick. learner_acts5: (N, L, 5) float sim actions. held (N,): matches that stand
         still this tick, so their scripted bots must not see it either."""
+        acts, bt, _ = self._buttons(learner_acts5, wh, held)
+        out = [np.asarray(x) for x in self.vec.step(acts, bt)]
+        self.seat_alive = out[2].copy()
+        self.seat_alive[out[3] | out[4], : self.active_players] = True  # auto-reset: a new round
+        if self.obs_version == 2:
+            self._oob_side_next = oob_side_277(out[0])
+            if self.mapgrid is not None:
+                self._raw277_next = out[0].copy()
+            out[0] = self._adapt(out[0])
+            out[7] = self._adapt(out[7])
+        return out
+
+    def _buttons(self, learner_acts5: np.ndarray, wh: np.ndarray, held: np.ndarray | None):
+        """-> (N, 6, 5) buttons of this tick, (N, 6) who is played by the simulator's own bots, (N, 6) whose scripted bot looks at its own observation again next tick"""
         N, L = self.N, self.L
         acts = np.zeros((N, 6, 5), dtype=np.float32)
         acts[:, :L] = learner_acts5
@@ -634,6 +653,9 @@ class AllenVecEnv:
         for b, bot in enumerate(self.aimbots):  # python aimbot opponents, grouped by skill bucket
             m = is_aim & (self.aimbot_bucket == b)
             if m.any():
+                if self.fast_tick is not None:
+                    self.fast_tick.aimbot(bot, self, wh, m, acts)
+                    continue
                 e_idx, s_idx = np.nonzero(m)
                 if self.obs_version == 2:
                     dr = self._opp_dash_cd[e_idx, s_idx] <= 0.01
@@ -654,16 +676,7 @@ class AllenVecEnv:
             (e, a), (k, live) = self._wild_acts, self._wild_k
             acts[e, 1] = a[k][e] * live[e, None]
             bt[e, 1] = 0
-        out = [np.asarray(x) for x in self.vec.step(acts, bt)]
-        self.seat_alive = out[2].copy()
-        self.seat_alive[out[3] | out[4], : self.active_players] = True  # auto-reset: a new round
-        if self.obs_version == 2:
-            self._oob_side_next = oob_side_277(out[0])
-            if self.mapgrid is not None:
-                self._raw277_next = out[0].copy()
-            out[0] = self._adapt(out[0])
-            out[7] = self._adapt(out[7])
-        return out
+        return acts, bt, is_aim | self.mick.mask if self.mick is not None else is_aim
 
     def _nearest_enemy_path(self, raw: np.ndarray, ai: np.ndarray, wh: np.ndarray) -> np.ndarray:
         """raw (M, raw_obs) learner obs, ai/wh per row -> walking metres to the nearest visible enemy (cap if none)."""
@@ -687,6 +700,69 @@ class AllenVecEnv:
     def _adapt(self, o: np.ndarray) -> np.ndarray:
         from allen_bot.features import adapt_obs_277
         return adapt_obs_277(o).copy() if self.obs_version == 2 else o.copy()
+
+    def _round_over(self, e: int, winner: int, ticks: int, arena: int, wild: np.ndarray | None) -> dict:
+        """Match e finished: its entry for pop_infos (without the return), its counters back to zero, the opponents of the next round."""
+        L = self.L
+        mid_kind = self.mid.finished(int(e), winner in range(L), self.ep_kills[e].sum() > 0) if self.mid is not None else None
+        if self.wild is not None and self.wild.on[e]:
+            mid_kind = "wild" if not wild[e] else "wild_early"  # early: over before the handover
+        opp_ids = [int(self.snap_idx[e, _s] if self.is_snap[e, _s] else self.script_idx[e, _s]) for _s in self.opp_seats]
+        if self.pool is not None and hasattr(self.pool, "note_ticks"):  # D93
+            for _k in opp_ids:
+                if _k >= 0:
+                    self.pool.note_ticks(_k, ticks - int(self.start_tick[e]))
+        if self._late is not None and mid_kind is None:  # D94
+            for _k, _s in zip(opp_ids, self.opp_seats):
+                if _k >= 0:
+                    self.pool.note_ramp(_k, float(winner in range(L)), int(self.opp_delay[e, _s]))
+        if mid_kind is None and self.pool is not None and hasattr(self.pool, "record"):  # D66 live PFSP
+            _w = float(winner in range(L))
+            for _s in self.opp_seats:
+                if self.is_snap[e, _s]:
+                    self.pool.record(int(self.snap_idx[e, _s]), _w)
+                elif self.script_idx[e, _s] >= 0:
+                    self.pool.record(int(self.script_idx[e, _s]), _w)
+        self.info_buf.append({
+            "win": float(winner in range(L)),
+            "draw": float(not (0 <= winner < self.active_players)),
+            "ticks": ticks,
+            "start_tick": int(self.start_tick[e]),
+            "mid": mid_kind or "",  # D87: "" = a full round; else what kind of saved moment it started from
+            "mid_front": self.mid.front_s(opp_ids[0]) if mid_kind == "kill" else 0.0,  # D98
+            "env": int(e),
+            "opp": opp_ids[0] if opp_ids else -1,  # D93: pool member in the first enemy seat (-1: not from the pool)
+            "opp_delay": int(self.opp_delay[e].max()),  # D94: 0 = the enemy played at full speed
+            "arena": arena,  # D51: arena index the episode was played on
+            "learner_return": 0.0,
+            "kills": float(self.ep_kills[e].sum()),
+            "throws": float(self.ep_throws[e].mean()),
+            "parries": float(self.ep_parries[e].mean()),
+            "unarmed_deaths": float(self.ep_unarmed_deaths[e].sum()),
+            "deaths": float(self.ep_deaths[e].sum()),
+            "zone_deaths": float(self.ep_zone_deaths[e].sum()),
+            "vuln_deaths": float(self.ep_vuln_deaths[e].sum()),
+            "baits": float(self.ep_baits[e].sum()),
+            "punish_kills": float(self.ep_punish[e].sum()),
+            "reached_sd": float(self.ep_sd[e]),
+            "idle_far": float(self.ep_idle[e].sum() / max(1, self.ep_alive_dec[e].sum())),
+        })
+        info = self.info_buf[-1]
+        self.start_tick[e] = 0
+        self.ep_idle[e] = 0
+        self.ep_alive_dec[e] = 0
+        self.ep_kills[e] = 0
+        self.ep_throws[e] = 0
+        self.ep_parries[e] = 0
+        self.ep_deaths[e] = 0
+        self.ep_unarmed_deaths[e] = 0
+        self.ep_zone_deaths[e] = 0
+        self.ep_vuln_deaths[e] = 0
+        self.ep_baits[e] = 0
+        self.ep_punish[e] = 0
+        self.ep_sd[e] = False
+        self._draw_opponents(e)
+        return info
 
     def step(self, learner_actions: np.ndarray):
         """One policy decision = `frame_skip` sim ticks with the learner action held.
@@ -743,7 +819,19 @@ class AllenVecEnv:
         held = np.zeros(N, dtype=bool)  # D86: new round, waiting for the next decision to start
         mid_died, mid_parry, mid_kill = np.zeros(N, dtype=bool), np.zeros(N, dtype=bool), np.zeros(N, dtype=bool)
         fin_infos: list[tuple[int, dict]] = []  # D86: their return is filled in once this decision's reward is known
-        for k in range(self.frame_skip):
+        tick, now = self.fast_tick, dict(ended=ended, died=died, gone=gone, sparse_r=sparse_r, end_obs=end_obs, mid_died=mid_died, mid_parry=mid_parry, mid_kill=mid_kill)
+        for k in range(self.frame_skip if tick is not None else 0):  # all of the loop below in Rust (fasttick.py)
+            if ended.any():
+                held = ended.copy()
+            if snap_seq is not None:
+                self.snap_act[:] = snap_seq[k]
+            self._wild_k = k, ~ended
+            acts, bt, look = self._buttons((a5 if seq is None else seq[k]) * ~ended[:, None, None], wh, held)
+            over = tick.tick(self, now, acts, bt, look if k + 1 < self.frame_skip else None)
+            _ep_ticks = np.asarray(self.vec.get_episode_ticks()) if over[0] else None
+            for e, w in zip(*over):
+                fin_infos.append((e, self._round_over(e, w, int(_ep_ticks[e]), int(ai_start[e * L]), wild)))
+        for k in range(self.frame_skip if tick is None else 0):
             live = ~ended
             was_armed = self.obs[:, :L, 6] > 0.5
             was_vuln = (self.priv.slash_cd[:, :L] > 0.0) | (self.priv.dash_cd[:, :L] > 0.0)
@@ -808,64 +896,7 @@ class AllenVecEnv:
             end_obs = np.where(live[:, None, None], nxt, end_obs)
             _ep_ticks = np.asarray(self.vec.get_episode_ticks()) if fin.any() else None
             for e in np.nonzero(fin)[0]:
-                mid_kind = self.mid.finished(int(e), winner[e] in range(L), self.ep_kills[e].sum() > 0) if self.mid is not None else None
-                if self.wild is not None and self.wild.on[e]:
-                    mid_kind = "wild" if not wild[e] else "wild_early"  # early: over before the handover
-                opp_ids = [int(self.snap_idx[e, _s] if self.is_snap[e, _s] else self.script_idx[e, _s]) for _s in self.opp_seats]
-                if self.pool is not None and hasattr(self.pool, "note_ticks"):  # D93
-                    for _k in opp_ids:
-                        if _k >= 0:
-                            self.pool.note_ticks(_k, int(_ep_ticks[e]) - int(self.start_tick[e]))
-                if self._late is not None and mid_kind is None:  # D94
-                    for _k, _s in zip(opp_ids, self.opp_seats):
-                        if _k >= 0:
-                            self.pool.note_ramp(_k, float(winner[e] in range(L)), int(self.opp_delay[e, _s]))
-                if mid_kind is None and self.pool is not None and hasattr(self.pool, "record"):  # D66 live PFSP
-                    _w = float(winner[e] in range(L))
-                    for _s in self.opp_seats:
-                        if self.is_snap[e, _s]:
-                            self.pool.record(int(self.snap_idx[e, _s]), _w)
-                        elif self.script_idx[e, _s] >= 0:
-                            self.pool.record(int(self.script_idx[e, _s]), _w)
-                self.info_buf.append({
-                    "win": float(winner[e] in range(L)),
-                    "draw": float(not (0 <= int(winner[e]) < self.active_players)),
-                    "ticks": int(_ep_ticks[e]),
-                    "start_tick": int(self.start_tick[e]),
-                    "mid": mid_kind or "",  # D87: "" = a full round; else what kind of saved moment it started from
-                    "mid_front": self.mid.front_s(opp_ids[0]) if mid_kind == "kill" else 0.0,  # D98
-                    "env": int(e),
-                    "opp": opp_ids[0] if opp_ids else -1,  # D93: pool member in the first enemy seat (-1: not from the pool)
-                    "opp_delay": int(self.opp_delay[e].max()),  # D94: 0 = the enemy played at full speed
-                    "arena": int(ai_start[e * L]),  # D51: arena index the episode was played on
-                    "learner_return": 0.0,
-                    "kills": float(self.ep_kills[e].sum()),
-                    "throws": float(self.ep_throws[e].mean()),
-                    "parries": float(self.ep_parries[e].mean()),
-                    "unarmed_deaths": float(self.ep_unarmed_deaths[e].sum()),
-                    "deaths": float(self.ep_deaths[e].sum()),
-                    "zone_deaths": float(self.ep_zone_deaths[e].sum()),
-                    "vuln_deaths": float(self.ep_vuln_deaths[e].sum()),
-                    "baits": float(self.ep_baits[e].sum()),
-                    "punish_kills": float(self.ep_punish[e].sum()),
-                    "reached_sd": float(self.ep_sd[e]),
-                    "idle_far": float(self.ep_idle[e].sum() / max(1, self.ep_alive_dec[e].sum())),
-                })
-                fin_infos.append((int(e), self.info_buf[-1]))
-                self.start_tick[e] = 0
-                self.ep_idle[e] = 0
-                self.ep_alive_dec[e] = 0
-                self.ep_kills[e] = 0
-                self.ep_throws[e] = 0
-                self.ep_parries[e] = 0
-                self.ep_deaths[e] = 0
-                self.ep_unarmed_deaths[e] = 0
-                self.ep_zone_deaths[e] = 0
-                self.ep_vuln_deaths[e] = 0
-                self.ep_baits[e] = 0
-                self.ep_punish[e] = 0
-                self.ep_sd[e] = False
-                self._draw_opponents(e)
+                fin_infos.append((int(e), self._round_over(int(e), int(winner[e]), int(_ep_ticks[e]), int(ai_start[e * L]), wild)))
             self.alive = np.where(fin[:, None], self.alive, np.where(live[:, None], alive2[:, :L], self.alive))
             self.alive &= ~newly_dead
             ended |= fin
@@ -878,8 +909,9 @@ class AllenVecEnv:
         if self.goals is not None:
             now = self.arena_centers[ai_start] + end_obs.reshape(-1, self.raw_obs_dim)[:, :2] * wh_rep * 0.5
             self.walk_pay = np.where((alive_start & alive_end).reshape(-1), self.goals.pay(now, *(np.repeat(np.asarray(x), L, axis=0) for x in self.vec.get_map_dynamic()[1:])), 0.0).astype(np.float32)
-        phi0 = np.where(alive_start.reshape(-1), potential(obs_start, np.repeat(wh, L, 0), self.cfg), 0.0)
-        phi1 = np.where(alive_end.reshape(-1), potential(end_obs.reshape(-1, self.raw_obs_dim), np.repeat(wh, L, 0), self.cfg), 0.0)
+        phi = potential if tick is None else tick.potential
+        phi0 = np.where(alive_start.reshape(-1), phi(obs_start, np.repeat(wh, L, 0), self.cfg), 0.0)
+        phi1 = np.where(alive_end.reshape(-1), phi(end_obs.reshape(-1, self.raw_obs_dim), np.repeat(wh, L, 0), self.cfg), 0.0)
         _hold = (died & ~ended[:, None]).reshape(-1)  # D68: dying must not cash in a negative potential
         idle_r = np.zeros((N, L), dtype=np.float32)
         if self.nav is not None:

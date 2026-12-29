@@ -4,6 +4,7 @@ mod allen_mick;
 mod allen_net;
 mod allen_path;
 mod allen_shots;
+mod allen_tick;
 mod bots;
 mod city;
 mod config;
@@ -2045,6 +2046,82 @@ impl EnvSlot {
         }
     }
 
+    /// One tick of this match, its bots' buttons included. If the round is over: its last look goes to `final_obs` (else left alone) and the next round
+    /// begins. rays: the players whose rays are wanted, by bit; a round that ends gets them all. -> (done, truncated, winner or -1)
+    #[allow(clippy::too_many_arguments)]
+    fn advance(
+        &mut self,
+        acts: &[f32],
+        arenas: &[Arc<Arena>],
+        arena_pool: &[usize],
+        auto_reset: bool,
+        rays: u8,
+        rew: Option<&mut [f32]>,
+        alive: &mut [bool],
+        stats: &mut [i32],
+        final_obs: &mut [f32],
+    ) -> (bool, bool, i32) {
+        let mut act_arr = [[0.0f32; ACTION_DIM]; NUM_PLAYERS];
+        let merged = self.world.merged_dash_slash;
+        for s in 0..NUM_PLAYERS {
+            let bt = self.bot_types[s];
+            if bt == BOT_NONE {
+                let off = s * ACTION_DIM;
+                act_arr[s].copy_from_slice(&acts[off..off + ACTION_DIM]);
+            } else if self.world.players[s].alive {
+                let obs_s = if self.obs_dim == OBS_DIM {
+                    &self.last_obs[s * OBS_DIM..(s + 1) * OBS_DIM]
+                } else {
+                    &self.bot_obs[s * OBS_DIM..(s + 1) * OBS_DIM]
+                };
+                act_arr[s] = self.bots[s].act(bt, obs_s, merged);
+            }
+        }
+
+        self.world.step(&act_arr);
+
+        if let Some(out) = rew {
+            let mut rew_arr = [0.0f32; NUM_PLAYERS];
+            compute_default_rewards(&self.world, &mut rew_arr);
+            out.copy_from_slice(&rew_arr);
+        }
+        for s in 0..NUM_PLAYERS {
+            alive[s] = self.world.players[s].alive;
+            let off = s * TICK_STATS_DIM;
+            stats[off..off + TICK_STATS_DIM].copy_from_slice(&self.world.tick_stats[s]);
+        }
+
+        let (is_done, is_trunc, winner) = self.round_state();
+        self.last_episode_ticks = self.world.tick as i32;
+
+        let od = self.obs_dim;
+        if od == OBS_DIM_V2 && !is_done {
+            self.world.write_observations_v2_for(&mut self.last_obs, rays);
+        } else {
+            self.world.write_observations_dim(&mut self.last_obs[..NUM_PLAYERS * od], od);
+        }
+        self.refresh_bot_obs();
+
+        if is_done {
+            final_obs.copy_from_slice(&self.last_obs[..NUM_PLAYERS * od]);
+            if auto_reset {
+                self.ep_counter = self.ep_counter.wrapping_add(1);
+                let next_arena = if arena_pool.is_empty() {
+                    self.arena_idx
+                } else {
+                    arena_pool[self.meta_rng.gen_range(0..arena_pool.len())]
+                };
+                let new_seed = splitmix64(
+                    self.base_seed
+                        ^ ((self.env_idx as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+                        ^ self.ep_counter.wrapping_mul(0xBF58_476D_1CE4_E5B9),
+                );
+                self.reset_with(arenas, next_arena, new_seed, None, None, None);
+            }
+        }
+        (is_done, is_trunc, winner.map(|w| w as i32).unwrap_or(-1))
+    }
+
     fn reset_bots(&mut self, seed: u64) {
         for s in 0..NUM_PLAYERS {
             let bseed = splitmix64(seed ^ ((s as u64 + 1) * 0x517C_C1B7_2722_0A95));
@@ -2391,63 +2468,12 @@ impl VecSimCore {
                     obs_out.copy_from_slice(&slot.last_obs[..obs_stride]);
                     return;
                 }
-                let mut act_arr = [[0.0f32; ACTION_DIM]; NUM_PLAYERS];
-                let merged = slot.world.merged_dash_slash;
-                for s in 0..NUM_PLAYERS {
-                    let bt = slot.bot_types[s];
-                    if bt == BOT_NONE {
-                        let off = s * ACTION_DIM;
-                        act_arr[s].copy_from_slice(&act_slice[off..off + ACTION_DIM]);
-                    } else if slot.world.players[s].alive {
-                        let obs_s = if slot.obs_dim == OBS_DIM {
-                            &slot.last_obs[s * OBS_DIM..(s + 1) * OBS_DIM]
-                        } else {
-                            &slot.bot_obs[s * OBS_DIM..(s + 1) * OBS_DIM]
-                        };
-                        act_arr[s] = slot.bots[s].act(bt, obs_s, merged);
-                    }
-                }
-
-                slot.world.step(&act_arr);
-
-                let mut rew_arr = [0.0f32; NUM_PLAYERS];
-                compute_default_rewards(&slot.world, &mut rew_arr);
-                rew_out.copy_from_slice(&rew_arr);
-
-                for s in 0..NUM_PLAYERS {
-                    alive_out[s] = slot.world.players[s].alive;
-                    let off = s * TICK_STATS_DIM;
-                    stats_out[off..off + TICK_STATS_DIM]
-                        .copy_from_slice(&slot.world.tick_stats[s]);
-                }
-
-                let (is_done, is_trunc, winner) = slot.round_state();
+                let (is_done, is_trunc, winner) =
+                    slot.advance(act_slice, arenas, arena_pool, auto_reset, !0, Some(rew_out), alive_out, stats_out, final_obs_out);
                 *term_out = is_done && !is_trunc;
                 *trunc_out = is_trunc;
-                *winner_out = winner.map(|w| w as i32).unwrap_or(-1);
-                slot.last_episode_ticks = slot.world.tick as i32;
-
-                let od = slot.obs_dim;
-                slot.world.write_observations_dim(&mut slot.last_obs[..NUM_PLAYERS * od], od);
-                slot.refresh_bot_obs();
-
-                if is_done {
-                    final_obs_out.copy_from_slice(&slot.last_obs[..obs_stride]);
-                    if auto_reset {
-                        slot.ep_counter = slot.ep_counter.wrapping_add(1);
-                        let next_arena = if arena_pool.is_empty() {
-                            slot.arena_idx
-                        } else {
-                            arena_pool[slot.meta_rng.gen_range(0..arena_pool.len())]
-                        };
-                        let new_seed = splitmix64(
-                            slot.base_seed
-                                ^ ((slot.env_idx as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15))
-                                ^ slot.ep_counter.wrapping_mul(0xBF58_476D_1CE4_E5B9),
-                        );
-                        slot.reset_with(arenas, next_arena, new_seed, None, None, None);
-                    }
-                } else {
+                *winner_out = winner;
+                if !is_done {
                     final_obs_out.fill(0.0);
                 }
 
@@ -2906,6 +2932,7 @@ fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<allen_inputs::AllenRecall>()?;
     m.add_class::<allen_net::AllenNet>()?;
     m.add_class::<allen_shots::AllenShots>()?;
+    m.add_class::<allen_tick::AllenTick>()?;
     m.add_class::<allen_mick::AllenMick>()?;
     m.add_class::<allen_mick::AllenMickSeat>()?;
     m.add_class::<SavedStates>()?;
