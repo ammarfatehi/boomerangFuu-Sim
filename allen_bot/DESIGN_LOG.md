@@ -4459,3 +4459,19 @@ The reward says little: 80% of the time goes to bots he beats at .92. Only the w
 **To 16M, as the rule says, with the control:** AL_1, AL_2 = AF_1, AF_2 resumed at 8M (weights, optimizer, live win rates; new seeds 471, 472), RL_1, RL_2 = RC_1, RC_2 the same way (`d229.sh`, PC, after D228's extra seeds). Average of 14M, 15M and the end; exam 480 rounds, seed 9900000; whole rounds.
 **Bars, before the runs:** more steps **help** if AL's exam is 68.7 or more (2 over AF) or he wins 52% or more against the ten others (AF 48.8) with the exam at 64.7 or more; they **hurt** if the exam is under 64.7; otherwise **no difference**, and 8M is enough. RL says the same for training without a league (RC 67.7; ten others 49.4).
 **Ammar and Mick** (`measure_opponent` against PC_s55, 32 games of 30 s each): a minute, throws / slashes / dashes: Ammar 0 / 14 / 38, practice Mick 0 / 27 / 1, Juker 0 / 4 / 44, Chiraag 12 / 22 / 53, Self-play A 35 / 0 / 43. The same weapon as Mick, but Ammar comes in by dashing, as Juker does. Less time on Mick does not explain WF's loss against Ammar: 17% of the time in WF and 16% in AF (21% in RC), Ammar 73 and 84; all nets win 97 to 100% against Mick.
+
+## D230 (2026-12-29): how to get opponents that fight differently, from papers and from our own snapshots (Allen: "how can we create more divergence? can u look up other research?")
+Read: SIPO (arXiv 2310.14509, own reading), Blade & Soul (1904.03821, own reading), RSPO (2204.02246), Shukai (2406.01103), PSD-PSRO (2306.16884), Fictitious Co-Play (2110.08176) (these four through a reading agent, partly from its summaries). Only found, not read: TrajeDi, LIPO, GAME.
+- **SIPO:** new bots one after the other, each paid for being in other situations than the earlier ones; the weight sets itself so it still has to win. Comparing buttons instead of situations found fewer strategies in football (1.7 to 2.7 against 3.0 of 4), a fixed weight or a filter 1.0 to 1.3. Its own remark: with few bots, other random seeds alone are a strong rival.
+- **Blade & Soul:** three styles (aggressive, balanced, defensive) by pay per second, weight of own health, pay per distance, trained against one shared pool: 73.6% against bots of other pools, 64.4% with each style alone. Nothing gained for the aggressive one (64.8 and 64.7).
+- **Fictitious Co-Play** (a cooking game, partners, not enemies): half-trained versions of each partner in the pool: 10.6 dishes with strangers, without them 4.7. Another network shape added nothing on top.
+- **PSD-PSRO:** a pool that is more varied by the usual measures can still be the weaker one. So the exam decides, not a variety score.
+- **Shukai** (Naruto game): styles by pay, blocked buttons, other network inputs; no test against strangers without the variety.
+**Our own half-trained meta bots fight unlike the finished ones** (`measure_opponent` against PC_s55, 32 games of 20 s; throws / slashes / dashes a minute; our wins):
+| | 2M | 6M | 12M | 20M |
+|---|---|---|---|---|
+| SA_116 | 0/27/0, 93% | 0/21/0, 87% | 0/15/2, 89% | 0/3/41, 67% |
+| SA_117 | 58/76/78, 80% | 12/16/62, 25% | 11/15/61, 18% | 8/2/48, 19% |
+| SA_118 | 0/37/0, 92% | 0/22/3, 84% | 4/15/16, 24% | 3/15/18, 23% |
+Two of the three end as dashers that hardly slash; the league so far has only the ends. (15 to 142 finished rounds each, so the win rates are rough.)
+**Proposed, waits for Allen:** (1) the league with three ages of each meta bot; (2) new meta bots one after the other, paid for being where the earlier ones are not; (3) meta bots with one button blocked.
