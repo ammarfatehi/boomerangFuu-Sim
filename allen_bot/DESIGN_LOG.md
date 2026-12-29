@@ -4235,3 +4235,13 @@ Why the half league costs so much against Ammar (KF, KP against CF, CT, NB on th
 - BF_1, BF_2 = QF_1, QF_2 but from PC_s55 (averaged): does the better start stay ahead once the league joins? Bar: exam mean at least .03 above QF's and members no lower than QF's; then PC_s55 replaces main0 as the parent of the next main.
 - RC_1, RC_2 = the same 8M from PC_s55 with the plain recipe and no league (seeds 371, 372, PC): the control for BF. Without it nobody can say whether the league or the extra steps did it. BF counts as better only if it wins more than RC against members and the five outside bots, and its exam is at most .03 below RC's. If RC itself ends above PC_s55 (.716) by .02 in both seeds, more steps of the recipe still pay and the next main gets them too.
 - The members' level before the league, played out: CF_1 25.7, CF_2 25.8, CT 25.8, 26.4, PC_s5 28.7; after half of the time: KF 47.0, 48.0, KP 48.0, 46.9. Outside: CF 31.5, 31.2 and KF 43.8, 49.4. So bar (2) for QF is 35.8.
+
+### D223, first results, and the next main M2
+| 8M, 80% practice, 20% league | exam mean | beats Ammar by disc |
+|---|---|---|
+| QF_1, QF_2 from main0 | 63.6, 62.1 (62.8; bar 64) | 49% (no league 50%, half 31%) |
+| BF_1, BF_2 from PC_s55 | 69.2, 64.7 (67.0) | |
+| PC_s55 itself | 71.6 | 51% |
+PC_s55 against the others, played out: practice 89.8, main0 34.0, members 28.5, outside 33.6. So the best net against the tournament bots loses to our own family; it is another skill, not more of the same one.
+**M2_1, M2_2** (seeds 381 laptop, 382 PC): 20M from PC_s55, 80/20, league = 17 members and the three mains (`pool2.txt`). 20M x 20% is as many league steps (4M) as KF had. Question: is it the number of league steps that teaches the league, and does 80% practice keep the rest?
+Bars, set before the start, averaged net: exam at least .68; members at least 45 (KF 47.5); practice at least 86.8 (3 below PC_s55); outside at least 41.6 (8 above PC_s55). All four in both seeds: this is the recipe of the loop. Members and outside met but the exam not: the league itself is what costs, and more variety in it is next.
