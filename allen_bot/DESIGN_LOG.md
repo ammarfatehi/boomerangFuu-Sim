@@ -3919,3 +3919,17 @@ Allen: "I'm not trying to give you every single rule [...] look at every aspect,
 - **This loosens the rule of D208** (no pay for a trick itself, also not for practice bots): the punishing slash after his attack is paid in the bots like Allen, because Allen asked for exactly this style. Our own net still gets nothing of the kind, and all of it fades to zero.
 - The sweep of D210 ends with the bots that had begun; RW_26 to 55 follow in folder `bfu-rx` on the Mac, same rules, only that a bot that pays for dashes goes on if a million brought 3 points (was 5: RW_1 with +4 may have been stopped too early).
 - **Bar for "Allen's style found":** 60% against the frozen K2_s5, dashes under 17 a minute, half of the slash kills within 0.6 s after his attack. If none of the ten bots like Allen gets there, pay alone does not carry a net across the valley, and the next thing to try is starting rounds from the moments of Allen's own rounds.
+
+## D212 (2026-12-28): which tendencies beat our net, and the loop built on them
+Allen: "look at the rewards [...] or it's not even rewards. I guess it's just like tendencies. Which tendencies beat our bot [...] group these together [...] with like PCA [...] a self-improvement loop".
+- **`tendency.py collect`:** a bot plays the frozen K2_s5; every round gives all 434 terms of D211 and who won. **`look`:** rates per bot, what differs by more than the noise of two halves, PCA, groups (average linkage, 1 sd), correlation with winning next to what the best of so many reaches by luck.
+- **What a bot does counts, not what it was paid for.** Pay does not always give the behaviour (RW_1 and the wall).
+- Left out: kills, stuns, parries. They are the result, not the style.
+- **First try, 14 bots, 1331 rounds:** three axes hold 80% of the differences. The copies of our own net fall into one group by themselves (K2_s4, K2_s6, LP_s5, WS_s4, and RW_2). Apart from them: RW_4, PK, TH_s4, RW_7, RR_1 (throw and call it back); RW_3; PA; RW_1; RR_3 (runs away).
+- Over the 9 bots with 40 rounds or more: **recalling goes with winning (.93), being attacked while running away goes with losing (leaving@far -.96, his_slash@his_coming -.84).** By luck the best of 185 reaches .92 in one of twenty tries, so only the strongest are more than a hint. Nine bots, terms that hang together, and no proof of a cause.
+- Fits what is known: K2 hardly throws or recalls (D206, D208).
+- A hint is tested by training: a bot paid for the tendency has to beat the frozen net.
+
+**The loop** (row 99): 1 sweep of random pay, 2 `tendency.py`, 3 groups that beat the frozen net at 60%, 4 the strongest bot of each into the pool, 5 train our net on, 6 exam, freeze the new net, again.
+Guard: with PA and PK in the pool our net got better against Self-play A and worse against Ammar and Chiraag (D206). So every group gets the same small share, no group more than one bot, and a round of the loop counts only if the exam mean does not fall and the new net beats every group's bot at 50% or more.
+Known: exploiters in a league (AlphaStar), random pay and then training against what it found (RPG, 2103.04564), PSRO with a term for different behaviour (2106.04958, 2306.16884), an archive of strong and different policies in self-play (2507.06466), measures of style learned from data (AURORA, 2106.05648). Not found: this exact table of tendencies against wins that steers the next pay.

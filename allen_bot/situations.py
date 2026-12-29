@@ -36,7 +36,7 @@ class Situations(Events):
     def reset(self, m) -> None:
         super().reset(m); self.t[m] = 0.0; self.his[m] = self.my[m] = 99.0; self.was[m] = False
 
-    def terms(self, obs, arena, want, kill, parry) -> dict[str, np.ndarray]:
+    def terms(self, obs, arena, want, kill, parry):
         """After a tick -> (N,) how much of every term of `want` happened in it (seconds or times). A kill can end the round, and then obs is the next one's: its situation is that of the tick before."""
         n = len(obs); me, he = obs[:, 0], obs[:, 1]; wh = self.wh[arena]; need = {w.partition("@")[2] for w in want} | {w.partition("@")[0] for w in want}
         e = self.look(obs, arena, need, kill | parry); p, q = (o[:, :2] * wh * .5 for o in (me, he)); r = q - p; d = np.maximum(np.hypot(*r.T), 1e-6); u = r / d[:, None]
@@ -53,6 +53,9 @@ class Situations(Events):
                 "his_stun": on[:, 1, 3], "my_empty": e["empty"], "my_still": e["still"]}
         if "hide" in need: when["hide"] = e["hide"]
         last = self.when or when; self.when = when; out = {}
+        if want is GRID:  # everything at once, for tendency.py
+            W, S, Z = (np.stack([x[k] for k in ks], 1).astype(np.float32) for x, ks in ((what, WHAT), (when, WHEN), (last, WHEN)))
+            W[:, len(ONCE):] *= DT; T = W[:, :, None] * S[:, None]; T[:, 0] = W[:, :1] * Z; return W, T
         for w in want:
             a, _, b = w.partition("@"); x = what[a] & (last if a == "kill" else when)[b] if b else what[a]; out[w] = x.astype(np.float32) * (DT if a in RATE else 1.0)
         return out
