@@ -4131,3 +4131,12 @@ Allen (row 106): "some bots that will be a better playstyle on different maps [.
 **Why our check missed it:** "outside" was five nets of the same family, and `leaguecmp.py` left the practice bots out (`leagueloop check` has them, but they only counted inside the league's sum, 7 bots of 23). From now on the practice bots are a group of their own with a bar of their own.
 **Fix to test:** `--pool-keep 7 0.5`: the practice bots keep half of the time together, however many join; inside each group the weights are as before. Everything else as LL_1 and LL_2: KP_1 (seed 371, PC), KP_2 (seed 372, laptop), 8M from main0.
 **Bars, set before the start** (mean of the two, whole rounds): practice (Mick, Juker, D73, aimbot) at most 3 points below the mean of the controls CT_1 and CT_2; members 50 or more (controls 31, league runs 59); outside 45 or more (34, 55). If practice holds and the league falls to the controls' level, half is too much; if practice falls all the same, the share is not the cause.
+| net | 4 practice bots | exam mean |
+|---|---|---|
+| main0 | 85.1 | (running) |
+| CT_1, CT_2 (no league) | 88.7, 89.4 | .641, .605 |
+| LL_1 | 79.0 | .572 |
+| LL_2 | 74.5 | .515 |
+
+The practice bots put the league nets in the same order as the exam does, so they can warn us without the field. The fix was chosen from the shares of time and the practice bots, not from the exam's numbers.
+**One thing the league did teach:** Self-play A, the thrower, .66 and .60 (controls .47 and .47); lost against Ammar .51 and .51 (.85, .75), against Chiraag .55 and .43 (.60, .59).
