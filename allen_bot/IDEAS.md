@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-29T06:35
+Read up to: 2026-12-29T06:45
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -109,4 +109,6 @@ Read up to: 2026-12-29T06:35
 | 96 | "come up with a bunch of different rewards to try [...] look for all these different types of rewards and look at every aspect, spatial, temporal, enemy, based off of enemy behavior" | running | D211 | `situations.py`: 21 things that happen x 21 situations = 434 terms; RW_26 and up draw from it |
 | 97 | "replicate the same behavior of my playstyle [...] using the wall to bait to slash and then punishing it" | running | D211 | `demo.py` finds the terms that set the won rounds apart; every third bot of the grid draws from those and pays for dashes |
 | 98 | "create a huge grid of rewards [...] anytime a bot beats ours, we look at the rewards [...] a table of like losses against reward [...] maybe do PCA [...] Which tendencies beat our bot [...] group these together" | running | D212 | `tendency.py`: what every bot does (all terms of D211) against its win rate over the frozen net, PCA, groups |
-| 99 | "for each group we can train a bot on that, and we can create a loop, a self-improvement loop that would look at those tendencies and improve our bot even more to cover more stuff" | open | | after row 98 has groups: one bot per group into the pool, retrain, exam, freeze the new one, again |
+| 99 | "for each group we can train a bot on that, and we can create a loop, a self-improvement loop that would look at those tendencies and improve our bot even more to cover more stuff" | running | D213 | after row 98 has groups: one bot per group into the pool, retrain, exam, freeze the new one, again |
+| 100 | "we get all of these bots, and we get the original bot, and we just add them to the league, and then we have this bot train a bunch of steps against these to generalize and try to beat all of these, and then from there we just repeat it again" | running | D213 | the shape of the loop of row 99: the league only grows, our net trains against all of it |
+| 101 | "we don't have to drop the exam score, because we can't also overfit on our evaluation set either" | in | D213 | the exam (Ammar, Chiraag, Ian) is written down after each round but decides nothing |
