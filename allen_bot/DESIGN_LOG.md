@@ -4358,12 +4358,30 @@ Neither is near 45% against PC_s55. With him the bot learns something against hi
 PC_s55, 8M more with 80% practice (fixed shares, D222) and 20% SA_117, SA_118, SA_119 (live weights), nothing else in the league: NF_1, NF_2 on the PC (the laptop went off its charger), code and seeds of BF_1, BF_2 (371, 372).
 Bars before the result: (1) he wins 45% or more against the three on average (now 24.5, whole rounds); (2) exam no more than a point under the runs without a league (RC 67.6, 68.1), better than BF (69.2, 64.7) on average; (3) against bots he never met (SB_116 to 119, the five outside) better than PC_s55. (1) without (2) and (3): he only learned those three.
 
+**Result: not taken.** Exam on the PC, same seeds: NF_1 60.4, NF_2 64.0 (62.2); without a league RC 67.3, 68.1 (67.7); with main0 and 15 older meta bots BF 68.8, 65.1 (67.0); PC_s55 71.6. (2) fails by 5.5.
+| win %, whole rounds (144 a pair; a draw is no win) | PC_s55 | RC_1, RC_2 | BF_2 | NF_1, NF_2 |
+|---|---|---|---|---|
+| practice (Mick, Juker, d73, aimbot) | 89.8 | 91.5, 92.0 | 89.6 | 89.1, 87.7 |
+| Juker | 80.6 | 81.2, 83.3 | 79.2 | 77.8, 73.6 |
+| the three | 7.9 | 11.6, 10.0 | 13.9 | 43.1, 58.3 |
+| ten others he never met (SA_116, SB_116 to 119, five outside) | 47.8 | 47.1, 51.7 | 46.9 | 53.4, 53.1 |
+(1) passes (50.7 on average), (3) passes by little (53.3 against 49.4 for RC). He learns the three and a little for others of our family, and pays with Juker, Ammar (74.5 against 85.5) and Chiraag (61 against 67); against Self-play A nothing changes (50.5, 50.5), where BF is ahead (57.5).
+The "now 24.5" in bar (1) counted draws as his wins and came from the other seat; 7.9 is the same measure as the rest.
+
 ## D228 (2026-12-29): why does the exam fall? Too few opponents, or too small a net (Allen: "could our network not be large enough? if it's forgetting some stuff to generalize?", "ok run both tests")
 NF_1, NF_2 (D227) fall to 60.4 and 64.0 in the exam, 62.2 on average, against 67.9 for the same steps without them (RC) and 67.0 with main0 and 15 of the older meta bots (BF). Two suspects, one run each way, PC_s55, 8M, seeds 371 and 372, the same code (6e86310):
 - **AF_1, AF_2: enough opponents.** 80% practice as before, 20% all 20 meta bots (the 17, SA_117, SA_118, SA_119) and main0 as in BF. Each of the three then comes up about 1% of the time instead of 7%.
 - **WF_1, WF_2: a bigger net.** Exactly NF, but the net is grown first (`widen.py`: trunk 256 -> 768, memory 128 -> 384, .93M -> 3.81M weights). New units listen, nothing old listens to them yet, so it plays the same at the start (`test_widen.py`; the exam of both, same seeds, as a check).
 **Known about size:** D105 (wider trunk, old design) no better; BG_s4 (8 times, D176) stopped at 14M of 20M; NF_1 kept its practice bots (89.8 -> 89.1), which does not look like a full net.
 **Bars before the results** (exam seed 9900000, average of two): a suspect is **the reason** if its exam is 66.9 or more (a point under RC); **no help** under 64.2 (less than 2 above NF); between: unclear, two more seeds. For AF also: wins against the three at least 25% (PC_s55 7.9, NF_1 43.1), else he did not learn from them. For WF a good result needs its own control (the big net without the three) before it counts.
+
+**Review before the start (Allen: "review carefully to look for mistakes since that will ruin our whole experiment"):**
+- Settings of RC, BF, NF, SA, SB from their `args.json`: only the opponents differ (and seed, pay where meant). Averages are the right three checkpoints. The random pay is gone by 14M in all, also in the run that was resumed.
+- Training = real rounds: gates pass (NF_1's ran again after the crash); wins against the three at the very start of training (0 to 20%) fit the whole rounds (2 to 12%).
+- **Found:** RC and BF had their exams on the laptop, NF on the PC. All again on the PC: within .5 of before.
+- **Found:** "each of the three 7% of the time" was wrong: the time goes to who beats us. In NF 117 had 8 to 13%, 118 3 to 6, 119 4 to 7. In AF each will have about 2%, not 1.
+- The grown net: exam move for move the same as PC_s55 (71.9 and 71.9, 240 rounds a pairing); 150,000 steps of WF start at the same win rates, gate passes. The step size adapts to the KL, so the big net does not take bigger steps. AF's 150,000 steps: all 28 opponents load and play, gate passes.
+- **Limit:** two runs of one kind are 2.3 apart as one standard deviation (ten pairs so far), so an average of two is good to about 1.6 and a difference to 2.3. NF against RC (5.5) is 2.4 of those: likely, not certain. PC_s55's 71.6 is the best of many nets on this very exam; the fair comparison is RC.
 
 ## Speed 7 (2026-12-29): the league at full speed on the PC, and what the laptop can still give (Allen: "I would like to do this PC stuff", "curious to see how much faster it can be on the laptop too")
 Measured with M2_2's league (27 members, 24 of them nets), 384 matches, whole updates, old and new in turns, other jobs on the machine:
