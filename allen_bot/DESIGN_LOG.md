@@ -4193,3 +4193,18 @@ The practice bots put the league nets in the same order as the exam does, so the
 - **The usual win:** both dash, clash, both are stunned, and the disc does it: thrown right after, or already out and called back so that it comes off a wall. Of the twelve commonest strings in the wins that the table does not explain, eleven hold a dash or a throw and eight a clash.
 - **Not covered by the table yet: a lever pulled in the last 1.5 s before the kill**, 7% of those wins against 3% (z 4.0), spread over 15 bots, most in RW_36. Whether the moving part kills or only opens the way is not known.
 - For our net this says where main0 lost: after a clash. That is what the league teaches, and slash duels are not in it (Ammar).
+
+## D220: in sudden death the winner often dies too, and we counted it as a win (found by the speed session, 2026-12-29)
+Training and the league stop a round as soon as nothing of the dead one flies any more (D86, to save time). The tournament goes on for 1.45 s, and in sudden death both are often dead by then: a draw. D86 had measured 0.5% of rounds, against Mick and D73, whose rounds end early. Our own family fights longer.
+**Measured, 15 league bots against main0, 144 whole rounds a pair, the same nets and seeds** (laptop `~/src/bfu-mix/out/fullend.txt`):
+
+| | won | drawn |
+|---|---|---|
+| ended early, as the league counted | 72.4 | 1.2 |
+| played out, as the tournament counts | 61.7 | 15.9 |
+
+- **9 of the 15 are below the 60% bar** by the tournament's rule (in ordinary rounds; some joined for their own circumstances). They stay: nobody leaves the league, and they are different players. But the numbers of D213 to D219 against each other are too high for whoever survives a kill by half a second.
+- **The exam was never wrong:** it uses the harness. It shows the price: main0 draws 3 to 4% there, KP_1 5 to 9%, LL_3 4 to 13%.
+- **What our net could not learn:** in training a kill in sudden death ended the round, so dying right after it was never seen, let alone paid for.
+- **Changed:** `leagueloop.duel` (join, check, leaguecmp) and `tendency` play every round out. Round 2 is judged by this rule. Training: `--full-round-end` was there already.
+- **Test:** the next main with `--full-round-end`, and the same seed without it. Bars, set now: draws in the exam at most two thirds of the control's, exam mean and practice not lower. The reward is the same in both (kill 1, death -.15).

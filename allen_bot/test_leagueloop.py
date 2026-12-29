@@ -51,3 +51,15 @@ def test_the_practice_bots_keep_their_share(home, capsys, monkeypatch):
     import runpy, sys
     monkeypatch.setenv("LEAGUE", str(ll.HOME)); monkeypatch.setattr(sys, "argv", ["leagueloop", "pool"]); runpy.run_module("allen_bot.leagueloop", run_name="__main__")
     assert capsys.readouterr().out.strip().endswith(f"--pool-keep {len(ll.PRACTICE)} 0.5")
+
+
+def test_the_league_ends_a_round_as_the_tournament_does(monkeypatch):
+    """D220: 1.45 s go on after a death, also in sudden death, where the winner is often dead by then: a draw, no win"""
+    from allen_bot import env, preflight
+    asked = {}
+    monkeypatch.setattr(env, "AllenVecEnv", lambda **k: asked.update(k) or (_ for _ in ()).throw(StopIteration))
+    monkeypatch.setattr("torch.load", lambda *a, **k: {}); [monkeypatch.setattr(f"allen_bot.policy.{f}", lambda sd: False) for f in ("ckpt_has_rec", "ckpt_has_menu", "ckpt_has_toggle", "ckpt_has_kill", "ckpt_has_dash", "ckpt_has_goals", "ckpt_has_fight", "ckpt_has_ready", "ckpt_has_true", "ckpt_memory")]
+    with pytest.raises(StopIteration): ll.duel(("a", "a.pt", "juker", 1))
+    assert asked["round_end_early"] is False
+    with pytest.raises(StopIteration): preflight._duel("a.pt", "juker", 2)
+    assert asked["round_end_early"] is True  # everything else as before
