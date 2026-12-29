@@ -3942,3 +3942,10 @@ Allen: "we get all of these bots, and we get the original bot, and we just add t
 - **Does it generalize?** PA, PK, TH_s4, RR_1, RR_3 beat or trouble K2_s5 and stay outside the league: the new main meets them without having trained on them. PA and PK also because they were built after Self-play A's habit (D205), and Allen does not want us fitted to it.
 - **Why this league and not D156, which did not help:** there the bots were paid differently and fought alike, with a broken move list, from scratch and mostly weaker than our net (D198). Here a bot has to beat our newest net to get in.
 - **Decided beforehand, round 1:** worked = the new main beats more members at 50% than the old one AND does better on the mean of the five outside. Members up and outside flat = it learned cures for these bots only; then the next round needs more different bots, not more steps. Control without the league: PC_s5 (K2_s5 and 4.5M more with the practice bots only).
+
+**Plan for the sweep of round 2 (row 102, agreed with Allen in the AURORA talk; nothing built, the running sweep and seeds 26 to 55 stay as they are):**
+- Half of the bots: the pay of a bot that won, with a few terms changed. Half: random as now, the third "like Allen" stays inside this half.
+- Why not all near winners: many versions of the same thrower.
+- **Test:** the near half is kept if it brings more bots that beat our net than the random half and they are not all one style (`tendency.py`).
+- Suggested by that session, not discussed with Allen: parents are league members, spread over the groups; each bot's half and parent are written down. RW_3, RW_4 and RW_7 were drawn with the old event names, so either their pay is translated or only bots of the grid (26 and up) are parents.
+- Origin: RUDA (2204.09828), which looks for more near what solved the task. Untested for us. A learned encoder (AURORA) as a check for styles the 434 terms miss is not decided.
