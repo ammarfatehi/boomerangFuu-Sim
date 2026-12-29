@@ -105,12 +105,12 @@ def join(procs: int, rnd: int, nets: dict[str, str]) -> int:
     M = matches(procs, [(n, f, mine) for n, f in nets.items()] + [(me, main["net"], f"past:{f}{W[n]}") for n, f in nets.items() if W[n]] + [(me, main["net"], mine + w) for w in starts]); new = 0
     his = lambda o: (100 - M[me, o][0] - DRAWS.get((me, o), 0), M[me, o][1])
     for n, f in nets.items():
-        w, t = M[n, mine]; ok = joins(w, t); at, gift = "", 0.0
+        w, t = M[n, mine]; ok = joins(w, t); at, gift = "", 0.0; every = f"{w:5.1f}% of {t:.0f} rounds, {DRAWS.get((n, mine), 0):.0f}% drawn"  # RW_68: its 81% on its own map was printed as its score everywhere
         if W[n]:
             v, k = his(f"past:{f}{W[n]}"); ours = his(mine + W[n])[0] if W[n] in starts else 50.0; there = joins(v, k) and v >= ours + EDGE_PTS
             print(f"      {n:9s} in its own circumstances {W[n]}: {v:5.1f}% of {k:.0f} rounds (our own net from the same start {ours:.1f}%){'  BEATS US THERE' if there else ''}")
             if there and not ok: w, t, at, ok, gift = v, k, W[n], True, round(ours - 50, 1)
-        new += ok; print(f"{'JOINS' if ok else '     '} {n:9s} beats {main['name']} in {w:5.1f}% of {t:.0f} rounds, {DRAWS.get((n, 'past:' + main['net']), 0):.0f}% drawn", flush=True)
+        new += ok; print(f"{'JOINS' if ok else '     '} {n:9s} beats {main['name']} in {every}{', joins for ' + at if at else ''}", flush=True)
         if ok: L["members"].append({"name": n, "net": keep_copy(n, f), "round": rnd, "win": round(w, 1), "against": main["name"], "where": at + (f"@{gift}" if at and gift else "")})
     save(L); print(f"round {rnd}: {new} new, {len(L['members'])} members, {len(L['mains'])} mains"); return new
 
