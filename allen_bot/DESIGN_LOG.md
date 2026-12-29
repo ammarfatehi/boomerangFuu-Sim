@@ -3628,3 +3628,15 @@ Recall check (row 80, `recallpunish.py`, own play, three batches each): AL_s6 he
 - **The other one learned to live with it.** Slashes while it cannot turn that kill Self-play A: without the fix 10% at 3M, 62% at 20M (about 39 slashes); with it 39% and 45% (about 66). 92% of its slashes are still off the aim it "chose", but it now dashes the way it wants to hit, so where it faces is right. The fix took dead choices off the menu; it gave no move it did not have (ANALYSIS, high confidence).
 - **Is .05 behind real?** The exam itself: +- .03, so yes for these two nets. For the recipe: no. Nets of one recipe differ by .034 (six FS seeds), so two single runs differ by .048 by luck; with no true effect 1 pair in 7 comes out this far behind. ANALYSIS: nothing measured shows that the fix does harm.
 - From here it passes its bar with 5% chance if it does nothing, 15% if it is truly worth +.02. A miss will therefore not prove much; the 3M and 6M numbers are the better evidence for what it does.
+
+## D192, all three seeds (2026-12-28): the recipe stays as it is
+Exam (480 matches against each of the three, averaged net):
+| seed | K2, the recipe | TS, kind first, then direction | TH, that + "keep holding or stop" |
+|---|---|---|---|
+| 4 | .665 | .622 | .699 |
+| 5 | .709 | .641 | .660 |
+| 6 | .724 | .666 | .685 |
+| **mean** | **.699** | .643 | .681 |
+- **Two steps: out,** behind in 3 of 3 (-.056). **Hold passes its own bar** over two steps (+.038, ahead in 3 of 3), but it only wins back part of what the two steps cost: TH is behind K2 in 2 of 3 (-.018). Not taken into the recipe.
+- Not tested: hold on the plain menu (K2 + `--hold`), without two steps. D168 had .628 against .616 for it on the older recipe: small, and it may add up.
+- K2's mean, **.699,** is the number AL and LP have to beat by .02. AL with .674 on seed 6 needs .742 on average on seeds 4 and 5.
