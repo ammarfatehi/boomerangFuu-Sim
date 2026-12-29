@@ -4358,6 +4358,13 @@ Neither is near 45% against PC_s55. With him the bot learns something against hi
 PC_s55, 8M more with 80% practice (fixed shares, D222) and 20% SA_117, SA_118, SA_119 (live weights), nothing else in the league: NF_1, NF_2 on the PC (the laptop went off its charger), code and seeds of BF_1, BF_2 (371, 372).
 Bars before the result: (1) he wins 45% or more against the three on average (now 24.5, whole rounds); (2) exam no more than a point under the runs without a league (RC 67.6, 68.1), better than BF (69.2, 64.7) on average; (3) against bots he never met (SB_116 to 119, the five outside) better than PC_s55. (1) without (2) and (3): he only learned those three.
 
+## D228 (2026-12-29): why does the exam fall? Too few opponents, or too small a net (Allen: "could our network not be large enough? if it's forgetting some stuff to generalize?", "ok run both tests")
+NF_1, NF_2 (D227) fall to 60.4 and 64.0 in the exam, 62.2 on average, against 67.9 for the same steps without them (RC) and 67.0 with main0 and 15 of the older meta bots (BF). Two suspects, one run each way, PC_s55, 8M, seeds 371 and 372, the same code (6e86310):
+- **AF_1, AF_2: enough opponents.** 80% practice as before, 20% all 20 meta bots (the 17, SA_117, SA_118, SA_119) and main0 as in BF. Each of the three then comes up about 1% of the time instead of 7%.
+- **WF_1, WF_2: a bigger net.** Exactly NF, but the net is grown first (`widen.py`: trunk 256 -> 768, memory 128 -> 384, .93M -> 3.81M weights). New units listen, nothing old listens to them yet, so it plays the same at the start (`test_widen.py`; the exam of both, same seeds, as a check).
+**Known about size:** D105 (wider trunk, old design) no better; BG_s4 (8 times, D176) stopped at 14M of 20M; NF_1 kept its practice bots (89.8 -> 89.1), which does not look like a full net.
+**Bars before the results** (exam seed 9900000, average of two): a suspect is **the reason** if its exam is 66.9 or more (a point under RC); **no help** under 64.2 (less than 2 above NF); between: unclear, two more seeds. For AF also: wins against the three at least 25% (PC_s55 7.9, NF_1 43.1), else he did not learn from them. For WF a good result needs its own control (the big net without the three) before it counts.
+
 ## Speed 7 (2026-12-29): the league at full speed on the PC, and what the laptop can still give (Allen: "I would like to do this PC stuff", "curious to see how much faster it can be on the laptop too")
 Measured with M2_2's league (27 members, 24 of them nets), 384 matches, whole updates, old and new in turns, other jobs on the machine:
 | | before | now | 20M |
