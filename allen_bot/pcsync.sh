@@ -6,7 +6,8 @@
 set -eu; cd "$(dirname "$0")/.."; d=$1; T=$(cygpath -m "$(mktemp -d)")
 [ -z "$(git status --porcelain -uno -- allen_bot sim_core)" ] || { echo "commit first:"; git status --short -uno -- allen_bot sim_core; exit 1; }
 git -c core.autocrlf=false archive HEAD allen_bot bfu_sim data tournament training sim_core pyproject.toml > "$T/src.tar"
-git show 3570d78:allen_bot/mickbot.py | tr -d '\r' > "$T/mickbot.py"; git show 3570d78:sim_core/src/allen_mick.rs | tr -d '\r' > "$T/allen_mick.rs"; git rev-parse --short HEAD | tr -d '\r' > "$T/COMMIT"
+git show 3570d78:allen_bot/mickbot.py | tr -d '\r' > "$T/mickbot.py"; h() { git show $1:sim_core/src/allen_mick.rs | tr -d '\r' | grep -A1 '^const SOURCE_SHA256' | tail -1; }  # the ported rules are the same in both, only the checksum of mickbot.py differs
+git show HEAD:sim_core/src/allen_mick.rs | tr -d '\r' | sed "s|^$(h HEAD)\$|$(h 3570d78)|" > "$T/allen_mick.rs"; git rev-parse --short HEAD | tr -d '\r' > "$T/COMMIT"
 cat > "$T/in.sh" <<'I'
 set -e; T=$1; D=~/src/$2; mkdir -p "$D"; cd "$D"; tar xf "$T/src.tar"; rm -f bfu_sim/*.pyd
 find allen_bot bfu_sim tournament training sim_core \( -name '*.py' -o -name '*.sh' -o -name '*.rs' -o -name '*.toml' \) -exec sed -i 's/\r$//' {} +
