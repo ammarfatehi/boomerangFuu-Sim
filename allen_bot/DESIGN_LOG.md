@@ -3868,3 +3868,21 @@ On by itself on an NVIDIA card with this recipe, also AL, TH and LP; job by job 
 **Does it learn the same?** Old against new over 23 updates from K2_s6: weights apart by .034 after moving 3.4; two runs of the OLD code are .041 apart, so that is the card's own rounding. KL, entropy, value loss and
 learning rate agree in 3 to 4 digits. One replayed step from the same weights: the same to a thousandth of the step (`test_graphed.py`). The OV runs of tonight were started before this and do not use it.
 **Limit now:** the workers, on the CPU.
+
+## Speed 4 (2026-12-28/29): the worker in Rust, the nets on the card (Allen: "I just want to make the bottleneck faster"; "Let's do all 4 of these")
+The workers were the limit. Four ideas, what came of each:
+1. **The net's inputs in Rust** (`fastinputs.py`, `allen_inputs.rs`): 47.8 -> 37.6 ms a decision of one worker on the busy PC. Same bits.
+2. **7, 8 or 12 workers instead of 6:** nothing (play .44 s with 6; .46, .46, .50). Six workers at once are each 1.5 times slower than one alone, in every piece: they share one chip.
+3. **The ticks in Rust** (`fasttick.py`, `allen_tick.rs`): everything around the simulator, the critic's inputs, the aimbot; rays of the first of two ticks only for the bots that look at them.
+   18.1 -> 12.6 ms a decision, one worker, free PC. Same bits.
+4. **The nets on the graphics card** (`cardplay.py`): the trainer answers all 384 matches at once, opponents included, while the workers wait. Same play to rounding.
+**Same play, how checked:** digests of all a worker hands over, K2 AL TH LP OC on the PC, before and after 1 and 3: identical. K2 LP OC on the Mac: Rust off, Rust on and the simulator the runs
+there use now: identical. Two envs in step, numpy and Rust, 8 set-ups (`test_fasttick.py`), 4 for the inputs. The card: every answer of 240 decisions within 1.5e-4 of the workers' own nets, and 28 of
+28 rollouts with real worker processes the same moves.
+**Off switches:** `ALLEN_FAST_INPUTS=0`, `ALLEN_FAST_TICK=0`, `ALLEN_CARD_PLAY=0`. The simulator has to be built again (new classes); without them all runs on numpy as before. The match bot uses none of it.
+**Times for 20M with the PC to itself, no `--overlap`** (`speedtest whole K2`, 24 updates each): inputs in Rust 32 / 33 min; ticks too 27 / 26 / 27 / 27; nets on the card too **22 / 22 / 22 / 22** (6, 7 or 8
+workers alike, so 6 stay). An update is .40 s: play .25, learn .15. This morning it was 84 min. Two other jobs on the PC at the same time double it.
+**Practice bots with a style pay (`--bias`) get the inputs and the card, not the Rust ticks:** `_bias_pay` looks at every tick in numpy.
+**Found by the whole test suite:** tools that put their own object around the simulator or their own `_tick` were passed by; the Rust ticks now look before every decision and step aside (`FastTick.free`).
+**`--overlap` does not go into the recipe by itself.** Three seeds, two round sets, with it against K2: .647 .694 .638 against .665 .709 .724 (mean .660 / .699) and .648 .681 .644 against .665 .684 .664
+(.658 / .671). Lower in all six pairs, .027 on average: under the .03 we call a difference, but always the same way. The card gives most of its time back without old weights.
