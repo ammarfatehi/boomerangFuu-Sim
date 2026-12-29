@@ -4354,7 +4354,7 @@ Neither is near 45% against PC_s55. With him the bot learns something against hi
 - **What it costs:** 20M steps a bot against 2 to 6M in the sweeps. Round 2 (30 bots, 2 joined) and these (4 bots, 3 passed) cost about the same per bot that is good enough. And the 17 beat PC_s55 as well, by 71% on average: it is not strength that the new ones bring but another way to fight.
 
 ## D227 (2026-12-29): does our bot learn from them?
-PC_s55, 8M more with 80% practice (fixed shares, D222) and 20% SA_117, SA_118, SA_119 (live weights), nothing else in the league: NF_1, NF_2 on the laptop, code and seeds of BF_1, BF_2 (371, 372).
+PC_s55, 8M more with 80% practice (fixed shares, D222) and 20% SA_117, SA_118, SA_119 (live weights), nothing else in the league: NF_1, NF_2 on the PC (the laptop went off its charger), code and seeds of BF_1, BF_2 (371, 372).
 Bars before the result: (1) he wins 45% or more against the three on average (now 24.5, whole rounds); (2) exam no more than a point under the runs without a league (RC 67.6, 68.1), better than BF (69.2, 64.7) on average; (3) against bots he never met (SB_116 to 119, the five outside) better than PC_s55. (1) without (2) and (3): he only learned those three.
 
 ## Speed 7 (2026-12-29): the league at full speed on the PC, and what the laptop can still give (Allen: "I would like to do this PC stuff", "curious to see how much faster it can be on the laptop too")
