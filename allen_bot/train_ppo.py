@@ -1031,7 +1031,10 @@ def main() -> None:
         saver = Saver(args.save_play, out.name, args.seed)
     if roll_mode:
         env.setup_rollouts(T, policy.mem_w, bool(args.rewind), 2 if args.overlap else 1)
-        print(f"rollout workers: {args.workers} processes run the actor locally, T={T}, B={B}", flush=True)
+        from allen_bot.cardplay import wanted as card_wanted
+        if card_wanted(device) and not (args.overlap or args.rewind or args.own_router or args.router_from or policy.oracle_actor):
+            env.play_on_card(policy)
+        print(f"rollout workers: {args.workers} processes, the nets " + ("on the card, all matches at once" if env.card else "in each of them") + f", T={T}, B={B}", flush=True)
     obs_np = env.reset(args.seed)
     priv_np = env.privileged_obs() if critic_priv_dim > 0 else None
     global_step = 0
@@ -1120,7 +1123,7 @@ def main() -> None:
                         wait_s = time.time() - t_col
                         if global_step + T * B < min(args.total, args.stop_at or args.total):
                             env.start_rollout(policy.actor_state_dict())
-                    b_obs.copy_(torch.from_numpy(roll["obs"][:T]))
+                    b_obs.copy_(env.card.seen if getattr(env, "card", None) else torch.from_numpy(roll["obs"][:T]))
                     b_acts.copy_(torch.from_numpy(roll["act"]))
                     b_rews.copy_(torch.from_numpy(roll["rew"]))
                     b_terms.copy_(torch.from_numpy(roll["term"]))

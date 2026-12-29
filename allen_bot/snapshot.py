@@ -128,6 +128,8 @@ class SnapshotPool:
         self.fe_t: FeatureExtractor | None = None  # D156: opponents with the corrected inputs (--true-inputs) have their own
         self.rec_t: RecallTracker | None = None
         self.live_map = None
+        self._asked: dict | None = None  # cardplay.py: the question of the coming decision, if it was asked ahead
+        self._told: tuple = None, ()  # and the answers: (seats, logits), the members they are for
         self.ramp_start = 0
         self.ramp: dict[int, list[int]] = {}
 
@@ -239,9 +241,23 @@ class SnapshotPool:
     def reset_env(self, e: int) -> None:
         self._pending.add(int(e))
 
+    def ask_card(self, env, box: dict, nets: set) -> None:
+        """cardplay.py: the question of the decision that comes, written down for the graphics card. nets: the members it answers for."""
+        box["net"][:], box["new"][:] = -1, False
+        if not env.is_snap.any():  # then act_env is not asked either
+            return
+        self._asked = q = self._ask(env)
+        on = np.isin(q["idx"], list(nets))
+        r = q["rows"][on]
+        box["net"][r], box["new"][:] = q["idx"][on], q["reset"].reshape(-1)
+        if len(r):
+            d = min(box["x"].shape[1], q["feat"].shape[1])
+            box["x"][r, :d] = q["feat"][r, :d]
+        self._told = box["opp"], nets
+
     @torch.no_grad()
-    def act_env(self, env) -> np.ndarray:
-        """(ticks, N, 6, 5) sim actions for every snapshot-driven seat of `env` (other rows are zeros). Greedy, except past selves."""
+    def _ask(self, env) -> dict:
+        """What the nets have to know for this decision. Moves the histories on: once per decision."""
         N, L = env.N, env.L
         K = max(1, env.active_players - L)  # D156: only the seats that play (was all five)
         if self.fe is None or self.fe.M != N * K:
@@ -291,6 +307,18 @@ class SnapshotPool:
             feat = np.concatenate([feat, self.rec.update(raw, self.held, env.arena_wh[ai], snap.reshape(-1))], -1)
         if is_true.any():
             self._true_inputs(env, feat, own, base, raw, ai, tru.reshape(-1), reset.reshape(-1), L, K)
+        rows = np.nonzero(snap.reshape(-1))[0]
+        return dict(feat=feat, base=base, raw=raw, ai=ai, reset=reset, styled=styled, rows=rows, idx=env.snap_idx[:, L:L + K].reshape(-1)[rows])
+
+    @torch.no_grad()
+    def act_env(self, env) -> np.ndarray:
+        """(ticks, N, 6, 5) sim actions for every snapshot-driven seat of `env` (other rows are zeros). Greedy, except past selves."""
+        N, L = env.N, env.L
+        K = max(1, env.active_players - L)
+        q, self._asked = self._asked or self._ask(env), None
+        feat, base, raw, ai, reset, styled, rows, idx = (q[k] for k in ("feat", "base", "raw", "ai", "reset", "styled", "rows", "idx"))
+        told, by_card = self._told
+        self._told = None, ()
         self.mem = {id(n): self.mem.get(id(n)) for n in self.nets if getattr(n, "lstm", 0)}
         for n in self.nets:  # D169: a new round forgets
             if getattr(n, "lstm", 0):
@@ -299,13 +327,14 @@ class SnapshotPool:
                 self.mem[id(n)][:, torch.as_tensor(reset.reshape(-1), device=self.device)] = 0.0
         out = np.zeros((env.frame_skip, N, 6, 5), np.float32)
         sub = np.zeros((env.frame_skip, N * K, 5), np.float32)
-        rows = np.nonzero(snap.reshape(-1))[0]
-        idx = env.snap_idx[:, L:L + K].reshape(-1)[rows]
         for k in np.unique(idx):
             r = rows[idx == k]
             net = self.nets[k]
             x = torch.as_tensor(feat[r] if getattr(net, "obs_dim", base) > base else feat[r, :base], device=self.device)
-            if getattr(net, "lstm", 0):  # D169
+            if k in by_card:  # cardplay.py
+                w = [h.out_features for h in net.actor_heads]
+                logits = list(torch.from_numpy(told[r, :sum(w)]).split(w, -1))
+            elif getattr(net, "lstm", 0):  # D169
                 i = torch.as_tensor(r, device=self.device)
                 logits, self.mem[id(net)][:, i] = net.step(x, self.mem[id(net)][:, i])
             else:

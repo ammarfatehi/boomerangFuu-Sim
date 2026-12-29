@@ -122,37 +122,60 @@ def _worker(conn, kw: dict, seed: int) -> None:
             fresh = np.ones(env.num_agents, bool)  # D158: the next row is the first of a round
             torch.manual_seed(seed)
             conn.send(None)
+        elif cmd == "card":  # cardplay.py: the trainer's graphics card answers for the nets; this worker owns agents [lo, hi) and opponents' seats [a, b)
+            from multiprocessing import shared_memory
+            (lo, hi), (a, b) = arg["rows"]
+            card_keep = {k: shared_memory.SharedMemory(name=n) for k, (n, _, _) in arg["bufs"].items()}
+            box = {k: np.ndarray(shape, dtype=dt, buffer=card_keep[k].buf)[slice(lo, hi) if k == "say" else slice(a, b)] for k, (_, shape, dt) in arg["bufs"].items()}
+            box_nets, box_w = set(arg["nets"]), arg["widths"]
+            conn.send(None)
         elif cmd == "rollout":  # D84: run T decisions with a local copy of the actor; results go to shared memory
             from allen_bot.lstm import Runner
             from allen_bot.movehold import MoveHold
             from allen_bot.policy import AllenPolicy, force_press
+            by_card = arg.get("card", False)
             sd = {k: torch.from_numpy(v) for k, v in arg["actor"].items()}
             roll = rolls[arg["buf"]]
-            if actor is None:
+            if by_card:  # no net here: no memory of its own either
+                if hold is None:
+                    AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True)  # throws dice as it is made: the same moves with and without the card
+                    hold = MoveHold(env.num_agents, arg["hold"])
+            elif actor is None:
                 actor = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True)
                 actor.eval()
                 hold = MoveHold(env.num_agents, actor.hold)
                 run = Runner(actor, env.num_agents)
             else:
                 actor.load_actor_state_dict(sd)
-            attach(actor)
+            if not by_card:
+                attach(actor)
             if "shaping" in arg:
                 env.shaping_scale = float(arg["shaping"])
             T = roll["act"].shape[0]
             t_inf = 0.0
-            if actor.lstm:
+            if not by_card and actor.lstm:
                 roll["state"][:] = run.state.numpy()
             with torch.no_grad():
                 for t in range(T):
                     roll["obs"][t], roll["fresh"][t] = roll_obs, fresh
                     if roll_priv is not None:
                         roll["priv"][t] = roll_priv
+                    if by_card:
+                        if env.pool is not None:
+                            env.pool.ask_card(env, box, box_nets)
+                        else:
+                            box["net"][:] = -1
+                        conn.send_bytes(b"?")
                     _t = time.perf_counter()
                     temp = env.decision_temp()
                     roll["temp"][t] = temp
                     press = roll["press"][t] = env.decision_press()
                     roll["opp"][t] = env.enemy_index()
-                    lg = run.logits(torch.from_numpy(roll_obs), torch.from_numpy(roll_priv) if actor.oracle_actor else None)
+                    if by_card:
+                        conn.recv_bytes()
+                        lg = list(torch.from_numpy(box["say"]).split(box_w, -1))
+                    else:
+                        lg = run.logits(torch.from_numpy(roll_obs), torch.from_numpy(roll_priv) if actor.oracle_actor else None)
                     if (temp != 1.0).any():
                         lg = [x / torch.from_numpy(temp)[:, None] for x in lg]
                     if press.any():
@@ -169,7 +192,8 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     roll["walk"][t], roll["end"][t] = env.walk_pay, np.repeat(env.ended, env.L)
                     fresh = np.repeat(env.ended, env.L)
                     hold.reset(fresh)
-                    run.reset(fresh)
+                    if not by_card:
+                        run.reset(fresh)
             roll["obs"][T] = roll_obs
             if roll_priv is not None:
                 roll["priv"][T] = roll_priv
@@ -220,6 +244,7 @@ class ParallelAllenEnv:
         self._alive = None
         self._infos: list[dict] = []
         self.master_pool = None
+        self.card = None  # cardplay.py
         self._busy, self._later = False, []  # a rollout is under way (--overlap); what was set meanwhile, for when it is over
 
     def _attr0(self, name: str):
@@ -253,6 +278,7 @@ class ParallelAllenEnv:
     def set_pool(self, master_pool, spec: dict) -> None:
         """spec: ckpts, weights, live, p_win, window, prob, max_size (state used when ckpts is empty)."""
         self.master_pool = master_pool
+        self._members = [] if master_pool is None else [(k, n) for k, n in enumerate(master_pool.nets) if hasattr(n, "actor_heads") and (list(spec["ckpts"] or []) + ["self"] * k)[k] != "self"]
         self._all("pool", spec)
 
     def sync_pool(self) -> None:
@@ -321,6 +347,27 @@ class ParallelAllenEnv:
         for c in self.conns:
             c.recv()
 
+    def play_on_card(self, policy) -> None:
+        """cardplay.py: from now on the nets of a rollout run where `policy` is, in this process. After set_pool and setup_rollouts."""
+        from multiprocessing import shared_memory
+
+        from allen_bot.cardplay import Card, buffers, widths
+        per = max(1, (self.players[0] if self.players else self._attr0("active_players")) - self.L)
+        if self.players and len(set(self.players)) > 1:
+            raise ValueError("the workers' matches have different numbers of players")
+        nets = dict(getattr(self, "_members", []))
+        box, bufs = {}, {}
+        for k, (shape, dt) in buffers(policy, nets, self.num_agents, int(self.offs[-1]) * per).items():
+            m = shared_memory.SharedMemory(create=True, size=max(1, int(np.prod(shape)) * np.dtype(dt).itemsize))
+            self._shm.append(m)
+            box[k], bufs[k] = np.ndarray(shape, dtype=dt, buffer=m.buf), (m.name, shape, np.dtype(dt).str)
+        for i, c in enumerate(self.conns):
+            lo, hi = int(self.offs[i]), int(self.offs[i + 1])
+            c.send(("card", {"bufs": bufs, "rows": ((lo * self.L, hi * self.L), (lo * per, hi * per)), "nets": list(nets), "widths": widths(policy)}))
+        for c in self.conns:
+            c.recv()
+        self.card = Card(policy, nets, box)
+
     def rollout(self, actor_sd: dict) -> tuple[dict, float]:
         """Every worker plays T decisions with these actor weights. Returns (buffers, mean inference s per worker);
         episode infos are queued for pop_infos()."""
@@ -333,7 +380,9 @@ class ParallelAllenEnv:
         later, self._later = self._later, []
         for cmd, x in later:
             self._all(cmd, x)
-        arg = {"actor": {k: v.detach().cpu().numpy() for k, v in actor_sd.items()}, "shaping": self._shaping, "buf": self._next}
+        arg = {"actor": {} if self.card and self.card.seen is not None else {k: v.detach().cpu().numpy() for k, v in actor_sd.items()}, "shaping": self._shaping, "buf": self._next}
+        if self.card:
+            arg |= {"card": True, "hold": self.card.p.hold}
         for c in self.conns:
             c.send(("rollout", arg))
         self._busy = True
@@ -342,6 +391,8 @@ class ParallelAllenEnv:
         """Waits for the rollout that was started. Its buffers stay as they are until the one after the next starts (with two sets)."""
         infos: list[dict] = []
         t_inf = 0.0
+        if self.card:
+            self.card.serve(self.conns, self.rolls[self._next])
         for i, c in enumerate(self.conns):
             inf, d, ti = c.recv()
             for x in inf:
