@@ -50,10 +50,8 @@ def open_kinds(f, lock: bool = False) -> list:
     until the next one is ready (it does not start; D180)."""
     on = lambda i: f[:, i] > 0.5
     armed, dashing, slashing, stun, fall, held, dead = on(6), on(9), on(10), on(11), on(12), on(_R), on(_R + 4)
-    out = f[:, 0] != f[:, 0]  # False: is a disc of ours lying or flying somewhere
-    for k in range(12):
-        o = _D + k * DISC_FEAT_DIM
-        out = out | (on(o + 6) & on(o + 7))
+    every = lambda i: f[:, _D + i:_D + 12 * DISC_FEAT_DIM:DISC_FEAT_DIM] > 0.5  # one input of all 12 discs
+    out = (every(6) & every(7)).any(1)  # is a disc of ours lying or flying somewhere
     # The game queues attacks made too early: they would come late, aimed at the past. So no attack before the cooldown is
     # over, nor in the first 3 decisions with a new disc (0.1 s) or the first one after a throw: our last 4 frames show both.
     # Not covered: a disc that bounced straight back after one decision can block attacks for up to 7 decisions.
@@ -95,7 +93,19 @@ def _turn(x, y, c, s):
     return [c * x + s * y, c * y - s * x]
 
 
-def rel_columns(f, xp) -> list:
+def _plain(f):
+    """A torch input on the CPU that needs no gradient -> the same memory as a numpy array, else None. The menu is some 200 tiny steps on a few rows, and torch
+    needs several times as long as numpy to start one: that was most of what a small batch cost. Same bits: +, *, comparisons and % are exact in both."""
+    return f.detach().numpy() if f.device.type == "cpu" and not f.requires_grad else None
+
+
+def _torch_atan2(y: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """The one function here that numpy and torch round differently. No copies: torch takes another path (last bit) when both inputs lie closely packed."""
+    import torch
+    return torch.atan2(torch.from_numpy(y), torch.from_numpy(x)).numpy()
+
+
+def rel_columns(f, xp, atan2=None) -> list:
     c, s = f[:, _O + 15], f[:, _O + 16]
     none = (c == 0) & (s == 0)
     c = xp.where(none, xp.ones_like(c), c)
@@ -108,14 +118,14 @@ def rel_columns(f, xp) -> list:
         d = f[:, o + 10]
         x, y = _turn(f[:, o + 11], f[:, o + 12], c, s)
         out += [d * x, d * y] + _turn(f[:, o + 2], f[:, o + 3], c, s)
-    ang = (xp.arctan2(s, c) * (8.0 / np.pi)) % 16.0
+    ang = ((atan2 or xp.arctan2)(s, c) * (8.0 / np.pi)) % 16.0
     lo = xp.floor(ang)
     fr = ang - lo
     return out, lo, fr
 
 
-def rel_inputs_np(f: np.ndarray) -> np.ndarray:
-    cols, lo, fr = rel_columns(f, np)
+def rel_inputs_np(f: np.ndarray, atan2=None) -> np.ndarray:
+    cols, lo, fr = rel_columns(f, np, atan2)
     B = len(f)
     rays = f[:, _RAYS:_RAYS + 32].reshape(B, 16, 2)
     i = (lo.astype(np.int64)[:, None] + np.arange(16)) % 16
@@ -126,6 +136,8 @@ def rel_inputs_np(f: np.ndarray) -> np.ndarray:
 
 def rel_inputs(f):
     import torch
+    if (n := _plain(f)) is not None:
+        return torch.from_numpy(rel_inputs_np(n, _torch_atan2))
     cols, lo, fr = rel_columns(f, torch)
     B = f.shape[0]
     rays = f[:, _RAYS:_RAYS + 32].reshape(B, 16, 2)
@@ -147,7 +159,7 @@ def aim_inputs(f, xp):
     return xp.stack([w, w * x, w * y], -1)
 
 
-def open_moves(f, lock: bool, aim: bool, xp):
+def open_moves(f, lock: bool, aim: bool, xp, atan2=None):
     """(B, inputs) -> (B, 53): is this move open now. aim (D197): while he cannot turn (`stuck`, most of all the third of a second after a dash) a throw and a
     slash go where he faces, whatever the aim. Then only the aim nearest to where he faces is open: the one that says what will happen."""
     k = KIND if xp is np else xp.as_tensor(KIND, device=f.device)
@@ -156,7 +168,7 @@ def open_moves(f, lock: bool, aim: bool, xp):
         return ok
     c, s = f[:, _O + 15], f[:, _O + 16]
     c = xp.where((c == 0) & (s == 0), xp.ones_like(c), c)
-    x, y = _turn(f[:, 4], f[:, 5], c, s); face = xp.arctan2(y, x)[:, None]; free = ~stuck(f)[:, None]
+    x, y = _turn(f[:, 4], f[:, 5], c, s); face = (atan2 or xp.arctan2)(y, x)[:, None]; free = ~stuck(f)[:, None]
     for a, b in ((25, 33), (33, 51)):
         ang = np.array([v for _, v in MOVES[a:b]], np.float32); ang = ang if xp is np else xp.as_tensor(ang, device=f.device)
         off = xp.abs((face - ang + np.pi) % (2 * np.pi) - np.pi); near = off.argmin(-1)[:, None] == (np.arange(b - a) if xp is np else xp.arange(b - a, device=f.device))
@@ -176,7 +188,8 @@ def block(logits, f, lock: bool = False, no_slash: bool = False, aim: bool = Fal
     if NO_BLOCK:
         return logits
     import torch
-    ok = open_moves(f, lock, aim, torch)
+    n = _plain(f)
+    ok = open_moves(f, lock, aim, torch) if n is None else torch.from_numpy(open_moves(n, lock, aim, np, _torch_atan2))
     if no_slash:
         ok = ok & torch.as_tensor(KIND != SLASH, device=f.device)
     return logits.masked_fill(~ok, -1e8)

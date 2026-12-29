@@ -609,7 +609,8 @@ def _get_stack(walls: list[ArenaWalls]) -> _WallStack:
 
 
 def _stack_circle_cast(st: _WallStack, aids, ox, oy, dx, dy, max_dist, radius):
-    """Same math as ArenaWalls.circle_cast (K>1 path), but each query uses its own arena's padded walls."""
+    """Same math as ArenaWalls.circle_cast (K>1 path), but each query uses its own arena's padded walls.
+    Of walls that are equally near the last one counts: the sort is stable, or that would depend on the other queries (and on the processor)."""
     K = ox.shape[0]
     best_t = np.full(K, np.inf, dtype=np.float32)
     best_nx = np.zeros(K, dtype=np.float32)
@@ -654,7 +655,7 @@ def _stack_circle_cast(st: _WallStack, aids, ox, oy, dx, dy, max_dist, radius):
                 hit = (proj >= 0.0) & (proj <= st.seg_len[ai[v], si[v]])
                 if hit.any():
                     hv, ht = v[hit], t[hit]
-                    order = np.argsort(-ht)
+                    order = np.argsort(-ht, kind="stable")
                     hv, ht = hv[order], ht[order]
                     hk = ki[hv]
                     best_t[hk] = ht
@@ -691,7 +692,7 @@ def _stack_circle_cast(st: _WallStack, aids, ox, oy, dx, dy, max_dist, radius):
                 hit_c = (t_c >= 0.0) & (t_c <= np.minimum(max_dist[ka], best_t[ka]))
                 if hit_c.any():
                     ha, ht = a[hit_c], t_c[hit_c]
-                    order = np.argsort(-ht)
+                    order = np.argsort(-ht, kind="stable")
                     ha, ht = ha[order], ht[order]
                     hk = ki[ha]
                     ndx = ox[hk] + dx[hk] * ht - c_xy[ha, 0]

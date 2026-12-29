@@ -107,6 +107,7 @@ def go(a):
     ar = F.EVENT_DUEL_MAPS[(k // 2) % 6]; s = k % 2
     if ("o", opp) not in F._C: F._C[("o", opp)] = F._make(opp, seed + 101, True)
     if ("m", v) not in F._C:
+        from allen_bot.fastpath import whole_process; whole_process()  # same games, less time
         F._C[("m", v)] = make(v, seed)
     A, B = F._C[("m", v)], F._C[("o", opp)]; A.seed = seed
     if be._env is None: be.play_round([A, B], ar, 1)

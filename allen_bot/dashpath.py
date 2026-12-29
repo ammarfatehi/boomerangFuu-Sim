@@ -84,6 +84,8 @@ def _catches(s, k, p, was, last, at, vel, hot, aim, on) -> None:
 
 def _run(pos, vel, face, dashing, timer, here, stunned, push, push_dir, push_t, push_dur, me, brake, walls, rows, keep=0, last_tick=DASH_HORIZON_TICKS, discs=None):
     """As the game does it: one player after the other, by player id, each with their whole step (push, dash, drag, walls, whom they meet)."""
+    if getattr(walls, "fast", None) is not None:
+        return walls.fast.run(pos, vel, face, dashing, timer, here, stunned, push, push_dir, push_t, push_dur, me, brake, rows, keep, last_tick, discs)
     R, P = here.shape
     s = dict(v=vel.copy(), timer=timer.copy(), push=push.copy(), push_t=push_t.copy(), push_dur=push_dur.copy(), push_dir=push_dir.copy(), stun=np.where(stunned, 0.3, 0.0).astype(np.float32))
     v = s["v"]

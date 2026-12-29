@@ -3702,3 +3702,56 @@ A finished 20M net goes on for 4.5M, **PU** with PA and PK in the pool (weight 2
 
 ## D199, seed 6 (2026-12-28): LP .667 against .724 on the first rounds
 Ammar .88, Chiraag .64, Self-play A .49. Behind in both pairs so far (seed 5: .695 against .709), so by its bar it cannot pass any more. As K2_s6 was lucky on those rounds, LP_s5, LP_s6 and LP_s4 are scored on the second set before row 37 is closed.
+
+## Speed (2026-12-28): where a run's time goes, and what is faster now (Allen: "profiling our sim / training and see what else we can do to make this take less time")
+**Result:** playing costs 38% less CPU per decision (PC and Mac), a whole run on the Mac is 18% faster, the exam 18% (PC) and 32% (Mac). Nothing that is learned changes: same seed, same bits. Branch `claude/train-speed-49bd95`.
+All numbers were taken beside live runs (no quiet hour came), old and new in turns.
+
+| | before | now |
+|---|---|---|
+| PC, one worker (64 matches), wall time per decision, 3 pairs | 77 ms (72 to 80) | 52 ms (50 to 55) |
+| the same, CPU of all threads | 84 ms | 52 ms |
+| Mac, wall time, 3 pairs | 43 ms (36 to 46) | 27 ms (22 to 32) |
+| the same, CPU of all threads | 38 ms | 23 ms |
+| Mac, real run with 6 workers, per update, 2 pairs | 2.07 and 2.55 s | 1.69 and 2.09 s |
+| exam, per tick of a match, PC / Mac | 5.5 / 1.96 ms | 4.5 / 1.33 ms |
+
+A 20M run on the PC (K2_s6): 143 min of training (107 playing, 32 learning), then gate 3, exam 12, throw report 2. ANALYSIS (medium confidence): the 143 become about 105. Not measured: a whole run on the PC.
+
+**Where a worker's time went** (K2, ms per decision, loaded; before, and after the first step, not taken as a pair):
+| | PC before | PC after | Mac before | Mac after |
+|---|---|---|---|---|
+| dash paths (`dashpath`) | 34.8 | 2.5 | 9.5 | 1.2 |
+| disc paths (`rollout_steered`) | 20.1 | 0.6 | 4.6 | 0.4 |
+| opponents' nets | 18.3 | 19.9 | 3.9 | 4.8 |
+| our net | 12.9 | 13.9 | 4.6 | 5.6 |
+| simulator and tick | 9.8 | 11.0 | 5.9 | 2.5 |
+| `features.py` | 10.3 | 6.8 | 2.8 | 2.2 |
+| all | 128.5 | 77.0 | 36.8 | 23.0 |
+The learning step: on the Mac 1.8 of 3.0 s was the CPU waiting at small index transfers. The exam: 82% is our own bot, 14 of that the net, the rest numpy inputs for one row.
+
+**What was done** (each checked alone):
+1. `sim_core/src/allen_path.rs`: dash and disc predictions, walls, portals and water of a LiveMap in Rust, with numpy's rounding (its cosine too). The match bot keeps numpy. `ALLEN_FAST_PATH=0` = numpy in training too.
+2. `menu.py`: 200 tiny torch steps per call run in numpy on the CPU, with torch's own atan2.
+3. `lstm.Replay`: the indices of an epoch go to the GPU in one transfer. Same random draws, same order.
+4. `mickcheese.py`: the exam uses 1. Same games. The gate stays on numpy: it checks training against the real bot.
+5. `xs.sh`: one simulator thread per worker instead of 16: 14% less CPU on the PC, 5% on the Mac.
+One change to the reference: two walls equally near are now sorted the stable way (`physics._stack_circle_cast`), so the choice does not depend on the batch. It altered nothing in any check.
+
+**Proof that nothing changed:** every buffer of the rollouts is the same as with the code of e5d7e18 for K2, LP, AL, TH and --goals (6k to 41k decisions each; AL and TH on the PC only); a real 6-worker run on the Mac ends with the same weights after 13 updates, twice; the learning step on the PC too, with deterministic CUDA (without it the PC does not repeat its own bits). Exam digests equal (9 games on each machine). The simulator binary of the live runs gives the same rollouts as the new one. 46 of 51 test files pass; the other 5 (manager, seatflip, submission, round_start, rust_bots) fail the same way without these changes.
+
+**To use it:** merge, then a folder needs the new simulator: PC `pcsync.sh DIR sim`; Mac: `macsync.sh` does not build it, copy `~/src/bfu-speed/bfu_sim/_sim_core*.so` into the folder's `bfu_sim/`. Without it everything runs as before, on numpy: check with `python -c "from allen_bot import fastpath; print(fastpath.available())"`.
+
+**The Mac's biggest loss was its lid:** closed on battery from 11:19 to about 17:00 today. TH_s5 and K2_s5 each stood still for 403 minutes (`pmset -g log`: Clamshell Sleep), K2_s4 for 37 at night. Sleep is off now.
+
+**What is left, by minutes per 20M run on the PC** (ANALYSIS unless it says measured):
+| | saves | changes learning? | effort, risk |
+|---|---|---|---|
+| start the next run while the exam plays | up to 15 | no | small: `tsq.sh`; the two share the CPU |
+| play the next rollout while learning from the last | up to 25 | **yes**: he plays with a net one update old | medium |
+| minibatch 2048 instead of 1024 | about 7 (measured: update .39 -> .25 s) | **yes** | one flag, needs 3 seeds |
+| `features.py` in Rust | about 7 | no | large: 500 lines, bit for bit |
+| `Goals.refresh` in Rust, only for `--goals` | 17% of a worker there (Mac, measured) | no | medium |
+Tried, not worth it: skipping empty enemy and disc slots (other last bits on the Mac, no faster), inference mode, a shorter `--lstm-context` or no `--foresee` (PC: no faster).
+**Still open:** one, two, three runs side by side, 4 to 12 workers, more exam processes: needs a quiet machine, about 15 minutes. `python -m allen_bot.speedtest whole K2 --net NET.pt --envs 384 --copies 2 --workers 6`. Three at once do not fit in WSL's 12 GB.
+Tools: `speedtest.py` (time, hash, prof, record, learn, whole), `examtest.py`.

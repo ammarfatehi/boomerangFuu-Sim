@@ -156,7 +156,8 @@ class AllenVecEnv:
         self.live = None
         if true_inputs and self.fe is not None:
             from allen_bot.livemap import LiveMap
-            self.live = LiveMap(self.arena_infos, self.num_agents)
+            from allen_bot.fastpath import attach
+            self.live = attach(LiveMap(self.arena_infos, self.num_agents))
         self.obs_dim = self.fe.total_dim if self.fe is not None else self.raw_obs_dim
         self.mapgrid = None
         if grid_feats:  # D51: egocentric near/far grids appended after the OOB tail

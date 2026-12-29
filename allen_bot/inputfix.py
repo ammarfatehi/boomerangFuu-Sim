@@ -271,6 +271,8 @@ def rollout_steered(pos, vel, acc, phase, age, top, owner, target, walls, rows=N
     traj = np.zeros((K, H + 1, 2), np.float32) if return_traj else None
     if K == 0:
         return f, traj
+    if getattr(walls, "fast", None) is not None:
+        return walls.fast.steered(pos, vel, acc, phase, age, top, owner, target, rows, recall, H, return_traj)
     has, o_pos, o_vel, o_path, o_left = owner
     p, v = pos.astype(np.float32).copy(), vel.astype(np.float32).copy()
     st = np.where((phase != FREE) & ~has, FREE, phase).astype(np.int8)

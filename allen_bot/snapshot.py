@@ -333,7 +333,8 @@ class SnapshotPool:
         if self.fe_t is None or self.fe_t.M != M:
             from allen_bot.livemap import LiveMap
             self.fe_t = FeatureExtractor(num_agents=M, frame_skip=env.frame_skip, oob=self.fe.oob, fix=True)
-            self.live_map = LiveMap(env.arena_infos, M)
+            from allen_bot.fastpath import attach
+            self.live_map = attach(LiveMap(env.arena_infos, M))
             self.rec_t = RecallTracker(M, env.frame_skip / 60.0)
             reset = np.ones(M, bool)
         mw, _, pb = (np.repeat(np.asarray(x), K, axis=0) for x in env.vec.get_map_dynamic())
