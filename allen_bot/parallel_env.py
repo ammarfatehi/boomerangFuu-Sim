@@ -52,14 +52,14 @@ def _worker(conn, kw: dict, seed: int) -> None:
             conn.send(None)
         elif cmd == "pool":
             from allen_bot.policy import AllenPolicy
-            from allen_bot.snapshot import SnapshotPool
+            from allen_bot.snapshot import SnapshotPool, bare
 
             spec = arg
             base = split_rec(split_memory(env.obs_dim)[0])[0]
             _nets = [c for c in spec["ckpts"] if not c.startswith(("aimbot:", "fighter:", "rival:")) and c not in ("mickbot", "juker", "self")
                      and not c.startswith("commit:")]  # scripted
             # an all-scripted pool still needs a net template (shape only): the --init checkpoint
-            _src = _nets[0].removeprefix("past:").removeprefix("style:") if _nets else (spec.get("tmpl_ckpt") or spec.get("state"))
+            _src = bare(_nets[0]) if _nets else (spec.get("tmpl_ckpt") or spec.get("state"))
             if _src is not None and spec["ckpts"]:  # D146, D156: the shape of that net, which may have the recall inputs
                 from allen_bot.policy import ckpt_has_rec
                 base += REC_W * ckpt_has_rec(torch.load(_src, map_location="cpu", weights_only=True) if isinstance(_src, str) else _src)

@@ -4005,3 +4005,24 @@ Allen: "we need to cover all these tendencies. Maybe we could also iteratively l
 | RW_26 | 84 | 42 | 32 | 26 | 33 |
 
 They are answers to our net, not better players: they trained against it alone. So they are of use as sparring partners, and none of them should become the main bot. Whether training against them makes our net better in general is what round 1 of the loop shows (D213).
+
+**Correction, the same day: a throw counts up to 20 ticks (.33 s) before the clash, not 6** (the AURORA talk pointed at it, the kill traces agree: of 1110 kills 175 had such a throw within 6 ticks, 309 within 20; RW_29, RW_3 and RW_7 mostly throw 7 to 20 ticks before). Counted again on 969 other rounds, per 100 rounds: RW_4 177, RW_7 165, RW_3 123, RW_26 105, RW_29 47. A bank kill follows within 2 s in 27, 6, 22, 19 and 17% of them.
+
+## D216 (2026-12-29): random circumstances for the meta bots, and the draw of the next sweep
+
+Allen (row 106): "some bots that will be a better playstyle on different maps [...] I think this might apply to other things too"; then "Yeah, let's do the random circumstances. I think that makes sense." What was agreed, and where it is (seeds 56 on, `randpay.py`, `rwq.sh`):
+
+| agreed | built |
+|---|---|
+| each bot draws which map | all six (12 of 30 bots) or one (18) |
+| each draws which enemy | our net alone (20 of 30), or a quarter of its time a second one: a practice bot, an older main or a bot of the league. Our net stays in every mix, for it is whom the bot has to beat |
+| each draws how the round starts | as before (8 of 30) or always in one of eleven situations, two bots each: a clash, my or his hand empty, near, far, I or he at a wall, I or he at the water, I or he stunned |
+| it joins if it beats ours overall or in its own circumstances | 60% over 100 rounds or more in either (`leagueloop.join`). A start can be a gift: from "he is stunned" our own net already beats itself 67 to 33. So there it also has to do 10 points better than our own net does from the same start |
+| our net stays one net and learns to handle that situation | a bot that joined for its circumstances is met in them, and only there: on its map, with its start (`NET@MAP@START`); it gets its share of the time all the same |
+
+- **Nothing is placed by hand.** The round begins with random play of both, as in D208, until the situation is there (at most 8 s), then the bots take over; that play leans the right way (towards the water, towards each other, only one of the two dashes). Reached, by the test on 48 matches each: empty hand, far, at a wall 97% and more; water 82 to 88%; near 75%; clash and stuns 54 to 61%. Otherwise the round begins from wherever the random play got to.
+- **A gift counts for less in the league.** First try, our net against five members: RW_29, met with our net stunned at the start, took 46% of the time, for nobody wins much from there (our net against itself: 33%). The draw is (1 - win rate) squared, so the points that the start is worth (measured when the bot joins) are now added to the win rate first: `NET@MAP@START@GIFT`.
+- Water within reach exists only on Rooms and Square before sudden death, so the four starts at the water are on those.
+- These rounds count in train/win (the plain random starts of D208 still don't), and `earlystop.py` never stops such a bot as "good" early, for the start may be a gift. With a second enemy it looks only at the rounds against our net.
+- **The pay (rows 102, 103, 104):** half of the bots take the pay of a bot of the league that came from a sweep (each parent equally often), every size times .7 to 1.4, two terms out, two new ones in. The other half is new: a third of it like Allen, the rest two plain terms, two with one situation, two with two, from the 1672 of `GRID2`, only what somebody does in a tenth of the rounds. Seeds up to 55 draw exactly what they drew before.
+- **What is still missing:** `tendency.py` looks at the new bots in ordinary rounds only, not in their own circumstances. A drawn term can be about something its map does not have (a lever).

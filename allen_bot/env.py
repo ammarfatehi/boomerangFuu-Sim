@@ -105,6 +105,7 @@ class AllenVecEnv:
         mid_press: float = 0.0,
         mid_temp_lag: float = 1.25,
         reverse: float = 0.0,
+        wild_when: str = "",  # D216: these rounds begin in this situation (wildstart.STARTS)
         wild_starts: float = 0.0,  # D208: share of the rounds that begin with random play of both (wildstart.py)
         memory: int = 0,
         recall_feats: bool = False,
@@ -139,6 +140,7 @@ class AllenVecEnv:
         const = json.dumps(self.const_dict)
         self.no_slash = bool(no_slash) or os.environ.get("ALLEN_NO_SLASH") == "1"  # throw-only specialist
         self.arena_infos = [build_map_info(json.loads(j), self.const_dict) for j in jsons]
+        self.arena_names = [json.loads(j).get("id", "") for j in jsons]; self.setup = np.full(num_envs, "", dtype="<U10"); self.seed216 = seed; self.wild = None  # D216: how the enemy of this round wants it to begin
         self.arena_walls = [ArenaWalls.from_map_info(mi) for mi in self.arena_infos]
         self.arena_centers = np.asarray([mi["center"] for mi in self.arena_infos], dtype=np.float32)
         self.arena_meta = build_arena_meta(self.arena_infos, self.arena_wh)
@@ -355,12 +357,16 @@ class AllenVecEnv:
                 raise ValueError("reverse and mid_starts both choose where a round starts: use one")
             from allen_bot.reverse import ReverseStarts
             self.mid = ReverseStarts(self, reverse, seed=seed)
-        self.wild = self._wild_acts = None
+        self.wild = self._wild_acts = None; self.built = True
         if wild_starts > 0:
             if self.mid is not None:
                 raise ValueError("wild_starts, reverse and mid_starts all choose how a round starts: use one")
             from allen_bot.wildstart import WildStarts
-            self.wild = WildStarts(self, wild_starts, seed=seed)
+            self.wild = WildStarts(self, wild_starts, seed=seed, when=wild_when)
+        elif wild_when:
+            raise ValueError("wild_when needs wild_starts")
+        elif (self.setup != "").any():
+            self._own_wild()
 
     # ------------------------------------------------------------------
     def _draw_opponents(self, e: int) -> None:
@@ -382,6 +388,31 @@ class AllenVecEnv:
         acts[e, s] = h[(self._late_t - self.opp_delay[e, s]) % len(h), e, s]
         return acts
 
+    def _sample(self, e: int) -> int:
+        """D216: a member of the pool for the map this round is on; one that plays on some maps only gets its share of the time there."""
+        W = [getattr(x, "where", None) for x in getattr(self.pool, "nets", [])]
+        if not any(w and w[0] for w in W):
+            return self.pool.sample_index()
+        here = self.arena_names[int(self.get_arena_indices()[e])]; n = len(self.arena_names)
+        fit = np.array([1.0 if not w or not w[0] else n / len(w[0]) if here in w[0] else 0.0 for w in W])
+        return self.pool.sample_index(fit if fit.any() else None)
+
+    def _own_setup(self, e: int, member) -> None:
+        """D216: this enemy is met in its own circumstances: the round begins the way it was trained for."""
+        w = getattr(member, "where", None); self.setup[e] = w[1] if w and w[1] else ""
+        if not getattr(self, "built", False):
+            return
+        if self.setup[e] and self.wild is None:
+            self._own_wild()
+        elif self.wild is not None and any(getattr(x, "where", None) for x in self.pool.nets):
+            self.wild.draw([e])
+
+    def _own_wild(self) -> None:
+        if self.mid is not None:
+            raise ValueError("enemies with their own start do not go with reverse or mid_starts")
+        from allen_bot.wildstart import WildStarts
+        self.wild = WildStarts(self, 0.0, seed=self.seed216)
+
     def _draw_members(self, e: int) -> None:
         use_pool = self.pool is not None and len(self.pool) > 0
         if use_pool:
@@ -399,9 +430,10 @@ class AllenVecEnv:
                 forced = next((i for i, x in enumerate(_fn) if getattr(x, "kind", None) == self.force_kind), -1)
             self.is_snap[e, s] = use_pool and (forced >= 0 or self.rng.random() < self.snapshot_prob)
             if self.is_snap[e, s]:
-                k = forced if forced >= 0 else self.pool.sample_index()
+                k = forced if forced >= 0 else self._sample(e)
                 _nets = getattr(self.pool, "nets", None)
                 m = _nets[k] if _nets is not None and 0 <= k < len(_nets) else None
+                self._own_setup(e, m)
                 if getattr(m, "kind", None) in ("mick", "juker") or str(getattr(m, "kind", "")).startswith(("commit_", "f_", "r_")):  # D69 scripted seat (mick_pool.SCRIPT_KINDS)
                     if self.mick is None:
                         from allen_bot.mick_pool import MickDriver
@@ -853,7 +885,7 @@ class AllenVecEnv:
             for e in np.nonzero(fin)[0]:
                 mid_kind = self.mid.finished(int(e), winner[e] in range(L), self.ep_kills[e].sum() > 0) if self.mid is not None else None
                 if self.wild is not None and self.wild.on[e]:
-                    mid_kind = "wild" if not wild[e] else "wild_early"  # early: over before the handover
+                    mid_kind = "wild_early" if wild is not None and wild[e] else None if self.setup[e] or self.wild.when else "wild"  # early: over before the handover. An enemy's own setup (D216) counts like any round: that is how good we are against it
                 opp_ids = [int(self.snap_idx[e, _s] if self.is_snap[e, _s] else self.script_idx[e, _s]) for _s in self.opp_seats]
                 if self.pool is not None and hasattr(self.pool, "note_ticks"):  # D93
                     for _k in opp_ids:
