@@ -3934,7 +3934,7 @@ are unchanged (PC K2 AL TH LP OC, Mac K2 LP OC). Tests: `test_quickexam.py`, `te
 
 **Found on the way: the league's duels have another round end than the tournament.** PC_s6 against CR_A1, 432 rounds: `leagueloop.matches` 46% won, 2% draws; the harness 30% won, 27% draws. 91 of those 118 draws are
 both dying in sudden death. Training and the league end a round once no enemy disc is in the air (`round_end_early`, D86) and count the last one standing as the winner; in the tournament it has to live another 1.45 s.
-With the round over at the first death quickexam gives 53%. So a duel between our nets counts it as a win when the other one dies a moment earlier in sudden death. Not changed here.
+With the round over at the first death quickexam gives 53%. So a duel between our nets counts it as a win when the other one dies a moment earlier in sudden death. The league plays rounds out since D220: the same pair, 432 rounds, now 25% won and 27% draws there (quickexam 30% ±4 and 27%).
 
 ## D209 (2026-12-28): how to tell two playstyles apart (Allen: KL divergence, "or is it better to just like play it against, you know, some control bots" and count what it does?)
 **Counting against control bots. KL over all moves is misleading, over the kinds of move it is a fair second check.** `playstyle.py`, eight nets, controls Mick, Juker, aimbot and TH_s4, two seeds of 400 s each, 12,800 shared situations for the KL (as Jensen-Shannon, in bits: symmetric and never infinite).
