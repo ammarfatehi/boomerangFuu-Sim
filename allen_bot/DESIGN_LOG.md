@@ -3640,3 +3640,28 @@ Exam (480 matches against each of the three, averaged net):
 - **Two steps: out,** behind in 3 of 3 (-.056). **Hold passes its own bar** over two steps (+.038, ahead in 3 of 3), but it only wins back part of what the two steps cost: TH is behind K2 in 2 of 3 (-.018). Not taken into the recipe.
 - Not tested: hold on the plain menu (K2 + `--hold`), without two steps. D168 had .628 against .616 for it on the older recipe: small, and it may add up.
 - K2's mean, **.699,** is the number AL and LP have to beat by .02. AL with .674 on seed 6 needs .742 on average on seeds 4 and 5.
+
+## D197 and D199, seed 5 (2026-12-28): aim fix out, loss practice behind in its first pair
+Exam (480 matches against each of the three, averaged net):
+| 20M, seed 5 | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| K2, the recipe | .87 | .72 | .53 | **.709** |
+| AL, + aim fix | .89 | .70 | .46 | .684 |
+| LP, + loss practice | .88 | .71 | .50 | .695 |
+- **AL is out by its bar:** behind on seeds 6 (-.050) and 5 (-.025), so it cannot be ahead in 2 of 3. AL_s4 was nearly done and only completes the table. It learns faster up to 6M and ends no higher.
+- **LP** (-.014) is open: it needs .731 on average on seeds 6 and 4, and has to be ahead in both. One pair is inside the noise (.048).
+
+**Recall check (row 80)**, moments in which Self-play A calls its disc back, final nets, two seeds of rounds each:
+| | he dies | we die | we dash in | he dies / we die when we dash in |
+|---|---|---|---|---|
+| K2_s5 | 16% | 15% | 44% | 36% / 14% |
+| AL_s5 | 13% | 17% | 55% | 22% / 26% |
+| LP_s5 | 17% | 19% | 67% | 22% / 26% |
+- K2_s5 is the first net inside the bar of row 80 (he more than 11%, we less than 16%), narrowly. A slash within 2.75 of him while he recalls kills in 89 to 96% for all three.
+- The two that dash in more often die more often for it. That fits D203 (dashing in is what costs), but it is a comparison of three nets, not a test.
+
+## D205 (2026-12-28): a practice bot that punishes our dash (`pnq.sh`; rows 78, 82)
+CB of D157 again (a disc kill on a stunned enemy pays 1 more, a slash kill .5 less), now on today's recipe (LSTM, right inputs, stick lock), 4.5M more against K2_s4, K2_s5, TH_s4 and LP_s5, on the Mac.
+- **PA** goes on from AL_s5 with `--aim-lock` (it can aim after a dash), **PK** from K2_s5 without. The aim fix is out for our own bot; whether it makes a better thrower is another question.
+- **Known risk:** two trained stand-ins (CB, RB) failed already, and preflight fails LP_s5 as an opponent (0 throws, 48 dashes a minute, almost no round ends): our nets facing each other mostly crash. Run with `PF=warn` for that reason.
+- **Bar, before any result** (`dashcost.py`): "properly" wins .10 more rounds than own play against it. Pass: it goes into practice with the situations of row 82, 20M with and without. Fail for both: no third pay scheme (D157), and row 78 needs another idea.
