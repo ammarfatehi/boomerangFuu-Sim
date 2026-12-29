@@ -4317,7 +4317,8 @@ Questions and bars: (1) at least 5 of 30 join (round 2: 2). (2) Do they fight di
 Round 3 was stopped after 5 of 30 at 10:10 (Mac time), when Allen changed the plan (D226). None had passed 48% in training: 86 at 2M .00, 87 .48, 88, 101 and 102 stopped as bad.
 
 ## D225 (2026-12-29): do our nets know the practice scripts by heart? A little
-`scriptvar.py`, RC_1 and RC_2, 144 rounds a cell. Juker keeps 8.4 from us; at 7.0 and 9.8 we win 79 and 81% (as he is 82), at 5.5 and 11.2 72 and 71%. Mick with seven other numbers: always 98 to 99%, so nothing is to be learnt from him any more, and he has 22% of the time. Built, not yet run: opponent "jukers" (another distance from 5 to 12 every round) for a test in Mick's place.
+`scriptvar.py`, RC_1 and RC_2, 144 rounds a cell. Juker keeps 8.4 from us; at 7.0 and 9.8 we win 79 and 81% (as he is 82), at 5.5 and 11.2 72 and 71%. Mick with seven other numbers: always 98 to 99%, so nothing is to be learnt from him any more, and he has 22% of the time. Built: opponent "jukers" (another distance from 5 to 12 every round).
+**Test, bars before the result:** PC_s55 goes on for 8M with "jukers" in Mick's place, nothing else changed (JK_1, JK_2; same seeds as the controls RC_1, RC_2: exam 67.6, 68.1). In: exam (seed 9900000) 3 points or more above the controls on average and both ahead. Out: below them on average. Also told: does he still beat Mick (97 or more; else some of Mick has to stay) and Juker at 5.5 and 11.2 (72 before).
 
 ## D226 (2026-12-29): meta bots from scratch, with and without our main bot (Allen, rows 117 and 118)
 **Why:** the meta bots of D210 to D224 all start from our own weights, and D223 shows the price: whoever learns against them learns his relatives. D156 had bots from scratch, but eight of them against each other only, 10M steps, no scripts: most too weak.
