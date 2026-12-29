@@ -4159,3 +4159,11 @@ The practice bots put the league nets in the same order as the exam does, so the
 - **Round 2 started again 03:15** against KP_1, seeds 57 to 84, PC upwards, laptop downwards. RW_56 and RW_85, trained against LL_2 in the first try, play for a place too.
 - Bars for round 2, set now: (1) at least 5 bots join; (2) of those, at least a third win more by slashes than by discs (in round 1 the members were mostly throwers: to be counted with the same tool, for both rounds); (3) the net trained on the bigger league: practice not below 86, more members at 50 or more than KP_1 has, outside above KP_1's 47.
 **Built into the loop:** `leagueloop pool` gives the practice bots half of the time; `check` lets nobody become the main who lost more than 3 points against them, measured from the best main so far (else 3 points a round would add up); `loop.sh` averages 6M, 7M and the end (it took 8M and the end, which are the same net).
+
+## D219: what round 1's fifteen do (the report of D217, redone after the counting fix)
+15 bots against main0, 3929 rounds counted (`tendency look` and `wins`; laptop `~/src/bfu-mix/out/{look1,twins1}.txt`).
+- **Ten kinds, not fifteen:** four groups of two or three bots, six alone. 344 of 1263 tendencies differ between the bots by more than luck, five axes hold 80% of that.
+- **Nothing goes with winning by more than luck** among 15 bots: the best is +.53, and the best of 344 would reach .79 by luck in one of twenty tries. So no pay may be drawn from this table; it is for telling bots apart.
+- **The usual win:** both dash, clash, both are stunned, and the disc does it: thrown right after, or already out and called back so that it comes off a wall. Of the twelve commonest strings in the wins that the table does not explain, eleven hold a dash or a throw and nine a clash.
+- **Not covered by the table yet: a lever pulled in the last 1.5 s before the kill**, 7% of those wins against 3% (z 4.0), spread over 15 bots, most in RW_36. Whether the moving part kills or only opens the way is not known.
+- For our net this says where main0 lost: after a clash. That is what the league teaches, and slash duels are not in it (Ammar).
