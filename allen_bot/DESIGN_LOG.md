@@ -3665,3 +3665,40 @@ CB of D157 again (a disc kill on a stunned enemy pays 1 more, a slash kill .5 le
 - **PA** goes on from AL_s5 with `--aim-lock` (it can aim after a dash), **PK** from K2_s5 without. The aim fix is out for our own bot; whether it makes a better thrower is another question.
 - **Known risk:** two trained stand-ins (CB, RB) failed already, and preflight fails LP_s5 as an opponent (0 throws, 48 dashes a minute, almost no round ends): our nets facing each other mostly crash. Run with `PF=warn` for that reason.
 - **Bar, before any result** (`dashcost.py`): "properly" wins .10 more rounds than own play against it. Pass: it goes into practice with the situations of row 82, 20M with and without. Fail for both: no third pay scheme (D157), and row 78 needs another idea.
+
+### D205, result: both practice bots punish our dash. Bar passed twice over
+`dashcost.py`, K2_s5 and K2_s6 (averaged nets) against each, 2 x 90 s; a moment: he has no disc, we hold ours and are free, 3 to 7 away:
+| against | we win | rounds with such a moment | own play (dashes in 99%) | "properly" | gain |
+|---|---|---|---|---|---|
+| **PA** (with aim fix) | 23% | 76% | 17% +- 4 (n 278) | **39% +- 5** (n 326) | **+.22** |
+| **PK** (without) | 29% | 89% | 16% +- 5 (n 203) | **42% +- 6** (n 240) | **+.26** |
+| *Self-play A (D203)* | | *75%* | *49%* | *66%* | *+.17* |
+| *old practice thrower* | | *44 to 48%* | *98%* | *92%* | *-.06* |
+- The first practice enemies against whom dashing in at an unarmed enemy is wrong. When we dash in we are stunned within a second in 100% of the moments, and he dies in 1 to 2%.
+- They do not call the disc back much (13% and 1% of the moments): no stand-in for that part of Self-play A.
+- **Warning:** they were made to beat our own nets. Practice against such specialists did not move the exam three times (D131 to D133). New here: the measured gain of doing it properly.
+
+## D206 (2026-12-28): practice with them (`puq.sh`)
+A finished 20M net goes on for 4.5M, **PU** with PA and PK in the pool (weight 2 each), **PC** without: same start, same seed. K2_s6 on the PC, K2_s5 on the Mac. Averages of 3M, 4M and the end, 960 rounds per exam bot, new rounds for none of them alone (same rounds for both).
+**Bar, before any result:** (1) PU ahead of PC in both seeds and by .02 on the mean -> 20M from scratch with them, three seeds, then the situations of row 82 on top. (2) It learned the point: own play against PA and PK in `dashcost.py` rises by .10 or more, and it dashes in less than 80% of the moments (99% now). (2) without (1): learned a cure for these two only, as in D131.
+
+## D197, root cause (2026-12-28; Allen: "Why am fix bad root cause it"): it is not bad, it does nothing for the end result. The gap was luck in the exam
+| exam mean | rounds every net was scored on: without / with | new rounds (SEED0 9900000): without / with |
+|---|---|---|
+| seed 4 | .665 / .695 | .665 / .667 |
+| seed 5 | .709 / .684 | .684 / .672 |
+| seed 6 | .724 / .674 | .664 / .655 |
+| **mean** | **.699 / .684** | **.671 / .665** |
+- AL ends -.015 and -.006 behind: nothing. Not in the recipe (it does not reach +.02), but "worse" was wrong. Seeds 5 and 6 together: -.038 on the first rounds, -.011 on the new ones.
+- **Swap test** (`aimroot.py`, seeds 5 and 6, about 1,390 rounds an arm, +- .023): without .689, with .698; without, but the fix-net decides while he cannot turn .692; with, but the other decides then .636.
+- **Why no gain:** the fix does its work (while he cannot turn, 67% of the slashes have the enemy within 2.75 and in front, 54% without) and it wins no more rounds: put into the other net, those decisions change nothing (.692 against .689). That net had learned to dash the way it wants to hit. The reverse swap loses .06: each net's dashes and slashes belong together.
+- **No bug found:** match bot and training give the same odds and the same open moves (AL_s5, AL_s6, K2_s5, 1,500 decisions each, largest gap 5e-5).
+
+**How far the exam can be trusted.** K2_s6: .724 on the first rounds, .664 on the second. Checked:
+- the computer: the same rounds on the Mac give .723. Not it.
+- rounds that are copies of each other, or alike starts: 148 to 156 of 160 differ, starts are mixed the same as with random seeds. Not it.
+- eight more sets of 160 rounds a bot: .642 to .700, SD between sets .021, by luck alone .020. **The exam is sound; K2_s6 is worth .677 (3,840 rounds) and .724 was a lucky draw.** Five of six nets score lower on the new rounds (mean -.024), so the recipe is worth about .67, not .70.
+- **Rule from here:** a difference under .03 is scored on the second set too before it is called (`SEED0=9900000 ckexam.sh`). Two steps (-.056, behind in 3 of 3) stands. Hold on top of it (-.018) and loss practice (below) are inside this doubt.
+
+## D199, seed 6 (2026-12-28): LP .667 against .724 on the first rounds
+Ammar .88, Chiraag .64, Self-play A .49. Behind in both pairs so far (seed 5: .695 against .709), so by its bar it cannot pass any more. As K2_s6 was lucky on those rounds, LP_s5, LP_s6 and LP_s4 are scored on the second set before row 37 is closed.
