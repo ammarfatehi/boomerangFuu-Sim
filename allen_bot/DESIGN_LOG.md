@@ -4475,3 +4475,9 @@ Read: SIPO (arXiv 2310.14509, own reading), Blade & Soul (1904.03821, own readin
 | SA_118 | 0/37/0, 92% | 0/22/3, 84% | 4/15/16, 24% | 3/15/18, 23% |
 Two of the three end as dashers that hardly slash; the league so far has only the ends. (15 to 142 finished rounds each, so the win rates are rough.)
 **Proposed, waits for Allen:** (1) the league with three ages of each meta bot; (2) new meta bots one after the other, paid for being where the earlier ones are not; (3) meta bots with one button blocked.
+
+## D231 (2026-12-29): the league with half-trained versions of the meta bots (D230, number 1)
+HA_1, HA_2 = NF_1, NF_2 (PC_s55, 8M, seeds 371 and 372, 80% practice) but the 20% go to SA_117, 118 and 119 at four ages each: 2M, 6M, 12M and finished, 12 bots, 1.7% of the time each.
+**Second difference to NF, needed:** the shares are fixed, not by loss rate; he beats the 2M versions at 80 to 92%, so the live weights would hardly play them. In NF the three had 9 to 13, 3 and 4 to 9% of the time, so the finished ones now get a quarter to a half of that.
+**Bars, before the runs** (exam seed 9900000, average of 6M, 7M and the end, average of two; NF 62.2, RC 67.7): it **helps** if the exam is 65.2 or more and he wins 50% or more against the ten others (NF 53.3, RC 49.4); **no help** under 63.7; between: two more seeds. If it only comes back to RC and wins no more against the ten others than RC (49.4), then the ages did no harm but taught nothing either.
+Queued after D229 (`ha.sh`, PC).
