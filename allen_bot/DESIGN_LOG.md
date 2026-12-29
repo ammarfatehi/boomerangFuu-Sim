@@ -3795,3 +3795,25 @@ Both sets together: Self-play A **+.135**, Chiraag -.07, Ammar -.04, mean +.009.
 - The two others were not used for it: seed 5, both sets, Ammar and Chiraag together .77 -> .71 (**-.055**). That is a shift of style towards one opponent, not a better bot.
 - Seeds 4 and 5 are not clean either: K2_s4 and K2_s5 were among the nets PA and PK trained against (PK even began as K2_s5). Seed 6 was not.
 **Stricter bar, set before seeds 6, 4 and 55 are in:** a full run needs the mean of Ammar and Chiraag no more than .01 below the control, over the seeds, on top of the bar above. A gain against Self-play A alone does not count.
+
+## Speed 2 (2026-12-28): under an hour (Allen: "do both. Build it, and then let's also get this down to sub 60")
+**Result:** 20M on the PC: 143 min this morning, 84 with what learns the same, **55 with `--overlap`**, which still has to show that it learns as well (OV against K2, seeds 4 to 6). Short timings (16 updates), beside another run and an exam; no full run yet.
+
+| per update, 6 workers, 384 matches | waiting for play + scoring | learning | 20M |
+|---|---|---|---|
+| PC, as it was (TS, TH and AL seed 6, medians of whole runs) | 1.8 to 2.0 s | .6 s | 143 min |
+| PC, Rust nets | 1.04 s | .51 s | 84 min |
+| PC, Rust nets and `--overlap` | .23 s | .81 s | **55 min** |
+| Mac as the 4th run at once, Rust nets | .60 s | 1.42 s | 107 min |
+| the same and `--overlap`, twice | .28 / .24 s | 1.02 / 1.17 s | 69 / 76 min |
+
+Real runs of the first speed step on the Mac (PC recipe, seeds 5 and 4): playing 62 -> 30 min per 20M. On the PC PC_s55 was no faster than before (148 min) because an exam (4 processes) and tests shared its 8 cores; in quiet minutes a rollout took .99 s, the old code's best was 1.52. **The PC is short of cores, not of graphics card:** what else runs decides.
+
+1. **The next run starts while the last one's gate and exam play** (`tsq.sh`, `puq.sh`): they go to the background at nice 15 to 19, one exam at a time. `ONEBYONE=1` = as before. Tested with stand-in commands on both machines. Saves less than the exam's 12 to 15 min on the PC, because the two share the cores.
+2. **Nets in Rust** (`allen_net.rs`, `fastnet.py`): torch needed 1.3 ms for an opponent's 4 rows, now .2; our 64 rows 9.9 -> 4.9 ms (PC). A whole decision 36 -> 26 ms (pairs, quieter PC). On the Mac only for up to 8 rows (above that Apple's library wins): 9.4 -> 9.1 ms, hardly anything.
+   Not the same last bits as torch: a logit differs by at most 1.5e-5, so the same seed gives another run of the same kind. Reason it is safe: the log-probs PPO uses were always worked out again on the graphics card, which rounds differently from the worker too. `ALLEN_FAST_NET=0` = torch, the old bits. The match bot and the exam's own bot are untouched.
+3. **`--overlap`** (off unless asked for; `KINDS=OV` in `tsq.sh`): the workers play the next rollout while the net learns from the last, so they play with weights one update old. PPO's ratios are taken against the net that played (a copy). The KL that steers the learning rate is measured from the net the update starts from: this recipe sits on its KL target all the time (.0107 for .01), so counting the older update too would have lowered the learning rate. Not with `--rewind` or `--own-router`.
+   Checked: the same play as one after the other with the same weights, bit for bit; the buffers being learned from are not written to; the scored net is the one that played (`test_overlap.py`). Same seed, same weights twice on the Mac. The first 14 updates of an OV run move like K2's (learning rate, KL, entropy, wins); clipping is more frequent (9% against 5 to 6%), as expected.
+
+**The test that decides:** OV_s4 to s6 against K2_s4 to s6 (.665, .709, .724, mean .699), same exam. K2's seeds spread by .03, so three seeds show a loss of about .05, not one of .02.
+**What limits now:** PC the CPU, Mac the graphics step (workers wait for it). There `--minibatch-size 2048` would be next, a change to learning too.
