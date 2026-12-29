@@ -3887,3 +3887,16 @@ RR_1 and RR_3 of the old random pay finish; the other six are replaced by the bo
 - Measured in those rounds: K2 attacked Allen and missed 61 times a minute, the other way round 10.
 - **Bars, set before the start:** a bot is kept with 55% or more against the frozen K2_s5 (a copy has 50%) and 5 or more in profile distance from it and from every bot kept. Fewer than 2 of 6 kept = the approach failed as built. Style of Allen found = dashes under a third of K2's and at least half of its slash kills within 0.6 s after an attack of the enemy.
 - Watch: rounds over 30 s on average after 1M = standing off, stop and say so.
+
+**D210, first start stopped at 2.5M (RW_1, RW_5): standing off, as feared.** Two copies of K2_s5 on the Mac, 2 x 24 matches of 50 s each:
+| our side | rounds a minute | median round | ours wins |
+|---|---|---|---|
+| as it is | 0.5 | 18.1 s (cut off by the 50 s: really longer) | 53% |
+| may not dash | **29.1** | 2.0 s | 1% |
+| may not dash or walk | 7.4 | 4.2 s | 6% |
+| always stands | 5.4 | 4.5 s | 1% |
+- **Root cause: both dash, so they dodge each other for ever.** Whoever stops dashing is attacked at once and first loses 99%. Allen's style (no dash, let him miss, slash) lies behind that valley, and training by wins alone never crosses it.
+- After 1M RW_1 and RW_5 still dashed 50 times a minute: the price (.036, .012) was small, and the cap ended it after 10 dashes.
+- More random starts alone do not cure it: 100% of the rounds instead of none give 1.2 instead of 0.5 rounds a minute.
+- **Change:** a dash that costs, costs .1 to .3, and prices on own moves have no cap. It still fades out by 70%, so the style has to win on its own at the end.
+- Go for the other four only if RW_1 (dash costs) and RW_3 (pushy, dash pays, random starts in 80%) fight at 1M: 3 rounds a minute or more against the frozen net.

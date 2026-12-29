@@ -96,6 +96,16 @@ def test_no_event_brings_more_than_the_cap_in_a_round():
     assert len(rounds) > 10 and max(tick) < 0.06 and -0.301 <= min(rounds) and max(rounds) <= 0.301 and max(np.abs(v).max() for v in env._paid.values()) <= 0.3 + 1e-6
 
 
+def test_a_price_on_dashes_has_no_cap():
+    from allen_bot import env as E
+    n = 8; env = _env("juker", n, bias={"dash": -0.2, "cap": 0.3}, **_kw()); real = E.AllenVecEnv._bias_pay; tot = np.zeros(n); worst = [0.0]
+    def pay(*a):
+        x = real(env, *a); tot[:] += x[:, 0]; worst[0] = min(worst[0], tot.min()); tot[a[-1]] = 0; return x
+    env._bias_pay = pay; m = np.zeros((n, 4), np.int64)
+    for t in range(300): m[:, 0] = 17 + t // 40 % 8; env.step(m.copy())
+    assert worst[0] < -0.35
+
+
 def test_the_random_pay_fades_out():
     pay = {}
     for scale in (1.0, 0.25, 0.0):

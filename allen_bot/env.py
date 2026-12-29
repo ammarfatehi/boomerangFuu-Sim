@@ -49,6 +49,7 @@ SLASH_CD_S = 0.66
 # back_kill (D157): per kill by our own disc on its way back to us; stun (D208): each time the enemy gets stunned, by whatever
 BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", "stun", *RATES, *ONCE, "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
+MOVES_THAT_COST = ("dash", "slash", "throw", "charge", "recall")  # a price on what a bot does itself has no cap: it can always do without
 
 
 def decode_actions(a: np.ndarray) -> np.ndarray:
@@ -578,7 +579,7 @@ class AllenVecEnv:
 
         def add(k, x) -> None:  # x: how much of it happened, never below 0
             x = np.broadcast_to(np.asarray(x, np.float32), out.shape) * b[k]
-            if "cap" in b:
+            if "cap" in b and not (b[k] < 0 and k in MOVES_THAT_COST):
                 paid = self._paid.setdefault(k, np.zeros_like(out)); x = np.sign(b[k]) * np.minimum(np.abs(x), np.maximum(b["cap"] - paid, 0.0)); paid += np.abs(x)
             out[:] += x * (self.shaping_scale if b.get("fade") else 1.0)
         killed = (stats[:, :L, 0] > 0) & live[:, None]
