@@ -18,7 +18,8 @@ X = os.environ.get("BFU_TRAIN", os.path.expanduser("~/src/bfu-train"))
 PRACTICE = ["mickbot", "juker", f"{X}/runs/xs/ns_s2/final.pt", f"{X}/runs/xs/hot_s1/final.pt", f"{X}/runs/xs/mid_s1/final.pt", f"{X}/ckpt/d73.pt", "aimbot:1.0"]
 FLOOR = 0.05
 EDGE_PTS = 10.0  # D216: this many points better than our own net does from the same start
-SHARE = 0.5  # D218: the practice bots keep half of the time together. With all by (1 - win rate)^2 fifteen members, all of our own family, took 84%, the practice bots got 11% and our net forgot them, and strangers with them
+SHARE = 0.8  # D218, D223: the practice bots keep this much of the time together (half of it for the league cost 6 points against the tournament bots, a fifth nothing). With all by (1 - win rate)^2 fifteen members, all of our own family, took 84%, the practice bots got 11% and our net forgot them, and strangers with them
+RECIPE = [2, 2, .5, .5, .5, 2, 2]  # D222: how they share it, as in the recipe; by (1 - win rate)^2 the three weak ones got a third of it
 HOLD = 3.0  # and a net that lost more points than this against them, compared with the best main so far, is no new main however well it does in the league
 FIRST = 2  # rounds per place: 24 places, 3 seeds = 144 rounds a pair
 DRAWS = {}  # (name, opponent) -> % of rounds in which both killed each other or died
@@ -140,7 +141,7 @@ if __name__ == "__main__":
     c, a = sys.argv[1], sys.argv[2:]
     if c == "start": save({"mains": [{"name": "main0", "net": keep_copy("main0", a[0]), "round": 0}], "members": []})
     elif c == "join": sys.exit(0 if join(int(a[0]), int(a[1]), dict(x.split("=") for x in a[2:])) else 9)
-    elif c == "pool": n, w = pool(load()); print(" ".join(n)); print("--pool-weights " + " ".join(map(str, w)) + f" --pool-keep {len(PRACTICE)} {SHARE}")
+    elif c == "pool": n, w = pool(load()); print(" ".join(n)); print("--pool-weights " + " ".join(map(str, w)) + f" --pool-keep {len(PRACTICE)} {SHARE} --pool-keep-as " + " ".join(map(str, RECIPE)))
     elif c == "main": print(load()["mains"][-1]["net"])
     elif c == "check": check(int(a[0]), int(a[1]), a[2])
     else: raise SystemExit(__doc__)

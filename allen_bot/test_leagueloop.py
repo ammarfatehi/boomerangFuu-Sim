@@ -50,7 +50,7 @@ def test_who_forgot_the_practice_bots_is_no_new_main(home, monkeypatch, practice
 def test_the_practice_bots_keep_their_share(home, capsys, monkeypatch):
     import runpy, sys
     monkeypatch.setenv("LEAGUE", str(ll.HOME)); monkeypatch.setattr(sys, "argv", ["leagueloop", "pool"]); runpy.run_module("allen_bot.leagueloop", run_name="__main__")
-    assert capsys.readouterr().out.strip().endswith(f"--pool-keep {len(ll.PRACTICE)} 0.5")
+    assert capsys.readouterr().out.strip().endswith(f"--pool-keep {len(ll.PRACTICE)} 0.8 --pool-keep-as 2 2 0.5 0.5 0.5 2 2") and len(ll.RECIPE) == len(ll.PRACTICE)
 
 
 def test_the_league_ends_a_round_as_the_tournament_does(monkeypatch):
