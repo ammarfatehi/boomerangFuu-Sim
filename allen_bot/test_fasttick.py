@@ -3,11 +3,15 @@ import numpy as np
 import pytest
 
 from allen_bot import fasttick
+from allen_bot.env import BIASES
+from allen_bot.situations import GRID2
 from allen_bot.test_fastinputs import ALL, EVENT, same
 
 pytestmark = pytest.mark.skipif(not fasttick.available(), reason="_sim_core built without AllenTick, or its exp is not numpy's here")
 BASE = dict(learner_seats=1, active_players=2, oob_feats=True, path_feats=True, grid_feats=True, recall_feats=True, menu=True, true_inputs=True)
 W = dict(win=1.0, kill=.7, death=-.3, unarmed_death=-.15, parry=.1, throw_cost=-.03, w_armed=.15, w_aim=.05, w_danger=.3)
+_R = np.random.default_rng(4)
+PAID = {k: float(v) for k, v in zip(_R.choice(GRID2, 160, replace=False).tolist() + ["kill", "sunk", "bank", "clash", "bounce", "lever", "crate"], np.round(_R.normal(0, .2, 167), 3))}
 CASES = {
     "duel": (EVENT, dict(seat_flip=.5, opp_mix=(1, 0, 0)), W),
     "simulator's bots": (ALL, dict(seat_flip=.5, opp_mix=(.3, .4, .3), spawn_jitter=2.0, vuln_death=-.2), dict(W, w_danger=.2)),
@@ -17,6 +21,9 @@ CASES = {
     "mid-round starts": (EVENT, dict(seat_flip=.5, mid_starts=.5, pool=("mickbot", "aimbot:1.0", "aimbot:1.0:recall")), W),
     "wild starts": (EVENT, dict(seat_flip=.5, wild_starts=.6, pool=("mickbot", "aimbot:0.6")), W),
     "own circumstances": (EVENT, dict(seat_flip=.5, wild_starts=.7, wild_when="his_empty", pool=("mickbot", "aimbot:0.6")), W),
+    "random pay": (ALL, dict(seat_flip=.5, wild_starts=.5, round_end_delay_s=1.45, bias=dict(PAID, grid=1, cap=.3, fade=1), pool=("mickbot", "aimbot:0.6")), W),
+    "pay for a style": (EVENT, dict(seat_flip=.5, bias={**{k: .1 for k in BIASES if k not in ("look", "cap", "fade")}, "dash": -.05, "cap": .4, "fade": 1}, pool=("juker", "aimbot:1.0")), W),
+    "pay for a style, four": (ALL, dict(active_players=4, learner_seats=2, opp_mix=(.6, .2, .2), bias=dict(combo=.2, back_kill=.3, stun=.1, near=.1, far=-.1, throw=-.02)), W),
     "older inputs": (EVENT, dict(seat_flip=.5, true_inputs=False, pool=("mickbot", "aimbot:1.0")), W),
     "no menu, no recall": (EVENT, dict(true_inputs=False, menu=False, recall_feats=False, opp_mix=(1, 0, 0)), W),
     "switched button": (EVENT, dict(menu=False, throw_toggle=True, true_inputs=False, pool=("mickbot", "aimbot:1.0")), W),
@@ -29,6 +36,10 @@ def state(env) -> dict:
     skip = {"_feat_obs", "opp_mix", "raw277", "oob_side"}  # the last two are there as _next too
     out = {k: v for k, v in vars(env).items() if isinstance(v, np.ndarray) and k not in skip}
     out.update({f"priv.{k}": v for k, v in vars(env.priv).items() if isinstance(v, np.ndarray)})
+    out.update({f"paid.{k}": v for k, v in env._paid.items()})
+    if env.events is not None:
+        out.update({f"events.{k}": v for k, v in vars(env.events).items() if isinstance(v, np.ndarray)})
+        out.update({f"since.{k}": v for k, v in getattr(env.events, "since", {}).items()})
     return out
 
 

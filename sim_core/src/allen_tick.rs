@@ -260,6 +260,8 @@ impl AllenTick {
             (Arr::<bool>::new(now, "ended", n, 1)?, Arr::<bool>::new(now, "mid_died", n, 1)?, Arr::<bool>::new(now, "mid_parry", n, 1)?, Arr::<bool>::new(now, "mid_kill", n, 1)?);
         let (died, gone) = (Arr::<bool>::new(now, "died", n, l)?, Arr::<bool>::new(now, "gone", n, l)?);
         let (reward, end_obs) = (Arr::<f32>::new(now, "sparse_r", n, l)?, Arr::<f32>::new(now, "end_obs", n, l * OBS)?);
+        // what a pay worked out in Python (env._bias_pay) wants to know about the tick
+        let told = if now.contains("stats")? { Some((Arr::<i32>::new(now, "stats", n, SEATS * STATS)?, Arr::<bool>::new(now, "up", n, SEATS)?)) } else { None };
         let (mut over, mut winners) = (vec![], vec![]);
         let mut last = vec![0f32; SEATS * RAW];
         for e in 0..n {
@@ -297,6 +299,13 @@ impl AllenTick {
                 up.swap(0, 1);
                 let (a, b) = stat.split_at_mut(STATS);
                 a.swap_with_slice(&mut b[..STATS]);
+            }
+            if let Some((all, ups)) = &told {
+                all.r(e).copy_from_slice(&stat);
+                ups.r(e).copy_from_slice(&up);
+                if !live {
+                    slot.extra = Default::default();
+                }
             }
             // what everybody sees now
             let raw = x.raw277.r(e);

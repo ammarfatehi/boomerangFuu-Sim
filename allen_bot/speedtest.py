@@ -20,7 +20,12 @@ from collections import defaultdict
 from pathlib import Path
 
 X = str(Path.home() / "src/bfu-train")
+_PRACTICE = ("--pool-ckpts past:nets/K2_s5.pt --pool-weights 1 --wild-starts 0.8 --shaping-anneal 0.7 --shaping-floor 0 "  # clipq.sh, rwq.sh: a copy of our best net against the frozen one
+             "--reward kill=1.0 win=0 death=-0.5 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0").split()
+PAYS = {"P0": "", "PC": "--bias look=.4 cap=.4 fade=1", "PR": "--bias throw_clash=.4 cap=.4 fade=1 grid=1",  # nothing, learned from clips (ALLEN_CLIP_REWARD), the hand-written rule
+        "PG": "--bias kill@wall@after_whiff=.3 whiff@back_wall=.2 closing@his_empty=.1 bounce@near=.15 slash@after_his=-.1 stun@edge=.2 cap=.3 fade=1 grid=1"}  # like a bot of the random-pay sweeps
 KINDS = {"K2": [], "AL": ["--aim-lock"], "TH": ["--two-step", "--hold"], "OC": ["--goals"],
+         **{k: [*_PRACTICE, *b.split()] for k, b in PAYS.items()},
          "LP": "--mid-starts 0.3 --mid-from-win 0.85 0.95 --mid-mix 1 0 0 --mid-lag 1 4 --mid-temp 2 --mid-temp-lag 4".split()}
 
 

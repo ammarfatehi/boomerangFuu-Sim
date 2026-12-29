@@ -12,6 +12,7 @@ from allen_bot.aimbot import MAX_CHARGE, MAX_SPEED, MIN_CHARGE, RAY_DIRS, TAP_SP
 from allen_bot.reward import RewardCfg
 
 _exp_ok: bool | None = None
+STATS = 15  # columns of get_tick_stats
 
 
 def available() -> bool:
@@ -31,7 +32,7 @@ def available() -> bool:
 
 def make(env):
     """-> the fast ticks of this AllenVecEnv, or None if it is set up in a way they don't know."""
-    if env.obs_version != 2 or env.raw277 is None or env.bias or env.bait_whiff or env.bait_punish or type(env.cfg) is not RewardCfg or not available():
+    if env.obs_version != 2 or env.raw277 is None or (env.bias and env.vuln_death) or env.bait_whiff or env.bait_punish or type(env.cfg) is not RewardCfg or not available():
         return None
     from allen_bot.seatflip import SeatFlip
     from bfu_sim._sim_core import VecSimCore
@@ -54,6 +55,12 @@ class FastTick:
 
     def tick(self, env, now: dict, acts, bots, look) -> tuple[list[int], list[int]]:
         """look (N, 6): whose rays somebody needs before the decision is over (None: all, at its end). -> (matches whose round is over, who won each)"""
+        if env.bias:  # for env._bias_pay, which sees obs, raw277 and oob_side as they are after this tick, with the rays of both players
+            if "stats" not in now:
+                now["stats"], now["up"] = np.zeros((env.N, 6, STATS), np.int32), np.zeros((env.N, 6), bool)
+            if look is not None:
+                look = look.copy()
+                look[:, :env.active_players] = True
         return self.core.tick(self.sim, vars(env), vars(env.priv), now, acts, bots, self.all if look is None else look, float(env.shaping_scale))
 
     def potential(self, obs, wh, cfg=None) -> np.ndarray:

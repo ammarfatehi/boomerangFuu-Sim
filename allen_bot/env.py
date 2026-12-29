@@ -48,7 +48,7 @@ SLASH_CD_S = 0.66
 # D156: pay per kill by disc / by slash, per parry, throw, dash, slash, and per second closer than BIAS_NEAR / further than BIAS_FAR;
 # combo (D157): per kill by disc of an enemy that was stunned when it hit;
 # back_kill (D157): per kill by our own disc on its way back to us; stun (D208): each time the enemy gets stunned, by whatever
-BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", "stun", *RATES, *ONCE, "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", "stun", *RATES, *ONCE, "look", "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
 MOVES_THAT_COST = OWN  # a price on what a bot does itself has no cap: it can always do without
 
@@ -162,6 +162,10 @@ class AllenVecEnv:
             raise ValueError(f"unknown bias {sorted(set(self.bias) - set(BIASES))}; there are {', '.join(BIASES)}")
         self.N, self.L = num_envs, learner_seats
         self._paid: dict[str, np.ndarray] = {}  # per kind of bias: what it brought in this round
+        self.look = None
+        if "look" in self.bias:  # pay learned from clips (clipreward.py)
+            from allen_bot.clipreward import ClipReward
+            self.look = ClipReward(os.environ["ALLEN_CLIP_REWARD"], num_envs)
         self.events = None
         if self.grid or set(self.bias) & {*RATES, *ONCE}:
             if learner_seats != 1 or self.active_players != 2:
@@ -671,6 +675,8 @@ class AllenVecEnv:
             for k, x in self.events.look(obs2, self.get_arena_indices(), b, (stats[:, 0, 0] > 0) | (stats[:, 0, 8] > 0)).items():
                 if k in b:
                     add(k, (ok & x)[:, None] * (DT if k in RATES else 1.0))
+        if self.look is not None:
+            add("look", self.look.tick(obs2, wh, killed[:, 0], live, fin, self.wild.left > 0 if self.wild is not None else np.zeros(self.N, bool))[:, None])
         self._new_round(fin)
         return out
 
@@ -907,7 +913,11 @@ class AllenVecEnv:
                 self.snap_act[:] = snap_seq[k]
             self._wild_k = k, ~ended
             acts, bt, look = self._buttons((a5 if seq is None else seq[k]) * ~ended[:, None, None], wh, held)
+            live, alive_now = ~ended, self.alive & ~ended[:, None]
             over = tick.tick(self, now, acts, bt, look if k + 1 < self.frame_skip else None)
+            if self.bias:  # the extra pay of a practice bot looks at every tick
+                fin = np.zeros(N, dtype=bool); fin[over[0]] = True; self._oob_side_next = self.oob_side
+                sparse_r += self._bias_pay(now["stats"], self.obs, now["up"], alive_now, live, wh, fin)
             _ep_ticks = np.asarray(self.vec.get_episode_ticks()) if over[0] else None
             for e, w in zip(*over):
                 fin_infos.append((e, self._round_over(e, w, int(_ep_ticks[e]), int(ai_start[e * L]), wild)))
