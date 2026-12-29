@@ -22,6 +22,11 @@ fi
 export PYTHONPATH="$ROOT" ALLEN_BIAS_DIR=1 ALLEN_RUST_BOTS="${ALLEN_RUST_BOTS:-1}" ALLEN_WORKER_THREADS=1 OMP_NUM_THREADS=2 RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-1}"  # one simulator thread per worker (was 16 on the PC): same rounds, 14% less CPU
 export ALLEN_ARENAS="${ARENAS:-rooms,maze,enclosed,square,temple,pinball}"
 D=runs/xs/$NAME; mkdir -p "$D"
+final_gate() {  # the finished net against the real match, always (D126); here it only reports. GATE_LATER=1: not in this call; GATE_ONLY=1: nothing else
+  [ "$PREFLIGHT" = off ] || { OMP_NUM_THREADS=1 python -m allen_bot.gate "$D/final.pt" mickbot --episodes 400 --procs 3 > "$D/gate.txt" 2> "$D/gate.err"
+    { grep '^GATE' "$D/gate.txt" || echo "GATE ERROR: no verdict, see gate.err"; } >> "$D/preflight.txt"; }
+}
+if [ "${GATE_ONLY:-0}" = 1 ]; then : "${PREFLIGHT:=stop}"; final_gate; exit 0; fi
 { echo "commit $(cat allen_bot/COMMIT 2>/dev/null || git rev-parse --short HEAD) dirty=$(git status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')"
   echo "host $(hostname) $(uname -sm)"; echo "arenas $ALLEN_ARENAS"; echo "pool $POOL $POOLW"; echo "fast paths $(python -W ignore -c 'from allen_bot import fastpath; print(fastpath.available())' 2>&1 | tail -1)"; date; } > "$D/manifest.txt"
 rm -f "$D/STOPPED.txt" "$D/preflight.txt"
@@ -46,8 +51,7 @@ wait $pid; rc=$?; echo "train rc=$rc"
 [ -f "$D/STOPPED.txt" ] && { echo "stopped by the preflight: $(cat "$D/STOPPED.txt")"; exit 3; }
 [ $rc -ne 0 ] && { tail -5 "$D/train.log"; exit $rc; }
 if [ "${SKIP_EVAL:-0}" = "1" ]; then  # the finished net against the real match, always (D126); here it only reports
-  [ "$PREFLIGHT" = off ] || { OMP_NUM_THREADS=1 python -m allen_bot.gate "$D/final.pt" mickbot --episodes 400 --procs 3 > "$D/gate.txt" 2> "$D/gate.err"
-    { grep '^GATE' "$D/gate.txt" || echo "GATE ERROR: no verdict, see gate.err"; } >> "$D/preflight.txt"; }
+  [ "${GATE_LATER:-0}" = 1 ] || final_gate
   exit 0
 fi
 export OMP_NUM_THREADS=1
