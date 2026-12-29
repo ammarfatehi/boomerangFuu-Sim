@@ -3905,6 +3905,9 @@ the clips, called 30 times a second; and beside it `refit`, which took 8 to 9 s 
 **A tool that switches the counting on after the env is made is heard now** (D217: `tendency` counted nothing). `ALLEN_FAST_TICK=0` is no longer needed for `tendency` or `clipscore`.
 **Same play, how checked:** digests K2 AL TH LP OC on the PC and K2 LP OC on the Mac unchanged; three paid bots (clips, rule, random pay), 20,480 decisions each, Rust off and on: identical; `test_fasttick.py` with 167
 random pay terms; the whole test suite on the Mac (what fails there, failed before: `test_round_start`, `test_manager`). `clipscore` gives bot A1 its 409 rounds and 33 of 278 kills of the first test again.
+**Learns the same:** the clip bot trained twice on the Mac from one seed, ticks and inputs in numpy and in Rust (98 updates, guesser left alone, `ALLEN_FAST_CLIP=0` in both): every weight of the two nets is identical.
+**The clip pay depends a lot on luck.** Kind A, 2M steps, share of kills by the trick on the same rounds (seeds 51 to 58): 12% and 25% with the old code, 46% and 0% with the new (seeds 1 and 2 each). The second one stands off
+like C (100 rounds instead of 400 to 650, 97 clashes a round). So one or two bots per kind do not tell A from B; at 5.5 min a bot more seeds are cheap now.
 **Tried, not taken:** more rounds per place in `leagueloop.duel`, so that fewer finished matches wait: 13% less time for the same rounds.
 
 ## D209 (2026-12-28): how to tell two playstyles apart (Allen: KL divergence, "or is it better to just like play it against, you know, some control bots" and count what it does?)

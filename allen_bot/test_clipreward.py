@@ -1,4 +1,6 @@
 """The pay learned from clips: what a round can bring, what counts as a fake, and that a new round begins empty."""
+import os
+
 import numpy as np
 import pytest
 
@@ -54,7 +56,11 @@ def test_rust_sees_the_same_clips_and_believes_the_same(tmp_path, monkeypatch):
         buf, age, best, wait = b.core.state(); assert buf.tobytes() == a.buf.tobytes() and age == a.age.tolist() and wait == a.wait.tolist(); np.testing.assert_allclose(best, a.best, atol=2e-5)
         seen["paid"] += (x > 0).sum(); seen["full"] += (a.best == 1).sum(); seen["kills"] += killed.sum(); seen["rounds"] += fin.sum(); return np.zeros((n, 1), np.float32)
     env._bias_pay = pay
+    first = a.P
     for t in range(500):
+        if t == 200:  # refit has learned something new: both have to go on with it, with what they had paid already
+            np.savez(tmp_path / "new.npz", **{**first, **{f"w{i}": rng.normal(0, .12, x.shape).astype(np.float32) for i, x in enumerate(w)}}); os.replace(tmp_path / "new.npz", tmp_path / "guesser.npz")
         new = rng.random(n) < .3; m[new, 0] = rng.integers(0, 53, new.sum()); env.step(m.copy())
         if t % 100 == 99: f, v = b.core.shown(a.buf); assert f.tobytes() == turned(a.buf)[0].reshape(n, -1).tobytes(); np.testing.assert_allclose(v, cr.worth(cr.guess(a.P, a.buf)), atol=2e-5)
+    assert a.seen == b.seen and (a.P["w0"] != first["w0"]).all()
     assert len(a.fakes) == len(b.fakes) > 5 and all((x == y).all() for x, y in zip(a.fakes, b.fakes)); print(seen, len(a.fakes)); assert min(seen.values()) > 5
