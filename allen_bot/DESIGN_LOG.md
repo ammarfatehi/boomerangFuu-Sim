@@ -4390,7 +4390,8 @@ NF_1, NF_2 (D227) fall to 60.4 and 64.0 in the exam, 62.2 on average, against 67
 - AF changes two things at once: more kinds of opponents, and less time on the three (4.4% instead of 20 to 21%). BF had its 20% on 16 others and kept the exam, so the 20% itself is not what costs.
 **Next, as fixed before:** two more seeds each, 373 and 374 (AF_3, AF_4, WF_3, WF_4). Same bars, on the average of four. If it is still between them: no more seeds, the number is the answer.
 
-**The big net with the plain recipe (WR_1, WR_2; laptop, scored on the PC):** exam 67.0, 68.5 = 67.75 (small net, RC: 67.7); practice 92.3 (91.8); the three 14.5 (10.8); the ten others 44.4 (49.4). **Four times the weights change nothing in the exam.** With the three in practice the big net falls too: 64.4 (two runs), 3.4 under WR; the small one 5.5 under RC. WF_3 and WF_4 are scored next.
+**The big net with the plain recipe (WR_1, WR_2; laptop, scored on the PC):** exam 67.0, 68.5 = 67.75 (small net, RC: 67.7); practice 92.3 (91.8); the three 14.5 (10.8); the ten others 44.4 (49.4). **Four times the weights change nothing in the exam.** With the three in practice the big net falls too: 64.4 (two runs), 3.4 under WR; the small one 5.5 under RC.
+**WF, all four runs:** exam 63.0, 65.8, 66.9, 64.2 = **65.0**, between the bars, so by the rule no more seeds: size may soften the loss (NF 62.2), it does not stop it (WR 67.75). Ammar 74, 73, 82, 65 (WR 85, 88). The three 51 (50.7 in NF). The ten others 54.4 (WR 44.4, NF 53.3, RC 49.4). **Not taken: the small net stays**, for the big one costs more and is level with the plain recipe.
 
 **Review before the start (Allen: "review carefully to look for mistakes since that will ruin our whole experiment"):**
 - Settings of RC, BF, NF, SA, SB from their `args.json`: only the opponents differ (and seed, pay where meant). Averages are the right three checkpoints. The random pay is gone by 14M in all, also in the run that was resumed.
