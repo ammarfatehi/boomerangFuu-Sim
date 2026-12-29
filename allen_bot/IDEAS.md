@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-29T20:00
+Read up to: 2026-12-29T20:12
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -133,3 +133,4 @@ Read up to: 2026-12-29T20:00
 | 120 | "instead of binary classify, we can use the probability as the reward, just square it. so the closer it gets, the exponentially stronger it follows?" (AURORA talk) | open | | the shape of the pay is chosen after the curve of row 122 is seen |
 | 121 | "if a technique requires a setup like A -> B -> C, maybe we divide up the clip temporally and recognize our setup step by step? that way, we can have more dense rewards for achieving a certain step" (AURORA talk) | open | | tried there: the whole trick is recognized, but the steps come out differently each time |
 | 122 | "the trick only works when we basically know the opponent is gonna dash into us. so it is dependent on the opponent too [...] will this progress meter technique work with this?" / "let's try it out" (AURORA talk) | open | | the chance meter: how likely a good player finishes the trick from here; being built there |
+| 123 | "could our network not be large enough? if it's forgetting some stuff to generalize?" | open | | known: D105 (a wider net was no better, old design), BG_s4 (8 times bigger, D176) stopped at 14M of 20M; NF_1 kept its practice bots (89.8 -> 89.1). Test: our best bot with a wider trunk that plays the same at the start, then the training of D227; if size is the limit, the exam falls less |
