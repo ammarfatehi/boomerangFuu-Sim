@@ -1,12 +1,13 @@
 """The learning step replayed from recordings (graphed.py) learns what the step job by job learns. Needs an NVIDIA card."""
 import copy
+import os
 
 import numpy as np
 import pytest
 import torch
 
 from allen_bot import foresee as Q
-from allen_bot.graphed import Steps, set_lr
+from allen_bot.graphed import Steps, fused, set_lr
 from allen_bot.lstm import Replay
 from allen_bot.menu import MENU_NVEC
 from allen_bot.policy import REC_W, TOTAL_FEAT_DIM_PATH, AllenPolicy, joint_logp_entropy
@@ -14,6 +15,7 @@ from allen_bot.privileged import PRIV_TOTAL_DIM
 from allen_bot.train_ppo import make_actor_opt, ppo_update
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs")
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # read when the card is first used; only then can it repeat itself
 T, B, W = 16, 48, 16
 
 
@@ -23,7 +25,7 @@ def play(seed, n, overlap, temp, recorded):
     torch.manual_seed(seed), np.random.seed(seed)
     g = np.random.default_rng(seed)
     p = AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, critic_priv_dim=PRIV_TOTAL_DIM, critic_grid="small", lstm=W, menu=True).cuda()
-    ao, co = make_actor_opt(p, 1e-3, 0.0), torch.optim.Adam(p.critic_parameters(), 1e-3, eps=1e-5)
+    ao, co = make_actor_opt(p, 1e-3, 0.0), torch.optim.Adam(p.critic_parameters(), 1e-3, eps=1e-5, **fused(p.critic_parameters()))
     rnn, steps, out, sizes = Replay(p, T, 2 * T, 0.05 if not temp else 0.0), None, [], set()
     if overlap:
         rnn.player = copy.deepcopy(p)
@@ -52,11 +54,15 @@ def flat(p):
 
 @pytest.mark.parametrize("overlap,temp", [(False, False), (True, False), (False, True)])
 def test_same_learning(overlap, temp):
-    """The card does not repeat its own last bits, and on made-up play that grows fast: so two runs of the old way are the measure."""
-    (old, _, a, _), (again, _, _, _), (new, _, b, steps) = (play(3, 4, overlap, temp, r) for r in (False, False, True))
-    moved = (flat(old) - flat(play(3, 0, overlap, temp, False)[0])).norm()
+    """The card is told to repeat its own last bits: left alone, two runs of the very same way are 1 to 6% apart after four updates of made-up play, and nothing small shows.
+    Recorded and job by job are then 2e-7 apart; a rate 1% off in the recording is 2e-3 or more."""
+    torch.use_deterministic_algorithms(True, warn_only=True)
+    try:
+        (old, _, a, _), (new, _, b, steps), (start, *_) = (play(3, n, overlap, temp, r) for n, r in ((4, False), (4, True), (0, False)))
+    finally:
+        torch.use_deterministic_algorithms(False)
     assert {k[0] for k, v in steps.done.items() if v is not None} == {"critic", "actor"}, "both are recorded"
-    assert (flat(old) - flat(new)).norm() < 2 * (flat(old) - flat(again)).norm() + 0.01 * moved
+    assert (flat(old) - flat(new)).norm() < 1e-4 * (flat(old) - flat(start)).norm()
     for x, y in zip(a, b):
         assert x["actor_epochs"] == y["actor_epochs"] and x["lr"] == pytest.approx(y["lr"])
         for k in ("pg_loss", "v_loss", "entropy", "approx_kl", "clipfrac", "explained_variance"):

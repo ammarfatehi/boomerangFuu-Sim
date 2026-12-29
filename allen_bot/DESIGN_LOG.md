@@ -4328,3 +4328,30 @@ Round 3 was stopped after 5 of 30 at 10:10 (Mac time), when Allen changed the pl
 2. Strangers: their style distance (`playstyle`) to PC_s55 is above the median distance among the 17 members.
 3. Row 118, "a strong opponent that simply crushes your meta development": yes if SA is 5 points or more below SB against the practice bots in 3 of 4 pairs, or if the four SA play more alike than the four SB (mean distance among them more than 20% smaller). No if neither. A gain if SA wins 5 points more against PC_s55 than SB.
 Who passes 1 and 2 joins; then our bot trains against them at 80/20 with BF as the control (exam 67.0, practice 90.3).
+
+## Speed 7 (2026-12-29): the league at full speed on the PC, and what the laptop can still give (Allen: "I would like to do this PC stuff", "curious to see how much faster it can be on the laptop too")
+Measured with M2_2's league (27 members, 24 of them nets), 384 matches, whole updates, old and new in turns, other jobs on the machine:
+| | before | now | 20M |
+|---|---|---|---|
+| PC, 6 workers | .79 / .76 s an update | .46 / .43 s | 41-43 -> 23-25 min |
+| PC, 6 workers, beside a whole training (SB_116) | 1.04 s | .57 s | 56 -> 31 min |
+| laptop beside four trainings, 4 workers | 2.58 s | 2.42 s | 140 -> 131 min |
+
+1. **The opponents' nets answer together** (`cardplay.Together`): nets of one shape are stacked and asked in one job for the card instead of 24: 11.3 -> 2.6 ms for 24 nets. Logits within .00011 of one by one in real play.
+   Their moves are drawn in one go too (`snapshot._all_at_once`), with the same dice. `ALLEN_CARD_TOGETHER=0`: one by one.
+2. **Workers take turns** (`cardplay.Cards`): from 4 workers on two groups, one plays while the other is answered. `ALLEN_CARD_GROUPS=1`: all at once.
+3. **The critic learns while the workers play** (`graphed.Later`): its steps are the same, in the same order, finished before anything is scored, saved or examined. Its numbers reach the log one update later,
+   in the right line. Laptop too. Not with `--overlap`. `ALLEN_CRITIC_LATER=0`: as before.
+4. **Scoring the rollout** is one recording; trunk outputs and logits are taken from the card where the net that played left them; late pay is summed in numpy.
+5. **Adam in one job** (`graphed.fused`): the same sums, other last digits (after 8 updates .017 apart where the weights moved 5.7). About 10% of the learning step on the PC, nothing on the laptop. `ALLEN_FUSED_ADAM=0`: as before.
+6. **Workers:** dice without torch's `Categorical` around them, inputs put side by side once; `pcsync.sh ... sim` builds for AVX2 (map picture 1.8 -> 1.2 ms, the rest a little).
+
+**Checks.** Digests of everything the workers hand over are the same (PC K2 AL TH LP OC with the AVX2 build, laptop K2 LP OC). Weights after 8 updates of learning are the same to the bit with 3 and 4 (PC `--exact`, laptop).
+Only 1 and 5 change last digits. One real run each way from M2_2 with its league: the first two updates give the same numbers to four digits, then they drift apart as two runs do; every line of the
+log is there, in order. No long training was compared for its exam. Tests: `test_cardplay.py` (together = one by one, move for move; the same rollouts), `test_graphed.py`.
+**Found on the way:** `test_same_learning` was blunt: two runs of the very same way are 2 to 4% apart after its four updates, and its limit was twice that. The card now repeats its own sums in that test: recorded and job by
+job are 2e-7 apart, a rate 1% off in the recording is 2e-3 or more, and the limit is 1e-4. `test_the_ported_defaults_are_still_the_defaults` fails in every training folder, because `pcsync.sh` puts the older Mick there on purpose; with the branch's own Mick it passes.
+
+**Where it stands (PC):** a worker needs about 21 ms a decision for 96 matches: 6 waiting for the card, 5.5 the game step, 5 the inputs, 2 the opponents. Learning is .12 of .45 s.
+**The laptop:** its graphics chip is the limit, not the workers: 1.5 of 2.4 s is learning. Half precision gives no dependable gain, MLX none, the LSTM on the processor is slower. Four trainings at once make 10,800 decisions/s together
+(20M every 31 min), one alone about 6,000: keep running several there.
