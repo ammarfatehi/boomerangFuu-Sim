@@ -194,9 +194,10 @@ class SnapshotPool:
         if len(self.nets) > self.max_size:
             self.nets.pop(1)  # keep the oldest as an anchor, drop the 2nd oldest
 
-    def enable_live(self, init_p: list[float] | None = None, window: float = 200.0, floor: float = 0.05) -> None:
+    def enable_live(self, init_p: list[float] | None = None, window: float = 200.0, floor: float = 0.05, keep=None) -> None:
         """D66: sampling weights follow the learner's CURRENT win rate vs each pool net (updated every game)."""
-        n = len(self.nets)
+        n = len(self.nets); self.keep = (int(keep[0]), float(keep[1])) if keep else None
+        assert self.keep is None or 0 < self.keep[0] < n and 0 < self.keep[1] < 1, "--pool-keep N SHARE: some of the pool, some of the time"
         self.live, self.live_window, self.live_floor = True, float(window), float(floor)
         self.p_win = list(init_p) if init_p is not None and len(init_p) == n else [0.5] * n
         self.n_games = [0] * n
@@ -227,7 +228,10 @@ class SnapshotPool:
         if any(getattr(n, "gift", 0) for n in self.nets):  # D216: losing from a start in which our net loses to itself too is no reason to play it more
             p = np.clip(p + [getattr(n, "gift", 0.0) for n in self.nets], 0.0, 1.0)
         exp = float(os.environ.get("ALLEN_PFSP_EXP", "2"))  # D76: 4 = sharper (AlphaStar-style hard PFSP)
-        return np.maximum(self.live_floor, (1.0 - p) ** exp)
+        w = np.maximum(self.live_floor, (1.0 - p) ** exp)
+        if self.keep:  # D218: the first k members keep their share of the time together, however many bots join behind them
+            k, s = self.keep; w = np.concatenate([w[:k] * s / w[:k].sum(), w[k:] * (1 - s) / w[k:].sum()])
+        return w
 
     def _draw(self, w: np.ndarray, fit: np.ndarray | None = None) -> int:
         """One member by weight; with `active`, only out of the few that play now. fit: D216, 0 for a member that does not play on this map"""

@@ -20,6 +20,17 @@ def test_live_pfsp():
     assert picks[1] > 0.7 and picks[0] < 0.06, picks
 
 
+def test_the_first_members_keep_their_share():
+    """D218: 7 practice bots had 11% of the time beside 15 bots of the league that beat us, and what they taught was forgotten."""
+    pool = SnapshotPool(nn.Linear(2, 2), "cpu", max_size=30, seed=0)
+    for _ in range(12):
+        pool.add_net(nn.Linear(2, 2))
+    p = [0.95, 0.9, 0.5] + [0.3] * 9; pool.enable_live(p, keep=(3, 0.5)); w = pool.live_weights()
+    assert abs(w[:3].sum() - 0.5) < 1e-9 and abs(w.sum() - 1) < 1e-9
+    assert np.allclose(w[:3] / w[2], np.array([0.05, 0.05, 0.25]) / 0.25) and np.allclose(w[3:], w[3])  # inside a group as before
+    pool.enable_live(p); assert pool.live_weights()[:3].sum() / pool.live_weights().sum() < 0.08
+
+
 def test_by_time_shares_time_not_rounds():
     length, want = [240.0, 1800.0, 480.0], np.array([4.0, 1.0, 1.0]) / 6
     for by_time in (False, True):
