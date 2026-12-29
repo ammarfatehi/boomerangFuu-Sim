@@ -4201,3 +4201,12 @@ Seeds 56 to 85, every match 144 whole rounds played out as in the tournament (D2
 - Bars, set now: (a) is the cause if CF is .04 or more above CT in the exam mean of both seeds. If not, (b) is next (CF without main0 = PC on tonight's code, which the AURORA session is training anyway).
 - This is diagnosis: the weights are the recipe's of D197, not fitted to the exam. For the league the choice is KF against KP on the outside bots and members (at most 3 below) plus practice.
 M2_1 and M2_2 (0.6M in) were stopped: they had the same even shares.
+
+### D220, the training test: playing rounds out changes nothing in the exam
+FE = KP with `--full-round-end`, seeds 371 and 372, all else the same; 480 rounds a bot on new rounds (seed 9900000, `quickexam` of the speed session), 1440 a net.
+| | exam mean | drawn |
+|---|---|---|
+| KP_1, KP_2 (ended early) | 63.8, 57.9 (60.9) | 6.5, 7.4 (6.9) |
+| FE_1, FE_2 (played out) | 59.8, 60.2 (60.0) | 7.6, 4.0 (5.8) |
+| main0, where they began | 62.2 | 3.9 |
+Bar missed (draws at most two thirds: 84%; the mean must not fall: -.009, inside the noise). So the early end was wrong for counting and harmless for learning. Likely why (ANALYSIS): dying right after a kill costs .15 of the 1 that the kill pays, too little to change how he fights. Training stays as it was (the early end saves dead time); the league counts played-out rounds.
