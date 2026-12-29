@@ -4245,3 +4245,17 @@ Why the half league costs so much against Ammar (KF, KP against CF, CT, NB on th
 PC_s55 against the others, played out: practice 89.8, main0 34.0, members 28.5, outside 33.6. So the best net against the tournament bots loses to our own family; it is another skill, not more of the same one.
 **M2_1, M2_2** (seeds 381 laptop, 382 PC): 20M from PC_s55, 80/20, league = 17 members and the three mains (`pool2.txt`). 20M x 20% is as many league steps (4M) as KF had. Question: is it the number of league steps that teaches the league, and does 80% practice keep the rest?
 Bars, set before the start, averaged net: exam at least .68; members at least 45 (KF 47.5); practice at least 86.8 (3 below PC_s55); outside at least 41.6 (8 above PC_s55). All four in both seeds: this is the recipe of the loop. Members and outside met but the exam not: the league itself is what costs, and more variety in it is next.
+
+### D223, the result at 8M: a fifth of the time for the league is free in the exam
+All averaged nets, exam on the same 1440 rounds; practice, members and outside with rounds played out.
+| start | league | nets | exam | practice | 15 members | 5 outside |
+|---|---|---|---|---|---|---|
+| PC_s55 | the start itself | | 71.6 | 89.8 | 28.5 | 33.6 |
+| PC_s55 | none (control) | RC_1, RC_2 | 67.6, 68.1 (67.9) | 91.5 (RC_1) | 25.7 (RC_1) | 31.2 (RC_1) |
+| PC_s55 | 20% | BF_1, BF_2 | 69.2, 64.7 (67.0) | 91.0, 89.6 | 35.5, 37.3 (36.4) | 37.5, 38.8 (38.2) |
+| main0 | main0 only | CF_1, CF_2 | 64.8, 67.1 (66.0) | 85.6, 91.7 | 25.7, 25.8 | 31.5, 31.2 |
+| main0 | 20% | QF_1, QF_2 | 63.6, 62.1 (62.8) | 91.0, 86.1 | 32.0, 37.1 (34.6) | 30.3, 43.2 (36.8) |
+| main0 | 50% | KF_1, KF_2 | 62.0, 57.3 (59.7) | 88.2, 83.0 | 47.0, 48.0 (47.5) | 43.8, 49.4 (46.6) |
+- **BF meets its bars**: .042 above QF, members no lower; against its control .009 lower in the exam (bar .03), +11 against members, +7 against outside bots.
+- **QF misses two of three bars by a little** (62.8 of 64; 34.6 of 35.8): 8M x 20% is too few league steps. M2 asks whether 20M x 20% is enough.
+- **8M more of the plain recipe gives nothing** (67.9 after, 71.6 before, .037 lower): the recipe is at its end near .68, and part of PC_s55's .716 is luck (its two exam sets gave .707 and .716, but it is the best of many nets).
