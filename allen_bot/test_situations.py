@@ -102,12 +102,12 @@ def test_all_at_once_is_the_same():
 
 
 def test_mixes_are_valid_and_the_env_takes_them():
-    seeds = range(GRID_FROM, 200); like = [s for s in seeds if temper(s) == "like Allen"]; used = set()
+    seeds = range(GRID_FROM, 56); like = [s for s in seeds if temper(s) == "like Allen"]; used = set()
     assert 0.3 < len(like) / len(seeds) < 0.36
     for s in seeds:
         base, b = draw(s); t = set(b) - {"cap", "fade", "grid"}; assert t <= set(GRID) and len(t) == 6 and base["kill"] > 0 >= base["death"]; used |= t
         assert b["grid"] == b["fade"] == 1 and (s in like) <= (b.get("dash", 0) < 0)
-    assert len(used) > 200
+    assert len(used) > 80
     o = options(26).split("--bias ")[1]; env = _env("mickbot", 4, bias={k: float(v) for k, v in (x.split("=") for x in o.split())}, **_kw()); m = np.zeros((4, 4), np.int64)
     for _ in range(40): env.step(m)
     assert set(env._paid) <= set(GRID) and env.grid
@@ -122,7 +122,7 @@ def test_a_throw_just_before_we_run_into_each_other():
         S = Situations(1, np.array([[20, 20]]), np.zeros((1, 2)), [ArenaWalls.from_map_info({"solid_walls": []})], start_s=0.0); n = np.zeros(4)
         for t in range(40):
             o = np.zeros((1, 2, 269), np.float32); log = np.zeros((1, 2, 10), bool); log[0, seat, LOG.index("throw")] = t == 10; log[0, 0, LOG.index("bounce")] = t == 12
-            if 10 + gap <= t < 30: o[0, 0, 11] = 1; o[0, 1, 11] = both
+            if 10 + gap <= t < 36: o[0, 0, 11] = 1; o[0, 1, 11] = both
             r = S.terms(o, np.zeros(1, int), ["clash", "throw_clash", "his_throw_clash", "bounce"], np.zeros(1, bool), np.zeros(1, bool), log=log); n += [r[k][0] for k in ("clash", "throw_clash", "his_throw_clash", "bounce")]
         return n.tolist()
     assert play(3) == [1, 1, 0, 1] and play(QUICK) == [1, 1, 0, 1] and play(0) == [1, 1, 0, 1] and play(QUICK + 1) == [1, 0, 0, 1] and play(3, seat=1) == [1, 0, 1, 1] and play(3, both=False) == [0, 0, 0, 1]

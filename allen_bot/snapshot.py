@@ -56,7 +56,20 @@ def pick_selves(n: int, slots: int) -> list[int]:
     return late + [int(round(x)) for x in np.linspace(0, max(0, n - 1 - new), slots - new)]
 
 
+def bare(ck: str) -> str:
+    """The file of a pool member: without "past:", "style:" and its circumstances."""
+    return ck.removeprefix("past:").removeprefix("style:").partition("@")[0]
+
+
+def where_of(ck: str) -> tuple[tuple[str, ...], str]:
+    """D216: NET@MAPS@START, "all" and "any" for no limit -> (maps, start), empty for no limit"""
+    maps, start = (ck.split("@") + ["", ""])[1:3]
+    return tuple(m for m in maps.split(",") if m and m != "all"), "" if start == "any" else start
+
+
 def pool_member(ck: str, **kw):
+    if "@" in ck:
+        net = pool_member(ck.partition("@")[0], **kw); net.where = where_of(ck); net.gift = float((ck.split("@") + ["0"] * 3)[3]) / 100; return net  # NET@MAPS@START@GIFT: points its start is worth
     if "obs_dim" in kw:  # the learner's memory (D91) and recall inputs (D119) are not part of its opponents' inputs
         kw["obs_dim"] = split_rec(split_memory(kw["obs_dim"])[0])[0]
     if ck.startswith("aimbot:"):
@@ -211,12 +224,18 @@ class SnapshotPool:
 
     def live_weights(self) -> np.ndarray:
         p = np.asarray(self.p_win, dtype=np.float64)
+        if any(getattr(n, "gift", 0) for n in self.nets):  # D216: losing from a start in which our net loses to itself too is no reason to play it more
+            p = np.clip(p + [getattr(n, "gift", 0.0) for n in self.nets], 0.0, 1.0)
         exp = float(os.environ.get("ALLEN_PFSP_EXP", "2"))  # D76: 4 = sharper (AlphaStar-style hard PFSP)
         return np.maximum(self.live_floor, (1.0 - p) ** exp)
 
-    def _draw(self, w: np.ndarray) -> int:
-        """One member by weight; with `active`, only out of the few that play now."""
+    def _draw(self, w: np.ndarray, fit: np.ndarray | None = None) -> int:
+        """One member by weight; with `active`, only out of the few that play now. fit: D216, 0 for a member that does not play on this map"""
         n = len(w)
+        if fit is not None:
+            if 0 < self.active < n:
+                raise ValueError("--pool-active does not go with members that have their own maps")
+            w = w * fit
         if 0 < self.active < n:
             if self._few is None or self._few_left <= 0:
                 self._few, self._few_left = self.rng.choice(n, size=self.active, replace=False, p=w / w.sum()), self.active_rounds
@@ -226,12 +245,12 @@ class SnapshotPool:
             w = few
         return int(self.rng.choice(n, p=self._per_round(w)))
 
-    def sample_index(self) -> int:
+    def sample_index(self, fit: np.ndarray | None = None) -> int:
         n = len(self.nets)
         if self.live and len(self.p_win) == n:
-            return self._draw(self.live_weights())
+            return self._draw(self.live_weights(), fit)
         if self.fixed_weights is not None and len(self.fixed_weights) == n:
-            return self._draw(np.asarray(self.fixed_weights, dtype=np.float64) + 1e-6)
+            return self._draw(np.asarray(self.fixed_weights, dtype=np.float64) + 1e-6, fit)
         w = np.arange(1, n + 1, dtype=np.float64) ** self.recency
         return int(self.rng.choice(n, p=w / w.sum()))
 

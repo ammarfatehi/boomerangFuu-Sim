@@ -16,6 +16,7 @@ CASES = {
     "pool, walking pay": (EVENT, dict(seat_flip=.5, round_end_delay_s=1.45, pool=("mickbot", "juker", "aimbot:1.0", "aimbot:1.0:recall", "aimbot:0.3")), dict(W, w_nav=.1)),
     "mid-round starts": (EVENT, dict(seat_flip=.5, mid_starts=.5, pool=("mickbot", "aimbot:1.0", "aimbot:1.0:recall")), W),
     "wild starts": (EVENT, dict(seat_flip=.5, wild_starts=.6, pool=("mickbot", "aimbot:0.6")), W),
+    "own circumstances": (EVENT, dict(seat_flip=.5, wild_starts=.7, wild_when="his_empty", pool=("mickbot", "aimbot:0.6")), W),
     "older inputs": (EVENT, dict(seat_flip=.5, true_inputs=False, pool=("mickbot", "aimbot:1.0")), W),
     "no menu, no recall": (EVENT, dict(true_inputs=False, menu=False, recall_feats=False, opp_mix=(1, 0, 0)), W),
     "switched button": (EVENT, dict(menu=False, throw_toggle=True, true_inputs=False, pool=("mickbot", "aimbot:1.0")), W),

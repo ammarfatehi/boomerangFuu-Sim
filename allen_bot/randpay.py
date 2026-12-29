@@ -4,12 +4,14 @@ D208 drew every sign on its own, from seven events. D210: eighteen events and th
 costs, walking up costs, the enemy's misses pay, a wall is home) come together by chance in 1 of 149 bots. The even ones stay free. Nothing brings more than CAP kills in a round (env.py),
 and all of it but kill and death fades out (--shaping-anneal, --shaping-floor 0): what is left at the end is winning (Allen: "its only goal is to have a higher win rate against the frozen version")."""
 import json
+import shlex
 import sys
 from pathlib import Path
 
 import numpy as np
 
-from allen_bot.situations import GRID, HE, ME, RATE, SPACE, TIME, WHAT
+from allen_bot.situations import GRID, GRID2, HE, ME, RATE, SPACE, TIME, WHAT, WHAT2, valid
+from allen_bot.wildstart import STARTS
 
 # event: (smallest, biggest) size of the pay; events.RATES and near and far per second
 S, L = (.02, .1), (.05, .3)
@@ -26,7 +28,18 @@ ALLEN = {"kill@after_his": 1, "slash@after_his": 1, "kill@wall": 1, "whiff@wall"
 FREE, EXTRA = 5, 2  # events of a free bot; of one with a temperament, on top of it
 
 
+# D216, sweeps of 30 from seed 56 on. Pay: the even seeds take that of a bot that beat us and change it a little, the odd ones draw anew from the bigger GRID2 (Allen: "I think the half and half style makes
+# sense"); a third of the odd ones is like Allen. Circumstances (Allen: "let's do the random circumstances"), dealt like cards so that every sweep has them all: the maps, how a round begins, who else it meets.
+NEW_FROM, SWEEP = 56, 30
+MAPS = ("rooms", "maze", "enclosed", "square", "temple", "pinball")
+MAP_DECK, START_DECK, ENEMY_DECK = [""] * 12 + list(MAPS) * 3, [""] * 8 + list(STARTS) * 2, [False] * 20 + [True] * 10
+WATER = ("rooms", "square")  # the only maps with water in reach before sudden death: a start at the water is on one of them
+OTHER = .25  # the share of its time against the second enemy, a practice bot or one of the league; the rest is our net, for that is whom it has to beat
+
+
 def temper(seed: int) -> str:
+    if seed >= NEW_FROM:
+        return "near" if seed % 2 == 0 else "like Allen" if seed % 3 == 2 else "grid"
     if seed >= GRID_FROM:
         return "like Allen" if seed % 3 == 2 else "grid"
     return DECK[seed // 2 % len(DECK)] if seed % 2 else "free"
@@ -52,6 +65,82 @@ def draw_grid(seed: int) -> tuple[dict, dict]:
     return base, {**{k: _size(r, k, v) for k, v in sign.items()}, "cap": round(CAP * base["kill"], 3), "fade": 1, "grid": 1}
 
 
+def setup(seed: int, others: list[str] = ()) -> dict:
+    """D216: the circumstances of a bot: {"maps": one map or "" for all, "start": how its rounds begin or "", "other": a second enemy or ""}"""
+    sweep, i = divmod(seed - NEW_FROM, SWEEP); r = np.random.default_rng(21700 + sweep); m, s, e = (r.permutation(SWEEP)[i] for _ in range(3)); r = np.random.default_rng(21800 + seed)
+    maps, start = MAP_DECK[m], START_DECK[s]
+    if start.endswith("edge") and maps not in WATER: maps = WATER[s % 2]
+    return {"maps": maps, "start": start, "other": str(r.choice(sorted(others))) if ENEMY_DECK[e] and others else ""}
+
+
+def new_terms(r, n1: int, n2: int, n3: int, have=()) -> dict:
+    """Random terms with none, one and two situations, half paying, half costing. Only what happens in a tenth of somebody's rounds, and every way to kill."""
+    seen = set(json.loads((Path(__file__).parent / "terms_seen2.json").read_text())); one = [g for g in GRID2 if "@" in g and (g in seen or g.startswith("kill@"))]; t = list(have)
+    pick = lambda xs: t.append(str(r.choice(sorted(set(xs) - set(t)))))
+    for _ in range(n1): pick([w for w in WHAT2 if w not in ("kill", "time") and w in seen])
+    for _ in range(n2): pick(one)
+    for _ in range(n3):  # two at once: both have to happen with this event
+        a = str(r.choice([g for g in one if sum(h.partition("@")[0] == g.partition("@")[0] for h in one) > 1])); w, _, x = a.partition("@"); pick([f"{a}@{y}" for v, _, y in (g.partition("@") for g in one) if v == w and y != x])
+    return {k: _size(r, k, int(r.choice((-1, 1)))) for k in t[len(have):]}
+
+
+def draw_new(seed: int, parents: dict[str, tuple[dict, dict]]) -> tuple[dict, dict, str]:
+    """-> (kill, death and walking pay, pay of the other events, name of the bot it comes from). parents: name -> (base, pay) of bots that beat us"""
+    r = np.random.default_rng(21600 + seed); t = temper(seed); clip = lambda v, lim: round(float(np.clip(v, *lim)), 2)
+    if t == "near" and parents:
+        names = sorted(parents); who = names[(seed // 2) % len(names)]; base, pay = parents[who]  # each of them equally often
+        base = {"kill": clip(base["kill"] * r.uniform(.8, 1.25), KILL), "death": -clip(-base["death"] * r.uniform(.8, 1.25), DEATH), "walk": base["walk"]}
+        pay = {k: round(v * float(r.uniform(.7, 1.4)), 3) for k, v in pay.items() if k not in ("cap", "fade", "grid")}
+        for k in r.choice(sorted(pay), min(2, len(pay) - 1), replace=False): del pay[str(k)]
+        pay.update(new_terms(r, *[(1, 1, 0), (0, 1, 1), (1, 0, 1)][int(r.integers(3))], have=pay))
+    elif t == "like Allen":
+        base, pay = draw_grid(seed); pay = {k: v for k, v in pay.items() if k not in ("cap", "fade", "grid")}; who = ""
+    else:
+        base = {"kill": round(float(r.uniform(*KILL)), 2), "death": -round(float(r.uniform(*DEATH)), 2), "walk": WALK * int(r.integers(-1, 2))}; pay, who = new_terms(r, 2, 2, 2), ""
+    assert all(valid(k) for k in pay), pay
+    return base, {**pay, "cap": round(CAP * base["kill"], 3), "fade": 1, "grid": 1}, who
+
+
+def winners() -> dict[str, tuple[dict, dict]]:
+    """Every bot of the league that a sweep made -> its pay (out/rw/NAME.json from seed 56 on). The events of seeds 1 to 25 have other names in the grid: "wall" paid for the time at a wall."""
+    from allen_bot import leagueloop as ll
+    out = {}
+    for m in ll.load()["members"] if (ll.HOME / "league.json").exists() else []:
+        k = m["name"].removeprefix("RW_")
+        if m["name"].startswith("RW_") and k.isdigit() :
+            f = Path("out/rw") / f"{m['name']}.json"; d = json.loads(f.read_text()) if f.exists() else None; base, pay = (d["base"], d["pay"]) if d else draw(int(k))
+            out[m["name"]] = base, {f"time@{x}" if x in SPACE else x: v for x, v in pay.items()}
+    return out
+
+
+def enemies() -> list[str]:
+    from allen_bot import leagueloop as ll
+    L = ll.load() if (ll.HOME / "league.json").exists() else {"mains": [], "members": []}
+    return ll.PRACTICE + ["past:" + m["net"] for m in L["mains"][:-1]] + [ll.spec(m) for m in L["members"]]
+
+
+def text(base: dict, b: dict) -> str:
+    s = f"--reward kill={base['kill']} win=0 death={base['death']} unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav={base['walk']}"
+    return s + " --bias " + " ".join(f"{k}={v}" for k, v in b.items())
+
+
+def shell(seed: int, main: str) -> str:
+    """What rwq.sh needs to know, as shell assignments. From seed 56 on the draw is also kept in out/rw/RW_n.json: it depends on who was in the league by then."""
+    if seed >= NEW_FROM:
+        f = Path("out/rw") / f"RW_{seed}.json"
+        if f.exists():
+            d = json.loads(f.read_text())
+        else:
+            base, pay, who = draw_new(seed, winners()); d = {"seed": seed, "temper": temper(seed) + (f" {who}" if who else ""), "base": base, "pay": pay, "setup": setup(seed, enemies())}
+            f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(d, indent=1))
+        o, t, c = text(d["base"], d["pay"]), d["temper"], d["setup"]; dash = d["pay"].get("dash", 0) < 0
+    else:
+        o, t, c = options(seed), temper(seed), {"maps": "", "start": "", "other": ""}; dash = " dash=-" in o
+    v = {"O": o, "T": t, "kind": "long" if dash else "normal", "steps": 6_000_000 if dash else 2_000_000, "share": 1.0 if c["start"] else .35 if dash else .8, "WHEN": c["start"], "GOOD": 2 if c["start"] else .65,
+         "MAPS": c["maps"] or ",".join(MAPS), "ENEMY": f"past:{main}" + (f" {c['other']}" if c["other"] else ""), "WEIGHTS": f"{1 - OTHER} {OTHER}" if c["other"] else "1"}
+    return "\n".join(f"{k}={shlex.quote(str(x))}" for k, x in v.items())
+
+
 def draw(seed: int) -> tuple[dict, dict]:
     """-> (kill, death and walking pay, pay of the other events)"""
     if seed >= GRID_FROM:
@@ -66,10 +155,8 @@ def draw(seed: int) -> tuple[dict, dict]:
 
 
 def options(seed: int) -> str:
-    base, b = draw(seed)
-    s = f"--reward kill={base['kill']} win=0 death={base['death']} unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav={base['walk']}"
-    return s + " --bias " + " ".join(f"{k}={v}" for k, v in b.items())
+    return text(*draw(seed))
 
 
 if __name__ == "__main__":
-    print(options(int(sys.argv[1])))
+    print(shell(int(sys.argv[2]), sys.argv[3]) if sys.argv[1] == "shell" else options(int(sys.argv[1])))

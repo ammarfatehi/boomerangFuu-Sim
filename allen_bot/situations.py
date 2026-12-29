@@ -33,7 +33,7 @@ GRID = (*WHAT, *(f"{a}@{b}" for a in WHAT for b in WHEN if (a, b) not in SAME))
 #   two at once  WHAT@WHEN@WHEN, so "I kill him at a wall within 2 s of his miss" is one term: kill@wall@after_whiff
 ONCE2 = (*ONCE, "punch", "his_punch", "disarmed", "his_disarmed", "lever", "his_lever", "crate", "sunk", "bounce", "clash", "throw_clash", "his_throw_clash", "bank")
 LAST = ("kill", "sunk", "bank")  # they end the round, so their situation is that of the tick before
-WHAT2 = (*ONCE2, *RATE); WHEN2 = (*WHEN, "out", "his_out", "shrink", *(f"after_{x}" for x in ONCE2 if x not in LAST)); RECENT, QUICK = 2.0, 6
+WHAT2 = (*ONCE2, *RATE); WHEN2 = (*WHEN, "out", "his_out", "shrink", *(f"after_{x}" for x in ONCE2 if x not in LAST)); RECENT, QUICK = 2.0, 20
 GRID2 = (*WHAT2, *(f"{a}@{b}" for a in WHAT2 for b in WHEN2 if (a, b) not in SAME))
 
 

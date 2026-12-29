@@ -61,7 +61,7 @@ def go(job):
                 T["clash"]=any(e["type"]=="clash" for e in now["events"]) or (T["hurt"] and T["stun"])
                 for i,k in ((s,"throw_clash"),(h,"his_throw_clash")):
                     if ev(now,"throw",i): sp[s,k]=t
-                    T[k]=T["clash"] and t-sp.get((s,k),-99)<=6
+                    T[k]=T["clash"] and t-sp.get((s,k),-99)<=20
                 T["lever"]=T["his_lever"]=None; anyl=any(x>y+1e-3 for x,y in zip(now.get("switch_cooldowns",[]),old.get("switch_cooldowns",[]))); T["lever or his_lever"]=anyl; R["lever or his_lever"]=np.maximum(R["lever"],R["his_lever"])
                 for k,v in T.items():
                     if v is None: continue

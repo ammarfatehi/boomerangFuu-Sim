@@ -2,6 +2,7 @@
 beat all of these, and then from there we just repeat it again".   The shell part is loop.sh; league/league.json holds {"mains": [...], "members": [...]}; nobody ever leaves.
   python -m allen_bot.leagueloop start NET.pt                    the original bot
   python -m allen_bot.leagueloop join PROCS ROUND NAME=NET.pt .. every bot plays the newest main; 60% over 100 rounds or more = it joins
+                                                                 (D216) or 60% in its own circumstances, out/rw/NAME.json; then our net meets it there
   python -m allen_bot.leagueloop pool                            POOL and weights for xs.sh: practice bots, all mains, all members
   python -m allen_bot.leagueloop check PROCS ROUND NEW.pt        new and old main against everybody in the league and against bots nobody trained against (OUTSIDE); the new one takes over if it does better in the league
 The exam (Ammar, Chiraag, Ian) is not in here: it is written down after a round and decides nothing (Allen)."""
@@ -16,6 +17,7 @@ BAR, ENOUGH, STEPS, SEEDS = 60.0, int(os.environ.get("LL_ENOUGH", 100)), int(os.
 X = os.environ.get("BFU_TRAIN", os.path.expanduser("~/src/bfu-train"))
 PRACTICE = ["mickbot", "juker", f"{X}/runs/xs/ns_s2/final.pt", f"{X}/runs/xs/hot_s1/final.pt", f"{X}/runs/xs/mid_s1/final.pt", f"{X}/ckpt/d73.pt", "aimbot:1.0"]
 FLOOR = 0.05
+EDGE_PTS = 10.0  # D216: this many points better than our own net does from the same start
 FIRST = 2  # rounds per place: 24 places, 3 seeds = 144 rounds a pair
 DRAWS = {}  # (name, opponent) -> % of rounds in which both killed each other or died
 
@@ -39,9 +41,20 @@ def joins(win: float, rounds: float) -> bool:
     return win >= BAR and rounds >= ENOUGH
 
 
+def spec(m: dict) -> str:
+    """A member as an enemy; one that only beats us in its own circumstances is met in them (snapshot.where_of)."""
+    return "past:" + m["net"] + (m.get("where") or "")
+
+
+def where(name: str) -> str:
+    """"@MAPS@START" of a bot of a sweep, "" when it has no circumstances of its own"""
+    f = Path("out/rw") / f"{name}.json"; c = json.loads(f.read_text())["setup"] if f.exists() else {}
+    return f"@{c['maps'] or 'all'}@{c['start'] or 'any'}" if c.get("maps") or c.get("start") else ""
+
+
 def pool(L: dict) -> tuple[list[str], list[float]]:
     """Who is played how much: (1 - win rate)^2, measured on while training (--pool-live), so whoever beats us most is played most and nobody less than the floor. These are only the first guesses."""
-    names = PRACTICE + ["past:" + m["net"] for m in L["mains"]] + ["past:" + m["net"] for m in L["members"]]
+    names = PRACTICE + ["past:" + m["net"] for m in L["mains"]] + [spec(m) for m in L["members"]]
     first = [.75] * len(PRACTICE) + [.5] * len(L["mains"]) + [1 - m["win"] / 100 for m in L["members"]]
     return names, [round(max(FLOOR, (1 - p) ** 2), 4) for p in first]
 
@@ -54,12 +67,19 @@ def duel(job):
     import torch
     from allen_bot.lstm import Runner
     from allen_bot.preflight import _duel
+    from allen_bot.snapshot import where_of
+    maps, before = where_of(opp)[0], os.environ.get("ALLEN_ARENAS")
+    if maps: os.environ["ALLEN_ARENAS"] = ",".join(maps)  # this process plays other pairs after this one
     torch.set_num_threads(1); torch.manual_seed(seed); torch.distributions.Distribution.set_default_validate_args(False); N = 24
-    env, p = _duel(net, opp, N, seed); run = Runner(p, N); n = np.zeros(N, int); w = d = 0
+    try: env, p = _duel(net, opp, N, seed)
+    finally:
+        if before is not None: os.environ["ALLEN_ARENAS"] = before
+    run = Runner(p, N); n = np.zeros(N, int); w = d = 0
     with torch.no_grad():
         for _ in range(STEPS):
             env.step(np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in run.logits(torch.from_numpy(np.array(env.learner_obs())))], -1)); run.reset(env.ended)
             for x in env.pop_infos():
+                if x.get("mid") == "wild_early": continue  # over before the random play of its start was
                 if n[x["env"]] < FIRST: n[x["env"]] += 1; w += x["win"] > 0; d += x["draw"] > 0
             if (n >= FIRST).all(): break
     return name, opp, int(w), int(d), int(n.sum())
@@ -77,10 +97,18 @@ def matches(procs: int, pairs: list[tuple[str, str, str]]) -> dict[tuple[str, st
 
 def join(procs: int, rnd: int, nets: dict[str, str]) -> int:
     L = load(); main = L["mains"][-1]; have = {m["name"] for m in L["members"]}; nets = {n: f for n, f in nets.items() if n not in have}
-    M = matches(procs, [(n, f, "past:" + main["net"]) for n, f in nets.items()]); new = 0
+    # D216, "beats ours overall or just in its own circumstances": there it is our net that plays, against the bot in its circumstances. Some starts are a gift (the enemy is stunned), so our own net gets the same start too
+    W = {n: where(n) for n in nets}; me, mine = main["name"], "past:" + main["net"]; starts = sorted({w for w in W.values() if w and not w.endswith("@any")})
+    M = matches(procs, [(n, f, mine) for n, f in nets.items()] + [(me, main["net"], f"past:{f}{W[n]}") for n, f in nets.items() if W[n]] + [(me, main["net"], mine + w) for w in starts]); new = 0
+    his = lambda o: (100 - M[me, o][0] - DRAWS.get((me, o), 0), M[me, o][1])
     for n, f in nets.items():
-        w, t = M[n, "past:" + main["net"]]; ok = joins(w, t); new += ok; print(f"{'JOINS' if ok else '     '} {n:9s} beats {main['name']} in {w:5.1f}% of {t:.0f} rounds, {DRAWS.get((n, 'past:' + main['net']), 0):.0f}% drawn", flush=True)
-        if ok: L["members"].append({"name": n, "net": keep_copy(n, f), "round": rnd, "win": round(w, 1), "against": main["name"]})
+        w, t = M[n, mine]; ok = joins(w, t); at, gift = "", 0.0
+        if W[n]:
+            v, k = his(f"past:{f}{W[n]}"); ours = his(mine + W[n])[0] if W[n] in starts else 50.0; there = joins(v, k) and v >= ours + EDGE_PTS
+            print(f"      {n:9s} in its own circumstances {W[n]}: {v:5.1f}% of {k:.0f} rounds (our own net from the same start {ours:.1f}%){'  BEATS US THERE' if there else ''}")
+            if there and not ok: w, t, at, ok, gift = v, k, W[n], True, round(ours - 50, 1)
+        new += ok; print(f"{'JOINS' if ok else '     '} {n:9s} beats {main['name']} in {w:5.1f}% of {t:.0f} rounds, {DRAWS.get((n, 'past:' + main['net']), 0):.0f}% drawn", flush=True)
+        if ok: L["members"].append({"name": n, "net": keep_copy(n, f), "round": rnd, "win": round(w, 1), "against": main["name"], "where": at + (f"@{gift}" if at and gift else "")})
     save(L); print(f"round {rnd}: {new} new, {len(L['members'])} members, {len(L['mains'])} mains"); return new
 
 
@@ -90,7 +118,7 @@ def takes_over(new: list[float], old: list[float]) -> bool:
 
 def check(procs: int, rnd: int, net: str) -> None:
     L = load(); old = L["mains"][-1]; name = f"main{rnd}"; groups = [("practice", [(Path(p).parent.name if p.endswith("final.pt") else Path(p).stem, p) for p in PRACTICE]),
-        ("mains", [(m["name"], "past:" + m["net"]) for m in L["mains"]]), ("members", [(m["name"], "past:" + m["net"]) for m in L["members"]]),
+        ("mains", [(m["name"], "past:" + m["net"]) for m in L["mains"]]), ("members", [(m["name"], spec(m)) for m in L["members"]]),
         ("outside", [(n, "past:" + f) for n, f in (x.split("=") for x in os.environ.get("OUTSIDE", "").split())])]
     M = matches(procs, [(n, f, o) for n, f in ((name, net), (old["name"], old["net"])) for _, g in groups for _, o in g if not (n == old["name"] and o == "past:" + old["net"])]); M[old["name"], "past:" + old["net"]] = (50.0, 0)
     a, b = {}, {}
