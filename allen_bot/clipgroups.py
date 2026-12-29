@@ -26,10 +26,11 @@ def frame(obs, wh):
 def play(job):
     name, net, frozen, seed, steps = job
     import torch
+    from allen_bot.fastnet import attach_all
     from allen_bot.lstm import Runner
     from allen_bot.preflight import _duel
     torch.set_num_threads(1); torch.manual_seed(seed); torch.distributions.Distribution.set_default_validate_args(False)
-    env, p = _duel(net, "past:" + frozen, N, seed); run = Runner(p, N); buf = np.zeros((N, TICKS, len(CH)), np.float32); age = np.zeros(N, int); clips, arena, cause, rounds, wins = [], [], [], [0], [0]
+    env, p = _duel(net, "past:" + frozen, N, seed); attach_all(env, p); run = Runner(p, N); buf = np.zeros((N, TICKS, len(CH)), np.float32); age = np.zeros(N, int); clips, arena, cause, rounds, wins = [], [], [], [0], [0]
 
     def each_tick(stats, obs2, alive2, alive_now, live, wh, fin):
         a = env.get_arena_indices()
