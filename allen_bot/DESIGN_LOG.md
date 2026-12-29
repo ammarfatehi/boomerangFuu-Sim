@@ -4210,3 +4210,23 @@ FE = KP with `--full-round-end`, seeds 371 and 372, all else the same; 480 round
 | FE_1, FE_2 (played out) | 59.8, 60.2 (60.0) | 7.6, 4.0 (5.8) |
 | main0, where they began | 62.2 | 3.9 |
 Bar missed (draws at most two thirds: 84%; the mean must not fall: -.009, inside the noise). So the early end was wrong for counting and harmless for learning. Likely why (ANALYSIS): dying right after a kill costs .15 of the 1 that the kill pays, too little to change how he fights. Training stays as it was (the early end saves dead time); the league counts played-out rounds.
+
+### D222, the result: the practice shares were a cause, our own old bot as an enemy is not
+480 rounds a bot on new rounds (seed 9900000), 1440 a net, averaged nets, all 8M from main0 unless it says otherwise.
+| practice time | league | nets | exam mean | Ammar | Chiraag | Self-play A |
+|---|---|---|---|---|---|---|
+| even (live), 75% | main0 25% | CT_1, CT_2 | 62.0, 59.9 (60.9) | 78 | 61 | 43 |
+| recipe's 2 2 .5 .5 .5 2 2, 80% | main0 20% | CF_1, CF_2 | 64.8, 67.1 (66.0) | 82 | 64 | 51 |
+| recipe's, 100% | none | NB_1 (one seed) | 66.3 | 85 | 62 | 52 |
+| even, 50% | main0 + 15 | KP_1, KP_2 | 63.8, 57.9 (60.9) | 71 | 55 | 57 |
+| recipe's, 50% | main0 + 15 | KF_1, KF_2 | 62.0, 57.3 (59.7) | 68 | 56 | 55 |
+| | | main0, the start | 62.2 | 80 | 59 | 47 |
+- CF is .051 above CT, the bar was .04: the shares were a cause. The two seeds of a pair lie up to .06 apart, so .051 from two pairs is a lead with a size that is not exact.
+- main0 as an enemy costs nothing (CF 66.0, NB 66.3).
+- With half of the time in the league the shares inside practice do not help (KF 59.7, KP 60.9). That half costs about 6 points in the exam, nearly all against Ammar, who gets more draws too.
+- The old PC_s5 and PC_s6 (4.5M from K2_s5's end, code 4522577) have 69.5 and 68.1 on the same rounds, the same recipe on today's code NA_s5 65.3. The speed session looks into that; its rollouts are the same bit for bit on both.
+
+## D223 (2026-12-29): how much of the time may the league have?
+Exam mean by practice share so far: 11% .553 (three seeds), 50% .60, 80% with only main0 .66. The open point is 80% practice with all 15 members in the other 20%.
+QF_1, QF_2 = KF with `--pool-keep 7 0.8`, seeds 371 and 372, all else the same.
+Bars, set before the start: (1) exam mean of both seeds at least .64; (2) against the 15 members (rounds played out) at least 10 points above CF's mean; (3) practice at most 3 below CF's. All three: the next main trains at 80/20. Only (1) and (3): a fifth is too little to learn the league, then a longer run before a bigger share.
