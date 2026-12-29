@@ -3795,3 +3795,24 @@ Both sets together: Self-play A **+.135**, Chiraag -.07, Ammar -.04, mean +.009.
 - The two others were not used for it: seed 5, both sets, Ammar and Chiraag together .77 -> .71 (**-.055**). That is a shift of style towards one opponent, not a better bot.
 - Seeds 4 and 5 are not clean either: K2_s4 and K2_s5 were among the nets PA and PK trained against (PK even began as K2_s5). Seed 6 was not.
 **Stricter bar, set before seeds 6, 4 and 55 are in:** a full run needs the mean of Ammar and Chiraag no more than .01 below the control, over the seeds, on top of the bar above. A gain against Self-play A alone does not count.
+
+## D208: discover tricks instead of paying for them: random starts and random pay (Allen, 2026-12-28: "I'd rather explore and discover these behaviors"; "lets do both random starts and random rewards")
+**Asked for, in the words Allen said yes to** (no direct pay for "a boomerang kill on a stunned enemy", for our bot or for a practice bot):
+| | what | state |
+|---|---|---|
+| 1 | practice rounds start in random situations: "Boomerangs in the air or on the ground, players near or far, and sometimes someone already stunned" | built: `--wild-starts SHARE`, `wildstart.py` |
+| 2 | paid only as always, no pay for a trick | yes |
+| 3 | practice bots whose pay is random over simple events, no combinations | built: `randpay.py` (kill, dying, stun, parry, throw, dash, slash, near, far) |
+| 4 | about 8 of them, 4.5M each, random starts on; keep those that win often enough and get their kills in different ways | runs now (`rrq.sh`) |
+| 5 | use them as opponents for the main bot | after 4 |
+| 6 | use them as starting points: back to the normal pay and on, so a trick that wins stays | after 4 |
+
+**Random starts, how.** Nothing is placed by hand: in such a round both players press random buttons for .3 to 4 s after GO, then the real ones take over. So every situation is one the game can reach, and inputs, LSTM and critic saw it happen. A stun lasts a fraction of a second, a random moment never caught one (0 of 159); so in half of these rounds the two run and dash at each other and the handover comes 1 to 3 decisions after either is stunned, whoever it is.
+Handovers in 90 s of play per opponent (Mick / Juker / aimbot, n = 94 / 82 / 91): we stunned 20 / 23 / 31%, he 26 / 21 / 31%, a disc in the air 47 / 43 / 47%, on the ground 46 / 40 / 25%, distance 3 to 18 m (quartiles). We win 78 to 86% of these rounds against 95 to 98% of normal ones: harder practice.
+Random play is not learned from and pays nothing (0 leaks in 100k decisions); those rounds do not count in train/win or in how often an opponent is drawn. Tests: `test_wildstart.py` (6), and with the option off every bit is as before. Cost: about 25% of the decisions at SHARE .35 against weak opponents, so WS learns from FEWER decisions than its control at the same 4.5M.
+
+**Random pay, how.** kill .3 to 1.5, dying 0 to -1, seven simple events. Dealt in groups of eight: each event is liked by two, disliked by two, left out by four (free coin flips had made the first six all dislike throwing). They start from four nets of ours by turns and practise against those four. The field is in no part of it.
+
+**Bars, before the results.**
+- *Random starts* (WS_s4, s5, s6 against PC_s4, s5, s6 of D206: same start, seed, recipe): (a) at least 10% of our kills in NORMAL rounds by a returning disc (`killhow.py`; 1 to 4% now); (b) Ammar and Chiraag together no more than .01 below the control. Into the recipe only with (b) and the exam mean +.02, ahead in 2 of 3; a gap under .03 is scored on the second set too.
+- *Random pay*: keep a bot that wins 45% against our nets and whose share of some way to kill differs by 15 points from the net it began as. Fewer than 3 of 8 kept = failed, and then the reason is looked for before anything is trained with them.
