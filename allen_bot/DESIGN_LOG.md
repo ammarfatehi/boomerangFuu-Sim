@@ -4313,3 +4313,17 @@ All averaged nets, exam on the same 1440 rounds; practice, members and outside w
 ## D224 (2026-12-29): round 3 of the loop, against BF_1 = main2
 Seeds 86 to 100 on the laptop, 101 to 115 on the PC, everything as in round 2 plus the second leg (D221). main2 = BF_1: trained with 80/20, practice 91.0, exam 69.2. By the loop's own rule (sum over practice, mains and members) KP_1 would stay the main; I chose BF_1 because that sum counts 20 relatives and 7 others, and the table above says relatives do not count for strangers. KP_1 stays in the league as main1.
 Questions and bars: (1) at least 5 of 30 join (round 2: 2). (2) Do they fight differently from the 17? Share of kills by the thrown disc and time close by, `playstyle` against the same four controls: another half of the style distances above the median distance among the 17.
+
+Round 3 was stopped after 5 of 30 at 10:10 (Mac time), when Allen changed the plan (D226). None had passed 48% in training: 86 at 2M .00, 87 .48, 88, 101 and 102 stopped as bad.
+
+## D225 (2026-12-29): do our nets know the practice scripts by heart? A little
+`scriptvar.py`, RC_1 and RC_2, 144 rounds a cell. Juker keeps 8.4 from us; at 7.0 and 9.8 we win 79 and 81% (as he is 82), at 5.5 and 11.2 72 and 71%. Mick with seven other numbers: always 98 to 99%, so nothing is to be learnt from him any more, and he has 22% of the time. Built, not yet run: opponent "jukers" (another distance from 5 to 12 every round) for a test in Mick's place.
+
+## D226 (2026-12-29): meta bots from scratch, with and without our main bot (Allen, rows 117 and 118)
+**Why:** the meta bots of D210 to D224 all start from our own weights, and D223 shows the price: whoever learns against them learns his relatives. D156 had bots from scratch, but eight of them against each other only, 10M steps, no scripts: most too weak.
+**What:** the main bot's own recipe from nothing (20M, same seven practice bots, same weights), only the pay is random (`randpay`, seeds 116 to 119: half near the pay of a winner, half free; no circumstances). The random part fades out by 70% of the run as in the sweeps. Walking to the enemy stays paid as in the recipe (.1): without it a net from nothing does not find him. Each pay twice, same seed: **SA_n** with our best bot PC_s55 as an eighth opponent (weight 2 of 11.5 = 17% of the time), **SB_n** without.
+**Bars, before any result** (whole rounds as the tournament ends them, averages of 18M, 19M and the end):
+1. Strong enough for a league: at least 2 of 4 of an arm win 45% or more against PC_s55 (the bar of D156).
+2. Strangers: their style distance (`playstyle`) to PC_s55 is above the median distance among the 17 members.
+3. Row 118, "a strong opponent that simply crushes your meta development": yes if SA is 5 points or more below SB against the practice bots in 3 of 4 pairs, or if the four SA play more alike than the four SB (mean distance among them more than 20% smaller). No if neither. A gain if SA wins 5 points more against PC_s55 than SB.
+Who passes 1 and 2 joins; then our bot trains against them at 80/20 with BF as the control (exam 67.0, practice 90.3).
