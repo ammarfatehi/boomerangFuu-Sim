@@ -3887,6 +3887,26 @@ workers alike, so 6 stay). An update is .40 s: play .25, learn .15. This morning
 **`--overlap` does not go into the recipe by itself.** Three seeds, two round sets, with it against K2: .647 .694 .638 against .665 .709 .724 (mean .660 / .699) and .648 .681 .644 against .665 .684 .664
 (.658 / .671). Lower in all six pairs, .027 on average: under the .03 we call a difference, but always the same way. The card gives most of its time back without old weights.
 
+## Speed 5 (2026-12-29): practice bots with an extra pay, and the pay learned from clips (Allen: "Let's profile that and see what we can improve on there [...] cut it down as much as we can")
+**Where the time went** (clip bot, 4 workers, busy PC, 1.75 s an update; an unpaid bot .77 with 6 workers): the ticks, in numpy again because `_bias_pay` looks at every one of them; the net that recognises
+the clips, called 30 times a second; and beside it `refit`, which took 8 to 9 s and only looked for new clips every 20 s.
+| | before | now |
+|---|---|---|
+| one update of the clip bot, 4 workers, busy PC | 1.75 s | 1.06 s |
+| the whole clip bot, 2M steps, busy PC | 14 and 16 min | 5.5 min |
+| learning the guesser again (`refit`) | 8 to 9 s, looks every 20 s | 3 to 4 s (6 to 7 beside a training), looks twice a second |
+| scoring or recording, one job of 500 steps | 17.5 s | 7.0 s |
+| start positions of six maps, every process | 3.2 s | .7 s |
+1. **Rust ticks for every bot with `--bias`:** the clips, the rule, and the random pay of the sweeps (`rwq.sh`). Each tick writes down what `_bias_pay` reads (`fasttick.STATS`). Same bits.
+2. **The clips in Rust** (`allen_clip.rs`, class `AllenClip`): same pictures to the bit, the guess the same to 2e-5. Off: `ALLEN_FAST_CLIP=0`.
+3. **`refit`** keeps what it knows on the card. The delay counts in steps, not in seconds: at the new speed the old one would have come three times as late.
+4. **Fast nets for duels out of training** (`fastnet.attach_all`): `clipscore`, `clipreward record`, `clipgroups`, `tendency`, `leagueloop.duel`. Same matches.
+5. **Start positions on disk** (`~/.cache/allen_bot`, or `ALLEN_CACHE`; the file name holds the map, the constants and the code, so a change makes a new file).
+**A tool that switches the counting on after the env is made is heard now** (D217: `tendency` counted nothing). `ALLEN_FAST_TICK=0` is no longer needed for `tendency` or `clipscore`.
+**Same play, how checked:** digests K2 AL TH LP OC on the PC and K2 LP OC on the Mac unchanged; three paid bots (clips, rule, random pay), 20,480 decisions each, Rust off and on: identical; `test_fasttick.py` with 167
+random pay terms; the whole test suite on the Mac (what fails there, failed before: `test_round_start`, `test_manager`). `clipscore` gives bot A1 its 409 rounds and 33 of 278 kills of the first test again.
+**Tried, not taken:** more rounds per place in `leagueloop.duel`, so that fewer finished matches wait: 13% less time for the same rounds.
+
 ## D209 (2026-12-28): how to tell two playstyles apart (Allen: KL divergence, "or is it better to just like play it against, you know, some control bots" and count what it does?)
 **Counting against control bots. KL over all moves is misleading, over the kinds of move it is a fair second check.** `playstyle.py`, eight nets, controls Mick, Juker, aimbot and TH_s4, two seeds of 400 s each, 12,800 shared situations for the KL (as Jensen-Shannon, in bits: symmetric and never infinite).
 | | throws a min | recalls | dashes | slashes | kills by thrown / returning disc / slash | win |
