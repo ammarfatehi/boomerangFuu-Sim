@@ -19,7 +19,7 @@ else
   : "${WORKERS:=8}" "${ENVS:=512}" "${EPOCHS:=4}" "${CRITIC_EXTRA:=2}" "${MB:=4096}" "${D73:=$HOME/bfu-d51/runs/lg75/r3/M/final.pt}"
 fi
 : "${POOL:=$D73 mickbot}" "${POOLW:=--pool-weights 0.001 1}" "${GATE_OPP:=mickbot}"
-export PYTHONPATH="$ROOT" ALLEN_BIAS_DIR=1 ALLEN_RUST_BOTS="${ALLEN_RUST_BOTS:-1}" ALLEN_WORKER_THREADS=1 OMP_NUM_THREADS=2
+export PYTHONPATH="$ROOT" ALLEN_BIAS_DIR=1 ALLEN_RUST_BOTS="${ALLEN_RUST_BOTS:-1}" ALLEN_WORKER_THREADS=1 OMP_NUM_THREADS=2 RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-1}"  # one simulator thread per worker (was 16 on the PC): same rounds, 14% less CPU
 export ALLEN_ARENAS="${ARENAS:-rooms,maze,enclosed,square,temple,pinball}"
 D=runs/xs/$NAME; mkdir -p "$D"
 { echo "commit $(cat allen_bot/COMMIT 2>/dev/null || git rev-parse --short HEAD) dirty=$(git status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')"

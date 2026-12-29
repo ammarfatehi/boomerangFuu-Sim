@@ -3,6 +3,7 @@
   python -m allen_bot.speedtest hash KIND [--n 40] [--out FILE.json]                        digests of all a worker hands over, per rollout
   python -m allen_bot.speedtest prof KIND ...                                               cProfile, to find the lines
   python -m allen_bot.speedtest record KIND --net NET.pt --out ROLLS [--envs 384] [--n 4]   real rollouts to a file, for the next one
+  python -m allen_bot.speedtest whole KIND --net NET.pt --envs 384 [--copies 2] [--workers 6] [--n 20] [--warm 10]    real training runs side by side, worker processes and all
   python -m allen_bot.speedtest learn KIND --net NET.pt --rolls ROLLS [--n 6] [--warm 16]    the learning step alone on those (GPU): seconds, and a hash of the weights
 KIND: K2 (the recipe, tsq.sh), AL, LP, OC (--goals). The command line is the one of tsq.sh and xs.sh; train_ppo parses it and builds the worker."""
 from __future__ import annotations
@@ -21,6 +22,9 @@ from pathlib import Path
 X = str(Path.home() / "src/bfu-train")
 KINDS = {"K2": [], "AL": ["--aim-lock"], "TH": ["--two-step", "--hold"], "OC": ["--goals"],
          "LP": "--mid-starts 0.3 --mid-from-win 0.85 0.95 --mid-mix 1 0 0 --mid-lag 1 4 --mid-temp 2 --mid-temp-lag 4".split()}
+
+
+EXTRA: list[str] = []  # --more: arguments of train_ppo to try
 
 
 def launch(kind: str, out: str, envs: int, seed: int, extra=(), workers: int = 2, total: int = 20_000_000) -> list[str]:
@@ -133,7 +137,7 @@ def run(kind: str, envs: int, seed: int, job, on=lambda: None, off=lambda: None,
     keep, P.ParallelAllenEnv = P.ParallelAllenEnv, One
     get, P.mp = P.mp, type("M", (), {"get_context": staticmethod(lambda _: Ctx)})
     argv, tmp = sys.argv, tempfile.mkdtemp()
-    sys.argv = ["train_ppo", *launch(kind, tmp, envs, seed, ["--device", "cpu", "--save-play", "none", *extra])]
+    sys.argv = ["train_ppo", *launch(kind, tmp, envs, seed, ["--device", "cpu", "--save-play", "none", *extra, *EXTRA])]
     say, sys.stdout = sys.stdout, open(os.devnull, "w")
     say2 = lambda *a: print(*a, file=say, flush=True)
     run.say = say2
@@ -188,7 +192,7 @@ def learn(kind: str, net: str, rolls: str, n: int, warm: int, envs: int, seed: i
     sync = {"cuda": torch.cuda.synchronize, "mps": torch.mps.synchronize}.get("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "", lambda: None)
     B = d["env"]["num_agents"]
     tmp = tempfile.mkdtemp()
-    sys.argv = ["train_ppo", *launch(kind, tmp, B, seed, ["--save-play", "none", "--init", net], total=(n + warm) * 16 * B)]
+    sys.argv = ["train_ppo", *launch(kind, tmp, B, seed, ["--save-play", "none", "--init", net, *EXTRA], total=(n + warm) * 16 * B)]
     if exact:  # CUDA does not repeat its own bits otherwise; slower
         torch.use_deterministic_algorithms(True)
     if pieces_:
@@ -243,6 +247,31 @@ def learn(kind: str, net: str, rolls: str, n: int, warm: int, envs: int, seed: i
         print(text.getvalue())
 
 
+def whole(kind: str, net: str | None, n: int, warm: int, envs: int, workers: int, copies: int, seed: int) -> None:
+    """The real thing: train_ppo with its worker processes, `copies` of it side by side, started as xs.sh does. Seconds per update after `warm` of them, and a
+    hash of the weights at the end (the Mac repeats itself to the bit; the PC's CUDA does not)."""
+    import subprocess
+
+    import numpy as np
+    import torch
+    env = dict(os.environ, OMP_NUM_THREADS="2")
+    dirs = [tempfile.mkdtemp() for _ in range(copies)]
+    ps = [subprocess.Popen([sys.executable, "-m", "allen_bot.train_ppo", *launch(kind, d, envs, seed + i, ["--save-play", "none", *(["--init", net] if net else []), *EXTRA], workers, (n + warm) * 16 * envs)],
+                           env=env, stdout=open(d + "/log", "w"), stderr=subprocess.STDOUT) for i, d in enumerate(dirs)]
+    each = []
+    for p, d in zip(ps, dirs):
+        if p.wait():
+            sys.exit(open(d + "/log").read()[-2000:])
+        rec = [json.loads(x) for x in open(d + "/metrics.jsonl")][warm:]
+        c, u = (np.array([r[k] for r in rec]) for k in ("collect_s", "update_s"))
+        sd = torch.load(d + "/final.pt", map_location="cpu", weights_only=True)
+        h = hashlib.sha1(b"".join(sd[k].numpy().tobytes() for k in sorted(sd))).hexdigest()[:12]
+        each.append((np.median(c + u), np.median(c), np.median(u), h))
+    t, c, u = (float(np.mean([e[i] for e in each])) for i in range(3))
+    print(f"{kind} x{copies}, {workers} workers, {envs} envs: {t:.2f} s an update (play {c:.2f}, learn {u:.2f}) = {16 * envs / t:.0f} decisions/s each, {16 * envs / t * copies:.0f} in all; 20M in {20e6 / (16 * envs / t) / 60:.0f} min; "
+          f"weights {' '.join(e[3] for e in each)}", flush=True)
+
+
 def digest(env, infos) -> dict:
     d = {k: hashlib.sha1(v.tobytes()).hexdigest()[:12] for k, v in env.roll.items()}
     d["infos"] = hashlib.sha1(json.dumps(infos, sort_keys=True).encode()).hexdigest()[:12]
@@ -251,13 +280,16 @@ def digest(env, infos) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=("time", "hash", "prof", "record", "learn")), ap.add_argument("kind", choices=KINDS)
+    ap.add_argument("what", choices=("time", "hash", "prof", "record", "learn", "whole")), ap.add_argument("kind", choices=KINDS)
     ap.add_argument("--envs", type=int, default=64), ap.add_argument("--n", type=int, default=6), ap.add_argument("--warm", type=int, default=4)
     ap.add_argument("--net", default=None), ap.add_argument("--seed", type=int, default=214), ap.add_argument("--out", default=None), ap.add_argument("--raw", action="store_true", help="time: no timers inside, the whole only")
-    ap.add_argument("--rolls", default=None), ap.add_argument("--cprof", action="store_true"), ap.add_argument("--exact", action="store_true", help="learn: with CUBLAS_WORKSPACE_CONFIG=:4096:8")
+    ap.add_argument("--more", default="", help="more arguments for train_ppo, as one string"), ap.add_argument("--copies", type=int, default=1), ap.add_argument("--workers", type=int, default=6), ap.add_argument("--rolls", default=None), ap.add_argument("--cprof", action="store_true"), ap.add_argument("--exact", action="store_true", help="learn: with CUBLAS_WORKSPACE_CONFIG=:4096:8")
     a = ap.parse_args()
     for k, v in dict(ALLEN_BIAS_DIR="1", ALLEN_RUST_BOTS="1", ALLEN_WORKER_THREADS="1", ALLEN_MENU_OPEN="0", ALLEN_ARENAS="rooms,maze,enclosed,square,temple,pinball").items():
         os.environ.setdefault(k, v)
+    EXTRA[:] = a.more.split()
+    if a.what == "whole":
+        return whole(a.kind, a.net, a.n, a.warm, a.envs, a.workers, a.copies, a.seed)
     if a.what == "learn":
         learn(a.kind, a.net, a.rolls, a.n, a.warm, a.envs, a.seed, not a.raw and not a.cprof, a.cprof, a.exact)
         sys.stdout.flush()
@@ -271,14 +303,14 @@ def main() -> None:
     state = {"on": False, "t": 0.0, "cpu": 0.0}
 
     def on():
-        state["t"], state["cpu"] = time.perf_counter(), time.thread_time()
+        state["t"], state["cpu"], state["all"] = time.perf_counter(), time.thread_time(), time.process_time()
         if prof and state["on"]:
             prof.enable()
 
     def off():
         if prof and state["on"]:
             prof.disable()
-        spent.append((time.perf_counter() - state["t"], time.thread_time() - state["cpu"]))
+        spent.append((time.perf_counter() - state["t"], time.thread_time() - state["cpu"], time.process_time() - state["all"]))
 
     def job(env, sd, rollout):
         sd = weights(a.net, sd)
@@ -321,7 +353,7 @@ def main() -> None:
                 run.say(text.getvalue())
         dec = a.n * 16
         w, c = sum(x[0] for x in spent) / dec * 1e3, sum(x[1] for x in spent) / dec * 1e3
-        run.say(f"{a.kind}, {a.envs} envs: {w:.1f} ms per decision (this thread on a core {c:.1f}), {a.envs / w * 1e3:.0f} decisions a second; best rollout {min(x[0] for x in spent) / 16 * 1e3:.1f}, worst {max(x[0] for x in spent) / 16 * 1e3:.1f}")
+        run.say(f"{a.kind}, {a.envs} envs: {w:.1f} ms per decision (this thread on a core {c:.1f}, all threads {sum(x[2] for x in spent) / dec * 1e3:.1f}), {a.envs / w * 1e3:.0f} decisions a second; best rollout {min(x[0] for x in spent) / 16 * 1e3:.1f}, worst {max(x[0] for x in spent) / 16 * 1e3:.1f}")
         for k, v in sorted(tm.t.items(), key=lambda kv: -kv[1]):
             run.say(f"  {v / dec * 1e3:7.2f} ms {v / dec * 1e5 / w:5.1f}%  {tm.n[k] / dec:5.1f}x  {k}")
         run.say(f"  {w - sum(tm.t.values()) / dec * 1e3:7.2f} ms         sampling, copying to shared memory")
