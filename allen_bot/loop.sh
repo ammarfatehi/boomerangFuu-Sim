@@ -19,7 +19,8 @@ for r in $(seq $1 $2); do a=$((26 + 30 * (r - 1))); seeds=$(seq -s ' ' $a $((a +
    POOL="$(sed -n 1p out/loop/pool$r.txt)" POOLW="$(sed -n 2p out/loop/pool$r.txt)" \
    EXTRA="--seed 37$r --pool-live --pool-by-time --recall-feats --menu --rel-inputs --true-inputs --stick-lock --lstm 128 --lstm-context 240 --foresee 0.05" bash allen_bot/xs.sh $n ${STEPS:-8000000} > out/loop/$n.log 2>&1
   [ -f runs/xs/$n/final.pt ] || { echo "$(date +%H:%M) LOOPFAIL $n $(cat runs/xs/$n/STOPPED.txt 2>/dev/null) $(tail -2 out/loop/$n.log)"; exit 1; }
-  python -m allen_bot.avgnet nets/avg/$n.pt $(ls runs/xs/$n/ckpt_*M.pt | sort -t_ -k3 -V | tail -2) runs/xs/$n/final.pt > /dev/null || exit 1
+  # 6M, 7M and the end; the last checkpoint is the end once more
+  python -m allen_bot.avgnet nets/avg/$n.pt $(ls runs/xs/$n/ckpt_*M.pt | sort -t_ -k3 -V | tail -3 | head -2) runs/xs/$n/final.pt > /dev/null || exit 1
   $LL check $PROCS $r nets/avg/$n.pt 2>&1 | tee out/loop/check$r.txt; [ ${PIPESTATUS[0]} = 0 ] || { echo "LOOPFAIL check"; exit 1; }
   echo "$(date +%H:%M) ROUNDDONE $r"
 done; echo LOOPALL
