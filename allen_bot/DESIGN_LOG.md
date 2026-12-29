@@ -4259,3 +4259,19 @@ All averaged nets, exam on the same 1440 rounds; practice, members and outside w
 - **BF meets its bars**: .042 above QF, members no lower; against its control .009 lower in the exam (bar .03), +11 against members, +7 against outside bots.
 - **QF misses two of three bars by a little** (62.8 of 64; 34.6 of 35.8): 8M x 20% is too few league steps. M2 asks whether 20M x 20% is enough.
 - **8M more of the plain recipe gives nothing** (67.9 after, 71.6 before, .037 lower): the recipe is at its end near .68, and part of PC_s55's .716 is luck (its two exam sets gave .707 and .716, but it is the best of many nets).
+
+### M2_1 (20M, 80/20, 17 members and three mains): the league is learnt, the exam is not kept
+| | bar | M2_1 | PC_s55, its start | 8M without a league (RC) |
+|---|---|---|---|---|
+| practice | 86.8 | 88.5 | 89.8 | 91.8 |
+| members | 45 | 47.8 | 28.5 | 26.1 |
+| outside | 41.6 | 52.2 | 33.6 | 35.3 |
+| exam | 68 | **62.0** | 71.6 | 67.9 |
+- Halfway versions in the exam: 4M 63.5, 8M 64.3, 12M 60.1, 16M 63.5, 20M 62.0. So it is there within 4M and does not grow with the league steps. (First told Allen it grows: wrong.)
+- It throws more than before, not less (10 a minute against practice and family bots, before 7); the lost disc kills are only against Ammar.
+- **20 nets, what goes with the exam:** practice r = +.71, main0 -.58, members -.61, outside bots -.47. exam = 2.5 + .77 practice - .16 members, 2.6 points left over. The practice score is what to keep high; a net's score against our own family says nothing good about strangers. The five "outside" bots are family too and are no test for strangers.
+- Test without training: averages of 6 checkpoints (M2_1: 11) in place of the last 3, for seven finished runs. Bar: practice +1, exam +2, ahead in 5 of 7.
+
+## D224 (2026-12-29): round 3 of the loop, against BF_1 = main2
+Seeds 86 to 100 on the laptop, 101 to 115 on the PC, everything as in round 2 plus the second leg (D221). main2 = BF_1: trained with 80/20, practice 91.0, exam 69.2. By the loop's own rule (sum over practice, mains and members) KP_1 would stay the main; I chose BF_1 because that sum counts 20 relatives and 7 others, and the table above says relatives do not count for strangers. KP_1 stays in the league as main1.
+Questions and bars: (1) at least 5 of 30 join (round 2: 2). (2) Do they fight differently from the 17? Share of kills by the thrown disc and time close by, `playstyle` against the same four controls: another half of the style distances above the median distance among the 17.
