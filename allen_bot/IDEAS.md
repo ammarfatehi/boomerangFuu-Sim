@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-29T23:30
+Read up to: 2026-12-29T23:54
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -139,3 +139,4 @@ Read up to: 2026-12-29T23:30
 | 126 | "so how many like kill techniques do we have? i'm wondering if we should try seeing if we can teach a singular bot all of these kill techniques" (AURORA talk) | open | | belongs to that session, after its six bots are scored |
 | 127 | "how can we create more divergence? can u look up other research?" | running | D231 | HA_1, HA_2 test the first; D230: six papers; proposed: half-trained versions of the meta bots in the league, new ones paid for being in other situations than the old ones, meta bots with one button blocked |
 | 128 | "help me understand what exactly creates different styles. is it just like reward distribution or something? And also like why and how are we not hitting 100%? [...] Is there just too much randomness?" | open | | D230: the style lasts as long as the special pay; test to do: hold the pay to the end |
+| 129 | "Have we tried training a bot from scratch? [...] if we just do our normal training recipe, except just also add these as rewards, all of these, can we generalize on this? Did the other session try this too?" (AURORA talk) | open | | not tried here: SA_116 to SA_119 are from scratch with random pay, none with the pay for finished techniques on top of the normal recipe. The six bots of the AURORA talk (three with the pay for two techniques, three without) come first |

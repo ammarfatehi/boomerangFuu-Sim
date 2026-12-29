@@ -4486,6 +4486,7 @@ Two of the three end as dashers that hardly slash; the league so far has only th
 | SA_116 | 18/1 | 22/3 | 19/3 | **15/18** | 11/26 | 1/40 | 3/41 |
 | SA_117 | 18/63 | 10/54 | 13/57 | 11/53 | **4/48** | 0/48 | 2/48 |
 Within 2 to 4M of the end of the pay both play the same way: dash, hardly slash. So the pay does make styles, and our schedule wipes them out (two bots; which of the two fading pays does it is not separated). **Test to do:** the same bots on from 10M with the special pay held instead of faded; does the style stay, and do they still beat PC_s55?
+**Doubt (same day):** SA_118 has 4/15/16 at 12M and 3/15/18 at the end (table of D230): its style did not go. So the line above holds for two of the three seen; 118 step by step, 119, SB_116 and SB_117 are being measured (`styl.sh`), the test waits for that.
 
 **Why not 100%** (same message): (a) a dash that starts in the same tick as our slash cannot be seen (D200): a guess; (b) losses put back 2 s are won 43% of the time by the same net, 3 s 62% (`lossback`, 34 losses to practice bots): much is chance and small choices; (c) two nets trained only against Chiraag and Self-play A reach 75 and 79% there and lose Juker (91 to 38 in one) (D146, old recipe); (d) mistakes: of the 45 exam rounds PC_s55 does not win against Ammar, 22 end with our death by falling, water, crushing or sudden death; against Self-play A 207 of 217 end by the disc.
 
