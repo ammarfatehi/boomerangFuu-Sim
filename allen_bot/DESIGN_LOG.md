@@ -4450,4 +4450,9 @@ Whole updates of K2 (384 matches, 5 workers) on the laptop, old and new in turns
 | the same three in NF / in WF | .36 / .35 | .48 / .50 | .51 / .60 | .57 / .64 |
 The reward says little: 80% of the time goes to bots he beats at .92. Only the wins against the three move, unevenly in both runs.
 **Test:** the exam of both runs at 2M, 4M, 6M, 8M (`steps.sh`, single checkpoints, 240 rounds a bot). **Rule, before the result:** if the average of 6M and 8M is above that of 2M and 4M, or the three in training still rise over the last 4M (they do: .30 to .40), both go on to 16M.
+| exam, single checkpoints, 240 rounds a bot | 2M | 4M | 6M | 8M |
+|---|---|---|---|---|
+| AF_1, AF_2 | 68.2, 64.9 = 66.6 | 64.0, 64.0 = 64.0 | 62.6, 63.6 = 63.1 | 59.2, 64.9 = 62.1 |
+| Ammar alone | 82 | 82 | 74 | 73 |
+**The exam falls while the wins against the three rise.** (The average of 6M, 7M and the end scores 66.65, 4 more than the single nets in it.) Control, before its result: RC_1 and RC_2 (no league) at 2M and 8M on the same rounds (`steps2.sh`). If they fall by 3 or more too, going on costs the exam by itself; if not, it is the meta bots.
 **Ammar and Mick** (`measure_opponent` against PC_s55, 32 games of 30 s each): a minute, throws / slashes / dashes: Ammar 0 / 14 / 38, practice Mick 0 / 27 / 1, Juker 0 / 4 / 44, Chiraag 12 / 22 / 53, Self-play A 35 / 0 / 43. The same weapon as Mick, but Ammar comes in by dashing, as Juker does. Less time on Mick does not explain WF's loss against Ammar: 17% of the time in WF and 16% in AF (21% in RC), Ammar 73 and 84; all nets win 97 to 100% against Mick.
