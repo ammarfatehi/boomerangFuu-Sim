@@ -19,6 +19,8 @@ CHUNK = 1000
 
 
 class LiveMap:
+    fast = None  # training: the same in Rust (fastpath.py)
+
     def __init__(self, map_infos: list[dict[str, Any]], M: int) -> None:
         A, self.M = len(map_infos), int(M)
         self.n_mw = max([len(mi.get("moving_walls", [])) for mi in map_infos] + [1])  # as MapGrid pads them
@@ -100,6 +102,8 @@ class LiveMap:
         if K == 0:
             z = np.zeros(0, np.float32)
             return np.zeros(0, bool), z, z, z, np.zeros(0, bool)
+        if self.fast is not None:
+            return self.fast.cast(rows, ox, oy, dx, dy, max_dist, radius)
         if K <= CHUNK:
             return _stack_circle_cast(self.st, rows, ox, oy, dx, dy, max_dist, radius)
         out = [_stack_circle_cast(self.st, *(x[i:i + CHUNK] for x in (rows, ox, oy, dx, dy, max_dist)), radius) for i in range(0, K, CHUNK)]
@@ -147,6 +151,8 @@ class LiveMap:
         return off, wall
 
     def over_hazard(self, rows, p):
+        if self.fast is not None:
+            return self.fast.over_hazard(rows, p)
         off, wall = self._around(rows, p, PLAYER_R * 1.15)
         return off.sum(1) + (off[:, :1] & wall)[:, 1:].sum(1) > 8
 

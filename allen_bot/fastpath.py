@@ -1,0 +1,65 @@
+"""Rust-backed predictions for training (`sim_core/src/allen_path.rs`): the dash player (dashpath._run), the disc player (inputfix.rollout_steered)
+and the wall, portal and water questions of a LiveMap. The match bot keeps the numpy code; `test_fastpath.py` holds the two to the same bits.
+ALLEN_FAST_PATH=0 (these) or ALLEN_FAST_FEATS=0 (all Rust inputs) runs the numpy reference in training too."""
+from __future__ import annotations
+
+import os
+
+import numpy as np
+
+F = np.float32
+
+
+def available() -> bool:
+    if "0" in (os.environ.get("ALLEN_FAST_FEATS", "1"), os.environ.get("ALLEN_FAST_PATH", "1")):
+        return False
+    try:
+        from bfu_sim import _sim_core
+    except Exception:
+        return False
+    return hasattr(_sim_core, "AllenPath")
+
+
+class Fast:
+    """Belongs to one LiveMap (its `fast`). The map's arrays are changed in place, so Rust sees every sync."""
+
+    def __init__(self, live) -> None:
+        from bfu_sim._sim_core import AllenPath
+        from allen_bot.dashpath import DM, DT, PATH
+        from allen_bot.physics import DISC_HORIZON_TICKS
+        st = live.st
+        self.core = AllenPath(st.seg_a, st.seg_dir, st.seg_n, st.seg_aabb, st.cir_c, st.seg_len, st.cir_r, st.seg_inter, st.cir_inter, live.ai, live.portal,
+                              [bool(x) for x in live.has_portal], float(live.thick), [None if f is None else (float(f[0]), float(f[1]), f[2], f[3]) for f in live.floors])
+        self.slid = DT * np.concatenate([[0.0], np.cumsum(DM ** np.arange(1, PATH + 1))])
+        self.slow = np.array([4.5 * (1.0 - 0.817 ** n) for n in range(DISC_HORIZON_TICKS + 1)], np.float64)
+
+    def cast(self, rows, ox, oy, dx, dy, max_dist, radius):
+        return self.core.cast(rows, ox, oy, dx, dy, max_dist, radius)
+
+    def over_hazard(self, rows, p):
+        return self.core.over_hazard(rows, p)
+
+    def run(self, pos, vel, face, dashing, timer, here, stunned, push, push_dir, push_t, push_dur, me, brake, rows, keep, last_tick, discs):
+        c = np.ascontiguousarray
+        return self.core.run(c(pos), c(vel), c(face), c(dashing), c(timer), c(here), c(stunned), c(push), c(push_dir), c(push_t), c(push_dur), c(me),
+                             None if brake is None else c(brake), c(rows), keep, last_tick, self.slid, None if discs is None else tuple(c(x) for x in discs))
+
+    def steered(self, pos, vel, acc, phase, age, top, owner, target, rows, recall, H, return_traj):
+        c = np.ascontiguousarray
+        has, o_pos, o_vel, o_path, o_left = owner
+        recall = np.zeros(len(pos), F) if recall is None else recall
+        f, traj = self.core.steered(c(pos, F), c(vel, F), c(acc, F), c(phase, np.int8), c(age, F), c(top, F), c(has), c(o_pos, F), c(o_vel, F), c(o_path, F), c(o_left, F),
+                                    c(target, F), c(rows, np.int64), c(recall, F), H, self.slow)
+        return f, traj if return_traj else None
+
+
+def attach(live):
+    """live: a LiveMap used in training. The numpy code stays its fallback."""
+    if live is not None and available():
+        live.fast = Fast(live)
+    return live
+
+
+def core_class():
+    from bfu_sim._sim_core import AllenPath
+    return AllenPath
