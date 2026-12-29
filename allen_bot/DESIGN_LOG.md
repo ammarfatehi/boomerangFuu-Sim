@@ -4348,6 +4348,14 @@ Neither is near 45% against PC_s55. With him the bot learns something against hi
 - Bar 3, the strength half: not crushed. Against the practice bots only one pair is 5 points or more behind (-11, +1, -1, -3; it needed three). Against him +22 to +69 in every pair.
 - For comparison: main0, the same recipe with the normal pay from nothing, has exam 62.2. Random pay costs on average 5 points of it with him in the pool, 12 without.
 - The laptop's runs had gone on while it was offline; the last three were finished there from 17M, 15M and 14M, SA_118 on the PC from 10M.
+- **Do they fight differently?** `playstyle`, controls Mick, Juker, main0, RW_35; median distance among the 17 is 4.2. To PC_s55 / to the nearest of the 17: SA_117 2.5 / 3.4, SA_118 7.4 / 4.4, SA_119 4.3 / 2.9, SA_116 5.9 / 3.9. **Bar 2:** 118 passes, 119 just so, 117 not (he fights much like PC_s55, only better against him).
+  New in all of them: they kill by slashing. Share of kills by slash: 116 100%, 118 88%, 119 56%, 117 38%, without him 100, 48, 100, 76%; the 17 have 11 to 48%, for throwing is what beat main0. That is what the league lacked (D217).
+- **Bar 3, the variety half:** mean distance among the four with him 4.9, without 5.3, 9% less (crushed would be 20%). **Row 118: a strong opponent does not crush what the others become.**
+- **What it costs:** 20M steps a bot against 2 to 6M in the sweeps. Round 2 (30 bots, 2 joined) and these (4 bots, 3 passed) cost about the same per bot that is good enough. And the 17 beat PC_s55 as well, by 71% on average: it is not strength that the new ones bring but another way to fight.
+
+## D227 (2026-12-29): does our bot learn from them?
+PC_s55, 8M more with 80% practice (fixed shares, D222) and 20% SA_117, SA_118, SA_119 (live weights), nothing else in the league: NF_1, NF_2 on the laptop, code and seeds of BF_1, BF_2 (371, 372).
+Bars before the result: (1) he wins 45% or more against the three on average (now 24.5, whole rounds); (2) exam no more than a point under the runs without a league (RC 67.6, 68.1), better than BF (69.2, 64.7) on average; (3) against bots he never met (SB_116 to 119, the five outside) better than PC_s55. (1) without (2) and (3): he only learned those three.
 
 ## Speed 7 (2026-12-29): the league at full speed on the PC, and what the laptop can still give (Allen: "I would like to do this PC stuff", "curious to see how much faster it can be on the laptop too")
 Measured with M2_2's league (27 members, 24 of them nets), 384 matches, whole updates, old and new in turns, other jobs on the machine:
