@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-29T16:19
+Read up to: 2026-12-29T20:00
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -129,3 +129,7 @@ Read up to: 2026-12-29T16:19
 | 116 | "before we were trying to like randomize rewards to increase likelihoods of discovering a new meta. Is that still possible to include here?" (AURORA talk) | open | | goes with row 115; the random half of the sweep and the random circumstances stay until then (D216) |
 | 117 | "Maybe we should be birthing them from scratch. So they would have these new [rewards], except we train them from scratch with the entire league. So the training is the same as the regular [bot], the main [bot], except its rewards have been shifted to this new approach, and it would also include our main bot in its own like league of practice bots." | in | D226 | three of four beat our best bot (67, 74, 85%). Meta bots from scratch: the main bot's own recipe and practice bots, our main bot among them, random pay. NOT in yet: "the entire league", the 17 meta bots of the sweeps (all children of our main bot, so they would blur row 118): Allen, "we don't have to do all 17 metabots right now. [...] I just want to [...] see if this works or not" |
 | 118 | "Let's also do a test where we also don't include our practice bot in there. [...] can you flourish a meta by just having like a particularly strong opponent that simply crushes your meta development or something?" | in | D226 | answer: no, it does not crush them; without him none of four beats our best bot (6 to 22%). Read as: the same bots without our main bot among their opponents; the scripts and old nets stay. Every pay is trained both ways |
+| 119 | "I'm wondering if we should be using the same architecture for both meta recognition and rewarding the meta behavior parts." / "Try it" (AURORA talk) | open | | tried there with six bots from scratch: none learned the trick, it came up too rarely to be paid; log is in that session |
+| 120 | "instead of binary classify, we can use the probability as the reward, just square it. so the closer it gets, the exponentially stronger it follows?" (AURORA talk) | open | | the shape of the pay is chosen after the curve of row 122 is seen |
+| 121 | "if a technique requires a setup like A -> B -> C, maybe we divide up the clip temporally and recognize our setup step by step? that way, we can have more dense rewards for achieving a certain step" (AURORA talk) | open | | tried there: the whole trick is recognized, but the steps come out differently each time |
+| 122 | "the trick only works when we basically know the opponent is gonna dash into us. so it is dependent on the opponent too [...] will this progress meter technique work with this?" / "let's try it out" (AURORA talk) | open | | the chance meter: how likely a good player finishes the trick from here; being built there |
