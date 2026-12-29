@@ -3853,5 +3853,8 @@ Real runs of the first speed step on the Mac (PC recipe, seeds 5 and 4): playing
 3. **`--overlap`** (off unless asked for; `KINDS=OV` in `tsq.sh`): the workers play the next rollout while the net learns from the last, so they play with weights one update old. PPO's ratios are taken against the net that played (a copy). The KL that steers the learning rate is measured from the net the update starts from: this recipe sits on its KL target all the time (.0107 for .01), so counting the older update too would have lowered the learning rate. Not with `--rewind` or `--own-router`.
    Checked: the same play as one after the other with the same weights, bit for bit; the buffers being learned from are not written to; the scored net is the one that played (`test_overlap.py`). Same seed, same weights twice on the Mac. The first 14 updates of an OV run move like K2's (learning rate, KL, entropy, wins); clipping is more frequent (9% against 5 to 6%), as expected.
 
+A short OV run (.3M) through the real scripts: gate PASS, training .283 against .275 in the real match. All 54 test files run: the 5 that also fail without this work, and `test_movehold`, a real bug
+(a net the Rust part does not know stopped the worker), fixed and tested. The pre-flight says FAIL to every run with this menu (69% of the slash directions do the same as another): start with `PF=warn`.
+
 **The test that decides:** OV_s4 to s6 against K2_s4 to s6 (.665, .709, .724, mean .699), same exam. K2's seeds spread by .03, so three seeds show a loss of about .05, not one of .02.
 **What limits now:** PC the CPU, Mac the graphics step (workers wait for it). There `--minibatch-size 2048` would be next, a change to learning too.
