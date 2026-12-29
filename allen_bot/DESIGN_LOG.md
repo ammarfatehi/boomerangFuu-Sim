@@ -4477,6 +4477,15 @@ Read: SIPO (arXiv 2310.14509, own reading), Blade & Soul (1904.03821, own readin
 | SA_117 | 58/76/78, 80% | 12/16/62, 25% | 11/15/61, 18% | 8/2/48, 19% |
 | SA_118 | 0/37/0, 92% | 0/22/3, 84% | 4/15/16, 24% | 3/15/18, 23% |
 Two of the three end as dashers that hardly slash; the league so far has only the ends. (15 to 142 finished rounds each, so the win rates are rough.)
+**The styles go when the special pay goes** (Allen: "what exactly creates different styles. is it just like reward distribution or something?"). `randpay` fades to 0 at 14M of 20M (together with the pay for walking to the enemy). Slashes / dashes a minute, 32 games of 15 s:
+| | 10M | 13M | 14M | 15M | 16M | 18M | 20M |
+|---|---|---|---|---|---|---|---|
+| SA_116 | 18/1 | 22/3 | 19/3 | **15/18** | 11/26 | 1/40 | 3/41 |
+| SA_117 | 18/63 | 10/54 | 13/57 | 11/53 | **4/48** | 0/48 | 2/48 |
+Within 2 to 4M of the end of the pay both play the same way: dash, hardly slash. So the pay does make styles, and our schedule wipes them out (two bots; which of the two fading pays does it is not separated). **Test to do:** the same bots on from 10M with the special pay held instead of faded; does the style stay, and do they still beat PC_s55?
+
+**Why not 100%** (same message): (a) a dash that starts in the same tick as our slash cannot be seen (D200): a guess; (b) losses put back 2 s are won 43% of the time by the same net, 3 s 62% (`lossback`, 34 losses to practice bots): much is chance and small choices; (c) two nets trained only against Chiraag and Self-play A reach 75 and 79% there and lose Juker (91 to 38 in one) (D146, old recipe); (d) mistakes: of the 45 exam rounds PC_s55 does not win against Ammar, 22 end with our death by falling, water, crushing or sudden death; against Self-play A 207 of 217 end by the disc.
+
 **Proposed, waits for Allen:** (1) the league with three ages of each meta bot; (2) new meta bots one after the other, paid for being where the earlier ones are not; (3) meta bots with one button blocked.
 
 ## D231 (2026-12-29): the league with half-trained versions of the meta bots (D230, number 1)

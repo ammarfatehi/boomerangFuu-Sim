@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-29T22:50
+Read up to: 2026-12-29T23:30
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -138,3 +138,4 @@ Read up to: 2026-12-29T22:50
 | 125 | "the 4x one it might make sense we do worse against ammar since i think mickbot plays very similar to ammar" | in | D229 | half: both only slash, but Ammar dashes 38 times a minute, Mick once; less Mick practice does not explain the drop. | test: how both fight (throws, slashes, dashes a minute), and whether the nets that lose to Ammar also lose to Mick |
 | 126 | "so how many like kill techniques do we have? i'm wondering if we should try seeing if we can teach a singular bot all of these kill techniques" (AURORA talk) | open | | belongs to that session, after its six bots are scored |
 | 127 | "how can we create more divergence? can u look up other research?" | running | D231 | HA_1, HA_2 test the first; D230: six papers; proposed: half-trained versions of the meta bots in the league, new ones paid for being in other situations than the old ones, meta bots with one button blocked |
+| 128 | "help me understand what exactly creates different styles. is it just like reward distribution or something? And also like why and how are we not hitting 100%? [...] Is there just too much randomness?" | open | | D230: the style lasts as long as the special pay; test to do: hold the pay to the end |
