@@ -3821,3 +3821,15 @@ Random play is not learned from and pays nothing (0 leaks in 100k decisions); th
 80 s of play in 48 games (`mir`, scratch), K2_s5 against K2_s4 and against itself: rounds of 53 s (median; sudden death comes at 45 s), **both armed 94 to 96% of the time, 6 to 9 apart, standing 63% of the decisions, throws 0.0%.** Against Self-play A the same net has rounds of 4 s.
 So practice against our own nets is mostly waiting. PA and PK (D205) had 14 to 25 s a round there. The first RR_3 of D208, against our nets alone, had 33 to 36 s: stopped after 1.2M. The RR bots now spend half of their time with Mick, Juker and the aimbot (`rrq.sh`), all eight the same way.
 ANALYSIS, medium: it is also a reason why plain self-play would not find the recall trick: nobody throws, so there is never a disc to call back. Random starts put discs out there.
+
+### D206 closed: out. The two hand-paid practice bots make a specialist
+960 rounds a bot, first rounds, without / with PA and PK in practice:
+| | Ammar | Chiraag | Self-play A | mean | Ammar and Chiraag |
+|---|---|---|---|---|---|
+| s4 | .86 / .82 | .64 / .64 | .45 / .68 | .650 / .717 | .75 / .73 |
+| s5 | .86 / .83 | .70 / .59 | .52 / .67 | .694 / .695 | .78 / .71 |
+| s6 (the clean one) | .86 / .76 | .69 / .58 | .53 / .64 | .694 / .661 | .775 / .67 |
+| s5, 4.5M more | not in yet / .82 | / .51 | / .65 | / .659 | / .665 |
+- Self-play A +.11 to +.23 in all three, the other two together -.02, -.07, -.105. **Bar (no more than .01 down) missed in 3 of 3;** the mean is +.012 over the three and -.033 on the only seed whose start PA and PK had never met.
+- More time does not cure it: against Chiraag .59 -> .51 after 4.5M more.
+- So no full run with PA and PK. What they showed stays true: practice against an enemy that does something new moves the score against such enemies a lot in 4.5M. It needs many different ones, not two of a kind: D208.
