@@ -47,14 +47,73 @@ def test_off_is_the_same_game():
 
 def test_random_pay_has_no_trick_in_it():
     from allen_bot.env import BIASES
-    from allen_bot.randpay import EVENTS, draw
-    assert set(EVENTS) <= set(BIASES) and not {"combo", "back_kill"} & set(EVENTS)
-    mixes = [draw(s) for s in range(1, 9)]
-    assert mixes == [draw(s) for s in range(1, 9)] and len({str(m) for m in mixes}) == 8
-    assert all(b["kill"] > 0 >= b["death"] for b, _ in mixes)
-    for k in EVENTS:  # two like it, two don't, four don't care
-        v = [m[1].get(k, 0) for m in mixes]
-        assert sum(x > 0 for x in v) == 2 == sum(x < 0 for x in v), k
+    from allen_bot.randpay import CAP, DECK, EVENTS, LEAN, draw, temper
+    assert set(EVENTS) <= set(BIASES) and not {"combo", "back_kill", "disc_kill", "slash_kill"} & set(EVENTS)
+    assert all(set(v) <= {*EVENTS, "walk"} for v in LEAN.values()) and all(x in LEAN for t in DECK for x in t.split())
+    seeds = range(1, 200); assert all(draw(s) == draw(s) for s in seeds) and [temper(s) for s in (1, 2, 3)] == ["patient wall", "free", "pushy thrower"]
+    seen = {}
+    for s in seeds:
+        base, b = draw(s); assert base["kill"] > 0 >= base["death"] and b["cap"] == round(CAP * base["kill"], 3)
+        for k, v in {**b, "walk": base["walk"]}.items():
+            seen.setdefault(k, set()).add(np.sign(v))
+        for x in temper(s).split():
+            assert all(np.sign(b[k] if k != "walk" else base["walk"]) == v for k, v in LEAN.get(x, {}).items())
+    assert all({-1, 1} <= seen[k] for k in (*EVENTS, "walk"))  # some bots like it, others don't
+
+
+def test_events_against_the_state_of_the_game():
+    """Every event once more from the raw obs by hand, on real rounds; wall and hide also have to happen and not happen."""
+    from allen_bot.aimbot import P_VEL
+    from allen_bot.events import ONCE, RATES
+    n = 24; env = _env("aimbot:1.0", n, bias={k: 1.0 for k in (*RATES, *ONCE)}, **_kw()); rng = np.random.default_rng(2); got = {}; real = env.events.look; m = np.zeros((n, 4), np.int64)
+    env.events.look = lambda *a: (lambda o: ([got.setdefault(k, []).append(v.copy()) for k, v in o.items()], got.setdefault("obs", []).append(a[0].copy()), o)[-1])(real(*a))
+    for t in range(400):  # every plan is kept for 8 decisions, so that a held button charges
+        if t % 8 == 0: m[:, 0] = rng.choice([16, 17, 25, 33, 51, 51, 52, *range(16)], n)
+        env.step(m.copy())
+    o = np.stack(got.pop("obs")); g = {k: np.stack(v) for k, v in got.items()}
+    assert set(g) == {*RATES, *ONCE} and all(0 < v.mean() < 1 for k, v in g.items() if k != "time"), {k: v.mean() for k, v in g.items()}
+    assert (g["empty"] == (o[:, :, 0, 6] < 0.5)).all() and (g["still"] == (np.hypot(o[:, :, 0, 2], o[:, :, 0, 3]) * P_VEL < 1)).all()
+    atk = o[:, :, 1, 9:11] > 0.5; ends = (atk[:-1] & ~atk[1:]).any(-1); w = g["whiff"][1:]
+    assert not (w & ~ends).any() and not (w & (o[1:, :, 0, 11] > 0.5) & (o[:-1, :, 0, 11] > 0.5)).any() and 0.02 < w.sum() / ends.sum() < 0.98
+
+
+def test_hide_is_a_wall_between_the_two():
+    from allen_bot.events import Events
+    from allen_bot.physics import ArenaWalls
+    sq = {"solid_walls": [{"type": "polygon", "vertices": [{"x": x, "y": y} for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]}]}
+    ev = Events(4, np.array([[20, 20], [20, 20]]), np.zeros((2, 2)), [ArenaWalls.from_map_info(sq), ArenaWalls.from_map_info({"solid_walls": []})])
+    p = np.array([[-5, 0], [-5, 3], [-5, 0], [-5, 0]], np.float32); q = np.array([[5, 0.2], [5, 3], [-2, 0], [5, 0.2]], np.float32)
+    assert ev.blocked(p, q, np.array([0, 0, 0, 1])).tolist() == [True, False, False, False]
+
+
+def test_no_event_brings_more_than_the_cap_in_a_round():
+    from allen_bot import env as E
+    n = 12; env = _env("mickbot", n, bias={"time": 1.0, "still": -2.0, "cap": 0.3}, **_kw()); real = E.AllenVecEnv._bias_pay; tot = np.zeros(n); rounds = []; tick = []
+    def pay(*a):
+        x = real(env, *a); tot[:] += x[:, 0]; fin = a[-1]; tick.append(np.abs(x).max()); rounds.extend(tot[fin]); tot[fin] = 0; return x
+    env._bias_pay = pay; m = np.zeros((n, 4), np.int64); m[:, 0] = 16
+    for _ in range(600): env.step(m)
+    assert len(rounds) > 10 and max(tick) < 0.06 and -0.301 <= min(rounds) and max(rounds) <= 0.301 and max(np.abs(v).max() for v in env._paid.values()) <= 0.3 + 1e-6
+
+
+def test_the_random_pay_fades_out():
+    pay = {}
+    for scale in (1.0, 0.25, 0.0):
+        env = _env("juker", 8, bias={"time": 1.0, "cap": 0.3, "fade": 1}, **_kw()); env.shaping_scale = scale; m = np.zeros((8, 4), np.int64); from allen_bot import env as E; real = E.AllenVecEnv._bias_pay; x = []
+        env._bias_pay = lambda *a: (x.append(real(env, *a)), x[-1])[1]
+        for _ in range(30): env.step(m)
+        pay[scale] = np.stack(x)
+    assert pay[1.0].max() > 0 and np.allclose(pay[0.25], pay[1.0] / 4) and not pay[0.0].any()
+
+
+def test_walking_up_can_cost():
+    r = {}
+    for w in (0.1, -0.1, 0.0):
+        from allen_bot.reward import RewardCfg
+        env = _env("juker", 8, reward_cfg=RewardCfg(kill=0., win=0., death=0., unarmed_death=0., throw_cost=0., parry=0., w_armed=0., w_aim=0., w_danger=0., w_nav=w), **_kw()); m = np.zeros((8, 4), np.int64)
+        r[w] = np.stack([env.step(m)[1] for _ in range(60)])
+    up, down = r[0.1] - r[0.0], r[-0.1] - r[0.0]  # what the live zone pays is in all three
+    assert np.abs(up).max() > 1e-4 and np.allclose(up, -down, atol=1e-6)
 
 
 def test_stun_pays_once_per_stun():

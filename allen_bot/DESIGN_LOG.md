@@ -3874,3 +3874,16 @@ Allen beat K2_s5 in 3 of 8 rounds of the second session (0 of 11 in the first): 
 
 **Proposal** (not built): (a) `wall` per second within 1 of a wall, (b) `whiff`: an enemy dash or slash that ended near me without hitting me, (c) the pay for walking up gets a random sign, (d) a temperament drawn first (patient or pushy, wall or open floor) that makes the signs fit together, half of the bots; the other half stays free. "Kill right after a miss" is NOT paid: that is the trick itself, it has to come by itself (rule of D208).
 Bar: at least one patient bot (dashes under a third of K2's, at least half of its slash kills within 0.6 s after an attack of the enemy), 45% against our nets, 5 or more in profile distance (D209).
+
+**D208, random starts: out for our own net.** Exam, first set, 960 rounds against each of the field, with / without: s4 .680 / .650, s5 .600 / .694, s6 .660 / .694, mean .647 / .679, ahead in 1 of 3 (bar: +.02 and 2 of 3). Not measured: kills by a returning disc.
+RR_1 and RR_3 of the old random pay finish; the other six are replaced by the bots below.
+
+**D210 as built** (Allen: go for the proposal, "let's also think of more possible reward vectors", then: start from the best bot, "its only goal is to have a higher win rate against the frozen version of my bot and exploit it").
+- `events.py`: eleven new plain events; with the seven of D208 and the walk to the enemy 19 things that can pay or cost. `randpay.py`: odd seeds draw a temperament (two of patient/pushy, wall/open, thrower/fencer, plus two free events), even ones five free events.
+- No event brings or costs more than 0.4 kills in a round (`cap`): paid by the second, a bot would otherwise earn more by waiting than by winning. RR_1 to RR_8 had no such limit.
+- `rwq.sh`: RW_1, 2, 3, 4, 5, 7 from K2_s5, only against the frozen K2_s5, 6M each, random starts in 35% (without them two copies of a net stand off). All random pay fades to zero by 70% of the run, after that kills and deaths alone.
+- Known approach: AlphaStar's league (exploiters against the frozen main agent) and RPG (arXiv 2103.04564: random reward first, the real one after).
+- Check on Allen's three won rounds (`stylepay.py`, kills and deaths left out): the pay of RW_1 (patient, wall) gives Allen's play +.53 a round and K2's +.34. Of mixes drawn as "patient wall" 84% clearly prefer Allen's play, of all with a temperament 30%, of free ones 12%.
+- Measured in those rounds: K2 attacked Allen and missed 61 times a minute, the other way round 10.
+- **Bars, set before the start:** a bot is kept with 55% or more against the frozen K2_s5 (a copy has 50%) and 5 or more in profile distance from it and from every bot kept. Fewer than 2 of 6 kept = the approach failed as built. Style of Allen found = dashes under a third of K2's and at least half of its slash kills within 0.6 s after an attack of the enemy.
+- Watch: rounds over 30 s on average after 1M = standing off, stop and say so.
