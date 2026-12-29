@@ -4375,6 +4375,8 @@ NF_1, NF_2 (D227) fall to 60.4 and 64.0 in the exam, 62.2 on average, against 67
 **Known about size:** D105 (wider trunk, old design) no better; BG_s4 (8 times, D176) stopped at 14M of 20M; NF_1 kept its practice bots (89.8 -> 89.1), which does not look like a full net.
 **Bars before the results** (exam seed 9900000, average of two): a suspect is **the reason** if its exam is 66.9 or more (a point under RC); **no help** under 64.2 (less than 2 above NF); between: unclear, two more seeds. For AF also: wins against the three at least 25% (PC_s55 7.9, NF_1 43.1), else he did not learn from them. For WF a good result needs its own control (the big net without the three) before it counts.
 
+**The control for WF, started early** (the laptop is back on its charger, 13:27): WR_1, WR_2 = the bigger net with the plain recipe and no league, seeds 371, 372, laptop. WF against WR says what the three do to a big net, WR against RC what size does by itself.
+
 **Review before the start (Allen: "review carefully to look for mistakes since that will ruin our whole experiment"):**
 - Settings of RC, BF, NF, SA, SB from their `args.json`: only the opponents differ (and seed, pay where meant). Averages are the right three checkpoints. The random pay is gone by 14M in all, also in the run that was resumed.
 - Training = real rounds: gates pass (NF_1's ran again after the crash); wins against the three at the very start of training (0 to 20%) fit the whole rounds (2 to 12%).
