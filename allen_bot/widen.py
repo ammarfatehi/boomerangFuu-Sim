@@ -1,0 +1,39 @@
+"""D228: a bigger net that plays exactly like the small one:   python -m allen_bot.widen OUT.pt IN.pt HIDDEN LSTM
+The old weights stay where they were. New units listen (their own weights are a fresh net's), but nothing old listens to them yet (zeros),
+so every move and every value is the same until training finds a use for them."""
+import sys
+
+import torch
+
+from allen_bot.policy import AllenPolicy, arch_from_state_dict, ckpt_obs_dim
+
+
+def widen(sd: dict, hidden: int, lstm: int, seed: int = 0) -> dict:
+    a = arch_from_state_dict(sd); h0, w0 = a["hidden"], a["lstm"]
+    if not (hidden >= h0 and lstm >= w0 > 0): raise ValueError(f"from {h0}/{w0} only upwards, and only nets with an LSTM")
+    if a["depth"] < 1 or a["norm"] or a["router"] or a["attn"]: raise ValueError("not built for trunk norm, own router or attention: they mix the units")
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(seed); fresh = AllenPolicy(obs_dim=ckpt_obs_dim(sd), **{**a, "hidden": hidden, "lstm": lstm}).state_dict()
+        out = {}
+        for k, v in sd.items():
+            if not any(x in k for x in ("_enc.trunk.", "_enc.core.", "actor_heads.", "critic_head.")): out[k] = v.clone(); continue  # the encoders keep their size
+            n = fresh.get(k)
+            if k.startswith("critic_enc.trunk.") or k.startswith("critic_head."):  # another input width than a fresh one without private inputs
+                i, o = (v.shape[1] if ".trunk.0." in k else hidden, 1 if "head" in k else hidden) if v.dim() == 2 else (1, 1 if "head" in k else hidden)
+                n = torch.nn.init.orthogonal_(torch.empty(o, i), 2 ** .5) if v.dim() == 2 else torch.zeros(o)
+            if n is None or n.shape == v.shape: out[k] = v.clone(); continue
+            n = n.clone()
+            if ".lstm." in k:  # four gates one below the other, each w wide
+                for g in range(4):
+                    if v.dim() == 1: n[g * lstm:g * lstm + w0] = v[g * w0:(g + 1) * w0]
+                    else: n[g * lstm:g * lstm + w0] = 0; n[g * lstm:g * lstm + w0, :v.shape[1]] = v[g * w0:(g + 1) * w0]
+            elif v.dim() == 1: n[:len(v)] = v
+            else: n[:v.shape[0]] = 0; n[:v.shape[0], :v.shape[1]] = v
+            if k == "actor_enc.core.out.weight": n[h0:] = 0  # the memory adds nothing to the new units either, as in a fresh net
+            out[k] = n
+    return out
+
+
+if __name__ == "__main__":
+    src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); new = widen(src, int(sys.argv[3]), int(sys.argv[4])); torch.save(new, sys.argv[1])
+    n = lambda s: sum(v.numel() for k, v in s.items() if k.startswith("actor") and k != "actor_enc.obs_mask"); print(f"actor {n(src):,} -> {n(new):,} weights, {sys.argv[1]}")
