@@ -4336,6 +4336,19 @@ The laptop went offline at 9:30 (PC time; Allen: PC only from now on), so 118 an
 | SB_116, without | **85.1** | 90 | 82 | 5.6 | 5.6 | 23.5 | 28.2 | .01 |
 Neither is near 45% against PC_s55. With him the bot learns something against him (+22) and less against the scripts (-11). One pair.
 
+**All four pairs** (win %, 144 whole rounds an opponent, averages of 18M, 19M and the end; exam 480 rounds each against Ammar, Chiraag, Self-play A, seed 9900000):
+| pay | with PC_s55: v PC_s55 | practice | exam | without: v PC_s55 | practice | exam |
+|---|---|---|---|---|---|---|
+| 116 | 27.8 | 73.8 | 51.0 | 5.6 | 85.1 | 42.6 |
+| 117 | 66.7 | 87.0 | 65.2 | 20.8 | 85.6 | 66.1 |
+| 118 | 74.3 | 88.2 | 52.2 | 5.6 | 89.6 | 40.1 |
+| 119 | 85.4 | 88.2 | 59.2 | 21.5 | 91.1 | 53.1 |
+| mean | **63.6** | 84.3 | 56.9 | **13.4** | 87.9 | 50.5 |
+- Bar 1: with PC_s55 3 of 4 reach 45% (needed 2), without none. The round-2 sweep from his weights: 2 of 30 joined.
+- Bar 3, the strength half: not crushed. Against the practice bots only one pair is 5 points or more behind (-11, +1, -1, -3; it needed three). Against him +22 to +69 in every pair.
+- For comparison: main0, the same recipe with the normal pay from nothing, has exam 62.2. Random pay costs on average 5 points of it with him in the pool, 12 without.
+- The laptop's runs had gone on while it was offline; the last three were finished there from 17M, 15M and 14M, SA_118 on the PC from 10M.
+
 ## Speed 7 (2026-12-29): the league at full speed on the PC, and what the laptop can still give (Allen: "I would like to do this PC stuff", "curious to see how much faster it can be on the laptop too")
 Measured with M2_2's league (27 members, 24 of them nets), 384 matches, whole updates, old and new in turns, other jobs on the machine:
 | | before | now | 20M |
