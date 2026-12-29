@@ -4390,6 +4390,8 @@ NF_1, NF_2 (D227) fall to 60.4 and 64.0 in the exam, 62.2 on average, against 67
 - AF changes two things at once: more kinds of opponents, and less time on the three (4.4% instead of 20 to 21%). BF had its 20% on 16 others and kept the exam, so the 20% itself is not what costs.
 **Next, as fixed before:** two more seeds each, 373 and 374 (AF_3, AF_4, WF_3, WF_4). Same bars, on the average of four. If it is still between them: no more seeds, the number is the answer.
 
+**The big net with the plain recipe (WR_1, WR_2; laptop, scored on the PC):** exam 67.0, 68.5 = 67.75 (small net, RC: 67.7); practice 92.3 (91.8); the three 14.5 (10.8); the ten others 44.4 (49.4). **Four times the weights change nothing in the exam.** With the three in practice the big net falls too: 64.4 (two runs), 3.4 under WR; the small one 5.5 under RC. WF_3 and WF_4 are scored next.
+
 **Review before the start (Allen: "review carefully to look for mistakes since that will ruin our whole experiment"):**
 - Settings of RC, BF, NF, SA, SB from their `args.json`: only the opponents differ (and seed, pay where meant). Averages are the right three checkpoints. The random pay is gone by 14M in all, also in the run that was resumed.
 - Training = real rounds: gates pass (NF_1's ran again after the crash); wins against the three at the very start of training (0 to 20%) fit the whole rounds (2 to 12%).
@@ -4478,6 +4480,6 @@ Two of the three end as dashers that hardly slash; the league so far has only th
 
 ## D231 (2026-12-29): the league with half-trained versions of the meta bots (D230, number 1)
 HA_1, HA_2 = NF_1, NF_2 (PC_s55, 8M, seeds 371 and 372, 80% practice) but the 20% go to SA_117, 118 and 119 at four ages each: 2M, 6M, 12M and finished, 12 bots, 1.7% of the time each.
-**Second difference to NF, needed:** the shares are fixed, not by loss rate; he beats the 2M versions at 80 to 92%, so the live weights would hardly play them. In NF the three had 9 to 13, 3 and 4 to 9% of the time, so the finished ones now get a quarter to a half of that.
+**Second difference to NF, needed:** the shares are fixed, not by loss rate; he beats the 2M versions at 80 to 92%, so the live weights would hardly play them. In NF the three had 9 to 13, 3 and 4 to 9% of the time, so the finished ones now get an eighth to a half of that.
 **Bars, before the runs** (exam seed 9900000, average of 6M, 7M and the end, average of two; NF 62.2, RC 67.7): it **helps** if the exam is 65.2 or more and he wins 50% or more against the ten others (NF 53.3, RC 49.4); **no help** under 63.7; between: two more seeds. If it only comes back to RC and wins no more against the ten others than RC (49.4), then the ages did no harm but taught nothing either.
 Queued after D229 (`ha.sh`, PC).
