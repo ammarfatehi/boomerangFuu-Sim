@@ -283,6 +283,8 @@ struct Mem {
     recall_toggle: bool,
     strafe_sign: f64,
     strafe_t: f64,
+    /// Juker only: the distance it keeps (D225, 'juker:<band>'). Set once a round, BAND unless asked otherwise.
+    band: f64,
     why: &'static str,
 }
 
@@ -308,6 +310,7 @@ impl Mem {
             recall_toggle: false,
             strafe_sign: 1.0,
             strafe_t: 0.0,
+            band: BAND,
             why: "",
         }
     }
@@ -1464,13 +1467,13 @@ impl Tick<'_> {
             }
         }
         if !los && e.d > 4.0 {
-            if e.d > BAND + BAND_W || e.da_left > 0.3 {
+            if e.d > self.m.band + BAND_W || e.da_left > 0.3 {
                 return None;
             }
-            return Some(if e.d < BAND - BAND_W { self.repel(unit(add(neg(u), center_pull)), false) } else { center_pull });
+            return Some(if e.d < self.m.band - BAND_W { self.repel(unit(add(neg(u), center_pull)), false) } else { center_pull });
         }
         // BAIT
-        let (lo, hi) = (BAND - BAND_W, BAND + BAND_W);
+        let (lo, hi) = (self.m.band - BAND_W, self.m.band + BAND_W);
         if t - self.m.strafe_t > 1.2 || !self.side_ok(mul(perp, self.m.strafe_sign)) {
             self.m.strafe_sign = -self.m.strafe_sign;
             self.m.strafe_t = t;
@@ -1599,7 +1602,9 @@ impl AllenMick {
     }
 
     fn new_round(&mut self, e: usize, s: usize, kind: &str, arena: usize) -> PyResult<()> {
-        let kind = match kind {
+        let (name, band) = kind.split_once(':').unwrap_or((kind, ""));
+        let band = if band.is_empty() { BAND } else { band.parse().map_err(|_| PyValueError::new_err(format!("AllenMick: no distance in '{kind}'")))? };
+        let kind = match name {
             "mick" => Kind::Mick,
             "juker" => Kind::Juker,
             _ => return Err(PyValueError::new_err(format!("AllenMick: no Rust copy of '{kind}'"))),
@@ -1608,7 +1613,7 @@ impl AllenMick {
             return Err(PyValueError::new_err("AllenMick.new_round: arena index out of range"));
         }
         let i = self.ix(e, s)?;
-        self.seats[i] = Some(Seat { kind, arena, m: Mem::new() });
+        self.seats[i] = Some(Seat { kind, arena, m: Mem { band, ..Mem::new() } });
         Ok(())
     }
 

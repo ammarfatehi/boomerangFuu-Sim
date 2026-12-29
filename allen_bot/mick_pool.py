@@ -32,9 +32,12 @@ from allen_bot.mickbot import RAY_DIRS, MickBot
 MICK_SPEC = "mickbot"
 
 
-def _juker():
+def _juker(band: str = ""):
     from allen_bot.juker import Juker
-    return Juker()
+    return Juker(**({"band": float(band)} if band else {}))
+
+
+BANDS = (5.0, 12.0)  # D225: "jukers" is Juker with another distance every round (his own is 8.4); the env draws it and asks for "juker:7.31"
 
 
 from allen_bot.committers import KINDS as _COMMIT_KINDS  # noqa: E402
@@ -134,7 +137,7 @@ def rust_bots(env):
 def _portals_of(kind: str, map_info: dict) -> list:
     if not map_info.get("teleportals"):
         return []
-    b = SCRIPT_KINDS[kind]()
+    b = SCRIPT_KINDS[kind.partition(":")[0]]()
     b.on_round_start(map_info)
     return list(getattr(b, "portals", []))
 
@@ -169,7 +172,7 @@ class MickDriver:
         env = self.env
         kind = kind or self.default_kind
         a = int(env.get_arena_indices()[e])
-        self.rust_mask[e, s] = on_rust = self.rust is not None and kind in RUST_KINDS
+        self.rust_mask[e, s] = on_rust = self.rust is not None and kind.partition(":")[0] in RUST_KINDS
         if on_rust:
             self.rust.new_round(e, s, kind, a)
             self.bots.pop((e, s), None)
@@ -186,7 +189,8 @@ class MickDriver:
             return
         bot = self.bots.get((e, s))
         if bot is None or getattr(bot, "_script_kind", None) != kind:
-            bot = SCRIPT_KINDS[kind]()
+            name, _, band = kind.partition(":")
+            bot = SCRIPT_KINDS[name](band) if band else SCRIPT_KINDS[name]()
             bot._script_kind = kind
             self.bots[(e, s)] = bot
         bot.bind_env(env.zonenav, a, env.arena_walls[a], mi["size"], mi["center"], lambda e=e: self._dyn_rows(e))

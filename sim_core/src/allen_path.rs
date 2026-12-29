@@ -16,6 +16,7 @@ use pyo3::prelude::*;
 
 extern "C" {
     pub(crate) fn powf(x: f32, y: f32) -> f32;
+    #[cfg_attr(windows, link_name = "_hypotf")] // the Windows C library exports it under this name only
     pub(crate) fn hypotf(x: f32, y: f32) -> f32;
 }
 
