@@ -74,7 +74,7 @@ def duel(job):
     maps, before = where_of(opp)[0], os.environ.get("ALLEN_ARENAS")
     if maps: os.environ["ALLEN_ARENAS"] = ",".join(maps)  # this process plays other pairs after this one
     torch.set_num_threads(1); torch.manual_seed(seed); torch.distributions.Distribution.set_default_validate_args(False); N = 24
-    try: env, p = _duel(net, opp, N, seed)
+    try: env, p = _duel(net, opp, N, seed, early=False)  # D220: a win of the league is a win of the tournament; in sudden death the winner often dies too
     finally:
         if before is not None: os.environ["ALLEN_ARENAS"] = before
     attach_all(env, p); run = Runner(p, N); n = np.zeros(N, int); w = d = 0

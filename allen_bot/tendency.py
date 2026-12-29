@@ -27,7 +27,7 @@ def play(job):
     # D215: nothing counts any more once somebody is dead (the round goes on for up to 1.45 s: a table that sees a dead enemy "knows" who won)
     ring, early = [], []; Aw, Bw = np.zeros((N, len(WHAT)), np.float32), np.zeros((N, len(WHAT), len(WHEN)), np.float32)
     dead = np.zeros(N, bool); lw, lt = np.zeros((N, len(WHAT)), np.float32), np.zeros((N, len(WHAT), len(WHEN)), np.float32); final = np.array([k in LAST for k in WHAT], np.float32)
-    since = np.zeros(N, int); env, p = _duel(net, "past:" + frozen, N, seed); attach_all(env, p); run = Runner(p, N); env.grid = True; env.bias = {"time": 0.0}; ev = env.events = Situations(N, env.arena_wh, env.arena_centers, env.arena_walls, levers=[[(s["x"], s["y"]) for s in a.get("switches", [])] for a in env.arena_infos]); ev.t0 = env.combat_delay_s
+    since = np.zeros(N, int); env, p = _duel(net, "past:" + frozen, N, seed, early=False); attach_all(env, p); run = Runner(p, N); env.grid = True; env.bias = {"time": 0.0}; ev = env.events = Situations(N, env.arena_wh, env.arena_centers, env.arena_walls, levers=[[(s["x"], s["y"]) for s in a.get("switches", [])] for a in env.arena_infos]); ev.t0 = env.combat_delay_s
     A, B = np.zeros((N, len(WHAT)), np.float32), np.zeros((N, len(WHAT), len(WHEN)), np.float32); rows, wins, tails = [], [], []; real = ev.terms; past = []; tail = [""] * N; ends = [WHAT.index(k) for k in ("kill", "sunk")]; tell = [i for i, k in enumerate(WHAT) if k in ONCE and k not in ("kill", "sunk", "catch")]
 
     def before(e):  # what had happened until 1.5 s before the end: how the kill itself went says nothing about why
