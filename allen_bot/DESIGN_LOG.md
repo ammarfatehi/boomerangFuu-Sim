@@ -4439,3 +4439,15 @@ Whole updates of K2 (384 matches, 5 workers) on the laptop, old and new in turns
 (against nn.LSTM in double precision, the Metal programs, whole batches), `test_ppo.py`, `test_fastpath.py`, `test_lstm.py` (`test_graphed.py` is for the NVIDIA card and skips there). No long training was compared for its exam.
 **Tried, no gain:** `torch.compile` for the critic and the trunk (with backward 21.5 against 21.7 and 85 against 88 ms), the first convolution as a matrix product (3x slower), the critic on the processor (21 ms on 4 threads against 10.5 on the chip).
 **Lesson:** a theory from reading the source ("a thousand small jobs are the brake") was wrong on a free chip. Timing the parts of the trunk one by one found the real brake in minutes: backward 12 times the forward pass, where 2 is normal.
+
+## D229 (2026-12-29): did AF still learn at 8M, and is Ammar's bot like Mick? (Allen: "was it still doing better or did it flatten out? im wondering if training more iterations will help", "i think mickbot plays very similar to ammar")
+| AF_1 and AF_2, average | 0-2M | 2-4M | 4-6M | 6-8M |
+|---|---|---|---|---|
+| reward a round | .835 | .839 | .846 | .849 |
+| wins in training: practice | .93 | .92 | .92 | .92 |
+| the 17 older meta bots | .37 | .42 | .41 | .40 |
+| SA_117, 118, 119 | .20 | .33 | .30 | .40 |
+| the same three in NF / in WF | .36 / .35 | .48 / .50 | .51 / .60 | .57 / .64 |
+The reward says little: 80% of the time goes to bots he beats at .92. Only the wins against the three move, unevenly in both runs.
+**Test:** the exam of both runs at 2M, 4M, 6M, 8M (`steps.sh`, single checkpoints, 240 rounds a bot). **Rule, before the result:** if the average of 6M and 8M is above that of 2M and 4M, or the three in training still rise over the last 4M (they do: .30 to .40), both go on to 16M.
+**Ammar and Mick** (`measure_opponent` against PC_s55, 32 games of 30 s each): a minute, throws / slashes / dashes: Ammar 0 / 14 / 38, practice Mick 0 / 27 / 1, Juker 0 / 4 / 44, Chiraag 12 / 22 / 53, Self-play A 35 / 0 / 43. The same weapon as Mick, but Ammar comes in by dashing, as Juker does. Less time on Mick does not explain WF's loss against Ammar: 17% of the time in WF and 16% in AF (21% in RC), Ammar 73 and 84; all nets win 97 to 100% against Mick.
