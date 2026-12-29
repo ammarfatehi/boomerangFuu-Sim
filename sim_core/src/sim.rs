@@ -221,6 +221,7 @@ impl SimWorld {
     pub fn step(&mut self, raw_actions: &[[f32; 5]; NUM_PLAYERS]) {
         self.events.clear();
         self.tick_stats = [[0; TICK_STATS_DIM]; NUM_PLAYERS];
+        self.tick_extra = [[0; 4]; NUM_PLAYERS];
         for p in &mut self.players {
             p.clear_tick_counters();
         }
@@ -1181,6 +1182,7 @@ impl SimWorld {
                     p.is_disarming = true;
                     p.disarms_left = p.disarms_left.saturating_sub(1);
                     p.attacks_left = 0;
+                    self.tick_extra[idx][0] += 1;
                 }
             }
         }
@@ -3059,6 +3061,9 @@ impl SimWorld {
 
     /// Switch.Activate: toggle every target wall, start the cooldown.
     fn activate_switch(&mut self, si: usize, owner: Option<u8>) {
+        if let Some(o) = owner {
+            self.tick_extra[o as usize][2] += 1;
+        }
         let targets = self.arena.switches[si].targets.clone();
         for mi in targets {
             if mi < self.moving_walls.len() {
@@ -4311,6 +4316,7 @@ impl SimWorld {
                         stun_dur,
                     );
                     if had_weapon {
+                        self.tick_extra[target_idx][1] += 1;
                         self.drop_disc_on_disarm(target_idx, ux, uy);
                     }
                     self.events.push(SimEvent {
@@ -5803,6 +5809,7 @@ impl SimWorld {
         let had_discs = self.players[p_idx].boomerangs_held;
         self.players[p_idx].is_cooling_attack = true;
         self.players[p_idx].slash_cd = if caff || had_discs > 0 { 0.05 } else { 0.10 };
+        self.tick_extra[p_idx][3] += 1;
         self.players[p_idx].boomerangs_held = (self.players[p_idx].boomerangs_held + 1)
             .min(self.players[p_idx].max_boomerangs.max(2));
 

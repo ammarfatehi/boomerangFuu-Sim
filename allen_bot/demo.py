@@ -6,7 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
-from allen_bot.situations import GRID, RATE, Situations
+from allen_bot.tendency import IDX
+from allen_bot.situations import GRID2 as GRID, Situations
 
 
 def rounds(hist: str, who: str):
@@ -32,15 +33,29 @@ def true_rays(o, a, wh, c, W):
         o[:, s, V2_RAY_OFF:V2_RAY_OFF + 32:2] = best / diag
 
 
+def saved_log(F, s: int, t: int, crates: int):
+    """Tick t of the saved frames F, seat s first -> what situations.terms wants of the game itself: side, dyn, sunk, log"""
+    now, old = F[t], F[t - 1] if t else None; P = [now["players"][i] for i in (s, 1 - s)]; O = [old["players"][i] for i in (s, 1 - s)] if t else P; E = now.get("events", []); log = np.zeros((1, 2, 6), bool); side = np.zeros((1, 2, 11))
+    ev = lambda k, i, key="killer_id": sum(e["type"] == k and e.get(key) == i for e in E); sw = lambda f: f.get("switch_cooldowns") or [0.0]
+    for j, i in enumerate((s, 1 - s)):
+        p, o = P[j], O[j]; less = t > 0 and p["boomerangs_held"] < o["boomerangs_held"]; more = t > 0 and p["boomerangs_held"] > o["boomerangs_held"]
+        punch = bool(p.get("is_disarming")) and (not o.get("is_disarming") or p["slash_cd"] > o["slash_cd"] + 1e-4)
+        log[0, j] = [ev("dash", i), ev("slash", i), ev("throw", i), punch, less and ev("disarm", i, "victim_id"), more and len(now["boomerangs"]) < len(old["boomerangs"]) + sum(e["type"] == "throw" for e in E)]
+        side[0, j, 4], side[0, j, 5] = bool(now.get("is_shrinking")), bool(p.get("out_of_bounds"))
+    n = len(now.get("broken_prop_ids") or []); return side, (np.zeros((1, 1, 2)), np.array([sw(now)]), 1.0 * (np.arange(max(1, crates))[None] < n)), np.array([ev("kill", 1 - s, "victim_id") > 0 and any(e.get("cause") in ("water", "cliff", "out_of_bounds", "squished", "sudden_death") for e in E if e["type"] == "kill" and e.get("victim_id") == 1 - s)]), log
+
+
 def count(rep: dict, winner: int | None):
     """-> (2 players, terms) in this round"""
     from allen_bot.stylepay import rows
-    o, a, wh, c, W = rows(rep); true_rays(o, a, wh, c, W); o = np.concatenate([o, o[-1:]]); out = []; no = np.zeros(1, bool)
+    o, a, wh, c, W = rows(rep); true_rays(o, a, wh, c, W); o = np.concatenate([o, o[-1:]]); out = []; F = rep["frames"]
+    at = [i for i, f in enumerate(F) if f["tick"] > 72 and f["players"][0]["alive"] and f["players"][1]["alive"]]; at.append(min(at[-1] + 1, len(F) - 1))  # the frames `rows` takes, and the one of the death
+    parry = lambda i, s: np.array([any(e["type"] == "parry" and e.get("killer_id") == s for e in F[i].get("events", []))]); levers = [[(z["x"], z["y"]) for z in a.get("switches") or []]]
     for s in (0, 1):
-        ev = Situations(1, wh[None], c[None], [W], start_s=0.0); tot = dict.fromkeys(GRID, 0.0)
+        ev = Situations(1, wh[None], c[None], [W], start_s=0.0, levers=levers); W1 = T1 = 0.0
         for t in range(len(o)):
-            for k, v in ev.terms(o[t:t + 1, [s, 1 - s]], np.zeros(1, int), GRID, np.array([t == len(o) - 1 and winner == s]), no).items(): tot[k] += float(v[0])
-        out.append([tot[k] for k in GRID])
+            w, x = ev.terms(o[t:t + 1, [s, 1 - s]], np.zeros(1, int), None, np.array([t == len(o) - 1 and winner == s]), parry(at[t], s), *saved_log(F, s, at[t], len(a.get("breakable_props") or []))); W1, T1 = W1 + w[0], T1 + x[0]
+        out.append([W1[i] if j < 0 else T1[i, j] for i, j in IDX])
     return np.array(out)
 
 

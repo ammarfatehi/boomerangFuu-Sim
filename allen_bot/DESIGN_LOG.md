@@ -3949,3 +3949,26 @@ Allen: "we get all of these bots, and we get the original bot, and we just add t
 - **Test:** the near half is kept if it brings more bots that beat our net than the random half and they are not all one style (`tendency.py`).
 - Suggested by that session, not discussed with Allen: parents are league members, spread over the groups; each bot's half and parent are written down. RW_3, RW_4 and RW_7 were drawn with the old event names, so either their pay is translated or only bots of the grid (26 and up) are parents.
 - Origin: RUDA (2204.09828), which looks for more near what solved the task. Untested for us. A learned encoder (AURORA) as a check for styles the 434 terms miss is not decided.
+
+## D214 (2026-12-29): every event is exact, and more of them
+Allen: "are we representing events correctly?" and then "Our event counts needs to be perfect." They were not: the grid of D211 read events off the flags in the inputs.
+- **Wrong until now (the bots RW_26 to RW_38):** `slash` and `his_slash` also counted attacks with an empty hand (65 for 30), `throw` and `his_throw` also a disc knocked out of the hand (29 for 3), and an attack that follows another at once was lost, so `miss` and `whiff` were a little off too. Everything else was right.
+- **Now the simulator counts:** `get_tick_extra` (attacks with an empty hand, discs knocked out of the hand, levers hit, discs caught) next to the tick stats it had. It only counts: 6,000 ticks of 48 matches give the same fingerprint as before.
+- **`test_events_exact.py`** compares 23 columns with the game's log and state, tick by tick, on all six maps: none too many, none too few. The game's log is the yardstick for dash, slash, throw, parry, crate; its state for the rest; whiff, miss and graze are counted a second time independently. The same for rounds saved by the playtest server (`demo.py`), and for matches played from the second seat (`SeatFlip` handed the counters to the wrong player: found and fixed before use).
+- **Which of two players hit a lever** comes from the simulator. In saved rounds it is the nearer one, a guess: the file does not say.
+- An event in the very tick in which somebody dies is not paid, except the kill itself.
+- **New for the next sweep (`GRID2`, 1306 terms):** attack with an empty hand, disc knocked away, lever, crate, he dies in water or out of bounds; out of bounds (mine, his), arena shrinking, "within 2 s after" any event; and two situations at once, `kill@wall@after_whiff`. An event is WHAT, WHERE and WHEN, each its own word; nobody has to name the combinations.
+- **Win rates per whole round** (`leagueloop.duel`): the first two rounds of each of 24 places, played to the end; a draw is no win. Fixed time counted quick rounds more often.
+
+**Does a style win only on some maps?** (row 106) 288 whole rounds each against K2_s5, win rate per map, about 7 points of noise per cell:
+
+| bot | all | rooms | maze | enclosed | square | temple | pinball |
+|---|---|---|---|---|---|---|---|
+| RW_26 | 85 | 80 | 80 | 88 | 88 | 86 | 84 |
+| RW_29 | 84 | 76 | 76 | 92 | 86 | 93 | 82 |
+| RW_3 | 73 | 76 | 57 | 80 | 72 | 86 | 64 |
+| RW_4 | 67 | 59 | 57 | 71 | 74 | 76 | 62 |
+| RW_7 | 67 | 54 | 54 | 76 | 80 | 81 | 51 |
+
+Yes for RW_7 (chi2 21.6, 5 df, p < .001), a hint for RW_3 (p = .02), not shown for the others. The two strongest are strong everywhere.
+**The general form, proposed, not built:** the circumstances of a bot (map, whom it meets, how a round starts) are drawn at random like its pay, and a bot may join the league if it beats our net overall or in its own circumstances. Our net stays one net: it sees the map.

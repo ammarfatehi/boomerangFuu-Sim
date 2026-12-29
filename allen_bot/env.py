@@ -22,7 +22,7 @@ import numpy as np
 from bfu_sim._sim_core import VecSimCore
 from training.map_info import build_map_info
 from allen_bot.events import ONCE, RATES, Events
-from allen_bot.situations import GRID, OWN, Situations
+from allen_bot.situations import LAST, OWN, Situations, game_log, valid
 from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
 from allen_bot.aimbot import N_DISC, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF
@@ -152,8 +152,10 @@ class AllenVecEnv:
         self._stun0 = np.zeros((num_envs, self.active_players - learner_seats), bool)
         self._was_back = np.zeros((num_envs, learner_seats), bool)  # our disc was flying back one tick ago, for "back_kill"
         self.grid = bool(self.bias.pop("grid", 0))  # D211: every key is a term of situations.py
-        if self.grid and set(self.bias) - {*GRID, "cap", "fade"}:
-            raise ValueError(f"unknown terms {sorted(set(self.bias) - {*GRID, 'cap', 'fade'})}")
+        if self.grid and not hasattr(VecSimCore, "get_tick_extra"):
+            raise RuntimeError("--bias grid=1 needs the simulator of this branch (get_tick_extra, D214): build it")
+        if self.grid and not all(k in ("cap", "fade") or valid(k) for k in self.bias):
+            raise ValueError(f"unknown terms {[k for k in self.bias if k not in ('cap', 'fade') and not valid(k)]}")
         if not self.grid and set(self.bias) - set(BIASES):
             raise ValueError(f"unknown bias {sorted(set(self.bias) - set(BIASES))}; there are {', '.join(BIASES)}")
         self.N, self.L = num_envs, learner_seats
@@ -162,7 +164,8 @@ class AllenVecEnv:
         if self.grid or set(self.bias) & {*RATES, *ONCE}:
             if learner_seats != 1 or self.active_players != 2:
                 raise ValueError("these biases are for duels: " + ", ".join(sorted(set(self.bias) & {*RATES, *ONCE})))
-            self.events = (Situations if self.grid else Events)(num_envs, self.arena_wh, self.arena_centers, self.arena_walls)
+            self.events = (Situations(num_envs, self.arena_wh, self.arena_centers, self.arena_walls, levers=[[(s["x"], s["y"]) for s in a.get("switches", [])] for a in self.arena_infos]) if self.grid
+                           else Events(num_envs, self.arena_wh, self.arena_centers, self.arena_walls))
             if self.grid:
                 self.events.t0 = self.combat_delay_s
         self.num_agents = num_envs * learner_seats
@@ -590,9 +593,10 @@ class AllenVecEnv:
             out[:] += x * (self.shaping_scale if b.get("fade") else 1.0)
         killed = (stats[:, :L, 0] > 0) & live[:, None]
         if self.grid:  # D211
+            sunk = (stats[:, 1, [3, 4]] > 0).any(1) & live
             ok = alive_now[:, 0] & alive2[:, 0] & alive2[:, 1] & ~fin; terms = [k for k in b if k not in ("cap", "fade")]
-            for k, x in self.events.terms(obs2, self.get_arena_indices(), terms, killed[:, 0], stats[:, 0, 8] > 0).items():
-                add(k, (x * (killed[:, 0] if k.partition("@")[0] == "kill" else ok))[:, None])
+            for k, x in self.events.terms(obs2, self.get_arena_indices(), terms, killed[:, 0], stats[:, 0, 8] > 0, self._oob_side_next, self.vec.get_map_dynamic(), sunk, game_log(stats, self.vec.get_tick_extra())).items():
+                add(k, (x * (live if k.partition("@")[0] in LAST else ok))[:, None])
             self._new_round(fin)
             return out
         for k, col in (("disc_kill", 5), ("slash_kill", 6)):  # duels: what the enemy died of

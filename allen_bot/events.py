@@ -24,10 +24,10 @@ class Events:
             k = len(w.seg_a); self.a[i, :k], self.e[i, :k] = w.seg_a, w.seg_dir * w.seg_len[:, None]
         self.atk = np.zeros((n, 2), bool); self.near = np.full((n, 2), 1e9); self.hurt = np.zeros((n, 2), bool)  # his dash and his slash: going on, how close it came, was I stunned meanwhile
         self.disc = np.full(n, 1e9); self.done = np.zeros(n, bool); self.back = np.zeros(n, bool)
-        self.cut = np.zeros(n, bool); self.hit = np.zeros(n, bool)  # my slash: going on, and did it hit anything yet
+        self.flag = np.zeros(n, bool); self.had = np.zeros(n, bool); self.cut = np.zeros(n, bool); self.hit = np.zeros(n, bool)  # my slash: going on, and did it hit anything yet
 
     def reset(self, m: np.ndarray) -> None:
-        self.atk[m] = self.hurt[m] = self.done[m] = self.back[m] = self.cut[m] = self.hit[m] = False; self.near[m] = self.disc[m] = 1e9
+        self.flag[m] = self.had[m] = self.atk[m] = self.hurt[m] = self.done[m] = self.back[m] = self.cut[m] = self.hit[m] = False; self.near[m] = self.disc[m] = 1e9
 
     def blocked(self, p: np.ndarray, q: np.ndarray, arena: np.ndarray) -> np.ndarray:
         """Is a wall in the way from p to q? (poles do not count)"""
@@ -35,19 +35,23 @@ class Events:
         den = np.where(np.abs(den) < 1e-9, np.inf, den); t = (w[..., 0] * e[..., 1] - w[..., 1] * e[..., 0]) / den; s = (w[..., 0] * r[..., 1] - w[..., 1] * r[..., 0]) / den
         return ((t > 0) & (t < 1) & (s >= 0) & (s <= 1) & np.isfinite(den)).any(1)
 
-    def look(self, obs: np.ndarray, arena: np.ndarray, want, hit=False) -> dict[str, np.ndarray]:
-        """obs (N, 2 seats, 269) after a tick, my seat first -> per event (N,) 0 or 1; the RATES hold for this tick. `hit` (N,): I killed or parried in this tick. What it says about a round that just ended means nothing."""
+    def look(self, obs: np.ndarray, arena: np.ndarray, want, hit=False, starts=None) -> dict[str, np.ndarray]:
+        """obs (N, 2 seats, 269) after a tick, my seat first -> per event (N,) 0 or 1; the RATES hold for this tick. `hit` (N,): I killed or parried in this tick. What it says about a round that just ended means nothing.
+        starts (N, 4): in this tick began his dash, his slash or punch, my slash, my punch, by the game's own count (D214); without it they are read off the flags, which hide an attack that follows another at once."""
         me, he = obs[:, 0], obs[:, 1]; wh = self.wh[arena]; diag = np.hypot(*wh.T); out = {}
         p, q = (self.centers[arena] + o[:, :2] * wh * 0.5 for o in (me, he)); d = np.hypot(*(p - q).T); rays = me[:, V2_RAY_OFF:V2_RAY_OFF + 32] * diag[:, None]
         out["wall"] = rays[:, 0::2].min(1) < WALL; out["edge"] = rays[:, 1::2].min(1) < EDGE; out["centre"] = np.hypot(me[:, 0], me[:, 1]) < CENTRE
         if "hide" in want: out["hide"] = self.blocked(p, q, arena)
         out["still"] = np.hypot(me[:, 2], me[:, 3]) * P_VEL < STILL; out["time"] = np.ones(len(obs), bool); out["empty"] = me[:, 6] < 0.5; out["charge"] = me[:, 7] > 0.5
-        now = he[:, 9:11] > 0.5; on = now | self.atk; self.near = np.where(on, np.minimum(np.where(self.atk, self.near, 1e9), d[:, None]), 1e9)
-        self.hurt = on & ((self.hurt & self.atk) | (me[:, 11] > 0.5)[:, None])
-        over = self.atk & ~now; out["whiff"] = (over & (self.near < REACH) & ~self.hurt).any(1); self.atk = now
+        now = he[:, 9:11] > 0.5; cut = me[:, 10] > 0.5
+        if starts is None: starts = np.stack([now[:, 0] & ~self.atk[:, 0], now[:, 1] & ~self.atk[:, 1], cut & ~self.flag & (self.had | (me[:, 6] > 0.5)), np.zeros(len(d), bool)], 1)
+        self.flag, self.had = cut, me[:, 6] > 0.5; new = starts[:, :2]; ouch = (me[:, 11] > 0.5)[:, None]
+        near, hurt = np.minimum(self.near, d[:, None]), self.hurt | ouch; over = self.atk & (~now | new); out["whiff"] = (over & (near < REACH) & ~hurt).any(1)
+        self.atk = (self.atk & ~over) | new; self.near = np.where(new, d[:, None], np.where(self.atk, near, 1e9)); self.hurt = np.where(new, ouch, self.atk & hurt)
         D = me[:, V2_DISC_OFF:V2_DISC_OFF + N_DISC * V2_DISC_W].reshape(-1, N_DISC, V2_DISC_W); there = D[..., 6] > 0.5; mine = D[..., 7] > 0.5
         fly = there & ~mine & (D[..., 10] < 0.5); dd = np.where(fly, np.hypot(D[..., 0] * wh[:, :1], D[..., 1] * wh[:, 1:]), 1e9).min(1)
         self.done &= fly.any(1); out["graze"] = (self.disc < GRAZE) & (dd > self.disc) & (dd < 1e8) & ~self.done; self.done |= out["graze"]; self.disc = dd
         back = (there & mine & (D[..., 9] > 0.5)).any(1); out["recall"] = back & ~self.back; self.back = back
-        cut = me[:, 10] > 0.5; self.hit = (cut | self.cut) & ((self.hit & self.cut) | hit | (he[:, 11] > 0.5)); out["miss"] = self.cut & ~cut & ~self.hit; self.cut = cut
+        good = hit | (he[:, 11] > 0.5); over = self.cut & (~cut | starts[:, 2] | starts[:, 3]); out["miss"] = over & ~(self.hit | good)
+        self.hit = np.where(starts[:, 2], good, self.cut & ~over & (self.hit | good)); self.cut = (self.cut & ~over) | starts[:, 2]
         return out

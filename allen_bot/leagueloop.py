@@ -12,10 +12,12 @@ import sys
 from pathlib import Path
 
 HOME = Path(os.environ.get("LEAGUE", "league"))
-BAR, ENOUGH, STEPS, SEEDS = 60.0, int(os.environ.get("LL_ENOUGH", 100)), int(os.environ.get("LL_STEPS", 2000)), (11, 12, 13)  # the two in the environment are for a short try of the whole loop
+BAR, ENOUGH, STEPS, SEEDS = 60.0, int(os.environ.get("LL_ENOUGH", 100)), int(os.environ.get("LL_STEPS", 4500)), (11, 12, 13)  # the two in the environment are for a short try of the whole loop
 X = os.environ.get("BFU_TRAIN", os.path.expanduser("~/src/bfu-train"))
 PRACTICE = ["mickbot", "juker", f"{X}/runs/xs/ns_s2/final.pt", f"{X}/runs/xs/hot_s1/final.pt", f"{X}/runs/xs/mid_s1/final.pt", f"{X}/ckpt/d73.pt", "aimbot:1.0"]
 FLOOR = 0.05
+FIRST = 2  # rounds per place: 24 places, 3 seeds = 144 rounds a pair
+DRAWS = {}  # (name, opponent) -> % of rounds in which both killed each other or died
 
 
 def load() -> dict:
@@ -44,14 +46,32 @@ def pool(L: dict) -> tuple[list[str], list[float]]:
     return names, [round(max(FLOOR, (1 - p) ** 2), 4) for p in first]
 
 
+def duel(job):
+    """FIRST rounds of every one of 24 places, each to its end -> (name, opponent, wins, draws, rounds). Counting whatever ends in a fixed time instead counts quick rounds too often: RW_4 seemed to
+    win 70% and won 3 of 11 whole rounds, the others were stand-offs in which both died in the end."""
+    name, net, opp, seed = job
+    import numpy as np
+    import torch
+    from allen_bot.lstm import Runner
+    from allen_bot.preflight import _duel
+    torch.set_num_threads(1); torch.manual_seed(seed); torch.distributions.Distribution.set_default_validate_args(False); N = 24
+    env, p = _duel(net, opp, N, seed); run = Runner(p, N); n = np.zeros(N, int); w = d = 0
+    with torch.no_grad():
+        for _ in range(STEPS):
+            env.step(np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in run.logits(torch.from_numpy(np.array(env.learner_obs())))], -1)); run.reset(env.ended)
+            for x in env.pop_infos():
+                if n[x["env"]] < FIRST: n[x["env"]] += 1; w += x["win"] > 0; d += x["draw"] > 0
+            if (n >= FIRST).all(): break
+    return name, opp, int(w), int(d), int(n.sum())
+
+
 def matches(procs: int, pairs: list[tuple[str, str, str]]) -> dict[tuple[str, str], tuple[float, float]]:
-    """(name, net, opponent) -> {(name, opponent): (win %, rounds)}"""
+    """(name, net, opponent) -> {(name, opponent): (won % of all rounds, a draw is not won; rounds)}"""
     from multiprocessing import get_context
-    from allen_bot.playstyle import FEATS, play
-    w = FEATS.index("win %"); out = {}
-    with get_context("spawn").Pool(procs) as P: R = P.map(play, [(n, f, o, s, STEPS) for n, f, o in pairs for s in SEEDS], chunksize=1)
+    out = {}
+    with get_context("spawn").Pool(procs) as P: R = P.map(duel, [(n, f, o, s) for n, f, o in pairs for s in SEEDS], chunksize=1)
     for n, _, o in pairs:
-        r = [x for x in R if x[0] == n and x[1] == o]; t = sum(x[5] for x in r); out[n, o] = (sum(x[5] * x[3][w] for x in r) / max(t, 1), t)
+        r = [x for x in R if x[0] == n and x[1] == o]; t = sum(x[4] for x in r); out[n, o] = (100 * sum(x[2] for x in r) / max(t, 1), t); DRAWS[n, o] = 100 * sum(x[3] for x in r) / max(t, 1)
     return out
 
 
@@ -59,7 +79,7 @@ def join(procs: int, rnd: int, nets: dict[str, str]) -> int:
     L = load(); main = L["mains"][-1]; have = {m["name"] for m in L["members"]}; nets = {n: f for n, f in nets.items() if n not in have}
     M = matches(procs, [(n, f, "past:" + main["net"]) for n, f in nets.items()]); new = 0
     for n, f in nets.items():
-        w, t = M[n, "past:" + main["net"]]; ok = joins(w, t); new += ok; print(f"{'JOINS' if ok else '     '} {n:9s} beats {main['name']} in {w:5.1f}% of {t:.0f} rounds", flush=True)
+        w, t = M[n, "past:" + main["net"]]; ok = joins(w, t); new += ok; print(f"{'JOINS' if ok else '     '} {n:9s} beats {main['name']} in {w:5.1f}% of {t:.0f} rounds, {DRAWS.get((n, 'past:' + main['net']), 0):.0f}% drawn", flush=True)
         if ok: L["members"].append({"name": n, "net": keep_copy(n, f), "round": rnd, "win": round(w, 1), "against": main["name"]})
     save(L); print(f"round {rnd}: {new} new, {len(L['members'])} members, {len(L['mains'])} mains"); return new
 

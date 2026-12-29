@@ -7,11 +7,11 @@ import sys
 
 import numpy as np
 
-from allen_bot.situations import GRID, ONCE, RATE, WHAT, WHEN
+from allen_bot.situations import GRID2 as GRID, ONCE2 as ONCE, WHAT2 as WHAT, WHEN2 as WHEN
 
 N = 24
-RESULT = ("kill", "hurt", "stun", "parry")
-KEEP = [g for g in GRID if g.partition("@")[0] not in RESULT and g.partition("@")[2] != "his_stun" and g not in ("time",)]
+RESULT = ("kill", "hurt", "stun", "parry", "sunk")
+KEEP = [g for g in GRID if g.partition("@")[0] not in RESULT and g.partition("@")[2] not in ("his_stun", "after_stun", "after_hurt", "after_parry") and g not in ("time",)]
 IDX = [(WHAT.index(g.partition("@")[0]), WHEN.index(g.partition("@")[2]) if "@" in g else -1) for g in GRID]
 
 
@@ -22,11 +22,11 @@ def play(job):
     from allen_bot.preflight import _duel
     from allen_bot.situations import Situations
     torch.set_num_threads(1); torch.manual_seed(seed); torch.distributions.Distribution.set_default_validate_args(False)
-    env, p = _duel(net, "past:" + frozen, N, seed); run = Runner(p, N); env.grid = True; env.bias = {"time": 0.0}; ev = env.events = Situations(N, env.arena_wh, env.arena_centers, env.arena_walls); ev.t0 = env.combat_delay_s
+    env, p = _duel(net, "past:" + frozen, N, seed); run = Runner(p, N); env.grid = True; env.bias = {"time": 0.0}; ev = env.events = Situations(N, env.arena_wh, env.arena_centers, env.arena_walls, levers=[[(s["x"], s["y"]) for s in a.get("switches", [])] for a in env.arena_infos]); ev.t0 = env.combat_delay_s
     A, B = np.zeros((N, len(WHAT)), np.float32), np.zeros((N, len(WHAT), len(WHEN)), np.float32); rows, wins, secs = [], [], []; real = ev.terms
 
-    def terms(obs, arena, want, kill, parry):
-        w, t = real(obs, arena, None, kill, parry); A[:] += w; B[:] += t
+    def terms(obs, arena, want, *a):
+        w, t = real(obs, arena, None, *a); A[:] += w; B[:] += t
         return {"time": w[:, WHAT.index("time")]}
     ev.terms = terms; over = env._new_round
 

@@ -115,7 +115,7 @@ def test_a_kill_or_a_parry_is_no_miss():
     def slash(hit_at=None, stun_at=None):
         ev = Events(1, np.array([[20, 20]]), np.zeros((1, 2)), [ArenaWalls.from_map_info({"solid_walls": []})]); out = 0
         for t in range(12):
-            o = np.zeros((1, 2, 269), np.float32); o[0, 0, 10] = 3 <= t < 8; o[0, 1, 11] = t == stun_at; out += int(ev.look(o, np.zeros(1, int), (), np.array([t == hit_at]))["miss"][0])
+            o = np.zeros((1, 2, 269), np.float32); o[0, 0, 6] = 1; o[0, 0, 10] = 3 <= t < 8; o[0, 1, 11] = t == stun_at; out += int(ev.look(o, np.zeros(1, int), (), np.array([t == hit_at]))["miss"][0])
         return out
     assert (slash(), slash(hit_at=5), slash(stun_at=4), slash(hit_at=1)) == (1, 0, 0, 1)
 

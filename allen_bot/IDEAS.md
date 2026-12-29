@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-29T06:45
+Read up to: 2026-12-29T07:38
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -113,3 +113,7 @@ Read up to: 2026-12-29T06:45
 | 100 | "we get all of these bots, and we get the original bot, and we just add them to the league, and then we have this bot train a bunch of steps against these to generalize and try to beat all of these, and then from there we just repeat it again" | running | D213 | the shape of the loop of row 99: the league only grows, our net trains against all of it |
 | 101 | "we don't have to drop the exam score, because we can't also overfit on our evaluation set either" | in | D213 | the exam (Ammar, Chiraag, Ian) is written down after each round but decides nothing |
 | 102 | "I think the half and half style makes sense. Let's let our main session know to do this change for the next iteration, just for planning." | open | | said in the AURORA talk: in the next sweep half of the bots get a pay close to that of a bot that won, half stay random; plan in DESIGN_LOG D213 |
+| 103 | "maybe there's a reward about the other player's state, like if they're out of bounds or something" / "optimizing their bot being next to water" | open | | he is next to water: in the grid since D211 (`his_edge`); he is out of bounds, he dies in water: for the next sweep, both are built and exact (D214) |
+| 104 | "any rewards for like we hit a switch in the past 2 seconds or something like that" | open | | the next sweep: a switch as an event, and "in the 2 seconds after" for every event; built (D214) |
+| 105 | "I don't know how to represent events well if we're going to be doing like a grid search [...] are we representing events correctly?" / "Our event counts needs to be perfect." | in | D214 | slash and throw were wrong; now the simulator counts, and a test compares every event with the game tick by tick; two situations at once are possible |
+| 106 | "some bots that will be a better playstyle on different maps [...] try out each of these in like its own like environment [...] I don't know how to generalize this idea past just like a single case for like the map, because I think this might apply to other things too" | open | | the circumstances of a round (map, enemy, ...) are drawn like the pay; a bot that is strong in one of them may join too; measured (D214): RW_7 wins 51 to 81% depending on the map, the two strongest win everywhere |

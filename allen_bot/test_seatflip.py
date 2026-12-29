@@ -69,6 +69,6 @@ def test_winner_follows_the_seat():
     assert out[6][1, :3, 0].tolist() == [7, 6, 8] and out[6][0, :2, 0].tolist() == [0, 1]
 
 
-def test_not_with_midstarts():
+def test_not_with_reverse_starts():
     with pytest.raises(ValueError):
-        AllenVecEnv(num_envs=4, learner_seats=1, active_players=2, seed=5, obs_version=2, frame_skip=2, seat_flip=0.5, mid_starts=0.5)
+        AllenVecEnv(num_envs=4, learner_seats=1, active_players=2, seed=5, obs_version=2, frame_skip=2, seat_flip=0.5, reverse=0.5)

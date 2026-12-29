@@ -23,13 +23,14 @@ def _one():
     return Situations(1, np.array([[20, 20]]), np.zeros((1, 2)), [ArenaWalls.from_map_info(box)], start_s=0.0)
 
 
-def _tick(ev, me=(0, 0), he=(3, 0), rays=None, my=(), his=(), kill=False, want=GRID):
+def _tick(ev, me=(0, 0), he=(3, 0), rays=None, my=(), his=(), kill=False, want=GRID, empty=(), **kw):
     o = np.zeros((1, 2, 269), np.float32); o[0, :, 233:265] = 1; o[0, :, 6] = 1
     for s, p, f in ((0, me, my), (1, he, his)):
         o[0, s, :2] = np.array(p) / 10
         for k in f: o[0, s, {"dash": 9, "slash": 10, "stun": 11}[k]] = 1
     for k, d in (rays or {}).items(): o[0, 0, 233 + 2 * k] = d / np.hypot(20, 20)
-    return {k: float(v[0]) for k, v in ev.terms(o, np.zeros(1, int), want, np.array([kill]), np.zeros(1, bool)).items()}
+    for x in empty: o[0, x, 6] = 0
+    return {k: float(v[0]) for k, v in ev.terms(o, np.zeros(1, int), want, np.array([kill]), np.zeros(1, bool), **kw).items()}
 
 
 def test_bait_at_the_wall_then_punish():
@@ -66,11 +67,37 @@ def test_in_the_real_game():
     assert sum(g[k].any() for k in GRID) > 180
 
 
+def test_empty_hand():
+    """D214: a punch is no slash, and a disc knocked out of the hand is no throw."""
+    W = ("slash", "punch", "throw", "disarmed", "his_disarmed"); ev = _one(); _tick(ev, want=W); r = _tick(ev, want=W, empty=(0,), my=("stun",)); assert r["disarmed"] == 1 and r["throw"] == r["his_disarmed"] == 0
+    _tick(ev, want=W, empty=(0,)); r = _tick(ev, want=W, empty=(0,), my=("slash",)); assert r["punch"] == 1 and r["slash"] == 0
+    _tick(ev, want=W); r = _tick(ev, want=W, my=("slash",)); assert r["slash"] == 1 and r["punch"] == 0
+
+
+def test_two_situations_at_once_and_two_seconds():
+    W = ("slash@wall@after_his_dash", "slash@wall", "slash@after_his_dash")
+    for wait, wall, want in ((60, .6, 1), (60, 5., 0), (150, .6, 0)):  # one second later at a wall; in the open; two and a half seconds later
+        ev = _one(); _tick(ev, want=W); _tick(ev, want=W, his=("dash",), rays={8: wall})
+        for _ in range(wait): _tick(ev, want=W, rays={8: wall})
+        assert _tick(ev, want=W, my=("slash",), rays={8: wall})[W[0]] == want
+
+
+def test_levers_and_out_of_bounds():
+    from allen_bot.situations import valid
+    W = ("lever", "his_lever", "crate", "time@his_out", "sunk", "sunk@out"); ev = _one(); ev.lv = np.array([[[0., 1.], [5., 0.]]]); mw = np.zeros((1, 1, 2)); out = np.zeros((1, 2, 11)); out[0, 1, 5] = 1
+    go = lambda sw, pb=0, **k: _tick(ev, want=W, dyn=(mw, np.array([sw], float), np.array([[pb]], float)), side=out, sunk=np.array([k.get("s", False)]))
+    go([.3, 0]); r = go([.2, 0]); assert r["lever"] == r["his_lever"] == 0 and r["time@his_out"] > 0  # it was hit before the round
+    r = go([.5, 0]); assert r["lever"] == 1 and r["his_lever"] == 0; r = go([.4, .5], 1); assert r["his_lever"] == 1 and r["lever"] == 0 and r["crate"] == 1
+    r = go([.3, .4], 1, s=True); assert r["sunk"] == 1 and r["sunk@out"] == 0 and r["crate"] == 0
+    assert valid("kill@wall@after_whiff") and not any(map(valid, ("kill@wall@wall", "wall", "kill@moon", "kill@wall@near@far")))
+
+
 def test_all_at_once_is_the_same():
+    from allen_bot.situations import GRID2 as GRID
     from allen_bot.tendency import IDX
     a, b = _one(), _one(); at = dict(me=(-7.4, 0), he=(-4.6, 0), rays={8: .6}); script = [{}] * 3 + [dict(his=("dash",))] * 4 + [{}] * 5 + [dict(my=("slash",))] * 3 + [dict(kill=True)]
     for x in script:
-        one = _tick(a, **at, **x); o = {}; real = b.terms; b.terms = lambda obs, ar, w, k, p: (o.update(r=real(obs, ar, None, k, p)), {})[1]; _tick(b, **at, **x); b.terms = real; W, T = o["r"]
+        one = _tick(a, **at, **x, want=GRID); o = {}; real = b.terms; b.terms = lambda obs, ar, w, k, p: (o.update(r=real(obs, ar, None, k, p)), {})[1]; _tick(b, **at, **x); b.terms = real; W, T = o["r"]
         for g, (i, j) in zip(GRID, IDX): assert abs(one[g] - (W[0, i] if j < 0 else T[0, i, j])) < 1e-6, g
 
 
