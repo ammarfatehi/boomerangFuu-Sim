@@ -102,7 +102,7 @@ class Replay:
     def behaviour(self) -> list[torch.Tensor]:
         """Logits of every row (T*B, n) as the worker had them."""
         T, B = self.past[-1][1].shape
-        x = self._run(self.new, np.arange(B), self.past[-1][0])
+        x = self._run(self.new, self._sent([self._cut(self.new, np.arange(B))])[0], self.past[-1][0])
         return self.p.heads(x.reshape(T * B, -1), self.obs.reshape(T * B, -1))
 
     def _plan(self, rolls: list[tuple], rows: int) -> dict:
@@ -115,27 +115,37 @@ class Replay:
         begin = np.maximum.accumulate(np.where(fresh, row, -1), 0)[W:]  # (rows, B): where the round of each row began, -1 = before all this
         return dict(x=torch.cat([r[0] for r in rolls])[:W] if W else None, state=rolls[0][2], begin=begin, W=W, R=R)
 
-    def _run(self, plan: dict, seats: np.ndarray, now: torch.Tensor) -> torch.Tensor:
-        """now (rows, len(seats), h): trunk outputs of the rows the plan is for, with gradient in training -> after the LSTM, same shape."""
-        T, n, dev = len(now), len(seats), now.device
+    @staticmethod
+    def _cut(plan: dict, seats: np.ndarray) -> dict[str, np.ndarray]:
+        """Which rows of these seats go into which sequence of the LSTM (all whole numbers)."""
         bg = plan["begin"][:, seats]
-        x = now if plan["x"] is None else torch.cat([plan["x"][:, torch.as_tensor(seats, device=dev)], now])
-        ids: dict[tuple[int, int], int] = {}
-        seq = np.zeros((T, n), np.int64)
-        for i in range(n):
-            for b in np.unique(bg[:, i]):
-                seq[bg[:, i] == b, i] = ids.setdefault((i, int(b)), len(ids))
-        who, b0 = np.array([k[0] for k in ids]), np.array([k[1] for k in ids])
-        m = -(-len(ids) // 16) * 16  # few different sizes: a new one costs the Mac's GPU a compile
+        T, n = bg.shape
+        first = np.ones((T, n), bool)  # where a round begins, seat by seat and down the rows: one sequence each
+        first[1:] = bg[1:] != bg[:-1]
+        seq = (np.cumsum(first.T.reshape(-1)) - 1).reshape(n, T).T
+        who = np.nonzero(first.T)[0]
+        b0 = bg.T[first.T]
+        m = -(-len(who) // 16) * 16  # few different sizes: a new one costs the Mac's GPU a compile
         who, b0 = np.pad(who, (0, m - len(who))), np.pad(b0, (0, m - len(b0)))
-        start = np.maximum(b0, 0)
-        L = plan["R"]
-        at = np.minimum(start[None] + np.arange(L)[:, None], L - 1)
-        t = lambda a: torch.as_tensor(a, device=dev)
-        s0 = plan["state"][:, t(seats[who])] * t((b0 < 0).astype(np.float32))[None, :, None]
-        y, _ = self.p.actor_enc.core(x[t(at), t(who)[None].expand(L, m)], s0)
-        pos = plan["W"] + np.arange(T)[:, None] - start[seq]
-        return y[t(pos), t(seq)]
+        start, L = np.maximum(b0, 0), plan["R"]
+        return dict(seats=seats, who=who, seat=seats[who], early=b0 < 0, seq=seq, pos=plan["W"] + np.arange(T)[:, None] - start[seq],
+                    at=np.minimum(start[None] + np.arange(L)[:, None], L - 1))
+
+    def _sent(self, parts: list[dict[str, np.ndarray]]) -> list[dict[str, torch.Tensor]]:
+        """Whole numbers to the GPU, all in one go: every transfer waits until the GPU has done all it was given before (on the Mac over half of an update)."""
+        flat = [(p, k, np.asarray(a)) for p, d in enumerate(parts) for k, a in d.items()]
+        whole = torch.as_tensor(np.concatenate([a.astype(np.int64).reshape(-1) for _, _, a in flat]), device=next(self.p.actor_enc.parameters()).device)
+        out: list[dict[str, torch.Tensor]] = [{} for _ in parts]
+        for (p, k, a), t in zip(flat, whole.split([a.size for _, _, a in flat])):
+            out[p][k] = t.reshape(a.shape)
+        return out
+
+    def _run(self, plan: dict, cut: dict[str, torch.Tensor], now: torch.Tensor) -> torch.Tensor:
+        """now (rows, seats of the cut, h): trunk outputs of the rows the plan is for, with gradient in training -> after the LSTM, same shape."""
+        x = now if plan["x"] is None else torch.cat([plan["x"][:, cut["seats"]], now])
+        s0 = plan["state"][:, cut["seat"]] * cut["early"].to(torch.float32)[None, :, None]
+        y, _ = self.p.actor_enc.core(x[cut["at"], cut["who"][None].expand(cut["at"].shape)], s0)
+        return y[cut["pos"], cut["seq"]]
 
     def aux_loss(self) -> torch.Tensor:
         """Every question counts the same: its loss next to that of the best constant answer."""
@@ -154,20 +164,26 @@ class Replay:
                 out.append((s, np.concatenate([live, np.random.choice(live, T * len(s) - len(live))])))
         return out
 
-    def logits(self, seats: np.ndarray, picks: np.ndarray) -> list[torch.Tensor]:
-        """Logits of those rows with the net as it is now, gradient on."""
-        T, n = self.T, len(seats)
-        who = torch.as_tensor(seats, device=self.obs.device)
+    def prepare(self, batches: list[tuple[np.ndarray, np.ndarray]]) -> list[dict[str, torch.Tensor]]:
+        """What `logits` needs for these batches, drawn and sent before the first one."""
+        return self._sent([dict(self._cut(self.full, s), picks=picks, **({} if self.truth is None else {"half": np.random.permutation(self.T * len(s))[:self.T * len(s) // 2]}))
+                           for s, picks in batches])
+
+    def logits(self, cut, picks: np.ndarray | None = None) -> list[torch.Tensor]:
+        """Logits of a batch's rows with the net as it is now, gradient on. cut: one of `prepare`; or the seats of a batch and its picks."""
+        if picks is not None:
+            cut = self.prepare([(cut, picks)])[0]
+        who, i = cut["seats"], cut["picks"]
+        T, n = self.T, len(who)
         o = self.obs[:, who].reshape(T * n, -1)
         if self.truth is None:
             self.aux = None
-            x = self._run(self.full, seats, self.p.actor_enc(o).reshape(T, n, -1)).reshape(T * n, -1)
+            x = self._run(self.full, cut, self.p.actor_enc(o).reshape(T, n, -1)).reshape(T * n, -1)
         else:  # half of the rollout before goes through the encoder again and answers the questions
-            half = torch.as_tensor(np.random.permutation(T * n)[:T * n // 2], device=o.device)
+            half = cut["half"]
             e = self.p.actor_enc(torch.cat([o, self.old_obs[:, who].reshape(T * n, -1)[half]]))
             old = self.past[-2][0][:, who].reshape(T * n, -1).index_put((half,), e[T * n:])
-            y = self._run(self.full, seats, torch.cat([old, e[:T * n]]).reshape(2 * T, n, -1)).reshape(2 * T * n, -1)
+            y = self._run(self.full, cut, torch.cat([old, e[:T * n]]).reshape(2 * T, n, -1)).reshape(2 * T * n, -1)
             self.aux = Q.loss(self.head(y[half]), *[a[:, who].reshape(T * n, -1)[half] for a in self.truth])
             x = y[T * n:]
-        i = torch.as_tensor(picks, device=o.device)
         return self.p.heads(x[i], o[i])

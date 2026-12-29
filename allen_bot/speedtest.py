@@ -2,6 +2,8 @@
   python -m allen_bot.speedtest time KIND [--envs 64] [--n 6] [--warm 3] [--net NET.pt]     ms per decision of each piece (one worker, one core)
   python -m allen_bot.speedtest hash KIND [--n 40] [--out FILE.json]                        digests of all a worker hands over, per rollout
   python -m allen_bot.speedtest prof KIND ...                                               cProfile, to find the lines
+  python -m allen_bot.speedtest record KIND --net NET.pt --out ROLLS [--envs 384] [--n 4]   real rollouts to a file, for the next one
+  python -m allen_bot.speedtest learn KIND --net NET.pt --rolls ROLLS [--n 6] [--warm 16]    the learning step alone on those (GPU): seconds, and a hash of the weights
 KIND: K2 (the recipe, tsq.sh), AL, LP, OC (--goals). The command line is the one of tsq.sh and xs.sh; train_ppo parses it and builds the worker."""
 from __future__ import annotations
 
@@ -153,6 +155,94 @@ def weights(path, sd):
     return out
 
 
+def learn(kind: str, net: str, rolls: str, n: int, warm: int, envs: int, seed: int, pieces_: bool, profile: bool, exact: bool) -> None:
+    """train_ppo with recorded rollouts in place of the workers: everything else is the real loop."""
+    import pickle
+
+    import numpy as np
+    import torch
+
+    from allen_bot import parallel_env as P
+    from allen_bot import train_ppo
+    d = pickle.load(open(rolls, "rb"))
+
+    class Played:
+        def __init__(self, **k):
+            self.__dict__.update(d["env"])
+            self.shaping_scale, self.k, self.ends = 1.0, 0, []
+
+        def set_pool(self, *a): pass
+        def sync_pool(self): pass
+        def set_mid_share(self, x): pass
+        def setup_rollouts(self, *a): pass
+        def reset(self, seed=None): return d["rolls"][0]["obs"][0]
+        def privileged_obs(self): return d["rolls"][0]["priv"][0]
+        def current_alive(self): return d["rolls"][self.k % len(d["rolls"])]["alive"][0]
+        def pop_infos(self): return []
+        def close(self): pass
+
+        def rollout(self, sd):
+            self.k += 1
+            return d["rolls"][self.k % len(d["rolls"])], 0.0
+    P.ParallelAllenEnv = Played
+    sync = {"cuda": torch.cuda.synchronize, "mps": torch.mps.synchronize}.get("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "", lambda: None)
+    B = d["env"]["num_agents"]
+    tmp = tempfile.mkdtemp()
+    sys.argv = ["train_ppo", *launch(kind, tmp, B, seed, ["--save-play", "none", "--init", net], total=(n + warm) * 16 * B)]
+    if exact:  # CUDA does not repeat its own bits otherwise; slower
+        torch.use_deterministic_algorithms(True)
+    if pieces_:
+        from allen_bot import lstm, policy, foresee
+        tm = Timers()
+        for o, m, l in ((lstm.Replay, "add", "add: encoder over the rollout, plans"), (lstm.Replay, "behaviour", "behaviour: LSTM once, for the log-probs"), (lstm.Replay, "_run", "update: LSTM (_run)"), (lstm.Replay, "logits", "update: encoder, heads"),
+                        (lstm.Replay, "batches", "update: drawing batches"), (policy.AllenPolicy, "get_value", "critic forward"), (torch.Tensor, "backward", "backward (both)"), (torch.optim.Adam, "step", "Adam"),
+                        (torch.nn.utils, "clip_grad_norm_", "clip grads"), (foresee, "facts", "facts for foresee"), (train_ppo, "compute_masked_gae", "GAE"), (train_ppo, "ppo_update", "update: the rest")):
+            f = getattr(o, m)
+            setattr(o, m, (lambda f: lambda *a, **k: (sync(), f(*a, **k), sync())[1])(f))
+            tm.wrap(o, m, l)
+    t = []
+    log = open(os.devnull, "w")
+    say, sys.stdout = sys.stdout, log
+    real = json.dumps
+    prof = None
+    if profile:
+        import cProfile
+        prof = cProfile.Profile()
+    up = train_ppo.ppo_update
+    count = [0]
+
+    def counted(*a, **k):
+        count[0] += 1
+        if count[0] == warm and pieces_:
+            r = up(*a, **k)
+            tm.clear()
+            return r
+        if prof and count[0] == warm + 1:
+            prof.enable()
+        return up(*a, **k)
+    train_ppo.ppo_update = counted
+    train_ppo.main()
+    if prof:
+        prof.disable()
+    sys.stdout = say
+    rec = [json.loads(x) for x in open(tmp + "/metrics.jsonl")]
+    t = [(r["collect_s"], r["update_s"]) for r in rec[warm:]]
+    sd = torch.load(tmp + "/final.pt", map_location="cpu", weights_only=True)
+    h = hashlib.sha1(b"".join(sd[k].numpy().tobytes() for k in sorted(sd))).hexdigest()[:16]
+    c, u = np.median([x[0] for x in t]), np.median([x[1] for x in t])
+    print(f"{kind}, {B} envs, {n} updates: scoring the rollout {c * 1e3:.0f} ms + update {u * 1e3:.0f} ms = {(c + u) * 1e3:.0f} (median; best {min(sum(x) for x in t) * 1e3:.0f}); weights {h}")
+    print("  last losses", {k[5:]: v for k, v in rec[-1].items() if k in ("loss/pg_loss", "loss/v_loss", "loss/entropy", "loss/approx_kl", "loss/actor_epochs", "loss/foresee")})
+    if pieces_:
+        for k, v in sorted(tm.t.items(), key=lambda kv: -kv[1]):
+            print(f"  {v / n * 1e3:8.1f} ms {tm.n[k] / n:6.1f}x  {k}")
+    if prof:
+        import io
+        import pstats
+        text = io.StringIO()
+        pstats.Stats(prof, stream=text).strip_dirs().sort_stats("tottime").print_stats(45)
+        print(text.getvalue())
+
+
 def digest(env, infos) -> dict:
     d = {k: hashlib.sha1(v.tobytes()).hexdigest()[:12] for k, v in env.roll.items()}
     d["infos"] = hashlib.sha1(json.dumps(infos, sort_keys=True).encode()).hexdigest()[:12]
@@ -161,12 +251,17 @@ def digest(env, infos) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=("time", "hash", "prof")), ap.add_argument("kind", choices=KINDS)
+    ap.add_argument("what", choices=("time", "hash", "prof", "record", "learn")), ap.add_argument("kind", choices=KINDS)
     ap.add_argument("--envs", type=int, default=64), ap.add_argument("--n", type=int, default=6), ap.add_argument("--warm", type=int, default=4)
     ap.add_argument("--net", default=None), ap.add_argument("--seed", type=int, default=214), ap.add_argument("--out", default=None), ap.add_argument("--raw", action="store_true", help="time: no timers inside, the whole only")
+    ap.add_argument("--rolls", default=None), ap.add_argument("--cprof", action="store_true"), ap.add_argument("--exact", action="store_true", help="learn: with CUBLAS_WORKSPACE_CONFIG=:4096:8")
     a = ap.parse_args()
     for k, v in dict(ALLEN_BIAS_DIR="1", ALLEN_RUST_BOTS="1", ALLEN_WORKER_THREADS="1", ALLEN_MENU_OPEN="0", ALLEN_ARENAS="rooms,maze,enclosed,square,temple,pinball").items():
         os.environ.setdefault(k, v)
+    if a.what == "learn":
+        learn(a.kind, a.net, a.rolls, a.n, a.warm, a.envs, a.seed, not a.raw and not a.cprof, a.cprof, a.exact)
+        sys.stdout.flush()
+        os._exit(0)
     tm, spent, prof = Timers(), [], None
     if a.what == "time" and not a.raw:
         pieces(tm)
@@ -199,6 +294,17 @@ def main() -> None:
             run.say("all " + hashlib.sha1(json.dumps(res, sort_keys=True).encode()).hexdigest()[:16])
             if a.out:
                 Path(a.out).write_text(json.dumps(res))
+            return
+        if a.what == "record":
+            import pickle
+            for _ in range(a.warm):
+                rollout(sd)
+            rolls = []
+            for _ in range(a.n):
+                rollout(sd)
+                rolls.append({k: v.copy() for k, v in env.roll.items()})
+            pickle.dump({"env": {k: getattr(env, k) for k in ("obs_dim", "priv_dim", "num_agents", "L", "cfg")}, "rolls": rolls}, open(a.out, "wb"), protocol=5)
+            run.say("recorded", a.out, len(rolls), "rollouts of", env.num_agents)
             return
         for _ in range(a.warm):
             rollout(sd)

@@ -89,3 +89,59 @@ def test_every_call_of_real_play(monkeypatch, arenas, recall, seed):
         live.over_hazard(rows, at)
     print(n)
     assert n["rows"] > 2000 and n["flying"] > 2000 and n["wet"] > 50 and (n["discs"] > 0 or arenas != EVENT) and n["portal"] > 0
+
+
+def _inputs(n: int = 700, seed: int = 3) -> np.ndarray:
+    """Rows of inputs with everything the menu looks at switched on and off at random."""
+    from allen_bot.features import TOTAL_FEAT_DIM_PATH
+    from allen_bot.recall import REC_W
+    g = np.random.default_rng(seed)
+    f = g.normal(0, 0.6, (n, TOTAL_FEAT_DIM_PATH + REC_W)).astype(np.float32)
+    on = g.random(f.shape) < 0.5
+    f[on] = g.choice(np.array([0.0, 1.0], np.float32), int(on.sum()))
+    return f
+
+
+def test_menu_in_numpy_has_the_bits_of_torch(monkeypatch):
+    """rel_inputs and block run in numpy for torch inputs on the CPU."""
+    import torch
+    from allen_bot import menu as M
+    f = torch.from_numpy(_inputs())
+    logits = torch.zeros(len(f), M.N_MOVES)
+    for n in (1, 5, 64, 700):
+        fast = M.rel_inputs(f[:n]), M.block(logits[:n], f[:n], True, False, True)
+        with monkeypatch.context() as m:
+            m.setattr(M, "_plain", lambda x: None)
+            slow = M.rel_inputs(f[:n]), M.block(logits[:n], f[:n], True, False, True)
+        assert all(torch.equal(a, b) for a, b in zip(fast, slow))
+
+
+def test_a_disc_of_ours_is_out():
+    from allen_bot import menu as M
+    from allen_bot.features import DISC_FEAT_DIM, DISC_SLICE_START
+    f = _inputs()
+    o = DISC_SLICE_START + np.arange(12) * DISC_FEAT_DIM
+    f[::2, o + 6] = 0.0  # else one is nearly always out
+    f[1::4, o[:-1] + 6] = 0.0  # only the last one
+    out = np.any([(f[:, k + 6] > 0.5) & (f[:, k + 7] > 0.5) for k in o], 0)
+    on = lambda i: f[:, i] > 0.5
+    assert 0.1 < out.mean() < 0.9
+    assert np.array_equal(M.open_kinds(f)[M.RECALL], out & ~on(6) & ~on(9) & ~on(10) & ~on(11) & ~on(12) & ~on(M._R + 4))
+
+
+def test_sequences_are_cut_as_before():
+    """Replay._cut against the loop over seats it replaced, and a batch sent ahead against the same one sent alone."""
+    from allen_bot.lstm import Replay
+    g = np.random.default_rng(5)
+    for W, T, B in ((240, 32, 40), (0, 16, 7), (48, 16, 1)):
+        begin = np.maximum.accumulate(np.where(g.random((W + T, B)) < 0.04, np.arange(W + T)[:, None], -1), 0)[W:]
+        seats = g.permutation(B)[:max(1, B // 2)]
+        c, bg, ids, seq = Replay._cut(dict(begin=begin, W=W, R=W + T), seats), begin[:, seats], {}, np.zeros((T, len(seats)), np.int64)
+        for i in range(len(seats)):
+            for b in np.unique(bg[:, i]):
+                seq[bg[:, i] == b, i] = ids.setdefault((i, int(b)), len(ids))
+        k, start = len(ids), np.array([max(b, 0) for _, b in ids])
+        assert np.array_equal(c["seq"], seq) and len(c["who"]) == -(-k // 16) * 16
+        assert np.array_equal(c["who"][:k], [i for i, _ in ids]) and np.array_equal(c["early"][:k], [b < 0 for _, b in ids])
+        assert np.array_equal(c["seat"], seats[c["who"]]) and np.array_equal(c["pos"], W + np.arange(T)[:, None] - start[seq])
+        assert np.array_equal(c["at"][:, :k], np.minimum(start[None] + np.arange(W + T)[:, None], W + T - 1))

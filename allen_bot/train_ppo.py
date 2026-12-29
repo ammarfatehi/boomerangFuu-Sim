@@ -173,7 +173,15 @@ def ppo_update(
     for _epoch in range(update_epochs):
         perm = torch.randperm(n_active, device=obs_a.device)
         epoch_kls = []
-        stretches = iter(rnn.batches(alive_np, mb)) if rnn is not None else None
+        stretches = None
+        if rnn is not None:
+            drawn = rnn.batches(alive_np, mb)[:n_active // mb + (n_active % mb >= 2)]  # one for each step of the critic below
+            if critic_only:
+                stretches = iter(())
+            elif rehearse is None and rated is None:
+                stretches = iter(rnn.prepare(drawn))
+            else:  # those two draw random numbers of their own in between
+                stretches = (rnn.prepare([b])[0] for b in drawn)
         for start in range(0, n_active, mb):
             idx = perm[start : start + mb]
             if idx.numel() < 2:
@@ -195,13 +203,12 @@ def ppo_update(
 
             # Actor step
             if stretches is not None and not critic_only:
-                seats, picks = next(stretches, (None, None))
-                if seats is None:
+                if (cut := next(stretches, None)) is None:
                     continue
-                idx = row_of[:, torch.as_tensor(seats, device=row_of.device)].reshape(-1)[torch.as_tensor(picks, device=row_of.device)]
+                idx = row_of[:, cut["seats"]].reshape(-1)[cut["picks"]]
                 mb_obs, mb_act, mb_old_logp = obs_a[idx], act_a[idx], logp_a[idx]
             if not critic_only:
-                logits = rnn.logits(seats, picks) if rnn is not None else policy.actor_logits(mb_obs, mb_priv)
+                logits = rnn.logits(cut) if rnn is not None else policy.actor_logits(mb_obs, mb_priv)
                 if temp_a is not None:  # D87: same temperature as when these actions were sampled, so ratios start at 1
                     logits = [lg / temp_a[idx][:, None] for lg in logits]
                 if press_a is not None:

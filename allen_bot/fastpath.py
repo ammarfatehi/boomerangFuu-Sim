@@ -60,6 +60,19 @@ def attach(live):
     return live
 
 
+def whole_process() -> None:
+    """Every LiveMap made from now on in this process gets the Rust code: for exams, which play the match bot itself (one row at a time, where numpy is slowest).
+    The games stay the same to the last bit; a real match never calls this."""
+    from allen_bot.livemap import LiveMap
+    if available() and not getattr(LiveMap, "_attached", False):
+        made = LiveMap.__init__
+
+        def init(self, *a, **k) -> None:
+            made(self, *a, **k)
+            attach(self)
+        LiveMap.__init__, LiveMap._attached = init, True
+
+
 def core_class():
     from bfu_sim._sim_core import AllenPath
     return AllenPath
