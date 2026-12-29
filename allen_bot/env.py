@@ -22,6 +22,7 @@ import numpy as np
 from bfu_sim._sim_core import VecSimCore
 from training.map_info import build_map_info
 from allen_bot.events import ONCE, RATES, Events
+from allen_bot.situations import GRID, OWN, Situations
 from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
 from allen_bot.aimbot import N_DISC, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF
@@ -49,7 +50,7 @@ SLASH_CD_S = 0.66
 # back_kill (D157): per kill by our own disc on its way back to us; stun (D208): each time the enemy gets stunned, by whatever
 BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", "stun", *RATES, *ONCE, "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
-MOVES_THAT_COST = ("dash", "slash", "throw", "charge", "recall", "miss")  # a price on what a bot does itself has no cap: it can always do without
+MOVES_THAT_COST = OWN  # a price on what a bot does itself has no cap: it can always do without
 
 
 def decode_actions(a: np.ndarray) -> np.ndarray:
@@ -150,15 +151,20 @@ class AllenVecEnv:
         self._was_stunned = np.zeros((num_envs, 6), bool)  # one tick ago, for bias "combo"
         self._stun0 = np.zeros((num_envs, self.active_players - learner_seats), bool)
         self._was_back = np.zeros((num_envs, learner_seats), bool)  # our disc was flying back one tick ago, for "back_kill"
-        if set(self.bias) - set(BIASES):
+        self.grid = bool(self.bias.pop("grid", 0))  # D211: every key is a term of situations.py
+        if self.grid and set(self.bias) - {*GRID, "cap", "fade"}:
+            raise ValueError(f"unknown terms {sorted(set(self.bias) - {*GRID, 'cap', 'fade'})}")
+        if not self.grid and set(self.bias) - set(BIASES):
             raise ValueError(f"unknown bias {sorted(set(self.bias) - set(BIASES))}; there are {', '.join(BIASES)}")
         self.N, self.L = num_envs, learner_seats
         self._paid: dict[str, np.ndarray] = {}  # per kind of bias: what it brought in this round
         self.events = None
-        if set(self.bias) & {*RATES, *ONCE}:
+        if self.grid or set(self.bias) & {*RATES, *ONCE}:
             if learner_seats != 1 or self.active_players != 2:
                 raise ValueError("these biases are for duels: " + ", ".join(sorted(set(self.bias) & {*RATES, *ONCE})))
-            self.events = Events(num_envs, self.arena_wh, self.arena_centers, self.arena_walls)
+            self.events = (Situations if self.grid else Events)(num_envs, self.arena_wh, self.arena_centers, self.arena_walls)
+            if self.grid:
+                self.events.t0 = self.combat_delay_s
         self.num_agents = num_envs * learner_seats
         self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats, fix=true_inputs, ready=ready_inputs, kill=kill_input, fight=fight_inputs) if self.use_features else None
         if true_inputs and (not self.use_features or memory or reverse > 0):
@@ -579,10 +585,16 @@ class AllenVecEnv:
 
         def add(k, x) -> None:  # x: how much of it happened, never below 0
             x = np.broadcast_to(np.asarray(x, np.float32), out.shape) * b[k]
-            if "cap" in b and not (b[k] < 0 and k in MOVES_THAT_COST):
+            if "cap" in b and not (b[k] < 0 and k.partition("@")[0] in MOVES_THAT_COST):
                 paid = self._paid.setdefault(k, np.zeros_like(out)); x = np.sign(b[k]) * np.minimum(np.abs(x), np.maximum(b["cap"] - paid, 0.0)); paid += np.abs(x)
             out[:] += x * (self.shaping_scale if b.get("fade") else 1.0)
         killed = (stats[:, :L, 0] > 0) & live[:, None]
+        if self.grid:  # D211
+            ok = alive_now[:, 0] & alive2[:, 0] & alive2[:, 1] & ~fin; terms = [k for k in b if k not in ("cap", "fade")]
+            for k, x in self.events.terms(obs2, self.get_arena_indices(), terms, killed[:, 0], stats[:, 0, 8] > 0).items():
+                add(k, (x * (killed[:, 0] if k.partition("@")[0] == "kill" else ok))[:, None])
+            self._new_round(fin)
+            return out
         for k, col in (("disc_kill", 5), ("slash_kill", 6)):  # duels: what the enemy died of
             if k in b:
                 add(k, killed & (stats[:, L:self.active_players, col] > 0).any(1)[:, None])
@@ -614,13 +626,17 @@ class AllenVecEnv:
             for k, x in self.events.look(obs2, self.get_arena_indices(), b, (stats[:, 0, 0] > 0) | (stats[:, 0, 8] > 0)).items():
                 if k in b:
                     add(k, (ok & x)[:, None] * (DT if k in RATES else 1.0))
+        self._new_round(fin)
+        return out
+
+    def _new_round(self, fin) -> None:
+        """What was paid so far and what the events remember start again."""
         new = fin if self.wild is None else fin | (self.wild.left > 0)  # a new round, or random play before the handover: nothing has been paid yet
         if new.any():
             for x in self._paid.values():
                 x[new] = 0.0
             if self.events is not None:
                 self.events.reset(fin)
-        return out
 
     def _update_opp_cooldowns(self, obs_next: np.ndarray, fin: np.ndarray) -> None:
         if self.obs_version != 2:

@@ -1,7 +1,7 @@
 """D210: ends an exploiter run that is going nowhere (Allen: "kill it early so that if it drops below like 40% win rate [...] not just like a quick spike, but [...] it's clearly going down").
 The win rate is that of the last 400 rounds against the frozen net, compared with the one half a million steps before; two such numbers differ by .035 (sd) by luck alone at most.
   a normal bot   stops below 40% when it has lost 8 points or more in that time (from 0.6M), or gained less than 3 (from 1.2M); also when it fought fewer than 150 rounds by 1M: it stands off
-  a bot that pays for its dashes falls at first (RW_1: 4% at 0.4M, 33% at 3M), so it gets up to 6M and is looked at once a million from 2M on: it stops below 40% unless it gained 5 points in
+  a bot that pays for its dashes falls at first (RW_1: 4% at 0.4M, 33% at 3M), so it gets up to 6M and is looked at once a million from 2M on: it stops below 40% unless it gained 3 points in
                  the last million, and it is done at 65%
   python -m allen_bot.earlystop RUN_DIR normal|long     (ends with the trainer)"""
 from __future__ import annotations
@@ -27,7 +27,7 @@ def decide(recs: list[dict], kind: str) -> str | None:
         old = back(step - M)
         if win >= .65:
             return f"GOOD {win:.2f} at {step / M:.1f}M"
-        return f"BAD {win:.2f} at {step / M:.1f}M, {old:.2f} a million before" if win < .40 and old is not None and win - old < .05 else None
+        return f"BAD {win:.2f} at {step / M:.1f}M, {old:.2f} a million before" if win < .40 and old is not None and win - old < .03 else None
     if step >= M and n < 150:
         return f"BAD stands off: {n:.0f} rounds by {step / M:.1f}M"
     old = back(step - M // 2)
