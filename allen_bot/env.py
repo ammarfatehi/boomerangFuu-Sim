@@ -445,14 +445,15 @@ class AllenVecEnv:
                 _nets = getattr(self.pool, "nets", None)
                 m = _nets[k] if _nets is not None and 0 <= k < len(_nets) else None
                 self._own_setup(e, m)
-                if getattr(m, "kind", None) in ("mick", "juker") or str(getattr(m, "kind", "")).startswith(("commit_", "f_", "r_")):  # D69 scripted seat (mick_pool.SCRIPT_KINDS)
+                if getattr(m, "kind", None) in ("mick", "juker", "jukers") or str(getattr(m, "kind", "")).startswith(("commit_", "f_", "r_")):  # D69 scripted seat (mick_pool.SCRIPT_KINDS)
                     if self.mick is None:
                         from allen_bot.mick_pool import MickDriver
                         self.mick = MickDriver(self)
+                    from allen_bot.mick_pool import BANDS
                     self.is_snap[e, s] = False
                     self.script_idx[e, s] = k
                     self.bot_types[e, s] = OPP_AIMBOT  # python-driven seat; excluded from the aimbot path below
-                    self.mick.new_round(e, s, m.kind)
+                    self.mick.new_round(e, s, m.kind if m.kind != "jukers" else f"juker:{self.rng.uniform(*BANDS):.2f}")
                     continue
                 if getattr(m, "kind", None) == "aimbot":  # D68 scripted pool member: env-driven aimbot
                     self.is_snap[e, s] = False

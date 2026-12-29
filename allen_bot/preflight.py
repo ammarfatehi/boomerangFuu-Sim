@@ -46,6 +46,7 @@ GROUPS = {"--recall-feats": "button", "--dash-ahead": "dashes"}  # new-input fla
 ROLES = {
     "mickbot": [("slashes", 3.0)],
     "juker": [("slashes", 3.0)],  # never throws, by design
+    "jukers": [("slashes", 3.0)],
     "aimbot:recall": [("throws", 3.0), ("recalling", 0.20)],
     "aimbot": [("throws", 3.0)],
     "net": [("throws+slashes", 1.0)],  # it plays at all

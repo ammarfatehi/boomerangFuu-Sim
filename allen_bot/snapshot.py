@@ -78,6 +78,8 @@ def pool_member(ck: str, **kw):
         return ScriptOpp("mick:1")
     if ck == "juker":  # scripted bait-and-punish seat (allen_bot/juker.py, driven by mick_pool's driver)
         return ScriptOpp("juker:1")
+    if ck == "jukers":  # D225: Juker, every round with another distance that it keeps
+        return ScriptOpp("jukers:1")
     if ck.startswith("commit:"):  # whiffing-committer MickBot variants (allen_bot/committers.py)
         return ScriptOpp(ck.replace(":", "_", 1) + ":1")
     if ck.startswith("fighter:"):  # D134: scripted, each its own way to win (allen_bot/fighters.py)

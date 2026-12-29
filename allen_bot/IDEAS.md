@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-29T14:05
+Read up to: 2026-12-29T16:19
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -127,3 +127,5 @@ Read up to: 2026-12-29T14:05
 | 114 | "use the transformer to [...] or Diane [DIAYN] to find a new setup, and then use inverse RL to identify these new setups, or like copy these new setups, and then that way we can train bots that would use these new setups" (AURORA talk) | open | | talked about there |
 | 115 | "1, we play, 2, we identify key reward moments, I guess key points in [...] win probability shift, and then we can basically use an autoencoder to [...] group these [...] step 3 is using these grouped traces and stuff, and then using inverse RL [...] create a practice bot that can do this" (AURORA talk) | open | | the whole loop of rows 113 and 114; talked about there |
 | 116 | "before we were trying to like randomize rewards to increase likelihoods of discovering a new meta. Is that still possible to include here?" (AURORA talk) | open | | goes with row 115; the random half of the sweep and the random circumstances stay until then (D216) |
+| 117 | "Maybe we should be birthing them from scratch. So they would have these new [rewards], except we train them from scratch with the entire league. So the training is the same as the regular [bot], the main [bot], except its rewards have been shifted to this new approach, and it would also include our main bot in its own like league of practice bots." | running | D226 | meta bots from scratch: the main bot's own recipe and practice bots, our main bot among them, random pay. NOT in yet: "the entire league", the 17 meta bots of the sweeps (all children of our main bot, so they would blur row 118): Allen, "we don't have to do all 17 metabots right now. [...] I just want to [...] see if this works or not" |
+| 118 | "Let's also do a test where we also don't include our practice bot in there. [...] can you flourish a meta by just having like a particularly strong opponent that simply crushes your meta development or something?" | running | D226 | read as: the same bots without our main bot among their opponents; the scripts and old nets stay. Every pay is trained both ways |

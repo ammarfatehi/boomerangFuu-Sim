@@ -113,16 +113,17 @@ class Both:
         raw, ai = self.env._raw277_next, self.env.get_arena_indices()
         for e, s in zip(*map(np.ndarray.tolist, np.nonzero(on))):
             p, o, k = self.py.bots[(e, s)], raw[e, s], (e, s)
-            juk = p._script_kind == "juker"
+            name = p._script_kind.partition(":")[0]
+            juk = name == "juker"
             mine = ((p.t, p.my_ready, p.my_dash_t, p.my_slash_t, p.slam_until, p.strafe_t if juk else 0.0, p.strafe_sign if juk else 1.0),
                     tuple(p.last_stick.tolist()), p.recall_toggle)
             why = p.mwhy if juk else p.why
             self.ticks += 1
-            self.count[f"{p._script_kind} map {ai[e]}"] += 1
+            self.count[f"{name} map {ai[e]}"] += 1
             self.count["sudden death"] += bool(o[275] > 0.5)
             self.count["outside"] += bool(o[13] > 0.5)
             self.count["ghost through a portal"] += bool(p._ghosts)
-            self.why[f"{p._script_kind} {p.why}"] += 1
+            self.why[f"{name} {p.why}"] += 1
             if not np.array_equal(acts[k], b[k]) or self.rs.rust.why(e, s) != why or self.rs.rust.state(e, s) != mine:
                 self.diffs.append(dict(e=e, s=s, kind=p._script_kind, t=p.t, map=int(ai[e]), py=acts[k].tolist(), rs=b[k].tolist(), why=(why, self.rs.rust.why(e, s)),
                                        mine=mine, theirs=self.rs.rust.state(e, s), juke=p.why))
@@ -219,7 +220,7 @@ def _run(*a, **env):
 
 # ---- tests ---------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("a,b,sd,players", [("mick", "juker", 0, 2), ("juker", "mickbot", .7, 2), ("mick", "aimbot:1.0", 0, 2), ("juker", "aimbot:1.0", 0, 2),
-                                            ("mick", "mickbot,juker,aimbot:1.0", .3, 4)])
+                                            ("mick", "mickbot,juker,aimbot:1.0", .3, 4), ("mick", "jukers", .2, 2)])
 def test_same_action_every_tick(a, b, sd, players):
     out = _run(a, b, 12, 900, 5, sd, players).stdout
     assert "different ticks 0 " in out, out[-2500:]
@@ -234,6 +235,24 @@ def test_same_rounds_when_they_play_for_real(a, b):
 def test_same_action_on_made_up_observations():
     out = _run("fuzz", 12, 960, 3).stdout
     assert "different ticks 0 " in out, out[-2500:]
+
+
+def test_jukers_keep_other_distances():
+    """D225: a new distance every round, within BANDS, and the bot really stands there."""
+    from allen_bot.mick_pool import BANDS
+    env, _ = _env("mick", "jukers", 24, 7)
+    asked, real = [], env.mick.new_round
+
+    def note(e, s, kind=None):
+        asked.append(kind)
+        real(e, s, kind)
+    env.mick.new_round = note
+    _start(env)
+    for _ in _steps(env, None, 400):
+        pass
+    d = [float(k[6:]) for k in asked if k.startswith("juker:")]
+    assert len(d) > 24 and BANDS[0] <= min(d) < 6.5 and 10.5 < max(d) <= BANDS[1], (len(d), min(d), max(d))
+    assert "juker" not in asked and "jukers" not in asked
 
 
 def test_a_changed_source_or_missing_class_falls_back(monkeypatch, capsys):
