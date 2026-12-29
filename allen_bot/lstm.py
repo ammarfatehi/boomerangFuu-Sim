@@ -77,14 +77,16 @@ class Replay:
             dev = next(policy.actor_enc.parameters()).device
             self.head = nn.Linear(policy.actor_enc.core.out.out_features, Q.N_YES + Q.N_XY + (Q.N_MORE if more else 0)).to(dev)  # not part of the policy: never saved with it
             self.more = more  # D161: the facts come from more_facts
-            self.head_opt = torch.optim.Adam(self.head.parameters(), 1e-3)
+            from allen_bot.graphed import fused
+            self.head_opt = torch.optim.Adam(self.head.parameters(), 1e-3, **fused(self.head.parameters()))
 
     @torch.no_grad()
-    def add(self, obs: torch.Tensor, fresh: np.ndarray, state: torch.Tensor, facts: np.ndarray | None = None) -> None:
-        """A finished rollout. obs (T, B, D), fresh (T, B): this row is the first of a round, state (2, B, w) at row 0; facts: foresee.py."""
+    def add(self, obs: torch.Tensor, fresh: np.ndarray, state: torch.Tensor, facts: np.ndarray | None = None, x: torch.Tensor | None = None) -> None:
+        """A finished rollout. obs (T, B, D), fresh (T, B): this row is the first of a round, state (2, B, w) at row 0; facts: foresee.py.
+        x (T, B, hidden): the trunk outputs, where the net that played still has them (cardplay.py)."""
         T, B = fresh.shape
         f = obs.reshape(T * B, -1)
-        x = torch.cat([self.player.actor_enc(f[i:i + 16384]) for i in range(0, T * B, 16384)]).reshape(T, B, -1)
+        x = x.clone() if x is not None else torch.cat([self.player.actor_enc(f[i:i + 16384]) for i in range(0, T * B, 16384)]).reshape(T, B, -1)
         self.past.append((x, fresh.copy(), state.clone()))
         self.past = self.past[-(self.keep + 1):]
         self.truth = None

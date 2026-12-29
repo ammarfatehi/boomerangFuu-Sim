@@ -78,6 +78,15 @@ SELF_W = 128
 DEPTH = 2
 
 
+def draw(logits: list[torch.Tensor]) -> np.ndarray:
+    """torch.distributions.Categorical(logits=x).sample() of every head, side by side: the same sums and the same dice, without the checks and objects around them."""
+    out = np.empty((len(logits[0]), len(logits)), np.int64)
+    for j, x in enumerate(logits):
+        p = torch.ones_like(x) if x.shape[1] == 1 else torch.softmax(x - x.logsumexp(-1, keepdim=True), -1)
+        out[:, j] = torch.multinomial(p, 1, True)[:, 0].numpy()
+    return out
+
+
 class _ClampIn(torch.autograd.Function):
     """D117: clamp to [-c, c]. Outside, only gradients that lead back in are passed on, so a score neither runs away
     further nor gets stuck out there (a plain clamp has no gradient outside at all)."""
@@ -975,12 +984,12 @@ class AllenPolicy(nn.Module):
             h = self.actor_enc(obs)
         return self.heads(h, obs)
 
-    def step(self, obs: torch.Tensor, state: torch.Tensor):
-        """One decision of a net with a memory: state (2, n, mem_w) -> logits, state."""
-        if _use_fast(self, obs):
+    def step(self, obs: torch.Tensor, state: torch.Tensor, e: torch.Tensor | None = None):
+        """One decision of a net with a memory: state (2, n, mem_w) -> logits, state. e: actor_enc(obs), if it is there already."""
+        if e is None and _use_fast(self, obs):
             out, s = self.fast.run(obs, state)
             return self.rules(out, obs), s
-        x, s = self.actor_enc.core(self.actor_enc(obs)[None], state[..., :self.lstm])
+        x, s = self.actor_enc.core((self.actor_enc(obs) if e is None else e)[None], state[..., :self.lstm])
         out = self.heads(x[0], obs)
         if self.router:
             out[1], r = self.actor_enc.router.step(obs, state[..., self.lstm:])

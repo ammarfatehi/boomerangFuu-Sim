@@ -90,6 +90,7 @@ def pieces(tm: Timers) -> None:
             if hasattr(m, n):
                 tm.wrap(m, n, f"inputs: {n}")
     from allen_bot import goals, dashahead
+    tm.wrap(Watch, "recv_bytes", "waiting for the card"), tm.wrap(snapshot.SnapshotPool, "ask_card", "opponent nets: the question")
     tm.wrap(goals.Goals, "refresh", "inputs: goals"), tm.wrap(dashahead, "reach", "inputs: dashahead.reach")
 
 
@@ -112,8 +113,18 @@ class Watch:
             self.off()
         self.c.send(x)
 
+    def send_bytes(self, b):
+        self.c.send_bytes(b)
+
+    def recv_bytes(self):
+        """--card: the wait for the graphics card."""
+        return self.c.recv_bytes()
+
     def close(self):
         self.c.close()
+
+
+CARD = [False]  # --card: the nets where a run on the PC has them
 
 
 def run(kind: str, envs: int, seed: int, job, on=lambda: None, off=lambda: None, extra=()) -> None:
@@ -142,7 +153,7 @@ def run(kind: str, envs: int, seed: int, job, on=lambda: None, off=lambda: None,
     keep, P.ParallelAllenEnv = P.ParallelAllenEnv, One
     get, P.mp = P.mp, type("M", (), {"get_context": staticmethod(lambda _: Ctx)})
     argv, tmp = sys.argv, tempfile.mkdtemp()
-    sys.argv = ["train_ppo", *launch(kind, tmp, envs, seed, ["--device", "cpu", "--save-play", "none", *extra, *EXTRA])]
+    sys.argv = ["train_ppo", *launch(kind, tmp, envs, seed, ["--device", "cuda" if CARD[0] else "cpu", "--save-play", "none", *extra, *EXTRA])]
     say, sys.stdout = sys.stdout, open(os.devnull, "w")
     say2 = lambda *a: print(*a, file=say, flush=True)
     run.say = say2
@@ -176,7 +187,7 @@ def learn(kind: str, net: str, rolls: str, n: int, warm: int, envs: int, seed: i
     d = pickle.load(open(rolls, "rb"))
 
     class Played:
-        card = None  # nobody plays here
+        card = None
 
         def __init__(self, **k):
             self.__dict__.update(d["env"])
@@ -191,10 +202,19 @@ def learn(kind: str, net: str, rolls: str, n: int, warm: int, envs: int, seed: i
         def current_alive(self): return d["rolls"][self.k % len(d["rolls"])]["alive"][0]
         def pop_infos(self): return []
         def close(self): pass
-        def play_on_card(self, *a): pass
+        def play_on_card(self, *a):  # nobody plays here, but the trainer finds what a card has
+            from types import SimpleNamespace
+            self.card = SimpleNamespace(meanwhile=None, seen=None)
+
+        def start_rollout(self, sd): pass
+        def finish_rollout(self): return self.rollout(None)
 
         def rollout(self, sd):
             self.k += 1
+            if self.card:
+                self.card.seen = torch.from_numpy(d["rolls"][self.k % len(d["rolls"])]["obs"][:16]).cuda()
+                for _ in range(16 if self.card.meanwhile else 0):
+                    self.card.meanwhile()
             return d["rolls"][self.k % len(d["rolls"])], 0.0
     P.ParallelAllenEnv = Played
     sync = {"cuda": torch.cuda.synchronize, "mps": torch.mps.synchronize}.get("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "", lambda: None)
@@ -292,7 +312,9 @@ def main() -> None:
     ap.add_argument("--envs", type=int, default=64), ap.add_argument("--n", type=int, default=6), ap.add_argument("--warm", type=int, default=4)
     ap.add_argument("--net", default=None), ap.add_argument("--seed", type=int, default=214), ap.add_argument("--out", default=None), ap.add_argument("--raw", action="store_true", help="time: no timers inside, the whole only")
     ap.add_argument("--more", default="", help="more arguments for train_ppo, as one string"), ap.add_argument("--copies", type=int, default=1), ap.add_argument("--workers", type=int, default=6), ap.add_argument("--rolls", default=None), ap.add_argument("--cprof", action="store_true"), ap.add_argument("--exact", action="store_true", help="learn: with CUBLAS_WORKSPACE_CONFIG=:4096:8")
+    ap.add_argument("--card", action="store_true", help="time, prof, hash: the nets on the graphics card, as in a run (give the net with --more '--init NET.pt')")
     a = ap.parse_args()
+    CARD[0] = a.card
     for k, v in dict(ALLEN_BIAS_DIR="1", ALLEN_RUST_BOTS="1", ALLEN_WORKER_THREADS="1", ALLEN_MENU_OPEN="0", ALLEN_ARENAS="rooms,maze,enclosed,square,temple,pinball").items():
         os.environ.setdefault(k, v)
     EXTRA[:] = a.more.split()

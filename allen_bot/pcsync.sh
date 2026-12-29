@@ -11,7 +11,7 @@ cat > "$T/in.sh" <<'I'
 set -e; T=$1; D=~/src/$2; mkdir -p "$D"; cd "$D"; tar xf "$T/src.tar"; rm -f bfu_sim/*.pyd
 find allen_bot bfu_sim tournament training sim_core \( -name '*.py' -o -name '*.sh' -o -name '*.rs' -o -name '*.toml' \) -exec sed -i 's/\r$//' {} +
 cp "$T/mickbot.py" "$T/COMMIT" allen_bot/; cp "$T/allen_mick.rs" sim_core/src/
-if [ "${3:-}" = sim ]; then W=$(mktemp -d); PATH=$HOME/.cargo/bin:$PATH ~/bfu-rustbots/.venv/bin/maturin build --release -i ~/.venvs/bfu/bin/python -o "$W" 2>&1 | grep -i "^error\|Built"
+if [ "${3:-}" = sim ]; then W=$(mktemp -d); RUSTFLAGS="-C target-cpu=x86-64-v3" PATH=$HOME/.cargo/bin:$PATH ~/bfu-rustbots/.venv/bin/maturin build --release -i ~/.venvs/bfu/bin/python -o "$W" 2>&1 | grep -i "^error\|Built"
   python3 -c "import zipfile,glob,sys; z=zipfile.ZipFile(glob.glob(sys.argv[1]+'/*.whl')[0]); [open('bfu_sim/'+n.split('/')[-1],'wb').write(z.read(n)) for n in z.namelist() if n.endswith('.so')]" "$W"; fi
 source ~/.venvs/bfu/bin/activate; PYTHONPATH=. python -W ignore -c "
 from bfu_sim import _sim_core as s

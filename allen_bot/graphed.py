@@ -20,6 +20,12 @@ def wanted(device) -> bool:
     return torch.device(device).type == "cuda" and os.environ.get("ALLEN_GRAPHS", "1") != "0"
 
 
+def fused(params) -> dict:
+    """For torch.optim.Adam: all weights in a few jobs for the graphics card instead of ten for each of them. The same sums, other last digits."""
+    kind = next(iter(params)).device.type
+    return {"fused": True} if kind in ("cuda", "mps") and os.environ.get("ALLEN_FUSED_ADAM", "1") != "0" else {}
+
+
 def set_lr(opt: torch.optim.Optimizer, lr: float) -> None:
     for g in opt.param_groups:
         if isinstance(g["lr"], torch.Tensor):
@@ -32,11 +38,55 @@ def _ready(opt: torch.optim.Optimizer) -> None:
     """Adam that keeps its step count and learning rate on the card."""
     for g in opt.param_groups:
         dev = g["params"][0].device
-        g["capturable"], g["foreach"] = True, True
+        g["capturable"], g["fused"] = True, bool(fused(g["params"]))
+        g["foreach"] = not g["fused"]
         g["lr"] = torch.tensor(float(g["lr"]), dtype=torch.float32, device=dev)
         for p in g["params"]:
             if "step" in opt.state.get(p, {}):
                 opt.state[p]["step"] = torch.as_tensor(opt.state[p]["step"], dtype=torch.float32).to(dev).clone()
+
+
+class Taped:
+    """A function of tensors, without gradient, as one recording: called with other sizes it records again. It reads weights where they are."""
+
+    def __init__(self, fn):
+        self.fn, self.key = fn, None
+
+    @torch.no_grad()
+    def __call__(self, *x: torch.Tensor):
+        key = tuple((tuple(a.shape), a.dtype) for a in x)
+        if key != self.key:
+            self.key, self.x, self.g = key, [a.clone() for a in x], torch.cuda.CUDAGraph()
+            self.fn(*self.x)  # the first time libraries set themselves up
+            torch.cuda.synchronize()
+            with torch.cuda.graph(self.g):
+                self.out = self.fn(*self.x)
+        for a, b in zip(self.x, x):
+            a.copy_(b)
+        self.g.replay()
+        return tuple(o.clone() for o in self.out)
+
+
+class Later:
+    """The critic's steps of an update, taken on the graphics card while the workers play the next rollout: nobody reads the critic until that one is scored. Which rows each
+    step learns from was drawn before the first, and the actor shares no weights with the critic, so the numbers are the same as one after the other."""
+
+    def __init__(self, step, jobs: list, end):
+        """step(job) -> its loss; end(losses) -> the numbers for the log"""
+        self.step, self.jobs, self.end, self.losses = step, jobs, end, []
+
+    def one(self) -> bool:
+        """The next step, if there is one."""
+        if self.jobs:
+            with torch.enable_grad():
+                self.losses.append(self.step(self.jobs.pop(0)))
+        return bool(self.jobs)
+
+    def finish(self) -> dict[str, float]:
+        """What is left, then the numbers for the log."""
+        while self.jobs:
+            self.one()
+        return self.end(self.losses)
 
 
 class Steps:

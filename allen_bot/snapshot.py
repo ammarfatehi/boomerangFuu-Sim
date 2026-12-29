@@ -141,6 +141,7 @@ class SnapshotPool:
         self.fe_t: FeatureExtractor | None = None  # D156: opponents with the corrected inputs (--true-inputs) have their own
         self.rec_t: RecallTracker | None = None
         self.live_map = None
+        self._kinds: list = []
         self._asked: dict | None = None  # cardplay.py: the question of the coming decision, if it was asked ahead
         self._told: tuple = None, ()  # and the answers: (seats, logits), the members they are for
         self.ramp_start = 0
@@ -335,6 +336,35 @@ class SnapshotPool:
         rows = np.nonzero(snap.reshape(-1))[0]
         return dict(feat=feat, base=base, raw=raw, ai=ai, reset=reset, styled=styled, rows=rows, idx=env.snap_idx[:, L:L + K].reshape(-1)[rows])
 
+    def _all_at_once(self, env, feat, raw, ai, rows, idx, told, by_card, sub) -> set:
+        """What the loop in act_env does for the nets the card answered and that play from the menu, two dozen of them in one go. The same dice: a net that draws takes
+        them for all its heads, net after net, although only the first head counts with the menu. -> the nets that are done"""
+        kind = self._kinds
+        if len(kind) != len(self.nets):
+            wide = lambda n: tuple(h.out_features for h in n.actor_heads)
+            self._kinds = kind = [wide(n) if hasattr(n, "actor_heads") and getattr(n, "menu", False) else None for n in self.nets]
+        here = np.unique(idx)
+        ours = [k for k in here if k in by_card and kind[k]]
+        if not ours or len({kind[k] for k in ours}) > 1 or any(getattr(self.nets[k], "draws", False) for k in here if k not in ours):
+            return set()
+        w, W = kind[ours[0]][0], sum(kind[ours[0]])
+        at = np.flatnonzero(np.isin(idx, ours))
+        at = at[np.argsort(idx[at], kind="stable")]
+        r, k = rows[at], idx[at]
+        lg = told[r, :w].copy()
+        dice = np.array([bool(getattr(n, "draws", False)) for n in self.nets])[k]
+        if dice.any():
+            kd = k[dice]
+            n = np.bincount(kd)
+            first = np.cumsum(n) - n  # rows before this net's
+            start = first[kd] * W + (np.arange(len(kd)) - first[kd]) * w
+            lg[dice] += self.rng.gumbel(size=len(kd) * W)[start[:, None] + np.arange(w)].astype(np.float32)
+        e = raw[r, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
+        sub[:, r], held = decode_menu(lg.argmax(-1), e[:, :2] * env.arena_wh[ai[r]] * (e[:, 4:5] > 0.5), env.frame_skip, holding(feat[r])[0])
+        if self.rec is not None:
+            self.held[r] = held
+        return set(ours)
+
     @torch.no_grad()
     def act_env(self, env) -> np.ndarray:
         """(ticks, N, 6, 5) sim actions for every snapshot-driven seat of `env` (other rows are zeros). Greedy, except past selves."""
@@ -345,17 +375,21 @@ class SnapshotPool:
         told, by_card = self._told
         self._told = None, ()
         self.mem = {id(n): self.mem.get(id(n)) for n in self.nets if getattr(n, "lstm", 0)}
-        for n in self.nets:  # D169: a new round forgets
-            if getattr(n, "lstm", 0):
+        for k, n in enumerate(self.nets):  # D169: a new round forgets
+            if getattr(n, "lstm", 0) and k not in by_card:
                 if self.mem[id(n)] is None or self.mem[id(n)].shape != (2, N * K, n.mem_w):
                     self.mem[id(n)] = torch.zeros(2, N * K, n.mem_w, device=self.device)
                 self.mem[id(n)][:, torch.as_tensor(reset.reshape(-1), device=self.device)] = 0.0
         out = np.zeros((env.frame_skip, N, 6, 5), np.float32)
         sub = np.zeros((env.frame_skip, N * K, 5), np.float32)
+        done = self._all_at_once(env, feat, raw, ai, rows, idx, told, by_card, sub) if by_card else ()
         for k in np.unique(idx):
+            if k in done:
+                continue
             r = rows[idx == k]
             net = self.nets[k]
-            x = torch.as_tensor(feat[r] if getattr(net, "obs_dim", base) > base else feat[r, :base], device=self.device)
+            if k not in by_card:
+                x = torch.as_tensor(feat[r] if getattr(net, "obs_dim", base) > base else feat[r, :base], device=self.device)
             if k in by_card:  # cardplay.py
                 w = [h.out_features for h in net.actor_heads]
                 logits = list(torch.from_numpy(told[r, :sum(w)]).split(w, -1))

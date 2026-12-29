@@ -132,7 +132,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
         elif cmd == "rollout":  # D84: run T decisions with a local copy of the actor; results go to shared memory
             from allen_bot.lstm import Runner
             from allen_bot.movehold import MoveHold
-            from allen_bot.policy import AllenPolicy, force_press
+            from allen_bot.policy import AllenPolicy, draw, force_press
             by_card = arg.get("card", False)
             sd = {k: torch.from_numpy(v) for k, v in arg["actor"].items()}
             roll = rolls[arg["buf"]]
@@ -180,7 +180,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
                         lg = [x / torch.from_numpy(temp)[:, None] for x in lg]
                     if press.any():
                         lg = force_press(lg, torch.from_numpy(press))
-                    a = torch.stack([torch.distributions.Categorical(logits=x).sample() for x in lg], -1).numpy()
+                    a = draw(lg)
                     a[:, 0], roll["decided"][t] = hold.apply(a[:, 0])
                     t_inf += time.perf_counter() - _t
                     roll["act"][t] = a
@@ -351,7 +351,7 @@ class ParallelAllenEnv:
         """cardplay.py: from now on the nets of a rollout run where `policy` is, in this process. After set_pool and setup_rollouts."""
         from multiprocessing import shared_memory
 
-        from allen_bot.cardplay import Card, buffers, widths
+        from allen_bot.cardplay import Cards, buffers, widths
         per = max(1, (self.players[0] if self.players else self._attr0("active_players")) - self.L)
         if self.players and len(set(self.players)) > 1:
             raise ValueError("the workers' matches have different numbers of players")
@@ -366,7 +366,10 @@ class ParallelAllenEnv:
             c.send(("card", {"bufs": bufs, "rows": ((lo * self.L, hi * self.L), (lo * per, hi * per)), "nets": list(nets), "widths": widths(policy)}))
         for c in self.conns:
             c.recv()
-        self.card = Card(policy, nets, box)
+        n = min(self.K, int(os.environ.get("ALLEN_CARD_GROUPS", 2 if self.K >= 4 else 1)))
+        cut = [self.K * i // n for i in range(n + 1)]
+        part = lambda a, b, k: slice(int(self.offs[a]) * k, int(self.offs[b]) * k)
+        self.card = Cards(policy, nets, box, [(range(a, b), part(a, b, self.L), part(a, b, per)) for a, b in zip(cut, cut[1:])])
 
     def rollout(self, actor_sd: dict) -> tuple[dict, float]:
         """Every worker plays T decisions with these actor weights. Returns (buffers, mean inference s per worker);

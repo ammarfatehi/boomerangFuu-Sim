@@ -494,21 +494,23 @@ class AllenVecEnv:
             recall=self.rec,
             held=self.throw_held,
         )
+        part = [self._feat_obs]  # side by side at the end: they are long
         if self.mapgrid is not None:
-            self._feat_obs = np.concatenate([self._feat_obs, self.grid_for(0, self.L, self.alive.reshape(-1))], -1)
+            part.append(self.grid_for(0, self.L, self.alive.reshape(-1)))
         if self.zonenav is not None:
             pf, d = self.path_for(0, self.L, self.alive.reshape(-1))
             self._zone_d = d.reshape(self.N, self.L)
             self._zone_act = ((pf[:, 0] > 0.5) & (d != 0.0)).reshape(self.N, self.L) if self.bias_dir else (pf[:, 0] > 0.5).reshape(self.N, self.L)
             if self.path_feats:
-                self._feat_obs = np.concatenate([self._feat_obs, pf], -1)
+                part.append(pf)
         if self.memory is not None:
             if reset_mask is not None:
                 self.memory.reset(reset_mask)
-            self._feat_obs = np.concatenate([self._feat_obs, self.memory.update(raw, self.alive.reshape(-1))], -1)
+            part.append(self.memory.update(raw, self.alive.reshape(-1)))
         if self.rec is not None:
-            out = self.fe.rec_out if self.fe.fix is not None else self.rec.update(self.fe.raw, self.throw_held, wh_rep, self.alive.reshape(-1))
-            self._feat_obs = np.concatenate([self._feat_obs, out], -1)
+            part.append(self.fe.rec_out if self.fe.fix is not None else self.rec.update(self.fe.raw, self.throw_held, wh_rep, self.alive.reshape(-1)))
+        if len(part) > 1:
+            self._feat_obs = np.concatenate(part, -1)
         if self.dash_ahead:
             from allen_bot.dashahead import inputs
             self._feat_obs = np.concatenate([self._feat_obs, inputs(walls, self._feat_obs, raw, wh_rep, c_rep, self.alive.reshape(-1))], -1)

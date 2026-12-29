@@ -5,13 +5,17 @@ one chip. The card answers all 384 matches, the opponents' nets included, in und
 How: the workers write what the nets have to know into shared memory (`SnapshotPool.ask_card` for the opponents) and say so on their pipe; the trainer answers all of
 them with one recorded list of jobs (a CUDA graph). It reads the weights where the learning step changes them, so nothing is handed to the workers any more. Moves are
 drawn by the workers with the same dice as before. The card rounds in its own way, so a logit differs in the sixth digit (`test_cardplay.py`).
+Opponents' nets of one kind are answered together (`Together`): a league run has two dozen, and one after another they were the longest part of an update.
 Not with --overlap (then the card learns while the workers play), --rewind, an oracle actor or a router of its own. ALLEN_CARD_PLAY=0: the workers' own nets."""
 from __future__ import annotations
 
+import copy
 import os
+from multiprocessing.connection import wait
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 
 ROOM = 16  # opponents' rows come in steps of this
 
@@ -32,6 +36,99 @@ def buffers(policy, nets: dict, agents: int, seats: int) -> dict:
     return m
 
 
+class _Cell(torch.nn.Module):
+    """One step of an nn.LSTM with its weights, in plain sums: those can be batched over nets."""
+
+    def __init__(self, lstm):
+        super().__init__()
+        for k, v in lstm.named_parameters():
+            self.register_parameter(k, torch.nn.Parameter(v.detach().clone(), requires_grad=False))
+
+    def forward(self, x, state):
+        (h,), (c,) = state
+        i, f, g, o = (F.linear(x[0], self.weight_ih_l0, self.bias_ih_l0) + F.linear(h, self.weight_hh_l0, self.bias_hh_l0)).chunk(4, -1)
+        c = torch.sigmoid(f) * c + torch.sigmoid(i) * torch.tanh(g)
+        h = torch.sigmoid(o) * torch.tanh(c)
+        return h[None], (h[None], c[None])
+
+
+class _Say(torch.nn.Module):
+    """A net as one call: inputs (and memory) -> all its logits side by side (and memory)."""
+
+    def __init__(self, net):
+        super().__init__()
+        self.net = net
+
+    def forward(self, x, mem=None):
+        if mem is None:
+            return torch.cat([o.float() for o in self.net.actor_logits(x)], -1)
+        lg, new = self.net.step(x, mem)
+        return torch.cat([o.float() for o in lg], -1), new
+
+
+def _kind(net) -> tuple:
+    """Nets of one kind do the same sums with other weights."""
+    plain = lambda m: sorted((k, repr(v)) for k, v in vars(m).items() if isinstance(v, (bool, int, float, str, tuple, dict)) and not k.startswith("_") and k not in ("draws", "styled", "where", "gift", "training"))
+    return (tuple((k, tuple(v.shape), str(v.dtype)) for k, v in net.actor_state_dict().items()),
+            repr([(n, type(m).__name__, plain(m)) for n, m in net.named_modules() if not n.startswith("critic")]))
+
+
+class Together:
+    """Opponents' nets of one kind, answered in one go: 20 nets take little longer than one (2026-12-29: 24 nets 11.3 -> 2.6 ms on the 3080)."""
+
+    def __init__(self, keys: list[int], nets: list, seats: int):
+        self.keys, self.nets, self.mem_w = keys, nets, nets[0].mem_w if getattr(nets[0], "lstm", 0) else 0
+        self.dim, self.w, self.room, self.dev = nets[0].obs_dim, sum(widths(nets[0])), ROOM, next(iter(nets[0].actor_parameters())).device
+        self.mem = torch.zeros(2, len(keys), seats + 1, self.mem_w, device=self.dev) if self.mem_w else None  # one seat more, for rows nobody asked about
+        self.which = torch.arange(len(keys), device=self.dev)[:, None]
+        self.one = None
+        if len(keys) > 1:
+            self._stack()
+
+    def _stack(self) -> None:
+        from torch.func import functional_call, stack_module_state, vmap
+        twins = []
+        for n in self.nets:
+            critic = {k: n._modules.pop(k) for k in ("critic_enc", "critic_head") if k in n._modules}  # not needed here
+            t = copy.deepcopy(n)
+            n._modules.update(critic)
+            if self.mem_w:
+                t.actor_enc.core.lstm = _Cell(t.actor_enc.core.lstm)
+            twins.append(_Say(t.eval()))
+        par, buf = stack_module_state(twins)
+        par, base = {k: v.detach() for k, v in par.items()}, twins[0]
+        call = lambda p, b, *z: functional_call(base, (p, b), z)
+        self.one = (lambda x, m: vmap(call, in_dims=(0, 0, 0, 1), out_dims=(0, 1))(par, buf, x, m)) if self.mem_w else (lambda x: vmap(call)(par, buf, x))
+        g = torch.Generator(self.dev).manual_seed(0)  # dice of its own: the run's are not touched
+        x = torch.rand(len(self.keys), 8, self.dim, device=self.dev, generator=g)
+        z = (x, torch.randn(2, len(self.keys), 8, self.mem_w, device=self.dev, generator=g) * .1) if self.mem_w else (x,)
+        with torch.no_grad():
+            try:
+                got, want = self.one(*z), self._each(*z)
+                got, want = (got, want) if self.mem_w else ((got,), (want,))
+                ok = all(bool(((a - b).abs() <= 1e-3 * (1 + b.abs())).all()) for a, b in zip(got, want))
+            except Exception as e:  # something in the net does not go through vmap
+                print(f"cardplay: {len(self.keys)} nets one by one ({type(e).__name__}: {str(e)[:100]})", flush=True)
+                ok = False
+        if not ok:
+            self.one = None
+
+    def _each(self, x, mem=None):
+        if mem is None:
+            return torch.stack([_Say(n)(x[i]) for i, n in enumerate(self.nets)])
+        r = [_Say(n)(x[i], mem[:, i]) for i, n in enumerate(self.nets)]
+        return torch.stack([a for a, _ in r]), torch.stack([b for _, b in r], 1)
+
+    def say(self, x: torch.Tensor, who: torch.Tensor, new: torch.Tensor) -> torch.Tensor:
+        """x (nets * room, inputs), who: the seat of each row, new: seats where a round began -> logits, row by row"""
+        x, who, f = x[:, :self.dim].reshape(len(self.keys), self.room, -1), who.view(len(self.keys), self.room), self.one or self._each
+        if self.mem is None:
+            return f(x).reshape(-1)
+        self.mem.masked_fill_(new[None, None, :, None], 0.0)
+        out, self.mem[:, self.which, who] = f(x, self.mem[:, self.which, who])
+        return out.reshape(-1)
+
+
 class Card:
     def __init__(self, policy, nets: dict, box: dict[str, np.ndarray]):
         """nets: {place in the pool: net on the card}; box: the arrays of `buffers`"""
@@ -42,102 +139,152 @@ class Card:
         self.x, self.fresh = gpu(n, d), gpu(n, dtype=torch.bool)
         self.state = gpu(2, n, policy.mem_w) if policy.lstm else None
         self.pin = torch.zeros(n, d).pin_memory()
-        self.room = {k: ROOM for k in nets}  # rows of each opponent's net in the recording
-        seats = len(box["net"])
-        self.mem = {k: gpu(2, seats + 1, m.mem_w) for k, m in nets.items() if getattr(m, "lstm", 0)}  # one seat more, for rows nobody asked about
-        self.new = gpu(seats + 1, dtype=torch.bool)
-        self.seen: torch.Tensor | None = None  # (T, B, inputs) of the last rollout, on the card already
+        self.seats = len(box["net"])
+        kinds: dict = {}
+        for k, m in nets.items():
+            kinds.setdefault(_kind(m) if os.environ.get("ALLEN_CARD_TOGETHER", "1") != "0" else k, []).append(k)
+        self.sets = [Together(ks, [nets[k] for k in ks], self.seats) for ks in kinds.values()]
+        self.new = gpu(self.seats + 1, dtype=torch.bool)
+        self.freshpin, self.newpin = (torch.zeros(k, dtype=torch.bool).pin_memory() for k in (n, self.seats))  # from other memory a copy waits for the card: 1.3 ms each
+        if nets:
+            self.ox, self.opin = gpu(self.seats + 1, box["x"].shape[1]), torch.zeros(self.seats, box["x"].shape[1]).pin_memory()
         self.graph = None
+
+    @property
+    def room(self) -> dict[int, int]:
+        """Rows of each opponent's net in the recording."""
+        return {k: s.room for s in self.sets for k in s.keys}
 
     def _say(self) -> torch.Tensor:
         if self.state is None:
             out = [torch.cat(self.p.actor_logits(self.x), -1).reshape(-1)]
         else:
-            lg, new = self.p.step(self.x, self.state.masked_fill(self.fresh[None, :, None], 0.0))
+            self.e = self.p.actor_enc(self.x)
+            lg, new = self.p.step(self.x, self.state.masked_fill(self.fresh[None, :, None], 0.0), self.e)
             self.state.copy_(new)
             out = [torch.cat(lg, -1).reshape(-1)]
         at = 0
-        for k, net in self.nets.items():
-            n = self.room[k]
-            x, who = self.ox[at:at + n, :net.obs_dim], self.who[at:at + n]
+        for s in self.sets:
+            n = len(s.keys) * s.room
+            who = self.who[at:at + n]
+            out.append(s.say(self.ox[who], who, self.new))
             at += n
-            if k in self.mem:
-                m = self.mem[k]
-                m.masked_fill_(self.new[None, :, None], 0.0)
-                lg, new = net.step(x, m[:, who])
-                m[:, who] = new
-            else:
-                lg = net.actor_logits(x)
-            out.append(torch.cat(lg, -1).reshape(-1))
         return torch.cat([o.float() for o in out])
 
     def _record(self) -> None:
         """Again whenever an opponent needs more room. What the net remembers does not notice."""
-        n = max(1, sum(self.room.values()))
-        d = self.box["x"].shape[1] if self.nets else 1
+        n, at = max(1, sum(len(s.keys) * s.room for s in self.sets)), 0
+        self.first = np.zeros(max(self.nets, default=0) + 1, np.int64)  # a net's first row
+        for s in self.sets:
+            for k in s.keys:
+                self.first[k] = at
+                at += s.room
         self.graph = None
-        self.opin, self.whopin = torch.zeros(n, d).pin_memory(), torch.zeros(n, dtype=torch.long).pin_memory()
-        self.ox, self.who = torch.zeros(n, d, device=self.dev), torch.zeros(n, dtype=torch.long, device=self.dev)
-        kept = [s for s in (self.state, *self.mem.values()) if s is not None]
-        was = [s.clone() for s in kept]
+        self.whopin, self.who = torch.full((n,), self.seats).pin_memory(), torch.full((n,), self.seats, device=self.dev)
+        kept = [m for m in (self.state, *(s.mem for s in self.sets)) if m is not None]
+        was = [m.clone() for m in kept]
         for _ in range(2):
             self._say()  # the first time libraries set themselves up
         torch.cuda.synchronize()
         g = torch.cuda.CUDAGraph()
         with torch.cuda.graph(g):
             self.out = self._say()
-        for s, w in zip(kept, was):
-            s.copy_(w)
+        for m, w in zip(kept, was):
+            m.copy_(w)
         self.graph, self.back = g, torch.zeros(self.out.shape).pin_memory()
 
     @torch.no_grad()
     def answer(self, obs: np.ndarray, fresh: np.ndarray) -> None:
         """One decision: obs (agents, inputs), fresh (agents,) -> box["say"], box["opp"]"""
-        b = self.box
-        rows = {k: np.flatnonzero(b["net"] == k) for k in self.nets}
-        short = [k for k, r in rows.items() if len(r) > self.room[k]]
-        for k in short:
-            self.room[k] = -(-(len(rows[k]) * 5 // 4) // ROOM) * ROOM
+        b, short = self.box, False
+        seat = np.flatnonzero(b["net"] >= 0)  # the seats that ask, net by net
+        net = b["net"][seat].astype(np.int64)
+        order = np.argsort(net, kind="stable")
+        seat, net = seat[order], net[order]
+        rows = np.bincount(net, minlength=max(self.nets, default=0) + 1)
+        for s in self.sets:
+            most = int(rows[s.keys].max())
+            if most > s.room:
+                s.room, short = -(-(most * 5 // 4) // ROOM) * ROOM, True
         if short or self.graph is None:
             self._record()
         self.pin.copy_(torch.from_numpy(obs))
         self.x.copy_(self.pin, non_blocking=True)
-        self.fresh.copy_(torch.from_numpy(fresh))
-        at, ox = 0, self.opin.numpy()
-        self.whopin.fill_(len(b["net"]))
-        for k, r in rows.items():
-            np.take(b["x"], r, 0, out=ox[at:at + len(r)], mode="clip")
-            self.whopin[at:at + len(r)] = torch.from_numpy(r)
-            at += self.room[k]
-        if at:
-            self.ox.copy_(self.opin, non_blocking=True)
-        if self.mem:
+        self.freshpin.numpy()[:] = fresh
+        self.fresh.copy_(self.freshpin, non_blocking=True)
+        if self.sets:
+            row = self.first[net] + np.arange(len(net)) - (np.cumsum(rows) - rows)[net]
+            who = self.whopin.numpy()
+            who[:] = self.seats
+            who[row] = seat
             self.who.copy_(self.whopin, non_blocking=True)
-            self.new[:-1].copy_(torch.from_numpy(b["new"]))
+            self.opin.copy_(torch.from_numpy(b["x"]))
+            self.ox[:-1].copy_(self.opin, non_blocking=True)
+            self.newpin.numpy()[:] = b["new"]
+            self.new[:-1].copy_(self.newpin, non_blocking=True)
         self.graph.replay()
         self.back.copy_(self.out, non_blocking=True)
         torch.cuda.synchronize()
         out = self.back.numpy()
-        i = b["say"].size
+        i, at = b["say"].size, 0
         b["say"][:] = out[:i].reshape(b["say"].shape)
-        for k, r in rows.items():
-            w = sum(widths(self.nets[k]))
-            b["opp"][r, :w] = out[i:i + len(r) * w].reshape(-1, w)
-            i += self.room[k] * w
+        for s in self.sets:
+            n = len(s.keys) * s.room
+            mine = (row >= at) & (row < at + n)
+            b["opp"][seat[mine], :s.w] = out[i:i + n * s.w].reshape(n, s.w)[row[mine] - at]
+            at, i = at + n, i + n * s.w
+
+
+class Cards:
+    """The workers in groups that take turns: while the card answers one, the others play. Every group has its own `Card`: its matches, its recording, its memory."""
+
+    def __init__(self, policy, nets: dict, box: dict[str, np.ndarray], groups: list[tuple[range, slice, slice]]):
+        """groups: (its workers, their agents, their opponents' seats)"""
+        self.p = policy
+        self.parts = [(Card(policy, nets, {k: v[agents if k == "say" else seats] for k, v in box.items()}), list(workers), agents) for workers, agents, seats in groups]
+        self.seen: torch.Tensor | None = None  # (T, B, inputs) of the last rollout, on the card already
+        self.enc = self.said = None  # (T, B, ...) what the trunk and what the whole net made of it: PPO needs both again
+        self.meanwhile = None  # called whenever no group waits for an answer: work for the card that can wait (graphed.Later)
 
     @torch.no_grad()
     def serve(self, conns, roll: dict) -> None:
         """Answers the workers through a whole rollout."""
-        T = roll["act"].shape[0]
+        T, B = roll["act"].shape[:2]
+        one = self.parts[0][0]
         if self.seen is None:
-            self.seen = torch.zeros(T, *self.x.shape, device=self.dev)
-        for t in range(T):
-            for c in conns:
+            empty = lambda w: torch.zeros(T, B, w, device=one.dev)
+            self.seen = empty(one.x.shape[1])
+            if one.state is not None:
+                self.enc, self.said = empty(self.p.hidden_size), empty(one.box["say"].shape[1])
+        at, missing, whose = [0] * len(self.parts), [set(w) for _, w, _ in self.parts], {}
+        for g, (_, workers, _) in enumerate(self.parts):
+            whose.update({conns[w]: (g, w) for w in workers})
+        room = True  # for one piece of other work after every answer: more would queue up before the next one
+        while whose:
+            ready = wait(list(whose), 0 if self.meanwhile and room else None)
+            if not ready:
+                room = False
+                if not self.meanwhile():
+                    self.meanwhile = None
+                continue
+            for c in ready:
                 c.recv_bytes()  # its questions are there
-            fresh = roll["fresh"][t]
-            if t == 0 and self.state is not None:
-                roll["state"][:] = self.state.masked_fill(torch.from_numpy(fresh).to(self.dev)[None, :, None], 0.0).cpu().numpy()
-            self.answer(roll["obs"][t], fresh)
-            for c in conns:
-                c.send_bytes(b"!")
-            self.seen[t].copy_(self.x)
+                g, w = whose[c]
+                missing[g].discard(w)
+            for g, (card, workers, mine) in enumerate(self.parts):
+                if missing[g] or at[g] == T:
+                    continue
+                t, fresh = at[g], roll["fresh"][at[g], mine]
+                if t == 0 and card.state is not None:
+                    roll["state"][:, mine] = card.state.masked_fill(torch.from_numpy(fresh).to(card.dev)[None, :, None], 0.0).cpu().numpy()
+                card.answer(roll["obs"][t, mine], fresh)
+                room = True
+                at[g], missing[g] = t + 1, set(workers)
+                for w in workers:
+                    if t + 1 == T:
+                        del whose[conns[w]]  # what it says next is the end of its rollout
+                    conns[w].send_bytes(b"!")
+                self.seen[t, mine] = card.x
+                if self.enc is not None:
+                    self.enc[t, mine] = card.e
+                    self.said[t, mine] = card.out[:card.box["say"].size].view(card.box["say"].shape)

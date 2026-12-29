@@ -31,34 +31,36 @@ def twin(p):
     return q
 
 
-@pytest.mark.parametrize("fast", ("0", "1"))
-def test_every_answer_of_real_play(monkeypatch, fast):
-    """fast=0: against torch on the CPU, 1: against the workers' net in Rust."""
+@pytest.mark.parametrize("fast,together", (("0", "1"), ("1", "1"), ("1", "0")))
+def test_every_answer_of_real_play(monkeypatch, fast, together):
+    """fast=0: against torch on the CPU, 1: against the workers' net in Rust. together: opponents' nets of one kind in one go."""
     from allen_bot.cardplay import Card, buffers
     from allen_bot.env import AllenVecEnv
     from allen_bot.fastnet import attach
     from allen_bot.lstm import Runner
     from allen_bot.snapshot import SnapshotPool, pool_member
-    monkeypatch.setenv("ALLEN_ARENAS", EVENT), monkeypatch.setenv("ALLEN_FAST_NET", fast)
+    monkeypatch.setenv("ALLEN_ARENAS", EVENT), monkeypatch.setenv("ALLEN_FAST_NET", fast), monkeypatch.setenv("ALLEN_CARD_TOGETHER", together)
     n = 48
     env = AllenVecEnv(num_envs=n, seed=3, seat_flip=.5, **KW)
     me = net(env.obs_dim, 1, 128)
-    foes = [net(env.obs_dim, 2, 0), pool_member("aimbot:1.0"), net(env.obs_dim, 3, 64)]
+    foes = [net(env.obs_dim, 2, 0), pool_member("aimbot:1.0"), net(env.obs_dim, 3, 64), net(env.obs_dim, 4, 64), net(env.obs_dim, 5, 0), net(env.obs_dim, 6, 64)]
+    here = [k for k in range(6) if k != 1]
     pool = SnapshotPool(None, "cpu", seed=1)
     for f in foes:
         pool.add_net(f)
-    pool.fixed_weights = [3, 1, 3]  # both get more rows than the first recording has room for
+    pool.fixed_weights = [4, 1, 4, 1, 1, 1]  # two get more rows than the first recording has room for
     env.pool, env.snapshot_prob = pool, 1.0
     for e in range(n):
         env._draw_opponents(e)
-    card_me, card_foes = twin(me), {k: twin(foes[k]) for k in (0, 2)}
+    card_me, card_foes = twin(me), {k: twin(foes[k]) for k in here}
     box = {k: np.zeros(s, d) for k, (s, d) in buffers(card_me, card_foes, n, n).items()}
     card, run = Card(card_me, card_foes, box), Runner(me, n)
-    for p in (me, foes[0], foes[2]):
+    assert sorted(len(s.keys) for s in card.sets) == ([2, 3] if together == "1" else [1] * 5) and all((s.one is not None) == (len(s.keys) > 1) for s in card.sets)
+    for p in (me, *(foes[k] for k in here)):
         attach(p)
     obs, fresh, far, asked, news = env.reset(None), np.ones(n, bool), 0.0, 0, 0
     for t in range(240):
-        pool.ask_card(env, box, {0, 2})
+        pool.ask_card(env, box, set(here))
         q = pool._asked
         pool._told = None, ()  # the opponents play what their own nets say, and those are compared
         card.answer(obs, fresh)
@@ -67,19 +69,19 @@ def test_every_answer_of_real_play(monkeypatch, fast):
         assert np.array_equal(want < -1e6, got < -1e6), "what the rules forbid"
         ok = want > -1e6
         far = max(far, float(np.abs(want - got)[ok].max()))
-        for k in (0, 2):
+        for k in here:
             r = q["rows"][q["idx"] == k]
             asked += len(r)
             if not len(r):
                 continue
             x = torch.from_numpy(q["feat"][r])
-            if k == 2:
-                m = pool.mem.get(id(foes[2]))
+            if foes[k].lstm:
+                m = pool.mem.get(id(foes[k]))
                 m = torch.zeros(2, n, 64) if m is None else m.clone()
                 m[:, torch.from_numpy(q["reset"].reshape(-1))] = 0
-                w = foes[2].step(x, m[:, r])[0]
+                w = foes[k].step(x, m[:, r])[0]
             else:
-                w = foes[0].actor_logits(x)
+                w = foes[k].actor_logits(x)
             w = torch.cat(w, -1).numpy()
             ok = w > -1e6
             far = max(far, float(np.abs(w - box["opp"][r, :w.shape[1]])[ok].max()))
@@ -92,6 +94,49 @@ def test_every_answer_of_real_play(monkeypatch, fast):
     assert far < 2e-3 and asked > 3000 and news > 5 and max(card.room.values()) > 16
 
 
+def test_all_at_once_is_one_by_one(monkeypatch):
+    """The worker's half: a dozen nets the card answered, their moves drawn in one go or net by net. The same dice, the same moves, the same buttons held."""
+    import copy
+
+    from allen_bot.env import AllenVecEnv
+    from allen_bot.snapshot import SnapshotPool, pool_member
+    monkeypatch.setenv("ALLEN_ARENAS", EVENT)
+    n = 48
+    env = AllenVecEnv(num_envs=n, seed=3, seat_flip=.5, **KW)
+    pool = SnapshotPool(None, "cpu", seed=1, max_size=16)
+    for i in range(9):
+        f = pool_member("aimbot:1.0") if i == 4 else net(env.obs_dim, i, 64 * (i % 2))
+        f.draws = i not in (2, 4)
+        pool.add_net(f)
+    pool.fixed_weights = [1] * 9
+    env.pool, env.snapshot_prob = pool, 1.0
+    for e in range(n):
+        env._draw_opponents(e)
+    here = {k for k in range(9) if k != 4}
+    box = {"net": np.zeros(n, np.int16), "new": np.zeros(n, bool), "x": np.zeros((n, env.obs_dim), np.float32), "opp": np.zeros((n, sum(h.out_features for h in pool.nets[0].actor_heads)), np.float32)}
+    g, whole, seen = np.random.default_rng(0), SnapshotPool._all_at_once, set()
+    env.reset(None)
+    for t in range(60):
+        pool.ask_card(env, box, here)
+        box["opp"][:] = g.normal(size=box["opp"].shape)
+        box["opp"][:, :pool.nets[0].actor_heads[0].out_features][g.random((n, pool.nets[0].actor_heads[0].out_features)) < .5] = -1e8
+        keep = copy.deepcopy((pool.rng.bit_generator.state, pool.held)), dict(pool._asked), pool._told
+        ends = []
+        for way in (lambda *a: set(), whole):
+            pool.rng.bit_generator.state, pool.held = copy.deepcopy(keep[0])
+            pool._asked, pool._told = dict(keep[1]), keep[2]
+            def now(*a, way=way):
+                done = way(*a)
+                seen.update(done)
+                return done
+            monkeypatch.setattr(SnapshotPool, "_all_at_once", now)
+            ends.append((pool.act_env(env).copy(), pool.held.copy(), pool.rng.random()))
+        (a, h, d), (b, i, e) = ends
+        assert np.array_equal(a, b) and np.array_equal(h, i) and d == e, t
+        env.step(np.stack([g.integers(0, 5, n)] * 4, -1))
+    assert len(seen) == 8
+
+
 def test_the_same_rollouts(tmp_path):
     """Worker processes, the same dice, the nets here or there: the same play. A draw on the very edge may fall to the other side, after which that worker's play is another."""
     from allen_bot.parallel_env import ParallelAllenEnv
@@ -100,9 +145,9 @@ def test_the_same_rollouts(tmp_path):
     probe = ParallelAllenEnv(workers=1, num_envs=1, seed=0, **KW)
     dim = probe.obs_dim
     probe.close()
-    foe = net(dim, 2, 0)
-    torch.save(foe.state_dict(), tmp_path / "foe.pt")
-    names, weights = [str(tmp_path / "foe.pt"), "mickbot", "aimbot:1.0"], [2, 1, 1]
+    for i in (2, 3):
+        torch.save(net(dim, i, 0).state_dict(), tmp_path / f"foe{i}.pt")
+    names, weights = [str(tmp_path / "foe2.pt"), "mickbot", "aimbot:1.0", str(tmp_path / "foe3.pt")], [1, 1, 1, 1]
     me = net(dim, 1, 128, "cuda")
     keep = ("obs", "act", "rew", "term", "mask", "fresh", "died", "state")
     plays, infos = [], []

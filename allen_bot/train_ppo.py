@@ -25,7 +25,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from allen_bot.graphed import Steps, set_lr, wanted
+from allen_bot.graphed import Later, Steps, Taped, fused, set_lr, wanted
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
 from allen_bot.drills import zone_drill_jsons
@@ -37,6 +37,19 @@ from allen_bot.reward import RewardCfg
 from allen_bot.teachers import Teachers, teach_kl
 
 
+
+
+def late_pay(rew: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """D68: pay for a kill after his own death arrives on a dead row (mask False): it goes to that seat's last live row. (T, B) each."""
+    rew, last = rew.astype(np.float32), np.full(rew.shape[1], -1)
+    for t, m in enumerate(mask):
+        late = ~m & (rew[t] != 0)
+        if late.any():
+            i = np.flatnonzero(late & (last >= 0))
+            rew[last[i], i] += rew[t, i]
+            rew[t, late] = 0.0
+        last = np.where(m, t, last)
+    return rew
 
 
 def compute_masked_gae(
@@ -94,7 +107,7 @@ def _mean(xs: list) -> float:
 
 def make_actor_opt(policy: AllenPolicy, lr: float, wd: float) -> torch.optim.Optimizer:
     if wd <= 0:
-        return torch.optim.Adam(policy.actor_parameters(), lr=lr, eps=1e-5)
+        return torch.optim.Adam(policy.actor_parameters(), lr=lr, eps=1e-5, **fused(policy.actor_parameters()))
     ps = policy.actor_parameters()  # D116: decoupled decay on matrices only
     return torch.optim.AdamW([{"params": [p for p in ps if p.ndim > 1], "weight_decay": wd},
                               {"params": [p for p in ps if p.ndim <= 1], "weight_decay": 0.0}], lr=lr, eps=1e-5)
@@ -138,26 +151,31 @@ def ppo_update(
     rated: tuple | None = None,
     b_logp_now: torch.Tensor | None = None,
     steps=None,
+    later: bool = False,
 ) -> dict[str, float]:
-    """Run one PPO update strictly over alive (`b_masks == True`) rows. steps: graphed.Steps, the same steps replayed from recordings on the card."""
+    """Run one PPO update strictly over alive (`b_masks == True`) rows. steps: graphed.Steps, the same steps replayed from recordings on the card.
+    later: the critic's steps are not taken but handed back under "later" (graphed.Later)."""
+    jobs: list = []
     active = b_masks.reshape(-1)
+    live_rows = active.nonzero().reshape(-1)
+    n_active = live_rows.shape[0]
     if goals is not None:  # D177: (log-prob of the place alone, pay for walking there, its weight, how many times --ent for the place)
         g_logp_a, g_walk_a = goals[0].reshape(-1)[active], goals[1].reshape(-1)[active] * goals[2]
         g_ents: list[torch.Tensor] = []
-    alive_frac = float(active.float().mean().item())
-    obs_a = b_obs.reshape(-1, b_obs.shape[-1])[active]
-    priv_a = b_priv.reshape(-1, b_priv.shape[-1])[active] if b_priv is not None else None
-    act_a = b_actions.reshape(-1, b_actions.shape[-1])[active]
-    logp_a = b_logprobs.reshape(-1)[active]
-    now_a = logp_a if b_logp_now is None else b_logp_now.reshape(-1)[active]  # --overlap: the net this update starts from, not the one that played
-    adv_a = b_advantages.reshape(-1)[active]
-    ret_a = b_returns.reshape(-1)[active]
-    temp_a = b_temp.reshape(-1)[active] if b_temp is not None else None
+    alive_frac = float(active.float().mean().item()) if steps is None else n_active / active.numel()
+    ret_a = b_returns.reshape(-1)[live_rows]
+    if steps is None:  # the recorded steps have copies of their own
+        obs_a = b_obs.reshape(-1, b_obs.shape[-1])[active]
+        priv_a = b_priv.reshape(-1, b_priv.shape[-1])[active] if b_priv is not None else None
+        act_a = b_actions.reshape(-1, b_actions.shape[-1])[active]
+        logp_a = b_logprobs.reshape(-1)[active]
+        now_a = logp_a if b_logp_now is None else b_logp_now.reshape(-1)[active]  # --overlap: the net this update starts from, not the one that played
+        adv_a = b_advantages.reshape(-1)[active]
+        temp_a = b_temp.reshape(-1)[active] if b_temp is not None else None
     press_a = b_press.reshape(-1)[active] if b_press is not None else None  # D118
     dec_a = b_decided.reshape(-1)[active] if b_decided is not None else None
     teach_a = b_teach.reshape(-1, b_teach.shape[-1])[active] if b_teach is not None else None  # D102
     teach_kls: list[torch.Tensor] = []
-    n_active = obs_a.shape[0]
     if n_active == 0:
         return {"alive_frac": 0.0, "n_active": 0}
 
@@ -175,11 +193,22 @@ def ppo_update(
     if steps is not None:
         assert critic_extra_epochs == 0 and not critic_only and rnn is not None
         steps.load(b_obs, b_priv, b_actions, b_logprobs, b_logprobs if b_logp_now is None else b_logp_now, b_advantages, b_returns, b_temp)
-        live_rows = active.nonzero().reshape(-1)
+
+    def critic_step(idx) -> torch.Tensor:
+        """uses privileged state when enabled"""
+        if steps is not None:
+            return steps.critic(live_rows[idx], mb)
+        new_val = policy.get_value(obs_a[idx], priv=priv_a[idx] if priv_a is not None else None)
+        v_loss = 0.5 * ((new_val - ret_a[idx]) ** 2).mean()
+        critic_opt.zero_grad(set_to_none=True)
+        v_loss.backward()
+        nn.utils.clip_grad_norm_(policy.critic_parameters(), max_grad_norm)
+        critic_opt.step()
+        return v_loss.detach()
 
     # --- Phase 1: Joint actor + critic epochs (update_epochs, default 4)
     for _epoch in range(update_epochs):
-        perm = torch.randperm(n_active, device=obs_a.device)
+        perm = torch.randperm(n_active, device=b_obs.device)
         epoch_kls = []
         stretches = None
         if rnn is not None:
@@ -194,8 +223,11 @@ def ppo_update(
             idx = perm[start : start + mb]
             if idx.numel() < 2:
                 continue
+            if later:
+                jobs.append(idx)
+            else:  # always, also when only the critic learns
+                v_losses.append(critic_step(idx))
             if steps is not None:
-                v_losses.append(steps.critic(live_rows[idx], mb))
                 if (cut := next(stretches, None)) is not None:
                     got = steps.actor(cut)
                     for l, v in zip((pg_losses, ent_losses, kls, clipfracs), got):
@@ -208,16 +240,6 @@ def ppo_update(
             mb_priv = priv_a[idx] if priv_a is not None else None
             mb_act = act_a[idx]
             mb_old_logp = logp_a[idx]
-            mb_ret = ret_a[idx]
-
-            # Critic step (always runs; uses privileged state when enabled)
-            new_val = policy.get_value(mb_obs, priv=mb_priv)
-            v_loss = 0.5 * ((new_val - mb_ret) ** 2).mean()
-            critic_opt.zero_grad(set_to_none=True)
-            v_loss.backward()
-            nn.utils.clip_grad_norm_(policy.critic_parameters(), max_grad_norm)
-            critic_opt.step()
-            v_losses.append(v_loss.detach())
 
             # Actor step
             if stretches is not None and not critic_only:
@@ -315,21 +337,15 @@ def ppo_update(
     # --- Phase 2: Extra critic-only epochs (never touches actor weights)
     extra_v_epochs = critic_extra_epochs + (update_epochs - actor_epochs_done if early_stopped else 0)
     for _epoch in range(extra_v_epochs):
-        perm = torch.randperm(n_active, device=obs_a.device)
+        perm = torch.randperm(n_active, device=b_obs.device)
         for start in range(0, n_active, mb):
             idx = perm[start : start + mb]
             if idx.numel() < 2:
                 continue
-            if steps is not None:
-                v_losses.append(steps.critic(live_rows[idx], mb))
-                continue
-            new_val = policy.get_value(obs_a[idx], priv=priv_a[idx] if priv_a is not None else None)
-            v_loss = 0.5 * ((new_val - ret_a[idx]) ** 2).mean()
-            critic_opt.zero_grad(set_to_none=True)
-            v_loss.backward()
-            nn.utils.clip_grad_norm_(policy.critic_parameters(), max_grad_norm)
-            critic_opt.step()
-            v_losses.append(v_loss.detach())
+            if later:
+                jobs.append(idx)
+            else:
+                v_losses.append(critic_step(idx))
 
     # --- Adaptive LR targeting approx-KL
     mean_kl = _mean(kls)
@@ -340,21 +356,28 @@ def ppo_update(
     else:
         new_lr = cur_lr
 
-    # Explained variance on active rows
-    with torch.no_grad():
-        pred_v = policy.get_value(obs_a, priv=priv_a)
-        var_y = ret_a.var()
-        ev = float((1.0 - (ret_a - pred_v).var() / (var_y + 1e-8)).item()) if var_y > 1e-8 else 0.0
+    def critic_done(v_losses) -> dict[str, float]:
+        # Explained variance on active rows
+        with torch.no_grad():
+            pred_v = policy.get_value(obs_a, priv=priv_a) if steps is None else policy.get_value(steps.fix["obs"][live_rows], priv=steps.fix["priv"][live_rows])
+            var_y = ret_a.var()
+            ev = float((1.0 - (ret_a - pred_v).var() / (var_y + 1e-8)).item()) if var_y > 1e-8 else 0.0
+        return {"v_loss": _mean(v_losses), "explained_variance": ev}
 
+    if later:
+        critic = {"v_loss": 0.0, "explained_variance": 0.0, "later": Later(critic_step, jobs, critic_done)}
+    else:
+        critic = critic_done(v_losses)
     return {
         "alive_frac": alive_frac,
         "n_active": int(n_active),
         "pg_loss": _mean(pg_losses),
-        "v_loss": _mean(v_losses),
+        "v_loss": critic["v_loss"],
         "entropy": _mean(ent_losses),
         "approx_kl": mean_kl,
         "clipfrac": _mean(clipfracs),
-        "explained_variance": ev,
+        "explained_variance": critic["explained_variance"],
+        **({"later": critic["later"]} if later else {}),
         "lr": new_lr,
         "actor_epochs": float(actor_epochs_done),
         "rehearse_kl": _mean(reh_kls),
@@ -895,7 +918,7 @@ def main() -> None:
     if torch.device(device).type == "mps":  # D85: conv backward is ~2.5x faster in this layout on Apple GPUs (same math)
         policy.to(memory_format=torch.channels_last)
     actor_opt = make_actor_opt(policy, args.lr, args.actor_wd)
-    critic_opt = torch.optim.Adam(policy.critic_parameters(), lr=args.critic_lr, eps=1e-5)
+    critic_opt = torch.optim.Adam(policy.critic_parameters(), lr=args.critic_lr, eps=1e-5, **fused(policy.critic_parameters()))
 
     critic_steps_prior = 0
     critic_init_path = Path(args.critic_init) if args.critic_init else None
@@ -1009,9 +1032,18 @@ def main() -> None:
         from allen_bot.lstm import Replay
         rnn = Replay(policy, T, args.lstm_context, args.foresee, args.foresee_more)
     steps = None  # the learning step recorded on the card (graphed.py), where this run does nothing it cannot record
-    graphs = (wanted(device) and rnn is not None and roll_mode and b_priv is not None and b_decided is None and b_press is None and not args.goals and not args.rewind
+    plain = (rnn is not None and roll_mode and b_priv is not None and b_decided is None and b_press is None and not args.goals and not args.rewind
               and args.critic_extra_epochs == 0 and args.critic_warmup_updates == 0 and args.route_bc == 0 and rehearse is None and teachers is None)
+    graphs = wanted(device) and plain
     print("learning step:", "recorded on the card" if graphs else "job by job", flush=True)
+    score = None
+    if graphs:  # the critic over the rollout and what every move was worth, in one recording: 150 small jobs
+
+        def _score(nobs, npriv, alive):
+            o, p = b_obs.reshape(T * B, -1), b_priv.reshape(T * B, -1)
+            b_vals.copy_(torch.cat([policy.get_value(o[i:i + 16384], priv=p[i:i + 16384]) for i in range(0, T * B, 16384)]).view(T, B))
+            return compute_masked_gae(b_rews, b_vals, b_terms, b_masks, policy.get_value(nobs, priv=npriv) * alive, gamma=args.gamma, gae_lambda=args.gae_lambda)
+        score = Taped(_score)
     rated, rated_stats = None, {}
     if args.overlap:
         if rnn is None or not roll_mode or args.rewind or args.own_router:
@@ -1102,6 +1134,22 @@ def main() -> None:
             sd["actor_heads.3.bias"] = torch.tensor([20.0, -20.0], device=device)
         return sd
 
+    def _say(rec: dict, update: int) -> None:
+        summary = {k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()
+                   if k in ("step", "update", "sps", "train/win", "train/kills", "train/baits", "train/punish_kills", "train/learner_return",
+                            "loss/alive_frac", "loss/approx_kl", "loss/lr", "loss/entropy",
+                            "loss/explained_variance", "loss/v_loss", "goal/share", "goal/changes", "goal/pay", "loss/goal_entropy", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc", "loss/teach_kl", "loss/teach_coef")}
+        print(json.dumps(summary), flush=True)
+        if "opp/win" in rec and update % 100 == 0:
+            print(json.dumps({"step": rec["step"], **{k: v for k, v in rec.items() if k.startswith("opp/")}}), flush=True)
+        if pool is not None and getattr(pool, "live", False) and update % 25 == 0:
+            w = pool.live_weights()
+            print(json.dumps({"step": rec["step"], "pool/p_win": [round(p, 2) for p in pool.p_win],
+                              "pool/share": [round(x, 3) for x in (w / w.sum()).tolist()],
+                              "pool/games": pool.n_games}), flush=True)
+
+    after = held = None  # graphed.Later: the critic's steps of the last update, and its line in the log, which waits for them
+    put_off = os.environ.get("ALLEN_CRITIC_LATER", "1") != "0" and plain and torch.device(device).type != "cpu" and not args.overlap
     evals_on = args.eval_every_steps <= args.total  # D86: a larger value means none, the final one (3-4 minutes) included
     with open(out / "metrics.jsonl", "a" if global_step > 0 else "w") as log_f:  # a fresh run never appends to an old one
         while global_step < min(args.total, args.stop_at or args.total):
@@ -1124,7 +1172,22 @@ def main() -> None:
                 last_live = torch.full((B,), -1, dtype=torch.long, device=device)
                 if roll_mode:  # D84: workers ran the actor themselves; the parent only scores the rollout
                     if not args.overlap:
-                        roll, infer_s = env.rollout(policy.actor_state_dict())
+                        if env.card:
+                            env.card.meanwhile = after and after.one
+                        if env.card or after is None:
+                            roll, infer_s = env.rollout(policy.actor_state_dict())
+                        else:
+                            env.start_rollout(policy.actor_state_dict())
+                            while after.one():
+                                pass
+                            roll, infer_s = env.finish_rollout()
+                        if after is not None:
+                            held[0].update({f"loss/{k}": v for k, v in after.finish().items()})
+                            if held[1] % 5 == 0:
+                                _say(*held)
+                            log_f.write(json.dumps(held[0]) + "\n")
+                            log_f.flush()
+                            after = None
                     else:
                         if not env._busy:  # the very first one
                             env.start_rollout(policy.actor_state_dict())
@@ -1134,7 +1197,7 @@ def main() -> None:
                             env.start_rollout(policy.actor_state_dict())
                     b_obs.copy_(env.card.seen if getattr(env, "card", None) else torch.from_numpy(roll["obs"][:T]))
                     b_acts.copy_(torch.from_numpy(roll["act"]))
-                    b_rews.copy_(torch.from_numpy(roll["rew"]))
+                    b_rews.copy_(torch.from_numpy(late_pay(roll["rew"], roll["mask"])))
                     b_terms.copy_(torch.from_numpy(roll["term"]))
                     b_masks.copy_(torch.from_numpy(roll["mask"]))
                     if b_temp is not None:
@@ -1160,8 +1223,10 @@ def main() -> None:
                             fc = facts(*(roll[k][:T] for k in ("obs", "priv", "rew", "died", "mask", "fresh")))
                             if args.foresee_more:
                                 fc = more_facts(fc, roll["obs"][:T], roll["act"][..., 0])
-                        rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"][..., :policy.lstm]).to(device), fc)
-                        _dd = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in rnn.behaviour()]  # D199: at the temperature it was drawn with
+                        kept = getattr(getattr(env, "card", None), "enc", None)  # the card played it: trunk outputs and logits are still there
+                        rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"][..., :policy.lstm]).to(device), fc, kept)
+                        _played = rnn.behaviour() if kept is None else env.card.said.reshape(T * B, -1).split([h.out_features for h in policy.actor_heads], -1)
+                        _dd = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in _played]  # D199: at the temperature it was drawn with
                         _lp.copy_(joint_logp_entropy(_dd, _fa)[0])
                         if args.overlap:
                             _now = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in rnn.today()]
@@ -1169,7 +1234,7 @@ def main() -> None:
                             rnn.player.load_state_dict(policy.state_dict())  # the rollout under way is played with these
                         if args.goals:
                             goal_logp = _dd[1].log_prob(_fa[:, 1]).reshape(T, B)
-                        for _i in range(0, T * B, 16384):
+                        for _i in range(0, 0 if score else T * B, 16384):
                             _vl[_i:_i + 16384] = policy.get_value(_fo[_i:_i + 16384], priv=_fp[_i:_i + 16384] if _fp is not None else None)
                     for _i in range(0, T * B if rnn is None else 0, 16384):
                         _, _lp[_i:_i + 16384], _, _vl[_i:_i + 16384] = policy.get_action_and_value(
@@ -1177,14 +1242,6 @@ def main() -> None:
                             temp=_ft[_i:_i + 16384] if _ft is not None else None,
                             press=_fr[_i:_i + 16384] if _fr is not None else None,
                             decided=_fd[_i:_i + 16384] if _fd is not None else None)
-                    for t in range(T):  # D68 post-death kill pay, same rule as the per-step path below
-                        _m = b_masks[t]
-                        _post = (~_m) & (b_rews[t] != 0)
-                        if bool(_post.any()):
-                            _idx = torch.nonzero(_post & (last_live >= 0)).flatten()
-                            b_rews[last_live[_idx], _idx] += b_rews[t, _idx]
-                            b_rews[t, _post] = 0.0
-                        last_live = torch.where(_m, torch.full_like(last_live, t), last_live)
                     obs_np = roll["obs"][T]
                     priv_np = roll["priv"][T] if b_priv is not None else None
                 if not roll_mode and policy.hold > 1:
@@ -1226,9 +1283,11 @@ def main() -> None:
                 next_priv_t = (
                     torch.as_tensor(priv_np, dtype=torch.float32, device=device) if b_priv is not None else None
                 )
-                next_val = policy.get_value(next_obs_t, priv=next_priv_t) * torch.as_tensor(
-                    env.current_alive(), dtype=torch.float32, device=device
-                )
+                alive_t = torch.as_tensor(env.current_alive(), dtype=torch.float32, device=device)
+                if score:
+                    b_adv, b_ret = score(next_obs_t, next_priv_t, alive_t)
+                else:
+                    next_val = policy.get_value(next_obs_t, priv=next_priv_t) * alive_t
 
             global_step += T * B
             if global_step >= next_self:  # D142
@@ -1258,9 +1317,10 @@ def main() -> None:
 
             # --- Masked GAE + PPO update
             t_upd = time.time()
-            b_adv, b_ret = compute_masked_gae(
-                b_rews, b_vals, b_terms, b_masks, next_val, gamma=args.gamma, gae_lambda=args.gae_lambda
-            )
+            if not score:
+                b_adv, b_ret = compute_masked_gae(
+                    b_rews, b_vals, b_terms, b_masks, next_val, gamma=args.gamma, gae_lambda=args.gae_lambda
+                )
             if coach is not None:  # D185: before anything learns, with the net that played
                 _t = lambda k: torch.from_numpy(roll[k][:T]).to(device)
                 coach.add(b_obs, b_acts[..., 1], b_vals, b_rews, b_terms, b_masks, _t("died"), _t("fresh"), torch.from_numpy(roll["state"][..., policy.lstm:]).to(device))
@@ -1314,9 +1374,14 @@ def main() -> None:
                 rnn=rnn,
                 b_logp_now=logp_now if args.overlap else None,
                 steps=steps,
+                later=put_off and (steps is not None or not graphs),
                 goals=goal_in,
                 rated=(rated, args.rewind_coef) if rated is not None else None,
             )
+            after = upd_stats.pop("later", None)
+            if after is not None and (global_step >= min(args.total, args.stop_at or args.total, next_save, next_resume) or evals_on and global_step >= next_eval):
+                upd_stats.update(after.finish())  # the critic is saved or used now
+                after = None
             upd_stats["teach_coef"] = teach_coef
             if args.labels and update % 50 == 1:  # D137: positions it never trains on
                 upd_stats.update({f"label_{k}": v for k, v in rehearse.held_out(policy).items()})
@@ -1401,19 +1466,8 @@ def main() -> None:
                     best_score = score
                     torch.save(_policy_sd(), out / "best.pt")
                 print(json.dumps({k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()}), flush=True)
-            elif update % 5 == 0 or update == 1:
-                summary = {k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()
-                           if k in ("step", "update", "sps", "train/win", "train/kills", "train/baits", "train/punish_kills", "train/learner_return",
-                                    "loss/alive_frac", "loss/approx_kl", "loss/lr", "loss/entropy",
-                                    "loss/explained_variance", "loss/v_loss", "goal/share", "goal/changes", "goal/pay", "loss/goal_entropy", "loss/rehearse_kl", "loss/route_bc", "loss/route_acc", "loss/teach_kl", "loss/teach_coef")}
-                print(json.dumps(summary), flush=True)
-                if "opp/win" in rec and update % 100 == 0:
-                    print(json.dumps({"step": global_step, **{k: v for k, v in rec.items() if k.startswith("opp/")}}), flush=True)
-                if pool is not None and getattr(pool, "live", False) and update % 25 == 0:
-                    w = pool.live_weights()
-                    print(json.dumps({"step": global_step, "pool/p_win": [round(p, 2) for p in pool.p_win],
-                                      "pool/share": [round(x, 3) for x in (w / w.sum()).tolist()],
-                                      "pool/games": pool.n_games}), flush=True)
+            elif after is None and (update % 5 == 0 or update == 1):
+                _say(rec, update)
 
             if global_step >= next_save:
                 m_tag = int(round(global_step / 1_000_000))
@@ -1421,8 +1475,11 @@ def main() -> None:
                 _save_critic(global_step)
                 next_save += args.save_every_steps
 
-            log_f.write(json.dumps(rec) + "\n")
-            log_f.flush()
+            if after is None:
+                log_f.write(json.dumps(rec) + "\n")
+                log_f.flush()
+            else:
+                held = rec, update
 
             if global_step >= next_resume:
                 next_resume += args.resume_every_steps
