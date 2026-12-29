@@ -91,3 +91,10 @@ def attach(p):
                 p._slow_said = True
                 print(f"fastnet: a net stays on torch ({why})", flush=True)
     return p
+
+
+def attach_all(env, p) -> None:
+    """Both sides of a duel that a script plays out of training: the net under test and its opponents"""
+    for x in (p, *getattr(env.pool, "nets", [])):
+        if hasattr(x, "actor_enc"):
+            attach(x)

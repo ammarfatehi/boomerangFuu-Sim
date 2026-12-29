@@ -15,11 +15,16 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import tempfile
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
+from bfu_sim import spawn_jitter
 from bfu_sim.spawn_jitter import SpawnChecker
+from training import map_info
 from training.map_info import build_map_info
 
 TOURNAMENT_COMBAT_DELAY_S = 1.2
@@ -28,8 +33,33 @@ TOURNAMENT_ROUND_END_DELAY_S = 1.45  # D86: tournament/backends.py `round_end_de
 N_ALTS = 48
 
 
+def _kept(*key) -> Path:
+    """Where the start positions of one arena are kept: 4 s of Python for six maps, in every process of every run. The name holds all they depend on, this code too."""
+    h = hashlib.sha1(repr(key).encode())
+    for f in (__file__, spawn_jitter.__file__, map_info.__file__):
+        h.update(Path(f).read_bytes())
+    return Path(os.environ.get("ALLEN_CACHE") or Path.home() / ".cache/allen_bot") / f"spawns_{h.hexdigest()}.json"
+
+
 @lru_cache(maxsize=256)
 def _alts_for(arena_json: str, const_json: str, radius: float, n: int) -> tuple:
+    f = _kept(arena_json, const_json, radius, n)
+    try:
+        return tuple(tuple((x, y) for x, y in sp) for sp in json.loads(f.read_text()))
+    except (OSError, ValueError):
+        pass
+    out = _work_out(arena_json, const_json, radius, n)
+    try:  # whole or not at all: several workers start at once
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=f.parent, delete=False) as t:
+            t.write(json.dumps(out))
+        os.replace(t.name, f)
+    except OSError:
+        pass
+    return out
+
+
+def _work_out(arena_json: str, const_json: str, radius: float, n: int) -> tuple:
     arena = json.loads(arena_json)
     chk = SpawnChecker(build_map_info(arena, json.loads(const_json)))
     seed = int.from_bytes(hashlib.sha1(arena_json.encode()).digest()[:4], "little")
