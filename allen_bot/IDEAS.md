@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-29T08:02
+Read up to: 2026-12-29T08:40
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -122,3 +122,8 @@ Read up to: 2026-12-29T08:02
 | 109 | "Are there better groupings than like k-means?" (AURORA talk) | open | | asked there; today: average linkage, no k-means, no number of groups to choose |
 | 110 | "Let's call these bots meta bots because they are a new meta [...] we're just kind of advancing the meta" / "how each of these new meta bots perform against" Ammar, Ian and Chiraag | in | D215 | the name; 50 rounds each against the three, written down, decides nothing (row 101) |
 | 111 | "list a bunch of kills, traces, and [...] use elimination [...] every single time we name a meta technique or something, we can take them off the list, and we have remaining unnamed ones that we can look at and see, oh, are there other features we should be tracking" (AURORA talk) | running | D215 | a first version exists in the AURORA talk (`setups.py`, its files): 14 rules name 93% of 5,198 kills; not built here a second time. a list of named techniques, each a rule over the 1.5 s before a kill (`tendency.py` saves these); what no rule covers is looked at, gets a name or a new term, and so on; better than the prediction of row 108, whose first pass found nothing |
+| 112 | "take these rewards, add these rewards to the list of our track rewards, and then rerun all this stuff. And then I think based off of how common these rewards appear [...] we can scale the reward value based off of that. So that rewards that appear often in our groups will be stronger" (AURORA talk) | open | | the list of rewards already grows (D215); not built: a term drawn more often or bigger the more often the meta bots do it |
+| 113 | "can we use something like [...] a transformer to represent all of these possible setups so that we no longer even need to describe them" / "basically use an autoencoder to create and identify and group these into certain groups" (AURORA talk) | open | | talked about there; groups from data instead of named rules (row 111) |
+| 114 | "use the transformer to [...] or Diane [DIAYN] to find a new setup, and then use inverse RL to identify these new setups, or like copy these new setups, and then that way we can train bots that would use these new setups" (AURORA talk) | open | | talked about there |
+| 115 | "1, we play, 2, we identify key reward moments, I guess key points in [...] win probability shift, and then we can basically use an autoencoder to [...] group these [...] step 3 is using these grouped traces and stuff, and then using inverse RL [...] create a practice bot that can do this" (AURORA talk) | open | | the whole loop of rows 113 and 114; talked about there |
+| 116 | "before we were trying to like randomize rewards to increase likelihoods of discovering a new meta. Is that still possible to include here?" (AURORA talk) | open | | goes with row 115; the random half of the sweep and the random circumstances stay until then (D216) |
