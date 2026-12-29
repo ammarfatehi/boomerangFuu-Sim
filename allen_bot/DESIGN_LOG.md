@@ -3855,3 +3855,22 @@ ANALYSIS, medium: it is also a reason why plain self-play would not find the rec
 
 **Rule for the league** (Allen: "similar win rate [...] but [...] a completely different playstyle, that's a useful data point that we want to save into our league"). A bot joins when it is strong enough AND **5 or more in profile distance from every bot already in it** (same recipe, other seed: 1.1 to 5.1; PA and PK to our nets: 5.4 to 10.9). This replaces the "15 points in some way to kill" of D208 for RR_1 to RR_8; set before any of them was looked at. Strength stays: 45% against our nets.
 The field is not among the controls: these numbers pick practice bots.
+
+## D210 (2026-12-28): the way Allen beats K2, and why random pay would not find it
+Allen beat K2_s5 in 3 of 8 rounds of the second session (0 of 11 in the first): "hugging a wall and waiting for a dash".
+| per minute | rounds | Allen dashes | K2 dashes | Allen within 1 of a wall | K2 |
+|---|---|---|---|---|---|
+| wins | 3 | 0 | 50 | 65% | 62% |
+| losses, same session | 5 | 8 | 54 | 67% | 57% |
+| first session, all lost | 11 | 9 | 34 | 29% | 28% |
+- All three wins: no dash at all, K2 attacks first (1, 2 and 6 dashes or slashes), one slash 0.21, 0.52 and 0.30 s after K2's last attack, kill 0.04 to 0.05 s later.
+- In three of the five losses Allen was stunned (a clash or a hit) shortly before dying, in the other two Allen died at the first slash. The wall time is the same in wins and losses, so what separated them is no dash and the timing, not the wall (8 rounds, small numbers).
+
+**Why the random pay of D208 misses it** (0 of 8 draws fit):
+1. No event for being near a wall, and none for an enemy's attack that misses.
+2. Every bot is paid for walking up to the enemy (`w_nav=0.1`, fades to a tenth by 30% of the run): fixed, never random.
+3. The two bots for which a dash costs something (4 and 8) also pay for being far away: that is pressure to close in, the opposite of waiting.
+4. Signs are drawn one by one. Even with the missing events all needed signs would come together in 1 of 149 bots.
+
+**Proposal** (not built): (a) `wall` per second within 1 of a wall, (b) `whiff`: an enemy dash or slash that ended near me without hitting me, (c) the pay for walking up gets a random sign, (d) a temperament drawn first (patient or pushy, wall or open floor) that makes the signs fit together, half of the bots; the other half stays free. "Kill right after a miss" is NOT paid: that is the trick itself, it has to come by itself (rule of D208).
+Bar: at least one patient bot (dashes under a third of K2's, at least half of its slash kills within 0.6 s after an attack of the enemy), 45% against our nets, 5 or more in profile distance (D209).
