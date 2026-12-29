@@ -25,6 +25,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+from allen_bot.graphed import Steps, set_lr, wanted
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
 from allen_bot.drills import zone_drill_jsons
@@ -136,8 +137,9 @@ def ppo_update(
     goals: tuple | None = None,
     rated: tuple | None = None,
     b_logp_now: torch.Tensor | None = None,
+    steps=None,
 ) -> dict[str, float]:
-    """Run one PPO update strictly over alive (`b_masks == True`) rows."""
+    """Run one PPO update strictly over alive (`b_masks == True`) rows. steps: graphed.Steps, the same steps replayed from recordings on the card."""
     active = b_masks.reshape(-1)
     if goals is not None:  # D177: (log-prob of the place alone, pay for walking there, its weight, how many times --ent for the place)
         g_logp_a, g_walk_a = goals[0].reshape(-1)[active], goals[1].reshape(-1)[active] * goals[2]
@@ -170,6 +172,10 @@ def ppo_update(
         alive_np = b_masks.cpu().numpy()
         row_of = (torch.cumsum(active.long(), 0) - 1).reshape(b_masks.shape)
     early_stopped = False
+    if steps is not None:
+        assert critic_extra_epochs == 0 and not critic_only and rnn is not None
+        steps.load(b_obs, b_priv, b_actions, b_logprobs, b_logprobs if b_logp_now is None else b_logp_now, b_advantages, b_returns, b_temp)
+        live_rows = active.nonzero().reshape(-1)
 
     # --- Phase 1: Joint actor + critic epochs (update_epochs, default 4)
     for _epoch in range(update_epochs):
@@ -187,6 +193,16 @@ def ppo_update(
         for start in range(0, n_active, mb):
             idx = perm[start : start + mb]
             if idx.numel() < 2:
+                continue
+            if steps is not None:
+                v_losses.append(steps.critic(live_rows[idx], mb))
+                if (cut := next(stretches, None)) is not None:
+                    got = steps.actor(cut)
+                    for l, v in zip((pg_losses, ent_losses, kls, clipfracs), got):
+                        l.append(v)
+                    epoch_kls.append(got[2])
+                    if len(got) > 4:
+                        auxs.append(got[4:])
                 continue
             mb_obs = obs_a[idx]
             mb_priv = priv_a[idx] if priv_a is not None else None
@@ -304,6 +320,9 @@ def ppo_update(
             idx = perm[start : start + mb]
             if idx.numel() < 2:
                 continue
+            if steps is not None:
+                v_losses.append(steps.critic(live_rows[idx], mb))
+                continue
             new_val = policy.get_value(obs_a[idx], priv=priv_a[idx] if priv_a is not None else None)
             v_loss = 0.5 * ((new_val - ret_a[idx]) ** 2).mean()
             critic_opt.zero_grad(set_to_none=True)
@@ -317,8 +336,7 @@ def ppo_update(
     cur_lr = float(actor_opt.param_groups[0]["lr"])
     if not critic_only and kls:
         new_lr = adapt_lr_for_kl(cur_lr, mean_kl, target_kl, lr_min=lr_min, lr_max=lr_max, factor=kl_adapt_factor)
-        for g in actor_opt.param_groups:
-            g["lr"] = new_lr
+        set_lr(actor_opt, new_lr)
     else:
         new_lr = cur_lr
 
@@ -981,6 +999,10 @@ def main() -> None:
     if policy.lstm:
         from allen_bot.lstm import Replay
         rnn = Replay(policy, T, args.lstm_context, args.foresee, args.foresee_more)
+    steps = None  # the learning step recorded on the card (graphed.py), where this run does nothing it cannot record
+    graphs = (wanted(device) and rnn is not None and roll_mode and b_priv is not None and b_decided is None and b_press is None and not args.goals and not args.rewind
+              and args.critic_extra_epochs == 0 and args.critic_warmup_updates == 0 and args.route_bc == 0 and rehearse is None and teachers is None)
+    print("learning step:", "recorded on the card" if graphs else "job by job", flush=True)
     rated, rated_stats = None, {}
     if args.overlap:
         if rnn is None or not roll_mode or args.rewind or args.own_router:
@@ -1242,6 +1264,9 @@ def main() -> None:
                 from allen_bot.menu import KIND, STAND, stuck
                 goal_in = goal_logp, walk_advantage(torch.from_numpy(roll["walk"]).to(device), torch.from_numpy(roll["end"] | roll["died"]).to(device), slid=torch.from_numpy(np.stack([stuck(roll["obs"][t]) for t in range(T)]) & (KIND[roll["act"][..., 0]] == STAND)).to(device) if args.stick_lock else None), args.goal_pay * (env.shaping_scale if args.goal_pay_fade else 1.0), args.goal_ent / max(args.ent, 1e-9)
             policy.train()
+            if graphs and steps is None and Steps.fits(rnn):
+                steps = Steps(policy, actor_opt, critic_opt, rnn, clip_coef=args.clip_coef, ent_coef=args.ent, max_grad_norm=args.max_grad_norm,
+                              button_ent=1.0 if args.ent_buttons is None else args.ent_buttons / args.ent)
             upd_stats = ppo_update(
                 policy,
                 actor_opt,
@@ -1276,6 +1301,7 @@ def main() -> None:
                 teach_coef=teach_coef,
                 rnn=rnn,
                 b_logp_now=logp_now if args.overlap else None,
+                steps=steps,
                 goals=goal_in,
                 rated=(rated, args.rewind_coef) if rated is not None else None,
             )

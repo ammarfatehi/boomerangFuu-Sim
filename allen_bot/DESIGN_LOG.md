@@ -3858,3 +3858,13 @@ A short OV run (.3M) through the real scripts: gate PASS, training .283 against 
 
 **The test that decides:** OV_s4 to s6 against K2_s4 to s6 (.665, .709, .724, mean .699), same exam. K2's seeds spread by .03, so three seeds show a loss of about .05, not one of .02.
 **What limits now:** PC the CPU, Mac the graphics step (workers wait for it). There `--minibatch-size 2048` would be next, a change to learning too.
+
+## Speed 3 (2026-12-28): the learning step recorded on the card (Allen: "can we like parallelize or multi-core it so that we don't use this CPU core like 98%")
+**What was slow:** profiled, an update was 7,500 jobs for the graphics card of about 2 microseconds each: 82 ms of work, spread over 460 ms, because one Python thread hands them out one by one.
+They must go in order, so more cores do not help. (Said before and wrong: "the card is the limit" on the PC.)
+**What changed** (`graphed.py`): the first step of a size runs as always, the second is recorded (a CUDA graph), from then on replayed with one command. Same mathematics, same rows, same order.
+On by itself on an NVIDIA card with this recipe, also AL, TH and LP; job by job for `--goals`, `--rewind`, `--teach`, `--rehearse`, held directions and on the Mac. `ALLEN_GRAPHS=0` = the old way.
+**Result, recorded rollouts, PC, beside a training run, two pairs:** 332 / 295 -> 133 / 132 ms an update. Whole runs beside that training: learning .51 -> .21 s; 20M in 62 min without `--overlap`, 49 with. Alone: not measured yet.
+**Does it learn the same?** Old against new over 23 updates from K2_s6: weights apart by .034 after moving 3.4; two runs of the OLD code are .041 apart, so that is the card's own rounding. KL, entropy, value loss and
+learning rate agree in 3 to 4 digits. One replayed step from the same weights: the same to a thousandth of the step (`test_graphed.py`). The OV runs of tonight were started before this and do not use it.
+**Limit now:** the workers, on the CPU.

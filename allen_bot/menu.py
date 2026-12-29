@@ -15,6 +15,7 @@ Everything is worked out from the net's own input vector, so training and the nu
 """
 from __future__ import annotations
 
+import functools
 import os
 
 import numpy as np
@@ -159,10 +160,21 @@ def aim_inputs(f, xp):
     return xp.stack([w, w * x, w * y], -1)
 
 
+def _aims(a: int, b: int) -> np.ndarray:
+    return np.array([v for _, v in MOVES[a:b]], np.float32)
+
+
+@functools.lru_cache(maxsize=None)
+def _sent(what, device):
+    """Numbers that never change, on the card once and for all: a recorded step (graphed.py) cannot fetch them."""
+    import torch
+    return torch.tensor(KIND if what == "kind" else KIND != SLASH if what == "no slash" else _aims(*what), device=device)
+
+
 def open_moves(f, lock: bool, aim: bool, xp, atan2=None):
     """(B, inputs) -> (B, 53): is this move open now. aim (D197): while he cannot turn (`stuck`, most of all the third of a second after a dash) a throw and a
     slash go where he faces, whatever the aim. Then only the aim nearest to where he faces is open: the one that says what will happen."""
-    k = KIND if xp is np else xp.as_tensor(KIND, device=f.device)
+    k = KIND if xp is np else _sent("kind", f.device)
     ok = xp.stack(open_kinds(f, lock), -1)[:, k]
     if not aim:
         return ok
@@ -170,7 +182,7 @@ def open_moves(f, lock: bool, aim: bool, xp, atan2=None):
     c = xp.where((c == 0) & (s == 0), xp.ones_like(c), c)
     x, y = _turn(f[:, 4], f[:, 5], c, s); face = (atan2 or xp.arctan2)(y, x)[:, None]; free = ~stuck(f)[:, None]
     for a, b in ((25, 33), (33, 51)):
-        ang = np.array([v for _, v in MOVES[a:b]], np.float32); ang = ang if xp is np else xp.as_tensor(ang, device=f.device)
+        ang = _aims(a, b) if xp is np else _sent((a, b), f.device)
         off = xp.abs((face - ang + np.pi) % (2 * np.pi) - np.pi); near = off.argmin(-1)[:, None] == (np.arange(b - a) if xp is np else xp.arange(b - a, device=f.device))
         ok[:, a:b] = ok[:, a:b] & (free | near)
     return ok
@@ -191,7 +203,7 @@ def block(logits, f, lock: bool = False, no_slash: bool = False, aim: bool = Fal
     n = _plain(f)
     ok = open_moves(f, lock, aim, torch) if n is None else torch.from_numpy(open_moves(n, lock, aim, np, _torch_atan2))
     if no_slash:
-        ok = ok & torch.as_tensor(KIND != SLASH, device=f.device)
+        ok = ok & _sent("no slash", f.device)
     return logits.masked_fill(~ok, -1e8)
 
 

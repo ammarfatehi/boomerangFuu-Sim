@@ -1,0 +1,163 @@
+"""The learning step as CUDA graphs: the card gets one recorded list of jobs instead of 600 single ones a step.
+
+Why (2026-12-28, RTX 3080): an update was 7,500 jobs of 2 microseconds, 80 ms of work for the card, and 460 ms because one Python thread hands them out one by one.
+What: the first time a step of some size comes it runs as always, the second time it is recorded, from then on replayed. The same mathematics on the same rows in the
+same order; Adam counts its steps on the card (capturable), so the last bits differ. What the recording cannot do (--goals, --rewind, --teach, a held direction, ...)
+and every other device goes the old way in train_ppo.ppo_update. ALLEN_GRAPHS=0 = the old way always.
+"""
+from __future__ import annotations
+
+import copy
+import os
+
+import torch
+import torch.nn as nn
+
+MOST = 8  # recordings of the actor's step: one for each number of LSTM sequences (whole 16s), a rare size beyond these runs unrecorded
+
+
+def wanted(device) -> bool:
+    return torch.device(device).type == "cuda" and os.environ.get("ALLEN_GRAPHS", "1") != "0"
+
+
+def set_lr(opt: torch.optim.Optimizer, lr: float) -> None:
+    for g in opt.param_groups:
+        if isinstance(g["lr"], torch.Tensor):
+            g["lr"].fill_(lr)  # a recording reads this very tensor
+        else:
+            g["lr"] = lr
+
+
+def _ready(opt: torch.optim.Optimizer) -> None:
+    """Adam that keeps its step count and learning rate on the card."""
+    for g in opt.param_groups:
+        dev = g["params"][0].device
+        g["capturable"], g["foreach"] = True, True
+        g["lr"] = torch.tensor(float(g["lr"]), dtype=torch.float32, device=dev)
+        for p in g["params"]:
+            if "step" in opt.state.get(p, {}):
+                opt.state[p]["step"] = torch.as_tensor(opt.state[p]["step"], dtype=torch.float32).to(dev).clone()
+
+
+class Steps:
+    """The two kinds of steps of an update, on buffers that never move."""
+
+    def __init__(self, policy, actor_opt, critic_opt, rnn, *, clip_coef: float, ent_coef: float, max_grad_norm: float, button_ent: float):
+        self.p, self.ao, self.co, self.rnn = policy, actor_opt, critic_opt, rnn
+        self.clip, self.ent, self.norm, self.button_ent = clip_coef, ent_coef, max_grad_norm, button_ent
+        self.fix: dict[str, torch.Tensor] = {}
+        self.done: dict = {}  # size -> (inputs, recording, outputs) or, seen once, None
+        self.pool = torch.cuda.graph_pool_handle()
+        for o in (actor_opt, critic_opt, *([rnn.head_opt] if rnn.coef else [])):
+            _ready(o)
+        rnn.aux = None  # see _actor
+        self.replay = copy.copy(rnn)  # the same code as ever, looking at the buffers here
+
+    @staticmethod
+    def fits(rnn) -> bool:
+        """Only once the replay reaches back as far as it ever will: before that its sizes change with every rollout."""
+        return len(rnn.past) == rnn.keep + 1 and rnn.full["x"] is not None and (not rnn.coef or rnn.truth is not None)
+
+    def _put(self, name: str, x: torch.Tensor) -> torch.Tensor:
+        """x into its buffer; a buffer that has to change its size takes the recordings with it."""
+        if name not in self.fix or self.fix[name].shape != x.shape or self.fix[name].dtype != x.dtype:
+            self.fix[name] = x.detach().clone()
+            self.done.clear()
+        else:
+            self.fix[name].copy_(x)
+        return self.fix[name]
+
+    @torch.no_grad()
+    def load(self, obs, priv, act, logp, now, adv, ret, temp) -> None:
+        """What this update learns from, (T, B, ...) each; temp may be None."""
+        flat = lambda x: x.reshape((-1,) + tuple(x.shape[2:]))
+        had = "temp" in self.fix
+        if had != (temp is not None):
+            self.fix.pop("temp", None), self.done.clear()
+        for k, v in dict(obs=obs, priv=priv, act=act, logp=logp, now=now, adv=adv, ret=ret, temp=temp).items():
+            if v is not None:
+                self._put(k, flat(v))
+        r, me, T = self.replay, self.rnn, self.rnn.T
+        r.obs = self.fix["obs"].reshape(obs.shape)
+        r.full = dict(me.full, x=self._put("x", me.full["x"]), state=self._put("state", me.full["state"]))
+        r.truth = None
+        if me.truth is not None:
+            r.old_obs = self._put("old_obs", me.old_obs)
+            r.past = [(self._put("old_x", me.past[-2][0]),), (None,)]
+            r.truth = [self._put(f"truth{i}", a) for i, a in enumerate(me.truth)]
+
+    def _run(self, kind: str, fn, given: dict[str, torch.Tensor]) -> torch.Tensor:
+        key = (kind,) + tuple((k, tuple(v.shape)) for k, v in given.items())
+        if key not in self.done:
+            if len(self.done) <= MOST:
+                self.done[key] = None  # the recording has to come second: the first time libraries and Adam still set themselves up
+            return fn(**given)
+        if self.done[key] is None:
+            fixed = {k: v.clone() for k, v in given.items()}
+            g = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(g, pool=self.pool):  # records, does not run
+                out = fn(**fixed)
+            for o in (self.ao, self.co, *([self.rnn.head_opt] if self.rnn.coef else [])):
+                o.zero_grad(set_to_none=True)  # those live in the recording's memory
+            self.done[key] = fixed, g, out
+        fixed, g, out = self.done[key]
+        for k, v in given.items():
+            fixed[k].copy_(v)
+        g.replay()
+        return out.clone()  # the next recording may use the same memory
+
+    def critic(self, rows: torch.Tensor, size: int) -> torch.Tensor:
+        """One step on these rows; fewer than `size` are filled up with rows that count nothing."""
+        n = rows.numel()
+        w = torch.ones(size, device=rows.device)
+        if n < size:
+            w[n:] = 0.0
+            rows = torch.cat([rows, rows.new_zeros(size - n)])
+        return self._run("critic", self._critic, dict(rows=rows, w=w / n))
+
+    def _critic(self, rows, w):
+        f = self.fix
+        val = self.p.get_value(f["obs"][rows], priv=f["priv"][rows])
+        loss = 0.5 * ((val - f["ret"][rows]) ** 2 * w).sum()
+        self.co.zero_grad(set_to_none=True)
+        loss.backward()
+        nn.utils.clip_grad_norm_(self.p.critic_parameters(), self.norm)
+        self.co.step()
+        return loss.detach()
+
+    def actor(self, cut: dict[str, torch.Tensor]) -> torch.Tensor:
+        """One step on a batch of `Replay.prepare` -> (policy loss, entropy, KL, share clipped, the questions of foresee.py ...)."""
+        return self._run("actor", self._actor, cut)
+
+    def _actor(self, **cut):
+        from allen_bot.policy import joint_logp_entropy
+        f, r = self.fix, self.replay
+        T, B = r.obs.shape[:2]
+        rows = (torch.arange(T, device=cut["seats"].device)[:, None] * B + cut["seats"][None]).reshape(-1)[cut["picks"]]
+        logits = r.logits(cut)
+        if "temp" in f:
+            logits = [lg / f["temp"][rows][:, None] for lg in logits]
+        logp, entropy = joint_logp_entropy([torch.distributions.Categorical(logits=lg) for lg in logits], f["act"][rows], None, self.button_ent)
+        ratio = (logp - f["logp"][rows]).exp()
+        with torch.no_grad():
+            moved = logp - f["now"][rows]
+            kl = ((moved.exp() - 1.0) - moved).mean()
+            clipped = ((ratio - 1.0).abs() > self.clip).float().mean()
+        adv = f["adv"][rows]
+        adv = (adv - adv.mean()) / (adv.std() + 1e-8)
+        pg = torch.max(-adv * ratio, -adv * torch.clamp(ratio, 1.0 - self.clip, 1.0 + self.clip)).mean()
+        ent = entropy.mean()
+        loss = pg - self.ent * ent
+        self.ao.zero_grad(set_to_none=True)
+        if r.aux is not None:
+            self.rnn.head_opt.zero_grad(set_to_none=True)
+            loss = loss + r.aux_loss()
+        loss.backward()
+        nn.utils.clip_grad_norm_(self.p.actor_parameters(), self.norm)
+        self.ao.step()
+        if r.aux is not None:
+            self.rnn.head_opt.step()
+        out = torch.stack([pg, ent, kl, clipped]).detach()
+        out = out if r.aux is None else torch.cat([out, r.aux.detach()])
+        r.aux = None  # it holds on to the backward pass, and a recording may not start while one is alive
+        return out

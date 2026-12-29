@@ -5,6 +5,8 @@ decision, what the enemy does and where things are up to half a second later. No
 """
 from __future__ import annotations
 
+import functools
+
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -103,13 +105,19 @@ AVERAGE_MORE = (0.57, 0.55, 0.65)
 FEW = 32
 
 
+@functools.lru_cache(maxsize=None)
+def _fixed(numbers: tuple, device) -> torch.Tensor:
+    """Sent to the card once: a recorded step (graphed.py) cannot fetch them."""
+    return torch.tensor(numbers, device=device)
+
+
 def loss(out: torch.Tensor, yes: torch.Tensor, ok: torch.Tensor, xy: torch.Tensor, oxy: torch.Tensor, yes2: torch.Tensor | None = None, ok2: torch.Tensor | None = None) -> torch.Tensor:
     """One number per question (N_YES + len(WHERE), + len(MORE) with the last two): about 1 = no better than the average answer, 0 = always right."""
     if yes2 is not None:
         m = N_YES + N_XY
         c = F.binary_cross_entropy_with_logits(out[:, m:], yes2, reduction="none") * ok2
         c = torch.stack([c[:, 0].sum(), c[:, 1].sum(), c[:, 2:].sum()]) / torch.stack([ok2[:, 0].sum(), ok2[:, 1].sum(), ok2[:, 2:].sum()]).clamp(min=FEW)
-        return torch.cat([loss(out[:, :m], yes, ok, xy, oxy), c / torch.tensor(AVERAGE_MORE, device=out.device)])
+        return torch.cat([loss(out[:, :m], yes, ok, xy, oxy), c / _fixed(tuple(AVERAGE_MORE), out.device)])
     b = (F.binary_cross_entropy_with_logits(out[:, :N_YES], yes, reduction="none") * ok).sum(0) / ok.sum(0).clamp(min=FEW)
     d = (((out[:, N_YES:] - xy) * oxy) ** 2).sum(0) / oxy.sum(0).clamp(min=FEW)
-    return torch.cat([b, d.reshape(-1, 2).sum(1)]) / torch.tensor(AVERAGE, device=out.device)
+    return torch.cat([b, d.reshape(-1, 2).sum(1)]) / _fixed(tuple(AVERAGE), out.device)
