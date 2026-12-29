@@ -526,6 +526,7 @@ def main() -> None:
     ap.add_argument("--pool-live", action="store_true", help="D66: PFSP weights from the live win rate vs each pool net")
     ap.add_argument("--pool-live-window", type=float, default=200.0)
     ap.add_argument("--pool-keep", type=float, nargs=2, default=None, metavar=("N", "SHARE"), help="D218: with --pool-live, the first N members of the pool keep SHARE of the time together")
+    ap.add_argument("--pool-keep-as", type=float, nargs="+", default=None, metavar="W", help="D222: and those N share it among themselves by these fixed weights, not by who beats us (N numbers)")
     ap.add_argument("--allow-unweighted-pool", action="store_true")
     ap.add_argument("--pool-weights", type=float, nargs="*", default=[],
                     help="Sampling weight per --pool-ckpts entry (PFSP, e.g. (1-p_win)^2)")
@@ -703,6 +704,8 @@ def main() -> None:
         raise SystemExit("--reverse with --opp-ramp: a saved moment does not hold the slowed enemy's last decisions; not supported")
     if args.pool_keep and not args.pool_live:
         raise SystemExit("--pool-keep goes with --pool-live")
+    if args.pool_keep_as and (not args.pool_keep or len(args.pool_keep_as) != int(args.pool_keep[0])):
+        raise SystemExit("--pool-keep-as wants --pool-keep N SHARE and N weights")
     if "self" in args.pool_ckpts and not (args.rollout_workers and args.workers > 1 and args.no_resume and not args.pool_live):
         raise SystemExit("pool member 'self' needs rollout workers and --no-resume (the saved versions are not in resume.pt), and no --pool-live")
     args.snapshot_max = max(args.snapshot_max, len(args.pool_ckpts))  # a full pool drops members and their weights
@@ -950,7 +953,7 @@ def main() -> None:
             pool.by_time, pool.ramp_start, pool.active = args.pool_by_time, args.opp_ramp, args.pool_active
             if args.pool_live:  # D66: init p_win from the measured weights (w = (1-p)^2), then update every game
                 init = [1.0 - min(1.0, max(0.0, w)) ** 0.5 for w in args.pool_weights] if args.pool_weights else None
-                pool.enable_live(init, window=args.pool_live_window, keep=args.pool_keep)
+                pool.enable_live(init, window=args.pool_live_window, keep=args.pool_keep, keep_as=args.pool_keep_as)
                 print(f"pool: LIVE PFSP on, init p_win {[round(p, 2) for p in pool.p_win]}", flush=True)
             else:
                 assert args.pool_weights or args.allow_unweighted_pool, \
@@ -961,7 +964,7 @@ def main() -> None:
             assert args.pool_ckpts, "--workers > 1 needs --pool-ckpts (workers rebuild the pool from checkpoints)"
             env.set_pool(pool, {"ckpts": list(args.pool_ckpts), "weights": list(args.pool_weights) or None,
                                 "by_time": args.pool_by_time, "active": args.pool_active, "ramp": args.opp_ramp, "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
-                                "window": args.pool_live_window, "keep": args.pool_keep, "prob": args.snapshot_prob,
+                                "window": args.pool_live_window, "keep": args.pool_keep, "keep_as": args.pool_keep_as, "prob": args.snapshot_prob,
                                 "max_size": args.snapshot_max, "tmpl_ckpt": args.init, "self_sd": _weights(policy) if "self" in args.pool_ckpts else None})
         else:
             env.pool, env.snapshot_prob = pool, args.snapshot_prob
