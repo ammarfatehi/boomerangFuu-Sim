@@ -3759,3 +3759,23 @@ Tools: `speedtest.py` (time, hash, prof, record, learn, whole), `examtest.py`.
 ## D207 (2026-12-28): the speed work is merged (Allen: "merge speed change. we want to make it fast.")
 Merge 5d18b21. Folder `bfu-f1` on both computers has it with the fast simulator; new runs start there. Checked after the merge: K2 rollouts equal to the old code (Mac 24,576 decisions, PC 16,384), tests fastpath, choices, goals, menu, lstm, foresee, dashahead, midstart, routes all pass on the Mac, fastpath on the PC.
 `pcsync.sh` and `macsync.sh` now say whether the fast paths are on, and so does every run's `manifest.txt`: without the new simulator a run falls back to slow numpy without a word.
+
+## D199, all three seeds (2026-12-28): loss practice is out
+| exam mean | seed 4 | seed 5 | seed 6 | mean |
+|---|---|---|---|---|
+| K2, first rounds / new rounds | .665 / .665 | .709 / .684 | .724 / .664 | .699 / .671 |
+| LP, first rounds / new rounds | .633 / not scored | .695 / .694 | .667 / .669 | .665 / - |
+Bar (+.02 and ahead in 2 of 3) missed: -.034, behind in 3 of 3 on the first rounds; on the new ones +.010 and +.005 (seeds 5, 6). No gain in any reading.
+
+### D206, seed 5: +.15 against Self-play A, -.11 against Chiraag, the mean stands still
+960 rounds a bot, first rounds: PC_s5 (without PA, PK) .86 .70 .52 = .694; **PU_s5 (with) .83 .59 .67 = .695.** The best score against Self-play A so far; a second set of rounds and seed 6 are running.
+`dashcost.py`, 100 s each, moments with him unarmed, 3 to 7 away; round won:
+| against | PC_s5 own play / properly | PU_s5 own play / properly | dashes in, PC / PU |
+|---|---|---|---|
+| PA | 32% / 54% | **57%** / 54% | 100% / 85% |
+| PK | 30% / 52% | **67%** / 67% | 100% / 80% |
+| Self-play A | 66% / 77% | 71% / 79% | 94% / 84% |
+| Chiraag | **81%** / 47% | **41%** / 38% | 95% / 76% |
+(n 47 to 139 a cell, +- .08 to .14.)
+- It learned the point against the two (bar 2: +.25 and +.37; dashing 80 to 85%, just short of "under 80%").
+- **Against Chiraag dashing in is right,** and PU does it less and worse. So "properly" is no rule for all, as D157 found for the crash: which one is right depends on the enemy. ANALYSIS, medium: he became more careful against everyone; what is missing is telling them apart (the LSTM could), and practice enemies that punish waiting.
