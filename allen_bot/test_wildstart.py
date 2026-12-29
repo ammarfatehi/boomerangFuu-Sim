@@ -58,6 +58,7 @@ def test_random_pay_has_no_trick_in_it():
             seen.setdefault(k, set()).add(np.sign(v))
         for x in temper(s).split():
             assert all(np.sign(b[k] if k != "walk" else base["walk"]) == v for k, v in LEAN.get(x, {}).items())
+    assert seen.pop("miss") == {-1} and "miss" not in draw(25)[1] and "miss" in draw(26)[1]
     assert all({-1, 1} <= seen[k] for k in (*EVENTS, "walk"))  # some bots like it, others don't
 
 
@@ -71,6 +72,9 @@ def test_events_against_the_state_of_the_game():
         if t % 8 == 0: m[:, 0] = rng.choice([16, 17, 25, 33, 51, 51, 52, *range(16)], n)
         env.step(m.copy())
     o = np.stack(got.pop("obs")); g = {k: np.stack(v) for k, v in got.items()}
+    cut = o[:, :, 0, 10] > 0.5; done = cut[:-1] & ~cut[1:]; x = g["miss"][1:]
+    assert not (x & ~done).any() and 0.05 < x.sum() / done.sum() <= 1, (x.sum(), done.sum())
+    assert not (x & (o[:-1, :, 1, 11] > 0.5)).any()  # he was stunned while it lasted: that one hit
     assert set(g) == {*RATES, *ONCE} and all(0 < v.mean() < 1 for k, v in g.items() if k != "time"), {k: v.mean() for k, v in g.items()}
     assert (g["empty"] == (o[:, :, 0, 6] < 0.5)).all() and (g["still"] == (np.hypot(o[:, :, 0, 2], o[:, :, 0, 3]) * P_VEL < 1)).all()
     atk = o[:, :, 1, 9:11] > 0.5; ends = (atk[:-1] & ~atk[1:]).any(-1); w = g["whiff"][1:]
@@ -104,6 +108,17 @@ def test_a_price_on_dashes_has_no_cap():
     env._bias_pay = pay; m = np.zeros((n, 4), np.int64)
     for t in range(300): m[:, 0] = 17 + t // 40 % 8; env.step(m.copy())
     assert worst[0] < -0.35
+
+
+def test_a_kill_or_a_parry_is_no_miss():
+    from allen_bot.events import Events
+    from allen_bot.physics import ArenaWalls
+    def slash(hit_at=None, stun_at=None):
+        ev = Events(1, np.array([[20, 20]]), np.zeros((1, 2)), [ArenaWalls.from_map_info({"solid_walls": []})]); out = 0
+        for t in range(12):
+            o = np.zeros((1, 2, 269), np.float32); o[0, 0, 10] = 3 <= t < 8; o[0, 1, 11] = t == stun_at; out += int(ev.look(o, np.zeros(1, int), (), np.array([t == hit_at]))["miss"][0])
+        return out
+    assert (slash(), slash(hit_at=5), slash(stun_at=4), slash(hit_at=1)) == (1, 0, 0, 1)
 
 
 def test_the_random_pay_fades_out():

@@ -16,6 +16,7 @@ KILL, DEATH, CAP, WALK = (.3, 1.5), (0.0, 1.0), .4, .1  # a kill always pays and
 LEAN = {"patient": {"dash": -1, "whiff": 1, "time": 1, "walk": -1}, "pushy": {"dash": 1, "near": 1, "time": -1, "walk": 1}, "wall": {"wall": 1, "hide": 1}, "open": {"wall": -1, "centre": 1},
         "thrower": {"throw": 1, "charge": 1, "slash": -1}, "fencer": {"slash": 1, "throw": -1, "empty": -1}}
 DECK = ("patient wall", "pushy thrower", "patient fencer", "open thrower", "pushy open", "wall fencer", "patient thrower", "pushy wall", "open fencer", "patient open", "wall thrower", "pushy fencer")
+MISS, SINCE = (.05, .3), 26  # from this seed on every bot also pays for a slash that hits nothing (Allen: "do we have one for like penalizing a bot that misses slashes?")
 FREE, EXTRA = 5, 2  # events of a free bot; of one with a temperament, on top of it
 
 
@@ -31,6 +32,8 @@ def draw(seed: int) -> tuple[dict, dict]:
     for k in r.choice(left, FREE if t == "free" else EXTRA, replace=False):
         sign[str(k)] = int(r.choice((-1, 1)))
     b = {k: round(float(r.uniform(*(COST.get(k, EVENTS[k]) if v < 0 else EVENTS[k]))) * v, 3) for k, v in sign.items()}
+    if seed >= SINCE:
+        b["miss"] = -round(float(r.uniform(*MISS)), 3)
     return base, {**b, "cap": round(CAP * base["kill"], 3), "fade": 1}
 
 

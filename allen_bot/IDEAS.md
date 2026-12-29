@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-29T06:08
+Read up to: 2026-12-29T06:13
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -105,3 +105,4 @@ Read up to: 2026-12-29T06:08
 | 92 | "let's also think of more possible reward vectors" (for the random pay) | running | D210 | nine more events beside wall and miss, dealt in `randpay.py` |
 | 93 | "start from the same bot I have right now, like my same best bot, and just change the rewards for it" [...] "its only goal is to have a higher win rate against the frozen version of my bot and exploit it. So an exploiter network with randomized rewards" | running | D210 | RW bots: all from K2_s5, against the frozen K2_s5, random pay that fades until only winning counts |
 | 94 | "let's go up to 2 million, but then if the bot ends up more than like 60% win rate, then we should just use it [...] find a bunch of random different combinations of rewards and penalties [...] kill it early so that if it drops below like 40% win rate [...] clearly going down" | running | D210 | sweep RW_2, 4, 6 to 25 (`rwq.sh`, `earlystop.py`, `rwscore.py`); bots that pay for dashes get up to 6M, they fall before they climb |
+| 95 | "do we have one for like penalizing a bot that misses slashes?" | running | D210 | event `miss`; RW_26 to 33 all pay for it, after the sweep |

@@ -49,7 +49,7 @@ SLASH_CD_S = 0.66
 # back_kill (D157): per kill by our own disc on its way back to us; stun (D208): each time the enemy gets stunned, by whatever
 BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", "stun", *RATES, *ONCE, "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
-MOVES_THAT_COST = ("dash", "slash", "throw", "charge", "recall")  # a price on what a bot does itself has no cap: it can always do without
+MOVES_THAT_COST = ("dash", "slash", "throw", "charge", "recall", "miss")  # a price on what a bot does itself has no cap: it can always do without
 
 
 def decode_actions(a: np.ndarray) -> np.ndarray:
@@ -611,7 +611,7 @@ class AllenVecEnv:
                     add(k, ok * DT * on)
         if self.events is not None:  # D210
             ok = alive_now[:, 0] & alive2[:, 0] & alive2[:, 1] & ~fin
-            for k, x in self.events.look(obs2, self.get_arena_indices(), b).items():
+            for k, x in self.events.look(obs2, self.get_arena_indices(), b, (stats[:, 0, 0] > 0) | (stats[:, 0, 8] > 0)).items():
                 if k in b:
                     add(k, (ok & x)[:, None] * (DT if k in RATES else 1.0))
         new = fin if self.wild is None else fin | (self.wild.left > 0)  # a new round, or random play before the handover: nothing has been paid yet

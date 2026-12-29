@@ -3908,3 +3908,5 @@ RR_1 and RR_3 of the old random pay finish; the other six are replaced by the bo
 - `earlystop.py`, win rate of the last 400 rounds: stops below 40% if it lost 8 points in half a million, or from 1.2M on gained less than 3; also with under 150 rounds by 1M (stands off).
 - **Bots that pay for their dashes are looked at differently:** they fall first (RW_1: 4% at 0.4M, 17% at 1M, 24% at 2M, 33% at 3M). They get up to 6M and stop below 40% only if a whole million brought less than 5 points; done at 65%. The plain rule would have ended RW_1 at 1.4M.
 - Checked on the curves of the first five runs before use. 22 new bots: seeds 2, 4, 6 to 25, eight of them with a price on dashes.
+
+**D210, missed slashes** (Allen: "do we have one for like penalizing a bot that misses slashes?" We had only a price on every slash.) New event `miss`: my slash ended without a kill, a stun of the enemy or a parry. K2_s5 in 12 minutes each: Mick 2 of 9 slashes, Juker 3 of 78, aimbot 44 of 164. RW_26 to 33 all pay .05 to .3 for it, without a cap; seeds up to 25 are unchanged. Folder `bfu-rx` on the Mac, after the sweep.
