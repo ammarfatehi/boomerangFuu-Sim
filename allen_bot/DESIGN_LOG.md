@@ -3833,3 +3833,25 @@ ANALYSIS, medium: it is also a reason why plain self-play would not find the rec
 - Self-play A +.11 to +.23 in all three, the other two together -.02, -.07, -.105. **Bar (no more than .01 down) missed in 3 of 3;** the mean is +.012 over the three and -.033 on the only seed whose start PA and PK had never met.
 - More time does not cure it: against Chiraag .59 -> .51 after 4.5M more.
 - So no full run with PA and PK. What they showed stays true: practice against an enemy that does something new moves the score against such enemies a lot in 4.5M. It needs many different ones, not two of a kind: D208.
+
+## D209 (2026-12-28): how to tell two playstyles apart (Allen: KL divergence, "or is it better to just like play it against, you know, some control bots" and count what it does?)
+**Counting against control bots. KL over all moves is misleading, over the kinds of move it is a fair second check.** `playstyle.py`, eight nets, controls Mick, Juker, aimbot and TH_s4, two seeds of 400 s each, 12,800 shared situations for the KL (as Jensen-Shannon, in bits: symmetric and never infinite).
+| | throws a min | recalls | dashes | slashes | kills by thrown / returning disc / slash | win |
+|---|---|---|---|---|---|---|
+| K2_s4 | 14 | 4 | 32 | 11 | 31 / 12 / 57% | 80% |
+| K2_s6 (same recipe) | 14 | 5 | 32 | 9 | 29 / 7 / 64% | 77% |
+| PA (hand-paid thrower) | 26 | 31 | 20 | 0 | 69 / 27 / 4% | 67% |
+| PK (hand-paid thrower) | 19 | 0 | 26 | 0 | 65 / 24 / 11% | 56% |
+
+| distance from K2_s4 to | K2_s6 | K2_s5 | PA | PK |
+|---|---|---|---|---|
+| profile (1 = the same bot played twice) | 1.3 | 4.2 | **10.5** | **6.9** |
+| JS, all 53 moves | .392 | .390 | **.386** | .565 |
+| JS, 7 kinds of move | .060 | .098 | .171 | .168 |
+- **JS over all moves calls PA no further from K2_s4 than its own twin.** It counts walking 22 degrees more to the left as a new choice, and there are 16 ways to walk. By kind of move it agrees with the profile (rank correlation .82, all moves .61).
+- The profile also says WHAT differs, and sees what only shows over a whole round (how the kills come about).
+- Limits: the profile only sees what these four controls bring out; kills against TH_s4 are few, so the 7 to 12% of returning discs of K2 rest on small numbers. JS is per decision and blind to timing.
+- 4.5M more, with random starts, without, or with PA and PK (WS_s6, PC_s6, PU_s6), leaves the style where it was: 1.7 to 2.0 from K2_s6.
+
+**Rule for the league** (Allen: "similar win rate [...] but [...] a completely different playstyle, that's a useful data point that we want to save into our league"). A bot joins when it is strong enough AND **5 or more in profile distance from every bot already in it** (same recipe, other seed: 1.1 to 5.1; PA and PK to our nets: 5.4 to 10.9). This replaces the "15 points in some way to kill" of D208 for RR_1 to RR_8; set before any of them was looked at. Strength stays: 45% against our nets.
+The field is not among the controls: these numbers pick practice bots.

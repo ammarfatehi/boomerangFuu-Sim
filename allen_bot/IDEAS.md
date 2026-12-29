@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-29T03:55
+Read up to: 2026-12-29T05:02
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -99,3 +99,5 @@ Read up to: 2026-12-29T03:55
 | 86 | "I'm like hoping to get this killing extra reward for like this boomerang kill on a stunned enemy as an emergent behavior. I don't want to reward directly for it ... that's like we're hard coding. I'd rather explore and discover these behaviors" | running | D208 | applies to our bot and to the practice bots (PA, PK had such a pay). Candidates: rounds that start in random situations (discs in the air, both close, one stunned) with the plain reward; practice bots with randomly drawn rewards (RPG, arXiv 2103.04564); practice against his own fresh copies on those starts |
 | 87 | "lets do both random starts and random rewards": random starts (practice rounds begin with boomerangs in the air or on the ground, near or far, sometimes someone stunned; normal pay) | running | D208 | built; WS_s4, s5, s6 against PC_s4, s5, s6 of D206, bars in the log |
 | 88 | "lets do both random starts and random rewards": random rewards (each practice bot rolls random pay over simple events, no combinations; keep those that win and kill differently; then as opponents AND as starting points with the normal pay) | running | D208 | built; RR_1 to RR_8 training, then sort them, then both uses |
+| 89 | "even if a bot has similar win rates, they might not have the same playstyle, and I want to know how to evaluate the playstyle distribution": KL divergence, or play it against control bots and count how much it throws, recalls, slashes, dashes | running | D209 | `playstyle.py`: both on nine of our nets; then used to sort the random-pay bots of row 88 |
+| 90 | "if an agent still has a similar win rate to another bot, but has a completely different playstyle, that's a useful data point that we want to save into our league of bots and train against so that we can be robust against this playstyle" | running | D209 | the rule for who joins the league: as strong as those in it and far from every one of them in `playstyle.py`; first used on RR_1 to RR_8 (row 88) |
