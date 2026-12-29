@@ -4164,6 +4164,6 @@ The practice bots put the league nets in the same order as the exam does, so the
 15 bots against main0, 3929 rounds counted (`tendency look` and `wins`; laptop `~/src/bfu-mix/out/{look1,twins1}.txt`).
 - **Ten kinds, not fifteen:** four groups of two or three bots, six alone. 344 of 1263 tendencies differ between the bots by more than luck, five axes hold 80% of that.
 - **Nothing goes with winning by more than luck** among 15 bots: the best is +.53, and the best of 344 would reach .79 by luck in one of twenty tries. So no pay may be drawn from this table; it is for telling bots apart.
-- **The usual win:** both dash, clash, both are stunned, and the disc does it: thrown right after, or already out and called back so that it comes off a wall. Of the twelve commonest strings in the wins that the table does not explain, eleven hold a dash or a throw and nine a clash.
+- **The usual win:** both dash, clash, both are stunned, and the disc does it: thrown right after, or already out and called back so that it comes off a wall. Of the twelve commonest strings in the wins that the table does not explain, eleven hold a dash or a throw and eight a clash.
 - **Not covered by the table yet: a lever pulled in the last 1.5 s before the kill**, 7% of those wins against 3% (z 4.0), spread over 15 bots, most in RW_36. Whether the moving part kills or only opens the way is not known.
 - For our net this says where main0 lost: after a clash. That is what the league teaches, and slash duels are not in it (Ammar).
