@@ -16,6 +16,10 @@ CASES = {
     "pool, walking pay": (EVENT, dict(seat_flip=.5, round_end_delay_s=1.45, pool=("mickbot", "juker", "aimbot:1.0", "aimbot:1.0:recall", "aimbot:0.3")), dict(W, w_nav=.1)),
     "mid-round starts": (EVENT, dict(seat_flip=.5, mid_starts=.5, pool=("mickbot", "aimbot:1.0", "aimbot:1.0:recall")), W),
     "wild starts": (EVENT, dict(seat_flip=.5, wild_starts=.6, pool=("mickbot", "aimbot:0.6")), W),
+    "older inputs": (EVENT, dict(seat_flip=.5, true_inputs=False, pool=("mickbot", "aimbot:1.0")), W),
+    "no menu, no recall": (EVENT, dict(true_inputs=False, menu=False, recall_feats=False, opp_mix=(1, 0, 0)), W),
+    "switched button": (EVENT, dict(menu=False, throw_toggle=True, true_inputs=False, pool=("mickbot", "aimbot:1.0")), W),
+    "dash ahead": (EVENT, dict(seat_flip=.5, dash_ahead=True, pool=("mickbot", "aimbot:1.0")), W),
     "goals": (EVENT, dict(seat_flip=.5, goals=True, pool=("juker", "aimbot:1.0")), W),
 }
 
@@ -31,6 +35,7 @@ def make(monkeypatch, fast: bool, seed: int, kw: dict, weights: dict, n: int):
     from allen_bot.env import AllenVecEnv
     from allen_bot.reward import RewardCfg
     monkeypatch.setenv("ALLEN_FAST_TICK", str(int(fast)))
+    monkeypatch.setenv("ALLEN_FAST_INPUTS", str(int(fast)))
     kw = {**BASE, **kw}
     pool = kw.pop("pool", None)
     env = AllenVecEnv(num_envs=n, seed=seed, reward_cfg=RewardCfg(**weights), **kw)
@@ -54,6 +59,7 @@ def test_the_same_bits(monkeypatch, name):
     from allen_bot.menu import MOVES, N_MOVES
     arenas, kw, weights = CASES[name]
     monkeypatch.setenv("ALLEN_ARENAS", arenas)
+    menu = kw.get("menu", True)
     n, hits = 24, [i for i, m in enumerate(MOVES) if m[0] == "slash"]
     a, b = (make(monkeypatch, f, 7, kw, weights, n) for f in (False, True))
     rng = np.random.default_rng(3)
@@ -63,11 +69,14 @@ def test_the_same_bits(monkeypatch, name):
         if t % 100 == 50:
             a.shaping_scale = b.shaping_scale = 1.0 - t / 500
         new = rng.random(len(act)) < .35
-        act[new, 0], act[new, 1] = rng.integers(0, N_MOVES, int(new.sum())), rng.integers(0, 5 if kw.get("goals") else 2, int(new.sum()))
-        act[rng.random(len(act)) < .15, 0] = N_MOVES - 1
+        act[new, 0], act[new, 1] = rng.integers(0, N_MOVES if menu else 9, int(new.sum())), rng.integers(0, 5 if kw.get("goals") else 2, int(new.sum()))
+        if menu:
+            act[rng.random(len(act)) < .15, 0] = N_MOVES - 1
+        else:
+            act[new, 2], act[new, 3] = rng.random(int(new.sum())) < .1, rng.random(int(new.sum())) < .2
         e = a.obs[:, :a.L, 14:16] * a.arena_wh[a.get_arena_indices()][:, None]
         near = (np.linalg.norm(e, axis=-1) < 5).reshape(-1) & (rng.random(len(act)) < .3)
-        act[near, 0] = rng.choice(hits, int(near.sum()))
+        act[near, 0 if menu else 3] = rng.choice(hits, int(near.sum())) if menu else 1
         for k, (x, y) in enumerate(zip(a.step(act.copy()), b.step(act.copy()))):
             same(x, y, ("inputs", "reward", "terminal", "truncated", "mask")[k], t)
             if k == 1:
@@ -83,6 +92,35 @@ def test_the_same_bits(monkeypatch, name):
         seen["died"] += int(a.died.sum())
     print(name, seen)
     assert seen["over"] > (15 if a.active_players == 2 else 2) and seen["paid"] > 1000 and seen["died"] > 5
+
+
+@pytest.mark.parametrize("flip", (0, .5))
+def test_who_watches_sees_every_tick(monkeypatch, flip):
+    """A tool's own object around the simulator, or its own function in place of _tick: the ticks go through it, and play stays the same."""
+    monkeypatch.setenv("ALLEN_ARENAS", EVENT)
+    a, b, c, d = (make(monkeypatch, f, 7, dict(seat_flip=flip, opp_mix=(1, 0, 0)), W, 8) for f in (False, True, True, True))
+
+    class Around:
+        def __init__(self, x): self.x, self.n = x, 0
+        def __getattr__(self, k): return getattr(self.x, k)
+        def step(self, *z):
+            self.n += 1
+            return self.x.step(*z)
+
+    b.vec = Around(b.vec)
+    seen, tick = [], c._tick
+    c._tick = lambda *z: (seen.append(1), tick(*z))[1]
+    if flip:
+        d.vec._vec = Around(d.vec._vec)
+    rng = np.random.default_rng(3)
+    for t in range(60):
+        act = np.zeros((8, 4), np.int64)
+        act[:, 0] = rng.integers(0, 53, 8)
+        outs = [e.step(act.copy()) for e in (a, b, c, d)]
+        for o in outs[1:]:
+            for k, (x, y) in enumerate(zip(outs[0], o)):
+                same(x, y, str(k), t)
+    assert b.vec.n == len(seen) == 120 and (not flip or d.vec._vec.n == 120)
 
 
 def test_the_aimbots_pictures(monkeypatch):

@@ -44,6 +44,8 @@ class Fast:
     def transform(self, fe, obs, wh, alive, ai, centers, side, recall, held) -> np.ndarray:
         """What FeatureExtractor.transform returns and leaves behind."""
         c, M = np.ascontiguousarray, fe.M
+        if fe.fix is None:  # as in FeatureExtractor.transform: without the corrected inputs the tracker is updated on its own
+            recall = held = None
         if (recall is not None) != self.with_rec:
             raise ValueError("fastinputs: attached with a RecallTracker, called without it (or the other way round)")
         alive = np.ones(M, bool) if alive is None else c(alive, bool)

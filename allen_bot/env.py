@@ -819,7 +819,7 @@ class AllenVecEnv:
         held = np.zeros(N, dtype=bool)  # D86: new round, waiting for the next decision to start
         mid_died, mid_parry, mid_kill = np.zeros(N, dtype=bool), np.zeros(N, dtype=bool), np.zeros(N, dtype=bool)
         fin_infos: list[tuple[int, dict]] = []  # D86: their return is filled in once this decision's reward is known
-        tick, now = self.fast_tick, dict(ended=ended, died=died, gone=gone, sparse_r=sparse_r, end_obs=end_obs, mid_died=mid_died, mid_parry=mid_parry, mid_kill=mid_kill)
+        tick, now = self.fast_tick if self.fast_tick is not None and self.fast_tick.free(self) else None, dict(ended=ended, died=died, gone=gone, sparse_r=sparse_r, end_obs=end_obs, mid_died=mid_died, mid_parry=mid_parry, mid_kill=mid_kill)
         for k in range(self.frame_skip if tick is not None else 0):  # all of the loop below in Rust (fasttick.py)
             if ended.any():
                 held = ended.copy()

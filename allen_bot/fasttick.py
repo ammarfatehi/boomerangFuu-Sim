@@ -33,8 +33,9 @@ def make(env):
     """-> the fast ticks of this AllenVecEnv, or None if it is set up in a way they don't know."""
     if env.obs_version != 2 or env.raw277 is None or env.bias or env.bait_whiff or env.bait_punish or type(env.cfg) is not RewardCfg or not available():
         return None
+    from allen_bot.seatflip import SeatFlip
     from bfu_sim._sim_core import VecSimCore
-    sim = getattr(env.vec, "_vec", env.vec)
+    sim = env.vec._vec if type(env.vec) is SeatFlip else env.vec
     return FastTick(env, sim) if isinstance(sim, VecSimCore) else None
 
 
@@ -42,10 +43,14 @@ class FastTick:
     def __init__(self, env, sim) -> None:
         from bfu_sim._sim_core import AllenTick
         c = np.ascontiguousarray
-        self.sim, self.cfg = sim, dict(vars(env.cfg), vuln_death=env.vuln_death)
+        self.sim, self.vec, self.cfg = sim, env.vec, dict(vars(env.cfg), vuln_death=env.vuln_death)
         self.core = AllenTick(env.L, env.active_players, env.seat_flip.tolist(), self.cfg, c(env.arena_wh, np.float32), c(env.priv.arena_meta, np.float32),
                               env.aimbot_skills.tolist(), c(RAY_DIRS, np.float64))
         self.all = np.ones((env.N, 6), bool)
+
+    def free(self, env) -> bool:
+        """Does nobody watch the ticks? Tools and tests put their own object around the simulator or their own function in place of _tick, and have to see every tick."""
+        return env.vec is self.vec and (self.vec is self.sim or self.vec._vec is self.sim) and "_tick" not in vars(env)
 
     def tick(self, env, now: dict, acts, bots, look) -> tuple[list[int], list[int]]:
         """look (N, 6): whose rays somebody needs before the decision is over (None: all, at its end). -> (matches whose round is over, who won each)"""
