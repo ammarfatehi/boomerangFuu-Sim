@@ -3900,3 +3900,5 @@ RR_1 and RR_3 of the old random pay finish; the other six are replaced by the bo
 - More random starts alone do not cure it: 100% of the rounds instead of none give 1.2 instead of 0.5 rounds a minute.
 - **Change:** a dash that costs, costs .1 to .3, and prices on own moves have no cap. It still fades out by 70%, so the style has to win on its own at the end.
 - Go for the other four only if RW_1 (dash costs) and RW_3 (pushy, dash pays, random starts in 80%) fight at 1M: 3 rounds a minute or more against the frozen net.
+
+**D210, go at 1M** (rounds against the frozen K2_s5, 40 minutes of play, bar 3 a minute): RW_1 5.4 a minute, wins 8% (216 rounds), dashes 1 a minute and slashes 8, but keeps 16 away: it runs, it does not lie in wait yet. RW_3 3.6 a minute, wins 69% (144 rounds), throws 29 to 47 times a minute (K2 0). RW_5 (random starts 35%), 7, 4 and 2 (80%) started; no change to the pay.
