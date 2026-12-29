@@ -2,14 +2,19 @@
 
 Each arena is rasterized to a CELL-unit grid. A cell is walkable if its centre is on the floor, not inside a lethal
 hazard, and at least PLAYER_R away from every solid wall. All-pairs 8-connected shortest paths (in metres) are
-precomputed once per arena with scipy and cached to `runs/nav_cache.npz`.
+precomputed once per set of arenas with scipy and kept in `~/.cache/allen_bot/nav_*.npz` (or $ALLEN_CACHE).
 
     nav = NavTable.load_or_build(arena_infos)
     d = nav.path_dist(arena_idx, p_xy, q_xy)   # (M,) metres, np.inf if unreachable
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+import os
+import tempfile
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -154,18 +159,25 @@ class NavTable:
         return cls(grids, np.asarray(origins, dtype=np.float32), dists)
 
     @classmethod
-    def load_or_build(cls, arena_infos: list[dict[str, Any]], path: str | Path = "runs/nav_cache.npz") -> "NavTable":
-        path = Path(path)
-        ids = [mi.get("arena_id", str(i)) for i, mi in enumerate(arena_infos)]
-        if path.exists():
-            z = np.load(path, allow_pickle=True)
-            if list(z["ids"]) == ids:
-                n = len(ids)
+    def load_or_build(cls, arena_infos: list[dict[str, Any]], path: str | Path | None = None) -> "NavTable":
+        """The name of the file holds all it depends on (every wall of the arenas and this code), so runs with other maps do not write over each other, and a changed map is a new file. It is there whole or not at
+        all: one file for everybody, written in place, broke RW_64's start (a worker read what another was still writing)."""
+        h = hashlib.sha1(json.dumps(arena_infos, sort_keys=True, default=lambda x: np.asarray(x).tolist()).encode()); h.update(Path(__file__).read_bytes())
+        path = Path(path) if path else Path(os.environ.get("ALLEN_CACHE") or Path.home() / ".cache/allen_bot") / f"nav_{h.hexdigest()}.npz"
+        n = len(arena_infos)
+        try:
+            with np.load(path) as z:
                 return cls([z[f"g{i}"] for i in range(n)], z["origins"], [z[f"d{i}"] for i in range(n)])
+        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
+            pass
         t = cls.build(arena_infos)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(path, ids=np.asarray(ids, dtype=object), origins=t.origins,
-                            **{f"g{i}": g for i, g in enumerate(t.grids)}, **{f"d{i}": d for i, d in enumerate(t.dists)})
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as f:
+                np.savez_compressed(f, origins=t.origins, **{f"g{i}": g for i, g in enumerate(t.grids)}, **{f"d{i}": d for i, d in enumerate(t.dists)})
+            os.replace(f.name, path)
+        except OSError:
+            pass
         return t
 
     def _cell(self, a: int, xy: np.ndarray) -> np.ndarray:
