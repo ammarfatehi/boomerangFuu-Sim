@@ -17,7 +17,7 @@ source ~/.venvs/bfu/bin/activate; PYTHONPATH=. python -W ignore -c "
 from bfu_sim import _sim_core as s
 from allen_bot import mick_pool as m
 print('Rust Mick and Juker usable:', s.AllenMick.source_sha256() == m._source_sha256())
-from allen_bot import fastpath; print('fast paths:', fastpath.available())"
+from allen_bot import fastnet, fastpath; print('fast paths:', fastpath.available(), 'fast nets:', fastnet.available())"
 echo "$2 = $(cat allen_bot/COMMIT)"
 I
 W=/mnt/$(echo "$T" | sed 's/^\(.\):/\L\1/'); MSYS_NO_PATHCONV=1 wsl.exe -- bash "$W/in.sh" "$W" "$d" "${2:-}" | tr -d '\0'

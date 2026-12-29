@@ -28,7 +28,7 @@ final_gate() {  # the finished net against the real match, always (D126); here i
 }
 if [ "${GATE_ONLY:-0}" = 1 ]; then : "${PREFLIGHT:=stop}"; final_gate; exit 0; fi
 { echo "commit $(cat allen_bot/COMMIT 2>/dev/null || git rev-parse --short HEAD) dirty=$(git status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')"
-  echo "host $(hostname) $(uname -sm)"; echo "arenas $ALLEN_ARENAS"; echo "pool $POOL $POOLW"; echo "fast paths $(python -W ignore -c 'from allen_bot import fastpath; print(fastpath.available())' 2>&1 | tail -1)"; date; } > "$D/manifest.txt"
+  echo "host $(hostname) $(uname -sm)"; echo "arenas $ALLEN_ARENAS"; echo "pool $POOL $POOLW"; echo "fast paths $(python -W ignore -c 'from allen_bot import fastnet, fastpath; print(fastpath.available(), "nets", fastnet.available())' 2>&1 | tail -1)"; date; } > "$D/manifest.txt"
 rm -f "$D/STOPPED.txt" "$D/preflight.txt"
 # shellcheck disable=SC2206
 ARGS=(--total "$TOTAL" --out "$D" --no-resume ${INIT:+--init $INIT} --path-feats \
