@@ -6,7 +6,7 @@ set -u -o pipefail; cd "$(dirname "$0")/.."; mkdir -p out/loop runs/xs nets/avg;
 ENVV="ALLEN_ARENAS=rooms,maze,enclosed,square,temple,pinball ALLEN_BIAS_DIR=1 OMP_NUM_THREADS=1 RAYON_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 ALLEN_RUST_BOTS=1"
 LL="env $ENVV nice -n 5 python -W ignore -m allen_bot.leagueloop"
 finished() { # NAME=NET.pt of the bots with these seeds that ended by themselves or were stopped as good
-  for s in $1; do d=runs/xs/RW_$s; f=$d/final.pt
+  for s in $1; do d=runs/xs/RW_$s; [ -f ${d}b/final.pt ] || grep -q ^GOOD ${d}b/STOPPED.txt 2>/dev/null && d=${d}b; f=$d/final.pt  # b: the second leg (D221)
     [ -f $f ] || { grep -q ^GOOD $d/STOPPED.txt 2>/dev/null && f=$(ls $d/ckpt_*M.pt | sort -t_ -k3 -V | tail -1) || continue; }; echo "RW_$s=$f"; done; }
 for r in $(seq $1 $2); do a=$((26 + 30 * (r - 1))); seeds=$(seq -s ' ' $a $((a + 29)) | sed 's/ $//'); MAIN=$($LL main) || exit 1; echo "$(date +%H:%M) ROUND $r against $MAIN"
   if [ $r -gt 1 ]; then for k in 1 2 3; do SEEDS="$seeds" bash allen_bot/rwq.sh $MAIN > out/loop/sweep${r}_$k.txt 2>&1 & done; wait; fi
