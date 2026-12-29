@@ -1,0 +1,39 @@
+"""D213: who joins, who is played how much, who takes over; and that a member is never lost."""
+import json
+
+import pytest
+
+from allen_bot import leagueloop as ll
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setattr(ll, "HOME", tmp_path / "league"); (tmp_path / "a.pt").write_text("net a"); (tmp_path / "b.pt").write_text("net b")
+    ll.save({"mains": [{"name": "main0", "net": ll.keep_copy("main0", str(tmp_path / "a.pt")), "round": 0}], "members": []}); return tmp_path
+
+
+def test_who_joins():
+    assert ll.joins(60.0, 100) and not ll.joins(59.9, 5000) and not ll.joins(90.0, 99)
+
+
+def test_join_keeps_everybody_and_copies(home, monkeypatch):
+    res = {"RW_1": (71.0, 300), "RW_2": (40.0, 300), "RW_3": (100.0, 20)}; asked = []
+    monkeypatch.setattr(ll, "matches", lambda procs, pairs: (asked.append(pairs), {(n, o): res[n] for n, _, o in pairs})[1])
+    assert ll.join(1, 1, {n: str(home / "b.pt") for n in res}) == 1
+    (home / "b.pt").unlink(); L = ll.load(); assert [m["name"] for m in L["members"]] == ["RW_1"] and open(L["members"][0]["net"]).read() == "net b"
+    assert all(o == "past:" + L["mains"][0]["net"] for p in asked for _, _, o in p)
+    assert ll.join(1, 2, {"RW_1": "gone.pt"}) == 0 and len(ll.load()["members"]) == 1  # not measured twice, not lost
+
+
+def test_pool_has_everybody_and_plays_the_hard_ones_most(home):
+    L = ll.load(); L["members"] = [{"name": "x", "net": "/x.pt", "win": 80.0}, {"name": "y", "net": "/y.pt", "win": 62.0}]; n, w = ll.pool(L)
+    assert len(n) == len(w) == len(ll.PRACTICE) + 3 and n[-2:] == ["past:/x.pt", "past:/y.pt"] and w[-2] == .64 and w[-2] > w[-1] > w[len(ll.PRACTICE)] > w[0] >= ll.FLOOR
+    assert not any("ammar" in x or "chiraag" in x or "ian" in x.split("/")[-1] for x in n)
+
+
+@pytest.mark.parametrize("new,main,members", [(70, "main1", 1), (30, "main0", 0)])
+def test_check_takes_over_only_when_better_in_the_league(home, monkeypatch, capsys, new, main, members):
+    L = ll.load(); L["members"] = [{"name": "x", "net": "/x.pt", "win": 60.0}]; ll.save(L); monkeypatch.setenv("OUTSIDE", "PA=/pa.pt")
+    monkeypatch.setattr(ll, "matches", lambda procs, pairs: {(n, o): ((new if n == "main1" else 40) if "pa.pt" not in o else 0, 100) for n, _, o in pairs})
+    ll.check(1, 1, str(home / "b.pt")); out = capsys.readouterr().out
+    assert ll.load()["mains"][-1]["name"] == main and f"beats {members} of 1" in out and "outside" in out and len(ll.load()["members"]) == 1

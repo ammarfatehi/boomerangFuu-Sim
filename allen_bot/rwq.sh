@@ -1,18 +1,13 @@
 #!/usr/bin/env bash
-# D186: finished nets of the recipe go on, with rewinding (CR, 3M) and without (CO, 4.5M: about the same time; its ckpt_3M is the same number of steps).
-# Same start, seed, opponents. The dead moves are off the menu for both. Turn about, then the exam for each. SEEDS, KINDS, PF, TAG, S_CR, S_CO. Finished runs are skipped.
-set -u -o pipefail; cd "$(dirname "$0")/.."; mkdir -p out/cx runs/xs nets/start; X=$HOME/src/bfu-train; A=$HOME/src/bfu-aux/runs/xs
-[ -n "${VIRTUAL_ENV:-}" ] || source $X/.venv/bin/activate
-export ALLEN_MENU_OPEN=0 BFU_SERIAL=1
-for s in ${SEEDS:-1 5 6}; do for k in ${KINDS:-CR CO}; do
-  n=${TAG:-}${k}${VER:-}_s$s; I=nets/start/FSL_s$s.pt
-  [ -f $I ] || python -c "import sys, torch; d = torch.load(sys.argv[1], map_location='cpu', weights_only=True); d['actor_enc.lock'] = torch.tensor(1.0); torch.save(d, sys.argv[2])" $A/FS_s$s/final.pt $I
-  [ $k = CR ] && MORE="--rewind 16" N=${S_CR:-4500000} || { MORE=""; N=${S_CO:-4500000}; }
-  [ -f runs/xs/$n/final.pt ] || INIT=$I IDEA=63 WORKERS=${WORKERS:-6} ENVS=384 NAV=0 SKIP_EVAL=1 PREFLIGHT=${PF:-stop} ENT=0.003 ARENAS=rooms,maze,enclosed,square,temple,pinball \
-   POOL="mickbot juker $X/runs/xs/ns_s2/final.pt $X/runs/xs/hot_s1/final.pt $X/runs/xs/mid_s1/final.pt $X/ckpt/d73.pt aimbot:1.0" POOLW="--pool-weights 2 2 0.5 0.5 0.5 2 2" \
-   EXTRA="--seed 31$s --pool-by-time --recall-feats --menu --rel-inputs --true-inputs --stick-lock --lstm 128 --lstm-context 240 --foresee 0.05 $MORE" nice -n 10 bash allen_bot/xs.sh $n $N > out/$n.log 2>&1
-  [ -f runs/xs/$n/final.pt ] || { echo "$(date +%H:%M) FAILED $n: $(cat runs/xs/$n/STOPPED.txt 2>/dev/null) $(grep "FAIL" out/$n.log | tail -2 | head -1)"; continue; }
-  echo "$(date +%H:%M) RUN $n $(tail -1 runs/xs/$n/preflight.txt)"
-  [ -n "${NOEXAM:-}" ] || { bash allen_bot/ckexam.sh out/cx $n=runs/xs/$n/final.pt | grep -v EXAMDONE; [ $k = CO ] && bash allen_bot/ckexam.sh out/cx ${n}_3M=runs/xs/$n/ckpt_3M.pt | grep -v EXAMDONE; }
-done; done
-echo RWQDONE
+# D210, a sweep of exploiters with random pay (Allen's design): every bot starts from our best net and plays only against the frozen copy of it; its random pay (randpay.py) fades to nothing by 70% of
+# the run, after that only kills and deaths count. 2M each, earlystop.py ends the hopeless ones; a bot that pays for its dashes gets up to 6M, for it falls before it climbs. Then rwscore.py.
+#   SEEDS="7 2 4 6" rwq.sh BEST.pt     (several of these at once share one list: every seed is taken once)
+set -u -o pipefail; cd "$(dirname "$0")/.."; mkdir -p out/rw runs/xs; export ALLEN_MENU_OPEN=0 INIT=${1:?}
+for s in ${SEEDS:?}; do n=RW_$s; mkdir runs/xs/$n.taken 2>/dev/null || continue
+  O=$(PYTHONPATH=. python -m allen_bot.randpay $s) || exit 1; case "$O" in *" dash=-"*) kind=long; steps=6000000; share=0.35;; *) kind=normal; steps=2000000; share=0.8;; esac
+  echo "$n $kind $(PYTHONPATH=. python -c "from allen_bot.randpay import temper; print(temper($s))"): $O" | tee out/rw/$n.pay
+  PYTHONPATH=. python -m allen_bot.earlystop runs/xs/$n $kind > out/rw/$n.stop 2>&1 &
+  IDEA=94 WORKERS=${WORKERS:-6} ENVS=384 NAV=0.1 SKIP_EVAL=1 PREFLIGHT=${PF:-warn} ENT=0.003 EPOCHS=2 CRITIC_EXTRA=0 MB=1024 ARENAS=rooms,maze,enclosed,square,temple,pinball POOL="past:$INIT" POOLW="--pool-weights 1" \
+   EXTRA="--seed 35$s --pool-by-time --recall-feats --menu --rel-inputs --true-inputs --stick-lock --lstm 128 --lstm-context 240 --foresee 0.05 --wild-starts $share --shaping-anneal 0.7 --shaping-floor 0 $O" nice -n 10 bash allen_bot/xs.sh $n $steps > out/rw/$n.log 2>&1
+  echo "$(date +%H:%M) RWDONE $n $(ls runs/xs/$n/final.pt 2>/dev/null) $(cat runs/xs/$n/STOPPED.txt 2>/dev/null)"
+done; echo RWALL

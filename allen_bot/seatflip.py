@@ -68,6 +68,9 @@ class SeatFlip:
         w[self._f] = np.where(w[self._f] == 0, 1, np.where(w[self._f] == 1, 0, w[self._f]))
         return self._obs(obs), self._seats(r), self._seats(alive), done, trunc, w, self._seats(stats), self._obs(final)
 
+    def get_tick_extra(self):
+        return self._seats(self._vec.get_tick_extra())
+
     def load_state(self, e, states, src):
         """D199: a saved round only goes back into a match that is played from the same seat (midstart.py draws by seat)."""
         return self._vec.load_state(e, states, src)

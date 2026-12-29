@@ -3886,3 +3886,175 @@ workers alike, so 6 stay). An update is .40 s: play .25, learn .15. This morning
 **Found by the whole test suite:** tools that put their own object around the simulator or their own `_tick` were passed by; the Rust ticks now look before every decision and step aside (`FastTick.free`).
 **`--overlap` does not go into the recipe by itself.** Three seeds, two round sets, with it against K2: .647 .694 .638 against .665 .709 .724 (mean .660 / .699) and .648 .681 .644 against .665 .684 .664
 (.658 / .671). Lower in all six pairs, .027 on average: under the .03 we call a difference, but always the same way. The card gives most of its time back without old weights.
+
+## D209 (2026-12-28): how to tell two playstyles apart (Allen: KL divergence, "or is it better to just like play it against, you know, some control bots" and count what it does?)
+**Counting against control bots. KL over all moves is misleading, over the kinds of move it is a fair second check.** `playstyle.py`, eight nets, controls Mick, Juker, aimbot and TH_s4, two seeds of 400 s each, 12,800 shared situations for the KL (as Jensen-Shannon, in bits: symmetric and never infinite).
+| | throws a min | recalls | dashes | slashes | kills by thrown / returning disc / slash | win |
+|---|---|---|---|---|---|---|
+| K2_s4 | 14 | 4 | 32 | 11 | 31 / 12 / 57% | 80% |
+| K2_s6 (same recipe) | 14 | 5 | 32 | 9 | 29 / 7 / 64% | 77% |
+| PA (hand-paid thrower) | 26 | 31 | 20 | 0 | 69 / 27 / 4% | 67% |
+| PK (hand-paid thrower) | 19 | 0 | 26 | 0 | 65 / 24 / 11% | 56% |
+
+| distance from K2_s4 to | K2_s6 | K2_s5 | PA | PK |
+|---|---|---|---|---|
+| profile (1 = the same bot played twice) | 1.3 | 4.2 | **10.5** | **6.9** |
+| JS, all 53 moves | .392 | .390 | **.386** | .565 |
+| JS, 7 kinds of move | .060 | .098 | .171 | .168 |
+- **JS over all moves calls PA no further from K2_s4 than its own twin.** It counts walking 22 degrees more to the left as a new choice, and there are 16 ways to walk. By kind of move it agrees with the profile (rank correlation .82, all moves .61).
+- The profile also says WHAT differs, and sees what only shows over a whole round (how the kills come about).
+- Limits: the profile only sees what these four controls bring out; kills against TH_s4 are few, so the 7 to 12% of returning discs of K2 rest on small numbers. JS is per decision and blind to timing.
+- 4.5M more, with random starts, without, or with PA and PK (WS_s6, PC_s6, PU_s6), leaves the style where it was: 1.7 to 2.0 from K2_s6.
+
+**Rule for the league** (Allen: "similar win rate [...] but [...] a completely different playstyle, that's a useful data point that we want to save into our league"). A bot joins when it is strong enough AND **5 or more in profile distance from every bot already in it** (same recipe, other seed: 1.1 to 5.1; PA and PK to our nets: 5.4 to 10.9). This replaces the "15 points in some way to kill" of D208 for RR_1 to RR_8; set before any of them was looked at. Strength stays: 45% against our nets.
+The field is not among the controls: these numbers pick practice bots.
+
+## D210 (2026-12-28): the way Allen beats K2, and why random pay would not find it
+Allen beat K2_s5 in 3 of 8 rounds of the second session (0 of 11 in the first): "hugging a wall and waiting for a dash".
+| per minute | rounds | Allen dashes | K2 dashes | Allen within 1 of a wall | K2 |
+|---|---|---|---|---|---|
+| wins | 3 | 0 | 50 | 65% | 62% |
+| losses, same session | 5 | 8 | 54 | 67% | 57% |
+| first session, all lost | 11 | 9 | 34 | 29% | 28% |
+- All three wins: no dash at all, K2 attacks first (1, 2 and 6 dashes or slashes), one slash 0.21, 0.52 and 0.30 s after K2's last attack, kill 0.04 to 0.05 s later.
+- In three of the five losses Allen was stunned (a clash or a hit) shortly before dying, in the other two Allen died at the first slash. The wall time is the same in wins and losses, so what separated them is no dash and the timing, not the wall (8 rounds, small numbers).
+
+**Why the random pay of D208 misses it** (0 of 8 draws fit):
+1. No event for being near a wall, and none for an enemy's attack that misses.
+2. Every bot is paid for walking up to the enemy (`w_nav=0.1`, fades to a tenth by 30% of the run): fixed, never random.
+3. The two bots for which a dash costs something (4 and 8) also pay for being far away: that is pressure to close in, the opposite of waiting.
+4. Signs are drawn one by one. Even with the missing events all needed signs would come together in 1 of 149 bots.
+
+**Proposal** (not built): (a) `wall` per second within 1 of a wall, (b) `whiff`: an enemy dash or slash that ended near me without hitting me, (c) the pay for walking up gets a random sign, (d) a temperament drawn first (patient or pushy, wall or open floor) that makes the signs fit together, half of the bots; the other half stays free. "Kill right after a miss" is NOT paid: that is the trick itself, it has to come by itself (rule of D208).
+Bar: at least one patient bot (dashes under a third of K2's, at least half of its slash kills within 0.6 s after an attack of the enemy), 45% against our nets, 5 or more in profile distance (D209).
+
+**D208, random starts: out for our own net.** Exam, first set, 960 rounds against each of the field, with / without: s4 .680 / .650, s5 .600 / .694, s6 .660 / .694, mean .647 / .679, ahead in 1 of 3 (bar: +.02 and 2 of 3). Not measured: kills by a returning disc.
+RR_1 and RR_3 of the old random pay finish; the other six are replaced by the bots below.
+
+**D210 as built** (Allen: go for the proposal, "let's also think of more possible reward vectors", then: start from the best bot, "its only goal is to have a higher win rate against the frozen version of my bot and exploit it").
+- `events.py`: eleven new plain events; with the seven of D208 and the walk to the enemy 19 things that can pay or cost. `randpay.py`: odd seeds draw a temperament (two of patient/pushy, wall/open, thrower/fencer, plus two free events), even ones five free events.
+- No event brings or costs more than 0.4 kills in a round (`cap`): paid by the second, a bot would otherwise earn more by waiting than by winning. RR_1 to RR_8 had no such limit.
+- `rwq.sh`: RW_1, 2, 3, 4, 5, 7 from K2_s5, only against the frozen K2_s5, 6M each, random starts in 35% (without them two copies of a net stand off). All random pay fades to zero by 70% of the run, after that kills and deaths alone.
+- Known approach: AlphaStar's league (exploiters against the frozen main agent) and RPG (arXiv 2103.04564: random reward first, the real one after).
+- Check on Allen's three won rounds (`stylepay.py`, kills and deaths left out): the pay of RW_1 (patient, wall) gives Allen's play +.53 a round and K2's +.34. Of mixes drawn as "patient wall" 84% clearly prefer Allen's play, of all with a temperament 30%, of free ones 12%.
+- Measured in those rounds: K2 attacked Allen and missed 61 times a minute, the other way round 10.
+- **Bars, set before the start:** a bot is kept with 55% or more against the frozen K2_s5 (a copy has 50%) and 5 or more in profile distance from it and from every bot kept. Fewer than 2 of 6 kept = the approach failed as built. Style of Allen found = dashes under a third of K2's and at least half of its slash kills within 0.6 s after an attack of the enemy.
+- Watch: rounds over 30 s on average after 1M = standing off, stop and say so.
+
+**D210, first start stopped at 2.5M (RW_1, RW_5): standing off, as feared.** Two copies of K2_s5 on the Mac, 2 x 24 matches of 50 s each:
+| our side | rounds a minute | median round | ours wins |
+|---|---|---|---|
+| as it is | 0.5 | 18.1 s (cut off by the 50 s: really longer) | 53% |
+| may not dash | **29.1** | 2.0 s | 1% |
+| may not dash or walk | 7.4 | 4.2 s | 6% |
+| always stands | 5.4 | 4.5 s | 1% |
+- **Root cause: both dash, so they dodge each other for ever.** Whoever stops dashing is attacked at once and first loses 99%. Allen's style (no dash, let him miss, slash) lies behind that valley, and training by wins alone never crosses it.
+- After 1M RW_1 and RW_5 still dashed 50 times a minute: the price (.036, .012) was small, and the cap ended it after 10 dashes.
+- More random starts alone do not cure it: 100% of the rounds instead of none give 1.2 instead of 0.5 rounds a minute.
+- **Change:** a dash that costs, costs .1 to .3, and prices on own moves have no cap. It still fades out by 70%, so the style has to win on its own at the end.
+- Go for the other four only if RW_1 (dash costs) and RW_3 (pushy, dash pays, random starts in 80%) fight at 1M: 3 rounds a minute or more against the frozen net.
+
+**D210, go at 1M** (rounds against the frozen K2_s5, 40 minutes of play, bar 3 a minute): RW_1 5.4 a minute, wins 8% (216 rounds), dashes 1 a minute and slashes 8, but keeps 16 away: it runs, it does not lie in wait yet. RW_3 3.6 a minute, wins 69% (144 rounds), throws 29 to 47 times a minute (K2 0). RW_5 (random starts 35%), 7, 4 and 2 (80%) started; no change to the pay.
+
+**D210, the sweep** (Allen: 2M each, 60% = use it, many mixes, stop early what clearly goes down). RW_3 against the frozen K2_s5: 69% at 1M (326 rounds), 71% at 2M (305).
+- `rwq.sh`: 2M, random pay gone by 1.4M, then `rwscore.py`: **60% or more = kept.** This replaces the 55% above. The profile distance of 5 (D209) still decides who counts as a new style.
+- `earlystop.py`, win rate of the last 400 rounds: stops below 40% if it lost 8 points in half a million, or from 1.2M on gained less than 3; also with under 150 rounds by 1M (stands off).
+- **Bots that pay for their dashes are looked at differently:** they fall first (RW_1: 4% at 0.4M, 17% at 1M, 24% at 2M, 33% at 3M). They get up to 6M and stop below 40% only if a whole million brought less than 5 points; done at 65%. The plain rule would have ended RW_1 at 1.4M.
+- Checked on the curves of the first five runs before use. 22 new bots: seeds 2, 4, 6 to 25, eight of them with a price on dashes.
+
+**D210, missed slashes** (Allen: "do we have one for like penalizing a bot that misses slashes?" We had only a price on every slash.) New event `miss`: my slash ended without a kill, a stun of the enemy or a parry. K2_s5 in 12 minutes each: Mick 2 of 9 slashes, Juker 3 of 78, aimbot 44 of 164. RW_26 to 33 all pay .05 to .3 for it, without a cap; seeds up to 25 are unchanged. Folder `bfu-rx` on the Mac, after the sweep.
+
+## D211 (2026-12-28): pay for anything that can happen, in any situation
+Allen: "I'm not trying to give you every single rule [...] look at every aspect, spatial, temporal, enemy, based off of enemy behavior", and D210 did not bring back Allen's own style: RW_1 (patient, wall) was stopped at 37% at 4M (33% at 3M). Its pay could say "a wall" and "he misses", but not "he misses WHILE I am at a wall" or "I hit him RIGHT AFTER".
+- **`situations.py`:** 21 things that happen (kill, slash, miss, dash, his slash, his miss, ...) x 21 situations (9 in space, 5 in time, 5 of the enemy, 2 of my own) = 434 terms without the empty ones, written `kill@after_his`. 332 of them occur in a tenth of the rounds of our net, Mick, Juker, the aimbot, Allen or random play; bots draw from those and from every `kill@`.
+- **`demo.py`** counts all terms in the 3 rounds Allen won, for K2 in the same rounds, and in the 16 Allen lost. True in all three won: kill@wall, kill@after_his, slash@after_his more; dash@early, time@after_mine, his_slash@his_coming less. That is Allen's own description. Three rounds are few.
+- **`randpay.py` from seed 26 on:** two of three bots draw two plain terms and one each in space, in time, of the enemy, and one more, signs by chance. Every third ("like Allen") pays .1 to .3 for a dash and draws five of eight terms: kill@after_his, slash@after_his, kill@wall, whiff@wall, time@wall, his_slash@near pay; time@after_mine, miss cost.
+- **This loosens the rule of D208** (no pay for a trick itself, also not for practice bots): the punishing slash after his attack is paid in the bots like Allen, because Allen asked for exactly this style. Our own net still gets nothing of the kind, and all of it fades to zero.
+- The sweep of D210 ends with the bots that had begun; RW_26 to 55 follow in folder `bfu-rx` on the Mac, same rules, only that a bot that pays for dashes goes on if a million brought 3 points (was 5: RW_1 with +4 may have been stopped too early).
+- **Bar for "Allen's style found":** 60% against the frozen K2_s5, dashes under 17 a minute, half of the slash kills within 0.6 s after his attack. If none of the ten bots like Allen gets there, pay alone does not carry a net across the valley, and the next thing to try is starting rounds from the moments of Allen's own rounds.
+
+## D212 (2026-12-28): which tendencies beat our net, and the loop built on them
+Allen: "look at the rewards [...] or it's not even rewards. I guess it's just like tendencies. Which tendencies beat our bot [...] group these together [...] with like PCA [...] a self-improvement loop".
+- **`tendency.py collect`:** a bot plays the frozen K2_s5; every round gives all 434 terms of D211 and who won. **`look`:** rates per bot, what differs by more than the noise of two halves, PCA, groups (average linkage, 1 sd), correlation with winning next to what the best of so many reaches by luck.
+- **What a bot does counts, not what it was paid for.** Pay does not always give the behaviour (RW_1 and the wall).
+- Left out: kills, stuns, parries. They are the result, not the style.
+- **First try, 14 bots, 1331 rounds:** three axes hold 80% of the differences. The copies of our own net fall into one group by themselves (K2_s4, K2_s6, LP_s5, WS_s4, and RW_2). Apart from them: RW_4, PK, TH_s4, RW_7, RR_1 (throw and call it back); RW_3; PA; RW_1; RR_3 (runs away).
+- Over the 9 bots with 40 rounds or more: **recalling goes with winning (.93), being attacked while running away goes with losing (leaving@far -.96, his_slash@his_coming -.84).** By luck the best of 185 reaches .92 in one of twenty tries, so only the strongest are more than a hint. Nine bots, terms that hang together, and no proof of a cause.
+- **Void (D215): these rates also counted up to 1.45 s after a death, so part of "goes with winning" is the enemy being dead.** To be counted again.
+- Fits what is known: K2 hardly throws or recalls (D206, D208).
+- A hint is tested by training: a bot paid for the tendency has to beat the frozen net.
+
+**The loop** (row 99): 1 sweep of random pay, 2 `tendency.py`, 3 groups that beat the frozen net at 60%, 4 the strongest bot of each into the pool, 5 train our net on, 6 exam, freeze the new net, again.
+Allen on the rule first written here (a round counts only if the exam mean does not fall): dropped. "we can't also overfit on our evaluation set either": choosing by the exam is tuning on it. The league only grows: the original net and every bot that beat the frozen one, and our net trains against all of them, then again. The exam is reported and decides nothing. Known from D206: with PA and PK in the pool our net got better against Self-play A and worse against Ammar and Chiraag, so the shares in the pool stay an open point.
+Known: exploiters in a league (AlphaStar), random pay and then training against what it found (RPG, 2103.04564), PSRO with a term for different behaviour (2106.04958, 2306.16884), an archive of strong and different policies in self-play (2507.06466), measures of style learned from data (AURORA, 2106.05648). Not found: this exact table of tendencies against wins that steers the next pay.
+
+## D213 (2026-12-28): the loop, built (`loop.sh`, `leagueloop.py`)
+Allen: "we get all of these bots, and we get the original bot, and we just add them to the league, and then we have this bot train a bunch of steps against these to generalize and try to beat all of these, and then from there we just repeat it again".
+**One round:** a sweep of 30 bots with random pay against the frozen main (D211) -> every bot that beats it in 60% of at least 100 rounds joins -> the main goes on for 8M against everybody (no walking pay, no shaping) -> new and old main play the whole league, the better one is the main -> again. Nobody ever leaves. A round in which nobody joins ends it: then random pay finds no hole any more.
+- **Who is played:** the seven practice bots, every main so far, every member. Share = (1 - win rate)^2, measured while training (`--pool-live`), of the time played: whoever beats us most is played most, floor .05.
+- **Takes over** by the mean over the league, not by the exam (Allen). The exam is run after a round and written down.
+- **Does it generalize?** PA, PK, TH_s4, RR_1, RR_3 beat or trouble K2_s5 and stay outside the league: the new main meets them without having trained on them. PA and PK also because they were built after Self-play A's habit (D205), and Allen does not want us fitted to it.
+- **Why this league and not D156, which did not help:** there the bots were paid differently and fought alike, with a broken move list, from scratch and mostly weaker than our net (D198). Here a bot has to beat our newest net to get in.
+- **Decided beforehand, round 1:** worked = the new main beats more members at 50% than the old one AND does better on the mean of the five outside. Members up and outside flat = it learned cures for these bots only; then the next round needs more different bots, not more steps. Control without the league: PC_s5 (K2_s5 and 4.5M more with the practice bots only).
+
+**Plan for the sweep of round 2 (row 102, agreed with Allen in the AURORA talk; nothing built, the running sweep and seeds 26 to 55 stay as they are):**
+- Half of the bots: the pay of a bot that won, with a few terms changed. Half: random as now, the third "like Allen" stays inside this half.
+- Why not all near winners: many versions of the same thrower.
+- **Test:** the near half is kept if it brings more bots that beat our net than the random half and they are not all one style (`tendency.py`).
+- Suggested by that session, not discussed with Allen: parents are league members, spread over the groups; each bot's half and parent are written down. RW_3, RW_4 and RW_7 were drawn with the old event names, so either their pay is translated or only bots of the grid (26 and up) are parents.
+- Origin: RUDA (2204.09828), which looks for more near what solved the task. Untested for us. A learned encoder (AURORA) as a check for styles the 434 terms miss is not decided.
+
+## D214 (2026-12-29): every event is exact, and more of them
+Allen: "are we representing events correctly?" and then "Our event counts needs to be perfect." They were not: the grid of D211 read events off the flags in the inputs.
+- **Wrong until now (the bots RW_26 to RW_38):** `slash` and `his_slash` also counted attacks with an empty hand (65 for 30), `throw` and `his_throw` also a disc knocked out of the hand (29 for 3), and an attack that follows another at once was lost, so `miss` and `whiff` were a little off too. Everything else was right.
+- **Now the simulator counts:** `get_tick_extra` (attacks with an empty hand, discs knocked out of the hand, levers hit, discs caught) next to the tick stats it had. It only counts: 6,000 ticks of 48 matches give the same fingerprint as before.
+- **`test_events_exact.py`** compares 23 columns with the game's log and state, tick by tick, on all six maps: none too many, none too few. The game's log is the yardstick for dash, slash, throw, parry, crate; its state for the rest; whiff, miss and graze are counted a second time independently. The same for rounds saved by the playtest server (`demo.py`), and for matches played from the second seat (`SeatFlip` handed the counters to the wrong player: found and fixed before use).
+- **Which of two players hit a lever** comes from the simulator. In saved rounds it is the nearer one, a guess: the file does not say.
+- An event in the very tick in which somebody dies is not paid, except the kill itself.
+- **New for the next sweep (`GRID2`, 1306 terms):** attack with an empty hand, disc knocked away, lever, crate, he dies in water or out of bounds; out of bounds (mine, his), arena shrinking, "within 2 s after" any event; and two situations at once, `kill@wall@after_whiff`. An event is WHAT, WHERE and WHEN, each its own word; nobody has to name the combinations.
+- **Win rates per whole round** (`leagueloop.duel`): the first two rounds of each of 24 places, played to the end; a draw is no win. Fixed time counted quick rounds more often.
+
+**Does a style win only on some maps?** (row 106) 288 whole rounds each against K2_s5, win rate per map, about 7 points of noise per cell:
+
+| bot | all | rooms | maze | enclosed | square | temple | pinball |
+|---|---|---|---|---|---|---|---|
+| RW_26 | 85 | 80 | 80 | 88 | 88 | 86 | 84 |
+| RW_29 | 84 | 76 | 76 | 92 | 86 | 93 | 82 |
+| RW_3 | 73 | 76 | 57 | 80 | 72 | 86 | 64 |
+| RW_4 | 67 | 59 | 57 | 71 | 74 | 76 | 62 |
+| RW_7 | 67 | 54 | 54 | 76 | 80 | 81 | 51 |
+
+Yes for RW_7 (chi2 21.6, 5 df, p < .001), a hint for RW_3 (p = .02), not shown for the others. The two strongest are strong everywhere.
+**The general form, proposed, not built:** the circumstances of a bot (map, whom it meets, how a round starts) are drawn at random like its pay, and a bot may join the league if it beats our net overall or in its own circumstances. Our net stays one net: it sees the map.
+
+## D215 (2026-12-29): a throw just before a clash, a disc that bounced, and the wins the table does not explain
+Allen: "we need to cover all these tendencies. Maybe we could also iteratively look through wins and see what are the tendencies that we haven't covered yet." The two came from a replay Allen asked about in the AURORA session. Allen's name for a bot of the sweep that beats our net: **meta bot**.
+- **New in `GRID2` (1672 terms), counted by the simulator, checked like D214:** `bounce`; `bank`, a kill with a disc that had bounced since the throw (parries and other discs count as a bounce too); `clash`, both get stunned in the same tick or our blades meet; `throw_clash`, a clash at most 6 ticks after my throw. On that replay: one throw_clash, one bank, on a stunned enemy, as described. `GRID` is unchanged, so seeds 26 to 55 draw what they drew.
+- **1434 fresh rounds against K2_s5, per 100 rounds:**
+
+| bot | rounds | won | throws | clashes | throws just before a clash | bank kills | of them on a stunned enemy |
+|---|---|---|---|---|---|---|---|
+| RW_26 | 448 | 84% | 258 | 342 | 65 | 20 | 12 |
+| RW_29 | 354 | 82% | 264 | 175 | 7 | 15 | 7 |
+| RW_3 | 252 | 74% | 719 | 616 | 34 | 32 | 19 |
+| RW_4 | 187 | 64% | 216 | 1057 | 159 | 44 | 35 |
+| RW_7 | 136 | 68% | 739 | 1135 | 20 | 31 | 8 |
+| K2_s4, control | 57 | 56% | 26 | 3933 | 0 | 0 | 0 |
+
+- **RW_4 lives on it:** three of four of its throws come just before a clash, and two thirds of its kills are bounces. Our own net never does it. Nobody paid RW_4 for it: this is the kill on a stunned enemy Allen hoped would emerge (D208).
+- **Aimed or lucky?** One such throw brings a bank kill within 2 s in 25% (RW_4), 22% (RW_26) and 21% (RW_3) of cases. ANALYSIS, medium confidence: RW_4 does not aim better, it does it more often. Proof would be the same moments replayed with the throw turned.
+- **Two mistakes found in the table of D212:** it went on counting after a death, and it counted the killing blow itself ("he slashed" = our bot died), so it "predicted" 96% of the results. Now nothing counts after a death, and the prediction only sees what happened before the last 1.5 s.
+- **`tendency.py wins`:** predicts from the table who wins a round it never saw; takes the wins it held for less likely; lists what happened in the last 1.5 s before those kills, one event after another. First pass: 78% of pairs right (shuffled 48%), 358 of 891 kills held for unlikely; **no pattern stands out from luck** (best z 3.1, the best of 344 reaches 3.4 by luck). `loop.sh` now does this every round (`out/loop/winsN.txt`). A pattern that does stand out becomes a term and is counted on fresh rounds before it steers any pay.
+
+**The meta bots against the tournament bots** (Allen asked; 50 rounds per pair, 7 points of noise per cell; written down, decides nothing):
+
+| bot | against K2_s5 | Ammar | Chiraag | Self-play A | mean of the three |
+|---|---|---|---|---|---|
+| K2_s5, our net | | 80 | 60 | 54 | 65 |
+| RW_29 | 82 | 46 | 44 | 44 | 45 |
+| RW_3 | 74 | 44 | 46 | 40 | 43 |
+| RW_4 | 64 | 50 | 34 | 20 | 35 |
+| RW_7 | 68 | 50 | 28 | 26 | 35 |
+| RW_26 | 84 | 42 | 32 | 26 | 33 |
+
+They are answers to our net, not better players: they trained against it alone. So they are of use as sparring partners, and none of them should become the main bot. Whether training against them makes our net better in general is what round 1 of the loop shows (D213).

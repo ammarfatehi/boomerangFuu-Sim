@@ -221,6 +221,7 @@ impl SimWorld {
     pub fn step(&mut self, raw_actions: &[[f32; 5]; NUM_PLAYERS]) {
         self.events.clear();
         self.tick_stats = [[0; TICK_STATS_DIM]; NUM_PLAYERS];
+        self.tick_extra = [[0; 7]; NUM_PLAYERS];
         for p in &mut self.players {
             p.clear_tick_counters();
         }
@@ -1181,6 +1182,7 @@ impl SimWorld {
                     p.is_disarming = true;
                     p.disarms_left = p.disarms_left.saturating_sub(1);
                     p.attacks_left = 0;
+                    self.tick_extra[idx][0] += 1;
                 }
             }
         }
@@ -3059,6 +3061,9 @@ impl SimWorld {
 
     /// Switch.Activate: toggle every target wall, start the cooldown.
     fn activate_switch(&mut self, si: usize, owner: Option<u8>) {
+        if let Some(o) = owner {
+            self.tick_extra[o as usize][2] += 1;
+        }
         let targets = self.arena.switches[si].targets.clone();
         for mi in targets {
             if mi < self.moving_walls.len() {
@@ -3731,9 +3736,18 @@ impl SimWorld {
                         continue;
                     }
                 }
-                self.apply_lethal_hit(p_idx, Some(b_owner), "boomerang", false);
+                self.disc_kill(p_idx, b_owner, self.boomerangs[b_idx].bounces);
             }
             self.boomerangs[b_idx].damage_touch_mask = new_touch;
+        }
+    }
+
+    /// A disc hits; `bounces`: how often it had bounced since the throw (counted for D215, changes nothing).
+    fn disc_kill(&mut self, victim: usize, owner: u8, bounces: u32) {
+        let was = self.players[victim].alive;
+        self.apply_lethal_hit(victim, Some(owner), "boomerang", false);
+        if bounces > 0 && was && !self.players[victim].alive && owner as usize != victim && (owner as usize) < NUM_PLAYERS {
+            self.tick_extra[owner as usize][6] += 1;
         }
     }
 
@@ -4113,7 +4127,7 @@ impl SimWorld {
                             (self.players[idx].slash_cd - update_dt * ts).max(0.0);
                     }
                     if hit_from_behind {
-                        self.apply_lethal_hit(idx, Some(b.owner_id), "boomerang", false);
+                        self.disc_kill(idx, b.owner_id, b.bounces);
                     }
                 }
             }
@@ -4311,6 +4325,7 @@ impl SimWorld {
                         stun_dur,
                     );
                     if had_weapon {
+                        self.tick_extra[target_idx][1] += 1;
                         self.drop_disc_on_disarm(target_idx, ux, uy);
                     }
                     self.events.push(SimEvent {
@@ -4562,6 +4577,8 @@ impl SimWorld {
                     && !self.players[i].slashing
                     && !self.players[j].slashing
                 {
+                    self.tick_extra[i][5] += 1;
+                    self.tick_extra[j][5] += 1;
                     self.events.push(SimEvent {
                         event_type: "clash",
                         tick: self.tick,
@@ -5641,6 +5658,9 @@ impl SimWorld {
             b.vx = refl_x;
             b.vy = refl_y;
             b.bounces += 1;
+            if owner_idx < NUM_PLAYERS {
+                self.tick_extra[owner_idx][4] += 1;
+            }
 
             if b.state == BoomerangState::Throwing {
                 if b.throw_timer > b.throw_duration * 0.1 {
@@ -5803,6 +5823,7 @@ impl SimWorld {
         let had_discs = self.players[p_idx].boomerangs_held;
         self.players[p_idx].is_cooling_attack = true;
         self.players[p_idx].slash_cd = if caff || had_discs > 0 { 0.05 } else { 0.10 };
+        self.tick_extra[p_idx][3] += 1;
         self.players[p_idx].boomerangs_held = (self.players[p_idx].boomerangs_held + 1)
             .min(self.players[p_idx].max_boomerangs.max(2));
 
@@ -7024,7 +7045,7 @@ impl SimWorld {
                     ((sx - hx).powi(2) + (sy - hy).powi(2)).sqrt() <= disc_lethal_r
                 };
                 if ((bx - hx).powi(2) + (by - hy).powi(2)).sqrt() <= disc_lethal_r && !start_inside {
-                    self.apply_lethal_hit(p_idx, Some(b_owner), "boomerang", false);
+                    self.disc_kill(p_idx, b_owner, self.boomerangs[b_idx].bounces);
                 }
             }
         }

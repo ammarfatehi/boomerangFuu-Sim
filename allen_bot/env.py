@@ -21,6 +21,8 @@ import numpy as np
 
 from bfu_sim._sim_core import VecSimCore
 from training.map_info import build_map_info
+from allen_bot.events import ONCE, RATES, Events
+from allen_bot.situations import LAST, OWN, Situations, game_log, valid
 from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
 from allen_bot.aimbot import N_DISC, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF
@@ -46,8 +48,9 @@ SLASH_CD_S = 0.66
 # D156: pay per kill by disc / by slash, per parry, throw, dash, slash, and per second closer than BIAS_NEAR / further than BIAS_FAR;
 # combo (D157): per kill by disc of an enemy that was stunned when it hit;
 # back_kill (D157): per kill by our own disc on its way back to us; stun (D208): each time the enemy gets stunned, by whatever
-BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", "stun")
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", "stun", *RATES, *ONCE, "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
+MOVES_THAT_COST = OWN  # a price on what a bot does itself has no cap: it can always do without
 
 
 def decode_actions(a: np.ndarray) -> np.ndarray:
@@ -148,9 +151,23 @@ class AllenVecEnv:
         self._was_stunned = np.zeros((num_envs, 6), bool)  # one tick ago, for bias "combo"
         self._stun0 = np.zeros((num_envs, self.active_players - learner_seats), bool)
         self._was_back = np.zeros((num_envs, learner_seats), bool)  # our disc was flying back one tick ago, for "back_kill"
-        if set(self.bias) - set(BIASES):
+        self.grid = bool(self.bias.pop("grid", 0))  # D211: every key is a term of situations.py
+        if self.grid and not hasattr(VecSimCore, "get_tick_extra"):
+            raise RuntimeError("--bias grid=1 needs the simulator of this branch (get_tick_extra, D214): build it")
+        if self.grid and not all(k in ("cap", "fade") or valid(k) for k in self.bias):
+            raise ValueError(f"unknown terms {[k for k in self.bias if k not in ('cap', 'fade') and not valid(k)]}")
+        if not self.grid and set(self.bias) - set(BIASES):
             raise ValueError(f"unknown bias {sorted(set(self.bias) - set(BIASES))}; there are {', '.join(BIASES)}")
         self.N, self.L = num_envs, learner_seats
+        self._paid: dict[str, np.ndarray] = {}  # per kind of bias: what it brought in this round
+        self.events = None
+        if self.grid or set(self.bias) & {*RATES, *ONCE}:
+            if learner_seats != 1 or self.active_players != 2:
+                raise ValueError("these biases are for duels: " + ", ".join(sorted(set(self.bias) & {*RATES, *ONCE})))
+            self.events = (Situations(num_envs, self.arena_wh, self.arena_centers, self.arena_walls, levers=[[(s["x"], s["y"]) for s in a.get("switches", [])] for a in self.arena_infos]) if self.grid
+                           else Events(num_envs, self.arena_wh, self.arena_centers, self.arena_walls))
+            if self.grid:
+                self.events.t0 = self.combat_delay_s
         self.num_agents = num_envs * learner_seats
         self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats, fix=true_inputs, ready=ready_inputs, kill=kill_input, fight=fight_inputs) if self.use_features else None
         if true_inputs and (not self.use_features or memory or reverse > 0):
@@ -328,7 +345,7 @@ class AllenVecEnv:
         self._late_t = 0
         self.start_tick = np.zeros(num_envs, dtype=np.int64)  # D87: sim tick this round started from (0 = a full round)
         self.nav = None
-        if self.cfg.w_nav > 0 or self.cfg.idle_pen > 0 or track_nav:
+        if self.cfg.w_nav != 0 or self.cfg.idle_pen > 0 or track_nav:
             from allen_bot.nav import NavTable
             self.nav = NavTable.load_or_build(self.arena_infos)
         self._feat_obs: np.ndarray | None = None
@@ -573,36 +590,66 @@ class AllenVecEnv:
         """Current observations. Does NOT restart or reseed anything: games auto-reset, and the constructor's seed counts."""
         return self.learner_obs()
 
-    def _bias_pay(self, stats, obs2, alive2, alive_now, live, wh) -> np.ndarray:
+    def _bias_pay(self, stats, obs2, alive2, alive_now, live, wh, fin) -> np.ndarray:
         """(N, L) extra pay of this tick for a practice opponent's style (D156)."""
         L, b = self.L, self.bias
         out = np.zeros((self.N, L), np.float32)
+
+        def add(k, x) -> None:  # x: how much of it happened, never below 0
+            x = np.broadcast_to(np.asarray(x, np.float32), out.shape) * b[k]
+            if "cap" in b and not (b[k] < 0 and k.partition("@")[0] in MOVES_THAT_COST):
+                paid = self._paid.setdefault(k, np.zeros_like(out)); x = np.sign(b[k]) * np.minimum(np.abs(x), np.maximum(b["cap"] - paid, 0.0)); paid += np.abs(x)
+            out[:] += x * (self.shaping_scale if b.get("fade") else 1.0)
         killed = (stats[:, :L, 0] > 0) & live[:, None]
+        if self.grid:  # D211
+            sunk = (stats[:, 1, [3, 4]] > 0).any(1) & live
+            ok = alive_now[:, 0] & alive2[:, 0] & alive2[:, 1] & ~fin; terms = [k for k in b if k not in ("cap", "fade")]
+            for k, x in self.events.terms(obs2, self.get_arena_indices(), terms, killed[:, 0], stats[:, 0, 8] > 0, self._oob_side_next, self.vec.get_map_dynamic(), sunk, game_log(stats, self.vec.get_tick_extra())).items():
+                add(k, (x * (live if k.partition("@")[0] in LAST else ok))[:, None])
+            self._new_round(fin)
+            return out
         for k, col in (("disc_kill", 5), ("slash_kill", 6)):  # duels: what the enemy died of
             if k in b:
-                out += b[k] * (killed & (stats[:, L:self.active_players, col] > 0).any(1)[:, None])
+                add(k, killed & (stats[:, L:self.active_players, col] > 0).any(1)[:, None])
         if "combo" in b:
             hit = (stats[:, L:self.active_players, 5] > 0) & self._was_stunned[:, L:self.active_players]
-            out += b["combo"] * (killed & hit.any(1)[:, None])
+            add("combo", killed & hit.any(1)[:, None])
             self._was_stunned = np.where(live[:, None], obs2[:, :, 11] > 0.5, self._was_stunned)
         if "back_kill" in b:
-            out += b["back_kill"] * (killed & (stats[:, L:self.active_players, 5] > 0).any(1)[:, None] & self._was_back)
+            add("back_kill", killed & (stats[:, L:self.active_players, 5] > 0).any(1)[:, None] & self._was_back)
             d = obs2[:, :L, V2_DISC_OFF:V2_DISC_OFF + N_DISC * V2_DISC_W].reshape(self.N, L, N_DISC, V2_DISC_W)
             back = ((d[..., 6] > 0.5) & (d[..., 7] > 0.5) & (d[..., 9] > 0.5)).any(-1)
             self._was_back = np.where(live[:, None], back, self._was_back)
         for k, col in (("parry", 8), ("throw", 12), ("dash", 13), ("slash", 14)):
             if k in b:
-                out += b[k] * stats[:, :L, col] * alive_now
+                add(k, stats[:, :L, col] * alive_now)
         if "stun" in b:
             s = obs2[:, L:self.active_players, 11] > 0.5
-            out += b["stun"] * (s & ~self._stun0).any(1)[:, None] * alive_now
+            add("stun", (s & ~self._stun0).any(1)[:, None] & alive_now)
             self._stun0 = s
         if "near" in b or "far" in b:
             pos = obs2[:, :self.active_players, 0:2] * wh[:, None] * 0.5
             d = np.linalg.norm(pos[:, None, L:] - pos[:, :L, None], axis=-1).min(-1)
             ok = alive_now & alive2[:, :L] & alive2[:, L:self.active_players].any(1)[:, None]
-            out += ok * DT * (b.get("near", 0.0) * (d < BIAS_NEAR) + b.get("far", 0.0) * (d > BIAS_FAR))
+            for k, on in (("near", d < BIAS_NEAR), ("far", d > BIAS_FAR)):
+                if k in b:
+                    add(k, ok * DT * on)
+        if self.events is not None:  # D210
+            ok = alive_now[:, 0] & alive2[:, 0] & alive2[:, 1] & ~fin
+            for k, x in self.events.look(obs2, self.get_arena_indices(), b, (stats[:, 0, 0] > 0) | (stats[:, 0, 8] > 0)).items():
+                if k in b:
+                    add(k, (ok & x)[:, None] * (DT if k in RATES else 1.0))
+        self._new_round(fin)
         return out
+
+    def _new_round(self, fin) -> None:
+        """What was paid so far and what the events remember start again."""
+        new = fin if self.wild is None else fin | (self.wild.left > 0)  # a new round, or random play before the handover: nothing has been paid yet
+        if new.any():
+            for x in self._paid.values():
+                x[new] = 0.0
+            if self.events is not None:
+                self.events.reset(fin)
 
     def _update_opp_cooldowns(self, obs_next: np.ndarray, fin: np.ndarray) -> None:
         if self.obs_version != 2:
@@ -862,7 +909,7 @@ class AllenVecEnv:
             # D68: kills scored after we died (boomerang still flying) still count in the game, so pay them
             sparse_r += np.where(alive_now | won, tick_r, np.where(live[:, None], self.cfg.kill * stats[:, :L, 0].astype(np.float32), 0.0))
             if self.bias:
-                sparse_r += self._bias_pay(stats, obs2, alive2, alive_now, live, wh)
+                sparse_r += self._bias_pay(stats, obs2, alive2, alive_now, live, wh, fin)
             self.ep_kills += np.where(live[:, None], stats[:, :L, 0], 0)
             self.ep_throws += np.where(alive_now, stats[:, :L, 12], 0)
             self.ep_parries += np.where(alive_now, stats[:, :L, 8], 0)
@@ -918,7 +965,7 @@ class AllenVecEnv:
             end_flat = end_obs.reshape(-1, self.raw_obs_dim)
             d0 = self._nearest_enemy_path(obs_start, ai_start, wh_rep)
             d1 = self._nearest_enemy_path(end_flat, ai_start, wh_rep)
-            if self.cfg.w_nav > 0:
+            if self.cfg.w_nav != 0:  # below 0: a practice bot that pays for walking up (D210)
                 f = lambda d: -self.cfg.w_nav * np.clip(d - self.cfg.nav_free, 0.0, self.cfg.nav_cap) / self.cfg.nav_cap
                 phi0 = phi0 + np.where(alive_start.reshape(-1), f(d0), 0.0)
                 phi1 = phi1 + np.where(alive_end.reshape(-1), f(d1), 0.0)
