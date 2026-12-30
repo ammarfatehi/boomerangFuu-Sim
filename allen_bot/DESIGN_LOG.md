@@ -5213,6 +5213,17 @@ So among the five counted the pay came almost only from PC_s55, and the dashes c
 - **Marks, against PC_s55 as for the map:** recalled disc the largest share of its kills; under 25 dashes a minute; 45% or more over 288 rounds.
 - **What follows:** all three: the style works, a box is filled. Few dashes and recalled kills but under 45%: "not worth it" for the two few-dashes recall boxes (one run, so marked as such). Still 25 dashes or more: the price goes up once, to half of what the new net's own count allows, 6M more, then the same marks. Recalled disc no longer its main weapon: no verdict on the style.
 - **To keep in mind:** no Mick, Juker or aimbot in this training, so its strength against them says nothing.
+**Result of the second try (2026-12-30, 15:45): the style works, all three marks pass.** One run, RQ_few against PC_s55:
+| mark | RQ_few | its start ST_far | first try RE_few |
+|---|---|---|---|
+| recalled disc the largest share of its kills | 64% (thrown 34) | 64% | 50% |
+| under 25 dashes a minute | 23 | 49 | 0.2 |
+| 45% or more, 288 rounds, draw = half | 63% (won 60, draw 7) | 85% | 22% |
+- **Box: recalled, few dashes, up close,** by a small margin on both lines: 23 dashes against 25, 53% of 134 kills from within 4.5 units against 50 (both halves of its games 53). "Recalled, few dashes, from afar" stays with the aimbot only.
+- **Not free:** it lost 22 points against its start. It throws twice as often (20 a minute against 9).
+- **Pay at the end, counted again** (367 rounds, 0 paid wrong), a round, against each of the six: recalled pay .34 to .42, dashes 1.6 to 2.3, so .06 to .09 of cost. Against main1 and GP_far, where it was thin (.23, .17), it is as good as elsewhere now.
+- **So the first try failed by its setup, not by the style.** What was different: the enemies, the price (.04 for .15), the pay without a distance, the start (ST_far for RW_38). Which of these did it was not taken apart.
+- **Map now:** 7 covered, 3 weak only, 4 missing, 2 not possible. Net kept: `bfu-like/new/nets/RQ_few.pt`.
 
 ## D251 (2026-12-30): does a net with the right map, zone and clocks play better? (row 143, the test of D243)
 **Why.** D243 repaired what the net is told; no net has learned with it. The two we checked before, the dash clocks (D239) and the seat (D237), changed nothing in strength.
