@@ -4766,3 +4766,13 @@ Average of 38M, 39M and the end, both seats, 144 rounds a pair (exam three 480),
 - **under 67.7:** what ALL_1 has against the three it learned from them; breadth of our own bots does not replace outside ones.
 - **between:** look at each of the three; no recipe change from this.
 Also read: PA and PK (now unseen) and the 11, next to PC_s55 and ALL_1.
+
+## D231, result (2026-12-30): half-trained versions of the meta bots do no harm and teach nothing new
+Four nets now (HA_3, HA_4: seeds 373, 374, trained with the speedups). Wins in %, both seats, 144 rounds a pair, exam 480; `bfu-round3/out/wr231b.json`, `bfu-mix/out/qx_d231b.json`:
+| | the three (SA_117 to 119) | ten strangers | practice | exam |
+|---|---|---|---|---|
+| **HA_1 to HA_4** | 35.2, 41.0, 32.9, 55.6 (**41.2**) | 50.5, 50.3, 51.8, 55.0 (**51.9**) | 90.0 | 64.2, 66.8, 66.0, 67.6 (**66.2**) |
+| NF, the finished three only (two nets) | 58.9 | 55.3 | 88.8 | 62.2 |
+| RC, no league | 17.1 | 51.6 | 91.1 | 67.7 |
+**By the bars:** the exam is over 65.2 and the ten strangers over 50, so by the letter it helps. But the 50 stood for "more than RC", whose number was 49.4 then and is 51.6 since the seats were repaired. So it is the last case written down before the runs: back to RC in the exam, no more than RC against strangers: **the ages did no harm but taught nothing either.** It learned less from the three than NF and lost less for it.
+**So:** ages of the same few bots are no substitute for different bots. ALL_1 (D234) shows what does it: 44 enemies and 40M. Snapshots are not taken into the league.
