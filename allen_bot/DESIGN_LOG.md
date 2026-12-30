@@ -5175,6 +5175,21 @@ I had not thought of strength: the twins are far easier, and at 88% there is not
 PA and PK recall as much but are left out: their pay came from studying Self-play A (D206).
 **Runs:** 10M each (further from their start than the last ones), the same enemies, new folder `~/src/bfu-rec` at 08d4a29 with all speedups. **Checked before:** 125 kills in four short matches counted again from the picture, 0 rounds paid wrong. Seen there: against Mick and the aimbot hardly any kill is a recalled one (1 of 96), so the pay comes from the stronger enemies.
 **Marks, against PC_s55 as for every bot of the map; a box is filled if all four hold:** (1) the recalled disc is the largest share of its kills; (2) under 25 dashes a minute over whole rounds (RE_many: 25 or more); (3) at least half of its kills from within 4.5 units (RE_far: less than half); (4) 45% or more over 288 rounds, draw = half. One run each.
+**Result (2026-12-30, 14:10): no box filled.** 288 rounds each against PC_s55, draw = half; habits from the recording. GP_walk went along and scored as before (80).
+| bot | wins (start) | recalled share of its kills | dashes a minute (start) | kills from within 4.5 (start) | verdict |
+|---|---|---|---|---|---|
+| RE_far | 11% (85) | 18%, thrown 79% | 0 (49) | 84% (16) | fails 1, 3 and 4 |
+| RE_few | 22% (56) | 50%, thrown 46% | 0.2 (34) | 86% (44) | right box, too weak: fails 4 |
+| RE_many | 82% (80) | 55% | 48 (50) | 40% (28) | strong, but fails 3; the start is hardly changed |
+**Cause, counted after the runs** (20 short matches, 0 rounds paid wrong), a round, at the start of training:
+| against | recalled pay: far, few, many | cost of dashes: far, few |
+|---|---|---|
+| Mick, Juker, aimbot, d73 | .000 to .010, .000 to .043, .000 to .001 | .18 to .36, .08 to .22 |
+| PC_s55 | .36, .13, .27 | .66, .34 |
+So among the five counted the pay came almost only from PC_s55, and the dashes cost more than it brought against each of them. The other three training enemies (ns_s2, hot_s1, mid_s1; a quarter of the usual weight each) were not counted. Stopping to dash was the best answer to that. RE_many had no price and kept playing as before.
+**My mistake:** the plan above already said that Mick and the aimbot give hardly any recalled kills, and I started anyway without setting the price against the pay.
+**Rule for the next runs:** first count pay and cost a round for the start net against every training enemy; start only if the pay is there against most of them and larger than the price. ANALYSIS, not tested: enemies that live long enough (our own strong bots) and a smaller price should do it.
+**Map now:** 6 covered, 4 weak only, 4 missing, 2 not possible; "recalled, few dashes, up close" went from missing to weak (RE_few, on 28 against 26 kills). Nets kept: `bfu-like/new/nets/RE_*.pt`.
 
 ## D251 (2026-12-30): does a net with the right map, zone and clocks play better? (row 143, the test of D243)
 **Why.** D243 repaired what the net is told; no net has learned with it. The two we checked before, the dash clocks (D239) and the seat (D237), changed nothing in strength.
