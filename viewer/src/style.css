@@ -703,9 +703,20 @@ body {
 .rs-hold { right: 12px; bottom: 12px; width: 40px; height: 40px; border: 0; border-radius: 10px; cursor: pointer; pointer-events: auto; opacity: 0.75;
   background: linear-gradient(#fffaf6, #fffaf6) 13px 50% / 5px 16px no-repeat, linear-gradient(#fffaf6, #fffaf6) 22px 50% / 5px 16px no-repeat, rgba(27, 34, 46, 0.7); }
 .rs-hold:hover { opacity: 1; }
-.rs-fast { right: 60px; padding: 0; background: rgba(27, 34, 46, 0.7); color: #fffaf6; font-size: 18px; line-height: 40px; text-align: center; }
-.rs-fast:empty::before { content: ''; position: absolute; left: 11px; top: 12px; width: 18px; height: 16px; background: #fffaf6; clip-path: polygon(0 0, 50% 50%, 50% 0, 100% 50%, 50% 100%, 50% 50%, 0 100%); }
+.rs-fast { right: 60px; padding: 0; background: rgba(27, 34, 46, 0.7); color: #fffaf6; }
+.rs-fast svg { inset: 0; margin: auto; height: 18px; max-width: 28px; }
+.rs-fast path, .rs-speed path { fill: currentColor; stroke: currentColor; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .rs-fast:disabled { cursor: default; }
+.rs-tape { inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+.rs-tape.on { opacity: 1; }
+/* like READY and GO: cream with a thick dark line around it */
+.rs-speed { left: calc(48px * var(--s)); bottom: calc(36px * var(--s)); display: flex; align-items: center; gap: 0.12em; transform-origin: 0 100%; pointer-events: none;
+  color: #fffaf6; font-size: max(56px, calc(140px * var(--s))); line-height: 1; letter-spacing: -0.02em; }
+.rs-stage .rs-speed > * { position: relative; }
+.rs-speed span { -webkit-text-stroke: 0.09em #333131; paint-order: stroke fill; }
+.rs-speed svg { height: 0.72em; overflow: visible; filter: drop-shadow(0.04em 0 #333131) drop-shadow(-0.04em 0 #333131) drop-shadow(0 0.04em #333131) drop-shadow(0 -0.04em #333131); }
+.rs-speed path { animation: rs-run var(--beat) ease-in-out infinite; animation-delay: calc(var(--i, 2) * var(--beat) / 5); }
+@keyframes rs-run { 0%, 60%, 100% { translate: 0 0; } 25% { translate: 2px 0; } }
 
 .rs-title { left: 50%; top: 50%; translate: -50% -50%; white-space: nowrap; font-size: 140px; line-height: 1.347; letter-spacing: -0.02em;
   color: #fffaf6; -webkit-text-stroke: 9px #333131; paint-order: stroke fill; }

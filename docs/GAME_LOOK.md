@@ -93,7 +93,8 @@ runs once the page says GO, and the next one only comes after the score screen.
 page sends `pause` and `resume`, and the server stops the simulation in between. Restart and Quit match are there too, and
 R restarts a match you play in.
 
-**Fast forward**: the button beside Pause, during play. The first press runs the rest of the round 2x as fast, the second 4x, the
+**Fast forward**: the button beside Pause, during play; it shows what the next press does, the corner how fast it goes, and
+`tape.ts` draws the picture like a tape wound on. The first press runs the rest of the round 2x as fast, the second 4x, the
 third plays it out at once and goes to the scores; the next round starts at normal speed. The page sends `speed` and `skip`. In a
 skipped round whoever still plays stands still, and every frame still counts for the awards. Practising alone has no such button.
 

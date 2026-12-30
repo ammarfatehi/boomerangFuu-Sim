@@ -14,6 +14,7 @@ import { clamp, css, curve, DARK, dashes, fade, fileOf, fitText, inBack, inExpo,
 import { MatchStats, ranks } from './matchStats';
 import type { ArenaRenderer3D } from './renderer3d';
 import { ScreenCharacters } from './screenCharacters';
+import { arrows, Tape } from './tape';
 import { hatUrl } from './hatPicture';
 import { slotCharacterKey, slotHat, type FrameSnapshot } from './types';
 
@@ -87,6 +88,7 @@ export class RoundScreens {
   onSpeed: (x: number) => void = () => {};
   speed = 1;
   private fastBtn = document.createElement('button');
+  private tape = new Tape(this.root, this.tagLayer);
   private heldAt = 0;
   private lost = 0; // time spent paused
   private timers = new Set<{ fn: () => void; due: number; id: number }>();
@@ -213,13 +215,14 @@ export class RoundScreens {
     if (x === this.speed) return;
     this.speed = x;
     this.labelSpeed();
+    this.tape.show(x); // at once, however slowly the pictures come
     this.onSpeed(x);
   }
 
-  /** The button says how fast it goes, and its hint what the next press does. */
+  /** The button shows what the next press does; how fast it goes now stands in the corner (tape.ts). */
   private labelSpeed(): void {
-    const [face, hint] = this.speed === 1 ? ['', 'Fast forward: 2x'] : this.speed === 2 ? ['2x', 'Fast forward: 4x'] : this.speed === 4 ? ['4x', 'Skip to the scores'] : ['…', 'Skipping to the scores'];
-    this.fastBtn.textContent = face;
+    const [face, hint] = this.speed === 1 ? [arrows(2), 'Fast forward: 2x'] : this.speed === 2 ? [arrows(3), 'Fast forward: 4x'] : [arrows(2, true), this.speed === 4 ? 'Skip to the scores' : 'Skipping to the scores'];
+    this.fastBtn.innerHTML = face;
     this.fastBtn.title = hint;
     this.fastBtn.setAttribute('aria-label', hint);
     this.fastBtn.disabled = this.speed === Infinity;
@@ -516,6 +519,7 @@ export class RoundScreens {
   update(dt: number): void {
     this.pauseBtn.classList.toggle('hidden', !this.canHold || this.held);
     this.fastBtn.classList.toggle('hidden', this.phase !== 'playing' || !this.canHold || this.held || this.stats.n < 2); // practice has no end to get to
+    this.tape.show(this.phase === 'playing' && !this.held ? this.speed : 1);
     if (this.phase === 'off') return;
     const now = this.now();
     if (this.slowFrom) this.timeScale = mix(1, 0.015, outSine(clamp((now - this.slowFrom) / 500)));
@@ -538,6 +542,7 @@ export class RoundScreens {
 
   /** Right after the field was drawn: keeps the picture that will lie behind the scores. */
   drawn(): void {
+    this.tape.draw(this.canvas, this.now());
     if (this.now() < this.shotAt) return;
     this.shotAt = Infinity;
     const c = document.createElement('canvas');
