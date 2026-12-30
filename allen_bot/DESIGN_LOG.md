@@ -5085,6 +5085,18 @@ Wins against the three are the ones scored again from both seats (D236, `nets.js
 **Checked:** three rollouts of the older net's words equal the net played one decision at a time, memory cleared where a round starts; rows without a pull add nothing; a net is not pulled from itself, a disturbed one comes back (distance .04 left alone, .0005 pulled); the recorded and the plain way of learning give the same weights with the pull on. That last test first failed by .4%: the same three gradients were added in another order, and made-up play blows up last bits; same order, same weights.
 **It holds in real training** (the exact line of the runs, 600k, seed 371; the same with the pull at a millionth): KL(PC_s55 || net) in rounds against the practice bots, by 100k steps: pulled .024 .035 .037 .048 .053 .053, free .064 .264 .362 .400 .710 .654. So plain training walks far away from the net it started from within half a million steps, also in the rounds against bots it was good at before. No slower with the pull (4,800 decisions/s).
 
+### D249, result (2026-12-30, 12:52): the pull keeps the strength while the net learns the league, but not through the guard against Ammar's slash
+`bfu-pull/out/exam.json` (480 rounds a pair), `three.json` (144), same rounds and averaging as NF, RC (`pl.py`):
+| mean of two seeds | exam | Ammar, Chiraag, Self-play A | the three | lost to Ammar's slash |
+|---|---|---|---|---|
+| RC, no league | 67.7 | 86.0, 66.9, 50.3 | 17.2 | 8.3 |
+| NF, league | 62.2 | 74.5, 61.3, 50.8 | 58.9 | 17.5 |
+| **PL, league and pull** | **66.6** (65.6, 67.7) | 78.1, 65.7, 56.0 | **54.9** (44.7, 65.1) | **16.0** (13.1, 19.0) |
+
+- **By the marks:** (1) exam 66.7: missed by .07. (2) 42 against the three: met. (3) 11.5 to Ammar's slash: **missed clearly.** So the pull does not go into the big mix on this result.
+- **What it did:** +4.4 in the exam over NF for 4 points against the three, up against all three enemies (+4, +4, +5). One run differs by 2.3 from the next with the same recipe, so +4.4 between two averages of two is about 1.9 of its standard errors: likely, not certain. Of all recipes with a league from PC_s55 it is the first pair that keeps the exam within 1.1 of RC.
+- **What it did not do:** the guard. D248 said the loss at Ammar is this guard, knocked loose by the league, and that holding the net near its older self brings it back. The net was held (distance .05 to .08 all the way) and the guard is gone all the same. So either the pull does not reach the moments with Ammar, or the guard hangs on differences far smaller than that distance shows.
+
 ## D250 (2026-12-30): three practice bots that kill with the recalled disc, for the map's empty boxes (row 145)
 **Why:** the map drawn again (D246) has nothing, or only the aimbot (10%), where the recalled disc kills up close or with few dashes. Allen: "yeah" (to: train those three).
 **Pay:** a kill .1; + .9 if it was made with the bot's disc on its way back and from the right distance, both judged at the kill, so nothing has to be remembered: up close = all of it within 3.5 units, falling to nothing at 6; from afar = all of it from 5.5 on, nothing under 3.5. Few dashes: every dash costs .15 at once (D246). Death -.15 as before.
