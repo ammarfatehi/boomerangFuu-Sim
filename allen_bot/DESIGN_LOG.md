@@ -5020,8 +5020,8 @@ A draw = half (`all_ALW20`, `all_ALW30`, `ex_ALWsteps`, `new6_ALWsteps`; the exa
 **Test:** PL_1, PL_2 = NF_1, NF_2 (D227: PC_s55, 8M, 80% practice, 20% SA_117 to 119, seeds 371, 372) and nothing else changed but the pull to PC_s55. NF was chosen because its loss is the clearest and it is short.
 | known before | exam | wins against the three | lost to Ammar's slash |
 |---|---|---|---|
-| no league: RC_1, RC_2 | 67.7 | 10.8 | 8.4 |
-| league: NF_1, NF_2 | 62.2 | 50.7 | 17.5 |
+| no league: RC_1, RC_2 | 67.7 | 17.2 | 8.4 |
+| league: NF_1, NF_2 | 62.2 | 58.9 | 17.5 |
 
-**Marks, before the runs (mean of both seeds, averaged nets, the same rounds):** (1) keeps: exam 66.7 or more; (2) still learns: 35 or more against the three; (3) for the reason we think: 11.5% or less lost to Ammar's slash. All three: the pull goes into the next test of the big mix (ALN's recipe, 20M). (1) and (3) without (2): too strong, once more at .05. Without (3): it does not hold this guard, and the explanation of D248 is in doubt.
-NF ran on older code; D239's CK on newer code matched RC (67.8 against 67.7), so the code is not a second difference.
+**Marks, before the runs (mean of both seeds, averaged nets, the same rounds):** (1) keeps: exam 66.7 or more; (2) still learns: 42 or more against the three (60% of what NF gained); (3) for the reason we think: 11.5% or less lost to Ammar's slash. All three: the pull goes into the next test of the big mix (ALN's recipe, 20M). (1) and (3) without (2): too strong, once more at .05. Without (3): it does not hold this guard, and the explanation of D248 is in doubt.
+Wins against the three are the ones scored again from both seats (D236, `nets.json`), not the 50.7 of D227; the mark was 35 on the old numbers and was moved before any run. NF ran on older code; D239's CK on newer code matched RC (67.8 against 67.7), so the code is not a second difference.
