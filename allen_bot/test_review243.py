@@ -60,3 +60,10 @@ def test_a_walk_is_judged_against_the_rows_that_count():
     from allen_bot.goals import walk_advantage
     r = torch.Generator().manual_seed(1); pay, end = torch.randn(16, 4, generator=r), torch.rand(16, 4, generator=r) < .1; live = torch.rand(16, 4, generator=r) < .6; pay[~live] = 5.
     assert abs(float(walk_advantage(pay, end, live=live)[live].mean())) < 1e-5 < .1 < abs(float(walk_advantage(pay, end)[live].mean()))
+
+
+def test_a_parry_is_not_a_swing_he_makes():
+    from allen_bot import foresee as Q
+    f = np.zeros((Q.H + 6, 2, Q.N_FACTS), np.float32); f[..., 10] = f[..., 12] = 1.; f[0, :, 11] = 1.
+    for t in range(3, len(f)): f[t, 0, 6] = max(1.17 - .05 * (t - 3), 0); f[t, 1, 6] = max(.97 - .05 * (t - 3), 0)  # .. his clock jumps: a parry, a swing
+    f[:3, 0, 6] = .6, .55, .5; yes, ok, *_ = Q.answers(f); assert ok[0, :, 0].all() and yes[0, :, 0].tolist() == [0., 1.]

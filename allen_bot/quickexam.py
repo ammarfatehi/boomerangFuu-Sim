@@ -501,6 +501,7 @@ def exam(who: dict, jobs: list, procs: int = 1, slots: int = SLOTS, exact: bool 
 
 def table(rows: list, mine: list[str], vs: list[str]) -> tuple[str, dict]:
     """The rounds -> what to print, and the same as numbers"""
+    from allen_bot.gate import _ci
     got: dict = {}
     for (a, b, k, seed), w, cause, ticks in rows:
         s = k % 2
@@ -516,7 +517,7 @@ def table(rows: list, mine: list[str], vs: list[str]) -> tuple[str, dict]:
                 continue
             p, N = float(np.mean([r["win"] for r in R])), len(R)
             L.append(p)
-            half = 1.96 * math.sqrt(max(p * (1 - p), 0.25 / N) / N)
+            half = _ci(p, N)
             both = float(np.mean([r["draw"] for r in R]))
             line += (f"{p * 100:.0f}% ±{half * 100:.0f}" + (f" (draw {both * 100:.0f}%)" if both >= 0.05 else "")).rjust(n)
             num[f"{a} vs {b}"] = dict(rounds=N, win=round(p, 4), half=round(half, 4), draw=round(float(np.mean([r["draw"] for r in R])), 4), seconds=round(float(np.mean([r["seconds"] for r in R])), 1),
