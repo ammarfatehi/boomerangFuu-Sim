@@ -4580,6 +4580,18 @@ One seed each, so 2 and 3 are read as signs, not as proof. HA_3 and HA_4 moved b
 - between: nothing decided; then a second seed of the better control, not more ALR.
 One seed for each control and two for ALR, so even "helps" asks for a second seed of the control before the recipe changes. The recipe itself changes only if Allen says so.
 
+### D235, first of two: ALR_1 is far behind (2026-12-30)
+A draw counts half; `bfu-res/out/two/all_ALR_1.json`, `allp_`, `ex_`:
+| | ALL_1, normal | ALW_1, 4x plain | ALR_1, 4x residual |
+|---|---|---|---|
+| mean over the 43 / at 50 or more | 78.8 / 43 | 83.3 / 43 | **71.0** / 42 (PA 39) |
+| 11 unseen | 75.2 | 74.9 | **62.9** |
+| wins against Ammar, Chiraag, Self-play A | 85, 71, 64 | 90, 74, 70 | 64, 66, 66 |
+
+Behind ALW_1 on 39 of 43, by 12.3 (10.8 to 13.7 by the rounds). For the bar "no use" the average of both counts: ALR_2 would need 95.6 to reach 83.3, so the verdict is as good as certain; it is written when ALR_2 is scored.
+**In the training notes:** both residual runs learn slower all the way (win rate per 5M: ALR_1 51 to 67, ALR_2 53 to 73; ALL_1 57 to 74, ALW_1 56 to 81). The rule that holds the KL at .01 gave them a third to a half of the learning rate (.0002 to .0003; ALL_1 .0006 to .0007, ALW_1 .0004 to .0005), and they stay surer of their moves (entropy .09 to .15 against .20 to .43).
+**Why (ANALYSIS, medium):** with the blocks the same step changes the play more, so the rule makes the steps smaller, and less is tried. Not tested. The papers trained such nets from scratch; here the blocks were put into a finished net.
+
 ## D236 (2026-12-29): whole-round scores came from one seat only (found while judging D232)
 **Bug, mine:** `preflight._duel`, under every "whole rounds" score, style measure and join of the league since D213, always made the tested net the game's player 1. The game moves player 1 before player 2 (D146), so the two seats are not alike. D146 repaired training and the gate; this tool was missed.
 **How it showed:** SK_119 had 15% in whole rounds and about half in the style check, where the roles are swapped. Before the repair the same pair gave SK_119 18% as the tested one and 58% as the enemy.
