@@ -129,6 +129,30 @@ def test_a_perfect_guess_scores_zero_and_few_rows_count_little():
     assert Q.loss(avg, yes, ok, xy + 1, one)[Q.N_YES:].max() < 1.0 and Q.loss(avg, yes, ok * 0, xy, oxy * 0).abs().sum() == 0
 
 
+def test_every_swing_counts_also_one_that_parries_at_once():
+    """D243: with the game's own clocks (--true-critic) a swing that parries within the same decision leaves 1.17 and not 1: 12% of the swings of a d73 match were answered "he does not slash"."""
+    from allen_bot.env import AllenVecEnv
+    from allen_bot.snapshot import SnapshotPool, pool_member
+    n = 48; env = AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=7, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True, recall_feats=True, menu=True, true_inputs=True, true_critic=True, round_end_early=True)
+    pool = SnapshotPool(None, "cpu", seed=0); [pool.add_net(pool_member(c, obs_dim=env.obs_dim, device="cpu")) for c in ("mickbot", "juker")]; env.pool, env.snapshot_prob = pool, 1.
+    for e in range(n): env._draw_opponents(e)
+    env._refresh_features(np.ones(n, bool)); tick, now, R, swings, both = env._tick, [], {k: [] for k in ("obs", "priv", "rew", "died", "mask", "fresh")}, [], 0
+
+    def ticked(*a, **k): out = tick(*a, **k); now.append((np.asarray(out[6])[:, 1, 14] + np.asarray(env.vec.get_tick_extra())[:, 1, 0], np.asarray(out[3]) | np.asarray(out[4]))); return out
+    env._tick = ticked; r, fresh = np.random.default_rng(0), np.ones(n, bool); o, p = env.learner_obs(), env.privileged_obs()
+    for _ in range(900):
+        d = r.choice([0, 1, 15, 25, 33, 34, 35], n, p=[.3, .1, .1, .3, .1, .05, .05]); a = np.stack([d] + [np.zeros(n, np.int64)] * 3, -1); now.clear()
+        for k, v in (("obs", o[:, :1200].copy()), ("priv", p.copy()), ("fresh", fresh)): R[k].append(v)
+        o, w, _, _, m = env.step(a); p = env.privileged_obs(); fresh = env.ended.copy()
+        for k, v in (("rew", w), ("died", env.died.reshape(-1).copy()), ("mask", m)): R[k].append(v)
+        z, live = np.zeros(n, int), np.ones(n, bool)
+        for x, fin in now: z += x * live; live &= ~fin
+        swings.append(z)
+    f = Q.facts(**{k: np.stack(v) for k, v in R.items()}); yes, ok, *_ = Q.answers(f); T, s, rnd = len(yes), np.stack(swings) > 0, np.cumsum(f[..., 11] > .5, 0)
+    truth = np.any([s[j:j + T] & (rnd[j + 1:j + 1 + T] == rnd[:T]) for j in range(Q.H)], 0); g = ok[..., 0]; both = (f[1:, :, 6] > 1.001) & s[:-1] & (rnd[1:] == rnd[:-1])
+    print("swings", s.sum(), "with a parry at once", both.sum(), "yes", (truth & g).sum()); assert both.sum() > 5 and (truth & g).sum() > 300 and (truth & g & (yes[..., 0] < .5)).sum() <= .003 * (truth & g).sum() and not (~truth & g & (yes[..., 0] > .5)).any(), (both.sum(), (truth & g & (yes[..., 0] < .5)).sum(), (~truth & g & (yes[..., 0] > .5)).sum())
+
+
 def test_facts_from_real_rounds():
     from allen_bot.parallel_env import ParallelAllenEnv
     from allen_bot.policy import AllenPolicy

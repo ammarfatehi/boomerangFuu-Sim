@@ -348,7 +348,7 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
     known = [s for s in dict.fromkeys(c["pool"]) if role_of(s)]
     bad += [judge_opponent(s, {})[0] for s in dict.fromkeys(c["pool"]) if not role_of(s)]
     if not bad:
-        with get_context("spawn").Pool(min(procs, len(known))) as P:
+        with get_context("spawn").Pool(max(1, min(procs, len(known)))) as P:
             for m in P.imap(measure_opponent, [(s, net, 450, 32) for s in known], chunksize=1):
                 b = judge_opponent(m["spec"], m)
                 bad += b

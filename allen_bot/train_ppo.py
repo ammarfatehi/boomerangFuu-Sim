@@ -924,6 +924,8 @@ def main() -> None:
     arch["scale"] = bool(args.input_scales)
     if args.foresee and not (args.lstm and args.active_players == 2 and args.learner_seats == 1):
         raise SystemExit("--foresee needs --lstm and duels")
+    if args.foresee and args.num_steps < 15:
+        raise SystemExit("--foresee looks half a second ahead: --num-steps must be 15 or more")
     if args.foresee:  # "I kill" is read off the pay (foresee.facts)
         _pay, _own = {"win": RewardCfg.win, "kill": RewardCfg.kill, **dict(kv.split("=") for kv in args.reward)}, dict(kv.split("=") for kv in args.bias)
         if float(_pay["win"]) + float(_pay["kill"]) + min(0.0, *(float(_own.get(k, 0)) for k in ("slash_kill", "disc_kill"))) < 0.5:
@@ -1066,6 +1068,8 @@ def main() -> None:
     b_priv = torch.zeros((T, B, critic_priv_dim), dtype=torch.float32, device=device) if critic_priv_dim > 0 else None
     b_acts = torch.zeros((T, B, n_heads), dtype=torch.int64, device=device)
     b_decided = torch.ones((T, B), dtype=torch.bool, device=device) if policy.hold > 1 else None
+    if args.mid_starts > 0 and args.mid_temp != 1.0 and args.workers > 1 and not roll_mode:
+        raise SystemExit("--mid-temp with --workers needs the rollout workers")
     b_temp = torch.ones((T, B), dtype=torch.float32, device=device) if args.mid_starts > 0 and args.mid_temp != 1.0 else None
     b_press = torch.zeros((T, B), dtype=torch.float32, device=device) if args.mid_starts > 0 and args.mid_press > 0 else None
     b_logp = torch.zeros((T, B), dtype=torch.float32, device=device)
@@ -1463,9 +1467,9 @@ def main() -> None:
                 **{f"loss/{k}": v for k, v in upd_stats.items()},
             }
             if args.menu:  # D179: share of the decisions in which he stands still, by choice or because nothing else is open (it said "could choose at all" here: not that)
-                rec["menu/one"] = float((np.isin(roll["act"][..., 0], [16]) & roll["mask"]).sum() / max(roll["mask"].sum(), 1))
+                rec["menu/one"] = float(((b_acts[..., 0] == 16) & b_masks.bool()).sum() / b_masks.sum().clamp(min=1))
             rec.update({f"rewind/{k}": v for k, v in rated_stats.items()})
-            if args.goals:  # D177: where he wants to go (share of the time), how often he changes his mind, and does he go there
+            if args.goals and roll_mode:  # D177: where he wants to go (share of the time), how often he changes his mind, and does he go there
                 _g, _m = roll["act"][..., 1], roll["mask"] & (roll["obs"][:T, :, -GOAL_W + CHOOSE] < 0.5)
                 rec["goal/share"] = [round(float((_g[roll["mask"]] == g).mean()), 3) for g in range(N_GOALS)]
                 rec["goal/changes"] = float(1 - np.take_along_axis(roll["obs"][:T, :, -GOAL_W + 4 * N_GOALS:-GOAL_W + 5 * N_GOALS], _g[..., None].astype(np.int64), -1)[..., 0][_m].mean())

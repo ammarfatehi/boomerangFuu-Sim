@@ -49,7 +49,7 @@ def trainer(monkeypatch):
     for o, k, v in ((PE, "ParallelAllenEnv", One), (PE, "mp", type("M", (), {"get_context": staticmethod(lambda _: Thread)})), (lstm.Core, "__init__", loud), (PO, "draw", listen), (TP, "ppo_update", see)):
         monkeypatch.setattr(o, k, v)
 
-    def run(folder, updates, extra="", stop=None, again=False, plain=False):
+    def run(folder, updates, extra="", stop=None, again=False, plain=False, alone=False):
         see.stop = stop and len(got) + stop
         argv = launch("K2", str(folder), N, 214, ["--save-play", "none", "--device", "cpu", *RECIPE.split(), *extra.split()], 2, updates * T * N)
         i, j = argv.index("--pool-ckpts"), argv.index("--pool-weights")
@@ -57,6 +57,9 @@ def trainer(monkeypatch):
         argv[argv.index("--lstm-context") + 1] = "48"
         if plain:  # five buttons, no memory
             for f, n in (("--menu", 0), ("--rel-inputs", 0), ("--stick-lock", 0), ("--two-step", 0), ("--hold", 0), ("--lstm", 1), ("--lstm-context", 1), ("--foresee", 1)): i = argv.index(f); del argv[i:i + 1 + n]
+        if alone:  # no workers: the trainer plays itself, and that needs a net without memory
+            argv[argv.index("--workers") + 1] = "1"
+            for f in ("--lstm", "--lstm-context", "--foresee"): i = argv.index(f); del argv[i:i + 2]
         if again: argv.remove("--no-resume")
         monkeypatch.setattr(sys, "argv", ["train_ppo", *argv])
         try: TP.main()
@@ -120,3 +123,14 @@ def test_pay_after_a_death_is_learned_from(trainer, tmp_path):
     n = 0
     for (at, m), r in zip(late, seen): n += len(at); assert (r[at[:, 0], at[:, 1]] == 7).all() and not r[~m].any()
     assert n > 0
+
+
+def test_a_menu_net_without_rollout_workers(trainer, tmp_path):
+    """The log line asked the workers' buffers, which are not there (D243)."""
+    run, *_ = trainer; run(tmp_path, 3, alone=True); rows = [json.loads(x) for x in open(tmp_path / "metrics.jsonl")]
+    assert rows and all(0 <= r["menu/one"] <= 1 for r in rows)
+
+
+def test_foresee_needs_half_a_second(trainer, tmp_path):
+    run, *_ = trainer
+    with pytest.raises(SystemExit, match="num-steps"): run(tmp_path, 2, "--num-steps 12")

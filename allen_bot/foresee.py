@@ -74,7 +74,9 @@ def answers(f: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarr
         raise ValueError(f"needs more than {H} rows")
     live, rnd = (f[..., 10] > 0.5) & (f[..., 12] > 0.5), np.cumsum(f[..., 11] > 0.5, 0)
     up = lambda c, by: np.concatenate([np.zeros((1, B), bool), (f[1:, :, c] > f[:-1, :, c] + by)]) & live & (f[..., 11] < 0.5)
-    did = np.stack([up(6, 0.2) & (f[..., 6] < 1.001), up(5, 0.2), up(7, 0.01)], -1)  # a cooldown that jumps up = he just did it; the slash's to 1.2 (--true-critic) is a parry, not a swing
+    # a cooldown that jumps up = he just did it. The slash's to 1.2 (--true-critic) is a parry: with a swing in the same decision if he could swing before it (in the middle of a swing it is still over .69)
+    ready = np.concatenate([np.zeros((1, B), bool), f[:-1, :, 6] < 0.65])
+    did = np.stack([up(6, 0.2) & ((f[..., 6] < 1.001) | ready), up(5, 0.2), up(7, 0.01)], -1)
     end = np.stack([f[..., 8] > 0.5, f[..., 9] > 0.5], -1)  # these happen in the step that starts at their row
     yes, ok = np.zeros((T, B, N_YES), np.float32), np.zeros((T, B, N_YES), bool)
     whole = rnd[H:] == rnd[:T]  # the round lasts until then
