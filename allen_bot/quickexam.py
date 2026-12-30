@@ -118,6 +118,7 @@ class Net:
 
     def logits(self, f: np.ndarray, state: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """f (R, inputs), state (2, R, memory) -> the 53 moves (R, 53), new state. An old net: its four outputs side by side (R, 23)"""
+        from allen_bot.stylein import mix_heads, style_of
         from allen_bot.submission_v2 import MENU_NVEC, aim_inputs, block_np, keep_or_stop, rel_inputs_np, two_step
         b = self.b
         if self.net is None:  # the match bot's own net, row by row
@@ -131,10 +132,16 @@ class Net:
             return np.stack(out), state
         seen = f if b._obs_mask is None else np.ascontiguousarray(f * b._obs_mask, F32)  # only the net itself does not see them, the rules of the menu do
         x = ([rel_inputs_np(seen)] if b.rel else []) + ([aim_inputs(seen, np).astype(F32)] if "actor_enc.aim_lock" in b.w else [])
+        gate = b.w.get("actor_enc.style_gate.weight")  # D255, stored turned round
+        if gate is not None:
+            x.append(np.ascontiguousarray(style_of(seen), F32))
         out, new = self.net.run(seen, np.concatenate(x, -1) if x else np.zeros((len(f), 0), F32), np.ascontiguousarray(state) if b.core else None)
         if self.old:
             return out, state
         n, w0 = MENU_NVEC[0], b.w["actor_heads.0.bias"].shape[0]
+        if gate is not None:
+            z0 = mix_heads(out[:, :w0], style_of(f), gate.T, np)
+            out, w0 = np.concatenate([z0, out[:, w0:]], -1), z0.shape[1]
         z = block_np(out[:, :n], f, "actor_enc.lock" in b.w, "actor_enc.no_slash" in b.w, "actor_enc.aim_lock" in b.w)
         if "actor_enc.two_step" in b.w:
             z = two_step(np.concatenate([z, out[:, n:w0]], -1), np)
@@ -164,12 +171,17 @@ class Seats:
         self.dice, self.at = np.zeros((n, CAP // 2 + 1, 4), F32), np.zeros(n, np.int64)
         self.seq = np.zeros((2, n, 5), F32)
         self.free = list(range(n))[::-1]
+        self.style = None  # D255: (n, STYLE_W), what each seat is told about its enemy
 
-    def start(self, net: Net, seed: int) -> int:
+    def start(self, net: Net, seed: int, style: np.ndarray | None = None) -> int:
         """AllenBotV2.reset and on_round_start, for a seat that is free -> its row"""
         i = self.free.pop()
         self.net[i], self.greedy[i], self.hold[i], self.state[i] = net, net.b.greedy, net.b.move_hold, np.zeros((2, net.memory), F32)
         self.fresh[i], self.held[i], self.hold_left[i], self.hold_dir[i], self.at[i] = True, False, 0, 0, 0
+        if style is not None or self.style is not None:
+            from allen_bot.stylein import STYLE_W
+            self.style = np.zeros((self.n, STYLE_W), F32) if self.style is None else self.style
+            self.style[i] = 0.0 if style is None else style
         if not net.b.greedy:  # four draws a decision, one per output; with the menu the last three have nothing to choose
             self.dice[i] = np.random.default_rng(seed).random(self.dice[i].size).reshape(-1, 4)
         return i
@@ -215,6 +227,10 @@ class Seats:
             feat[r[told]] = put_shield(feat[r[told]], seen[told], np.zeros((int(told.sum()), 6), bool) if shields is None else shields[told])
         at = ai + len(W.info) * mapped
         f = np.concatenate([feat[r], self.fast.grid(at, raw, mw, sw, pb), self.fast.route(at, raw, pb=pb, mw=mw)[0]] + ([] if self.old else [self.fe.rec_out[r]]), -1)
+        if self.style is not None:
+            from allen_bot.stylein import style_of
+            told = np.array(["actor_enc.style_gate.weight" in self.net[i].b.w for i in r])
+            style_of(f)[told] = self.style[r[told]]
         z, groups = np.empty((len(r), sum(NVEC) if self.old else 53), F32), {}
         for j, i in enumerate(r):
             groups.setdefault(id(self.net[i]), []).append(j)
@@ -271,6 +287,7 @@ class Table:
     """Plays matches side by side in this process. who: {name: ("net", npz, greedy) | ("bot", spec)}."""
 
     def __init__(self, who: dict, slots: int = SLOTS, exact: bool = False, shield: str | None = None) -> None:
+        self.styles = None  # D255: (stylein.Bank, tell the counts of another bot instead)
         self.who, self.n, self.exact, self.shield = who, slots, exact, shield  # shield: "me" or "him" starts every round with one (D240)
         self.world = World()
         self.nets: dict[str, Net | None] = {}
@@ -297,6 +314,16 @@ class Table:
                     q = None
             self.nets[name] = q
         return self.nets[name]
+
+    def _told(self, foe: str, seed: int) -> np.ndarray | None:
+        """D255: how this enemy plays, by the file of --style; a bot that is not in it is an error, not a stranger. None: nothing is told"""
+        if self.styles is None:
+            return None
+        bank, other = self.styles
+        foe = foe.split("@")[0].lower()
+        if foe not in bank.at:
+            raise ValueError(f"--style has nothing on {foe}")
+        return bank.draw((bank.at[foe] + (len(bank.v) // 2 if other else 0)) % len(bank.v), np.random.default_rng([seed, 255]))
 
     def alone(self, job) -> bool:
         return any(self._net(x) is None for x in job[:2])
@@ -337,12 +364,14 @@ class Table:
             q = self._net(name)
             if q is None:
                 bot = s.bots[seat] = self._bot(name, own)
+                if self.styles is not None and "actor_enc.style_gate.weight" in getattr(bot, "w", {}):
+                    raise ValueError(f"{name} plays one row at a time, and there nobody tells it how the enemy plays")
                 if self.who[name][0] == "net":
                     bot.seed = own
                 self.world.tell(bot, dice, s.map)
             else:
                 s.halls[seat] = self.old if q.old else self.all
-                s.rows[seat] = s.halls[seat].start(q, own)
+                s.rows[seat] = s.halls[seat].start(q, own, self._told(s.seats[1 - seat], seed) if "actor_enc.style_gate.weight" in q.b.w else None)
         return s
 
     def play(self, take):
@@ -539,13 +568,14 @@ def _work(_) -> list:
     return list(_T["table"].play(take))
 
 
-def exam(who: dict, jobs: list, procs: int = 1, slots: int = SLOTS, exact: bool = False, shield: str | None = None) -> list:
+def exam(who: dict, jobs: list, procs: int = 1, slots: int = SLOTS, exact: bool = False, shield: str | None = None, styles=None) -> list:
     """jobs: (a, b, k, seed) -> [(job, winner's seat or None, cause of death per seat, ticks)], in the order of the jobs"""
     from multiprocessing import get_context
     procs = max(1, min(procs, len(jobs)))
     if all("bot" in (who[a][0], who[b][0]) for a, b, *_ in jobs):
         slots = min(slots, LONE)
     t = Table(who, max(2, min(slots, math.ceil(len(jobs) / procs))), exact, shield)
+    t.styles = styles
     t.warm(jobs)
     _T.update(table=t, parts=parts(t, jobs, procs))
     ctx = get_context("fork")  # everything is loaded and prepared once, and shared
@@ -600,6 +630,7 @@ def main() -> int:
     ap.add_argument("--exact", action="store_true", help="the match bot's own numpy net: slower, the very same rounds as the tournament harness")
     ap.add_argument("--slots", type=int, default=SLOTS)
     ap.add_argument("--shield", choices=("me", "him"), default=None, help="D240: every round starts with a shield on this side; me = the net under test")
+    ap.add_argument("--style", default=None, help="D255: FILE of playstyles for nets that are told how the enemy plays; FILE@other tells them another bot's; without it they are told nothing")
     ap.add_argument("--json", default=None)
     a = ap.parse_args()
     if not available():
@@ -609,7 +640,14 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as d:
         who, mine, vs = players(a.nets, [v for v in a.vs.split(",") if v], a.field, d)
         jobs = [(m, v, k, a.seed + 7 * k) for m in mine for k in range(a.rounds) for v in vs if m != v]
-        rows = exam(who, jobs, procs, a.slots, a.exact, a.shield)
+        styles = None
+        if a.style:
+            from allen_bot.stylein import Bank
+            path, _, how = a.style.partition("@")
+            if how not in ("", "other"):
+                raise SystemExit("--style FILE or FILE@other")
+            styles = (Bank(path), how == "other")
+        rows = exam(who, jobs, procs, a.slots, a.exact, a.shield, styles)
     text, num = table(rows, mine, vs)
     print(text)
     print(f"{len(rows)} rounds, {a.rounds} a pairing, in {time.perf_counter() - t0:.1f} s with {procs} processes", flush=True)

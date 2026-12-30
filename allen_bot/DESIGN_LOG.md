@@ -5154,6 +5154,16 @@ The pull holds it where it pulls (practice rounds), the league rounds take it aw
 **Next question: does every bot punish the reflex, or only one that met PC_s55?** The friends' bots never met it; every bot of the league did. The twins of D226 answer it: SA_116 to 119 had PC_s55 among their opponents, SB_116 to 119 the same pay without it. Same swap, 144 rounds a pairing, and four bots that learned from the practice bots alone (OV_s4, OV_s5, TH_s6, TS_s6).
 **Marks, before the rounds** (gain in wins from PL's dashes, mean of both): SA 10 or more and SB 3 or less = meeting PC_s55 is what does it, so a league should be made of bots that never met ours; SB 8 or more = strong bots punish it anyway and the league's make-up is not the way out; between = open.
 
+**Result (13:51): both marks met, but the reading does not hold.** Gain in wins from PL's dashes, 144 rounds a cell (PC_s55's own wins in brackets):
+| | | | | | mean |
+|---|---|---|---|---|---|
+| met PC_s55 | SA_116 0.0 (43) | SA_117 +14.9 (19) | SA_118 +18.7 (20) | SA_119 +14.9 (8) | +12.2 (22) |
+| twins that did not | SB_116 +1.0 (89) | SB_117 +12.5 (32) | SB_118 +3.1 (88) | SB_119 -11.5 (63) | +1.3 (68) |
+| practice bots only | OV_s4 +2.1 (58) | OV_s5 -.7 (29) | TH_s6 +19.1 (31) | TS_s6 -4.5 (42) | +4.0 (40) |
+
+I had not thought of strength: the twins are far easier, and at 88% there is nothing to gain. Of the three hard ones that never met PC_s55 two punish the reflex as much as the league does (+12.5, +19.1, -.7). So **it goes with being hard for PC_s55, not shown to come from having met it**; a league of strangers is not trained on this evidence.
+**What stands:** some enemies must be dashed at first (Ammar -7, SB_119 -11.5 without it) and some must not (+15 to +19). One fixed habit cannot serve both, so the net has to know which kind it faces; the attack comes about 5 s into a round and its memory is wiped after every round. That is Allen's row 153.
+
 ## D250 (2026-12-30): three practice bots that kill with the recalled disc, for the map's empty boxes (row 145)
 **Why:** the map drawn again (D246) has nothing, or only the aimbot (10%), where the recalled disc kills up close or with few dashes. Allen: "yeah" (to: train those three).
 **Pay:** a kill .1; + .9 if it was made with the bot's disc on its way back and from the right distance, both judged at the kill, so nothing has to be remembered: up close = all of it within 3.5 units, falling to nothing at 6; from afar = all of it from 5.5 on, nothing under 3.5. Few dashes: every dash costs .15 at once (D246). Death -.15 as before.
@@ -5165,6 +5175,27 @@ The pull holds it where it pulls (practice rounds), the league rounds take it aw
 PA and PK recall as much but are left out: their pay came from studying Self-play A (D206).
 **Runs:** 10M each (further from their start than the last ones), the same enemies, new folder `~/src/bfu-rec` at 08d4a29 with all speedups. **Checked before:** 125 kills in four short matches counted again from the picture, 0 rounds paid wrong. Seen there: against Mick and the aimbot hardly any kill is a recalled one (1 of 96), so the pay comes from the stronger enemies.
 **Marks, against PC_s55 as for every bot of the map; a box is filled if all four hold:** (1) the recalled disc is the largest share of its kills; (2) under 25 dashes a minute over whole rounds (RE_many: 25 or more); (3) at least half of its kills from within 4.5 units (RE_far: less than half); (4) 45% or more over 288 rounds, draw = half. One run each.
+**Result (2026-12-30, 14:10): no box filled.** 288 rounds each against PC_s55, draw = half; habits from the recording. GP_walk went along and scored as before (80).
+| bot | wins (start) | recalled share of its kills | dashes a minute (start) | kills from within 4.5 (start) | verdict |
+|---|---|---|---|---|---|
+| RE_far | 11% (85) | 18%, thrown 79% | 0 (49) | 84% (16) | fails 1, 3 and 4 |
+| RE_few | 22% (56) | 50%, thrown 46% | 0.2 (34) | 86% (44) | right box, too weak: fails 4 |
+| RE_many | 82% (80) | 55% | 48 (50) | 40% (28) | strong, but fails 3; the start is hardly changed |
+**Cause, counted after the runs** (20 short matches, 0 rounds paid wrong), a round, at the start of training:
+| against | recalled pay: far, few, many | cost of dashes: far, few |
+|---|---|---|
+| Mick, Juker, aimbot, d73 | .000 to .010, .000 to .043, .000 to .001 | .18 to .36, .08 to .22 |
+| PC_s55 | .36, .13, .27 | .66, .34 |
+So among the five counted the pay came almost only from PC_s55, and the dashes cost more than it brought against each of them. The other three training enemies (ns_s2, hot_s1, mid_s1; a quarter of the usual weight each) were not counted. Stopping to dash was the best answer to that. RE_many had no price and kept playing as before.
+**My mistake:** the plan above already said that Mick and the aimbot give hardly any recalled kills, and I started anyway without setting the price against the pay.
+**Rule for the next runs:** first count pay and cost a round for the start net against every training enemy; start only if the pay is there against most of them and larger than the price. ANALYSIS, not tested: enemies that live long enough (our own strong bots) and a smaller price should do it.
+**Map now:** 6 covered, 4 weak only, 4 missing, 2 not possible; "recalled, few dashes, up close" went from missing to weak (RE_few, on 28 against 26 kills). Nets kept: `bfu-like/new/nets/RE_*.pt`.
+**Second try, one fair test (2026-12-30; Allen: "yes"):** can a bot win with recalled-disc kills and few dashes at all? Bot RQ_few, pay and price weighed first, as the rule above asks.
+- **Counted before** (ST_far plays, 420 steps x 32 games each, a round: recalled pay at .9 a kill, dashes, and the dash price that would eat all of the pay): PC_s55 .57, 4.7, .121; SB_117 .39, 4.3, .090; main2 .34, 5.0, .069; main0 .29, 5.5, .053; main1 .23, 5.0, .046; ST_pat .20, 5.3, .037; GP_far .17, 1.9, .091. Hardly any against the other strong ones: main1b .10, SA_116 .10, SK_117 .06, SA_119 .04, GP_walk .01, SA_118, RW_81 and RW_35 .00. So "strong enemies" was not the right word: a few particular ones.
+- **Run:** start ST_far, seed 711, 8M. Enemies PC_s55, SB_117, main2, main0, main1, GP_far, the same share of the time each (17% for PC_s55, as before). Pay: kill .1, + .9 with the disc on its way back from any distance (`back_kill`), every dash .04, death -.15. The pay is above the price against each of the six.
+- **Marks, against PC_s55 as for the map:** recalled disc the largest share of its kills; under 25 dashes a minute; 45% or more over 288 rounds.
+- **What follows:** all three: the style works, a box is filled. Few dashes and recalled kills but under 45%: "not worth it" for the two few-dashes recall boxes (one run, so marked as such). Still 25 dashes or more: the price goes up once, to half of what the new net's own count allows, 6M more, then the same marks. Recalled disc no longer its main weapon: no verdict on the style.
+- **To keep in mind:** no Mick, Juker or aimbot in this training, so its strength against them says nothing.
 
 ## D251 (2026-12-30): does a net with the right map, zone and clocks play better? (row 143, the test of D243)
 **Why.** D243 repaired what the net is told; no net has learned with it. The two we checked before, the dash clocks (D239) and the seat (D237), changed nothing in strength.
@@ -5191,3 +5222,32 @@ W learned from 82,816 saved rounds; 4,844 test rounds. Share of the result expla
 - **2 s before the end nobody can tell who wins:** the won round gets the higher number in 55% (J) and 59% (W) of pairs, guessing is 50%; .5 to 1 s before J explains .13, in the last half second .45.
 - **Both are too hopeful against strong strangers:** OV_s5 against GA_walk was told .90 and won .27, AF_1 was told .62 and won .41. One net of each kind: a hint, not a finding.
 - Not tested: a judge taught beforehand as a head start for the first steps (row 23). Shown is only that it would know no more at the end. Tool `winchance.py`, full text `win-chance.md`.
+
+## D254 (2026-12-30): how many rounds of counting tell the net which kind of enemy it faces? (Allen, row 153)
+Allen: "rn we can kinda tell bots apart with their behavior counts. im thinking what if we track this across rounds in a competition [...] and then pass the encoding to the model". D253 is the Quality session's (held walking, row 154).
+**Why now:** D249 ends at two kinds of enemy, those PC_s55 must dash at first and those that punish it. Before a net is trained with such an input, no training: could the counts say which kind it is, soon enough? A match is first to 3 in the example settings, so 3 to 5 rounds.
+**How.** (1) For every bot recorded against PC_s55 in D242 (without the exam three, TH_s4 and aimbot, which the tool cannot play here): what PL's dashes are worth against it, 96 rounds each for PC_s55 as it is, with PL_1's and with PL_2's dashes. (2) From the recordings, his counts (throws, dashes, slashes a minute, disc coming back, distance, standing still and the like) over 1, 2, 3, 5 or all rounds -> that worth, by ridge regression, tested on bots left out together with their relatives.
+(3) What it buys: choose the habit by the forecast, against the better of the two fixed habits and against choosing right every time (the most there is to win).
+**Marks, before the numbers:** worth a training if choosing right every time beats the better fixed habit by 3 points or more AND the forecast after 2 rounds gets at least half of that. Under a quarter after 3 rounds = the counts come too late or say too little, out in this form. Between = open. The recordings show him against plain PC_s55 only.
+**Added before the numbers (Allen: "train an autoencoder on this behavior counts"):** the same forecast from the code of an autoencoder (2 or 4 numbers) that learned to rebuild the counts and nothing else. It is the way to go if after 2 rounds it wins at least as much as the plain counts; if less, the plain counts through a small layer, and Allen decides with both numbers.
+
+**Result (14:17): this one habit is not worth reading the enemy for.** 55 bots, 96 rounds a cell; wins, mean over the bots:
+| keep the reflex | drop it | right every time | by the counts, 1 / 2 / 3 / 5 rounds | by the autoencoder's code, 2 rounds, 2 / 4 numbers |
+|---|---|---|---|---|
+| 36.7 | 39.4 | 39.7 to 41.1 | 39.3 / 39.3 / 39.3 / 39.3 | 39.4 / 39.4 |
+
+- **First mark missed:** choosing right every time is worth .3 to 1.7 points over always dropping it; 3 were asked. (The lower figure chooses on one half of the rounds and scores on the other, the higher uses the same rounds for both.)
+- **Second mark missed:** the counts foresee nothing (r -.10 to .01 after 1 to 5 rounds, .11 with all; shuffled -.04). The autoencoder no better. By my mark: out in this form.
+- Dropping it helps by 8 or more against 12 bots, hurts by 8 or more against 3 (main2 -21, PA -10, SK_116 -9). So most of our bots punish the reflex a little, which is what training against them teaches.
+- **What it does not say:** it is one habit with two ready-made settings, not a net that learned to play each kind its own way. The worth is noisy (its halves agree r .48), SB_117 has only 4 recorded rounds, and all 55 are our own bots; Ammar is not among them.
+- Known from D233: specialists 83.3 on their own bot, one net for all four 77.5. That is about the size of what knowing the enemy can bring there.
+**Next, if Allen wants it: the perfect case.** Train with each enemy's counts measured beforehand and given from the first tick, against the same training without. No matches of several rounds have to be built for that. If even perfect knowledge does not win, counting during a match cannot; if it does, the rest gets built.
+
+## D255 (2026-12-30): the perfect case: a net told the enemy's playstyle, with heads it can switch between (Allen, row 153)
+Allen: "ok try it out. like in theory right, if we just overfit a ton on each bot and just switched networks based on this playstyle input, we could crush everyone. but obviously we dont want to do that. but in theory, we should be able to play better with this. should we change architecture somehow?"
+**Question:** if the net knows how the enemy plays, measured beforehand, how much more does it win? This is a ceiling: a match would have to find it out as it goes, and could use it from round 2 on.
+**The input:** the 16 counts of D254 and a mark "known", scaled over the training enemies, in the enemy slot that is empty in a duel. Not a name: each round gets the counts of 20 rounds drawn from that enemy's recordings, so they wobble as real counts do. In 15% of the rounds nothing is told, so the net keeps a way to play round 1.
+**The architecture (soft version of "switch networks"):** the counts go into the first layer of the trunk, and the move head gets 4 more heads beside it; move scores = head 0 + sum of g_k x head k, with g = tanh(linear(counts)), no constant. One body, so what holds for everybody is learned once; four small specialists, mixed by style. The gates start at 0 and nothing told means 0: it begins as the net it came from, move for move. The critic reads the counts too. No autoencoder yet (SPEC row 2 stays open): in the perfect case it could only lose something; it belongs to the version that counts during a match.
+**Runs:** ST_1, ST_2 (told) and SC_1, SC_2 (the same line without the input and the heads), same seeds, 20M each from PC_s55, against a wide league: practice bots and our recorded bots. **Held out, never trained on:** SK_116 to 119, the six T6 bots, and the exam three. If D251 is fine, both arms start with the right inputs.
+**Fixed while building, before any run:** (1) one draw = 5 minutes of play (10 of the 48 recorded matches of 30 s, all of their time), not 20 finished rounds: finished ones leave out most of a bot whose rounds are long (main0 had 6, his short ones). A draw is nearest to its own bot in 85%. (2) The league: Mick, Juker, d73, the aimbot and 42 recorded nets, 46 in all; ns_s2, hot_s1, mid_s1 have no recording and are left out, in both arms. Time by how often they beat us (--pool-live, as ALL_1). (3) The recordings are games against PC_s55: how a bot plays depends on whom it meets, so the counts age as our net changes. (4) Self-play A lies outside what the league covers (disc out 3.8 spreads above the mean, cut at 4): a told net has never seen such numbers, the exam may suffer from that alone. Files: stylein.py, style_file.py, test_stylein.py.
+**Marks, before any code** (wins, told minus not told, mean of two seeds): build the real version if the held-out bots of ours gain 4 or more AND the exam does not fall; under 2 on the held-out = knowing the style does not help strangers, out. Read as well: the trained bots (5 or more expected if Allen's theory holds), the worst five, and the same told net with nothing told and with another bot's counts: if that costs nothing, it does not use them.

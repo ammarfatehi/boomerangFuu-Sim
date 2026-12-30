@@ -113,6 +113,8 @@ class AllenVecEnv:
         throw_toggle: bool = False,
         menu: bool = False,
         opp_label: bool = False,
+        opp_style: str = "",  # D255: file of playstyles, one row of draws per pool member, in the order of the pool (stylein.py)
+        style_unknown: float = 0.15,  # D255: share of the rounds in which nothing is told
         true_inputs: bool = False,
         ready_inputs: bool = False,  # D150: does a slash / a throw pressed now go off at once (with true_inputs)
         kill_input: bool = False,  # D151: how long he has to react to a slash now (with ready_inputs)
@@ -131,6 +133,13 @@ class AllenVecEnv:
         self.opp_label = bool(opp_label)  # D97 experiment: tell the net which pool member it plays
         if self.opp_label and self.active_players != 2:
             raise ValueError("opp_label is for duels: it uses an enemy slot that is empty there")
+        self.style_bank = None
+        if opp_style:
+            if self.active_players != 2 or opp_label:
+                raise ValueError("opp_style is for duels, without opp_label: they use the same empty enemy slot")
+            from allen_bot.stylein import STYLE_W, Bank
+            self.style_bank, self.style_unknown, self.style_rng = Bank(opp_style), float(style_unknown), np.random.default_rng([seed, 255])
+            self.style_now = np.zeros((num_envs, STYLE_W), np.float32)
         const, jsons, self.arena_wh = load_world()
         if arena_jsons is not None:  # D51: e.g. solo scenario arenas
             jsons = list(arena_jsons)
@@ -409,6 +418,10 @@ class AllenVecEnv:
     # ------------------------------------------------------------------
     def _draw_opponents(self, e: int) -> None:
         self._draw_members(e)
+        if self.style_bank is not None:
+            s = self.opp_seats[0]
+            k = int(self.snap_idx[e, s] if self.is_snap[e, s] else self.script_idx[e, s])
+            self.style_now[e] = 0.0 if k < 0 or self.style_rng.random() < self.style_unknown else self.style_bank.draw(k, self.style_rng)
         if getattr(self.pool, "ramp_start", 0) > 0:  # D94
             if self._late is None:
                 self._late = np.zeros((self.pool.RAMP_MAX + 1, self.N, 6, 5), np.float32)
@@ -612,6 +625,9 @@ class AllenVecEnv:
                 s = self.opp_seats[0]
                 k = np.repeat(np.where(self.is_snap[:, s], self.snap_idx[:, s], self.script_idx[:, s]), self.L)
                 o[:, LABEL_START:LABEL_START + LABEL_DIM] = (k[:, None] == np.arange(LABEL_DIM)) & self.alive.reshape(-1, 1)
+            if self.style_bank is not None:
+                from allen_bot.stylein import style_of
+                style_of(o)[:] = np.repeat(self.style_now, self.L, 0) * self.alive.reshape(-1, 1)
             return o
         o = self.obs[:, : self.L].reshape(-1, self.raw_obs_dim).copy()
         o[~self.alive.reshape(-1)] = 0.0

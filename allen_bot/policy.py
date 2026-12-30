@@ -54,6 +54,7 @@ from allen_bot.features import (
 )
 from allen_bot.memory import MEM_W, split_memory
 from allen_bot.goals import N_GOALS, block as block_goals
+from allen_bot.stylein import STYLE_W, mix_heads, style_of
 from allen_bot.menu import CHARGE_I, GROUPS, MENU_NVEC, N_MOVES, two_step, walked_on, AIM_W, REL_W, aim_inputs, block, holding, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
 from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_ME, REC_OPP, REC_W, SEER_W, split_rec
 from allen_bot.privileged import (
@@ -310,7 +311,7 @@ def ckpt_has_kill(sd: dict) -> bool:
 
 def _own_inputs(sd: dict) -> int:
     """How many of the inputs of the actor's trunk are made in the actor itself."""
-    return REL_W * ckpt_has_rel(sd) + AIM_W * ("actor_enc.aim_lock" in sd) + DASH_W * ckpt_has_dash(sd) + GOAL_W * ckpt_has_goals(sd) + SEER_W * ("actor_enc.seer.b0" in sd)
+    return REL_W * ckpt_has_rel(sd) + AIM_W * ("actor_enc.aim_lock" in sd) + DASH_W * ckpt_has_dash(sd) + GOAL_W * ckpt_has_goals(sd) + SEER_W * ("actor_enc.seer.b0" in sd) + STYLE_W * ("actor_enc.style_gate.weight" in sd)
 
 
 def ckpt_has_path(sd_or_path) -> bool:
@@ -354,6 +355,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "depth": int(depth),
         "attn": sum(1 for k in sd if k.startswith(prefix + "attn.blocks.") and k.endswith(".qkv.weight")),
         "label": prefix + "label_in.weight" in sd,
+        "style": int(sd[prefix + "style_gate.weight"].shape[0]) if prefix + "style_gate.weight" in sd else 0,
         "norm": prefix + "trunk_norm" in sd,
         "toggle": prefix + "throw_toggle" in sd,
         "menu": prefix + "menu" in sd,
@@ -511,9 +513,9 @@ class EntityTrunk(nn.Module):
         self.label_in = None  # D97: see add_label
         self.res = None  # D235: residual blocks behind the trunk (AllenPolicy, res=N)
 
-    def add_label(self, self_w: int) -> None:
+    def add_label(self, self_w: int, width: int = LABEL_DIM) -> None:
         """D97: read the enemy's pool index. Starts at zero, so an older net first plays exactly as before."""
-        self.label_in = nn.Linear(LABEL_DIM, self_w, bias=False)
+        self.label_in = nn.Linear(width, self_w, bias=False)
         nn.init.zeros_(self.label_in.weight)
 
     def with_rec(self, me, opp, disc, obs):
@@ -530,7 +532,7 @@ class EntityTrunk(nn.Module):
         past = obs[:, self.base_dim:].reshape(B, self.mem, MEM_W) if self.mem else None
         me_h, opp_h, disc_h = self.self_enc(me), self.opp_enc.embed(opp, opp_e), self.disc_enc.embed(disc, disc_e)
         if self.label_in is not None:
-            me_h = me_h + self.label_in(obs[:, LABEL_START:LABEL_START + LABEL_DIM])
+            me_h = me_h + self.label_in(obs[:, LABEL_START:LABEL_START + self.label_in.in_features])
         if self.attn is not None:
             me_h, opp_h, disc_h = self.attn(me_h, opp_h, opp_e, disc_h, disc_e, past)
         return torch.cat([me_h, EntityEncoder.pool(opp_h, opp_e), EntityEncoder.pool(disc_h, disc_e),
@@ -620,6 +622,8 @@ class ObsV2Encoder(EntityTrunk):
             x = torch.cat([x, obs[:, -GOAL_W:]], dim=-1)
         if hasattr(self, "seer"):  # D178: a finished net says what happens next
             x = torch.cat([x, self.seer(obs)], dim=-1)
+        if hasattr(self, "style_gate"):  # D255
+            x = torch.cat([x, style_of(obs)], dim=-1)
         return self.trunk(x) if self.res is None else self.res(self.trunk(x))
 
 
@@ -738,14 +742,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, aim: bool = False, router: bool = False, router_lstm: int = 0, res: int = 0, seat: bool = False, clock: bool = False, shield: bool = False, map: bool = False):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, aim: bool = False, router: bool = False, router_lstm: int = 0, res: int = 0, seat: bool = False, clock: bool = False, shield: bool = False, map: bool = False, style: int = 0):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock), "aim": bool(aim), "res": int(res), "seat": bool(seat), "clock": bool(clock), "shield": bool(shield), "map": bool(map)}
+        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock), "aim": bool(aim), "res": int(res), "seat": bool(seat), "clock": bool(clock), "shield": bool(shield), "map": bool(map), "style": int(style)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -910,6 +914,20 @@ class AllenPolicy(nn.Module):
         if label:
             self.actor_enc.add_label(self_w)
             self.critic_enc.add_label(self_w)
+        self.style = int(style)
+        if style:  # D255: told how the enemy plays, K more move heads mixed by it (stylein.py); the critic reads it as D97's label
+            if not menu or label or seer or goals or dash or router or scale or oracle_actor:
+                raise ValueError("--opp-style needs --menu and does not go with --opp-label, --seer, --goals, --dash-ahead, --own-router, --input-scales or an oracle actor")
+            rng = torch.get_rng_state()
+            t, h = self.actor_enc.trunk[0], self.actor_heads[0]
+            self.actor_enc.trunk[0] = layer(t.in_features + STYLE_W, t.out_features)
+            self.actor_heads[0] = layer(hidden, h.out_features * (1 + style), std=0.01)
+            self.actor_enc.style_gate = nn.Linear(STYLE_W, style, bias=False)
+            nn.init.zeros_(self.actor_enc.style_gate.weight)
+            with torch.no_grad():
+                self.actor_enc.trunk[0].weight[:, t.in_features:] = 0
+            self.critic_enc.add_label(self_w, STYLE_W)
+            torch.set_rng_state(rng)
         self._sync_options()
 
     @classmethod
@@ -1077,6 +1095,8 @@ class AllenPolicy(nn.Module):
         """From what the heads say to the logits: what is open now, the two-step menu, minimum chances."""
         if self.menu:  # D140: only moves that can work now
             raw, n = out[0], MENU_NVEC[0]
+            if self.style:
+                raw = mix_heads(raw, style_of(obs.float()), self.actor_enc.style_gate.weight, torch)
             out[0] = block(raw[:, :n], obs.float(), self.lock, self.no_slash, self.aim)
             if self.two_step:
                 out[0] = two_step(torch.cat([out[0], raw[:, n:]], -1), torch)
