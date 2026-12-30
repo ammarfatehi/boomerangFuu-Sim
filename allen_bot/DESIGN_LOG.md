@@ -4663,3 +4663,18 @@ How much of the 18 points is the extra life itself, and how much not knowing abo
 **Not built:** more than one shield at a time, as rounds with 3 or more players can have. Duels first.
 **Test (`bfu-shield/shieldq.sh`, after clockq):** SH_1, SH_2 = RC_1, RC_2 (seeds 371, 372, 8M from PC_s55, practice bots) with the input and 1 round in 10 with a shield: more than an even duel has, less than six players have.
 **Bars, set before the runs** (exam bots, 480 rounds a pair, averaged nets, mean of two): (1) it uses it: with the enemy shielded, the same nets made deaf to the input lose 3 points or more; (2) it helps: with the enemy shielded 5 points or more above RC_1 and RC_2; under 2 no help; between them two more seeds; (3) it costs nothing: ordinary exam 65.7 or more (RC: 67.7).
+
+## D233, result (2026-12-30): one net can hold all four; what it does not meet it forgets
+Averaged nets, whole rounds from both seats, 144 a pair (`bfu-round3/out/wrone.json`), exam 480 a pair (`bfu-mix/out/qx_d233.txt`). Wins in %, a draw is no win:
+| | SA_117 | SA_118 | SA_119 | PA | the four | 9 nets nobody here trained on | practice bots | exam |
+|---|---|---|---|---|---|---|---|---|
+| PC_s55, where all start | 12.5 | 14.6 | 5.6 | 15.3 | 12.0 | 56.1 | 91.5 | 71.6 |
+| the specialist on its own bot (OP, two seeds each) | 75.0 | 99.3 | 86.1 | 72.9 | **83.3** | 50.0 | 50.8 | 51.5 |
+| one net against all four (OA_1, OA_2) | 67.4 | 98.3 | 74.0 | 70.5 | **77.5** (72.0, 83.0) | 66.6 | 54.8 | 55.7 |
+
+The test counts: the specialists are far over 40. A specialist has 29.9 on the other three.
+**By the bar:** 5.8 below by wins, 3.0 below with a draw as half. I had not written down which of the two counts: by the first it is just inside "some of both", by the second "no conflict". Redrawing seeds and rounds gives -14 to +2 and -8 to +3. Conflict (15 or more) is out either way.
+**So:** not rock, paper, scissors in the sense that no net could do it: with 4M an enemy one net beats all four about as well as four specialists do.
+**What is lost is what is not met:** 10 of 10 nets fell from 92 to about 50 against the practice bots within 4 to 16M steps without them, and in the exam from 72 to 37 to 66.
+**Breadth carries over inside the family:** against the 9 it never met, the net of four enemies has 66.6, the specialists 50.0, PC_s55 56.1. Not to the exam bots, which come from elsewhere.
+**Next:** this is what ALL_1 and ALW_1 (D234) try with 44 at once, practice bots included. Not from this test: whether the exam falls because the practice bots were left out, or because of the four.
