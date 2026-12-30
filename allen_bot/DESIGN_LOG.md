@@ -4952,6 +4952,18 @@ A draw = half (`all_ALW20`, `all_ALW30`, `ex_ALWsteps`, `new6_ALWsteps`; the exa
 2. **on the map's line:** under 25 dashes a minute against PC_s55, whole rounds (old twins 27, 31);
 3. **strong:** 45% or more against PC_s55 over 288 rounds, draw = half.
 **Which way wins:** the one that passes 1 to 3 on both bots. If both do: fewer dashes; within 3 a minute the price, it is simpler. If none: the hard limit (one dash in 4 s) is next. One run each: a narrow result is a sign only.
+**Result (2026-12-30, 11:38): the price per dash wins, it passes all three marks on both bots. The critic fix works too but misses mark 1 on Gap walker (+.09, asked .10).** 2,777 kills recounted, 0 wrong; the gates pass.
+| bot | few dashes at a kill, 0 to 1 (old twin) | dashes a minute against PC_s55 (old twin) | wins against PC_s55 (old twin) | marks |
+|---|---|---|---|---|
+| GP_far, price | .85 (.63) | 19 (27) | 90 (76) | 1, 2, 3 |
+| GP_walk, price | .91 (.75) | 14 (31) | 79 (82) | 1, 2, 3 |
+| GC_far, critic | .81 (.63) | 23 (27) | 84 (76) | 1, 2, 3 |
+| GC_walk, critic | .85 (.75) | 20 (31) | 86 (82) | 2, 3 |
+- **So D242's cause was right:** told of the dashes, the critic teaches the same pay that taught nothing before. The price needs none of that and gets fewer dashes: it is the way from here on. Wins are +- 3 to 5 and one run each, so the order in strength is open.
+- **The other half of Gap walker came along with the price:** 95% of its kills from within 4.5 units (mean of the four enemies; start bot 48, old twin 44, critic 46).
+- **No new box on the map all the same:** all four stand in "few dashes, mostly far, thrown disc", covered before (SK_118, C3). GP_walk is close 23.9% of the time, the line is 25: the map counts time, and this bot comes close, kills and is done. That is error (b) of the map (D242).
+- **For the table:** a price fits what a bot should do less of (dashes, being close). "Many dashes" and "closes in" would be a bonus that can be collected without a kill; they stay tied to the kill. Not tried: a price for being close.
+**Next, if Allen agrees:** the map's distance axis = how close at the kill or attack, drawn again, then bots for what is still empty, with prices. Nets: `bfu-like/new/nets/G[CP]_*.pt`.
 
 ## D247 (2026-12-30): are our bots too alike? (row 149; Allen: "can't we prove this using our strategy of just like evaluating the action distribution")
 **Why:** D244 says our own kind, and "too alike" was my reading of win rates, not a measurement.
