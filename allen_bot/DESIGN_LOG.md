@@ -4604,14 +4604,16 @@ Done by the session "Find game facts the bot can't see" (`probes/hidden.py`, com
 | fact | does the net see it | another one dies | comes up | |
 |---|---|---|---|---|
 | enemy has a shield | no, we drop it | 17% | never in duels or training | real matches only: whoever is 4 or more points behind starts the next round with one, powerups on or off (`bfu_sim/scoring.py`, `shielded_seats`) |
-| **our dash is ready .15 s sooner** | **yes, but wrong** | 13% | wrong in 6% | fix |
+| **our dash is ready .1 s sooner** (the size of the real mistake) | **yes, but wrong** | 9.7% | wrong in 6% | fix (D239) |
 | enemy pressed slash early and the game remembers it | nobody can | 12% | .03% | no |
 | enemy's dash is ready .15 s sooner | yes, but wrong | 9% | wrong in 1.5% | same fix |
 | no hurting each other right after a parry or clash | no | 9% | .2% | no |
 | how long the enemy stays stunned | only yes or no | 6% | 32% | tried in D153, no help |
 | who moves first | D237 | 1% (2.4% in D237) | always | in test |
+| contacts of one tick the other way round | nobody can | 1.2% | not counted | no |
 
-Enemy recall, charge, disc timing, odd or even tick, order of hits: about 2% or less each. **So no big fact is missing.** For every fact the gain from knowing it was too small to tell from chance. Not measured: moving gates, switch timers, sudden death, more than two players, the order of hits in the game itself.
+Enemy recall (1.0%, some other end such as who holds a disc 13.3%), charge, disc timing, odd or even tick, order of hits: about 2% or less each. "His disc is soon nobody's" was not tested: the change did nothing in a duel, and it never came up in the 151 rounds. **So no big fact is missing.** For every fact the gain from knowing it was too small to tell from chance. Not measured: moving gates, switch timers, sudden death, more than two players, the order of hits in the game itself.
+**Corrected 2026-12-30** (same session, commit 57973d2, 3,756 pairs of fights a fact; read by me in its output): the .1 s row (it had been .15 s, 13%), recall (the first test held it too short), the disc that is soon nobody's, contacts of one tick. The conclusion stays.
 **The wrong timer:** `stop_dash` in `sim.rs` takes the unused part of the dash off the cooldown (a slash in the middle of a dash does that); `features.py` counts .55 s from the start of every dash. So it shows about .1 s too much. It can be worked out from what we see: wrong decisions 2.0% -> .09%. D147 called this timer right because it only looked at ready or not ready, and that is wrong in only .3% of close decisions. Expect little from the repair. Nets trained so far know the old timer, so it has to be a switch.
 
 ## D236, rescored (2026-12-29): 22 of our nets against 13 others, both seats, tournament code (`bfu-res/out/two/nets.json`, 144 rounds a pair, 41,184 in all)
