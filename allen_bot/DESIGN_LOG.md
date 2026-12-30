@@ -4507,6 +4507,19 @@ Within 2 to 4M of the end of the pay both play the same way: dash, hardly slash.
 - **The same pay with other opponents makes another bot:** 116 (a dash costs .37) dashes 40 times a minute after the fade with PC_s55 among its opponents and 2 without. So opponents make a style as much as pay does.
 - **Odd and strong do go together:** 117, 118, 119 already beat us (we win 22%, 35%, 34%) at 12 to 13M, while still odd. 116 does not (85%).
 
+**Result (HA_1, HA_2): between the bars, two more seeds (`ha2.sh`, after D232).**
+| | exam | Ammar | Chiraag | Self-play A | practice | the three | ten others |
+|---|---|---|---|---|---|---|---|
+| HA, four ages each | 64.2, 66.8 = **65.5** | 83, 85 | 63, 61 | 46, 55 | 89.2 | 31.9 | **48.2** |
+| NF, finished ones only | 62.2 | 70, 79 | | | 88.4 | 50.7 | 53.3 |
+| RC, no league | 67.7 | 86, 85 | | | 91.8 | 10.8 | 49.4 |
+- The exam is over the 65.2, the ten others are under the 50. So the younger ones take away about half of what the three cost (Ammar 84 instead of 74), and bring nothing on top: again no better than no league.
+- Each of the 12 had 1/60 of the time as planned, and got that. Wins in training, first 2M against last 2M: the finished ones 36 to 38, 46 to 64, 12 to 23 (HA_1); 30 to 25, 52 to 74, 33 to 33 (HA_2).
+
+**What goes with a good exam?** (22 nets of D228 to D231, all from PC_s55 or him; whole-round wins against each bot next to the exam; correlation, noise about +-.4)
+- Wins against the three go with a WORSE exam (118 -.46, 117 -.43, 119 -.40), against d73 (+.52) and SB_119 (+.47) with a better one, the rest nothing. Seventeen looks, so one or two of these are chance.
+- **The three exam bots hardly go together:** Ammar and Chiraag +.06, Ammar and Self-play A -.23, Chiraag and Self-play A +.28. To be better against one says next to nothing about another. ANALYSIS: there is little "general strength" left to gain among these nets; each is a trade between kinds of enemies. It fits RV (D146) and the league runs.
+
 ## D232 (2026-12-29): meta bots that keep a part of their special pay (row 128)
 **What:** SK_116 to SK_119 = SA_116 to SA_119 again (same pay, seed, opponents, 20M, code 294a96e), one change: `--shaping-floor 0.3` instead of 0: the special pay stops fading at .3, from 9.8M on (the pay for walking to the enemy too, at .03). `sk.sh`, after D231 and the AURORA talk's six bots.
 **Bars, before any result** (averages of 18M, 19M, 20M; whole rounds, 144 an opponent):
