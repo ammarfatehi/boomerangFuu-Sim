@@ -4921,3 +4921,11 @@ Four nets now (HA_3, HA_4: seeds 373, 374, trained with the speedups). Wins in %
 2. **on the map's line:** under 25 dashes a minute against PC_s55, whole rounds (old twins 27, 31);
 3. **strong:** 45% or more against PC_s55 over 288 rounds, draw = half.
 **Which way wins:** the one that passes 1 to 3 on both bots. If both do: fewer dashes; within 3 a minute the price, it is simpler. If none: the hard limit (one dash in 4 s) is next. One run each: a narrow result is a sign only.
+
+## D247 (2026-12-30): are our bots too alike? (row 149; Allen: "can't we prove this using our strategy of just like evaluating the action distribution")
+**Why:** D244 says our own kind, and "too alike" was my reading of win rates, not a measurement.
+**How, no training:** the recordings of D242 (each bot against PC_s55, whole rounds, both seats) and two of its measures: habits (12 counts, the one that foresaw best) and the action distribution (same situation, which of 8 things does it do next; Jensen-Shannon). For every bot the distance to its nearest neighbour among the training enemies of ALN (those with a recording; main1b, ns_s2, hot_s1, mid_s1 have none). Compared: the 17 of ours that ALN never met, and the three outside bots.
+**Marks, before computing:**
+1. "Too alike" holds if each of the three is further from its nearest training enemy than at least 15 of the 17. In both measures: shown. In one: points that way. In none: wrong, and the loss in the exam has another cause.
+2. Does the distance explain the result? Over the 20, further away has to go with less gained by ALN over PC_s55 (above 95% of 10,000 shuffles), and the three in the order Self-play A (+8), Chiraag (-9), Ammar (-18).
+**Not blind for habits:** the session that built it noted the nearest of all our bots to the three (3.9 to 5.1) and the usual distance between ours (1.8); I had read that. The action distribution I have not seen.
