@@ -63,7 +63,7 @@ from allen_bot.aimbot import V2_ENEMY_OFF
 from allen_bot.goals import N_GOALS, block as block_goals
 from allen_bot.menu import AIM_W, MENU_NVEC, REL_W, aim_inputs, block_np, holding, keep_or_stop, two_step, decode as decode_menu, rel_inputs_np
 from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_W, REC_ME, REC_OPP, SEER_W, RecallTracker
-from allen_bot.features import TOTAL_FEAT_DIM_PATH, GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277, put_seat
+from allen_bot.features import TOTAL_FEAT_DIM_PATH, GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277, put_seat, put_shield, shields_of
 from allen_bot.features import (
     DISC_FEAT_DIM,
     DISC_SLICE_END,
@@ -486,6 +486,8 @@ class AllenBotV2:
             held=held,
             dash_clock=np.ones(1, bool) if "actor_enc.dash_clock" in self.w else None,
         )
+        if "actor_enc.shield_input" in self.w:
+            put_shield(feat, obs[None, :], shields_of(self._map_state))
         feat = (put_seat(feat, obs[None, :]) if "actor_enc.seat_input" in self.w else feat)[0]
         if self.grid:
             feat = np.concatenate([feat, self._grid_obs(np.nan_to_num(raw))])

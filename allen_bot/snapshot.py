@@ -17,7 +17,7 @@ import torch
 
 from allen_bot import fastinputs
 from allen_bot.env import decode_actions
-from allen_bot.features import FeatureExtractor, put_seat
+from allen_bot.features import FeatureExtractor, put_seat, put_shield
 from allen_bot.memory import split_memory
 from allen_bot.menu import decode as decode_menu, holding
 from allen_bot.recall import REC_W, RecallTracker, split_rec
@@ -440,6 +440,10 @@ class SnapshotPool:
         if told.any():
             q = np.nonzero(tru & told[at])[0]
             f[q] = put_seat(f[q], raw[q], None, np.repeat(env.seat_flip, K)[q])
+        sh = np.array([bool((getattr(n, "arch", None) or {}).get("shield")) for n in self.nets])  # D240
+        if sh.any():
+            q = np.nonzero(tru & sh[at])[0]
+            f[q] = put_shield(f[q], raw[q], np.repeat(env.vec.get_shields(), K, axis=0)[q])
         feat[tru, :own] = f[tru]
         if feat.shape[1] > base:
             feat[tru, base:] = self.fe_t.rec_out[tru]

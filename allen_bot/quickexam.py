@@ -80,11 +80,11 @@ class World:
         self.nav = fastfeat.FastZoneNav(self.info)
         return fastfeat.make(self.maps(), self.nav)
 
-    def start(self, a: int, seed: int):
+    def start(self, a: int, seed: int, shields: list = ()):
         """A match at its first tick -> (env, obs (6, 277)). The options of SimBackend.play_round."""
         e = self.free[a].pop() if self.free[a] else self._new(a)
         e.reset(seed=seed, options={"arena_id": MAPS[a], "active_players": 2, "powerups_enabled": False, "record_replay": False, "spawn_jitter": self.be.spawn_jitter,
-                                    "absent_seats": [], "shield_seats": [], "round_end_delay_s": 1.45})
+                                    "absent_seats": [], "shield_seats": list(shields), "round_end_delay_s": 1.45})
         return e, np.asarray(e._sim.get_observations_version(2), F32)
 
 
@@ -160,9 +160,9 @@ class Seats:
             self.dice[i] = np.random.default_rng(seed).random(4 * self.dice.shape[1])[::4]
         return i
 
-    def decide(self, r: np.ndarray, ai: np.ndarray, raw: np.ndarray, mw, sw, pb) -> None:
-        """Rows r (R,) play, each on map ai (R,), sees raw (R, 277), gates mw, switches sw, broken pots pb -> self.seq, their buttons for the next two ticks."""
-        from allen_bot.features import adapt_obs_277, oob_side_277, put_seat
+    def decide(self, r: np.ndarray, ai: np.ndarray, raw: np.ndarray, mw, sw, pb, shields: np.ndarray | None = None) -> None:
+        """Rows r (R,) play, each on map ai (R,), sees raw (R, 277), gates mw, switches sw, broken pots pb, who has a shield (R, 6) -> self.seq, their buttons for the next two ticks."""
+        from allen_bot.features import adapt_obs_277, oob_side_277, put_seat, put_shield
         from allen_bot.submission_v2 import V2_ENEMY_OFF, decode_menu, holding
         W, n, raw = self.world, self.n, np.nan_to_num(raw)
         seen = adapt_obs_277(raw)
@@ -183,6 +183,9 @@ class Seats:
         self.fresh, told = np.zeros(n, bool), np.array(["actor_enc.seat_input" in self.net[i].b.w for i in r])
         if told.any():
             feat[r[told]] = put_seat(feat[r[told]], seen[told])
+        told = np.array(["actor_enc.shield_input" in self.net[i].b.w for i in r])
+        if told.any():
+            feat[r[told]] = put_shield(feat[r[told]], seen[told], np.zeros((int(told.sum()), 6), bool) if shields is None else shields[told])
         f = np.concatenate([feat[r], self.fast.grid(ai, raw, mw, sw, pb), self.fast.route(ai, raw, pb=pb, mw=mw)[0], self.fe.rec_out[r]], -1)
         z, charging, groups = np.empty((len(r), 53), F32), holding(f)[0], {}
         for j, i in enumerate(r):
@@ -232,8 +235,8 @@ class Slot:
 class Table:
     """Plays matches side by side in this process. who: {name: ("net", npz, greedy) | ("bot", spec)}."""
 
-    def __init__(self, who: dict, slots: int = SLOTS, exact: bool = False) -> None:
-        self.who, self.n, self.exact = who, slots, exact
+    def __init__(self, who: dict, slots: int = SLOTS, exact: bool = False, shield: str | None = None) -> None:
+        self.who, self.n, self.exact, self.shield = who, slots, exact, shield  # shield: "me" or "him" starts every round with one (D240)
         self.world = World()
         self.nets: dict[str, Net | None] = {}
         self.all: Seats | None = None  # the seats our nets play from
@@ -281,7 +284,7 @@ class Table:
         s = Slot()
         s.job, s.map, s.ticks, s.last_death, s.cause, s.winner = job, (k // 2) % len(MAPS), 0, 0, [None, None], None
         s.seats, s.alive = ((a, b) if k % 2 == 0 else (b, a)), [True, True]
-        s.env, s.obs = self.world.start(s.map, seed)
+        s.env, s.obs = self.world.start(s.map, seed, [] if self.shield is None else [k % 2 if self.shield == "me" else 1 - k % 2])
         s.bots, s.rows = [None, None], [None, None]
         rng = np.random.default_rng(seed + 17)
         for seat, name in enumerate(s.seats):
@@ -329,7 +332,7 @@ class Table:
             if at:
                 i, seat, row = np.array(at).T
                 if t % 2 == 0:
-                    self.all.decide(row, ai[i], obs[i, seat], mw[i], sw[i], pb[i])
+                    self.all.decide(row, ai[i], obs[i, seat], mw[i], sw[i], pb[i], None if self.shield is None else np.array([slots[j].env._sim.get_shields() for j in i]))
                 act[i, seat] = self.all.seq[t % 2, row]
             for i, w in zip(busy, want):
                 if not w:
@@ -467,11 +470,11 @@ def _work(_) -> list:
     return list(_T["table"].play(take))
 
 
-def exam(who: dict, jobs: list, procs: int = 1, slots: int = SLOTS, exact: bool = False) -> list:
+def exam(who: dict, jobs: list, procs: int = 1, slots: int = SLOTS, exact: bool = False, shield: str | None = None) -> list:
     """jobs: (a, b, k, seed) -> [(job, winner's seat or None, cause of death per seat, ticks)], in the order of the jobs"""
     from multiprocessing import get_context
     procs = max(1, min(procs, len(jobs)))
-    _T.update(jobs=jobs, table=Table(who, max(2, min(slots, math.ceil(len(jobs) / procs))), exact))
+    _T.update(jobs=jobs, table=Table(who, max(2, min(slots, math.ceil(len(jobs) / procs))), exact, shield))
     _T["table"].warm(jobs)
     ctx = get_context("fork")  # everything is loaded and prepared once, and shared
     _T["next"] = ctx.Value("i", 0)
@@ -523,6 +526,7 @@ def main() -> int:
     ap.add_argument("--field", default=os.environ.get("FLD") or os.environ.get("ALLEN_FIELD") or os.path.expanduser("~/bfu-field"))
     ap.add_argument("--exact", action="store_true", help="the match bot's own numpy net: slower, the very same rounds as the tournament harness")
     ap.add_argument("--slots", type=int, default=8)
+    ap.add_argument("--shield", choices=("me", "him"), default=None, help="D240: every round starts with a shield on this side; me = the net under test")
     ap.add_argument("--json", default=None)
     a = ap.parse_args()
     if not available():
@@ -532,7 +536,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as d:
         who, mine, vs = players(a.nets, [v for v in a.vs.split(",") if v], a.field, d)
         jobs = [(m, v, k, a.seed + 7 * k) for m in mine for k in range(a.rounds) for v in vs if m != v]
-        rows = exam(who, jobs, procs, a.slots, a.exact)
+        rows = exam(who, jobs, procs, a.slots, a.exact, a.shield)
     text, num = table(rows, mine, vs)
     print(text)
     print(f"{len(rows)} rounds, {a.rounds} a pairing, in {time.perf_counter() - t0:.1f} s with {procs} processes", flush=True)

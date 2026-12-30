@@ -27,7 +27,7 @@ from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
 from allen_bot.aimbot import N_DISC, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF
 from allen_bot.menu import decode as decode_menu, holding
-from allen_bot.features import LABEL_DIM, LABEL_START, FeatureExtractor, oob_side_277, put_seat
+from allen_bot.features import LABEL_DIM, LABEL_START, FeatureExtractor, oob_side_277, put_seat, put_shield
 from allen_bot.physics import ArenaWalls
 from allen_bot.privileged import PRIV_TOTAL_DIM, PrivilegedTracker, build_arena_meta
 from allen_bot.reward import RewardCfg, potential, sparse
@@ -119,6 +119,8 @@ class AllenVecEnv:
         goals: bool = False,  # D177: the net chooses where to walk (goals.py)
         dash_ahead: bool = False,  # D175: where each of the 8 dashes of the menu would end, and who has water behind him (with true_inputs and menu)
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
+        shield_input: bool = False,  # D240: who has a shield (features.put_shield)
+        shield_prob: float = 0.0,  # D240: share of the rounds in which one of the players starts with a shield, as real matches give it to whoever is 4+ points behind
         dash_clock: bool = False,  # D239: the dash clocks as the game runs them, after a slash out of a dash too (with true_inputs)
         seat_input: bool = False,  # D237: do I move before the enemy or after him (features.put_seat)
     ) -> None:
@@ -179,6 +181,9 @@ class AllenVecEnv:
         self.num_agents = num_envs * learner_seats
         self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats, fix=true_inputs, ready=ready_inputs, kill=kill_input, fight=fight_inputs) if self.use_features else None
         self.seat_input, self.dash_clock = bool(seat_input), bool(dash_clock)
+        self.shield_input, self.shield_prob = bool(shield_input), float(shield_prob)
+        if self.shield_input and (not true_inputs or ready_inputs):
+            raise ValueError("shield_input needs true_inputs and sits in the place of a ready input")
         if self.dash_clock and not true_inputs:
             raise ValueError("dash_clock goes with true_inputs")
         if self.seat_input and (not true_inputs or fight_inputs):
@@ -292,6 +297,11 @@ class AllenVecEnv:
         self.seat_swap = float(seat_swap)
         if self.seat_swap > 0 and self.active_players == 2:  # D83: the learner (seat 0) starts from either side
             self.vec.set_spawn_swap(self.seat_swap)
+            _re = True
+        if self.shield_prob > 0:  # D240
+            if reverse > 0:
+                raise ValueError("shield_prob does not go with reverse starts")
+            self.vec.set_shield_prob(self.shield_prob)
             _re = True
         if _re:
             self.vec.reset_all(active_players=self.active_players, powerups_enabled=False)  # resample 1st episodes
@@ -505,6 +515,8 @@ class AllenVecEnv:
         )
         if self.seat_input:
             put_seat(self._feat_obs, raw, self.alive.reshape(-1), np.repeat(self.seat_flip, self.L))
+        if self.shield_input:
+            put_shield(self._feat_obs, raw, np.repeat(self.vec.get_shields(), self.L, axis=0), self.alive.reshape(-1))
         part = [self._feat_obs]  # side by side at the end: they are long
         if self.mapgrid is not None:
             part.append(self.grid_for(0, self.L, self.alive.reshape(-1)))

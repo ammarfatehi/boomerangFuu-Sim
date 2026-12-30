@@ -1145,6 +1145,9 @@ pub struct SimWorld {
     /// spawn points. The game gives player 0 points 0/1 and player 1 points 2/3; a learner that always
     /// sits in seat 0 would otherwise never start from the other side. 0 = off.
     pub spawn_swap_prob: f32,
+    /// TRAINING ONLY (allen-bot D240): with this probability one of the players starts the round with a shield, as the game gives one to
+    /// whoever is 4 or more points behind (bfu_sim/scoring.py). 0 = off.
+    pub shield_prob: f32,
     pub zone_center_x: f32,
     pub zone_center_y: f32,
     pub zone_initial_radius: f32,
@@ -1278,6 +1281,7 @@ impl SimWorld {
             arena_key,
             spawn_alts: Arc::new(std::collections::HashMap::new()),
             spawn_swap_prob: 0.0,
+            shield_prob: 0.0,
             zone_center_x: cx,
             zone_center_y: cy,
             zone_initial_radius,
@@ -1536,5 +1540,9 @@ impl SimWorld {
             self.run_floors_before_go(crate::movers::PRE_GO_BASE_S + crate::movers::PRE_GO_PER_PLAYER_S * n);
         }
         self.pw_round_reset(pw_carry);
+        if self.shield_prob > 0.0 && Self::seed_unit(seed ^ 0x51E1_D000) < self.shield_prob {
+            let i = (Self::seed_unit(seed ^ 0x51E1_D001) * self.active_players as f32) as usize;
+            self.pw_start_powerup(i.min(self.active_players - 1), crate::sim::powerups::pt::SHIELD);
+        }
     }
 }

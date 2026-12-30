@@ -632,6 +632,8 @@ def main() -> None:
     ap.add_argument("--goal-ent", type=float, default=0.0075, help="D177: --ent for the choice of the place")
     ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
+    ap.add_argument("--shield-input", action="store_true", help="D240, with --true-inputs: who has a shield (--init: widen.py shield). Needs --shield-rounds, or it would always say no")
+    ap.add_argument("--shield-rounds", type=float, default=0.0, help="D240: share of the rounds in which one of the players, drawn at random, starts with a shield")
     ap.add_argument("--dash-clock", action="store_true", help="D239, with --true-inputs: the dash clocks give back what a slash cuts off a dash, as the game does (--init: widen.py clock)")
     ap.add_argument("--seat-input", action="store_true", help="D237, with --true-inputs: one input says whether the game moves us before the enemy or after him (--init: widen.py seat)")
     ap.add_argument("--input-scales", default=None, help="D152: npz of inputscale.py; every input of the first layers gets mean 0 and spread 1")
@@ -791,6 +793,8 @@ def main() -> None:
         fight_inputs=args.fight_inputs,
         seat_input=args.seat_input,
         dash_clock=args.dash_clock,
+        shield_input=args.shield_input,
+        shield_prob=args.shield_rounds,
         dash_ahead=args.dash_ahead,
         goals=args.goals,
         bias={k: float(v) for k, v in (kv.split("=") for kv in args.bias)},
@@ -876,6 +880,11 @@ def main() -> None:
     if args.dash_clock and not args.true_inputs:
         raise SystemExit("--dash-clock needs --true-inputs")
     arch["clock"] = args.dash_clock
+    if args.init and bool(arch.get("shield")) != args.shield_input:
+        raise SystemExit("--shield-input: the --init net was trained the other way (python -m allen_bot.widen OUT.pt IN.pt shield)")
+    if args.shield_input and (args.no_history or not args.true_inputs or not 0 < args.shield_rounds <= 1):
+        raise SystemExit("--shield-input needs --true-inputs, history inputs and --shield-rounds (without them nobody ever has one in training)")
+    arch["shield"] = args.shield_input
     if args.init and bool(arch.get("dash")) != args.dash_ahead:
         raise SystemExit("--dash-ahead: the --init net was trained the other way")
     arch["dash"] = args.dash_ahead

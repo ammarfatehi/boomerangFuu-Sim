@@ -1472,6 +1472,11 @@ impl SimCore {
         Ok(d)
     }
 
+    /// D240: who has a shield now.
+    fn get_shields(&self) -> [bool; NUM_PLAYERS] {
+        std::array::from_fn(|i| self.world.players[i].has_powerup(PowerUpKind::Shield))
+    }
+
     fn debug_grant_powerup(&mut self, player_id: usize, kind: &str) -> PyResult<bool> {
         if player_id >= NUM_PLAYERS {
             return Err(PyValueError::new_err("Invalid player_id"));
@@ -2869,6 +2874,18 @@ impl VecSimCore {
         for slot in &mut self.slots {
             slot.world.spawn_swap_prob = prob;
         }
+    }
+
+    /// D240: from the next reset on, one of the players starts a round with a shield with this probability (see SimWorld::shield_prob).
+    fn set_shield_prob(&mut self, prob: f32) {
+        for slot in &mut self.slots {
+            slot.world.shield_prob = prob;
+        }
+    }
+
+    /// D240: (N, 6), who has a shield now.
+    fn get_shields<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<bool>>> {
+        PyArray1::from_iter(py, self.slots.iter().flat_map(|s| s.world.players.iter().map(|p| p.has_powerup(PowerUpKind::Shield)))).reshape([self.slots.len(), NUM_PLAYERS])
     }
 
     /// D83: alternative spawn positions, `alts[arena][spawn point] = [(x, y), ...]` (arena order = the

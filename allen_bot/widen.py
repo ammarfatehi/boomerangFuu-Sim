@@ -55,7 +55,21 @@ def add_seat(sd: dict) -> dict:
     return out
 
 
+def add_shield(sd: dict) -> dict:
+    """D240: the same net, told who has a shield. The weights at those two places start at 0: it plays as before (but for a look or two while somebody falls) until training finds a use for them."""
+    from allen_bot.features import MY_SHIELD_AT, OPP_SHIELD
+    a = arch_from_state_dict(sd); out = {k: v.clone() for k, v in sd.items()}
+    if a["shield"] or a["ready"] or not a["true"]: raise ValueError("it is told already, or it has the ready inputs, or not the true ones")
+    for k in ["actor_enc"] + ["critic_enc"] * any(x.startswith("critic_enc.") for x in out):
+        out[f"{k}.self_enc.0.weight"][:, MY_SHIELD_AT] = 0
+        out[f"{k}.opp_enc.net.0.weight"][:, OPP_SHIELD] = 0
+    out["actor_enc.shield_input"] = torch.tensor(1.0)
+    return out
+
+
 if __name__ == "__main__":
+    if sys.argv[3] == "shield":  # OUT.pt IN.pt shield
+        torch.save(add_shield(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told who has a shield:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "clock":  # OUT.pt IN.pt clock: the same weights, from now on with the repaired dash clocks (D239)
         src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); assert "actor_enc.true_inputs" in src and "actor_enc.dash_clock" not in src
         torch.save(src | {"actor_enc.dash_clock": torch.tensor(1.0)}, sys.argv[1]); print("repaired dash clocks:", sys.argv[1]); sys.exit()

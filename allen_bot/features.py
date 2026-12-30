@@ -60,6 +60,7 @@ KILL_AT = 2 * SELF_RAW_W + 12  # D151: a slash now kills unless he reacts within
 MY_STUN_AT = 1 * SELF_RAW_W + 12  # D153: how long my stun still lasts, where "fell" one look ago was
 SEAT_AT = MY_STUN_AT  # D237: does the game move me before (1) or after (-1) the living enemies, in the same place (0 while I live, so an older net can be taught it: widen.add_seat)
 MY_DASH_AT = FRAME_STACK * SELF_RAW_W + ENV_RAW_W + 7  # my dash clock, 1 at the start of a dash to 0
+MY_SHIELD_AT, OPP_SHIELD = READY_AT[0], 13  # D240: I have a shield, where "fell" three looks ago was; and in each enemy's block: he has one, where "falling" was (.03% of looks)
 STUN_MAX = 48.0  # ticks, the longest stun (inputfix.py)
 SELF_ENV_DIM = FRAME_STACK * SELF_RAW_W + ENV_RAW_W + SELF_ENG_W + SELF_PHYS_W  # 52 + 36 + 14 + 4 = 106
 
@@ -128,6 +129,28 @@ def put_seat(feat: np.ndarray, obs: np.ndarray, alive: np.ndarray | None = None,
         v = np.where(flip, -v, v)
     feat[:, SEAT_AT] = v if alive is None else np.where(alive, v, 0.0)
     return feat
+
+
+def put_shield(feat: np.ndarray, obs: np.ndarray, shields: np.ndarray, alive: np.ndarray | None = None) -> np.ndarray:
+    """D240: who has a shield, into the inputs feat (M, ...), in place. obs (M, 269); shields (M, 6) by player number, as obs numbers them. A shield takes one hit; a real match gives one
+    to whoever is 4 or more points behind, at the start of the round, powerups on or off."""
+    m, e = np.arange(len(obs))[:, None], obs[:, V2_ENEMY_OFF:V2_ENEMY_OFF + N_ENEMY * V2_ENEMY_W].reshape(len(obs), N_ENEMY, V2_ENEMY_W)
+    his = shields[m, np.clip(np.rint(e[:, :, 14]).astype(np.int64), 0, 5)] & (e[:, :, 4] > 0.5)
+    mine = shields[m[:, 0], np.clip(np.rint(obs[:, 13]).astype(np.int64), 0, 5)]
+    if alive is not None:
+        his, mine = his & alive[:, None], mine & alive
+    feat[:, MY_SHIELD_AT] = mine
+    feat[:, OPP_SLICE_START + OPP_SHIELD:OPP_SLICE_END:OPP_FEAT_DIM] = his
+    return feat
+
+
+def shields_of(map_state: dict | None) -> np.ndarray:
+    """(1, 6), by player number, from what observe_map tells a bot. All False where the harness does not say (before eb593e5)."""
+    out = np.zeros((1, 6), bool)
+    for p in ((map_state or {}).get("powerups") or {}).get("players", []):
+        if 0 <= p["id"] < 6:
+            out[0, p["id"]] = "Shield" in p["active"]
+    return out
 
 
 class FeatureExtractor:
