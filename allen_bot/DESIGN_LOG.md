@@ -5012,5 +5012,16 @@ A draw = half (`all_ALW20`, `all_ALW30`, `ex_ALWsteps`, `new6_ALWsteps`; the exa
 - **The league doubles it:** averaged nets from PC_s55 lose 8.1% to his slash without a league (sd 2.3, 13 nets), 14.2% with one (sd 5.8, 17 nets). The same recipe with another seed: AL 12 and 24, WF 16 and 29, ALN 24 and 13.
 - Nets that dash more in the first 1.5 s after GO lose less (-.82 over 12 nets), but it is one of 13 things looked at and the range is small (46 to 52 a minute).
 - ANALYSIS (medium): training on other bots does not teach anything against Ammar's attack, it disturbs a finely timed guard that nothing in the league holds in place. Not known: which part of the behaviour the guard is.
+- **Not the dice either.** The same nets always taking their best choice (240 of the exam's rounds each; mark before: half as many slash deaths or fewer = the random choices are the reason, less than a quarter fewer = they are not): AF_1's last step 26.2 -> 22.5, RC_1's last step 17.9 -> 12.9, ALN_1 21.7 -> 27.1, WF_4 30.0 -> 26.2, NF_1 18.3 -> 19.2; mean 22.8 -> 21.6, PC_s55 4.2 -> 5.4. The net itself has lost it; only training can bring it back or keep it.
 
+## D249 (2026-12-30): a net with a memory can be held near its older self again (`--pull-to`, row 150)
+**Why.** D248: against Ammar's dash-slash the nets lose a guard they had, more with a league, and by how much is mostly the luck of the run. D123 and D125 found the same thing on the old nets: plain PPO walks a good net away from what works, and a light pull (.2) towards an older net stopped it (+.11 on the bots trained on, two seeds). It joined the recipe then. With the menu nets it was left out (D140, D141 compare without a teacher), and with `--lstm` (D158) the code refuses it. Nobody has tested it on a net with a memory.
+**Built:** `--pull-to CKPT --pull-coef .2 --pull-first N`: the older net listens to the same rounds with its own memory; in rounds against the first N of the pool (default: the practice bots of `--pool-keep`) the loss gets .2 x KL(older || net). Against the league nothing pulls: there the older net is the one that loses. It says nothing about any move of ours and rewards nothing.
+**Test:** PL_1, PL_2 = NF_1, NF_2 (D227: PC_s55, 8M, 80% practice, 20% SA_117 to 119, seeds 371, 372) and nothing else changed but the pull to PC_s55. NF was chosen because its loss is the clearest and it is short.
+| known before | exam | wins against the three | lost to Ammar's slash |
+|---|---|---|---|
+| no league: RC_1, RC_2 | 67.7 | 10.8 | 8.4 |
+| league: NF_1, NF_2 | 62.2 | 50.7 | 17.5 |
 
+**Marks, before the runs (mean of both seeds, averaged nets, the same rounds):** (1) keeps: exam 66.7 or more; (2) still learns: 35 or more against the three; (3) for the reason we think: 11.5% or less lost to Ammar's slash. All three: the pull goes into the next test of the big mix (ALN's recipe, 20M). (1) and (3) without (2): too strong, once more at .05. Without (3): it does not hold this guard, and the explanation of D248 is in doubt.
+NF ran on older code; D239's CK on newer code matched RC (67.8 against 67.7), so the code is not a second difference.

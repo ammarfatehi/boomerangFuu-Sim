@@ -8,6 +8,7 @@ The student is never told who it plays or which teacher is speaking, and the sav
 """
 from __future__ import annotations
 
+import numpy as np
 import torch
 
 from allen_bot.policy import ACTION_NVEC, AllenPolicy
@@ -58,6 +59,45 @@ class Teachers:
                 r = rows[s:s + chunk]
                 out[r] = torch.cat([torch.log_softmax(lg, -1) for lg in net.actor_logits(o[r])], -1)
         return out.reshape(*mask.shape, -1)
+
+
+OFF = -1e8  # log-probability of everything in a row without a pull: weight exp(OFF) = 0
+
+
+class OldSelf:
+    """D249 (--pull-to CKPT): a net with a memory stays near an older one, only in rounds against the first `first` members of the pool.
+
+    The older net listens to the same rounds with a memory of its own, carried over the whole round as a player's is (lstm.Runner), and
+    says what it would do now; the loss gets coef * KL(older || net), teach_kl's mean over all rows, those without a pull count 0.
+    """
+
+    def __init__(self, ckpt: str, first: int, obs_dim: int, device, coef: float = 0.2) -> None:
+        net = AllenPolicy.from_checkpoint(ckpt, obs_dim=obs_dim, device=device, actor_only=True).eval()
+        if not (net.lstm and net.menu) or net.router or net.goals or net.hold > 1 or net.oracle_actor or net.arch.get("label") or net.toggle:
+            raise SystemExit(f"--pull-to {ckpt}: needs a plain menu net with a memory")
+        if first < 1:
+            raise SystemExit("--pull-first: at least one pool member")
+        for p in net.parameters():
+            p.requires_grad_(False)
+        self.net, self.first, self.coef, self.state = net, int(first), float(coef), None
+        print(f"pull {coef} towards {ckpt} in rounds against pool members 0 to {first - 1}", flush=True)
+
+    @torch.no_grad()
+    def targets(self, obs: torch.Tensor, fresh: np.ndarray, opp: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """The next rollout in line: obs (T, B, D), fresh (T, B) first row of a round, opp / mask (T, B) -> (T, B, sum of heads) log-probabilities, OFF where nothing pulls."""
+        (T, B), core = mask.shape, self.net.actor_enc.core
+        f = obs.reshape(T * B, -1)
+        x = torch.cat([self.net.actor_enc(f[i:i + 16384]) for i in range(0, T * B, 16384)]).reshape(T, B, -1)
+        s = torch.zeros(2, B, self.net.lstm, device=obs.device) if self.state is None else self.state
+        go_on = torch.as_tensor(~np.asarray(fresh, bool), device=obs.device).to(torch.float32)[:, None, :, None]
+        said = []
+        for t in range(T):
+            y, s = core(x[t:t + 1], s * go_on[t])
+            said.append(y)
+        self.state = s
+        out = torch.cat([torch.log_softmax(lg, -1) for lg in self.net.heads(torch.cat(said).reshape(T * B, -1), f)], -1).reshape(T, B, -1)
+        on = mask & (opp >= 0) & (opp < self.first)
+        return out.masked_fill(~on[..., None], OFF)
 
 
 def teach_kl(logits: list[torch.Tensor], target: torch.Tensor) -> torch.Tensor:

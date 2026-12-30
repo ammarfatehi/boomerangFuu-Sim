@@ -92,7 +92,8 @@ class Later:
 class Steps:
     """The two kinds of steps of an update, on buffers that never move."""
 
-    def __init__(self, policy, actor_opt, critic_opt, rnn, *, clip_coef: float, ent_coef: float, max_grad_norm: float, button_ent: float):
+    def __init__(self, policy, actor_opt, critic_opt, rnn, *, clip_coef: float, ent_coef: float, max_grad_norm: float, button_ent: float, pull: float = 0.0):
+        self.pull = pull  # D249: weight of staying near an older net
         self.p, self.ao, self.co, self.rnn = policy, actor_opt, critic_opt, rnn
         self.clip, self.ent, self.norm, self.button_ent = clip_coef, ent_coef, max_grad_norm, button_ent
         self.fix: dict[str, torch.Tensor] = {}
@@ -118,13 +119,14 @@ class Steps:
         return self.fix[name]
 
     @torch.no_grad()
-    def load(self, obs, priv, act, logp, now, adv, ret, temp) -> None:
-        """What this update learns from, (T, B, ...) each; temp may be None."""
+    def load(self, obs, priv, act, logp, now, adv, ret, temp, old=None) -> None:
+        """What this update learns from, (T, B, ...) each; temp may be None. old: teachers.OldSelf.targets, with a pull."""
+        assert (old is not None) == (self.pull > 0)
         flat = lambda x: x.reshape((-1,) + tuple(x.shape[2:]))
         had = "temp" in self.fix
         if had != (temp is not None):
             self.fix.pop("temp", None), self.done.clear()
-        for k, v in dict(obs=obs, priv=priv, act=act, logp=logp, now=now, adv=adv, ret=ret, temp=temp).items():
+        for k, v in dict(obs=obs, priv=priv, act=act, logp=logp, now=now, adv=adv, ret=ret, temp=temp, old=old).items():
             if v is not None:
                 self._put(k, flat(v))
         r, me, T = self.replay, self.rnn, self.rnn.T
@@ -176,7 +178,7 @@ class Steps:
         return loss.detach()
 
     def actor(self, cut: dict[str, torch.Tensor]) -> torch.Tensor:
-        """One step on a batch of `Replay.prepare` -> (policy loss, entropy, KL, share clipped, the questions of foresee.py ...)."""
+        """One step on a batch of `Replay.prepare` -> (policy loss, entropy, KL, share clipped, the questions of foresee.py ..., with a pull its KL)."""
         return self._run("actor", self._actor, cut)
 
     def _actor(self, **cut):
@@ -185,6 +187,9 @@ class Steps:
         T, B = r.obs.shape[:2]
         rows = (torch.arange(T, device=cut["seats"].device)[:, None] * B + cut["seats"][None]).reshape(-1)[cut["picks"]]
         logits = r.logits(cut)
+        if self.pull:
+            from allen_bot.teachers import teach_kl
+            away = teach_kl(logits, f["old"][rows])
         if "temp" in f:
             logits = [lg / f["temp"][rows][:, None] for lg in logits]
         logp, entropy = joint_logp_entropy([torch.distributions.Categorical(logits=lg) for lg in logits], f["act"][rows], None, self.button_ent)
@@ -198,6 +203,8 @@ class Steps:
         pg = torch.max(-adv * ratio, -adv * torch.clamp(ratio, 1.0 - self.clip, 1.0 + self.clip)).mean()
         ent = entropy.mean()
         loss = pg - self.ent * ent
+        if self.pull:
+            loss = loss + self.pull * away
         self.ao.zero_grad(set_to_none=True)
         if r.aux is not None:
             self.rnn.head_opt.zero_grad(set_to_none=True)
@@ -209,5 +216,6 @@ class Steps:
             self.rnn.head_opt.step()
         out = torch.stack([pg, ent, kl, clipped]).detach()
         out = out if r.aux is None else torch.cat([out, r.aux.detach()])
+        out = torch.cat([out, away.detach()[None]]) if self.pull else out
         r.aux = None  # it holds on to the backward pass, and a recording may not start while one is alive
         return out
