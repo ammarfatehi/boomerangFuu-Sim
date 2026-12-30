@@ -4673,6 +4673,15 @@ For D231 the values to compare HA_1 to HA_4 with are now NF 55.3 and RC 51.6 aga
 **Test (`clockq.sh`, after the hunters):** CK_1, CK_2 = RC_1, RC_2 with the repaired clocks, and PC_s55 untrained with them.
 **Bars, before the runs:** it is the truth, so it goes into the next net from scratch unless the exam mean is under 65.7 (RC: 67.7). 70.7 or more would be a gain of its own; I expect neither.
 
+**Result (2026-12-30): harmless and no gain, as expected; it goes in.** Exam, 480 rounds a pair (`bfu-clock/out/qx_d239.json`), wins in %:
+| | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| CK_1, CK_2 (repaired clocks) | 84, 85 | 69, 64 | 48, 56 | 66.9, 68.7 (**67.8**) |
+| RC_1, RC_2 (old clocks) | 86, 85 | 68, 66 | 48, 53 | 67.3, 68.1 (**67.7**) |
+| PC_s55 told the repaired clocks, nothing learned | 90 | 70 | 55 | 71.8 (71.6 with the old) |
+
+Over 65.7, so `--dash-clock` belongs to the next net from scratch; far from 70.7, so the wrong clock was not what held us back.
+
 ## D236, who joined the league, rescored (2026-12-30): the same picture
 Both seats, tournament code (`bfu-res/out/two/join1.json`, `join2.json`): the 15 members of round 1 against main0, 192 rounds each: 61.3% won, 17.8% drawn on average (one seat, D220: 61.7 and 15.9). Six have 60% or more, as D220 said: RW_26 72.9, 29 78.6, 35 65.1, 42 67.2, 46 63.5, 52 84.4. RW_3 has 59.4.
 Round 2 against main1, 384 rounds each: RW_81 58.6 (was 63, so it would just miss the bar), RW_68 47.4 on all maps (it joined for the temple map). Both stay: nobody leaves the league. The bots that were turned away then were not played again; one that stood near 60% may have passed.
