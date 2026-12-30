@@ -4460,6 +4460,15 @@ Whole updates of K2 (384 matches, 5 workers) on the laptop, old and new in turns
 - **What a restart did lose, now saved in `resume.pt`:** the round lengths (wrong shares of play for about 100k steps) and the notes per enemy. The first 384 matches are drawn after the saved win rates are read, and the seed goes on with the update number, so the rounds of the start are not
   played again. A run from the start is as before; `test_carry_on.py`. Old `resume.pt` files still load.
 
+**Scoring against many nets, 2.6 times faster (2026-12-30, Allen: "why is scoring taking so long?", "deploy to other sessions and merge").** Scoring only: training is unchanged, so LEVEL stays 8.
+- **Cause:** `quickexam` mixed the opponents, so the 8 matches side by side were against 8 different nets and each of those answered for one row. Per 1000 match ticks (ALW30, measured in turns in one
+  process): opponents' nets 484 ms, our net 329, inputs 165, simulator 47, the rest 56. The four nets from before the menu (d73, hot_s1, mid_s1, ns_s2) played alone and cost 2.7 s.
+- **Now:** a process plays the rounds of one pairing side by side, 64 at a time (332 ms for the same ticks), and the old nets play in company too (three times faster). Bots that play alone are held to
+  16 a process, since one Ammar takes 17 MB.
+- **Check:** the main session's scoring of ALW30 again, 48 nets, 144 rounds each, 5 processes: 466 s, it was 1212 s, and all 6912 rounds are the same (winner, deaths, length). The PC was busy both
+  times, with other jobs. `test_quickexam.py` holds the old nets to the tournament harness as well.
+- **Not faster:** the exam against Ammar, Chiraag and Self-play A. About 70% of that is their own code.
+
 ## D229 (2026-12-29): did AF still learn at 8M, and is Ammar's bot like Mick? (Allen: "was it still doing better or did it flatten out? im wondering if training more iterations will help", "i think mickbot plays very similar to ammar")
 | AF_1 and AF_2, average | 0-2M | 2-4M | 4-6M | 6-8M |
 |---|---|---|---|---|
