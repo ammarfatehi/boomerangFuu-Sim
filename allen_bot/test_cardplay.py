@@ -21,6 +21,8 @@ def net(obs_dim: int, seed: int, lstm: int, device="cpu", **k):
             h.weight.normal_(0, .15)
         if lstm:
             p.actor_enc.core.out.weight.normal_(0, .1)
+        if p.style:  # D255: the gates open
+            p.actor_enc.style_gate.weight.normal_(0, .5)
     for x in p.parameters():
         x.requires_grad_(False)
     return p.to(device)
@@ -31,8 +33,8 @@ def twin(p):
     return q
 
 
-@pytest.mark.parametrize("fast,together", (("0", "1"), ("1", "1"), ("1", "0")))
-def test_every_answer_of_real_play(monkeypatch, fast, together):
+@pytest.mark.parametrize("fast,together,style", (("0", "1", 0), ("1", "1", 0), ("1", "0", 0), ("0", "1", 4), ("1", "1", 4)))
+def test_every_answer_of_real_play(monkeypatch, fast, together, style):
     """fast=0: against torch on the CPU, 1: against the workers' net in Rust. together: opponents' nets of one kind in one go."""
     from allen_bot.cardplay import Card, buffers
     from allen_bot.env import AllenVecEnv
@@ -42,7 +44,7 @@ def test_every_answer_of_real_play(monkeypatch, fast, together):
     monkeypatch.setenv("ALLEN_ARENAS", EVENT), monkeypatch.setenv("ALLEN_FAST_NET", fast), monkeypatch.setenv("ALLEN_CARD_TOGETHER", together)
     n = 48
     env = AllenVecEnv(num_envs=n, seed=3, seat_flip=.5, **KW)
-    me = net(env.obs_dim, 1, 128)
+    me, told = net(env.obs_dim, 1, 128, style=style), np.random.default_rng(5)
     foes = [net(env.obs_dim, 2, 0), pool_member("aimbot:1.0"), net(env.obs_dim, 3, 64), net(env.obs_dim, 4, 64), net(env.obs_dim, 5, 0), net(env.obs_dim, 6, 64)]
     here = [k for k in range(6) if k != 1]
     pool = SnapshotPool(None, "cpu", seed=1)
@@ -62,6 +64,10 @@ def test_every_answer_of_real_play(monkeypatch, fast, together):
     for t in range(240):
         pool.ask_card(env, box, set(here))
         q = pool._asked
+        if style:  # D255: every match its own playstyle
+            from allen_bot.stylein import STYLE_W, style_of
+            obs = obs.copy()
+            style_of(obs)[:] = told.normal(size=(n, STYLE_W))
         pool._told = None, ()  # the opponents play what their own nets say, and those are compared
         card.answer(obs, fresh)
         lg = run.logits(torch.from_numpy(obs))

@@ -27,9 +27,10 @@ def wanted(device) -> bool:
 
 
 def widths(net) -> list[int]:
-    """How many numbers each output of the net hands out. With --two-step the first layer has more (it says the kind and the way apart, menu.two_step makes the 53 moves of them)."""
+    """How many numbers each output of the net hands out. With --two-step the first layer has more (it says the kind and the way apart, menu.two_step makes the 53 moves of them);
+    with --opp-style it holds several heads, and the rules mix them into the 53 moves (stylein.mix_heads)."""
     w = [h.out_features for h in net.actor_heads]
-    return [MENU_NVEC[0]] + w[1:] if getattr(net, "two_step", False) else w
+    return [MENU_NVEC[0]] + w[1:] if getattr(net, "two_step", False) or getattr(net, "style", 0) else w
 
 
 def buffers(policy, nets: dict, agents: int, seats: int) -> dict:
