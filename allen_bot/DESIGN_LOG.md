@@ -4724,3 +4724,14 @@ Exam, 480 rounds a pair (`bfu-seat/out/qx_d237.json`), averaged nets:
 **Why (ANALYSIS, medium):** it decides 2.4% of fights, and the case where it matters a lot (dash, slash 7 ticks later, he unarmed and slashing) is rare in real rounds. 8M steps on a finished net give too little reason to build a habit around it.
 **So:** the seat is not what holds the net back. The switch stays, off. Whether a net from scratch would use it is not tested.
 **Trap:** first measured against its twin PC_s55: 2 rounds in 13,000 decisions, no slashes, no unarmed enemy. Look at rounds, win rate and moves before reading a probe.
+
+### D241, the hand-over of ALR_1 and ALR_2 (2026-12-30; checked by me in `metrics.jsonl`)
+ALR_1 changed code at 24,004,608, ALR_2 at 6,002,688 steps.
+- **Fine:** no step missing or twice, learning rate, entropy, KL and value loss as before; the live win rates that choose the enemies are in the saved state and are read back.
+- **Not seamless:** the notes per enemy start empty (40 and 43 of 44 blank, full after 70 to 90k steps), and for the first 100k steps the shares were off (Mick and Juker together 8% instead of 3 and 1%).
+- **A dip:** mean win rate over the 44, half a million steps each: ALR_1 62.4 before, then 57.9, 58.1, 60.7, 63.4, 63.5; ALR_2 54.2 before, then 49.9, 49.5, 50.6, 53.1. ALL_1 and ALW_1, never switched, fall by 4 or more over such a gap in 3 of 140 places. So it comes from the restart, and it is gone after about 1.8M. Cause not looked for (ASSUMPTION: something of the learning that is not saved).
+- **For D235:** both have 14M or more left after it, so I judge them as planned; if they end 1 to 2 points below their controls, this is one possible reason. **Rule:** do not restart a run that is part of a comparison unless it is needed.
+- `xs.sh` and `train_ppo.py` now refuse code older than the newest speedup a machine has seen (`speedups.py`; `ALLEN_OLD_CODE=1` on purpose). New folders only by `pcsync.sh` or `macsync.sh`.
+
+## D243 (2026-12-30): the wrong inputs of row 143 get repaired (Allen, to the hidden-facts session: "fix and merge it all. start a review loop. too many bugs")
+That session builds it, behind a switch that is off, in its own worktree, and merges it. By its list (`probes/lies.py`, not checked by me): open map borders told as walls, the edge of the zone about 7 units too far, the critic's old dash and slash clocks, the enemy recall flag wrong in 4% of decisions. No net of ours trains with it before it is merged; then a test as in D239, bars first.
