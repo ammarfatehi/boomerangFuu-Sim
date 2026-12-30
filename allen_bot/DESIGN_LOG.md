@@ -4598,3 +4598,18 @@ One run each; the style numbers were taken from one seat, the strength from both
 **Built:** one input, +1 if the game moves us before the living enemies, -1 if after (`features.put_seat`), where "fell one look ago" was. `--seat-input`; `widen.py OUT IN seat` teaches an older net (weights there start at 0, so it plays as before). The same in training, for pool opponents, in the quick exam and in the match bot (`test_seat.py`, `test_quickexam.py`).
 **Test (`seatq.sh`):** SC_1, SC_2 = RC_1, RC_2 (practice only, 8M from PC_s55, same seeds) with the input.
 **Bars, before the runs:** (1) he uses it: told the wrong seat, the same nets lose 3 points or more in the exam. (2) it helps: exam mean 70.7 or more (RC: 67.3, 68.1). Under 67.7: no help. Between: two more seeds of both. An older simulator folder plays such a net without the input and says nothing, so score it only with code from here on.
+
+## D238 (2026-12-29): which facts of the game does the net not see? (Allen: "it seems like we're missing game data", row 138)
+Done by the session "Find game facts the bot can't see" (`probes/hidden.py`, commit 4cc1d60): the same fight twice with one fact changed, 3,852 times a fact; how often it comes up from 151 real rounds, decisions near the enemy. Its numbers, not repeated here; the dash timer was checked in the code by me.
+| fact | does the net see it | another one dies | comes up | |
+|---|---|---|---|---|
+| enemy has a shield | no, we drop it | 17% | never in duels or training | only for matches with powerups |
+| **our dash is ready .15 s sooner** | **yes, but wrong** | 13% | wrong in 6% | fix |
+| enemy pressed slash early and the game remembers it | nobody can | 12% | .03% | no |
+| enemy's dash is ready .15 s sooner | yes, but wrong | 9% | wrong in 1.5% | same fix |
+| no hurting each other right after a parry or clash | no | 9% | .2% | no |
+| how long the enemy stays stunned | only yes or no | 6% | 32% | tried in D153, no help |
+| who moves first | D237 | 1% (2.4% in D237) | always | in test |
+
+Enemy recall, charge, disc timing, odd or even tick, order of hits: about 2% or less each. **So no big fact is missing.** For every fact the gain from knowing it was too small to tell from chance. Not measured: moving gates, switch timers, sudden death, more than two players, the order of hits in the game itself.
+**The wrong timer:** `stop_dash` in `sim.rs` takes the unused part of the dash off the cooldown (a slash in the middle of a dash does that); `features.py` counts .55 s from the start of every dash. So it shows about .1 s too much. It can be worked out from what we see: wrong decisions 2.0% -> .09%. D147 called this timer right because it only looked at ready or not ready, and that is wrong in only .3% of close decisions. Expect little from the repair. Nets trained so far know the old timer, so it has to be a switch.
