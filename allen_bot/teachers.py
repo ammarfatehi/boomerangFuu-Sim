@@ -28,6 +28,16 @@ def parse(specs: list[str], n_pool: int) -> list[tuple[str, list[int]]]:
     return out
 
 
+SEEN = ("true", "ready", "kill", "fight", "seat", "clock", "shield", "map")  # switches that change the numbers a net is shown (policy.arch)
+
+
+def same_inputs(net, arch: dict, what: str) -> None:
+    """An older net that says what it would do reads the inputs of the net in training: with another switch it would be shown numbers it never learned (D243)."""
+    odd = [k for k in SEEN if bool(net.arch.get(k)) != bool(arch.get(k))]
+    if odd:
+        raise SystemExit(f"{what}: it was trained with other inputs than this run ({', '.join(odd)}); make it fit with python -m allen_bot.widen OUT.pt IN.pt SWITCH")
+
+
 class Teachers:
     def __init__(self, specs: list[str], n_pool: int, obs_dim: int, device, coef: float = 1.0, until: float = 0.5, floor: float = 0.0) -> None:
         self.coef, self.until, self.floor = float(coef), float(until), float(floor)

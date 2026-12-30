@@ -221,3 +221,15 @@ def test_itself_is_no_pull_and_a_changed_net_comes_back(tmp_path):
     assert far(0.0, 1.0, 1)[0] < 0.02, "a net is not pulled away from itself"
     free, pulled = far(0.5, 0.0), far(0.5, 20.0)
     assert free[0] > 0.05 and pulled[-1] < 0.5 * free[-1], (free, pulled)
+
+
+@pytest.mark.parametrize("switch", ["map", "clock", "seat", "true"])
+def test_an_older_net_with_other_inputs_is_refused(switch):
+    """D243: --teach and --pull-to show the older net the inputs of the net in training."""
+    from types import SimpleNamespace
+    from allen_bot.teachers import same_inputs
+    run = dict(true=True, seat=True)
+    same_inputs(SimpleNamespace(arch=dict(true=True, seat=True, map=False)), run, "--pull-to")
+    for net, now in ((run, {**run, switch: not run.get(switch)}), ({**run, switch: not run.get(switch)}, run)):
+        with pytest.raises(SystemExit, match=switch):
+            same_inputs(SimpleNamespace(arch=net), now, "--pull-to")

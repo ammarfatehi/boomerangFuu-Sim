@@ -36,7 +36,7 @@ from allen_bot.goals import CHOOSE, N_GOALS, spread as goal_spread
 from allen_bot.recall import GOAL_W
 from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, LABEL_DIM, arch_from_state_dict, critic_grid_of, is_oracle, force_press, joint_logp_entropy
 from allen_bot.reward import RewardCfg
-from allen_bot.teachers import OldSelf, Teachers, teach_kl
+from allen_bot.teachers import OldSelf, Teachers, same_inputs, teach_kl
 
 
 
@@ -1075,6 +1075,8 @@ def main() -> None:
         if args.active_players != 2 or args.worker_players or not (args.rollout_workers and args.workers > 1):
             raise SystemExit("--teach needs duels and rollout workers (--workers > 1)")
         teachers = Teachers(args.teach, len(args.pool_ckpts), env.obs_dim, device, args.teach_coef, args.teach_until, args.teach_floor)
+        for t in teachers.nets:
+            same_inputs(t, policy.arch, "--teach")
 
     old_self = None
     if args.pull_to:  # D249
@@ -1084,6 +1086,7 @@ def main() -> None:
         if first > len(args.pool_ckpts):
             raise SystemExit(f"--pull-first {first}: the pool has {len(args.pool_ckpts)} members")
         old_self = OldSelf(args.init if args.pull_to == "init" else args.pull_to, first, env.obs_dim, device, args.pull_coef)
+        same_inputs(old_self.net, policy.arch, f"--pull-to {args.pull_to}")
 
     T = args.num_steps
     B = env.num_agents
