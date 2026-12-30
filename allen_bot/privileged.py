@@ -61,6 +61,7 @@ PRIV_OPP_START = PRIV_SELF_DIM
 PRIV_OPP_END = PRIV_OPP_START + N_ENEMY * PRIV_OPP_DIM
 PRIV_DISC_START = PRIV_OPP_END
 PRIV_DISC_END = PRIV_DISC_START + N_DISC * PRIV_DISC_DIM
+SD_AT = 11  # in PRIV_SELF: time to sudden death; two further: does it run
 PRIV_TOTAL_DIM = PRIV_DISC_END  # 33 + 5*22 + 12*8 = 239
 
 
@@ -127,12 +128,24 @@ class PrivilegedTracker:
         self.throws[m] = 0.0
         self.all_alive[m] = True
 
-    def see(self, clocks: np.ndarray) -> None:
+    def see(self, clocks: np.ndarray, alive: np.ndarray, sd_start: np.ndarray) -> None:
         """D243 (--true-critic), before the features are built: the game's own clocks, from VecSimCore.get_clocks (N, 6, 4), in place of what on_tick counted. A slash out of
         a dash gives the rest of the dash back, a parry, a clash and a caught disc set the slash clock: on_tick knows none of that (1 to 2% of the moments wrong).
-        The stun input says what is left of it, and the one that repeated the dash (as "can't be hit") how long the player has been recalling."""
+        The stun input says what is left of it, and the one that repeated the dash (as "can't be hit") how long the player has been recalling.
+        alive (N, 6): who is alive now; before the first tick of a round all six seats counted, also the empty ones. sd_start (N,): VecSimCore.get_sd_start."""
         self.dash_cd[:], self.slash_cd[:], self.stun_elap[:] = clocks[:, :, 0], clocks[:, :, 1], clocks[:, :, 2]
         self.invuln_rem[:] = clocks[:, :, 3] * np.float32(DASH_DUR_S)
+        self.dash_rem[:] = np.clip(self.dash_cd - np.float32(DASH_CD_S - DASH_DUR_S), 0.0, DASH_DUR_S) * self.prev_dash  # .35 s of the clock are left when a dash is over, or stopped
+        self.slash_rem[:] = np.clip(self.slash_cd - np.float32(SLASH_CD_S - SLASH_DUR_S), 0.0, SLASH_DUR_S) * (self.prev_slash & (self.slash_cd <= SLASH_CD_S))
+        self.all_alive[:] = alive
+        self.sd_start = np.ceil(np.asarray(sd_start, np.float64) / DT - 1e-3).astype(np.float32)  # the first tick with it (45 s: 2,700)
+
+    def put_sudden_death(self, out: np.ndarray, alive: np.ndarray) -> np.ndarray:
+        """D243: how far off sudden death is and whether it runs, by its own start in this round (sd_curriculum) and not always 45 s. In place; alive (N, L)."""
+        rt, x = self.round_tick.astype(np.float32), out.reshape(self.N, self.L, -1)
+        x[:, :, SD_AT] = np.clip((self.sd_start - rt) / SD_START_TICKS, 0.0, 1.0)[:, None] * alive
+        x[:, :, SD_AT + 2] = (rt >= self.sd_start)[:, None] * alive
+        return out
 
     def on_tick(
         self,

@@ -88,7 +88,8 @@ class MapTruth:
         self.diag = np.linalg.norm(np.array([mi["size"] for mi in infos], F32), axis=-1)
         self.wet = np.array([fixed_floor(mi) for mi in infos])
         edge = [dict(solid_walls=[dict(type="polygon", vertices=[dict(x=p[0], y=p[1]) for p in (a, b, (a + b) / 2)]) for a, b in floor_edges(mi)], bounds=mi["bounds"]) for mi in infos]
-        self.walls, self.outer, self.edge = LiveMap(infos, M), LiveMap(infos, M), LiveMap(edge, M)
+        bare = [{**mi, "lethal_hazards": []} for mi in infos]  # else a LiveMap draws a fine picture of the floor, which takes seconds and nobody here looks at
+        self.walls, self.outer, self.edge = LiveMap(bare, M), LiveMap(bare, M), LiveMap(edge, M)
         # A ray has no width, so it never meets the corners (circles of size 0). One that has come to the border from inside can only meet what reaches over the border, or a gate.
         w, lo, hi = self.walls.tmpl, (self.mid - self.half)[:, None] + 0.05, (self.mid + self.half)[:, None] - 0.05
         line, ball = w.seg_len > 0, w.cir_r > 0

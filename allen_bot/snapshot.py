@@ -16,6 +16,7 @@ import numpy as np
 import torch
 
 from allen_bot import fastinputs
+from allen_bot.cardplay import widths
 from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor, put_seat, put_shield
 from allen_bot.maptruth import RAYS, put_edge
@@ -328,7 +329,7 @@ class SnapshotPool:
         if getattr(env, "mapgrid", None) is not None:  # D51
             feat = np.concatenate([feat, env.grid_for(L, L + K, snap.reshape(-1), *([told] if told.any() else []))], -1)
         if getattr(env, "zonenav", None) is not None and getattr(env, "path_feats", False):  # D58
-            feat = np.concatenate([feat, env.path_for(L, L + K, snap.reshape(-1))[0]], -1)
+            feat = np.concatenate([feat, env.path_for(L, L + K, snap.reshape(-1), *([told] if told.any() else []))[0]], -1)
         base = feat.shape[1]
         if any(getattr(n, "obs_dim", base) > base for n in self.nets):  # D142
             if self.rec is None or self.rec.M != N * K:
@@ -346,7 +347,7 @@ class SnapshotPool:
         them for all its heads, net after net, although only the first head counts with the menu. -> the nets that are done"""
         kind = self._kinds
         if len(kind) != len(self.nets):
-            wide = lambda n: tuple(h.out_features for h in n.actor_heads)
+            wide = lambda n: tuple(widths(n))
             self._kinds = kind = [wide(n) if hasattr(n, "actor_heads") and getattr(n, "menu", False) else None for n in self.nets]
         here = np.unique(idx)
         ours = [k for k in here if k in by_card and kind[k]]
@@ -396,7 +397,7 @@ class SnapshotPool:
             if k not in by_card:
                 x = torch.as_tensor(feat[r] if getattr(net, "obs_dim", base) > base else feat[r, :base], device=self.device)
             if k in by_card:  # cardplay.py
-                w = [h.out_features for h in net.actor_heads]
+                w = widths(net)
                 logits = list(torch.from_numpy(told[r, :sum(w)]).split(w, -1))
             elif getattr(net, "lstm", 0):  # D169
                 i = torch.as_tensor(r, device=self.device)
@@ -442,7 +443,7 @@ class SnapshotPool:
             raw[q, RAYS] = env.seen_rays()[:, L:L + K].reshape(M, -1)[q]
         f = self.fe_t.transform(raw, env.arena_wh[ai], alive_mask=tru, reset_mask=reset, arena_walls=self.live_map.sync(ai, mw, pb),
                                 arena_indices=np.arange(M), arena_centers=env.arena_centers[ai], oob_side=env.oob_side[:, L:L + K].reshape(M, -1),
-                                recall=self.rec_t, held=self.held, dash_clock=tru & np.array([bool((getattr(n, "arch", None) or {}).get("clock")) for n in self.nets])[at])
+                                recall=self.rec_t, held=self.held, dash_clock=tru & np.array([bool((getattr(n, "arch", None) or {}).get("clock")) for n in self.nets])[at], true_clocks=mapped)
         if len(q):
             f[q] = put_edge(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], env.arena_wh[ai[q]])
         told = np.array([bool((getattr(n, "arch", None) or {}).get("seat")) for n in self.nets])  # D237

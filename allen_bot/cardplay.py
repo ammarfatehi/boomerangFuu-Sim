@@ -17,6 +17,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from allen_bot.menu import MENU_NVEC
+
 ROOM = 16  # opponents' rows come in steps of this
 
 
@@ -25,7 +27,9 @@ def wanted(device) -> bool:
 
 
 def widths(net) -> list[int]:
-    return [h.out_features for h in net.actor_heads]
+    """How many numbers each output of the net hands out. With --two-step the first layer has more (it says the kind and the way apart, menu.two_step makes the 53 moves of them)."""
+    w = [h.out_features for h in net.actor_heads]
+    return [MENU_NVEC[0]] + w[1:] if getattr(net, "two_step", False) else w
 
 
 def buffers(policy, nets: dict, agents: int, seats: int) -> dict:

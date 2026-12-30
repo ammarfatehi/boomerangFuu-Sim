@@ -16,7 +16,9 @@ MAPS = ("rooms", "maze", "enclosed", "square", "temple", "pinball")
 RAY_AT, MIN_WALL, MIN_WATER = 52, 89, 90
 n2, f2 = NEAR_N * NEAR_N, FAR_N * FAR_N
 HAZ = np.r_[F.GRID_START + 3 * n2:F.GRID_START + 4 * n2, F.GRID_START + N_CH * n2 + 3 * f2:F.GRID_START + N_CH * n2 + 4 * f2]
-MINE = np.r_[RAY_AT:RAY_AT + 32, MIN_WALL, MIN_WATER, T.EDGE_AT, HAZ]  # what the switch may change
+HIS = F.OPP_SLICE_START + F.OPP_BASE_W + F.OPP_ENG_W; CLOCKS = np.r_[[F.MY_DASH_AT + k for k in (0, 1, 3)], [HIS + s * F.OPP_FEAT_DIM + k for s in range(5) for k in (0, 1, 3)]]  # clocks.py
+ROUTE = np.r_[F.TOTAL_FEAT_DIM_GRID:F.TOTAL_FEAT_DIM_PATH]
+MINE = np.r_[RAY_AT:RAY_AT + 32, MIN_WALL, MIN_WATER, T.EDGE_AT, CLOCKS, HAZ, ROUTE]  # what the switch may change
 KW = dict(learner_seats=1, active_players=2, seed=3, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True, recall_feats=True, menu=True, true_inputs=True, seat_flip=.5)
 
 
@@ -129,11 +131,11 @@ def test_training_and_the_pool_in_rust_and_numpy(monkeypatch):
     assert moved.min() > 50 and pool > 200, (moved, pool)
 
 
-def test_the_critic_is_told_the_truth(monkeypatch):
+def test_the_critic_is_told_the_truth(monkeypatch):  # 23:31, who is alive: right from the first look, see test_clocks.py
     new_sim(); torch.manual_seed(1); probe = pool_env(monkeypatch, True); arch = dict(obs_dim=probe.obs_dim, menu=True, rel=True, true=True, lstm=16); net = AllenPolicy(**arch)
     envs = [pool_env(monkeypatch, True, nets=(net,), true_critic=True), pool_env(monkeypatch, False, nets=(net,), true_critic=True), pool_env(monkeypatch, True, nets=(net,))]
     r = np.random.default_rng(1); his = P.PRIV_OPP_START + 6; timers = np.r_[:7, his:his + 7]; rays = np.r_[his + 7:his + 13]; reward = 31; ret = 32
-    discs = np.r_[P.PRIV_DISC_START + 7:P.PRIV_DISC_END:8]; keep = np.delete(np.arange(P.PRIV_TOTAL_DIM), np.r_[timers, rays, reward, ret, discs]); off = np.zeros(4); looks = 0; pay = [0., 0.]
+    discs = np.r_[P.PRIV_DISC_START + 7:P.PRIV_DISC_END:8]; keep = np.delete(np.arange(P.PRIV_TOTAL_DIM), np.r_[timers, rays, reward, ret, discs, 23:31]); off = np.zeros(4); looks = 0; pay = [0., 0.]
     for t in range(400):
         q = [e.privileged_obs().copy() for e in envs]; np.testing.assert_array_equal(q[0], q[1]); np.testing.assert_array_equal(q[0][:, keep], q[2][:, keep])
         c, up, foe = envs[0].vec.get_clocks(), envs[0].alive[:, 0], envs[0].alive[:, 0] & (envs[0].obs[:, 0, F.V2_ENEMY_OFF + 4] > .5)

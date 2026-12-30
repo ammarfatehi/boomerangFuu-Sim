@@ -122,7 +122,7 @@ class AllenVecEnv:
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
         shield_input: bool = False,  # D240: who has a shield (features.put_shield)
         shield_prob: float = 0.0,  # D240: share of the rounds in which one of the players starts with a shield, as real matches give it to whoever is 4+ points behind
-        map_truth: bool = False,  # D243: where the map really ends: rays, edge of the zone, hazards in the map picture (maptruth.py; with true_inputs)
+        map_truth: bool = False,  # D243: where the map really ends: rays, edge of the zone, hazards in the map picture (maptruth.py), and the dash and slash clocks as the game runs them (clocks.py); with true_inputs
         true_critic: bool = False,  # D243, training only: the critic gets the game's own clocks and the right rays, the reward term for water too (privileged.PrivilegedTracker.see)
         dash_clock: bool = False,  # D239: the dash clocks as the game runs them, after a slash out of a dash too (with true_inputs)
         seat_input: bool = False,  # D237: do I move before the enemy or after him (features.put_seat)
@@ -190,8 +190,8 @@ class AllenVecEnv:
         self.map_truth, self.true_critic = bool(map_truth), bool(true_critic)
         if self.map_truth and not (true_inputs and oob_feats and grid_feats and obs_version == 2):
             raise ValueError("map_truth goes with true_inputs, the zone and map inputs and obs v2")
-        if self.true_critic and not (hasattr(VecSimCore, "get_clocks") and obs_version == 2):
-            raise RuntimeError("true_critic needs obs v2 and the simulator of this branch (get_clocks, D243): build it")
+        if self.true_critic and not (hasattr(VecSimCore, "get_sd_start") and obs_version == 2):
+            raise RuntimeError("true_critic needs obs v2 and the simulator of this branch (get_sd_start, D243): build it")
         if self.dash_clock and not true_inputs:
             raise ValueError("dash_clock goes with true_inputs")
         if self.seat_input and (not true_inputs or fight_inputs):
@@ -227,9 +227,9 @@ class AllenVecEnv:
         if path_feats or zone_shaping:  # D58: walking route to the live zone
             if self.mapgrid is None:
                 raise ValueError("path_feats / zone_shaping require grid_feats")
-            from allen_bot.zonenav import PATH_DIM, ZoneNav
+            from allen_bot.zonenav import PATH_DIM, ZoneNav, true_routes
             from allen_bot import fastfeat
-            self.zonenav = (fastfeat.FastZoneNav if fastfeat.available() else ZoneNav)(self.arena_infos)
+            self.zonenav = (fastfeat.FastZoneNav if fastfeat.available() else ZoneNav)([*self.arena_infos, *true_routes(self.arena_infos)])  # D243: map a + n as for the grid
             self.path_feats = bool(path_feats)
             if path_feats:
                 self.obs_dim += PATH_DIM
@@ -480,6 +480,7 @@ class AllenVecEnv:
                     self.is_snap[e, s] = False
                     self.script_idx[e, s] = k
                     self.bot_types[e, s] = OPP_AIMBOT  # python-driven seat; excluded from the aimbot path below
+                    self.aimbot_bucket[e, s] = int(np.argmax(self.aimbot_skills[:self.n_skills]))  # the critic is told a skill: always the same one, not what the seat had before
                     self.mick.new_round(e, s, m.kind if m.kind != "jukers" else f"juker:{self.rng.uniform(*BANDS):.2f}")
                     continue
                 if getattr(m, "kind", None) == "aimbot":  # D68 scripted pool member: env-driven aimbot
@@ -526,6 +527,7 @@ class AllenVecEnv:
             recall=self.rec,
             held=self.throw_held,
             dash_clock=np.ones(len(raw), bool) if self.dash_clock else None,
+            true_clocks=np.ones(len(raw), bool) if self.map_truth else None,
         )
         if self.seat_input:
             put_seat(self._feat_obs, raw, self.alive.reshape(-1), np.repeat(self.seat_flip, self.L))
@@ -537,7 +539,7 @@ class AllenVecEnv:
         if self.mapgrid is not None:
             part.append(self.grid_for(0, self.L, self.alive.reshape(-1), self.map_truth))
         if self.zonenav is not None:
-            pf, d = self.path_for(0, self.L, self.alive.reshape(-1))
+            pf, d = self.path_for(0, self.L, self.alive.reshape(-1), self.map_truth)
             self._zone_d = d.reshape(self.N, self.L)
             self._zone_act = ((pf[:, 0] > 0.5) & (d != 0.0)).reshape(self.N, self.L) if self.bias_dir else (pf[:, 0] > 0.5).reshape(self.N, self.L)
             if self.path_feats:
@@ -558,9 +560,9 @@ class AllenVecEnv:
             self._feat_obs = np.concatenate([self._feat_obs, self.goals.refresh(ai_rep, self._feat_obs, wh_rep, c_rep, side, dyn, reset_mask, walls if self.live is not None else None)], -1)
         return self._feat_obs
 
-    def path_for(self, s0: int, s1: int, alive: np.ndarray):
-        """D58: route-to-zone feats (N*(s1-s0), 4) and walking distance for seats [s0, s1)."""
-        ai = np.repeat(self.get_arena_indices(), s1 - s0)
+    def path_for(self, s0: int, s1: int, alive: np.ndarray, truth=False):
+        """D58: route-to-zone feats (N*(s1-s0), 4) and walking distance for seats [s0, s1). truth: as in grid_for, the rows whose way starts on their side of the wall."""
+        ai = np.repeat(self.get_arena_indices(), s1 - s0) + len(self.arena_infos) * np.asarray(truth, np.int64)
         raw = self.raw277[:, s0:s1].reshape(-1, self.raw277.shape[-1])
         if self.fast is not None and getattr(self.zonenav, "_core", None) is not None:
             mw, _, pb = self.vec.get_map_dynamic()
@@ -653,9 +655,11 @@ class AllenVecEnv:
     def privileged_obs(self) -> np.ndarray:
         """Build training-only (num_agents, priv_dim) privileged critic state vector."""
         if self.true_critic:
-            self.priv.see(self.vec.get_clocks())
-        if self.fast_tick is not None:
-            return self.fast_tick.critic(self)
+            self.priv.see(self.vec.get_clocks(), self.vec.get_alive(), self.vec.get_sd_start())
+        out = self.fast_tick.critic(self) if self.fast_tick is not None else self._critic_np()
+        return self.priv.put_sudden_death(out, self.alive) if self.true_critic else out
+
+    def _critic_np(self) -> np.ndarray:
         ai = self.get_arena_indices()
         wh = self.arena_wh[ai]
         obs = self.true_obs() if self.true_critic else self.obs
@@ -727,7 +731,7 @@ class AllenVecEnv:
         if "near" in b or "far" in b:
             pos = obs2[:, :self.active_players, 0:2] * wh[:, None] * 0.5
             d = np.linalg.norm(pos[:, None, L:] - pos[:, :L, None], axis=-1).min(-1)
-            ok = alive_now & alive2[:, :L] & alive2[:, L:self.active_players].any(1)[:, None]
+            ok = alive_now & alive2[:, :L] & alive2[:, L:self.active_players].any(1)[:, None] & ~fin[:, None]  # obs2 is of the next round then
             for k, on in (("near", d < BIAS_NEAR), ("far", d > BIAS_FAR)):
                 if k in b:
                     add(k, ok * DT * on)

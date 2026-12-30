@@ -45,6 +45,7 @@ def _train_side(args):
     env.shaping_scale = 0.0
     pa = AllenPolicy.from_checkpoint(ck, obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim, device="cpu")
     pa.eval()
+    pa.set_options(press_min=0.0)  # practice only: the match bot ignores it
     pool = SnapshotPool(copy.deepcopy(pa), "cpu", seed=seed)
     pool.add_net(pool_member(opp, obs_dim=env.obs_dim, device="cpu"))
     env.pool, env.snapshot_prob = pool, 1.0
@@ -116,7 +117,8 @@ def _harness_side(args):
 
 
 def _ci(p: float, n: int) -> float:
-    return 1.96 * math.sqrt(max(p * (1 - p), 1e-9) / max(n, 1))
+    p = (p * n + 2) / (n + 4)  # two more wins and two more losses (Agresti-Coull): no win in 48 rounds is not 0 +- 0
+    return 1.96 * math.sqrt(p * (1 - p) / (n + 4))
 
 
 def _row(label: str, R: list, arenas: list[str], **kw) -> dict:

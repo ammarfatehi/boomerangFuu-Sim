@@ -33,6 +33,7 @@ from allen_bot.aimbot import (
     V2_RAY_OFF,
     V2_WORLD_OFF,
 )
+from allen_bot import clocks
 from allen_bot.physics import (
     ArenaWalls,
     DASH_DUR_S as PHYS_DASH_DUR_S,
@@ -192,6 +193,7 @@ class FeatureExtractor:
         self.self_dash_cd = np.zeros(M, dtype=np.float32)
         self.self_slash_cd = np.zeros(M, dtype=np.float32)
         self.was_over = np.ones(M, dtype=bool)
+        self.rammed = np.zeros((self.M, 6), dtype=np.float32)  # clocks.py: seconds by which a dash that ran into somebody ends early, by player
         self.self_dash_elap = np.zeros(M, dtype=np.float32)
         self.self_slash_elap = np.zeros(M, dtype=np.float32)
         self.self_unarmed_t = np.zeros(M, dtype=np.float32)
@@ -234,6 +236,7 @@ class FeatureExtractor:
         self.self_dash_cd[m] = 0.0
         self.self_slash_cd[m] = 0.0
         self.was_over[m] = True
+        self.rammed[m] = 0.0
         self.self_dash_elap[m] = 0.0
         self.self_slash_elap[m] = 0.0
         self.self_unarmed_t[m] = 0.0
@@ -387,8 +390,20 @@ class FeatureExtractor:
         recall=None,  # with fix: the RecallTracker, updated on the way (its inputs: self.rec_out), and whether my button was held
         held=None,
         dash_clock: np.ndarray | None = None,  # D239: rows (M,) whose dash clocks are put right (_give_back)
+        true_clocks: np.ndarray | None = None,  # D243: rows whose dash and slash clocks are put right (clocks.py), which covers dash_clock
     ) -> np.ndarray:
-        """`_transform`, and for the rows of `dash_clock` the dash clocks as the game runs them."""
+        """`_transform`, and for the rows of `dash_clock` and `true_clocks` the clocks as the game runs them."""
+        true_clocks = None if true_clocks is None or not true_clocks.any() else np.asarray(true_clocks, bool)
+        if true_clocks is not None:
+            if self.fix is None or self.ready or self.want_kill or self.fight:
+                raise ValueError("true_clocks needs fix=True, and the ready, kill and fight inputs were not built for it: they are worked out before the clocks are put right")
+            if reset_mask is not None:
+                self.reset_mask(reset_mask)
+            was = clocks.before(self)
+            out = self.transform(obs, arena_wh, alive_mask, None, arena_walls, arena_indices, arena_centers, oob_side, recall, held, None if dash_clock is None else dash_clock & ~true_clocks)
+            clocks.settle(self, out, self.raw, np.asarray(arena_wh, np.float32).reshape(self.M, 2), true_clocks if alive_mask is None else true_clocks & np.asarray(alive_mask, bool), was,
+                          (MY_DASH_AT, OPP_SLICE_START + OPP_BASE_W + OPP_ENG_W, OPP_FEAT_DIM))
+            return out
         if dash_clock is None or not dash_clock.any():
             return self._transform(obs, arena_wh, alive_mask, reset_mask, arena_walls, arena_indices, arena_centers, oob_side, recall, held)
         if reset_mask is not None:  # first, so that nobody is dashing from the round before

@@ -78,7 +78,8 @@ class World:
     @functools.cache
     def routes(self):
         from allen_bot import fastfeat
-        self.nav = fastfeat.FastZoneNav(self.info)
+        from allen_bot.zonenav import true_routes
+        self.nav = fastfeat.FastZoneNav([*self.info, *true_routes(self.info)])
         return fastfeat.make(self.maps(), self.nav)
 
     def start(self, a: int, seed: int, shields: list = ()):
@@ -118,10 +119,9 @@ class Net:
                 if b.core:
                     state[0, i], state[1, i] = b._hc
             return np.stack(out), state
-        if b._obs_mask is not None:
-            f = np.ascontiguousarray(f * b._obs_mask, F32)
-        x = ([rel_inputs_np(f)] if b.rel else []) + ([aim_inputs(f, np).astype(F32)] if "actor_enc.aim_lock" in b.w else [])
-        out, new = self.net.run(f, np.concatenate(x, -1) if x else np.zeros((len(f), 0), F32), np.ascontiguousarray(state) if b.core else None)
+        seen = f if b._obs_mask is None else np.ascontiguousarray(f * b._obs_mask, F32)  # only the net itself does not see them, the rules of the menu do
+        x = ([rel_inputs_np(seen)] if b.rel else []) + ([aim_inputs(seen, np).astype(F32)] if "actor_enc.aim_lock" in b.w else [])
+        out, new = self.net.run(seen, np.concatenate(x, -1) if x else np.zeros((len(f), 0), F32), np.ascontiguousarray(state) if b.core else None)
         n, w0 = MENU_NVEC[0], b.w["actor_heads.0.bias"].shape[0]
         z = block_np(out[:, :n], f, "actor_enc.lock" in b.w, "actor_enc.no_slash" in b.w, "actor_enc.aim_lock" in b.w)
         if "actor_enc.two_step" in b.w:
@@ -187,7 +187,7 @@ class Seats:
         feat = self.fe.transform(np.clip(np.nan_to_num(full(seen), nan=0.0, posinf=10.0, neginf=-10.0), -10.0, 10.0), W.wh[a], alive_mask=on, reset_mask=self.fresh,
                                  arena_walls=self.live.sync(a, full(mw), full(pb)), arena_indices=np.arange(n), arena_centers=W.mid[a],
                                  oob_side=full(oob_side_277(raw)), recall=self.rec, held=self.held,
-                                 dash_clock=full(np.array(["actor_enc.dash_clock" in self.net[i].b.w for i in r])))
+                                 dash_clock=full(np.array(["actor_enc.dash_clock" in self.net[i].b.w for i in r])), true_clocks=full(mapped))
         if mapped.any():
             feat[r[mapped]] = put_edge(feat[r[mapped]], seen[mapped], oob_side_277(raw)[mapped], W.wh[ai[mapped]])
         self.fresh, told = np.zeros(n, bool), np.array(["actor_enc.seat_input" in self.net[i].b.w for i in r])
@@ -196,7 +196,7 @@ class Seats:
         told = np.array(["actor_enc.shield_input" in self.net[i].b.w for i in r])
         if told.any():
             feat[r[told]] = put_shield(feat[r[told]], seen[told], np.zeros((int(told.sum()), 6), bool) if shields is None else shields[told])
-        f = np.concatenate([feat[r], self.fast.grid(ai + len(W.info) * mapped, raw, mw, sw, pb), self.fast.route(ai, raw, pb=pb, mw=mw)[0], self.fe.rec_out[r]], -1)
+        f = np.concatenate([feat[r], self.fast.grid(ai + len(W.info) * mapped, raw, mw, sw, pb), self.fast.route(ai + len(W.info) * mapped, raw, pb=pb, mw=mw)[0], self.fe.rec_out[r]], -1)
         z, charging, groups = np.empty((len(r), 53), F32), holding(f)[0], {}
         for j, i in enumerate(r):
             groups.setdefault(id(self.net[i]), []).append(j)

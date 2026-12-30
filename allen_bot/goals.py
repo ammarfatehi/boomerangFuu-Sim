@@ -169,7 +169,7 @@ def spread(logits, obs):
     return torch.distributions.Categorical(logits=logits - KEEP * g[:, 4 * N_GOALS:5 * N_GOALS]).entropy()
 
 
-def walk_advantage(pay, end, keep: float = 0.5, slid=None):
+def walk_advantage(pay, end, keep: float = 0.5, slid=None, live=None):
     """pay, end (T, B) torch: a move is judged by the pay per decision, of this one and, half as much each, the next ones of the same round; mean 0.
     slid (T, B), D179: he could not steer in this decision, so it counts in full for the move before (a dash is judged by where it ends).
     An average, not a sum (D195): with the sum a dash or a slash was paid for all the decisions it locks him in, a step for two. He dashed and
@@ -180,4 +180,4 @@ def walk_advantage(pay, end, keep: float = 0.5, slid=None):
         k = (keep if slid is None or t + 1 == len(pay) else torch.where(slid[t + 1], 1.0, keep)) * (~end[t]).float()
         x, w = pay[t] + k * x, 1.0 + k * w
         out[t] = 2.0 * x / w
-    return out - out.mean()
+    return out - (out.mean() if live is None else (out * live).sum() / live.sum().clamp(min=1))  # live (T, B): only these rows are learned from

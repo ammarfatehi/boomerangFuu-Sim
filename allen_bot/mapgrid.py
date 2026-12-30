@@ -41,11 +41,27 @@ def _pts_in_shape(px: np.ndarray, py: np.ndarray, s: dict[str, Any]) -> np.ndarr
         return (np.abs(lx) <= s["half_w"]) & (np.abs(ly) <= s["half_h"])
     if t == "polygon":
         v = np.asarray([[q["x"], q["y"]] for q in s["vertices"]], dtype=np.float64)
-        (xi, yi), (xj, yj) = v.T, np.roll(v, 1, 0).T
-        px, py = np.asarray(px)[..., None], np.asarray(py)[..., None]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            xint = (xj - xi) * (py - yi) / (yj - yi + 1e-12) + xi
-        return np.logical_xor.reduce(((yi > py) != (yj > py)) & (px < xint), -1)
+        if np.size(px) <= 2048:  # a few points: all corners in one go; a whole picture of the map does that 20 times slower
+            (xi, yi), (xj, yj) = v.T, np.roll(v, 1, 0).T
+            px, py = np.asarray(px)[..., None], np.asarray(py)[..., None]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                xint = (xj - xi) * (py - yi) / (yj - yi + 1e-12) + xi
+            return np.logical_xor.reduce(((yi > py) != (yj > py)) & (px < xint), -1)
+        inside = np.zeros(px.shape, dtype=bool)
+        (x0, y0), (x1, y1) = v.min(0) - 1e-6, v.max(0) + 1e-6
+        near = (px >= x0) & (px <= x1) & (py >= y0) & (py <= y1)  # the others are outside
+        if near.mean() < 0.5:
+            inside[near] = _pts_in_shape(px[near], py[near], s)
+            return inside
+        j = len(v) - 1
+        for i in range(len(v)):
+            xi, yi, xj, yj = v[i, 0], v[i, 1], v[j, 0], v[j, 1]
+            cond = (yi > py) != (yj > py)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                xint = (xj - xi) * (py - yi) / (yj - yi + 1e-12) + xi
+            inside ^= cond & (px < xint)
+            j = i
+        return inside
     return np.zeros(px.shape, dtype=bool)
 
 

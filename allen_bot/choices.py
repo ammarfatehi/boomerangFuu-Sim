@@ -48,7 +48,7 @@ def look(env, lock: bool, aim: bool = False):
     return ok, dead & ok & (KIND != KIND[STAND_I]), double & ok, f
 
 
-def check(lock: bool = False, aim: bool = False, goals: bool = False, net: str | None = None, N: int = 32, say=print, seed: int = 5, looks: int = LOOKS) -> list:
+def check(lock: bool = False, aim: bool = False, goals: bool = False, net: str | None = None, N: int = 32, say=print, seed: int = 5, looks: int = LOOKS, inputs: dict | None = None) -> list:
     """-> what is wrong, as sentences"""
     from allen_bot.menu import KIND, STAND
     rng = np.random.default_rng(seed); run = p = None
@@ -59,7 +59,7 @@ def check(lock: bool = False, aim: bool = False, goals: bool = False, net: str |
         torch.set_num_threads(1); torch.manual_seed(seed); env, p = _duel(net, "juker", N, seed, flip=0); run = Runner(p, N) if p.lstm else None; goals = p.goals
     else:
         from allen_bot.env import AllenVecEnv
-        env = AllenVecEnv(num_envs=N, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True, bias_dir=True, recall_feats=True, menu=True, true_inputs=True, goals=goals)
+        env = AllenVecEnv(num_envs=N, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True, bias_dir=True, recall_feats=True, menu=True, true_inputs=True, goals=goals, **(inputs or {}))  # inputs: the run's other switches
     O, D, B, F, places = [], [], [], [], []
     for t in range(looks * 5):
         if t % 5 == 0:

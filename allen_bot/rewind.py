@@ -93,7 +93,7 @@ def rate_now(env, run, obs, out: dict, seed: int, gamma: float) -> None:
     try:
         M = tries(L[0].numpy(), np.random.default_rng(seed)); out["r_move"][:] = M.T; out["r_first"][0] = obs; out["r_live"][0] = env.current_alive()
         def one(k):
-            def see(_, earned, over): out["r_obs"][k], out["r_priv"][k], out["r_rew"][k], out["r_over"][k] = env.learner_obs(), env.privileged_obs(), earned, over
+            def see(_, earned, over): out["r_obs"][k], out["r_priv"][k], out["r_rew"][k], out["r_over"][k] = env.learner_obs(), env.privileged_obs(), earned, over | ~np.asarray(env.current_alive())  # dead is worth 0, as in training: the critic never saw such a row
             run.state = state.clone(); dice(env, seed); play_on(env, run, L, M[:, k], STEPS, gamma, (STEPS,), see)
         copies([lambda k=k: one(k) for k in range(TRIES)])
     finally:
@@ -160,7 +160,7 @@ def check(out, net, opp, seed, pauses=2, N=64, rounds=8, long=240, place=False):
         live = env.alive[:, 0].copy(); lg = L[int(place)].numpy().copy(); M = np.concatenate([np.full((N, 1), -1), tries(lg, rng, lg.shape[1] if place else TRIES)], 1); K = M.shape[1]; t0 = time.time()
         o, q, e, ov = shared((K, 3, N, D)), shared((K, 3, N, P.shape[-1])), shared((K, 3, N)), shared((K, 3, N), np.bool_)
         def rate(k):
-            def see(i, earned, over): o[k, i], q[k, i], e[k, i], ov[k, i] = env.learner_obs(), env.privileged_obs(), earned, over
+            def see(i, earned, over): o[k, i], q[k, i], e[k, i], ov[k, i] = env.learner_obs(), env.privileged_obs(), earned, over | ~np.asarray(env.current_alive())
             dice(env, 1000 * pause + 7); play_on(env, run, L, M[:, k], max(AT), gamma, AT, see, place)
         copies([lambda k=k: rate(k) for k in range(K)])
         with torch.no_grad(): V = torch.cat([full.get_value(torch.from_numpy(o[k].reshape(3 * N, D).copy()), priv=torch.from_numpy(q[k].reshape(3 * N, -1).copy())) for k in range(K)]).numpy().reshape(K, 3, N)

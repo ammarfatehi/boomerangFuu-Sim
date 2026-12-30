@@ -67,7 +67,8 @@ def make(mapgrid, zonenav: ZoneNav | None = None):
                 [float(v) for v in xy[:, 0, 0]], [float(v) for v in xy[0, :, 1]],
                 [None if c is None else np.ascontiguousarray(c, bool) for c in zonenav.crates[a]],
                 [tuple(g["home"]) for g in zonenav.gates[a]], [list(g["positions"]) for g in zonenav.gates[a]],
-                [tuple(s["pt"]) for s in zonenav.switches[a]], [list(s["targets"]) for s in zonenav.switches[a]])
+                [tuple(s["pt"]) for s in zonenav.switches[a]], [list(s["targets"]) for s in zonenav.switches[a]],
+                *([] if zonenav.side[a] is None else [zonenav.side[a].reshape(-1)]))
         nav_ref = weakref.ref(zonenav)  # a strong reference would be a cycle Python can't collect (zonenav -> core -> here)
         core.set_gate_cb(lambda a, g, cx, cy: np.ascontiguousarray(ZoneNav._gate_mask(nav_ref(), a, g, (cx, cy)), bool))
         if isinstance(zonenav, FastZoneNav):

@@ -254,12 +254,12 @@ class AllenBotV2:
                 if key is not None:
                     self._grid_cache[key] = self._mapgrid
         if self.path:
-            from allen_bot.zonenav import ZoneNav
+            from allen_bot.zonenav import ZoneNav, true_routes
             key = aid if isinstance(aid, str) else None
             if key is not None and key in self._zone_cache:
                 self._zonenav = self._zone_cache[key]
             else:
-                self._zonenav = ZoneNav([map_info], cache_size=4096)
+                self._zonenav = ZoneNav(true_routes([map_info]) if "actor_enc.map_truth" in self.w else [map_info], cache_size=4096)
                 if self.path_w == 5:  # D61: precompute every enemy-block route now, not during act()
                     self._zonenav.warm(0)
                 if key is not None:
@@ -456,9 +456,7 @@ class AllenBotV2:
             self.w, self._cw, self._hc = main
 
     def logits_from_features(self, feat: np.ndarray) -> list[np.ndarray]:
-        if self._obs_mask is not None:
-            feat = feat * self._obs_mask
-        hid = self._encode_features(feat)
+        hid = self._encode_features(feat if self._obs_mask is None else feat * self._obs_mask)  # as in training: only the net itself does not see them, the rules of the menu do
         if self.core:
             hid = self._remember(hid)
         out = [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
@@ -502,6 +500,7 @@ class AllenBotV2:
             recall=self.rec,
             held=held,
             dash_clock=np.ones(1, bool) if "actor_enc.dash_clock" in self.w else None,
+            true_clocks=np.ones(1, bool) if self._truth is not None else None,
         )
         if self._truth is not None:
             from allen_bot.maptruth import put_edge

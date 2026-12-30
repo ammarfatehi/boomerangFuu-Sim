@@ -2895,6 +2895,11 @@ impl VecSimCore {
         PyArray1::from_iter(py, all).reshape([self.slots.len(), NUM_PLAYERS, 4])
     }
 
+    /// D243: (N,) second of the round at which sudden death starts, drawn anew each round with `set_sd_curriculum`
+    fn get_sd_start<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f32>> {
+        PyArray1::from_iter(py, self.slots.iter().map(|s| s.world.sd_start_s()))
+    }
+
     /// D83: alternative spawn positions, `alts[arena][spawn point] = [(x, y), ...]` (arena order = the
     /// arena list passed to `new`). Each reset picks one candidate per player from the episode seed.
     /// An empty list for a spawn point keeps the exact point. Pass `[]` to turn the feature off.

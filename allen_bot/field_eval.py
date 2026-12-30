@@ -24,6 +24,8 @@ from pathlib import Path
 
 import numpy as np
 
+from allen_bot.gate import _ci
+
 EVENT_DUEL_MAPS = ["rooms", "maze", "enclosed", "square", "temple", "pinball"]
 _C: dict = {}
 
@@ -142,7 +144,7 @@ def main() -> int:
                 R = got[mode, name] if quick else pool.map(_round, [(me, spec, k, a.seed + 7 * k, mode == "greedy") for k in range(a.rounds)], chunksize=4)
                 n = len(R)
                 w = sum(r[0] for r in R) / n
-                row = dict(opp=name, mode=mode, rounds=n, win=round(w, 3), ci95=round(1.96 * math.sqrt(max(w * (1 - w), 1e-9) / n), 3),
+                row = dict(opp=name, mode=mode, rounds=n, win=round(w, 3), ci95=round(_ci(w, n), 3),
                            draw=round(sum(r[1] for r in R) / n, 3), timeouts=sum(r[5] for r in R),
                            seat0=round(sum(r[0] for r in R if r[4] == 0) / max(1, sum(r[4] == 0 for r in R)), 3),
                            seat1=round(sum(r[0] for r in R if r[4] == 1) / max(1, sum(r[4] == 1 for r in R)), 3),

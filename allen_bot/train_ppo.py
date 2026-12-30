@@ -26,6 +26,7 @@ import torch
 import torch.nn as nn
 
 from allen_bot import speedups
+from allen_bot.cardplay import widths
 from allen_bot.graphed import Later, Steps, Taped, fused, set_lr, wanted
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
@@ -41,7 +42,8 @@ from allen_bot.teachers import Teachers, teach_kl
 
 
 def late_pay(rew: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """D68: pay for a kill after his own death arrives on a dead row (mask False): it goes to that seat's last live row. (T, B) each."""
+    """D68: pay for a kill after his own death arrives on a dead row (mask False): it goes to that seat's last live row. (T, B) each.
+    If he died in the rollout before, that row is learned from already: the pay is dropped (0 of the 3 late kills of 352 rounds that were counted)."""
     rew, last = rew.astype(np.float32), np.full(rew.shape[1], -1)
     for t, m in enumerate(mask):
         late = ~m & (rew[t] != 0)
@@ -733,6 +735,8 @@ def main() -> None:
             print("seat flip off: the learner is always the first player in this setup (D146)", flush=True)
     if args.reverse and args.opp_ramp:
         raise SystemExit("--reverse with --opp-ramp: a saved moment does not hold the slowed enemy's last decisions; not supported")
+    if args.mid_starts and args.opp_ramp:
+        raise SystemExit("--mid-starts with --opp-ramp: a saved moment does not hold the slowed enemy's last decisions; not supported")
     if args.pool_keep and not args.pool_live:
         raise SystemExit("--pool-keep goes with --pool-live")
     if args.pool_keep_as and (not args.pool_keep or len(args.pool_keep_as) != int(args.pool_keep[0])):
@@ -1127,6 +1131,8 @@ def main() -> None:
         tmp = resume_path.with_suffix(".pt.tmp")
         torch.save({"policy": policy.state_dict(), "actor_opt": actor_opt.state_dict(),
                     "critic_opt": critic_opt.state_dict(), "global_step": global_step, "update": update,
+                    "critic_steps_prior": critic_steps_prior,
+                    "foresee": (rnn.head.state_dict(), rnn.head_opt.state_dict()) if rnn is not None and rnn.coef else None,
                     "best_score": best_score, "next_eval": next_eval, "next_save": next_save,
                     "next_resume": next_resume, "next_snap": next_snap, "elapsed": time.time() - t0,
                     "pool_live": (list(pool.p_win), list(pool.n_games)) if pool is not None and pool.live else None}, tmp)
@@ -1140,6 +1146,11 @@ def main() -> None:
         global_step, update, best_score = rs["global_step"], rs["update"], rs["best_score"]
         next_eval, next_save, next_resume = rs["next_eval"], rs["next_save"], rs["next_resume"]
         next_snap = rs.get("next_snap", next_snap)
+        critic_steps_prior = rs.get("critic_steps_prior", critic_steps_prior)  # --critic-init may be the file this very run wrote: those steps are in global_step already
+        if args.overlap:
+            rnn.player.load_state_dict(policy.state_dict())  # the first rollout is played with these
+        if rs.get("foresee") and rnn is not None and rnn.coef:
+            rnn.head.load_state_dict(rs["foresee"][0]); rnn.head_opt.load_state_dict(rs["foresee"][1])
         t0 -= rs.get("elapsed", 0.0)  # so steps/s covers the whole run
         if rs.get("pool_live") and pool is not None and pool.live and len(rs["pool_live"][0]) == len(pool.p_win):
             pool.p_win, pool.n_games = list(rs["pool_live"][0]), list(rs["pool_live"][1])
@@ -1257,12 +1268,12 @@ def main() -> None:
                                 fc = more_facts(fc, roll["obs"][:T], roll["act"][..., 0])
                         kept = getattr(getattr(env, "card", None), "enc", None)  # the card played it: trunk outputs and logits are still there
                         rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"][..., :policy.lstm]).to(device), fc, kept)
-                        _played = rnn.behaviour() if kept is None else env.card.said.reshape(T * B, -1).split([h.out_features for h in policy.actor_heads], -1)
+                        _played = rnn.behaviour() if kept is None else env.card.said.reshape(T * B, -1).split(widths(policy), -1)
                         _dd = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in _played]  # D199: at the temperature it was drawn with
-                        _lp.copy_(joint_logp_entropy(_dd, _fa)[0])
+                        _lp.copy_(joint_logp_entropy(_dd, _fa, _fd)[0])
                         if args.overlap:
                             _now = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in rnn.today()]
-                            logp_now = joint_logp_entropy(_now, _fa)[0].reshape(T, B)
+                            logp_now = joint_logp_entropy(_now, _fa, _fd)[0].reshape(T, B)
                             rnn.player.load_state_dict(policy.state_dict())  # the rollout under way is played with these
                         if args.goals:
                             goal_logp = _dd[1].log_prob(_fa[:, 1]).reshape(T, B)
@@ -1366,7 +1377,7 @@ def main() -> None:
             if args.goals:  # D177
                 from allen_bot.goals import walk_advantage
                 from allen_bot.menu import KIND, STAND, stuck
-                goal_in = goal_logp, walk_advantage(torch.from_numpy(roll["walk"]).to(device), torch.from_numpy(roll["end"] | roll["died"]).to(device), slid=torch.from_numpy(np.stack([stuck(roll["obs"][t]) for t in range(T)]) & (KIND[roll["act"][..., 0]] == STAND)).to(device) if args.stick_lock else None), args.goal_pay * (env.shaping_scale if args.goal_pay_fade else 1.0), args.goal_ent / max(args.ent, 1e-9)
+                goal_in = goal_logp, walk_advantage(torch.from_numpy(roll["walk"]).to(device), torch.from_numpy(roll["end"] | roll["died"]).to(device), slid=torch.from_numpy(np.stack([stuck(roll["obs"][t]) for t in range(T)]) & (KIND[roll["act"][..., 0]] == STAND)).to(device) if args.stick_lock else None, live=b_masks), args.goal_pay * (env.shaping_scale if args.goal_pay_fade else 1.0), args.goal_ent / max(args.ent, 1e-9)
             policy.train()
             if graphs and steps is None and Steps.fits(rnn):
                 steps = Steps(policy, actor_opt, critic_opt, rnn, clip_coef=args.clip_coef, ent_coef=args.ent, max_grad_norm=args.max_grad_norm,
@@ -1490,12 +1501,12 @@ def main() -> None:
                         tag = f"eval_{opp}" + ("_greedy" if greedy else "")
                         rec.update({f"{tag}/{k}": v for k, v in ev_res.items()})
                 policy.train()
-                score = max(rec.get("eval_aimbot/win_per_seat", 0.0), rec.get("eval_aimbot_greedy/win_per_seat", 0.0)) + \
+                won = max(rec.get("eval_aimbot/win_per_seat", 0.0), rec.get("eval_aimbot_greedy/win_per_seat", 0.0)) + \
                     0.5 * max(rec.get("eval_chaser/win_per_seat", 0.0), rec.get("eval_chaser_greedy/win_per_seat", 0.0))
                 torch.save(_policy_sd(), out / "latest.pt")
                 _save_critic(global_step)
-                if score > best_score:
-                    best_score = score
+                if won > best_score:
+                    best_score = won
                     torch.save(_policy_sd(), out / "best.pt")
                 print(json.dumps({k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()}), flush=True)
             elif after is None and (update % 5 == 0 or update == 1):

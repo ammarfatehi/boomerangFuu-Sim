@@ -259,10 +259,30 @@ def gate_key(net: str, arenas: str) -> str:
     """Changes whenever something that could make training differ from the real match changes."""
     h = hashlib.md5(arenas.encode())
     files = [f for f in sorted(HERE.glob("*.py")) if not f.name.startswith("test_") and f.name not in ("preflight.py", "train_ppo.py")]
-    files += sorted((HERE.parent / "bfu_sim").glob("_sim_core*.so")) + sorted((HERE.parent / "tournament").glob("*.py")) + [Path(net)]
+    files += [f for x in ("so", "pyd") for f in sorted((HERE.parent / "bfu_sim").glob(f"_sim_core*.{x}"))] + sorted((HERE.parent / "tournament").glob("*.py")) + [Path(net)]
+    files += sorted((HERE.parent / "data").glob("**/*.json"))
+    h.update(repr([(k, os.environ.get(k)) for k in ("ALLEN_SD", "ALLEN_BIAS_DIR")]).encode())
     for f in files:
         h.update(f.name.encode()); h.update(f.read_bytes())
     return h.hexdigest()
+
+
+SWITCHES = {"--true-inputs": "true_inputs", "--ready-inputs": "ready_inputs", "--kill-input": "kill_input", "--fight-inputs": "fight_inputs", "--seat-input": "seat_input", "--dash-clock": "dash_clock",
+            "--map-truth": "map_truth", "--shield-input": "shield_input", "--stick-lock": "lock", "--no-slash": "no_slash", "--hold": "keep"}  # those that need no weights of their own
+SHAPES = {"--menu": "menu", "--rel-inputs": "rel", "--aim-lock": "aim", "--two-step": "two_step", "--dash-ahead": "dash", "--goals": "goals", "--throw-toggle": "toggle", "--trunk-norm": "norm", "--own-router": "router"}
+
+
+def dressed(sd: dict, args: list[str]) -> tuple[dict, list[str]]:
+    """D243: a run from scratch has no net of its own yet, so an older one plays the gate. It gets the switches of the run, or the gate would test other inputs than those the run is trained with.
+    -> its weights with them, and what it still lacks or has too much (that needs other weights)."""
+    import torch
+    from allen_bot.policy import arch_from_state_dict
+    a = arch_from_state_dict(sd)
+    out = {k: v for k, v in sd.items() if k not in {f"actor_enc.{b}" for b in SWITCHES.values()}}
+    out |= {f"actor_enc.{b}": torch.tensor(1.0) for f, b in SWITCHES.items() if f in args}
+    odd = [f for f, k in SHAPES.items() if bool(a[k]) != (f in args)]
+    n = lambda f: int(args[args.index(f) + 1]) if f in args and args.index(f) + 1 < len(args) and args[args.index(f) + 1].isdigit() else 0
+    return out, odd + ["--lstm"] * (bool(a["lstm"]) != bool(n("--lstm")))
 
 
 def run_gate(net: str, opp: str, procs: int, episodes: int, log: Path) -> tuple[bool, str]:
@@ -312,6 +332,12 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
                 bad += b
                 say(f"{'FAIL' if b else 'ok  '} opponent {m['spec']}: per minute {m['throws']:.1f} throws, {m['slashes']:.1f} slashes, {m['dashes']:.1f} dashes; "
                     f"recalling {m['recalling']:.0%} of the time; {m['rounds']} rounds")
+        if not c["init"]:
+            import torch
+            sd, odd = dressed(torch.load(net, map_location="cpu", weights_only=True), train_args)
+            net = str(out / "preflight_net.pt"); torch.save(sd, net)
+            if odd:
+                say(f"note the net that plays 'training = real match' has the run's inputs, but not its {', '.join(odd)}: check those once the run has saved a net (python -m allen_bot.gate NET.pt mickbot)")
         key, cache = gate_key(net, arenas), out.parent / "preflight_gate.json"
         seen = json.loads(cache.read_text()) if cache.exists() else {}
         if key in seen:
@@ -330,7 +356,8 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
     bad += idea(train_args, say)
     if "--menu" in train_args:
         from allen_bot.choices import check
-        bad += check("--stick-lock" in train_args, "--aim-lock" in train_args, "--goals" in train_args, say=say)
+        bad += check("--stick-lock" in train_args, "--aim-lock" in train_args, "--goals" in train_args, say=say,
+                     inputs={SWITCHES[f]: True for f in ("--dash-clock", "--map-truth", "--seat-input") if f in train_args})
     for b in bad:
         say("FAIL " + b)
     say("PREFLIGHT " + ("FAIL" if bad else "PASS"))

@@ -195,3 +195,30 @@ def test_env_is_freed():
     del env
     gc.collect()
     assert r() is None
+
+
+def test_the_way_starts_on_my_side_of_the_wall():
+    """D243: who leans on a wall stands in a cell that nobody can walk in; the best cell around it could lie behind the wall. The second half of the maps knows (true_routes)."""
+    from allen_bot.mapgrid import _pts_in_shape
+    from allen_bot.zonenav import true_routes
+    env = _env(n=2); A = len(env.arena_infos); ref = ZoneNav([*env.arena_infos, *true_routes(env.arena_infos)]); assert ref.side[0] is None and ref.side[A] is not None
+    rng, S = np.random.default_rng(5), np.linspace(.03, 1., 30); mw0, _, pb0 = (np.asarray(x) for x in env.vec.get_map_dynamic()); rows = bad = 0; through, looks, longer = np.zeros(2, int), 0, 0
+    for a in (0, 1):  # rooms, maze
+        mi = env.arena_infos[a]; mid, half = np.array(mi["center"]), np.array(mi["size"]) / 2; moving = {int(m["wall_index"]) for m in mi["moving_walls"]}
+        walls = [w for i, w in enumerate(mi["solid_walls"]) if i not in moving]; solid = lambda x, y: np.any([_pts_in_shape(x, y, w) for w in walls], 0)
+        p = mid + rng.uniform(-.95, .95, (6000, 2)) * half; ring = np.linspace(0, 2 * np.pi, 13)[:-1]
+        free = ~solid(p[:, 0], p[:, 1]); touch = np.zeros(len(p), bool)
+        for r, out in ((.4, False), (.6, True)):  # not in a wall, and close to one
+            h = solid(p[:, :1] + r * np.cos(ring), p[:, 1:] + r * np.sin(ring)).any(1); free, touch = (free, h) if out else (free & ~h, touch)
+        p = p[free & touch][:500]; M = len(p); raw = np.zeros((M, 277), np.float32); raw[:, :2] = (p - mid) / half; foe = mid + rng.uniform(-.9, .9, (M, 2)) * half
+        raw[:, 15:17] = (foe - p) / (2 * half); raw[:, 19] = 1.; raw[:, 271:275] = -1, -1, 1, 1; assert M > 200
+        mw = np.zeros((M,) + mw0.shape[1:], np.float32); pb = np.zeros((M, pb0.shape[1]), np.float32)
+        for g, gate in enumerate(ref.gates[a]): mw[:, g] = gate["home"]
+        d = []
+        for k in (0, 1):
+            n, b, _ = _cmp_route(ref, env.fast, np.full(M, a + k * A), raw, np.ones(M, bool), pb, mw, 1, True); rows, bad = rows + n, bad + b
+            f, _, e = ref.biased_feats(np.full(M, a + k * A), raw, pb=pb, mw=mw); d.append(e)
+            through[k] += (np.isfinite(e) & solid(p[:, :1] + S * f[:, 1:2], p[:, 1:] + S * f[:, 2:3]).any(1)).sum()
+        ok = np.isfinite(d[0]) & np.isfinite(d[1]); looks += M; longer += (d[1] - d[0] > 3)[ok].sum(); assert (d[1] >= d[0] - 1e-3)[ok].all()
+    print(f"beside a wall {looks}: the arrow goes through it {through}, the way is 3 or more longer {longer}; Rust differs in {bad} of {rows}")
+    assert bad <= .005 * rows and through[0] > 40 and through[1] < through[0] / 8 and longer > 20

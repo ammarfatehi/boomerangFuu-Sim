@@ -71,6 +71,34 @@ def _mask(mi: dict, shape: dict) -> np.ndarray:
     return ~g
 
 
+def true_routes(map_infos: list[dict]) -> list[dict]:
+    """D243: the same maps with a note for ZoneNav: the way starts on my side of the wall (for the nets with `map_truth`)."""
+    return [dict(mi, own_side=True) for mi in map_infos]
+
+
+def _own_side(walls: list[dict], shape: tuple[int, int], x0: float, y0: float, win: np.ndarray) -> np.ndarray:
+    """D243: (2 nx, 2 ny) int64, by half-cell of the player: bit k = no wall stands between its middle and that of window cell k. Who leans on a wall stands in a cell
+    that nobody can walk in, and the best cell of the window around it may lie behind that wall. Moving walls are not looked at."""
+    from allen_bot.mapgrid import _pts_in_shape
+    nx, ny = shape
+    F = 8  # points per unit
+    m = 2 * WIN + 1  # cells of picture around the map: nobody looks further
+    x, y = ((np.arange((n + 2 * m) * F) + 0.5) / F - m + o for n, o in ((nx, x0), (ny, y0)))
+    X, Y = np.meshgrid(x.astype(np.float32), y.astype(np.float32), indexing="ij")
+    solid = np.zeros(X.shape, bool)
+    for w in walls:
+        solid |= _pts_in_shape(X, Y, w)
+    hx, hy = np.meshgrid((np.arange(2 * nx) + 0.5) * HALF, (np.arange(2 * ny) + 0.5) * HALF, indexing="ij")  # from the corner of the map
+    out = np.zeros((2 * nx, 2 * ny), np.int64)
+    s = np.linspace(0.0, 1.0, 33)[:, None, None]
+    for k, (di, dj) in enumerate(win):
+        tx = np.clip(hx.astype(np.int64) + di, 0, nx - 1) + 0.5
+        ty = np.clip(hy.astype(np.int64) + dj, 0, ny - 1) + 0.5
+        hit = solid[((hx + (tx - hx) * s + m) * F).astype(np.int64), ((hy + (ty - hy) * s + m) * F).astype(np.int64)]
+        out |= (~hit.any(0)).astype(np.int64) << k
+    return out
+
+
 class ZoneNav:
     def __init__(self, map_infos: list[dict[str, Any]], cache_size: int = 32768):
         self.mis = map_infos
@@ -114,6 +142,10 @@ class ZoneNav:
         self.cache_size = cache_size
         off = np.arange(-WIN, WIN + 1)
         self.win = np.stack(np.meshgrid(off, off, indexing="ij"), -1).reshape(-1, 2)  # (25, 2)
+        self.side = []  # D243
+        for a, mi in enumerate(map_infos):
+            moving = {int(m["wall_index"]) for m in mi.get("moving_walls") or []}
+            self.side.append(_own_side([w for i, w in enumerate(mi.get("solid_walls") or []) if i not in moving], self.ok[a].shape, *org[a], self.win) if mi.get("own_side") else None)
 
     # ---- map configuration (gates where they are now, which crates are intact) --------------------------------
     def _gate_mask(self, a: int, g: int, c: tuple) -> np.ndarray:
@@ -219,6 +251,11 @@ class ZoneNav:
         wj = np.clip(pj + self.win[:, 1], 0, ny - 1)
         fw = f[wi, wj]
         d0 = float(f[pi, pj])
+        if self.side[a] is not None:
+            x0, y0 = self.org[a]
+            see = self.side[a][min(max(int((pos[0] - x0) // HALF), 0), 2 * nx - 1), min(max(int((pos[1] - y0) // HALF), 0), 2 * ny - 1)] >> np.arange(len(fw)) & 1 > 0
+            if (see & np.isfinite(fw)).any():  # else as before
+                fw = np.where(see, fw, np.inf).astype(np.float32)
         if not np.isfinite(d0):  # standing in a wall/crate margin cell: best walkable neighbour
             fin = np.isfinite(fw)
             d0 = float((fw[fin] + np.hypot(wi[fin] - pi, wj[fin] - pj)).min()) if fin.any() else np.inf

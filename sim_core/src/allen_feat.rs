@@ -66,6 +66,8 @@ struct NavArena {
     gate_pos: Vec<Vec<(f64, f64)>>,
     sw_pt: Vec<(f64, f64)>,
     sw_tgt: Vec<Vec<usize>>,
+    /// D243: by half-cell of the player, bit k = no wall between it and window cell k (empty: not looked at)
+    side: Vec<i64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -293,6 +295,18 @@ impl Nav {
                 w.wj[k] = j;
                 w.fw[k] = f[i * ar.ny + j];
                 k += 1;
+            }
+        }
+        if !ar.side.is_empty() {
+            let hx = (((px - ar.x0) / 0.5).floor() as i64).clamp(0, 2 * ar.nx as i64 - 1) as usize;
+            let hy = (((py - ar.y0) / 0.5).floor() as i64).clamp(0, 2 * ar.ny as i64 - 1) as usize;
+            let see = ar.side[hx * 2 * ar.ny + hy];
+            if (0..25).any(|k| see >> k & 1 == 1 && w.fw[k].is_finite()) {
+                for k in 0..25 {
+                    if see >> k & 1 == 0 {
+                        w.fw[k] = f32::INFINITY;
+                    }
+                }
             }
         }
         let mut d0 = f[pi * ar.ny + pj] as f64;
@@ -712,12 +726,15 @@ impl AllenFeat {
 
     /// One call per arena, in arena order. `crates[k]` = cells blocked by crate k (None: does not block).
     #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ok, x0, y0, xs, ys, crates, gate_home, gate_pos, sw_pt, sw_tgt, side=None))]
     fn add_nav_arena(&mut self, ok: PyReadonlyArray2<bool>, x0: f32, y0: f32, xs: Vec<f32>, ys: Vec<f32>,
                      crates: Vec<Option<PyReadonlyArray2<bool>>>, gate_home: Vec<(f64, f64)>,
-                     gate_pos: Vec<Vec<(f64, f64)>>, sw_pt: Vec<(f64, f64)>, sw_tgt: Vec<Vec<usize>>) -> PyResult<()> {
+                     gate_pos: Vec<Vec<(f64, f64)>>, sw_pt: Vec<(f64, f64)>, sw_tgt: Vec<Vec<usize>>,
+                     side: Option<PyReadonlyArray1<i64>>) -> PyResult<()> {
         let okv = ok.as_array();
         let (nx, ny) = (okv.nrows(), okv.ncols());
-        if xs.len() != nx || ys.len() != ny || crates.len() > 64 {
+        let side: Vec<i64> = side.map_or(vec![], |s| s.as_array().iter().cloned().collect());
+        if !(side.is_empty() || side.len() == 4 * nx * ny) || xs.len() != nx || ys.len() != ny || crates.len() > 64 {
             return Err(PyValueError::new_err("AllenFeat: bad nav arena (shape, or more than 64 crates)"));
         }
         let mut crate_cells = vec![0u64; nx * ny];
@@ -740,7 +757,7 @@ impl AllenFeat {
             xs, ys, pen, crate_cells,
             crate_valid: valid,
             crate_nonempty: nonempty,
-            gate_home, gate_pos, sw_pt, sw_tgt,
+            gate_home, gate_pos, sw_pt, sw_tgt, side,
         });
         Ok(())
     }
