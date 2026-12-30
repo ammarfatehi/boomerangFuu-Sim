@@ -12,6 +12,7 @@ from allen_bot.lstm import Replay
 from allen_bot.menu import MENU_NVEC
 from allen_bot.policy import REC_W, TOTAL_FEAT_DIM_PATH, AllenPolicy, joint_logp_entropy
 from allen_bot.privileged import PRIV_TOTAL_DIM
+from allen_bot.teachers import OldSelf
 from allen_bot.train_ppo import make_actor_opt, ppo_update
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs")
@@ -19,7 +20,7 @@ os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # read when the car
 T, B, W = 16, 48, 16
 
 
-def play(seed, n, overlap, temp, recorded):
+def play(seed, n, overlap, temp, recorded, pull=0.0):
     """n updates on made-up rollouts -> the policy, its optimizer, the numbers of every update, Steps."""
     torch.distributions.Distribution.set_default_validate_args(False)
     torch.manual_seed(seed), np.random.seed(seed)
@@ -29,6 +30,10 @@ def play(seed, n, overlap, temp, recorded):
     rnn, steps, out, sizes = Replay(p, T, 2 * T, 0.05 if not temp else 0.0), None, [], set()
     if overlap:
         rnn.player = copy.deepcopy(p)
+    if pull:  # D249: towards another net, in part of the rows
+        q = copy.deepcopy(p.state_dict())
+        q["actor_heads.0.weight"] = q["actor_heads.0.weight"].roll(1, 0) * 3
+        old = OldSelf(q, 2, p.obs_dim, "cuda", pull)
     for _ in range(n):
         rnd = lambda *s: torch.from_numpy(g.random(s).astype(np.float32)).cuda()
         obs, priv, fresh, mask = rnd(T, B, p.obs_dim), rnd(T, B, PRIV_TOTAL_DIM), g.random((T, B)) < 0.06, rnd(T, B) > 0.05
@@ -42,9 +47,10 @@ def play(seed, n, overlap, temp, recorded):
         if overlap:
             rnn.player.load_state_dict(p.state_dict())
         if recorded and steps is None and Steps.fits(rnn):
-            steps = Steps(p, ao, co, rnn, clip_coef=0.2, ent_coef=0.003, max_grad_norm=0.5, button_ent=1.0)
+            steps = Steps(p, ao, co, rnn, clip_coef=0.2, ent_coef=0.003, max_grad_norm=0.5, button_ent=1.0, pull=pull)
+        more = dict(b_teach=old.targets(obs, fresh, torch.from_numpy(g.integers(0, 4, (T, B))).cuda(), mask), teach_coef=pull) if pull else {}
         out.append(ppo_update(p, ao, co, obs, act, logp, rnd(T, B) - 0.5, rnd(T, B), mask, b_priv=priv, update_epochs=2, critic_extra_epochs=0, minibatch_size=256,
-                              target_kl=0.01, ent_coef=0.003, b_temp=tm, rnn=rnn, b_logp_now=now, steps=steps))
+                              target_kl=0.01, ent_coef=0.003, b_temp=tm, rnn=rnn, b_logp_now=now, steps=steps, **more))
     return p, ao, out, steps
 
 
@@ -52,13 +58,13 @@ def flat(p):
     return torch.cat([v.detach().reshape(-1).double() for v in p.state_dict().values() if v.is_floating_point()])
 
 
-@pytest.mark.parametrize("overlap,temp", [(False, False), (True, False), (False, True)])
-def test_same_learning(overlap, temp):
+@pytest.mark.parametrize("overlap,temp,pull", [(False, False, 0.0), (True, False, 0.0), (False, True, 0.0), (False, False, 0.5), (False, True, 0.5)])
+def test_same_learning(overlap, temp, pull):
     """The card is told to repeat its own last bits: left alone, two runs of the very same way are 1 to 6% apart after four updates of made-up play, and nothing small shows.
     Recorded and job by job are then 2e-7 apart; a rate 1% off in the recording is 2e-3 or more."""
     torch.use_deterministic_algorithms(True, warn_only=True)
     try:
-        (old, _, a, _), (new, _, b, steps), (start, *_) = (play(3, n, overlap, temp, r) for n, r in ((4, False), (4, True), (0, False)))
+        (old, _, a, _), (new, _, b, steps), (start, *_) = (play(3, n, overlap, temp, r, pull) for n, r in ((4, False), (4, True), (0, False)))
     finally:
         torch.use_deterministic_algorithms(False)
     assert {k[0] for k, v in steps.done.items() if v is not None} == {"critic", "actor"}, "both are recorded"
@@ -67,6 +73,10 @@ def test_same_learning(overlap, temp):
         assert x["actor_epochs"] == y["actor_epochs"] and x["lr"] == pytest.approx(y["lr"])
         for k in ("pg_loss", "v_loss", "entropy", "approx_kl", "clipfrac", "explained_variance"):
             assert x[k] == pytest.approx(y[k], rel=0.05, abs=5e-3), k
+        if pull:
+            assert x["teach_kl"] > 0.01 and x["teach_kl"] == pytest.approx(y["teach_kl"], rel=0.05)
+    if pull:  # and it is not lost in both
+        assert (flat(new) - flat(play(3, 4, overlap, temp, True)[0])).norm() > 1e-2 * (flat(new) - flat(start)).norm()
 
 
 def test_one_replayed_step_is_the_step():

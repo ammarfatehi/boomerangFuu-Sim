@@ -36,7 +36,7 @@ from allen_bot.goals import CHOOSE, N_GOALS, spread as goal_spread
 from allen_bot.recall import GOAL_W
 from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, LABEL_DIM, arch_from_state_dict, critic_grid_of, is_oracle, force_press, joint_logp_entropy
 from allen_bot.reward import RewardCfg
-from allen_bot.teachers import Teachers, teach_kl
+from allen_bot.teachers import OldSelf, Teachers, teach_kl
 
 
 
@@ -177,7 +177,7 @@ def ppo_update(
         temp_a = b_temp.reshape(-1)[active] if b_temp is not None else None
     press_a = b_press.reshape(-1)[active] if b_press is not None else None  # D118
     dec_a = b_decided.reshape(-1)[active] if b_decided is not None else None
-    teach_a = b_teach.reshape(-1, b_teach.shape[-1])[active] if b_teach is not None else None  # D102
+    teach_a = b_teach.reshape(-1, b_teach.shape[-1])[active] if b_teach is not None and steps is None else None  # D102, D249
     teach_kls: list[torch.Tensor] = []
     if n_active == 0:
         return {"alive_frac": 0.0, "n_active": 0}
@@ -195,7 +195,7 @@ def ppo_update(
     early_stopped = False
     if steps is not None:
         assert critic_extra_epochs == 0 and not critic_only and rnn is not None
-        steps.load(b_obs, b_priv, b_actions, b_logprobs, b_logprobs if b_logp_now is None else b_logp_now, b_advantages, b_returns, b_temp)
+        steps.load(b_obs, b_priv, b_actions, b_logprobs, b_logprobs if b_logp_now is None else b_logp_now, b_advantages, b_returns, b_temp, b_teach)
 
     def critic_step(idx) -> torch.Tensor:
         """uses privileged state when enabled"""
@@ -233,6 +233,9 @@ def ppo_update(
             if steps is not None:
                 if (cut := next(stretches, None)) is not None:
                     got = steps.actor(cut)
+                    if b_teach is not None:
+                        teach_kls.append(got[-1])
+                        got = got[:-1]
                     for l, v in zip((pg_losses, ent_losses, kls, clipfracs), got):
                         l.append(v)
                     epoch_kls.append(got[2])
@@ -252,6 +255,7 @@ def ppo_update(
                 mb_obs, mb_act, mb_old_logp = obs_a[idx], act_a[idx], logp_a[idx]
             if not critic_only:
                 logits = rnn.logits(cut) if rnn is not None else policy.actor_logits(mb_obs, mb_priv)
+                said = logits
                 if temp_a is not None:  # D87: same temperature as when these actions were sampled, so ratios start at 1
                     logits = [lg / temp_a[idx][:, None] for lg in logits]
                 if press_a is not None:
@@ -290,7 +294,7 @@ def ppo_update(
                     loss = loss + rated[1] * r_loss
                     pulls.append(r_loss.detach())
                 if teach_a is not None:  # D102: pull towards the teacher for this round's enemy
-                    t_kl = teach_kl(logits, teach_a[idx])
+                    t_kl = teach_kl(said, teach_a[idx])
                     loss = loss + teach_coef * t_kl
                     teach_kls.append(t_kl.detach())
                 if rehearse is not None:  # D54: keep the teacher's behaviour on recorded 6p fight states
@@ -707,6 +711,9 @@ def main() -> None:
                     help="D102: pull the net towards this teacher in rounds against pool members K,K; every member needs one. Duels only")
     ap.add_argument("--teach-coef", type=float, default=1.0, help="D102: strength of the pull at the start")
     ap.add_argument("--teach-until", type=float, default=0.5, help="D102: share of the run after which the pull is gone (falls in a straight line)")
+    ap.add_argument("--pull-to", default=None, metavar="CKPT", help="D249, with --lstm: stay near this older net in rounds against the first --pull-first pool members ('init' = same as --init)")
+    ap.add_argument("--pull-coef", type=float, default=0.2, help="D249: strength, the same for the whole run (D125: .2)")
+    ap.add_argument("--pull-first", type=int, default=0, metavar="N", help="D249: how many pool members, from the front; default: those of --pool-keep")
     ap.add_argument("--teach-floor", type=float, default=0.0, help="D123: the pull never falls below this, to the end of the run")
     ap.add_argument("--labels", nargs="*", default=[], metavar="NPZ", help="D137: positions with a better move found by lookahead.py; adds --labels-coef x cross-entropy")
     ap.add_argument("--labels-coef", type=float, default=0.1)
@@ -1069,6 +1076,15 @@ def main() -> None:
             raise SystemExit("--teach needs duels and rollout workers (--workers > 1)")
         teachers = Teachers(args.teach, len(args.pool_ckpts), env.obs_dim, device, args.teach_coef, args.teach_until, args.teach_floor)
 
+    old_self = None
+    if args.pull_to:  # D249
+        if not (args.lstm and args.menu and args.pool_ckpts) or args.goals or args.rewind or args.mid_starts > 0 or args.pull_coef <= 0:
+            raise SystemExit("--pull-to needs --lstm, --menu, a pool and a --pull-coef above 0, and does not go with --goals, --rewind or --mid-starts")
+        first = args.pull_first or int(args.pool_keep[0] if args.pool_keep else 0)
+        if first > len(args.pool_ckpts):
+            raise SystemExit(f"--pull-first {first}: the pool has {len(args.pool_ckpts)} members")
+        old_self = OldSelf(args.init if args.pull_to == "init" else args.pull_to, first, env.obs_dim, device, args.pull_coef)
+
     T = args.num_steps
     B = env.num_agents
     n_heads = len(ACTION_NVEC)
@@ -1414,6 +1430,8 @@ def main() -> None:
                 rated_stats = {**rated.add(policy, env.rewind(args.seed * 100_003 + update, args.gamma), args.gamma), "s": time.time() - _t}
             teach_coef = teachers.coef_at(frac) if teachers is not None else 0.0
             b_teach = teachers.targets(b_obs, torch.as_tensor(np.array(roll["opp"]), device=device), b_masks) if teach_coef > 0 else None
+            if old_self is not None:  # every rollout, also one that is not learnt from: it keeps a memory of the rounds
+                teach_coef, b_teach = old_self.coef, old_self.targets(b_obs, roll["fresh"], torch.as_tensor(np.array(roll["opp"]), device=device), b_masks)
             goal_in = None
             if args.goals:  # D177
                 from allen_bot.goals import walk_advantage
@@ -1422,7 +1440,7 @@ def main() -> None:
             policy.train()
             if graphs and steps is None and Steps.fits(rnn):
                 steps = Steps(policy, actor_opt, critic_opt, rnn, clip_coef=args.clip_coef, ent_coef=args.ent, max_grad_norm=args.max_grad_norm,
-                              button_ent=1.0 if args.ent_buttons is None else args.ent_buttons / args.ent)
+                              button_ent=1.0 if args.ent_buttons is None else args.ent_buttons / args.ent, pull=old_self.coef if old_self is not None else 0.0)
             upd_stats = ppo_update(
                 policy,
                 actor_opt,

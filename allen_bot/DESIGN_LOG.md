@@ -4952,6 +4952,18 @@ A draw = half (`all_ALW20`, `all_ALW30`, `ex_ALWsteps`, `new6_ALWsteps`; the exa
 2. **on the map's line:** under 25 dashes a minute against PC_s55, whole rounds (old twins 27, 31);
 3. **strong:** 45% or more against PC_s55 over 288 rounds, draw = half.
 **Which way wins:** the one that passes 1 to 3 on both bots. If both do: fewer dashes; within 3 a minute the price, it is simpler. If none: the hard limit (one dash in 4 s) is next. One run each: a narrow result is a sign only.
+**Result (2026-12-30, 11:38): the price per dash wins, it passes all three marks on both bots. The critic fix works too but misses mark 1 on Gap walker (+.09, asked .10).** 2,777 kills recounted, 0 wrong; the gates pass.
+| bot | few dashes at a kill, 0 to 1 (old twin) | dashes a minute against PC_s55 (old twin) | wins against PC_s55 (old twin) | marks |
+|---|---|---|---|---|
+| GP_far, price | .85 (.63) | 19 (27) | 90 (76) | 1, 2, 3 |
+| GP_walk, price | .91 (.75) | 14 (31) | 79 (82) | 1, 2, 3 |
+| GC_far, critic | .81 (.63) | 23 (27) | 84 (76) | 1, 2, 3 |
+| GC_walk, critic | .85 (.75) | 20 (31) | 86 (82) | 2, 3 |
+- **So D242's cause was right:** told of the dashes, the critic teaches the same pay that taught nothing before. The price needs none of that and gets fewer dashes: it is the way from here on. Wins are +- 3 to 5 and one run each, so the order in strength is open.
+- **The other half of Gap walker came along with the price:** 95% of its kills from within 4.5 units (mean of the four enemies; start bot 48, old twin 44, critic 46).
+- **No new box on the map all the same:** all four stand in "few dashes, mostly far, thrown disc", covered before (SK_118, C3). GP_walk is close 23.9% of the time, the line is 25: the map counts time, and this bot comes close, kills and is done. That is error (b) of the map (D242).
+- **For the table:** a price fits what a bot should do less of (dashes, being close). "Many dashes" and "closes in" would be a bonus that can be collected without a kill; they stay tied to the kill. Not tried: a price for being close.
+**Next, if Allen agrees:** the map's distance axis = how close at the kill or attack, drawn again, then bots for what is still empty, with prices. Nets: `bfu-like/new/nets/G[CP]_*.pt`.
 
 ## D247 (2026-12-30): are our bots too alike? (row 149; Allen: "can't we prove this using our strategy of just like evaluating the action distribution")
 **Why:** D244 says our own kind, and "too alike" was my reading of win rates, not a measurement.
@@ -4994,3 +5006,34 @@ A draw = half (`all_ALW20`, `all_ALW30`, `ex_ALWsteps`, `new6_ALWsteps`; the exa
 
 **Next (`bfu-res/slash/run.sh`):** PC_s55, RC_1, ALN_1, ALN_2, ALW_1 against both, 48 games of 30 s each, 30 looks a second. For each death by slash the last second: is our disc away, did we just dash or slash, were we stunned, did he dash in, from how far.
 **Mark, before the recordings:** a state counts as the cause if its deaths per 100 rounds explain at least half of the rise from PC_s55 and RC_1 to ALN_1 and ALN_2, against both enemies. If none does, it stays open.
+
+### D248, the recordings (2026-12-30, `an.py`, `an2.py`, `an3.py`, `an4.py`; 131 to 360 rounds a pair)
+- **By the mark written before: no single state is the cause.** "Armed and free" holds 49% of the rise against both enemies, "disc away" 36% (Ammar) and 52% (Chiraag).
+- **The deaths are one attack: he dashes in and slashes at once** (his slash within .13 s of the dash, from about 4.7 away). It makes 79% of the rise against Ammar, 51% against Chiraag (seen after the fact, not a mark). It lands 1 to 2 looks (.03 to .07 s) after the dash starts, so nobody can answer it; it is decided before.
+- **A trap on the way:** "who answers his dash with a dash never dies" (0%, against 8 to 39%) is only survival: who is dead at look 1 cannot dash any more. Among those alive at look 3 there is no difference.
+- **Who makes that attack** (a minute, against PC_s55): Ammar 10.1, D73 10.6, the median of the 35 training bots .3. **But the share of D73 is not the cause:** nets that met D73 16% of the time beside a league die to Ammar's slash in 6 to 29% of the rounds, ALN with 1.5 to 1.9% in 13 and 24%, plain recipe (21%, no league) 4 to 13%.
+- **Crashes (both dash into each other, both stunned), a round against Ammar:** PC_s55 2.24, RC_1 2.15, ALN_2 1.23, ALN_1 .61, ALW_1 .14. In the 2 s after one PC_s55 is ahead of Ammar by 21 to 23 points and never dies to a disc there; 57% of its disc kills on him (RC_1 72%) come within 1.5 s of a crash. Against most of our own bots, and against Self-play A (-17), PC_s55 is behind after a crash: they throw at it while it is stunned.
+- **Idea (ANALYSIS):** our own bots punish a crash with a throw, as Self-play A does, so training against them teaches the net not to crash. Against Ammar the crash was both the guard against his dash-slash and the way to our disc kills. Whoever meets Ammar in training finds another answer (ALW_1 slashes first), whoever does not is left without one.
+**Test on nets not looked at (12: WF_1, WF_4, AF_1, AF_4, AL_1, AL_2, NF_1, HA_1, HA_3, RL_2, NB_1, JK_2), 48 games of 10 s against Ammar.** Mark, before the recordings: rank correlation between crashes a minute after GO and the share of rounds lost to Ammar's slash in the old exam (480 other rounds) of -.6 or lower: the idea holds as a pattern; above -.3: wrong; between: unclear. Even if it holds, it shows a pattern, not that the crashes are the cause.
+
+**Result: the crash idea is wrong.** Rank correlation -.22 (luck 51%; -.6 needed, above -.3 is wrong). All twelve crash alike, 27.6 to 32.2 a minute, and lose 6 to 29% to his slash. ALN's fewer crashes are real, but nets that crash as before die just as much.
+**Allen's point holds:** Self-play A wins 60% and loses 34% against the 17 sweep bots (96 rounds each), ahead in 16 of 17, 56 of the 60 by disc; against our four mains it loses (39 to 57). Throwing beats these bots, and our nets learned it from them (see the table above).
+**What is left standing (`an6.py`, `avg.py`; looked at, no marks set):**
+- The attack comes equally often to all nets (.8 to 1.3 a round) from the same distance. What differs is how often one kills: 3 to 13% in the nets that lose up to 15% of the rounds to it, 18 to 22% in NF_1, AL_2, WF_4, ALN_1.
+- **This guard is easily knocked loose, the others are not.** Single saved versions against the average of the last three of the same run (AF_1, AF_2, RC_1, RC_2): Ammar's slash 15.3 -> 8.6; Chiraag's slash 9.0 -> 8.0, his disc 19.1 -> 18.9, Self-play A's disc 40.8 -> 43.2. AF_1: 26% at its last step, 6% averaged.
+- **The league doubles it:** averaged nets from PC_s55 lose 8.1% to his slash without a league (sd 2.3, 13 nets), 14.2% with one (sd 5.8, 17 nets). The same recipe with another seed: AL 12 and 24, WF 16 and 29, ALN 24 and 13.
+- Nets that dash more in the first 1.5 s after GO lose less (-.82 over 12 nets), but it is one of 13 things looked at and the range is small (46 to 52 a minute).
+- ANALYSIS (medium): training on other bots does not teach anything against Ammar's attack, it disturbs a finely timed guard that nothing in the league holds in place. Not known: which part of the behaviour the guard is.
+- **Not the dice either.** The same nets always taking their best choice (240 of the exam's rounds each; mark before: half as many slash deaths or fewer = the random choices are the reason, less than a quarter fewer = they are not): AF_1's last step 26.2 -> 22.5, RC_1's last step 17.9 -> 12.9, ALN_1 21.7 -> 27.1, WF_4 30.0 -> 26.2, NF_1 18.3 -> 19.2; mean 22.8 -> 21.6, PC_s55 4.2 -> 5.4. The net itself has lost it; only training can bring it back or keep it.
+
+## D249 (2026-12-30): a net with a memory can be held near its older self again (`--pull-to`, row 150)
+**Why.** D248: against Ammar's dash-slash the nets lose a guard they had, more with a league, and by how much is mostly the luck of the run. D123 and D125 found the same thing on the old nets: plain PPO walks a good net away from what works, and a light pull (.2) towards an older net stopped it (+.11 on the bots trained on, two seeds). It joined the recipe then. With the menu nets it was left out (D140, D141 compare without a teacher), and with `--lstm` (D158) the code refuses it. Nobody has tested it on a net with a memory.
+**Built:** `--pull-to CKPT --pull-coef .2 --pull-first N`: the older net listens to the same rounds with its own memory; in rounds against the first N of the pool (default: the practice bots of `--pool-keep`) the loss gets .2 x KL(older || net). Against the league nothing pulls: there the older net is the one that loses. It says nothing about any move of ours and rewards nothing.
+**Test:** PL_1, PL_2 = NF_1, NF_2 (D227: PC_s55, 8M, 80% practice, 20% SA_117 to 119, seeds 371, 372) and nothing else changed but the pull to PC_s55. NF was chosen because its loss is the clearest and it is short.
+| known before | exam | wins against the three | lost to Ammar's slash |
+|---|---|---|---|
+| no league: RC_1, RC_2 | 67.7 | 17.2 | 8.4 |
+| league: NF_1, NF_2 | 62.2 | 58.9 | 17.5 |
+
+**Marks, before the runs (mean of both seeds, averaged nets, the same rounds):** (1) keeps: exam 66.7 or more; (2) still learns: 42 or more against the three (60% of what NF gained); (3) for the reason we think: 11.5% or less lost to Ammar's slash. All three: the pull goes into the next test of the big mix (ALN's recipe, 20M). (1) and (3) without (2): too strong, once more at .05. Without (3): it does not hold this guard, and the explanation of D248 is in doubt.
+Wins against the three are the ones scored again from both seats (D236, `nets.json`), not the 50.7 of D227; the mark was 35 on the old numbers and was moved before any run. NF ran on older code; D239's CK on newer code matched RC (67.8 against 67.7), so the code is not a second difference.

@@ -128,3 +128,96 @@ def test_the_pull_works_and_is_free_when_off(tmp_path):
     zero, _ = run(copy.deepcopy(student), adv=1.0, b_teach=tgt, teach_coef=0.0)
     for p, q in zip(off.parameters(), zero.parameters()):
         torch.testing.assert_close(p, q, atol=1e-7, rtol=1e-6)
+
+
+# D249, --pull-to: a net with a memory stays near an older one
+
+MW = 16
+
+
+def _menu_net(seed, loud=300.0):
+    from allen_bot.policy import REC_W, TOTAL_FEAT_DIM_PATH
+    torch.manual_seed(seed)
+    p = AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, critic_grid="small", lstm=MW, menu=True)
+    with torch.no_grad():
+        for h in p.actor_heads:
+            h.weight.mul_(loud)
+        p.actor_enc.core.out.weight.normal_(0, 0.3)  # a memory that is heard
+    return p.eval()
+
+
+def _rolls(p, n, T=16, B=24, seed=0):
+    g = np.random.default_rng(seed)
+    for _ in range(n):
+        yield (torch.from_numpy(g.random((T, B, p.obs_dim)).astype(np.float32)), g.random((T, B)) < 0.08, torch.from_numpy(g.integers(-1, 4, (T, B)).astype(np.int16)),
+               torch.from_numpy(g.random((T, B)) < 0.9))
+
+
+def test_the_older_net_remembers_like_a_player(tmp_path):
+    """Over three rollouts: the same words as the net playing the rounds one decision at a time, its memory gone where a round starts."""
+    from allen_bot.lstm import Runner
+    from allen_bot.teachers import OFF, OldSelf
+    a = _menu_net(1)
+    torch.save(a.state_dict(), tmp_path / "a.pt")
+    old, run, forgets = OldSelf(tmp_path / "a.pt", 2, a.obs_dim, "cpu"), Runner(a, 24), 0.0
+    for obs, fresh, opp, mask in _rolls(a, 3):
+        got = old.targets(obs, fresh, opp, mask)
+        on = mask & (opp >= 0) & (opp < 2)
+        assert 0.2 < on.float().mean() < 0.6 and (got[~on] == OFF).all()
+        for t in range(len(obs)):
+            run.reset(fresh[t])
+            with torch.no_grad():
+                want = torch.cat([torch.log_softmax(x, -1) for x in run.logits(obs[t])], -1)
+                none = torch.cat([torch.log_softmax(x, -1) for x in Runner(a, 24).logits(obs[t])], -1)
+            torch.testing.assert_close(got[t][on[t]], want[on[t]], atol=1e-4, rtol=1e-4)
+            forgets = max(forgets, float((want - none).clamp(-50, 50).abs().max()))
+    assert forgets > 0.1, "the memory must matter for this to mean anything"
+
+
+def test_rows_without_a_pull_count_nothing():
+    from allen_bot.teachers import OFF
+    torch.manual_seed(0)
+    lg = torch.randn(10, 5, requires_grad=True)
+    target = torch.log_softmax(torch.randn(10, 5), -1)
+    target[4:] = OFF
+    k = teach_kl([lg], target)
+    k.backward()
+    want = torch.distributions.kl_divergence(torch.distributions.Categorical(logits=target[:4]), torch.distributions.Categorical(logits=lg[:4])).sum() / 10
+    assert float(k) == pytest.approx(float(want), rel=1e-5) and (lg.grad[4:] == 0).all() and (lg.grad[:4] != 0).any()
+
+
+def test_itself_is_no_pull_and_a_changed_net_comes_back(tmp_path):
+    from allen_bot.lstm import Replay
+    from allen_bot.menu import MENU_NVEC
+    from allen_bot.policy import joint_logp_entropy
+    from allen_bot.teachers import OldSelf
+    from allen_bot.train_ppo import make_actor_opt, ppo_update
+    a = _menu_net(1, loud=30.0)
+    torch.save(a.state_dict(), tmp_path / "a.pt")
+
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+
+    def far(noise, coef, n=6):
+        """n updates with nothing to win -> the distance to the older net in each"""
+        torch.manual_seed(5), np.random.seed(5)
+        p = copy.deepcopy(a).to(dev)
+        with torch.no_grad():
+            for h in p.actor_heads:
+                h.weight.add_(torch.randn_like(h.weight) * noise * h.weight.std())
+        old, rnn, out = OldSelf(tmp_path / "a.pt", 4, a.obs_dim, dev, 1.0), Replay(p, 16, 32), []
+        ao, co = make_actor_opt(p, 1e-3, 0.0), torch.optim.Adam(p.critic_parameters(), 1e-3)
+        for obs, fresh, opp, mask in _rolls(p, n, seed=3):
+            obs, opp, mask = obs.to(dev), opp.to(dev), mask.to(dev)
+            fresh[0] = True  # made-up rounds: every rollout starts them all
+            rnn.add(obs, fresh, torch.zeros(2, 24, MW, device=dev))
+            said = rnn.behaviour()
+            act = torch.zeros(16, 24, len(MENU_NVEC), dtype=torch.int64, device=dev)
+            act[..., 0] = said[0].argmax(-1).reshape(16, 24)
+            logp = joint_logp_entropy([torch.distributions.Categorical(logits=x) for x in said], act.reshape(-1, act.shape[-1]))[0].reshape(16, 24).detach()
+            st = ppo_update(p, ao, co, obs, act, logp, torch.randn(16, 24, device=dev), torch.zeros(16, 24, device=dev), mask, update_epochs=1, critic_extra_epochs=0, minibatch_size=128, ent_coef=0.0,
+                            target_kl=1.0, b_teach=old.targets(obs, fresh, opp, mask), teach_coef=coef, rnn=rnn)
+            out.append(float(st["teach_kl"]))
+        return out
+    assert far(0.0, 1.0, 1)[0] < 0.02, "a net is not pulled away from itself"
+    free, pulled = far(0.5, 0.0), far(0.5, 20.0)
+    assert free[0] > 0.05 and pulled[-1] < 0.5 * free[-1], (free, pulled)
