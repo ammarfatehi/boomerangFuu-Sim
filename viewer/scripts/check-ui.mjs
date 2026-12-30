@@ -251,8 +251,13 @@ async function run(port, w, h) {
     }
     await click(q('.rs-fast'));
     await until(`window.SENT.includes('next')`, 'the scores after a skip');
-    await until(`window.SENT.filter((x) => x === 'go').length === 2`, 'the round after a skip');
+    await until(`document.querySelector('.rs-fast').checkVisibility()`, 'fast forward before GO');
+    if (await ev(`window.SENT.filter((x) => x === 'go').length`) !== 1) fail('fast forward only comes after GO');
     if (await ev(`document.querySelector('.rs-speed').checkVisibility()`)) fail('the new round does not start at normal speed');
+    await click(q('.rs-fast'));
+    await until(`window.SENT.filter((x) => x === 'go').length === 2 && FRAME.tick > 5 && FRAME.tick < 600`, 'the round after a skip');
+    const early = await ev(`(async () => { const [t, l] = [FRAME.tick, performance.now()]; await new Promise((r) => setTimeout(r, 500)); return ((FRAME.tick - t) * 1000) / 60 / (performance.now() - l); })()`);
+    if (early < 1.4 || early > 2.4) fail(`2x pressed before GO: the match runs ${early.toFixed(2)} times as fast`);
     await key('Escape');
     await until(`!!${text('button', 'Quit')}`, 'the pause menu', 5);
     await click(text('button', 'Quit'));

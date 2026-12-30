@@ -169,7 +169,7 @@ export class RoundScreens {
     return getCharacterDef(slotCharacterKey(seat)).id;
   }
   private slam(seat: number): number {
-    return slamOf(this.id(seat));
+    return slamOf(this.id(seat)) / Math.min(this.speed, 4);
   }
 
   // --------------------------------------------------------------------------------------------------- pause
@@ -217,6 +217,15 @@ export class RoundScreens {
     this.labelSpeed();
     this.tape.show(x); // at once, however slowly the pictures come
     this.onSpeed(x);
+    if (x === Infinity && this.phase === 'intro') { // straight to GO; the server skips the rest
+      this.hurry = true;
+      for (const w of this.wake.splice(0)) w();
+    }
+  }
+
+  /** From the first player dropping in to the end of play. */
+  private get fastPhase(): boolean {
+    return this.phase === 'intro' || this.phase === 'playing';
   }
 
   /** The button shows what the next press does; how fast it goes now stands in the corner (tape.ts). */
@@ -274,7 +283,7 @@ export class RoundScreens {
   private async wait(s: number, token: number): Promise<void> {
     if (!this.hurry) {
       await new Promise<void>((done) => {
-        const cancel = this.later(done, s * 1000);
+        const cancel = this.later(done, (s * 1000) / Math.min(this.speed, 4));
         this.wake.push(() => {
           cancel();
           done();
@@ -518,8 +527,8 @@ export class RoundScreens {
   /** Once per drawn picture, before it is drawn. */
   update(dt: number): void {
     this.pauseBtn.classList.toggle('hidden', !this.canHold || this.held);
-    this.fastBtn.classList.toggle('hidden', this.phase !== 'playing' || !this.canHold || this.held || this.stats.n < 2); // practice has no end to get to
-    this.tape.show(this.phase === 'playing' && !this.held ? this.speed : 1);
+    this.fastBtn.classList.toggle('hidden', !this.fastPhase || !this.canHold || this.held || this.stats.n < 2); // practice has no end to get to
+    this.tape.show(this.fastPhase && !this.held ? this.speed : 1);
     if (this.phase === 'off') return;
     const now = this.now();
     if (this.slowFrom) this.timeScale = mix(1, 0.015, outSine(clamp((now - this.slowFrom) / 500)));

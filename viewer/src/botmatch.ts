@@ -476,6 +476,7 @@ export class BotMatchController {
     if ((await screens.begin({ ...m, ...this.sheet(m), names: m.names, humans: m.humans ?? [], mirror: live })) && !live) {
       this.host.onGo();
       this.send({ type: 'go' });
+      this.speed(screens.speed); // chosen while the players dropped in, when the server was not listening yet
     }
   }
 

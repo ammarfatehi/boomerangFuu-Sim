@@ -161,7 +161,7 @@ class SpectatorApp {
           this.renderer.ingestFrame(frame);
         },
         onFrame: (frame) => {
-          if (this.screens.speed === Infinity) return this.screens.frame(frame); // only counted; the last one is shown
+          if (this.screens.speed === Infinity) return this.screens.frame(frame); // drawn as they come, without sounds and effects
           this.clock.push(frame);
           this.renderer.ingestFrame(frame);
           this.ingestFeedEvents(frame);
@@ -193,7 +193,8 @@ class SpectatorApp {
       this.botMatch.hold(on);
     };
     this.screens.onSpeed = (x) => {
-      this.renderer.speed = this.clock.speed = x < Infinity ? x : 1;
+      this.renderer.speed = Math.min(x, 4);
+      this.clock.speed = x < Infinity ? x : 1;
       const f = this.botMatch.frame;
       if (f) {
         this.clock.push(f);
@@ -774,6 +775,7 @@ class SpectatorApp {
         me.pump(); // right before drawing
         const from = performance.now();
         this.drawRound(bm.arena, () => {
+          if (this.screens.speed === Infinity) return null; // the newest one: slow bots can take a while to play a round out
           const f = this.clock.at(me.seats, now);
           return f && this.renderer.speed === 1 ? me.predict(f) : f;
         }, bm.frame, bm.frame.players.length, dt);
