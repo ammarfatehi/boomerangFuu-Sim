@@ -4486,7 +4486,24 @@ Two of the three end as dashers that hardly slash; the league so far has only th
 | SA_116 | 18/1 | 22/3 | 19/3 | **15/18** | 11/26 | 1/40 | 3/41 |
 | SA_117 | 18/63 | 10/54 | 13/57 | 11/53 | **4/48** | 0/48 | 2/48 |
 Within 2 to 4M of the end of the pay both play the same way: dash, hardly slash. So the pay does make styles, and our schedule wipes them out (two bots; which of the two fading pays does it is not separated). **Test to do:** the same bots on from 10M with the special pay held instead of faded; does the style stay, and do they still beat PC_s55?
-**Doubt (same day):** SA_118 has 4/15/16 at 12M and 3/15/18 at the end (table of D230): its style did not go. So the line above holds for two of the three seen; 118 step by step, 119, SB_116 and SB_117 are being measured (`styl.sh`), the test waits for that.
+**Checked (same day, `styl.sh`), the claim is too strong as written above.** Slashes / dashes a minute (we win):
+| | 10M | 13M | 14M | 15M | 16M | 18M | 20M |
+|---|---|---|---|---|---|---|---|
+| SA_118 | 20/3 (64%) | 14/12 (35%) | 12/14 (31%) | 16/14 | 14/9 | 18/12 | 15/17 (24%) |
+| SB_116 | 23/0 (93%) | | 26/0 | | 24/2 | | 22/2 (89%) |
+| SB_117 | 17/58 (58%) | | 14/54 | | 6/53 | | 2/48 (50%) |
+| SA_119 | 12M: 25/1 (34%) | | | | | | 5/21, 13 throws (5%) |
+- **All four bots that practise with PC_s55 change while or after the pay fades; 118 before its end, and only partly.** 117 stops slashing in both arms: it was paid .29 for a missed slash, so that is the pay itself.
+- **The same pay with other opponents makes another bot:** 116 (a dash costs .37) dashes 40 times a minute after the fade with PC_s55 among its opponents and 2 without. So opponents make a style as much as pay does.
+- **Odd and strong do go together:** 117, 118, 119 already beat us (we win 22%, 35%, 34%) at 12 to 13M, while still odd. 116 does not (85%).
+
+## D232 (2026-12-29): meta bots that keep a part of their special pay (row 128)
+**What:** SK_116 to SK_119 = SA_116 to SA_119 again (same pay, seed, opponents, 20M, code 294a96e), one change: `--shaping-floor 0.3` instead of 0: the special pay stops fading at .3, from 9.8M on (the pay for walking to the enemy too, at .03). `sk.sh`, after D231 and the AURORA talk's six bots.
+**Bars, before any result** (averages of 18M, 19M, 20M; whole rounds, 144 an opponent):
+1. Style kept: profile distance (D209) between SK_n and SA_n 5 or more, and slashes and dashes at 20M nearer to its own 10M than to SA_n at 20M.
+2. Strong: 45% or more against PC_s55 (bar of D226).
+3. **Taken for new meta bots if at least 2 of 4 pass both.** Style but not strength in 3 or 4: odd play costs too much, then the younger snapshots of D231 are the cheaper way. No style in 3 or 4: the pay is not what holds a style.
+Known limit: one run each, and a second run with the same seed is not the same bot; so the style is compared inside each run (10M against 20M) as well.
 
 **Why not 100%** (same message): (a) a dash that starts in the same tick as our slash cannot be seen (D200): a guess; (b) losses put back 2 s are won 43% of the time by the same net, 3 s 62% (`lossback`, 34 losses to practice bots): much is chance and small choices; (c) two nets trained only against Chiraag and Self-play A reach 75 and 79% there and lose Juker (91 to 38 in one) (D146, old recipe); (d) mistakes: of the 45 exam rounds PC_s55 does not win against Ammar, 22 end with our death by falling, water, crushing or sudden death; against Self-play A 207 of 217 end by the disc.
 
