@@ -4756,9 +4756,11 @@ Average of 38M, 39M and the end, both seats, 144 rounds a pair (exam three 480),
 - The exam three were in the training, so nothing here says how it does against a bot of somebody else that it never met. That is D244.
 - One seed. More steps (40M instead of 8M), more enemies and the live weighting came together; which one did it is open.
 
+**Confirmed on fresh rounds** (seed 9700000, 480 a pair, `confirm_ALL_1.json`; a draw counts half, +- 90%): PC_s55 **79.3** +- 2.9 (not played before), PK 60.8 +- 3.6 (first set 60.1), RW_81 57.9 +- 3.6 (58.3), **PA 50.6** +- 3.5 (52.1; both sets 51.0; 45% won, 11% drawn). So 43 of the 44 are beaten and PA is a tie: goal 1 is reached by its wording, "beats all" is one bot short of being true.
+
 ## D244 (2026-12-30): the same training without the outside bots: does it carry over to them? (row 132)
 **Question:** friends will bring bots he has never seen. ALL_1 cannot answer for that; the exam three can, if they stay out.
-**Runs, laptop:** ALN_1, ALN_2 (seeds 391, 392) = the all-bots training, 40M from PC_s55, `--pool-live`, with 39 enemies: the 44 without Ammar, Chiraag, Self-play A **and without PA and PK**, whose pay came from studying Self-play A (D206). Size: the one with the higher mean over the 44, decided when ALW_1 is scored. Newest code, new folder. Start when ALR_1 and ALR_2 are done.
+**Runs, laptop:** ALN_1, ALN_2 (seeds 391, 392) = the all-bots training, 40M from PC_s55, `--pool-live`, with 39 enemies: the 44 without Ammar, Chiraag, Self-play A **and without PA and PK**, whose pay came from studying Self-play A (D206). Size: the one with the higher mean over the 44, decided when ALW_1 is scored. Newest code, new folder. Start when ALR_1 and ALR_2 are done. Queued 01:26 PC time (`bfu-aln/alnq.sh`, code 451e472, trial SMK_N ran through with 39 members); waits for the file `SIZE`.
 **Bars, before the runs** (exam mean of the two, 480 rounds a pair; here it is a test again; PC_s55 71.6, the plain recipe RC 67.7):
 - **71.6 or more:** the broad league costs nothing against strangers and wins against all our own: it becomes the proposal for the real run.
 - **under 67.7:** what ALL_1 has against the three it learned from them; breadth of our own bots does not replace outside ones.
