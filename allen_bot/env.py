@@ -27,7 +27,7 @@ from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
 from allen_bot.aimbot import N_DISC, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF
 from allen_bot.menu import decode as decode_menu, holding
-from allen_bot.features import LABEL_DIM, LABEL_START, FeatureExtractor, oob_side_277
+from allen_bot.features import LABEL_DIM, LABEL_START, FeatureExtractor, oob_side_277, put_seat
 from allen_bot.physics import ArenaWalls
 from allen_bot.privileged import PRIV_TOTAL_DIM, PrivilegedTracker, build_arena_meta
 from allen_bot.reward import RewardCfg, potential, sparse
@@ -119,6 +119,7 @@ class AllenVecEnv:
         goals: bool = False,  # D177: the net chooses where to walk (goals.py)
         dash_ahead: bool = False,  # D175: where each of the 8 dashes of the menu would end, and who has water behind him (with true_inputs and menu)
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
+        seat_input: bool = False,  # D237: do I move before the enemy or after him (features.put_seat)
     ) -> None:
         self.active_players = int(active_players)
         self.opp_label = bool(opp_label)  # D97 experiment: tell the net which pool member it plays
@@ -176,6 +177,9 @@ class AllenVecEnv:
                 self.events.t0 = self.combat_delay_s
         self.num_agents = num_envs * learner_seats
         self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats, fix=true_inputs, ready=ready_inputs, kill=kill_input, fight=fight_inputs) if self.use_features else None
+        self.seat_input = bool(seat_input)
+        if self.seat_input and (not true_inputs or fight_inputs):
+            raise ValueError("seat_input needs true_inputs and sits in the place of a fight input")
         if true_inputs and (not self.use_features or memory or reverse > 0):
             raise ValueError("true_inputs needs the feature inputs, and does not go with memory or reverse starts")
         self.live = None
@@ -495,6 +499,8 @@ class AllenVecEnv:
             recall=self.rec,
             held=self.throw_held,
         )
+        if self.seat_input:
+            put_seat(self._feat_obs, raw, self.alive.reshape(-1), np.repeat(self.seat_flip, self.L))
         part = [self._feat_obs]  # side by side at the end: they are long
         if self.mapgrid is not None:
             part.append(self.grid_for(0, self.L, self.alive.reshape(-1)))

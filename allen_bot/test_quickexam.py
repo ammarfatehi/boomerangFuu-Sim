@@ -28,6 +28,8 @@ def save(folder, name: str, seed: int, **kw) -> str:
             torch.nn.init.normal_(p.actor_enc.core.out.weight, std=0.1)
         for r in p.actor_enc.res or []:
             torch.nn.init.normal_(r.b.weight, std=0.05)
+        if p.arch["seat"]:  # D237: it plays differently as the first and as the second
+            p.actor_enc.self_enc[0].weight[:, F.SEAT_AT].normal_(std=1.0)
         for h in p.actor_heads:
             h.weight.normal_(std=0.3)
     path = str(folder / f"{name}.pt")
@@ -39,7 +41,7 @@ def save(folder, name: str, seed: int, **kw) -> str:
 def nets(tmp_path_factory):
     d = tmp_path_factory.mktemp("nets")
     out = {}
-    for name, seed, kw in (("a", 1, {}), ("b", 2, dict(aim=True, no_slash=True, res=2)), ("alone", 3, dict(lstm=0, attn=1))):
+    for name, seed, kw in (("a", 1, {}), ("b", 2, dict(aim=True, no_slash=True, res=2, seat=True)), ("alone", 3, dict(lstm=0, attn=1))):
         out[name] = str(d / f"{name}.npz")
         S.export(save(d, name, seed, **kw), out[name])
     return out

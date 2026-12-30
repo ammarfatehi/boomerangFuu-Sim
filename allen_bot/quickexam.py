@@ -162,7 +162,7 @@ class Seats:
 
     def decide(self, r: np.ndarray, ai: np.ndarray, raw: np.ndarray, mw, sw, pb) -> None:
         """Rows r (R,) play, each on map ai (R,), sees raw (R, 277), gates mw, switches sw, broken pots pb -> self.seq, their buttons for the next two ticks."""
-        from allen_bot.features import adapt_obs_277, oob_side_277
+        from allen_bot.features import adapt_obs_277, oob_side_277, put_seat
         from allen_bot.submission_v2 import V2_ENEMY_OFF, decode_menu, holding
         W, n, raw = self.world, self.n, np.nan_to_num(raw)
         seen = adapt_obs_277(raw)
@@ -179,7 +179,9 @@ class Seats:
         feat = self.fe.transform(np.clip(np.nan_to_num(full(seen), nan=0.0, posinf=10.0, neginf=-10.0), -10.0, 10.0), W.wh[a], alive_mask=on, reset_mask=self.fresh,
                                  arena_walls=self.live.sync(a, full(mw), full(pb)), arena_indices=np.arange(n), arena_centers=W.mid[a],
                                  oob_side=full(oob_side_277(raw)), recall=self.rec, held=self.held)
-        self.fresh = np.zeros(n, bool)
+        self.fresh, told = np.zeros(n, bool), np.array(["actor_enc.seat_input" in self.net[i].b.w for i in r])
+        if told.any():
+            feat[r[told]] = put_seat(feat[r[told]], seen[told])
         f = np.concatenate([feat[r], self.fast.grid(ai, raw, mw, sw, pb), self.fast.route(ai, raw, pb=pb, mw=mw)[0], self.fe.rec_out[r]], -1)
         z, charging, groups = np.empty((len(r), 53), F32), holding(f)[0], {}
         for j, i in enumerate(r):

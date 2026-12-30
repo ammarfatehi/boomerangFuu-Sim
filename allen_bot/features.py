@@ -58,6 +58,7 @@ ENV_RAW_W = 36
 SELF_ENG_W = 14
 KILL_AT = 2 * SELF_RAW_W + 12  # D151: a slash now kills unless he reacts within this time (0 = whatever he does, 1 = .3 s = no kill), where "fell" two looks ago was
 MY_STUN_AT = 1 * SELF_RAW_W + 12  # D153: how long my stun still lasts, where "fell" one look ago was
+SEAT_AT = MY_STUN_AT  # D237: does the game move me before (1) or after (-1) the living enemies, in the same place (0 while I live, so an older net can be taught it: widen.add_seat)
 STUN_MAX = 48.0  # ticks, the longest stun (inputfix.py)
 SELF_ENV_DIM = FRAME_STACK * SELF_RAW_W + ENV_RAW_W + SELF_ENG_W + SELF_PHYS_W  # 52 + 36 + 14 + 4 = 106
 
@@ -113,6 +114,19 @@ def oob_side_277(obs: np.ndarray) -> np.ndarray:
         return np.zeros(o.shape[:-1] + (OOB_SIDE_W,), dtype=np.float32)
     opp_oob = o[..., 15:95].reshape(o.shape[:-1] + (N_ENEMY, 16))[..., 14]
     return np.concatenate([o[..., 271:276], o[..., 13:14], opp_oob], axis=-1).astype(np.float32)
+
+
+def put_seat(feat: np.ndarray, obs: np.ndarray, alive: np.ndarray | None = None, flip: np.ndarray | None = None) -> np.ndarray:
+    """D237: SEAT_AT of the inputs feat (M, ...), made from obs (M, 269), in place. The game moves the players in the order of their numbers, one after another, and that decides close fights:
+    a dash and slash at an unarmed enemy who slashes in the same tick kills him 56% of the time as the first and 88% as the second (probes/seat.py).
+    flip: rows whose numbers were renamed (SeatFlip): there it is the other way round."""
+    e = obs[:, V2_ENEMY_OFF:V2_ENEMY_OFF + N_ENEMY * V2_ENEMY_W].reshape(len(obs), N_ENEMY, V2_ENEMY_W)
+    here = e[:, :, 4] > 0.5
+    v = (np.sign(np.rint(e[:, :, 14]) - np.rint(obs[:, 13:14])) * here).sum(1) / np.maximum(here.sum(1), 1)
+    if flip is not None:
+        v = np.where(flip, -v, v)
+    feat[:, SEAT_AT] = v if alive is None else np.where(alive, v, 0.0)
+    return feat
 
 
 class FeatureExtractor:

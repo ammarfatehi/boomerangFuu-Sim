@@ -44,7 +44,20 @@ def add_res(sd: dict, n: int, seed: int = 0) -> dict:
     return out | {k: v for k, v in fresh.items() if "_enc.res." in k and k.split(".")[0] in has}
 
 
+def add_seat(sd: dict) -> dict:
+    """D237: the same net, told whether it moves before the enemy. The weights at that place, where nothing but 0 ever came in, start at 0, so nothing changes until training finds a use for it."""
+    from allen_bot.features import SEAT_AT
+    a = arch_from_state_dict(sd); out = {k: v.clone() for k, v in sd.items()}
+    if a["seat"] or a["fight"] or not a["true"]: raise ValueError("it is told already, or it has the fight inputs, or not the true ones")
+    for k in ("actor_enc", "critic_enc"):
+        if f"{k}.self_enc.0.weight" in out: out[f"{k}.self_enc.0.weight"][:, SEAT_AT] = 0
+    out["actor_enc.seat_input"] = torch.tensor(1.0)
+    return out
+
+
 if __name__ == "__main__":
+    if sys.argv[3] == "seat":  # OUT.pt IN.pt seat
+        torch.save(add_seat(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told its seat:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "res":  # OUT.pt IN.pt res N
         src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); new = add_res(src, int(sys.argv[4])); torch.save(new, sys.argv[1])
         n = lambda s, w: sum(v.numel() for k, v in s.items() if k.startswith(w) and k != "actor_enc.obs_mask"); print(*(f"{w} {n(src, w):,} -> {n(new, w):,}" for w in ("actor", "critic")), sys.argv[1]); sys.exit()

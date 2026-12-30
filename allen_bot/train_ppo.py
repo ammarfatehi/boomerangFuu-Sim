@@ -632,6 +632,7 @@ def main() -> None:
     ap.add_argument("--goal-ent", type=float, default=0.0075, help="D177: --ent for the choice of the place")
     ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
+    ap.add_argument("--seat-input", action="store_true", help="D237, with --true-inputs: one input says whether the game moves us before the enemy or after him (--init: widen.py seat)")
     ap.add_argument("--input-scales", default=None, help="D152: npz of inputscale.py; every input of the first layers gets mean 0 and spread 1")
     ap.add_argument("--ready-inputs", action="store_true", help="D150, with --true-inputs: two inputs say whether a slash / a throw pressed now goes off at once")
     ap.add_argument("--lstm", type=int, default=0, metavar="W", help="D158: an LSTM of width W between the actor's trunk and its heads")
@@ -787,6 +788,7 @@ def main() -> None:
         ready_inputs=args.ready_inputs,
         kill_input=args.kill_input,
         fight_inputs=args.fight_inputs,
+        seat_input=args.seat_input,
         dash_ahead=args.dash_ahead,
         goals=args.goals,
         bias={k: float(v) for k, v in (kv.split("=") for kv in args.bias)},
@@ -862,6 +864,11 @@ def main() -> None:
     if args.fight_inputs and (args.no_history or not args.true_inputs):
         raise SystemExit("--fight-inputs needs --true-inputs and does not go with --no-history")
     arch["fight"] = args.fight_inputs
+    if args.init and bool(arch.get("seat")) != args.seat_input:
+        raise SystemExit("--seat-input: the --init net was trained the other way (python -m allen_bot.widen OUT.pt IN.pt seat)")
+    if args.seat_input and (args.no_history or not args.true_inputs):
+        raise SystemExit("--seat-input needs --true-inputs and does not go with --no-history")
+    arch["seat"] = args.seat_input
     if args.init and bool(arch.get("dash")) != args.dash_ahead:
         raise SystemExit("--dash-ahead: the --init net was trained the other way")
     arch["dash"] = args.dash_ahead
