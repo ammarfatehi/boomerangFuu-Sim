@@ -484,6 +484,7 @@ class AllenBotV2:
             oob_side=side,
             recall=self.rec,
             held=held,
+            dash_clock=np.ones(1, bool) if "actor_enc.dash_clock" in self.w else None,
         )
         feat = (put_seat(feat, obs[None, :]) if "actor_enc.seat_input" in self.w else feat)[0]
         if self.grid:

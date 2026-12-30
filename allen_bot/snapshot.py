@@ -432,12 +432,13 @@ class SnapshotPool:
             reset = np.ones(M, bool)
         mw, _, pb = (np.repeat(np.asarray(x), K, axis=0) for x in env.vec.get_map_dynamic())
         self.rec_t.reset(reset)
+        at = np.clip(env.snap_idx[:, L:L + K], 0, len(self.nets) - 1).reshape(-1)  # which net sits there
         f = self.fe_t.transform(raw, env.arena_wh[ai], alive_mask=tru, reset_mask=reset, arena_walls=self.live_map.sync(ai, mw, pb),
                                 arena_indices=np.arange(M), arena_centers=env.arena_centers[ai], oob_side=env.oob_side[:, L:L + K].reshape(M, -1),
-                                recall=self.rec_t, held=self.held)
+                                recall=self.rec_t, held=self.held, dash_clock=tru & np.array([bool((getattr(n, "arch", None) or {}).get("clock")) for n in self.nets])[at])
         told = np.array([bool((getattr(n, "arch", None) or {}).get("seat")) for n in self.nets])  # D237
         if told.any():
-            q = np.nonzero(tru & told[np.clip(env.snap_idx[:, L:L + K], 0, len(self.nets) - 1).reshape(-1)])[0]
+            q = np.nonzero(tru & told[at])[0]
             f[q] = put_seat(f[q], raw[q], None, np.repeat(env.seat_flip, K)[q])
         feat[tru, :own] = f[tru]
         if feat.shape[1] > base:

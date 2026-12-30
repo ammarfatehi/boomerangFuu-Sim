@@ -59,6 +59,7 @@ SELF_ENG_W = 14
 KILL_AT = 2 * SELF_RAW_W + 12  # D151: a slash now kills unless he reacts within this time (0 = whatever he does, 1 = .3 s = no kill), where "fell" two looks ago was
 MY_STUN_AT = 1 * SELF_RAW_W + 12  # D153: how long my stun still lasts, where "fell" one look ago was
 SEAT_AT = MY_STUN_AT  # D237: does the game move me before (1) or after (-1) the living enemies, in the same place (0 while I live, so an older net can be taught it: widen.add_seat)
+MY_DASH_AT = FRAME_STACK * SELF_RAW_W + ENV_RAW_W + 7  # my dash clock, 1 at the start of a dash to 0
 STUN_MAX = 48.0  # ticks, the longest stun (inputfix.py)
 SELF_ENV_DIM = FRAME_STACK * SELF_RAW_W + ENV_RAW_W + SELF_ENG_W + SELF_PHYS_W  # 52 + 36 + 14 + 4 = 106
 
@@ -361,6 +362,45 @@ class FeatureExtractor:
         arena_centers: np.ndarray | None = None,
         oob_side: np.ndarray | None = None,
         recall=None,  # with fix: the RecallTracker, updated on the way (its inputs: self.rec_out), and whether my button was held
+        held=None,
+        dash_clock: np.ndarray | None = None,  # D239: rows (M,) whose dash clocks are put right (_give_back)
+    ) -> np.ndarray:
+        """`_transform`, and for the rows of `dash_clock` the dash clocks as the game runs them."""
+        if dash_clock is None or not dash_clock.any():
+            return self._transform(obs, arena_wh, alive_mask, reset_mask, arena_walls, arena_indices, arena_centers, oob_side, recall, held)
+        if reset_mask is not None:  # first, so that nobody is dashing from the round before
+            self.reset_mask(reset_mask)
+        was = self.prev_self_dash.copy(), self.self_dash_elap.copy(), self.opp_prev_dash.copy(), self.opp_dash_elap.copy()
+        out = self._transform(obs, arena_wh, alive_mask, None, arena_walls, arena_indices, arena_centers, oob_side, recall, held)
+        self._give_back(out, np.asarray(obs, dtype=np.float32), np.asarray(dash_clock, bool) if alive_mask is None else dash_clock & np.asarray(alive_mask, bool), *was)
+        return out
+
+    def _give_back(self, out, obs, on, my_dash, my_elap, opp_dash, opp_elap) -> None:
+        """D239: a slash out of a dash ends it, and the game takes what was left of the dash off its cooldown (`stop_dash` in sim.rs). Seen as: no longer dashing, but slashing.
+        A dash that ends on a bump gets nothing back. The last four are how things stood one look ago."""
+        share = DASH_DUR_S / DASH_CD_S
+        m = np.nonzero(on & my_dash & (obs[:, 9] <= 0.5) & (obs[:, 10] > 0.5))[0]
+        self.self_dash_cd[m] = np.maximum(self.self_dash_cd[m] - np.maximum(1.0 - my_elap[m], 0.0) * share, 0.0)
+        out[m, MY_DASH_AT] = self.self_dash_cd[m]
+        e = obs[:, V2_ENEMY_OFF:V2_ENEMY_OFF + N_ENEMY * V2_ENEMY_W].reshape(len(obs), N_ENEMY, V2_ENEMY_W)
+        m, k = np.nonzero(on[:, None] & (e[:, :, 4] > 0.5) & (e[:, :, 10] <= 0.5) & (e[:, :, 11] > 0.5))
+        i = np.clip(np.rint(e[m, k, 14]).astype(np.int64), 0, 5)
+        cut = opp_dash[m, i]
+        m, k, i = m[cut], k[cut], i[cut]
+        self.opp_dash_cd[m, i] = np.maximum(self.opp_dash_cd[m, i] - np.maximum(1.0 - opp_elap[m, i], 0.0) * share, 0.0)
+        out[m, OPP_SLICE_START + k * OPP_FEAT_DIM + OPP_BASE_W + OPP_ENG_W] = self.opp_dash_cd[m, i]
+
+    def _transform(
+        self,
+        obs: np.ndarray,
+        arena_wh: np.ndarray,
+        alive_mask: np.ndarray | None = None,
+        reset_mask: np.ndarray | None = None,
+        arena_walls: ArenaWalls | list[ArenaWalls] | None = None,
+        arena_indices: np.ndarray | None = None,
+        arena_centers: np.ndarray | None = None,
+        oob_side: np.ndarray | None = None,
+        recall=None,
         held=None,
     ) -> np.ndarray:
         """Transform raw obs v2 (M, 269) + arena_wh (M, 2) -> engineered stacked + physics features (M, TOTAL_FEAT_DIM).

@@ -178,7 +178,8 @@ class Seats:
         a = full(ai)
         feat = self.fe.transform(np.clip(np.nan_to_num(full(seen), nan=0.0, posinf=10.0, neginf=-10.0), -10.0, 10.0), W.wh[a], alive_mask=on, reset_mask=self.fresh,
                                  arena_walls=self.live.sync(a, full(mw), full(pb)), arena_indices=np.arange(n), arena_centers=W.mid[a],
-                                 oob_side=full(oob_side_277(raw)), recall=self.rec, held=self.held)
+                                 oob_side=full(oob_side_277(raw)), recall=self.rec, held=self.held,
+                                 dash_clock=full(np.array(["actor_enc.dash_clock" in self.net[i].b.w for i in r])))
         self.fresh, told = np.zeros(n, bool), np.array(["actor_enc.seat_input" in self.net[i].b.w for i in r])
         if told.any():
             feat[r[told]] = put_seat(feat[r[told]], seen[told])

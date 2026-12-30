@@ -4603,7 +4603,7 @@ One run each; the style numbers were taken from one seat, the strength from both
 Done by the session "Find game facts the bot can't see" (`probes/hidden.py`, commit 4cc1d60): the same fight twice with one fact changed, 3,852 times a fact; how often it comes up from 151 real rounds, decisions near the enemy. Its numbers, not repeated here; the dash timer was checked in the code by me.
 | fact | does the net see it | another one dies | comes up | |
 |---|---|---|---|---|
-| enemy has a shield | no, we drop it | 17% | never in duels or training | only for matches with powerups |
+| enemy has a shield | no, we drop it | 17% | never in duels or training | real matches only: whoever is 4 or more points behind starts the next round with one, powerups on or off (`bfu_sim/scoring.py`, `shielded_seats`) |
 | **our dash is ready .15 s sooner** | **yes, but wrong** | 13% | wrong in 6% | fix |
 | enemy pressed slash early and the game remembers it | nobody can | 12% | .03% | no |
 | enemy's dash is ready .15 s sooner | yes, but wrong | 9% | wrong in 1.5% | same fix |
@@ -4613,3 +4613,29 @@ Done by the session "Find game facts the bot can't see" (`probes/hidden.py`, com
 
 Enemy recall, charge, disc timing, odd or even tick, order of hits: about 2% or less each. **So no big fact is missing.** For every fact the gain from knowing it was too small to tell from chance. Not measured: moving gates, switch timers, sudden death, more than two players, the order of hits in the game itself.
 **The wrong timer:** `stop_dash` in `sim.rs` takes the unused part of the dash off the cooldown (a slash in the middle of a dash does that); `features.py` counts .55 s from the start of every dash. So it shows about .1 s too much. It can be worked out from what we see: wrong decisions 2.0% -> .09%. D147 called this timer right because it only looked at ready or not ready, and that is wrong in only .3% of close decisions. Expect little from the repair. Nets trained so far know the old timer, so it has to be a switch.
+
+## D236, rescored (2026-12-29): 22 of our nets against 13 others, both seats, tournament code (`bfu-res/out/two/nets.json`, 144 rounds a pair, 41,184 in all)
+Wins in %, a draw is no win, group means, one seat -> both seats:
+| | the three (SA_117 to 119) | ten strangers | practice (both seats) | exam |
+|---|---|---|---|---|
+| PC_s55 | 7.9 -> 10.9 | 47.8 -> 52.0 | 91.5 | 71.6 |
+| RC (2) | 10.8 -> 17.1 | 49.4 -> 51.6 | 91.1 | 67.7 |
+| WR (2) | 14.5 -> 19.0 | 44.4 -> 48.3 | 93.7 | 67.8 |
+| RL (2) | 14.1 -> 20.4 | 47.2 -> 51.7 | 91.8 | 68.9 |
+| AF (4) | 27.3 -> 36.5 | 50.3 -> 54.1 | 90.0 | 65.9 |
+| AL (2) | 26.0 -> 32.8 | 51.5 -> 55.2 | 91.3 | 65.1 |
+| NF (2) | 50.7 -> 58.9 | 53.3 -> 55.3 | | 62.2 |
+| WF (4) | 50.9 -> 55.7 | 54.4 -> 56.9 | | 64.9 |
+| HA (2) | 31.8 -> 38.1 | 48.2 -> 50.4 | | 65.5 |
+| BF (1) | 13.9 -> 17.8 | 46.9 -> 48.8 | | 65.1 |
+
+**What stands:** the order of the groups against the three, and with it D226 to D231: training against the three beats them (NF, WF), a bigger net or more steps do not replace it, and it costs exam points. **What moves:** all numbers up by 2 to 9; the league helps against strangers by 2 to 5 points, little against the spread between seeds (2.4 within AF, so about 1 to 2 for a group).
+Our nets as player 2 minus as player 1: SA_118 +12, SA_119 +11, SA_117 +7, RR_3 +22, PK -6; mean over the 13 about +5.
+Over the 22 nets the exam goes with practice .38 (13 nets), with the strangers -.31, with the three -.59: who learns the three loses exam points.
+For D231 the values to compare HA_1 to HA_4 with are now NF 55.3 and RC 51.6 against the ten strangers; the bar of 50 stays.
+
+## D239 (2026-12-29): the dash clocks as the game runs them (row 139; Allen: "yes")
+**Built:** `FeatureExtractor.transform(dash_clock=...)`: no longer dashing but slashing = the rest of the dash comes off the clock, ours and the enemy's; a bump gives nothing back. The menu reads the same number, so a dash opens sooner. Switch `--dash-clock`, off by default; `widen.py OUT IN clock` for an older net. Not changed: the critic's own clocks (`privileged.py`, `allen_tick.rs`), which have the same mistake; the critic sees the repaired ones too.
+**Against the simulator's clock** (`test_dashclock.py`, wild dashers, 3,541 looks): off by more than .05 s ours 10.4% -> 0%, the enemy's 10.7% -> .5%. In real rounds the mistake is rarer (D238: 2.0% and 1.1%).
+**Test (`clockq.sh`, after the hunters):** CK_1, CK_2 = RC_1, RC_2 with the repaired clocks, and PC_s55 untrained with them.
+**Bars, before the runs:** it is the truth, so it goes into the next net from scratch unless the exam mean is under 65.7 (RC: 67.7). 70.7 or more would be a gain of its own; I expect neither.

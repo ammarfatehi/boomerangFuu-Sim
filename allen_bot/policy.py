@@ -270,6 +270,11 @@ def ckpt_has_seat(sd: dict) -> bool:
     return "actor_enc.seat_input" in sd
 
 
+def ckpt_has_clock(sd: dict) -> bool:
+    """D239: does it know the dash clocks as the game runs them (FeatureExtractor.transform, dash_clock)?"""
+    return "actor_enc.dash_clock" in sd
+
+
 def ckpt_has_dash(sd: dict) -> bool:
     """D175: does it see where each dash would end (dashahead.py)?"""
     return "actor_enc.dash_ahead" in sd
@@ -342,6 +347,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "kill": prefix + "kill_input" in sd,
         "fight": prefix + "fight_inputs" in sd,
         "seat": prefix + "seat_input" in sd,
+        "clock": prefix + "dash_clock" in sd,
         "dash": prefix + "dash_ahead" in sd,
         "goals": prefix + "goals" in sd,
         "lock": prefix + "lock" in sd,
@@ -711,14 +717,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, aim: bool = False, router: bool = False, router_lstm: int = 0, res: int = 0, seat: bool = False):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, aim: bool = False, router: bool = False, router_lstm: int = 0, res: int = 0, seat: bool = False, clock: bool = False):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock), "aim": bool(aim), "res": int(res), "seat": bool(seat)}
+        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock), "aim": bool(aim), "res": int(res), "seat": bool(seat), "clock": bool(clock)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -748,6 +754,10 @@ class AllenPolicy(nn.Module):
             if not true or fight:
                 raise ValueError("--seat-input needs --true-inputs and does not go with --fight-inputs (the same place)")
             self.actor_enc.register_buffer("seat_input", torch.tensor(1.0))
+        if clock:  # D239
+            if not true:
+                raise ValueError("--dash-clock needs --true-inputs")
+            self.actor_enc.register_buffer("dash_clock", torch.tensor(1.0))
         if norm:  # D116, actor only; the buffer is how a checkpoint says so
             self.actor_enc.register_buffer("trunk_norm", torch.tensor(1.0))
             for m in self.actor_enc.trunk:

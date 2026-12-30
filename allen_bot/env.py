@@ -119,6 +119,7 @@ class AllenVecEnv:
         goals: bool = False,  # D177: the net chooses where to walk (goals.py)
         dash_ahead: bool = False,  # D175: where each of the 8 dashes of the menu would end, and who has water behind him (with true_inputs and menu)
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
+        dash_clock: bool = False,  # D239: the dash clocks as the game runs them, after a slash out of a dash too (with true_inputs)
         seat_input: bool = False,  # D237: do I move before the enemy or after him (features.put_seat)
     ) -> None:
         self.active_players = int(active_players)
@@ -177,7 +178,9 @@ class AllenVecEnv:
                 self.events.t0 = self.combat_delay_s
         self.num_agents = num_envs * learner_seats
         self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats, fix=true_inputs, ready=ready_inputs, kill=kill_input, fight=fight_inputs) if self.use_features else None
-        self.seat_input = bool(seat_input)
+        self.seat_input, self.dash_clock = bool(seat_input), bool(dash_clock)
+        if self.dash_clock and not true_inputs:
+            raise ValueError("dash_clock goes with true_inputs")
         if self.seat_input and (not true_inputs or fight_inputs):
             raise ValueError("seat_input needs true_inputs and sits in the place of a fight input")
         if true_inputs and (not self.use_features or memory or reverse > 0):
@@ -498,6 +501,7 @@ class AllenVecEnv:
             oob_side=self.oob_side[:, : self.L].reshape(-1, self.oob_side.shape[-1]),
             recall=self.rec,
             held=self.throw_held,
+            dash_clock=np.ones(len(raw), bool) if self.dash_clock else None,
         )
         if self.seat_input:
             put_seat(self._feat_obs, raw, self.alive.reshape(-1), np.repeat(self.seat_flip, self.L))

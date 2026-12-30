@@ -56,6 +56,9 @@ def add_seat(sd: dict) -> dict:
 
 
 if __name__ == "__main__":
+    if sys.argv[3] == "clock":  # OUT.pt IN.pt clock: the same weights, from now on with the repaired dash clocks (D239)
+        src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); assert "actor_enc.true_inputs" in src and "actor_enc.dash_clock" not in src
+        torch.save(src | {"actor_enc.dash_clock": torch.tensor(1.0)}, sys.argv[1]); print("repaired dash clocks:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "seat":  # OUT.pt IN.pt seat
         torch.save(add_seat(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told its seat:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "res":  # OUT.pt IN.pt res N
