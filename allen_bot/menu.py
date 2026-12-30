@@ -213,13 +213,14 @@ GO = STAND_I + 1  # the walks: 16 directions and standing still
 
 def walk_on(move, logits, kept, left, hold: int):
     """--menu with --move-hold N: a chosen walk goes on for N decisions. The net picks from the whole menu all the same: another walk means "go on", anything else
-    goes through at once and ends it. It also ends where the walk is closed now; standing starts one only where he could have walked (not in the third of a second after a dash).
+    goes through at once and ends it. It also ends where he cannot walk (a stun, a fall, the third of a second after a dash), standing too, and none starts there.
     move (M,) as drawn, logits (M, 53) blocked, kept (M,) the walk under way, left (M,) its decisions to come, hold N
     -> the move to make, its walk, decisions to come, and whether this decision was free to pick a walk (False: `walked_on` has its log-prob)."""
     is_open, go = logits > -1e6, move < GO
-    going = (left > 0) & is_open[np.arange(len(move)), kept]
+    can = is_open[:, :STAND_I].any(-1)
+    going = (left > 0) & can & is_open[np.arange(len(move)), kept]
     out = np.where(going & go, kept, move)
-    left = np.where(going & go, left - 1, np.where(~going & go & is_open[:, :STAND_I].any(-1), hold - 1, 0))
+    left = np.where(going & go, left - 1, np.where(~going & go & can, hold - 1, 0))
     return out, np.where(go, out, kept), left, ~going
 
 
