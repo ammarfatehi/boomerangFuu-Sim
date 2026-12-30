@@ -4864,7 +4864,7 @@ Both runs 40M, GATE PASS. `bfu-res/score_n.sh`; exam 480 rounds a pair (`ex_ALN.
 
 **By the bar: 65.3, under 67.7: what ALL_1 and ALW_1 have against the three they learned from them; the breadth of our own bots does not replace outside ones.**
 - **Within our family it carries over fully:** ALN_1 is as good as ALW_1 on every bot of ours, met or not.
-- **Outside it goes both ways:** Self-play A +8 (nearly half of what ALW_1 gained by meeting it), Chiraag -9, Ammar -18. Not a plain "no": it moved towards our own kind of enemy, and Ammar and Chiraag are another kind.
+- **Outside it goes both ways:** Self-play A +8 (nearly half of what ALW_1 gained by meeting it), Chiraag -9, Ammar -18. Not a plain "no". (I first wrote here that Ammar and Chiraag are another kind of bot than ours: D247 measured it, and that does not hold.)
 - **The two seeds differ a lot:** ALN_2 draws a quarter of its rounds against our newer bots and is 14 lower on its own enemies. The bar would read the same with ALN_1 alone (67.7, still 3.9 under PC_s55).
 - The 11 unseen and the six of D242 are therefore no test for "strangers": they are our own kind. **Only the exam three are.**
 
@@ -4884,6 +4884,18 @@ Four nets now (HA_3, HA_4: seeds 373, 374, trained with the speedups). Wins in %
 **Why ask:** ALW_1's win rate in training, per 5M steps: 56, 63, 71, 77, 80, 80, 81, 81; flat from 20 to 25M on. ALL_1 (normal size): 57, 60, 63, 62, 66, 69, 71, 74, still rising. Training notes say nothing about enemies it never met.
 **Test (`bfu-res/score_steps.sh`, no training):** ALW20 and ALW30 = averages of ALW_1's saved nets at 18, 19, 20M and at 28, 29, 30M, scored exactly as ALW_1 (38, 39, 40M): the 43, the 11 unseen, the exam three, the six of D242.
 **Bars, before the scores:** 30M is enough if it is no more than 2 points under 40M both on the 43 and on the 17 never met (11 + 6, each bot counted once); the same for 20M. Worse on either: 40M stays. One run only, so it holds for this recipe and size from PC_s55, not for a net from scratch.
+
+### D245, result (2026-12-30): by the mark 40M stays, but 20M has nearly all of it
+A draw = half (`all_ALW20`, `all_ALW30`, `ex_ALWsteps`, `new6_ALWsteps`; the exam in wins):
+| | 20M | 30M | 40M |
+|---|---|---|---|
+| the 40 net enemies it trained on (exam three included) | 81.2 | 82.8 | 82.7 |
+| 17 never met | 76.0 | 75.3 | 78.2 |
+| Ammar, Chiraag, Self-play A | 88, 75, 71 (78.0) | 86, 75, 69 (76.5) | 90, 74, 70 (78.0) |
+| Mick, Juker, aimbot | 94, 93, 81 | 98, 97, 86 | 95, 96, 82 |
+
+30M: +.1 on what it knows, **-2.8** (90% +- 1.7) on the 17: more than the 2 allowed, so not enough by the mark. 20M: -1.4 and -2.2, just over it as well. The last 10M bring nothing against known enemies and a little against unseen ones.
+**Use:** 20M for comparing two recipes with each other (half the time, 95% or more of the score), 40M for a net that is to be kept. One run; nothing here about a net from scratch.
 
 ## D242 (2026-12-30): the playstyle map, and bots made for its gaps (row 145)
 **Verdict: the loop runs from end to end in one night (measure, map, train, score), and its bots are strong, but none of the five passes its marks, no new box was filled. The map's gaps were partly an error of the map. Corrected the same morning (review asked for by Allen): this does NOT show that paying for a style cannot work, the learner could not see what the pay depends on (below).**
@@ -4929,3 +4941,17 @@ Four nets now (HA_3, HA_4: seeds 373, 374, trained with the speedups). Wins in %
 1. "Too alike" holds if each of the three is further from its nearest training enemy than at least 15 of the 17. In both measures: shown. In one: points that way. In none: wrong, and the loss in the exam has another cause.
 2. Does the distance explain the result? Over the 20, further away has to go with less gained by ALN over PC_s55 (above 95% of 10,000 shuffles), and the three in the order Self-play A (+8), Chiraag (-9), Ammar (-18).
 **Not blind for habits:** the session that built it noted the nearest of all our bots to the three (3.9 to 5.1) and the usual distance between ours (1.8); I had read that. The action distribution I have not seen.
+
+### D247, result (2026-12-30): "too alike" is not shown, by neither measure
+`alike.py` (with `compare.py` of D242; PC `~/src/bfu-like/alike/`). Distance to the nearest of 35 training enemies; gain = ALN (both) minus PC_s55, a draw = half:
+| | habits | further than | action distribution | further than | gain |
+|---|---|---|---|---|---|
+| Self-play A | 4.0 (RW_3) | 14 of 17 | .160 (RW_81) | 14 of 17 | +9 |
+| Chiraag | 3.2 (RW_68) | 11 of 17 | .113 (d73) | 13 of 17 | -8 |
+| Ammar | 3.8 (SA_118) | 14 of 17 | .042 (main2) | **7 of 17** | **-16** |
+| our 17 unseen, median (highest) | 2.5 (5.8) | | .045 (.366) | | +40 |
+
+- **Mark 1 fails in both** (15 of 17 asked for each). The three stand in the outer half, not outside: several unseen bots of ours are further away (SK_116, C2, SK_119) and ALN did not lose against them.
+- **Mark 2 fails:** the order is wrong. Self-play A is the furthest and gained, Ammar does nearly what our main2 does in the same situation and lost most. Over the 20 the distance goes with less gain (habits r -.60, .4% by luck; actions -.35, 7%), but much of that is the six bots made to beat PC_s55, against which everything gains.
+- **So the loss against Ammar is not a matter of an unknown style.** Open: did it forget? ALN_2 also lost against practice Mick (98 to 82), ALN_1 little (94). The saved stages of D244 are being played for that.
+- **Limits:** every bot was seen against PC_s55 only; four training enemies have no recording; both measures say what a bot does, not how well timed it is.
