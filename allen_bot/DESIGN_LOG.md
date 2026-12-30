@@ -4758,6 +4758,20 @@ Average of 38M, 39M and the end, both seats, 144 rounds a pair (exam three 480),
 
 **Confirmed on fresh rounds** (seed 9700000, 480 a pair, `confirm_ALL_1.json`; a draw counts half, +- 90%): PC_s55 **79.3** +- 2.9 (not played before), PK 60.8 +- 3.6 (first set 60.1), RW_81 57.9 +- 3.6 (58.3), **PA 50.6** +- 3.5 (52.1; both sets 51.0; 45% won, 11% drawn). So 43 of the 44 are beaten and PA is a tie: goal 1 is reached by its wording, "beats all" is one bot short of being true.
 
+### D234, result of ALW_1, the 4x bigger net (2026-12-30): better on everyone it met, the same on those it did not
+Same scoring as ALL_1 (`all_ALW_1.json`, `allp_`, `ex_`), a draw counts half:
+| | PC_s55 | ALL_1, normal | ALW_1, 4x |
+|---|---|---|---|
+| 43 known: mean / at 50 or more | 53.7 / 23 | 78.8 / 43 | **83.3 / 43** (by wins alone 43, too) |
+| closest | | PA 52, RW_81 58, PK 60 | **PA 62**, RW_29 68, RW_81 69 |
+| 11 unseen | 45.7 | 75.2 | 74.9 |
+| wins against Ammar, Chiraag, Self-play A (practice for both) | 90.6, 69.4, 54.8 (71.6) | 85.2, 70.6, 63.7 (73.2) | **89.6, 74.0, 70.4 (78.0)** |
+| kills by slash / boomerang, length of a round | 59 / 21%, 19.9 s | 30 / 65%, 9.7 s | 61 / 36%, 8.1 s |
+- **All three goals reached,** and here "beats all" is true without a tie (PC_s55 itself is being played, `confirm_w.sh`).
+- **Size:** +4.5 over the 43 (+3.1 to +6.0 by the rounds, ahead on 36), +4.8 on the exam three, **-.3 on the unseen** (-3.2 to +2.7). The bigger net holds more of what it meets, it does not generalize better. With few enemies size had not helped (AL, D228): it takes enough to hold.
+- **Two ways to the same strength:** the normal one became a thrower, the big one stayed with the slash. One seed each, so this may be luck of the run and not size.
+- For D244 the size is **big** by the rule set before (higher mean over the 44). ALN_1 started 02:04 PC time.
+
 ## D244 (2026-12-30): the same training without the outside bots: does it carry over to them? (row 132)
 **Question:** friends will bring bots he has never seen. ALL_1 cannot answer for that; the exam three can, if they stay out.
 **Runs, laptop:** ALN_1, ALN_2 (seeds 391, 392) = the all-bots training, 40M from PC_s55, `--pool-live`, with 39 enemies: the 44 without Ammar, Chiraag, Self-play A **and without PA and PK**, whose pay came from studying Self-play A (D206). Size: the one with the higher mean over the 44, decided when ALW_1 is scored. Newest code, new folder. Start when ALR_1 and ALR_2 are done. Queued 01:26 PC time (`bfu-aln/alnq.sh`, code 451e472, trial SMK_N ran through with 39 members); waits for the file `SIZE`.
