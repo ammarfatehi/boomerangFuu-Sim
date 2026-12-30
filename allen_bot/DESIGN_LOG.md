@@ -4505,6 +4505,7 @@ Within 2 to 4M of the end of the pay both play the same way: dash, hardly slash.
 | SA_119 | 12M: 25/1 (34%) | | | | | | 5/21, 13 throws (5%) |
 - **All four bots that practise with PC_s55 change while or after the pay fades; 118 before its end, and only partly.** 117 stops slashing in both arms: it was paid .29 for a missed slash, so that is the pay itself.
 - **The same pay with other opponents makes another bot:** 116 (a dash costs .37) dashes 40 times a minute after the fade with PC_s55 among its opponents and 2 without. So opponents make a style as much as pay does.
+- The AURORA talk's six bots point the same way (its report, not checked here; three bots a kind, 4M): five of six do one technique against main2 and another one against Mick, with technique pay or without.
 - **Odd and strong do go together:** 117, 118, 119 already beat us (we win 22%, 35%, 34%) at 12 to 13M, while still odd. 116 does not (85%).
 
 **Result (HA_1, HA_2): between the bars, two more seeds (`ha2.sh`, after D232).**
