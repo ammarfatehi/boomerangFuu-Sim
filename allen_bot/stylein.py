@@ -39,7 +39,7 @@ class Bank:
             raise ValueError(f"{path}: not a file of playstyles {self.v.shape}")
         if not (self.v[:, :, -1] == 1).all():
             raise ValueError(f"{path}: the last number says that the style is known, it must be 1")
-        self.at = {n: i for i, n in enumerate(self.name)}
+        self.at = {n.lower(): i for i, n in enumerate(self.name)}
 
     def rows(self, members: list[str]) -> "Bank":
         """in the order of the pool; every member must be there"""
@@ -49,7 +49,7 @@ class Bank:
             raise ValueError(f"no playstyle for {', '.join(gone)}")
         i = [where[m] for m in members]
         self.v, self.pool, self.name = self.v[i], [self.pool[k] for k in i], [self.name[k] for k in i]
-        self.at = {n: k for k, n in enumerate(self.name)}
+        self.at = {n.lower(): k for k, n in enumerate(self.name)}
         return self
 
     def draw(self, k: int, rng: np.random.Generator) -> np.ndarray:

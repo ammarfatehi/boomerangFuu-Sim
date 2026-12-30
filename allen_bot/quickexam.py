@@ -317,6 +317,7 @@ class Table:
         if self.styles is None:
             return None
         bank, other = self.styles
+        foe = foe.split("@")[0].lower()
         if foe not in bank.at:
             raise ValueError(f"--style has nothing on {foe}")
         return bank.draw((bank.at[foe] + (len(bank.v) // 2 if other else 0)) % len(bank.v), np.random.default_rng([seed, 255]))
@@ -360,6 +361,8 @@ class Table:
             q = self._net(name)
             if q is None:
                 bot = s.bots[seat] = self._bot(name, own)
+                if self.styles is not None and "actor_enc.style_gate.weight" in getattr(bot, "w", {}):
+                    raise ValueError(f"{name} plays one row at a time, and there nobody tells it how the enemy plays: not with --exact")
                 if self.who[name][0] == "net":
                     bot.seed = own
                 self.world.tell(bot, dice, s.map)

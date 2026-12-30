@@ -161,3 +161,42 @@ def test_a_wrong_file_is_refused(tmp_path):
     with pytest.raises(ValueError, match="known"):
         Bank(str(tmp_path / "x.npz"))
     assert STYLE_AT > 0
+
+
+def test_the_exam_tells_the_right_enemy_from_both_seats(tmp_path):
+    """A net that only stands when it is told "this is Mick": other rounds than before against Mick, from both seats, the very same ones against Juker, and when nothing is told"""
+    from allen_bot import fastfeat, fastnet
+    from allen_bot import quickexam as Q
+    from allen_bot.features import TOTAL_FEAT_DIM_PATH
+    from allen_bot.recall import REC_W
+    from allen_bot.submission_v2 import export
+    if not fastnet.available() or not fastfeat.available():
+        pytest.skip("simulator without the Rust inputs or net")
+    torch.manual_seed(0)
+    old = AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, critic_priv_dim=8, **KW)
+    old.actor_heads[0].weight.data *= 30
+    new = AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, critic_priv_dim=8, **KW, style=4)
+    new.load_state_dict(add_style(old.state_dict(), 4), strict=True)
+    new.actor_enc.style_gate.weight.data[0, 0] = 10.0
+    new.actor_heads[0].bias.data[53 + 16] = 200.0  # the first of the four new heads: stand still
+    who = {"mick": ("bot", "mick"), "juker": ("bot", "juker")}
+    for n, p in (("old", old), ("new", new)):
+        torch.save(p.state_dict(), tmp_path / f"{n}.pt")
+        export(str(tmp_path / f"{n}.pt"), str(tmp_path / f"{n}.npz"))
+        who[n] = ("net", str(tmp_path / f"{n}.npz"), False)
+    v = np.zeros((2, 1, STYLE_W), np.float32)
+    v[:, :, -1], v[0, 0, 0] = 1, 1
+    np.savez(tmp_path / "s.npz", v=v, pool=["mickbot", "juker"], name=["Mick", "Juker"])
+    bank = Bank(str(tmp_path / "s.npz"))
+    play = lambda net, foe, st: [r[1:] for r in Q.exam(who, [(net, foe, k, 5000 + 7 * k) for k in range(12)], 1, styles=st)]
+    for foe in ("mick", "juker"):
+        base = play("old", foe, None)
+        assert play("new", foe, None) == base, "nothing told"
+        told, other = play("new", foe, (bank, False)), play("new", foe, (bank, True))
+        same, differs = (told, other) if foe == "juker" else (other, told)
+        assert same == base
+        assert all(differs[i::2] != base[i::2] for i in (0, 1)), "told, from both seats"
+    with pytest.raises(ValueError, match="nothing on old"):
+        play("new", "old", (bank, False))
+    with pytest.raises(ValueError, match="one row at a time"):
+        Q.exam(who, [("new", "mick", 0, 1)], 1, exact=True, styles=(bank, False))
