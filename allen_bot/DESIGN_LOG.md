@@ -5097,6 +5097,17 @@ Wins against the three are the ones scored again from both seats (D236, `nets.js
 - **What it did:** +4.4 in the exam over NF for 4 points against the three, up against all three enemies (+4, +4, +5). One run differs by 2.3 from the next with the same recipe, so +4.4 between two averages of two is about 1.9 of its standard errors: likely, not certain. Of all recipes with a league from PC_s55 it is the first pair that keeps the exam within 1.1 of RC.
 - **What it did not do:** the guard. D248 said the loss at Ammar is this guard, knocked loose by the league, and that holding the net near its older self brings it back. The net was held (distance .05 to .08 all the way) and the guard is gone all the same. So either the pull does not reach the moments with Ammar, or the guard hangs on differences far smaller than that distance shows.
 
+**Does the pull reach the moments with Ammar? Yes (`same.py`, `same_read.py`).** PC_s55 plays, the other nets hear the same rounds and say what they would do; KL(PC_s55 || net) from GO on, 13,000 to 26,000 decisions a bot:
+| | RC_1, RC_2 | NF_1, NF_2 | PL_1, PL_2 |
+|---|---|---|---|
+| practice bots, mean of four | 1.20, 1.30 | 1.33, 1.77 | .061, .063 |
+| Ammar | .95, .99 | 2.14, 2.13 | .067, .096 |
+| the 8 decisions before his dash-slash | 1.8, 2.4 | 4.5, 6.1 | .117, .162 |
+
+Marks before: Ammar over practice 2 or more = not reached, 1.3 or less = reached. It is 1.1 and 1.5. The pulled nets play Ammar nearly as PC_s55 does and still die to his slash three to four times as often; RC, ten times further away, dies less. **So the guard is not "playing like PC_s55" in any way this distance sees.**
+**Next, two readings to tell apart (`noise.py`):** any small change upsets a fine balance, or training pushes against it. Copies of PC_s55 with PL's own change on every weight but its sign drawn at random, scaled to the same distance (.07 to .09 on Ammar; at full size .18 to .25). Against Ammar, 288 rounds each, new seed, with PC_s55, PL_1, PL_2 on the same rounds.
+**Marks, before the rounds:** mean slash deaths of the four random copies 11 or more = any small change upsets it (then PC_s55's 4.6 was a lucky peak, and the thing to do is to make the guard sturdy, not to hold on to it); 8 or less = training pushes against it; between = open.
+
 ## D250 (2026-12-30): three practice bots that kill with the recalled disc, for the map's empty boxes (row 145)
 **Why:** the map drawn again (D246) has nothing, or only the aimbot (10%), where the recalled disc kills up close or with few dashes. Allen: "yeah" (to: train those three).
 **Pay:** a kill .1; + .9 if it was made with the bot's disc on its way back and from the right distance, both judged at the kill, so nothing has to be remembered: up close = all of it within 3.5 units, falling to nothing at 6; from afar = all of it from 5.5 on, nothing under 3.5. Few dashes: every dash costs .15 at once (D246). Death -.15 as before.
