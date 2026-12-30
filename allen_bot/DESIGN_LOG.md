@@ -4851,3 +4851,8 @@ Four nets now (HA_3, HA_4: seeds 373, 374, trained with the speedups). Wins in %
 | RC, no league | 17.1 | 51.6 | 91.1 | 67.7 |
 **By the bars:** the exam is over 65.2 and the ten strangers over 50, so by the letter it helps. But the 50 stood for "more than RC", whose number was 49.4 then and is 51.6 since the seats were repaired. So it is the last case written down before the runs: back to RC in the exam, no more than RC against strangers: **the ages did no harm but taught nothing either.** It learned less from the three than NF and lost less for it.
 **So:** ages of the same few bots are no substitute for different bots. ALL_1 (D234) shows what does it: 44 enemies and 40M. Snapshots are not taken into the league.
+
+## D245 (2026-12-30): is the 4x net done at 30M steps? (row 146; Allen: "So from this we can say that we should only do 30M steps?")
+**Why ask:** ALW_1's win rate in training, per 5M steps: 56, 63, 71, 77, 80, 80, 81, 81; flat from 20 to 25M on. ALL_1 (normal size): 57, 60, 63, 62, 66, 69, 71, 74, still rising. Training notes say nothing about enemies it never met.
+**Test (`bfu-res/score_steps.sh`, no training):** ALW20 and ALW30 = averages of ALW_1's saved nets at 18, 19, 20M and at 28, 29, 30M, scored exactly as ALW_1 (38, 39, 40M): the 43, the 11 unseen, the exam three, the six of D242.
+**Bars, before the scores:** 30M is enough if it is no more than 2 points under 40M both on the 43 and on the 17 never met (11 + 6, each bot counted once); the same for 20M. Worse on either: 40M stays. One run only, so it holds for this recipe and size from PC_s55, not for a net from scratch.
