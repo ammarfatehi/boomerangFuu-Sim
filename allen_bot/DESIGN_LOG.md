@@ -4483,6 +4483,8 @@ faster training: LEVEL stays 8.
   folder with fewer runs going, then who came first. A training that ends makes room at once; its own check runs beside the next one. Trainings of older folders are seen and take a place.
   **So: start all runs at once and write no waiting for other sessions' files.** `python3 allen_bot/trainq.py` shows what runs, what waits and for how long there is work; QUEUE_FIRST=1 goes ahead,
   ALLEN_QUEUE=off does not ask. To take a run out: end its xs.sh. `test_trainq.py`.
+- **Tried for real:** QT_1 to QT_3 (150k steps from PC_s55), started within 2 s of each other: checks and trainings one after the other, all three gates PASS, QT_2 and QT_3 took over the pass of QT_1, never
+  below 2 GB free where I looked (with eight test processes beside them), no ticket left at the end. What a check before a run still costs: 1:50 with the gate, 1:10 to 1:30 when the pass is known.
 
 ## D229 (2026-12-29): did AF still learn at 8M, and is Ammar's bot like Mick? (Allen: "was it still doing better or did it flatten out? im wondering if training more iterations will help", "i think mickbot plays very similar to ammar")
 | AF_1 and AF_2, average | 0-2M | 2-4M | 4-6M | 6-8M |
