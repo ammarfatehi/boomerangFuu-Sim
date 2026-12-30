@@ -5143,6 +5143,17 @@ Both marks met by the dash, by nothing else. (PL_1's own loss is small, and any 
 The pull holds it where it pulls (practice rounds), the league rounds take it away, and Ammar gets something in between. Not explained by this: NF_2 dashes at him as often as PC_s55 (88) and still dies to the slash; without the pull more than the reflex goes.
 **ANALYSIS, not shown: the league's bots were bred to beat PC_s55, so they punish what PC_s55 does well; learning against them unlearns it, and strangers like Ammar were held off by exactly that.** Test: PC_s55 with PL's dashes against SA_117, SA_118, SA_119, 288 rounds each. **Mark, before the rounds:** it wins 5 points or more above plain PC_s55 (mean of both swaps, three bots) = the reflex costs against the bred bots, confirmed; under 2 = wrong, they do not punish it; between = open.
 
+**Result (13:42): confirmed.** Won, 288 rounds each:
+| PC_s55 | SA_117 | SA_118 | SA_119 | mean |
+|---|---|---|---|---|
+| as it is | 16.7 | 20.1 | 8.3 | 15.0 |
+| with PL_1's dashes | 27.8 | 50.7 | 30.6 | 36.4 |
+| with PL_2's dashes | 36.1 | 29.5 | 12.8 | 26.1 |
+
++16 where 5 was asked, and only the dashes changed. So the same change is worth +16 against the league's three and -7 (79.7 against 86.5 won) against Ammar.
+**Next question: does every bot punish the reflex, or only one that met PC_s55?** The friends' bots never met it; every bot of the league did. The twins of D226 answer it: SA_116 to 119 had PC_s55 among their opponents, SB_116 to 119 the same pay without it. Same swap, 144 rounds a pairing, and four bots that learned from the practice bots alone (OV_s4, OV_s5, TH_s6, TS_s6).
+**Marks, before the rounds** (gain in wins from PL's dashes, mean of both): SA 10 or more and SB 3 or less = meeting PC_s55 is what does it, so a league should be made of bots that never met ours; SB 8 or more = strong bots punish it anyway and the league's make-up is not the way out; between = open.
+
 ## D250 (2026-12-30): three practice bots that kill with the recalled disc, for the map's empty boxes (row 145)
 **Why:** the map drawn again (D246) has nothing, or only the aimbot (10%), where the recalled disc kills up close or with few dashes. Allen: "yeah" (to: train those three).
 **Pay:** a kill .1; + .9 if it was made with the bot's disc on its way back and from the right distance, both judged at the kill, so nothing has to be remembered: up close = all of it within 3.5 units, falling to nothing at 6; from afar = all of it from 5.5 on, nothing under 3.5. Few dashes: every dash costs .15 at once (D246). Death -.15 as before.
