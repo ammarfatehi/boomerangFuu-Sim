@@ -134,3 +134,20 @@ def test_a_menu_net_without_rollout_workers(trainer, tmp_path):
 def test_foresee_needs_half_a_second(trainer, tmp_path):
     run, *_ = trainer
     with pytest.raises(SystemExit, match="num-steps"): run(tmp_path, 2, "--num-steps 12")
+
+
+def test_where_a_life_ends_and_where_a_round_begins(trainer, tmp_path):
+    """On the way from the worker to the update: a life ends with the death, also while the round goes on; and every new round is a fresh one with an empty memory, also one that is played on from a saved moment."""
+    from allen_bot import parallel_env as PE
+    from allen_bot.env import AllenVecEnv
+    run, _, got, TP, mp_ = trainer; old, rolls, ends, midway = PE.ParallelAllenEnv.finish_rollout, [], [], []; step = AllenVecEnv.step
+
+    def finish(self):
+        roll, s = old(self); played = {k: roll[k].copy() for k in ("end", "fresh")}; roll["term"][4, 0], roll["end"][4, 0] = True, False; rolls.append({**played, "term": roll["term"].copy()}); return roll, s
+    gae = TP.compute_masked_gae
+    def look(rews, vals, terms, *a, **k): ends.append(terms.clone().cpu().numpy()); return gae(rews, vals, terms, *a, **k)
+    def stepped(self, *a): out = step(self, *a); midway.append(int((self.ended & (self.start_tick > 0)).sum())); return out
+    mp_.setattr(PE.ParallelAllenEnv, "finish_rollout", finish); mp_.setattr(TP, "compute_masked_gae", look); mp_.setattr(AllenVecEnv, "step", stepped); run(tmp_path, 40)
+    assert sum(midway) > 0 and len(rolls) == len(ends)
+    for x, y in zip(rolls, ends): np.testing.assert_array_equal(x["term"], y); np.testing.assert_array_equal(x["fresh"][1:], x["end"][:-1])
+    for x, y in zip(rolls, rolls[1:]): np.testing.assert_array_equal(y["fresh"][0], x["end"][-1])

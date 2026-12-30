@@ -338,3 +338,24 @@ def test_a_disc_goes_through_a_portal_when_the_games_does(infos):
     assert lies(before) >= 3 and lies(now) <= 1 and {n for n, a in one if a} == {n for (n, a), x in zip(one, now) if a and x}
     for g in infos[1]["teleportals"]:
         K = 20000; c = np.array([g["shape"]["cx"], g["shape"]["cy"]]); w = r.uniform(0, 2 * np.pi, K); v = np.stack([np.cos(w), np.sin(w)], 1) * r.uniform(0, 40, (K, 1)); ask((c + r.uniform(-2.5, 2.5, (K, 2))).astype(np.float32), v.astype(np.float32), True, 8, r.integers(0, 4, K).astype(np.int8))
+
+
+@pytest.mark.parametrize("rust", (True, False))
+def test_a_pool_net_without_the_switch_is_left_alone_by_its_neighbours(monkeypatch, rust):
+    """One extractor works for all pool seats: what a net without --map-truth is told may not depend on whether one with it plays in the match next door. Both seats play the same dice, whoever sits there."""
+    from allen_bot.menu import THROW, KIND, decode as decode_menu
+    new_sim(); torch.manual_seed(1); probe = pool_env(monkeypatch, True); arch = dict(obs_dim=probe.obs_dim, menu=True, rel=True, true=True, lstm=16); told, plain = AllenPolicy(map=True, **arch), AllenPolicy(**arch)
+    seen = []
+    for nets in ((told, plain), (plain, plain)):
+        e = pool_env(monkeypatch, rust, n=16, nets=nets, seed=9); r = np.random.default_rng(4); one = []
+        def act_env(env, e=e, r=r, one=one):
+            f = e.pool._ask(env)["feat"]; one.append((f.copy(), env.is_snap[:, 1] & env.seat_alive[:, 1], env.snap_idx[:, 1].copy())); o = env.obs[:, 1]; d = o[:, F.V2_ENEMY_OFF:F.V2_ENEMY_OFF + 5]; armed = o[:, 6] > .5
+            x = np.where(armed & (r.random(16) < .5), r.choice(np.nonzero(KIND == THROW)[0], 16), r.integers(0, 33, 16)); seq, held = decode_menu(x, d[:, :2] * env.arena_wh[env.get_arena_indices()], 2, np.zeros(16, bool))
+            e.pool.held[:] = held; out = np.zeros((2, 16, 6, 5), np.float32); out[:, :, 1] = seq; return out
+        e.pool.act_env = act_env; d = np.random.default_rng(5)
+        for t in range(300): e.learner_obs(); e.step(np.stack([np.where(d.random(16) < .7, d.integers(0, 53, 16), 1)] + [np.zeros(16, np.int64)] * 3, -1)); e.pop_infos()
+        seen.append(one)
+    looks = beside = 0
+    for (f, on, who), (g, on2, who2) in zip(*seen):
+        np.testing.assert_array_equal(on, on2); np.testing.assert_array_equal(who, who2); q = on & (who == 1); np.testing.assert_array_equal(f[q], g[q]); looks += q.sum(); beside += q.sum() * (on & (who == 0)).any()
+    assert beside > 1000, (looks, beside)
