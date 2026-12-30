@@ -4560,3 +4560,15 @@ HA_3 and HA_4 (D231) moved behind this test (`ha3.sh`).
 3. **Carry-over:** the 11 unseen ones, 5 points or more over PC_s55.
 One seed each, so 2 and 3 are read as signs, not as proof. HA_3 and HA_4 moved behind it (`ha4.sh`).
 **Moved to the laptop** (Allen: "laptop back. train the allbots on it"): both side by side since 19:11 PC time in `~/src/bfu-cf`, same code 6e86310, all 38 nets with the same checksums, `allq.sh` pauses them on battery. The PC does not train them; HA_3 and HA_4 follow D233 there (`ha5.sh`). Scoring on the PC, where the other nets were scored.
+
+## D235 (2026-12-29): residual blocks with normalization (Allen: "ok lets try it", row 134)
+**Why:** the net has one skip connection only, around the memory; the trunk is two plain layers, in both sizes. SimBa (Lee et al., arXiv 2410.09754) found plain nets getting worse with size and nets of residual blocks with normalization getting better (SAC), and PPO on Craftax clearly faster with such blocks (1,024 games side by side, 1 billion steps). Procgen (arXiv 1912.01588) trained PPO with the residual IMPALA net, 200M steps; bigger was better. Ours: 40M, and enemies that differ, so it may not carry over. Before: normalization alone, old recipe, +.030, on its bar (D122).
+**Built:** `policy.Res`, x + b(relu(a(norm(x)))), four times as wide inside, behind the trunk of actor and critic, before the memory. b starts at zero. `widen.py OUT IN res N` adds N blocks to a trained net. Also in the match bot (numpy), the Rust net and the quick exam; an older simulator refuses such a net instead of playing it without the blocks.
+**Checked** (`test_res.py`, `test_fastnet.py`, `test_lstm.py`, `test_quickexam.py`): PC_s55 with 5 blocks gives the same moves and values as PC_s55, to the bit (40 decisions x 32 seats); every tensor of a block learns; match bot, Rust, graphics card and torch agree. Trials of 60k (PC) and 30k steps (laptop) run through, all 60 block tensors moved.
+**Runs, laptop, `~/src/bfu-res/allr.sh`:** ALR_1 (seed 391), ALR_2 (392) = PC_s55 + 5 blocks = 3,562,558 weights (the plain big net of ALW_1: 3.81M, the normal one 0.93M), else exactly ALL_1: 40M against the 44, code 6e86310 plus the blocks. ALR_1 starts when ALL_1 is done, ALR_2 when ALW_1 is.
+**Read as:** same size, plain (ALW_1) against residual (ALR); normal (ALL_1) says whether size is worth anything here.
+**Bars, before any result.** Score = mean over the 44 of `allcmp.sh` (a draw counts half), the average of ALR_1 and ALR_2:
+- **helps:** 3 points or more over the better of ALL_1 and ALW_1, and against the unseen bots not below it;
+- **no use:** at or below the better of the two;
+- between: nothing decided; then a second seed of the better control, not more ALR.
+One seed for each control and two for ALR, so even "helps" asks for a second seed of the control before the recipe changes. The recipe itself changes only if Allen says so.
