@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-30T05:08
+Read up to: 2026-12-30T05:13
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -148,4 +148,4 @@ Read up to: 2026-12-30T05:08
 | 135 | "So, how did Alpha Start do? [...] a league plus bots whose only job is to find the main bot's weaknesses. We are doing that, but it's not following. How are they finding the weaknesses? What is our differences, and could we take that approach?" / "are they training the hunters from scratch, like with the same recipe as their main bot, or are they training the hunters on the main bot as well?" / "How much human data do we really need?" (AURORA talk) | open | | being talked through in that session (its answer on data: none for strength, about 10 minutes a person to recognize styles, an estimate from bots); ours so far: hunters D131, reward-randomized ones from PC_s55 (row 93), from scratch (D226) |
 | 136 | "If there's mistakes with our infrastructure, it is very bad. It needs to be fixed" | running | D236 | one-seat scoring repaired and proven; rescoring runs |
 | 137 | "The seat number is going to the bot as an input, right? Shouldn't it be learning that seat 1, it could dash in, but then seat 2, it couldn't dash in, or vice versa?" | running | D237 | it is not: none of the 2,561 inputs names the seat (best single one guesses right 54%), and the training renames the players. built: an input "I move before him"; SC_1, SC_2 train tonight |
-| 138 | "So it seems like there's still more variables to the game that the bot might need to be able to generalize even better, right? [...] it seems like we're missing game data. Can you spawn and fork a new session to investigate what other stuff we could be missing?" | open | | the app refused to start the session from that turn; brief ready, starts when Allen asks again |
+| 138 | "So it seems like there's still more variables to the game that the bot might need to be able to generalize even better, right? [...] it seems like we're missing game data. Can you spawn and fork a new session to investigate what other stuff we could be missing?" | open | | own session since 2026-12-29 21:2x PC time ("Find game facts the bot can't see", local_e48865fb); its result comes here |
