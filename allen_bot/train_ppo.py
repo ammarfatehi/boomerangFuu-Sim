@@ -742,8 +742,12 @@ def main() -> None:
     (out / "args.json").write_text(json.dumps({**vars(args), "env_vars": env_vars}, indent=2))
     torch.distributions.Distribution.set_default_validate_args(False)  # validation forces a device sync per call
 
-    torch.manual_seed(args.seed)
-    np.random.seed(args.seed)
+    # What a run that carries on needs before its first round is drawn. With the seed of its start it would play that start's rounds
+    # again, all matches in step, against a mix of opponents that knew neither who beats us nor how long a round takes.
+    was = torch.load(out / "resume.pt", map_location="cpu", weights_only=False) if not args.no_resume and (out / "resume.pt").exists() else {}
+    seed = (args.seed + 100_003 * was.get("update", 0)) % 2**31
+    torch.manual_seed(seed)
+    np.random.seed(seed)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"))
     torch.set_num_threads(2)
 
@@ -763,7 +767,7 @@ def main() -> None:
         learner_seats=args.learner_seats,
         opp_mix=tuple(args.opp_mix),
         aimbot_skill=tuple(args.skill),
-        seed=args.seed,
+        seed=seed,
         reward_cfg=RewardCfg(gamma=args.gamma, **{k: float(v) for k, v in (kv.split('=') for kv in args.reward)}),
         frame_skip=args.frame_skip,
         obs_version=2,
@@ -984,7 +988,7 @@ def main() -> None:
     next_snap = float("inf")
     if args.snapshot_prob > 0:
         from allen_bot.snapshot import SnapshotPool
-        pool = SnapshotPool(copy.deepcopy(policy), device, max_size=args.snapshot_max, seed=args.seed)
+        pool = SnapshotPool(copy.deepcopy(policy), device, max_size=args.snapshot_max, seed=seed)
         if args.pool_ckpts:
             for ck in args.pool_ckpts:
                 from allen_bot.snapshot import pool_member, self_net
@@ -1000,17 +1004,21 @@ def main() -> None:
             if args.pool_live:  # D66: init p_win from the measured weights (w = (1-p)^2), then update every game
                 init = [1.0 - min(1.0, max(0.0, w)) ** 0.5 for w in args.pool_weights] if args.pool_weights else None
                 pool.enable_live(init, window=args.pool_live_window, keep=args.pool_keep, keep_as=args.pool_keep_as)
+                if was.get("pool_live") and len(was["pool_live"][0]) == len(pool.p_win):
+                    pool.p_win, pool.n_games = map(list, was["pool_live"])
                 print(f"pool: LIVE PFSP on, init p_win {[round(p, 2) for p in pool.p_win]}", flush=True)
             else:
                 assert args.pool_weights or args.allow_unweighted_pool, \
                     "--pool-ckpts without --pool-weights/--pool-live samples by list ORDER (D66 bug); pass --allow-unweighted-pool to do that on purpose"
         else:
             pool.add(policy.state_dict())
+        if was.get("pool_ticks") and len(was["pool_ticks"][0]) <= len(pool.nets):
+            pool.avg_ticks, pool.n_timed = map(list, was["pool_ticks"])
         if args.workers > 1:
             assert args.pool_ckpts, "--workers > 1 needs --pool-ckpts (workers rebuild the pool from checkpoints)"
             env.set_pool(pool, {"ckpts": list(args.pool_ckpts), "weights": list(args.pool_weights) or None,
                                 "by_time": args.pool_by_time, "active": args.pool_active, "ramp": args.opp_ramp, "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
-                                "window": args.pool_live_window, "keep": args.pool_keep, "keep_as": args.pool_keep_as, "prob": args.snapshot_prob,
+                                "window": args.pool_live_window, "keep": args.pool_keep, "keep_as": args.pool_keep_as, "prob": args.snapshot_prob, "ticks": (pool.avg_ticks, pool.n_timed),
                                 "max_size": args.snapshot_max, "tmpl_ckpt": args.init, "self_sd": _weights(policy) if "self" in args.pool_ckpts else None})
         else:
             env.pool, env.snapshot_prob = pool, args.snapshot_prob
@@ -1120,7 +1128,9 @@ def main() -> None:
                     "critic_opt": critic_opt.state_dict(), "global_step": global_step, "update": update,
                     "best_score": best_score, "next_eval": next_eval, "next_save": next_save,
                     "next_resume": next_resume, "next_snap": next_snap, "elapsed": time.time() - t0,
-                    "pool_live": (list(pool.p_win), list(pool.n_games)) if pool is not None and pool.live else None}, tmp)
+                    "pool_live": (list(pool.p_win), list(pool.n_games)) if pool is not None and pool.live else None,
+                    "pool_ticks": (list(pool.avg_ticks), list(pool.n_timed)) if pool is not None else None,
+                    "recent": (recent, recent_opp, recent_mid, mid_ticks, all_ticks)}, tmp)
         tmp.replace(resume_path)  # atomic: a crash mid-write never corrupts the last good resume point
 
     if not args.no_resume and resume_path.exists():
@@ -1131,6 +1141,7 @@ def main() -> None:
         global_step, update, best_score = rs["global_step"], rs["update"], rs["best_score"]
         next_eval, next_save, next_resume = rs["next_eval"], rs["next_save"], rs["next_resume"]
         next_snap = rs.get("next_snap", next_snap)
+        recent, recent_opp, recent_mid, mid_ticks, all_ticks = rs.get("recent") or (recent, recent_opp, recent_mid, mid_ticks, all_ticks)
         t0 -= rs.get("elapsed", 0.0)  # so steps/s covers the whole run
         if rs.get("pool_live") and pool is not None and pool.live and len(rs["pool_live"][0]) == len(pool.p_win):
             pool.p_win, pool.n_games = list(rs["pool_live"][0]), list(rs["pool_live"][1])
@@ -1329,6 +1340,10 @@ def main() -> None:
             infos = env.pop_infos()
             if hasattr(env, "sync_pool"):
                 env.sync_pool()
+            if pool is not None and args.workers > 1:  # the workers count for themselves; this one is for resume.pt
+                for i in infos:
+                    if 0 <= i.get("opp", -1) < len(pool.nets):
+                        pool.note_ticks(i["opp"], i["ticks"] - i["start_tick"])
             recent.extend(i for i in infos if not i.get("mid") and not i.get("opp_delay"))
             recent = recent[-400:]
             recent_opp.extend((i["opp"], i["win"], i["ticks"] - i["start_tick"], i["opp_delay"]) for i in infos if not i.get("mid") and i.get("opp", -1) >= 0)
