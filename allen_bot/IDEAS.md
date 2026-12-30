@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-30T08:42
+Read up to: 2026-12-30T08:51
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -154,4 +154,5 @@ Read up to: 2026-12-30T08:42
 | 141 | "make them use the speedups it should always have speedups" (train-speed session) | running | D241 | ALR_1, ALR_2 change over on the way, HA_3, HA_4 after a trial, the hunters asked for; a check in xs.sh comes from the train-speed session |
 | 142 | "if we have a similar bot like PA, if it will increase WR against ian [...] take my best bot and i think train it against PA (should we also train with league?), see how it changes WR against ian?" / "do we have any bots similar to ian in playstyle of constant throwing / recalling / bodying" (AURORA session) | in | D233 | yes: 55 to 64 with PA alone, +11 to +23 with PA and PK in the pool (D206), but it costs points against Ammar and Chiraag; the data went to the AURORA session |
 | 143 | "anything else we're not representing / misrepresenting?" / "fix and merge it all. start a review loop. too many bugs" (hidden-facts session) | running | D243 | four wrong inputs found; that session repairs them behind a switch and merges; then test training with it |
-| 144 | "make a new fork session to help research how we can define playstyle similarity between bots" / "can we try the other apporaches for similary checking?" (AURORA session) | open | | the research belongs to that session's fork; test for any measure: does it rank PA near Ian without having seen the scores of row 142 |
+| 144 | "make a new fork session to help research how we can define playstyle similarity between bots" / "can we try the other apporaches for similary checking?" (AURORA session) | open | | by that session's report (not checked here) counting habits predicts best which training helps against whom: r .61 on 64 pairs of our bots, all four in the right order on Ian; next: read its `playstyle-similarity.md`, then use it to choose league members |
+| 145 | "make basically a table or checklist or something of playstyles [...] show which types of bots are covered [...] which playstyles we're missing too, and then generate those to complete the meta" / "how to fill in the gaps? manipulate rewards?" / "get this done and tested and eval'd e2e" (AURORA session) | open | | that session builds the map and trains three gap bots tonight (job gapq, 3 x 6M, after shieldq); next: its result (D242), then whether gap bots join the all-bots league |
