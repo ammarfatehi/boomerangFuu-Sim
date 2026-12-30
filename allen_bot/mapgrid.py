@@ -54,6 +54,15 @@ def _pts_in_shape(px: np.ndarray, py: np.ndarray, s: dict[str, Any]) -> np.ndarr
     return np.zeros(px.shape, dtype=bool)
 
 
+CRACK = 0.1  # units: two floor pieces that come this close to each other are one (rooms: up to .08 between its halves; one falls where 1.1 units are missing)
+
+
+def on_floor(floors: list[dict[str, Any]], x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """D242: is there floor at these points? In a crack that narrow: yes."""
+    at = lambda u, v: np.any([_pts_in_shape(x + u, y + v, s) for s in floors], 0)
+    return at(0, 0) | (at(-CRACK, 0) & at(CRACK, 0)) | (at(0, -CRACK) & at(0, CRACK))
+
+
 def _shape_aabb(s: dict[str, Any]) -> tuple[float, float, float, float]:
     t = s.get("type")
     if t == "circle":
@@ -123,7 +132,9 @@ class MapGrid:
                 if c1 > c0 and r1 > r0:
                     wall[r0:r1, c0:c1] |= _pts_in_shape(gx[r0:r1, c0:c1], gy[r0:r1, c0:c1], s)
             haz = np.zeros((H, W), bool)
-            for hz in mi.get("lethal_hazards", []):
+            if mi.get("hazard_is_no_floor"):  # D242 (maptruth.floor_infos): where one falls, also outside the border
+                haz = ~on_floor(mi["floor_shapes"], gx, gy)
+            for hz in [] if mi.get("hazard_is_no_floor") else mi.get("lethal_hazards", []):
                 s = hz.get("shape", hz)
                 x0, y0, x1, y1 = _shape_aabb(s)
                 c0, c1 = max(int((x0 - ox) / RES) - 1, 0), min(int((x1 - ox) / RES) + 2, W)

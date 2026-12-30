@@ -74,6 +74,9 @@ class SeatFlip:
     def get_shields(self):
         return self._seats(self._vec.get_shields())
 
+    def get_clocks(self):
+        return self._seats(self._vec.get_clocks())
+
     def load_state(self, e, states, src):
         """D199: a saved round only goes back into a match that is played from the same seat (midstart.py draws by seat)."""
         return self._vec.load_state(e, states, src)

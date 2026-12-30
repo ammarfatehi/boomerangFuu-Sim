@@ -2888,6 +2888,13 @@ impl VecSimCore {
         PyArray1::from_iter(py, self.slots.iter().flat_map(|s| s.world.players.iter().map(|p| p.has_powerup(PowerUpKind::Shield)))).reshape([self.slots.len(), NUM_PLAYERS])
     }
 
+    /// D242: (N, 6, 4) for the critic in training: how long until a dash and a slash are back, what is left of the stun (all in s), how long this player has been
+    /// recalling (retrieve_charge, 0 to 1.4).
+    fn get_clocks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f32>>> {
+        let all = self.slots.iter().flat_map(|s| &s.world.players).flat_map(|p| [p.dash_cd.max(0.0), p.slash_cd.max(0.0), p.stun_timer.max(0.0), p.retrieve_charge.max(0.0)]);
+        PyArray1::from_iter(py, all).reshape([self.slots.len(), NUM_PLAYERS, 4])
+    }
+
     /// D83: alternative spawn positions, `alts[arena][spawn point] = [(x, y), ...]` (arena order = the
     /// arena list passed to `new`). Each reset picks one candidate per player from the episode seed.
     /// An empty list for a spawn point keeps the exact point. Pass `[]` to turn the feature off.

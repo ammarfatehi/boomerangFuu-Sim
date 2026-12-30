@@ -635,6 +635,8 @@ def main() -> None:
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
     ap.add_argument("--shield-input", action="store_true", help="D240, with --true-inputs: who has a shield (--init: widen.py shield). Needs --shield-rounds, or it would always say no")
     ap.add_argument("--shield-rounds", type=float, default=0.0, help="D240: share of the rounds in which one of the players, drawn at random, starts with a shield")
+    ap.add_argument("--map-truth", action="store_true", help="D242, with --true-inputs: rays go on through open borders, the water rays end where the floor ends, how far it is to the edge of the zone (--init: widen.py map)")
+    ap.add_argument("--true-critic", action="store_true", help="D242: the critic gets the game's own clocks, who recalls and the right rays, the reward term for water too. Training only: the net that comes out plays as any other")
     ap.add_argument("--dash-clock", action="store_true", help="D239, with --true-inputs: the dash clocks give back what a slash cuts off a dash, as the game does (--init: widen.py clock)")
     ap.add_argument("--seat-input", action="store_true", help="D237, with --true-inputs: one input says whether the game moves us before the enemy or after him (--init: widen.py seat)")
     ap.add_argument("--input-scales", default=None, help="D152: npz of inputscale.py; every input of the first layers gets mean 0 and spread 1")
@@ -795,6 +797,8 @@ def main() -> None:
         fight_inputs=args.fight_inputs,
         seat_input=args.seat_input,
         dash_clock=args.dash_clock,
+        map_truth=args.map_truth,
+        true_critic=args.true_critic,
         shield_input=args.shield_input,
         shield_prob=args.shield_rounds,
         dash_ahead=args.dash_ahead,
@@ -877,6 +881,11 @@ def main() -> None:
     if args.seat_input and (args.no_history or not args.true_inputs):
         raise SystemExit("--seat-input needs --true-inputs and does not go with --no-history")
     arch["seat"] = args.seat_input
+    if args.init and bool(arch.get("map")) != args.map_truth:
+        raise SystemExit("--map-truth: the --init net was trained the other way (python -m allen_bot.widen OUT.pt IN.pt map)")
+    if args.map_truth and not args.true_inputs:
+        raise SystemExit("--map-truth needs --true-inputs")
+    arch["map"] = args.map_truth
     if args.init and bool(arch.get("clock")) != args.dash_clock:
         raise SystemExit("--dash-clock: the --init net was trained the other way (python -m allen_bot.widen OUT.pt IN.pt clock)")
     if args.dash_clock and not args.true_inputs:

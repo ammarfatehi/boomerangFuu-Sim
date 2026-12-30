@@ -1,0 +1,166 @@
+"""D242: where the map really ends (--map-truth) and what the critic is told (--true-critic): against brute force and the simulator's own clocks, in Rust and numpy, and the
+same in training, as a pool opponent, in the quick exam and in a match."""
+import json
+import os
+
+import numpy as np
+import pytest
+import torch
+
+os.environ.setdefault("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
+from allen_bot import features as F, maptruth as T, privileged as P
+from allen_bot.mapgrid import FAR_N, N_CH, NEAR_N, MapGrid, _pts_in_shape, on_floor
+from allen_bot.policy import AllenPolicy, arch_from_state_dict, ckpt_has_map
+
+MAPS = ("rooms", "maze", "enclosed", "square", "temple", "pinball")
+RAY_AT, MIN_WALL, MIN_WATER = 52, 89, 90
+n2, f2 = NEAR_N * NEAR_N, FAR_N * FAR_N
+HAZ = np.r_[F.GRID_START + 3 * n2:F.GRID_START + 4 * n2, F.GRID_START + N_CH * n2 + 3 * f2:F.GRID_START + N_CH * n2 + 4 * f2]
+MINE = np.r_[RAY_AT:RAY_AT + 32, MIN_WALL, MIN_WATER, T.EDGE_AT, HAZ]  # what the switch may change
+KW = dict(learner_seats=1, active_players=2, seed=3, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True, recall_feats=True, menu=True, true_inputs=True, seat_flip=.5)
+
+
+def new_sim():
+    from bfu_sim._sim_core import VecSimCore
+    if not hasattr(VecSimCore, "get_clocks"): pytest.skip("an older simulator")
+
+
+@pytest.fixture(scope="module")
+def infos():
+    from allen_bot.env import load_world
+    from training.map_info import build_map_info
+    const, jsons, _ = load_world()
+    out = {json.loads(j)["id"]: build_map_info(json.loads(j), json.loads(const)) for j in jsons}
+    return [next(v for k, v in out.items() if m in k.lower()) for m in MAPS]
+
+
+def raw_at(mi, p):
+    """An observation from p with rays as the game gives them for walls: up to the border."""
+    mid, half = np.array(mi["center"]), np.array(mi["size"]) / 2; o = np.zeros((1, F.V2_OBS_DIM), np.float32); o[0, :2] = (p - mid) / half
+    solid = mi["solid_walls"] + [x["shape"] for x in mi["breakable_props"]]; diag = 2 * np.hypot(*half); o[0, T.RAYS] = .5
+    for k, d in enumerate(np.asarray(T.RAY_DIRS)):
+        t = [(np.sign(d[i]) * half[i] - (p - mid)[i]) / d[i] for i in (0, 1) if abs(d[i]) > 1e-6]; o[0, F.V2_RAY_OFF + 2 * k] = min([x for x in t if x >= 0] + [diag]) / diag
+    return o, solid, diag
+
+
+def walk(shapes, p, d, far, s=np.arange(0, 60, .04)):
+    x, y = p[0] + s * d[0], p[1] + s * d[1]; hit = shapes(x, y)
+    return min(s[hit.argmax()], far) if hit.any() else far
+
+
+def test_the_rays_end_where_something_is(infos):
+    r = np.random.default_rng(0)
+    for m, mi in zip(MAPS, infos):
+        t = T.MapTruth([mi], 1); mid, wh = np.array(mi["center"]), np.array(mi["size"]); E, W, seen = [], [], {False: 0, True: 0}
+        while min(seen.values()) < 8:
+            p = mid + r.uniform(-.62, .62, 2) * wh; o, solid, diag = raw_at(mi, p); out = bool((np.abs(p - mid) > wh / 2).any())
+            if any(_pts_in_shape(p[:1], p[1:], q).any() for q in solid) or seen[out] >= 8: continue
+            seen[out] += 1; got = t.rays(np.zeros(1, int), o, t.walls.home[:1], np.zeros((1, t.walls.n_pr), np.float32))[0].reshape(16, 2) * diag
+            for k in range(16):
+                d = np.asarray(T.RAY_DIRS)[k]; real = walk(lambda x, y: np.any([_pts_in_shape(x, y, q) for q in solid], 0), p, d, diag)
+                border = o[0, F.V2_RAY_OFF + 2 * k] * diag
+                if real >= border - .1: E.append(abs(got[k, 0] - real))  # nearer walls are the game's own business
+                W.append(abs(got[k, 1] - walk(lambda x, y: ~on_floor(mi["floor_shapes"], x, y), p, d, diag)) if T.fixed_floor(mi) else abs(got[k, 1] - .5 * diag))
+        E, W = np.array(E), np.array(W); assert len(E) > 15 and (E > .1).mean() <= .03 and (W > .1).mean() <= .03, (m, (E > .1).mean(), (W > .1).mean())
+
+
+def test_gates_and_pots_as_they_are_now(infos):
+    mi = infos[2]; t = T.MapTruth([mi], 1); mid, wh = np.array(mi["center"]), np.array(mi["size"])  # enclosed: pots
+    a, b = np.zeros((1, t.walls.n_pr), np.float32), np.ones((1, t.walls.n_pr), np.float32); hit = 0
+    for x in mi["breakable_props"]:
+        c = np.array([x["shape"]["cx"], x["shape"]["cy"]]); o, *_ = raw_at(mi, c + [1.5, 0]); r = [t.rays(np.zeros(1, int), o, t.walls.home[:1], q)[0, 16] for q in (a, b)]; hit += r[1] > r[0] + .01
+    assert hit >= 1
+    mi = infos[1]; t = T.MapTruth([mi], 1); g = t.walls.home[0, 0]; o, _, diag = raw_at(mi, g + [0, 3.]); q = [t.rays(np.zeros(1, int), o, h[None], np.zeros((1, t.walls.n_pr), np.float32))[0, 24] * diag for h in (t.walls.home[0], t.walls.home[0] + 90)]
+    assert q[1] > q[0] + .5  # maze: a gate that has moved away no longer stands there
+
+
+def test_a_crack_in_the_floor_is_floor_and_the_drop_around_square_is_not(infos):
+    rooms, square = infos[0], infos[3]; x = np.linspace(-6, 3, 200); assert on_floor(rooms["floor_shapes"], x, .02 * np.ones(200)).all() and not on_floor(rooms["floor_shapes"], np.array([-10., 10.]), np.zeros(2)).any()
+    t = T.MapTruth([square], 1); mid, wh = np.array(square["center"]), np.array(square["size"]); diag = np.hypot(*wh)
+    for p in ((12., 5.), (16.5, 5.)):
+        o, *_ = raw_at(square, np.array(p)); r = t.rays(np.zeros(1, int), o, t.walls.home[:1], np.zeros((1, t.walls.n_pr), np.float32))[0].reshape(16, 2) * diag
+        assert abs(r[0, 1] - (15.07 - p[0])) < .1 if p[0] < 15 else (r[:, 1] == 0).all()
+    g, h = MapGrid([square]), MapGrid(T.floor_infos([square])); o = np.zeros((1, 277), np.float32); o[0, 0] = 1.; o[0, 271:275] = -1, -1, 1, 1; z = np.zeros((1, 9), np.float32)
+    a, b = (q.build(np.zeros(1, int), o, q.mw_home[:1], z, z).reshape(1, -1) for q in (g, h)); at = HAZ - F.GRID_START; rest = np.delete(np.arange(a.shape[1]), at)
+    assert np.array_equal(a[:, rest], b[:, rest]) and b[0, at[:n2]].reshape(NEAR_N, NEAR_N)[:, 9:].min() == 1 and a[0, at[:n2]].reshape(NEAR_N, NEAR_N)[:, 9:].mean() < .3  # to the right of the edge
+
+
+def test_how_far_to_the_edge_of_the_zone():
+    o = np.zeros((3, F.V2_OBS_DIM), np.float32); o[:, :2] = [[0, 0], [.9, .5], [-1.2, 0]]; side = np.tile(np.array([-1, -1, 1, 1] + [0] * 7, np.float32), (3, 1)); side[1, :4] = -.5, -.5, .8, .8
+    f = T.put_edge(np.full((3, F.TOTAL_FEAT_DIM), 7., np.float32), o, side, np.tile(np.array([[30., 20.]], np.float32), (3, 1)))
+    assert np.allclose(f[:, T.EDGE_AT], [10 * .05, -1.5 * .05, -3 * .05]) and (np.delete(f, T.EDGE_AT, 1) == 7).all()
+    fe = F.FeatureExtractor(1, oob=True, fix=True); names = np.zeros((1, F.V2_OBS_DIM), np.float32); names[0, F.V2_WORLD_OFF] = 1  # the place is the right one: nothing else reads the zone's radius there
+    a = fe.transform(names, np.array([[30., 20.]], np.float32), oob_side=side[:1]); assert abs(a[0, T.EDGE_AT] - (np.hypot(15, 10) + 1) * .05) < 1e-5
+
+
+def pool_env(fast_monkey, on, n=12, nets=(), **kw):
+    from allen_bot.env import AllenVecEnv
+    from allen_bot.snapshot import SnapshotPool
+    for k in ("ALLEN_FAST_INPUTS", "ALLEN_FAST_TICK", "ALLEN_FAST_PATH"): fast_monkey.setenv(k, "1" if on else "0")
+    e = AllenVecEnv(num_envs=n, **{**KW, **kw}); torch.manual_seed(5)
+    if nets:
+        e.pool, e.snapshot_prob = SnapshotPool(None, "cpu", seed=1), 1.
+        for p in nets: e.pool.add_net(p)
+        for i in range(n): e._draw_opponents(i)
+        e._refresh_features(np.ones(e.num_agents, bool))
+    return e
+
+
+def test_training_and_the_pool_in_rust_and_numpy(monkeypatch):
+    new_sim(); torch.manual_seed(1); probe = pool_env(monkeypatch, True); arch = dict(obs_dim=probe.obs_dim, menu=True, rel=True, true=True, lstm=16)
+    told, plain = AllenPolicy(map=True, **arch), AllenPolicy(**arch); sd = told.state_dict(); assert ckpt_has_map(sd) and arch_from_state_dict(sd)["map"] and not ckpt_has_map(plain.state_dict())
+    envs = [pool_env(monkeypatch, True, nets=(told, plain), map_truth=True), pool_env(monkeypatch, False, nets=(told, plain), map_truth=True), pool_env(monkeypatch, True, nets=(told, plain))]
+    assert envs[0].fast_tick is not None and envs[1].fast_tick is None
+    heard = {}
+    for j, e in enumerate(envs):
+        ask = e.pool._ask
+        def listen(env, ask=ask, j=j): q = ask(env); heard[j] = (q["feat"].copy(), env.is_snap[:, 1] & env.seat_alive[:, 1], env.snap_idx[:, 1].copy()); return q
+        e.pool._ask = listen
+    r = np.random.default_rng(0); keep = np.delete(np.arange(probe.obs_dim), MINE); moved = np.zeros(4, int); pool = 0
+    for t in range(260):
+        o = [e.learner_obs().copy() for e in envs]; np.testing.assert_array_equal(o[0], o[1]); np.testing.assert_array_equal(o[0][:, keep], o[2][:, keep])
+        live = envs[0].alive[:, 0]; rays, game = envs[0].seen_rays(), envs[0].obs[:, 1, T.RAYS].copy(); np.testing.assert_array_equal(o[0][live, RAY_AT:RAY_AT + 32], rays[live, 0])
+        for j, c in enumerate((np.r_[RAY_AT:RAY_AT + 32:2], np.r_[RAY_AT + 1:RAY_AT + 32:2], [T.EDGE_AT], HAZ)): moved[j] += (o[0][:, c] != o[2][:, c]).any(1).sum()
+        d = np.where(r.random(12) < .7, r.integers(0, 53, 12), 1); x = np.stack([d] + [np.zeros(12, np.int64)] * 3, -1)
+        for e in envs: torch.manual_seed(t); e.step(x); e.pop_infos()
+        (a, on, who), (b, *_), (c, *_) = heard[0], heard[1], heard[2]; np.testing.assert_array_equal(a[on], b[on]); np.testing.assert_array_equal(a[on][:, keep], c[on][:, keep])
+        np.testing.assert_array_equal(a[on & (who == 1)], c[on & (who == 1)])  # a net without the switch sees what it saw in its training, whoever learns here
+        q = on & (who == 0); np.testing.assert_array_equal(a[q, RAY_AT:RAY_AT + 32], rays[q, 1]); np.testing.assert_array_equal(a[q], c[q]); pool += (a[q, RAY_AT:RAY_AT + 32] != game[q]).any(1).sum()
+    assert moved.min() > 50 and pool > 200, (moved, pool)
+
+
+def test_the_critic_is_told_the_truth(monkeypatch):
+    new_sim(); torch.manual_seed(1); probe = pool_env(monkeypatch, True); arch = dict(obs_dim=probe.obs_dim, menu=True, rel=True, true=True, lstm=16); net = AllenPolicy(**arch)
+    envs = [pool_env(monkeypatch, True, nets=(net,), true_critic=True), pool_env(monkeypatch, False, nets=(net,), true_critic=True), pool_env(monkeypatch, True, nets=(net,))]
+    r = np.random.default_rng(1); his = P.PRIV_OPP_START + 6; timers = np.r_[:7, his:his + 7]; rays = np.r_[his + 7:his + 13]; reward = 31; ret = 32
+    discs = np.r_[P.PRIV_DISC_START + 7:P.PRIV_DISC_END:8]; keep = np.delete(np.arange(P.PRIV_TOTAL_DIM), np.r_[timers, rays, reward, ret, discs]); off = np.zeros(4); looks = 0; pay = [0., 0.]
+    for t in range(400):
+        q = [e.privileged_obs().copy() for e in envs]; np.testing.assert_array_equal(q[0], q[1]); np.testing.assert_array_equal(q[0][:, keep], q[2][:, keep])
+        c, up, foe = envs[0].vec.get_clocks(), envs[0].alive[:, 0], envs[0].alive[:, 0] & (envs[0].obs[:, 0, F.V2_ENEMY_OFF + 4] > .5)
+        for ok, at, s in ((up, 0, 0), (foe, his, 1)):
+            np.testing.assert_allclose(q[0][ok][:, [at, at + 1, at + 4, at + 5]], c[ok, s][:, [0, 1, 3, 2]] / [P.DASH_CD_S, P.SLASH_CD_S, 1, 1], atol=1e-6)
+            off += (np.abs(q[2][ok][:, [at, at + 1, at + 5]] - q[0][ok][:, [at, at + 1, at + 5]]) > .1).sum(0).tolist() + [(c[ok, s, 3] > 0).sum()]
+        looks += up.sum() + foe.sum(); d = r.integers(0, 53, 12); x = np.stack([np.where(r.random(12) < .7, d, 1)] + [np.zeros(12, np.int64)] * 3, -1); R = []
+        for e in envs: torch.manual_seed(t); R.append(e.step(x)[1]); e.pop_infos()
+        np.testing.assert_array_equal(R[0], R[1]); pay[0] += np.abs(R[0] - R[2]).sum(); np.testing.assert_array_equal(envs[0].learner_obs(), envs[2].learner_obs())  # the actor's inputs stay
+    print("told otherwise before, of", looks, "looks (dash, slash, stun, recalls):", off, "reward", pay[0]); assert off[:3].min() > 5 and off[3] > 20 and pay[0] > 0
+
+
+def test_the_quick_exam_and_a_match_see_the_same(tmp_path):
+    from allen_bot import field_eval, quickexam as Q, submission_v2 as S
+    from allen_bot.test_quickexam import FULL, RECIPE
+    from bfu_sim.scoring import DeathMatchScore
+    from tournament.backends import SimBackend
+    who = {}
+    for name, seed, kw in (("a", 1, dict(map=True)), ("b", 2, dict(map=True, clock=True)), ("blind", 1, {})):
+        torch.manual_seed(seed); p = AllenPolicy(obs_dim=FULL, **{**RECIPE, **kw}).eval()
+        with torch.no_grad():
+            torch.nn.init.normal_(p.actor_enc.core.out.weight, std=.1); p.actor_enc.self_enc[0].weight[:, np.r_[RAY_AT:RAY_AT + 32, T.EDGE_AT]].normal_(std=1.)
+            for h in p.actor_heads: h.weight.normal_(std=.3)
+        torch.save(p.state_dict(), tmp_path / f"{name}.pt"); S.export(str(tmp_path / f"{name}.pt"), str(tmp_path / f"{name}.npz")); who[name] = ("net", str(tmp_path / f"{name}.npz"), False)
+    be = SimBackend(record_replays=False); bots = {(s, x): field_eval._make(who[x][1], 0, False) for s in (0, 1) for x in who}
+    jobs = [("a", "b", k, 4000 + 7 * k) for k in (0, 3, 6, 9)] + [("blind", "b", k, 4000 + 7 * k) for k in (0, 6)]; it = iter(jobs); new = {j: (w, t) for j, w, _, t in Q.Table(who, 6, False, None).play(lambda: next(it, None))}
+    for a, b, k, seed in jobs:
+        pair = [bots[0, a], bots[1, b]]; pair[0].seed, pair[1].seed = seed, seed + 101; r = be.play_round(pair if k % 2 == 0 else pair[::-1], Q.MAPS[(k // 2) % 6], seed, scorer=DeathMatchScore(2, 1000))
+        assert new[a, b, k, seed] == (r.winner_seat, r.ticks), (a, b, k)
+    assert any(new["a", "b", k, 4000 + 7 * k] != new["blind", "b", k, 4000 + 7 * k] for k in (0, 6))

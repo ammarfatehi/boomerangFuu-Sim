@@ -127,6 +127,13 @@ class PrivilegedTracker:
         self.throws[m] = 0.0
         self.all_alive[m] = True
 
+    def see(self, clocks: np.ndarray) -> None:
+        """D242 (--true-critic), before the features are built: the game's own clocks, from VecSimCore.get_clocks (N, 6, 4), in place of what on_tick counted. A slash out of
+        a dash gives the rest of the dash back, a parry, a clash and a caught disc set the slash clock: on_tick knows none of that (1 to 2% of the moments wrong).
+        The stun input says what is left of it, and the one that repeated the dash (as "can't be hit") how long the player has been recalling."""
+        self.dash_cd[:], self.slash_cd[:], self.stun_elap[:] = clocks[:, :, 0], clocks[:, :, 1], clocks[:, :, 2]
+        self.invuln_rem[:] = clocks[:, :, 3] * np.float32(DASH_DUR_S)
+
     def on_tick(
         self,
         obs_next: np.ndarray,
@@ -201,6 +208,7 @@ class PrivilegedTracker:
         shaping_scale: float,
         cur_potential: np.ndarray,
         ep_ret: np.ndarray,
+        slow_kills: bool = False,  # D242: a disc that is not dropped kills at any speed
     ) -> np.ndarray:
         """Build (N * L, PRIV_TOTAL_DIM) float32 privileged critic vector aligned to obs v2 slots.
 
@@ -369,7 +377,7 @@ class PrivilegedTracker:
         d_vel = disc_raw[:, :, :, 2:4] * B_VEL  # (N, L, 12, 2)
         d_spd_sq = d_vel[:, :, :, 0] ** 2 + d_vel[:, :, :, 1] ** 2
         d_dropped = disc_raw[:, :, :, 10] > 0.5
-        d_lethal = disc_present & ~d_dropped & (d_spd_sq > (LETHAL_SPEED * LETHAL_SPEED))
+        d_lethal = disc_present & ~d_dropped & (d_spd_sq > (0.0 if slow_kills else LETHAL_SPEED * LETHAL_SPEED))
 
         min_dist_other_norm = np.zeros((N, L, N_DISC), dtype=np.float32)
         max_danger_other = np.zeros((N, L, N_DISC), dtype=np.float32)

@@ -44,7 +44,7 @@ class FastTick:
     def __init__(self, env, sim) -> None:
         from bfu_sim._sim_core import AllenTick
         c = np.ascontiguousarray
-        self.sim, self.vec, self.of, self.cfg = sim, env.vec, env.cfg, dict(vars(env.cfg), vuln_death=env.vuln_death)
+        self.sim, self.vec, self.of, self.cfg = sim, env.vec, env.cfg, dict(vars(env.cfg), vuln_death=env.vuln_death, slow_kills=float(env.true_critic))
         self.core = AllenTick(env.L, env.active_players, env.seat_flip.tolist(), self.cfg, c(env.arena_wh, np.float32), c(env.priv.arena_meta, np.float32),
                               env.aimbot_skills.tolist(), c(RAY_DIRS, np.float64))
         self.all = np.ones((env.N, 6), bool)
@@ -70,7 +70,7 @@ class FastTick:
         return self.core.potential(obs, np.ascontiguousarray(wh, np.float32))
 
     def critic(self, env) -> np.ndarray:
-        return self.core.critic(vars(env), vars(env.priv), env.get_arena_indices(), float(env.shaping_scale))
+        return self.core.critic(dict(vars(env), obs=env.true_obs()) if env.true_critic else vars(env), vars(env.priv), env.get_arena_indices(), float(env.shaping_scale))
 
     def aimbot(self, bot, env, wh, on, acts) -> None:
         """bot.act for the seats `on` (N, 6), with bot's own dice in the same order."""

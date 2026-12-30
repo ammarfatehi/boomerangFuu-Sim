@@ -3,6 +3,7 @@ is the critic told the truth, how far is the edge of the zone, and the wall rays
   python -m allen_bot.probes.lies play OUT.json SECONDS SEED NET FOE [FOE ...]   real rounds; at one decision in six every kind of move is tried in a copy of the game (ALLEN_SD=3: sudden death from 3 s)
   python -m allen_bot.probes.lies rays                                           the 16 wall rays against the shapes of the map
   python -m allen_bot.probes.lies fight OUT.json SECONDS SEED                    what two moves the menu does not have are worth: a charge held through a stun, a throw out of a dash
+  python -m allen_bot.probes.lies recalls SECONDS SEED NET FOE [FOE ...]         when "he recalls" is wrong
   python -m allen_bot.probes.lies border [ROUNDS.pkl ...]                        can he walk out where the rays say wall?
   python -m allen_bot.probes.lies deaths ROUNDS.pkl [...]                        my deaths in rounds recorded by hidden.py: outside the zone, falling, in sudden death
   python -m allen_bot.probes.lies show OUT.json [OUT.json ...]"""
@@ -193,6 +194,42 @@ def border(files=()):
     for m, k in K.items(): print(f"{m:9s} {k[0]:6d} moments: a wall ray under 5 long ends at an open border {100 * k[1] / k[0]:5.1f}%, I am outside {100 * k[3] / k[0]:4.1f}%")
 
 
+def recalls(secs, seed, net, foes):
+    """When is "he recalls" wrong? Every decision of real rounds: what we say, the truth, how long he has been at it, and his state"""
+    import bfu_sim._sim_core as core
+    from allen_bot import quickexam as Q
+    tmp = tempfile.mkdtemp(); name = lambda x: os.path.splitext(os.path.basename(x))[0]; side = lambda x: ("net", Q.as_npz(x, tmp), False) if x.endswith((".pt", ".npz")) else ("bot", x)
+    who = {"me": side(net), **{name(f): side(f) for f in foes}}; foes = [name(f) for f in foes]; Q.CAP = 1500; jobs = [("me", f, k, 8800000 + 7 * k + 100000 * seed) for k in range(500) for f in foes]
+    T = Q.Table(who, 8); T.warm(jobs); todo = iter(jobs); live, t0, real, begin, decide, logits, new = {}, time.time(), core.exam_step, T._start, Q.Seats.decide, Q.Net.logits, {}; R = []
+
+    def start(i, job): s = begin(i, job); live[i] = dict(foe=job[1], me=job[2] % 2, row=s.rows[job[2] % 2], t=0, since=0, gone=99, id=(job[1], job[2])); return s
+    def logits_(self, f, state):
+        if self is T.nets["me"]: new["f"] = f.copy()
+        return logits(self, f, state)
+    def decide_(self, r, *a, **k): decide(self, r, *a, **k); mine = [i for i in r if self.net[i] is T.nets["me"]]; new["rows"] = dict(zip(mine, new["f"])) if mine else {}
+    def step(sims, busy, act):
+        rows = new.pop("rows", {})
+        for sim, i in zip(sims, busy):
+            r = live[i]; f = rows.get(r["row"]); h, m = sim.get_player_state(1 - r["me"]), sim.get_player_state(r["me"]); on = h["retrieve_charge"] > 0
+            r["since"], r["gone"] = (r["since"] + 1, 0) if on else (0, r["gone"] + 1)
+            if f is None or not (h["alive"] and m["alive"]): continue
+            state = "dashing" if h["dashing"] else "stunned" if h["stun_timer"] > 0 else "in a swing" if h["slashing"] or h["is_disarming"] else "falling" if h["is_falling"] else "armed" if h["boomerangs_held"] else "free"
+            out = [d for k in range(12) if (d := sim.get_boomerang_state(k))["active"] and d["owner_id"] == 1 - r["me"]] if r["foe"] else []
+            R.append((r["foe"], bool(on), bool(f[2522 + 5] > .5), float(f[2522 + 6]), float(h["retrieve_charge"]), r["since"], min(r["gone"], 99), state, len(out), out[0]["state"] if out else "-", bool(act[i][1 - r["me"], 2] > .5), float(np.hypot(h["vx"], h["vy"]))))
+        x = real(sims, busy, act)
+        for i in busy: live[i]["t"] += 1
+        return x
+    T._start, core.exam_step, Q.Seats.decide, Q.Net.logits = start, step, decide_, logits_; n = 0
+    for _ in T.play(lambda: next(todo, None) if time.time() - t0 < secs else None): n += 1
+    print(n, "rounds,", len(R), "decisions; he recalls", f"{100 * np.mean([r[1] for r in R]):.1f}%")
+    for f in foes:
+        x = [r for r in R if r[0] == f]; print(f"{f:10s} {len(x):6d}  recalls {100 * np.mean([r[1] for r in x]):5.1f}%  missed {100 * np.mean([r[1] and not r[2] for r in x]):5.2f}%  false alarm {100 * np.mean([r[2] and not r[1] for r in x]):5.2f}%")
+    for title, pick in (("MISSED", lambda r: r[1] and not r[2]), ("FALSE ALARM", lambda r: r[2] and not r[1])):
+        x = [r for r in R if pick(r)]; C = defaultdict(int); print(f"{title}: {len(x)} = {100 * len(x) / len(R):.2f}% of the decisions")
+        for r in x: age = r[5] if r[1] else r[6]; C[("at it for" if r[1] else "stopped") + " " + next(q for u, q in ((6, "1-6 ticks"), (14, "7-14"), (24, "15-24"), (60, "25-60"), (98, "61-98"), (9e9, "99+ / never")) if age <= u), r[7], "disc " + str(r[9]), "button down" if r[10] else "button up"] += 1
+        for k, v in sorted(C.items(), key=lambda q: -q[1])[:14]: print(f"   {100 * v / len(x):5.1f}%  " + ", ".join(k))
+
+
 def deaths(files):
     """My deaths in recorded rounds (hidden.py rec): how many outside the zone, in water, in sudden death"""
     import pickle
@@ -247,6 +284,7 @@ if __name__ == "__main__":
     if w == "play": play(sys.argv[2], float(sys.argv[3]), int(sys.argv[4]), sys.argv[5], sys.argv[6:])
     elif w == "rays": rays()
     elif w == "fight": fight(sys.argv[2], float(sys.argv[3]), int(sys.argv[4]))
+    elif w == "recalls": recalls(float(sys.argv[2]), int(sys.argv[3]), sys.argv[4], sys.argv[5:])
     elif w == "deaths": deaths(sys.argv[2:])
     elif w == "border": border(sys.argv[2:])
     elif w == "fights": show_fights(sys.argv[2:])

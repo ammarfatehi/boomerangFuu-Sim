@@ -18,6 +18,7 @@ import torch
 from allen_bot import fastinputs
 from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor, put_seat, put_shield
+from allen_bot.maptruth import RAYS, put_edge
 from allen_bot.memory import split_memory
 from allen_bot.menu import decode as decode_menu, holding
 from allen_bot.recall import REC_W, RecallTracker, split_rec
@@ -322,8 +323,10 @@ class SnapshotPool:
             oob_side=env.oob_side[:, L:L + K].reshape(N * K, -1),
         )
         own = feat.shape[1]  # the part the two kinds of inputs differ in; the pictures and the route after it are the same
+        told = np.array([bool((getattr(n, "arch", None) or {}).get("map")) for n in self.nets])  # D242
+        told = tru.reshape(-1) & told[np.clip(env.snap_idx[:, L:L + K], 0, len(self.nets) - 1)].reshape(-1)
         if getattr(env, "mapgrid", None) is not None:  # D51
-            feat = np.concatenate([feat, env.grid_for(L, L + K, snap.reshape(-1))], -1)
+            feat = np.concatenate([feat, env.grid_for(L, L + K, snap.reshape(-1), *([told] if told.any() else []))], -1)
         if getattr(env, "zonenav", None) is not None and getattr(env, "path_feats", False):  # D58
             feat = np.concatenate([feat, env.path_for(L, L + K, snap.reshape(-1))[0]], -1)
         base = feat.shape[1]
@@ -334,7 +337,7 @@ class SnapshotPool:
             self.held[reset.reshape(-1)] = False
             feat = np.concatenate([feat, self.rec.update(raw, self.held, env.arena_wh[ai], snap.reshape(-1))], -1)
         if is_true.any():
-            self._true_inputs(env, feat, own, base, raw, ai, tru.reshape(-1), reset.reshape(-1), L, K)
+            self._true_inputs(env, feat, own, base, raw, ai, tru.reshape(-1), reset.reshape(-1), L, K, told)
         rows = np.nonzero(snap.reshape(-1))[0]
         return dict(feat=feat, base=base, raw=raw, ai=ai, reset=reset, styled=styled, rows=rows, idx=env.snap_idx[:, L:L + K].reshape(-1)[rows])
 
@@ -419,7 +422,7 @@ class SnapshotPool:
         out[:, :, L:L + K] = sub.reshape(-1, N, K, 5)
         return out
 
-    def _true_inputs(self, env, feat, own, base, raw, ai, tru, reset, L, K) -> None:
+    def _true_inputs(self, env, feat, own, base, raw, ai, tru, reset, L, K, mapped=None) -> None:
         """D156: overwrite the rows of opponents trained with --true-inputs, the way AllenVecEnv._refresh_features makes them."""
         M = len(raw)
         if self.fe_t is None or self.fe_t.M != M:
@@ -433,9 +436,15 @@ class SnapshotPool:
         mw, _, pb = (np.repeat(np.asarray(x), K, axis=0) for x in env.vec.get_map_dynamic())
         self.rec_t.reset(reset)
         at = np.clip(env.snap_idx[:, L:L + K], 0, len(self.nets) - 1).reshape(-1)  # which net sits there
+        q = np.nonzero(mapped)[0] if mapped is not None else ()  # D242
+        if len(q):
+            raw = raw.copy()
+            raw[q, RAYS] = env.seen_rays()[:, L:L + K].reshape(M, -1)[q]
         f = self.fe_t.transform(raw, env.arena_wh[ai], alive_mask=tru, reset_mask=reset, arena_walls=self.live_map.sync(ai, mw, pb),
                                 arena_indices=np.arange(M), arena_centers=env.arena_centers[ai], oob_side=env.oob_side[:, L:L + K].reshape(M, -1),
                                 recall=self.rec_t, held=self.held, dash_clock=tru & np.array([bool((getattr(n, "arch", None) or {}).get("clock")) for n in self.nets])[at])
+        if len(q):
+            f[q] = put_edge(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], env.arena_wh[ai[q]])
         told = np.array([bool((getattr(n, "arch", None) or {}).get("seat")) for n in self.nets])  # D237
         if told.any():
             q = np.nonzero(tru & told[at])[0]

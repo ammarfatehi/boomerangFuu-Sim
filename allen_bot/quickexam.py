@@ -72,7 +72,8 @@ class World:
     @functools.cache
     def maps(self):
         from allen_bot.mapgrid import MapGrid
-        return MapGrid(self.info)
+        from allen_bot.maptruth import floor_infos
+        return MapGrid([*self.info, *floor_infos(self.info)])  # as in training: map a + 6 = map a with the hazards of map_truth
 
     @functools.cache
     def routes(self):
@@ -143,6 +144,7 @@ class Seats:
         self.fe, self.rec = FeatureExtractor(num_agents=n, frame_skip=2, oob=True, fix=True, **flags), RecallTracker(n, 2 / 60.0)
         self.live, self.fast = attach(LiveMap(world.info, n)), world.routes()
         fastinputs.attach(self.fe, self.rec, self.live)
+        self.truth = None  # maptruth.py, when a net asks
         self.net: list[Net | None] = [None] * n
         self.state: list = [None] * n  # what the net of this seat remembers
         self.held, self.greedy, self.fresh = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, bool)
@@ -176,17 +178,25 @@ class Seats:
         if self.fresh.any():
             self.rec.reset(self.fresh)
         a = full(ai)
+        mapped = np.array(["actor_enc.map_truth" in self.net[i].b.w for i in r])  # D242
+        if mapped.any():
+            from allen_bot.maptruth import RAYS, MapTruth, put_edge
+            self.truth = self.truth or MapTruth(W.info, n, fast=True)
+            seen = seen.copy()
+            seen[mapped, RAYS] = self.truth.rays(a, full(seen), full(mw), full(pb), full(mapped))[r[mapped]]
         feat = self.fe.transform(np.clip(np.nan_to_num(full(seen), nan=0.0, posinf=10.0, neginf=-10.0), -10.0, 10.0), W.wh[a], alive_mask=on, reset_mask=self.fresh,
                                  arena_walls=self.live.sync(a, full(mw), full(pb)), arena_indices=np.arange(n), arena_centers=W.mid[a],
                                  oob_side=full(oob_side_277(raw)), recall=self.rec, held=self.held,
                                  dash_clock=full(np.array(["actor_enc.dash_clock" in self.net[i].b.w for i in r])))
+        if mapped.any():
+            feat[r[mapped]] = put_edge(feat[r[mapped]], seen[mapped], oob_side_277(raw)[mapped], W.wh[ai[mapped]])
         self.fresh, told = np.zeros(n, bool), np.array(["actor_enc.seat_input" in self.net[i].b.w for i in r])
         if told.any():
             feat[r[told]] = put_seat(feat[r[told]], seen[told])
         told = np.array(["actor_enc.shield_input" in self.net[i].b.w for i in r])
         if told.any():
             feat[r[told]] = put_shield(feat[r[told]], seen[told], np.zeros((int(told.sum()), 6), bool) if shields is None else shields[told])
-        f = np.concatenate([feat[r], self.fast.grid(ai, raw, mw, sw, pb), self.fast.route(ai, raw, pb=pb, mw=mw)[0], self.fe.rec_out[r]], -1)
+        f = np.concatenate([feat[r], self.fast.grid(ai + len(W.info) * mapped, raw, mw, sw, pb), self.fast.route(ai, raw, pb=pb, mw=mw)[0], self.fe.rec_out[r]], -1)
         z, charging, groups = np.empty((len(r), 53), F32), holding(f)[0], {}
         for j, i in enumerate(r):
             groups.setdefault(id(self.net[i]), []).append(j)

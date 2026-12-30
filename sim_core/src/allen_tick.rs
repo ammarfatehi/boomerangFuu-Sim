@@ -112,6 +112,7 @@ struct Cfg {
     w_hazard: f32,
     w_zone: f32,
     w_aim: f32,
+    slow_kills: bool,
 }
 
 #[pyclass]
@@ -230,6 +231,7 @@ impl AllenTick {
                 win: g("win")?, kill: f("kill")?, death: f("death")?, unarmed_death: f("unarmed_death")?, parry: g("parry")?, throw_cost: f("throw_cost")?,
                 bad_death: f("bad_death")?, opp_kill: f("opp_kill")?, vuln_death: g("vuln_death")?, w_danger: f("w_danger")?, w_armed: f("w_armed")?,
                 w_hazard: f("w_hazard")?, w_zone: f("w_zone")?, w_aim: f("w_aim")?,
+                slow_kills: cfg.get_item("slow_kills")?.map_or(Ok(0.0), |x| x.extract::<f64>())? > 0.0,
             },
             wh: arena_wh.as_slice()?.chunks_exact(2).map(|x| [x[0], x[1]]).collect(), meta: meta.as_slice()?.to_vec(), skill, dirs: dirs.as_slice()?.to_vec(),
         })
@@ -500,7 +502,7 @@ impl AllenTick {
                     let to = |s: usize| sub([mine[0] + rel[0], mine[1] + rel[1]], at(s));
                     let mut near = f32::INFINITY;
                     let sq = v[0] * v[0] + v[1] * v[1];
-                    let lethal = d[10] <= 0.5 && sq > (5.6961 * 5.6961f64) as f32;
+                    let lethal = d[10] <= 0.5 && sq > if self.cfg.slow_kills { 0.0 } else { (5.6961 * 5.6961f64) as f32 };
                     let mut danger = 0f32;
                     for s in (0..SEATS).filter(|s| up[*s] && *s != me && *s as i64 != own) {
                         let r = to(s);

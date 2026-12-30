@@ -197,6 +197,7 @@ class AllenBotV2:
         self._zonenav = None
         self._zone_cache: dict = {}
         self._mapgrid = None
+        self._truth, self._truth_cache = None, {}  # D242: where the map really ends
         self._live, self._live_cache = None, {}  # D148: gates, pots, portals and floor as they are now
         self._grid_cache: dict = {}
         self._map_state = None
@@ -241,7 +242,8 @@ class AllenBotV2:
             if key is not None and key in self._grid_cache:
                 self._mapgrid = self._grid_cache[key]
             else:
-                self._mapgrid = MapGrid([map_info])
+                from allen_bot.maptruth import floor_infos
+                self._mapgrid = MapGrid(floor_infos([map_info]) if "actor_enc.map_truth" in self.w else [map_info])
                 if key is not None:
                     self._grid_cache[key] = self._mapgrid
         if self.path:
@@ -265,6 +267,12 @@ class AllenBotV2:
             self._live = self._live_cache.get(key) or LiveMap([map_info], 1)
             if key is not None:
                 self._live_cache[key] = self._live
+        self._truth = None
+        if "actor_enc.map_truth" in self.w:  # D242
+            from allen_bot.maptruth import MapTruth
+            self._truth = self._truth_cache.get(aid) or MapTruth([map_info], 1)
+            if isinstance(aid, str):
+                self._truth_cache[aid] = self._truth
         self._map_state = None
         # Ensure fresh frame stack & tracked timers for the new round
         self.fe.reset_all()
@@ -475,6 +483,8 @@ class AllenBotV2:
         if self._live is not None and self._mapgrid is not None:
             mw, _, pb = self._mapgrid.dyn_from_map_state(0, self._map_state)
             walls = self._live.sync(np.zeros(1, np.int64), mw[None], pb[None])
+            if self._truth is not None:
+                obs = self._truth.repair(np.zeros(1, np.int64), obs[None], mw[None], pb[None])[0]
         held = np.array([self._held]) if self.menu else self.last[2:3] > 0.5
         feat = self.fe.transform(
             obs[None, :],
@@ -486,6 +496,9 @@ class AllenBotV2:
             held=held,
             dash_clock=np.ones(1, bool) if "actor_enc.dash_clock" in self.w else None,
         )
+        if self._truth is not None:
+            from allen_bot.maptruth import put_edge
+            put_edge(feat, obs[None, :], side, self._arena_wh)
         if "actor_enc.shield_input" in self.w:
             put_shield(feat, obs[None, :], shields_of(self._map_state))
         feat = (put_seat(feat, obs[None, :]) if "actor_enc.seat_input" in self.w else feat)[0]
