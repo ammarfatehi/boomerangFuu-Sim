@@ -2888,8 +2888,8 @@ impl VecSimCore {
         PyArray1::from_iter(py, self.slots.iter().flat_map(|s| s.world.players.iter().map(|p| p.has_powerup(PowerUpKind::Shield)))).reshape([self.slots.len(), NUM_PLAYERS])
     }
 
-    /// D243: (N, 6, 4) for the critic in training: how long until a dash and a slash are back, what is left of the stun (all in s), how long this player has been
-    /// recalling (retrieve_charge, 0 to 1.4).
+    /// D243: (N, 6, 6) for the critic in training: how long until a dash and a slash are back, what is left of the stun (all in s), how long this player has been
+    /// recalling (retrieve_charge, 0 to 1.4), what is left of a dash and of a swing (s).
     fn get_clocks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f32>>> {
         let all = self.slots.iter().flat_map(|s| s.world.players.iter().map(move |p| (p, s.world.constants.slash.active_s, s.world.dt))).flat_map(|(p, active, dt)| {
             let dash = if p.dashing { p.dash_total_duration - p.dash_timer } else { 0.0 };

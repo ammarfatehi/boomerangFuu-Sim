@@ -278,7 +278,7 @@ impl AllenTick {
                 was_vuln[s] = p.slash_cd.r(e)[s] > 0.0 || p.dash_cd.r(e)[s] > 0.0;
                 was_oob[s] = side[s * SIDE + 5] > 0.5;
             }
-            let was_sd = side[4] > 0.5;
+            let was_sd = (0..SEATS).any(|s| side[s * SIDE + 4] > 0.5); // as any living player sees it
             // the simulator
             let slot = &mut sim.slots[e];
             let (mut act, mut want) = ([0f32; SEATS * ACTION_DIM], 0u8);

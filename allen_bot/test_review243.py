@@ -81,11 +81,11 @@ def test_a_lever_that_was_hit_is_done_without_the_pay():
     """A match never calls pay(): the place must be given up in refresh()."""
     from allen_bot import goals as G
     infos = _infos(); a = next(i for i, m in enumerate(infos) if m.get("switches")); g = G.Goals([infos[a]], 1); wh, mid = np.array([infos[a]["size"]], np.float32), np.array([infos[a]["center"]], np.float32)
-    x, side, n = np.zeros((1, 800), np.float32), np.array([[-1, -1, 1, 1, 0, 0]], np.float32), len(infos[a]["switches"])
+    x, side, n = np.zeros((1, 800), np.float32), np.array([[-1, -1, 1, 1, 0, 0]], np.float32), len(infos[a]["switches"]); s = infos[a]["switches"][0]; x[0, :2] = (np.array([s["x"], s["y"]]) - mid[0]) / wh[0] * 2  # he stands at it
     from allen_bot.mapgrid import MapGrid
     home = MapGrid(infos).dyn_from_map_state(a, None)[0][None]; dyn = lambda cd: (home, np.full((1, n), cd, np.float32), np.zeros((1, max(1, len(infos[a].get("props", [])))), np.float32))
     g.refresh(np.zeros(1, int), x, wh, mid, side, dyn(0.), np.ones(1, bool)); assert g.ok[0, G.LEVER]; g.choose(np.array([G.LEVER]))
-    g.refresh(np.zeros(1, int), x, wh, mid, side, dyn(0.)); assert g.seen[0] == G.LEVER; g.choose(np.array([G.LEVER])); g.refresh(np.zeros(1, int), x, wh, mid, side, dyn(1.)); assert g.goal[0] == -1 and g.ask[0]
+    g.refresh(np.zeros(1, int), x, wh, mid, side, dyn(0.)); assert g.seen[0] == G.LEVER == g.goal[0] and g.lever[0, G.LEVER] >= 0; g.choose(np.array([G.LEVER])); g.refresh(np.zeros(1, int), x, wh, mid, side, dyn(1.)); assert g.goal[0] == -1 and g.ask[0]
 
 
 def test_it_makes_no_difference_which_number_the_enemy_has():
@@ -157,8 +157,9 @@ def test_sudden_death_is_reported_whoever_died_first():
     from allen_bot.env import AllenVecEnv
     for fast in ("1", "0"):
         os.environ["ALLEN_FAST_TICK"] = fast
-        try: e = AllenVecEnv(num_envs=48, learner_seats=1, active_players=4, seed=4, obs_version=2, opp_mix=(1, 0, 0), sd_curriculum=(1., 3., 3.)); r = np.random.default_rng(1); early = late = 0
+        try: e = AllenVecEnv(num_envs=48, learner_seats=1, active_players=4, seed=4, obs_version=2, oob_feats=True, path_feats=True, grid_feats=True, opp_mix=(1, 0, 0), sd_curriculum=(1., 3., 3.)); r = np.random.default_rng(1); early = late = 0
         finally: os.environ.pop("ALLEN_FAST_TICK")
+        assert (e.fast_tick is not None) == (fast == "1")
         for t in range(700):
             e.step(np.stack([r.integers(0, 17, 48), r.integers(0, 2, 48), r.random(48) < .1, r.random(48) < .2], -1).astype(np.int64))
             for i in e.pop_infos():

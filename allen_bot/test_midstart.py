@@ -293,7 +293,7 @@ def _until_restored(env, look, steps=900, need=8):
 
 def test_what_the_extra_pay_remembers_comes_back_too():
     """--bias looks back (how long ago his last swing was, what was paid so far): in a match played on from a saved moment that is the moment's own."""
-    env = _env("mickbot", 12, mid_starts=0.6, bias={"grid": 1, "kill@after_his": .2, "throw@lull": .1, "dash": -.01, "cap": .5}); ms, truth = env.mid, {}
+    env = _env("mickbot", 12, mid_starts=0.6, bias={"grid": 1, "kill@after_his": .2, "throw@lull": .1, "dash": -.01, "time": .02, "cap": .5}); ms, truth = env.mid, {}
     assert env.events is not None; snap, cut = ms.snapshot, ms._cut
     state = lambda: {"since": {k: v.copy() for k, v in env.events.since.items()}, "t": env.events.t.copy(), "his": env.events.his.copy(), "my": env.events.my.copy(), "was": env.events.was.copy(), "paid": {k: v.copy() for k, v in env._paid.items()}}
 
@@ -310,7 +310,7 @@ def test_what_the_extra_pay_remembers_comes_back_too():
             if isinstance(v, dict): assert all(np.array_equal(now[k][q][e], x) for q, x in v.items()), k
             else: assert np.array_equal(now[k][e], v), k
         seen.append(float(m["TRUE"]["t"]))
-    _until_restored(env, look); assert max(seen) > 1.0
+    _until_restored(env, look); assert max(seen) > 1.0 and "time" in env._paid
 
 
 def test_an_enemy_with_a_style_keeps_it(tmp_path):
