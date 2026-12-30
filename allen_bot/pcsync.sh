@@ -3,6 +3,7 @@
 #   sim   also builds the simulator there (needed the first time and when sim_core changed)
 # Mick and Juker as on the Mac: mickbot.py and allen_mick.rs of 3570d78, or the pair would not be the same practice opponent (the newer pair, e7f9e90, is ported too but stronger).
 # Train there with the Mac's numbers, the defaults of xs.sh differ on Linux: EPOCHS=2 CRITIC_EXTRA=0 MB=1024. Start jobs with ~/bin/bgjob, WSL shuts down when nothing runs.
+case "$1" in bfu-sty2|bfu-gap|bfu-rec) echo "~/src/$1 holds changes made by hand that are not in git (AURORA session): never sync into it"; exit 1;; esac
 # "sim" on a folder somebody has trained in is refused: on 2026-12-30 a "new" name was another session's folder, and its code was overwritten. SAME_FOLDER=1: yes, that one
 if [ "${2:-}" = sim ] && [ "${SAME_FOLDER:-0}" != 1 ] && MSYS_NO_PATHCONV=1 wsl.exe -- bash -c "test -d ~/src/$1/runs"; then echo "~/src/$1 exists and has trainings in it: take another name (or SAME_FOLDER=1 if it is yours)"; exit 1; fi
 set -eu; cd "$(dirname "$0")/.."; d=$1; T=$(cygpath -m "$(mktemp -d)")
