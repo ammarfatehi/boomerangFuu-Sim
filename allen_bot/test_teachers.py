@@ -200,7 +200,7 @@ def test_itself_is_no_pull_and_a_changed_net_comes_back(tmp_path):
     def far(noise, coef, n=6):
         """n updates with nothing to win -> the distance to the older net in each"""
         torch.manual_seed(5), np.random.seed(5)
-        p = copy.deepcopy(a).to(dev)
+        p = copy.deepcopy(a).to(dev).train()
         with torch.no_grad():
             for h in p.actor_heads:
                 h.weight.add_(torch.randn_like(h.weight) * noise * h.weight.std())
@@ -220,7 +220,7 @@ def test_itself_is_no_pull_and_a_changed_net_comes_back(tmp_path):
         return out
     assert far(0.0, 1.0, 1)[0] < 0.02, "a net is not pulled away from itself"
     free, pulled = far(0.5, 0.0), far(0.5, 20.0)
-    assert free[0] > 0.05 and pulled[-1] < 0.5 * free[-1], (free, pulled)
+    assert free[-1] > 5 * free[0] and pulled[-1] < 0.5 * free[0] and pulled[-1] < 0.1 * free[-1], (free, pulled)
 
 
 @pytest.mark.parametrize("switch", ["map", "clock", "seat", "true"])

@@ -186,10 +186,7 @@ class Steps:
         f, r = self.fix, self.replay
         T, B = r.obs.shape[:2]
         rows = (torch.arange(T, device=cut["seats"].device)[:, None] * B + cut["seats"][None]).reshape(-1)[cut["picks"]]
-        logits = r.logits(cut)
-        if self.pull:
-            from allen_bot.teachers import teach_kl
-            away = teach_kl(logits, f["old"][rows])
+        said = logits = r.logits(cut)
         if "temp" in f:
             logits = [lg / f["temp"][rows][:, None] for lg in logits]
         logp, entropy = joint_logp_entropy([torch.distributions.Categorical(logits=lg) for lg in logits], f["act"][rows], None, self.button_ent)
@@ -203,7 +200,9 @@ class Steps:
         pg = torch.max(-adv * ratio, -adv * torch.clamp(ratio, 1.0 - self.clip, 1.0 + self.clip)).mean()
         ent = entropy.mean()
         loss = pg - self.ent * ent
-        if self.pull:
+        if self.pull:  # worked out here and not earlier: the gradients add up in the order of ppo_update, else the last bits differ
+            from allen_bot.teachers import teach_kl
+            away = teach_kl(said, f["old"][rows])
             loss = loss + self.pull * away
         self.ao.zero_grad(set_to_none=True)
         if r.aux is not None:
