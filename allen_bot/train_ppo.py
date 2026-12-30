@@ -665,6 +665,10 @@ def main() -> None:
                     help="D91: attention also reads the last K stored frames, one per 133 ms (16 = 2.1 s). Needs --attn")
     ap.add_argument("--opp-label", action="store_true",
                     help="D97 experiment, duels only: tell actor and critic which pool member they play. Can't be deployed; shows what knowing the enemy is worth")
+    ap.add_argument("--opp-style", default="", metavar="NPZ",
+                    help="D255, duels only: tell actor and critic how the enemy plays (stylein.py; a row of draws for every pool member). --init: widen.py style N")
+    ap.add_argument("--style-heads", type=int, default=0, help="D255: this many more move heads, mixed by what --opp-style tells")
+    ap.add_argument("--style-unknown", type=float, default=0.15, help="D255: share of the rounds in which nothing is told")
     ap.add_argument("--no-history", action="store_true", help="D88 experiment: hide the older frames from the actor (timers stay)")
     ap.add_argument("--oracle-actor", action="store_true",
                     help="D88 experiment: the actor also sees the critic's hidden state. Can't be deployed; shows what perfect state is worth")
@@ -820,6 +824,8 @@ def main() -> None:
         goals=args.goals,
         bias={k: float(v) for k, v in (kv.split("=") for kv in args.bias)},
         opp_label=args.opp_label,
+        opp_style=args.opp_style,
+        style_unknown=args.style_unknown,
         oob_feats=args.oob_feats or args.grid_feats or args.path_feats,
         grid_feats=args.grid_feats or args.path_feats,
         path_feats=args.path_feats,
@@ -963,6 +969,13 @@ def main() -> None:
     if arch.get("label") and not args.opp_label:
         raise SystemExit("--init was trained with --opp-label: pass it again")
     arch["label"] = args.opp_label
+    if bool(args.opp_style) != (args.style_heads > 0) or (args.init and arch.get("style", 0) != args.style_heads):
+        raise SystemExit("--opp-style FILE and --style-heads N go together, and the --init net needs the same N heads (python -m allen_bot.widen OUT.pt IN.pt style N)")
+    if args.opp_style:
+        from allen_bot.stylein import Bank
+        if Bank(args.opp_style).pool != list(args.pool_ckpts):
+            raise SystemExit("--opp-style: its rows are not the members of --pool-ckpts, in that order")
+    arch["style"] = args.style_heads
     if args.opp_label and len(args.pool_ckpts) > LABEL_DIM:
         raise SystemExit(f"--opp-label tells at most {LABEL_DIM} pool members apart")
     print("arch", arch, flush=True)

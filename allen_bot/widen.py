@@ -69,7 +69,22 @@ def add_shield(sd: dict) -> dict:
     return out
 
 
+def add_style(sd: dict, heads: int = 4, seed: int = 0) -> dict:
+    """D255: the same net, told how the enemy plays, with `heads` more move heads mixed by it. Gates and the new inputs' weights start at 0: move for move as before."""
+    a = arch_from_state_dict(sd)
+    if a["style"] or not any(k.startswith("critic_enc.") for k in sd): raise ValueError("it is told already, or it is an actor alone")
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(seed); fresh = AllenPolicy(obs_dim=ckpt_obs_dim(sd), **{**a, "style": heads}).state_dict()
+    out = {k: v.clone() for k, v in sd.items()}; t = "actor_enc.trunk.0.weight"
+    out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], fresh[t].shape[1] - sd[t].shape[1])], 1)
+    for k in ("actor_heads.0.weight", "actor_heads.0.bias"): out[k] = torch.cat([sd[k], fresh[k][len(sd[k]):]])
+    for k in ("actor_enc.style_gate.weight", "critic_enc.label_in.weight"): out[k] = torch.zeros_like(fresh[k])
+    return out
+
+
 if __name__ == "__main__":
+    if sys.argv[3] == "style":  # OUT.pt IN.pt style HEADS
+        torch.save(add_style(torch.load(sys.argv[2], map_location="cpu", weights_only=True), int(sys.argv[4])), sys.argv[1]); print("told how the enemy plays:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "shield":  # OUT.pt IN.pt shield
         torch.save(add_shield(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told who has a shield:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "map":  # OUT.pt IN.pt map: the same weights, from now on with the map as it really ends (D243). It plays a little differently at open borders until it has learned them

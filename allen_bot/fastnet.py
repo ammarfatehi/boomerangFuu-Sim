@@ -48,7 +48,7 @@ class FastNet:
                                                                                                    no_grid=not (e.grid and e.path and e.oob), masked=getattr(e, "masked", False), res=e.res is not None and not hasattr(AllenNet, "RES")).items() if on]
         if odd:
             raise NotImplementedError(", ".join(odd))
-        self.rel, self.aim, rec = hasattr(e, "rel"), hasattr(e, "aim_lock"), bool(e.rec)
+        self.rel, self.aim, rec, self.style = hasattr(e, "rel"), hasattr(e, "aim_lock"), bool(e.rec), hasattr(e, "style_gate")  # style: its columns are inputs of the trunk; the heads are mixed in policy.rules
         ent = lambda s: (_mat(s.net[0]), _mat(s.net[2]))
         pic = lambda c, fc, n: (_mat(c[0]), _mat(c[2]), _mat(fc[0]), n)
         for s in (e.self_enc[1], *e.opp_enc.net[1::2], *e.disc_enc.net[1::2], *e.trunk[1::2]):
@@ -75,8 +75,9 @@ class FastNet:
     def run(self, obs: torch.Tensor, state: torch.Tensor | None = None) -> tuple[list[torch.Tensor], torch.Tensor | None]:
         """What the heads say, before the rules of the menu; and the new memory."""
         from allen_bot.menu import _torch_atan2, aim_inputs, rel_inputs_np
+        from allen_bot.stylein import style_of
         o = np.ascontiguousarray(obs.numpy(), np.float32)
-        x = ([rel_inputs_np(o, _torch_atan2)] if self.rel else []) + ([aim_inputs(o, np).astype(np.float32)] if self.aim else [])
+        x = ([rel_inputs_np(o, _torch_atan2)] if self.rel else []) + ([aim_inputs(o, np).astype(np.float32)] if self.aim else []) + ([style_of(o)] if self.style else [])
         out, s = self.core.run(o, np.concatenate(x, -1) if x else np.zeros((len(o), 0), np.float32), None if state is None else np.ascontiguousarray(state.numpy()))
         return list(torch.from_numpy(out).split(self.widths, -1)), None if s is None else torch.from_numpy(s)
 

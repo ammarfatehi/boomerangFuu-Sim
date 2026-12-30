@@ -192,6 +192,8 @@ class SnapshotPool:
                 raise NotImplementedError("a pool opponent with --throw-toggle: act_env doesn't switch its button")
             if getattr(getattr(net, "actor_enc", None), "label_in", None) is not None:
                 raise NotImplementedError("a pool opponent trained with --opp-label: nobody tells it who it plays")
+            if getattr(net, "style", 0):
+                raise NotImplementedError("a pool opponent trained with --opp-style: nobody tells it how we play")
             if getattr(net, "true", False) and any((getattr(net, "arch", None) or {}).get(k) for k in ("ready", "kill", "fight")):
                 raise NotImplementedError("a pool opponent with --ready-inputs, --kill-input or --fight-inputs: act_env knows only --true-inputs")
             net.eval()

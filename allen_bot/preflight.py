@@ -40,7 +40,7 @@ USE_AT, USE_MIN = 1_000_000, 0.003  # share of movement choices that change when
 LOCK_MAX = 0.75  # D195: decisions in which the stick does nothing because of his own dash or slash. Good nets .45 to .62 at 1M, the ones with the wrong walking pay .80 to .89
 DROP_WARN, DROP_STOP, DROP_FROM = 0.04, 0.05, 5  # win rate below the run's best 1M; stop only from this many M on
 OLD_INPUTS = {"--path-feats", "--grid-feats", "--oob-feats"}  # in every net since D58, proven long ago
-PUT_RIGHT = ("--true-inputs", "--rel-inputs", "--ready-inputs", "--fight-inputs", "--kill-input", "--seat-input", "--shield-input", "--dash-clock", "--map-truth")  # no group of their own that could be blanked: they put numbers right that are there anyway, or were judged in a test of their own
+PUT_RIGHT = ("--true-inputs", "--rel-inputs", "--ready-inputs", "--fight-inputs", "--kill-input", "--seat-input", "--shield-input", "--dash-clock", "--map-truth", "--opp-style")  # no group of their own that could be blanked: they put numbers right that are there anyway, or were judged in a test of their own
 GROUPS = {"--recall-feats": "button", "--dash-ahead": "dashes"}  # new-input flag -> the group that has to be used (see input_use)
 
 # What each opponent is in the pool for: (what is measured, at least this much). A new scripted one has to be added here.
@@ -288,7 +288,7 @@ NOT_THE_GAME = {"ALLEN_ARENAS", "ALLEN_CACHE", "ALLEN_FIELD", "ALLEN_CLIP_REWARD
 SWITCHES = {"--true-inputs": "true_inputs", "--ready-inputs": "ready_inputs", "--kill-input": "kill_input", "--fight-inputs": "fight_inputs", "--seat-input": "seat_input", "--dash-clock": "dash_clock",
             "--map-truth": "map_truth", "--shield-input": "shield_input", "--stick-lock": "lock", "--no-slash": "no_slash", "--hold": "keep"}  # those that need no weights of their own
 SHAPES = {"--menu": "menu", "--rel-inputs": "rel", "--aim-lock": "aim", "--two-step": "two_step", "--dash-ahead": "dash", "--goals": "goals", "--throw-toggle": "toggle", "--trunk-norm": "norm", "--own-router": "router", "--opp-label": "label", "--input-scales": "scale"}
-NUMBERS = {"--lstm": "lstm", "--attn": "attn", "--router-lstm": "router_lstm"}
+NUMBERS = {"--lstm": "lstm", "--attn": "attn", "--router-lstm": "router_lstm", "--style-heads": "style"}
 
 
 def dressed(sd: dict, args: list[str]) -> tuple[dict, list[str]]:

@@ -59,6 +59,7 @@ except Exception:  # never let a tuning tweak break the submission
     pass
 
 from allen_bot.memory import MEM_W
+from allen_bot.stylein import STYLE_W, mix_heads, style_of
 from allen_bot.aimbot import V2_ENEMY_OFF
 from allen_bot.goals import N_GOALS, block as block_goals
 from allen_bot.menu import AIM_W, MENU_NVEC, REL_W, aim_inputs, block_np, holding, keep_or_stop, two_step, decode as decode_menu, rel_inputs_np
@@ -125,7 +126,7 @@ def _gelu_exact(x: np.ndarray) -> np.ndarray:
 
 # Every part and switch a net file can have (actor_enc.NAME) that this file handles. A new one goes here once it is built in below (test_net_switches.py).
 KNOWN = set("""self_enc opp_enc disc_enc grid_enc trunk res attn core head router seer move_hold obs_mask press_min trunk_norm throw_toggle menu rel lock aim_lock keep no_slash
-two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input map_truth""".split())
+two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input map_truth style_gate""".split())
 
 
 class AllenBotV2:
@@ -186,7 +187,7 @@ class AllenBotV2:
             emb = self.w["actor_enc.opp_enc.net.0.weight"].shape[1]
             base = (self.w["actor_enc.self_enc.0.weight"].shape[1] + 4 * emb + emb * (NEAR_OPP + NEAR_DISC)
                     + self.w["actor_enc.grid_enc.near_fc.0.weight"].shape[1] + self.w["actor_enc.grid_enc.far_fc.0.weight"].shape[1])
-            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base - REL_W * self.rel - AIM_W * ("actor_enc.aim_lock" in self.w) - DASH_W * self.dash_ahead - GOAL_W * self.goals_on - SEER_W * (self.seer is not None))  # 4: zone route (D58), 5: biased route + slash hint (D61)
+            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base - REL_W * self.rel - AIM_W * ("actor_enc.aim_lock" in self.w) - DASH_W * self.dash_ahead - GOAL_W * self.goals_on - SEER_W * (self.seer is not None) - STYLE_W * ("actor_enc.style_gate.weight" in self.w))  # 4: zone route (D58), 5: biased route + slash hint (D61)
             self.path = self.path_w in (4, 5)
         self.move_hold = int(np.ravel(self.w.get("actor_enc.move_hold", 1.0))[0])  # D88: decisions a direction is held
         self.attn = sum(k.startswith("actor_enc.attn.blocks.") and k.endswith(".qkv.weight") for k in self.w)  # D89: transformer blocks
@@ -413,6 +414,8 @@ class AllenBotV2:
             x = np.concatenate([x, feat[-GOAL_W:]])
         if self.seer is not None:
             x = np.concatenate([x, self._ask(feat)])
+        if "actor_enc.style_gate.weight" in self.w:  # D255
+            x = np.concatenate([x, style_of(feat[None])[0]])
         for name in self._trunk:  # D50: any depth
             x = self._lin(name, x)
             if self.trunk_norm:  # D116: as torch's layer_norm
@@ -463,6 +466,8 @@ class AllenBotV2:
         if self.menu:
             self._charging = holding(feat[None])[0]
             raw = out[0]; n = MENU_NVEC[0]
+            if "actor_enc.style_gate.weight" in self.w:  # D255; nobody tells a match bot anything yet: feat holds 0 there, "nothing known"
+                raw = mix_heads(raw[None], style_of(feat[None]), self.w["actor_enc.style_gate.weight"].T, np)[0]
             out[0] = block_np(raw[None, :n], feat[None], "actor_enc.lock" in self.w, "actor_enc.no_slash" in self.w, "actor_enc.aim_lock" in self.w)[0]
             if "actor_enc.two_step" in self.w:  # D192
                 out[0] = two_step(np.concatenate([out[0], raw[n:]])[None], np)[0]
