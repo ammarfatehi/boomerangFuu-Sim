@@ -5154,6 +5154,16 @@ The pull holds it where it pulls (practice rounds), the league rounds take it aw
 **Next question: does every bot punish the reflex, or only one that met PC_s55?** The friends' bots never met it; every bot of the league did. The twins of D226 answer it: SA_116 to 119 had PC_s55 among their opponents, SB_116 to 119 the same pay without it. Same swap, 144 rounds a pairing, and four bots that learned from the practice bots alone (OV_s4, OV_s5, TH_s6, TS_s6).
 **Marks, before the rounds** (gain in wins from PL's dashes, mean of both): SA 10 or more and SB 3 or less = meeting PC_s55 is what does it, so a league should be made of bots that never met ours; SB 8 or more = strong bots punish it anyway and the league's make-up is not the way out; between = open.
 
+**Result (13:51): both marks met, but the reading does not hold.** Gain in wins from PL's dashes, 144 rounds a cell (PC_s55's own wins in brackets):
+| | | | | | mean |
+|---|---|---|---|---|---|
+| met PC_s55 | SA_116 0.0 (43) | SA_117 +14.9 (19) | SA_118 +18.7 (20) | SA_119 +14.9 (8) | +12.2 (22) |
+| twins that did not | SB_116 +1.0 (89) | SB_117 +12.5 (32) | SB_118 +3.1 (88) | SB_119 -11.5 (63) | +1.3 (68) |
+| practice bots only | OV_s4 +2.1 (58) | OV_s5 -.7 (29) | TH_s6 +19.1 (31) | TS_s6 -4.5 (42) | +4.0 (40) |
+
+I had not thought of strength: the twins are far easier, and at 88% there is nothing to gain. Of the three hard ones that never met PC_s55 two punish the reflex as much as the league does (+12.5, +19.1, -.7). So **it goes with being hard for PC_s55, not shown to come from having met it**; a league of strangers is not trained on this evidence.
+**What stands:** some enemies must be dashed at first (Ammar -7, SB_119 -11.5 without it) and some must not (+15 to +19). One fixed habit cannot serve both, so the net has to know which kind it faces; the attack comes about 5 s into a round and its memory is wiped after every round. That is Allen's row 153.
+
 ## D250 (2026-12-30): three practice bots that kill with the recalled disc, for the map's empty boxes (row 145)
 **Why:** the map drawn again (D246) has nothing, or only the aimbot (10%), where the recalled disc kills up close or with few dashes. Allen: "yeah" (to: train those three).
 **Pay:** a kill .1; + .9 if it was made with the bot's disc on its way back and from the right distance, both judged at the kill, so nothing has to be remembered: up close = all of it within 3.5 units, falling to nothing at 6; from afar = all of it from 5.5 on, nothing under 3.5. Few dashes: every dash costs .15 at once (D246). Death -.15 as before.
