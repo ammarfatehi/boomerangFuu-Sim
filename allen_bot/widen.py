@@ -70,7 +70,7 @@ def add_shield(sd: dict) -> dict:
 if __name__ == "__main__":
     if sys.argv[3] == "shield":  # OUT.pt IN.pt shield
         torch.save(add_shield(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told who has a shield:", sys.argv[1]); sys.exit()
-    if sys.argv[3] == "map":  # OUT.pt IN.pt map: the same weights, from now on with the map as it really ends (D242). It plays a little differently at open borders until it has learned them
+    if sys.argv[3] == "map":  # OUT.pt IN.pt map: the same weights, from now on with the map as it really ends (D243). It plays a little differently at open borders until it has learned them
         src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); assert "actor_enc.true_inputs" in src and "actor_enc.map_truth" not in src
         torch.save(src | {"actor_enc.map_truth": torch.tensor(1.0)}, sys.argv[1]); print("sees where the map ends:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "clock":  # OUT.pt IN.pt clock: the same weights, from now on with the repaired dash clocks (D239)

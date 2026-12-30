@@ -41,12 +41,10 @@ class LiveMap:
             sobj.append(np.concatenate([np.full(len(w.seg_a), k) for k, w in made]))
             cobj.append(np.concatenate([np.full(len(w.cir_c), k) for k, w in made]))
         self.tmpl = _WallStack(joined)
+        self.real = [(len(w.seg_a), len(w.cir_c)) for w in joined]  # the rest of a map's rows is filling
         pad = lambda rows, n: np.stack([np.pad(r, (0, n - len(r))) for r in rows]).astype(np.int64)
         self.sobj, self.cobj = pad(sobj, self.tmpl.seg_a.shape[1]), pad(cobj, self.tmpl.cir_c.shape[1])
-        self.st = _WallStack.__new__(_WallStack)
-        for f in FIELDS:
-            setattr(self.st, f, getattr(self.tmpl, f)[np.zeros(self.M, np.int64)].copy())
-        self.ai = np.full(self.M, -1, np.int64)
+        self._lay_out()
         self.mw, self.pb = np.zeros((self.M, self.n_mw, 2), np.float32), np.zeros((self.M, self.n_pr), bool)
 
         # portals: box centre, half sizes, angle, then where one comes out and which way
@@ -76,6 +74,28 @@ class LiveMap:
                 [_pts_in_shape(gx, gy, h["shape"]) for h in mi["lethal_hazards"] if h.get("kills_player", True)], 0)
             wall = np.any([_pts_in_shape(gx, gy, s) for s in mi.get("solid_walls", [])] + [np.zeros(gx.shape, bool)], 0)
             self.floors.append((ox, oy, floor, wall))
+
+    def _lay_out(self) -> None:
+        self.st = _WallStack.__new__(_WallStack)
+        for f in FIELDS:
+            setattr(self.st, f, getattr(self.tmpl, f)[np.zeros(self.M, np.int64)].copy())
+        self.ai = np.full(self.M, -1, np.int64)
+
+    def only(self, seg: np.ndarray, cir: np.ndarray) -> "LiveMap":
+        """D243: keeps these lines (A, S) and circles (A, C) of each map, in their order: a cast costs as much as there are. Before the first sync and before fastpath.attach."""
+        for who, keep in (("sobj", seg), ("cobj", cir)):
+            n = keep.sum(1)
+            at = np.argsort(~keep, 1, kind="stable")[:, :max(1, int(n.max()))]
+            gone = np.arange(at.shape[1]) >= n[:, None]
+            row = np.arange(len(n))[:, None]
+            setattr(self, who, np.where(gone, 0, getattr(self, who)[row, at]))
+            for f in (f for f in FIELDS if f.startswith("seg" if who == "sobj" else "cir")):
+                x = getattr(self.tmpl, f)[row, at]
+                x[gone] = {"seg_aabb": np.array([1e9, -1e9, 1e9, -1e9], np.float32), "cir_c": 1e9}.get(f, 0)  # as _WallStack fills up
+                setattr(self.tmpl, f, x)
+        self.real = list(zip(seg.sum(1).tolist(), cir.sum(1).tolist()))
+        self._lay_out()
+        return self
 
     def sync(self, ai: np.ndarray, mw: np.ndarray, pb: np.ndarray) -> "LiveMap":
         """Map index (M,), gate centres (M, W, 2), broken pots (M, P): as VecSimCore.get_map_dynamic / MapGrid.dyn_from_map_state give them."""

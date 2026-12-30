@@ -171,6 +171,7 @@ pub(crate) struct Fixed {
     pub(crate) has_portal: Vec<bool>,
     pub(crate) thick: f64,
     pub(crate) floors: Vec<Option<Floor>>,
+    pub(crate) real: Vec<(usize, usize)>, // per map: how many lines and circles come before the filling; empty = not known
 }
 
 pub(crate) struct Hit {
@@ -189,7 +190,8 @@ impl Walls<'_> {
         let (x0, x1) = (o[0].min(e[0]) - pad, o[0].max(e[0]) + pad);
         let (y0, y1) = (o[1].min(e[1]) - pad, o[1].max(e[1]) + pad);
         let mut best = Hit { hit: false, t: f32::INFINITY, n: [0.0, 0.0], inter: false };
-        let (s, b) = (self.s, row * self.s);
+        let real = self.map.real.get(self.ai[row] as usize).copied().unwrap_or((self.s, self.c));
+        let (s, b) = (real.0, row * self.s);
         let ab = &self.aabb[4 * b..4 * (b + s)];
         for (i, q) in ab.chunks_exact(4).enumerate() {
             if !((q[1] >= x0) & (q[0] <= x1) & (q[3] >= y0) & (q[2] <= y1)) {
@@ -215,7 +217,7 @@ impl Walls<'_> {
                 best = Hit { hit: true, t, n: [sn[0] * sign, sn[1] * sign], inter: self.seg_inter[i] };
             }
         }
-        let (c, b) = (self.c, row * self.c);
+        let (c, b) = (real.1, row * self.c);
         let lim = max_dist.min(best.t);
         let mut round: Option<(f32, usize)> = None;
         for (i, (q, &cr)) in self.cir_c[2 * b..2 * (b + c)].chunks_exact(2).zip(&self.cir_r[b..b + c]).enumerate() {
@@ -892,8 +894,13 @@ impl AllenPath {
             f32s2: [seg_len, cir_r],
             bools: [seg_inter, cir_inter],
             ai,
-            map: Fixed { portal, n_portal, has_portal, thick, floors: fl },
+            map: Fixed { portal, n_portal, has_portal, thick, floors: fl, real: vec![] },
         })
+    }
+
+    /// LiveMap.real: how many lines and circles each map really has. The rest is filling that nothing ever meets.
+    fn real(&mut self, n: Vec<(usize, usize)>) {
+        self.map.real = n;
     }
 
     #[staticmethod]

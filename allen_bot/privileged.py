@@ -128,7 +128,7 @@ class PrivilegedTracker:
         self.all_alive[m] = True
 
     def see(self, clocks: np.ndarray) -> None:
-        """D242 (--true-critic), before the features are built: the game's own clocks, from VecSimCore.get_clocks (N, 6, 4), in place of what on_tick counted. A slash out of
+        """D243 (--true-critic), before the features are built: the game's own clocks, from VecSimCore.get_clocks (N, 6, 4), in place of what on_tick counted. A slash out of
         a dash gives the rest of the dash back, a parry, a clash and a caught disc set the slash clock: on_tick knows none of that (1 to 2% of the moments wrong).
         The stun input says what is left of it, and the one that repeated the dash (as "can't be hit") how long the player has been recalling."""
         self.dash_cd[:], self.slash_cd[:], self.stun_elap[:] = clocks[:, :, 0], clocks[:, :, 1], clocks[:, :, 2]
@@ -208,7 +208,7 @@ class PrivilegedTracker:
         shaping_scale: float,
         cur_potential: np.ndarray,
         ep_ret: np.ndarray,
-        slow_kills: bool = False,  # D242: a disc that is not dropped kills at any speed
+        slow_kills: bool = False,  # D243: a disc that is not dropped kills at any speed
     ) -> np.ndarray:
         """Build (N * L, PRIV_TOTAL_DIM) float32 privileged critic vector aligned to obs v2 slots.
 

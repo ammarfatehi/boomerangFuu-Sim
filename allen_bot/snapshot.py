@@ -323,7 +323,7 @@ class SnapshotPool:
             oob_side=env.oob_side[:, L:L + K].reshape(N * K, -1),
         )
         own = feat.shape[1]  # the part the two kinds of inputs differ in; the pictures and the route after it are the same
-        told = np.array([bool((getattr(n, "arch", None) or {}).get("map")) for n in self.nets])  # D242
+        told = np.array([bool((getattr(n, "arch", None) or {}).get("map")) for n in self.nets])  # D243
         told = tru.reshape(-1) & told[np.clip(env.snap_idx[:, L:L + K], 0, len(self.nets) - 1)].reshape(-1)
         if getattr(env, "mapgrid", None) is not None:  # D51
             feat = np.concatenate([feat, env.grid_for(L, L + K, snap.reshape(-1), *([told] if told.any() else []))], -1)
@@ -436,7 +436,7 @@ class SnapshotPool:
         mw, _, pb = (np.repeat(np.asarray(x), K, axis=0) for x in env.vec.get_map_dynamic())
         self.rec_t.reset(reset)
         at = np.clip(env.snap_idx[:, L:L + K], 0, len(self.nets) - 1).reshape(-1)  # which net sits there
-        q = np.nonzero(mapped)[0] if mapped is not None else ()  # D242
+        q = np.nonzero(mapped)[0] if mapped is not None else ()  # D243
         if len(q):
             raw = raw.copy()
             raw[q, RAYS] = env.seen_rays()[:, L:L + K].reshape(M, -1)[q]

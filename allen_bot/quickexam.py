@@ -178,7 +178,7 @@ class Seats:
         if self.fresh.any():
             self.rec.reset(self.fresh)
         a = full(ai)
-        mapped = np.array(["actor_enc.map_truth" in self.net[i].b.w for i in r])  # D242
+        mapped = np.array(["actor_enc.map_truth" in self.net[i].b.w for i in r])  # D243
         if mapped.any():
             from allen_bot.maptruth import RAYS, MapTruth, put_edge
             self.truth = self.truth or MapTruth(W.info, n, fast=True)

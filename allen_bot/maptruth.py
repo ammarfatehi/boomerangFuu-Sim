@@ -1,4 +1,4 @@
-"""D242 (--map-truth): where the map really ends, for the actor's inputs. What the game's observation says about it is wrong in three places (allen_bot/probes/lies.py):
+"""D243 (--map-truth): where the map really ends, for the actor's inputs. What the game's observation says about it is wrong in three places (allen_bot/probes/lies.py):
 
 - A wall ray also stops at the border of the arena, but four of the six maps are open there: one walks out and has 3 s (square: falls). 3% of the moments had
   such a "wall" within 5 units, and outside the border it pointed at the far side. Here a ray goes on until something solid stands there, gates and pots as they are now.
@@ -88,11 +88,19 @@ class MapTruth:
         self.diag = np.linalg.norm(np.array([mi["size"] for mi in infos], F32), axis=-1)
         self.wet = np.array([fixed_floor(mi) for mi in infos])
         edge = [dict(solid_walls=[dict(type="polygon", vertices=[dict(x=p[0], y=p[1]) for p in (a, b, (a + b) / 2)]) for a, b in floor_edges(mi)], bounds=mi["bounds"]) for mi in infos]
-        self.walls, self.edge = LiveMap(infos, M), LiveMap(edge, M)
+        self.walls, self.outer, self.edge = LiveMap(infos, M), LiveMap(infos, M), LiveMap(edge, M)
+        # A ray has no width, so it never meets the corners (circles of size 0). One that has come to the border from inside can only meet what reaches over the border, or a gate.
+        w, lo, hi = self.walls.tmpl, (self.mid - self.half)[:, None] + 0.05, (self.mid + self.half)[:, None] - 0.05
+        line, ball = w.seg_len > 0, w.cir_r > 0
+        over = (w.seg_aabb[..., 0::2] < lo).any(-1) | (w.seg_aabb[..., 1::2] > hi).any(-1) | (self.walls.sobj > 0)
+        self.outer.only(line & over, ball & ((w.cir_c - w.cir_r[..., None] < lo) | (w.cir_c + w.cir_r[..., None] > hi)).any(-1))
+        self.walls.only(line, ball)
+        e = self.edge.tmpl.seg_len
+        self.edge.only((e > 0) & (np.arange(e.shape[1]) % 3 == 0), np.zeros(self.edge.tmpl.cir_r.shape, bool))  # a piece of the outline is a flat triangle: its long side
         self.still = np.zeros((self.M, self.edge.n_mw, 2), F32), np.zeros((self.M, self.edge.n_pr), F32)
         if fast:
             from allen_bot.fastpath import attach
-            attach(self.walls), attach(self.edge)
+            attach(self.walls), attach(self.outer), attach(self.edge)
 
     def _far(self, live: LiveMap, rows, x, k, reach) -> np.ndarray:
         """How far from x[rows] in the directions k until something stands there; reach if nothing does."""
@@ -110,9 +118,11 @@ class MapTruth:
         with np.errstate(divide="ignore", invalid="ignore"):
             t = np.where(np.abs(DIRS) > 1e-6, gap / DIRS, np.inf)
         border = np.where(t >= 0, t, np.inf).min(-1)  # (M, 16)
-        rows, k = np.nonzero(on[:, None] & (out[:, 0::2] * reach[:, None] > border - 0.01))
-        if rows.size:
-            out[rows, 2 * k] = np.clip(self._far(self.walls.sync(ai, mw, pb), rows, x, k, reach) / reach[rows], 0.0, 1.0)
+        end, inside = on[:, None] & (out[:, 0::2] * reach[:, None] > border - 0.01), (np.abs(raw[:, :2]) <= 1.0).all(-1)
+        for live, who in ((self.outer, inside), (self.walls, ~inside)):
+            rows, k = np.nonzero(end & who[:, None])
+            if rows.size:
+                out[rows, 2 * k] = np.clip(self._far(live.sync(ai, mw, pb), rows, x, k, reach) / reach[rows], 0.0, 1.0)
         wet = np.nonzero(on & self.wet[ai])[0]
         if wet.size:
             rows, k = np.repeat(wet, N_RAYS), np.tile(np.arange(N_RAYS), wet.size)

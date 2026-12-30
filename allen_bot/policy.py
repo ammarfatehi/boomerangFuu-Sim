@@ -276,7 +276,7 @@ def ckpt_has_clock(sd: dict) -> bool:
 
 
 def ckpt_has_map(sd: dict) -> bool:
-    """D242: does it see where the map really ends (maptruth.py)?"""
+    """D243: does it see where the map really ends (maptruth.py)?"""
     return "actor_enc.map_truth" in sd
 
 
@@ -770,7 +770,7 @@ class AllenPolicy(nn.Module):
             if not true:
                 raise ValueError("--dash-clock needs --true-inputs")
             self.actor_enc.register_buffer("dash_clock", torch.tensor(1.0))
-        if map:  # D242
+        if map:  # D243
             if not true:
                 raise ValueError("--map-truth needs --true-inputs")
             self.actor_enc.register_buffer("map_truth", torch.tensor(1.0))

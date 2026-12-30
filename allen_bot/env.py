@@ -122,8 +122,8 @@ class AllenVecEnv:
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
         shield_input: bool = False,  # D240: who has a shield (features.put_shield)
         shield_prob: float = 0.0,  # D240: share of the rounds in which one of the players starts with a shield, as real matches give it to whoever is 4+ points behind
-        map_truth: bool = False,  # D242: where the map really ends: rays, edge of the zone, hazards in the map picture (maptruth.py; with true_inputs)
-        true_critic: bool = False,  # D242, training only: the critic gets the game's own clocks and the right rays, the reward term for water too (privileged.PrivilegedTracker.see)
+        map_truth: bool = False,  # D243: where the map really ends: rays, edge of the zone, hazards in the map picture (maptruth.py; with true_inputs)
+        true_critic: bool = False,  # D243, training only: the critic gets the game's own clocks and the right rays, the reward term for water too (privileged.PrivilegedTracker.see)
         dash_clock: bool = False,  # D239: the dash clocks as the game runs them, after a slash out of a dash too (with true_inputs)
         seat_input: bool = False,  # D237: do I move before the enemy or after him (features.put_seat)
     ) -> None:
@@ -191,7 +191,7 @@ class AllenVecEnv:
         if self.map_truth and not (true_inputs and oob_feats and grid_feats and obs_version == 2):
             raise ValueError("map_truth goes with true_inputs, the zone and map inputs and obs v2")
         if self.true_critic and not (hasattr(VecSimCore, "get_clocks") and obs_version == 2):
-            raise RuntimeError("true_critic needs obs v2 and the simulator of this branch (get_clocks, D242): build it")
+            raise RuntimeError("true_critic needs obs v2 and the simulator of this branch (get_clocks, D243): build it")
         if self.dash_clock and not true_inputs:
             raise ValueError("dash_clock goes with true_inputs")
         if self.seat_input and (not true_inputs or fight_inputs):
@@ -209,7 +209,7 @@ class AllenVecEnv:
             if self.fe is None or not oob_feats:
                 raise ValueError("grid_feats requires use_features and oob_feats")
             from allen_bot.mapgrid import GRID_DIM, MapGrid
-            self.mapgrid = MapGrid([*self.arena_infos, *floor_infos(self.arena_infos)])  # D242: map a + n = map a with the hazards of map_truth
+            self.mapgrid = MapGrid([*self.arena_infos, *floor_infos(self.arena_infos)])  # D243: map a + n = map a with the hazards of map_truth
             self.obs_dim += GRID_DIM
         self.zonenav = None
         self.path_feats = False
@@ -281,7 +281,7 @@ class AllenVecEnv:
                 self.fast = fastfeat.make(self.mapgrid, self.zonenav)
         self._zone_d = np.zeros((num_envs, learner_seats), np.float32)
         self._zone_act = np.zeros((num_envs, learner_seats), bool)
-        self.truth = self._rays = None  # D242: the rays (N, active players, 32) as they should be, worked out when somebody asks (seen_rays)
+        self.truth = self._rays = None  # D243: the rays (N, active players, 32) as they should be, worked out when somebody asks (seen_rays)
         self._rays_new = False  # they are those of this moment already
         self.priv_dim = PRIV_TOTAL_DIM
         self.priv = PrivilegedTracker(num_envs=num_envs, learner_seats=learner_seats, arena_meta=self.arena_meta)
@@ -574,7 +574,7 @@ class AllenVecEnv:
         return self.zonenav.feats(ai, raw, alive=alive, pb=pb, mw=mw)
 
     def seen_rays(self) -> np.ndarray:
-        """D242: (N, active players, 32) wall and water rays of this moment, as maptruth.py makes them."""
+        """D243: (N, active players, 32) wall and water rays of this moment, as maptruth.py makes them."""
         if self._rays is None:
             A = self.active_players
             if self.truth is None:
@@ -584,7 +584,7 @@ class AllenVecEnv:
         return self._rays
 
     def true_obs(self) -> np.ndarray:
-        """D242: a copy of obs (N, 6, 269) with those rays, for the critic"""
+        """D243: a copy of obs (N, 6, 269) with those rays, for the critic"""
         o = self.obs.copy()
         o[:, : self.active_players, RAYS] = self.seen_rays()
         return o

@@ -139,3 +139,11 @@ if __name__ == "__main__":
     test_dead_rows_zero_gradient_in_ppo_update()
     test_adaptive_kl_lr_and_extra_critic_epochs()
     print("ALL STEP 1 TESTS PASSED")
+
+
+def test_a_kill_after_his_own_death_is_added_to_his_last_live_row():
+    """D68, D243: both die: -1 on the last live row, and the kill his disc makes a moment later comes on a dead one."""
+    from allen_bot.train_ppo import late_pay
+    rew = np.array([[.1, 0, 5], [-1, 0, 0], [1, .3, 0], [0, 2, 0], [0, 3, 0]], np.float32); mask = np.array([[1, 1, 0], [1, 1, 1], [0, 1, 1], [0, 0, 1], [1, 1, 1]], bool)
+    out = late_pay(rew, mask)
+    np.testing.assert_allclose(out, [[.1, 0, 0], [0, 0, 0], [0, 2.3, 0], [0, 0, 0], [0, 3, 0]]); assert rew[1, 0] == -1

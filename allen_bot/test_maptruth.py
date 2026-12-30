@@ -1,4 +1,4 @@
-"""D242: where the map really ends (--map-truth) and what the critic is told (--true-critic): against brute force and the simulator's own clocks, in Rust and numpy, and the
+"""D243: where the map really ends (--map-truth) and what the critic is told (--true-critic): against brute force and the simulator's own clocks, in Rust and numpy, and the
 same in training, as a pool opponent, in the quick exam and in a match."""
 import json
 import os
@@ -164,3 +164,62 @@ def test_the_quick_exam_and_a_match_see_the_same(tmp_path):
         pair = [bots[0, a], bots[1, b]]; pair[0].seed, pair[1].seed = seed, seed + 101; r = be.play_round(pair if k % 2 == 0 else pair[::-1], Q.MAPS[(k // 2) % 6], seed, scorer=DeathMatchScore(2, 1000))
         assert new[a, b, k, seed] == (r.winner_seat, r.ticks), (a, b, k)
     assert any(new["a", "b", k, 4000 + 7 * k] != new["blind", "b", k, 4000 + 7 * k] for k in (0, 6))
+
+
+def _play(e, r, t, n=12):
+    x = np.stack([np.where(r.random(n) < .7, r.integers(0, 53, n), 1)] + [np.zeros(n, np.int64)] * 3, -1)
+    torch.manual_seed(t); out = e.step(x); e.pop_infos()
+    return x, out
+
+
+def test_a_round_that_starts_midway_has_its_own_rays(monkeypatch):
+    new_sim(); e = pool_env(monkeypatch, True, map_truth=True, true_critic=True, seat_flip=0., mid_starts=.9, mid_mix=(1., 0., 0.), mid_lag=(.3, 2.)); r, mid = np.random.default_rng(3), 0
+    fresh = T.MapTruth(e.arena_infos, 12, fast=True)
+    for t in range(900):
+        before = list(e.mid.cur); _play(e, r, t); new = np.array([m is not None and m is not b for m, b in zip(e.mid.cur, before)]); mid += new.sum()
+        if new.any():
+            mw, _, pb = (np.asarray(x) for x in e.vec.get_map_dynamic()); want = fresh.rays(e.get_arena_indices(), e.obs[:, 0], mw, pb)
+            np.testing.assert_array_equal(e.learner_obs()[new, RAY_AT:RAY_AT + 32], want[new]); np.testing.assert_array_equal(e.true_obs()[new, 0][:, T.RAYS], want[new])
+    assert mid > 20
+
+
+def test_a_pool_net_sees_what_a_learner_would(monkeypatch):
+    """The same moment told to a net on seat 1 out of the pool, and to the match bot sitting there: every input."""
+    from allen_bot.submission_v2 import AllenBotV2, export
+    from allen_bot.test_submission_inputs import _map_state
+    new_sim(); torch.manual_seed(1); probe = pool_env(monkeypatch, True); arch = dict(obs_dim=probe.obs_dim, menu=True, rel=True, true=True, lstm=16, map=True, clock=True)
+    net = AllenPolicy(**arch); e = pool_env(monkeypatch, True, nets=(net,), map_truth=True, true_critic=True, dash_clock=True, sd_curriculum=(.6, 1., 2.)); n = 12; ask, heard, said = e.pool._ask, {}, {}
+    def listen(env): q = ask(env); heard["f"] = q["feat"].copy(); return q
+    e.pool._ask = listen
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        torch.save(net.state_dict(), f"{d}/a.pt"); export(f"{d}/a.pt", f"{d}/a.npz"); bots = [[AllenBotV2(weights_path=f"{d}/a.npz") for _ in range(2)] for _ in range(n)]
+    def grab(self, f): said["f"] = np.asarray(f, np.float32).copy(); return [np.zeros(k, np.float32) for k in self.nvec]
+    monkeypatch.setattr(AllenBotV2, "logits_from_features", grab)
+    r, fresh, bad, looks, sudden = np.random.default_rng(4), np.ones(n, bool), np.zeros((2, e.obs_dim), int), np.zeros(2, int), 0
+    for t in range(130):
+        dyn, mine, raw, alive, held = tuple(np.asarray(x).copy() for x in e.vec.get_map_dynamic()), e.learner_obs().copy(), e.raw277.copy(), e.seat_alive.copy() & np.array([True, True] + [False] * 4), [e.throw_held.copy(), e.pool.held.copy()]
+        alive[:, 0] &= e.alive[:, 0]; ai = e.get_arena_indices(); states = [_map_state(e, i, dyn) for i in range(n)]
+        _play(e, r, t)
+        for s, f in ((0, mine), (1, heard["f"])):
+            for i in np.flatnonzero(alive[:, s]):
+                b = bots[i][s]
+                if fresh[i]: b.on_round_start(e.arena_infos[int(ai[i])])
+                b.observe_map(states[i]); b._held = not fresh[i] and bool(np.asarray(held[s]).reshape(n, -1)[i, 0]); b.logits(raw[i, s]); bad[s] += np.abs(said["f"] - f[i]) > 1e-3; looks[s] += 1; sudden += raw[i, s, 273] - raw[i, s, 271] < 1.99
+        fresh = e.ended.copy()
+    print("looks", looks, "in sudden death", sudden, "off:", [[(int(c), int(bad[s, c])) for c in np.flatnonzero(bad[s])[:12]] for s in (0, 1)])
+    assert looks.min() > 900 and sudden > 200 and (bad <= looks[:, None] * .002).all()
+
+
+def test_shaping_adds_up_to_nothing_over_a_round(monkeypatch):
+    """The water term of the reward: with rays of one kind before a decision and of another after it, standing at a border would pay again and again."""
+    new_sim(); e = pool_env(monkeypatch, True, true_critic=True); e.cfg = type(e.cfg)(**{**vars(e.cfg), **{k: 0. for k in ("kill", "death", "win", "unarmed_death", "parry", "throw_cost", "bad_death", "w_danger", "w_armed", "w_zone", "w_aim")}, "w_hazard": .1, "gamma": 1.})
+    from allen_bot.reward import potential
+    r, N, wh = np.random.default_rng(5), 12, None
+    total, first, rounds = np.zeros(12), None, 0
+    phi = lambda: np.where(e.alive[:, 0], potential(e.true_obs()[:, 0], e.arena_wh[e.get_arena_indices()], e.cfg), 0.)
+    first = phi(); worst = 0.
+    for t in range(500):
+        _, (_, rew, term, _, _) = _play(e, r, t); total += rew; now = phi(); over = e.ended; go = ~over & e.alive[:, 0]
+        worst = max(worst, np.abs(total - (now - first))[go].max(initial=0.)); rounds += over.sum(); total[over], first[over] = 0., now[over]
+    assert rounds > 10 and worst < 1e-4, (rounds, worst)

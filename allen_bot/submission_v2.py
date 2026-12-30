@@ -197,7 +197,7 @@ class AllenBotV2:
         self._zonenav = None
         self._zone_cache: dict = {}
         self._mapgrid = None
-        self._truth, self._truth_cache = None, {}  # D242: where the map really ends
+        self._truth, self._truth_cache = None, {}  # D243: where the map really ends
         self._live, self._live_cache = None, {}  # D148: gates, pots, portals and floor as they are now
         self._grid_cache: dict = {}
         self._map_state = None
@@ -268,7 +268,7 @@ class AllenBotV2:
             if key is not None:
                 self._live_cache[key] = self._live
         self._truth = None
-        if "actor_enc.map_truth" in self.w:  # D242
+        if "actor_enc.map_truth" in self.w:  # D243
             from allen_bot.maptruth import MapTruth
             self._truth = self._truth_cache.get(aid) or MapTruth([map_info], 1)
             if isinstance(aid, str):

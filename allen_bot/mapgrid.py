@@ -41,16 +41,11 @@ def _pts_in_shape(px: np.ndarray, py: np.ndarray, s: dict[str, Any]) -> np.ndarr
         return (np.abs(lx) <= s["half_w"]) & (np.abs(ly) <= s["half_h"])
     if t == "polygon":
         v = np.asarray([[q["x"], q["y"]] for q in s["vertices"]], dtype=np.float64)
-        inside = np.zeros(px.shape, dtype=bool)
-        j = len(v) - 1
-        for i in range(len(v)):
-            xi, yi, xj, yj = v[i, 0], v[i, 1], v[j, 0], v[j, 1]
-            cond = (yi > py) != (yj > py)
-            with np.errstate(divide="ignore", invalid="ignore"):
-                xint = (xj - xi) * (py - yi) / (yj - yi + 1e-12) + xi
-            inside ^= cond & (px < xint)
-            j = i
-        return inside
+        (xi, yi), (xj, yj) = v.T, np.roll(v, 1, 0).T
+        px, py = np.asarray(px)[..., None], np.asarray(py)[..., None]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            xint = (xj - xi) * (py - yi) / (yj - yi + 1e-12) + xi
+        return np.logical_xor.reduce(((yi > py) != (yj > py)) & (px < xint), -1)
     return np.zeros(px.shape, dtype=bool)
 
 
@@ -58,7 +53,7 @@ CRACK = 0.1  # units: two floor pieces that come this close to each other are on
 
 
 def on_floor(floors: list[dict[str, Any]], x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """D242: is there floor at these points? In a crack that narrow: yes."""
+    """D243: is there floor at these points? In a crack that narrow: yes."""
     at = lambda u, v: np.any([_pts_in_shape(u, v, s) for s in floors], 0)
     out = at(x, y)
     miss = np.nonzero(~out)  # only these can be in a crack
@@ -136,7 +131,7 @@ class MapGrid:
                 if c1 > c0 and r1 > r0:
                     wall[r0:r1, c0:c1] |= _pts_in_shape(gx[r0:r1, c0:c1], gy[r0:r1, c0:c1], s)
             haz = np.zeros((H, W), bool)
-            if mi.get("hazard_is_no_floor"):  # D242 (maptruth.floor_infos): where one falls, also outside the border
+            if mi.get("hazard_is_no_floor"):  # D243 (maptruth.floor_infos): where one falls, also outside the border
                 haz = ~on_floor(mi["floor_shapes"], gx, gy)
             for hz in [] if mi.get("hazard_is_no_floor") else mi.get("lethal_hazards", []):
                 s = hz.get("shape", hz)
