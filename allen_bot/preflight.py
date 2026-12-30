@@ -272,6 +272,11 @@ def parse_train(args: list[str]) -> dict:
                 inputs=sorted({a for a in args if re.fullmatch(r"--[a-z-]+-(feats|inputs?|clocks?|truth|ahead)", a)} - OLD_INPUTS - set(PUT_RIGHT)))
 
 
+def gates_file() -> Path:
+    """The passes of this machine, for all its folders: most experiments get a folder of their own, and each played the same check again."""
+    return Path(os.environ.get("ALLEN_GATES_FILE") or Path.home() / ".bfu_gates.json")
+
+
 def gate_key(net: str, arenas: str) -> str:
     """Changes whenever something that could make training differ from the real match changes."""
     h = hashlib.md5(arenas.encode())
@@ -284,7 +289,7 @@ def gate_key(net: str, arenas: str) -> str:
     return h.hexdigest()
 
 
-NOT_THE_GAME = {"ALLEN_ARENAS", "ALLEN_CACHE", "ALLEN_FIELD", "ALLEN_CLIP_REWARD", "ALLEN_SPEEDUPS_FILE", "ALLEN_WORKER_THREADS", "ALLEN_ENVS_SCALE", "ALLEN_PFSP_EXP"}  # they say where files are, who plays or what is paid; ARENAS is in the key already
+NOT_THE_GAME = {"ALLEN_QUEUE", "ALLEN_QUEUE_DIR", "ALLEN_QUEUE_SLOTS", "ALLEN_QUEUE_GB", "ALLEN_GATES_FILE", "ALLEN_ARENAS", "ALLEN_CACHE", "ALLEN_FIELD", "ALLEN_CLIP_REWARD", "ALLEN_SPEEDUPS_FILE", "ALLEN_WORKER_THREADS", "ALLEN_ENVS_SCALE", "ALLEN_PFSP_EXP"}  # they say where files are, who plays or what is paid; ARENAS is in the key already
 SWITCHES = {"--true-inputs": "true_inputs", "--ready-inputs": "ready_inputs", "--kill-input": "kill_input", "--fight-inputs": "fight_inputs", "--seat-input": "seat_input", "--dash-clock": "dash_clock",
             "--map-truth": "map_truth", "--shield-input": "shield_input", "--stick-lock": "lock", "--no-slash": "no_slash", "--hold": "keep"}  # those that need no weights of their own
 SHAPES = {"--menu": "menu", "--rel-inputs": "rel", "--aim-lock": "aim", "--two-step": "two_step", "--dash-ahead": "dash", "--goals": "goals", "--throw-toggle": "toggle", "--trunk-norm": "norm", "--own-router": "router", "--opp-label": "label", "--input-scales": "scale"}
@@ -363,7 +368,7 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
             net = str(out / "preflight_net.pt"); torch.save(sd, net)
             if odd:
                 say(f"note the net that plays 'training = real match' has the run's inputs, but not its {', '.join(odd)}: check those once the run has saved a net (python -m allen_bot.gate NET.pt mickbot)")
-        key, cache = gate_key(net, arenas), out.parent / "preflight_gate.json"
+        key, cache = gate_key(net, arenas), gates_file()
         seen = json.loads(cache.read_text()) if cache.exists() else {}
         if key in seen:
             say(f"ok   training = real match: already checked with this code and net ({seen[key]})")

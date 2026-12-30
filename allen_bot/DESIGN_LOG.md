@@ -4469,6 +4469,23 @@ Whole updates of K2 (384 matches, 5 workers) on the laptop, old and new in turns
   times, with other jobs. `test_quickexam.py` holds the old nets to the tournament harness as well.
 - **Not faster:** the exam against Ammar, Chiraag and Self-play A. About 70% of that is their own code.
 
+**The check around every training, and one line for all trainings (2026-12-30, Allen: "from idea to results, what is everything they taking super long on, and should be optimized?", then "Build both").** Not
+faster training: LEVEL stays 8.
+- **Where the time went** (PC, 29 December 20:00 to 30 December 14:30, times of the files in the run folders): 34 trainings, 13.7 h of training and 5.4 h of checks around them (`preflight before`, `gate`);
+  no training at all in 10.2 of 18.5 h, and in 3.6 of those one was waiting for another session's job. 111 of 114 gates passed.
+- **The gate** plays the 400 rounds of the real match side by side (`quickexam`), and the tournament harness plays the first 48 of the same rounds too. They have to come out the same to the tick; if more than
+  one does not, the harness plays all 400 as before. So the match bot's own input code still has a say, and a round is a sharper test than a win rate that may be 7 points off.
+  Same rounds before and now: 623 of 624 (four nets, one of them with `--map-truth`, one from before the menu, against Mick, Juker and PC_s55; the odd one a draw 14 ticks longer). GC_walk again: the
+  same line as this morning (.938 against .945), 84 s where it took 10 min on a full PC. `test_gate.py`. ALLEN_OLD_EXAM=1: all in the harness.
+- **Mick's ways through a map** (.3 s a map) were worked out by each of his up to 16 objects a process; now once for all. 100 rounds against him in one process: 52 to 24 s, the same rounds. Scoring gets this too.
+- **Passes are kept for the whole machine** (`~/.bfu_gates.json`), not for each folder.
+- **The line** (`trainq.py`): xs.sh asks for its turn, so every training started with this code is in it. Two trainings and one check at a time, 4.5 GB free before a start, trials of at most 1M first, then the
+  folder with fewer runs going, then who came first. A training that ends makes room at once; its own check runs beside the next one. Trainings of older folders are seen and take a place.
+  **So: start all runs at once and write no waiting for other sessions' files.** `python3 allen_bot/trainq.py` shows what runs, what waits and for how long there is work; QUEUE_FIRST=1 goes ahead,
+  ALLEN_QUEUE=off does not ask. To take a run out: end its xs.sh. `test_trainq.py`.
+- **Tried for real:** QT_1 to QT_3 (150k steps from PC_s55), started within 2 s of each other: checks and trainings one after the other, all three gates PASS, QT_2 and QT_3 took over the pass of QT_1, never
+  below 2 GB free where I looked (with eight test processes beside them), no ticket left at the end. What a check before a run still costs: 1:50 with the gate, 1:10 to 1:30 when the pass is known.
+
 ## D229 (2026-12-29): did AF still learn at 8M, and is Ammar's bot like Mick? (Allen: "was it still doing better or did it flatten out? im wondering if training more iterations will help", "i think mickbot plays very similar to ammar")
 | AF_1 and AF_2, average | 0-2M | 2-4M | 4-6M | 6-8M |
 |---|---|---|---|---|
@@ -5258,4 +5275,13 @@ Allen: "ok try it out. like in theory right, if we just overfit a ton on each bo
 **The architecture (soft version of "switch networks"):** the counts go into the first layer of the trunk, and the move head gets 4 more heads beside it; move scores = head 0 + sum of g_k x head k, with g = tanh(linear(counts)), no constant. One body, so what holds for everybody is learned once; four small specialists, mixed by style. The gates start at 0 and nothing told means 0: it begins as the net it came from, move for move. The critic reads the counts too. No autoencoder yet (SPEC row 2 stays open): in the perfect case it could only lose something; it belongs to the version that counts during a match.
 **Runs:** ST_1, ST_2 (told) and SC_1, SC_2 (the same line without the input and the heads), same seeds, 20M each from PC_s55, against a wide league: practice bots and our recorded bots. **Held out, never trained on:** SK_116 to 119, the six T6 bots, and the exam three. If D251 is fine, both arms start with the right inputs. (It was not, by a hair: both arms start from PC_s55 with the repaired dash clocks of D239.)
 **Fixed while building, before any run:** (1) one draw = 5 minutes of play (10 of the 48 recorded matches of 30 s, all of their time), not 20 finished rounds: finished ones leave out most of a bot whose rounds are long (main0 had 6, his short ones). A draw is nearest to its own bot in 85%. (2) The league: Mick, Juker, d73, the aimbot and 42 recorded nets, 46 in all; ns_s2, hot_s1, mid_s1 have no recording and are left out, in both arms. Time by how often they beat us (--pool-live, as ALL_1). (3) The recordings are games against PC_s55: how a bot plays depends on whom it meets, so the counts age as our net changes. (4) Self-play A lies outside what the league covers (disc out 3.8 spreads above the mean, cut at 4): a told net has never seen such numbers, the exam may suffer from that alone. Files: stylein.py, style_file.py, test_stylein.py.
+**Caught before the runs:** the first trial called "told" was a plain net: its script never passed the word on, and nothing said so. go.sh now refuses a call without told or plain, and looks into the finished net for the gates and the columns before it reports success. Runs are in ~/src/bfu-tell (code 2c3d053, the shared queue).
 **Marks, before any code** (wins, told minus not told, mean of two seeds): build the real version if the held-out bots of ours gain 4 or more AND the exam does not fall; under 2 on the held-out = knowing the style does not help strangers, out. Read as well: the trained bots (5 or more expected if Allen's theory holds), the worst five, and the same told net with nothing told and with another bot's counts: if that costs nothing, it does not use them.
+
+## D253 (2026-12-30): held walking, so that a net from scratch explores in stretches (row 154; built by the Quality session, f364519)
+Allen: "how can we force exploration even more?", literature first, then "ok".
+**What:** `--move-hold 8` with the menu: a chosen walk goes on for 8 decisions (.26 s); a dash, slash, throw, charge or recall goes through at once.
+**Known before (that session's measurements):** finished nets walk steadily already, 63 to 81% of their walking time in stretches of .26 s or more; holding costs a net that never learned with it (OV_s5 88.5 to 87.4, AF_1 83.6 to 78.5). So it can only pay early, from scratch.
+**Test:** from scratch, plain K2, held and plain, seeds 7 and 8 each, same code and folder. First look at 3M: goes on to 20M only if the two held nets win 5 points more than the two plain ones against the practice bots; the exam is reported then, not used.
+**At 20M:** in if the exam mean of the two pairs is 3 or more ahead (seeds are about 3 apart); otherwise out.
+**When:** after D255 and the two controls of D251.
