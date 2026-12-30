@@ -4704,6 +4704,20 @@ How much of the 18 points is the extra life itself, and how much not knowing abo
 **Test (`bfu-shield/shieldq.sh`, after clockq):** SH_1, SH_2 = RC_1, RC_2 (seeds 371, 372, 8M from PC_s55, practice bots) with the input and 1 round in 10 with a shield: more than an even duel has, less than six players have.
 **Bars, set before the runs** (exam bots, 480 rounds a pair, averaged nets, mean of two): (1) it uses it: with the enemy shielded, the same nets made deaf to the input lose 3 points or more; (2) it helps: with the enemy shielded 5 points or more above RC_1 and RC_2; under 2 no help; between them two more seeds; (3) it costs nothing: ordinary exam 65.7 or more (RC: 67.7).
 
+### D240, result (2026-12-30): no help, no clear harm; the net hardly uses the input
+Averaged nets, 480 rounds a pair (`bfu-shield/out/qx_d240_him.json`, `_me`, `_none`), wins in %, mean over Ammar, Chiraag, Self-play A:
+| shield | SH_1, SH_2 | the same, deaf to it | RC_1, RC_2 (never told) |
+|---|---|---|---|
+| the enemy | 51.9, 47.4 (**49.7**) | 51.2, 45.1 (48.2) | 50.6, 49.4 (**50.0**) |
+| we | 89.0, 81.2 (85.1) | 88.1, 81.9 (85.0) | 87.6, 86.3 (87.0) |
+| nobody | 70.0, 66.5 (**68.2**) | | 67.3, 68.1 (67.7) |
+
+By the bars: (1) uses it: **no** (deaf copies lose 1.5, the bar was 3); (2) helps: **no** (-.3 against RC, under 2); (3) costs nothing in ordinary rounds: **yes** (68.2, over 65.7).
+- **What it does say:** for this recipe most of the drop with a shielded enemy (68 to 50) is not cured by telling the net. ANALYSIS, medium: it is mostly the extra life itself.
+- **What it does not say:** whether more practice would teach it. Light training was asked for and tested: 1 round in 10 has a shield, half of those the enemy's, so 5% of the rounds, 8M steps, starting from a net that never had the input.
+- With the shield on us SH is 1.9 lower than RC, all of it SH_2, which is weak against Ammar in every setting (73% with nobody shielded, 13% draws): that seed, not the shield.
+- **Kept or not is Allen's call,** the input was asked for. As built it is true, tested and free, so `--shield-input --shield-rounds .1` stays ready for the next net from scratch.
+
 ## D233, result (2026-12-30): one net can hold all four; what it does not meet it forgets
 Averaged nets, whole rounds from both seats, 144 a pair (`bfu-round3/out/wrone.json`), exam 480 a pair (`bfu-mix/out/qx_d233.txt`). Wins in %, a draw is no win:
 | | SA_117 | SA_118 | SA_119 | PA | the four | 9 nets nobody here trained on | practice bots | exam |
