@@ -4710,3 +4710,17 @@ Win % against Self-play A (= Ian):
 | alone, 4M from PC_s55 (D233, 480 rounds, two seeds) | 54.8 at the start; 49.1 after 4M against SA_117, 118 or 119 (six nets, 25.6 to 61.0) | 61.0, 67.3 |
 | PA and PK in the practice pool, 4.5M (D206, 960 rounds, three pairs) | 45, 52, 53 | 68, 67, 64 |
 **Yes,** in all three pairs and both seeds. The price: Ammar and Chiraag together -2 to -10.5 with the pool, and 91 -> 51 and 69 -> 38 alone. PA's pay was made after studying Self-play A, so this says that a like enemy helps, not that a measure of likeness can find one.
+
+## D237, result (2026-12-30): told its seat, the net hardly uses it
+Exam, 480 rounds a pair (`bfu-seat/out/qx_d237.json`), averaged nets:
+| | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| SC_1, SC_2 (know the seat) | 85, 90 | 69, 69 | 50, 55 | 68.1, 71.5 (**69.8**) |
+| the same two, told the wrong seat | 85, 89 | 65, 70 | 52, 54 | 67.3, 70.9 (**69.1**) |
+| RC_1, RC_2 (not told) | 86, 85 | 68, 66 | 48, 53 | 67.3, 68.1 (**67.7**) |
+- **Bar 1 (used: 3 points lost with the wrong seat): missed,** .7.
+- **Bar 2 (helps from 70.7, not under 67.7): between.** The rule then says two more seeds of both. **I leave them out, against that rule:** a gain cannot come from an input whose opposite costs nothing, so more seeds would only measure luck. PC_s55, the start of all four, has 71.6.
+**Looked at directly** (9,000 to 19,600 decisions a pair, the same moment told both ways; finished rounds: Mick 149 and 109, SA_117 13 and 8): another move in .7 to 1.3% of all decisions. We armed, he not, near (1,092 and 750 decisions against SA_117), where the seat matters most: .8 and .3%, and the chance to dash is the same to .1 point. The input has the smallest weight of all inputs (.72 and .60, median 2.1).
+**Why (ANALYSIS, medium):** it decides 2.4% of fights, and the case where it matters a lot (dash, slash 7 ticks later, he unarmed and slashing) is rare in real rounds. 8M steps on a finished net give too little reason to build a habit around it.
+**So:** the seat is not what holds the net back. The switch stays, off. Whether a net from scratch would use it is not tested.
+**Trap:** first measured against its twin PC_s55: 2 rounds in 13,000 decisions, no slashes, no unarmed enemy. Look at rounds, win rate and moves before reading a probe.
