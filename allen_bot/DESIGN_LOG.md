@@ -4688,7 +4688,7 @@ The test counts: the specialists are far over 40. A specialist has 29.9 on the o
 
 ## Which code trained what (2026-12-30; the train-speed session's check, commits read by me on the PC)
 Without the speedups 7 and 8 (6e86310 or 294a96e): everything in `bfu-mix` and `bfu-round3` so far (HA_1, HA_2, OA, OP), and on the laptop, by its report, ALL_1, ALW_1, ALR_1, ALR_2. With them: SC_1, SC_2 (`bfu-seat`), CK (`bfu-clock`), SH (`bfu-shield`). The rounds are the same, learning differs by rounding (its tests).
-HA_3 and HA_4 (D231) switch to the new code if SC_1 and SC_2, the first full runs on it, pass their gate and a 60k trial runs; else they train as HA_1 and HA_2 did (`bfu-mix/ha5.sh` prints which). ALR_1 and ALR_2 stay on the old code, as ALL_1 and ALW_1, which they are compared with.
+HA_3 and HA_4 (D231) switch to the new code if SC_1 and SC_2, the first full runs on it, pass their gate and a 60k trial runs; else they train as HA_1 and HA_2 did (`bfu-mix/ha5.sh` prints which). ALR_1 and ALR_2 began on the old code and change to the new one on the way: see D241.
 
 ## D236, the last part, and the baseline for D234 (2026-12-30): PC_s55 against every bot, both seats
 `bfu-res/out/two/all_PC_s55.json`, `allp_PC_s55.json`, the exam three from `bfu-mix/out/qx_controls.json`; 144 rounds a pair (exam three 480), a draw counts half. The one-seat count "17 of 40" is replaced by this one; the lists differ a little, so the two are no measure of the bug.
@@ -4697,3 +4697,16 @@ HA_3 and HA_4 (D231) switch to the new code if SC_1 and SC_2, the first full run
 - **The 11 unseen: 45.7** (TH_s4 55, SK_116 76, SK_117 57, SK_118 15, SK_119 68, T6_C1 38, C2 53, C3 28, N1 39, N2 50, N3 24).
 **So the bars of D234 in numbers:** (1) 50 or more against each of the 44; (2) at least 10 of these 20 beaten and at most 2 of the 23 lost; (3) the 11 unseen at 50.7 or more. One pair has a sigma of about 4 points, so a bot at 47 is not clearly lost.
 **D236 is closed:** nothing concluded from the one-seat numbers changes its direction. The style measures taken as player 1 only are not redone.
+
+## D241 (2026-12-30): every training with the speedups (Allen, to the train-speed session: "make them use the speedups it should always have speedups")
+- **ALR_1, ALR_2 (D235) change code on the way,** done by the train-speed session: stopped after a save, carried on from `resume.pt` with 8906481 in `bfu-fast` on the laptop. Seen at 00:31 PC time, before the change: ALR_1 at 23.9M, ALR_2 at 5.3M of 40M. Its test (its report, not repeated by me): a copy of ALR_2 carried on from the same state with both codes had the same game numbers in the first three updates.
+- **To check before D235 is judged:** the live pool weights, the learning rate and the anneal go on after the resume and do not start again (`metrics.jsonl`, before and after).
+- HA_3, HA_4: fast code after a trial. SC, CK, SH: have it. The hunters (`bfu-sty`): the AURORA session is asked to move them. The train-speed session adds a check to `xs.sh` against old code.
+
+## Would a bot like PA raise the score against Ian? (2026-12-30; Allen: "take my best bot and i think train it against PA (should we also train with league?), see how it changes WR against ian?") Answered from runs we have
+Win % against Self-play A (= Ian):
+| | without PA | with PA |
+|---|---|---|
+| alone, 4M from PC_s55 (D233, 480 rounds, two seeds) | 54.8 at the start; 49.1 after 4M against SA_117, 118 or 119 (six nets, 25.6 to 61.0) | 61.0, 67.3 |
+| PA and PK in the practice pool, 4.5M (D206, 960 rounds, three pairs) | 45, 52, 53 | 68, 67, 64 |
+**Yes,** in all three pairs and both seeds. The price: Ammar and Chiraag together -2 to -10.5 with the pool, and 91 -> 51 and 69 -> 38 alone. PA's pay was made after studying Self-play A, so this says that a like enemy helps, not that a measure of likeness can find one.
