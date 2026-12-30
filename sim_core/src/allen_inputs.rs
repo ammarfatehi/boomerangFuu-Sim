@@ -134,7 +134,7 @@ macro_rules! allen_state {
 
 allen_state!(Fix {
     tag: f32, 12; own: i64, 12; loose: bool, 12; phase: i8, 12; age: f32, 12; top: f32, 12; vel: f32, 24; hit: f32, 12; aim: f32, 12; was_dropped: bool, 12;
-    stun: bool, 6; stun_left: f32, 6; was_dash: bool, 6; was_armed: bool, 6; recall: f32, 6; pull: f32, 6; pull_ok: bool, 6; parried: bool, 6; since: f32, 6;
+    stun: bool, 6; stun_left: f32, 6; was_dash: bool, 6; was_armed: bool, 6; recall: f32, 6; pull: f32, 6; pull_ok: bool, 6; parried: bool, 6; since: f32, 6; strict: bool, 1;
 });
 allen_state!(DashSt {
     timer: f32, 6; push: f32, 6; push_t: f32, 6; push_dur: f32, 6; push_dir: f32, 12; vel: f32, 12; stun_n: f32, 6; dash: bool, 6; seen: bool, 6; pos: f32, 12;
@@ -266,6 +266,7 @@ fn fix_row(s: &Fix, i: usize, raw: &mut [f32], wh: V2, alive: bool, ticks: f64) 
     let turn_cos = 20f64.to_radians().cos() as f32;
     let parried = s.parried.r(i);
     parried.fill(false);
+    let strict = s.strict.r(i)[0];
     for k in 0..N_D {
         let q = &d[k * D_W..(k + 1) * D_W];
         here[k] = q[6] > 0.5;
@@ -290,12 +291,12 @@ fn fix_row(s: &Fix, i: usize, raw: &mut [f32], wh: V2, alive: bool, ticks: f64) 
         if again {
             phase[k] = THROWN;
         }
-        let parry = known && !loose[k] && !dropped[k] && !back[k] && turned && spd[k] > (0.96 * LIMIT64) as f32 && s0 > 1.0;
+        let parry = known && !loose[k] && !dropped[k] && !back[k] && turned && spd[k] > (0.96 * LIMIT64) as f32 && s0 > 1.0 && (!strict || spd[k] > 0.93 * s0);
         if parry {
             let at = scale([q[0], q[1]], wh);
             let (mut who, mut near) = (0, f32::INFINITY);
             for p in 0..6 {
-                let x = if slash[p] { norm(sub(pos[p], at)) } else { 1e9 };
+                let x = if slash[p] && (armed[p] || !strict) { norm(sub(pos[p], at)) } else { 1e9 };
                 if x < near {
                     (who, near) = (p, x);
                 }

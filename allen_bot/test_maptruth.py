@@ -135,7 +135,7 @@ def test_the_critic_is_told_the_truth(monkeypatch):  # 23:31, who is alive: righ
     new_sim(); torch.manual_seed(1); probe = pool_env(monkeypatch, True); arch = dict(obs_dim=probe.obs_dim, menu=True, rel=True, true=True, lstm=16); net = AllenPolicy(**arch)
     envs = [pool_env(monkeypatch, True, nets=(net,), true_critic=True), pool_env(monkeypatch, False, nets=(net,), true_critic=True), pool_env(monkeypatch, True, nets=(net,))]
     r = np.random.default_rng(1); his = P.PRIV_OPP_START + 6; timers = np.r_[:7, his:his + 7]; rays = np.r_[his + 7:his + 13]; reward = 31; ret = 32
-    discs = np.r_[P.PRIV_DISC_START + 7:P.PRIV_DISC_END:8]; keep = np.delete(np.arange(P.PRIV_TOTAL_DIM), np.r_[timers, rays, reward, ret, discs, 23:31]); off = np.zeros(4); looks = 0; pay = [0., 0.]
+    discs = np.r_[P.PRIV_DISC_START + 7:P.PRIV_DISC_END:8]; keep = np.delete(np.arange(P.PRIV_TOTAL_DIM), np.r_[timers, rays, reward, ret, discs, 23:31, P.SD_AT]); off = np.zeros(4); looks = 0; pay = [0., 0.]
     for t in range(400):
         q = [e.privileged_obs().copy() for e in envs]; np.testing.assert_array_equal(q[0], q[1]); np.testing.assert_array_equal(q[0][:, keep], q[2][:, keep])
         c, up, foe = envs[0].vec.get_clocks(), envs[0].alive[:, 0], envs[0].alive[:, 0] & (envs[0].obs[:, 0, F.V2_ENEMY_OFF + 4] > .5)
@@ -225,3 +225,20 @@ def test_shaping_adds_up_to_nothing_over_a_round(monkeypatch):
         _, (_, rew, term, _, _) = _play(e, r, t); total += rew; now = phi(); over = e.ended; go = ~over & e.alive[:, 0]
         worst = max(worst, np.abs(total - (now - first))[go].max(initial=0.)); rounds += over.sum(); total[over], first[over] = 0., now[over]
     assert rounds > 10 and worst < 1e-4, (rounds, worst)
+
+
+def test_the_picture_is_where_the_map_is(infos):
+    """Walls and water in the near picture against the exact shapes, averaged over each cell; the old picture stands a quarter unit too far up and right."""
+    from allen_bot.mapgrid import MapGrid, NEAR_CELL, NEAR_N, _pts_in_shape
+    r = np.random.default_rng(0); err = {}
+    sub = (np.arange(8) + .5) / 8 - .5; sx, sy = (g.ravel() * NEAR_CELL for g in np.meshgrid(sub, sub))
+    for which, g in (("old", MapGrid(infos)), ("new", MapGrid(T.floor_infos(infos)))):
+        e = []
+        for a, mi in enumerate(infos):
+            b, M = mi["bounds"], 60; pos = np.stack([r.uniform(b["min_x"], b["max_x"], M), r.uniform(b["min_y"], b["max_y"], M)], 1); o = np.zeros((M, 277), np.float32); o[:, :2] = (pos - g.centers[a]) / g.half[a]; o[:, 273:275] = 1; o[:, 271:273] = -1
+            pic = g.build(np.full(M, a), o, None, None, None)[:, :NEAR_N ** 2]; c = pos[:, None] + g.off_n[None]; moving = {int(m["wall_index"]) for m in mi.get("moving_walls", [])}; x, y = c[..., 0, None] + sx, c[..., 1, None] + sy; hit = np.zeros(x.shape, bool)
+            for i, s in enumerate(mi["solid_walls"]):
+                if i not in moving and not s.get("is_oob"): hit |= _pts_in_shape(x, y, s)
+            e.append(np.abs(np.clip(hit.mean(-1) * 4, 0, 1) - pic).mean())
+        err[which] = np.array(e)
+    print("mean error by map:", {k: v.round(4) for k, v in err.items()}); wall = err["old"] > .005; assert wall.sum() >= 3 and (err["new"][wall] < .8 * err["old"][wall]).all(), err

@@ -36,7 +36,7 @@ def test_they_are_the_games_clocks(monkeypatch):
 
 
 def test_the_rust_and_the_numpy_inputs_get_the_same(monkeypatch):
-    new_sim(); a, b = (pool_env(monkeypatch, fast, n=16, nets=(pool_member("mickbot"),), map_truth=True, seed=7) for fast in (True, False)); r, moved = np.random.default_rng(0), 0
+    new_sim(); a, b = (pool_env(monkeypatch, fast, n=16, nets=(pool_member("mickbot"), pool_member("aimbot:1.0")), map_truth=True, seed=7) for fast in (True, False)); r, moved = np.random.default_rng(0), 0
     assert a.fe.fast is not None and b.fe.fast is None
     from allen_bot import clocks
     real = clocks.settle
@@ -87,3 +87,17 @@ def test_what_is_left_of_a_dash_and_a_blade():
                 x, y = was[..., i], c[..., i]; run = ok & up & (x > .0334) & (y > 0) & (y < x); seen[k] += run.sum(); assert ((np.abs((x - y)[run] - .016666) < 2e-5) | (i == 4) & (y[run] < .101)).all()  # a dash that runs into something is half over, or two thirds
         was, up = c.copy(), ok
     assert seen.min() > 500, seen
+
+
+def test_a_disc_off_the_wall_is_no_parry(monkeypatch):
+    """ObsFix.strict (rows with map_truth): of the turns it calls a parry, those the game counted as one; and nobody without the switch sees anything else than before."""
+    new_sim(); told = {}
+    for on in (False, True):
+        e = pool_env(monkeypatch, True, n=64, nets=(pool_member("aimbot:1.0"),), map_truth=on, seed=11); r = np.random.default_rng(2); real, prev = np.zeros((64, 6), bool), None; tick = e._tick; T = [0, 0]
+        def seen(*a, **k): nonlocal real; out = tick(*a, **k); real |= np.asarray(out[6])[:, :, P.S_PARRY] > 0; return out
+        e._tick = seen
+        for t in range(500):
+            e.learner_obs(); fix = e.fe.fix; hit = (fix.hit == 1.0) & (fix.aim == 1.0) & e.alive; T[0] += hit.any(1).sum(); T[1] += (hit.any(1) & ~real.any(1)).sum(); real[:] = False
+            x = np.zeros((64, 4), np.int64); x[:, 0] = r.choice(np.nonzero(KIND == 0)[0], 64); e.step(x); e.pop_infos()
+        told[on] = T
+    print("called a parry, of those no parry in the game:", told); assert told[False][1] >= 5 and told[True][1] <= told[False][1] // 5, told

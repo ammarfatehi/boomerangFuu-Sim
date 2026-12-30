@@ -76,8 +76,8 @@ def floor_edges(mi: dict[str, Any]) -> np.ndarray:
 
 
 def floor_infos(infos: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The same maps with a note for MapGrid: what is not floor is a hazard, also outside the border."""
-    return [dict(mi, hazard_is_no_floor=fixed_floor(mi)) for mi in infos]
+    """The same maps with a note for MapGrid: what is not floor is a hazard, also outside the border; and its picture is where the map is."""
+    return [dict(mi, hazard_is_no_floor=fixed_floor(mi), centred=True) for mi in infos]
 
 
 class MapTruth:

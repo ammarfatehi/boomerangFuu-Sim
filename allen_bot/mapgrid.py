@@ -158,7 +158,10 @@ class MapGrid:
                     haz[r0:r1, c0:c1] |= _pts_in_shape(gx[r0:r1, c0:c1], gy[r0:r1, c0:c1], s)
             st = np.stack([wall, haz])
             rasters.append(np.concatenate([_box_filter(st, int(NEAR_CELL / RES)), _box_filter(st, int(FAR_CELL / RES))]))
-            origins.append((ox, oy))
+            # `_box_filter` with an even window looks around the lower corner of a pixel, not its middle: everything drawn from the raster stood a quarter unit too far up and right,
+            # against gates, boxes and switches, which are drawn as points. Nets have learned it that way; right for those with map_truth (D243)
+            half = RES / 2 if mi.get("centred") else 0.0
+            origins.append((ox - half, oy - half))
             walls = mi.get("solid_walls", [])
             mw_pts.append([_cloud(walls[int(m["wall_index"])]) for m in mi.get("moving_walls", [])])
             mw_c0.append([(walls[int(m["wall_index"])]["cx"], walls[int(m["wall_index"])]["cy"]) for m in mi.get("moving_walls", [])])

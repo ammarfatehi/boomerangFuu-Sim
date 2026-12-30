@@ -6,7 +6,8 @@ what can't be counted that way. The rules were measured against the simulator's 
  hidden  a swing while the flag of the one before is still on (shove, catch, swing): seen by the jump of the lunge along the face
  cut     a dash ended by a slash, or stopped before water (`stop_dash` in sim.rs), leaves .35 s of its cooldown, whenever that was
  both    an enemy who dashes and swings between two looks: seen by how far he came
- ram     a dash that ran into somebody is at once two thirds over, but its cooldown is not: a cut leaves that much more"""
+ ram     a dash that ran into somebody is at once two thirds over, but its cooldown is not: a cut leaves that much more
+With them goes `ObsFix.strict`: a charged disc that bounced off a wall was taken for a parried one, and the nearest swinging player for the one who parried it."""
 from __future__ import annotations
 
 import numpy as np
@@ -127,4 +128,5 @@ def settle(fe, out: np.ndarray, obs: np.ndarray, wh: np.ndarray, on: np.ndarray,
 
     put(both | cut & (now > left), np.where(both, left - room / DASH_CD_S, left), "self_dash_cd", "opp_dash_cd", 0)
     put(parry | hidden, np.where(parry, fix.PARRY, 1.0), "self_slash_cd", "opp_slash_cd", 1)
+    put(ram & (into < RAM_S), (RAM_S + (n > 0.01) / 60.0) / DASH_DUR_S, "self_dash_elap", "opp_dash_elap", 2)
     put(hidden, np.full((R, 6), fe.dt_dec / SLASH_DUR_S), "self_slash_elap", "opp_slash_elap", 3)

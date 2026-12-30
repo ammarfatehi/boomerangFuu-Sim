@@ -26,6 +26,7 @@ from allen_bot.physics import (DISC_BASE_SPEED_LIMIT, DISC_BASE_THROW_FORCE, DIS
 PARRY_CD_S, CATCH_CD_S = 0.77, 0.09  # .79 and .10, seen on average half a decision later
 THROW_S, FULL_CHARGE_S = 0.45, 0.15
 FAST = 0.96 * DISC_BASE_SPEED_LIMIT
+KEEPS = 0.93  # a parried disc has at least .95 of its speed, one that met a wall .8 (.92 at most)
 TURN_COS = math.cos(math.radians(20))
 PARRY_REACH = 5.0
 CLASH_REACH = 5.0  # units between two players whose swings met (seen: up to 3.1)
@@ -65,6 +66,7 @@ class ObsFix:
         self.pull, self.pull_ok = np.zeros((M, 6), np.float32), np.zeros((M, 6), bool)
         self.dashes = Dashes(M, self.ticks)
         self.parried = np.zeros((M, 6), bool)  # by player id, this decision: a parry or a clash
+        self.strict = np.zeros(M, bool)  # D243 (map_truth): rows in which a bounce off a wall is not taken for a parry, and only armed players parry
         self.since = np.full((M, 6), 99.0, np.float32)  # ticks since then
 
     def reset(self, m: np.ndarray | slice) -> None:
@@ -83,13 +85,13 @@ class ObsFix:
         d = out[:, V2_DISC_OFF:V2_DISC_OFF + N_DISC * V2_DISC_W].reshape(M, N_DISC, V2_DISC_W)  # a view
         e = raw[:, V2_ENEMY_OFF:V2_ENEMY_OFF + N_ENEMY * V2_ENEMY_W].reshape(M, N_ENEMY, V2_ENEMY_W)
         # players by id: where (from me, in units), stunned, slashing
-        pos, stun, slash = np.full((M, 6, 2), 1e6, np.float32), np.zeros((M, 6), bool), np.zeros((M, 6), bool)
+        pos, stun, slash, armed = np.full((M, 6, 2), 1e6, np.float32), np.zeros((M, 6), bool), np.zeros((M, 6), bool), np.zeros((M, 6), bool)
         me = np.clip(np.rint(raw[:, 13]).astype(np.int64), 0, 5)
         self.me, r = me, rows[:, 0]
-        pos[r, me], stun[r, me], slash[r, me] = 0.0, raw[:, 11] > 0.5, raw[:, 10] > 0.5
+        pos[r, me], stun[r, me], slash[r, me], armed[r, me] = 0.0, raw[:, 11] > 0.5, raw[:, 10] > 0.5, raw[:, 6] > 0.5
         mi, si = np.nonzero(e[:, :, 4] > 0.5)
         pid = np.clip(np.rint(e[mi, si, 14]).astype(np.int64), 0, 5)
-        pos[mi, pid], stun[mi, pid], slash[mi, pid] = e[mi, si, :2] * wh[mi], e[mi, si, 12] > 0.5, e[mi, si, 11] > 0.5
+        pos[mi, pid], stun[mi, pid], slash[mi, pid], armed[mi, pid] = e[mi, si, :2] * wh[mi], e[mi, si, 12] > 0.5, e[mi, si, 11] > 0.5, e[mi, si, 7] > 0.5
 
         here = d[:, :, 6] > 0.5
         tag, own = d[:, :, 11].copy(), np.rint(d[:, :, 8]).astype(np.int64)
@@ -114,10 +116,11 @@ class ObsFix:
         loose &= ~back_again  # thrown in the very moment its owner was stunned: a disc that was knocked out slows down at once
         phase = np.where(back_again, THROWN, phase)
         parry = known & ~loose & ~dropped & ~back & turned & (spd > FAST) & (s0 > 1.0)
+        parry &= ~self.strict[:, None] | (spd > KEEPS * s0)  # a charged disc is still that fast after a wall, which takes a fifth of its speed
         self.parried[:] = False
         if parry.any():
             a, k = np.nonzero(parry)
-            dist = np.where(slash[a], np.linalg.norm(pos[a] - d[a, k, None, :2] * wh[a, None], axis=-1), 1e9)
+            dist = np.where(slash[a] & (armed[a] | ~self.strict[a, None]), np.linalg.norm(pos[a] - d[a, k, None, :2] * wh[a, None], axis=-1), 1e9)
             who = dist.argmin(-1)
             ok = dist[np.arange(len(a)), who] < PARRY_REACH
             self.parried[a[ok], who[ok]] = True
