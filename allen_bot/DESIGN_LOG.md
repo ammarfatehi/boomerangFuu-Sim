@@ -4908,3 +4908,16 @@ Four nets now (HA_3, HA_4: seeds 373, 374, trained with the speedups). Wins in %
 - **The check before the runs was thinner than it said:** its third enemy (main0) had 0 finished rounds and passed as "wrong 0". The recount above replaces it.
 - **Fix, not built or tried:** give the critic (training only) dashes, time close by and the allowance left, then GA_far and GA_walk again with the same seeds: one change. Bar: few dashes up clearly against the start bot. Only if that fails is the pay itself the problem.
 **So:** first that fix (if Allen agrees), then distance at the attack as the axis, then a dash block for boxes that are still empty. The six nets are kept (`bfu-like/new/nets/` on the PC) as possible enemies for the all-bots league; Allen decides. Code and pictures: the session's notes, `playstyle-map/`. Nothing of it is in the repo.
+
+## D246 (2026-12-30): how does a practice bot learn to dash less: a price per dash, or a critic that sees the dashes? (row 148)
+**Why:** D242's pay for few dashes was paid right and not learned: it comes at the kill, and the critic is not told the dashes so far. Allen: "Shouldn't we just be setting a reward for, like, decreasing the dashes or something?"
+**Known before** (whole rounds against PC_s55, 30 s recordings): from nothing, 20M, with a price of .146 to .37 a dash, fading: 2, 6, 7, 15, 21, 40 dashes a minute (SB_116, SK_116, SK_119, SA_118, SK_118, SA_116); without: 49, 50 (ST_far, ST_pat); with a bonus: 49, 52, 55 (117). At .146 both stayed strong, from .27 on three of four were weak. They differ in more than the price, so it is a sign, not a proof.
+**Four runs, 6M, everything like GA_far (C3, seed 601) and GA_walk (SK_118, seed 602) but one thing** (`~/src/bfu-gap` on the PC, `audit/fourq.sh`, after `stepscore`):
+- **GC_far, GC_walk, critic:** the same pay; the critic, in training only, also gets the dashes so far, the share of the round close by and what is left of the dash allowance (`ALLEN_STYLE_CRITIC=1`, three slots that were always 0; their weights start at 0).
+- **GP_far, GP_walk, price:** the dash part is taken out of the kill's pay and every dash costs .15 at once, not fading (a kill in style pays 1). The critic as it was.
+**Checked before:** 234 kills in four short matches recounted from the picture, 0 wrong, the price too; the three numbers equal the pay's own counters, all other inputs unchanged. A trial of 100k steps each has to show that they reach the critic in the training's workers, else nothing starts.
+**Marks, before the runs:**
+1. **learned:** "few dashes" at a kill (0 to 1, mean over PC_s55, Mick, d73, aimbot) at least .10 above the old twin (GA_far .63, GA_walk .75) and above the start bot (.61, .86);
+2. **on the map's line:** under 25 dashes a minute against PC_s55, whole rounds (old twins 27, 31);
+3. **strong:** 45% or more against PC_s55 over 288 rounds, draw = half.
+**Which way wins:** the one that passes 1 to 3 on both bots. If both do: fewer dashes; within 3 a minute the price, it is simpler. If none: the hard limit (one dash in 4 s) is next. One run each: a narrow result is a sign only.
