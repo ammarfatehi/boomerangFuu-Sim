@@ -66,8 +66,8 @@ def test_a_walk_is_judged_against_the_rows_that_count():
 def test_a_parry_is_not_a_swing_he_makes():
     from allen_bot import foresee as Q
     f = np.zeros((Q.H + 6, 2, Q.N_FACTS), np.float32); f[..., 10] = f[..., 12] = 1.; f[0, :, 11] = 1.
-    for t in range(3, len(f)): f[t, 0, 6] = max(1.17 - .05 * (t - 3), 0); f[t, 1, 6] = max(.97 - .05 * (t - 3), 0)  # .. his clock jumps: a parry, a swing
-    f[:3, 0, 6] = .6, .55, .5; yes, ok, *_ = Q.answers(f); assert ok[0, :, 0].all() and yes[0, :, 0].tolist() == [0., 1.]
+    for t in range(3, len(f)): f[t, 0, 6] = max(1.17 - .05 * (t - 3), 0); f[t, 1, 6] = max(.97 - .05 * (t - 3), 0)  # .. his clock jumps: a parry in the middle of a swing (it is over .69 then), a swing
+    f[:3, 0, 6] = .85, .8, .75; yes, ok, *_ = Q.answers(f); assert ok[0, :, 0].all() and yes[0, :, 0].tolist() == [0., 1.]
 
 
 # ---- round 2
