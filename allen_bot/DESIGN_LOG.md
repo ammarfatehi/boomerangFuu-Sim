@@ -4820,6 +4820,18 @@ Same scoring as ALL_1 (`all_ALW_1.json`, `allp_`, `ex_`), a draw counts half:
 - **Fresh rounds** (seed 9700000, 480 a pair, `confirm_ALW_1.json`, +- 90%): PC_s55 **77.8** +- 3.0 (so 44 of 44), PA **64.9** +- 3.5 (first set 61.8), RW_29 74.2 +- 3.2 (68.4), **ALL_1 50.5** +- 3.7: face to face the two sizes are even.
 - For D244 the size is **big** by the rule set before (higher mean over the 44).
 
+### D234, against the six bots of D242, made after both nets were done (2026-12-30)
+240 rounds a pair, both seats (`bfu-res/new6.sh`, `out/two/new6_controls.json`), wins in %:
+| | GA_far | GA_pat | GA_walk | GO_far | ST_far | ST_pat | mean |
+|---|---|---|---|---|---|---|---|
+| PC_s55 | 29 | 30 | 13 | 10 | 9 | 20 | 18.6 |
+| ALL_1, normal | 82 | 92 | 74 | 67 | 77 | 85 | **79.4** |
+| ALW_1, 4x | 81 | 90 | 82 | 81 | 78 | 80 | **82.0** |
+
+- **It carries over to new bots of our own making,** also to ST_pat and ST_far, trained from nothing. Size: +2.6, inside the error (about +- 2.8).
+- **What it does not say:** all six were trained against PC_s55, so its 18.6 is their homework, and all come from our simulator, inputs and training. A bot from a friend is further away; that is what D244 measures.
+- **For D244, added before its scores:** ALN_1 and ALN_2 play these six as well. A reading next to the bar, not a new bar.
+
 ## D244 (2026-12-30): the same training without the outside bots: does it carry over to them? (row 132)
 **Question:** friends will bring bots he has never seen. ALL_1 cannot answer for that; the exam three can, if they stay out.
 **Runs, laptop:** ALN_1, ALN_2 (seeds 391, 392) = the all-bots training, 40M from PC_s55, `--pool-live`, with 39 enemies: the 44 without Ammar, Chiraag, Self-play A **and without PA and PK**, whose pay came from studying Self-play A (D206). Size: the one with the higher mean over the 44, decided when ALW_1 is scored. Newest code, new folder. Start when ALR_1 and ALR_2 are done. Code 451e472, folder `bfu-aln` on the laptop.
