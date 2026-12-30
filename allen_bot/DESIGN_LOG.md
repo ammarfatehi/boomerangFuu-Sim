@@ -4870,6 +4870,16 @@ Both runs 40M, GATE PASS. `bfu-res/score_n.sh`; exam 480 rounds a pair (`ex_ALN.
 
 **Next, no training: when was it lost?** The saved nets of both at 3, 6, 10, 20, 30M against the three (laptop, `bfu-aln/steps.sh`, 240 rounds a pair). Written before the scores: if the exam stays near 71.6 for long and falls late, it forgets, and a shorter run or more of the old practice would hold it; if it is at 65 by 6M, the new mix itself does it. For the reason only, **not to choose a number of steps with:** that would be tuning on the exam.
 
+### D244, why (2026-12-30): not an unknown style, not too little practice; our own net gave up its throws
+Put together from what was measured already; no new run.
+- **The fair control is RC, not PC_s55.** PC_s55 is the best of many nets, 8M more of the plain recipe already end at 67.7 (D223). Against RC (Ammar 86, Chiraag 67, Self-play A 51): ALN 72, 61, 63 = **-13, -7, +12**. A trade more than a loss, 2.4 on the mean.
+- **It did forget at first, and mostly came back:** in the training notes Mick falls from 82 and 89% (0 to 3M) to 63 and 62% (3 to 6M) in both runs, and ends at 92 and 75%. The seven practice bots had 6 to 16% of the time; ALL and ALW 7 to 13%. `--pool-keep 7 0.5` (D218, "in") was left out of all these runs: **my omission, not a decision,** and not told to Allen before.
+- **But more practice is no cure:** M2_1 and M2_2 (D223) gave it 80% of 20M steps, kept practice at 88.5 and 89.9, and still had 62.0 and 60.6 in the exam. So no run for that.
+- **Not the enemies' style** (D247).
+- **What did change is our own play against Ammar:** PC_s55 beats him with the disc in 53% of the rounds, RC_1 in 46%, ALN_1 in 23%, ALN_2 in 9%. M2 and KF had lost the same thing. ALW_1, which met him, wins by slash instead (77% of the rounds; disc 12%). ANALYSIS, medium: our own bots push the net towards their close fight, the throws go, and only meeting the outside bot itself builds a replacement.
+- The stages at 3 to 30M (laptop, away) would show when it happens; no decision waits for them.
+**So for the friends' bots:** of all that was tried only training against outside bots helped against outside bots (ALL_1, ALW_1), and whether that carries over to a new one cannot be tested: all three are used up for those nets. A newer bot of a friend, kept as a test only, would answer it.
+
 ## D231, result (2026-12-30): half-trained versions of the meta bots do no harm and teach nothing new
 Four nets now (HA_3, HA_4: seeds 373, 374, trained with the speedups). Wins in %, both seats, 144 rounds a pair, exam 480; `bfu-round3/out/wr231b.json`, `bfu-mix/out/qx_d231b.json`:
 | | the three (SA_117 to 119) | ten strangers | practice | exam |
@@ -4953,5 +4963,5 @@ A draw = half (`all_ALW20`, `all_ALW30`, `ex_ALWsteps`, `new6_ALWsteps`; the exa
 
 - **Mark 1 fails in both** (15 of 17 asked for each). The three stand in the outer half, not outside: several unseen bots of ours are further away (SK_116, C2, SK_119) and ALN did not lose against them.
 - **Mark 2 fails:** the order is wrong. Self-play A is the furthest and gained, Ammar does nearly what our main2 does in the same situation and lost most. Over the 20 the distance goes with less gain (habits r -.60, .4% by luck; actions -.35, 7%), but much of that is the six bots made to beat PC_s55, against which everything gains.
-- **So the loss against Ammar is not a matter of an unknown style.** Open: did it forget? ALN_2 also lost against practice Mick (98 to 82), ALN_1 little (94). The saved stages of D244 are being played for that.
+- **So the loss against Ammar is not a matter of an unknown style.** What it is instead: "D244, why".
 - **Limits:** every bot was seen against PC_s55 only; four training enemies have no recording; both measures say what a bot does, not how well timed it is.
