@@ -216,16 +216,17 @@ def test_a_pool_net_sees_what_a_learner_would(monkeypatch):
 
 def test_shaping_adds_up_to_nothing_over_a_round(monkeypatch):
     """The water term of the reward: with rays of one kind before a decision and of another after it, standing at a border would pay again and again."""
-    new_sim(); e = pool_env(monkeypatch, True, true_critic=True); e.cfg = type(e.cfg)(**{**vars(e.cfg), **{k: 0. for k in ("kill", "death", "win", "unarmed_death", "parry", "throw_cost", "bad_death", "w_danger", "w_armed", "w_zone", "w_aim")}, "w_hazard": .1, "gamma": 1.})
+    new_sim(); e = pool_env(monkeypatch, True, true_critic=True, round_end_early=True); e.cfg = type(e.cfg)(**{**vars(e.cfg), **{k: 0. for k in ("kill", "death", "win", "unarmed_death", "parry", "throw_cost", "bad_death", "w_danger", "w_armed", "w_zone", "w_aim")}, "w_hazard": .1, "gamma": 1.})
     from allen_bot.reward import potential
     r, N, wh = np.random.default_rng(5), 12, None
     total, first, rounds = np.zeros(12), None, 0
     phi = lambda: np.where(e.alive[:, 0], potential(e.true_obs()[:, 0], e.arena_wh[e.get_arena_indices()], e.cfg), 0.)
-    first = phi(); worst = 0.
-    for t in range(500):
-        _, (_, rew, term, _, _) = _play(e, r, t); total += rew; now = phi(); over = e.ended; go = ~over & e.alive[:, 0]
+    first = phi(); worst = kept = 0.; ends = 0
+    for t in range(1500):
+        was = phi(); _, (_, rew, term, _, _) = _play(e, r, t); total += rew; now = phi(); over = e.ended; go = ~over & e.alive[:, 0]
+        dead = e.died[:, 0]; kept = max(kept, np.abs(total - (was - first))[dead].max(initial=0.)); ends += (dead & over & (was < -.01)).sum()  # a death pays nothing back, also when it ends the round
         worst = max(worst, np.abs(total - (now - first))[go].max(initial=0.)); rounds += over.sum(); total[over], first[over] = 0., now[over]
-    assert rounds > 10 and worst < 1e-4, (rounds, worst)
+    assert rounds > 10 and worst < 1e-4 and ends > 5 and kept < 1e-4, (rounds, worst, ends, kept)
 
 
 def test_the_picture_is_where_the_map_is(infos):
