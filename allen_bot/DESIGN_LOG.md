@@ -4849,6 +4849,27 @@ Same scoring as ALL_1 (`all_ALW_1.json`, `allp_`, `ex_`), a draw counts half:
 - **between:** look at each of the three; no recipe change from this.
 Also read: PA and PK (now unseen) and the 11, next to PC_s55 and ALL_1.
 
+### D244, result (2026-12-30): beating all our own bots does not carry over to outside bots
+Both runs 40M, GATE PASS. `bfu-res/score_n.sh`; exam 480 rounds a pair (`ex_ALN.json`), the rest a draw = half (`all_`, `new6_`):
+| | PC_s55 | ALW_1 (met the outside bots) | ALN_1 | ALN_2 |
+|---|---|---|---|---|
+| exam, wins: Ammar | 90.6 | 89.6 | 72 | 72 |
+| Chiraag | 69.4 | 74.0 | 66 | 55 |
+| Self-play A | 54.8 | 70.4 | 64 | 62 |
+| **mean** | **71.6** | 78.0 | 67.7 | 62.9 |
+| 35 of its own enemies | 50.6 | 83.9 | 84.7 | 71.1 |
+| PA, PK (not met by ALN) | 19, 26 | 62, 70 | 67, 61 | 45, 52 |
+| 11 unseen of ours | 45.7 | 74.9 | 78.6 | 65.0 |
+| six of D242, wins | 18.6 | 82.0 | 83.1 | 57.4 |
+
+**By the bar: 65.3, under 67.7: what ALL_1 and ALW_1 have against the three they learned from them; the breadth of our own bots does not replace outside ones.**
+- **Within our family it carries over fully:** ALN_1 is as good as ALW_1 on every bot of ours, met or not.
+- **Outside it goes both ways:** Self-play A +8 (nearly half of what ALW_1 gained by meeting it), Chiraag -9, Ammar -18. Not a plain "no": it moved towards our own kind of enemy, and Ammar and Chiraag are another kind.
+- **The two seeds differ a lot:** ALN_2 draws a quarter of its rounds against our newer bots and is 14 lower on its own enemies. The bar would read the same with ALN_1 alone (67.7, still 3.9 under PC_s55).
+- The 11 unseen and the six of D242 are therefore no test for "strangers": they are our own kind. **Only the exam three are.**
+
+**Next, no training: when was it lost?** The saved nets of both at 3, 6, 10, 20, 30M against the three (laptop, `bfu-aln/steps.sh`, 240 rounds a pair). Written before the scores: if the exam stays near 71.6 for long and falls late, it forgets, and a shorter run or more of the old practice would hold it; if it is at 65 by 6M, the new mix itself does it. For the reason only, **not to choose a number of steps with:** that would be tuning on the exam.
+
 ## D231, result (2026-12-30): half-trained versions of the meta bots do no harm and teach nothing new
 Four nets now (HA_3, HA_4: seeds 373, 374, trained with the speedups). Wins in %, both seats, 144 rounds a pair, exam 480; `bfu-round3/out/wr231b.json`, `bfu-mix/out/qx_d231b.json`:
 | | the three (SA_117 to 119) | ten strangers | practice | exam |
