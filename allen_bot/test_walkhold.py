@@ -31,7 +31,7 @@ def by_the_words(moves, is_open, N):
     """The rule once more, one seat, a loop over its decisions: (N decisions, moves), is_open (T, 53)."""
     out, free, walk, more = [], [], None, 0
     for m, o in zip(moves, is_open):
-        on = walk is not None and more > 0 and o[walk]
+        on = walk is not None and more > 0 and o[walk] and o[:16].any()
         free.append(not on)
         if KIND[m] not in (WALK, STAND):
             walk = None
@@ -94,6 +94,45 @@ def test_log_prob_and_entropy_are_those_of_a_menu_with_one_walk():
     assert torch.isfinite(lg.grad).all()
 
 
+def test_a_stun_ends_it_standing_too():
+    """The real blocking: stunned he can do nothing but stand, and afterwards he is free to pick again."""
+    from allen_bot.menu import N_MOVES as n, block_np
+    for first in (3, STAND_I):
+        h, z = MoveHold(1, 8, menu=True), np.zeros((1, n), np.float32)
+        f = np.zeros((2, 2561), np.float32)
+        f[:, 6] = 1  # armed
+        f[1, 11] = 1  # stunned
+        calm, stun = (block_np(z, f[i:i + 1], True) for i in (0, 1))
+        assert (calm[0, :16] > -1e6).all() and not (stun[0, :16] > -1e6).any() and stun[0, STAND_I] > -1e6
+        got = [h.apply(np.array([m]), logits=l) for m, l in ((first, calm), (9, calm), (STAND_I, stun), (9, calm), (5, calm))]
+        assert [int(d[0]) for d, _ in got] == [first, first, STAND_I, 9, 9] and [bool(x[0]) for _, x in got] == [True, False, True, True, False]
+
+
+def test_older_code_refuses_such_a_net(tmp_path, monkeypatch):
+    """Code from before D253 knows move_hold, and would hold the attacks too: the mark walk_hold is what it does not know."""
+    from allen_bot.env import AllenVecEnv
+    env = AllenVecEnv(num_envs=2, seed=1, **KW)
+    plain, sd = net(env, 1).state_dict(), net(env, 8).state_dict()
+    assert set(sd) - set(plain) == {"actor_enc.walk_hold"}, "a net that does not hold is as it was"
+    torch.save(sd, tmp_path / "a.pt"); export(str(tmp_path / "a.pt"), str(tmp_path / "a.npz"))
+    AllenBotV2(weights_path=tmp_path / "a.npz")
+    with monkeypatch.context() as m:
+        m.setattr(S, "KNOWN", S.KNOWN - {"walk_hold"})
+        with pytest.raises(ValueError, match="walk_hold"):
+            AllenBotV2(weights_path=tmp_path / "a.npz")
+    with pytest.raises(RuntimeError, match="nexpected|walk_hold"):
+        AllenPolicy(obs_dim=env.obs_dim, menu=True, rel=True, true=True, lock=True, lstm=32).load_actor_state_dict(sd)
+    bare = {k: v for k, v in sd.items() if k != "actor_enc.walk_hold"}
+    with pytest.raises(RuntimeError, match="walk_hold"):
+        AllenPolicy.from_checkpoint(bare, obs_dim=env.obs_dim, actor_only=True)
+    torch.save(bare, tmp_path / "b.pt")
+    np.savez(tmp_path / "b.npz", **{k: v.numpy() for k, v in bare.items() if k.startswith(("actor_enc.", "actor_heads."))})
+    with pytest.raises(ValueError, match="walk_hold"):
+        AllenBotV2(weights_path=tmp_path / "b.npz")
+    q = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, actor_only=True)
+    assert q.hold == 8 and set(q.actor_state_dict()) == {k for k in sd if k.startswith("actor_")}
+
+
 def test_nothing_plays_such_a_net_without_holding():
     from allen_bot.env import AllenVecEnv
     env = AllenVecEnv(num_envs=2, seed=1, **KW)
@@ -127,7 +166,7 @@ def test_rollouts_hold_walks_and_the_update_starts_where_they_were_played(monkey
             is_open = (rep.behaviour()[0] > -1e6).reshape(T, -1, N_MOVES).numpy()
             for t in range(T):  # what every seat should be doing, from its moves and from what was open
                 left[fresh[t]] = 0
-                go = (left > 0) & is_open[t, seat, walk]
+                go = (left > 0) & is_open[t, seat, walk] & is_open[t, :, :16].any(-1)
                 assert (free[t] == ~go).all(), t
                 new = ~go & (a[t] < GO) & is_open[t, :, :16].any(-1)
                 stood += int((~go & (a[t] == STAND_I) & ~new).sum())

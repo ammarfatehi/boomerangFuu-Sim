@@ -203,7 +203,7 @@ def test_a_net_with_the_old_button_plays_alone(tmp_path):
 
 def test_held_moves_end_with_the_round(tmp_path):
     """A net that keeps its moves (--move-hold): in a seat that is used again it does not go on with the last one's move."""
-    pt = save(tmp_path, "held", 6); sd = torch.load(pt); sd["actor_enc.move_hold"] = torch.tensor(5.); torch.save(sd, pt); npz = str(tmp_path / "held.npz"); S.export(pt, npz)
+    pt = save(tmp_path, "held", 6); sd = torch.load(pt); sd["actor_enc.move_hold"] = torch.tensor(5.); sd["actor_enc.walk_hold"] = torch.tensor(1.); torch.save(sd, pt); npz = str(tmp_path / "held.npz"); S.export(pt, npz)
     assert S.AllenBotV2(npz).move_hold == 5; who = {"held": ("net", npz, False), "juker": ("bot", "juker")}; jobs = [("held", "juker", k, 700 + 3 * k) for k in range(10)]; assert quick(who, jobs, 1) == by_harness(who, jobs)
 
 

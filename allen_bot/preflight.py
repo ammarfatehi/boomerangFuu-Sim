@@ -301,6 +301,7 @@ def dressed(sd: dict, args: list[str]) -> tuple[dict, list[str]]:
     out |= {f"actor_enc.{b}": torch.tensor(1.0) for f, b in SWITCHES.items() if f in args}
     if "--move-hold" in args:
         out["actor_enc.move_hold"] = torch.tensor(float(args[args.index("--move-hold") + 1]))
+        out["actor_enc.walk_hold"] = torch.tensor(1.0)
     odd = [f for f, k in SHAPES.items() if bool(a[k]) != (f in args)]
     n = lambda f, k=1: int(args[args.index(f) + k]) if f in args and args.index(f) + k < len(args) and args[args.index(f) + k].isdigit() else 0
     odd += [f for f, k in NUMBERS.items() if int(a[k]) != n(f)] + ["--seer"] * (bool(a["seer"]) != ("--seer" in args))

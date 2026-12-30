@@ -126,7 +126,7 @@ def _gelu_exact(x: np.ndarray) -> np.ndarray:
 
 # Every part and switch a net file can have (actor_enc.NAME) that this file handles. A new one goes here once it is built in below (test_net_switches.py).
 KNOWN = set("""self_enc opp_enc disc_enc grid_enc trunk res attn core head router seer move_hold obs_mask press_min trunk_norm throw_toggle menu rel lock aim_lock keep no_slash
-two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input map_truth style_gate""".split())
+two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input map_truth style_gate walk_hold""".split())
 
 
 class AllenBotV2:
@@ -190,6 +190,8 @@ class AllenBotV2:
             self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base - REL_W * self.rel - AIM_W * ("actor_enc.aim_lock" in self.w) - DASH_W * self.dash_ahead - GOAL_W * self.goals_on - SEER_W * (self.seer is not None) - STYLE_W * ("actor_enc.style_gate.weight" in self.w))  # 4: zone route (D58), 5: biased route + slash hint (D61)
             self.path = self.path_w in (4, 5)
         self.move_hold = int(np.ravel(self.w.get("actor_enc.move_hold", 1.0))[0])  # D88: decisions a direction is held
+        if self.move_hold > 1 and ("actor_enc.menu" in self.w) != ("actor_enc.walk_hold" in self.w):
+            raise ValueError(f"{weights_path}: a menu net that holds its walks has the mark walk_hold, any other has not (D253)")
         self.attn = sum(k.startswith("actor_enc.attn.blocks.") and k.endswith(".qkv.weight") for k in self.w)  # D89: transformer blocks
         self.memory = None
         if "actor_enc.attn.mem_pos" in self.w:  # D91

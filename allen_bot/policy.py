@@ -375,6 +375,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "aim": prefix + "aim_lock" in sd,
         "no_slash": prefix + "no_slash" in sd,
         "two_step": prefix + "two_step" in sd,
+        "walks": prefix + "walk_hold" in sd,
         "seer": int(sd[prefix + "seer.b0"].shape[0]) if prefix + "seer.b0" in sd else 0,
         "scale": prefix + "self_enc.0.in_mu" in sd,
         "router": prefix + "router.head.weight" in sd,
@@ -742,20 +743,22 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, aim: bool = False, router: bool = False, router_lstm: int = 0, res: int = 0, seat: bool = False, clock: bool = False, shield: bool = False, map: bool = False, style: int = 0):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, aim: bool = False, router: bool = False, router_lstm: int = 0, res: int = 0, seat: bool = False, clock: bool = False, shield: bool = False, map: bool = False, style: int = 0, walks: bool = False):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock), "aim": bool(aim), "res": int(res), "seat": bool(seat), "clock": bool(clock), "shield": bool(shield), "map": bool(map), "style": int(style)}
+        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock), "aim": bool(aim), "res": int(res), "seat": bool(seat), "clock": bool(clock), "shield": bool(shield), "map": bool(map), "style": int(style), "walks": bool(walks)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
         self.actor_enc: nn.Module = PrivilegedObsV2Encoder(hidden, obs_dim=obs_dim, priv_dim=PRIV_TOTAL_DIM, **ak) if oracle_actor \
             else ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)
         self.actor_enc.register_buffer("move_hold", torch.tensor(1.0))  # decisions a direction is held (movehold.py)
+        if walks:
+            self._walks()
         self.actor_enc.register_buffer("obs_mask", torch.ones(obs_dim))  # inputs the actor may see
         self.actor_enc.register_buffer("press_min", torch.tensor(0.0))  # D117, training only: the numpy bot ignores it
         self.press_c = 0.0
@@ -959,7 +962,7 @@ class AllenPolicy(nn.Module):
     def load_state_dict(self, state_dict, strict: bool = True, assign: bool = False):
         """D48: transparently zero-pad 770-input checkpoints into an OOB-input (787) policy."""
         sd = widen_state_dict_oob(dict(state_dict), self)
-        for k in ("move_hold", "obs_mask", "press_min"):  # D88: checkpoints from before these existed
+        for k in ("move_hold", "obs_mask", "press_min", *(("walk_hold",) if hasattr(self.actor_enc, "walk_hold") else ())):  # D88: checkpoints from before these existed
             sd.setdefault(f"actor_enc.{k}", getattr(self.actor_enc, k))
         out = super().load_state_dict(sd, strict=strict, assign=assign)
         self._sync_options()
@@ -974,8 +977,15 @@ class AllenPolicy(nn.Module):
                     raise ValueError(f"input scales for {n}: {tuple(v.shape)}, the net has {tuple(getattr(m, k).shape)}")
                 getattr(m, k).copy_(v)
 
+    def _walks(self) -> None:
+        """D253: with the menu a held walk lets an attack through (menu.walk_on). Older code knows move_hold and would hold the attacks too, so such a net has a mark that it refuses."""
+        self.actor_enc.register_buffer("walk_hold", torch.tensor(1.0, device=self.actor_enc.move_hold.device))
+        self.arch["walks"] = True
+
     def _sync_options(self) -> None:
         self.hold = int(self.actor_enc.move_hold.item())
+        if self.arch["menu"] and self.hold > 1 and not hasattr(self.actor_enc, "walk_hold"):
+            raise RuntimeError("a menu net with move_hold and without walk_hold: set it with set_options")
         pm = float(self.actor_enc.press_min.item())
         self.press_c = float(np.log((1.0 - pm) / pm)) if pm > 0 else 0.0
         if not self.oracle_actor:
@@ -984,6 +994,8 @@ class AllenPolicy(nn.Module):
     def set_options(self, move_hold: int | None = None, hide_history: bool = False, press_min: float | None = None) -> None:
         """D88 training options that travel inside the checkpoint."""
         if move_hold is not None:
+            if self.arch["menu"] and move_hold > 1 and not hasattr(self.actor_enc, "walk_hold"):
+                self._walks()
             self.actor_enc.move_hold.fill_(float(move_hold))
         if press_min is not None:
             self.actor_enc.press_min.fill_(float(press_min))
