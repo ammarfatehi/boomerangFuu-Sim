@@ -4770,11 +4770,13 @@ Same scoring as ALL_1 (`all_ALW_1.json`, `allp_`, `ex_`), a draw counts half:
 - **All three goals reached,** and here "beats all" is true without a tie (PC_s55 itself is being played, `confirm_w.sh`).
 - **Size:** +4.5 over the 43 (+3.1 to +6.0 by the rounds, ahead on 36), +4.8 on the exam three, **-.3 on the unseen** (-3.2 to +2.7). The bigger net holds more of what it meets, it does not generalize better. With few enemies size had not helped (AL, D228): it takes enough to hold.
 - **Two ways to the same strength:** the normal one became a thrower, the big one stayed with the slash. One seed each, so this may be luck of the run and not size.
-- For D244 the size is **big** by the rule set before (higher mean over the 44). ALN_1 started 02:04 PC time.
+- **Fresh rounds** (seed 9700000, 480 a pair, `confirm_ALW_1.json`, +- 90%): PC_s55 **77.8** +- 3.0 (so 44 of 44), PA **64.9** +- 3.5 (first set 61.8), RW_29 74.2 +- 3.2 (68.4), **ALL_1 50.5** +- 3.7: face to face the two sizes are even.
+- For D244 the size is **big** by the rule set before (higher mean over the 44).
 
 ## D244 (2026-12-30): the same training without the outside bots: does it carry over to them? (row 132)
 **Question:** friends will bring bots he has never seen. ALL_1 cannot answer for that; the exam three can, if they stay out.
-**Runs, laptop:** ALN_1, ALN_2 (seeds 391, 392) = the all-bots training, 40M from PC_s55, `--pool-live`, with 39 enemies: the 44 without Ammar, Chiraag, Self-play A **and without PA and PK**, whose pay came from studying Self-play A (D206). Size: the one with the higher mean over the 44, decided when ALW_1 is scored. Newest code, new folder. Start when ALR_1 and ALR_2 are done. Queued 01:26 PC time (`bfu-aln/alnq.sh`, code 451e472, trial SMK_N ran through with 39 members); waits for the file `SIZE`.
+**Runs, laptop:** ALN_1, ALN_2 (seeds 391, 392) = the all-bots training, 40M from PC_s55, `--pool-live`, with 39 enemies: the 44 without Ammar, Chiraag, Self-play A **and without PA and PK**, whose pay came from studying Self-play A (D206). Size: the one with the higher mean over the 44, decided when ALW_1 is scored. Newest code, new folder. Start when ALR_1 and ALR_2 are done. Code 451e472, folder `bfu-aln` on the laptop.
+**Started 02:46 PC time** (`aln2.sh`, both side by side). The first start (02:04 and 02:43, `alnq.sh`) ended at once: the big net needs `--lstm 384`, and my trial had run the normal size only. 40 minutes of the laptop lost. **Rule:** the trial runs exactly the line of the real run, and a run is called started when its steps count up.
 **Bars, before the runs** (exam mean of the two, 480 rounds a pair; here it is a test again; PC_s55 71.6, the plain recipe RC 67.7):
 - **71.6 or more:** the broad league costs nothing against strangers and wins against all our own: it becomes the proposal for the real run.
 - **under 67.7:** what ALL_1 has against the three it learned from them; breadth of our own bots does not replace outside ones.
