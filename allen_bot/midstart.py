@@ -199,9 +199,7 @@ class MidStarts:
         for s in self.ring:
             age = self.t - s["t"]
             if s["round"][e] != self.round[e] or not s["env"]["alive"][e, 0] or not s["env"]["seat_alive"][e, 1:].any() or age * self.dt < lo \
-                    or s["priv"]["round_tick"][e] <= 0:  # copied before the new round's memories were cleared: it holds the round before (D243; reverse.py had this)
-                continue
-            if s["priv"]["round_tick"][e] <= 0:  # the round's very start: that is a full round, not a moment
+                    or s["priv"]["round_tick"][e] <= 0:  # copied before the new round's memories were cleared: it holds the round before (D243; reverse.py had this); and the very start is a full round, not a moment
                 continue
             if best is None or abs(age - lag) < abs(self.t - best["t"] - lag):
                 best = s

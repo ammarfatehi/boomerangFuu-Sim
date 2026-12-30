@@ -335,3 +335,13 @@ def test_a_submitted_bot_is_not_copied():
     from types import SimpleNamespace as NS
     env = _env("mickbot", 4, mid_starts=0.5); env.pool.nets.append(NS(kind="r_somebody", spec="r_somebody:1"))
     with pytest.raises(ValueError, match="submitted"): env.mid.snapshot()
+
+
+def test_how_long_a_round_was_counts_from_its_own_start():
+    """The pool shares out the time (by_time) by the length of the rounds: one that began midway is as long as what was played of it."""
+    env = _env("mickbot", 12, mid_starts=.6, mid_mix=(1, 0, 0)); told, real = [], []; env.pool.note_ticks = lambda k, n: told.append(int(n)); n, late = np.zeros(12, int), 0; rng = np.random.default_rng(3)
+    for _ in range(900):
+        env.step(_acts(rng, 12)); n += 2
+        for i in env.pop_infos():
+            e = i["env"]; real.append(i["ticks"] - i["start_tick"]); late += i["start_tick"] > 0; assert abs(int(n[e]) - real[-1]) <= 90, (i, n[e]); n[e] = 0
+    assert late > 10 and told == real

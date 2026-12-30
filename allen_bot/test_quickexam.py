@@ -174,3 +174,9 @@ def test_a_pt_is_read_as_it_is_exported(tmp_path):
 def test_a_net_with_the_old_button_plays_alone(tmp_path):
     pt = save(tmp_path, "old", 5, lstm=0, menu=False, two_step=False, lock=False, keep=False, rel=False, toggle=True); S.export(pt, str(tmp_path / "old.npz"))
     with pytest.raises(NotImplementedError): Q.Net(str(tmp_path / "old.npz"), False)
+
+
+def test_held_moves_end_with_the_round(tmp_path):
+    """A net that keeps its moves (--move-hold): in a seat that is used again it does not go on with the last one's move."""
+    pt = save(tmp_path, "held", 6); sd = torch.load(pt); sd["actor_enc.move_hold"] = torch.tensor(5.); torch.save(sd, pt); npz = str(tmp_path / "held.npz"); S.export(pt, npz)
+    assert S.AllenBotV2(npz).move_hold == 5; who = {"held": ("net", npz, False), "juker": ("bot", "juker")}; jobs = [("held", "juker", k, 700 + 3 * k) for k in range(10)]; assert quick(who, jobs, 1) == by_harness(who, jobs)

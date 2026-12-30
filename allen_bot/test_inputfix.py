@@ -298,6 +298,10 @@ def test_live_map_gates_and_pots():
     ray = (g + (-3.0, 0.0), g + (0.0, 0.0))
     a, b = _cast(lm, 0, *ray), _cast(lm, 1, *ray)
     assert a[0] and (not b[0] or b[1] > a[1] + 0.05)
+    mw[1, 0] = g + (0.0, 9.0)  # and now it stands there, away from where it began: hit there as here (its frame moves along, D243)
+    lm.sync(ai, mw, pb)
+    c = _cast(lm, 1, *(np.array(ray) + (0.0, 9.0)))
+    assert c[0] and abs(c[1] - a[1]) < 1e-3
     c = infos[1]["breakable_props"][0]["shape"]
     pot = ((c["cx"] - 1.0, c["cy"]), (c["cx"], c["cy"]))
     hit, dist = _cast(lm, 2, *pot)

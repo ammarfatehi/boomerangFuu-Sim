@@ -331,7 +331,10 @@ class Table:
                             ai[i], obs[i], alive[i] = s.map, s.obs, True
             busy = [i for i in range(n) if slots[i] is not None]
             if not busy:
-                return
+                if not more:
+                    return
+                t += 1  # all of them ended on an odd tick, and there are matches left
+                continue
             sims = [slots[i].env._sim for i in busy]
             mw, sw, pb = G.mw_home[ai], np.empty((n, G.n_sw), F32), np.empty((n, G.n_pr), F32)
             sw[:], pb[:] = 0.0, 0.0

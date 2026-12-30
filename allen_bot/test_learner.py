@@ -105,3 +105,18 @@ def test_a_slowed_enemy_does_not_go_with_starts_midway(trainer, tmp_path):
     run, _, got, *_ = trainer
     with pytest.raises(SystemExit, match="opp-ramp"): run(tmp_path, 2, "--opp-ramp 1000")
     assert not got
+
+
+def test_pay_after_a_death_is_learned_from(trainer, tmp_path):
+    """D68: what comes in once a seat is dead goes to its last live row, also on the way from the workers to the update."""
+    from allen_bot import parallel_env as PE
+    run, _, got, TP, mp_ = trainer; old, late, seen = PE.ParallelAllenEnv.finish_rollout, [], []
+
+    def finish(self):
+        roll, s = old(self); m = roll["mask"]; r = np.zeros_like(roll["rew"]); at = np.argwhere(m[:-1] & ~m[1:]); r[at[:, 0] + 1, at[:, 1]] = 7.; roll["rew"][:] = r; late.append((at, m.copy())); return roll, s
+    gae = TP.compute_masked_gae
+    def look(rews, *a, **k): seen.append(rews.clone().cpu().numpy()); return gae(rews, *a, **k)
+    mp_.setattr(PE.ParallelAllenEnv, "finish_rollout", finish); mp_.setattr(TP, "compute_masked_gae", look); run(tmp_path, 12)
+    n = 0
+    for (at, m), r in zip(late, seen): n += len(at); assert (r[at[:, 0], at[:, 1]] == 7).all() and not r[~m].any()
+    assert n > 0

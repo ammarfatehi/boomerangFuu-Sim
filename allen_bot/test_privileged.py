@@ -166,3 +166,8 @@ if __name__ == "__main__":
     test_long_lived_critic_warm_start_persistence()
     test_privileged_obs_speed()
     print("ALL STEP 5 PRIVILEGED CRITIC TESTS PASSED")
+
+
+def test_every_map_has_its_own_size():
+    from allen_bot.privileged import build_arena_meta
+    wh = np.array([[30., 20.], [50., 50.]], np.float32); m = build_arena_meta([{}, {"solid_walls": [0] * 50}], wh); np.testing.assert_allclose(m[:, :5], [[.6, .4, np.hypot(30, 20) / 70, .5, 0], [1, 1, np.hypot(50, 50) / 70, 0, .5]], atol=1e-6)
