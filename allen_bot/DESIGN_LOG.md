@@ -5132,3 +5132,16 @@ Run by the Quality session, offline, no bot is trained. Full plan: `win-chance.m
 **W** learns from 87,000 saved rounds what the bot saw -> does he win this round, with a memory over the round so that it can work out who is playing. It has no map pictures and no hidden facts. **J** is the critic of the net that plays, told the hidden facts and the map. Both get the same smooth map from their number to a chance.
 **Test:** new rounds of OV_s5 and AF_1 against four known enemies and three that neither has met (GA_walk, RW_60, SB_117). Score: share of the result explained beyond always saying that pairing's win rate; every round counts the same.
 **Marks:** (1) W ahead of J by .05 or more, against known and new enemies, both intervals above 0, behind on neither net: then a training test with W's knowledge in the judge (with row 23). (2) J and W together .05 or more above J alone: then the judge gets W's answer as an input. (3) Neither: out.
+
+### D252, result (2026-12-30, by the Quality session, not checked by me): out by its marks
+W learned from 82,816 saved rounds; 4,844 test rounds. Share of the result explained (below 0 = worse than knowing that pairing's win rate beforehand):
+| | judge J | W | both | W - J, 95% |
+|---|---|---|---|---|
+| known enemies | .054 | .042 | .070 | -.013 (-.031 to +.006) |
+| new enemies, AF_1 (league) | -.308 | -.349 | -.296 | -.041 (-.078 to -.005) |
+| new enemies, OV_s5 (practice bots only) | -.996 | -.508 | -.737 | +.488 (+.419 to +.568) |
+
+- Mark 1 missed, mark 2 missed (+.016 where .05 was asked): out. W beats only the judge of a net that never met a league. No early lead that is lost late, so it is not the missing map or hidden facts.
+- **2 s before the end nobody can tell who wins:** the won round gets the higher number in 55% (J) and 59% (W) of pairs, guessing is 50%; .5 to 1 s before J explains .13, in the last half second .45.
+- **Both are too hopeful against strong strangers:** OV_s5 against GA_walk was told .90 and won .27, AF_1 was told .62 and won .41. One net of each kind: a hint, not a finding.
+- Not tested: a judge taught beforehand as a head start for the first steps (row 23). Shown is only that it would know no more at the end. Tool `winchance.py`, full text `win-chance.md`.
