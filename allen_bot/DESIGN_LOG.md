@@ -4735,3 +4735,31 @@ ALR_1 changed code at 24,004,608, ALR_2 at 6,002,688 steps.
 
 ## D243 (2026-12-30): the wrong inputs of row 143 get repaired (Allen, to the hidden-facts session: "fix and merge it all. start a review loop. too many bugs")
 That session builds it, behind a switch that is off, in its own worktree, and merges it. By its list (`probes/lies.py`, not checked by me): open map borders told as walls, the edge of the zone about 7 units too far, the critic's old dash and slash clocks, the enemy recall flag wrong in 4% of decisions. No net of ours trains with it before it is merged; then a test as in D239, bars first.
+
+## D234, result of ALL_1 (2026-12-30): one net beats every bot we have
+Average of 38M, 39M and the end, both seats, 144 rounds a pair (exam three 480), a draw counts half; `bfu-res/out/two/all_ALL_1.json`, `allp_`, `ex_`. PC_s55 on the same list:
+| | PC_s55 | ALL_1 |
+|---|---|---|
+| **1) wins half or more against** (PC_s55 itself not yet played: 43 of the 44) | 23 of 43 | **43 of 43** |
+| mean over the 43 | 53.7 | **78.8** |
+| **2)** the 20 PC_s55 loses to / the 23 he beats | | beats 20 of 20 / loses 0 of 23 |
+| **3) the 11 unseen** | 45.7 | **75.2** (better in 11 of 11) |
+| wins against Ammar, Chiraag, Self-play A (practice for this net, not a test) | 90.6, 69.4, 54.8 (71.6) | 85.2, 70.6, 63.7 (**73.2**) |
+| wins against Mick, Juker, aimbot | 98, 85, 88 | 93, 94, 74 |
+
+**All three goals reached.** Closest: PA 52, RW_81 58, PK 60, main1b 61, RW_53 61. At 144 rounds a pair is good to about 8 points, so PA is a draw until `confirm.sh` (480 fresh rounds each against PC_s55, PA, PK, RW_81) says more.
+**How it plays now:** kills by boomerang 65% (PC_s55 21%), by slash 30% (59%); a round lasts 9.7 s (19.9), draws 4.9% (14.1%). Nobody paid for throws: the enemies taught it (as with technique pay, D226 on).
+**While training:** mean win rate per 4M steps: 55, 59, 63, 62, 62, 66, 67, 71, 72, 74: a flat stretch from 8 to 20M, still rising at the end. ALW_1 (4x): 55, 62, 66, 74, 78, 80, 79, 81, 82, 81.
+**What it does not show:**
+- Unseen is not unrelated: SK_116 to 119 are SA_116 to 119 again with one setting changed, and he trained against those; the T6 bots are from our family too (69.5 against 38.7 for PC_s55).
+- The exam three were in the training, so nothing here says how it does against a bot of somebody else that it never met. That is D244.
+- One seed. More steps (40M instead of 8M), more enemies and the live weighting came together; which one did it is open.
+
+## D244 (2026-12-30): the same training without the outside bots: does it carry over to them? (row 132)
+**Question:** friends will bring bots he has never seen. ALL_1 cannot answer for that; the exam three can, if they stay out.
+**Runs, laptop:** ALN_1, ALN_2 (seeds 391, 392) = the all-bots training, 40M from PC_s55, `--pool-live`, with 39 enemies: the 44 without Ammar, Chiraag, Self-play A **and without PA and PK**, whose pay came from studying Self-play A (D206). Size: the one with the higher mean over the 44, decided when ALW_1 is scored. Newest code, new folder. Start when ALR_1 and ALR_2 are done.
+**Bars, before the runs** (exam mean of the two, 480 rounds a pair; here it is a test again; PC_s55 71.6, the plain recipe RC 67.7):
+- **71.6 or more:** the broad league costs nothing against strangers and wins against all our own: it becomes the proposal for the real run.
+- **under 67.7:** what ALL_1 has against the three it learned from them; breadth of our own bots does not replace outside ones.
+- **between:** look at each of the three; no recipe change from this.
+Also read: PA and PK (now unseen) and the 11, next to PC_s55 and ALL_1.
