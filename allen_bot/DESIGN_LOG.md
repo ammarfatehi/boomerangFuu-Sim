@@ -4446,6 +4446,13 @@ Whole updates of K2 (384 matches, 5 workers) on the laptop, old and new in turns
 **Tried, no gain:** `torch.compile` for the critic and the trunk (with backward 21.5 against 21.7 and 85 against 88 ms), the first convolution as a matrix product (3x slower), the critic on the processor (21 ms on 4 threads against 10.5 on the chip).
 **Lesson:** a theory from reading the source ("a thousand small jobs are the brake") was wrong on a free chip. Timing the parts of the trunk one by one found the real brake in minutes: backward 12 times the forward pass, where 2 is normal.
 
+**Always on the speedups (2026-12-30, Allen: "make them use the speedups it should always have speedups").** Most runs of 29 December trained on folders copied before speedups 7 and 8 (6e86310, 294a96e); nothing ever looked.
+- `speedups.py`: every code has a LEVEL (now 8), every machine remembers the highest it has seen (`~/.bfu_speedups`, written by `pcsync.sh` and `macsync.sh`). `xs.sh` and `train_ppo.py` refuse older code, `xs.sh` also a folder without the
+  fast simulator: exit 4 and `STOPPED.txt`, as with a failed preflight. The sync scripts name the used folders that are behind. `ALLEN_OLD_CODE=1`: old code on purpose. Folders from before this check have no check: sync them, never copy them.
+  With every merged speedup: raise LEVEL (a test compares it with the headings here).
+- **ALR_1 (from 24.0M) and ALR_2 went on with the new code** from their own `resume.pt` (`~/src/bfu-fast`, 8906481). Carried on from one saved state with old and new code, all game numbers of the first three updates are the same, only the
+  learning's last digits differ, so they still compare with ALL_1 and ALW_1. Beside the two running trainings: 3.06 -> 2.33 s an update.
+
 ## D229 (2026-12-29): did AF still learn at 8M, and is Ammar's bot like Mick? (Allen: "was it still doing better or did it flatten out? im wondering if training more iterations will help", "i think mickbot plays very similar to ammar")
 | AF_1 and AF_2, average | 0-2M | 2-4M | 4-6M | 6-8M |
 |---|---|---|---|---|

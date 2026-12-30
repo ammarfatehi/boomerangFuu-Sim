@@ -25,6 +25,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+from allen_bot import speedups
 from allen_bot.graphed import Later, Steps, Taped, fused, set_lr, wanted
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
@@ -709,6 +710,7 @@ def main() -> None:
     ap.add_argument("--rehearse-coef", type=float, default=1.0)
     ap.add_argument("--no-resume", action="store_true", help="Ignore resume.pt / final.pt and train from scratch")
     args = ap.parse_args()
+    speedups.check()  # never on code older than the newest speedup this machine has seen
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

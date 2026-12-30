@@ -30,6 +30,8 @@ if [ "${GATE_ONLY:-0}" = 1 ]; then : "${PREFLIGHT:=stop}"; final_gate; exit 0; f
 { echo "commit $(cat allen_bot/COMMIT 2>/dev/null || git rev-parse --short HEAD) dirty=$(git status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')"
   echo "host $(hostname) $(uname -sm)"; echo "arenas $ALLEN_ARENAS"; echo "pool $POOL $POOLW"; echo "fast paths $(python -W ignore -c 'from allen_bot import fastnet, fastpath; print(fastpath.available(), "nets", fastnet.available())' 2>&1 | tail -1)"; date; } > "$D/manifest.txt"
 rm -f "$D/STOPPED.txt" "$D/preflight.txt"
+# never on slow code: older than the newest speedup this machine has seen, or without the Rust paths (speedups.py; ALLEN_OLD_CODE=1: on purpose)
+if ! old=$(python -W ignore -m allen_bot.speedups check 2>&1); then echo "$old" | tail -1 | tee "$D/STOPPED.txt"; exit 4; fi
 # shellcheck disable=SC2206
 ARGS=(--total "$TOTAL" --out "$D" --no-resume ${INIT:+--init $INIT} --path-feats \
   --reward kill=1.0 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=${NAV:-0.1} \
