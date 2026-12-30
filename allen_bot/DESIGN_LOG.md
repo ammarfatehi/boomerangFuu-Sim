@@ -4559,3 +4559,4 @@ HA_3 and HA_4 (D231) moved behind this test (`ha3.sh`).
 2. **On the way:** at least half of those PC_s55 loses to are beaten, and at most one in ten of those he beats is lost.
 3. **Carry-over:** the 11 unseen ones, 5 points or more over PC_s55.
 One seed each, so 2 and 3 are read as signs, not as proof. HA_3 and HA_4 moved behind it (`ha4.sh`).
+**Moved to the laptop** (Allen: "laptop back. train the allbots on it"): both side by side since 19:11 PC time in `~/src/bfu-cf`, same code 6e86310, all 38 nets with the same checksums, `allq.sh` pauses them on battery. The PC does not train them; HA_3 and HA_4 follow D233 there (`ha5.sh`). Scoring on the PC, where the other nets were scored.
