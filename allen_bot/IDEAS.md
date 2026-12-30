@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-30T02:29
+Read up to: 2026-12-30T02:35
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -141,3 +141,5 @@ Read up to: 2026-12-30T02:29
 | 128 | "help me understand what exactly creates different styles. is it just like reward distribution or something? And also like why and how are we not hitting 100%? [...] Is there just too much randomness?" | running | D232 | D230: pay and opponents both make a style; most lose it when the pay fades. SK_116 to SK_119 keep 30% of the pay to the end |
 | 129 | "Have we tried training a bot from scratch? [...] if we just do our normal training recipe, except just also add these as rewards, all of these, can we generalize on this? Did the other session try this too?" (AURORA talk) | open | | not tried here: SA_116 to SA_119 are from scratch with random pay, none with the pay for finished techniques on top of the normal recipe. Its six bots (4M, from scratch, its report): exam 37 with the pay for two techniques, 41 without, so no sign that it helps; it advises against the full-length run. Allen's call |
 | 130 | "Is our theory right now pointing to the, a rock, paper, scissors situation where you can't possibly generalize to all bots?" | running | D233 | circles are real; whether one net can hold it all: OA_1, OA_2 against the specialists OP_* |
+| 131 | "if we were, in theory, to train a bot just like Ian's, a bot that behaves like Ian's, how would we do that? But rather than like hacking the rewards, like instead just emergent behavior, how would we do that?" (AURORA talk) | open | | asked there; see also rows 50, 51 and the talk's proposal: bots that differ only in whom they practise with |
+| 132 | "Let's also try training a bot that will play against all bots. It trains against all leaf bots. So every single meta bot, our main bots, Mick, Juker, Chirag, Ian, Amar. Let's see if we can have a policy that can just beat all of them." | running | D234 | ALL_1 (normal size), ALW_1 (4x bigger), 40M each against 44 bots, after D233; left out: SK_*, T6_* (made today, as unseen enemies), TH_s4 (59 moves) |

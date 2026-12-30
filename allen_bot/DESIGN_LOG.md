@@ -4548,3 +4548,14 @@ D97 (old nets, separate buttons) looked like (a): telling the net who it plays d
 **Test (`one.sh`, after D232):** four bots that beat PC_s55 and differ: SA_117, SA_118, SA_119, PA. **OP_x** = PC_s55, 4M more against x alone (two seeds: 8 runs). **OA** = PC_s55, 16M more against all four, a quarter of the time each (two seeds). So everyone has 4M against each of its enemies. No practice bots, no exam bots. Averages of the last three snapshots, whole rounds (144) and the exam.
 **Bars, before any result** (mean of the four, OA against the four specialists on their own bot): within 5 points or better = **no conflict**, breadth of practice is what is missing; 15 or more below = **conflict**, then one net needs to know whom it plays; between = some of both. Read as well: how a specialist does against the other three (carry-over), and what both lose in the exam. Void if the specialists do not reach 40% on their own bot: then 4M is too short to say anything.
 HA_3 and HA_4 (D231) moved behind this test (`ha3.sh`).
+
+## D234 (2026-12-29): one net against every bot we have (Allen, row 132)
+**Asked for:** "It trains against all [...] bots. So every single meta bot, our main bots, Mick, Juker, Chirag, Ian, Amar. Let's see if we can have a policy that can just beat all of them." This allows the three exam bots as opponents for ALL_1 and ALW_1 only (as for the RV nets, D146); for every other net they stay held out. **For these two nets the exam is practice, not a test.**
+**The 44:** Mick, Juker, ns_s2, hot_s1, mid_s1, d73, aimbot; `rival:ammar`, `rival:chiraag`, `rival:ian`; main0, main1b, main1, main2, PC_s55; 17 meta bots of the league; SA_116 to SA_119, SB_116 to SB_119; PA, PK, RR_1, RR_3.
+**Not in it, Allen's call:** the bots made today, kept as enemies he never met: SK_116 to SK_119 (D232) and the AURORA talk's six (T6_C1 to C3, N1 to N3). TH_s4 cannot join: it has 59 moves, the pool plays nets with 53 (IndexError in `decode_menu`); it is an unseen enemy too.
+**Runs, after D233, one after the other (about 8 GB each):** ALL_1 = PC_s55, 40M more, `--pool-live` (time by (1 - wins)^2, at least .05, so nobody drops out), seed 391. ALW_1 = the same with the 4x bigger net: here size may matter, there is more to hold. Tried for 120k steps with 2 workers: runs, the three rivals cost no speed worth mentioning.
+**Scored** (`allcmp.sh`: average of 38M, 39M and the end; whole rounds, 144 an opponent, 480 for the exam three; a draw counts half), next to PC_s55 on the same list:
+1. **"Beats all":** 50% or more against each of the 44.
+2. **On the way:** at least half of those PC_s55 loses to are beaten, and at most one in ten of those he beats is lost.
+3. **Carry-over:** the 11 unseen ones, 5 points or more over PC_s55.
+One seed each, so 2 and 3 are read as signs, not as proof. HA_3 and HA_4 moved behind it (`ha4.sh`).
