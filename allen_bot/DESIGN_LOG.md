@@ -5224,3 +5224,15 @@ Allen: "rn we can kinda tell bots apart with their behavior counts. im thinking 
 (3) What it buys: choose the habit by the forecast, against the better of the two fixed habits and against choosing right every time (the most there is to win).
 **Marks, before the numbers:** worth a training if choosing right every time beats the better fixed habit by 3 points or more AND the forecast after 2 rounds gets at least half of that. Under a quarter after 3 rounds = the counts come too late or say too little, out in this form. Between = open. The recordings show him against plain PC_s55 only.
 **Added before the numbers (Allen: "train an autoencoder on this behavior counts"):** the same forecast from the code of an autoencoder (2 or 4 numbers) that learned to rebuild the counts and nothing else. It is the way to go if after 2 rounds it wins at least as much as the plain counts; if less, the plain counts through a small layer, and Allen decides with both numbers.
+
+**Result (14:17): this one habit is not worth reading the enemy for.** 55 bots, 96 rounds a cell; wins, mean over the bots:
+| keep the reflex | drop it | right every time | by the counts, 1 / 2 / 3 / 5 rounds | by the autoencoder's code, 2 rounds, 2 / 4 numbers |
+|---|---|---|---|---|
+| 36.7 | 39.4 | 39.7 to 41.1 | 39.3 / 39.3 / 39.3 / 39.3 | 39.4 / 39.4 |
+
+- **First mark missed:** choosing right every time is worth .3 to 1.7 points over always dropping it; 3 were asked. (The lower figure chooses on one half of the rounds and scores on the other, the higher uses the same rounds for both.)
+- **Second mark missed:** the counts foresee nothing (r -.10 to .01 after 1 to 5 rounds, .11 with all; shuffled -.04). The autoencoder no better. By my mark: out in this form.
+- Dropping it helps by 8 or more against 13 bots, hurts by 8 or more against 4 (main2 -21, PA -10, SK_116 -9, SB_119 -8). So most of our bots punish the reflex a little, which is what training against them teaches.
+- **What it does not say:** it is one habit with two ready-made settings, not a net that learned to play each kind its own way. The worth is noisy (its halves agree r .48), SB_117 has only 4 recorded rounds, and all 55 are our own bots; Ammar is not among them.
+- Known from D233: specialists 83.3 on their own bot, one net for all four 77.5. That is about the size of what knowing the enemy can bring there.
+**Next, if Allen wants it: the perfect case.** Train with each enemy's counts measured beforehand and given from the first tick, against the same training without. No matches of several rounds have to be built for that. If even perfect knowledge does not win, counting during a match cannot; if it does, the rest gets built.
