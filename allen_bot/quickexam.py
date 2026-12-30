@@ -362,7 +362,7 @@ class Table:
             if q is None:
                 bot = s.bots[seat] = self._bot(name, own)
                 if self.styles is not None and "actor_enc.style_gate.weight" in getattr(bot, "w", {}):
-                    raise ValueError(f"{name} plays one row at a time, and there nobody tells it how the enemy plays: not with --exact")
+                    raise ValueError(f"{name} plays one row at a time, and there nobody tells it how the enemy plays")
                 if self.who[name][0] == "net":
                     bot.seed = own
                 self.world.tell(bot, dice, s.map)

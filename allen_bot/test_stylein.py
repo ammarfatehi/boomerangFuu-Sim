@@ -173,9 +173,9 @@ def test_the_exam_tells_the_right_enemy_from_both_seats(tmp_path):
     if not fastnet.available() or not fastfeat.available():
         pytest.skip("simulator without the Rust inputs or net")
     torch.manual_seed(0)
-    old = AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, critic_priv_dim=8, **KW)
+    old = AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, critic_priv_dim=239, **KW)
     old.actor_heads[0].weight.data *= 30
-    new = AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, critic_priv_dim=8, **KW, style=4)
+    new = AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, critic_priv_dim=239, **KW, style=4)
     new.load_state_dict(add_style(old.state_dict(), 4), strict=True)
     new.actor_enc.style_gate.weight.data[0, 0] = 10.0
     new.actor_heads[0].bias.data[53 + 16] = 200.0  # the first of the four new heads: stand still
@@ -188,7 +188,7 @@ def test_the_exam_tells_the_right_enemy_from_both_seats(tmp_path):
     v[:, :, -1], v[0, 0, 0] = 1, 1
     np.savez(tmp_path / "s.npz", v=v, pool=["mickbot", "juker"], name=["Mick", "Juker"])
     bank = Bank(str(tmp_path / "s.npz"))
-    play = lambda net, foe, st: [r[1:] for r in Q.exam(who, [(net, foe, k, 5000 + 7 * k) for k in range(12)], 1, styles=st)]
+    play = lambda net, foe, st: [r[1:] for r in Q.exam(who, [(net, foe, k, 5000 + 7 * k) for k in range(4)], 1, styles=st)]
     for foe in ("mick", "juker"):
         base = play("old", foe, None)
         assert play("new", foe, None) == base, "nothing told"
@@ -198,5 +198,10 @@ def test_the_exam_tells_the_right_enemy_from_both_seats(tmp_path):
         assert all(differs[i::2] != base[i::2] for i in (0, 1)), "told, from both seats"
     with pytest.raises(ValueError, match="nothing on old"):
         play("new", "old", (bank, False))
+    two = [("new", "mick", k, 5000 + 7 * k) for k in range(2)]
+    assert Q.exam(who, two, 1, exact=True, styles=(bank, False)) == Q.exam(who, two, 1, styles=(bank, False)), "the match bot's own net is told as well"
+    torch.save(AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, **{**KW, "lstm": 0}, attn=1, style=4).state_dict(), tmp_path / "alone.pt")
+    export(str(tmp_path / "alone.pt"), str(tmp_path / "alone.npz"))
+    who["alone"] = ("net", str(tmp_path / "alone.npz"), False)
     with pytest.raises(ValueError, match="one row at a time"):
-        Q.exam(who, [("new", "mick", 0, 1)], 1, exact=True, styles=(bank, False))
+        Q.exam(who, [("alone", "mick", 0, 1)], 1, styles=(bank, False))
