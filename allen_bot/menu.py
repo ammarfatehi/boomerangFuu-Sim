@@ -208,6 +208,29 @@ def block(logits, f, lock: bool = False, no_slash: bool = False, aim: bool = Fal
     return logits.masked_fill(~ok, -1e8)
 
 
+GO = STAND_I + 1  # the walks: 16 directions and standing still
+
+
+def walk_on(move, logits, kept, left, hold: int):
+    """--menu with --move-hold N: a chosen walk goes on for N decisions. The net picks from the whole menu all the same: another walk means "go on", anything else
+    goes through at once and ends it. It also ends where the walk is closed now; standing starts one only where he could have walked (not in the third of a second after a dash).
+    move (M,) as drawn, logits (M, 53) blocked, kept (M,) the walk under way, left (M,) its decisions to come, hold N
+    -> the move to make, its walk, decisions to come, and whether this decision was free to pick a walk (False: `walked_on` has its log-prob)."""
+    is_open, go = logits > -1e6, move < GO
+    going = (left > 0) & is_open[np.arange(len(move)), kept]
+    out = np.where(going & go, kept, move)
+    left = np.where(going & go, left - 1, np.where(~going & go & is_open[:, :STAND_I].any(-1), hold - 1, 0))
+    return out, np.where(go, out, kept), left, ~going
+
+
+def walked_on(logits, move, free, logp, entropy):
+    """Log-prob and entropy of the 53 where a walk may be under way: with free False all walks are one choice, "go on". logits: normalized (Categorical.logits)."""
+    import torch
+    g = logits[:, :GO]
+    go = torch.logsumexp(g, -1)
+    return torch.where(free | (move >= GO), logp, go), torch.where(free, entropy, entropy + (g.exp() * g).sum(-1) - go.exp() * go)
+
+
 GROUPS = [(0, 17), (17, 25), (25, 33), (33, 51), (51, 52), (52, 53)]  # D192: go (16 directions or stand), dash, slash, throw, charge, recall
 
 

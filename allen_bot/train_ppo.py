@@ -195,7 +195,7 @@ def ppo_update(
     early_stopped = False
     if steps is not None:
         assert critic_extra_epochs == 0 and not critic_only and rnn is not None
-        steps.load(b_obs, b_priv, b_actions, b_logprobs, b_logprobs if b_logp_now is None else b_logp_now, b_advantages, b_returns, b_temp, b_teach)
+        steps.load(b_obs, b_priv, b_actions, b_logprobs, b_logprobs if b_logp_now is None else b_logp_now, b_advantages, b_returns, b_temp, b_teach, b_decided)
 
     def critic_step(idx) -> torch.Tensor:
         """uses privileged state when enabled"""
@@ -610,7 +610,7 @@ def main() -> None:
     ap.add_argument("--wild-when", default="", metavar="START",
                     help="D216: those rounds begin in this situation (wildstart.STARTS), reached by random play; they then count in train/*, for they are what the bot is for")
     ap.add_argument("--move-hold", type=int, default=None,
-                    help="D88: hold each walking direction for N decisions (33 ms each); buttons stay free. Saved in the checkpoint")
+                    help="D88: hold each walking direction for N decisions (33 ms each); buttons stay free, and with --menu a dash, slash or throw ends it. Saved in the checkpoint")
     ap.add_argument("--ent-buttons", type=float, default=None,
                     help="D90: exploration bonus for throw / dash / slash only (default: same as --ent, which must be > 0). At 0.01 the "
                          "throw button flickers ~6x a second and nets slash to keep the disc in hand (D92)")
@@ -948,7 +948,7 @@ def main() -> None:
         if float(_pay["win"]) + float(_pay["kill"]) + min(0.0, *(float(_own.get(k, 0)) for k in ("slash_kill", "disc_kill"))) < 0.5:
             raise SystemExit("--foresee takes pay of .5 or more for a kill: with these --reward and --bias a kill pays less")
     if args.menu:  # D243: these ran, crashed or taught wrong moves without a word: they read or press the stick and the three buttons, which a menu net does not have
-        for on, what in ((args.mid_press > 0, "--mid-press"), (args.route_bc > 0, "--route-bc"), (args.ent_buttons is not None, "--ent-buttons"), ((args.move_hold or 1) > 1, "--move-hold"),
+        for on, what in ((args.mid_press > 0, "--mid-press"), (args.route_bc > 0, "--route-bc"), (args.ent_buttons is not None, "--ent-buttons"),
                          (args.eval_every_steps <= args.total, "the evaluations against Aimbot (give --eval-every-steps a number above --total)")):
             if on:
                 raise SystemExit(f"--menu does not go with {what}")
@@ -961,7 +961,7 @@ def main() -> None:
     if args.lstm:
         if arch.get("lstm") not in (None, 0, args.lstm):
             raise SystemExit("--lstm: the --init net has another width")
-        if not (args.rollout_workers and args.workers > 1) or args.mid_press > 0 or args.teach or args.rehearse or args.labels or args.route_bc or (args.move_hold or 1) > 1 or args.pool_ckpts.count("self"):
+        if not (args.rollout_workers and args.workers > 1) or args.mid_press > 0 or args.teach or args.rehearse or args.labels or args.route_bc or ((args.move_hold or 1) > 1 and not args.menu) or args.pool_ckpts.count("self"):
             raise SystemExit("--lstm needs rollout workers and is not built for --mid-press, --teach, --rehearse, --labels, --route-bc, --move-hold or past selves")
         arch["lstm"] = args.lstm
     elif arch.get("lstm"):
@@ -1107,8 +1107,8 @@ def main() -> None:
     b_obs = torch.zeros((T, B, env.obs_dim), dtype=torch.float32, device=device)
     b_priv = torch.zeros((T, B, critic_priv_dim), dtype=torch.float32, device=device) if critic_priv_dim > 0 else None
     b_acts = torch.zeros((T, B, n_heads), dtype=torch.int64, device=device)
-    if args.menu and policy.hold > 1:
-        raise SystemExit("--menu does not go with --move-hold, and the --init net was trained with it")
+    if args.menu and policy.hold > 1 and (not args.stick_lock or not args.lstm or args.goals or args.rewind or args.pull_to or args.two_step or args.hold):
+        raise SystemExit("--menu with --move-hold (or an --init net trained with it) needs --stick-lock and --lstm, and is not built for --goals, --rewind, --pull-to, --two-step or --hold")
     b_decided = torch.ones((T, B), dtype=torch.bool, device=device) if policy.hold > 1 else None
     roll_mode = bool(args.rollout_workers) and hasattr(env, "setup_rollouts")
     if args.mid_starts > 0 and args.mid_temp != 1.0 and args.workers > 1 and not roll_mode:
@@ -1127,7 +1127,7 @@ def main() -> None:
         from allen_bot.lstm import Replay
         rnn = Replay(policy, T, args.lstm_context, args.foresee, args.foresee_more)
     steps = None  # the learning step recorded on the card (graphed.py), where this run does nothing it cannot record
-    plain = (rnn is not None and roll_mode and b_priv is not None and b_decided is None and b_press is None and not args.goals and not args.rewind
+    plain = (rnn is not None and roll_mode and b_priv is not None and b_press is None and not args.goals and not args.rewind
               and args.critic_extra_epochs == 0 and args.critic_warmup_updates == 0 and args.route_bc == 0 and rehearse is None and teachers is None)
     graphs = wanted(device) and plain
     print("learning step:", "recorded on the card" if graphs else "job by job", flush=True)

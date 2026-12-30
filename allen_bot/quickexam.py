@@ -194,7 +194,7 @@ class Seats:
     def decide(self, r: np.ndarray, ai: np.ndarray, raw: np.ndarray, mw, sw, pb, shields: np.ndarray | None = None) -> None:
         """Rows r (R,) play, each on map ai (R,), sees raw (R, 277), gates mw, switches sw, broken pots pb, who has a shield (R, 6) -> self.seq, their buttons for the next two ticks."""
         from allen_bot.features import adapt_obs_277, oob_side_277, put_seat, put_shield
-        from allen_bot.submission_v2 import DIRS, NVEC, V2_ENEMY_OFF, decode_menu, holding
+        from allen_bot.submission_v2 import DIRS, NVEC, V2_ENEMY_OFF, decode_menu, holding, walk_on
         W, n, raw = self.world, self.n, np.nan_to_num(raw)
         seen = adapt_obs_277(raw)
 
@@ -243,9 +243,12 @@ class Seats:
         moves = [self._draw(r, x, k) for k, x in enumerate(np.split(z, np.cumsum(NVEC)[:-1], -1))] if self.old else [self._draw(r, z, 0)]
         move = moves[0]
         self.at[r] += 1
-        going = self.hold_left[r] > 0
-        move = np.where(going, self.hold_dir[r], move)
-        self.hold_dir[r], self.hold_left[r] = move, np.where(going, self.hold_left[r] - 1, self.hold[r] - 1)
+        if self.old:
+            going = self.hold_left[r] > 0
+            move = np.where(going, self.hold_dir[r], move)
+            self.hold_dir[r], self.hold_left[r] = move, np.where(going, self.hold_left[r] - 1, self.hold[r] - 1)
+        else:
+            move, self.hold_dir[r], self.hold_left[r], _ = walk_on(move, z, self.hold_dir[r], self.hold_left[r], self.hold[r])
         if self.old:
             self.seq[:, r] = np.concatenate([DIRS[move], np.stack(moves[1:], -1)], -1)
             return

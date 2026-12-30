@@ -42,7 +42,10 @@ class Core(nn.Module):
 class Runner:
     """Plays a net one decision at a time and keeps its memory. Nets without an LSTM go through unchanged."""
 
-    def __init__(self, policy, n: int):
+    def __init__(self, policy, n: int, holds: bool = False):
+        """holds: the caller holds a walk as the net was trained to (movehold.MoveHold)."""
+        if getattr(policy, "hold", 1) > 1 and not holds:
+            raise NotImplementedError("this net was trained with --move-hold, and what plays it here would not hold its walks")
         self.p = policy
         self.state = torch.zeros(2, n, policy.mem_w) if policy.lstm else None
 

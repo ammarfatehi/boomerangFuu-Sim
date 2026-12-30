@@ -304,12 +304,14 @@ def dressed(sd: dict, args: list[str]) -> tuple[dict, list[str]]:
     a = arch_from_state_dict(sd)
     out = {k: v for k, v in sd.items() if k not in {f"actor_enc.{b}" for b in SWITCHES.values()}}
     out |= {f"actor_enc.{b}": torch.tensor(1.0) for f, b in SWITCHES.items() if f in args}
+    if "--move-hold" in args:
+        out["actor_enc.move_hold"] = torch.tensor(float(args[args.index("--move-hold") + 1]))
     odd = [f for f, k in SHAPES.items() if bool(a[k]) != (f in args)]
     n = lambda f, k=1: int(args[args.index(f) + k]) if f in args and args.index(f) + k < len(args) and args[args.index(f) + k].isdigit() else 0
     odd += [f for f, k in NUMBERS.items() if int(a[k]) != n(f)] + ["--seer"] * (bool(a["seer"]) != ("--seer" in args))
     if "--arch" in args and [n("--arch", k) for k in (1, 2, 3, 4)] != [a[k] for k in ("hidden", "emb", "self_w", "depth")]:
         odd.append("--arch")
-    return out, odd + [f for f in ("--memory", "--no-history") if f in args] + ["--move-hold"] * (n("--move-hold") > 1)
+    return out, odd + [f for f in ("--memory", "--no-history") if f in args]
 
 
 def run_gate(net: str, opp: str, procs: int, episodes: int, log: Path) -> tuple[bool, str]:

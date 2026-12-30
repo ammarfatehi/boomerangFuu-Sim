@@ -55,7 +55,7 @@ from allen_bot.features import (
 from allen_bot.memory import MEM_W, split_memory
 from allen_bot.goals import N_GOALS, block as block_goals
 from allen_bot.stylein import STYLE_W, mix_heads, style_of
-from allen_bot.menu import CHARGE_I, GROUPS, MENU_NVEC, two_step, AIM_W, REL_W, aim_inputs, block, holding, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
+from allen_bot.menu import CHARGE_I, GROUPS, MENU_NVEC, N_MOVES, two_step, walked_on, AIM_W, REL_W, aim_inputs, block, holding, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
 from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_ME, REC_OPP, REC_W, SEER_W, split_rec
 from allen_bot.privileged import (
     PRIV_DISC_DIM,
@@ -385,10 +385,12 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
 
 
 def joint_logp_entropy(dists: list, action: torch.Tensor, decided: torch.Tensor | None = None, button_ent: float = 1.0):
-    """Log-prob and entropy of one decision; the direction (head 0) only counts where it was chosen. button_ent (D90):
+    """Log-prob and entropy of one decision; the direction (head 0) only counts where it was chosen (menu: `walked_on`). button_ent (D90):
     weight of the throw / dash / slash entropies next to the direction's."""
     lp, en = [d.log_prob(action[:, i]) for i, d in enumerate(dists)], [d.entropy() for d in dists]
-    if decided is not None:
+    if decided is not None and dists[0].logits.shape[-1] == N_MOVES:
+        lp[0], en[0] = walked_on(dists[0].logits, action[:, 0], decided, lp[0], en[0])
+    elif decided is not None:
         lp[0], en[0] = lp[0] * decided, en[0] * decided
     return sum(lp), en[0] + button_ent * sum(en[1:])
 

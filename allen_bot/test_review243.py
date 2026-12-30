@@ -44,6 +44,7 @@ def test_the_gate_plays_with_the_inputs_of_the_run():
     from allen_bot.test_quickexam import FULL
     sd = AllenPolicy(obs_dim=FULL, menu=True, rel=True, true=True, seat=True, lstm=8).state_dict(); run = "--menu --rel-inputs --true-inputs --map-truth --stick-lock --lstm 8 --path-feats".split()
     new, odd = preflight.dressed(sd, run); a = arch_from_state_dict(new); assert odd == [] and a["map"] and a["lock"] and a["true"] and not a["seat"] and not a["clock"]
+    held, odd = preflight.dressed(sd, run + ["--move-hold", "8"]); assert odd == [] and AllenPolicy.from_checkpoint(held, obs_dim=FULL).hold == 8 and AllenPolicy.from_checkpoint(new, obs_dim=FULL).hold == 1
     AllenPolicy.from_checkpoint(new, obs_dim=FULL); assert preflight.dressed(sd, run + ["--two-step"])[1] == ["--two-step"] and preflight.dressed(sd, run[:-3])[1] == ["--lstm"]
 
 
