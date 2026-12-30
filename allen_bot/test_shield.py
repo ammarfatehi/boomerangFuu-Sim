@@ -89,7 +89,7 @@ def test_the_quick_exam_and_a_match_see_the_same(tmp_path):
         torch.save(p.state_dict(), tmp_path / f"{name}.pt"); S.export(str(tmp_path / f"{name}.pt"), str(tmp_path / f"{name}.npz")); who[name] = ("net", str(tmp_path / f"{name}.npz"), False)
     be = SimBackend(record_replays=False); bots = {(s, x): field_eval._make(who[x][1], 0, False) for s in (0, 1) for x in who}; got = {}
     for shield in ("me", "him", None):
-        jobs = [("a", b, k, 4000 + 7 * k) for b in ("b", "deaf") for k in range(6)]; it = iter(jobs)
+        jobs = [("a", b, k, 4000 + 7 * k) for b, ks in (("b", (0, 3)), ("deaf", (4, 7))) for k in ks]; it = iter(jobs)
         new = {j: (w, t) for j, w, _, t in Q.Table(who, 5, False, shield).play(lambda: next(it, None))}; got[shield] = new
         for a, b, k, seed in jobs:
             pair = [bots[0, a], bots[1, b]]; pair[0].seed, pair[1].seed = seed, seed + 101

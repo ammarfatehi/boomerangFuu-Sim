@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-30T07:15
+Read up to: 2026-12-30T08:00
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -150,4 +150,4 @@ Read up to: 2026-12-30T07:15
 | 137 | "The seat number is going to the bot as an input, right? Shouldn't it be learning that seat 1, it could dash in, but then seat 2, it couldn't dash in, or vice versa?" | running | D237 | it is not: none of the 2,561 inputs names the seat (best single one guesses right 54%), and the training renames the players. built: an input "I move before him"; SC_1, SC_2 train tonight |
 | 138 | "So it seems like there's still more variables to the game that the bot might need to be able to generalize even better, right? [...] it seems like we're missing game data. Can you spawn and fork a new session to investigate what other stuff we could be missing?" | in | D238 | no big fact is missing; our dash timer is wrong by about .1 s after a slash out of a dash |
 | 139 | from D238 (Allen earlier: "we need to get all of these inputs fixed"): repair the dash timer, own and enemy, as a switch for the next net from scratch | running | D239 | built and right; CK_1, CK_2 train after the hunters |
-| 140 | from D238: in real matches whoever is 4+ points behind starts with a shield, and our bot is not told (17% of fights end differently) | open | | next: an input for it and rounds with a shield in training, once Allen says so |
+| 140 | "yeah put shields as input", "oh then we should have some light shield training": in real matches whoever is 4+ points behind starts with a shield, and our bot is not told | running | D240 | built and tested; SH_1, SH_2 train after the dash timer test |

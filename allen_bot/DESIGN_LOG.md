@@ -4639,3 +4639,25 @@ For D231 the values to compare HA_1 to HA_4 with are now NF 55.3 and RC 51.6 aga
 **Against the simulator's clock** (`test_dashclock.py`, wild dashers, 3,541 looks): off by more than .05 s ours 10.4% -> 0%, the enemy's 10.7% -> .5%. In real rounds the mistake is rarer (D238: 2.0% and 1.1%).
 **Test (`clockq.sh`, after the hunters):** CK_1, CK_2 = RC_1, RC_2 with the repaired clocks, and PC_s55 untrained with them.
 **Bars, before the runs:** it is the truth, so it goes into the next net from scratch unless the exam mean is under 65.7 (RC: 67.7). 70.7 or more would be a gain of its own; I expect neither.
+
+## D236, who joined the league, rescored (2026-12-30): the same picture
+Both seats, tournament code (`bfu-res/out/two/join1.json`, `join2.json`): the 15 members of round 1 against main0, 192 rounds each: 61.3% won, 17.8% drawn on average (one seat, D220: 61.7 and 15.9). Six have 60% or more, as D220 said: RW_26 72.9, 29 78.6, 35 65.1, 42 67.2, 46 63.5, 52 84.4. RW_3 has 59.4.
+Round 2 against main1, 384 rounds each: RW_81 58.6 (was 63, so it would just miss the bar), RW_68 47.4 on all maps (it joined for the temple map). Both stay: nobody leaves the league. The bots that were turned away then were not played again; one that stood near 60% may have passed.
+
+## D240 (2026-12-30): a shield as an input, and a few training rounds with one (row 140; Allen: "yeah put shields as input", then "oh then we should have some light shield training")
+**Why:** whoever is 4 or more points behind starts a real round with a shield (`shielded_seats`, powerups on or off). Training plays single rounds without a score, so it never had one, and the net was not told.
+**How often** (ESTIMATE, the repo's scoring with made-up rounds, 4000 matches each): duel to 5 between equals 2% of the rounds, at 70:30 4%, duel to 3 never, duel to 10 at 70:30 33%; first to 5 with four players 11%, with six 18%.
+**What it does to PC_s55, which does not know of it** (quickexam, 240 rounds a pair, both seats, seed 9900000):
+| shield | Mick | Juker | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|---|---|
+| nobody | 99 | 82 | 91 | 70 | 55 | 79.3 |
+| the enemy | 85 | 55 | 72 | 54 | 41 | 61.2 |
+| we | 98 | 92 | 95 | 90 | 79 | 90.8 |
+
+How much of the 18 points is the extra life itself, and how much not knowing about it, this does not say.
+**Where a match bot gets it from:** not from its look (v2 has no such field) but from `observe_map`: `powerups.players[i].active` holds "Shield", in the simulator and in the live game (from eb593e5 on; the release of the tournament, b75be9d, did not send it: there the input stays 0).
+**Built:** `features.put_shield`: mine in the place of "I fell three looks ago", his in the place of "he is falling" (not zero in 1.0% and .03% of looks). Simulator: `VecSimCore.set_shield_prob` (one player drawn at random starts with one), `get_shields`. Switches `--shield-input --shield-rounds P`, off by default; `widen.py OUT IN shield`; `quickexam --shield me|him`. The training refuses the input without the rounds: it would always say no.
+**Tests** (`test_shield.py`, 5): as often as asked and for both sides alike, the inputs are the simulator's own state in every look for us and for a pool opponent, nothing else moves, it is gone after a hit, and the quick exam plays the very rounds of the tournament harness with a shield on either side.
+**Not built:** more than one shield at a time, as rounds with 3 or more players can have. Duels first.
+**Test (`bfu-shield/shieldq.sh`, after clockq):** SH_1, SH_2 = RC_1, RC_2 (seeds 371, 372, 8M from PC_s55, practice bots) with the input and 1 round in 10 with a shield: more than an even duel has, less than six players have.
+**Bars, set before the runs** (exam bots, 480 rounds a pair, averaged nets, mean of two): (1) it uses it: with the enemy shielded, the same nets made deaf to the input lose 3 points or more; (2) it helps: with the enemy shielded 5 points or more above RC_1 and RC_2; under 2 no help; between them two more seeds; (3) it costs nothing: ordinary exam 65.7 or more (RC: 67.7).
