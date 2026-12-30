@@ -18,7 +18,7 @@ def run(out, net, opp, seed, secs, N=12):
     from allen_bot.lstm import Runner
     from allen_bot.preflight import _duel
     torch.set_num_threads(1); torch.manual_seed(seed); torch.distributions.Distribution.set_default_validate_args(False)
-    env, p = _duel(net, opp, N, seed); go = Runner(p, N); start, rows, wait, rounds, lost, t, stop = np.zeros(N, int), [], [], 0, 0, 0, time.time() + secs
+    env, p = _duel(net, opp, N, seed, flip=0); go = Runner(p, N); start, rows, wait, rounds, lost, t, stop = np.zeros(N, int), [], [], 0, 0, 0, time.time() + secs
 
     def step(temp=1.0):
         with torch.no_grad(): L = go.logits(torch.from_numpy(np.array(env.learner_obs())))

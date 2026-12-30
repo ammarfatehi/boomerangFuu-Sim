@@ -63,3 +63,16 @@ def test_the_league_ends_a_round_as_the_tournament_does(monkeypatch):
     assert asked["round_end_early"] is False
     with pytest.raises(StopIteration): preflight._duel("a.pt", "juker", 2)
     assert asked["round_end_early"] is True  # everything else as before
+    assert asked["seat_flip"] == .5
+
+
+def test_the_league_plays_both_seats(monkeypatch):
+    """D236: the game moves player 1 before player 2, so a score from one seat is not the score of the tournament. Half of a duel's matches are played as player 2, and a bot scores the same whichever of the two is called the tested one."""
+    from allen_bot import env, preflight
+    seen, real = [], env.AllenVecEnv
+    monkeypatch.setattr(env, "AllenVecEnv", lambda **k: seen.append(real(**k)) or (_ for _ in ()).throw(StopIteration))
+    monkeypatch.setattr("torch.load", lambda *a, **k: {}); [monkeypatch.setattr(f"allen_bot.policy.{f}", lambda sd: False) for f in dir(__import__("allen_bot.policy").policy) if f.startswith("ckpt_has_") and f != "ckpt_has_path"]
+    monkeypatch.setattr("allen_bot.policy.ckpt_memory", lambda sd: 0)
+    with pytest.raises(StopIteration): ll.duel(("a", "a.pt", "juker", 1))
+    assert int(seen[0].seat_flip.sum()) == seen[0].N // 2 == 12
+

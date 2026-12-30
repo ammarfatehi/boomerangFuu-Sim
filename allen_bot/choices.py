@@ -56,7 +56,7 @@ def check(lock: bool = False, aim: bool = False, goals: bool = False, net: str |
         import torch
         from allen_bot.lstm import Runner
         from allen_bot.preflight import _duel
-        torch.set_num_threads(1); torch.manual_seed(seed); env, p = _duel(net, "juker", N, seed); run = Runner(p, N) if p.lstm else None; goals = p.goals
+        torch.set_num_threads(1); torch.manual_seed(seed); env, p = _duel(net, "juker", N, seed, flip=0); run = Runner(p, N) if p.lstm else None; goals = p.goals
     else:
         from allen_bot.env import AllenVecEnv
         env = AllenVecEnv(num_envs=N, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True, bias_dir=True, recall_feats=True, menu=True, true_inputs=True, goals=goals)

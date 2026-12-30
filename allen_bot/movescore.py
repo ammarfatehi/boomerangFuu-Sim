@@ -74,7 +74,7 @@ def play(net, scorer, opp, beta, kind="both", steps=1200, seed=501, N=64):
     from allen_bot.lstm import Runner
     from allen_bot.preflight import _duel
     torch.distributions.Distribution.set_default_validate_args(False); torch.manual_seed(int(seed)); beta = float(beta)
-    env, p = _duel(net, opp, N, seed=int(seed)); sd = torch.load(scorer, weights_only=True)
+    env, p = _duel(net, opp, N, seed=int(seed), flip=0); sd = torch.load(scorer, weights_only=True)
     s = Scorer(len(sd["mu"]), "move.weight" in sd).eval(); s.load_state_dict(sd); run, hid, R, moved = Runner(p, N), {}, [], []
     p.actor_heads[0].register_forward_hook(lambda m, i, o: hid.__setitem__("h", i[0]))
     sl = torch.from_numpy(KIND == SLASH)

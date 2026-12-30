@@ -90,7 +90,7 @@ def play(net, rater, opp, seed, steps, betas, N=64):
     torch.distributions.Distribution.set_default_validate_args(False); sds = torch.load(rater, weights_only=True); ns = []
     for sd in sds: ns.append(Rater(len(sd["mu"]), len(sd["move.bias"])).eval()); ns[-1].load_state_dict(sd)
     for beta in betas:
-        torch.manual_seed(seed); env, p = _duel(net, opp, N, seed=seed); run, hid, R, moved = Runner(p, N), {}, [], []; p.actor_heads[0].register_forward_hook(lambda m, i, o: hid.__setitem__("h", i[0]))
+        torch.manual_seed(seed); env, p = _duel(net, opp, N, seed=seed, flip=0); run, hid, R, moved = Runner(p, N), {}, [], []; p.actor_heads[0].register_forward_hook(lambda m, i, o: hid.__setitem__("h", i[0]))
         with torch.no_grad():
             for _ in range(steps):
                 o = torch.from_numpy(np.array(env.learner_obs())); L = run.logits(o)

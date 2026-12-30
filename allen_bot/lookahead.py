@@ -147,7 +147,7 @@ def _env(net: str, opps: list[tuple[str, float]], seed: int, N: int):
     from allen_bot import preflight as F
     from allen_bot.snapshot import SnapshotPool, pool_member
     torch.manual_seed(seed); np.random.seed(seed)
-    env, p = F._duel(net, opps[0][0], N, seed)
+    env, p = F._duel(net, opps[0][0], N, seed, flip=0)
     if env.throw_toggle:
         raise SystemExit("a throw-toggle net does not press the button the way these answers are written")
     if len(opps) > 1:

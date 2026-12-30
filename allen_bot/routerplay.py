@@ -16,7 +16,7 @@ def go(a):
     from allen_bot.lstm import Runner
     from allen_bot.preflight import _duel
     torch.set_num_threads(1); torch.manual_seed(seed); torch.distributions.Distribution.set_default_validate_args(False)
-    env, p = _duel(net, opp, N, seed); run = Runner(p, N); r = None
+    env, p = _duel(net, opp, N, seed, flip=0); run = Runner(p, N); r = None
     if way != "own":
         f, every, *m = way.split("@"); every, m = int(every), float(m[0]) if m else 0.; d = torch.load(f, map_location="cpu", weights_only=True); k = d["kind"]
         r = (R.Inside(net, k == "inside") if k in ("head", "inside") else R.Own(d["net"], k == "own")).eval(); r.load_state_dict(d["router"])

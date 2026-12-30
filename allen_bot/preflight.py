@@ -118,15 +118,17 @@ def measure_opponent(a) -> dict:
                 recalling=c["recalling"] / max(c["alive"], 1), rounds=len(W), win=float(np.mean(W)) if W else float("nan"))
 
 
-def _duel(net: str, opp: str, N: int, seed: int = 9, early: bool = True):
-    """early: the round stops once nothing of the dead one flies any more (as training does); False: 1.45 s more, as the tournament (D220)"""
+def _duel(net: str, opp: str, N: int, seed: int = 9, early: bool = True, flip: float = .5):
+    """early: the round stops once nothing of the dead one flies any more (as training does); False: 1.45 s more, as the tournament (D220).
+    flip: share of the matches in which `net` is the game's second player. Half, as in training and in the tournament (D236: it was 0 until 2026-12-29, and a bot could score 13% as player 1 and 48% as player 2).
+    0 only where a saved moment is copied into another match."""
     import torch
     from allen_bot.env import AllenVecEnv
     from allen_bot.policy import AllenPolicy, ckpt_has_rec, ckpt_has_menu, ckpt_has_toggle, ckpt_has_kill, ckpt_has_dash, ckpt_has_goals, ckpt_has_fight, ckpt_has_ready, ckpt_has_true, ckpt_memory
     from allen_bot.snapshot import SnapshotPool, pool_member
     sd = torch.load(net, map_location="cpu", weights_only=True)
     env = AllenVecEnv(num_envs=N, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True,
-                      path_feats=True, round_end_early=early, memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd), menu=ckpt_has_menu(sd), true_inputs=ckpt_has_true(sd), ready_inputs=ckpt_has_ready(sd), kill_input=ckpt_has_kill(sd), fight_inputs=ckpt_has_fight(sd), dash_ahead=ckpt_has_dash(sd), goals=ckpt_has_goals(sd))
+                      path_feats=True, round_end_early=early, seat_flip=flip, memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd), menu=ckpt_has_menu(sd), true_inputs=ckpt_has_true(sd), ready_inputs=ckpt_has_ready(sd), kill_input=ckpt_has_kill(sd), fight_inputs=ckpt_has_fight(sd), dash_ahead=ckpt_has_dash(sd), goals=ckpt_has_goals(sd))
     env.shaping_scale = 0.0
     p = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True).eval()
     p.set_options(press_min=0.0)

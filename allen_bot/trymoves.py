@@ -37,7 +37,7 @@ class Duels:
         from allen_bot.movescore import Scorer
         from allen_bot.preflight import _duel
         torch.distributions.Distribution.set_default_validate_args(False); torch.manual_seed(seed)
-        self.env, self.p = _duel(net, opp, N, seed=seed); self.N, self.run, self.hid = N, Runner(self.p, N), {}
+        self.env, self.p = _duel(net, opp, N, seed=seed, flip=0); self.N, self.run, self.hid = N, Runner(self.p, N), {}
         self.p.actor_heads[0].register_forward_hook(lambda m, i, o: self.hid.__setitem__("h", i[0]))
         sd = torch.load(scorer, weights_only=True); self.s = Scorer(len(sd["mu"]), "move.weight" in sd).eval(); self.s.load_state_dict(sd)
 

@@ -149,7 +149,7 @@ def check(out, net, opp, seed, pauses=2, N=64, rounds=8, long=240, place=False):
     from allen_bot.preflight import _duel
     from allen_bot.policy import AllenPolicy
     torch.set_num_threads(1); torch.distributions.Distribution.set_default_validate_args(False); torch.manual_seed(seed)
-    env, p = _duel(net, opp, N, seed); P = env.privileged_obs(); sd = torch.load(net, map_location="cpu", weights_only=True)
+    env, p = _duel(net, opp, N, seed, flip=0); P = env.privileged_obs(); sd = torch.load(net, map_location="cpu", weights_only=True)
     full = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, critic_priv_dim=P.shape[-1]).eval(); assert any(k.startswith("critic_enc.") for k in sd), "no critic in this file"
     run, rng, R, D, gamma = Runner(p, N), np.random.default_rng(seed), [], np.array(env.learner_obs()).shape[-1], .998
     for pause in range(pauses):
@@ -179,7 +179,7 @@ def noise(net, opp, seed, dices=6, N=64, steps=None):
     from allen_bot.preflight import _duel
     from allen_bot.policy import AllenPolicy
     steps = steps or STEPS; torch.set_num_threads(1); torch.distributions.Distribution.set_default_validate_args(False); torch.manual_seed(seed)
-    env, p = _duel(net, opp, N, seed); P = env.privileged_obs(); full = AllenPolicy.from_checkpoint(net, obs_dim=env.obs_dim, critic_priv_dim=P.shape[-1]).eval(); run = Runner(p, N)
+    env, p = _duel(net, opp, N, seed, flip=0); P = env.privileged_obs(); full = AllenPolicy.from_checkpoint(net, obs_dim=env.obs_dim, critic_priv_dim=P.shape[-1]).eval(); run = Runner(p, N)
     with torch.no_grad():
         for _ in range(75):
             L = run.logits(torch.from_numpy(np.array(env.learner_obs()))); env.step(np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in L], -1)); run.reset(env.ended); env.pop_infos()
@@ -203,7 +203,7 @@ def noise_places(net, opp, seed, dices=5, N=64, steps=60):
     from allen_bot.preflight import _duel
     from allen_bot.policy import AllenPolicy
     torch.set_num_threads(1); torch.distributions.Distribution.set_default_validate_args(False); torch.manual_seed(seed)
-    env, p = _duel(net, opp, N, seed); P = env.privileged_obs(); full = AllenPolicy.from_checkpoint(net, obs_dim=env.obs_dim, critic_priv_dim=P.shape[-1]).eval(); run = Runner(p, N); look = lambda: torch.from_numpy(np.array(env.learner_obs()))
+    env, p = _duel(net, opp, N, seed, flip=0); P = env.privileged_obs(); full = AllenPolicy.from_checkpoint(net, obs_dim=env.obs_dim, critic_priv_dim=P.shape[-1]).eval(); run = Runner(p, N); look = lambda: torch.from_numpy(np.array(env.learner_obs()))
     with torch.no_grad():
         for _ in range(75):
             L = run.logits(look()); env.step(np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in L], -1)); run.reset(env.ended); env.pop_infos()
@@ -230,7 +230,7 @@ def collect(out, net, opp, seed, secs, N=64, place=False):
     from allen_bot.preflight import _duel
     from allen_bot.policy import AllenPolicy
     torch.set_num_threads(1); torch.distributions.Distribution.set_default_validate_args(False); torch.manual_seed(seed)
-    env, p = _duel(net, opp, N, seed); P = env.privileged_obs(); full = AllenPolicy.from_checkpoint(net, obs_dim=env.obs_dim, critic_priv_dim=P.shape[-1]).eval(); run, rng = Runner(p, N), np.random.default_rng(seed); R, t0, k_ = [], time.time(), 0
+    env, p = _duel(net, opp, N, seed, flip=0); P = env.privileged_obs(); full = AllenPolicy.from_checkpoint(net, obs_dim=env.obs_dim, critic_priv_dim=P.shape[-1]).eval(); run, rng = Runner(p, N), np.random.default_rng(seed); R, t0, k_ = [], time.time(), 0
     look = lambda: torch.from_numpy(np.array(env.learner_obs()))
     while time.time() - t0 < secs:
         with torch.no_grad():
