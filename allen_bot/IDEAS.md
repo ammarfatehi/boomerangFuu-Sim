@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-30T16:58
+Read up to: 2026-12-30T17:34
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -157,4 +157,5 @@ Read up to: 2026-12-30T16:58
 | 144 | "make a new fork session to help research how we can define playstyle similarity between bots" / "can we try the other apporaches for similary checking?" (AURORA session) | open | | by that session's report (not checked here) counting habits predicts best which training helps against whom: r .61 on 64 pairs of our bots, all four in the right order on Ian; next: read its `playstyle-similarity.md`, then use it to choose league members |
 | 145 | "make basically a table or checklist or something of playstyles [...] show which types of bots are covered [...] which playstyles we're missing too, and then generate those to complete the meta" / "how to fill in the gaps? manipulate rewards?" / "get this done and tested and eval'd e2e" (AURORA session) | open | | that session builds the map and trains three gap bots tonight (job gapq, 3 x 6M, after shieldq); next: its result (D242), then whether gap bots join the all-bots league |
 | 146 | "How many steps did the 4x model need to reach its reward" / "So from this we can say that we should only do 30M steps?" | running | D245 | flat in training from 20 to 25M on; its saved nets at 20M and 30M are being scored like the one at 40M |
-| 147 | "U sure we're paying for the reward correctly? Review that" (AURORA session) | open | | asked there and answered there; next step: note its finding here |
+| 147 | "U sure we're paying for the reward correctly? Review that" (AURORA session) | in | D242 | reviewed there: the pay is counted right, but the critic is not told the dashes so far, so it cannot tie a dash to the pay lost later. The fix is tried in row 148 |
+| 148 | "Shouldn't we just be setting a reward for, like, decreasing the dashes or something? Or is that not generalizable for our table?" / "Yes" to the critic fix (AURORA session) | open | | next step: that session trains Gap far and Gap walker both ways, critic told the dashes against a price per dash, after my scoring; its entry will be D246 |
