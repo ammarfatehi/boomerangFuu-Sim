@@ -4452,6 +4452,13 @@ Whole updates of K2 (384 matches, 5 workers) on the laptop, old and new in turns
   With every merged speedup: raise LEVEL (a test compares it with the headings here).
 - **ALR_1 (from 24.0M) and ALR_2 went on with the new code** from their own `resume.pt` (`~/src/bfu-fast`, 8906481). Carried on from one saved state with old and new code, all game numbers of the first three updates are the same, only the
   learning's last digits differ, so they still compare with ALL_1 and ALW_1. Beside the two running trainings: 3.06 -> 2.33 s an update.
+- **Old folders blocked (Allen: "sure block"):** 23 on the PC and 52 on the laptop got a marked block at the top of their `xs.sh`: exit 4 and `STOPPED.txt`; `ALLEN_OLD_CODE=1` or `GATE_ONLY=1` gets past it, deleting the block undoes it. Left alone: `bfu-dq` on the
+  laptop (the paused BG_s4) and `bfu-mix` on the PC (asked for by the main session).
+- **The dip of D241 is not lost learning and not the new code.** (1) A frozen net against the 44, 60 rollouts, old and new code: the same to the bit. (2) ALR_2 carried on from 6.0M for 350k steps, mean win rate over the 44, old / new code: seed 2 52.1 / 53.1, seed 3 48.4 / 50.2;
+  the run's own seed 54.9 / 48.2 (620k steps). So one seed can show 6 points of nothing. (3) The saved nets carried on **without learning** (no weight moved): ALR_2 47 to 50 for 1.8M steps, two seeds, where the log said 51.6 at its last note and 54 over the half million before; ALR_1 58.3
+  where the log said 62.1. The dip is there with the net unchanged. The log is a mean over the last 3000 rounds (.8M and 1.1M steps) and starts empty after a restart. Why a learning run logs some 4 points more than its own net frozen: not looked into (ASSUMPTION: it follows the games it is in).
+- **What a restart did lose, now saved in `resume.pt`:** the round lengths (wrong shares of play for about 100k steps) and the notes per enemy. The first 384 matches are drawn after the saved win rates are read, and the seed goes on with the update number, so the rounds of the start are not
+  played again. A run from the start is as before; `test_carry_on.py`. Old `resume.pt` files still load.
 
 ## D229 (2026-12-29): did AF still learn at 8M, and is Ammar's bot like Mick? (Allen: "was it still doing better or did it flatten out? im wondering if training more iterations will help", "i think mickbot plays very similar to ammar")
 | AF_1 and AF_2, average | 0-2M | 2-4M | 4-6M | 6-8M |
