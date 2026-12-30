@@ -191,6 +191,18 @@ def make_trunk(i: int, hidden: int, depth: int) -> nn.Sequential:
     return nn.Sequential(*mods)
 
 
+class Res(nn.Module):
+    """D235: a residual block behind the trunk, x + b(relu(a(norm(x)))), as in SimBa (Lee et al. 2024, arXiv 2410.09754). b starts at zero, so a net that gets one plays on as before."""
+
+    def __init__(self, h: int, wide: int = 4):
+        super().__init__()
+        self.norm, self.a, self.b = nn.LayerNorm(h), layer(h, wide * h), nn.Linear(wide * h, h)
+        nn.init.zeros_(self.b.weight), nn.init.zeros_(self.b.bias)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + self.b(F.relu(self.a(self.norm(x))))
+
+
 class GridEncoder(nn.Module):
     """D51: near (5x15x15) + far (5x11x11) egocentric grids -> conv, conv/2, flatten, linear."""
 
@@ -335,6 +347,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "router": prefix + "router.head.weight" in sd,
         "router_lstm": int(sd[prefix + "router.core.out.weight"].shape[1]) if prefix + "router.core.out.weight" in sd else 0,
         "lstm": int(sd[prefix + "core.out.weight"].shape[1]) if prefix + "core.out.weight" in sd else 0,
+        "res": sum(1 for k in sd if k.startswith(prefix + "res.") and k.endswith(".a.weight")),
     }
 
 
@@ -463,6 +476,7 @@ class EntityTrunk(nn.Module):
             raise ValueError("--memory needs --attn: the past frames are only read by attention")
         self.attn = EntityAttention(self_w, emb, attn, self.mem) if attn else None
         self.label_in = None  # D97: see add_label
+        self.res = None  # D235: residual blocks behind the trunk (AllenPolicy, res=N)
 
     def add_label(self, self_w: int) -> None:
         """D97: read the enemy's pool index. Starts at zero, so an older net first plays exactly as before."""
@@ -573,7 +587,7 @@ class ObsV2Encoder(EntityTrunk):
             x = torch.cat([x, obs[:, -GOAL_W:]], dim=-1)
         if hasattr(self, "seer"):  # D178: a finished net says what happens next
             x = torch.cat([x, self.seer(obs)], dim=-1)
-        return self.trunk(x)
+        return self.trunk(x) if self.res is None else self.res(self.trunk(x))
 
 
 class PrivilegedObsV2Encoder(EntityTrunk):
@@ -679,7 +693,7 @@ class PrivilegedObsV2Encoder(EntityTrunk):
             x = torch.cat([x, obs[:, PATH_START:PATH_START + PATH_DIM]], dim=-1)
         if hasattr(self, "goals"):  # D177
             x = torch.cat([x, obs[:, -GOAL_W:]], dim=-1)
-        return self.trunk(x)
+        return self.trunk(x) if self.res is None else self.res(self.trunk(x))
 
 
 def _use_fast(p, obs: torch.Tensor) -> bool:
@@ -691,14 +705,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, aim: bool = False, router: bool = False, router_lstm: int = 0):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, aim: bool = False, router: bool = False, router_lstm: int = 0, res: int = 0):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock), "aim": bool(aim)}
+        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock), "aim": bool(aim), "res": int(res)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -831,6 +845,12 @@ class AllenPolicy(nn.Module):
             old = self.critic_enc.trunk[0]
             self.critic_enc.trunk[0] = layer(old.in_features + GOAL_W, old.out_features)
         self.critic_head = layer(hidden, 1, std=1.0)
+        if res:  # D235, actor and critic
+            if oracle_actor:
+                raise ValueError("residual blocks do not go with an oracle actor")
+            rng = torch.get_rng_state()  # the rest of the net starts as it would without them
+            self.actor_enc.res, self.critic_enc.res = (nn.Sequential(*[Res(hidden) for _ in range(res)]) for _ in range(2))
+            torch.set_rng_state(rng)
         self.scale = bool(scale)
         if scale:  # D152: the numbers themselves come from set_input_scales or a checkpoint
             for n in FIRST_LAYERS:

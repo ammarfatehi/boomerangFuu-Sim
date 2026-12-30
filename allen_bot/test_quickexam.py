@@ -26,6 +26,8 @@ def save(folder, name: str, seed: int, **kw) -> str:
     with torch.no_grad():
         if p.lstm:
             torch.nn.init.normal_(p.actor_enc.core.out.weight, std=0.1)
+        for r in p.actor_enc.res or []:
+            torch.nn.init.normal_(r.b.weight, std=0.05)
         for h in p.actor_heads:
             h.weight.normal_(std=0.3)
     path = str(folder / f"{name}.pt")
@@ -37,7 +39,7 @@ def save(folder, name: str, seed: int, **kw) -> str:
 def nets(tmp_path_factory):
     d = tmp_path_factory.mktemp("nets")
     out = {}
-    for name, seed, kw in (("a", 1, {}), ("b", 2, dict(aim=True, no_slash=True)), ("alone", 3, dict(lstm=0, attn=1))):
+    for name, seed, kw in (("a", 1, {}), ("b", 2, dict(aim=True, no_slash=True, res=2)), ("alone", 3, dict(lstm=0, attn=1))):
         out[name] = str(d / f"{name}.npz")
         S.export(save(d, name, seed, **kw), out[name])
     return out
@@ -133,7 +135,7 @@ def test_the_look_of_a_map_is_the_snapshots():
 
 
 def test_weights_are_read_without_torch(tmp_path):
-    for name, kw in (("x", {}), ("y", dict(lstm=0, scale=True))):
+    for name, kw in (("x", {}), ("y", dict(lstm=0, scale=True)), ("z", dict(res=1))):
         pt = save(tmp_path, name, 5, **kw)
         for k, v in torch.load(pt, map_location="cpu").items():
             assert np.array_equal(Q.read_pt(pt)[k], v.numpy()), k

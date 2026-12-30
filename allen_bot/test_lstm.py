@@ -51,6 +51,8 @@ class _Enc(nn.Module):
 
 def _loud(p):
     nn.init.normal_(p.actor_enc.core.out.weight, std=0.5)
+    for r in getattr(p.actor_enc, "res", None) or []:  # D235: they start at zero too
+        nn.init.normal_(r.b.weight, std=0.1)
     if p.router:
         r = p.actor_enc.router
         nn.init.normal_(r.head.weight, std=0.3)
@@ -129,7 +131,7 @@ def test_workers_carry_the_memory_and_drop_it_between_rounds():
         env.close()
 
 
-@pytest.mark.parametrize("what,kw", [("now", dict(lstm=48)), ("dash", dict(lstm=48, dash=True)), ("goals", dict(lstm=48, goals=True)), ("lock", dict(lstm=48, lock=True)), ("aim", dict(lstm=48, lock=True, aim=True)), ("both", dict(lstm=48, dash=True, goals=True)),
+@pytest.mark.parametrize("what,kw", [("now", dict(lstm=48)), ("dash", dict(lstm=48, dash=True)), ("goals", dict(lstm=48, goals=True)), ("lock", dict(lstm=48, lock=True)), ("aim", dict(lstm=48, lock=True, aim=True)), ("res", dict(lstm=48, lock=True, res=2)), ("both", dict(lstm=48, dash=True, goals=True)),
                                      ("seer", dict(lstm=48, seer=64)), ("own", dict(lstm=48, goals=True, lock=True, seer=64, router=True)), ("ownmem", dict(lstm=48, goals=True, lock=True, seer=64, router=True, router_lstm=24)), ("all", dict(lstm=48, dash=True, goals=True, seer=64)), ("big", dict(hidden=1024, emb=128, self_w=256, depth=3, norm=True, lstm=512))])
 def test_the_match_bot_remembers_the_same(monkeypatch, what, kw):  # D175, D176
     monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")

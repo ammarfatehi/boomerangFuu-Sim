@@ -331,6 +331,34 @@ struct Lstm {
     out: Linear,
 }
 
+/// D235, a residual block behind the trunk: x + b(relu(a(norm(x)))), norm = torch's LayerNorm.
+struct Res {
+    gain: Vec<f32>,
+    shift: Vec<f32>,
+    a: Linear,
+    b: Linear,
+}
+
+impl Res {
+    #[inline(always)]
+    fn run(&self, x: &mut [f32], n: usize, s: &mut Vec<f32>, t: &mut Vec<f32>) {
+        let h = self.gain.len();
+        s.clear();
+        for row in x[..n * h].chunks_exact(h) {
+            let mean = row.iter().sum::<f32>() / h as f32;
+            let var = row.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / h as f32;
+            let by = 1.0 / (var + 1e-5).sqrt();
+            s.extend(row.iter().zip(&self.gain).zip(&self.shift).map(|((v, g), b)| (v - mean) * by * g + b));
+        }
+        self.a.run(s, n, t);
+        relu(t);
+        self.b.run(t, n, s);
+        for (x, v) in x.iter_mut().zip(s.iter()) {
+            *x += v;
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct At {
     me: usize,
@@ -374,6 +402,7 @@ pub struct AllenNet {
     disc: [Linear; 2],
     pics: [Picture; 2],
     trunk: Vec<Linear>,
+    res: Vec<Res>,
     lstm: Option<Lstm>,
     heads: Vec<Linear>,
     extra: usize,
@@ -382,6 +411,7 @@ pub struct AllenNet {
 
 type Mat<'py> = (PyReadonlyArray2<'py, f32>, PyReadonlyArray1<'py, f32>);
 type Ker<'py> = (PyReadonlyArray4<'py, f32>, PyReadonlyArray1<'py, f32>);
+type Block<'py> = (PyReadonlyArray1<'py, f32>, PyReadonlyArray1<'py, f32>, Mat<'py>, Mat<'py>);
 
 fn fits(m: &Mat) -> PyResult<usize> {
     let (o, i) = m.0.as_array().dim();
@@ -550,6 +580,9 @@ impl AllenNet {
             gelu(&mut s.a);
             std::mem::swap(&mut s.a, &mut s.trunk);
         }
+        for q in &self.res {
+            q.run(&mut s.trunk, n, &mut s.a, &mut s.b);
+        }
         if let (Some(m), Some(old)) = (&self.lstm, state) {
             let w = m.w;
             let (h, c) = old.split_at(n * w);
@@ -594,13 +627,17 @@ impl AllenNet {
 
 #[pymethods]
 impl AllenNet {
-    /// at: 16 places and widths in the inputs (`fastnet.py`); lstm: (ih, hh, out).
+    /// This build knows residual blocks.
+    #[classattr]
+    const RES: bool = true;
+
+    /// at: 16 places and widths in the inputs (`fastnet.py`); lstm: (ih, hh, out); res: (norm's weight, its bias, a, b) of every block.
     #[new]
-    #[pyo3(signature = (at, me, opp, disc, near, far, trunk, lstm, heads, extra))]
+    #[pyo3(signature = (at, me, opp, disc, near, far, trunk, lstm, heads, extra, res=Vec::new()))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         at: [usize; 16], me: Mat, opp: (Mat, Mat), disc: (Mat, Mat), near: (Ker, Ker, Mat, usize), far: (Ker, Ker, Mat, usize), trunk: Vec<Mat>,
-        lstm: Option<(Mat, Mat, Mat)>, heads: Vec<Mat>, extra: usize,
+        lstm: Option<(Mat, Mat, Mat)>, heads: Vec<Mat>, extra: usize, res: Vec<Block>,
     ) -> PyResult<Self> {
         #[cfg(target_arch = "x86_64")]
         if !(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")) {
@@ -615,6 +652,7 @@ impl AllenNet {
             disc: [lin(&disc.0)?, lin(&disc.1)?],
             pics: [picture(&near)?, picture(&far)?],
             trunk: trunk.iter().map(lin).collect::<PyResult<_>>()?,
+            res: res.iter().map(|(g, s, a, b)| Ok(Res { gain: g.as_slice()?.to_vec(), shift: s.as_slice()?.to_vec(), a: lin(a)?, b: lin(b)? })).collect::<PyResult<_>>()?,
             lstm: match &lstm {
                 None => None,
                 Some((a, b, c)) => Some(Lstm { w: b.0.as_array().dim().1, ih: lin(a)?, hh: lin(b)?, out: lin(c)? }),
@@ -634,6 +672,10 @@ impl AllenNet {
             && net.trunk[0].i == net.me.o + emb * (4 + NEAR_OPP + NEAR_DISC) + net.pics[0].fc.o + net.pics[1].fc.o + a.path_w + extra
             && net.trunk.windows(2).all(|w| w[1].i == w[0].o)
             && net.heads.iter().all(|h| h.i == net.trunk[net.trunk.len() - 1].o)
+            && net.res.iter().all(|r| {
+                let h = net.trunk[net.trunk.len() - 1].o;
+                r.gain.len() == h && r.shift.len() == h && r.a.i == h && r.b.i == r.a.o && r.b.o == h
+            })
             && net.lstm.as_ref().is_none_or(|l| {
                 let h = net.trunk[net.trunk.len() - 1].o;
                 l.ih.i == h && l.ih.o == 4 * l.w && l.hh.o == 4 * l.w && l.out.i == l.w && l.out.o == h

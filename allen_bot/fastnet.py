@@ -45,7 +45,7 @@ class FastNet:
         from bfu_sim._sim_core import AllenNet
         e = p.actor_enc
         odd = [k for k in ("dash_ahead", "goals", "seer") if hasattr(e, k)] + [k for k, on in dict(oracle=p.oracle_actor, router=p.router, attn=e.attn is not None, label=e.label_in is not None, memory=e.mem,
-                                                                                                   no_grid=not (e.grid and e.path and e.oob), masked=getattr(e, "masked", False)).items() if on]
+                                                                                                   no_grid=not (e.grid and e.path and e.oob), masked=getattr(e, "masked", False), res=e.res is not None and not hasattr(AllenNet, "RES")).items() if on]
         if odd:
             raise NotImplementedError(", ".join(odd))
         self.rel, self.aim, rec = hasattr(e, "rel"), hasattr(e, "aim_lock"), bool(e.rec)
@@ -63,13 +63,14 @@ class FastNet:
         if p.lstm:
             t = e.core.lstm
             core = tuple((np.ascontiguousarray(w.detach().numpy()), np.ascontiguousarray(b.detach().numpy())) for w, b in ((t.weight_ih_l0, t.bias_ih_l0), (t.weight_hh_l0, t.bias_hh_l0))) + (_mat(e.core.out),)
+        res = [(*(np.ascontiguousarray(p.detach().numpy()) for p in (r.norm.weight, r.norm.bias)), _mat(r.a), _mat(r.b)) for r in e.res or []]  # D235
         self.most = MOST
         self.widths = [h.out_features for h in p.actor_heads]
         self.n_extra = int(e.trunk[0].in_features) - (e.self_enc[0].out_features + 9 * e.opp_enc.net[2].out_features + g.out_dim + F.PATH_DIM)
         self.core = AllenNet([F.SELF_ENV_DIM, F.OPP_SLICE_START, F.OPP_FEAT_DIM, F.DISC_SLICE_START, F.DISC_FEAT_DIM, F.OOB_SELF_START, F.OOB_SELF_W, F.OOB_OPP_START, F.OOB_OPP_W, F.GRID_START,
                               F.PATH_START, F.PATH_DIM, *((F.TOTAL_FEAT_DIM_PATH, REC_ME, REC_OPP, REC_DISC) if rec else (0, 0, 0, 0))],
                              _mat(e.self_enc[0]), ent(e.opp_enc), ent(e.disc_enc), pic(g.near, g.near_fc, NEAR_N), pic(g.far, g.far_fc, FAR_N), [_mat(m) for m in e.trunk[0::2]], core,
-                             [_mat(m) for m in p.actor_heads], self.n_extra)
+                             [_mat(m) for m in p.actor_heads], self.n_extra, *([res] if res else []))
 
     def run(self, obs: torch.Tensor, state: torch.Tensor | None = None) -> tuple[list[torch.Tensor], torch.Tensor | None]:
         """What the heads say, before the rules of the menu; and the new memory."""

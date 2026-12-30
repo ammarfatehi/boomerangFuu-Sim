@@ -1,4 +1,4 @@
-"""D228: a bigger net that plays exactly like the small one:   python -m allen_bot.widen OUT.pt IN.pt HIDDEN LSTM
+"""D228: a bigger net that plays exactly like the small one:   python -m allen_bot.widen OUT.pt IN.pt HIDDEN LSTM   (D235: OUT.pt IN.pt res N: N residual blocks)
 The old weights stay where they were. New units listen (their own weights are a fresh net's), but nothing old listens to them yet (zeros),
 so every move and every value is the same until training finds a use for them."""
 import sys
@@ -11,7 +11,7 @@ from allen_bot.policy import AllenPolicy, arch_from_state_dict, ckpt_obs_dim
 def widen(sd: dict, hidden: int, lstm: int, seed: int = 0) -> dict:
     a = arch_from_state_dict(sd); h0, w0 = a["hidden"], a["lstm"]
     if not (hidden >= h0 and lstm >= w0 > 0): raise ValueError(f"from {h0}/{w0} only upwards, and only nets with an LSTM")
-    if a["depth"] < 1 or a["norm"] or a["router"] or a["attn"]: raise ValueError("not built for trunk norm, own router or attention: they mix the units")
+    if a["depth"] < 1 or a["norm"] or a["router"] or a["attn"] or a["res"]: raise ValueError("not built for trunk norm, own router, attention or residual blocks: they mix the units")
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(seed); fresh = AllenPolicy(obs_dim=ckpt_obs_dim(sd), **{**a, "hidden": hidden, "lstm": lstm}).state_dict()
         out = {}
@@ -34,6 +34,19 @@ def widen(sd: dict, hidden: int, lstm: int, seed: int = 0) -> dict:
     return out
 
 
+def add_res(sd: dict, n: int, seed: int = 0) -> dict:
+    """D235: n residual blocks behind both trunks. Their last layer is zero, so nothing changes until training finds a use for them."""
+    a = arch_from_state_dict(sd); out = {k: v.clone() for k, v in sd.items()}
+    if a["res"]: raise ValueError("it has residual blocks already")
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(seed); fresh = AllenPolicy(obs_dim=ckpt_obs_dim(sd), **{**a, "res": n}).state_dict()
+    has = {k.split(".")[0] for k in sd}  # an actor alone gets no critic blocks
+    return out | {k: v for k, v in fresh.items() if "_enc.res." in k and k.split(".")[0] in has}
+
+
 if __name__ == "__main__":
+    if sys.argv[3] == "res":  # OUT.pt IN.pt res N
+        src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); new = add_res(src, int(sys.argv[4])); torch.save(new, sys.argv[1])
+        n = lambda s, w: sum(v.numel() for k, v in s.items() if k.startswith(w) and k != "actor_enc.obs_mask"); print(*(f"{w} {n(src, w):,} -> {n(new, w):,}" for w in ("actor", "critic")), sys.argv[1]); sys.exit()
     src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); new = widen(src, int(sys.argv[3]), int(sys.argv[4])); torch.save(new, sys.argv[1])
     n = lambda s: sum(v.numel() for k, v in s.items() if k.startswith("actor") and k != "actor_enc.obs_mask"); print(f"actor {n(src):,} -> {n(new):,} weights, {sys.argv[1]}")

@@ -168,6 +168,7 @@ class AllenBotV2:
         self._trunk = sorted({k[:-7] for k in self.w if k.startswith("actor_enc.trunk.") and k.endswith(".weight")},
                              key=lambda n: int(n.rsplit(".", 1)[1]))
         self.trunk_norm = "actor_enc.trunk_norm" in self.w  # D116
+        self.res = [f"actor_enc.res.{i}." for i in range(sum(k.startswith("actor_enc.res.") and k.endswith(".a.weight") for k in self.w))]  # D235
         self.fe = FeatureExtractor(num_agents=1, frame_skip=self.frame_skip, oob=self.oob, fix="actor_enc.true_inputs" in self.w, ready="actor_enc.ready_inputs" in self.w, kill="actor_enc.kill_input" in self.w, fight="actor_enc.fight_inputs" in self.w)
         # D51: egocentric grid inputs (conv weights kept 4D in the npz; pre-reshaped to im2col matrices here)
         self.grid = "actor_enc.grid_enc.near.0.weight" in self.w
@@ -403,6 +404,8 @@ class AllenBotV2:
                 x = x - x.mean()
                 x = x / np.sqrt((x * x).mean() + 1e-5)
             x = _gelu_exact(x)
+        for p in self.res:  # D235: x + b(relu(a(norm(x))))
+            x = x + self._lin(p + "b", np.maximum(self._lin(p + "a", self._norm(p + "norm", x)), 0.0))
         return x.astype(np.float32, copy=False)
 
     def _ask(self, feat: np.ndarray) -> np.ndarray:

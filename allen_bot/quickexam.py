@@ -96,6 +96,9 @@ class Net:
         from allen_bot import fastfeat, submission_v2 as S
         b = self.b = S.AllenBotV2(path, greedy=greedy)
         odd = [k for k in ("dash_ahead", "goals_on", "seer", "toggle", "memory", "attn", "_own", "trunk_norm") if getattr(b, k) is not None and getattr(b, k) is not False and getattr(b, k) != 0]
+        from bfu_sim._sim_core import AllenNet
+        if b.res and not hasattr(AllenNet, "RES"):
+            odd.append("residual blocks: older simulator")
         if odd or not (b.menu and b.grid and b.oob and b.path_w == 5 and b.rec is not None and b.fe.fix is not None) or not fastfeat.available():
             raise NotImplementedError(f"{path}: {', '.join(odd) or 'older inputs'}")
         self.flags = dict(ready=b.fe.ready, kill=b.fe.want_kill, fight=b.fe.fight)
@@ -215,7 +218,7 @@ def _net(b):
     extra = trunk[0][0].shape[1] - (me[0].shape[0] + 9 * opp[1][0].shape[0] + near[2][0].shape[0] + far[2][0].shape[0] + F.PATH_DIM)
     return AllenNet([F.SELF_ENV_DIM, F.OPP_SLICE_START, F.OPP_FEAT_DIM, F.DISC_SLICE_START, F.DISC_FEAT_DIM, F.OOB_SELF_START, F.OOB_SELF_W, F.OOB_OPP_START, F.OOB_OPP_W, F.GRID_START,
                      F.PATH_START, F.PATH_DIM, F.TOTAL_FEAT_DIM_PATH, REC_ME, REC_OPP, REC_DISC], me, tuple(opp), tuple(disc), near, far, trunk, core,
-                    [mat(f"actor_heads.{k}") for k in range(4)], int(extra))
+                    [mat(f"actor_heads.{k}") for k in range(4)], int(extra), *([[(c(b.w[p + "norm.weight"]), c(b.w[p + "norm.bias"]), mat(p + "a"), mat(p + "b")) for p in b.res]] if b.res else []))
 
 
 # ---------------------------------------------------------------------------------------------------------------- the matches

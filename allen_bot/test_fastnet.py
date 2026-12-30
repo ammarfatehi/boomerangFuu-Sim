@@ -11,6 +11,7 @@ from allen_bot.recall import REC_W
 pytestmark = pytest.mark.skipif(not fastnet.available(), reason="simulator without AllenNet")
 FULL, OLD = F.TOTAL_FEAT_DIM_PATH + REC_W, F.TOTAL_FEAT_DIM_PATH
 KINDS = {"recipe": (FULL, dict(menu=True, rel=True, true=True, lock=True, lstm=128)), "aim": (FULL, dict(menu=True, rel=True, true=True, lock=True, aim=True, lstm=128)),
+         "res": (FULL, dict(menu=True, rel=True, true=True, lock=True, lstm=128, res=2)), "res_wide": (FULL, dict(menu=True, rel=True, true=True, lock=True, lstm=384, hidden=768, res=1)),
          "two_step": (FULL, dict(menu=True, rel=True, lock=True, two_step=True, keep=True, lstm=128)), "old": (OLD, {}), "wide": (OLD, dict(hidden=512, emb=128, self_w=256, depth=3))}
 
 
@@ -25,6 +26,8 @@ def net(kind: str, seed: int = 0):
     p = AllenPolicy(obs_dim=d, **kw).eval()
     if p.lstm:
         torch.nn.init.normal_(p.actor_enc.core.out.weight, std=0.1)  # starts at zero otherwise, and the LSTM would not be tested
+    for r in p.actor_enc.res or []:
+        torch.nn.init.normal_(r.b.weight, std=0.05), torch.nn.init.normal_(r.norm.weight, 1.0, 0.2), torch.nn.init.normal_(r.norm.bias, std=0.2)
     return p
 
 
