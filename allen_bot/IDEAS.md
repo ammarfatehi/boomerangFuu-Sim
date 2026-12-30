@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-30T18:20
+Read up to: 2026-12-30T19:40
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -161,3 +161,5 @@ Read up to: 2026-12-30T18:20
 | 148 | "Shouldn't we just be setting a reward for, like, decreasing the dashes or something? Or is that not generalizable for our table?" / "Yes" to the critic fix (AURORA session) | running | D246 | Gap far and Gap walker again both ways, critic told the dashes against a price per dash; starts on the PC after my scoring (`fourq`) |
 | 149 | "When you say our bots are too alike, can't we prove this using our strategy of just like evaluating the action distribution that we talked about in the other session?" | out | D247 | measured: no. By habits and by action distribution the three outside bots are not further from our training bots than several unseen ones of ours; Ammar's does nearly the same as our main2, and there it lost most. The cause is looked for in the saved stages (row 132) |
 | 150 | "i dont think this is entirely because our bots push the net into close fights, since ian's bot that throws a ton kills those bots consistently. there's something else." | running | D248 | right: Ian's bot beats 16 of the 17 sweep bots, by throws, and our nets throw more after training on them. What they lost is the guard against one dash-and-slash attack of Ammar's; it is easily knocked loose, the league doubles those deaths (8 to 14%). My second reason (fewer crashes) failed its test too. Random moves are not the reason (tested). D249 tests the cure: a light pull towards the older net |
+| 151 | "what if we like changed half of training to start like 2 seconds before kills and deaths? maybe see if we can make training more focused and efficient on the important parts?" (Quality talk) | open | D199 | both halves were tested apart: before deaths no gain (D199, three seeds, .665 against .699), before kills worse (D98, it learned to finish, not to get there). Untested: on the big mix, where he still loses 1 round in 4 or 5. The other way to focus, learning harder from the decisive 20% of whole rounds: Allen said "nah". Next: only if Allen takes it up again |
+| 152 | "have we tried an off policy predictor of win probability of the bot in the current state?" (Quality talk) | open | D178 | the nearest so far: the judge learns this while training, only from the newest play; D178 taught a net on saved matches what happens next, not who wins. Quality is looking up what was tried; next: its answer, then a plan with marks |

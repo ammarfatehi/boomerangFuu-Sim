@@ -71,7 +71,7 @@ class OldSelf:
     says what it would do now; the loss gets coef * KL(older || net), teach_kl's mean over all rows, those without a pull count 0.
     """
 
-    def __init__(self, ckpt: str, first: int, obs_dim: int, device, coef: float = 0.2) -> None:
+    def __init__(self, ckpt: str | dict, first: int, obs_dim: int, device, coef: float = 0.2) -> None:
         net = AllenPolicy.from_checkpoint(ckpt, obs_dim=obs_dim, device=device, actor_only=True).eval()
         if not (net.lstm and net.menu) or net.router or net.goals or net.hold > 1 or net.oracle_actor or net.arch.get("label") or net.toggle:
             raise SystemExit(f"--pull-to {ckpt}: needs a plain menu net with a memory")
@@ -80,7 +80,7 @@ class OldSelf:
         for p in net.parameters():
             p.requires_grad_(False)
         self.net, self.first, self.coef, self.state = net, int(first), float(coef), None
-        print(f"pull {coef} towards {ckpt} in rounds against pool members 0 to {first - 1}", flush=True)
+        print(f"pull {coef} towards {'a net in memory' if isinstance(ckpt, dict) else ckpt} in rounds against pool members 0 to {first - 1}", flush=True)
 
     @torch.no_grad()
     def targets(self, obs: torch.Tensor, fresh: np.ndarray, opp: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:

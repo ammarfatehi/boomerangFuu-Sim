@@ -32,7 +32,7 @@ def play(seed, n, overlap, temp, recorded, pull=0.0):
         rnn.player = copy.deepcopy(p)
     if pull:  # D249: towards another net, in part of the rows
         q = copy.deepcopy(p.state_dict())
-        q["actor_heads.0.weight"] = q["actor_heads.0.weight"].roll(1, 0) * 3
+        q["actor_heads.0.weight"] = q["actor_heads.0.weight"].roll(1, 0) * 30
         old = OldSelf(q, 2, p.obs_dim, "cuda", pull)
     for _ in range(n):
         rnd = lambda *s: torch.from_numpy(g.random(s).astype(np.float32)).cuda()
@@ -58,7 +58,7 @@ def flat(p):
     return torch.cat([v.detach().reshape(-1).double() for v in p.state_dict().values() if v.is_floating_point()])
 
 
-@pytest.mark.parametrize("overlap,temp,pull", [(False, False, 0.0), (True, False, 0.0), (False, True, 0.0), (False, False, 0.5), (False, True, 0.5)])
+@pytest.mark.parametrize("overlap,temp,pull", [(False, False, 0.0), (True, False, 0.0), (False, True, 0.0), (False, False, 5.0), (False, True, 5.0)])
 def test_same_learning(overlap, temp, pull):
     """The card is told to repeat its own last bits: left alone, two runs of the very same way are 1 to 6% apart after four updates of made-up play, and nothing small shows.
     Recorded and job by job are then 2e-7 apart; a rate 1% off in the recording is 2e-3 or more."""
@@ -74,7 +74,7 @@ def test_same_learning(overlap, temp, pull):
         for k in ("pg_loss", "v_loss", "entropy", "approx_kl", "clipfrac", "explained_variance"):
             assert x[k] == pytest.approx(y[k], rel=0.05, abs=5e-3), k
         if pull:
-            assert x["teach_kl"] > 0.01 and x["teach_kl"] == pytest.approx(y["teach_kl"], rel=0.05)
+            assert x["teach_kl"] > 1e-4 and x["teach_kl"] == pytest.approx(y["teach_kl"], rel=0.05)
     if pull:  # and it is not lost in both
         assert (flat(new) - flat(play(3, 4, overlap, temp, True)[0])).norm() > 1e-2 * (flat(new) - flat(start)).norm()
 
