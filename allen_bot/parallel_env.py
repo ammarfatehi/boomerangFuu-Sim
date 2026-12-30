@@ -141,12 +141,12 @@ def _worker(conn, kw: dict, seed: int) -> None:
             if by_card:  # no net here: no memory of its own either
                 if hold is None:
                     AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True)  # throws dice as it is made: the same moves with and without the card
-                    hold = MoveHold(env.num_agents, arg["hold"])
+                    hold = MoveHold(env.num_agents, *arg["hold"])
             elif actor is None:
                 actor = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True)
                 actor.eval()
-                hold = MoveHold(env.num_agents, actor.hold)
-                run = Runner(actor, env.num_agents)
+                hold = MoveHold(env.num_agents, actor.hold, actor.menu)
+                run = Runner(actor, env.num_agents, holds=True)
             else:
                 actor.load_actor_state_dict(sd)
             if not by_card:
@@ -183,7 +183,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     if press.any():
                         lg = force_press(lg, torch.from_numpy(press))
                     a = draw(lg)
-                    a[:, 0], roll["decided"][t] = hold.apply(a[:, 0])
+                    a[:, 0], roll["decided"][t] = hold.apply(a[:, 0], logits=lg[0].numpy())
                     t_inf += time.perf_counter() - _t
                     roll["act"][t] = a
                     roll_obs, r, term, _trunc, mask = env.step(a)
@@ -387,7 +387,7 @@ class ParallelAllenEnv:
             self._all(cmd, x)
         arg = {"actor": {} if self.card and self.card.seen is not None else {k: v.detach().cpu().numpy() for k, v in actor_sd.items()}, "shaping": self._shaping, "buf": self._next}
         if self.card:
-            arg |= {"card": True, "hold": self.card.p.hold}
+            arg |= {"card": True, "hold": (self.card.p.hold, self.card.p.menu)}
         for c in self.conns:
             c.send(("rollout", arg))
         self._busy = True

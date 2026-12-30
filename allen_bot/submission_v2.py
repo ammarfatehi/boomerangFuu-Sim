@@ -61,7 +61,7 @@ except Exception:  # never let a tuning tweak break the submission
 from allen_bot.memory import MEM_W
 from allen_bot.aimbot import V2_ENEMY_OFF
 from allen_bot.goals import N_GOALS, block as block_goals
-from allen_bot.menu import AIM_W, MENU_NVEC, REL_W, aim_inputs, block_np, holding, keep_or_stop, two_step, decode as decode_menu, rel_inputs_np
+from allen_bot.menu import AIM_W, MENU_NVEC, REL_W, aim_inputs, block_np, holding, keep_or_stop, two_step, walk_on, decode as decode_menu, rel_inputs_np
 from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_W, REC_ME, REC_OPP, SEER_W, RecallTracker
 from allen_bot.features import TOTAL_FEAT_DIM_PATH, GRID_START, PATH_START, TOTAL_FEAT_DIM_OOB, OOB_OPP_START, OOB_OPP_W, OOB_SELF_START, OOB_SELF_W, adapt_obs_277, oob_side_277, put_seat, put_shield, shields_of
 from allen_bot.features import (
@@ -537,7 +537,8 @@ class AllenBotV2:
 
     def _decide(self, obs: np.ndarray) -> np.ndarray:
         out: list[int] = []
-        for lg, n in zip(self.logits(obs), self.nvec):
+        said = self.logits(obs)
+        for lg, n in zip(said, self.nvec):
             if self.greedy:
                 out.append(int(np.argmax(lg)))
             else:
@@ -545,7 +546,10 @@ class AllenBotV2:
                 p = np.exp(z - z.max())
                 cdf = np.cumsum(p)
                 out.append(min(int(np.searchsorted(cdf, self.rng.random() * cdf[-1], side="right")), n - 1))
-        if self._hold_left > 0:
+        if self.menu:
+            d, k, left, _ = walk_on(np.array(out[:1]), said[0][None], np.array([self._hold_dir]), np.array([self._hold_left]), self.move_hold)
+            out[0], self._hold_dir, self._hold_left = int(d[0]), int(k[0]), int(left[0])
+        elif self._hold_left > 0:
             out[0], self._hold_left = self._hold_dir, self._hold_left - 1
         else:
             self._hold_dir, self._hold_left = out[0], self.move_hold - 1

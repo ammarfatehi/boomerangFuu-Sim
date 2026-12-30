@@ -56,8 +56,8 @@ def _train_side(args):
     gen = torch.Generator().manual_seed(seed)
     # A fixed number of games per env: "the first N games to finish" would over-count short games.
     quota = math.ceil(episodes / envs)
-    done, infos, steps, hold = np.zeros(envs, int), [], 0, MoveHold(envs, pa.hold)
-    run = Runner(pa, envs)
+    done, infos, steps, hold = np.zeros(envs, int), [], 0, MoveHold(envs, pa.hold, pa.menu)
+    run = Runner(pa, envs, holds=True)
     with torch.no_grad():
         while done.min() < quota and steps < 400000:
             lg = run.logits(torch.as_tensor(obs))
@@ -66,7 +66,7 @@ def _train_side(args):
             else:
                 act = torch.stack([torch.multinomial(torch.softmax(x, -1), 1, generator=gen)[:, 0] for x in lg], -1)
             act = act.numpy()
-            act[:, 0], _ = hold.apply(act[:, 0])
+            act[:, 0], _ = hold.apply(act[:, 0], logits=lg[0].numpy())
             obs, *_ = env.step(act)
             hold.reset(env.ended)
             run.reset(env.ended)

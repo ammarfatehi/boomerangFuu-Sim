@@ -137,7 +137,8 @@ def test_all_at_once_is_one_by_one(monkeypatch):
     assert len(seen) == 8
 
 
-def test_the_same_rollouts(tmp_path):
+@pytest.mark.parametrize("hold", [1, 4])
+def test_the_same_rollouts(tmp_path, hold):
     """Worker processes, the same dice, the nets here or there: the same play. A draw on the very edge may fall to the other side, after which that worker's play is another."""
     from allen_bot.parallel_env import ParallelAllenEnv
     from allen_bot.snapshot import SnapshotPool, pool_member
@@ -149,7 +150,8 @@ def test_the_same_rollouts(tmp_path):
         torch.save(net(dim, i, 0).state_dict(), tmp_path / f"foe{i}.pt")
     names, weights = [str(tmp_path / "foe2.pt"), "mickbot", "aimbot:1.0", str(tmp_path / "foe3.pt")], [1, 1, 1, 1]
     me = net(dim, 1, 128, "cuda")
-    keep = ("obs", "act", "rew", "term", "mask", "fresh", "died", "state")
+    me.set_options(move_hold=hold)
+    keep = ("obs", "act", "rew", "term", "mask", "fresh", "died", "decided", "state")
     plays, infos = [], []
     for on in (False, True):
         env = ParallelAllenEnv(workers=2, num_envs=32, seed=5, seat_flip=.5, **KW)
@@ -175,6 +177,7 @@ def test_the_same_rollouts(tmp_path):
         env.close()
         with torch.no_grad():
             me.load_state_dict(net(dim, 1, 128, "cuda").state_dict())
+            me.set_options(move_hold=hold)
     same = [[all(np.array_equal(a[k][:, lo:lo + 16], b[k][:, lo:lo + 16]) for k in keep[:-1]) for lo in (0, 16)] for a, b in zip(*plays)]
     print("rollouts alike, by worker:", same, "rounds", len(infos[0]), len(infos[1]))
     far = max(float(np.abs(a["state"][:, lo:lo + 16] - b["state"][:, lo:lo + 16]).max()) for i, (a, b) in enumerate(zip(*plays)) for j, lo in enumerate((0, 16)) if same[i][j])

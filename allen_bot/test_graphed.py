@@ -20,7 +20,7 @@ os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # read when the car
 T, B, W = 16, 48, 16
 
 
-def play(seed, n, overlap, temp, recorded, pull=0.0):
+def play(seed, n, overlap, temp, recorded, pull=0.0, hold=False):
     """n updates on made-up rollouts -> the policy, its optimizer, the numbers of every update, Steps."""
     torch.distributions.Distribution.set_default_validate_args(False)
     torch.manual_seed(seed), np.random.seed(seed)
@@ -42,7 +42,8 @@ def play(seed, n, overlap, temp, recorded, pull=0.0):
         act = torch.stack([torch.from_numpy(g.integers(0, k, (T, B))) for k in MENU_NVEC], -1).cuda()
         act[..., 0] = torch.stack([x.argmax(-1) for x in rnn.behaviour()[:1]], -1).reshape(T, B)  # a move that is open
         tm = 1.0 + rnd(T, B) if temp else None
-        lp = lambda ls: joint_logp_entropy([torch.distributions.Categorical(logits=x if tm is None else x / tm.reshape(-1)[:, None]) for x in ls], act.reshape(T * B, -1))[0].reshape(T, B).detach()
+        free = torch.from_numpy(g.random((T, B)) < 0.4).cuda() if hold else None  # --move-hold: the others were walks under way
+        lp = lambda ls: joint_logp_entropy([torch.distributions.Categorical(logits=x if tm is None else x / tm.reshape(-1)[:, None]) for x in ls], act.reshape(T * B, -1), None if free is None else free.reshape(-1))[0].reshape(T, B).detach()
         logp, now = lp(rnn.behaviour()), lp(rnn.today()) if overlap else None
         if overlap:
             rnn.player.load_state_dict(p.state_dict())
@@ -50,7 +51,7 @@ def play(seed, n, overlap, temp, recorded, pull=0.0):
             steps = Steps(p, ao, co, rnn, clip_coef=0.2, ent_coef=0.003, max_grad_norm=0.5, button_ent=1.0, pull=pull)
         more = dict(b_teach=old.targets(obs, fresh, torch.from_numpy(g.integers(0, 4, (T, B))).cuda(), mask), teach_coef=pull) if pull else {}
         out.append(ppo_update(p, ao, co, obs, act, logp, rnd(T, B) - 0.5, rnd(T, B), mask, b_priv=priv, update_epochs=2, critic_extra_epochs=0, minibatch_size=256,
-                              target_kl=0.01, ent_coef=0.003, b_temp=tm, rnn=rnn, b_logp_now=now, steps=steps, **more))
+                              target_kl=0.01, ent_coef=0.003, b_temp=tm, rnn=rnn, b_logp_now=now, steps=steps, b_decided=free, **more))
     return p, ao, out, steps
 
 
@@ -58,13 +59,13 @@ def flat(p):
     return torch.cat([v.detach().reshape(-1).double() for v in p.state_dict().values() if v.is_floating_point()])
 
 
-@pytest.mark.parametrize("overlap,temp,pull", [(False, False, 0.0), (True, False, 0.0), (False, True, 0.0), (False, False, 5.0), (False, True, 5.0)])
-def test_same_learning(overlap, temp, pull):
+@pytest.mark.parametrize("overlap,temp,pull,hold", [(False, False, 0.0, False), (True, False, 0.0, False), (False, True, 0.0, False), (False, False, 5.0, False), (False, True, 5.0, False), (True, False, 0.0, True)])
+def test_same_learning(overlap, temp, pull, hold):
     """The card is told to repeat its own last bits: left alone, two runs of the very same way are 1 to 6% apart after four updates of made-up play, and nothing small shows.
     Recorded and job by job are then 2e-7 apart; a rate 1% off in the recording is 2e-3 or more."""
     torch.use_deterministic_algorithms(True, warn_only=True)
     try:
-        (old, _, a, _), (new, _, b, steps), (start, *_) = (play(3, n, overlap, temp, r, pull) for n, r in ((4, False), (4, True), (0, False)))
+        (old, _, a, _), (new, _, b, steps), (start, *_) = (play(3, n, overlap, temp, r, pull, hold) for n, r in ((4, False), (4, True), (0, False)))
     finally:
         torch.use_deterministic_algorithms(False)
     assert {k[0] for k, v in steps.done.items() if v is not None} == {"critic", "actor"}, "both are recorded"
@@ -75,6 +76,8 @@ def test_same_learning(overlap, temp, pull):
             assert x[k] == pytest.approx(y[k], rel=0.05, abs=5e-3), k
         if pull:
             assert x["teach_kl"] > 1e-4 and x["teach_kl"] == pytest.approx(y["teach_kl"], rel=0.05)
+    if hold:  # and it is not lost in both
+        assert (flat(new) - flat(play(3, 4, overlap, temp, True)[0])).norm() > 1e-2 * (flat(new) - flat(start)).norm()
     if pull:  # and it is not lost in both
         assert (flat(new) - flat(play(3, 4, overlap, temp, True)[0])).norm() > 1e-2 * (flat(new) - flat(start)).norm()
 
