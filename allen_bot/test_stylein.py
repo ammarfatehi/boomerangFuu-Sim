@@ -1,4 +1,6 @@
 """D255: told how the enemy plays, with heads it switches between: same play before it has learned, all paths agree, the right enemy's counts, nothing when nothing is known."""
+import os
+
 import numpy as np
 import pytest
 import torch
@@ -165,6 +167,8 @@ def test_a_wrong_file_is_refused(tmp_path):
 
 def test_the_exam_tells_the_right_enemy_from_both_seats(tmp_path):
     """A net that only stands when it is told "this is Mick": other rounds than before against Mick, from both seats, the very same ones against Juker, and when nothing is told"""
+    if not hasattr(os, "fork"):
+        pytest.skip("the quick exam needs Linux or a Mac")
     from allen_bot import fastfeat, fastnet
     from allen_bot import quickexam as Q
     from allen_bot.features import TOTAL_FEAT_DIM_PATH
