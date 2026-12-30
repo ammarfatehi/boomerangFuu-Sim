@@ -4452,6 +4452,22 @@ Whole updates of K2 (384 matches, 5 workers) on the laptop, old and new in turns
   With every merged speedup: raise LEVEL (a test compares it with the headings here).
 - **ALR_1 (from 24.0M) and ALR_2 went on with the new code** from their own `resume.pt` (`~/src/bfu-fast`, 8906481). Carried on from one saved state with old and new code, all game numbers of the first three updates are the same, only the
   learning's last digits differ, so they still compare with ALL_1 and ALW_1. Beside the two running trainings: 3.06 -> 2.33 s an update.
+- **Old folders blocked (Allen: "sure block"):** 23 on the PC and 52 on the laptop got a marked block at the top of their `xs.sh`: exit 4 and `STOPPED.txt`; `ALLEN_OLD_CODE=1` or `GATE_ONLY=1` gets past it, deleting the block undoes it. Left alone: `bfu-dq` on the
+  laptop (the paused BG_s4) and `bfu-mix` on the PC (asked for by the main session).
+- **The dip of D241 is not lost learning and not the new code.** (1) A frozen net against the 44, 60 rollouts, old and new code: the same to the bit. (2) ALR_2 carried on from 6.0M for 350k steps, mean win rate over the 44, old / new code: seed 2 52.1 / 53.1, seed 3 48.4 / 50.2;
+  the run's own seed 54.9 / 48.2 (620k steps). So one seed can show 6 points of nothing. (3) The saved nets carried on **without learning** (no weight moved): ALR_2 47 to 50 for 1.8M steps, two seeds, where the log said 51.6 at its last note and 54 over the half million before; ALR_1 58.3
+  where the log said 62.1. The dip is there with the net unchanged. The log is a mean over the last 3000 rounds (.8M and 1.1M steps) and starts empty after a restart. Why a learning run logs some 4 points more than its own net frozen: not looked into (ASSUMPTION: it follows the games it is in).
+- **What a restart did lose, now saved in `resume.pt`:** the round lengths (wrong shares of play for about 100k steps) and the notes per enemy. The first 384 matches are drawn after the saved win rates are read, and the seed goes on with the update number, so the rounds of the start are not
+  played again. A run from the start is as before; `test_carry_on.py`. Old `resume.pt` files still load.
+
+**Scoring against many nets, 2.6 times faster (2026-12-30, Allen: "why is scoring taking so long?", "deploy to other sessions and merge").** Scoring only: training is unchanged, so LEVEL stays 8.
+- **Cause:** `quickexam` mixed the opponents, so the 8 matches side by side were against 8 different nets and each of those answered for one row. Per 1000 match ticks (ALW30, measured in turns in one
+  process): opponents' nets 484 ms, our net 329, inputs 165, simulator 47, the rest 56. The four nets from before the menu (d73, hot_s1, mid_s1, ns_s2) played alone and cost 2.7 s.
+- **Now:** a process plays the rounds of one pairing side by side, 64 at a time (332 ms for the same ticks), and the old nets play in company too (three times faster). Bots that play alone are held to
+  16 a process, since one Ammar takes 17 MB.
+- **Check:** the main session's scoring of ALW30 again, 48 nets, 144 rounds each, 5 processes: 466 s, it was 1212 s, and all 6912 rounds are the same (winner, deaths, length). The PC was busy both
+  times, with other jobs. `test_quickexam.py` holds the old nets to the tournament harness as well.
+- **Not faster:** the exam against Ammar, Chiraag and Self-play A. About 70% of that is their own code.
 
 ## D229 (2026-12-29): did AF still learn at 8M, and is Ammar's bot like Mick? (Allen: "was it still doing better or did it flatten out? im wondering if training more iterations will help", "i think mickbot plays very similar to ammar")
 | AF_1 and AF_2, average | 0-2M | 2-4M | 4-6M | 6-8M |
@@ -4580,6 +4596,30 @@ One seed each, so 2 and 3 are read as signs, not as proof. HA_3 and HA_4 moved b
 - between: nothing decided; then a second seed of the better control, not more ALR.
 One seed for each control and two for ALR, so even "helps" asks for a second seed of the control before the recipe changes. The recipe itself changes only if Allen says so.
 
+### D235, first of two: ALR_1 is far behind (2026-12-30)
+A draw counts half; `bfu-res/out/two/all_ALR_1.json`, `allp_`, `ex_`:
+| | ALL_1, normal | ALW_1, 4x plain | ALR_1, 4x residual |
+|---|---|---|---|
+| mean over the 43 / at 50 or more | 78.8 / 43 | 83.3 / 43 | **71.0** / 42 (PA 39) |
+| 11 unseen | 75.2 | 74.9 | **62.9** |
+| wins against Ammar, Chiraag, Self-play A | 85, 71, 64 | 90, 74, 70 | 64, 66, 66 |
+
+Behind ALW_1 on 39 of 43, by 12.3 (10.8 to 13.7 by the rounds). For the bar "no use" the average of both counts: ALR_2 would need 95.6 to reach 83.3, so the verdict is as good as certain; it is written when ALR_2 is scored.
+**In the training notes:** both residual runs learn slower all the way (win rate per 5M: ALR_1 51 to 67, ALR_2 53 to 73; ALL_1 57 to 74, ALW_1 56 to 81). The rule that holds the KL at .01 gave them a third to a half of the learning rate (.0002 to .0003; ALL_1 .0006 to .0007, ALW_1 .0004 to .0005), and they stay surer of their moves (entropy .09 to .15 against .20 to .43).
+**Why (ANALYSIS, medium):** with the blocks the same step changes the play more, so the rule makes the steps smaller, and less is tried. Not tested. The papers trained such nets from scratch; here the blocks were put into a finished net.
+
+### D235, result (2026-12-30): no use, the plain nets are better in both sizes
+| a draw counts half | ALL_1, normal | ALW_1, 4x plain | ALR_1 | ALR_2 | ALR average |
+|---|---|---|---|---|---|
+| mean over the 43 | 78.8 | **83.3** | 71.0 | 75.9 | **73.4** |
+| at 50 or more, of 43 | 43 | 43 | 42 | 43 | |
+| 11 unseen | 75.2 | 74.9 | 62.9 | 69.8 | 66.3 |
+| wins against Ammar, Chiraag, Self-play A | 85, 71, 64 | 90, 74, 70 | 64, 66, 66 | 63, 64, **84** | |
+
+**By the bar: no use** (at or below the better control: 9.9 below; it is 5.4 below the normal size, too). Both are below both controls, on known and unseen enemies. One seed for each control, so the size of the gap is rough, its direction is not in doubt.
+**ALR_2 wins 84% against Self-play A,** more than any net before, and loses 27 points against Ammar next to PC_s55: a specialist, not a better net. All of these had the three in practice.
+**Not ruled out:** such blocks in a net trained from scratch, or with a looser KL rule (see the note on the learning rate above). Neither is planned.
+
 ## D236 (2026-12-29): whole-round scores came from one seat only (found while judging D232)
 **Bug, mine:** `preflight._duel`, under every "whole rounds" score, style measure and join of the league since D213, always made the tested net the game's player 1. The game moves player 1 before player 2 (D146), so the two seats are not alike. D146 repaired training and the gate; this tool was missed.
 **How it showed:** SK_119 had 15% in whole rounds and about half in the style check, where the roles are swapped. Before the repair the same pair gave SK_119 18% as the tested one and 58% as the enemy.
@@ -4649,6 +4689,15 @@ For D231 the values to compare HA_1 to HA_4 with are now NF 55.3 and RC 51.6 aga
 **Test (`clockq.sh`, after the hunters):** CK_1, CK_2 = RC_1, RC_2 with the repaired clocks, and PC_s55 untrained with them.
 **Bars, before the runs:** it is the truth, so it goes into the next net from scratch unless the exam mean is under 65.7 (RC: 67.7). 70.7 or more would be a gain of its own; I expect neither.
 
+**Result (2026-12-30): harmless and no gain, as expected; it goes in.** Exam, 480 rounds a pair (`bfu-clock/out/qx_d239.json`), wins in %:
+| | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| CK_1, CK_2 (repaired clocks) | 84, 85 | 69, 64 | 48, 56 | 66.9, 68.7 (**67.8**) |
+| RC_1, RC_2 (old clocks) | 86, 85 | 68, 66 | 48, 53 | 67.3, 68.1 (**67.7**) |
+| PC_s55 told the repaired clocks, nothing learned | 90 | 70 | 55 | 71.8 (71.6 with the old) |
+
+Over 65.7, so `--dash-clock` belongs to the next net from scratch; far from 70.7, so the wrong clock was not what held us back.
+
 ## D236, who joined the league, rescored (2026-12-30): the same picture
 Both seats, tournament code (`bfu-res/out/two/join1.json`, `join2.json`): the 15 members of round 1 against main0, 192 rounds each: 61.3% won, 17.8% drawn on average (one seat, D220: 61.7 and 15.9). Six have 60% or more, as D220 said: RW_26 72.9, 29 78.6, 35 65.1, 42 67.2, 46 63.5, 52 84.4. RW_3 has 59.4.
 Round 2 against main1, 384 rounds each: RW_81 58.6 (was 63, so it would just miss the bar), RW_68 47.4 on all maps (it joined for the temple map). Both stay: nobody leaves the league. The bots that were turned away then were not played again; one that stood near 60% may have passed.
@@ -4670,6 +4719,20 @@ How much of the 18 points is the extra life itself, and how much not knowing abo
 **Not built:** more than one shield at a time, as rounds with 3 or more players can have. Duels first.
 **Test (`bfu-shield/shieldq.sh`, after clockq):** SH_1, SH_2 = RC_1, RC_2 (seeds 371, 372, 8M from PC_s55, practice bots) with the input and 1 round in 10 with a shield: more than an even duel has, less than six players have.
 **Bars, set before the runs** (exam bots, 480 rounds a pair, averaged nets, mean of two): (1) it uses it: with the enemy shielded, the same nets made deaf to the input lose 3 points or more; (2) it helps: with the enemy shielded 5 points or more above RC_1 and RC_2; under 2 no help; between them two more seeds; (3) it costs nothing: ordinary exam 65.7 or more (RC: 67.7).
+
+### D240, result (2026-12-30): no help, no clear harm; the net hardly uses the input
+Averaged nets, 480 rounds a pair (`bfu-shield/out/qx_d240_him.json`, `_me`, `_none`), wins in %, mean over Ammar, Chiraag, Self-play A:
+| shield | SH_1, SH_2 | the same, deaf to it | RC_1, RC_2 (never told) |
+|---|---|---|---|
+| the enemy | 51.9, 47.4 (**49.7**) | 51.2, 45.1 (48.2) | 50.6, 49.4 (**50.0**) |
+| we | 89.0, 81.2 (85.1) | 88.1, 81.9 (85.0) | 87.6, 86.3 (87.0) |
+| nobody | 70.0, 66.5 (**68.2**) | | 67.3, 68.1 (67.7) |
+
+By the bars: (1) uses it: **no** (deaf copies lose 1.5, the bar was 3); (2) helps: **no** (-.3 against RC, under 2); (3) costs nothing in ordinary rounds: **yes** (68.2, over 65.7).
+- **What it does say:** for this recipe most of the drop with a shielded enemy (68 to 50) is not cured by telling the net. ANALYSIS, medium: it is mostly the extra life itself.
+- **What it does not say:** whether more practice would teach it. Light training was asked for and tested: 1 round in 10 has a shield, half of those the enemy's, so 5% of the rounds, 8M steps, starting from a net that never had the input.
+- With the shield on us SH is 1.9 lower than RC, all of it SH_2, which is weak against Ammar in every setting (73% with nobody shielded, 13% draws): that seed, not the shield.
+- **Kept or not is Allen's call,** the input was asked for. As built it is true, tested and free, so `--shield-input --shield-rounds .1` stays ready for the next net from scratch.
 
 ## D233, result (2026-12-30): one net can hold all four; what it does not meet it forgets
 Averaged nets, whole rounds from both seats, 144 a pair (`bfu-round3/out/wrone.json`), exam 480 a pair (`bfu-mix/out/qx_d233.txt`). Wins in %, a draw is no win:
@@ -4724,3 +4787,210 @@ Exam, 480 rounds a pair (`bfu-seat/out/qx_d237.json`), averaged nets:
 **Why (ANALYSIS, medium):** it decides 2.4% of fights, and the case where it matters a lot (dash, slash 7 ticks later, he unarmed and slashing) is rare in real rounds. 8M steps on a finished net give too little reason to build a habit around it.
 **So:** the seat is not what holds the net back. The switch stays, off. Whether a net from scratch would use it is not tested.
 **Trap:** first measured against its twin PC_s55: 2 rounds in 13,000 decisions, no slashes, no unarmed enemy. Look at rounds, win rate and moves before reading a probe.
+
+### D241, the hand-over of ALR_1 and ALR_2 (2026-12-30; checked by me in `metrics.jsonl`)
+ALR_1 changed code at 24,004,608, ALR_2 at 6,002,688 steps.
+- **Fine:** no step missing or twice, learning rate, entropy, KL and value loss as before; the live win rates that choose the enemies are in the saved state and are read back.
+- **Not seamless:** the notes per enemy start empty (40 and 43 of 44 blank, full after 70 to 90k steps), and for the first 100k steps the shares were off (Mick and Juker together 8% instead of 3 and 1%).
+- **A dip in the notes, not in the net** (corrected the same day; first I blamed the restart): mean win rate over the 44, half a million steps each: ALR_1 62.4 before, then 57.9, 58.1, 60.7, 63.4, 63.5; ALR_2 54.2, then 49.9, 49.5, 50.6, 53.1. The train-speed session carried the saved nets on **without learning**: just as low (ALR_1 58.3, ALR_2 47 to 50). A frozen net plays the 44 the same to the bit in old and new code. The note is a mean of the last 3,000 rounds and starts empty. Its numbers, read by me in 6a5a1a7, not repeated.
+- **Open:** a run notes about 4 points more than its own net has when frozen. So win rates out of training compare runs with each other, not with the exam or `allcmp2.sh`.
+- **For D235:** judged as planned, no allowance for the restart. What it really cost: wrong shares of play for about 100k steps (repaired on that session's branch, not merged yet).
+- `xs.sh` and `train_ppo.py` now refuse code older than the newest speedup a machine has seen (`speedups.py`; `ALLEN_OLD_CODE=1` on purpose). New folders only by `pcsync.sh` or `macsync.sh`.
+
+## D243 (2026-12-30): the wrong inputs of row 143 get repaired (Allen, to the hidden-facts session: "fix and merge it all. start a review loop. too many bugs")
+That session builds it, behind a switch that is off, in its own worktree, and merges it. By its list (`probes/lies.py`, not checked by me): open map borders told as walls, the edge of the zone about 7 units too far, the critic's old dash and slash clocks, the enemy recall flag wrong in 4% of decisions. No net of ours trains with it before it is merged; then a test as in D239, bars first.
+
+## D234, result of ALL_1 (2026-12-30): one net beats every bot we have
+Average of 38M, 39M and the end, both seats, 144 rounds a pair (exam three 480), a draw counts half; `bfu-res/out/two/all_ALL_1.json`, `allp_`, `ex_`. PC_s55 on the same list:
+| | PC_s55 | ALL_1 |
+|---|---|---|
+| **1) wins half or more against** (PC_s55 itself not yet played: 43 of the 44) | 23 of 43 | **43 of 43** |
+| mean over the 43 | 53.7 | **78.8** |
+| **2)** the 20 PC_s55 loses to / the 23 he beats | | beats 20 of 20 / loses 0 of 23 |
+| **3) the 11 unseen** | 45.7 | **75.2** (better in 11 of 11) |
+| wins against Ammar, Chiraag, Self-play A (practice for this net, not a test) | 90.6, 69.4, 54.8 (71.6) | 85.2, 70.6, 63.7 (**73.2**) |
+| wins against Mick, Juker, aimbot | 98, 85, 88 | 93, 94, 74 |
+
+**All three goals reached.** Closest: PA 52, RW_81 58, PK 60, main1b 61, RW_53 61. At 144 rounds a pair is good to about 8 points, so PA is a draw until `confirm.sh` (480 fresh rounds each against PC_s55, PA, PK, RW_81) says more.
+**How it plays now:** kills by boomerang 65% (PC_s55 21%), by slash 30% (59%); a round lasts 9.7 s (19.9), draws 4.9% (14.1%). Nobody paid for throws: the enemies taught it (as with technique pay, D226 on).
+**While training:** mean win rate per 4M steps: 55, 59, 63, 62, 62, 66, 67, 71, 72, 74: a flat stretch from 8 to 20M, still rising at the end. ALW_1 (4x): 55, 62, 66, 74, 78, 80, 79, 81, 82, 81.
+**What it does not show:**
+- Unseen is not unrelated: SK_116 to 119 are SA_116 to 119 again with one setting changed, and he trained against those; the T6 bots are from our family too (69.5 against 38.7 for PC_s55).
+- The exam three were in the training, so nothing here says how it does against a bot of somebody else that it never met. That is D244.
+- One seed. More steps (40M instead of 8M), more enemies and the live weighting came together; which one did it is open.
+
+**Confirmed on fresh rounds** (seed 9700000, 480 a pair, `confirm_ALL_1.json`; a draw counts half, +- 90%): PC_s55 **79.3** +- 2.9 (not played before), PK 60.8 +- 3.6 (first set 60.1), RW_81 57.9 +- 3.6 (58.3), **PA 50.6** +- 3.5 (52.1; both sets 51.0; 45% won, 11% drawn). So 43 of the 44 are beaten and PA is a tie: goal 1 is reached by its wording, "beats all" is one bot short of being true.
+
+### D234, result of ALW_1, the 4x bigger net (2026-12-30): better on everyone it met, the same on those it did not
+Same scoring as ALL_1 (`all_ALW_1.json`, `allp_`, `ex_`), a draw counts half:
+| | PC_s55 | ALL_1, normal | ALW_1, 4x |
+|---|---|---|---|
+| 43 known: mean / at 50 or more | 53.7 / 23 | 78.8 / 43 | **83.3 / 43** (by wins alone 43, too) |
+| closest | | PA 52, RW_81 58, PK 60 | **PA 62**, RW_29 68, RW_81 69 |
+| 11 unseen | 45.7 | 75.2 | 74.9 |
+| wins against Ammar, Chiraag, Self-play A (practice for both) | 90.6, 69.4, 54.8 (71.6) | 85.2, 70.6, 63.7 (73.2) | **89.6, 74.0, 70.4 (78.0)** |
+| kills by slash / boomerang, length of a round | 59 / 21%, 19.9 s | 30 / 65%, 9.7 s | 61 / 36%, 8.1 s |
+- **All three goals reached,** and here "beats all" is true without a tie (PC_s55 itself is being played, `confirm_w.sh`).
+- **Size:** +4.5 over the 43 (+3.1 to +6.0 by the rounds, ahead on 36), +4.8 on the exam three, **-.3 on the unseen** (-3.2 to +2.7). The bigger net holds more of what it meets, it does not generalize better. With few enemies size had not helped (AL, D228): it takes enough to hold.
+- **Two ways to the same strength:** the normal one became a thrower, the big one stayed with the slash. One seed each, so this may be luck of the run and not size.
+- **Fresh rounds** (seed 9700000, 480 a pair, `confirm_ALW_1.json`, +- 90%): PC_s55 **77.8** +- 3.0 (so 44 of 44), PA **64.9** +- 3.5 (first set 61.8), RW_29 74.2 +- 3.2 (68.4), **ALL_1 50.5** +- 3.7: face to face the two sizes are even.
+- For D244 the size is **big** by the rule set before (higher mean over the 44).
+
+### D234, against the six bots of D242, made after both nets were done (2026-12-30)
+240 rounds a pair, both seats (`bfu-res/new6.sh`, `out/two/new6_controls.json`), wins in %:
+| | GA_far | GA_pat | GA_walk | GO_far | ST_far | ST_pat | mean |
+|---|---|---|---|---|---|---|---|
+| PC_s55 | 29 | 30 | 13 | 10 | 9 | 20 | 18.6 |
+| ALL_1, normal | 82 | 92 | 74 | 67 | 77 | 85 | **79.4** |
+| ALW_1, 4x | 81 | 90 | 82 | 81 | 78 | 80 | **82.0** |
+
+- **It carries over to new bots of our own making,** also to ST_pat and ST_far, trained from nothing. Size: +2.6, inside the error (about +- 2.8).
+- **What it does not say:** all six were trained against PC_s55, so its 18.6 is their homework, and all come from our simulator, inputs and training. A bot from a friend is further away; that is what D244 measures.
+- **For D244, added before its scores:** ALN_1 and ALN_2 play these six as well. A reading next to the bar, not a new bar.
+
+## D244 (2026-12-30): the same training without the outside bots: does it carry over to them? (row 132)
+**Question:** friends will bring bots he has never seen. ALL_1 cannot answer for that; the exam three can, if they stay out.
+**Runs, laptop:** ALN_1, ALN_2 (seeds 391, 392) = the all-bots training, 40M from PC_s55, `--pool-live`, with 39 enemies: the 44 without Ammar, Chiraag, Self-play A **and without PA and PK**, whose pay came from studying Self-play A (D206). Size: the one with the higher mean over the 44, decided when ALW_1 is scored. Newest code, new folder. Start when ALR_1 and ALR_2 are done. Code 451e472, folder `bfu-aln` on the laptop.
+**Started 02:46 PC time** (`aln2.sh`, both side by side). The first start (02:04 and 02:43, `alnq.sh`) ended at once: the big net needs `--lstm 384`, and my trial had run the normal size only. 40 minutes of the laptop lost. **Rule:** the trial runs exactly the line of the real run, and a run is called started when its steps count up.
+**Bars, before the runs** (exam mean of the two, 480 rounds a pair; here it is a test again; PC_s55 71.6, the plain recipe RC 67.7):
+- **71.6 or more:** the broad league costs nothing against strangers and wins against all our own: it becomes the proposal for the real run.
+- **under 67.7:** what ALL_1 has against the three it learned from them; breadth of our own bots does not replace outside ones.
+- **between:** look at each of the three; no recipe change from this.
+Also read: PA and PK (now unseen) and the 11, next to PC_s55 and ALL_1.
+
+### D244, result (2026-12-30): beating all our own bots does not carry over to outside bots
+Both runs 40M, GATE PASS. `bfu-res/score_n.sh`; exam 480 rounds a pair (`ex_ALN.json`), the rest a draw = half (`all_`, `new6_`):
+| | PC_s55 | ALW_1 (met the outside bots) | ALN_1 | ALN_2 |
+|---|---|---|---|---|
+| exam, wins: Ammar | 90.6 | 89.6 | 72 | 72 |
+| Chiraag | 69.4 | 74.0 | 66 | 55 |
+| Self-play A | 54.8 | 70.4 | 64 | 62 |
+| **mean** | **71.6** | 78.0 | 67.7 | 62.9 |
+| 35 of its own enemies | 50.6 | 83.9 | 84.7 | 71.1 |
+| PA, PK (not met by ALN) | 19, 26 | 62, 70 | 67, 61 | 45, 52 |
+| 11 unseen of ours | 45.7 | 74.9 | 78.6 | 65.0 |
+| six of D242, wins | 18.6 | 82.0 | 83.1 | 57.4 |
+
+**By the bar: 65.3, under 67.7: what ALL_1 and ALW_1 have against the three they learned from them; the breadth of our own bots does not replace outside ones.**
+- **Within our family it carries over fully:** ALN_1 is as good as ALW_1 on every bot of ours, met or not.
+- **Outside it goes both ways:** Self-play A +8 (nearly half of what ALW_1 gained by meeting it), Chiraag -9, Ammar -18. Not a plain "no". (I first wrote here that Ammar and Chiraag are another kind of bot than ours: D247 measured it, and that does not hold.)
+- **The two seeds differ a lot:** ALN_2 draws a quarter of its rounds against our newer bots and is 14 lower on its own enemies. The bar would read the same with ALN_1 alone (67.7, still 3.9 under PC_s55).
+- The 11 unseen and the six of D242 are therefore no test for "strangers": they are our own kind. **Only the exam three are.**
+
+**Next, no training: when was it lost?** The saved nets of both at 3, 6, 10, 20, 30M against the three (laptop, `bfu-aln/steps.sh`, 240 rounds a pair). Written before the scores: if the exam stays near 71.6 for long and falls late, it forgets, and a shorter run or more of the old practice would hold it; if it is at 65 by 6M, the new mix itself does it. For the reason only, **not to choose a number of steps with:** that would be tuning on the exam.
+
+### D244, why (2026-12-30): not an unknown style, not too little practice (the part about the throws is wrong, see D248)
+Put together from what was measured already; no new run.
+- **The fair control is RC, not PC_s55.** PC_s55 is the best of many nets, 8M more of the plain recipe already end at 67.7 (D223). Against RC (Ammar 86, Chiraag 67, Self-play A 51): ALN 72, 61, 63 = **-13, -7, +12**. A trade more than a loss, 2.4 on the mean.
+- **It did forget at first, and mostly came back:** in the training notes Mick falls from 82 and 89% (0 to 3M) to 63 and 62% (3 to 6M) in both runs, and ends at 92 and 75%. The seven practice bots had 6 to 16% of the time; ALL and ALW 7 to 13%. `--pool-keep 7 0.5` (D218, "in") was left out of all these runs: **my omission, not a decision,** and not told to Allen before.
+- **But more practice is no cure:** M2_1 and M2_2 (D223) gave it 80% of 20M steps, kept practice at 88.5 and 89.9, and still had 62.0 and 60.6 in the exam. So no run for that.
+- **Not the enemies' style** (D247).
+- **WRONG, looked at Ammar only (D248):** ~~What did change is our own play against Ammar:~~ PC_s55 beats him with the disc in 53% of the rounds, RC_1 in 46%, ALN_1 in 23%, ALN_2 in 9%. M2 and KF had lost the same thing. ALW_1, which met him, wins by slash instead (77% of the rounds; disc 12%). ANALYSIS, medium: our own bots push the net towards their close fight, the throws go, and only meeting the outside bot itself builds a replacement.
+- The stages at 3 to 30M (laptop, away) would show when it happens; no decision waits for them.
+**So for the friends' bots:** of all that was tried only training against outside bots helped against outside bots (ALL_1, ALW_1), and whether that carries over to a new one cannot be tested: all three are used up for those nets. It stays open: Allen does not ask friends for bots ("that's cheating").
+
+## D231, result (2026-12-30): half-trained versions of the meta bots do no harm and teach nothing new
+Four nets now (HA_3, HA_4: seeds 373, 374, trained with the speedups). Wins in %, both seats, 144 rounds a pair, exam 480; `bfu-round3/out/wr231b.json`, `bfu-mix/out/qx_d231b.json`:
+| | the three (SA_117 to 119) | ten strangers | practice | exam |
+|---|---|---|---|---|
+| **HA_1 to HA_4** | 35.2, 41.0, 32.9, 55.6 (**41.2**) | 50.5, 50.3, 51.8, 55.0 (**51.9**) | 90.0 | 64.2, 66.8, 66.0, 67.6 (**66.2**) |
+| NF, the finished three only (two nets) | 58.9 | 55.3 | 88.8 | 62.2 |
+| RC, no league | 17.1 | 51.6 | 91.1 | 67.7 |
+**By the bars:** the exam is over 65.2 and the ten strangers over 50, so by the letter it helps. But the 50 stood for "more than RC", whose number was 49.4 then and is 51.6 since the seats were repaired. So it is the last case written down before the runs: back to RC in the exam, no more than RC against strangers: **the ages did no harm but taught nothing either.** It learned less from the three than NF and lost less for it.
+**So:** ages of the same few bots are no substitute for different bots. ALL_1 (D234) shows what does it: 44 enemies and 40M. Snapshots are not taken into the league.
+
+## D245 (2026-12-30): is the 4x net done at 30M steps? (row 146; Allen: "So from this we can say that we should only do 30M steps?")
+**Why ask:** ALW_1's win rate in training, per 5M steps: 56, 63, 71, 77, 80, 80, 81, 81; flat from 20 to 25M on. ALL_1 (normal size): 57, 60, 63, 62, 66, 69, 71, 74, still rising. Training notes say nothing about enemies it never met.
+**Test (`bfu-res/score_steps.sh`, no training):** ALW20 and ALW30 = averages of ALW_1's saved nets at 18, 19, 20M and at 28, 29, 30M, scored exactly as ALW_1 (38, 39, 40M): the 43, the 11 unseen, the exam three, the six of D242.
+**Bars, before the scores:** 30M is enough if it is no more than 2 points under 40M both on the 43 and on the 17 never met (11 + 6, each bot counted once); the same for 20M. Worse on either: 40M stays. One run only, so it holds for this recipe and size from PC_s55, not for a net from scratch.
+
+### D245, result (2026-12-30): by the mark 40M stays, but 20M has nearly all of it
+A draw = half (`all_ALW20`, `all_ALW30`, `ex_ALWsteps`, `new6_ALWsteps`; the exam in wins):
+| | 20M | 30M | 40M |
+|---|---|---|---|
+| the 40 net enemies it trained on (exam three included) | 81.2 | 82.8 | 82.7 |
+| 17 never met | 76.0 | 75.3 | 78.2 |
+| Ammar, Chiraag, Self-play A | 88, 75, 71 (78.0) | 86, 75, 69 (76.5) | 90, 74, 70 (78.0) |
+| Mick, Juker, aimbot | 94, 93, 81 | 98, 97, 86 | 95, 96, 82 |
+
+30M: +.1 on what it knows, **-2.8** (90% +- 1.7) on the 17: more than the 2 allowed, so not enough by the mark. 20M: -1.4 and -2.2, just over it as well. The last 10M bring nothing against known enemies and a little against unseen ones.
+**Use:** 20M for comparing two recipes with each other (half the time, 95% or more of the score), 40M for a net that is to be kept. One run; nothing here about a net from scratch.
+
+## D242 (2026-12-30): the playstyle map, and bots made for its gaps (row 145)
+**Verdict: the loop runs from end to end in one night (measure, map, train, score), and its bots are strong, but none of the five passes its marks, no new box was filled. The map's gaps were partly an error of the map. Corrected the same morning (review asked for by Allen): this does NOT show that paying for a style cannot work, the learner could not see what the pay depends on (below).**
+**The measure** (which bots play alike?). Six were compared on D233: training PC_s55 against x should help most against bots that play like x. Counting 12 habits foresees that best: r .61 on 64 pairs of our own bots (learned "who is this" .53, autoencoder on kills .47, long list .46, same situation .45, results only .36; ahead of the others in 82% of redraws, so not proven best). One look at Self-play A: PA, SA_117, SA_119, SA_118 in distance, +9, +1, -3, -13 in wins: the right order (1 in 24 by luck).
+**The bots** (one run each; wins against PC_s55 over 288 rounds, draw = half; dashes a minute against PC_s55, whole round):
+| bot | from | pay for a kill | wins | dashes (its start) | marks |
+|---|---|---|---|---|---|
+| ST_pat, Patient | nothing, 20M | .5 + .5 x average of the style's parts | 81 | 50 | style missed: 33 a minute against the four controls, mark 13 |
+| ST_far, Far thrower | nothing, 20M | same | 85 | 49 | style missed: beyond 8 units 41% of the time, mark 50 |
+| GA_far | C3, 6M | .1 + .9 x product of three parts | 76 | 27 (22) | not in its box |
+| GA_walk | SK_118, 6M | same | 82 | 31 (21) | not in its box |
+| GA_pat | SA_118, 6M | same | 69 | 22 (15) | not in its box as the map was drawn; in it when whole rounds are counted, but SA_118 is there already |
+| GO_far, control | C3, 6M | .5 + .5 x average (GA_far's twin) | 90 | 24 (22) | - |
+**Why the pay did not work, as I saw it at night (the main cause is in the review below).** (1) The first pay was nearly free: a kill of Patient had .72 of the style score at 33 dashes a minute (about 15 kills, rough). (2) The strict pay cost strength (GA_far 76 against its twin's 90) and brought no more style. Rounds last 3.5 to 5 s against PC_s55, one or two dashes fit the pay's allowance and are still 25 to 30 a minute. All three gap bots dash more than the bot they started from.
+**Two errors of the map, found while checking.** (a) It left out the first 1.2 s of a round, where hardly anybody dashes, so quick winners looked busy. Whole rounds: 7 covered, 4 weak, 5 missing (was 6, 2, 8); two "missing" boxes were covered by SA_118, SK_118, C3 and SA_119 all along. The measure above does not depend on it (.61 again). (b) "Share of the time close by" misses bots that come close and win at once: GA_walk throws from within 4.5 units in 87% of its throws, SK_118 in 86%, both stood under "keeps away". Not repaired yet: distance at the attack is the better axis.
+**Cheap test for the next step, no training:** with one dash per 4 s allowed at most (blocked in the menu), GO_far, GA_walk, SK_118, GA_pat, SA_118 still win 71, 47, 60, 59, 75% of 158 to 203 rounds against PC_s55 (free: 91, 89, 88, 76, 82), at 7 to 17 dashes a minute. A block gives the style for certain, and it stays strong.
+**Review of the pay (Allen: "U sure we're paying for the reward correctly? Review that"), 37 runs of 32 matches against PC_s55, Mick, d73 and the aimbot:**
+- **The payout is right:** 5,680 kills counted again from the picture (dash flag, positions), 0 paid wrong.
+- **The learner does not see it.** The critic has no memory and is told kills, parries, throws and the clock, but not the dashes so far nor the time close by. A rollout is 16 decisions (.53 s), so what comes later reaches a move only through the critic; about three quarters of the dashes in rounds whose allowance ran out were earlier than that (half more than 1.8 to 2.8 s before the kill).
+- **Measured:** over a dash that costs pay the critic goes up by .02 (three strict bots, 1,133 dashes), and is then .064 above what really came (95%: .048 to .079); after a free dash it is .081 too low. At the same expectation, full against no dash allowance is worth .11 to .24 more in all four bots.
+- **What needs no memory was learned, the dashes were not** (start -> new, same enemies): kills with the asked weapon GA_walk .56 -> .99, GA_pat .89 -> .99; few dashes .61 -> .63, .86 -> .75, .94 -> .94. The first two (ST_pat, ST_far) had the same critic.
+- **The check before the runs was thinner than it said:** its third enemy (main0) had 0 finished rounds and passed as "wrong 0". The recount above replaces it.
+- **Fix, not built or tried:** give the critic (training only) dashes, time close by and the allowance left, then GA_far and GA_walk again with the same seeds: one change. Bar: few dashes up clearly against the start bot. Only if that fails is the pay itself the problem.
+**So:** first that fix (if Allen agrees), then distance at the attack as the axis, then a dash block for boxes that are still empty. The six nets are kept (`bfu-like/new/nets/` on the PC) as possible enemies for the all-bots league; Allen decides. Code and pictures: the session's notes, `playstyle-map/`. Nothing of it is in the repo.
+
+## D246 (2026-12-30): how does a practice bot learn to dash less: a price per dash, or a critic that sees the dashes? (row 148)
+**Why:** D242's pay for few dashes was paid right and not learned: it comes at the kill, and the critic is not told the dashes so far. Allen: "Shouldn't we just be setting a reward for, like, decreasing the dashes or something?"
+**Known before** (whole rounds against PC_s55, 30 s recordings): from nothing, 20M, with a price of .146 to .37 a dash, fading: 2, 6, 7, 15, 21, 40 dashes a minute (SB_116, SK_116, SK_119, SA_118, SK_118, SA_116); without: 49, 50 (ST_far, ST_pat); with a bonus: 49, 52, 55 (117). At .146 both stayed strong, from .27 on three of four were weak. They differ in more than the price, so it is a sign, not a proof.
+**Four runs, 6M, everything like GA_far (C3, seed 601) and GA_walk (SK_118, seed 602) but one thing** (`~/src/bfu-gap` on the PC, `audit/fourq.sh`, after `stepscore`):
+- **GC_far, GC_walk, critic:** the same pay; the critic, in training only, also gets the dashes so far, the share of the round close by and what is left of the dash allowance (`ALLEN_STYLE_CRITIC=1`, three slots that were always 0; their weights start at 0).
+- **GP_far, GP_walk, price:** the dash part is taken out of the kill's pay and every dash costs .15 at once, not fading (a kill in style pays 1). The critic as it was.
+**Checked before:** 234 kills in four short matches recounted from the picture, 0 wrong, the price too; the three numbers equal the pay's own counters, all other inputs unchanged. A trial of 100k steps each has to show that they reach the critic in the training's workers, else nothing starts.
+**Marks, before the runs:**
+1. **learned:** "few dashes" at a kill (0 to 1, mean over PC_s55, Mick, d73, aimbot) at least .10 above the old twin (GA_far .63, GA_walk .75) and above the start bot (.61, .86);
+2. **on the map's line:** under 25 dashes a minute against PC_s55, whole rounds (old twins 27, 31);
+3. **strong:** 45% or more against PC_s55 over 288 rounds, draw = half.
+**Which way wins:** the one that passes 1 to 3 on both bots. If both do: fewer dashes; within 3 a minute the price, it is simpler. If none: the hard limit (one dash in 4 s) is next. One run each: a narrow result is a sign only.
+
+## D247 (2026-12-30): are our bots too alike? (row 149; Allen: "can't we prove this using our strategy of just like evaluating the action distribution")
+**Why:** D244 says our own kind, and "too alike" was my reading of win rates, not a measurement.
+**How, no training:** the recordings of D242 (each bot against PC_s55, whole rounds, both seats) and two of its measures: habits (12 counts, the one that foresaw best) and the action distribution (same situation, which of 8 things does it do next; Jensen-Shannon). For every bot the distance to its nearest neighbour among the training enemies of ALN (those with a recording; main1b, ns_s2, hot_s1, mid_s1 have none). Compared: the 17 of ours that ALN never met, and the three outside bots.
+**Marks, before computing:**
+1. "Too alike" holds if each of the three is further from its nearest training enemy than at least 15 of the 17. In both measures: shown. In one: points that way. In none: wrong, and the loss in the exam has another cause.
+2. Does the distance explain the result? Over the 20, further away has to go with less gained by ALN over PC_s55 (above 95% of 10,000 shuffles), and the three in the order Self-play A (+8), Chiraag (-9), Ammar (-18).
+**Not blind for habits:** the session that built it noted the nearest of all our bots to the three (3.9 to 5.1) and the usual distance between ours (1.8); I had read that. The action distribution I have not seen.
+
+### D247, result (2026-12-30): "too alike" is not shown, by neither measure
+`alike.py` (with `compare.py` of D242; PC `~/src/bfu-like/alike/`). Distance to the nearest of 35 training enemies; gain = ALN (both) minus PC_s55, a draw = half:
+| | habits | further than | action distribution | further than | gain |
+|---|---|---|---|---|---|
+| Self-play A | 4.0 (RW_3) | 14 of 17 | .160 (RW_81) | 14 of 17 | +9 |
+| Chiraag | 3.2 (RW_68) | 11 of 17 | .113 (d73) | 13 of 17 | -8 |
+| Ammar | 3.8 (SA_118) | 14 of 17 | .042 (main2) | **7 of 17** | **-16** |
+| our 17 unseen, median (highest) | 2.5 (5.8) | | .045 (.366) | | +40 |
+
+- **Mark 1 fails in both** (15 of 17 asked for each). The three stand in the outer half, not outside: several unseen bots of ours are further away (SK_116, C2, SK_119) and ALN did not lose against them.
+- **Mark 2 fails:** the order is wrong. Self-play A is the furthest and gained, Ammar does nearly what our main2 does in the same situation and lost most. Over the 20 the distance goes with less gain (habits r -.60, .4% by luck; actions -.35, 7%), but much of that is the six bots made to beat PC_s55, against which everything gains.
+- **So the loss against Ammar is not a matter of an unknown style.** What it is instead: "D244, why".
+- **Limits:** every bot was seen against PC_s55 only; four training enemies have no recording; both measures say what a bot does, not how well timed it is.
+
+## D248 (2026-12-30): what our net loses against Ammar and Chiraag is its guard against their slash (row 150)
+**Allen:** "i dont think this is entirely because our bots push the net into close fights, since ian's bot that throws a ton kills those bots consistently. there's something else." Right: checked on the scored rounds (`thr.py`), in % of all rounds:
+| | against | PC_s55 | ALN_1 | ALN_2 |
+|---|---|---|---|---|
+| won by disc | 35 own enemies | 9.5 | 33.0 | 38.8 |
+| | Self-play A | .2 | 14.8 | 34.6 |
+| | Chiraag | 11.5 | 19.8 | 26.9 |
+| | Ammar | 53.3 | 23.5 | 8.8 |
+| lost by slash | Ammar | 4.6 | **23.8** | **13.1** |
+| | Chiraag | 6.5 | **14.8** | **14.6** |
+| | Self-play A (never slashes) | 0 | 0 | 0 |
+| lost by disc | Chiraag | 17.3 | 13.1 | 18.1 |
+
+- **The nets throw more than before, not less,** except at Ammar. My explanation in "D244, why" generalized from Ammar alone. And our training bots do not press into close fights: they kill PC_s55 by disc 27% and by slash 7.5%.
+- **Not simply "too few slashers in training" either** (19 and 16% of the time against bots that kill mostly by slash): against our own unseen slashers the nets lose less by slash than before (SK_116 -6, SK_117 -7, SK_119 -6). Only Ammar (+14) and Chiraag (+8) got through more.
+- On "kills those bots consistently": Self-play A wins 42 to 47% against SA_116 to 118, SB_116, SB_117 and loses 49 to 56%; 59 to 82% against the six short ones from scratch. Against the 22 bots of the sweep it has never been played; that is being done (96 rounds each).
+
+**Next (`bfu-res/slash/run.sh`):** PC_s55, RC_1, ALN_1, ALN_2, ALW_1 against both, 48 games of 30 s each, 30 looks a second. For each death by slash the last second: is our disc away, did we just dash or slash, were we stunned, did he dash in, from how far.
+**Mark, before the recordings:** a state counts as the cause if its deaths per 100 rounds explain at least half of the rise from PC_s55 and RC_1 to ALN_1 and ALN_2, against both enemies. If none does, it stays open.

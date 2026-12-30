@@ -78,6 +78,8 @@ def _worker(conn, kw: dict, seed: int) -> None:
             pool.ramp_start = int(spec.get("ramp") or 0)  # D94: each worker moves its own ramp
             pool.active = int(spec.get("active") or 0)  # D156: each worker plays its own few
             pool.by_time = bool(spec.get("by_time"))  # D93: each worker tracks its own round lengths
+            if spec.get("ticks"):  # a run that carries on
+                pool.avg_ticks, pool.n_timed = map(list, spec["ticks"])
             if spec.get("live"):
                 pool.enable_live(spec.get("p_win"), window=spec.get("window", 200.0), keep=spec.get("keep"), keep_as=spec.get("keep_as"))
 

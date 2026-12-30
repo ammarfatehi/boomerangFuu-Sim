@@ -22,7 +22,7 @@ RECIPE = dict(menu=True, rel=True, true=True, lock=True, two_step=True, keep=Tru
 def save(folder, name: str, seed: int, **kw) -> str:
     """A net that has learned nothing, but with a memory that counts and clear wishes, so that its rounds are not all alike."""
     torch.manual_seed(seed)
-    p = AllenPolicy(obs_dim=FULL, **{**RECIPE, **kw}).eval()
+    p = AllenPolicy(obs_dim=FULL, **{**RECIPE, **kw}).eval() if name != "old" else AllenPolicy(obs_dim=F.TOTAL_FEAT_DIM_PATH).eval()  # as they were before the menu and the memory
     with torch.no_grad():
         if p.lstm:
             torch.nn.init.normal_(p.actor_enc.core.out.weight, std=0.1)
@@ -41,7 +41,7 @@ def save(folder, name: str, seed: int, **kw) -> str:
 def nets(tmp_path_factory):
     d = tmp_path_factory.mktemp("nets")
     out = {}
-    for name, seed, kw in (("a", 1, dict(clock=True)), ("b", 2, dict(aim=True, no_slash=True, res=2, seat=True)), ("alone", 3, dict(lstm=0, attn=1))):
+    for name, seed, kw in (("a", 1, dict(clock=True)), ("b", 2, dict(aim=True, no_slash=True, res=2, seat=True)), ("alone", 3, dict(lstm=0, attn=1)), ("old", 4, {})):
         out[name] = str(d / f"{name}.npz")
         S.export(save(d, name, seed, **kw), out[name])
     return out
@@ -70,8 +70,8 @@ def quick(who: dict, jobs: list, slots: int, exact: bool = False) -> dict:
 
 @pytest.fixture(scope="module")
 def harness(nets):
-    who = {"a": ("net", nets["a"], False), "b": ("net", nets["b"], False), "a@g": ("net", nets["a"], True), "mick": ("bot", "mick"), "juker": ("bot", "juker")}
-    pairs = [("a", "b"), ("a", "mick"), ("b", "juker"), ("a@g", "mick"), ("a", "a")]
+    who = {"a": ("net", nets["a"], False), "b": ("net", nets["b"], False), "a@g": ("net", nets["a"], True), "old": ("net", nets["old"], False), "old@g": ("net", nets["old"], True), "mick": ("bot", "mick"), "juker": ("bot", "juker")}
+    pairs = [("a", "b"), ("a", "mick"), ("b", "juker"), ("a@g", "mick"), ("a", "a"), ("old", "b"), ("old@g", "mick")]
     jobs = [(a, b, k, 4000 + 7 * k + 100 * p) for p, (a, b) in enumerate(pairs) for k in range(p, 12, 3)]  # 4 rounds a pair, over the pairs all maps from both seats
     return who, jobs, by_harness(who, jobs)
 
@@ -110,6 +110,31 @@ def test_any_number_of_processes_and_places(nets):
     one = Q.exam(who, jobs, 1, 2)
     assert [r[0] for r in one] == jobs
     assert Q.exam(who, jobs, 1, 16) == one and Q.exam(who, jobs, 3, 5) == one
+
+
+def test_old_nets_play_in_company_too(nets, capsys):
+    T = Q.Table({"a": ("net", nets["a"], False), "old": ("net", nets["old"], False)}, 4)
+    assert not T.alone(("a", "old", 0, 1)) and T._net("old").old and not T._net("a").old and "one row" not in capsys.readouterr().out
+
+
+def test_the_parts_of_an_exam(nets):
+    """Every round once, a part is one pairing, no process is left without work, and what plays alone comes first."""
+    T = Q.Table({"a": ("net", nets["a"], False), "b": ("net", nets["b"], False), "old": ("net", nets["old"], False), "mick": ("bot", "mick")}, 64)
+    jobs = [("a", v, k, 7 * k) for k in range(96) for v in ("b", "mick", "old")]
+    for procs, most in ((1, 64), (4, 18), (12, 6)):
+        P = Q.parts(T, jobs, procs)
+        assert sorted(j for p in P for j in p) == sorted(jobs) and all(len({j[1] for j in p}) == 1 and len(p) <= most for p in P) and len(P) >= 4 * procs * (procs > 1)
+        assert [p[0][1] for p in P] == sorted((p[0][1] for p in P), key=["mick", "b", "old"].index)
+
+
+def test_few_objects_of_bots_that_play_alone(nets, monkeypatch):
+    """However many places there are, and the rounds are the same."""
+    who = {"a": ("net", nets["a"], False), "mick": ("bot", "mick")}
+    jobs = [("a", v, k, 60 + 3 * k) for k in range(5) for v in ("mick", "a")]
+    want = quick(who, jobs, 3)
+    monkeypatch.setattr(Q, "LONE", 2)
+    T, it = Q.Table(who, 16), iter(jobs)
+    assert {j: (w, t) for j, w, _, t in T.play(lambda: next(it, None))} == want and len(T.shelf["mick"]) <= 2
 
 
 def test_the_look_of_a_map_is_the_snapshots():
