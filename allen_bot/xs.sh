@@ -3,6 +3,7 @@
 #   bash allen_bot/xs.sh NAME TOTAL_DECISIONS
 # Steps: preflight.py (before and during, D126) -> train_ppo (rollout workers) -> gate.py (training env vs tournament harness must agree)
 #        -> field_eval.py (round win rate vs the real field). Everything lands in runs/xs/NAME/.
+# It waits in the line of the machine (trainq.py: what runs and waits, `python3 allen_bot/trainq.py`; ALLEN_QUEUE=off: not).
 # Env knobs: POOL ("ckpt.pt mickbot ..."), POOLW ("--pool-weights ..."), INIT, ENVS, WORKERS, T, MB, EPOCHS,
 #            CRITIC_EXTRA, ENT, LR, KL, ARENAS, EXTRA (extra train_ppo args), GATE_OPP, SKIP_EVAL=1, GATE_N, GATE_WARN=1, PREFLIGHT.
 # A stopped run has STOPPED.txt and no final.pt: a script that waits for a run must look for both. Exit 3 = stopped, 4 = never started.
@@ -22,8 +23,17 @@ fi
 export PYTHONPATH="$ROOT" ALLEN_BIAS_DIR=1 ALLEN_RUST_BOTS="${ALLEN_RUST_BOTS:-1}" ALLEN_WORKER_THREADS=1 OMP_NUM_THREADS=2 RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-1}"  # one simulator thread per worker (was 16 on the PC): same rounds, 14% less CPU
 export ALLEN_ARENAS="${ARENAS:-rooms,maze,enclosed,square,temple,pinball}"
 D=runs/xs/$NAME; mkdir -p "$D"
+# One line for all sessions (trainq.py): a check waits for the check before it, a training for a free place and free memory. Start all runs at once, they take their turns.
+QUEUE="python3 -I $ROOT/allen_bot/trainq.py"
+turn() {  # train|check -> how many processes it may use, once it is our turn
+  local n; n=$($QUEUE take "$1" "$NAME" --pid $$ --total "$TOTAL")
+  [[ $n =~ ^[1-9]$ ]] || { echo "queue: no answer, $NAME goes on without it" >&2; n=4; }
+  echo "$n"
+}
+done_with() { $QUEUE give "$1" --pid $$ > /dev/null; }
 final_gate() {  # the finished net against the real match, always (D126); here it only reports. GATE_LATER=1: not in this call; GATE_ONLY=1: nothing else
-  [ "$PREFLIGHT" = off ] || { OMP_NUM_THREADS=1 python -m allen_bot.gate "$D/final.pt" mickbot --episodes 400 --procs 3 > "$D/gate.txt" 2> "$D/gate.err"
+  [ "$PREFLIGHT" = off ] || { local p; p=$(turn check); OMP_NUM_THREADS=1 python -m allen_bot.gate "$D/final.pt" mickbot --episodes 400 --procs "$p" > "$D/gate.txt" 2> "$D/gate.err"
+    done_with check
     { grep '^GATE' "$D/gate.txt" || echo "GATE ERROR: no verdict, see gate.err"; } >> "$D/preflight.txt"; }
 }
 if [ "${GATE_ONLY:-0}" = 1 ]; then : "${PREFLIGHT:=stop}"; final_gate; exit 0; fi
@@ -43,26 +53,27 @@ ARGS=(--total "$TOTAL" --out "$D" --no-resume ${INIT:+--init $INIT} --path-feats
 # D126: PREFLIGHT=stop (default) | warn (say it, go on: for a control that is meant to do badly) | off
 : "${PREFLIGHT:=stop}"
 if [ "$PREFLIGHT" != off ]; then
-  OMP_NUM_THREADS=1 python -m allen_bot.preflight before "$D" --procs 4 -- "${ARGS[@]}"; rc=$?
+  p=$(turn check); OMP_NUM_THREADS=1 python -m allen_bot.preflight before "$D" --procs "$p" -- "${ARGS[@]}"; rc=$?; done_with check
   if [ $rc -ne 0 ] && [ "$PREFLIGHT" = stop ]; then echo "preflight before the run: exit $rc" > "$D/STOPPED.txt"; exit 4; fi
 fi
+turn train > /dev/null
 python -m allen_bot.train_ppo "${ARGS[@]}" > "$D/train.log" 2>&1 &
 pid=$!
 [ "$PREFLIGHT" != off ] && { OMP_NUM_THREADS=1 python -m allen_bot.preflight watch "$D" --pid $pid --mode "$PREFLIGHT" > "$D/watch.log" 2>&1 & }
-wait $pid; rc=$?; echo "train rc=$rc"
+wait $pid; rc=$?; done_with train; echo "train rc=$rc"
 [ -f "$D/STOPPED.txt" ] && { echo "stopped by the preflight: $(cat "$D/STOPPED.txt")"; exit 3; }
 [ $rc -ne 0 ] && { tail -5 "$D/train.log"; exit $rc; }
 if [ "${SKIP_EVAL:-0}" = "1" ]; then  # the finished net against the real match, always (D126); here it only reports
   [ "${GATE_LATER:-0}" = 1 ] || final_gate
   exit 0
 fi
-export OMP_NUM_THREADS=1
+export OMP_NUM_THREADS=1; p=$(turn check)
 # A failed gate means the training score is not real: stop there and exit non-zero (GATE_WARN=1 goes on regardless).
-python -m allen_bot.gate "$D/final.pt" "$GATE_OPP" --episodes "${GATE_N:-800}" --procs "$WORKERS" 2>"$D/gate.err" | tee "$D/gate.txt"
+python -m allen_bot.gate "$D/final.pt" "$GATE_OPP" --episodes "${GATE_N:-800}" --procs "$p" 2>"$D/gate.err" | tee "$D/gate.txt"
 rc=$?
 if [ $rc -ne 0 ]; then
   grep -q '^GATE' "$D/gate.txt" || { echo "gate crashed:"; tail -5 "$D/gate.err"; exit 1; }
   [ "${GATE_WARN:-0}" = "1" ] || exit 1
 fi
-python -m allen_bot.field_eval "$D/final.pt" --rounds 240 --procs "$WORKERS" --out "$D/field.json" 2>"$D/field.err" | tee "$D/field.txt" \
+python -m allen_bot.field_eval "$D/final.pt" --rounds 240 --procs "$p" --out "$D/field.json" 2>"$D/field.err" | tee "$D/field.txt" \
   || { echo "field_eval failed:"; tail -5 "$D/field.err"; exit 1; }

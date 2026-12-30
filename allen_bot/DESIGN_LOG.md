@@ -4469,6 +4469,21 @@ Whole updates of K2 (384 matches, 5 workers) on the laptop, old and new in turns
   times, with other jobs. `test_quickexam.py` holds the old nets to the tournament harness as well.
 - **Not faster:** the exam against Ammar, Chiraag and Self-play A. About 70% of that is their own code.
 
+**The check around every training, and one line for all trainings (2026-12-30, Allen: "from idea to results, what is everything they taking super long on, and should be optimized?", then "Build both").** Not
+faster training: LEVEL stays 8.
+- **Where the time went** (PC, 29 December 20:00 to 30 December 14:30, times of the files in the run folders): 34 trainings, 13.7 h of training and 5.4 h of checks around them (`preflight before`, `gate`);
+  no training at all in 10.2 of 18.5 h, and in 3.6 of those one was waiting for another session's job. 111 of 114 gates passed.
+- **The gate** plays the 400 rounds of the real match side by side (`quickexam`), and the tournament harness plays the first 48 of the same rounds too. They have to come out the same to the tick; if more than
+  one does not, the harness plays all 400 as before. So the match bot's own input code still has a say, and a round is a sharper test than a win rate that may be 7 points off.
+  Same rounds before and now: 623 of 624 (four nets, one of them with `--map-truth`, one from before the menu, against Mick, Juker and PC_s55; the odd one a draw 14 ticks longer). GC_walk again: the
+  same line as this morning (.938 against .945), 84 s where it took 10 min on a full PC. `test_gate.py`. ALLEN_OLD_EXAM=1: all in the harness.
+- **Mick's ways through a map** (.3 s a map) were worked out by each of his up to 16 objects a process; now once for all. 100 rounds against him in one process: 52 to 24 s, the same rounds. Scoring gets this too.
+- **Passes are kept for the whole machine** (`~/.bfu_gates.json`), not for each folder.
+- **The line** (`trainq.py`): xs.sh asks for its turn, so every training started with this code is in it. Two trainings and one check at a time, 4.5 GB free before a start, trials of at most 1M first, then the
+  folder with fewer runs going, then who came first. A training that ends makes room at once; its own check runs beside the next one. Trainings of older folders are seen and take a place.
+  **So: start all runs at once and write no waiting for other sessions' files.** `python3 allen_bot/trainq.py` shows what runs, what waits and for how long there is work; QUEUE_FIRST=1 goes ahead,
+  ALLEN_QUEUE=off does not ask. To take a run out: end its xs.sh. `test_trainq.py`.
+
 ## D229 (2026-12-29): did AF still learn at 8M, and is Ammar's bot like Mick? (Allen: "was it still doing better or did it flatten out? im wondering if training more iterations will help", "i think mickbot plays very similar to ammar")
 | AF_1 and AF_2, average | 0-2M | 2-4M | 4-6M | 6-8M |
 |---|---|---|---|---|

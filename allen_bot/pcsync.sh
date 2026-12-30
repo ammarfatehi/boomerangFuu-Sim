@@ -20,6 +20,6 @@ from allen_bot import mick_pool as m
 print('Rust Mick and Juker usable:', s.AllenMick.source_sha256() == m._source_sha256())
 from allen_bot import fastnet, fastpath; print('fast paths:', fastpath.available(), 'fast nets:', fastnet.available())"
 PYTHONPATH=. python -W ignore -m allen_bot.speedups note
-echo "$2 = $(cat allen_bot/COMMIT)"
+echo "$2 = $(cat allen_bot/COMMIT)"; echo "start all runs at once, xs.sh takes turns with the other sessions (what runs and waits: python3 $D/allen_bot/trainq.py)"
 I
 W=/mnt/$(echo "$T" | sed 's/^\(.\):/\L\1/'); MSYS_NO_PATHCONV=1 wsl.exe -- bash "$W/in.sh" "$W" "$d" "${2:-}" | tr -d '\0'

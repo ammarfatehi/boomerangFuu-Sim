@@ -291,6 +291,7 @@ class Table:
         self.all: Seats | None = None  # the seats our nets play from
         self.old: Seats | None = None  # and those from before the menu, which see less
         self.shelf: dict[str, list] = {}  # bots whose match is over, for the next one
+        self.first: dict[str, object] = {}  # of every bot the first object that was made
 
     def _net(self, name: str) -> Net | None:
         """None: this one plays alone, one row at a time."""
@@ -337,6 +338,9 @@ class Table:
         bot = field_eval._make(spec, seed, bool(greedy and greedy[0]))
         if agent_obs_version(bot) != 2:
             raise SystemExit(f"{name}: it reads another version of the inputs, and the quick exam shows version 2 only (field_eval plays it right)")
+        first = self.first.setdefault(name, bot)
+        if first is not bot and type(bot).__module__ in ("allen_bot.mickbot", "allen_bot.juker"):  # the ways through a map (.3 s each) are worked out once, by the first one and before the processes part
+            bot._nav_cache, bot._grid_cache, bot._walls_cache = first._nav_cache, first._grid_cache, first._walls_cache
         return bot
 
     def warm(self, jobs: list) -> None:

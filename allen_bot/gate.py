@@ -116,6 +116,37 @@ def _harness_side(args):
     return (float(r.winner_seat == seat), float(r.winner_seat is None), r.ticks, r.kills[seat], seat, arena)
 
 
+SAMPLE = 48  # rounds of the batched way that the tournament harness plays as well: every map from both seats, four times
+ODD = 1  # of them that may come out otherwise (the two add the same numbers in another order: 1e-5 in a logit)
+
+
+def _side_by_side(npz: str, opp: str, n: int, seed: int, greedy: bool, arenas: list[str], procs: int) -> list | None:
+    """The harness's own rounds, many at a time (quickexam.py): the same maps, seats, dice and rules for a fraction of the time. Rows as `_harness_side`,
+    without who gets the kill.
+    None: not on this machine or not against this opponent; ALLEN_OLD_EXAM=1: not wanted."""
+    from allen_bot import quickexam as Q
+    him = {"mickbot": ("bot", "mick"), "juker": ("bot", "juker")}.get(opp) or (("net", opp, True) if opp.endswith(".npz") else None)
+    if him is None or os.environ.get("ALLEN_OLD_EXAM") == "1" or not set(arenas) <= set(Q.MAPS) or not Q.available():
+        return None
+    jobs = [("me", "him", 2 * Q.MAPS.index(arenas[(k // 2) % len(arenas)]) + k % 2, seed + k) for k in range(n)]
+    return [(float(w == k % 2), float(w is None), t, float("nan"), k % 2, Q.MAPS[k // 2])
+            for (_, _, k, _), w, _, t in Q.exam({"me": ("net", npz, greedy), "him": him}, jobs, procs)]
+
+
+def harness_rounds(npz: str, opp: str, n: int, seed: int, greedy: bool, arenas: list[str], procs: int, pool, quick: list | None) -> tuple[list, str]:
+    """n rounds of the real match and how they were played. The batched rounds use the input code training uses, so alone they could not show that this code is wrong:
+    the harness, with the match bot's own code, plays the first of the same rounds too, and they have to come out the same, to the tick. If not, it plays them all."""
+    play = lambda ks: pool.map(_harness_side, [(npz, opp, k, seed + k, greedy, arenas) for k in ks], chunksize=4)
+    if quick is None:
+        return play(range(n)), "all in the harness"
+    m = min(SAMPLE, n)
+    real = play(range(m))
+    odd = sum(a[:3] + a[4:] != b[:3] + b[4:] for a, b in zip(real, quick))  # won, drawn, ticks, seat, map
+    if odd > ODD:
+        return real + play(range(m, n)), f"all in the harness: side by side {odd} of {m} came out otherwise"
+    return real + quick[m:], f"side by side, {m - odd} of {m} the same in the harness"
+
+
 def _ci(p: float, n: int) -> float:
     p = (p * n + 2) / (n + 4)  # two more wins and two more losses (Agresti-Coull): no win in 48 rounds is not 0 +- 0
     return 1.96 * math.sqrt(p * (1 - p) / (n + 4))
@@ -136,7 +167,7 @@ def _row(label: str, R: list, arenas: list[str], **kw) -> dict:
     ar = np.asarray([x[5] for x in R])
     w = X[:, 0].mean()
     return dict(side=label, **kw, n=len(X), win=round(w, 3), ci95=round(_ci(w, len(X)), 3), draw=round(X[:, 1].mean(), 3),
-                ticks=round(X[:, 2].mean(), 1), kills=round(X[:, 3].mean(), 3),
+                ticks=round(X[:, 2].mean(), 1), kills=round(float(np.nanmean(X[:, 3])), 3),
                 win_seat0=round(sel(X[:, 4] == 0), 3), win_seat1=round(sel(X[:, 4] == 1), 3),
                 per_arena={a: round(float(sel(ar == a)), 3) for a in arenas})
 
@@ -186,16 +217,17 @@ def main() -> int:
         opp_h = os.path.join(tmp, "opp.npz")
         export(a.opp, opp_h)
     arenas = [x.strip() for x in os.environ["ALLEN_ARENAS"].split(",") if x.strip()]
-    parts = 2 * max(1, math.ceil(a.procs / 2))
+    parts = 2 * max(2, math.ceil(a.procs / 2))  # up to 4 processes: the same rounds, however many there are
     per = math.ceil(a.episodes / parts)
+    quick = _side_by_side(npz, opp_h, a.episodes, a.seed, a.greedy, arenas, a.procs)  # it forks: before the pool and its threads are there
     ctx = get_context("spawn")
     with ctx.Pool(a.procs) as pool:
         tr = [x for part in pool.map(_train_side, [(a.ckpt, a.opp, per, a.seed + 7919 * i, a.greedy, 16, i % 2) for i in range(parts)], chunksize=1) for x in part]
-        hr = pool.map(_harness_side, [(npz, opp_h, k, a.seed + k, a.greedy, arenas) for k in range(a.episodes)], chunksize=4)
+        hr, how = harness_rounds(npz, opp_h, a.episodes, a.seed, a.greedy, arenas, a.procs, pool, quick)
     tr = [x[:5] + (arenas[x[5]],) + x[6:] for x in tr]
     name = lambda s: s.split("runs/")[-1]
     print(json.dumps(_row("training_env", tr, arenas, net=name(a.ckpt), opp=name(a.opp), throws=round(float(np.mean([x[6] for x in tr])), 2))), flush=True)
-    print(json.dumps(_row("tournament_harness", hr, arenas)), flush=True)
+    print(json.dumps(_row("tournament_harness", hr, arenas, how=how)), flush=True)
     V = verdict(tr, hr, a.tol)
     ok = all(v[4] for v in V)
     fmt = lambda v: f"{v:.0f}" if v >= 10 else f"{v:.3f}"
