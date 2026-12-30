@@ -345,3 +345,14 @@ def test_how_long_a_round_was_counts_from_its_own_start():
         for i in env.pop_infos():
             e = i["env"]; real.append(i["ticks"] - i["start_tick"]); late += i["start_tick"] > 0; assert abs(int(n[e]) - real[-1]) <= 90, (i, n[e]); n[e] = 0
     assert late > 10 and told == real
+
+
+def test_no_moment_comes_from_the_very_start_of_a_round():
+    """The copy made as a round begins still has the memories of the round before; every moment used has those of its own round (D243)."""
+    from allen_bot import features as F
+    env = _env("mickbot", 12, mid_starts=.6, mid_mix=(1, 0, 0), mid_lag=(.05, 30.)); rng = np.random.default_rng(3); put, seen = env.mid.restore, []
+
+    def restore(e, m): put(e, m); seen.append((env.start_tick[e], env.priv.round_tick[e], env.fe.round_t[e] * F.MAX_ROUND_S))
+    env.mid.restore = restore
+    for _ in range(1500): env.step(_acts(rng, 12)); env.pop_infos()
+    at, mine, t = np.array(seen, float).T; assert len(at) > 30 and at.min() > 0 and np.array_equal(at, mine) and (np.abs(at / 60 - t) < .05).all()
