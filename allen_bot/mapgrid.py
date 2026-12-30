@@ -59,8 +59,12 @@ CRACK = 0.1  # units: two floor pieces that come this close to each other are on
 
 def on_floor(floors: list[dict[str, Any]], x: np.ndarray, y: np.ndarray) -> np.ndarray:
     """D242: is there floor at these points? In a crack that narrow: yes."""
-    at = lambda u, v: np.any([_pts_in_shape(x + u, y + v, s) for s in floors], 0)
-    return at(0, 0) | (at(-CRACK, 0) & at(CRACK, 0)) | (at(0, -CRACK) & at(0, CRACK))
+    at = lambda u, v: np.any([_pts_in_shape(u, v, s) for s in floors], 0)
+    out = at(x, y)
+    miss = np.nonzero(~out)  # only these can be in a crack
+    x, y = x[miss], y[miss]
+    out[miss] = (at(x - CRACK, y) & at(x + CRACK, y)) | (at(x, y - CRACK) & at(x, y + CRACK))
+    return out
 
 
 def _shape_aabb(s: dict[str, Any]) -> tuple[float, float, float, float]:

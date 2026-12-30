@@ -13,6 +13,7 @@ use numpy::{
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use rayon::prelude::*;
 
 extern "C" {
     pub(crate) fn powf(x: f32, y: f32) -> f32;
@@ -907,7 +908,9 @@ impl AllenPath {
     ) -> PyResult<(Bound<'py, PyArray1<bool>>, Bound<'py, PyArray1<f32>>, Bound<'py, PyArray1<f32>>, Bound<'py, PyArray1<f32>>, Bound<'py, PyArray1<bool>>)> {
         crate::allen_walls!(self, py, w);
         let (ox, oy, dx, dy, md) = (ox.as_array(), oy.as_array(), dx.as_array(), dy.as_array(), max_dist.as_array());
-        let h: Vec<Hit> = rows.as_array().iter().enumerate().map(|(k, r)| w.cast(*r as usize, [ox[k], oy[k]], [dx[k], dy[k]], md[k], radius)).collect();
+        let rows = rows.as_array();
+        let one = |k: usize| w.cast(rows[k] as usize, [ox[k], oy[k]], [dx[k], dy[k]], md[k], radius);
+        let h: Vec<Hit> = if rows.len() < 1024 { (0..rows.len()).map(one).collect() } else { (0..rows.len()).into_par_iter().with_min_len(256).map(one).collect() };
         Ok((
             h.iter().map(|x| x.hit).collect::<Vec<_>>().into_pyarray(py),
             h.iter().map(|x| x.t).collect::<Vec<_>>().into_pyarray(py),
