@@ -186,6 +186,8 @@ class SnapshotPool:
         if not isinstance(net, ScriptOpp):
             if getattr(getattr(net, "actor_enc", None), "mem", 0):
                 raise NotImplementedError("a pool opponent with --memory: act_env doesn't track its past frames yet")
+            if getattr(net, "menu", False) and getattr(net, "hold", 1) > 1:
+                raise NotImplementedError("a pool opponent with --menu and --move-hold: act_env would not hold its moves")
             if getattr(net, "toggle", False):
                 raise NotImplementedError("a pool opponent with --throw-toggle: act_env doesn't switch its button")
             if getattr(getattr(net, "actor_enc", None), "label_in", None) is not None:

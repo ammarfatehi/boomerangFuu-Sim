@@ -162,6 +162,7 @@ pub(crate) struct Walls<'a> {
     pub(crate) cir_r: &'a [f32],
     pub(crate) cir_inter: &'a [bool],
     pub(crate) ai: &'a [i64],
+    pub(crate) exact: &'a [bool], // LiveMap.exact; empty = nobody
     pub(crate) map: &'a Fixed,
 }
 
@@ -252,6 +253,34 @@ impl Walls<'_> {
         best
     }
 
+    pub(crate) fn exact(&self, row: usize) -> bool {
+        self.exact.get(row).copied().unwrap_or(false)
+    }
+
+    /// LiveMap._round for one body.
+    fn round(a: V2, b: V2, h: V2, r: f64) -> bool {
+        let gap = |p: V2| [(p[0].abs() - h[0]).max(0.0), (p[1].abs() - h[1]).max(0.0)];
+        let far2 = |p: V2| p[0] * p[0] + p[1] * p[1];
+        let mut d = sub(b, a);
+        let (mut near, mut far) = (f32::NEG_INFINITY, f32::INFINITY);
+        for x in 0..2 {
+            if d[x].abs() < 1e-7 {
+                d[x] = 1e-7;
+            }
+            let (t0, t1) = ((-h[x] - a[x]) / d[x], (h[x] - a[x]) / d[x]);
+            near = near.max(t0.min(t1));
+            far = far.min(t0.max(t1));
+        }
+        let r2 = r as f32 * r as f32;
+        let mut hit = (near <= far && far >= 0.0 && near <= 1.0) || far2(gap(b)) <= r2;
+        for (sx, sy) in [(1.0f32, 1.0f32), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+            let c = [h[0] * sx - a[0], h[1] * sy - a[1]];
+            let t = clip((c[0] * d[0] + c[1] * d[1]) / far2(d), 0.0, 1.0);
+            hit |= far2([c[0] - d[0] * t, c[1] - d[1] * t]) <= r2;
+        }
+        hit && far2(gap(a)) > r2
+    }
+
     /// LiveMap.through_portal for one body.
     fn portal(&self, row: usize, p0: V2, p1: V2, r: f64, r_out: f64) -> Option<V2> {
         let a = self.ai[row] as usize;
@@ -275,7 +304,8 @@ impl Walls<'_> {
                 near = near.max(t0.min(t1));
                 far = far.min(t0.max(t1));
             }
-            if (near <= far) & (near >= 0.0) & (near <= 1.0) {
+            let meets = if self.exact(row) { Self::round(a, b, [g[2], g[3]], r) } else { (near <= far) & (near >= 0.0) & (near <= 1.0) };
+            if meets {
                 let k = (r_out + self.map.thick) as f32;
                 return Some([g[6] + g[8] * k, g[7] + g[9] * k]);
             }
@@ -708,7 +738,7 @@ pub(crate) fn steer(w: &Walls, row: usize, d: &Flying, h: usize, slow: &[f64], t
     let (mut to, mut o_now) = ([0f64; 2], [0f64; 2]);
     let mut k = STEP;
     while k <= h {
-        let before = p;
+        let (before, mut first) = (p, p);
         for q in 0..STEP {
             let n = k - STEP + q + 1;
             let nf = n as f32;
@@ -757,9 +787,27 @@ pub(crate) fn steer(w: &Walls, row: usize, d: &Flying, h: usize, slow: &[f64], t
             if !caught {
                 p = add(p, mul(v, DT));
             }
+            if q == 0 {
+                first = p;
+            }
         }
         let mut start = before;
-        let t = if lock == 0 && !caught && st != DROPPED { w.portal(row, before, p, PORTAL_R, DISC_R) } else { None };
+        let mut t = if lock == 0 && !caught && st != DROPPED { w.portal(row, before, p, PORTAL_R, DISC_R) } else { None };
+        if t.is_some() && w.exact(row) {
+            // D243: a wall on the way: see inputfix.rollout_steered
+            let c = sub(p, before);
+            let n = norm(c);
+            let hit = w.cast(row, before, div(c, n.max(1e-6)), n, DISC_R);
+            let go = |x: V2, y: V2, r: f64| w.portal(row, x, y, r, DISC_R).is_some();
+            let through = if norm(sub(first, before)) < hit.t {
+                go(before, first, PORTAL_R) || go(first, p, DISC_R)
+            } else {
+                go(before, first, DISC_R)
+            };
+            if hit.hit && !through {
+                t = None;
+            }
+        }
         lock = if t.is_some() { 2 } else { (lock - 1).max(0) };
         if let Some(o) = t {
             start = o;
@@ -780,6 +828,15 @@ pub(crate) fn steer(w: &Walls, row: usize, d: &Flying, h: usize, slow: &[f64], t
             let sr = norm(vr);
             let rest = (n - hit.t).max(0.0) * sr / si.max(1e-5);
             p = add(add(start, mul(c, (hit.t - STALL_EPS).max(0.0))), mul(vr, rest / sr.max(1e-5)));
+            if w.exact(row) {
+                p = if t.is_some() {
+                    start
+                } else if norm(sub(first, start)) < hit.t {
+                    first
+                } else {
+                    add(start, mul(vr, DT))
+                };
+            }
             head = div(vr, sr.max(1e-5));
             let g = (KICK64 * 0.66) as f32 * (pull(pull_t) + 0.2) * pl;
             v = [(vr[0] as f64 - to[0] * g as f64) as f32, (vr[1] as f64 - to[1] * g as f64) as f32];
@@ -824,6 +881,7 @@ pub struct AllenPath {
     pub(crate) f32s2: [Py<PyArray2<f32>>; 2], // seg_len, cir_r
     pub(crate) bools: [Py<PyArray2<bool>>; 2], // seg_inter, cir_inter
     pub(crate) ai: Py<PyArray1<i64>>,
+    pub(crate) exact: Py<PyArray1<bool>>,
     pub(crate) map: Fixed,
 }
 
@@ -834,6 +892,7 @@ macro_rules! allen_walls {
         let b: Vec<_> = $me.f32s2.iter().map(|x| x.bind($py).readonly()).collect();
         let c: Vec<_> = $me.bools.iter().map(|x| x.bind($py).readonly()).collect();
         let ai = $me.ai.bind($py).readonly();
+        let exact = $me.exact.bind($py).readonly();
         let $w = $crate::allen_path::Walls {
             s: b[0].as_array().shape()[1],
             c: b[1].as_array().shape()[1],
@@ -847,6 +906,7 @@ macro_rules! allen_walls {
             seg_inter: c[0].as_slice()?,
             cir_inter: c[1].as_slice()?,
             ai: ai.as_slice()?,
+            exact: exact.as_slice()?,
             map: &$me.map,
         };
     };
@@ -874,7 +934,7 @@ impl AllenPath {
     fn new(
         seg_a: Py<PyArray3<f32>>, seg_dir: Py<PyArray3<f32>>, seg_n: Py<PyArray3<f32>>, seg_aabb: Py<PyArray3<f32>>, cir_c: Py<PyArray3<f32>>,
         seg_len: Py<PyArray2<f32>>, cir_r: Py<PyArray2<f32>>, seg_inter: Py<PyArray2<bool>>, cir_inter: Py<PyArray2<bool>>, ai: Py<PyArray1<i64>>,
-        portal: PyReadonlyArray3<f32>, has_portal: Vec<bool>, thick: f64,
+        exact: Py<PyArray1<bool>>, portal: PyReadonlyArray3<f32>, has_portal: Vec<bool>, thick: f64,
         floors: Vec<Option<(f64, f64, PyReadonlyArray2<bool>, PyReadonlyArray2<bool>)>>,
     ) -> PyResult<Self> {
         let n_portal = portal.as_array().shape()[1];
@@ -894,6 +954,7 @@ impl AllenPath {
             f32s2: [seg_len, cir_r],
             bools: [seg_inter, cir_inter],
             ai,
+            exact,
             map: Fixed { portal, n_portal, has_portal, thick, floors: fl, real: vec![] },
         })
     }

@@ -294,6 +294,7 @@ def rollout_steered(pos, vel, acc, phase, age, top, owner, target, walls, rows=N
     met, t_wall, post = np.zeros(K, bool), np.full(K, H * DT, np.float32), np.zeros(K, bool)
     caught, lock, portal = np.zeros(K, bool), np.zeros(K, np.int64), hasattr(walls, "through_portal")
     dash = o_left > 0
+    exact = walls.exact[rows] if portal and walls.exact.any() else None
     if traj is not None:
         traj[:, 0] = p
     for k in range(STEP, H + 1, STEP):
@@ -322,14 +323,24 @@ def rollout_steered(pos, vel, acc, phase, age, top, owner, target, walls, rows=N
             st = np.where((st == DROPPED) & pulls & (pull_t > 0.1) & (s > RELIFT_SPD), BACK, st)
             v *= (np.minimum(s, cap) / np.maximum(s, 1e-5))[:, None]
             p = np.where(caught[:, None], p, p + v * DT)
-        start = before
+            first = p if q == 0 else first
+        start, through = before, np.zeros(K, bool)
         if portal:
             t, out = walls.through_portal(rows, before, p, PORTAL_R, DISC_CAST_R)
             t &= (lock == 0) & ~caught & (st != DROPPED)
+            j = np.nonzero(t & exact)[0] if exact is not None else []
+            if len(j):  # D243: a wall on the way: it goes through only if it touches the portal in the first tick, or is thrown at it from where it then is
+                a_, b_, e_, go = before[j], first[j], p[j], lambda x, y, r: walls.through_portal(rows[j], x, y, r, DISC_CAST_R)[0]
+                n_ = np.linalg.norm(e_ - a_, axis=-1)
+                u_ = (e_ - a_) / np.maximum(n_, 1e-6)[:, None]
+                stops, far, *_ = _batch_circle_cast(walls, rows[j], a_[:, 0], a_[:, 1], u_[:, 0], u_[:, 1], n_, DISC_CAST_R)
+                late = np.linalg.norm(b_ - a_, axis=-1) < far
+                t[j] = ~stops | np.where(late, go(a_, b_, PORTAL_R) | go(b_, e_, DISC_CAST_R), go(a_, b_, DISC_CAST_R))
             lock = np.where(t, 2, np.maximum(lock - 1, 0))
             if t.any():
                 start = np.where(t[:, None], out, before)
                 p = np.where(t[:, None], out + v * DT, p)
+            through = t  # of the two ticks one is left
         c = p - start
         n = np.linalg.norm(c, axis=-1)
         c = c / np.maximum(n, 1e-6)[:, None]
@@ -345,6 +356,10 @@ def rollout_steered(pos, vel, acc, phase, age, top, owner, target, walls, rows=N
             sr = np.linalg.norm(vr, axis=-1)
             rest = np.maximum(n[w] - dist[w], 0.0) * sr / np.maximum(si, 1e-5)  # what is left of this stretch, after the wall
             p[w] = start[w] + c[w] * np.maximum(dist[w] - DISC_WALL_STALL_EPS, 0.0)[:, None] + vr * (rest / np.maximum(sr, 1e-5))[:, None]
+            if exact is not None:  # D243: in the tick in which it meets the wall the disc stays where it was (sim.rs moves it by a sixtieth of the way to the wall), then it flies off
+                late = np.linalg.norm(first[w] - start[w], axis=-1) < dist[w]
+                stay = np.where((late & ~through[w])[:, None], first[w], start[w] + vr * np.where(late | through[w], 0.0, DT).astype(np.float32)[:, None])
+                p[w] = np.where(exact[w, None], stay, p[w])
             head[w] = vr / np.maximum(sr, 1e-5)[:, None]
             v[w] = vr - to_w * (KICK * 0.66 * (pull(pull_t[w]) + 0.2) * pulls[w])[:, None]
             t_wall = np.where(w & ~met, k * DT, t_wall)

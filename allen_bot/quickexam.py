@@ -272,13 +272,17 @@ class Table:
 
     def _bot(self, name: str, seed: int):
         from allen_bot import field_eval
+        from training.agents import agent_obs_version
         if self.shelf.get(name):
             return self.shelf[name].pop()
         kind, spec, *greedy = self.who[name]
         if kind == "net":
             from allen_bot.fastpath import whole_process
             whole_process()
-        return field_eval._make(spec, seed, bool(greedy and greedy[0]))
+        bot = field_eval._make(spec, seed, bool(greedy and greedy[0]))
+        if agent_obs_version(bot) != 2:
+            raise SystemExit(f"{name}: it reads another version of the inputs, and the quick exam shows version 2 only (field_eval plays it right)")
+        return bot
 
     def warm(self, jobs: list) -> None:
         """Before the processes part: our nets' inputs, and each submitted bot made and shown the maps."""

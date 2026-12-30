@@ -41,7 +41,8 @@ REL_W = 12 + 4 * N_REL_DISC + 32
 
 def stuck(f):
     """(B, inputs) -> the stick does nothing for the whole of this decision (D179): from a dash until it is ready again, in the first part of a
-    slash, in a stun and in a fall he can neither walk nor turn (Actor.canWalk, canRotate). Checked against the simulator, all four directions tried."""
+    slash, in a stun and in a fall he can neither walk nor turn (Actor.canWalk, canRotate). Checked against the simulator, all four directions tried.
+    One exception: at the last look of a swing (1.8% of all looks) he could walk in the second of the two ticks, in a quarter of the cases. Left as it is: every net with the switch learned with it."""
     left = f[:, _CD + 1] * SLASH_CD_S * 30.0; swing = (f[:, 10] > 0.5) & ((left > 6.01) | (left <= 0))
     return (f[:, _CD] * DASH_CD_S * 30.0 > 1.01) | swing | (left > 8.01) | (f[:, 11] > 0.5) | (f[:, 12] > 0.5)
 

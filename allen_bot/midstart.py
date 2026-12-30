@@ -131,7 +131,7 @@ class MidStarts:
         if ev is None:
             return {}
         out = {k: v.copy() for k, v in _rows(ev, self.env.N, skip=("a", "e", "lv", "wh", "centers")).items()}
-        return {**out, **{"since/" + k: v.copy() for k, v in getattr(ev, "since", {}).items()}}
+        return {**out, **{f"{w}/{k}": v.copy() for w in ("since", "when") for k, v in (getattr(ev, w, None) or {}).items()}}
 
     def _cut(self, snap: dict, e: int) -> dict:
         """One env's part of a snapshot (so the rest can be freed)."""
@@ -154,7 +154,8 @@ class MidStarts:
         for k, v in env._paid.items():
             v[e] = m["paid"].get(k, 0.0)
         for k, v in m["events"].items():
-            (env.events.since[k[6:]] if k.startswith("since/") else getattr(env.events, k))[e] = v
+            w, _, x = k.partition("/")  # "since/..." and "when/...": dicts of arrays
+            (getattr(env.events, w)[x] if x else getattr(env.events, w))[e] = v
         if m["style"] is not None:
             K = env.pool.styles.m // env.N; env.pool.styles.load(slice(e * K, (e + 1) * K), m["style"])
         env.start_tick[e] = env.vec.load_state(e, m["sim"], 0)

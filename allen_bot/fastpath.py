@@ -28,7 +28,7 @@ class Fast:
         from allen_bot.dashpath import DM, DT, PATH
         from allen_bot.physics import DISC_HORIZON_TICKS
         st = live.st
-        self.core = AllenPath(st.seg_a, st.seg_dir, st.seg_n, st.seg_aabb, st.cir_c, st.seg_len, st.cir_r, st.seg_inter, st.cir_inter, live.ai, live.portal,
+        self.core = AllenPath(st.seg_a, st.seg_dir, st.seg_n, st.seg_aabb, st.cir_c, st.seg_len, st.cir_r, st.seg_inter, st.cir_inter, live.ai, live.exact, live.portal,
                               [bool(x) for x in live.has_portal], float(live.thick), [None if f is None else (float(f[0]), float(f[1]), f[2], f[3]) for f in live.floors])
         if hasattr(self.core, "real"):
             self.core.real(live.real)

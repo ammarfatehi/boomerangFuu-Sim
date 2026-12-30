@@ -19,7 +19,8 @@ HAZ = np.r_[F.GRID_START + 3 * n2:F.GRID_START + 4 * n2, F.GRID_START + N_CH * n
 HIS = F.OPP_SLICE_START + F.OPP_BASE_W + F.OPP_ENG_W; CLOCKS = np.r_[[F.MY_DASH_AT + k for k in (0, 1, 3)], [HIS + s * F.OPP_FEAT_DIM + k for s in range(5) for k in (0, 1, 3)]]  # clocks.py
 ROUTE = np.r_[F.TOTAL_FEAT_DIM_GRID:F.TOTAL_FEAT_DIM_PATH]
 WALL = np.r_[F.GRID_START:F.GRID_START + n2, F.GRID_START + N_CH * n2:F.GRID_START + N_CH * n2 + f2]  # the picture's walls: a quarter unit further down and left
-MINE = np.r_[WALL, RAY_AT:RAY_AT + 32, MIN_WALL, MIN_WATER, T.EDGE_AT, CLOCKS, HAZ, ROUTE]  # what the switch may change
+PHYS = np.r_[F.SELF_ENV_DIM - F.SELF_PHYS_W:F.SELF_ENV_DIM, [F.OPP_SLICE_START + (s + 1) * F.OPP_FEAT_DIM - 1 - k for s in range(F.N_ENEMY) for k in range(F.OPP_PHYS_W)], [F.DISC_SLICE_START + (d + 1) * F.DISC_FEAT_DIM - 1 - k for d in range(F.N_DISC) for k in range(F.DISC_PHYS_W)]]  # forecasts: portal corners, walls
+MINE = np.r_[WALL, PHYS, RAY_AT:RAY_AT + 32, MIN_WALL, MIN_WATER, T.EDGE_AT, CLOCKS, HAZ, ROUTE]  # what the switch may change
 KW = dict(learner_seats=1, active_players=2, seed=3, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True, recall_feats=True, menu=True, true_inputs=True, seat_flip=.5)
 
 
@@ -244,3 +245,96 @@ def test_the_picture_is_where_the_map_is(infos):
             e.append(np.abs(np.clip(hit.mean(-1) * 4, 0, 1) - pic).mean())
         err[which] = np.array(e)
     print("mean error by map:", {k: v.round(4) for k, v in err.items()}); wall = err["old"] > .005; assert wall.sum() >= 3 and (err["new"][wall] < .8 * err["old"][wall]).all(), err
+
+
+def test_a_disc_stops_for_the_tick_in_which_it_meets_a_wall(monkeypatch):
+    """Forecasts of flying discs with a wall on the way, against where they were 8 ticks later: with the rows' `exact` on and off. What the net is told is the first, with the switch only."""
+    from allen_bot import inputfix as I
+    new_sim(); e = pool_env(monkeypatch, False, n=24, map_truth=True, seed=9, learner_seats=1); real, told, looks, r = I.rollout_steered, [], [], np.random.default_rng(9); rounds = np.zeros(24, int)
+
+    def both(*a, rows=None, **k):
+        w = a[8]; was = w.exact.copy(); assert was.all(); f, tr = real(*a, rows=rows, **k); w.exact[:] = False; _, old = real(*a, rows=rows, **k); w.exact[:] = was; told.append((rows.copy(), a[0].copy(), f[:, 3:5].copy(), tr[:, 8].copy(), old[:, 8].copy())); return f, tr
+    monkeypatch.setattr(I, "rollout_steered", both); e._refresh_features(np.ones(24, bool)); told.clear()
+    from allen_bot.menu import KIND, THROW, open_kinds
+    def discs(o, i):
+        ai = e.get_arena_indices()[i]; wh = e.arena_wh[ai]; d = o[i, F.V2_DISC_OFF:F.V2_DISC_OFF + 144].reshape(12, 12); return o[i, :2] * wh / 2 + e.arena_centers[ai] + d[:, :2] * wh, d
+    for t in range(330):
+        f = np.asarray(e.learner_obs()); k = np.stack(open_kinds(f, True), -1); a = np.where((k[:, THROW]) & (r.random(24) < .5), r.choice(np.nonzero(KIND == THROW)[0], 24), r.integers(0, 16, 24))
+        told.clear(); e.step(np.stack([a] + [np.zeros(24, np.int64)] * 3, -1)); e.pop_infos(); rounds += e.ended; o = np.asarray(e.obs)[:, 0].copy(); looks.append((o, [discs(o, i) for i in range(24)], rounds.copy(), e.alive[:, 0].copy(), list(told)))
+    new, old = [], []
+    for t in range(len(looks) - 4):
+        _, D, n, up, said = looks[t]; _, D4, n4, up4, _ = looks[t + 4]
+        for rows, at, f, x, y in said:
+            for q, i in enumerate(rows):
+                if not (up[i] and up4[i] and n[i] == n4[i]) or f[q, 0] < .5 or f[q, 1] * 30 > 7: continue
+                p, d = D[i]; j = np.nonzero((d[:, 6] > .5) & (np.abs(p - at[q]).max(1) < 1e-3))[0]; p4, d4 = D4[i]
+                g = np.nonzero((d4[:, 6] > .5) & (d4[:, 11] == d[j[0], 11]) & (d4[:, 8] == d[j[0], 8]))[0] if j.size else j
+                if g.size: new.append(np.linalg.norm(x[q] - p4[g[0]])); old.append(np.linalg.norm(y[q] - p4[g[0]]))
+    print("forecasts with a wall on the way:", len(new), "off by (median), before", np.median(old).round(3), "now", np.median(new).round(3)); assert len(new) > 60 and np.median(new) < .12 < .2 < np.median(old)
+
+
+def test_who_misses_a_portal_does_not_go_through(infos):
+    """The body is round: past the corner of the box it goes by. Straight ways of all kinds, against a picture of the round body on its way."""
+    from allen_bot.livemap import LiveMap
+    mi = infos[1]; lm = LiveMap([mi], 1); lm.sync(np.zeros(1, int), lm.home[:1], np.zeros((1, lm.n_pr))); r = np.random.default_rng(0); n = {k: 0 for k in ("both", "neither", "square only")}; R = .4
+    g = lm.portal[0, 0]; turn = np.array([[g[4], g[5]], [-g[5], g[4]]])
+    for _ in range(4000):
+        a = r.uniform(-1.6, 1.6, 2) * (g[2:4] + R); b = a + r.uniform(-1.5, 1.5, 2); far = lambda p: np.linalg.norm(np.maximum(np.abs(p) - g[2:4], 0), axis=-1); way = far(a + np.linspace(0, 1, 400)[:, None] * (b - a))
+        if abs(way.min() - R) < .01 or abs(far(a) - R) < .01: continue
+        said = []
+        for on in (False, True): lm.exact[:] = on; said.append(bool(lm.through_portal(np.zeros(1, int), (a @ turn + g[:2])[None].astype(np.float32), (b @ turn + g[:2])[None].astype(np.float32), R, .3)[0][0]))
+        want = bool(way.min() < R and far(a) > R); assert said[1] == want, (a, b, way.min(), said); n["both" if said[0] and want else "neither" if not want and not said[0] else "square only"] += 1
+    lm.exact[:] = False; assert min(n.values()) > 50, n
+
+
+def test_the_rust_code_sees_the_walls_that_are_left(infos, monkeypatch):
+    """The exams attach the Rust code when a LiveMap is made (fastpath.whole_process), and `only` then lays out new arrays: rays have to follow the gates and pots all the same."""
+    from allen_bot import fastpath
+    from allen_bot.livemap import LiveMap
+    if not fastpath.available(): pytest.skip("an older simulator")
+    r = np.random.default_rng(2); M = 40; ai = np.repeat([1, 0], M // 2); a = np.linspace(0, 2 * np.pi, M, endpoint=False); seen = []
+    for early in (False, True):
+        lm = LiveMap(infos, M)
+        if early: fastpath.attach(lm)
+        lm.only(r.random((len(infos), lm.sobj.shape[1])) < 2, r.random((len(infos), lm.cobj.shape[1])) < 2)
+        if not early: fastpath.attach(lm)
+        mw = lm.home[ai] + np.linspace(-2, 2, M)[:, None, None]; lm.sync(ai, mw.astype(np.float32), np.ones((M, lm.n_pr)))
+        x = np.zeros(M, np.float32); seen.append([np.asarray(v).copy() for v in lm.fast.cast(np.arange(M), x, x, np.cos(a).astype(np.float32), np.sin(a).astype(np.float32), np.full(M, 40, np.float32), .3)])
+    assert all(np.array_equal(p, q) for p, q in zip(*seen)) and np.isfinite(seen[0][0]).any()
+
+
+def test_a_disc_goes_through_a_portal_when_the_games_does(infos):
+    """maze: discs thrown at both portals and just past them. Asked on every tick of their way whether they are elsewhere in two ticks; the simulator says. And Rust = numpy, there and for discs of all kinds around the portals."""
+    import bfu_sim.env as B
+    from allen_bot import inputfix as I
+    from allen_bot.fastpath import attach
+    from allen_bot.livemap import LiveMap
+    new_sim(); d = B._resolve_default_data_dir(); const = B._load_constants_cached(d / "game_constants.json")[0]; maze = B._load_arenas_cached(d / "arenas")[0]["maze"]
+    mi = infos[1]; r = np.random.default_rng(8); z = np.zeros((6, 5), np.float32); b = mi["bounds"]; lo, hi = np.array([b["min_x"], b["min_y"]]) + 1, np.array([b["max_x"], b["max_y"]]) - 1; P, V, went, one = [], [], [], []
+    for n in range(1000):
+        s_ = mi["teleportals"][n % 2]["shape"]; pc = np.array([s_["cx"], s_["cy"]]); w = r.uniform(0, 2 * np.pi); at = pc + np.array([np.cos(w), np.sin(w)]) * r.uniform(3, 6); u = pc + r.uniform(-1.6, 1.6, 2) - at; u /= np.linalg.norm(u)
+        if not ((at > lo) & (at < hi)).all(): continue
+        s = B.SimCore(const, maze, 1, 2, False, False, obs_version=2); s.reset(1)
+        for _ in range(200): s.step(z)
+        s.debug_set_player_kinematics(1, *map(float, (lo + hi) / 2), 0., 0., 0., 1); s.debug_set_player_kinematics(0, *map(float, at), 0., 0., float(np.arctan2(u[1], u[0])), 1); x = z.copy(); x[0, :2] = u * .01; x[0, 2] = 1
+        for _ in range(int(r.integers(2, 30))): s.step(x)
+        way = []
+        for _ in range(45):
+            s.step(z); g = [k for k in (s.get_boomerang_state(j) for j in range(12)) if k.get("active", True) and k.get("owner_id", k.get("owner")) == 0 and k["state"] not in ("Inactive", "Dropped")]
+            if not g: break
+            way.append((g[0]["x"], g[0]["y"], g[0]["vx"], g[0]["vy"]))
+        way = np.array(way or np.zeros((0, 4))); jump = np.nonzero(np.linalg.norm(np.diff(way[:, :2], axis=0), axis=1) > 3)[0]; end = jump[0] + 1 if len(jump) else len(way) - 3
+        for t in range(1, max(end, 1)): P.append(way[t, :2]); V.append(way[t, 2:]); went.append(len(jump) > 0 and end - t <= 2); one.append((n, len(jump) > 0))
+    P, V, went = np.array(P, np.float32), np.array(V, np.float32), np.array(went); lm = [LiveMap(infos, 1) for _ in range(2)]; attach(lm[0]); assert lm[0].fast is not None and lm[1].fast is None
+    for m in lm: m.sync(np.array([1]), m.home[1][None], np.zeros((1, m.n_pr)))
+    def ask(P, V, exact, H=2, kind=None):
+        K = len(P); f = np.float32; out = []; kind = np.zeros(K, np.int8) if kind is None else kind
+        for m in lm:
+            m.exact[:] = exact; no = np.zeros(K, bool); two = np.zeros((K, 2), f)
+            out.append(I.rollout_steered(P, V, np.zeros((K, 2), f), kind, np.full(K, 4, f), np.full(K, 25.6, f), (no, two, two, np.zeros((K, H + 1, 2), f), np.zeros(K, f)), two, m, np.zeros(K, np.int64), None, H, True)); m.exact[:] = False
+        np.testing.assert_array_equal(out[0][0], out[1][0]); np.testing.assert_array_equal(out[0][1], out[1][1]); return np.linalg.norm(out[0][1][:, H] - P, axis=1) > 3
+    now, before = ask(P, V, True), ask(P, V, False); one = [(n, bool(a)) for n, a in one]; lies = lambda q: len({n for (n, any_), x in zip(one, q) if x and not any_})
+    print("throws", len({n for n, _ in one}), "through", len({n for n, a in one if a}), "said so of others, before", lies(before), "now", lies(now), "missed", len({n for (n, a) in one if a} - {n for (n, a), x in zip(one, now) if x}))
+    assert lies(before) >= 3 and lies(now) <= 1 and {n for n, a in one if a} == {n for (n, a), x in zip(one, now) if a and x}
+    for g in infos[1]["teleportals"]:
+        K = 20000; c = np.array([g["shape"]["cx"], g["shape"]["cy"]]); w = r.uniform(0, 2 * np.pi, K); v = np.stack([np.cos(w), np.sin(w)], 1) * r.uniform(0, 40, (K, 1)); ask((c + r.uniform(-2.5, 2.5, (K, 2))).astype(np.float32), v.astype(np.float32), True, 8, r.integers(0, 4, K).astype(np.int8))

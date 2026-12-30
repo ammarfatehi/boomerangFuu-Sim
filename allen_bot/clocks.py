@@ -76,7 +76,8 @@ def settle(fe, out: np.ndarray, obs: np.ndarray, wh: np.ndarray, on: np.ndarray,
     near = (gap < CLASH_REACH) & here[:, None] & ~np.eye(6, dtype=bool)
     n, n0 = np.linalg.norm(v, axis=-1), np.linalg.norm(v0, axis=-1)
     swing = old_enough & slash & armed & stun
-    blade = swing & ~stun0 & (n < BLADE_V) & (near & slash[:, None]).any(-1) & ~(near & dash[:, None]).any(-1)
+    other = slash & armed & (stun | ~dash0)  # whose blade it can have been: an empty hand only shoves, and who cut a dash in this look and stands ran into him
+    blade = swing & ~stun0 & (n < BLADE_V) & (near & other[:, None]).any(-1) & ~(near & dash[:, None]).any(-1)
     blade |= swing & stun0 & (n < BLADE_V) & (near & blade[:, None]).any(-1)  # and the other one, who may have been stunned already
 
     disc = np.zeros((R, 6), bool)

@@ -308,6 +308,11 @@ def ckpt_has_kill(sd: dict) -> bool:
     return "actor_enc.kill_input" in sd
 
 
+def _own_inputs(sd: dict) -> int:
+    """How many of the inputs of the actor's trunk are made in the actor itself."""
+    return REL_W * ckpt_has_rel(sd) + AIM_W * ("actor_enc.aim_lock" in sd) + DASH_W * ckpt_has_dash(sd) + GOAL_W * ckpt_has_goals(sd) + SEER_W * ("actor_enc.seer.b0" in sd)
+
+
 def ckpt_has_path(sd_or_path) -> bool:
     """D58: does this checkpoint take the route-to-zone vector (trunk input 4 wider than a grid net)?"""
     sd = torch.load(sd_or_path, map_location="cpu", weights_only=True) if isinstance(sd_or_path, str) else sd_or_path
@@ -315,7 +320,7 @@ def ckpt_has_path(sd_or_path) -> bool:
         return False
     a = arch_from_state_dict(sd)
     base = a["self_w"] + 4 * a["emb"] + a["emb"] * (NEAR_OPP + NEAR_DISC) + GridEncoder().out_dim
-    base += REL_W * ckpt_has_rel(sd) + AIM_W * ("actor_enc.aim_lock" in sd) + DASH_W * ckpt_has_dash(sd) + GOAL_W * ckpt_has_goals(sd) + SEER_W * ("actor_enc.seer.b0" in sd)
+    base += _own_inputs(sd)
     return int(sd["actor_enc.trunk.0.weight"].shape[1]) in (base + 4, base + PATH_DIM)  # D61: 4 = zone-only D58/D60
 
 
@@ -415,7 +420,7 @@ def critic_grid_of(sd: dict) -> str | None:
         return "small" if sd[k].shape[0] == 8 else "own"
     if "actor_enc.grid_enc.near.0.weight" not in sd:
         return "own"  # no grid inputs at all
-    return "actor" if sd["critic_enc.trunk.0.weight"].shape[1] == sd["actor_enc.trunk.0.weight"].shape[1] else "none"
+    return "actor" if sd["critic_enc.trunk.0.weight"].shape[1] == sd["actor_enc.trunk.0.weight"].shape[1] - _own_inputs(sd) else "none"
 
 
 def layer(i: int, o: int, std: float = 2.0 ** 0.5) -> nn.Linear:

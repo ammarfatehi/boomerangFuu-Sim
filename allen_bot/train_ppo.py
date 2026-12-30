@@ -1067,7 +1067,10 @@ def main() -> None:
     b_obs = torch.zeros((T, B, env.obs_dim), dtype=torch.float32, device=device)
     b_priv = torch.zeros((T, B, critic_priv_dim), dtype=torch.float32, device=device) if critic_priv_dim > 0 else None
     b_acts = torch.zeros((T, B, n_heads), dtype=torch.int64, device=device)
+    if args.menu and policy.hold > 1:
+        raise SystemExit("--menu does not go with --move-hold, and the --init net was trained with it")
     b_decided = torch.ones((T, B), dtype=torch.bool, device=device) if policy.hold > 1 else None
+    roll_mode = bool(args.rollout_workers) and hasattr(env, "setup_rollouts")
     if args.mid_starts > 0 and args.mid_temp != 1.0 and args.workers > 1 and not roll_mode:
         raise SystemExit("--mid-temp with --workers needs the rollout workers")
     b_temp = torch.ones((T, B), dtype=torch.float32, device=device) if args.mid_starts > 0 and args.mid_temp != 1.0 else None
@@ -1078,7 +1081,6 @@ def main() -> None:
     b_terms = torch.zeros((T, B), dtype=torch.bool, device=device)
     b_masks = torch.zeros((T, B), dtype=torch.bool, device=device)
 
-    roll_mode = bool(args.rollout_workers) and hasattr(env, "setup_rollouts")
     infer_s = 0.0
     rnn = None
     if policy.lstm:

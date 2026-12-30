@@ -854,6 +854,7 @@ class AllenVecEnv:
 
     def _round_over(self, e: int, winner: int, ticks: int, arena: int, wild: np.ndarray | None) -> dict:
         """Match e finished: its entry for pop_infos (without the return), its counters back to zero, the opponents of the next round."""
+        self._aim_rec[e] = False
         L = self.L
         mid_kind = self.mid.finished(int(e), winner in range(L), self.ep_kills[e].sum() > 0) if self.mid is not None else None
         if self.wild is not None and self.wild.on[e]:

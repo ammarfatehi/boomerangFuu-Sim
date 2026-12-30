@@ -401,8 +401,12 @@ class FeatureExtractor:
                 self.reset_mask(reset_mask)
             was = clocks.before(self)
             self.fix.strict[:] = true_clocks
+            if hasattr(arena_walls, "exact"):
+                arena_walls.exact[:] = true_clocks
             out = self.transform(obs, arena_wh, alive_mask, None, arena_walls, arena_indices, arena_centers, oob_side, recall, held, None if dash_clock is None else dash_clock & ~true_clocks)
             self.fix.strict[:] = False
+            if hasattr(arena_walls, "exact"):
+                arena_walls.exact[:] = False
             clocks.settle(self, out, self.raw, np.asarray(arena_wh, np.float32).reshape(self.M, 2), true_clocks if alive_mask is None else true_clocks & np.asarray(alive_mask, bool), was,
                           (MY_DASH_AT, OPP_SLICE_START + OPP_BASE_W + OPP_ENG_W, OPP_FEAT_DIM))
             return out

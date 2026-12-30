@@ -32,3 +32,32 @@ def test_the_new_units_get_used():
     for _ in range(3): o.zero_grad(); L = play(b, X, 48); L[L > -1e6].pow(2).mean().backward(); o.step()
     h, l = b.actor_heads[0].weight, b.actor_enc.core.lstm.weight_ih_l0
     assert h[:, 32:].abs().max() > 0 and l[:16, 32:].abs().max() > 0 and b.actor_enc.core.out.weight[:, 16:].abs().max() > 0
+
+
+def test_a_net_with_its_own_router_is_told_new_things_without_playing_otherwise():
+    """D243: the router reads the same inputs with weights of its own: they start at 0 too."""
+    from allen_bot import features as F
+    from allen_bot.goals import GOAL_W
+    from allen_bot.widen import add_seat, add_shield
+    torch.manual_seed(4); obs = 2561 + GOAL_W; a = AllenPolicy(obs_dim=obs, menu=True, rel=True, true=True, lock=True, lstm=16, hidden=32, goals=True, router=True, router_lstm=8).eval(); sd = a.state_dict()
+    his = [F.OPP_SLICE_START + F.OPP_SHIELD + k * F.OPP_FEAT_DIM for k in range(F.N_ENEMY)]; X = torch.rand(6, obs); r = "actor_enc.router.enc."
+    assert sd[r + "self_enc.0.weight"][:, [F.SEAT_AT, F.MY_SHIELD_AT]].abs().min() > 0 and sd[r + "opp_enc.net.0.weight"][:, F.OPP_SHIELD].abs().max() > 0
+    for teach, at in ((add_seat, [F.SEAT_AT]), (add_shield, [F.MY_SHIELD_AT] + his)):
+        w = teach(sd); b = AllenPolicy.from_checkpoint(w, obs_dim=obs).eval(); b.load_state_dict(w, strict=True); old = X.clone(); old[:, at] = 0; new = X.clone(); new[:, at] = 1
+        with torch.no_grad(): x, y = a.actor_enc.router.enc(old), b.actor_enc.router.enc(new)
+        assert torch.equal(x, y) and x.std() > 0
+
+
+def test_a_critic_that_shares_the_actors_picture_is_known_again():
+    """D243: also when the actor makes inputs of its own (--rel-inputs): it was read as 'none', and a fresh critic took its place without a word."""
+    from allen_bot.policy import critic_grid_of
+    for rel in (False, True):
+        for mode in ("small", "own", "actor", "none"):
+            p = AllenPolicy(obs_dim=2561, critic_priv_dim=239, critic_grid=mode, menu=True, rel=rel, true=True, lstm=16, hidden=32); assert critic_grid_of(p.state_dict()) == mode, (rel, mode)
+
+
+def test_a_menu_net_that_holds_its_moves_is_no_pool_opponent():
+    import pytest
+    from allen_bot.snapshot import SnapshotPool
+    p = AllenPolicy(obs_dim=2561, menu=True, rel=True, true=True, lstm=16, hidden=32); pool = SnapshotPool(None, "cpu", seed=1); pool.add_net(p); p.set_options(4, False)
+    with pytest.raises(NotImplementedError, match="move-hold"): pool.add_net(p)

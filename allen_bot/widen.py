@@ -45,12 +45,13 @@ def add_res(sd: dict, n: int, seed: int = 0) -> dict:
 
 
 def add_seat(sd: dict) -> dict:
-    """D237: the same net, told whether it moves before the enemy. The weights at that place, where nothing but 0 ever came in, start at 0, so nothing changes until training finds a use for it."""
+    """D237: the same net, told whether it moves before the enemy. The weights at that place, where nothing but 0 ever came in, start at 0, so nothing changes (but for a look or two while he falls) until training finds a use for it."""
     from allen_bot.features import SEAT_AT
     a = arch_from_state_dict(sd); out = {k: v.clone() for k, v in sd.items()}
     if a["seat"] or a["fight"] or not a["true"]: raise ValueError("it is told already, or it has the fight inputs, or not the true ones")
     for k in ["actor_enc"] + ["critic_enc"] * any(x.startswith("critic_enc.") for x in out):  # a name that is not there is an error, never skipped
         out[f"{k}.self_enc.0.weight"][:, SEAT_AT] = 0
+    if a["router"]: out["actor_enc.router.enc.self_enc.0.weight"][:, SEAT_AT] = 0  # it reads the same inputs
     out["actor_enc.seat_input"] = torch.tensor(1.0)
     return out
 
@@ -63,6 +64,7 @@ def add_shield(sd: dict) -> dict:
     for k in ["actor_enc"] + ["critic_enc"] * any(x.startswith("critic_enc.") for x in out):
         out[f"{k}.self_enc.0.weight"][:, MY_SHIELD_AT] = 0
         out[f"{k}.opp_enc.net.0.weight"][:, OPP_SHIELD] = 0
+    if a["router"]: out["actor_enc.router.enc.self_enc.0.weight"][:, MY_SHIELD_AT] = 0; out["actor_enc.router.enc.opp_enc.net.0.weight"][:, OPP_SHIELD] = 0
     out["actor_enc.shield_input"] = torch.tensor(1.0)
     return out
 

@@ -295,7 +295,7 @@ def test_what_the_extra_pay_remembers_comes_back_too():
     """--bias looks back (how long ago his last swing was, what was paid so far): in a match played on from a saved moment that is the moment's own."""
     env = _env("mickbot", 12, mid_starts=0.6, bias={"grid": 1, "kill@after_his": .2, "throw@lull": .1, "dash": -.01, "time": .02, "cap": .5}); ms, truth = env.mid, {}
     assert env.events is not None; snap, cut = ms.snapshot, ms._cut
-    state = lambda: {"since": {k: v.copy() for k, v in env.events.since.items()}, "t": env.events.t.copy(), "his": env.events.his.copy(), "my": env.events.my.copy(), "was": env.events.was.copy(), "paid": {k: v.copy() for k, v in env._paid.items()}}
+    state = lambda: {"since": {k: v.copy() for k, v in env.events.since.items()}, "when": {k: v.copy() for k, v in (env.events.when or {}).items()}, "t": env.events.t.copy(), "his": env.events.his.copy(), "my": env.events.my.copy(), "was": env.events.was.copy(), "paid": {k: v.copy() for k, v in env._paid.items()}}
 
     def snapshot():
         s = snap(); truth[id(s["sim"])] = state(); s["TRUE"] = truth[id(s["sim"])]; return s
@@ -356,3 +356,12 @@ def test_no_moment_comes_from_the_very_start_of_a_round():
     env.mid.restore = restore
     for _ in range(1500): env.step(_acts(rng, 12)); env.pop_infos()
     at, mine, t = np.array(seen, float).T; assert len(at) > 30 and at.min() > 0 and np.array_equal(at, mine) and (np.abs(at / 60 - t) < .05).all()
+
+
+@pytest.mark.parametrize("rust", (True, False))
+def test_a_new_round_starts_with_nobody_recalling(rust, monkeypatch):
+    """The scripted bot that pulls its disc back (aimbot:..:recall): whether it did in its last tick belongs to that round."""
+    monkeypatch.setenv("ALLEN_FAST_TICK", "1" if rust else "0"); env = _env("aimbot:1.0:recall", 24); rng = np.random.default_rng(3); over = did = 0; assert (env.fast_tick is not None) == rust
+    for _ in range(1500):
+        did += int(env._aim_rec.sum()); env.step(_acts(rng, env.N)); env.pop_infos(); over += int(env.ended.sum()); assert not env._aim_rec[env.ended].any()
+    assert over > 20 and did > 100, (over, did)

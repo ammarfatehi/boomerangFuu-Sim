@@ -116,10 +116,10 @@ def test_pay_after_a_death_is_learned_from(trainer, tmp_path):
     run, _, got, TP, mp_ = trainer; old, late, seen = PE.ParallelAllenEnv.finish_rollout, [], []
 
     def finish(self):
-        roll, s = old(self); m = roll["mask"]; r = np.zeros_like(roll["rew"]); at = np.argwhere(m[:-1] & ~m[1:]); r[at[:, 0] + 1, at[:, 1]] = 7.; roll["rew"][:] = r; late.append((at, m.copy())); return roll, s
+        roll, s = old(self); m = roll["mask"]; m[5:8, 0] = False; r = np.zeros_like(roll["rew"]); at = np.argwhere(m[:-1] & ~m[1:]); r[at[:, 0] + 1, at[:, 1]] = 7.; roll["rew"][:] = r; late.append((at, m.copy())); return roll, s
     gae = TP.compute_masked_gae
     def look(rews, *a, **k): seen.append(rews.clone().cpu().numpy()); return gae(rews, *a, **k)
-    mp_.setattr(PE.ParallelAllenEnv, "finish_rollout", finish); mp_.setattr(TP, "compute_masked_gae", look); run(tmp_path, 12)
+    mp_.setattr(PE.ParallelAllenEnv, "finish_rollout", finish); mp_.setattr(TP, "compute_masked_gae", look); run(tmp_path, 3)  # seat 0 is dead for three looks in every rollout: by itself it seldom happens in a few updates
     n = 0
     for (at, m), r in zip(late, seen): n += len(at); assert (r[at[:, 0], at[:, 1]] == 7).all() and not r[~m].any()
     assert n > 0

@@ -1153,7 +1153,7 @@ impl Still {
     fn walls(&self) -> Walls<'_> {
         Walls {
             s: self.s, c: self.c, seg_a: &self.f[0], seg_dir: &self.f[1], seg_n: &self.f[2], aabb: &self.f[3], cir_c: &self.f[4], seg_len: &self.f[5],
-            cir_r: &self.f[6], seg_inter: &self.b[0], cir_inter: &self.b[1], ai: &self.ai, map: &self.map,
+            cir_r: &self.f[6], seg_inter: &self.b[0], cir_inter: &self.b[1], ai: &self.ai, exact: &[], map: &self.map,
         }
     }
 }

@@ -46,6 +46,7 @@ class LiveMap:
         self.sobj, self.cobj = pad(sobj, self.tmpl.seg_a.shape[1]), pad(cobj, self.tmpl.cir_c.shape[1])
         self._lay_out()
         self.mw, self.pb = np.zeros((self.M, self.n_mw, 2), np.float32), np.zeros((self.M, self.n_pr), bool)
+        self.exact = np.zeros(self.M, bool)  # D243: rows with map_truth, during their transform: portals have round corners, and a disc stops for the tick in which it meets a wall
 
         # portals: box centre, half sizes, angle, then where one comes out and which way
         P = max([len(mi.get("teleportals", [])) for mi in map_infos] + [1])
@@ -95,6 +96,8 @@ class LiveMap:
                 setattr(self.tmpl, f, x)
         self.real = list(zip(seg.sum(1).tolist(), cir.sum(1).tolist()))
         self._lay_out()
+        if self.fast is not None:  # attached already (fastpath.whole_process): Rust held on to the arrays from before
+            self.fast = type(self.fast)(self)
         return self
 
     def sync(self, ai: np.ndarray, mw: np.ndarray, pb: np.ndarray) -> "LiveMap":
@@ -145,12 +148,32 @@ class LiveMap:
         t0, t1 = (-h - a) / d, (h - a) / d
         near, far = np.minimum(t0, t1).max(-1), np.maximum(t0, t1).min(-1)
         ok = (near <= far) & (near >= 0.0) & (near <= 1.0)  # one that starts inside doesn't go through
+        x = self.exact[rows[q]]
+        if x.any():
+            ok = np.where(x[:, None], self._round(a, b, g[..., 2:4], r), ok)
         i = ok.argmax(-1)
         w = ok.any(-1)
         g = g[np.arange(q.size), i]
         hit[q] = w
         out[q[w]] = g[w, 6:8] + g[w, 8:10] * (r_out + self.thick)
         return hit, out
+
+    @staticmethod
+    def _round(a: np.ndarray, b: np.ndarray, h: np.ndarray, r: float) -> np.ndarray:
+        """Does a body of radius r on its way a -> b (.., 2) meet the box of half sizes h around 0, and did it not touch it at a?"""
+        gap = lambda p: np.maximum(np.abs(p) - h, 0.0)
+        far2 = lambda p: p[..., 0] * p[..., 0] + p[..., 1] * p[..., 1]
+        d = b - a
+        d = np.where(np.abs(d) < 1e-7, 1e-7, d)
+        t0, t1 = (-h - a) / d, (h - a) / d
+        near, far = np.minimum(t0, t1).max(-1), np.maximum(t0, t1).min(-1)
+        r2, from_a = np.float32(r) * np.float32(r), far2(gap(a))
+        hit = ((near <= far) & (far >= 0.0) & (near <= 1.0)) | (far2(gap(b)) <= r2)
+        for sx, sy in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+            c = np.stack([h[..., 0] * sx, h[..., 1] * sy], -1) - a
+            t = np.clip((c[..., 0] * d[..., 0] + c[..., 1] * d[..., 1]) / far2(d), 0.0, 1.0)
+            hit |= far2(c - d * t[..., None]) <= r2
+        return hit & (from_a > r2)
 
     def _around(self, rows, p, r):
         """9 points of the body (K, 9): off the floor?, in a wall?"""

@@ -180,3 +180,14 @@ def test_held_moves_end_with_the_round(tmp_path):
     """A net that keeps its moves (--move-hold): in a seat that is used again it does not go on with the last one's move."""
     pt = save(tmp_path, "held", 6); sd = torch.load(pt); sd["actor_enc.move_hold"] = torch.tensor(5.); torch.save(sd, pt); npz = str(tmp_path / "held.npz"); S.export(pt, npz)
     assert S.AllenBotV2(npz).move_hold == 5; who = {"held": ("net", npz, False), "juker": ("bot", "juker")}; jobs = [("held", "juker", k, 700 + 3 * k) for k in range(10)]; assert quick(who, jobs, 1) == by_harness(who, jobs)
+
+
+def test_a_bot_that_reads_other_inputs_is_refused(tmp_path, monkeypatch):
+    """The quick exam shows every bot version 2 of the inputs; the harness shows each bot the one it asks for."""
+    from allen_bot import field_eval
+    pt = save(tmp_path, "one", 7); npz = str(tmp_path / "one.npz"); S.export(pt, npz)
+    class Old:
+        obs_version = 1
+        def act(self, o): return np.zeros(5, np.float32)
+    real = field_eval._make; monkeypatch.setattr(field_eval, "_make", lambda spec, *a: Old() if spec == "old" else real(spec, *a))
+    with pytest.raises(SystemExit, match="another version"): Q.Table({"net": ("net", npz, False), "old": ("bot", "old")}, 1)._bot("old", 1)
