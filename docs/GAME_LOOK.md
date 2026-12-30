@@ -93,6 +93,10 @@ runs once the page says GO, and the next one only comes after the score screen.
 page sends `pause` and `resume`, and the server stops the simulation in between. Restart and Quit match are there too, and
 R restarts a match you play in.
 
+**Fast forward**: the button beside Pause, during play. The first press runs the rest of the round 2x as fast, the second 4x, the
+third plays it out at once and goes to the scores; the next round starts at normal speed. The page sends `speed` and `skip`. In a
+skipped round whoever still plays stands still, and every frame still counts for the awards. Practising alone has no such button.
+
 **Starting quickly**: while the menu is up, the page asks `/api/prepare` for the first map and draws it out of sight
 behind the menu, so its textures and shaders are ready, and the server loads the chosen bots in the background.
 

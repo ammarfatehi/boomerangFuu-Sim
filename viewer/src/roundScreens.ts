@@ -83,6 +83,10 @@ export class RoundScreens {
   other: () => [key: string, act: () => void][] = () => [];
   private pauseEl = make('rs-screen rs-pause hidden', this.root);
   private pauseBtn = document.createElement('button');
+  /** Told when the rest of the round is to go faster: 2 or 4 times, or Infinity to skip to its end; 1 when it is over. */
+  onSpeed: (x: number) => void = () => {};
+  speed = 1;
+  private fastBtn = document.createElement('button');
   private heldAt = 0;
   private lost = 0; // time spent paused
   private timers = new Set<{ fn: () => void; due: number; id: number }>();
@@ -115,7 +119,10 @@ export class RoundScreens {
     this.pauseBtn.title = 'Pause (Esc)';
     this.pauseBtn.setAttribute('aria-label', 'Pause');
     this.pauseBtn.addEventListener('click', () => this.toggle());
-    this.root.append(this.pauseBtn);
+    this.fastBtn.className = 'rs-hold rs-fast hidden';
+    this.fastBtn.addEventListener('click', () => this.setSpeed(this.speed === 1 ? 2 : this.speed === 2 ? 4 : Infinity));
+    this.labelSpeed();
+    this.root.append(this.pauseBtn, this.fastBtn);
     new ResizeObserver(() => this.fit()).observe(this.root);
     this.board.addEventListener('click', () => this.press());
     this.end.addEventListener('click', () => void (this.pressed || this.press())); // the match only starts over by its button
@@ -200,6 +207,22 @@ export class RoundScreens {
   toggle(): void {
     if (this.held) this.hold(false);
     else if (this.canHold) this.hold(true);
+  }
+
+  private setSpeed(x: number): void {
+    if (x === this.speed) return;
+    this.speed = x;
+    this.labelSpeed();
+    this.onSpeed(x);
+  }
+
+  /** The button says how fast it goes, and its hint what the next press does. */
+  private labelSpeed(): void {
+    const [face, hint] = this.speed === 1 ? ['', 'Fast forward: 2x'] : this.speed === 2 ? ['2x', 'Fast forward: 4x'] : this.speed === 4 ? ['4x', 'Skip to the scores'] : ['…', 'Skipping to the scores'];
+    this.fastBtn.textContent = face;
+    this.fastBtn.title = hint;
+    this.fastBtn.setAttribute('aria-label', hint);
+    this.fastBtn.disabled = this.speed === Infinity;
   }
 
   /** UIManager.Pause and Unpause. */
@@ -298,6 +321,7 @@ export class RoundScreens {
   }
 
   private clear(): void {
+    this.setSpeed(1);
     this.hurry = false;
     this.pressed = null;
     this.timeScale = 1;
@@ -457,6 +481,7 @@ export class RoundScreens {
     if (this.phase === 'intro' && f.tick > 0) this.play(++this.token); // the server would not wait any longer
     if (this.phase !== 'playing') return;
     this.last = f;
+    if (this.speed === Infinity) return void this.stats.tick(f);
     const alive = this.players(f).filter((p) => p.alive);
     for (const ev of f.events) {
       if (ev.type !== 'powerup_pickup' || !alive.some((p) => p.id === ev.killer_id)) continue;
@@ -490,6 +515,7 @@ export class RoundScreens {
   /** Once per drawn picture, before it is drawn. */
   update(dt: number): void {
     this.pauseBtn.classList.toggle('hidden', !this.canHold || this.held);
+    this.fastBtn.classList.toggle('hidden', this.phase !== 'playing' || !this.canHold || this.held || this.stats.n < 2); // practice has no end to get to
     if (this.phase === 'off') return;
     const now = this.now();
     if (this.slowFrom) this.timeScale = mix(1, 0.015, outSine(clamp((now - this.slowFrom) / 500)));
@@ -551,6 +577,7 @@ export class RoundScreens {
     if (this.held) await new Promise<void>((done) => this.freed.push(done)); // it was on its way when the game was paused
     if (this.phase === 'off') return false;
     return this.run('over', async (token) => {
+      this.setSpeed(1);
       this.stats.roundOver(e.winner);
       this.title.classList.add('hidden');
       this.happy = e.winner;

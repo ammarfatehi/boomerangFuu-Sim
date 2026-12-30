@@ -39,11 +39,12 @@ class Pace:
     """Waits for the next tick. Let the bots think before `next()` and read the player's input after it, so that the
     time they take is not added to every key press."""
 
-    def __init__(self) -> None:
+    def __init__(self, speed: float = 1) -> None:
         self.at = time.perf_counter()
+        self.speed = speed  # times as fast as the game
 
     async def next(self) -> None:
-        self.at += 1 / 60
+        self.at += 1 / 60 / self.speed
         left = self.at - time.perf_counter()
         if left > 0:
             await precise_sleep(left)

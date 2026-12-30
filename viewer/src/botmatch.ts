@@ -290,6 +290,12 @@ export class BotMatchController {
     this.send({ type: on ? 'pause' : 'resume' });
   }
 
+  /** The rest of the round goes this many times as fast; Infinity: on to the scores at once. */
+  speed(x: number): void {
+    if (x === Infinity) this.send({ type: 'skip' });
+    else if (x > 1) this.send({ type: 'speed', times: x });
+  }
+
   /** The same again, from the start. */
   restart(): void {
     if (this.running && this.kind === 'sim') this.start('sim');
@@ -412,7 +418,7 @@ export class BotMatchController {
         else this.host.toast(m.text, 8000);
         break;
       case 'frame':
-        this.humans.frame(m.frame, m.input_seq, m.pad_seq);
+        if (this.host.screens.speed < Infinity) this.humans.frame(m.frame, m.input_seq, m.pad_seq); // else a minute of rumble at once
         this.frame = m.frame;
         this.host.onFrame(m.frame);
         break;

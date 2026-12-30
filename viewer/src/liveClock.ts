@@ -16,27 +16,34 @@ export class LiveClock {
   private lags: number[] = [];
   private off: number | null = null;
   private delay = TICK;
+  private tick = TICK; // how long one lasts now
+
+  /** The match runs this many times as fast. */
+  set speed(x: number) {
+    this.tick = TICK / x;
+    this.reset();
+  }
 
   reset(): void {
     this.frames = [];
     this.lags = [];
     this.off = null;
-    this.delay = TICK;
+    this.delay = this.tick;
   }
 
   push(frame: FrameSnapshot, now = performance.now()): void {
     const last = this.frames[this.frames.length - 1];
     if (last && (frame.tick <= last.tick || frame.tick > last.tick + 60)) this.reset();
     this.frames.push(frame);
-    if (this.frames.length > 8) this.frames.shift();
-    const lag = now - frame.tick * TICK;
+    if (this.frames.length > (8 * TICK) / this.tick) this.frames.shift();
+    const lag = now - frame.tick * this.tick;
     this.lags.push(lag);
     if (this.lags.length > WINDOW) this.lags.shift();
     const sorted = [...this.lags].sort((a, b) => a - b);
     this.off = this.off === null ? lag : this.off + (sorted[0] - this.off) * 0.04;
     // one update to blend over, and as much again as most of them come late
     const late = Math.min(14, sorted[Math.floor(sorted.length * 0.85)] - sorted[0]);
-    this.delay += (TICK + late - this.delay) * 0.05;
+    this.delay += (this.tick + late - this.delay) * 0.05;
   }
 
   /** What to draw now. `own`: the players to show at the present, because somebody here steers them. */
@@ -44,8 +51,8 @@ export class LiveClock {
     const n = this.frames.length;
     if (!n || this.off === null) return null;
     const newest = this.frames[n - 1];
-    const present = (now - this.off) / TICK;
-    const then = present - this.delay / TICK;
+    const present = (now - this.off) / this.tick;
+    const then = present - this.delay / this.tick;
     let i = n - 1;
     while (i > 0 && this.frames[i - 1].tick >= then) i--;
     const b = this.frames[i];

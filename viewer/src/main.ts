@@ -161,6 +161,7 @@ class SpectatorApp {
           this.renderer.ingestFrame(frame);
         },
         onFrame: (frame) => {
+          if (this.screens.speed === Infinity) return this.screens.frame(frame); // only counted; the last one is shown
           this.clock.push(frame);
           this.renderer.ingestFrame(frame);
           this.ingestFeedEvents(frame);
@@ -190,6 +191,15 @@ class SpectatorApp {
       this.clock.reset(); // the time it stood still is no delay
       if (this.botMatch.frame) this.clock.push(this.botMatch.frame);
       this.botMatch.hold(on);
+    };
+    this.screens.onSpeed = (x) => {
+      this.renderer.speed = this.clock.speed = x < Infinity ? x : 1;
+      const f = this.botMatch.frame;
+      if (f) {
+        this.clock.push(f);
+        this.renderer.ingestFrame(f); // new after a skip: the end of the round
+      }
+      this.botMatch.speed(x);
     };
     this.screens.other = () => [['ui_quit_match', () => this.botMatch.quit()], ['ui_restart', () => this.botMatch.restart()]];
     this.bindEvents();
@@ -716,7 +726,7 @@ class SpectatorApp {
     const dt = Math.min(0.1, (now - this.lastRafTime) / 1000);
     this.lastRafTime = now;
 
-    this.renderer.stepVfx(this.screens.held ? 0 : dt * this.screens.timeScale);
+    this.renderer.stepVfx(this.screens.held ? 0 : dt * this.screens.timeScale * this.renderer.speed);
     const bm = this.botMatch;
     const bmOn = this.mode === 'botmatch' && bm.running && !bm.inMenu;
     this.perfEl?.classList.toggle('hidden', !this.perfVisible || !bmOn || !bm.humans.running);
@@ -765,7 +775,7 @@ class SpectatorApp {
         const from = performance.now();
         this.drawRound(bm.arena, () => {
           const f = this.clock.at(me.seats, now);
-          return f && me.predict(f);
+          return f && this.renderer.speed === 1 ? me.predict(f) : f;
         }, bm.frame, bm.frame.players.length, dt);
         if (me.running) {
           const to = performance.now();

@@ -237,6 +237,20 @@ async function run(port, w, h) {
     const gaps = await ev(`new Promise((r) => { const g = []; let l = performance.now(); const f = () => { const n = performance.now(); g.push(n - l); l = n; n - s < 3000 ? requestAnimationFrame(f) : r(g.sort((a, b) => a - b)); }, s = l; requestAnimationFrame(f); })`);
     await shot('match');
     const play = await stops('in the match');
+    // fast forward: 2x, 4x, then the scores and a new round at normal speed; the keys leave the button alone
+    for (const [face, times] of [['2x', 2], ['4x', 4]]) {
+      await click(q('.rs-fast'));
+      await key(' ');
+      await key('Enter');
+      const shows = await ev(`document.querySelector('.rs-fast').textContent`);
+      if (shows !== face) fail(`the fast forward button shows "${shows}" and not ${face}`);
+      const per = await ev(`(async () => { const [t, l] = [FRAME.tick, performance.now()]; await new Promise((r) => setTimeout(r, 500)); return ((FRAME.tick - t) * 1000) / 60 / (performance.now() - l); })()`);
+      if (per < times * 0.7 || per > times * 1.2) fail(`at ${face} the match runs ${per.toFixed(2)} times as fast`);
+    }
+    await click(q('.rs-fast'));
+    await until(`window.SENT.includes('next')`, 'the scores after a skip');
+    await until(`window.SENT.filter((x) => x === 'go').length === 2`, 'the round after a skip');
+    if (await ev(`document.querySelector('.rs-fast').textContent`)) fail('the new round does not start at normal speed');
     await key('Escape');
     await until(`!!${text('button', 'Quit')}`, 'the pause menu', 5);
     await click(text('button', 'Quit'));

@@ -90,6 +90,9 @@ class Page:
 
 
 class NoPace:
+    def __init__(self, speed: float = 1) -> None:
+        pass
+
     def __getattr__(self, name: str) -> Any:
         async def nothing(*a: Any, **k: Any) -> None:
             await asyncio.sleep(0)
@@ -127,6 +130,46 @@ def test_two_people_play_each_with_their_own_input(monkeypatch):
     assert last["match_over"] and last["match_winner"] == 1  # only the first one moves, and falls
     assert page.of("round_init")[0]["humans"] == [0, 1]
     assert page.of("frame")[0]["input_seq"] == {"0": 7, "1": 7}
+
+
+def test_the_rest_of_a_round_can_go_faster_or_be_skipped(monkeypatch):
+    paces: list[Any] = []
+
+    class Counted:
+        def __init__(self, speed: float = 1) -> None:
+            self.speed, self.ticks = speed, 0
+            paces.append(self)
+
+        async def next(self) -> None:
+            self.ticks += 1
+
+    class Hasty(Page):
+        polls = 0
+
+        async def wait_for(self, *types: str) -> dict[str, Any] | None:
+            if "go" in types:
+                self.polls = 0
+            return await super().wait_for(*types)
+
+        def poll(self) -> dict[str, Any] | None:
+            self.polls += 1
+            return {11: {"type": "speed", "times": 2}, 21: {"type": "speed", "times": 4}, 26: {"type": "speed", "times": 1e9},
+                    31: {"type": "skip"}}.get(self.polls)
+
+        def human_action(self, seat: int) -> list[float]:
+            assert self.polls < 31, "whoever still plays stands still in a skipped round"
+            return [0.0] * 5
+
+    page = Hasty(2)
+    monkeypatch.setattr(server, "Pace", Counted)
+    monkeypatch.setattr(server, "_server_pad", lambda: None)
+    monkeypatch.setattr(server, "_save_round", lambda env, meta: None)
+    asyncio.run(server._sim_match(server._parse_start(start("human", "bot:still", score_goal=5)), page.send, page))
+    assert len(page.of("round_end")) == 2
+    assert [(p.speed, p.ticks) for p in paces] == [(1, 10), (2, 10), (4, 10)] * 2  # each round starts at normal speed again
+    first = page.got[:page.got.index(page.of("round_end")[0])]
+    ticks = [m["frame"]["tick"] for m in first if m["type"] == "frame"]
+    assert len(ticks) > 100 and ticks == list(range(ticks[0], ticks[0] + len(ticks)))  # the awards need every frame
 
 
 def test_inputs_reach_the_seat_they_are_for():

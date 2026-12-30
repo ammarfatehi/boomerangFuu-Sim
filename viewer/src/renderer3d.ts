@@ -1509,6 +1509,8 @@ export class ArenaRenderer3D {
 
   /** While the game is paused the camera rests and stands back a little (UIMenuPause: 17.5 degrees for 16, in 0.15 s). */
   public still = false;
+  /** How many times as fast the match runs; the camera keeps up. */
+  public speed = 1;
   private standBack = 0;
 
   /** The round starts: the camera moves in from the whole map, as in the game. */
@@ -1551,7 +1553,7 @@ export class ArenaRenderer3D {
         this.camera.updateProjectionMatrix();
         this.fitCamera(arena, width, height); // no fighters: frame the whole arena
       } else {
-        this.gameCam.update(arena, frame, opts.activePlayers ?? frame.players.length, this.camera, this.still ? 0 : camDt);
+        this.gameCam.update(arena, frame, opts.activePlayers ?? frame.players.length, this.camera, this.still ? 0 : camDt * this.speed);
         const back = Math.min(1, Math.max(0, this.standBack + (this.still ? camDt : -camDt) / 0.15));
         if (back !== this.standBack || this.camera.zoom !== 1) {
           this.standBack = back;

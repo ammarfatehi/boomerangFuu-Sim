@@ -8,7 +8,8 @@ Endpoints (wired up in scripts/playtest_server.py):
                             score_goal, backend:"sim"|"live", powerups}. Server sends round_init / frame / round_end
                             / match_end. In the sim the server waits for {"type":"go"} (after READY/GO) and
                             {"type":"next"} (after the scoreboard), and stops between {"type":"pause"} and "resume",
-                            so the viewer can play the real game's between-round sequence. In the real game the game does that itself.
+                            so the viewer can play the real game's between-round sequence. {"type":"speed","times":2|4} runs
+                            the rest of the round faster, {"type":"skip"} plays it out at once. In the real game the game does that itself.
                             Players can be "human": the page sends {"type":"input", seat, seq, action} for each, and each frame
                             echoes the newest input_seq of every such seat (and pad_seq, for a controller read here on the server, see native_gamepad.py)
                             that went into it. A human alone gets practice rounds without a score.
@@ -479,7 +480,9 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
             elim: list[int] = []
             winner: int | None = None
             match_decided = False
-            pace = Pace()
+            speed = 1  # how fast the rest of this round goes
+            skip = False  # as fast as it can be worked out, with whoever still plays standing still
+            pace = Pace(speed)
             ticks = 0
             while env.agents and (alone or ticks < 60 * 90):
                 ctl = inbox.poll()
@@ -490,8 +493,13 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                     if ctl is None or ctl.get("type") != "resume":
                         return ctl
                     inbox.sticky = {}  # what was pressed in the pause menu is not for the fighter
-                    pace = Pace()
+                    pace = Pace(speed)
                     continue
+                if ctl is not None and ctl.get("type") == "speed" and ctl.get("times") in (2, 4):
+                    speed = ctl["times"]
+                    pace = Pace(speed)
+                if ctl is not None and ctl.get("type") == "skip" and not alone:  # practice only ends when the player does
+                    skip = True
                 if ctl is None and inbox.q.empty() and inbox._task.done():
                     return None
                 need = any(a is not None and wants_map_state(a) for a in agents)
@@ -512,10 +520,13 @@ async def _sim_match(cfg: dict[str, Any], send: Any, inbox: _Inbox) -> dict[str,
                     if map_state is not None and wants_map_state(a):
                         a.observe_map(map_state)
                     actions[aid] = _clean_action(a.act(np.asarray(o, dtype=np.float32)))
-                await pace.next()
+                if skip:
+                    await asyncio.sleep(0)  # still hear the page, and let other matches go on
+                else:
+                    await pace.next()
                 for s, a in enumerate(agents):
                     if a is None and f"player_{s}" in env.agents:
-                        actions[f"player_{s}"] = np.asarray(inbox.human_action(s), dtype=np.float32)
+                        actions[f"player_{s}"] = np.asarray([0.0] * 5 if skip else inbox.human_action(s), dtype=np.float32)
                 applied = inbox.applied() if humans else {}
                 obs, _, terms, truncs, infos = env.step(actions)
                 ticks += 1
