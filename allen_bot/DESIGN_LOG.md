@@ -5108,6 +5108,18 @@ Marks before: Ammar over practice 2 or more = not reached, 1.3 or less = reached
 **Next, two readings to tell apart (`noise.py`):** any small change upsets a fine balance, or training pushes against it. Copies of PC_s55 with PL's own change on every weight but its sign drawn at random, scaled to the same distance (.07 to .09 on Ammar; at full size .18 to .25). Against Ammar, 288 rounds each, new seed, with PC_s55, PL_1, PL_2 on the same rounds.
 **Marks, before the rounds:** mean slash deaths of the four random copies 11 or more = any small change upsets it (then PC_s55's 4.6 was a lucky peak, and the thing to do is to make the guard sturdy, not to hold on to it); 8 or less = training pushes against it; between = open.
 
+**Result (13:06): training pushes against it.** 288 rounds each against Ammar, seed 9700000:
+| | won | lost to his slash |
+|---|---|---|
+| PC_s55 | 86.5 | 4.9 |
+| random copies, scaled to .6 (four) | 88.2 | 7.3 (5.2, 8.7, 8.3, 6.9) |
+| random copies, full size (four) | 85.2 | 9.9 (6.6, 12.2, 14.2, 6.6) |
+| halfway from PC_s55 to PL_1, PL_2 | 84.0 | 9.9 (8.3, 11.5) |
+| PL_1, PL_2 | 77.8 | 17.0 (12.5, 21.5) |
+
+7.3 is under the mark of 8. The full-size copies play two to three times further from PC_s55 than PL and still lose less to the slash; and it grows on the way from PC_s55 to PL. PC_s55's 4.6 was no lucky draw of rounds: 4.9 on new ones. Limit: two PL nets, four copies; chance changes do cost something too (7.3 and 9.9 against 4.9).
+**Next:** which moves the training changed against Ammar that the random copies did not (`same53.py`, `s53_read.py`), then the proof: change only that.
+
 ## D250 (2026-12-30): three practice bots that kill with the recalled disc, for the map's empty boxes (row 145)
 **Why:** the map drawn again (D246) has nothing, or only the aimbot (10%), where the recalled disc kills up close or with few dashes. Allen: "yeah" (to: train those three).
 **Pay:** a kill .1; + .9 if it was made with the bot's disc on its way back and from the right distance, both judged at the kill, so nothing has to be remembered: up close = all of it within 3.5 units, falling to nothing at 6; from afar = all of it from 5.5 on, nothing under 3.5. Few dashes: every dash costs .15 at once (D246). Death -.15 as before.
