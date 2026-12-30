@@ -69,6 +69,8 @@ def test_the_league_ends_a_round_as_the_tournament_does(monkeypatch):
 def test_the_league_plays_both_seats(monkeypatch):
     """D236: the game moves player 1 before player 2, so a score from one seat is not the score of the tournament. Half of a duel's matches are played as player 2, and a bot scores the same whichever of the two is called the tested one."""
     from allen_bot import env, preflight
+    from bfu_sim._sim_core import VecSimCore
+    if not hasattr(VecSimCore, "set_spawn_alts"): pytest.skip("an older simulator")
     seen, real = [], env.AllenVecEnv
     monkeypatch.setattr(env, "AllenVecEnv", lambda **k: seen.append(real(**k)) or (_ for _ in ()).throw(StopIteration))
     monkeypatch.setattr("torch.load", lambda *a, **k: {}); [monkeypatch.setattr(f"allen_bot.policy.{f}", lambda sd: False) for f in dir(__import__("allen_bot.policy").policy) if f.startswith("ckpt_has_") and f != "ckpt_has_path"]

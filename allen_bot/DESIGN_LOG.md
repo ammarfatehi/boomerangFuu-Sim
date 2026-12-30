@@ -4572,3 +4572,22 @@ One seed each, so 2 and 3 are read as signs, not as proof. HA_3 and HA_4 moved b
 - **no use:** at or below the better of the two;
 - between: nothing decided; then a second seed of the better control, not more ALR.
 One seed for each control and two for ALR, so even "helps" asks for a second seed of the control before the recipe changes. The recipe itself changes only if Allen says so.
+
+## D236 (2026-12-29): whole-round scores came from one seat only (found while judging D232)
+**Bug, mine:** `preflight._duel`, under every "whole rounds" score, style measure and join of the league since D213, always made the tested net the game's player 1. The game moves player 1 before player 2 (D146), so the two seats are not alike. D146 repaired training and the gate; this tool was missed.
+**How it showed:** SK_119 had 15% in whole rounds and about half in the style check, where the roles are swapped. Before the repair the same pair gave SK_119 18% as the tested one and 58% as the enemy.
+**Size** (tournament code, 288 rounds each, score with a draw as half, against PC_s55, as player 1 / player 2): SA_116 40/52, SA_117 75/84, SA_118 81/85, SA_119 86/95, SK_116 30/33, SK_117 42/39, SK_118 78/92, SK_119 17/49. Seven of eight are better as player 2, by 10 points on average. In the exam (50 nets) player 2 is ahead by 4.2 against Ammar and 1.8 against Self-play A, behind by 2.5 against Chiraag.
+**Repair:** `_duel(flip=.5)`: half of the matches as player 2. Tools that copy a saved moment into another match keep `flip=0`. Test: `test_the_league_plays_both_seats`. Measured after it, 240 rounds each: SK_119 32.9 + 69.2 = 102.1, SA_118 81.2 + 21.2 = 102.5, PC_s55 against itself 49.0 (should be 100, 100, 50; one sigma about 4, 4 and 3).
+**Not touched by it:** the exam (both seats), the gate, training (`seat_flip` .5 in all 133 recorded runs). So the recipe K2, the choice of PC_s55 and the exam numbers of D222 to D231 stand.
+**Touched:** who joined the league (D217 to D221), the whole-round columns of D226 to D231, the count "17 of 40 beaten" for PC_s55 (D234), styles measured with the net as player 1. The old files lie in `bfu-round3/out/oneseat/`. Rescored by `bfu-res/rescore.sh` and `allcmp2.sh`, which use the tournament code (quickexam) for every enemy that is a net.
+**Lesson:** when two tools disagree about the same pair, swap the roles first; the two scores must add up to 100.
+
+## D232, result (2026-12-29): a lasting odd reward keeps a bot odd and makes it weaker
+Against PC_s55, both seats, 288 rounds, draw = half; pay fading to 0 (SA) and stopping at .3 (SK):
+| | 116 | 117 | 118 | 119 |
+|---|---|---|---|---|
+| SA | 46 | 80 | 83 | 91 |
+| SK | 32 | 41 | 85 | 33 |
+| own style kept (bar 1) | yes | yes | no | yes |
+Bar 1: profile distance SK to SA 6.9, 8.0, 6.8, 23.0; slashes and dashes at 20M nearer to the own 10M in 116, 117 and 119, not in 118. Bar 2 (45%): only 118. **Both: 0 of 4, so it is not taken for new meta bots.** Style without strength in 3 of 4: as agreed, the younger snapshots (D231) are the cheaper way to other styles. SK_119 is the first bot of ours that recalls a lot (9.7 a minute, the others 0.0), and weak with it.
+One run each; the style numbers were taken from one seat, the strength from both.
