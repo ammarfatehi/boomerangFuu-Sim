@@ -1073,7 +1073,7 @@ class AllenVecEnv:
         phi = potential if tick is None else tick.potential
         phi0 = np.where(alive_start.reshape(-1), phi(obs_start, np.repeat(wh, L, 0), self.cfg), 0.0)
         phi1 = np.where(alive_end.reshape(-1), phi(end_obs.reshape(-1, self.raw_obs_dim), np.repeat(wh, L, 0), self.cfg), 0.0)
-        _hold = (died & ~ended[:, None]).reshape(-1)  # D68: dying must not cash in a negative potential
+        _hold = (died if self.true_critic else died & ~ended[:, None]).reshape(-1)  # D68: dying must not cash in a negative potential (D243: nor when it ends the round)
         idle_r = np.zeros((N, L), dtype=np.float32)
         if self.nav is not None:
             end_flat = end_obs.reshape(-1, self.raw_obs_dim)

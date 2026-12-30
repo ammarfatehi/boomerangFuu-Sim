@@ -252,7 +252,7 @@ class SnapshotPool:
                 self._few, self._few_left = self.rng.choice(n, size=self.active, replace=False, p=w / w.sum()), self.active_rounds
             self._few_left -= 1
             few = np.zeros(n)
-            few[self._few] = 1.0 if self.by_time else w[self._few]  # the weights already chose who plays
+            few[self._few] = 1.0  # the weights already chose who plays (D243: without by_time they counted twice). Nobody gets more than 1 / active
             w = few
         return int(self.rng.choice(n, p=self._per_round(w)))
 

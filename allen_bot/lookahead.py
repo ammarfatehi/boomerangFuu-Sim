@@ -55,6 +55,8 @@ def ints(kind: int, k0: int, w: int) -> np.ndarray:
 
 class Search:
     def __init__(self, env) -> None:
+        if env.seat_flip.any():
+            raise ValueError("the moves are tried out as the game's first player: no seat_flip")
         self.env, self.N = env, env.N
         self.sizes = [np.asarray(i["size"], np.float32) for i in env.arena_infos]
         self.bt = np.zeros((env.N, 6), np.int32)

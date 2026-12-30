@@ -924,6 +924,19 @@ def main() -> None:
     arch["scale"] = bool(args.input_scales)
     if args.foresee and not (args.lstm and args.active_players == 2 and args.learner_seats == 1):
         raise SystemExit("--foresee needs --lstm and duels")
+    if args.foresee:  # "I kill" is read off the pay (foresee.facts)
+        _pay, _own = {"win": RewardCfg.win, "kill": RewardCfg.kill, **dict(kv.split("=") for kv in args.reward)}, dict(kv.split("=") for kv in args.bias)
+        if float(_pay["win"]) + float(_pay["kill"]) + min(0.0, *(float(_own.get(k, 0)) for k in ("slash_kill", "disc_kill"))) < 0.5:
+            raise SystemExit("--foresee takes pay of .5 or more for a kill: with these --reward and --bias a kill pays less")
+    if args.menu:  # D243: these ran, crashed or taught wrong moves without a word: they read or press the stick and the three buttons, which a menu net does not have
+        for on, what in ((args.mid_press > 0, "--mid-press"), (args.route_bc > 0, "--route-bc"), (args.ent_buttons is not None, "--ent-buttons"), ((args.move_hold or 1) > 1, "--move-hold"),
+                         (args.eval_every_steps <= args.total, "the evaluations against Aimbot (give --eval-every-steps a number above --total)")):
+            if on:
+                raise SystemExit(f"--menu does not go with {what}")
+    if args.lstm and args.eval_every_steps <= args.total:
+        raise SystemExit("--lstm does not go with the evaluations against Aimbot (give --eval-every-steps a number above --total)")
+    if args.ent_buttons is not None and not args.ent > 0:
+        raise SystemExit("--ent-buttons is measured in units of --ent: that has to be above 0")
     if args.foresee_more and not (args.foresee and args.menu):
         raise SystemExit("--foresee-more needs --foresee and --menu")
     if args.lstm:
@@ -1157,6 +1170,13 @@ def main() -> None:
             if hasattr(env, "sync_pool"):
                 env.sync_pool()
         print(f"resume: continuing {out} from step {global_step} (update {update})", flush=True)
+        if (out / "metrics.jsonl").exists():  # what was played after the last resume point is played again: its lines would count twice
+            lines = (out / "metrics.jsonl").read_text().splitlines(keepends=True)
+            kept = [x for x in lines if x.endswith("\n") and json.loads(x).get("step", 0) <= global_step]
+            if len(kept) < len(lines):
+                with open(out / "metrics_lost.jsonl", "a") as f:
+                    f.writelines(x for x in lines if x not in set(kept))
+                (out / "metrics.jsonl").write_text("".join(kept))
 
     def _save_critic(cur_step: int) -> None:
         bundle = policy.critic_bundle(critic_opt=critic_opt, steps_trained=critic_steps_prior + cur_step)
@@ -1442,7 +1462,7 @@ def main() -> None:
                 "time": time.time() - t0,
                 **{f"loss/{k}": v for k, v in upd_stats.items()},
             }
-            if args.menu:  # D179: share of the decisions in which he could choose at all
+            if args.menu:  # D179: share of the decisions in which he stands still, by choice or because nothing else is open (it said "could choose at all" here: not that)
                 rec["menu/one"] = float((np.isin(roll["act"][..., 0], [16]) & roll["mask"]).sum() / max(roll["mask"].sum(), 1))
             rec.update({f"rewind/{k}": v for k, v in rated_stats.items()})
             if args.goals:  # D177: where he wants to go (share of the time), how often he changes his mind, and does he go there

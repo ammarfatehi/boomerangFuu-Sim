@@ -130,7 +130,7 @@ def trace(d: dict, owner: np.ndarray, enemy: np.ndarray, walls: ArenaWalls | lis
         sp = np.minimum(sp, lim)
         u = v / np.maximum(sp, 1e-9)[:, None]
         hit, dist, nx, ny, inter = _batch_circle_cast(walls, aid, p[:, 0], p[:, 1], u[:, 0], u[:, 1], sp * DT, DISC_CAST_R)
-        p += u * np.where(hit, np.maximum(dist - 1e-3, 0.0), sp * DT)[:, None]
+        p += u * np.where(hit, np.maximum(dist - 1e-3, 0.0) * DT, sp * DT)[:, None]  # Projectile.cs scales the way to the wall by the time step too: it all but stands still in that tick
         if hit.any():
             i = np.nonzero(hit)[0]
             w = np.where((inter[i] & (sp[i] > INTERACTIVE_DAMP_SPD))[:, None], v[i] * 0.8, v[i])

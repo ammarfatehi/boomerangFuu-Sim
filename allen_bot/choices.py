@@ -79,7 +79,12 @@ def check(lock: bool = False, aim: bool = False, goals: bool = False, net: str |
     O, D, B = map(np.concatenate, (O, D, B)); bad = []
     for k, name in enumerate(("walk", "stand", "dash", "slash", "throw", "charge", "recall")):
         m = KIND == k; n = O[:, m].sum()
-        if k == STAND or not n: continue
+        if k == STAND: continue
+        if not n:  # D243: this passed without a word
+            asked = bool((inputs or {}).get("no_slash")) and name == "slash"
+            say(f"{'ok  ' if asked else 'FAIL'} {name:7} never offered" + (" (--no-slash)" if asked else ""))
+            if not asked: bad.append(f"'{name}' was never offered")
+            continue
         dead, dbl = D[:, m].sum() / n, B[:, m].sum() / n; few = O[:, m].any(1).sum() < MIN; twin = dbl > MAX and not few and name in AIMED; wrong = twin or dead > MAX and not few
         say(f"{'FAIL' if wrong else 'few ' if few else 'ok  '} {name:7} offered in {O[:, m].any(1).mean():4.0%} of moments; of those choices {dead:4.0%} dead, {dbl:4.0%} the same as another direction")
         if twin: bad.append(f"{dbl:.0%} of the offered '{name}' directions do the same as another")

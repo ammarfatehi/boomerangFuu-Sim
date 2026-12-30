@@ -258,7 +258,7 @@ fn closest(ar: &Arena, d: &Disc, own: &[V2; T], foe: &[V2; T], dash: bool, recal
         let sp = hyp(v);
         let u = [v[0] / sp.max(1e-9), v[1] / sp.max(1e-9)];
         let hit = ar.short(p, u, sp * DT);
-        let step = hit.as_ref().map_or(sp * DT, |h| (h.t - 1e-3).max(0.0));
+        let step = hit.as_ref().map_or(sp * DT, |h| (h.t - 1e-3).max(0.0) * DT);
         p = [p[0] + u[0] * step, p[1] + u[1] * step];
         if let Some(h) = hit {
             let q = if h.inter && sp > INTER_SPD { 0.8 } else { 1.0 };

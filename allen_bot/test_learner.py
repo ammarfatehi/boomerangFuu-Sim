@@ -1,6 +1,7 @@
 """D243: the learner itself: train_ppo.main() on the CPU with one worker as a thread. What it takes for the chance of a move is what the worker drew it with, also with --overlap and
 after a restart; the evaluation; and flags that do not go together."""
 import importlib
+import json
 import multiprocessing as mp
 import sys
 import threading
@@ -40,19 +41,22 @@ def trainer(monkeypatch):
     def listen(lg): a = draw(lg); drawn.append(([x.clone() for x in lg], a.copy())); return a
 
     def see(policy, ao, co, obs, act, logp, *a, **k):
-        got.append((act.clone(), logp.clone())); out = update(policy, ao, co, obs, act, logp, *a, **k)
+        got.append((act.clone(), logp.clone())); out = update(policy, ao, co, obs, act, logp, *a, **k); see.kl.append(abs(out["approx_kl"]))
         if see.stop and len(got) >= see.stop: raise Stop
         return out
+    see.kl = []
 
     for o, k, v in ((PE, "ParallelAllenEnv", One), (PE, "mp", type("M", (), {"get_context": staticmethod(lambda _: Thread)})), (lstm.Core, "__init__", loud), (PO, "draw", listen), (TP, "ppo_update", see)):
         monkeypatch.setattr(o, k, v)
 
-    def run(folder, updates, extra="", stop=None, again=False):
+    def run(folder, updates, extra="", stop=None, again=False, plain=False):
         see.stop = stop and len(got) + stop
         argv = launch("K2", str(folder), N, 214, ["--save-play", "none", "--device", "cpu", *RECIPE.split(), *extra.split()], 2, updates * T * N)
         i, j = argv.index("--pool-ckpts"), argv.index("--pool-weights")
         argv = argv[:i] + ["--pool-ckpts", "mickbot", "juker", "aimbot:1.0", "--pool-weights", "1", "1", "1"] + argv[j + 8:]
         argv[argv.index("--lstm-context") + 1] = "48"
+        if plain:  # five buttons, no memory
+            for f, n in (("--menu", 0), ("--rel-inputs", 0), ("--stick-lock", 0), ("--two-step", 0), ("--hold", 0), ("--lstm", 1), ("--lstm-context", 1), ("--foresee", 1)): i = argv.index(f); del argv[i:i + 1 + n]
         if again: argv.remove("--no-resume")
         monkeypatch.setattr(sys, "argv", ["train_ppo", *argv])
         try: TP.main()
@@ -76,11 +80,25 @@ def test_it_learns_from_what_was_played(trainer, tmp_path, overlap):
     run(tmp_path, 9, overlap + " --resume-every-steps 192", stop=4, again=True); assert len(got) == 4 and gaps(drawn, got) < 1e-4
     drawn.clear(); got.clear(); run(tmp_path, 9, overlap + " --resume-every-steps 192", stop=2, again=True)
     assert len(got) == 2 and gaps(drawn, got) < 1e-4  # after a restart too, from the first rollout on
+    steps = [json.loads(x)["step"] for x in open(tmp_path / "metrics.jsonl")]; assert steps == sorted(set(steps)), steps  # and no update stands in the log twice
+
+
+@pytest.mark.parametrize("extra", ("", "--overlap"))
+def test_a_net_that_stays_as_it_is_has_not_moved(trainer, tmp_path, extra):
+    """Learning rate 0: the KL that steers the learning rate and ends an update early is 0, whatever temperature the moves were drawn at."""
+    run, *_, TP, _m = trainer; run(tmp_path, 8, extra + " --lr 0 --lr-min 0 --lr-max 0"); assert len(TP.ppo_update.kl) == 8 and max(TP.ppo_update.kl) < 1e-6
 
 
 def test_an_evaluation_it_does_well_in(trainer, tmp_path):
     run, drawn, got, TP, mp_ = trainer; mp_.setattr(TP, "evaluate_vs", lambda *a, **k: {"episodes": 1, "win_per_seat": .4, "kills_per_seat": 0.})
-    run(tmp_path, 4, "--eval-every-steps 96"); assert len(got) == 4
+    run(tmp_path, 4, "--eval-every-steps 96", plain=True); assert len(got) == 4
+
+
+@pytest.mark.parametrize("flags, why", (("--eval-every-steps 96", "evaluations"), ("--ent-buttons .1", "--ent-buttons"), ("--route-bc .1", "--route-bc")))
+def test_what_a_menu_net_cannot_do_is_refused(trainer, tmp_path, flags, why):
+    run, _, got, *_ = trainer
+    with pytest.raises(SystemExit, match=why): run(tmp_path, 2, flags)
+    assert not got
 
 
 def test_a_slowed_enemy_does_not_go_with_starts_midway(trainer, tmp_path):

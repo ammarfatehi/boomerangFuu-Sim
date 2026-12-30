@@ -40,6 +40,7 @@ USE_AT, USE_MIN = 1_000_000, 0.003  # share of movement choices that change when
 LOCK_MAX = 0.75  # D195: decisions in which the stick does nothing because of his own dash or slash. Good nets .45 to .62 at 1M, the ones with the wrong walking pay .80 to .89
 DROP_WARN, DROP_STOP, DROP_FROM = 0.04, 0.05, 5  # win rate below the run's best 1M; stop only from this many M on
 OLD_INPUTS = {"--path-feats", "--grid-feats", "--oob-feats"}  # in every net since D58, proven long ago
+PUT_RIGHT = ("--true-inputs", "--rel-inputs", "--ready-inputs", "--fight-inputs", "--kill-input", "--seat-input", "--shield-input", "--dash-clock", "--map-truth")  # no group of their own that could be blanked: they put numbers right that are there anyway, or were judged in a test of their own
 GROUPS = {"--recall-feats": "button", "--dash-ahead": "dashes"}  # new-input flag -> the group that has to be used (see input_use)
 
 # What each opponent is in the pool for: (what is measured, at least this much). A new scripted one has to be added here.
@@ -215,6 +216,22 @@ def fixed_weights(a: dict) -> list[float] | None:
     return [0.0 if c == "self" else q for c, q in zip(pool, w)] if w and len(w) == len(pool) and any(c != "self" for c in pool) else w
 
 
+def filled(recs: list[dict], last: dict) -> bool:
+    """In a large pool most opponents have had no round in a given window (None): they keep the number they had last, or there would never be a win rate over the pool (D243: a league run was
+    never compared with its own best, and nothing said so). last: what is known so far, kept between calls. -> was one filled in?"""
+    any_ = False
+    for r in recs:
+        w = r.get("opp/win")
+        if w:
+            for i, v in enumerate(w):
+                if v is not None and v == v:
+                    last[i] = v
+                elif i in last:
+                    any_ = True
+            r["opp/win"] = [last.get(i) for i in range(len(w))]
+    return any_
+
+
 def by_million(recs: list[dict], weights: list[float] | None) -> list[tuple[int, float]]:
     """(end of the window in M, mean win rate) for every finished 1M window."""
     W: dict[int, list[float]] = {}
@@ -252,7 +269,7 @@ def parse_train(args: list[str]) -> dict:
         return args[i:j]
     return dict(pool=many("--pool-ckpts"), weights=[float(x) for x in many("--pool-weights")], init=(many("--init") or [None])[0],
                 teach=[x.rsplit("@", 1)[0] for x in many("--teach")],
-                inputs=sorted({a for a in args if re.fullmatch(r"--[a-z-]+-feats", a)} - OLD_INPUTS))
+                inputs=sorted({a for a in args if re.fullmatch(r"--[a-z-]+-(feats|inputs?|clocks?|truth|ahead)", a)} - OLD_INPUTS - set(PUT_RIGHT)))
 
 
 def gate_key(net: str, arenas: str) -> str:
@@ -260,16 +277,18 @@ def gate_key(net: str, arenas: str) -> str:
     h = hashlib.md5(arenas.encode())
     files = [f for f in sorted(HERE.glob("*.py")) if not f.name.startswith("test_") and f.name not in ("preflight.py", "train_ppo.py")]
     files += [f for x in ("so", "pyd") for f in sorted((HERE.parent / "bfu_sim").glob(f"_sim_core*.{x}"))] + sorted((HERE.parent / "tournament").glob("*.py")) + [Path(net)]
-    files += sorted((HERE.parent / "data").glob("**/*.json"))
-    h.update(repr([(k, os.environ.get(k)) for k in ("ALLEN_SD", "ALLEN_BIAS_DIR")]).encode())
+    files += sorted((HERE.parent / "data").glob("**/*.json")) + sorted((HERE.parent / "bfu_sim").glob("*.py")) + sorted((HERE.parent / "training").glob("*.py")) + sorted(HERE.glob("*.npz"))
+    h.update(repr(sorted((k, v) for k, v in os.environ.items() if k.startswith("ALLEN_") and k not in NOT_THE_GAME)).encode())
     for f in files:
         h.update(f.name.encode()); h.update(f.read_bytes())
     return h.hexdigest()
 
 
+NOT_THE_GAME = {"ALLEN_ARENAS", "ALLEN_CACHE", "ALLEN_FIELD", "ALLEN_CLIP_REWARD", "ALLEN_SPEEDUPS_FILE", "ALLEN_WORKER_THREADS", "ALLEN_ENVS_SCALE", "ALLEN_PFSP_EXP"}  # they say where files are, who plays or what is paid; ARENAS is in the key already
 SWITCHES = {"--true-inputs": "true_inputs", "--ready-inputs": "ready_inputs", "--kill-input": "kill_input", "--fight-inputs": "fight_inputs", "--seat-input": "seat_input", "--dash-clock": "dash_clock",
             "--map-truth": "map_truth", "--shield-input": "shield_input", "--stick-lock": "lock", "--no-slash": "no_slash", "--hold": "keep"}  # those that need no weights of their own
-SHAPES = {"--menu": "menu", "--rel-inputs": "rel", "--aim-lock": "aim", "--two-step": "two_step", "--dash-ahead": "dash", "--goals": "goals", "--throw-toggle": "toggle", "--trunk-norm": "norm", "--own-router": "router"}
+SHAPES = {"--menu": "menu", "--rel-inputs": "rel", "--aim-lock": "aim", "--two-step": "two_step", "--dash-ahead": "dash", "--goals": "goals", "--throw-toggle": "toggle", "--trunk-norm": "norm", "--own-router": "router", "--opp-label": "label", "--input-scales": "scale"}
+NUMBERS = {"--lstm": "lstm", "--attn": "attn", "--router-lstm": "router_lstm"}
 
 
 def dressed(sd: dict, args: list[str]) -> tuple[dict, list[str]]:
@@ -281,8 +300,11 @@ def dressed(sd: dict, args: list[str]) -> tuple[dict, list[str]]:
     out = {k: v for k, v in sd.items() if k not in {f"actor_enc.{b}" for b in SWITCHES.values()}}
     out |= {f"actor_enc.{b}": torch.tensor(1.0) for f, b in SWITCHES.items() if f in args}
     odd = [f for f, k in SHAPES.items() if bool(a[k]) != (f in args)]
-    n = lambda f: int(args[args.index(f) + 1]) if f in args and args.index(f) + 1 < len(args) and args[args.index(f) + 1].isdigit() else 0
-    return out, odd + ["--lstm"] * (bool(a["lstm"]) != bool(n("--lstm")))
+    n = lambda f, k=1: int(args[args.index(f) + k]) if f in args and args.index(f) + k < len(args) and args[args.index(f) + k].isdigit() else 0
+    odd += [f for f, k in NUMBERS.items() if int(a[k]) != n(f)] + ["--seer"] * (bool(a["seer"]) != ("--seer" in args))
+    if "--arch" in args and [n("--arch", k) for k in (1, 2, 3, 4)] != [a[k] for k in ("hidden", "emb", "self_w", "depth")]:
+        odd.append("--arch")
+    return out, odd + [f for f in ("--memory", "--no-history") if f in args] + ["--move-hold"] * (n("--move-hold") > 1)
 
 
 def run_gate(net: str, opp: str, procs: int, episodes: int, log: Path) -> tuple[bool, str]:
@@ -357,7 +379,7 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
     if "--menu" in train_args:
         from allen_bot.choices import check
         bad += check("--stick-lock" in train_args, "--aim-lock" in train_args, "--goals" in train_args, say=say,
-                     inputs={SWITCHES[f]: True for f in ("--dash-clock", "--map-truth", "--seat-input") if f in train_args})
+                     inputs={SWITCHES[f]: True for f in ("--dash-clock", "--map-truth", "--seat-input", "--no-slash") if f in train_args})
     for b in bad:
         say("FAIL " + b)
     say("PREFLIGHT " + ("FAIL" if bad else "PASS"))
@@ -386,10 +408,35 @@ def _stop(pid: int) -> None:
         time.sleep(3)
 
 
+def began(pid: int) -> float:
+    """When the trainer was started: what is older in its folder is from another run. (The watcher itself may come much later.)"""
+    x = subprocess.run(["ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()  # [[days-]hours:]minutes:seconds
+    if not x:
+        return time.time()
+    d, _, r = x.rpartition("-")
+    s = 0
+    for k in r.split(":"):
+        s = 60 * s + int(k)
+    return time.time() - s - 86400 * int(d or 0)
+
+
+def missed(a: dict | None, recs: list, used: bool, windows: int, ck_seen: bool) -> list[str]:
+    """The checks of a run that never took place, and why. Silence is not a pass (D243)."""
+    if a is None or not recs:
+        return ["anything: no args.json or metrics.jsonl of this run was seen"]
+    top, out = recs[-1]["step"], []
+    if top > USE_AT + 50_000 and not used:
+        out.append("the inputs in use and the lock at 1M: " + ("the watcher came too late" if ck_seen else "there was no ckpt_1M.pt (--save-every-steps 1000000)"))
+    if top > 2.1e6 and windows < 2:
+        n = recs[-1].get("opp/win") or []
+        out.append(f"the win rate against its own best: fewer than two windows of 1M have one ({sum(v is None for v in n)} of {len(n)} opponents never had a number)")
+    return out
+
+
 def watch(out: Path, pid: int, mode: str, every: float) -> int:
-    t0, a = time.time() - 5, None
+    t0, a = began(pid) - 5, None
     ours = lambda f: f.exists() and f.stat().st_mtime > t0  # not left over from an earlier run in the same folder
-    log, recs, pos, used, done_m, tail = out / "preflight.txt", [], 0, False, 0, ""
+    log, recs, pos, used, done_m, tail, last, late = out / "preflight.txt", [], 0, False, 0, "", {}, False
     say = lambda s: open(log, "a").write(s + "\n")
 
     def act(why: str) -> bool:
@@ -410,8 +457,9 @@ def watch(out: Path, pid: int, mode: str, every: float) -> int:
                 h.seek(pos); tail += h.read(); pos = h.tell()
             *lines, tail = tail.split("\n")  # the last piece may be half written
             new = [json.loads(x) for x in lines if x.strip()]
+            late |= filled(new, last)
             recs += new
-            nan = next((k for r in new for k, v in r.items() if k.startswith("loss/") and isinstance(v, float) and not math.isfinite(v)), None)
+            nan = next((k for r in new for k, v in r.items() if k.startswith("loss/") and any(isinstance(x, float) and not math.isfinite(x) for x in (v if isinstance(v, list) else [v]))), None)
             if nan and act(f"{nan} is not a number"):
                 return 1
             ck = out / f"ckpt_{USE_AT // 1_000_000}M.pt"
@@ -440,11 +488,15 @@ def watch(out: Path, pid: int, mode: str, every: float) -> int:
                 v, t = drop_verdict(win[:i + 1])
                 if v == "warn":
                     say("WARN " + t)
+                elif v == "stop" and late:  # some of the numbers are old ones: good enough to say so, not to end a run
+                    say("WARN (would stop, but not every opponent has played lately) " + t)
                 elif v == "stop" and act(t):
                     return 1
             done_m = len(win)
         if not live:
             say(f"watch: trainer ended, {len(recs)} updates seen")
+            for t in missed(a, recs, used, done_m, ck_seen=(out / f"ckpt_{USE_AT // 1_000_000}M.pt").exists()):
+                say("NOT CHECKED " + t)
             return 0
         time.sleep(every)
 
@@ -454,6 +506,7 @@ def backtest(runs: list[str]) -> int:
     for f in [Path(r) / "metrics.jsonl" for r in runs] if runs else sorted(Path("runs/xs").glob("*/metrics.jsonl")):
         try:
             recs, a = [json.loads(x) for x in open(f)], json.loads((f.parent / "args.json").read_text())
+            filled(recs, {})
         except (OSError, ValueError):
             continue
         if not recs or recs[-1]["step"] < 8e6:

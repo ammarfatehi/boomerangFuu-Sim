@@ -36,12 +36,13 @@ def facts(obs: np.ndarray, priv: np.ndarray, rew: np.ndarray, died: np.ndarray, 
     wh = priv[..., _ARENA:_ARENA + 2] * 50.0
     me = obs[..., 0:2] * wh * 0.5
     he = me + obs[..., OPP_SLICE_START:OPP_SLICE_START + 2] * wh
+    lost = (np.abs(obs[..., 0:2]) >= 1.4999).any(-1)  # far outside: my own place stops there (V2 clips it), and his is told from mine
     d = obs[..., DISC_SLICE_START:DISC_SLICE_START + 4 * DISC_FEAT_DIM].reshape(T, B, 4, DISC_FEAT_DIM)
-    his = (d[..., 6] > 0.5) & (d[..., 7] < 0.5)
+    his = (d[..., 6] > 0.5) & (d[..., 7] < 0.5) & ~lost[..., None]
     k = his.argmax(-1)
     disc = me + np.take_along_axis(d, k[..., None, None], 2)[..., 0, :2] * wh
     return np.concatenate([he, disc, np.stack([his.any(-1), priv[..., _DASH_CD], priv[..., _SLASH_CD], priv[..., _THROWS], died, rew >= 0.5,
-                                               mask, fresh, obs[..., OPP_SLICE_START + 4] > 0.5], -1)], -1).astype(np.float32)
+                                               mask, fresh, (obs[..., OPP_SLICE_START + 4] > 0.5) & ~lost], -1)], -1).astype(np.float32)
 
 
 def more_facts(f: np.ndarray, obs: np.ndarray, move: np.ndarray) -> np.ndarray:

@@ -55,7 +55,7 @@ def test_it_does_not_go_with_inputs_made_of_the_old_clocks():
 
 def test_the_critic_knows_the_round_and_who_is_in_it(monkeypatch):
     """Sudden death by its own start, nobody on the empty seats, one skill for a scripted enemy, and how long a dash and a blade still last."""
-    new_sim(); e = pool_env(monkeypatch, True, n=32, nets=(pool_member("mickbot"),), true_critic=True, sd_curriculum=(.6, 1., 4.)); r = np.random.default_rng(3); sudden = early = first = 0; skills = set(); start = {}
+    new_sim(); e = pool_env(monkeypatch, True, n=32, nets=(pool_member("mickbot"),), true_critic=True, sd_curriculum=(.6, 1., 4.)); r = np.random.default_rng(3); sudden = early = first = cut = 0; skills = set(); start = {}
     q0 = pool_env(monkeypatch, False, n=32, nets=(pool_member("mickbot"),), true_critic=True, sd_curriculum=(.6, 1., 4.)); fresh = np.ones(32, bool); D = []
     for t in range(420):
         q, up = e.privileged_obs().copy(), e.alive[:, 0]; np.testing.assert_array_equal(q, q0.privileged_obs()); shrinks = np.asarray(e.obs)[:, 0, F.V2_WORLD_OFF] < .9995
@@ -64,9 +64,26 @@ def test_the_critic_knows_the_round_and_who_is_in_it(monkeypatch):
         sudden += (up & shrinks).sum(); early += (up & shrinks & (e.priv.round_tick < 2700)).sum(); assert (np.abs(q[up & ~shrinks, P.SD_AT + 2]) <= 1).all()
         late = up & ~shrinks & (q[:, P.SD_AT + 2] == 1); assert ((e.priv.round_tick - e.priv.sd_start)[late] < 30).all()  # the picture of it lags a little
         np.testing.assert_allclose(q[foe, 10 + 13 + 1], 1 / 6, atol=1e-6); first += (foe & fresh).sum()  # one enemy, also at the first look
-        skills |= set(np.round(q[foe, P.PRIV_OPP_START + 5], 4)); cd = np.asarray(e.vec.get_clocks())[:, 0]
-        on = up & (np.asarray(e.obs)[:, 0, 9] > .5); np.testing.assert_allclose(q[on, 2] * P.DASH_DUR_S, np.clip(cd[on, 0] - .35, 0, .2), atol=2e-3); D.append(q[up & ~on, 2])
+        skills |= set(np.round(q[foe, P.PRIV_OPP_START + 5], 4)); c = np.asarray(e.vec.get_clocks())[:, :2]; parry = e.alive[:, :1] & (c[..., 1] > .67); cut += parry.sum(); assert (c[parry, 5] == 0).all()  # a parry or a clash ends the blade, and its clock says more than ever
+        np.testing.assert_allclose(q[up, 3], np.minimum(c[up, 0, 5] / .2, 1), atol=1e-5)
+        on = up & (np.asarray(e.obs)[:, 0, 9] > .5); D.append(q[up & ~on, 2])
         x = wild(np.array(e.learner_obs()), r)
         for y in (e, q0): y.step(x); y.pop_infos()
         fresh = e.ended.copy()
-    assert sudden > 100 and early > 100 and first > 5 and len(skills) == 1 and (np.concatenate(D) == 0).all(), (sudden, early, first, skills)
+    assert cut > 20 and sudden > 100 and early > 100 and first > 5 and len(skills) == 1 and (np.concatenate(D) == 0).all(), (sudden, early, first, skills)
+
+
+def test_what_is_left_of_a_dash_and_a_blade():
+    """get_clocks 4 and 5: they run down by a tick a tick and stop with the move itself."""
+    new_sim(); from bfu_sim._sim_core import VecSimCore; from allen_bot.eval_bots import load_world; import json
+    const, arenas, _ = load_world(); v = VecSimCore(json.dumps(json.loads(const)), [arenas[0]], 64, seed=3, active_players=2, powerups_enabled=False, obs_version=2); r = np.random.default_rng(0)
+    o = np.asarray(v.reset_all()); was, seen = None, np.zeros(2, int); bots = np.zeros((64, 6), np.int32)
+    for t in range(900):
+        a = np.zeros((64, 6, 5), np.float32); u = o[:, :2, F.V2_ENEMY_OFF:F.V2_ENEMY_OFF + 2]; a[:, :2, :2] = u / np.maximum(np.linalg.norm(u, axis=-1, keepdims=True), 1e-6); a[:, :2, 3] = r.random((64, 2)) < .05; a[:, :2, 4] = r.random((64, 2)) < .08
+        o, _, alive, done, trunc, *_ = v.step(a, bots); o = np.asarray(o); c = np.asarray(v.get_clocks())[:, :2]; ok = np.asarray(alive)[:, :2] & ~np.asarray(done | trunc)[:, None]
+        dash, blade = o[:, :2, 9] > .5, o[:, :2, 10] > .5; assert (dash | (c[..., 4] == 0))[ok].all() and (blade | (c[..., 5] == 0))[ok].all()
+        if was is not None:
+            for k, i in enumerate((4, 5)):
+                x, y = was[..., i], c[..., i]; run = ok & up & (x > .0334) & (y > 0) & (y < x); seen[k] += run.sum(); assert ((np.abs((x - y)[run] - .016666) < 2e-5) | (i == 4) & (y[run] < .101)).all()  # a dash that runs into something is half over, or two thirds
+        was, up = c.copy(), ok
+    assert seen.min() > 500, seen

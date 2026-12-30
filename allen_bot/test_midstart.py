@@ -260,3 +260,19 @@ def test_a_net_with_memory_learns_from_these_starts_on_policy():
         a, b = run(f["temp"]), run(None); print("KL", a, b, "hot", hot, "rounds", mid); assert abs(a) < 1e-6 and b > 5e-5
     finally:
         env.close()
+
+
+def test_the_enemy_of_the_moment_comes_back_too(monkeypatch):
+    """Everything the draw of an enemy sets is put back with a saved moment, also which member of the pool it is (D243: rounds were counted for another one)."""
+    from allen_bot.snapshot import pool_member
+    from allen_bot.test_maptruth import pool_env
+    e = pool_env(monkeypatch, True, n=12, nets=tuple(pool_member(x) for x in ("mickbot", "juker", "aimbot:1.0")), mid_starts=.3, seed=5)
+    for t in range(12): e.step(np.zeros((12, 4), np.int64)); e.pop_infos()
+    rows = lambda: {k: v.copy() for k, v in vars(e).items() if isinstance(v, np.ndarray) and v.ndim and v.shape[0] == 12 and k != "start_tick"}
+    was, snap, moved = rows(), e.mid.snapshot(), set()
+    for i in range(12):
+        for _ in range(6): e._draw_opponents(i)
+        moved |= {k for k, v in rows().items() if not np.array_equal(v[i], was[k][i], equal_nan=v.dtype.kind == "f")}
+        e.mid.restore(i, e.mid._cut(snap, i)); now = rows()
+        for k in was: np.testing.assert_array_equal(now[k][i], was[k][i], err_msg=k)
+    assert "script_idx" in moved, moved

@@ -2891,8 +2891,13 @@ impl VecSimCore {
     /// D243: (N, 6, 4) for the critic in training: how long until a dash and a slash are back, what is left of the stun (all in s), how long this player has been
     /// recalling (retrieve_charge, 0 to 1.4).
     fn get_clocks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f32>>> {
-        let all = self.slots.iter().flat_map(|s| &s.world.players).flat_map(|p| [p.dash_cd.max(0.0), p.slash_cd.max(0.0), p.stun_timer.max(0.0), p.retrieve_charge.max(0.0)]);
-        PyArray1::from_iter(py, all).reshape([self.slots.len(), NUM_PLAYERS, 4])
+        let all = self.slots.iter().flat_map(|s| s.world.players.iter().map(move |p| (p, s.world.constants.slash.active_s, s.world.dt))).flat_map(|(p, active, dt)| {
+            let dash = if p.dashing { p.dash_total_duration - p.dash_timer } else { 0.0 };
+            // a blade is gone in the tick after its time is up, an empty hand's swing in the tick in which it is
+            let swing = if p.is_disarming { active - p.slash_phase_timer } else if p.slashing { active + dt - p.slash_phase_timer } else { 0.0 };
+            [p.dash_cd, p.slash_cd, p.stun_timer, p.retrieve_charge, dash, swing].map(|x| x.max(0.0))
+        });
+        PyArray1::from_iter(py, all).reshape([self.slots.len(), NUM_PLAYERS, 6])
     }
 
     /// D243: (N,) second of the round at which sudden death starts, drawn anew each round with `set_sd_curriculum`

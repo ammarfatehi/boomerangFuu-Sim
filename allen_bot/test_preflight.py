@@ -40,6 +40,7 @@ def test_windows_use_pool_shares_and_skip_the_unfinished_one():
 def test_command_line():
     c = p.parse_train("--init a.pt --recall-feats --path-feats --smell-feats --pool-ckpts mickbot b.pt --pool-weights 2 0.5 --teach c.pt@0,1 --seed 3".split())
     assert c == dict(pool=["mickbot", "b.pt"], weights=[2.0, .5], init="a.pt", teach=["c.pt"], inputs=["--recall-feats", "--smell-feats"])
+    assert p.parse_train(["--map-truth", "--smell-input"])["inputs"] == ["--smell-input"]
 
 
 def test_before_refuses_and_says_why(tmp_path, monkeypatch):
@@ -82,3 +83,23 @@ def test_watch_stops_the_trainer(tmp_path, case):
 def test_a_broken_check_is_not_a_pass(tmp_path):
     r = subprocess.run([sys.executable, "-m", "allen_bot.preflight", "before", str(tmp_path), "--", "--pool-ckpts", "mickbot"], capture_output=True, text=True)
     assert r.returncode == 2 and "not a pass" in (tmp_path / "preflight.txt").read_text()
+
+
+def test_a_large_pool_has_a_win_rate_too():
+    """87 opponents, 8 of them playing: in any one window most have no number (D243: there was never a verdict)."""
+    import random
+    r, last, recs = random.Random(0), {}, []
+    for i in range(260):
+        few = r.sample(range(20), 4); recs.append({"step": int(i * 5e4), "opp/win": [(.8 if i < 160 else .5) if k in few else None for k in range(20)]})
+    assert not p.by_million([dict(x) for x in recs], [1.0] * 20)
+    assert p.filled(recs, last) and p.drop_verdict(p.by_million(recs, [1.0] * 20))[0] == "stop"
+
+
+def test_what_was_never_checked_is_said():
+    r = [{"step": int(i * 5e4), "opp/win": [None, .5]} for i in range(60)]
+    t = p.missed({}, r, False, 0, False); assert len(t) == 2 and "no ckpt_1M.pt" in t[0] and "1 of 2" in t[1]
+    assert p.missed(None, [], False, 0, False) and not p.missed({}, r, True, 2, True)
+
+
+def test_the_gate_is_asked_again_when_a_switch_of_the_code_changes(tmp_path, monkeypatch):
+    f = tmp_path / "n.pt"; f.write_bytes(b"x"); k = p.gate_key(str(f), "rooms"); monkeypatch.setenv("ALLEN_FAST_TICK", "0"); assert p.gate_key(str(f), "rooms") != k
