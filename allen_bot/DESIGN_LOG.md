@@ -4870,15 +4870,15 @@ Both runs 40M, GATE PASS. `bfu-res/score_n.sh`; exam 480 rounds a pair (`ex_ALN.
 
 **Next, no training: when was it lost?** The saved nets of both at 3, 6, 10, 20, 30M against the three (laptop, `bfu-aln/steps.sh`, 240 rounds a pair). Written before the scores: if the exam stays near 71.6 for long and falls late, it forgets, and a shorter run or more of the old practice would hold it; if it is at 65 by 6M, the new mix itself does it. For the reason only, **not to choose a number of steps with:** that would be tuning on the exam.
 
-### D244, why (2026-12-30): not an unknown style, not too little practice; our own net gave up its throws
+### D244, why (2026-12-30): not an unknown style, not too little practice (the part about the throws is wrong, see D248)
 Put together from what was measured already; no new run.
 - **The fair control is RC, not PC_s55.** PC_s55 is the best of many nets, 8M more of the plain recipe already end at 67.7 (D223). Against RC (Ammar 86, Chiraag 67, Self-play A 51): ALN 72, 61, 63 = **-13, -7, +12**. A trade more than a loss, 2.4 on the mean.
 - **It did forget at first, and mostly came back:** in the training notes Mick falls from 82 and 89% (0 to 3M) to 63 and 62% (3 to 6M) in both runs, and ends at 92 and 75%. The seven practice bots had 6 to 16% of the time; ALL and ALW 7 to 13%. `--pool-keep 7 0.5` (D218, "in") was left out of all these runs: **my omission, not a decision,** and not told to Allen before.
 - **But more practice is no cure:** M2_1 and M2_2 (D223) gave it 80% of 20M steps, kept practice at 88.5 and 89.9, and still had 62.0 and 60.6 in the exam. So no run for that.
 - **Not the enemies' style** (D247).
-- **What did change is our own play against Ammar:** PC_s55 beats him with the disc in 53% of the rounds, RC_1 in 46%, ALN_1 in 23%, ALN_2 in 9%. M2 and KF had lost the same thing. ALW_1, which met him, wins by slash instead (77% of the rounds; disc 12%). ANALYSIS, medium: our own bots push the net towards their close fight, the throws go, and only meeting the outside bot itself builds a replacement.
+- **WRONG, looked at Ammar only (D248):** ~~What did change is our own play against Ammar:~~ PC_s55 beats him with the disc in 53% of the rounds, RC_1 in 46%, ALN_1 in 23%, ALN_2 in 9%. M2 and KF had lost the same thing. ALW_1, which met him, wins by slash instead (77% of the rounds; disc 12%). ANALYSIS, medium: our own bots push the net towards their close fight, the throws go, and only meeting the outside bot itself builds a replacement.
 - The stages at 3 to 30M (laptop, away) would show when it happens; no decision waits for them.
-**So for the friends' bots:** of all that was tried only training against outside bots helped against outside bots (ALL_1, ALW_1), and whether that carries over to a new one cannot be tested: all three are used up for those nets. A newer bot of a friend, kept as a test only, would answer it.
+**So for the friends' bots:** of all that was tried only training against outside bots helped against outside bots (ALL_1, ALW_1), and whether that carries over to a new one cannot be tested: all three are used up for those nets. It stays open: Allen does not ask friends for bots ("that's cheating").
 
 ## D231, result (2026-12-30): half-trained versions of the meta bots do no harm and teach nothing new
 Four nets now (HA_3, HA_4: seeds 373, 374, trained with the speedups). Wins in %, both seats, 144 rounds a pair, exam 480; `bfu-round3/out/wr231b.json`, `bfu-mix/out/qx_d231b.json`:
@@ -4965,3 +4965,23 @@ A draw = half (`all_ALW20`, `all_ALW30`, `ex_ALWsteps`, `new6_ALWsteps`; the exa
 - **Mark 2 fails:** the order is wrong. Self-play A is the furthest and gained, Ammar does nearly what our main2 does in the same situation and lost most. Over the 20 the distance goes with less gain (habits r -.60, .4% by luck; actions -.35, 7%), but much of that is the six bots made to beat PC_s55, against which everything gains.
 - **So the loss against Ammar is not a matter of an unknown style.** What it is instead: "D244, why".
 - **Limits:** every bot was seen against PC_s55 only; four training enemies have no recording; both measures say what a bot does, not how well timed it is.
+
+## D248 (2026-12-30): what our net loses against Ammar and Chiraag is its guard against their slash (row 150)
+**Allen:** "i dont think this is entirely because our bots push the net into close fights, since ian's bot that throws a ton kills those bots consistently. there's something else." Right: checked on the scored rounds (`thr.py`), in % of all rounds:
+| | against | PC_s55 | ALN_1 | ALN_2 |
+|---|---|---|---|---|
+| won by disc | 35 own enemies | 9.5 | 33.0 | 38.8 |
+| | Self-play A | .2 | 14.8 | 34.6 |
+| | Chiraag | 11.5 | 19.8 | 26.9 |
+| | Ammar | 53.3 | 23.5 | 8.8 |
+| lost by slash | Ammar | 4.6 | **23.8** | **13.1** |
+| | Chiraag | 6.5 | **14.8** | **14.6** |
+| | Self-play A (never slashes) | 0 | 0 | 0 |
+| lost by disc | Chiraag | 17.3 | 13.1 | 18.1 |
+
+- **The nets throw more than before, not less,** except at Ammar. My explanation in "D244, why" generalized from Ammar alone. And our training bots do not press into close fights: they kill PC_s55 by disc 27% and by slash 7.5%.
+- **Not simply "too few slashers in training" either** (19 and 16% of the time against bots that kill mostly by slash): against our own unseen slashers the nets lose less by slash than before (SK_116 -6, SK_117 -7, SK_119 -6). Only Ammar (+14) and Chiraag (+8) got through more.
+- On "kills those bots consistently": Self-play A wins 42 to 47% against SA_116 to 118, SB_116, SB_117 and loses 49 to 56%; 59 to 82% against the six short ones from scratch. Against the 22 bots of the sweep it has never been played; that is being done (96 rounds each).
+
+**Next (`bfu-res/slash/run.sh`):** PC_s55, RC_1, ALN_1, ALN_2, ALW_1 against both, 48 games of 30 s each, 30 looks a second. For each death by slash the last second: is our disc away, did we just dash or slash, were we stunned, did he dash in, from how far.
+**Mark, before the recordings:** a state counts as the cause if its deaths per 100 rounds explain at least half of the rise from PC_s55 and RC_1 to ALN_1 and ALN_2, against both enemies. If none does, it stays open.
