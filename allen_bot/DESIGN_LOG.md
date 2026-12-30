@@ -5124,6 +5124,25 @@ Marks before: Ammar over practice 2 or more = not reached, 1.3 or less = reached
 **The proof (`swapexam.py`):** the net plays the exam's own 288 rounds against Ammar, but one part of its choices comes from the other net, which hears every round too; swapping nothing or everything gives the known rounds exactly (96 of 96). Parts: dash (how often and where), walk (where to and whether to stand), slash and throw.
 **Marks, before the rounds:** a part is the cause if PL with PC_s55's part falls from 17.0 to 9 or less AND PC_s55 with PL's part rises from 4.9 to 11 or more (means of PL_1 and PL_2). If no part does both, it hangs on the parts together, and then on where: the same by distance.
 
+**Result (13:22): it is the dash.** Lost to Ammar's slash, 288 rounds each:
+| part swapped | PL with PC_s55's part (17.0 without) | PC_s55 with PL's part (4.9 without) |
+|---|---|---|
+| dash | **7.1** (7.6, 6.6) | **15.8** (9.0, 22.6) |
+| walk | 15.3 (9.0, 21.5) | 7.1 (6.2, 8.0) |
+| slash and throw | 17.2 (11.1, 23.3) | 5.1 (4.5, 5.6) |
+
+Both marks met by the dash, by nothing else. (PL_1's own loss is small, and any swap helps it some: 7.6, 9.0, 11.1 from 12.5.)
+**Where (`dashwhere.py`, `reflex.py`): a reflex.** When a dash is open PC_s55 dashes at Ammar in 1% of decisions from 4.5 to 5 units away and in 82% from 4 to 4.5: it goes the moment he is in reach, before his own dash-slash. PL_1 does so in 74%, PL_2 in 62%, the random copies in 80%; that band holds 72% of all the dashes PL_2 lost. KL hardly sees it: it is 2% of the decisions.
+**Who takes it away: the league.** % of decisions that dash, enemy 3.5 to 4.5 away (n = 201 to 968 a bot):
+| | PC_s55 | RC | NF | PL_1, PL_2 |
+|---|---|---|---|---|
+| four practice bots | 65 | 73 | 71 | 64, 68 |
+| SA_117, SA_118 (league) | 55 | 71 | 52 | 38, 26 |
+| Ammar | 86 | 92 | 82 | 78, 66 |
+
+The pull holds it where it pulls (practice rounds), the league rounds take it away, and Ammar gets something in between. Not explained by this: NF_2 dashes at him as often as PC_s55 (88) and still dies to the slash; without the pull more than the reflex goes.
+**ANALYSIS, not shown: the league's bots were bred to beat PC_s55, so they punish what PC_s55 does well; learning against them unlearns it, and strangers like Ammar were held off by exactly that.** Test: PC_s55 with PL's dashes against SA_117, SA_118, SA_119, 288 rounds each. **Mark, before the rounds:** it wins 5 points or more above plain PC_s55 (mean of both swaps, three bots) = the reflex costs against the bred bots, confirmed; under 2 = wrong, they do not punish it; between = open.
+
 ## D250 (2026-12-30): three practice bots that kill with the recalled disc, for the map's empty boxes (row 145)
 **Why:** the map drawn again (D246) has nothing, or only the aimbot (10%), where the recalled disc kills up close or with few dashes. Allen: "yeah" (to: train those three).
 **Pay:** a kill .1; + .9 if it was made with the bot's disc on its way back and from the right distance, both judged at the kill, so nothing has to be remembered: up close = all of it within 3.5 units, falling to nothing at 6; from afar = all of it from 5.5 on, nothing under 3.5. Few dashes: every dash costs .15 at once (D246). Death -.15 as before.
