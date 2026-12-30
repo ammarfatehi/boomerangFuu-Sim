@@ -118,7 +118,7 @@ T, WATCH, GAPS = 12, 42, (2.5, 4., 5.5)  # the look is at tick T; ticks watched 
 PLAN = {  # tick of the dash, of the slash, of the throw (press, let go one tick later); where the stick points: at him, away, aside, nowhere
     "stand": (None, None, None, 0), "slash": (None, 1, None, 1), "throw": (None, None, 0, 1), "dash at him": (1, None, None, 1), "dash, slash early": (1, 4, None, 1), "dash, slash late": (1, 8, None, 1),
     "dash away": (1, None, None, -1), "dash aside": (1, None, None, 2), "walk away": (None, None, None, -1), "walk at him": (None, None, None, 1), "wait, slash": (None, 8, None, 1), "parry": (None, None, None, 0)}
-MINE = [p for p in PLAN if p not in ("walk at him", "wait, slash")]; HIS = ["stand", "slash", "throw", "dash at him", "dash, slash early", "dash, slash late", "dash away", "walk at him"]; LATE = (0, 1, 2, 4, 7, 10)
+MINE = [p for p in PLAN if p not in ("walk at him", "wait, slash")]; HIS = ["stand", "slash", "throw", "dash at him", "dash, slash early", "dash, slash late", "dash away", "walk at him"]; LATE = (0, 1, 2, 4, 7, 10); LONG = (6, 12, 18, 24, 30)  # when he begins, in ticks after the look; LONG: he recalls until then (nobody can walk while recalling)
 STATE = {"both armed": (1, 1), "he has none": (1, 0), "I have none": (0, 1), "his disc flies at me": (1, 1)}  # who holds a disc (me, he)
 ANY = "both armed, he has none, I have none"; STUCK = dict(dash_cd=.15, can_dash=False, can_walk=False, can_rotate=False)
 FACTS = {  # name -> (states, what is so at tick T, what is so instead). A dict goes to him, ("me", dict) to me, a word is handled in `go`
@@ -126,10 +126,10 @@ FACTS = {  # name -> (states, what is so at tick T, what is so instead). A dict 
     "yardstick: my button one tick later": (ANY, None, "late"),
     "who moves first (D237)": (ANY, None, "seat"),
     "a shield on him": (ANY, None, "shield"),
-    "he has begun to recall": ("he has none", None, "recall"),
-    "his disc is soon nobody's": ("he has none", "recall", "recall, public"),
+    "he recalls, and stands for it": ("he has none", None, "recall"),
     "his dash is back .15 s earlier": (ANY, STUCK, None),
     "my dash is back .15 s earlier": (ANY, ("me", STUCK), None),
+    "my dash is back .1 s earlier": (ANY, ("me", {**STUCK, "dash_cd": .1}), None),
     "his stun: .6 s left, not .15 (D153)": ("both armed, he has none", dict(stun_timer=.15), dict(stun_timer=.6)),
     "a slash press of his waits": ("both armed", "cooling", "cooling, pressed"),
     "safe from each other after a parry or clash": (ANY, None, "safe"),
@@ -138,6 +138,7 @@ FACTS = {  # name -> (states, what is so at tick T, what is so instead). A dict 
     "he walks as one disarmed": ("he has none", dict(disarmed=False), dict(disarmed=True)),
     "his move began one tick later (the odd tick)": (ANY, None, "odd"),
     "order of the hits in a tick": (ANY, None, "order"),
+    "contacts of one tick the other way round": (ANY + ", his disc flies at me", None, "contacts"),
 }
 
 
@@ -154,7 +155,7 @@ def press(a, w, plan, k, u):
 
 
 def go(sim, me_at, u, gap, state, lie, my, his, late, fact):
-    """One fight. -> (I am dead, he is dead, I was stunned, he was stunned, I hold a disc, he holds one)"""
+    """One fight. -> (I am dead, he is dead, I was stunned, he was stunned, I hold a disc, he holds one), and where everything was on the way"""
     who, x = fact if isinstance(fact, tuple) else ("he", fact); word = x if isinstance(x, str) else ""; armed = STATE[state]; me, he = (1, 0) if word == "seat" else (0, 1); at = [me_at, me_at + u * gap]; f = float(np.arctan2(u[1], u[0]))
     sim.debug_clear_boomerangs(); sim.debug_set_tick(100)
     if word == "aside": at[1] = at[1] + rot(u, 2) * .05
@@ -162,7 +163,7 @@ def go(sim, me_at, u, gap, state, lie, my, his, late, fact):
         sim.debug_set_player_kinematics(w, float(p[0]), float(p[1]), 0., 0., float(ang), h, True, False); sim.set_player_state(w, dict(dead_time=0., dead_wait=0, killer=w, shield=False, disarms_left=1 - h))
     for w, h, p, q in ((me, armed[0], at[0], lie[0]), (he, armed[1], at[1], lie[1])):
         if not h: sim.debug_set_boomerang(w, w, "Dropped", dict(x=float(p[0] + q[0]), y=float(p[1] + q[1])))
-    a, stun = np.zeros((6, 5), np.float32), [False, False]
+    a, stun, path = np.zeros((6, 5), np.float32), [False, False], []
     for t in range(T + WATCH):
         a[:] = 0; k = t - T
         if state == "his disc flies at me":
@@ -172,25 +173,27 @@ def go(sim, me_at, u, gap, state, lie, my, his, late, fact):
         if t == T:
             if isinstance(x, dict): sim.set_player_state(me if who == "me" else he, x)
             elif word == "shield": sim.debug_grant_powerup(he, "shield")
-            elif word.startswith("recall"): sim.set_player_state(he, dict(retrieve_charge=.05, prev_throw_hold=True))
+            elif word == "recall": sim.set_player_state(he, dict(retrieve_charge=.05, prev_throw_hold=True))
             elif word == "safe": sim.set_player_state(me, dict(deflected_player_frames=[(he, 9)])); sim.set_player_state(he, dict(deflected_player_frames=[(me, 9)]))
-            if word in ("charged", "clock", "recall, public"):
+            if word in ("charged", "clock"):
                 for i, d in discs(sim):
-                    if d["owner_id"] == he: sim.set_boomerang_state(i, dict(aim_power=1.) if word == "charged" else dict(throw_timer=d["throw_timer"] + .1) if word == "clock" else dict(public_timer=.9))
+                    if d["owner_id"] == he: sim.set_boomerang_state(i, dict(aim_power=1.) if word == "charged" else dict(throw_timer=d["throw_timer"] + .1))
         if k >= 0:
             if my == "parry":
                 m = sim.get_player_state(me); near = [(float(np.hypot(d["x"] - m["x"], d["y"] - m["y"])), d["x"] - m["x"], d["y"] - m["y"]) for _, d in discs(sim) if d["owner_id"] == he and d["state"] in FLY]
                 if near and k < 25: g, dx, dy = min(near); a[me, :2] = dx / max(g, 1e-5), dy / max(g, 1e-5); a[me, 4] = g < 3.2 and k > 0
             else: press(a, me, my, k - (word == "late"), u)
         j = k - late - (word == "odd") + 1; press(a, he, his, j, -u)
-        if word.startswith("recall") and 0 <= k < 30 and (j < 1 or his == "stand"): a[he] = 0; a[he, 2] = 1
+        if word == "recall" and k >= 0 and (j < 1 or his == "stand"): a[he] = 0; a[he, 2] = 1
         if word == "order": sim.debug_set_callback_order(player_order=[0, 1, 2, 3, 4, 5])
+        if word == "contacts" and k >= 0: sim.debug_set_callback_order(parry_before_slash_mask=63, parry_before_dmg_mask=63, catch_before_parry_mask=63, catch_before_death_mask=63, charge_before_parry_mask=63)
         sim.step_fast(a)
         if k >= 0 and k % 3 == 2:
             P = sim.get_player_state(me), sim.get_player_state(he); stun = [s or p["stun_timer"] > 0 for s, p in zip(stun, P)]; dead = [not p["alive"] for p in P]
+            path += [round(float(p[c]), 3) for p in P for c in ("x", "y")] + [round(float(d[c]), 3) for _, d in discs(sim) for c in ("x", "y")]
             if all(dead) or (any(dead) and k > 25): break
     P = sim.get_player_state(me), sim.get_player_state(he)
-    return tuple(int(v) for v in (not P[0]["alive"], not P[1]["alive"], *stun, P[0]["boomerangs_held"] > 0, P[1]["boomerangs_held"] > 0))
+    return tuple(int(v) for v in (not P[0]["alive"], not P[1]["alive"], *stun, P[0]["boomerangs_held"] > 0, P[1]["boomerangs_held"] > 0)), path
 
 
 def fight(out, secs, seed, only):
@@ -204,13 +207,13 @@ def fight(out, secs, seed, only):
         sims.append((m, sim, mid))
     while time.time() - t0 < secs:
         m, sim, mid = sims[int(rng.integers(2))]; at = (mid + rng.uniform(-8, 8, 2)).astype(np.float32); u = rot(np.array([1., 0.]), rng.uniform(0, 8))
-        if any(go(sim, at, w * u, g, "he has none", far, my, "stand", 0, None)[1] != 1 for w, g, my in ((1, 3., "slash"), (1, 6., "throw"), (-1, 3., "slash"))): continue  # open ground before me and behind me
+        if any(go(sim, at, w * u, g, "he has none", far, my, "stand", 0, None)[0][1] != 1 for w, g, my in ((1, 3., "slash"), (1, 6., "throw"), (-1, 3., "slash"))): continue  # open ground before me and behind me
         spots += 1
         for n in names * 3:
-            where, one, two = FACTS[n]; state = str(rng.choice(where.split(", "))); gap = float(rng.choice(GAPS)) + 3 * ("flies" in state); my, his, late = str(rng.choice(MINE)), str(rng.choice(HIS)), int(rng.choice(LATE)); lie = [rot(u, rng.uniform(0, 8)) * rng.uniform(2.5, 7) for _ in (0, 1)]
-            f1, f2 = (go(sim, at, u, gap, state, lie, my, his, late, x) for x in (one, two)); X[n].append((m, state, gap, my, his, late, f1, f2))
-            if rng.random() < .05: again[0] += 1; again[1] += go(sim, at, u, gap, state, lie, my, his, late, one) != f1
-    json.dump(X, open(out, "w")); print(spots, "spots,", sum(map(len, X.values())), "pairs of fights,", again[0], "played a third time, other end:", again[1]); show([out])
+            where, one, two = FACTS[n]; state = str(rng.choice(where.split(", "))); gap = float(rng.choice(GAPS)) + 3 * ("flies" in state); my, his, late = str(rng.choice(MINE)), str(rng.choice(HIS)), int(rng.choice(LONG if two == "recall" else LATE)); lie = [rot(u, rng.uniform(0, 8)) * rng.uniform(2.5, 7) for _ in (0, 1)]
+            (f1, p1), (f2, p2) = (go(sim, at, u, gap, state, lie, my, his, late, x) for x in (one, two)); X[n].append((m, state, gap, my, his, late, f1, f2, int(p1 != p2)))
+            if rng.random() < .05: again[0] += 1; again[1] += go(sim, at, u, gap, state, lie, my, his, late, one) != (f1, p1)
+    json.dump(X, open(out, "w")); print(spots, "spots,", sum(map(len, X.values())), "pairs of fights,", again[0], "played a third time, other path or end:", again[1]); show([out])
 
 
 def worth(D):
@@ -228,13 +231,13 @@ def show(files):
     X = defaultdict(list)
     for f in files:
         for n, x in json.load(open(f)).items(): X[n] += x
-    print(f"{'':46s} fights another death / any other end | he dies | I die | worth knowing, per 100 fights | the pair of moves it changes most")
+    print(f"{'':46s} fights other path | another death / any other end | he dies | I die | worth knowing, per 100 fights | the pair of moves it changes most")
     for n, x in X.items():
         a, b = np.array([r[6] for r in x]), np.array([r[7] for r in x]); dead, other = (a[:, :2] != b[:, :2]).any(1), (a != b).any(1); D = [(f"{r[1]} {r[2]}", MINE.index(r[3]), r[6][1] - r[6][0], r[7][1] - r[7][0]) for r in x]
         boot = [worth([D[i] for i in 2 * np.random.default_rng(s).integers(0, len(D) // 2, len(D)) + np.arange(len(D)) % 2]) for s in range(20)] if len(D) > 400 else [0]; cells = defaultdict(list)
         for r, p, q in zip(x, a, b): cells[r[1], r[3], r[4]].append((p[1], q[1], p[0], q[0]))
         top = max(((k, 100 * np.mean(v, 0), len(v)) for k, v in cells.items() if len(v) >= 12), key=lambda q: abs(q[1][1] - q[1][0]) + abs(q[1][3] - q[1][2]), default=None); A, B = 100 * a.mean(0), 100 * b.mean(0)
-        print(f"{n:46s} {len(x):5d} {100 * dead.mean():5.1f}% {100 * other.mean():5.1f}% | {A[1]:4.1f} > {B[1]:4.1f} | {A[0]:4.1f} > {B[0]:4.1f} | {worth(D):5.1f} +- {2 * np.std(boot):.1f} |", "" if top is None else f"{top[0]}: he dies {top[1][0]:.0f} > {top[1][1]:.0f}, I die {top[1][2]:.0f} > {top[1][3]:.0f} ({top[2]})")
+        print(f"{n:46s} {len(x):5d} {100 * np.mean([r[8] for r in x]) if len(x[0]) > 8 else -1:5.0f}% | {100 * dead.mean():5.1f} +- {196 * dead.std() / len(x) ** .5:.1f}% {100 * other.mean():5.1f}% | {A[1]:4.1f} > {B[1]:4.1f} | {A[0]:4.1f} > {B[0]:4.1f} | {worth(D):5.1f} +- {2 * np.std(boot):.1f} |", "" if top is None else f"{top[0]}: he dies {top[1][0]:.0f} > {top[1][1]:.0f}, I die {top[1][2]:.0f} > {top[1][3]:.0f} ({top[2]})")
 
 
 if __name__ == "__main__":
