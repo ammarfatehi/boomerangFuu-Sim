@@ -123,6 +123,11 @@ def _gelu_exact(x: np.ndarray) -> np.ndarray:
     return np.float32(0.5) * x * (np.float32(1.0) + _erf(x * np.float32(0.7071067811865476)))
 
 
+# Every part and switch a net file can have (actor_enc.NAME) that this file handles. A new one goes here once it is built in below (test_net_switches.py).
+KNOWN = set("""self_enc opp_enc disc_enc grid_enc trunk res attn core head router seer move_hold obs_mask press_min trunk_norm throw_toggle menu rel lock aim_lock keep no_slash
+two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input map_truth""".split())
+
+
 class AllenBotV2:
     """Pure-numpy obs v2 submission with 4-frame stack, ID-aligned history, and wall-aware physics rollouts."""
 
@@ -142,6 +147,8 @@ class AllenBotV2:
                 v = w[k].astype(np.float32, copy=False)
                 # Pre-transpose every 2D Linear weight to a contiguous (in, out) matrix once
                 self.w[k] = np.ascontiguousarray(v.T) if k.endswith(".weight") and v.ndim == 2 else np.ascontiguousarray(v)
+        if new := {k.split(".")[1] for k in self.w if k.startswith("actor_enc.")} - KNOWN:  # D243: an older copy of this file must not play a newer net without its inputs
+            raise ValueError(f"{weights_path} has {', '.join(sorted(new))}, which this copy of the bot does not know: it would play it wrong. Use the code it was trained with, or newer")
         self.frame_skip = int(frame_skip)
         self.greedy = bool(greedy)
         self.temperature = max(float(temperature), 1e-3)  # D74: sampled play (greedy=False) at this temperature

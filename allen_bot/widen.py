@@ -49,8 +49,8 @@ def add_seat(sd: dict) -> dict:
     from allen_bot.features import SEAT_AT
     a = arch_from_state_dict(sd); out = {k: v.clone() for k, v in sd.items()}
     if a["seat"] or a["fight"] or not a["true"]: raise ValueError("it is told already, or it has the fight inputs, or not the true ones")
-    for k in ("actor_enc", "critic_enc"):
-        if f"{k}.self_enc.0.weight" in out: out[f"{k}.self_enc.0.weight"][:, SEAT_AT] = 0
+    for k in ["actor_enc"] + ["critic_enc"] * any(x.startswith("critic_enc.") for x in out):  # a name that is not there is an error, never skipped
+        out[f"{k}.self_enc.0.weight"][:, SEAT_AT] = 0
     out["actor_enc.seat_input"] = torch.tensor(1.0)
     return out
 
