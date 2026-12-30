@@ -5004,3 +5004,13 @@ A draw = half (`all_ALW20`, `all_ALW30`, `ex_ALWsteps`, `new6_ALWsteps`; the exa
 - **Idea (ANALYSIS):** our own bots punish a crash with a throw, as Self-play A does, so training against them teaches the net not to crash. Against Ammar the crash was both the guard against his dash-slash and the way to our disc kills. Whoever meets Ammar in training finds another answer (ALW_1 slashes first), whoever does not is left without one.
 **Test on nets not looked at (12: WF_1, WF_4, AF_1, AF_4, AL_1, AL_2, NF_1, HA_1, HA_3, RL_2, NB_1, JK_2), 48 games of 10 s against Ammar.** Mark, before the recordings: rank correlation between crashes a minute after GO and the share of rounds lost to Ammar's slash in the old exam (480 other rounds) of -.6 or lower: the idea holds as a pattern; above -.3: wrong; between: unclear. Even if it holds, it shows a pattern, not that the crashes are the cause.
 
+**Result: the crash idea is wrong.** Rank correlation -.22 (luck 51%; -.6 needed, above -.3 is wrong). All twelve crash alike, 27.6 to 32.2 a minute, and lose 6 to 29% to his slash. ALN's fewer crashes are real, but nets that crash as before die just as much.
+**Allen's point holds:** Self-play A wins 60% and loses 34% against the 17 sweep bots (96 rounds each), ahead in 16 of 17, 56 of the 60 by disc; against our four mains it loses (39 to 57). Throwing beats these bots, and our nets learned it from them (see the table above).
+**What is left standing (`an6.py`, `avg.py`; looked at, no marks set):**
+- The attack comes equally often to all nets (.8 to 1.3 a round) from the same distance. What differs is how often one kills: 3 to 13% in the nets that lose up to 15% of the rounds to it, 18 to 22% in NF_1, AL_2, WF_4, ALN_1.
+- **This guard is easily knocked loose, the others are not.** Single saved versions against the average of the last three of the same run (AF_1, AF_2, RC_1, RC_2): Ammar's slash 15.3 -> 8.6; Chiraag's slash 9.0 -> 8.0, his disc 19.1 -> 18.9, Self-play A's disc 40.8 -> 43.2. AF_1: 26% at its last step, 6% averaged.
+- **The league doubles it:** averaged nets from PC_s55 lose 8.1% to his slash without a league (sd 2.3, 13 nets), 14.2% with one (sd 5.8, 17 nets). The same recipe with another seed: AL 12 and 24, WF 16 and 29, ALN 24 and 13.
+- Nets that dash more in the first 1.5 s after GO lose less (-.82 over 12 nets), but it is one of 13 things looked at and the range is small (46 to 52 a minute).
+- ANALYSIS (medium): training on other bots does not teach anything against Ammar's attack, it disturbs a finely timed guard that nothing in the league holds in place. Not known: which part of the behaviour the guard is.
+
+
