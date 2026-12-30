@@ -5103,3 +5103,9 @@ PA and PK recall as much but are left out: their pay came from studying Self-pla
 **Marks, before the runs:** it is the truth, so both switches go into the next net from scratch unless the exam mean is under 65.7 (RC 67.7, CK 67.8). 70.7 or more is a gain of its own; I expect neither. Second look, no mark: rounds lost to the zone, a cliff or water, since those are the inputs that were wrong.
 **If it is under 65.7:** the merged code also repairs plain bugs that change training without the switches (what `--foresee` counts, for one). Then two controls on the merged code without the switches say which of the two it was.
 **When:** on the PC, after AURORA's three bots (D250, `recq.rc`).
+
+## D252 (2026-12-30): does a net taught on saved games call the winner better than the judge? (row 152; Allen: "have we tried an off policy predictor of win probability of the bot in the current state?", "yeah lets try it out")
+Run by the Quality session, offline, no bot is trained. Full plan: `win-chance.md` in the notes folder, written before any result.
+**W** learns from 87,000 saved rounds what the bot saw -> does he win this round, with a memory over the round so that it can work out who is playing. It has no map pictures and no hidden facts. **J** is the critic of the net that plays, told the hidden facts and the map. Both get the same smooth map from their number to a chance.
+**Test:** new rounds of OV_s5 and AF_1 against four known enemies and three that neither has met (GA_walk, RW_60, SB_117). Score: share of the result explained beyond always saying that pairing's win rate; every round counts the same.
+**Marks:** (1) W ahead of J by .05 or more, against known and new enemies, both intervals above 0, behind on neither net: then a training test with W's knowledge in the judge (with row 23). (2) J and W together .05 or more above J alone: then the judge gets W's answer as an input. (3) Neither: out.
