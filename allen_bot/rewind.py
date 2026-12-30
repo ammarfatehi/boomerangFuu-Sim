@@ -38,7 +38,9 @@ def tries(logits: np.ndarray, rng, k: int = TRIES, likely: int = LIKELY) -> np.n
 
 
 def dice(env, seed: int) -> None:
-    torch.manual_seed(seed); env.pool.rng = np.random.default_rng(seed + 5)
+    torch.manual_seed(seed); env.pool.rng = np.random.default_rng(seed + 5); env.rng = np.random.default_rng(seed + 6)
+    for i, b in enumerate([*env.aimbots, *(env.mick.bots.values() if env.mick is not None else ())]):  # scripted enemies too, but not those that Rust plays
+        if hasattr(b, "rng"): b.rng = np.random.default_rng([seed, i])
 
 
 @torch.no_grad()

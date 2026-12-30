@@ -276,3 +276,62 @@ def test_the_enemy_of_the_moment_comes_back_too(monkeypatch):
         e.mid.restore(i, e.mid._cut(snap, i)); now = rows()
         for k in was: np.testing.assert_array_equal(now[k][i], was[k][i], err_msg=k)
     assert "script_idx" in moved, moved
+
+
+def _until_restored(env, look, steps=900, need=8):
+    """Plays on; look(e, m) right after a saved moment m was put into match e. -> how many were"""
+    ms, n, real = env.mid, [0], env.mid.restore
+
+    def restore(e, m):
+        real(e, m); n[0] += 1; look(e, m)
+    ms.restore = restore; rng = np.random.default_rng(1)
+    for _ in range(steps):
+        env.step(_acts(rng, env.N)); env.pop_infos()
+        if n[0] >= need: break
+    assert n[0] >= need, n
+
+
+def test_what_the_extra_pay_remembers_comes_back_too():
+    """--bias looks back (how long ago his last swing was, what was paid so far): in a match played on from a saved moment that is the moment's own."""
+    env = _env("mickbot", 12, mid_starts=0.6, bias={"grid": 1, "kill@after_his": .2, "throw@lull": .1, "dash": -.01, "cap": .5}); ms, truth = env.mid, {}
+    assert env.events is not None; snap, cut = ms.snapshot, ms._cut
+    state = lambda: {"since": {k: v.copy() for k, v in env.events.since.items()}, "t": env.events.t.copy(), "his": env.events.his.copy(), "my": env.events.my.copy(), "was": env.events.was.copy(), "paid": {k: v.copy() for k, v in env._paid.items()}}
+
+    def snapshot():
+        s = snap(); truth[id(s["sim"])] = state(); s["TRUE"] = truth[id(s["sim"])]; return s
+
+    def _cut(s, e):
+        m = cut(s, e); m["TRUE"] = {k: {q: x[e].copy() for q, x in v.items()} if isinstance(v, dict) else v[e].copy() for k, v in s["TRUE"].items()}; return m
+    ms.snapshot, ms._cut = snapshot, _cut; seen = []
+
+    def look(e, m):
+        now = state()
+        for k, v in m["TRUE"].items():
+            if isinstance(v, dict): assert all(np.array_equal(now[k][q][e], x) for q, x in v.items()), k
+            else: assert np.array_equal(now[k][e], v), k
+        seen.append(float(m["TRUE"]["t"]))
+    _until_restored(env, look); assert max(seen) > 1.0
+
+
+def test_an_enemy_with_a_style_keeps_it(tmp_path):
+    torch.manual_seed(1); probe = _env("mickbot", 2); p = AllenPolicy(obs_dim=probe.obs_dim); torch.save(p.state_dict(), tmp_path / "s.pt")
+    env = _env(f"style:{tmp_path / 's.pt'}", 12, mid_starts=0.6); ms = env.mid; snap, cut = ms.snapshot, ms._cut
+
+    def snapshot():
+        s = snap(); st = env.pool.styles; s["TRUE"] = None if st is None else ({k: v.copy() for k, v in st.p.items()}, st.t.copy(), st.late.copy()); return s
+
+    def _cut(s, e):
+        m = cut(s, e); m["TRUE"] = None if s["TRUE"] is None else ({k: v[e].copy() for k, v in s["TRUE"][0].items()}, int(s["TRUE"][1][e]), s["TRUE"][2][:, e].copy()); return m
+    ms.snapshot, ms._cut = snapshot, _cut; due = {}
+
+    def look(e, m):
+        st = env.pool.styles; p, t, late = m["TRUE"]; assert all(st.p[k][e] == v for k, v in p.items()) and st.t[e] == t and np.array_equal(st.late[:, e], late); due[e] = ms.t, p
+    _until_restored(env, look); had = {e: p for e, (at, p) in due.items() if at == ms.t}; assert had; env.step(_acts(np.random.default_rng(0), 12))
+    for e, p in had.items():
+        if not env.ended[e] and env.alive[e, 0]: assert all(env.pool.styles.p[k][e] == v for k, v in p.items())  # and the next decision draws no new one
+
+
+def test_a_submitted_bot_is_not_copied():
+    from types import SimpleNamespace as NS
+    env = _env("mickbot", 4, mid_starts=0.5); env.pool.nets.append(NS(kind="r_somebody", spec="r_somebody:1"))
+    with pytest.raises(ValueError, match="submitted"): env.mid.snapshot()

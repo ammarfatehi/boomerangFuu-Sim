@@ -158,3 +158,19 @@ def test_players_and_table(nets, tmp_path):
     assert got["rounds"] == 12 and got["win"] == round(4 / 12, 4) and got["draw"] == round(4 / 12, 4) and got["seconds"] == 6.5 and "33%" in text
     with pytest.raises(SystemExit):
         Q.players(["nowhere.pt"], ["mick"], str(tmp_path), str(tmp_path))
+
+
+def test_a_pt_is_read_as_it_is_exported(tmp_path):
+    """Also a net whose inputs are scaled (--norm-inputs): the scales are folded into the weights the same way."""
+    pt, npz = save(tmp_path, "scaled", 4, scale=True), str(tmp_path / "scaled.npz"); sd = torch.load(pt); r = np.random.default_rng(0)
+    for k in sd:
+        if k.endswith(".in_mu"): sd[k] = torch.from_numpy(r.normal(size=sd[k].shape).astype(np.float32))
+        if k.endswith(".in_sd"): sd[k] = torch.from_numpy(r.uniform(.1, 3, sd[k].shape).astype(np.float32))
+    assert any(k.endswith(".in_mu") for k in sd); torch.save(sd, pt); S.export(pt, npz); (tmp_path / "q").mkdir(); a, b = np.load(npz), np.load(Q.as_npz(pt, str(tmp_path / "q")))
+    assert set(a.files) == set(b.files)
+    for k in a.files: np.testing.assert_allclose(a[k], b[k], rtol=1e-4, atol=1e-5, err_msg=k)
+
+
+def test_a_net_with_the_old_button_plays_alone(tmp_path):
+    pt = save(tmp_path, "old", 5, lstm=0, menu=False, two_step=False, lock=False, keep=False, rel=False, toggle=True); S.export(pt, str(tmp_path / "old.npz"))
+    with pytest.raises(NotImplementedError): Q.Net(str(tmp_path / "old.npz"), False)

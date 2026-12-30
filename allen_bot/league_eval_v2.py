@@ -19,13 +19,15 @@ from pathlib import Path
 import numpy as np
 
 from allen_bot.env import AllenVecEnv
+from allen_bot.gate import fair
 
 
 def ci95(p: float, n: int) -> float:
     """95% normal-approx half-width (percent points when multiplied by 100)."""
     if n <= 0:
         return 0.0
-    return 1.96 * math.sqrt(max(p * (1.0 - p), 1e-9) / n)
+    from allen_bot.gate import _ci
+    return _ci(p, n)
 
 
 def fmt_stat(res: dict) -> str:
@@ -84,8 +86,9 @@ def eval_v2_ckpt(
                 act = torch.stack([torch.distributions.Categorical(logits=lg).sample() for lg in logits], dim=-1)
             obs, *_ = env.step(act.cpu().numpy())
             infos.extend(env.pop_infos())
-            if len(infos) >= min_episodes:
+            if fair(infos, envs, -(-min_episodes // envs)) is not None:
                 break
+    infos = fair(infos, envs) or infos
 
     w = float(np.mean([i["win"] for i in infos])) if infos else 0.0
     k = float(np.mean([i["kills"] for i in infos])) if infos else 0.0
@@ -110,6 +113,8 @@ def eval_submission_bot(
     seed: int = 4242,
 ) -> dict:
     """End-to-end eval of a pure-numpy submission class (one instance per match, own frame_skip)."""
+    if obs_version >= 2:  # it was given 269 of the 277 numbers and no map state: half blind (D243)
+        raise ValueError("a v2 bot reads the zone and the map, which this old measurement does not give: use field_eval or quickexam")
     mix = {"aimbot": (1, 0, 0), "chaser": (0, 1, 0), "spammer": (0, 0, 1)}[opponent]
     env = AllenVecEnv(
         num_envs=envs,
@@ -148,8 +153,9 @@ def eval_submission_bot(
                 if callable(hook):
                     hook(env.arena_infos[int(ai[e])])
         infos.extend(env.pop_infos())
-        if len(infos) >= min_episodes:
+        if fair(infos, envs, -(-min_episodes // envs)) is not None:
             break
+    infos = fair(infos, envs) or infos
 
     w = float(np.mean([i["win"] for i in infos])) if infos else 0.0
     k = float(np.mean([i["kills"] for i in infos])) if infos else 0.0

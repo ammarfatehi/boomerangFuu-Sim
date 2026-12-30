@@ -24,7 +24,8 @@ LAG_S = {"death": (0.3, 2.0), "before": (0.2, 0.8)}
 MAX_USES, MIN_USES = 12, 4
 _ENV_ROWS = ("obs", "raw277", "oob_side", "alive",  # raw277 / oob_side are the same arrays as their `_next` twins here
               "seat_alive", "_opp_dash_cd", "_opp_slash_cd",
-             "_opp_prev_dash", "_opp_prev_slash", "bot_types", "is_snap", "snap_idx", "script_idx", "aimbot_bucket", "snap_act", "_aim_rec")
+             "_opp_prev_dash", "_opp_prev_slash", "bot_types", "is_snap", "snap_idx", "script_idx", "aimbot_bucket", "snap_act", "_aim_rec",
+             "_stun0", "_was_stunned", "_was_back")  # the last three: what the extra pay (env._bias_pay) looks back at
 _POOL = ("fe", "rec", "fe_t", "rec_t", "mv")  # what a pool net's seat remembers, one row per opponent seat that plays
 # what a scripted bot gets from the env it sits in (rebuilt by MickDriver.new_round), not from the round
 _BOT_SKIP = {"nav", "walls", "grid", "_nav_cache", "_grid_cache", "_walls_cache", "portals", "_dyn_fn", "_ai", "size", "center", "_script_kind"}
@@ -107,6 +108,8 @@ class MidStarts:
         pool, pfe = env.pool, getattr(env.pool, "fe", None)
         if any(getattr(n, "lstm", 0) for n in getattr(pool, "nets", None) or []):
             raise ValueError("mid-round starts do not keep the memory of pool nets with an LSTM")
+        if any(str(getattr(n, "kind", "")).startswith("r_") for n in getattr(pool, "nets", None) or []):
+            raise ValueError("mid-round starts can't copy a submitted bot (rival:): one bot would play in several matches at once")
         return {
             "t": self.t, "round": self.round.copy(), "sim": env.vec.save_states(),
             "env": {k: getattr(env, k).copy() for k in _ENV_ROWS if getattr(env, k, None) is not None},
@@ -118,7 +121,17 @@ class MidStarts:
                     **{o: {k: v.copy() for k, v in _rows(getattr(pool, o), pfe.M, skip=("raw",)).items()} for o in _POOL if getattr(pool, o, None) is not None}}
             if pfe is not None and env.is_snap.any() else None,
             "bots": [self._bots(e) for e in range(env.N)],
+            "style": pool.styles.save(slice(None)) if getattr(pool, "styles", None) is not None else None,
+            "paid": {k: v.copy() for k, v in env._paid.items()}, "events": self._events(),
         }
+
+    def _events(self) -> dict:
+        """What the extra pay for events remembers of the round (events.py, situations.py): rows of arrays, and of the arrays in `since`."""
+        ev = self.env.events
+        if ev is None:
+            return {}
+        out = {k: v.copy() for k, v in _rows(ev, self.env.N, skip=("a", "e", "lv", "wh", "centers")).items()}
+        return {**out, **{"since/" + k: v.copy() for k, v in getattr(ev, "since", {}).items()}}
 
     def _cut(self, snap: dict, e: int) -> dict:
         """One env's part of a snapshot (so the rest can be freed)."""
@@ -127,10 +140,23 @@ class MidStarts:
                 "fe": {k: v[e].copy() for k, v in snap["fe"].items()}, "priv": {k: v[e].copy() for k, v in snap["priv"].items()},
                 "rec": {k: v[e].copy() for k, v in snap["rec"].items()}, "held": bool(snap["held"][e]),
                 "pfe": {o: {k: v[e * K:(e + 1) * K].copy() for k, v in x.items()} for o, x in snap["pfe"].items()} if snap["pfe"] is not None else None,
+                "style": self._style(snap["style"], e), "paid": {k: v[e].copy() for k, v in snap["paid"].items()}, "events": {k: v[e].copy() for k, v in snap["events"].items()},
                 "bots": snap["bots"][e], "uses": 0, "wins": 0, "flip": bool(self.env.seat_flip[e])}
+
+    def _style(self, x, e: int):
+        if x is None:
+            return None
+        K = self.env.pool.styles.m // self.env.N; r = slice(e * K, (e + 1) * K)
+        return {k: {q: v[r].copy() for q, v in w.items()} if k == "p" else w[:, r].copy() if k == "late" else w[r].copy() for k, w in x.items()}
 
     def restore(self, e: int, m: dict) -> None:
         env = self.env
+        for k, v in env._paid.items():
+            v[e] = m["paid"].get(k, 0.0)
+        for k, v in m["events"].items():
+            (env.events.since[k[6:]] if k.startswith("since/") else getattr(env.events, k))[e] = v
+        if m["style"] is not None:
+            K = env.pool.styles.m // env.N; env.pool.styles.load(slice(e * K, (e + 1) * K), m["style"])
         env.start_tick[e] = env.vec.load_state(e, m["sim"], 0)
         for k, v in m["env"].items():
             getattr(env, k)[e] = v
@@ -172,7 +198,8 @@ class MidStarts:
         best = None
         for s in self.ring:
             age = self.t - s["t"]
-            if s["round"][e] != self.round[e] or not s["env"]["alive"][e, 0] or not s["env"]["seat_alive"][e, 1:].any() or age * self.dt < lo:
+            if s["round"][e] != self.round[e] or not s["env"]["alive"][e, 0] or not s["env"]["seat_alive"][e, 1:].any() or age * self.dt < lo \
+                    or s["priv"]["round_tick"][e] <= 0:  # copied before the new round's memories were cleared: it holds the round before (D243; reverse.py had this)
                 continue
             if s["priv"]["round_tick"][e] <= 0:  # the round's very start: that is a full round, not a moment
                 continue

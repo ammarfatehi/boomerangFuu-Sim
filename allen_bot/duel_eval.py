@@ -2,6 +2,7 @@
 
     python -m allen_bot.duel_eval --a runs/x/final.pt --b runs/ppo_v2_ft5/final.pt --episodes 400
 
+For old nets (no menu, no memory): anything newer is refused when it is loaded; use quickexam or gate for those.
 Prints A's win rate (+/- 95% CI), kills/deaths per episode, and draw/timeout rate.
 """
 from __future__ import annotations
@@ -13,6 +14,7 @@ import numpy as np
 import torch
 
 from allen_bot.env import AllenVecEnv
+from allen_bot.gate import _ci, fair
 from allen_bot.policy import HIDDEN, AllenPolicy
 from allen_bot.snapshot import SnapshotPool
 
@@ -39,14 +41,14 @@ def duel(a: str, b: str, episodes: int = 400, envs: int = 128, seed: int = 4321,
         env._draw_opponents(e)
     obs = env.reset()
     infos: list[dict] = []
-    steps = 0
-    while len(infos) < episodes and steps < 200_000:
+    steps, need = 0, -(-episodes // envs)
+    while fair(infos, envs, need) is None and steps < 200_000:
         logits = pa.actor_logits(torch.as_tensor(obs, device=device))
         act = torch.stack([lg.argmax(dim=-1) for lg in logits], dim=-1)
         obs, *_ = env.step(act.cpu().numpy())
         infos += env.pop_infos()
         steps += 1
-    infos = infos[:episodes]
+    infos = fair(infos, envs) or infos
     win = np.array([i["win"] for i in infos], dtype=np.float64)
     n = len(win)
     p = float(win.mean()) if n else 0.0
@@ -54,7 +56,8 @@ def duel(a: str, b: str, episodes: int = 400, envs: int = 128, seed: int = 4321,
         "a": a,
         "b": b,
         "episodes": n,
-        "a_win": f"{100 * p:.1f}% +/- {100 * 1.96 * np.sqrt(p * (1 - p) / max(n, 1)):.1f}%",
+        "a_win": f"{100 * p:.1f}% +/- {100 * _ci(p, n):.1f}%",
+        "draw": round(float(np.mean([i["draw"] for i in infos])), 3) if n else 0.0,
         "a_kills_per_ep": round(float(np.mean([i["kills"] for i in infos])), 3) if n else 0.0,
         "a_deaths_per_ep": round(float(np.mean([i["deaths"] for i in infos])), 3) if n else 0.0,
         "a_zone_deaths_per_ep": round(float(np.mean([i.get("zone_deaths", 0.0) for i in infos])), 3) if n else 0.0,

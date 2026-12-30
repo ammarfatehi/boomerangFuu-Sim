@@ -445,15 +445,15 @@ class AllenBotV2:
 
     def _place(self, feat: np.ndarray) -> np.ndarray:
         """D185: the auto router's logits, as router.Router.step."""
-        main = self.w, self._cw, self._hc
-        self.w, self._cw, self._hc = *self._own, self._hc_place
+        main = self.w, self._cw, self._hc, self.res
+        self.w, self._cw, self._hc, self.res = *self._own, self._hc_place, ()  # residual blocks belong to the main net alone
         try:
             h = self._encode_features(feat)
             if "actor_enc.core.out.weight" in self.w:
                 h = self._remember(h); self._hc_place = self._hc
             return self._lin("actor_enc.head", h)
         finally:
-            self.w, self._cw, self._hc = main
+            self.w, self._cw, self._hc, self.res = main
 
     def logits_from_features(self, feat: np.ndarray) -> list[np.ndarray]:
         hid = self._encode_features(feat if self._obs_mask is None else feat * self._obs_mask)  # as in training: only the net itself does not see them, the rules of the menu do

@@ -452,6 +452,7 @@ class AllenVecEnv:
         self.wild = WildStarts(self, 0.0, seed=self.seed216)
 
     def _draw_members(self, e: int) -> None:
+        self.setup[e] = ""
         use_pool = self.pool is not None and len(self.pool) > 0
         if use_pool:
             self.pool.ensure_state(self.N)
@@ -730,7 +731,7 @@ class AllenVecEnv:
             self._stun0 = s
         if "near" in b or "far" in b:
             pos = obs2[:, :self.active_players, 0:2] * wh[:, None] * 0.5
-            d = np.linalg.norm(pos[:, None, L:] - pos[:, :L, None], axis=-1).min(-1)
+            d = np.where(alive2[:, None, L:self.active_players], np.linalg.norm(pos[:, None, L:] - pos[:, :L, None], axis=-1), np.inf).min(-1)  # a dead one has no place
             ok = alive_now & alive2[:, :L] & alive2[:, L:self.active_players].any(1)[:, None] & ~fin[:, None]  # obs2 is of the next round then
             for k, on in (("near", d < BIAS_NEAR), ("far", d > BIAS_FAR)):
                 if k in b:
@@ -995,7 +996,7 @@ class AllenVecEnv:
             opp_slash0 = self.obs[:, :, 10] > 0.5
             opp_vuln0 = (self._opp_slash_cd > 0.0) | (self._opp_dash_cd > 0.0)
             was_oob = self.oob_side[:, :L, 5] > 0.5  # D57: outside the live zone just before this tick
-            was_sd = self.oob_side[:, 0, 4] > 0.5  # sudden death shrinking
+            was_sd = (self.oob_side[:, :, 4] > 0.5).any(1)  # sudden death shrinking, as any living player sees it (a dead one's row is empty)
             if ended.any():  # D86: the new round starts on a decision (tick 0), as in the harness, not halfway through this one
                 held = ended.copy()
                 self.vec.hold_next(np.nonzero(held)[0].tolist())
@@ -1092,13 +1093,14 @@ class AllenVecEnv:
             idle_r = -self.cfg.idle_pen * idle.astype(np.float32)
         phi1 = np.where(_hold, phi0 / self.cfg.gamma, phi1)
         shaped = (self.cfg.gamma * phi1 - phi0).reshape(N, L) * self.shaping_scale
+        pressed = a5 if seq is None else seq.max(0)  # a menu move presses from its second tick on (D243: these two never paid with the menu)
         if self.slash_bonus and self.path_feats and self._feat_obs is not None:
             _, _sw1, _pb1 = (np.asarray(x) for x in self.vec.get_map_dynamic())
             ev = (_pb1.reshape(N, -1).sum(1) > _pb0.reshape(N, -1).sum(1)) | (_sw1.reshape(N, -1) > _sw0.reshape(N, -1) + 0.05).any(1)
             ev &= ~ended
-            idle_r = idle_r + self.slash_bonus * (_hint & (a5[:, :, 4] > 0.5) & ev[:, None])
+            idle_r = idle_r + self.slash_bonus * (_hint & (pressed[:, :, 4] > 0.5) & ev[:, None])
         if self.dash_cost:
-            idle_r = idle_r - self.dash_cost * (a5[:, :, 3] > 0.5)
+            idle_r = idle_r - self.dash_cost * (pressed[:, :, 3] > 0.5)
         r = np.where(alive_start, sparse_r + shaped + idle_r, sparse_r)  # dead rows carry only post-death kill pay
         terminal = alive_start & (died | ended[:, None])
         truncated = np.zeros_like(terminal)
@@ -1108,6 +1110,8 @@ class AllenVecEnv:
             r = np.where(wild[:, None], 0.0, r)
             self._wild_acts = None
             self.wild.over(wild, ended)
+            for x in (self.ep_throws, self.ep_parries, self.ep_unarmed_deaths, self.ep_baits, self.ep_punish, self.ep_idle, self.ep_alive_dec):
+                x[wild & ~ended] = 0  # and is not what the learner did
         self.ep_ret += r
         for e, inf in fin_infos:
             inf["learner_return"] = float(self.ep_ret[e].mean())

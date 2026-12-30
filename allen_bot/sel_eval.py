@@ -3,7 +3,7 @@
 Usage: python -m allen_bot.sel_eval AGENT OPPS N PROCS [seed0] [out.npz]
   AGENT: a spec (see `make`), e.g. sel | sel:{"prior":"net"} | juker | mick | ~/juker/d71.npz
   OPPS:  one spec (duel) or several joined by '+' (FFA with AGENT + those seats), e.g. d71+juker+mick
-  env: ALLEN_ARENAS (default rooms,maze,enclosed; match k plays arena k % 3), JITTER (default 3.0), MAXT (5400 =
+  env: ALLEN_ARENAS (default: the six maps of the duels), JITTER (default 1.5), MAXT (5400 =
   tournament SimBackend), KEEP_AGENT=1 (default) keeps one AGENT object per worker process across matches, like
   tournament/runner.py does, so the selector's match-boundary detection is exercised for real.
 Rounds follow tournament/runner.py: duel = first to 3 round wins (seats swap every round, up to 2*3-1+4 rounds,
@@ -120,7 +120,7 @@ def play_round(env_cls, bots, arena, seed, jitter, maxt):
     from training.map_info import call_round_start, wants_map_state
     n = len(bots)
     env = env_cls(arena_id=arena, active_players=n, powerups_enabled=False, combat_delay_at_start_s=1.2)
-    env.reset(seed=seed, options={"arena_id": arena, "active_players": n, "powerups_enabled": False})
+    env.reset(seed=seed, options={"arena_id": arena, "active_players": n, "powerups_enabled": False, "round_end_delay_s": 1.45})  # as SimBackend
     _jitter(env, jitter, seed)
     mi = env.get_map_info()
     rng = np.random.default_rng(seed + 17)
@@ -186,13 +186,14 @@ def play_round(env_cls, bots, arena, seed, jitter, maxt):
 def play_match(args):
     agent, opps, k, seed = args
     from bfu_sim.env import BoomerangFuEnv
-    arenas = _arenas()
+    from allen_bot.field_eval import EVENT_DUEL_MAPS
+    arenas = _arenas() if os.environ.get("ALLEN_ARENAS") else list(EVENT_DUEL_MAPS)
     arena = arenas[k % len(arenas)]
-    jitter = float(os.environ.get("JITTER", "3.0"))
+    jitter = float(os.environ.get("JITTER", "1.5"))
     maxt = int(os.environ.get("MAXT", "5400"))
     if os.environ.get("KEEP_AGENT", "1") == "1":
         if agent not in _KEEP:
-            _KEEP[agent] = make(agent, 12345 + os.getpid())
+            _KEEP[agent] = make(agent, 12345)
         A = _KEEP[agent]
     else:
         A = make(agent, seed)

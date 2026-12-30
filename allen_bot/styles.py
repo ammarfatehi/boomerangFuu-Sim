@@ -48,6 +48,19 @@ class Styles:
         self.late[:, r] = [N_DIRS, 0, 0, 0]
         self.last_pos[r] = np.nan
 
+    ROWS = ("on", "t", "act_band", "side", "hold_left", "away_t", "vel", "last_pos")
+
+    def save(self, r) -> dict:
+        """A copy of rows r (a slice), for a round that is played on from a saved moment."""
+        return {"p": {k: v[r].copy() for k, v in self.p.items()}, "late": self.late[:, r].copy(), **{k: getattr(self, k)[r].copy() for k in self.ROWS}}
+
+    def load(self, r, x: dict) -> None:
+        for k, v in x["p"].items():
+            self.p[k][r] = v
+        self.late[:, r] = x["late"]
+        for k in self.ROWS:
+            getattr(self, k)[r] = x[k]
+
     def temps(self, r: np.ndarray) -> np.ndarray:
         return self.p["temp"][r]
 

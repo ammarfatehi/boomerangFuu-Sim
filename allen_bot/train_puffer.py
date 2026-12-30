@@ -21,6 +21,7 @@ import pufferlib.spaces
 from gymnasium import spaces
 
 from allen_bot.env import ACTION_NVEC, OBS_DIM, AllenVecEnv
+from allen_bot.gate import fair
 from allen_bot.policy import AllenPolicy, HIDDEN
 from allen_bot.reward import RewardCfg
 
@@ -70,7 +71,9 @@ def evaluate_vs(policy, device, opponent: str, learner_seats: int = 1, envs: int
     h = torch.zeros(n, HIDDEN, device=device)
     c = torch.zeros(n, HIDDEN, device=device)
     obs = env.reset()
-    for _ in range(ticks // frame_skip):
+    infos, t = [], 0
+    while t < ticks // frame_skip or (fair(infos, envs) is None and t < 4 * ticks):  # every match counts with as many rounds as the others
+        t += 1
         state = {"lstm_h": h, "lstm_c": c}
         logits, _ = policy.forward_eval(torch.as_tensor(obs, device=device), state)
         if greedy:
@@ -79,7 +82,10 @@ def evaluate_vs(policy, device, opponent: str, learner_seats: int = 1, envs: int
             act, _, _ = pufferlib.pytorch.sample_logits(logits)
         h, c = state["lstm_h"], state["lstm_c"]
         obs, *_ = env.step(act.cpu().numpy())
-    infos = env.pop_infos()
+        infos += env.pop_infos()
+        new = torch.as_tensor(np.repeat(env.ended, learner_seats), device=device)
+        h[new], c[new] = 0.0, 0.0  # a new round starts without the memory of the last one
+    infos = fair(infos, envs) or infos
     if not infos:
         return {"episodes": 0}
     wins = np.mean([i["win"] for i in infos])

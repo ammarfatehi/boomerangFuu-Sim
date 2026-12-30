@@ -155,6 +155,8 @@ def measure_input_scales(policy: "AllenPolicy", batches) -> dict[str, np.ndarray
             c = next((v for k, v in alive.items() if n.endswith(k)), None)
             got[n].append(x if c is None else x[x[:, c] > 0.5])
         return f
+    if getattr(policy, "mem_w", 0):
+        raise ValueError("--norm-inputs is not measured for a net with a memory (--lstm)")
     hs = [policy.get_submodule(n).register_forward_pre_hook(hook(n)) for n in FIRST_LAYERS]
     with torch.no_grad():
         for obs, priv in batches:
@@ -861,8 +863,8 @@ class AllenPolicy(nn.Module):
             torch.set_rng_state(rng)
         self.router, self.mem_w = bool(router), int(lstm) + int(router_lstm)  # mem_w: width of the memory a player carries along
         if router:  # D185: the places are chosen by a net of its own (router.py)
-            if not (goals and lstm) or norm or scale or label:
-                raise ValueError("--own-router needs --goals and --lstm, and does not go with --actor-norm, --norm-inputs or --opp-label")
+            if not (goals and lstm) or norm or scale or label or aim:
+                raise ValueError("--own-router needs --goals and --lstm, and does not go with --actor-norm, --norm-inputs, --opp-label or --aim")
             from allen_bot.router import Router
             rng = torch.get_rng_state()
             enc = ObsV2Encoder(hidden, obs_dim=obs_dim, **ak)

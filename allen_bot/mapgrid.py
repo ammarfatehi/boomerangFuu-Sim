@@ -234,7 +234,7 @@ class MapGrid:
         sw = np.zeros(self.n_sw, np.float32)
         pb = np.zeros(self.n_pr, np.float32)
         if map_state is not None:
-            by_wi = {int(m["wall_index"]): (m["x"], m["y"]) for m in map_state.get("moving_walls", [])}
+            by_wi = {int(m["wall_index"]): (m["x"], m["y"]) for m in map_state.get("moving_walls", []) if m.get("wall_index") is not None}
             for i, wi in enumerate(self.mw_index[a]):
                 if wi in by_wi:
                     mw[i] = by_wi[wi]

@@ -53,7 +53,7 @@ class Goals:
         self.me, self.next = np.zeros((M, 2), np.float32), np.zeros((M, N_GOALS, 2), np.float32)  # where he is, the next point on the way to each place
         self.ok, self.dist = np.zeros((M, N_GOALS), bool), np.zeros((M, N_GOALS), np.float32)
         self.jump, self.lever, self.crate = np.zeros((M, N_GOALS), bool), np.full((M, N_GOALS), -1), np.zeros((M, N_GOALS), bool)  # what the first step needs
-        self.ask = np.ones(M, bool)
+        self.ask = np.ones(M, bool); self.sw = self.pb = None  # levers and crates at the last look
 
     def _stays(self, a, t, rect):
         """(cells) in bounds when the arena has shrunk; None while it cannot be told yet. rect: the live bounds now. As ZoneNav._final_box."""
@@ -69,6 +69,8 @@ class Goals:
         """ai (M,) arena, feat (M, ..) his other inputs, side (M, 5+): the live bounds and is the arena shrinking,
         dyn: gate centres, lever cooldowns, broken crates (get_map_dynamic, a row per player), walls: LiveMap with a row per player (for FIT) -> the GOAL_W inputs"""
         M = self.M; mw, sw, pb = dyn; sudden = side[:, 4] > 0.5
+        i, g = np.arange(M), np.maximum(self.seen, 0); lv = self.lever[i, g]
+        if self.sw is not None: self.goal[(lv >= 0) & (sw[i, np.maximum(lv, 0)] > self.sw[i, np.maximum(lv, 0)] + 1e-3) & (self.seen == LEVER) & (self.goal == LEVER)] = -1  # hit it, done there: what next? Here and not in pay(), which a match never calls (D243)
         if reset is not None:
             self.goal[reset], self.held[reset], self.new[reset] = -1, 0, True
         me = center + feat[:, :2] * wh * 0.5
@@ -151,7 +153,6 @@ class Goals:
         if sw is not None:  # the lever or crate the way needed: worth a full walk
             lv = self.lever[i, g]; hit = (lv >= 0) & (sw[i, np.maximum(lv, 0)] > self.sw[i, np.maximum(lv, 0)] + 1e-3)
             d = np.where(hit | self.crate[i, g] & (pb.sum(1) > self.pb.sum(1)), 1.0, d)
-            self.goal[hit & (self.seen == LEVER) & (self.goal == LEVER)] = -1  # done there: what next?
         off = (self.seen < 0) | (self.seen == ENEMY) & (self.dist[i, ENEMY] < ENEMY_FREE)
         return np.where(off, 0.0, d).astype(np.float32)
 

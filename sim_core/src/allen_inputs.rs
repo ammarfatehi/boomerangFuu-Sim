@@ -191,6 +191,9 @@ fn recall_row(s: &Rec, i: usize, raw: &[f32], held: bool, wh: V2, live: bool, dt
     let (mut new_t, mut new_v) = ([0f32; 6], [[0f32; 2]; 6]);
     let (mut opos, mut orec, mut ook) = ([[0f32; 2]; 7], [false; 7], [false; 7]);
     let old_no: [bool; 6] = (&*no).try_into().unwrap();
+    if fix.is_some() {
+        no.fill(false);
+    }
     for k in 0..N_E {
         let e = &raw[E_OFF + k * E_W..E_OFF + (k + 1) * E_W];
         let ok = e[4] > 0.5 && live;
@@ -209,7 +212,9 @@ fn recall_row(s: &Rec, i: usize, raw: &[f32], held: bool, wh: V2, live: bool, dt
             let not = r && (old_no[q] || (can && p < (0.5 * 0.03f64) as f32 && t > 0.36));
             r = (r && !not) || sure;
             t = if sure { mx(4.0 * (1.0 - unsafe { powf(clamp(0.8 - p, 0.0, 1.0), 0.25) }), dt as f32) } else if r { t } else { 0.0 };
-            no[q] = not && ok && !sure;
+            if ok {
+                no[q] = not && !sure; // an empty slot has id 0 too: it wiped the note about player 0
+            }
         }
         if ok {
             new_t[q] = t;

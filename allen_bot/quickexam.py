@@ -97,7 +97,7 @@ class Net:
     def __init__(self, path: str, greedy: bool, exact: bool = False) -> None:
         from allen_bot import fastfeat, submission_v2 as S
         b = self.b = S.AllenBotV2(path, greedy=greedy)
-        odd = [k for k in ("dash_ahead", "goals_on", "seer", "toggle", "memory", "attn", "_own", "trunk_norm") if getattr(b, k) is not None and getattr(b, k) is not False and getattr(b, k) != 0]
+        odd = [k for k in ("dash_ahead", "goals_on", "seer", "toggle", "memory", "attn", "_own", "trunk_norm") if not (getattr(b, k) is None or isinstance(getattr(b, k), (bool, int)) and not getattr(b, k))]
         from bfu_sim._sim_core import AllenNet
         if b.res and not hasattr(AllenNet, "RES"):
             odd.append("residual blocks: older simulator")

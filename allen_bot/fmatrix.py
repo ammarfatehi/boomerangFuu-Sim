@@ -105,6 +105,8 @@ def one(a):
     key = ("me", row, False)
     if key not in F._C:
         F._C[key] = Watch(_make(row, seed, False))
+    if ("opp", col) not in F._C:  # both draw their moves: field_eval lets an opponent always play its best move, and M[a][b] would not be the other side of M[b][a]
+        F._C[("opp", col)] = _make(col, seed + 101, False)
     w = F._C[key]
     w.c = np.zeros(7)
     r = F._round((row, col, k, seed, False))

@@ -1,4 +1,5 @@
 """D243: what the reviewers of round 1 found outside the inputs: one test each."""
+import json
 import os
 
 import numpy as np
@@ -67,3 +68,106 @@ def test_a_parry_is_not_a_swing_he_makes():
     f = np.zeros((Q.H + 6, 2, Q.N_FACTS), np.float32); f[..., 10] = f[..., 12] = 1.; f[0, :, 11] = 1.
     for t in range(3, len(f)): f[t, 0, 6] = max(1.17 - .05 * (t - 3), 0); f[t, 1, 6] = max(.97 - .05 * (t - 3), 0)  # .. his clock jumps: a parry, a swing
     f[:3, 0, 6] = .6, .55, .5; yes, ok, *_ = Q.answers(f); assert ok[0, :, 0].all() and yes[0, :, 0].tolist() == [0., 1.]
+
+
+# ---- round 2
+def _infos():
+    from allen_bot.env import load_world
+    from training.map_info import build_map_info
+    const, jsons, _ = load_world(); return [build_map_info(json.loads(j), json.loads(const)) for j in jsons]
+
+
+def test_a_lever_that_was_hit_is_done_without_the_pay():
+    """A match never calls pay(): the place must be given up in refresh()."""
+    from allen_bot import goals as G
+    infos = _infos(); a = next(i for i, m in enumerate(infos) if m.get("switches")); g = G.Goals([infos[a]], 1); wh, mid = np.array([infos[a]["size"]], np.float32), np.array([infos[a]["center"]], np.float32)
+    x, side, n = np.zeros((1, 800), np.float32), np.array([[-1, -1, 1, 1, 0, 0]], np.float32), len(infos[a]["switches"])
+    from allen_bot.mapgrid import MapGrid
+    home = MapGrid(infos).dyn_from_map_state(a, None)[0][None]; dyn = lambda cd: (home, np.full((1, n), cd, np.float32), np.zeros((1, max(1, len(infos[a].get("props", [])))), np.float32))
+    g.refresh(np.zeros(1, int), x, wh, mid, side, dyn(0.), np.ones(1, bool)); assert g.ok[0, G.LEVER]; g.choose(np.array([G.LEVER]))
+    g.refresh(np.zeros(1, int), x, wh, mid, side, dyn(0.)); assert g.seen[0] == G.LEVER; g.choose(np.array([G.LEVER])); g.refresh(np.zeros(1, int), x, wh, mid, side, dyn(1.)); assert g.goal[0] == -1 and g.ask[0]
+
+
+def test_it_makes_no_difference_which_number_the_enemy_has():
+    """He stands still, his disc lies out and nothing pulls on it: after SURE_S it is no recall, and stays none. An empty slot carries the id of player 0 and wiped that."""
+    from types import SimpleNamespace as NS
+    from allen_bot import recall as R
+    from allen_bot.seatflip import DISC, OPP, OPP_W
+    told = {}
+    for his in (0, 1):
+        o = np.zeros((1, 277), np.float32); o[0, 14] = 1 - his; o[0, OPP:OPP + 2] = .3; o[0, OPP + 4] = 1; o[0, OPP + 15] = his; o[0, DISC:DISC + 2] = .2; o[0, DISC + 6] = 1; o[0, DISC + 8] = his
+        from allen_bot.features import adapt_obs_277
+        raw = adapt_obs_277(o); tr, fix = R.RecallTracker(1, 2 / 60), NS(pull_ok=np.ones((1, 6), bool), pull=np.zeros((1, 6), np.float32)); told[his] = [bool(tr.update(raw, np.zeros(1), np.full((1, 2), 32., np.float32), None, fix)[0, R.REC_ME]) for _ in range(60)]
+    assert told[0] == told[1] and any(told[1][:12]) and not any(told[1][12:])
+
+
+def test_every_match_counts_with_as_many_rounds():
+    from allen_bot.gate import fair
+    x = [dict(env=e, n=k) for k in range(3) for e in (0, 1, 1)]  # match 1 finishes twice as many
+    y = fair(x, 2); assert [i["env"] for i in y].count(0) == [i["env"] for i in y].count(1) == 3 and fair(x, 2, 4) is None and fair(x[1:], 3) is None
+
+
+def test_a_vote_forgets_with_every_net(monkeypatch):
+    from allen_bot import field_eval, submission_v2
+    done = []
+
+    class Bot:
+        rec = toggle = memory = None
+        def __init__(self, weights_path, **k): self.w = weights_path
+        def logits_from_features(self, f): return []
+        def reset(self, *a, **k): done.append(self.w)
+    monkeypatch.setattr(submission_v2, "AllenBotV2", Bot); b = field_eval._make("a.npz+b.npz", 0, False); b.reset(); assert sorted(done) == ["a.npz", "b.npz"]
+
+
+def test_a_wall_without_a_number_is_no_crash():
+    from allen_bot.mapgrid import MapGrid
+    g = MapGrid(_infos()); np.testing.assert_array_equal(g.dyn_from_map_state(0, {"moving_walls": [{"wall_index": None, "x": 1., "y": 1.}]})[0], g.mw_home[0])
+
+
+def _pay(menu: bool, **kw):
+    from allen_bot.env import AllenVecEnv
+    from allen_bot.menu import MOVES
+    new_sim(); e = AllenVecEnv(num_envs=24, learner_seats=1, active_players=2, seed=3, obs_version=2, oob_feats=True, path_feats=True, grid_feats=True, recall_feats=True, true_inputs=menu, menu=menu, opp_mix=(1, 0, 0), **kw); r = np.random.default_rng(0)
+    return e, r, [i for i, m in enumerate(MOVES) if m[0] == "dash"]
+
+
+@pytest.mark.parametrize("menu", (True, False))
+def test_a_dash_costs_what_it_says(menu):
+    """A move of the menu presses from its second tick on: --dash-cost looked at the first."""
+    paid = {}
+    for cost in (0., .5):
+        e, r, dash = _pay(menu, dash_cost=cost); total, n = 0., 0
+        for t in range(60):
+            a = np.zeros((24, 4), np.int64); now = r.random(24) < .3
+            if menu: a[:, 0] = np.where(now, dash[0], 0)
+            else: a[:, 2] = now
+            up = e.alive[:, 0].copy(); total += float(e.step(a)[1][up].sum()); n += int((now & up).sum()); e.pop_infos()
+        paid[cost] = total, n
+    assert paid[0.][1] == paid[.5][1] > 100 and abs(paid[0.][0] - paid[.5][0] - .5 * paid[.5][1]) < .01, paid
+
+
+def test_a_dead_enemy_is_not_near():
+    from allen_bot.env import AllenVecEnv
+    q = AllenVecEnv(num_envs=2, learner_seats=1, active_players=3, seed=3, obs_version=2, opp_mix=(1, 0, 0)); q.bias = {"near": 1.}; o = np.zeros_like(q.obs); o[:, 0, 0] = .1; o[:, 2, 0] = .9
+    up = np.zeros((2, o.shape[1]), bool); up[:, [0, 2]] = True; up[1, 1] = True; got = q._bias_pay(np.zeros((2, o.shape[1], 16)), o, up, np.ones((2, 1), bool), np.ones(2, bool), np.full((2, 2), 40., np.float32), np.zeros(2, bool))
+    assert got[0, 0] == 0 and got[1, 0] > 0  # the dead one's row is zeros, the middle of the map: 2 from me
+
+
+def test_sudden_death_is_reported_whoever_died_first():
+    from allen_bot.env import AllenVecEnv
+    for fast in ("1", "0"):
+        os.environ["ALLEN_FAST_TICK"] = fast
+        try: e = AllenVecEnv(num_envs=48, learner_seats=1, active_players=4, seed=4, obs_version=2, opp_mix=(1, 0, 0), sd_curriculum=(1., 3., 3.)); r = np.random.default_rng(1); early = late = 0
+        finally: os.environ.pop("ALLEN_FAST_TICK")
+        for t in range(700):
+            e.step(np.stack([r.integers(0, 17, 48), r.integers(0, 2, 48), r.random(48) < .1, r.random(48) < .2], -1).astype(np.int64))
+            for i in e.pop_infos():
+                if i["ticks"] > 3 * 60 + 30: late += 1; assert i["reached_sd"] == 1, (fast, i)
+                early += i["ticks"] < 3 * 60 - 5 and i["reached_sd"] == 0
+        assert late > 20, (late, early)
+
+
+def test_the_copies_meet_other_dice(monkeypatch):
+    from allen_bot import rewind
+    from allen_bot.snapshot import pool_member
+    e = pool_env(monkeypatch, True, n=4, nets=(pool_member("aimbot:0.5"),)); was = [b.rng.bit_generator.state for b in e.aimbots]; rewind.dice(e, 5); now = [b.rng.bit_generator.state for b in e.aimbots]; assert all(a != b for a, b in zip(was, now))

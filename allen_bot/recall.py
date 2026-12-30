@@ -111,7 +111,7 @@ class RecallTracker:
             no = r & (self.no[rows, pid] | (can & (p < 0.5 * SEE) & (t > SURE_S)))
             r = (r & ~no) | yes
             t = np.where(yes, np.maximum(RAMP_S * (1.0 - np.clip(0.8 - p, 0.0, 1.0) ** 0.25), dt), np.where(r, t, 0.0)).astype(np.float32)
-            self.no[rows, pid] = no & ok & ~yes
+            a, b = np.nonzero(ok); self.no[:] = False; self.no[a, pid[a, b]] = (no & ~yes)[a, b]  # an empty slot has id 0 too: it wiped the note about player 0 (D243)
         new = np.zeros((M, 6), np.float32)
         mi, si = np.nonzero(ok)
         new[mi, pid[mi, si]] = t[mi, si]

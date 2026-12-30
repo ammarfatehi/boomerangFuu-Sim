@@ -121,6 +121,15 @@ def _ci(p: float, n: int) -> float:
     return 1.96 * math.sqrt(p * (1 - p) / (n + 4))
 
 
+def fair(infos: list[dict], envs: int, need: int = 0) -> list[dict] | None:
+    """The same number of rounds from every match, at least `need`; None = not there yet. "The first N rounds to finish" are mostly the short ones."""
+    by: list[list] = [[] for _ in range(envs)]
+    for i in infos:
+        by[i["env"]].append(i)
+    k = min(map(len, by))
+    return None if k < max(need, 1) else [i for x in by for i in x[:k]]
+
+
 def _row(label: str, R: list, arenas: list[str], **kw) -> dict:
     X = np.asarray([x[:5] for x in R], float)
     sel = lambda m: X[m, 0].mean() if m.any() else float("nan")

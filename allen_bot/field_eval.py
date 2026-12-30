@@ -58,6 +58,13 @@ def _make(spec: str, seed: int, greedy: bool):
             assert all(b.rec is None and b.toggle is None and b.memory is None for b in bots), "a vote needs nets with the same inputs"
             fs = [b.logits_from_features for b in bots]
             bots[0].logits_from_features = lambda f: _vote([g(f) for g in fs])
+            first = bots[0].reset
+
+            def reset(*a, **k):  # all of them forget the round before
+                for b in bots[1:]:
+                    b.reset(*a, **k)
+                return first(*a, **k)
+            bots[0].reset = reset
         return bots[0]
     path, _, bot_spec = spec.partition("|")  # a field submission: "folder|abs spec"
     if path not in sys.path:
