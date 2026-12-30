@@ -234,14 +234,22 @@ class Dashes:
         self.vel, self.stun_n = np.zeros((M, 6, 2), np.float32), np.zeros((M, 6), np.float32)
         self.dash, self.seen, self.pos = np.zeros((M, 6), bool), np.zeros((M, 6), bool), np.zeros((M, 6, 2), np.float32)
         self.path, self.call = np.zeros((M, 6, PATH + 1, 2), np.float32), None
-        self.guess = None  # (rows, players, hidden state) the last prediction expects now
+        # what the last prediction expects now, and for whom there is one
+        self.g_has, self.g_stun, self.g_p, self.g_dir = np.zeros((M, 6), bool), np.zeros((M, 6), bool), np.zeros((M, 6, 2), np.float32), np.zeros((M, 6, 2), np.float32)
+        self.g_timer, self.g_push, self.g_t, self.g_dur = (np.zeros((M, 6), np.float32) for _ in range(4))
 
     def reset(self, m) -> None:
         self.timer[m] = self.push[m] = self.push_t[m] = self.stun_n[m] = 0.0
-        self.dash[m] = self.seen[m] = False
+        self.dash[m] = self.seen[m] = self.g_has[m] = False
         self.vel[m] = 0.0
-        if self.guess is not None:
-            self.guess[2][m] = False
+
+    def _keep(self, at, cols, kept) -> None:
+        """What predict() expects at the next look, for the rows `at` and the players `cols`."""
+        ix = np.ix_(at, cols)
+        self.g_has[ix] = True
+        for x, y in zip((self.g_p, self.g_timer, self.g_push, self.g_dir, self.g_t, self.g_dur, self.g_stun), kept):
+            x[ix] = y
+        self.path[ix] = kept[8]
 
     def _began(self, start, unsure, first, pos, vel, face, here, stunned, walls, rows) -> None:
         """A dash that met something at once: play both beginnings from the last look and keep the one that ends where they are. Writes into start."""
@@ -281,17 +289,9 @@ class Dashes:
         push, push_dir, push_dur = self.push.copy(), self.push_dir.copy(), self.push_dur.copy()
 
         # what the last prediction expected, where it came true
-        sure = np.zeros((M, 6), bool)
-        if self.guess is not None:
-            cols, at, ok, g = self.guess
-            for c, j in enumerate(cols):
-                w = at[ok[at]]
-                q = np.nonzero(ok[at])[0]
-                good = here[w, j] & (np.linalg.norm(g[0][q, c] - pos[w, j], axis=-1) < 0.25) & (g[6][q, c] == stunned[w, j]) & ~first[w, j]
-                w, q = w[good], q[good]
-                sure[w, j] = True
-                timer[w, j] = np.where(dashing[w, j], g[1][q, c], 0.0)
-                push[w, j], push_dir[w, j], push_t[w, j], push_dur[w, j] = g[2][q, c], g[3][q, c], g[4][q, c], g[5][q, c]
+        sure = self.g_has & here & (np.linalg.norm(self.g_p - pos, axis=-1) < 0.25) & (self.g_stun == stunned) & ~first
+        timer[sure] = np.where(dashing, self.g_timer, 0.0)[sure]
+        push[sure], push_dir[sure], push_t[sure], push_dur[sure] = self.g_push[sure], self.g_dir[sure], self.g_t[sure], self.g_dur[sure]
         # where it did not: the push is what the speed change leaves over; a dash that hit somebody stops and has a third left
         a = (vel - self.vel * DM ** T) / sum(DM ** k for k in range(1, T + 1))
         mid = np.clip((old_timer + 0.5 * (T - 1) * DT) / DASH_DUR_S, 0.0, 1.0)
@@ -327,7 +327,7 @@ class Dashes:
         self.vel, self.dash = np.where(here[..., None], vel, 0.0).astype(np.float32), dashing
 
         at = np.nonzero(dashing.any(1))[0]
-        self.guess = None
+        self.g_has[:] = False
         if at.size == 0:
             return at, np.zeros(0, np.int64), None
         cols = np.nonzero(here[at].any(0))[0]
@@ -335,8 +335,8 @@ class Dashes:
         args = (pos[ix], vel[ix], face[ix], dashing[ix], timer[ix], here[ix], stunned[ix] & here[ix], self.push[ix], self.push_dir[ix], self.push_t[ix],
                 self.push_dur[ix], pos[at, me[at]])
         out, kept = predict(*args, walls, rows[at], keep=T)
-        self.path[ix], self.call = kept[8], (at, cols, args, walls, rows)
-        self.guess = (cols, at, np.isin(r, at), kept)
+        self.call = (at, cols, args, walls, rows)
+        self._keep(at, cols, kept)
         return at, cols, out
 
     def catch(self, i, j, at_, vel_, hot, aim):
@@ -355,7 +355,5 @@ class Dashes:
             full[q, c] = x
         w = np.unique(q)
         out, kept = predict(*(z[w] for z in args), walls, rows[at[w]], keep=self.ticks, discs=tuple(z[w] for z in d))
-        self.path[np.ix_(at[w], cols)] = kept[8]
-        for x, y in zip(self.guess[3], kept):
-            x[w] = y
+        self._keep(at[w], cols, kept)
         return at[w], cols, out

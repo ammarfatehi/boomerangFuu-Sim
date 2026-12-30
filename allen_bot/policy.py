@@ -420,7 +420,7 @@ def critic_grid_of(sd: dict) -> str | None:
         return "small" if sd[k].shape[0] == 8 else "own"
     if "actor_enc.grid_enc.near.0.weight" not in sd:
         return "own"  # no grid inputs at all
-    return "actor" if sd["critic_enc.trunk.0.weight"].shape[1] == sd["actor_enc.trunk.0.weight"].shape[1] - _own_inputs(sd) else "none"
+    return "actor" if sd["critic_enc.trunk.0.weight"].shape[1] == sd["actor_enc.trunk.0.weight"].shape[1] - _own_inputs(sd) + GOAL_W * ("critic_enc.goals" in sd) else "none"
 
 
 def layer(i: int, o: int, std: float = 2.0 ** 0.5) -> nn.Linear:

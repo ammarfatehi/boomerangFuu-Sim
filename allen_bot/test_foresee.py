@@ -243,3 +243,9 @@ def test_who_holds_a_disc_is_what_the_simulator_says():
         assert (m[there, 0] == raw[there, 1]).all() and (m[there, 1] == raw[there, 0]).all()
         seen.append(raw[there]); env.step(np.concatenate([g.integers(0, len(Q.KIND), (16, 1)), np.zeros((16, 3), int)], -1)); env.pop_infos()
     r = np.concatenate(seen); assert (r.mean(0) > 0.05).all() and (r.mean(0) < 0.95).all() and (r[:, 0] != r[:, 1]).mean() > 0.05, r.mean(0)
+
+
+def test_a_kill_counts_also_when_i_die_in_the_same_decision():
+    from allen_bot.privileged import PRIV_TOTAL_DIM
+    n = 4; o, p, f = np.zeros((1, n, 1200), np.float32), np.zeros((1, n, PRIV_TOTAL_DIM), np.float32), np.zeros((1, n), bool); rew, died = np.array([[1., .2, -.8, 0.]], np.float32), np.array([[False, True, True, False]])
+    x = Q.facts(o, p, rew, died, ~f, f, death=-.8); np.testing.assert_array_equal(x[0, :, 8:10], [[0, 1], [1, 1], [1, 0], [0, 0]])

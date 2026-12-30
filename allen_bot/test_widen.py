@@ -51,9 +51,11 @@ def test_a_net_with_its_own_router_is_told_new_things_without_playing_otherwise(
 def test_a_critic_that_shares_the_actors_picture_is_known_again():
     """D243: also when the actor makes inputs of its own (--rel-inputs): it was read as 'none', and a fresh critic took its place without a word."""
     from allen_bot.policy import critic_grid_of
+    from allen_bot.recall import GOAL_W
     for rel in (False, True):
         for mode in ("small", "own", "actor", "none"):
-            p = AllenPolicy(obs_dim=2561, critic_priv_dim=239, critic_grid=mode, menu=True, rel=rel, true=True, lstm=16, hidden=32); assert critic_grid_of(p.state_dict()) == mode, (rel, mode)
+            for goals in (False, True):
+                p = AllenPolicy(obs_dim=2561 + GOAL_W * goals, critic_priv_dim=239, critic_grid=mode, menu=True, rel=rel, true=True, lstm=16, hidden=32, goals=goals); assert critic_grid_of(p.state_dict()) == mode, (rel, mode, goals)
 
 
 def test_a_menu_net_that_holds_its_moves_is_no_pool_opponent():
@@ -61,3 +63,9 @@ def test_a_menu_net_that_holds_its_moves_is_no_pool_opponent():
     from allen_bot.snapshot import SnapshotPool
     p = AllenPolicy(obs_dim=2561, menu=True, rel=True, true=True, lstm=16, hidden=32); pool = SnapshotPool(None, "cpu", seed=1); pool.add_net(p); p.set_options(4, False)
     with pytest.raises(NotImplementedError, match="move-hold"): pool.add_net(p)
+
+
+def test_a_pool_net_plays_without_the_forced_presses_of_its_training():
+    from allen_bot.snapshot import SnapshotPool
+    p = AllenPolicy(obs_dim=2561, menu=True, rel=True, true=True, lstm=16, hidden=32); p.set_options(press_min=.1); assert p.press_c > 0
+    pool = SnapshotPool(None, "cpu", seed=1); pool.add_net(p); assert p.press_c == 0 and float(p.actor_enc.press_min) == 0

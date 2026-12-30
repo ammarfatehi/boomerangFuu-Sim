@@ -365,3 +365,21 @@ def test_a_new_round_starts_with_nobody_recalling(rust, monkeypatch):
     for _ in range(1500):
         did += int(env._aim_rec.sum()); env.step(_acts(rng, env.N)); env.pop_infos(); over += int(env.ended.sum()); assert not env._aim_rec[env.ended].any()
     assert over > 20 and did > 100, (over, did)
+
+
+@pytest.mark.parametrize("rust", (True, False))
+def test_a_moment_in_the_middle_of_a_dash_comes_back(rust, monkeypatch):
+    """D243, round 4: what the last look expected of a dash was not in the saved moment, so the time and place where it ends were wrong for three looks."""
+    monkeypatch.setenv("ALLEN_FAST_INPUTS", "1" if rust else "0"); n = 24; env = _env("mickbot", n, mid_starts=1e-9, recall_feats=True, true_inputs=True, menu=True); ms, r, seen, orig = env.mid, np.random.default_rng(1), 0, env._refresh_features
+    act = lambda: np.stack([np.where(r.random(n) < .4, r.integers(16, 53, n), r.integers(0, 16, n))] + [np.zeros(n, np.int64)] * 3, -1)
+    for k in range(12):
+        for _ in range(17): env.step(act())
+        got = {}
+        def hook(reset_mask=None): got["s"] = ms.snapshot(); return orig(reset_mask=reset_mask)
+        env._refresh_features = hook; env.step(act()); env._refresh_features = orig; first, up = np.array(env.learner_obs()), env.alive[:, 0] & ~env.ended  # a round that begins in this very look is never taken
+        hidden = got["s"]["fe"]["fix.dashes.g_has"].any(1) & up
+        for _ in range(9): env.step(act())
+        cuts = [ms._cut(got["s"], e) for e in range(n)]
+        for e in range(n): ms.restore(e, cuts[e])
+        orig(reset_mask=np.zeros(n, bool)); np.testing.assert_array_equal(np.array(env.learner_obs())[up], first[up]); seen += int(hidden.sum())
+    assert seen > 30, seen

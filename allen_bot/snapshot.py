@@ -197,6 +197,9 @@ class SnapshotPool:
             net.eval()
             for p in net.parameters():
                 p.requires_grad_(False)
+            if getattr(net, "press_c", 0.0) > 0:
+                net.set_options(press_min=0.0)  # practice only: the match bot ignores it
+        self._kinds = []
         self.nets.append(net)
         if len(self.nets) > self.max_size:
             self.nets.pop(1)  # keep the oldest as an anchor, drop the 2nd oldest

@@ -1289,7 +1289,7 @@ def main() -> None:
                         fc = None
                         if args.foresee:
                             from allen_bot.foresee import facts, more_facts
-                            fc = facts(*(roll[k][:T] for k in ("obs", "priv", "rew", "died", "mask", "fresh")))
+                            fc = facts(*(roll[k][:T] for k in ("obs", "priv", "rew", "died", "mask", "fresh")), death=env.kw["reward_cfg"].death if hasattr(env, "kw") else 0.0)
                             if args.foresee_more:
                                 fc = more_facts(fc, roll["obs"][:T], roll["act"][..., 0])
                         kept = getattr(getattr(env, "card", None), "enc", None)  # the card played it: trunk outputs and logits are still there

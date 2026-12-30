@@ -30,8 +30,9 @@ _ARENA, _HE = 7 + 3 + 5, PRIV_OPP_START  # places in the critic's extra inputs (
 _DASH_CD, _SLASH_CD, _THROWS = _HE + 6, _HE + 7, _HE + 21
 
 
-def facts(obs: np.ndarray, priv: np.ndarray, rew: np.ndarray, died: np.ndarray, mask: np.ndarray, fresh: np.ndarray) -> np.ndarray:
-    """(T, B, ..) -> (T, B, N_FACTS): he_x, he_y, disc_x, disc_y, has a disc out, dash_cd, slash_cd, throws, I die, I kill, I live, round starts, he is there."""
+def facts(obs: np.ndarray, priv: np.ndarray, rew: np.ndarray, died: np.ndarray, mask: np.ndarray, fresh: np.ndarray, death: float = 0.0) -> np.ndarray:
+    """(T, B, ..) -> (T, B, N_FACTS): he_x, he_y, disc_x, disc_y, has a disc out, dash_cd, slash_cd, throws, I die, I kill, I live, round starts, he is there.
+    death: what a death pays; a kill in the same decision counts all the same."""
     T, B = mask.shape
     wh = priv[..., _ARENA:_ARENA + 2] * 50.0
     me = obs[..., 0:2] * wh * 0.5
@@ -41,7 +42,7 @@ def facts(obs: np.ndarray, priv: np.ndarray, rew: np.ndarray, died: np.ndarray, 
     his = (d[..., 6] > 0.5) & (d[..., 7] < 0.5) & ~lost[..., None]
     k = his.argmax(-1)
     disc = me + np.take_along_axis(d, k[..., None, None], 2)[..., 0, :2] * wh
-    return np.concatenate([he, disc, np.stack([his.any(-1), priv[..., _DASH_CD], priv[..., _SLASH_CD], priv[..., _THROWS], died, rew >= 0.5,
+    return np.concatenate([he, disc, np.stack([his.any(-1), priv[..., _DASH_CD], priv[..., _SLASH_CD], priv[..., _THROWS], died, rew - death * died >= 0.5,
                                                mask, fresh, (obs[..., OPP_SLICE_START + 4] > 0.5) & ~lost], -1)], -1).astype(np.float32)
 
 

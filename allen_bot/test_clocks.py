@@ -6,7 +6,7 @@ import pytest
 
 os.environ.setdefault("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball")
 from allen_bot import features as F, privileged as P
-from allen_bot.menu import KIND, open_kinds
+from allen_bot.menu import KIND, THROW, open_kinds
 from allen_bot.snapshot import pool_member
 from allen_bot.test_maptruth import new_sim, pool_env
 
@@ -101,3 +101,14 @@ def test_a_disc_off_the_wall_is_no_parry(monkeypatch):
             x = np.zeros((64, 4), np.int64); x[:, 0] = r.choice(np.nonzero(KIND == 0)[0], 64); e.step(x); e.pop_infos()
         told[on] = T
     print("called a parry, of those no parry in the game:", told); assert told[False][1] >= 5 and told[True][1] <= told[False][1] // 5, told
+
+
+@pytest.mark.parametrize("foe, seed, most", (("mickbot", 1, .004), ("aimbot:1.0", 2, .008)))
+def test_a_disc_caught_again_before_the_next_look(monkeypatch, foe, seed, most):
+    """D243, round 4: he parries my disc and I have it back at once (his clock starts again, nothing of it is seen on the disc), or he throws and has his own back at once."""
+    new_sim(); e = pool_env(monkeypatch, True, n=48, nets=(pool_member(foe),), map_truth=True, seed=seed); r = np.random.default_rng(seed); wrong = looks = 0; much = np.array([10, 1, 1., 1., 1.5, 1.5, 1.5])  # walks much, so it throws charged discs
+    for t in range(500):
+        f = np.array(e.learner_obs()); q = np.asarray(e.vec.get_clocks()); on = e.alive[:, 0] & (f[:, F.OPP_SLICE_START + 4] > .5); looks += on.sum(); wrong += (np.abs(f[on, HIS + 1] * F.SLASH_CD_S - np.maximum(q[on, 1, 1], 0)) > .034).sum()
+        k = np.stack(open_kinds(f, True), -1); kind = (r.random(k.shape) ** (1 / much[None]) * k).argmax(1); a = np.zeros((48, 4), np.int64); a[:, 0] = [r.choice(np.nonzero(KIND == x)[0]) for x in kind]; q = (kind == 0) & (r.random(48) < .5); a[q, 0] = r.choice([0, 0, 1, 15, 4, 12], q.sum())
+        throws = np.nonzero(KIND == THROW)[0]; q = kind == THROW; a[q, 0] = throws[r.integers(0, 6, q.sum())]; e.step(a); e.pop_infos()
+    print(foe, wrong, looks, wrong / looks); assert looks > 10000 and wrong <= most * looks

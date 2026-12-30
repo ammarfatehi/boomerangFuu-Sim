@@ -139,6 +139,7 @@ allen_state!(Fix {
 allen_state!(DashSt {
     timer: f32, 6; push: f32, 6; push_t: f32, 6; push_dur: f32, 6; push_dir: f32, 12; vel: f32, 12; stun_n: f32, 6; dash: bool, 6; seen: bool, 6; pos: f32, 12;
     path: f32, 6 * (PATH + 1) * 2;
+    g_has: bool, 6; g_stun: bool, 6; g_p: f32, 12; g_dir: f32, 12; g_timer: f32, 6; g_push: f32, 6; g_t: f32, 6; g_dur: f32, 6;
 });
 allen_state!(Rec {
     t_held: f32, 1; t_rec: f32, 1; dead: bool, 1; was: bool, 2; aimed: bool, 1; opp_t: f32, 6; no: bool, 6; opp_v: f32, 12;
@@ -473,18 +474,6 @@ const LIMIT64: f64 = 45.0 / WS;
 
 const DM64: f64 = 1.0 - 11.0 * DT64;
 
-/// What the last prediction expects now: by row and player.
-struct Guess {
-    has: Vec<bool>,
-    p: Vec<V2>,
-    timer: Vec<f32>,
-    push: Vec<f32>,
-    push_dir: Vec<V2>,
-    push_t: Vec<f32>,
-    push_dur: Vec<f32>,
-    stun: Vec<bool>,
-}
-
 /// The players of the rows with a dash, as `play` wants them.
 #[derive(Default)]
 struct Ask {
@@ -606,7 +595,6 @@ struct Seen {
 
 struct Dash {
     s: DashSt,
-    guess: Guess,
     ticks: usize,
     slid: Vec<f64>,
 }
@@ -619,30 +607,24 @@ struct Call {
 }
 
 impl Dash {
-    fn new(s: DashSt, m: usize, ticks: usize) -> Self {
-        let n = m * 6;
+    fn new(s: DashSt, ticks: usize) -> Self {
         let mut slid = vec![0f64; PATH + 1];
         let mut c = 0.0;
         for (k, x) in slid.iter_mut().enumerate().skip(1) {
             c += DM64.powf(k as f64);
             *x = DT64 * c;
         }
-        let guess = Guess {
-            has: vec![false; n], p: vec![[0.0; 2]; n], timer: vec![0.0; n], push: vec![0.0; n], push_dir: vec![[0.0; 2]; n], push_t: vec![0.0; n],
-            push_dur: vec![0.0; n], stun: vec![false; n],
-        };
-        Self { s, guess, ticks, slid }
+        Self { s, ticks, slid }
     }
 
     fn keep(&mut self, at: &[usize], cols: &[usize], k: &Kept) {
-        let g = &mut self.guess;
+        let s = &self.s;
         for (r, &i) in at.iter().enumerate() {
             for (c, &j) in cols.iter().enumerate() {
-                let (a, b) = (i * 6 + j, r * cols.len() + c);
-                g.has[a] = true;
-                (g.p[a], g.timer[a], g.push[a], g.push_dir[a]) = (k.p[b], k.timer[b], k.push[b], k.push_dir[b]);
-                (g.push_t[a], g.push_dur[a], g.stun[a]) = (k.push_t[b], k.push_dur[b], k.stun[b]);
-                self.s.path.v(i)[j * (PATH + 1)..(j + 1) * (PATH + 1)].copy_from_slice(&k.path[b * (PATH + 1)..(b + 1) * (PATH + 1)]);
+                let b = r * cols.len() + c;
+                (s.g_has.r(i)[j], s.g_stun.r(i)[j], s.g_p.v(i)[j], s.g_dir.v(i)[j]) = (true, k.stun[b], k.p[b], k.push_dir[b]);
+                (s.g_timer.r(i)[j], s.g_push.r(i)[j], s.g_t.r(i)[j], s.g_dur.r(i)[j]) = (k.timer[b], k.push[b], k.push_t[b], k.push_dur[b]);
+                s.path.v(i)[j * (PATH + 1)..(j + 1) * (PATH + 1)].copy_from_slice(&k.path[b * (PATH + 1)..(b + 1) * (PATH + 1)]);
             }
         }
     }
@@ -757,11 +739,10 @@ impl Dash {
                 stun_n[j] = if stunned[j] && here[j] { if stun_n[j] > 0.0 { stun_n[j] + tf } else { 0.5 * tf } } else { 0.0 };
                 push_t[j] = mx(push_t[j] - (t as f64 * DT64) as f32, 0.0);
                 // what the last prediction expected, where it came true
-                let g = &self.guess;
-                let sure = g.has[k] && here[j] && norm(sub(g.p[k], pos[j])) < 0.25 && g.stun[k] == stunned[j] && !first[k];
+                let sure = s.g_has.r(i)[j] && here[j] && norm(sub(s.g_p.v(i)[j], pos[j])) < 0.25 && s.g_stun.r(i)[j] == stunned[j] && !first[k];
                 if sure {
-                    timer = if dashing[k] { g.timer[k] } else { 0.0 };
-                    (push[j], push_dir[j], push_t[j], push_dur[j]) = (g.push[k], g.push_dir[k], g.push_t[k], g.push_dur[k]);
+                    timer = if dashing[k] { s.g_timer.r(i)[j] } else { 0.0 };
+                    (push[j], push_dir[j], push_t[j], push_dur[j]) = (s.g_push.r(i)[j], s.g_dir.v(i)[j], s.g_t.r(i)[j], s.g_dur.r(i)[j]);
                 }
                 // where it did not
                 let a = div(sub(vel[j], mul(vel0[j], dm_t)), dm_sum);
@@ -811,7 +792,9 @@ impl Dash {
         }
 
         let at: Vec<usize> = (0..m).filter(|&i| dashing[i * 6..(i + 1) * 6].iter().any(|d| *d)).collect();
-        self.guess.has.fill(false);
+        for i in 0..m {
+            self.s.g_has.r(i).fill(false);
+        }
         if at.is_empty() {
             return None;
         }
@@ -1591,7 +1574,7 @@ impl AllenInputs {
                 if ticks != 2 {
                     return Err(PyValueError::new_err("AllenInputs: two ticks a decision"));
                 }
-                Some((Fix::new(f, m)?, Dash::new(DashSt::new(d, m)?, m, ticks)))
+                Some((Fix::new(f, m)?, Dash::new(DashSt::new(d, m)?, ticks)))
             }
             _ => None,
         };
@@ -1618,17 +1601,6 @@ impl AllenInputs {
             m, dt, oob, fe: Fe::new(fe, m)?, fix, rec: rec.map(|r| Rec::new(r, m)).transpose()?, path, still, lut,
             slow: (0..=H).map(|n| 4.5 * (1.0 - 0.817f64.powf(n as f64))).collect(), rows: vec![Row::default(); m],
         })
-    }
-
-    /// Rows that start anew: only what is not in the Python arrays.
-    fn reset(&mut self, mask: PyReadonlyArray1<bool>) {
-        if let Some((_, d)) = self.fix.as_mut() {
-            for (i, m) in mask.as_array().iter().enumerate() {
-                if *m {
-                    d.guess.has[i * 6..(i + 1) * 6].fill(false);
-                }
-            }
-        }
     }
 
     /// FeatureExtractor.transform -> (inputs, the corrected obs, the recall inputs, can_slash, can_throw), the last four only with fix

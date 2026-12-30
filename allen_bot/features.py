@@ -194,6 +194,7 @@ class FeatureExtractor:
         self.self_slash_cd = np.zeros(M, dtype=np.float32)
         self.was_over = np.ones(M, dtype=bool)
         self.rammed = np.zeros((self.M, 6), dtype=np.float32)  # clocks.py: seconds by which a dash that ran into somebody ends early, by player
+        self.aimed = np.zeros((self.M, 6), dtype=np.float32)  # clocks.py: 1 + how far charged, 0 = no charge
         self.self_dash_elap = np.zeros(M, dtype=np.float32)
         self.self_slash_elap = np.zeros(M, dtype=np.float32)
         self.self_unarmed_t = np.zeros(M, dtype=np.float32)
@@ -236,7 +237,7 @@ class FeatureExtractor:
         self.self_dash_cd[m] = 0.0
         self.self_slash_cd[m] = 0.0
         self.was_over[m] = True
-        self.rammed[m] = 0.0
+        self.rammed[m] = self.aimed[m] = 0.0
         self.self_dash_elap[m] = 0.0
         self.self_slash_elap[m] = 0.0
         self.self_unarmed_t[m] = 0.0
@@ -263,8 +264,6 @@ class FeatureExtractor:
         self.self_oob_dur[m] = OOB_DUR_S
         self.opp_oob_t[m] = 0.0
         self.opp_oob_dur[m] = OOB_DUR_S
-        if self.fast is not None:
-            self.fast.core.reset(m)
 
     def _kills(self, me, opp, dist, dirn, track, opp_alive, walls, me_world) -> None:
         """D151: kill_ticks (M,): how long the enemy who has least of it has to react to a slash now (18 = no kill); kill_now: the chance that .1 s is too late; kill_x: the rows it was worked out for, for the fit."""
