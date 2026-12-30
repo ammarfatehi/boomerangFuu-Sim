@@ -4464,6 +4464,16 @@ The reward says little: 80% of the time goes to bots he beats at .92. Only the w
 **The control does not fall:** RC_1, RC_2 at 2M 67.2, 65.4 = 66.3; at 8M 67.9, 70.6 = 69.3 (AF 66.6 to 62.1). So going on is not what costs, the meta bots are. **Limit:** averaged over 6M, 7M and the end the two are only 1 apart (66.65 and 67.7), against 7 for the last checkpoints; four single nets at 240 rounds a bot are a rough measure (about 2 points each way per average).
 **To 16M, as the rule says, with the control:** AL_1, AL_2 = AF_1, AF_2 resumed at 8M (weights, optimizer, live win rates; new seeds 471, 472), RL_1, RL_2 = RC_1, RC_2 the same way (`d229.sh`, PC, after D228's extra seeds). Average of 14M, 15M and the end; exam 480 rounds, seed 9900000; whole rounds.
 **Bars, before the runs:** more steps **help** if AL's exam is 68.7 or more (2 over AF) or he wins 52% or more against the ten others (AF 48.8) with the exam at 64.7 or more; they **hurt** if the exam is under 64.7; otherwise **no difference**, and 8M is enough. RL says the same for training without a league (RC 67.7; ten others 49.4).
+
+**Result (16M): no difference, 8M is enough.**
+| | exam | Ammar | practice | the three | ten others |
+|---|---|---|---|---|---|
+| AL_1, AL_2 (all 20 meta bots, 16M) | 64.6, 65.6 = **65.1** | 80, 70 | 90.2 | 26.0 | 51.4 |
+| the same two at 8M (AF) | 66.7 | 85, 83 | 88.8 | 26.0 | 48.8 |
+| RL_1, RL_2 (practice bots only, 16M) | 66.6, 71.1 = **68.9** | 81, 88 | 91.6 | 14.2 | 47.2 |
+| the same two at 8M (RC) | 67.7 | 86, 85 | 91.8 | 10.8 | 49.4 |
+- AL lies between 64.7 and 68.7, and 51.4 is under the 52. The reward is as flat in the second half as in the first: AL .82 to .86, RL .90 to .92. The wins against the three do not grow either (26 and 26).
+- All six results of each kind together (the 16M runs are the 8M runs continued, so not all are independent): practice bots only 68.1, all 20 meta bots 65.6: 2.5 +- 2.4. The league costs a little rather than nothing.
 **Ammar and Mick** (`measure_opponent` against PC_s55, 32 games of 30 s each): a minute, throws / slashes / dashes: Ammar 0 / 14 / 38, practice Mick 0 / 27 / 1, Juker 0 / 4 / 44, Chiraag 12 / 22 / 53, Self-play A 35 / 0 / 43. The same weapon as Mick, but Ammar comes in by dashing, as Juker does. Less time on Mick does not explain WF's loss against Ammar: 17% of the time in WF and 16% in AF (21% in RC), Ammar 73 and 84; all nets win 97 to 100% against Mick.
 
 ## D230 (2026-12-29): how to get opponents that fight differently, from papers and from our own snapshots (Allen: "how can we create more divergence? can u look up other research?")
