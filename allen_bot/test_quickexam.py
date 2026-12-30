@@ -197,8 +197,8 @@ def test_a_pt_is_read_as_it_is_exported(tmp_path):
 
 
 def test_a_net_with_the_old_button_plays_alone(tmp_path):
-    pt = save(tmp_path, "old", 5, lstm=0, menu=False, two_step=False, lock=False, keep=False, rel=False, toggle=True); S.export(pt, str(tmp_path / "old.npz"))
-    with pytest.raises(NotImplementedError): Q.Net(str(tmp_path / "old.npz"), False)
+    pt = save(tmp_path, "button", 5, lstm=0, menu=False, two_step=False, lock=False, keep=False, rel=False, toggle=True); S.export(pt, str(tmp_path / "button.npz"))
+    with pytest.raises(NotImplementedError): Q.Net(str(tmp_path / "button.npz"), False)
 
 
 def test_held_moves_end_with_the_round(tmp_path):
