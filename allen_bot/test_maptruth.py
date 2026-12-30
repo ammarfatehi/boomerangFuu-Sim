@@ -18,7 +18,8 @@ n2, f2 = NEAR_N * NEAR_N, FAR_N * FAR_N
 HAZ = np.r_[F.GRID_START + 3 * n2:F.GRID_START + 4 * n2, F.GRID_START + N_CH * n2 + 3 * f2:F.GRID_START + N_CH * n2 + 4 * f2]
 HIS = F.OPP_SLICE_START + F.OPP_BASE_W + F.OPP_ENG_W; CLOCKS = np.r_[[F.MY_DASH_AT + k for k in (0, 1, 3)], [HIS + s * F.OPP_FEAT_DIM + k for s in range(5) for k in (0, 1, 3)]]  # clocks.py
 ROUTE = np.r_[F.TOTAL_FEAT_DIM_GRID:F.TOTAL_FEAT_DIM_PATH]
-MINE = np.r_[RAY_AT:RAY_AT + 32, MIN_WALL, MIN_WATER, T.EDGE_AT, CLOCKS, HAZ, ROUTE]  # what the switch may change
+WALL = np.r_[F.GRID_START:F.GRID_START + n2, F.GRID_START + N_CH * n2:F.GRID_START + N_CH * n2 + f2]  # the picture's walls: a quarter unit further down and left
+MINE = np.r_[WALL, RAY_AT:RAY_AT + 32, MIN_WALL, MIN_WATER, T.EDGE_AT, CLOCKS, HAZ, ROUTE]  # what the switch may change
 KW = dict(learner_seats=1, active_players=2, seed=3, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True, recall_feats=True, menu=True, true_inputs=True, seat_flip=.5)
 
 
