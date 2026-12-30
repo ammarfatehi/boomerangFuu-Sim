@@ -4592,6 +4592,18 @@ Behind ALW_1 on 39 of 43, by 12.3 (10.8 to 13.7 by the rounds). For the bar "no 
 **In the training notes:** both residual runs learn slower all the way (win rate per 5M: ALR_1 51 to 67, ALR_2 53 to 73; ALL_1 57 to 74, ALW_1 56 to 81). The rule that holds the KL at .01 gave them a third to a half of the learning rate (.0002 to .0003; ALL_1 .0006 to .0007, ALW_1 .0004 to .0005), and they stay surer of their moves (entropy .09 to .15 against .20 to .43).
 **Why (ANALYSIS, medium):** with the blocks the same step changes the play more, so the rule makes the steps smaller, and less is tried. Not tested. The papers trained such nets from scratch; here the blocks were put into a finished net.
 
+### D235, result (2026-12-30): no use, the plain nets are better in both sizes
+| a draw counts half | ALL_1, normal | ALW_1, 4x plain | ALR_1 | ALR_2 | ALR average |
+|---|---|---|---|---|---|
+| mean over the 43 | 78.8 | **83.3** | 71.0 | 75.9 | **73.4** |
+| at 50 or more, of 43 | 43 | 43 | 42 | 43 | |
+| 11 unseen | 75.2 | 74.9 | 62.9 | 69.8 | 66.3 |
+| wins against Ammar, Chiraag, Self-play A | 85, 71, 64 | 90, 74, 70 | 64, 66, 66 | 63, 64, **84** | |
+
+**By the bar: no use** (at or below the better control: 9.9 below; it is 5.4 below the normal size, too). Both are below both controls, on known and unseen enemies. One seed for each control, so the size of the gap is rough, its direction is not in doubt.
+**ALR_2 wins 84% against Self-play A,** more than any net before, and loses 27 points against Ammar next to PC_s55: a specialist, not a better net. All of these had the three in practice.
+**Not ruled out:** such blocks in a net trained from scratch, or with a looser KL rule (see the note on the learning rate above). Neither is planned.
+
 ## D236 (2026-12-29): whole-round scores came from one seat only (found while judging D232)
 **Bug, mine:** `preflight._duel`, under every "whole rounds" score, style measure and join of the league since D213, always made the tested net the game's player 1. The game moves player 1 before player 2 (D146), so the two seats are not alike. D146 repaired training and the gate; this tool was missed.
 **How it showed:** SK_119 had 15% in whole rounds and about half in the style check, where the roles are swapped. Before the repair the same pair gave SK_119 18% as the tested one and 58% as the enemy.
