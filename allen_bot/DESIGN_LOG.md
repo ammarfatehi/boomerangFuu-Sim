@@ -4678,3 +4678,7 @@ The test counts: the specialists are far over 40. A specialist has 29.9 on the o
 **What is lost is what is not met:** 10 of 10 nets fell from 92 to about 50 against the practice bots within 4 to 16M steps without them, and in the exam from 72 to 37 to 66.
 **Breadth carries over inside the family:** against the 9 it never met, the net of four enemies has 66.6, the specialists 50.0, PC_s55 56.1. Not to the exam bots, which come from elsewhere.
 **Next:** this is what ALL_1 and ALW_1 (D234) try with 44 at once, practice bots included. Not from this test: whether the exam falls because the practice bots were left out, or because of the four.
+
+## Which code trained what (2026-12-30; the train-speed session's check, commits read by me on the PC)
+Without the speedups 7 and 8 (6e86310 or 294a96e): everything in `bfu-mix` and `bfu-round3` so far (HA_1, HA_2, OA, OP), and on the laptop, by its report, ALL_1, ALW_1, ALR_1, ALR_2. With them: SC_1, SC_2 (`bfu-seat`), CK (`bfu-clock`), SH (`bfu-shield`). The rounds are the same, learning differs by rounding (its tests).
+HA_3 and HA_4 (D231) switch to the new code if SC_1 and SC_2, the first full runs on it, pass their gate and a 60k trial runs; else they train as HA_1 and HA_2 did (`bfu-mix/ha5.sh` prints which). ALR_1 and ALR_2 stay on the old code, as ALL_1 and ALW_1, which they are compared with.
