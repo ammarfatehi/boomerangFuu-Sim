@@ -4624,14 +4624,14 @@ Wins in %, a draw is no win, group means, one seat -> both seats:
 | RL (2) | 14.1 -> 20.4 | 47.2 -> 51.7 | 91.8 | 68.9 |
 | AF (4) | 27.3 -> 36.5 | 50.3 -> 54.1 | 90.0 | 65.9 |
 | AL (2) | 26.0 -> 32.8 | 51.5 -> 55.2 | 91.3 | 65.1 |
-| NF (2) | 50.7 -> 58.9 | 53.3 -> 55.3 | | 62.2 |
-| WF (4) | 50.9 -> 55.7 | 54.4 -> 56.9 | | 64.9 |
-| HA (2) | 31.8 -> 38.1 | 48.2 -> 50.4 | | 65.5 |
-| BF (1) | 13.9 -> 17.8 | 46.9 -> 48.8 | | 65.1 |
+| NF (2) | 50.7 -> 58.9 | 53.3 -> 55.3 | 88.8 | 62.2 |
+| WF (4) | 50.9 -> 55.7 | 54.4 -> 56.9 | 90.2 | 64.9 |
+| HA (2) | 31.8 -> 38.1 | 48.2 -> 50.4 | 90.1 | 65.5 |
+| BF (1) | 13.9 -> 17.8 | 46.9 -> 48.8 | 89.8 | 65.1 |
 
 **What stands:** the order of the groups against the three, and with it D226 to D231: training against the three beats them (NF, WF), a bigger net or more steps do not replace it, and it costs exam points. **What moves:** all numbers up by 2 to 9; the league helps against strangers by 2 to 5 points, little against the spread between seeds (2.4 within AF, so about 1 to 2 for a group).
 Our nets as player 2 minus as player 1: SA_118 +12, SA_119 +11, SA_117 +7, RR_3 +22, PK -6; mean over the 13 about +5.
-Over the 22 nets the exam goes with practice .38 (13 nets), with the strangers -.31, with the three -.59: who learns the three loses exam points.
+Over the 22 nets the exam goes with practice .56, with the strangers -.31, with the three -.59: who learns the three loses exam points.
 For D231 the values to compare HA_1 to HA_4 with are now NF 55.3 and RC 51.6 against the ten strangers; the bar of 50 stays.
 
 ## D239 (2026-12-29): the dash clocks as the game runs them (row 139; Allen: "yes")
