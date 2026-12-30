@@ -4800,6 +4800,46 @@ ALR_1 changed code at 24,004,608, ALR_2 at 6,002,688 steps.
 ## D243 (2026-12-30): the wrong inputs of row 143 get repaired (Allen, to the hidden-facts session: "fix and merge it all. start a review loop. too many bugs")
 That session builds it, behind a switch that is off, in its own worktree, and merges it. By its list (`probes/lies.py`, not checked by me): open map borders told as walls, the edge of the zone about 7 units too far, the critic's old dash and slash clocks, the enemy recall flag wrong in 4% of decisions. No net of ours trains with it before it is merged; then a test as in D239, bars first.
 
+**Merged 2026-12-30, 12:10 (517a4d9). What follows is that session's text; I did not check its numbers.**
+
+**What is new, both off by default.** A net or training without them sees what it saw before; exceptions are plain bugs (last list).
+- `--map-truth` (net switch, arch key `map`; `widen.py OUT IN map` teaches it to an old net): what the net is told is what the game does.
+- `--true-critic` (training only): the critic reads the simulator's own clocks and state.
+
+**What `--map-truth` puts right** (before -> after, against the simulator)
+| input | before | now |
+|---|---|---|
+| walls and water around him | open borders told as walls; square's cliff missed by 21.6% of the water rays | rays end where the floor ends |
+| edge of the zone | 6.7 units too far, always | the true rectangle |
+| map picture (walls, water) | a quarter unit off | in place |
+| dash and slash clocks | .7 to 2% of the looks wrong | .05 to .3% |
+| route | started behind a wall in 194 of 867 places by a wall | 6 |
+| charged disc that meets a wall | taken for a parry, 36 of 36 | 1 of 36 |
+| a disc's place 8 ticks on, wall on the way | .22 units off (median) | .06 |
+| disc and portal | 16 false trips in 220 throws | 0, none missed |
+
+**What `--true-critic` puts right:** dash, slash, stun and recall clocks; time to sudden death by the round's own start; who is alive at the start; size of the rays; the reward's water term; a death that ends the round pays back no potential.
+
+**Plain bugs, repaired for everybody** (these change what a new training does, also without the switches)
+- Match and exam: a net with a switch the match bot does not know is refused (it was ignored without a word); held moves, menus and memories are cleared between rounds; a lever that was hit is done; both sides of the matrix play alike; bots that read other inputs are refused; error bars at 0 and 100%.
+- Training: `--dash-cost` and `--slash-bonus` pay with the menu; near/far count living enemies only; `--overlap` goes on correctly after a restart; the log holds no update twice; `--pool-active` without `--pool-by-time` no longer counts the weights twice; `--foresee` counts parries, no questions across rounds, and sees a kill in the decision in which he dies.
+- Rounds that begin midway: bring back what the extra pay remembers, the enemy's style, the last tick's situation and what was expected of a dash; never hold the round before; nobody recalls into a new round.
+- Pool: a net plays without the forced presses of its training; held menu nets are refused.
+- Loading: a critic that shares the actor's picture is known again (also with `--goals`); a net with its own router is taught new inputs without playing otherwise.
+
+**Refused now instead of going wrong:** menu with the Aimbot evaluations, `--mid-press`, `--route-bc`, `--ent-buttons`, `--move-hold` or hold > 1; LSTM with the evaluations; `--foresee` with `--num-steps` under 15 or a kill that pays less than .5; mid-round starts with `rival:` bots or `--opp-ramp`; `--mid-temp` with workers but no rollout workers. Preflight's check of the choices fails without `--aim-lock`, on purpose (D197).
+
+**How it was checked:** four review rounds with fresh reviewers, each slice with a planted bug. Rounds 1 to 3 found real faults; in round 4 every reviewer caught their plant and nothing serious was left. Plants the old tests let through are tests now. Without the switches all inputs and pay are the same to the bit as before round 4 (2 x 350 decisions x 32 matches, Rust and numpy).
+
+**Not known:** whether any of it wins more rounds. No net was trained with it.
+
+**Left as it is, small:** slash clock wrong in .16% of the looks (.42% before round 4), mostly a parry and a wall within one look; own place told no further than 1.5 half-widths out; `square`'s bottom edge .14 units late; clashes among three and more; a hidden swing of an empty hand; "he recalls" stays an estimate (random players: 333 of 1154 yes were wrong); sudden death "soon" counts time only; a saved moment brings its own enemy along, so shares shift with `--mid-starts`; `opp_delay` not in it; the critic's return so far after a start midway.
+**Not ours to change here:** the shared `training/map_info.py:84` gives other numbers for the zone than the game (final radius 2.85 against 4.03; shrinks 1.99 against 2.1 to 2.3 a second; centre). Our nets do not read it with `--map-truth`; other people's bots may.
+
+**To use it:** rebuild the simulator (`get_clocks` has six columns, `AllenPath` and `AllenInputs` other arguments: old .pyd/.so crash at once). The gate's key covers more, so gates run once more. Teach an old net: `widen.py OUT IN map`, then train with `--map-truth --true-critic`; compare as in D239.
+
+**Tests at the merge** (same source): every file ran on Windows, those the later merges touched once more. On Linux `test_lstm` and `test_quickexam` ran out of their 15 minutes on the busy PC, the rest of that list was still running.
+
 ## D234, result of ALL_1 (2026-12-30): one net beats every bot we have
 Average of 38M, 39M and the end, both seats, 144 rounds a pair (exam three 480), a draw counts half; `bfu-res/out/two/all_ALL_1.json`, `allp_`, `ex_`. PC_s55 on the same list:
 | | PC_s55 | ALL_1 |
@@ -5056,3 +5096,10 @@ Wins against the three are the ones scored again from both seats (D236, `nets.js
 PA and PK recall as much but are left out: their pay came from studying Self-play A (D206).
 **Runs:** 10M each (further from their start than the last ones), the same enemies, new folder `~/src/bfu-rec` at 08d4a29 with all speedups. **Checked before:** 125 kills in four short matches counted again from the picture, 0 rounds paid wrong. Seen there: against Mick and the aimbot hardly any kill is a recalled one (1 of 96), so the pay comes from the stronger enemies.
 **Marks, against PC_s55 as for every bot of the map; a box is filled if all four hold:** (1) the recalled disc is the largest share of its kills; (2) under 25 dashes a minute over whole rounds (RE_many: 25 or more); (3) at least half of its kills from within 4.5 units (RE_far: less than half); (4) 45% or more over 288 rounds, draw = half. One run each.
+
+## D251 (2026-12-30): does a net with the right map, zone and clocks play better? (row 143, the test of D243)
+**Why.** D243 repaired what the net is told; no net has learned with it. The two we checked before, the dash clocks (D239) and the seat (D237), changed nothing in strength.
+**Test:** MT_1, MT_2 = CK_1, CK_2 of D239 (PC_s55, 8M, the seven practice bots, seeds 371, 372, dash clocks repaired) plus `--map-truth --true-critic`, on the merged code. PC_s55 told the right inputs without learning is scored too. Average of 6M, 7M and the end; exam 480 rounds a pair, the rounds of D239.
+**Marks, before the runs:** it is the truth, so both switches go into the next net from scratch unless the exam mean is under 65.7 (RC 67.7, CK 67.8). 70.7 or more is a gain of its own; I expect neither. Second look, no mark: rounds lost to the zone, a cliff or water, since those are the inputs that were wrong.
+**If it is under 65.7:** the merged code also repairs plain bugs that change training without the switches (what `--foresee` counts, for one). Then two controls on the merged code without the switches say which of the two it was.
+**When:** on the PC, after AURORA's three bots (D250, `recq.rc`).
