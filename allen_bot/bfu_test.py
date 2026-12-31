@@ -43,18 +43,48 @@ for f in files:
     jobs += [(took.get(f, 20) / n, f, i, n) for i in range(n)]
 jobs.sort(reverse=True)
 spent = {}
-def seat():
-    """One of the places that all `bfu test` of this machine share"""
+SEATS, turn, held, left = Path.home() / ".bfu_test_seats", threading.Lock(), [0], [len(jobs)]  # seats this run has, jobs of it that have none yet
+def flag(h):
     import fcntl
-    d = Path.home() / ".bfu_test_seats"; d.mkdir(exist_ok=True)
+    try: fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB); return True
+    except OSError: return False
+def others():
+    """How many other runs wait for a seat. Each says so in a file that it keeps locked as long as it lives"""
+    n = 0
+    for f in SEATS.glob("want-*"):
+        if f.name == mine.name: continue
+        try:
+            with open(f, "r+") as h:
+                if flag(h): f.unlink()  # nobody has it any more
+                else: n += (h.read().strip() or "0") != "0"
+        except OSError: pass
+    return n
+def say():
+    want.seek(0); want.truncate(); want.write(str(max(0, left[0]))); want.flush()
+def seat():
+    """One of the places that all `bfu test` of this machine share, in equal parts: a run of all tests took every seat that came free, and one of five files waited ten minutes (Speed 13)"""
     while True:
-        for k in range(procs):
-            h = open(d / str(k), "w")
-            try: fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB); return h
-            except OSError: h.close()
+        with turn:
+            n = others()
+            if held[0] < -(-procs // (1 + n)):
+                for k in range(procs):
+                    h = open(SEATS / str(k), "w")
+                    if flag(h):
+                        held[0] += 1; left[0] -= 1; say()
+                        return h
+                    h.close()
         time.sleep(0.2)
 def one(j):
-    with seat(): return play(j)
+    h = seat()
+    try: return play(j)
+    finally:
+        with turn: h.close(); held[0] -= 1
+SEATS.mkdir(exist_ok=True); mine = SEATS / f"want-{os.getpid()}"
+while True:
+    want = open(mine, "w")
+    if flag(want) and mine.exists(): break  # else another run took it for a dead one's in between
+    want.close()
+say()
 def play(j):
     _, f, i, n = j
     t = time.time()
@@ -78,6 +108,7 @@ if not expr and not any("::" in f for f in files):
     try: now = json.loads(book.read_text())
     except (OSError, ValueError): now = {}
     tmp = book.with_suffix(f".{os.getpid()}"); tmp.write_text(json.dumps({**now, **{k: round(v, 1) for k, v in spent.items()}})); tmp.replace(book)
+mine.unlink(missing_ok=True)
 print("RESULT " + json.dumps(dict(bad=bad, count=count, slow=sorted(slow, reverse=True)[:5], wall=round(time.time() - t0), work=round(sum(spent.values())))))
 '''
 

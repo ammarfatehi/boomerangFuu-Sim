@@ -5915,3 +5915,24 @@ ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
 - **Fix:** a bot with `pace_many` or `pace_few` in its pay always has a critic that reads the share a kill would bring now and the dashes so far (`PACE_SLOTS`, two of its inputs that are 0 in a duel; a start net's weights for them begin at 0). No switch, so nobody can forget it. The net that plays gets nothing new.
 - **Test, plan `grid4`:** SMCW, DMCW, DMCO, RFFO, BFFO again: same start nets, enemies, pay, steps and seed as grid3, so the critic is the one change (the code is newer too). MMCO2 missed by its walls, which this does not touch: not repeated.
 - **Marks, set before:** the box marks of D266. The fix works if the dashes move the asked way against grid3 in at least 4 of 5, and both few-dash bots end under 25 (RFFO, BFFO). If they do not, a price per dash as in D246 is next.
+
+## Speed 13 (2026-12-31): bots with a router of their own train on the fast paths, measuring scripts too, and a short test run no longer waits for a long one (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
+**What took the time:** the two router runs on the PC made 1,300 to 1,600 steps/s, where a plain bot makes 5,500 and more. Every net with `--goals`, `--seer`, `--dash-ahead` or `--own-router` was left out of the speedups 6 to 11: it played in torch, inside the workers, and learned job by job.
+| | before | now |
+|---|---|---|
+| play of an update, ES_8's recipe, 4 workers, PC with two other trainings, two runs each in turns (`cardplay.py`) | 3.1, 3.7 s | 2.0, 2.0 s |
+| learning of an update, the same recipe on the PC, one run each (`graphed.py`; from the 17th update on, when the replay is full) | 1.4 s | 0.3 s |
+| an update of NT_7's recipe, laptop with two other trainings, two runs each in turns | 1.6, 1.6 s | 1.4, 1.4 s |
+| one decision of a router net, laptop, 1 / 8 / 64 rows (`fastnet.py`) | 2.8 / 6.8 / 18.8 ms | 0.7 / 3.7 / 16.0 ms |
+| a step of 64 matches in a measuring script, laptop: a plain net / a router net | 17.6 / 35.5 ms | 11.1 / 26.0 ms |
+
+1. **The card plays router nets** (`Cards.plays`, `Cards.played`, `seer.Told.cols_on`). The place comes from the router, as `policy.rules` does it. trainq lets such a run go only with code that can (`def played(`), it needs less memory then.
+2. **They learn from recorded steps** (`graphed.Steps(places=)`): the pay for walking and the entropy of the place are in the recording now, the same lines as in `ppo_update`. On the laptop the critic learns while the workers play, as it did for the others.
+   A Coach (`--own-router` without `--router-from`) gets the critic's last values from the recording (`next_val`).
+3. **Rust plays them** on the laptop, in the checks and in matches (`fastnet.FastNet(router=True)`, `fastbot.Fast.place`): goals, dash_ahead, router with and without a memory. The seer itself stays in torch. The fast exam (`quickexam`) still refuses such nets and takes the harness.
+4. **Every measuring script plays in Rust** (`preflight._duel`, where some 35 of them begin). A net with a hook on its last hidden layer stays in torch (six scripts look there), and new weights drop the old twin (`load_state_dict`).
+5. **Test places on the laptop are shared fairly** (`bfu_test.py`, `test_seats.py`): a run may hold its share of the 8 places while others wait. A full run held 7 of 8, and two short ones of mine ended without one result. Works once all sessions have this code: an old copy takes what it gets.
+
+**The same bot?** Rollouts of a router net (with and without a memory) are the same on the card as in torch, 28 of 28 (`test_the_same_rollouts`). In the four timed runs the first rollout is the same too; the learning differs from its first update in the 7th digit, two old runs from each other as much as old from new. Real matches in torch and in Rust: the same buttons for 200 steps in all 64 matches, for a plain net and for NT_7.
+The recorded step ends where the step job by job ends, to 1e-4 of the way learned (`test_same_learning`, places alone and with a router). On the laptop the first update of all four runs is the same to the last digit. A run whose router teaches itself (Coach) went 34 updates on the new way, its numbers as usual; it was not set against the old way.
+**Not done:** the prediction net (`--seer`) is still asked in torch: NT_7's decision for 64 matches takes 10.1 ms on the laptop (torch: 16.0), a plain bot's 3.3 (torch: 6.6).

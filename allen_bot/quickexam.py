@@ -106,7 +106,7 @@ class Net:
     def __init__(self, path: str, greedy: bool, exact: bool = False) -> None:
         from allen_bot import fastbot, fastfeat, submission_v2 as S
         b = self.b = S.AllenBotV2(path, greedy=greedy)
-        odd = fastbot.odd_parts(b)
+        odd = fastbot.odd_parts(b, inputs=True)
         self.old = not b.menu  # before D119: four outputs (direction, throw, slash, dash) in place of the menu, no recall inputs, cooldowns as shown
         parts = b.rec is None and b.fe.fix is None and not b.core and b.toggle is None and not b.rel and "actor_enc.aim_lock" not in b.w if self.old else b.rec is not None and b.fe.fix is not None
         if odd or not (parts and b.grid and b.oob and b.path_w == 5) or not fastfeat.available():

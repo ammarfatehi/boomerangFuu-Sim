@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 import torch
 
+from allen_bot.recall import GOAL_W
 from allen_bot.test_fastinputs import EVENT
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
@@ -33,9 +34,23 @@ def twin(p):
     return q
 
 
-@pytest.mark.parametrize("fast,together,style", (("0", "1", 0), ("1", "1", 0), ("1", "0", 0), ("0", "1", 4), ("1", "1", 4)))
-def test_every_answer_of_real_play(monkeypatch, fast, together, style):
-    """fast=0: against torch on the CPU, 1: against the workers' net in Rust. together: opponents' nets of one kind in one go."""
+def loud_router(p):
+    """Its places too, and a prediction net that says something"""
+    r = p.actor_enc.router
+    with torch.no_grad():
+        r.head.weight.normal_(0, .3)
+        if r.lstm:
+            r.core.out.weight.normal_(0, .1)
+        if hasattr(r.enc, "seer"):
+            r.enc.seer.sd.fill_(1.0)
+            for k in ("w0", "w1", "w2"):
+                getattr(r.enc.seer, k).normal_(0, .05)
+    return p
+
+
+@pytest.mark.parametrize("fast,together,style,router", (("0", "1", 0, None), ("1", "1", 0, None), ("1", "0", 0, None), ("0", "1", 4, None), ("1", "1", 4, None), ("0", "1", 0, 0), ("0", "1", 0, 8)))
+def test_every_answer_of_real_play(monkeypatch, fast, together, style, router):
+    """fast=0: against torch on the CPU, 1: against the workers' net in Rust. together: opponents' nets of one kind in one go. router: of its own (D185), and how wide its memory is"""
     from allen_bot.cardplay import Card, buffers
     from allen_bot.env import AllenVecEnv
     from allen_bot.fastnet import attach
@@ -43,9 +58,13 @@ def test_every_answer_of_real_play(monkeypatch, fast, together, style):
     from allen_bot.snapshot import SnapshotPool, pool_member
     monkeypatch.setenv("ALLEN_ARENAS", EVENT), monkeypatch.setenv("ALLEN_FAST_NET", fast), monkeypatch.setenv("ALLEN_CARD_TOGETHER", together)
     n = 48
-    env = AllenVecEnv(num_envs=n, seed=3, seat_flip=.5, **KW)
-    me, told = net(env.obs_dim, 1, 128, style=style), np.random.default_rng(5)
-    foes = [net(env.obs_dim, 2, 0), pool_member("aimbot:1.0"), net(env.obs_dim, 3, 64), net(env.obs_dim, 4, 64), net(env.obs_dim, 5, 0), net(env.obs_dim, 6, 64)]
+    env = AllenVecEnv(num_envs=n, seed=3, seat_flip=.5, **KW, **({} if router is None else dict(goals=True)))
+    own = {} if router is None else dict(router=True, router_lstm=router, goals=True, lock=True, seer=64)
+    me, told = net(env.obs_dim, 1, 128, style=style, **own), np.random.default_rng(5)
+    if own:
+        loud_router(me)
+    old = env.obs_dim - (GOAL_W if own else 0)  # the opponents know nothing of places
+    foes = [net(old, 2, 0), pool_member("aimbot:1.0"), net(old, 3, 64), net(old, 4, 64), net(old, 5, 0), net(old, 6, 64)]
     here = [k for k in range(6) if k != 1]
     pool = SnapshotPool(None, "cpu", seed=1)
     for f in foes:
@@ -60,7 +79,7 @@ def test_every_answer_of_real_play(monkeypatch, fast, together, style):
     assert sorted(len(s.keys) for s in card.sets) == ([2, 3] if together == "1" else [1] * 5) and all((s.one is not None) == (len(s.keys) > 1) for s in card.sets)
     for p in (me, *(foes[k] for k in here)):
         attach(p)
-    obs, fresh, far, asked, news = env.reset(None), np.ones(n, bool), 0.0, 0, 0
+    obs, fresh, far, asked, news, places = env.reset(None), np.ones(n, bool), 0.0, 0, 0, set()
     for t in range(240):
         pool.ask_card(env, box, set(here))
         q = pool._asked
@@ -72,6 +91,9 @@ def test_every_answer_of_real_play(monkeypatch, fast, together, style):
         card.answer(obs, fresh)
         lg = run.logits(torch.from_numpy(obs))
         want, got = torch.cat(lg, -1).numpy(), box["say"]
+        if own:
+            i = lg[0].shape[1]
+            places.update(want[:, i:i + lg[1].shape[1]].argmax(-1).tolist())
         assert np.array_equal(want < -1e6, got < -1e6), "what the rules forbid"
         ok = want > -1e6
         far = max(far, float(np.abs(want - got)[ok].max()))
@@ -97,7 +119,7 @@ def test_every_answer_of_real_play(monkeypatch, fast, together, style):
         news += int(fresh.sum())
         run.reset(fresh)
     print("largest difference", far, "opponents asked", asked, "rounds", news, "room", card.room)
-    assert far < 2e-3 and asked > 3000 and news > 5 and max(card.room.values()) > 16
+    assert far < 2e-3 and asked > 3000 and news > 5 and max(card.room.values()) > 16 and (not own or len(places) > 3)
 
 
 def test_all_at_once_is_one_by_one(monkeypatch):
@@ -143,19 +165,23 @@ def test_all_at_once_is_one_by_one(monkeypatch):
     assert len(seen) == 8
 
 
-@pytest.mark.parametrize("hold", [1, 4])
-def test_the_same_rollouts(tmp_path, hold):
+@pytest.mark.parametrize("hold,router", [(1, None), (4, None), (1, 0), (1, 8)])
+def test_the_same_rollouts(tmp_path, hold, router):
     """Worker processes, the same dice, the nets here or there: the same play. A draw on the very edge may fall to the other side, after which that worker's play is another."""
     from allen_bot.parallel_env import ParallelAllenEnv
+    from allen_bot.lstm import Replay
     from allen_bot.snapshot import SnapshotPool, pool_member
     os.environ.update(ALLEN_ARENAS=EVENT, ALLEN_WORKER_THREADS="1")
+    KW = dict(globals()["KW"], **({} if router is None else dict(goals=True)))
     probe = ParallelAllenEnv(workers=1, num_envs=1, seed=0, **KW)
     dim = probe.obs_dim
     probe.close()
     for i in (2, 3):
-        torch.save(net(dim, i, 0).state_dict(), tmp_path / f"foe{i}.pt")
+        torch.save(net(dim - (0 if router is None else GOAL_W), i, 0).state_dict(), tmp_path / f"foe{i}.pt")
     names, weights = [str(tmp_path / "foe2.pt"), "mickbot", "aimbot:1.0", str(tmp_path / "foe3.pt")], [1, 1, 1, 1]
-    me = net(dim, 1, 128, "cuda")
+    own = {} if router is None else dict(router=True, router_lstm=router, goals=True, lock=True, seer=64)
+    make = lambda: loud_router(net(dim, 1, 128, "cuda", **own)) if own else net(dim, 1, 128, "cuda")
+    me = make()
     me.set_options(move_hold=hold)
     keep = ("obs", "act", "rew", "term", "mask", "fresh", "died", "decided", "state")
     plays, infos = [], []
@@ -165,24 +191,27 @@ def test_the_same_rollouts(tmp_path, hold):
         for c in names:
             pool.add_net(pool_member(c, obs_dim=dim, device="cuda"))
         env.set_pool(pool, dict(ckpts=names, weights=weights, live=False, max_size=8, prob=1.0, by_time=True, card=on))  # card: the workers keep no weights of these nets
-        env.setup_rollouts(16, 128)
+        env.setup_rollouts(16, me.mem_w)
         if on:
             env.play_on_card(me)
-        got = []
+        got, past = [], Replay(me, 16, 0)
         for i in range(14):
             r, _ = env.rollout(me.actor_state_dict())
             got.append({k: r[k].copy() for k in keep})
             if on:
                 assert np.array_equal(env.card.seen.cpu().numpy(), r["obs"][:16])
+                past.add(env.card.seen, r["fresh"], torch.from_numpy(r["state"][..., :me.lstm].copy()).cuda(), None, env.card.enc)
+                for a, b in zip(past.behaviour(), env.card.played()):  # PPO: what the net says to these rows when it is asked again. A router's places are not in it
+                    assert torch.equal(a < -1e6, b < -1e6) and float((a - b)[a > -1e6].abs().max()) < 2e-3
             with torch.no_grad():  # the net learns between two rollouts
                 g = torch.Generator("cuda").manual_seed(i)
-                for p in me.actor_parameters():
+                for p in (*me.actor_parameters(), *(me.actor_enc.router.parameters() if own else ())):  # a router learns too (router.Coach)
                     p.add_(torch.randn(p.shape, device="cuda", generator=g) * 1e-3)
         infos.append(env.pop_infos())
         plays.append(got)
         env.close()
         with torch.no_grad():
-            me.load_state_dict(net(dim, 1, 128, "cuda").state_dict())
+            me.load_state_dict(make().state_dict())
             me.set_options(move_hold=hold)
     same = [[all(np.array_equal(a[k][:, lo:lo + 16], b[k][:, lo:lo + 16]) for k in keep[:-1]) for lo in (0, 16)] for a, b in zip(*plays)]
     print("rollouts alike, by worker:", same, "rounds", len(infos[0]), len(infos[1]))

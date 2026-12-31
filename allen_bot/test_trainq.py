@@ -79,12 +79,14 @@ def test_a_big_league_needs_more_than_seven_bots():
 
 def test_workers_without_the_weights_need_less(tmp_path, monkeypatch):
     """A worker with 46 bots: 800 MB with their weights, 359 without. Only where the code beside trainq.py does that, and the card plays."""
-    monkeypatch.delenv("ALLEN_CARD_PLAY", raising=False); a = pool(46).split()
+    monkeypatch.delenv("ALLEN_CARD_PLAY", raising=False); a = pool(46).split(); here = q.__file__
     assert q.lets_go(a) and 4 < q.need(a, q.GONE) < 4.4 and not q.lets_go([*a, "--overlap"]) and not q.lets_go([*a, "--rewind", "5"])
     assert q.need(["--workers", "6", "--pool-ckpts", "self", "self"], q.GONE) == q.need(["--workers", "6", "--pool-ckpts", "a.pt", "b.pt"])
     monkeypatch.setenv("ALLEN_CARD_PLAY", "0"); assert not q.lets_go(a); monkeypatch.delenv("ALLEN_CARD_PLAY")
     monkeypatch.setattr(q, "__file__", str(tmp_path / "trainq.py")); assert not q.lets_go(a)
     (tmp_path / "cardplay.py").write_text("def widths(net): pass\n"); assert not q.lets_go(a)  # trainq.py copied into an older folder
+    (tmp_path / "cardplay.py").write_text("def let_go(net): pass\n"); assert q.lets_go(a) and not q.lets_go([*a, "--own-router"])  # there the card did not play for a router of its own
+    monkeypatch.setattr(q, "__file__", here); assert q.lets_go([*a, "--own-router", "--router-from", "x.pt"])
 
 
 def test_workers_that_share_what_they_load_need_less(tmp_path, monkeypatch):

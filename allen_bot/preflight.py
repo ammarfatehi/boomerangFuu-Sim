@@ -91,8 +91,6 @@ def measure_opponent(a) -> dict:
     torch.set_num_threads(1); torch.manual_seed(3); torch.distributions.Distribution.set_default_validate_args(False)
     from allen_bot.recall import RecallTracker
     env, p = _duel(net, spec, N)
-    from allen_bot.fastnet import attach_all
-    attach_all(env, p)  # Speed 10: as in training
     tr, c = RecallTracker(N, 1 / 60), dict(throws=0, slashes=0, dashes=0, recalling=0, alive=0)
     was, wh = np.zeros((N, 2), bool), np.full((N, 2), 32, np.float32)
 
@@ -144,6 +142,8 @@ def _duel(net: str, opp: str, N: int, seed: int = 9, early: bool = True, flip: f
     for e in range(N):
         env._draw_opponents(e)
     env._refresh_features(np.ones(N, bool))
+    from allen_bot.fastnet import attach_all
+    attach_all(env, p)  # as in training. Some 35 measuring scripts begin here, and played both nets in torch: 1.4 to 1.6 times as long (Speed 13)
     return env, p
 
 

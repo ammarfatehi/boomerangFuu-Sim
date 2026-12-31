@@ -470,6 +470,8 @@ class AllenBotV2:
 
     def _place(self, feat: np.ndarray) -> np.ndarray:
         """D185: the auto router's logits, as router.Router.step."""
+        if self.fast is not None and getattr(self.fast, "router", None) is not None:
+            return self.fast.place(self, feat)
         main = self.w, self._cw, self._hc, self.res
         self.w, self._cw, self._hc, self.res = *self._own, self._hc_place, ()  # residual blocks belong to the main net alone
         try:
