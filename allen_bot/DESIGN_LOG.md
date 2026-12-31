@@ -5341,7 +5341,8 @@ Allen: "do we need to retune lambda?" We use .95 at 30 decisions a second. Known
 | .90 | 87.2 | 88.5, 86.9, 86.3 | | 58.5 |
 | **.85** | **90.3** | 91.8, 88.6, 90.3 | 3 of 3 | 59.9 |
 | .80 | 88.5 | 89.2, 87.1, 89.3 | 3 of 3 | 63.3 |
-.80 is behind .85 only through Juker (67 against 79 on average; 92.8 against 92.5 without Juker); on the exam it is 3.4 ahead. The mark goes by the practice mean and the exam chooses nothing, so .85. ANALYSIS, medium confidence: below .90 the choice between .85 and .80 is open, single seeds differ by up to 3 points. Not shown yet: that it holds at 20M; the speed session trains .90 and .85 to 20M (seed 7) as the test of its start script, and that pair is to be read here.
+.80 is behind .85 only through Juker (67 against 79 on average; 92.8 against 92.5 without Juker); on the exam it is 3.4 ahead. The mark goes by the practice mean and the exam chooses nothing, so .85. ANALYSIS, medium confidence: below .90 the choice between .85 and .80 is open, single seeds differ by up to 3 points. Not shown yet: that it holds at 20M (L90_7 and L85_7 in `bfu-tryout` and `bfu-trylap` are 300k tests of a start script and say nothing about lambda).
+**Full length (queued 2026-12-30, PC, `~/src/bfu-wal/wal/lam20.sh`):** F90, F85, F80, seeds 7, 8, 9, 20M from scratch, the 6M runs' recipe (without the push input), the average of 18M, 19M and the end, 240 rounds a pairing. **Mark, before the runs:** .85 stays unless .90 or .80 has a practice mean 1 or more above it, is ahead with at least two of three seeds, and its exam mean is not more than 2 under .85's; then that value becomes the default.
 
 ## D253 (2026-12-30): held walking, so that a net from scratch explores in stretches (row 154; built by the Quality session, f364519)
 Allen: "how can we force exploration even more?", literature first, then "ok".
