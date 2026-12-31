@@ -5731,6 +5731,13 @@ With the switch the pay is now how much shorter all of the way that is left beca
 Limits known now: one main net (PC_s55); 4M; NEAR and FAR were chosen by the distance to an exam bot, because that is the question; nothing is tuned on it.
 **Size of the code (question 5), chosen before the runs** (`style_code.py`; five times a fifth of the 46 bots left out): 2, 3, 4 numbers keep 58, 69, 77% of what sets unseen bots apart (PCA 48, 55, 68), and one draw of 5 minutes names its own bot in 55, 69, 76%. **3:** the 16 counts did it in 85%, and learning bots by heart was the trouble in D255.
 
+**Question 6, result (2026-12-31): the shield input is not used, even after half of all rounds with shields.** Averages of 4M, 5M and 6M, seeds 1 to 3, exam three, 240 rounds a pair, seed 9900000. Deaf = the same net with the weights of the input at zero.
+| | hears it | deaf | |
+|---|---|---|---|
+| the enemy has a shield | 44.3, 49.2, 48.9 = 47.5 | 49.3, 51.3, 51.4 = 50.7 | deaf is 3.2 better, in 3 of 3 |
+| we have one | 86.1, 87.2, 86.7 = 86.7 | 85.1, 88.5, 87.9 = 87.2 | level |
+| nobody | 65.6, 70.4, 69.9 = 68.6 | | |
+The mark was that the deaf copies lose 3 or more against a shielded enemy: missed, they do a little better. `--shield-input` stays out of the standard inputs. Whether the PRACTICE with shields helps (5 or more above BASE) waits for BASE of q_mix.
 
 ## Speed 11 (2026-12-31): checks beside the training, tests on the laptop (Allen: "we are gonna run sooooo many tests in other sessions that this matters a ton")
 1. **A check that can only warn no longer stands in front of the training** (`xs.sh`). Plans run with `PREFLIGHT=warn`, so its answer never stopped a run, yet every run waited for it, one check at a time for the whole machine: from the launch to
