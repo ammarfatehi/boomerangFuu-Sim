@@ -57,17 +57,3 @@ seeds = [1]
 INIT = "pc:~/src/bfu-like/new/nets/WB_maze.pt"
 args = "--bias box_bounce_close_wall=0.9 box_bounce_far_open=0.2 dash=0.01"
 
-[arms.MFFW]                       # map, few, far, wall; from MK_push
-seeds = [1]
-INIT = "pc:~/src/bfu-like/new/nets/MK_push.pt"
-args = "--bias box_map_far_wall=0.9 dash=-0.01"
-
-[arms.MMFO]                       # map, many, far, open; from MK_push
-seeds = [1]
-INIT = "pc:~/src/bfu-like/new/nets/MK_push.pt"
-args = "--bias box_map_far_open=0.9 dash=0.01"
-
-[arms.MFCW]                       # map, few, close, wall; from MK_push
-seeds = [1]
-INIT = "pc:~/src/bfu-like/new/nets/MK_push.pt"
-args = "--bias box_map_close_wall=0.9 box_map_close_open=0.3 dash=-0.01"
