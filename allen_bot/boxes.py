@@ -1,6 +1,7 @@
 """How does a net fight, and is it still the bot it was? The five-column grid of D266 (weapon, dashes, distance, walls), counted by the training's own `box_` rewards, so that the count and the pay cannot disagree.
-   python -m allen_bot.boxes PROCS OUT.json PARENT.pt NET.pt [NET.pt ..] [--foe past:NET.pt] [--steps 900] [--seeds 11 12]
-The parent comes first. For every other net: its box, how strong it is against the foe (PC_s55, whom all boxes are measured against), and whether it KEEPS its parent's style. `bfu style PLAN` calls this."""
+   python -m allen_bot.boxes PROCS OUT.json PARENT.pt NET.pt [NET.pt ..] [--foes past:NET.pt ..] [--steps 1200] [--seeds 11]
+The parent comes first. For every other net: its box, how strong it is, and whether it KEEPS its parent's style. `bfu style PLAN` calls this.
+Four foes that fight unlike each other, not PC_s55 alone, whom the boxes in league.toml are measured against (that box is shown too): Edge bot 2 killed PC_s55 with the map in 49% of its kills and ten others in 28% (D268)."""
 import argparse
 import json
 import os
@@ -10,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 WEAPONS = ("slash", "direct", "bounce", "recall", "map")
-FOE = "past:~/.bfu/league/PC_s55.pt"
+FOES = tuple(f"past:~/.bfu/league/{n}.pt" for n in ("PC_s55", "ALW_1", "SA_118", "GP_far"))  # the first one is the one of league.toml
 MAPS = "rooms,maze,enclosed,square,temple,pinball"
 # side of the line, and how far it has to be across to count as another style: twice the same bot differs by about that much
 LINES = dict(dashes=(25.0, 3.0), close=(50.0, 10.0), wall=(45.0, 10.0))
@@ -34,7 +35,7 @@ def play(job) -> dict:
     finally:
         E.AllenVecEnv.__init__ = old
     was = [np.zeros(n, bool)]
-    run, real, q = Runner(p, n), env._bias_pay, dict(net=net, seed=seed, rounds=0, won=0, drawn=0, ticks=0, dashes=0, kills=[])
+    run, real, q = Runner(p, n), env._bias_pay, dict(net=net, foe=foe, seed=seed, rounds=0, won=0, drawn=0, ticks=0, dashes=0, kills=[])
 
     def spy(stats, obs2, up, alive_now, live, wh, fin):
         env.kill_box = None
@@ -101,23 +102,23 @@ def pick(parent: dict, kids: dict[str, dict]) -> str | None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("procs", type=int); ap.add_argument("out"); ap.add_argument("nets", nargs="+")
-    ap.add_argument("--foe", default=FOE); ap.add_argument("--steps", type=int, default=900); ap.add_argument("--seeds", type=int, nargs="+", default=[11, 12]); ap.add_argument("--envs", type=int, default=32)
+    ap.add_argument("--foes", nargs="+", default=FOES); ap.add_argument("--steps", type=int, default=1200); ap.add_argument("--seeds", type=int, nargs="+", default=[11]); ap.add_argument("--envs", type=int, default=32)
     a = ap.parse_args()
     os.environ.setdefault("ALLEN_ARENAS", MAPS); os.environ.setdefault("ALLEN_MENU_OPEN", "0"); os.environ.setdefault("ALLEN_RUST_BOTS", "1")
-    foe = a.foe.replace("~", str(Path.home()), 1)
+    foes = [f.replace("~", str(Path.home()), 1) for f in a.foes]
     nets = [os.path.expanduser(x) for x in a.nets]
-    jobs = [(n, foe, a.steps, s, a.envs) for s in a.seeds for n in nets]
+    jobs = [(n, foe, a.steps, s, a.envs) for s in a.seeds for n in nets for foe in foes]
     with get_context("spawn").Pool(a.procs) as p:
         rows = p.map(play, jobs, chunksize=1)
-    R = {n: summed([r for r in rows if r["net"] == n]) for n in nets}
+    R = {n: {**summed([r for r in rows if r["net"] == n]), "first": box(summed([r for r in rows if r["net"] == n and r["foe"] == foes[0]]))} for n in nets}
     parent = R[nets[0]]
     kids = {n: R[n] for n in nets[1:]}
     best = pick(parent, kids)
-    print(f"{'net':24s} {'wins':>5s}  {'box':26s} slash direct bounce recall map | dashes close wall | rounds")
+    print(f"{'net':24s} {'wins':>5s}  {'box':26s} slash direct bounce recall map | dashes close wall | rounds | box against {Path(foes[0]).stem} alone")
     for n, r in R.items():
         gone = lost(parent, r) if n in kids else []
         name = f"{Path(n).parent.name}/{Path(n).stem}"[-24:]
-        print(f"{name:24s} {r['win']:4.0f}%  {r['box']:26s} " + " ".join(f"{r['share'][w]:5.0f}" for w in WEAPONS) + f" | {r['dashes']:5.0f} {r['close']:5.0f} {r['wall']:4.0f} | {r['rounds']:4d}  "
+        print(f"{name:24s} {r['win']:4.0f}%  {r['box']:26s} " + " ".join(f"{r['share'][w]:5.0f}" for w in WEAPONS) + f" | {r['dashes']:5.0f} {r['close']:5.0f} {r['wall']:4.0f} | {r['rounds']:4d}   | {r['first']:24s} "
               + ("parent" if n not in kids else "LOST: " + "; ".join(gone) if gone else "keeps its style" + ("  <- THE ONE" if n == best else "")))
     if kids:
         print(f"PICK {best}" if best else "PICK none: the parent stays")

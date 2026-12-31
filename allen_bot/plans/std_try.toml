@@ -1,0 +1,30 @@
+name  = "std_try"
+where = "laptop"
+why   = "D268: do the standard inputs and the league list work in real trainings, and what do they cost in speed? Minutes, no result about strength"
+steps = 300_000
+trial = 0
+test  = ["--map-truth", "--dash-clock", "--seat-input", "--push-input", "--edge-input", "--true-critic", "--init", "--shaping-anneal", "--goals", "--own-router", "--seer", "--router-lstm", "--gae-lambda"]
+score = false
+
+[pool]
+league = 1
+
+[all]
+NAV = 0
+PREFLIGHT = "warn"
+args = "--pool-live"
+
+[arms.OLD]
+seeds = [1]
+OLD_INPUTS = "to see what the standard inputs cost in speed"
+
+[arms.NEW]
+seeds = [1]
+
+[arms.TAUGHT]
+seeds = [1]
+INIT = "laptop:~/.bfu/league/GP_far.pt"
+
+[arms.ROUTER]
+seeds = [1]
+args = "--goals --own-router --seer /Users/alljiang/bfu-play/nets/seer_a.pt --router-lstm 64"

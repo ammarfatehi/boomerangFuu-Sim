@@ -108,7 +108,7 @@ bfu league add NAME=laptop:~/src/bfu-x/n/NET.pt --box "slash many close open" [-
 allen_bot/league.toml is the only list: [pool] league = 1 in a plan stands for everybody in it. The nets lie in ~/.bfu/league on both machines. The tournament bots (Ian, Ammar, Chiraag) are the test and are refused.""",
     "style": """bfu style NAME
 
-Every saved net of every run of the plan, and the net it started from, plays PC_s55 (about 300 rounds each, two seeds). What it kills with, how often it dashes, from how far and from behind walls or not
+Every saved net of every run of the plan, and the net it started from, plays four bots that fight unlike each other (about 5 minutes a run). What it kills with, how often it dashes, from how far and from behind walls or not
 gives its box. A net KEEPS its style while its main weapon is its parent's and no other habit is clearly across the line. The strongest one that keeps it becomes n/RUN_kept.pt in the plan's folder. None: the parent stays.""",
     "log": """bfu log "TITLE"      takes the next free D number: nobody else gets it (sessions of this PC), and prints the heading for DESIGN_LOG.md""",
 }
@@ -557,8 +557,9 @@ STYLE = r"""cd {folder} && source {venv}/bin/activate || exit 1
 export PYTHONPATH=. OMP_NUM_THREADS=1 RAYON_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=
 P=$(python3 -I allen_bot/trainq.py take check style_{run} --pid $$ --total 0); [[ $P =~ ^[1-9]$ ]] || P=4
 trap 'python3 -I allen_bot/trainq.py give check --pid $$ > /dev/null' EXIT
-S=$(ls runs/xs/{run}/ckpt_*M.pt 2>/dev/null | sort -t_ -k99 -V); mkdir -p out n
-python -W ignore -m allen_bot.boxes $P out/style_{run}.json {parent} $S runs/xs/{run}/final.pt 2>&1 | grep -v ^ALLEN_
+S=$(ls runs/xs/{run}/ckpt_*M.pt 2>/dev/null | sort -V); mkdir -p out n
+python -W ignore -m allen_bot.avgnet n/{run}_mean.pt $(echo $S | tr ' ' '\n' | tail -3 | head -2) runs/xs/{run}/final.pt > /dev/null || exit 1  # the mean of the last ones, as everywhere
+python -W ignore -m allen_bot.boxes $P out/style_{run}.json {parent} $S runs/xs/{run}/final.pt n/{run}_mean.pt 2>&1 | grep -v ^ALLEN_
 B=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["pick"] or "")' out/style_{run}.json) || exit 1
 [ -z "$B" ] || {{ cp "$B" n/{run}_kept.pt; echo "kept: {m}:{folder}/n/{run}_kept.pt"; }}"""
 

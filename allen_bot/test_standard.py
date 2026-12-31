@@ -61,7 +61,8 @@ def test_xs_sh_has_no_other_way_past_it():
     assert "allen_bot.standard" in s and "OLD_INPUTS" in s and not re.search(r"PUSH", s)
     before, after = s.split("allen_bot.standard", 1)
     assert "allen_bot.train_ppo" not in before and 'allen_bot.train_ppo "${ARGS[@]}"' in after
-    others = [f.name for f in HERE.glob("*.sh") if f.name != "xs.sh" and re.search(r"-m allen_bot\.train_ppo", f.read_text(encoding="utf-8", errors="replace"))]
+    known = subprocess.run(["git", "ls-files", "*.sh"], cwd=HERE, capture_output=True, text=True).stdout.split() or ["xs.sh"]  # a synced folder keeps scripts that are long gone
+    others = [f.name for f in map(HERE.joinpath, known) if f.name != "xs.sh" and re.search(r"-m allen_bot\.train_ppo", f.read_text(encoding="utf-8", errors="replace"))]
     assert not others, f"{others} start trainings without it"
 
 
