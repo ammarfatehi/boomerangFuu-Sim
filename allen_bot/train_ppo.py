@@ -28,13 +28,13 @@ import torch.nn as nn
 from allen_bot import speedups
 from allen_bot.cardplay import plays as card_plays, widths
 from allen_bot.graphed import Later, Steps, Taped, fused, set_lr, wanted
-from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
+from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, PACE, PACE_SLOTS, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
 from allen_bot.drills import zone_drill_jsons
 from allen_bot.features import PATH_START, TOTAL_FEAT_DIM, TOTAL_FEAT_DIM_GRID, TOTAL_FEAT_DIM_OOB, TOTAL_FEAT_DIM_PATH
 from allen_bot.goals import CHOOSE, N_GOALS, spread as goal_spread
 from allen_bot.recall import GOAL_W
-from allen_bot.policy import AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, LABEL_DIM, arch_from_state_dict, critic_grid_of, is_oracle, force_press, joint_logp_entropy
+from allen_bot.policy import SELF_ENV_DIM, AllenPolicy, DEFAULT_CRITIC_GRID, HIDDEN, LABEL_DIM, arch_from_state_dict, critic_grid_of, is_oracle, force_press, joint_logp_entropy
 from allen_bot.reward import RewardCfg
 from allen_bot.teachers import OldSelf, Teachers, same_inputs, teach_kl
 
@@ -1053,6 +1053,8 @@ def main() -> None:
     if args.init:
         sd = {**init_sd, **{f"actor_enc.{k}": getattr(policy.actor_enc, k).cpu() for k in ("move_hold", "obs_mask")
                             if (args.move_hold is not None if k == "move_hold" else args.no_history)}}  # flags win over the checkpoint
+        if set(PACE) & {kv.split("=")[0] for kv in args.bias} and (w := sd.get("critic_enc.self_enc.0.weight")) is not None:  # D280: the start net's critic never saw these two numbers, their weights are chance
+            sd["critic_enc.self_enc.0.weight"] = w.clone().index_fill_(1, torch.tensor(PACE_SLOTS) + SELF_ENV_DIM, 0.0)
         if loaded_external_critic:
             policy.load_actor_state_dict(sd)
             print(f"Loaded actor weights from {args.init} (kept warm-started critic)", flush=True)

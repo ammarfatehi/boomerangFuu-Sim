@@ -65,6 +65,7 @@ PLACED = (*CLOSE, *WALLS, *BOXES)  # these need to know how far apart the two we
 BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *PLACED, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade", "pace_many", "pace_few")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
 PACE = dict(pace_many=(0.0, 30.0), pace_few=(50.0, 20.0))  # D268: dashes a minute of this round, nothing at the first and all of it at the second: a BOXES kill pays by it. Pay for each dash made bots that dash 100 times a round and kill nobody
+PACE_SLOTS = [26, 27]  # where the critic reads that share and the dashes so far: PRIV_SELF's counts of living chasers and spammers, always 0 in a duel with nets
 MOVES_THAT_COST = OWN  # a price on what a bot does itself has no cap: it can always do without
 
 
@@ -720,8 +721,22 @@ class AllenVecEnv:
         sr = (self.priv.slash_cd[:, : self.L] <= 0.01).reshape(-1)
         return dr, sr
 
+    def _in_pace(self) -> np.ndarray:
+        """(N,) the share of its pay a box kill would bring now, by the dashes a minute of this round so far (PACE)"""
+        fits = np.ones(self.N, np.float32)
+        for k, (lo, hi) in PACE.items():
+            if k in self.bias:
+                fits *= np.clip((self._pace[:, 0] * 3600.0 / np.maximum(self._pace[:, 1], 300.0) - lo) / (hi - lo), 0.0, 1.0)  # as if a round had 5 s at least
+        return fits
+
     def privileged_obs(self) -> np.ndarray:
         """Build training-only (num_agents, priv_dim) privileged critic state vector."""
+        out = self._privileged_obs()
+        if set(PACE) & set(self.bias):  # D280: always, no switch: without it no dash is ever credited with what it changes in the pay of a later kill (D242, D246, D268)
+            out[:, PACE_SLOTS] = np.stack([self._in_pace(), np.minimum(self._pace[:, 0] / 20.0, 2.0)], 1) * self.alive[:, :1]
+        return out
+
+    def _privileged_obs(self) -> np.ndarray:
         if self.true_critic:
             self.priv.see(self.vec.get_clocks(), self.vec.get_alive(), self.vec.get_sd_start())
         out = self.fast_tick.critic(self) if self.fast_tick is not None else self._critic_np()
@@ -802,10 +817,7 @@ class AllenVecEnv:
                 bounced, back = self.vec.get_tick_extra()[:, 0, 6] > 0, self._was_back[:, 0]; kill = killed[:, 0]
                 how = dict(slash=kill & one(6), direct=disc & ~bounced, bounce=disc & bounced, recall=kill & one(5) & back, map=kill & (one(3) | one(4)) & ~one(5) & ~one(6))
                 span = dict(far=np.clip((far - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - far) / 2.5, 0.0, 1.0)); by = self._clash[:, 0] <= THROWN; at = np.where(by, self._clash[:, 1], far)
-                span_map = dict(far=np.clip((at - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - at) / 2.5, 0.0, 1.0)); fits = np.ones(self.N, np.float32)
-                for k, (lo, hi) in PACE.items():
-                    if k in b:
-                        fits *= np.clip((self._pace[:, 0] * 3600.0 / np.maximum(self._pace[:, 1], 300.0) - lo) / (hi - lo), 0.0, 1.0)  # as if a round had 5 s at least
+                span_map = dict(far=np.clip((at - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - at) / 2.5, 0.0, 1.0)); fits = self._in_pace()
                 behind = dict(slash=slash, direct=throw, bounce=0.3 + 0.7 * throw, recall=0.3 + 0.7 * throw, map=0.3 + 0.7 * np.where(by, self._clash[:, 2], wall))
                 self.kill_box = how, np.where(how["map"], at, far), np.where(how["map"], np.where(by, self._clash[:, 2], wall), np.where(how["slash"], slash, throw))  # for boxes.py: with what, how far apart, how much of a wall between
                 for k in BOXES:
