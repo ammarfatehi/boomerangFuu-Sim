@@ -164,7 +164,7 @@ def test_the_same_rollouts(tmp_path, hold):
         pool = SnapshotPool(None, "cuda", seed=5)
         for c in names:
             pool.add_net(pool_member(c, obs_dim=dim, device="cuda"))
-        env.set_pool(pool, dict(ckpts=names, weights=weights, live=False, max_size=8, prob=1.0, by_time=True))
+        env.set_pool(pool, dict(ckpts=names, weights=weights, live=False, max_size=8, prob=1.0, by_time=True, card=on))  # card: the workers keep no weights of these nets
         env.setup_rollouts(16, 128)
         if on:
             env.play_on_card(me)

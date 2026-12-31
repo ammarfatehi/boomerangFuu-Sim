@@ -2,6 +2,7 @@
 import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -49,6 +50,7 @@ def test_a_training_needs_memory_and_the_one_before_must_have_taken_its_own(monk
     assert nexts([a], gb=4.4) == [] and nexts([a], gb=4.6) == [1] and "4.4 GB free, 4.5 needed" in q.turn(a, [a], {}, 1000.0, (4.4, 3.0))[1]
     assert nexts([a], gb=4.6, swap=0.5) == [] and nexts([a], gb=5.6, swap=0.0) == [1]  # a full swap is a warning: something has to stay over
     assert nexts([ticket(9, "run", since=950.0), a]) == [] and nexts([ticket(9, "run", since=900.0), a]) == [1]
+    assert nexts([ticket(9, "run", since=950.0), a], gb=999.0, swap=999.0) == [1]  # a Mac: nothing to wait for
 
 
 def pool(bots, workers=6):
@@ -59,6 +61,16 @@ def test_a_big_league_needs_more_than_seven_bots():
     """Measured on the PC, with swap: 7 bots 4.3 GB, 46 bots 6.7"""
     assert abs(q.need(pool(7).split()) - 4.3) < 0.15 and abs(q.need(pool(46).split()) - 6.7) < 0.15
     assert q.need(pool(46, 3).split()) < 4.5 and q.need([]) == q.need(["--workers", "6"]) > 4
+
+
+def test_workers_without_the_weights_need_less(tmp_path, monkeypatch):
+    """A worker with 46 bots: 800 MB with their weights, 359 without. Only where the code beside trainq.py does that, and the card plays."""
+    monkeypatch.delenv("ALLEN_CARD_PLAY", raising=False); a = pool(46).split()
+    assert q.lets_go(a) and 4 < q.need(a, q.GONE) < 4.4 and not q.lets_go([*a, "--overlap"]) and not q.lets_go([*a, "--rewind", "5"])
+    assert q.need(["--workers", "6", "--pool-ckpts", "self", "self"], q.GONE) == q.need(["--workers", "6", "--pool-ckpts", "a.pt", "b.pt"])
+    monkeypatch.setenv("ALLEN_CARD_PLAY", "0"); assert not q.lets_go(a); monkeypatch.delenv("ALLEN_CARD_PLAY")
+    monkeypatch.setattr(q, "__file__", str(tmp_path / "trainq.py")); assert not q.lets_go(a)
+    (tmp_path / "cardplay.py").write_text("def widths(net): pass\n"); assert not q.lets_go(a)  # trainq.py copied into an older folder
 
 
 def test_two_big_leagues_never_together(monkeypatch):
@@ -95,6 +107,26 @@ def test_trainings_without_a_ticket_are_seen():
     assert q.strangers(ps, [A]) == [(21, 500.0, "B")] and len(q.strangers(ps, [])) == 2  # with its ticket gone A still counts, once
     c = ticket(3)
     assert nexts([A, c], ps) == [] and nexts([c], {k: v for k, v in ps.items() if k >= 20}) == [3] and nexts([c], {k: v for k, v in ps.items() if k >= 20}, now=550.0) == []
+
+
+def test_a_halted_training_takes_no_place():
+    """The laptop's BG_s4: xs.sh waits for a training that somebody halted with kill -STOP"""
+    cmd = "python -m allen_bot.train_ppo --total 8 --out runs/xs/BG_s4"
+    ps = {10: (1, 0.0, "bash allen_bot/xs.sh BG_s4 8"), 11: (10, 0.0, q.PAUSED + cmd), 12: (11, 0.0, cmd)}  # 12: a helper of it with the same command
+    assert q.strangers(ps, []) == [] and len(q.strangers({11: (1, 0.0, cmd)}, [])) == 1
+    a, b = ticket(1, "run"), ticket(2)
+    assert nexts([a, b], ps) == [2]
+
+
+@unix
+def test_ps_says_who_is_halted():
+    p = subprocess.Popen(["sleep", "30"])
+    try:
+        assert q.processes()[p.pid][2] == "sleep 30"
+        p.send_signal(signal.SIGSTOP); time.sleep(0.2); up, born, cmd = q.processes()[p.pid]
+        assert cmd == q.PAUSED + "sleep 30" and up == os.getpid() and abs(born - time.time()) < 60
+    finally:
+        p.kill(); p.wait()
 
 
 @pytest.mark.skipif(not Path("/proc/meminfo").exists(), reason="Linux")
@@ -157,7 +189,7 @@ def test_the_one_who_waits_goes_when_its_owner_is_gone(tmp_path):
         if list(tmp_path.glob("train-*.json")): break
         time.sleep(0.1)
     s = subprocess.run([sys.executable, "-I", str(HERE)], env=env, capture_output=True, text=True).stdout
-    assert "waits    x" in s and "needed" in s and "6.8 GB, about" in s
+    assert "waits    x" in s and "needed" in s and "4.3 GB, about" in s
     owner.kill(); owner.wait()
     out, err = t.communicate(timeout=30)
     assert t.returncode == 1 and out.strip() == "0" and "x waits (train)" in err and not list(tmp_path.glob("train-*.json"))

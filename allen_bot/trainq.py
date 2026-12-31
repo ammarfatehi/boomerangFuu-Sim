@@ -8,7 +8,7 @@ start all runs at once (`&`, or one job each), every one begins when a place is 
   python3 allen_bot/trainq.py take train|check NAME --pid PID [--total N] [-- the arguments of train_ppo]     waits for its turn (xs.sh does this). Prints how many processes it may use.
   python3 allen_bot/trainq.py give train|check --pid PID        done (a ticket also ends with its process)
 
-A machine has 2 places for trainings and 1 for the checks around them. A training starts when what it will take (`need`: by its workers and the nets in its pool, 4.3 GB with 7 bots, 6.7 with 46)
+A machine has 2 places for trainings and 1 for the checks around them. A training starts when what it will take (`need`: by its workers and the nets in its pool, about 4.2 GB; code whose workers keep the weights of their opponents, before cardplay.let_go: 4.3 with 7 bots, 6.7 with 46)
 fits into the free memory, less what the runs that go already will still take, and 1 GB of memory and swap stays over (Linux). And at least 90 s after the last one.
 (The first version asked for 4.5 GB whatever the run: on 2026-12-30 at 16:00 it let two leagues of 46 in, 13.4 GB, and WSL hung for 7 minutes.)
 Who is next: trials (1M decisions at most), then QUEUE_FIRST=1, then the folder that has fewer trainings running, then who came first.
@@ -27,11 +27,12 @@ import time
 from pathlib import Path
 
 TRIAL = 1_000_000  # decisions
+PAUSED = "(halted) "
 SETTLE = 90  # s until a training has the memory it needs
 CHECK_GB = ((3.5, 4), (1.8, 2))  # free memory -> processes a check may use
 CHECK_TAKES = {4: 2.0, 2: 1.2}  # GB, by its processes
 OVER = 1.0  # GB of memory and swap that have to stay free
-TRAINER, WORKER, NET = 1.85, 0.38, 0.0103  # GB: the trainer, a worker, and each net of the pool in each worker (measured with swap: 7 bots 4.3 GB, 46 bots 6.7, 6 workers)
+TRAINER, WORKER, NET, GONE = 1.85, 0.38, 0.0103, 0.0007  # GB: the trainer, a worker, and each net of the pool in each worker (measured with swap: 7 bots 4.3 GB, 46 bots 6.7, 6 workers); a net whose weights were let go
 
 
 def home() -> Path:
@@ -51,14 +52,20 @@ def free_gb() -> tuple[float, float]:
         return 999.0, 999.0
 
 
-def need(args: list[str]) -> float:
-    """GB a training with these arguments will take in all"""
+def lets_go(args: list[str]) -> bool:
+    """Whether the workers of this folder's code drop their opponents' weights (cardplay.let_go) in such a run. This file is also copied into older folders, so it looks at the code beside it."""
+    f = Path(__file__).with_name("cardplay.py")
+    return f.exists() and "def let_go(" in f.read_text(encoding="utf-8") and os.environ.get("ALLEN_CARD_PLAY", "1") != "0" and not {"--overlap", "--rewind", "--own-router", "--router-from", "--oracle-actor", "--no-rollout-workers"} & set(args)
+
+
+def need(args: list[str], net: float = NET) -> float:
+    """GB a training with these arguments will take in all. net: for each opponent's net in a worker; a past self ("self") always keeps its weights"""
     def after(flag):
         at = args.index(flag) + 1 if flag in args else len(args)
         return args[at:next((i for i in range(at, len(args)) if args[i].startswith("--")), len(args))]
     scripted = lambda x: x in ("mickbot", "juker", "jukers") or x.startswith(("aimbot:", "fighter:", "commit:"))
     w = after("--workers")
-    return TRAINER + (int(w[0]) if w and w[0].isdigit() else 6) * (WORKER + NET * sum(not scripted(x) for x in after("--pool-ckpts")))
+    return TRAINER + (int(w[0]) if w and w[0].isdigit() else 6) * (WORKER + sum(NET if x == "self" else net for x in after("--pool-ckpts") if not scripted(x)))
 
 
 def own_args() -> list[str]:
@@ -98,14 +105,14 @@ def cmds(pid: int, ps: dict) -> list[str]:
 
 
 def processes() -> dict[int, tuple[int, float, str]]:
-    """pid -> (parent, start, command)"""
+    """pid -> (parent, start, command); PAUSED before the command of one that was halted (kill -STOP)"""
     out = {}
-    r = subprocess.run(["ps", "-axo", "pid=,ppid=,lstart=,command="], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
+    r = subprocess.run(["ps", "-axo", "pid=,ppid=,stat=,lstart=,command="], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
     for line in r.stdout.splitlines():
-        p = line.split(None, 7)
-        if len(p) == 8:
+        p = line.split(None, 8)
+        if len(p) == 9:
             with contextlib.suppress(ValueError):
-                out[int(p[0])] = (int(p[1]), time.mktime(time.strptime(" ".join(p[2:7]))), p[7])
+                out[int(p[0])] = (int(p[1]), time.mktime(time.strptime(" ".join(p[3:8]))), PAUSED * p[2].startswith("T") + p[8])
     if os.getpid() not in out:
         raise RuntimeError(f"ps shows nothing useful: {r.stderr.strip()[:200]}")
     return out
@@ -144,11 +151,11 @@ def tickets(ps: dict) -> list[dict]:
 
 
 def strangers(ps: dict, mine: list[dict]) -> list[tuple[int, float, str]]:
-    """Trainings that run without a ticket: (pid, start, name)"""
+    """Trainings that run without a ticket: (pid, start, name). A halted one takes no place: one on the laptop has been halted since 27 December, for good."""
     trainer = lambda c: re.match(r"\S*python\S* (-\S+ )*(\S+ )?-m allen_bot\.train_ppo ", c) is not None
     held, out = {t["pid"] for t in mine if t["kind"] == "train" and t["state"] == "run"}, []
     for pid, (up, born, cmd) in ps.items():
-        if not trainer(cmd) or trainer(ps.get(up, (0, 0, ""))[2]):
+        if not trainer(cmd) or trainer(ps.get(up, (0, 0, ""))[2].replace(PAUSED, "", 1)):
             continue
         above, k = pid, 0
         while above in ps and above not in held and k < 20:
@@ -178,7 +185,7 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
     if first["pid"] != me["pid"]:
         return 0, f"{first['name']} is next"
     last = max([t["since"] for t in run] + [x[1] for x in other], default=0)
-    if now - last < SETTLE:
+    if now - last < SETTLE and free[0] < 900:  # not on a Mac: 34 GB, and not measured
         return 0, "the last one is still taking its memory"
     late = to_come(all_, ps)
     gb, fixed = free[0] - late, os.environ.get("ALLEN_QUEUE_GB")
@@ -197,7 +204,8 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     t0 = time.time()
     me = dict(kind=kind, name=name, folder=os.getcwd(), pid=pid, born=ps[pid][1], t=t0, total=total, first=os.environ.get("QUEUE_FIRST") == "1", state="wait", since=t0)
     if kind == "train":
-        me["need"] = round(need(args or own_args()), 2)
+        args = args or own_args()
+        me["need"] = round(need(args, GONE if lets_go(args) else NET), 2)
     with locked():
         save(me)
     told = None
@@ -261,7 +269,7 @@ def status() -> str:
     if not any(x.startswith(("trains", "waits")) for x in out):
         return "\n".join(out + ["nothing trains, the next ones are being checked" if out else "nothing trains and nothing waits: the machine is free"])
     end = sum(left) / slots("train") if len(left) > 1 else sum(left)
-    return "\n".join(out + [f"work for about {max([end, *left[:slots('train')]], default=0) / 60:.1f} h more ({free_gb()[0]:.1f} GB free)"])
+    return "\n".join(out + [f"work for about {max([end, *left[:slots('train')]], default=0) / 60:.1f} h more" + (f" ({gb:.1f} GB free)" if (gb := free_gb()[0]) < 900 else "")])
 
 
 def main() -> int:

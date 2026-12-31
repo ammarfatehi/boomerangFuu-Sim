@@ -4487,6 +4487,15 @@ faster training: LEVEL stays 8.
   trainer 1.8, each of the six workers .82, swap included), and WSL hung for 7 minutes. Now a run asks for what its workers and the nets in its pool will take; what the running ones have not taken yet is
   counted as gone, and 1 GB of memory and swap has to stay over. Two with seven bots go together, two with 46 do not, nor one of each. `trainq.py` shows what each run holds. A folder with the first version:
   copy the new `trainq.py` into it (nothing else; it reads POOL and WORKERS from the environment), while none of its runs waits.
+- **Workers let go of their opponents** (`cardplay.let_go`): since the card plays for the workers, each of them still kept every opponent three ways, the weights, their twin in Rust and a critic, 10 MB a net. Now
+  only how it plays. A worker with 46 bots: 385 MB in a real run, it was 820; a run with six workers comes to 4.2 GB by that, it was 6.7 (added up; the next full-size run will show it). Same play: `test_letgo.py`
+  on the processor, and with the card `test_cardplay.py`, 56 of 56 pieces of rollout the same to the bit. A net that let go raises an error if asked. Not with --overlap, --rewind, --own-router, an oracle
+  actor or ALLEN_CARD_PLAY=0; "self" keeps its weights. trainq.py looks whether the code beside it does this, so two leagues go together from new folders and not from older ones.
+- **On the laptop** (free again from 16:50): the same line, two places, memory not measured there. A training that was halted takes no place (BG_s4 did, since 27 December). `macsync.sh` now builds the
+  simulator of its commit and keeps it (`~/src/.bfu-sims`, 34 s the first time, 11 s after): it used to copy one older build, which no longer fitted since D243, so a new folder would have trained on slow numpy.
+  Three trainings of 100k steps with their checks before and after, started together: 1:49 in all, all gates PASS.
+- **Two at once is worth it** (steps a second of all runs together, 2-minute pieces of the logs since 29 December 20:00, middle value): PC by night one 6,200, two 9,300; by day one 7,700, two 11,200; two on a
+  quiet PC up to 19,000. Different runs, other work beside them, so only the direction counts. With much other work two gain nothing (MT_1, MT_2: 4,600 + 4,200, main session).
 - **Tried for real:** QT_1 to QT_3 (150k steps from PC_s55), started within 2 s of each other: checks and trainings one after the other, all three gates PASS, QT_2 and QT_3 took over the pass of QT_1, never
   below 2 GB free where I looked (with eight test processes beside them), no ticket left at the end. What a check before a run still costs: 1:50 with the gate, 1:10 to 1:30 when the pass is known.
 
