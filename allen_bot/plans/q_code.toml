@@ -1,6 +1,6 @@
 name  = "q_code"
 where = "pc"
-why   = "D273, question 5: the enemy's style squeezed into a few numbers by an autoencoder, told to the bot. As ST_1 and ST_2 of D255 (16 counts); the controls are SC_1 and SC_2"
+why   = "D273, question 5: the enemy's style squeezed into 3 numbers by an autoencoder, told to the bot. As ST_1 and ST_2 of D255 (16 counts); the controls are SC_1 and SC_2"
 idea  = 153
 steps = 20_000_000
 stop_at = 10_000_000                # first look; the controls have a save at every million

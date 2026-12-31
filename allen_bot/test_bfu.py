@@ -83,6 +83,8 @@ def test_an_arm_can_have_opponents_of_its_own():
     arms = {"A": dict(seeds=[1]), "B": dict(seeds=[1], pool={"past:laptop:~/x/n.pt": 3})}
     p = plan(arms=arms, test=["--pool"]); a, b = p["runs"]["A_1"]["pool"], p["runs"]["B_1"]["pool"]
     assert len(a) == 7 and b == {**a, "past:laptop:~/x/n.pt": 3} and there.surroundings(p["runs"]["B_1"])["POOLW"].endswith(" 3")
+    real = {n: dict(flags={**there.flags(r["args"]), "--pool-ckpts": " ".join(r["pool"]), "--pool-weights": str(r["pool"].values())}) for n, r in p["runs"].items()}  # as the machine says it
+    assert bfu.compare(p, real) and "--pool-ckpts" not in "".join(bfu.compare(p, real))
     assert "n.pt*3" in "".join(bfu.compare(p, {n: dict(flags=there.flags(r["args"])) for n, r in p["runs"].items()}))
     for bad in (dict(arms=arms), dict(arms={**arms, "B": dict(seeds=[1])}, test=["--pool"]), dict(arms={**arms, "B": dict(seeds=[1], pool={"juker": 0})}, test=["--pool"])):
         with pytest.raises(bfu.Bad):

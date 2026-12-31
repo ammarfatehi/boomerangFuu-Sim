@@ -334,7 +334,7 @@ def compare(plan: dict, args: dict[str, dict]) -> list[str]:
     one = {a: next(n for n, r in plan["runs"].items() if r["arm"] == a) for a in plan["arms"]}
 
     def full(n: str) -> dict:
-        f = {k: v for k, v in args[n]["flags"].items() if k not in T.APART - {"--init"}}
+        f = {k: v for k, v in args[n]["flags"].items() if k not in T.APART - {"--init"} and not ("--pool" in plan["test"] and k in ("--pool-ckpts", "--pool-weights"))}
         f.update({k: str(v) for k, v in plan["runs"][n]["env"].items() if k.startswith("ALLEN_") or "--ent" not in f and k != "INIT"})  # without xs.sh's answer: its settings by their own names
         return {**f, "--init": str(plan["runs"][n]["env"].get("INIT", "")), "--pool": ", ".join(sorted(f"{k.rsplit('/', 1)[-1]}*{w:g}" for k, w in plan["runs"][n]["pool"].items()))}
     first, out = plan["arms"][0], []
