@@ -140,13 +140,78 @@ def rel_inputs(f):
     import torch
     if (n := _plain(f)) is not None:
         return torch.from_numpy(rel_inputs_np(n, _torch_atan2))
-    cols, lo, fr = rel_columns(f, torch)
+    if f.device.type == "cpu":
+        cols, lo, fr = rel_columns(f, torch)
+        cols = torch.stack(cols, -1)
+    else:
+        cols, lo, fr = _rel_at_once(f)
     B = f.shape[0]
     rays = f[:, _RAYS:_RAYS + 32].reshape(B, 16, 2)
     i = (lo.long()[:, None] + torch.arange(16, device=f.device)) % 16
     r = torch.arange(B, device=f.device)[:, None]
     fr = fr[:, None, None]
-    return torch.cat([torch.stack(cols, -1), ((1 - fr) * rays[r, i] + fr * rays[r, (i + 1) % 16]).reshape(B, 32)], -1)
+    return torch.cat([cols, ((1 - fr) * rays[r, i] + fr * rays[r, (i + 1) % 16]).reshape(B, 32)], -1)
+
+
+def _rel_at_once(f):
+    """`rel_columns` for a graphics card, the same numbers. Every step there has to be started, 2.5 millionths of a second whatever its size, and column by column these were
+    100 of the 325 steps of an opponent's net (Speed 18)."""
+    import torch
+    x, y, d, by_one = (_sent(k, f.device) for k in ("rel x", "rel y", "rel d", "rel by one"))
+    c, s = f[:, _O + 15], f[:, _O + 16]
+    c = c.masked_fill((c == 0) & (s == 0), 1.0)
+    a, b, c_, s_ = f[:, x], f[:, y], c[:, None], s[:, None]
+    turned = torch.stack([c_ * a + s_ * b, c_ * b - s_ * a], -1) * f[:, d].masked_fill(by_one, 1.0)[:, :, None]
+    ang = (torch.arctan2(s, c) * (8.0 / np.pi)) % 16.0
+    lo = torch.floor(ang)
+    return torch.cat([c_, s_, turned.flatten(1)], -1), lo, ang - lo
+
+
+def _rel_places() -> dict[str, list]:
+    """Where `rel_columns` reads: pairs (x, y) that are turned, and for the ways to the discs their length"""
+    x = [2, 4, _O + 2, _O + 5, PATH_START + 1]
+    d, by_one = [0] * len(x), [True] * len(x)
+    for o in range(_D, _D + N_REL_DISC * DISC_FEAT_DIM, DISC_FEAT_DIM):
+        x, d, by_one = x + [o + 11, o + 2], d + [o + 10, 0], by_one + [False, True]
+    return {"rel x": x, "rel y": [i + 1 for i in x], "rel d": d, "rel by one": by_one}
+
+
+# `open_kinds` for a graphics card: 15 yes-or-no questions about the inputs, and a table with the answer to every combination, which `open_kinds` itself has filled in.
+# (column, times, times, above) in the order of the bits; the sixteenth, a disc of ours is out, comes first
+_ASKS = [(i, 1.0, 1.0, 0.5) for i in (6, 9, 10, 11, 12, _R, _R + 4, 3 * SELF_RAW_W + 6, SELF_RAW_W + 6)] + [
+    (_CD, 1.0, 1.0, float(np.nextafter(np.float32(READY), np.float32(-1)))), (_CD, DASH_CD_S, 30.0, 1.01),
+    (_CD + 1, 1.0, 1.0, 0.0), (_CD + 1, SLASH_CD_S, 30.0, 6.01), (_CD + 1, SLASH_CD_S, 30.0, 8.01)]
+
+
+def _asked(f: np.ndarray) -> np.ndarray:
+    """(B, inputs) -> (B, 14) bool, the questions without the discs"""
+    col, m1, m2, above = (np.array(v, t) for v, t in zip(zip(*_ASKS), (np.int64, np.float32, np.float32, np.float32)))
+    return f[:, col] * m1 * m2 > above
+
+
+@functools.lru_cache(maxsize=None)
+def _open_table(lock: bool) -> np.ndarray:
+    """(2^15, 53) bool. Combinations that cannot be (a cooldown over 8 and not over 6) stay False: nobody asks for them."""
+    n, out = len(_ASKS), np.zeros((1 << (len(_ASKS) + 1), len(KIND)), bool)
+    cds = [(d, s) for d in (0.0, float(np.nextafter(np.float32(READY), np.float32(-1))), READY, 1.0 / (DASH_CD_S * 30.0), 1.5 / (DASH_CD_S * 30.0), 1.0)
+           for s in (0.0, 3.0 / (SLASH_CD_S * 30.0), 7.0 / (SLASH_CD_S * 30.0), 9.0 / (SLASH_CD_S * 30.0))]
+    f = np.zeros((1 << 10, max(_D + 12 * DISC_FEAT_DIM, _R + 5)), np.float32)
+    for b in range(9):
+        f[:, _ASKS[b][0]] = np.arange(len(f)) >> b & 1
+    f[:, _D + 6] = f[:, _D + 7] = np.arange(len(f)) >> 9 & 1
+    for d, s in cds:
+        f[:, _CD], f[:, _CD + 1] = d, s
+        code = _asked(f) @ (1 << np.arange(n)) + ((f[:, _D + 6] > 0.5).astype(np.int64) << n)
+        out[code] = np.stack(open_kinds(f, lock), -1)[:, KIND]
+    return out
+
+
+def _open_at_once(f, lock: bool):
+    import torch
+    col, m1, m2, above, bit = (_sent(k, f.device) for k in ("ask col", "ask m1", "ask m2", "ask above", "ask bit"))
+    every = lambda i: f[:, _D + i:_D + 12 * DISC_FEAT_DIM:DISC_FEAT_DIM] > 0.5
+    asked = torch.cat([f[:, col] * m1 * m2 > above, (every(6) & every(7)).any(1, keepdim=True)], -1)
+    return _sent("open lock" if lock else "open", f.device)[(asked.to(bit.dtype) * bit).sum(-1).long()]
 
 
 AIM_W = 3
@@ -169,14 +234,25 @@ def _aims(a: int, b: int) -> np.ndarray:
 def _sent(what, device):
     """Numbers that never change, on the card once and for all: a recorded step (graphed.py) cannot fetch them."""
     import torch
-    return torch.tensor(KIND if what == "kind" else KIND != SLASH if what == "no slash" else _aims(*what), device=device)
+    if isinstance(what, str) and what.startswith("rel "):
+        v = np.array(_rel_places()[what])
+    elif isinstance(what, str) and what.startswith("open"):
+        v = _open_table(what == "open lock")
+    elif isinstance(what, str) and what.startswith("ask "):
+        col, m1, m2, above = zip(*_ASKS)
+        v = np.array(col) if what == "ask col" else np.array({"ask m1": m1, "ask m2": m2, "ask above": above, "ask bit": [1 << i for i in range(len(_ASKS) + 1)]}[what], np.float32)
+    else:
+        v = KIND if what == "kind" else KIND != SLASH if what == "no slash" else _aims(*what)
+    return torch.tensor(v, device=device)
 
 
 def open_moves(f, lock: bool, aim: bool, xp, atan2=None):
     """(B, inputs) -> (B, 53): is this move open now. aim (D197): while he cannot turn (`stuck`, most of all the third of a second after a dash) a throw and a
     slash go where he faces, whatever the aim. Then only the aim nearest to where he faces is open: the one that says what will happen."""
-    k = KIND if xp is np else _sent("kind", f.device)
-    ok = xp.stack(open_kinds(f, lock), -1)[:, k]
+    if xp is np or f.device.type == "cpu":
+        ok = xp.stack(open_kinds(f, lock), -1)[:, KIND if xp is np else _sent("kind", f.device)]
+    else:
+        ok = _open_at_once(f, lock)
     if not aim:
         return ok
     c, s = f[:, _O + 15], f[:, _O + 16]

@@ -20,7 +20,10 @@ import torch.nn.functional as F
 
 from allen_bot.menu import MENU_NVEC
 
-ROOM = 16  # opponents' rows come in steps of this
+ROOM = 4  # opponents' rows come in steps of this. 16 until Speed 18: a league of 78 nets got 1,248 rows for 170 seats that asked
+# These say what a net was told, not what it does with it: the workers write its inputs, and its sums are the same with and without the mark (AllenPolicy, ObsV2Encoder.forward)
+MARKS = {"true": "true_inputs", "ready": "ready_inputs", "kill": "kill_input", "fight": "fight_inputs", "seat": "seat_input", "clock": "dash_clock", "map": "map_truth", "push": "push_input",
+         "shield": "shield_input"}
 
 
 def wanted(device) -> bool:
@@ -95,8 +98,10 @@ class _Say(torch.nn.Module):
 
 def _kind(net) -> tuple:
     """Nets of one kind do the same sums with other weights."""
-    plain = lambda m: sorted((k, repr(v)) for k, v in vars(m).items() if isinstance(v, (bool, int, float, str, tuple, dict)) and not k.startswith("_") and k not in ("draws", "styled", "where", "gift", "training"))
-    return (tuple((k, tuple(v.shape), str(v.dtype)) for k, v in net.actor_state_dict().items()),
+    bare = lambda v: {k: x for k, x in v.items() if k not in MARKS} if isinstance(v, dict) else v
+    plain = lambda m: sorted((k, repr(bare(v))) for k, v in vars(m).items()
+                             if isinstance(v, (bool, int, float, str, tuple, dict)) and not k.startswith("_") and k not in ("draws", "styled", "where", "gift", "training", *MARKS))
+    return (tuple((k, tuple(v.shape), str(v.dtype)) for k, v in net.actor_state_dict().items() if k.split(".")[-1] not in MARKS.values()),
             repr([(n, type(m).__name__, plain(m)) for n, m in net.named_modules() if not n.startswith("critic")]))
 
 
@@ -119,6 +124,8 @@ class Together:
             critic = {k: n._modules.pop(k) for k in ("critic_enc", "critic_head") if k in n._modules}  # not needed here
             t = copy.deepcopy(n)
             n._modules.update(critic)
+            for k in MARKS.values():
+                t.actor_enc._buffers.pop(k, None)
             if self.mem_w:
                 t.actor_enc.core.lstm = _Cell(t.actor_enc.core.lstm)
             twins.append(_Say(t.eval()))

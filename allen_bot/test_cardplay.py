@@ -51,7 +51,7 @@ def loud_router(p):
 @pytest.mark.parametrize("fast,together,style,router", (("0", "1", 0, None), ("1", "1", 0, None), ("1", "0", 0, None), ("0", "1", 4, None), ("1", "1", 4, None), ("0", "1", 0, 0), ("0", "1", 0, 8)))
 def test_every_answer_of_real_play(monkeypatch, fast, together, style, router):
     """fast=0: against torch on the CPU, 1: against the workers' net in Rust. together: opponents' nets of one kind in one go. router: of its own (D185), and how wide its memory is"""
-    from allen_bot.cardplay import Card, buffers
+    from allen_bot.cardplay import ROOM, Card, buffers
     from allen_bot.env import AllenVecEnv
     from allen_bot.fastnet import attach
     from allen_bot.lstm import Runner
@@ -119,7 +119,7 @@ def test_every_answer_of_real_play(monkeypatch, fast, together, style, router):
         news += int(fresh.sum())
         run.reset(fresh)
     print("largest difference", far, "opponents asked", asked, "rounds", news, "room", card.room)
-    assert far < 2e-3 and asked > 3000 and news > 5 and max(card.room.values()) > 16 and (not own or len(places) > 3)
+    assert far < 2e-3 and asked > 3000 and news > 5 and max(card.room.values()) > ROOM and (not own or len(places) > 3)
 
 
 def test_all_at_once_is_one_by_one(monkeypatch):

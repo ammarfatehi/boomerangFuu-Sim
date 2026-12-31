@@ -6129,3 +6129,18 @@ The look still builds every arm by its real start, and still compares all of the
 `test_xs.py`: which arms get a trial, and that a trial that breaks still ends the plan.
 **Watch out:** the critic of a net loaded with `actor_only=True` is now plain noise. Nothing in this folder asks it; before it was noise as well, only tidier.
 **What is left of a start (29 s before, on a free PC):** 6 s until the workers are there, 2 s for the net, 4 s for the first recording on the card, and the opponents twice, one after the other.
+
+## Speed 18 (2026-12-31): the graphics card answers a big league in less time (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
+**What took the time:** Gen 1 trains against 78 nets on the PC, two runs at once. Of the 45 ms of a decision the workers waited 17 ms for the card. One answer started about 2,400 separate jobs there, and each costs about 2 millionths of a second to start, however small it is.
+| PC, beside Gen 1's trainings | before | now |
+|---|---|---|
+| one answer for 192 seats (two processes in turns, the same questions, 1,032 answers each): mean | 14.6 ms | 12.1 ms |
+| the same, 10% / 50% / 90% | 10.6 / 14.3 / 18.7 ms | 8.4 / 12.0 / 16.1 ms |
+| six pairs of short whole trainings, in turns (steps a second, pair by pair) | 6,213, 3,044, 3,214, 2,739, 4,625, 5,042 | 5,572, 5,253, 4,238, 4,415, 5,117, 5,179 |
+1. **The rules of the menu are a table on the card** (`menu._open_at_once`): 15 yes-or-no questions about the inputs, and one lookup among the 32,768 answers. `open_kinds` itself fills the table in, so there is still one set of rules. The turned inputs (`_rel_at_once`) are worked out for all columns in one go. An opponent's net: 325 jobs before, 180 now; my own net 271 before, 127 now.
+2. **Nets that differ only in what they were told are answered together** (`cardplay.MARKS`): marks like `push_input` or `dash_clock` say what the workers write into the inputs, the sums are the same. 8 kinds of nets before, 6 now.
+3. **An opponent's rows come in steps of 4, not 16**: there were 1,248 rows for 170 questions.
+**The same?** On 12 sets of made-up questions to the real 78 nets: my own net's numbers are identical, the opponents' are at most .004 apart on values up to 145 (rounding, another order of the sums), and what the rules forbid is the same everywhere. `test_menu_card.py`: table and turned inputs against the old code. `test_cardkinds.py`: which nets may be answered together, and that a change of anything but a mark keeps them apart. All tests: 1,242 passed; the 3 that failed before fail still, and one that measures time failed on the busy laptop and passes alone. The 40 tests of the card pass on the PC.
+A small training on the card (2 workers, 32 matches, 10 updates) three times, old, new and old again: everything about the play is the same in all ten updates; the losses differ in the last digits, new from old as much as old from old.
+**Tried, no gain:** the map pictures (3.4 to 4.0 of the 4.8 ms of the big group) as plain matrix products instead of grouped convolutions: with `F.unfold` 4 to 15 times slower, with a fixed lookup as fast as now.
+**Not proven:** by how much whole trainings get faster. In one of the six pairs the new code was slower, and between the pairs other trainings and checks came and went. From the answers alone it should be 5 to 10% (two groups, 16 decisions an update, 2.5 ms each, of about a second).
