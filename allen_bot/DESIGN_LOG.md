@@ -5481,3 +5481,9 @@ Code and picture: notes folder, `playstyle-map/code/walls`, `grid_walls.png`.
 - **Box:** 70% (plain 61%) of its kills by the map, 47 (52) dashes a minute, 77% (65%) from within 4.5 units (first clash of the last chain counted as where the kill began); 51 and 60 kills on six maps.
 - **Is the throw real?** All 25 clashes of two dashes in 1,554 recordings of the real game, loaded 3 ticks before and played on with the recorded sticks: 47 players thrown, 91% end within half a unit of the real place, half exactly there. The game's own bots fly further (5.8 units, up to 11) than ours (3.5), as they hit faster.
 Nets kept: `bfu-like/new/nets/MK_plain.pt`, `MK_push.pt`.
+
+**From now on every new net gets the input (2026-12-30, 22:45; Allen: "we should make sure all bots are getting these hazard inputs").** `xs.sh` adds `--push-input` by itself (`pushdefault.py`); a start net that does not know it is taught the places first and then plays as before (unless it charges its throws: RW_42 never does). `PUSH=0` leaves it out. That is needed for a comparison with a net trained before.
+- Tried through `xs.sh`, 20,000 decisions each: from scratch told, from RW_42 told, `PUSH=0` not told.
+- Not told: nets without `--true-inputs` or `--menu`, and nets with `--ready-inputs` (the same place). `xs.sh` writes it into the manifest.
+- Folders synced before this do not have it, nor does `league.sh`, which starts its trainings itself. Finished nets do not change: they have to train on.
+- **Not measured:** whether an all-round bot gets better by it. The evidence is from bots paid for map kills, one run each.
