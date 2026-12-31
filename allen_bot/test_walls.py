@@ -90,6 +90,28 @@ def test_each_box_pays_its_own_kill_only(monkeypatch):
     e.vec = vec
 
 
+def test_the_rarer_a_kind_of_kill_the_more_it_pays(monkeypatch):
+    """D284: and all kills together bring what they brought without it, whatever he does."""
+    monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot.env import VARY, AllenVecEnv; monkeypatch.setattr(_Fake, "far", 1.0, raising=False)
+    make = lambda n=6, **b: AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias=b); n = 6; e = make(vary=.4); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); vec = e.vec
+    extra = np.zeros((n, 6, 7)); extra[2, 0, 6] = 1; e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices()))()
+    full = np.zeros((n, 6, 32), np.float32); full[:, 0, 0] = 1; full[5, 0, 0] = 0; full[np.arange(n), 1, [6, 5, 5, 5, 3, 6]] = 1  # slash, direct, bounced, recalled, the map, and one that is his
+    def pays(who):
+        s = np.zeros_like(full); s[who] = full[who]; e._was_back[:, 0] = np.arange(n) == 3
+        return e._bias_pay(s, np.zeros_like(e.obs), up, np.ones((n, 1), bool), np.ones(n, bool), wh, np.zeros(n, bool))[:, 0]
+    np.testing.assert_allclose(pays(range(6)), 0, atol=1e-6)  # all as common: no difference
+    e._ways[:] = [80, 15, 0, 1, 4]; x = pays(range(6)); p = np.array([80, 15, 0, 1, 4]) / 100
+    assert x[0] < x[1] < x[4] and x[4] == x[3] == x[2] and .8 < x[2] < 1.2 and -.4 < x[0] < 0 and x[5] == 0; np.testing.assert_allclose(p @ x[:5], 0, atol=1e-6)
+    rng = np.random.default_rng(0); got = [pays([rng.choice(5, p=[.7, .2, .02, .03, .05])]).sum() for _ in range(6000)]; assert abs(np.mean(got[1000:])) < .02; np.testing.assert_allclose(e._ways / e._ways.sum(), [.7, .2, .02, .03, .05], atol=.06)
+    for q in rng.dirichlet(np.ones(5) * .3, 300): e._ways[:] = q * 500; assert .4 * e.worth().min() > -.4  # with the 1 of the kill itself it stays above .5
+    e.shaping_scale = 0.0; e.bias["fade"] = 1.0; e._ways[:] = [80, 15, 0, 1, 4]; assert not pays(range(6)).any()
+    for bad in (dict(vary=.5), dict(vary=.4, cap=1)):
+        with pytest.raises(ValueError, match="vary"): make(2, **bad)
+    a, b = make(6), make(6, vary=.4); rng = np.random.default_rng(1)  # the game itself is the same, and the pay differs at a kill only
+    for _ in range(600):
+        act = np.stack([rng.integers(0, 17, 6), np.zeros(6, int), rng.integers(0, 2, 6), rng.random(6) < .1], 1).astype(np.int64); d = b.step(act)[1] - a.step(act)[1]; np.testing.assert_array_equal(a.obs, b.obs); assert (np.abs(d) < 1.3).all()
+
+
 @pytest.mark.parametrize("key", ["pace_many", "pace_few"])
 def test_a_dash_pays_at_once_and_is_taken_back_with_the_round(monkeypatch, key):
     """D281: pace_now moves the pay, it adds none: over a round it always comes to the same, however often he dashes."""

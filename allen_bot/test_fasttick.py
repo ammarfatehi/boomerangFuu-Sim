@@ -26,7 +26,8 @@ CASES = {
     "own circumstances": (EVENT, dict(seat_flip=.5, wild_starts=.7, wild_when="his_empty", pool=("mickbot", "aimbot:0.6")), W),
     "random pay": (ALL, dict(seat_flip=.5, wild_starts=.5, round_end_delay_s=1.45, bias=dict(PAID, grid=1, cap=.3, fade=1), pool=("mickbot", "aimbot:0.6")), W),
     "random pay in own circumstances": (ALL, dict(seat_flip=.5, wild_starts=1.0, wild_when="his_stun", round_end_delay_s=1.45, bias=dict(PAID, grid=1, cap=.3, fade=1), pool=("mickbot", "juker")), W),  # a bot of the sweeps from seed 56 on
-    "pay for a style": (EVENT, dict(seat_flip=.5, bias={**{k: .1 for k in BIASES if k not in ("look", "cap", "fade")}, "dash": -.05, "cap": .4, "fade": 1}, pool=("juker", "aimbot:1.0")), W),
+    "pay for a style": (EVENT, dict(seat_flip=.5, bias={**{k: .1 for k in BIASES if k not in ("look", "cap", "fade", "vary")}, "dash": -.05, "cap": .4, "fade": 1}, pool=("juker", "aimbot:1.0")), W),
+    "pay for rare kills": (EVENT, dict(seat_flip=.5, round_end_delay_s=1.45, bias=dict(vary=.4, fade=1), pool=("mickbot", "juker", "aimbot:1.0")), W),  # D284
     "pay for a style, four": (ALL, dict(active_players=4, learner_seats=2, opp_mix=(.6, .2, .2), bias=dict(combo=.2, back_kill=.3, stun=.1, near=.1, far=-.1, throw=-.02)), W),
     "older inputs": (EVENT, dict(seat_flip=.5, true_inputs=False, pool=("mickbot", "aimbot:1.0")), W),
     "no menu, no recall": (EVENT, dict(true_inputs=False, menu=False, recall_feats=False, opp_mix=(1, 0, 0)), W),
