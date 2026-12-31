@@ -6566,3 +6566,11 @@ A run with 1,536 games was counted like one with 384.
 **The verdict of an opponent near its bar is luck, before and now.** On the laptop two of 81 changed theirs between old and new. The old way against itself, three times with only the groups of opponents changed: 3, 5 and 5 fails, 4 of 81 changed their verdict (MMCO: 13.2, 7.4 and 0.4 times its bar).
 So one FAIL of one opponent says little; more matches of those near the bar would settle it. Not done, it would cost time.
 Numbers of a quarter are printed with "sure after a quarter of the time". For the rule of Speed 20 (20 times over the bar) one sigma of luck is taken off them, so it is not reached more easily.
+
+## Speed 26 (2026-12-31): several checks at once when nothing trains
+**Where the time went at 15:50:** the trainings of gen 1 were over, 8 runs still waited for their checks, one at a time and 2 to 5 minutes each, on a PC that was 76% idle with 7.7 GB free. (Its load of 44 is no work: 37 processes hang in WSL.) Every plan ends like that.
+1. `trainq.room`: one more check goes beside those that run if no training waits and there is a processor for everybody: 7 for a training, its own for each check, out of 16 on the PC and 8 on the laptop (two thirds: the other cores are slow). So up to 4 beside each other on the free PC, 2 beside one training, and one beside two trainings, as before. The memory decides as always.
+2. `trainq.twin`: a check before a run that would measure the same opponents with the same net as one that goes already does not go beside it. It waits, holds nobody up, and finds the numbers in the book.
+3. `gate.py`: the 48 rounds in the harness begin while the training side still plays, the longest first. The same rounds.
+**Measured on the PC:** the match check (100 rounds) of three finished nets: 331 s one by one, 194 s at once, the same numbers. Four of 400 rounds (two nets, old and new code): 127 + 117 + 125 + 104 = 473 s one by one, 155 s at once, and old and new say the same in every line. One alone with the new packing: 127 -> 117 s and 125 -> 104 s.
+Parts of a match check of 400 rounds on the PC (G1_RW_44_1 / G1_C2_1): side by side 19 / 18 s, training side 56 / 52, 48 rounds in the harness 40 / 81. 32 games at once instead of 16 on the training side: 39 / 90 s, so no gain. The match bot in the harness has no single slow spot left (flat profile).

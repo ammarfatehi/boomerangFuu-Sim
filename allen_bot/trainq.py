@@ -13,6 +13,7 @@ fits into the free memory, less what the runs that go already will still take, a
 (The first version asked for 4.5 GB whatever the run: on 2026-12-30 at 16:00 it let two leagues of 46 in, 13.4 GB, and WSL hung for 7 minutes.)
 Checks: first those with QUEUE_FIRST=1 (xs.sh sets it for the last check of a finished training), then those of trainings to come, then scoring jobs (no --total). Beside a check that has gone on for
 4 minutes one of a training may go, if the memory is there: on 2026-12-31 five finished trainings waited 1 to 2 hours for a check of 1 minute, behind one scoring job (Speed 14).
+Several checks at once go where no training waits and there are processors for them (`room`): at the end of gen 1 eight checks of 4 minutes went one by one on a PC that was 76% idle (Speed 26).
 Who is next: trials (1M decisions at most), then QUEUE_FIRST=1, then the folder that has fewer trainings running, then who came first.
 Trainings that did not ask (older folders) are seen and take a place too. ALLEN_QUEUE=off: do not ask. ALLEN_QUEUE_SLOTS: other places; ALLEN_QUEUE_GB: this much has to be free, whatever the run.
 Only the standard library, and nothing from allen_bot: it also has to run when a build is broken."""
@@ -37,6 +38,7 @@ LONG = 240  # s: a check that has held the place for longer (a scoring job takes
 CHECK_TAKES = {4: 1.3, 2: 1.0}  # GB a check takes, by its processes (measured on 2026-12-31: the gate)
 BEFORE_TAKES = {4: 3.2, 2: 1.9}  # the check before a run, which measures the opponents, 20 at a time in each process
 SPARE = 0.5  # GB of memory that a check leaves
+BUSY = 7  # processes of a training: 6 workers and the trainer
 OVER = 1.0  # GB of memory and swap that have to stay free
 GAMES, GAME = 384, 0.0005  # GB a game beyond these: 1,536 of them took .5 GB more in the trainer (TRY_BIG_1, which the kernel killed on 2026-12-31)
 SHARES = 0.19  # GB a worker holds by itself where all are copies of one process (cores.crew): 6 workers and 14 bots 3.2 GB in all instead of 4.4 (Speed 12)
@@ -49,6 +51,25 @@ def home() -> Path:
 
 def slots(kind: str) -> int:
     return int(os.environ.get("ALLEN_QUEUE_SLOTS", 2)) if kind == "train" else 1
+
+
+def cores() -> int:
+    """Processes that this machine works off side by side. A Mac's slowest cores are left to whoever sits at it."""
+    n = os.cpu_count() or 4
+    return n if Path("/proc").is_dir() else n * 2 // 3
+
+
+def room(all_: list[dict], ps: dict, run: list[dict]) -> bool:
+    """May one more check go beside those that `run`? Only if no training waits for the machine, and with a processor for everybody (Speed 26)"""
+    trains = [t for t in all_ if t["kind"] == "train"]
+    if any(t["state"] != "run" for t in trains):
+        return False
+    return BUSY * (len(trains) + len(strangers(ps, all_))) + sum(t.get("procs", 4) for t in run) + 4 <= cores()
+
+
+def twin(t: dict, run: list[dict]) -> bool:
+    """A check that would measure the same opponents with the same net as one that goes already: when that is through, it finds the numbers in the book"""
+    return "net" in t and any(r.get("net") == t["net"] and r["folder"] == t["folder"] for r in run)
 
 
 def free_gb() -> tuple[float, float]:
@@ -188,10 +209,11 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
     run, wait = [t for t in same if t["state"] == "run"], [t for t in same if t["state"] == "wait"]
     if me["kind"] == "check":
         # one more, and only of a training. Not beside another training's check: since those take 5 minutes there were two of them most of the time, 5.3 GB, and with the swap full both trainings lost a third of their speed (Speed 24)
-        beside = 0 < len(run) == slots("check") and any(now - t["since"] >= LONG and t["total"] < 1000 for t in run)
-        if len(run) >= slots("check") and not (beside and me["total"] > 0):
+        more = room(all_, ps, run)
+        beside = not more and 0 < len(run) == slots("check") and any(now - t["since"] >= LONG and t["total"] < 1000 for t in run)
+        if len(run) >= slots("check") and not more and not (beside and me["total"] > 0) or twin(me, run):
             return 0, "running: " + ", ".join(t["name"] for t in run)
-        wait = [t for t in wait if t["total"] > 0 or not beside]
+        wait = [t for t in wait if (t["total"] > 0 or not beside) and not twin(t, run)]
         if wait and wait[0]["pid"] != me["pid"]:
             return 0, f"{wait[0]['name']} comes first"
         gb, takes = free[0] - to_come(all_, ps), lambda n: me.get("need") or (BEFORE_TAKES if me.get("before") else CHECK_TAKES)[n]
@@ -231,7 +253,7 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     before = kind == "check" and os.environ.get("QUEUE_BEFORE") == "1"
     if kind == "check":
         me["t"] += -86400 if me["first"] else 0 if total > 0 else 86400  # checks go by age alone, also in the older copies of this file that wait there
-        me |= ({"need": gb} if gb else {}) | ({"before": True} if before else {})
+        me |= ({"need": gb} if gb else {}) | ({"before": True, "net": os.environ.get("QUEUE_NET", "")} if before else {})
     if kind == "train":
         args = args or own_args()
         me["need"] = round(need(args, GONE if lets_go(args) else NET, SHARES if shares() else WORKER), 2)

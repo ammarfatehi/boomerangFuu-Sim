@@ -504,7 +504,7 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
             ok, line = run_gate(net, "mickbot", procs, 400, out / "preflight_gate.log")
             say(f"{'ok  ' if ok else 'FAIL'} training = real match: {line}")
             if ok:
-                seen[key] = seen[kind] = line
+                seen = {**(json.loads(cache.read_text()) if cache.exists() else {}), key: line, kind: line}  # another check may have written meanwhile
                 tmp = cache.with_suffix(f".{os.getpid()}"); tmp.write_text(json.dumps(seen, indent=1)); tmp.replace(cache)
             else:
                 bad.append("the training env does not match the real match")

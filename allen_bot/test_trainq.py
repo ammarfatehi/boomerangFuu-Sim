@@ -28,7 +28,7 @@ def nexts(all_, ps=None, now=1000.0, gb=9.0, swap=3.0):
 @pytest.fixture(autouse=True)
 def full(monkeypatch):
     """Whatever runs has taken all its memory, but where a test says otherwise. These processes are made up."""
-    had = q.taken; monkeypatch.setattr(q, "taken", lambda pid, ps: 999.0)
+    had = q.taken; monkeypatch.setattr(q, "taken", lambda pid, ps: 999.0); monkeypatch.setattr(q, "cores", lambda: 0)  # nor is there a free processor
     return had
 
 
@@ -140,6 +140,21 @@ def test_a_check_of_a_minute_does_not_wait_for_a_scoring_job():
     assert nexts([score, a], now=9999.0, gb=1.4) == [] and nexts([{**a, "need": 2.5}], gb=2.4) == [] and nexts([{**a, "need": 2.5}], gb=2.6) == [1]  # the memory still decides
 
 
+def test_several_checks_at_once_when_nobody_trains(monkeypatch):
+    """Speed 26: one after the other, eight checks at the end of gen 1 left three quarters of the PC idle"""
+    monkeypatch.setattr(q, "cores", lambda: 16); c = lambda pid, state="wait", **k: ticket(pid, state, kind="check", **k)
+    run, a, b, score, big = c(9, "run"), c(1, t=1), c(2, t=2), c(3, t=3, total=0), (99.0, 3.0)
+    go = lambda *all_, **k: nexts(list(all_), gb=99.0, now=1000.0, **k)
+    assert go(run, a, b) == [1] and go(run, c(8, "run"), c(7, "run"), a) == [1] and go(*[c(9 - i, "run") for i in range(4)], a) == []  # four times four processes are sixteen
+    assert go(run, score) == [3] and go(c(9, "run", total=0), a) == [1]  # scoring jobs too
+    assert go(ticket(20, "run"), run, a) == [1] and go(ticket(20, "run"), run, c(8, "run"), a) == [] and go(ticket(20, "run"), ticket(21, "run", folder="b"), run, a) == []  # 7 processes a training
+    assert go(run, ticket(20, t=0), a) == [20]  # a training that waits needs the memory: no second check
+    assert nexts([run, a], gb=1.4) == [] and q.turn(a, [run, a], {}, 10.0, (6.0, 3.0))[0] == 4
+    same, other = {**a, "net": "x.pt"}, {**b, "net": "y.pt"}
+    assert go({**run, "net": "x.pt"}, same, other) == [2] and go({**run, "net": "x.pt", "folder": "b"}, same, other) == [1]  # the same net and opponents: it waits for the numbers, and holds nobody up
+    assert go({**run, "net": "x.pt"}, same) == [] and go(same, other) == [1]
+
+
 @unix
 def test_the_checks_line_up_by_what_waits_for_them(tmp_path, monkeypatch):
     """By their age in the ticket, so that older copies of trainq.py agree on who is next"""
@@ -152,7 +167,7 @@ def test_the_checks_line_up_by_what_waits_for_them(tmp_path, monkeypatch):
         now = {t["pid"]: t for t in q.tickets(q.processes())}; assert now[ps_[0].pid]["t"] == old[ps_[0].pid]["t"] - 86400 and now[ps_[1].pid] == old[ps_[1].pid]  # Speed 25: the training is over and its check still waits; one that runs stays as it is
         assert '$QUEUE first check --pid $$' in (HERE.parent / "xs.sh").read_text(encoding="utf-8")
         monkeypatch.setenv("QUEUE_BEFORE", "1"); q.take("check", "opponents", ps_[1].pid, total=6_000_000); t = next(t for t in q.tickets(q.processes()) if t["name"] == "opponents"); assert t["before"] and t["need"] == q.BEFORE_TAKES[4] and t["procs"] == 4
-        assert "QUEUE_BEFORE=1 turn check" in (HERE.parent / "xs.sh").read_text(encoding="utf-8")
+        assert t["net"] == "" and 'QUEUE_BEFORE=1 QUEUE_NET="${INIT:-scratch}" turn check' in (HERE.parent / "xs.sh").read_text(encoding="utf-8")
     finally:
         for p in ps_:
             p.kill()

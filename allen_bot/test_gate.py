@@ -18,6 +18,9 @@ class Pool:
     def map(self, f, jobs, chunksize=1):
         self.asked += [j[2] for j in jobs]
         return [f(j) for j in jobs]
+    def map_async(self, f, jobs, chunksize=1):
+        done = self.map(f, jobs)
+        return type("Later", (), {"get": lambda _: done})()
 
 
 def test_what_the_harness_still_plays(monkeypatch):
@@ -26,11 +29,11 @@ def test_what_the_harness_still_plays(monkeypatch):
     quick = [(*real((0, 0, k))[:3], float("nan"), k % 2, "maze") for k in range(400)]
     go = lambda q, p, n=400: gate.harness_rounds("n", "o", n, 0, False, MAPS, 1, p, q)
     p = Pool(); R, how = go(quick, p)
-    assert p.asked == list(range(gate.SAMPLE)) and len(R) == 400 and [r[2] for r in R] == [100 + k for k in range(400)] and "side by side, 48 of 48" in how
+    assert p.asked == list(range(gate.SAMPLE))[::-1] and len(R) == 400 and [r[2] for r in R] == [100 + k for k in range(400)] and "side by side, 48 of 48" in how
     p = Pool(); assert go(None, p)[0] == [real((0, 0, k)) for k in range(400)] and len(p.asked) == 400
     bad = [(*r[:2], r[2] + (k in (3, 20)), *r[3:]) for k, r in enumerate(quick)]  # two rounds a tick longer
     p = Pool(); R, how = go(bad, p)
-    assert p.asked == list(range(400)) and R == [real((0, 0, k)) for k in range(400)] and "2 of 48 came out otherwise" in how
+    assert sorted(p.asked) == list(range(400)) and R == [real((0, 0, k)) for k in range(400)] and "2 of 48 came out otherwise" in how
     p = Pool(); assert len(go(quick[:20], p, 20)[0]) == 20 and len(p.asked) == 20
     row = gate._row("tournament_harness", go(quick, Pool())[0], ["maze"], how="x")
     assert row["kills"] == 1.0 and row["n"] == 400 and json.loads(json.dumps(row)) == row and row["win"] == round(134 / 400, 3)

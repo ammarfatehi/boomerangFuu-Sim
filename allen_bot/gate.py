@@ -140,7 +140,10 @@ def _side_by_side(npz: str, opp: str, n: int, seed: int, greedy: bool, arenas: l
 def harness_rounds(npz: str, opp: str, n: int, seed: int, greedy: bool, arenas: list[str], procs: int, pool, quick: list | None) -> tuple[list, str]:
     """n rounds of the real match and how they were played. The batched rounds use the input code training uses, so alone they could not show that this code is wrong:
     the harness, with the match bot's own code, plays the first of the same rounds too, and they have to come out the same, to the tick. If not, it plays them all."""
-    play = lambda ks: pool.map(_harness_side, [(npz, opp, k, seed + k, greedy, arenas) for k in ks], chunksize=4)
+    def play(ks) -> list:
+        ks = sorted(ks, key=lambda k: -quick[k][2]) if quick else list(ks)  # the longest first: a round of half a minute that begins last is waited for (Speed 26)
+        got = dict(zip(ks, pool.map(_harness_side, [(npz, opp, k, seed + k, greedy, arenas) for k in ks], chunksize=1)))
+        return [got[k] for k in sorted(got)]
     if quick is None:
         return play(range(n)), "all in the harness"
     m = min(SAMPLE, n)
@@ -226,8 +229,9 @@ def main() -> int:
     quick = _side_by_side(npz, opp_h, a.episodes, a.seed, a.greedy, arenas, a.procs)  # it forks: before the pool and its threads are there
     ctx = crew(*CHECKS)
     with ctx.Pool(a.procs) as pool:
-        tr = [x for part in pool.map(_train_side, [(a.ckpt, a.opp, per, a.seed + 7919 * i, a.greedy, 16, i % 2) for i in range(parts)], chunksize=1) for x in part]
-        hr, how = harness_rounds(npz, opp_h, a.episodes, a.seed, a.greedy, arenas, a.procs, pool, quick)
+        tr = pool.map_async(_train_side, [(a.ckpt, a.opp, per, a.seed + 7919 * i, a.greedy, 16, i % 2) for i in range(parts)], chunksize=1)
+        hr, how = harness_rounds(npz, opp_h, a.episodes, a.seed, a.greedy, arenas, a.procs, pool, quick)  # who is done with the training side begins here
+        tr = [x for part in tr.get() for x in part]
     tr = [x[:5] + (arenas[x[5]],) + x[6:] for x in tr]
     name = lambda s: s.split("runs/")[-1]
     print(json.dumps(_row("training_env", tr, arenas, net=name(a.ckpt), opp=name(a.opp), throws=round(float(np.mean([x[6] for x in tr])), 2))), flush=True)
