@@ -23,3 +23,6 @@ ENT = 0.01
 [arms.ENT1]
 seeds = [7, 8, 9]
 ENT = 0.001
+
+[arms.RIGHT]                        # three more of the control: all six arms of D275 and D279 lie above the first three
+seeds = [10, 11, 12]
