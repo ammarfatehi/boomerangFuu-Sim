@@ -6088,7 +6088,7 @@ The recorded step ends where the step job by job ends, to 1e-4 of the way learne
 |---|---|---|---|---|---|---|
 | SMCW4, slash many close wall | 87% | slash 98% | 26 (was 18) | 100% | 40% | misses the wall line of 45%; fresh seeds 31 to 36: 38% |
 | **DMCW4, direct many close wall** | 82% | direct 99% | 26 (22) | 97% | 60% | **fits**; fresh seeds: 81%, 28 dashes, wall 54%. In the league as DMCW |
-| RFFO4, recall few far open | 71% | recall 46% | 21 (44) | 40% | 2% | fits here; fresh seeds: below |
+| RFFO4, recall few far open | 71% | recall 46% | 21 (44) | 40% | 2% | **fits**; fresh seeds 51 to 54: 68%, 21 dashes, 37% close. In the league as RFFO |
 | BFFO4, bounce few far open | 89% | bounce 49% | 40 (40) | 3% | 11% | still dashes: the third try that ends as bounce many far open |
 
 ## Speed 14 (2026-12-31): a check of a minute no longer waits hours behind a scoring job, and router bots read their route tables from the disk (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
@@ -6268,3 +6268,37 @@ If 1 or 3 fails, no training is spent on it.
 1. **Not played again when it passed with this code and another net of the same kind** (`preflight.kind_key`): the same parts and sizes and the same marks (inputs, rules). A net with another input or part runs through other code, so it plays the check once. New code starts from nothing; a failure is no pass for anybody.
 Of the 52 start nets of Gen 1 there so far, 51 are of one kind: with one code the check is played twice, not 52 times.
 **What stays:** the check after the run, with the finished net, for every run. A mistake that only shows with certain weights is now found after the training, not before it. Test: `test_preflight.py::test_the_match_check_is_played_once_for_a_kind_of_net`.
+
+## D287 (2026-12-31): A bot that drifts into another box and is better there takes it
+Allen: "If the bot devolves into a different form of playstyle, but it ends up performing better than the bot that was tuned for that specific playstyle, we could just replace it, because it would seem we've developed a better training recipe than the existing recipe." (IDEAS row 193)
+**Known approach:** MAP-Elites (Mouret and Clune, 2015) does just this: every new bot goes to the box it really plays in, however it was meant, and keeps it if it is better than who is there. Until now a grid bot that missed its box was thrown away (D266, D268, D281), however strong.
+**The rule:** same box as counted on fresh rounds (not those it was found on); mean of the wins against our three main bots (PC_s55, EM_1, ALW_1), the same rounds for both; 5 points or more above the holder. The holder goes to [out] of league.toml, its file stays. Flagships are never replaced. `bfu league add NEW=... --box "..." --replaces OLD --why "..."` does it and refuses another box.
+**First use:** the six that drifted (SMCW3, DMCW3, RFFO3, BFFO3 of grid4, SMCW4, BFFO4 of grid5; averaged nets) and the 15 strongest holders of the boxes they may have ended in, seeds 41 42.
+
+**Result, seeds 41 42, some 90 to 700 rounds a pair, % of rounds won:**
+| box (against PC_s55) | bot | PC_s55 | EM_1 | ALW_1 | mean | |
+|---|---|---|---|---|---|---|
+| slash many close open | **SMCW4** | 87 | 76 | 47 | **69.8** | in as SMCO |
+| | RW_35, SK_117, SA_116, RW_44 | 56 46 63 56 | 35 39 22 18 | 22 25 11 4 | 37.3 36.9 31.9 25.7 | SK_117 and SA_116 out; RW_35 and RW_44 stay: only a third of their kills are slashes, they mix all five weapons, which the box does not say |
+| bounce many far open | **BFFO4** | 86 | 70 | 48 | **68.1** | in as BMFO; BFFO3 67.3, the same bot in all but name, is not added |
+| | N3, WB_maze, RW_46 | 78 83 89 | 57 48 62 | 39 39 15 | 58.4 56.7 55.4 | out |
+| recall many far open | RFFO3 | 93 | 58 | 34 | 61.5 | 5.9 above the best, close: extra rounds, seeds 51 to 54 |
+| | ST_far, RE_many, ST_pat, SA_117 | 97 93 84 89 | 50 51 40 31 | 20 23 19 16 | 55.6 55.5 48.0 45.5 | |
+| direct few close wall | DMCW3 | 89 | 66 | 41 | 65.3 | 4.8 above the best, under the mark: the same extra rounds |
+| | WT_near, CT_many | 86 92 | 55 45 | 40 26 | 60.5 54.3 | |
+| slash few close, wall 44% | SMCW3 | 93 | 77 | 65 | 78.4 | far above SA_118 (45.3), but it is a near copy of its parent WS_pat (80.5), one point of wall across the line; SA_118 also throws (34%). Not taken |
+- The mark was one number for all; that the two mixed bots stay and SMCW3 is not taken was decided after seeing the scores.
+- **Allen's "better training recipe": supported, not proven.** The new ones started from a STRONG bot of a box next door (SMCW4 from WS_pat, 80.5) and were paid towards the missing part; the old ones came from random pay. The start net, 5M more steps and the newer inputs all differ, so which of them does it is open.
+- **PC_s55 alone is a poor measure:** RW_46 wins 89% against it and 15% against ALW_1. The win column of league.toml is against PC_s55 only.
+**For the close calls, before their rounds:** the four new seeds alone count, same 5 points.
+**Close calls, result (seeds 51 to 54):** RFFO3 60.9 (92 52 39) against RE_many 55.2 and ST_far 52.8: 5.7 above, in as RMFO; ST_far, RE_many, ST_pat, SA_117 out. DMCW3 64.9 against WT_near 60.8: 4.1, not enough, WT_near stays.
+**The empty box recall few far open (D281):** RFFO4 on these seeds: 68% against PC_s55, 21 dashes, 37% close, 52.8 over the three. It fits, in as RFFO.
+
+## Speed 22 (2026-12-31): the arrow that never leads into a corner, and the navigator, in compiled code (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
+**What took the time:** `--body-route` (D272) is a standard input since today, and router nets have the navigator with steps as wide as his body as well. Both ran in numpy: with them a game step of 256 players took 2 and 4 times as long as without.
+Most of it was one question asked thousands of times, "can his body walk there in a straight line", five or 25 lines at once although the first is free nearly always, and a new search over the whole map for every quarter of a unit the enemy moves.
+1. **`sim_core/src/allen_ways.rs`**: `Ways.clear`, `_disc` with `_goal`, `_next`; `Routes.stand`, `meet`, `first`, `sides` (cover, clear shot, the three ways away from him); `dashahead.reach`. Lines are looked at one after the other, the best first, until one is free.
+2. **A search is kept per cell, not per place** (the way to a place is the least of the ways to the 3 or 4 cells from which he reaches it), as numbers of straight and slanted steps, so that no sum depends on the order. The distance tables lie in memory with the goal first: the 25 cells around him are next to each other.
+3. The tables of the navigator (`Routes`, body=True) are made with it too: a worker of a router training was busy with them for 30 to 40 s at its start, now 6.
+**The same results:** the numpy code stays as it was and is what Rust has to say, to the bit (`test_fastways.py`: all 6 maps and crate_yard, gates in their places and on the way between them, pots whole and broken, places in the water and off the map, the area that stays). `ALLEN_FAST_WAYS=0` runs numpy.
+The match bot uses it wherever it uses our compiled inputs; a bot with an older build runs numpy, with the same numbers.

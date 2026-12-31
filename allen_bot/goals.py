@@ -120,21 +120,24 @@ class Goals:
             live = Ways.no_pots(walls); me = me.astype(np.float32); self.then = live, []  # pots are to be slashed: the flag says when. then: for pay()
         for a in np.unique(ai[ai >= 0]):
             t = self.t[a]; m = np.nonzero(ai == a)[0]; c = self.gates.update(t, m, mw, sw, self.new); (i, lines) = t.stand(c, live, m, me[m]) if self.body else (t.cell(c, me[m]), None); f = t.cell(c, foe[m]); j = np.arange(len(m))
-            own, his, see = t.D[c, i], t.D[c, f], t.S[c, f]
-            fc = np.linalg.norm(t.cells[None] - foe[m][:, None], axis=-1); near = own < REACH; calm = there[m] & ~sudden[m]
+            own = t.D[c, i]; calm = there[m] & ~sudden[m]
             to = np.full((len(m), N_GOALS), t.mid); o = np.zeros((len(m), N_GOALS), bool)
             to[:, ENEMY], o[:, ENEMY] = f, there[m]
             to[:, DISC], o[:, DISC] = t.cell(c, disc[m]), mine[m]
             if self.body:
                 for g, q_ in ((ENEMY, foe[m]), (DISC, disc[m])):
                     k = np.nonzero(o[:, g])[0]; to[k, g] = t.meet(c[k], i[k], live, m[k], q_[k].astype(np.float32), MEET)
-            e, s_ = foe[m] - me[m], t.cells[None] - me[m][:, None]  # how far behind him and how far to the side (left +) a cell is
-            behind, left = -(s_ * e[:, None]).sum(-1), e[:, None, 0] * s_[..., 1] - e[:, None, 1] * s_[..., 0]
-            wide = np.abs(left) > 0.577 * behind; gone = [own > np.where(self.goal[m] == g, 0.7, 2.0)[:, None] for g in range(AWAY, AWAY_R + 1)]  # chosen, it stays until he is there: in a corner it would come and go. Straight back is 30 degrees to either side, the angled ones reach from there to 90
-            back = ((AWAY, np.ones_like(wide)),) if ONE_AWAY else ((AWAY, gone[0] & (behind > 0) & ~wide), (AWAY_L, gone[1] & (behind > 0) & wide & (left > 0)), (AWAY_R, gone[2] & (behind > 0) & wide & (left < 0)))
-            for g, s in ((COVER, np.where(near & ~see, own, np.inf)), (SHOT, np.where(near & see & (fc > 6) & (fc < 9), own, np.inf)),
-                         *((g, np.where(w & (own < 7) & np.isfinite(his), -his, np.inf)) for g, w in back)):
-                to[:, g] = s.argmin(1); o[:, g] = calm & np.isfinite(s[j, to[:, g]])
+            fast = t.sides(c, i, f, live, me[m], foe[m], self.goal[m] - AWAY, calm, REACH) if self.body and not ONE_AWAY else None  # Speed 22: in Rust
+            if fast: to[:, COVER:AWAY_R + 1], o[:, COVER:AWAY_R + 1] = fast
+            else:
+                his, see, near, fc = t.D[c, f], t.S[c, f], own < REACH, np.linalg.norm(t.cells[None] - foe[m][:, None], axis=-1)
+                e, s_ = foe[m] - me[m], t.cells[None] - me[m][:, None]  # how far behind him and how far to the side (left +) a cell is
+                behind, left = -(s_ * e[:, None]).sum(-1), e[:, None, 0] * s_[..., 1] - e[:, None, 1] * s_[..., 0]
+                wide = np.abs(left) > 0.577 * behind; gone = [own > np.where(self.goal[m] == g, 0.7, 2.0)[:, None] for g in range(AWAY, AWAY_R + 1)]  # chosen, it stays until he is there: in a corner it would come and go. Straight back is 30 degrees to either side, the angled ones reach from there to 90
+                back = ((AWAY, np.ones_like(wide)),) if ONE_AWAY else ((AWAY, gone[0] & (behind > 0) & ~wide), (AWAY_L, gone[1] & (behind > 0) & wide & (left > 0)), (AWAY_R, gone[2] & (behind > 0) & wide & (left < 0)))
+                for g, s in ((COVER, np.where(near & ~see, own, np.inf)), (SHOT, np.where(near & see & (fc > 6) & (fc < 9), own, np.inf)),
+                             *((g, np.where(w & (own < 7) & np.isfinite(his), -his, np.inf)) for g, w in back)):
+                    to[:, g] = s.argmin(1); o[:, g] = calm & np.isfinite(s[j, to[:, g]])
             at = t.hits.any(0)
             if at.any():
                 to[:, LEVER] = np.where(at, own, np.inf).argmin(1); o[:, LEVER] = ~sudden[m]

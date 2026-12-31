@@ -8,6 +8,7 @@ mod allen_net;
 mod allen_path;
 mod allen_shots;
 mod allen_tick;
+mod allen_ways;
 mod bots;
 mod city;
 mod config;
@@ -2989,6 +2990,9 @@ fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<allen_mick::AllenMickSeat>()?;
     m.add_class::<SavedStates>()?;
     m.add_class::<allen_edge::AllenEdge>()?;
+    m.add_class::<allen_ways::AllenWays>()?;
+    m.add_class::<allen_ways::AllenSteps>()?;
+    m.add_function(wrap_pyfunction!(allen_ways::allen_reach, m)?)?;
     m.add_function(wrap_pyfunction!(allen_edge::allen_flights, m)?)?;
     m.add_function(wrap_pyfunction!(allen_exam::exam_look, m)?)?;
     m.add_function(wrap_pyfunction!(allen_exam::exam_step, m)?)?;
