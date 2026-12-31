@@ -142,3 +142,29 @@ def test_the_opponents_are_measured_once_for_a_code_and_a_net(tmp_path, monkeypa
 def _obs_dim() -> int:
     from allen_bot.env import AllenVecEnv
     return AllenVecEnv(num_envs=1, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True).obs_dim
+
+
+def test_every_process_gets_opponents():
+    for n, procs, sizes in ((81, 2, [21, 20, 20, 20]), (10, 4, [3, 3, 2, 2]), (1, 4, [1]), (3, 1, [3]), (200, 4, [20] * 10)):
+        s = p.shares(list(range(n)), procs)
+        assert [len(x) for x in s] == sizes and sorted(sum(s, [])) == list(range(n))
+
+
+def test_opponents_side_by_side_are_counted_apart(tmp_path):
+    """Speed 19: each has matches of its own to the end, whatever the others do, and the numbers are its own."""
+    import numpy as np
+    import torch
+
+    from allen_bot.policy import AllenPolicy
+    from allen_bot.preflight import _duel, _play, measure_opponents
+    torch.manual_seed(1)
+    net = str(tmp_path / "net.pt")
+    torch.save(AllenPolicy(obs_dim=_obs_dim()).state_dict(), net)
+    foes = ["juker", "aimbot:1.0", "past:" + net]
+    j, a, n = measure_opponents((foes, net, 240, 6))
+    assert [x["spec"] for x in (j, a, n)] == foes and j["throws"] == 0 and a["throws"] > 3
+    env, p = _duel(net, foes, 12, each=4)
+    W = _play(env, p, 300, against=(foe := []))
+    assert len(W) == len(foe) > 0 and set(foe) <= {0, 1, 2}
+    now = np.where(env.is_snap[:, 1], env.snap_idx[:, 1], env.script_idx[:, 1])
+    assert now.tolist() == [0] * 4 + [1] * 4 + [2] * 4

@@ -6144,3 +6144,13 @@ The look still builds every arm by its real start, and still compares all of the
 A small training on the card (2 workers, 32 matches, 10 updates) three times, old, new and old again: everything about the play is the same in all ten updates; the losses differ in the last digits, new from old as much as old from old.
 **Tried, no gain:** the map pictures (3.4 to 4.0 of the 4.8 ms of the big group) as plain matrix products instead of grouped convolutions: with `F.unfold` 4 to 15 times slower, with a fixed lookup as fast as now.
 **Not proven:** by how much whole trainings get faster. In one of the six pairs the new code was slower, and between the pairs other trainings and checks came and went. From the answers alone it should be 5 to 10% (two groups, 16 decisions an update, 2.5 ms each, of about a second).
+
+## Speed 19 (2026-12-31): the check before a run looks at its opponents in half the time (Allen: "where all this time is going to")
+**What took the time:** every run is checked before it starts: does each opponent in the pool do what it is there for (`preflight.before`, D126)? Each of the 81 was played one after the other, 32 matches at a time. All of gen 1's 55 runs start from another net, so nothing could be reused, and one check held its place for 7 to 12 minutes with two processes. At 08:17 48 runs waited for that place, and the check of a finished run waits there too.
+| one opponent, 32 matches, 15 seconds of play | one by one | 20 side by side |
+|---|---|---|
+| PC, both at the same moment beside Gen 1's trainings (5 and 20 opponents) | 14.3 s | 6.9 s |
+| laptop, both at the same moment (10 opponents, 10 side by side, two seeds) | 5.5, 5.5 s | 3.7, 3.7 s |
+1. **About 20 opponents in one environment** (`preflight.measure_opponents`; fewer in a small pool, so that every process has something to do), each with 32 matches that stay its own to the end (`_duel(each=)`), and its own counts. As many matches, decisions and rounds as before, the same bars.
+**The same?** One opponent alone gives the old numbers digit by digit. Side by side the dice fall in another order, so an opponent's numbers move like with another seed: for 10 opponents and two seeds, old and new differ no more than the two seeds do. `test_preflight.py`: side by side each opponent keeps its matches and its counts. What was measured before is measured once more, for the code has changed.
+**Known, not changed:** what a net does depends on whom it meets. `MMCO` and `MK_push` fail the bar (one throw or slash a minute) against 7 of 8 start nets, 9 other nets against 1 to 4 of 8.

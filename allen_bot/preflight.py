@@ -81,51 +81,65 @@ def judge_opponent(spec: str, m: dict) -> list[str]:
     return [f"{spec}: {k} {val[k]:.2f}, needs at least {lo:g}" for k, lo in ROLES[r] if not val[k] >= lo]
 
 
-MEASURE = 450, 32  # decisions, matches side by side
+MEASURE = 450, 32  # decisions, matches of each opponent
+SIDE = 20  # opponents that one process measures side by side, about
 
 
-def measure_opponent(a) -> dict:
-    """The opponent against `net` in the training env: throws, slashes and dashes per minute alive, share of time its button pulls a disc."""
-    spec, net, steps, N = a
+def shares(todo: list, procs: int) -> list[list]:
+    """Who measures whom: something for every process, and in a large pool about SIDE at a time."""
+    k = min(len(todo), max(procs, round(len(todo) / SIDE)))
+    return [todo[i::k] for i in range(k)]
+
+
+def measure_opponents(a) -> list[dict]:
+    """Opponents against `net` in the training env, N matches each, all side by side: throws, slashes and dashes per minute alive, share of time its button pulls a disc.
+    One after the other, 81 of them took two processes 7 to 12 minutes before every run of gen 1 (Speed 19)."""
+    specs, net, steps, N = a
     import torch
     torch.set_num_threads(1); torch.manual_seed(3); torch.distributions.Distribution.set_default_validate_args(False)
     from allen_bot.recall import RecallTracker
-    env, p = _duel(net, spec, N)
-    tr, c = RecallTracker(N, 1 / 60), dict(throws=0, slashes=0, dashes=0, recalling=0, alive=0)
-    was, wh = np.zeros((N, 2), bool), np.full((N, 2), 32, np.float32)
+    M, who = N * len(specs), np.repeat(np.arange(len(specs)), N)
+    env, p = _duel(net, specs, M, each=N)
+    tr, c = RecallTracker(M, 1 / 60), {k: np.zeros(M, np.int64) for k in ("throws", "slashes", "dashes", "recalling", "alive")}
+    was, wh = np.zeros((M, 2), bool), np.full((M, 2), 32, np.float32)
 
-    last, tick = [np.zeros(N, bool)], env._tick
+    last, tick = [np.zeros(M, bool)], env._tick
 
     def look(acts):  # what every seat is about to do this tick (the hook D94 uses to delay opponents)
         last[0] = acts[:, 1, 2] > 0.5
         return acts
 
     def ticked(*a, **k):
-        live = env.seat_alive[:, 1].copy() if hasattr(env, "seat_alive") else np.ones(N, bool)
+        live = env.seat_alive[:, 1].copy() if hasattr(env, "seat_alive") else np.ones(M, bool)
         out = tick(*a, **k)
         o, new = out[0][:, 1], np.asarray(out[3]) | np.asarray(out[4])  # new: a new round has begun
         tr.update(o, last[0], wh, live & ~new)
         tr.reset(new | ~live)
         now = np.stack([o[:, 10] > 0.5, o[:, 9] > 0.5], -1) & live[:, None]
-        c["throws"] += int(out[6][live, 1, 12].sum())  # the simulator's own count
-        c["slashes"] += int((now[:, 0] & ~was[:, 0]).sum())
-        c["dashes"] += int((now[:, 1] & ~was[:, 1]).sum())
-        c["recalling"] += int((tr.t_rec > 0.22).sum())  # nothing is pulled before that
-        c["alive"] += int(live.sum())
+        c["throws"] += np.where(live, out[6][:, 1, 12], 0).astype(np.int64)  # the simulator's own count
+        c["slashes"] += now[:, 0] & ~was[:, 0]
+        c["dashes"] += now[:, 1] & ~was[:, 1]
+        c["recalling"] += tr.t_rec > 0.22  # nothing is pulled before that
+        c["alive"] += live
         was[:] = now
         return out
 
     env._late, env._slow_opponents, env._tick = True, look, ticked
-    W = _play(env, p, steps)
-    per_min = 3600 / max(c["alive"], 1)
-    return dict(spec=spec, throws=c["throws"] * per_min, slashes=c["slashes"] * per_min, dashes=c["dashes"] * per_min,
-                recalling=c["recalling"] / max(c["alive"], 1), rounds=len(W), win=float(np.mean(W)) if W else float("nan"))
+    won = np.array(_play(env, p, steps, against=(foe := [])), np.float64)
+    of, out = np.array(foe, np.int64), []
+    for i, spec in enumerate(specs):
+        n = {k: int(v[who == i].sum()) for k, v in c.items()}
+        per_min, w = 3600 / max(n["alive"], 1), won[of == i]
+        out.append(dict(spec=spec, throws=n["throws"] * per_min, slashes=n["slashes"] * per_min, dashes=n["dashes"] * per_min,
+                        recalling=n["recalling"] / max(n["alive"], 1), rounds=len(w), win=float(w.mean()) if len(w) else float("nan")))
+    return out
 
 
-def _duel(net: str, opp: str, N: int, seed: int = 9, early: bool = True, flip: float = .5):
+def _duel(net: str, opp, N: int, seed: int = 9, early: bool = True, flip: float = .5, each: int = 0):
     """early: the round stops once nothing of the dead one flies any more (as training does); False: 1.45 s more, as the tournament (D220).
     flip: share of the matches in which `net` is the game's second player. Half, as in training and in the tournament (D236: it was 0 until 2026-12-29, and a bot could score 13% as player 1 and 48% as player 2).
-    0 only where a saved moment is copied into another match."""
+    0 only where a saved moment is copied into another match.
+    each: opp is a list, and each of them gets this many matches, which are its own to the end."""
     import torch
     from allen_bot.env import AllenVecEnv
     from allen_bot.policy import AllenPolicy, ckpt_has_rec, ckpt_has_menu, ckpt_has_toggle, ckpt_has_kill, ckpt_has_dash, ckpt_has_goals, ckpt_has_fight, ckpt_has_seat, ckpt_has_clock, ckpt_has_shield, ckpt_has_push, ckpt_has_edge, ckpt_has_map, ckpt_has_way, ckpt_has_route, ckpt_has_ready, ckpt_has_true, ckpt_memory
@@ -136,9 +150,14 @@ def _duel(net: str, opp: str, N: int, seed: int = 9, early: bool = True, flip: f
     env.shaping_scale = 0.0
     p = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True).eval()
     p.set_options(press_min=0.0)
-    pool = SnapshotPool(None, "cpu", seed=1)
-    pool.add_net(pool_member(opp, obs_dim=env.obs_dim, device="cpu"))
+    foes = opp if each else [opp]
+    pool = SnapshotPool(None, "cpu", seed=1, max_size=max(8, len(foes)))
+    for x in foes:
+        pool.add_net(pool_member(x, obs_dim=env.obs_dim, device="cpu"))
     env.pool, env.snapshot_prob = pool, 1.0
+    if each:
+        draw = env._sample
+        env._sample = lambda e: (draw(e), e // each)[1]  # the dice are thrown all the same: one opponent alone gives the numbers it always gave
     for e in range(N):
         env._draw_opponents(e)
     env._refresh_features(np.ones(N, bool))
@@ -147,7 +166,8 @@ def _duel(net: str, opp: str, N: int, seed: int = 9, early: bool = True, flip: f
     return env, p
 
 
-def _play(env, p, steps: int, each=None) -> list[float]:
+def _play(env, p, steps: int, each=None, against: list | None = None) -> list[float]:
+    """-> won or not, round by round; against: gets the opponent of each"""
     import torch
     from allen_bot.lstm import Runner
     from allen_bot.movehold import MoveHold
@@ -169,7 +189,10 @@ def _play(env, p, steps: int, each=None) -> list[float]:
             if p.hold > 1:
                 hold.reset(env.ended)
             run.reset(env.ended)
-            W += [i["win"] for i in env.pop_infos()]
+            over = env.pop_infos()
+            W += [i["win"] for i in over]
+            if against is not None:
+                against += [i["opp"] for i in over]
     return W
 
 
@@ -394,8 +417,9 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
         keys = {s: opponent_key(code, s) for s in known}
         todo = [s for s in known if keys[s] not in old]
         if todo:
-            with crew(*CHECKS).Pool(max(1, min(procs, len(todo)))) as P:
-                fresh = {keys[s]: m for s, m in zip(todo, P.imap(measure_opponent, [(s, net, *MEASURE) for s in todo], chunksize=1))}
+            some = shares(todo, max(1, procs))
+            with crew(*CHECKS).Pool(min(max(1, procs), len(some))) as P:
+                fresh = {keys[m["spec"]]: m for ms in P.imap(measure_opponents, [(x, net, *MEASURE) for x in some], chunksize=1) for m in ms}
             old.update(fresh)
             now = json.loads(book.read_text()) if book.exists() else {}  # another check may have written meanwhile
             keep_book(book, {**now, **fresh})
