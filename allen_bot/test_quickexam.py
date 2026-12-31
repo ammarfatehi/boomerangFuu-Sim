@@ -41,7 +41,7 @@ def save(folder, name: str, seed: int, **kw) -> str:
 def nets(tmp_path_factory):
     d = tmp_path_factory.mktemp("nets")
     out = {}
-    for name, seed, kw in (("a", 1, dict(clock=True, seat=True, fight=True)), ("b", 2, dict(aim=True, no_slash=True, res=2, seat=True)), ("alone", 3, dict(lstm=0, attn=1)), ("old", 4, {})):
+    for name, seed, kw in (("a", 1, dict(clock=True)), ("b", 2, dict(aim=True, no_slash=True, res=2, seat=True)), ("alone", 3, dict(lstm=0, attn=1)), ("old", 4, {}), ("stun", 5, dict(clock=True, seat=True, fight=True))):
         out[name] = str(d / f"{name}.npz")
         S.export(save(d, name, seed, **kw), out[name])
     return out
@@ -70,8 +70,8 @@ def quick(who: dict, jobs: list, slots: int, exact: bool = False) -> dict:
 
 @pytest.fixture(scope="module")
 def harness(nets):
-    who = {"a": ("net", nets["a"], False), "b": ("net", nets["b"], False), "a@g": ("net", nets["a"], True), "old": ("net", nets["old"], False), "old@g": ("net", nets["old"], True), "mick": ("bot", "mick"), "juker": ("bot", "juker")}
-    pairs = [("a", "b"), ("a", "mick"), ("b", "juker"), ("a@g", "mick"), ("a", "a"), ("old", "b"), ("old@g", "mick")]
+    who = {"a": ("net", nets["a"], False), "b": ("net", nets["b"], False), "a@g": ("net", nets["a"], True), "old": ("net", nets["old"], False), "old@g": ("net", nets["old"], True), "stun": ("net", nets["stun"], False), "mick": ("bot", "mick"), "juker": ("bot", "juker")}
+    pairs = [("a", "b"), ("a", "mick"), ("b", "juker"), ("a@g", "mick"), ("a", "a"), ("old", "b"), ("old@g", "mick"), ("stun", "a")]
     jobs = [(a, b, k, 4000 + 7 * k + 100 * p) for p, (a, b) in enumerate(pairs) for k in range(p, 12, 3)]  # 4 rounds a pair, over the pairs all maps from both seats
     return who, jobs, by_harness(who, jobs)
 
