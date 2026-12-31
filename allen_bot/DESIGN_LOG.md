@@ -6083,6 +6083,14 @@ The recorded step ends where the step job by job ends, to 1e-4 of the way learne
 **Test, plan `grid5`** (laptop, 5M): SMCW, DMCW, RFFO, BFFO again, all else as in grid4. The two few-dash bots change in two things, both needed by the numbers above.
 **Marks, before the runs:** the box marks of D266. It works if 3 of 4 have the asked dashes. If a bot has them and loses its weapon, its place or 45% of wins, that box is not a style that works, and I stop trying it.
 
+**Result (2026-12-31), averaged nets, seeds 11 12 against PC_s55:** three of four have the asked dashes, so **the pay at once works**; two of the four boxes are filled.
+| asked | wins | main weapon | dashes a minute | close | wall | |
+|---|---|---|---|---|---|---|
+| SMCW4, slash many close wall | 87% | slash 98% | 26 (was 18) | 100% | 40% | misses the wall line of 45%; fresh seeds 31 to 36: 38% |
+| **DMCW4, direct many close wall** | 82% | direct 99% | 26 (22) | 97% | 60% | **fits**; fresh seeds: 81%, 28 dashes, wall 54%. In the league as DMCW |
+| RFFO4, recall few far open | 71% | recall 46% | 21 (44) | 40% | 2% | fits here; fresh seeds: below |
+| BFFO4, bounce few far open | 89% | bounce 49% | 40 (40) | 3% | 11% | still dashes: the third try that ends as bounce many far open |
+
 ## Speed 14 (2026-12-31): a check of a minute no longer waits hours behind a scoring job, and router bots read their route tables from the disk (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
 **What took the time:** the last check of a finished training takes 1 to 2 minutes. On the PC W1_3 and CODE_471 waited 96 and 121 minutes for it: a scoring job held the one place for checks from 02:18 to 03:58. On the laptop eight of them waited 11 to 52 minutes behind style checks and the pre-checks of trainings that start much later.
 | | before | now |
@@ -6188,6 +6196,7 @@ Allen: "teach our bot different play styles so it can generalize to multiple dif
 **Marks, before the runs:**
 1. *Did the pay do its work?* Number of ways = e to the entropy of the kill shares (1: only one way, 5: all alike), counted by `boxes.py` against PC_s55, SA_119, CR_many, RW_49. Mean .5 or more above P13.
 2. *Does it win more?* Eight kinds of our league that none of them trains against, 240 rounds each. 2.9 points or more above P13 (luck between two fives): the theory holds and the pay goes into the recipe. 2.9 or more under: it hurts. Between: no gain shown.
+**A free look first (2026-12-31, no training):** 24 finished bots of the recipe (`again`, `q_inputs`, L80: eight kinds of settings, 3 seeds each), one seed of rounds against the four enemies of mark 1. Those with more ways to kill win more: correlation .47 (p .02), about 5 points for each further way (2.1 to 4.6 ways, 20 to 46% wins). Between bots with the same settings only .22 (p .55), 2 points a way: so a good part of it may come from the settings. A hint for the theory, no proof, and it cannot say which causes which.
 **If it fails, where to look:** mark 1 fails: he does not try the rare ways (count the tries a round, not the kills). Mark 1 passes and 2 fails: which enemies he now loses to, and whether the new ways are used where the old one does not work or in place of it.
 
 **Changed before any run began (2026-12-31, 09:49):** Allen: "No, I want to keep the router." So the marks above are void and NO is not trained; the question stays unanswered on purpose. The five ED runs stay: they are the recipe that the next ideas are compared with, and the nets for teaching the router anew (D283).

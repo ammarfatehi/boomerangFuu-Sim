@@ -61,8 +61,11 @@ WALLS = ("wall_slash", "wall_far", "wall_close", "wall_bank")  # D263: a kill af
 # one box of the playstyle grid each: a kill with this weapon, from this far, in the open or from behind a useful wall
 BOXES = tuple(f"box_{w}_{r}_{p}" for w in ("slash", "direct", "bounce", "recall", "map") for r in ("far", "close") for p in ("open", "wall"))
 CHAIN, THROWN = 90, 180  # ticks: stuns this close together are one chain; a map kill this soon after one began with it
-PLACED = (*CLOSE, *WALLS, *BOXES)  # these need to know how far apart the two were a tick ago
-BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *PLACED, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade", "pace_many", "pace_few", "pace_now")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
+# vary=c (D284, for the MAIN bot, Allen: "teach our bot different play styles ... get rewards from them but still keep a good win rate"): a kill pays the more the rarer its kind has been among his last kills,
+# and a common one less, so that all kills together bring exactly what they brought before: only killing in more ways brings more, and there is nothing to farm. The same pay for every kind would be no reason to change anything
+VARY, VARY_MOST, VARY_KEEP = ("slash", "direct", "bounce", "recall", "map"), 3.0, 0.998  # the kinds; a kind counts at most as if it were 1 kill of 15; how much of the count is left after a kill (about the last 500, in each worker)
+PLACED = (*CLOSE, *WALLS, *BOXES, "vary")  # these need to know how far apart the two were a tick ago
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *PLACED, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade", "pace_many", "pace_few", "pace_now", "vary")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
 PACE = dict(pace_many=(0.0, 30.0), pace_few=(40.0, 15.0))  # D268: dashes a minute of this round, nothing at the first and all of it at the second: a BOXES kill pays by it. Pay for each dash made bots that dash 100 times a round and kill nobody
 # pace_now=c (D281): c x that share is a potential. A dash pays (or costs) at once what it changes, and all of it is taken back as the round ends: dashing for its own sake brings nothing. c: about what a box kill brings times how often it comes
@@ -214,7 +217,10 @@ class AllenVecEnv:
         if "pace_now" in self.bias and not set(self.bias) & set(PACE):
             raise ValueError("pace_now pays pace_many or pace_few at once: name one of them")
         self.sand = None
-        if set(self.bias) & {*WALLS, *BOXES}:  # D263
+        self._ways = np.full(len(VARY), 20.0)  # his last kills by kind, for "vary"
+        if not 0 <= self.bias.get("vary", 0.0) <= 0.4 or "vary" in self.bias and "cap" in self.bias:
+            raise ValueError("vary: 0 to .4, or a common kill could pay less than the .5 by which --foresee knows a kill; and no cap, it is also a price")
+        if set(self.bias) & {*WALLS, *BOXES, "vary"}:  # D263
             if learner_seats != 1 or self.active_players != 2:
                 raise ValueError("the wall pays are for duels")
             from allen_bot.walltab import Sandwich
@@ -725,6 +731,12 @@ class AllenVecEnv:
         sr = (self.priv.slash_cd[:, : self.L] <= 0.01).reshape(-1)
         return dr, sr
 
+    def worth(self) -> np.ndarray:
+        """(5,) for "vary": what a kill of each kind brings on top, before c. Weighed by how often he makes them it is 0"""
+        p = self._ways / self._ways.sum()
+        w = np.minimum(1.0 / len(VARY) / np.maximum(p, 1e-9), VARY_MOST)
+        return w - (p * w).sum()
+
     def _in_pace(self) -> np.ndarray:
         """(N,) the share of its pay a box kill would bring now, by the dashes a minute of this round so far (PACE)"""
         fits = np.ones(self.N, np.float32)
@@ -816,7 +828,7 @@ class AllenVecEnv:
             for k, x in (("wall_slash", killed[:, 0] * (stats[:, 1, 6] > 0) * slash), ("wall_far", disc * throw * np.clip((far - 4.0) / 2.0, 0.0, 1.0)), ("wall_close", disc * throw * np.clip((6.0 - far) / 2.5, 0.0, 1.0))):
                 if k in b:
                     add(k, x[:, None])
-            if any(k in b for k in BOXES):
+            if "vary" in b or any(k in b for k in BOXES):
                 one = lambda c: stats[:, 1, c] > 0
                 bounced, back = self.vec.get_tick_extra()[:, 0, 6] > 0, self._was_back[:, 0]; kill = killed[:, 0]
                 how = dict(slash=kill & one(6), direct=disc & ~bounced, bounce=disc & bounced, recall=kill & one(5) & back, map=kill & (one(3) | one(4)) & ~one(5) & ~one(6))
@@ -827,6 +839,11 @@ class AllenVecEnv:
                 for k in BOXES:
                     if k in b:
                         _, w, r, p = k.split("_"); add(k, (how[w] * (span_map if w == "map" else span)[r] * (behind[w] if p == "wall" else 1.0) * fits)[:, None])
+                if "vary" in b:
+                    kinds = np.stack([how[w] for w in VARY], 1)
+                    add("vary", (kinds @ self.worth())[:, None])
+                    for i in np.nonzero(kinds)[1]:
+                        self._ways *= VARY_KEEP; self._ways[i] += 1.0
             if "wall_bank" in b:
                 add("wall_bank", (disc * (self.vec.get_tick_extra()[:, 0, 6] > 0) * (0.5 + 0.5 * throw))[:, None])
         if "back_kill" in b or set(PLACED) & set(b):
