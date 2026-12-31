@@ -10,7 +10,7 @@ cut   = false
 [pool]
 league = 1
 
-[all]                               # 384 games: bigger batches were worse (bigbatch, D288)
+[all]                               # 384 games: the default; bigger batches showed no gain (bigbatch, D288)
 QUEUE_FIRST = 1
 NAV  = 0                            # the navigator pays for the way
 args = "--lstm 384 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"

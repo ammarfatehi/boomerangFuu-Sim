@@ -6422,7 +6422,7 @@ The second half brought 1 point (3 and 0 for ALN). D245 had said it for ALW_1: 2
 **Marks, before any run:** BIG 3.6 or more above SMALL: the flagship gets it. 3.6 or more below: out. Between: no difference shown, 384 stays.
 **What it cannot say:** what big batches do from nothing, where a quarter of the updates may cost more; and nothing about 40M.
 
-**Result (14:30): BIG is worse, 46.0 against 54.6, -8.6 +- 5.0** (3 against 3 runs, 240 rounds a pair). SMALL 50.8, 63.0, 49.9; BIG 38.6, 51.7, 47.7. Worse against seven of the eight judges, level against SK_117. By the marks it is out: the flagship keeps 384 games and minibatches of 1,024. It fits what was changed: with the same steps BIG makes a quarter of the updates (ANALYSIS, medium; bigger batches with more steps were not tried).
+**Result (14:30, corrected 14:50): cannot tell.** SMALL 54.6 (50.8, 63.0, 49.9), BIG 46.0 (38.6, 51.7, 47.7), 240 rounds a pair. The gap is 8.6, and equal bots scatter by 7.0 here (pooled, 4 degrees of freedom), so 3 against 3 shows only a gap of 16. First written, told to Allen and put on the page as "worse, -8.6 +- 5.0": that margin takes the scatter of the exam (2.3), which is too small against league bots (D284; pointed out by the main session). By the marks set before the runs BIG is out all the same, and 384 stays as the default, not because more games were shown to hurt.
 
 **Found while planning it: flagship 1 was trained without the rule of D218.** `--pool-keep 7 0.5` was "in" since 29 December: without it the league makes a bot forget everybody else. It was left out of ALN, ALL and ALW (noted there as an omission) and I left it out of flagship 1 again. Share of the time (`opp/time_share`) and exam:
 | | practice bots | exam |
@@ -6459,15 +6459,16 @@ As ALN (50.0 and 56.0 at 3M), but ALN came back to 66 and 63 by 20M and flagship
 | flagship 1 at 3M (6% of the time) | 50 | 51 | 49 | 49.8 |
 
 So with half of the time it falls to about 60 and not to 50. Not all of that has to be the practice share: SMALL is the normal size, and it has the navigator and --body-route, which flagship 1 had not. And it still falls: the start net PC_s55 has 71.6 (picked by this exam), the same recipe without a league 67.9.
-BIG and SMALL are level here, while on the eight league bots BIG is 8.6 lower. The marks were set on the eight, so BIG stays out.
+BIG and SMALL are level here, one more reason not to call bigger batches worse.
 Checked on the way: `+right` in a name changes nothing for our own nets (SMALL_1 with and without it: 720 of 720 rounds the same), so the scores of flagship 1, made without it, stand.
 
 **Flagship from scratch, plan `flag_new`, marks before the run** (exam = Ammar, Chiraag, Self-play A, 480 rounds each, never trained on, at 20M and at 40M): 384 games, 4x net, 40M steps from nothing, half of the time for the practice bots.
-- Healthy: 64.3 or more at 40M, that is not clearly under 67.9 (the same recipe without a league, not picked). Then flagship 2 can be talked about.
-- The same illness: 57.3 or less, not clearly above the 53.7 of flagship 1. Then the fall was not the switch from seven enemies to eighty, and not the practice share.
-- Between: better, not healthy.
-- 20M against 40M: 3.6 or more apart, or the second half is not needed.
-**What it cannot say:** one run. Runs from nothing scatter by 5.5 points and up to 9.6 (D284), so a result near a mark is no answer. And it differs from flagship 1 in three things at once (start, practice share, navigator): it says whether the flagship is healthy, not which of them did it.
+- Clearly better than flagship 1: 65.5 or more at 40M.
+- Clearly not healthy: 56.5 or less, that is under the 67.9 of the same recipe without a league (not picked).
+- Between: cannot tell from one run; a second seed before anything is concluded.
+- Where they come from: one run from nothing scatters by 5.5 on these exam bots, one from a trained net by 2.1 (D284); two standard errors of the difference are 11.8 to flagship 1 and 11.4 to the 67.9. (Changed 14:50, before the run started; the first marks, 64.3 and 57.3, took too small a scatter.)
+- 20M against 40M is the same run and has no scatter between seeds: 3.6 or more apart, or the second half is not needed.
+**What it cannot say:** it differs from flagship 1 in three things at once (start, practice share, navigator): it says whether the flagship is healthy, not which of them did it.
 
 ## Speed 23 (2026-12-31): the navigator's tables are kept on the disk, one copy for all workers (Allen: "I'm assuming we're caching anything optimally that we can, right?")
 **What was missing:** Speed 14 keeps the route tables on the disk, but only those without the body's width; the navigator of the router nets (`Routes`, body=True) was worked out anew by every worker, check and test.
