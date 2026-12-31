@@ -77,11 +77,12 @@ HELP = {
   drop = ["--foresee"]                # arguments of the recipe that shall not be there
   # INIT = "pc:~/src/.../start.pt", ENT = 0.01: any setting of xs.sh, in capitals
 
-  [arms.L90]                          # the first arm is the one the others are compared with. Its runs: L90_7, L90_8, L90_9
-  seeds = [7, 8, 9]
+  # more = "L85 +5.1, margin 8.0: close, and it decides the recipe"     # only when seeds are added: 2 seeds an arm come first (see below)
+  [arms.L90]                          # the first arm is the one the others are compared with. Its runs: L90_7, L90_8
+  seeds = [7, 8]
   args = "--gae-lambda 0.90"
   [arms.L85]
-  seeds = [7, 8, 9]
+  seeds = [7, 8]
   args = "--gae-lambda 0.85"
 
   [arms.L85.pool]                     # opponents of this arm alone, beside those of [pool]; the test is then ["--pool"]
@@ -89,6 +90,9 @@ HELP = {
 
   [score]                             # may be left out: then the usual exam (ammar, chiraag, ian, 480 rounds, the mean of the last 3 nets). score = false: none
   vs = "ammar,chiraag,ian"
+
+2 seeds an arm first, more only if it is close (Allen, 2026-12-31). `bfu judge` says BETTER or WORSE: done. CAN'T TELL: is the gap worth it and does the answer change what we do? Then add seeds to the SAME plan
+(5 an arm at most), say why in more = "...", commit, `bfu start` again: finished runs stay, the new ones train on the same code, all are scored together. Else leave it at CAN'T TELL.
 
 It checks the machine (reachable, battery), makes the folder with exactly your last commit, copies the nets, shows what differs between the arms, trains every arm for a moment and
 looks whether it trained what was asked, then starts all runs in the line of the machine. The laptop is kept awake, and pauses at 50% battery until its charger is back. At the end it plays the exam.
@@ -259,7 +263,7 @@ def read_plan(f: str | Path) -> dict:
 
 def plan_of(d: dict) -> dict:
     """A plan file, checked and written out: every run with all its settings"""
-    known = {"name", "where", "why", "idea", "steps", "stop_at", "test", "pool", "all", "arms", "score", "trial", "cut", "title", "about", "metas"}
+    known = {"name", "where", "why", "idea", "steps", "stop_at", "test", "pool", "all", "arms", "score", "trial", "cut", "title", "about", "metas", "more"}
     if odd := set(d) - known:
         raise Bad(f"a plan has no {', '.join(sorted(odd))}; it has {', '.join(sorted(known))}")
     if miss := [k for k in ("name", "where", "why", "steps", "pool", "arms", "title", "about") if not d.get(k)]:
@@ -341,7 +345,7 @@ def plan_of(d: dict) -> dict:
         if odd := set(score) - set(SCORE):
             raise Bad(f"[score] {', '.join(odd)}: unknown, it has {', '.join(SCORE)}")
         score = {**SCORE, **score}
-    return dict(name=d["name"], where=d["where"], why=d["why"], steps=int(d["steps"]), stop_at=d.get("stop_at"), test=test, arms=list(d["arms"]), trial=int(d.get("trial", 150_000)), cut=d.get("cut", True), title=d["title"], about=d["about"], metas=bool(d.get("metas")), says=says, runs=runs, score=score or None)
+    return dict(name=d["name"], where=d["where"], why=d["why"], steps=int(d["steps"]), stop_at=d.get("stop_at"), test=test, arms=list(d["arms"]), trial=int(d.get("trial", 150_000)), cut=d.get("cut", True), title=d["title"], about=d["about"], metas=bool(d.get("metas")), says=says, runs=runs, score=score or None, more=str(d.get("more", "")))
 
 
 def _league():
@@ -374,6 +378,23 @@ def first_look(plan: dict) -> None:
     """What the plan alone gives away, before a folder is made for it"""
     flags = _there().flags
     compare(plan, {n: dict(flags=flags(r["args"])) for n, r in plan["runs"].items()})
+
+
+FIRST_SEEDS, MOST_SEEDS = 2, 5
+
+
+def few_seeds(plan: dict, had: dict | None) -> None:
+    """2 seeds an arm first, more only if it is close (Allen, 2026-12-31). `had`: the runs this plan already has on the machine, None for a new one"""
+    n = {a: [k for k, r in plan["runs"].items() if r["arm"] == a] for a in plan["arms"]}
+    a, runs = max(n.items(), key=lambda x: len(x[1]))
+    if len(runs) <= FIRST_SEEDS or all(k in (had or {}) for x in n.values() for k in x):
+        return
+    if not had:
+        raise Bad(f"[arms.{a}] {len(runs)} seeds: a new test starts with {FIRST_SEEDS} an arm (Allen, 2026-12-31). If `bfu judge` then says CAN'T TELL and the answer matters, add seeds to this same plan: finished runs stay")
+    if len(plan.get("more", "").split()) < 4:
+        raise Bad(f'[arms.{a}] more than {FIRST_SEEDS} seeds: say what `bfu judge` said and why the answer matters: more = "L85 +5.1, margin 8.0: close, and it decides the recipe"')
+    if len(runs) > MOST_SEEDS:
+        raise Bad(f"[arms.{a}] {len(runs)} seeds: {MOST_SEEDS} an arm at most. What {MOST_SEEDS} cannot show is too small to matter now")
 
 
 def compare(plan: dict, args: dict[str, dict]) -> list[str]:
@@ -428,6 +449,7 @@ def start(a) -> int:
     old = next((p for p in r["plans"] if p["name"] == plan["name"]), None)
     if old and old["alive"]:
         raise Bad(f"the plan {plan['name']} is running there already: {old['state']}, {old['say']}")
+    few_seeds(plan, (old.get("runs") or {}) if old else None)
     seen = text(on(m, f'cd {folder} 2>/dev/null || exit; echo there; for x in {" ".join(plan["runs"])}; do [ -f runs/xs/$x/final.pt ] && [ ! -f runs/xs/$x/STOPPED.txt ] && echo $x; done')).split()
     exists, ready = bool(seen), seen[1:]
     if exists and not old:
@@ -436,6 +458,10 @@ def start(a) -> int:
     if exists and ready and old.get("commit") != plan["commit"]:
         say(f"goes on in {folder} with its code of {old['commit']}, as {', '.join(ready)} finished on that. For the new code take another name")
         plan["commit"] = old["commit"]
+        sys.path.insert(0, str(HERE))
+        import bfu_speedup
+        old["alive"] = True  # it will train again: a plan that was done did not get the speedups that came since, and without them nothing starts
+        bfu_speedup.bring(m, r, sys.modules[__name__], say)
     else:
         say(f"{folder} on the {m} gets {plan['commit']}")
         sys.path.insert(0, str(HERE))
@@ -728,6 +754,8 @@ def table(S: dict[str, dict], arms: dict[str, list[str]]) -> str:
         if word == "CAN'T TELL":
             need = next((k for k in range(n + 1, 40) if verdict((x * k)[:k], (y * k)[:k], all_ if len(opp) > 1 else one, sure)[1] < max(abs(gap), 2)), None)
             more = f" With this many runs only a gap above {pm:.1f} would show" + (f"; for one of {max(abs(gap), 2):.1f} it takes about {need} runs of each" if need else "") + "."
+            if n < MOST_SEEDS:
+                more += (f" Does the answer change what we do? Then add seeds to the same plan, up to {max(need, n + 1)} an arm; else leave it." if need and need <= MOST_SEEDS else f" That is more than {MOST_SEEDS} an arm: leave it, or ask with a stronger change.")
         out.append(f"{word}: {arm} is {gap:+.1f} points against {first}, margin ±{pm:.1f} ({len(x)} against {len(y)} runs).{more}")
         if word == "CAN'T TELL" and (o := [f"{o} {g:+.0f} ±{e:.0f}" for o, (g, e) in zip(opp, each) if abs(g) > e]):
             out.append(f"  One opponent alone stands out ({', '.join(o)}): of {len(opp)} columns one does so by luck now and then. A reason for a new test, not a result.")

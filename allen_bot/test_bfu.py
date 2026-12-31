@@ -375,6 +375,22 @@ def test_judges_of_the_league_can_be_kept_out_of_the_training():
             bfu.plan_of({**d, "pool": {"league": 1, "without": bad}})
 
 
+def test_two_seeds_first_and_more_only_when_it_is_close():
+    arms = lambda *s: {k: dict(seeds=list(s), args=v["args"]) for k, v in PLAN["arms"].items()}
+    two = plan(); had = dict.fromkeys(two["runs"], {}); bfu.few_seeds(two, None)
+    three = plan(arms=arms(7, 8, 9))
+    with pytest.raises(bfu.Bad, match="starts with 2"):
+        bfu.few_seeds(three, None)
+    with pytest.raises(bfu.Bad, match="starts with 2"):  # a reason does not help a new test
+        bfu.few_seeds(plan(arms=arms(7, 8, 9), more="this one is really very important"), None)
+    with pytest.raises(bfu.Bad, match="more ="):
+        bfu.few_seeds(three, had)
+    bfu.few_seeds(plan(arms=arms(7, 8, 9, 10, 11), more="L85 +5.1, margin 8.0, decides the recipe"), had)
+    with pytest.raises(bfu.Bad, match="5 an arm at most"):
+        bfu.few_seeds(plan(arms=arms(*range(6)), more="L85 +5.1, margin 8.0, decides the recipe"), had)
+    bfu.few_seeds(three, dict.fromkeys(three["runs"], {}))  # a plan of before the rule goes on where it broke off
+
+
 def test_too_many_games_for_the_pc_are_refused():
     with pytest.raises(bfu.Bad, match="12 GB"):
         plan(where="pc", all={"ENVS": 1536})

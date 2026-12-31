@@ -42,12 +42,14 @@ practice = 1                      # the seven usual practice bots
 "past:pc:~/src/bfu-res/nets/x/ALW_1.pt" = 2
 
 [arms.L90]                        # the first arm is what the others are compared with
-seeds = [7, 8, 9]
+seeds = [7, 8]                    # 2 first, more only if it is close
 args = "--gae-lambda 0.90"
 [arms.L85]
-seeds = [7, 8, 9]
+seeds = [7, 8]
 args = "--gae-lambda 0.85"
 ```
+**2 seeds an arm first, more only if it is close** (Allen, 2026-12-31). `bfu start` refuses a new test with more. If the judge says CAN'T TELL and the answer changes what we do, add seeds to the same plan (5 an arm at most) with `more = "what the judge said, and why it matters"`, commit, start it again: finished runs stay, the new ones train on the same code, all are scored together.
+Start from a trained net where the question allows it: equal trainings then end about 4 points apart, from scratch 5 to 10 (D284).
 **Every net gets the same inputs, always** (`standard.py`: where the map ends, true dash clocks, who moves first, where a clash throws, where each dash lands, an enemy arrow that never leads into a corner), and a start net that lacks one is taught it first. A new input that proves itself goes into that list, nowhere else. A control without them says why: `OLD_INPUTS = "..."`.
 Everything not said is the main bot's recipe, the same on both machines. Keep plans in `allen_bot/plans/` and commit them: they are the record of the run. `bfu start` then
 1. refuses a plan with a typo, with two equal arms, or with a difference that is not the test;

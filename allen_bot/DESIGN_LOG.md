@@ -6185,6 +6185,8 @@ Allen: "we should be using the autorouter navigator" (IDEAS row 171). D278 left 
 **Changed before any run began (2026-12-31, 09:49):** Allen: "No, I want to keep the router." So the marks above are void and NO is not trained; the question stays unanswered on purpose. The recipe with the router stays, 5 seeds: what the next ideas are compared with.
 **Changed again (10:05):** Allen: "Why are we using the simpler router? [...] Just use the good one". ED was stopped at 30% of its first run and nothing of it is used; the arm is now **P13**, the router with 13 places (`own_1.pt`, NT in D267, 78.2 there against 77.4 for ED). That D278 put ED in its place because it is simpler is void too.
 
+**Changed before any run began (2026-12-31, 09:49):** Allen: "No, I want to keep the router." So the marks above are void and NO is not trained; the question stays unanswered on purpose. The five ED runs stay: they are the recipe that the next ideas are compared with, and the nets for teaching the router anew (D283).
+
 ## D284 (2026-12-31): Pay the main bot for killing in more ways: does it win more?
 Allen: "teach our bot different play styles so it can generalize to multiple different play styles and get rewards from them but still like keep a good win rate? Like maybe if the bot learns to kill people in other ways, it would increase the win rate. I have that theory. Can we test that out? If it doesn't work out, let's root cause why." (IDEAS row 190)
 **Tried so far, only small (AURORA talk, 4M steps from scratch, half of the time against one enemy):** +1 for either of two tricks. Exam 37.2 against 40.8 without the pay, and no bot used both tricks against one enemy. Never on the real recipe, never for all ways to kill.
@@ -6199,12 +6201,24 @@ Allen: "teach our bot different play styles so it can generalize to multiple dif
 **A free look first (2026-12-31, no training):** 24 finished bots of the recipe (`again`, `q_inputs`, L80: eight kinds of settings, 3 seeds each), one seed of rounds against the four enemies of mark 1. Those with more ways to kill win more: correlation .47 (p .02), about 5 points for each further way (2.1 to 4.6 ways, 20 to 46% wins). Between bots with the same settings only .22 (p .55), 2 points a way: so a good part of it may come from the settings. A hint for the theory, no proof, and it cannot say which causes which.
 **If it fails, where to look:** mark 1 fails: he does not try the rare ways (count the tries a round, not the kills). Mark 1 passes and 2 fails: which enemies he now loses to, and whether the new ways are used where the old one does not work or in place of it.
 
-**Changed before any run began (2026-12-31, 09:49):** Allen: "No, I want to keep the router." So the marks above are void and NO is not trained; the question stays unanswered on purpose. The five ED runs stay: they are the recipe that the next ideas are compared with, and the nets for teaching the router anew (D283).
 
 **Change of mark 2, 14:15 on Dec 31, before any score of MIX or FADE was seen (Allen asked how much luck there is).** The five P13 nets, same settings, score 55.5, 36.0, 53.6, 53.8, 37.7 against the 8 unseen league bots: a scatter of 9.6 points, not the 2.3 the mark of 2.9 came from (D265's margin: exam bots). It is two groups: P13_8 and P13_11 win 20 to 23% against GA_walk and SA_119 where the others win 55 to 66%; against RR_1, RW_49 and CR_many they are as good. In training all five look alike (87 to 91% wins).
 - So 5 against 5 shows only a gap of about 14 points here. Mark 2 is now the margin `bfu judge` works out from these runs, and below it the answer is "cannot tell", not "no gain".
 - Also counted: how many of five nets fall into the weak group (under 40% against GA_walk and SA_119).
 - Scatter of repeats in other tests (standard deviation): started from a trained bot 2.1 points (arrow, way, map, pull, q_mix; 21 degrees of freedom), 3.4 with pull3 (8.9 and 4.2); from scratch 5.5 (17 degrees of freedom), from .4 (L85) to 9.6 (P13). **Corrected 14:50:** bigbatch came in, also from a trained bot: SMALL 50.8 63.0 49.9, BIG 38.6 51.7 47.7, scatter 7. All seven tests from a trained bot together: 4.1 points (29 degrees of freedom), so 2 against 2 shows about 8, 5 against 5 about 5.
+
+**Result (2026-12-31, 15:30; from scratch, 6M, seeds 7 to 11; the comparison of the marks):**
+| wins against 8 unseen league bots | seed 7 | 8 | 9 | 10 | 11 | mean | ways to kill |
+|---|---|---|---|---|---|---|---|
+| P13, no pay | 55.5 | 36.0 | 53.6 | 53.8 | 37.7 | **47.3** | 3.40 |
+| MIX, pay to the end | 60.1 | 57.8 | 63.5 | 59.6 | 38.2 | **55.8** | 3.78 |
+| FADE, pay fades out | 57.7 | 53.7 | 67.9 | 54.7 | 33.6 | **53.5** | 3.78 |
+- **Mark 1, not reached:** +.38 ways, .5 was asked; scatter of one net .5 to .6. Without the pay the bot already has 3.4 of 5.
+- **Mark 2, cannot tell:** MIX +8.5 +-11.6, FADE +6.2 +-13.0 (`bfu judge`). MIX is ahead in all five seeds (4.6, 21.8, 9.9, 5.8, .5), but the pairing by seed was looked at after the scores: +-10.1 with it, so no proof either. The recipe stays without the pay.
+- **What separates the nets: whether they learn to kill with a bounced or recalled boomerang.** Share of those kills against wins (8 other enemies): r .89 over the 15 nets. The four weak ones (P13_8, P13_11, MIX_11, FADE_11; 34 to 38%) have 7 to 12%, the others 26 to 51% and win 54 to 68%. Without the four it is .38, so it is mostly two groups. In the 24 nets of the free look rank r .63, inside equal settings .48. A link, no proof of what causes what.
+- **The number of ways itself does not matter much:** without the four weak nets its r is -.06.
+- **Why the pay does not save a net that lacks them (ANALYSIS, medium):** it pays only when such a kill HAPPENS. A net that never kills with a recall never sees that extra.
+- **Looked at and dropped:** the four weak nets throw least in the first .25M steps. On the 24 other nets that says nothing (rank r -.15).
 
 ## D283 (2026-12-31): A router put into a finished net (widen.py router), for flagship 2
 Allen: "Why doesn't a flagship one have a router?", then "yeah build it and give flagship 2 the router".
