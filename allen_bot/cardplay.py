@@ -44,6 +44,13 @@ def let_go(net) -> None:
             p.data = torch.empty(0)
 
 
+def light(net) -> None:
+    """A net that plays through its twin in Rust: its own weights go, 7 MB each with the critic (Speed 24)"""
+    if isinstance(net, torch.nn.Module) and getattr(net, "fast", None) is not None:
+        for p in net.parameters():
+            p.data = torch.empty(0)
+
+
 def trim() -> None:
     """What was let go goes back to the machine, not only to this process (Linux; elsewhere the system does as it likes)."""
     if sys.platform == "linux":

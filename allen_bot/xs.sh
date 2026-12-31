@@ -68,7 +68,7 @@ else echo "inputs: NOT the standard ones: $OLD_INPUTS" | tee -a "$D/manifest.txt
 if [ "${LOOK:-0}" != 0 ]; then ALLEN_LOOK=$LOOK CUDA_VISIBLE_DEVICES="" python -m allen_bot.train_ppo "${ARGS[@]}" > "$D/train.log" 2>&1; exit $?; fi  # do they fit together? Seconds, and no place in the line (Speed 12)
 # D126: PREFLIGHT=stop (default) | warn (say it, go on: for a control that is meant to do badly) | off
 : "${PREFLIGHT:=stop}"
-before() { local p rc; p=$(turn check); OMP_NUM_THREADS=1 python -m allen_bot.preflight before "$D" --procs "$p" -- "${ARGS[@]}"; rc=$?; done_with check; return $rc; }
+before() { local p rc; p=$(QUEUE_BEFORE=1 turn check); OMP_NUM_THREADS=1 python -m allen_bot.preflight before "$D" --procs "$p" -- "${ARGS[@]}"; rc=$?; done_with check; return $rc; }
 looking=""  # Speed 11: a check that only warns goes on beside the training. It stood in front of it: 4 minutes at the median, with a place for a training free on the PC
 checked() { [ -z "$looking" ] || { wait "$looking"; looking=""; }; }  # the check after the run waits for it: both write preflight.txt and take the same place
 trap '[ -z "$looking" ] || { pkill -P "$looking"; kill "$looking"; } 2> /dev/null' EXIT

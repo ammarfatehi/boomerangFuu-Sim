@@ -101,6 +101,15 @@ def shares(todo: list, procs: int) -> list[list]:
 
 
 def measure_opponents(a) -> list[dict]:
+    """One share of them. What it built goes before the process takes the next share: held in a circle, it stayed beside the next one, and two processes had 2.7 GB (Speed 24)"""
+    import gc
+    from allen_bot.cardplay import trim
+    out = _measured(a)
+    gc.collect(); trim()
+    return out
+
+
+def _measured(a) -> list[dict]:
     """Opponents against `net` in the training env, N matches each, all side by side: throws, slashes and dashes per minute alive, share of time its button pulls a disc.
     One after the other, 81 of them took two processes 7 to 12 minutes before every run of gen 1 (Speed 19)."""
     specs, net, steps, N = a
@@ -108,7 +117,10 @@ def measure_opponents(a) -> list[dict]:
     torch.set_num_threads(1); torch.manual_seed(3); torch.distributions.Distribution.set_default_validate_args(False)
     from allen_bot.recall import RecallTracker
     M, who = N * len(specs), np.repeat(np.arange(len(specs)), N)
+    from allen_bot.cardplay import light
     env, p = _duel(net, specs, M, each=N)
+    for x in env.pool.nets:
+        light(x)
     tr, c = RecallTracker(M, 1 / 60), {k: np.zeros(M, np.int64) for k in ("throws", "slashes", "dashes", "recalling", "alive")}
     was, wh = np.zeros((M, 2), bool), np.full((M, 2), 32, np.float32)
 

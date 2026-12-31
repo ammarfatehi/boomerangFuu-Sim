@@ -6372,3 +6372,11 @@ The match bot uses it wherever it uses our compiled inputs; a bot with an older 
 | laptop, all 79 maps (what a test without ALLEN_ARENAS makes) | 222 to 224 s | 35 s |
 The first process after a change of that code still works them out (PC 22 s). Memory: 40 MB a worker before, 51 MB for all together now, so by calculation some 0.2 GB less for a router training with 6 workers; measured with two workers 460 -> 441 MB each.
 **Also:** `bfu speedup` took the folders of `bfu test` for trainings, because a test waits in the same line, and swapped Speed 22 into one while its test ran. They are left out now, and a test folder with a speedup on top is copied whole the next time.
+
+## Speed 24 (2026-12-31): the check before a run no longer fills the PC's memory
+**What happened:** at 11:48 the kernel killed a trial (TRY_BIG_1), and at 13:05 and 14:12 the memory was down to about 1 GB with a full swap. At 14:12 the two trainings made 3,150 to 3,450 steps/s.
+**Why:** the check that measures the opponents (`preflight before`) held 2.66 GB, and the line counted 1.2. Since Speed 14 a second check may start beside one that has run for 4 minutes; meant for scoring jobs, but this check takes about 5, so there were two of them, 5.3 GB beside two trainings.
+A run with 1,536 games was counted like one with 384.
+1. `preflight.measure_opponents` cleans up before a process takes its next 20 opponents (the env hung in a circle and stayed), and opponents that play through their twin in Rust give up their torch weights (`cardplay.light`). 40 opponents, old and new in turns, the same results to the last digit and the same time: laptop 2.2 -> 1.5 GB, PC 2.29 -> 1.74 GB (groups of 10; the groups of 20 of a real check: 1.9 GB by calculation).
+2. The line (`trainq.py`) knows both kinds of check by their real size (`BEFORE_TAKES`, `CHECK_TAKES`; xs.sh says which with QUEUE_BEFORE=1), counts a full swap for checks as it did for trainings, counts the games of a run, and lets a second check go only beside a scoring job or `bfu test`.
+**After it was one check at a time again** (14:31 to 14:36, by itself, before this was delivered): trainings at 5,200 to 7,700 steps/s. Other runs and a changing load from other work, so this is no clean measurement.
