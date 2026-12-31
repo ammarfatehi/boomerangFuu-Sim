@@ -5487,3 +5487,28 @@ Nets kept: `bfu-like/new/nets/MK_plain.pt`, `MK_push.pt`.
 - Not told: nets without `--true-inputs` or `--menu`, and nets with `--ready-inputs` (the same place). `xs.sh` writes it into the manifest.
 - Folders synced before this do not have it, nor does `league.sh`, which starts its trainings itself. Finished nets do not change: they have to train on.
 - **Not measured:** whether an all-round bot gets better by it. The evidence is from bots paid for map kills, one run each.
+
+## D263 (2026-12-30): three practice bots that kill from behind a wall, and how far a "wall sandwich" reaches (rows 159, 160, 163; SPEC_WALLS)
+**Asked for:** Gap patient with the wall reward; 4 units may be too little, above all for a throw; two throwing bots with few dashes, one from afar and one up close; kills off the walls on Maze; how close must one be to the wall ("evaluate on my trace").
+**How far the way round may be** (`walltab.py`: a table per map, for every two places the walk to a slash and to a clear throw; `howfar.py`: 67 bots, 2.9 million looks; how often a kill follows within 1.5 s while a wall is between):
+| walk | 0-1 | 1-2 | 2-3 | 3-4 | 4-5 | 5-6 | 6-7 | 7-8 | 8-10 | 10-12 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| slash % | 8 | 10 | 11 | 9 | 6 | 4 | 3 | 2 | 2 | 2 |
+| throw, disc in hand % | 17 | 18 | 15 | 11 | 9 | 6 | 6 | 5 | 3 | 1 |
+So a slash counts in full up to 4, nothing from 6 on; a throw in full up to 4, nothing from 8 on. What followed is counted, not what the wall caused.
+**How close to the wall** (distance along the line between the two): Allen's won rounds with a useful wall: he .6 (90% within 1.5), the enemy 1.7 (90% within 2.6), 3.3 apart. Bots: kills hold up to 3 to 4 units for the one who strikes. So: I must be near the wall (full within 2, nothing from 4 on), he may be anywhere.
+**Bounces:** 14% of 3,892 thrown kills had a turn over 30 degrees on the way, on Maze 25%; with a wall between at the throw 1%, on Maze 3%. A kill with the wall still between the two counts with any wall, so a bot may learn it; nothing pays for a bounce as such.
+**The pay** (`wall_slash`, `wall_far`, `wall_close` in env.py): share = how much of the last 2 s was behind such a wall, 1 s is all of it. Kill .1; + .9 x share for the right kill: slash; thrown disc from afar (0 at 4 units, all from 6 on); thrown disc up close (all within 3.5, 0 at 6). Each dash .01, death -.15. Allen's ten won rounds against K2 and ALW_1 on these maps would have paid (slash) 1, .47, .19, 0, .89 and 1, 1, .72, .51, .28 (an eleventh was an explosion).
+**Checked:** the table against the route finder of D261 (same side of 4 units 94 to 97%); every pay counted again from the picture with other code: 24 pairings, about 1,450 rounds, none wrong; tests test_walls (5), and those around it. A missing table stops a run.
+**Pay a round for the start nets, by enemy** (.9 a kill; 360 steps x 32 games):
+| bot | start | PC_s55 | SB_117 | main2 | main0 | main1 | SK_119 | ALW_1 | GP_far (left out) |
+|---|---|---|---|---|---|---|---|---|---|
+| WS_pat, slash | GA_pat | .15 | .11 | .12 | .18 | .15 | .15 | .03 | .02 |
+| WT_far, thrown from afar | SK_118 | .11 | .04 | .14 | .10 | .12 | .09 | 0 | 0 |
+| WT_near, thrown up close | CT_many | .41 | .22 | .42 | .35 | .39 | .23 | .03 | .19 |
+Dashes .4 to 3.8 a round, so the price is .00 to .04, below the pay except against ALW_1 (and equal to it for WT_far against SB_117). ALW_1 stays in for a seventh of the time because Allen beats it this way.
+**Runs:** PC, `~/src/bfu-wal`, 8M each, seeds 731, 732, 733, the seven enemies with the same share of time, lambda .95 (they go on from a net), without the new push input: one change per run.
+**Marks, against PC_s55 as for the map, 288 rounds, the average of 6M, 7M and the end:**
+1. right weapon the largest share of its kills; 2. under 25 dashes a minute over whole rounds; 3. WT_far: under half of its kills from within 4.5 units, WT_near: half or more; 4. 45% or more, draw = half;
+5. **from behind a wall: at least half of its kills by that weapon have a share of .5 or more.** (Starts: GA_pat 16%, SK_118 24%, CT_many 56%; typical 5 to 15%; Allen 5 of the 10, 4 of 5 against ALW_1.) WT_near starts above that line, so it must reach 70%, else the pay did nothing and CT_many itself is the bot for that box.
+Reported beside it: the same on Maze, rounds won against ALW_1 (GA_pat 10%, SK_118 and CT_many to be played), how many kills came off a wall. One run each, so a pass is a pass for the bot, not a proof for the pay.
