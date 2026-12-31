@@ -32,6 +32,7 @@ from allen_bot.menu import decode as decode_menu, holding
 from allen_bot.maptruth import RAYS, MapTruth, floor_infos, put_edge
 from allen_bot.pushes import free_border, put_push
 from allen_bot.edges import put_edges
+from allen_bot.bodyroute import put_route
 from allen_bot.discway import put_way
 from allen_bot.features import LABEL_DIM, LABEL_START, FeatureExtractor, oob_side_277, put_seat, put_shield
 from allen_bot.physics import ArenaWalls
@@ -137,6 +138,7 @@ class AllenVecEnv:
         dash_ahead: bool = False,  # D175: where each of the 8 dashes of the menu would end, and who has water behind him (with true_inputs and menu)
         dash_right: bool = False,  # D275: scripted enemies and old button nets turn before they dash (dashright.py)
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
+        body_route: bool = False,  # D272: the arrow to the enemy and the navigator only lead where his body fits (bodyroute.py, routes.py)
         disc_way: bool = False,  # D270: the direction to my own disc is the way to walk there (discway.py)
         edge_input: bool = False,  # D264: where each dash lands and how near a drop it comes (edges.py)
         push_input: bool = False,  # D262: who is thrown into water or over the border if we clash (pushes.py)
@@ -234,6 +236,7 @@ class AllenVecEnv:
         if self.true_critic and not (hasattr(VecSimCore, "get_sd_start") and obs_version == 2):
             raise RuntimeError("true_critic needs obs v2 and the simulator of this branch (get_sd_start, D243): build it")
         self.push_input, self.edge_input, self.disc_way = bool(push_input), bool(edge_input), bool(disc_way)
+        self.body_route = bool(body_route)
         if self.disc_way and not (true_inputs and path_feats):
             raise ValueError("disc_way needs true_inputs and path_feats (the routes)")
         if self.edge_input and (not (true_inputs and menu and oob_feats) or self.active_players > 4):
@@ -263,6 +266,8 @@ class AllenVecEnv:
         self.path_feats = False
         self.zone_shaping = float(zone_shaping)
         self.bias_dir = (os.environ.get("ALLEN_BIAS_DIR", "1") == "1") if bias_dir is None else bool(bias_dir)  # D61: path vector = route to zone in SD, else to nearest enemy
+        if self.body_route and not (true_inputs and path_feats and self.bias_dir):
+            raise ValueError("body_route needs true_inputs, path_feats and bias_dir (the arrow)")
         fk, _, fp = (force_script or "").partition(":")  # D75 e.g. "juker:0.3": that share of 1v1 games vs that scripted bot
         self.force_kind, self.force_p = (fk or None), float(fp or 0.0)
         self.bait_whiff = float(bait_whiff)  # D70 bait exploiter: enemy slash ends near us and we're unhurt
@@ -320,7 +325,7 @@ class AllenVecEnv:
                 raise ValueError("goals needs menu and does not go with mid_starts")
             from allen_bot.goals import Goals
             from allen_bot.recall import GOAL_W
-            self.goals = Goals(self.arena_infos, self.num_agents)
+            self.goals = Goals(self.arena_infos, self.num_agents, body=bool(body_route))
             self.obs_dim += GOAL_W
         self.fast = None  # D85: Rust grid + route inputs (ALLEN_FAST_FEATS=0 -> numpy reference)
         if self.mapgrid is not None:
@@ -604,7 +609,7 @@ class AllenVecEnv:
             self._zone_d = d.reshape(self.N, self.L)
             self._zone_act = ((pf[:, 0] > 0.5) & (d != 0.0)).reshape(self.N, self.L) if self.bias_dir else (pf[:, 0] > 0.5).reshape(self.N, self.L)
             if self.path_feats:
-                part.append(pf)
+                part.append(put_route(np.array(pf), self.raw277[:, : self.L].reshape(-1, self.raw277.shape[-1]), self.zonenav, ai_rep, walls, w_idx, pb, mw) if self.body_route else pf)
         if self.memory is not None:
             if reset_mask is not None:
                 self.memory.reset(reset_mask)

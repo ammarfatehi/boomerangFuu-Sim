@@ -239,7 +239,12 @@ class Seats:
         if told.any():
             feat[r[told]] = put_shield(feat[r[told]], seen[told], np.zeros((int(told.sum()), 6), bool) if shields is None else shields[told])
         at = ai + len(W.info) * mapped
-        f = np.concatenate([feat[r], self.fast.grid(at, raw, mw, sw, pb), self.fast.route(at, raw, pb=pb, mw=mw)[0]] + ([] if self.old else [self.fe.rec_out[r]]), -1)
+        arrow, told = self.fast.route(at, raw, pb=pb, mw=mw)[0], np.array(["actor_enc.body_route" in self.net[i].b.w for i in r])
+        if told.any():
+            from allen_bot.bodyroute import put_route
+            arrow = np.array(arrow)
+            arrow[told] = put_route(arrow[told], raw[told], W.nav, ai[told], self.live, r[told], pb[told], mw[told])
+        f = np.concatenate([feat[r], self.fast.grid(at, raw, mw, sw, pb), arrow] + ([] if self.old else [self.fe.rec_out[r]]), -1)
         if self.style is not None:
             from allen_bot.stylein import style_of
             told = np.array(["actor_enc.style_gate.weight" in self.net[i].b.w for i in r])

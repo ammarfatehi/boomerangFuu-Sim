@@ -644,6 +644,7 @@ def main() -> None:
     ap.add_argument("--push-input", action="store_true", help="D262, with --true-inputs --menu: who is thrown into water or over the border if we clash (--init: widen.py push)")
     ap.add_argument("--shield-input", action="store_true", help="D240, with --true-inputs: who has a shield (--init: widen.py shield). Needs --shield-rounds, or it would always say no")
     ap.add_argument("--shield-rounds", type=float, default=0.0, help="D240: share of the rounds in which one of the players, drawn at random, starts with a shield")
+    ap.add_argument("--body-route", action="store_true", help="D272, with --true-inputs: the arrow to the enemy, and with --goals the navigator, only lead where his body fits (--init: widen.py route)")
     ap.add_argument("--disc-way", action="store_true", help="D270, with --true-inputs: the direction to its own disc is the way to walk there, not the straight line (--init: widen.py way)")
     ap.add_argument("--map-truth", action="store_true", help="D243, with --true-inputs: rays go on through open borders, the water rays end where the floor ends, how far it is to the edge of the zone (--init: widen.py map)")
     ap.add_argument("--true-critic", action="store_true", help="D243: the critic gets the game's own clocks, who recalls and the right rays, the reward term for water too. Training only: the net that comes out plays as any other")
@@ -830,6 +831,7 @@ def main() -> None:
         dash_clock=args.dash_clock,
         map_truth=args.map_truth,
         disc_way=args.disc_way,
+        body_route=args.body_route,
         true_critic=args.true_critic,
         shield_input=args.shield_input,
         push_input=args.push_input,
@@ -924,6 +926,11 @@ def main() -> None:
     if args.disc_way and not args.true_inputs:
         raise SystemExit("--disc-way needs --true-inputs")
     arch["way"] = args.disc_way
+    if args.init and bool(arch.get("route")) != args.body_route:
+        raise SystemExit("--body-route: the --init net was trained the other way (python -m allen_bot.widen OUT.pt IN.pt route)")
+    if args.body_route and not args.true_inputs:
+        raise SystemExit("--body-route needs --true-inputs")
+    arch["route"] = args.body_route
     if args.map_truth and not args.true_inputs:
         raise SystemExit("--map-truth needs --true-inputs")
     arch["map"] = args.map_truth

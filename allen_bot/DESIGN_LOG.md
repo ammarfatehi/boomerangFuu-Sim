@@ -5687,6 +5687,32 @@ One training beside two unmarked ones: 1.24 and 1.06 -> .79 and .84 s.
 
 **Lesson:** half the cores idle and everything slow at once: look at which cores the work is on before looking at the code.
 
+## D272 (2026-12-31): The enemy arrow and the navigator never lead into a corner
+
+Allen: "yes close the gap to 0%" (IDEAS row 180), after D270 had shown that who follows the arrow to the enemy to the letter sticks for good on 4 to 6% of the ways.
+
+**What it does.** Every step is as wide as his body and starts where he really stands, as the way to his own disc has it since D270 (`ways.py`).
+- The arrow (`bodyroute.py`): the same five numbers, to the enemy, or to the area that stays in sudden death. Can he walk straight to the enemy, it is the straight line. Through a pot only if that is 4 shorter than around; the fifth number says when to slash.
+- The navigator (`routes.py` with `body=True`, `goals.py`): its tables only hold steps his body can take; the next point is chosen from where he stands, not from the middle of his cell; close to his disc or the enemy it points straight at them only if nothing is between; a dash over water only from where it holds; a pot counts by the length walked through it, in the tables and in play, so what is left always shrinks.
+- One switch for both, `--body-route`, one mark in the net (`body_route`), `widen.py OUT IN route`. Without it nothing changes: the navigator says the same to the last bit, and so does the arrow. Exception, also for `--disc-way`: who stands within .2 of the water no longer walks nearer to it (2 of 10,240 random moments).
+
+**Followed to the letter, how often stuck for good** (from random places; 600 a map for the arrow; for the navigator 300 before and 600 now; pots stand until the number says slash; dashes 5.4 to 6.3 long, up to 11 degrees off):
+
+| | Rooms | Maze | Enclosed | Square | Temple | Pinball | Crate Yard | Marketplace |
+|---|---|---|---|---|---|---|---|---|
+| arrow before | 4.7% | 5.8% | .8% | .8% | 0 | .2% | .2% | 0 |
+| arrow now, also in sudden death | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| navigator before | .3% | .7% | .3% | 0 | 0 | 0 | .7% | 0 |
+| navigator now | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+0 of 600 still allows up to .5% a map (95%). In the real simulator with the match bot's own code, on Rooms, Maze and Enclosed: arrow, navigator to the enemy and navigator to a key spot each got there in 81 of 81 rounds, none fell.
+
+**Also seen.** The old arrow says nothing at all (0, 0) within about 3 of the enemy, a wall between them or not; the new one points on. So a net that gets it plays differently from the start, and has to learn with it.
+
+**What it costs.** For 512 players (processor time, on moments far apart): the arrow 14 ms more per decision, the navigator 57 instead of 23. In a match .5 ms and about 2 ms more per decision (numpy, PC busy): a bot with a router is then at 5.6 on Maze and 9.4 on Pinball, where it was at 7.1 already; the limit we set ourselves is 5. A quick look at a picture before each line was tried: the same answers, no faster, taken out.
+
+**Not shown yet:** that a bot wins more with it. Until then it is not among the standard inputs.
+
 ## D273 (2026-12-31): Six open questions, five tests
 **Allen**, shown the list of what this line of work left open: "lets do all of these except 'Bots that rarely dash'. get all fo these questions answered". Everything below was written before a run started. Arms of three seeds: two groups of three differ by 3.6 points or more, or the judge says nothing.
 | # | question | test | mark |

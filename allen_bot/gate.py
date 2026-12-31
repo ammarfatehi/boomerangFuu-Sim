@@ -34,7 +34,7 @@ def _train_side(args):
     from allen_bot.env import AllenVecEnv
     from allen_bot.lstm import Runner
     from allen_bot.movehold import MoveHold
-    from allen_bot.policy import AllenPolicy, ckpt_has_grid, ckpt_has_path, ckpt_has_rec, ckpt_has_menu, ckpt_has_toggle, ckpt_has_kill, ckpt_has_dash, ckpt_has_goals, ckpt_has_fight, ckpt_has_seat, ckpt_has_clock, ckpt_has_shield, ckpt_has_push, ckpt_has_edge, ckpt_has_map, ckpt_has_way, ckpt_has_ready, ckpt_has_true, ckpt_memory
+    from allen_bot.policy import AllenPolicy, ckpt_has_grid, ckpt_has_path, ckpt_has_rec, ckpt_has_menu, ckpt_has_toggle, ckpt_has_kill, ckpt_has_dash, ckpt_has_goals, ckpt_has_fight, ckpt_has_seat, ckpt_has_clock, ckpt_has_shield, ckpt_has_push, ckpt_has_edge, ckpt_has_map, ckpt_has_way, ckpt_has_route, ckpt_has_ready, ckpt_has_true, ckpt_memory
     from allen_bot.snapshot import SnapshotPool, pool_member
 
     g, p = ckpt_has_grid(ck), ckpt_has_path(ck)
@@ -42,7 +42,7 @@ def _train_side(args):
     env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2,
                       oob_feats=True, grid_feats=g, path_feats=p, seat_swap=0.0, seat_flip=float(side),
                       sd_curriculum=(1.0, float(os.environ["ALLEN_SD"]), float(os.environ["ALLEN_SD"])) if os.environ.get("ALLEN_SD") else None,
-                      memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd), menu=ckpt_has_menu(sd), true_inputs=ckpt_has_true(sd), ready_inputs=ckpt_has_ready(sd), kill_input=ckpt_has_kill(sd), fight_inputs=ckpt_has_fight(sd), seat_input=ckpt_has_seat(sd), dash_clock=ckpt_has_clock(sd), shield_input=ckpt_has_shield(sd), push_input=ckpt_has_push(sd), edge_input=ckpt_has_edge(sd), map_truth=ckpt_has_map(sd), disc_way=ckpt_has_way(sd), dash_ahead=ckpt_has_dash(sd), goals=ckpt_has_goals(sd))
+                      memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd), menu=ckpt_has_menu(sd), true_inputs=ckpt_has_true(sd), ready_inputs=ckpt_has_ready(sd), kill_input=ckpt_has_kill(sd), fight_inputs=ckpt_has_fight(sd), seat_input=ckpt_has_seat(sd), dash_clock=ckpt_has_clock(sd), shield_input=ckpt_has_shield(sd), push_input=ckpt_has_push(sd), edge_input=ckpt_has_edge(sd), map_truth=ckpt_has_map(sd), disc_way=ckpt_has_way(sd), body_route=ckpt_has_route(sd), dash_ahead=ckpt_has_dash(sd), goals=ckpt_has_goals(sd))
     env.shaping_scale = 0.0
     pa = AllenPolicy.from_checkpoint(ck, obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim, device="cpu")
     pa.eval()

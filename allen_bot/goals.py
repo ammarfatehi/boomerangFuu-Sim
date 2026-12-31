@@ -35,18 +35,19 @@ ENEMY_FREE, REACH, LOOK = 5.0, 10.0, 3.0  # no pay for closing in on the enemy i
 _tables: dict = {}
 
 
-def table(mi: dict) -> Routes:
+def table(mi: dict, body: bool = False) -> Routes:
     k = mi.get("arena_id")
     if k is None:
-        return Routes(mi)
-    if k not in _tables:
-        _tables[k] = Routes(mi)
-    return _tables[k]
+        return Routes(mi, body=body)
+    if (k, body) not in _tables:
+        _tables[k, body] = Routes(mi, body=body)
+    return _tables[k, body]
 
 
 class Goals:
-    def __init__(self, arena_infos: list[dict], M: int):
-        self.t = [table(mi) for mi in arena_infos]
+    def __init__(self, arena_infos: list[dict], M: int, body: bool = False):
+        """body: D272, every step he is led is one his body can take from where he stands (routes.py)"""
+        self.body, self.t = body, [table(mi, body) for mi in arena_infos]
         self.box = [np.array([mi["bounds"][k] for k in ("min_x", "min_y", "max_x", "max_y")], np.float32) for mi in arena_infos]
         self.M, self.gates, self.new = M, Gates(M), np.ones(M, bool)
         self.goal, self.held, self.seen = np.full(M, -1), np.zeros(M, np.int64), np.full(M, -1)  # seen: the place the net was shown when it chose its move
@@ -80,13 +81,19 @@ class Goals:
         disc = me + r[np.arange(M), k]; mine = (far.min(1) < 90) & (feat[:, 6] < 0.5)
         ok, dist, nxt = np.zeros((M, N_GOALS), bool), np.zeros((M, N_GOALS), np.float32), np.zeros((M, N_GOALS, 2), np.float32); at_ = np.zeros((M, N_GOALS, 2), np.float32)
         self.jump[:], self.lever[:], self.crate[:] = False, -1, False
+        if self.body:
+            from allen_bot.ways import PICKUP, REACH as MEET, Ways
+            live = Ways.no_pots(walls); me = me.astype(np.float32)  # pots are to be slashed: the flag says when
         for a in np.unique(ai):
-            t = self.t[a]; m = np.nonzero(ai == a)[0]; c = self.gates.update(t, m, mw, sw, self.new); i = t.cell(c, me[m]); f = t.cell(c, foe[m]); j = np.arange(len(m))
+            t = self.t[a]; m = np.nonzero(ai == a)[0]; c = self.gates.update(t, m, mw, sw, self.new); (i, lines) = t.stand(c, live, m, me[m]) if self.body else (t.cell(c, me[m]), None); f = t.cell(c, foe[m]); j = np.arange(len(m))
             own, his, see = t.D[c, i], t.D[c, f], t.S[c, f]
             fc = np.linalg.norm(t.cells[None] - foe[m][:, None], axis=-1); near = own < REACH; calm = there[m] & ~sudden[m]
             to = np.full((len(m), N_GOALS), t.mid); o = np.zeros((len(m), N_GOALS), bool)
             to[:, ENEMY], o[:, ENEMY] = f, there[m]
             to[:, DISC], o[:, DISC] = t.cell(c, disc[m]), mine[m]
+            if self.body:
+                for g, q_ in ((ENEMY, foe[m]), (DISC, disc[m])):
+                    k = np.nonzero(o[:, g])[0]; to[k, g] = t.meet(c[k], i[k], live, m[k], q_[k].astype(np.float32), MEET)
             e, s_ = foe[m] - me[m], t.cells[None] - me[m][:, None]  # how far behind him and how far to the side (left +) a cell is
             behind, left = -(s_ * e[:, None]).sum(-1), e[:, None, 0] * s_[..., 1] - e[:, None, 1] * s_[..., 0]
             wide = np.abs(left) > 0.577 * behind; gone = [own > np.where(self.goal[m] == g, 0.7, 2.0)[:, None] for g in range(AWAY, AWAY_R + 1)]  # chosen, it stays until he is there: in a corner it would come and go. Straight back is 30 degrees to either side, the angled ones reach from there to 90
@@ -105,18 +112,23 @@ class Goals:
                 to[:, SPOT + k], o[:, SPOT + k] = s, ~sudden[m]
             d = own[j[:, None], to]; o &= np.isfinite(d); o[:, CENTER] = True  # so there is always one
             at_[m] = t.cells[to]; at_[m, ENEMY], at_[m, DISC] = foe[m], disc[m]
-            p = t.cells[t.way[c[:, None], i[:, None], to]].copy(); kind = t.kind[c[:, None], i[:, None], to]
+            if self.body: p, kind, d = t.first(c, i, live, m, me[m], to, o, lines)
+            else: p = t.cells[t.way[c[:, None], i[:, None], to]].copy(); kind = t.kind[c[:, None], i[:, None], to]
             self.jump[m] = (kind == JUMP) & o; here = np.full(len(m), -1)
             for s in range(len(t.levers)):
                 here = np.where(t.hits[s, i], s, here)
             lv = np.where(kind == AT_LEVER, t.lever[c, i][:, None], -1); lv[:, LEVER] = np.where(here >= 0, here, lv[:, LEVER]); lv = np.where(o, lv, -1); self.lever[m] = lv
             for s, (q_, _) in enumerate(t.levers):
                 p[lv == s] = q_
+            if self.body:  # and only if he can walk straight there
+                q_ = np.stack([foe[m], disc[m]], 1).astype(np.float32); k, g = np.nonzero(o[:, :2] & (kind[:, :2] == 0) & (np.linalg.norm(q_ - me[m][:, None], axis=-1) < LOOK + 1)); straight = np.zeros((len(m), 2), bool); straight[k, g] = t._clear(live, m[k], me[m[k]], q_[k, g], PICKUP)
             for g, q_ in ((ENEMY, foe[m]), (DISC, disc[m])):  # the last bit goes to the thing itself, not to the middle of its cell
-                u = (d[:, g] < LOOK) & (kind[:, g] == 0); p[u, g] = q_[u]
+                u = straight[:, g] if self.body else (d[:, g] < LOOK) & (kind[:, g] == 0)
+                p[u, g] = q_[u]
             if t.crates:
                 for g in range(N_GOALS):
                     self.crate[m, g] = o[:, g] & ~self.jump[m, g] & t.crate_ahead(me[m], p[:, g], pb[m])
+                if self.body: k, g = np.nonzero(o & ~self.jump[m] & ~self.crate[m]); self.crate[m[k], g] = t.crate_touched(me[m[k]], p[k, g], pb[m[k]], walls, live, m[k])
             ok[m], dist[m], nxt[m] = o, np.where(np.isfinite(d), d, 40.0), p
         self.new[:] = False
         self.me, self.next, self.ok, self.dist = me.astype(np.float32), nxt, ok, dist

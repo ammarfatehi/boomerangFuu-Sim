@@ -127,7 +127,7 @@ def _gelu_exact(x: np.ndarray) -> np.ndarray:
 
 # Every part and switch a net file can have (actor_enc.NAME) that this file handles. A new one goes here once it is built in below (test_net_switches.py).
 KNOWN = set("""self_enc opp_enc disc_enc grid_enc trunk res attn core head router seer move_hold obs_mask press_min trunk_norm throw_toggle menu rel lock aim_lock keep no_slash
-two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input push_input edge_input disc_way map_truth style_gate walk_hold""".split())
+two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input push_input edge_input disc_way body_route map_truth style_gate walk_hold""".split())
 
 
 class AllenBotV2:
@@ -274,7 +274,7 @@ class AllenBotV2:
                     self._zone_cache[key] = self._zonenav
         if self.goals_on:
             from allen_bot.goals import Goals
-            self._goals = Goals([map_info], 1)
+            self._goals = Goals([map_info], 1, body="actor_enc.body_route" in self.w)
         self._free = np.array([bool(map_info.get("allow_oob"))])
         self._live = None
         if self.fe.fix is not None:
@@ -283,6 +283,13 @@ class AllenBotV2:
             self._live = self._live_cache.get(key) or LiveMap([map_info], 1)
             if key is not None:
                 self._live_cache[key] = self._live
+        if "actor_enc.body_route" in self.w and self._zonenav is not None:  # D272: worked out now, not in the first decision
+            from allen_bot.ways import Ways
+            if getattr(self._zonenav, "ways", None) is None:
+                self._zonenav.ways = Ways(self._zonenav, self._live)
+            for bits in {self._zonenav._state(0, None, None)[1], 0}:
+                self._zonenav.ways._full(self._zonenav.ways._edges(0, self._zonenav._state(0, None, None)[0], bits)[0])
+            Ways.no_pots(self._live)
         self._truth = None
         if "actor_enc.map_truth" in self.w:  # D243
             from allen_bot.maptruth import MapTruth
@@ -554,6 +561,9 @@ class AllenBotV2:
                 r1 = np.nan_to_num(raw)[None]
                 if self.path_w == 5:  # D61: zone in sudden death, else nearest enemy; gates/crates/switches aware
                     pf = self._zonenav.biased_feats(np.zeros(1, np.int64), r1, pb=pb, mw=mw)[0][0]
+                    if "actor_enc.body_route" in self.w:
+                        from allen_bot.bodyroute import put_route
+                        pf = put_route(np.array(pf)[None], r1, self._zonenav, np.zeros(1, np.int64), walls, np.zeros(1, np.int64), pb, mw)[0]
                 else:
                     pf = self._zonenav.feats(np.zeros(1, np.int64), r1)[0][0][:4]
             feat = np.concatenate([feat, pf])

@@ -8,11 +8,11 @@ from allen_bot.recall import DASH_W, GOAL_W, REC_W, split_rec
 from allen_bot.test_menu import _env
 
 
-@pytest.fixture(scope="module")
-def env():
+@pytest.fixture(scope="module", params=[False, True], ids=["", "body"])  # body: D272, steps as wide as he is
+def env(request):
     import os
     os.environ["ALLEN_ARENAS"] = "rooms,maze,enclosed,square,temple,pinball"
-    return _env(24, 3, true_inputs=True, goals=True)
+    return _env(24, 3, true_inputs=True, goals=True, body_route=request.param)
 
 
 def _walk(env, choice, T=400, head=None):
@@ -70,7 +70,7 @@ def test_away_is_behind_him_left_or_right(env):
     for t in range(120):
         gl = env.goals; f = env._feat_obs; ai = env.get_arena_indices(); foe = f[:, G.O:G.O + 2] * env.arena_wh[ai]
         for n, k in enumerate((G.AWAY, G.AWAY_L, G.AWAY_R)):
-            m = gl.ok[:, k] & (gl.seen != k); seen[n] += m.sum(); assert (gl.dist[m, k] > 2).all() and (gl.dist[m, k] < 7.5).all()
+            m = gl.ok[:, k] & (gl.seen != k); seen[n] += m.sum(); near = 1 if gl.body else 0; assert (gl.dist[m, k] > 2 - near).all() and (gl.dist[m, k] < 7.5 + near).all()  # body: from where he stands, not from the middle of his cell
         a = np.zeros((env.N, 4), np.int64); a[:, 0] = np.random.default_rng(t).integers(0, 16, env.N); a[:, 1] = G.CENTER; env.step(a)
     print("there is one, of 2880:", seen); assert (seen > 500).all()
 
