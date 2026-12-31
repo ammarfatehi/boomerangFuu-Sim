@@ -46,6 +46,11 @@ class Fast:
         c = np.ascontiguousarray
         return core().allen_flights(self.core, c(rows, np.int64), c(mid), c(u), c(lo), c(hi), c(border)).reshape(2, len(rows), -1, 2)
 
+    def reach(self, rows, p, u, steps):
+        """dashahead.reach"""
+        c = np.ascontiguousarray
+        return core().allen_reach(self.core, c(rows, np.int64), c(p), c(u), steps)
+
     def edge(self, walls):
         if self._edge is None and self.falls:
             from allen_bot import dashahead as D

@@ -6261,6 +6261,20 @@ If 1 or 3 fails, no training is spent on it.
 - The test switch is taken out of `goals.py` again. The 13 places stay.
 **The walkers play as well with the standard inputs and the corrected navigator as without** (which they never trained with): 96 rounds against each of PC_s55, SK_118, GA_far, RW_46: NT_7 57.8 (60.7 before), NT_8 72.7 (68.5), NL_7 62.0 (65.9), NL_8 50.3 (46.1): 60.7 against 60.3 on average.
 
+### D285, the first fits learned nothing (2026-12-31, 12:40)
+34,478 moments of NT_7, NT_8, NL_7, NL_8 at 6M and NT_7, NT_8 at 4M against 64 enemies: as many as `own_1` had, from 13 times as many enemies. Test: 6,139 moments of NT_9 and NL_9 at 3 and 6M against the eight others.
+| router | rating over the bot's own choice, test |
+|---|---|
+| always the enemy | -.012 +- .014 |
+| `own_1` | +.003 +- .007 |
+| the new one, 21,445 moments, from chance | -.005 +- .009 |
+| the new one, 6 ways to begin (from chance; from the trained eyes of NT_7 or NL_8; three learning rates) | -.006 to +.005 |
+- **On enemies kept out of the lessons** none of the six explains anything (-.10% to +.05% of the error). Simpler ones do not either (`r`: how well the prediction goes with the rating): which place it is, way, distance, what he and the enemy are doing, a small net: held-out +.024 to +.030 +- .010, on the test -.009 to +.009 +- .010. `own_1` -.001 and -.011, the odds the bot itself gives -.003 and -.003.
+- **The recordings are sound:** the same inputs do foretell how well a moment goes as a whole (r .42 on held-out enemies, .36 on the test, -.01 with the moments shuffled).
+- **And yet the place matters in a copy:** in the 1,054 moments with four sets of dice (above) 27% of a rating is real, the place picked by one set of dice wins +.073 +- .011 over the average place.
+- **Why both can be true (to be checked now):** the league's nets always play their likeliest move, so in every copy the enemy answers the same way. "This place is better" may then mostly mean "it happens to fit his exact next move", which nobody outside can know.
+**The check, written before its numbers:** the same moments, every place under four sets of dice, once with enemies as they are and once with enemies that draw from their odds inside the copies (`vary.py`). If what holds against both is less than a third of the 27%, that is the reason, and more recordings of this kind will not teach a router: mark 1 counts as failed with the 34,000 moments, no real rounds, no training. If half or more is left, it can be known and the fault is in the learning: then more moments and another way to learn.
+
 ## Speed 21 (2026-12-31): "training = real match" before a run is played once for a kind of net, not for every net (Allen: "sure drop")
 **What took the time:** before every run its start net plays 400 rounds in the training env and 400 as in the real match, and the finished net plays the same check again after the run. In `G1_MFCO_1` the one before the run held a check's place for 7 minutes (before Speed 20). On the PC it has not stopped a run in 96 tries. This drops a check, so it was Allen's to decide.
 1. **Not played again when it passed with this code and another net of the same kind** (`preflight.kind_key`): the same parts and sizes and the same marks (inputs, rules). A net with another input or part runs through other code, so it plays the check once. New code starts from nothing; a failure is no pass for anybody.
@@ -6291,6 +6305,15 @@ Allen: "If the bot devolves into a different form of playstyle, but it ends up p
 **For the close calls, before their rounds:** the four new seeds alone count, same 5 points.
 **Close calls, result (seeds 51 to 54):** RFFO3 60.9 (92 52 39) against RE_many 55.2 and ST_far 52.8: 5.7 above, in as RMFO; ST_far, RE_many, ST_pat, SA_117 out. DMCW3 64.9 against WT_near 60.8: 4.1, not enough, WT_near stays.
 **The empty box recall few far open (D281):** RFFO4 on these seeds: 68% against PC_s55, 21 dashes, 37% close, 52.8 over the three. It fits, in as RFFO.
+
+## Speed 22 (2026-12-31): the arrow that never leads into a corner, and the navigator, in compiled code (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
+**What took the time:** `--body-route` (D272) is a standard input since today, and router nets have the navigator with steps as wide as his body as well. Both ran in numpy: with them a game step of 256 players took 2 and 4 times as long as without.
+Most of it was one question asked thousands of times, "can his body walk there in a straight line", five or 25 lines at once although the first is free nearly always, and a new search over the whole map for every quarter of a unit the enemy moves.
+1. **`sim_core/src/allen_ways.rs`**: `Ways.clear`, `_disc` with `_goal`, `_next`; `Routes.stand`, `meet`, `first`, `sides` (cover, clear shot, the three ways away from him); `dashahead.reach`. Lines are looked at one after the other, the best first, until one is free.
+2. **A search is kept per cell, not per place** (the way to a place is the least of the ways to the 3 or 4 cells from which he reaches it), as numbers of straight and slanted steps, so that no sum depends on the order. The distance tables lie in memory with the goal first: the 25 cells around him are next to each other.
+3. The tables of the navigator (`Routes`, body=True) are made with it too: a worker of a router training was busy with them for 30 to 40 s at its start, now 6.
+**The same results:** the numpy code stays as it was and is what Rust has to say, to the bit (`test_fastways.py`: all 6 maps and crate_yard, gates in their places and on the way between them, pots whole and broken, places in the water and off the map, the area that stays). `ALLEN_FAST_WAYS=0` runs numpy.
+The match bot uses it wherever it uses our compiled inputs; a bot with an older build runs numpy, with the same numbers.
 
 ## D286 (2026-12-31): One auto router, one navigator, one input for every bot
 Allen: "Why are we using the simpler router? [...] we should make sure that this is centralized somewhere, so I don't have multiple copies of this everywhere. [...] Just use the good one." / "the bot should just get like the output of the navigator. [...] that should be very standard in our unified info layer. The navigator is an independent piece that should just get the output of the auto router. And we're just changing the auto router."

@@ -5,10 +5,13 @@ Here two cells are neighbours only if a body gets from one to the other, and the
 shorter by its own length, and he cannot get stuck or go in circles.
 D272: `route` is the same for the arrow to the enemy and to the area that stays (bodyroute.py), and the navigator's tables stand on these steps too (routes.py, body=True).
 
-Same cells as nav.py (1 unit, not over water). Gates stand where they are now, pots that are whole are walls. If that leaves no way: through the switch that opens one; then through pots."""
+Same cells as nav.py (1 unit, not over water). Gates stand where they are now, pots that are whole are walls. If that leaves no way: through the switch that opens one; then through pots.
+
+Speed 22: for a LiveMap that is asked in Rust, `clear`, `_disc` and `_next` run there too (allen_ways.rs). The numpy code here is what they have to say (test_fastways.py); ALLEN_FAST_WAYS=0 runs it."""
 from __future__ import annotations
 
 import heapq
+import os
 from collections import OrderedDict
 from types import SimpleNamespace
 
@@ -27,6 +30,8 @@ SWITCH_REACH, INF = 1.4, np.float32(np.inf)
 POT, AHEAD = 4.0, 1.3  # `route`: a way through pots has to be this much shorter than the one around; so close in front of him there is something to slash
 GRAIN = 4  # places of discs are rounded to 1 / GRAIN: off by .177 at most
 REACH = PICKUP - 0.177
+TOLD = 4096  # states of the maps that Rust keeps
+F32, I64 = np.float32, np.int64
 
 
 def _near(x: np.ndarray, y: np.ndarray, s: dict) -> np.ndarray:
@@ -78,6 +83,7 @@ class Ways:
         self.nav, self.floors, self.infos = nav, walls.floors, walls.infos
         self.base, self.gate, self.cfgs, self.goals, self.fields, self.states, self.pics, self.bare = {}, OrderedDict(), OrderedDict(), OrderedDict(), OrderedDict(), OrderedDict(), OrderedDict(), None
         self.org, self.shape = np.asarray(nav.org, np.float32), np.asarray(nav.shape, np.int64)
+        self.core, self.told = None, {}  # the same in Rust, once it is asked for; what it was told
         self.dots = ((self.shape + 2) / FINE).astype(np.int64)
         self.has = np.array([f is not None for f in self.floors])
         self.wet = np.zeros((len(self.floors), 1 + SHORE, *self.dots.max(0)), bool)
@@ -90,6 +96,55 @@ class Ways:
         if len(d) > n:
             d.popitem(last=False)
         return v
+
+    # ---- the same in Rust ---------------------------------------------------------------------------------------
+    def rust(self, walls):
+        """AllenWays for a LiveMap that is asked in Rust itself, else None: numpy"""
+        if walls.fast is None or os.environ.get("ALLEN_FAST_WAYS") == "0":
+            return None
+        if self.core is None:
+            make = getattr(core(), "AllenWays", None)
+            org, shape, dots = ([tuple(x) for x in y[:len(self.has)].tolist()] for y in (self.org, self.shape, self.dots))  # a ZoneNav may have more maps than there are floors
+            self.core = make is not None and CELL == 1 and SHORE == 2 and make(org, shape, dots, self.has.tolist(), self.wet, [np.ascontiguousarray(x) for x in self.nav.cell_xy[:len(org)]], LINE.tolist(), (FINE, BODY, REACH, float(GRAIN)))
+        return self.core or None
+
+    def _pic(self, k, p: np.ndarray) -> int:
+        if k not in self.told:
+            self.told[k] = self.core.pic(np.ascontiguousarray(p))
+        return self.told[k]
+
+    def _cfg(self, a: int, gates: tuple, bits: int) -> int:
+        """The number Rust has for this map with its gates and pots like this"""
+        k = self.told.get((a, gates, bits))
+        if k is None:
+            _, _, _, still, pots = self._map(a)
+            pics = [self._pic(("map", a), still)] + [self._pic(("pot", a, i), p) for i, p in enumerate(pots) if p is not None and bits >> i & 1] + [self._pic(("gate", a, g, c), self._gate_dots(a, g, c)) for g, c in enumerate(gates)]
+            k = self.told[a, gates, bits] = self.core.cfg(a, self._edges(a, gates, bits)[1], pics)
+        return k
+
+    def _ids(self, ai, pb, mw) -> tuple:
+        """The numbers Rust has for these rows as they stand, and with every pot broken (-2: none stands)"""
+        if len(self.told) > TOLD:
+            self.core.forget()
+            self.told.clear()
+        pb, mw = np.ascontiguousarray(pb, F32), np.ascontiguousarray(mw, F32)
+        full, bare = self.core.ids(np.ascontiguousarray(ai, I64), pb, mw)
+        for m in np.nonzero(full < 0)[0].tolist():
+            a = int(ai[m])
+            gates, bits = self._now(a, pb[m], mw[m])
+            full[m], bare[m] = self._cfg(a, gates, bits), self._cfg(a, gates, 0) if bits else -2
+            self.core.tell(a, pb[m], mw[m], int(full[m]), int(bare[m]))
+        return full, bare
+
+    def _way(self, walls, rows, ids, me, q) -> tuple:
+        """_disc and _next in Rust -> direction, length, near"""
+        at, area = np.zeros((len(ids), 2), F32), np.full((len(ids), 4), -1, I64)
+        for m, x in enumerate(q):
+            if isinstance(x, tuple):
+                area[m] = x
+            else:
+                at[m] = x
+        return self.core.way(walls.fast.core, ids, np.ascontiguousarray(rows, I64), np.ascontiguousarray(me, F32), at, area)
 
     # ---- can he walk there in a straight line -------------------------------------------------------------------
     def _places(self, a: int) -> np.ndarray:
@@ -115,7 +170,10 @@ class Ways:
 
     def clear(self, ai, walls, rows, p, u, far) -> np.ndarray:
         """(K,) can a body walk from p (K, 2) the length far (K,) in direction u (K, 2)? walls: LiveMap, rows (K,) of it, on maps ai (K,)."""
-        p, u, far = p.astype(np.float32), u.astype(np.float32), far.astype(np.float32)
+        p, u, far = np.ascontiguousarray(p, F32), np.ascontiguousarray(u, F32), np.ascontiguousarray(far, F32)
+        fast = self.rust(walls)
+        if fast is not None:
+            return fast.clear(walls.fast.core, np.ascontiguousarray(ai, I64), np.ascontiguousarray(rows, I64), p, u, far)
         free = far <= 0
         i = np.nonzero(~free)[0]
         if i.size == 0:
@@ -201,13 +259,17 @@ class Ways:
                 if p is not None and bits >> k & 1:
                     full |= p
             for g, c in enumerate(gates):
-                p = self.gate.get((a, g, c, "dots"))
-                if p is None:
-                    x = self._places(a)
-                    p = self._keep(self.gate, (a, g, c, "dots"), _near(x[..., 0], x[..., 1], self._moved(a, g, c)), 1024)
-                full |= p
+                full |= self._gate_dots(a, g, c)
             self._keep(self.pics, key, full, 128)
         return full
+
+    def _gate_dots(self, a: int, g: int, c: tuple) -> np.ndarray:
+        """(x, y): where the middle of his body can't be for gate g when it stands at c"""
+        p = self.gate.get((a, g, c, "dots"))
+        if p is None:
+            x = self._places(a)
+            p = self._keep(self.gate, (a, g, c, "dots"), _near(x[..., 0], x[..., 1], self._moved(a, g, c)), 1024)
+        return p
 
     def _moved(self, a: int, g: int, c: tuple) -> dict:
         return dict(self.nav.gates[a][g]["shape"], cx=c[0], cy=c[1])
@@ -307,13 +369,17 @@ class Ways:
     def route(self, ai, me, q, pb, mw, walls, rows) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """D272: as `to` (q: places or tuples of cells), but through a pot where that is clearly shorter -> direction, length, is there something to slash right in front of him: a switch he needs or a pot"""
         slash = np.zeros(len(ai), bool)
-        u, far = self.to(ai, me, q, pb, mw, walls, rows, slash)
-        some = np.array([m for m, a in enumerate(ai.tolist()) if self.nav.crates[a] and self._now(a, pb[m], mw[m])[1]], np.int64)
+        b = self.no_pots(walls)
+        ids = self._ids(ai, pb, mw) if self.rust(walls) is not None and self.rust(b) is not None else None
+        u, far = self.to(ai, me, q, pb, mw, walls, rows, slash, ids)
+        some = np.nonzero(ids[1] >= 0)[0] if ids else np.array([m for m, a in enumerate(ai.tolist()) if self.nav.crates[a] and self._now(a, pb[m], mw[m])[1]], np.int64)
         if some.size == 0:
             return u, far, slash
-        b = self.no_pots(walls)
-        F, near = zip(*(self._disc(*self._edges(int(ai[m]), self._now(int(ai[m]), pb[m], mw[m])[0], 0), q[m]) for m in some))
-        u2, far2 = self._next(b, rows[some], ai[some], me[some], F)
+        if ids:
+            u2, far2, near = self._way(b, rows[some], ids[1][some], me[some], [q[m] for m in some.tolist()])
+        else:
+            F, near = zip(*(self._disc(*self._edges(int(ai[m]), self._now(int(ai[m]), pb[m], mw[m])[0], 0), q[m]) for m in some))
+            u2, far2 = self._next(b, rows[some], ai[some], me[some], F)
         k = np.isfinite(far2) & (np.array(near) < 0) & (far2 + POT < far[some])
         u[some[k]], far[some[k]], slash[some[k]] = u2[k], far2[k], False
         k = some[np.isfinite(far[some]) & ~slash[some]]
@@ -332,23 +398,27 @@ class Ways:
         """The same rows of the same maps with every pot broken"""
         b = getattr(walls, "bare", None)
         if b is None:
-            from allen_bot import fastpath
             from allen_bot.livemap import LiveMap
             b = walls.bare = LiveMap(walls.infos, walls.M)
-            if walls.fast is not None and b.fast is None:
-                fastpath.attach(b)
+        if walls.fast is not None and b.fast is None:  # also when the match bot attached Rust only after this one was made
+            from allen_bot import fastpath
+            fastpath.attach(b)
         return b.sync(np.maximum(walls.ai, 0), walls.mw, np.ones((b.M, b.n_pr), np.float32))
 
-    def to(self, ai, me, q, pb, mw, walls, rows, slash=None) -> tuple[np.ndarray, np.ndarray]:
+    def to(self, ai, me, q, pb, mw, walls, rows, slash=None, ids=None) -> tuple[np.ndarray, np.ndarray]:
         """The way from me (K, 2) to a disc at q (K, 2) on maps ai (K,), gates mw and broken pots pb as they are now; walls: LiveMap, of which these are rows
-        -> direction (K, 2), length (K,): inf = no way. slash (K,): set where he stands at the switch he needs"""
-        st, F, near = [], [], np.zeros(len(ai), np.int64)
-        for m, a in enumerate(ai.tolist()):
-            s = self._now(a, pb[m], mw[m])
-            st.append(s)
-            f, near[m] = self._disc(*self._edges(a, *s), q[m])
-            F.append(f)
-        u, far = self._next(walls, rows, ai, me, F)
+        -> direction (K, 2), length (K,): inf = no way. slash (K,): set where he stands at the switch he needs. ids: from _ids, if they are there already"""
+        if self.rust(walls) is not None:
+            u, far, near = self._way(walls, rows, (ids or self._ids(ai, pb, mw))[0], me, q)
+            st = {m: self._now(int(ai[m]), pb[m], mw[m]) for m in np.nonzero(~np.isfinite(far))[0].tolist()}
+        else:
+            st, F, near = [], [], np.zeros(len(ai), np.int64)
+            for m, a in enumerate(ai.tolist()):
+                s = self._now(a, pb[m], mw[m])
+                st.append(s)
+                f, near[m] = self._disc(*self._edges(a, *s), q[m])
+                F.append(f)
+            u, far = self._next(walls, rows, ai, me, F)
         left = [m for m in np.nonzero(~np.isfinite(far))[0] if self.nav.switches[ai[m]]]
         if left:
             left = np.array(left)

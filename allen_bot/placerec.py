@@ -5,6 +5,7 @@ training says what that was worth. Only a few places are tried a moment (`TRY`):
   python -m allen_bot.placerec ready OUT_DIR NET.pt..                      the nets with the standard inputs (standard.py), so that the router learns to read them
   python -m allen_bot.placerec go DIR PROCS MINUTES [SET ...]              DIR/plan.json -> DIR/SET/*.npz; goes on where it stopped; ends by itself
   python -m allen_bot.placerec swap OUT.pt NET.pt ROUTER.pt               NET with this router in place of its own: a bot like any other, for quickexam.py
+  python -m allen_bot.placerec rate DIR/SET ROUTER.pt..                    recorded moments with all places tried: how good is where each router goes; the others against the first
   python -m allen_bot.placerec show DIR                                    how many moments there are, by set and net
 plan.json: {"SET": {"nets": [..], "opps": [..], "rounds": 3, "tries": 6}}; tries 0 = all places. The bots of the exams (ammar, chiraag, ian and their copies) are refused."""
 from __future__ import annotations
@@ -133,6 +134,33 @@ def swap(out: str, net: str, router: str) -> None:
     torch.save({k: v for k, v in sd.items() if not k.startswith("actor_enc.router.")} | {"actor_enc.router." + k: v for k, v in r.state_dict().items()}, out)
 
 
+def rate(d: Path, routers: list[str]) -> dict:
+    """What each router's place is worth over the bot's own choice, on the same moments, and the first router against each other one. The error bars count a net against an enemy as one
+    measurement (moments of one match resemble each other). Each router is asked as it would sit in a bot: swap()"""
+    import tempfile
+    import torch
+    from allen_bot.goals import GOALS
+    from allen_bot.policy import AllenPolicy
+    from allen_bot.routerfit import load
+    files = sorted(f for f in d.glob("*_*_*.npz") if not f.name.endswith(".part.npz")); O, _, Q, L = load(files); ok = ~torch.isnan(Q); q = torch.nan_to_num(Q); O = O.float()
+    own = (torch.softmax(L.masked_fill(~ok, -1e9), 1) * q).sum(1).numpy(); net = np.concatenate([np.full(len(np.load(f)["m"]), f.stem.rsplit("_", 2)[0]) for f in files]); foe = np.concatenate([np.array([Path(str(x)).stem for x in z["foes"]])[z["foe"]] for z in map(np.load, files)])
+    cell = np.unique(np.char.add(np.char.add(net, " "), foe), return_inverse=True)[1]; G, out = {}, {}
+
+    def say(name, g, at=None):
+        n = np.bincount(cell); m = np.bincount(cell, g - g.mean()); e = 1.96 * float(np.sqrt((m ** 2).sum() * len(n) / max(len(n) - 1, 1))) / len(g); out[name] = float(g.mean()), e
+        by = "; ".join(f"{k} {g[net == k].mean():+.3f}" for k in np.unique(net)); top = "" if at is None else " | goes to " + ", ".join(f"{GOALS[i]} {x:.0%}" for x, i in sorted(((float((at == i).mean()), i) for i in range(len(GOALS))), reverse=True)[:6])
+        print(f"{name}: {g.mean():+.4f} +- {e:.4f} | {by}{top}", flush=True)
+    print(f"{len(O)} moments, {len(np.unique(cell))} pairs of net and enemy. Rating over the bot's own choice:")
+    say("always the enemy", q[:, 0].numpy() - own)
+    for f in routers:
+        with tempfile.TemporaryDirectory() as t:
+            swap(f"{t}/x.pt", str(np.load(files[0])["net"]), f); r = AllenPolicy.from_checkpoint(f"{t}/x.pt", obs_dim=O.shape[1], actor_only=True).eval().actor_enc.router
+        with torch.no_grad(): at = torch.cat([r.step(o, None)[0].masked_fill(~k, -1e9).argmax(1) for o, k in zip(O.split(1024), ok.split(1024))])
+        G[f] = q.gather(1, at[:, None])[:, 0].numpy() - own; say(Path(f).stem, G[f], at.numpy())
+    for f in routers[1:]: say(f"{Path(routers[0]).stem} against {Path(f).stem}", G[routers[0]] - G[f])
+    return out
+
+
 def show(d: Path) -> None:
     for s in (d / x for x in json.loads((d / "plan.json").read_text())):  # the folder may hold other things too
         c: dict = {}
@@ -146,5 +174,6 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[0] == "ready": ready(Path(a[1]).expanduser(), a[2:])
     elif a[0] == "swap": swap(*(str(Path(x).expanduser()) for x in a[1:4]))
+    elif a[0] == "rate": rate(Path(a[1]).expanduser(), [str(Path(x).expanduser()) for x in a[2:]])
     elif a[0] == "go": go(Path(a[1]).expanduser(), int(a[2]), float(a[3]), a[4:])
     else: show(Path(a[1]).expanduser())
