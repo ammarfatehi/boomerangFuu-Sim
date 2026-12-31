@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One command: train a duel net against a fixed opponent pool, then check it (D84).
-#   bash allen_bot/xs.sh NAME TOTAL_DECISIONS
+# NOT BY HAND: `bfu start PLAN.toml` starts trainings and calls this (TOOLS.md). One training: a duel net against a fixed opponent pool, then its checks (D84).
+#   bash allen_bot/xs.sh NAME TOTAL_DECISIONS          (ARGS_ONLY=1: only says which arguments the training would get)
 # Steps: preflight.py (before and during, D126) -> train_ppo (rollout workers) -> gate.py (training env vs tournament harness must agree)
 #        -> field_eval.py (round win rate vs the real field). Everything lands in runs/xs/NAME/.
 # It waits in the line of the machine (trainq.py: what runs and waits, `python3 allen_bot/trainq.py`; ALLEN_QUEUE=off: not).
@@ -12,6 +12,11 @@
 # Run from the repo root with the venv active. Machine defaults: Mac = 6 workers, 2 epochs (slow GPU step,
 # fast cores); Linux/WSL = 8 workers, 4 epochs (fast GPU step, slower cores, 12 GB WSL cap).
 set -u -o pipefail
+# 2026-12-30: at least 15 launches written by hand went wrong in 13 days (settings forgotten, asleep, the wrong bot, never really started). `bfu start` checks all of that.
+if [ "${BFU_START:-0}" != 1 ] && [ "${ALLEN_BY_HAND:-0}" != 1 ]; then
+  echo "NOT STARTED: trainings are started with \`bfu start PLAN.toml\` on the PC (bfu help start; allen_bot/TOOLS.md). It checks the settings, the charger and the folder, and says when it really trains." >&2
+  echo "  Something it cannot do? Better teach it (bfu.py, bfu_there.py) than go around it. ALLEN_BY_HAND=1 goes on regardless." >&2; exit 4
+fi
 NAME=$1; TOTAL=$2
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 if [ "$(uname)" = "Darwin" ]; then
@@ -22,7 +27,7 @@ fi
 : "${POOL:=$D73 mickbot}" "${POOLW:=--pool-weights 0.001 1}" "${GATE_OPP:=mickbot}"
 export PYTHONPATH="$ROOT" ALLEN_BIAS_DIR=1 ALLEN_RUST_BOTS="${ALLEN_RUST_BOTS:-1}" ALLEN_WORKER_THREADS=1 OMP_NUM_THREADS=2 RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-1}"  # one simulator thread per worker (was 16 on the PC): same rounds, 14% less CPU
 export ALLEN_ARENAS="${ARENAS:-rooms,maze,enclosed,square,temple,pinball}"
-D=runs/xs/$NAME; mkdir -p "$D"
+D=runs/xs/$NAME; [ "${ARGS_ONLY:-0}" = 1 ] && { D=$(mktemp -d); trap 'rm -rf "$D"' EXIT; }; mkdir -p "$D"
 # One line for all sessions (trainq.py): a check waits for the check before it, a training for a free place and free memory. Start all runs at once, they take their turns.
 QUEUE="python3 -I $ROOT/allen_bot/trainq.py"
 turn() {  # train|check [-- the training's arguments: its memory depends on them] -> how many processes it may use, once it is our turn
@@ -59,6 +64,7 @@ if [ "${PUSH:-1}" != 0 ]; then
   [ ${#A[@]} -ge ${#ARGS[@]} ] || { echo "the hazard inputs could not be added, see push.txt" | tee "$D/STOPPED.txt"; exit 4; }
   ARGS=("${A[@]}")
 fi
+[ "${ARGS_ONLY:-0}" = 1 ] && { printf '%s\n' ARGS "${ARGS[@]}"; exit 0; }
 # D126: PREFLIGHT=stop (default) | warn (say it, go on: for a control that is meant to do badly) | off
 : "${PREFLIGHT:=stop}"
 if [ "$PREFLIGHT" != off ]; then

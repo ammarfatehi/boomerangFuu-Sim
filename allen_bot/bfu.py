@@ -1,0 +1,660 @@
+"""bfu: one command for the jobs we do again and again (Allen, 2026-12-30). On this PC, in any folder, for the PC and the laptop alike:
+
+  bfu status                what runs, waits, ended and died on both machines, and the time left
+  bfu start PLAN.toml       starts trainings, and says "started" only when they really train        (bfu help start)
+  bfu wait PLAN             comes back when the plan is done, or as soon as something is wrong
+  bfu judge PLAN            better, worse or can't tell, with the error margin                      (bfu help judge)
+  bfu play NET              Allen plays against this net on the laptop (or --on pc)                 (bfu help play)
+  bfu log "TITLE"           the next free D number of DESIGN_LOG.md, for you alone
+
+Do not write your own script for one of these. Something missing? Add it here (bfu.py: this PC, bfu_there.py: the training machine), so that everybody has it.
+The guide with examples is allen_bot/TOOLS.md."""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import hashlib
+import json
+import math
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+VENV = {"pc": "~/.venvs/bfu", "laptop": "~/src/bfu-train/.venv"}
+MACHINES = ("pc", "laptop")
+NET = re.compile(r"\b(pc|laptop):((?:~|/)[^\s,=]+\.(?:pt|npz))")
+SIX = "rooms,maze,enclosed,square,temple,pinball"
+
+# The settings every one of our launch scripts of December had in common: the main bot's recipe. A plan changes them by name; `bfu start` prints what a run really gets.
+KNOBS = dict(WORKERS=6, ENVS=384, EPOCHS=2, CRITIC_EXTRA=0, MB=1024, ENT=0.003, ARENAS=SIX, ALLEN_MENU_OPEN=0, PREFLIGHT="warn")
+RECIPE = "--pool-by-time --recall-feats --menu --rel-inputs --true-inputs --stick-lock --lstm 128 --lstm-context 240 --foresee 0.05".split()
+SCRATCH = "--shaping-anneal 0.3".split()  # only from nothing: a net that goes on has had it
+X = "~/src/bfu-train"
+PRACTICE = {"mickbot": 2, "juker": 2, f"{X}/runs/xs/ns_s2/final.pt": .5, f"{X}/runs/xs/hot_s1/final.pt": .5, f"{X}/runs/xs/mid_s1/final.pt": .5, f"{X}/ckpt/d73.pt": 2, "aimbot:1.0": 2}  # leagueloop.PRACTICE, RECIPE
+SCORE = dict(vs="ammar,chiraag,ian", rounds=480, seed=9900000, average=3, procs=4)
+
+HELP = {
+    "start": """bfu start PLAN.toml [--check] [--minutes 15]
+
+  name  = "lam"                       # the folder is ~/src/bfu-lam, made for this plan alone
+  where = "laptop"                    # or "pc"
+  why   = "D257, row 156: lambda .85 against .90, from scratch"
+  idea  = 156
+  steps = 20_000_000                  # of the schedule
+  stop_at = 6_000_000                 # may be left out
+  test  = ["--gae-lambda"]            # the settings that may differ between the arms: anything else that differs stops the plan
+
+  [pool]                              # opponent = weight
+  practice = 1                        # the seven practice bots with their usual weights
+  "past:pc:~/src/bfu-res/nets/x/ALW_1.pt" = 2      # pc: or laptop: = where the net is; it is copied if need be
+
+  [all]                               # for every run; without it, the main bot's recipe
+  args = "--lstm 256"                 # arguments of train_ppo
+  drop = ["--foresee"]                # arguments of the recipe that shall not be there
+  # INIT = "pc:~/src/.../start.pt", ENT = 0.01: any setting of xs.sh, in capitals
+
+  [arms.L90]                          # the first arm is the one the others are compared with. Its runs: L90_7, L90_8, L90_9
+  seeds = [7, 8, 9]
+  args = "--gae-lambda 0.90"
+  [arms.L85]
+  seeds = [7, 8, 9]
+  args = "--gae-lambda 0.85"
+
+  [score]                             # may be left out: then the usual exam (ammar, chiraag, ian, 480 rounds, the mean of the last 3 nets). score = false: none
+  vs = "ammar,chiraag,ian"
+
+It checks the machine (reachable, charger, memory), makes the folder with exactly your last commit, copies the nets, shows what differs between the arms, trains every arm for a moment and
+looks whether it trained what was asked, then starts all runs in the line of the machine. The laptop is kept awake, and halts while its charger is out. At the end it plays the exam.
+--check: everything up to the start, and stops there. Put plans into allen_bot/plans/ and commit them: they are the record of a run. The same plan again goes on where it broke off.
+Run it in the background (it can take 15 minutes until a run has its turn). Exit 0: trains. 1: not started, and why. 3: all fine but still waiting in line.""",
+    "wait": """bfu wait PLAN [--minutes 600]      exit 0: done, 1: something is wrong (it says what), 3: the time is over. Start it in the background and do something else.""",
+    "status": """bfu status [--json] [--hours 24]      both machines, trouble first""",
+    "judge": """bfu judge PLAN [--score FILE ...]                         the arms of a plan, the first one is what the others are compared with
+bfu judge --score pc:~/src/bfu-res/out/a.json [--score ...] --arm old=ALW_1 --arm new=ALN_1,ALN_2      any score files of quickexam
+
+Two trainings with the same settings end about 2.3 points apart by luck alone (66 runs of 30 kinds, December), and that is in the margin. So one run against one run cannot show a gap under 6.""",
+    "play": """bfu play NET [--on laptop|pc] [--as NAME] [--character carrot] [--no-open] [--no-pause]
+bfu play --done               the trainings go on at once (else by themselves, 10 minutes after the game was last open)
+
+NET: a run (ALW_1) or a file (pc:~/src/bfu-res/nets/x/ALW_1.pt). Found on either machine, copied, checked, put into the list of bots and tried in real rounds; trainings there are halted
+while the game is open, and Chrome opens.""",
+    "log": """bfu log "TITLE"      takes the next free D number: nobody else gets it (sessions of this PC), and prints the heading for DESIGN_LOG.md""",
+}
+
+
+class Bad(Exception):
+    """Said to the user as it is"""
+
+
+# ------------------------------------------------------------------------------------------------------------ machines
+def on(m: str, script: str, data: bytes | None = None, t: float = 60) -> subprocess.CompletedProcess:
+    """Runs a bash script on a machine. The script goes in over stdin, because wsl.exe expands every $ of a command line; with `data` that is stdin instead, and the script must be plain."""
+    head = ["wsl.exe", "--"] if m == "pc" else ["ssh", "-o", "ConnectTimeout=12", "-o", "BatchMode=yes", "laptop"]
+    try:
+        if data is None:
+            r = subprocess.run([*head, "bash", "-s"], input=script.replace("\r\n", "\n").encode(), capture_output=True, timeout=t)
+        else:
+            assert "$" not in script
+            r = subprocess.run([*head, "bash", "-c", script if m == "pc" else shlex.quote(script)], input=data, capture_output=True, timeout=t)
+    except subprocess.TimeoutExpired:
+        raise Bad(f"{m}: no answer after {t:.0f} s") from None
+    if m == "laptop" and r.returncode == 255:
+        raise Bad("the laptop is asleep or offline: " + r.stderr.decode(errors="replace").strip()[-160:])
+    return r
+
+
+def text(r: subprocess.CompletedProcess) -> str:
+    return r.stdout.replace(b"\0", b"").decode(errors="replace")
+
+
+def there(m: str, *args: str, t: float = 60):
+    """bfu_there.py on a machine, straight from this folder: needs nothing installed there"""
+    first = "from __future__ import annotations\n"
+    code = (HERE / "bfu_there.py").read_text(encoding="utf-8").replace(first, first + f"TRAINQ = {(HERE / 'trainq.py').read_text(encoding='utf-8')!r}\n", 1)
+    r = on(m, f"{VENV[m]}/bin/python -I - {' '.join(map(shlex.quote, args))}", code.encode(), t)
+    try:
+        return json.loads(text(r).strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise Bad(f"{m}: {(text(r) + r.stderr.decode(errors='replace')).strip()[-400:]}") from None
+
+
+def fetch(m: str, path: str) -> bytes:
+    """A file of a machine, checked"""
+    q = path if path.startswith("~") else shlex.quote(path)
+    b = on(m, f"cat {q}", b"", t=300)
+    if b.returncode:
+        raise Bad(f"{m}: {path} is not there")
+    want = text(on(m, f"(sha256sum {q} 2>/dev/null || shasum -a 256 {q}) | cut -c1-64", t=60)).strip()
+    if hashlib.sha256(b.stdout).hexdigest() != want:
+        raise Bad(f"{path} did not arrive whole from {m}")
+    return b.stdout
+
+
+def put(m: str, path: str, data: bytes) -> None:
+    d = path.rsplit("/", 1)[0]
+    r = on(m, f"mkdir -p {d} && cat > {path}.part && mv {path}.part {path}", data, t=300)
+    got = text(on(m, f"(sha256sum {path} 2>/dev/null || shasum -a 256 {path}) | cut -c1-64")).strip()
+    if r.returncode or got != hashlib.sha256(data).hexdigest():
+        raise Bad(f"{path} did not arrive whole on {m}: {r.stderr.decode(errors='replace')[-200:]}")
+
+
+def git(*a: str) -> str:
+    r = subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode:
+        raise Bad(f"git {' '.join(a)}: {r.stderr.strip()[-200:]}")
+    return r.stdout.strip()
+
+
+def bash() -> str:
+    """Git's bash, not the one of WSL that Windows finds first"""
+    for f in (Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe", Path(os.environ.get("EXEPATH", "")) / "bash.exe"):
+        if f.is_file():
+            return str(f)
+    return shutil.which("bash") or "bash"
+
+
+# --------------------------------------------------------------------------------------------------------------- start
+def words(x) -> list[str]:
+    return x.split() if isinstance(x, str) else [str(y) for y in x]
+
+
+def without(args: list[str], drop: list[str]) -> list[str]:
+    out, skip = [], False
+    for x in args:
+        if x.startswith("--"):
+            skip = x in drop
+        if not skip:
+            out.append(x)
+    return out
+
+
+def merged(*parts: list[str]) -> list[str]:
+    """Later arguments replace earlier ones of the same name"""
+    out: list[str] = []
+    for p in parts:
+        out = without(out, [x for x in p if x.startswith("--")]) + p
+    return out
+
+
+def read_plan(f: str | Path) -> dict:
+    f = Path(f)
+    if not f.exists():
+        raise Bad(f"there is no plan {f}. bfu help start shows one")
+    try:
+        d = tomllib.loads(f.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise Bad(f"{f.name}: {e}") from None
+    return plan_of(d)
+
+
+def plan_of(d: dict) -> dict:
+    """A plan file, checked and written out: every run with all its settings"""
+    known = {"name", "where", "why", "idea", "steps", "stop_at", "test", "pool", "all", "arms", "score", "trial"}
+    if odd := set(d) - known:
+        raise Bad(f"a plan has no {', '.join(sorted(odd))}; it has {', '.join(sorted(known))}")
+    if miss := [k for k in ("name", "where", "why", "steps", "pool", "arms") if not d.get(k)]:
+        raise Bad(f"the plan says nothing about: {', '.join(miss)}")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{1,19}", d["name"]):
+        raise Bad("name: small letters, digits and _, at most 20: it becomes the folder")
+    if d["where"] not in MACHINES:
+        raise Bad('where = "pc" or "laptop"')
+    from_there = _there()
+    settings = [k for k in from_there.KNOBS if k not in ("POOL", "POOLW", "EXTRA", "IDEA", "SKIP_EVAL", "GATE_ONLY")]
+
+    def part(name: str, p: dict, more: tuple = ()) -> tuple[dict, list[str], list[str]]:
+        if odd := [k for k in p if k not in (*settings, "args", "drop", *more)]:
+            raise Bad(f"[{name}] {', '.join(odd)}: unknown. Settings are {', '.join(settings)}, then args and drop")
+        a = words(p.get("args", []))
+        if a and not a[0].startswith("--"):
+            raise Bad(f"[{name}] args must begin with --")
+        if bad := [x for x in a if x in ("--seed", "--stop-at", "--total", "--out", "--init", "--pool-ckpts", "--pool-weights")]:
+            raise Bad(f"[{name}] {bad[0]} is not said in args: the plan has seeds, stop_at, steps, INIT and [pool] for it")
+        return {k: v for k, v in p.items() if k in settings}, a, words(p.get("drop", []))
+
+    pool: dict[str, float] = {}
+    for k, w in d["pool"].items():
+        if isinstance(w, bool) or not isinstance(w, (int, float)) or w <= 0:
+            raise Bad(f"[pool] {k}: its weight must be a number above 0")
+        pool.update({n: v * w for n, v in PRACTICE.items()} if k == "practice" else {k: w})
+    env0, args0, drop0 = part("all", d.get("all", {}))
+    runs: dict[str, dict] = {}
+    for arm, a in d["arms"].items():
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", arm) or arm.startswith("TRY"):
+            raise Bad(f"[arms.{arm}] letters, digits and _ only")
+        env, args, drop = part(f"arms.{arm}", a, ("seeds",))
+        seeds = a.get("seeds")
+        if not seeds or not all(isinstance(s, int) for s in seeds) or len(set(seeds)) < len(seeds):
+            raise Bad(f"[arms.{arm}] seeds = [1, 2, ...], each once")
+        e = {**KNOBS, **env0, **env}
+        if d.get("idea"):
+            e["IDEA"] = d["idea"]
+        base = without(RECIPE + ([] if e.get("INIT") else SCRATCH), drop0 + drop)
+        for s in seeds:
+            runs[f"{arm}_{s}"] = dict(arm=arm, seed=s, env=dict(e), pool=dict(pool), args=merged(base, args0, args, ["--seed", str(s)], ["--stop-at", str(d["stop_at"])] if d.get("stop_at") else []))
+    test = d.get("test", [])
+    if len(d["arms"]) > 1 and not test:
+        raise Bad('with two arms the plan must say what the test is: test = ["--gae-lambda"]. Everything else has to be the same in both')
+    if isinstance(test, str) or any(not t.startswith(("--", "ALLEN_")) for t in test):
+        raise Bad('test = ["--flag", ...]: names of train_ppo arguments ("--init" for another start net)')
+    score = d.get("score", {})
+    if score is not False:
+        if odd := set(score) - set(SCORE):
+            raise Bad(f"[score] {', '.join(odd)}: unknown, it has {', '.join(SCORE)}")
+        score = {**SCORE, **score}
+    return dict(name=d["name"], where=d["where"], why=d["why"], steps=int(d["steps"]), stop_at=d.get("stop_at"), test=test, arms=list(d["arms"]), trial=int(d.get("trial", 150_000)), runs=runs, score=score or None)
+
+
+def _there():
+    import importlib.util
+    s = importlib.util.spec_from_file_location("bfu_there", HERE / "bfu_there.py")
+    m = importlib.util.module_from_spec(s)
+    s.loader.exec_module(m)
+    return m
+
+
+def compare(plan: dict, args: dict[str, dict]) -> list[str]:
+    """What differs between the arms, as lines. Raises when that is not the test, or nothing."""
+    T = _there()
+    one = {a: next(n for n, r in plan["runs"].items() if r["arm"] == a) for a in plan["arms"]}
+
+    def full(n: str) -> dict:
+        f = {k: v for k, v in args[n]["flags"].items() if k not in T.APART - {"--init"}}
+        f.update({k: str(v) for k, v in plan["runs"][n]["env"].items() if k.startswith("ALLEN_")})
+        return {**f, "--init": str(plan["runs"][n]["env"].get("INIT", ""))}
+    first, out = plan["arms"][0], []
+    for a in plan["arms"][1:]:
+        x, y = full(one[first]), full(one[a])
+        d = sorted(k for k in {*x, *y} if x.get(k) != y.get(k))
+        if not d:
+            raise Bad(f"{first} and {a} would train with exactly the same settings: there is nothing to compare")
+        if odd := [k for k in d if k not in plan["test"]]:
+            raise Bad(f"{a} differs from {first} in more than the test {plan['test']}: " + "; ".join(f"{k}: {x.get(k, 'not there')} / {y.get(k, 'not there')}" for k in odd))
+        out += [f"  {a} against {first}: {k} {y.get(k, 'not there') or 'on'} instead of {x.get(k, 'not there') or 'on'}" for k in d]
+    return out
+
+
+def start(a) -> int:
+    plan, t0 = read_plan(a.plan), time.time()
+    m, folder = plan["where"], f"~/src/bfu-{plan['name']}"
+    say = lambda s: print(f"{time.time() - t0:4.0f} s  {s}", flush=True)
+    if dirty := git("status", "--porcelain", "-uno", "--", "allen_bot", "sim_core"):
+        raise Bad(f"commit first, the machine gets the last commit:\n{dirty}")
+    try:
+        git("fetch", "-q", "origin", "policy/allen/rl")
+        if n := int(git("rev-list", "--count", "HEAD..origin/policy/allen/rl")):
+            say(f"note: your code is {n} commits behind policy/allen/rl")
+    except Bad:
+        pass
+    r = there(m, "report")
+    if not r["charger"]:
+        raise Bad(f"the laptop runs on its battery ({r.get('battery')}%): plug it in first")
+    old = next((p for p in r["plans"] if p["name"] == plan["name"]), None)
+    if old and old["alive"]:
+        raise Bad(f"the plan {plan['name']} is running there already: {old['state']}, {old['say']}")
+    exists = on(m, f"test -e {folder}").returncode == 0
+    if exists and not old:
+        raise Bad(f"{folder} exists on the {m} and is not from a plan: take another name")
+    ready = [n for n, x in ((old or {}).get("runs") or {}).items() if x.get("state") == "done"]
+    plan["commit"] = git("rev-parse", "--short", "HEAD")
+    if exists and ready and old.get("commit") != plan["commit"]:
+        say(f"goes on in {folder} with its code of {old['commit']}: {', '.join(ready)} finished on that")
+        plan["commit"] = old["commit"]
+    else:
+        say(f"{folder} on the {m} gets {plan['commit']}")
+        sync = subprocess.run([bash(), "allen_bot/pcsync.sh", f"bfu-{plan['name']}", "sim"] if m == "pc" else [bash(), "allen_bot/macsync.sh", f"bfu-{plan['name']}"], cwd=ROOT, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", env={**os.environ, "SAME_FOLDER": "1"})
+        o = (sync.stdout + sync.stderr).replace("\0", "")
+        if sync.returncode or not re.search(r"usable: True\s", o + " ") and "fast nets: True True True" not in o or "nets: False" in o:
+            raise Bad(f"the folder is not fit to train in:\n{o.strip()[-900:]}")
+    copied: dict[tuple[str, str], str] = {}
+
+    def here(s: str) -> str:
+        """pc:~/a.pt -> its path on the machine that trains; copied there if it is not"""
+        def one(x: re.Match) -> str:
+            if x.group(1) == m:
+                return x.group(2)
+            if x.groups() not in copied:
+                b = fetch(x.group(1), x.group(2))
+                p = x.group(2).split("/")
+                name = p[-2] if p[-1].startswith("final.") else p[-1].rsplit(".", 1)[0]
+                copied[x.groups()] = f"{folder}/n/{name}_{hashlib.sha256(b).hexdigest()[:8]}.{p[-1].rsplit('.', 1)[1]}"
+                put(m, copied[x.groups()], b)
+                say(f"copied {x.group(0)}")
+            return copied[x.groups()]
+        return NET.sub(one, s)
+    for x in plan["runs"].values():
+        x["pool"] = {here(k): w for k, w in x["pool"].items()}
+        if x["env"].get("INIT"):
+            x["env"]["INIT"] = here(x["env"]["INIT"])
+    if plan["score"]:
+        plan["score"]["vs"] = here(plan["score"]["vs"])
+    put(m, f"{folder}/plan.json", json.dumps(plan, indent=1).encode())
+    act = f"cd {folder} && source {VENV[m]}/bin/activate"
+    q = on(m, f"{act} && python -I allen_bot/bfu_there.py args plan.json", t=300)
+    try:
+        args = json.loads(text(q).strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise Bad(f"could not work out the settings: {(text(q) + q.stderr.decode(errors='replace'))[-600:]}") from None
+    if bad := [f"{n}: " + ("not on the " + m + ": " + ", ".join(x["missing"]) if x["missing"] else x["error"]) for n, x in args.items() if x["missing"] or x["error"]]:
+        raise Bad("\n".join(bad))
+    one = args[next(iter(args))]["flags"]
+    say(f"{len(plan['runs'])} runs of {plan['steps'] / 1e6:g}M" + (f", each ends at {plan['stop_at'] / 1e6:g}M" if plan["stop_at"] else "") + f", {len(one.get('--pool-ckpts', '').split())} opponents. All of them: "
+        + " ".join(f"{k} {v}".strip() for k, v in one.items() if k not in ("--pool-ckpts", "--pool-weights", "--out", "--seed", "--total", "--stop-at", *plan["test"])))
+    for line in compare(plan, args):
+        say(line.strip())
+    if a.check:
+        say("checked, and nothing started (--check)")
+        return 0
+    run = f"{VENV[m]}/bin/python -I allen_bot/bfu_there.py run plan.json"
+    on(m, f"cd {folder} && mkdir -p out && " + (f"(setsid nohup {run} > out/plan.log 2>&1 < /dev/null &)" if m == "pc" else f"(nohup caffeinate -is {run} > out/plan.log 2>&1 < /dev/null &)") + "; sleep 1")
+    say("trials first: every arm for a moment, with its exact settings")
+    return until_trains(plan, m, a.minutes, say)
+
+
+def until_trains(plan: dict, m: str, minutes: float, say) -> int:
+    """0 as soon as the steps of one of the plan's runs go up"""
+    end, seen, told = time.time() + 60 * minutes, {}, ""
+    last = "nothing heard of the plan yet"
+    while time.time() < end:
+        time.sleep(8)
+        try:
+            r = there(m, "report")
+        except Bad as e:
+            last = str(e)
+            continue
+        p = next((p for p in r["plans"] if p["name"] == plan["name"]), None)
+        if not p:
+            continue
+        if p["state"] == "failed" or not p["alive"] and p["state"] != "done":
+            print(f"NOT STARTED: {p.get('say') or 'its runner is gone, see out/plan.log'}")
+            return 1
+        mine = [x for x in r["runs"] if x["name"] in plan["runs"] and x["folder"] == f"bfu-{plan['name']}"]
+        up = [x for x in mine if x["state"] == "trains" and x["step"] > seen.get(x["name"], 10**12)]
+        if up or p["state"] in ("scores", "done"):
+            print("STARTED: " + "; ".join(line(x) for x in mine) if up else f"the runs are done already: {p['say']}")
+            print(f"next: bfu wait {plan['name']} (in the background), then bfu judge {plan['name']}")
+            return 0
+        seen.update({x["name"]: x["step"] for x in mine if x["state"] == "trains"})
+        last = "; ".join(line(x) for x in mine) or f"{p['state']}: {p['say']}"
+        if last.split(",")[0] != told:
+            told = last.split(",")[0]
+            say(last)
+    print(f"NOT TRAINING YET after {minutes:g} min, it is still in line. {last}\nbfu status shows when it begins")
+    return 3
+
+
+# -------------------------------------------------------------------------------------------------------------- status
+def span(minutes: float) -> str:
+    return f"{minutes:.0f} min" if minutes < 100 else f"{minutes / 60:.1f} h"
+
+
+def line(x: dict) -> str:
+    s = f"{x['name']} {x['state']}"
+    if x["state"] == "trains":
+        s = f"{x['name']} " + ("is HALTED" if x.get("halted") else "trains") + (f", {x['step'] / 1e6:.2f} of {x['total'] / 1e6:g}M, {x['sps']:,}/s" + (f", {span(x['left'])} left" if x.get("left") is not None and not x.get("halted") else "") if x["step"] else ", loading")
+    return s + (f" ({x['why']})" if x.get("why") else "")
+
+
+def show(m: str, r: dict, hours: float) -> str:
+    now = time.time()
+    head = f"{m.upper():7s} " + ", ".join(x for x in (f"{r['free_gb']} GB free" if r["free_gb"] is not None else "", "" if not r["mac"] else "on its charger" if r["charger"] else f"ON BATTERY {r.get('battery')}%",
+                                                            f"{r['disk_gb']} GB disk", f"game open in {r['game']} page{'s' * (r['game'] != 1)}" if r.get("game") else "") if x)
+    out = [head] + [f"  LOOK    {x}" for x in r["look"]]
+    long_ago = [x for x in r["runs"] if x.get("halted") and now - x["since"] > 86400]
+    order = {"trains": 0, "is checked": 1, "waits for its check": 2, "waits": 3}
+    for x in sorted((x for x in r["runs"] if x not in long_ago), key=lambda x: order.get(x["state"], 9)):
+        out.append(f"  {line(x):s}   [{x['folder']}]")
+    if long_ago:
+        out.append("  halted for days, on purpose: " + ", ".join(x["name"] for x in long_ago))
+    if not r["runs"]:
+        out.append("  nothing trains and nothing waits")
+    for p in r["plans"]:
+        if p["alive"] or now - p["at"] < hours * 3600:
+            runs = p.get("runs") or {}
+            out.append(f"  plan {p['name']}: {p['state']}, {sum(x['state'] == 'done' for x in runs.values())} of {len(runs)} runs done. {p.get('say') or ''}")
+    good = [x for x in r["ended"] if x["ok"] and not x["name"].startswith(("TRY_", "SM"))]
+    if good:
+        out.append(f"  finished in the last {hours:g} h: " + ", ".join(f"{x['name']} {time.strftime('%H:%M', time.localtime(x['at']))}" for x in good[-8:]) + (f" and {len(good) - 8} more" if len(good) > 8 else ""))
+    if bad := [x for x in good if x["check"]]:
+        out.append("  their checks say: " + " / ".join(f"{x['name']}: {x['check']}" for x in bad[-3:]))
+    if jobs := [j for j in r["jobs"] if j["rc"] not in ("0", "runs")]:
+        out.append("  jobs that ended badly: " + "; ".join(f"{j['name']} ({'no exit code' if j['rc'] == 'gone' else 'exit ' + j['rc']}) {j['last'][:90]}" for j in sorted(jobs, key=lambda j: j["at"])[-4:]))
+    return "\n".join(out)
+
+
+def ask_all(*args: str) -> dict:
+    def one(m):
+        try:
+            return there(m, *args)
+        except Bad as e:
+            return str(e)
+    with cf.ThreadPoolExecutor() as ex:
+        return dict(zip(MACHINES, ex.map(one, MACHINES)))
+
+
+def status(a) -> int:
+    r = ask_all("report", str(a.hours))
+    if a.json:
+        print(json.dumps(r, indent=1))
+        return 0
+    print(time.strftime("%H:%M"), "\n" + "\n\n".join(show(m, x, a.hours) if isinstance(x, dict) else f"{m.upper():7s} {x}" for m, x in r.items()))
+    return 0
+
+
+def find_plan(name: str) -> tuple[str, dict]:
+    r = ask_all("report")
+    for m, x in r.items():
+        for p in x["plans"] if isinstance(x, dict) else []:
+            if p["name"] == name:
+                return m, {**p, "look": x["look"], "all": x["runs"]}
+    raise Bad(f"no plan {name} on " + ", ".join(m if isinstance(x, dict) else f"the {m} ({x})" for m, x in r.items()))
+
+
+def wait(a) -> int:
+    m, p = find_plan(a.plan)
+    end, away = time.time() + 60 * a.minutes, 0
+    while time.time() < end:
+        if p["state"] == "done":
+            print(f"DONE: {a.plan}, {p['say']}")
+            return 0
+        if p["state"] == "failed" or not p["alive"]:
+            print(f"WRONG: {a.plan}: " + (p["say"] if p["state"] == "failed" else f"its runner is gone, it was at: {p['state']}, {p['say']}"))
+            return 1
+        stuck = [x for x in p["look"] if any(n in x for n in p["runs"])]
+        if stuck and not any("BATTERY" in x for x in stuck):  # out of its charger it halts and goes on by itself
+            print("LOOK: " + "; ".join(stuck))
+            return 1
+        time.sleep(20)
+        try:
+            r = there(m, "report")
+            p, away = {**next(x for x in r["plans"] if x["name"] == a.plan), "look": r["look"]}, 0
+        except (Bad, StopIteration) as e:
+            away += 1
+            if away == 30:
+                print(f"note, for 10 min: {e}", flush=True)
+    print(f"the time is over: {a.plan} is at {p['state']}, {p['say']}")
+    return 3
+
+
+# --------------------------------------------------------------------------------------------------------------- judge
+LUCK, LUCK_ONE, LUCK_DF = 1.9, 3.2, 36  # points between two trainings with the same settings, beyond the luck of the rounds: the mean of three opponents, one opponent (66 runs of 30 kinds, PC and laptop, December 2026)
+
+
+def t95(df: float) -> float:
+    """Two-sided 95% of Student's t (Cornish-Fisher, good to .01 from 5 on)"""
+    z = 1.959964
+    return z + (z**3 + z) / (4 * df) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * df**2) + (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / (384 * df**3)
+
+
+def verdict(old: list[dict], new: list[dict], luck: float = LUCK) -> tuple[float, float]:
+    """(gap, margin) in points of two arms; a net is {opponent: (share won, rounds)}"""
+    def look(nets):
+        w = [100 * sum(x for x, _ in n.values()) / len(n) for n in nets]
+        rounds = [1e4 * sum(max(x * (1 - x), .01) / k for x, k in n.values()) / len(n) ** 2 for n in nets]
+        mean = sum(w) / len(w)
+        return mean, sum(rounds) / len(rounds), sum((x - mean) ** 2 for x in w), len(w)
+    (a, ra, sa, na), (b, rb, sb, nb) = look(old), look(new)
+    df = na + nb - 2
+    seen = max(0.0, (sa + sb) / df - (ra + rb) / 2) if df else 0.0
+    var = (LUCK_DF * luck**2 + df * seen) / (LUCK_DF + df)  # what December's pairs say and what these runs say, by their numbers
+    return b - a, t95(LUCK_DF + df) * math.sqrt((var + ra) / na + (var + rb) / nb)
+
+
+def table(S: dict[str, dict], arms: dict[str, list[str]]) -> str:
+    """S: "NET vs OPPONENT" -> win, rounds, first. The first arm is what the others are compared with."""
+    nets: dict[str, dict[str, dict]] = {}
+    for k, v in S.items():
+        n, o = k.split(" vs ", 1)
+        nets.setdefault(n, {})[o] = v
+    want = [n for ns in arms.values() for n in ns]
+    if miss := [n for n in want if n not in nets]:
+        raise Bad(f"no scores of {', '.join(miss)}; there are: {', '.join(nets)}")
+    opp = list(nets[want[0]])
+    for n in want:
+        if set(nets[n]) != set(opp):
+            raise Bad(f"not the same exam: {want[0]} played {', '.join(opp)}, {n} played {', '.join(nets[n])}")
+        if odd := [o for o in opp if (nets[n][o]["rounds"], nets[n][o].get("first")) != (nets[want[0]][o]["rounds"], nets[want[0]][o].get("first"))]:
+            raise Bad(f"not the same rounds: {want[0]} and {n} against {odd[0]}")
+    w0, w1 = max(9, *map(len, want), *(len(a) + 9 for a in arms)), max(9, *map(len, opp))
+    row = lambda name, cells: f"{name:{w0}s} " + " ".join(f"{c:>{w1}s}" for c in cells)
+    out = [row("% won", [*opp, "ALL"])]
+    get = lambda ns: [{o: (nets[n][o]["win"], nets[n][o]["rounds"]) for o in opp} for n in ns]
+    for arm, ns in arms.items():
+        for n in ns:
+            out.append(row(n, [f"{100 * nets[n][o]['win']:.0f}" for o in opp] + [f"{100 * sum(nets[n][o]['win'] for o in opp) / len(opp):.1f}"]))
+        if len(ns) > 1:
+            out.append(row(f"= {arm}", [f"{100 * sum(nets[n][o]['win'] for n in ns) / len(ns):.0f}" for o in opp] + [f"{100 * sum(nets[n][o]['win'] for n in ns for o in opp) / len(opp) / len(ns):.1f}"]))
+    first, *rest = arms
+    for arm in rest:
+        x, y = get(arms[first]), get(arms[arm])
+        each = [verdict([{o: n[o]} for n in x], [{o: n[o]} for n in y], LUCK_ONE) for o in opp]
+        gap, pm = verdict(x, y, LUCK if len(opp) > 1 else LUCK_ONE)
+        out.append(row(f"{arm} - {first}", [f"{g:+.0f} ±{e:.0f}" for g, e in each] + [f"{gap:+.1f} ±{pm:.1f}"]))
+        word = "CAN'T TELL" if abs(gap) <= pm else "BETTER" if gap > 0 else "WORSE"
+        n = min(len(x), len(y))
+        more = ""
+        if word == "CAN'T TELL":
+            need = next((k for k in range(n + 1, 40) if verdict((x * k)[:k], (y * k)[:k])[1] < max(abs(gap), 2)), None)
+            more = f" With this many runs only a gap above {pm:.1f} would show" + (f"; for one of {max(abs(gap), 2):.1f} it takes about {need} runs of each" if need else "") + "."
+        out.append(f"{word}: {arm} is {gap:+.1f} points against {first}, margin ±{pm:.1f} ({len(x)} against {len(y)} runs).{more}")
+        if word == "CAN'T TELL" and (o := [f"{o} {g:+.0f} ±{e:.0f}" for o, (g, e) in zip(opp, each) if abs(g) > e]):
+            out.append(f"  One opponent alone stands out ({', '.join(o)}): of {len(opp)} columns one does so by luck now and then. A reason for a new test, not a result.")
+    return "\n".join(out)
+
+
+def judge(a) -> int:
+    S, arms, notes = {}, {}, []
+    if a.plan:
+        m, p = find_plan(a.plan)
+        if not p.get("scores"):
+            raise Bad(f"{a.plan} has no scores yet: {p['state']}, {p['say']}")
+        S.update(there(m, "scores", p["scores"]))
+        arms = {x: [n for n, r in p["runs"].items() if r["arm"] == x] for x in p["arms"]}
+        notes.append(p["why"])
+        notes += [f"differs in training only by: " + ", ".join(f"{k} {v[1]} instead of {v[0]}" for k, v in d.items()) for d in (p.get("differs") or {}).values()]
+    for f in a.score:
+        if not (x := re.fullmatch(r"(pc|laptop):(.+)", f)):
+            raise Bad(f"--score {f}: say where it is, pc:~/... or laptop:~/...")
+        for k, v in there(x.group(1), "scores", x.group(2)).items():
+            if k in S and S[k] != v:
+                raise Bad(f"{k} is in two score files with different numbers")
+            S[k] = v
+    for x in a.arm:
+        k, _, v = x.partition("=")
+        arms[k] = v.split(",")
+    if not arms:
+        raise Bad("which nets? --arm old=ALW_1 --arm new=ALN_1,ALN_2. There are: " + ", ".join(sorted({k.split(" vs ")[0] for k in S})))
+    if a.arm:
+        notes.append("the settings of these trainings were not compared: is it a fair test?")
+    print("\n".join([*notes, table(S, arms)]))
+    return 0
+
+
+# ----------------------------------------------------------------------------------------------------------------- log
+def log(a) -> int:
+    """The next free D number, taken for good. Sessions kept writing the same number at the same time (three times on the evening of 2026-12-30)."""
+    f = Path(os.environ.get("BFU_RUNS") or Path.home() / ".bfu_runs") / "log_numbers.json"
+    f.parent.mkdir(exist_ok=True)
+    git("fetch", "-q", "origin", "policy/allen/rl")
+    top = lambda t: max((int(x) for x in re.findall(r"^## D(\d+)", t, re.M)), default=0)
+    pushed, mine = top(git("show", "origin/policy/allen/rl:allen_bot/DESIGN_LOG.md")), top((HERE / "DESIGN_LOG.md").read_text(encoding="utf-8"))
+    lock = f.with_suffix(".lock")
+    for _ in range(100):
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL))
+            break
+        except FileExistsError:
+            if time.time() - lock.stat().st_mtime > 30:
+                lock.unlink(missing_ok=True)
+            time.sleep(.1)
+    else:
+        raise Bad(f"{lock} stays locked")
+    try:
+        taken = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        n = max(pushed, mine, *map(int, taken), 0) + 1
+        taken[str(n)] = dict(title=a.title, at=time.strftime("%Y-%m-%d %H:%M"), by=str(ROOT))
+        f.write_text(json.dumps(taken, indent=1), encoding="utf-8")
+    finally:
+        lock.unlink(missing_ok=True)
+    print(f"## D{n} ({time.strftime('%Y-%m-%d')}): {a.title}")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    for s in (sys.stdout, sys.stderr):
+        s.reconfigure(encoding="utf-8", errors="replace")
+    if not argv or argv[0] in ("help", "-h", "--help"):
+        print(HELP.get(argv[1], __doc__) if len(argv) > 1 else __doc__)
+        return 0
+    if len(argv) > 1 and argv[1] in ("-h", "--help"):
+        print(HELP.get(argv[0], __doc__))
+        return 0
+    ap = argparse.ArgumentParser(prog="bfu")
+    sub = ap.add_subparsers(dest="do", required=True)
+    p = sub.add_parser("start")
+    p.add_argument("plan")
+    p.add_argument("--check", action="store_true")
+    p.add_argument("--minutes", type=float, default=15)
+    p = sub.add_parser("status")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--hours", type=float, default=24)
+    p = sub.add_parser("wait")
+    p.add_argument("plan")
+    p.add_argument("--minutes", type=float, default=600)
+    p = sub.add_parser("judge")
+    p.add_argument("plan", nargs="?")
+    p.add_argument("--score", action="append", default=[])
+    p.add_argument("--arm", action="append", default=[])
+    p = sub.add_parser("play")
+    p.add_argument("net", nargs="?")
+    p.add_argument("--on", choices=MACHINES, default="laptop")
+    p.add_argument("--as", dest="name")
+    p.add_argument("--character", default="carrot")
+    p.add_argument("--no-open", action="store_true")
+    p.add_argument("--no-pause", action="store_true")
+    p.add_argument("--done", action="store_true")
+    p = sub.add_parser("log")
+    p.add_argument("title")
+    a = ap.parse_args(argv)
+    try:
+        if a.do == "play":
+            sys.path.insert(0, str(HERE))
+            import bfu_play
+            return bfu_play.play(a, sys.modules[__name__])
+        return dict(start=start, status=status, wait=wait, judge=judge, log=log)[a.do](a)
+    except Bad as e:
+        print(f"{'NOT STARTED' if a.do in ('start', 'play') else 'bfu'}: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

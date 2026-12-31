@@ -1,0 +1,540 @@
+"""The half of `bfu` (bfu.py) that works on the training machine, the PC's WSL or the laptop. Nobody calls this by hand: see TOOLS.md.
+
+  report                 what runs, waits, died and is wrong here, as JSON (sent over stdin, so it needs no folder there)
+  args PLAN.json         the arguments every run of a plan would get, as xs.sh works them out, as JSON
+  run PLAN.json          the runner behind `bfu start`: trials, checks, the runs, their scores
+  pause / resume [MIN]   halts the trainings while somebody plays; resume waits until nobody has had the game open for MIN minutes
+
+Only the standard library: `report` also has to work where a build is broken."""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import types
+from pathlib import Path
+
+HOME = Path.home()
+SRC = Path(os.environ.get("BFU_SRC") or HOME / "src")
+RUNS = Path(os.environ.get("BFU_RUNS") or HOME / ".bfu_runs")  # one file a plan: what was asked, and how far it is
+MAC = sys.platform == "darwin"
+VENV = SRC / "bfu-train/.venv" if MAC else HOME / ".venvs/bfu"
+STUCK = 300  # s without a new line of numbers before a training counts as stuck
+DAY = 86400
+PORT = 8765
+
+
+def queue():
+    """trainq.py, from beside this file, or from the text that came along with it"""
+    if "TRAINQ" not in globals():
+        import importlib.util
+        s = importlib.util.spec_from_file_location("trainq", Path(__file__).with_name("trainq.py"))
+        m = importlib.util.module_from_spec(s)
+        s.loader.exec_module(m)
+        return m
+    m = types.ModuleType("trainq")
+    m.__file__ = "/nowhere/trainq.py"
+    exec(globals()["TRAINQ"], m.__dict__)
+    return m
+
+
+def sh(*cmd: str, t: float = 8) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=t).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def on_charger() -> bool:
+    return not MAC or "AC Power" in sh("pmset", "-g", "batt")
+
+
+def save(f: Path, d: dict) -> None:
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(f".tmp{os.getpid()}")
+    tmp.write_text(json.dumps(d, indent=1))
+    os.replace(tmp, f)
+
+
+def load(f: Path) -> dict:
+    try:
+        return json.loads(Path(f).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def tail(f: Path, n: int = 20000) -> str:
+    try:
+        with open(f, "rb") as h:
+            h.seek(max(0, f.stat().st_size - n))
+            return h.read().decode(errors="replace")
+    except OSError:
+        return ""
+
+
+def numbers(d: Path) -> dict | None:
+    """The last line of numbers a training wrote"""
+    for x in reversed(tail(d / "metrics.jsonl").splitlines()):
+        if '"sps"' in x and x.startswith("{") and x.endswith("}"):
+            with contextlib.suppress(ValueError):
+                return json.loads(x)
+    return None
+
+
+def cwd(pid: int) -> str:
+    if Path("/proc").is_dir():
+        with contextlib.suppress(OSError):
+            return os.readlink(f"/proc/{pid}/cwd")
+        return ""
+    return next((x[1:] for x in sh("lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn").splitlines() if x.startswith("n")), "")
+
+
+def below(pid: int, ps: dict) -> list[int]:
+    kids: dict[int, list[int]] = {}
+    for p, (up, _, _) in ps.items():
+        kids.setdefault(up, []).append(p)
+    out, todo = [], [pid]
+    while todo:
+        k = kids.get(todo.pop(), [])
+        out += k
+        todo += k
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------- report
+def why_ended(d: Path) -> str:
+    """The reason a run without a finished net gives, in one line"""
+    if (d / "STOPPED.txt").exists():
+        return "stopped by its checks: " + " ".join(tail(d / "STOPPED.txt", 400).split())[:200]
+    lines = [x.strip() for x in tail(d / "train.log", 6000).splitlines() if x.strip()]
+    bad = [x for x in lines if re.search(r"Error|Killed|refus|abort", x)]
+    if lines:
+        return "died: " + (bad or lines)[-1][:200]
+    return "ended before the training began" + (": " + " ".join(tail(d / "preflight.txt", 300).split())[-160:] if (d / "preflight.txt").exists() else "")
+
+
+def report(hours: float = 24) -> dict:
+    q, now = queue(), time.time()
+    ps = q.processes()
+    with q.locked():
+        tickets = q.tickets(ps)
+    out: dict = dict(mac=MAC, charger=on_charger(), runs=[], ended=[], plans=[], jobs=[], look=[])
+    mem, swap = q.free_gb()
+    out["free_gb"] = None if mem > 900 else round(mem, 1)
+    out["disk_gb"] = round(shutil.disk_usage(HOME).free / 1e9)
+    if MAC:
+        b = sh("pmset", "-g", "batt")
+        out["battery"] = int(m.group(1)) if (m := re.search(r"(\d+)%", b)) else None
+        out["awake"] = any(re.match(r"(\S*/)?caffeinate\b", c) for _, _, c in ps.values())
+    seen = set()
+
+    def add(name, folder, state, total=0, why="", since=now, pid=0):
+        d = Path(folder) / "runs/xs" / name
+        n = numbers(d) if state == "trains" else None
+        r = dict(name=name, folder=Path(folder).name, state=state, total=total, why=why, since=since, step=(n or {}).get("step", 0), sps=round((n or {}).get("sps", 0)))
+        if state == "trains":
+            f = d / "metrics.jsonl"
+            r["quiet"] = round(now - (f.stat().st_mtime if f.exists() else since))
+            stop = re.search(r"--stop-at (\d+)", ps.get(pid, (0, 0, ""))[2])
+            r["total"] = min(total or 10**12, int(stop.group(1)) if stop else 10**12) % 10**12
+            r["left"] = round(max(0, r["total"] - r["step"]) / r["sps"] / 60) if r["sps"] else None
+            if tree := below(pid, ps):
+                r["gb"] = 0 if MAC else round(q.taken(pid, ps), 1)
+                r["halted"] = any(ps[p][2].startswith(q.PAUSED) for p in tree if "train_ppo" in ps[p][2])
+        out["runs"].append(r)
+        seen.add((r["folder"], name))
+
+    trainer = {}  # xs.sh -> its trainer
+    for p, (up, _, c) in ps.items():
+        if "allen_bot.train_ppo" in c and "allen_bot.train_ppo" not in ps.get(up, (0, 0, ""))[2]:
+            trainer[up] = p
+    for t in tickets:
+        if t["kind"] == "train" and t["state"] == "run":
+            add(t["name"], t["folder"], "trains", t["total"], since=t["since"], pid=trainer.get(t["pid"], t["pid"]))
+        elif t["kind"] == "train":
+            add(t["name"], t["folder"], "waits", t["total"], q.turn(t, tickets, ps, now, (mem, swap))[1] or "starts now")
+        else:
+            add(t["name"], t["folder"], "is checked" if t["state"] == "run" else "waits for its check", t["total"], since=t["since"])
+    for pid, (up, born, c) in ps.items():  # trainings that did not ask the queue, and halted ones
+        if not re.match(r"\S*python\S* (-\S+ )*(\S+ )?-m allen_bot\.train_ppo ", c.replace(q.PAUSED, "", 1)) or "allen_bot.train_ppo" in ps.get(up, (0, 0, ""))[2]:
+            continue
+        name = Path(m.group(1)).name if (m := re.search(r"--out (\S+)", c)) else "?"
+        if not any(r["name"] == name for r in out["runs"]):
+            add(name, cwd(pid), "trains", int(m.group(1)) if (m := re.search(r"--total (\d+)", c)) else 0, since=born, pid=pid)
+            if c.startswith(q.PAUSED):
+                out["runs"][-1]["halted"] = True
+    alive = {m.group(1) for _, _, c in ps.values() if (m := re.search(r"xs\.sh (\S+)", c))}
+    for d in SRC.glob("*/runs/xs/*/"):
+        with contextlib.suppress(OSError):
+            f = [x.stat().st_mtime for x in (d / "metrics.jsonl", d / "STOPPED.txt", d / "manifest.txt", d / "final.pt") if x.exists()]
+            if not f or now - max(f) > hours * 3600 or (d.parents[2].name, d.name) in seen or d.name in alive or not (d / "manifest.txt").exists() or re.search(r"stopped|refused|old|bak", d.name):
+                continue  # the last: moved aside by hand
+            ok = (d / "final.pt").exists() and not (d / "STOPPED.txt").exists()
+            g = [x for x in tail(d / "preflight.txt", 20000).splitlines() if re.match(r"FAIL |GATE FAIL|.*ERROR", x) and "directions do the same" not in x and "offered in" not in x]  # those two: true of every net with a menu
+            out["ended"].append(dict(name=d.name, folder=d.parents[2].name, ok=ok, at=max(f), why="" if ok else why_ended(d), step=(numbers(d) or {}).get("step", 0), check="; ".join(x[:110] for x in g[-2:])))
+    out["ended"].sort(key=lambda r: r["at"])
+    for f in sorted(RUNS.glob("*.json")):
+        p = load(f)
+        if p and now - f.stat().st_mtime < 7 * DAY:
+            here = p.get("pid") in ps and abs(ps[p["pid"]][1] - p.get("born", 0)) < 120
+            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs")}, "alive": here, "at": f.stat().st_mtime})
+    jobs = HOME / ".bgjobs"
+    for f in jobs.glob("*.pid") if jobs.is_dir() else []:
+        with contextlib.suppress(OSError, ValueError):
+            rc, log = f.with_suffix(".rc"), f.with_suffix(".log")
+            pid = int(f.read_text())
+            if rc.exists():
+                code, at = rc.read_text().strip(), rc.stat().st_mtime
+            elif pid in ps:
+                code, at = "runs", now
+            else:
+                code, at = "gone", log.stat().st_mtime
+            if now - at < hours * 3600:
+                out["jobs"].append(dict(name=f.stem, rc=code, at=at, last=" ".join(tail(log, 300).split())[-140:]))
+    with contextlib.suppress(OSError):
+        import socket
+        socket.create_connection(("127.0.0.1", PORT), .5).close()
+        out["game"] = players()
+    out["paused_for_play"] = load(RUNS / "paused").get("pids", [])
+    out["look"] = trouble(out)
+    return out
+
+
+def trouble(r: dict) -> list[str]:
+    """What somebody has to look at, worst first"""
+    out, now = [], time.time()
+    go = [x for x in r["runs"] if x["state"] == "trains" and not x.get("halted")]
+    if go and not r["charger"]:
+        out.append(f"ON BATTERY ({r.get('battery')}%) while {', '.join(x['name'] for x in go)} {'train' if len(go) > 1 else 'trains'}")
+    if go and r["mac"] and not r.get("awake"):
+        out.append("no keep-awake command runs: the laptop falls asleep when nobody uses it")
+    for x in go:
+        if x.get("quiet", 0) > STUCK:
+            out.append(f"{x['name']} ({x['folder']}) has not moved for {x['quiet'] // 60} min, at {x['step']:,} steps")
+    planned = {n for p in r["plans"] for n in (p.get("runs") or {})}
+    for p in r["plans"]:
+        if p["state"] not in ("done", "failed") and not p["alive"]:
+            out.append(f"plan {p['name']}: its runner is gone, it was at: {p['state']}, {p.get('say') or ''}")
+        elif p["state"] == "failed" and now - p["at"] < DAY:
+            out.append(f"plan {p['name']} FAILED: {p.get('say')}")
+    out += [f"{x['name']} ({x['folder']}) {x['why']}" for x in r["ended"] if not x["ok"] and x["name"] not in planned and now - x["at"] < DAY / 2]
+    if r["free_gb"] is not None and r["free_gb"] < 1.2:
+        out.append(f"only {r['free_gb']} GB of memory left")
+    if r["disk_gb"] < 10:
+        out.append(f"only {r['disk_gb']} GB of disk left")
+    return out
+
+
+def players() -> int:
+    """How many pages have the game open here"""
+    if MAC:
+        return len([x for x in sh("lsof", "-nP", f"-iTCP:{PORT}", "-sTCP:ESTABLISHED").splitlines()[1:] if re.search(rf":{PORT}->", x)])
+    return len([x for x in sh("ss", "-Htn", "state", "established", f"( sport = :{PORT} )").splitlines() if x.strip()])
+
+
+# ---------------------------------------------------------------------------------------------------------------- start
+def flags(args: list[str]) -> dict[str, str]:
+    """--flag values ... -> {flag: "values"}; the last one counts, as for argparse"""
+    out, i = {}, 0
+    while i < len(args):
+        j = i + 1
+        while j < len(args) and not re.match(r"--[a-z]", args[j]):
+            j += 1
+        if args[i].startswith("--"):
+            out[args[i]] = " ".join(args[i + 1:j])
+        i = j
+    return out
+
+
+def surroundings(run: dict) -> dict[str, str]:
+    """The environment xs.sh gets for a run: nothing of it is left to the defaults of the machine"""
+    e = {k: v for k, v in os.environ.items() if not k.startswith(("ALLEN_", "BFU_")) and k not in KNOBS}
+    e.update({k: os.path.expanduser(str(v)) if k == "INIT" else str(v) for k, v in run["env"].items()})
+    e.update(BFU_START="1", SKIP_EVAL="1", PATH=f"{VENV}/bin:{e['PATH']}", VIRTUAL_ENV=str(VENV), POOL=" ".join(os.path.expandvars(re.sub(r"(^|:)~/", rf"\1{HOME}/", x)) for x in run["pool"]),
+             POOLW="--pool-weights " + " ".join(f"{w:g}" for w in run["pool"].values()), EXTRA=" ".join(run["args"]))
+    e.update({k: os.environ[k] for k in ("BFU_RUNS", "BFU_SRC") if k in os.environ})
+    return e
+
+
+KNOBS = ("POOL POOLW INIT ENVS WORKERS T MB EPOCHS CRITIC_EXTRA ENT LR KL LAMBDA PUSH ARENAS EXTRA GATE_OPP SKIP_EVAL GATE_N GATE_WARN PREFLIGHT NAV IDEA D73 GATE_LATER GATE_ONLY "
+         "ALLEN_MENU_OPEN ALLEN_QUEUE ALLEN_QUEUE_GB ALLEN_QUEUE_SLOTS QUEUE_FIRST ALLEN_CARD_PLAY ALLEN_OLD_CODE LEAGUE").split()
+
+
+def files_missing(run: dict) -> list[str]:
+    want = [re.sub(r"^[a-z]+:", "", x) if x.startswith("past:") else x for x in run["pool"]] + [run["env"].get("INIT", "")]
+    return [x for x in want if x.endswith((".pt", ".npz")) and not Path(os.path.expanduser(x)).exists()]
+
+
+def asked(plan: dict) -> dict:
+    """{run: {flags, missing files}} by xs.sh itself, so that its own defaults and additions are in"""
+    out = {}
+    for n, r in plan["runs"].items():
+        miss = files_missing(r)
+        p = None if miss else subprocess.run(["bash", "allen_bot/xs.sh", n, str(plan["steps"])], env={**surroundings(r), "ARGS_ONLY": "1"}, capture_output=True, text=True, timeout=90)
+        lines = p.stdout.splitlines() if p else []
+        out[n] = dict(missing=miss, flags=flags(lines[lines.index("ARGS") + 1:]) if "ARGS" in lines else {}, error="" if p is None or "ARGS" in lines else (p.stdout + p.stderr).strip()[-400:])
+    return out
+
+
+def got(run: str) -> dict:
+    """The settings the training wrote down itself"""
+    a = load(Path("runs/xs") / run / "args.json")
+    e = a.pop("env_vars", {}) or {}
+    return {**{"--" + k.replace("_", "-"): v for k, v in a.items()}, **{k: v for k, v in e.items() if k.startswith("ALLEN_")}}
+
+
+APART = {"--out", "--seed", "--total", "--stop-at", "--init"}  # differ between any two runs, or are looked at by themselves
+
+
+def not_as_asked(want: dict[str, str], a: dict) -> list[str]:
+    """Flags the training did not take over"""
+    out = []
+    for k, v in want.items():
+        if k in APART or k not in a:
+            continue
+        w = v.split()
+        have = a[k] if isinstance(a[k], list) else [a[k]]
+        same = (a[k] is True) if not w else len(w) == len(have) and all(x == str(y) or _num(x) is not None and _num(x) == _num(y) for x, y in zip(w, have))
+        if not same and not (isinstance(a[k], dict) or k == "--reward"):
+            out.append(f"{k}: asked for {v or 'on'}, got {a[k]}")
+    return out
+
+
+def _num(x) -> float | None:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def apart(a: dict, b: dict) -> list[str]:
+    return sorted(k for k in {*a, *b} - APART if a.get(k) != b.get(k))
+
+
+class Runner:
+    def __init__(self, plan: dict) -> None:
+        self.p, self.f, self.halted = plan, RUNS / f"{plan['name']}.json", False
+        q = queue()
+        self.s = {**{k: plan.get(k) for k in ("name", "why", "commit", "arms", "differs", "steps", "stop_at", "score")}, "folder": os.getcwd(), "pid": os.getpid(), "born": q.processes()[os.getpid()][1],
+                  "state": "begins", "say": "", "runs": {n: dict(arm=r["arm"], seed=r["seed"], state="planned") for n, r in plan["runs"].items()}, "scores": None}
+        self.tell()
+
+    def tell(self, state: str | None = None, say: str | None = None) -> None:
+        if state:
+            self.s["state"] = state
+        if say is not None:
+            self.s["say"] = say
+            print(time.strftime("%H:%M"), state or "", say, flush=True)
+        save(self.f, self.s)
+
+    def fail(self, say: str) -> int:
+        self.tell("failed", say)
+        return 1
+
+    def go(self, name: str, run: dict, total: int, **more: str) -> subprocess.Popen:
+        Path("out").mkdir(exist_ok=True)
+        with open(f"out/{name}.log", "w") as log:
+            return subprocess.Popen(["bash", "allen_bot/xs.sh", name, str(total)], env={**surroundings(run), **more}, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+
+    def charger(self) -> None:
+        """The laptop trains only on its charger: halted while it is out"""
+        ac = on_charger()
+        if ac == self.halted:
+            q = queue()
+            ps, played = q.processes(), load(RUNS / "paused").get("pids", [])
+            for p in reversed(below(os.getpid(), ps)):
+                if ac and p in played:
+                    continue  # somebody plays: `resume` lets it go on
+                with contextlib.suppress(OSError):
+                    os.kill(p, signal.SIGCONT if ac else signal.SIGSTOP)
+            self.halted = not ac
+            self.tell(say="the charger is back, goes on" if ac else "halted: the charger is out")
+
+    def all_of(self, jobs: dict[str, subprocess.Popen], done) -> None:
+        left = dict(jobs)
+        while left:
+            time.sleep(3)
+            if MAC:
+                self.charger()
+            for n, p in list(left.items()):
+                if p.poll() is not None:
+                    del left[n]
+                    done(n, p.returncode)
+
+    def trials(self, want: dict) -> str:
+        """A short run of every arm, with its exact settings. "" or what is wrong. Two arms that train the same bot, or differ in something that is not the test, end here."""
+        first = {}
+        for n, r in self.p["runs"].items():
+            first.setdefault(r["arm"], n)
+        self.tell("trial", f"a short run of {len(first)} kind{'s' * (len(first) > 1)}: {', '.join(first)}")
+        jobs, bad, names = {}, [], {f"TRY_{n}": n for n in first.values()}
+        for t, n in names.items():
+            r = self.p["runs"][n]
+            jobs[t] = self.go(t, {**r, "args": [x for x in _without(r["args"], "--stop-at")] + ["--stop-at", str(self.p["trial"])]}, self.p["steps"], PREFLIGHT="off", QUEUE_FIRST="1")
+            time.sleep(2)
+
+        def done(t: str, rc: int) -> None:
+            d = Path("runs/xs") / t
+            if rc or not (d / "final.pt").exists():
+                bad.append(f"the trial of {names[t]} failed (exit {rc}): {why_ended(d)}" + ("" if (d / "train.log").exists() else " " + " ".join(tail(Path(f"out/{t}.log"), 400).split())[-300:]))
+            elif x := not_as_asked(want[names[t]]["flags"], got(t)):
+                bad.append(f"{names[t]} does not train what was asked: " + "; ".join(x))
+        self.all_of(jobs, done)
+        if bad:
+            return " / ".join(bad)
+        a, arms = {t: got(t) for t in names}, list(names)
+        for t in arms[1:]:
+            d = apart(a[arms[0]], a[t]) + ["--init"] * (self.p["runs"][names[t]]["env"].get("INIT") != self.p["runs"][names[arms[0]]]["env"].get("INIT"))
+            if not d:
+                return f"{names[arms[0]]} and {names[t]} trained with the same settings: there is nothing to compare"
+            if odd := [k for k in d if k not in self.p["test"]]:
+                return f"{names[t]} differs from {names[arms[0]]} in more than the test: " + ", ".join(f"{k} {a[arms[0]].get(k)} / {a[t].get(k)}" for k in odd)
+        self.s["differs"] = {names[t]: {k: [a[arms[0]].get(k), a[t].get(k)] for k in apart(a[arms[0]], a[t])} for t in arms[1:]}
+        for t in names:
+            shutil.rmtree(Path("runs/xs") / t, ignore_errors=True)
+        return ""
+
+    def run(self) -> int:
+        if not on_charger():
+            return self.fail("the laptop is not on its charger")
+        want = asked(self.p)
+        if x := [f"{n}: " + ("not here: " + ", ".join(w["missing"]) if w["missing"] else w["error"]) for n, w in want.items() if w["missing"] or w["error"]]:
+            return self.fail("; ".join(x))
+        todo = {n: r for n, r in self.p["runs"].items() if not ((Path("runs/xs") / n / "final.pt").exists() and not (Path("runs/xs") / n / "STOPPED.txt").exists())}
+        for n in self.p["runs"]:
+            if n not in todo:
+                self.s["runs"][n]["state"] = "done"
+        if todo and self.p["trial"] and (bad := self.trials(want)):
+            return self.fail(bad)
+        if todo:
+            self.tell("runs", f"{len(todo)} runs, they take turns with everybody else's")
+            jobs = {}
+            for n, r in todo.items():
+                jobs[n] = self.go(n, r, self.p["steps"])
+                self.s["runs"][n]["state"] = "in line"
+                time.sleep(3)
+            self.tell()
+
+            def done(n: str, rc: int) -> None:
+                d = Path("runs/xs") / n
+                ok = rc == 0 and (d / "final.pt").exists()
+                x = not_as_asked(want[n]["flags"], got(n)) if ok else []
+                self.s["runs"][n].update(state="done" if ok and not x else "failed", why="; ".join(x) if x else "" if ok else why_ended(d))
+                self.tell(say=f"{n}: {self.s['runs'][n]['state']} {self.s['runs'][n]['why']}")
+            self.all_of(jobs, done)
+        if bad := [n for n, r in self.s["runs"].items() if r["state"] != "done"]:
+            return self.fail("; ".join(f"{n} {self.s['runs'][n].get('why')}" for n in bad))
+        if self.p.get("score") and (bad := self.score()):
+            return self.fail(bad)
+        self.tell("done", "all done" + (f", judge them: bfu judge {self.p['name']}" if self.p.get("score") else ""))
+        return 0
+
+    def score(self) -> str:
+        c = self.p["score"]
+        self.tell("scores", f"{len(self.p['runs'])} nets, {c['rounds']} rounds against each of {c['vs']}")
+        env = {**os.environ, "PYTHONPATH": ".", "OMP_NUM_THREADS": "1", "RAYON_NUM_THREADS": "1", "CUDA_VISIBLE_DEVICES": "", "PATH": f"{VENV}/bin:{os.environ['PATH']}"}
+        nets, out = [], Path("out") / f"score_{self.p['name']}.json"
+        Path("nets/x").mkdir(parents=True, exist_ok=True)
+        for n in self.p["runs"]:
+            d, net = Path("runs/xs") / n, f"nets/x/{n}.pt"
+            end = (numbers(d) or {}).get("step", 0) / 1e6
+            late = sorted((int(m.group(1)), str(f)) for f in d.glob("ckpt_*M.pt") if (m := re.match(r"ckpt_(\d+)M\.pt", f.name)) and int(m.group(1)) < end - .5)
+            files = [f for _, f in late[max(0, len(late) - c["average"] + 1):]] * (c["average"] > 1) + [str(d / "final.pt")]
+            r = subprocess.run(["python", "-W", "ignore", "-m", "allen_bot.avgnet", net, *files], env=env, capture_output=True, text=True)
+            if r.returncode:
+                return f"could not average {n}: {r.stderr.strip()[-200:]}"
+            self.s["runs"][n]["net"] = [str(Path(net).resolve()), len(files)]
+            nets.append(net)
+        cmd = ["nice", "-n", "5", "python", "-W", "ignore", "-m", "allen_bot.quickexam", *nets, "--vs", ",".join(os.path.expanduser(x) for x in c["vs"].split(",")), "--rounds", str(c["rounds"]), "--seed", str(c["seed"]), "--procs", str(c["procs"]), "--json", str(out)]
+        q = queue()
+        for _ in range(720):  # beside the trainings of others, never into the last memory
+            if q.free_gb()[0] >= 2.5:
+                break
+            time.sleep(10)
+        with open(f"out/score_{self.p['name']}.log", "w") as log:
+            jobs: dict = {"score": subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)}
+        rc = []
+        self.all_of(jobs, lambda n, r: rc.append(r))
+        if rc[0] or not out.exists():
+            return "the scoring broke: " + " ".join(tail(Path(f"out/score_{self.p['name']}.log"), 400).split())[-250:]
+        self.s["scores"] = str(out.resolve())
+        return ""
+
+
+def _without(args: list[str], flag: str) -> list[str]:
+    out, skip = [], False
+    for x in args:
+        skip = x == flag or skip and not x.startswith("--")
+        if not skip:
+            out.append(x)
+    return out
+
+
+def scores(f: str) -> dict:
+    """A score file of quickexam without its single rounds: what `bfu judge` needs"""
+    return {k: {**{x: v[x] for x in ("rounds", "win", "half", "draw") if x in v}, "first": v["games"][0]["seed"] if v.get("games") else None}
+            for k, v in load(Path(os.path.expanduser(f))).items() if isinstance(v, dict) and " vs " in k}
+
+
+# ---------------------------------------------------------------------------------------------------------------- play
+def pause() -> list[int]:
+    """Halts every training that runs, and remembers which: one that was halted before stays as it is"""
+    q = queue()
+    ps = q.processes()
+    tops = [p for p, (_, _, c) in ps.items() if re.match(r"\S*python\S* (-\S+ )*(\S+ )?-m allen_bot\.(train_ppo|gate|quickexam|preflight) ", c)]
+    todo = sorted({x for p in tops for x in [p, *below(p, ps)] if not ps[x][2].startswith(q.PAUSED)})
+    old = [p for p in load(RUNS / "paused").get("pids", []) if p in ps]
+    save(RUNS / "paused", dict(pids=sorted({*old, *todo}), at=time.time()))
+    for p in todo:
+        with contextlib.suppress(OSError):
+            os.kill(p, signal.SIGSTOP)
+    return todo
+
+
+def resume(minutes: float = 0) -> int:
+    """All that `pause` halted goes on, once nobody has had the game open for so many minutes"""
+    last = time.time()
+    while minutes and time.time() - last < minutes * 60:
+        if not (RUNS / "paused").exists():
+            return 0  # somebody else let them go on
+        if players():
+            last = time.time()
+        time.sleep(10)
+    pids = load(RUNS / "paused").get("pids", [])
+    for p in pids:
+        with contextlib.suppress(OSError):
+            os.kill(p, signal.SIGCONT)
+    (RUNS / "paused").unlink(missing_ok=True)
+    return len(pids)
+
+
+def main(a: list[str]) -> int:
+    if a[0] == "report":
+        print(json.dumps(report(*map(float, a[1:]))))
+    elif a[0] == "args":
+        print(json.dumps(asked(load(Path(a[1])))))
+    elif a[0] == "run":
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        r = Runner(load(Path(a[1])))
+        try:
+            return r.run()
+        except Exception as e:  # never silent: whoever waits for this plan has to hear of it
+            r.fail(f"the runner itself broke: {type(e).__name__}: {e}")
+            raise
+    elif a[0] == "scores":
+        print(json.dumps(scores(a[1])))
+    elif a[0] == "pause":
+        print(len(pause()))
+    elif a[0] == "resume":
+        print(resume(float(a[1]) if len(a) > 1 else 0))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
