@@ -11,9 +11,9 @@ Read up to: 2026-12-31T06:08
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
-| 1 | Auto router as its own net, fed by the inputs and the prediction net | running | D195 | taught by 34k rated places it wins more real rounds, choosing at every decision: practice +.061 +- .017, exam +.035 +- .016 (inside the main net); as a net of its own +.043 +- .017 in practice. Now: nets that train under it from the start |
-| 2 | Auto router with an LSTM | running | D185 | built; 3M try-outs with and without memory |
-| 3 | Auto router trained across many different bots, so it works for any of them | running | D187 | taught on one main net it also helps two it never saw (+.024 +- .012 on average). Teaching it on several main nets at once is still to do |
+| 1 | Auto router as its own net, fed by the inputs and the prediction net | open | D195 | taught by 34k rated places it wins more real rounds, choosing at every decision: practice +.061 +- .017, exam +.035 +- .016 (inside the main net); as a net of its own +.043 +- .017 in practice. Trained under it from the start: not ahead (RC .463 against PL .481, 3M, one seed). No run since Dec 28, and the best bot (ALW_1) has neither router nor navigator. Next: rate the places again with RC_s4, a net that walks (written in D195, never run) |
+| 2 | Auto router with an LSTM | open | D185 | built; nothing runs. Next: after row 1 |
+| 3 | Auto router trained across many different bots, so it works for any of them | open | D187 | taught on one main net it also helps two it never saw (+.024 +- .012 on average). Next: teach it on several main nets at once, after row 1 |
 | 4 | Auto router learns mostly from moments near kills and deaths | running | D185 | built: only the 3 s before a kill or death; 3M try-outs |
 | 5 | Key places per map, levers, safe area as places | open | D182 | built and tested in the simulator; goes in with row 1 |
 | 6 | Navigator over the whole map: jump water, slash crates, hit levers | open | D182 | built and tested in the simulator; goes in with row 1 |
@@ -62,7 +62,7 @@ Read up to: 2026-12-31T06:08
 | 49 | Recall for a while, "keep holding or stop" | out | D168 | .628 against .616; worth another look with more varied opponents |
 | 50 | Recall when the enemy is in between, or both are far away | open | D167 | right in about 1 of 8 moments, he picks it in 1%; see whether row 12 brings it. D189: he never picks it, and the rewinder lets go too early to see it: hold it until the disc is back, up to 1.5 s |
 | 51 | 6% of possible recalls are blocked by the menu | open | D166 | find the cause |
-| 52 | Unarmed: go to the boomerang | open | D166 | is a place of the auto router (row 1) |
+| 52 | Unarmed: go to the boomerang | open | D166 | was parked as a place of the auto router (row 1), which the best bot does not have; next: Allen decides on an arrow to its own disc (asked in the Quality session, see row 170) |
 | 53 | Shots off a wall, finer aim, where a throw would pass | out | D110 | aim is not what we lack |
 | 54 | "If I slash now it kills, unless he reacts within X seconds" | out | D151 | level |
 | 55 | "Can slash now", "can throw now" | out | D151 | level, tested together with row 54 |
@@ -180,4 +180,4 @@ Read up to: 2026-12-31T06:08
 | 167 | "a value for if I dash in the current direction I'm facing right now" (how far the next hazard is; AURORA session) | running | D264 | that session trains the bot with it (EDGE_1) |
 | 168 | "train edge bot on the full league for just 10 million steps [...] just the meta bots", not the tournament bots (AURORA session) | running | D264 | EDGE_1 trains on the laptop; that session scores it |
 | 169 | "If they are clearly worse than our existing ones, then we should just kill the run" | in | D257 | curvewatch.py: 3 points under the worst good run at two marks in a row, or 10 at one; `bfu` does not call it yet |
-| 170 | "carrot doesnt seem to have the navigator working correctly" (ALW_1 unarmed on Enclosed and Maze; Quality session) | open | - | next: that session looks into it; in the Enclosed replay ALW_1 walked to and fro for 15 s with its own disc lying 5 away |
+| 170 | "carrot doesnt seem to have the navigator working correctly" (ALW_1 on Enclosed and Maze; Quality session) | open | - | found by that session: ALW_1 has no router or navigator, only an arrow to the enemy, never to its own disc; the old arrow can also point through a wall (repaired by --map-truth, D243, which ALW_1 lacks: 42 s on one spot in 1 of 28 rounds, gone with the repair, 19 wins both ways). Next: Allen decides on the arrow to the own disc, no run before |
