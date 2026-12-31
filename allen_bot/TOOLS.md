@@ -13,6 +13,7 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | know whether it is better | `bfu judge NAME` |
 | compare nets that have scores already | `bfu judge --score pc:~/src/.../a.json --arm old=A_1 --arm new=B_1,B_2` |
 | let Allen play against a net | `bfu play ALW_1`, afterwards `bfu play --done` |
+| put rounds of net A against net B into Allen's replay list | on the laptop: `python -m allen_bot.addreplays "Edge bot"=A.pt "Main bot"=B.pt --win 1 --count 3` |
 | write a section into DESIGN_LOG.md | `bfu log "TITLE"` gives you the heading with a number nobody else gets |
 | all options of one of them | `bfu help start` |
 
