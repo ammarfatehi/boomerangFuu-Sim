@@ -1,0 +1,26 @@
+name  = "router_lap"
+where = "laptop"
+why   = "D267, IDEAS row 171: the recipe from scratch with Allen's auto router and navigator; the control is L80_7 to _9 (D257), same recipe, seeds and steps"
+idea  = 171
+steps = 20_000_000
+stop_at = 6_000_000
+test  = ["--router-lstm", "--router-from"]
+score = false                       # scored on the same rounds as L80_7 to _9
+
+[pool]
+practice = 1
+
+[all]
+QUEUE_FIRST = 1
+NAV = 0                             # no pay for closing in on the enemy: the navigator pays for the way to the chosen place
+PUSH = 0                            # as L80_7 to _9
+LAMBDA = 0.80
+args = "--goals --own-router --seer /Users/alljiang/bfu-play/nets/seer_a.pt"
+
+[arms.NL]                           # the auto router learns along with the bot, with a memory of its own
+seeds = [7, 8, 9]
+args = "--router-lstm 64"
+
+[arms.NT]                           # the auto router taught by 34,000 rated places (D187), fixed
+seeds = [7, 8, 9]
+args = "--router-from /Users/alljiang/src/bfu-rp/out/pf/own_1.pt"
