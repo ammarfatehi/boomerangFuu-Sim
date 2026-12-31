@@ -62,9 +62,10 @@ WALLS = ("wall_slash", "wall_far", "wall_close", "wall_bank")  # D263: a kill af
 BOXES = tuple(f"box_{w}_{r}_{p}" for w in ("slash", "direct", "bounce", "recall", "map") for r in ("far", "close") for p in ("open", "wall"))
 CHAIN, THROWN = 90, 180  # ticks: stuns this close together are one chain; a map kill this soon after one began with it
 PLACED = (*CLOSE, *WALLS, *BOXES)  # these need to know how far apart the two were a tick ago
-BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *PLACED, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade", "pace_many", "pace_few")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *PLACED, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade", "pace_many", "pace_few", "pace_now")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
-PACE = dict(pace_many=(0.0, 30.0), pace_few=(50.0, 20.0))  # D268: dashes a minute of this round, nothing at the first and all of it at the second: a BOXES kill pays by it. Pay for each dash made bots that dash 100 times a round and kill nobody
+PACE = dict(pace_many=(0.0, 30.0), pace_few=(40.0, 15.0))  # D268: dashes a minute of this round, nothing at the first and all of it at the second: a BOXES kill pays by it. Pay for each dash made bots that dash 100 times a round and kill nobody
+# pace_now=c (D281): c x that share is a potential. A dash pays (or costs) at once what it changes, and all of it is taken back as the round ends: dashing for its own sake brings nothing. c: about what a box kill brings times how often it comes
 PACE_SLOTS = [26, 27]  # where the critic reads that share and the dashes so far: PRIV_SELF's counts of living chasers and spammers, always 0 in a duel with nets
 MOVES_THAT_COST = OWN  # a price on what a bot does itself has no cap: it can always do without
 
@@ -210,6 +211,8 @@ class AllenVecEnv:
         self._pace = np.zeros((num_envs, 2), np.float32)  # dashes and ticks of this round, for PACE
         if set(self.bias) & set(PACE) and not set(self.bias) & set(BOXES):
             raise ValueError("pace_many and pace_few weigh the pay of a box kill: name a box")
+        if "pace_now" in self.bias and not set(self.bias) & set(PACE):
+            raise ValueError("pace_now pays pace_many or pace_few at once: name one of them")
         self.sand = None
         if set(self.bias) & {*WALLS, *BOXES}:  # D263
             if learner_seats != 1 or self.active_players != 2:
@@ -1097,6 +1100,7 @@ class AllenVecEnv:
         ai_start = np.repeat(self.get_arena_indices(), L)
         wh_rep = np.repeat(wh, L, 0)
         alive_start = self.alive.copy()
+        pace0 = self._in_pace()[:, None] if "pace_now" in self.bias else None
         sparse_r = np.zeros((N, L), dtype=np.float32)
         ended = np.zeros(N, dtype=bool)          # match finished during this decision
         died = np.zeros((N, L), dtype=bool)
@@ -1196,6 +1200,8 @@ class AllenVecEnv:
             self._update_opp_cooldowns(obs2, fin)
             self.priv.on_tick(obs2, alive2, stats, fin, live)
         alive_end = self.alive & ~ended[:, None]
+        if pace0 is not None:
+            sparse_r += self.bias["pace_now"] * (self.cfg.gamma * self._in_pace()[:, None] * alive_end - pace0 * alive_start).astype(np.float32)
         if self.goals is not None:
             now = self.arena_centers[ai_start] + end_obs.reshape(-1, self.raw_obs_dim)[:, :2] * wh_rep * 0.5
             self.walk_pay = np.where((alive_start & alive_end).reshape(-1), self.goals.pay(now, *(np.repeat(np.asarray(x), L, axis=0) for x in self.vec.get_map_dynamic()[1:])), 0.0).astype(np.float32)

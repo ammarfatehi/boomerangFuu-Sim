@@ -90,7 +90,25 @@ def test_each_box_pays_its_own_kill_only(monkeypatch):
     e.vec = vec
 
 
-@pytest.mark.parametrize("key,dashes,seconds,share", [("pace_many", 10, 20, 1), ("pace_many", 0, 20, 0), ("pace_few", 2, 20, 1), ("pace_few", 20, 20, 0), ("pace_few", 35 / 3, 20, .5), ("pace_many", 100, 200, 1), ("pace_few", 1, 1, 1), ("pace_many", 5, 20, .5)])
+@pytest.mark.parametrize("key", ["pace_many", "pace_few"])
+def test_a_dash_pays_at_once_and_is_taken_back_with_the_round(monkeypatch, key):
+    """D281: pace_now moves the pay, it adds none: over a round it always comes to the same, however often he dashes."""
+    monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot.env import AllenVecEnv
+    monkeypatch.setattr(_Fake, "far", 1.0, raising=False); n = 12; make = lambda **k: AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={"box_slash_close_open": .9, key: 1, **k}); a, b = make(), make(pace_now=.4); rng = np.random.default_rng(0)
+    g, total, k, done, dashed = b.cfg.gamma, np.zeros(n), np.zeros(n, int), [], []
+    for t in range(900):
+        act = np.stack([rng.integers(0, 17, n), np.zeros(n, int), np.zeros(n, int), rng.random(n) < np.arange(n) / n * .2], 1).astype(np.int64)
+        if t % 7 == 0: act[:, 2] = 1
+        was = b._pace[:, 0].copy(); extra = b.step(act)[1] - a.step(act)[1]; np.testing.assert_array_equal(a.obs, b.obs)
+        more = (b._pace[:, 0] > was) & ~b.ended; dashed += list(extra[more & (was < 2)])
+        total += g ** k * extra; k += 1
+        for e in np.nonzero(b.ended)[0]: done.append(total[e]); total[e], k[e] = 0, 0
+    assert len(done) > 8 and len(dashed) > 8; np.testing.assert_allclose(done, 0 if key == "pace_many" else -.4, atol=1e-4)
+    assert np.mean(dashed) > .01 if key == "pace_many" else np.mean(dashed) <= 0
+    with pytest.raises(ValueError, match="name one of them"): AllenVecEnv(num_envs=2, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={"box_slash_close_open": .9, "pace_now": .4})
+
+
+@pytest.mark.parametrize("key,dashes,seconds,share", [("pace_many", 10, 20, 1), ("pace_many", 0, 20, 0), ("pace_few", 2, 20, 1), ("pace_few", 20, 20, 0), ("pace_few", 27.5 / 3, 20, .5), ("pace_many", 100, 200, 1), ("pace_few", 1, 1, 1), ("pace_many", 5, 20, .5)])
 def test_a_box_kill_pays_by_the_dashes_of_its_round(monkeypatch, key, dashes, seconds, share):
     """D268: the rate counts, not the number, so a long round brings no more; without a kill dashes bring nothing."""
     monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot.env import AllenVecEnv

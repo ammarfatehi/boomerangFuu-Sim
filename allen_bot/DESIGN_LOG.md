@@ -5955,6 +5955,16 @@ ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
 - **Test, plan `grid4`:** SMCW, DMCW, DMCO, RFFO, BFFO again: same start nets, enemies, pay, steps and seed as grid3, so the critic is the one change (the code is newer too). MMCO2 missed by its walls, which this does not touch: not repeated.
 - **Marks, set before:** the box marks of D266. The fix works if the dashes move the asked way against grid3 in at least 4 of 5, and both few-dash bots end under 25 (RFFO, BFFO). If they do not, a price per dash as in D246 is next.
 
+**Result (2026-12-31): the fix does not pass its marks, one of five boxes is filled.** Average of 3M, 4M and the end against PC_s55, 1,200 steps x 64 duels x 2 seeds; dashes a minute, asked, grid3 -> grid4:
+| | asked | grid3 | grid4 | wins | |
+|---|---|---|---|---|---|
+| DMCO | 25 or more | 23 | **32** | 83 | in its box, in league.toml as DMCO |
+| DMCW | 25 or more | 21 | 22 | 91 | missed |
+| SMCW | 25 or more | 19 | 18 | 93 | missed |
+| RFFO | under 25 | 40 | 44 | 88 | missed |
+| BFFO | under 25 | 42 | 40 | 87 | missed |
+So the hidden count was a fault, but not the whole reason. D281 says what else.
+
 ## Speed 13 (2026-12-31): bots with a router of their own train on the fast paths, measuring scripts too, and a short test run no longer waits for a long one (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
 **What took the time:** the two router runs on the PC made 1,300 to 1,600 steps/s, where a plain bot makes 5,500 and more. Every net with `--goals`, `--seer`, `--dash-ahead` or `--own-router` was left out of the speedups 6 to 11: it played in torch, inside the workers, and learned job by job.
 | | before | now |
@@ -5976,3 +5986,19 @@ ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
 **The same bot?** Rollouts of a router net (with and without a memory) are the same on the card as in torch, 28 of 28 (`test_the_same_rollouts`). In the four timed runs the first rollout is the same too; the learning differs from its first update in the 7th digit, two old runs from each other as much as old from new. Real matches in torch and in Rust: the same buttons for 200 steps in all 64 matches, for a plain net and for NT_7.
 The recorded step ends where the step job by job ends, to 1e-4 of the way learned (`test_same_learning`, places alone and with a router). On the laptop the first update of all four runs is the same to the last digit. One timing was spoiled first: a folder filled by hand had the branch's own `mickbot.py`, so Mick and Juker ran in Python and play took twice as long ("Using the Python Mick and Juker" in the log). A run whose router teaches itself (Coach) went 34 updates on the new way, its numbers as usual; it was not set against the old way.
 **Not done:** the prediction net (`--seer`) is still asked in torch: NT_7's decision for 64 matches takes 10.1 ms on the laptop (torch: 16.0), a plain bot's 3.3 (torch: 6.6).
+
+## D281 (2026-12-31): Dash pay at once: a critic that is told the dashes mostly does not use them
+**Measured** (`final.pt` of grid4 against PC_s55, 8,000 to 30,000 decisions each): the critic's value with the share of the pay set to 1 minus the same with 0, and how the box pay that really came went with the share, in the last third of the round.
+| | critic: the whole share is worth | the pay that came went with it by | dashes moved the asked way |
+|---|---|---|---|
+| DMCO3 | +.149 | +.22 | yes |
+| BFFO3 | +.028 | +.47 | no |
+| RFFO3 | +.026 | +.48 | no |
+| SMCW3 | +.017 | -.04 | no |
+| DMCW3 | -.007 | -.21 | no |
+- **Only the bot whose critic uses the number changed its dashes.** Five bots, one run each: strong, no proof. The pay comes once, at a kill seconds later, times three other things (box, distance, wall), and the learner has 5M decisions to find that out.
+- The minus at the two wall bots is no value of dashing: rounds with many dashes are the ones fought in the open, where no wall pay comes. That is what their critics would learn from, too.
+- **The few-dash pay was too flat as well:** RFFO2 got .096 a round at 22 dashes and .095 at 40 (more kills made up for it). There was nothing to learn.
+**Now:** 1. `pace_now=c`: c times the share is a potential (Ng 1999, as the shaping of the reward): a dash pays or costs at once what it changes in the share, standing without dashes slowly takes it back, and as the round ends all of it is returned. Over a round it always adds up to the same, tested to 1e-4, so there is nothing to farm, which a plain pay per dash was (D268). c = .4, about what the share was worth above. 2. `pace_few` is full to 15 dashes and nothing from 40 (was 20 and 50): the same two RFFO bots would now get .074 and 0 (times the .9 of the box pay in both cases).
+**Test, plan `grid5`** (laptop, 5M): SMCW, DMCW, RFFO, BFFO again, all else as in grid4. The two few-dash bots change in two things, both needed by the numbers above.
+**Marks, before the runs:** the box marks of D266. It works if 3 of 4 have the asked dashes. If a bot has them and loses its weapon, its place or 45% of wins, that box is not a style that works, and I stop trying it.

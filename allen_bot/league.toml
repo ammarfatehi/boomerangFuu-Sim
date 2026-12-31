@@ -79,6 +79,7 @@ MFCW = { gen = 0, box = "map few close open", win = 60, sum = "548e0c2250e54929"
 MMCO = { gen = 0, box = "map many close wall", win = 59, sum = "35b88af0a8eb030b" }
 DMFW = { gen = 0, box = "direct many far wall", win = 81, sum = "d04948605d1f989b" }
 MMCO2 = { gen = 0, box = "map many close open", win = 71, sum = "a903a071813e4271" }
+DMCO = { gen = 0, box = "direct many close open", win = 83, sum = "c348e56b0d0d1c59" }
 
 [out]
 PA = "paid by what a study of Ian's bot showed (D206)"

@@ -1,0 +1,49 @@
+name  = "grid5"
+title = "Four practice bots, paid for each dash at once"
+about = "The four that still dash too little or too much. Now a dash pays or costs right away, not only at the next kill."
+metas = true
+where = "laptop"
+why   = "D281, IDEAS row 165: grid4 again for the four that missed, the dash pay comes at once (pace_now) and few dashes pay more clearly"
+idea  = 165
+steps = 5_000_000
+test  = ["--bias", "--init"]
+score = false
+
+[pool]                              # the seven the wall bots trained against, equal time
+"past:laptop:~/src/bfu-wal/walnets/best.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/SB_117.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main2.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main0.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main1.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/SK_119.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/ALW_1.pt" = 1
+
+[all]
+NAV = 0
+PREFLIGHT = "warn"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]
+
+[arms.SMCW4]                      # slash, many, close, wall; from WS_pat
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WS_pat.pt"
+args = "--bias box_slash_close_wall=0.9 pace_many=1 pace_now=0.4"
+title = "Slasher at walls, many dashes"
+
+[arms.DMCW4]                      # direct, many, close, wall; from WT_near
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WT_near.pt"
+args = "--bias box_direct_close_wall=0.9 pace_many=1 pace_now=0.4"
+title = "Close thrower at walls, many dashes"
+
+[arms.RFFO4]                      # recall, few, far, open; from RQ_few
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/RQ_few.pt"
+args = "--bias box_recall_far_open=0.9 pace_few=1 pace_now=0.4"
+title = "Recall killer from afar, few dashes"
+
+[arms.BFFO4]                      # bounce, few, far, open; from WB_maze
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WB_maze.pt"
+args = "--bias box_bounce_far_open=0.9 pace_few=1 pace_now=0.4"
+title = "Bounce thrower from afar, few dashes"
