@@ -5,7 +5,7 @@
   python -m allen_bot.speedtest record KIND --net NET.pt --out ROLLS [--envs 384] [--n 4]   real rollouts to a file, for the next one
   python -m allen_bot.speedtest whole KIND --net NET.pt --envs 384 [--copies 2] [--workers 6] [--n 20] [--warm 10]    real training runs side by side, worker processes and all
   python -m allen_bot.speedtest learn KIND --net NET.pt --rolls ROLLS [--n 6] [--warm 16]    the learning step alone on those (GPU): seconds, and a hash of the weights
-KIND: K2 (the recipe, tsq.sh), AL, LP, OC (--goals). The command line is the one of tsq.sh and xs.sh; train_ppo parses it and builds the worker."""
+KIND: K2 (the recipe of the former tsq.sh), AL, LP, OC (--goals). The command line is the one of that and xs.sh; train_ppo parses it and builds the worker."""
 from __future__ import annotations
 
 import argparse
@@ -20,7 +20,7 @@ from collections import defaultdict
 from pathlib import Path
 
 X = str(Path.home() / "src/bfu-train")
-_PRACTICE = ("--pool-ckpts past:nets/K2_s5.pt --pool-weights 1 --wild-starts 0.8 --shaping-anneal 0.7 --shaping-floor 0 "  # clipq.sh, rwq.sh: a copy of our best net against the frozen one
+_PRACTICE = ("--pool-ckpts past:nets/K2_s5.pt --pool-weights 1 --wild-starts 0.8 --shaping-anneal 0.7 --shaping-floor 0 "  # as rwq.sh: a copy of our best net against the frozen one
              "--reward kill=1.0 win=0 death=-0.5 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0").split()
 PAYS = {"P0": "", "PC": "--bias look=.4 cap=.4 fade=1", "PR": "--bias throw_clash=.4 cap=.4 fade=1 grid=1",  # nothing, learned from clips (ALLEN_CLIP_REWARD), the hand-written rule
         "PG": "--bias kill@wall@after_whiff=.3 whiff@back_wall=.2 closing@his_empty=.1 bounce@near=.15 slash@after_his=-.1 stun@edge=.2 cap=.3 fade=1 grid=1"}  # like a bot of the random-pay sweeps
@@ -33,7 +33,7 @@ EXTRA: list[str] = []  # --more: arguments of train_ppo to try
 
 
 def launch(kind: str, out: str, envs: int, seed: int, extra=(), workers: int = 2, total: int = 20_000_000) -> list[str]:
-    """tsq.sh KINDS=kind -> xs.sh -> these arguments of train_ppo."""
+    """the former tsq.sh with KINDS=kind -> xs.sh -> these arguments of train_ppo."""
     return (f"--total {total} --out {out} --no-resume --path-feats --reward kill=1.0 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 "
             f"w_danger=0 w_nav={0 if kind == 'OC' else 0.1} --ent 0.003 --lr 3e-4 --target-kl 0.01 --gamma 0.998 --frame-skip 2 --privileged-critic --snapshot-prob 1.0 "
             f"--pool-ckpts mickbot juker {X}/runs/xs/ns_s2/final.pt {X}/runs/xs/hot_s1/final.pt {X}/runs/xs/mid_s1/final.pt {X}/ckpt/d73.pt aimbot:1.0 "

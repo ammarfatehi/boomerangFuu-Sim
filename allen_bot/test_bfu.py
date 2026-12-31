@@ -1,0 +1,207 @@
+"""bfu: the mistakes of December, planted again, each has to be caught before a training starts"""
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bfu  # noqa: E402
+import bfu_there as there  # noqa: E402
+
+PLAN = dict(name="lam", where="laptop", why="w", steps=20_000_000, test=["--gae-lambda"], pool={"practice": 1},
+            arms={"L90": dict(seeds=[7, 8], args="--gae-lambda 0.90"), "L85": dict(seeds=[7, 8], args="--gae-lambda 0.85")})
+
+
+def plan(**k):
+    return bfu.plan_of({**json.loads(json.dumps(PLAN)), **k})
+
+
+def test_a_plan_is_written_out_and_leaves_nothing_to_the_machine():
+    p = plan()
+    assert list(p["runs"]) == ["L90_7", "L90_8", "L85_7", "L85_8"]
+    r = p["runs"]["L85_8"]
+    assert {k: r["env"][k] for k in ("WORKERS", "ENVS", "EPOCHS", "CRITIC_EXTRA", "MB")} == dict(WORKERS=6, ENVS=384, EPOCHS=2, CRITIC_EXTRA=0, MB=1024)  # the three that differ on Linux were forgotten on 12-29
+    f = there.flags(r["args"])
+    assert f["--gae-lambda"] == "0.85" and f["--seed"] == "8" and f["--lstm"] == "128" and "--shaping-anneal" in f and "--stop-at" not in f
+    assert len(r["pool"]) == 7 and sum(r["pool"].values()) == 9.5
+    e = there.surroundings(r)
+    assert e["POOLW"] == "--pool-weights 2 2 0.5 0.5 0.5 2 2" and len(e["POOL"].split()) == 7 and "~" not in e["POOL"]
+
+
+def test_settings_of_the_shell_do_not_leak_into_a_run(monkeypatch):
+    for k in ("ENT", "ALLEN_NO_SLASH", "LAMBDA", "KL"):
+        monkeypatch.setenv(k, "9")
+    e = there.surroundings(plan()["runs"]["L90_7"])
+    assert e["ENT"] == "0.003" and not {"ALLEN_NO_SLASH", "LAMBDA", "KL"} & set(e)
+
+
+def test_an_arm_overrules_the_recipe_and_a_start_net_leaves_out_the_annealing():
+    p = plan(all=dict(args="--lstm 256", INIT="~/a.pt", drop=["--foresee"]), arms={"A": dict(seeds=[1], args="--lstm 512 --gae-lambda 0.9")}, stop_at=5)
+    f = there.flags(p["runs"]["A_1"]["args"])
+    assert f["--lstm"] == "512" and f["--stop-at"] == "5" and not {"--foresee", "--shaping-anneal"} & set(f)
+
+
+@pytest.mark.parametrize("change, say", [
+    (dict(why=""), "why"),
+    (dict(pool={"mickbot": 0}), "above 0"),
+    (dict(where="mac"), "where"),
+    (dict(name="../x"), "name"),
+    (dict(tets=[]), "tets"),
+    (dict(test=[]), "what the test is"),
+    (dict(all=dict(EPOCH=2)), "EPOCH"),
+    (dict(all=dict(args="--seed 3")), "--seed"),
+    (dict(arms={"A": dict(seeds=[1, 1])}), "each once"),
+    (dict(score=dict(round=3)), "round"),
+])
+def test_wrong_plans(change, say):
+    with pytest.raises(bfu.Bad, match=re.escape(say)):
+        plan(**change)
+
+
+def test_arms_that_are_the_same_or_differ_in_more_than_the_test():
+    bfu.first_look(plan())
+    same = plan(arms={"A": dict(seeds=[1]), "B": dict(seeds=[1])})
+    with pytest.raises(bfu.Bad, match="exactly the same"):
+        bfu.first_look(same)
+    odd = plan(arms={"A": dict(seeds=[1], args="--gae-lambda 0.9"), "B": dict(seeds=[1], args="--gae-lambda 0.8 --lstm 64")})
+    with pytest.raises(bfu.Bad, match="--lstm: 128 / 64"):
+        bfu.first_look(odd)
+    knob = plan(arms={"A": dict(seeds=[1], args="--gae-lambda 0.9"), "B": dict(seeds=[1], args="--gae-lambda 0.8", ALLEN_NO_SLASH=1)})
+    with pytest.raises(bfu.Bad, match="ALLEN_NO_SLASH"):
+        bfu.first_look(knob)
+
+
+def test_a_training_that_did_not_take_a_setting_over():
+    a = {"--gae-lambda": .85, "--menu": True, "--lstm": 128, "--pool-weights": [2.0, .5], "--lr": 3e-4}
+    assert there.not_as_asked({"--gae-lambda": "0.85", "--menu": "", "--lstm": "128", "--pool-weights": "2 0.5", "--lr": "3e-4", "--seed": "3"}, a) == []
+    assert there.not_as_asked({"--gae-lambda": "0.90"}, a) == ["--gae-lambda: asked for 0.90, got 0.85"]
+    assert there.not_as_asked({"--pool-weights": "1 1"}, a) and there.not_as_asked({"--menu": ""}, {"--menu": False})
+
+
+@pytest.fixture
+def machine(tmp_path, monkeypatch):
+    """A training machine out of folders: nothing of the real one is seen"""
+    monkeypatch.setattr(there, "SRC", tmp_path / "src")
+    monkeypatch.setattr(there, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(there, "HOME", tmp_path)
+    q = there.queue()
+    ps = {}
+    monkeypatch.setattr(q, "processes", lambda: ps)
+    monkeypatch.setattr(q, "tickets", lambda ps: tickets)
+    monkeypatch.setattr(q, "DIR", tmp_path / "queue", raising=False)
+    monkeypatch.setattr(q, "free_gb", lambda: (8.0, 0.0))
+    import contextlib
+    monkeypatch.setattr(q, "locked", contextlib.nullcontext)
+    monkeypatch.setattr(there, "queue", lambda: q)
+    monkeypatch.setattr(there, "players", lambda: 0)
+    tickets = []
+
+    def run(folder, name, step=0, age=0.0, pid=0, **files):
+        d = tmp_path / "src" / folder / "runs/xs" / name
+        d.mkdir(parents=True)
+        (d / "manifest.txt").write_text("x")
+        if step:
+            (d / "metrics.jsonl").write_text(json.dumps({"step": step, "sps": 1000.0}) + "\n")
+        for k, v in files.items():
+            (d / k.replace("__", ".")).write_text(v)
+        for f in d.iterdir():
+            os.utime(f, (time.time() - age,) * 2)
+        if pid:
+            ps[pid] = (1, time.time() - 1000, f"bash allen_bot/xs.sh {name} 20000000")
+            ps[pid + 1] = (pid, time.time() - 1000, f"python -m allen_bot.train_ppo --total 20000000 --stop-at 6000000 --out runs/xs/{name}")
+            tickets.append(dict(kind="train", state="run", name=name, folder=str(tmp_path / "src" / folder), total=20_000_000, since=time.time() - 1000, pid=pid, t=0, first=False))
+    return run
+
+
+def test_report_finds_what_died_and_what_does_not_move(machine):
+    machine("bfu-a", "GO_1", step=2_000_000, pid=100)
+    machine("bfu-a", "STUCK_1", step=1_000_000, age=900, pid=200)
+    machine("bfu-b", "DEAD_1", step=500_000, age=100, train__log="fine\nRuntimeError: out of memory\n")
+    machine("bfu-b", "DONE_1", step=6_000_000, age=100, final__pt="x")
+    machine("bfu-b", "WATCH_1", step=6_000_000, age=100, STOPPED__txt="preflight: frozen")
+    machine("bfu-b", "OLD_1", age=3 * 86400, train__log="Error")
+    r = there.report()
+    go = next(x for x in r["runs"] if x["name"] == "GO_1")
+    assert (go["step"], go["total"], go["left"]) == (2_000_000, 6_000_000, 67)  # up to its stop, not its schedule
+    look = "\n".join(r["look"])
+    assert "STUCK_1 (bfu-a) has not moved for 15 min" in look and "DEAD_1 (bfu-b) died: RuntimeError: out of memory" in look and "WATCH_1 (bfu-b) stopped by its checks: preflight: frozen" in look
+    assert "GO_1" not in look and "OLD_1" not in look and "DONE_1" not in look
+    assert [x["name"] for x in r["ended"] if x["ok"]] == ["DONE_1"]
+    assert "DEAD_1" in bfu.show("pc", r, 24)
+
+
+def test_report_says_when_a_runner_is_gone(machine):
+    there.save(there.RUNS / "lam.json", dict(name="lam", state="runs", say="4 runs", pid=99999, born=1, runs={}))
+    there.save(there.RUNS / "old.json", dict(name="old", state="done", say="", pid=99999, born=1, runs={}))
+    look = there.report()["look"]
+    assert len(look) == 1 and "plan lam: its runner is gone" in look[0]
+
+
+def exam(**nets):
+    return {f"{n} vs {o}": dict(win=w / 100, rounds=480, first=9900000) for n, v in nets.items() for o, w in zip(("Ammar", "Chiraag", "Ian"), v)}
+
+
+def test_judge_words_and_refusals():
+    S = exam(A_1=(65, 60, 70), A_2=(66, 62, 69), B_1=(80, 75, 82), B_2=(78, 77, 84), C_1=(66, 61, 70))
+    assert "BETTER: B is +14.0" in bfu.table(S, {"A": ["A_1", "A_2"], "B": ["B_1", "B_2"]})
+    assert "WORSE: A" in bfu.table(S, {"B": ["B_1", "B_2"], "A": ["A_1", "A_2"]})
+    t = bfu.table(S, {"A": ["A_1"], "C": ["C_1"]})
+    assert "CAN'T TELL: C is +0.7" in t and "runs of each" in t
+    with pytest.raises(bfu.Bad, match="no scores of X_1"):
+        bfu.table(S, {"A": ["A_1"], "X": ["X_1"]})
+    S["C_1 vs Ian"]["first"] = 1
+    with pytest.raises(bfu.Bad, match="not the same rounds"):
+        bfu.table(S, {"A": ["A_1"], "C": ["C_1"]})
+    del S["C_1 vs Ian"]
+    with pytest.raises(bfu.Bad, match="not the same exam"):
+        bfu.table(S, {"A": ["A_1"], "C": ["C_1"]})
+
+
+@pytest.mark.parametrize("n", [1, 2, 3])
+def test_the_margin_is_honest(n):
+    """Pairs of arms without a gap get "can't tell" 19 times of 20, whether this test's nets scatter as in December or half as much again"""
+    rng = random.Random(n)
+
+    def arm(sd, base=65.0):
+        out = []
+        for _ in range(n):
+            skill = rng.gauss(base, sd)
+            out.append({o: (sum(rng.random() < skill / 100 for _ in range(480)) / 480, 480) for o in "abc"})
+        return out
+    tries = 400
+    wrong = sum(abs(g) > e for g, e in (bfu.verdict(arm(bfu.LUCK), arm(bfu.LUCK)) for _ in range(tries))) / tries
+    assert wrong < .085, wrong  # .05 and its own luck
+    seen = sum(g > e for g, e in (bfu.verdict(arm(bfu.LUCK), arm(bfu.LUCK, 65 + 10)) for _ in range(tries))) / tries
+    assert seen > (.8 if n == 1 else .97)
+
+
+def test_log_numbers_are_given_once(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("BFU_RUNS", str(tmp_path))
+    monkeypatch.setattr(bfu, "git", lambda *a: "## D263 (2026-12-30): x\n" if a[0] == "show" else "")
+    monkeypatch.setattr(bfu, "HERE", tmp_path)
+    (tmp_path / "DESIGN_LOG.md").write_text("## D12: old\n")
+    for t in ("one", "two"):
+        assert bfu.main(["log", t]) == 0
+    assert re.findall(r"## (D\d+) .*: (\w+)", capsys.readouterr().out) == [("D264", "one"), ("D265", "two")]
+
+
+@pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="xs.sh runs on the training machines")
+def test_xs_by_hand_says_how_it_is_done():
+    root = Path(there.__file__).resolve().parents[1]
+    e = {k: v for k, v in os.environ.items() if k not in ("BFU_START", "ALLEN_BY_HAND")}
+    r = subprocess.run(["bash", "allen_bot/xs.sh", "T_hand", "1000"], cwd=root, env=e, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 4 and "bfu start" in r.stderr and not (root / "runs/xs/T_hand").exists()
+
+
+def test_every_command_has_its_help_and_is_in_the_guide():
+    guide = (bfu.HERE / "TOOLS.md")
+    for c in ("start", "status", "wait", "judge", "play", "log"):
+        assert f"bfu {c}" in bfu.HELP[c] and f"bfu {c}" in bfu.__doc__
+        assert not guide.exists() or f"bfu {c}" in guide.read_text(encoding="utf-8")

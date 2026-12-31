@@ -3,7 +3,7 @@
 # the run, after that only kills and deaths count. 2M each, earlystop.py ends the hopeless ones; a bot that pays for its dashes gets up to 6M, for it falls before it climbs. Then rwscore.py.
 # D221: who still climbs at the end goes on for LEG more steps (3M) as RW_nb, in its own circumstances, paid for kills and deaths only.
 #   SEEDS="7 2 4 6" rwq.sh BEST.pt     (several of these at once share one list: every seed is taken once)
-set -u -o pipefail; cd "$(dirname "$0")/.."; mkdir -p out/rw runs/xs; export ALLEN_MENU_OPEN=0 INIT=${1:?}
+set -u -o pipefail; cd "$(dirname "$0")/.."; mkdir -p out/rw runs/xs; export ALLEN_BY_HAND=1 ALLEN_MENU_OPEN=0 INIT=${1:?}
 for s in ${SEEDS:?}; do n=RW_$s; mkdir runs/xs/$n.taken 2>/dev/null || continue
   V=$(PYTHONPATH=. python -m allen_bot.randpay shell $s $INIT) || exit 1; eval "$V"; steps=${TRY:-$steps}  # TRY: a short try. O the pay, T its kind, and from seed 56 on (D216) its own MAPS, WHEN = how its rounds begin, ENEMY
   echo "$n $kind $T, maps $MAPS, start ${WHEN:-as usual}, against $ENEMY: $O" | tee out/rw/$n.pay

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# `bfu start` calls this; by hand only for a folder to test in (TOOLS.md).
 # D191: the Mac folder gets exactly the code of the last commit, never single files (the D170 fix sat in the worktree for a day while every run trained without it).
 #   bash allen_bot/macsync.sh bfu-th     (from Windows, in the worktree; a folder in which nothing runs)
 # Only allen_bot/ is replaced; the simulator (bfu_sim, built there) stays, and is compared. The commit lands in allen_bot/COMMIT, which xs.sh writes into every run's manifest.
@@ -33,4 +34,4 @@ ok = s.AllenMick.source_sha256() == m._source_sha256(), fastpath.available(), fa
 print('Rust Mick, fast paths, fast nets:', *ok, '' if all(ok) else ' <- DO NOT TRAIN HERE, this folder is slow')"
 PYTHONPATH=. python -W ignore -m allen_bot.speedups note
 M
-echo "$d = $(git rev-parse --short HEAD)"; echo "start all runs at once, xs.sh takes turns with the other sessions (what runs and waits: python3 ~/src/$d/allen_bot/trainq.py)"
+echo "$d = $(git rev-parse --short HEAD)"; echo "trainings are started with: bfu start PLAN.toml (TOOLS.md); what runs: bfu status"

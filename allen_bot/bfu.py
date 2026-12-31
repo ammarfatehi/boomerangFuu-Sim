@@ -81,7 +81,7 @@ Run it in the background (it can take 15 minutes until a run has its turn). Exit
     "judge": """bfu judge PLAN [--score FILE ...]                         the arms of a plan, the first one is what the others are compared with
 bfu judge --score pc:~/src/bfu-res/out/a.json [--score ...] --arm old=ALW_1 --arm new=ALN_1,ALN_2      any score files of quickexam
 
-Two trainings with the same settings end about 2.3 points apart by luck alone (66 runs of 30 kinds, December), and that is in the margin. So one run against one run cannot show a gap under 6.""",
+Two trainings with the same settings end about 2.3 points apart by luck alone (66 runs of 30 kinds, December), and that is in the margin. So one run against one run cannot show a gap under 6.5 points, three against three none under 3.6.""",
     "play": """bfu play NET [--on laptop|pc] [--as NAME] [--character carrot] [--no-open] [--no-pause]
 bfu play --done               the trainings go on at once (else by themselves, 10 minutes after the game was last open)
 
@@ -208,7 +208,8 @@ def plan_of(d: dict) -> dict:
     if d["where"] not in MACHINES:
         raise Bad('where = "pc" or "laptop"')
     from_there = _there()
-    settings = [k for k in from_there.KNOBS if k not in ("POOL", "POOLW", "EXTRA", "IDEA", "SKIP_EVAL", "GATE_ONLY")]
+    settings = [k for k in from_there.KNOBS if k not in ("POOL", "POOLW", "EXTRA", "IDEA", "SKIP_EVAL", "GATE_ONLY") and not k.startswith("ALLEN_")]
+    settings += sorted({x for f in HERE.glob("*.py") if not f.name.startswith("test_") for x in re.findall(r"\b(ALLEN_[A-Z0-9_]+)\b", f.read_text(encoding="utf-8"))} - {"ALLEN_BY_HAND"})  # the ones the code reads
 
     def part(name: str, p: dict, more: tuple = ()) -> tuple[dict, list[str], list[str]]:
         if odd := [k for k in p if k not in (*settings, "args", "drop", *more)]:
@@ -290,6 +291,10 @@ def compare(plan: dict, args: dict[str, dict]) -> list[str]:
 
 def start(a) -> int:
     plan, t0 = read_plan(a.plan), time.time()
+    r = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    here_is = Path(r.stdout.strip()) if r.returncode == 0 else ROOT
+    if here_is.resolve() != ROOT.resolve() and (here_is / "allen_bot").is_dir():  # an older worktree, and the `bfu` of another one: that one's code would train
+        raise Bad(f"this folder has no bfu of its own, and its code is what you want to train: git merge origin/policy/allen/rl first ({here_is})")
     m, folder = plan["where"], f"~/src/bfu-{plan['name']}"
     say = lambda s: print(f"{time.time() - t0:4.0f} s  {s}", flush=True)
     first_look(plan)

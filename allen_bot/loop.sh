@@ -2,7 +2,7 @@
 # D213, the loop (leagueloop.py): bots that beat our net join the league, our net trains against the whole league, a new sweep of random pay (rwq.sh) looks for bots that beat the new one, and so on.
 #   loop.sh FIRST LAST      ROUND 1 takes the sweep that is there (runs/xs/RW_*) and MORE="NAME=NET.pt ..."; every later one makes its own 30 bots, three at a time.
 # STEPS of our net per round (8M), PROCS for the matches, OUTSIDE = bots that stay out of the league, for the check. A round in which nobody joins ends the loop.
-set -u -o pipefail; cd "$(dirname "$0")/.."; mkdir -p out/loop runs/xs nets/avg; export PYTHONPATH=$PWD ALLEN_MENU_OPEN=0 PROCS=${PROCS:-8}
+set -u -o pipefail; cd "$(dirname "$0")/.."; mkdir -p out/loop runs/xs nets/avg; export ALLEN_BY_HAND=1 PYTHONPATH=$PWD ALLEN_MENU_OPEN=0 PROCS=${PROCS:-8}
 ENVV="ALLEN_ARENAS=rooms,maze,enclosed,square,temple,pinball ALLEN_BIAS_DIR=1 OMP_NUM_THREADS=1 RAYON_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 ALLEN_RUST_BOTS=1"
 LL="env $ENVV nice -n 5 python -W ignore -m allen_bot.leagueloop"
 finished() { # NAME=NET.pt of the bots with these seeds that ended by themselves or were stopped as good

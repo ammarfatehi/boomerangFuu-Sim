@@ -1,0 +1,64 @@
+# What to use for what
+
+One command, `bfu` (`C:\Users\Allen\bin\bfu` runs `allen_bot/bfu.py` of the worktree you are in), does the jobs that come back every day, on the PC and the laptop alike. It works in any folder of this PC (Git Bash or PowerShell).
+**Do not write your own script for one of these jobs.** Between Dec 18 and 30 at least 15 launches written by hand went wrong: settings forgotten, the laptop asleep, the wrong bot trained, a queue that never
+started, another session's folder overwritten. `bfu` checks for each of them. If it cannot do what you need, teach it (`bfu.py`, `bfu_there.py`, `bfu_play.py`; tests in `test_bfu.py`).
+
+| You want | Type |
+|---|---|
+| see what runs, waits, died, and the time left | `bfu status` |
+| train something, or compare two settings | write a plan (below), `bfu start plans/NAME.toml` |
+| hear when it is done or broken | `bfu wait NAME` in the background |
+| know whether it is better | `bfu judge NAME` |
+| compare nets that have scores already | `bfu judge --score pc:~/src/.../a.json --arm old=A_1 --arm new=B_1,B_2` |
+| let Allen play against a net | `bfu play ALW_1`, afterwards `bfu play --done` |
+| write a section into DESIGN_LOG.md | `bfu log "TITLE"` gives you the heading with a number nobody else gets |
+| all options of one of them | `bfu help start` |
+
+## A plan
+```toml
+name  = "lam"                     # its folder becomes ~/src/bfu-lam
+where = "laptop"                  # or "pc"
+why   = "D257, row 156: lambda .85 against .90, from scratch"
+idea  = 156
+steps = 20_000_000
+stop_at = 6_000_000               # optional
+test  = ["--gae-lambda"]          # the only setting that may differ between the arms
+
+[pool]
+practice = 1                      # the seven usual practice bots
+"past:pc:~/src/bfu-res/nets/x/ALW_1.pt" = 2
+
+[arms.L90]                        # the first arm is what the others are compared with
+seeds = [7, 8, 9]
+args = "--gae-lambda 0.90"
+[arms.L85]
+seeds = [7, 8, 9]
+args = "--gae-lambda 0.85"
+```
+Everything not said is the main bot's recipe, the same on both machines. Keep plans in `allen_bot/plans/` and commit them: they are the record of the run. `bfu start` then
+1. refuses a plan with a typo, with two equal arms, or with a difference that is not the test;
+2. makes the folder with exactly your last commit, copies the nets that are on the other machine, asks `xs.sh` for the final arguments and shows what differs;
+3. trains every arm for a moment and compares what it trained with what was asked;
+4. starts all runs in the line of the machine, says **STARTED** only once steps go up, and at the end averages the last three nets and plays the exam.
+
+The same plan again goes on where it broke off.
+
+## The judge
+Two trainings with the same settings end about 2.3 points apart by luck (66 runs of 30 kinds). That is in the margin, so one run against one run shows nothing under 6.5 points; three against three, 3.6; six against six, 2.4.
+"CAN'T TELL" means just that: not "no difference", and not "a little better".
+
+## What bfu uses, and what stays by hand
+| File | What it is |
+|---|---|
+| `xs.sh` | one training with its checks. Refuses to be called by hand (`ALLEN_BY_HAND=1` for a real exception) |
+| `trainq.py` | the line of a machine: which training runs next, by memory and places |
+| `battery.sh` | the laptop trains above 50% battery, pauses there, goes on with its charger |
+| `pcsync.sh NAME sim`, `macsync.sh NAME` | a folder with the last commit, for tests by hand. Never into another session's folder |
+| `preflight.py`, `gate.py` | the checks around a training: does it play in the real match as in training |
+| `quickexam.py`, `avgnet.py` | the exam against the submitted bots, and the mean of a run's last nets |
+| `loop.sh`, `rwq.sh` | the league loop of D213 with randomly paid bots |
+| `ideas.py`, `IDEAS.md` | every idea of Allen's is a row before any work |
+| `speedtest.py`, `speedups.py` | how fast a training is, and that a folder has the newest speedups |
+
+The queue scripts of December (`tsq.sh`, `wsq.sh`, `lstmtrain.sh`, `league.sh` and 29 others) are gone, because they kept being copied with their old settings. To look one up: `git show 99170c8:allen_bot/tsq.sh`.

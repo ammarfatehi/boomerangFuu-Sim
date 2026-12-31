@@ -1,5 +1,7 @@
 # allen-bot handoff (for agy / any agent) — 2026-12-14
 
+**Out of date, kept for the history. How we work now: `allen_bot/TOOLS.md`; what we know: the end of `allen_bot/DESIGN_LOG.md`.**
+
 Read first: `POLICY_PRIVATE.md`, `AGENTS.md`, `allen_bot/DESIGN_LOG.md` (decisions D1–D31), `allen_bot/ARCHITECTURE.md`
 (rationale + iteration log with every result). Branch: `policy/allen/rl` (private; push only here). Never touch other
 `policy/*` branches. Shared sim changes go to `main` only.
