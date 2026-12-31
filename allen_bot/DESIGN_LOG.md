@@ -6164,3 +6164,13 @@ A small training on the card (2 workers, 32 matches, 10 updates) three times, ol
 1. **About 20 opponents in one environment** (`preflight.measure_opponents`; fewer in a small pool, so that every process has something to do), each with 32 matches that stay its own to the end (`_duel(each=)`), and its own counts. As many matches, decisions and rounds as before, the same bars.
 **The same?** One opponent alone gives the old numbers digit by digit. Side by side the dice fall in another order, so an opponent's numbers move like with another seed: for 10 opponents and two seeds, old and new differ no more than the two seeds do. `test_preflight.py`: side by side each opponent keeps its matches and its counts. What was measured before is measured once more, for the code has changed.
 **Known, not changed:** what a net does depends on whom it meets. `MMCO` and `MK_push` fail the bar (one throw or slash a minute) against 7 of 8 start nets, 9 other nets against 1 to 4 of 8.
+
+## D282 (2026-12-31): Does the auto router beat having none, with the corrected navigator?
+Allen: "we should be using the autorouter navigator" (IDEAS row 171). D278 left one question open: the best router (ED: the enemy, or its own disc when it has none) was 1.5 points above no router, and luck between two threes is about 3.5. Those runs had the old arrow and the old navigator, which led into corners, and none of the standard inputs. D272 repaired both and did not test a router.
+**Test, plan `router4`** (laptop, from scratch, 6M, lambda .80, all standard inputs in both arms, seeds 7 to 11): **NO**, no router, against **ED**. NO keeps the pay for closing in on the enemy (w_nav .1), ED has the navigator's pay for the way to the chosen place instead, as in D267 and D278: so it is the router with its navigator against today's recipe, not the router alone.
+**Five seeds:** luck between two fives is about 2.9 points (6.5 for one against one, divided by the root of 5).
+**Marks, before the runs.** Mean of all wins against eight kinds of our league that neither arm trains against, 240 rounds each:
+- ED 2.9 or more above NO: the router goes into the recipe from scratch.
+- ED 2.9 or more under NO: it stays out, and row 171 is answered with no for this navigator.
+- Between: no gain shown. Then the price counts, about 2 ms more per decision (D272), and it is Allen's call.
+**What it cannot say:** whether it helps a net that goes on from ALW_1 (a router cannot be put into a finished net), or after 40M steps.

@@ -1,0 +1,30 @@
+name  = "router4"
+title = "Router with the repaired navigator"
+about = "Does the main bot win more with the auto router, now that the way it is shown can really be walked?"
+where = "laptop"
+why   = "D282, IDEAS row 171: the router of D278 (the enemy, or its own disc) against no router, both with the standard inputs and the corrected arrow and navigator (D272), 5 seeds because 3 left it open"
+idea  = 171
+steps = 20_000_000
+stop_at = 6_000_000
+test  = ["--goals", "--own-router", "--router-from", "--seer", "--reward"]
+cut   = false                       # all have to be scored
+
+[pool]
+practice = 1
+
+[all]
+LAMBDA = 0.80
+
+[score]                             # eight of our kinds; none of them is in the training of either arm. The tournament bots stay out: nothing is chosen by them
+vs = "~/.bfu/league/SK_117.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/RR_1.pt,~/.bfu/league/ST_far.pt,~/.bfu/league/MK_push.pt"
+rounds = 240
+
+[arms.NO]
+title = "no router"
+seeds = [7, 8, 9, 10, 11]
+
+[arms.ED]
+title = "router: the enemy, or its own boomerang when it has none"
+seeds = [7, 8, 9, 10, 11]
+NAV = 0                             # the navigator pays for the way to the chosen place, not for closing in
+args = "--goals --own-router --seer /Users/alljiang/nets/router/seer_a.pt --router-from /Users/alljiang/nets/router/enemy_or_disc.pt"
