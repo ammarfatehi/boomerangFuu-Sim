@@ -331,12 +331,12 @@ class AllenVecEnv:
             self.obs_dim += DASH_W
         self.goals = None
         self.walk_pay = np.zeros(self.num_agents, np.float32)  # D177: did he come closer to the place he chose in this decision
+        from allen_bot import goals as places
+        places.FROM_DISK = os.environ.get("ALLEN_KEPT") != "0"  # for his own places, the navigator, and the pool's
         if goals:
             if not self.menu or mid_starts > 0 or reverse > 0:
                 raise ValueError("goals needs menu and does not go with mid_starts")
-            from allen_bot import goals as places
             from allen_bot.recall import GOAL_W
-            places.FROM_DISK = os.environ.get("ALLEN_KEPT") != "0"
             self.goals = places.Goals(self.arena_infos, self.num_agents, body=bool(body_route))
             self.obs_dim += GOAL_W
         self.navigator = None

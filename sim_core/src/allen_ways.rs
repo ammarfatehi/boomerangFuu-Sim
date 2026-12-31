@@ -479,7 +479,7 @@ pub struct AllenSteps {
     cells: Py<PyArray2<f32>>,
     ok: Py<PyArray2<bool>>,
     d: Py<PyArray3<f32>>,
-    from: Vec<f32>, // d with the goal first: the cells around him lie next to each other
+    back: Py<PyArray3<f32>>, // d with the goal first: the cells around him lie next to each other
     see: Py<PyArray3<bool>>,
     way: Py<PyArray3<i32>>,
     kind: Py<PyArray3<i8>>,
@@ -584,34 +584,44 @@ macro_rules! tables {
 
 #[pymethods]
 impl AllenSteps {
-    /// mean: what 8 dots in a row cost on average, by which of them lie in a crate (bit k = dot k), as numpy says it
+    /// mean: what 8 dots in a row cost on average, by which of them lie in a crate (bit k = dot k), as numpy says it. back: d with the goal first; without it (code of Speed 22) it is made here
+    #[classattr]
+    const SHARED: bool = true;
+
     #[new]
+    #[pyo3(signature = (org, shape, cells, ok, d, see, way, kind, win, of, crate_at, in_crate, mean, back=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python, org: (f32, f32), shape: (i64, i64), cells: Py<PyArray2<f32>>, ok: Py<PyArray2<bool>>, d: Py<PyArray3<f32>>, see: Py<PyArray3<bool>>, way: Py<PyArray3<i32>>, kind: Py<PyArray3<i8>>, win: Py<PyArray2<i64>>, of: Py<PyArray2<i64>>,
-        crate_at: PyReadonlyArray2<bool>, in_crate: PyReadonlyArray1<bool>, mean: Vec<f32>,
+        crate_at: PyReadonlyArray2<bool>, in_crate: PyReadonlyArray1<bool>, mean: Vec<f32>, back: Option<Py<PyArray3<f32>>>,
     ) -> PyResult<Self> {
         let (n, c, grid) = (cells.bind(py).shape()[0], ok.bind(py).shape()[0], (shape.0 * shape.1) as usize);
         let three = [c, n, n];
-        let rows_first = [see.bind(py).is_c_contiguous(), cells.bind(py).is_c_contiguous(), ok.bind(py).is_c_contiguous(), d.bind(py).is_c_contiguous(), way.bind(py).is_c_contiguous(), kind.bind(py).is_c_contiguous(), win.bind(py).is_c_contiguous(), of.bind(py).is_c_contiguous()];
+        let rows_first = [back.as_ref().map_or(true, |b| b.bind(py).is_c_contiguous()), see.bind(py).is_c_contiguous(), cells.bind(py).is_c_contiguous(), ok.bind(py).is_c_contiguous(), d.bind(py).is_c_contiguous(), way.bind(py).is_c_contiguous(), kind.bind(py).is_c_contiguous(), win.bind(py).is_c_contiguous(), of.bind(py).is_c_contiguous()];
         if rows_first.contains(&false) {
             return Err(PyValueError::new_err("AllenSteps: a table that lies column by column"));
         }
-        if n == 0 || ok.bind(py).shape() != [c, n] || d.bind(py).shape() != three || see.bind(py).shape() != three || way.bind(py).shape() != three || kind.bind(py).shape() != three || win.bind(py).shape() != [grid, WINDOW] || of.bind(py).shape() != [c, grid]
+        if n == 0 || ok.bind(py).shape() != [c, n] || d.bind(py).shape() != three || back.as_ref().is_some_and(|b| b.bind(py).shape() != three) || see.bind(py).shape() != three || way.bind(py).shape() != three || kind.bind(py).shape() != three || win.bind(py).shape() != [grid, WINDOW] || of.bind(py).shape() != [c, grid]
             || crate_at.as_array().len() != grid || in_crate.as_array().len() != n || mean.len() != 256
         {
             return Err(shape_error("steps"));
         }
-        let (crate_at, in_crate) = (crate_at.as_slice()?.to_vec(), in_crate.as_slice()?.to_vec());
-        let mut from = vec![0f32; c * n * n];
-        for (d, f) in d.bind(py).readonly().as_slice()?.chunks_exact(n * n).zip(from.chunks_exact_mut(n * n)) {
-            for (z, d) in d.chunks_exact(n).enumerate() {
-                for (goal, x) in d.iter().enumerate() {
-                    f[goal * n + z] = *x;
+        let back = match back {
+            Some(b) => b,
+            None => {
+                let mut from = vec![0f32; c * n * n];
+                for (d, f) in d.bind(py).readonly().as_slice()?.chunks_exact(n * n).zip(from.chunks_exact_mut(n * n)) {
+                    for (z, d) in d.chunks_exact(n).enumerate() {
+                        for (goal, x) in d.iter().enumerate() {
+                            f[goal * n + z] = *x;
+                        }
+                    }
                 }
+                PyArray1::from_vec(py, from).reshape(three)?.unbind()
             }
-        }
-        Ok(Self { org: [org.0, org.1], shape: [shape.0, shape.1], n, cells, ok, d, from, see, way, kind, win, of, crate_at, in_crate, mean })
+        };
+        let (crate_at, in_crate) = (crate_at.as_slice()?.to_vec(), in_crate.as_slice()?.to_vec());
+        Ok(Self { org: [org.0, org.1], shape: [shape.0, shape.1], n, cells, ok, d, back, see, way, kind, win, of, crate_at, in_crate, mean })
     }
 
     /// Routes.stand -> the cell of each, the lines looked at (K, 25) and which of them are free
@@ -756,6 +766,8 @@ impl AllenSteps {
         tables!(self, py, t);
         let (way, kinds) = (self.way.bind(py).readonly(), self.kind.bind(py).readonly());
         let (way, kinds) = (way.as_slice()?, kinds.as_slice()?);
+        let back = self.back.bind(py).readonly();
+        let back = back.as_slice()?;
         let ng = to.shape()[1];
         let (c, from, rows, me, to, on) = (c.as_slice()?, i.as_slice()?, rows.as_slice()?, me.as_slice()?, to.as_slice()?, on.as_slice()?);
         let (mut known, mut free) = (known.as_slice()?.to_vec(), free.as_slice()?.to_vec());
@@ -777,7 +789,7 @@ impl AllenSteps {
                 let goal = to[j] as usize;
                 let mut s = [INF; WINDOW];
                 if on[j] {
-                    let from = &self.from[(c * n + goal) * n..][..n];
+                    let from = &back[(c * n + goal) * n..][..n];
                     for x in 0..WINDOW {
                         if a.open[x] {
                             let d = from[a.z[x]];

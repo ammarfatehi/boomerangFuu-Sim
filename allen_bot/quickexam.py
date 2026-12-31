@@ -196,11 +196,11 @@ class Seats:
         """The places for the seats of this net; its tables are there before the processes part"""
         from allen_bot import goals
         body = "actor_enc.body_route" in net.b.w
+        goals.FROM_DISK = os.environ.get("ALLEN_KEPT") != "0"
         if "actor_enc.nav_input" in net.b.w and self.nav is None:
             from allen_bot.navigator import Navigator
             self.nav = Navigator(self.world.info, self.n)
         if net.b.goals_on and body not in self.places:
-            goals.FROM_DISK = os.environ.get("ALLEN_KEPT") != "0"
             self.places[body] = goals.Goals(self.world.info, self.n, body=body)
 
     def start(self, net: Net, seed: int, style: np.ndarray | None = None) -> int:

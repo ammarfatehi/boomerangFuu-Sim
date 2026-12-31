@@ -128,3 +128,16 @@ def test_the_quick_exam_and_a_match_see_the_same(tmp_path):
             pair = [bots[0, a], bots[1, b]]; pair[0].seed, pair[1].seed = seed, seed + 101; r = be.play_round(pair if k % 2 == 0 else pair[::-1], Q.MAPS[(k // 2) % 6], seed, scorer=DeathMatchScore(2, 1000))
             assert got[me][k] == (r.winner_seat, r.ticks), (me, k)
     assert got["a"] != got["deaf"]  # it listens
+
+
+def test_a_match_makes_the_navigators_tables_before_the_first_decision(tmp_path, monkeypatch):
+    """The Rust part takes up to 148 ms: at the start of the round, not in a decision (fastbot.Fast.round)"""
+    from allen_bot import field_eval, goals as G, navigator as N, submission_v2 as S
+    from allen_bot.test_quickexam import FULL, RECIPE
+    from bfu_sim.scoring import DeathMatchScore
+    from tournament.backends import SimBackend
+    torch.manual_seed(1); p = AllenPolicy(obs_dim=FULL, **{**RECIPE, "nav": True, "route": True}).eval(); torch.save(p.state_dict(), tmp_path / "a.pt"); S.export(str(tmp_path / "a.pt"), str(tmp_path / "a.npz"))
+    ready, put = [], N.Navigator.put
+    monkeypatch.setattr(G, "_tables", {}); monkeypatch.setattr(N.Navigator, "put", lambda self, *a: (ready.append(hasattr(self.goals.t[0], "_core")), put(self, *a))[1])
+    SimBackend(record_replays=False).play_round([field_eval._make(("net", str(tmp_path / "a.npz"), False), s, False) for s in (0, 1)], "rooms", 5, scorer=DeathMatchScore(2, 60))
+    assert ready and all(ready)

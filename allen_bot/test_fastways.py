@@ -65,6 +65,23 @@ def test_the_navigator(monkeypatch, arena):
     assert paid > 60 and (places[:, G.COVER:G.AWAY_R + 1].sum(0) > 20).all(), places.sum(0)
 
 
+def test_code_and_build_of_different_age_fit(monkeypatch):
+    """Speed 23: the build of Speed 22 is not given the table with the goal first, and the code of Speed 22 does not give it; the folders on Windows share one build"""
+    from allen_bot import rustcore
+    from allen_bot.routes import Routes
+    n = 60; I, nav, L = world(monkeypatch, "rooms", n); z, r = np.zeros(n, np.int64), np.arange(n); L.sync(z, L.home[z], np.ones((n, L.n_pr), np.float32)); live = Y.Ways.no_pots(L); real, said, args = rustcore.core(), [], []
+
+    class Old:  # what a build of Speed 22 looks like
+        AllenWays = real.AllenWays
+        AllenSteps = staticmethod(lambda *a: args.append(len(a)) or real.AllenSteps(*a))
+    for c in (real, Old):
+        monkeypatch.setattr(rustcore, "core", lambda c=c: c)
+        t = Routes(I[0], body=True); g = np.random.default_rng(4); p, q = (t.cells[g.integers(0, t.n, n)] + np.float32(.3) for _ in range(2)); assert t._rust(live)
+        i = t.stand(z, live, r, p)[0]; said.append([i, *t.sides(z, i, i, live, p, q, i, z == 0, 10.)])
+    assert args == [13] and len(said[0]) == 3
+    for a, b in zip(*said): same(a, b)
+
+
 def test_rust_attached_after_the_map_without_pots_was_made(monkeypatch):
     """As the match bot does at the start of a round"""
     from allen_bot.fastpath import attach
